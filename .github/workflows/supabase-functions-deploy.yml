@@ -57,25 +57,34 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Require Supabase deploy credential
+      - name: Detect Supabase deployment credential
+        id: supabase-token
         shell: bash
         run: |
-          set -euo pipefail
-          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
-            echo "Missing repository secret SUPABASE_ACCESS_TOKEN. Add a Supabase Personal Access Token with function deployment permission." >&2
-            exit 1
+          if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Supabase deployment skipped because repository secret SUPABASE_ACCESS_TOKEN is not configured."
           fi
 
       - name: Deploy warehouse-receiving
+        if: steps.supabase-token.outputs.available == 'true'
         run: npx --yes supabase@2.58.5 functions deploy warehouse-receiving --project-ref "$SUPABASE_PROJECT_REF" --token "$SUPABASE_ACCESS_TOKEN"
 
       - name: Deploy warehouse-notify
+        if: steps.supabase-token.outputs.available == 'true'
         run: npx --yes supabase@2.58.5 functions deploy warehouse-notify --project-ref "$SUPABASE_PROJECT_REF" --token "$SUPABASE_ACCESS_TOKEN"
 
       - name: Confirm deployed function endpoints
+        if: steps.supabase-token.outputs.available == 'true'
         run: |
           echo "warehouse-receiving: https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/warehouse-receiving"
           echo "warehouse-notify: https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/warehouse-notify"
+
+      - name: Note skipped warehouse deployment
+        if: steps.supabase-token.outputs.available != 'true'
+        run: echo "Add SUPABASE_ACCESS_TOKEN as a repository Actions secret to enable automatic warehouse function deployments."
 
   deploy-account-admin:
     name: Deploy account-admin Edge Function
@@ -93,18 +102,26 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Require Supabase deploy credential
+      - name: Detect Supabase deployment credential
+        id: supabase-token
         shell: bash
         run: |
-          set -euo pipefail
-          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
-            echo "Missing repository secret SUPABASE_ACCESS_TOKEN. Add a Supabase Personal Access Token with function deployment permission." >&2
-            exit 1
+          if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Supabase deployment skipped because repository secret SUPABASE_ACCESS_TOKEN is not configured."
           fi
 
       - name: Deploy account-admin
+        if: steps.supabase-token.outputs.available == 'true'
         run: npx --yes supabase@2.58.5 functions deploy account-admin --project-ref "$SUPABASE_PROJECT_REF" --token "$SUPABASE_ACCESS_TOKEN"
 
       - name: Confirm deployed account-admin endpoint
+        if: steps.supabase-token.outputs.available == 'true'
         run: |
           echo "account-admin endpoint deployed to ${SUPABASE_PROJECT_REF}.supabase.co"
+
+      - name: Note skipped account-admin deployment
+        if: steps.supabase-token.outputs.available != 'true'
+        run: echo "Add SUPABASE_ACCESS_TOKEN as a repository Actions secret to enable future automatic account-admin deployments."
