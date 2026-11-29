@@ -31,8 +31,6 @@
       { file: 'gc-reference-inspired-20260928.css', href: '/gc-reference-inspired-20260928.css?v=20260928-2', marker: 'data-gc-reference-inspired' },
       { file: 'gc-homepage-mobile-content-20261019.css', href: '/gc-homepage-mobile-content-20261019.css?v=1', marker: 'data-gc-mobile-content-visibility' },
       { file: 'gc-accessibility-mobile-20261021.css', href: '/gc-accessibility-mobile-20261021.css?v=1', marker: 'data-gc-accessibility-mobile' },
-      // Keep the mobile route-label readability guard as the final cascade layer.
-      { file: 'gc-home-mobile-visibility-20261022.css', href: '/gc-home-mobile-visibility-20261022.css?v=4', marker: 'data-gc-home-mobile-visibility' }
     ];
 
     const mountedStyles = [];
@@ -54,15 +52,28 @@
       mountedStyles.push(link);
     }
 
-    // Reorder the existing overrides as one batch only when another loader added CSS after them.
-    const headChildren = [...document.head.children];
-    const alreadyLastInOrder = mountedStyles.every(
-      (link, index) => headChildren[headChildren.length - mountedStyles.length + index] === link
-    );
-    if (!alreadyLastInOrder) {
-      const fragment = document.createDocumentFragment();
-      mountedStyles.forEach((link) => fragment.appendChild(link));
-      document.head.appendChild(fragment);
+    // The homepage visibility guard is a stable, static final stylesheet in index.html.
+    // Keep these dynamic theme layers immediately before it; never detach/reload the guard.
+    const visibilityGuard = document.querySelector('link[data-gc-home-mobile-visibility="1"]');
+    if (visibilityGuard?.parentNode === document.head) {
+      const headChildren = [...document.head.children];
+      const guardIndex = headChildren.indexOf(visibilityGuard);
+      const currentGroup = headChildren.slice(guardIndex - mountedStyles.length, guardIndex);
+      const alreadyInPlace = currentGroup.length === mountedStyles.length
+        && currentGroup.every((link, index) => link === mountedStyles[index]);
+      if (!alreadyInPlace) {
+        mountedStyles.forEach((link) => document.head.insertBefore(link, visibilityGuard));
+      }
+    } else {
+      const headChildren = [...document.head.children];
+      const alreadyLastInOrder = mountedStyles.every(
+        (link, index) => headChildren[headChildren.length - mountedStyles.length + index] === link
+      );
+      if (!alreadyLastInOrder) {
+        const fragment = document.createDocumentFragment();
+        mountedStyles.forEach((link) => fragment.appendChild(link));
+        document.head.appendChild(fragment);
+      }
     }
   };
 

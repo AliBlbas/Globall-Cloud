@@ -10,9 +10,7 @@
     '/gc-live-mobile-v3.css?v=20261017-2',
     '/gc-homepage-elite-20261014.css?v=4',
     '/gc-homepage-signature-20261016.css?v=12',
-    '/gc-visual-quality-20261124.css?v=2',
-    // Last in the public-home cascade: keep route tabs and mobile card labels visible.
-    '/gc-home-mobile-visibility-20261022.css?v=5'
+    '/gc-visual-quality-20261124.css?v=2'
   ];
   const customerStyles = [
     '/gc-customer-workspace-elite-20261014.css?v=23',
@@ -64,15 +62,29 @@
       activeLinks.push(link);
     });
 
-    // Keep the managed override stylesheets as one final group in <head>.
-    // Only reorder when another stylesheet has been injected after them.
-    const allStylesheets = [...document.head.querySelectorAll('link[rel="stylesheet"]')];
-    const firstManagedIndex = allStylesheets.findIndex((node) => activeLinks.includes(node));
-    if (firstManagedIndex >= 0) {
-      const foreignStylesheetAfter = allStylesheets.some((node, index) =>
-        index > firstManagedIndex && !activeLinks.includes(node)
-      );
-      if (foreignStylesheetAfter) activeLinks.forEach((link) => document.head.appendChild(link));
+    // The mobile readability guard is a stable static stylesheet at the end of <head>.
+    // Keep dynamic public styles immediately before it without moving or reloading the guard.
+    const visibilityGuard = paths === homeStyles
+      ? document.querySelector('link[data-gc-home-mobile-visibility="1"]')
+      : null;
+    if (visibilityGuard?.parentNode === document.head) {
+      const headChildren = [...document.head.children];
+      const guardIndex = headChildren.indexOf(visibilityGuard);
+      const currentGroup = headChildren.slice(guardIndex - activeLinks.length, guardIndex);
+      const alreadyInPlace = currentGroup.length === activeLinks.length
+        && currentGroup.every((link, index) => link === activeLinks[index]);
+      if (!alreadyInPlace) {
+        activeLinks.forEach((link) => document.head.insertBefore(link, visibilityGuard));
+      }
+    } else {
+      const allStylesheets = [...document.head.querySelectorAll('link[rel="stylesheet"]')];
+      const firstManagedIndex = allStylesheets.findIndex((node) => activeLinks.includes(node));
+      if (firstManagedIndex >= 0) {
+        const foreignStylesheetAfter = allStylesheets.some((node, index) =>
+          index > firstManagedIndex && !activeLinks.includes(node)
+        );
+        if (foreignStylesheetAfter) activeLinks.forEach((link) => document.head.appendChild(link));
+      }
     }
   }
 
