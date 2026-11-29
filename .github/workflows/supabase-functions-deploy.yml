@@ -111,4 +111,5 @@ jobs:
         run: npx --yes supabase@2.58.5 functions deploy account-admin --project-ref "$SUPABASE_PROJECT_REF" --token "$SUPABASE_ACCESS_TOKEN"
 
       - name: Confirm deployed account-admin endpoint
-        run: echo "account-admin: https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/account-admin"
+        run: |
+          echo "account-admin endpoint deployed to ${SUPABASE_PROJECT_REF}.supabase.co"
