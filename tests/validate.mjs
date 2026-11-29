@@ -67,6 +67,7 @@ const required = [
   'gc-staff-dashboard-final-20261103.css', 'gc-staff-mobile-elegance-20261106.css',
   'gc-staff-invoice-system-20261116.js',
   'supabase/migrations/20261120000100_harden_invoice_template_and_previous_debt_v2.sql',
+  'supabase/migrations/20261129203443_fix_china_general_cargo_screen_rate_mapping.sql',
   'supabase/migrations/20261120174547_harden_auth_rls_and_shop_order_rpc.sql',
   'supabase/migrations/20261120174555_add_staff_only_shop_status_rpc.sql',
   'supabase/migrations/20261120175413_harden_shop_authenticated_order_creation_and_remove_unused_staff_rpc.sql',
@@ -118,6 +119,7 @@ const middleware = read('functions/_middleware.js')
 const loader = read('staff-os-v5-enhancement-loader-20261017.js')
 const routes = read('_redirects')
 const customer = read('gc-csp-scripts/customer-portal-inline-20261017.js')
+const pricingHotfix = read('supabase/migrations/20261129203443_fix_china_general_cargo_screen_rate_mapping.sql')
 const staffController = read('staff-os-v5-20261017.js')
 const accountAdmin = read('supabase/functions/account-admin/index.ts')
 const customerGcLogin = read('supabase/functions/customer-gc-login/index.ts')
@@ -125,6 +127,7 @@ const surfaceChecks = [
   ['customer root is the unified workspace', index.includes('id="gcCustomerWorkspace"') && index.includes('id="auth"')],
   ['customer root loads the current portal controller', index.includes('gc-csp-scripts/customer-portal-inline-20261017.js?v=20261128-mobile-global-scope-fix1')],
   ['customer receipt evidence is owner-scoped', customer.includes('warehouse-receipt-evidence') && customer.includes('item.carton_count') && customer.includes('item.photo_taken_at')],
+  ['China general cargo no longer maps to the Screen/Display rate', pricingHotfix.includes("'generalcargonobatteryscreen'") && pricingHotfix.includes("'china_erbil_air_general_cargo_no_battery_screen_'") && pricingHotfix.includes("'china_erbil_air_screen_display'")],
   ['GC-code customer login gets a synthetic Auth email when no real email exists', accountAdmin.includes("const loginEmail = email || 'gc-' + crypto.randomUUID() + '@customers.globall-cloud.internal'") && accountAdmin.includes('temporary_password: authResult.temporaryPassword') && customerGcLogin.includes('getUserById') && customerGcLogin.includes('signInWithPassword')],
   ['new customer temporary credentials appear in a copyable access modal, not a short-lived toast', staffController.includes('function showNewCustomerAccess(result)') && staffController.includes('showNewCustomerAccess(r)') && staffController.includes('copyNewCustomerAccess') && !staffController.includes('if(r.temporary_password)toast')],
   ['Super Admin unlinked-customer export is an active conditional button', staffController.includes('id="exportUnlinkedCustomers"') && !staffController.includes('\\${state.staff?.role') && /\$\{state\.staff\?\.role===\x27super_admin\x27/.test(staffController)],
