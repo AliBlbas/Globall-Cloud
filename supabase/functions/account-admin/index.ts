@@ -683,28 +683,54 @@ async function findCustomerRow(client: ReturnType<typeof createClient>, payload:
 }
 
 async function createCustomerAuth(client: ReturnType<typeof createClient>, payload: JsonRecord, existingAuthUserId: string | null) {
-  if (existingAuthUserId) return { userId: existingAuthUserId, warning: null }
+  if (existingAuthUserId) {
+    return { userId: existingAuthUserId, warning: null, loginEmail: null, temporaryPassword: null, invited: false }
+  }
+
   const name = txt(payload.name) || 'Customer'
   const email = txt(payload.email)
+  const loginEmail = email || 'gc-' + crypto.randomUUID() + '@customers.globall-cloud.internal'
   const phone = txt(payload.phone)
   const phone2 = txt(payload.phone2)
-  const invite = bool(payload.send_invite, Boolean(email))
+  // Only a real customer email can receive an invitation. Without one, create
+  // a confirmed synthetic Auth email so GC-code/password login still works.
+  const invite = Boolean(email) && bool(payload.send_invite, Boolean(email))
   const password = txt(payload.password) || randomPassword()
-  if (!email && !phone) return { userId: null as string | null, warning: 'No email or phone provided; customer saved without Supabase Auth account.' }
+
   try {
     if (invite && email) {
-      const { data, error } = await client.auth.admin.inviteUserByEmail(email, { data: { full_name: name, phone: phone ?? '', phone2: phone2 ?? '', account_kind: 'customer' } })
+      const { data, error } = await client.auth.admin.inviteUserByEmail(email, {
+        data: { full_name: name, phone: phone ?? '', phone2: phone2 ?? '', account_kind: 'customer' },
+      })
       if (error) throw error
-      return { userId: data.user?.id ?? null, warning: null }
+      const userId = data.user?.id ?? null
+      if (!userId) throw new Error('Customer Auth invitation did not return a user')
+      return { userId, warning: null, loginEmail: email, temporaryPassword: null, invited: true }
     }
-    const attrs: Record<string, unknown> = { user_metadata: { full_name: name, phone: phone ?? '', phone2: phone2 ?? '', account_kind: 'customer' }, password }
-    if (email) { attrs.email = email; attrs.email_confirm = true }
-    if (phone) { attrs.phone = phone; attrs.phone_confirm = true }
+
+    const attrs: Record<string, unknown> = {
+      email: loginEmail,
+      email_confirm: true,
+      user_metadata: { full_name: name, phone: phone ?? '', phone2: phone2 ?? '', account_kind: 'customer' },
+      password,
+    }
+    if (phone) {
+      attrs.phone = phone
+      attrs.phone_confirm = true
+    }
     const { data, error } = await client.auth.admin.createUser(attrs as never)
     if (error) throw error
-    return { userId: data.user?.id ?? null, warning: null }
+    const userId = data.user?.id ?? null
+    if (!userId) throw new Error('Customer Auth account was not created')
+    return { userId, warning: null, loginEmail, temporaryPassword: password, invited: false }
   } catch (err) {
-    return { userId: null as string | null, warning: `Customer Auth account was not created: ${toErrorMessage(err)}` }
+    return {
+      userId: null as string | null,
+      warning: 'Customer Auth account was not created: ' + toErrorMessage(err),
+      loginEmail: null,
+      temporaryPassword: null,
+      invited: false,
+    }
   }
 }
 
@@ -728,12 +754,19 @@ async function upsertCustomer(client: ReturnType<typeof createClient>, payload: 
   const authResult = await createCustomerAuth(client, payload, existing?.auth_user_id ?? null)
   const newlyCreatedAuthUserId = authResult.userId && !existing?.auth_user_id ? authResult.userId : null
   const identity = requestedCode && !existing?.id ? { code: requestedCode, gc_code: requestedCode } : {}
-  const base: JsonRecord = { name, email, phone, phone2, city, delivery_location: deliveryLocation, note, manager_staff_id: managerStaffId, is_active: typeof payload.is_active === 'boolean' ? payload.is_active : true, ...identity }
+  const base: JsonRecord = {
+    name, email, phone, phone2, city, delivery_location: deliveryLocation,
+    note, manager_staff_id: managerStaffId,
+    is_active: typeof payload.is_active === 'boolean' ? payload.is_active : true,
+    ...identity,
+  }
   if (Object.prototype.hasOwnProperty.call(payload, 'whatsapp_phone')) base.whatsapp_phone = normalizeWhatsappPhone(payload.whatsapp_phone)
   if (Object.prototype.hasOwnProperty.call(payload, 'whatsapp_group_id')) base.whatsapp_group_id = normalizeWhatsappGroupId(payload.whatsapp_group_id)
   let saved: any
   try {
-    const write = existing?.id ? client.from('customer_directory').update({ ...base, auth_user_id: authResult.userId ?? null }).eq('id', existing.id) : client.from('customer_directory').insert({ ...base, auth_user_id: authResult.userId ?? null })
+    const write = existing?.id
+      ? client.from('customer_directory').update({ ...base, auth_user_id: authResult.userId ?? null }).eq('id', existing.id)
+      : client.from('customer_directory').insert({ ...base, auth_user_id: authResult.userId ?? null })
     const result = await write.select('id,code,gc_code,name,phone,phone2,whatsapp_phone,whatsapp_group_name,whatsapp_group_id,purchase_first_name,purchase_last_name,email,city,delivery_location,note,auth_user_id,manager_staff_id,is_active,created_at,updated_at').single()
     if (result.error) throw result.error
     saved = result.data
@@ -741,10 +774,22 @@ async function upsertCustomer(client: ReturnType<typeof createClient>, payload: 
     if (newlyCreatedAuthUserId) await client.auth.admin.deleteUser(newlyCreatedAuthUserId).catch(() => undefined)
     throw error
   }
-  await logActivity(client, actor.id, actor.name, existing?.id ? 'update_customer_account' : 'create_customer_account', String(saved.id), { email, phone, gc_code: saved.gc_code || saved.code || null, manager_staff_id: managerStaffId, auth_user_created: Boolean(authResult.userId && !existing?.auth_user_id) })
-  return { customer: canonicalCustomerIdentity(saved), auth_user_id: authResult.userId, warning: authResult.warning, status: authResult.userId ? 'linked' : 'saved_without_auth' }
+  await logActivity(client, actor.id, actor.name, existing?.id ? 'update_customer_account' : 'create_customer_account', String(saved.id), {
+    email, phone, gc_code: saved.gc_code || saved.code || null,
+    manager_staff_id: managerStaffId,
+    auth_user_created: Boolean(authResult.userId && !existing?.auth_user_id),
+    auth_invitation_sent: authResult.invited,
+  })
+  return {
+    customer: canonicalCustomerIdentity(saved),
+    auth_user_id: authResult.userId,
+    warning: authResult.warning,
+    status: authResult.userId ? 'linked' : 'saved_without_auth',
+    login_email: authResult.loginEmail,
+    temporary_password: authResult.temporaryPassword,
+    invited: authResult.invited,
+  }
 }
-
 
 async function queueExistingWarehouseReceiptNotifications(
   client: ReturnType<typeof createClient>,
