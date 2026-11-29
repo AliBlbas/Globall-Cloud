@@ -79,13 +79,8 @@ jobs:
 
   deploy-account-admin:
     name: Deploy account-admin Edge Function
-    # Customer account creation and GC-code login depend on this protected API.
-    if: >-
-      ${{ github.ref == 'refs/heads/Product' &&
-        (github.event_name == 'workflow_dispatch' ||
-         contains(toJSON(github.event.commits), 'supabase/functions/account-admin/') ||
-         contains(toJSON(github.event.commits), 'supabase/functions/_shared/') ||
-         contains(toJSON(github.event.commits), '.github/workflows/supabase-functions-deploy.yml')) }}
+    # This small API is deployed on every Product release so Auth/account fixes cannot be silently skipped.
+    if: ${{ github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 15
