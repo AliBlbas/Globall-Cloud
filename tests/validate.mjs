@@ -94,7 +94,7 @@ const configChecks = [
   ['public-health remains public', /^\[functions\.public-health\][\s\S]*?verify_jwt\s*=\s*false/m.test(config)],
   ['land-manifests requires JWT verification', /^\[functions\.land-manifests\][\s\S]*?verify_jwt\s*=\s*true/m.test(config)],
   ['notification worker is JWT-disabled but secret-gated', /\[functions\.notification-dispatch\][\s\S]*?verify_jwt\s*=\s*false/m.test(config) && read('supabase/functions/notification-dispatch/index.ts').includes('x-notification-worker-secret')],
-  ['account-admin function deploys when its source or deployment workflow changes', read('.github/workflows/supabase-functions-deploy.yml').includes('deploy-account-admin:') && read('.github/workflows/supabase-functions-deploy.yml').includes('supabase/functions/account-admin/') && read('.github/workflows/supabase-functions-deploy.yml').includes('functions deploy account-admin')],
+  ['account-admin deploy runs for every Product push and keeps JWT verification enabled', read('.github/workflows/supabase-functions-deploy.yml').includes('deploy-account-admin:') && read('.github/workflows/supabase-functions-deploy.yml').includes("github.event_name == 'push'") && read('.github/workflows/supabase-functions-deploy.yml').includes('functions deploy account-admin') && /\\[functions\\.account-admin\\]\\s*verify_jwt\\s*=\\s*true/.test(config)],
 ]
 for (const [label, passed] of configChecks) passed ? ok(label) : fail(label)
 
