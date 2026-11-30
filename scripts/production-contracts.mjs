@@ -270,7 +270,12 @@ if (!productionMiddleware.includes("const STAFF_LOGIN = /^\\/staff-login") ||
     !isolatedStaffLoginJs.includes('storageKey:STORAGE_KEY') ||
     !isolatedStaffLoginJs.includes('Do not auto-restore an old session on page load') ||
     isolatedStaffLoginJs.includes('then(() => restoreSession())') ||
-    !isolatedStaffLoginJs.includes('/functions/v1/account-admin/?kind=staff') ||
+    !isolatedStaffLoginJs.includes('const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;') ||
+    !isolatedStaffLoginJs.includes('payload?.authorized !== true') ||
+    !isolatedStaffLoginJs.includes('String(staff.id) !== String(session.user.id)') ||
+    !isolatedStaffLoginJs.includes('staff.is_active !== true') ||
+    isolatedStaffLoginJs.includes('/functions/v1/account-admin/?kind=staff') ||
+    !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)") ||
     !isolatedStaffLoginJs.includes("location.replace('/staff-os-v5?staff_login=success')")) {
   fail('Staff entry must use the isolated native login page and verify the signed-in user through the protected staff directory')
 } else {
