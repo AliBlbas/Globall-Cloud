@@ -171,7 +171,7 @@ for (const engine of engines) {
         keyboardEntryError = String(error?.message || error).slice(0, 500);
       }
 
-      const state = await page.evaluate(() => {
+      const state = await page.evaluate((targetPath) => {
         const root = document.querySelector('#app');
         const login = root?.querySelector('.login');
         const dashboard = root?.querySelector('.gc-shell');
@@ -185,7 +185,7 @@ for (const engine of engines) {
           url: location.href,
           loginVisible: Boolean(login && email && password && email.getBoundingClientRect().height > 0),
           standaloneLogin: Boolean(root?.matches('[data-gc-isolated-login="1"]') || root?.querySelector('[data-gc-isolated-login="1"]')),
-          stayedOnStandaloneRoute: Boolean(root?.matches('[data-gc-isolated-login="1"]') || root?.querySelector('[data-gc-isolated-login="1"]')) ? location.pathname === new URL(target.path, location.origin).pathname : true,
+          stayedOnStandaloneRoute: Boolean(root?.matches('[data-gc-isolated-login="1"]') || root?.querySelector('[data-gc-isolated-login="1"]')) ? location.pathname === new URL(targetPath, location.origin).pathname : true,
           staffLoginScriptRequested: resources.some((url) => url.includes('/staff-login.js')),
           staffLoginStylesRequested: resources.some((url) => url.includes('/staff-login.css')),
           loginEmailAttributes: email ? { name: email.name, inputMode: email.inputMode, autocapitalize: email.autocapitalize, autocomplete: email.autocomplete } : null,
@@ -203,7 +203,7 @@ for (const engine of engines) {
           qrCodeRequested: resources.some((url) => url.includes('qrcode@1.5.1/build/qrcode.min.js')),
           appText: (root?.innerText || '').slice(0, 700),
         };
-      });
+      }, target.path);
 
       state.staffVerifierRequested = staffVerifierRequests.length > 0;
       state.legacyDirectoryRequests = legacyDirectoryRequests;
