@@ -26,7 +26,7 @@
 # Staff entry aliases open the isolated native login; verified sign-in hands off to V5.
 /staff-portal /staff-login.html 200
 /staff-portal/ /staff-login.html 200
-/staff-portal.html /staff-os-v5.html 200
+/staff-portal.html /staff-login.html 200
 # Keep direct V5 URLs internal; /staff and /staff-portal are served through the isolated login.
 /staff-os-v5 /staff-os-v5.html 302!
 
