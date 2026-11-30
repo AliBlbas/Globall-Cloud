@@ -271,7 +271,7 @@ if (!productionMiddleware.includes("const STAFF_LOGIN = /^\\/staff-login") ||
     !productionMiddleware.includes("new URL('/staff-login', requestUrl)") ||
     !productionMiddleware.includes('if (STAFF_LOGIN.test(path)) continue;') ||
     !isolatedStaffLogin.includes('data-gc-isolated-login="1"') ||
-    !isolatedStaffLogin.includes('staff-login.js?v=20261127-2') ||
+    !isolatedStaffLogin.includes('staff-login.js?v=20261130-staff-handoff-1') ||
     !isolatedStaffLoginCss.includes('-webkit-user-select:text!important') ||
     !isolatedStaffLoginCss.includes('-webkit-user-modify:read-write-plaintext-only!important') ||
     !isolatedStaffLoginJs.includes('auth.signInWithPassword') ||
