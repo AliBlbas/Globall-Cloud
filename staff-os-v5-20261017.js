@@ -148,12 +148,52 @@
   const hubPost = (action, data) => request(FN.hub, '/', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action,data:data||{}}) });
   const financeControl = () => request(FN.finance, '/');
 
+  const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;
+
   async function identify(session) {
-    const row = await account('staff');
-    const me = (row.items || []).find(x => String(x.id) === String(session.user.id));
-    if (!me?.is_active) throw new Error('ئەم هەژمارەیە دەستڕاگەیشتنی Staff OS نییە');
-    state.staff = me;
-    window.gcStaffIdentity = { id:me.id, email:session.user.email || '', role:me.role, branch:me.branch || 'all', fullName:me.full_name || '' };
+    if (!session?.access_token || !session?.user?.id) {
+      throw new Error('Session ـی هەژمار بەردەست نییە.');
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(STAFF_VERIFY_URL, {
+        method: 'GET',
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${session.access_token}`,
+          Accept: 'application/json',
+        },
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload?.authorized !== true || !payload?.staff?.id) {
+        if (response.status === 401) throw new Error('Session ـی هەژمار پشتڕاست نەکراوەتەوە. تکایە دووبارە بچۆ ژوورەوە.');
+        if (response.status === 403) throw new Error('ئەم هەژمارە مافی چوونەژوورەوەی Staff OS ـی نییە یان چالاک نییە.');
+        throw new Error(payload?.error || payload?.message || 'پشکنینی دەستگەیشتنی Staff سەرکەوتوو نەبوو.');
+      }
+      const me = payload.staff;
+      if (String(me.id) !== String(session.user.id) || me.is_active !== true) {
+        throw new Error('هەژماری Staff پشتڕاست نەکرایەوە. تکایە پەیوەندی بە بەڕێوەبەرەوە بکە.');
+      }
+      state.session = session;
+      state.staff = me;
+      window.gcStaffIdentity = {
+        id: me.id,
+        email: session.user.email || me.email || '',
+        role: me.role,
+        branch: me.branch || 'all',
+        fullName: me.full_name || '',
+      };
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        throw new Error('پشکنینی دەستگەیشتنی Staff لە کاتی دیاریکراودا تەواو نەبوو. تکایە دووبارە هەوڵ بدە.');
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function handleLogin(email, password) {
