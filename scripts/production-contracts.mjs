@@ -303,6 +303,15 @@ if (!staffV5Script.includes("const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions
 } else {
   ok('Staff V5 session restoration uses the isolated current-user verifier')
 };
+const staffHandoffSuccessBlock = staffV5Script.match(/if \(restored\) \{([\s\S]*?)\n\s*\}/)?.[1] || ''
+const staffLogoutBlock = staffV5Script.match(/document\.getElementById\('logoutBtn'\)[\s\S]*?addEventListener\('click', async \(\) => \{([\s\S]*?)\n\s*\}\);/)?.[1] || ''
+if (!staffHandoffSuccessBlock.includes('Keep the handoff marker') ||
+    staffHandoffSuccessBlock.includes('history.replaceState') ||
+    !staffLogoutBlock.includes("location.replace('/staff')")) {
+  fail('Verified Staff V5 handoff must survive refresh and logout must return to the isolated login route')
+} else {
+  ok('Verified Staff V5 session survives refresh while logout clears the handoff route')
+}
 const staffCustomerBridgeScript = read('gc-staff-customer-bridge-20261019.js')
 const staffUnifiedStyles = read('gc-staff-ui-refinement-20261019-v4.css')
 const staffV5EnhancementLoader = read('staff-os-v5-enhancement-loader-20261017.js')
