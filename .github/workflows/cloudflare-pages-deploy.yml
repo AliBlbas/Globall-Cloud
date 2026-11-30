@@ -10,7 +10,9 @@ permissions:
 
 concurrency:
   group: globall-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/Product' }}
+  # Keep normal Product deployments serialized. A deliberately tagged [force-ci]
+  # recovery commit may replace a stale post-deploy run blocking the release queue.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/Product' || contains(github.event.head_commit.message, '[force-ci]') }}
 
 jobs:
   verify-and-deploy:
