@@ -284,7 +284,7 @@ if (!productionMiddleware.includes("const STAFF_LOGIN = /^\\/staff-login") ||
     !isolatedStaffLoginJs.includes('staff.is_active !== true') ||
     isolatedStaffLoginJs.includes('/functions/v1/account-admin/?kind=staff') ||
     !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)") ||
-    !isolatedStaffLoginJs.includes("location.replace('/staff-os-v5?staff_login=success')")) {
+    !isolatedStaffLoginJs.includes("location.replace('/staff-os-v5.html?staff_login=success')")) {
   fail('Staff entry must use the isolated native login page and verify the signed-in user through the protected staff directory')
 } else {
   ok('Staff entry uses isolated native inputs and redirects only after protected Staff identity verification')
