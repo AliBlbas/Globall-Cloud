@@ -2005,23 +2005,33 @@ async function renderCustomers() {
       await waitForSupabase();
 
       if (handoff) {
-        // The standalone native login has already authenticated and verified the
-        // staff account. Keep the loading surface visible while the same Auth
-        // session is restored; do not flash the legacy empty login form.
-        const restored = await verifyStoredSession();
-        if (restored) {
-          // Keep the handoff marker while this authenticated Staff OS tab is open.
-          // The edge middleware uses it to serve V5 again on refresh; the session
-          // and current staff identity are still verified on every page boot.
+        // Show the protected Staff login surface immediately. A slow or unavailable
+        // persisted-session/MFA lookup must never leave mobile Safari on the loader.
+        // The existing login handler still verifies the Supabase JWT and staff role
+        // before any operational data or shell is rendered.
+        renderLogin(false, 'پشکنینی Session دەکرێت؛ دەتوانیت ئەگەر پێویست بوو دووبارە بچیتەژوورەوە.');
+        const restore = verifyStoredSession();
+        const result = await Promise.race([
+          restore.then(restored => ({ restored })).catch(error => ({ error })),
+          new Promise(resolve => setTimeout(() => resolve({ timeout: true }), 7000))
+        ]);
+
+        if (result.restored) {
+          // Keep the handoff marker while the authenticated Staff OS tab is open.
           return;
         }
 
-        // If this browser did not persist the handoff session, return to the
-        // same native login UI instead of presenting a second, stale login form.
-        const params = new URLSearchParams(location.search);
-        params.delete('staff_login');
-        params.set('handoff', 'failed');
-        location.replace('/staff' + (params.toString() ? '?' + params.toString() : ''));
+        // Missing/expired sessions and slow mobile auth lookups fall back to the
+        // visible login form on this protected route instead of redirecting through
+        // another boot sequence. A late restore cannot override an active login attempt.
+        if (!state.loginAttempted) {
+          const msg = document.getElementById('loginMsg');
+          if (msg) {
+            msg.textContent = result.timeout
+              ? 'پشکنینی Session دوا کەوتووە؛ دەتوانیت بە ئیمەیل و وشەی نهێنی بچیتەژوورەوە.'
+              : result.error?.message || 'Session ـی پێشوو نەگەڕایەوە؛ تکایە بە ئیمەیل و وشەی نهێنی بچۆ ژوورەوە.';
+          }
+        }
         return;
       }
 
