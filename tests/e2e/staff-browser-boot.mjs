@@ -17,10 +17,9 @@ const engines = [
   { name: 'WebKit (Safari engine)', type: webkit },
 ];
 const targets = [
-  { label: 'canonical Staff OS V5', path: '/staff-os-v5.html' },
+  // Public smoke validates every alias returns the isolated login. Browser
+  // smoke checks the real mobile login UX once, then its authenticated V5 handoff.
   { label: 'short Staff entry alias', path: '/staff' },
-  { label: 'legacy Staff OS entry alias', path: '/staff-os' },
-  { label: 'canonical V5 entry alias', path: '/staff-os-v5.html' },
   { label: 'mocked Staff session handoff', path: '/staff-os-v5.html?staff_login=success', handoff: true },
 ];
 const failures = [];
@@ -122,7 +121,7 @@ for (const engine of engines) {
         targetUrl.searchParams.set('browser-smoke', '20261130-staff-handoff');
         await page.goto(targetUrl.toString(), {
           waitUntil: 'domcontentloaded',
-          timeout: 45000,
+          timeout: 20000,
         });
         await page.waitForFunction(() => {
           const root = document.querySelector('#app');
@@ -133,8 +132,8 @@ for (const engine of engines) {
             root.querySelector('.gc-entry-actions') ||
             root.querySelector('.gc-entry-detail')
           );
-        }, undefined, { timeout: 55000 });
-        await page.waitForTimeout(800);
+        }, undefined, { timeout: 20000 });
+        await page.waitForTimeout(400);
       } catch (error) {
         navigationError = String(error?.message || error).slice(0, 800);
       }
