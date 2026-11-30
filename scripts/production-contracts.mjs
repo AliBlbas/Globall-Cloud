@@ -101,6 +101,9 @@ if (!staffV5Matcher.includes('staff-os-v5') || staffV5Matcher.includes('staff|')
 else ok('V5 middleware assets are isolated to V5 routes');
 if (!productionMiddleware.includes("if (['/staff', '/staff/', '/staff-portal', '/staff-portal/', '/staff-portal.html'].includes(requestPath) || STAFF_LOGIN.test(requestPath))") || !productionMiddleware.includes("new URL('/staff-login', requestUrl)") || !productionMiddleware.includes("path = '/staff-login.html'") || !productionMiddleware.includes("pageRequest = new Request(destination.toString(), context.request)") || !productionMiddleware.includes('destination.search = requestUrl.search') || !productionMiddleware.includes('if (STAFF_LOGIN.test(path)) continue;')) fail('short Staff routes must internally rewrite to the standalone native login');
 else ok('Short Staff routes internally rewrite to the standalone mobile login before the V5 console');
+const staffFallbackRoutes = ['/staff /staff-login.html 200','/staff/ /staff-login.html 200','/staff-portal /staff-login.html 200','/staff-portal/ /staff-login.html 200','/staff-portal.html /staff-login.html 200'];
+if (!staffFallbackRoutes.every((route) => redirects.includes(route))) fail('All Staff entry fallback routes must open the isolated mobile login');
+else ok('All Staff entry fallback routes use the isolated mobile login');
 const publicStaffNavigation = read('site-navigation-20260909.js');
 const publicStaffGuard = read('public-staff-guard-20260909.js');
 if (!publicStaffNavigation.includes("staff:   { href: '/staff'") || !publicStaffGuard.includes("location.replace('/staff')") || !publicStaffGuard.includes("location.assign('/staff')")) fail('All public Staff navigation must enter through the isolated mobile login route');
