@@ -26,19 +26,24 @@
       auth: { persistSession:true, autoRefreshToken:true, detectSessionInUrl:true, storageKey:STORAGE_KEY }
     });
   };
+  const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;
   const verifyStaff = async (session) => {
     if (!session?.access_token || !session?.user?.id) throw new Error('Session ـی هەژمار بەردەست نییە.');
-    const response = await fetch(SUPABASE_URL + '/functions/v1/account-admin/?kind=staff', {
-      method:'GET',
-      headers:{ apikey:SUPABASE_KEY, Authorization:'Bearer ' + session.access_token, Accept:'application/json' },
-      cache:'no-store'
+    const response = await fetch(STAFF_VERIFY_URL, {
+      method: 'GET',
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access_token}`, Accept: 'application/json' },
+      cache: 'no-store'
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error || payload.message || 'پشکنینی دەستگەیشتنی Staff سەرکەوتوو نەبوو.');
-    const staff = (Array.isArray(payload.items) ? payload.items : []).find(row =>
-      String(row.id) === String(session.user.id) && row.is_active === true
-    );
-    if (!staff) throw new Error('ئەم هەژمارە مافی چوونەژوورەوەی Staff OS ـی نییە یان چالاک نییە.');
+    if (!response.ok || payload?.authorized !== true || !payload?.staff?.id) {
+      if (response.status === 401) throw new Error('Session ـی هەژمار پشتڕاست نەکراوەتەوە. تکایە دووبارە بچۆ ژوورەوە.');
+      if (response.status === 403) throw new Error('ئەم هەژمارە مافی چوونەژوورەوەی Staff OS ـی نییە یان چالاک نییە.');
+      throw new Error(payload?.error || payload?.message || 'پشکنینی دەستگەیشتنی Staff سەرکەوتوو نەبوو.');
+    }
+    const staff = payload.staff;
+    if (String(staff.id) !== String(session.user.id) || staff.is_active !== true) {
+      throw new Error('هەژماری Staff پشتڕاست نەکرایەوە. تکایە پەیوەندی بە بەڕێوەبەرەوە بکە.');
+    }
     return staff;
   };
   const openConsole = () => {

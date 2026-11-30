@@ -8,4 +8,4 @@ Target: `/staff` -> `/staff-os.html` Staff OS.
 - Refresh with valid session: restores Staff OS from the persisted Supabase session.
 - Non-staff authenticated account: signed out and shown the login gate with a forbidden message.
 - MFA: successful TOTP verification enters Staff OS without changing route; failed code remains on MFA step.
-- Staff verification uses RLS-scoped `staff` access; no service-role key is used in the browser.
+- Staff verification calls `staff-auth-verify`, which validates the caller's Supabase JWT and checks only the matching `staff.id`; any service-role credential remains inside the Edge Function and is never exposed to the browser.
