@@ -19,6 +19,8 @@ const engines = [
 const targets = [
   { label: 'canonical Staff OS V5', path: '/staff-os-v5.html' },
   { label: 'short Staff entry alias', path: '/staff' },
+  { label: 'legacy Staff OS entry alias', path: '/staff-os' },
+  { label: 'canonical V5 entry alias', path: '/staff-os-v5.html' },
   { label: 'mocked Staff session handoff', path: '/staff-os-v5.html?staff_login=success', handoff: true },
 ];
 const failures = [];
@@ -42,28 +44,26 @@ for (const engine of engines) {
       const staffVerifierRequests = [];
       const legacyDirectoryRequests = [];
       if (target.handoff) {
-        await page.addInitScript(() => {
-          const session = {
-            access_token: 'gc-browser-smoke-token',
-            token_type: 'bearer',
-            expires_in: 3600,
-            expires_at: Math.floor(Date.now() / 1000) + 3600,
-            user: { id: '00000000-0000-4000-8000-000000000001', email: 'staff-smoke@example.invalid' },
-          };
-          window.supabase = {
-            createClient: () => ({
-              auth: {
-                getSession: async () => ({ data: { session }, error: null }),
-                signOut: async () => ({ error: null }),
-                mfa: {
-                  getAuthenticatorAssuranceLevel: async () => ({
-                    data: { currentLevel: 'aal1', nextLevel: 'aal1' },
-                    error: null,
-                  }),
-                },
-              },
-            }),
-          };
+        await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js', async (route) => {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/javascript',
+            body: `window.supabase = {
+              createClient: () => ({
+                auth: {
+                  getSession: async () => ({ data: { session: {
+                    access_token: 'gc-browser-smoke-token',
+                    token_type: 'bearer',
+                    expires_in: 3600,
+                    expires_at: Math.floor(Date.now() / 1000) + 3600,
+                    user: { id: '00000000-0000-4000-8000-000000000001', email: 'staff-smoke@example.invalid' }
+                  } }, error: null }),
+                  signOut: async () => ({ error: null }),
+                  mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: 'aal1', nextLevel: 'aal1' }, error: null }) }
+                }
+              })
+            };`,
+          });
         });
         await page.route('https://ahslifnthiwfkmaswjno.supabase.co/functions/v1/**', async (route) => {
           const url = new URL(route.request().url());
@@ -185,7 +185,7 @@ for (const engine of engines) {
           url: location.href,
           loginVisible: Boolean(login && email && password && email.getBoundingClientRect().height > 0),
           standaloneLogin: Boolean(root?.matches('[data-gc-isolated-login="1"]') || root?.querySelector('[data-gc-isolated-login="1"]')),
-          stayedOnStandaloneRoute: Boolean(root?.matches('[data-gc-isolated-login="1"]') || root?.querySelector('[data-gc-isolated-login="1"]')) ? location.pathname === '/staff' : true,
+          stayedOnStandaloneRoute: Boolean(root?.matches('[data-gc-isolated-login="1"]') || root?.querySelector('[data-gc-isolated-login="1"]')) ? location.pathname === new URL(target.path, location.origin).pathname : true,
           staffLoginScriptRequested: resources.some((url) => url.includes('/staff-login.js')),
           staffLoginStylesRequested: resources.some((url) => url.includes('/staff-login.css')),
           loginEmailAttributes: email ? { name: email.name, inputMode: email.inputMode, autocapitalize: email.autocapitalize, autocomplete: email.autocomplete } : null,
