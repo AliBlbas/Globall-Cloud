@@ -283,7 +283,18 @@ if (!productionMiddleware.includes("const STAFF_LOGIN = /^\\/staff-login") ||
 }
 const staffV5Script = read('staff-os-v5-20261017.js')
 if (!staffV5Script.includes('login-hint') || !staffV5Script.includes('هەژماری چالاکی Staff') || !staffV5Script.includes('invalid login credentials') || !staffV5Script.includes('if (!email)')) fail('Staff login must explain example email and show actionable authentication errors');
-else ok('Staff login clarifies example email and surfaces actionable Auth errors');
+else ok('Staff login clarifies example email and surfaces actionable Auth errors')
+const staffIdentityBlock = staffV5Script.match(/async function identify\(session\)\s*\{([\s\S]*?)\n  \}/)?.[1] || ''
+if (!staffV5Script.includes("const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;") ||
+    !staffIdentityBlock.includes('fetch(STAFF_VERIFY_URL') ||
+    !staffIdentityBlock.includes('payload?.authorized !== true') ||
+    !staffIdentityBlock.includes('String(me.id) !== String(session.user.id)') ||
+    !staffIdentityBlock.includes("me.is_active !== true") ||
+    staffIdentityBlock.includes("account('staff')")) {
+  fail('Staff V5 session restoration must verify the authenticated user through staff-auth-verify, not enumerate the staff directory')
+} else {
+  ok('Staff V5 session restoration uses the isolated current-user verifier')
+};
 const staffCustomerBridgeScript = read('gc-staff-customer-bridge-20261019.js')
 const staffUnifiedStyles = read('gc-staff-ui-refinement-20261019-v4.css')
 const staffV5EnhancementLoader = read('staff-os-v5-enhancement-loader-20261017.js')
