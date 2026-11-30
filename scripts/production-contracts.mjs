@@ -99,8 +99,16 @@ const productionMiddleware = read('functions/_middleware.js');
 const staffV5Matcher = productionMiddleware.split('\n').find((line) => line.startsWith('const STAFF_V5 = ')) || '';
 if (!staffV5Matcher.includes('staff-os-v5') || staffV5Matcher.includes('staff|') || staffV5Matcher.includes('staff-os|')) fail('V5-only middleware route scope is incorrect');
 else ok('V5 middleware assets are isolated to V5 routes');
-if (!productionMiddleware.includes("if (['/staff', '/staff/', '/staff-portal', '/staff-portal/', '/staff-portal.html'].includes(requestPath) || STAFF_LOGIN.test(requestPath))") || !productionMiddleware.includes("new URL('/staff-login', requestUrl)") || !productionMiddleware.includes("path = '/staff-login.html'") || !productionMiddleware.includes("pageRequest = new Request(destination.toString(), context.request)") || !productionMiddleware.includes('destination.search = requestUrl.search') || !productionMiddleware.includes('if (STAFF_LOGIN.test(path)) continue;')) fail('short Staff routes must internally rewrite to the standalone native login');
-else ok('Short Staff routes internally rewrite to the standalone mobile login before the V5 console');
+if (!productionMiddleware.includes("const staffEntryAlias = [") ||
+    !productionMiddleware.includes("'/staff-os', '/staff-os/', '/staff-os.html'") ||
+    !productionMiddleware.includes("STAFF_V5.test(requestPath) && !verifiedStaffHandoff") ||
+    !productionMiddleware.includes("requestUrl.searchParams.get('staff_login') === 'success'") ||
+    !productionMiddleware.includes("new URL('/staff-login', requestUrl)") ||
+    !productionMiddleware.includes("path = '/staff-login.html'") ||
+    !productionMiddleware.includes("pageRequest = new Request(destination.toString(), context.request)") ||
+    !productionMiddleware.includes('destination.search = requestUrl.search') ||
+    !productionMiddleware.includes('if (STAFF_LOGIN.test(path)) continue;')) fail('all unauthenticated Staff routes must internally rewrite to the isolated native login while preserving only verified V5 handoff');
+else ok('All initial Staff routes use isolated login; only the explicit verified V5 handoff bypasses it');
 const staffFallbackRoutes = ['/staff /staff-login.html 200','/staff/ /staff-login.html 200','/staff-portal /staff-login.html 200','/staff-portal/ /staff-login.html 200','/staff-portal.html /staff-login.html 200'];
 if (!staffFallbackRoutes.every((route) => redirects.includes(route))) fail('All Staff entry fallback routes must open the isolated mobile login');
 else ok('All Staff entry fallback routes use the isolated mobile login');
