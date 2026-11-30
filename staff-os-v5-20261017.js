@@ -400,7 +400,10 @@
     document.getElementById('logoutBtn')?.addEventListener('click', async () => {
       try {
         await state.client.auth.signOut();
-        state.session=null; state.staff=null; state.loginAttempted=false; renderLogin();
+        state.session=null; state.staff=null; state.loginAttempted=false;
+        // Clear the V5 handoff URL after logout so the edge middleware routes
+        // the next visit back through the isolated secure login page.
+        location.replace('/staff');
       } catch (error) {
         toast(errorText(error, 'چوونەدەرەوە سەرکەوتوو نەبوو'), 'bad');
       }
@@ -2007,10 +2010,9 @@ async function renderCustomers() {
         // session is restored; do not flash the legacy empty login form.
         const restored = await verifyStoredSession();
         if (restored) {
-          const params = new URLSearchParams(location.search);
-          params.delete('staff_login');
-          const query = params.toString();
-          history.replaceState(null, '', location.pathname + (query ? '?' + query : '') + location.hash);
+          // Keep the handoff marker while this authenticated Staff OS tab is open.
+          // The edge middleware uses it to serve V5 again on refresh; the session
+          // and current staff identity are still verified on every page boot.
           return;
         }
 
