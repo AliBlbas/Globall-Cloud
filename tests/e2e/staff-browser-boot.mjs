@@ -2,7 +2,7 @@
 /*
  * Read-only production browser smoke test for Staff OS V5.
  * Chromium and WebKit (Safari engine) run at a mobile viewport.
- * No credentials are entered and no authenticated actions are performed.
+ * No real credentials are entered; the handoff case uses an isolated mocked staff session and stubbed API responses.
  */
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
@@ -86,7 +86,7 @@ for (const engine of engines) {
             });
             return;
           }
-          if (url.pathname.endsWith('/account-admin')) legacyDirectoryRequests.push(url.pathname + url.search);
+          if (url.pathname.endsWith('/account-admin') && url.searchParams.get('kind') === 'staff') legacyDirectoryRequests.push(url.pathname + url.search);
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
