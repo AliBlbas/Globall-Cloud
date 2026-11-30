@@ -2016,7 +2016,8 @@ async function renderCustomers() {
           new Promise(resolve => setTimeout(() => resolve({ timeout: true }), 7000))
         ]);
 
-        if (result.restored) {
+        const restored = Boolean(result.restored);
+        if (restored) {
           // Keep the handoff marker while the authenticated Staff OS tab is open.
           return;
         }
