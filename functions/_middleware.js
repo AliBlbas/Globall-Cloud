@@ -155,9 +155,16 @@ export async function onRequest(context) {
   // Pages _redirects rules do not run for requests handled by this global middleware.
   // Use the extensionless asset path internally because Pages normalizes direct .html URLs;
   // this serves staff-os-v5.html while keeping the requested staff entry URL in the browser address bar.
-  if (['/staff', '/staff/', '/staff-portal', '/staff-portal/', '/staff-portal.html'].includes(requestPath) || STAFF_LOGIN.test(requestPath)) {
-    // Use a small standalone login page for mobile text entry. It deliberately
-    // avoids the full Staff OS CSS/JS stack until native email/password input is complete.
+  const staffEntryAlias = [
+    '/staff', '/staff/', '/staff-os', '/staff-os/', '/staff-os.html',
+    '/staff-portal', '/staff-portal/', '/staff-portal.html',
+  ].includes(requestPath);
+  const verifiedStaffHandoff = STAFF_V5.test(requestPath)
+    && requestUrl.searchParams.get('staff_login') === 'success';
+  if (staffEntryAlias || STAFF_LOGIN.test(requestPath) || (STAFF_V5.test(requestPath) && !verifiedStaffHandoff)) {
+    // All first-entry paths use the isolated native login surface. V5 is served
+    // only after the dedicated login has verified the identity and handed off
+    // its persisted Supabase session via staff_login=success.
     const destination = new URL('/staff-login', requestUrl);
     destination.search = requestUrl.search;
     pageRequest = new Request(destination.toString(), context.request);
