@@ -19,6 +19,7 @@ const engines = [
 const targets = [
   { label: 'canonical Staff OS V5', path: '/staff-os-v5.html' },
   { label: 'short Staff entry alias', path: '/staff' },
+  { label: 'mocked Staff session handoff', path: '/staff-os-v5.html?staff_login=success', handoff: true },
 ];
 const failures = [];
 
@@ -38,6 +39,61 @@ for (const engine of engines) {
         serviceWorkers: 'block',
       });
       const page = await context.newPage();
+      const staffVerifierRequests = [];
+      const legacyDirectoryRequests = [];
+      if (target.handoff) {
+        await page.addInitScript(() => {
+          const session = {
+            access_token: 'gc-browser-smoke-token',
+            token_type: 'bearer',
+            expires_in: 3600,
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+            user: { id: '00000000-0000-4000-8000-000000000001', email: 'staff-smoke@example.invalid' },
+          };
+          window.supabase = {
+            createClient: () => ({
+              auth: {
+                getSession: async () => ({ data: { session }, error: null }),
+                signOut: async () => ({ error: null }),
+                mfa: {
+                  getAuthenticatorAssuranceLevel: async () => ({
+                    data: { currentLevel: 'aal1', nextLevel: 'aal1' },
+                    error: null,
+                  }),
+                },
+              },
+            }),
+          };
+        });
+        await page.route('https://ahslifnthiwfkmaswjno.supabase.co/functions/v1/**', async (route) => {
+          const url = new URL(route.request().url());
+          if (url.pathname.endsWith('/staff-auth-verify')) {
+            staffVerifierRequests.push(url.pathname);
+            await route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                authorized: true,
+                staff: {
+                  id: '00000000-0000-4000-8000-000000000001',
+                  email: 'staff-smoke@example.invalid',
+                  full_name: 'Browser Smoke Staff',
+                  role: 'operations',
+                  branch: 'erbil',
+                  is_active: true,
+                },
+              }),
+            });
+            return;
+          }
+          if (url.pathname.endsWith('/account-admin')) legacyDirectoryRequests.push(url.pathname + url.search);
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ items: [] }),
+          });
+        });
+      }
       const consoleErrors = [];
       const pageErrors = [];
       const failedRequests = [];
@@ -62,7 +118,9 @@ for (const engine of engines) {
 
       let navigationError = '';
       try {
-        await page.goto(site + target.path + '?browser-smoke=20261125', {
+        const targetUrl = new URL(target.path, site);
+        targetUrl.searchParams.set('browser-smoke', '20261130-staff-handoff');
+        await page.goto(targetUrl.toString(), {
           waitUntil: 'domcontentloaded',
           timeout: 45000,
         });
@@ -147,10 +205,15 @@ for (const engine of engines) {
         };
       });
 
+      state.staffVerifierRequested = staffVerifierRequests.length > 0;
+      state.legacyDirectoryRequests = legacyDirectoryRequests;
       const requiredAssetsReady = state.standaloneLogin
         ? state.staffLoginScriptRequested && state.staffLoginStylesRequested
         : state.qrCodeAvailable && state.barcodeAvailable && state.entryLoaderRequested && state.controllerRequested && state.watchdogRequested && state.qrCodeRequested && state.barcodeRequested;
-      const success = (state.loginVisible || state.dashboardVisible) && (!state.loginVisible || (keyboardEntryWorks && emptySubmitGuardWorks && state.stayedOnStandaloneRoute)) && state.supabaseAvailable && requiredAssetsReady && state.horizontalOverflowPx <= 1 && !navigationError && pageErrors.length === 0 && failedRequests.length === 0 && failedResponses.length === 0;
+      const surfaceReady = target.handoff
+        ? state.dashboardVisible && state.staffVerifierRequested && state.legacyDirectoryRequests.length === 0
+        : state.loginVisible || state.dashboardVisible;
+      const success = surfaceReady && (!state.loginVisible || (keyboardEntryWorks && emptySubmitGuardWorks && state.stayedOnStandaloneRoute)) && state.supabaseAvailable && requiredAssetsReady && state.horizontalOverflowPx <= 1 && !navigationError && pageErrors.length === 0 && failedRequests.length === 0 && failedResponses.length === 0;
       console.log(JSON.stringify({
         engine: engine.name,
         target: target.label,
