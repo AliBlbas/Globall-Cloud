@@ -47,7 +47,7 @@
     return staff;
   };
   const openConsole = () => {
-    location.replace('/staff-os-v5?staff_login=success');
+    location.replace('/staff-os-v5.html?staff_login=success');
   };
   form?.addEventListener('submit', async (event) => {
     event.preventDefault();
