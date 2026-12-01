@@ -163,8 +163,6 @@ for (const engine of engines) {
             !input.readOnly &&
             input.style.getPropertyValue('user-select') === 'text' &&
             input.style.getPropertyPriority('user-select') === 'important' &&
-            input.style.getPropertyValue('-webkit-user-modify') === 'read-write-plaintext-only' &&
-            input.style.getPropertyPriority('-webkit-user-modify') === 'important' &&
             input.style.getPropertyValue('pointer-events') === 'auto' &&
             input.style.getPropertyPriority('pointer-events') === 'important'
           ))).then(results => results.every(Boolean));

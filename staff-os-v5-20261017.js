@@ -367,7 +367,6 @@
       input.readOnly = false;
       input.style.setProperty('-webkit-user-select', 'text', 'important');
       input.style.setProperty('user-select', 'text', 'important');
-      input.style.setProperty('-webkit-user-modify', 'read-write-plaintext-only', 'important');
       input.style.setProperty('pointer-events', 'auto', 'important');
       input.style.setProperty('touch-action', 'auto', 'important');
       input.style.setProperty('font-size', '16px', 'important');
