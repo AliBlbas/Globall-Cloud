@@ -90,7 +90,7 @@ const headerGuards = [
 ]
 for (const [label, passed] of headerGuards) if (!passed) fail(label)
 if (headerGuards.every(([, passed]) => passed)) ok('CSP service allowlist and private/static cache contracts are aligned')
-for (const route of ['/track /track/index.html 200','/track/ /track/index.html 200','/tracking /track/index.html 200','/tracking/ /track/index.html 200','/tracking-integration /track/index.html 200','/staff /staff-login.html 200','/staff/ /staff-login.html 200','/staff-os-v5 /staff-os-v5.html 302!','/status /system-status.html 302','/status/ /system-status.html 302']) if (!redirects.includes(route)) fail(`route contract missing: ${route}`)
+for (const route of ['/track /track/index.html 200','/track/ /track/index.html 200','/tracking /track/index.html 200','/tracking/ /track/index.html 200','/tracking-integration /track/index.html 200','/staff /staff-os-v5.html 200','/staff/ /staff-os-v5.html 200','/staff-os-v5 /staff-os-v5.html 200','/status /system-status.html 302','/status/ /system-status.html 302']) if (!redirects.includes(route)) fail(`route contract missing: ${route}`)
 if (redirects.includes('/tracking-integration.html /track 301') || redirects.includes('/tracking /track 301') || redirects.includes('/tracking-integration /tracking-integration.html 200')) fail('tracking aliases must not redirect back into another tracking alias')
 else ok('Tracking aliases are loop-free and serve one canonical static page')
 if (redirects.includes('/staff-os.html /staff-os-v5.html 302!') || redirects.includes('/staff-os /staff-os-v5.html 200') || redirects.includes('/staff-os/ /staff-os-v5.html 200')) fail('legacy Staff OS entry must not redirect back to V5');
@@ -101,21 +101,19 @@ if (!staffV5Matcher.includes('staff-os-v5') || staffV5Matcher.includes('staff|')
 else ok('V5 middleware assets are isolated to V5 routes');
 if (!productionMiddleware.includes("const staffEntryAlias = [") ||
     !productionMiddleware.includes("'/staff-os', '/staff-os/', '/staff-os.html'") ||
-    !productionMiddleware.includes("STAFF_V5.test(requestPath) && !verifiedStaffHandoff") ||
-    !productionMiddleware.includes("requestUrl.searchParams.get('staff_login') === 'success'") ||
-    !productionMiddleware.includes("new URL('/staff-login', requestUrl)") ||
-    !productionMiddleware.includes("path = '/staff-login.html'") ||
+    !productionMiddleware.includes("new URL('/staff-os-v5.html', requestUrl)") ||
+    !productionMiddleware.includes("path = '/staff-os-v5.html'") ||
     !productionMiddleware.includes("pageRequest = new Request(destination.toString(), context.request)") ||
     !productionMiddleware.includes('destination.search = requestUrl.search') ||
-    !productionMiddleware.includes('if (STAFF_LOGIN.test(path)) continue;')) fail('all unauthenticated Staff routes must internally rewrite to the isolated native login while preserving only verified V5 handoff');
-else ok('All initial Staff routes use isolated login; only the explicit verified V5 handoff bypasses it');
-const staffFallbackRoutes = ['/staff /staff-login.html 200','/staff/ /staff-login.html 200','/staff-portal /staff-login.html 200','/staff-portal/ /staff-login.html 200','/staff-portal.html /staff-login.html 200'];
-if (!staffFallbackRoutes.every((route) => redirects.includes(route))) fail('All Staff entry fallback routes must open the isolated mobile login');
-else ok('All Staff entry fallback routes use the isolated mobile login');
+    !productionMiddleware.includes("destination.searchParams.delete('staff_login')")) fail('all Staff routes must internally rewrite to the single canonical V5 login');
+else ok('All Staff routes use the single canonical V5 login and shell');
+const staffFallbackRoutes = ['/staff /staff-os-v5.html 200','/staff/ /staff-os-v5.html 200','/staff-portal /staff-os-v5.html 200','/staff-portal/ /staff-os-v5.html 200','/staff-portal.html /staff-os-v5.html 200'];
+if (!staffFallbackRoutes.every((route) => redirects.includes(route))) fail('All Staff entry fallback routes must open the canonical V5 login');
+else ok('All Staff entry fallback routes use the canonical V5 login');
 const publicStaffNavigation = read('site-navigation-20260909.js');
 const publicStaffGuard = read('public-staff-guard-20260909.js');
-if (!publicStaffNavigation.includes("staff:   { href: '/staff'") || !publicStaffGuard.includes("location.replace('/staff')") || !publicStaffGuard.includes("location.assign('/staff')")) fail('All public Staff navigation must enter through the isolated mobile login route');
-else ok('Public Staff navigation consistently enters through the isolated mobile login');
+if (!publicStaffNavigation.includes("staff:   { href: '/staff'") || !publicStaffGuard.includes("location.replace('/staff')") || !publicStaffGuard.includes("location.assign('/staff')")) fail('All public Staff navigation must enter through the canonical V5 login route');
+else ok('Public Staff navigation consistently enters through the canonical V5 login');
 const legacyStaffHtml = read('staff-os.html')
 const staffHealthPanel = read('staff-os-data-health-panel.js');
 const staffHealthFunction = read('supabase/functions/staff-data-health/index.ts');
@@ -264,30 +262,15 @@ if (!shopAuthMigration.includes('private.is_real_authenticated_session()') ||
   ok('Authenticated shop order RPC rejects anonymous sessions and duplicate stock reservation lines')
 }
 
-const isolatedStaffLogin = read('staff-login.html')
-const isolatedStaffLoginCss = read('staff-login.css')
-const isolatedStaffLoginJs = read('staff-login.js')
-if (!productionMiddleware.includes("const STAFF_LOGIN = /^\\/staff-login") ||
-    !productionMiddleware.includes("new URL('/staff-login', requestUrl)") ||
-    !productionMiddleware.includes('if (STAFF_LOGIN.test(path)) continue;') ||
-    !isolatedStaffLogin.includes('data-gc-isolated-login="1"') ||
-    !isolatedStaffLogin.includes('staff-login.js?v=20261201-staff-session-handoff-1') ||
-    !isolatedStaffLoginCss.includes('-webkit-user-select:text!important') ||
-    !isolatedStaffLoginCss.includes('-webkit-user-modify:read-write-plaintext-only!important') ||
-    !isolatedStaffLoginJs.includes('auth.signInWithPassword') ||
-    !isolatedStaffLoginJs.includes('storageKey:STORAGE_KEY') ||
-    !isolatedStaffLoginJs.includes('Do not auto-restore an old session on page load') ||
-    isolatedStaffLoginJs.includes('then(() => restoreSession())') ||
-    !isolatedStaffLoginJs.includes('const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;') ||
-    !isolatedStaffLoginJs.includes('payload?.authorized !== true') ||
-    !isolatedStaffLoginJs.includes('String(staff.id) !== String(session.user.id)') ||
-    !isolatedStaffLoginJs.includes('staff.is_active !== true') ||
-    isolatedStaffLoginJs.includes('/functions/v1/account-admin/?kind=staff') ||
-    !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)") ||
-    !isolatedStaffLoginJs.includes("location.replace('/staff-os-v5.html?staff_login=success')")) {
-  fail('Staff entry must use the isolated native login page and verify the signed-in user through the protected staff directory')
+const staffV5Entry = read('staff-os-v5.html')
+const staffV5Loader = read('staff-os-entry-loader-20261124.js')
+if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js') ||
+    !staffV5Loader.includes('staff-os-v5-20261017.js') ||
+    !productionMiddleware.includes("new URL('/staff-os-v5.html', requestUrl)") ||
+    !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)")) {
+  fail('Staff entry must use the single canonical V5 login and protected Staff identity verification')
 } else {
-  ok('Staff entry uses isolated native inputs and redirects only after protected Staff identity verification')
+  ok('Staff entry uses the single canonical V5 login and protected Staff identity verification')
 }
 const staffV5Script = read('staff-os-v5-20261017.js')
 if (!staffV5Script.includes('login-hint') || !staffV5Script.includes('هەژماری چالاکی Staff') || !staffV5Script.includes('invalid login credentials') || !staffV5Script.includes('if (!email)')) fail('Staff login must explain example email and show actionable authentication errors');

@@ -158,17 +158,17 @@ export async function onRequest(context) {
   const staffEntryAlias = [
     '/staff', '/staff/', '/staff-os', '/staff-os/', '/staff-os.html',
     '/staff-portal', '/staff-portal/', '/staff-portal.html',
+    '/staff-os-v5', '/staff-os-v5.html',
   ].includes(requestPath);
-  const verifiedStaffHandoff = STAFF_V5.test(requestPath)
-    && requestUrl.searchParams.get('staff_login') === 'success';
-  if (staffEntryAlias || STAFF_LOGIN.test(requestPath) || (STAFF_V5.test(requestPath) && !verifiedStaffHandoff)) {
-    // All first-entry paths use the isolated native login surface. V5 is served
-    // only after the dedicated login has verified the identity and handed off
-    // its persisted Supabase session via staff_login=success.
-    const destination = new URL('/staff-login', requestUrl);
+  if (staffEntryAlias || STAFF_LOGIN.test(requestPath) || STAFF_V5.test(requestPath)) {
+    // Every Staff entry uses the canonical V5 login and shell. Keeping auth and
+    // the operating system in one document prevents Safari from showing a second
+    // login page while a persisted session is being handed off between documents.
+    const destination = new URL('/staff-os-v5.html', requestUrl);
     destination.search = requestUrl.search;
+    destination.searchParams.delete('staff_login');
     pageRequest = new Request(destination.toString(), context.request);
-    path = '/staff-login.html';
+    path = '/staff-os-v5.html';
   }
   if (requestPath === '/health' || requestPath === '/api/health') return new Response(JSON.stringify({ok:true,service:'globall-cloud',cloudflare:'pages',edge:'ok',timestamp:new Date().toISOString()}), {status:200,headers:{'content-type':'application/json; charset=UTF-8','cache-control':'no-store'}});
   if (requestPath === '/release.json') return new Response(JSON.stringify({service:'globall-cloud',branch:context.env?.CF_PAGES_BRANCH||'main',commit:context.env?.CF_PAGES_COMMIT_SHA||null,generated_at:new Date().toISOString()}), {status:200,headers:{'content-type':'application/json; charset=UTF-8','cache-control':'no-store'}});
