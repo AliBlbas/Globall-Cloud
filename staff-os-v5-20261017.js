@@ -15,6 +15,7 @@
     shipmentControl: `${SUPABASE_URL}/functions/v1/staff-shipment-control`,
   };
   const REQUEST_TIMEOUT_MS = 9000;
+  const HANDOFF_KEY = 'gc-staff-os-session-handoff-v1';
   const ROLES = ['admin','super_admin','accountant','finance','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','driver','delivery'];
   const BRANCHES = ['all','china','dubai','erbil','usa'];
   const MODES = ['air','land','sea'];
@@ -113,6 +114,31 @@
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  async function getBootSession() {
+    // Prefer the same-origin handoff written by the isolated login. This avoids
+    // depending on iOS Safari completing Supabase localStorage persistence before
+    // the redirected V5 document initializes its own client.
+    let handoff = null;
+    try {
+      const raw = sessionStorage.getItem(HANDOFF_KEY);
+      if (raw) handoff = JSON.parse(raw);
+    } catch {}
+    if (handoff?.access_token && handoff?.refresh_token) {
+      try {
+        const restored = await Promise.race([
+          state.client.auth.setSession({ access_token: handoff.access_token, refresh_token: handoff.refresh_token }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('handoff-timeout')), 5000)),
+        ]);
+        if (!restored.error && restored.data?.session) {
+          try { sessionStorage.removeItem(HANDOFF_KEY); } catch {}
+          return restored;
+        }
+      } catch {}
+      try { sessionStorage.removeItem(HANDOFF_KEY); } catch {}
+    }
+    return getSessionSafely();
   }
 
   async function request(base, path='/', options={}) {
@@ -219,7 +245,7 @@
   }
 
   async function verifyStoredSession() {
-    const { data, error } = await getSessionSafely();
+    const { data, error } = await getBootSession();
     if (error) throw error;
     if (state.loginAttempted || !data?.session) return false;
     try {

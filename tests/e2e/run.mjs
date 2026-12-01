@@ -89,7 +89,7 @@ async function publicSuite() {
     await assertHttp(`Staff entry ${route} serves the isolated native login`, `${SITE}${route}?e2e=1`, 200, {}, (body) =>
       typeof body === 'string' &&
       body.includes('data-gc-isolated-login="1"') &&
-      body.includes('staff-login.js?v=20261130-staff-handoff-1') &&
+      body.includes('staff-login.js?v=20261201-staff-session-handoff-1') &&
       body.includes('id="loginEmail"') &&
       body.includes('id="loginPassword"') &&
       !body.includes('staff-os-console.js')

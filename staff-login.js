@@ -3,6 +3,7 @@
   const SUPABASE_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
   const STORAGE_KEY = 'gc-staff-os-auth-v5-ahslifnthiwfkmaswjno';
+  const HANDOFF_KEY = 'gc-staff-os-session-handoff-v1';
   const form = document.getElementById('loginForm');
   const emailInput = document.getElementById('loginEmail');
   const passwordInput = document.getElementById('loginPassword');
@@ -46,7 +47,22 @@
     }
     return staff;
   };
-  const openConsole = () => {
+  const openConsole = (session) => {
+    // Safari can finish the Auth storage write after the next document starts.
+    // Carry the already Staff-verified session through same-origin sessionStorage;
+    // tokens never enter the URL or page history.
+    try {
+      if (session?.access_token && session?.refresh_token) {
+        sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+          expires_at: session.expires_at,
+          expires_in: session.expires_in,
+          token_type: session.token_type,
+          user: session.user,
+        }));
+      }
+    } catch {}
     location.replace('/staff-os-v5.html?staff_login=success');
   };
   form?.addEventListener('submit', async (event) => {
@@ -65,7 +81,7 @@
       if (error) throw error;
       const session = data?.session || (await client.auth.getSession()).data?.session;
       await verifyStaff(session);
-      openConsole();
+      openConsole(session);
     } catch (error) {
       const raw = String(error?.message || '');
       if (/invalid login credentials/i.test(raw)) show('ئیمەیل یان وشەی نهێنی هەڵەیە.');
