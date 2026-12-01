@@ -158,11 +158,21 @@ for (const engine of engines) {
         const emailField = page.locator('#loginEmail');
         const passwordField = page.locator('#loginPassword');
         if (await emailField.isVisible() && await passwordField.isVisible()) {
+          const editabilityGuardWorks = await Promise.all([emailField, passwordField].map(field => field.evaluate(input =>
+            !input.disabled &&
+            !input.readOnly &&
+            input.style.getPropertyValue('user-select') === 'text' &&
+            input.style.getPropertyPriority('user-select') === 'important' &&
+            input.style.getPropertyValue('-webkit-user-modify') === 'read-write-plaintext-only' &&
+            input.style.getPropertyPriority('-webkit-user-modify') === 'important' &&
+            input.style.getPropertyValue('pointer-events') === 'auto' &&
+            input.style.getPropertyPriority('pointer-events') === 'important'
+          ))).then(results => results.every(Boolean));
           await emailField.tap({ timeout: 5000 });
           await page.keyboard.type('ali.staff.test@example.invalid', { delay: 4 });
           await passwordField.tap({ timeout: 5000 });
           await page.keyboard.type('GC-Test-Keyboard-2026!', { delay: 4 });
-          keyboardEntryWorks =
+          keyboardEntryWorks = editabilityGuardWorks &&
             await emailField.inputValue() === 'ali.staff.test@example.invalid' &&
             await passwordField.inputValue() === 'GC-Test-Keyboard-2026!';
         }
