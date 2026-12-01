@@ -27,7 +27,7 @@
     app.querySelector('#gcBootRetry')?.addEventListener('click', () => location.reload(), { once: true });
   };
 
-  let timer = window.setTimeout(renderRecovery, 14000);
+  let timer = window.setTimeout(renderRecovery, 45000);
   const observer = new MutationObserver(() => {
     if (hasRealStaffApp() || hasRecovery()) {
       window.clearTimeout(timer);
