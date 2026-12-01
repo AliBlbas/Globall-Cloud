@@ -56,7 +56,6 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login input#mfaCode {
   -webkit-user-select:text!important;
   user-select:text!important;
   -webkit-touch-callout:default!important;
-  -webkit-user-modify:read-write-plaintext-only!important;
 }
 html body.gc-staff-os-shell.gc-staff-page #app > .login input#loginEmail::placeholder,
 html body.gc-staff-os-shell.gc-staff-page #app > .login input#loginPassword::placeholder {
@@ -121,4 +120,38 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card .form-field 
   color: #294b5d !important;
   -webkit-text-fill-color: #294b5d !important;
   opacity: 1 !important;
+}
+
+/* Native iPhone keyboard layout: keep the active field and submit action above the keyboard. */
+@media (max-width:520px) and (max-height:760px) {
+  html body.gc-staff-os-shell.gc-staff-page #app > .login {
+    align-content:start!important;
+    place-items:stretch!important;
+    padding-top:10px!important;
+    padding-bottom:24px!important;
+  }
+  html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card {
+    padding:16px!important;
+  }
+  html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card h1 {
+    font-size:26px!important;
+    line-height:1.2!important;
+    margin:10px 0 8px!important;
+  }
+  html body.gc-staff-os-shell.gc-staff-page #app > .login .login-hint {
+    margin:7px 0 9px!important;
+    padding:7px 9px!important;
+    line-height:1.6!important;
+  }
+  html body.gc-staff-os-shell.gc-staff-page #app > .login input {
+    min-height:48px!important;
+    padding:9px 12px!important;
+    scroll-margin-top:18px!important;
+    scroll-margin-bottom:260px!important;
+  }
+  html body.gc-staff-os-shell.gc-staff-page #app > .login #loginBtn {
+    min-height:48px!important;
+    margin-bottom:18px!important;
+    scroll-margin-bottom:260px!important;
+  }
 }
