@@ -56,6 +56,7 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login input#mfaCode {
   -webkit-user-select:text!important;
   user-select:text!important;
   -webkit-touch-callout:default!important;
+  -webkit-user-modify:read-write-plaintext-only!important;
 }
 html body.gc-staff-os-shell.gc-staff-page #app > .login input#loginEmail::placeholder,
 html body.gc-staff-os-shell.gc-staff-page #app > .login input#loginPassword::placeholder {
