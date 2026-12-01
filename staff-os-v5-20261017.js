@@ -2079,6 +2079,13 @@ async function renderCustomers() {
       }
     } catch(e){
       if (handoff) {
+        // Do not bounce a verified Staff member back to /staff for a client-side
+        // restore error. The V5 client is already initialized, so keep the user
+        // on the protected surface and let the native V5 login retry in-place.
+        if (state.client) {
+          renderLogin(false, e.message || 'Session نەگەڕایەوە؛ تکایە لە هەمان پەڕەدا دووبارە بچۆ ژوورەوە.');
+          return;
+        }
         const params = new URLSearchParams(location.search);
         params.delete('staff_login');
         params.set('handoff', 'failed');
