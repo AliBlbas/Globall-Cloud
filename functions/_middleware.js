@@ -164,11 +164,11 @@ export async function onRequest(context) {
     // Every Staff entry uses the canonical V5 login and shell. Keeping auth and
     // the operating system in one document prevents Safari from showing a second
     // login page while a persisted session is being handed off between documents.
-    const destination = new URL('/staff-os-v5.html', requestUrl);
+    const destination = new URL('/staff-os-v5', requestUrl);
     destination.search = requestUrl.search;
     destination.searchParams.delete('staff_login');
     pageRequest = new Request(destination.toString(), context.request);
-    path = '/staff-os-v5.html';
+    path = '/staff-os-v5';
   }
   if (requestPath === '/health' || requestPath === '/api/health') return new Response(JSON.stringify({ok:true,service:'globall-cloud',cloudflare:'pages',edge:'ok',timestamp:new Date().toISOString()}), {status:200,headers:{'content-type':'application/json; charset=UTF-8','cache-control':'no-store'}});
   if (requestPath === '/release.json') return new Response(JSON.stringify({service:'globall-cloud',branch:context.env?.CF_PAGES_BRANCH||'main',commit:context.env?.CF_PAGES_COMMIT_SHA||null,generated_at:new Date().toISOString()}), {status:200,headers:{'content-type':'application/json; charset=UTF-8','cache-control':'no-store'}});

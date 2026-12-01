@@ -101,8 +101,8 @@ if (!staffV5Matcher.includes('staff-os-v5') || staffV5Matcher.includes('staff|')
 else ok('V5 middleware assets are isolated to V5 routes');
 if (!productionMiddleware.includes("const staffEntryAlias = [") ||
     !productionMiddleware.includes("'/staff-os', '/staff-os/', '/staff-os.html'") ||
-    !productionMiddleware.includes("new URL('/staff-os-v5.html', requestUrl)") ||
-    !productionMiddleware.includes("path = '/staff-os-v5.html'") ||
+    !productionMiddleware.includes("new URL('/staff-os-v5', requestUrl)") ||
+    !productionMiddleware.includes("path = '/staff-os-v5'") ||
     !productionMiddleware.includes("pageRequest = new Request(destination.toString(), context.request)") ||
     !productionMiddleware.includes('destination.search = requestUrl.search') ||
     !productionMiddleware.includes("destination.searchParams.delete('staff_login')")) fail('all Staff routes must internally rewrite to the single canonical V5 login');
@@ -266,7 +266,7 @@ const staffV5Entry = read('staff-os-v5.html')
 const staffV5Loader = read('staff-os-entry-loader-20261124.js')
 if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js') ||
     !staffV5Loader.includes('staff-os-v5-20261017.js') ||
-    !productionMiddleware.includes("new URL('/staff-os-v5.html', requestUrl)") ||
+    !productionMiddleware.includes("new URL('/staff-os-v5', requestUrl)") ||
     !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)")) {
   fail('Staff entry must use the single canonical V5 login and protected Staff identity verification')
 } else {
