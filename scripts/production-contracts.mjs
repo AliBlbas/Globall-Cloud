@@ -429,9 +429,9 @@ else ok('Staff tracking barcode intake is loaded with protected customer-first l
 const staffVisualQuality = read('gc-visual-quality-20261124.css');
 if (!staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=2" data-gc-staff-boot-watchdog="1"></script>') ||
     !staffVisualQuality.includes('.gc-boot-watchdog-actions') ||
-    !staffBootWatchdog.includes('window.setTimeout(renderRecovery, 14000)') ||
+    !staffBootWatchdog.includes('window.setTimeout(renderRecovery, 45000)') ||
     !staffBootWatchdog.includes('gc-boot-watchdog-actions')) fail('Staff OS boot watchdog must load independently, be styled and preserve existing recovery UI')
-else ok('Staff OS has an independent 14-second boot recovery watchdog without overwriting useful fallback UI')
+else ok('Staff OS has an independent 45-second boot recovery watchdog, longer than the entry loader's 40-second fail-safe')
 const staffPreferences = read('gc-staff-preferences-20261003.js')
 if (!staff.includes('gc-staff-preferences-20261003.js?v=3') || !staffPreferences.includes('root.dataset.staffTheme = next') || !staffPreferences.includes('root.dataset.gcTheme = next') || !staffPreferences.includes("current === 'light' ? 'dark' : 'light'")) fail('Staff light/dark toggle must synchronize every theme selector and persist a reversible toggle')
 else ok('Staff light/dark toggle synchronizes legacy and current theme selectors')
