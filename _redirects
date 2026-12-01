@@ -24,10 +24,10 @@
 /customer-access.html /#auth 302
 
 # All Staff aliases use the canonical V5 login and shell.
+# /staff-os-v5 is served by Pages clean-URL resolution; do not map it back to .html.
 /staff-portal /staff-os-v5.html 200
 /staff-portal/ /staff-os-v5.html 200
 /staff-portal.html /staff-os-v5.html 200
-/staff-os-v5 /staff-os-v5.html 200
 
 # Public tracking is intentionally anonymous and uses the read-only tracker.
 # Every alias serves the directory index directly; none redirects back to another
