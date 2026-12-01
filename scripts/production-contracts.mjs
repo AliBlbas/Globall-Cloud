@@ -427,7 +427,7 @@ if (!staff.includes('<script src="/gc-staff-tracking-intake.js?v=20261127-3" def
     !trackingReceiptBackend.includes(".eq('barcode',tracking)")) fail('Staff tracking barcode intake must scan, search active existing customers through the protected Staff API, prevent duplicate receipts, and link the warehouse receipt');
 else ok('Staff tracking barcode intake is loaded with protected customer-first lookup and duplicate-safe receipt linking');
 const staffVisualQuality = read('gc-visual-quality-20261124.css');
-if (!staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=2" data-gc-staff-boot-watchdog="1"></script>') ||
+if (!staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') ||
     !staffVisualQuality.includes('.gc-boot-watchdog-actions') ||
     !staffBootWatchdog.includes('window.setTimeout(renderRecovery, 45000)') ||
     !staffBootWatchdog.includes('gc-boot-watchdog-actions')) fail('Staff OS boot watchdog must load independently, be styled and preserve existing recovery UI')
