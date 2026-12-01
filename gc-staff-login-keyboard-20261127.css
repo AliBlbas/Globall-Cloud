@@ -92,3 +92,33 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login .login-msg{
   min-height:24px!important;line-height:1.9!important;overflow-wrap:anywhere!important;
 }
 html body.gc-staff-os-shell.gc-staff-page #app > .login #loginBtn:disabled{opacity:.7!important;cursor:wait!important}
+
+
+/* 2026-12-01: force readable contrast on the white Staff login card.
+   Explicit colors and text fill prevent inherited themes from fading the heading. */
+html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card :is(h1,h2,[role="heading"]) {
+  color: #102d40 !important;
+  -webkit-text-fill-color: #102d40 !important;
+  background: transparent !important;
+  background-image: none !important;
+  -webkit-background-clip: border-box !important;
+  opacity: 1 !important;
+  text-shadow: none !important;
+}
+html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card > p,
+html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card .login-intro {
+  color: #526f80 !important;
+  -webkit-text-fill-color: #526f80 !important;
+  opacity: 1 !important;
+}
+html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card .eyebrow {
+  color: #087f8c !important;
+  -webkit-text-fill-color: #087f8c !important;
+  opacity: 1 !important;
+}
+html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card label,
+html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card .form-field label {
+  color: #294b5d !important;
+  -webkit-text-fill-color: #294b5d !important;
+  opacity: 1 !important;
+}
