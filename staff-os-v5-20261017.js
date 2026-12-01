@@ -358,6 +358,9 @@
     for (const surface of loginSurfaces) {
       surface.style.setProperty('-webkit-user-select', 'text', 'important');
       surface.style.setProperty('user-select', 'text', 'important');
+      surface.style.setProperty('pointer-events', 'auto', 'important');
+      surface.style.setProperty('position', 'relative', 'important');
+      surface.style.setProperty('z-index', '2', 'important');
     }
     for (const input of form.querySelectorAll('input')) {
       input.disabled = false;
@@ -368,6 +371,13 @@
       input.style.setProperty('pointer-events', 'auto', 'important');
       input.style.setProperty('touch-action', 'auto', 'important');
       input.style.setProperty('font-size', '16px', 'important');
+      input.style.setProperty('-webkit-appearance', 'none', 'important');
+      input.style.setProperty('appearance', 'none', 'important');
+      input.style.setProperty('background', '#ffffff', 'important');
+      input.style.setProperty('color', '#10283c', 'important');
+      input.style.setProperty('caret-color', '#0a8f9d', 'important');
+      input.style.setProperty('position', 'relative', 'important');
+      input.style.setProperty('z-index', '3', 'important');
     }
 
     form.onsubmit = async (e) => {
