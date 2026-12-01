@@ -90,7 +90,9 @@ const headerGuards = [
 ]
 for (const [label, passed] of headerGuards) if (!passed) fail(label)
 if (headerGuards.every(([, passed]) => passed)) ok('CSP service allowlist and private/static cache contracts are aligned')
-for (const route of ['/track /track/index.html 200','/track/ /track/index.html 200','/tracking /track/index.html 200','/tracking/ /track/index.html 200','/tracking-integration /track/index.html 200','/staff /staff-os-v5.html 200','/staff/ /staff-os-v5.html 200','/staff-os-v5 /staff-os-v5.html 200','/status /system-status.html 302','/status/ /system-status.html 302']) if (!redirects.includes(route)) fail(`route contract missing: ${route}`)
+for (const route of ['/track /track/index.html 200','/track/ /track/index.html 200','/tracking /track/index.html 200','/tracking/ /track/index.html 200','/tracking-integration /track/index.html 200','/staff /staff-os-v5.html 200','/staff/ /staff-os-v5.html 200','/status /system-status.html 302','/status/ /system-status.html 302']) if (!redirects.includes(route)) fail(`route contract missing: ${route}`)
+if (redirects.includes('/staff-os-v5 /staff-os-v5.html 200')) fail('canonical Staff V5 route must not rewrite back to .html; it is served by the middleware extensionless clean URL')
+else ok('Canonical Staff V5 clean URL is not trapped in a Pages rewrite loop')
 if (redirects.includes('/tracking-integration.html /track 301') || redirects.includes('/tracking /track 301') || redirects.includes('/tracking-integration /tracking-integration.html 200')) fail('tracking aliases must not redirect back into another tracking alias')
 else ok('Tracking aliases are loop-free and serve one canonical static page')
 if (redirects.includes('/staff-os.html /staff-os-v5.html 302!') || redirects.includes('/staff-os /staff-os-v5.html 200') || redirects.includes('/staff-os/ /staff-os-v5.html 200')) fail('legacy Staff OS entry must not redirect back to V5');
