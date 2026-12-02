@@ -185,3 +185,32 @@ html.gc-staff-login-active body.gc-staff-login-active :is(
   #gcStaffMobileDock,.gc-staff-mobile-dock,#gcStaffMobileMenuButton,.gc-staff-mobile-menu-button,
   #gcModal,.modal-backdrop,.gc-mobile-backdrop,.gc-mobile-drawer-backdrop
 ) {display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;z-index:-1!important;}
+
+
+/* 2026-12-02: hard isolation for the canonical login page.
+   Feature portals are mounted under body by older modules; none may intercept
+   a tap, focus, keyboard event or autofill while the login gate is active. */
+html.gc-staff-login-active body.gc-staff-login-active > :not(#app),
+html.gc-staff-login-active body.gc-staff-login-active #app > :not(main.login) {
+  display:none!important;
+  visibility:hidden!important;
+  opacity:0!important;
+  pointer-events:none!important;
+}
+html.gc-staff-login-active body.gc-staff-login-active #app {
+  display:block!important;
+  position:relative!important;
+  z-index:2147483000!important;
+  isolation:isolate!important;
+  visibility:visible!important;
+  opacity:1!important;
+  pointer-events:auto!important;
+}
+html.gc-staff-login-active body.gc-staff-login-active #app > main.login {
+  display:grid!important;
+  position:relative!important;
+  z-index:1!important;
+  visibility:visible!important;
+  opacity:1!important;
+  pointer-events:auto!important;
+}
