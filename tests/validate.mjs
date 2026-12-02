@@ -170,6 +170,10 @@ surfaceChecks.push(
   ['Branch-scoped Staff customer lists exclude customers outside the assigned shipment branch', operationsApi.includes('visibleCustomerIds') && operationsApi.includes('visibleCustomerCodes') && operationsApi.includes('return branch?rows.filter')],
   ['Finance UI hides the tab, blocks direct tab links, and avoids requesting finance data for non-finance roles', staffController.includes("...(canViewFinance() ? [['finance','دارایی','']] : [])") && staffController.includes("if (tab === 'finance' && !canViewFinance())") && staffController.includes("financeAccess ? ops('finance') : Promise.resolve")],
   ['375px Chromium/WebKit Staff smoke tests assert finance UI/API isolation', staffBrowserTest.includes("restrictedFinance: true") && staffBrowserTest.includes('financeTabVisible') && staffBrowserTest.includes('financeEndpointRequests.length === 0') && staffBrowserTest.includes('financeGuardVisible')]
+  ['Non-finance shipment list responses omit price and payment amounts', operationsApi.includes('staffCanViewFinance(staff)?items:items.map(({total_amount,paid_amount,...safe}:any)=>safe)')],
+  ['Non-finance shipment detail omits finance ledger, insurance, and private amount fields', operationsApi.includes('const {total_amount,paid_amount,currency,cargo_cost,cargo_currency,...operationalShipment}=shipment') && operationsApi.includes('insurance:[],ledger:[]')],
+  ['Non-finance customer responses omit outstanding balances and customer spend', operationsApi.includes('visibleRows.map(({outstanding_amount,total_spend,...safe}:any)=>safe)')],
+  ['Customer and shipment detail screens hide finance data for non-finance roles', staffController.includes('const financeAccess=canViewFinance();') && staffController.includes("financeAccess ? `<td data-label=\\"ماوە\\"><b>") && staffController.includes('const financeAccess = canViewFinance();') && staffController.includes('${financeAccess ? `<p>کۆی بهای بار:')]
 )
 let branchScopeRuntimePassed = false
 try {
@@ -178,7 +182,7 @@ try {
   const helpers = operationsApi.slice(start, end)
     .replace(/staff:any/g, 'staff')
     .replace(/query:any/g, 'query')
-    .replace(/:string\\|null/g, '')
+    .replace(/:string\|null/g, '')
   const runtime = runInNewContext(`${helpers}; ({ staffShipmentBranch, applyShipmentBranch })`, {})
   const cases = [
     [ { role: 'warehouse_china', branch: 'erbil' }, 'china' ],
