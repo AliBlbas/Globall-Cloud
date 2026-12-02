@@ -35,6 +35,7 @@ function applyShipmentBranch(query:any,staff:any){
  const branch=staffShipmentBranch(staff);
  return branch?query.eq('branch',branch):query;
 }
+function staffCanViewFinance(staff:any):boolean{return FINANCE_ROLES.has(String(staff?.role||''))}
 async function listShipments(admin:any, gcCode?:string, page=1, pageSize=500,staff:any=null){
  const safePage=Number.isInteger(page)?Math.min(10000,Math.max(1,page)):1;
  const safePageSize=Number.isInteger(pageSize)?Math.min(500,Math.max(1,pageSize)):500;
@@ -110,7 +111,8 @@ async function listShipments(admin:any, gcCode?:string, page=1, pageSize=500,sta
    cargo_contents:uniqueContents
   };
  });
- return {items,page:safePage,page_size:safePageSize,total:count??items.length,has_more:offset+items.length<(count??offset+items.length)};
+ const visibleItems=staffCanViewFinance(staff)?items:items.map(({total_amount,paid_amount,...safe}:any)=>safe);
+ return {items:visibleItems,page:safePage,page_size:safePageSize,total:count??items.length,has_more:offset+items.length<(count??offset+items.length)};
 }
 async function shipmentDetail(admin:any,id:string,staff:any=null){
  const scopedQuery=applyShipmentBranch(admin.from('shipments').select('*').eq('id',id),staff);
@@ -124,7 +126,9 @@ async function shipmentDetail(admin:any,id:string,staff:any=null){
   admin.from('shipment_financial_ledger').select('*').eq('shipment_id',id).order('created_at',{ascending:false})
  ]);
  if(cargoItems.error)throw cargoItems.error;
- return {shipment,packages:packages.data||[],cargo_items:cargoItems.data||[],events:events.data||[],receipts:receipts.data||[],insurance:insurance.data||[],ledger:ledger.data||[]}
+ if(staffCanViewFinance(staff))return {shipment,packages:packages.data||[],cargo_items:cargoItems.data||[],events:events.data||[],receipts:receipts.data||[],insurance:insurance.data||[],ledger:ledger.data||[]};
+ const {total_amount,paid_amount,currency,cargo_cost,cargo_currency,...operationalShipment}=shipment;
+ return {shipment:operationalShipment,packages:packages.data||[],cargo_items:cargoItems.data||[],events:events.data||[],receipts:receipts.data||[],insurance:[],ledger:[]};
 }
 async function customers(admin:any,staff:any=null){
  const {data,error}=await admin.from('customer_directory').select('*').order('created_at',{ascending:false}).limit(2000);
@@ -169,7 +173,10 @@ async function customers(admin:any,staff:any=null){
     customer.outstanding_amount+=Math.max(0,finiteMoney(shipment.total_amount)-finiteMoney(shipment.paid_amount));
    }
   }
-  if(shipmentRows.length<pageSize)return branch?rows.filter((row:any)=>visibleCustomerIds.has(String(row.id))||[row.gc_code,row.code,row.normalized_gc_code].some((value:any)=>visibleCustomerCodes.has(normalizeCode(value)))):rows;
+  if(shipmentRows.length<pageSize){
+   const visibleRows=branch?rows.filter((row:any)=>visibleCustomerIds.has(String(row.id))||[row.gc_code,row.code,row.normalized_gc_code].some((value:any)=>visibleCustomerCodes.has(normalizeCode(value)))):rows;
+   return staffCanViewFinance(staff)?visibleRows:visibleRows.map(({outstanding_amount,total_spend,...safe}:any)=>safe);
+  }
  }
  throw new Error('Customer summary reached the shipment safety limit; use a paginated report for more than 100,000 shipments');
 }
