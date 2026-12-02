@@ -10,6 +10,7 @@ const SETTINGS_CSS = `<link rel="stylesheet" href="/gc-settings-hub.css?v=${VERS
 const SETTINGS_JS = `<script src="/gc-settings-hub.js?v=${VERSION}" defer data-gc-settings-hub="1"></script>`;
 const ACCOUNT_ENTRY_JS = `<script src="/gc-account-entry.js?v=20261014-1" defer data-gc-account-entry="1"></script>`;
 const CONNECTED_DESIGN_CSS = '<link rel="stylesheet" href="/gc-connected-design-20261106.css?v=1" data-gc-connected-design="20261106">';
+const PUBLIC_DESIGN_FINISH_CSS = '<link rel="stylesheet" href="/gc-public-finish-20261202.css?v=1" data-gc-public-design-finish="20261202">';
 const MOBILE_PRIMARY_NAV = `<style data-gc-mobile-primary-nav="1">
 @media (max-width: 760px){
   body{padding-bottom:62px!important}
@@ -246,6 +247,11 @@ export async function onRequest(context) {
   } else {
     html = html.replace(/<link[^>]*data-gc-connected-design[^>]*>\s*/gi, '');
     html = html.replace(/<\/head>/i, CONNECTED_DESIGN_CSS + '</head>');
+  }
+  // Apply the final visual layer only to the public homepage, after all shared design injections.
+  // Customer workspaces and every operational/staff route retain their existing style stacks.
+  if (path === '/' || path === '/index.html') {
+    html = addHeadAsset(html, 'href="/gc-public-finish-20261202.css', PUBLIC_DESIGN_FINISH_CSS);
   }
   const headers=applySecurityHeaders(new Headers(response.headers)); headers.delete('content-encoding'); headers.delete('content-length'); headers.delete('etag'); headers.set('content-type','text/html; charset=UTF-8'); if(STAFF_LOGIN.test(path) || STAFF_V5.test(path) || path === '/staff-os' || path === '/staff-os/' || path === '/staff-os.html') headers.set('cache-control','no-store, max-age=0, must-revalidate');
   return new Response(html,{status:response.status,statusText:response.statusText,headers});
