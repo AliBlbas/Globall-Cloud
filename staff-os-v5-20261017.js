@@ -410,12 +410,12 @@
         position:relative!important; z-index:2147483002!important; pointer-events:auto!important;
       }
       html.gc-staff-login-active body.gc-staff-login-active #app > main.login input {
-        display:block!important; min-height:50px!important; font-size:16px!important; line-height:1.5!important;
+        display:block!important; font-size:16px!important; line-height:1.5!important;
         -webkit-user-select:text!important; user-select:text!important; -webkit-touch-callout:default!important;
         touch-action:auto!important; caret-color:#087f95!important;
       }
       html.gc-staff-login-active body.gc-staff-login-active #app > main.login button {
-        min-height:48px!important; touch-action:manipulation!important; -webkit-tap-highlight-color:transparent!important;
+        touch-action:manipulation!important; -webkit-tap-highlight-color:transparent!important;
       }
       html.gc-staff-login-active body.gc-staff-login-active :is(
         #gcStaffMobileBackdrop,.gc-staff-mobile-backdrop,#gcStaffMobileDrawer,.gc-staff-mobile-drawer,

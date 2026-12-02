@@ -176,7 +176,7 @@ html.gc-staff-login-active body.gc-staff-login-active #app > main.login :is(#log
   pointer-events:auto!important;
 }
 html.gc-staff-login-active body.gc-staff-login-active #app > main.login input {
-  min-height:50px!important; font-size:16px!important;
+  font-size:16px!important;
   touch-action:auto!important; -webkit-user-select:text!important;
   user-select:text!important; -webkit-touch-callout:default!important;
 }
