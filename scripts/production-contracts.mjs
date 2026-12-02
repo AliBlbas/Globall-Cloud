@@ -757,7 +757,7 @@ const invoiceChecks = [
   ['invoice totals include previous debt and additional charges', invoiceSystem.includes('subtotal + previousDebt + additional') && invoiceSystem.includes('name="previous_debt"')],
   ['invoice printout shows USD and IQD together without signature or payment-method fields', invoiceSystem.includes('currency-total') && invoiceSystem.includes('TOTAL USD') && invoiceSystem.includes('TOTAL IQD') && !invoiceSystem.includes('Customer Signature') && !invoiceSystem.includes('Stamp / Signature') && !invoiceSystem.includes('name="payment_method"')],
   ['invoice printout includes due date', invoiceSystem.includes("data.due_at || '—'")],
-  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=3'")],
+  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=4'")],
   ['invoice migration persists IQD rate and total and restricts execution to service role', invoiceMigration.includes('add column if not exists previous_debt') && invoiceMigration.includes('add column if not exists total_iqd') && invoiceMigration.includes('to service_role') && !invoiceMigration.includes('to authenticated;')],
 ]
 for (const [label, passed] of invoiceChecks) passed ? ok(label) : fail(label)
