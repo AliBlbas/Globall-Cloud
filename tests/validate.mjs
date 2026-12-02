@@ -171,6 +171,33 @@ surfaceChecks.push(
   ['Finance UI hides the tab, blocks direct tab links, and avoids requesting finance data for non-finance roles', staffController.includes("...(canViewFinance() ? [['finance','دارایی','']] : [])") && staffController.includes("if (tab === 'finance' && !canViewFinance())") && staffController.includes("financeAccess ? ops('finance') : Promise.resolve")],
   ['375px Chromium/WebKit Staff smoke tests assert finance UI/API isolation', staffBrowserTest.includes("restrictedFinance: true") && staffBrowserTest.includes('financeTabVisible') && staffBrowserTest.includes('financeEndpointRequests.length === 0') && staffBrowserTest.includes('financeGuardVisible')]
 )
+let branchScopeRuntimePassed = false
+try {
+  const start = operationsApi.indexOf('function staffShipmentBranch')
+  const end = operationsApi.indexOf('async function listShipments', start)
+  const helpers = operationsApi.slice(start, end)
+    .replace(/staff:any/g, 'staff')
+    .replace(/query:any/g, 'query')
+    .replace(/:string\\|null/g, '')
+  const runtime = runInNewContext(`${helpers}; ({ staffShipmentBranch, applyShipmentBranch })`, {})
+  const cases = [
+    [ { role: 'warehouse_china', branch: 'erbil' }, 'china' ],
+    [ { role: 'warehouse_uae', branch: 'all' }, 'dubai' ],
+    [ { role: 'warehouse_erbil', branch: 'all' }, 'erbil' ],
+    [ { role: 'warehouse', branch: 'erbil' }, 'erbil' ],
+    [ { role: 'operations', branch: 'all' }, null ],
+    [ { role: 'super_admin', branch: 'erbil' }, null ],
+    [ { role: 'finance', branch: 'all' }, null ],
+  ]
+  const rolesCorrect = cases.every(([staff, expected]) => runtime.staffShipmentBranch(staff) === expected)
+  const query = { filters: [], eq(column, value) { this.filters.push([column, value]); return this } }
+  runtime.applyShipmentBranch(query, { role: 'warehouse_uae', branch: 'dubai' })
+  const queryCorrect = query.filters.length === 1 && query.filters[0][0] === 'branch' && query.filters[0][1] === 'dubai'
+  branchScopeRuntimePassed = rolesCorrect && queryCorrect
+} catch (error) {
+  console.error('  Staff branch scope runtime check error:', error.message)
+}
+surfaceChecks.push(['Staff branch access maps warehouse roles correctly and applies server-side branch filters at runtime', branchScopeRuntimePassed])
 for (const [label, passed] of surfaceChecks) passed ? ok(label) : fail(label)
 
 console.log('Staff theme preference runtime')
