@@ -173,7 +173,8 @@ surfaceChecks.push(
   ['Non-finance shipment list responses omit price and payment amounts', operationsApi.includes('staffCanViewFinance(staff)?items:items.map(({total_amount,paid_amount,...safe}:any)=>safe)')],
   ['Non-finance shipment detail omits finance ledger, insurance, and private amount fields', operationsApi.includes('const {total_amount,paid_amount,currency,cargo_cost,cargo_currency,...operationalShipment}=shipment') && operationsApi.includes('insurance:[],ledger:[]')],
   ['Non-finance customer responses omit outstanding balances and customer spend', operationsApi.includes('visibleRows.map(({outstanding_amount,total_spend,...safe}:any)=>safe)')],
-  ['Customer and shipment detail screens hide finance data for non-finance roles', staffController.includes('const financeAccess=canViewFinance();') && staffController.includes('financeAccess ? `<td data-label="ماوە"><b>') && staffController.includes('const financeAccess = canViewFinance();') && staffController.includes('${financeAccess ? `<p>کۆی بهای بار:')]
+  ['Customer and shipment detail screens hide finance data for non-finance roles', staffController.includes('const financeAccess=canViewFinance();') && staffController.includes('financeAccess ? `<td data-label="ماوە"><b>') && staffController.includes('const financeAccess = canViewFinance();') && staffController.includes('${financeAccess ? `<p>کۆی بهای بار:')],
+  ['Customer detail modal hides account outstanding and shipment prices for non-finance roles', staffController.includes('const financeAccess=canViewFinance(); const c=state.data.customers') && staffController.includes("financeAccess ? `<p>Outstanding:") && staffController.includes("financeAccess ? `<strong class=\\\"mono\\\">")],
 )
 let branchScopeRuntimePassed = false
 try {
