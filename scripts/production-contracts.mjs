@@ -142,6 +142,30 @@ const staff = read('staff-os-v5.html')
 const staffEntryLoader = read('staff-os-entry-loader-20261124.js')
 const staffBootWatchdog = read('staff-os-boot-watchdog-20261124.js')
 const staffLoader = read('staff-os-v5-enhancement-loader-20261017.js')
+const authGatedStaffScripts = [
+  '/gc-staff-navigation-groups-20261019.js?v=2',
+  '/gc-staff-excel-review.js?v=20261120-2',
+  '/gc-staff-traffic-intelligence.js?v=20261101-1',
+  '/gc-staff-customer-bridge-20261019.js?v=1',
+  '/gc-staff-land-manifest-20261018.js?v=4',
+  '/staff-ai-workspace-20260915.js?v=20260915-1',
+  '/staff-console-hardening-20260916.js?v=20260916-1',
+  '/gc-staff-final-20260922.js?v=1',
+  '/gc-staff-admin-warehouse-finance-20260929.js?v=1',
+  '/gc-realtime-notifications-20261003.js?v=7',
+  '/gc-staff-preferences-20261003.js?v=3',
+  '/staff-os-final-visibility-guard.js?v=20261004-1',
+  '/gc-staff-carton-tools-20261017.js?v=2',
+  '/gc-staff-invoice-system-20261116.js?v=3',
+  '/gc-staff-tracking-intake.js?v=20261127-3'
+];
+if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`)) ||
+    authGatedStaffScripts.some((src) => staff.includes(src))) {
+  fail('Staff feature runtimes must load only from the authenticated enhancement loader, never on the login page');
+} else {
+  ok('Staff UI portals and floating overlays are deferred until after authentication');
+}
+
 const publicShell = read('index.html')
 const brandSystem = read('gc-brand-system-20260929.css')
 const brandRoot = brandSystem.match(/:root\s*\{([^}]+)\}/)?.[1] || ''
@@ -179,7 +203,7 @@ if (!statusController.includes("fetch('/api/ready?status='") || !statusControlle
 if (statusPage.includes('Verified production stack') || statusPage.includes('<h2>Verified pieces</h2>') || !statusPage.includes('not live-verified')) fail('System Status still presents source notes as live-verified facts')
 else ok('System Status distinguishes live readiness from unverified source notes')
 if (!bridge.includes('SUPABASE_PUBLISHABLE_KEY')) fail('production bridge publishable key marker missing')
-if (!staff.includes('gc-staff-final-20260922.js?v=')) fail('Staff final mobile navigation JS is not loaded')
+if (!staffLoader.includes("'/gc-staff-final-20260922.js?v=1'")) fail('Staff final mobile navigation JS is not loaded from the authenticated feature loader')
 if (staff.includes('staff-reference-mobile-20260922.js?v=') || staff.includes('staff-premium-mobile-20260909.js?v=')) fail('Legacy competing Staff mobile navigation scripts are still loaded')
 if (staffLoader.includes('staff-mobile-command-dock.js?v=')) fail('Legacy Staff mobile command dock is still dynamically loaded')
 if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-accessibility-mobile-20261021.css?v=1')) fail('Staff responsive CSS is not loaded')
@@ -407,7 +431,7 @@ else ok('Public mobile navigation exposes state and keyboard dismissal');
 if (!staffV5Script.includes('Globall Cloud Staff') || !staffV5Script.includes('document.title') || !read('gc-staff-land-manifest-20261018.js').includes("document.title='مانيفێستی دوبەی — Globall Cloud Staff'")) fail('Staff console document title must track the active view');
 else ok('Staff document title follows the active panel and land manifest');
 
-if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261202-staff-touch-guard-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("'/staff-os-v5-20261017.js?v=20261202-staff-touch-guard-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=28') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
+if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261202-staff-touch-guard-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("'/staff-os-v5-20261017.js?v=20261202-staff-touch-guard-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261202-staff-login-isolation-2') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
 else ok('Staff OS loads the scoped command-system design layer')
 
 if (!staff.includes('<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js" defer data-gc-qrcode="1"></script>') || !staff.includes('<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" defer data-gc-jsbarcode="1"></script>')) fail('Staff QRCode and barcode libraries must use valid browser bundles and deterministic deferred loading')
@@ -416,7 +440,7 @@ else ok('Staff QRCode and barcode libraries use valid deferred browser bundles')
 const trackingIntake = read('gc-staff-tracking-intake.js');
 const trackingCustomerSearch = read('supabase/functions/account-admin/index.ts');
 const trackingReceiptBackend = read('supabase/functions/warehouse-receiving/index.ts');
-if (!staff.includes('<script src="/gc-staff-tracking-intake.js?v=20261127-3" defer data-gc-staff-tracking-intake="1"></script>') ||
+if (!staffLoader.includes("'/gc-staff-tracking-intake.js?v=20261127-3'") ||
     !legacyStaffHtml.includes('gc-staff-tracking-intake.js?v=20261127-3') ||
     !trackingIntake.includes('BrowserMultiFormatReader') ||
     !trackingIntake.includes("kind=customer_match") ||
@@ -435,7 +459,7 @@ if (!staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3"
     !staffBootWatchdog.includes('gc-boot-watchdog-actions')) fail('Staff OS boot watchdog must load independently, be styled and preserve existing recovery UI')
 else ok("Staff OS has an independent 45-second boot recovery watchdog, longer than the entry loader's 40-second fail-safe")
 const staffPreferences = read('gc-staff-preferences-20261003.js')
-if (!staff.includes('gc-staff-preferences-20261003.js?v=3') || !staffPreferences.includes('root.dataset.staffTheme = next') || !staffPreferences.includes('root.dataset.gcTheme = next') || !staffPreferences.includes("current === 'light' ? 'dark' : 'light'")) fail('Staff light/dark toggle must synchronize every theme selector and persist a reversible toggle')
+if (!staffLoader.includes("'/gc-staff-preferences-20261003.js?v=3'") || !staffPreferences.includes('root.dataset.staffTheme = next') || !staffPreferences.includes('root.dataset.gcTheme = next') || !staffPreferences.includes("current === 'light' ? 'dark' : 'light'")) fail('Staff light/dark toggle must synchronize every theme selector and persist a reversible toggle')
 else ok('Staff light/dark toggle synchronizes legacy and current theme selectors')
 if (!read('gc-staff-live-workspace-20261019.css').includes('Locale-safe operations data and consistent dark/light workspace surfaces (v3).') || !read('gc-staff-live-workspace-20261019.css').includes('unicode-bidi: isolate') || !read('gc-staff-live-workspace-20261019.css').includes('html[data-gc-theme="dark"] body.gc-staff-os-shell #app .table-wrap') || !read('gc-staff-live-workspace-20261019.css').includes('html[data-gc-theme="dark"] body.gc-staff-os-shell .modal') || !read('gc-staff-live-workspace-20261019.css').includes('GC-STAFF-CONTROL-TOWER-PREMIUM-LAYER-V4')) fail('Staff workspace must support dark tables/dialogs and RTL/LTR data');
 else ok('Staff workspace supports dark table/dialog surfaces and RTL/LTR data')
@@ -447,7 +471,7 @@ if (!staffV5Script.includes('const dashboardFeeds =') || !staffV5Script.includes
 else ok('Staff overview data feeds and optional outbox probe load in parallel')
 if (!staffV5Script.includes('const customerBridgePanel =') || !staffV5Script.includes('${customerBridgePanel}') || !staffV5Script.includes('CUSTOMER WORKSPACE · SHARED DATA')) fail('Staff overview must expose the live customer workspace integration panel')
 else ok('Staff overview exposes customer account linkage and portal access')
-if (!staff.includes('gc-staff-customer-bridge-20261019.js?v=1') || !staffCustomerBridgeScript.includes("SUPABASE_URL + '/functions/v1/account-admin'") || !staffCustomerBridgeScript.includes('identity_verified: true') || !staffCustomerBridgeScript.includes('confirmed_gc_code: confirmedCode') || !staffCustomerBridgeScript.includes('event.stopImmediatePropagation()')) fail('Staff customer-account bridge must call the protected Super Admin binding workflow with explicit identity checks')
+if (!staffLoader.includes("'/gc-staff-customer-bridge-20261019.js?v=1'") || !staffCustomerBridgeScript.includes("SUPABASE_URL + '/functions/v1/account-admin'") || !staffCustomerBridgeScript.includes('identity_verified: true') || !staffCustomerBridgeScript.includes('confirmed_gc_code: confirmedCode') || !staffCustomerBridgeScript.includes('event.stopImmediatePropagation()')) fail('Staff customer-account bridge must call the protected Super Admin binding workflow with explicit identity checks')
 else ok('Staff customer-account bridge delegates to the protected account-admin workflow with explicit identity checks')
 if (!staffUnifiedStyles.includes('.gc-customer-bridge-panel') || !staffUnifiedStyles.includes('.gc-customer-bind-modal') || !staffUnifiedStyles.includes('@media (max-width: 760px)')) fail('Staff and customer workspaces must share responsive bridge and identity-linking styles')
 else ok('Staff and customer workspace bridge styling is responsive and unified')
@@ -599,7 +623,7 @@ if (!staffEntryLoader.includes("'/staff-os-v5-20261017.js?v=20261202-staff-touch
 
 const mobileLoader = read('staff-os-v5-enhancement-loader-20261017.js')
 if (!mobileLoader.includes("'/gc-staff-mobile-dock-20261016.js?v=8'")) fail('Staff V5 must load the single mobile dock from its authenticated-shell enhancement loader')
-if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=28')) fail('Staff enhancement loader cache-buster is stale')
+if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261202-staff-login-isolation-2')) fail('Staff enhancement loader cache-buster is stale')
 if (!staff.includes('data-gc-mobile-dock-preload="1"') || !staff.includes('/gc-staff-mobile-dock-20261016.css?v=5')) fail('Mobile dock CSS must be preloaded before the app initializes')
 if (mobileLoader.indexOf("'/gc-staff-mobile-dock-20261016.js?v=8'") > mobileLoader.indexOf("'/staff-os-v5-shipment-create-fix.js?v=20260912-2'")) fail('Mobile navigation must initialize before optional staff bridges')
 if (!mobileLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'") || !mobileLoader.includes("loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2')") || !mobileLoader.includes("loadStyle('/gc-staff-mobile-elegance-20261106.css?v=3')") && !staff.includes('gc-staff-mobile-elegance-20261106.css?v=3')) fail('Staff responsive dock and final refinement cascade are missing')
@@ -677,7 +701,7 @@ if (!cartonManifestNotify.includes('carton_codes: cartonCodes') || !cartonManife
 else ok('In-app and external notification payloads include individual carton codes')
 if (!cartonManifestCustomerUi.includes('gc:customer-loaded') || !cartonManifestCustomerUi.includes('warehouse-carton-manifest') || !cartonManifestCustomerUi.includes('textContent')) fail('Customer portal must render the per-carton manifest safely')
 else ok('Customer portal renders individual carton codes from its customer-scoped payload')
-if (!cartonManifestStaff.includes('warehouse-carton-manifest-card') || !cartonManifestStaffTools.includes('CODE128') || !staff.includes('gc-staff-carton-tools-20261017.js?v=2')) fail('Staff carton detail and printable barcode tools are missing')
+if (!cartonManifestStaff.includes('warehouse-carton-manifest-card') || !cartonManifestStaffTools.includes('CODE128') || !staffLoader.includes("'/gc-staff-carton-tools-20261017.js?v=2'")) fail('Staff carton detail and printable barcode tools are missing')
 else ok('Staff console exposes carton details and Code 128 label printing')
 if (!publicShell.includes('gc-customer-carton-manifest-20261017.css?v=1') || !publicShell.includes('gc-customer-carton-manifest-20261017.js?v=1')) fail('Public customer page must load the individual carton manifest UI and styles')
 else ok('Customer portal loads the carton manifest UI and responsive styles')
@@ -733,7 +757,7 @@ const invoiceChecks = [
   ['invoice totals include previous debt and additional charges', invoiceSystem.includes('subtotal + previousDebt + additional') && invoiceSystem.includes('name="previous_debt"')],
   ['invoice printout shows USD and IQD together without signature or payment-method fields', invoiceSystem.includes('currency-total') && invoiceSystem.includes('TOTAL USD') && invoiceSystem.includes('TOTAL IQD') && !invoiceSystem.includes('Customer Signature') && !invoiceSystem.includes('Stamp / Signature') && !invoiceSystem.includes('name="payment_method"')],
   ['invoice printout includes due date', invoiceSystem.includes("data.due_at || '—'")],
-  ['invoice script is served with a fresh cache-busting version', staff.includes('gc-staff-invoice-system-20261116.js?v=3')],
+  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=3'")],
   ['invoice migration persists IQD rate and total and restricts execution to service role', invoiceMigration.includes('add column if not exists previous_debt') && invoiceMigration.includes('add column if not exists total_iqd') && invoiceMigration.includes('to service_role') && !invoiceMigration.includes('to authenticated;')],
 ]
 for (const [label, passed] of invoiceChecks) passed ? ok(label) : fail(label)
@@ -744,7 +768,7 @@ const excelReviewChecks = [
   ['Excel review counts formulas from SheetJS cell metadata', staffExcelReview.includes('cell.f') && staffExcelReview.includes('formulaCells.length')],
   ['Excel review surfaces formula errors at sheet and row level', staffExcelReview.includes('total_formula_errors') && staffExcelReview.includes('formula_error:')],
   ['Excel review classifies 7ISAB debts and monthly rollup sheets', staffExcelReview.includes('/7isab|qard/') && staffExcelReview.includes('/mangana/') && staffExcelReview.includes("'rollup'")],
-  ['Excel review script is served with a fresh cache-busting version', staff.includes('gc-staff-excel-review.js?v=20261120-2')],
+  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261120-2'")],
 ]
 for (const [label, passed] of excelReviewChecks) passed ? ok(label) : fail(label)
 
