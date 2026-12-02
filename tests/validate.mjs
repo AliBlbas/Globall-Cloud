@@ -124,6 +124,8 @@ const staffController = read('staff-os-v5-20261017.js')
 const staffIdentitySource = staffController.split('async function identify(session) {')[1]?.split('\n  }')[0] || ''
 const accountAdmin = read('supabase/functions/account-admin/index.ts')
 const customerGcLogin = read('supabase/functions/customer-gc-login/index.ts')
+const operationsApi = read('supabase/functions/operations-v4/index.ts')
+const staffBrowserTest = read('tests/e2e/staff-browser-boot.mjs')
 const surfaceChecks = [
   ['customer root is the unified workspace', index.includes('id="gcCustomerWorkspace"') && index.includes('id="auth"')],
   ['customer root loads the current portal controller', index.includes('gc-csp-scripts/customer-portal-inline-20261017.js?v=20261128-mobile-global-scope-fix1')],
@@ -162,6 +164,13 @@ const surfaceChecks = [
   ['canonical public tracking route is stable and loop-free', routes.includes('/track /track/index.html 200') && routes.includes('/tracking /track/index.html 200') && !routes.includes('/tracking /track 301') && !routes.includes('/tracking-integration.html /track 301')],
   ['canonical status route is public', routes.includes('/status /system-status.html 302')],
 ]
+surfaceChecks.push(
+  ['Staff finance data is blocked server-side for roles outside Finance/Admin', operationsApi.includes("const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance'])") && operationsApi.includes("if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required')")],
+  ['Staff shipment lists and details are branch-scoped on the server', operationsApi.includes('function staffShipmentBranch(staff:any):string|null') && operationsApi.includes('function applyShipmentBranch(query:any,staff:any)') && operationsApi.includes('listShipments(a.admin,gc(u.searchParams.get(\'gc\'))||undefined,page,pageSize,a.staff)') && operationsApi.includes("shipmentDetail(a.admin,text(u.searchParams.get('id')),a.staff)")],
+  ['Branch-scoped Staff customer lists exclude customers outside the assigned shipment branch', operationsApi.includes('visibleCustomerIds') && operationsApi.includes('visibleCustomerCodes') && operationsApi.includes('return branch?rows.filter')],
+  ['Finance UI hides the tab, blocks direct tab links, and avoids requesting finance data for non-finance roles', staffController.includes("...(canViewFinance() ? [['finance','دارایی','']] : [])") && staffController.includes("if (tab === 'finance' && !canViewFinance())") && staffController.includes("financeAccess ? ops('finance') : Promise.resolve")],
+  ['375px Chromium/WebKit Staff smoke tests assert finance UI/API isolation', staffBrowserTest.includes("restrictedFinance: true") && staffBrowserTest.includes('financeTabVisible') && staffBrowserTest.includes('financeEndpointRequests.length === 0') && staffBrowserTest.includes('financeGuardVisible')]
+)
 for (const [label, passed] of surfaceChecks) passed ? ok(label) : fail(label)
 
 console.log('Staff theme preference runtime')
