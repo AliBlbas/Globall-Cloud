@@ -155,3 +155,33 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card .form-field 
     scroll-margin-bottom:260px!important;
   }
 }
+
+
+/* 2026-12-02: route-scoped native login touch guard; no visual restyling. */
+html.gc-staff-login-active { overflow-x:hidden!important; overflow-y:auto!important; }
+html.gc-staff-login-active body.gc-staff-login-active {
+  position:relative!important; isolation:isolate!important;
+  height:auto!important; min-height:100svh!important;
+  overflow-x:hidden!important; overflow-y:auto!important;
+}
+html.gc-staff-login-active body.gc-staff-login-active #app,
+html.gc-staff-login-active body.gc-staff-login-active #app > main.login {
+  position:relative!important; z-index:2147483000!important;
+  isolation:isolate!important; height:auto!important;
+  min-height:100svh!important; max-height:none!important;
+  overflow:visible!important; pointer-events:auto!important;
+}
+html.gc-staff-login-active body.gc-staff-login-active #app > main.login :is(#loginForm,#loginFields,.form-field,label,input,button) {
+  position:relative!important; z-index:2147483002!important;
+  pointer-events:auto!important;
+}
+html.gc-staff-login-active body.gc-staff-login-active #app > main.login input {
+  min-height:50px!important; font-size:16px!important;
+  touch-action:auto!important; -webkit-user-select:text!important;
+  user-select:text!important; -webkit-touch-callout:default!important;
+}
+html.gc-staff-login-active body.gc-staff-login-active :is(
+  #gcStaffMobileBackdrop,.gc-staff-mobile-backdrop,#gcStaffMobileDrawer,.gc-staff-mobile-drawer,
+  #gcStaffMobileDock,.gc-staff-mobile-dock,#gcStaffMobileMenuButton,.gc-staff-mobile-menu-button,
+  #gcModal,.modal-backdrop,.gc-mobile-backdrop,.gc-mobile-drawer-backdrop
+) {display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;z-index:-1!important;}

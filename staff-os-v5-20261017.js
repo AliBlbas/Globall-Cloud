@@ -334,6 +334,8 @@
   }
 
   function renderApp() {
+    document.documentElement?.classList.remove('gc-staff-login-active');
+    document.body?.classList.remove('gc-staff-login-active');
     document.title = 'Globall Cloud — Staff OS V5';
     renderSurface(shellHTML());
     bindShell();
@@ -341,6 +343,7 @@
   }
 
   function renderLogin(mfa=false, message='') {
+    clearStaffLoginOverlays();
     document.title = `${mfa ? 'پشتڕاستکردنەوەی 2FA' : 'چوونەژوورەوە'} — Globall Cloud Staff`;
     renderSurface(`<main class="login"><section class="login-card"><div class="login-title"><div class="brand-logo">GC</div><div><b>Globall Cloud</b><div class="eyebrow">SECURE STAFF ACCESS</div></div></div><h1>${mfa?'پشتڕاستکردنەوەی 2FA':'Staff Command Center'}</h1><p>${mfa?'کۆدی ٦ ژمارەیی Google Authenticator بنووسە.':'چوونەژوورەوە بۆ سیستەمی کارگێڕی و عملیات.'}</p>${mfa?'':'<div class="login-hint">ئیمەیلی نموونەی خانەکە تەنها بۆ ڕێنماییە؛ ئیمەیلی هەژماری چالاکی Staff ـی خۆت بنووسە.</div>'}<form id="loginForm" style="margin-top:16px" novalidate><div id="loginFields" class="${mfa?'hidden':''}"><div class="form-field"><label for="loginEmail">ئیمەیل</label><input class="field" id="loginEmail" name="email" type="email" inputmode="email" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" autocomplete="username" required placeholder="email@example.com"></div><div class="form-field" style="margin-top:9px"><label for="loginPassword">وشەی نهێنی</label><input class="field" id="loginPassword" name="password" type="password" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" autocomplete="current-password" required placeholder="••••••••"></div></div>${mfa?'<div class="form-field"><label for="mfaCode">کۆدی 2FA</label><input class="field" id="mfaCode" name="mfa_code" type="text" inputmode="numeric" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="text-align:center;letter-spacing:6px;font:900 20px var(--mono)"></div>':' '}<div class="login-msg" id="loginMsg">${esc(message)}</div><button class="btn primary" id="loginBtn" type="submit">${mfa?'پشتڕاستکردنەوەی 2FA':'چوونەژوورەوە'}</button></form><div style="margin-top:12px;color:#6f8da8;font-size:9px">GLOBALL CLOUD · AUTH + RLS + EDGE FUNCTIONS</div></section></main>`);
     const form = document.getElementById('loginForm');
