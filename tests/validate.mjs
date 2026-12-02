@@ -180,12 +180,12 @@ let branchScopeRuntimePassed = false
 try {
   const start = operationsApi.indexOf('function staffShipmentBranch')
   const end = operationsApi.indexOf('async function listShipments', start)
-  const helpers = operationsApi.slice(start, end)
+  const helpers = "const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance']);\\n" + operationsApi.slice(start, end)
     .replace(/staff:any/g, 'staff')
     .replace(/query:any/g, 'query')
     .replace(/:string\|null/g, '')
     .replace(/:boolean/g, '')
-  const runtime = runInNewContext(`${helpers}; ({ staffShipmentBranch, applyShipmentBranch })`, {})
+  const runtime = runInNewContext(`${helpers}; ({ staffShipmentBranch, applyShipmentBranch, staffCanViewFinance })`, {})
   const cases = [
     [ { role: 'warehouse_china', branch: 'erbil' }, 'china' ],
     [ { role: 'warehouse_uae', branch: 'all' }, 'dubai' ],
@@ -199,7 +199,8 @@ try {
   const query = { filters: [], eq(column, value) { this.filters.push([column, value]); return this } }
   runtime.applyShipmentBranch(query, { role: 'warehouse_uae', branch: 'dubai' })
   const queryCorrect = query.filters.length === 1 && query.filters[0][0] === 'branch' && query.filters[0][1] === 'dubai'
-  branchScopeRuntimePassed = rolesCorrect && queryCorrect
+  const financeRolesCorrect = runtime.staffCanViewFinance({ role: 'accountant' }) && runtime.staffCanViewFinance({ role: 'finance' }) && !runtime.staffCanViewFinance({ role: 'operations' })
+  branchScopeRuntimePassed = rolesCorrect && queryCorrect && financeRolesCorrect
 } catch (error) {
   console.error('  Staff branch scope runtime check error:', error.message)
 }
