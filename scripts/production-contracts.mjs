@@ -275,8 +275,8 @@ if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js') ||
   ok('Staff entry uses the single canonical V5 login and protected Staff identity verification')
 }
 const staffV5Script = read('staff-os-v5-20261017.js')
-if (!staffV5Script.includes('function clearStaffLoginOverlays()') || !staffV5Script.includes('gcStaffMobileBackdrop') || !read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active')) fail('Staff login must remove stale mobile drawer/backdrop layers before accepting taps');
-else ok('Staff login clears stale mobile overlays before presenting interactive fields');
+if (!staffV5Script.includes('function clearStaffLoginOverlays()') || !staffV5Script.includes('gcStaffMobileBackdrop') || !staffV5Script.includes('mobileDock.hidden = true') || staffV5Script.includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") || !read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active')) fail('Staff login must close stale mobile backdrops while preserving the authenticated mobile dock');
+else ok('Staff login closes stale mobile backdrops and preserves the five authenticated dock controls');
 if (!staffV5Script.includes('login-hint') || !staffV5Script.includes('هەژماری چالاکی Staff') || !staffV5Script.includes('invalid login credentials') || !staffV5Script.includes('if (!email)')) fail('Staff login must explain example email and show actionable authentication errors');
 else ok('Staff login clarifies example email and surfaces actionable Auth errors')
 const staffIdentityBlock = staffV5Script.match(/async function identify\(session\)\s*\{([\s\S]*?)\n  \}/)?.[1] || ''

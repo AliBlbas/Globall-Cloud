@@ -333,6 +333,99 @@
     else document.body.innerHTML = html;
   }
 
+  function clearStaffLoginOverlays() {
+    document.documentElement?.classList.add('gc-staff-login-active');
+    document.body?.classList.add('gc-staff-login-active');
+    document.body?.classList.remove('gc-staff-mobile-dock-active','gc-staff-mobile-drawer-open','gc-staff-mobile-menu-open');
+
+    // Close mobile overlay layers but preserve the dock and its five buttons.
+    const mobileBackdrop = document.querySelector('#gcStaffMobileBackdrop,.gc-staff-mobile-backdrop');
+    mobileBackdrop?.classList.remove('open');
+    mobileBackdrop?.setAttribute('aria-hidden','true');
+
+    const mobileDrawer = document.querySelector('#gcStaffMobileDrawer,.gc-staff-mobile-drawer');
+    if (mobileDrawer) {
+      mobileDrawer.classList.remove('open');
+      mobileDrawer.hidden = true;
+      mobileDrawer.setAttribute('aria-hidden','true');
+    }
+
+    const mobileDock = document.querySelector('#gcStaffMobileDock,.gc-staff-mobile-dock');
+    if (mobileDock) mobileDock.hidden = true;
+
+    const mobileMenu = document.querySelector('#gcStaffMobileMenuButton,.gc-staff-mobile-menu-button');
+    if (mobileMenu) {
+      mobileMenu.hidden = true;
+      mobileMenu.setAttribute('aria-expanded','false');
+    }
+
+    const aiPanel = document.querySelector('#gcStaffAiPanel,.gc-staff-ai-overlay');
+    if (aiPanel) {
+      aiPanel.classList.remove('open','visible');
+      aiPanel.hidden = true;
+      aiPanel.setAttribute('aria-hidden','true');
+    }
+
+    // Remove only transient modal nodes; retain persistent mobile navigation.
+    for (const selector of ['#gcModal','.modal-backdrop','.gc-mobile-backdrop','.gc-mobile-drawer-backdrop']) {
+      document.querySelectorAll(selector).forEach((node) => node.remove());
+    }
+
+    let guard = document.getElementById('gcStaffLoginTouchGuardRuntime');
+    if (!guard) {
+      guard = document.createElement('style');
+      guard.id = 'gcStaffLoginTouchGuardRuntime';
+    }
+    guard.textContent = `
+      html.gc-staff-login-active { overflow-x:hidden!important; overflow-y:auto!important; }
+      html.gc-staff-login-active body.gc-staff-login-active {
+        position:relative!important; isolation:isolate!important;
+        height:auto!important; min-height:100svh!important;
+        overflow-x:hidden!important; overflow-y:auto!important;
+        overscroll-behavior-y:auto!important;
+      }
+      html.gc-staff-login-active body.gc-staff-login-active #app {
+        display:block!important; position:relative!important;
+        z-index:2147483000!important; isolation:isolate!important;
+        width:100%!important; height:auto!important; min-height:100svh!important;
+        max-height:none!important; overflow:visible!important;
+        transform:none!important; filter:none!important; pointer-events:auto!important;
+      }
+      html.gc-staff-login-active body.gc-staff-login-active #app > main.login {
+        display:grid!important; position:relative!important;
+        z-index:2147483001!important; isolation:isolate!important;
+        height:auto!important; min-height:100svh!important; max-height:none!important;
+        overflow:visible!important; pointer-events:auto!important;
+      }
+      html.gc-staff-login-active body.gc-staff-login-active #app > main.login .login-card {
+        position:relative!important; z-index:1!important;
+        overflow:visible!important; pointer-events:auto!important;
+        transform:none!important; filter:none!important;
+      }
+      html.gc-staff-login-active body.gc-staff-login-active #app > main.login .login-card::before,
+      html.gc-staff-login-active body.gc-staff-login-active #app > main.login .login-card::after,
+      html.gc-staff-login-active body.gc-staff-login-active #app > main.login::before,
+      html.gc-staff-login-active body.gc-staff-login-active #app > main.login::after { pointer-events:none!important; }
+      html.gc-staff-login-active body.gc-staff-login-active #app > main.login :is(#loginForm,#loginFields,.form-field,label,input,button,.login-msg) {
+        position:relative!important; z-index:2147483002!important; pointer-events:auto!important;
+      }
+      html.gc-staff-login-active body.gc-staff-login-active #app > main.login input {
+        display:block!important; min-height:50px!important; font-size:16px!important; line-height:1.5!important;
+        -webkit-user-select:text!important; user-select:text!important; -webkit-touch-callout:default!important;
+        touch-action:auto!important; caret-color:#087f95!important;
+      }
+      html.gc-staff-login-active body.gc-staff-login-active #app > main.login button {
+        min-height:48px!important; touch-action:manipulation!important; -webkit-tap-highlight-color:transparent!important;
+      }
+      html.gc-staff-login-active body.gc-staff-login-active :is(
+        #gcStaffMobileBackdrop,.gc-staff-mobile-backdrop,#gcStaffMobileDrawer,.gc-staff-mobile-drawer,
+        #gcStaffMobileDock,.gc-staff-mobile-dock,#gcStaffMobileMenuButton,.gc-staff-mobile-menu-button,
+        #gcStaffAiButton,#gcStaffAiPanel,.gc-staff-ai-overlay
+      ) { display:none!important; visibility:hidden!important; opacity:0!important; pointer-events:none!important; z-index:-1!important; }
+    `;
+    (document.head || document.documentElement).appendChild(guard);
+  }
+
   function renderApp() {
     document.documentElement?.classList.remove('gc-staff-login-active');
     document.body?.classList.remove('gc-staff-login-active');
