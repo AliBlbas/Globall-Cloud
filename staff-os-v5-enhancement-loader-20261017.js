@@ -12,7 +12,8 @@
     // bridges append their compatibility styles.
     '/gc-staff-command-deck-20261023.css?v=20261120-2',
     '/gc-staff-mobile-finance-fix-20261120.css?v=1',
-    '/gc-action-center-20261125.css?v=1'
+    '/gc-action-center-20261125.css?v=1',
+    '/gc-staff-receipt-label-studio-20261203.css?v=1'
   ];
 
   const enhancementScripts = [
@@ -43,7 +44,8 @@
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
     '/gc-staff-invoice-system-20261116.js?v=4',
-    '/gc-staff-tracking-intake.js?v=20261127-3'
+    '/gc-staff-tracking-intake.js?v=20261127-3',
+    '/gc-staff-receipt-label-studio-20261203.js?v=1'
   ];
 
   const loadStyle = (href) => {
