@@ -38,7 +38,7 @@ else fail('Service Worker network-first/lifecycle contract is incomplete')
 
 const required = [
   'index.html','system-status.html','status-page.js','gc-accessibility-mobile-20261021.css','gc-customer-experience-signature-20261017.css','login.html','register.html','customer-access.html','sw.js','gc-production-ui-20260927.css','production-bridge.js','runtime-guard.js','_headers','_redirects','functions/api/health.js','functions/api/ready.js','public-route-bootstrap.js','public-runtime-guarantee.js',
-  'public-staff-guard-20260909.js','public-premium-mobile-20260909.css','public-premium-mobile-20260909.js','tracking-integration.html','tracking-intelligence.js',
+  'public-staff-guard-20260909.js','public-premium-mobile-20260909.css','public-premium-mobile-20260909.js','tracking-integration.html','tracking-intelligence.js','gc-tracking-page.js',
   'tracking-intelligence.css','customer-portal.html','warehouse-os.html','driver-workspace.html','staff-os.html','staff-os-refresh.css','gc-staff-mobile-finance-fix-20261120.css','staff-os-v5.html','staff-os-entry-loader-20261124.js','staff-os-boot-watchdog-20261124.js','staff-os-v5.css','gc-staff-ui-refinement-20261019-v4.css','gc-staff-live-workspace-20261019.css','gc-staff-operations-redesign-20261022.css','gc-staff-command-deck-20261023.css','gc-staff-customer-bridge-20261019.js','staff-os-v5.js','staff-os-v5-20261017.js',
   'staff-os-v5-rescue.js','staff-logistics-intelligence.css','staff-logistics-intelligence.js','staff-mobile-command-dock.css','staff-mobile-command-dock.js',
   'staff-os-pro-20260909.css','staff-os-pro-20260909.js','staff-shell-polish-20260909.css','staff-shell-polish-20260909.js',
@@ -76,6 +76,15 @@ if (!secretHits) ok('No secret-like service credential detected in source')
 
 const headers = read('_headers')
 const redirects = read('_redirects')
+const trackingPage = read('track/index.html')
+const trackingController = read('gc-tracking-page.js')
+const executableInlineScript = /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i
+if (!trackingPage.includes('<script src="/gc-tracking-page.js?v=20261204-1" defer></script>') || executableInlineScript.test(trackingPage)) fail('Tracking page must load the CSP-safe external controller without executable inline JavaScript')
+else ok('Tracking page uses the versioned external controller and has no executable inline script')
+if (!trackingController.includes('functions/v1/public-track') || !trackingController.includes("/^GC-\\d{1,6}$/") || !trackingController.includes('openstreetmap.org/export/embed.html')) fail('External Tracking controller contract is incomplete')
+else ok('External Tracking controller preserves validation, API, and map behavior')
+if (!headers.includes("frame-src 'self' https://www.google.com https://www.openstreetmap.org;")) fail('CSP must allow the OpenStreetMap tracking iframe')
+else ok('CSP allows the OpenStreetMap tracking iframe without enabling inline scripts')
 if (!headers.includes('Content-Security-Policy:') || /script-src[^\n;]*unsafe-inline/.test(headers) || !headers.includes('Strict-Transport-Security:') || !headers.includes('X-Content-Type-Options: nosniff')) fail('security header contract is incomplete')
 else ok('Security headers are present')
 const headerGuards = [
