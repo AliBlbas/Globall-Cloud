@@ -12,13 +12,16 @@
     // bridges append their compatibility styles.
     '/gc-staff-command-deck-20261023.css?v=20261120-2',
     '/gc-staff-mobile-finance-fix-20261120.css?v=1',
-    '/gc-action-center-20261125.css?v=1'
+    '/gc-action-center-20261125.css?v=1',
+    '/gc-staff-receipt-label-studio-20261203.css?v=2'
   ];
 
   const enhancementScripts = [
     // Navigation structure must exist before the mobile dock snapshots the nav.
     '/gc-staff-navigation-groups-20261019.js?v=2',
     '/gc-staff-mobile-dock-20261016.js?v=8',
+    // Load the document printer early so optional analytics/chat add-ons cannot delay it.
+    '/gc-staff-receipt-label-studio-20261203.js?v=20261203-mobile-print-priority-1',
     '/staff-os-v5-shipment-create-fix.js?v=20260912-2',
     '/staff-os-v5-shipment-control-bridge.js?v=20260912-2',
     '/staff-os-data-health-panel.js?v=20261125-1',
@@ -42,7 +45,7 @@
     '/gc-staff-preferences-20261003.js?v=3',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
-    '/gc-staff-invoice-system-20261116.js?v=3',
+    '/gc-staff-invoice-system-20261116.js?v=4',
     '/gc-staff-tracking-intake.js?v=20261127-3'
   ];
 
@@ -67,25 +70,49 @@
   };
 
   const loadOne = (src) => new Promise((resolve) => {
-    if (document.querySelector('script[data-gc-enhancement-script="' + src + '"]')) return resolve();
+    const existing = document.querySelector('script[data-gc-enhancement-script="' + src + '"]');
+    if (existing?.dataset.gcLoadState === 'loaded' || existing?.dataset.gcLoadState === 'failed' || existing?.dataset.gcLoadState === 'timeout') {
+      return resolve(existing.dataset.gcLoadState === 'loaded');
+    }
+    if (existing) return resolve(false);
     const script = document.createElement('script');
+    let settled = false;
+    const finish = (loadState) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(watchdog);
+      script.dataset.gcLoadState = loadState;
+      if (loadState !== 'loaded') {
+        (window.__gcStaffEnhancementFailures ||= []).push({ src, state: loadState });
+        console.warn('[gc-staff-loader] optional asset did not load', src, loadState);
+      }
+      resolve(loadState === 'loaded');
+    };
+    const watchdog = setTimeout(() => finish('timeout'), 10000);
     script.src = src;
     script.defer = false;
     script.dataset.gcEnhancementScript = src;
-    script.onload = resolve;
-    script.onerror = resolve;
+    script.dataset.gcLoadState = 'loading';
+    script.onload = () => finish('loaded');
+    script.onerror = () => finish('failed');
     document.body.appendChild(script);
   });
 
   const loadEnhancements = async () => {
-    if (window.__gcStaffEnhancementsLoaded) return;
+    if (window.__gcStaffEnhancementsLoaded || window.__gcStaffEnhancementsLoading) return;
     if (!document.querySelector('.gc-shell')) return;
-    window.__gcStaffEnhancementsLoaded = true;
+    window.__gcStaffEnhancementsLoading = true;
+    window.__gcStaffEnhancementFailures = [];
     enhancementStyles.forEach(loadStyle);
-    for (const src of enhancementScripts) await loadOne(src);
-    // The command deck is intentionally re-appended after runtime bridges.
-    loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2');
-    loadStyle('/gc-staff-mobile-finance-fix-20261120.css?v=1');
+    try {
+      for (const src of enhancementScripts) await loadOne(src);
+      // The command deck is intentionally re-appended after runtime bridges.
+      loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2');
+      loadStyle('/gc-staff-mobile-finance-fix-20261120.css?v=1');
+      window.__gcStaffEnhancementsLoaded = true;
+    } finally {
+      window.__gcStaffEnhancementsLoading = false;
+    }
   };
 
   const waitForShell = () => {

@@ -12,11 +12,13 @@
   // Pin browser loading to the SDK's explicit UMD bundle. Keep a second CDN and
   // the documented package-root URL as fallbacks for restrictive mobile browsers.
   const SDK_SOURCES = [
-    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js',
-    'https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js',
-    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'
+    // Same-origin first: mobile browsers no longer depend on reaching a third-party CDN.
+    '/vendor/supabase.js?v=20261203-staff-local-sdk-1',
+    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js',
+    'https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js',
+    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0'
   ];
-  const CONTROLLER = '/staff-os-v5-20261017.js?v=20261202-staff-touch-guard-1';
+  const CONTROLLER = '/staff-os-v5-20261017.js?v=20261203-session-reuse-1';
   const hasSdk = () => Boolean(window.supabase && typeof window.supabase.createClient === 'function');
   const hasSurface = () => Boolean(root.querySelector('.gc-shell, .login, .login-card'));
 

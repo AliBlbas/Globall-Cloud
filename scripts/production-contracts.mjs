@@ -38,7 +38,7 @@ else fail('Service Worker network-first/lifecycle contract is incomplete')
 
 const required = [
   'index.html','system-status.html','status-page.js','gc-accessibility-mobile-20261021.css','gc-customer-experience-signature-20261017.css','login.html','register.html','customer-access.html','sw.js','gc-production-ui-20260927.css','production-bridge.js','runtime-guard.js','_headers','_redirects','functions/api/health.js','functions/api/ready.js','public-route-bootstrap.js','public-runtime-guarantee.js',
-  'public-staff-guard-20260909.js','public-premium-mobile-20260909.css','public-premium-mobile-20260909.js','tracking-integration.html','tracking-intelligence.js',
+  'public-staff-guard-20260909.js','public-premium-mobile-20260909.css','public-premium-mobile-20260909.js','tracking-integration.html','tracking-intelligence.js','gc-tracking-page.js',
   'tracking-intelligence.css','customer-portal.html','warehouse-os.html','driver-workspace.html','staff-os.html','staff-os-refresh.css','gc-staff-mobile-finance-fix-20261120.css','staff-os-v5.html','staff-os-entry-loader-20261124.js','staff-os-boot-watchdog-20261124.js','staff-os-v5.css','gc-staff-ui-refinement-20261019-v4.css','gc-staff-live-workspace-20261019.css','gc-staff-operations-redesign-20261022.css','gc-staff-command-deck-20261023.css','gc-staff-customer-bridge-20261019.js','staff-os-v5.js','staff-os-v5-20261017.js',
   'staff-os-v5-rescue.js','staff-logistics-intelligence.css','staff-logistics-intelligence.js','staff-mobile-command-dock.css','staff-mobile-command-dock.js',
   'staff-os-pro-20260909.css','staff-os-pro-20260909.js','staff-shell-polish-20260909.css','staff-shell-polish-20260909.js',
@@ -76,6 +76,15 @@ if (!secretHits) ok('No secret-like service credential detected in source')
 
 const headers = read('_headers')
 const redirects = read('_redirects')
+const trackingPage = read('track/index.html')
+const trackingController = read('gc-tracking-page.js')
+const executableInlineScript = /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i
+if (!trackingPage.includes('<script src="/gc-tracking-page.js?v=20261204-1" defer></script>') || executableInlineScript.test(trackingPage)) fail('Tracking page must load the CSP-safe external controller without executable inline JavaScript')
+else ok('Tracking page uses the versioned external controller and has no executable inline script')
+if (!trackingController.includes('functions/v1/public-track') || !trackingController.includes("/^GC-\\d{1,6}$/") || !trackingController.includes('openstreetmap.org/export/embed.html')) fail('External Tracking controller contract is incomplete')
+else ok('External Tracking controller preserves validation, API, and map behavior')
+if (!headers.includes("frame-src 'self' https://www.google.com https://www.openstreetmap.org;")) fail('CSP must allow the OpenStreetMap tracking iframe')
+else ok('CSP allows the OpenStreetMap tracking iframe without enabling inline scripts')
 if (!headers.includes('Content-Security-Policy:') || /script-src[^\n;]*unsafe-inline/.test(headers) || !headers.includes('Strict-Transport-Security:') || !headers.includes('X-Content-Type-Options: nosniff')) fail('security header contract is incomplete')
 else ok('Security headers are present')
 const headerGuards = [
@@ -156,10 +165,10 @@ const authGatedStaffScripts = [
   '/gc-staff-preferences-20261003.js?v=3',
   '/staff-os-final-visibility-guard.js?v=20261004-1',
   '/gc-staff-carton-tools-20261017.js?v=2',
-  '/gc-staff-invoice-system-20261116.js?v=3',
+  '/gc-staff-invoice-system-20261116.js?v=4',
   '/gc-staff-tracking-intake.js?v=20261127-3'
 ];
-if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`)) ||
+if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`) && !read('staff-os-v5-enhancement-loader-20261017.js').includes(`'${src}'`)) ||
     authGatedStaffScripts.some((src) => staff.includes(src))) {
   fail('Staff feature runtimes must load only from the authenticated enhancement loader, never on the login page');
 } else {
@@ -290,13 +299,20 @@ if (!shopAuthMigration.includes('private.is_real_authenticated_session()') ||
 
 const staffV5Entry = read('staff-os-v5.html')
 const staffV5Loader = read('staff-os-entry-loader-20261124.js')
-if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js') ||
+if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261203-session-reuse-1') ||
     !staffV5Loader.includes('staff-os-v5-20261017.js') ||
     !productionMiddleware.includes("new URL('/staff-os-v5', requestUrl)") ||
     !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)")) {
   fail('Staff entry must use the single canonical V5 login and protected Staff identity verification')
 } else {
   ok('Staff entry uses the single canonical V5 login and protected Staff identity verification')
+}
+if (!productionMiddleware.includes("requestPath === '/vendor/supabase.js'") ||
+    !productionMiddleware.includes('@supabase/supabase-js@2.120.0/dist/umd/supabase.js') ||
+    !staffV5Loader.includes("'/vendor/supabase.js?v=20261203-staff-local-sdk-1'")) {
+  fail('Staff OS must load its pinned Supabase UMD SDK from the same origin before using external CDN fallbacks')
+} else {
+  ok('Staff OS Supabase SDK has a pinned same-origin runtime path and CDN fallbacks')
 }
 const staffV5Script = read('staff-os-v5-20261017.js')
 if (!staffV5Script.includes('function clearStaffLoginOverlays()') || !staffV5Script.includes('gcStaffMobileBackdrop') || !staffV5Script.includes('mobileDock.hidden = true') || staffV5Script.includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") || !read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active')) fail('Staff login must close stale mobile backdrops while preserving the authenticated mobile dock');
@@ -431,7 +447,7 @@ else ok('Public mobile navigation exposes state and keyboard dismissal');
 if (!staffV5Script.includes('Globall Cloud Staff') || !staffV5Script.includes('document.title') || !read('gc-staff-land-manifest-20261018.js').includes("document.title='مانيفێستی دوبەی — Globall Cloud Staff'")) fail('Staff console document title must track the active view');
 else ok('Staff document title follows the active panel and land manifest');
 
-if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261202-staff-touch-guard-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("'/staff-os-v5-20261017.js?v=20261202-staff-touch-guard-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261202-staff-login-isolation-2') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
+if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261203-session-reuse-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261203-session-reuse-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261203-asset-timeout-priority-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
 else ok('Staff OS loads the scoped command-system design layer')
 
 if (!staff.includes('<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js" defer data-gc-qrcode="1"></script>') || !staff.includes('<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" defer data-gc-jsbarcode="1"></script>')) fail('Staff QRCode and barcode libraries must use valid browser bundles and deterministic deferred loading')
@@ -619,11 +635,11 @@ else ok('Repository validation guards the retired public registration endpoint')
 
 
 
-if (!staffEntryLoader.includes("'/staff-os-v5-20261017.js?v=20261202-staff-touch-guard-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261202-staff-touch-guard-1" defer')) fail('Staff structured cargo editor controller is not loaded through the deterministic deferred entry loader')
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261203-session-reuse-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261203-session-reuse-1" defer')) fail('Staff structured cargo editor controller is not loaded through the deterministic deferred entry loader')
 
 const mobileLoader = read('staff-os-v5-enhancement-loader-20261017.js')
 if (!mobileLoader.includes("'/gc-staff-mobile-dock-20261016.js?v=8'")) fail('Staff V5 must load the single mobile dock from its authenticated-shell enhancement loader')
-if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261202-staff-login-isolation-2')) fail('Staff enhancement loader cache-buster is stale')
+if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261203-asset-timeout-priority-1')) fail('Staff enhancement loader cache-buster is stale')
 if (!staff.includes('data-gc-mobile-dock-preload="1"') || !staff.includes('/gc-staff-mobile-dock-20261016.css?v=5')) fail('Mobile dock CSS must be preloaded before the app initializes')
 if (mobileLoader.indexOf("'/gc-staff-mobile-dock-20261016.js?v=8'") > mobileLoader.indexOf("'/staff-os-v5-shipment-create-fix.js?v=20260912-2'")) fail('Mobile navigation must initialize before optional staff bridges')
 if (!mobileLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'") || !mobileLoader.includes("loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2')") || !mobileLoader.includes("loadStyle('/gc-staff-mobile-elegance-20261106.css?v=3')") && !staff.includes('gc-staff-mobile-elegance-20261106.css?v=3')) fail('Staff responsive dock and final refinement cascade are missing')
@@ -743,7 +759,7 @@ if (!staffV5Script.includes('data-dubai-alert-open-warehouse') || !staffV5Script
 else ok('Warehouse notification center provides safe empty and warehouse handoff states')
 if (!staffV5Script.includes('notification_status') || !staffV5Script.includes('result.notification?.not_applicable') || !staffV5Script.includes('isDubaiLocation')) fail('Warehouse notification status must remain Dubai-scoped and idempotent')
 else ok('Warehouse notification status remains Dubai-scoped and retry-safe')
-if (!staffEntryLoader.includes("'/staff-os-v5-20261017.js?v=20261202-staff-touch-guard-1'") || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2')) fail('Staff notification center release must use immutable-cache asset URLs')
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261203-session-reuse-1'") || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2')) fail('Staff notification center release must use immutable-cache asset URLs')
 else ok('Staff notification center assets use cache-busted URLs')
 console.log('Invoice finance contract')
 const invoiceSystem = read('gc-staff-invoice-system-20261116.js')
@@ -757,7 +773,7 @@ const invoiceChecks = [
   ['invoice totals include previous debt and additional charges', invoiceSystem.includes('subtotal + previousDebt + additional') && invoiceSystem.includes('name="previous_debt"')],
   ['invoice printout shows USD and IQD together without signature or payment-method fields', invoiceSystem.includes('currency-total') && invoiceSystem.includes('TOTAL USD') && invoiceSystem.includes('TOTAL IQD') && !invoiceSystem.includes('Customer Signature') && !invoiceSystem.includes('Stamp / Signature') && !invoiceSystem.includes('name="payment_method"')],
   ['invoice printout includes due date', invoiceSystem.includes("data.due_at || '—'")],
-  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=3'")],
+  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=4'")],
   ['invoice migration persists IQD rate and total and restricts execution to service role', invoiceMigration.includes('add column if not exists previous_debt') && invoiceMigration.includes('add column if not exists total_iqd') && invoiceMigration.includes('to service_role') && !invoiceMigration.includes('to authenticated;')],
 ]
 for (const [label, passed] of invoiceChecks) passed ? ok(label) : fail(label)

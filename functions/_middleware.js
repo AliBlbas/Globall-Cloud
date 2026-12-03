@@ -150,6 +150,44 @@ const rewriteRootHtml = (html) => {
 };
 export async function onRequest(context) {
   const requestUrl = new URL(context.request.url), requestPath = requestUrl.pathname, accept = context.request.headers.get('accept') || '';
+  // Serve the pinned Supabase UMD bundle through the same origin. This removes
+  // the third-party CDN as a hard dependency for the Staff OS login on mobile.
+  if (requestPath === '/vendor/supabase.js' && context.request.method === 'GET') {
+    try {
+      const sdkResponse = await fetch('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js', {
+        headers: { 'accept': 'application/javascript' },
+        cf: { cacheEverything: true, cacheTtl: 86400 },
+      });
+      if (!sdkResponse.ok) {
+        return new Response('Staff runtime dependency unavailable.', {
+          status: 502,
+          headers: {
+            'content-type': 'text/plain; charset=UTF-8',
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+          },
+        });
+      }
+      const sdkHeaders = new Headers(sdkResponse.headers);
+      sdkHeaders.set('content-type', 'application/javascript; charset=utf-8');
+      sdkHeaders.set('cache-control', 'public, max-age=3600, stale-while-revalidate=86400');
+      sdkHeaders.set('x-content-type-options', 'nosniff');
+      sdkHeaders.set('cross-origin-resource-policy', 'same-origin');
+      sdkHeaders.delete('content-length');
+      sdkHeaders.delete('content-encoding');
+      sdkHeaders.delete('etag');
+      return new Response(sdkResponse.body, { status: 200, headers: sdkHeaders });
+    } catch {
+      return new Response('Staff runtime dependency unavailable.', {
+        status: 502,
+        headers: {
+          'content-type': 'text/plain; charset=UTF-8',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        },
+      });
+    }
+  }
   let pageRequest = context.request, path = requestPath;
   // Retired assets return 410 instead of falling through to the homepage HTML.
   if (RETIRED_LEGACY_ASSETS.has(requestPath.slice(1))) return new Response('Gone: retired legacy asset.', {status:410,headers:{'content-type':'text/plain; charset=UTF-8','cache-control':'no-store, max-age=0, must-revalidate','x-robots-tag':'noindex, nofollow, noarchive','x-content-type-options':'nosniff'}});

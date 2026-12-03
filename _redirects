@@ -49,9 +49,8 @@
 /services/ /#auth 302
 /contact /#auth 302
 /contact/ /#auth 302
-/growth-voice /#auth 302
-/growth-voice/ /#auth 302
-/growth-voice.html /#auth 302
+/growth-voice /growth-voice/ 301
+/growth-voice.html /growth-voice/ 301
 /control-tower /staff 302
 /control-tower/ /staff 302
 /control-plane /staff 302

@@ -103,18 +103,24 @@
     return state.client;
   }
 
-  // Keep Supabase session reads bounded so the workspace never spins forever.
+  // Keep session reads bounded and coalesce concurrent calls. The dashboard
+  // requests several feeds at once; all of them should share one auth read.
+  let sessionReadPromise = null;
   async function getSessionSafely(timeoutMs = 5000) {
+    if (sessionReadPromise) return sessionReadPromise;
     let timer;
+    const pending = Promise.race([
+      state.client.auth.getSession(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('وەرگرتنی Session لە کاتی دیاریکراودا تەواو نەبوو. تکایە دووبارە هەوڵ بدە.')), timeoutMs);
+      })
+    ]);
+    sessionReadPromise = pending;
     try {
-      return await Promise.race([
-        state.client.auth.getSession(),
-        new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error('وەرگرتنی Session لە کاتی دیاریکراودا تەواو نەبوو. تکایە دووبارە هەوڵ بدە.')), timeoutMs);
-        })
-      ]);
+      return await pending;
     } finally {
       if (timer) clearTimeout(timer);
+      if (sessionReadPromise === pending) sessionReadPromise = null;
     }
   }
 
@@ -144,8 +150,15 @@
   }
 
   async function request(base, path='/', options={}) {
-    const { data } = await getSessionSafely();
-    state.session = data?.session || state.session;
+    const currentSession = state.session;
+    const sessionFresh = Boolean(
+      currentSession?.access_token &&
+      (!currentSession.expires_at || Number(currentSession.expires_at) * 1000 > Date.now() + 30000)
+    );
+    if (!sessionFresh) {
+      const { data } = await getSessionSafely();
+      state.session = data?.session || state.session;
+    }
     if (!state.session?.access_token) throw new Error('Session ـی کارپێکردن نییە');
 
     const headers = { Authorization: `Bearer ${state.session.access_token}`, apikey: SUPABASE_KEY, ...(options.headers || {}) };
