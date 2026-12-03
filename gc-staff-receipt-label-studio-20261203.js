@@ -310,7 +310,27 @@
     }
   }
 
+  function enhanceReceiptForm() {
+    const form = $('#receiptForm');
+    if (!form || $('#gcRlExtraFields', form)) return;
+    form.insertAdjacentHTML('beforeend',
+      '<div id="gcRlExtraFields" class="gc-rl-extra-fields full">' +
+        '<div class="gc-rl-extra-title">زانیاریی زیاتر بۆ وەسڵ و ستیکەر · ئارەزوومەندانە</div>' +
+        '<div class="gc-rl-extra-grid">' +
+          '<div class="form-field"><label>Invoice Number</label><input class="field" name="invoice_number" maxlength="100" placeholder="INV/2026/0001"></div>' +
+          '<div class="form-field"><label>Carrier / کۆمپانیای گواستنەوە</label><input class="field" name="carrier" maxlength="100" placeholder="DHL / J&T / TAG Express"></div>' +
+          '<div class="form-field"><label>Shipper / نێرەر</label><input class="field" name="shipper" maxlength="160" placeholder="ناوی فرۆشیار یان نێرەر"></div>' +
+          '<div class="form-field"><label>Origin / شوێنی سەرچاوە</label><input class="field" name="origin" maxlength="160" placeholder="China"></div>' +
+          '<div class="form-field"><label>Destination / شوێنی گەیاندن</label><input class="field" name="destination" maxlength="160" placeholder="Erbil, Iraq"></div>' +
+          '<div class="form-field"><label>Service Level</label><input class="field" name="service_level" maxlength="80" placeholder="Air / Land / Sea"></div>' +
+          '<div class="form-field"><label>ژمارەی مۆبایلی کڕیار (backup)</label><input class="field" name="customer_phone" type="tel" maxlength="40" placeholder="+964..."></div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
   function attach() {
+    enhanceReceiptForm();
     const view = $('#view');
     const actions = view?.querySelector('.section-head .actions');
     if (!view || !actions || !$('#newReceipt', actions) || $('#gcReceiptLabelStudioBtn', actions)) return;
