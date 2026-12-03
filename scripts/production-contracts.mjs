@@ -298,6 +298,13 @@ if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js') ||
 } else {
   ok('Staff entry uses the single canonical V5 login and protected Staff identity verification')
 }
+if (!productionMiddleware.includes("requestPath === '/vendor/supabase.js'") ||
+    !productionMiddleware.includes('@supabase/supabase-js@2.120.0/dist/umd/supabase.js') ||
+    !staffV5Loader.includes("'/vendor/supabase.js?v=20261203-staff-local-sdk-1'")) {
+  fail('Staff OS must load its pinned Supabase UMD SDK from the same origin before using external CDN fallbacks')
+} else {
+  ok('Staff OS Supabase SDK has a pinned same-origin runtime path and CDN fallbacks')
+}
 const staffV5Script = read('staff-os-v5-20261017.js')
 if (!staffV5Script.includes('function clearStaffLoginOverlays()') || !staffV5Script.includes('gcStaffMobileBackdrop') || !staffV5Script.includes('mobileDock.hidden = true') || staffV5Script.includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") || !read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active')) fail('Staff login must close stale mobile backdrops while preserving the authenticated mobile dock');
 else ok('Staff login closes stale mobile backdrops and preserves the five authenticated dock controls');
