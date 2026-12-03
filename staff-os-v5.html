@@ -44,9 +44,11 @@
   </style>
 <style id="gc-staff-mobile-visibility-guard">
     html body #app{display:block!important;visibility:visible!important;opacity:1!important;min-height:100dvh!important}
-    html body #app>.login{display:grid!important;visibility:visible!important;opacity:1!important;min-height:100dvh!important}
-    html body #app>.gc-shell{display:grid!important;visibility:visible!important;opacity:1!important;min-height:100dvh!important}
-    @media(max-width:680px){html body #app>.gc-shell{display:flex!important;flex-direction:column!important}}
+    html body.gc-staff-login-active #app>.login{display:grid!important;visibility:visible!important;opacity:1!important;min-height:100dvh!important}
+    html body:not(.gc-staff-login-active) #app>.gc-shell{display:grid!important;visibility:visible!important;opacity:1!important;min-height:100dvh!important}
+    html body.gc-staff-login-active #app>.gc-shell{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important}
+    html body:not(.gc-staff-login-active) #app>.login{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important}
+    @media(max-width:680px){html body:not(.gc-staff-login-active) #app>.gc-shell{display:flex!important;flex-direction:column!important}}
   </style>
   <link rel="stylesheet" href="/gc-cargo-control-v1.css?v=2" data-gc-cargo-control="1">
   <link rel="stylesheet" href="/gc-shipment-detail-20261016.css?v=3" data-gc-shipment-detail="1">
