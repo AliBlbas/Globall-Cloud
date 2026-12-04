@@ -29,11 +29,13 @@ function staffShipmentBranch(staff:any):string|null{
  if(role==='warehouse_uae')return 'dubai';
  if(role==='warehouse_erbil')return 'erbil';
  const branch=String(staff?.branch||'all').normalize('NFKC').trim().toLowerCase();
+ if(['uae','united arab emirates','united-arab-emirates'].includes(branch))return 'dubai';
  return branch&&branch!=='all'?branch:null;
 }
 function applyShipmentBranch(query:any,staff:any){
  const branch=staffShipmentBranch(staff);
- return branch?query.eq('branch',branch):query;
+ if(!branch)return query;
+ return branch==='dubai'?query.in('branch',['dubai','uae','UAE','Dubai','DUBAI']):query.eq('branch',branch);
 }
 function staffCanViewFinance(staff:any):boolean{return FINANCE_ROLES.has(String(staff?.role||''))}
 async function listShipments(admin:any, gcCode?:string, page=1, pageSize=500,staff:any=null){
