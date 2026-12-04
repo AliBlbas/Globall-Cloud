@@ -191,8 +191,8 @@ Deno.serve(async (req) => {
         }
         return json(req, {
           shipment: FINANCE.has(a.role) ? x.data : withoutFinanceFields(x.data),
-          packages: p.data || [],
-          events: e.data || [],
+          packages: FINANCE.has(a.role) ? (p.data || []) : (p.data || []).map(withoutFinanceFields),
+          events: FINANCE.has(a.role) ? (e.data || []) : (e.data || []).map(withoutFinanceFields),
           receipts: FINANCE.has(a.role) ? (r.data || []) : (r.data || []).map(withoutFinanceFields),
           insurance,
           ledger,
