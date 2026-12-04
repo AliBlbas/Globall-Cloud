@@ -33,7 +33,7 @@
 
 /* Mobile Safari print studio hardening */
 .gc-rl-list-head{align-items:center;flex-wrap:wrap}
-.gc-rl-refresh{min-height:32px;padding:5px 9px;border:1px solid #31536d;border-radius:9px;background:#102c47;color:#bfeef7;font:700 10px inherit;cursor:pointer;touch-action:manipulation}
+.gc-rl-refresh{min-height:32px;padding:5px 9px;border:1px solid #31536d;border-radius:9px;background:#102c47;color:#bfeef7;font-family:inherit;font-size:10px;font-weight:700;cursor:pointer;touch-action:manipulation}
 .gc-rl-refresh:disabled,.gc-rl-button:disabled{opacity:.55;cursor:wait}
 .gc-rl-panel,.gc-rl-content,.gc-rl-records{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .gc-rl-close,.gc-rl-button,.gc-rl-record{touch-action:manipulation}
