@@ -13,7 +13,7 @@
     '/gc-staff-command-deck-20261023.css?v=20261120-2',
     '/gc-staff-mobile-finance-fix-20261120.css?v=1',
     '/gc-action-center-20261125.css?v=1',
-    '/gc-staff-receipt-label-studio-20261203.css?v=2'
+    '/gc-staff-receipt-label-studio-20261203.css?v=3'
   ];
 
   const enhancementScripts = [
@@ -21,7 +21,7 @@
     '/gc-staff-navigation-groups-20261019.js?v=2',
     '/gc-staff-mobile-dock-20261016.js?v=8',
     // Load the document printer early so optional analytics/chat add-ons cannot delay it.
-    '/gc-staff-receipt-label-studio-20261203.js?v=20261203-mobile-print-priority-1',
+    '/gc-staff-receipt-label-studio-20261203.js?v=20261204-mobile-print-polish-1',
     '/staff-os-v5-shipment-create-fix.js?v=20260912-2',
     '/staff-os-v5-shipment-control-bridge.js?v=20260912-2',
     '/staff-os-data-health-panel.js?v=20261125-1',
@@ -45,7 +45,7 @@
     '/gc-staff-preferences-20261003.js?v=3',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
-    '/gc-staff-invoice-system-20261116.js?v=4',
+    '/gc-staff-invoice-system-20261116.js?v=5',
     '/gc-staff-tracking-intake.js?v=20261127-3'
   ];
 
