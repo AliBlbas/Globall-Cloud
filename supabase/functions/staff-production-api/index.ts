@@ -45,9 +45,15 @@ function applyStaffShipmentBranch(query:any,staff:any) {
  if(!branch)return query;
  return branch==='dubai'?query.in('branch',['dubai','uae','UAE','Dubai','DUBAI']):query.eq('branch',branch);
 }
-function withoutFinanceFields(record:any) {
+const FINANCE_FIELD_NAME=/(?:amount|balance|debt|finance|financial|cost|price|fee|currency|payment|premium|declared_value|outstanding|spend|insurance|profit|revenue|income|expense|ledger|salary|commission|exchange_rate|fx_rate)/i;
+function withoutFinanceFields(record:any):any {
+ if(Array.isArray(record))return record.map(withoutFinanceFields);
  if(!record||typeof record!=='object')return record;
- const {total_amount,paid_amount,currency,cargo_cost,cargo_currency,insurance_fee,insurance_value,declared_value,outstanding_amount,total_spend,balance,debt,...safe}=record;
+ const safe:any={};
+ for(const [key,value] of Object.entries(record)){
+  if(FINANCE_FIELD_NAME.test(key))continue;
+  safe[key]=withoutFinanceFields(value);
+ }
  return safe;
 }
 async function ensureShipmentInStaffBranch(a:any,id:string) {
