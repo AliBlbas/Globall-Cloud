@@ -29,6 +29,7 @@ function staffShipmentBranch(staff:any):string|null{
  if(role==='warehouse_uae')return 'dubai';
  if(role==='warehouse_erbil')return 'erbil';
  const branch=String(staff?.branch||'all').normalize('NFKC').trim().toLowerCase();
+ if(['uae','united arab emirates','united-arab-emirates'].includes(branch))return 'dubai';
  return branch&&branch!=='all'?branch:null;
 }
 function applyShipmentBranch(query:any,staff:any){
