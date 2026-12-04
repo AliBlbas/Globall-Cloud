@@ -21,8 +21,8 @@
     return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString('ku-IQ', { dateStyle:'medium', timeStyle:'short' }) : '—';
   };
   const metadata = (row) => row && row.label_metadata && typeof row.label_metadata === 'object' ? row.label_metadata : {};
-  const tracking = (row) => fmt(row.barcode || row.scan_code || metadata(row).tracking_number || metadata(row).carrier_tracking_number, '');
-  const gcCode = (row) => fmt(row.gc_code_detected || row.gc_code || metadata(row).gc_code);
+  const tracking = (row) => fmt(row.barcode || row.scan_code || row.tracking_number || row.tracking_id || metadata(row).tracking_number || metadata(row).carrier_tracking_number, '');
+  const gcCode = (row) => fmt(row.gc_code_detected || row.gc_code || row.customer_gc_code || row.customer_code || row.customer?.gc_code || metadata(row).gc_code);
   const packageCount = (row) => Math.max(1, Math.min(999, Math.floor(num(row.carton_count || metadata(row).total_packages || row.cartons?.length || 1))));
   const cartonsFor = (row) => {
     const rows = Array.isArray(row.cartons) ? row.cartons.slice() : [];
@@ -34,8 +34,8 @@
       carton_code:total > 1 ? (fmt(row.batch_code, gcCode(row)) + '-C' + String(index+1).padStart(2,'0')) : fmt(row.batch_code || tracking(row) || gcCode(row))
     }));
   };
-  const customerName = (row) => fmt(row.customer_name || row.customer?.name || row.directory_customer_name);
-  const phone = (row) => fmt(row.directory_phone || row.customer_phone || row.customer?.phone || row.customer?.phone2 || metadata(row).customer_phone);
+  const customerName = (row) => fmt(row.customer_name || row.customer?.name || row.customer?.full_name || row.directory_customer_name || row.directory_name);
+  const phone = (row) => fmt(row.directory_phone || row.customer_phone || row.customer?.phone || row.customer?.phone2 || row.customer?.mobile || row.phone || metadata(row).customer_phone);
   const warehouse = (row) => fmt(row.location || row.source_warehouse || row.warehouse);
   const itemSummary = (row) => fmt(row.product_type || row.item_summary || metadata(row).item_summary || row.description, '');
   const weight = (row) => row.weight_actual ?? metadata(row).gross_weight_kg ?? row.gross_weight_kg ?? null;
@@ -52,6 +52,8 @@
   let records = [];
   let selectedId = '';
   let modal = null;
+  let previousBodyOverflow = '';
+  let studioTrigger = null;
 
   async function getSession() {
     const client = window.gcSupabase || window.sb;
@@ -95,17 +97,24 @@
     modal.innerHTML =
       '<section class="gc-rl-panel" role="dialog" aria-modal="true" aria-labelledby="gcRlTitle">' +
         '<header class="gc-rl-head"><div><span class="gc-rl-kicker">GLOBALL CLOUD · DOCUMENT STUDIO</span><h2 id="gcRlTitle">سیستەمی وەسڵ و ستیکەر</h2><p>وەسڵی تۆمارکراوی کۆگا هەڵبژێرە، پێشبینین بکە و بە A4 یان Thermal چاپی بکە.</p></div><button class="gc-rl-close" type="button" data-gc-rl-close aria-label="داخستن">×</button></header>' +
-        '<div class="gc-rl-content"><aside class="gc-rl-list"><div class="gc-rl-list-head"><b>وەسڵە تۆمارکراوەکان</b><span id="gcRlCount">—</span></div><input id="gcRlSearch" type="search" placeholder="گەڕان بە GC / Batch / Tracking" autocomplete="off"><div id="gcRlRecords" class="gc-rl-records"><div class="gc-rl-empty">داتا بار دەکرێت…</div></div></aside>' +
+        '<div class="gc-rl-content"><aside class="gc-rl-list"><div class="gc-rl-list-head"><b>وەسڵە تۆمارکراوەکان</b><span id="gcRlCount">—</span><button class="gc-rl-refresh" id="gcRlRefresh" type="button">↻ نوێکردنەوە</button></div><input id="gcRlSearch" type="search" placeholder="گەڕان بە GC / Batch / Tracking / ناو" autocomplete="off"><div id="gcRlRecords" class="gc-rl-records"><div class="gc-rl-empty">داتا بار دەکرێت…</div></div></aside>' +
         '<main class="gc-rl-work"><div id="gcRlSelected" class="gc-rl-selected"><div class="gc-rl-empty">یەک وەسڵ هەڵبژێرە بۆ بینینی پێشبینین و چاپ.</div></div><div id="gcReceiptLabelStatus" class="gc-rl-status" role="status" aria-live="polite">چاپکردن تەنها وەسڵە هەڵبژێردراوەکە بەکاردەهێنێت؛ هیچ داتایەکی نوێ لە داتابەیس زیاد ناکات.</div></main></div>' +
       '</section>';
+    studioTrigger = document.activeElement;
+    previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     document.body.appendChild(modal);
     modal.addEventListener('click', (event) => {
       if (event.target === modal || event.target.closest('[data-gc-rl-close]')) closeStudio();
     });
     document.addEventListener('keydown', onEscape, { once:false });
     $('#gcRlSearch', modal).addEventListener('input', renderRecordList);
+    $('#gcRlRefresh', modal).addEventListener('click', () => void refreshList());
     void refreshList();
-    setTimeout(() => $('#gcRlSearch', modal)?.focus(), 80);
+    // Do not summon the iPhone/iPad keyboard merely by opening the studio.
+    if (window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) {
+      setTimeout(() => { if (modal?.isConnected) $('#gcRlSearch', modal)?.focus(); }, 80);
+    }
   }
 
   function onEscape(event) {
@@ -116,20 +125,34 @@
     if (modal) modal.remove();
     modal = null;
     document.removeEventListener('keydown', onEscape);
+    if (document.body) document.body.style.overflow = previousBodyOverflow;
+    previousBodyOverflow = '';
+    const trigger = studioTrigger;
+    studioTrigger = null;
+    if (trigger?.isConnected) trigger.focus();
   }
 
   async function refreshList() {
     const list = $('#gcRlRecords', modal);
     if (!list) return;
+    const refreshButton = $('#gcRlRefresh', modal);
+    if (refreshButton) refreshButton.disabled = true;
     list.innerHTML = '<div class="gc-rl-empty">وەسڵەکان لە Supabase وەردەگیرێن…</div>';
     try {
       await loadReceipts();
+      if (!modal || !modal.isConnected) return;
       $('#gcRlCount', modal).textContent = records.length + ' وەسڵ';
       renderRecordList();
       if (selectedId && records.some(row => String(row.id) === selectedId)) selectRecord(selectedId);
       else if (records[0]) selectRecord(String(records[0].id));
+      else {
+        selectedId = '';
+        $('#gcRlSelected', modal).innerHTML = '<div class="gc-rl-empty">هێشتا هیچ وەسڵێکی کۆگا تۆمار نەکراوە.</div>';
+      }
     } catch (error) {
-      list.innerHTML = '<div class="gc-rl-empty is-error">' + esc(error.message || 'وەرگرتنی وەسڵەکان سەرکەوتوو نەبوو.') + '</div>';
+      if (modal?.isConnected) list.innerHTML = '<div class="gc-rl-empty is-error">' + esc(error.message || 'وەرگرتنی وەسڵەکان سەرکەوتوو نەبوو.') + '</div>';
+    } finally {
+      if (refreshButton?.isConnected) refreshButton.disabled = false;
     }
   }
 
@@ -137,9 +160,13 @@
     if (!modal) return;
     const search = String($('#gcRlSearch', modal)?.value || '').trim().toLowerCase();
     const visible = records.filter(row => !search || [
-      row.gc_code_detected, row.gc_code, row.batch_code, row.barcode, row.scan_code,
-      metadata(row).tracking_number, row.customer_name, row.directory_phone, row.location
-    ].join(' ').toLowerCase().includes(search));
+      row.gc_code_detected, row.gc_code, row.customer_gc_code, row.customer_code,
+      row.batch_code, row.barcode, row.scan_code, row.tracking_number, row.tracking_id,
+      metadata(row).gc_code, metadata(row).tracking_number, metadata(row).carrier_tracking_number,
+      row.customer_name, row.customer?.name, row.customer?.full_name,
+      row.directory_phone, row.customer_phone, row.customer?.phone, row.phone,
+      row.location, row.source_warehouse, row.origin, row.destination
+    ].filter(Boolean).join(' ').toLowerCase().includes(search));
     const target = $('#gcRlRecords', modal);
     if (!visible.length) {
       target.innerHTML = '<div class="gc-rl-empty">هیچ وەسڵێک بەم گەڕانە نەدۆزرایەوە.</div>';
@@ -260,19 +287,47 @@
     '</article>';
   }
 
+  const waitForPrintAssets = async (doc) => {
+    const images = Array.from(doc.images || []);
+    const imageWaits = images.map((image) => {
+      if (image.complete) return Promise.resolve();
+      return new Promise((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          image.removeEventListener('load', finish);
+          image.removeEventListener('error', finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, 3200);
+        image.addEventListener('load', finish, { once:true });
+        image.addEventListener('error', finish, { once:true });
+      });
+    });
+    await Promise.race([Promise.all(imageWaits), new Promise(resolve => setTimeout(resolve, 3600))]);
+    if (doc.fonts?.ready) {
+      await Promise.race([doc.fonts.ready.catch(() => {}), new Promise(resolve => setTimeout(resolve, 1000))]);
+    }
+  };
+
   async function printSelected(kind, paper) {
     const row = records.find(item => String(item.id) === selectedId);
     if (!row) { notify('سەرەتا وەسڵێک هەڵبژێرە.', 'bad'); return; }
     const popup = window.open('', '_blank');
     if (!popup) { notify('Popup لە Safari داخراوە؛ ڕێگە بە pop-up بدە و دووبارە هەوڵ بدە.', 'bad'); return; }
     popup.opener = null;
+    if (modal?.isConnected) modal.querySelectorAll('.gc-rl-button').forEach(button => { button.disabled = true; });
     notify('پێشبینینی چاپ ئامادە دەکرێت…', 'loading');
     try {
       const cartons = cartonsFor(row);
       const labels = await Promise.all(cartons.map(async (carton, index) => {
         const code = fmt(carton.carton_code || row.batch_code || tracking(row) || gcCode(row));
         const qr = await qrData('GLOBALL CLOUD|GC=' + gcCode(row) + '|BATCH=' + fmt(row.batch_code) + '|CARTON=' + code + '|TRACKING=' + tracking(row));
-        return labelMarkup(row, carton, index + 1, cartons.length, qr);
+        const cartonIndex = Math.max(1, Math.floor(num(carton.carton_index)) || index + 1);
+        const cartonTotal = Math.max(cartonIndex, Math.floor(num(carton.carton_total)) || cartons.length);
+        return labelMarkup(row, carton, cartonIndex, cartonTotal, qr);
       }));
       const receiptQr = await qrData('GLOBALL CLOUD|RECEIPT=' + fmt(row.id) + '|GC=' + gcCode(row) + '|BATCH=' + fmt(row.batch_code) + '|TRACKING=' + tracking(row));
       const content = kind === 'receipt'
@@ -300,13 +355,21 @@
         }
       });
       popup.focus();
+      await waitForPrintAssets(popup.document);
+      if (popup.closed) throw new Error('پەنجەرەی پێشبینینی چاپ داخرا.');
       setTimeout(() => {
-        try { popup.print(); } catch (_) { notify('پەنجەرەی چاپ ئامادەیە؛ لە menu ـی وێبگەڕ Print هەڵبژێرە.', 'info'); }
-      }, 450);
-      notify('فایلی چاپ ئامادەیە · ' + (kind === 'both' ? 'Receipt + labels · A4' : kind + ' · ' + paper), 'ok');
+        try {
+          if (!popup.closed) popup.print();
+        } catch (_) {
+          notify('پەنجەرەی چاپ ئامادەیە؛ لە menu ـی وێبگەڕ Print هەڵبژێرە.', 'info');
+        }
+      }, 140);
+      notify('پێشبینین ئامادەیە · ' + (kind === 'both' ? 'Receipt + labels · A4' : kind + ' · ' + paper), 'ok');
     } catch (error) {
       try { popup.close(); } catch (_) {}
       notify(error.message || 'دروستکردنی پێشبینینی چاپ سەرکەوتوو نەبوو.', 'bad');
+    } finally {
+      if (modal?.isConnected) modal.querySelectorAll('.gc-rl-button').forEach(button => { button.disabled = false; });
     }
   }
 
