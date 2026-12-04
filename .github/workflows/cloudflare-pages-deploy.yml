@@ -192,7 +192,7 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY="$key" npm run test:e2e:international
 
       - name: Install Playwright Chromium and WebKit for Staff OS browser smoke
-        if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
         shell: bash
         run: |
           set -euo pipefail
@@ -207,13 +207,13 @@ jobs:
           "$PLAYWRIGHT_BIN" install --with-deps chromium webkit
 
       - name: Verify Staff OS V5 boots in a mobile browser
-        if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
         env:
           GC_SITE_URL: https://globall-cloud.pages.dev
         run: node tests/e2e/staff-browser-boot.mjs
 
       - name: Verify public homepage labels and route cards at iPhone width
-        if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
         env:
           GC_SITE_URL: https://globall-cloud.pages.dev
         run: node tests/e2e/public-home-mobile.mjs
