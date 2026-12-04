@@ -113,7 +113,7 @@
     void refreshList();
     // Do not summon the iPhone/iPad keyboard merely by opening the studio.
     if (window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) {
-      setTimeout(() => $('#gcRlSearch', modal)?.focus(), 80);
+      setTimeout(() => { if (modal?.isConnected) $('#gcRlSearch', modal)?.focus(); }, 80);
     }
   }
 
