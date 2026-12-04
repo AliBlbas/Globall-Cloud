@@ -21,6 +21,7 @@ const targets = [
   // smoke checks the real mobile login UX once, then its authenticated V5 handoff.
   { label: 'short Staff entry alias', path: '/staff' },
   { label: 'mocked Staff session handoff', path: '/staff-os-v5.html?staff_login=success', handoff: true },
+  { label: 'non-finance direct finance-route guard', path: '/staff-os-v5.html?staff_login=success&tab=finance', handoff: true, restrictedFinance: true },
 ];
 const failures = [];
 
@@ -42,6 +43,7 @@ for (const engine of engines) {
       const page = await context.newPage();
       const staffVerifierRequests = [];
       const legacyDirectoryRequests = [];
+      const financeEndpointRequests = [];
       if (target.handoff) {
         await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js', async (route) => {
           await route.fulfill({
@@ -86,6 +88,7 @@ for (const engine of engines) {
             return;
           }
           if (url.pathname.endsWith('/account-admin') && url.searchParams.get('kind') === 'staff') legacyDirectoryRequests.push(url.pathname + url.search);
+          if (url.pathname.endsWith('/operations-v4') && url.searchParams.get('kind') === 'finance') financeEndpointRequests.push(url.pathname + url.search);
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
@@ -197,6 +200,8 @@ for (const engine of engines) {
           staffLoginStylesRequested: resources.some((url) => url.includes('/staff-login.css')),
           loginEmailAttributes: email ? { name: email.name, inputMode: email.inputMode, autocapitalize: email.autocapitalize, autocomplete: email.autocomplete } : null,
           dashboardVisible: Boolean(dashboard && dashboard.getBoundingClientRect().height > 0),
+          financeTabVisible: Boolean(dashboard?.querySelector('.gc-side .nav-btn[data-tab="finance"]')),
+          financeGuardVisible: (root?.querySelector('#view')?.innerText || '').includes('ڕێگەپێدراو نییە'),
           recoveryVisible: Boolean(recovery),
           recoveryDetail: errorDetail?.textContent || '',
           supabaseAvailable: Boolean(window.supabase && typeof window.supabase.createClient === 'function'),
@@ -214,13 +219,16 @@ for (const engine of engines) {
 
       state.staffVerifierRequested = staffVerifierRequests.length > 0;
       state.legacyDirectoryRequests = legacyDirectoryRequests;
+      state.financeEndpointRequests = financeEndpointRequests;
       const requiredAssetsReady = state.standaloneLogin
         ? state.staffLoginScriptRequested && state.staffLoginStylesRequested
         : state.qrCodeAvailable && state.barcodeAvailable && state.entryLoaderRequested && state.controllerRequested && state.watchdogRequested && state.qrCodeRequested && state.barcodeRequested;
       const surfaceReady = target.handoff
         ? state.dashboardVisible && state.staffVerifierRequested && state.legacyDirectoryRequests.length === 0
         : state.loginVisible || state.dashboardVisible;
-      const success = surfaceReady && (!state.loginVisible || (keyboardEntryWorks && emptySubmitGuardWorks && state.stayedOnStandaloneRoute)) && state.supabaseAvailable && requiredAssetsReady && state.horizontalOverflowPx <= 1 && !navigationError && pageErrors.length === 0 && failedRequests.length === 0 && failedResponses.length === 0;
+      const financeIsolationReady = !target.handoff || (!state.financeTabVisible && financeEndpointRequests.length === 0);
+      const directFinanceGuardReady = !target.restrictedFinance || state.financeGuardVisible;
+      const success = surfaceReady && financeIsolationReady && directFinanceGuardReady && (!state.loginVisible || (keyboardEntryWorks && emptySubmitGuardWorks && state.stayedOnStandaloneRoute)) && state.supabaseAvailable && requiredAssetsReady && state.horizontalOverflowPx <= 1 && !navigationError && pageErrors.length === 0 && failedRequests.length === 0 && failedResponses.length === 0;
       console.log(JSON.stringify({
         engine: engine.name,
         target: target.label,

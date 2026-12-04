@@ -124,6 +124,8 @@ const staffController = read('staff-os-v5-20261017.js')
 const staffIdentitySource = staffController.split('async function identify(session) {')[1]?.split('\n  }')[0] || ''
 const accountAdmin = read('supabase/functions/account-admin/index.ts')
 const customerGcLogin = read('supabase/functions/customer-gc-login/index.ts')
+const operationsApi = read('supabase/functions/operations-v4/index.ts')
+const staffBrowserTest = read('tests/e2e/staff-browser-boot.mjs')
 const surfaceChecks = [
   ['customer root is the unified workspace', index.includes('id="gcCustomerWorkspace"') && index.includes('id="auth"')],
   ['customer root loads the current portal controller', index.includes('gc-csp-scripts/customer-portal-inline-20261017.js?v=20261128-mobile-global-scope-fix1')],
@@ -162,6 +164,47 @@ const surfaceChecks = [
   ['canonical public tracking route is stable and loop-free', routes.includes('/track /track/index.html 200') && routes.includes('/tracking /track/index.html 200') && !routes.includes('/tracking /track 301') && !routes.includes('/tracking-integration.html /track 301')],
   ['canonical status route is public', routes.includes('/status /system-status.html 302')],
 ]
+surfaceChecks.push(
+  ['Staff finance data is blocked server-side for roles outside Finance/Admin', operationsApi.includes("const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance'])") && operationsApi.includes("if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required')")],
+  ['Staff shipment lists and details are branch-scoped on the server', operationsApi.includes('function staffShipmentBranch(staff:any):string|null') && operationsApi.includes('function applyShipmentBranch(query:any,staff:any)') && operationsApi.includes('listShipments(a.admin,gc(u.searchParams.get(\'gc\'))||undefined,page,pageSize,a.staff)') && operationsApi.includes("shipmentDetail(a.admin,text(u.searchParams.get('id')),a.staff)")],
+  ['Branch-scoped Staff customer lists exclude customers outside the assigned shipment branch', operationsApi.includes('visibleCustomerIds') && operationsApi.includes('visibleCustomerCodes') && operationsApi.includes('return branch?rows.filter')],
+  ['Finance UI hides the tab, blocks direct tab links, and avoids requesting finance data for non-finance roles', staffController.includes("...(canViewFinance() ? [['finance','دارایی','']] : [])") && staffController.includes("if (tab === 'finance' && !canViewFinance())") && staffController.includes("financeAccess ? ops('finance') : Promise.resolve")],
+  ['375px Chromium/WebKit Staff smoke tests assert finance UI/API isolation', staffBrowserTest.includes("restrictedFinance: true") && staffBrowserTest.includes('financeTabVisible') && staffBrowserTest.includes('financeEndpointRequests.length === 0') && staffBrowserTest.includes('financeGuardVisible')],
+  ['Non-finance shipment list responses omit price and payment amounts', operationsApi.includes('staffCanViewFinance(staff)?items:items.map(({total_amount,paid_amount,...safe}:any)=>safe)')],
+  ['Non-finance shipment detail omits finance ledger, insurance, and private amount fields', operationsApi.includes('const {total_amount,paid_amount,currency,cargo_cost,cargo_currency,...operationalShipment}=shipment') && operationsApi.includes('insurance:[],ledger:[]')],
+  ['Non-finance customer responses omit outstanding balances and customer spend', operationsApi.includes('visibleRows.map(({outstanding_amount,total_spend,...safe}:any)=>safe)')],
+  ['Customer and shipment detail screens hide finance data for non-finance roles', staffController.includes('const financeAccess=canViewFinance();') && staffController.includes('financeAccess ? `<td data-label="ماوە"><b>') && staffController.includes('const financeAccess = canViewFinance();') && staffController.includes('${financeAccess ? `<p>کۆی بهای بار:')],
+  ['Customer detail modal hides account outstanding and shipment prices for non-finance roles', staffController.includes('const financeAccess=canViewFinance(); const c=state.data.customers') && staffController.includes("financeAccess ? `<p>Outstanding:") && staffController.includes("financeAccess ? `<strong class=\\\"mono\\\">")],
+)
+let branchScopeRuntimePassed = false
+try {
+  const start = operationsApi.indexOf('function staffShipmentBranch')
+  const end = operationsApi.indexOf('async function listShipments', start)
+  const helpers = "const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance']);\\n" + operationsApi.slice(start, end)
+    .replace(/staff:any/g, 'staff')
+    .replace(/query:any/g, 'query')
+    .replace(/:string\|null/g, '')
+    .replace(/:boolean/g, '')
+  const runtime = runInNewContext(`${helpers}; ({ staffShipmentBranch, applyShipmentBranch, staffCanViewFinance })`, {})
+  const cases = [
+    [ { role: 'warehouse_china', branch: 'erbil' }, 'china' ],
+    [ { role: 'warehouse_uae', branch: 'all' }, 'dubai' ],
+    [ { role: 'warehouse_erbil', branch: 'all' }, 'erbil' ],
+    [ { role: 'warehouse', branch: 'erbil' }, 'erbil' ],
+    [ { role: 'operations', branch: 'all' }, null ],
+    [ { role: 'super_admin', branch: 'erbil' }, null ],
+    [ { role: 'finance', branch: 'all' }, null ],
+  ]
+  const rolesCorrect = cases.every(([staff, expected]) => runtime.staffShipmentBranch(staff) === expected)
+  const query = { filters: [], eq(column, value) { this.filters.push([column, value]); return this } }
+  runtime.applyShipmentBranch(query, { role: 'warehouse_uae', branch: 'dubai' })
+  const queryCorrect = query.filters.length === 1 && query.filters[0][0] === 'branch' && query.filters[0][1] === 'dubai'
+  const financeRolesCorrect = runtime.staffCanViewFinance({ role: 'accountant' }) && runtime.staffCanViewFinance({ role: 'finance' }) && !runtime.staffCanViewFinance({ role: 'operations' })
+  branchScopeRuntimePassed = rolesCorrect && queryCorrect && financeRolesCorrect
+} catch (error) {
+  console.error('  Staff branch scope runtime check error:', error.message)
+}
+surfaceChecks.push(['Staff branch access maps warehouse roles correctly and applies server-side branch filters at runtime', branchScopeRuntimePassed])
 for (const [label, passed] of surfaceChecks) passed ? ok(label) : fail(label)
 
 console.log('Staff theme preference runtime')
