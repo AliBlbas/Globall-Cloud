@@ -30,3 +30,14 @@
 .gc-rl-extra-grid .form-field{min-width:0}
 .gc-rl-extra-grid .field{width:100%;min-width:0}
 @media(max-width:600px){.gc-rl-extra-grid{grid-template-columns:1fr}}
+
+/* Mobile Safari print studio hardening */
+.gc-rl-list-head{align-items:center;flex-wrap:wrap}
+.gc-rl-refresh{min-height:32px;padding:5px 9px;border:1px solid #31536d;border-radius:9px;background:#102c47;color:#bfeef7;font-family:inherit;font-size:10px;font-weight:700;cursor:pointer;touch-action:manipulation}
+.gc-rl-refresh:disabled,.gc-rl-button:disabled{opacity:.55;cursor:wait}
+.gc-rl-panel,.gc-rl-content,.gc-rl-records{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.gc-rl-close,.gc-rl-button,.gc-rl-record{touch-action:manipulation}
+@media(max-width:760px){
+  .gc-rl-backdrop{padding:calc(5px + env(safe-area-inset-top)) 5px calc(5px + env(safe-area-inset-bottom))}
+  .gc-rl-panel{max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+}
