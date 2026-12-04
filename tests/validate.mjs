@@ -199,9 +199,9 @@ try {
     [ { role: 'finance', branch: 'all' }, null ],
   ]
   const rolesCorrect = cases.every(([staff, expected]) => runtime.staffShipmentBranch(staff) === expected)
-  const query = { filters: [], eq(column, value) { this.filters.push([column, value]); return this } }
+  const query = { filters: [], eq(column, value) { this.filters.push([column, value]); return this }, in(column, values) { this.filters.push([column, values]); return this } }
   runtime.applyShipmentBranch(query, { role: 'warehouse_uae', branch: 'dubai' })
-  const queryCorrect = query.filters.length === 1 && query.filters[0][0] === 'branch' && query.filters[0][1] === 'dubai'
+  const queryCorrect = query.filters.length === 1 && query.filters[0][0] === 'branch' && Array.isArray(query.filters[0][1]) && query.filters[0][1].includes('dubai') && query.filters[0][1].includes('uae')
   const financeRolesCorrect = runtime.staffCanViewFinance({ role: 'accountant' }) && runtime.staffCanViewFinance({ role: 'finance' }) && !runtime.staffCanViewFinance({ role: 'operations' })
   branchScopeRuntimePassed = rolesCorrect && queryCorrect && financeRolesCorrect
 } catch (error) {
