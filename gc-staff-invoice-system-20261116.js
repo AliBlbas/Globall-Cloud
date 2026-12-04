@@ -8,7 +8,16 @@
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
   const n = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
   const money = (value, currency = 'USD') => `${n(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Baghdad',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return values.year + '-' + values.month + '-' + values.day;
+  };
   const authClient = () => window.gcSupabase || window.sb || null;
   const session = async () => {
     const client = authClient();
@@ -361,7 +370,7 @@
     };
     form.addEventListener('input', calc);
     form.addEventListener('change', calc);
-    void loadInvoiceOptions(form);
+    void loadInvoiceOptions(form).then(calc);
     modal.querySelector('#gcAddInvoiceLine').onclick = () => { lines.insertAdjacentHTML('beforeend', line()); calc(); };
     lines.addEventListener('click', (event) => {
       if (event.target.closest('[data-remove-line]')) {
