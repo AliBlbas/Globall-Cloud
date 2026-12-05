@@ -15,6 +15,7 @@
     shipmentControl: `${SUPABASE_URL}/functions/v1/staff-shipment-control`,
   };
   const REQUEST_TIMEOUT_MS = 9000;
+  const TAB_TIMEOUT_MS = 20000;
   const HANDOFF_KEY = 'gc-staff-os-session-handoff-v1';
   const ROLES = ['admin','super_admin','accountant','finance','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','driver','delivery'];
   const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance']);
@@ -66,6 +67,10 @@
     }
     return value == null ? fallback : String(value);
   };
+  const deadline = (promise, timeoutMs, message) => Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(message)), timeoutMs)),
+  ]);
   const statusLabel = (v) => ({received_origin:'لە بنکە وەرگیراوە',in_transit:'لە ڕێگایە',at_transit_hub:'لە هەڵگرتنی ناوەندییە',customs:'گومرک',out_for_delivery:'بۆ گەیاندن',delivered:'گەیشتووە',on_hold:'وەستێنراوە',cancelled:'هەڵوەشێنراوە'})[v] || v || '—';
   const modeLabel = (v) => ({air:'ئاسمانی',land:'وشکانی',sea:'دەریایی'})[v] || v || '—';
   const roleLabel = (v) => ({super_admin:'Super Admin',admin:'Admin',accountant:'Accountant',finance:'Finance',warehouse:'Warehouse',warehouse_china:'China Warehouse',warehouse_uae:'Dubai Warehouse',warehouse_erbil:'Erbil Warehouse',operations:'Operations',driver:'Driver',delivery:'Delivery'})[v] || v || '—';
@@ -166,7 +171,14 @@
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     try {
-      const response = await fetch(base + path, { ...options, headers, cache: 'no-store', signal: controller.signal });
+      // AbortController is the transport-level guard. The explicit race is a
+      // second application-level guard for mobile Safari/WebViews where an
+      // aborted fetch can otherwise leave its promise pending indefinitely.
+      const response = await deadline(
+        fetch(base + path, { ...options, headers, cache: 'no-store', signal: controller.signal }),
+        REQUEST_TIMEOUT_MS,
+        'سێرڤەر لە ماوەی کاتی دیاریکراودا وەڵامی نەدا. تکایە دووبارە هەوڵ بدە.'
+      );
       const raw = await response.text();
       let payload = {};
       try { payload = raw ? JSON.parse(raw) : {}; } catch { payload = { error: raw }; }
@@ -602,20 +614,22 @@
     const view = document.getElementById('view');
     view.innerHTML = `<div class="empty">لە بارکردنی ${esc(titles[tab]?.[0] || tab)}…</div>`;
     try {
-      if (tab==='overview') await loadOverview(force);
-      else if (tab==='shipments') await renderShipments();
-      else if (tab==='alerts') await renderAlerts();
-      else if (tab==='customers') await renderCustomers();
-      else if (tab==='pricing') await renderPricing();
-      else if (tab==='warehouses') await renderWarehouses();
-      else if (tab==='finance') await renderFinance();
-      else if (tab==='analytics') await window.gcStaffTrafficRender?.(force);
-      else if (tab==='excel-review') await window.gcStaffExcelRender?.();
-      else if (tab==='staff-chat') await renderStaffChat();
-      else if (tab==='customer-chat') await renderCustomerChat();
-      else if (tab==='requests') await renderRequests();
-      else if (tab==='activity') await renderActivity();
-      else if (tab==='settings') await renderSettings();
+      await deadline((async () => {
+        if (tab==='overview') await loadOverview(force);
+        else if (tab==='shipments') await renderShipments();
+        else if (tab==='alerts') await renderAlerts();
+        else if (tab==='customers') await renderCustomers();
+        else if (tab==='pricing') await renderPricing();
+        else if (tab==='warehouses') await renderWarehouses();
+        else if (tab==='finance') await renderFinance();
+        else if (tab==='analytics') await window.gcStaffTrafficRender?.(force);
+        else if (tab==='excel-review') await window.gcStaffExcelRender?.();
+        else if (tab==='staff-chat') await renderStaffChat();
+        else if (tab==='customer-chat') await renderCustomerChat();
+        else if (tab==='requests') await renderRequests();
+        else if (tab==='activity') await renderActivity();
+        else if (tab==='settings') await renderSettings();
+      })(), TAB_TIMEOUT_MS, 'بارکردنی ئەم بەشە زۆر درێژ بوو. دۆخی API یان پەیوەندیی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.');
       void refreshRuntimeHealth();
     } catch (err) {
       const message = errorText(err, 'Data service error');
