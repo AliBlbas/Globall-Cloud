@@ -409,7 +409,7 @@ if (!staffV5Script.includes('window.gcStaffLoadTab = (tab, force=false)') ||
   ok('Mobile Staff OS navigation directly invokes the tab loader and preserves the land-manifest handler')
 }
 if (!staffV5Script.includes('staffTabClickDelegationInstalled') ||
-    !staffV5Script.includes("'#app .gc-side .nav-btn[data-tab]'") ||
+    !staffV5Script.includes("#app .gc-side .nav-btn[data-tab]") ||
     !staffV5Script.includes("button.dataset.tab === 'land-manifests'") ||
     staffV5Script.includes("document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click'")) {
   fail('Staff OS navigation must use a single resilient delegated handler without double binding')
