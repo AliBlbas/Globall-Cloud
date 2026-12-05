@@ -163,8 +163,8 @@
     if (!win) { alert('پەنجەرەی چاپ نەکرایەوە؛ تکایە پاپ-ئەپ چالاک بکە.'); return; }
     win.opener = null;
     const formatDate = (value) => {
-      const raw = String(value || '').slice(0, 10);
-      return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.split('-').reverse().join('.') : (raw || '—');
+      const raw = String(value || '').trim().slice(0, 40);
+      return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.slice(8, 10) + '.' + raw.slice(5, 7) + '.' + raw.slice(0, 4) : (raw || '—');
     };
     const formatNumber = (value, digits = 2) => n(value).toLocaleString('en-US', {
       minimumFractionDigits: digits, maximumFractionDigits: digits
@@ -178,72 +178,78 @@
     const balance = Math.max(0, total - paid);
     const rate = n(data.iqd_exchange_rate);
     const totalIqd = n(data.total_iqd) || (rate > 0 ? Math.round(total * rate) : 0);
+    const boxCount = n(data.box_count);
     const state = total > 0 && balance <= 0 ? 'PAID • دراوە'
       : paid > 0 ? 'PARTIALLY PAID • بەشێک دراوە'
       : 'UNPAID • نەدراوە';
     const classicStyles = [
       '@page{size:A4;margin:0}',
-      ':root{--navy:#0b2035;--teal:#0d8582;--gold:#e0ad08;--ink:#152334;--line:#d4d9dc;--pale:#fff7d8}',
+      ':root{--navy:#0b2035;--teal:#0d8582;--gold:#d8a900;--ink:#152334;--line:#d4d9dc;--pale:#fff7d8;--soft:#eef2f5}',
       '*{box-sizing:border-box}',
       'html,body{margin:0;padding:0;background:#fff;color:var(--ink);font-family:Arial,"Noto Sans Arabic",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}',
       '.gc-classic{width:210mm;min-height:297mm;margin:0 auto;background:#fff;overflow:hidden;font-size:9pt}',
       '.topline{height:8mm;background:var(--navy);color:var(--gold);display:flex;align-items:center;justify-content:center;font-size:10pt;font-weight:900;letter-spacing:.4px}',
-      '.brand{height:31mm;padding:2.5mm 5mm;display:grid;grid-template-columns:27mm 1fr;gap:3mm;align-items:center;direction:ltr;border-bottom:1px solid var(--line)}',
-      '.brand img{width:23mm;height:23mm;object-fit:contain;display:block}',
-      '.brand-copy{direction:rtl;text-align:right}',
+      '.brand{height:30mm;padding:2mm 5mm;display:grid;grid-template-columns:27mm 1fr;gap:3mm;align-items:center;direction:ltr;border-bottom:1px solid var(--line);border-top:0}',
+      '.brand img{width:24mm;height:24mm;object-fit:contain;display:block}',
+      '.brand-copy{direction:ltr;text-align:center;min-width:0}',
       '.brand h1{margin:0;color:var(--navy);font-size:22pt;line-height:1.05;font-weight:950;letter-spacing:.5px}',
-      '.brand .sub{margin-top:2mm;color:var(--teal);font-size:12pt;font-weight:850}',
-      '.brand .trade{margin-top:2mm;color:#607181;font-size:10pt;font-weight:800}',
+      '.brand .sub{margin-top:1.6mm;color:var(--teal);font-size:12pt;font-weight:850}',
+      '.brand .trade{margin-top:1.8mm;color:#607181;font-size:10pt;font-weight:800}',
       '.invoice-bar{height:11mm;padding:0 3mm;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:space-between;direction:ltr;font-size:14pt;font-weight:900}',
       '.invoice-bar strong{color:var(--gold);font-size:12pt}',
-      '.status{height:8.5mm;display:grid;grid-template-columns:1.6fr 1fr;border-bottom:1px solid var(--line);font-size:11pt;font-weight:900}',
-      '.status .label{padding:1.5mm 2mm;color:var(--teal);background:#fff}',
-      '.status .value{display:flex;align-items:center;justify-content:center;background:#fff7d8;color:#c20d0d;border-left:1px solid var(--line)}',
-      '.customer{display:grid;grid-template-columns:1.6fr 1fr;border-bottom:1px solid var(--gold);min-height:31mm}',
-      '.customer-main{border-right:1px solid var(--gold)}',
-      '.customer-title{height:8mm;padding:1.5mm 2mm;background:#eef2f5;color:var(--teal);font-size:10pt;font-weight:900}',
-      '.customer-name{height:8mm;padding:1.5mm 2mm;background:#eef2f5;color:var(--navy);font-size:12pt;font-weight:900;border-top:1px solid var(--line)}',
-      '.shipment-line{height:7.5mm;padding:1.2mm 2mm;background:#eef2f5;color:#111;font-size:10pt;font-weight:850;border-top:1px solid var(--line)}',
-      '.customer-contact{min-height:7.5mm;padding:1.2mm 2mm;display:flex;gap:5mm;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);font-size:10pt;font-weight:850}',
-      '.customer-meta{display:grid;grid-template-rows:repeat(3,1fr)}',
-      '.customer-meta div{display:grid;grid-template-columns:1fr 1.1fr;align-items:center;border-bottom:1px solid var(--gold);font-size:9.5pt;font-weight:800}',
-      '.customer-meta div:last-child{border-bottom:0}',
-      '.customer-meta span{padding:1.5mm 2mm;color:var(--teal)}',
-      '.customer-meta b{height:100%;display:flex;align-items:center;justify-content:center;padding:1mm;background:#fff7d8;border-left:1px solid var(--gold);text-align:center;color:#111}',
+      '.status{height:8mm;display:grid;grid-template-columns:1.6fr 1fr;border-bottom:1px solid var(--line);font-size:11pt;font-weight:900}',
+      '.status .label{padding:1.4mm 2mm;color:var(--teal);background:#fff}',
+      '.status .value{display:flex;align-items:center;justify-content:center;background:var(--pale);color:#c20d0d;border-left:1px solid var(--line)}',
+      '.customer-grid{border:1px solid var(--gold);border-bottom:0}',
+      '.c-row{display:grid;grid-template-columns:1.6fr 1fr;min-height:7.8mm;border-bottom:1px solid var(--gold)}',
+      '.c-left{min-width:0;border-right:1px solid var(--gold);display:flex;align-items:center;padding:1mm 2mm;background:var(--soft);font-weight:850;font-size:10pt}',
+      '.c-title{color:var(--teal);font-weight:900}',
+      '.c-name{color:var(--navy);font-size:11pt;font-weight:900}',
+      '.c-meta{display:grid;grid-template-columns:1fr 1.05fr;min-width:0;font-size:9.5pt;font-weight:800}',
+      '.c-meta span{padding:1.2mm 1.5mm;display:flex;align-items:center;color:var(--teal);background:var(--soft);min-width:0}',
+      '.c-meta b{padding:1mm;display:flex;align-items:center;justify-content:center;text-align:center;color:#111;background:var(--pale);border-left:1px solid var(--gold);min-width:0;font-size:10pt}',
+      '.shipment-left{display:grid;grid-template-columns:2fr .68fr;min-width:0}',
+      '.shipment-description{display:flex;align-items:center;padding:1mm 2mm;background:var(--soft);color:#111;font-size:10pt;font-weight:900;min-width:0;overflow-wrap:anywhere}',
+      '.box-count{display:flex;align-items:center;justify-content:center;background:var(--soft);border-left:1px solid var(--gold);color:var(--teal);font-size:11pt;font-weight:900}',
+      '.c-contacts{display:grid;grid-template-columns:1fr 1.1fr 1.1fr;min-height:9mm;border-bottom:1px solid var(--gold);direction:ltr}',
+      '.c-contacts span{display:flex;align-items:center;justify-content:center;gap:1mm;padding:1.2mm 1.5mm;background:var(--soft);border-right:1px solid var(--gold);font-size:9.5pt;font-weight:900;min-width:0;overflow-wrap:anywhere;text-align:center}',
+      '.c-contacts span:last-child{border-right:0}',
       '.items{width:100%;border-collapse:collapse;table-layout:fixed;direction:ltr}',
-      '.items th{height:12mm;padding:1.5mm 1mm;background:var(--navy);color:#fff;border:1px solid #d8e0e5;font-size:8.5pt;font-weight:900;text-align:center}',
-      '.items td{height:8.6mm;padding:1mm 1.5mm;border:1px solid var(--line);font-size:9.5pt;font-weight:800;text-align:center;color:#111}',
+      '.items th{height:11mm;padding:1.2mm 1mm;background:var(--navy);color:#fff;border:1px solid #d8e0e5;font-size:8.1pt;font-weight:900;text-align:center}',
+      '.items td{height:8.2mm;padding:1mm 1.5mm;border:1px solid var(--line);font-size:9.5pt;font-weight:800;text-align:center;color:#111}',
       '.items tbody tr:nth-child(even) td{background:var(--pale)}',
       '.items td:first-child{text-align:center}',
       '.items td:last-child{text-align:right;padding-right:3mm}',
       '.money-symbol{float:left;font-weight:900}',
       '.totals{width:100%;border-collapse:collapse;table-layout:fixed}',
-      '.totals td{height:6.8mm;padding:1mm 2mm;border:1px solid var(--line);font-size:9.5pt;font-weight:850;color:#111}',
+      '.totals td{height:6.4mm;padding:1mm 2mm;border:1px solid var(--line);font-size:9.3pt;font-weight:850;color:#111}',
       '.totals td:first-child{text-align:left}',
       '.totals td:last-child{text-align:right;background:var(--pale);width:20%}',
-      '.totals .grand td{height:10mm;background:var(--teal);color:#fff;font-size:11pt;font-weight:950}',
+      '.totals .grand td{height:9.5mm;background:var(--teal);color:#fff;font-size:10.5pt;font-weight:950}',
       '.totals .grand td:last-child{background:var(--teal)}',
-      '.exchange{display:grid;grid-template-columns:1fr 1.1fr 1.6fr 1fr;border:1px solid var(--line)}',
-      '.exchange div{min-height:9mm;padding:1.5mm 2mm;border-right:1px solid var(--line);display:flex;align-items:center;justify-content:center;text-align:center;font-size:9.5pt;font-weight:900}',
-      '.exchange div:nth-child(1),.exchange div:nth-child(2){background:var(--pale)}',
-      '.exchange div:nth-child(3){color:var(--teal)}',
-      '.exchange div:nth-child(4){background:var(--pale);justify-content:space-between}',
-      '.balance-row{display:grid;grid-template-columns:1.6fr 1fr}',
-      '.balance-row div{height:9mm;padding:1.5mm 2mm;border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;font-size:10pt;font-weight:900}',
-      '.balance-row .label{color:var(--teal)}',
+      '.exchange{display:grid;grid-template-columns:1fr .72fr 1.55fr .8fr;border:1px solid var(--line);direction:ltr}',
+      '.exchange div{min-height:9mm;padding:1.3mm 1.5mm;border-right:1px solid var(--line);display:flex;align-items:center;justify-content:center;text-align:center;font-size:9.2pt;font-weight:900;min-width:0}',
+      '.exchange .rate-label,.exchange .rate-value{background:var(--pale)}',
+      '.exchange .rate-value{font-weight:900}',
+      '.exchange .paid-label{color:var(--teal)}',
+      '.exchange .paid-value{background:var(--pale);justify-content:space-between}',
+      '.balance-row{display:grid;grid-template-columns:1.72fr 1.45fr .83fr;direction:ltr}',
+      '.balance-row div{min-height:8.5mm;padding:1.2mm 1.5mm;border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;font-size:9.5pt;font-weight:900;min-width:0}',
+      '.balance-row .spacer{border-top:0;border-bottom:0;border-left:0;background:#fff}',
+      '.balance-row .label{color:var(--teal);justify-content:center;text-align:center}',
       '.balance-row .value{color:#c20d0d;background:#fff}',
-      '.balance-row .iqd{color:#c20d0d;font-size:13pt}',
-      '.signatures{height:10mm;display:grid;grid-template-columns:1fr 1fr;gap:7mm;padding:2mm 5mm}',
+      '.balance-row .iqd{color:#c20d0d;font-size:11.5pt}',
+      '.signatures{height:10mm;display:grid;grid-template-columns:1fr 1fr;gap:8mm;padding:2mm 5mm}',
       '.signatures span{border-bottom:1px solid #63717d}',
-      '.footer{border-top:1px solid var(--line);padding:2mm 2mm 1mm;text-align:center;color:#111;font-size:8.5pt;font-weight:850;line-height:1.5}',
+      '.footer{border-top:1px solid var(--line);padding:2mm 2mm 1mm;text-align:center;color:#111;font-size:8.1pt;font-weight:850;line-height:1.55}',
       '.footer .contact{color:#00e;text-decoration:underline;font-size:10pt;font-weight:900}',
-      '.footer .thanks{color:var(--teal);font-size:10pt;font-weight:900;margin-top:1mm}',
+      '.footer .thanks{color:var(--teal);font-size:9pt;font-weight:900;margin-top:1mm}',
       '@media screen{body{background:#e9eef2;padding:12px}.gc-classic{box-shadow:0 8px 32px #10283d22}}',
-      '@media print{html,body{width:210mm;height:297mm}.gc-classic{margin:0;box-shadow:none;min-height:297mm}}'
+      '@media print{html,body{width:210mm;min-height:297mm}.gc-classic{margin:0;box-shadow:none;min-height:297mm}}'
     ].join('');
     const rowHtml = (item) => '<tr><td>' + esc(item.description || '') + '</td><td>' +
       esc(formatNumber(item.quantity, 2)) + '</td><td>' + esc(item.basis || item.unit || '') +
-      '</td><td>$ ' + esc(formatNumber(item.unit_price, 2)) + '</td><td><span class="money-symbol">$</span>' +
+      '</td><td>$' + esc(formatNumber(item.unit_price, 2)) + '</td><td><span class="money-symbol">$</span>' +
       esc(formatNumber(item.amount, 2)) + '</td></tr>';
     const rows = items.map(rowHtml).join('') + Array.from({ length: Math.max(0, 10 - items.length) }, () =>
       '<tr><td>&nbsp;</td><td></td><td></td><td></td><td><span class="money-symbol">$</span>-</td></tr>'
@@ -260,28 +266,25 @@
       '</div></header>',
       '<div class="invoice-bar"><span>INVOICE • فاتورە</span><strong>' + esc(data.invoice_number || '') + '</strong></div>',
       '<div class="status"><div class="label">STATUS / دۆخ:</div><div class="value">' + state + '</div></div>',
-      '<section class="customer"><div class="customer-main">',
-      '<div class="customer-title">BILL TO / CUSTOMER • بۆ کڕیار</div>',
-      '<div class="customer-name">Customer: ' + esc(data.bill_to_name || '—') + '</div>',
-      '<div class="shipment-line">Shipment: ' + esc(data.shipment_label || data.shipment_id || '—') + '</div>',
-      '<div class="customer-contact"><span>Location: ' + esc(data.bill_to_address || '—') + '</span>',
-      '<span>Mobile: ' + esc(data.customer_mobile || '—') + '</span></div></div>',
-      '<div class="customer-meta"><div><span>Invoice Date:</span><b>' + formatDate(data.invoice_date) + '</b></div>',
-      '<div><span>Shipment Date:</span><b>' + formatDate(data.shipment_date) + '</b></div>',
-      '<div><span>Receipt No.:</span><b>' + esc(data.receipt_no || '—') + '</b></div></div></section>',
-      '<table class="items"><colgroup><col style="width:29%"><col style="width:17%"><col style="width:16%"><col style="width:18%"><col style="width:20%"></colgroup>',
+      '<section class="customer-grid">',
+      '<div class="c-row"><div class="c-left c-title">BILL TO / CUSTOMER • بۆ کڕیار</div><div class="c-meta"><span>Invoice Date:</span><b>' + formatDate(data.invoice_date) + '</b></div></div>',
+      '<div class="c-row"><div class="c-left c-name">Customer: ' + esc(data.bill_to_name || '—') + '</div><div class="c-meta"><span>Shipment Date:</span><b>' + formatDate(data.shipment_date) + '</b></div></div>',
+      '<div class="c-row"><div class="shipment-left"><div class="shipment-description">Shipment : ' + esc(data.shipment_description || '—') + '</div><div class="box-count">' + (boxCount ? formatNumber(boxCount, 0) : '—') + '</div></div><div class="c-meta"><span>Receipt No.:</span><b>' + esc(data.receipt_no || '—') + '</b></div></div>',
+      '<div class="c-contacts"><span>ADDRESS: ' + esc(data.bill_to_address || '—') + '</span><span>MOBILE: ' + esc(data.customer_mobile || '—') + '</span><span>MOBILE 2: ' + esc(data.customer_mobile2 || '—') + '</span></div>',
+      '</section>',
+      '<table class="items"><colgroup><col style="width:25%"><col style="width:17%"><col style="width:16%"><col style="width:18%"><col style="width:24%"></colgroup>',
       '<thead><tr><th>ITEM / DESCRIPTION • کاڵا</th><th>QUANTITY • بڕ</th><th>BASIS • بنەما</th><th>UNIT PRICE • نرخی یەکە</th><th>AMOUNT • بڕی پارە</th></tr></thead>',
       '<tbody>' + rows + '</tbody></table>',
       '<table class="totals"><tbody>',
       '<tr><td>SUBTOTAL • کۆی کاڵا</td><td>$ ' + formatNumber(subtotal, 2) + '</td></tr>',
-      '<tr><td>QERZ / DEBT (from before) • قەرزی پێشوو</td><td>$ ' + (previousDebt ? formatNumber(previousDebt, 2) : '-') + '</td></tr>',
-      '<tr><td>ADDITIONAL CHARGES • خەرجی زیادە</td><td>$ ' + (additional ? formatNumber(additional, 2) : '-') + '</td></tr>',
+      '<tr><td>QERZ / DEBT (from before) • قەرزی پێشوو</td><td>' + (previousDebt ? '$ ' + formatNumber(previousDebt, 2) : '$ -') + '</td></tr>',
+      '<tr><td>ADDITIONAL CHARGES • خەرجی زیادە</td><td>' + (additional ? '$ ' + formatNumber(additional, 2) : '$ -') + '</td></tr>',
       '<tr class="grand"><td>TOTAL USD • کۆی گشتی بە دۆلار</td><td>$ ' + formatNumber(total, 2) + '</td></tr>',
       '</tbody></table>',
-      '<div class="exchange"><div>RATE (1$) • نرخی</div><div>IQD&nbsp; ' + (rate ? formatNumber(rate, 0) : '—') + '</div>',
-      '<div>AMOUNT PAID • پارەی دراو</div><div><span>$</span><b>' + (paid ? formatNumber(paid, 2) : '-') + '</b></div></div>',
-      '<div class="balance-row"><div class="label">BALANCE DUE • ماوە دەبێتە قەرز</div><div class="value"><span>$</span><b>' + formatNumber(balance, 2) + '</b></div></div>',
-      '<div class="balance-row"><div class="label">TOTAL IN IQD • کۆی بە دینار</div><div class="iqd"><span>IQD</span><b>' + (totalIqd ? totalIqd.toLocaleString('en-US') : '—') + '</b></div></div>',
+      '<div class="exchange"><div class="rate-label">RATE (1$) • نرخی</div><div class="rate-value">IQD&nbsp; ' + (rate ? formatNumber(rate, 0) : '—') + '</div>',
+      '<div class="paid-label">AMOUNT PAID • پارەی دراو</div><div class="paid-value"><span>$</span><b>' + (paid ? formatNumber(paid, 2) : '-') + '</b></div></div>',
+      '<div class="balance-row"><div class="spacer"></div><div class="label">BALANCE DUE • ماوە دەبێتە قەرز</div><div class="value"><span>$</span><b>' + formatNumber(balance, 2) + '</b></div></div>',
+      '<div class="balance-row"><div class="spacer"></div><div class="label">TOTAL IN IQD • کۆی بە دینار</div><div class="value iqd"><span>IQD</span><b>' + (totalIqd ? totalIqd.toLocaleString('en-US') : '—') + '</b></div></div>',
       '<div class="signatures"><span></span><span></span></div>',
       '<footer class="footer"><div>GLOBALL CLOUD • ERBIL - HAWLERI NWE, NEXT TO GASHA INSTITUTE • هەولێر نوێ - تەنیشت پەیمانگای گەشە</div>',
       '<div class="contact">globallcloud@gmail.com • 0772 944 1884 • 0750 768 1884 • 0750 429 1341</div>',
@@ -321,6 +324,9 @@
         <label>Bill to / Customer<input name="bill_to_name" placeholder="Customer name"></label>
         <label>Location / ناونیشان<input name="bill_to_address" placeholder="Erbil / Sulaymaniyah…"></label>
         <label>Customer mobile / مۆبایلی کڕیار<input name="customer_mobile" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xx xxx xxxx"></label>
+        <label>Customer mobile 2 / مۆبایلی دووەم<input name="customer_mobile2" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xx xxx xxxx"></label>
+        <label>Shipment description / جۆری بار<input name="shipment_description" placeholder="SHEIN - BOX"></label>
+        <label>Box count / ژمارەی کارتۆن<input name="box_count" type="number" min="0" step="1" inputmode="numeric" placeholder="5"></label>
         <input type="hidden" name="shipment_label" value="">
         <label>USD → IQD rate<input name="iqd_exchange_rate" type="number" min="0.0001" step="0.01" required placeholder="نرخی ڕۆژی فاتورە"></label>
         <label>Invoice design<select name="theme"><option value="classic" selected>Globall Classic • شێوازی وەسڵ</option><option value="modern">Modern Formal</option><option value="light">Light Simple</option><option value="dark">Dark Vivid</option><option value="sky">Sky &amp; Mint</option><option value="gold">Classic Black &amp; Gold</option></select></label>
@@ -412,6 +418,9 @@
           bill_to_name: formData.get('bill_to_name'),
           bill_to_address: formData.get('bill_to_address'),
           customer_mobile: formData.get('customer_mobile') || '',
+          customer_mobile2: formData.get('customer_mobile2') || '',
+          shipment_description: formData.get('shipment_description') || '',
+          box_count: n(formData.get('box_count')),
           shipment_label: formData.get('shipment_label') || '',
           currency: 'USD',
           notes: formData.get('notes'),
