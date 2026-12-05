@@ -771,9 +771,11 @@ const invoiceChecks = [
   ['invoice writes use the template RPC and include prior debt plus FX snapshot', invoiceControlPlane.includes("service.rpc('upsert_shipment_invoice_template'") && invoiceControlPlane.includes('p_previous_debt') && invoiceControlPlane.includes('p_iqd_exchange_rate')],
   ['invoice print window opens directly from the tap for mobile Safari', invoiceSystem.includes("const printWindow = window.open('', '_blank')") && invoiceSystem.includes('printInvoice({')],
   ['invoice totals include previous debt and additional charges', invoiceSystem.includes('subtotal + previousDebt + additional') && invoiceSystem.includes('name="previous_debt"')],
+  ['classic invoice matches workbook fields for two phones, shipment description, and box count', invoiceSystem.includes('customer_mobile2') && invoiceSystem.includes('shipment_description') && invoiceSystem.includes('name="box_count"')],
+  ['classic invoice print uses the workbook-style customer information grid and separate IQD balance rows', invoiceSystem.includes('customer-grid') && invoiceSystem.includes('TOTAL IN IQD') && invoiceSystem.includes('c-contacts')],
   ['invoice printout shows USD and IQD together without signature or payment-method fields', invoiceSystem.includes('currency-total') && invoiceSystem.includes('TOTAL USD') && invoiceSystem.includes('TOTAL IQD') && !invoiceSystem.includes('Customer Signature') && !invoiceSystem.includes('Stamp / Signature') && !invoiceSystem.includes('name="payment_method"')],
   ['invoice printout includes due date', invoiceSystem.includes("data.due_at || '—'")],
-  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=4'")],
+  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=5'")],
   ['invoice migration persists IQD rate and total and restricts execution to service role', invoiceMigration.includes('add column if not exists previous_debt') && invoiceMigration.includes('add column if not exists total_iqd') && invoiceMigration.includes('to service_role') && !invoiceMigration.includes('to authenticated;')],
 ]
 for (const [label, passed] of invoiceChecks) passed ? ok(label) : fail(label)
