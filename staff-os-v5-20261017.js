@@ -558,7 +558,7 @@
     // keeps tab changes reliable without stacking duplicate handlers.
     if (!staffTabClickDelegationInstalled) {
       document.addEventListener('click', (event) => {
-        const button = event.target?.closest?.('body.gc-staff-os-shell #app .gc-side .nav-btn[data-tab]');
+        const button = event.target?.closest?.('#app .gc-side .nav-btn[data-tab]');
         if (!button || button.disabled) return;
         // The land-manifest module owns its own stateful capture handler.
         if (button.dataset.tab === 'land-manifests') return;
@@ -636,7 +636,10 @@
   window.gcStaffLoadTab = (tab, force=false) => {
     const target = String(tab || '');
     if (!STAFF_NAV_TABS.has(target)) return Promise.resolve(false);
-    return loadTab(target, force).then(() => true);
+    return loadTab(target, force).then(() => true).catch((error) => {
+      toast('بەشەکە نەکرایەوە: ' + errorText(error, 'هەڵەی نەناسراو'), 'bad');
+      return false;
+    });
   };
 
   async function loadOverview() {
