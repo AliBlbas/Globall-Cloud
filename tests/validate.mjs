@@ -167,24 +167,25 @@ const surfaceChecks = [
 surfaceChecks.push(
   ['Staff finance data is blocked server-side for roles outside Finance/Admin', operationsApi.includes("const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance'])") && operationsApi.includes("if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required')")],
   ['Staff shipment lists and details are branch-scoped on the server', operationsApi.includes('function staffShipmentBranch(staff:any):string|null') && operationsApi.includes('function applyShipmentBranch(query:any,staff:any)') && operationsApi.includes('listShipments(a.admin,gc(u.searchParams.get(\'gc\'))||undefined,page,pageSize,a.staff)') && operationsApi.includes("shipmentDetail(a.admin,text(u.searchParams.get('id')),a.staff)")],
-  ['Branch-scoped Staff customer lists exclude customers outside the assigned shipment branch', operationsApi.includes('visibleCustomerIds') && operationsApi.includes('visibleCustomerCodes') && operationsApi.includes('return branch?rows.filter')],
+  ['Branch-scoped Staff customer lists exclude customers outside the assigned shipment branch', operationsApi.includes('visibleCustomerIds') && operationsApi.includes('visibleCustomerCodes') && operationsApi.includes('const visibleRows=branch?rows.filter') && operationsApi.includes('return staffCanViewFinance(staff)?visibleRows')],
   ['Finance UI hides the tab, blocks direct tab links, and avoids requesting finance data for non-finance roles', staffController.includes("...(canViewFinance() ? [['finance','دارایی','']] : [])") && staffController.includes("if (tab === 'finance' && !canViewFinance())") && staffController.includes("financeAccess ? ops('finance') : Promise.resolve")],
   ['375px Chromium/WebKit Staff smoke tests assert finance UI/API isolation', staffBrowserTest.includes("restrictedFinance: true") && staffBrowserTest.includes('financeTabVisible') && staffBrowserTest.includes('financeEndpointRequests.length === 0') && staffBrowserTest.includes('financeGuardVisible')],
   ['Non-finance shipment list responses omit price and payment amounts', operationsApi.includes('staffCanViewFinance(staff)?items:items.map(({total_amount,paid_amount,...safe}:any)=>safe)')],
   ['Non-finance shipment detail omits finance ledger, insurance, and private amount fields', operationsApi.includes('const {total_amount,paid_amount,currency,cargo_cost,cargo_currency,...operationalShipment}=shipment') && operationsApi.includes('insurance:[],ledger:[]')],
   ['Non-finance customer responses omit outstanding balances and customer spend', operationsApi.includes('visibleRows.map(({outstanding_amount,total_spend,...safe}:any)=>safe)')],
   ['Customer and shipment detail screens hide finance data for non-finance roles', staffController.includes('const financeAccess=canViewFinance();') && staffController.includes('financeAccess ? `<td data-label="ماوە"><b>') && staffController.includes('const financeAccess = canViewFinance();') && staffController.includes('${financeAccess ? `<p>کۆی بهای بار:')],
-  ['Customer detail modal hides account outstanding and shipment prices for non-finance roles', staffController.includes('const financeAccess=canViewFinance(); const c=state.data.customers') && staffController.includes("financeAccess ? `<p>Outstanding:") && staffController.includes("financeAccess ? `<strong class=\\\"mono\\\">")],
+  ['Customer detail modal hides account outstanding and shipment prices for non-finance roles', staffController.includes('const financeAccess=canViewFinance(); const c=state.data.customers') && staffController.includes("financeAccess ? `<p>Outstanding:") && staffController.includes('financeAccess ? `<strong class="mono">')],
 )
 let branchScopeRuntimePassed = false
 try {
   const start = operationsApi.indexOf('function staffShipmentBranch')
   const end = operationsApi.indexOf('async function listShipments', start)
-  const helpers = "const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance']);\\n" + operationsApi.slice(start, end)
+  const helpers = "const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance']);\n" + operationsApi.slice(start, end)
     .replace(/staff:any/g, 'staff')
     .replace(/query:any/g, 'query')
     .replace(/:string\|null/g, '')
     .replace(/:boolean/g, '')
+    .replace(/new Set<[^>]+>/g, 'new Set')
   const runtime = runInNewContext(`${helpers}; ({ staffShipmentBranch, applyShipmentBranch, staffCanViewFinance })`, {})
   const cases = [
     [ { role: 'warehouse_china', branch: 'erbil' }, 'china' ],

@@ -165,7 +165,7 @@ const authGatedStaffScripts = [
   '/gc-staff-preferences-20261003.js?v=3',
   '/staff-os-final-visibility-guard.js?v=20261004-1',
   '/gc-staff-carton-tools-20261017.js?v=2',
-  '/gc-staff-invoice-system-20261116.js?v=4',
+  '/gc-staff-invoice-system-20261116.js?v=5',
   '/gc-staff-tracking-intake.js?v=20261127-3'
 ];
 if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`) && !read('staff-os-v5-enhancement-loader-20261017.js').includes(`'${src}'`)) ||
