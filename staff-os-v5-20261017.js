@@ -616,10 +616,10 @@
     const view = document.getElementById('view');
     view.innerHTML = `<div class="empty">لە بارکردنی ${esc(titles[tab]?.[0] || tab)}…</div>`;
     const loadingWatchdog = setTimeout(() => {
-      if (loadId !== activeTabLoadId || state.tab !== tab || !view.textContent.includes('لە بارکردنی')) return;
+      if (loadId !== activeTabLoadId || state.tab !== tab) return;
       view.innerHTML = `<div class="empty"><strong style="color:var(--red)">بارکردنی ${esc(titles[tab]?.[0] || tab)} زۆر درێژ بوو</strong><div style="margin-top:5px">پەیوەندیی سێرڤەر یان session ـی browser وەڵامی نەدا.</div><button class="btn" data-retry style="margin-top:10px">↻ دووبارە هەوڵدان</button></div>`;
       view.querySelector('[data-retry]')?.addEventListener('click', () => loadTab(tab, true));
-    }, 10000);
+    }, 7000);
     try {
       await deadline((async () => {
         if (tab==='overview') await loadOverview(force);
