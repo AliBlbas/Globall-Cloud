@@ -563,6 +563,7 @@
   }
 
   let staffTabClickDelegationInstalled = false;
+  let activeTabLoadId = 0;
 
   function bindShell() {
     // Use one capture-phase delegate for navigation. The shell is re-rendered
@@ -605,6 +606,7 @@
       if (view) view.innerHTML = '<div class="empty" role="alert"><strong>ڕێگەپێدراو نییە</strong><div style="margin-top:6px">ئەم بەشە تەنها بۆ بەڕێوەبەر و تیمی دارایی کراوەتەوە.</div></div>';
       return;
     }
+    const loadId = ++activeTabLoadId;
     state.tab = tab;
     document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
     const titles = {overview:['داشبۆرد','وێنەی گشتی لە دۆخی عملیات و پارە'],shipments:['بارەکان','ئاسمانی · وشکانی · دەریایی · tracking · carton · cargo'],alerts:['Alerts','ئاگادارییەکانی عملیات و کار'],customers:['کڕیاران','GC code · account · balance · shipment history'],pricing:['نرخەکان','Rate catalog · FX · calculator'],warehouses:['کۆگاكان','چین · دوبەی · هەولێر · ئەمریکا'],finance:['دارایی','داهات · خەرجی · قەرز · قازانج'],analytics:['Traffic · Analytics','Website traffic · route performance · finance signals'], 'excel-review':['Excel · پشکنین','بارکردن · row review · approval · audit trail'], 'staff-chat':['چاتی ستاف','گفتوگۆی ناوخۆیی کارمەندان'], 'customer-chat':['چاتی کڕیار','وەڵامدانەوەی کڕیاران لە GC'],requests:['ئاگاداری / داواکاری','پرسیاری نرخ · account · support'],activity:['Audit Log','کێ چی کرد و کەی'],settings:['ڕێکخستنەکان','پڕۆفایل · زمان · وشەی نهێنی']};
@@ -613,6 +615,11 @@
     document.getElementById('pageSub').textContent = titles[tab]?.[1] || '';
     const view = document.getElementById('view');
     view.innerHTML = `<div class="empty">لە بارکردنی ${esc(titles[tab]?.[0] || tab)}…</div>`;
+    const loadingWatchdog = setTimeout(() => {
+      if (loadId !== activeTabLoadId || state.tab !== tab || !view.textContent.includes('لە بارکردنی')) return;
+      view.innerHTML = `<div class="empty"><strong style="color:var(--red)">بارکردنی ${esc(titles[tab]?.[0] || tab)} زۆر درێژ بوو</strong><div style="margin-top:5px">پەیوەندیی سێرڤەر یان session ـی browser وەڵامی نەدا.</div><button class="btn" data-retry style="margin-top:10px">↻ دووبارە هەوڵدان</button></div>`;
+      view.querySelector('[data-retry]')?.addEventListener('click', () => loadTab(tab, true));
+    }, 10000);
     try {
       await deadline((async () => {
         if (tab==='overview') await loadOverview(force);
@@ -636,6 +643,8 @@
       view.innerHTML = `<div class="empty"><strong style="color:var(--red)">هەڵەی module</strong><div style="margin-top:5px">${esc(message)}</div><button class="btn" data-retry style="margin-top:10px">↻ دووبارە هەوڵدان</button></div>`;
       view.querySelector('[data-retry]')?.addEventListener('click', () => loadTab(tab, true));
       void refreshRuntimeHealth();
+    } finally {
+      clearTimeout(loadingWatchdog);
     }
     updateBadges();
   }
