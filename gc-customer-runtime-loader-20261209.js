@@ -19,6 +19,21 @@
     '/gc-customer-support-suite-20261106.js?v=1'
   ];
 
+  const CUSTOMER_STYLES = [
+    '/gc-settings-hub.css?v=20261016-9',
+    '/gc-customer-app-20261003.css?v=3',
+    '/gc-customer-portal-rates.css?v=20261003-3',
+    '/gc-customer-workspace-elite-20261014.css?v=23',
+    '/gc-customer-mobile-dock-20261016.css?v=5',
+    '/gc-customer-experience-signature-20261017.css?v=3',
+    '/gc-ui-integrity-mobile-20261017.css?v=6',
+    '/gc-customer-visual-command-20261017.css?v=2',
+    '/gc-customer-warehouse-evidence-20261017.css?v=6',
+    '/gc-customer-carton-manifest-20261017.css?v=1',
+    '/gc-customer-realtime-20261108.css?v=1',
+    '/gc-customer-support-suite-20261106.css?v=1'
+  ];
+
   const CUSTOMER_HASHES = new Set([
     '#auth', '#portal', '#overview', '#shipmentsSection', '#newRequest', '#commercial',
     '#activity', '#settings', '#support', '#documents', '#payments', '#request'
@@ -27,8 +42,13 @@
   let loading;
 
   const activateCustomerStyles = () => {
-    document.querySelectorAll('link[data-gc-customer-lazy="1"]').forEach((link) => {
-      link.media = 'all';
+    CUSTOMER_STYLES.forEach((href) => {
+      if (document.querySelector(`link[data-gc-customer-runtime-style="${href}"]`)) return;
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = href;
+      link.dataset.gcCustomerRuntimeStyle = href;
+      document.head.appendChild(link);
     });
   };
 
