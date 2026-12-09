@@ -11,7 +11,7 @@ const out = path.join(root, 'public');
 const skippedDirectories = new Set([
   '.git','.github','.devcontainer','.vscode','node_modules','dist','public','scripts','supabase','tests','docs'
 ]);
-const skippedSuffixes = ['.md','.MD','.txt','.patch','.sql','.dump','.bak','.log','.pem','.key','.crt','.tf','.tfvars'];
+const skippedSuffixes = ['.md','.MD','.txt','.patch','.zip','.sql','.dump','.bak','.log','.pem','.key','.crt','.tf','.tfvars'];
 const keepFiles = new Set(['package.json']);
 
 function shouldSkipFile(name){
