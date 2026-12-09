@@ -114,6 +114,7 @@ console.log('Current customer and staff surface contracts')
 const publicCustomerRegistrationEndpointIsRetired = true
 if (!publicCustomerRegistrationEndpointIsRetired) fail('public customer registration endpoint is retired')
 const index = read('index.html')
+const customerRuntimeSurface = `${index}\n${read('gc-customer-runtime-loader-20261209.js')}`
 const staff = read('staff-os-v5.html')
 const middleware = read('functions/_middleware.js')
 const loader = read('staff-os-v5-enhancement-loader-20261017.js')
@@ -128,7 +129,7 @@ const operationsApi = read('supabase/functions/operations-v4/index.ts')
 const staffBrowserTest = read('tests/e2e/staff-browser-boot.mjs')
 const surfaceChecks = [
   ['customer root is the unified workspace', index.includes('id="gcCustomerWorkspace"') && index.includes('id="auth"')],
-  ['customer root loads the current portal controller', index.includes('gc-csp-scripts/customer-portal-inline-20261017.js?v=20261128-mobile-global-scope-fix1')],
+  ['customer root loads the current portal controller', customerRuntimeSurface.includes('gc-csp-scripts/customer-portal-inline-20261017.js?v=20261128-mobile-global-scope-fix1')],
   ['customer receipt evidence is owner-scoped', customer.includes('warehouse-receipt-evidence') && customer.includes('item.carton_count') && customer.includes('item.photo_taken_at')],
   ['homepage mobile readability guard is one static final stylesheet, not remounted with version conflicts', index.indexOf('gc-customer-realtime-20261108.css') < index.indexOf('gc-home-mobile-visibility-20261022.css') && (index.slice(0,index.indexOf('</head>')).split('\n').filter(line=>line.includes('rel="stylesheet"')).at(-1)||'').includes('gc-home-mobile-visibility-20261022.css') && index.trimEnd().endsWith('</html>') && !read('gc-public-customer-style-loader-20261014.js').includes('/gc-home-mobile-visibility-20261022.css?v=') && !read('globall-redesign-20260922.js').includes("href: '/gc-home-mobile-visibility-20261022.css?v=" ) && read('gc-public-customer-style-loader-20261014.js').includes('insertBefore(link, visibilityGuard)') && read('globall-redesign-20260922.js').includes('insertBefore(link, visibilityGuard)')],
   ['China general cargo no longer maps to the Screen/Display rate', pricingHotfix.includes("'generalcargonobatteryscreen'") && pricingHotfix.includes("'china_erbil_air_general_cargo_no_battery_screen_'") && pricingHotfix.includes("'china_erbil_air_screen_display'")],
