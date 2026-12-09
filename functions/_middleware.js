@@ -261,6 +261,13 @@ export async function onRequest(context) {
   // Do not mix public/customer bootstraps or public layout layers into this
   // page; they can create a second Supabase client and override the V5 UI.
   for (const [needle,fragment] of headAssets) {
+    // The public root has its own guarded customer runtime. Keep legacy portal
+    // repair/settings assets on legacy customer pages, not on every homepage visit.
+    if ((path === '/' || path === '/index.html') && [
+      'href="/gc-settings-hub.css',
+      'src="/gc-settings-hub.js',
+      'src="/public-customer-auth-fix.js',
+    ].includes(needle)) continue;
     if (STAFF_LOGIN.test(path)) continue;
     if (STAFF_V5.test(path) && STAFF_V5_PUBLIC_ASSETS.has(needle)) continue;
     html = addHeadAsset(html,needle,fragment);
