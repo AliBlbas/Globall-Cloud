@@ -16,6 +16,14 @@
   const showLogin = () => { $('loginPanel').classList.remove('hidden'); $('app').classList.add('hidden'); $('signOutBtn').classList.add('hidden'); };
   const requireSession = () => { if (!state.session) throw new Error('Session required'); return state.session; };
   const authHeaders = async () => { const session = requireSession(); return { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }; };
+  const loadInvoiceRuntime = () => new Promise((resolve) => {
+    if (typeof window.gcInvoicePrint === 'function') return resolve(true);
+    const script = document.createElement('script');
+    script.src = '/gc-staff-invoice-system-20261116.js?v=6';
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
 
   const api = async (query = '', options = {}) => {
     const headers = await authHeaders();
@@ -45,8 +53,50 @@
   const renderConsolidations = () => {
     $('consolidationsTable').innerHTML = state.lists.consolidations.length ? state.lists.consolidations.map((item) => `<tr><td class="mono">${escapeHtml(item.batch_code)}<br><small>${escapeHtml(item.seal_number || '')}</small></td><td>${escapeHtml(item.origin_hub)}</td><td>${escapeHtml(item.transit_hub)}</td><td>${escapeHtml(item.destination_hub)}</td><td>${escapeHtml(item.transport_mode)}</td><td><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span></td><td>${escapeHtml(item.package_count)} / ${escapeHtml(item.total_weight_kg)} kg</td><td>${item.expected_departure ? escapeHtml(new Date(item.expected_departure).toLocaleString()) : '—'}</td></tr>`).join('') : '<tr><td colspan="8" class="empty">Consolidation batch نییە.</td></tr>';
   };
+  const invoiceStatus = (item) => {
+    const total = Number(item.total || 0);
+    const paid = Number(item.paid_total || 0);
+    if (/cancel/i.test(String(item.status || ''))) return 'cancelled';
+    if (total > 0 && paid >= total) return 'paid';
+    if (paid > 0) return 'partially_paid';
+    if (item.due_at && new Date(item.due_at).getTime() < Date.now()) return 'overdue';
+    return String(item.status || 'issued').toLowerCase().replace(/\s+/g, '_');
+  };
+  const filteredInvoices = () => {
+    const query = String($('invoiceHistorySearch')?.value || '').trim().toLowerCase();
+    const wanted = String($('invoiceHistoryStatus')?.value || 'all');
+    return state.lists.invoices.filter((item) => {
+      const haystack = [item.invoice_number, item.bill_to_name, item.shipment_id, item.receipt_no, item.shipment_description].map((value) => String(value || '').toLowerCase()).join(' ');
+      return (!query || haystack.includes(query)) && (wanted === 'all' || invoiceStatus(item) === wanted);
+    });
+  };
+  const closeInvoiceView = () => $('gcInvoiceViewModal')?.remove();
+  const openInvoiceView = (invoice) => {
+    closeInvoiceView();
+    const total = Number(invoice.total || 0);
+    const paid = Number(invoice.paid_total || 0);
+    const balance = Math.max(0, total - paid);
+    const modal = document.createElement('div');
+    modal.id = 'gcInvoiceViewModal';
+    modal.className = 'invoice-history-modal';
+    modal.innerHTML = `<div class="invoice-history-modal-card" role="dialog" aria-modal="true" aria-labelledby="invoiceHistoryViewTitle"><div class="panel-head"><div><h3 id="invoiceHistoryViewTitle">${escapeHtml(invoice.invoice_number || 'Invoice')}</h3><div class="panel-sub">${escapeHtml(invoice.bill_to_name || '—')} · ${escapeHtml(invoice.shipment_id || '—')}</div></div><button class="btn small" type="button" data-invoice-view-close>×</button></div><div class="invoice-history-detail"><div><span>دۆخ</span><b class="status ${statusClass(invoiceStatus(invoice))}">${escapeHtml(invoiceStatus(invoice))}</b></div><div><span>کۆی گشتی</span><b>${escapeHtml(total)} ${escapeHtml(invoice.currency || 'USD')}</b></div><div><span>پارەدراو</span><b>${escapeHtml(paid)} ${escapeHtml(invoice.currency || 'USD')}</b></div><div><span>ماوە</span><b>${escapeHtml(balance)} ${escapeHtml(invoice.currency || 'USD')}</b></div><div><span>بەروار</span><b>${escapeHtml(invoice.invoice_date || '—')}</b></div><div><span>Receipt</span><b>${escapeHtml(invoice.receipt_no || '—')}</b></div><div class="full"><span>ناونیشان</span><b>${escapeHtml(invoice.bill_to_address || '—')}</b></div><div class="full"><span>Items</span><b>${escapeHtml(Array.isArray(invoice.line_items) ? invoice.line_items.map((item) => `${item.description || '—'} × ${item.quantity || 0}`).join(' · ') : '—')}</b></div></div><div class="actions invoice-history-modal-actions"><button class="btn primary" type="button" data-invoice-reprint="${escapeHtml(invoice.id)}">دووبارە چاپکردن</button><a class="btn" href="/payment-checkout.html?invoice_id=${encodeURIComponent(invoice.id || '')}" target="_blank" rel="noopener">پارەدان</a></div></div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal || event.target.closest('[data-invoice-view-close]')) closeInvoiceView();
+      const button = event.target.closest('[data-invoice-reprint]');
+      if (button) reprintInvoice(invoice);
+    });
+  };
+  const reprintInvoice = (invoice) => {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) { showNotice('پەنجەرەی چاپ نەکرایەوە؛ پاپ-ئەپ چالاک بکە.', 'bad'); return; }
+    if (typeof window.gcInvoicePrint !== 'function') { printWindow.close(); showNotice('Invoice print renderer بار نەکراوە.', 'bad'); return; }
+    window.gcInvoicePrint(invoice, printWindow);
+  };
   const renderInvoices = () => {
-    $('invoicesTable').innerHTML = state.lists.invoices.length ? state.lists.invoices.map((item) => { const balance = Math.max(0, Number(item.total || 0) - Number(item.paid_total || 0)); return `<tr><td class="mono">${escapeHtml(item.invoice_number)}</td><td class="mono">${escapeHtml(item.shipment_id)}</td><td>${escapeHtml(item.total)} ${escapeHtml(item.currency)}</td><td>${escapeHtml(item.paid_total)} ${escapeHtml(item.currency)}</td><td>${escapeHtml(balance)} ${escapeHtml(item.currency)}</td><td><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span></td><td>${item.due_at ? escapeHtml(new Date(item.due_at).toLocaleDateString()) : '—'}</td><td><a class="btn small" href="/payment-checkout.html?invoice_id=${encodeURIComponent(item.id)}" target="_blank" rel="noopener">پارەدان</a></td></tr>`; }).join('') : '<tr><td colspan="8" class="empty">Invoice نییە یان دەستگەیشتن سنووردارە.</td></tr>';
+    const items = filteredInvoices();
+    if ($('invoiceHistoryCount')) $('invoiceHistoryCount').textContent = `${items.length} / ${state.lists.invoices.length} فاتورە`;
+    $('invoicesTable').innerHTML = items.length ? items.map((item) => { const total = Number(item.total || 0); const paid = Number(item.paid_total || 0); const balance = Math.max(0, total - paid); const status = invoiceStatus(item); return `<tr><td class="mono">${escapeHtml(item.invoice_number)}</td><td>${escapeHtml(item.bill_to_name || '—')}</td><td class="mono">${escapeHtml(item.shipment_id)}</td><td>${escapeHtml(total)} ${escapeHtml(item.currency || 'USD')}</td><td>${escapeHtml(paid)} ${escapeHtml(item.currency || 'USD')}</td><td>${escapeHtml(balance)} ${escapeHtml(item.currency || 'USD')}</td><td><span class="status ${statusClass(status)}">${escapeHtml(status)}</span></td><td>${item.due_at ? escapeHtml(new Date(item.due_at).toLocaleDateString()) : '—'}</td><td><div class="actions"><button class="btn small" type="button" data-invoice-view="${escapeHtml(item.id)}">بینین</button><button class="btn small" type="button" data-invoice-reprint="${escapeHtml(item.id)}">چاپ</button>${balance > 0 ? `<a class="btn small" href="/payment-checkout.html?invoice_id=${encodeURIComponent(item.id)}" target="_blank" rel="noopener">پارەدان</a>` : ''}</div></td></tr>`; }).join('') : '<tr><td colspan="9" class="empty">هیچ فاتورەیەک لەگەڵ ئەم گەڕانە نەدۆزرایەوە.</td></tr>';
   };
   const renderExceptions = () => {
     $('exceptionsTable').innerHTML = state.lists.exceptions.length ? state.lists.exceptions.map((item) => `<tr><td class="mono">${escapeHtml(item.id)}</td><td class="mono">${escapeHtml(item.shipment_id)}</td><td>${escapeHtml(item.title)}<br><small>${escapeHtml(item.note)}</small></td><td><span class="status ${statusClass(item.severity)}">${escapeHtml(item.severity)}</span></td><td><span class="status ${statusClass(item.status)}">${escapeHtml(item.status)}</span></td><td>${item.due_at ? escapeHtml(new Date(item.due_at).toLocaleString()) : '—'}</td><td>${/resolved|closed/i.test(item.status || '') ? '—' : `<button class="btn small" type="button" data-resolve="${escapeHtml(item.id)}">چارەسەرکراو</button>`}</td></tr>`).join('') : '<tr><td colspan="7" class="empty">هیچ exception ـێکی کراوە نییە.</td></tr>';
@@ -108,6 +158,7 @@
     state.staff = staff.data;
     $('staffIdentity').textContent = `${state.staff.full_name || user.email} · ${state.staff.role}`;
     hideLogin();
+    await loadInvoiceRuntime();
     await loadAll();
   };
   const signOut = async () => { await client.auth.signOut(); state.session = null; state.staff = null; showLogin(); };
@@ -183,12 +234,20 @@
   $('signOutBtn').addEventListener('click', signOut);
   $('refreshBtn').addEventListener('click', () => loadAll().catch((error) => showNotice(error.message, 'bad')));
   $('workerBtn').addEventListener('click', () => processOutbox().catch((error) => showNotice(error.message, 'bad')));
+  $('invoiceHistorySearch').addEventListener('input', renderInvoices);
+  $('invoiceHistoryStatus').addEventListener('change', renderInvoices);
+  $('gcInvoiceHistoryRefresh').addEventListener('click', () => load('invoices').then(renderAll).catch((error) => showNotice(error.message, 'bad')));
+  $('gcInvoiceHistoryNew').addEventListener('click', () => { if (typeof window.gcInvoiceCreate === 'function') window.gcInvoiceCreate(); else showNotice('Invoice form بار نەکراوە.', 'bad'); });
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
   document.addEventListener('click', (event) => {
     const transitionButton = event.target.closest('[data-transition]');
     if (transitionButton) transitionShipment(transitionButton.dataset.transition, transitionButton.dataset.step).catch((error) => showNotice(error.message, 'bad'));
     const resolveButton = event.target.closest('[data-resolve]');
     if (resolveButton) resolveException(resolveButton.dataset.resolve).catch((error) => showNotice(error.message, 'bad'));
+    const viewButton = event.target.closest('[data-invoice-view]');
+    if (viewButton) { const invoice = state.lists.invoices.find((item) => String(item.id) === String(viewButton.dataset.invoiceView)); if (invoice) openInvoiceView(invoice); }
+    const reprintButton = event.target.closest('[data-invoice-reprint]');
+    if (reprintButton && !reprintButton.closest('#gcInvoiceViewModal')) { const invoice = state.lists.invoices.find((item) => String(item.id) === String(reprintButton.dataset.invoiceReprint)); if (invoice) reprintInvoice(invoice); }
     const reloadButton = event.target.closest('[data-action="reload"]');
     if (reloadButton) loadAll().catch((error) => showNotice(error.message, 'bad'));
   });
