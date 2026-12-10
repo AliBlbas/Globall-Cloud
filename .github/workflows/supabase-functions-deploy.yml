@@ -130,7 +130,7 @@ jobs:
     name: Deploy recovered production Edge Functions
     # Restored sources are deployed only after repository validation succeeds.
     if: >-
-      \${{ github.ref == 'refs/heads/Product' &&
+      ${{ github.ref == 'refs/heads/Product' &&
         (github.event_name == 'workflow_dispatch' ||
          contains(toJSON(github.event.commits), 'supabase/functions/global-cloud-operations/') ||
          contains(toJSON(github.event.commits), 'supabase/functions/rapid-responder/') ||
@@ -142,7 +142,7 @@ jobs:
     timeout-minutes: 20
     env:
       SUPABASE_PROJECT_REF: ahslifnthiwfkmaswjno
-      SUPABASE_ACCESS_TOKEN: \${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
