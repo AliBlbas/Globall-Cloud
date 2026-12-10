@@ -1,5 +1,13 @@
 # Globall Cloud — Production Cutover Status · 2026-09-23
 
+> **Update 2026-12-10 — this document is a historical snapshot.** A read-only audit of the live system found:
+>
+> - The live release (`/release.json`) matches Git `Product` at `a92622e`, and `/api/ready` reports `ready`. Any "runner blocker" from September is no longer current.
+> - **The shopping-retirement statement below is no longer accurate for the database.** Migration `20261120175413_harden_shop_authenticated_order_creation_and_remove_unused_staff_rpc.sql` re-granted `EXECUTE` on `public.shop_place_order` to `authenticated`, and `public.shop_products` is still readable by `anon` (active rows). The UI is retired, but the RPC and the public catalogue are not. Decide whether to drop/revoke them or keep them intentionally.
+> - Supabase edge functions are deployed outside CI for all but a few functions; the source of five deployed functions is not in this repository.
+>
+> See `SYSTEM_STATUS.md` for the maintained status.
+
 ## Verified foundation
 
 - Frontend: Cloudflare Pages static site.
