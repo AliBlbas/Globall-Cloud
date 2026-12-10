@@ -1,0 +1,95 @@
+// Renders the classic invoice with the figures of the Globall Cloud Excel invoice (INVOICE-2026-01009) and checks the
+// printout field by field. Run directly to also write the HTML: node tests/invoice-classic-render.mjs --out file.html
+import { readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const source = readFileSync(join(ROOT, 'gc-staff-invoice-system-20261116.js'), 'utf8')
+
+// Just enough of a browser for the script to load; it mounts nothing because there is no finance view.
+const window = {}
+const sandbox = {
+  window,
+  document: { getElementById: () => null, body: {}, createElement: () => ({}) },
+  MutationObserver: class { observe() {} },
+  setInterval: () => 0,
+  setTimeout: () => 0,
+  console,
+  crypto: globalThis.crypto,
+}
+vm.createContext(sandbox)
+vm.runInContext(source, sandbox)
+
+const render = (data) => {
+  let html = ''
+  const win = { document: { open() {}, write(chunk) { html += chunk }, close() {} } }
+  window.gcInvoicePrint(data, win)
+  return html
+}
+
+export const sample = {
+  invoice_number: 'INVOICE-2026-01009',
+  invoice_date: '2026-12-08',
+  shipment_date: '23-24.11.2026',
+  receipt_no: '1009',
+  bill_to_name: 'GC-MTI',
+  bill_to_address: 'HAWLER',
+  customer_mobile: '0750 000 00 00',
+  customer_mobile2: '0750 000 00 00',
+  shipment_description: '',
+  box_count: 1,
+  pcs_count: 2,
+  line_items: [
+    { description: 'E.L.C', quantity: 0.9, basis: 'PER KG', unit_price: 4, amount: 3.6 },
+    { description: 'SHEIN', quantity: 10.4, basis: 'PER KG', unit_price: 1.25, amount: 13 },
+  ],
+  subtotal: 16.6,
+  previous_debt: 0,
+  additional_charges: 0,
+  total: 16.6,
+  paid_total: 0,
+  iqd_exchange_rate: 1680,
+  total_iqd: 27888,
+}
+
+let failures = 0
+const ok = (label, passed, detail = '') => {
+  if (passed) console.log(`  ✓ ${label}`)
+  else { failures++; console.error(`FAIL ${label}${detail ? ' ' + detail : ''}`) }
+}
+
+console.log('Classic invoice rendering')
+// A reprint from Invoice History passes the saved row, which has no theme.
+const html = render({ ...sample })
+const has = (text) => html.includes(text)
+ok('a saved invoice without a theme prints the classic layout', has('★• INVOICE _ GLOBALL CLOUD •★') && has('class="gc-classic"'))
+ok('the page reads left to right like the workbook and uses the invoice logo', has('<html lang="ckb" dir="ltr">') && has('src="/invoice-logo.png"'))
+ok('header, invoice number and unpaid status', has('<h1>GLOBALL CLOUD</h1>') && has('INVOICE-2026-01009') && has('UNPAID • نەدراوە'))
+ok('dates print as DD.MM.YYYY and free text stays as typed', has('<b>08.12.2026</b>') && has('<b>23-24.11.2026</b>'))
+ok('customer, receipt number, box and pcs', has('Customer: GC-MTI') && has('<b>1009</b>') && has('BOX: 1') && has('PCS: 2'))
+ok('shipment line lists the goods when no description was typed', has('Shipment: E.L.C • SHEIN'))
+ok('location, mobile and phone use the workbook labels', has('LOCATION: HAWLER') && has('MOBILE : 0750 000 00 00') && has('Phone : 0750 000 00 00'))
+ok('item rows keep entered quantities and $ amounts', has('<td>E.L.C</td><td>0.9</td><td>PER KG</td><td>$4.00</td><td>$3.60</td>') && has('<td>SHEIN</td><td>10.4</td><td>PER KG</td><td>$1.25</td><td>$13.00</td>'))
+ok('the table always has 10 rows, empty ones showing $0.00', html.split('<tr><td>&nbsp;</td><td></td><td></td><td></td><td>$0.00</td></tr>').length - 1 === 8)
+ok('subtotal, previous debt, charges and total in USD', has('کۆی کاڵا</td><td>$16.60</td>') && has('قەرزی پێشوو</td><td>$0.00</td>') && has('خەرجی زیادە</td><td>$0.00</td>') && has('کۆی گشتی بە دۆلار</td><td>$16.60</td>'))
+ok('rate, amount paid, balance due and total in IQD', has('IQD1,680') && has('<div class="paid-value"><b>$0.00</b>') && has('ماوە دەبێتە قەرز</div><div class="value"><b>$16.60</b>') && has('<b>IQD 27,888</b>'))
+ok('footer address, contacts and thanks', has('هەولێر - هەولێری نوێ، تەنیشت پەیمانگای گەشە') && has('0772 944 1884 • 0750 768 1884 • 0750 429 1341') && has('Thank you for your business with Globall Cloud.'))
+
+const paidHtml = render({ ...sample, paid_total: 16.6, theme: 'classic' })
+ok('a fully paid invoice shows PAID and a $0.00 balance', paidHtml.includes('PAID • دراوە') && paidHtml.includes('ماوە دەبێتە قەرز</div><div class="value"><b>$0.00</b>'))
+const partHtml = render({ ...sample, paid_total: 10 })
+ok('a part payment shows PARTIALLY PAID and the remaining $6.60', partHtml.includes('PARTIALLY PAID') && partHtml.includes('<b>$6.60</b>'))
+const typed = render({ ...sample, shipment_description: 'SHEIN - BOX' })
+ok('a typed shipment description wins over the item list', typed.includes('Shipment: SHEIN - BOX') && !typed.includes('Shipment: E.L.C'))
+const escaped = render({ ...sample, bill_to_name: '<img src=x onerror=alert(1)>' })
+ok('customer text is HTML-escaped', escaped.includes('Customer: &lt;img src=x onerror=alert(1)&gt;') && !escaped.includes('<img src=x'))
+const modern = render({ ...sample, theme: 'modern' })
+ok('another design can still be chosen explicitly', !modern.includes('class="gc-classic"') && modern.includes('INVOICE-2026-01009'))
+
+const outIndex = process.argv.indexOf('--out')
+if (outIndex > -1 && process.argv[outIndex + 1]) writeFileSync(process.argv[outIndex + 1], html)
+
+if (failures) { console.error(`${failures} invoice rendering check(s) failed.`); process.exit(1) }
+console.log('Classic invoice rendering: all checks passed.')

@@ -19,7 +19,7 @@
   const loadInvoiceRuntime = () => new Promise((resolve) => {
     if (typeof window.gcInvoicePrint === 'function') return resolve(true);
     const script = document.createElement('script');
-    script.src = '/gc-staff-invoice-system-20261116.js?v=6';
+    script.src = '/gc-staff-invoice-system-20261116.js?v=7';
     script.onload = () => resolve(true);
     script.onerror = () => resolve(false);
     document.body.appendChild(script);
