@@ -10,7 +10,8 @@ const site = (process.env.GC_SITE_URL || 'https://globall-cloud.pages.dev').repl
 const root = process.env.PLAYWRIGHT_PACKAGE;
 if (!root) throw new Error('PLAYWRIGHT_PACKAGE is required');
 const { chromium, webkit } = await import(pathToFileURL(resolve(root, 'index.mjs')).href);
-const wanted = (process.env.E2E_ENGINES || 'chromium,webkit').toLowerCase().split(',').map((x) => x.trim());
+// GC_BROWSER_ENGINES=chromium (or webkit) limits a local run to the installed engines; CI runs both.
+const wanted = (process.env.GC_BROWSER_ENGINES || 'chromium,webkit').toLowerCase().split(',').map((x) => x.trim());
 const engines = [{ name: 'Chromium', type: chromium }, { name: 'WebKit', type: webkit }]
   .filter((engine) => wanted.some((name) => engine.name.toLowerCase().startsWith(name)));
 const siteOrigin = new URL(site).origin;

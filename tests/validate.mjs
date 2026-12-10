@@ -258,6 +258,10 @@ const storageFallback = noStorage.state.dataset.gcTheme === 'dark'
 if (darkRestored && darkToggle && lightToggle && storageFallback) ok('Dark/light themes restore, toggle both CSS selectors, persist, and fall back when storage is blocked')
 else fail('Staff dark/light theme state failed restore, toggle, persistence, or blocked-storage behavior')
 
+console.log('Staff theme toggle observer')
+try { execFileSync(process.execPath, [join(ROOT, 'tests/staff-theme-observer.mjs')], { stdio: 'inherit' }) }
+catch { fail('tests/staff-theme-observer.mjs failed') }
+
 console.log('Production contract suites')
 for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs', 'tests/website-analytics.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }

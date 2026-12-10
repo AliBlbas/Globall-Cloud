@@ -17,12 +17,8 @@
       // The current page still changes theme when storage is unavailable.
     }
   };
-  // Every write below is skipped when the value is already in place. mount()
-  // runs from a MutationObserver on <body>, and an unconditional textContent
-  // write is itself a childList mutation, so it would re-trigger the observer
-  // forever and freeze the console right after login.
-  const setAttr = (node, name, value) => {
-    if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+  const setAttr = (element, name, value) => {
+    if (typeof element.getAttribute !== 'function' || element.getAttribute(name) !== value) element.setAttribute(name, value);
   };
   const apply = (theme) => {
     const next = theme === 'light' ? 'light' : 'dark';
@@ -36,12 +32,15 @@
 
     const button = document.querySelector('button[data-staff-theme]');
     if (button) {
+      // mount() runs from a page-wide MutationObserver. Assigning textContent replaces the text node even when the text
+      // is the same, which is itself a DOM change: the observer fired again, mount() wrote again, and the Staff OS froze
+      // in an endless loop as soon as the signed-in shell (and its .top-actions bar) existed. Only write what changed.
       const label = next === 'dark' ? '☼ ڕووناک' : '☾ تاریک';
       const hint = next === 'dark' ? 'گۆڕین بۆ دۆخی ڕووناک' : 'گۆڕین بۆ دۆخی تاریک';
       if (button.textContent !== label) button.textContent = label;
       setAttr(button, 'aria-label', hint);
       setAttr(button, 'aria-pressed', String(next === 'light'));
-      setAttr(button, 'title', hint);
+      if (button.title !== hint) button.title = hint;
     }
   };
 

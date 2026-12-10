@@ -12,11 +12,12 @@ const packageRoot = process.env.PLAYWRIGHT_PACKAGE;
 if (!packageRoot) throw new Error('PLAYWRIGHT_PACKAGE is required');
 const { chromium, webkit } = await import(pathToFileURL(resolve(packageRoot, 'index.mjs')).href);
 
-const wantedEngines = (process.env.E2E_ENGINES || 'chromium,webkit').toLowerCase().split(',');
+// GC_BROWSER_ENGINES=chromium (or webkit) limits a local run to the engines installed on that machine; CI runs both.
+const engineFilter = String(process.env.GC_BROWSER_ENGINES || '').toLowerCase();
 const engines = [
-  { name: 'Chromium', type: chromium },
-  { name: 'WebKit (Safari engine)', type: webkit },
-].filter((engine) => wantedEngines.some((wanted) => engine.name.toLowerCase().startsWith(wanted.trim())));
+  { name: 'Chromium', key: 'chromium', type: chromium },
+  { name: 'WebKit (Safari engine)', key: 'webkit', type: webkit },
+].filter((engine) => !engineFilter || engineFilter.split(',').map((s) => s.trim()).includes(engine.key));
 const targets = [
   // Public smoke validates every alias returns the isolated login. Browser
   // smoke checks the real mobile login UX once, then its authenticated V5 handoff.
@@ -46,9 +47,12 @@ for (const engine of engines) {
       const legacyDirectoryRequests = [];
       const financeEndpointRequests = [];
       if (target.handoff) {
-        // Staff OS loads the pinned SDK from the same origin (/vendor). The stub
-        // replaces it so the handoff runs with a synthetic session only.
-        await page.route((url) => url.pathname === '/vendor/supabase-2.120.0.js' || url.href === 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js', async (route) => {
+        // Staff OS loads the pinned SDK from the same origin (/vendor/supabase-2.120.0.js; older
+        // loaders used /vendor/supabase.js or jsDelivr). The stub answers all of them, or the
+        // real SDK loads and the handoff never happens.
+        const isSupabaseSdk = (url) => /^\/vendor\/supabase(?:-[\d.]+)?\.js$/.test(url.pathname) ||
+          (url.hostname === 'cdn.jsdelivr.net' && url.pathname.startsWith('/npm/@supabase/supabase-js@'));
+        await page.route(isSupabaseSdk, async (route) => {
           await route.fulfill({
             status: 200,
             contentType: 'application/javascript',
@@ -160,32 +164,30 @@ for (const engine of engines) {
       } catch {}
       let keyboardEntryWorks = false;
       let keyboardEntryError = '';
-      let keyboardDiagnostics = null;
       try {
         const emailField = page.locator('#loginEmail');
         const passwordField = page.locator('#loginPassword');
         if (await emailField.isVisible() && await passwordField.isVisible()) {
-          // WebKit may expose the guard only as -webkit-user-select.
-          const editability = await Promise.all([emailField, passwordField].map(field => field.evaluate(input => {
-            const selectable = ['user-select', '-webkit-user-select'].some(name =>
+          // The page sets both user-select and -webkit-user-select; WebKit only keeps the prefixed one, so accept either.
+          const editabilityGuardWorks = await Promise.all([emailField, passwordField].map(field => field.evaluate(input => {
+            const selectable = ['user-select', '-webkit-user-select'].some((name) =>
               input.style.getPropertyValue(name) === 'text' && input.style.getPropertyPriority(name) === 'important');
-            return {
-              enabled: !input.disabled && !input.readOnly,
-              selectable,
-              pointer: input.style.getPropertyValue('pointer-events') === 'auto' && input.style.getPropertyPriority('pointer-events') === 'important',
-            };
-          })));
-          const editabilityGuardWorks = editability.every(item => item.enabled && item.selectable && item.pointer);
+            return !input.disabled &&
+              !input.readOnly &&
+              selectable &&
+              input.style.getPropertyValue('pointer-events') === 'auto' &&
+              input.style.getPropertyPriority('pointer-events') === 'important';
+          }))).then(results => results.every(Boolean));
           await emailField.tap({ timeout: 5000 });
           await page.keyboard.type('ali.staff.test@example.invalid', { delay: 4 });
           await passwordField.tap({ timeout: 5000 });
           await page.keyboard.type('GC-Test-Keyboard-2026!', { delay: 4 });
           const typedEmail = await emailField.inputValue();
-          const typedPasswordLength = (await passwordField.inputValue()).length;
-          keyboardDiagnostics = { editability, typedEmail, typedPasswordLength, activeElement: await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName || '') };
-          keyboardEntryWorks = editabilityGuardWorks &&
-            typedEmail === 'ali.staff.test@example.invalid' &&
-            typedPasswordLength === 'GC-Test-Keyboard-2026!'.length;
+          const typedPasswordMatches = await passwordField.inputValue() === 'GC-Test-Keyboard-2026!';
+          keyboardEntryWorks = editabilityGuardWorks && typedEmail === 'ali.staff.test@example.invalid' && typedPasswordMatches;
+          if (!keyboardEntryWorks) {
+            keyboardEntryError = `editabilityGuard=${editabilityGuardWorks} email=${JSON.stringify(typedEmail)} passwordMatches=${typedPasswordMatches}`;
+          }
         }
       } catch (error) {
         keyboardEntryError = String(error?.message || error).slice(0, 500);
@@ -246,7 +248,6 @@ for (const engine of engines) {
         state,
         keyboardEntryWorks,
         keyboardEntryError,
-        keyboardDiagnostics,
         emptySubmitGuardWorks,
         navigationError,
         consoleErrors,
@@ -262,7 +263,6 @@ for (const engine of engines) {
           state,
           keyboardEntryWorks,
           keyboardEntryError,
-          keyboardDiagnostics,
           emptySubmitGuardWorks,
           navigationError,
           consoleErrors,
