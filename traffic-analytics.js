@@ -22,7 +22,7 @@
     technology: ['Technology', 'Design for the <em>real world.</em>', 'Optimize the experience for the devices your audience uses.'],
     performance: ['Performance', 'Make every millisecond <em>count.</em>', 'Measure speed, responsiveness and visual stability from a real browser session.']
   };
-  const analyticsEndpoint = '/functions/v1/website-analytics';
+  const analyticsEndpoint = 'https://ahslifnthiwfkmaswjno.supabase.co/functions/v1/website-analytics';
   function setDataStatus(status, message) { state.status = status; const note = $('#dataNote'); if (note) { note.textContent = status === 'live' ? '● Live SimilarWeb data' : status === 'unavailable' ? '● Estimated benchmark data' : status === 'loading' ? '● Loading live data…' : message || '● Analytics data unavailable'; note.dataset.status = status; } }
   function normalizeDomain(value) { return String(value || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase(); }
   async function loadLiveData() {

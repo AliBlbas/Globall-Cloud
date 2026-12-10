@@ -79,7 +79,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.payment-checkout]
-verify_jwt = false
+verify_jwt = true
 
 [functions.payment-webhook]
 verify_jwt = false
@@ -120,5 +120,28 @@ verify_jwt = false
 [functions.land-manifests]
 verify_jwt = true
 
+# Staff APIs that were previously deployed from the dashboard only. Versioned here so
+# a CLI redeploy cannot silently change them. All authenticate in code as well.
+[functions.global-cloud-operations]
+verify_jwt = true
+
+[functions.staff-command-v5]
+verify_jwt = true
+
+[functions.staff-shipment-editor]
+verify_jwt = true
+
+# Retired: both return 410. Safe to delete from the dashboard.
+[functions.rapid-responder]
+verify_jwt = true
+
+[functions.staff-v5-data]
+verify_jwt = true
+
 [functions.finance-control]
+verify_jwt = false
+
+# Matches the deployed setting (verified 2026-12-10). Without an explicit entry a CLI
+# redeploy would silently flip this function to verify_jwt = true.
+[functions.website-analytics]
 verify_jwt = false
