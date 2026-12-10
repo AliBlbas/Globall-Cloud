@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { cancelProviderPayment, createProviderPayment, getProviderPayment, normalizeProviderStatus, type PaymentProvider } from '../_shared/payment-providers.ts'
 type Json=Record<string,unknown>
-const ORIGINS=new Set(['https://globall-cloud.pages.dev','https://globall-cloud.netlify.app'])
+const ORIGINS=new Set(['https://globall-cloud.pages.dev'])
 const headers=(req:Request)=>{const origin=req.headers.get('origin')||'';return {'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':ORIGINS.has(origin)?origin:'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-idempotency-key','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin'}}
 const json=(req:Request,body:Json,status=200)=>new Response(JSON.stringify(body),{status,headers:headers(req)})
 const requiredText=(value:unknown,name:string,max=240)=>{const text=String(value??'').trim();if(!text||text.length>max)throw new Error(`${name} is required`);return text}

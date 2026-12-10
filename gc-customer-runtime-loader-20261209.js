@@ -5,7 +5,7 @@
   'use strict';
 
   const CUSTOMER_SCRIPTS = [
-    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
+    '/vendor/supabase.js',
     '/gc-csp-bridge.js?v=20260817-1',
     '/gc-settings-hub.js?v=20261017-13',
     '/gc-csp-scripts/customer-portal-inline-20261017.js?v=20261128-mobile-global-scope-fix1',

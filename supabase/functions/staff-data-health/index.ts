@@ -7,7 +7,6 @@ const ROLES = new Set([
 ])
 const ORIGINS = new Set([
   'https://globall-cloud.pages.dev',
-  'https://globall-cloud.netlify.app'
 ])
 const headers = (req: Request) => ({
   'Content-Type': 'application/json; charset=utf-8',

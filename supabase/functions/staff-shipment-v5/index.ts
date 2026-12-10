@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-const ORIGINS=new Set(['https://globall-cloud.pages.dev','https://globall-cloud.netlify.app'])
+const ORIGINS=new Set(['https://globall-cloud.pages.dev'])
 const headers=(req:Request)=>({'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':ORIGINS.has(req.headers.get('origin')||'')?(req.headers.get('origin')||''):'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'authorization, apikey, content-type','Access-Control-Allow-Methods':'POST,OPTIONS','Cache-Control':'no-store','Vary':'Origin'})
 const out=(req:Request,b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:headers(req)})
 const t=(v:unknown)=>v==null?null:String(v).trim()||null

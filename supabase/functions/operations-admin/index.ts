@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { canManageShipmentEvents, canManageShipments, canReadOperations, normalizeRole } from '../_shared/roles.ts'
-const ORIGINS=new Set(['https://globall-cloud.pages.dev','https://globall-cloud.netlify.app'])
+const ORIGINS=new Set(['https://globall-cloud.pages.dev'])
 const headers=(req:Request)=>({'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':ORIGINS.has(req.headers.get('origin')||'')?(req.headers.get('origin')||''):'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Vary':'Origin'})
 const out=(req:Request,data:any,status=200)=>new Response(JSON.stringify(data),{status,headers:headers(req)})
 const t=(v:any)=>v===null||v===undefined?null:String(v).trim()||null

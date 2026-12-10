@@ -795,6 +795,45 @@ const excelReviewChecks = [
 ]
 for (const [label, passed] of excelReviewChecks) passed ? ok(label) : fail(label)
 
+// Supply chain: the Supabase browser SDK must come from the pinned same-origin proxy, never a
+// floating CDN tag, and the CSP must only allow this project's Supabase host.
+{
+  const floating = []
+  const scan = (dir) => {
+    for (const entry of readdirSync(join(ROOT, dir || '.'))) {
+      if (['.git', 'node_modules', '.wrangler', '.pages-dist', 'tests', 'scripts', 'supabase'].includes(entry)) continue
+      const rel = dir ? join(dir, entry) : entry
+      const stat = statSync(join(ROOT, rel))
+      if (stat.isDirectory()) { scan(rel); continue }
+      if (!/\.(html|js)$/.test(entry) || entry === '_middleware.js') continue
+      if (/supabase-js@2(?![.\d])/.test(read(rel))) floating.push(rel)
+    }
+  }
+  scan('')
+  floating.length === 0 ? ok('Supabase SDK is never loaded from a floating CDN tag') : fail(`Floating supabase-js@2 reference in: ${floating.join(', ')}`)
+  const cspSources = [read('functions/_middleware.js'), read('_headers')]
+  const wildcard = cspSources.some((src) => /(?:https|wss):\/\/\*\.supabase\.co|https:\/\/api\.supabase\.co(?![\w.])/.test(src))
+  wildcard ? fail('CSP must not allow wildcard Supabase hosts; pin https://ahslifnthiwfkmaswjno.supabase.co') : ok('CSP connect-src is pinned to the production Supabase project in the middleware and _headers')
+}
+
+// Netlify is no longer used. A dead hosting origin in a CORS or auth-redirect allowlist
+// is a subdomain-takeover risk, so it must not come back.
+{
+  const dirs = ['supabase', 'gc-csp-scripts']
+  const offenders = []
+  const walk = (dir) => {
+    for (const entry of readdirSync(join(ROOT, dir))) {
+      const rel = join(dir, entry)
+      const stat = statSync(join(ROOT, rel))
+      if (stat.isDirectory()) { if (entry !== 'node_modules' && entry !== 'migrations') walk(rel); continue }
+      if (!/\.(ts|js|toml|json)$/.test(entry)) continue
+      if (/netlify\.app/i.test(read(rel))) offenders.push(rel)
+    }
+  }
+  for (const dir of dirs) walk(dir)
+  offenders.length === 0 ? ok('No Netlify origin in function CORS allowlists, CSP scripts or Supabase auth config') : fail(`Netlify origin found in: ${offenders.join(', ')}`)
+}
+
 console.log('')
 if (failures) { console.error(`${failures} production contract check(s) failed.`); process.exit(1) }
 console.log('All production contract checks passed.')
