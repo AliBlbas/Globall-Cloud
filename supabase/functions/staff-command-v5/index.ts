@@ -89,15 +89,26 @@ async function getPricing(admin:any) {
   return { rates: rates.data ?? [], exchange_rates: fx.data ?? [], rules: rules.data ?? [] }
 }
 
+// Totals must cover every row, so read in pages instead of one capped query.
+async function allRows(make:(from:number,to:number)=>any, maxRows=20000) {
+  const out:any[]=[]
+  for (let from=0; from<maxRows; from+=1000) {
+    const r=await make(from, from+999)
+    if (r.error) throw r.error
+    const page=r.data??[]
+    out.push(...page)
+    if (page.length<1000) return out
+  }
+  throw new Error('Finance dataset is too large for one summary')
+}
+
 async function getFinance(admin:any) {
-  const [invoices, costs, customers] = await Promise.all([
-    admin.from('shipment_invoices').select('id,invoice_number,shipment_id,customer_user_id,total,paid_total,currency,status,due_at,issued_at,created_at').order('created_at',{ascending:false}).limit(1000),
-    admin.from('company_cost_entries').select('*').order('occurred_at',{ascending:false}).limit(1000),
-    admin.from('customer_directory').select('id,gc_code,code,name,auth_user_id,is_active').limit(2000),
+  const [invoiceRows, costRows, customerRows] = await Promise.all([
+    allRows((a,z)=>admin.from('shipment_invoices').select('id,invoice_number,shipment_id,customer_user_id,total,paid_total,currency,status,due_at,issued_at,created_at').order('created_at',{ascending:false}).order('id').range(a,z)),
+    allRows((a,z)=>admin.from('company_cost_entries').select('*').order('occurred_at',{ascending:false}).order('id').range(a,z)),
+    allRows((a,z)=>admin.from('customer_directory').select('id,gc_code,code,name,auth_user_id,is_active').order('id').range(a,z)),
   ])
-  if (invoices.error) throw invoices.error
-  if (costs.error) throw costs.error
-  if (customers.error) throw customers.error
+  const invoices={data:invoiceRows}, costs={data:costRows}, customers={data:customerRows}
   const map = new Map<string, any>(); for (const c of customers.data ?? []) if (c.auth_user_id) map.set(String(c.auth_user_id), c)
   const revenue:Record<string,number>={}, collected:Record<string,number>={}, outstanding:Record<string,number>={}, expense:Record<string,number>={}
   for (const r of invoices.data ?? []) { const cur=String(r.currency||'USD').toUpperCase(); revenue[cur]=(revenue[cur]||0)+Number(r.total||0); collected[cur]=(collected[cur]||0)+Number(r.paid_total||0); outstanding[cur]=(outstanding[cur]||0)+Math.max(0,Number(r.total||0)-Number(r.paid_total||0)) }
@@ -105,7 +116,7 @@ async function getFinance(admin:any) {
   const profit:Record<string,number>={}; for(const cur of new Set([...Object.keys(revenue),...Object.keys(expense)])) profit[cur]=Math.round(((revenue[cur]||0)-(expense[cur]||0))*100)/100
   const customerDebt:any[]=[]
   for (const inv of invoices.data ?? []) { const left=Math.max(0,Number(inv.total||0)-Number(inv.paid_total||0)); if(left<=0) continue; const c=map.get(String(inv.customer_user_id||'')); customerDebt.push({ invoice_id:inv.id, invoice_number:inv.invoice_number, shipment_id:inv.shipment_id, gc_code:c?.gc_code||c?.code||null, customer_name:c?.name||'—', amount:left, currency:inv.currency||'USD', due_at:inv.due_at }) }
-  return { invoices:invoices.data??[], costs:costs.data??[], customer_debts:customerDebt, summary:{ revenue, collected, outstanding, costs:expense, profit } }
+  return { invoices:(invoices.data??[]).slice(0,1000), costs:(costs.data??[]).slice(0,1000), customer_debts:customerDebt, summary:{ revenue, collected, outstanding, costs:expense, profit } }
 }
 
 async function getCustomers(admin:any) {
@@ -142,7 +153,7 @@ async function getInbox(admin:any) {
   if(quotes.error) throw quotes.error
   const ids=(threads.data??[]).map((t:any)=>t.id)
   let messages:any[]=[]
-  if(ids.length){const r=await admin.from('customer_chat_messages').select('id,thread_id,sender_user_id,sender_type,body,attachments,read_at,created_at').in('thread_id',ids).order('created_at',{ascending:true}).limit(1000);if(r.error)throw r.error;messages=r.data??[]}
+  if(ids.length){const r=await admin.from('customer_chat_messages').select('id,thread_id,sender_user_id,sender_type,body,attachments,read_at,created_at').in('thread_id',ids).order('created_at',{ascending:false}).limit(1000);if(r.error)throw r.error;messages=(r.data??[]).slice().reverse()}
   const by=new Map<string,any[]>(); for(const m of messages){const k=String(m.thread_id);if(!by.has(k))by.set(k,[]);by.get(k)!.push(m)}
   return { threads:(threads.data??[]).map((t:any)=>({...t,messages:by.get(String(t.id))??[],last_message:(by.get(String(t.id))??[]).at(-1)||null})), quote_requests:quotes.data??[] }
 }
@@ -182,12 +193,12 @@ async function recordPayment(admin:any, staff:any, data:any) {
   if(!FINANCE_ROLES.has(String(staff.role))) throw new Error('Finance permission required')
   const invoiceId=text(data.invoice_id);const amount=num(data.amount);if(!invoiceId||amount===null||amount<=0)throw new Error('Invoice and positive amount are required')
   const idempotency=text(data.idempotency_key)||crypto.randomUUID();
-  const {data:row,error}=await admin.rpc('record_payment_transaction',{p_actor_id:staff.id,p_invoice_id:invoiceId,p_amount:amount,p_transaction_type:'payment',p_status:'completed',p_provider:'manual',p_provider_reference:text(data.reference)||null,p_method:text(data.method)||'cash',p_idempotency_key:idempotency,p_metadata:{source:'staff-console-v5',note:text(data.note)||null}});if(error)throw error;return row
+  const {data:row,error}=await admin.rpc('record_payment_transaction',{p_actor_id:staff.id,p_invoice_id:invoiceId,p_amount:amount,p_transaction_type:'payment',p_status:'succeeded',p_provider:'manual',p_provider_reference:text(data.reference)||null,p_method:text(data.method)||'cash',p_idempotency_key:idempotency,p_metadata:{source:'staff-console-v5',note:text(data.note)||null}});if(error)throw error;return row
 }
 
-async function profileUpdate(req:Request, admin:any, staff:any) {
+async function profileUpdate(req:Request, admin:any, staff:any, parsed:any) {
   const contentType=req.headers.get('content-type')||''; let data:any={}; let avatar:File|null=null
-  if(contentType.includes('multipart/form-data')){const form=await req.formData();for(const [k,v] of form.entries()){if(k==='avatar'&&v instanceof File){avatar=v}else if(typeof v==='string')data[k]=v}} else data=(await req.json().catch(()=>({})))||{}
+  if(contentType.includes('multipart/form-data')){const form=await req.formData();for(const [k,v] of form.entries()){if(k==='avatar'&&v instanceof File){avatar=v}else if(typeof v==='string')data[k]=v}} else data=parsed||{}
   const updates:any={}
   for(const key of ['job_title','phone','locale','timezone'])if(data[key]!==undefined)updates[key]=text(data[key])||null
   if(data.notification_preferences){try{updates.notification_preferences=typeof data.notification_preferences==='string'?JSON.parse(data.notification_preferences):data.notification_preferences}catch{throw new Error('Invalid notification preferences')}}
@@ -254,7 +265,7 @@ Deno.serve(async (req) => {
     if (action === 'fx_refresh') return json(req, await refreshFx(a.admin, a.staff))
     if (action === 'finance_cost_add') return json(req, { cost: await addCost(a.admin, a.staff, data) })
     if (action === 'finance_payment') return json(req, { payment: await recordPayment(a.admin, a.staff, data) })
-    if (action === 'profile_update') return json(req, { profile: await profileUpdate(req, a.admin, a.staff) })
+    if (action === 'profile_update') return json(req, { profile: await profileUpdate(req, a.admin, a.staff, data) })
     if (action === 'alert_read') return json(req, await alertRead(a.admin, a.staff, data))
     if (action === 'customer_chat_send') return json(req, await chatSend(a.admin, a.staff, data))
     return json(req, { error: 'Unsupported action' }, 400)

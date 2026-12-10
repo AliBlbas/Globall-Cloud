@@ -67,6 +67,25 @@ fixtures.__dbError='quote_requests'; r = await call(h,'operations','staff-comman
 r = await call(h,'operations','staff-command-v5?kind=inbox'); ok('inbox ok after', r.status===200)
 { const res = await h(new Request('https://x.test/f',{method:'OPTIONS',headers:{origin:'https://globall-cloud.netlify.app'}})); ok('netlify origin not echoed', res.headers.get('access-control-allow-origin')==='https://globall-cloud.pages.dev') }
 
+// regressions found in review: payment status, profile body, inbox ordering
+const jsonPost = (h, role, body) => call(h, role, 'staff-command-v5', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify(body) })
+fixtures.__rpc = []
+r = await jsonPost(h, 'finance', { action:'finance_payment', data:{ invoice_id:'inv1', amount:10 } })
+ok('manual payment is accepted', r.status===200, JSON.stringify(r))
+ok('manual payment uses an RPC-supported status', fixtures.__rpc.at(-1)?.name==='record_payment_transaction' && fixtures.__rpc.at(-1).args.p_status==='succeeded' && fixtures.__rpc.at(-1).args.p_provider==='manual', JSON.stringify(fixtures.__rpc))
+fixtures.staff_profiles = [{ id:1 }]; fixtures.__writes = []
+r = await jsonPost(h, 'warehouse', { action:'profile_update', data:{ job_title:'Packer', locale:'ar' } })
+{ const w = fixtures.__writes.find(x=>x.table==='staff_profiles'&&x.op==='upsert')?.v
+  ok('profile_update (nested data) keeps submitted fields', r.status===200 && w?.job_title==='Packer' && w?.locale==='ar', JSON.stringify([r,fixtures.__writes])) }
+fixtures.__writes = []
+r = await jsonPost(h, 'warehouse', { action:'profile_update', job_title:'Lead', timezone:'Asia/Dubai' })
+{ const w = fixtures.__writes.find(x=>x.table==='staff_profiles'&&x.op==='upsert')?.v
+  ok('profile_update (flat body) keeps submitted fields', r.status===200 && w?.job_title==='Lead' && w?.timezone==='Asia/Dubai', JSON.stringify(fixtures.__writes)) }
+fixtures.customer_chat_messages = [{ id:'m2', thread_id:'t1', created_at:'2' }, { id:'m1', thread_id:'t1', created_at:'1' }]
+r = await call(h,'operations','staff-command-v5?kind=inbox')
+ok('inbox lists oldest->newest with the newest as last_message', r.body.threads[0].messages.map(m=>m.id).join()==='m1,m2' && r.body.threads[0].last_message.id==='m2', JSON.stringify(r.body.threads?.[0]))
+fixtures.customer_chat_messages = []
+
 // ---- global-cloud-operations
 h = await load('global-cloud-operations')
 fixtures.customer_directory=[{id:'c1',code:'GC-1',gc_code:'GC-1',name:'Ali',total_spend:999,is_active:true}]
@@ -80,6 +99,20 @@ r = await call(h,'operations','global-cloud-operations/summary?date=2026-12-10')
 r = await call(h,'admin','global-cloud-operations/summary?date=2026-12-10'); ok('admin summary: totals numbers', r.status===200 && typeof r.body.shipments.billed_total==='number' && r.body.finance!==null, JSON.stringify(r))
 { const res = await h(new Request('https://x.test/functions/v1/global-cloud-operations/health',{headers:{origin:'https://globall-cloud.netlify.app',Authorization:'Bearer x'}})); ok('ops: netlify origin rejected', res.status===403) }
 
+// branch scope and creation role on the operations endpoint
+fixtures.__ors = []
+r = await call(h,'wh-erbil','global-cloud-operations/shipments'); ok('ops warehouse(erbil) shipment search ok', r.status===200)
+ok('ops shipment search is branch-scoped for erbil warehouse', fixtures.__ors.some(o=>o.table==='shipments'&&o.expr==='branch.is.null,branch.eq.erbil'), JSON.stringify(fixtures.__ors))
+fixtures.__ors = []
+r = await call(h,'wh-erbil','global-cloud-operations/shipment?shipment_id=B'); ok('ops warehouse(erbil) shipment lookup ok', r.status===200)
+ok('ops single shipment lookup is branch-scoped', fixtures.__ors.some(o=>o.table==='shipments'&&o.expr==='branch.is.null,branch.eq.erbil'), JSON.stringify(fixtures.__ors))
+fixtures.__ors = []
+r = await call(h,'admin','global-cloud-operations/shipments'); ok('ops admin search ok', r.status===200)
+ok('ops admin search is not branch-scoped', !fixtures.__ors.some(o=>o.table==='shipments'&&o.expr.startsWith('branch.')), JSON.stringify(fixtures.__ors))
+const create = (role) => call(h, role, 'global-cloud-operations/create-shipment', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ tracking_id:'TRK-NEW-1', gc_code:'GC-1001' }) })
+for (const role of ['driver','delivery']) { r = await create(role); ok(`ops ${role} cannot create shipments`, r.status===403, JSON.stringify(r)) }
+for (const role of ['operations','warehouse','admin']) { r = await create(role); ok(`ops ${role} can create shipments`, r.status===201, JSON.stringify(r)) }
+
 // ---- staff-shipment-editor
 h = await load('staff-shipment-editor')
 const post = (role,data)=>call(h,role,'staff-shipment-editor',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'update',data})})
@@ -88,6 +121,15 @@ r = await post('finance',{id:'1'}); ok('editor finance 403', r.status===403)
 r = await post('wh-erbil',{id:'2'}); ok('editor branch scope 403 (dubai shipment)', r.status===403, JSON.stringify(r))
 r = await post('operations',{id:'1',weight_kg:'abc'}); ok('editor invalid numeric -> 400', r.status===400, JSON.stringify(r))
 r = await post('operations',{id:'1',eta:'not-a-date'}); ok('editor invalid ETA -> 400', r.status===400, JSON.stringify(r))
+Object.assign(fixtures.shipments[0], { current_location_label:'Erbil hub', service_level:'express', incoterm:'DAP', cargo_description:'boxes', notes:'old note', eta:'2026-12-20T00:00:00.000Z' })
+fixtures.__writes = []
+r = await post('operations',{id:'1',notes:'new note'})
+{ const w = fixtures.__writes.find(x=>x.table==='shipments'&&x.op==='update')?.v
+  ok('editor partial update keeps fields that were not sent', r.status===200 && w?.notes==='new note' && w?.current_location_label==='Erbil hub' && w?.service_level==='express' && w?.incoterm==='DAP' && w?.cargo_description==='boxes' && w?.eta==='2026-12-20T00:00:00.000Z', JSON.stringify(w)) }
+fixtures.__writes = []
+r = await post('operations',{id:'1',notes:'',eta:null})
+{ const w = fixtures.__writes.find(x=>x.table==='shipments'&&x.op==='update')?.v
+  ok('editor clears a field only when sent explicitly', r.status===200 && w?.notes===null && w?.eta===null && w?.service_level==='express', JSON.stringify(w)) }
 fixtures.__dbError='shipments'; r = await post('operations',{id:'1'}); ok('editor db error masked', r.status===500 && r.body.error==='Internal server error', JSON.stringify(r)); delete fixtures.__dbError
 
 // ---- retired stubs
