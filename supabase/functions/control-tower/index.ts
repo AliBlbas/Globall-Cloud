@@ -3,7 +3,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 type Row = Record<string, unknown>
 type Staff = { id: string; full_name: string | null; role: string; branch: string | null; is_active: boolean }
 
-const ORIGINS = new Set(['https://globall-cloud.pages.dev', 'https://globall-cloud.netlify.app'])
+const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const FINANCE_ROLES = new Set(['super_admin', 'admin', 'accountant'])
 const STAFF_ROLES = new Set(['super_admin', 'admin', 'accountant', 'operations', 'warehouse', 'warehouse_china', 'warehouse_uae', 'warehouse_erbil', 'delivery', 'driver'])
 const ADMIN_ROLES = new Set(['super_admin', 'admin'])

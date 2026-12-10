@@ -6,7 +6,6 @@ type JsonRecord = Record<string, unknown>
 
 const ALLOWED_ORIGINS = new Set([
   'https://globall-cloud.pages.dev',
-  'https://globall-cloud.netlify.app',
 ])
 
 function corsHeaders(req?: Request) {

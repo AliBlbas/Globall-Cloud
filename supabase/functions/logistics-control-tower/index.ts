@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { requireServiceKey } from '../_shared/service-key.ts'
 
 type Staff = { id:string; full_name:string|null; role:string; branch:string|null; is_active:boolean }
-const ORIGINS = new Set(['https://globall-cloud.pages.dev','https://globall-cloud.netlify.app'])
+const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const READ_ROLES = new Set(['super_admin','admin','accountant','finance','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','driver','delivery'])
 const GLOBAL_ROLES = new Set(['super_admin','admin','accountant','finance','operations'])
 const cors=(req:Request)=>({

@@ -8,7 +8,6 @@
  */
 const ALLOWED_ORIGINS = new Set([
   'https://globall-cloud.pages.dev',
-  'https://globall-cloud.netlify.app',
 ]);
 
 const headers = (req: Request) => {

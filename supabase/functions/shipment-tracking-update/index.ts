@@ -2,7 +2,6 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ORIGINS = new Set([
   'https://globall-cloud.pages.dev',
-  'https://globall-cloud.netlify.app',
 ])
 
 const STAFF_ROLES = new Set([

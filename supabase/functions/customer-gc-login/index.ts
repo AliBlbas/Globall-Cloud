@@ -4,7 +4,7 @@ type Json = Record<string, unknown>
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUBLISHABLE_KEY') || ''
-const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev', 'https://globall-cloud.netlify.app'])
+const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 
 function headers(req: Request) {
   const origin = req.headers.get('origin') || ''
