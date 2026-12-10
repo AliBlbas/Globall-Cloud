@@ -131,5 +131,39 @@ ok('budget cap respected', providerCalls.length <= (40 - spent) * 6 + 6, String(
 last = await call('domain=example.com&country=iq')
 ok('cached lookups still served after budget is spent', last.status === 200 && last.headers.get('x-cache') === 'HIT')
 
+// cache bound: waiters that share one lookup must not evict unrelated entries
+const realNow = Date.now
+let fake = realNow.call(Date) + 3600_000 + 1000
+Date.now = () => fake
+for (let w = 0; w < 6; w++) {
+  for (let i = 0; i < 40; i++) {
+    const x = await call(`domain=d${w * 40 + i}.com`)
+    if (x.status !== 200) { ok(`fill cache d${w * 40 + i}`, false, JSON.stringify(x.body)); break }
+  }
+  fake += 3601_000
+}
+providerCalls = []
+const burst = await Promise.all([1, 2, 3, 4, 5].map(() => call('domain=newdom.com')))
+ok('burst for a new domain succeeds with one fan-out', burst.every((x) => x.status === 200) && providerCalls.length === 6, String(providerCalls.length))
+r = await call('domain=d41.com')
+ok('shared lookups evict only one old entry (d41 still cached)', r.status === 200 && r.headers.get('x-cache') === 'HIT')
+r = await call('domain=d239.com')
+ok('newest entries stay cached', r.headers.get('x-cache') === 'HIT')
+
+// rate-limit map bound: rotating IPs cannot grow it without limit
+const ipA = 'ip-oldest'
+for (let i = 0; i < 20; i++) await call('domain=d100.com', { ip: ipA })
+r = await call('domain=d100.com', { ip: ipA })
+ok('oldest IP is rate limited before the flood', r.status === 429)
+for (let i = 0; i < 5200; i++) await call('domain=d100.com', { ip: `flood-${i}` })
+r = await call('domain=d100.com', { ip: ipA })
+ok('IP map is bounded: oldest entry was evicted', r.status === 200)
+r = await call('domain=d100.com', { ip: 'flood-5199' })
+ok('recent IPs are still tracked', r.status === 200)
+for (let i = 0; i < 20; i++) await call('domain=d100.com', { ip: 'flood-5199' })
+r = await call('domain=d100.com', { ip: 'flood-5199' })
+ok('recent IP limit still enforced after eviction', r.status === 429)
+Date.now = realNow
+
 console.log(`website-analytics behaviour: ${pass} checks passed`)
 if (failc) { console.log(`${failc} check(s) failed`); process.exit(1) }

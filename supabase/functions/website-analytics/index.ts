@@ -17,6 +17,7 @@ const RATE_WINDOW_MS = 10 * 60 * 1000
 const RATE_MAX_PER_IP = 20
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000
 const CACHE_MAX_ENTRIES = 200
+const HITS_MAX_ENTRIES = 5000
 const BUDGET_WINDOW_MS = 60 * 60 * 1000
 const BUDGET_MAX_LIVE_LOOKUPS = 40
 
@@ -72,10 +73,21 @@ const cache = new Map<string, { at: number; payload: Json }>()
 const inflight = new Map<string, Promise<Json | null>>()
 let budget = { count: 0, resetAt: 0 }
 
+// Keeps the per-IP map bounded: drop expired entries first, and if rotating IPs
+// still fill it, drop the oldest 10% so memory and scan cost cannot grow.
+const makeRoomForNewIp = (now: number) => {
+  for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k)
+  let drop = hits.size >= HITS_MAX_ENTRIES ? Math.max(1, Math.floor(HITS_MAX_ENTRIES / 10)) : 0
+  for (const k of hits.keys()) {
+    if (drop-- <= 0) break
+    hits.delete(k)
+  }
+}
+
 const rateLimited = (ip: string, now: number) => {
-  if (hits.size > 5000) for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k)
   const entry = hits.get(ip)
   if (!entry || entry.resetAt <= now) {
+    if (!entry && hits.size >= HITS_MAX_ENTRIES) makeRoomForNewIp(now)
     hits.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS })
     return 0
   }
@@ -91,7 +103,7 @@ const spendBudget = (now: number) => {
 }
 
 const remember = (key: string, payload: Json, now: number) => {
-  if (cache.size >= CACHE_MAX_ENTRIES) {
+  if (!cache.has(key) && cache.size >= CACHE_MAX_ENTRIES) {
     const oldest = cache.keys().next().value
     if (oldest !== undefined) cache.delete(oldest)
   }
