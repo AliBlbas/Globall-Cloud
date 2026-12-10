@@ -6,7 +6,7 @@
   'use strict';
   const SUPABASE_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
   const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
-  const CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js';
+  const CDN = '/vendor/supabase.js';
   const PUBLIC_CONFIG = `${SUPABASE_URL}/functions/v1/public-config?key=usd_iqd_rate`;
   const DISCORD_FUNCTION = `${SUPABASE_URL}/functions/v1/discord-notify`;
   const DISCORD_SERVER_ID = '1540898219075043388';
