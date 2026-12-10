@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-const ORIGINS=new Set(['https://globall-cloud.pages.dev','https://globall-cloud.netlify.app'])
+const ORIGINS=new Set(['https://globall-cloud.pages.dev'])
 const REPORT_ROLES=new Set(['admin','super_admin','accountant','finance','operations'])
 const FINANCE_ROLES=new Set(['admin','super_admin','accountant','finance'])
 const cors=(req:Request)=>{const origin=req.headers.get('origin')||'';return {'Access-Control-Allow-Origin':ORIGINS.has(origin)?origin:'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info,x-supabase-auth-token','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Vary':'Origin','Cache-Control':'no-store'}}

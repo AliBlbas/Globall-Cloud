@@ -816,6 +816,24 @@ for (const [label, passed] of excelReviewChecks) passed ? ok(label) : fail(label
   wildcard ? fail('CSP must not allow wildcard Supabase hosts; pin https://ahslifnthiwfkmaswjno.supabase.co') : ok('CSP connect-src is pinned to the production Supabase project in the middleware and _headers')
 }
 
+// Netlify is no longer used. A dead hosting origin in a CORS or auth-redirect allowlist
+// is a subdomain-takeover risk, so it must not come back.
+{
+  const dirs = ['supabase', 'gc-csp-scripts']
+  const offenders = []
+  const walk = (dir) => {
+    for (const entry of readdirSync(join(ROOT, dir))) {
+      const rel = join(dir, entry)
+      const stat = statSync(join(ROOT, rel))
+      if (stat.isDirectory()) { if (entry !== 'node_modules' && entry !== 'migrations') walk(rel); continue }
+      if (!/\.(ts|js|toml|json)$/.test(entry)) continue
+      if (/netlify\.app/i.test(read(rel))) offenders.push(rel)
+    }
+  }
+  for (const dir of dirs) walk(dir)
+  offenders.length === 0 ? ok('No Netlify origin in function CORS allowlists, CSP scripts or Supabase auth config') : fail(`Netlify origin found in: ${offenders.join(', ')}`)
+}
+
 console.log('')
 if (failures) { console.error(`${failures} production contract check(s) failed.`); process.exit(1) }
 console.log('All production contract checks passed.')

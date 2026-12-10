@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
-const ORIGINS = new Set(['https://globall-cloud.pages.dev', 'https://globall-cloud.netlify.app'])
+const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const REVIEW_ROLES = new Set(['super_admin', 'admin', 'accountant', 'finance', 'operations', 'warehouse', 'warehouse_china', 'warehouse_uae', 'warehouse_erbil'])
 const cors = (req: Request) => ({
   'Access-Control-Allow-Origin': ORIGINS.has(req.headers.get('origin') || '') ? req.headers.get('origin')! : 'https://globall-cloud.pages.dev',
