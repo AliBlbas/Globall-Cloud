@@ -125,12 +125,14 @@ async function getFinance(admin:any) {
   const invoices={data:invoiceRows}, costs={data:costRows}, customers={data:customerRows}
   const map = new Map<string, any>(); for (const c of customers.data ?? []) if (c.auth_user_id) map.set(String(c.auth_user_id), c)
   const revenue:Record<string,number>={}, collected:Record<string,number>={}, outstanding:Record<string,number>={}, expense:Record<string,number>={}
-  for (const r of invoices.data ?? []) { const cur=String(r.currency||'USD').toUpperCase(); revenue[cur]=(revenue[cur]||0)+Number(r.total||0); collected[cur]=(collected[cur]||0)+Number(r.paid_total||0); outstanding[cur]=(outstanding[cur]||0)+Math.max(0,Number(r.total||0)-Number(r.paid_total||0)) }
+  // Void invoices are cancelled: they count neither as revenue nor as money owed.
+  const live = (invoices.data ?? []).filter((r:any) => String(r.status||'').toLowerCase() !== 'void')
+  for (const r of live) { const cur=String(r.currency||'USD').toUpperCase(); revenue[cur]=(revenue[cur]||0)+Number(r.total||0); collected[cur]=(collected[cur]||0)+Number(r.paid_total||0); outstanding[cur]=(outstanding[cur]||0)+Math.max(0,Number(r.total||0)-Number(r.paid_total||0)) }
   for (const r of costs.data ?? []) { const cur=String(r.currency||'USD').toUpperCase(); expense[cur]=(expense[cur]||0)+Number(r.amount||0) }
   const profit:Record<string,number>={}; for(const cur of new Set([...Object.keys(revenue),...Object.keys(expense)])) profit[cur]=Math.round(((revenue[cur]||0)-(expense[cur]||0))*100)/100
   // Shipments created by staff have no Auth user, so an invoice may only reach its customer through the shipment.
   const byDirectoryId = new Map<string, any>(); for (const c of customers.data ?? []) byDirectoryId.set(String(c.id), c)
-  const owing = (invoices.data ?? []).filter((inv:any) => Number(inv.total||0) - Number(inv.paid_total||0) > 0)
+  const owing = live.filter((inv:any) => Number(inv.total||0) - Number(inv.paid_total||0) > 0)
   const viaShipment = [...new Set(owing.filter((inv:any) => !map.has(String(inv.customer_user_id||''))).map((inv:any) => String(inv.shipment_id||'').trim()).filter((id:string) => UUID.test(id)))]
   const shipmentById = new Map<string, any>()
   for (let i = 0; i < viaShipment.length; i += 100) {
@@ -152,8 +154,10 @@ async function getCustomers(admin:any) {
   const { data:customers, error } = await admin.from('customer_directory').select('id,code,gc_code,name,phone,phone2,email,city,delivery_location,note,auth_user_id,manager_staff_id,is_active,created_at,updated_at,preferred_language,preferred_contact_channel,customer_status,total_shipments,total_spend,last_shipment_at').order('created_at',{ascending:false}).limit(2000)
   if (error) throw error
   const ids=(customers??[]).map((r:any)=>String(r.id)); const stats=new Map<string,any>()
-  if(ids.length){const wanted=new Set(ids); const shipments=await allRows((a,z)=>admin.from('shipments').select('id,directory_customer_id,total_amount,paid_amount,created_at').not('directory_customer_id','is',null).order('id').range(a,z)); for(const s of shipments){const k=String(s.directory_customer_id);if(!wanted.has(k))continue;const cur=stats.get(k)||{shipment_count:0,total:0,paid:0,last:null};cur.shipment_count++;cur.total+=Number(s.total_amount||0);cur.paid+=Number(s.paid_amount||0);if(!cur.last||new Date(s.created_at).getTime()>new Date(cur.last).getTime())cur.last=s.created_at;stats.set(k,cur)}}
-  return (customers??[]).map((c:any)=>{const s=stats.get(String(c.id))||{};return {...c,code:cleanGc(c.gc_code||c.code)||c.gc_code||c.code||null,gc_code:cleanGc(c.gc_code||c.code)||c.gc_code||c.code||null,shipment_count:Number(c.total_shipments??s.shipment_count??0),total_spend:Number(c.total_spend??s.total??0),outstanding_amount:Math.max(0,Number(s.total??0)-Number(s.paid??0)),last_shipment_at:c.last_shipment_at||s.last||null}})
+  if(ids.length){const wanted=new Set(ids); const shipments=await allRows((a,z)=>admin.from('shipments').select('id,directory_customer_id,total_amount,paid_amount,currency,created_at').not('directory_customer_id','is',null).order('id').range(a,z)); for(const s of shipments){const k=String(s.directory_customer_id);if(!wanted.has(k))continue;const cur=stats.get(k)||{shipment_count:0,by:{} as Record<string,{total:number,paid:number}>,last:null};const code=String(s.currency||'USD').toUpperCase();const b=cur.by[code]||(cur.by[code]={total:0,paid:0});b.total+=Number(s.total_amount||0);b.paid+=Number(s.paid_amount||0);cur.shipment_count++;if(!cur.last||new Date(s.created_at).getTime()>new Date(cur.last).getTime())cur.last=s.created_at;stats.set(k,cur)}}
+  // Amounts in different currencies are never added together: outstanding_by_currency has one entry per currency, and the
+  // single outstanding_amount is only filled when the customer has shipments in at most one currency (null otherwise).
+  return (customers??[]).map((c:any)=>{const s=stats.get(String(c.id))||{};const by:Record<string,{total:number,paid:number}>=s.by||{};const codes=Object.keys(by);const single=codes.length<=1;const outstandingBy:Record<string,number>={};for(const k of codes)outstandingBy[k]=Math.max(0,Math.round((by[k].total-by[k].paid)*100)/100);const only=codes[0];return {...c,code:cleanGc(c.gc_code||c.code)||c.gc_code||c.code||null,gc_code:cleanGc(c.gc_code||c.code)||c.gc_code||c.code||null,shipment_count:Number(c.total_shipments??s.shipment_count??0),total_spend:c.total_spend!=null?Number(c.total_spend):(single?Number(only?by[only].total:0):null),outstanding_amount:single?(only?outstandingBy[only]:0):null,outstanding_by_currency:outstandingBy,mixed_currencies:!single,last_shipment_at:c.last_shipment_at||s.last||null}})
 }
 
 async function getShipments(admin:any, staff:any) {
@@ -226,7 +230,14 @@ async function recordPayment(admin:any, staff:any, data:any) {
   const clientKey=text(data.idempotency_key)
   if(clientKey.length<8||clientKey.length>120)throw new Error('A stable idempotency_key of 8-120 characters is required so a retry cannot record the payment twice')
   const idempotency=`v5:${invoiceId}:${clientKey}`;
-  const {data:row,error}=await admin.rpc('record_payment_transaction',{p_actor_id:staff.id,p_invoice_id:invoiceId,p_amount:amount,p_transaction_type:'payment',p_status:'succeeded',p_provider:'manual',p_provider_reference:text(data.reference)||null,p_method:text(data.method)||'cash',p_idempotency_key:idempotency,p_metadata:{source:'staff-console-v5',note:text(data.note)||null}});if(error)throw error;return row
+  if(!UUID.test(invoiceId))throw new Error('Invalid invoice id')
+  // A void invoice is cancelled and must not take money. The balance cap is left to record_payment_transaction (and the
+  // paid_total <= total constraint), because checking it here would also reject a legitimate retry of a payment that already went through.
+  const inv=await admin.from('shipment_invoices').select('id,status').eq('id',invoiceId).maybeSingle()
+  if(inv.error)throw inv.error
+  if(!inv.data)throw new Error('Invoice not found')
+  if(String(inv.data.status||'').toLowerCase()==='void')throw new Error('Invalid invoice: a void invoice cannot take payments')
+  const {data:row,error}=await admin.rpc('record_payment_transaction',{p_actor_id:staff.id,p_invoice_id:invoiceId,p_amount:amount,p_transaction_type:'payment',p_status:'succeeded',p_provider:'manual',p_provider_reference:text(data.reference)||null,p_method:text(data.method)||'cash',p_idempotency_key:idempotency,p_metadata:{source:'staff-console-v5',note:text(data.note)||null}});if(error){const m=String((error as any).message||'');if(/exceeds invoice total/i.test(m))throw new Error('Payment must be at most the invoice balance');if(/Invoice not found/i.test(m))throw new Error('Invoice not found');throw error};return row
 }
 
 async function profileUpdate(req:Request, admin:any, staff:any, parsed:any) {

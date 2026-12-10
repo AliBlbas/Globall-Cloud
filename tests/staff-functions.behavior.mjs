@@ -73,23 +73,36 @@ r = await call(h,'operations','staff-command-v5?kind=inbox'); ok('inbox ok after
 
 // regressions found in review: payment status, profile body, inbox ordering
 const jsonPost = (h, role, body) => call(h, role, 'staff-command-v5', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify(body) })
+const I1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', I2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', IV = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+fixtures.shipment_invoices = [{ id:I1, status:'issued' }, { id:I2, status:'issued' }, { id:IV, status:'void' }]
 fixtures.__rpc = []
-r = await jsonPost(h, 'accountant', { action:'finance_payment', data:{ invoice_id:'inv1', amount:10, idempotency_key:'form-abc-123' } })
+r = await jsonPost(h, 'accountant', { action:'finance_payment', data:{ invoice_id:I1, amount:10, idempotency_key:'form-abc-123' } })
 ok('manual payment is accepted', r.status===200, JSON.stringify(r))
 ok('manual payment uses an RPC-supported status', fixtures.__rpc.at(-1)?.name==='record_payment_transaction' && fixtures.__rpc.at(-1).args.p_status==='succeeded' && fixtures.__rpc.at(-1).args.p_provider==='manual', JSON.stringify(fixtures.__rpc))
 
 // payment retries and roles (record_payment_transaction only accepts admin/super_admin/accountant)
 const pay = (role, data) => jsonPost(h, role, { action:'finance_payment', data })
 fixtures.__rpc = []
-r = await pay('accountant', { invoice_id:'inv1', amount:10 }); ok('payment without idempotency_key is rejected (400)', r.status===400 && fixtures.__rpc.length===0, JSON.stringify(r))
-r = await pay('accountant', { invoice_id:'inv1', amount:10, idempotency_key:'short' }); ok('payment with a too-short idempotency_key is rejected', r.status===400 && fixtures.__rpc.length===0, JSON.stringify(r))
-r = await pay('finance', { invoice_id:'inv1', amount:10, idempotency_key:'form-abc-123' }); ok('finance role gets a clear 403 (the RPC would reject it)', r.status===403 && fixtures.__rpc.length===0, JSON.stringify(r))
-for (const role of ['admin','super_admin']) { r = await pay(role, { invoice_id:'inv1', amount:10, idempotency_key:'form-abc-123' }); ok(`${role} can record a payment`, r.status===200, JSON.stringify(r)) }
+r = await pay('accountant', { invoice_id:I1, amount:10 }); ok('payment without idempotency_key is rejected (400)', r.status===400 && fixtures.__rpc.length===0, JSON.stringify(r))
+r = await pay('accountant', { invoice_id:I1, amount:10, idempotency_key:'short' }); ok('payment with a too-short idempotency_key is rejected', r.status===400 && fixtures.__rpc.length===0, JSON.stringify(r))
+r = await pay('finance', { invoice_id:I1, amount:10, idempotency_key:'form-abc-123' }); ok('finance role gets a clear 403 (the RPC would reject it)', r.status===403 && fixtures.__rpc.length===0, JSON.stringify(r))
+for (const role of ['admin','super_admin']) { r = await pay(role, { invoice_id:I1, amount:10, idempotency_key:'form-abc-123' }); ok(`${role} can record a payment`, r.status===200, JSON.stringify(r)) }
 fixtures.__rpc = []
-await pay('accountant', { invoice_id:'inv1', amount:10, idempotency_key:'form-abc-123' }); await pay('accountant', { invoice_id:'inv1', amount:10, idempotency_key:'form-abc-123' })
+await pay('accountant', { invoice_id:I1, amount:10, idempotency_key:'form-abc-123' }); await pay('accountant', { invoice_id:I1, amount:10, idempotency_key:'form-abc-123' })
 ok('a retry sends the same idempotency key to the RPC', fixtures.__rpc.length===2 && fixtures.__rpc[0].args.p_idempotency_key===fixtures.__rpc[1].args.p_idempotency_key, JSON.stringify(fixtures.__rpc))
-await pay('accountant', { invoice_id:'inv2', amount:10, idempotency_key:'form-abc-123' })
+await pay('accountant', { invoice_id:I2, amount:10, idempotency_key:'form-abc-123' })
 ok('the same client key on another invoice is a different payment', fixtures.__rpc[2].args.p_idempotency_key!==fixtures.__rpc[0].args.p_idempotency_key, JSON.stringify(fixtures.__rpc))
+
+// void invoices, unknown invoices and RPC business errors
+fixtures.__rpc = []
+r = await pay('accountant', { invoice_id:IV, amount:10, idempotency_key:'form-abc-123' }); ok('payment on a void invoice is rejected (400) before the RPC', r.status===400 && fixtures.__rpc.length===0, JSON.stringify(r))
+r = await pay('accountant', { invoice_id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd', amount:10, idempotency_key:'form-abc-123' }); ok('payment on an unknown invoice is rejected (400)', r.status===400 && fixtures.__rpc.length===0, JSON.stringify(r))
+r = await pay('accountant', { invoice_id:'inv-not-a-uuid', amount:10, idempotency_key:'form-abc-123' }); ok('payment with a malformed invoice id is rejected (400)', r.status===400 && fixtures.__rpc.length===0, JSON.stringify(r))
+fixtures.__rpcError = 'Settlement exceeds invoice total'
+r = await pay('accountant', { invoice_id:I1, amount:999999, idempotency_key:'form-over-1' }); ok('overpayment refused by the RPC becomes a clear 400', r.status===400 && /at most the invoice balance/.test(r.body?.error||''), JSON.stringify(r))
+fixtures.__rpcError = 'duplicate key value violates constraint "secret_idx"'
+r = await pay('accountant', { invoice_id:I1, amount:10, idempotency_key:'form-err-1' }); ok('other RPC errors stay masked as 500', r.status===500 && r.body.error==='Internal server error' && !JSON.stringify(r.body).includes('secret_idx'), JSON.stringify(r))
+delete fixtures.__rpcError
 fixtures.staff_profiles = [{ id:1 }]; fixtures.__writes = []
 r = await jsonPost(h, 'warehouse', { action:'profile_update', data:{ job_title:'Packer', locale:'ar' } })
 { const w = fixtures.__writes.find(x=>x.table==='staff_profiles'&&x.op==='upsert')?.v
@@ -110,6 +123,25 @@ fixtures.customer_chat_messages = []
   r = await call(h,'accountant','staff-command-v5?kind=customers')
   ok('customer outstanding_amount counts all 6200 shipments', r.status===200 && r.body.items[0].outstanding_amount===6200 && r.body.items[0].shipment_count===6200, JSON.stringify(r.body?.items?.[0]))
   fixtures.shipments = saved; fixtures.customer_directory = savedDir }
+
+// customer balances are kept per currency
+{ const savedS = fixtures.shipments, savedD = fixtures.customer_directory
+  fixtures.customer_directory = [{ id:'c1', gc_code:'GC-1001', name:'Ali', created_at:'2' }, { id:'c2', gc_code:'GC-2002', name:'Zed', created_at:'1' }]
+  fixtures.shipments = [{ id:'a', directory_customer_id:'c1', total_amount:100, paid_amount:40, currency:'USD' }, { id:'b', directory_customer_id:'c1', total_amount:1500000, paid_amount:0, currency:'IQD' }, { id:'c', directory_customer_id:'c2', total_amount:80, paid_amount:30, currency:'USD' }]
+  r = await call(h,'accountant','staff-command-v5?kind=customers')
+  const ali = r.body.items.find(x=>x.id==='c1'), zed = r.body.items.find(x=>x.id==='c2')
+  ok('mixed-currency customer has no single outstanding_amount', ali.outstanding_amount===null && ali.mixed_currencies===true && ali.outstanding_by_currency.USD===60 && ali.outstanding_by_currency.IQD===1500000, JSON.stringify(ali))
+  ok('single-currency customer keeps outstanding_amount', zed.outstanding_amount===50 && zed.mixed_currencies===false && zed.outstanding_by_currency.USD===50, JSON.stringify(zed))
+  fixtures.shipments = savedS; fixtures.customer_directory = savedD }
+
+// void invoices do not count as revenue or debt
+{ const savedI = fixtures.shipment_invoices, savedD = fixtures.customer_directory, savedS = fixtures.shipments
+  fixtures.customer_directory = []; fixtures.shipments = []
+  fixtures.shipment_invoices = [{ id:'v1', invoice_number:'INV-A', shipment_id:'x', customer_user_id:null, total:100, paid_total:0, currency:'USD', status:'issued', created_at:'2' }, { id:'v2', invoice_number:'INV-B', shipment_id:'y', customer_user_id:null, total:500, paid_total:0, currency:'USD', status:'void', created_at:'1' }]
+  r = await call(h,'accountant','staff-command-v5?kind=finance')
+  ok('void invoices are not revenue or outstanding', r.body.summary.revenue.USD===100 && r.body.summary.outstanding.USD===100 && r.body.summary.collected.USD===0, JSON.stringify(r.body.summary))
+  ok('void invoices are not listed as debts but stay in the invoice list', r.body.customer_debts.length===1 && r.body.customer_debts[0].invoice_id==='v1' && r.body.invoices.length===2, JSON.stringify(r.body))
+  fixtures.shipment_invoices = savedI; fixtures.customer_directory = savedD; fixtures.shipments = savedS }
 
 // debtors resolve through the shipment when the invoice has no Auth user
 { const saved = { s:fixtures.shipments, d:fixtures.customer_directory, i:fixtures.shipment_invoices }
@@ -180,6 +212,44 @@ ok('ops admin search is not branch-scoped', branchEq('shipments')==='', JSON.str
   r = await call(h,'wh-erbil','global-cloud-operations/customers?customer=GC-2002'); ok('ops customer lookup of another branch customer looks like "not found"', r.status===404, JSON.stringify(r))
   r = await call(h,'wh-erbil','global-cloud-operations/customers?customer=GC-1001'); ok('ops customer lookup inside the branch works', r.status===200 && r.body.data[0].id==='c1', JSON.stringify(r))
   fixtures.customer_directory = saved.d; fixtures.shipments = saved.s }
+
+// driver and delivery accounts only see the shipments assigned to them
+fixtures.__eqs = []
+r = await call(h,'driver','global-cloud-operations/shipments'); ok('ops driver search ok', r.status===200)
+ok('ops driver search is limited to assigned shipments', fixtures.__eqs.some(e=>e.table==='shipments'&&e.col==='assigned_staff_id'&&e.val==='driver'), JSON.stringify(fixtures.__eqs))
+fixtures.__eqs = []
+r = await call(h,'delivery','global-cloud-operations/shipment?shipment_id=B'); ok('ops delivery detail lookup ok', r.status===200)
+ok('ops delivery lookup is limited to assigned shipments', fixtures.__eqs.some(e=>e.table==='shipments'&&e.col==='assigned_staff_id'&&e.val==='delivery'), JSON.stringify(fixtures.__eqs))
+fixtures.__eqs = []
+r = await call(h,'operations','global-cloud-operations/shipments'); ok('ops operations search ok', r.status===200)
+ok('ops operations is not limited to assigned shipments', !fixtures.__eqs.some(e=>e.col==='assigned_staff_id'), JSON.stringify(fixtures.__eqs))
+{ const saved = { d:fixtures.customer_directory, s:fixtures.shipments }
+  fixtures.customer_directory = [{ id:'c1', code:'GC-1001', gc_code:'GC-1001', name:'Ali', is_active:true }, { id:'c2', code:'GC-2002', gc_code:'GC-2002', name:'Zed', is_active:true }]
+  fixtures.shipments = [{ id:'a', branch:'erbil', directory_customer_id:'c1', assigned_staff_id:'driver' }, { id:'b', branch:'erbil', directory_customer_id:'c2', assigned_staff_id:'someone-else' }]
+  r = await call(h,'driver','global-cloud-operations/customers'); ok('ops driver only sees customers of assigned shipments', r.status===200 && r.body.data.map(c=>c.id).join()==='c1', JSON.stringify(r.body))
+  r = await call(h,'driver','global-cloud-operations/customers?customer=GC-2002'); ok('ops driver cannot look up other customers', r.status===404, JSON.stringify(r))
+  fixtures.customer_directory = saved.d; fixtures.shipments = saved.s }
+
+// the daily/monthly summary follows the same scope
+fixtures.__eqs = []
+r = await call(h,'wh-erbil','global-cloud-operations/summary?date=2026-12-10'); ok('ops summary ok for a branch user', r.status===200)
+ok('ops summary is branch-scoped', branchEq('shipments')==='erbil', JSON.stringify(fixtures.__eqs))
+fixtures.__eqs = []
+r = await call(h,'driver','global-cloud-operations/summary?date=2026-12-10'); ok('ops summary for a driver is limited to assigned shipments', r.status===200 && fixtures.__eqs.some(e=>e.table==='shipments'&&e.col==='assigned_staff_id'&&e.val==='driver'), JSON.stringify(fixtures.__eqs))
+fixtures.__eqs = []
+r = await call(h,'admin','global-cloud-operations/summary?date=2026-12-10'); ok('ops summary for admin is unscoped', r.status===200 && !fixtures.__eqs.some(e=>e.table==='shipments'), JSON.stringify(fixtures.__eqs))
+
+// currencies are never added together
+{ const saved = fixtures.shipments, savedD = fixtures.customer_directory
+  fixtures.customer_directory = [{ id:'c1', code:'GC-1001', gc_code:'GC-1001', name:'Ali', is_active:true }]
+  fixtures.shipments = [{ id:'a', customer_gc_code:'GC-1001', customer_name:'Ali', total_amount:100, paid_amount:40, currency:'USD', status:'pending', type:'air' }, { id:'b', customer_gc_code:'GC-1001', customer_name:'Ali', total_amount:1500000, paid_amount:0, currency:'IQD', status:'pending', type:'air' }]
+  r = await call(h,'admin','global-cloud-operations/summary?date=2026-12-10'); ok('ops summary keeps currencies apart', r.status===200 && r.body.shipments.mixed_currencies===true && r.body.shipments.billed_total===null && r.body.shipments.by_currency.USD.outstanding===60 && r.body.shipments.by_currency.IQD.billed===1500000, JSON.stringify(r.body.shipments))
+  r = await call(h,'admin','global-cloud-operations/customer-balance?customer=GC-1001'); ok('ops customer balance keeps currencies apart', r.status===200 && r.body.balance.mixed_currencies===true && r.body.balance.outstanding_on_shipments===null && r.body.balance.by_currency.USD.outstanding===60 && r.body.balance.by_currency.IQD.billed===1500000, JSON.stringify(r.body.balance))
+  r = await call(h,'admin','global-cloud-operations/debtors'); ok('ops debtors are listed per currency', r.status===200 && r.body.data.length===2 && r.body.data.map(d=>d.currency).sort().join()==='IQD,USD', JSON.stringify(r.body))
+  fixtures.shipments = [{ id:'a', customer_gc_code:'GC-1001', total_amount:100, paid_amount:40, currency:'USD', status:'pending', type:'air' }]
+  r = await call(h,'admin','global-cloud-operations/summary?date=2026-12-10'); ok('single-currency summary keeps plain totals', r.body.shipments.mixed_currencies===false && r.body.shipments.billed_total===100 && r.body.shipments.outstanding_total===60, JSON.stringify(r.body.shipments))
+  r = await call(h,'admin','global-cloud-operations/customer-balance?customer=GC-1001'); ok('single-currency balance keeps plain totals', r.body.balance.currency==='USD' && r.body.balance.outstanding_on_shipments===60 && r.body.balance.mixed_currencies===false, JSON.stringify(r.body.balance))
+  fixtures.shipments = saved; fixtures.customer_directory = savedD }
 
 const create = (role) => call(h, role, 'global-cloud-operations/create-shipment', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ tracking_id:'TRK-NEW-1', gc_code:'GC-1001' }) })
 for (const role of ['driver','delivery']) { r = await create(role); ok(`ops ${role} cannot create shipments`, r.status===403, JSON.stringify(r)) }

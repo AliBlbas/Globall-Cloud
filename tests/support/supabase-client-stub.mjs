@@ -8,7 +8,7 @@ export function createClient(url, key) {
       return { data: { user: { id: t, email: t + '@x.test' } }, error: null }
     } },
     // Echo the RPC arguments so tests can assert what was sent; a replayed idempotency key is not simulated here.
-    rpc: async (name, args) => { (fixtures.__rpc ??= []).push({ name, args }); return { data: { id: 'tx1', invoice_id: args?.p_invoice_id ?? null, amount: args?.p_amount ?? null }, error: null } },
+    rpc: async (name, args) => { (fixtures.__rpc ??= []).push({ name, args }); if (fixtures.__rpcError) return { data: null, error: { message: fixtures.__rpcError } }; return { data: { id: 'tx1', invoice_id: args?.p_invoice_id ?? null, amount: args?.p_amount ?? null }, error: null } },
     from(table) {
       let rows = [...(fixtures[table] ?? [])]
       let window = null
