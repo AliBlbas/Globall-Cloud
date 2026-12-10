@@ -210,9 +210,9 @@ for (const engine of engines) {
           entryLoaderRequested: resources.some((url) => url.includes('staff-os-entry-loader-20261124.js')),
           controllerRequested: resources.some((url) => url.includes('staff-os-v5-20261017.js')),
           watchdogRequested: resources.some((url) => url.includes('staff-os-boot-watchdog-20261124.js')),
-          barcodeRequested: resources.some((url) => url.includes('JsBarcode.all.min.js')),
+          barcodeRequested: resources.some((url) => url.includes('/vendor/JsBarcode-3.11.6.all.min.js')),
           horizontalOverflowPx: Math.max(0, Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth || 0) - document.documentElement.clientWidth),
-          qrCodeRequested: resources.some((url) => url.includes('qrcode@1.5.1/build/qrcode.min.js')),
+          qrCodeRequested: resources.some((url) => url.includes('/vendor/qrcode-1.5.1.js')),
           appText: (root?.innerText || '').slice(0, 700),
         };
       }, target.path);
