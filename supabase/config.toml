@@ -123,3 +123,19 @@ verify_jwt = true
 
 [functions.finance-control]
 verify_jwt = false
+
+# Restored from the live production Edge Functions; keep gateway JWT verification enabled.
+[functions.global-cloud-operations]
+verify_jwt = true
+
+[functions.rapid-responder]
+verify_jwt = true
+
+[functions.staff-command-v5]
+verify_jwt = true
+
+[functions.staff-shipment-editor]
+verify_jwt = true
+
+[functions.staff-v5-data]
+verify_jwt = true

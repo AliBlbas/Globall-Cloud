@@ -125,3 +125,57 @@ jobs:
       - name: Note skipped account-admin deployment
         if: steps.supabase-token.outputs.available != 'true'
         run: echo "Add SUPABASE_ACCESS_TOKEN as a repository Actions secret to enable future automatic account-admin deployments."
+
+  deploy-recovered-functions:
+    name: Deploy recovered production Edge Functions
+    # Restored sources are deployed only after repository validation succeeds.
+    if: >-
+      ${{ github.ref == 'refs/heads/Product' &&
+        (github.event_name == 'workflow_dispatch' ||
+         contains(toJSON(github.event.commits), 'supabase/functions/global-cloud-operations/') ||
+         contains(toJSON(github.event.commits), 'supabase/functions/rapid-responder/') ||
+         contains(toJSON(github.event.commits), 'supabase/functions/staff-command-v5/') ||
+         contains(toJSON(github.event.commits), 'supabase/functions/staff-shipment-editor/') ||
+         contains(toJSON(github.event.commits), 'supabase/functions/staff-v5-data/')) }}
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_PROJECT_REF: ahslifnthiwfkmaswjno
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Detect Supabase deployment credential
+        id: supabase-token
+        shell: bash
+        run: |
+          if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Recovered functions were not deployed because SUPABASE_ACCESS_TOKEN is not configured."
+          fi
+
+      - name: Deploy recovered production functions
+        if: steps.supabase-token.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for function in \
+            global-cloud-operations \
+            rapid-responder \
+            staff-command-v5 \
+            staff-shipment-editor \
+            staff-v5-data; do
+            echo "Deploying $function"
+            npx --yes supabase@2.58.5 functions deploy "$function" --project-ref "$SUPABASE_PROJECT_REF" --token "$SUPABASE_ACCESS_TOKEN"
+          done
+
+      - name: Note skipped recovered-function deployment
+        if: steps.supabase-token.outputs.available != 'true'
+        run: echo "Add SUPABASE_ACCESS_TOKEN as a repository Actions secret to enable deployment of the restored functions."
