@@ -4,8 +4,7 @@ project_id = "ahslifnthiwfkmaswjno"
 enabled = true
 site_url = "https://globall-cloud.pages.dev"
 additional_redirect_urls = [
-  "https://globall-cloud.pages.dev/**",
-  "https://globall-cloud.netlify.app/**"
+  "https://globall-cloud.pages.dev/**"
 ]
 
 [functions.account-admin]

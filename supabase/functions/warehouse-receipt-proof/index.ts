@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type StaffRole = 'admin' | 'super_admin' | 'warehouse' | 'warehouse_china' | 'warehouse_uae' | 'warehouse_erbil' | 'operations' | 'delivery'
 
-const ORIGINS = new Set(['https://globall-cloud.pages.dev', 'https://globall-cloud.netlify.app'])
+const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const ALLOWED_ROLES = new Set<StaffRole>(['admin', 'super_admin', 'warehouse', 'warehouse_china', 'warehouse_uae', 'warehouse_erbil', 'operations', 'delivery'])
 const BUCKET = 'warehouse-receipts'
 

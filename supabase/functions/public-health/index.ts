@@ -1,4 +1,4 @@
-const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev', 'https://globall-cloud.netlify.app'])
+const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const headers = (req: Request, requestId: string) => {
   const origin = req.headers.get('origin') || ''
   return {

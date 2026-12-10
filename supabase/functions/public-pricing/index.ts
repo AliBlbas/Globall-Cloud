@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev', 'https://globall-cloud.netlify.app'])
+const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const WINDOW_SECONDS = 10 * 60
 const MAX_PER_WINDOW = 30
 const RATE_LIMIT_PREFIX = 'globall-cloud:public-pricing:v1:'

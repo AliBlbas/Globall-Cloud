@@ -4,7 +4,6 @@ type Json = Record<string, unknown>
 
 const ORIGINS = new Set([
   'https://globall-cloud.pages.dev',
-  'https://globall-cloud.netlify.app',
 ])
 
 const STAFF_DOCUMENT_ROLES = new Set([
