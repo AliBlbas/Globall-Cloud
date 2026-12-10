@@ -1755,6 +1755,10 @@ async function renderAdminGate(){
   const loginView = document.getElementById('adminLoginView');
   const dashView = document.getElementById('adminDashView');
   const notConfigured = document.getElementById('adminNotConfigured');
+  // The current homepage has no legacy admin gate. This script is only loaded as the recovery core, and the
+  // gc:supabase-ready event still calls renderAdminGate(); without the gate's elements there is nothing to render,
+  // and touching them threw "Cannot read properties of null (reading 'style')" on the homepage.
+  if(!loginView || !dashView || !notConfigured || !loginView.querySelector('form') || !document.getElementById('adminMfaView')) return;
   if(!sb){ notConfigured.style.display = 'block'; loginView.querySelector('form').style.display = 'none'; return; }
   notConfigured.style.display = 'none'; loginView.querySelector('form').style.display = 'block';
 

@@ -271,6 +271,10 @@ console.log('Staff theme toggle observer')
 try { execFileSync(process.execPath, [join(ROOT, 'tests/staff-theme-observer.mjs')], { stdio: 'inherit' }) }
 catch { fail('tests/staff-theme-observer.mjs failed') }
 
+console.log('Public admin gate null safety')
+try { execFileSync(process.execPath, [join(ROOT, 'tests/public-admin-gate-null-safe.mjs')], { stdio: 'inherit' }) }
+catch { fail('tests/public-admin-gate-null-safe.mjs failed') }
+
 console.log('Production contract suites')
 for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs', 'tests/website-analytics.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }
