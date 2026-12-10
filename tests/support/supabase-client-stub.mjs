@@ -14,7 +14,8 @@ export function createClient(url, key) {
       let window = null
       const slice = () => window ? rows.slice(window[0], window[1] + 1) : rows
       const q = {
-        select() { return q }, order() { return q }, limit() { return q },
+        select() { return q }, order(col) { (fixtures.__orders ??= []).push({ table, col }); return q }, limit() { return q },
+        is(col, val) { rows = rows.filter(r => val === null ? (r[col] === null || r[col] === undefined) : r[col] === val); return q },
         in(col, vals) { const set = new Set((vals ?? []).map(String)); rows = rows.filter(r => set.has(String(r[col]))); return q },
         range(from, to) { window = [from, to]; return q },
         gte() { return q }, lt() { return q }, gt() { return q },

@@ -134,6 +134,17 @@ fixtures.customer_chat_messages = []
   ok('single-currency customer keeps outstanding_amount', zed.outstanding_amount===50 && zed.mixed_currencies===false && zed.outstanding_by_currency.USD===50, JSON.stringify(zed))
   fixtures.shipments = savedS; fixtures.customer_directory = savedD }
 
+// the stored counters default to 0 and nothing maintains them, so the figures computed from the shipments win
+{ const savedS = fixtures.shipments, savedD = fixtures.customer_directory
+  fixtures.customer_directory = [{ id:'c1', gc_code:'GC-1001', name:'Ali', created_at:'3', total_shipments:0, total_spend:0 }, { id:'c2', gc_code:'GC-2002', name:'Zed', created_at:'2', total_shipments:7, total_spend:123 }, { id:'c3', gc_code:'GC-3003', name:'Mix', created_at:'1', total_shipments:0, total_spend:0 }]
+  fixtures.shipments = [{ id:'a', directory_customer_id:'c1', total_amount:100, paid_amount:40, currency:'USD' }, { id:'b', directory_customer_id:'c1', total_amount:50, paid_amount:0, currency:'USD' }, { id:'m1', directory_customer_id:'c3', total_amount:10, paid_amount:0, currency:'USD' }, { id:'m2', directory_customer_id:'c3', total_amount:900, paid_amount:0, currency:'IQD' }]
+  r = await call(h,'accountant','staff-command-v5?kind=customers')
+  const byId = Object.fromEntries(r.body.items.map(x=>[x.id,x]))
+  ok('customer counters come from the shipments, not the default-0 stored columns', byId.c1.shipment_count===2 && byId.c1.total_spend===150, JSON.stringify(byId.c1))
+  ok('a customer with no linked shipment keeps its stored counters', byId.c2.shipment_count===7 && byId.c2.total_spend===123, JSON.stringify(byId.c2))
+  ok('total_spend is not summed across currencies', byId.c3.shipment_count===2 && byId.c3.total_spend===null, JSON.stringify(byId.c3))
+  fixtures.shipments = savedS; fixtures.customer_directory = savedD }
+
 // void invoices do not count as revenue or debt
 { const savedI = fixtures.shipment_invoices, savedD = fixtures.customer_directory, savedS = fixtures.shipments
   fixtures.customer_directory = []; fixtures.shipments = []
@@ -171,6 +182,12 @@ fixtures.customer_chat_messages = []
   fixtures.__writes = []
   r = await send('operations', { body:'hello', customer_user_id:'44444444-4444-4444-8444-444444444444' }); const t2 = fixtures.__writes.find(w=>w.table==='customer_chat_threads'&&w.op==='insert')?.v
   ok('explicit customer_user_id owns the thread', r.status===200 && t2?.customer_user_id==='44444444-4444-4444-8444-444444444444', JSON.stringify([r,t2]))
+  { const savedT = fixtures.customer_chat_threads
+    fixtures.customer_chat_threads = [{ id:'t1', last_message_at:'x' }, { id:'tc', status:'closed' }]
+    fixtures.__writes = []
+    r = await send('operations', { body:'hello', thread_id:'tc' }); ok('staff cannot post into a closed thread', r.status===400 && !fixtures.__writes.some(w=>w.table==='customer_chat_messages'), JSON.stringify([r, fixtures.__writes]))
+    r = await send('operations', { body:'hello', thread_id:'t1' }); ok('an open thread still takes staff messages', r.status===200 && fixtures.__writes.some(w=>w.table==='customer_chat_messages'&&w.op==='insert'), JSON.stringify(r))
+    fixtures.customer_chat_threads = savedT }
   fixtures.customer_directory = savedDir; fixtures.customer_chat_messages = savedMsg }
 
 // ---- global-cloud-operations
@@ -213,6 +230,14 @@ ok('ops admin search is not branch-scoped', branchEq('shipments')==='', JSON.str
   r = await call(h,'wh-erbil','global-cloud-operations/customers?customer=GC-1001'); ok('ops customer lookup inside the branch works', r.status===200 && r.body.data[0].id==='c1', JSON.stringify(r))
   fixtures.customer_directory = saved.d; fixtures.shipments = saved.s }
 
+{ const saved = { d:fixtures.customer_directory, s:fixtures.shipments }
+  fixtures.customer_directory = [{ id:'c1', code:'GC-1001', gc_code:'GC-1001', name:'Ali', is_active:true }, { id:'c2', code:'GC-2002', gc_code:'GC-2002', name:'Zed', is_active:true }]
+  fixtures.shipments = [{ id:'a', branch:'erbil', directory_customer_id:null, customer_gc_code:'GC-1001' }, { id:'b', branch:'dubai', directory_customer_id:null, customer_gc_code:'GC-2002' }]
+  r = await call(h,'wh-erbil','global-cloud-operations/customers'); ok('branch customer list also matches shipments that only carry the GC code', r.status===200 && r.body.data.map(c=>c.id).join()==='c1', JSON.stringify(r.body))
+  r = await call(h,'wh-erbil','global-cloud-operations/customers?customer=GC-1001'); ok('branch customer lookup works through the GC code', r.status===200 && r.body.data[0].id==='c1', JSON.stringify(r))
+  r = await call(h,'wh-erbil','global-cloud-operations/customers?customer=GC-2002'); ok('GC-code matching does not leak other branches', r.status===404, JSON.stringify(r))
+  fixtures.customer_directory = saved.d; fixtures.shipments = saved.s }
+
 // driver and delivery accounts only see the shipments assigned to them
 fixtures.__eqs = []
 r = await call(h,'driver','global-cloud-operations/shipments'); ok('ops driver search ok', r.status===200)
@@ -249,6 +274,21 @@ r = await call(h,'admin','global-cloud-operations/summary?date=2026-12-10'); ok(
   fixtures.shipments = [{ id:'a', customer_gc_code:'GC-1001', total_amount:100, paid_amount:40, currency:'USD', status:'pending', type:'air' }]
   r = await call(h,'admin','global-cloud-operations/summary?date=2026-12-10'); ok('single-currency summary keeps plain totals', r.body.shipments.mixed_currencies===false && r.body.shipments.billed_total===100 && r.body.shipments.outstanding_total===60, JSON.stringify(r.body.shipments))
   r = await call(h,'admin','global-cloud-operations/customer-balance?customer=GC-1001'); ok('single-currency balance keeps plain totals', r.body.balance.currency==='USD' && r.body.balance.outstanding_on_shipments===60 && r.body.balance.mixed_currencies===false, JSON.stringify(r.body.balance))
+  fixtures.shipments = saved; fixtures.customer_directory = savedD }
+
+// archived shipments are not debt, and every paged query orders by a unique column
+{ const saved = fixtures.shipments, savedD = fixtures.customer_directory
+  const orderedById = () => fixtures.__orders.some(o=>o.table==='shipments'&&o.col==='id')
+  fixtures.customer_directory = [{ id:'c1', code:'GC-1001', gc_code:'GC-1001', name:'Ali', is_active:true }]
+  fixtures.shipments = [{ id:'a', customer_gc_code:'GC-1001', customer_name:'Ali', total_amount:100, paid_amount:40, currency:'USD', created_at:'2026-01-01' }, { id:'z', customer_gc_code:'GC-1001', customer_name:'Ali', total_amount:900, paid_amount:0, currency:'USD', created_at:'2026-01-02', archived_at:'2026-02-01' }]
+  fixtures.__orders = []
+  r = await call(h,'admin','global-cloud-operations/debtors'); ok('ops debtors skip archived shipments', r.status===200 && r.body.data.length===1 && r.body.data[0].balance_due===60 && r.body.data[0].shipments===1, JSON.stringify(r.body))
+  ok('ops debtors page in a stable order', orderedById(), JSON.stringify(fixtures.__orders))
+  fixtures.__orders = []
+  r = await call(h,'admin','global-cloud-operations/customer-balance?customer=GC-1001'); ok('ops customer balance skips archived shipments', r.status===200 && r.body.balance.outstanding_on_shipments===60 && r.body.shipments.length===1, JSON.stringify(r.body))
+  ok('ops customer balance pages in a stable order', orderedById(), JSON.stringify(fixtures.__orders))
+  fixtures.__orders = []
+  r = await call(h,'admin','global-cloud-operations/summary?date=2026-12-10'); ok('ops summary pages in a stable order', r.status===200 && orderedById(), JSON.stringify(fixtures.__orders))
   fixtures.shipments = saved; fixtures.customer_directory = savedD }
 
 const create = (role) => call(h, role, 'global-cloud-operations/create-shipment', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ tracking_id:'TRK-NEW-1', gc_code:'GC-1001' }) })

@@ -155,9 +155,11 @@ async function getCustomers(admin:any) {
   if (error) throw error
   const ids=(customers??[]).map((r:any)=>String(r.id)); const stats=new Map<string,any>()
   if(ids.length){const wanted=new Set(ids); const shipments=await allRows((a,z)=>admin.from('shipments').select('id,directory_customer_id,total_amount,paid_amount,currency,created_at').not('directory_customer_id','is',null).order('id').range(a,z)); for(const s of shipments){const k=String(s.directory_customer_id);if(!wanted.has(k))continue;const cur=stats.get(k)||{shipment_count:0,by:{} as Record<string,{total:number,paid:number}>,last:null};const code=String(s.currency||'USD').toUpperCase();const b=cur.by[code]||(cur.by[code]={total:0,paid:0});b.total+=Number(s.total_amount||0);b.paid+=Number(s.paid_amount||0);cur.shipment_count++;if(!cur.last||new Date(s.created_at).getTime()>new Date(cur.last).getTime())cur.last=s.created_at;stats.set(k,cur)}}
+  // customer_directory.total_shipments/total_spend default to 0 and nothing keeps them current, so the figures computed from the
+  // shipments win; the stored counters are only used for customers that have no linked shipment at all.
   // Amounts in different currencies are never added together: outstanding_by_currency has one entry per currency, and the
   // single outstanding_amount is only filled when the customer has shipments in at most one currency (null otherwise).
-  return (customers??[]).map((c:any)=>{const s=stats.get(String(c.id))||{};const by:Record<string,{total:number,paid:number}>=s.by||{};const codes=Object.keys(by);const single=codes.length<=1;const outstandingBy:Record<string,number>={};for(const k of codes)outstandingBy[k]=Math.max(0,Math.round((by[k].total-by[k].paid)*100)/100);const only=codes[0];return {...c,code:cleanGc(c.gc_code||c.code)||c.gc_code||c.code||null,gc_code:cleanGc(c.gc_code||c.code)||c.gc_code||c.code||null,shipment_count:Number(c.total_shipments??s.shipment_count??0),total_spend:c.total_spend!=null?Number(c.total_spend):(single?Number(only?by[only].total:0):null),outstanding_amount:single?(only?outstandingBy[only]:0):null,outstanding_by_currency:outstandingBy,mixed_currencies:!single,last_shipment_at:c.last_shipment_at||s.last||null}})
+  return (customers??[]).map((c:any)=>{const s=stats.get(String(c.id))||{};const hasStats=s.shipment_count!=null;const by:Record<string,{total:number,paid:number}>=s.by||{};const codes=Object.keys(by);const single=codes.length<=1;const outstandingBy:Record<string,number>={};for(const k of codes)outstandingBy[k]=Math.max(0,Math.round((by[k].total-by[k].paid)*100)/100);const only=codes[0];return {...c,code:cleanGc(c.gc_code||c.code)||c.gc_code||c.code||null,gc_code:cleanGc(c.gc_code||c.code)||c.gc_code||c.code||null,shipment_count:hasStats?s.shipment_count:Number(c.total_shipments??0),total_spend:hasStats?(single?Math.round(Number(only?by[only].total:0)*100)/100:null):Number(c.total_spend??0),outstanding_amount:single?(only?outstandingBy[only]:0):null,outstanding_by_currency:outstandingBy,mixed_currencies:!single,last_shipment_at:c.last_shipment_at||s.last||null}})
 }
 
 async function getShipments(admin:any, staff:any) {
@@ -273,9 +275,10 @@ async function chatSend(admin:any, staff:any, data:any) {
     if(created.error)throw created.error
     id=created.data.id
   } else {
-    const exists=await admin.from('customer_chat_threads').select('id').eq('id',id).maybeSingle()
+    const exists=await admin.from('customer_chat_threads').select('id,status').eq('id',id).maybeSingle()
     if(exists.error)throw exists.error
     if(!exists.data)throw new Error('Chat thread not found')
+    if(String(exists.data.status||'').toLowerCase()==='closed')throw new Error('Chat thread is closed and must be reopened before replying')
   }
   const m=await admin.from('customer_chat_messages').insert({thread_id:id,sender_user_id:staff.id,sender_type:'staff',body:bodyText,attachments:Array.isArray(data.attachments)?data.attachments:[]}).select('*').single()
   if(m.error)throw m.error
