@@ -17,6 +17,8 @@ const keepFiles = new Set(['package.json']);
 function shouldSkipFile(name){
   if (name === 'package-lock.json' || name === 'pnpm-lock.yaml' || name === 'yarn.lock' || name === 'bun.lockb') return true;
   if (name === '.env' || name.startsWith('.env.')) return true;
+  // Local secret-scan output (scripts/secret-scan.sh) can quote real findings.
+  if (name === 'trufflehog-results.json') return true;
   if (name === 'robots.txt') return false;
   return !keepFiles.has(name) && skippedSuffixes.some(s => name.endsWith(s));
 }
@@ -26,6 +28,9 @@ function copyEntry(relativePath){
   const target=path.join(out,relativePath);
   const stat=fs.lstatSync(source);
   const name=path.basename(relativePath);
+  // Dotfiles and dot-directories (.gitignore, .secrets.baseline, local virtualenvs
+  // such as .venv-secret-scan) are repository tooling, never public site content.
+  if(name.startsWith('.') && name !== '.well-known') return;
   if(stat.isDirectory()){
     if(skippedDirectories.has(name)) return;
     fs.mkdirSync(target,{recursive:true});
@@ -40,7 +45,10 @@ function copyEntry(relativePath){
 fs.rmSync(out,{recursive:true,force:true});
 fs.mkdirSync(out,{recursive:true});
 for(const entry of fs.readdirSync(root)){
-  if(entry==='functions') continue;
+  // functions/ is copied separately below. Build/ is this script's own legacy
+  // output (written at the end); copying it back in would nest every previous
+  // bundle inside the next one and publish it.
+  if(entry==='functions' || entry==='Build') continue;
   if(!skippedDirectories.has(entry)) copyEntry(entry);
 }
 
