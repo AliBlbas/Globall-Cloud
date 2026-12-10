@@ -11,7 +11,6 @@ type Payload = {
 
 const ALLOWED_ORIGINS = new Set([
   'https://globall-cloud.pages.dev',
-  'https://globall-cloud.netlify.app',
 ])
 const WINDOW_SECONDS = 10 * 60
 const MAX_PER_WINDOW = 5

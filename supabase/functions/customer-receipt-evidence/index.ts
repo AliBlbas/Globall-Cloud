@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const ORIGINS = new Set(['https://globall-cloud.pages.dev', 'https://globall-cloud.netlify.app'])
+const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const BUCKET = 'warehouse-receipts'
 const SIGNED_URL_TTL = 60 * 60
 

@@ -6,7 +6,6 @@ const SERVER_ID = '1515534446122762420'
 const SITE_URL = 'https://globall-cloud.pages.dev/'
 const ORIGINS = new Set([
   'https://globall-cloud.pages.dev',
-  'https://globall-cloud.netlify.app',
 ])
 
 const cors = (req: Request) => ({

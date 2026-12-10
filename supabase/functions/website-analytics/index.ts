@@ -1,4 +1,4 @@
-const ORIGINS=new Set(['https://globall-cloud.pages.dev','https://globall-cloud.netlify.app'])
+const ORIGINS=new Set(['https://globall-cloud.pages.dev'])
 const cors=(req:Request)=>{const origin=req.headers.get('origin')||'';return{'Access-Control-Allow-Origin':ORIGINS.has(origin)?origin:'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'content-type,x-client-info','Access-Control-Allow-Methods':'GET,OPTIONS','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff'}}
 const json=(req:Request,body:Record<string,unknown>,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8',...cors(req)}})
 const text=(value:unknown,max=160)=>String(value??'').trim().slice(0,max)

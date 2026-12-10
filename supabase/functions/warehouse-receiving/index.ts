@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-const ALLOWED_ORIGINS=new Set(['https://globall-cloud.pages.dev','https://globall-cloud.netlify.app'])
+const ALLOWED_ORIGINS=new Set(['https://globall-cloud.pages.dev'])
 const ALLOWED_ROLES=new Set(['admin','super_admin','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','delivery'])
 const BUCKET='warehouse-receipts'
 const MSDS_BUCKET='customer-msds-documents'

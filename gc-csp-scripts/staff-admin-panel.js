@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const ORIGINS = new Set(['https://globall-cloud.pages.dev','https://globall-cloud.netlify.app']);
+  const ORIGINS = new Set(['https://globall-cloud.pages.dev']);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
   const css = `
     #gcStaffAdminLauncher{position:fixed;right:18px;bottom:18px;z-index:99999;border:1px solid rgba(111,224,255,.45);background:linear-gradient(135deg,#08233c,#0a5f73);color:#fff;border-radius:14px;padding:12px 16px;font-weight:800;cursor:pointer;box-shadow:0 12px 36px rgba(0,0,0,.28)}

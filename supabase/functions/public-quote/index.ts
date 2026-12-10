@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev', 'https://globall-cloud.netlify.app'])
+const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const ALLOWED_ROUTE_ORIGINS = new Set(['guangzhou', 'shenzhen', 'dubai', 'sharjah', 'china', 'uae', 'usa'])
 const ALLOWED_ROUTE_DESTINATIONS = new Set(['erbil', 'sulaymaniyah', 'duhok', 'baghdad', 'basra', 'kirkuk', 'mosul', 'hawler', 'slimani', 'bakhdad', 'kerkuk'])
 const WINDOW_SECONDS = 10 * 60

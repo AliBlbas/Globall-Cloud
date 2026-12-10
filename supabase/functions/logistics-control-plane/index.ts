@@ -12,7 +12,6 @@ type Staff = {
 
 const ORIGINS = new Set([
   'https://globall-cloud.pages.dev',
-  'https://globall-cloud.netlify.app',
 ])
 
 const cors = (req: Request) => {
