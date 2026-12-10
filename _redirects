@@ -1,76 +1,48 @@
-# Public tracking uses the dedicated read-only tracker; keep query-string GC links intact.
-# Legacy authentication URLs intentionally converge on the single customer entry.
-/login /#auth 302
-/login/ /#auth 302
-/login.html /#auth 302
-/register /#auth 302
-/register/ /#auth 302
-/register.html /#auth 302
-/dashboard /#auth 302
-/dashboard/ /#auth 302
-/dashboard.html /#auth 302
-/customer-portal.html /#auth 302
-/customer-portal /#auth 302
-/customer-portal/ /#auth 302
-/portal /#auth 302
-/portal/ /#auth 302
-/staff /staff-os-v5.html 200
-/staff/ /staff-os-v5.html 200
-# Send status aliases directly to the canonical static page rather than relying on client-side redirect code.
-/staff-os-compat.js /staff-os-compat-v2.js 200
+# Globall Cloud has two surfaces:
+#   /        Customer Portal (sign-in, guest tracking by tracking ID, workspace)
+#   /staff   Staff Console (served by functions/_middleware.js from staff-os-v5.html)
+# Every retired page sends visitors to the surface that replaced it.
 
-/customer-access /#auth 302
-/customer-access/ /#auth 302
-/customer-access.html /#auth 302
+# Staff aliases (the middleware serves these first; kept here as a fallback).
+/staff /staff-os-v5 200
+/staff/ /staff-os-v5 200
 
-# All Staff aliases use the canonical V5 login and shell.
-# /staff-os-v5 is served by Pages clean-URL resolution; do not map it back to .html.
-/staff-portal /staff-os-v5.html 200
-/staff-portal/ /staff-os-v5.html 200
-/staff-portal.html /staff-os-v5.html 200
+# /track and /tracking are redirected by functions/_middleware.js so the query
+# string (?id=GC-2026-xxxxxxxx) is always carried to the portal's tracking tab.
 
-# Public tracking is intentionally anonymous and uses the read-only tracker.
-# Every alias serves the directory index directly; none redirects back to another
-# tracking alias, which prevents Cloudflare/Pages extension normalization loops.
-/track /track/index.html 200
-/track/ /track/index.html 200
-/tracking /track/index.html 200
-/tracking/ /track/index.html 200
-/tracking-integration /track/index.html 200
+# Retired customer and marketing pages.
+/login* / 301
+/register* / 301
+/dashboard* / 301
+/portal* / 301
+/customer-portal* / 301
+/customer-access* / 301
+/quote* / 301
+/request* / 301
+/about* / 301
+/services* / 301
+/contact* / 301
+/careers* / 301
+/shop* / 301
+/payment-checkout* / 301
+/growth-voice* / 301
+/status* / 301
+/system-status* / 301
+/elite-hub* / 301
+/design-library* / 301
 
-# Retired standalone UI surfaces: Customer Portal and Staff Console are the only public workspaces.
-/quote /#auth 302
-/quote/ /#auth 302
-/request /#auth 302
-/request/ /#auth 302
-/about /#auth 302
-/about/ /#auth 302
-/services /#auth 302
-/services/ /#auth 302
-/contact /#auth 302
-/contact/ /#auth 302
-/growth-voice /growth-voice/ 301
-/growth-voice.html /growth-voice/ 301
-/control-tower /staff 302
-/control-tower/ /staff 302
-/control-plane /staff 302
-/control-plane/ /staff 302
-/operations/* /staff 302
-/command-center* /staff 302
-/management* /staff 302
-/accounts-console* /staff 302
-/admin* /staff 302
-/superadmin* /staff 302
-/super-admin* /staff 302
-/logistics-os* /staff 302
-/warehouse-os* /staff 302
-/driver-* /staff 302
-/shop* /#auth 302
-/payment-checkout* /#auth 302
-/provider-setup* /staff 302
-/careers* /#auth 302
-/traffic-analytics* /staff 302
-# The status page is public and reports live edge/backend readiness.
-/status /system-status.html 302
-/status/ /system-status.html 302
-/status.html /system-status.html 302
+# Retired operations pages.
+/management* /staff 301
+/accounts-console* /staff 301
+/admin* /staff 301
+/superadmin* /staff 301
+/super-admin* /staff 301
+/control-tower* /staff 301
+/control-plane* /staff 301
+/command-center* /staff 301
+/operations* /staff 301
+/logistics-os* /staff 301
+/warehouse-os* /staff 301
+/driver-* /staff 301
+/provider-setup* /staff 301
+/traffic-analytics* /staff 301

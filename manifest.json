@@ -1,16 +1,17 @@
 {
-  "name": "Globall Cloud — China · UAE · Iraq Logistics",
+  "name": "Globall Cloud — پۆرتاڵی کڕیار",
   "short_name": "Globall Cloud",
-  "description": "گەیاندنی بار بە متمانەوە لە چین و ئیمارات بۆ هەموو شارەکانی عێراق. شوێنکەوتنی ڕاستەوخۆ، نرخی ڕکابەرانە.",
+  "description": "بەدواداچوونی بار، پسوولەی کۆگا، دارایی و پەیوەندی ڕاستەوخۆ لەگەڵ ستافی Globall Cloud.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
   "background_color": "#061428",
   "theme_color": "#061428",
   "lang": "ckb",
   "dir": "rtl",
   "icons": [
-    { "src": "logo-icon-original.png", "sizes": "256x256", "type": "image/png", "purpose": "any maskable" }
+    { "src": "/logo-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/logo-icon-original.png", "sizes": "256x256", "type": "image/png", "purpose": "any" }
   ]
 }

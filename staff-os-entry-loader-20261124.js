@@ -9,15 +9,9 @@
   const root = document.getElementById('app');
   if (!root) return;
 
-  // Pin browser loading to the SDK's explicit UMD bundle. Keep a second CDN and
-  // the documented package-root URL as fallbacks for restrictive mobile browsers.
-  const SDK_SOURCES = [
-    // Same-origin first: mobile browsers no longer depend on reaching a third-party CDN.
-    '/vendor/supabase.js?v=20261203-staff-local-sdk-1',
-    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js',
-    'https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js',
-    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0'
-  ];
+  // The SDK is vendored and served from this origin (see /vendor/README.md);
+  // the Content-Security-Policy only allows same-origin scripts.
+  const SDK_SOURCES = ['/vendor/supabase-2.120.0.js'];
   const CONTROLLER = '/staff-os-v5-20261017.js?v=20261205-tab-watchdog-2';
   const hasSdk = () => Boolean(window.supabase && typeof window.supabase.createClient === 'function');
   const hasSurface = () => Boolean(root.querySelector('.gc-shell, .login, .login-card'));
@@ -48,7 +42,7 @@
       if (message) { const step = root.querySelector('.gc-entry-step'); if (step) step.textContent = String(message).slice(0, 160); }
       return;
     }
-    root.innerHTML = '<main class="gc-entry-state" dir="rtl"><section class="gc-entry-card"><div class="gc-entry-mark">GC</div><div class="gc-entry-eyebrow">STAFF OS · RECOVERY</div><h1>کۆنسۆڵی ستاف نەیتوانی باربکرێت</h1><p>پەیوەندیی چوونەژوورەوە یان فایلێکی سەرەکی وەڵامی نەدا. دەتوانیت دووبارە هەوڵ بدەیتەوە.</p><p class="gc-entry-detail" role="alert"></p><div class="gc-entry-actions"><button type="button" id="gcStaffEntryRetry">دووبارە هەوڵدانەوە</button><a href="/management.html">کردنەوەی Staff Gateway</a></div></section></main>';
+    root.innerHTML = '<main class="gc-entry-state" dir="rtl"><section class="gc-entry-card"><div class="gc-entry-mark">GC</div><div class="gc-entry-eyebrow">STAFF OS · RECOVERY</div><h1>کۆنسۆڵی ستاف نەیتوانی باربکرێت</h1><p>پەیوەندیی چوونەژوورەوە یان فایلێکی سەرەکی وەڵامی نەدا. دەتوانیت دووبارە هەوڵ بدەیتەوە.</p><p class="gc-entry-detail" role="alert"></p><div class="gc-entry-actions"><button type="button" id="gcStaffEntryRetry">دووبارە هەوڵدانەوە</button><a href="/">پۆرتاڵی کڕیار</a></div></section></main>';
     const detail = root.querySelector('.gc-entry-detail');
     if (detail) detail.textContent = String(message || 'هەڵەیەک لە بارکردنی سیستەمی ستاف ڕوویدا.').slice(0, 260);
     root.querySelector('#gcStaffEntryRetry')?.addEventListener('click', () => {
