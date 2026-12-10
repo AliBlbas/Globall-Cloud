@@ -45,7 +45,7 @@
     '/gc-staff-preferences-20261003.js?v=4',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
-    '/gc-staff-invoice-system-20261116.js?v=6',
+    '/gc-staff-invoice-system-20261116.js?v=8',
     '/gc-staff-tracking-intake.js?v=20261127-3'
   ];
 
