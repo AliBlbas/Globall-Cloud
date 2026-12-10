@@ -29,8 +29,8 @@ async function load(name) {
   return handler
 }
 const staff = (role, branch='all') => ({ id: role, full_name: role, role, branch, is_active: true, email: role+'@x.test' })
-fixtures.staff = ['super_admin','admin','accountant','finance','operations','warehouse','delivery','driver'].map(r => staff(r)).concat([{...staff('warehouse'), id:'wh-erbil', branch:'erbil'}])
-fixtures.shipments = [{id:1,branch:'erbil',total_amount:100,paid_amount:50,tracking_id:'A',route:'r'},{id:2,branch:'dubai',total_amount:200,paid_amount:0,tracking_id:'B'},{id:3,branch:null,total_amount:5,paid_amount:5,tracking_id:'C'}]
+fixtures.staff = ['super_admin','admin','accountant','finance','operations','warehouse','warehouse_uae','warehouse_erbil','delivery','driver'].map(r => staff(r)).concat([{...staff('warehouse'), id:'wh-erbil', branch:'erbil'}, {...staff('warehouse_erbil'), id:'wh-erbil-unset', branch:null}, {...staff('operations'), id:'ops-dubai', branch:'dubai'}])
+fixtures.shipments = [{id:1,branch:'erbil',total_amount:100,paid_amount:50,tracking_id:'A',route:'r'},{id:2,branch:'dubai',total_amount:200,paid_amount:0,tracking_id:'B',assigned_staff_id:'delivery'},{id:3,branch:null,total_amount:5,paid_amount:5,tracking_id:'C'}]
 fixtures.finance_transactions = [{id:1}]; fixtures.shipment_invoices=[]; fixtures.company_cost_entries=[]; fixtures.customer_directory=[]
 fixtures.customer_chat_threads=[{id:'t1',last_message_at:'x'}]; fixtures.quote_requests=[]; fixtures.customer_chat_messages=[]
 fixtures.pricing_rates=[{id:1}]; fixtures.exchange_rates=[]; fixtures.pricing_rules=[]
@@ -56,7 +56,11 @@ for (const [role, kind, want] of [
 let r = await call(h,'finance','staff-command-v5?kind=shipments'); ok('finance sees money', r.body.items.length===3 && r.body.items.every(x=>'total_amount' in x))
 r = await call(h,'driver','staff-command-v5?kind=shipments'); ok('driver no money', r.body.items.every(x=>!('total_amount' in x)&&!('paid_amount' in x)), JSON.stringify(r.body))
 ok('driver (branch all) sees all 3', r.body.items.length===3)
-r = await call(h,'wh-erbil','staff-command-v5?kind=shipments'); ok('erbil warehouse branch-scoped (erbil + null)', r.body.items.map(x=>x.id).sort().join()==='1,3', JSON.stringify(r.body))
+r = await call(h,'wh-erbil','staff-command-v5?kind=shipments'); ok('branch-limited staff see only their branch (no branchless rows)', r.body.items.map(x=>x.id).join()==='1', JSON.stringify(r.body))
+r = await call(h,'warehouse_uae','staff-command-v5?kind=shipments'); ok('warehouse_uae with branch "all" is still limited to dubai', r.body.items.map(x=>x.id).join()==='2', JSON.stringify(r.body))
+r = await call(h,'wh-erbil-unset','staff-command-v5?kind=shipments'); ok('warehouse_erbil with no branch is still limited to erbil', r.body.items.map(x=>x.id).join()==='1', JSON.stringify(r.body))
+r = await call(h,'ops-dubai','staff-command-v5?kind=shipments'); ok('operations with a branch is limited to it', r.body.items.map(x=>x.id).join()==='2', JSON.stringify(r.body))
+r = await call(h,'accountant','staff-command-v5?kind=shipments'); ok('accountant is not branch-limited', r.body.items.length===3)
 r = await call(h,'super_admin','staff-command-v5?kind=shipments'); ok('super_admin sees money+all', r.body.items.length===3 && 'total_amount' in r.body.items[0])
 r = await call(h,'warehouse','staff-command-v5',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'customer_chat_send',data:{thread_id:'t1',body:'hi'}})}); ok('warehouse chat send blocked', r.status===403, JSON.stringify(r))
 r = await call(h,'driver','staff-command-v5',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'finance_payment',data:{}})}); ok('driver payment blocked', r.status===403)
@@ -70,9 +74,22 @@ r = await call(h,'operations','staff-command-v5?kind=inbox'); ok('inbox ok after
 // regressions found in review: payment status, profile body, inbox ordering
 const jsonPost = (h, role, body) => call(h, role, 'staff-command-v5', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify(body) })
 fixtures.__rpc = []
-r = await jsonPost(h, 'finance', { action:'finance_payment', data:{ invoice_id:'inv1', amount:10 } })
+r = await jsonPost(h, 'accountant', { action:'finance_payment', data:{ invoice_id:'inv1', amount:10, idempotency_key:'form-abc-123' } })
 ok('manual payment is accepted', r.status===200, JSON.stringify(r))
 ok('manual payment uses an RPC-supported status', fixtures.__rpc.at(-1)?.name==='record_payment_transaction' && fixtures.__rpc.at(-1).args.p_status==='succeeded' && fixtures.__rpc.at(-1).args.p_provider==='manual', JSON.stringify(fixtures.__rpc))
+
+// payment retries and roles (record_payment_transaction only accepts admin/super_admin/accountant)
+const pay = (role, data) => jsonPost(h, role, { action:'finance_payment', data })
+fixtures.__rpc = []
+r = await pay('accountant', { invoice_id:'inv1', amount:10 }); ok('payment without idempotency_key is rejected (400)', r.status===400 && fixtures.__rpc.length===0, JSON.stringify(r))
+r = await pay('accountant', { invoice_id:'inv1', amount:10, idempotency_key:'short' }); ok('payment with a too-short idempotency_key is rejected', r.status===400 && fixtures.__rpc.length===0, JSON.stringify(r))
+r = await pay('finance', { invoice_id:'inv1', amount:10, idempotency_key:'form-abc-123' }); ok('finance role gets a clear 403 (the RPC would reject it)', r.status===403 && fixtures.__rpc.length===0, JSON.stringify(r))
+for (const role of ['admin','super_admin']) { r = await pay(role, { invoice_id:'inv1', amount:10, idempotency_key:'form-abc-123' }); ok(`${role} can record a payment`, r.status===200, JSON.stringify(r)) }
+fixtures.__rpc = []
+await pay('accountant', { invoice_id:'inv1', amount:10, idempotency_key:'form-abc-123' }); await pay('accountant', { invoice_id:'inv1', amount:10, idempotency_key:'form-abc-123' })
+ok('a retry sends the same idempotency key to the RPC', fixtures.__rpc.length===2 && fixtures.__rpc[0].args.p_idempotency_key===fixtures.__rpc[1].args.p_idempotency_key, JSON.stringify(fixtures.__rpc))
+await pay('accountant', { invoice_id:'inv2', amount:10, idempotency_key:'form-abc-123' })
+ok('the same client key on another invoice is a different payment', fixtures.__rpc[2].args.p_idempotency_key!==fixtures.__rpc[0].args.p_idempotency_key, JSON.stringify(fixtures.__rpc))
 fixtures.staff_profiles = [{ id:1 }]; fixtures.__writes = []
 r = await jsonPost(h, 'warehouse', { action:'profile_update', data:{ job_title:'Packer', locale:'ar' } })
 { const w = fixtures.__writes.find(x=>x.table==='staff_profiles'&&x.op==='upsert')?.v
@@ -86,9 +103,47 @@ r = await call(h,'operations','staff-command-v5?kind=inbox')
 ok('inbox lists oldest->newest with the newest as last_message', r.body.threads[0].messages.map(m=>m.id).join()==='m1,m2' && r.body.threads[0].last_message.id==='m2', JSON.stringify(r.body.threads?.[0]))
 fixtures.customer_chat_messages = []
 
+// customer balances cover every shipment, not the first 5000
+{ const saved = fixtures.shipments, savedDir = fixtures.customer_directory
+  fixtures.customer_directory = [{ id:'c1', gc_code:'GC-1', name:'Ali', created_at:'1' }]
+  fixtures.shipments = Array.from({ length:6200 }, (_, i) => ({ id:'s'+i, directory_customer_id:'c1', total_amount:1, paid_amount:0, created_at:'2026-01-01' })).concat([{ id:'other', directory_customer_id:'c9', total_amount:50, paid_amount:0 }, { id:'none', directory_customer_id:null, total_amount:70, paid_amount:0 }])
+  r = await call(h,'accountant','staff-command-v5?kind=customers')
+  ok('customer outstanding_amount counts all 6200 shipments', r.status===200 && r.body.items[0].outstanding_amount===6200 && r.body.items[0].shipment_count===6200, JSON.stringify(r.body?.items?.[0]))
+  fixtures.shipments = saved; fixtures.customer_directory = savedDir }
+
+// debtors resolve through the shipment when the invoice has no Auth user
+{ const saved = { s:fixtures.shipments, d:fixtures.customer_directory, i:fixtures.shipment_invoices }
+  const SH1 = '11111111-1111-4111-8111-111111111111', SH2 = '22222222-2222-4222-8222-222222222222'
+  fixtures.customer_directory = [{ id:'c1', gc_code:'GC-1', code:'GC-1', name:'Ali', auth_user_id:null }]
+  fixtures.shipments = [{ id:SH1, directory_customer_id:'c1', customer_gc_code:'GC-1', customer_name:'Ali' }, { id:SH2, directory_customer_id:null, customer_gc_code:'GC-77', customer_name:'Walk-in' }]
+  fixtures.shipment_invoices = [{ id:'i1', invoice_number:'INV-1', shipment_id:SH1, customer_user_id:null, total:100, paid_total:10, currency:'USD', created_at:'2' }, { id:'i2', invoice_number:'INV-2', shipment_id:SH2, customer_user_id:null, total:40, paid_total:0, currency:'USD', created_at:'1' }, { id:'i3', invoice_number:'INV-3', shipment_id:SH1, customer_user_id:null, total:5, paid_total:5, currency:'USD', created_at:'0' }]
+  r = await call(h,'accountant','staff-command-v5?kind=finance')
+  const debts = r.body?.customer_debts ?? []
+  ok('debt via shipment.directory_customer_id shows the GC code and name', debts.find(d=>d.invoice_id==='i1')?.gc_code==='GC-1' && debts.find(d=>d.invoice_id==='i1')?.customer_name==='Ali', JSON.stringify(debts))
+  ok('debt falls back to the shipment customer fields', debts.find(d=>d.invoice_id==='i2')?.gc_code==='GC-77' && debts.find(d=>d.invoice_id==='i2')?.customer_name==='Walk-in', JSON.stringify(debts))
+  ok('paid invoices are not listed as debts', debts.length===2, JSON.stringify(debts))
+  fixtures.shipments = saved.s; fixtures.customer_directory = saved.d; fixtures.shipment_invoices = saved.i }
+
+// chat threads need an owner
+{ const savedDir = fixtures.customer_directory, savedMsg = fixtures.customer_chat_messages
+  fixtures.customer_chat_messages = [{ id:'m9', thread_id:'t1', created_at:'3' }]
+  const send = (role, data) => jsonPost(h, role, { action:'customer_chat_send', data })
+  fixtures.__writes = []
+  r = await send('operations', { body:'hello' }); ok('new chat thread without a customer is rejected (400)', r.status===400 && !fixtures.__writes.some(w=>w.table==='customer_chat_threads'), JSON.stringify(r))
+  r = await send('operations', { body:'hello', customer_user_id:'not-a-uuid' }); ok('new chat thread with a malformed customer id is rejected', r.status===400, JSON.stringify(r))
+  fixtures.customer_directory = []
+  r = await send('operations', { body:'hello', gc_code:'GC-1001' }); ok('unknown GC code cannot open a thread', r.status===400 && !fixtures.__writes.some(w=>w.table==='customer_chat_threads'), JSON.stringify(r))
+  fixtures.customer_directory = [{ id:'c1', gc_code:'GC-1001', code:'GC-1001', auth_user_id:'33333333-3333-4333-8333-333333333333' }]
+  r = await send('operations', { body:'hello', gc_code:'GC-1001' }); const t1 = fixtures.__writes.find(w=>w.table==='customer_chat_threads'&&w.op==='insert')?.v
+  ok('GC code resolves the customer account that owns the thread', r.status===200 && t1?.customer_user_id==='33333333-3333-4333-8333-333333333333', JSON.stringify([r,t1]))
+  fixtures.__writes = []
+  r = await send('operations', { body:'hello', customer_user_id:'44444444-4444-4444-8444-444444444444' }); const t2 = fixtures.__writes.find(w=>w.table==='customer_chat_threads'&&w.op==='insert')?.v
+  ok('explicit customer_user_id owns the thread', r.status===200 && t2?.customer_user_id==='44444444-4444-4444-8444-444444444444', JSON.stringify([r,t2]))
+  fixtures.customer_directory = savedDir; fixtures.customer_chat_messages = savedMsg }
+
 // ---- global-cloud-operations
 h = await load('global-cloud-operations')
-fixtures.customer_directory=[{id:'c1',code:'GC-1',gc_code:'GC-1',name:'Ali',total_spend:999,is_active:true}]
+fixtures.customer_directory=[{id:'c1',code:'GC-1001',gc_code:'GC-1001',name:'Ali',total_spend:999,is_active:true}]
 for (const [role, path, want] of [
   ['warehouse','global-cloud-operations/debtors',403],['operations','global-cloud-operations/customer-balance?customer=GC-1',403],['admin','global-cloud-operations/debtors',200],['accountant','global-cloud-operations/customers',403],['driver','global-cloud-operations/health',200],['finance','global-cloud-operations/health',403],
 ]) { r = await call(h, role, path); ok(`ops ${role} ${path} -> ${want}`, r.status===want, JSON.stringify(r)) }
@@ -100,18 +155,40 @@ r = await call(h,'admin','global-cloud-operations/summary?date=2026-12-10'); ok(
 { const res = await h(new Request('https://x.test/functions/v1/global-cloud-operations/health',{headers:{origin:'https://globall-cloud.netlify.app',Authorization:'Bearer x'}})); ok('ops: netlify origin rejected', res.status===403) }
 
 // branch scope and creation role on the operations endpoint
-fixtures.__ors = []
+const branchEq = (table) => fixtures.__eqs.filter(e=>e.table===table&&e.col==='branch').map(e=>e.val).join()
+fixtures.__eqs = []
 r = await call(h,'wh-erbil','global-cloud-operations/shipments'); ok('ops warehouse(erbil) shipment search ok', r.status===200)
-ok('ops shipment search is branch-scoped for erbil warehouse', fixtures.__ors.some(o=>o.table==='shipments'&&o.expr==='branch.is.null,branch.eq.erbil'), JSON.stringify(fixtures.__ors))
-fixtures.__ors = []
+ok('ops shipment search is branch-scoped for erbil warehouse', branchEq('shipments')==='erbil', JSON.stringify(fixtures.__eqs))
+fixtures.__eqs = []
 r = await call(h,'wh-erbil','global-cloud-operations/shipment?shipment_id=B'); ok('ops warehouse(erbil) shipment lookup ok', r.status===200)
-ok('ops single shipment lookup is branch-scoped', fixtures.__ors.some(o=>o.table==='shipments'&&o.expr==='branch.is.null,branch.eq.erbil'), JSON.stringify(fixtures.__ors))
-fixtures.__ors = []
+ok('ops single shipment lookup is branch-scoped', branchEq('shipments')==='erbil', JSON.stringify(fixtures.__eqs))
+fixtures.__eqs = []
+r = await call(h,'warehouse_uae','global-cloud-operations/shipments'); ok('ops warehouse_uae (branch "all") search ok', r.status===200)
+ok('ops warehouse_uae is limited to dubai even though its staff row says "all"', branchEq('shipments')==='dubai', JSON.stringify(fixtures.__eqs))
+fixtures.__eqs = []
 r = await call(h,'admin','global-cloud-operations/shipments'); ok('ops admin search ok', r.status===200)
-ok('ops admin search is not branch-scoped', !fixtures.__ors.some(o=>o.table==='shipments'&&o.expr.startsWith('branch.')), JSON.stringify(fixtures.__ors))
+ok('ops admin search is not branch-scoped', branchEq('shipments')==='', JSON.stringify(fixtures.__eqs))
+
+// customer lookups follow the same branch limit
+{ const saved = { d:fixtures.customer_directory, s:fixtures.shipments }
+  fixtures.customer_directory = [{ id:'c1', code:'GC-1001', gc_code:'GC-1001', name:'Ali', phone:'070', city:'Erbil', total_spend:9, is_active:true }, { id:'c2', code:'GC-2002', gc_code:'GC-2002', name:'Zed', phone:'071', city:'Dubai', total_spend:5, is_active:true }]
+  fixtures.shipments = [{ id:'a', branch:'erbil', directory_customer_id:'c1' }, { id:'b', branch:'dubai', directory_customer_id:'c2' }, { id:'c', branch:null, directory_customer_id:'c2' }]
+  r = await call(h,'wh-erbil','global-cloud-operations/customers'); ok('ops customer list for a branch user only has customers with shipments in that branch', r.status===200 && r.body.data.map(c=>c.id).join()==='c1', JSON.stringify(r.body))
+  r = await call(h,'warehouse_uae','global-cloud-operations/customers'); ok('ops customer list for warehouse_uae is limited to dubai customers', r.status===200 && r.body.data.map(c=>c.id).join()==='c2', JSON.stringify(r.body))
+  r = await call(h,'admin','global-cloud-operations/customers'); ok('ops customer list for admin has everyone', r.status===200 && r.body.data.length===2, JSON.stringify(r.body))
+  r = await call(h,'operations','global-cloud-operations/customers'); ok('ops customer list for unlimited operations has everyone', r.status===200 && r.body.data.length===2, JSON.stringify(r.body))
+  r = await call(h,'wh-erbil','global-cloud-operations/customers?customer=GC-2002'); ok('ops customer lookup of another branch customer looks like "not found"', r.status===404, JSON.stringify(r))
+  r = await call(h,'wh-erbil','global-cloud-operations/customers?customer=GC-1001'); ok('ops customer lookup inside the branch works', r.status===200 && r.body.data[0].id==='c1', JSON.stringify(r))
+  fixtures.customer_directory = saved.d; fixtures.shipments = saved.s }
+
 const create = (role) => call(h, role, 'global-cloud-operations/create-shipment', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ tracking_id:'TRK-NEW-1', gc_code:'GC-1001' }) })
 for (const role of ['driver','delivery']) { r = await create(role); ok(`ops ${role} cannot create shipments`, r.status===403, JSON.stringify(r)) }
 for (const role of ['operations','warehouse','admin']) { r = await create(role); ok(`ops ${role} can create shipments`, r.status===201, JSON.stringify(r)) }
+// a shipment created by a branch-limited user carries that branch so the creator can find it again
+const created = (role) => { fixtures.__writes = []; return create(role).then(() => fixtures.__writes.find(w=>w.table==='shipments'&&w.op==='insert')?.v) }
+{ const v = await created('warehouse_uae'); ok('create-shipment by warehouse_uae stores branch dubai', v?.branch==='dubai', JSON.stringify(v)) }
+{ const v = await created('wh-erbil'); ok('create-shipment by a branch-limited user stores that branch', v?.branch==='erbil', JSON.stringify(v)) }
+{ const v = await created('admin'); ok('create-shipment by admin leaves the branch unset', v && !('branch' in v), JSON.stringify(v)) }
 
 // ---- staff-shipment-editor
 h = await load('staff-shipment-editor')
@@ -119,6 +196,12 @@ const post = (role,data)=>call(h,role,'staff-shipment-editor',{method:'POST',hea
 r = await post('driver',{id:'1'}); ok('editor driver 403', r.status===403)
 r = await post('finance',{id:'1'}); ok('editor finance 403', r.status===403)
 r = await post('wh-erbil',{id:'2'}); ok('editor branch scope 403 (dubai shipment)', r.status===403, JSON.stringify(r))
+r = await post('wh-erbil-unset',{id:'2'}); ok('editor: warehouse_erbil with no branch still cannot edit a dubai shipment', r.status===403, JSON.stringify(r))
+r = await post('warehouse_uae',{id:'1'}); ok('editor: warehouse_uae ("all") cannot edit an erbil shipment', r.status===403, JSON.stringify(r))
+r = await post('warehouse_uae',{id:'3'}); ok('editor: branch-limited staff cannot edit a shipment without a branch', r.status===403, JSON.stringify(r))
+r = await post('warehouse_uae',{id:'2',notes:'ok'}); ok('editor: warehouse_uae can edit a dubai shipment', r.status===200, JSON.stringify(r))
+r = await post('delivery',{id:'1'}); ok('editor: delivery cannot edit a shipment that is not assigned to them', r.status===403, JSON.stringify(r))
+r = await post('delivery',{id:'2',notes:'left at gate'}); ok('editor: delivery can edit their assigned shipment', r.status===200, JSON.stringify(r))
 r = await post('operations',{id:'1',weight_kg:'abc'}); ok('editor invalid numeric -> 400', r.status===400, JSON.stringify(r))
 r = await post('operations',{id:'1',eta:'not-a-date'}); ok('editor invalid ETA -> 400', r.status===400, JSON.stringify(r))
 Object.assign(fixtures.shipments[0], { current_location_label:'Erbil hub', service_level:'express', incoterm:'DAP', cargo_description:'boxes', notes:'old note', eta:'2026-12-20T00:00:00.000Z' })

@@ -11,7 +11,9 @@
  *   WRITE_ROLES    pricing and FX writes
  * Field roles (driver, delivery, warehouse*) never receive customer chats,
  * pricing rules or shipment money fields. Branch-limited staff only see
- * shipments of their own branch.
+ * shipments of their own branch (rows without a branch are admin-only), using
+ * the same rule as operations-v4: the three warehouse_* roles have a fixed
+ * branch whatever the staff row says.
  */
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -20,7 +22,11 @@ const ROLES = new Set(['super_admin','admin','accountant','finance','warehouse',
 const OFFICE_ROLES = new Set(['super_admin','admin','accountant','finance','operations'])
 const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance'])
 const WRITE_ROLES = new Set(['super_admin','admin','accountant'])
-const ALL_BRANCH_ROLES = new Set(['super_admin','admin'])
+// record_payment_transaction only accepts these actors; checking the same set here gives a clear 403 instead of a masked 500.
+const PAYMENT_ROLES = new Set(['super_admin','admin','accountant'])
+const NO_BRANCH_LIMIT = new Set(['super_admin','admin','accountant','finance'])
+const FIXED_BRANCH: Record<string,string> = { warehouse_china:'china', warehouse_uae:'dubai', warehouse_erbil:'erbil' }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const BUCKET = 'avatars'
 
 const cors = (req: Request) => ({
@@ -35,6 +41,14 @@ const text = (v: unknown) => String(v ?? '').trim()
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : null }
 const cleanGc = (v: unknown) => { const s = text(v).normalize('NFKC').toUpperCase().replace(/[–—−]/g,'-').replace(/\s+/g,''); return /^GC-[A-Z0-9-]{2,30}$/.test(s) ? s : null }
 const requireOffice = (staff: any, what: string) => { if (!OFFICE_ROLES.has(String(staff.role))) throw new Error(`${what} permission required`) }
+// Same rule as operations-v4.staffShipmentBranch: null means "every branch".
+function shipmentBranch(staff: any): string | null {
+  const role = String(staff?.role || '').toLowerCase()
+  if (NO_BRANCH_LIMIT.has(role)) return null
+  if (FIXED_BRANCH[role]) return FIXED_BRANCH[role]
+  const branch = String(staff?.branch || 'all').normalize('NFKC').trim().toLowerCase()
+  return branch && branch !== 'all' ? branch : null
+}
 
 // Our own validation errors are Error instances and are returned as-is.
 // Anything else (database errors, unexpected failures) is logged and masked.
@@ -114,8 +128,23 @@ async function getFinance(admin:any) {
   for (const r of invoices.data ?? []) { const cur=String(r.currency||'USD').toUpperCase(); revenue[cur]=(revenue[cur]||0)+Number(r.total||0); collected[cur]=(collected[cur]||0)+Number(r.paid_total||0); outstanding[cur]=(outstanding[cur]||0)+Math.max(0,Number(r.total||0)-Number(r.paid_total||0)) }
   for (const r of costs.data ?? []) { const cur=String(r.currency||'USD').toUpperCase(); expense[cur]=(expense[cur]||0)+Number(r.amount||0) }
   const profit:Record<string,number>={}; for(const cur of new Set([...Object.keys(revenue),...Object.keys(expense)])) profit[cur]=Math.round(((revenue[cur]||0)-(expense[cur]||0))*100)/100
+  // Shipments created by staff have no Auth user, so an invoice may only reach its customer through the shipment.
+  const byDirectoryId = new Map<string, any>(); for (const c of customers.data ?? []) byDirectoryId.set(String(c.id), c)
+  const owing = (invoices.data ?? []).filter((inv:any) => Number(inv.total||0) - Number(inv.paid_total||0) > 0)
+  const viaShipment = [...new Set(owing.filter((inv:any) => !map.has(String(inv.customer_user_id||''))).map((inv:any) => String(inv.shipment_id||'').trim()).filter((id:string) => UUID.test(id)))]
+  const shipmentById = new Map<string, any>()
+  for (let i = 0; i < viaShipment.length; i += 100) {
+    const r = await admin.from('shipments').select('id,directory_customer_id,customer_gc_code,customer_name').in('id', viaShipment.slice(i, i + 100))
+    if (r.error) throw r.error
+    for (const s of r.data ?? []) shipmentById.set(String(s.id), s)
+  }
   const customerDebt:any[]=[]
-  for (const inv of invoices.data ?? []) { const left=Math.max(0,Number(inv.total||0)-Number(inv.paid_total||0)); if(left<=0) continue; const c=map.get(String(inv.customer_user_id||'')); customerDebt.push({ invoice_id:inv.id, invoice_number:inv.invoice_number, shipment_id:inv.shipment_id, gc_code:c?.gc_code||c?.code||null, customer_name:c?.name||'—', amount:left, currency:inv.currency||'USD', due_at:inv.due_at }) }
+  for (const inv of owing) {
+    const left=Math.max(0,Number(inv.total||0)-Number(inv.paid_total||0))
+    const sh=shipmentById.get(String(inv.shipment_id||'').trim())
+    const c=map.get(String(inv.customer_user_id||'')) ?? byDirectoryId.get(String(sh?.directory_customer_id||''))
+    customerDebt.push({ invoice_id:inv.id, invoice_number:inv.invoice_number, shipment_id:inv.shipment_id, gc_code:c?.gc_code||c?.code||sh?.customer_gc_code||null, customer_name:c?.name||sh?.customer_name||'—', amount:left, currency:inv.currency||'USD', due_at:inv.due_at })
+  }
   return { invoices:(invoices.data??[]).slice(0,1000), costs:(costs.data??[]).slice(0,1000), customer_debts:customerDebt, summary:{ revenue, collected, outstanding, costs:expense, profit } }
 }
 
@@ -123,18 +152,19 @@ async function getCustomers(admin:any) {
   const { data:customers, error } = await admin.from('customer_directory').select('id,code,gc_code,name,phone,phone2,email,city,delivery_location,note,auth_user_id,manager_staff_id,is_active,created_at,updated_at,preferred_language,preferred_contact_channel,customer_status,total_shipments,total_spend,last_shipment_at').order('created_at',{ascending:false}).limit(2000)
   if (error) throw error
   const ids=(customers??[]).map((r:any)=>String(r.id)); const stats=new Map<string,any>()
-  if(ids.length){const {data:shipments}=await admin.from('shipments').select('directory_customer_id,total_amount,paid_amount,created_at').in('directory_customer_id',ids).limit(5000); for(const s of shipments??[]){const k=String(s.directory_customer_id);const cur=stats.get(k)||{shipment_count:0,total:0,paid:0,last:null};cur.shipment_count++;cur.total+=Number(s.total_amount||0);cur.paid+=Number(s.paid_amount||0);if(!cur.last||new Date(s.created_at).getTime()>new Date(cur.last).getTime())cur.last=s.created_at;stats.set(k,cur)}}
+  if(ids.length){const wanted=new Set(ids); const shipments=await allRows((a,z)=>admin.from('shipments').select('id,directory_customer_id,total_amount,paid_amount,created_at').not('directory_customer_id','is',null).order('id').range(a,z)); for(const s of shipments){const k=String(s.directory_customer_id);if(!wanted.has(k))continue;const cur=stats.get(k)||{shipment_count:0,total:0,paid:0,last:null};cur.shipment_count++;cur.total+=Number(s.total_amount||0);cur.paid+=Number(s.paid_amount||0);if(!cur.last||new Date(s.created_at).getTime()>new Date(cur.last).getTime())cur.last=s.created_at;stats.set(k,cur)}}
   return (customers??[]).map((c:any)=>{const s=stats.get(String(c.id))||{};return {...c,code:cleanGc(c.gc_code||c.code)||c.gc_code||c.code||null,gc_code:cleanGc(c.gc_code||c.code)||c.gc_code||c.code||null,shipment_count:Number(c.total_shipments??s.shipment_count??0),total_spend:Number(c.total_spend??s.total??0),outstanding_amount:Math.max(0,Number(s.total??0)-Number(s.paid??0)),last_shipment_at:c.last_shipment_at||s.last||null}})
 }
 
 async function getShipments(admin:any, staff:any) {
-  const { data, error } = await admin.from('shipments').select('id,tracking_id,tracking_number,route,type,status,operational_status,created_at,updated_at,customer_name,customer_phone,customer_user_id,directory_customer_id,customer_gc_code,origin_key,dest_key,branch,batch_code,total_amount,paid_amount,current_step_index,step_dates,eta,items_count,weight_kg,volume_cbm,transport_mode,origin_warehouse,destination_warehouse,cargo_description,carton_count,actual_weight_kg,length_cm,width_cm,height_cm,volumetric_weight_kg,chargeable_weight_kg,current_location_label,current_lat,current_lng,tracking_updated_at,priority,assigned_staff_id,service_level,origin_hub,transit_hub,destination_hub,source,external_reference').order('created_at',{ascending:false}).limit(1000)
+  // The branch filter runs in the query so other branches' rows cannot use up the 1000-row window.
+  const branch = shipmentBranch(staff)
+  let query = admin.from('shipments').select('id,tracking_id,tracking_number,route,type,status,operational_status,created_at,updated_at,customer_name,customer_phone,customer_user_id,directory_customer_id,customer_gc_code,origin_key,dest_key,branch,batch_code,total_amount,paid_amount,current_step_index,step_dates,eta,items_count,weight_kg,volume_cbm,transport_mode,origin_warehouse,destination_warehouse,cargo_description,carton_count,actual_weight_kg,length_cm,width_cm,height_cm,volumetric_weight_kg,chargeable_weight_kg,current_location_label,current_lat,current_lng,tracking_updated_at,priority,assigned_staff_id,service_level,origin_hub,transit_hub,destination_hub,source,external_reference').order('created_at',{ascending:false}).limit(1000)
+  if (branch) query = query.eq('branch', branch)
+  const { data, error } = await query
   if(error) throw error
-  const role = String(staff.role)
-  const seesAllBranches = ALL_BRANCH_ROLES.has(role) || !staff.branch || staff.branch === 'all'
-  const seesMoney = FINANCE_ROLES.has(role)
+  const seesMoney = FINANCE_ROLES.has(String(staff.role))
   return (data ?? [])
-    .filter((r:any) => seesAllBranches || !r.branch || String(r.branch) === String(staff.branch))
     .map((r:any) => { if (seesMoney) return r; const rest = { ...r }; delete rest.total_amount; delete rest.paid_amount; return rest })
 }
 
@@ -190,9 +220,12 @@ async function addCost(admin:any, staff:any, data:any) {
 }
 
 async function recordPayment(admin:any, staff:any, data:any) {
-  if(!FINANCE_ROLES.has(String(staff.role))) throw new Error('Finance permission required')
+  if(!PAYMENT_ROLES.has(String(staff.role))) throw new Error('Finance permission required')
   const invoiceId=text(data.invoice_id);const amount=num(data.amount);if(!invoiceId||amount===null||amount<=0)throw new Error('Invoice and positive amount are required')
-  const idempotency=text(data.idempotency_key)||crypto.randomUUID();
+  // The client creates the key once per payment form and resends it on a retry; a key made here would be new on every attempt.
+  const clientKey=text(data.idempotency_key)
+  if(clientKey.length<8||clientKey.length>120)throw new Error('A stable idempotency_key of 8-120 characters is required so a retry cannot record the payment twice')
+  const idempotency=`v5:${invoiceId}:${clientKey}`;
   const {data:row,error}=await admin.rpc('record_payment_transaction',{p_actor_id:staff.id,p_invoice_id:invoiceId,p_amount:amount,p_transaction_type:'payment',p_status:'succeeded',p_provider:'manual',p_provider_reference:text(data.reference)||null,p_method:text(data.method)||'cash',p_idempotency_key:idempotency,p_metadata:{source:'staff-console-v5',note:text(data.note)||null}});if(error)throw error;return row
 }
 
@@ -213,7 +246,19 @@ async function chatSend(admin:any, staff:any, data:any) {
   if(!bodyText||bodyText.length>4000)throw new Error('Message must be 1-4000 characters')
   let id=threadId
   if(!id){
-    const created=await admin.from('customer_chat_threads').insert({customer_user_id:customerUserId||null,gc_code:cleanGc(data.gc_code),subject:text(data.subject)||'Support',status:'open',priority:text(data.priority)||'normal',assigned_staff_id:staff.id,last_message_at:new Date().toISOString(),updated_at:new Date().toISOString()}).select('id').single()
+    // Customers only read threads where customer_user_id is their own, so a thread needs an owner.
+    let owner=customerUserId
+    if(owner&&!UUID.test(owner))throw new Error('Invalid customer_user_id')
+    if(!owner){
+      const gc=cleanGc(data.gc_code)
+      if(!gc)throw new Error('A customer (customer_user_id or gc_code) is required to open a chat thread')
+      const found=await admin.from('customer_directory').select('auth_user_id').or(`gc_code.eq.${gc},code.eq.${gc}`).limit(2)
+      if(found.error)throw found.error
+      const owners=[...new Set((found.data??[]).map((r:any)=>String(r.auth_user_id||'')).filter(Boolean))]
+      if(owners.length!==1)throw new Error('Customer account not found or ambiguous')
+      owner=owners[0]
+    }
+    const created=await admin.from('customer_chat_threads').insert({customer_user_id:owner,gc_code:cleanGc(data.gc_code),subject:text(data.subject)||'Support',status:'open',priority:text(data.priority)||'normal',assigned_staff_id:staff.id,last_message_at:new Date().toISOString(),updated_at:new Date().toISOString()}).select('id').single()
     if(created.error)throw created.error
     id=created.data.id
   } else {
