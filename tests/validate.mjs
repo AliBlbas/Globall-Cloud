@@ -94,6 +94,9 @@ const configChecks = [
   ['customer-self requires JWT verification', /^\[functions\.customer-self\][\s\S]*?verify_jwt\s*=\s*true/m.test(config)],
   ['public-health remains public', /^\[functions\.public-health\][\s\S]*?verify_jwt\s*=\s*false/m.test(config)],
   ['land-manifests requires JWT verification', /^\[functions\.land-manifests\][\s\S]*?verify_jwt\s*=\s*true/m.test(config)],
+  ['versioned staff APIs and retired stubs require JWT verification', ['global-cloud-operations','staff-command-v5','staff-shipment-editor','rapid-responder','staff-v5-data'].every((fn) => new RegExp(`^\\[functions\\.${fn}\\]\\s*verify_jwt\\s*=\\s*true$`, 'm').test(config) && existsSync(join(ROOT, `supabase/functions/${fn}/index.ts`)))],
+  ['staff-command-v5 gates finance, inbox and pricing by role and masks unexpected errors', (() => { const f = read('supabase/functions/staff-command-v5/index.ts'); return f.includes("requireOffice(a.staff, 'Inbox')") && f.includes("requireOffice(a.staff, 'Pricing')") && f.includes("kind === 'finance') { if (!FINANCE_ROLES.has") && f.includes("error: 'Internal server error'") })()],
+  ['retired staff-v5-data and rapid-responder answer 410', ['staff-v5-data','rapid-responder'].every((fn) => /status:\s*410/.test(read(`supabase/functions/${fn}/index.ts`)))],
   ['notification worker is JWT-disabled but secret-gated', /\[functions\.notification-dispatch\][\s\S]*?verify_jwt\s*=\s*false/m.test(config) && read('supabase/functions/notification-dispatch/index.ts').includes('x-notification-worker-secret')],
   ['account-admin deploy is wired to Product pushes with an explicit safe skip when the GitHub token is absent', read('.github/workflows/supabase-functions-deploy.yml').includes('deploy-account-admin:') && read('.github/workflows/supabase-functions-deploy.yml').includes("github.event_name == 'push'") && read('.github/workflows/supabase-functions-deploy.yml').includes('functions deploy account-admin') && read('.github/workflows/supabase-functions-deploy.yml').includes('available=false') && config.includes('[functions.account-admin]') && config.includes('verify_jwt = true')],
 ]
@@ -259,7 +262,7 @@ if (darkRestored && darkToggle && lightToggle && storageFallback) ok('Dark/light
 else fail('Staff dark/light theme state failed restore, toggle, persistence, or blocked-storage behavior')
 
 console.log('Production contract suites')
-for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs']) {
+for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }
   catch { fail(`${script} failed`) }
 }
