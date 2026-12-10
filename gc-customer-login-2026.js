@@ -23,7 +23,7 @@
         const existing = document.querySelector('script[data-gc-login-supabase]');
         if (existing) { existing.addEventListener('load', resolve, { once:true }); existing.addEventListener('error', reject, { once:true }); return; }
         const script = document.createElement('script');
-        script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+        script.src = '/vendor/supabase.js';
         script.defer = true;
         script.dataset.gcLoginSupabase = '1';
         script.onload = resolve;
