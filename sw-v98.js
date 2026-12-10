@@ -1,6 +1,16 @@
-/* Globall Cloud — compatibility service-worker entrypoint.
- * The public runtime historically referenced sw-v98.js. Keep that URL valid and
- * delegate to the canonical network-first worker so an old/mobile registration
- * can never fail because the script is missing.
+/* Globall Cloud — retired service worker (legacy path /sw-v98.js).
+ * Earlier releases registered /sw.js and /sw-v98.js. The current portal and
+ * staff console do not use a service worker. Browsers re-check this script on
+ * navigation; when they fetch this version it deletes every cache, unregisters
+ * itself and reloads open tabs so nobody stays on a cached old interface.
  */
-importScripts('/sw.js');
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.map((key) => caches.delete(key)));
+    await self.registration.unregister();
+    const clients = await self.clients.matchAll({ type: 'window' });
+    await Promise.all(clients.map((client) => client.navigate(client.url).catch(() => undefined)));
+  })());
+});

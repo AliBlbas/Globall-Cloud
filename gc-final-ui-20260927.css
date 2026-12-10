@@ -350,8 +350,9 @@ body:has(#app) .gc-mobile-staff-dock .dock-icon svg{
   fill:none!important;stroke:currentColor!important;stroke-width:1.8!important;
   stroke-linecap:round!important;stroke-linejoin:round!important;
 }
+/* The Staff OS V5 bottom dock (.gc-staff-mobile-dock) is the canonical mobile
+   navigation and must stay visible; only retired docks are hidden here. */
 body:has(#app) .gc-mobile-dock,
-body:has(#app) .gc-staff-mobile-dock,
 body:has(#app) .staff-mobile-dock,
 body:has(#app) .staff-command-dock,
 body:has(#app) .gc-mobile-menu-toggle{display:none!important}

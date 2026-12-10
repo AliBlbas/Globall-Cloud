@@ -6,8 +6,18 @@ supabase/.temp/
 .DS_Store
 *.log
 coverage/
+# Cloudflare Pages build output (npm run build writes both directories).
+public/
+Build/
+# Local secret-scan tooling (scripts/secret-scan.sh). The reviewed
+# .secrets.baseline is committed; the virtualenv and raw results are not.
+.venv-secret-scan/
+trufflehog-results.json
 # Private operational workbooks and local audit extracts must never enter Git.
 data/private/
 *.xlsx
 *.xlsm
 workbook-audit.json
+
+# Screenshots written by failed e2e runs
+*-failure-*.png

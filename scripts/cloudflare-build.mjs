@@ -1,6 +1,10 @@
-/* Globall Cloud — Cloudflare Pages production build
- * Builds the deployable Pages root into ./public.
- * Keeps Pages Functions at ./public/functions so Cloudflare can execute them.
+/* Globall Cloud — Cloudflare Pages production build.
+ *
+ * Builds ./public from an allowlist: the two surfaces (Customer Portal and Staff
+ * Console), the assets they load, and Pages config. Nothing else in the
+ * repository (docs, reports, tooling output, package files) is ever published.
+ * The build then checks that every local file an HTML, CSS or JS file names is
+ * present in the bundle, so a deleted asset fails the build instead of the site.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,66 +12,84 @@ import path from 'node:path';
 const root = process.cwd();
 const out = path.join(root, 'public');
 
-const skippedDirectories = new Set([
-  '.git','.github','.devcontainer','.vscode','node_modules','dist','public','scripts','supabase','tests','docs'
-]);
-const skippedSuffixes = ['.md','.MD','.txt','.patch','.zip','.sql','.dump','.bak','.log','.pem','.key','.crt','.tf','.tfvars'];
-const keepFiles = new Set(['package.json']);
+// Root files published as-is.
+const ROOT_FILES = [
+  'index.html', '404.html', 'staff-os-v5.html',
+  '_headers', '_redirects', 'robots.txt', 'sitemap.xml',
+  'manifest.json', 'staff-manifest.json',
+  'sw.js', 'sw-v98.js', 'staff-sw.js',
+];
+// Root-level staff runtime assets (stylesheets and scripts) and root images are published by pattern.
+const ROOT_ASSET = /^(?:(?:gc-|staff-|browser-compat|safari-compat|logo-fix)[\w.-]*\.(?:css|js)|[\w.-]+\.(?:png|jpe?g|svg|webp|ico))$/;
+// Directories published whole.
+const DIRECTORIES = ['app', 'vendor', '.well-known'];
+// Never published, even if a pattern above matches.
+const DENY = /(?:^|\/)(?:\.env|.*\.map$|.*\.md$|.*\.txt$|package(?:-lock)?\.json$|trufflehog-results\.json$|.*-failure-.*\.png$)/;
+const DENY_ALLOW = new Set(['robots.txt', 'vendor/fonts/Vazirmatn-OFL.txt']);
 
-function shouldSkipFile(name){
-  if (name === 'package-lock.json' || name === 'pnpm-lock.yaml' || name === 'yarn.lock' || name === 'bun.lockb') return true;
-  if (name === '.env' || name.startsWith('.env.')) return true;
-  if (name === 'robots.txt') return false;
-  return !keepFiles.has(name) && skippedSuffixes.some(s => name.endsWith(s));
-}
-
-function copyEntry(relativePath){
-  const source=path.join(root,relativePath);
-  const target=path.join(out,relativePath);
-  const stat=fs.lstatSync(source);
-  const name=path.basename(relativePath);
-  if(stat.isDirectory()){
-    if(skippedDirectories.has(name)) return;
-    fs.mkdirSync(target,{recursive:true});
-    for(const child of fs.readdirSync(source)) copyEntry(path.join(relativePath,child));
-    return;
+const published = [];
+const copyFile = (relative) => {
+  if (DENY.test(relative) && !DENY_ALLOW.has(relative)) return;
+  const target = path.join(out, relative);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.copyFileSync(path.join(root, relative), target);
+  published.push(relative);
+};
+const copyTree = (relative) => {
+  const source = path.join(root, relative);
+  if (!fs.existsSync(source)) return;
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const child = path.posix.join(relative, entry.name);
+    if (entry.isDirectory()) copyTree(child);
+    else if (entry.isFile()) copyFile(child);
   }
-  if(shouldSkipFile(name)) return;
-  fs.mkdirSync(path.dirname(target),{recursive:true});
-  fs.copyFileSync(source,target);
+};
+
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+
+for (const name of ROOT_FILES) {
+  if (fs.existsSync(path.join(root, name))) copyFile(name);
+}
+for (const name of fs.readdirSync(root)) {
+  if (ROOT_ASSET.test(name) && fs.statSync(path.join(root, name)).isFile()) copyFile(name);
+}
+for (const directory of DIRECTORIES) copyTree(directory);
+
+// Pages Functions must stay at the deploy root.
+fs.cpSync(path.join(root, 'functions'), path.join(out, 'functions'), { recursive: true });
+
+const commit = process.env.CF_PAGES_COMMIT_SHA || process.env.CF_PAGES_GIT_COMMIT_SHA || 'unknown';
+const branch = process.env.CF_PAGES_BRANCH || 'local';
+fs.writeFileSync(path.join(out, 'release.json'), `${JSON.stringify({ service: 'globall-cloud', commit, ref: branch })}\n`, 'utf8');
+
+// Some Pages preview settings still point at `Build`; keep both output names.
+const legacyOut = path.join(root, 'Build');
+fs.rmSync(legacyOut, { recursive: true, force: true });
+fs.cpSync(out, legacyOut, { recursive: true });
+
+const failures = [];
+for (const required of ['index.html', '404.html', 'staff-os-v5.html', '_headers', '_redirects', 'app/portal.js', 'app/portal.css',
+  'vendor/supabase-2.120.0.js', 'functions/_middleware.js', 'functions/api/health.js', 'functions/api/ready.js']) {
+  if (!fs.existsSync(path.join(out, required))) failures.push(`missing required file ${required}`);
 }
 
-fs.rmSync(out,{recursive:true,force:true});
-fs.mkdirSync(out,{recursive:true});
-for(const entry of fs.readdirSync(root)){
-  if(entry==='functions') continue;
-  if(!skippedDirectories.has(entry)) copyEntry(entry);
+// Every same-origin file referenced by a published HTML/CSS/JS file must be published too.
+const REFERENCE = /(?:src|href)\s*=\s*["']([^"'#?]+)|url\(\s*["']?([^"')#?]+)|["'`](\/[\w./-]+\.(?:js|css|png|svg|jpe?g|webp|woff2|json|webmanifest|ico))(?:[?#][^"'`]*)?["'`]/g;
+const exists = (relative) => fs.existsSync(path.join(out, relative)) || fs.existsSync(path.join(out, `${relative}.html`));
+for (const relative of published.filter((file) => /\.(?:html|css|js)$/.test(file) && !file.startsWith('vendor/'))) {
+  const text = fs.readFileSync(path.join(out, relative), 'utf8');
+  for (const match of text.matchAll(REFERENCE)) {
+    const ref = (match[1] || match[2] || match[3] || '').trim();
+    if (!ref || /^(?:[a-z][\w+.-]*:|\/\/|data:)/i.test(ref) || ref.includes('${')) continue;
+    if (!/\.(?:js|css|png|svg|jpe?g|webp|woff2|json|webmanifest|ico)$/i.test(ref)) continue;
+    const resolved = ref.startsWith('/') ? ref.slice(1) : path.posix.normalize(path.posix.join(path.posix.dirname(relative), ref));
+    if (!exists(resolved)) failures.push(`${relative} references /${resolved}, which is not published`);
+  }
 }
 
-// Publish the professional tracking experience at the pretty /track route.
-// The source track.html is retained for compatibility, but the tracking page
-// remains authored once in tracking-integration.html.
-fs.copyFileSync(path.join(root,'tracking-integration.html'),path.join(out,'track.html'));
-
-// Cloudflare Pages Functions must remain at the deploy root.
-const functionsDir=path.join(root,'functions');
-if(fs.existsSync(functionsDir)){
-  fs.cpSync(functionsDir,path.join(out,'functions'),{recursive:true});
+if (failures.length) {
+  console.error(`Cloudflare build failed:\n  ${[...new Set(failures)].join('\n  ')}`);
+  process.exit(1);
 }
-
-const commit=process.env.CF_PAGES_COMMIT_SHA||process.env.CF_PAGES_GIT_COMMIT_SHA||'unknown';
-const branch=process.env.CF_PAGES_BRANCH||'main';
-fs.writeFileSync(path.join(out,'release.json'),JSON.stringify({service:'globall-cloud',commit,ref:branch})+'\n','utf8');
-
-// Some legacy Pages preview settings still point at `Build`, while production
-// correctly deploys `public`. Keep both output names during the transition so
-// a preview cannot fail after a successful bundle build.
-const legacyOut = path.join(root,'Build');
-fs.rmSync(legacyOut,{recursive:true,force:true});
-fs.cpSync(out,legacyOut,{recursive:true});
-
-for(const required of ['index.html','_headers','_redirects','functions/_middleware.js','functions/api/health.js','functions/api/ready.js']){
-  if(!fs.existsSync(path.join(out,required))) throw new Error(`Cloudflare build error: missing ${required}`);
-}
-
-console.log('Cloudflare Pages: public bundle created with Pages Functions');
+console.log(`Cloudflare Pages: public bundle created (${published.length} files + Pages Functions)`);

@@ -24,7 +24,7 @@
     '/gc-staff-receipt-label-studio-20261203.js?v=20261203-mobile-print-priority-1',
     '/staff-os-v5-shipment-create-fix.js?v=20260912-2',
     '/staff-os-v5-shipment-control-bridge.js?v=20260912-2',
-    '/staff-os-data-health-panel.js?v=20261125-1',
+    '/staff-os-data-health-panel.js?v=20261210-1',
     '/staff-os-v5-integrations.js?v=20260912-2',
     '/staff-os-v5-profile.js?v=20260912-2',
     '/staff-os-production-analytics-bridge.js?v=20260912-2',

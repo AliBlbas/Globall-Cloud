@@ -47,9 +47,10 @@ for (const engine of engines) {
       const legacyDirectoryRequests = [];
       const financeEndpointRequests = [];
       if (target.handoff) {
-        // The Staff OS entry loader takes the SDK from the same-origin /vendor/supabase.js first and only falls back to
-        // jsDelivr, so the mocked session has to answer both, or the real SDK loads and the handoff never happens.
-        const isSupabaseSdk = (url) => url.pathname === '/vendor/supabase.js' ||
+        // Staff OS loads the pinned SDK from the same origin (/vendor/supabase-2.120.0.js; older
+        // loaders used /vendor/supabase.js or jsDelivr). The stub answers all of them, or the
+        // real SDK loads and the handoff never happens.
+        const isSupabaseSdk = (url) => /^\/vendor\/supabase(?:-[\d.]+)?\.js$/.test(url.pathname) ||
           (url.hostname === 'cdn.jsdelivr.net' && url.pathname.startsWith('/npm/@supabase/supabase-js@'));
         await page.route(isSupabaseSdk, async (route) => {
           await route.fulfill({

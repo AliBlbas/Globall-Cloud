@@ -19,7 +19,7 @@
           <p>وەڵامی خزمەتی چوونەژوورەوە یان فایلێکی سیستەم دوا کەوتووە. هیچ داتایەک نەسڕاوەتەوە؛ پەڕەکە دووبارە بار بکەرەوە، یان Staff Gateway بکەرەوە.</p>
           <div class="gc-boot-watchdog-actions">
             <button class="primary" type="button" id="gcBootRetry">دووبارە بارکردنەوە</button>
-            <a href="/management.html">کردنەوەی Staff Gateway</a>
+            <a href="/">پۆرتاڵی کڕیار</a>
           </div>
           <p style="font-size:11px;margin-top:14px">ئەگەر ئەم دۆخە دووبارە بووەوە، پەیوەندی ئینتەرنێت بپشکنە و ئەگەر لە ناو ئەپەوە کرایەوە، لە Safari بکەرەوە.</p>
         </section>

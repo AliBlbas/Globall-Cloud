@@ -1,5 +1,16 @@
-const CACHE='gc-staff-v3';
-const SHELL=['/staff-os-v5.html','/staff-os-v5.css','/staff-os-v5.js','/staff-os-production.js','/staff-os-production-fix.js','/staff-os-customer-tools.js','/staff-auth-fix.js','/logo-icon.png','/staff-manifest.json'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL).catch(()=>{})).then(()=>self.skipWaiting()))});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
-self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(u.origin!==location.origin)return;if(e.request.method!=='GET')return;e.respondWith(fetch(e.request).then(r=>{const clone=r.clone();caches.open(CACHE).then(c=>c.put(e.request,clone));return r}).catch(()=>caches.match(e.request).then(r=>r||new Response('Offline',{status:503,headers:{'Content-Type':'text/plain'}}))) )});
+/* Globall Cloud — retired service worker (legacy path /staff-sw.js).
+ * Earlier releases registered /sw.js and /sw-v98.js. The current portal and
+ * staff console do not use a service worker. Browsers re-check this script on
+ * navigation; when they fetch this version it deletes every cache, unregisters
+ * itself and reloads open tabs so nobody stays on a cached old interface.
+ */
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.map((key) => caches.delete(key)));
+    await self.registration.unregister();
+    const clients = await self.clients.matchAll({ type: 'window' });
+    await Promise.all(clients.map((client) => client.navigate(client.url).catch(() => undefined)));
+  })());
+});

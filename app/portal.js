@@ -1,0 +1,1497 @@
+/* Globall Cloud — Customer Portal
+ * Single-file client for the customer workspace. All customer data comes from
+ * the authenticated `customer-self` Edge Function; nothing here trusts the
+ * browser for authorization.
+ */
+(() => {
+  'use strict';
+
+  const SUPABASE_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
+  const SUPPORT_WHATSAPP = 'https://wa.me/9647507577137';
+  const THEME_KEY = 'gc-portal-theme';
+  const fnUrl = (name) => `${SUPABASE_URL}/functions/v1/${name}`;
+
+  if (!window.supabase?.createClient) {
+    document.getElementById('boot').innerHTML = '<p style="color:#fff;max-width:320px;text-align:center">پەیوەندی بە سێرڤەرەوە نەکرا. تکایە پەڕەکە نوێ بکەرەوە.</p>';
+    return;
+  }
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* Helpers                                                             */
+  /* ------------------------------------------------------------------ */
+  const byId = (id) => document.getElementById(id);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const safeUrl = (value) => (typeof value === 'string' && /^https:\/\//i.test(value) ? value : '');
+  const num = (value, digits = 2) => Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: digits });
+  const money = (amount, currency = 'USD') => `${num(amount)} ${String(currency || 'USD').toUpperCase()}`;
+  // Dates in Sorani with Erbil time and a 24-hour clock, e.g. "14 کانوونی یەکەم 2026 · 12:30".
+  // Built by hand: Chrome ships without Sorani (ckb) locale data, so Intl would
+  // fall back to English month names there while Safari shows Sorani.
+  const MONTHS_CKB = ['کانوونی دووەم', 'شوبات', 'ئازار', 'نیسان', 'ئایار', 'حوزەیران', 'تەمووز', 'ئاب', 'ئەیلوول', 'تشرینی یەکەم', 'تشرینی دووەم', 'کانوونی یەکەم'];
+  const DATE_PARTS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Baghdad' });
+  const fmtDate = (value, withTime = true) => {
+    if (!value) return '—';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '—';
+    const part = Object.fromEntries(DATE_PARTS.formatToParts(date).map(({ type, value: v }) => [type, v]));
+    const day = `${Number(part.day)} ${MONTHS_CKB[Number(part.month) - 1]} ${part.year}`;
+    return withTime ? `${day} · ${part.hour}:${part.minute}` : day;
+  };
+  const relTime = (value) => {
+    if (!value) return '';
+    const diff = (Date.now() - new Date(value).getTime()) / 1000;
+    if (!Number.isFinite(diff)) return '';
+    if (diff < 60) return 'ئێستا';
+    if (diff < 3600) return `${Math.round(diff / 60)} خولەک لەمەوبەر`;
+    if (diff < 86400) return `${Math.round(diff / 3600)} کاتژمێر لەمەوبەر`;
+    if (diff < 86400 * 30) return `${Math.round(diff / 86400)} ڕۆژ لەمەوبەر`;
+    return fmtDate(value, false);
+  };
+  const sumBy = (rows, key) => rows.reduce((out, row) => {
+    const currency = String(row.currency || 'USD').toUpperCase();
+    out[currency] = (out[currency] || 0) + Number(row[key] || 0);
+    return out;
+  }, {});
+  const formatBuckets = (buckets) => Object.entries(buckets).filter(([, v]) => v > 0).map(([c, v]) => money(v, c)).join(' · ') || '0 USD';
+  const randomId = () => (window.crypto?.randomUUID ? window.crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = Math.floor(Math.random() * 16);
+      return (c === 'x' ? r : ((r & 3) | 8)).toString(16);
+    }));
+
+  const STEPS = [
+    { key: 'received_origin', label: 'وەرگیرا', icon: 'warehouse' },
+    { key: 'in_transit', label: 'لە ڕێگا', icon: 'plane' },
+    { key: 'at_transit_hub', label: 'ناوەندی گواستنەوە', icon: 'box' },
+    { key: 'customs', label: 'گومرگ', icon: 'shield' },
+    { key: 'out_for_delivery', label: 'بۆ گەیاندن', icon: 'truck' },
+    { key: 'delivered', label: 'گەیەنرا', icon: 'check' },
+  ];
+  const STATUS = {
+    pending: ['چاوەڕوان', 'warn'], created: ['تۆمارکرا', 'info'], booked: ['تۆمارکرا', 'info'],
+    received_origin: ['لە بنکە وەرگیرا', 'info'], in_transit: ['لە ڕێگایە', 'brand'], at_transit_hub: ['لە ناوەندی گواستنەوە', 'brand'],
+    customs: ['گومرگ', 'warn'], out_for_delivery: ['بۆ گەیاندن', 'brand'], delivered: ['گەیەنرا', 'ok'], completed: ['تەواو', 'ok'],
+    on_hold: ['وەستێنراوە', 'danger'], cancelled: ['هەڵوەشێنراوە', 'danger'], quoted: ['نرخ دیاریکرا', 'info'],
+    accepted: ['پەسەندکرا', 'ok'], rejected: ['ڕەتکرایەوە', 'danger'], expired: ['بەسەرچوو', 'danger'], paid: ['دراوە', 'ok'],
+    partially_paid: ['بەشێکی دراوە', 'warn'], partial: ['بەشێکی دراوە', 'warn'], unpaid: ['نەدراوە', 'warn'], issued: ['دەرچووە', 'info'],
+    overdue: ['دواکەوتووە', 'danger'], draft: ['ڕەشنووس', 'info'], succeeded: ['سەرکەوتوو', 'ok'], failed: ['سەرنەکەوت', 'danger'],
+    open: ['کراوە', 'brand'], closed: ['داخراو', 'info'], verified: ['پشتڕاستکراوە', 'ok'], received: ['وەرگیرا', 'ok'],
+    in_progress: ['لە پرۆسەدایە', 'brand'],
+  };
+  const pill = (status) => {
+    const key = String(status || '').toLowerCase();
+    const [label, tone] = STATUS[key] || [status || '—', ''];
+    return `<span class="pill ${tone}">${esc(label)}</span>`;
+  };
+  const modeIcon = (mode) => ({ air: 'plane', sea: 'ship', land: 'truck' })[String(mode || '').toLowerCase()] || 'box';
+  const modeLabel = (mode) => ({ air: 'ئاسمانی', sea: 'دەریایی', land: 'وشکانی', multimodal: 'تێکەڵ' })[String(mode || '').toLowerCase()] || '';
+  const place = (value) => {
+    const key = String(value || '').toLowerCase();
+    return ({ china: 'چین', dubai: 'دوبەی', uae: 'ئیمارات', usa: 'ئەمریکا', erbil: 'هەولێر', iraq: 'عێراق', turkey: 'تورکیا' })[key] || value || '—';
+  };
+  const stepIndex = (shipment) => {
+    const status = String(shipment.status || shipment.operational_status || '').toLowerCase();
+    const byStatus = STEPS.findIndex((step) => step.key === status);
+    const raw = Number(shipment.current_step_index);
+    if (Number.isFinite(raw) && raw > 0) return Math.min(5, raw);
+    if (byStatus >= 0) return byStatus;
+    if (['completed'].includes(status)) return 5;
+    return 0;
+  };
+  const isDelivered = (shipment) => stepIndex(shipment) >= 5 || ['delivered', 'completed'].includes(String(shipment.status || '').toLowerCase());
+  const isActive = (shipment) => !isDelivered(shipment) && !['cancelled'].includes(String(shipment.status || '').toLowerCase());
+
+  const empty = (iconName, title, text) => `<div class="empty">${icon(iconName)}<strong>${esc(title)}</strong><span>${esc(text)}</span></div>`;
+
+  let toastTimer;
+  const toast = (message, kind = '') => {
+    const node = byId('toast');
+    node.textContent = message;
+    node.className = `toast ${kind ? `is-${kind}` : ''}`;
+    node.hidden = false;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => { node.hidden = true; }, 4200);
+  };
+  const setMsg = (node, message, kind = '') => {
+    if (!node) return;
+    node.textContent = message || '';
+    node.className = `form-msg ${kind ? `is-${kind}` : ''}`;
+  };
+  const busy = (button, on) => {
+    if (!button) return;
+    button.disabled = on;
+    if (on) button.setAttribute('aria-busy', 'true');
+    else button.removeAttribute('aria-busy');
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* API                                                                 */
+  /* ------------------------------------------------------------------ */
+  const accessToken = async () => (await sb.auth.getSession()).data.session?.access_token || null;
+
+  const callFn = async (name, { method = 'GET', body, query, headers = {}, auth = true } = {}) => {
+    const url = new URL(fnUrl(name));
+    Object.entries(query || {}).forEach(([key, value]) => url.searchParams.set(key, value));
+    const finalHeaders = { apikey: SUPABASE_KEY, ...headers };
+    if (body !== undefined) finalHeaders['Content-Type'] = 'application/json';
+    if (auth) {
+      const token = await accessToken();
+      if (token) finalHeaders.Authorization = `Bearer ${token}`;
+      else if (auth === 'required') throw Object.assign(new Error('تکایە سەرەتا بچۆ ژوورەوە.'), { status: 401 });
+    }
+    const response = await fetch(url, { method, headers: finalHeaders, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(payload.error || `هەڵەی سێرڤەر (${response.status})`);
+      error.status = response.status;
+      error.payload = payload;
+      throw error;
+    }
+    return payload;
+  };
+  const customerApi = (action, data = {}) => (action
+    ? callFn('customer-self', { method: 'POST', body: { action, data }, auth: 'required' })
+    : callFn('customer-self', { auth: 'required' }));
+
+  /* ------------------------------------------------------------------ */
+  /* State                                                               */
+  /* ------------------------------------------------------------------ */
+  const state = {
+    session: null,
+    data: null,
+    view: 'overview',
+    shipmentFilter: 'all',
+    search: '',
+    thread: null,
+    newThread: false,
+    channel: null,
+    reloadTimer: null,
+    loading: null,
+    pay: { invoice: null, session: null, provider: 'qicard', poller: null, key: null },
+  };
+  const data = () => state.data || {};
+
+  /* ------------------------------------------------------------------ */
+  /* Theme                                                               */
+  /* ------------------------------------------------------------------ */
+  const applyTheme = (theme) => {
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#050e1b' : '#061428');
+  };
+  const initTheme = () => {
+    let saved = null;
+    try { saved = localStorage.getItem(THEME_KEY); } catch { /* storage unavailable */ }
+    applyTheme(saved || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  };
+  const toggleTheme = () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* storage unavailable */ }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Router                                                              */
+  /* ------------------------------------------------------------------ */
+  const VIEWS = {
+    overview: ['سەرەکی', 'پوختەی هەژمار و بارەکانت'],
+    shipments: ['بارەکانم', 'هەموو بارە تۆمارکراوەکانی هەژمارەکەت'],
+    warehouse: ['کۆگا و پسوولە', 'بەڵگەی وەرگرتنی کاڵا لە کۆگاکان'],
+    requests: ['داواکاری و نرخ', 'داواکاری نوێ بنێرە و نرخەکان ببینە'],
+    finance: ['دارایی', 'پسوولە، پارەدان و جووڵەی حیساب'],
+    messages: ['پەیامەکان', 'گفتوگۆی ڕاستەوخۆ لەگەڵ ستافی Globall Cloud'],
+    notifications: ['ئاگادارکردنەوە', 'هەموو نوێکارییەکانی هەژمارەکەت'],
+    documents: ['بەڵگەنامەکان', 'بەڵگەنامە و بەڵگەی گەیاندن'],
+    settings: ['ڕێکخستنەکان', 'پڕۆفایل، ئاسایش و ئاگادارکردنەوە'],
+  };
+  // Hashes used by the previous portal keep working.
+  const LEGACY_HASHES = {
+    portal: 'overview', auth: 'overview', shipmentsSection: 'shipments', newRequest: 'requests', request: 'requests',
+    commercial: 'finance', payments: 'finance', activity: 'notifications', support: 'messages', records: 'documents',
+    quotesPanel: 'requests', homeMetrics: 'overview',
+  };
+  const currentView = () => {
+    const hash = decodeURIComponent(window.location.hash.replace(/^#/, '')).split(/[?&]/)[0];
+    if (VIEWS[hash]) return hash;
+    if (LEGACY_HASHES[hash]) return LEGACY_HASHES[hash];
+    return 'overview';
+  };
+  const closeSidebar = () => {
+    byId('sidebar').classList.remove('is-open');
+    document.querySelector('.scrim').hidden = true;
+  };
+  const openSidebar = () => {
+    byId('sidebar').classList.add('is-open');
+    document.querySelector('.scrim').hidden = false;
+  };
+  const showView = (view, { focus = true } = {}) => {
+    state.view = view;
+    $$('.view').forEach((section) => { section.hidden = section.dataset.view !== view; });
+    $$('[data-nav]').forEach((link) => {
+      const active = link.dataset.nav === view;
+      link.classList.toggle('is-active', active);
+      if (active) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
+    const [title, subtitle] = VIEWS[view];
+    byId('viewTitle').textContent = title;
+    byId('viewSubtitle').textContent = subtitle;
+    document.title = `${title} — Globall Cloud`;
+    closeSidebar();
+    if (focus) byId('main').focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+    if (view === 'messages') openThreadFromState();
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Auth screens                                                        */
+  /* ------------------------------------------------------------------ */
+  const hideBoot = () => { byId('boot').hidden = true; };
+  const showAuth = () => {
+    hideBoot();
+    byId('appView').hidden = true;
+    byId('authView').hidden = false;
+    document.title = 'چوونەژوورەوە — Globall Cloud';
+  };
+  const showApp = () => {
+    hideBoot();
+    byId('authView').hidden = true;
+    byId('appView').hidden = false;
+    showView(currentView(), { focus: false });
+  };
+  const setAuthTab = (tab) => {
+    $$('[data-auth-tab]').forEach((button) => button.setAttribute('aria-selected', String(button.dataset.authTab === tab)));
+    byId('loginForm').hidden = tab !== 'login';
+    byId('trackForm').hidden = tab !== 'track';
+    byId('authTitle').textContent = tab === 'login' ? 'بەخێربێیت' : 'بەدواداچوونی بار';
+    (tab === 'login' ? byId('loginId') : byId('trackId')).focus();
+  };
+
+  const friendlyLoginError = (error) => {
+    const raw = String(error?.message || error || '');
+    if (/invalid login credentials|invalid gc code or password|invalid credentials/i.test(raw)) return 'کۆد، ئیمەیڵ یان وشەی نهێنی هەڵەیە.';
+    if (/too many|rate limit/i.test(raw)) return 'هەوڵی زۆرت داوە؛ تکایە ١٠ خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.';
+    if (/not ready|not active|not linked/i.test(raw)) return 'هەژمارەکەت هێشتا ئامادە نییە؛ تکایە پەیوەندی بە ستافی Globall Cloud بکە.';
+    if (/email not confirmed/i.test(raw)) return 'ئیمەیڵەکەت هێشتا پشتڕاست نەکراوەتەوە.';
+    if (/failed to fetch|networkerror|load failed/i.test(raw)) return 'پەیوەندی ئینتەرنێت یان سێرڤەر کێشەی هەیە؛ دواتر هەوڵ بدەوە.';
+    return raw || 'چوونەژوورەوە سەرکەوتوو نەبوو.';
+  };
+
+  // GC codes sign in through the dedicated Edge Function, which returns a
+  // regular Supabase session that is stored with setSession.
+  const signIn = async (identifier, password) => {
+    if (identifier.includes('@')) {
+      const { error } = await sb.auth.signInWithPassword({ email: identifier, password });
+      if (error) throw error;
+      return;
+    }
+    const code = identifier.trim().replace(/\s+/g, '-').toUpperCase();
+    const response = await fetch(fnUrl('customer-gc-login'), {
+      method: 'POST',
+      headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, gc_code: code, password }),
+      cache: 'no-store',
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.session?.access_token || !payload.session?.refresh_token) {
+      throw new Error(payload.error || 'چوونەژوورەوە سەرکەوتوو نەبوو.');
+    }
+    const { error } = await sb.auth.setSession({ access_token: payload.session.access_token, refresh_token: payload.session.refresh_token });
+    if (error) throw error;
+  };
+
+  const onLogin = async (event) => {
+    event.preventDefault();
+    const button = byId('loginSubmit');
+    if (button.disabled) return;
+    const identifier = byId('loginId').value.trim();
+    const password = byId('loginPassword').value;
+    const msg = byId('loginMsg');
+    if (!identifier || !password) { setMsg(msg, 'کۆدی GC یان ئیمەیڵ و وشەی نهێنی بنووسە.', 'error'); return; }
+    busy(button, true);
+    setMsg(msg, '');
+    try {
+      await signIn(identifier, password);
+      byId('loginPassword').value = '';
+      if (!VIEWS[currentView()] || window.location.hash === '' || window.location.hash === '#auth') {
+        history.replaceState(null, '', '#overview');
+      }
+      await enterApp();
+    } catch (error) {
+      setMsg(msg, friendlyLoginError(error), 'error');
+    } finally {
+      busy(button, false);
+    }
+  };
+
+  const signOut = async () => {
+    await stopRealtime();
+    stopPayPolling();
+    await sb.auth.signOut().catch(() => {});
+    state.session = null;
+    state.data = null;
+    state.thread = null;
+    history.replaceState(null, '', '/');
+    showAuth();
+    setAuthTab('login');
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Tracking (guest and signed-in)                                       */
+  /* ------------------------------------------------------------------ */
+  const stepsHtml = (index) => `<ol class="steps">${STEPS.map((step, i) => {
+    const cls = i < index ? 'done' : i === index ? (index >= 5 ? 'done' : 'now') : '';
+    return `<li class="${cls}"><span>${icon(i < index || (i === index && index >= 5) ? 'check' : step.icon)}</span>${esc(step.label)}</li>`;
+  }).join('')}</ol>`;
+
+  const photosHtml = (urls, label) => {
+    const list = (Array.isArray(urls) ? urls : []).map(safeUrl).filter(Boolean).slice(0, 24);
+    if (!list.length) return '';
+    return `<div class="photo-grid">${list.map((url, i) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(url)}" alt="${esc(label)} ${i + 1}" loading="lazy"></a>`).join('')}</div>`;
+  };
+
+  const timelineHtml = (events) => {
+    if (!events.length) return '<p class="muted">هێشتا هیچ ڕووداوێکی گشتی تۆمار نەکراوە.</p>';
+    return `<ol class="timeline">${events.map((event) => `<li>
+      <strong>${esc(event.title || STATUS[String(event.status_key || '').toLowerCase()]?.[0] || event.status_key || 'نوێکاری')}</strong>
+      <small>${esc(fmtDate(event.occurred_at || event.created_at))}${event.location_label ? ` · ${esc(event.location_label)}` : ''}</small>
+      ${event.note ? `<p class="muted">${esc(event.note)}</p>` : ''}
+      ${photosHtml(event.photos, 'وێنەی ڕووداو')}
+    </li>`).join('')}</ol>`;
+  };
+
+  const renderTrackResult = (payload) => {
+    const shipment = payload.shipment || {};
+    const events = Array.isArray(payload.events) ? payload.events : [];
+    const index = stepIndex(shipment);
+    return `<article class="card">
+      <header class="card-head"><div><p class="eyebrow">Tracking</p><h3 class="ltr">${esc(shipment.tracking_id || shipment.id)}</h3></div>${pill(shipment.status)}</header>
+      <div class="stack">
+        <div class="ship-route">${icon(modeIcon(shipment.transport_mode))}<span>${esc(place(shipment.origin_key))}</span>${icon('arrow')}<span>${esc(place(shipment.dest_key))}</span></div>
+        ${stepsHtml(index)}
+        <dl class="facts">
+          <div><dt>شوێنی ئێستا</dt><dd>${esc(shipment.current_location_label || '—')}</dd></div>
+          <div><dt>کاتی گەیشتنی پێشبینیکراو</dt><dd>${esc(fmtDate(shipment.eta, false))}</dd></div>
+        </dl>
+        ${timelineHtml(events)}
+      </div>
+    </article>`;
+  };
+
+  const onTrack = async (event) => {
+    event.preventDefault();
+    const button = byId('trackSubmit');
+    const msg = byId('trackMsg');
+    const result = byId('trackResult');
+    const id = byId('trackId').value.trim();
+    if (!id) { setMsg(msg, 'ژمارەی بەدواداچوون بنووسە.', 'error'); return; }
+    busy(button, true);
+    setMsg(msg, '');
+    result.innerHTML = '';
+    try {
+      const payload = await callFn('public-track', { query: { id } });
+      result.innerHTML = renderTrackResult(payload);
+    } catch (error) {
+      if (error.status === 401 && error.payload?.code === 'login_required') {
+        setMsg(msg, 'گەڕان بە کۆدی GC تەنها دوای چوونەژوورەوە بەردەستە. بۆ گەڕانی بێ چوونەژوورەوە ژمارەی Tracking بەکاربهێنە.', 'error');
+        byId('loginId').value = id.toUpperCase();
+      } else if (error.status === 404) {
+        setMsg(msg, 'هیچ بارێک بەم ژمارەیە نەدۆزرایەوە.', 'error');
+      } else if (error.status === 429) {
+        setMsg(msg, 'داواکاری زۆر نێردرا؛ تکایە کەمێک چاوەڕێ بکە.', 'error');
+      } else {
+        setMsg(msg, error.message || 'گەڕان سەرکەوتوو نەبوو.', 'error');
+      }
+    } finally {
+      busy(button, false);
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Rendering                                                           */
+  /* ------------------------------------------------------------------ */
+  const initials = (name) => String(name || 'GC').trim().split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || 'GC';
+
+  const renderIdentity = () => {
+    const profile = data().profile || {};
+    const code = profile.code || 'GC-—';
+    const name = profile.name || 'کڕیار';
+    byId('sideName').textContent = name;
+    byId('sideCode').textContent = code;
+    byId('sideCode').dataset.copy = profile.code || '';
+    const avatar = byId('sideAvatar');
+    const avatarUrl = safeUrl(profile.avatar_url);
+    avatar.innerHTML = avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : esc(initials(name));
+    const hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Baghdad' }).format(new Date()));
+    byId('greetTime').textContent = hour < 12 ? 'بەیانیت باش' : hour < 18 ? 'ڕۆژت باش' : 'ئێوارەت باش';
+    byId('greetName').textContent = name;
+    const purchase = [profile.purchase_first_name, profile.purchase_last_name].filter(Boolean).join(' ') || code;
+    byId('purchaseName').textContent = purchase;
+    byId('copyPurchase').dataset.copy = purchase;
+    byId('setCode').textContent = code;
+    byId('setGroup').textContent = profile.whatsapp_group_name || '—';
+    byId('setWhatsapp').textContent = profile.whatsapp_phone || '—';
+    byId('pwUser').value = profile.email || code;
+  };
+
+  const setCount = (key, value) => {
+    $$(`[data-count="${key}"]`).forEach((node) => { node.textContent = value > 0 ? (value > 99 ? '99+' : String(value)) : ''; });
+  };
+
+  const unreadNotifications = () => (data().notifications || []).filter((item) => !item.read_at);
+
+  const renderKpis = () => {
+    const shipments = data().shipments || [];
+    const invoices = data().invoices || [];
+    const due = invoices.reduce((out, item) => {
+      const currency = String(item.currency || 'USD').toUpperCase();
+      out[currency] = (out[currency] || 0) + Math.max(0, Number(item.total || 0) - Number(item.paid_total || 0));
+      return out;
+    }, {});
+    byId('kpiShipments').textContent = String(shipments.length);
+    byId('kpiMoving').textContent = String(shipments.filter(isActive).length);
+    byId('kpiDue').textContent = formatBuckets(due);
+    byId('kpiUnread').textContent = String(unreadNotifications().length);
+    setCount('notifications', unreadNotifications().length);
+    setCount('shipments', shipments.filter(isActive).length);
+  };
+
+  const cargoByShipment = () => {
+    const map = new Map();
+    (data().cargo_items || []).forEach((item) => {
+      const key = String(item.shipment_id || '');
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(item);
+    });
+    return map;
+  };
+  const cargoLine = (row) => {
+    const parts = [];
+    if (Number(row.quantity_pc) > 0) parts.push(`${num(row.quantity_pc, 0)} pc`);
+    if (Number(row.box_count) > 0) parts.push(`${num(row.box_count, 0)} box`);
+    if (Number(row.weight_kg) > 0) parts.push(`${num(row.weight_kg)} kg`);
+    return `${row.item_name || 'کاڵا'}${parts.length ? ` (${parts.join(' / ')})` : ''}`;
+  };
+
+  const shipmentCard = (shipment, cargo = []) => {
+    const index = stepIndex(shipment);
+    const tracking = shipment.tracking_id || shipment.id;
+    const cargoText = cargo.slice(0, 3).map(cargoLine).join(' · ') || shipment.cargo_description || '';
+    return `<button type="button" class="ship" data-shipment="${esc(shipment.id)}">
+      <span class="ship-mode">${icon(modeIcon(shipment.transport_mode || shipment.type))}</span>
+      <span class="ship-main">
+        <span class="ship-top"><span class="ship-id">${esc(tracking)}</span>${pill(shipment.status)}${shipment.is_consolidated ? '<span class="pill info">کۆکراوە</span>' : ''}</span>
+        <span class="ship-route"><span>${esc(place(shipment.origin_key || shipment.origin))}</span>${icon('arrow')}<span>${esc(place(shipment.dest_key || shipment.destination))}</span></span>
+        <span class="progress" aria-label="قۆناغی ${index + 1} لە ${STEPS.length}">${STEPS.map((_, i) => `<i class="${i < index || index >= 5 ? 'done' : i === index ? 'now' : ''}"></i>`).join('')}</span>
+        ${cargoText ? `<span class="ship-cargo">${esc(cargoText)}</span>` : ''}
+      </span>
+      <span class="ship-side">
+        <span>${icon('pin')} ${esc(shipment.current_location_label || '—')}</span>
+        <span>ETA: ${esc(fmtDate(shipment.eta, false))}</span>
+      </span>
+    </button>`;
+  };
+
+  const renderOverview = () => {
+    const shipments = data().shipments || [];
+    const cargo = cargoByShipment();
+    const active = shipments.filter(isActive).slice(0, 4);
+    byId('activeShipments').innerHTML = active.length
+      ? active.map((shipment) => {
+        const index = stepIndex(shipment);
+        return `<button type="button" class="mini-ship" data-shipment="${esc(shipment.id)}">
+          <span class="row"><strong class="ltr">${esc(shipment.tracking_id || shipment.id)}</strong>${pill(shipment.status)}</span>
+          <span class="ship-route">${icon(modeIcon(shipment.transport_mode))}<span>${esc(place(shipment.origin_key))}</span>${icon('arrow')}<span>${esc(place(shipment.dest_key))}</span></span>
+          <span class="progress">${STEPS.map((_, i) => `<i class="${i < index ? 'done' : i === index ? 'now' : ''}"></i>`).join('')}</span>
+          ${(cargo.get(String(shipment.id)) || []).length ? `<small class="muted">${esc(cargo.get(String(shipment.id)).slice(0, 2).map(cargoLine).join(' · '))}</small>` : ''}
+        </button>`;
+      }).join('')
+      : empty('box', 'هیچ بارێکی چالاک نییە', 'کاتێک بارێکی نوێ بۆ هەژمارەکەت تۆمار بکرێت لێرە دەردەکەوێت.');
+    const recent = (data().notifications || []).slice(0, 4);
+    byId('recentNotifications').innerHTML = recent.length ? recent.map((item) => notificationHtml(item, true)).join('') : empty('bell', 'هیچ ئاگادارکردنەوەیەک نییە', 'نوێکارییەکانی بار و پەیامەکان لێرە پیشان دەدرێن.');
+  };
+
+  const renderShipments = () => {
+    const shipments = data().shipments || [];
+    const cargo = cargoByShipment();
+    const query = state.search.trim().toLowerCase();
+    const rows = shipments.filter((shipment) => {
+      if (state.shipmentFilter === 'active' && !isActive(shipment)) return false;
+      if (state.shipmentFilter === 'delivered' && !isDelivered(shipment)) return false;
+      if (state.shipmentFilter === 'consolidated' && !shipment.is_consolidated) return false;
+      if (!query) return true;
+      const haystack = [shipment.tracking_id, shipment.id, shipment.origin_key, shipment.dest_key, shipment.current_location_label, shipment.cargo_description,
+        ...(cargo.get(String(shipment.id)) || []).map((row) => row.item_name)].join(' ').toLowerCase();
+      return haystack.includes(query);
+    });
+    byId('shipmentList').innerHTML = rows.length
+      ? rows.map((shipment) => shipmentCard(shipment, cargo.get(String(shipment.id)) || [])).join('')
+      : empty('box', shipments.length ? 'هیچ بارێک لەگەڵ ئەم گەڕانە ناگونجێت' : 'هێشتا هیچ بارێک نییە', shipments.length ? 'پاڵاوتنەکە بگۆڕە یان وشەیەکی تر تاقی بکەرەوە.' : 'کاتێک ستاف بارێک بۆ هەژمارەکەت تۆمار بکات، لێرە دەردەکەوێت.');
+  };
+
+  const receiptHtml = (receipt) => {
+    const photos = (Array.isArray(receipt.photos) ? receipt.photos : []).map(safeUrl).filter(Boolean);
+    const cartons = Array.isArray(receipt.cartons) ? receipt.cartons : [];
+    const count = Math.max(1, Number(receipt.carton_count || cartons.length || 1));
+    const weight = Number(receipt.weight_actual || 0);
+    return `<article class="card receipt" data-receipt="${esc(receipt.id)}">
+      <div class="receipt-head">
+        <div><p class="eyebrow">${esc(receipt.location || receipt.source_warehouse || receipt.warehouse || 'کۆگا')}</p><strong>${esc(receipt.gc_code_detected || receipt.gc_code || '—')} · ${esc(receipt.batch_code || 'Receipt')}</strong></div>
+        ${pill(receipt.verification_status || receipt.stage || 'received')}
+      </div>
+      <dl class="facts">
+        <div><dt>کارتۆن</dt><dd>${esc(num(count, 0))}</dd></div>
+        <div><dt>کێش</dt><dd dir="ltr">${weight > 0 ? `${esc(num(weight))} kg` : '—'}</dd></div>
+        <div><dt>کاتی وەرگرتن</dt><dd>${esc(fmtDate(receipt.received_at || receipt.photo_taken_at))}</dd></div>
+        <div><dt>وێنە</dt><dd>${esc(photos.length)}</dd></div>
+      </dl>
+      ${cartons.length ? `<div class="cartons" aria-label="کۆدی کارتۆنەکان">${cartons.slice(0, 60).map((carton) => `<span>${esc(carton.carton_code || `${carton.carton_index || ''}/${carton.carton_total || count}`)}</span>`).join('')}${cartons.length > 60 ? `<span>+${cartons.length - 60}</span>` : ''}</div>` : ''}
+      ${receipt.notes ? `<p class="muted">${esc(receipt.notes)}</p>` : ''}
+      ${photos.length ? photosHtml(photos, `بەڵگەی وەرگرتنی ${receipt.gc_code || ''}`) : '<p class="fine">وێنەی بەستراو بەردەست نییە.</p>'}
+    </article>`;
+  };
+  const renderReceipts = () => {
+    const receipts = data().receipts || [];
+    byId('receiptList').innerHTML = receipts.length ? receipts.map(receiptHtml).join('') : empty('warehouse', 'هێشتا پسوولەی کۆگا نییە', 'کاتێک کاڵاکەت لە کۆگا وەردەگیرێت، وێنە و کارتۆنەکان لێرە دەردەکەون.');
+  };
+
+  const renderQuotes = () => {
+    const quotes = data().quotes || [];
+    byId('quoteList').innerHTML = quotes.length ? quotes.map((quote) => {
+      const canAccept = quote.status === 'quoted' && quote.valid_until && new Date(quote.valid_until) > new Date();
+      const measure = quote.transport_mode === 'sea' ? `${num(quote.volume_cbm, 3)} CBM` : `${num(quote.weight_kg)} kg`;
+      return `<div class="row-item">
+        <div class="row"><strong>${esc(place(quote.origin_key))} ← ${esc(place(quote.dest_key))}</strong>${pill(quote.status)}</div>
+        <div class="meta"><span>${esc(modeLabel(quote.transport_mode))}</span><span dir="ltr">${esc(measure)}</span><span>${esc(fmtDate(quote.created_at))}</span></div>
+        <div class="row"><span>${quote.quoted_amount == null ? '<span class="muted">لە پێداچوونەوەدایە</span>' : `<strong dir="ltr">${esc(money(quote.quoted_amount, quote.currency))}</strong>`}</span>${quote.valid_until ? `<small class="muted">کاریگەرە تا ${esc(fmtDate(quote.valid_until, false))}</small>` : ''}</div>
+        ${canAccept ? `<div class="actions"><button type="button" class="btn primary sm" data-accept-quote="${esc(quote.id)}">${icon('check')}پەسەندکردنی نرخ</button></div>` : ''}
+      </div>`;
+    }).join('') : empty('file', 'هیچ داواکارییەک نییە', 'داواکاری یەکەمت لە فۆرمی سەرەوە بنێرە.');
+  };
+
+  const renderFinance = () => {
+    const invoices = data().invoices || [];
+    const billed = sumBy(invoices, 'total');
+    const paid = sumBy(invoices, 'paid_total');
+    const due = Object.fromEntries(Object.keys({ ...billed, ...paid }).map((c) => [c, Math.max(0, (billed[c] || 0) - (paid[c] || 0))]));
+    byId('finBilled').textContent = formatBuckets(billed);
+    byId('finPaid').textContent = formatBuckets(paid);
+    byId('finDue').textContent = formatBuckets(due);
+    byId('invoiceList').innerHTML = invoices.length
+      ? `<div class="table-row head"><span>پسوولە</span><span>بەروار</span><span class="num">کۆ</span><span class="num">ماوە</span><span></span></div>${invoices.map((invoice) => {
+        const balance = Math.max(0, Number(invoice.total || 0) - Number(invoice.paid_total || 0));
+        const payable = balance > 0 && String(invoice.status || '').toLowerCase() !== 'paid';
+        return `<div class="table-row">
+          <span><strong class="ltr">${esc(invoice.invoice_number || 'Invoice')}</strong> ${pill(invoice.status)}</span>
+          <span class="muted"><span class="cell-label">بەروار:</span>${esc(fmtDate(invoice.invoice_date || invoice.issued_at || invoice.created_at, false))}</span>
+          <span class="num"><span class="cell-label">کۆ:</span>${esc(money(invoice.total, invoice.currency))}</span>
+          <span class="num"><span class="cell-label">ماوە:</span>${esc(money(balance, invoice.currency))}</span>
+          <span class="opt">${payable ? `<button type="button" class="btn primary sm" data-pay-invoice="${esc(invoice.id)}">${icon('wallet')}پارەدان</button>` : ''}</span>
+        </div>`;
+      }).join('')}`
+      : empty('file', 'هیچ پسوولەیەک نییە', 'کاتێک پسوولەیەک بۆ هەژمارەکەت دەردەچێت، لێرە دەبینرێت.');
+    const payments = data().payments || [];
+    byId('paymentList').innerHTML = payments.length ? payments.map((item) => `<div class="row-item">
+      <div class="row"><strong dir="ltr">${esc(money(item.amount, item.currency))}</strong>${pill(item.status)}</div>
+      <div class="meta"><span>${esc(item.provider || '—')}</span><span>${esc(item.method || '')}</span><span>${esc(fmtDate(item.paid_at || item.created_at))}</span></div>
+    </div>`).join('') : empty('wallet', 'هیچ پارەدانێک نییە', 'پارەدانەکانت لێرە تۆمار دەکرێن.');
+    const labels = { customer_charge: 'قەرزی هەژمار', customer_payment: 'پارەدان', refund: 'گەڕاندنەوە', adjustment: 'ڕێکخستن' };
+    const transactions = (data().customer_transactions || []).map((item) => ({
+      sign: item.type === 'customer_charge' ? '+' : ['customer_payment', 'refund'].includes(item.type) ? '−' : '',
+      amount: item.amount_usd, currency: 'USD', label: labels[item.type] || 'مامەڵە', note: item.reference, at: item.created_at,
+    }));
+    const ledger = (data().ledger || []).filter((item) => ['charge', 'adjustment'].includes(item.entry_type)).map((item) => ({
+      sign: '+', amount: item.amount, currency: item.currency, label: item.entry_type === 'charge' ? 'خەرجی بار' : 'ڕێکخستن', note: item.note || item.reference, at: item.created_at,
+    }));
+    const moves = [...transactions, ...ledger].sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0));
+    byId('ledgerList').innerHTML = moves.length ? moves.slice(0, 60).map((item) => `<div class="row-item">
+      <div class="row"><strong dir="ltr">${esc(item.sign)}${esc(money(item.amount, item.currency))}</strong><span class="pill">${esc(item.label)}</span></div>
+      <div class="meta"><span>${esc(item.note || '')}</span><span>${esc(fmtDate(item.at))}</span></div>
+    </div>`).join('') : empty('wallet', 'هیچ جووڵەیەک نییە', 'قەرز و پارەدانی هەژمارەکەت لێرە دەردەکەوێت.');
+  };
+
+  const notificationHtml = (item, compact = false) => {
+    const unread = !item.read_at;
+    // customer-self attaches signed receipt photos to warehouse-received alerts.
+    const photos = Array.isArray(item.receipt_photos) ? item.receipt_photos : [];
+    // Some stored bodies carry a literal "\n" instead of a line break.
+    const body = String(item.body || '').replace(/\\n/g, '\n').trim();
+    const action = typeof item.action_url === 'string' && /^(\/#|#)[A-Za-z]+$/.test(item.action_url) ? item.action_url.replace(/^\//, '') : '';
+    return `<article class="row-item ${unread ? 'is-unread' : ''}">
+      <div class="row"><strong>${esc(item.title || 'ئاگادارکردنەوە')}</strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
+      ${body ? `<p class="body">${esc(compact ? body.split('\n').slice(0, 2).join('\n') : body)}</p>` : ''}
+      ${!compact ? photosHtml(photos, 'بەڵگەی وەرگرتن') : ''}
+      ${!compact && (unread || action) ? `<div class="actions">${unread ? `<button type="button" class="btn sm" data-read="${esc(item.id)}">${icon('check')}خوێندرایەوە</button>` : ''}${action ? `<a class="btn ghost sm" href="${esc(action)}">بینین</a>` : ''}</div>` : ''}
+    </article>`;
+  };
+  const renderNotifications = () => {
+    const items = data().notifications || [];
+    byId('notificationList').innerHTML = items.length ? items.map((item) => notificationHtml(item)).join('') : empty('bell', 'هیچ ئاگادارکردنەوەیەک نییە', 'کاتێک نوێکارییەک هەبێت لێرە پیشان دەدرێت.');
+    const readAll = document.querySelector('[data-read-all]');
+    if (readAll) readAll.hidden = unreadNotifications().length === 0;
+  };
+
+  const documentHtml = (doc) => `<div class="row-item">
+    <div class="row"><strong>${esc(doc.title || doc.document_type || 'بەڵگەنامە')}</strong>${pill(doc.document_status || 'issued')}</div>
+    <div class="meta"><span>${esc(doc.document_type || '')}</span><span>${esc(fmtDate(doc.created_at))}</span></div>
+    ${doc.file_url || doc.id ? `<div class="actions"><button type="button" class="btn sm" data-document="${esc(doc.id)}">${icon('download')}داگرتن</button></div>` : ''}
+  </div>`;
+  const podHtml = (pod) => `<div class="row-item">
+    <div class="row"><strong>${pod.delivered_at ? 'گەیەنرا' : 'چاوەڕوان'}</strong><small class="muted">${esc(fmtDate(pod.delivered_at || pod.created_at))}</small></div>
+    <div class="meta"><span>وەرگر: ${esc(pod.receiver_name || '—')}</span>${pod.note ? `<span>${esc(pod.note)}</span>` : ''}</div>
+    ${photosHtml(pod.photo_urls, 'بەڵگەی گەیاندن')}
+  </div>`;
+  const renderDocuments = () => {
+    const docs = data().documents || [];
+    const pods = data().pods || [];
+    byId('documentList').innerHTML = docs.length ? docs.map(documentHtml).join('') : empty('file', 'هیچ بەڵگەنامەیەک نییە', 'بەڵگەنامەکانی بار کاتێک بڵاو دەکرێنەوە لێرە دەردەکەون.');
+    byId('podList').innerHTML = pods.length ? pods.map(podHtml).join('') : empty('check', 'هیچ بەڵگەیەکی گەیاندن نییە', 'دوای گەیاندنی بار، بەڵگەی وەرگرتن لێرە دەبینرێت.');
+  };
+
+  const renderSettings = () => {
+    const profile = data().profile || {};
+    const prefs = data().notification_preferences || {};
+    const form = byId('profileForm');
+    if (!form.dataset.dirty) {
+      byId('profName').value = profile.name || '';
+      byId('profPhone').value = profile.phone || '';
+      byId('profEmail').value = profile.email || '';
+      byId('profLang').value = ['ckb', 'ar', 'en'].includes(profile.preferred_language) ? profile.preferred_language : 'ckb';
+    }
+    const prefsForm = byId('prefsForm');
+    if (!prefsForm.dataset.dirty) {
+      byId('prefInApp').checked = prefs.in_app_enabled !== false;
+      byId('prefWhatsapp').checked = prefs.whatsapp_enabled === true;
+      byId('prefEmail').checked = prefs.email_enabled === true;
+      byId('prefSms').checked = prefs.sms_enabled === true;
+      byId('prefQuietStart').value = String(prefs.quiet_hours_start || '').slice(0, 5);
+      byId('prefQuietEnd').value = String(prefs.quiet_hours_end || '').slice(0, 5);
+    }
+  };
+
+  const renderThreads = () => {
+    const threads = data().chat_threads || [];
+    byId('threadList').innerHTML = threads.length ? threads.map((thread) => `<button type="button" class="thread ${state.thread === thread.id && !state.newThread ? 'is-active' : ''}" data-thread="${esc(thread.id)}">
+      <strong>${esc(thread.subject || 'پشتیوانی')}</strong><small>${esc(relTime(thread.last_message_at || thread.created_at))}</small>
+    </button>`).join('') : '<p class="fine">هێشتا گفتوگۆیەک نییە. یەکەم پەیامت بنێرە.</p>';
+  };
+
+  const renderAll = () => {
+    renderIdentity();
+    renderKpis();
+    renderOverview();
+    renderShipments();
+    renderReceipts();
+    renderQuotes();
+    renderFinance();
+    renderNotifications();
+    renderDocuments();
+    renderSettings();
+    renderThreads();
+  };
+
+  const renderSkeletons = () => {
+    const skeleton = '<div class="skeleton"></div><div class="skeleton"></div>';
+    ['activeShipments', 'recentNotifications', 'shipmentList', 'quoteList', 'notificationList', 'documentList'].forEach((id) => { byId(id).innerHTML = skeleton; });
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Data loading                                                        */
+  /* ------------------------------------------------------------------ */
+  const showAccountAlert = (html) => {
+    const node = byId('accountAlert');
+    node.innerHTML = html;
+    node.hidden = !html;
+  };
+
+  const load = async () => {
+    if (state.loading) return state.loading;
+    state.loading = (async () => {
+      try {
+        state.data = await customerApi();
+        showAccountAlert('');
+        renderAll();
+        if (state.view === 'messages') openThreadFromState();
+      } catch (error) {
+        if (error.status === 401) { await signOut(); return; }
+        if (error.status === 403) {
+          state.data = { profile: { name: state.session?.user?.user_metadata?.full_name || state.session?.user?.email || 'کڕیار' } };
+          renderAll();
+          showAccountAlert(`${icon('alert')}<span><strong>هەژمارەکەت پێویستی بە پشتڕاستکردنەوە هەیە.</strong> چوونەژوورەوە سەرکەوتوو بوو، بەڵام ئەم هەژمارە هێشتا بە کۆدی GC ـەوە نەبەستراوەتەوە یان چالاک نییە. <a href="${SUPPORT_WHATSAPP}" target="_blank" rel="noopener noreferrer">پەیوەندی بە پشتیوانی بکە</a>.</span>`);
+          return;
+        }
+        showAccountAlert(`${icon('alert')}<span>داتاکان بار نەبوون. <button type="button" class="btn sm" data-reload>دووبارە هەوڵ بدەوە</button></span>`);
+        throw error;
+      } finally {
+        state.loading = null;
+      }
+    })();
+    return state.loading;
+  };
+  const scheduleReload = (delay = 900) => {
+    window.clearTimeout(state.reloadTimer);
+    state.reloadTimer = window.setTimeout(() => load().catch(() => {}), delay);
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Realtime                                                            */
+  /* ------------------------------------------------------------------ */
+  const setLive = (mode) => {
+    const node = byId('liveStatus');
+    node.className = `live-status ${mode === 'live' ? 'is-live' : mode === 'offline' ? 'is-offline' : 'is-connecting'}`;
+    node.title = mode === 'live' ? 'ئاگادارکردنەوەی ڕاستەوخۆ چالاکە' : mode === 'offline' ? 'پەیوەندی ڕاستەوخۆ پچڕاوە' : 'پەیوەندی دەکرێت…';
+  };
+  const stopRealtime = async () => {
+    const channel = state.channel;
+    state.channel = null;
+    if (channel) await sb.removeChannel(channel).catch(() => {});
+    setLive('connecting');
+  };
+  const startRealtime = async (userId) => {
+    if (state.channel?.gcUser === userId) return;
+    await stopRealtime();
+    const channel = sb.channel(`gc-portal-${userId}`);
+    channel.gcUser = userId;
+    channel
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_notifications', filter: `customer_user_id=eq.${userId}` }, (payload) => {
+        if (payload.eventType === 'INSERT' && payload.new?.title) toast(payload.new.title);
+        scheduleReload();
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'customer_chat_messages' }, (payload) => {
+        const message = payload.new || {};
+        if (message.thread_id && message.thread_id === state.thread && state.view === 'messages') appendMessage(message);
+        if (message.sender_type === 'staff') {
+          if (state.view !== 'messages' || message.thread_id !== state.thread) toast('پەیامێکی نوێ لە ستافەوە هات.');
+          scheduleReload(1500);
+        }
+      })
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') setLive('live');
+        else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) setLive('offline');
+      });
+    state.channel = channel;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Shipment drawer                                                     */
+  /* ------------------------------------------------------------------ */
+  let drawerReturnFocus = null;
+  const mapEmbed = (lat, lng) => {
+    const la = Number(lat);
+    const lo = Number(lng);
+    if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return '';
+    const d = 0.6;
+    const bbox = [lo - d, la - d / 2, lo + d, la + d / 2].map((v) => v.toFixed(4)).join(',');
+    return `<iframe class="map-frame" title="شوێنی بار لەسەر نەخشە" loading="lazy" referrerpolicy="no-referrer" src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&amp;layer=mapnik&amp;marker=${la.toFixed(5)},${lo.toFixed(5)}"></iframe>`;
+  };
+  const openShipment = (id) => {
+    const shipment = (data().shipments || []).find((item) => String(item.id) === String(id));
+    if (!shipment) return;
+    const sid = String(shipment.id);
+    const related = (key) => (data()[key] || []).filter((item) => String(item.shipment_id) === sid);
+    const events = related('events').sort((a, b) => new Date(b.occurred_at || 0) - new Date(a.occurred_at || 0));
+    const cargo = related('cargo_items');
+    const packages = related('packages');
+    const docs = related('documents');
+    const invoices = related('invoices');
+    const receipts = related('receipts');
+    const pods = related('pods');
+    const index = stepIndex(shipment);
+    const lat = shipment.current_lat ?? events.find((e) => e.lat != null)?.lat;
+    const lng = shipment.current_lng ?? events.find((e) => e.lng != null)?.lng;
+    const totalKnown = shipment.total_amount != null && !shipment.is_consolidated;
+    byId('drawerEyebrow').textContent = `${modeLabel(shipment.transport_mode)} · ${place(shipment.origin_key)} ← ${place(shipment.dest_key)}`;
+    byId('drawerTitle').textContent = shipment.tracking_id || sid;
+    byId('drawerBody').innerHTML = `
+      <section class="card">${stepsHtml(index)}</section>
+      ${shipment.is_consolidated ? '<div class="banner">ئەمە بارێکی کۆکراوەیە؛ تەنها کاڵا و زانیاریی تایبەت بە هەژماری خۆت پیشان دەدرێت.</div>' : ''}
+      <section class="card">
+        <header class="card-head"><h3>پوختە</h3>${pill(shipment.status)}</header>
+        <dl class="facts">
+          <div><dt>شوێنی ئێستا</dt><dd>${esc(shipment.current_location_label || '—')}</dd></div>
+          <div><dt>ETA</dt><dd>${esc(fmtDate(shipment.eta, false))}</dd></div>
+          <div><dt>کێش</dt><dd dir="ltr">${shipment.weight_kg ? `${esc(num(shipment.weight_kg))} kg` : '—'}</dd></div>
+          <div><dt>قەبارە</dt><dd dir="ltr">${shipment.volume_cbm ? `${esc(num(shipment.volume_cbm, 3))} CBM` : '—'}</dd></div>
+          <div><dt>کارتۆن / پارچە</dt><dd>${esc(num(shipment.box_count || 0, 0))} / ${esc(num(shipment.items_count || 0, 0))}</dd></div>
+          <div><dt>دوایین نوێکاری</dt><dd>${esc(fmtDate(shipment.tracking_updated_at || shipment.updated_at))}</dd></div>
+          ${totalKnown ? `<div><dt>کۆی تێچوو</dt><dd dir="ltr">${esc(money(shipment.total_amount, shipment.currency))}</dd></div><div><dt>دراو</dt><dd dir="ltr">${esc(money(shipment.paid_amount, shipment.currency))}</dd></div>` : ''}
+        </dl>
+        ${mapEmbed(lat, lng)}
+      </section>
+      ${cargo.length || shipment.cargo_description ? `<section class="card"><header class="card-head"><h3>کاڵاکانت</h3></header><div class="stack">${cargo.length ? cargo.map((row) => `<div class="row-item"><div class="row"><strong>${esc(row.item_name || 'کاڵا')}</strong>${row.item_status ? pill(row.item_status) : ''}</div><div class="meta">${Number(row.quantity_pc) > 0 ? `<span>${esc(num(row.quantity_pc, 0))} pc</span>` : ''}${Number(row.box_count) > 0 ? `<span>${esc(num(row.box_count, 0))} box</span>` : ''}${Number(row.weight_kg) > 0 ? `<span dir="ltr">${esc(num(row.weight_kg))} kg</span>` : ''}${row.notes ? `<span>${esc(row.notes)}</span>` : ''}</div></div>`).join('') : `<p>${esc(shipment.cargo_description)}</p>`}</div></section>` : ''}
+      <section class="card"><header class="card-head"><h3>مێژووی جووڵە</h3></header>${timelineHtml(events)}</section>
+      ${packages.length ? `<section class="card"><header class="card-head"><h3>پاکێجەکان</h3></header><div class="stack">${packages.map((p) => `<div class="row-item"><div class="row"><strong class="ltr">${esc(p.package_code || 'Package')}</strong><span class="pill">${esc(p.package_type || 'carton')}</span></div><div class="meta"><span>${esc(p.description || '')}</span>${p.weight_kg != null ? `<span dir="ltr">${esc(num(p.weight_kg))} kg</span>` : ''}</div></div>`).join('')}</div></section>` : ''}
+      ${receipts.length ? `<section class="card"><header class="card-head"><h3>پسوولەی کۆگا</h3></header><div class="stack">${receipts.map((r) => `<div class="row-item"><div class="row"><strong>${esc(r.batch_code || 'Receipt')}</strong>${pill(r.verification_status || 'received')}</div><div class="meta"><span>${esc(r.location || r.warehouse || '')}</span><span>${esc(fmtDate(r.received_at))}</span></div>${photosHtml(r.photos, 'بەڵگەی کۆگا')}</div>`).join('')}</div></section>` : ''}
+      ${invoices.length ? `<section class="card"><header class="card-head"><h3>پسوولەی دارایی</h3></header><div class="stack">${invoices.map((inv) => { const bal = Math.max(0, Number(inv.total || 0) - Number(inv.paid_total || 0)); return `<div class="row-item"><div class="row"><strong class="ltr">${esc(inv.invoice_number || 'Invoice')}</strong>${pill(inv.status)}</div><div class="meta"><span dir="ltr">${esc(money(inv.total, inv.currency))}</span><span>ماوە: <span dir="ltr">${esc(money(bal, inv.currency))}</span></span></div>${bal > 0 && inv.status !== 'paid' ? `<div class="actions"><button type="button" class="btn primary sm" data-pay-invoice="${esc(inv.id)}">${icon('wallet')}پارەدان</button></div>` : ''}</div>`; }).join('')}</div></section>` : ''}
+      ${docs.length ? `<section class="card"><header class="card-head"><h3>بەڵگەنامەکان</h3></header><div class="stack">${docs.map(documentHtml).join('')}</div></section>` : ''}
+      ${pods.length ? `<section class="card"><header class="card-head"><h3>بەڵگەی گەیاندن</h3></header><div class="stack">${pods.map(podHtml).join('')}</div></section>` : ''}
+    `;
+    drawerReturnFocus = document.activeElement;
+    byId('drawer').hidden = false;
+    document.body.style.overflow = 'hidden';
+    document.querySelector('.drawer-head .icon-btn').focus();
+  };
+  const closeDrawer = () => {
+    if (byId('drawer').hidden) return;
+    byId('drawer').hidden = true;
+    document.body.style.overflow = '';
+    drawerReturnFocus?.focus?.();
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Requests and rates                                                  */
+  /* ------------------------------------------------------------------ */
+  const RATES = {
+    chinaAir: { label: 'چین ← هەولێر (ئاسمانی)', transit: '7–10 ڕۆژ', unit: 'kg', kinds: [['normal', 'کاڵای ئاسایی', 9], ['screen', 'شاشە / LCD', 12], ['battery', 'کاڵای باتری‌دار', 14]] },
+    chinaSea: { label: 'چین ← هەولێر (دەریایی)', transit: '~60 ڕۆژ', unit: 'CBM', kinds: [['sea', 'باری دەریایی', 300]] },
+    usaAir: { label: 'ئەمریکا ← هەولێر (ئاسمانی)', transit: '10–15 ڕۆژ', unit: 'kg', kinds: [['usa', 'باری ئاسمانی', 13]] },
+    dubaiAir: { label: 'دوبەی ← هەولێر (ئاسمانی)', transit: '3–7 ڕۆژ', unit: 'دانە', kinds: [['usedPhone', 'iPhone / Android ـی بەکارهاتوو', 15], ['newPhone', 'iPhone 17 / S25–S26', 22], ['laptop', 'لاپتۆپ', 10.5], ['accessory', 'ئاکسسوارات', 8.25]] },
+    dubaiLand: { label: 'دوبەی ← هەولێر (وشکانی)', transit: '14–25 ڕۆژ', unit: 'kg', kinds: [['clothes', 'جل / Shein', 1.5], ['cosmetic', 'کۆسمێتیک / ئەلیکترۆنی', 4], ['perfume', 'عەتر / iHerb', 12]] },
+  };
+  const fillRateKinds = () => {
+    const route = RATES[byId('rateRoute').value];
+    byId('rateKind').innerHTML = route.kinds.map(([key, label, price]) => `<option value="${esc(key)}">${esc(label)} — $${esc(price)}/${esc(route.unit)}</option>`).join('');
+    byId('rateUnitLabel').textContent = route.unit === 'kg' ? 'کێش (kg)' : route.unit === 'CBM' ? 'قەبارە (CBM)' : 'ژمارەی دانە';
+    computeRate();
+  };
+  const computeRate = () => {
+    const route = RATES[byId('rateRoute').value];
+    const kind = route.kinds.find(([key]) => key === byId('rateKind').value) || route.kinds[0];
+    const qty = Math.max(0, Number(byId('rateQty').value || 0));
+    byId('rateTotal').textContent = `$${num(qty * kind[2])}`;
+    byId('rateMeta').textContent = `${route.label} · ماوەی گەیاندن ${route.transit} · $${kind[2]} بۆ هەر ${route.unit}`;
+  };
+  const initRates = () => {
+    byId('rateRoute').innerHTML = Object.entries(RATES).map(([key, route]) => `<option value="${esc(key)}">${esc(route.label)}</option>`).join('');
+    fillRateKinds();
+  };
+
+  const compliance = () => {
+    const product = byId('reqProduct').value;
+    const text = [product, byId('reqDescription').value, byId('reqNotes').value].join(' ');
+    const medical = /medical|medicine|medication|surgical|clinic|hospital|پزیشک|دەرمان|نەشتەرگەری/i.test(text);
+    const battery = /battery|batteries|lithium|power\s?bank|باتری|پاتری/i.test(text);
+    const liquid = /liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتر|پەرفیوم/i.test(text);
+    return { product, medical, battery, liquid, needsMsds: battery || liquid };
+  };
+  const syncRequestForm = () => {
+    const sea = byId('reqMode').value === 'sea';
+    byId('reqWeightLabel').textContent = sea ? 'کێش (kg) — ئارەزوومەندانە' : 'کێش (kg)';
+    byId('reqVolumeLabel').textContent = sea ? 'قەبارە (CBM)' : 'قەبارە (CBM) — ئارەزوومەندانە';
+    const c = compliance();
+    const note = byId('complianceNote');
+    byId('msdsField').hidden = !c.needsMsds;
+    if (c.medical) {
+      note.className = 'banner danger';
+      note.innerHTML = `${icon('alert')}<span>ئامێر و کەلوپەلی پزیشکی بە هیچ شێوەیەک وەرناگیرێت.</span>`;
+      note.hidden = false;
+    } else if (c.needsMsds) {
+      note.className = 'banner warn';
+      note.innerHTML = `${icon('alert')}<span>بۆ کاڵای باتری‌دار یان شلەمەنی، بڕوانامەی MSDS (PDF یان وێنە، کەمتر لە 10MB) پێویستە.</span>`;
+      note.hidden = false;
+    } else {
+      note.hidden = true;
+    }
+  };
+
+  const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/pjpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif', 'image/gif': 'gif', 'image/heic': 'heic', 'image/heif': 'heif' };
+  const IMAGE_EXT_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', heic: 'image/heic', heif: 'image/heif' };
+  const MSDS_TYPES = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+  const MSDS_EXT_MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+  const MAX_UPLOAD = 10 * 1024 * 1024;
+  const fileExt = (file) => String(file?.name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
+  const fileKind = (file, byType, byExt) => {
+    if (!file) return null;
+    const mime = String(file.type || '').split(';')[0].trim().toLowerCase();
+    const ext = byType[mime] || (byExt[fileExt(file)] ? fileExt(file) : '');
+    if (!ext || file.size <= 0 || file.size > MAX_UPLOAD) return false;
+    return { ext: ext === 'jpeg' ? 'jpg' : ext, mime: byExt[ext] || mime };
+  };
+
+  const onRequest = async (event) => {
+    event.preventDefault();
+    const button = byId('requestSubmit');
+    if (button.disabled) return;
+    const msg = byId('requestMsg');
+    const session = (await sb.auth.getSession()).data.session;
+    if (!session) { setMsg(msg, 'تکایە سەرەتا بچۆ ژوورەوە.', 'error'); return; }
+    const mode = byId('reqMode').value;
+    const readNumber = (id) => {
+      const raw = String(byId(id).value ?? '').trim();
+      if (!raw) return null;
+      const value = Number(raw);
+      return Number.isFinite(value) ? value : Number.NaN;
+    };
+    const weight = readNumber('reqWeight');
+    const volume = readNumber('reqVolume');
+    const items = readNumber('reqItems');
+    const description = byId('reqDescription').value.trim();
+    const c = compliance();
+    if (c.medical) { setMsg(msg, 'ئامێر و کەلوپەلی پزیشکی وەرناگیرێت.', 'error'); return; }
+    const weightOk = mode === 'sea' ? (weight === null || (Number.isFinite(weight) && weight > 0)) : (Number.isFinite(weight) && weight > 0);
+    const volumeOk = mode === 'sea' ? (Number.isFinite(volume) && volume > 0) : (volume === null || (Number.isFinite(volume) && volume >= 0));
+    const itemsOk = items === null || (Number.isInteger(items) && items > 0);
+    if (!weightOk || !volumeOk || !itemsOk) {
+      setMsg(msg, mode === 'sea' ? 'بۆ باری دەریایی قەبارەی CBM پێویستە.' : 'کێشی بار دەبێت لە سفر زیاتر بێت.', 'error');
+      (mode === 'sea' ? byId('reqVolume') : byId('reqWeight')).focus();
+      return;
+    }
+    if (!description) { setMsg(msg, 'وەسفێکی کورتی کاڵاکە بنووسە.', 'error'); byId('reqDescription').focus(); return; }
+    const image = byId('reqImage').files?.[0] || null;
+    const msds = c.needsMsds ? (byId('reqMsds').files?.[0] || null) : null;
+    const imageKind = fileKind(image, IMAGE_TYPES, IMAGE_EXT_MIME);
+    const msdsKind = fileKind(msds, MSDS_TYPES, MSDS_EXT_MIME);
+    if (imageKind === false) { setMsg(msg, 'وێنە دەبێت JPEG، PNG، WebP، AVIF، GIF یان HEIC بێت و لە 10MB کەمتر بێت.', 'error'); return; }
+    if (c.needsMsds && !msds) { setMsg(msg, 'بۆ ئەم جۆرە کاڵایە بڕوانامەی MSDS پێویستە.', 'error'); byId('reqMsds').focus(); return; }
+    if (msdsKind === false) { setMsg(msg, 'فایلی MSDS دەبێت PDF یان وێنە بێت و لە 10MB کەمتر بێت.', 'error'); return; }
+
+    busy(button, true);
+    setMsg(msg, 'داواکارییەکەت دەنێردرێت…');
+    const userId = session.user.id;
+    const uploaded = [];
+    let submitted = false;
+    let responseStatus = null;
+    try {
+      let imagePath = null;
+      let msdsPath = null;
+      if (image && imageKind) {
+        const path = `${userId}/${randomId()}.${imageKind.ext}`;
+        const { data: up, error } = await sb.storage.from('customer-request-photos').upload(path, image, { cacheControl: '3600', upsert: false, contentType: imageKind.mime });
+        if (error) throw new Error('بارکردنی وێنە سەرکەوتوو نەبوو.');
+        imagePath = up?.path || path;
+        uploaded.push(['customer-request-photos', imagePath]);
+      }
+      if (msds && msdsKind) {
+        const path = `${userId}/${randomId()}.${msdsKind.ext}`;
+        const { data: up, error } = await sb.storage.from('customer-msds-documents').upload(path, msds, { cacheControl: '3600', upsert: false, contentType: msdsKind.mime });
+        if (error) throw new Error('بارکردنی MSDS سەرکەوتوو نەبوو.');
+        msdsPath = up?.path || path;
+        uploaded.push(['customer-msds-documents', msdsPath]);
+      }
+      submitted = true;
+      const country = byId('reqCountry').value;
+      const result = await customerApi('request_quote', {
+        request_type: byId('reqType').value,
+        origin_key: country,
+        cargo_country: country,
+        dest_key: 'Erbil',
+        transport_mode: mode,
+        weight_kg: weight,
+        volume_cbm: volume,
+        items_count: items,
+        service_level: byId('reqService').value,
+        incoterm: byId('reqIncoterm').value,
+        product_type: c.product,
+        cargo_description: description,
+        notes: byId('reqNotes').value.trim() || null,
+        cargo_image_path: imagePath,
+        msds_document_path: msdsPath,
+        has_battery: c.battery,
+        has_liquid: c.liquid,
+        medical_device: c.medical,
+        msds_provided: Boolean(msdsPath),
+      }).catch((error) => { responseStatus = error.status || null; throw error; });
+      setMsg(msg, `داواکارییەکەت نێردرا (ژمارە ${String(result.request?.id || '').slice(0, 8).toUpperCase()}). ستاف بەم زووانە وەڵامت دەداتەوە.`, 'success');
+      byId('requestForm').reset();
+      syncRequestForm();
+      load().catch(() => {});
+    } catch (error) {
+      // Remove private uploads when the request was never accepted by the server.
+      const cleanup = !submitted || (responseStatus !== null && responseStatus >= 400 && responseStatus < 500);
+      if (cleanup) {
+        await Promise.all(uploaded.map(([bucket, path]) => sb.storage.from(bucket).remove([path]).catch(() => {})));
+      }
+      setMsg(msg, error.message || 'ناردنی داواکاری سەرکەوتوو نەبوو.', 'error');
+    } finally {
+      busy(button, false);
+    }
+  };
+
+  const acceptQuote = async (button) => {
+    busy(button, true);
+    try {
+      await customerApi('accept_quote', { id: button.dataset.acceptQuote });
+      toast('نرخەکە پەسەندکرا.', 'success');
+      await load();
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      busy(button, false);
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Notifications and documents                                         */
+  /* ------------------------------------------------------------------ */
+  const markRead = async (ids) => {
+    for (const id of ids) {
+      await customerApi('mark_notification_read', { id });
+      const item = (data().notifications || []).find((n) => n.id === id);
+      if (item) item.read_at = new Date().toISOString();
+    }
+    renderKpis();
+    renderNotifications();
+    renderOverview();
+  };
+
+  const openDocument = async (button) => {
+    const id = button.dataset.document;
+    const popup = window.open('', '_blank', 'noopener');
+    busy(button, true);
+    try {
+      const result = await callFn('document-access', { query: { document_id: id }, auth: 'required' });
+      const url = safeUrl(result.url);
+      if (!url) throw new Error('بەستەری بەڵگەنامە بەردەست نییە.');
+      if (popup) popup.location.href = url;
+      else window.location.assign(url);
+    } catch (error) {
+      popup?.close();
+      toast(error.message || 'کردنەوەی بەڵگەنامە سەرکەوتوو نەبوو.', 'error');
+    } finally {
+      busy(button, false);
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Support chat                                                        */
+  /* ------------------------------------------------------------------ */
+  const messageHtml = (message) => `<div class="msg ${message.sender_type === 'customer' ? 'me' : ''}" data-message="${esc(message.id)}">
+    <p>${esc(message.body)}</p><small>${message.sender_type === 'customer' ? 'تۆ' : 'ستاف'} · ${esc(fmtDate(message.created_at))}</small>
+  </div>`;
+  const appendMessage = (message) => {
+    const box = byId('chatMessages');
+    if (!message.id || box.querySelector(`[data-message="${CSS.escape(String(message.id))}"]`)) return;
+    box.querySelector('.empty')?.remove();
+    box.insertAdjacentHTML('beforeend', messageHtml(message));
+    box.scrollTop = box.scrollHeight;
+  };
+  const setComposeMode = () => {
+    byId('chatSubjectInput').hidden = !state.newThread;
+    const thread = (data().chat_threads || []).find((t) => t.id === state.thread);
+    byId('chatSubject').textContent = state.newThread ? 'گفتوگۆی نوێ' : (thread?.subject || 'پشتیوانی Globall Cloud');
+    byId('chatMeta').textContent = state.newThread ? 'بابەت و پەیامەکەت بنووسە' : thread ? `${STATUS[thread.status]?.[0] || thread.status || ''} · ${relTime(thread.last_message_at || thread.created_at)}` : '';
+  };
+  const loadMessages = async (threadId) => {
+    const box = byId('chatMessages');
+    box.innerHTML = '<div class="skeleton"></div>';
+    const { data: rows, error } = await sb.from('customer_chat_messages')
+      .select('id,thread_id,sender_type,body,created_at,read_at')
+      .eq('thread_id', threadId)
+      .order('created_at', { ascending: true })
+      .limit(300);
+    if (state.thread !== threadId) return;
+    if (error) { box.innerHTML = empty('chat', 'پەیامەکان بار نەبوون', 'تکایە دواتر هەوڵ بدەوە.'); return; }
+    box.innerHTML = (rows || []).length ? rows.map(messageHtml).join('') : empty('chat', 'هێشتا پەیام نییە', 'یەکەم پەیامت بنووسە.');
+    box.scrollTop = box.scrollHeight;
+    if ((rows || []).some((row) => row.sender_type === 'staff' && !row.read_at)) {
+      customerApi('chat_mark_read', { thread_id: threadId }).catch(() => {});
+    }
+  };
+  const selectThread = (threadId) => {
+    state.thread = threadId;
+    state.newThread = false;
+    renderThreads();
+    setComposeMode();
+    loadMessages(threadId).catch(() => {});
+  };
+  const startNewThread = () => {
+    state.newThread = true;
+    state.thread = null;
+    renderThreads();
+    setComposeMode();
+    byId('chatMessages').innerHTML = empty('chat', 'گفتوگۆی نوێ', 'پرسیار یان داواکارییەکەت بنووسە؛ ستاف لێرە وەڵامت دەداتەوە.');
+    byId('chatSubjectInput').focus();
+  };
+  function openThreadFromState() {
+    const threads = data().chat_threads || [];
+    if (state.newThread) return setComposeMode();
+    if (state.thread && threads.some((t) => t.id === state.thread)) return setComposeMode();
+    if (threads.length) selectThread(threads[0].id);
+    else startNewThread();
+  }
+  const onChatSend = async (event) => {
+    event.preventDefault();
+    const input = byId('chatInput');
+    const body = input.value.trim();
+    if (!body) return;
+    const button = event.currentTarget.querySelector('button[type="submit"]');
+    busy(button, true);
+    setMsg(byId('chatMsg'), '');
+    try {
+      const payload = { body };
+      if (state.thread && !state.newThread) payload.thread_id = state.thread;
+      else payload.subject = byId('chatSubjectInput').value.trim() || 'پشتیوانی کڕیار';
+      const result = await customerApi('chat_send', payload);
+      input.value = '';
+      input.style.height = '';
+      byId('chatSubjectInput').value = '';
+      if (result.message) appendMessage(result.message);
+      if (state.newThread || !state.thread) {
+        state.newThread = false;
+        state.thread = result.thread_id;
+        await load();
+        selectThread(result.thread_id);
+      }
+    } catch (error) {
+      setMsg(byId('chatMsg'), error.message || 'ناردنی پەیام سەرکەوتوو نەبوو.', 'error');
+    } finally {
+      busy(button, false);
+      input.focus();
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Settings                                                            */
+  /* ------------------------------------------------------------------ */
+  const onProfile = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+    const msg = byId('profileMsg');
+    const name = byId('profName').value.trim();
+    if (name.length < 2) { setMsg(msg, 'ناوی تەواو پێویستە.', 'error'); return; }
+    busy(button, true);
+    try {
+      const result = await customerApi('update_profile', {
+        full_name: name, phone: byId('profPhone').value.trim(), email: byId('profEmail').value.trim(), language: byId('profLang').value,
+      });
+      delete form.dataset.dirty;
+      setMsg(msg, result.email_confirmation_required ? 'پاشەکەوت کرا. بۆ گۆڕینی ئیمەیڵ، بەستەری پشتڕاستکردنەوە بۆ ئیمەیڵە نوێیەکەت نێردرا.' : 'پڕۆفایل پاشەکەوت کرا.', 'success');
+      await load();
+    } catch (error) {
+      setMsg(msg, error.message, 'error');
+    } finally {
+      busy(button, false);
+    }
+  };
+
+  const onPassword = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+    const msg = byId('passwordMsg');
+    const current = byId('pwCurrent').value;
+    const next = byId('pwNew').value;
+    if (!current) { setMsg(msg, 'وشەی نهێنیی ئێستا بنووسە.', 'error'); return; }
+    if (next.length < 12) { setMsg(msg, 'وشەی نهێنیی نوێ دەبێت لانیکەم ١٢ پیت بێت.', 'error'); return; }
+    if (next !== byId('pwConfirm').value) { setMsg(msg, 'دووبارەکردنەوەی وشەی نهێنی هاوتا نییە.', 'error'); return; }
+    if (next === current) { setMsg(msg, 'وشەی نهێنیی نوێ دەبێت جیاواز بێت.', 'error'); return; }
+    busy(button, true);
+    try {
+      // Re-authenticate with the current password before changing it.
+      const profile = data().profile || {};
+      const email = state.session?.user?.email || '';
+      const identifier = profile.code && !/@/.test(email) ? profile.code : (email || profile.code || '');
+      try { await signIn(identifier, current); } catch { throw new Error('وشەی نهێنیی ئێستا هەڵەیە.'); }
+      await callFn('account-self-password', { method: 'POST', body: { password: next }, auth: 'required' });
+      form.reset();
+      setMsg(msg, 'وشەی نهێنی گۆڕدرا.', 'success');
+    } catch (error) {
+      setMsg(msg, error.message || 'گۆڕینی وشەی نهێنی سەرکەوتوو نەبوو.', 'error');
+    } finally {
+      busy(button, false);
+    }
+  };
+
+  const onPrefs = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+    busy(button, true);
+    try {
+      await customerApi('update_notification_preferences', {
+        in_app_enabled: byId('prefInApp').checked,
+        whatsapp_enabled: byId('prefWhatsapp').checked,
+        email_enabled: byId('prefEmail').checked,
+        sms_enabled: byId('prefSms').checked,
+        quiet_hours_start: byId('prefQuietStart').value || null,
+        quiet_hours_end: byId('prefQuietEnd').value || null,
+      });
+      delete form.dataset.dirty;
+      setMsg(byId('prefsMsg'), 'ڕێکخستنەکان پاشەکەوت کران.', 'success');
+      await load();
+    } catch (error) {
+      setMsg(byId('prefsMsg'), error.message, 'error');
+    } finally {
+      busy(button, false);
+    }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Invoice payment (QiCard / FIB through payment-checkout)              */
+  /* ------------------------------------------------------------------ */
+  const PAY_FINAL = ['succeeded', 'failed', 'cancelled', 'expired'];
+  const stopPayPolling = () => {
+    if (state.pay.poller) window.clearInterval(state.pay.poller);
+    state.pay.poller = null;
+  };
+  const payApi = (body, query, headers) => callFn('payment-checkout', { method: body ? 'POST' : 'GET', body, query, headers, auth: 'required' });
+  const renderPayForm = () => {
+    const invoice = state.pay.invoice;
+    const balance = Math.max(0, Number(invoice.total || 0) - Number(invoice.paid_total || 0));
+    byId('payBody').innerHTML = `
+      <dl class="facts">
+        <div><dt>پسوولە</dt><dd class="ltr">${esc(invoice.invoice_number || '—')}</dd></div>
+        <div><dt>ماوە</dt><dd dir="ltr">${esc(money(balance, invoice.currency))}</dd></div>
+      </dl>
+      <div class="providers" role="group" aria-label="ڕێگای پارەدان">
+        <button type="button" class="provider" data-provider="qicard" aria-pressed="${state.pay.provider === 'qicard'}">QiCard</button>
+        <button type="button" class="provider" data-provider="fib" aria-pressed="${state.pay.provider === 'fib'}">FIB</button>
+      </div>
+      <form id="payForm" class="form" novalidate>
+        <label class="field"><span>بڕی پارەدان (${esc(String(invoice.currency || 'IQD').toUpperCase())})</span><input id="payAmount" type="number" min="0" step="0.01" dir="ltr" value="${esc(balance.toFixed(2))}" required></label>
+        <button id="paySubmit" class="btn primary block" type="submit">${icon('wallet')}دروستکردنی پارەدان</button>
+        <p id="payMsg" class="form-msg" role="status" aria-live="polite"></p>
+      </form>`;
+  };
+  const renderPayResult = (payload) => {
+    const session = payload.session || payload;
+    const provider = payload.provider || {};
+    state.pay.session = session;
+    const status = session.status || 'pending';
+    const qr = session.qr_code || provider.qrCode;
+    const qrSrc = typeof qr === 'string' && (/^data:image\/(png|jpeg|svg\+xml);base64,/i.test(qr) || /^https:\/\//i.test(qr)) ? qr : '';
+    const code = session.readable_code || provider.readableCode;
+    const link = safeUrl(session.checkout_url || provider.checkoutUrl);
+    byId('payBody').innerHTML = `
+      <div class="row-item"><div class="row"><strong>${esc(String(session.provider || state.pay.provider).toUpperCase())}</strong>${pill(status)}</div>
+        <div class="meta"><span dir="ltr">${esc(money(session.amount, session.currency))}</span></div></div>
+      ${qrSrc ? `<img class="pay-qr" src="${esc(qrSrc)}" alt="QR code ـی پارەدان">` : ''}
+      ${code ? `<p>کۆدی پارەدان: <strong class="ltr">${esc(code)}</strong></p>` : ''}
+      ${session.failure_reason ? `<div class="banner danger">${esc(session.failure_reason)}</div>` : ''}
+      <div class="row-item"><div class="actions">
+        ${link && !PAY_FINAL.includes(status) ? `<a class="btn primary" href="${esc(link)}" target="_blank" rel="noopener noreferrer">کردنەوەی پەڕەی پارەدان</a>` : ''}
+        <button type="button" class="btn" data-pay-refresh ${PAY_FINAL.includes(status) ? 'disabled' : ''}>${icon('refresh')}نوێکردنەوەی دۆخ</button>
+        <button type="button" class="btn danger-ghost" data-pay-cancel ${PAY_FINAL.includes(status) ? 'disabled' : ''}>هەڵوەشاندنەوە</button>
+      </div></div>`;
+    if (PAY_FINAL.includes(status)) {
+      stopPayPolling();
+      if (status === 'succeeded') { toast('پارەدان سەرکەوتوو بوو.', 'success'); load().catch(() => {}); }
+    }
+  };
+  const openPay = async (invoiceId) => {
+    const dialog = byId('payDialog');
+    stopPayPolling();
+    state.pay = { invoice: null, session: null, provider: 'qicard', poller: null, key: null, invoiceId };
+    byId('payBody').innerHTML = '<div class="skeleton"></div>';
+    if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
+    try {
+      const result = await payApi(undefined, { invoice_id: invoiceId });
+      state.pay.invoice = result.invoice;
+      if (String(result.invoice?.status || '').toLowerCase() === 'paid') {
+        byId('payBody').innerHTML = '<div class="banner">ئەم پسوولەیە پێشتر بە تەواوی دراوە.</div>';
+        return;
+      }
+      renderPayForm();
+    } catch (error) {
+      byId('payBody').innerHTML = `<div class="banner warn">${icon('alert')}<span><strong>پارەدانی ئۆنلاین ئێستا بەردەست نییە.</strong> تکایە بۆ پارەدانی ئەم پسوولەیە <a href="${SUPPORT_WHATSAPP}" target="_blank" rel="noopener noreferrer">پەیوەندی بە ستاف بکە</a>.<br><small class="muted">${esc(error.message || '')}</small></span></div>`;
+    }
+  };
+  const payKey = () => {
+    const storageKey = `gc-pay-${state.pay.provider}-${state.pay.invoiceId}`;
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) return saved;
+      const value = `${randomId()}-${Date.now()}`;
+      sessionStorage.setItem(storageKey, value);
+      return value;
+    } catch {
+      return `${randomId()}-${Date.now()}`;
+    }
+  };
+  const onPaySubmit = async (event) => {
+    event.preventDefault();
+    const button = byId('paySubmit');
+    const amount = Number(byId('payAmount').value);
+    const invoice = state.pay.invoice;
+    const balance = Math.max(0, Number(invoice.total || 0) - Number(invoice.paid_total || 0));
+    if (!Number.isFinite(amount) || amount <= 0 || amount > balance) { setMsg(byId('payMsg'), 'بڕەکە دەبێت لە نێوان سفر و بڕی ماوەدا بێت.', 'error'); return; }
+    busy(button, true);
+    try {
+      state.pay.key = state.pay.key || payKey();
+      const result = await payApi({ action: 'create', data: { provider: state.pay.provider, invoice_id: state.pay.invoiceId, amount, idempotency_key: state.pay.key } }, undefined, { 'x-idempotency-key': state.pay.key });
+      renderPayResult(result);
+      stopPayPolling();
+      state.pay.poller = window.setInterval(refreshPay, 10000);
+    } catch (error) {
+      setMsg(byId('payMsg'), error.message, 'error');
+      busy(button, false);
+    }
+  };
+  async function refreshPay() {
+    if (!state.pay.session?.id) return;
+    try { renderPayResult(await payApi({ action: 'status', data: { session_id: state.pay.session.id } })); } catch (error) { toast(error.message, 'error'); }
+  }
+  const cancelPay = async () => {
+    if (!state.pay.session?.id || !window.confirm('دڵنیایت لە هەڵوەشاندنەوەی ئەم پارەدانە؟')) return;
+    try { renderPayResult(await payApi({ action: 'cancel', data: { session_id: state.pay.session.id } })); } catch (error) { toast(error.message, 'error'); }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Events                                                              */
+  /* ------------------------------------------------------------------ */
+  const copyText = async (value) => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      toast(`کۆپی کرا: ${value}`, 'success');
+    } catch {
+      toast(value);
+    }
+  };
+
+  const bindEvents = () => {
+    byId('loginForm').addEventListener('submit', onLogin);
+    byId('trackForm').addEventListener('submit', onTrack);
+    byId('requestForm').addEventListener('submit', onRequest);
+    byId('chatForm').addEventListener('submit', onChatSend);
+    byId('profileForm').addEventListener('submit', onProfile);
+    byId('passwordForm').addEventListener('submit', onPassword);
+    byId('prefsForm').addEventListener('submit', onPrefs);
+    byId('profileForm').addEventListener('input', (e) => { e.currentTarget.dataset.dirty = '1'; });
+    byId('prefsForm').addEventListener('change', (e) => { e.currentTarget.dataset.dirty = '1'; });
+    ['reqMode', 'reqProduct'].forEach((id) => byId(id).addEventListener('change', syncRequestForm));
+    ['reqDescription', 'reqNotes'].forEach((id) => byId(id).addEventListener('input', syncRequestForm));
+    byId('rateRoute').addEventListener('change', fillRateKinds);
+    byId('rateKind').addEventListener('change', computeRate);
+    byId('rateQty').addEventListener('input', computeRate);
+    byId('shipmentSearch').addEventListener('input', (e) => { state.search = e.target.value; renderShipments(); });
+    byId('chatInput').addEventListener('input', (e) => { e.target.style.height = ''; e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`; });
+    byId('chatInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); byId('chatForm').requestSubmit(); }
+    });
+    byId('payDialog').addEventListener('close', () => { stopPayPolling(); });
+    byId('payDialog').addEventListener('submit', (e) => { if (e.target.id === 'payForm') onPaySubmit(e); });
+
+    document.addEventListener('click', (event) => {
+      const target = event.target.closest('button, a');
+      if (!target) return;
+      const d = target.dataset;
+      if (d.authTab) return setAuthTab(d.authTab);
+      if (d.togglePassword !== undefined) {
+        const input = byId(d.togglePassword);
+        input.type = input.type === 'password' ? 'text' : 'password';
+        return undefined;
+      }
+      if (d.shipment) return openShipment(d.shipment);
+      if (d.closeDrawer !== undefined) return closeDrawer();
+      if (d.openSidebar !== undefined) return openSidebar();
+      if (d.closeSidebar !== undefined) return closeSidebar();
+      if (d.logout !== undefined) return signOut();
+      if (d.themeToggle !== undefined) return toggleTheme();
+      if (d.reload !== undefined) {
+        busy(target, true);
+        return load().then(() => toast('داتاکان نوێ کرانەوە.')).catch(() => {}).finally(() => busy(target, false));
+      }
+      if (d.copy !== undefined) return copyText(d.copy);
+      if (d.shipmentFilter) {
+        state.shipmentFilter = d.shipmentFilter;
+        $$('[data-shipment-filter]').forEach((chip) => chip.classList.toggle('is-active', chip === target));
+        return renderShipments();
+      }
+      if (d.filterLink) {
+        state.shipmentFilter = d.filterLink;
+        $$('[data-shipment-filter]').forEach((chip) => chip.classList.toggle('is-active', chip.dataset.shipmentFilter === d.filterLink));
+        renderShipments();
+        return undefined;
+      }
+      if (d.acceptQuote) return acceptQuote(target);
+      if (d.read) { busy(target, true); return markRead([d.read]).catch((e) => { busy(target, false); toast(e.message, 'error'); }); }
+      if (d.readAll !== undefined) { busy(target, true); return markRead(unreadNotifications().map((n) => n.id)).catch((e) => toast(e.message, 'error')).finally(() => busy(target, false)); }
+      if (d.document) return openDocument(target);
+      if (d.thread) return selectThread(d.thread);
+      if (d.newThread !== undefined) return startNewThread();
+      if (d.payInvoice) { closeDrawer(); return openPay(d.payInvoice); }
+      if (d.provider) {
+        state.pay.provider = d.provider;
+        state.pay.key = null;
+        $$('[data-provider]').forEach((b) => b.setAttribute('aria-pressed', String(b === target)));
+        return undefined;
+      }
+      if (d.payRefresh !== undefined) return refreshPay();
+      if (d.payCancel !== undefined) return cancelPay();
+      return undefined;
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (!byId('drawer').hidden) closeDrawer();
+      else if (byId('sidebar').classList.contains('is-open')) closeSidebar();
+    });
+
+    window.addEventListener('hashchange', () => {
+      if (!state.session) return;
+      closeDrawer();
+      showView(currentView());
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.session) scheduleReload(300);
+    });
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Boot                                                                */
+  /* ------------------------------------------------------------------ */
+  const enterApp = async () => {
+    const { data: sessionData } = await sb.auth.getSession();
+    state.session = sessionData.session;
+    if (!state.session) { showAuth(); return; }
+    showApp();
+    renderSkeletons();
+    startRealtime(state.session.user.id).catch(() => setLive('offline'));
+    await load().catch(() => {});
+  };
+
+  // Old /track links (`/?id=` or `/?track=`) open the guest tracking tab.
+  const trackingFromUrl = () => {
+    const params = new URLSearchParams(window.location.search);
+    const value = (params.get('track') || params.get('id') || params.get('tracking') || '').trim();
+    return value && value.length <= 128 ? value : '';
+  };
+
+  const start = async () => {
+    initTheme();
+    $$('[data-year]').forEach((node) => { node.textContent = String(new Date().getFullYear()); });
+    bindEvents();
+    initRates();
+    syncRequestForm();
+
+    sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        if (state.session) { state.session = null; stopRealtime(); showAuth(); }
+        return;
+      }
+      if (session) state.session = session;
+    });
+
+    const tracking = trackingFromUrl();
+    const wantsTrack = Boolean(tracking) || window.location.hash === '#track';
+    const { data: sessionData } = await sb.auth.getSession();
+    if (sessionData.session && !wantsTrack) {
+      await enterApp();
+      return;
+    }
+    showAuth();
+    if (tracking) {
+      setAuthTab('track');
+      byId('trackId').value = tracking;
+      byId('trackForm').requestSubmit();
+    } else if (wantsTrack) {
+      setAuthTab('track');
+      byId('trackId').focus();
+    } else {
+      byId('loginId').focus();
+    }
+  };
+
+  start().catch((error) => {
+    console.error('[portal] start failed', error);
+    showAuth();
+  });
+})();

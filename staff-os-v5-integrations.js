@@ -23,5 +23,5 @@
   function enhanceWarehouse(){const view=document.getElementById('view');if(!view||!view.textContent.includes('کۆگاكان'))return;if(document.getElementById('gcAiInvoiceBtn'))return;const heads=view.querySelector('.section-head .actions');if(!heads)return;const b=document.createElement('button');b.id='gcAiInvoiceBtn';b.className='btn';b.textContent='AI فاتورە';b.onclick=aiInvoiceModal;heads.appendChild(b)}
   function enhanceCustomerChat(){const view=document.getElementById('view');if(!view||!view.textContent.includes('چاتی کڕیار'))return;let b=document.getElementById('gcDebtAssistantBtn');if(b)return;const heads=view.querySelector('.section-head .actions')||view.querySelector('.section-head');if(!heads)return;b=document.createElement('button');b.id='gcDebtAssistantBtn';b.className='btn';b.textContent='قەرزی GC';b.onclick=()=>{const title=document.getElementById('customerChatTitle')?.textContent||'';const m=title.match(/GC-[A-Z0-9-]+/i);gcDebt(m?.[0]||'')};heads.appendChild(b)}
   const observer=new MutationObserver(()=>{enhanceWarehouse();enhanceCustomerChat()});observer.observe(document.body,{subtree:true,childList:true});
-  setTimeout(()=>{enhanceWarehouse();enhanceCustomerChat();try{navigator.serviceWorker?.register('/sw.js',{scope:'/'}).catch(()=>{})}catch{}},900);
+  setTimeout(()=>{enhanceWarehouse();enhanceCustomerChat();},900);
 })();

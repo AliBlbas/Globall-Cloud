@@ -77,7 +77,7 @@ function photoFromVideo(){return new Promise(resolve=>{const v=$('#gcScanVideo')
 async function loadZXing(){
  if(window.ZXingBrowser?.BrowserMultiFormatReader)return window.ZXingBrowser;
  return new Promise((resolve,reject)=>{let s=$('script[data-gc-zxing]');if(s){s.addEventListener('load',()=>window.ZXingBrowser?resolve(window.ZXingBrowser):reject(new Error('Barcode reader بارنەکرا.')),{once:true});s.addEventListener('error',()=>reject(new Error('کتێبخانەی سکانکردن بارنەکرا.')),{once:true});return;}
- s=document.createElement('script');s.src='https://unpkg.com/@zxing/browser@0.2.1';s.async=true;s.dataset.gcZxing='1';s.onload=()=>window.ZXingBrowser?resolve(window.ZXingBrowser):reject(new Error('Barcode reader ئامادە نەبوو.'));s.onerror=()=>reject(new Error('کتێبخانەی سکانکردن بارنەکرا؛ ژمارەکە بە دەست بنووسە.'));document.head.appendChild(s);});
+ s=document.createElement('script');s.src='/vendor/zxing-browser-0.2.1.min.js';s.async=true;s.dataset.gcZxing='1';s.onload=()=>window.ZXingBrowser?resolve(window.ZXingBrowser):reject(new Error('Barcode reader ئامادە نەبوو.'));s.onerror=()=>reject(new Error('کتێبخانەی سکانکردن بارنەکرا؛ ژمارەکە بە دەست بنووسە.'));document.head.appendChild(s);});
 }
 async function startCamera(){
  if(!state.selected){setMsg('gcScanStatus','سەرەتا کڕیاری هەبوو بدۆزەوە و هەڵیبژێرە.','bad');return;}

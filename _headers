@@ -5,151 +5,31 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=()
   Cross-Origin-Opener-Policy: same-origin-allow-popups
-  Cross-Origin-Resource-Policy: same-site
+  Cross-Origin-Resource-Policy: same-origin
   Origin-Agent-Cluster: ?1
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://rum-static.pingdom.net https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; connect-src 'self' https://ahslifnthiwfkmaswjno.supabase.co wss://ahslifnthiwfkmaswjno.supabase.co https://api.supabase.com https://formsubmit.co https://wa.me https://rum-static.pingdom.net https://rum-ingest.pingdom.net https://cloudflareinsights.com https://router.project-osrm.org https://*.sentry.io https://sentry.io; frame-src 'self' https://www.google.com https://www.openstreetmap.org; object-src 'none'; base-uri 'self'; form-action 'self' https://formsubmit.co; frame-ancestors 'none'; upgrade-insecure-requests; worker-src 'self' blob:
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://ahslifnthiwfkmaswjno.supabase.co wss://ahslifnthiwfkmaswjno.supabase.co https://cloudflareinsights.com; frame-src https://www.openstreetmap.org; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
 
 /index.html
   Cache-Control: no-store, max-age=0, must-revalidate
-
-/*.html
-  Cache-Control: no-store, max-age=0, must-revalidate
-
-/management.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: private, no-store, max-age=0, must-revalidate
-
-/accounts-console.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: private, no-store, max-age=0, must-revalidate
-
-/staff-os.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: private, no-store, max-age=0, must-revalidate
 
 /staff-os-v5.html
   X-Robots-Tag: noindex, nofollow, noarchive
   Cache-Control: private, no-store, max-age=0, must-revalidate
 
-/staff-portal.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: private, no-store, max-age=0, must-revalidate
-
-/superadmin.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: private, no-store, max-age=0, must-revalidate
-
-/operations-suite.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: private, no-store, max-age=0, must-revalidate
-
-/operations-command-center.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: private, no-store, max-age=0, must-revalidate
-
-/customer-portal.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: private, no-store, max-age=0, must-revalidate
-
-/warehouse-os.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: private, no-store, max-age=0, must-revalidate
-
-/track
-  X-Robots-Tag: noindex, nofollow, noarchive
+/404.html
   Cache-Control: no-store, max-age=0, must-revalidate
-
-/tracking
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: no-store, max-age=0, must-revalidate
-
-/tracking/
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: no-store, max-age=0, must-revalidate
-
-/track/*
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: no-store, max-age=0, must-revalidate
-
-/tracking-integration
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: no-store, max-age=0, must-revalidate
-
-/tracking-integration.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: no-store, max-age=0, must-revalidate
-
-/driver-portal.html
-  X-Robots-Tag: noindex, nofollow, noarchive
-  Cache-Control: private, no-store, max-age=0, must-revalidate
-
-/logo-icon.png
-  Cache-Control: public, max-age=300, must-revalidate
-
-/logo-icon-original.png
-  Cache-Control: public, max-age=300, must-revalidate
 
 /sw.js
-  Cache-Control: no-cache, no-store, must-revalidate
-
-/release.json
   Cache-Control: no-store, max-age=0, must-revalidate
-  X-Robots-Tag: noindex, nofollow, noarchive
 
-/browser-compat.css
-  Cache-Control: public, max-age=300, must-revalidate
+/sw-v98.js
+  Cache-Control: no-store, max-age=0, must-revalidate
 
-/mobile-final.css
-  Cache-Control: public, max-age=300, must-revalidate
+/staff-sw.js
+  Cache-Control: no-store, max-age=0, must-revalidate
 
-/mobile-polish.css
-  Cache-Control: public, max-age=300, must-revalidate
+/vendor/*
+  Cache-Control: public, max-age=31536000, immutable
 
-/mobile-elite.css
-  Cache-Control: public, max-age=300, must-revalidate
-
-/live-logistics-map.css
-  Cache-Control: public, max-age=300, must-revalidate
-
-/live-logistics-map.js
-  Cache-Control: public, max-age=300, must-revalidate
-
-/logo-fix.css
-  Cache-Control: public, max-age=300, must-revalidate
-
-/*.css
-  Cache-Control: public, max-age=3600
-
-/*.js
-  Cache-Control: public, max-age=3600
-
-/*.png
-  Cache-Control: public, max-age=86400
-
-/*.jpg
-  Cache-Control: public, max-age=86400
-
-/*.jpeg
-  Cache-Control: public, max-age=86400
-
-/*.svg
-  Cache-Control: public, max-age=86400
-
-/*.webp
-  Cache-Control: public, max-age=86400
-
-/*.avif
-  Cache-Control: public, max-age=86400
-
-# Versioned application assets are safe to retain; query-string versions invalidate releases.
-/*.css
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/*.js
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
-
-/assets/*
-  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
-
-/logo-icon.png
-  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+/app/*
+  Cache-Control: public, max-age=3600, must-revalidate

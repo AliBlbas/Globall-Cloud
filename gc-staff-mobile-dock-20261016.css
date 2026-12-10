@@ -593,3 +593,24 @@ body:has(#app) #app :where(a,button,input,select,textarea):focus-visible{outline
 @media(prefers-reduced-motion:reduce){
   body:has(#app) #app *,#gcModal *{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
 }
+
+/* Phone top bar: one scrollable row of compact actions instead of a full-width
+   stack that pushed the dashboard below the first screen. The menu button
+   comes first; the bottom dock carries the primary destinations. */
+@media(max-width:760px){
+  body.gc-staff-os-shell.gc-staff-mobile-dock-active #app .gc-main .top-actions{
+    display:flex!important;flex-wrap:nowrap!important;grid-template-columns:none!important;
+    gap:8px!important;width:100%!important;max-width:100%!important;overflow-x:auto!important;overflow-y:hidden!important;
+    overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    padding:2px 1px 4px!important;margin:0!important
+  }
+  body.gc-staff-os-shell.gc-staff-mobile-dock-active #app .gc-main .top-actions::-webkit-scrollbar{display:none}
+  body.gc-staff-os-shell.gc-staff-mobile-dock-active #app .gc-main .top-actions>*{
+    flex:0 0 auto!important;width:auto!important;min-width:0!important;max-width:none!important;
+    min-height:42px!important;padding:8px 13px!important;font-size:13px!important;white-space:nowrap!important;
+    border-radius:13px!important;scroll-snap-align:start
+  }
+  body.gc-staff-os-shell.gc-staff-mobile-dock-active #app .gc-main .top-actions>.gc-staff-mobile-menu-button{
+    order:-1;width:42px!important;min-width:42px!important;padding:0!important;justify-content:center!important
+  }
+}

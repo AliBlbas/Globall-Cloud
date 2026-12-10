@@ -9,9 +9,8 @@
   <title>Globall Cloud — Staff OS V5</title>
   <link rel="icon" href="/logo-icon.png">
   <link rel="manifest" href="/staff-manifest.json">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap">
+  <link rel="preload" href="/vendor/fonts/vazirmatn-variable-33.0.3.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/vendor/fonts/vazirmatn.css?v=33.0.3">
   <link rel="stylesheet" href="/staff-os-v5.css?v=20261023-2">
   <link rel="stylesheet" href="/staff-ai-workspace-20260915.css?v=20260915-1">
   <script src="/vendor/qrcode-1.5.1.js" defer data-gc-qrcode="1"></script>
@@ -52,7 +51,7 @@
   </style>
   <link rel="stylesheet" href="/gc-cargo-control-v1.css?v=2" data-gc-cargo-control="1">
   <link rel="stylesheet" href="/gc-shipment-detail-20261016.css?v=3" data-gc-shipment-detail="1">
-<link rel="stylesheet" href="/gc-staff-mobile-dock-20261016.css?v=5" data-gc-mobile-dock-preload="1">
+<link rel="stylesheet" href="/gc-staff-mobile-dock-20261016.css?v=6" data-gc-mobile-dock-preload="1">
   <link rel="stylesheet" href="/gc-ui-integrity-mobile-20261017.css?v=6" data-gc-ui-integrity-mobile="1">
   <link rel="stylesheet" href="/gc-staff-command-system-20261017.css?v=2" data-gc-staff-command-system="1">
   <link rel="stylesheet" href="/gc-staff-land-manifest-20261018.css?v=1" data-gc-staff-land-manifest="1">
@@ -66,6 +65,11 @@
   <link rel="stylesheet" href="/gc-staff-mobile-elegance-20261106.css?v=3" data-gc-staff-mobile-elegance="1">
   <link rel="stylesheet" href="/gc-staff-blank-screen-fix-20261107.css?v=3" data-gc-staff-blank-screen-fix="3">
   <link rel="stylesheet" href="/gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2" data-gc-staff-login-keyboard="2">
+  <meta name="color-scheme" content="dark light">
+  <link rel="stylesheet" href="/browser-compat.css?v=20261210-1" data-gc-browser-compat="1">
+  <link rel="stylesheet" href="/safari-compat-elite.css?v=20261210-1" data-gc-safari-elite="1">
+  <link rel="stylesheet" href="/logo-fix.css?v=20261210-1" data-gc-logo-fix="1">
+  <link rel="stylesheet" href="/gc-final-ui-20260927.css?v=5" data-gc-final-ui="3">
 </head>
 <body class="gc-staff-os-shell gc-staff-page">
   <div id="app" data-staff-entry="v5" aria-live="polite">
@@ -85,7 +89,7 @@
   
   
   
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+  <script src="/vendor/xlsx-0.20.3.full.min.js" defer></script>
   
   <script src="/staff-os-v5-enhancement-loader-20261017.js?v=20261203-asset-timeout-priority-1" defer data-gc-staff-enhancement-loader="1"></script>
   

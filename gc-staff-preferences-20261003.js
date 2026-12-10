@@ -23,12 +23,12 @@
   const apply = (theme) => {
     const next = theme === 'light' ? 'light' : 'dark';
     const root = document.documentElement;
-    saveTheme(next);
+    if (readTheme() !== next) saveTheme(next);
     // Older command-deck rules use data-staff-theme; newer theme layers use
     // data-gc-theme. Keep both attributes synchronized so every CSS layer flips.
-    root.dataset.staffTheme = next;
-    root.dataset.gcTheme = next;
-    root.style.colorScheme = next;
+    if (root.dataset.staffTheme !== next) root.dataset.staffTheme = next;
+    if (root.dataset.gcTheme !== next) root.dataset.gcTheme = next;
+    if (root.style.colorScheme !== next) root.style.colorScheme = next;
 
     const button = document.querySelector('button[data-staff-theme]');
     if (button) {
