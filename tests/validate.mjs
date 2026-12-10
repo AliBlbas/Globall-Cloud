@@ -264,7 +264,7 @@ if (darkRestored && darkToggle && lightToggle && storageFallback) ok('Dark/light
 else fail('Staff dark/light theme state failed restore, toggle, persistence, or blocked-storage behavior')
 
 console.log('Production contract suites')
-for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs']) {
+for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs', 'tests/website-analytics.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }
   catch { fail(`${script} failed`) }
 }
