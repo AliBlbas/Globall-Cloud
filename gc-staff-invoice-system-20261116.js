@@ -305,7 +305,10 @@
 
   const printInvoice = (data, win) => {
     // Saved invoices carry no theme, so reprints from Invoice History use the same classic layout as the first print.
-    if ((data.theme || 'classic') === 'classic') { printClassicInvoice(data, win); return; }
+    // The classic layout is a USD invoice ($ amounts plus an IQD conversion), so a saved invoice in another currency
+    // (for example a GC-SHOP invoice in IQD) keeps the currency-aware modern layout.
+    const isUsd = String(data.currency || 'USD').trim().toUpperCase() === 'USD';
+    if ((data.theme || (isUsd ? 'classic' : 'modern')) === 'classic') { printClassicInvoice(data, win); return; }
     const theme = data.theme || 'modern';
     const currency = esc(data.currency || 'USD');
     const paid = n(data.paid_total);
