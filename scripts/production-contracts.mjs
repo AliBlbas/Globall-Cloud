@@ -165,7 +165,7 @@ const authGatedStaffScripts = [
   '/gc-staff-preferences-20261003.js?v=4',
   '/staff-os-final-visibility-guard.js?v=20261004-1',
   '/gc-staff-carton-tools-20261017.js?v=2',
-  '/gc-staff-invoice-system-20261116.js?v=6',
+  '/gc-staff-invoice-system-20261116.js?v=8',
   '/gc-staff-tracking-intake.js?v=20261127-3'
 ];
 if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`) && !read('staff-os-v5-enhancement-loader-20261017.js').includes(`'${src}'`)) ||
@@ -778,7 +778,7 @@ const invoiceChecks = [
   ['classic invoice print uses the workbook-style customer information grid and separate IQD balance rows', invoiceSystem.includes('customer-grid') && invoiceSystem.includes('TOTAL IN IQD') && invoiceSystem.includes('c-contacts')],
   ['invoice printout shows USD and IQD together without signature or payment-method fields', invoiceSystem.includes('currency-total') && invoiceSystem.includes('TOTAL USD') && invoiceSystem.includes('TOTAL IQD') && !invoiceSystem.includes('Customer Signature') && !invoiceSystem.includes('Stamp / Signature') && !invoiceSystem.includes('name="payment_method"')],
   ['invoice printout includes due date', invoiceSystem.includes("data.due_at || '—'")],
-  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=6'") && read('control-plane.js').includes("/gc-staff-invoice-system-20261116.js?v=6")],
+  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=8'") && read('control-plane.js').includes("/gc-staff-invoice-system-20261116.js?v=8")],
   ['Invoice History provides saved invoice search, status, view, and reprint controls', read('control-plane.html').includes('Invoice History') && read('control-plane.html').includes('invoiceHistorySearch') && read('control-plane.html').includes('invoiceHistoryStatus') && read('control-plane.js').includes('data-invoice-view') && read('control-plane.js').includes('data-invoice-reprint')],
   ['Invoice print layout allows long invoices to paginate without clipping', invoiceSystem.includes('overflow:visible') && invoiceSystem.includes('display:table-header-group') && invoiceSystem.includes('break-inside:avoid') && invoiceSystem.includes('page-break-inside:avoid')],
   ['invoice migration persists IQD rate and total and restricts execution to service role', invoiceMigration.includes('add column if not exists previous_debt') && invoiceMigration.includes('add column if not exists total_iqd') && invoiceMigration.includes('to service_role') && !invoiceMigration.includes('to authenticated;')],
