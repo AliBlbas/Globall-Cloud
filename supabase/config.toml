@@ -80,7 +80,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.payment-checkout]
-verify_jwt = false
+verify_jwt = true
 
 [functions.payment-webhook]
 verify_jwt = false
@@ -122,4 +122,9 @@ verify_jwt = false
 verify_jwt = true
 
 [functions.finance-control]
+verify_jwt = false
+
+# Matches the deployed setting (verified 2026-12-10). Without an explicit entry a CLI
+# redeploy would silently flip this function to verify_jwt = true.
+[functions.website-analytics]
 verify_jwt = false
