@@ -17,6 +17,9 @@
       // The current page still changes theme when storage is unavailable.
     }
   };
+  const setAttr = (element, name, value) => {
+    if (typeof element.getAttribute !== 'function' || element.getAttribute(name) !== value) element.setAttribute(name, value);
+  };
   const apply = (theme) => {
     const next = theme === 'light' ? 'light' : 'dark';
     const root = document.documentElement;
@@ -29,10 +32,15 @@
 
     const button = document.querySelector('button[data-staff-theme]');
     if (button) {
-      button.textContent = next === 'dark' ? '☼ ڕووناک' : '☾ تاریک';
-      button.setAttribute('aria-label', next === 'dark' ? 'گۆڕین بۆ دۆخی ڕووناک' : 'گۆڕین بۆ دۆخی تاریک');
-      button.setAttribute('aria-pressed', String(next === 'light'));
-      button.title = next === 'dark' ? 'گۆڕین بۆ دۆخی ڕووناک' : 'گۆڕین بۆ دۆخی تاریک';
+      // mount() runs from a page-wide MutationObserver. Assigning textContent replaces the text node even when the text
+      // is the same, which is itself a DOM change: the observer fired again, mount() wrote again, and the Staff OS froze
+      // in an endless loop as soon as the signed-in shell (and its .top-actions bar) existed. Only write what changed.
+      const label = next === 'dark' ? '☼ ڕووناک' : '☾ تاریک';
+      const hint = next === 'dark' ? 'گۆڕین بۆ دۆخی ڕووناک' : 'گۆڕین بۆ دۆخی تاریک';
+      if (button.textContent !== label) button.textContent = label;
+      setAttr(button, 'aria-label', hint);
+      setAttr(button, 'aria-pressed', String(next === 'light'));
+      if (button.title !== hint) button.title = hint;
     }
   };
 

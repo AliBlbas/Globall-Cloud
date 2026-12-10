@@ -162,7 +162,7 @@ const authGatedStaffScripts = [
   '/gc-staff-final-20260922.js?v=1',
   '/gc-staff-admin-warehouse-finance-20260929.js?v=1',
   '/gc-realtime-notifications-20261003.js?v=7',
-  '/gc-staff-preferences-20261003.js?v=3',
+  '/gc-staff-preferences-20261003.js?v=4',
   '/staff-os-final-visibility-guard.js?v=20261004-1',
   '/gc-staff-carton-tools-20261017.js?v=2',
   '/gc-staff-invoice-system-20261116.js?v=8',
@@ -478,7 +478,7 @@ if (!staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3"
     !staffBootWatchdog.includes('gc-boot-watchdog-actions')) fail('Staff OS boot watchdog must load independently, be styled and preserve existing recovery UI')
 else ok("Staff OS has an independent 45-second boot recovery watchdog, longer than the entry loader's 40-second fail-safe")
 const staffPreferences = read('gc-staff-preferences-20261003.js')
-if (!staffLoader.includes("'/gc-staff-preferences-20261003.js?v=3'") || !staffPreferences.includes('root.dataset.staffTheme = next') || !staffPreferences.includes('root.dataset.gcTheme = next') || !staffPreferences.includes("current === 'light' ? 'dark' : 'light'")) fail('Staff light/dark toggle must synchronize every theme selector and persist a reversible toggle')
+if (!staffLoader.includes("'/gc-staff-preferences-20261003.js?v=4'") || !staffPreferences.includes('root.dataset.staffTheme = next') || !staffPreferences.includes('root.dataset.gcTheme = next') || !staffPreferences.includes("current === 'light' ? 'dark' : 'light'")) fail('Staff light/dark toggle must synchronize every theme selector and persist a reversible toggle')
 else ok('Staff light/dark toggle synchronizes legacy and current theme selectors')
 if (!read('gc-staff-live-workspace-20261019.css').includes('Locale-safe operations data and consistent dark/light workspace surfaces (v3).') || !read('gc-staff-live-workspace-20261019.css').includes('unicode-bidi: isolate') || !read('gc-staff-live-workspace-20261019.css').includes('html[data-gc-theme="dark"] body.gc-staff-os-shell #app .table-wrap') || !read('gc-staff-live-workspace-20261019.css').includes('html[data-gc-theme="dark"] body.gc-staff-os-shell .modal') || !read('gc-staff-live-workspace-20261019.css').includes('GC-STAFF-CONTROL-TOWER-PREMIUM-LAYER-V4')) fail('Staff workspace must support dark tables/dialogs and RTL/LTR data');
 else ok('Staff workspace supports dark table/dialog surfaces and RTL/LTR data')

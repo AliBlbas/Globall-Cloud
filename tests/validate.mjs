@@ -157,7 +157,7 @@ const surfaceChecks = [
     '/gc-staff-final-20260922.js?v=1',
     '/gc-staff-admin-warehouse-finance-20260929.js?v=1',
     '/gc-realtime-notifications-20261003.js?v=7',
-    '/gc-staff-preferences-20261003.js?v=3',
+    '/gc-staff-preferences-20261003.js?v=4',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
     '/gc-staff-invoice-system-20261116.js?v=8',
@@ -266,6 +266,10 @@ else fail('Staff dark/light theme state failed restore, toggle, persistence, or 
 console.log('Invoice print rendering')
 try { execFileSync(process.execPath, [join(ROOT, 'tests/invoice-classic-render.mjs')], { stdio: 'inherit' }) }
 catch { fail('tests/invoice-classic-render.mjs failed') }
+
+console.log('Staff theme toggle observer')
+try { execFileSync(process.execPath, [join(ROOT, 'tests/staff-theme-observer.mjs')], { stdio: 'inherit' }) }
+catch { fail('tests/staff-theme-observer.mjs failed') }
 
 console.log('Production contract suites')
 for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs', 'tests/website-analytics.behavior.mjs']) {

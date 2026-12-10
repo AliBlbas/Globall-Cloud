@@ -42,7 +42,7 @@
     '/gc-staff-final-20260922.js?v=1',
     '/gc-staff-admin-warehouse-finance-20260929.js?v=1',
     '/gc-realtime-notifications-20261003.js?v=7',
-    '/gc-staff-preferences-20261003.js?v=3',
+    '/gc-staff-preferences-20261003.js?v=4',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
     '/gc-staff-invoice-system-20261116.js?v=8',
