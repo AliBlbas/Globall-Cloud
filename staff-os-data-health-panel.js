@@ -11,6 +11,10 @@
   const number = (value) => new Intl.NumberFormat('en-US').format(Number(value || 0));
   let loading = false;
   let lastDashboard = null;
+  // render() is triggered by DOM mutations. After a failed read, wait before
+  // asking the backend again instead of retrying on every mutation.
+  const RETRY_AFTER_FAILURE_MS = 60000;
+  let retryAt = 0;
 
   const gotoTab = (tab) => {
     const button = document.querySelector(
@@ -29,6 +33,7 @@
     const title = document.getElementById('pageTitle');
     if (!view || !title || !/داشبۆرد/.test(title.textContent || '')) return;
     if (loading || (!force && view.querySelector('[data-gc-action-center]'))) return;
+    if (!force && Date.now() < retryAt) return;
 
     const session = (await window.gcSupabase?.auth?.getSession?.())?.data?.session;
     if (!session?.access_token) return;
@@ -88,6 +93,7 @@
       view.querySelector('[data-gc-action-center]')?.remove();
       view.appendChild(card);
       lastDashboard = data.generated_at || null;
+      retryAt = 0;
       card.querySelector('[data-gc-action-refresh]')?.addEventListener('click', () => {
         card.remove();
         void render(true);
@@ -96,6 +102,7 @@
         button.addEventListener('click', () => gotoTab(button.getAttribute('data-gc-action-tab')));
       });
     } catch (error) {
+      retryAt = Date.now() + RETRY_AFTER_FAILURE_MS;
       console.warn('[Globall Cloud] action center unavailable:', error?.message || error);
     } finally {
       loading = false;

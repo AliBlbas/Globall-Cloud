@@ -110,7 +110,7 @@
         <form id="loginForm" class="form" role="tabpanel" aria-labelledby="tabLogin" novalidate>
           <label class="field">
             <span>کۆدی GC یان ئیمەیڵ</span>
-            <input id="loginId" name="identifier" type="text" inputmode="email" autocomplete="username" dir="ltr" placeholder="GC-1005" required>
+            <input id="loginId" name="identifier" type="text" inputmode="email" autocomplete="username" dir="ltr" maxlength="254" spellcheck="false" autocapitalize="off" placeholder="GC-1005" required>
           </label>
           <label class="field">
             <span>وشەی نهێنی</span>
@@ -127,7 +127,7 @@
         <form id="trackForm" class="form" role="tabpanel" aria-labelledby="tabTrack" hidden novalidate>
           <label class="field">
             <span>ژمارەی بەدواداچوون (Tracking ID)</span>
-            <input id="trackId" name="tracking" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="GC-2026-ab12cd34" required>
+            <input id="trackId" name="tracking" type="text" dir="ltr" maxlength="128" autocomplete="off" spellcheck="false" placeholder="GC-2026-ab12cd34" required>
           </label>
           <button id="trackSubmit" class="btn primary block" type="submit"><svg><use href="#i-search"/></svg>گەڕان</button>
           <p id="trackMsg" class="form-msg" role="status" aria-live="polite"></p>
@@ -144,6 +144,7 @@
 
   <!-- Signed-in workspace -->
   <div id="appView" class="app" hidden>
+    <a class="skip-link" href="#main">بازدان بۆ ناوەڕۆکی سەرەکی</a>
     <aside id="sidebar" class="sidebar" aria-label="ڕێڕەوی پۆرتاڵ">
       <div class="side-brand">
         <img src="/logo-icon.svg" alt="" width="36" height="36">

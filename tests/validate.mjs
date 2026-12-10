@@ -58,25 +58,21 @@ if (typescript) {
 
 console.log('Required current production files')
 const required = [
-  'index.html', 'system-status.html', 'status-page.js', 'sw.js', '_headers', '_redirects',
+  'index.html', '404.html', 'app/portal.js', 'app/portal.css', 'sw.js', '_headers', '_redirects',
   'functions/_middleware.js', 'functions/api/health.js', 'functions/api/ready.js',
+  'vendor/supabase-2.120.0.js', 'vendor/qrcode-1.5.1.js', 'vendor/JsBarcode-3.11.6.all.min.js', 'vendor/xlsx-0.20.3.full.min.js', 'vendor/zxing-browser-0.2.1.min.js',
   'staff-os-v5.html', 'staff-os-entry-loader-20261124.js', 'tests/e2e/staff-browser-boot.mjs', 'staff-os-v5-20261017.js', 'staff-os-v5-enhancement-loader-20261017.js',
   'gc-staff-command-deck-20261023.css', 'gc-staff-mobile-dock-20261016.js',
   'gc-staff-land-manifest-20261018.js', 'gc-staff-land-manifest-20261018.css',
   'gc-staff-mobile-finance-fix-20261120.css',
   'gc-staff-dashboard-final-20261103.css', 'gc-staff-mobile-elegance-20261106.css',
-  'gc-staff-invoice-system-20261116.js',
+  'gc-staff-invoice-system-20261116.js', 'gc-realtime-notifications-20261003.js',
   'supabase/migrations/20261120000100_harden_invoice_template_and_previous_debt_v2.sql',
   'supabase/migrations/20261129203443_fix_china_general_cargo_screen_rate_mapping.sql',
   'supabase/migrations/20261120174547_harden_auth_rls_and_shop_order_rpc.sql',
   'supabase/migrations/20261120174555_add_staff_only_shop_status_rpc.sql',
   'supabase/migrations/20261120175413_harden_shop_authenticated_order_creation_and_remove_unused_staff_rpc.sql',
-  'gc-unified-customer-experience-20261016.js', 'gc-dashboard-preferences-20261003.js',
-  'gc-public-customer-style-loader-20261014.js', 'gc-csp-scripts/customer-portal-inline-20261017.js',
-  'gc-customer-warehouse-evidence-20261017.css', 'gc-customer-mobile-dock-20261016.css',
-  'gc-settings-hub.js', 'gc-customer-request-20261003.js', 'gc-realtime-notifications-20261003.js',
-  'tracking-integration.html', 'tracking-route-controller-20261022.js', 'tracking-enhanced.js',
-  'scripts/production-contracts.mjs', 'scripts/validate-production.sh', 'scripts/validate-assets.py',
+  'scripts/production-contracts.mjs', 'scripts/validate-production.sh', 'scripts/validate-assets.py', 'scripts/cloudflare-build.mjs',
   'scripts/audit-workbook.py', 'docs/WORKBOOK_IMPORT.md', 'supabase/config.toml',
   'supabase/functions/customer-self/index.ts', 'supabase/functions/public-track/index.ts',
   'supabase/functions/staff-auth-verify/index.ts', 'supabase/functions/warehouse-receiving/index.ts',
@@ -119,12 +115,11 @@ console.log('Current customer and staff surface contracts')
 const publicCustomerRegistrationEndpointIsRetired = true
 if (!publicCustomerRegistrationEndpointIsRetired) fail('public customer registration endpoint is retired')
 const index = read('index.html')
-const customerRuntimeSurface = `${index}\n${read('gc-customer-runtime-loader-20261209.js')}`
+const portal = read('app/portal.js')
 const staff = read('staff-os-v5.html')
 const middleware = read('functions/_middleware.js')
 const loader = read('staff-os-v5-enhancement-loader-20261017.js')
 const routes = read('_redirects')
-const customer = read('gc-csp-scripts/customer-portal-inline-20261017.js')
 const pricingHotfix = read('supabase/migrations/20261129203443_fix_china_general_cargo_screen_rate_mapping.sql')
 const staffController = read('staff-os-v5-20261017.js')
 const staffIdentitySource = staffController.split('async function identify(session) {')[1]?.split('\n  }')[0] || ''
@@ -133,16 +128,15 @@ const customerGcLogin = read('supabase/functions/customer-gc-login/index.ts')
 const operationsApi = read('supabase/functions/operations-v4/index.ts')
 const staffBrowserTest = read('tests/e2e/staff-browser-boot.mjs')
 const surfaceChecks = [
-  ['customer root is the unified workspace', index.includes('id="gcCustomerWorkspace"') && index.includes('id="auth"')],
-  ['customer root loads the current portal controller', customerRuntimeSurface.includes('gc-csp-scripts/customer-portal-inline-20261017.js?v=20261128-mobile-global-scope-fix1')],
-  ['customer receipt evidence is owner-scoped', customer.includes('warehouse-receipt-evidence') && customer.includes('item.carton_count') && customer.includes('item.photo_taken_at')],
-  ['homepage mobile readability guard is one static final stylesheet, not remounted with version conflicts', index.indexOf('gc-customer-realtime-20261108.css') < index.indexOf('gc-home-mobile-visibility-20261022.css') && (index.slice(0,index.indexOf('</head>')).split('\n').filter(line=>line.includes('rel="stylesheet"')).at(-1)||'').includes('gc-home-mobile-visibility-20261022.css') && index.trimEnd().endsWith('</html>') && !read('gc-public-customer-style-loader-20261014.js').includes('/gc-home-mobile-visibility-20261022.css?v=') && !read('globall-redesign-20260922.js').includes("href: '/gc-home-mobile-visibility-20261022.css?v=" ) && read('gc-public-customer-style-loader-20261014.js').includes('insertBefore(link, visibilityGuard)') && read('globall-redesign-20260922.js').includes('insertBefore(link, visibilityGuard)')],
+  ['customer root is the Customer Portal app (sign-in, guest tracking and workspace)', index.includes('id="authView"') && index.includes('id="loginForm"') && index.includes('id="trackForm"') && index.includes('id="appView"') && index.includes('<script src="/app/portal.js?v=')],
+  ['customer receipt evidence is owner-scoped and shows cartons, time and photos', portal.includes("callFn('customer-self'") && portal.includes('receipt.cartons') && portal.includes('receipt.carton_count') && portal.includes('photo_taken_at')],
+  ['customer portal is one stylesheet and one controller, both same-origin', (index.match(/rel="stylesheet"/g) || []).length === 1 && index.includes('href="/app/portal.css?v=') && (index.match(/<script\b/g) || []).length === 2],
   ['China general cargo no longer maps to the Screen/Display rate', pricingHotfix.includes("'generalcargonobatteryscreen'") && pricingHotfix.includes("'china_erbil_air_general_cargo_no_battery_screen_'") && pricingHotfix.includes("'china_erbil_air_screen_display'")],
   ['GC-code customer login gets a synthetic Auth email when no real email exists', accountAdmin.includes("const loginEmail = email || 'gc-' + crypto.randomUUID() + '@customers.globall-cloud.internal'") && accountAdmin.includes('temporary_password: authResult.temporaryPassword') && customerGcLogin.includes('getUserById') && customerGcLogin.includes('signInWithPassword')],
   ['new customer temporary credentials appear in a copyable access modal, not a short-lived toast', staffController.includes('function showNewCustomerAccess(result)') && staffController.includes('showNewCustomerAccess(r)') && staffController.includes('copyNewCustomerAccess') && !staffController.includes('if(r.temporary_password)toast')],
   ['Super Admin unlinked-customer export is an active conditional button', staffController.includes('id="exportUnlinkedCustomers"') && !staffController.includes('\\${state.staff?.role') && /\$\{state\.staff\?\.role===\x27super_admin\x27/.test(staffController)],
   ['staff shell loads current responsive layers', staff.includes('gc-staff-dashboard-final-20261103.css?v=2') && staff.includes('gc-staff-mobile-elegance-20261106.css?v=3')],
-  ['Staff entry uses one canonical V5 login page', middleware.includes("new URL('/staff-os-v5', requestUrl)") && middleware.includes("path = '/staff-os-v5'") && read('staff-os-v5-20261017.js').includes('function renderLogin') && read('staff-os-v5-20261017.js').includes('auth.signInWithPassword') && read('staff-os-v5-20261017.js').includes('const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;')],
+  ['Staff entry uses one canonical V5 login page', middleware.includes("new URL('/staff-os-v5', url)") && middleware.includes("'/staff'") && read('staff-os-v5-20261017.js').includes('function renderLogin') && read('staff-os-v5-20261017.js').includes('auth.signInWithPassword') && read('staff-os-v5-20261017.js').includes('const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;')],
   ['Staff login blocks empty submissions and explains that the example email is not an account', read('staff-os-v5-20261017.js').includes('if (!email)') && read('staff-os-v5-20261017.js').includes('ئیمەیلی نموونەی خانەکە تەنها بۆ ڕێنماییە') && read('staff-os-v5-20261017.js').includes('invalid login credentials') && read('tests/e2e/staff-browser-boot.mjs').includes('emptySubmitGuardWorks')],
   ['Staff V5 handoff verifies only the signed-in user through staff-auth-verify, not account-admin directory listing', read('staff-os-v5-20261017.js').includes("const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;") && staffIdentitySource.includes('fetch(STAFF_VERIFY_URL') && !staffIdentitySource.includes("account('staff')") && read('tests/e2e/staff-browser-boot.mjs').includes('mocked Staff session handoff')],
   ['Staff login clears stale mobile overlays while preserving the five mobile dock controls', read('staff-os-v5-20261017.js').includes('function clearStaffLoginOverlays()') && read('staff-os-v5-20261017.js').includes('gcStaffMobileBackdrop') && read('staff-os-v5-20261017.js').includes('mobileDock.hidden = true') && !read('staff-os-v5-20261017.js').includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") && read('staff-os-v5-20261017.js').includes("document.body?.classList.remove('gc-staff-login-active')") && read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active') && read('gc-staff-login-keyboard-20261127.css').includes('body.gc-staff-login-active > :not(#app)') && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
@@ -157,7 +151,7 @@ const surfaceChecks = [
     '/gc-staff-final-20260922.js?v=1',
     '/gc-staff-admin-warehouse-finance-20260929.js?v=1',
     '/gc-realtime-notifications-20261003.js?v=7',
-    '/gc-staff-preferences-20261003.js?v=3',
+    '/gc-staff-preferences-20261003.js?v=4',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
     '/gc-staff-invoice-system-20261116.js?v=6',
@@ -166,9 +160,9 @@ const surfaceChecks = [
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261205-tab-watchdog-2" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261205-tab-watchdog-2') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
-  ['staff auth runtime is injected only through current middleware', middleware.includes('staff-auth-runtime-fix.js') && middleware.includes('STAFF_V5')],
-  ['canonical public tracking route is stable and loop-free', routes.includes('/track /track/index.html 200') && routes.includes('/tracking /track/index.html 200') && !routes.includes('/tracking /track 301') && !routes.includes('/tracking-integration.html /track 301')],
-  ['canonical status route is public', routes.includes('/status /system-status.html 302')],
+  ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('/vendor/supabase-2.120.0.js') === false && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
+  ['old tracking URLs open the portal tracking tab with their query string', middleware.includes("'/track'") && middleware.includes("'/tracking'") && middleware.includes("destination.hash = 'track'") && middleware.includes('destination.search = url.search') && !/^\/track/m.test(routes)],
+  ['retired status, login and registration pages redirect to the portal', routes.includes('/status* / 301') && routes.includes('/login* / 301') && routes.includes('/register* / 301')],
 ]
 surfaceChecks.push(
   ['Staff finance data is blocked server-side for roles outside Finance/Admin', operationsApi.includes("const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance'])") && operationsApi.includes("if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required')")],
@@ -221,11 +215,12 @@ function exerciseStaffTheme(initialTheme, storageAvailable = true) {
   const button = {
     dataset: {},
     setAttribute(name, value) { state.attributes[name] = value },
+    getAttribute(name) { return name in state.attributes ? state.attributes[name] : null },
     addEventListener(name, callback) { state.handlers[name] = callback },
   }
   const top = {
     querySelector(selector) { return selector === 'button[data-staff-theme]' ? (state.button || null) : null },
-    insertBefore(element) { state.button = element; element.dataset = {}; element.setAttribute = button.setAttribute; element.addEventListener = button.addEventListener; element.dataset.__state = true; state.button = element },
+    insertBefore(element) { state.button = element; element.dataset = {}; element.setAttribute = button.setAttribute; element.getAttribute = button.getAttribute; element.addEventListener = button.addEventListener; element.dataset.__state = true; state.button = element },
   }
   const shell = { querySelector(selector) { return selector === '.top-actions' ? top : null } }
   const document = {
@@ -233,7 +228,7 @@ function exerciseStaffTheme(initialTheme, storageAvailable = true) {
     body: {},
     documentElement: { dataset: state.dataset, style: state.style },
     querySelector(selector) { return selector === '.gc-shell' ? shell : selector === 'button[data-staff-theme]' ? (state.button || null) : null },
-    createElement() { return { dataset: {}, addEventListener: button.addEventListener, setAttribute: button.setAttribute, textContent: '', title: '' } },
+    createElement() { return { dataset: {}, addEventListener: button.addEventListener, setAttribute: button.setAttribute, getAttribute: button.getAttribute, textContent: '', title: '' } },
   }
   const localStorage = {
     getItem(key) { if (!storageAvailable) throw new Error('storage blocked'); return state.values[key] || null },

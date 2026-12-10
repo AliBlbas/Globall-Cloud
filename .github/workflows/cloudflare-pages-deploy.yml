@@ -181,8 +181,8 @@ jobs:
           set -euo pipefail
           key="$(node - <<'NODE'
           const fs = require('node:fs');
-          const source = fs.readFileSync('gc-csp-scripts/index-inline-2.js', 'utf8');
-          const match = source.match(/SUPABASE_PUBLISHABLE_KEY\s*=\s*'([^']+)'/);
+          const source = fs.readFileSync('app/portal.js', 'utf8');
+          const match = source.match(/SUPABASE_KEY\s*=\s*'(sb_publishable_[^']+)'/);
           if (!match) process.exit(2);
           process.stdout.write(match[1]);
           NODE
@@ -212,7 +212,7 @@ jobs:
           GC_SITE_URL: https://globall-cloud.pages.dev
         run: node tests/e2e/staff-browser-boot.mjs
 
-      - name: Verify public homepage labels and route cards at iPhone width
+      - name: Verify the Customer Portal and legacy tracking links at iPhone width
         if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           GC_SITE_URL: https://globall-cloud.pages.dev

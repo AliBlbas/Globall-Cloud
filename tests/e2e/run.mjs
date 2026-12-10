@@ -73,18 +73,33 @@ async function assertHttp(name, url, expected, options = {}, shape = null) {
 
 async function publicSuite() {
   requireEnv(['SUPABASE_ANON_KEY'])
-  const routes = [
-    '/', '/staff', '/staff-os', '/customer-portal.html', '/tracking-integration.html',
-    '/driver-workspace.html', '/warehouse-os.html', '/operations-suite.html',
-    '/operations-command-center.html', '/operations-control-v2.html',
-    '/super-admin-command-center.html',
-  ]
-  for (const route of routes) {
+  // The site serves exactly two applications: the Customer Portal at / and the
+  // Staff Console at /staff. Every retired page answers with a permanent redirect.
+  for (const route of ['/', '/staff', '/staff-os', '/staff-os-v5.html']) {
     await assertHttp(`public route ${route}`, `${SITE}${route}?e2e=1`, 200, {}, (body) => typeof body === 'string' && body.length > 200)
   }
-  for (const asset of ['/robots.txt', '/sitemap.xml', '/manifest.json', '/premium-brand-overrides.css', '/staff-os-premium.css', '/staff-os-console.js', '/staff-os-compat.js', '/production-bridge.js', '/sw.js']) {
+  for (const [from, to] of [
+    ['/customer-portal.html', '/'], ['/login.html', '/'], ['/tracking-integration.html', '/#track'],
+    ['/track?id=GC-2026-E2E00000', '/?id=GC-2026-E2E00000#track'], ['/warehouse-os.html', '/staff'],
+    ['/operations-command-center.html', '/staff'], ['/super-admin-command-center.html', '/staff'], ['/driver-workspace.html', '/staff'],
+  ]) {
+    try {
+      const response = await request(`${SITE}${from}`, { redirect: 'manual' })
+      const location = response.headers.get('location') || ''
+      const target = location ? new URL(location, SITE) : null
+      const landed = target ? `${target.pathname}${target.search}${target.hash}` : ''
+      record(`retired route ${from} redirects to ${to}`, response.status === 301 && landed === to, `HTTP ${response.status} -> ${landed || '(none)'}`)
+    } catch (error) {
+      record(`retired route ${from} redirects to ${to}`, false, error instanceof Error ? error.message : String(error))
+    }
+  }
+  for (const asset of ['/robots.txt', '/sitemap.xml', '/manifest.json', '/app/portal.css', '/app/portal.js', '/vendor/supabase-2.120.0.js', '/sw.js']) {
     await assertHttp(`public asset ${asset}`, `${SITE}${asset}?e2e=1`, 200, {}, (body) => (typeof body === 'string' && body.length > 20) || (body && typeof body === 'object'))
   }
+  for (const asset of ['/staff-os-console.js', '/production-bridge.js', '/package.json', '/supabase/functions/public-track/index.ts']) {
+    await assertHttp(`retired or private file ${asset} is not published`, `${SITE}${asset}`, 404)
+  }
+  await assertHttp('unknown page returns the branded 404', `${SITE}/e2e-no-such-page`, 404, {}, (body) => typeof body === 'string' && body.includes('/#track'))
   for (const route of ['/staff', '/staff-os', '/staff-os-v5.html']) {
     await assertHttp(`Staff entry ${route} serves the single canonical V5 login`, `${SITE}${route}?e2e=1`, 200, {}, (body) =>
       typeof body === 'string' &&
@@ -97,6 +112,7 @@ async function publicSuite() {
 
   await assertHttp('public-config works', `${SUPABASE}/functions/v1/public-config?key=usd_iqd_rate`, 200, { headers: jsonHeaders() }, (body) => body?.key === 'usd_iqd_rate' && body.value !== undefined)
   await assertHttp('public-track validates missing id', `${SUPABASE}/functions/v1/public-track?id=`, 400, { headers: jsonHeaders() }, (body) => body?.error === 'Invalid tracking id')
+  await assertHttp('public-track requires sign-in for customer GC codes', `${SUPABASE}/functions/v1/public-track?id=GC-1005`, 401, { headers: jsonHeaders() }, (body) => body?.code === 'login_required')
   await assertHttp('public-quote validates input', `${SUPABASE}/functions/v1/public-quote`, 400, { method: 'POST', headers: jsonHeaders(), body: '{}' }, (body) => typeof body?.error === 'string')
   await assertHttp('public quote catalog returns active production rates', `${SUPABASE}/functions/v1/public-quote?catalog=1`, 200, { headers: jsonHeaders() }, (body) => Array.isArray(body?.rates) && body.rates.some((rate) => rate.rate_key === 'china_erbil_air_general_cargo_no_battery_screen_'))
   await assertHttp('public pricing uses the live China General Cargo rate', `${SUPABASE}/functions/v1/public-pricing`, 200, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ origin_key: 'china', destination_key: 'erbil', transport_mode: 'air', product_type: 'General Cargo (No Battery/Screen)', weight_kg: 1.25 }) }, (body) => body?.allowed === true && body?.quote?.rate_key === 'china_erbil_air_general_cargo_no_battery_screen_' && Number(body.quote.rate_usd) > 0 && body.quote.currency === 'IQD')

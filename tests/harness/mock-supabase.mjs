@@ -1,8 +1,7 @@
 // Playwright network mock for visual checks of the Customer Portal and Staff Console.
 // Nothing here reaches production: every Supabase request is answered locally with
-// fixture data, and third-party CDNs are served from local package copies.
-import fs from 'node:fs';
-import path from 'node:path';
+// fixture data. Libraries are served from /vendor by the preview server, so any
+// request to a third-party CDN is a regression and is answered with 404.
 
 export const PROJECT_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
 const USER_ID = '11111111-2222-4333-8444-555555555555';
@@ -61,25 +60,13 @@ export const customerPayload = () => ({
 
 export const staffProfile = () => ({ id: USER_ID, role: 'super_admin', is_active: true, full_name: 'ئارام کەریم', email: 'ops@example.com', branch: 'all' });
 
-const vendorRoot = process.env.GC_VENDOR_DL || '/tmp/claude-0/s/682197020018/scratchpad/vendor-dl';
-const CDN_FILES = [
-  [/@supabase\/supabase-js/, 'supabase-supabase-js-2.120.0/package/dist/umd/supabase.js'],
-  [/qrcode@/, 'qrcode-1.5.1/package/build/qrcode.js'],
-  [/jsbarcode@/, 'jsbarcode-3.11.6/package/dist/JsBarcode.all.min.js'],
-  [/xlsx@/, 'xlsx/package/dist/xlsx.full.min.js'],
-];
-
 const json = (route, body, status = 200, headers = {}) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', ...headers }, body: JSON.stringify(body) });
 
 export async function installMocks(page, { role = 'anon', overrides = {} } = {}) {
   const seen = [];
-  await page.route('https://cdn.jsdelivr.net/**', (route) => {
-    const url = route.request().url();
-    const hit = CDN_FILES.find(([re]) => re.test(url));
-    if (!hit) return route.fulfill({ status: 404, body: '' });
-    return route.fulfill({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(path.join(vendorRoot, hit[1])) });
-  });
-  await page.route(/https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|unpkg\.com|cdnjs\.cloudflare\.com|static\.cloudflareinsights\.com|rum-static\.pingdom\.net|router\.project-osrm\.org|www\.openstreetmap\.org|[a-z]\.tile\.openstreetmap\.org).*/, (route) => route.fulfill({ status: 200, contentType: /fonts\.googleapis/.test(route.request().url()) ? 'text/css' : 'text/plain', body: '' }));
+  const thirdParty = [];
+  await page.route(/https:\/\/(cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.sheetjs\.com)\/.*/, (route) => { thirdParty.push(route.request().url()); return route.fulfill({ status: 404, body: '' }); });
+  await page.route(/https:\/\/(static\.cloudflareinsights\.com|www\.openstreetmap\.org|[a-z]\.tile\.openstreetmap\.org).*/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>map</title><body style="margin:0;background:#dfe9ef"></body>' }));
   await page.route(`${PROJECT_URL}/**`, (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -93,11 +80,26 @@ export async function installMocks(page, { role = 'anon', overrides = {} } = {})
     if (key === 'fn:customer-self') return role === 'customer' ? json(route, customerPayload()) : json(route, { error: 'Unauthorized' }, 401);
     if (key === 'fn:customer-gc-login') return json(route, { session: sessionFor('customer') });
     if (key === 'fn:staff-auth-verify') return role === 'staff' ? json(route, { authorized: true, staff: staffProfile() }) : json(route, { error: 'Forbidden' }, 403);
-    if (key === 'fn:public-track') return json(route, { error: 'Shipment not found' }, 404);
+    if (key === 'fn:staff-data-health') return role === 'staff'
+      ? json(route, {
+        generated_at: '2026-12-10T09:00:00Z',
+        quality: { missing_gc: 2, missing_mode: 0, missing_operational_status: 1, missing_timeline: 3, stale_72h: 4, tasks_open: 5 },
+        workflow: { excel_review_pending: 6, notifications_failed: 1, notifications_failed_by_channel: { email: 1, whatsapp: 0, sms: 0 }, shipments_on_hold: 2 },
+      })
+      : json(route, { error: 'Forbidden' }, 403);
+    if (key === 'fn:public-track') {
+      const id = (url.searchParams.get('id') || url.searchParams.get('tracking') || url.searchParams.get('tracking_id') || '').toUpperCase();
+      if (/^GC-\d{1,6}$/.test(id) && role === 'anon') return json(route, { error: 'Login required', code: 'login_required', tracking_key: 'customer_code' }, 401);
+      const match = shipments.find((s) => s.tracking_id === id) || (/^GC-\d{1,6}$/.test(id) ? shipments[0] : null);
+      if (!match) return json(route, { error: 'Shipment not found', tracking_key: 'tracking_id' }, 404);
+      const events = customerPayload().events.filter((e) => e.shipment_id === match.id);
+      return json(route, { tracking_key: 'tracking_id', customer_code: null, matching_shipments_count: 1, shipment: { ...match, customer_name: null, total_amount: null, paid_amount: null }, events });
+    }
     if (key.startsWith('rest:')) return json(route, [], 200, { 'content-range': '0-0/0' });
     if (key.startsWith('fn:')) return json(route, { ok: true, rows: [], items: [], data: [] });
     return json(route, {});
   });
+  seen.thirdParty = thirdParty;
   return seen;
 }
 

@@ -13,12 +13,22 @@ const base = process.argv[3] || 'http://localhost:8788';
 fs.mkdirSync(outDir, { recursive: true });
 
 const SHOTS = [
-  { name: 'portal-login', role: 'anon', url: '/', },
-  { name: 'portal-home', role: 'customer', url: '/#overview' },
+  { name: 'portal-login', role: 'anon', url: '/' },
+  { name: 'portal-track-id', role: 'anon', url: '/track?id=GC-2026-4F7A21C9' },
+  { name: 'portal-track-gc-code', role: 'anon', url: '/?id=GC-1005' },
+  { name: 'portal-overview', role: 'customer', url: '/#overview' },
   { name: 'portal-shipments', role: 'customer', url: '/#shipmentsSection' },
+  { name: 'portal-shipment-drawer', role: 'customer', url: '/#shipments', action: async (page) => { await page.locator('section[data-view="shipments"] [data-shipment]').first().click(); await page.waitForTimeout(700); } },
+  { name: 'portal-warehouse', role: 'customer', url: '/#warehouse' },
+  { name: 'portal-requests', role: 'customer', url: '/#requests' },
+  { name: 'portal-finance', role: 'customer', url: '/#finance' },
+  { name: 'portal-messages', role: 'customer', url: '/#messages' },
+  { name: 'portal-notifications', role: 'customer', url: '/#notifications' },
+  { name: 'portal-settings', role: 'customer', url: '/#settings' },
+  { name: 'portal-dark', role: 'customer', url: '/#overview', action: async (page) => { await page.locator('[data-theme-toggle]').first().click(); await page.waitForTimeout(400); } },
   { name: 'staff-login', role: 'anon', url: '/staff' },
   { name: 'staff-home', role: 'staff', url: '/staff' },
-  { name: 'track', role: 'anon', url: '/track' },
+  { name: 'not-found', role: 'anon', url: '/no-such-page' },
 ];
 
 const only = process.env.SHOTS ? new Set(process.env.SHOTS.split(',')) : null;
@@ -38,12 +48,14 @@ for (const shot of SHOTS) {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text().slice(0, 200)}`); });
     const requests = [];
     page.on('request', (r) => { const u = new URL(r.url()); if (u.origin === new URL(base).origin) requests.push(u.pathname); });
-    await installMocks(page, { role: shot.role });
-    await page.goto(base + shot.url, { waitUntil: 'load' });
+    const seen = await installMocks(page, { role: shot.role });
+    const response = await page.goto(base + shot.url, { waitUntil: 'load' });
     await page.waitForTimeout(Number(process.env.SETTLE_MS || 3500));
+    if (shot.action) await shot.action(page).catch((e) => errors.push(`action: ${e.message.split('\n')[0]}`));
     const file = path.join(outDir, `${shot.name}-${vp}.png`);
     await page.screenshot({ path: file, fullPage: process.env.FULL === '1', animations: 'disabled', timeout: 90000 }).catch((e) => errors.push(`screenshot: ${e.message.split('\n')[0]}`));
-    report.push({ shot: `${shot.name}-${vp}`, errors: errors.slice(0, 8), sameOriginRequests: requests.length });
+    const overflow = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)).catch(() => -1);
+    report.push({ shot: `${shot.name}-${vp}`, status: response?.status(), url: page.url().replace(base, ''), errors: errors.slice(0, 8), thirdParty: seen.thirdParty, horizontalOverflowPx: overflow, sameOriginRequests: requests.length });
     await context.close();
   }
 }

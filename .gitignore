@@ -18,3 +18,6 @@ data/private/
 *.xlsx
 *.xlsm
 workbook-audit.json
+
+# Screenshots written by failed e2e runs
+*-failure-*.png

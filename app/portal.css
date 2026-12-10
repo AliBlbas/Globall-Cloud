@@ -110,12 +110,18 @@ h1, h2, h3 { margin: 0; line-height: 1.3; letter-spacing: -.01em; }
 p { margin: 0; }
 svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .sprite { display: none; }
+.skip-link { position: fixed; inset-inline-start: 12px; top: -60px; z-index: 100; padding: 10px 16px; border-radius: 10px; background: var(--brand); color: var(--brand-ink); font-weight: 700; text-decoration: none; transition: top .15s; }
+.skip-link:focus { top: 12px; outline: 3px solid var(--accent); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .muted { color: var(--muted); }
 .fine { font-size: 12.5px; color: var(--muted); }
 .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--brand-strong); }
 .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: .92em; letter-spacing: 0; }
 .ltr { direction: ltr; unicode-bidi: isolate; }
+/* Codes, tracking IDs, emails and phone numbers keep Latin digits. Under
+   lang="ckb" Vazirmatn's localized forms would turn GC-2026-4F7A21C9 into
+   mixed Arabic-Indic digits, which is hard to read back or type. */
+.ltr, [dir="ltr"], .code-chip, .mono { font-feature-settings: "locl" 0; }
 
 /* ---------- Boot ---------- */
 .boot {
@@ -185,6 +191,7 @@ em[data-count]:empty { display: none; }
   width: 100%; min-height: 44px; padding: 10px 12px;
   border: 1px solid var(--line-strong); border-radius: 10px;
   background: var(--surface); color: var(--text); font-weight: 500;
+  font-size: 16px; /* below 16px iOS Safari zooms the page on focus */
   transition: border-color .15s, box-shadow .15s;
 }
 .field textarea { min-height: 84px; resize: vertical; }

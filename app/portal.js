@@ -30,13 +30,18 @@
   const safeUrl = (value) => (typeof value === 'string' && /^https:\/\//i.test(value) ? value : '');
   const num = (value, digits = 2) => Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: digits });
   const money = (amount, currency = 'USD') => `${num(amount)} ${String(currency || 'USD').toUpperCase()}`;
+  // Dates in Sorani with Erbil time and a 24-hour clock, e.g. "14 کانوونی یەکەم 2026 · 12:30".
+  // Built by hand: Chrome ships without Sorani (ckb) locale data, so Intl would
+  // fall back to English month names there while Safari shows Sorani.
+  const MONTHS_CKB = ['کانوونی دووەم', 'شوبات', 'ئازار', 'نیسان', 'ئایار', 'حوزەیران', 'تەمووز', 'ئاب', 'ئەیلوول', 'تشرینی یەکەم', 'تشرینی دووەم', 'کانوونی یەکەم'];
+  const DATE_PARTS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Baghdad' });
   const fmtDate = (value, withTime = true) => {
     if (!value) return '—';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '—';
-    return new Intl.DateTimeFormat('en-GB', withTime
-      ? { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Baghdad' }
-      : { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Baghdad' }).format(date);
+    const part = Object.fromEntries(DATE_PARTS.formatToParts(date).map(({ type, value: v }) => [type, v]));
+    const day = `${Number(part.day)} ${MONTHS_CKB[Number(part.month) - 1]} ${part.year}`;
+    return withTime ? `${day} · ${part.hour}:${part.minute}` : day;
   };
   const relTime = (value) => {
     if (!value) return '';
@@ -612,12 +617,14 @@
 
   const notificationHtml = (item, compact = false) => {
     const unread = !item.read_at;
-    const isReceipt = item.kind === 'warehouse_received';
-    const photos = isReceipt ? (item.receipt_photos || []) : [];
+    // customer-self attaches signed receipt photos to warehouse-received alerts.
+    const photos = Array.isArray(item.receipt_photos) ? item.receipt_photos : [];
+    // Some stored bodies carry a literal "\n" instead of a line break.
+    const body = String(item.body || '').replace(/\\n/g, '\n').trim();
     const action = typeof item.action_url === 'string' && /^(\/#|#)[A-Za-z]+$/.test(item.action_url) ? item.action_url.replace(/^\//, '') : '';
     return `<article class="row-item ${unread ? 'is-unread' : ''}">
       <div class="row"><strong>${esc(item.title || 'ئاگادارکردنەوە')}</strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
-      ${item.body ? `<p class="body">${esc(compact ? String(item.body).split('\n').slice(0, 2).join('\n') : item.body)}</p>` : ''}
+      ${body ? `<p class="body">${esc(compact ? body.split('\n').slice(0, 2).join('\n') : body)}</p>` : ''}
       ${!compact ? photosHtml(photos, 'بەڵگەی وەرگرتن') : ''}
       ${!compact && (unread || action) ? `<div class="actions">${unread ? `<button type="button" class="btn sm" data-read="${esc(item.id)}">${icon('check')}خوێندرایەوە</button>` : ''}${action ? `<a class="btn ghost sm" href="${esc(action)}">بینین</a>` : ''}</div>` : ''}
     </article>`;

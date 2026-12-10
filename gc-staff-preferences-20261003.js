@@ -17,22 +17,31 @@
       // The current page still changes theme when storage is unavailable.
     }
   };
+  // Every write below is skipped when the value is already in place. mount()
+  // runs from a MutationObserver on <body>, and an unconditional textContent
+  // write is itself a childList mutation, so it would re-trigger the observer
+  // forever and freeze the console right after login.
+  const setAttr = (node, name, value) => {
+    if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+  };
   const apply = (theme) => {
     const next = theme === 'light' ? 'light' : 'dark';
     const root = document.documentElement;
-    saveTheme(next);
+    if (readTheme() !== next) saveTheme(next);
     // Older command-deck rules use data-staff-theme; newer theme layers use
     // data-gc-theme. Keep both attributes synchronized so every CSS layer flips.
-    root.dataset.staffTheme = next;
-    root.dataset.gcTheme = next;
-    root.style.colorScheme = next;
+    if (root.dataset.staffTheme !== next) root.dataset.staffTheme = next;
+    if (root.dataset.gcTheme !== next) root.dataset.gcTheme = next;
+    if (root.style.colorScheme !== next) root.style.colorScheme = next;
 
     const button = document.querySelector('button[data-staff-theme]');
     if (button) {
-      button.textContent = next === 'dark' ? '☼ ڕووناک' : '☾ تاریک';
-      button.setAttribute('aria-label', next === 'dark' ? 'گۆڕین بۆ دۆخی ڕووناک' : 'گۆڕین بۆ دۆخی تاریک');
-      button.setAttribute('aria-pressed', String(next === 'light'));
-      button.title = next === 'dark' ? 'گۆڕین بۆ دۆخی ڕووناک' : 'گۆڕین بۆ دۆخی تاریک';
+      const label = next === 'dark' ? '☼ ڕووناک' : '☾ تاریک';
+      const hint = next === 'dark' ? 'گۆڕین بۆ دۆخی ڕووناک' : 'گۆڕین بۆ دۆخی تاریک';
+      if (button.textContent !== label) button.textContent = label;
+      setAttr(button, 'aria-label', hint);
+      setAttr(button, 'aria-pressed', String(next === 'light'));
+      setAttr(button, 'title', hint);
     }
   };
 

@@ -14,6 +14,22 @@ const middlewarePath = path.join(root, 'functions', '_middleware.js');
 const middlewareSource = fs.readFileSync(middlewarePath, 'utf8');
 const { onRequest } = await import('data:text/javascript;base64,' + Buffer.from(middlewareSource).toString('base64'));
 
+// Route Functions (functions/api/*.js) run after the middleware calls next(), as on Pages.
+const apiRoutes = new Map();
+const apiDir = path.join(root, 'functions', 'api');
+for (const name of fs.existsSync(apiDir) ? fs.readdirSync(apiDir) : []) {
+  if (!name.endsWith('.js')) continue;
+  const source = fs.readFileSync(path.join(apiDir, name), 'utf8');
+  apiRoutes.set(`/api/${name.slice(0, -3)}`, await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64')));
+}
+const nextHandler = (fallback) => async (incoming) => {
+  const request = incoming || fallback;
+  const handlerModule = apiRoutes.get(new URL(request.url).pathname);
+  const handler = handlerModule && ((request.method === 'GET' && handlerModule.onRequestGet) || handlerModule.onRequest);
+  if (handler) return handler({ request, env: {}, next: () => serveAsset(request) });
+  return serveAsset(request);
+};
+
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -50,8 +66,10 @@ const serveAsset = (request) => {
   const url = new URL(request.url);
   const file = resolveAsset(url.pathname);
   if (!file) {
-    const fallback = path.join(root, 'index.html');
-    return new Response(fs.readFileSync(fallback), { status: 200, headers: { 'content-type': TYPES['.html'] } });
+    // Cloudflare Pages serves 404.html with status 404 when it exists (no SPA fallback).
+    const notFound = path.join(root, '404.html');
+    if (fs.existsSync(notFound)) return new Response(fs.readFileSync(notFound), { status: 404, headers: { 'content-type': TYPES['.html'] } });
+    return new Response(fs.readFileSync(path.join(root, 'index.html')), { status: 200, headers: { 'content-type': TYPES['.html'] } });
   }
   return new Response(fs.readFileSync(file), { status: 200, headers: { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' } });
 };
@@ -63,12 +81,12 @@ const server = http.createServer(async (req, res) => {
     let response;
     if (redirect && redirect.status === 200) {
       const target = new URL(redirect.to, url);
-      response = await onRequest({ request: new Request(target, { headers: req.headers }), next: (r) => serveAsset(r || new Request(target)), env: {} });
+      response = await onRequest({ request: new Request(target, { headers: req.headers }), next: nextHandler(new Request(target)), env: {} });
     } else if (redirect) {
       response = new Response(null, { status: redirect.status, headers: { location: redirect.to } });
     } else {
       const request = new Request(url, { method: req.method, headers: req.headers });
-      response = await onRequest({ request, next: (r) => serveAsset(r || request), env: {} });
+      response = await onRequest({ request, next: nextHandler(request), env: {} });
     }
     const headers = {};
     response.headers.forEach((value, key) => { headers[key] = value; });

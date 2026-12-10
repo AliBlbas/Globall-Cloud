@@ -18,14 +18,13 @@ const ROOT_FILES = [
   '_headers', '_redirects', 'robots.txt', 'sitemap.xml',
   'manifest.json', 'staff-manifest.json',
   'sw.js', 'sw-v98.js', 'staff-sw.js',
-  'logo-icon.svg', 'logo-icon.png', 'logo-icon-original.png', 'og-image.jpg',
 ];
-// Root-level staff runtime assets (stylesheets and scripts) are published by pattern.
-const ROOT_ASSET = /^(?:gc-|staff-|browser-compat|safari-compat|logo-fix)[\w.-]*\.(?:css|js)$/;
+// Root-level staff runtime assets (stylesheets and scripts) and root images are published by pattern.
+const ROOT_ASSET = /^(?:(?:gc-|staff-|browser-compat|safari-compat|logo-fix)[\w.-]*\.(?:css|js)|[\w.-]+\.(?:png|jpe?g|svg|webp|ico))$/;
 // Directories published whole.
 const DIRECTORIES = ['app', 'vendor', '.well-known'];
 // Never published, even if a pattern above matches.
-const DENY = /(?:^|\/)(?:\.env|.*\.map$|.*\.md$|.*\.txt$|package(?:-lock)?\.json$|trufflehog-results\.json$)/;
+const DENY = /(?:^|\/)(?:\.env|.*\.map$|.*\.md$|.*\.txt$|package(?:-lock)?\.json$|trufflehog-results\.json$|.*-failure-.*\.png$)/;
 const DENY_ALLOW = new Set(['robots.txt', 'vendor/fonts/Vazirmatn-OFL.txt']);
 
 const published = [];

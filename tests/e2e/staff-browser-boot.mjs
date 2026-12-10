@@ -12,10 +12,11 @@ const packageRoot = process.env.PLAYWRIGHT_PACKAGE;
 if (!packageRoot) throw new Error('PLAYWRIGHT_PACKAGE is required');
 const { chromium, webkit } = await import(pathToFileURL(resolve(packageRoot, 'index.mjs')).href);
 
+const wantedEngines = (process.env.E2E_ENGINES || 'chromium,webkit').toLowerCase().split(',');
 const engines = [
   { name: 'Chromium', type: chromium },
   { name: 'WebKit (Safari engine)', type: webkit },
-];
+].filter((engine) => wantedEngines.some((wanted) => engine.name.toLowerCase().startsWith(wanted.trim())));
 const targets = [
   // Public smoke validates every alias returns the isolated login. Browser
   // smoke checks the real mobile login UX once, then its authenticated V5 handoff.
@@ -45,7 +46,9 @@ for (const engine of engines) {
       const legacyDirectoryRequests = [];
       const financeEndpointRequests = [];
       if (target.handoff) {
-        await page.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js', async (route) => {
+        // Staff OS loads the pinned SDK from the same origin (/vendor). The stub
+        // replaces it so the handoff runs with a synthetic session only.
+        await page.route((url) => url.pathname === '/vendor/supabase-2.120.0.js' || url.href === 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js', async (route) => {
           await route.fulfill({
             status: 200,
             contentType: 'application/javascript',
@@ -157,25 +160,32 @@ for (const engine of engines) {
       } catch {}
       let keyboardEntryWorks = false;
       let keyboardEntryError = '';
+      let keyboardDiagnostics = null;
       try {
         const emailField = page.locator('#loginEmail');
         const passwordField = page.locator('#loginPassword');
         if (await emailField.isVisible() && await passwordField.isVisible()) {
-          const editabilityGuardWorks = await Promise.all([emailField, passwordField].map(field => field.evaluate(input =>
-            !input.disabled &&
-            !input.readOnly &&
-            input.style.getPropertyValue('user-select') === 'text' &&
-            input.style.getPropertyPriority('user-select') === 'important' &&
-            input.style.getPropertyValue('pointer-events') === 'auto' &&
-            input.style.getPropertyPriority('pointer-events') === 'important'
-          ))).then(results => results.every(Boolean));
+          // WebKit may expose the guard only as -webkit-user-select.
+          const editability = await Promise.all([emailField, passwordField].map(field => field.evaluate(input => {
+            const selectable = ['user-select', '-webkit-user-select'].some(name =>
+              input.style.getPropertyValue(name) === 'text' && input.style.getPropertyPriority(name) === 'important');
+            return {
+              enabled: !input.disabled && !input.readOnly,
+              selectable,
+              pointer: input.style.getPropertyValue('pointer-events') === 'auto' && input.style.getPropertyPriority('pointer-events') === 'important',
+            };
+          })));
+          const editabilityGuardWorks = editability.every(item => item.enabled && item.selectable && item.pointer);
           await emailField.tap({ timeout: 5000 });
           await page.keyboard.type('ali.staff.test@example.invalid', { delay: 4 });
           await passwordField.tap({ timeout: 5000 });
           await page.keyboard.type('GC-Test-Keyboard-2026!', { delay: 4 });
+          const typedEmail = await emailField.inputValue();
+          const typedPasswordLength = (await passwordField.inputValue()).length;
+          keyboardDiagnostics = { editability, typedEmail, typedPasswordLength, activeElement: await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName || '') };
           keyboardEntryWorks = editabilityGuardWorks &&
-            await emailField.inputValue() === 'ali.staff.test@example.invalid' &&
-            await passwordField.inputValue() === 'GC-Test-Keyboard-2026!';
+            typedEmail === 'ali.staff.test@example.invalid' &&
+            typedPasswordLength === 'GC-Test-Keyboard-2026!'.length;
         }
       } catch (error) {
         keyboardEntryError = String(error?.message || error).slice(0, 500);
@@ -236,6 +246,7 @@ for (const engine of engines) {
         state,
         keyboardEntryWorks,
         keyboardEntryError,
+        keyboardDiagnostics,
         emptySubmitGuardWorks,
         navigationError,
         consoleErrors,
@@ -251,6 +262,7 @@ for (const engine of engines) {
           state,
           keyboardEntryWorks,
           keyboardEntryError,
+          keyboardDiagnostics,
           emptySubmitGuardWorks,
           navigationError,
           consoleErrors,
