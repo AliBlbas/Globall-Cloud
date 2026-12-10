@@ -94,6 +94,8 @@ const configChecks = [
   ['customer-self requires JWT verification', /^\[functions\.customer-self\][\s\S]*?verify_jwt\s*=\s*true/m.test(config)],
   ['public-health remains public', /^\[functions\.public-health\][\s\S]*?verify_jwt\s*=\s*false/m.test(config)],
   ['land-manifests requires JWT verification', /^\[functions\.land-manifests\][\s\S]*?verify_jwt\s*=\s*true/m.test(config)],
+  ['payment-checkout requires JWT verification', /^\[functions\.payment-checkout\][\s\S]*?verify_jwt\s*=\s*true/m.test(config)],
+  ['payment-webhook stays public but verifies provider signatures and re-queries the provider', /^\[functions\.payment-webhook\][\s\S]*?verify_jwt\s*=\s*false/m.test(config) && read('supabase/functions/payment-webhook/index.ts').includes('verifyQiCardSignature') && read('supabase/functions/payment-webhook/index.ts').includes('getProviderPayment')],
   ['notification worker is JWT-disabled but secret-gated', /\[functions\.notification-dispatch\][\s\S]*?verify_jwt\s*=\s*false/m.test(config) && read('supabase/functions/notification-dispatch/index.ts').includes('x-notification-worker-secret')],
   ['account-admin deploy is wired to Product pushes with an explicit safe skip when the GitHub token is absent', read('.github/workflows/supabase-functions-deploy.yml').includes('deploy-account-admin:') && read('.github/workflows/supabase-functions-deploy.yml').includes("github.event_name == 'push'") && read('.github/workflows/supabase-functions-deploy.yml').includes('functions deploy account-admin') && read('.github/workflows/supabase-functions-deploy.yml').includes('available=false') && config.includes('[functions.account-admin]') && config.includes('verify_jwt = true')],
 ]
