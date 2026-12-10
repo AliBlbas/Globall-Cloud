@@ -92,6 +92,10 @@ ok('a saved USD invoice (any case) reprints in the classic layout', usdLower.inc
 const modern = render({ ...sample, theme: 'modern' })
 ok('another design can still be chosen explicitly', !modern.includes('class="gc-classic"') && modern.includes('INVOICE-2026-01009'))
 
+// The save flow itself is covered in a browser by tests/invoice-save-flow.browser.mjs; these guard the wiring in npm test.
+ok('saving an invoice also saves its print details (BOX, PCS, mobile, phone, dates)', source.includes("client.rpc('set_shipment_invoice_print_details'") && source.includes('p_invoice_id: invoice.id'))
+ok('the first print keeps the typed BOX/PCS/mobile even when the saved row has them empty', /\.\.\.invoice,\s*\/\/[^\n]*\n\s*shipment_date: data\.shipment_date,[\s\S]{0,260}customer_mobile2: data\.customer_mobile2,/.test(source))
+
 const outIndex = process.argv.indexOf('--out')
 if (outIndex > -1 && process.argv[outIndex + 1]) writeFileSync(process.argv[outIndex + 1], html)
 

@@ -403,6 +403,7 @@
       let invoice = null;
       let paidTotal = 0;
       let paymentWarning = '';
+      let detailsWarning = '';
       let values;
       let data;
       try {
@@ -447,6 +448,29 @@
           status: 'issued'
         };
         invoice = await post('upsert_invoice', data);
+        // The invoice save does not carry the print-only fields (shipment date/description, BOX, PCS, mobile, phone).
+        // Save them on the invoice too, so a reprint from Invoice History shows the same sheet. If this step fails the
+        // invoice itself is already saved and this print still uses the form values; staff get a warning.
+        if (invoice?.id) {
+          try {
+            const client = authClient();
+            if (!client?.rpc) throw new Error('Supabase client unavailable');
+            const whole = (value) => (Number.isFinite(value) && value > 0 ? Math.round(value) : null);
+            const saved = await client.rpc('set_shipment_invoice_print_details', {
+              p_invoice_id: invoice.id,
+              p_shipment_date: data.shipment_date || null,
+              p_shipment_description: data.shipment_description || null,
+              p_box_count: whole(data.box_count),
+              p_pcs_count: whole(data.pcs_count),
+              p_customer_mobile: data.customer_mobile || null,
+              p_customer_mobile2: data.customer_mobile2 || null
+            });
+            if (saved?.error) throw saved.error;
+            if (saved?.data?.id) invoice = { ...invoice, ...saved.data };
+          } catch (error) {
+            detailsWarning = 'BOX / PCS / مۆبایل لەگەڵ فاتورەکە پاشەکەوت نەکران؛ ئەم چاپە تەواوە بەڵام لە دووبارە چاپدا دەرناکەون.';
+          }
+        }
         paidTotal = n(invoice?.paid_total);
         if (paid > 0 && invoice?.id) {
           const paymentKey = form.dataset.paymentKey || (form.dataset.paymentKey = (crypto.randomUUID ? crypto.randomUUID() : `gc-${Date.now()}-${Math.random().toString(36).slice(2)}`));
@@ -467,10 +491,17 @@
         }
         message.textContent = paymentWarning
           ? `فاتورە پاشەکەوت کرا؛ بەڵام پارەدان تۆمار نەکرا: ${paymentWarning}`
-          : 'فاتورە پاشەکەوت کرا و ئامادەی چاپە.';
+          : (detailsWarning || 'فاتورە پاشەکەوت کرا و ئامادەی چاپە.');
         printInvoice({
           ...data,
           ...invoice,
+          // The saved row may predate these columns or have them empty; this print always shows what staff typed.
+          shipment_date: data.shipment_date,
+          shipment_description: data.shipment_description,
+          box_count: data.box_count,
+          pcs_count: data.pcs_count,
+          customer_mobile: data.customer_mobile,
+          customer_mobile2: data.customer_mobile2,
           paid_total: paidTotal,
           total: n(invoice?.total) || values.total,
           total_iqd: n(invoice?.total_iqd) || values.totalIqd,
