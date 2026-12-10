@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
-const ORIGINS = new Set(['https://globall-cloud.pages.dev','https://globall-cloud.netlify.app'])
+const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance'])
 const FINANCE_TYPES = new Set(['income','expense','customer_payment','customer_charge','refund','adjustment'])
 const PRICING_ROLES = new Set(['super_admin','admin','accountant'])
