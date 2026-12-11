@@ -117,7 +117,9 @@
             : 'هەژماری نوێی چوونەژوورەوە دروست کرا و بە داتای Globall Cloud بەسترا.') +
         '</p>' +
         '<div class="gc-customer-link-credential"><span>GC Code · ناسنامەی چوونەژوورەوە</span><code id="gcCustomerLinkCode" dir="ltr">' + esc(code) + '</code><button class="btn" type="button" id="gcCopyLinkCode">کۆپی کۆد</button></div>' +
-        '<div class="gc-customer-link-credential"><span>ئیمەیلی چوونەژوورەوە</span><code id="gcCustomerLinkEmail" dir="ltr">' + esc(email) + '</code><button class="btn" type="button" id="gcCopyLinkEmail">کۆپی ئیمەیل</button></div>' +
+        (linkedExisting
+          ? '<div class="gc-customer-link-credential"><span>ئیمەیلی هەژماری پێشوو</span><code id="gcCustomerLinkEmail" dir="ltr">' + esc(email) + '</code><button class="btn" type="button" id="gcCopyLinkEmail">کۆپی ئیمەیل</button></div>'
+          : '<div class="gc-customer-link-credential"><span>ڕێگای چوونەژوورەوە</span><strong dir="ltr">GC Code + Password</strong></div>') +
         (password
           ? '<div class="gc-customer-link-credential"><span>وشەی نهێنیی کاتی</span><code id="gcCustomerLinkPassword" dir="ltr">' + esc(password) + '</code><button class="btn" type="button" id="gcCopyLinkPassword">کۆپی وشەی نهێنی</button></div>'
           : '<div class="gc-customer-link-existing-password"><strong>وشەی نهێنیی پێشوو پارێزراوە.</strong><span>کڕیار بە هەمان وشەی نهێنیی هەبووی دەچێتە ژوورەوە؛ هیچ وشەیەکی نوێ دروست نەکراوە.</span></div>') +
@@ -152,10 +154,12 @@
       try { await copyText(code); toast('GC Code کۆپی کرا.'); }
       catch (error) { toast(error.message || 'کۆپی سەرکەوتوو نەبوو.', 'bad'); }
     });
-    $('#gcCopyLinkEmail', modal).addEventListener('click', async () => {
-      try { await copyText(email); toast('ئیمەیلی چوونەژوورەوە کۆپی کرا.'); }
-      catch (error) { toast(error.message || 'کۆپی سەرکەوتوو نەبوو.', 'bad'); }
-    });
+    if (linkedExisting) {
+      $('#gcCopyLinkEmail', modal).addEventListener('click', async () => {
+        try { await copyText(email); toast('ئیمەیلی چوونەژوورەوە کۆپی کرا.'); }
+        catch (error) { toast(error.message || 'کۆپی سەرکەوتوو نەبوو.', 'bad'); }
+      });
+    }
     if (password) {
       $('#gcCopyLinkPassword', modal).addEventListener('click', async () => {
         try { await copyText(password); toast('وشەی نهێنی کۆپی کرا.'); }
@@ -181,8 +185,8 @@
       '</section>' +
       '<form class="gc-customer-bind-form" id="gcCustomerBindForm">' +
         '<label class="gc-customer-bind-field">ئیمەیلی هەژماری چوونەژوورەوەی پێشووی کڕیار (ئارەزوومەندانە)' +
-          '<input class="field" name="existing_auth_email" type="email" inputmode="email" autocomplete="off" spellcheck="false" value="' + esc(customer.email || '') + '" placeholder="ئیمەیلی هەژماری هەبوو بنووسە">' +
-          '<small>ئەگەر کڕیار پێشتر بە ئیمەیل چووەتە ژوورەوە، هەمان ئیمەیل بنووسە. تەنها ئەکاونتی پشتڕاستکراوی Auth دەبەسترێت و پاسوۆرد و سێشنەکانی ناگۆڕدرێن. ئەگەر ئەم خانەیە بەتاڵ بێت، هەژماری نوێی GC دروست دەکرێت.</small>' +
+          '<input class="field" name="existing_auth_email" type="email" inputmode="email" autocomplete="off" spellcheck="false" placeholder="ئیمەیلی هەژماری هەبوو بنووسە">' +
+          '<small>ئیمەیلی تۆماری کڕیار تەنها بۆ پەیوەندییە و بە خۆکار وەک ئیمەیلی Auth دانانرێت. تەنها ئەگەر کڕیار هەژماری پێشووی Authی هەیە، ئیمەیلی چوونەژوورەوەی پشتڕاستکراوی خۆی بنووسە؛ پاسوۆرد و سێشنەکانی ناگۆڕدرێن. ئەگەر بەتاڵ بێت، هەژماری نوێ بە GC Code دروست دەکرێت.</small>' +
         '</label>' +
         '<label class="gc-customer-bind-field">وشەی نهێنیی کاتی (تەنها بۆ هەژماری نوێ)' +
           '<input class="field" name="password" type="password" minlength="12" autocomplete="new-password" placeholder="بەتاڵ بهێڵەوە بۆ دروستکردنی کاتی">' +

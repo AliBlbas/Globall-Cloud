@@ -977,7 +977,7 @@ async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload
   } else {
     password = txt(payload.password) || randomPassword(16)
     if (password.length < 12) throw responseError('Password must be at least 12 characters', 400)
-    email = txt(customer.email) || (code.toLowerCase() + '@customers.globall-cloud.internal')
+    email = code.toLowerCase() + '@customers.globall-cloud.internal'
     const { data, error } = await client.auth.admin.createUser({
       email,
       password,

@@ -11,14 +11,14 @@ A customer can authenticate successfully while the Customer Portal cannot load t
 3. Re-enter the exact GC code and tick the identity-verification confirmation.
 4. For an existing login, enter the email used by that Auth account. The backend links it only when the email is confirmed in Supabase Auth, the identity is not a staff account, and it is not already linked to another customer.
 5. Linking an existing Auth user does not reset its password, change its email, or revoke its sessions. The customer refreshes the portal or signs in again.
-6. Leave the existing-email field blank only when the customer needs a new GC login. The system creates a fresh Auth user and returns a one-time temporary password to the Super Admin. Deliver it privately and ask the customer to change it.
+6. Leave the existing-email field blank only when the customer needs a new GC login. The system creates a fresh Auth user with a synthetic internal address derived from the GC code; it never treats the directory contact email as a verified login email. The customer signs in with GC code and a one-time temporary password. Deliver it privately and ask the customer to change it. Password recovery to the contact email is not enabled by this synthetic address.
 7. If the customer directory row is inactive, stop. Reactivation is a separate reviewed action and is not part of account linking.
 
 ## Integrity controls
 
 - Only Super Admin can run the linking endpoint.
 - Exact GC confirmation and an explicit identity-verification step are required.
-- An existing email must be confirmed in Supabase Auth.
+- An existing Auth email must be confirmed in Supabase Auth. Directory contact emails are never silently marked as Auth-verified.
 - Staff identities cannot be attached to customer records.
 - One Auth identity cannot be reused by another customer; the database unique constraint on `customer_directory.auth_user_id` remains enforced.
 - The update is conditional on the customer still being active and unlinked. Competing changes fail closed.
