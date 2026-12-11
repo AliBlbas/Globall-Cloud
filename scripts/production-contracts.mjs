@@ -152,7 +152,7 @@ const staffBootWatchdog = read('staff-os-boot-watchdog-20261124.js')
 const staffLoader = read('staff-os-v5-enhancement-loader-20261017.js')
 const authGatedStaffScripts = [
   '/gc-staff-navigation-groups-20261019.js?v=2',
-  '/gc-staff-excel-review.js?v=20261211-sparse-pagination-1',
+  '/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-2',
   '/gc-staff-traffic-intelligence.js?v=20261101-1',
   '/gc-staff-customer-bridge-20261019.js?v=1',
   '/gc-staff-land-manifest-20261018.js?v=4',
@@ -618,10 +618,10 @@ const excelReviewChecks = [
   ['Excel review counts formulas from SheetJS cell metadata', staffExcelReview.includes('cell.f') && staffExcelReview.includes('formulaCells.length')],
   ['Excel review surfaces formula errors at sheet and row level', staffExcelReview.includes('total_formula_errors') && staffExcelReview.includes('formula_error:')],
   ['Excel review classifies upgraded freight/expense inputs and prevents summary or mixed-finance rows from becoming clean transactions', staffExcelReview.includes('/freight_entry|2026wshkani barekra|shipment_intake/') && staffExcelReview.includes('/expense_entry|rozhana/') && staffExcelReview.includes("return 'cash_ledger'") && staffExcelReview.includes("return 'mixed_finance'") && staffExcelReview.includes("return 'reporting'") && staffExcelReview.includes('derived_report_do_not_import') && staffExcelReview.includes('mixed_finance_requires_manual_mapping')],
-  ['Excel workbook parser is sparse and preserves legacy wide-matrix warnings', staffExcelReview.includes('Object.entries(worksheet)') && !staffExcelReview.includes('sheet_to_json') && staffExcelReview.includes('wide_legacy_matrix_requires_manual_mapping')],
+  ['Excel workbook parser is sparse and preserves legacy wide-matrix warnings', staffExcelReview.includes('Object.entries(worksheet)') && !staffExcelReview.includes('sheet_to_json') && staffExcelReview.includes('wide_legacy_matrix_requires_manual_mapping') && staffExcelReview.includes("_format: 'sparse-cells-v1'") && staffExcelReview.includes('raw.cells.map')],
   ['Excel row review is paginated and computes approval counts across the full batch', staffExcelReview.includes('pageSize = 100') && staffExcelReview.includes('gcExcelNext') && excelImportControl.includes('total_count: page.count || 0') && excelImportControl.includes(".range(offset, offset + pageSize - 1)")],
   ['Excel staging access is restricted to finance roles in both UI and API', excelImportControl.includes("const REVIEW_ROLES = new Set(['super_admin', 'admin', 'accountant', 'finance'])") && staffRuntime.includes("(tab === 'finance' || tab === 'excel-review') && !canViewFinance()") && staffRuntime.includes("[['finance','دارایی',''],['excel-review','Excel · پشکنین','']]")],
-  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261211-sparse-pagination-1'")],
+  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-2'")],
 ]
 for (const [label, passed] of excelReviewChecks) passed ? ok(label) : fail(label)
 
