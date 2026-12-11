@@ -4,7 +4,20 @@
   const ENDPOINT = `${SUPABASE_URL}/functions/v1/excel-import-control`;
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const text = (v) => String(v ?? '').trim();
-  const category = (name) => { const n = name.toLowerCase(); if (/mangana/.test(n)) return 'rollup'; if (/7isab|qard/.test(n)) return 'receivables'; if (/qasa/.test(n)) return 'cash_ledger'; if (/rozhana/.test(n)) return 'expenses'; if (/wshkani|baraurd/.test(n)) return 'shipment_intake'; return 'unclassified'; };
+  const category = (name) => {
+    const n = String(name ?? '').normalize('NFKC').trim().toLowerCase();
+    // Derived totals, dashboards and archived wide matrices are review-only;
+    // they must never be treated as new business transactions.
+    if (/baraurd|mangana|dashboard|start here|archive|monthly|rollup|summary/.test(n)) return 'reporting';
+    if (/freight_entry|2026wshkani barekra|shipment_intake/.test(n)) return 'shipment_intake';
+    if (/expense_entry|rozhana/.test(n)) return 'expenses';
+    if (/qasa|cash/.test(n)) return 'cash_ledger';
+    if (/qard/.test(n)) return 'receivables';
+    if (/7isab[\\s_-]*dargul/.test(n)) return 'receivables';
+    if (/7isab/.test(n)) return 'mixed_finance';
+    if (/wshkani/.test(n)) return 'shipment_intake';
+    return 'unclassified';
+  };
   const api = async (path = '', options = {}) => {
     const session = (await window.gcSupabase?.auth.getSession())?.data?.session;
     if (!session?.access_token) throw new Error('Session ـی ستاف نەدۆزرایەوە');
@@ -44,6 +57,9 @@
         const gcCodes = cleaned.map((v) => text(v).toUpperCase().replace(/\s+/g, '')).filter((v) => /^GC-?[A-Z0-9-]{2,30}$/.test(v)).map((v) => v.startsWith('GC-') ? v : `GC-${v.slice(2)}`);
         const warnings = [];
         if (['shipment_intake', 'receivables'].includes(kind) && !gcCodes.length) warnings.push('no_gc_code_candidate');
+        if (kind === 'reporting') warnings.push('derived_report_do_not_import');
+        if (kind === 'mixed_finance') warnings.push('mixed_finance_requires_manual_mapping');
+        if (kind === 'unclassified') warnings.push('sheet_requires_manual_mapping');
         const rowErrors = errorsByRow.get(index + 1) || [];
         if (rowErrors.length) warnings.push(`formula_error:${rowErrors.join('; ')}`);
         rows.push({ source_sheet: wsName, source_row: index + 1, category: kind, raw_values: cleaned, normalized_candidates: gcCodes.length ? { gc_codes: [...new Set(gcCodes)] } : {}, warnings });
