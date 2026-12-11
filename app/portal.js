@@ -58,7 +58,7 @@
     out[currency] = (out[currency] || 0) + Number(row[key] || 0);
     return out;
   }, {});
-  const formatBuckets = (buckets) => Object.entries(buckets).filter(([, v]) => v > 0).map(([c, v]) => money(v, c)).join(' · ') || '0 USD';
+  const formatBuckets = (buckets, hasRecords = Object.keys(buckets).length > 0) => Object.entries(buckets).filter(([, v]) => v > 0).map(([c, v]) => money(v, c)).join(' · ') || (hasRecords ? '0 USD' : '—');
   const randomId = () => (window.crypto?.randomUUID ? window.crypto.randomUUID()
     : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
       const r = Math.floor(Math.random() * 16);
@@ -466,7 +466,7 @@
     }, {});
     byId('kpiShipments').textContent = String(shipments.length);
     byId('kpiMoving').textContent = String(shipments.filter(isActive).length);
-    byId('kpiDue').textContent = formatBuckets(due);
+    byId('kpiDue').textContent = formatBuckets(due, invoices.length > 0);
     byId('kpiUnread').textContent = String(unreadNotifications().length);
     setCount('notifications', unreadNotifications().length);
     setCount('shipments', shipments.filter(isActive).length);
@@ -600,9 +600,9 @@
     const billed = sumBy(invoices, 'total');
     const paid = sumBy(invoices, 'paid_total');
     const due = Object.fromEntries(Object.keys({ ...billed, ...paid }).map((c) => [c, Math.max(0, (billed[c] || 0) - (paid[c] || 0))]));
-    byId('finBilled').textContent = formatBuckets(billed);
-    byId('finPaid').textContent = formatBuckets(paid);
-    byId('finDue').textContent = formatBuckets(due);
+    byId('finBilled').textContent = formatBuckets(billed, invoices.length > 0);
+    byId('finPaid').textContent = formatBuckets(paid, invoices.length > 0);
+    byId('finDue').textContent = formatBuckets(due, invoices.length > 0);
     byId('invoiceList').innerHTML = invoices.length
       ? `<div class="table-row head"><span>پسوولە</span><span>بەروار</span><span class="num">کۆ</span><span class="num">ماوە</span><span></span></div>${invoices.map((invoice) => {
         const balance = Math.max(0, Number(invoice.total || 0) - Number(invoice.paid_total || 0));
