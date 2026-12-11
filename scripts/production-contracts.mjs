@@ -152,7 +152,7 @@ const staffBootWatchdog = read('staff-os-boot-watchdog-20261124.js')
 const staffLoader = read('staff-os-v5-enhancement-loader-20261017.js')
 const authGatedStaffScripts = [
   '/gc-staff-navigation-groups-20261019.js?v=2',
-  '/gc-staff-excel-review.js?v=20261120-2',
+  '/gc-staff-excel-review.js?v=20261211-excel-classifier-1',
   '/gc-staff-traffic-intelligence.js?v=20261101-1',
   '/gc-staff-customer-bridge-20261019.js?v=1',
   '/gc-staff-land-manifest-20261018.js?v=4',
@@ -616,7 +616,7 @@ const excelReviewChecks = [
   ['Excel review counts formulas from SheetJS cell metadata', staffExcelReview.includes('cell.f') && staffExcelReview.includes('formulaCells.length')],
   ['Excel review surfaces formula errors at sheet and row level', staffExcelReview.includes('total_formula_errors') && staffExcelReview.includes('formula_error:')],
   ['Excel review classifies upgraded freight/expense inputs and prevents summary or mixed-finance rows from becoming clean transactions', staffExcelReview.includes('/freight_entry|2026wshkani barekra|shipment_intake/') && staffExcelReview.includes('/expense_entry|rozhana/') && staffExcelReview.includes("return 'cash_ledger'") && staffExcelReview.includes("return 'mixed_finance'") && staffExcelReview.includes("return 'reporting'") && staffExcelReview.includes('derived_report_do_not_import') && staffExcelReview.includes('mixed_finance_requires_manual_mapping')],
-  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261120-2'")],
+  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261211-excel-classifier-1'")],
 ]
 for (const [label, passed] of excelReviewChecks) passed ? ok(label) : fail(label)
 
