@@ -2,11 +2,17 @@
  * Globall Cloud — Loads (بار) API.
  *
  * Replaces the "barekra" workbook sheet and the per-customer WhatsApp photo
- * routine: goods are received in Dubai into the open load (customer GC code,
- * type, boxes, pieces, photos), the load is shipped, each customer's goods are
- * photographed and weighed in Erbil, priced per kg by type and customer, and
- * delivered. Every step can notify the customer in the portal and produces a
- * ready-to-send WhatsApp text.
+ * routine: goods are received at the origin into the open load (customer GC
+ * code, type, boxes, pieces, photos, the scanned parcel tracking number), the
+ * load is shipped, each customer's goods are photographed and weighed in
+ * Erbil, priced by type and customer, and delivered. Every step can notify the
+ * customer in the portal and produces a ready-to-send WhatsApp text.
+ *
+ * Routes (origin -> Erbil, mode):
+ *   dubai  land, air
+ *   china  air, sea      sea loads are billed per CBM, every other load per kg
+ *   usa    air
+ * Each route has its own price list, customer prices and load numbers.
  *
  * Gateway: verify_jwt = true. The caller is authenticated again in code
  * (getUser + active staff row + role) and the tables are service-role only.
@@ -15,9 +21,10 @@
  *   money    super_admin, admin, accountant, finance: prices, amounts, profit
  *   rates    super_admin, admin, accountant: price list, customer prices,
  *            exchange rate, carrier prices, closing and reopening loads
- *   dubai    super_admin, admin, warehouse_uae, and operations/warehouse
- *            staff of the Dubai branch (or of every branch): receive goods,
- *            open and ship loads
+ *   origins  where a role receives goods, opens and ships loads:
+ *            super_admin, admin: every origin; warehouse_uae: dubai;
+ *            warehouse_china: china; operations/warehouse: the origin of
+ *            their branch, or every origin for branch "all"
  *   erbil    super_admin, admin, warehouse_erbil, and operations/warehouse
  *            staff of the Erbil branch (or of every branch): arrival, weight
  *   deliver  erbil staff, delivery, driver: mark goods delivered
@@ -26,10 +33,19 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
-const ROLES = new Set(['super_admin','admin','accountant','finance','operations','warehouse','warehouse_uae','warehouse_erbil','delivery','driver'])
+const ROLES = new Set(['super_admin','admin','accountant','finance','operations','warehouse','warehouse_uae','warehouse_china','warehouse_erbil','delivery','driver'])
 const MONEY_ROLES = new Set(['super_admin','admin','accountant','finance'])
 const RATE_ROLES = new Set(['super_admin','admin','accountant'])
-const FIXED_BRANCH: Record<string, string> = { warehouse_uae: 'dubai', warehouse_erbil: 'erbil' }
+const FIXED_BRANCH: Record<string, string> = { warehouse_uae: 'dubai', warehouse_china: 'china', warehouse_erbil: 'erbil' }
+export const ROUTES: Record<string, string[]> = { dubai: ['land', 'air'], china: ['air', 'sea'], usa: ['air'] }
+const ALL_ORIGINS = Object.keys(ROUTES)
+const ORIGIN_KU: Record<string, string> = { dubai: 'دوبەی', china: 'چین', usa: 'ئەمریکا' }
+const MODE_KU: Record<string, string> = { land: '🚛 وشکانی', air: '✈️ ئاسمانی', sea: '🚢 دەریایی' }
+const CARRIER_DEFAULT: Record<string, string> = { land: 'DARGUL', air: 'AIR CARGO', sea: 'SEA FREIGHT' }
+// Dubai land loads keep the workbook's plain numbers (54, 55, ...); the other routes are numbered on their own.
+const CODE_PREFIX: Record<string, string> = { 'dubai/air': 'DXB-AIR', 'china/air': 'CN-AIR', 'china/sea': 'CN-SEA', 'usa/air': 'US-AIR' }
+const TRACKING = /^[A-Z0-9][A-Z0-9._/-]{3,59}$/
+const READ_METHODS = new Set(['barcode', 'ocr', 'manual'])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ITEM_TYPE = /^[A-Z0-9][A-Z0-9 .&/+-]{0,39}$/
 const LOAD_CODE = /^[0-9A-Za-z][0-9A-Za-z+()/ -]{0,39}$/
@@ -60,7 +76,8 @@ const STATUS_FLOW: Record<string, string[]> = {
 
 class Fail extends Error {
   status: number
-  constructor(status: number, message: string) { super(message); this.status = status }
+  extra: Record<string, unknown>
+  constructor(status: number, message: string, extra: Record<string, unknown> = {}) { super(message); this.status = status; this.extra = extra }
 }
 const bad = (m: string) => new Fail(400, m)
 const forbidden = (m = 'Permission required') => new Fail(403, m)
@@ -95,12 +112,32 @@ function wholeNumber(v: unknown, label: string, max: number, fallback: number | 
   if (!Number.isInteger(n) || n < 0 || n > max) throw bad(`${label} must be a whole number from 0 to ${max}`)
   return n
 }
-function decimal(v: unknown, label: string, max: number) {
+function decimal(v: unknown, label: string, max: number, places = 2) {
   if (v === null || v === undefined || text(v) === '') return null
   const n = Number(String(v).replace(',', '.'))
   if (!Number.isFinite(n) || n < 0 || n >= max) throw bad(`${label} must be a number from 0 to ${max}`)
-  return round2(n)
+  const f = 10 ** places
+  return Math.round(n * f) / f
 }
+const cbmValue = (v: unknown, label = 'CBM') => decimal(v, label, 100000, 3)
+// Carrier barcodes: letters and digits, read from a scanner, the camera or typed.
+export function cleanTracking(v: unknown) {
+  const s = text(v).normalize('NFKC').toUpperCase().replace(/\s+/g, '')
+  if (!s) return null
+  if (!TRACKING.test(s)) throw bad('Tracking number must be 4 to 60 letters or digits')
+  return s
+}
+export function route(originRaw: unknown, modeRaw: unknown) {
+  const origin = text(originRaw).toLowerCase() || 'dubai'
+  const mode = text(modeRaw).toLowerCase() || 'land'
+  if (!ROUTES[origin]) throw bad('Origin must be dubai, china or usa')
+  if (!ROUTES[origin].includes(mode)) throw bad(`${origin} loads go by ${ROUTES[origin].join(' or ')}`)
+  return { origin, mode, billing_unit: mode === 'sea' ? 'cbm' : 'kg' }
+}
+// Rows written before routes existed are Dubai land loads billed per kg.
+const originOf = (row: any) => String(row?.origin || 'dubai')
+const modeOf = (row: any) => String(row?.mode || 'land')
+const unitOf = (row: any) => String(row?.billing_unit || (modeOf(row) === 'sea' ? 'cbm' : 'kg'))
 function uuid(v: unknown, label: string) {
   const s = text(v)
   if (!UUID.test(s)) throw bad(`${label} is required`)
@@ -139,18 +176,27 @@ export function caps(staff: any) {
   const branch = branchOf(staff)
   const admin = role === 'super_admin' || role === 'admin'
   const yard = role === 'operations' || role === 'warehouse'
-  const dubai = admin || role === 'warehouse_uae' || (yard && (branch === null || branch === 'dubai'))
+  const origins = admin ? [...ALL_ORIGINS]
+    : role === 'warehouse_uae' ? ['dubai']
+    : role === 'warehouse_china' ? ['china']
+    : yard ? ALL_ORIGINS.filter((o) => branch === null || branch === o)
+    : []
   const erbil = admin || role === 'warehouse_erbil' || (yard && (branch === null || branch === 'erbil'))
   const rates = RATE_ROLES.has(role)
-  return { role, money: MONEY_ROLES.has(role), rates, dubai, erbil, deliver: erbil || role === 'delivery' || role === 'driver', manage: dubai || rates }
+  return {
+    role, money: MONEY_ROLES.has(role), rates, origins, dubai: origins.includes('dubai'), erbil,
+    deliver: erbil || role === 'delivery' || role === 'driver', manage: origins.length > 0 || rates,
+  }
 }
 type Caps = ReturnType<typeof caps>
+const atOrigin = (can: Caps, load: any) => can.origins.includes(originOf(load))
 
 function failure(req: Request, e: unknown) {
-  if (e instanceof Fail) return json(req, { error: e.message }, e.status)
+  if (e instanceof Fail) return json(req, { error: e.message, ...e.extra }, e.status)
   const m = e && typeof e === 'object' ? String((e as any).message || '') : ''
   const code = e && typeof e === 'object' ? String((e as any).code || '') : ''
   if (/cargo_load_not_receiving/.test(m)) return json(req, { error: 'This load is no longer receiving goods. Open a new load.', code: 'load_not_receiving' }, 409)
+  if (/cargo_parcel_duplicate/.test(m)) return json(req, { error: 'This parcel was already received.', code: 'duplicate_parcel' }, 409)
   if (/cargo_load_closed/.test(m)) return json(req, { error: 'This load is closed.', code: 'load_closed' }, 409)
   if (/cargo_(load|item)_not_found/.test(m)) return json(req, { error: 'Not found' }, 404)
   if (code === '23505') return json(req, { error: 'Already exists', code: 'duplicate' }, 409)
@@ -183,6 +229,7 @@ export function itemOut(row: any, can: Caps) {
     gc_code: row.gc_code ?? null, customer_label: row.customer_label, item_type: row.item_type,
     boxes: row.boxes ?? 0, pieces: row.pieces ?? 0,
     dubai_weight_kg: row.dubai_weight_kg ?? null, weight_kg: row.weight_kg ?? null,
+    cbm: row.cbm ?? null, billing_unit: unitOf(row),
     dubai_received_dates: row.dubai_received_dates ?? [],
     dubai_photo_count: photoCount(row.dubai_photos), erbil_photo_count: photoCount(row.erbil_photos),
     erbil_arrived_at: row.erbil_arrived_at ?? null, delivery_driver: row.delivery_driver ?? null,
@@ -198,10 +245,12 @@ export function itemOut(row: any, can: Caps) {
 export function loadOut(row: any, can: Caps, totals?: any) {
   const out: Record<string, unknown> = {
     id: row.id, load_code: row.load_code, status: row.status, carrier_name: row.carrier_name,
+    origin: originOf(row), mode: modeOf(row), billing_unit: unitOf(row),
     notes: row.notes ?? null, opened_at: row.opened_at, shipped_at: row.shipped_at ?? null,
     arrived_at: row.arrived_at ?? null, closed_at: row.closed_at ?? null,
     lines: totals?.lines ?? 0, customers: totals?.customers ?? 0, boxes: totals?.boxes ?? 0, pieces: totals?.pieces ?? 0,
     dubai_weight_kg: Number(totals?.dubai_weight_kg ?? 0), weight_kg: Number(totals?.weight_kg ?? 0),
+    cbm: Number(totals?.cbm ?? 0),
     arrived_lines: totals?.arrived_lines ?? 0, delivered_lines: totals?.delivered_lines ?? 0,
   }
   if (can.money) {
@@ -213,9 +262,10 @@ export function loadOut(row: any, can: Caps, totals?: any) {
   return out
 }
 
-// The workbook's per-load summary: kg per type × carrier price, against what
-// the customers pay, gives the load's profit.
+// The workbook's per-load summary: kg (or CBM for sea loads) per type ×
+// carrier price, against what the customers pay, gives the load's profit.
 export function loadSummary(load: any, items: any[], rateCard: any[], can: Caps) {
+  const unit = unitOf(load)
   const carrierFor = (type: string) => {
     const own = load?.carrier_rates && typeof load.carrier_rates === 'object' ? Number((load.carrier_rates as any)[type]) : NaN
     if (Number.isFinite(own)) return own
@@ -224,20 +274,25 @@ export function loadSummary(load: any, items: any[], rateCard: any[], can: Caps)
   }
   const byType = new Map<string, any>()
   for (const i of items) {
-    const t = byType.get(i.item_type) ?? { item_type: i.item_type, lines: 0, boxes: 0, pieces: 0, weight_kg: 0, amount_usd: 0, unweighed: 0, unpriced: 0 }
+    const t = byType.get(i.item_type) ?? { item_type: i.item_type, lines: 0, boxes: 0, pieces: 0, weight_kg: 0, cbm: 0, amount_usd: 0, unweighed: 0, unpriced: 0 }
     t.lines++; t.boxes += Number(i.boxes || 0); t.pieces += Number(i.pieces || 0)
-    if (i.weight_kg === null || i.weight_kg === undefined) t.unweighed++
-    else t.weight_kg = round2(t.weight_kg + Number(i.weight_kg))
+    if (i.weight_kg !== null && i.weight_kg !== undefined) t.weight_kg = round2(t.weight_kg + Number(i.weight_kg))
+    if (i.cbm !== null && i.cbm !== undefined) t.cbm = Math.round((t.cbm + Number(i.cbm)) * 1000) / 1000
+    const measure = unit === 'cbm' ? i.cbm : i.weight_kg
+    if (measure === null || measure === undefined) t.unweighed++
     if (i.rate_usd_per_kg === null || i.rate_usd_per_kg === undefined) t.unpriced++
     t.amount_usd = round2(t.amount_usd + Number(i.amount_usd || 0))
     byType.set(i.item_type, t)
   }
-  const types = [...byType.values()].sort((a, b) => b.weight_kg - a.weight_kg || a.item_type.localeCompare(b.item_type))
+  const qty = (t: any) => unit === 'cbm' ? t.cbm : t.weight_kg
+  const types = [...byType.values()].sort((a, b) => qty(b) - qty(a) || a.item_type.localeCompare(b.item_type))
   const fx = Number(load?.fx_iqd_per_usd ?? 1680)
   const total: Record<string, unknown> = {
     lines: items.length, customers: new Set(items.map((i) => i.directory_customer_id || String(i.customer_label || '').toUpperCase())).size,
     boxes: types.reduce((s, t) => s + t.boxes, 0), pieces: types.reduce((s, t) => s + t.pieces, 0),
     weight_kg: round2(types.reduce((s, t) => s + t.weight_kg, 0)),
+    cbm: Math.round(types.reduce((s, t) => s + t.cbm, 0) * 1000) / 1000,
+    billing_unit: unit,
     unweighed: types.reduce((s, t) => s + t.unweighed, 0),
   }
   if (!can.money) return { types: types.map(({ amount_usd, unpriced, ...t }) => t), total }
@@ -245,7 +300,7 @@ export function loadSummary(load: any, items: any[], rateCard: any[], can: Caps)
   for (const t of types) {
     const rate = carrierFor(t.item_type)
     t.carrier_usd_per_kg = rate
-    t.carrier_cost_usd = rate === null ? null : round2(t.weight_kg * rate)
+    t.carrier_cost_usd = rate === null ? null : round2(qty(t) * rate)
     t.profit_usd = rate === null ? null : round2(t.amount_usd - t.carrier_cost_usd)
     if (rate === null) missingCarrier++
     carrier += t.carrier_cost_usd ?? 0
@@ -267,19 +322,29 @@ const fmt = (n: unknown) => {
   const v = Number(n)
   return Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '-'
 }
-export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number } = {}) {
+const fmt3 = (n: unknown) => {
+  const v = Number(n)
+  return Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 3 }) : '-'
+}
+export const routeLabel = (load: any) => `${MODE_KU[modeOf(load)]} · ${ORIGIN_KU[originOf(load)]} ← هەولێر`
+export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null } = {}) {
   const who = [item.gc_code, item.customer_label && item.customer_label !== item.gc_code ? item.customer_label : null].filter(Boolean).join(' · ')
   const head = `Globall Cloud | ${who}`
-  if (stage === 'dubai') return [head, `✅ کاڵاکانت لە دوبەی وەرگیران · بار ${iso(load.load_code)}`, `جۆر: ${iso(item.item_type)}`,
+  if (stage === 'dubai') return [head, `✅ کاڵاکانت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`, routeLabel(load), `جۆر: ${iso(item.item_type)}`,
     `کارتۆن: ${receipt.boxes ?? item.boxes} · دانە: ${receipt.pieces ?? item.pieces}`,
+    receipt.tracking ? `تراکینگ: ${iso(receipt.tracking)}` : null,
     receipt.photos ? `${receipt.photos} وێنە` : null].filter(Boolean).join('\n')
   if (stage === 'erbil') {
     const fx = Number(load.fx_iqd_per_usd ?? 1680)
     const amount = Number(item.amount_usd)
-    const priced = item.weight_kg !== null && item.weight_kg !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
+    const cbm = unitOf(item.billing_unit ? item : load) === 'cbm'
+    const qty = cbm ? item.cbm : item.weight_kg
+    const u = cbm ? 'CBM' : 'kg'
+    const priced = qty !== null && qty !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
     return [head, `📦 کاڵاکانت گەیشتنە هەولێر · بار ${iso(load.load_code)}`, `جۆر: ${iso(item.item_type)} · کارتۆن: ${item.boxes}`,
       item.weight_kg !== null && item.weight_kg !== undefined ? `کێش: ${iso(fmt(item.weight_kg) + ' kg')}` : null,
-      priced ? `نرخ: ${iso(`${fmt(item.weight_kg)} kg × ${fmt(item.rate_usd_per_kg)}$ = ${fmt(amount)}$`)}` : null,
+      cbm && item.cbm !== null && item.cbm !== undefined ? `قەبارە: ${iso(fmt3(item.cbm) + ' CBM')}` : null,
+      priced ? `نرخ: ${iso(`${cbm ? fmt3(qty) : fmt(qty)} ${u} × ${fmt(item.rate_usd_per_kg)}$ = ${fmt(amount)}$`)}` : null,
       priced ? `بە دینار: ${iso(fmt(Math.round(amount * fx)) + ' IQD')}` : null].filter(Boolean).join('\n')
   }
   return [head, `🚚 کاڵاکانت گەیەندران · بار ${iso(load.load_code)}`, `جۆر: ${iso(item.item_type)} · کارتۆن: ${item.boxes}`,
@@ -299,8 +364,8 @@ async function getItem(admin: any, id: string) {
   if (!data) throw new Fail(404, 'Line not found')
   return data
 }
-async function rateCard(admin: any) {
-  const { data, error } = await admin.from('cargo_rate_card').select('*').order('sort_order').order('item_type')
+async function rateCard(admin: any, origin: string, mode: string) {
+  const { data, error } = await admin.from('cargo_rate_card').select('*').eq('origin', origin).eq('mode', mode).order('sort_order').order('item_type')
   if (error) throw error
   return data ?? []
 }
@@ -371,8 +436,12 @@ async function audit(admin: any, staff: any, action: string, entityId: string, d
 // ---------- reads ----------
 async function listLoads(admin: any, can: Caps, url: URL) {
   const status = text(url.searchParams.get('status'))
-  let q = admin.from('cargo_loads').select('*').order('opened_at', { ascending: false }).limit(120)
+  const origin = text(url.searchParams.get('origin')).toLowerCase()
+  const mode = text(url.searchParams.get('mode')).toLowerCase()
+  let q = admin.from('cargo_loads').select('*').order('opened_at', { ascending: false }).limit(200)
   if (status && STATUS_FLOW[status]) q = q.eq('status', status)
+  if (origin && ROUTES[origin]) q = q.eq('origin', origin)
+  if (mode && ['land', 'air', 'sea'].includes(mode)) q = q.eq('mode', mode)
   const { data, error } = await q
   if (error) throw error
   const loads = data ?? []
@@ -382,7 +451,7 @@ async function listLoads(admin: any, can: Caps, url: URL) {
     if (t.error) throw t.error
     for (const r of t.data ?? []) totals.set(String(r.load_id), r)
   }
-  return { loads: loads.map((l: any) => loadOut(l, can, totals.get(String(l.id)))) }
+  return { loads: loads.map((l: any) => loadOut(l, can, totals.get(String(l.id)))), routes: ROUTES }
 }
 
 async function loadDetail(admin: any, can: Caps, id: string) {
@@ -394,10 +463,10 @@ async function loadDetail(admin: any, can: Caps, id: string) {
     rows.push(...(r.data ?? []))
     if ((r.data ?? []).length < 1000) break
   }
-  const card = can.money ? await rateCard(admin) : []
+  const card = can.money ? await rateCard(admin, originOf(load), modeOf(load)) : []
   const summary = loadSummary(load, rows, card, can)
   const totals = { lines: summary.total.lines, customers: summary.total.customers, boxes: summary.total.boxes, pieces: summary.total.pieces,
-    weight_kg: summary.total.weight_kg, amount_usd: (summary.total as any).amount_usd ?? 0,
+    weight_kg: summary.total.weight_kg, cbm: summary.total.cbm, amount_usd: (summary.total as any).amount_usd ?? 0,
     arrived_lines: rows.filter((r) => r.erbil_arrived_at).length, delivered_lines: rows.filter((r) => r.delivered_at).length,
     paid_lines: rows.filter((r) => r.payment_status === 'paid').length,
     dubai_weight_kg: round2(rows.reduce((s, r) => s + Number(r.dubai_weight_kg || 0), 0)) }
@@ -418,18 +487,22 @@ async function itemDetail(admin: any, can: Caps, id: string) {
   const stage = item.delivered_at ? 'delivered' : item.erbil_arrived_at ? 'erbil' : 'dubai'
   // The WhatsApp text quotes the customer's own amount, which only money roles may read.
   const shareItem = can.money ? item : { ...item, rate_usd_per_kg: null }
+  const pr = await admin.from('cargo_parcels').select('tracking_number,carrier,received_on,read_method,created_at').eq('item_id', id).order('created_at')
+  if (pr.error) throw pr.error
   return {
-    load: loadOut(load, can), item: itemOut(item, can), customer,
+    load: loadOut(load, can), item: itemOut(item, can), customer, parcels: pr.data ?? [],
     dubai_photos: dubai.map((p) => signed.get(p)).filter(Boolean),
     erbil_photos: erbil.map((p) => signed.get(p)).filter(Boolean),
     whatsapp_text: whatsappText(stage as any, load, shareItem),
   }
 }
 
-async function rates(admin: any, can: Caps) {
-  const card = await rateCard(admin)
-  if (!can.money) return { types: card.filter((r: any) => r.is_active !== false).map((r: any) => ({ item_type: r.item_type })) }
-  const { data, error } = await admin.from('cargo_customer_rates').select('directory_customer_id,item_type,sell_usd_per_kg,updated_at').order('item_type')
+async function rates(admin: any, can: Caps, origin = 'dubai', mode = 'land') {
+  const r0 = route(origin, mode)
+  const card = await rateCard(admin, r0.origin, r0.mode)
+  const head = { origin: r0.origin, mode: r0.mode, billing_unit: r0.billing_unit }
+  if (!can.money) return { ...head, types: card.filter((r: any) => r.is_active !== false).map((r: any) => ({ item_type: r.item_type })) }
+  const { data, error } = await admin.from('cargo_customer_rates').select('directory_customer_id,item_type,sell_usd_per_kg,updated_at').eq('origin', r0.origin).eq('mode', r0.mode).order('item_type')
   if (error) throw error
   const custRates = data ?? []
   const ids = [...new Set(custRates.map((r: any) => String(r.directory_customer_id)))]
@@ -440,6 +513,7 @@ async function rates(admin: any, can: Caps) {
     for (const c of r.data ?? []) names.set(String(c.id), c)
   }
   return {
+    ...head,
     types: card.map((r: any) => ({ item_type: r.item_type, sell_usd_per_kg: Number(r.sell_usd_per_kg), carrier_usd_per_kg: Number(r.carrier_usd_per_kg), sort_order: r.sort_order, is_active: r.is_active !== false })),
     customer_rates: custRates.map((r: any) => ({ ...r, sell_usd_per_kg: Number(r.sell_usd_per_kg), gc_code: names.get(String(r.directory_customer_id))?.gc_code ?? null, name: names.get(String(r.directory_customer_id))?.name ?? null })),
   }
@@ -452,31 +526,64 @@ async function customerLookup(admin: any, can: Caps, url: URL) {
   if (!c) return { customer: null }
   const out: Record<string, unknown> = { id: c.id, gc_code: c.gc_code || gc, name: c.name, whatsapp_phone: c.whatsapp_phone || c.phone || null, whatsapp_group_name: c.whatsapp_group_name || null, has_account: Boolean(c.auth_user_id), is_active: c.is_active !== false }
   if (can.money) {
-    const r = await admin.from('cargo_customer_rates').select('item_type,sell_usd_per_kg').eq('directory_customer_id', c.id)
+    const r = await admin.from('cargo_customer_rates').select('origin,mode,item_type,sell_usd_per_kg').eq('directory_customer_id', c.id)
     if (r.error) throw r.error
     out.rates = r.data ?? []
   }
   return { customer: out }
 }
 
-// ---------- writes ----------
-async function nextLoadCode(admin: any) {
-  const { data, error } = await admin.from('cargo_loads').select('load_code').order('opened_at', { ascending: false }).limit(500)
+// Was this carrier parcel already received? Checked before the photos are
+// uploaded, so a second scan of the same label is caught at once.
+async function findParcel(admin: any, tracking: string) {
+  const { data, error } = await admin.from('cargo_parcels').select('tracking_number,carrier,load_id,item_id,gc_code,received_on,created_at').eq('tracking_number', tracking).limit(1)
   if (error) throw error
+  const p = (data ?? [])[0]
+  if (!p) return null
+  const [l, i] = await Promise.all([
+    admin.from('cargo_loads').select('load_code,origin,mode').eq('id', p.load_id).maybeSingle(),
+    admin.from('cargo_load_items').select('customer_label,item_type').eq('id', p.item_id).maybeSingle(),
+  ])
+  if (l.error) throw l.error
+  if (i.error) throw i.error
+  return { tracking_number: p.tracking_number, carrier: p.carrier ?? null, load_id: p.load_id, load_code: l.data?.load_code ?? null,
+    origin: originOf(l.data), mode: modeOf(l.data), item_id: p.item_id, gc_code: p.gc_code ?? null,
+    customer_label: i.data?.customer_label ?? null, item_type: i.data?.item_type ?? null, received_on: p.received_on }
+}
+async function parcelLookup(admin: any, can: Caps, url: URL) {
+  if (!can.origins.length && !can.erbil && !can.rates) throw forbidden()
+  const tracking = cleanTracking(url.searchParams.get('tracking'))
+  if (!tracking) throw bad('Tracking number is required')
+  return { parcel: await findParcel(admin, tracking) }
+}
+
+// ---------- writes ----------
+export async function nextLoadCode(admin: any, origin = 'dubai', mode = 'land') {
+  const { data, error } = await admin.from('cargo_loads').select('load_code').eq('origin', origin).eq('mode', mode).order('opened_at', { ascending: false }).limit(500)
+  if (error) throw error
+  const prefix = CODE_PREFIX[`${origin}/${mode}`]
   let max = 0
-  for (const r of data ?? []) for (const m of String(r.load_code).matchAll(/\d+/g)) max = Math.max(max, Number(m[0]))
-  return String(max + 1)
+  if (!prefix) {
+    for (const r of data ?? []) for (const m of String(r.load_code).matchAll(/\d+/g)) max = Math.max(max, Number(m[0]))
+    return String(max + 1)
+  }
+  const own = new RegExp(`^${prefix}-(\\d+)$`, 'i')
+  for (const r of data ?? []) { const m = String(r.load_code).match(own); if (m) max = Math.max(max, Number(m[1])) }
+  return `${prefix}-${max + 1}`
 }
 
 async function createLoad(admin: any, staff: any, can: Caps, body: any) {
-  if (!can.manage) throw forbidden('Only Dubai warehouse staff or managers can open a load')
-  const code = text(body.load_code) || await nextLoadCode(admin)
+  const r0 = route(body.origin, body.mode)
+  if (!(can.rates || can.origins.includes(r0.origin))) throw forbidden(`Only ${r0.origin} warehouse staff or managers can open a ${r0.origin} load`)
+  const code = text(body.load_code) || await nextLoadCode(admin, r0.origin, r0.mode)
   if (!LOAD_CODE.test(code)) throw bad('Load number may use letters, digits, space ( ) / + -')
-  const card = await rateCard(admin)
+  const card = await rateCard(admin, r0.origin, r0.mode)
   const carrierRates: Record<string, number> = {}
   for (const r of card) if (r.is_active !== false) carrierRates[r.item_type] = Number(r.carrier_usd_per_kg)
   const fx = can.rates && body.fx_iqd_per_usd !== undefined ? decimal(body.fx_iqd_per_usd, 'Exchange rate', 100000) : null
-  const row: Record<string, unknown> = { load_code: code, status: 'receiving', carrier_rates: carrierRates, notes: shortText(body.notes, 'Notes', 2000), created_by: staff.id, updated_by: staff.id }
+  const carrier = (can.rates && shortText(body.carrier_name, 'Carrier', 60)) || CARRIER_DEFAULT[r0.mode]
+  const row: Record<string, unknown> = { load_code: code, status: 'receiving', origin: r0.origin, mode: r0.mode, billing_unit: r0.billing_unit, carrier_name: carrier,
+    carrier_rates: carrierRates, notes: shortText(body.notes, 'Notes', 2000), created_by: staff.id, updated_by: staff.id }
   if (fx) row.fx_iqd_per_usd = fx
   // Keep the exchange rate of the previous load unless someone with rights changes it.
   if (!fx) {
@@ -485,7 +592,7 @@ async function createLoad(admin: any, staff: any, can: Caps, body: any) {
   }
   const { data, error } = await admin.from('cargo_loads').insert(row).select('*').single()
   if (error) throw error
-  await audit(admin, staff, 'load_created', data.id, { load_code: code })
+  await audit(admin, staff, 'load_created', data.id, { load_code: code, origin: r0.origin, mode: r0.mode })
   return { load: loadOut(data, can) }
 }
 
@@ -494,7 +601,7 @@ async function updateLoad(admin: any, staff: any, can: Caps, body: any) {
   const load = await getLoad(admin, id)
   const patch: Record<string, unknown> = {}
   if (has(body, 'load_code') || has(body, 'notes')) {
-    if (!can.manage) throw forbidden()
+    if (!(can.rates || atOrigin(can, load))) throw forbidden()
     if (has(body, 'load_code')) { const c = text(body.load_code); if (!LOAD_CODE.test(c)) throw bad('Load number may use letters, digits, space ( ) / + -'); patch.load_code = c }
     if (has(body, 'notes')) patch.notes = shortText(body.notes, 'Notes', 2000)
   }
@@ -523,9 +630,10 @@ async function setLoadStatus(admin: any, staff: any, can: Caps, body: any) {
   const to = text(body.status)
   const load = await getLoad(admin, id)
   if (!STATUS_FLOW[load.status]?.includes(to)) throw new Fail(409, `A ${load.status} load cannot become ${to || 'that'}`)
+  const here = can.rates || atOrigin(can, load)
   const allowed = to === 'closed' || load.status === 'closed' ? can.rates
-    : to === 'arrived' ? (can.erbil || can.manage)
-    : can.manage
+    : to === 'arrived' ? (can.erbil || here)
+    : here
   if (!allowed) throw forbidden()
   const now = new Date().toISOString()
   const patch: Record<string, unknown> = { status: to, updated_by: staff.id }
@@ -540,17 +648,29 @@ async function setLoadStatus(admin: any, staff: any, can: Caps, body: any) {
   return { load: loadOut(data, can) }
 }
 
-async function dubaiReceive(admin: any, staff: any, can: Caps, form: FormData) {
-  if (!can.dubai) throw forbidden('Only Dubai warehouse staff can receive goods')
+// Goods received at the load's origin (Dubai, China or USA). The action keeps
+// its first name, dubai_receive, for the Staff Console already in use.
+async function originReceive(admin: any, staff: any, can: Caps, form: FormData) {
+  if (!can.origins.length) throw forbidden('Only warehouse staff of the origin can receive goods')
   const loadId = uuid(form.get('load_id'), 'Load')
   const load = await getLoad(admin, loadId)
+  const origin = originOf(load), mode = modeOf(load)
+  if (!can.origins.includes(origin)) throw forbidden(`Only ${origin} warehouse staff can receive goods into this load`)
   if (load.status !== 'receiving') throw new Fail(409, 'This load is no longer receiving goods. Open a new load.')
   const type = itemType(form.get('item_type'))
   const boxes = wholeNumber(form.get('boxes'), 'Boxes', 9999)!
   const pieces = wholeNumber(form.get('pieces'), 'Pieces', 99999)!
   if (boxes + pieces < 1) throw bad('Enter the number of boxes or pieces')
   const dubaiKg = decimal(form.get('dubai_weight_kg'), 'Weight', 100000)
+  const cbm = cbmValue(form.get('cbm'))
   const receivedOn = isoDate(form.get('received_on'))
+  const tracking = cleanTracking(form.get('tracking_number'))
+  const carrier = shortText(form.get('carrier'), 'Carrier', 40)
+  const readMethod = READ_METHODS.has(text(form.get('read_method'))) ? text(form.get('read_method')) : 'manual'
+  if (tracking) {
+    const seen = await findParcel(admin, tracking)
+    if (seen) throw new Fail(409, 'This parcel was already received.', { code: 'duplicate_parcel', parcel: seen })
+  }
   const rawGc = text(form.get('gc_code'))
   let customer: any = null
   let gc: string | null = null
@@ -567,33 +687,35 @@ async function dubaiReceive(admin: any, staff: any, can: Caps, form: FormData) {
 
   let rate: number | null = null
   if (customer) {
-    const r = await admin.from('cargo_customer_rates').select('sell_usd_per_kg').eq('directory_customer_id', customer.id).eq('item_type', type).maybeSingle()
+    const r = await admin.from('cargo_customer_rates').select('sell_usd_per_kg').eq('directory_customer_id', customer.id).eq('origin', origin).eq('mode', mode).eq('item_type', type).maybeSingle()
     if (r.error) throw r.error
     if (r.data) rate = Number(r.data.sell_usd_per_kg)
   }
   if (rate === null) {
-    const r = await admin.from('cargo_rate_card').select('sell_usd_per_kg,is_active').eq('item_type', type).maybeSingle()
+    const r = await admin.from('cargo_rate_card').select('sell_usd_per_kg,is_active').eq('origin', origin).eq('mode', mode).eq('item_type', type).maybeSingle()
     if (r.error) throw r.error
     if (r.data) rate = Number(r.data.sell_usd_per_kg)
   }
 
-  const up = await uploadPhotos(admin, form, `cargo/${loadId}/dubai/${receivedOn}`, false)
-  const { data, error } = await admin.rpc('cargo_receive_line', {
+  const up = await uploadPhotos(admin, form, `cargo/${loadId}/${origin}/${receivedOn}`, false)
+  const { data, error } = await admin.rpc('cargo_receive_line_v2', {
     p_load_id: loadId, p_customer_id: customer?.id ?? null, p_gc_code: gc, p_label: label, p_item_type: type,
-    p_boxes: boxes, p_pieces: pieces, p_dubai_weight_kg: dubaiKg, p_received_on: receivedOn,
+    p_boxes: boxes, p_pieces: pieces, p_dubai_weight_kg: dubaiKg, p_cbm: cbm, p_received_on: receivedOn,
     p_photos: up.photos, p_rate_usd_per_kg: rate, p_actor: staff.id,
+    p_tracking: tracking, p_carrier: carrier, p_read_method: readMethod,
   })
   if (error) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw error }
   const item = Array.isArray(data) ? data[0] : data
-  if (!item?.id) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw new Error('cargo_receive_line returned no row') }
-  const receipt = { boxes, pieces, photos: up.paths.length }
-  const note = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:dubai:${crypto.randomUUID()}`, 'cargo_dubai_received',
-    'کاڵاکانت لە دوبەی وەرگیران', `بار ${iso(load.load_code)} · ${iso(type)} · ${boxes} کارتۆن · ${pieces} دانە${up.paths.length ? ` · ${up.paths.length} وێنە` : ''}`)
-  await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, gc_code: gc, item_type: type, boxes, pieces, photos: up.paths.length })
+  if (!item?.id) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw new Error('cargo_receive_line_v2 returned no row') }
+  const receipt = { boxes, pieces, photos: up.paths.length, tracking }
+  const note = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:${crypto.randomUUID()}`, 'cargo_dubai_received',
+    `کاڵاکانت لە ${ORIGIN_KU[origin]} وەرگیران`,
+    [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(type), `${boxes} کارتۆن`, `${pieces} دانە`, up.paths.length ? `${up.paths.length} وێنە` : null, tracking ? iso(tracking) : null].filter(Boolean).join(' · '))
+  await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, origin, mode, gc_code: gc, item_type: type, boxes, pieces, photos: up.paths.length, tracking, read_method: tracking ? readMethod : null })
   return {
     item: itemOut(item, can), load: loadOut(load, can),
     customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, whatsapp_group_name: customer.whatsapp_group_name || null, has_account: Boolean(customer.auth_user_id) } : null,
-    notification: note, whatsapp_text: whatsappText('dubai', load, item, receipt),
+    notification: note, whatsapp_text: whatsappText('dubai', load, item, receipt), tracking_number: tracking,
   }
 }
 
@@ -602,19 +724,23 @@ async function erbilArrive(admin: any, staff: any, can: Caps, form: FormData) {
   const id = uuid(form.get('item_id'), 'Line')
   const before = await getItem(admin, id)
   const weight = decimal(form.get('weight_kg'), 'Weight', 100000)
-  if (weight === null && !before.weight_kg && !form.getAll('photos').some((x) => x instanceof File && x.size > 0)) throw bad('Enter the weight or add photos')
+  const cbm = cbmValue(form.get('cbm'))
+  if (weight === null && cbm === null && !before.weight_kg && !before.cbm && !form.getAll('photos').some((x) => x instanceof File && x.size > 0)) throw bad('Enter the weight or add photos')
   const up = await uploadPhotos(admin, form, `cargo/${before.load_id}/erbil/${new Date().toISOString().slice(0, 10)}`, false)
-  const { data, error } = await admin.rpc('cargo_erbil_arrival', { p_item_id: id, p_weight_kg: weight, p_photos: up.photos, p_actor: staff.id })
+  const { data, error } = await admin.rpc('cargo_erbil_arrival_v2', { p_item_id: id, p_weight_kg: weight, p_cbm: cbm, p_photos: up.photos, p_actor: staff.id })
   if (error) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw error }
   const item = Array.isArray(data) ? data[0] : data
-  if (!item?.id) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw new Error('cargo_erbil_arrival returned no row') }
+  if (!item?.id) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw new Error('cargo_erbil_arrival_v2 returned no row') }
   const load = await getLoad(admin, item.load_id)
   const fx = Number(load.fx_iqd_per_usd ?? 1680)
-  const priced = item.weight_kg !== null && item.rate_usd_per_kg !== null && item.weight_kg !== undefined && item.rate_usd_per_kg !== undefined
+  const byCbm = unitOf(item.billing_unit ? item : load) === 'cbm'
+  const qty = byCbm ? item.cbm : item.weight_kg
+  const priced = qty !== null && qty !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
   const note = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil`, 'cargo_erbil_arrived', 'کاڵاکانت گەیشتنە هەولێر',
     [`بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${item.boxes} کارتۆن`, item.weight_kg !== null && item.weight_kg !== undefined ? iso(`${fmt(item.weight_kg)} kg`) : null,
+      byCbm && item.cbm !== null && item.cbm !== undefined ? iso(`${fmt3(item.cbm)} CBM`) : null,
       priced ? iso(`${fmt(item.amount_usd)}$ (${fmt(Math.round(Number(item.amount_usd) * fx))} IQD)`) : null].filter(Boolean).join(' · '))
-  await audit(admin, staff, 'erbil_arrived', id, { weight_kg: weight, photos: up.paths.length })
+  await audit(admin, staff, 'erbil_arrived', id, { weight_kg: weight, cbm, photos: up.paths.length })
   const shareItem = can.money ? item : { ...item, rate_usd_per_kg: null }
   return { item: itemOut(item, can), load: loadOut(load, can), notification: note, whatsapp_text: whatsappText('erbil', load, shareItem) }
 }
@@ -627,7 +753,7 @@ async function updateItem(admin: any, staff: any, can: Caps, body: any) {
   const need = (ok: boolean) => { if (!ok) throw forbidden() }
   const closed = load.status === 'closed'
   if (has(body, 'boxes') || has(body, 'pieces') || has(body, 'item_type') || has(body, 'customer_label') || has(body, 'dubai_weight_kg')) {
-    need(can.dubai || can.rates)
+    need(atOrigin(can, load) || can.rates)
     if (closed) throw new Fail(409, 'This load is closed. Reopen it first.')
     if (has(body, 'boxes')) patch.boxes = wholeNumber(body.boxes, 'Boxes', 9999)
     if (has(body, 'pieces')) patch.pieces = wholeNumber(body.pieces, 'Pieces', 99999)
@@ -643,10 +769,15 @@ async function updateItem(admin: any, staff: any, can: Caps, body: any) {
     if (closed) throw new Fail(409, 'This load is closed. Reopen it first.')
     patch.weight_kg = decimal(body.weight_kg, 'Weight', 100000)
   }
+  if (has(body, 'cbm')) {
+    need(can.erbil || can.rates || atOrigin(can, load))
+    if (closed) throw new Fail(409, 'This load is closed. Reopen it first.')
+    patch.cbm = cbmValue(body.cbm)
+  }
   if (has(body, 'rate_usd_per_kg')) {
     need(can.rates)
     if (closed) throw new Fail(409, 'This load is closed. Reopen it first.')
-    patch.rate_usd_per_kg = decimal(body.rate_usd_per_kg, 'Price per kg', 10000)
+    patch.rate_usd_per_kg = decimal(body.rate_usd_per_kg, unitOf(load) === 'cbm' ? 'Price per CBM' : 'Price per kg', 10000)
   }
   if (has(body, 'payment_status')) {
     need(can.money)
@@ -694,7 +825,7 @@ async function deleteItem(admin: any, staff: any, can: Caps, body: any) {
   const id = uuid(body.id, 'Line')
   const item = await getItem(admin, id)
   const load = await getLoad(admin, item.load_id)
-  if (!((can.dubai && load.status === 'receiving') || (can.rates && load.status !== 'closed'))) throw forbidden('Lines can be removed while the load is receiving, or by a manager before it is closed')
+  if (!((atOrigin(can, load) && load.status === 'receiving') || (can.rates && load.status !== 'closed'))) throw forbidden('Lines can be removed while the load is receiving, or by a manager before it is closed')
   const { error } = await admin.from('cargo_load_items').delete().eq('id', id)
   if (error) throw error
   const paths = [...photoPaths(item.dubai_photos), ...photoPaths(item.erbil_photos)]
@@ -705,21 +836,23 @@ async function deleteItem(admin: any, staff: any, can: Caps, body: any) {
 
 async function saveRate(admin: any, staff: any, can: Caps, body: any) {
   if (!can.rates) throw forbidden('Only managers and accountants can change prices')
+  const r0 = route(body.origin, body.mode)
   const type = itemType(body.item_type)
-  const sell = decimal(body.sell_usd_per_kg, 'Price per kg', 10000)
-  const carrier = decimal(body.carrier_usd_per_kg, 'Carrier price per kg', 10000)
-  if (sell === null) throw bad('Price per kg is required')
-  const row: Record<string, unknown> = { item_type: type, sell_usd_per_kg: sell, carrier_usd_per_kg: carrier ?? 0, updated_by: staff.id }
+  const sell = decimal(body.sell_usd_per_kg, 'Price per unit', 10000)
+  const carrier = decimal(body.carrier_usd_per_kg, 'Carrier price per unit', 10000)
+  if (sell === null) throw bad('Price per unit is required')
+  const row: Record<string, unknown> = { origin: r0.origin, mode: r0.mode, item_type: type, sell_usd_per_kg: sell, carrier_usd_per_kg: carrier ?? 0, updated_by: staff.id }
   if (has(body, 'sort_order')) row.sort_order = wholeNumber(body.sort_order, 'Order', 9999, 100)
   if (has(body, 'is_active')) row.is_active = body.is_active !== false
-  const { error } = await admin.from('cargo_rate_card').upsert(row, { onConflict: 'item_type' })
+  const { error } = await admin.from('cargo_rate_card').upsert(row, { onConflict: 'origin,mode,item_type' })
   if (error) throw error
-  await audit(admin, staff, 'rate_saved', type, { sell_usd_per_kg: sell, carrier_usd_per_kg: carrier })
-  return rates(admin, can)
+  await audit(admin, staff, 'rate_saved', type, { origin: r0.origin, mode: r0.mode, sell_usd_per_kg: sell, carrier_usd_per_kg: carrier })
+  return rates(admin, can, r0.origin, r0.mode)
 }
 
 async function saveCustomerRate(admin: any, staff: any, can: Caps, body: any) {
   if (!can.rates) throw forbidden('Only managers and accountants can change prices')
+  const r0 = route(body.origin, body.mode)
   const type = itemType(body.item_type)
   let customerId = text(body.directory_customer_id)
   if (!UUID.test(customerId)) {
@@ -729,16 +862,16 @@ async function saveCustomerRate(admin: any, staff: any, can: Caps, body: any) {
     if (!c) throw new Fail(404, `Customer ${gc} was not found`)
     customerId = c.id
   }
-  const sell = decimal(body.sell_usd_per_kg, 'Price per kg', 10000)
+  const sell = decimal(body.sell_usd_per_kg, 'Price per unit', 10000)
   if (sell === null) {
-    const { error } = await admin.from('cargo_customer_rates').delete().eq('directory_customer_id', customerId).eq('item_type', type)
+    const { error } = await admin.from('cargo_customer_rates').delete().eq('directory_customer_id', customerId).eq('origin', r0.origin).eq('mode', r0.mode).eq('item_type', type)
     if (error) throw error
   } else {
-    const { error } = await admin.from('cargo_customer_rates').upsert({ directory_customer_id: customerId, item_type: type, sell_usd_per_kg: sell, updated_by: staff.id }, { onConflict: 'directory_customer_id,item_type' })
+    const { error } = await admin.from('cargo_customer_rates').upsert({ directory_customer_id: customerId, origin: r0.origin, mode: r0.mode, item_type: type, sell_usd_per_kg: sell, updated_by: staff.id }, { onConflict: 'directory_customer_id,origin,mode,item_type' })
     if (error) throw error
   }
-  await audit(admin, staff, 'customer_rate_saved', customerId, { item_type: type, sell_usd_per_kg: sell })
-  return rates(admin, can)
+  await audit(admin, staff, 'customer_rate_saved', customerId, { origin: r0.origin, mode: r0.mode, item_type: type, sell_usd_per_kg: sell })
+  return rates(admin, can, r0.origin, r0.mode)
 }
 
 // Fill in the price of lines that have none yet (for example after a new
@@ -751,11 +884,11 @@ async function applyRates(admin: any, staff: any, can: Caps, body: any) {
   const { data: rows, error } = await admin.from('cargo_load_items').select('id,directory_customer_id,item_type,rate_usd_per_kg').eq('load_id', id).is('rate_usd_per_kg', null)
   if (error) throw error
   if (!(rows ?? []).length) return { updated: 0 }
-  const card = new Map<string, number>((await rateCard(admin)).map((r: any) => [r.item_type, Number(r.sell_usd_per_kg)]))
+  const card = new Map<string, number>((await rateCard(admin, originOf(load), modeOf(load))).map((r: any) => [r.item_type, Number(r.sell_usd_per_kg)]))
   const ids = [...new Set((rows ?? []).map((r: any) => r.directory_customer_id).filter(Boolean))]
   const own = new Map<string, number>()
   if (ids.length) {
-    const r = await admin.from('cargo_customer_rates').select('directory_customer_id,item_type,sell_usd_per_kg').in('directory_customer_id', ids)
+    const r = await admin.from('cargo_customer_rates').select('directory_customer_id,item_type,sell_usd_per_kg').eq('origin', originOf(load)).eq('mode', modeOf(load)).in('directory_customer_id', ids)
     if (r.error) throw r.error
     for (const x of r.data ?? []) own.set(`${x.directory_customer_id}|${x.item_type}`, Number(x.sell_usd_per_kg))
   }
@@ -781,8 +914,9 @@ Deno.serve(async (req) => {
       if (view === 'loads') return json(req, { ok: true, can, ...(await listLoads(admin, can, url)) })
       if (view === 'load') return json(req, { ok: true, can, ...(await loadDetail(admin, can, uuid(url.searchParams.get('id'), 'Load id'))) })
       if (view === 'item') return json(req, { ok: true, can, ...(await itemDetail(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
-      if (view === 'rates') return json(req, { ok: true, can, ...(await rates(admin, can)) })
+      if (view === 'rates') return json(req, { ok: true, can, ...(await rates(admin, can, url.searchParams.get('origin') || 'dubai', url.searchParams.get('mode') || 'land')) })
       if (view === 'customer') return json(req, { ok: true, ...(await customerLookup(admin, can, url)) })
+      if (view === 'parcel') return json(req, { ok: true, ...(await parcelLookup(admin, can, url)) })
       throw bad('Unknown view')
     }
     if (req.method !== 'POST') throw new Fail(405, 'Method not allowed')
@@ -790,7 +924,7 @@ Deno.serve(async (req) => {
     if (type.startsWith('multipart/form-data')) {
       const form = await req.formData()
       const action = text(form.get('action'))
-      if (action === 'dubai_receive') return json(req, { ok: true, ...(await dubaiReceive(admin, staff, can, form)) })
+      if (action === 'dubai_receive' || action === 'receive') return json(req, { ok: true, ...(await originReceive(admin, staff, can, form)) })
       if (action === 'erbil_arrive') return json(req, { ok: true, ...(await erbilArrive(admin, staff, can, form)) })
       throw bad('Unknown action')
     }

@@ -339,7 +339,7 @@
       settings: icon('M12 3l1.6 2.8 3.2.5-.8 3.1 2.1 2.3-2.1 2.3.8 3.1-3.2.5L12 21l-1.6-2.8-3.2-.5.8-3.1-2.1-2.3L8 10.1 7.2 7l3.2-.5zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6')
     };
     const items = [
-      ['overview','داشبۆرد',''],['shipments','بارەکان',''],['loads','باری وشکانی',''],['alerts','ئاگادارییەکان','alertsBadge'],['customers','کڕیاران',''],
+      ['overview','داشبۆرد',''],['shipments','بارەکان',''],['loads','کارگۆ',''],['alerts','ئاگادارییەکان','alertsBadge'],['customers','کڕیاران',''],
       ['pricing','نرخەکان',''],['warehouses','کۆگاكان',''],...(canViewFinance() ? [['finance','دارایی',''],['excel-review','Excel · پشکنین','']] : []),['analytics','Traffic · Analytics',''],['staff-chat','چاتی ستاف','staffChatBadge'],
       ['customer-chat','چاتی کڕیار','customerChatBadge'],['requests','داواکاری و پرسیارەکان','requestBadge'],['activity','تۆماری کردارەکان',''],['settings','ڕێکخستنەکان','']
     ];
@@ -629,7 +629,7 @@
     const loadId = ++activeTabLoadId;
     state.tab = tab;
     document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
-    const titles = {overview:['داشبۆرد','وێنەی گشتی لە دۆخی عملیات و پارە'],shipments:['بارەکان','ئاسمانی · وشکانی · دەریایی · tracking · carton · cargo'],loads:['باری وشکانی','دوبەی ← هەولێر · وەرگرتن · وێنە · کێش · نرخ · گەیاندن'],alerts:['Alerts','ئاگادارییەکانی عملیات و کار'],customers:['کڕیاران','GC code · account · balance · shipment history'],pricing:['نرخەکان','Rate catalog · FX · calculator'],warehouses:['کۆگاكان','چین · دوبەی · هەولێر · ئەمریکا'],finance:['دارایی','داهات · خەرجی · قەرز · قازانج'],analytics:['Traffic · Analytics','Website traffic · route performance · finance signals'], 'excel-review':['Excel · پشکنین','بارکردن · row review · approval · audit trail'], 'staff-chat':['چاتی ستاف','گفتوگۆی ناوخۆیی کارمەندان'], 'customer-chat':['چاتی کڕیار','وەڵامدانەوەی کڕیاران لە GC'],requests:['ئاگاداری / داواکاری','پرسیاری نرخ · account · support'],activity:['Audit Log','کێ چی کرد و کەی'],settings:['ڕێکخستنەکان','پڕۆفایل · زمان · وشەی نهێنی']};
+    const titles = {overview:['داشبۆرد','وێنەی گشتی لە دۆخی عملیات و پارە'],shipments:['بارەکان','ئاسمانی · وشکانی · دەریایی · tracking · carton · cargo'],loads:['کارگۆ','باری وشکانی · ئاسمانی · دەریایی — دوبەی · چین · ئەمریکا ← هەولێر'],alerts:['Alerts','ئاگادارییەکانی عملیات و کار'],customers:['کڕیاران','GC code · account · balance · shipment history'],pricing:['نرخەکان','Rate catalog · FX · calculator'],warehouses:['کۆگاكان','چین · دوبەی · هەولێر · ئەمریکا'],finance:['دارایی','داهات · خەرجی · قەرز · قازانج'],analytics:['Traffic · Analytics','Website traffic · route performance · finance signals'], 'excel-review':['Excel · پشکنین','بارکردن · row review · approval · audit trail'], 'staff-chat':['چاتی ستاف','گفتوگۆی ناوخۆیی کارمەندان'], 'customer-chat':['چاتی کڕیار','وەڵامدانەوەی کڕیاران لە GC'],requests:['ئاگاداری / داواکاری','پرسیاری نرخ · account · support'],activity:['Audit Log','کێ چی کرد و کەی'],settings:['ڕێکخستنەکان','پڕۆفایل · زمان · وشەی نهێنی']};
     document.title = `${titles[tab]?.[0] || tab} — Globall Cloud Staff`;
     document.getElementById('pageTitle').textContent = titles[tab]?.[0] || tab;
     document.getElementById('pageSub').textContent = titles[tab]?.[1] || '';
@@ -686,11 +686,11 @@
     });
   };
 
-  // باری وشکانی lives in its own deferred module; wait briefly if it is still loading.
+  // کارگۆ (land, air and sea loads) lives in its own deferred module; wait briefly if it is still loading.
   async function renderLoadsModule() {
     const start = Date.now();
     while (typeof window.gcStaffLoadsRender !== 'function' && Date.now() - start < 8000) await new Promise(r => setTimeout(r, 80));
-    if (typeof window.gcStaffLoadsRender !== 'function') throw new Error('بەشی باری وشکانی بار نەبوو. پەڕەکە نوێ بکەرەوە.');
+    if (typeof window.gcStaffLoadsRender !== 'function') throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
     await window.gcStaffLoadsRender();
   }
 
