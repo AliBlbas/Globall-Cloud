@@ -49,7 +49,7 @@ The staging tables are in the private schema and are not exposed to browser clie
 
 The first live slice connects the workbook's two cashier sheets to the existing Staff OS Finance surface without importing workbook rows.
 
-- Migration `20261211014454_branch_cash_ledger_v1.sql` extends the existing `ledger_cash_entries` table with nullable `branch` (`hawler` / `dubai`), `fx_rate_to_usd`, and `recorded_by`. The currency constraint now supports IQD, USD, and AED; branch/currency combinations are validated.
+- Migration `20261211014454_20261211014500_branch_cash_ledger_v1.sql` extends the existing `ledger_cash_entries` table with nullable `branch` (`hawler` / `dubai`), `fx_rate_to_usd`, and `recorded_by`. The currency constraint now supports IQD, USD, and AED; branch/currency combinations are validated.
 - Existing `ledger_cash_entries` rows are deliberately left with `branch IS NULL`. They are not assigned to Hawler or Dubai by guesswork.
 - `ledger_transfers` now has nullable `from_branch` and `to_branch` fields for future reconciled transfers.
 - `finance_branch_cash_balances` is a `security_invoker` view. Authenticated reads still pass through the underlying Finance RLS policies; anonymous access is revoked.
