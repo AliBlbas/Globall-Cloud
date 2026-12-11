@@ -147,6 +147,7 @@ else ok('public-track: GC-code lookups need the signed-in owner or staff; guests
 console.log('Staff Console')
 const staff = read('staff-os-v5.html')
 const branchCashModule = read('gc-staff-branch-cash-20261211.js')
+const branchCashAuditMigration = read('supabase/migrations/20261211021500_cash_ledger_audit_and_fx_integrity.sql')
 const staffEntryLoader = read('staff-os-entry-loader-20261124.js')
 const staffBootWatchdog = read('staff-os-boot-watchdog-20261124.js')
 const staffLoader = read('staff-os-v5-enhancement-loader-20261017.js')
@@ -482,6 +483,8 @@ if (!failures) ok('Legacy sign-in and registration URLs converge on the single p
 if (!read('tests/validate.mjs').includes('public customer registration endpoint is retired')) fail('Repository validator must guard against reintroducing public customer registration')
 else ok('Repository validation guards the retired public registration endpoint')
 
+if (!branchCashAuditMigration.includes('branch is null') || !branchCashAuditMigration.includes('recorded_by is not null') || !branchCashAuditMigration.includes('source_ref is not null') || !branchCashAuditMigration.includes('recorded_by = (select auth.uid())')) fail('Branch cash ledger must enforce FX/audit completeness and self-attributed writes');
+if (!branchCashModule.includes('recorded_by: user.id') || !branchCashModule.includes("source: 'staff_console'") || !branchCashModule.includes('fx_rate_to_usd: fxRate') || branchCashModule.includes(".from('ledger_cash_entries').update(") || branchCashModule.includes(".from('ledger_cash_entries').delete(")) fail('Branch cash UI must make audited append-only ledger writes');
 if (!staff.includes('gc-staff-branch-cash-20261211.js?v=2') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
 if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261205-tab-watchdog-2'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261205-tab-watchdog-2" defer')) fail('Staff structured cargo editor controller is not loaded through the deterministic deferred entry loader')
 
