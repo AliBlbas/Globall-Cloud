@@ -173,6 +173,7 @@
     channel: null,
     reloadTimer: null,
     loading: null,
+    accountBlocked: false,
     pay: { invoice: null, session: null, provider: 'qicard', poller: null, key: null },
   };
   const data = () => state.data || {};
@@ -335,6 +336,7 @@
     await sb.auth.signOut().catch(() => {});
     state.session = null;
     state.data = null;
+    state.accountBlocked = false;
     state.thread = null;
     history.replaceState(null, '', '/');
     showAuth();
@@ -446,6 +448,15 @@
   const unreadNotifications = () => (data().notifications || []).filter((item) => !item.read_at);
 
   const renderKpis = () => {
+    if (state.accountBlocked) {
+      byId('kpiShipments').textContent = '—';
+      byId('kpiMoving').textContent = '—';
+      byId('kpiDue').textContent = '—';
+      byId('kpiUnread').textContent = '—';
+      setCount('notifications', 0);
+      setCount('shipments', 0);
+      return;
+    }
     const shipments = data().shipments || [];
     const invoices = data().invoices || [];
     const due = invoices.reduce((out, item) => {
@@ -575,6 +586,16 @@
   };
 
   const renderFinance = () => {
+    if (state.accountBlocked) {
+      byId('finBilled').textContent = '—';
+      byId('finPaid').textContent = '—';
+      byId('finDue').textContent = '—';
+      const unavailable = empty('alert', 'زانیاریی دارایی بەردەست نییە', 'تا پەیوەستکردن و چالاککردنی هەژماری GC تەواو نەبێت، پسووڵە و باڵانسەکان نیشان نادرێن.');
+      byId('invoiceList').innerHTML = unavailable;
+      byId('paymentList').innerHTML = unavailable;
+      byId('ledgerList').innerHTML = unavailable;
+      return;
+    }
     const invoices = data().invoices || [];
     const billed = sumBy(invoices, 'total');
     const paid = sumBy(invoices, 'paid_total');
@@ -714,12 +735,14 @@
     state.loading = (async () => {
       try {
         state.data = await customerApi();
+        state.accountBlocked = false;
         showAccountAlert('');
         renderAll();
         if (state.view === 'messages') openThreadFromState();
       } catch (error) {
         if (error.status === 401) { await signOut(); return; }
         if (error.status === 403) {
+          state.accountBlocked = true;
           state.data = { profile: { name: state.session?.user?.user_metadata?.full_name || state.session?.user?.email || 'کڕیار' } };
           renderAll();
           showAccountAlert(`${icon('alert')}<span><strong>هەژمارەکەت پێویستی بە پشتڕاستکردنەوە هەیە.</strong> چوونەژوورەوە سەرکەوتوو بوو، بەڵام ئەم هەژمارە هێشتا بە کۆدی GC ـەوە نەبەستراوەتەوە یان چالاک نییە. <a href="${SUPPORT_WHATSAPP}" target="_blank" rel="noopener noreferrer">پەیوەندی بە پشتیوانی بکە</a>.</span>`);

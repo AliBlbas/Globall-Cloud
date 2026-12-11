@@ -130,6 +130,7 @@ const operationsApi = read('supabase/functions/operations-v4/index.ts')
 const staffBrowserTest = read('tests/e2e/staff-browser-boot.mjs')
 const surfaceChecks = [
   ['customer root is the Customer Portal app (sign-in, guest tracking and workspace)', index.includes('id="authView"') && index.includes('id="loginForm"') && index.includes('id="trackForm"') && index.includes('id="appView"') && index.includes('<script src="/app/portal.js?v=')],
+  ['customer finance unavailable state is explicit rather than a false zero balance', portal.includes("state.accountBlocked = true") && portal.includes("byId('finPaid').textContent = '—'") && portal.includes('زانیاریی دارایی بەردەست نییە')],
   ['customer receipt evidence is owner-scoped and shows cartons, time and photos', portal.includes("callFn('customer-self'") && portal.includes('receipt.cartons') && portal.includes('receipt.carton_count') && portal.includes('photo_taken_at')],
   ['customer portal is one stylesheet and one controller, both same-origin', (index.match(/rel="stylesheet"/g) || []).length === 1 && index.includes('href="/app/portal.css?v=') && (index.match(/<script\b/g) || []).length === 2],
   ['China general cargo no longer maps to the Screen/Display rate', pricingHotfix.includes("'generalcargonobatteryscreen'") && pricingHotfix.includes("'china_erbil_air_general_cargo_no_battery_screen_'") && pricingHotfix.includes("'china_erbil_air_screen_display'")],

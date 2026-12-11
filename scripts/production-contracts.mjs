@@ -125,6 +125,9 @@ const portalChecks = [
   ['public registration stays retired in the portal', !portal.includes('customer-gc-register') && !portal.includes('claim_account') && !portal.includes('signUp(')],
   ['guest tracking calls public-track and explains login_required for GC codes', portal.includes("callFn('public-track'") && portal.includes('login_required')],
   ['account data comes from the JWT-protected customer-self endpoint', portal.includes("callFn('customer-self'") && /^\[functions\.customer-self\]\s*verify_jwt\s*=\s*true$/m.test(config)],
+  ['customer portal never displays zero finance balances when account access is blocked', portal.includes('accountBlocked: false') && portal.includes("state.accountBlocked = true") && portal.includes("byId('finBilled').textContent = '—'") && portal.includes("byId('finDue').textContent = '—'") && portal.includes("زانیاریی دارایی بەردەست نییە")],
+  ['customer portal restores normal finance rendering only after customer-self succeeds', portal.includes('state.accountBlocked = false') && portal.includes('state.data = await customerApi();') && portal.indexOf('state.accountBlocked = false', portal.indexOf('state.data = await customerApi();')) > portal.indexOf('state.data = await customerApi();')],
+
   ['realtime is scoped to the signed-in customer and removed on sign-out', portal.includes('filter: `customer_user_id=eq.${userId}`') && portal.includes('sb.removeChannel') && portal.includes("event === 'SIGNED_OUT'")],
   ['untrusted text is escaped and only https links are rendered', portal.includes("const esc = (value) =>") && portal.includes('const safeUrl = (value) =>') && portal.includes('/^https:\\/\\//i')],
   ['sea requests require CBM and air/land requests require weight before submission', portal.includes("mode === 'sea' ? (Number.isFinite(volume) && volume > 0)") && portal.includes("(Number.isFinite(weight) && weight > 0)")],
