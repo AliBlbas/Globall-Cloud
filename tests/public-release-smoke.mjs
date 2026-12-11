@@ -7,6 +7,22 @@ const portalCss = read('app/portal.css');
 const redirects = read('_redirects');
 const robots = read('robots.txt');
 const manifest = JSON.parse(read('manifest.json'));
+const portalJs = read('app/portal.js');
+
+// Run the portal's own free-text helpers (esc, CODE_IN_TEXT, text, STATUS, statusInfo) outside the browser.
+const pick = (pattern) => {
+  const match = portalJs.match(pattern);
+  if (!match) throw new Error(`app/portal.js no longer defines ${pattern}`);
+  return match[0];
+};
+const helpers = new Function(`${[
+  pick(/  const esc = .*\n/),
+  pick(/  const CODE_IN_TEXT = .*\n/),
+  pick(/  const text = .*\n/),
+  pick(/  const STATUS = \{[\s\S]*?\n  \};\n/),
+  pick(/  const statusInfo = .*\n/),
+].join('')}return { text, statusInfo };`)();
+const notice = helpers.text('بارەکەت GC-2026-4F7A21C9 گەیشت. INV-2026-0157 <img src=x onerror=alert(1)> GC-1005');
 
 const checks = [
   ['portal is Sorani, right-to-left and mobile-ready', index.includes('<html lang="ckb" dir="rtl"') && index.includes('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"')],
@@ -20,6 +36,10 @@ const checks = [
   ['redirect file contains no escaped newline records', !redirects.includes('\\n')],
   ['Staff aliases serve the canonical V5 console', redirects.includes('/staff /staff-os-v5 200') && redirects.includes('/staff/ /staff-os-v5 200')],
   ['robots.txt keeps Staff routes out of search', robots.includes('Disallow: /staff')],
+  ['codes inside notification and message text keep ASCII digits and left-to-right order', notice.includes('<bdi class="ltr">GC-2026-4F7A21C9</bdi>') && notice.includes('<bdi class="ltr">INV-2026-0157</bdi>') && notice.includes('<bdi class="ltr">GC-1005</bdi>')],
+  ['free text stays escaped when codes are isolated', notice.includes('&lt;img src=x onerror=alert(1)&gt;') && !notice.includes('<img')],
+  ['notifications, messages and the timeline render free text through the code-safe helper', ['${text(item.title', '${text(compact ?', '${text(message.body)}', '${text(event.note)}'].every((part) => portalJs.includes(part))],
+  ['every status reads as words, never as a raw key', helpers.statusInfo('at_warehouse')[0] === 'لە کۆگایە' && helpers.statusInfo('loading_bay')[0] === 'loading bay' && helpers.statusInfo('')[0] === '—'],
   ['web app manifest describes the portal', manifest.start_url === '/' && manifest.lang === 'ckb' && manifest.dir === 'rtl' && manifest.icons.length > 0],
 ];
 

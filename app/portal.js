@@ -26,6 +26,11 @@
   const byId = (id) => document.getElementById(id);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Codes inside free text (GC-2026-4F7A21C9, INV-2026-0157, GC-1005) keep ASCII digits and left-to-right order
+  // instead of picking up Arabic-Indic digits from the Sorani font. It runs on escaped text, and a match is only
+  // [A-Z0-9-], so it cannot carry markup.
+  const CODE_IN_TEXT = /\b[A-Z]{2,5}(?:-[A-Z0-9]+)+\b/g;
+  const text = (value) => esc(value).replace(CODE_IN_TEXT, (code) => `<bdi class="ltr">${code}</bdi>`);
   const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
   const safeUrl = (value) => (typeof value === 'string' && /^https:\/\//i.test(value) ? value : '');
   const num = (value, digits = 2) => Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: digits });
@@ -82,11 +87,16 @@
     partially_paid: ['بەشێکی دراوە', 'warn'], partial: ['بەشێکی دراوە', 'warn'], unpaid: ['نەدراوە', 'warn'], issued: ['دەرچووە', 'info'],
     overdue: ['دواکەوتووە', 'danger'], draft: ['ڕەشنووس', 'info'], succeeded: ['سەرکەوتوو', 'ok'], failed: ['سەرنەکەوت', 'danger'],
     open: ['کراوە', 'brand'], closed: ['داخراو', 'info'], verified: ['پشتڕاستکراوە', 'ok'], received: ['وەرگیرا', 'ok'],
-    in_progress: ['لە پرۆسەدایە', 'brand'],
+    in_progress: ['لە پرۆسەدایە', 'brand'], at_warehouse: ['لە کۆگایە', 'info'], stored: ['لە کۆگا هەڵگیراوە', 'info'],
+    arrived: ['گەیشت', 'brand'], arrived_hub: ['گەیشتە ناوەند', 'brand'], departed: ['بەڕێکەوت', 'brand'], picked_up: ['هەڵگیرا', 'brand'],
+    assigned: ['دیاریکرا', 'info'], approved: ['پەسەندکرا', 'ok'], fulfilled: ['جێبەجێکرا', 'ok'], ready: ['ئامادەیە', 'ok'],
+    sent: ['نێردرا', 'info'], archived: ['ئەرشیفکرا', 'info'],
   };
+  // A status the portal has no label for reads as words ("at warehouse"), never as a raw key.
+  const statusInfo = (status) => STATUS[String(status || '').toLowerCase()] || [String(status || '').replace(/_/g, ' ').trim() || '—', ''];
+  const statusLabel = (status) => statusInfo(status)[0];
   const pill = (status) => {
-    const key = String(status || '').toLowerCase();
-    const [label, tone] = STATUS[key] || [status || '—', ''];
+    const [label, tone] = statusInfo(status);
     return `<span class="pill ${tone}">${esc(label)}</span>`;
   };
   const modeIcon = (mode) => ({ air: 'plane', sea: 'ship', land: 'truck' })[String(mode || '').toLowerCase()] || 'box';
@@ -360,9 +370,9 @@
   const timelineHtml = (events) => {
     if (!events.length) return '<p class="muted">هێشتا هیچ ڕووداوێکی گشتی تۆمار نەکراوە.</p>';
     return `<ol class="timeline">${events.map((event) => `<li>
-      <strong>${esc(event.title || STATUS[String(event.status_key || '').toLowerCase()]?.[0] || event.status_key || 'نوێکاری')}</strong>
+      <strong>${event.title ? text(event.title) : esc(event.status_key ? statusLabel(event.status_key) : 'نوێکاری')}</strong>
       <small>${esc(fmtDate(event.occurred_at || event.created_at))}${event.location_label ? ` · ${esc(event.location_label)}` : ''}</small>
-      ${event.note ? `<p class="muted">${esc(event.note)}</p>` : ''}
+      ${event.note ? `<p class="muted">${text(event.note)}</p>` : ''}
       ${photosHtml(event.photos, 'وێنەی ڕووداو')}
     </li>`).join('')}</ol>`;
   };
@@ -644,8 +654,8 @@
     const body = String(item.body || '').replace(/\\n/g, '\n').trim();
     const action = typeof item.action_url === 'string' && /^(\/#|#)[A-Za-z]+$/.test(item.action_url) ? item.action_url.replace(/^\//, '') : '';
     return `<article class="row-item ${unread ? 'is-unread' : ''}">
-      <div class="row"><strong>${esc(item.title || 'ئاگادارکردنەوە')}</strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
-      ${body ? `<p class="body">${esc(compact ? body.split('\n').slice(0, 2).join('\n') : body)}</p>` : ''}
+      <div class="row"><strong>${text(item.title || 'ئاگادارکردنەوە')}</strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
+      ${body ? `<p class="body">${text(compact ? body.split('\n').slice(0, 2).join('\n') : body)}</p>` : ''}
       ${!compact ? photosHtml(photos, 'بەڵگەی وەرگرتن') : ''}
       ${!compact && (unread || action) ? `<div class="actions">${unread ? `<button type="button" class="btn sm" data-read="${esc(item.id)}">${icon('check')}خوێندرایەوە</button>` : ''}${action ? `<a class="btn ghost sm" href="${esc(action)}">بینین</a>` : ''}</div>` : ''}
     </article>`;
@@ -1084,7 +1094,7 @@
   /* Support chat                                                        */
   /* ------------------------------------------------------------------ */
   const messageHtml = (message) => `<div class="msg ${message.sender_type === 'customer' ? 'me' : ''}" data-message="${esc(message.id)}">
-    <p>${esc(message.body)}</p><small>${message.sender_type === 'customer' ? 'تۆ' : 'ستاف'} · ${esc(fmtDate(message.created_at))}</small>
+    <p>${text(message.body)}</p><small>${message.sender_type === 'customer' ? 'تۆ' : 'ستاف'} · ${esc(fmtDate(message.created_at))}</small>
   </div>`;
   const appendMessage = (message) => {
     const box = byId('chatMessages');
@@ -1097,7 +1107,7 @@
     byId('chatSubjectInput').hidden = !state.newThread;
     const thread = (data().chat_threads || []).find((t) => t.id === state.thread);
     byId('chatSubject').textContent = state.newThread ? 'گفتوگۆی نوێ' : (thread?.subject || 'پشتیوانی Globall Cloud');
-    byId('chatMeta').textContent = state.newThread ? 'بابەت و پەیامەکەت بنووسە' : thread ? `${STATUS[thread.status]?.[0] || thread.status || ''} · ${relTime(thread.last_message_at || thread.created_at)}` : '';
+    byId('chatMeta').textContent = state.newThread ? 'بابەت و پەیامەکەت بنووسە' : thread ? `${thread.status ? statusLabel(thread.status) : ''} · ${relTime(thread.last_message_at || thread.created_at)}` : '';
   };
   const loadMessages = async (threadId) => {
     const box = byId('chatMessages');
