@@ -271,7 +271,7 @@
       } catch (error) {
         status.textContent = (committed ? 'مامەڵەکە پاشەکەوت کرا، بەڵام نوێکردنەوەی داتا هەڵەی تێدا بوو: ' : 'تۆمارکردن سەرکەوتوو نەبوو: ') + (error && error.message ? error.message : String(error));
       }
-      } finally {
+      finally {
         save.disabled = false;
         save.textContent = 'پاشەکەوتکردنی مامەڵە';
       }
