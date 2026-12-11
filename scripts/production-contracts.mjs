@@ -482,7 +482,7 @@ if (!failures) ok('Legacy sign-in and registration URLs converge on the single p
 if (!read('tests/validate.mjs').includes('public customer registration endpoint is retired')) fail('Repository validator must guard against reintroducing public customer registration')
 else ok('Repository validation guards the retired public registration endpoint')
 
-if (!staff.includes('gc-staff-branch-cash-20261211.js?v=1') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
+if (!staff.includes('gc-staff-branch-cash-20261211.js?v=2') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
 if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261205-tab-watchdog-2'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261205-tab-watchdog-2" defer')) fail('Staff structured cargo editor controller is not loaded through the deterministic deferred entry loader')
 
 const mobileLoader = read('staff-os-v5-enhancement-loader-20261017.js')
