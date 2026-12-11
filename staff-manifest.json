@@ -1,16 +1,38 @@
 {
-  "name":"Globall Cloud Staff OS",
-  "short_name":"GC Staff",
-  "start_url":"/staff",
-  "scope":"/",
-  "display":"standalone",
-  "background_color":"#020914",
-  "theme_color":"#061428",
-  "orientation":"portrait-primary",
-  "lang":"ckb",
-  "dir":"rtl",
-  "icons":[
-    {"src":"/logo-icon.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},
-    {"src":"/logo-icon.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  "name": "Globall Cloud Staff OS",
+  "short_name": "GC Staff",
+  "start_url": "/staff",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#020914",
+  "theme_color": "#061428",
+  "orientation": "portrait-primary",
+  "lang": "ckb",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "/logo-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo-icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/logo-icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

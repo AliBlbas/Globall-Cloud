@@ -145,3 +145,9 @@ verify_jwt = false
 # redeploy would silently flip this function to verify_jwt = true.
 [functions.website-analytics]
 verify_jwt = false
+
+[functions.cargo-loads]
+verify_jwt = true
+
+[functions.super-admin-control]
+verify_jwt = true

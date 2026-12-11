@@ -6,13 +6,29 @@ export function createClient(url, key) {
       const t = globalThis.__token
       if (!t) return { data: { user: null }, error: { message: 'no' } }
       return { data: { user: { id: t, email: t + '@x.test' } }, error: null }
-    } },
+    },
+      // Service-role Auth admin calls are recorded; fixtures.__authUsers holds the users getUserById can find.
+      admin: {
+        deleteUser: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'delete', id }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: {}, error: null } },
+        getUserById: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'get', id }); const user = (fixtures.__authUsers ?? {})[id]; return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: 'User not found' } } },
+        updateUserById: async (id, attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'update', id, attrs }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: { user: { id, ...attrs } }, error: null } },
+      },
+    },
     // Echo the RPC arguments so tests can assert what was sent; a replayed idempotency key is not simulated here.
-    rpc: async (name, args) => { (fixtures.__rpc ??= []).push({ name, args }); if (fixtures.__rpcError) return { data: null, error: { message: fixtures.__rpcError } }; return { data: { id: 'tx1', invoice_id: args?.p_invoice_id ?? null, amount: args?.p_amount ?? null }, error: null } },
+    rpc: async (name, args) => { (fixtures.__rpc ??= []).push({ name, args }); if (fixtures.__rpcError) return { data: null, error: { message: fixtures.__rpcError } }; if (fixtures.__rpcResults && name in fixtures.__rpcResults) { const v = fixtures.__rpcResults[name]; return { data: typeof v === 'function' ? v(args) : v, error: null } } return { data: { id: 'tx1', invoice_id: args?.p_invoice_id ?? null, amount: args?.p_amount ?? null }, error: null } },
+    // Private bucket stand-in: uploads and removals are recorded, signed URLs are fake.
+    storage: { from(bucket) { return {
+      upload: async (path) => { if (fixtures.__uploadError) return { data: null, error: { message: fixtures.__uploadError } }; (fixtures.__uploads ??= []).push({ bucket, path }); return { data: { path }, error: null } },
+      remove: async (paths) => { (fixtures.__removed ??= []).push(...paths); return { data: [], error: null } },
+      createSignedUrls: async (paths) => { (fixtures.__signed ??= []).push(...paths); if (fixtures.__signError) return { data: null, error: { message: fixtures.__signError } }; return { data: paths.map(path => ({ path, signedUrl: `https://signed.test/${bucket}/${path}` })), error: null } },
+    } } },
     from(table) {
       let rows = [...(fixtures[table] ?? [])]
       let window = null
-      const slice = () => window ? rows.slice(window[0], window[1] + 1) : rows
+      // Inserted and updated values are returned by select()/single(), like PostgREST's return=representation.
+      let inserted = null, patch = null
+      const shaped = () => inserted ? [{ id: 'new-' + table, ...inserted }] : patch ? rows.map(r => ({ ...r, ...patch })) : rows
+      const slice = () => window ? shaped().slice(window[0], window[1] + 1) : shaped()
       const q = {
         select() { return q }, order(col) { (fixtures.__orders ??= []).push({ table, col }); return q }, limit() { return q },
         is(col, val) { rows = rows.filter(r => val === null ? (r[col] === null || r[col] === undefined) : r[col] === val); return q },
@@ -28,10 +44,11 @@ export function createClient(url, key) {
           return q
         }, ilike() { return q },
         eq(col, val) { (fixtures.__eqs ??= []).push({ table, col, val }); rows = rows.filter(r => String(r[col]) === String(val)); return q },
-        maybeSingle: async () => fixtures.__dbError === table ? { data:null, error:{ message:'relation "secret_table" does not exist' } } : ({ data: rows[0] ?? null, error: null }),
+        maybeSingle: async () => fixtures.__dbError === table ? { data:null, error:{ message:'relation "secret_table" does not exist' } } : ({ data: shaped()[0] ?? null, error: null }),
         // fixtures.__insertError = { table, error } makes an insert on that table fail the way PostgREST reports a trigger error.
-        single: async () => q.__inserted && fixtures.__insertError?.table === table ? { data: null, error: fixtures.__insertError.error } : ({ data: rows[0] ?? null, error: rows[0] ? null : { message: 'none' } }),
-        insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); q.__inserted = true; return q }, update(v) { (fixtures.__writes ??= []).push({ table, op:'update', v }); return q }, upsert(v) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); return q },
+        single: async () => { if (inserted && fixtures.__insertError?.table === table) return { data: null, error: fixtures.__insertError.error }; const row = shaped()[0]; return { data: row ?? null, error: row ? null : { message: 'none' } } },
+        insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); if (v && !Array.isArray(v)) inserted = v; return q }, update(v) { (fixtures.__writes ??= []).push({ table, op:'update', v }); patch = v; return q }, upsert(v) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); return q },
+        delete() { (fixtures.__writes ??= []).push({ table, op:'delete' }); return q },
         then(res) { if (fixtures.__dbError === table) return res({ data: null, error: { message: 'relation "secret_table" does not exist' } }); return res({ data: slice(), error: null }) },
       }
       return q

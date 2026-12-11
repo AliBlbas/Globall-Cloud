@@ -177,6 +177,7 @@
     data: null,
     view: 'overview',
     shipmentFilter: 'all',
+    cargoFilter: 'all',
     search: '',
     thread: null,
     newThread: false,
@@ -212,6 +213,7 @@
   const VIEWS = {
     overview: ['سەرەکی', 'پوختەی هەژمار و بارەکانت'],
     shipments: ['بارەکانم', 'هەموو بارە تۆمارکراوەکانی هەژمارەکەت'],
+    cargo: ['کاڵاکانم لە بار', 'دوبەی ← هەولێر: وێنە، کێش، نرخ و گەیاندن'],
     warehouse: ['کۆگا و پسوولە', 'بەڵگەی وەرگرتنی کاڵا لە کۆگاکان'],
     requests: ['داواکاری و نرخ', 'داواکاری نوێ بنێرە و نرخەکان ببینە'],
     finance: ['دارایی', 'پسوولە، پارەدان و جووڵەی حیساب'],
@@ -465,6 +467,7 @@
       byId('kpiUnread').textContent = '—';
       setCount('notifications', 0);
       setCount('shipments', 0);
+      setCount('cargo', 0);
       return;
     }
     const shipments = data().shipments || [];
@@ -480,6 +483,7 @@
     byId('kpiUnread').textContent = String(unreadNotifications().length);
     setCount('notifications', unreadNotifications().length);
     setCount('shipments', shipments.filter(isActive).length);
+    setCount('cargo', cargoLines().filter((line) => line.stage !== 'delivered').length);
   };
 
   const cargoByShipment = () => {
@@ -579,6 +583,101 @@
   const renderReceipts = () => {
     const receipts = data().receipts || [];
     byId('receiptList').innerHTML = receipts.length ? receipts.map(receiptHtml).join('') : empty('warehouse', 'هێشتا پسوولەی کۆگا نییە', 'کاتێک کاڵاکەت لە کۆگا وەردەگیرێت، وێنە و کارتۆنەکان لێرە دەردەکەون.');
+  };
+
+  /* Goods in the Dubai → Erbil loads (cargo_lines from customer-self). */
+  const CARGO_STAGES = [
+    { key: 'dubai', label: 'لە دوبەی وەرگیرا', icon: 'warehouse', tone: 'info' },
+    { key: 'shipped', label: 'لە ڕێگایە', icon: 'truck', tone: 'brand' },
+    { key: 'erbil', label: 'گەیشتە هەولێر', icon: 'pin', tone: 'warn' },
+    { key: 'delivered', label: 'گەیەنرا', icon: 'check', tone: 'ok' },
+  ];
+  const LOAD_STATUS = { receiving: ['وەرگرتن لە دوبەی', 'info'], shipped: ['لە ڕێگایە', 'brand'], arrived: ['گەیشتە هەولێر', 'warn'], closed: ['تەواو', 'ok'] };
+  const cargoLines = () => (Array.isArray(data().cargo_lines) ? data().cargo_lines : []);
+  const cargoStage = (line) => CARGO_STAGES.find((stage) => stage.key === line.stage) || CARGO_STAGES[0];
+  const isNum = (value) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
+  const ltrText = (value) => `<bdi class="ltr">${esc(value)}</bdi>`;
+  const usd = (value) => `$${num(value)}`;
+  const iqd = (value) => `${num(value, 0)} IQD`;
+  const cargoPhotos = (urls, count, label) => {
+    const shown = (Array.isArray(urls) ? urls : []).map(safeUrl).filter(Boolean);
+    const total = Math.max(Number(count) || 0, shown.length);
+    if (!total) return '';
+    const note = !shown.length ? ' · ئێستا بەردەست نین، دواتر نوێی بکەرەوە'
+      : total > shown.length ? ` · دوایین ${ltrText(num(shown.length, 0))} پیشان دراوە` : '';
+    return `<div class="cargo-photos"><p class="fine"><strong>${esc(label)}</strong> · ${ltrText(num(total, 0))} وێنە${note}</p>${shown.length ? photosHtml(shown, label) : ''}</div>`;
+  };
+  const cargoLineHtml = (line) => {
+    const stage = cargoStage(line);
+    const index = CARGO_STAGES.indexOf(stage);
+    const weight = isNum(line.weight_kg) ? Number(line.weight_kg) : null;
+    const dubaiWeight = isNum(line.dubai_weight_kg) ? Number(line.dubai_weight_kg) : null;
+    const priced = isNum(line.amount_usd);
+    const dates = (Array.isArray(line.dubai_received_dates) ? line.dubai_received_dates : []).filter(Boolean);
+    const weightHtml = weight !== null ? ltrText(`${num(weight)} kg`)
+      : dubaiWeight !== null ? `${ltrText(`${num(dubaiWeight)} kg`)} <small class="muted">(دوبەی)</small>` : '<span class="muted">چاوەڕێی کێشان</span>';
+    return `<article class="card cargo-line" data-cargo-line="${esc(line.id)}">
+      <div class="receipt-head">
+        <div><p class="eyebrow">جۆری کاڵا</p><strong>${esc(line.item_type || '—')}</strong></div>
+        <span class="pill ${stage.tone}">${esc(stage.label)}</span>
+      </div>
+      <ol class="steps cargo-steps" aria-label="قۆناغی ${index + 1} لە ${CARGO_STAGES.length}">${CARGO_STAGES.map((step, i) => {
+        const cls = i < index || (i === index && step.key === 'delivered') ? 'done' : i === index ? 'now' : '';
+        return `<li class="${cls}"><span>${icon(cls === 'done' ? 'check' : step.icon)}</span>${esc(step.label)}</li>`;
+      }).join('')}</ol>
+      <dl class="facts">
+        <div><dt>کارتۆن</dt><dd>${ltrText(num(line.boxes, 0))}</dd></div>
+        <div><dt>دانە</dt><dd>${Number(line.pieces) > 0 ? ltrText(num(line.pieces, 0)) : '—'}</dd></div>
+        <div><dt>کێش</dt><dd>${weightHtml}</dd></div>
+        <div><dt>نرخی کیلۆ</dt><dd>${isNum(line.rate_usd_per_kg) ? ltrText(`${usd(line.rate_usd_per_kg)} / kg`) : '—'}</dd></div>
+      </dl>
+      ${priced ? `<div class="cargo-total">
+        <div><span class="muted">کۆی نرخ</span><strong>${ltrText(usd(line.amount_usd))}</strong>${isNum(line.amount_iqd) ? `<small>${ltrText(iqd(line.amount_iqd))}</small>` : ''}</div>
+        ${pill(line.payment_status || 'unpaid')}
+      </div>` : '<p class="fine">نرخ دوای کێشانی کاڵاکان لە هەولێر دیاری دەکرێت.</p>'}
+      <p class="fine">${dates.length ? `وەرگرتن لە دوبەی: ${dates.slice(0, 6).map((day) => esc(fmtDate(day, false))).join('، ')}` : ''}${line.erbil_arrived_at ? `${dates.length ? ' · ' : ''}گەیشتنە هەولێر: ${esc(fmtDate(line.erbil_arrived_at))}` : ''}${line.delivered_at ? ` · گەیەنرا: ${esc(fmtDate(line.delivered_at))}` : ''}</p>
+      ${cargoPhotos(line.dubai_photos, line.dubai_photo_count, 'وێنەکانی دوبەی')}
+      ${cargoPhotos(line.erbil_photos, line.erbil_photo_count, 'وێنەکانی هەولێر')}
+    </article>`;
+  };
+  const renderCargo = () => {
+    const lines = cargoLines();
+    const count = (key) => lines.filter((line) => line.stage === key).length;
+    byId('cargoKpis').innerHTML = [
+      ['warehouse', '', 'لە دوبەی', count('dubai')],
+      ['truck', 'teal', 'لە ڕێگا', count('shipped')],
+      ['pin', 'amber', 'لە هەولێر', count('erbil')],
+      ['check', 'blue', 'گەیەنرا', count('delivered')],
+    ].map(([name, tone, label, value]) => `<div class="kpi"><span class="kpi-icon ${tone}">${icon(name)}</span><span class="kpi-label">${esc(label)}</span><strong>${ltrText(num(value, 0))}</strong></div>`).join('');
+    const shown = lines.filter((line) => state.cargoFilter === 'all' || line.stage === state.cargoFilter);
+    if (!shown.length) {
+      byId('cargoList').innerHTML = lines.length
+        ? empty('box', 'هیچ کاڵایەک لەم قۆناغەدا نییە', 'پاڵاوتنێکی تر هەڵبژێرە.')
+        : empty('truck', 'هێشتا هیچ کاڵایەک لە بار نییە', 'کاتێک کاڵاکەت لە کۆگای دوبەی وەردەگیرێت، وێنە و زانیارییەکانی لێرە دەردەکەون.');
+      return;
+    }
+    // One group per load, newest first, as customer-self returns them.
+    const groups = new Map();
+    shown.forEach((line) => {
+      const key = String(line.load_id || line.load_code);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(line);
+    });
+    byId('cargoList').innerHTML = [...groups.values()].map((group) => {
+      const first = group[0];
+      const [statusText, tone] = LOAD_STATUS[first.load_status] || [statusLabel(first.load_status), ''];
+      const priced = group.filter((line) => isNum(line.amount_usd));
+      const totalUsd = priced.reduce((sum, line) => sum + Number(line.amount_usd), 0);
+      const totalIqd = priced.reduce((sum, line) => sum + (Number(line.amount_iqd) || 0), 0);
+      const boxes = group.reduce((sum, line) => sum + (Number(line.boxes) || 0), 0);
+      return `<section class="cargo-load">
+        <header class="cargo-load-head">
+          <div><h3>بار ${ltrText(first.load_code || '—')}</h3><small class="muted">${ltrText(num(group.length, 0))} جۆر · ${ltrText(num(boxes, 0))} کارتۆن${priced.length ? ` · کۆی نرخ ${ltrText(usd(totalUsd))} · ${ltrText(iqd(totalIqd))}` : ''}</small></div>
+          <span class="pill ${tone}">${esc(statusText)}</span>
+        </header>
+        <div class="receipt-list">${group.map(cargoLineHtml).join('')}</div>
+      </section>`;
+    }).join('');
   };
 
   const renderQuotes = () => {
@@ -718,6 +817,7 @@
     renderOverview();
     renderShipments();
     renderReceipts();
+    renderCargo();
     renderQuotes();
     renderFinance();
     renderNotifications();
@@ -728,7 +828,7 @@
 
   const renderSkeletons = () => {
     const skeleton = '<div class="skeleton"></div><div class="skeleton"></div>';
-    ['activeShipments', 'recentNotifications', 'shipmentList', 'quoteList', 'notificationList', 'documentList'].forEach((id) => { byId(id).innerHTML = skeleton; });
+    ['activeShipments', 'recentNotifications', 'shipmentList', 'cargoList', 'quoteList', 'notificationList', 'documentList'].forEach((id) => { byId(id).innerHTML = skeleton; });
   };
 
   /* ------------------------------------------------------------------ */
@@ -1476,6 +1576,11 @@
         state.shipmentFilter = d.shipmentFilter;
         $$('[data-shipment-filter]').forEach((chip) => chip.classList.toggle('is-active', chip === target));
         return renderShipments();
+      }
+      if (d.cargoFilter) {
+        state.cargoFilter = d.cargoFilter;
+        $$('[data-cargo-filter]').forEach((chip) => chip.classList.toggle('is-active', chip === target));
+        return renderCargo();
       }
       if (d.filterLink) {
         state.shipmentFilter = d.filterLink;
