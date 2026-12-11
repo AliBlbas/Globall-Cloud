@@ -615,7 +615,7 @@ const staffExcelReview = read('gc-staff-excel-review.js')
 const excelReviewChecks = [
   ['Excel review counts formulas from SheetJS cell metadata', staffExcelReview.includes('cell.f') && staffExcelReview.includes('formulaCells.length')],
   ['Excel review surfaces formula errors at sheet and row level', staffExcelReview.includes('total_formula_errors') && staffExcelReview.includes('formula_error:')],
-  ['Excel review classifies 7ISAB debts and monthly rollup sheets', staffExcelReview.includes('/7isab|qard/') && staffExcelReview.includes('/mangana/') && staffExcelReview.includes("'rollup'")],
+  ['Excel review classifies upgraded freight/expense inputs and prevents summary or mixed-finance rows from becoming clean transactions', staffExcelReview.includes('/freight_entry|2026wshkani barekra|shipment_intake/') && staffExcelReview.includes('/expense_entry|rozhana/') && staffExcelReview.includes("return 'cash_ledger'") && staffExcelReview.includes("return 'mixed_finance'") && staffExcelReview.includes("return 'reporting'") && staffExcelReview.includes('derived_report_do_not_import') && staffExcelReview.includes('mixed_finance_requires_manual_mapping')],
   ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261120-2'")],
 ]
 for (const [label, passed] of excelReviewChecks) passed ? ok(label) : fail(label)
