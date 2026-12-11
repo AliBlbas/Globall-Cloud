@@ -143,7 +143,7 @@ const surfaceChecks = [
   ['Staff login clears stale mobile overlays while preserving the five mobile dock controls', read('staff-os-v5-20261017.js').includes('function clearStaffLoginOverlays()') && read('staff-os-v5-20261017.js').includes('gcStaffMobileBackdrop') && read('staff-os-v5-20261017.js').includes('mobileDock.hidden = true') && !read('staff-os-v5-20261017.js').includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") && read('staff-os-v5-20261017.js').includes("document.body?.classList.remove('gc-staff-login-active')") && read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active') && read('gc-staff-login-keyboard-20261127.css').includes('body.gc-staff-login-active > :not(#app)') && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff floating UI runtimes are absent until a verified staff shell is rendered', [
     '/gc-staff-navigation-groups-20261019.js?v=2',
-    '/gc-staff-excel-review.js?v=20261120-2',
+    '/gc-staff-excel-review.js?v=20261211-excel-classifier-1',
     '/gc-staff-traffic-intelligence.js?v=20261101-1',
     '/gc-staff-customer-bridge-20261019.js?v=1',
     '/gc-staff-land-manifest-20261018.js?v=4',
