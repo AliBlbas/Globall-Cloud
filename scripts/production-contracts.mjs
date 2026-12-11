@@ -169,7 +169,7 @@ const authGatedStaffScripts = [
   '/gc-staff-preferences-20261003.js?v=4',
   '/staff-os-final-visibility-guard.js?v=20261004-1',
   '/gc-staff-carton-tools-20261017.js?v=2',
-  '/gc-staff-invoice-system-20261116.js?v=9',
+  '/gc-staff-invoice-system-20261116.js?v=10',
   '/gc-staff-tracking-intake.js?v=20261127-3'
 ];
 if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`) && !read('staff-os-v5-enhancement-loader-20261017.js').includes(`'${src}'`)) ||
@@ -611,7 +611,7 @@ const invoiceChecks = [
   ['classic invoice print uses the workbook-style customer information grid and separate IQD balance rows', invoiceSystem.includes('customer-grid') && invoiceSystem.includes('TOTAL IN IQD') && invoiceSystem.includes('c-contacts')],
   ['invoice printout shows USD and IQD together without signature or payment-method fields', invoiceSystem.includes('currency-total') && invoiceSystem.includes('TOTAL USD') && invoiceSystem.includes('TOTAL IQD') && !invoiceSystem.includes('Customer Signature') && !invoiceSystem.includes('Stamp / Signature') && !invoiceSystem.includes('name="payment_method"')],
   ['invoice printout includes due date', invoiceSystem.includes("data.due_at || '—'")],
-  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=9'")],
+  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=10'")],
   ['saved invoices reopen in the same form for correction and keep their number and shipment', invoiceSystem.includes('const open = (existing = null)') && invoiceSystem.includes("if (!editing) void loadInvoiceOptions(form)") && invoiceSystem.includes("${editing ? 'readonly' : ''}")],
   ['lowering the amount paid refunds the difference before the corrected invoice is saved', invoiceSystem.indexOf("transaction_type: 'refund'") > -1 && invoiceSystem.indexOf("transaction_type: 'refund'") < invoiceSystem.indexOf("invoice = await post('upsert_invoice', data)")],
   ['invoice repair tools (number, shipment, cancel, delete) are Super-Admin-only and need a reason', invoiceSystem.includes("role() === 'super_admin' ? `<button class=\"btn danger\" type=\"button\" data-gc-invoice-fix") && invoiceSystem.includes('why.length < 3') && invoiceSystem.includes('/functions/v1/super-admin-control')],

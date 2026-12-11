@@ -66,6 +66,8 @@ const required = [
   'gc-staff-cargo-loads-20261211.js', 'gc-staff-cargo-loads-20261211.css',
   'supabase/functions/cargo-loads/index.ts', 'supabase/migrations/20261211053633_cargo_loads_v1.sql',
   'supabase/functions/super-admin-control/index.ts', 'supabase/functions/super-admin-control/deno.json',
+  'brand-logo-192.png', 'favicon.ico', 'favicon-48.png', 'apple-touch-icon.png', 'logo-icon.png', 'logo-icon-192.png',
+  'logo-icon-maskable-192.png', 'logo-icon-maskable-512.png', 'invoice-logo.png', 'og-image.jpg',
   'gc-staff-land-manifest-20261018.js', 'gc-staff-land-manifest-20261018.css',
   'gc-staff-mobile-finance-fix-20261120.css',
   'gc-staff-dashboard-final-20261103.css', 'gc-staff-mobile-elegance-20261106.css',
@@ -133,7 +135,14 @@ const operationsApi = read('supabase/functions/operations-v4/index.ts')
 const staffBrowserTest = read('tests/e2e/staff-browser-boot.mjs')
 const superAdminControl = read('supabase/functions/super-admin-control/index.ts')
 const invoiceModule = read('gc-staff-invoice-system-20261116.js')
+// PNG width/height straight from the IHDR chunk.
+const pngSize = (file) => { const b = readFileSync(join(ROOT, file)); return b.toString('ascii', 1, 4) === 'PNG' ? [b.readUInt32BE(16), b.readUInt32BE(20)] : [0, 0]; };
+const manifestIcons = (file) => JSON.parse(read(file)).icons || [];
+const iconsMatch = (file) => { const icons = manifestIcons(file); return icons.length >= 4 && icons.some((i) => i.purpose === 'maskable') && icons.every((i) => { const [w, h] = pngSize(i.src.replace(/^\//, '')); return i.type === 'image/png' && `${w}x${h}` === i.sizes; }); };
+const logoPages = ['index.html', '404.html', 'staff-os-v5.html'];
 const surfaceChecks = [
+  ['the company logo is the site icon and brand mark on the portal, 404 page and Staff Console', logoPages.every((page) => { const html = read(page); return html.includes('<link rel="icon" href="/favicon.ico" sizes="any">') && html.includes('<link rel="apple-touch-icon" href="/apple-touch-icon.png">'); }) && (index.match(/src="\/brand-logo-192\.png"/g) || []).length === 4 && (staffController.match(/<div class="brand-logo has-mark"><img src="\/brand-logo-192\.png"/g) || []).length === 2 && !/logo-icon\.svg/.test(index + read('404.html') + read('manifest.json') + read('logo-fix.css').replace(/img\[src\*="logo-icon\.svg"\]/g, ''))],
+  ['portal and Staff manifests list real PNG icons with matching sizes, including maskable ones', iconsMatch('manifest.json') && iconsMatch('staff-manifest.json') && pngSize('apple-touch-icon.png').join('x') === '180x180' && pngSize('brand-logo-192.png').join('x') === '192x192'],
   ['Super Admin control function is JWT-verified and refuses every role but an active super_admin', /\[functions\.super-admin-control\][\s\S]*?verify_jwt\s*=\s*true/.test(config) && superAdminControl.includes("String(staff.role) !== 'super_admin'") && superAdminControl.includes('staff.is_active !== true') && superAdminControl.includes('auth.getUser')],
   ['customer delete is Super-Admin-only, needs the typed GC code and refuses customers with history', superAdminControl.includes("'customer_has_history'") && superAdminControl.includes("'confirm_mismatch'") && staffController.includes('data-customer-delete') && staffController.includes("superAdmin('purge_customer'") && staffController.includes('const isSuperAdmin = () =>')],
   ['Super Admin can clear a customer phone from the edit form', staffController.includes("superAdmin('clear_contacts'") && staffController.includes('name="phone2"')],
@@ -169,7 +178,7 @@ const surfaceChecks = [
     '/gc-staff-preferences-20261003.js?v=4',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
-    '/gc-staff-invoice-system-20261116.js?v=9',
+    '/gc-staff-invoice-system-20261116.js?v=10',
     '/gc-staff-tracking-intake.js?v=20261127-3',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
