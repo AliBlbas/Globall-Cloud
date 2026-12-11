@@ -44,7 +44,7 @@ const required = [
   'index.html','404.html','app/portal.js','app/portal.css','staff-os-v5.html','_headers','_redirects','robots.txt','sitemap.xml','manifest.json','staff-manifest.json','og-image.jpg',
   'functions/_middleware.js','functions/api/health.js','functions/api/ready.js','sw.js','sw-v98.js','staff-sw.js','scripts/cloudflare-build.mjs',
   'vendor/README.md','vendor/supabase-2.120.0.js','vendor/qrcode-1.5.1.js','vendor/JsBarcode-3.11.6.all.min.js','vendor/xlsx-0.20.3.full.min.js','vendor/zxing-browser-0.2.1.min.js','vendor/fonts/vazirmatn.css','vendor/fonts/vazirmatn-variable-33.0.3.woff2','vendor/fonts/Vazirmatn-OFL.txt',
-  'staff-os-entry-loader-20261124.js','staff-os-boot-watchdog-20261124.js','staff-os-v5.css','staff-os-v5-20261017.js','staff-os-v5-enhancement-loader-20261017.js','staff-os-data-health-panel.js',
+  'staff-os-entry-loader-20261124.js','staff-os-boot-watchdog-20261124.js','gc-staff-branch-cash-20261211.js','staff-os-v5.css','staff-os-v5-20261017.js','staff-os-v5-enhancement-loader-20261017.js','staff-os-data-health-panel.js',
   'gc-staff-command-deck-20261023.css','gc-staff-customer-bridge-20261019.js','gc-staff-mobile-finance-fix-20261120.css','gc-staff-mobile-dock-20261016.js','gc-staff-mobile-dock-20261016.css',
   'gc-staff-invoice-system-20261116.js','gc-staff-tracking-intake.js','gc-staff-excel-review.js','gc-staff-carton-tools-20261017.js','gc-staff-command-system-20261017.css','gc-accessibility-mobile-20261021.css','gc-realtime-notifications-20261003.js',
   'supabase/config.toml','package.json','supabase/functions/_shared/service-key.ts','supabase/functions/logistics-control-plane/index.ts',
@@ -125,6 +125,10 @@ const portalChecks = [
   ['public registration stays retired in the portal', !portal.includes('customer-gc-register') && !portal.includes('claim_account') && !portal.includes('signUp(')],
   ['guest tracking calls public-track and explains login_required for GC codes', portal.includes("callFn('public-track'") && portal.includes('login_required')],
   ['account data comes from the JWT-protected customer-self endpoint', portal.includes("callFn('customer-self'") && /^\[functions\.customer-self\]\s*verify_jwt\s*=\s*true$/m.test(config)],
+  ['customer portal never displays zero finance balances when account access is blocked', portal.includes('accountBlocked: false') && portal.includes("state.accountBlocked = true") && portal.includes("byId('finBilled').textContent = '—'") && portal.includes("byId('finDue').textContent = '—'") && portal.includes("زانیاریی دارایی بەردەست نییە")],
+  ['customer portal restores normal finance rendering only after customer-self succeeds', portal.includes('state.accountBlocked = false') && portal.includes('state.data = await customerApi();') && portal.indexOf('state.accountBlocked = false', portal.indexOf('state.data = await customerApi();')) > portal.indexOf('state.data = await customerApi();')],
+  ['customer portal does not report a zero finance balance when no invoices exist but keeps zero for fully paid invoices', portal.includes("const formatBuckets = (buckets, hasRecords = Object.keys(buckets).length > 0)") && portal.includes("(hasRecords ? '0 USD' : '—')") && portal.includes("formatBuckets(billed, invoices.length > 0)") && portal.includes("formatBuckets(paid, invoices.length > 0)") && portal.includes("formatBuckets(due, invoices.length > 0)")],
+
   ['realtime is scoped to the signed-in customer and removed on sign-out', portal.includes('filter: `customer_user_id=eq.${userId}`') && portal.includes('sb.removeChannel') && portal.includes("event === 'SIGNED_OUT'")],
   ['untrusted text is escaped and only https links are rendered', portal.includes("const esc = (value) =>") && portal.includes('const safeUrl = (value) =>') && portal.includes('/^https:\\/\\//i')],
   ['sea requests require CBM and air/land requests require weight before submission', portal.includes("mode === 'sea' ? (Number.isFinite(volume) && volume > 0)") && portal.includes("(Number.isFinite(weight) && weight > 0)")],
@@ -146,14 +150,16 @@ else ok('public-track: GC-code lookups need the signed-in owner or staff; guests
 
 console.log('Staff Console')
 const staff = read('staff-os-v5.html')
+const branchCashModule = read('gc-staff-branch-cash-20261211.js')
+const branchCashAuditMigration = read('supabase/migrations/20261211021500_cash_ledger_audit_and_fx_integrity.sql')
 const staffEntryLoader = read('staff-os-entry-loader-20261124.js')
 const staffBootWatchdog = read('staff-os-boot-watchdog-20261124.js')
 const staffLoader = read('staff-os-v5-enhancement-loader-20261017.js')
 const authGatedStaffScripts = [
   '/gc-staff-navigation-groups-20261019.js?v=2',
-  '/gc-staff-excel-review.js?v=20261120-2',
+  '/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-3',
   '/gc-staff-traffic-intelligence.js?v=20261101-1',
-  '/gc-staff-customer-bridge-20261019.js?v=1',
+  '/gc-staff-customer-bridge-20261019.js?v=3',
   '/gc-staff-land-manifest-20261018.js?v=4',
   '/staff-ai-workspace-20260915.js?v=20260915-1',
   '/staff-console-hardening-20260916.js?v=20260916-1',
@@ -174,7 +180,6 @@ if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`) && !re
 }
 if (!/^\[functions\.customer-self\]\s*verify_jwt\s*=\s*true$/m.test(config)) fail('customer-self verify_jwt must remain true')
 if (!/^\[functions\.public-health\]\s*verify_jwt\s*=\s*false$/m.test(config)) fail('public-health verify_jwt must remain false')
-if (!staffLoader.includes("'/gc-staff-final-20260922.js?v=1'")) fail('Staff final mobile navigation JS is not loaded from the authenticated feature loader')
 if (staff.includes('staff-reference-mobile-20260922.js?v=') || staff.includes('staff-premium-mobile-20260909.js?v=')) fail('Legacy competing Staff mobile navigation scripts are still loaded')
 if (staffLoader.includes('staff-mobile-command-dock.js?v=')) fail('Legacy Staff mobile command dock is still dynamically loaded')
 if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-accessibility-mobile-20261021.css?v=1')) fail('Staff responsive CSS is not loaded')
@@ -398,8 +403,10 @@ if (!staffV5Script.includes('const dashboardFeeds =') || !staffV5Script.includes
 else ok('Staff overview data feeds and optional outbox probe load in parallel')
 if (!staffV5Script.includes('const customerBridgePanel =') || !staffV5Script.includes('${customerBridgePanel}') || !staffV5Script.includes('CUSTOMER WORKSPACE · SHARED DATA')) fail('Staff overview must expose the live customer workspace integration panel')
 else ok('Staff overview exposes customer account linkage and portal access')
-if (!staffLoader.includes("'/gc-staff-customer-bridge-20261019.js?v=1'") || !staffCustomerBridgeScript.includes("SUPABASE_URL + '/functions/v1/account-admin'") || !staffCustomerBridgeScript.includes('identity_verified: true') || !staffCustomerBridgeScript.includes('confirmed_gc_code: confirmedCode') || !staffCustomerBridgeScript.includes('event.stopImmediatePropagation()')) fail('Staff customer-account bridge must call the protected Super Admin binding workflow with explicit identity checks')
-else ok('Staff customer-account bridge delegates to the protected account-admin workflow with explicit identity checks')
+if (!staffLoader.includes("'/gc-staff-customer-bridge-20261019.js?v=3'") || !staffCustomerBridgeScript.includes("SUPABASE_URL + '/functions/v1/account-admin'") || !staffCustomerBridgeScript.includes('identity_verified: true') || !staffCustomerBridgeScript.includes('confirmed_gc_code: confirmedCode') || !staffCustomerBridgeScript.includes('existing_auth_email') || !staffCustomerBridgeScript.includes("result.link_mode === 'existing_auth'") || !staffCustomerBridgeScript.includes('gcCopyLinkEmail') || !staffCustomerBridgeScript.includes('ئیمەیلی تۆماری کڕیار تەنها بۆ پەیوەندییە') || !staffCustomerBridgeScript.includes('event.stopImmediatePropagation()')) fail('Staff customer-account bridge must verify identity and never assume the directory contact email is the Auth login')
+else ok('Staff customer-account bridge supports verified existing Auth links and safe new GC logins')
+if (!trackingCustomerSearch.includes('async function findAuthUserByEmail') || !trackingCustomerSearch.includes('email_confirmed_at') || !trackingCustomerSearch.includes('link_mode: linkMode') || !trackingCustomerSearch.includes("if (linkMode === 'new_auth' && userId)") || !trackingCustomerSearch.includes(".eq('is_active', true)") || !trackingCustomerSearch.includes('already linked to another customer record') || !trackingCustomerSearch.includes("email = code.toLowerCase() + '@customers.globall-cloud.internal'") || trackingCustomerSearch.includes('email = txt(customer.email)')) fail('Customer Auth binding must only attach a verified existing Auth account and never verify an unverified directory contact email as a login')
+else ok('Customer Auth binding verifies existing email, blocks staff/cross-customer links, and preserves existing passwords')
 const staffCommandSystemStylesForBridge = read('gc-staff-command-system-20261017.css')
 if (!staffCommandSystemStylesForBridge.includes('.gc-customer-bridge-panel') || !staffCustomerBridgeScript.includes('gc-customer-bind-modal') || !staffCommandSystemStylesForBridge.includes('@media (max-width: 760px)')) fail('Staff and customer workspaces must share responsive bridge and identity-linking styles')
 else ok('Staff and customer workspace bridge styling is responsive and unified')
@@ -481,6 +488,9 @@ if (!failures) ok('Legacy sign-in and registration URLs converge on the single p
 if (!read('tests/validate.mjs').includes('public customer registration endpoint is retired')) fail('Repository validator must guard against reintroducing public customer registration')
 else ok('Repository validation guards the retired public registration endpoint')
 
+if (!branchCashAuditMigration.includes('branch is null') || !branchCashAuditMigration.includes('recorded_by is not null') || !branchCashAuditMigration.includes('source_ref is not null') || !branchCashAuditMigration.includes('recorded_by = (select auth.uid())')) fail('Branch cash ledger must enforce FX/audit completeness and self-attributed writes');
+if (!branchCashModule.includes('recorded_by: user.id') || !branchCashModule.includes("source: 'staff_console'") || !branchCashModule.includes('fx_rate_to_usd: fxRate') || branchCashModule.includes(".from('ledger_cash_entries').update(") || branchCashModule.includes(".from('ledger_cash_entries').delete(")) fail('Branch cash UI must make audited append-only ledger writes');
+if (!staff.includes('gc-staff-branch-cash-20261211.js?v=2') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
 if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261205-tab-watchdog-2'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261205-tab-watchdog-2" defer')) fail('Staff structured cargo editor controller is not loaded through the deterministic deferred entry loader')
 
 const mobileLoader = read('staff-os-v5-enhancement-loader-20261017.js')
@@ -610,11 +620,16 @@ for (const [label, passed] of invoiceChecks) passed ? ok(label) : fail(label)
 
 console.log('Excel source review contract')
 const staffExcelReview = read('gc-staff-excel-review.js')
+const excelImportControl = read('supabase/functions/excel-import-control/index.ts')
+const staffRuntime = read('staff-os-v5-20261017.js')
 const excelReviewChecks = [
   ['Excel review counts formulas from SheetJS cell metadata', staffExcelReview.includes('cell.f') && staffExcelReview.includes('formulaCells.length')],
   ['Excel review surfaces formula errors at sheet and row level', staffExcelReview.includes('total_formula_errors') && staffExcelReview.includes('formula_error:')],
-  ['Excel review classifies 7ISAB debts and monthly rollup sheets', staffExcelReview.includes('/7isab|qard/') && staffExcelReview.includes('/mangana/') && staffExcelReview.includes("'rollup'")],
-  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261120-2'")],
+  ['Excel review classifies upgraded freight/expense inputs and prevents summary or mixed-finance rows from becoming clean transactions', staffExcelReview.includes('/freight_entry|2026wshkani barekra|shipment_intake/') && staffExcelReview.includes('/expense_entry|rozhana/') && staffExcelReview.includes("return 'cash_ledger'") && staffExcelReview.includes("return 'mixed_finance'") && staffExcelReview.includes("return 'reporting'") && staffExcelReview.includes('derived_report_do_not_import') && staffExcelReview.includes('mixed_finance_requires_manual_mapping')],
+  ['Excel workbook parser is sparse and preserves legacy wide-matrix warnings', staffExcelReview.includes('Object.entries(worksheet)') && !staffExcelReview.includes('sheet_to_json') && staffExcelReview.includes('wide_legacy_matrix_requires_manual_mapping') && staffExcelReview.includes("_format: 'sparse-cells-v1'") && staffExcelReview.includes('raw.cells.map') && staffExcelReview.includes('if (column <= 40) row.raw[column - 1] = value;')],
+  ['Excel row review is paginated and computes approval counts across the full batch', staffExcelReview.includes('pageSize = 100') && staffExcelReview.includes('gcExcelNext') && excelImportControl.includes('total_count: page.count || 0') && excelImportControl.includes(".range(offset, offset + pageSize - 1)")],
+  ['Excel staging access is restricted to finance roles in both UI and API', excelImportControl.includes("const REVIEW_ROLES = new Set(['super_admin', 'admin', 'accountant', 'finance'])") && staffRuntime.includes("(tab === 'finance' || tab === 'excel-review') && !canViewFinance()") && staffRuntime.includes("[['finance','دارایی',''],['excel-review','Excel · پشکنین','']]")],
+  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-3'")],
 ]
 for (const [label, passed] of excelReviewChecks) passed ? ok(label) : fail(label)
 

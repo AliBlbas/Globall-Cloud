@@ -63,7 +63,7 @@
     out[currency] = (out[currency] || 0) + Number(row[key] || 0);
     return out;
   }, {});
-  const formatBuckets = (buckets) => Object.entries(buckets).filter(([, v]) => v > 0).map(([c, v]) => money(v, c)).join(' · ') || '0 USD';
+  const formatBuckets = (buckets, hasRecords = Object.keys(buckets).length > 0) => Object.entries(buckets).filter(([, v]) => v > 0).map(([c, v]) => money(v, c)).join(' · ') || (hasRecords ? '0 USD' : '—');
   const randomId = () => (window.crypto?.randomUUID ? window.crypto.randomUUID()
     : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
       const r = Math.floor(Math.random() * 16);
@@ -183,6 +183,7 @@
     channel: null,
     reloadTimer: null,
     loading: null,
+    accountBlocked: false,
     pay: { invoice: null, session: null, provider: 'qicard', poller: null, key: null },
   };
   const data = () => state.data || {};
@@ -345,6 +346,7 @@
     await sb.auth.signOut().catch(() => {});
     state.session = null;
     state.data = null;
+    state.accountBlocked = false;
     state.thread = null;
     history.replaceState(null, '', '/');
     showAuth();
@@ -456,6 +458,15 @@
   const unreadNotifications = () => (data().notifications || []).filter((item) => !item.read_at);
 
   const renderKpis = () => {
+    if (state.accountBlocked) {
+      byId('kpiShipments').textContent = '—';
+      byId('kpiMoving').textContent = '—';
+      byId('kpiDue').textContent = '—';
+      byId('kpiUnread').textContent = '—';
+      setCount('notifications', 0);
+      setCount('shipments', 0);
+      return;
+    }
     const shipments = data().shipments || [];
     const invoices = data().invoices || [];
     const due = invoices.reduce((out, item) => {
@@ -465,7 +476,7 @@
     }, {});
     byId('kpiShipments').textContent = String(shipments.length);
     byId('kpiMoving').textContent = String(shipments.filter(isActive).length);
-    byId('kpiDue').textContent = formatBuckets(due);
+    byId('kpiDue').textContent = formatBuckets(due, invoices.length > 0);
     byId('kpiUnread').textContent = String(unreadNotifications().length);
     setCount('notifications', unreadNotifications().length);
     setCount('shipments', shipments.filter(isActive).length);
@@ -585,13 +596,23 @@
   };
 
   const renderFinance = () => {
+    if (state.accountBlocked) {
+      byId('finBilled').textContent = '—';
+      byId('finPaid').textContent = '—';
+      byId('finDue').textContent = '—';
+      const unavailable = empty('alert', 'زانیاریی دارایی بەردەست نییە', 'تا پەیوەستکردن و چالاککردنی هەژماری GC تەواو نەبێت، پسووڵە و باڵانسەکان نیشان نادرێن.');
+      byId('invoiceList').innerHTML = unavailable;
+      byId('paymentList').innerHTML = unavailable;
+      byId('ledgerList').innerHTML = unavailable;
+      return;
+    }
     const invoices = data().invoices || [];
     const billed = sumBy(invoices, 'total');
     const paid = sumBy(invoices, 'paid_total');
     const due = Object.fromEntries(Object.keys({ ...billed, ...paid }).map((c) => [c, Math.max(0, (billed[c] || 0) - (paid[c] || 0))]));
-    byId('finBilled').textContent = formatBuckets(billed);
-    byId('finPaid').textContent = formatBuckets(paid);
-    byId('finDue').textContent = formatBuckets(due);
+    byId('finBilled').textContent = formatBuckets(billed, invoices.length > 0);
+    byId('finPaid').textContent = formatBuckets(paid, invoices.length > 0);
+    byId('finDue').textContent = formatBuckets(due, invoices.length > 0);
     byId('invoiceList').innerHTML = invoices.length
       ? `<div class="table-row head"><span>پسوولە</span><span>بەروار</span><span class="num">کۆ</span><span class="num">ماوە</span><span></span></div>${invoices.map((invoice) => {
         const balance = Math.max(0, Number(invoice.total || 0) - Number(invoice.paid_total || 0));
@@ -724,12 +745,14 @@
     state.loading = (async () => {
       try {
         state.data = await customerApi();
+        state.accountBlocked = false;
         showAccountAlert('');
         renderAll();
         if (state.view === 'messages') openThreadFromState();
       } catch (error) {
         if (error.status === 401) { await signOut(); return; }
         if (error.status === 403) {
+          state.accountBlocked = true;
           state.data = { profile: { name: state.session?.user?.user_metadata?.full_name || state.session?.user?.email || 'کڕیار' } };
           renderAll();
           showAccountAlert(`${icon('alert')}<span><strong>هەژمارەکەت پێویستی بە پشتڕاستکردنەوە هەیە.</strong> چوونەژوورەوە سەرکەوتوو بوو، بەڵام ئەم هەژمارە هێشتا بە کۆدی GC ـەوە نەبەستراوەتەوە یان چالاک نییە. <a href="${SUPPORT_WHATSAPP}" target="_blank" rel="noopener noreferrer">پەیوەندی بە پشتیوانی بکە</a>.</span>`);

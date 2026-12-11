@@ -43,3 +43,26 @@ The generated row records preserve `source_sheet`, `source_row`, `raw_values`, n
 ## Security boundary
 
 The staging tables are in the private schema and are not exposed to browser clients. No workbook value should be inserted into public tables from a client-side page. The eventual import must be server-side, idempotent, auditable, and scoped to an approved batch.
+
+
+## Phase 1 — branch cash foundation (2026-12-11)
+
+The first live slice connects the workbook's two cashier sheets to the existing Staff OS Finance surface without importing workbook rows.
+
+- Migration `20261211014454_20261211014500_branch_cash_ledger_v1.sql` extends the existing `ledger_cash_entries` table with nullable `branch` (`hawler` / `dubai`), `fx_rate_to_usd`, and `recorded_by`. The currency constraint now supports IQD, USD, and AED; branch/currency combinations are validated.
+- Existing `ledger_cash_entries` rows are deliberately left with `branch IS NULL`. They are not assigned to Hawler or Dubai by guesswork.
+- `ledger_transfers` now has nullable `from_branch` and `to_branch` fields for future reconciled transfers.
+- `finance_branch_cash_balances` is a `security_invoker` view. Authenticated reads still pass through the underlying Finance RLS policies; anonymous access is revoked.
+- `finance-control` now returns branch balances, recent cash entries, unassigned legacy cash count, loans, and transfers. Cash/loan/transfer reads use the caller's authenticated JWT and RLS, not extra `service_role` table grants.
+- Staff OS loads `gc-staff-branch-cash-20261211.js` on the staff-only page. Finance users can view the branch/currency balances and add an opening, incoming, or outgoing cash entry. New entries store the staff user, source reference, and a per-entry FX snapshot; the table remains append-only for staff clients (no edit/delete UI).
+- The workbook has not been imported into production. The existing Excel staging/review workflow remains the required route for later shipment, customer debt, operating expense, and historical cashier reconciliation.
+
+At the first schema review, the existing database had 9 cash entries (all still unassigned to a branch), 29 open branch loans (15 Hawler / 14 Dubai), and 3 transfers. These are pre-existing database records, not imported workbook totals.
+
+### Remaining phase-one verification
+
+1. Confirm the newest Product commit has completed a Cloudflare Pages deployment.
+2. Open Staff OS as an active Finance/Admin user and verify the branch cash module loads on the Finance tab.
+3. Create one small test entry only in an agreed test account or with a clearly labelled test reference; verify the calculated branch balance and RLS rejection for non-Finance roles before operational use.
+4. Reconcile the 9 legacy cash rows and all 3 legacy transfers to source sheet, branch, currency, and date before assigning any branch.
+5. Do not import customer debt, cash opening balances, or expense totals until their customer/branch/currency mappings have been reviewed and approved.

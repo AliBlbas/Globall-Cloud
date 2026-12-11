@@ -105,17 +105,32 @@
 
   function renderSuccess(customer, result) {
     const code = result.gc_code || customer.code;
-    const password = result.temporary_password || '';
-    const modal = showModal('کونسۆڵی کڕیار پەیوەست کرا',
+    const email = String(result.login_email || '');
+    const password = typeof result.temporary_password === 'string' ? result.temporary_password : '';
+    const linkedExisting = result.link_mode === 'existing_auth';
+    const modal = showModal(linkedExisting ? 'هەژماری پێشووی کڕیار پەیوەست کرا' : 'هەژماری نوێی کڕیار ئامادەیە',
       '<div class="gc-customer-link-success">' +
         '<div class="gc-customer-link-success-mark" aria-hidden="true">✓</div>' +
-        '<p class="gc-customer-link-success-lead">هەژماری کڕیار ئێستا بە داتای Globall Cloud پەیوەستە. بارەکان و ئاگادارکردنەوەکان بە پێی GC Code و پەیوەندییە پارێزراوەکان دەرکەون.</p>' +
+        '<p class="gc-customer-link-success-lead">' +
+          (linkedExisting
+            ? 'هەژماری Authی پشتڕاستکراوی کڕیار بە GC Code ـەکەی بەسترا. وشەی نهێنی و سێشنەکانی پێشووی هیچ گۆڕانکارییان بەسەردا نەکرا.'
+            : 'هەژماری نوێی چوونەژوورەوە دروست کرا و بە داتای Globall Cloud بەسترا.') +
+        '</p>' +
         '<div class="gc-customer-link-credential"><span>GC Code · ناسنامەی چوونەژوورەوە</span><code id="gcCustomerLinkCode" dir="ltr">' + esc(code) + '</code><button class="btn" type="button" id="gcCopyLinkCode">کۆپی کۆد</button></div>' +
-        '<div class="gc-customer-link-credential"><span>وشەی نهێنیی کاتی/نوێ</span><code id="gcCustomerLinkPassword" dir="ltr">' + esc(password) + '</code><button class="btn" type="button" id="gcCopyLinkPassword">کۆپی وشەی نهێنی</button></div>' +
+        (linkedExisting
+          ? '<div class="gc-customer-link-credential"><span>ئیمەیلی هەژماری پێشوو</span><code id="gcCustomerLinkEmail" dir="ltr">' + esc(email) + '</code><button class="btn" type="button" id="gcCopyLinkEmail">کۆپی ئیمەیل</button></div>'
+          : '<div class="gc-customer-link-credential"><span>ڕێگای چوونەژوورەوە</span><strong dir="ltr">GC Code + Password</strong></div>') +
+        (password
+          ? '<div class="gc-customer-link-credential"><span>وشەی نهێنیی کاتی</span><code id="gcCustomerLinkPassword" dir="ltr">' + esc(password) + '</code><button class="btn" type="button" id="gcCopyLinkPassword">کۆپی وشەی نهێنی</button></div>'
+          : '<div class="gc-customer-link-existing-password"><strong>وشەی نهێنیی پێشوو پارێزراوە.</strong><span>کڕیار بە هەمان وشەی نهێنیی هەبووی دەچێتە ژوورەوە؛ هیچ وشەیەکی نوێ دروست نەکراوە.</span></div>') +
         '<div class="gc-customer-link-metrics"><div><span>پەیوەندیی بارە پێشووەکان</span><strong>' + Number(result.shipment_links_updated || 0) + '</strong></div><div><span>ئاگادارکردنەوەی وەرگرتنی کۆگا</span><strong>' + Number(result.receipt_notifications_queued || 0) + '</strong></div></div>' +
         (result.warning ? '<p class="gc-customer-link-warning" role="alert">پەیوەندیی هەندێک بار پێویستی بە پشکنینی زیاتر هەیە؛ هەموو بارەکان بە تەواوی پشکنە.</p>' : '') +
         (result.receipt_notification_warning ? '<p class="gc-customer-link-warning" role="alert">ئاگادارکردنەوەی وەرگرتنی پێشوو: ' + esc(result.receipt_notification_warning) + '</p>' : '') +
-        '<p class="gc-customer-link-security">زانیاری چوونەژوورەوە بە شێوەی پارێزراو بگەیەنە بە خاوەنی ئەکاونت. تکایە لە چات یان گروپی گشتی بڵاوی مەکەرەوە.</p>' +
+        '<p class="gc-customer-link-security">' +
+          (linkedExisting
+            ? 'ئەم هەژمارە پێشتر بوو؛ پاسوۆردەکەی ناگۆڕدرێت. کڕیار پەڕەکە نوێ بکاتەوە یان دووبارە بچێتە ژوورەوە.'
+            : 'زانیاری چوونەژوورەوە بە شێوەی پارێزراو بگەیەنە بە خاوەنی ئەکاونت. تکایە لە چات یان گروپی گشتی بڵاوی مەکەرەوە.') +
+        '</p>' +
         '<a class="btn primary gc-customer-workspace-link" href="/#auth" target="_blank" rel="noopener noreferrer">کردنەوەی کونسۆڵی کڕیار ↗</a>' +
       '</div>',
       '<button class="btn primary" id="gcRefreshCustomers">تەواو · نوێکردنەوەی لیستی کڕیار</button><button type="button" class="btn" data-gc-bind-close>داخستن</button>');
@@ -139,10 +154,18 @@
       try { await copyText(code); toast('GC Code کۆپی کرا.'); }
       catch (error) { toast(error.message || 'کۆپی سەرکەوتوو نەبوو.', 'bad'); }
     });
-    $('#gcCopyLinkPassword', modal).addEventListener('click', async () => {
-      try { await copyText(password); toast('وشەی نهێنی کۆپی کرا.'); }
-      catch (error) { toast(error.message || 'کۆپی سەرکەوتوو نەبوو.', 'bad'); }
-    });
+    if (linkedExisting) {
+      $('#gcCopyLinkEmail', modal).addEventListener('click', async () => {
+        try { await copyText(email); toast('ئیمەیلی چوونەژوورەوە کۆپی کرا.'); }
+        catch (error) { toast(error.message || 'کۆپی سەرکەوتوو نەبوو.', 'bad'); }
+      });
+    }
+    if (password) {
+      $('#gcCopyLinkPassword', modal).addEventListener('click', async () => {
+        try { await copyText(password); toast('وشەی نهێنی کۆپی کرا.'); }
+        catch (error) { toast(error.message || 'کۆپی سەرکەوتوو نەبوو.', 'bad'); }
+      });
+    }
     $('#gcRefreshCustomers', modal).addEventListener('click', () => window.location.reload());
   }
 
@@ -153,23 +176,27 @@
     }
     const safeCode = normalizeGC(customer.code);
     const modal = showModal('یەکخستنی هەژماری کڕیار',
-      '<div class="gc-customer-bind-intro">ئەم کردارە هەژماری چوونەژوورەوەی GC بە کونسۆڵی کڕیارەوە دەبەستێتەوە؛ کونسۆڵی ستاف و کڕیار داتای هاوبەش بەکاردەهێنن.</div>' +
+      '<div class="gc-customer-bind-intro">ئەم کردارە هەژماری Authی کڕیار بە GC Code ـەکەی دەبەستێتەوە. تەنها دوای پشتڕاستکردنەوەی ناسنامە و هەژماری ئیمەیلی کڕیار بەردەوام بە.</div>' +
       '<section class="gc-customer-bind-identity">' +
         '<div><span>GC Code</span><strong dir="ltr">' + esc(safeCode) + '</strong></div>' +
         '<div><span>ناوی کڕیار</span><strong>' + esc(customer.name || '—') + '</strong></div>' +
-        '<div><span>ئیمەیل</span><strong>' + esc(customer.email || 'تۆمار نەکراوە') + '</strong></div>' +
+        '<div><span>ئیمەیلی تۆمارکراو</span><strong>' + esc(customer.email || 'تۆمار نەکراوە') + '</strong></div>' +
         '<div><span>مۆبایل</span><strong dir="ltr">' + esc(customer.phone || 'تۆمار نەکراوە') + '</strong></div>' +
       '</section>' +
       '<form class="gc-customer-bind-form" id="gcCustomerBindForm">' +
+        '<label class="gc-customer-bind-field">ئیمەیلی هەژماری چوونەژوورەوەی پێشووی کڕیار (ئارەزوومەندانە)' +
+          '<input class="field" name="existing_auth_email" type="email" inputmode="email" autocomplete="off" spellcheck="false" placeholder="ئیمەیلی هەژماری هەبوو بنووسە">' +
+          '<small>ئیمەیلی تۆماری کڕیار تەنها بۆ پەیوەندییە و بە خۆکار وەک ئیمەیلی Auth دانانرێت. تەنها ئەگەر کڕیار هەژماری پێشووی Authی هەیە، ئیمەیلی چوونەژوورەوەی پشتڕاستکراوی خۆی بنووسە؛ پاسوۆرد و سێشنەکانی ناگۆڕدرێن. ئەگەر بەتاڵ بێت، هەژماری نوێ بە GC Code دروست دەکرێت.</small>' +
+        '</label>' +
+        '<label class="gc-customer-bind-field">وشەی نهێنیی کاتی (تەنها بۆ هەژماری نوێ)' +
+          '<input class="field" name="password" type="password" minlength="12" autocomplete="new-password" placeholder="بەتاڵ بهێڵەوە بۆ دروستکردنی کاتی">' +
+          '<small>ئەگەر ئیمەیلی هەژماری پێشوو نووسراوە، ئەم خانەیە بەتاڵ بهێڵەوە؛ وشەی نهێنیی پێشووی ناگۆڕدرێت.</small>' +
+        '</label>' +
         '<label class="gc-customer-bind-field">پشتڕاستکردنەوەی کۆدی GC' +
           '<input class="field" name="confirmed_gc_code" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" required placeholder="هەمان کۆدی سەرەوە بنووسە">' +
         '</label>' +
-        '<label class="gc-customer-bind-field">وشەی نهێنیی کڕیار (ئارەزوومەندانە)' +
-          '<input class="field" name="password" type="password" minlength="12" autocomplete="new-password" placeholder="بەتاڵ بهێڵەوە بۆ دروستکردنی کاتی">' +
-          '<small>ئەگەر وشەی نهێنی دیاری نەکەیت، سیستەم وشەی نهێنیی کاتیی بەهێز دروست دەکات.</small>' +
-        '</label>' +
-        '<label class="gc-customer-bind-verification"><input type="checkbox" name="identity_verified" required><span>پشتڕاستم کردووەتەوە ئەم تۆمارە بە خاوەنی ئەم GC Code ـەوە دەگونجێت؛ هەژمارەکە بە هەڵە بە کەسێکی ترەوە نابەستم.</span></label>' +
-        '<p class="gc-customer-bind-warning">گرنگ: وشەی نهێنی بۆ خاوەنە ڕاستەقینەکە بگەیەنە. بە تەنها زانینی GC Code بەڵگەی خاوەندارێتی نییە.</p>' +
+        '<label class="gc-customer-bind-verification"><input type="checkbox" name="identity_verified" required><span>ناسنامەی کڕیار و مافی بەکارهێنانی ئەم هەژماری ئیمەیڵەم لە دەرەوەی سیستەم پشتڕاست کردووەتەوە؛ بەستنی هەژمار بە کەسێکی تر ناکەم.</span></label>' +
+        '<p class="gc-customer-bind-warning">گرنگ: تەنها زانینی GC Code بەڵگەی خاوەندارێتی نییە. ئیمەیلی موجود دەبێت لە Auth پشتڕاستکرابێتەوە. هەژماری ناچالاک نابەسترێت.</p>' +
         '<div class="gc-customer-bind-error" id="gcCustomerBindError" role="alert" hidden></div>' +
       '</form>',
       '<button type="button" class="btn" data-gc-bind-close>هەڵوەشاندنەوە</button><button type="submit" form="gcCustomerBindForm" class="btn primary" id="gcCustomerBindSubmit">پەیوەستکردنی هەژمار</button>');
@@ -187,6 +214,7 @@
       errorBox.textContent = '';
       const data = new FormData(form);
       const confirmedCode = normalizeGC(data.get('confirmed_gc_code'));
+      const existingAuthEmail = String(data.get('existing_auth_email') || '').trim();
       const password = String(data.get('password') || '').trim();
       if (confirmedCode !== safeCode) {
         errorBox.textContent = 'کۆدی GC یەکسان نییە؛ هیچ هەژمارێک نەبەسترا.';
@@ -196,6 +224,16 @@
       }
       if (!data.get('identity_verified')) {
         errorBox.textContent = 'پێویستە پشتڕاستکردنەوەی ناسنامە بکەیت.';
+        errorBox.hidden = false;
+        return;
+      }
+      if (existingAuthEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(existingAuthEmail)) {
+        errorBox.textContent = 'ئیمەیلی چوونەژوورەوە دروست نییە.';
+        errorBox.hidden = false;
+        return;
+      }
+      if (existingAuthEmail && password) {
+        errorBox.textContent = 'کاتێک ئیمەیلی هەژماری پێشوو بەکاردەهێنیت، وشەی نهێنیی پێشووی ناگۆڕدرێت؛ خانەی پاسوۆرد بەتاڵ بهێڵەوە.';
         errorBox.hidden = false;
         return;
       }
@@ -213,9 +251,10 @@
           id: customer.id,
           identity_verified: true,
           confirmed_gc_code: confirmedCode,
-          ...(password ? { password } : {})
+          ...(existingAuthEmail ? { existing_auth_email: existingAuthEmail } : {}),
+          ...(password && !existingAuthEmail ? { password } : {})
         });
-        if (!result || result.ok !== true || !result.temporary_password || !result.gc_code) {
+        if (!result || result.ok !== true || !result.gc_code || !result.login_email || (result.link_mode !== 'existing_auth' && !result.temporary_password)) {
           throw new Error(result && result.error || 'دروستکردنی هەژمار پشتڕاست نەکرایەوە.');
         }
         renderSuccess(customer, result);

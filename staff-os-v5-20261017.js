@@ -320,7 +320,7 @@
     };
     const items = [
       ['overview','داشبۆرد',''],['shipments','بارەکان',''],['alerts','ئاگادارییەکان','alertsBadge'],['customers','کڕیاران',''],
-      ['pricing','نرخەکان',''],['warehouses','کۆگاكان',''],...(canViewFinance() ? [['finance','دارایی','']] : []),['analytics','Traffic · Analytics',''],['excel-review','Excel · پشکنین',''],['staff-chat','چاتی ستاف','staffChatBadge'],
+      ['pricing','نرخەکان',''],['warehouses','کۆگاكان',''],...(canViewFinance() ? [['finance','دارایی',''],['excel-review','Excel · پشکنین','']] : []),['analytics','Traffic · Analytics',''],['staff-chat','چاتی ستاف','staffChatBadge'],
       ['customer-chat','چاتی کڕیار','customerChatBadge'],['requests','داواکاری و پرسیارەکان','requestBadge'],['activity','تۆماری کردارەکان',''],['settings','ڕێکخستنەکان','']
     ];
     const navButtons = items.map(([id,label,badge]) =>
@@ -597,13 +597,13 @@
   }
 
   async function loadTab(tab, force=false) {
-    if (tab === 'finance' && !canViewFinance()) {
+    if ((tab === 'finance' || tab === 'excel-review') && !canViewFinance()) {
       const view = document.getElementById('view');
       const title = document.getElementById('pageTitle');
       const subtitle = document.getElementById('pageSub');
       if (title) title.textContent = 'دەستگەیشتن سنووردارە';
-      if (subtitle) subtitle.textContent = 'بەشی دارایی تەنها بۆ ڕۆڵە ڕێگەپێدراوەکانە.';
-      if (view) view.innerHTML = '<div class="empty" role="alert"><strong>ڕێگەپێدراو نییە</strong><div style="margin-top:6px">ئەم بەشە تەنها بۆ بەڕێوەبەر و تیمی دارایی کراوەتەوە.</div></div>';
+      if (subtitle) subtitle.textContent = 'بەشی دارایی و پشکنینی Excel تەنها بۆ ڕۆڵە ڕێگەپێدراوەکانی دارایییە.';
+      if (view) view.innerHTML = '<div class="empty" role="alert"><strong>ڕێگەپێدراو نییە</strong><div style="margin-top:6px">ئەم بەشە و داتای دارایی تەنها بۆ بەڕێوەبەر و تیمی دارایی کراوەتەوە.</div></div>';
       return;
     }
     const loadId = ++activeTabLoadId;

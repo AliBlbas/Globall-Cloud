@@ -61,7 +61,7 @@ const required = [
   'index.html', '404.html', 'app/portal.js', 'app/portal.css', 'sw.js', '_headers', '_redirects',
   'functions/_middleware.js', 'functions/api/health.js', 'functions/api/ready.js',
   'vendor/supabase-2.120.0.js', 'vendor/qrcode-1.5.1.js', 'vendor/JsBarcode-3.11.6.all.min.js', 'vendor/xlsx-0.20.3.full.min.js', 'vendor/zxing-browser-0.2.1.min.js',
-  'staff-os-v5.html', 'staff-os-entry-loader-20261124.js', 'tests/e2e/staff-browser-boot.mjs', 'staff-os-v5-20261017.js', 'staff-os-v5-enhancement-loader-20261017.js',
+  'staff-os-v5.html', 'staff-os-entry-loader-20261124.js', 'gc-staff-branch-cash-20261211.js', 'tests/e2e/staff-browser-boot.mjs', 'staff-os-v5-20261017.js', 'staff-os-v5-enhancement-loader-20261017.js',
   'gc-staff-command-deck-20261023.css', 'gc-staff-mobile-dock-20261016.js',
   'gc-staff-land-manifest-20261018.js', 'gc-staff-land-manifest-20261018.css',
   'gc-staff-mobile-finance-fix-20261120.css',
@@ -117,6 +117,7 @@ if (!publicCustomerRegistrationEndpointIsRetired) fail('public customer registra
 const index = read('index.html')
 const portal = read('app/portal.js')
 const staff = read('staff-os-v5.html')
+const branchCashModule = read('gc-staff-branch-cash-20261211.js')
 const middleware = read('functions/_middleware.js')
 const loader = read('staff-os-v5-enhancement-loader-20261017.js')
 const routes = read('_redirects')
@@ -129,6 +130,7 @@ const operationsApi = read('supabase/functions/operations-v4/index.ts')
 const staffBrowserTest = read('tests/e2e/staff-browser-boot.mjs')
 const surfaceChecks = [
   ['customer root is the Customer Portal app (sign-in, guest tracking and workspace)', index.includes('id="authView"') && index.includes('id="loginForm"') && index.includes('id="trackForm"') && index.includes('id="appView"') && index.includes('<script src="/app/portal.js?v=')],
+  ['customer finance unavailable state is explicit rather than a false zero balance', portal.includes("state.accountBlocked = true") && portal.includes("byId('finPaid').textContent = '—'") && portal.includes('زانیاریی دارایی بەردەست نییە')],
   ['customer receipt evidence is owner-scoped and shows cartons, time and photos', portal.includes("callFn('customer-self'") && portal.includes('receipt.cartons') && portal.includes('receipt.carton_count') && portal.includes('photo_taken_at')],
   ['customer portal is one stylesheet and one controller, both same-origin', (index.match(/rel="stylesheet"/g) || []).length === 1 && index.includes('href="/app/portal.css?v=') && (index.match(/<script\b/g) || []).length === 2],
   ['China general cargo no longer maps to the Screen/Display rate', pricingHotfix.includes("'generalcargonobatteryscreen'") && pricingHotfix.includes("'china_erbil_air_general_cargo_no_battery_screen_'") && pricingHotfix.includes("'china_erbil_air_screen_display'")],
@@ -142,9 +144,9 @@ const surfaceChecks = [
   ['Staff login clears stale mobile overlays while preserving the five mobile dock controls', read('staff-os-v5-20261017.js').includes('function clearStaffLoginOverlays()') && read('staff-os-v5-20261017.js').includes('gcStaffMobileBackdrop') && read('staff-os-v5-20261017.js').includes('mobileDock.hidden = true') && !read('staff-os-v5-20261017.js').includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") && read('staff-os-v5-20261017.js').includes("document.body?.classList.remove('gc-staff-login-active')") && read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active') && read('gc-staff-login-keyboard-20261127.css').includes('body.gc-staff-login-active > :not(#app)') && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff floating UI runtimes are absent until a verified staff shell is rendered', [
     '/gc-staff-navigation-groups-20261019.js?v=2',
-    '/gc-staff-excel-review.js?v=20261120-2',
+    '/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-3',
     '/gc-staff-traffic-intelligence.js?v=20261101-1',
-    '/gc-staff-customer-bridge-20261019.js?v=1',
+    '/gc-staff-customer-bridge-20261019.js?v=3',
     '/gc-staff-land-manifest-20261018.js?v=4',
     '/staff-ai-workspace-20260915.js?v=20260915-1',
     '/staff-console-hardening-20260916.js?v=20260916-1',
@@ -158,6 +160,7 @@ const surfaceChecks = [
     '/gc-staff-tracking-intake.js?v=20261127-3',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
+  ['Staff Finance includes branch cash balances and a protected ledger entry form', staff.includes('gc-staff-branch-cash-20261211.js?v=2') && branchCashModule.includes('finance-control') && branchCashModule.includes('ledger_cash_entries') && branchCashModule.includes('fx_rate_to_usd')],
   ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261205-tab-watchdog-2" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261205-tab-watchdog-2') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
   ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('/vendor/supabase-2.120.0.js') === false && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
@@ -168,7 +171,7 @@ surfaceChecks.push(
   ['Staff finance data is blocked server-side for roles outside Finance/Admin', operationsApi.includes("const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance'])") && operationsApi.includes("if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required')")],
   ['Staff shipment lists and details are branch-scoped on the server', operationsApi.includes('function staffShipmentBranch(staff:any):string|null') && operationsApi.includes('function applyShipmentBranch(query:any,staff:any)') && operationsApi.includes('listShipments(a.admin,gc(u.searchParams.get(\'gc\'))||undefined,page,pageSize,a.staff)') && operationsApi.includes("shipmentDetail(a.admin,text(u.searchParams.get('id')),a.staff)")],
   ['Branch-scoped Staff customer lists exclude customers outside the assigned shipment branch', operationsApi.includes('visibleCustomerIds') && operationsApi.includes('visibleCustomerCodes') && operationsApi.includes('const visibleRows=branch?rows.filter') && operationsApi.includes('return staffCanViewFinance(staff)?visibleRows')],
-  ['Finance UI hides the tab, blocks direct tab links, and avoids requesting finance data for non-finance roles', staffController.includes("...(canViewFinance() ? [['finance','دارایی','']] : [])") && staffController.includes("if (tab === 'finance' && !canViewFinance())") && staffController.includes("financeAccess ? ops('finance') : Promise.resolve")],
+  ['Finance UI hides the tab, blocks direct tab links, and avoids requesting finance data for non-finance roles', staffController.includes("...(canViewFinance() ? [['finance','دارایی',''],['excel-review','Excel · پشکنین','']] : [])") && staffController.includes("(tab === 'finance' || tab === 'excel-review') && !canViewFinance()") && staffController.includes("financeAccess ? ops('finance') : Promise.resolve")],
   ['375px Chromium/WebKit Staff smoke tests assert finance UI/API isolation', staffBrowserTest.includes("restrictedFinance: true") && staffBrowserTest.includes('financeTabVisible') && staffBrowserTest.includes('financeEndpointRequests.length === 0') && staffBrowserTest.includes('financeGuardVisible')],
   ['Non-finance shipment list responses omit price and payment amounts', operationsApi.includes('staffCanViewFinance(staff)?items:items.map(({total_amount,paid_amount,...safe}:any)=>safe)')],
   ['Non-finance shipment detail omits finance ledger, insurance, and private amount fields', operationsApi.includes('const {total_amount,paid_amount,currency,cargo_cost,cargo_currency,...operationalShipment}=shipment') && operationsApi.includes('insurance:[],ledger:[]')],
