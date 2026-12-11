@@ -213,7 +213,7 @@
   const VIEWS = {
     overview: ['سەرەکی', 'پوختەی هەژمار و بارەکانت'],
     shipments: ['بارەکانم', 'هەموو بارە تۆمارکراوەکانی هەژمارەکەت'],
-    cargo: ['کاڵاکانم لە بار', 'دوبەی ← هەولێر: وێنە، کێش، نرخ و گەیاندن'],
+    cargo: ['کاڵاکانم لە بار', 'وشکانی، ئاسمانی و دەریایی · دوبەی، چین و ئەمریکا ← هەولێر: وێنە، کێش، نرخ و گەیاندن'],
     warehouse: ['کۆگا و پسوولە', 'بەڵگەی وەرگرتنی کاڵا لە کۆگاکان'],
     requests: ['داواکاری و نرخ', 'داواکاری نوێ بنێرە و نرخەکان ببینە'],
     finance: ['دارایی', 'پسوولە، پارەدان و جووڵەی حیساب'],
@@ -585,14 +585,20 @@
     byId('receiptList').innerHTML = receipts.length ? receipts.map(receiptHtml).join('') : empty('warehouse', 'هێشتا پسوولەی کۆگا نییە', 'کاتێک کاڵاکەت لە کۆگا وەردەگیرێت، وێنە و کارتۆنەکان لێرە دەردەکەون.');
   };
 
-  /* Goods in the Dubai → Erbil loads (cargo_lines from customer-self). */
+  /* Goods in the loads to Erbil (cargo_lines from customer-self):
+     Dubai land/air, China air/sea, USA air. The first stage is "received" at the origin. */
   const CARGO_STAGES = [
-    { key: 'dubai', label: 'لە دوبەی وەرگیرا', icon: 'warehouse', tone: 'info' },
+    { key: 'dubai', label: 'وەرگیرا', icon: 'warehouse', tone: 'info' },
     { key: 'shipped', label: 'لە ڕێگایە', icon: 'truck', tone: 'brand' },
     { key: 'erbil', label: 'گەیشتە هەولێر', icon: 'pin', tone: 'warn' },
     { key: 'delivered', label: 'گەیەنرا', icon: 'check', tone: 'ok' },
   ];
-  const LOAD_STATUS = { receiving: ['وەرگرتن لە دوبەی', 'info'], shipped: ['لە ڕێگایە', 'brand'], arrived: ['گەیشتە هەولێر', 'warn'], closed: ['تەواو', 'ok'] };
+  const CARGO_ORIGIN = { dubai: 'دوبەی', china: 'چین', usa: 'ئەمریکا' };
+  const CARGO_MODE = { land: ['🚛', 'وشکانی'], air: ['✈️', 'ئاسمانی'], sea: ['🚢', 'دەریایی'] };
+  const cargoOrigin = (line) => CARGO_ORIGIN[line?.origin] || CARGO_ORIGIN.dubai;
+  const cargoRoute = (line) => { const [mark, name] = CARGO_MODE[line?.mode] || CARGO_MODE.land; return `${mark} ${name} · ${cargoOrigin(line)} ← هەولێر`; };
+  const stageLabel = (step, line) => step.key === 'dubai' ? `لە ${cargoOrigin(line)} وەرگیرا` : step.label;
+  const LOAD_STATUS = { receiving: ['لە وەرگرتندایە', 'info'], shipped: ['لە ڕێگایە', 'brand'], arrived: ['گەیشتە هەولێر', 'warn'], closed: ['تەواو', 'ok'] };
   const cargoLines = () => (Array.isArray(data().cargo_lines) ? data().cargo_lines : []);
   const cargoStage = (line) => CARGO_STAGES.find((stage) => stage.key === line.stage) || CARGO_STAGES[0];
   const isNum = (value) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
@@ -612,31 +618,35 @@
     const index = CARGO_STAGES.indexOf(stage);
     const weight = isNum(line.weight_kg) ? Number(line.weight_kg) : null;
     const dubaiWeight = isNum(line.dubai_weight_kg) ? Number(line.dubai_weight_kg) : null;
+    const byCbm = line.billing_unit === 'cbm';
     const priced = isNum(line.amount_usd);
+    const place = cargoOrigin(line);
     const dates = (Array.isArray(line.dubai_received_dates) ? line.dubai_received_dates : []).filter(Boolean);
     const weightHtml = weight !== null ? ltrText(`${num(weight)} kg`)
-      : dubaiWeight !== null ? `${ltrText(`${num(dubaiWeight)} kg`)} <small class="muted">(دوبەی)</small>` : '<span class="muted">چاوەڕێی کێشان</span>';
+      : dubaiWeight !== null ? `${ltrText(`${num(dubaiWeight)} kg`)} <small class="muted">(${esc(place)})</small>` : (byCbm ? '—' : '<span class="muted">چاوەڕێی کێشان</span>');
+    const cbmHtml = isNum(line.cbm) ? ltrText(`${num(line.cbm, 3)} CBM`) : '<span class="muted">چاوەڕێی پێوان</span>';
     return `<article class="card cargo-line" data-cargo-line="${esc(line.id)}">
       <div class="receipt-head">
         <div><p class="eyebrow">جۆری کاڵا</p><strong>${esc(line.item_type || '—')}</strong></div>
-        <span class="pill ${stage.tone}">${esc(stage.label)}</span>
+        <span class="pill ${stage.tone}">${esc(stageLabel(stage, line))}</span>
       </div>
       <ol class="steps cargo-steps" aria-label="قۆناغی ${index + 1} لە ${CARGO_STAGES.length}">${CARGO_STAGES.map((step, i) => {
         const cls = i < index || (i === index && step.key === 'delivered') ? 'done' : i === index ? 'now' : '';
-        return `<li class="${cls}"><span>${icon(cls === 'done' ? 'check' : step.icon)}</span>${esc(step.label)}</li>`;
+        return `<li class="${cls}"><span>${icon(cls === 'done' ? 'check' : step.icon)}</span>${esc(stageLabel(step, line))}</li>`;
       }).join('')}</ol>
       <dl class="facts">
         <div><dt>کارتۆن</dt><dd>${ltrText(num(line.boxes, 0))}</dd></div>
         <div><dt>دانە</dt><dd>${Number(line.pieces) > 0 ? ltrText(num(line.pieces, 0)) : '—'}</dd></div>
+        ${byCbm ? `<div><dt>قەبارە</dt><dd>${cbmHtml}</dd></div>` : ''}
         <div><dt>کێش</dt><dd>${weightHtml}</dd></div>
-        <div><dt>نرخی کیلۆ</dt><dd>${isNum(line.rate_usd_per_kg) ? ltrText(`${usd(line.rate_usd_per_kg)} / kg`) : '—'}</dd></div>
+        <div><dt>${byCbm ? 'نرخی CBM' : 'نرخی کیلۆ'}</dt><dd>${isNum(line.rate_usd_per_kg) ? ltrText(`${usd(line.rate_usd_per_kg)} / ${byCbm ? 'CBM' : 'kg'}`) : '—'}</dd></div>
       </dl>
       ${priced ? `<div class="cargo-total">
         <div><span class="muted">کۆی نرخ</span><strong>${ltrText(usd(line.amount_usd))}</strong>${isNum(line.amount_iqd) ? `<small>${ltrText(iqd(line.amount_iqd))}</small>` : ''}</div>
         ${pill(line.payment_status || 'unpaid')}
-      </div>` : '<p class="fine">نرخ دوای کێشانی کاڵاکان لە هەولێر دیاری دەکرێت.</p>'}
-      <p class="fine">${dates.length ? `وەرگرتن لە دوبەی: ${dates.slice(0, 6).map((day) => esc(fmtDate(day, false))).join('، ')}` : ''}${line.erbil_arrived_at ? `${dates.length ? ' · ' : ''}گەیشتنە هەولێر: ${esc(fmtDate(line.erbil_arrived_at))}` : ''}${line.delivered_at ? ` · گەیەنرا: ${esc(fmtDate(line.delivered_at))}` : ''}</p>
-      ${cargoPhotos(line.dubai_photos, line.dubai_photo_count, 'وێنەکانی دوبەی')}
+      </div>` : `<p class="fine">${byCbm ? 'نرخ دوای پێوانی قەبارەی کاڵاکان (CBM) دیاری دەکرێت.' : 'نرخ دوای کێشانی کاڵاکان لە هەولێر دیاری دەکرێت.'}</p>`}
+      <p class="fine">${dates.length ? `وەرگرتن لە ${esc(place)}: ${dates.slice(0, 6).map((day) => esc(fmtDate(day, false))).join('، ')}` : ''}${line.erbil_arrived_at ? `${dates.length ? ' · ' : ''}گەیشتنە هەولێر: ${esc(fmtDate(line.erbil_arrived_at))}` : ''}${line.delivered_at ? ` · گەیەنرا: ${esc(fmtDate(line.delivered_at))}` : ''}</p>
+      ${cargoPhotos(line.dubai_photos, line.dubai_photo_count, `وێنەکانی ${place}`)}
       ${cargoPhotos(line.erbil_photos, line.erbil_photo_count, 'وێنەکانی هەولێر')}
     </article>`;
   };
@@ -644,7 +654,7 @@
     const lines = cargoLines();
     const count = (key) => lines.filter((line) => line.stage === key).length;
     byId('cargoKpis').innerHTML = [
-      ['warehouse', '', 'لە دوبەی', count('dubai')],
+      ['warehouse', '', 'وەرگیراو', count('dubai')],
       ['truck', 'teal', 'لە ڕێگا', count('shipped')],
       ['pin', 'amber', 'لە هەولێر', count('erbil')],
       ['check', 'blue', 'گەیەنرا', count('delivered')],
@@ -653,7 +663,7 @@
     if (!shown.length) {
       byId('cargoList').innerHTML = lines.length
         ? empty('box', 'هیچ کاڵایەک لەم قۆناغەدا نییە', 'پاڵاوتنێکی تر هەڵبژێرە.')
-        : empty('truck', 'هێشتا هیچ کاڵایەک لە بار نییە', 'کاتێک کاڵاکەت لە کۆگای دوبەی وەردەگیرێت، وێنە و زانیارییەکانی لێرە دەردەکەون.');
+        : empty('truck', 'هێشتا هیچ کاڵایەک لە بار نییە', 'کاتێک کاڵاکەت لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت، وێنە و زانیارییەکانی لێرە دەردەکەون.');
       return;
     }
     // One group per load, newest first, as customer-self returns them.
@@ -665,14 +675,14 @@
     });
     byId('cargoList').innerHTML = [...groups.values()].map((group) => {
       const first = group[0];
-      const [statusText, tone] = LOAD_STATUS[first.load_status] || [statusLabel(first.load_status), ''];
+      const [statusText, tone] = first.load_status === 'receiving' ? [`وەرگرتن لە ${cargoOrigin(first)}`, 'info'] : LOAD_STATUS[first.load_status] || [statusLabel(first.load_status), ''];
       const priced = group.filter((line) => isNum(line.amount_usd));
       const totalUsd = priced.reduce((sum, line) => sum + Number(line.amount_usd), 0);
       const totalIqd = priced.reduce((sum, line) => sum + (Number(line.amount_iqd) || 0), 0);
       const boxes = group.reduce((sum, line) => sum + (Number(line.boxes) || 0), 0);
       return `<section class="cargo-load">
         <header class="cargo-load-head">
-          <div><h3>بار ${ltrText(first.load_code || '—')}</h3><small class="muted">${ltrText(num(group.length, 0))} جۆر · ${ltrText(num(boxes, 0))} کارتۆن${priced.length ? ` · کۆی نرخ ${ltrText(usd(totalUsd))} · ${ltrText(iqd(totalIqd))}` : ''}</small></div>
+          <div><h3>بار ${ltrText(first.load_code || '—')}</h3><small class="cargo-route">${esc(cargoRoute(first))}</small><small class="muted">${ltrText(num(group.length, 0))} جۆر · ${ltrText(num(boxes, 0))} کارتۆن${priced.length ? ` · کۆی نرخ ${ltrText(usd(totalUsd))} · ${ltrText(iqd(totalIqd))}` : ''}</small></div>
           <span class="pill ${tone}">${esc(statusText)}</span>
         </header>
         <div class="receipt-list">${group.map(cargoLineHtml).join('')}</div>

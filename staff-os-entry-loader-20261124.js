@@ -12,7 +12,7 @@
   // The SDK is vendored and served from this origin (see /vendor/README.md);
   // the Content-Security-Policy only allows same-origin scripts.
   const SDK_SOURCES = ['/vendor/supabase-2.120.0.js'];
-  const CONTROLLER = '/staff-os-v5-20261017.js?v=20261211-requests-1';
+  const CONTROLLER = '/staff-os-v5-20261017.js?v=20261211-cargo-routes-1';
   const hasSdk = () => Boolean(window.supabase && typeof window.supabase.createClient === 'function');
   const hasSurface = () => Boolean(root.querySelector('.gc-shell, .login, .login-card'));
 

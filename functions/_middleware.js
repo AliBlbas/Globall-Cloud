@@ -12,6 +12,12 @@
  */
 export const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://ahslifnthiwfkmaswjno.supabase.co wss://ahslifnthiwfkmaswjno.supabase.co https://cloudflareinsights.com; frame-src https://www.openstreetmap.org; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
 
+// The label reader's OCR worker (vendored Tesseract) compiles WebAssembly. Only
+// the files in this folder get 'wasm-unsafe-eval', in a policy for the worker
+// itself; every page keeps CONTENT_SECURITY_POLICY. Keep identical to _headers.
+export const OCR_WORKER_PATH = '/vendor/tesseract-7.0.0/';
+export const OCR_WORKER_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'";
+
 const SECURITY_HEADERS = {
   'content-security-policy': CONTENT_SECURITY_POLICY,
   'x-content-type-options': 'nosniff',
@@ -127,6 +133,10 @@ export async function onRequest(context) {
     destination.searchParams.delete('staff_login');
     const response = await context.next(new Request(destination.toString(), context.request));
     return withSecurityHeaders(response, STAFF_HEADERS);
+  }
+
+  if (path.startsWith(OCR_WORKER_PATH)) {
+    return withSecurityHeaders(await context.next(), { 'content-security-policy': OCR_WORKER_CSP });
   }
 
   return withSecurityHeaders(await context.next());
