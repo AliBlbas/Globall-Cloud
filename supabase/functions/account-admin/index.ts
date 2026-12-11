@@ -912,6 +912,20 @@ async function queueExistingWarehouseReceiptNotifications(
   }
 }
 
+async function findAuthUserByEmail(client: ReturnType<typeof createClient>, email: string) {
+  const wanted = email.trim().toLowerCase()
+  for (let page = 1; page <= 25; page += 1) {
+    const { data, error } = await client.auth.admin.listUsers({ page, perPage: 1000 })
+    if (error) throw error
+    const users = data?.users || []
+    const matches = users.filter((user: any) => String(user.email || '').trim().toLowerCase() === wanted)
+    if (matches.length > 1) throw responseError('More than one Auth account matches this email; manual review is required', 409)
+    if (matches.length === 1) return matches[0]
+    if (users.length < 1000) return null
+  }
+  throw responseError('Auth account lookup exceeded the safe search limit; no customer data was changed', 503)
+}
+
 async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
   if (!actor.isSuperAdmin) throw responseError('Only Super Admin can bind customer accounts', 403)
   const id = txt(payload.id)
@@ -927,31 +941,68 @@ async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload
   if (payload.identity_verified !== true || confirmedCode !== code) {
     throw responseError('Verify the customer identity and re-enter the exact GC code before binding this account', 400)
   }
-  const password = txt(payload.password) || randomPassword(16)
-  if (password.length < 12) throw responseError('Password must be at least 12 characters', 400)
-  const email = txt(customer.email) || `${code.toLowerCase()}@customers.globall-cloud.internal`
-  let userId = txt(customer.auth_user_id)
-  if (userId) {
-    const { error } = await client.auth.admin.updateUserById(userId, { password, email_confirm: true, user_metadata: { full_name: customer.name || 'Customer', phone: customer.phone || '', account_kind: 'customer' } } as never)
-    if (error) throw error
-  } else {
-    const { data, error } = await client.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: customer.name || 'Customer', phone: customer.phone || '', account_kind: 'customer' } } as never)
-    if (error) throw error
-    userId = data.user?.id ?? null
-    if (!userId) throw new Error('Customer Auth account was not created')
-    const { data: linkedCustomer, error: linkError } = await client
-      .from('customer_directory')
-      .update({ auth_user_id: userId })
-      .eq('id', id)
-      .is('auth_user_id', null)
-      .select('id')
-      .maybeSingle()
-    if (linkError || !linkedCustomer) {
-      await client.auth.admin.deleteUser(userId).catch(() => undefined)
-      if (linkError) throw linkError
-      throw responseError('This customer was linked by another staff member. Refresh the customer record before continuing.', 409)
+
+  let userId = ''
+  let email = ''
+  let password: string | null = null
+  let linkMode: 'existing_auth' | 'new_auth' = 'new_auth'
+  const existingAuthEmail = txt(payload.existing_auth_email)?.toLowerCase() || ''
+
+  if (existingAuthEmail) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(existingAuthEmail)) {
+      throw responseError('Enter a valid existing customer login email', 400)
     }
+    const existingUser = await findAuthUserByEmail(client, existingAuthEmail)
+    if (!existingUser?.id || !existingUser.email) {
+      throw responseError('No existing Auth account was found for this email. Clear the existing-email field only if a new GC login should be created.', 404)
+    }
+    if (!existingUser.email_confirmed_at) {
+      throw responseError('This email account is not verified in Auth. Ask the customer to verify the email before linking it.', 409)
+    }
+    const accountKind = String(existingUser.user_metadata?.account_kind || existingUser.app_metadata?.account_kind || '').toLowerCase()
+    if (accountKind === 'staff' || accountKind === 'admin' || accountKind === 'super_admin') {
+      throw responseError('Staff Auth accounts cannot be linked to customer records', 403)
+    }
+    const { data: staffTarget, error: staffTargetError } = await client.from('staff').select('id').eq('id', String(existingUser.id)).maybeSingle()
+    if (staffTargetError) throw staffTargetError
+    if (staffTarget) throw responseError('This Auth account belongs to a staff record and cannot be linked as a customer', 403)
+    const { data: otherCustomer, error: otherCustomerError } = await client.from('customer_directory').select('id').eq('auth_user_id', String(existingUser.id)).maybeSingle()
+    if (otherCustomerError) throw otherCustomerError
+    if (otherCustomer && String(otherCustomer.id) !== id) {
+      throw responseError('This Auth account is already linked to another customer record', 409)
+    }
+    userId = String(existingUser.id)
+    email = String(existingUser.email).trim().toLowerCase()
+    linkMode = 'existing_auth'
+  } else {
+    password = txt(payload.password) || randomPassword(16)
+    if (password.length < 12) throw responseError('Password must be at least 12 characters', 400)
+    email = txt(customer.email) || (code.toLowerCase() + '@customers.globall-cloud.internal')
+    const { data, error } = await client.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: customer.name || 'Customer', phone: customer.phone || '', account_kind: 'customer' },
+    } as never)
+    if (error) throw error
+    userId = data.user?.id ?? ''
+    if (!userId) throw new Error('Customer Auth account was not created')
   }
+
+  const { data: linkedCustomer, error: linkError } = await client
+    .from('customer_directory')
+    .update({ auth_user_id: userId, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('is_active', true)
+    .is('auth_user_id', null)
+    .select('id')
+    .maybeSingle()
+  if (linkError || !linkedCustomer) {
+    if (linkMode === 'new_auth' && userId) await client.auth.admin.deleteUser(userId).catch(() => undefined)
+    if (linkError) throw linkError
+    throw responseError('This customer was linked or deactivated by another staff member. Refresh the customer record before continuing.', 409)
+  }
+
   const linkedRows = await client.from('shipment_customer_links').update({customer_user_id:userId,customer_gc_code:code,updated_at:new Date().toISOString()}).eq('customer_directory_id',id).select('shipment_id')
   const linkSyncWarning = linkedRows.error ? linkedRows.error.message : null
   if (linkSyncWarning) console.error('Customer account linked, but shipment memberships need repair:', linkSyncWarning)
@@ -959,6 +1010,8 @@ async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload
   await logActivity(client, actor.id, actor.name, 'bind_customer_auth_account', id, {
     gc_code: code,
     auth_user_id: userId,
+    link_mode: linkMode,
+    auth_email_verified: linkMode === 'existing_auth',
     identity_verified: true,
     identity_verified_by: actor.id,
     identity_verified_at: new Date().toISOString(),
@@ -974,6 +1027,7 @@ async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload
   return {
     ok: true,
     status: 'linked',
+    link_mode: linkMode,
     identity_verified: true,
     customer_id: id,
     gc_code: code,
@@ -987,7 +1041,9 @@ async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload
     receipt_notifications_disabled: receiptNotifications.disabled,
     receipt_notification_warning: receiptNotifications.warning,
     warning: linkSyncWarning,
-    note: 'Deliver this password securely; it is not shown again.',
+    note: linkMode === 'existing_auth'
+      ? 'Existing verified Auth account linked. Password and existing sessions were not changed.'
+      : 'Deliver this password securely; it is not shown again.',
   }
 }
 

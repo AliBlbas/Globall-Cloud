@@ -35,7 +35,7 @@
     // All UI portals, body-level modals and staff-only tools are auth-gated.
     '/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-3',
     '/gc-staff-traffic-intelligence.js?v=20261101-1',
-    '/gc-staff-customer-bridge-20261019.js?v=1',
+    '/gc-staff-customer-bridge-20261019.js?v=2',
     '/gc-staff-land-manifest-20261018.js?v=4',
     '/staff-ai-workspace-20260915.js?v=20260915-1',
     '/staff-console-hardening-20260916.js?v=20260916-1',
