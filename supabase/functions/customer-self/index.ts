@@ -64,6 +64,107 @@ async function secureWarehouseReceiptPhotos(service: any, receipt: Record<string
     return { ...receipt, photos: [] }
   }
 }
+// Goods in the Dubai → Erbil loads (cargo_load_items) that belong to this
+// customer's directory record only. Photos stay private in Storage and are
+// signed on each request. Staff notes, the driver, carrier prices and other
+// customers' lines are never returned. A failure here leaves the rest of the
+// portal working, so the section simply stays empty.
+const CARGO_LINE_LIMIT = 120
+const CARGO_LINE_PHOTOS_PER_STAGE = 8
+const CARGO_LINE_PHOTO_BUDGET = 320
+const cargoPhotoPaths = (value: unknown) => (Array.isArray(value) ? value : [])
+  .map((photo: any) => typeof photo === 'string' ? photo : String(photo?.path ?? ''))
+  .filter((path: string) => path.startsWith('cargo/') && !path.includes('..'))
+const moneyOrNull = (value: unknown) => {
+  if (value === null || value === undefined || value === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+export async function customerCargoLines(service: any, customerId: string) {
+  try {
+    const {data: rows, error} = await service.from('cargo_load_items')
+      .select('id,load_id,gc_code,item_type,boxes,pieces,dubai_weight_kg,weight_kg,rate_usd_per_kg,amount_usd,dubai_received_dates,dubai_photos,erbil_photos,erbil_arrived_at,delivered_at,payment_status,created_at,updated_at')
+      .eq('directory_customer_id', customerId)
+      .order('created_at', {ascending: false})
+      .limit(CARGO_LINE_LIMIT)
+    if (error) throw error
+    const items: Record<string, any>[] = rows || []
+    if (!items.length) return []
+    const loadIds = [...new Set(items.map((item) => String(item.load_id)))]
+    const {data: loads, error: loadError} = await service.from('cargo_loads')
+      .select('id,load_code,status,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at')
+      .in('id', loadIds)
+    if (loadError) throw loadError
+    const loadById = new Map<string, Record<string, any>>((loads || []).map((load: Record<string, any>) => [String(load.id), load]))
+    // Newest photos first, a few per stage, within one signing budget.
+    let budget = CARGO_LINE_PHOTO_BUDGET
+    const take = (value: unknown) => {
+      const all = cargoPhotoPaths(value)
+      const count = Math.min(CARGO_LINE_PHOTOS_PER_STAGE, budget, all.length)
+      // slice(-0) would return every path, so an exhausted budget takes none.
+      const chosen = count > 0 ? all.slice(all.length - count).reverse() : []
+      budget -= chosen.length
+      return {chosen, total: all.length}
+    }
+    const picked = items.map((item) => ({dubai: take(item.dubai_photos), erbil: take(item.erbil_photos)}))
+    const paths = picked.flatMap((entry) => [...entry.dubai.chosen, ...entry.erbil.chosen])
+    const signed = new Map<string, string>()
+    if (paths.length) {
+      try {
+        const {data, error: signError} = await service.storage.from(WAREHOUSE_RECEIPT_BUCKET).createSignedUrls(paths, WAREHOUSE_RECEIPT_SIGNED_URL_TTL)
+        if (signError) throw signError
+        for (const entry of data || []) if (entry?.path && typeof entry?.signedUrl === 'string' && /^https?:\/\//i.test(entry.signedUrl)) signed.set(entry.path, entry.signedUrl)
+      } catch (signFailure) {
+        console.warn('[customer-self] cargo photo signing failed', String((signFailure as any)?.message ?? signFailure))
+      }
+    }
+    return items.flatMap((item, index) => {
+      const load = loadById.get(String(item.load_id))
+      if (!load) return []
+      const weight = moneyOrNull(item.weight_kg)
+      const rate = moneyOrNull(item.rate_usd_per_kg)
+      const priced = weight !== null && weight > 0 && rate !== null && rate > 0
+      const amount = priced ? (moneyOrNull(item.amount_usd) ?? Math.round(weight * rate * 100) / 100) : null
+      const fx = moneyOrNull(load.fx_iqd_per_usd) ?? 1680
+      const stage = item.delivered_at ? 'delivered'
+        : item.erbil_arrived_at ? 'erbil'
+        : ['shipped', 'arrived', 'closed'].includes(String(load.status)) ? 'shipped'
+        : 'dubai'
+      const urls = (chosen: string[]) => chosen.map((path) => signed.get(path)).filter((url): url is string => Boolean(url))
+      return [{
+        id: item.id,
+        load_id: String(item.load_id),
+        load_code: load.load_code,
+        load_status: load.status,
+        stage,
+        gc_code: item.gc_code || null,
+        item_type: item.item_type,
+        boxes: Number(item.boxes || 0),
+        pieces: Number(item.pieces || 0),
+        dubai_weight_kg: moneyOrNull(item.dubai_weight_kg),
+        weight_kg: weight,
+        rate_usd_per_kg: priced ? rate : null,
+        amount_usd: amount,
+        amount_iqd: amount === null ? null : Math.round(amount * fx),
+        fx_iqd_per_usd: amount === null ? null : fx,
+        payment_status: item.payment_status || 'unpaid',
+        dubai_received_dates: Array.isArray(item.dubai_received_dates) ? item.dubai_received_dates : [],
+        shipped_at: load.shipped_at || null,
+        erbil_arrived_at: item.erbil_arrived_at || null,
+        delivered_at: item.delivered_at || null,
+        dubai_photos: urls(picked[index].dubai.chosen),
+        erbil_photos: urls(picked[index].erbil.chosen),
+        dubai_photo_count: picked[index].dubai.total,
+        erbil_photo_count: picked[index].erbil.total,
+        created_at: item.created_at || null,
+        updated_at: item.updated_at || null,
+      }]
+    })
+  } catch (failure) {
+    console.warn('[customer-self] cargo lines unavailable', String((failure as any)?.message ?? failure))
+    return []
+  }
+}
 const CARGO_PHOTO_MAX_BYTES = 10 * 1024 * 1024
 const CARGO_PHOTO_MIMES_BY_EXTENSION: Record<string, string[]> = {
   jpg: ['image/jpeg', 'image/jpg', 'image/pjpeg'],
@@ -418,6 +519,7 @@ Deno.serve(async (req) => {
         is_consolidated:shared
       }
     })
+    const cargoLinesPromise=customerCargoLines(service,String(customer.id))
     const financeCode=String(customer.gc_code||customer.code||'').normalize('NFKC').trim().toUpperCase()
     const [notifications,preferences,quotes,documentsByUser,invoicesByUser,events,receipts,chatThreads,customerTransactions]=await Promise.all([
       service.from('customer_notifications').select('id,shipment_id,kind,title,body,action_url,event_key,read_at,created_at').eq('customer_user_id',user.id).order('created_at',{ascending:false}).limit(30),
@@ -547,6 +649,7 @@ Deno.serve(async (req) => {
     const secondResults=[payments,pods,ledger,packages]
     const secondFailure=secondResults.find((result:any)=>result?.error)
     if(secondFailure?.error)throw secondFailure.error
+    const cargoLines=await cargoLinesPromise
     return json(req,{
       ok:true,
       profile:{
@@ -563,7 +666,7 @@ Deno.serve(async (req) => {
       shipments:safeShipments,cargo_items:ownCargoRows,notifications:customerNotifications,
       quotes:quotes.data||[],documents,pods:pods.data||[],invoices,
       payments:payments.data||[],customer_transactions:customerTransactions.data||[],events:events.data||[],ledger:ledger.data||[],receipts:customerReceipts,
-      packages:packages.data||[],chat_threads:chatThreads.data||[],
+      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,
       notification_preferences:preferences.data||{email_enabled:false,whatsapp_enabled:false,sms_enabled:false,in_app_enabled:true}
     })
   } catch (error) {

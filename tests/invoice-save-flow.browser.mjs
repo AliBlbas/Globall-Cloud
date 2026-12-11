@@ -12,6 +12,7 @@ if (!packageRoot) throw new Error('PLAYWRIGHT_PACKAGE is required')
 const { chromium } = await import(pathToFileURL(resolve(packageRoot, 'index.mjs')).href)
 const script = readFileSync(join(ROOT, 'gc-staff-invoice-system-20261116.js'), 'utf8')
 const API = 'https://ahslifnthiwfkmaswjno.supabase.co/functions/v1/logistics-control-plane'
+const SUPER_API = 'https://ahslifnthiwfkmaswjno.supabase.co/functions/v1/super-admin-control'
 
 let failures = 0
 const ok = (label, passed, detail = '') => {
@@ -29,15 +30,24 @@ const savedRow = {
 }
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] })
-const scenario = async (label, { rpcFails = false, history = [] } = {}) => {
+const scenario = async (label, { rpcFails = false, history = [], role = 'accountant', superReply = null } = {}) => {
   const page = await browser.newPage()
   const posts = []
+  const bodies = []
+  const superCalls = []
+  await page.route((url) => url.href.startsWith(SUPER_API), async (route) => {
+    const body = JSON.parse(route.request().postData() || '{}')
+    superCalls.push({ body, auth: route.request().headers().authorization })
+    const reply = superReply || { status: 200, body: { invoice: { id: body.data?.id } } }
+    return route.fulfill({ status: reply.status, contentType: 'application/json', body: JSON.stringify(reply.body) })
+  })
   await page.route((url) => url.href.startsWith(API), async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     if (request.method() === 'POST') {
       const body = JSON.parse(request.postData() || '{}')
       posts.push(body.action)
+      bodies.push(body)
       if (body.action === 'upsert_invoice') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ item: savedRow }) })
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ item: {} }) })
     }
@@ -47,9 +57,10 @@ const scenario = async (label, { rpcFails = false, history = [] } = {}) => {
     if (url.searchParams.get('kind') === 'invoices') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: history }) })
     return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' })
   })
-  await page.route((url) => !url.href.startsWith(API) && url.protocol.startsWith('http'), (route) => route.fulfill({ status: 200, body: '' }))
+  await page.route((url) => !url.href.startsWith(API) && !url.href.startsWith(SUPER_API) && url.protocol.startsWith('http'), (route) => route.fulfill({ status: 200, body: '' }))
   await page.setContent('<!doctype html><html><body><div id="view"><div class="section-head"><div class="actions"></div></div><h2>FINANCE CONTROL</h2></div></body></html>')
-  await page.evaluate(({ failRpc }) => {
+  await page.evaluate(({ failRpc, staffRole }) => {
+    window.gcStaffIdentity = { role: staffRole }
     window.__rpc = []
     window.gcSupabase = {
       auth: { getSession: async () => ({ data: { session: { access_token: 'test-token' } } }) },
@@ -59,9 +70,9 @@ const scenario = async (label, { rpcFails = false, history = [] } = {}) => {
         return { data: { id: args.p_invoice_id, shipment_date: args.p_shipment_date, shipment_description: args.p_shipment_description, box_count: args.p_box_count, pcs_count: args.p_pcs_count, customer_mobile: args.p_customer_mobile, customer_mobile2: args.p_customer_mobile2 }, error: null }
       },
     }
-  }, { failRpc: rpcFails })
+  }, { failRpc: rpcFails, staffRole: role })
   await page.addScriptTag({ content: script })
-  return { page, posts }
+  return { page, posts, bodies, superCalls }
 }
 
 const fillAndSave = async (page) => {
@@ -125,6 +136,94 @@ console.log('Invoice save flow (browser)')
   const html = await popup.content()
   ok('a reprint from Invoice History shows the saved BOX, PCS, mobile, phone and shipment date',
     html.includes('BOX: 1') && html.includes('PCS: 2') && html.includes('MOBILE : 0750 000 00 00') && html.includes('Phone : 0750 111 11 11') && html.includes('<b>23.11.2026</b>'))
+  await page.close()
+}
+
+// Correcting a saved invoice: the same form opens filled in, and saves through the same upsert.
+const storedPaid = { ...savedRow, paid_total: 5, shipment_date: '2026-11-23', box_count: 1, pcs_count: 2, customer_mobile: '0750 000 00 00', customer_mobile2: '0750 111 11 11', notes: 'note <b>x</b>' }
+const openEditor = async (page) => {
+  await page.waitForSelector('[data-gc-invoice-edit]')
+  await page.click('[data-gc-invoice-edit]')
+  return page.locator('#gcInvoiceForm')
+}
+const saveEdit = async (page) => {
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('#gcSaveInvoice')])
+  await page.waitForFunction(() => /پاشەکەوت کرا|نەکران|نابێت|پێویستە/.test(document.getElementById('gcInvoiceMsg')?.textContent || ''), null, { timeout: 10000 })
+  return popup
+}
+{
+  const { page, posts, bodies } = await scenario('edit as accountant', { history: [storedPaid] })
+  const form = await openEditor(page)
+  ok('the edit form opens with the saved invoice number, read-only', (await form.locator('[name=invoice_number]').inputValue()) === savedRow.invoice_number && await form.locator('[name=invoice_number]').evaluate((el) => el.readOnly))
+  ok('the shipment is kept and the shipment list is not loaded', (await form.locator('input[name=shipment_id]').inputValue()) === 'ship-1' && !posts.length)
+  ok('the saved lines, receipt, mobiles, BOX/PCS and rate are filled in',
+    (await page.locator('[data-invoice-line]').count()) === 2 && (await form.locator('[name=receipt_no]').inputValue()) === '1009' && (await form.locator('[name=customer_mobile2]').inputValue()) === '0750 111 11 11'
+    && (await form.locator('[name=box_count]').inputValue()) === '1' && (await form.locator('[name=iqd_exchange_rate]').inputValue()) === '1680')
+  ok('saved notes are shown as text, not markup', (await form.locator('[name=notes]').inputValue()) === 'note <b>x</b>')
+  ok('a non-Super-Admin adds a payment instead of rewriting what was paid', await form.locator('[name=amount_paid]').count() === 1 && await form.locator('[name=paid_correct]').count() === 0)
+  ok('only the Super Admin gets the repair button', await page.locator('[data-gc-invoice-fix]').count() === 0)
+  await form.locator('[name=receipt_no]').fill('1010')
+  await page.locator('[data-invoice-line]').nth(1).locator('[name=quantity]').fill('12')
+  await form.locator('[name=amount_paid]').fill('3')
+  const popup = await saveEdit(page)
+  const upsert = bodies.find((b) => b.action === 'upsert_invoice')?.data || {}
+  const payment = bodies.find((b) => b.action === 'record_payment')?.data || {}
+  ok('the correction is saved under the same number and shipment', upsert.invoice_number === savedRow.invoice_number && upsert.shipment_id === 'ship-1' && upsert.receipt_no === '1010' && upsert.status === 'issued', JSON.stringify(upsert))
+  ok('the corrected line is in the saved items', upsert.line_items?.[1]?.quantity === 12, JSON.stringify(upsert.line_items))
+  ok('only the new payment is recorded', posts.join(',') === 'upsert_invoice,record_payment' && payment.amount === 3 && payment.transaction_type === 'payment', JSON.stringify(bodies))
+  await popup.close()
+  await page.close()
+}
+{
+  const { page, bodies } = await scenario('super admin lowers the amount paid', { history: [{ ...storedPaid, paid_total: 10 }], role: 'super_admin' })
+  const form = await openEditor(page)
+  ok('the Super Admin can correct the amount paid', (await form.locator('[name=paid_correct]').inputValue()) === '10.00')
+  await form.locator('[name=paid_correct]').fill('4')
+  const popup = await saveEdit(page)
+  const actions = bodies.map((b) => b.action).join(',')
+  const refund = bodies[0]?.data || {}
+  ok('the difference is refunded before the corrected invoice is saved', actions === 'record_payment,upsert_invoice' && refund.transaction_type === 'refund' && refund.amount === 6 && refund.invoice_id === savedRow.id, JSON.stringify(bodies))
+  await popup.close()
+  await page.close()
+}
+{
+  const { page, superCalls } = await scenario('super admin tools', { history: [storedPaid], role: 'super_admin' })
+  await page.waitForSelector('[data-gc-invoice-fix]')
+  await page.click('[data-gc-invoice-fix]')
+  const tools = page.locator('#gcInvoiceTools')
+  ok('the repair panel has a title with the invoice number', (await page.locator('.gc-invoice-modal-head h2').textContent()).includes(savedRow.invoice_number))
+  await tools.locator('[name=invoice_number]').fill('INVOICE-2026-01010')
+  await tools.locator('[data-tool=correct]').click()
+  ok('a reason is required before anything is sent', !superCalls.length && (await page.locator('#gcInvoiceToolsMsg').textContent()).includes('هۆکار'))
+  ok('delete stays locked until the invoice number is typed', await tools.locator('[data-tool=delete]').isDisabled())
+  await tools.locator('[name=confirm_number]').fill('invoice-2026-01009')
+  ok('typing the number (any letter case) unlocks delete', !(await tools.locator('[data-tool=delete]').isDisabled()))
+  await tools.locator('[name=reason]').fill('wrong number')
+  await tools.locator('[data-tool=correct]').click()
+  await page.waitForFunction(() => !document.getElementById('gcInvoiceTools'))
+  const call = superCalls[0]?.body || {}
+  ok('the number fix goes to the Super Admin endpoint with the reason and the staff token',
+    call.action === 'invoice_correct' && call.data?.id === savedRow.id && call.data?.invoice_number === 'INVOICE-2026-01010' && call.data?.reason === 'wrong number' && !('shipment_id' in call.data) && superCalls[0].auth === 'Bearer test-token', JSON.stringify(superCalls))
+  ok('staff see a confirmation', (await page.locator('#gcToast').textContent()).includes('ڕاست کرایەوە'))
+  await page.close()
+}
+{
+  const reply = { status: 409, body: { error: 'Refund the payments on this invoice first (amount paid must be 0).', code: 'invoice_has_payments' } }
+  const { page, superCalls } = await scenario('super admin void refused', { history: [storedPaid], role: 'super_admin', superReply: reply })
+  await page.waitForSelector('[data-gc-invoice-fix]')
+  await page.click('[data-gc-invoice-fix]')
+  await page.locator('#gcInvoiceTools [name=reason]').fill('customer cancelled')
+  await page.locator('#gcInvoiceTools [data-tool=void]').click()
+  await page.waitForFunction(() => /پارەی لەسەر دراوە/.test(document.getElementById('gcInvoiceToolsMsg')?.textContent || ''))
+  ok('a refused cancel explains in Kurdish and keeps the panel open', superCalls[0]?.body?.action === 'invoice_void' && await page.locator('#gcInvoiceTools').count() === 1)
+  await page.close()
+}
+{
+  const { page } = await scenario('staff role', { history: [storedPaid], role: 'staff' })
+  await page.waitForSelector('[data-gc-invoice-view]')
+  ok('a non-finance role sees no edit or repair buttons', await page.locator('[data-gc-invoice-edit]').count() === 0 && await page.locator('[data-gc-invoice-fix]').count() === 0)
+  await page.click('[data-gc-invoice-view]')
+  ok('the view modal now shows the invoice number as its title', (await page.locator('.gc-invoice-modal-head h2').textContent()).includes(savedRow.invoice_number) && await page.locator('.gc-invoice-modal-foot #gcInvoiceHistoryReprint').count() === 1)
   await page.close()
 }
 await browser.close()

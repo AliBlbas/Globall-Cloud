@@ -268,7 +268,7 @@ em[data-count]:empty { display: none; }
 .auth-card { width: min(440px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 30px; box-shadow: var(--shadow-lg); display: grid; gap: 20px; }
 .auth-card-head h2 { font-size: 26px; font-weight: 900; }
 .auth-card-head .muted { margin-top: 4px; }
-.auth-mobile-logo { display: none; margin-bottom: 14px; }
+.auth-mobile-logo { display: none; width: 56px; height: 56px; margin-bottom: 14px; border-radius: 14px; box-shadow: 0 6px 18px rgba(8, 40, 70, .12); }
 .auth-note { font-size: 13px; color: var(--muted); }
 .auth-foot { display: flex; gap: 16px; justify-content: center; font-size: 13px; color: var(--muted); margin-top: auto; }
 .segmented { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
@@ -476,6 +476,21 @@ a.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
 .facts dd { margin: 2px 0 0; font-weight: 800; font-size: 14px; overflow-wrap: anywhere; }
 .cartons { display: flex; flex-wrap: wrap; gap: 6px; }
 .cartons span { font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-strong); direction: ltr; }
+
+/* ---------- Goods in loads (Dubai → Erbil) ---------- */
+.cargo-list { display: grid; gap: 22px; }
+.cargo-load { display: grid; gap: 12px; }
+.cargo-load-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cargo-load-head h3 { margin: 0; font-size: 18px; font-weight: 900; }
+.cargo-line { display: grid; gap: 12px; }
+.cargo-line .receipt-head strong { direction: ltr; unicode-bidi: isolate; }
+.cargo-steps { grid-template-columns: repeat(4, 1fr); }
+.cargo-total { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-radius: 12px; background: var(--brand-soft); }
+.cargo-total > div { display: grid; gap: 2px; }
+.cargo-total strong { font-size: 22px; font-weight: 900; color: var(--brand-strong); }
+.cargo-total small { font-size: 13px; font-weight: 700; color: var(--text-2); }
+.cargo-photos { display: grid; gap: 8px; }
+.cargo-line .fine:empty { display: none; }
 
 /* ---------- Finance ---------- */
 .rate-result { display: grid; gap: 4px; padding: 16px; margin-top: 14px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--line); }
