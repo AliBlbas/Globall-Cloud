@@ -7,20 +7,20 @@ async function auth(req:Request){
   const url=Deno.env.get('SUPABASE_URL')||'',anon=Deno.env.get('SUPABASE_ANON_KEY')||Deno.env.get('SUPABASE_PUBLISHABLE_KEY')||'',service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||Deno.env.get('SUPABASE_SECRET_KEY')||'',authorization=req.headers.get('Authorization')||''
   if(!url||!anon||!service||!/^Bearer\s+/i.test(authorization))throw Error('Unauthorized')
   const ac=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:authorization}}});const u=await ac.auth.getUser();if(u.error||!u.data.user)throw Error('Unauthorized')
-  const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});const s=await db.from('staff').select('id,role,is_active').eq('id',u.data.user.id).maybeSingle();if(s.error)throw s.error;if(!s.data?.is_active||!ROLES.has(String(s.data.role)))throw Error('Finance permission required');return db
+  const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});const s=await db.from('staff').select('id,role,is_active').eq('id',u.data.user.id).maybeSingle();if(s.error)throw s.error;if(!s.data?.is_active||!ROLES.has(String(s.data.role)))throw Error('Finance permission required');return {db,reader:ac}
 }
-Deno.serve(async(req:Request)=>{if(req.method==='OPTIONS')return new Response(null,{headers:headers(req)});try{if(req.method!=='GET')return json(req,{error:'Method not allowed'},405);const db=await auth(req);const [txQ,shipQ,customerQ,costEntryQ,legacyCostQ,fxQ,cashBalancesQ,cashEntriesQ,cashLegacyQ,loansQ,transfersQ]=await Promise.all([
+Deno.serve(async(req:Request)=>{if(req.method==='OPTIONS')return new Response(null,{headers:headers(req)});try{if(req.method!=='GET')return json(req,{error:'Method not allowed'},405);const authContext=await auth(req),db=authContext.db,reader=authContext.reader;const [txQ,shipQ,customerQ,costEntryQ,legacyCostQ,fxQ,cashBalancesQ,cashEntriesQ,cashLegacyQ,loansQ,transfersQ]=await Promise.all([
  db.from('finance_transactions').select('id,type,gc_code,amount_usd,reference,note,created_at').order('created_at',{ascending:false}).limit(5000),
  db.from('shipments').select('id,customer_gc_code,directory_customer_id,total_amount,paid_amount,currency,status,created_at,archived_at').order('created_at',{ascending:false}).limit(5000),
  db.from('customer_directory').select('id,code,gc_code,name,phone,is_active').order('created_at',{ascending:false}).limit(5000),
  db.from('company_cost_entries').select('id,category,description,amount,currency,branch,route_key,occurred_at,created_at').order('occurred_at',{ascending:false}).limit(5000),
  db.from('company_costs').select('id,description,amount_iqd,origin_key,dest_key,branch,occurred_at,created_at').order('created_at',{ascending:false}).limit(5000),
  db.from('exchange_rates').select('rate,usd_to_iqd,is_active,created_at').order('created_at',{ascending:false}).limit(20),
- db.from('finance_branch_cash_balances').select('branch,currency,balance,entry_count,last_entry_date').order('branch').order('currency'),
- db.from('ledger_cash_entries').select('id,branch,currency,direction,amount,kind,entry_date,fx_rate_to_usd,note,source_ref,created_at').order('created_at',{ascending:false}).limit(250),
+ reader.from('finance_branch_cash_balances').select('branch,currency,balance,entry_count,last_entry_date').order('branch').order('currency'),
+ reader.from('ledger_cash_entries').select('id,branch,currency,direction,amount,kind,entry_date,fx_rate_to_usd,note,source_ref,created_at').order('created_at',{ascending:false}).limit(250),
  db.from('ledger_cash_entries').select('id',{count:'exact',head:true}).is('branch',null),
- db.from('ledger_loans').select('id,side,party,reference,amount_iqd,amount_usd,amount_aed,entry_date,status,note,source_ref,created_at').order('created_at',{ascending:false}).limit(500),
- db.from('ledger_transfers').select('id,party,kind,amount_iqd,amount_usd,amount_aed,entry_date,status,note,source_ref,from_branch,to_branch,created_at').order('created_at',{ascending:false}).limit(300)
+ reader.from('ledger_loans').select('id,side,party,reference,amount_iqd,amount_usd,amount_aed,entry_date,status,note,source_ref,created_at').order('created_at',{ascending:false}).limit(500),
+ reader.from('ledger_transfers').select('id,party,kind,amount_iqd,amount_usd,amount_aed,entry_date,status,note,source_ref,from_branch,to_branch,created_at').order('created_at',{ascending:false}).limit(300)
  ]);for(const q of [txQ,shipQ,customerQ,cashBalancesQ,cashEntriesQ,cashLegacyQ,loansQ,transfersQ])if(q.error)throw q.error
  const tx=txQ.data||[],shipments=(shipQ.data||[]).filter((x:any)=>!x.archived_at),customers=customerQ.data||[],fx=Number((fxQ.data||[]).find((x:any)=>x.is_active)?.rate||(fxQ.data||[])[0]?.rate||(fxQ.data||[])[0]?.usd_to_iqd||0),costs:any[]=[]
  if(!costEntryQ.error)for(const x of costEntryQ.data||[])costs.push({...x,source:'company_cost_entries'})
