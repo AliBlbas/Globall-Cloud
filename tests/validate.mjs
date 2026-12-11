@@ -61,7 +61,7 @@ const required = [
   'index.html', '404.html', 'app/portal.js', 'app/portal.css', 'sw.js', '_headers', '_redirects',
   'functions/_middleware.js', 'functions/api/health.js', 'functions/api/ready.js',
   'vendor/supabase-2.120.0.js', 'vendor/qrcode-1.5.1.js', 'vendor/JsBarcode-3.11.6.all.min.js', 'vendor/xlsx-0.20.3.full.min.js', 'vendor/zxing-browser-0.2.1.min.js',
-  'staff-os-v5.html', 'staff-os-entry-loader-20261124.js', 'tests/e2e/staff-browser-boot.mjs', 'staff-os-v5-20261017.js', 'staff-os-v5-enhancement-loader-20261017.js',
+  'staff-os-v5.html', 'staff-os-entry-loader-20261124.js', 'gc-staff-branch-cash-20261211.js', 'tests/e2e/staff-browser-boot.mjs', 'staff-os-v5-20261017.js', 'staff-os-v5-enhancement-loader-20261017.js',
   'gc-staff-command-deck-20261023.css', 'gc-staff-mobile-dock-20261016.js',
   'gc-staff-land-manifest-20261018.js', 'gc-staff-land-manifest-20261018.css',
   'gc-staff-mobile-finance-fix-20261120.css',
@@ -117,6 +117,7 @@ if (!publicCustomerRegistrationEndpointIsRetired) fail('public customer registra
 const index = read('index.html')
 const portal = read('app/portal.js')
 const staff = read('staff-os-v5.html')
+const branchCashModule = read('gc-staff-branch-cash-20261211.js')
 const middleware = read('functions/_middleware.js')
 const loader = read('staff-os-v5-enhancement-loader-20261017.js')
 const routes = read('_redirects')
@@ -158,6 +159,7 @@ const surfaceChecks = [
     '/gc-staff-tracking-intake.js?v=20261127-3',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
+  ['Staff Finance includes branch cash balances and a protected ledger entry form', staff.includes('gc-staff-branch-cash-20261211.js?v=1') && branchCashModule.includes('finance-control') && branchCashModule.includes('ledger_cash_entries') && branchCashModule.includes('fx_rate_to_usd')],
   ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261205-tab-watchdog-2" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261205-tab-watchdog-2') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
   ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('/vendor/supabase-2.120.0.js') === false && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
