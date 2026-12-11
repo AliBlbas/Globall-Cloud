@@ -34,6 +34,45 @@ Verification:
 - Authenticated role can execute the public wrapper.
 - Supabase no longer reports the authenticated SECURITY DEFINER finding for this function.
 
+
+### 3. Branch-aware cash ledger and finance UI
+
+Migrations:
+- `20261211014500_branch_cash_ledger_v1.sql`
+- `20261211020900_cash_ledger_positive_amount_guard.sql`
+
+- Added explicit Hawler/Dubai branch fields to the existing cash ledger and origin/destination branch fields to transfers.
+- Added currency/branch compatibility checks and a positive-amount check. Direction (`opening`, `in`, `out`) carries the sign; stored amounts must stay positive.
+- Added an FX snapshot field so each non-USD cash movement can preserve the conversion used when it was recorded.
+- Added `public.finance_branch_cash_balances` as a `security_invoker=true` view. Direct anonymous access is denied.
+- Added the Staff OS branch-cash module and extended the Finance Edge Function to return branch balances, cash entries, loans, and transfers. The Finance API authenticates an active Finance/Admin staff member and uses the caller's authenticated client for RLS-protected ledger reads.
+- Existing cash entries and transfers were not assigned to branches automatically.
+
+Verification:
+- 9 existing cash entries were retained; all 9 still have a NULL branch and NULL FX snapshot pending reconciliation.
+- No existing cash entry has a zero or negative amount.
+- 3 existing transfers remain unassigned to source/destination branches.
+- `authenticated` has SELECT/INSERT privileges required by Finance policies; `anon` has neither on the cash ledger.
+- The positive amount check is installed and verified.
+- `finance-control` is active (version 8).
+
+### 4. Excel review safety and scale
+
+- Updated the workbook parser to traverse populated worksheet cells sparsely rather than expanding the entire used-range matrix.
+- Added a warning for very wide legacy rows that require manual mapping.
+- Added 100-row server-side review pagination with whole-batch status counts.
+- Restricted the Excel staging endpoint to active `super_admin`, `admin`, `accountant`, and `finance` staff; `verify_jwt=true` remains enabled.
+- Restricted the Excel Review navigation item and direct tab route to the same Finance/Admin roles.
+- The current `WSHKANI(8).xlsx` is staged only as a local source artifact. It has not been uploaded to production staging or imported into operational/customer/finance tables.
+
+Workbook audit:
+- 10 worksheets.
+- 5,661 rows with at least two populated cells in the main freight worksheet.
+- 4 formula errors found: `I1802` (`#NAME?`), `I1867` (`#VALUE!`), `AI5` (`#REF!`), and `AI7` (`#REF!`).
+- These are surfaced for manual review; report/formula sheets are not treated as authoritative business transactions.
+- `excel-import-control` is active (version 7).
+
+
 ## Log review (last 24 hours)
 
 - Edge API: 3,060 HTTP 200, 2 HTTP 201, 2 HTTP 204, 90 HTTP 401; no 5xx responses appeared in the returned edge-log status groups.
