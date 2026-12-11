@@ -677,6 +677,82 @@ fixtures.customer_directory = savedDir
   delete fixtures.__authUsers; fresh()
 }
 
+// ---- customer-requests: match the existing customer, accept / reject / price / reopen
+{
+  const cr = await load('customer-requests')
+  const Q = (n) => `00000000-0000-4000-8000-00000000000${n}`
+  const savedDir = fixtures.customer_directory, savedQuotes = fixtures.quote_requests
+  fixtures.customer_directory = [
+    { id:'c-parez', code:'Gc-338', gc_code:null, name:'Parez', phone:'0781 612 4408', phone2:null, whatsapp_phone:null, email:null, auth_user_id:'u-parez', is_active:true, created_at:'2026-01-01' },
+    { id:'c-other', code:'GC-9', gc_code:'GC-9', name:'Other', phone:null, phone2:null, whatsapp_phone:null, email:'other@x.test', auth_user_id:null, is_active:true, created_at:'2026-01-02' },
+  ]
+  fixtures.quote_requests = [
+    { id:Q(1), customer_user_id:'u-parez', customer_name:'Parez', customer_phone:'07816124408', request_type:'shipment', status:'pending', quoted_by:null, updated_at:'t1' },
+    { id:Q(2), customer_user_id:null, customer_name:'Parez', customer_phone:'+964 781 612 4408', request_type:'quote', status:'pending', quoted_by:null, updated_at:'t2' },
+    { id:Q(3), customer_user_id:null, customer_name:'Other', customer_phone:null, customer_email:'Other@X.test', request_type:'quote', status:'pending', quoted_by:null, updated_at:'t3' },
+    { id:Q(4), customer_user_id:'u-new', customer_name:'New', customer_phone:'0750 000 0000', request_type:'shipment', status:'accepted', quoted_by:'operations', decision_note:'ok', updated_at:'t4' },
+  ]
+  const post = (role, action, data) => call(cr, role, 'customer-requests', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ action, data }) })
+  const writes = (table, op) => (fixtures.__writes ?? []).filter(w => w.table === table && (!op || w.op === op))
+  let r = await call(cr, 'operations', 'customer-requests')
+  const byId = Object.fromEntries((r.body?.items ?? []).map(x => [x.id, x]))
+  ok('requests list loads for operations', r.status === 200 && Object.keys(byId).length === 4, JSON.stringify(r))
+  ok('a request from a signed-in customer shows their existing GC code', byId[Q(1)]?.customer?.code === 'Gc-338' && byId[Q(1)].customer.id === 'c-parez' && byId[Q(1)].customer.match === 'account' && byId[Q(1)].customer.has_login === true, JSON.stringify(byId[Q(1)]))
+  ok('a request matches by phone whatever the format', byId[Q(2)]?.customer?.id === 'c-parez' && byId[Q(2)].customer.match === 'phone', JSON.stringify(byId[Q(2)]))
+  ok('a request matches by email, ignoring case', byId[Q(3)]?.customer?.id === 'c-other' && byId[Q(3)].customer.match === 'email' && byId[Q(3)].customer.has_login === false, JSON.stringify(byId[Q(3)]))
+  ok('a request from a new person has no customer', byId[Q(4)]?.customer === null, JSON.stringify(byId[Q(4)]))
+  ok('a decided request names who decided it', byId[Q(4)]?.decided_by_name === 'operations', JSON.stringify(byId[Q(4)]))
+  for (const role of ['warehouse', 'delivery', 'finance']) { r = await call(cr, role, 'customer-requests'); ok(`${role} can read requests`, r.status === 200, JSON.stringify(r)) }
+  r = await call(cr, 'driver', 'customer-requests'); ok('drivers cannot read requests', r.status === 403, JSON.stringify(r))
+  r = await call(cr, 'nobody', 'customer-requests'); ok('a non-staff login cannot read requests', r.status === 403, JSON.stringify(r))
+  globalThis.__token = ''; { const res = await cr(new Request('https://x.test/customer-requests', { headers:{} })); ok('customer-requests needs sign-in', res.status === 401) }
+  { const res = await cr(new Request('https://x.test/customer-requests', { method:'OPTIONS', headers:{ origin:'https://evil.test' } })); ok('customer-requests CORS does not echo foreign origins', res.headers.get('access-control-allow-origin') === 'https://globall-cloud.pages.dev') }
+
+  fixtures.__writes = []
+  r = await post('operations', 'accept', { id:Q(1), decision_note:'  ' })
+  const accUpdate = writes('quote_requests', 'update')[0]?.v
+  ok('accept marks the request accepted', r.status === 200 && r.body?.quote?.status === 'accepted' && accUpdate?.status === 'accepted' && accUpdate.quoted_by === 'operations' && accUpdate.accepted_at && accUpdate.decision_note === null, JSON.stringify({ r, accUpdate }))
+  const accNote = writes('customer_notifications', 'insert')[0]?.v
+  ok('accept tells the customer in Kurdish and links to their requests', accNote?.customer_user_id === 'u-parez' && accNote.kind === 'request_accepted' && accNote.action_url === '/#requests' && /قبوڵکرا/.test(accNote.title) && accNote.event_key.startsWith(`quote:${Q(1)}:request_accepted:`), JSON.stringify(accNote))
+  ok('accept is written to the audit log', writes('staff_activity_log', 'insert').some(w => w.v.action === 'accept_quote_request' && w.v.target_id === Q(1) && w.v.staff_id === 'operations'))
+
+  fixtures.__writes = []
+  r = await post('operations', 'reject', { id:Q(2), decision_note:'x' })
+  ok('reject needs a reason', r.status === 400 && /reason/i.test(r.body?.error) && r.body.code === 'reason_required' && !writes('quote_requests', 'update').length, JSON.stringify(r))
+  r = await post('operations', 'reject', { id:Q(1), decision_note:'Battery goods cannot fly' })
+  const rejUpdate = writes('quote_requests', 'update')[0]?.v
+  const rejNote = writes('customer_notifications', 'insert')[0]?.v
+  ok('reject stores the reason', r.status === 200 && rejUpdate?.status === 'rejected' && rejUpdate.decision_note === 'Battery goods cannot fly', JSON.stringify({ r, rejUpdate }))
+  ok('the customer sees the rejection reason', rejNote?.kind === 'quote_rejected' && rejNote.body.includes('Battery goods cannot fly'), JSON.stringify(rejNote))
+  fixtures.__writes = []
+  r = await post('operations', 'reject', { id:Q(3), decision_note:'Route closed' })
+  ok('no in-app notice when the request has no customer login', r.status === 200 && !writes('customer_notifications').length, JSON.stringify(r))
+
+  fixtures.__writes = []
+  r = await post('warehouse', 'accept', { id:Q(1) }); ok('warehouse staff can read but not decide requests', r.status === 403 && !writes('quote_requests', 'update').length, JSON.stringify(r))
+  r = await post('operations', 'accept', { id:Q(4) }); ok('a decided request cannot be decided again', r.status === 409 && r.body.code === 'not_open', JSON.stringify(r))
+  r = await post('operations', 'accept', { id:Q(9) }); ok('an unknown request is 404', r.status === 404, JSON.stringify(r))
+  r = await post('operations', 'accept', { id:'q1' }); ok('a request id must be a uuid', r.status === 400 && r.body.code === 'invalid_id', JSON.stringify(r))
+  r = await post('operations', 'delete', { id:Q(1) }); ok('unknown actions are refused', r.status === 400 && r.body.code === 'unknown_action', JSON.stringify(r))
+  r = await post('operations', 'approve', { id:Q(2) }); ok('a price needs a positive amount', r.status === 400 && r.body.code === 'invalid_amount', JSON.stringify(r))
+  r = await post('operations', 'approve', { id:Q(2), quoted_amount:5, currency:'EUR' }); ok('a price needs a supported currency', r.status === 400 && r.body.code === 'invalid_currency', JSON.stringify(r))
+  r = await post('operations', 'approve', { id:Q(2), quoted_amount:5, valid_until:'2020-01-01' }); ok('a price cannot already be expired', r.status === 400 && r.body.code === 'invalid_valid_until', JSON.stringify(r))
+  r = await post('operations', 'approve', { id:Q(2), quoted_amount:120.456, currency:'usd' })
+  ok('a price can be sent for a quote request', r.status === 200 && r.body?.quote?.status === 'quoted' && r.body.quote.quoted_amount === 120.46 && r.body.quote.currency === 'USD' && Date.parse(r.body.quote.valid_until) > Date.now() + 6 * 86400000, JSON.stringify(r))
+  r = await post('operations', 'accept', { id:Q(1), decision_note:'x'.repeat(501) }); ok('notes are limited to 500 characters', r.status === 400 && r.body.code === 'note_too_long', JSON.stringify(r))
+
+  fixtures.__writes = []
+  r = await post('operations', 'reopen', { id:Q(4) }); ok('only an admin can reopen a decision', r.status === 403 && r.body.code === 'admin_only', JSON.stringify(r))
+  r = await post('admin', 'reopen', { id:Q(1) }); ok('an open request cannot be reopened', r.status === 409 && r.body.code === 'already_open', JSON.stringify(r))
+  r = await post('super_admin', 'reopen', { id:Q(4), decision_note:'Wrong button' })
+  const reopenUpdate = writes('quote_requests', 'update')[0]?.v
+  ok('Super Admin can reopen an accepted request', r.status === 200 && reopenUpdate?.status === 'pending' && reopenUpdate.decision_note === null && reopenUpdate.accepted_at === null, JSON.stringify({ r, reopenUpdate }))
+  ok('reopen keeps the old decision in the audit log', writes('staff_activity_log', 'insert').some(w => w.v.action === 'reopen_quote_request' && JSON.parse(w.v.details).previous_status === 'accepted' && JSON.parse(w.v.details).previous_note === 'ok'))
+  fixtures.__dbError = 'quote_requests'; r = await call(cr, 'operations', 'customer-requests')
+  ok('customer-requests masks database errors', r.status === 500 && r.body.error === 'Internal server error' && !JSON.stringify(r.body).includes('secret_table'), JSON.stringify(r)); delete fixtures.__dbError
+  fixtures.customer_directory = savedDir; fixtures.quote_requests = savedQuotes; fixtures.__writes = []
+}
+
 // ---- retired stubs
 for (const n of ['rapid-responder','staff-v5-data']) { h = await load(n); const res = await h(new Request('https://x.test/f',{headers:{Authorization:'Bearer x'}})); const b = await res.json(); ok(`${n} returns 410`, res.status===410 && b.code==='endpoint_retired') }
 fs.rmSync(OUT, { recursive: true, force: true })
