@@ -40,10 +40,15 @@ Verification:
 Migrations:
 - `20261211014500_branch_cash_ledger_v1.sql`
 - `20261211020900_cash_ledger_positive_amount_guard.sql`
+- `20261211021500_cash_ledger_audit_and_fx_integrity.sql`
+- `20261211014600_branch_cash_finance_service_read.sql` (service-role SELECT only)
 
 - Added explicit Hawler/Dubai branch fields to the existing cash ledger and origin/destination branch fields to transfers.
 - Added currency/branch compatibility checks and a positive-amount check. Direction (`opening`, `in`, `out`) carries the sign; stored amounts must stay positive.
 - Added an FX snapshot field so each non-USD cash movement can preserve the conversion used when it was recorded.
+- Added a database constraint requiring a branch-assigned cash entry to include a date, the real recording staff ID, a unique source reference, and an FX snapshot (USD entries use 1:1).
+- Added a restrictive insert policy requiring `recorded_by = auth.uid()` so Finance users cannot attribute a cash movement to another staff member.
+- Granted the service role SELECT only on cash/loan/transfer ledgers; end-user access still goes through JWT/Finance validation and RLS-protected reads.
 - Added `public.finance_branch_cash_balances` as a `security_invoker=true` view. Direct anonymous access is denied.
 - Added the Staff OS branch-cash module and extended the Finance Edge Function to return branch balances, cash entries, loans, and transfers. The Finance API authenticates an active Finance/Admin staff member and uses the caller's authenticated client for RLS-protected ledger reads.
 - Existing cash entries and transfers were not assigned to branches automatically.
@@ -51,14 +56,15 @@ Migrations:
 Verification:
 - 9 existing cash entries were retained; all 9 still have a NULL branch and NULL FX snapshot pending reconciliation.
 - No existing cash entry has a zero or negative amount.
+- All 9 historical branch-unassigned rows remain valid under the new database checks; no historical cash rows were modified.
 - 3 existing transfers remain unassigned to source/destination branches.
 - `authenticated` has SELECT/INSERT privileges required by Finance policies; `anon` has neither on the cash ledger.
 - The positive amount check is installed and verified.
-- `finance-control` is active (version 8).
+- `finance-control` is active (version 8, `verify_jwt=false` with mandatory internal JWT + active Finance/Admin validation).
 
 ### 4. Excel review safety and scale
 
-- Updated the workbook parser to traverse populated worksheet cells sparsely rather than expanding the entire used-range matrix.
+- Updated the workbook parser to traverse populated worksheet cells sparsely rather than expanding the entire used-range matrix; very wide rows are serialized as compressed column/value pairs rather than arrays padded with thousands of nulls.
 - Added a warning for very wide legacy rows that require manual mapping.
 - Added 100-row server-side review pagination with whole-batch status counts.
 - Restricted the Excel staging endpoint to active `super_admin`, `admin`, `accountant`, and `finance` staff; `verify_jwt=true` remains enabled.
@@ -70,7 +76,8 @@ Workbook audit:
 - 5,661 rows with at least two populated cells in the main freight worksheet.
 - 4 formula errors found: `I1802` (`#NAME?`), `I1867` (`#VALUE!`), `AI5` (`#REF!`), and `AI7` (`#REF!`).
 - These are surfaced for manual review; report/formula sheets are not treated as authoritative business transactions.
-- `excel-import-control` is active (version 7).
+- Updated the Excel row API to return 100-row pages with whole-batch review counts.
+- `excel-import-control` is active (version 7, `verify_jwt=true`, Finance/Admin-only staging review).
 
 
 ## Log review (last 24 hours)
