@@ -325,6 +325,235 @@ r = await post('operations',{id:'1',notes:'',eta:null})
   ok('editor clears a field only when sent explicitly', r.status===200 && w?.notes===null && w?.eta===null && w?.service_level==='express', JSON.stringify(w)) }
 fixtures.__dbError='shipments'; r = await post('operations',{id:'1'}); ok('editor db error masked', r.status===500 && r.body.error==='Internal server error', JSON.stringify(r)); delete fixtures.__dbError
 
+// ---- cargo-loads (بار): roles, money fields, Dubai receipt, Erbil arrival, prices
+h = await load('cargo-loads')
+{
+const L1='11111111-1111-4111-8111-111111111111', L2='22222222-2222-4222-8222-222222222222', L3='33333333-3333-4333-8333-333333333333'
+const IT1='44444444-4444-4444-8444-444444444444', IT2='55555555-5555-4555-8555-555555555555', C1='66666666-6666-4666-8666-666666666666'
+const savedDir = fixtures.customer_directory
+const reset = () => {
+  fixtures.cargo_loads = [
+    { id:L1, load_code:'54', status:'receiving', fx_iqd_per_usd:1680, carrier_name:'DARGUL', carrier_rates:{ SHEIN:1.25 }, opened_at:'2026-12-10' },
+    { id:L2, load_code:'53', status:'arrived', fx_iqd_per_usd:1680, carrier_name:'DARGUL', carrier_rates:{ SHEIN:1.25 }, opened_at:'2026-12-01' },
+    { id:L3, load_code:'48-52', status:'closed', fx_iqd_per_usd:1650, carrier_name:'DARGUL', carrier_rates:{}, opened_at:'2026-11-01' },
+  ]
+  fixtures.cargo_load_items = [
+    { id:IT1, load_id:L2, directory_customer_id:C1, gc_code:'GC-1001', customer_label:'Ahmad', item_type:'SHEIN', boxes:3, pieces:15, weight_kg:10, rate_usd_per_kg:1.5, amount_usd:15, dubai_photos:[{ path:'cargo/l2/a.jpg' }], erbil_photos:[{ path:'cargo/l2/e.jpg' }], erbil_arrived_at:'2026-12-09T10:00:00Z', payment_status:'unpaid', delivered_at:null },
+    { id:IT2, load_id:L2, directory_customer_id:null, gc_code:null, customer_label:'HIPER', item_type:'IHERB', boxes:1, pieces:0, weight_kg:2, rate_usd_per_kg:10, amount_usd:20, dubai_photos:[], erbil_photos:[], erbil_arrived_at:null, payment_status:'unpaid', delivered_at:null },
+  ]
+  fixtures.cargo_load_totals = [{ load_id:L2, lines:2, customers:2, boxes:4, pieces:15, weight_kg:12, amount_usd:35, arrived_lines:1, delivered_lines:0, paid_lines:0 }]
+  fixtures.cargo_rate_card = [
+    { item_type:'SHEIN', sell_usd_per_kg:1.5, carrier_usd_per_kg:1.25, sort_order:10, is_active:true },
+    { item_type:'IHERB', sell_usd_per_kg:10, carrier_usd_per_kg:8, sort_order:40, is_active:true },
+  ]
+  fixtures.cargo_customer_rates = [{ directory_customer_id:C1, item_type:'SHEIN', sell_usd_per_kg:1.25 }]
+  fixtures.customer_directory = [{ id:C1, gc_code:'GC-1001', normalized_gc_code:'GC-1001', code:'GC-1001', name:'Ahmad', whatsapp_phone:'+9647500000000', whatsapp_group_name:'GC-1001 Ahmad', auth_user_id:'cust-user-1', is_active:true }]
+  fixtures.staff_activity_log = []
+  fixtures.__writes = []; fixtures.__rpc = []; fixtures.__uploads = []; fixtures.__removed = []
+  fixtures.__rpcResults = {
+    cargo_receive_line: (a) => [{ id:'new-line', load_id:a.p_load_id, directory_customer_id:a.p_customer_id, gc_code:a.p_gc_code, customer_label:a.p_label, item_type:a.p_item_type, boxes:a.p_boxes, pieces:a.p_pieces, rate_usd_per_kg:a.p_rate_usd_per_kg, amount_usd:0, weight_kg:null, dubai_photos:a.p_photos, erbil_photos:[], payment_status:'unpaid' }],
+    cargo_erbil_arrival: (a) => [{ ...fixtures.cargo_load_items.find(i => i.id === a.p_item_id), weight_kg:a.p_weight_kg, amount_usd:Math.round(a.p_weight_kg * 1.5 * 100) / 100, erbil_arrived_at:'2026-12-11T00:00:00Z' }],
+  }
+}
+const get = (role, q) => call(h, role, 'cargo-loads?' + q)
+const post = (role, body) => call(h, role, 'cargo-loads', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify(body) })
+const photo = (name='box.jpg', type='image/jpeg', size=10) => new File([new Uint8Array(size)], name, { type })
+const multipart = (role, fields, photos=[]) => {
+  const f = new FormData()
+  for (const [k, v] of Object.entries(fields)) f.append(k, String(v))
+  for (const p of photos) f.append('photos', p)
+  return call(h, role, 'cargo-loads', { method:'POST', body: f })
+}
+reset()
+
+// list and detail: money fields only for money roles
+for (const role of ['super_admin','admin','accountant','finance','operations','warehouse','warehouse_uae','warehouse_erbil','delivery','driver']) {
+  r = await get(role, 'view=loads'); ok(`cargo ${role} can list loads`, r.status===200 && r.body.loads.length===3, JSON.stringify(r).slice(0,300))
+  const money = ['super_admin','admin','accountant','finance'].includes(role)
+  ok(`cargo ${role} ${money ? 'sees' : 'does not see'} load amounts`, r.body.loads.every(l => ('amount_usd' in l) === money && ('fx_iqd_per_usd' in l) === money), JSON.stringify(r.body.loads[1]))
+}
+r = await get('finance', `view=load&id=${L2}`)
+ok('cargo load detail: profit is kg × carrier price against customer amounts', r.status===200 && r.body.summary.total.amount_usd===35 && r.body.summary.total.carrier_cost_usd===28.5 && r.body.summary.total.profit_usd===6.5 && r.body.summary.total.amount_iqd===58800, JSON.stringify(r.body.summary))
+ok('cargo load detail: a type without a load carrier price falls back to the price list', r.body.summary.types.find(t=>t.item_type==='IHERB')?.carrier_usd_per_kg===8, JSON.stringify(r.body.summary.types))
+r = await get('warehouse_erbil', `view=load&id=${L2}`)
+ok('cargo load detail for field staff has no prices, amounts or profit', r.status===200 && r.body.items.every(i => !('rate_usd_per_kg' in i) && !('amount_usd' in i)) && !('profit_usd' in r.body.summary.total) && !('amount_usd' in r.body.summary.total) && r.body.summary.types.every(t => !('amount_usd' in t)), JSON.stringify(r.body))
+r = await get('warehouse_uae', `view=item&id=${IT1}`)
+ok('cargo line: photos come back as signed URLs', r.status===200 && r.body.dubai_photos[0]?.startsWith('https://signed.test/warehouse-receipts/cargo/l2/a.jpg') && r.body.erbil_photos.length===1, JSON.stringify(r.body))
+ok('cargo line: WhatsApp text for field staff carries no price', !/\$|IQD/.test(r.body.whatsapp_text) && r.body.whatsapp_text.includes('GC-1001'), r.body.whatsapp_text)
+r = await get('accountant', `view=item&id=${IT1}`)
+ok('cargo line: WhatsApp text for money roles carries the amount in $ and IQD', r.body.whatsapp_text.includes('15$') && r.body.whatsapp_text.includes('25,200 IQD'), r.body.whatsapp_text)
+r = await get('warehouse_uae', 'view=rates'); ok('cargo price list for field staff is type names only', r.status===200 && r.body.types.length===2 && r.body.types.every(t => Object.keys(t).join()==='item_type') && !('customer_rates' in r.body), JSON.stringify(r.body))
+r = await get('accountant', 'view=rates'); ok('cargo price list for accountants has prices and customer prices', r.body.types[0].sell_usd_per_kg===1.5 && r.body.customer_rates[0]?.gc_code==='GC-1001', JSON.stringify(r.body))
+r = await get('warehouse_uae', 'view=customer&code=gc 1001'); ok('cargo customer lookup accepts a loosely typed GC code', r.status===200 && r.body.customer?.gc_code==='GC-1001' && r.body.customer.has_account===true && !('rates' in r.body.customer), JSON.stringify(r.body))
+r = await get('warehouse_uae', 'view=customer&code=1001'); ok('cargo customer lookup accepts the bare number', r.body.customer?.id===C1, JSON.stringify(r.body))
+
+// Dubai receipt
+reset()
+r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'gc-1001', item_type:'shine', boxes:2, pieces:12, received_on:'2026-12-11' }, [photo(), photo('b.png','image/png')])
+{ const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line')?.args
+  ok('cargo dubai receipt is accepted for Dubai staff', r.status===200, JSON.stringify(r))
+  ok('cargo dubai receipt sends the customer, the cleaned type and the customer price', a?.p_customer_id===C1 && a.p_gc_code==='GC-1001' && a.p_item_type==='SHEIN' && a.p_boxes===2 && a.p_pieces===12 && a.p_rate_usd_per_kg===1.25 && a.p_received_on==='2026-12-11', JSON.stringify(a))
+  ok('cargo dubai photos are stored privately under the load', a?.p_photos?.length===2 && fixtures.__uploads.every(u => u.bucket==='warehouse-receipts' && u.path.startsWith(`cargo/${L1}/dubai/2026-12-11/`)), JSON.stringify(fixtures.__uploads))
+  const n = fixtures.__writes.find(w => w.table==='customer_notifications')?.v
+  ok('cargo dubai receipt notifies the customer in the portal', n?.customer_user_id==='cust-user-1' && n.kind==='cargo_dubai_received' && n.action_url==='/#cargo' && n.body.includes('بار \u206654\u2069'), JSON.stringify(n))
+  ok('cargo dubai receipt returns WhatsApp text and no price for field staff', /GC-1001/.test(r.body.whatsapp_text) && /کارتۆن: 2/.test(r.body.whatsapp_text) && !('rate_usd_per_kg' in r.body.item), JSON.stringify(r.body))
+  ok('cargo dubai receipt is written to the staff activity log', fixtures.__writes.some(w => w.table==='staff_activity_log' && w.v.action==='cargo.dubai_received'), JSON.stringify(fixtures.__writes)) }
+reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, customer_label:'HIPER CO', item_type:'iherb', boxes:1 })
+{ const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line')?.args
+  ok('cargo walk-in sender without GC code uses the price list', r.status===200 && a?.p_customer_id===null && a.p_gc_code===null && a.p_label==='HIPER CO' && a.p_rate_usd_per_kg===10, JSON.stringify([r, a])) }
+for (const [who, want] of [['ops-dubai',200],['super_admin',200],['warehouse_erbil',403],['wh-erbil',403],['delivery',403],['driver',403],['finance',403],['accountant',403]]) {
+  reset(); r = await multipart(who, { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 })
+  ok(`cargo dubai receipt by ${who} -> ${want}`, r.status===want, JSON.stringify(r))
+}
+reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L2, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }, [photo()])
+ok('cargo receipt into a load that left Dubai is refused (409) before any upload', r.status===409 && !fixtures.__uploads.length, JSON.stringify(r))
+reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-9999', item_type:'SHEIN', boxes:1 }, [photo()])
+ok('cargo receipt for an unknown GC code is refused (404) before any upload', r.status===404 && !fixtures.__uploads.length, JSON.stringify(r))
+reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }, [photo('x.gif','image/gif')])
+ok('cargo receipt with a non-image file is refused', r.status===400 && !fixtures.__uploads.length, JSON.stringify(r))
+reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }, Array.from({ length:9 }, () => photo()))
+ok('cargo receipt with more than 8 photos is refused', r.status===400 && !fixtures.__uploads.length, JSON.stringify(r))
+reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:0, pieces:0 })
+ok('cargo receipt without boxes or pieces is refused', r.status===400, JSON.stringify(r))
+reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'<script>', boxes:1 })
+ok('cargo receipt with an invalid goods type is refused', r.status===400, JSON.stringify(r))
+reset(); fixtures.__rpcError = 'cargo_load_not_receiving'
+r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }, [photo()])
+ok('cargo receipt refused by the database removes the uploaded photos', r.status===409 && fixtures.__removed.length===1 && fixtures.__removed[0]===fixtures.__uploads[0].path, JSON.stringify([r, fixtures.__removed]))
+delete fixtures.__rpcError
+reset(); fixtures.__uploadError = 'storage down'
+r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }, [photo()])
+ok('cargo receipt whose photo upload fails records nothing', r.status===502 && !fixtures.__rpc.some(x => x.name==='cargo_receive_line') && !/storage down/.test(JSON.stringify(r.body)), JSON.stringify(r))
+delete fixtures.__uploadError
+
+// Erbil arrival
+reset(); r = await multipart('warehouse_uae', { action:'erbil_arrive', item_id:IT1, weight_kg:12 }, [photo()])
+ok('cargo erbil arrival by Dubai staff is refused', r.status===403 && !fixtures.__uploads.length, JSON.stringify(r))
+reset(); r = await multipart('warehouse_erbil', { action:'erbil_arrive', item_id:IT1, weight_kg:'12,5' }, [photo()])
+{ const a = fixtures.__rpc.find(x => x.name==='cargo_erbil_arrival')?.args
+  const n = fixtures.__writes.find(w => w.table==='customer_notifications')?.v
+  ok('cargo erbil arrival records the weight (comma decimal accepted) and photos', r.status===200 && a?.p_weight_kg===12.5 && a.p_photos.length===1 && fixtures.__uploads[0].path.startsWith(`cargo/${L2}/erbil/`), JSON.stringify([r, a]))
+  ok('cargo erbil arrival notifies the customer once per line with kg and amount', n?.event_key===`cargo:${IT1}:erbil` && n.kind==='cargo_erbil_arrived' && /12\.5 kg/.test(n.body) && /IQD/.test(n.body), JSON.stringify(n))
+  ok('cargo erbil arrival WhatsApp text for Erbil staff carries no price', !/\$|IQD/.test(r.body.whatsapp_text) && /12\.5 kg/.test(r.body.whatsapp_text), r.body.whatsapp_text) }
+reset(); fixtures.cargo_load_items[1].weight_kg = null; r = await multipart('warehouse_erbil', { action:'erbil_arrive', item_id:IT2 })
+ok('cargo erbil arrival needs a weight or a photo', r.status===400 && !fixtures.__rpc.length, JSON.stringify(r))
+reset(); r = await multipart('warehouse_erbil', { action:'erbil_arrive', item_id:IT2 })
+ok('cargo erbil arrival of an already weighed line may add nothing but a confirmation', r.status===200, JSON.stringify(r))
+
+// line edits: field-level permissions
+for (const [who, body, want] of [
+  ['warehouse_erbil', { rate_usd_per_kg:2 }, 403], ['accountant', { rate_usd_per_kg:2 }, 200], ['finance', { rate_usd_per_kg:2 }, 403],
+  ['warehouse_uae', { weight_kg:11 }, 403], ['warehouse_erbil', { weight_kg:11 }, 200],
+  ['finance', { payment_status:'paid' }, 200], ['driver', { payment_status:'paid' }, 403], ['finance', { payment_status:'free' }, 400],
+  ['driver', { delivered:true, delivery_driver:'REBIN KIA' }, 200], ['warehouse_uae', { delivered:true }, 403],
+  ['warehouse_uae', { boxes:4 }, 200], ['delivery', { boxes:4 }, 403], ['warehouse_uae', { boxes:-1 }, 400],
+]) { reset(); r = await post(who, { action:'update_item', data:{ id:IT1, ...body } }); ok(`cargo line edit ${JSON.stringify(body)} by ${who} -> ${want}`, r.status===want, JSON.stringify(r)) }
+reset(); r = await post('accountant', { action:'update_item', data:{ id:IT1, rate_usd_per_kg:2 } })
+ok('cargo line edit returns the money fields to accountants', r.body.item?.rate_usd_per_kg===2, JSON.stringify(r.body))
+reset(); fixtures.cargo_loads[1].status = 'closed'; r = await post('accountant', { action:'update_item', data:{ id:IT1, weight_kg:9 } })
+ok('cargo lines of a closed load cannot change weight', r.status===409, JSON.stringify(r))
+reset(); fixtures.cargo_loads[1].status = 'closed'; r = await post('finance', { action:'update_item', data:{ id:IT1, payment_status:'paid' } })
+ok('cargo payment can still be recorded on a closed load', r.status===200, JSON.stringify(r))
+reset(); r = await post('driver', { action:'mark_delivered', data:{ item_ids:[IT1, IT2], delivery_driver:'HIPER' } })
+ok('cargo delivery of goods not yet in Erbil is refused', r.status===409, JSON.stringify(r))
+reset(); r = await post('driver', { action:'mark_delivered', data:{ item_ids:[IT1], delivery_driver:'HIPER' } })
+ok('cargo delivery marks the line and notifies the customer', r.status===200 && r.body.delivered===1 && fixtures.__writes.some(w => w.table==='customer_notifications' && w.v.event_key===`cargo:${IT1}:delivered`), JSON.stringify([r, fixtures.__writes]))
+reset(); r = await post('warehouse_uae', { action:'delete_item', data:{ id:IT1 } })
+ok('cargo lines of an arrived load cannot be removed by Dubai staff', r.status===403, JSON.stringify(r))
+reset(); r = await post('admin', { action:'delete_item', data:{ id:IT1 } })
+ok('cargo line removal by a manager also removes its photos', r.status===200 && fixtures.__removed.length===2 && fixtures.__writes.some(w => w.table==='cargo_load_items' && w.op==='delete'), JSON.stringify([r, fixtures.__removed]))
+
+// loads
+reset(); r = await post('warehouse_uae', { action:'create_load', data:{} })
+{ const w = fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v
+  ok('cargo new load gets the next number and the carrier prices of the price list', r.status===200 && w?.load_code==='55' && w.carrier_rates.SHEIN===1.25 && w.carrier_rates.IHERB===8 && w.fx_iqd_per_usd===1680, JSON.stringify([r, w])) }
+reset(); r = await post('warehouse_uae', { action:'create_load', data:{ fx_iqd_per_usd:1500 } })
+ok('cargo exchange rate on a new load can only be set by price managers', fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v.fx_iqd_per_usd===1680, JSON.stringify(fixtures.__writes))
+for (const [who, want] of [['driver',403],['warehouse_erbil',403],['finance',403],['accountant',200],['ops-dubai',200]]) { reset(); r = await post(who, { action:'create_load', data:{ load_code:'60' } }); ok(`cargo open load by ${who} -> ${want}`, r.status===want, JSON.stringify(r)) }
+reset(); r = await post('warehouse_uae', { action:'create_load', data:{ load_code:'-x' } }); ok('cargo load number is validated', r.status===400, JSON.stringify(r))
+for (const [who, id, to, want] of [
+  ['warehouse_uae', L1, 'shipped', 200], ['warehouse_erbil', L1, 'shipped', 403], ['warehouse_uae', L1, 'closed', 409],
+  ['warehouse_uae', L2, 'closed', 403], ['accountant', L2, 'closed', 200], ['warehouse_erbil', L2, 'shipped', 403],
+  ['admin', L3, 'arrived', 200], ['warehouse_uae', L3, 'arrived', 403],
+]) { reset(); if (id===L1 && to==='shipped' && who==='warehouse_erbil') fixtures.cargo_loads[0].status='receiving'; r = await post(who, { action:'set_load_status', data:{ id, status:to } }); ok(`cargo load ${to} by ${who} -> ${want}`, r.status===want, JSON.stringify(r)) }
+reset(); r = await post('accountant', { action:'set_load_status', data:{ id:L2, status:'closed' } })
+ok('cargo closing a load stamps closed_at', fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='update')?.v.closed_at, JSON.stringify(fixtures.__writes))
+reset(); r = await post('warehouse_uae', { action:'update_load', data:{ id:L1, fx_iqd_per_usd:1500 } }); ok('cargo exchange rate change by Dubai staff is refused', r.status===403, JSON.stringify(r))
+reset(); r = await post('accountant', { action:'update_load', data:{ id:L1, fx_iqd_per_usd:1500, carrier_rates:{ shine:'1.3' } } })
+ok('cargo carrier prices are saved under the cleaned type', r.status===200 && fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='update')?.v.carrier_rates.SHEIN===1.3, JSON.stringify(fixtures.__writes))
+
+// prices
+for (const [who, want] of [['operations',403],['finance',403],['warehouse_uae',403],['accountant',200],['super_admin',200]]) { reset(); r = await post(who, { action:'save_rate', data:{ item_type:'C.O.S', sell_usd_per_kg:4, carrier_usd_per_kg:3 } }); ok(`cargo price list save by ${who} -> ${want}`, r.status===want, JSON.stringify(r)) }
+reset(); r = await post('accountant', { action:'save_customer_rate', data:{ gc_code:'GC-1001', item_type:'SHEIN', sell_usd_per_kg:1.2 } })
+ok('cargo customer price is saved for the customer', r.status===200 && fixtures.__writes.some(w => w.table==='cargo_customer_rates' && w.op==='upsert' && w.v.directory_customer_id===C1 && w.v.sell_usd_per_kg===1.2), JSON.stringify(fixtures.__writes))
+reset(); r = await post('accountant', { action:'save_customer_rate', data:{ gc_code:'GC-1001', item_type:'SHEIN', sell_usd_per_kg:'' } })
+ok('cargo empty customer price removes it', r.status===200 && fixtures.__writes.some(w => w.table==='cargo_customer_rates' && w.op==='delete'), JSON.stringify(fixtures.__writes))
+reset(); fixtures.cargo_load_items[1].rate_usd_per_kg = null; r = await post('accountant', { action:'apply_rates', data:{ id:L2 } })
+ok('cargo apply prices fills only lines without a price', r.status===200 && r.body.updated===1, JSON.stringify(r))
+
+// auth and errors
+r = await get('nobody', 'view=loads'); ok('cargo unknown user -> 403', r.status===403)
+globalThis.__token=''; { const res = await h(new Request('https://x.test/cargo-loads',{ headers:{} })); ok('cargo no auth -> 401', res.status===401) }
+reset(); fixtures.__dbError='cargo_loads'; r = await get('admin', `view=load&id=${L2}`); ok('cargo db error is masked', r.status===500 && r.body.error==='Internal server error' && !JSON.stringify(r.body).includes('secret_table'), JSON.stringify(r)); delete fixtures.__dbError
+r = await get('admin', 'view=load&id=not-a-uuid'); ok('cargo malformed id -> 400', r.status===400)
+r = await post('admin', { action:'nope' }); ok('cargo unknown action -> 400', r.status===400)
+{ const res = await h(new Request('https://x.test/cargo-loads',{ method:'OPTIONS', headers:{ origin:'https://evil.test' } })); ok('cargo CORS does not echo foreign origins', res.headers.get('access-control-allow-origin')==='https://globall-cloud.pages.dev') }
+delete fixtures.__rpcResults
+fixtures.customer_directory = savedDir
+}
+
+// ---- customer-self: the customer's own goods in Dubai → Erbil loads
+{
+  const warnings = []; const realWarn = console.warn; console.warn = (...args) => warnings.push(args.join(' '))
+  const src = fs.readFileSync(path.join(ROOT, 'supabase/functions/customer-self/index.ts'), 'utf8')
+  const js = ts.transpileModule(src, { compilerOptions:{ target:'ES2022', module:'ES2022' } }).outputText.replace(/from 'npm:@supabase\/supabase-js@2'/, `from '${STUB_URL}'`)
+  const file = path.join(OUT, 'customer-self-cargo.mjs'); fs.writeFileSync(file, js)
+  const { customerCargoLines } = await import(`${pathToFileURL(file).href}?${Date.now()}`)
+  const { createClient } = await import(STUB_URL)
+  const svc = createClient('http://x', 'service-key')
+  const shots = (stage, n) => Array.from({ length:n }, (_, i) => ({ path:`cargo/L1/${stage}/2026-12-01/p${i}.jpg`, at:'x' }))
+  fixtures.cargo_loads = [{ id:'L1', load_code:'54', status:'arrived', fx_iqd_per_usd:1500, shipped_at:'2026-12-02T00:00:00Z' }, { id:'L2', load_code:'55', status:'receiving', fx_iqd_per_usd:1680 }]
+  fixtures.cargo_load_items = [
+    { id:'i1', load_id:'L1', directory_customer_id:'c1', gc_code:'GC-1005', item_type:'SHEIN', boxes:2, pieces:12, weight_kg:'14.20', rate_usd_per_kg:'1.50', amount_usd:'21.30', dubai_photos:shots('dubai', 10), erbil_photos:[...shots('erbil', 2), '../secret.jpg', { path:'/abs.jpg' }, { path:'receipts/other.jpg' }], erbil_arrived_at:'2026-12-09T00:00:00Z', payment_status:'partial', notes:'staff only note', delivery_driver:'Driver X', created_at:'2026-12-01' },
+    { id:'i2', load_id:'L2', directory_customer_id:'c1', gc_code:'GC-1005', item_type:'IHERB', boxes:1, pieces:3, weight_kg:null, rate_usd_per_kg:'10', amount_usd:'0', dubai_photos:[], erbil_photos:[], created_at:'2026-12-05' },
+    { id:'i3', load_id:'L1', directory_customer_id:'c2', gc_code:'GC-2000', item_type:'SHEIN', boxes:9, pieces:9, weight_kg:'5', rate_usd_per_kg:'1.5', created_at:'2026-12-01' },
+    { id:'i4', load_id:'L1', directory_customer_id:'c1', item_type:'C.O.S', boxes:1, pieces:0, weight_kg:'2', rate_usd_per_kg:null, delivered_at:'2026-12-10T00:00:00Z', created_at:'2026-12-01' },
+    { id:'i5', load_id:'L-gone', directory_customer_id:'c1', item_type:'SHEIN', boxes:1, created_at:'2026-12-01' },
+  ]
+  fixtures.__eqs = []; fixtures.__signed = []
+  let lines = await customerCargoLines(svc, 'c1')
+  ok('cargo lines are read by the customer directory id', fixtures.__eqs.some(e => e.table === 'cargo_load_items' && e.col === 'directory_customer_id' && e.val === 'c1'))
+  ok('only the customer\'s own lines are returned', lines.map(l => l.id).join() === 'i1,i2,i4', JSON.stringify(lines.map(l => l.id)))
+  const l1 = lines.find(l => l.id === 'i1'), l2 = lines.find(l => l.id === 'i2'), l4 = lines.find(l => l.id === 'i4')
+  ok('a weighed, priced line shows $ and IQD at the load rate', l1.amount_usd === 21.3 && l1.amount_iqd === 31950 && l1.rate_usd_per_kg === 1.5 && l1.weight_kg === 14.2 && l1.fx_iqd_per_usd === 1500, JSON.stringify(l1))
+  ok('a line with no weight shows no price yet', l2.amount_usd === null && l2.amount_iqd === null && l2.rate_usd_per_kg === null && l2.weight_kg === null)
+  ok('a line with no rate shows no price', l4.amount_usd === null && l4.rate_usd_per_kg === null && l4.weight_kg === 2)
+  ok('stage follows the goods: Erbil, Dubai, delivered', l1.stage === 'erbil' && l2.stage === 'dubai' && l4.stage === 'delivered')
+  ok('load code and status come with each line', l1.load_code === '54' && l1.load_status === 'arrived' && l2.load_code === '55')
+  ok('staff notes, driver and carrier data never reach the customer', lines.every(l => !('notes' in l) && !('delivery_driver' in l) && !('carrier_rates' in l) && !('directory_customer_id' in l)) && !JSON.stringify(lines).includes('staff only'))
+  ok('photos are signed, newest first, at most 8 per stage', l1.dubai_photos.length === 8 && l1.dubai_photos[0].endsWith('/p9.jpg') && l1.dubai_photos.every(u => u.startsWith('https://signed.test/warehouse-receipts/cargo/')) && l1.dubai_photo_count === 10, JSON.stringify(l1.dubai_photos))
+  ok('only cargo/ paths are signed; traversal and foreign paths are dropped', l1.erbil_photos.length === 2 && l1.erbil_photo_count === 2 && fixtures.__signed.every(p => p.startsWith('cargo/') && !p.includes('..')), JSON.stringify(fixtures.__signed))
+  fixtures.cargo_load_items = Array.from({ length:60 }, (_, i) => ({ id:'b' + i, load_id:'L1', directory_customer_id:'c1', item_type:'SHEIN', boxes:1, dubai_photos:shots('dubai', 8), erbil_photos:shots('erbil', 8), created_at:'2026-12-01' }))
+  fixtures.__signed = []
+  lines = await customerCargoLines(svc, 'c1')
+  ok('photo signing stays within one budget even with many lines', fixtures.__signed.length === 320 && lines.length === 60 && lines.at(-1).dubai_photos.length === 0 && lines.at(-1).dubai_photo_count === 8, String(fixtures.__signed.length))
+  fixtures.cargo_load_items = [{ id:'s1', load_id:'L1', directory_customer_id:'c1', item_type:'SHEIN', boxes:1, weight_kg:'1', rate_usd_per_kg:'2', dubai_photos:shots('dubai', 2), erbil_photos:[], created_at:'x' }]
+  fixtures.__signError = 'storage down'
+  lines = await customerCargoLines(svc, 'c1')
+  ok('a signing failure keeps the lines, without photos', lines.length === 1 && lines[0].dubai_photos.length === 0 && lines[0].dubai_photo_count === 2 && lines[0].amount_usd === 2)
+  delete fixtures.__signError
+  fixtures.__dbError = 'cargo_load_items'
+  lines = await customerCargoLines(svc, 'c1')
+  ok('a cargo table failure returns an empty list instead of breaking the portal', Array.isArray(lines) && lines.length === 0)
+  delete fixtures.__dbError
+  fixtures.cargo_load_items = []
+  ok('a customer with no lines gets an empty list', (await customerCargoLines(svc, 'c1')).length === 0)
+  const selfSrc = src
+  ok('customer-self returns cargo_lines in the portal payload', /cargo_lines:cargoLines/.test(selfSrc) && /customerCargoLines\(service,String\(customer\.id\)\)/.test(selfSrc))
+  console.warn = realWarn
+  ok('cargo failures are logged by message, not as [object Object]', warnings.length === 2 && warnings.every(w => !w.includes('[object Object]')) && warnings.some(w => w.includes('storage down')), JSON.stringify(warnings))
+}
+
 // ---- retired stubs
 for (const n of ['rapid-responder','staff-v5-data']) { h = await load(n); const res = await h(new Request('https://x.test/f',{headers:{Authorization:'Bearer x'}})); const b = await res.json(); ok(`${n} returns 410`, res.status===410 && b.code==='endpoint_retired') }
 fs.rmSync(OUT, { recursive: true, force: true })

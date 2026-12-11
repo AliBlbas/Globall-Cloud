@@ -41,6 +41,7 @@ export const customerPayload = () => ({
   customer_transactions: [],
   ledger: [],
   notifications: [
+    { id: 'n0', title: 'کاڵاکانت گەیشتنە هەولێر', body: 'بار \u206653\u2069 · جۆر: \u2066SHEIN\u2069 · کێش: \u206614.2 kg\u2069', action_url: '/#cargo', event_key: 'cargo:cl2:erbil', created_at: day(0), read_at: null, kind: 'cargo_erbil_arrived' },
     { id: 'n1', title: 'بارەکەت گەیشتە دوبەی', body: 'GC-2026-4F7A21C9 ئێستا لە Dubai hub ـە.', created_at: day(-1), read_at: null, kind: 'shipment' },
     { id: 'n2', title: 'فاکتوری نوێ', body: 'INV-2026-0157 دەرچوو.', created_at: day(-2), read_at: null, kind: 'invoice' },
     { id: 'n3', title: 'بارەکەت گەیشت', body: 'GC-2026-1C88E0A4 گەیاندرا.', created_at: day(-12), read_at: day(-11), kind: 'shipment' },
@@ -55,8 +56,56 @@ export const customerPayload = () => ({
     { id: 'e2', shipment_id: shipments[0].id, status_key: 'arrived_hub', title: 'گەیشتە دوبەی', location_label: 'Dubai hub', occurred_at: day(-1) },
   ],
   packages: [],
+  // Goods in the Dubai → Erbil loads, shaped like customer-self's cargo_lines.
+  cargo_lines: [
+    { id: 'cl1', load_id: 'L54', load_code: '54', load_status: 'receiving', stage: 'dubai', gc_code: 'GC-1005', item_type: 'SHEIN', boxes: 2, pieces: 12, dubai_weight_kg: null, weight_kg: null, rate_usd_per_kg: null, amount_usd: null, amount_iqd: null, fx_iqd_per_usd: null, payment_status: 'unpaid', dubai_received_dates: ['2026-12-10'], shipped_at: null, erbil_arrived_at: null, delivered_at: null, dubai_photos: [SIGNED_PHOTO, SIGNED_PHOTO], erbil_photos: [], dubai_photo_count: 2, erbil_photo_count: 0, created_at: day(0) },
+    { id: 'cl2', load_id: 'L53', load_code: '53', load_status: 'arrived', stage: 'erbil', gc_code: 'GC-1005', item_type: 'SHEIN', boxes: 4, pieces: 31, dubai_weight_kg: 13.9, weight_kg: 14.2, rate_usd_per_kg: 1.5, amount_usd: 21.3, amount_iqd: 35784, fx_iqd_per_usd: 1680, payment_status: 'unpaid', dubai_received_dates: ['2026-12-02', '2026-12-04'], shipped_at: '2026-12-05T06:00:00Z', erbil_arrived_at: '2026-12-09T08:00:00Z', delivered_at: null, dubai_photos: [SIGNED_PHOTO, SIGNED_PHOTO, SIGNED_PHOTO], erbil_photos: [SIGNED_PHOTO, SIGNED_PHOTO], dubai_photo_count: 11, erbil_photo_count: 2, created_at: day(-8) },
+    { id: 'cl3', load_id: 'L53', load_code: '53', load_status: 'arrived', stage: 'delivered', gc_code: 'GC-1005', item_type: 'IHERB', boxes: 1, pieces: 6, dubai_weight_kg: null, weight_kg: 2.1, rate_usd_per_kg: 10, amount_usd: 21, amount_iqd: 35280, fx_iqd_per_usd: 1680, payment_status: 'paid', dubai_received_dates: ['2026-12-03'], shipped_at: '2026-12-05T06:00:00Z', erbil_arrived_at: '2026-12-09T08:00:00Z', delivered_at: '2026-12-10T12:00:00Z', dubai_photos: [SIGNED_PHOTO], erbil_photos: [SIGNED_PHOTO], dubai_photo_count: 1, erbil_photo_count: 1, created_at: day(-8) },
+  ],
   warehouse_addresses: [{ id: 'w1', name: 'Yiwu Warehouse', country: 'China', address: 'Yiwu, Zhejiang', phone: '+86 000 0000' }],
 });
+
+// Loads (باری وشکانی) sample data for the Staff Console. Names and codes are invented.
+const CARGO_L1 = '7a1f0000-0000-4000-8000-000000000054', CARGO_L0 = '7a1f0000-0000-4000-8000-000000000053';
+const cargoLines = () => [
+  ['GC-1005', 'شیلان ئەحمەد', 'SHEIN', 4, 31, 14.2, 1.5, true], ['GC-1012', 'ڕێبین عومەر', 'SHEIN', 2, 12, 6.8, 1.25, true],
+  ['GC-1012', 'ڕێبین عومەر', 'IHERB', 1, 6, 2.1, 10, true], ['GC-1031', 'دلنیا کەریم', 'E.L.C', 3, 9, 8.4, 3.75, false],
+  ['GC-1044', 'ئاراس حەسەن', 'C.O.S', 2, 5, null, 4, false], [null, 'HIPER CO', 'CAR PART', 6, 0, 41.5, 4, false],
+].map(([gc, name, type, boxes, pieces, kg, rate, delivered], i) => ({
+  id: `7a1f0000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`, load_id: CARGO_L0, directory_customer_id: gc ? `c0000000-0000-4000-8000-0000000010${i}` : null,
+  gc_code: gc, customer_label: name, item_type: type, boxes, pieces, dubai_weight_kg: null, weight_kg: kg, rate_usd_per_kg: rate,
+  amount_usd: kg == null ? 0 : Math.round(kg * rate * 100) / 100, dubai_received_dates: ['2026-12-02', ...(i % 2 ? ['2026-12-04'] : [])],
+  dubai_photo_count: 3, erbil_photo_count: kg == null ? 0 : 2, erbil_arrived_at: kg == null ? null : '2026-12-09T08:00:00Z',
+  delivery_driver: delivered ? 'REBIN KIA' : null, delivered_at: delivered ? '2026-12-10T12:00:00Z' : null, payment_status: delivered ? 'paid' : 'unpaid', notes: null,
+}));
+const cargoCan = { role: 'super_admin', money: true, rates: true, dubai: true, erbil: true, deliver: true, manage: true };
+const cargoLoad = (id, code, status, extra = {}) => ({ id, load_code: code, status, carrier_name: 'DARGUL', notes: null, opened_at: '2026-12-01T06:00:00Z', shipped_at: status === 'receiving' ? null : '2026-12-05T06:00:00Z', arrived_at: status === 'arrived' ? '2026-12-09T06:00:00Z' : null, closed_at: null, fx_iqd_per_usd: 1680, carrier_rates: { SHEIN: 1.25, 'E.L.C': 3, 'C.O.S': 3, IHERB: 8, 'CAR PART': 3 }, ...extra });
+// The portal only renders https photo links, like the signed URLs customer-self returns.
+const SIGNED_PHOTO = `${PROJECT_URL}/storage/v1/object/sign/warehouse-receipts/cargo/sample.svg?token=mock`;
+const PIXEL = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#c9b38f"/><rect x="40" y="70" width="220" height="160" fill="#a7845a" stroke="#6d5233" stroke-width="6"/><path d="M40 120h220" stroke="#6d5233" stroke-width="5"/><text x="150" y="190" font-size="28" text-anchor="middle" fill="#3b2b17" font-family="monospace">GC-1005</text></svg>');
+export function cargoLoadsMock(url, request) {
+  const view = url.searchParams.get('view');
+  const items = cargoLines();
+  if (request.method() === 'POST') {
+    const type = request.headers()['content-type'] || '';
+    if (type.startsWith('multipart/')) return { ok: true, item: { ...items[0], load_id: CARGO_L1, boxes: 2, pieces: 12 }, load: cargoLoad(CARGO_L1, '54', 'receiving'), customer: { id: items[0].directory_customer_id, gc_code: 'GC-1005', name: 'شیلان ئەحمەد', whatsapp_phone: '+9647500000000', whatsapp_group_name: 'GC-1005 شیلان', has_account: true }, notification: { linked: true, queued: true }, whatsapp_text: 'Globall Cloud | GC-1005 · شیلان ئەحمەد\n✅ کاڵاکانت لە دوبەی وەرگیران · بار \u206654\u2069\nجۆر: \u2066SHEIN\u2069\nکارتۆن: 2 · دانە: 12\n2 وێنە' };
+    return { ok: true, load: cargoLoad(CARGO_L1, '54', 'receiving'), item: items[0], updated: 0, delivered: 0 };
+  }
+  if (view === 'rates') return { ok: true, can: cargoCan, types: [['SHEIN', 1.5, 1.25], ['E.L.C', 3.75, 3], ['C.O.S', 4, 3], ['IHERB', 10, 8], ['CAR PART', 4, 3], ['CAR PART GAWRA', 4, 3.5]].map(([t, s, c], i) => ({ item_type: t, sell_usd_per_kg: s, carrier_usd_per_kg: c, sort_order: i, is_active: true })), customer_rates: [{ directory_customer_id: items[1].directory_customer_id, gc_code: 'GC-1012', name: 'ڕێبین عومەر', item_type: 'SHEIN', sell_usd_per_kg: 1.25 }] };
+  if (view === 'customer') return { ok: true, customer: { id: items[0].directory_customer_id, gc_code: 'GC-1005', name: 'شیلان ئەحمەد', whatsapp_phone: '+9647500000000', whatsapp_group_name: 'GC-1005 شیلان', has_account: true, is_active: true } };
+  if (view === 'item') return { ok: true, can: cargoCan, load: cargoLoad(CARGO_L0, '53', 'arrived'), item: items[0], customer: { id: items[0].directory_customer_id, gc_code: 'GC-1005', name: 'شیلان ئەحمەد', whatsapp_phone: '+9647500000000', whatsapp_group_name: 'GC-1005 شیلان', has_account: true }, dubai_photos: [PIXEL, PIXEL, PIXEL], erbil_photos: [PIXEL, PIXEL], whatsapp_text: 'Globall Cloud | GC-1005 · شیلان ئەحمەد\n📦 کاڵاکانت گەیشتنە هەولێر · بار \u206653\u2069\nجۆر: \u2066SHEIN\u2069 · کارتۆن: 4\nکێش: \u206614.2 kg\u2069\nنرخ: \u206614.2 kg × 1.5$ = 21.3$\u2069\nبە دینار: \u206635,784 IQD\u2069' };
+  if (view === 'load') {
+    const kg = items.reduce((s, i) => s + (i.weight_kg || 0), 0), amount = items.reduce((s, i) => s + i.amount_usd, 0);
+    const types = ['SHEIN', 'CAR PART', 'E.L.C', 'IHERB', 'C.O.S'].map((t) => { const rows = items.filter((i) => i.item_type === t); const w = rows.reduce((s, i) => s + (i.weight_kg || 0), 0); const a = rows.reduce((s, i) => s + i.amount_usd, 0); const c = cargoLoad(CARGO_L0, '53', 'arrived').carrier_rates[t]; return { item_type: t, lines: rows.length, boxes: rows.reduce((s, i) => s + i.boxes, 0), pieces: rows.reduce((s, i) => s + i.pieces, 0), weight_kg: Math.round(w * 100) / 100, amount_usd: Math.round(a * 100) / 100, unweighed: rows.filter((i) => i.weight_kg == null).length, unpriced: 0, carrier_usd_per_kg: c, carrier_cost_usd: Math.round(w * c * 100) / 100, profit_usd: Math.round((a - w * c) * 100) / 100 }; });
+    const carrier = types.reduce((s, t) => s + t.carrier_cost_usd, 0);
+    return { ok: true, can: cargoCan, load: { ...cargoLoad(CARGO_L0, '53', 'arrived'), lines: items.length, customers: 5, boxes: 18, pieces: 63, weight_kg: kg, amount_usd: amount }, items, summary: { types, total: { lines: items.length, customers: 5, boxes: 18, pieces: 63, weight_kg: Math.round(kg * 100) / 100, unweighed: 1, amount_usd: Math.round(amount * 100) / 100, amount_iqd: Math.round(amount * 1680), carrier_cost_usd: Math.round(carrier * 100) / 100, profit_usd: Math.round((amount - carrier) * 100) / 100, profit_iqd: Math.round((amount - carrier) * 1680), unpriced: 0, missing_carrier_rates: 0, paid_usd: 0, fx_iqd_per_usd: 1680 } } };
+  }
+  return { ok: true, can: cargoCan, loads: [
+    { ...cargoLoad(CARGO_L1, '54', 'receiving'), lines: 23, customers: 17, boxes: 61, pieces: 402, weight_kg: 0, amount_usd: 0, arrived_lines: 0, delivered_lines: 0, paid_lines: 0 },
+    { ...cargoLoad(CARGO_L0, '53', 'arrived'), lines: 6, customers: 5, boxes: 18, pieces: 63, weight_kg: 73, amount_usd: 247.3, arrived_lines: 5, delivered_lines: 3, paid_lines: 3 },
+    { ...cargoLoad('7a1f0000-0000-4000-8000-000000000052', '48-52', 'closed'), lines: 88, customers: 61, boxes: 240, pieces: 1810, weight_kg: 912.4, amount_usd: 2211.6, arrived_lines: 88, delivered_lines: 88, paid_lines: 85 },
+  ] };
+}
 
 export const staffProfile = () => ({ id: USER_ID, role: 'super_admin', is_active: true, full_name: 'ئارام کەریم', email: 'ops@example.com', branch: 'all' });
 
@@ -74,11 +123,13 @@ export async function installMocks(page, { role = 'anon', overrides = {} } = {})
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
     const key = url.pathname.replace(/^\/functions\/v1\//, 'fn:').replace(/^\/rest\/v1\//, 'rest:');
     if (overrides[key]) return json(route, typeof overrides[key] === 'function' ? overrides[key](url, request) : overrides[key]);
+    if (url.pathname.startsWith('/storage/v1/object/sign/')) return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: decodeURIComponent(PIXEL.slice(PIXEL.indexOf(',') + 1)) });
     if (url.pathname === '/auth/v1/user') return role === 'anon' ? json(route, { message: 'invalid' }, 401) : json(route, userFor(role));
     if (url.pathname === '/auth/v1/token') return json(route, sessionFor(role === 'anon' ? 'customer' : role));
     if (url.pathname.startsWith('/auth/v1/logout')) return route.fulfill({ status: 204 });
     if (key === 'fn:customer-self') return role === 'customer' ? json(route, customerPayload()) : json(route, { error: 'Unauthorized' }, 401);
     if (key === 'fn:customer-gc-login') return json(route, { session: sessionFor('customer') });
+    if (key === 'fn:cargo-loads') return role === 'staff' ? json(route, cargoLoadsMock(url, request)) : json(route, { error: 'Unauthorized' }, 401);
     if (key === 'fn:staff-auth-verify') return role === 'staff' ? json(route, { authorized: true, staff: staffProfile() }) : json(route, { error: 'Forbidden' }, 403);
     if (key === 'fn:staff-data-health') return role === 'staff'
       ? json(route, {

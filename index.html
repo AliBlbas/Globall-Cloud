@@ -20,9 +20,9 @@
   <link rel="apple-touch-icon" href="/logo-icon-original.png">
   <link rel="manifest" href="/manifest.json">
   <link rel="preload" href="/vendor/fonts/vazirmatn-variable-33.0.3.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app/portal.css?v=20261210-1">
+  <link rel="stylesheet" href="/app/portal.css?v=20261211-cargo-1">
   <script src="/vendor/supabase-2.120.0.js" defer></script>
-  <script src="/app/portal.js?v=20261211-text-isolation-2" defer></script>
+  <script src="/app/portal.js?v=20261211-cargo-1" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -158,6 +158,7 @@
       <nav class="side-nav">
         <a href="#overview" data-nav="overview"><svg><use href="#i-home"/></svg><span>سەرەکی</span></a>
         <a href="#shipments" data-nav="shipments"><svg><use href="#i-box"/></svg><span>بارەکانم</span><em data-count="shipments"></em></a>
+        <a href="#cargo" data-nav="cargo"><svg><use href="#i-truck"/></svg><span>کاڵاکانم لە بار</span><em data-count="cargo"></em></a>
         <a href="#warehouse" data-nav="warehouse"><svg><use href="#i-warehouse"/></svg><span>کۆگا و پسوولە</span></a>
         <a href="#requests" data-nav="requests"><svg><use href="#i-plus"/></svg><span>داواکاری و نرخ</span></a>
         <a href="#finance" data-nav="finance"><svg><use href="#i-wallet"/></svg><span>دارایی</span></a>
@@ -223,7 +224,7 @@
           </div>
           <div class="quick-actions">
             <a class="quick" href="#requests"><svg><use href="#i-plus"/></svg><span><strong>داواکاری باری نوێ</strong><small>نرخ وەربگرە یان بار تۆمار بکە</small></span></a>
-            <a class="quick" href="#warehouse"><svg><use href="#i-camera"/></svg><span><strong>پسوولەکانی کۆگا</strong><small>وێنە و کارتۆنەکان ببینە</small></span></a>
+            <a class="quick" href="#cargo"><svg><use href="#i-camera"/></svg><span><strong>کاڵاکانم لە بار</strong><small>وێنەی دوبەی و هەولێر، کێش و نرخ</small></span></a>
             <a class="quick" href="#messages"><svg><use href="#i-chat"/></svg><span><strong>پەیوەندی بە ستاف</strong><small>پەیامی ڕاستەوخۆ بنێرە</small></span></a>
           </div>
         </section>
@@ -240,6 +241,22 @@
             </div>
           </div>
           <div id="shipmentList" class="shipment-list"></div>
+        </section>
+
+        <!-- Goods in the Dubai → Erbil loads -->
+        <section class="view" data-view="cargo" hidden>
+          <div class="info-strip"><svg><use href="#i-camera"/></svg><p>هەر کاڵایەکت کە لە دوبەی وەردەگیرێت و دەگاتە هەولێر وێنەی دەگیرێت و لێرە دەبینرێت. نرخ دوای کێشانی کاڵاکان لە هەولێر دیاری دەکرێت.</p></div>
+          <div class="kpis" id="cargoKpis"></div>
+          <div class="toolbar">
+            <div class="chips" role="group" aria-label="پاڵاوتنی کاڵاکان">
+              <button type="button" class="chip is-active" data-cargo-filter="all">هەموو</button>
+              <button type="button" class="chip" data-cargo-filter="dubai">لە دوبەی</button>
+              <button type="button" class="chip" data-cargo-filter="shipped">لە ڕێگا</button>
+              <button type="button" class="chip" data-cargo-filter="erbil">لە هەولێر</button>
+              <button type="button" class="chip" data-cargo-filter="delivered">گەیەنرا</button>
+            </div>
+          </div>
+          <div id="cargoList" class="cargo-list"></div>
         </section>
 
         <!-- Warehouse -->

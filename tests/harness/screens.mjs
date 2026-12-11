@@ -19,6 +19,7 @@ const SHOTS = [
   { name: 'portal-overview', role: 'customer', url: '/#overview' },
   { name: 'portal-shipments', role: 'customer', url: '/#shipmentsSection' },
   { name: 'portal-shipment-drawer', role: 'customer', url: '/#shipments', action: async (page) => { await page.locator('section[data-view="shipments"] [data-shipment]').first().click(); await page.waitForTimeout(700); } },
+  { name: 'portal-cargo', role: 'customer', url: '/#cargo' },
   { name: 'portal-warehouse', role: 'customer', url: '/#warehouse' },
   { name: 'portal-requests', role: 'customer', url: '/#requests' },
   { name: 'portal-finance', role: 'customer', url: '/#finance' },
@@ -28,6 +29,12 @@ const SHOTS = [
   { name: 'portal-dark', role: 'customer', url: '/#overview', action: async (page) => { await page.locator('[data-theme-toggle]').first().click(); await page.waitForTimeout(400); } },
   { name: 'staff-login', role: 'anon', url: '/staff' },
   { name: 'staff-home', role: 'staff', url: '/staff' },
+  { name: 'staff-loads', role: 'staff', url: '/staff-os-v5.html?tab=loads' },
+  { name: 'staff-load-detail', role: 'staff', url: '/staff-os-v5.html?tab=loads', action: async (page) => { await page.locator('tr[data-load]').nth(1).click(); await page.waitForSelector('.gl-lines'); await page.waitForTimeout(300); } },
+  { name: 'staff-load-receive', role: 'staff', url: '/staff-os-v5.html?tab=loads', action: async (page) => { await page.locator('[data-receive]').first().click(); await page.locator('#glGc').fill('GC-1005'); await page.waitForSelector('.gl-customer b'); await page.waitForTimeout(200); } },
+  { name: 'staff-load-receipt-done', role: 'staff', url: '/staff-os-v5.html?tab=loads', action: async (page) => { await page.locator('[data-receive]').first().click(); await page.locator('#glGc').fill('GC-1005'); await page.locator('.gl-submit').click(); await page.waitForSelector('.gl-done'); await page.waitForTimeout(200); } },
+  { name: 'staff-load-item', role: 'staff', url: '/staff-os-v5.html?tab=loads', action: async (page) => { await page.locator('tr[data-load]').nth(1).click(); await page.waitForSelector('.gl-lines'); await page.locator('[data-open]').first().click(); await page.waitForSelector('.gl-gallery'); await page.waitForTimeout(300); } },
+  { name: 'staff-load-rates', role: 'staff', url: '/staff-os-v5.html?tab=loads', action: async (page) => { await page.locator('[data-rates]').click(); await page.waitForSelector('[data-save-type]'); await page.waitForTimeout(200); } },
   { name: 'not-found', role: 'anon', url: '/no-such-page' },
 ];
 
