@@ -156,7 +156,7 @@ const surfaceChecks = [
     '/gc-staff-preferences-20261003.js?v=4',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
-    '/gc-staff-invoice-system-20261116.js?v=8',
+    '/gc-staff-invoice-system-20261116.js?v=9',
     '/gc-staff-tracking-intake.js?v=20261127-3',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],

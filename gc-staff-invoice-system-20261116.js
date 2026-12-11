@@ -489,9 +489,14 @@
             paymentWarning = error.message || 'پارەدان تۆمار نەکرا.';
           }
         }
-        message.textContent = paymentWarning
-          ? `فاتورە پاشەکەوت کرا؛ بەڵام پارەدان تۆمار نەکرا: ${paymentWarning}`
-          : (detailsWarning || 'فاتورە پاشەکەوت کرا و ئامادەی چاپە.');
+        // Both problems can happen on one save; staff must see each of them.
+        const warnings = [
+          paymentWarning ? `پارەدان تۆمار نەکرا: ${paymentWarning}` : '',
+          detailsWarning
+        ].filter(Boolean);
+        message.textContent = warnings.length
+          ? `فاتورە پاشەکەوت کرا؛ بەڵام ${warnings.join(' — ')}`
+          : 'فاتورە پاشەکەوت کرا و ئامادەی چاپە.';
         printInvoice({
           ...data,
           ...invoice,

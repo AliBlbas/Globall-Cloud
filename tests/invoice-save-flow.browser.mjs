@@ -29,7 +29,7 @@ const savedRow = {
 }
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] })
-const scenario = async (label, { rpcFails = false, history = [] } = {}) => {
+const scenario = async (label, { rpcFails = false, paymentFails = false, history = [] } = {}) => {
   const page = await browser.newPage()
   const posts = []
   await page.route((url) => url.href.startsWith(API), async (route) => {
@@ -39,6 +39,7 @@ const scenario = async (label, { rpcFails = false, history = [] } = {}) => {
       const body = JSON.parse(request.postData() || '{}')
       posts.push(body.action)
       if (body.action === 'upsert_invoice') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ item: savedRow }) })
+      if (body.action === 'record_payment' && paymentFails) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'Payment exceeds the invoice balance' }) })
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ item: {} }) })
     }
     if (url.searchParams.get('kind') === 'invoice_options') {
@@ -64,7 +65,7 @@ const scenario = async (label, { rpcFails = false, history = [] } = {}) => {
   return { page, posts }
 }
 
-const fillAndSave = async (page) => {
+const fillAndSave = async (page, { amountPaid = '' } = {}) => {
   await page.click('#gcInvoiceTemplateBtn')
   const form = page.locator('form').filter({ has: page.locator('[name=invoice_number]') })
   await page.waitForFunction(() => document.querySelectorAll('select[name=shipment_id] option').length > 1)
@@ -87,6 +88,7 @@ const fillAndSave = async (page) => {
     await row.locator('[name=basis]').fill(items[i][2])
     await row.locator('[name=unit_price]').fill(items[i][3])
   }
+  if (amountPaid) await form.locator('[name=amount_paid]').fill(amountPaid)
   const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('#gcSaveInvoice')])
   await page.waitForFunction(() => /پاشەکەوت کرا|نەکران/.test(document.getElementById('gcInvoiceMsg')?.textContent || ''), null, { timeout: 10000 })
   await popup.waitForFunction(() => document.querySelector('.gc-classic'), null, { timeout: 10000 })
@@ -114,6 +116,14 @@ console.log('Invoice save flow (browser)')
   const { html, message } = await fillAndSave(page)
   ok('if saving the print details fails, the invoice still prints with the typed values', html.includes('BOX: 1') && html.includes('PCS: 2') && html.includes('MOBILE : 0750 000 00 00'))
   ok('and staff get a warning that a reprint will not show them', message.includes('BOX / PCS / مۆبایل') && message.includes('نەکران'), message)
+  await page.close()
+}
+{
+  const { page, posts } = await scenario('payment and details fail', { rpcFails: true, paymentFails: true })
+  const { message } = await fillAndSave(page, { amountPaid: '5' })
+  ok('a payment is attempted when an amount is entered', posts.includes('record_payment'), JSON.stringify(posts))
+  ok('when the payment and the print details both fail, staff see both warnings',
+    message.includes('پارەدان تۆمار نەکرا') && message.includes('Payment exceeds the invoice balance') && message.includes('BOX / PCS / مۆبایل'), message)
   await page.close()
 }
 {
