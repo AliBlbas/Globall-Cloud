@@ -61,9 +61,10 @@
         }
         if (value === undefined || value === null || value === '') continue;
 
-        const row = rowsByNumber.get(rowNumber) || { raw: [], values: [], maxColumn: 0 };
+        const row = rowsByNumber.get(rowNumber) || { raw: [], values: [], cells: [], maxColumn: 0 };
         row.raw[column - 1] = value;
         row.values.push(value);
+        row.cells.push({ column: match[1], value });
         row.maxColumn = Math.max(row.maxColumn, column);
         rowsByNumber.set(rowNumber, row);
       }
@@ -111,7 +112,7 @@
           source_sheet: wsName,
           source_row: source.sourceRow,
           category: kind,
-          raw_values: cleaned,
+          raw_values: source.maxColumn > 40 ? { _format: 'sparse-cells-v1', cells: source.cells } : cleaned,
           normalized_candidates: gcCodes.length ? { gc_codes: [...new Set(gcCodes)] } : {},
           warnings
         });
@@ -169,10 +170,12 @@
     const pageNumber = Math.min(pageCount, Math.floor(offset / pageSize) + 1);
     const pageFrom = total ? offset + 1 : 0;
     const pageTo = Math.min(offset + rows.length, total);
-    const preview = (raw) => (Array.isArray(raw) ? raw : [])
-      .filter((value) => value !== null && value !== '')
-      .slice(0, 5)
-      .join(' · ');
+    const preview = (raw) => {
+      const values = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.cells)
+        ? raw.cells.map((cell) => String(cell.column || '?') + ': ' + String(cell.value ?? ''))
+        : []);
+      return values.filter((value) => value !== null && value !== '').slice(0, 5).join(' · ');
+    };
 
     host.innerHTML = '<section class="card gc-excel-rows">' +
       '<div class="card-head"><div><h3>Row review</h3><small class="muted">' +
