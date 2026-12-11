@@ -44,7 +44,7 @@ const required = [
   'index.html','404.html','app/portal.js','app/portal.css','staff-os-v5.html','_headers','_redirects','robots.txt','sitemap.xml','manifest.json','staff-manifest.json','og-image.jpg',
   'functions/_middleware.js','functions/api/health.js','functions/api/ready.js','sw.js','sw-v98.js','staff-sw.js','scripts/cloudflare-build.mjs',
   'vendor/README.md','vendor/supabase-2.120.0.js','vendor/qrcode-1.5.1.js','vendor/JsBarcode-3.11.6.all.min.js','vendor/xlsx-0.20.3.full.min.js','vendor/zxing-browser-0.2.1.min.js','vendor/fonts/vazirmatn.css','vendor/fonts/vazirmatn-variable-33.0.3.woff2','vendor/fonts/Vazirmatn-OFL.txt',
-  'staff-os-entry-loader-20261124.js','staff-os-boot-watchdog-20261124.js','staff-os-v5.css','staff-os-v5-20261017.js','staff-os-v5-enhancement-loader-20261017.js','staff-os-data-health-panel.js',
+  'staff-os-entry-loader-20261124.js','staff-os-boot-watchdog-20261124.js','gc-staff-branch-cash-20261211.js','staff-os-v5.css','staff-os-v5-20261017.js','staff-os-v5-enhancement-loader-20261017.js','staff-os-data-health-panel.js',
   'gc-staff-command-deck-20261023.css','gc-staff-customer-bridge-20261019.js','gc-staff-mobile-finance-fix-20261120.css','gc-staff-mobile-dock-20261016.js','gc-staff-mobile-dock-20261016.css',
   'gc-staff-invoice-system-20261116.js','gc-staff-tracking-intake.js','gc-staff-excel-review.js','gc-staff-carton-tools-20261017.js','gc-staff-command-system-20261017.css','gc-accessibility-mobile-20261021.css','gc-realtime-notifications-20261003.js',
   'supabase/config.toml','package.json','supabase/functions/_shared/service-key.ts','supabase/functions/logistics-control-plane/index.ts',
@@ -146,6 +146,7 @@ else ok('public-track: GC-code lookups need the signed-in owner or staff; guests
 
 console.log('Staff Console')
 const staff = read('staff-os-v5.html')
+const branchCashModule = read('gc-staff-branch-cash-20261211.js')
 const staffEntryLoader = read('staff-os-entry-loader-20261124.js')
 const staffBootWatchdog = read('staff-os-boot-watchdog-20261124.js')
 const staffLoader = read('staff-os-v5-enhancement-loader-20261017.js')
@@ -481,6 +482,7 @@ if (!failures) ok('Legacy sign-in and registration URLs converge on the single p
 if (!read('tests/validate.mjs').includes('public customer registration endpoint is retired')) fail('Repository validator must guard against reintroducing public customer registration')
 else ok('Repository validation guards the retired public registration endpoint')
 
+if (!staff.includes('gc-staff-branch-cash-20261211.js?v=1') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
 if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261205-tab-watchdog-2'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261205-tab-watchdog-2" defer')) fail('Staff structured cargo editor controller is not loaded through the deterministic deferred entry loader')
 
 const mobileLoader = read('staff-os-v5-enhancement-loader-20261017.js')
