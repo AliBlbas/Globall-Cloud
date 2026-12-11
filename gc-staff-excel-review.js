@@ -62,7 +62,7 @@
         if (value === undefined || value === null || value === '') continue;
 
         const row = rowsByNumber.get(rowNumber) || { raw: [], values: [], cells: [], maxColumn: 0 };
-        row.raw[column - 1] = value;
+        if (column <= 40) row.raw[column - 1] = value;
         row.values.push(value);
         row.cells.push({ column: match[1], value });
         row.maxColumn = Math.max(row.maxColumn, column);
@@ -95,7 +95,9 @@
 
       for (const source of populated) {
         if (source.values.length < 2) continue;
-        const cleaned = source.raw.map((v) => v instanceof Date ? v.toISOString() : v);
+        const cleaned = source.maxColumn <= 40
+          ? source.raw.map((v) => v instanceof Date ? v.toISOString() : v)
+          : null;
         const gcCodes = source.values
           .map((v) => text(v).toUpperCase().replace(/\s+/g, ''))
           .filter((v) => /^GC-?[A-Z0-9-]{2,30}$/.test(v))
@@ -112,7 +114,13 @@
           source_sheet: wsName,
           source_row: source.sourceRow,
           category: kind,
-          raw_values: source.maxColumn > 40 ? { _format: 'sparse-cells-v1', cells: source.cells } : cleaned,
+          raw_values: source.maxColumn > 40 ? {
+            _format: 'sparse-cells-v1',
+            cells: source.cells.map((cell) => ({
+              column: cell.column,
+              value: cell.value instanceof Date ? cell.value.toISOString() : cell.value
+            }))
+          } : cleaned,
           normalized_candidates: gcCodes.length ? { gc_codes: [...new Set(gcCodes)] } : {},
           warnings
         });
