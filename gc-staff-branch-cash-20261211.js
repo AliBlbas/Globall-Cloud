@@ -113,8 +113,24 @@
       return '<tr><td>' + esc(dateLabel(row.entry_date || row.created_at)) + '</td><td>' + esc(branch) + '</td><td>' + esc(row.currency) + '</td><td>' + esc(directionLabel(row.direction)) + '</td><td><b>' + esc(money(row.amount, row.currency)) + '</b></td><td>' + esc(details || '—') + '</td></tr>';
     }).join('') || '<tr><td colspan="6">هێشتا هیچ مامەڵەیەکی قاسە تۆمار نەکراوە.</td></tr>';
     const openLoans = loans.filter((row) => row.status === 'open');
-    const hawlerLoans = openLoans.filter((row) => row.side === 'hawler').length;
-    const dubaiLoans = openLoans.filter((row) => row.side === 'dubai').length;
+    const loanSummary = (side) => {
+      const rows = openLoans.filter((row) => row.side === side);
+      const totals = ['IQD', 'USD', 'AED'].map((currency) => {
+        const column = 'amount_' + currency.toLowerCase();
+        const total = rows.reduce((sum, row) => sum + Number(row[column] || 0), 0);
+        return total > 0 ? money(total, currency) : null;
+      }).filter(Boolean);
+      return { count: rows.length, totals: totals.length ? totals.join(' · ') : 'بڕی تۆمارکراو نییە' };
+    };
+    const hawlerLoans = loanSummary('hawler');
+    const dubaiLoans = loanSummary('dubai');
+    const loanRows = loans.slice(0, 12).map((row) => {
+      const amounts = [];
+      if (Number(row.amount_iqd || 0)) amounts.push(money(row.amount_iqd, 'IQD'));
+      if (Number(row.amount_usd || 0)) amounts.push(money(row.amount_usd, 'USD'));
+      if (Number(row.amount_aed || 0)) amounts.push(money(row.amount_aed, 'AED'));
+      return '<tr><td>' + esc(dateLabel(row.entry_date || row.created_at)) + '</td><td>' + esc(branchLabel(row.side)) + '</td><td>' + esc(row.party || '—') + '</td><td><b>' + esc(amounts.join(' · ') || '—') + '</b></td><td>' + esc(row.status || '—') + '</td><td>' + esc(row.reference || '—') + '</td></tr>';
+    }).join('') || '<tr><td colspan="6">تۆماری قەرز نییە.</td></tr>';
     const transferRows = transfers.slice(0, 6).map((row) => {
       const from = branchLabel(row.from_branch).replace(' · تۆماری کۆن', '');
       const to = branchLabel(row.to_branch).replace(' · تۆماری کۆن', '');
@@ -128,7 +144,8 @@
     return '<div class="gc-cash-head"><div><div class="gc-cash-eyebrow">BRANCH CASH · IQD / USD / AED</div><h3>قاسەی هەولێر و دوبەی</h3><div class="gc-cash-muted">باڵانسەکان بە پێی لق و دراو جیاکراونەتەوە؛ هیچ دراوێک بە نرخێکی نەسەلمێنراو ناگۆڕدرێت.</div></div><button class="gc-cash-add" type="button" id="gcCashToggle">+ تۆمارکردنی مامەڵەی قاسە</button></div>' +
       '<div class="gc-cash-grid">' + cards + '</div>' +
       (legacyCount ? '<div class="gc-cash-warning">ئاگاداری: ' + count(legacyCount) + ' تۆماری کۆنی قاسە هەن کە لق و شوێنیان دیاری نەکراوە. ئەمانە لە باڵانسی هەولێر یان دوبەی هەژمار نەکراون تا پشکنین و دڵنیاییان لێبکرێتەوە.</div>' : '') +
-      '<div class="gc-cash-subgrid"><div class="gc-cash-mini"><span class="gc-cash-muted">قەرزی کراوەی هەولێر</span><b>' + count(hawlerLoans) + '</b></div><div class="gc-cash-mini"><span class="gc-cash-muted">قەرزی کراوەی دوبەی</span><b>' + count(dubaiLoans) + '</b></div><div class="gc-cash-mini"><span class="gc-cash-muted">تۆماری گواستنەوە</span><b>' + count(transfers.length) + '</b></div></div>' +
+      '<div class="gc-cash-subgrid"><div class="gc-cash-mini"><span class="gc-cash-muted">قەرزی کراوەی هەولێر · ' + count(hawlerLoans.count) + ' تۆمار</span><b style="font-size:12px;line-height:1.8">' + esc(hawlerLoans.totals) + '</b></div><div class="gc-cash-mini"><span class="gc-cash-muted">قەرزی کراوەی دوبەی · ' + count(dubaiLoans.count) + ' تۆمار</span><b style="font-size:12px;line-height:1.8">' + esc(dubaiLoans.totals) + '</b></div><div class="gc-cash-mini"><span class="gc-cash-muted">تۆماری گواستنەوە</span><b>' + count(transfers.length) + '</b></div></div>' +
+      '<details style="margin-top:12px"><summary style="cursor:pointer;color:#8fe2e9;font-weight:800;padding:8px 2px">وردەکاری قەرزەکان · ' + count(loans.length) + '</summary><div class="gc-cash-table-wrap"><table><thead><tr><th>بەروار</th><th>لق</th><th>لایەن</th><th>بڕ</th><th>دۆخ</th><th>Reference</th></tr></thead><tbody>' + loanRows + '</tbody></table></div></details>' +
       '<div class="gc-cash-muted">دوایین مامەڵەکانی قاسە</div><div class="gc-cash-table-wrap"><table><thead><tr><th>بەروار</th><th>لق</th><th>دراو</th><th>جۆر</th><th>بڕ</th><th>تێبینی</th></tr></thead><tbody>' + entryRows + '</tbody></table></div>' +
       '<details style="margin-top:12px"><summary style="cursor:pointer;color:#8fe2e9;font-weight:800;padding:8px 2px">گواستنەوە نێوان لقەکان · ' + count(transfers.length) + '</summary><div class="gc-cash-table-wrap"><table><thead><tr><th>بەروار</th><th>ڕێڕەوی پارە</th><th>لایەن</th><th>بڕ</th><th>دۆخ</th></tr></thead><tbody>' + transferRows + '</tbody></table></div></details>' +
       '<form id="gcCashForm" class="gc-cash-form" hidden>' +
@@ -219,6 +236,7 @@
       save.disabled = true;
       save.textContent = 'تۆمار دەکرێت...';
       status.textContent = 'پەسەندکردنی دەسەڵات و تۆمارکردن...';
+      let committed = false;
       try {
         const userResult = await client.auth.getUser();
         const user = userResult && userResult.data && userResult.data.user;
@@ -239,14 +257,20 @@
         };
         const result = await client.from('ledger_cash_entries').insert(row);
         if (result.error) throw result.error;
-        status.textContent = 'مامەڵەکە بە سەرکەوتوویی تۆمار کرا. باڵانسەکان نوێ دەکرێنەوە...';
-        const refreshed = await getFinanceData();
-        if (!refreshed) throw new Error('مامەڵە تۆمار کرا، بەڵام نوێکردنەوەی session پێویستی بە چوونەژوورەوەیە.');
-        if (document.getElementById('view') !== view) return;
-        section.innerHTML = makeMarkup(refreshed);
-        bindModule(section, view, refreshed);
+        committed = true;
+        status.textContent = 'مامەڵەکە تۆمار کرا. باڵانسەکان نوێ دەکرێنەوە...';
+        try {
+          const refreshed = await getFinanceData();
+          if (!refreshed) throw new Error('Session ـی ستاف پاش تۆمارکردن نەخوێندرایەوە.');
+          if (document.getElementById('view') !== view) return;
+          section.innerHTML = makeMarkup(refreshed);
+          bindModule(section, view, refreshed);
+        } catch (refreshError) {
+          status.textContent = 'مامەڵەکە بە سەرکەوتوویی پاشەکەوت کرا؛ بەڵام نوێکردنەوەی پیشاندان سەرکەوتوو نەبوو. تکایە پەڕەکە reload بکە. هۆکار: ' + (refreshError && refreshError.message ? refreshError.message : String(refreshError));
+        }
       } catch (error) {
-        status.textContent = 'تۆمارکردن سەرکەوتوو نەبوو: ' + (error && error.message ? error.message : String(error));
+        status.textContent = (committed ? 'مامەڵەکە پاشەکەوت کرا، بەڵام نوێکردنەوەی داتا هەڵەی تێدا بوو: ' : 'تۆمارکردن سەرکەوتوو نەبوو: ') + (error && error.message ? error.message : String(error));
+      }
       } finally {
         save.disabled = false;
         save.textContent = 'پاشەکەوتکردنی مامەڵە';
