@@ -6,7 +6,14 @@ export function createClient(url, key) {
       const t = globalThis.__token
       if (!t) return { data: { user: null }, error: { message: 'no' } }
       return { data: { user: { id: t, email: t + '@x.test' } }, error: null }
-    } },
+    },
+      // Service-role Auth admin calls are recorded; fixtures.__authUsers holds the users getUserById can find.
+      admin: {
+        deleteUser: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'delete', id }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: {}, error: null } },
+        getUserById: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'get', id }); const user = (fixtures.__authUsers ?? {})[id]; return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: 'User not found' } } },
+        updateUserById: async (id, attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'update', id, attrs }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: { user: { id, ...attrs } }, error: null } },
+      },
+    },
     // Echo the RPC arguments so tests can assert what was sent; a replayed idempotency key is not simulated here.
     rpc: async (name, args) => { (fixtures.__rpc ??= []).push({ name, args }); if (fixtures.__rpcError) return { data: null, error: { message: fixtures.__rpcError } }; if (fixtures.__rpcResults && name in fixtures.__rpcResults) { const v = fixtures.__rpcResults[name]; return { data: typeof v === 'function' ? v(args) : v, error: null } } return { data: { id: 'tx1', invoice_id: args?.p_invoice_id ?? null, amount: args?.p_amount ?? null }, error: null } },
     // Private bucket stand-in: uploads and removals are recorded, signed URLs are fake.

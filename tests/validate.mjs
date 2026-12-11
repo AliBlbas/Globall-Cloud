@@ -65,6 +65,7 @@ const required = [
   'gc-staff-command-deck-20261023.css', 'gc-staff-mobile-dock-20261016.js',
   'gc-staff-cargo-loads-20261211.js', 'gc-staff-cargo-loads-20261211.css',
   'supabase/functions/cargo-loads/index.ts', 'supabase/migrations/20261211053633_cargo_loads_v1.sql',
+  'supabase/functions/super-admin-control/index.ts', 'supabase/functions/super-admin-control/deno.json',
   'gc-staff-land-manifest-20261018.js', 'gc-staff-land-manifest-20261018.css',
   'gc-staff-mobile-finance-fix-20261120.css',
   'gc-staff-dashboard-final-20261103.css', 'gc-staff-mobile-elegance-20261106.css',
@@ -130,7 +131,15 @@ const accountAdmin = read('supabase/functions/account-admin/index.ts')
 const customerGcLogin = read('supabase/functions/customer-gc-login/index.ts')
 const operationsApi = read('supabase/functions/operations-v4/index.ts')
 const staffBrowserTest = read('tests/e2e/staff-browser-boot.mjs')
+const superAdminControl = read('supabase/functions/super-admin-control/index.ts')
+const invoiceModule = read('gc-staff-invoice-system-20261116.js')
 const surfaceChecks = [
+  ['Super Admin control function is JWT-verified and refuses every role but an active super_admin', /\[functions\.super-admin-control\][\s\S]*?verify_jwt\s*=\s*true/.test(config) && superAdminControl.includes("String(staff.role) !== 'super_admin'") && superAdminControl.includes('staff.is_active !== true') && superAdminControl.includes('auth.getUser')],
+  ['customer delete is Super-Admin-only, needs the typed GC code and refuses customers with history', superAdminControl.includes("'customer_has_history'") && superAdminControl.includes("'confirm_mismatch'") && staffController.includes('data-customer-delete') && staffController.includes("superAdmin('purge_customer'") && staffController.includes('const isSuperAdmin = () =>')],
+  ['Super Admin can clear a customer phone from the edit form', staffController.includes("superAdmin('clear_contacts'") && staffController.includes('name="phone2"')],
+  ['customer table Edit and QR buttons open the customer they belong to', staffController.includes('editCustomer(b.dataset.customerEdit)') && staffController.includes('customerCode(b.dataset.customerCode)') && !staffController.includes('editCustomer(b.dataset.customer)')],
+  ['saved invoices can be corrected in the same form and the Super Admin can fix number, shipment, cancel or delete', invoiceModule.includes('const open = (existing = null)') && invoiceModule.includes('data-gc-invoice-edit') && invoiceModule.includes('data-gc-invoice-fix') && invoiceModule.includes('/functions/v1/super-admin-control') && ['invoice_correct', 'invoice_void', 'invoice_restore', 'invoice_delete'].every((action) => invoiceModule.includes(`'${action}'`) && superAdminControl.includes(`'${action}'`))],
+  ['every Super Admin change is written to the staff activity log', superAdminControl.includes("from('staff_activity_log')") && superAdminControl.includes('snapshot: invoice')],
   ['customer root is the Customer Portal app (sign-in, guest tracking and workspace)', index.includes('id="authView"') && index.includes('id="loginForm"') && index.includes('id="trackForm"') && index.includes('id="appView"') && index.includes('<script src="/app/portal.js?v=')],
   ['customer finance unavailable state is explicit rather than a false zero balance', portal.includes("state.accountBlocked = true") && portal.includes("byId('finPaid').textContent = '—'") && portal.includes('زانیاریی دارایی بەردەست نییە')],
   ['customer receipt evidence is owner-scoped and shows cartons, time and photos', portal.includes("callFn('customer-self'") && portal.includes('receipt.cartons') && portal.includes('receipt.carton_count') && portal.includes('photo_taken_at')],
@@ -160,12 +169,12 @@ const surfaceChecks = [
     '/gc-staff-preferences-20261003.js?v=4',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
-    '/gc-staff-invoice-system-20261116.js?v=8',
+    '/gc-staff-invoice-system-20261116.js?v=9',
     '/gc-staff-tracking-intake.js?v=20261127-3',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff Finance includes branch cash balances and a protected ledger entry form', staff.includes('gc-staff-branch-cash-20261211.js?v=2') && branchCashModule.includes('finance-control') && branchCashModule.includes('ledger_cash_entries') && branchCashModule.includes('fx_rate_to_usd')],
-  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261205-tab-watchdog-2" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261205-tab-watchdog-2') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
+  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261205-tab-watchdog-2" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261211-super-admin-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
   ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('/vendor/supabase-2.120.0.js') === false && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
   ['old tracking URLs open the portal tracking tab with their query string', middleware.includes("'/track'") && middleware.includes("'/tracking'") && middleware.includes("destination.hash = 'track'") && middleware.includes('destination.search = url.search') && !/^\/track/m.test(routes)],

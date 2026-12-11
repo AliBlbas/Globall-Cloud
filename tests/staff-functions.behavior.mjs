@@ -554,6 +554,129 @@ fixtures.customer_directory = savedDir
   ok('cargo failures are logged by message, not as [object Object]', warnings.length === 2 && warnings.every(w => !w.includes('[object Object]')) && warnings.some(w => w.includes('storage down')), JSON.stringify(warnings))
 }
 
+// ---- super-admin-control: delete a customer, clear numbers, correct invoices (Super Admin only)
+{
+  const sa = await load('super-admin-control')
+  const saPost = (role, action, data) => call(sa, role, 'super-admin-control', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ action, data }) })
+  const writes = (table, op) => (fixtures.__writes ?? []).filter(w => w.table === table && (!op || w.op === op))
+  const audits = (action) => writes('staff_activity_log', 'insert').filter(w => w.v.action === 'super_admin.' + action)
+  const fresh = () => { fixtures.__writes = []; fixtures.__authAdmin = []; delete fixtures.__authAdminError }
+  const C1 = '11111111-1111-4111-8111-111111111111', C2 = '22222222-2222-4222-8222-222222222222', C3 = '33333333-3333-4333-8333-333333333333', C4 = '44444444-4444-4444-8444-444444444444'
+  const V1 = '55555555-5555-4555-8555-555555555555', V2 = '66666666-6666-4666-8666-666666666666', V3 = '77777777-7777-4777-8777-777777777777'
+  const S1 = '88888888-8888-4888-8888-888888888888', S2 = '99999999-9999-4999-8999-999999999999'
+  fixtures.customer_directory = [
+    { id:C1, code:'GC-101', gc_code:'GC-101', name:'Clean customer', auth_user_id:'login-1', is_active:true, phone:'0750', phone2:'0770' },
+    { id:C2, code:'GC-102', gc_code:'GC-102', name:'Customer with goods', auth_user_id:null, is_active:true },
+    { id:C3, code:'GC-103', gc_code:'GC-103', name:'Linked to a staff login', auth_user_id:'accountant', is_active:false },
+    { id:C4, code:'GC-104', gc_code:'GC-104', name:'Paid by code', auth_user_id:null, is_active:true },
+  ]
+  fixtures.cargo_load_items = [{ id:'li-1', directory_customer_id:C2 }]
+  fixtures.finance_transactions = [{ id:1 }, { id:2, gc_code:'GC-104' }]
+  fixtures.shipment_customer_links = []; fixtures.shipment_cargo_items = []; fixtures.warehouse_receipts = []; fixtures.warehouse_receipt_cartons = []; fixtures.shop_orders = []
+  fixtures.__authUsers = { 'login-1': { id:'login-1', phone:'9647500000000', user_metadata:{ full_name:'Clean customer', phone:'0750', phone2:'0770', account_kind:'customer' } } }
+
+  // only the Super Admin
+  for (const role of ['admin','accountant','finance','operations','warehouse','driver']) {
+    const res = await call(sa, role, `super-admin-control?view=customer_impact&id=${C1}`)
+    ok(`super-admin-control refuses ${role}`, res.status === 403 && res.body.code === 'super_admin_only', JSON.stringify(res))
+  }
+  fresh(); r = await saPost('admin', 'purge_customer', { id:C1, confirm_gc_code:'GC-101' })
+  ok('admin cannot delete a customer', r.status === 403 && !writes('customer_directory', 'delete').length)
+  globalThis.__token = ''; { const res = await sa(new Request('https://x.test/super-admin-control', { headers:{} })); ok('super-admin-control without a login -> 401', res.status === 401) }
+  r = await call(sa, 'nobody', `super-admin-control?view=customer_impact&id=${C1}`); ok('super-admin-control: a non-staff login -> 403', r.status === 403)
+  { const res = await sa(new Request('https://x.test/super-admin-control', { method:'OPTIONS', headers:{ origin:'https://evil.test' } })); ok('super-admin-control CORS does not echo foreign origins', res.headers.get('access-control-allow-origin') === 'https://globall-cloud.pages.dev') }
+  r = await saPost('super_admin', 'drop_everything', {}); ok('super-admin-control: unknown action -> 400', r.status === 400 && r.body.code === 'unknown_action')
+  r = await call(sa, 'super_admin', 'super-admin-control?view=customer_impact&id=not-a-uuid'); ok('customer impact needs a real id', r.status === 400)
+
+  // what is linked to a customer
+  r = await call(sa, 'super_admin', `super-admin-control?view=customer_impact&id=${C1}`)
+  ok('a customer without history can be deleted', r.status === 200 && r.body.deletable === true && r.body.customer.gc_code === 'GC-101', JSON.stringify(r.body))
+  r = await call(sa, 'super_admin', `super-admin-control?view=customer_impact&id=${C2}`)
+  ok('a customer with load lines cannot be deleted', r.status === 200 && r.body.deletable === false && r.body.history.load_lines === 1, JSON.stringify(r.body))
+  r = await call(sa, 'super_admin', `super-admin-control?view=customer_impact&id=${C4}`)
+  ok('finance entries under the GC code count as history', r.body.deletable === false && r.body.history.finance_entries === 1, JSON.stringify(r.body))
+  r = await call(sa, 'super_admin', `super-admin-control?view=customer_impact&id=${C3.replace('3333','0000')}`); ok('impact of an unknown customer -> 404', r.status === 404)
+
+  // permanent delete
+  fresh(); r = await saPost('super_admin', 'purge_customer', { id:C1, confirm_gc_code:'GC-999' })
+  ok('delete needs the exact GC code typed', r.status === 400 && r.body.code === 'confirm_mismatch' && !writes('customer_directory', 'delete').length && !fixtures.__authAdmin.length)
+  fresh(); r = await saPost('super_admin', 'purge_customer', { id:C2, confirm_gc_code:'GC-102' })
+  ok('a customer with history is refused and nothing is deleted', r.status === 409 && r.body.code === 'customer_has_history' && r.body.impact?.history?.load_lines === 1 && !writes('customer_directory', 'delete').length, JSON.stringify(r.body))
+  fresh(); r = await saPost('super_admin', 'purge_customer', { id:C1, confirm_gc_code:'gc 101', reason:'duplicate entry' })
+  ok('delete accepts the GC code typed loosely and removes the customer', r.status === 200 && r.body.deleted?.gc_code === 'GC-101' && writes('customer_directory', 'delete').length === 1, JSON.stringify(r.body))
+  ok('delete also removes the customer login', r.body.login_deleted === true && fixtures.__authAdmin.some(a => a.op === 'delete' && a.id === 'login-1'))
+  ok('delete is written to the activity log with the reason', audits('purge_customer').length === 1 && JSON.parse(audits('purge_customer')[0].v.details).reason === 'duplicate entry' && audits('purge_customer')[0].v.staff_id === 'super_admin')
+  fresh(); r = await saPost('super_admin', 'purge_customer', { id:C3, confirm_gc_code:'GC-103' })
+  ok('a login that belongs to a staff member is never deleted', r.status === 200 && r.body.login_deleted === false && !fixtures.__authAdmin.some(a => a.op === 'delete'), JSON.stringify(r.body))
+  fresh(); fixtures.__authAdminError = 'auth down'; r = await saPost('super_admin', 'purge_customer', { id:C1, confirm_gc_code:'GC-101' })
+  ok('a failed login removal is reported, not hidden', r.status === 200 && r.body.login_deleted === false && typeof r.body.warning === 'string' && !JSON.stringify(r.body).includes('auth down'), JSON.stringify(r.body))
+
+  // clear phone numbers
+  fresh(); r = await saPost('super_admin', 'clear_contacts', { id:C1, fields:['phone','password'] })
+  ok('only contact fields can be cleared', r.status === 400 && r.body.code === 'invalid_fields' && !writes('customer_directory', 'update').length)
+  fresh(); r = await saPost('admin', 'clear_contacts', { id:C1, fields:['phone'] })
+  ok('admin cannot clear numbers here', r.status === 403)
+  fresh(); r = await saPost('super_admin', 'clear_contacts', { id:C1, fields:['phone','phone2','phone'] })
+  { const u = writes('customer_directory', 'update')[0]?.v
+    ok('clearing numbers sets them to null', r.status === 200 && u && u.phone === null && u.phone2 === null && Object.keys(u).length === 2, JSON.stringify({ r, u })) }
+  { const put = fixtures.__authAdmin.find(a => a.op === 'update')
+    ok('the copy on the customer login is cleared too, other details kept', put && put.attrs.user_metadata.phone === '' && put.attrs.user_metadata.phone2 === '' && put.attrs.user_metadata.full_name === 'Clean customer' && put.attrs.user_metadata.account_kind === 'customer', JSON.stringify(put)) }
+  ok('a phone kept on the login itself is reported', r.body.login_phone_kept === true)
+  ok('clearing numbers is logged', audits('clear_contacts').length === 1 && JSON.parse(audits('clear_contacts')[0].v.details).fields.join() === 'phone,phone2')
+  fresh(); r = await saPost('super_admin', 'clear_contacts', { id:C2, fields:['whatsapp_phone'] })
+  ok('a customer without a login is cleared without touching Auth', r.status === 200 && !fixtures.__authAdmin.length)
+  fresh(); fixtures.__authAdminError = 'auth down'; r = await saPost('super_admin', 'clear_contacts', { id:C1, fields:['phone'] })
+  ok('a failed login update still clears the customer and warns', r.status === 200 && typeof r.body.warning === 'string' && writes('customer_directory', 'update').length === 1)
+
+  // invoices
+  fixtures.shipments = [...fixtures.shipments.filter(s => typeof s.id === 'number'), { id:S1, customer_user_id:'login-9' }, { id:S2, customer_user_id:'login-7' }]
+  fixtures.shipment_invoices = [
+    { id:V1, invoice_number:'INVOICE-2026-001', shipment_id:S1, total:100, paid_total:0, status:'issued', currency:'USD', line_items:[{ description:'SHEIN', amount:100 }] },
+    { id:V2, invoice_number:'INVOICE-2026-002', shipment_id:S1, total:50, paid_total:20, status:'partially_paid', currency:'USD' },
+    { id:V3, invoice_number:'INVOICE-2026-003', shipment_id:S2, total:30, paid_total:0, status:'void', currency:'USD' },
+  ]
+  fixtures.payment_transactions = [{ id:'p1', invoice_id:V2, status:'succeeded', transaction_type:'payment', amount:20 }]
+  fixtures.payment_sessions = []
+  fresh(); r = await saPost('super_admin', 'invoice_correct', { id:V1, invoice_number:'INVOICE-2026-010' })
+  ok('an invoice correction needs a reason', r.status === 400 && r.body.code === 'reason_required' && !writes('shipment_invoices').length)
+  fresh(); r = await saPost('super_admin', 'invoice_correct', { id:V1, invoice_number:'invoice-2026-002', reason:'typo' })
+  ok('an invoice cannot take a number already in use', r.status === 409 && r.body.code === 'duplicate_number' && !writes('shipment_invoices', 'update').length, JSON.stringify(r))
+  fresh(); r = await saPost('super_admin', 'invoice_correct', { id:V1, invoice_number:' invoice-2026-010 ', reason:'typo in number' })
+  ok('the invoice number is corrected', r.status === 200 && writes('shipment_invoices', 'update')[0]?.v.invoice_number === 'INVOICE-2026-010' && writes('shipment_invoices', 'update')[0]?.v.updated_by === 'super_admin', JSON.stringify(r))
+  ok('the correction is logged with the old number', JSON.parse(audits('invoice_correct')[0].v.details).before.invoice_number === 'INVOICE-2026-001')
+  fresh(); r = await saPost('super_admin', 'invoice_correct', { id:V2, shipment_id:S2, reason:'wrong shipment' })
+  ok('a paid invoice cannot move to another shipment', r.status === 409 && r.body.code === 'invoice_has_payments' && !writes('shipment_invoices', 'update').length)
+  fresh(); r = await saPost('super_admin', 'invoice_correct', { id:V1, shipment_id:'aaaaaaaa-0000-4000-8000-000000000000', reason:'wrong shipment' })
+  ok('moving to an unknown shipment -> 404', r.status === 404 && r.body.code === 'shipment_not_found')
+  fresh(); r = await saPost('super_admin', 'invoice_correct', { id:V1, shipment_id:S2, reason:'wrong shipment' })
+  { const u = writes('shipment_invoices', 'update')[0]?.v
+    ok('an unpaid invoice moves to the right shipment and its customer', r.status === 200 && u?.shipment_id === S2 && u?.customer_user_id === 'login-7', JSON.stringify(u)) }
+  fresh(); r = await saPost('super_admin', 'invoice_correct', { id:V1, invoice_number:'INVOICE-2026-001', reason:'nothing' })
+  ok('a correction that changes nothing is refused', r.status === 400 && r.body.code === 'no_change')
+  fresh(); r = await saPost('admin', 'invoice_void', { id:V1, reason:'wrong' }); ok('admin cannot cancel an invoice here', r.status === 403)
+  fresh(); r = await saPost('super_admin', 'invoice_void', { id:V2, reason:'wrong' })
+  ok('an invoice with money paid cannot be cancelled', r.status === 409 && r.body.code === 'invoice_has_payments' && !writes('shipment_invoices').length)
+  fresh(); r = await saPost('super_admin', 'invoice_void', { id:V1, reason:'issued twice' })
+  ok('an unpaid invoice is cancelled', r.status === 200 && writes('shipment_invoices', 'update')[0]?.v.status === 'void' && audits('invoice_void').length === 1)
+  fresh(); r = await saPost('super_admin', 'invoice_restore', { id:V1, reason:'cancelled by mistake' })
+  ok('only a cancelled invoice can be brought back', r.status === 409 && r.body.code === 'not_void')
+  fresh(); r = await saPost('super_admin', 'invoice_restore', { id:V3, reason:'cancelled by mistake' })
+  ok('a cancelled invoice is brought back as issued', r.status === 200 && writes('shipment_invoices', 'update')[0]?.v.status === 'issued')
+  fresh(); r = await saPost('super_admin', 'invoice_delete', { id:V1, confirm_number:'INVOICE-2026-999', reason:'test invoice' })
+  ok('deleting an invoice needs its number typed', r.status === 400 && r.body.code === 'confirm_mismatch' && !writes('shipment_invoices', 'delete').length)
+  fresh(); fixtures.payment_transactions.push({ id:'p2', invoice_id:V3, status:'failed', transaction_type:'payment', amount:30 })
+  r = await saPost('super_admin', 'invoice_delete', { id:V3, confirm_number:'INVOICE-2026-003', reason:'test invoice' })
+  ok('an invoice with any payment record is kept', r.status === 409 && r.body.code === 'invoice_has_payment_records' && !writes('shipment_invoices', 'delete').length)
+  fresh(); r = await saPost('super_admin', 'invoice_delete', { id:V1, confirm_number:'invoice-2026-001', reason:'test invoice' })
+  ok('an invoice never paid is deleted', r.status === 200 && writes('shipment_invoices', 'delete').length === 1, JSON.stringify(r))
+  ok('the deleted invoice is kept whole in the activity log', JSON.parse(audits('invoice_delete')[0].v.details).snapshot.line_items[0].description === 'SHEIN')
+
+  // database errors stay generic
+  fixtures.__dbError = 'customer_directory'; r = await call(sa, 'super_admin', `super-admin-control?view=customer_impact&id=${C1}`)
+  ok('super-admin-control masks database errors', r.status === 500 && r.body.error === 'Internal server error' && !JSON.stringify(r.body).includes('secret_table'), JSON.stringify(r)); delete fixtures.__dbError
+  delete fixtures.__authUsers; fresh()
+}
+
 // ---- retired stubs
 for (const n of ['rapid-responder','staff-v5-data']) { h = await load(n); const res = await h(new Request('https://x.test/f',{headers:{Authorization:'Bearer x'}})); const b = await res.json(); ok(`${n} returns 410`, res.status===410 && b.code==='endpoint_retired') }
 fs.rmSync(OUT, { recursive: true, force: true })
