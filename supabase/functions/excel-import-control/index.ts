@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
 const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
-const REVIEW_ROLES = new Set(['super_admin', 'admin', 'accountant', 'finance', 'operations', 'warehouse', 'warehouse_china', 'warehouse_uae', 'warehouse_erbil'])
+const REVIEW_ROLES = new Set(['super_admin', 'admin', 'accountant', 'finance'])
 const cors = (req: Request) => ({
   'Access-Control-Allow-Origin': ORIGINS.has(req.headers.get('origin') || '') ? req.headers.get('origin')! : 'https://globall-cloud.pages.dev',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-supabase-auth-token',
@@ -52,11 +52,35 @@ async function listBatches(a: any) {
   return { batches: (batches || []).map((batch: any) => ({ ...batch, review: grouped.get(batch.id) || { rows: 0, unreviewed: 0, accepted: 0, needs_mapping: 0, rejected: 0, warnings: 0 } })) }
 }
 
-async function listRows(a: any, batchId: string) {
+async function listRows(a: any, batchId: string, offset = 0) {
   if (!batchId) throw new Error('Batch id is required')
-  const { data, error } = await a.admin.from('excel_import_rows').select('id,batch_id,source_sheet,source_row,source_category,raw_values,normalized_candidates,warnings,review_status,mapped_entity,mapped_record_id,reviewed_by,reviewed_at,created_at').eq('batch_id', batchId).order('source_sheet').order('source_row').limit(5000)
-  if (error) throw error
-  return { rows: data || [] }
+  if (!Number.isInteger(offset) || offset < 0 || offset > 100000) throw new Error('Invalid row offset')
+  const pageSize = 100
+  const [page, unreviewed, accepted, needsMapping, rejected] = await Promise.all([
+    a.admin.from('excel_import_rows')
+      .select('id,batch_id,source_sheet,source_row,source_category,raw_values,normalized_candidates,warnings,review_status,mapped_entity,mapped_record_id,reviewed_by,reviewed_at,created_at', { count: 'exact' })
+      .eq('batch_id', batchId)
+      .order('source_sheet')
+      .order('source_row')
+      .range(offset, offset + pageSize - 1),
+    a.admin.from('excel_import_rows').select('id', { count: 'exact', head: true }).eq('batch_id', batchId).eq('review_status', 'unreviewed'),
+    a.admin.from('excel_import_rows').select('id', { count: 'exact', head: true }).eq('batch_id', batchId).eq('review_status', 'accepted'),
+    a.admin.from('excel_import_rows').select('id', { count: 'exact', head: true }).eq('batch_id', batchId).eq('review_status', 'needs_mapping'),
+    a.admin.from('excel_import_rows').select('id', { count: 'exact', head: true }).eq('batch_id', batchId).eq('review_status', 'rejected')
+  ])
+  for (const result of [page, unreviewed, accepted, needsMapping, rejected]) if (result.error) throw result.error
+  return {
+    rows: page.data || [],
+    total_count: page.count || 0,
+    page_size: pageSize,
+    offset,
+    summary: {
+      unreviewed: unreviewed.count || 0,
+      accepted: accepted.count || 0,
+      needs_mapping: needsMapping.count || 0,
+      rejected: rejected.count || 0
+    }
+  }
 }
 
 async function uploadBatch(a: any, data: Json) {
@@ -111,7 +135,10 @@ Deno.serve(async (req: Request) => {
       const url = new URL(req.url)
       const kind = text(url.searchParams.get('kind')) || 'batches'
       if (kind === 'batches') return json(req, await listBatches(a))
-      if (kind === 'rows') return json(req, await listRows(a, text(url.searchParams.get('batch_id')) || ''))
+      if (kind === 'rows') {
+        const offset = Number(url.searchParams.get('offset') || 0)
+        return json(req, await listRows(a, text(url.searchParams.get('batch_id')) || '', offset))
+      }
       throw new Error('Unsupported query')
     }
     const body = await req.json().catch(() => ({})) as Json
