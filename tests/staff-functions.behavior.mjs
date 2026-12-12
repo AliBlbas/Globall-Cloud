@@ -352,6 +352,7 @@ const reset = () => {
     { origin:'dubai', mode:'land', item_type:'SHEIN', sell_usd_per_kg:1.5, carrier_usd_per_kg:1.25, sort_order:10, is_active:true },
     { origin:'dubai', mode:'land', item_type:'IHERB', sell_usd_per_kg:10, carrier_usd_per_kg:8, sort_order:40, is_active:true },
     { origin:'china', mode:'sea', item_type:'GENERAL', sell_usd_per_kg:180, carrier_usd_per_kg:120, sort_order:10, is_active:true },
+    { origin:'dubai', mode:'sea', item_type:'GENERAL', sell_usd_per_kg:90, carrier_usd_per_kg:60, sort_order:10, is_active:true },
     { origin:'dubai', mode:'air', item_type:'SHEIN', sell_usd_per_kg:4, carrier_usd_per_kg:3, sort_order:10, is_active:true },
   ]
   fixtures.cargo_customer_rates = [{ directory_customer_id:C1, origin:'dubai', mode:'land', item_type:'SHEIN', sell_usd_per_kg:1.25 }, { directory_customer_id:C1, origin:'dubai', mode:'air', item_type:'SHEIN', sell_usd_per_kg:3.5 }]
@@ -517,9 +518,9 @@ ok('cargo empty customer price removes it', r.status===200 && fixtures.__writes.
 reset(); fixtures.cargo_load_items[1].rate_usd_per_kg = null; r = await post('accountant', { action:'apply_rates', data:{ id:L2 } })
 ok('cargo apply prices fills only lines without a price', r.status===200 && r.body.updated===1, JSON.stringify(r))
 
-// routes: Dubai land/air, China air/sea, USA air
+// routes: Dubai land/air/sea, China air/sea, USA air
 reset()
-r = await get('super_admin', 'view=loads'); ok('cargo caps list every origin for managers', JSON.stringify(r.body.can.origins)==='["dubai","china","usa"]' && r.body.routes.china.join()==='air,sea' && r.body.routes.usa.join()==='air', JSON.stringify(r.body.can))
+r = await get('super_admin', 'view=loads'); ok('cargo caps list every origin and the expanded Dubai route for managers', JSON.stringify(r.body.can.origins)==='["dubai","china","usa"]' && r.body.routes.dubai.join()==='land,air,sea' && r.body.routes.china.join()==='air,sea' && r.body.routes.usa.join()==='air', JSON.stringify(r.body))
 r = await get('wh-china', 'view=loads'); ok('cargo China warehouse receives only in China', JSON.stringify(r.body.can.origins)==='["china"]' && r.body.can.dubai===false && r.body.can.erbil===false, JSON.stringify(r.body.can))
 r = await get('ops-dubai', 'view=loads'); ok('cargo Dubai operations receive only in Dubai', JSON.stringify(r.body.can.origins)==='["dubai"]', JSON.stringify(r.body.can))
 r = await get('wh-erbil', 'view=loads'); ok('cargo Erbil warehouse receives nowhere', r.body.can.origins.length===0 && r.body.can.erbil===true, JSON.stringify(r.body.can))
@@ -534,12 +535,15 @@ reset(); r = await post('wh-china', { action:'create_load', data:{ origin:'china
 reset(); r = await post('admin', { action:'create_load', data:{ origin:'dubai', mode:'air' } })
 { const w = fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v
   ok('cargo Dubai air load is numbered DXB-AIR and billed per kg', w?.load_code==='DXB-AIR-1' && w.billing_unit==='kg' && w.carrier_name==='AIR CARGO' && w.carrier_rates.SHEIN===3, JSON.stringify(w)) }
+reset(); r = await post('warehouse_uae', { action:'create_load', data:{ origin:'dubai', mode:'sea' } })
+{ const w = fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v
+  ok('cargo Dubai sea load is numbered DXB-SEA and billed per CBM', r.status===200 && w?.load_code==='DXB-SEA-1' && w.billing_unit==='cbm' && w.carrier_name==='SEA FREIGHT' && w.carrier_rates.GENERAL===60, JSON.stringify([r,w])) }
 reset(); r = await post('admin', { action:'create_load', data:{ origin:'usa', mode:'air' } })
 ok('cargo USA air load is numbered US-AIR', fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v.load_code==='US-AIR-1', JSON.stringify(fixtures.__writes))
-for (const [o, m] of [['usa','sea'],['usa','land'],['dubai','sea'],['china','land'],['mars','air']]) {
+for (const [o, m] of [['usa','sea'],['usa','land'],['china','land'],['mars','air']]) {
   reset(); r = await post('admin', { action:'create_load', data:{ origin:o, mode:m } }); ok(`cargo route ${o}/${m} is refused`, r.status===400 && !fixtures.__writes.some(x => x.table==='cargo_loads'), JSON.stringify(r))
 }
-for (const [who, o, m, want] of [['warehouse_uae','china','air',403],['wh-china','dubai','land',403],['wh-china','china','air',200],['warehouse_uae','dubai','air',200],['wh-usa','usa','air',200],['accountant','usa','air',200],['wh-erbil','dubai','land',403]]) {
+for (const [who, o, m, want] of [['warehouse_uae','china','air',403],['wh-china','dubai','land',403],['wh-china','china','air',200],['warehouse_uae','dubai','air',200],['warehouse_uae','dubai','sea',200],['wh-usa','usa','air',200],['accountant','usa','air',200],['wh-erbil','dubai','land',403]]) {
   reset(); r = await post(who, { action:'create_load', data:{ origin:o, mode:m } }); ok(`cargo open ${o}/${m} load by ${who} -> ${want}`, r.status===want, JSON.stringify(r))
 }
 reset(); r = await post('wh-china', { action:'set_load_status', data:{ id:L1, status:'shipped' } }); ok('cargo China staff cannot ship a Dubai load', r.status===403, JSON.stringify(r))
