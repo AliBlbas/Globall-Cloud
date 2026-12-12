@@ -68,7 +68,7 @@ const required = [
   'gc-cargo-ops-20261212.js', 'gc-cargo-ops-20261212.css',
   'supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql', 'supabase/migrations/20261212122959_cargo_customer_balances.sql',
   'supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql',
-  'supabase/migrations/20261212194500_enable_dubai_sea_cargo_route.sql',
+  'supabase/migrations/20261212164622_enable_dubai_sea_cargo_route.sql',
   'supabase/functions/cargo-loads/index.ts', 'supabase/migrations/20261211053633_cargo_loads_v1.sql',
   'supabase/functions/super-admin-control/index.ts', 'supabase/functions/super-admin-control/deno.json',
   'supabase/functions/customer-requests/index.ts', 'supabase/functions/customer-requests/deno.json',
