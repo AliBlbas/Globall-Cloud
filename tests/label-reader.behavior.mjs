@@ -50,6 +50,32 @@ const headers = read('_headers')
 const pageCsp = middleware.match(/export const CONTENT_SECURITY_POLICY = "([^"]+)"/)?.[1] || ''
 const workerCsp = middleware.match(/export const OCR_WORKER_CSP = "([^"]+)"/)?.[1] || ''
 const headerWorkerBlock = headers.split('/vendor/tesseract-7.0.0/*\n')[1]?.split('\n\n')[0] || ''
+// The number printed under a torn barcode, as OCR returns it from real J&T labels.
+const tr = (text) => reader.trackingFromText(text)
+check('printed J&T number split by OCR is joined', tr('JTE30054459 6345') === 'JTE300544596345')
+check('printed J&T number with O for 0 is fixed', tr('JTE3OO544596345') === 'JTE300544596345')
+check('a weight on the next line is not joined to the number', tr('JTE300544596345\n2.08 KG') === 'JTE300544596345' && tr('JTE30054459 6345 2.08') === 'JTE300544596345')
+check('a price next to the number is not joined', tr('xx JTE300544596345 142 AED') === 'JTE300544596345')
+check('phone numbers and the J&T logo are not parcel numbers', tr('+971-507206201 8602586707811') === '' && tr('J&T EXPRESS JTEXPRESS 1/1') === '')
+check('a UPS number keeps its letters', tr('1Z999AA10123456784') === '1Z999AA10123456784')
+
+// Our own carton stickers carry the GC code inside the barcode.
+check('a GC sticker barcode names its customer and carton', same(reader.parseSticker('GC-244-7F3A09C2-C003'), { code: 'GC-244-7F3A09C2-C003', gc: 'GC-244', batch: '7F3A09C2', carton: 3 }))
+check('a sticker for a customer without a code has no GC code', reader.parseSticker('GCN-7F3A09C2-C012')?.gc === '')
+check('stickers from the warehouse receipts screen are understood too', reader.parseSticker('GC-338-73BD05256FD3-C001')?.gc === 'GC-338')
+check('a carrier parcel number is not a sticker', reader.parseSticker('JTE300544596345') === null && reader.parseSticker('GC-0-7F3A09C2-C001') === null)
+
+// Carton stickers are drawn and printed by their own module, in the page.
+const stickers = read('gc-cargo-stickers-20261211.js')
+const stickerCode = stickers.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
+check('the Staff Console loads the sticker module before the cargo screen', staff.includes('/gc-cargo-stickers-20261211.js?v=') && staff.indexOf('gc-cargo-stickers-20261211.js') < staff.indexOf('gc-staff-cargo-loads-20261211.js'))
+check('stickers are printed in the page, not in a pop-up, and tidy up after printing', !stickerCode.includes('window.open') && stickerCode.includes('window.print()') && stickerCode.includes("addEventListener('afterprint'") && stickerCode.includes('@page{size:'))
+check('sticker text is set as text; the QR code is parsed as SVG, never as HTML', !stickerCode.includes('innerHTML') && !stickerCode.includes('insertAdjacentHTML') && stickerCode.includes("parseFromString(text, 'image/svg+xml')"))
+check('stickers carry a CODE128 barcode and a QR code of the carton code', stickerCode.includes("format: 'CODE128'") && stickerCode.includes("window.QRCode.toString(code, { type: 'svg'"))
+check('stickers show the time in the receiving warehouse time zone', stickerCode.includes("'Asia/Dubai'") && stickerCode.includes("'Asia/Shanghai'"))
+check('stickers are offered for 100x150, 100x100 and A4', ['100x150', '100x100', 'a4'].every((k) => stickerCode.includes(k)))
+check('the receive form asks for stickers and sends the choice', cargo.includes('data-stickers') && cargo.includes("fd.append('stickers', '1')") && cargo.includes("post('stickers', { item_id: i.id, count: n })"))
+check('a scanned sticker of a carton already received is named in the warning', cargo.includes("p.kind === 'sticker'") && cargo.includes('carton_total'))
 check('the Staff Console loads the reader before the cargo screen', staff.indexOf('gc-label-reader-20261211.js') > 0 && staff.indexOf('gc-label-reader-20261211.js') < staff.indexOf('gc-staff-cargo-loads-20261211.js'))
 check('the receive form offers the scan button only when the reader is there', cargo.includes("typeof window.gcLabelReader?.scan === 'function'") && cargo.includes('window.gcLabelReader.scan({'))
 check('the label photo is attached to the receipt (it reaches the customer)', cargo.includes('photos.add(await shrink(out.photo))'))
