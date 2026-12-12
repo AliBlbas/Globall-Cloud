@@ -625,6 +625,11 @@
     const weightHtml = weight !== null ? ltrText(`${num(weight)} kg`)
       : dubaiWeight !== null ? `${ltrText(`${num(dubaiWeight)} kg`)} <small class="muted">(${esc(place)})</small>` : (byCbm ? '—' : '<span class="muted">چاوەڕێی کێشان</span>');
     const cbmHtml = isNum(line.cbm) ? ltrText(`${num(line.cbm, 3)} CBM`) : '<span class="muted">چاوەڕێی پێوان</span>';
+    // Cartons scanned in at Erbil: "2 / 3 کارتۆن گەیشتووە".
+    const cartons = line.cartons && Number(line.cartons.expected) > 0 && Number(line.cartons.labelled) > 0 ? line.cartons : null;
+    const cartonHtml = cartons && line.stage !== 'dubai' && line.stage !== 'delivered'
+      ? `<div class="cargo-cartons${Number(cartons.in_erbil) >= Number(cartons.expected) ? ' is-complete' : ''}"><span>${icon('pin')}</span><p><strong>${ltrText(`${num(cartons.in_erbil, 0)} / ${num(cartons.expected, 0)}`)}</strong> کارتۆن گەیشتووەتە هەولێر${Number(cartons.in_erbil) < Number(cartons.expected) ? ` · ${ltrText(num(Number(cartons.expected) - Number(cartons.in_erbil), 0))} لە ڕێگادایە` : ''}</p><i style="--done:${Math.round(Math.min(1, Number(cartons.in_erbil) / Number(cartons.expected)) * 100)}%"></i></div>`
+      : '';
     return `<article class="card cargo-line" data-cargo-line="${esc(line.id)}">
       <div class="receipt-head">
         <div><p class="eyebrow">جۆری کاڵا</p><strong>${esc(line.item_type || '—')}</strong></div>
@@ -645,12 +650,36 @@
         <div><span class="muted">کۆی نرخ</span><strong>${ltrText(usd(line.amount_usd))}</strong>${isNum(line.amount_iqd) ? `<small>${ltrText(iqd(line.amount_iqd))}</small>` : ''}</div>
         ${pill(line.payment_status || 'unpaid')}
       </div>` : `<p class="fine">${byCbm ? 'نرخ دوای پێوانی قەبارەی کاڵاکان (CBM) دیاری دەکرێت.' : 'نرخ دوای کێشانی کاڵاکان لە هەولێر دیاری دەکرێت.'}</p>`}
-      <p class="fine">${dates.length ? `وەرگرتن لە ${esc(place)}: ${dates.slice(0, 6).map((day) => esc(fmtDate(day, false))).join('، ')}` : ''}${line.erbil_arrived_at ? `${dates.length ? ' · ' : ''}گەیشتنە هەولێر: ${esc(fmtDate(line.erbil_arrived_at))}` : ''}${line.delivered_at ? ` · گەیەنرا: ${esc(fmtDate(line.delivered_at))}` : ''}</p>
+      ${cartonHtml}
+      <p class="fine">${dates.length ? `وەرگرتن لە ${esc(place)}: ${dates.slice(0, 6).map((day) => esc(fmtDate(day, false))).join('، ')}` : ''}${line.erbil_arrived_at ? `${dates.length ? ' · ' : ''}گەیشتنە هەولێر: ${esc(fmtDate(line.erbil_arrived_at))}` : ''}${line.delivered_at ? ` · گەیەنرا: ${esc(fmtDate(line.delivered_at))}` : ''}${line.delivered_at && line.delivery_receiver ? ` · وەرگر: ${esc(line.delivery_receiver)}` : ''}</p>
       ${cargoPhotos(line.dubai_photos, line.dubai_photo_count, `وێنەکانی ${place}`)}
       ${cargoPhotos(line.erbil_photos, line.erbil_photo_count, 'وێنەکانی هەولێر')}
+      ${cargoPhotos(line.delivery_photos, line.delivery_photo_count, 'وێنەی گەیاندن')}
     </article>`;
   };
+  // What the customer owes for cargo and the payments they made (cargo_account from customer-self).
+  const PAY_METHOD = { cash: 'نەختینە', transfer: 'حەواڵە', card: 'کارت', other: 'تر' };
+  const renderCargoAccount = () => {
+    const box = byId('cargoAccount');
+    if (!box) return;
+    const acc = data().cargo_account;
+    if (!acc || !(Number(acc.billed_usd) > 0 || (acc.payments || []).length)) { box.hidden = true; box.innerHTML = ''; return; }
+    const due = Number(acc.due_usd) || 0;
+    const payments = Array.isArray(acc.payments) ? acc.payments : [];
+    box.hidden = false;
+    box.innerHTML = `<div class="cargo-account-head">
+        <div><p class="eyebrow">حسابی کارگۆ</p><strong class="${due > 0 ? 'is-due' : 'is-clear'}">${due > 0 ? `${ltrText(usd(due))} ماوە` : due < 0 ? `${ltrText(usd(-due))} پارەی زیادە لات هەیە` : 'هیچ قەرزێکت نییە'}</strong></div>
+        <dl class="facts">
+          <div><dt>کۆی نرخ</dt><dd>${ltrText(usd(acc.billed_usd))}</dd></div>
+          <div><dt>دراوە</dt><dd>${ltrText(usd(acc.paid_usd))}</dd></div>
+          <div><dt>ماوە</dt><dd>${ltrText(usd(Math.max(0, due)))}</dd></div>
+        </dl>
+      </div>
+      ${Number(acc.unpriced_lines) > 0 ? `<p class="fine">${ltrText(num(acc.unpriced_lines, 0))} جۆر هێشتا نەکێشراوە یان نرخی بۆ دانەنراوە؛ دوای کێشان دەخرێتە سەر حساب.</p>` : ''}
+      ${payments.length ? `<details class="cargo-payments"><summary>پارەدانەکانت (${ltrText(num(payments.length, 0))})</summary><ul>${payments.map((payment) => `<li><span>${esc(fmtDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(PAY_METHOD[payment.method] || '')}${payment.load_code ? ` · بار ${ltrText(payment.load_code)}` : ''}</small></li>`).join('')}</ul></details>` : ''}`;
+  };
   const renderCargo = () => {
+    renderCargoAccount();
     const lines = cargoLines();
     const count = (key) => lines.filter((line) => line.stage === key).length;
     byId('cargoKpis').innerHTML = [

@@ -493,6 +493,23 @@ a.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
 .cargo-total small { font-size: 13px; font-weight: 700; color: var(--text-2); }
 .cargo-photos { display: grid; gap: 8px; }
 .cargo-line .fine:empty { display: none; }
+.cargo-cartons { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 12px 14px; border-radius: 12px; background: var(--surface-2); overflow: hidden; }
+.cargo-cartons > span { display: inline-flex; color: var(--brand-strong); }
+.cargo-cartons > span svg { width: 18px; height: 18px; }
+.cargo-cartons p { margin: 0; font-size: 14px; }
+.cargo-cartons strong { font-size: 16px; font-weight: 900; }
+.cargo-cartons i { position: absolute; inset-inline-start: 0; bottom: 0; height: 4px; width: var(--done, 0%); background: var(--brand); border-radius: 0 4px 4px 0; }
+.cargo-cartons.is-complete i { background: var(--ok); }
+.cargo-account { display: grid; gap: 10px; }
+.cargo-account-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+.cargo-account-head strong { font-size: 22px; font-weight: 900; }
+.cargo-account-head strong.is-due { color: var(--warn); }
+.cargo-account-head strong.is-clear { color: var(--ok); }
+.cargo-account .facts { margin: 0; }
+.cargo-payments summary { cursor: pointer; font-weight: 800; }
+.cargo-payments ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.cargo-payments li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.cargo-payments li small { color: var(--text-2); }
 
 /* ---------- Finance ---------- */
 .rate-result { display: grid; gap: 4px; padding: 16px; margin-top: 14px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--line); }

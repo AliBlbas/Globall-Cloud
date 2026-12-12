@@ -65,6 +65,9 @@ const required = [
   'gc-staff-command-deck-20261023.css', 'gc-staff-mobile-dock-20261016.js',
   'gc-staff-cargo-loads-20261211.js', 'gc-staff-cargo-loads-20261211.css', 'gc-cargo-stickers-20261211.js',
   'supabase/migrations/20261211210607_cargo_carton_stickers.sql',
+  'gc-cargo-ops-20261212.js', 'gc-cargo-ops-20261212.css',
+  'supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql', 'supabase/migrations/20261212122959_cargo_customer_balances.sql',
+  'supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql',
   'supabase/functions/cargo-loads/index.ts', 'supabase/migrations/20261211053633_cargo_loads_v1.sql',
   'supabase/functions/super-admin-control/index.ts', 'supabase/functions/super-admin-control/deno.json',
   'supabase/functions/customer-requests/index.ts', 'supabase/functions/customer-requests/deno.json',
@@ -107,6 +110,21 @@ const configChecks = [
   ['account-admin deploy is wired to Product pushes with an explicit safe skip when the GitHub token is absent', read('.github/workflows/supabase-functions-deploy.yml').includes('deploy-account-admin:') && read('.github/workflows/supabase-functions-deploy.yml').includes("github.event_name == 'push'") && read('.github/workflows/supabase-functions-deploy.yml').includes('functions deploy account-admin') && read('.github/workflows/supabase-functions-deploy.yml').includes('available=false') && config.includes('[functions.account-admin]') && config.includes('verify_jwt = true')],
 ]
 for (const [label, passed] of configChecks) passed ? ok(label) : fail(label)
+
+// $ is document.querySelector in the Staff scripts: one element, never a list.
+// $('.nav-btn').forEach(...) broke the Dubai manifest tab on 2026-12-02.
+{
+  const singleDollar = /const\s+\$\s*=\s*\([^)]*\)\s*=>\s*\(?[^;\n]*\.querySelector\(/
+  const listCall = /(?<![\w$])\$\(\s*(['"])[^'"]*\1\s*(?:,[^)]*)?\)\.(forEach|map|filter|some|every|reduce)\(/
+  const offenders = readdirSync(ROOT)
+    .filter((name) => /^(gc-staff-|staff-os-|gc-cargo-).*\.js$/.test(name))
+    .filter((name) => { const src = read(name); return singleDollar.test(src) && listCall.test(src) })
+  offenders.length ? fail(`Staff scripts call a list method on a single $() element: ${offenders.join(', ')}`) : ok('Staff scripts never call list methods on a single $() element')
+  const manifest = read('gc-staff-land-manifest-20261018.js')
+  manifest.includes("$$('.nav-btn').forEach") && manifest.includes("if (v && typeof v === 'object')")
+    ? ok('Dubai manifest tab marks its nav button and keeps typed GC codes')
+    : fail('Dubai manifest tab must mark nav buttons with $$ and read GC codes from row objects')
+}
 
 const runtimeFiles = walk(ROOT, ['.js', '.mjs', '.ts', '.html', '.css', '.json', '.toml'])
 for (const file of runtimeFiles) {
@@ -163,6 +181,25 @@ const surfaceChecks = [
   ['customer receipt evidence is owner-scoped and shows cartons, time and photos', portal.includes("callFn('customer-self'") && portal.includes('receipt.cartons') && portal.includes('receipt.carton_count') && portal.includes('photo_taken_at')],
   ['customer sees own goods per load (Dubai/Erbil photos, kg, $ and IQD) and cargo alerts open that view', index.includes('data-view="cargo"') && index.includes('data-nav="cargo"') && portal.includes("cargo: ['") && portal.includes('const renderCargo') && portal.includes('data().cargo_lines') && /cargoPhotos[\s\S]{0,200}safeUrl/.test(portal)],
   ['Loads tab is wired into the Staff Console with its own module and stylesheet', staff.includes('/gc-staff-cargo-loads-20261211.js?v=') && staff.includes('/gc-staff-cargo-loads-20261211.css?v=') && staffController.includes("tab==='loads'") && /\[functions\.cargo-loads\][\s\S]*?verify_jwt\s*=\s*true/.test(config)],
+  ['Erbil scan, delivery, accounts and dashboard load after the Loads module in the Staff Console', (() => {
+    const loads = staff.indexOf('/gc-staff-cargo-loads-20261211.js?v='), opsJs = staff.indexOf('/gc-cargo-ops-20261212.js?v=')
+    const opsSrc = read('gc-cargo-ops-20261212.js'), loadsSrc = read('gc-staff-cargo-loads-20261211.js')
+    return loads > 0 && opsJs > loads && staff.includes('/gc-cargo-ops-20261212.css?v=') && loadsSrc.includes('window.gcCargoKit = Object.freeze(')
+      && opsSrc.includes('window.gcCargoOps = Object.freeze(') && ['erbil_scan', 'record_payment', 'void_payment', "?view=delivery&", '?view=debts', '?view=dashboard', '?view=account&'].every((x) => opsSrc.includes(x))
+      && opsSrc.includes("fd.append('action', 'deliver')") && opsSrc.includes('codeOnly: true')
+  })()],
+  ['payments, debts and carton scans live in server-only tables and functions', (() => {
+    const mig = read('supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql'), view = read('supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql')
+    return /create table if not exists public\.cargo_payments/i.test(mig) && /alter table public\.cargo_payments enable row level security/i.test(mig)
+      && /revoke all on (table )?public\.cargo_payments from (public, )?anon, authenticated/i.test(mig)
+      && ['cargo_erbil_scan_v1', 'cargo_deliver_v1', 'cargo_record_payment_v1', 'cargo_void_payment_v1'].every((f) => new RegExp('revoke all on function public\\.' + f + '[\\s\\S]*?from (public, )?anon, authenticated', 'i').test(mig))
+      && /security_invoker/i.test(view) && /revoke all on (table )?public\.cargo_customer_balances from (public, )?anon, authenticated/i.test(view)
+  })()],
+  ['customers see their cartons, delivery proof and cargo account, never the driver', (() => {
+    const self = read('supabase/functions/customer-self/index.ts')
+    return index.includes('id="cargoAccount"') && portal.includes('const renderCargoAccount = ') && portal.includes('cargo-cartons')
+      && self.includes('export async function customerCargoAccount') && self.includes('cargo_account') && !/delivery_driver\s*:/.test(self.slice(self.indexOf('function customerCargoLines')))
+  })()],
   ['customer portal is one stylesheet and one controller, both same-origin', (index.match(/rel="stylesheet"/g) || []).length === 1 && index.includes('href="/app/portal.css?v=') && (index.match(/<script\b/g) || []).length === 2],
   ['China general cargo no longer maps to the Screen/Display rate', pricingHotfix.includes("'generalcargonobatteryscreen'") && pricingHotfix.includes("'china_erbil_air_general_cargo_no_battery_screen_'") && pricingHotfix.includes("'china_erbil_air_screen_display'")],
   ['GC-code customer login gets a synthetic Auth email when no real email exists', accountAdmin.includes("const loginEmail = email || 'gc-' + crypto.randomUUID() + '@customers.globall-cloud.internal'") && accountAdmin.includes('temporary_password: authResult.temporaryPassword') && customerGcLogin.includes('getUserById') && customerGcLogin.includes('signInWithPassword')],
@@ -178,7 +215,7 @@ const surfaceChecks = [
     '/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-3',
     '/gc-staff-traffic-intelligence.js?v=20261101-1',
     '/gc-staff-customer-bridge-20261019.js?v=3',
-    '/gc-staff-land-manifest-20261018.js?v=4',
+    '/gc-staff-land-manifest-20261018.js?v=5',
     '/staff-ai-workspace-20260915.js?v=20260915-1',
     '/staff-console-hardening-20260916.js?v=20260916-1',
     '/gc-staff-final-20260922.js?v=1',
