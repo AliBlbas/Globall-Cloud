@@ -68,6 +68,7 @@ const required = [
   'gc-cargo-ops-20261212.js', 'gc-cargo-ops-20261212.css',
   'supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql', 'supabase/migrations/20261212122959_cargo_customer_balances.sql',
   'supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql',
+  'supabase/migrations/20261212194500_enable_dubai_sea_cargo_route.sql',
   'supabase/functions/cargo-loads/index.ts', 'supabase/migrations/20261211053633_cargo_loads_v1.sql',
   'supabase/functions/super-admin-control/index.ts', 'supabase/functions/super-admin-control/deno.json',
   'supabase/functions/customer-requests/index.ts', 'supabase/functions/customer-requests/deno.json',
@@ -158,6 +159,8 @@ const superAdminControl = read('supabase/functions/super-admin-control/index.ts'
 const customerRequests = read('supabase/functions/customer-requests/index.ts')
 const quoteGuard = read('supabase/migrations/20261211114230_quote_request_guard_allows_service_role.sql')
 const invoiceModule = read('gc-staff-invoice-system-20261116.js')
+const cargoLoadsModule = read('gc-staff-cargo-loads-20261211.js')
+const cargoLoadsStyles = read('gc-staff-cargo-loads-20261211.css')
 // PNG width/height straight from the IHDR chunk.
 const pngSize = (file) => { const b = readFileSync(join(ROOT, file)); return b.toString('ascii', 1, 4) === 'PNG' ? [b.readUInt32BE(16), b.readUInt32BE(20)] : [0, 0]; };
 const manifestIcons = (file) => JSON.parse(read(file)).icons || [];
@@ -181,6 +184,7 @@ const surfaceChecks = [
   ['customer receipt evidence is owner-scoped and shows cartons, time and photos', portal.includes("callFn('customer-self'") && portal.includes('receipt.cartons') && portal.includes('receipt.carton_count') && portal.includes('photo_taken_at')],
   ['customer sees own goods per load (Dubai/Erbil photos, kg, $ and IQD) and cargo alerts open that view', index.includes('data-view="cargo"') && index.includes('data-nav="cargo"') && portal.includes("cargo: ['") && portal.includes('const renderCargo') && portal.includes('data().cargo_lines') && /cargoPhotos[\s\S]{0,200}safeUrl/.test(portal)],
   ['Loads tab is wired into the Staff Console with its own module and stylesheet', staff.includes('/gc-staff-cargo-loads-20261211.js?v=') && staff.includes('/gc-staff-cargo-loads-20261211.css?v=') && staffController.includes("tab==='loads'") && /\[functions\.cargo-loads\][\s\S]*?verify_jwt\s*=\s*true/.test(config)],
+  ['Staff cargo loads show China, USA and Dubai route cards, including Dubai sea billed by CBM', cargoLoadsModule.includes("const REGION_ORDER = ['china', 'usa', 'dubai']") && cargoLoadsModule.includes("'dubai/sea': 'DXB-SEA'") && cargoLoadsModule.includes("sea: 'دوبەی") === false && cargoLoadsModule.includes('data-route-origin=') && cargoLoadsStyles.includes('.gl-regions{')],
   ['Erbil scan, delivery, accounts and dashboard load after the Loads module in the Staff Console', (() => {
     const loads = staff.indexOf('/gc-staff-cargo-loads-20261211.js?v='), opsJs = staff.indexOf('/gc-cargo-ops-20261212.js?v=')
     const opsSrc = read('gc-cargo-ops-20261212.js'), loadsSrc = read('gc-staff-cargo-loads-20261211.js')
