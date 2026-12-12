@@ -566,6 +566,65 @@ r = await get('warehouse_uae', 'view=parcel&tracking=%3Cx%3E'); ok('cargo parcel
 reset(); r = await get('warehouse_uae', `view=item&id=${IT1}`)
 ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_number==='JTE111222333', JSON.stringify(r.body.parcels))
 
+// carton stickers: one GC sticker per carton, registered so a scan names the customer
+const STICKER = /^GC-1001-[0-9A-F]{8}-C00[1-3]$/
+const stickerRows = () => fixtures.__writes.filter(w => w.table==='cargo_parcels' && w.op==='insert').map(w => w.v)
+const lastAudit = (action) => { const w = fixtures.__writes.filter(x => x.table==='staff_activity_log' && x.v.action===`cargo.${action}`).pop(); return w ? JSON.parse(w.v.details) : null }
+reset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'ELECTRONICS', boxes:3, stickers:'1' }, [photo()])
+{ const rows = stickerRows()[0] ?? [], set = r.body.sticker_set
+  ok('cargo receipt with stickers makes one sticker per carton', r.status===200 && set?.stickers.length===3 && set.stickers.every(s => STICKER.test(s.code)) && set.stickers.map(s => `${s.carton}/${s.total}`).join()==='1/3,2/3,3/3', JSON.stringify(r.body))
+  ok('cargo stickers of one receipt share a print batch', new Set(set?.stickers.map(s => s.code.split('-')[2])).size===1, JSON.stringify(set))
+  ok('cargo stickers are registered against the line, customer and load', rows.length===3 && rows.every(x => x.kind==='sticker' && x.carrier==='GLOBALL CLOUD' && x.item_id==='new-line' && x.load_id===L1 && x.gc_code==='GC-1001' && x.directory_customer_id===C1 && x.carton_total===3 && x.read_method==='manual' && x.created_by==='warehouse_uae') && rows.map(x => x.carton_no).join()==='1,2,3' && rows.map(x => x.tracking_number).join()===set.stickers.map(s => s.code).join(), JSON.stringify(rows))
+  ok('cargo sticker carries the name, route and load it is printed with', set?.gc_code==='GC-1001' && set.name==='Ahmad' && set.load_code==='54' && set.origin==='dubai' && set.mode==='land' && set.item_type==='ELECTRONICS' && Boolean(set.stickers[0].created_at), JSON.stringify(set))
+  ok('cargo receipt with stickers is audited with the count', lastAudit('dubai_received')?.stickers===3 && r.body.stickers_failed===false, JSON.stringify(fixtures.__writes.filter(x => x.table==='staff_activity_log'))) }
+reset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:2 })
+ok('cargo receipt without stickers registers none', r.status===200 && r.body.sticker_set===null && !stickerRows().length && lastAudit('dubai_received')?.stickers===0, JSON.stringify(r.body))
+reset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, customer_label:'Yasr orange erbil', item_type:'GENERAL', boxes:2, stickers:'on' })
+ok('cargo stickers of a customer without a GC code start with GCN and carry the name', r.status===200 && r.body.sticker_set?.stickers.length===2 && r.body.sticker_set.stickers.every(s => /^GCN-[0-9A-F]{8}-C00[12]$/.test(s.code)) && r.body.sticker_set.name==='Yasr orange erbil' && r.body.sticker_set.gc_code===null && stickerRows()[0].every(x => x.gc_code===null && x.directory_customer_id===null), JSON.stringify(r.body))
+reset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:0, pieces:5, stickers:'true' })
+ok('cargo loose pieces get one sticker', r.status===200 && r.body.sticker_set?.stickers.length===1 && r.body.sticker_set.stickers[0].total===1, JSON.stringify(r.body))
+reset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:301, stickers:'1' }, [photo()])
+ok('cargo more than 300 stickers at once is refused before any upload', r.status===400 && !fixtures.__uploads.length && !fixtures.__rpc.length, JSON.stringify(r))
+reset(); fixtures.__insertErrors = { cargo_parcels:[{ code:'23505', message:'duplicate key value violates unique constraint "cargo_parcels_tracking_unique"' }] }
+r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:2, stickers:'1' })
+{ const tries = stickerRows()
+  ok('cargo a sticker batch id already in use is drawn again', r.status===200 && tries.length===2 && r.body.sticker_set?.stickers.map(s => s.code).join()===tries[1].map(x => x.tracking_number).join(), JSON.stringify([r.body, tries])) }
+reset(); fixtures.__insertErrors = { cargo_parcels:[{ code:'42501', message:'permission denied' }] }
+r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:2, stickers:'1' })
+ok('cargo goods are still received when the stickers cannot be saved', r.status===200 && r.body.item?.id==='new-line' && r.body.sticker_set===null && r.body.stickers_failed===true && lastAudit('dubai_received')?.stickers===0, JSON.stringify(r.body))
+fixtures.__insertErrors = null
+
+// more stickers for a line already received
+reset(); r = await post('warehouse_uae', { action:'stickers', data:{ item_id:IT1, count:2 } })
+ok('cargo origin staff can print more stickers for a line', r.status===200 && r.body.sticker_set?.stickers.length===2 && r.body.sticker_set.stickers.every(s => /^GC-1001-[0-9A-F]{8}-C00[12]$/.test(s.code)) && r.body.sticker_set.load_code==='53' && stickerRows()[0]?.every(x => x.item_id===IT1 && x.load_id===L2 && x.kind==='sticker'), JSON.stringify(r))
+ok('cargo printing stickers is audited', lastAudit('stickers_printed')?.count===2, JSON.stringify(fixtures.__writes))
+for (const [who, item, count, status, why] of [['driver', IT1, 2, 403, 'drivers'], ['wh-china', IT1, 2, 403, 'China staff on a Dubai line'], ['warehouse_uae', IT1, 0, 400, 'zero'], ['warehouse_uae', IT1, 301, 400, 'over 300'], ['warehouse_uae', IT1, 'x', 400, 'not a number'], ['warehouse_uae', 'nope', 2, 400, 'bad line id']]) {
+  reset(); r = await post(who, { action:'stickers', data:{ item_id:item, count } })
+  ok(`cargo stickers refused: ${why}`, r.status===status && !stickerRows().length, JSON.stringify(r))
+}
+reset(); fixtures.cargo_load_items.push({ id:'99999999-9999-4999-8999-999999999999', load_id:L3, directory_customer_id:null, gc_code:null, customer_label:'Old', item_type:'SHEIN', boxes:1, pieces:0 })
+r = await post('super_admin', { action:'stickers', data:{ item_id:'99999999-9999-4999-8999-999999999999', count:1 } })
+ok('cargo stickers are not printed for a closed load', r.status===409 && !stickerRows().length, JSON.stringify(r))
+reset(); r = await post('accountant', { action:'stickers', data:{ item_id:IT3, count:1 } })
+ok('cargo rate managers can print stickers for any route', r.status===200 && r.body.sticker_set?.origin==='china', JSON.stringify(r))
+
+// a printed sticker is a parcel: listed on its line, found by a scan, never received twice
+const SCODE = 'GC-1001-0A1B2C3D-C002'
+reset(); fixtures.cargo_parcels.push(
+  { tracking_number:'GC-1001-0A1B2C3D-C001', carrier:'GLOBALL CLOUD', kind:'sticker', carton_no:1, carton_total:2, load_id:L2, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-02', read_method:'manual', created_at:'2026-12-02T09:00:00Z' },
+  { tracking_number:SCODE, carrier:'GLOBALL CLOUD', kind:'sticker', carton_no:2, carton_total:2, load_id:L2, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-02', read_method:'manual', created_at:'2026-12-02T09:00:00Z' })
+r = await get('warehouse_uae', `view=item&id=${IT1}`)
+ok('cargo line detail keeps courier parcels and stickers apart', r.status===200 && r.body.parcels.length===1 && r.body.parcels[0].tracking_number==='JTE111222333' && r.body.sticker_set?.stickers.map(s => `${s.code}:${s.carton}/${s.total}`).join()===`GC-1001-0A1B2C3D-C001:1/2,${SCODE}:2/2` && r.body.sticker_set.name==='Ahmad' && r.body.sticker_set.load_code==='53', JSON.stringify(r.body))
+reset(); r = await get('warehouse_uae', `view=item&id=${IT2}`)
+ok('cargo line without stickers has no sticker set', r.status===200 && r.body.sticker_set===null && Array.isArray(r.body.parcels), JSON.stringify(r.body))
+reset(); fixtures.cargo_parcels.push({ tracking_number:SCODE, carrier:'GLOBALL CLOUD', kind:'sticker', carton_no:2, carton_total:2, load_id:L2, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-02', read_method:'manual', created_at:'2026-12-02T09:00:00Z' })
+r = await get('warehouse_uae', `view=parcel&tracking=${SCODE.toLowerCase()}`)
+ok('cargo a scanned sticker names its customer, load and carton', r.status===200 && r.body.parcel?.kind==='sticker' && r.body.parcel.carton_no===2 && r.body.parcel.carton_total===2 && r.body.parcel.gc_code==='GC-1001' && r.body.parcel.load_code==='53', JSON.stringify(r))
+r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:SCODE }, [photo()])
+ok('cargo a carton with a printed sticker cannot be received again', r.status===409 && r.body.code==='duplicate_parcel' && r.body.parcel?.kind==='sticker' && r.body.parcel.carton_no===2 && !fixtures.__uploads.length, JSON.stringify(r))
+r = await get('warehouse_uae', 'view=parcel&tracking=JTE111222333')
+ok('cargo a courier parcel is reported as a courier parcel', r.body.parcel?.kind==='carrier' && r.body.parcel.carton_no===null, JSON.stringify(r))
+
 // CBM billing for sea loads
 reset(); r = await get('finance', `view=load&id=${L4}`)
 ok('cargo sea load profit is CBM × carrier price per CBM', r.status===200 && r.body.summary.total.billing_unit==='cbm' && r.body.summary.total.cbm===2 && r.body.summary.total.amount_usd===360 && r.body.summary.total.carrier_cost_usd===240 && r.body.summary.total.profit_usd===120, JSON.stringify(r.body.summary))

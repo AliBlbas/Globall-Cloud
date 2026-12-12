@@ -83,7 +83,47 @@
     return { gc, carrier: carrierOf('', src) };
   }
 
-  const api = { parseLabel, cleanTracking, carrierOf };
+  // Our own carton sticker: GC-244-7F3A09C2-C001 (or GCN-… for a customer
+  // without a code). The barcode itself carries the GC code, so no OCR is needed.
+  const STICKER_RE = /^(GC-([1-9]\d{1,5})|GCN)-([0-9A-F]{8,12})-C(\d{3})$/;
+  function parseSticker(code) {
+    const m = STICKER_RE.exec(cleanTracking(code));
+    if (!m) return null;
+    return { code: m[0], gc: m[2] ? 'GC-' + m[2] : '', batch: m[3], carton: Number(m[4]) };
+  }
+
+  // When the barcode is torn or smudged, the number printed under it is read
+  // instead. Only numbers with a carrier prefix are taken: a bare run of digits
+  // on a label is as likely a phone number as a parcel.
+  const PRINTED_TRACKING = [
+    /\b1Z[0-9A-Z]{16}\b/,                      // UPS
+    /\bSF\s?\d{10,15}\b/,                      // SF Express
+    /\bYT\s?\d{10,18}\b/,                      // YunExpress
+    /\bJJ?D\s?\d{10,20}\b/,                    // DHL eCommerce
+    /\bSMSA?\s?\d{8,14}\b/,                    // SMSA
+  ];
+  const fixDigits = (s) => s.replace(/[^0-9]/g, (c) => DIGIT_FIX[c] || '');
+  function trackingFromText(text) {
+    const up = String(text || '').normalize('NFKC').toUpperCase();
+    // J&T (JTE300544596345): OCR often splits the digits once ("JTE30054459 6345").
+    // The second part is joined only while the whole stays a J&T length, so a
+    // weight or price printed next to it is never swallowed.
+    const jt = /\b(JT[A-Z]?) ?([0-9OISZB]{3,13})(?: ([0-9OISZB]{1,10}))?(?![0-9A-Z.,])/.exec(up);
+    if (jt) {
+      let digits = fixDigits(jt[2]);
+      if (jt[3] && digits.length + jt[3].length <= 13) digits += fixDigits(jt[3]);
+      if (digits.length >= 10 && digits.length <= 13) return jt[1] + digits;
+    }
+    for (const re of PRINTED_TRACKING) {
+      const m = re.exec(up);
+      if (!m) continue;
+      const t = cleanTracking(m[0].replace(/\s+/g, ''));
+      if (t && t.length >= 10) return t;
+    }
+    return '';
+  }
+
+  const api = { parseLabel, cleanTracking, carrierOf, parseSticker, trackingFromText };
 
   // Node (unit tests) stops here: everything below needs a browser.
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -190,10 +230,20 @@
   async function readBarcode(bmp, report) {
     report('barcode');
     const lib = await loadZXing();
-    const reader = new lib.BrowserMultiFormatReader();
+    // TRY_HARDER (hint 3) scans more rows of a torn or smudged barcode; the
+    // formats (hint 2) are the ones found on parcels and on our own stickers.
+    const F = lib.BarcodeFormat || {};
+    const formats = ['CODE_128', 'CODE_39', 'CODE_93', 'EAN_13', 'EAN_8', 'ITF', 'UPC_A', 'CODABAR', 'QR_CODE', 'DATA_MATRIX']
+      .map((k) => F[k]).filter((v) => v !== undefined);
+    const hints = new Map([[3, true]]);
+    if (formats.length) hints.set(2, formats);
+    const reader = new lib.BrowserMultiFormatReader(hints);
+    // A smaller copy smooths scratches and pen marks across the bars, so the
+    // small sizes come first; each try takes well under half a second.
     const tries = [
-      { maxSide: MAX_SIDE }, { maxSide: 1200 }, { maxSide: MAX_SIDE, rotate: 1 }, { maxSide: 1200, rotate: 1 },
-      { maxSide: 1600, crop: [0, 0, 1, 0.6] }, { maxSide: 1600, crop: [0, 0.4, 1, 0.6] },
+      { maxSide: 900 }, { maxSide: 1400 }, { maxSide: 900, crop: [0, 0.3, 1, 0.45] }, { maxSide: 900, crop: [0, 0.4, 1, 0.6] },
+      { maxSide: 900, crop: [0, 0, 1, 0.6] }, { maxSide: MAX_SIDE, crop: [0, 0.3, 1, 0.45] }, { maxSide: MAX_SIDE },
+      { maxSide: 900, rotate: 1 }, { maxSide: 1400, rotate: 1 },
     ];
     for (const t of tries) {
       try {
@@ -248,6 +298,21 @@
     return { gc: candidates[0] || '', gcVerified: false, customer: null, text: allText };
   }
 
+  // The parcel number printed under a barcode that could not be decoded; it
+  // usually sits in the lower half of the label.
+  async function readPrintedTracking(bmp, rotate, report) {
+    const worker = await getWorker();
+    try {
+      report('tracking');
+      await worker.setParameters({ tessedit_pageseg_mode: '11' });
+      let data;
+      try { ({ data } = await deadline(worker.recognize(canvasOf(bmp, { crop: [0, 0.35, 1, 0.65], maxSide: 1600, rotate })), RECOGNIZE_MS, 'ocr_timeout')); }
+      catch (err) { dropWorker(); throw err; }
+      const text = (data && data.text) || '';
+      return { tracking: trackingFromText(text), text: '\n' + text };
+    } finally { releaseWorkerLater(); }
+  }
+
   // ---------- read one photo ----------
   async function read(file, { verify, onProgress } = {}) {
     const report = (stage, step, of) => { try { onProgress && onProgress(stage, step, of); } catch { /* ignore */ } };
@@ -256,18 +321,39 @@
     try {
       let barcode = { tracking: '', rotate: 0 };
       try { barcode = await readBarcode(bmp, report); } catch { /* reader missing: carry on with the GC code */ }
+      // One of our own carton stickers: the barcode already names the customer.
+      const sticker = parseSticker(barcode.tracking);
+      if (sticker) {
+        let customer = null;
+        if (sticker.gc && verify) { try { customer = (await verify(sticker.gc)) || null; } catch { customer = null; } }
+        return {
+          tracking: sticker.code, trackingMethod: 'barcode', carrier: 'GLOBALL CLOUD',
+          gc: sticker.gc, gcMethod: sticker.gc ? 'sticker' : '', gcVerified: Boolean(customer), customer,
+          sticker, photo: file, text: '',
+        };
+      }
       let gc = { gc: '', gcVerified: false, customer: null, text: '' };
       try { gc = await readGc(bmp, barcode.rotate, verify, report); } catch { /* OCR unavailable on this device: staff type the code */ }
+      let tracking = barcode.tracking, trackingMethod = tracking ? 'barcode' : '', text = gc.text;
+      if (!tracking) {
+        // The barcode could not be read: take the number printed under it.
+        tracking = trackingFromText(text);
+        if (!tracking) {
+          try { const t = await readPrintedTracking(bmp, barcode.rotate, report); tracking = t.tracking; text += t.text; }
+          catch { /* OCR unavailable: staff type the number */ }
+        }
+        if (tracking) trackingMethod = 'ocr';
+      }
       return {
-        tracking: barcode.tracking,
-        trackingMethod: barcode.tracking ? 'barcode' : '',
-        carrier: carrierOf(barcode.tracking, gc.text),
+        tracking,
+        trackingMethod,
+        carrier: carrierOf(tracking, text),
         gc: gc.gc,
         gcMethod: gc.gc ? 'ocr' : '',
         gcVerified: gc.gcVerified,
         customer: gc.customer,
         photo: file,
-        text: gc.text,                 // what OCR saw; for support when a code is missed
+        text,                          // what OCR saw; for support when a code is missed
       };
     } finally { if (bmp && typeof bmp.close === 'function') bmp.close(); }
   }
@@ -277,6 +363,7 @@
     open: 'وێنەکە ئامادە دەکرێت…',
     barcode: 'بارکۆد دەخوێنرێتەوە…',
     ocr: 'کۆدی GC لەسەر لیبڵ دەخوێنرێتەوە…',
+    tracking: 'ژمارەی پارسێل لە ژێر بارکۆدەکە دەخوێنرێتەوە…',
   };
   function overlay(file) {
     const el = doc.createElement('div');
@@ -292,7 +379,7 @@
       el,
       set(stage, step, of) {
         msg.textContent = (STAGE_TEXT[stage] || '') + (stage === 'ocr' && of > 1 ? ' (' + step + '/' + of + ')' : '');
-        const pct = stage === 'open' ? 8 : stage === 'barcode' ? 22 : 30 + Math.round(60 * (step - 1) / Math.max(1, of));
+        const pct = stage === 'open' ? 8 : stage === 'barcode' ? 22 : stage === 'tracking' ? 92 : 30 + Math.round(60 * (step - 1) / Math.max(1, of));
         bar.style.width = pct + '%';
       },
       close() { URL.revokeObjectURL(url); el.remove(); },

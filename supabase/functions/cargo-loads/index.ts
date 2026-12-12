@@ -46,6 +46,10 @@ const CARRIER_DEFAULT: Record<string, string> = { land: 'DARGUL', air: 'AIR CARG
 const CODE_PREFIX: Record<string, string> = { 'dubai/air': 'DXB-AIR', 'china/air': 'CN-AIR', 'china/sea': 'CN-SEA', 'usa/air': 'US-AIR' }
 const TRACKING = /^[A-Z0-9][A-Z0-9._/-]{3,59}$/
 const READ_METHODS = new Set(['barcode', 'ocr', 'manual'])
+// Carton stickers (goods without a courier label) are kept in cargo_parcels too.
+const STICKER_CARRIER = 'GLOBALL CLOUD'
+const MAX_STICKERS = 300
+const YES = new Set(['1', 'true', 'on', 'yes'])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ITEM_TYPE = /^[A-Z0-9][A-Z0-9 .&/+-]{0,39}$/
 const LOAD_CODE = /^[0-9A-Za-z][0-9A-Za-z+()/ -]{0,39}$/
@@ -487,10 +491,14 @@ async function itemDetail(admin: any, can: Caps, id: string) {
   const stage = item.delivered_at ? 'delivered' : item.erbil_arrived_at ? 'erbil' : 'dubai'
   // The WhatsApp text quotes the customer's own amount, which only money roles may read.
   const shareItem = can.money ? item : { ...item, rate_usd_per_kg: null }
-  const pr = await admin.from('cargo_parcels').select('tracking_number,carrier,received_on,read_method,created_at').eq('item_id', id).order('created_at')
+  const pr = await admin.from('cargo_parcels').select('tracking_number,carrier,kind,carton_no,carton_total,received_on,read_method,created_at').eq('item_id', id).order('created_at')
   if (pr.error) throw pr.error
+  const all: any[] = pr.data ?? []
+  const stickers = all.filter((p) => p.kind === 'sticker')
   return {
-    load: loadOut(load, can), item: itemOut(item, can), customer, parcels: pr.data ?? [],
+    load: loadOut(load, can), item: itemOut(item, can), customer,
+    parcels: all.filter((p) => p.kind !== 'sticker'),
+    sticker_set: stickers.length ? stickerSet(load, item, stickers) : null,
     dubai_photos: dubai.map((p) => signed.get(p)).filter(Boolean),
     erbil_photos: erbil.map((p) => signed.get(p)).filter(Boolean),
     whatsapp_text: whatsappText(stage as any, load, shareItem),
@@ -536,7 +544,7 @@ async function customerLookup(admin: any, can: Caps, url: URL) {
 // Was this carrier parcel already received? Checked before the photos are
 // uploaded, so a second scan of the same label is caught at once.
 async function findParcel(admin: any, tracking: string) {
-  const { data, error } = await admin.from('cargo_parcels').select('tracking_number,carrier,load_id,item_id,gc_code,received_on,created_at').eq('tracking_number', tracking).limit(1)
+  const { data, error } = await admin.from('cargo_parcels').select('tracking_number,carrier,kind,carton_no,carton_total,load_id,item_id,gc_code,received_on,created_at').eq('tracking_number', tracking).limit(1)
   if (error) throw error
   const p = (data ?? [])[0]
   if (!p) return null
@@ -548,13 +556,58 @@ async function findParcel(admin: any, tracking: string) {
   if (i.error) throw i.error
   return { tracking_number: p.tracking_number, carrier: p.carrier ?? null, load_id: p.load_id, load_code: l.data?.load_code ?? null,
     origin: originOf(l.data), mode: modeOf(l.data), item_id: p.item_id, gc_code: p.gc_code ?? null,
-    customer_label: i.data?.customer_label ?? null, item_type: i.data?.item_type ?? null, received_on: p.received_on }
+    customer_label: i.data?.customer_label ?? null, item_type: i.data?.item_type ?? null, received_on: p.received_on,
+    kind: p.kind === 'sticker' ? 'sticker' : 'carrier', carton_no: p.carton_no ?? null, carton_total: p.carton_total ?? null }
 }
 async function parcelLookup(admin: any, can: Caps, url: URL) {
   if (!can.origins.length && !can.erbil && !can.rates) throw forbidden()
   const tracking = cleanTracking(url.searchParams.get('tracking'))
   if (!tracking) throw bad('Tracking number is required')
   return { parcel: await findParcel(admin, tracking) }
+}
+
+// ---------- carton stickers ----------
+// GC-244-7F3A09C2-C001 … C003: the customer's code, a print batch and the
+// carton. A customer without a GC code gets GCN-… The barcode on the sticker
+// carries this code, so scanning it later names the customer at once.
+export function stickerCodes(gc: unknown, count: number, batch = crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()) {
+  const code = text(gc).toUpperCase()
+  const head = /^GC-[1-9]\d{1,5}$/.test(code) ? code : 'GCN'
+  return Array.from({ length: count }, (_, i) => `${head}-${batch}-C${String(i + 1).padStart(3, '0')}`)
+}
+// What a sticker shows: code, name, route, load, carton n / total and when it was printed.
+function stickerSet(load: any, item: any, rows: any[]) {
+  return {
+    item_id: item.id, gc_code: item.gc_code ?? null, name: item.customer_label ?? null, item_type: item.item_type ?? null,
+    load_code: load.load_code, origin: originOf(load), mode: modeOf(load),
+    stickers: rows.map((r) => ({ code: r.tracking_number, carton: r.carton_no, total: r.carton_total, created_at: r.created_at ?? null })),
+  }
+}
+async function registerStickers(admin: any, staff: any, item: any, load: any, count: number, receivedOn: string) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const now = new Date().toISOString()
+    const rows = stickerCodes(item.gc_code, count).map((code, i) => ({
+      tracking_number: code, carrier: STICKER_CARRIER, kind: 'sticker', carton_no: i + 1, carton_total: count,
+      load_id: load.id, item_id: item.id, directory_customer_id: item.directory_customer_id ?? null, gc_code: item.gc_code ?? null,
+      received_on: receivedOn, read_method: 'manual', created_by: staff.id, created_at: now,
+    }))
+    const { error } = await admin.from('cargo_parcels').insert(rows)
+    if (!error) return stickerSet(load, item, rows)
+    if (error.code !== '23505') throw error   // a batch id already used: draw another
+  }
+  throw new Error('Could not make unique sticker codes')
+}
+// More stickers for a line already received (more cartons, or goods received before stickers existed).
+async function makeStickers(admin: any, staff: any, can: Caps, body: any) {
+  const item = await getItem(admin, uuid(body.item_id, 'Line'))
+  const load = await getLoad(admin, item.load_id)
+  if (!(can.rates || atOrigin(can, load))) throw forbidden('Only warehouse staff of the origin can print stickers')
+  if (load.status === 'closed') throw new Fail(409, 'This load is closed. Reopen it first.')
+  const count = wholeNumber(body.count, 'Stickers', MAX_STICKERS, null)
+  if (!count) throw bad(`Enter how many stickers to print (1 to ${MAX_STICKERS})`)
+  const set = await registerStickers(admin, staff, item, load, count, isoDate(null))
+  await audit(admin, staff, 'stickers_printed', item.id, { load_id: load.id, count, first: set.stickers[0]?.code ?? null })
+  return { sticker_set: set }
 }
 
 // ---------- writes ----------
@@ -667,6 +720,10 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const tracking = cleanTracking(form.get('tracking_number'))
   const carrier = shortText(form.get('carrier'), 'Carrier', 40)
   const readMethod = READ_METHODS.has(text(form.get('read_method'))) ? text(form.get('read_method')) : 'manual'
+  // One sticker per carton received now (one for loose pieces).
+  const wantStickers = YES.has(text(form.get('stickers')).toLowerCase())
+  const stickerCount = boxes > 0 ? boxes : 1
+  if (wantStickers && stickerCount > MAX_STICKERS) throw bad(`At most ${MAX_STICKERS} stickers can be printed at once`)
   if (tracking) {
     const seen = await findParcel(admin, tracking)
     if (seen) throw new Fail(409, 'This parcel was already received.', { code: 'duplicate_parcel', parcel: seen })
@@ -711,8 +768,15 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const note = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:${crypto.randomUUID()}`, 'cargo_dubai_received',
     `کاڵاکانت لە ${ORIGIN_KU[origin]} وەرگیران`,
     [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(type), `${boxes} کارتۆن`, `${pieces} دانە`, up.paths.length ? `${up.paths.length} وێنە` : null, tracking ? iso(tracking) : null].filter(Boolean).join(' · '))
-  await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, origin, mode, gc_code: gc, item_type: type, boxes, pieces, photos: up.paths.length, tracking, read_method: tracking ? readMethod : null })
+  // The goods are received either way; if the stickers fail, they can be printed from the line.
+  let stickerSetOut: any = null, stickersFailed = false
+  if (wantStickers) {
+    try { stickerSetOut = await registerStickers(admin, staff, item, load, stickerCount, receivedOn) }
+    catch (err) { stickersFailed = true; console.error('[cargo-loads] stickers not registered', String((err as any)?.message ?? err)) }
+  }
+  await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, origin, mode, gc_code: gc, item_type: type, boxes, pieces, photos: up.paths.length, tracking, read_method: tracking ? readMethod : null, stickers: stickerSetOut ? stickerCount : 0 })
   return {
+    sticker_set: stickerSetOut, stickers_failed: stickersFailed,
     item: itemOut(item, can), load: loadOut(load, can),
     customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, whatsapp_group_name: customer.whatsapp_group_name || null, has_account: Boolean(customer.auth_user_id) } : null,
     notification: note, whatsapp_text: whatsappText('dubai', load, item, receipt), tracking_number: tracking,
@@ -942,6 +1006,7 @@ Deno.serve(async (req) => {
     if (action === 'save_rate') return json(req, { ok: true, ...(await saveRate(admin, staff, can, data)) })
     if (action === 'save_customer_rate') return json(req, { ok: true, ...(await saveCustomerRate(admin, staff, can, data)) })
     if (action === 'apply_rates') return json(req, { ok: true, ...(await applyRates(admin, staff, can, data)) })
+    if (action === 'stickers') return json(req, { ok: true, ...(await makeStickers(admin, staff, can, data)) })
     throw bad('Unknown action')
   } catch (e) {
     return failure(req, e)

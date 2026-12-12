@@ -161,3 +161,17 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
 .gc-lr-msg{margin:0;min-height:1.6em;text-align:center;font-weight:700}
 .gc-lr-cancel{min-width:160px}
 @media (prefers-reduced-motion:reduce){.gc-lr-bar i{transition:none}}
+
+/* carton stickers */
+.gl-sticker-opt{align-items:flex-start;padding:10px 12px;border-radius:13px;border:1px dashed rgba(99,232,182,.4);background:rgba(99,232,182,.04);color:var(--text,#e8f3f8);font-size:13px;font-weight:800}
+.gl-sticker-opt input{margin-top:2px;flex:none}
+.gl-sticker-opt b{display:inline-block;min-width:22px;margin-inline-start:4px;padding:0 7px;border-radius:999px;background:rgba(99,232,182,.18);text-align:center}
+.gl-sticker-opt small{display:block;margin-top:3px;font-size:11px;font-weight:600;color:var(--muted);line-height:1.6}
+.gl-stickers{margin:8px 0 10px;padding:12px;border-radius:15px;border:1px solid rgba(99,232,182,.3);background:rgba(99,232,182,.05)}
+.gl-stickers .card-head{margin-bottom:10px}
+.gl-stk-old{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px;font-size:12px}
+.gl-stk-new{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.14);font-size:12px}
+.gl-stk-new input{width:96px}
+@media (max-width:640px){.gcs-box{flex-direction:column}.gcs-side{width:100%}}
+/* A global input reset (appearance:none, no border) hid every checkbox of this screen. */
+#glModal input[type=checkbox],#view .gl-check input[type=checkbox],#view [data-lines] input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;width:18px!important;height:18px!important;min-width:18px!important;min-height:18px!important;padding:0!important;margin:0!important;border:0!important;background:none!important;box-shadow:none!important;accent-color:#2fd3b2;cursor:pointer;flex:none}
