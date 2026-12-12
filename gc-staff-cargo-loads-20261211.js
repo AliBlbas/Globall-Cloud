@@ -249,9 +249,9 @@
       S.origin = first.origin;
       S.mode = first.mode;
     }
-    if (!ROUTES[S.origin]?.includes(S.mode)) {
+    if (!ROUTES[S.origin]?.includes(S.mode) || (S.can.origins?.length && !canOpen(S.origin))) {
       const first = allRoutes().find((r) => r.mode === S.mode && canOpen(r.origin))
-        || allRoutes().find((r) => r.mode === S.mode) || allRoutes()[0];
+        || allRoutes().find((r) => canOpen(r.origin)) || allRoutes()[0];
       S.origin = first.origin;
       S.mode = first.mode;
     }
