@@ -1758,6 +1758,21 @@ async function renderCustomers() {
     const view = document.getElementById('view');
     if (!view) return;
 
+    const receiptLocation = item => item.location || item.source_warehouse || item.warehouse || '';
+    const warehouseLocationKey = item => {
+      const raw = String(receiptLocation(item)).trim();
+      if (isDubaiLocation(raw)) return 'Dubai';
+      if (/china|چین/i.test(raw)) return 'China';
+      if (/erbil|hawler|هەولێر/i.test(raw)) return 'Erbil';
+      if (/usa|united states|ئەمریکا/i.test(raw)) return 'USA';
+      return raw;
+    };
+    const locationTotals = {
+      China: receipts.filter(item => warehouseLocationKey(item) === 'China').length,
+      Dubai: receipts.filter(item => warehouseLocationKey(item) === 'Dubai').length,
+      USA: receipts.filter(item => warehouseLocationKey(item) === 'USA').length,
+      Erbil: receipts.filter(item => warehouseLocationKey(item) === 'Erbil').length
+    };
     const metric = (label, value, detail, tone) =>
       '<article class="gc-live-wh-metric ' + (tone || '') + '">' +
       '<span>' + esc(label) + '</span><strong>' + esc(value) + '</strong><small>' + esc(detail || '') + '</small></article>';
@@ -1772,13 +1787,35 @@ async function renderCustomers() {
       '<section class="gc-live-wh-workspace">' +
         '<header class="gc-live-wh-hero">' +
           '<div class="gc-live-wh-hero-main">' +
-            '<span class="gc-live-wh-eyebrow">DUBAI → ERBIL · WAREHOUSE CONTROL</span>' +
-            '<h1>وەرگرتنی کاڵا و بەڵگەی کڕیار</h1>' +
-            '<p>هەر تۆمارێک بە کۆدی GC، شوێنی کۆگا، بەروار و وێنەکانی بەڵگە پەیوەستە. ئەگەر هەژماری کڕیار بە دروستی پەیوەست بێت، ئاگادارکردنەوە لە هەمان ڕێڕەوی سیستەمەوە دەگاتە Portal.</p>' +
+            '<span class="gc-live-wh-eyebrow">CHINA · DUBAI · USA → ERBIL · WAREHOUSE CONTROL</span>' +
+            '<h1>بەڕێوەبردنی چوار کۆگا</h1>' +
+            '<p>چین، دوبەی و ئەمریکا کۆگاکانی سەرچاوەن؛ هەولێر کۆگای ناوەندییە بۆ وەرگرتنی بار، پشکنینی کاڵا و ئامادەکردنی گەیاندن. هەر تۆمارێک بە GC، شوێن، بەروار و وێنەی بەڵگە پارێزراوە.</p>' +
             '<div class="gc-live-wh-flow"><span>١ · GC Code</span><i>→</i><span>٢ · وێنە و شوێن</span><i>→</i><span>٣ · Portal و ئاگاداری</span></div>' +
           '</div>' +
           '<div class="gc-live-wh-hero-actions"><button class="btn primary" id="newReceipt" type="button">＋ تۆمارکردنی وەرگرتنی نوێ</button><button class="btn" id="scanReceipt" type="button">⌁ سکانکردنی GC</button></div>' +
         '</header>' +
+        '<section class="gc-live-wh-location-panel" aria-label="کۆگاکانی Globall Cloud">' +
+          '<div class="gc-live-wh-location-title"><div><span>WAREHOUSE NETWORK</span><h2>کۆگاکانی سەرەکی</h2></div><small>کۆی تۆمارەکان بە شوێنی کۆگا</small></div>' +
+          '<div class="gc-live-wh-location-grid">' +
+            '<article class="gc-live-wh-location-card">' +
+              '<button class="gc-live-wh-location-button" type="button" data-wh-location="China" aria-pressed="false"><span class="gc-live-wh-location-icon">🇨🇳</span><span class="gc-live-wh-location-copy"><b>چین</b><small>کۆگای سەرچاوە</small></span><strong>' + number(locationTotals.China) + '</strong></button>' +
+            '</article>' +
+            '<article class="gc-live-wh-location-card">' +
+              '<button class="gc-live-wh-location-button" type="button" data-wh-location="Dubai" aria-pressed="false"><span class="gc-live-wh-location-icon">🇦🇪</span><span class="gc-live-wh-location-copy"><b>دوبەی</b><small>کۆگای سەرچاوە</small></span><strong>' + number(locationTotals.Dubai) + '</strong></button>' +
+            '</article>' +
+            '<article class="gc-live-wh-location-card">' +
+              '<button class="gc-live-wh-location-button" type="button" data-wh-location="USA" aria-pressed="false"><span class="gc-live-wh-location-icon">🇺🇸</span><span class="gc-live-wh-location-copy"><b>ئەمریکا</b><small>کۆگای سەرچاوە</small></span><strong>' + number(locationTotals.USA) + '</strong></button>' +
+            '</article>' +
+            '<article class="gc-live-wh-location-card is-erbil-hub">' +
+              '<button class="gc-live-wh-location-button" type="button" data-wh-location="Erbil" aria-pressed="false"><span class="gc-live-wh-location-icon">📍</span><span class="gc-live-wh-location-copy"><b>هەولێر</b><small>کۆگای ناوەندی · وەرگرتن و گەیاندن</small></span><strong>' + number(locationTotals.Erbil) + '</strong></button>' +
+              '<div class="gc-live-wh-inbound"><span>ڕێڕەوی بار بۆ هەولێر</span><div>' +
+                '<button type="button" data-erbil-source="china">چین → هەولێر</button>' +
+                '<button type="button" data-erbil-source="usa">ئەمریکا → هەولێر</button>' +
+                '<button type="button" data-erbil-source="dubai">دوبەی → هەولێر</button>' +
+              '</div></div>' +
+            '</article>' +
+          '</div>' +
+        '</section>' +
         '<div class="gc-live-wh-metrics">' +
           metric('کۆی receipt', number(receipts.length), 'هەموو تۆمارەکان', '') +
           metric('وەرگرتنی ئەمڕۆ', number(todayCount), 'بە کاتی تۆمارکراو', 'teal') +
@@ -1803,15 +1840,7 @@ async function renderCustomers() {
     const resultCount = document.getElementById('warehouseResultCount');
     const normalizeGC = value => String(value || '').normalize('NFKC').toUpperCase().replace(/[–—−]/g, '-').replace(/\s+/g, '');
     const receiptCode = item => item.gc_code_detected || item.gc_code || item.label_metadata?.customer_gc_code || item.label_metadata?.gc_code || '';
-    const receiptLocation = item => item.location || item.source_warehouse || item.warehouse || 'شوێن تۆمارنەکراوە';
-    const locationKey = item => {
-      const raw = String(receiptLocation(item)).trim();
-      if (isDubaiLocation(raw)) return 'Dubai';
-      if (/china|چین/i.test(raw)) return 'China';
-      if (/erbil|hawler|هەولێر/i.test(raw)) return 'Erbil';
-      if (/usa|united states|ئەمریکا/i.test(raw)) return 'USA';
-      return raw;
-    };
+    const locationKey = item => warehouseLocationKey(item) || 'شوێن تۆمارنەکراوە';
     const customerForReceipt = item => {
       const customers = Array.isArray(state.data.customers) ? state.data.customers : [];
       if (item.directory_customer_id) {
@@ -1881,6 +1910,11 @@ async function renderCustomers() {
       list.innerHTML = filtered.length ? filtered.map(renderReceiptCard).join('') :
         '<div class="gc-live-wh-empty"><span>GC · WAREHOUSE</span><h3>هیچ تۆمارێک نەدۆزرایەوە</h3><p>فلتەر بگۆڕە یان وەرگرتنی کاڵای نوێ تۆمار بکە.</p><button class="btn primary" type="button" id="emptyNewReceipt">＋ وەرگرتنی نوێ</button></div>';
       resultCount.textContent = number(filtered.length) + ' لە ' + number(receipts.length) + ' تۆمار';
+      view.querySelectorAll('[data-wh-location]').forEach(button => {
+        const active = locationFilter?.value === button.dataset.whLocation;
+        button.setAttribute('aria-pressed', String(active));
+        button.classList.toggle('active', active);
+      });
       list.querySelectorAll('[data-receipt]').forEach(button => button.addEventListener('click', () => receiptDetail(button.dataset.receipt)));
       list.querySelectorAll('[data-receipt-owner]').forEach(button => button.addEventListener('click', async () => {
         const item = receipts.find(row => String(row.id) === String(button.dataset.receiptOwner));
@@ -1934,6 +1968,26 @@ async function renderCustomers() {
       }));
       document.getElementById('emptyNewReceipt')?.addEventListener('click', () => newReceiptModal());
     };
+    view.querySelectorAll('[data-wh-location]').forEach(button => button.addEventListener('click', () => {
+      if (!locationFilter) return;
+      locationFilter.value = button.dataset.whLocation;
+      draw();
+    }));
+    view.querySelectorAll('[data-erbil-source]').forEach(button => button.addEventListener('click', async () => {
+      const origin = button.dataset.erbilSource;
+      const defaultMode = ({ china: 'air', usa: 'air', dubai: 'land' })[origin];
+      if (!defaultMode) return;
+      button.disabled = true;
+      try {
+        localStorage.setItem('gcLoadsOrigin', origin);
+        localStorage.setItem('gcLoadsMode', defaultMode);
+        await loadTab('loads');
+      } catch (error) {
+        toast('بەشی بارەکانی ' + origin + ' نەکرایەوە: ' + errorText(error, 'هەڵەی نادیار'), 'bad');
+      } finally {
+        button.disabled = false;
+      }
+    }));
     search?.addEventListener('input', draw);
     locationFilter?.addEventListener('change', draw);
     noticeFilter?.addEventListener('change', draw);
