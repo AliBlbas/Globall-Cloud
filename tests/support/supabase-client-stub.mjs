@@ -27,6 +27,8 @@ export function createClient(url, key) {
       let window = null
       // Inserted and updated values are returned by select()/single(), like PostgREST's return=representation.
       let inserted = null, patch = null
+      // fixtures.__insertErrors = { table: [error, ...] } fails that many inserts into the table, in order.
+      let insertError = null
       const shaped = () => inserted ? [{ id: 'new-' + table, ...inserted }] : patch ? rows.map(r => ({ ...r, ...patch })) : rows
       const slice = () => window ? shaped().slice(window[0], window[1] + 1) : shaped()
       const q = {
@@ -45,11 +47,10 @@ export function createClient(url, key) {
         }, ilike() { return q },
         eq(col, val) { (fixtures.__eqs ??= []).push({ table, col, val }); rows = rows.filter(r => String(r[col]) === String(val)); return q },
         maybeSingle: async () => fixtures.__dbError === table ? { data:null, error:{ message:'relation "secret_table" does not exist' } } : ({ data: shaped()[0] ?? null, error: null }),
-        // fixtures.__insertError = { table, error } makes an insert on that table fail the way PostgREST reports a trigger error.
-        single: async () => { if (inserted && fixtures.__insertError?.table === table) return { data: null, error: fixtures.__insertError.error }; const row = shaped()[0]; return { data: row ?? null, error: row ? null : { message: 'none' } } },
-        insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); if (v && !Array.isArray(v)) inserted = v; return q }, update(v) { (fixtures.__writes ??= []).push({ table, op:'update', v }); patch = v; return q }, upsert(v) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); return q },
+        single: async () => { if (insertError) return { data: null, error: insertError }; const row = shaped()[0]; return { data: row ?? null, error: row ? null : { message: 'none' } } },
+        insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); if (v && !Array.isArray(v)) inserted = v; insertError = fixtures.__insertErrors?.[table]?.shift() ?? null; return q }, update(v) { (fixtures.__writes ??= []).push({ table, op:'update', v }); patch = v; return q }, upsert(v) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); return q },
         delete() { (fixtures.__writes ??= []).push({ table, op:'delete' }); return q },
-        then(res) { if (fixtures.__dbError === table) return res({ data: null, error: { message: 'relation "secret_table" does not exist' } }); return res({ data: slice(), error: null }) },
+        then(res) { if (insertError) return res({ data: null, error: insertError }); if (fixtures.__dbError === table) return res({ data: null, error: { message: 'relation "secret_table" does not exist' } }); return res({ data: slice(), error: null }) },
       }
       return q
     },

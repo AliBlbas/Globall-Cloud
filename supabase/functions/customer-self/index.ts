@@ -83,7 +83,7 @@ const moneyOrNull = (value: unknown) => {
 export async function customerCargoLines(service: any, customerId: string) {
   try {
     const {data: rows, error} = await service.from('cargo_load_items')
-      .select('id,load_id,gc_code,item_type,boxes,pieces,dubai_weight_kg,weight_kg,rate_usd_per_kg,amount_usd,dubai_received_dates,dubai_photos,erbil_photos,erbil_arrived_at,delivered_at,payment_status,created_at,updated_at')
+      .select('id,load_id,gc_code,item_type,boxes,pieces,dubai_weight_kg,weight_kg,cbm,billing_unit,rate_usd_per_kg,amount_usd,dubai_received_dates,dubai_photos,erbil_photos,erbil_arrived_at,delivered_at,payment_status,created_at,updated_at')
       .eq('directory_customer_id', customerId)
       .order('created_at', {ascending: false})
       .limit(CARGO_LINE_LIMIT)
@@ -92,7 +92,7 @@ export async function customerCargoLines(service: any, customerId: string) {
     if (!items.length) return []
     const loadIds = [...new Set(items.map((item) => String(item.load_id)))]
     const {data: loads, error: loadError} = await service.from('cargo_loads')
-      .select('id,load_code,status,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at')
+      .select('id,load_code,status,origin,mode,billing_unit,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at')
       .in('id', loadIds)
     if (loadError) throw loadError
     const loadById = new Map<string, Record<string, any>>((loads || []).map((load: Record<string, any>) => [String(load.id), load]))
@@ -122,9 +122,14 @@ export async function customerCargoLines(service: any, customerId: string) {
       const load = loadById.get(String(item.load_id))
       if (!load) return []
       const weight = moneyOrNull(item.weight_kg)
+      const cbmRaw = Number(item.cbm)
+      const cbm = item.cbm === null || item.cbm === undefined || !Number.isFinite(cbmRaw) ? null : Math.round(cbmRaw * 1000) / 1000
+      // Sea loads are billed per CBM, every other load per kg. Rows from before routes are Dubai land loads.
+      const unit = String(item.billing_unit || load.billing_unit || 'kg') === 'cbm' ? 'cbm' : 'kg'
+      const quantity = unit === 'cbm' ? cbm : weight
       const rate = moneyOrNull(item.rate_usd_per_kg)
-      const priced = weight !== null && weight > 0 && rate !== null && rate > 0
-      const amount = priced ? (moneyOrNull(item.amount_usd) ?? Math.round(weight * rate * 100) / 100) : null
+      const priced = quantity !== null && quantity > 0 && rate !== null && rate > 0
+      const amount = priced ? (moneyOrNull(item.amount_usd) ?? Math.round(quantity * rate * 100) / 100) : null
       const fx = moneyOrNull(load.fx_iqd_per_usd) ?? 1680
       const stage = item.delivered_at ? 'delivered'
         : item.erbil_arrived_at ? 'erbil'
@@ -136,6 +141,9 @@ export async function customerCargoLines(service: any, customerId: string) {
         load_id: String(item.load_id),
         load_code: load.load_code,
         load_status: load.status,
+        origin: ['dubai', 'china', 'usa'].includes(String(load.origin)) ? String(load.origin) : 'dubai',
+        mode: ['land', 'air', 'sea'].includes(String(load.mode)) ? String(load.mode) : 'land',
+        billing_unit: unit,
         stage,
         gc_code: item.gc_code || null,
         item_type: item.item_type,
@@ -143,6 +151,7 @@ export async function customerCargoLines(service: any, customerId: string) {
         pieces: Number(item.pieces || 0),
         dubai_weight_kg: moneyOrNull(item.dubai_weight_kg),
         weight_kg: weight,
+        cbm,
         rate_usd_per_kg: priced ? rate : null,
         amount_usd: amount,
         amount_iqd: amount === null ? null : Math.round(amount * fx),

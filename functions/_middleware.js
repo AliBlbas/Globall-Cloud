@@ -1,15 +1,22 @@
 /* Globall Cloud — Cloudflare Pages middleware.
  *
  * The site has two surfaces: the Customer Portal (/) and the Staff Console
- * (/staff). This middleware never rewrites HTML. It only:
+ * (/staff). This middleware:
  *   1. answers /health and /release.json,
- *   2. sends old /track URLs to the portal's tracking tab (query string kept),
- *   3. serves the Staff Console for every staff alias without changing the URL,
- *   4. applies the security headers to every response, including Function responses
- *      that _headers does not cover.
+ *   2. redirects retired customer and staff URLs (Pages _redirects is bypassed
+ *      for requests served by Pages Functions),
+ *   3. sends old /track URLs to the portal's tracking tab (query string kept),
+ *   4. serves the Staff Console for every staff alias without changing the URL,
+ *   5. applies security headers to every response, including Function responses.
  * Keep CONTENT_SECURITY_POLICY identical to the one in _headers (tests check this).
  */
 export const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://ahslifnthiwfkmaswjno.supabase.co wss://ahslifnthiwfkmaswjno.supabase.co https://cloudflareinsights.com; frame-src https://www.openstreetmap.org; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
+
+// The label reader's OCR worker (vendored Tesseract) compiles WebAssembly. Only
+// the files in this folder get 'wasm-unsafe-eval', in a policy for the worker
+// itself; every page keeps CONTENT_SECURITY_POLICY. Keep identical to _headers.
+export const OCR_WORKER_PATH = '/vendor/tesseract-7.0.0/';
+export const OCR_WORKER_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'";
 
 const SECURITY_HEADERS = {
   'content-security-policy': CONTENT_SECURITY_POLICY,
@@ -28,6 +35,23 @@ const STAFF_ALIASES = new Set([
   '/staff-os-v5', '/staff-os-v5/', '/staff-os-v5.html',
   '/staff-login', '/staff-login/', '/staff-login.html',
 ]);
+
+// Mirrors the retired customer-page patterns in _redirects.
+const CUSTOMER_REDIRECT_PREFIXES = [
+  '/login', '/register', '/dashboard', '/portal', '/customer-portal',
+  '/customer-access', '/quote', '/request', '/about', '/services',
+  '/contact', '/careers', '/shop', '/payment-checkout', '/growth-voice',
+  '/status', '/system-status', '/elite-hub', '/design-library',
+];
+
+// Mirrors retired operations aliases in _redirects. Staff UI aliases above
+// take precedence and continue to serve the canonical V5 login.
+const STAFF_REDIRECT_PREFIXES = [
+  '/management', '/accounts-console', '/admin', '/superadmin', '/super-admin',
+  '/control-tower', '/control-plane', '/command-center', '/operations',
+  '/logistics-os', '/warehouse-os', '/driver-', '/provider-setup',
+  '/traffic-analytics',
+];
 
 // Old tracking URLs open the portal's tracking tab; ?id= / ?track= are kept.
 const TRACK_ALIASES = new Set([
@@ -53,6 +77,21 @@ export const withSecurityHeaders = (response, extra = {}) => {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 };
 
+const matchesPrefix = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));
+
+const permanentRedirect = (url, pathname) => {
+  const destination = new URL(pathname, url);
+  destination.search = url.search;
+  return withSecurityHeaders(new Response(null, {
+    status: 301,
+    headers: {
+      location: destination.pathname + destination.search + destination.hash,
+      'cache-control': 'public, max-age=3600',
+    },
+  }));
+
+};
+
 export async function onRequest(context) {
   const url = new URL(context.request.url);
   const path = url.pathname;
@@ -69,7 +108,7 @@ export async function onRequest(context) {
     }));
   }
 
-  if (TRACK_ALIASES.has(path)) {
+  if (TRACK_ALIASES.has(path) || path.startsWith('/tracking-integration')) {
     const destination = new URL('/', url);
     destination.search = url.search;
     destination.hash = 'track';
@@ -79,6 +118,14 @@ export async function onRequest(context) {
     }));
   }
 
+  if (matchesPrefix(path, STAFF_REDIRECT_PREFIXES)) {
+    return permanentRedirect(url, '/staff');
+  }
+
+  if (matchesPrefix(path, CUSTOMER_REDIRECT_PREFIXES)) {
+    return permanentRedirect(url, '/');
+  }
+
   if (STAFF_ALIASES.has(path)) {
     // Serve the extensionless asset: Pages would redirect a direct .html request.
     const destination = new URL('/staff-os-v5', url);
@@ -86,6 +133,10 @@ export async function onRequest(context) {
     destination.searchParams.delete('staff_login');
     const response = await context.next(new Request(destination.toString(), context.request));
     return withSecurityHeaders(response, STAFF_HEADERS);
+  }
+
+  if (path.startsWith(OCR_WORKER_PATH)) {
+    return withSecurityHeaders(await context.next(), { 'content-security-policy': OCR_WORKER_CSP });
   }
 
   return withSecurityHeaders(await context.next());

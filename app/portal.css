@@ -477,11 +477,13 @@ a.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
 .cartons { display: flex; flex-wrap: wrap; gap: 6px; }
 .cartons span { font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-strong); direction: ltr; }
 
-/* ---------- Goods in loads (Dubai → Erbil) ---------- */
+/* ---------- Goods in loads (Dubai, China, USA → Erbil) ---------- */
 .cargo-list { display: grid; gap: 22px; }
 .cargo-load { display: grid; gap: 12px; }
 .cargo-load-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cargo-load-head h3 { margin: 0; font-size: 18px; font-weight: 900; }
+.cargo-load-head small { display: block; }
+.cargo-route { margin: 2px 0; font-size: 12px; font-weight: 800; color: var(--brand-strong); }
 .cargo-line { display: grid; gap: 12px; }
 .cargo-line .receipt-head strong { direction: ltr; unicode-bidi: isolate; }
 .cargo-steps { grid-template-columns: repeat(4, 1fr); }

@@ -14,6 +14,7 @@
     shipmentCreate: `${SUPABASE_URL}/functions/v1/staff-shipment-v5`,
     shipmentControl: `${SUPABASE_URL}/functions/v1/staff-shipment-control`,
     superAdmin: `${SUPABASE_URL}/functions/v1/super-admin-control`,
+    requests: `${SUPABASE_URL}/functions/v1/customer-requests`,
   };
   const REQUEST_TIMEOUT_MS = 9000;
   const TAB_TIMEOUT_MS = 20000;
@@ -205,6 +206,10 @@
   // super-admin-control function checks the role again on every request.
   const superAdmin = (action, data) => request(FN.superAdmin, '/', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action,data:data||{}}) });
   const isSuperAdmin = () => String(state.staff?.role || '') === 'super_admin';
+  // Customer requests inbox: list with the matching GC customer, and accept /
+  // reject / approve (price) / reopen. customer-requests checks the role again.
+  const requestsApi = () => request(FN.requests, '/');
+  const requestsPost = (action, data) => request(FN.requests, '/', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action,data:data||{}}) });
   const CLEARABLE_CONTACTS = ['phone','phone2','whatsapp_phone','whatsapp_group_id','email','city','delivery_location','note'];
   const SUPER_ADMIN_ERRORS = [
     [/Type the customer GC code exactly/i, 'بۆ دڵنیابوونەوە کۆدی GC ـی کڕیارەکە بە تەواوی بنووسە.'],
@@ -334,7 +339,7 @@
       settings: icon('M12 3l1.6 2.8 3.2.5-.8 3.1 2.1 2.3-2.1 2.3.8 3.1-3.2.5L12 21l-1.6-2.8-3.2-.5.8-3.1-2.1-2.3L8 10.1 7.2 7l3.2-.5zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6')
     };
     const items = [
-      ['overview','داشبۆرد',''],['shipments','بارەکان',''],['loads','باری وشکانی',''],['alerts','ئاگادارییەکان','alertsBadge'],['customers','کڕیاران',''],
+      ['overview','داشبۆرد',''],['shipments','بارەکان',''],['loads','کارگۆ',''],['alerts','ئاگادارییەکان','alertsBadge'],['customers','کڕیاران',''],
       ['pricing','نرخەکان',''],['warehouses','کۆگاكان',''],...(canViewFinance() ? [['finance','دارایی',''],['excel-review','Excel · پشکنین','']] : []),['analytics','Traffic · Analytics',''],['staff-chat','چاتی ستاف','staffChatBadge'],
       ['customer-chat','چاتی کڕیار','customerChatBadge'],['requests','داواکاری و پرسیارەکان','requestBadge'],['activity','تۆماری کردارەکان',''],['settings','ڕێکخستنەکان','']
     ];
@@ -624,7 +629,7 @@
     const loadId = ++activeTabLoadId;
     state.tab = tab;
     document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
-    const titles = {overview:['داشبۆرد','وێنەی گشتی لە دۆخی عملیات و پارە'],shipments:['بارەکان','ئاسمانی · وشکانی · دەریایی · tracking · carton · cargo'],loads:['باری وشکانی','دوبەی ← هەولێر · وەرگرتن · وێنە · کێش · نرخ · گەیاندن'],alerts:['Alerts','ئاگادارییەکانی عملیات و کار'],customers:['کڕیاران','GC code · account · balance · shipment history'],pricing:['نرخەکان','Rate catalog · FX · calculator'],warehouses:['کۆگاكان','چین · دوبەی · هەولێر · ئەمریکا'],finance:['دارایی','داهات · خەرجی · قەرز · قازانج'],analytics:['Traffic · Analytics','Website traffic · route performance · finance signals'], 'excel-review':['Excel · پشکنین','بارکردن · row review · approval · audit trail'], 'staff-chat':['چاتی ستاف','گفتوگۆی ناوخۆیی کارمەندان'], 'customer-chat':['چاتی کڕیار','وەڵامدانەوەی کڕیاران لە GC'],requests:['ئاگاداری / داواکاری','پرسیاری نرخ · account · support'],activity:['Audit Log','کێ چی کرد و کەی'],settings:['ڕێکخستنەکان','پڕۆفایل · زمان · وشەی نهێنی']};
+    const titles = {overview:['داشبۆرد','وێنەی گشتی لە دۆخی عملیات و پارە'],shipments:['بارەکان','ئاسمانی · وشکانی · دەریایی · tracking · carton · cargo'],loads:['کارگۆ','باری وشکانی · ئاسمانی · دەریایی — دوبەی · چین · ئەمریکا ← هەولێر'],alerts:['Alerts','ئاگادارییەکانی عملیات و کار'],customers:['کڕیاران','GC code · account · balance · shipment history'],pricing:['نرخەکان','Rate catalog · FX · calculator'],warehouses:['کۆگاكان','چین · دوبەی · هەولێر · ئەمریکا'],finance:['دارایی','داهات · خەرجی · قەرز · قازانج'],analytics:['Traffic · Analytics','Website traffic · route performance · finance signals'], 'excel-review':['Excel · پشکنین','بارکردن · row review · approval · audit trail'], 'staff-chat':['چاتی ستاف','گفتوگۆی ناوخۆیی کارمەندان'], 'customer-chat':['چاتی کڕیار','وەڵامدانەوەی کڕیاران لە GC'],requests:['ئاگاداری / داواکاری','پرسیاری نرخ · account · support'],activity:['Audit Log','کێ چی کرد و کەی'],settings:['ڕێکخستنەکان','پڕۆفایل · زمان · وشەی نهێنی']};
     document.title = `${titles[tab]?.[0] || tab} — Globall Cloud Staff`;
     document.getElementById('pageTitle').textContent = titles[tab]?.[0] || tab;
     document.getElementById('pageSub').textContent = titles[tab]?.[1] || '';
@@ -681,11 +686,11 @@
     });
   };
 
-  // باری وشکانی lives in its own deferred module; wait briefly if it is still loading.
+  // کارگۆ (land, air and sea loads) lives in its own deferred module; wait briefly if it is still loading.
   async function renderLoadsModule() {
     const start = Date.now();
     while (typeof window.gcStaffLoadsRender !== 'function' && Date.now() - start < 8000) await new Promise(r => setTimeout(r, 80));
-    if (typeof window.gcStaffLoadsRender !== 'function') throw new Error('بەشی باری وشکانی بار نەبوو. پەڕەکە نوێ بکەرەوە.');
+    if (typeof window.gcStaffLoadsRender !== 'function') throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
     await window.gcStaffLoadsRender();
   }
 
@@ -2184,25 +2189,136 @@ async function renderCustomers() {
   async function renderCustomerChat(){const r=await ops('chat');state.data.customerChat=r;const threads=r.threads||[];if(!state.activeCustomerThread)state.activeCustomerThread=threads[0]?.id;document.getElementById('view').innerHTML=`<div class="section-head"><div><div class="eyebrow">CUSTOMER SUPPORT</div><h1>چاتی کڕیار</h1><p>پرسیارەکانی کڕیاران، وەڵام و GC-linked conversations.</p></div></div><div class="chat-layout"><div class="room-list" id="customerRooms"></div><section class="chat-box"><div class="chat-head"><b id="customerChatTitle"></b><span id="customerChatDesc"></span></div><div class="messages" id="customerMessages"></div><form id="customerChatForm" class="composer"><input class="field" id="customerMessage" maxlength="4000" placeholder="وەڵام بنووسە…"><button class="btn primary" type="submit">ناردن</button></form></section></div>`;drawCustomerChat();document.getElementById('customerChatForm').onsubmit=async e=>{e.preventDefault();const body=text(document.getElementById('customerMessage').value);const th=threads.find(t=>String(t.id)===String(state.activeCustomerThread));if(!body||!th)return;try{await opsPost('chat_send',{thread_id:th.id,body,gc_code:th.gc_code,customer_user_id:th.customer_user_id});document.getElementById('customerMessage').value='';await renderCustomerChat()}catch(err){toast(err.message,'bad')}};}
   function drawCustomerChat(){const r=state.data.customerChat||{};const threads=r.threads||[];const msgs=r.messages||[];document.getElementById('customerRooms').innerHTML=threads.map(t=>`<button class="room ${String(t.id)===String(state.activeCustomerThread)?'active':''}" data-thread="${esc(t.id)}"><b>${esc(t.gc_code||'GC')}</b><span>${esc(t.subject||'Support')} · ${esc(t.status||'open')}</span><em>${esc(shortDate(t.last_message_at))}</em></button>`).join('')||'<div class="empty">هیچ customer chat ـێک نییە.</div>';document.querySelectorAll('[data-thread]').forEach(b=>b.onclick=()=>{state.activeCustomerThread=b.dataset.thread;drawCustomerChat()});const t=threads.find(x=>String(x.id)===String(state.activeCustomerThread));document.getElementById('customerChatTitle').textContent=t?`${t.gc_code||'GC'} · ${t.subject||'Support'}`:'Customer chat';document.getElementById('customerChatDesc').textContent=t?'کڕیار: '+(t.customer_user_id||'unknown'):'';document.getElementById('customerMessages').innerHTML=msgs.filter(m=>!t||String(m.thread_id)===String(t.id)).map(m=>`<article class="bubble ${String(m.sender_user_id)===String(state.staff.id)?'own':''}"><strong>${esc(m.sender_type||'customer')}</strong><p>${esc(m.body)}</p><time>${esc(date(m.created_at))}</time></article>`).join('')||'<div class="empty">هیچ پەیامێک نییە.</div>';}
 
+  // Customer requests: who sent it (existing GC customer or a new person), and
+  // the staff decision. customer-requests matches each request to the customer
+  // directory and records accept / reject / price / reopen with an audit row.
+  const REQUEST_STATUS = {pending:['چاوەڕوان','warn'],reviewing:['لە پشکنیندا','warn'],quoted:['نرخ نێردرا',''],accepted:['قبوڵکرا','mint'],rejected:['ڕەتکرایەوە','red'],expired:['بەسەرچوو','red']};
+  const OPEN_REQUESTS = new Set(['pending','reviewing','quoted']);
+  const REQUEST_DECIDERS = new Set(['admin','super_admin','accountant','finance','operations']);
+  const REQUEST_FILTERS = [['open','کراوە',(q)=>OPEN_REQUESTS.has(String(q.status||'pending'))],['accepted','قبوڵکراو',(q)=>q.status==='accepted'],['rejected','ڕەتکراوە',(q)=>q.status==='rejected'||q.status==='expired'],['all','هەموو',()=>true]];
+  const REQUEST_ERRORS = [
+    [/rejection reason is required/i,'هۆکاری ڕەتکردنەوە بنووسە.'],
+    [/not open for decision/i,'پێشتر بڕیار لەسەر ئەم داواکارییە دراوە؛ لیستەکە نوێ کرایەوە.'],
+    [/decision permission required/i,'ڕۆڵەکەت ڕێگەی بڕیاردان لەسەر داواکاری نییە.'],
+    [/Only an admin can reopen/i,'تەنها Admin یان Super Admin دەتوانێت بڕیار بگەڕێنێتەوە.'],
+    [/already open/i,'ئەم داواکارییە هێشتا کراوەیە.'],
+    [/Quote request not found/i,'داواکارییەکە نەدۆزرایەوە؛ لیستەکە نوێ کرایەوە.'],
+    [/positive quoted amount/i,'نرخێکی دروست بنووسە.'],
+    [/Unsupported quote currency/i,'جۆری دراو پشتگیری ناکرێت.'],
+    [/valid for 1 to 90 days/i,'ماوەی نرخ دەبێت لە ١ تا ٩٠ ڕۆژ بێت.'],
+    [/at most 500 characters/i,'تێبینی دەبێت لە ٥٠٠ پیت کەمتر بێت.'],
+  ];
+  const requestError = (e) => { const m = String(e?.message || e || ''); const hit = REQUEST_ERRORS.find(([re]) => re.test(m)); return hit ? hit[1] : (m || 'هەڵەیەک ڕوویدا.'); };
+  const canDecideRequests = () => REQUEST_DECIDERS.has(String(state.staff?.role || ''));
+  const canReopenRequests = () => ['admin','super_admin'].includes(String(state.staff?.role || ''));
+  function requestCustomerChip(q){
+    const c = q.customer;
+    if (!c) return '<span class="pill warn">کڕیاری نوێ · هێشتا GC ـی نییە</span>';
+    const code = String(c.code || '').toUpperCase();
+    const how = c.match === 'phone' ? ' · بە ژمارەی مۆبایل' : c.match === 'email' ? ' · بە ئیمەیڵ' : '';
+    return `<span class="pill ${c.has_login ? 'mint' : ''}">${esc(code || 'GC')} · ${c.has_login ? 'هەژماری هەیە' : 'بێ چوونەژوورەوە'}${esc(how)}</span>${c.is_active ? '' : ' <span class="pill red">ناچالاک</span>'}`;
+  }
+  function requestDecisionLine(q){
+    const status = String(q.status || 'pending');
+    const by = q.decided_by_name ? ` لەلایەن ${esc(q.decided_by_name)}` : '';
+    if (status === 'quoted') return `<p>نرخ: <b class="mono">${esc(money(q.quoted_amount, q.currency || 'USD'))}</b>${q.valid_until ? ` · کاریگەرە تا ${esc(date(q.valid_until))}` : ''}${by}</p>${q.decision_note ? `<p>تێبینی: ${esc(q.decision_note)}</p>` : ''}`;
+    if (status === 'accepted' || status === 'rejected') return `<p><small>${esc(REQUEST_STATUS[status][0])}${by}${q.quoted_at ? ` · ${esc(date(q.quoted_at))}` : ''}</small></p>${q.decision_note ? `<p>${status === 'rejected' ? 'هۆکار' : 'تێبینی'}: ${esc(q.decision_note)}</p>` : ''}`;
+    return '';
+  }
+  function requestCard(q){
+    const mode = String(q.transport_mode || '—').toLowerCase();
+    const measurement = mode === 'sea'
+      ? `${esc(q.volume_cbm ?? '—')} CBM${q.weight_kg != null ? ` · ${esc(q.weight_kg)} kg` : ''}`
+      : `${esc(q.weight_kg ?? '—')} kg`;
+    const requestKind = q.request_type === 'shipment' ? 'داواکاری ناردنی بار' : q.request_type === 'quote' ? 'پرسیاری نرخ' : kindLabel(q.kind || q.type || q.request_type);
+    const cargoDescription = q.cargo_description ? `<p>وەسف: ${esc(q.cargo_description)}</p>` : '';
+    const country = q.cargo_country ? `<small>وڵاتی سەرچاوە: ${esc(q.cargo_country)}</small>` : '';
+    const quantity = q.items_count != null ? ` · ${esc(q.items_count)} کاڵا` : '';
+    const status = String(q.status || 'pending');
+    const [statusText, statusClass] = REQUEST_STATUS[status] || [status, ''];
+    const open = OPEN_REQUESTS.has(status);
+    const id = esc(q.id);
+    const buttons = [];
+    if (q.cargo_image_path) buttons.push(`<button class="btn" type="button" data-request-photo="${id}">بینینی وێنە</button>`);
+    buttons.push(`<button class="btn" type="button" data-request-chat="${id}">Chat</button>`);
+    if (q.customer) buttons.push(`<button class="btn" type="button" data-request-customer="${esc(q.customer.id)}">کڕیار ${esc(String(q.customer.code || '').toUpperCase())}</button>`);
+    else buttons.push(`<button class="btn" type="button" data-request-account="${id}">دروستکردنی account</button>`);
+    if (open && canDecideRequests()) {
+      buttons.push(`<button class="btn primary" type="button" data-request-accept="${id}">قبوڵکردن</button>`);
+      if (q.request_type === 'quote') buttons.push(`<button class="btn" type="button" data-request-price="${id}">ناردنی نرخ</button>`);
+      buttons.push(`<button class="btn danger" type="button" data-request-reject="${id}">ڕەتکردنەوە</button>`);
+    }
+    if (!open && canReopenRequests()) buttons.push(`<button class="btn" type="button" data-request-reopen="${id}">گەڕاندنەوە بۆ چاوەڕوان</button>`);
+    return `<article class="notice" data-request-status="${esc(status)}"><div><b>${esc(q.customer_name || 'کڕیاری بێناو')}</b> ${requestCustomerChip(q)}<p>${esc(requestKind)} · ${esc(q.customer_phone || q.customer_email || '')}</p><p>${esc(q.origin_key || '—')} → ${esc(q.dest_key || '—')} · ${esc(mode)} · ${measurement}${quantity}</p>${cargoDescription}${country}${q.notes ? `<p>تێبینی کڕیار: ${esc(q.notes)}</p>` : ''}<p><span class="pill ${statusClass}">${esc(statusText)}</span> · <small>${esc(date(q.created_at))}</small></p>${requestDecisionLine(q)}</div><div class="actions">${buttons.join('')}</div></article>`;
+  }
+  async function openRequestCustomer(id){
+    try {
+      if (!(state.data.customers || []).some((c) => String(c.id) === String(id))) {
+        const r = await ops('customers');
+        state.data.customers = r.items || [];
+      }
+      if (!(state.data.customers || []).some((c) => String(c.id) === String(id))) return toast('کڕیارەکە لە لیستی کڕیاران نەدۆزرایەوە.', 'bad');
+      customerDetail(id);
+    } catch (e) {
+      toast(e.message || 'نەتوانرا زانیاری کڕیار باربکرێت.', 'bad');
+    }
+  }
+  function requestDecisionModal(q, decision){
+    const name = q.customer_name || 'کڕیار';
+    const code = q.customer?.code ? ` · ${String(q.customer.code).toUpperCase()}` : '';
+    const summary = `<p class="muted" style="margin:0 0 10px">${esc(name)}${esc(code)} · ${esc(q.origin_key || '—')} → ${esc(q.dest_key || '—')} · ${esc(q.transport_mode || '')}</p>`;
+    const notify = q.customer_user_id ? '<small>کڕیار لە پۆرتاڵەکەی ئاگادار دەکرێتەوە.</small>' : '<small>ئەم داواکارییە بێ چوونەژوورەوە نێردراوە؛ وەڵامەکە لە واتسئەپەوە بنێرە.</small>';
+    const views = {
+      accept: ['قبوڵکردنی داواکاری', `<div class="form-field full"><label>تێبینی بۆ کڕیار (ئارەزوومەندانە)</label><textarea class="field" id="reqNote" maxlength="500" placeholder="بۆ نموونە: کاڵاکەت وەردەگرین؛ کۆدی GC لەسەر کارتۆنەکە بنووسە."></textarea></div>`, 'btn primary', 'قبوڵکردن'],
+      reject: ['ڕەتکردنەوەی داواکاری', `<div class="form-field full"><label>هۆکاری ڕەتکردنەوە (پێویستە)</label><textarea class="field" id="reqNote" maxlength="500" required placeholder="بۆ نموونە: ئەم جۆرە کاڵایە بە ئاسمانی نانێردرێت."></textarea></div>`, 'btn danger', 'ڕەتکردنەوە'],
+      approve: ['ناردنی نرخ بۆ کڕیار', `<div class="form-grid"><div class="form-field"><label>نرخ</label><input class="field" id="reqAmount" type="number" step="0.01" min="0.01" required></div><div class="form-field"><label>دراو</label><select class="field" id="reqCurrency"><option>USD</option><option>IQD</option><option>AED</option><option>CNY</option></select></div><div class="form-field"><label>کاریگەرە بۆ (ڕۆژ)</label><input class="field" id="reqDays" type="number" min="1" max="60" value="7"></div><div class="form-field full"><label>تێبینی (ئارەزوومەندانە)</label><textarea class="field" id="reqNote" maxlength="500"></textarea></div></div>`, 'btn primary', 'ناردنی نرخ'],
+      reopen: ['گەڕاندنەوەی داواکاری بۆ چاوەڕوان', `<p>بڕیاری پێشوو (${esc((REQUEST_STATUS[q.status] || [q.status])[0])}) لادەبرێت و لە Audit Log دەمێنێتەوە.</p><div class="form-field full"><label>هۆکار (ئارەزوومەندانە)</label><textarea class="field" id="reqNote" maxlength="500"></textarea></div>`, 'btn', 'گەڕاندنەوە'],
+    };
+    const [title, body, buttonClass, buttonText] = views[decision];
+    openModal(title, `${summary}${body}${decision === 'reopen' ? '' : notify}`, `<button class="btn" data-close>هەڵوەشاندنەوە</button><button class="${buttonClass}" id="reqDecide">${buttonText}</button>`);
+    const button = document.getElementById('reqDecide');
+    button.onclick = async () => {
+      const note = text(document.getElementById('reqNote')?.value || '');
+      const data = { id: q.id, decision_note: note };
+      if (decision === 'reject' && note.length < 3) return toast('هۆکاری ڕەتکردنەوە بنووسە (لانیکەم ٣ پیت).', 'bad');
+      if (decision === 'approve') {
+        const amount = Number(document.getElementById('reqAmount').value);
+        if (!Number.isFinite(amount) || amount <= 0) return toast('نرخێکی دروست بنووسە.', 'bad');
+        const days = Math.min(60, Math.max(1, Number(document.getElementById('reqDays').value) || 7));
+        Object.assign(data, { quoted_amount: amount, currency: document.getElementById('reqCurrency').value, valid_until: new Date(Date.now() + days * 86400000).toISOString() });
+      }
+      button.disabled = true;
+      button.textContent = 'تۆمار دەکرێت…';
+      try {
+        await requestsPost(decision, data);
+        closeModal();
+        toast({accept:'داواکارییەکە قبوڵکرا.',reject:'داواکارییەکە ڕەتکرایەوە.',approve:'نرخەکە بۆ کڕیار نێردرا.',reopen:'داواکارییەکە گەڕایەوە بۆ چاوەڕوان.'}[decision]);
+        await renderRequests();
+      } catch (e) {
+        const message = requestError(e);
+        toast(message, 'bad');
+        if (/نوێ کرایەوە/.test(message)) { closeModal(); await renderRequests(); return; }
+        button.disabled = false;
+        button.textContent = buttonText;
+      }
+    };
+  }
   async function renderRequests(){
-    const r = await account('quote_requests');
+    const r = await requestsApi();
     state.data.quoteRequests = r.items || [];
-    const cards = state.data.quoteRequests.map((q) => {
-      const mode = String(q.transport_mode || '—').toLowerCase();
-      const measurement = mode === 'sea'
-        ? `${esc(q.volume_cbm ?? '—')} CBM${q.weight_kg != null ? ` · ${esc(q.weight_kg)} kg` : ''}`
-        : `${esc(q.weight_kg ?? '—')} kg`;
-      const requestKind = q.request_type === 'shipment' ? 'داواکاری ناردنی بار' : kindLabel(q.kind || q.type || q.request_type);
-      const cargoDescription = q.cargo_description ? `<p>وەسف: ${esc(q.cargo_description)}</p>` : '';
-      const country = q.cargo_country ? `<small>وڵاتی سەرچاوە: ${esc(q.cargo_country)}</small>` : '';
-      const quantity = q.items_count != null ? ` · ${esc(q.items_count)} کاڵا` : '';
-      const photoButton = q.cargo_image_path ? `<button class="btn" type="button" data-request-photo="${esc(q.id)}">بینینی وێنە</button>` : '';
-      return `<article class="notice"><div><b>${esc(q.customer_name || 'کڕیاری بێناو')}</b><p>${esc(requestKind)} · ${esc(q.customer_phone || q.customer_email || '')}</p><p>${esc(q.origin_key || '—')} → ${esc(q.dest_key || '—')} · ${esc(mode)} · ${measurement}${quantity}</p>${cargoDescription}${country}<p><span class="pill">${esc(q.status || 'pending')}</span> · <small>${esc(date(q.created_at))}</small></p></div><div class="actions">${photoButton}<button class="btn" data-request-chat="${esc(q.id)}">Chat</button><button class="btn primary" data-request-account="${esc(q.id)}">دروستکردنی account</button></div></article>`;
-    }).join('');
-    document.getElementById('view').innerHTML = `<div class="section-head"><div><div class="eyebrow">INBOX · REQUESTS</div><h1>ئاگاداری / داواکاری</h1><p>پرسیاری نرخ، داوای account و داواکارییەکانی کڕیار.</p></div></div><div class="list">${cards || '<div class="empty">هیچ داواکارییەکی نوێ نییە.</div>'}</div>`;
+    if (!REQUEST_FILTERS.some(([key]) => key === state.requestFilter)) state.requestFilter = 'open';
+    const all = state.data.quoteRequests;
+    const [, , matches] = REQUEST_FILTERS.find(([key]) => key === state.requestFilter);
+    const shown = all.filter(matches);
+    const filters = REQUEST_FILTERS.map(([key, label, test]) => `<button class="btn ${key === state.requestFilter ? 'primary' : ''}" type="button" data-request-filter="${key}">${label} (${all.filter(test).length})</button>`).join('');
+    const emptyText = state.requestFilter === 'open' ? 'هیچ داواکارییەکی کراوە نییە.' : 'لەم بەشەدا هیچ داواکارییەک نییە.';
+    document.getElementById('view').innerHTML = `<div class="section-head"><div><div class="eyebrow">INBOX · REQUESTS</div><h1>ئاگاداری / داواکاری</h1><p>پرسیاری نرخ و داواکاری ناردنی بار؛ قبوڵی بکە، ڕەتی بکەرەوە یان نرخ بنێرە.</p></div></div><div class="actions" style="margin-bottom:12px;flex-wrap:wrap">${filters}</div><div class="list">${shown.map(requestCard).join('') || `<div class="empty">${emptyText}</div>`}</div>`;
+    updateBadges();
+    const find = (id) => state.data.quoteRequests.find((item) => String(item.id) === String(id));
+    document.querySelectorAll('[data-request-filter]').forEach((b) => b.onclick = () => { state.requestFilter = b.dataset.requestFilter; void renderRequests(); });
     document.querySelectorAll('[data-request-photo]').forEach((button) => {
       button.onclick = async () => {
-        const q = state.data.quoteRequests.find((item) => String(item.id) === String(button.dataset.requestPhoto));
+        const q = find(button.dataset.requestPhoto);
         if (!q?.cargo_image_path) return;
         button.disabled = true;
         try {
@@ -2218,7 +2334,7 @@ async function renderCustomers() {
       };
     });
     document.querySelectorAll('[data-request-account]').forEach((b) => b.onclick = () => {
-      const q = state.data.quoteRequests.find((x) => String(x.id) === String(b.dataset.requestAccount));
+      const q = find(b.dataset.requestAccount);
       newCustomerModal();
       if (q) setTimeout(() => {
         const f = document.getElementById('customerForm');
@@ -2229,6 +2345,13 @@ async function renderCustomers() {
         }
       }, 30);
     });
+    document.querySelectorAll('[data-request-customer]').forEach((b) => b.onclick = () => openRequestCustomer(b.dataset.requestCustomer));
+    for (const decision of ['accept','reject','price','reopen']) {
+      document.querySelectorAll(`[data-request-${decision}]`).forEach((b) => b.onclick = () => {
+        const q = find(b.dataset[`request${decision[0].toUpperCase()}${decision.slice(1)}`]);
+        if (q) requestDecisionModal(q, decision === 'price' ? 'approve' : decision);
+      });
+    }
     document.querySelectorAll('[data-request-chat]').forEach((b) => b.onclick = () => loadTab('customer-chat'));
   }
 
@@ -2240,7 +2363,7 @@ async function renderCustomers() {
   function newStaffModal(){openModal('دروستکردنی Staff',`<form id="staffForm" class="form-grid"><div class="form-field"><label>ناو</label><input class="field" name="full_name" required></div><div class="form-field"><label>Email</label><input class="field" name="email" type="email" required></div><div class="form-field"><label>Role</label><select class="field" name="role">${ROLES.map(r=>`<option value="${r}">${roleLabel(r)}</option>`).join('')}</select></div><div class="form-field"><label>Branch</label><select class="field" name="branch">${BRANCHES.map(b=>`<option>${b}</option>`).join('')}</select></div><div class="form-field"><label>Password</label><input class="field" name="password" type="password" minlength="12" autocomplete="new-password"></div><div class="form-field"><label>Invite</label><select class="field" name="send_invite"><option value="false">Create now</option><option value="true">Email invite</option></select></div></form>`,'<button class="btn" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveStaff">دروستکردن</button>');document.getElementById('saveStaff').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('staffForm')).entries());d.send_invite=d.send_invite==='true';try{const r=await account('staff','create',d);closeModal();toast(`${r.staff?.full_name||''} دروست کرا`);if(r.status==='created'&&d.password)toast(`Password: ${d.password}`)}catch(e){toast(e.message,'bad')}};}
   function editStaff(id){const x=state.data.staff.find(r=>String(r.id)===String(id));if(!x)return;openModal(`دەستکاری Staff · ${x.full_name||''}`,`<form id="editStaff" class="form-grid"><input type="hidden" name="id" value="${esc(x.id)}"><div class="form-field"><label>ناو</label><input class="field" name="full_name" value="${esc(x.full_name||'')}"></div><div class="form-field"><label>Role</label><select class="field" name="role">${ROLES.map(r=>`<option value="${r}" ${r===x.role?'selected':''}>${roleLabel(r)}</option>`).join('')}</select></div><div class="form-field"><label>Branch</label><select class="field" name="branch">${BRANCHES.map(b=>`<option ${b===x.branch?'selected':''}>${b}</option>`).join('')}</select></div><div class="form-field"><label>Active</label><select class="field" name="is_active"><option value="true" ${x.is_active?'selected':''}>Active</option><option value="false" ${!x.is_active?'selected':''}>Inactive</option></select></div><div class="form-field full"><label>New password</label><input class="field" name="password" type="password" minlength="12" autocomplete="new-password"></div></form>`,'<button class="btn" data-close>داخستن</button><button class="btn primary" id="saveEditStaff">پاشەکەوت</button>');document.getElementById('saveEditStaff').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('editStaff')).entries());d.is_active=d.is_active==='true';try{await account('staff','update',d);toast('Staff نوێکرایەوە');closeModal();await staffManager()}catch(e){toast(e.message,'bad')}};}
 
-  function updateBadges(){const set=(id,n)=>{const x=document.getElementById(id);if(!x)return;x.textContent=String(n||0);x.classList.toggle('hidden',!n)};const alerts=(state.data.alerts||[]).filter(x=>!Array.isArray(x.read_by)||!x.read_by.includes(state.staff?.id)).length;const requests=(state.data.quoteRequests||[]).filter(x=>!['closed','replied','accepted','rejected'].includes(x.status)).length;const staffChat=(state.data.chatRooms||[]).reduce((s,x)=>s+Number(x.unread_count||0),0);set('alertsBadge',alerts);set('requestBadge',requests);set('staffChatBadge',staffChat);set('customerChatBadge',(state.data.customerChat?.threads||[]).filter(x=>x.status==='open').length);}
+  function updateBadges(){const set=(id,n)=>{const x=document.getElementById(id);if(!x)return;x.textContent=String(n||0);x.classList.toggle('hidden',!n)};const alerts=(state.data.alerts||[]).filter(x=>!Array.isArray(x.read_by)||!x.read_by.includes(state.staff?.id)).length;const requests=(state.data.quoteRequests||[]).filter(x=>!['closed','replied','accepted','rejected','expired'].includes(x.status)).length;const staffChat=(state.data.chatRooms||[]).reduce((s,x)=>s+Number(x.unread_count||0),0);set('alertsBadge',alerts);set('requestBadge',requests);set('staffChatBadge',staffChat);set('customerChatBadge',(state.data.customerChat?.threads||[]).filter(x=>x.status==='open').length);}
 
   function openModal(title, body, footer='') { closeModal(); const back=document.createElement('div'); back.className='modal-backdrop'; back.id='gcModal'; back.innerHTML=`<div class="modal"><div class="modal-head"><div><div class="eyebrow">GLOBAL CLOUD · CONTROL</div><h2>${esc(title)}</h2></div><button class="btn" data-close>×</button></div><div>${body}</div>${footer?`<div class="modal-foot">${footer}</div>`:''}</div>`;document.body.appendChild(back);back.addEventListener('click',e=>{if(e.target===back||e.target.closest('[data-close]'))closeModal()});return back; }
   function closeModal(){const modal=document.getElementById('gcModal');modal?.querySelectorAll('img[data-receipt-preview-url]').forEach(image=>{try{URL.revokeObjectURL(image.dataset.receiptPreviewUrl||image.src)}catch{}});modal?.remove();stopScanner();}

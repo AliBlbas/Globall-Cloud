@@ -1,4 +1,4 @@
-/* Staff Console — باری وشکانی (Dubai → Erbil loads). Uses the console's own tokens. */
+/* Staff Console — کارگۆ: land, air and sea loads to Erbil (Dubai, China, USA). Uses the console's own tokens. */
 .gl .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .gl .gl-code{font-size:14px}
 .gl .gl-back{margin-bottom:6px;min-height:32px;padding:5px 10px;font-size:11px}
@@ -14,7 +14,7 @@
 .gl-table.compact{min-width:560px}
 .gl-lines{min-width:1040px}
 .gl-name{display:block;color:var(--muted);font-size:10px;margin-top:2px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gl-dates{font-size:10px;color:var(--muted)}
+.gl-dates{display:block;font-size:10px;color:var(--muted);white-space:nowrap;unicode-bidi:isolate;direction:ltr}
 .gl .small-btn{min-height:30px;padding:4px 9px;font-size:10px;white-space:nowrap}
 .gl-kpi{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
 .gl-kpi.small .kpi strong{font-size:16px}
@@ -101,3 +101,77 @@
 #glModal .gl-paytext.paid{color:#aaf2d2!important}
 #glModal .gl-paytext.partial{color:#ffe2a3!important}
 #glModal .gl-paytext.unpaid{color:#ffc6cc!important}
+
+/* Kind of load: land, air, sea */
+.gl-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.gl-mode{position:relative;display:flex;align-items:center;gap:10px;text-align:right;padding:12px 14px;border-radius:16px;border:1px solid var(--line2);background:rgba(255,255,255,.025);color:var(--text);min-height:66px;cursor:pointer;font:inherit}
+.gl-mode:hover,.gl-mode:focus-visible{border-color:rgba(139,234,246,.5);outline:none}
+.gl-mode.active{border-color:rgba(99,232,182,.55);background:linear-gradient(140deg,rgba(99,232,182,.16),rgba(24,201,232,.08));box-shadow:0 0 0 3px rgba(99,232,182,.1)}
+.gl-mode-icon{font-size:24px;line-height:1}
+.gl-mode-text{display:grid;gap:2px;min-width:0}
+.gl-mode-text b{font-size:14px;font-weight:900}
+.gl-mode-text small{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gl-mode em{position:absolute;top:8px;inset-inline-start:10px;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--mint);color:#02161c;font:800 11px/20px var(--font);font-style:normal;text-align:center}
+.gl-origins,.gl-rate-routes{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.gl-origins .btn,.gl-rate-routes .btn{min-height:34px;padding:6px 12px;font-size:11px}
+.gl-route{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font:700 11px/1.5 var(--font);background:rgba(139,234,246,.12);color:var(--cyan2,#8beaf6);white-space:nowrap}
+.gl-route-air{background:rgba(168,150,255,.15);color:#cfc4ff}
+.gl-route-sea{background:rgba(80,160,255,.15);color:#a9d2ff}
+.gl-route-land{background:rgba(255,211,125,.13);color:#ffe2a3}
+.gl .section-head h1 .gl-route{font-size:12px}
+/* Parcel tracking number and label scan */
+.gl-scan{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:end;padding:12px;border-radius:15px;border:1px solid rgba(99,232,182,.3);background:rgba(99,232,182,.05)}
+.gl-scan .form-field{margin:0}
+.gl-scan-btn{display:grid!important;gap:2px;min-height:58px;padding:8px 16px;font-size:15px;font-weight:900;text-align:center}
+.gl-scan-btn small{font-size:10px;font-weight:700;opacity:.8}
+.gl-track-note{grid-column:1/-1;min-height:0;font-size:12px}
+.gl-track-note:empty{display:none}
+.gl-dup{padding:10px 12px;border-radius:12px;border:1px solid rgba(255,113,128,.5);background:rgba(255,113,128,.1);color:#ffd9de;font-weight:700;line-height:1.8}
+.field.gl-bad{border-color:rgba(255,113,128,.75)!important;box-shadow:0 0 0 3px rgba(255,113,128,.15)!important}
+.gl-parcels{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-4px 0 10px;font-size:11px}
+#glModal .gl-scan{background:rgba(99,232,182,.05)!important;border:1px solid rgba(99,232,182,.3)!important}
+#glModal .gl-dup{color:#ffd9de!important}
+#glModal .gl-route{background:rgba(139,234,246,.12)!important;color:#8beaf6!important}
+#glModal .gl-route-air{background:rgba(168,150,255,.15)!important;color:#cfc4ff!important}
+#glModal .gl-route-sea{background:rgba(80,160,255,.15)!important;color:#a9d2ff!important}
+#glModal .gl-route-land{background:rgba(255,211,125,.13)!important;color:#ffe2a3!important}
+@media(max-width:780px){
+  .gl-modes{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .gl-mode{flex-direction:column;align-items:center;text-align:center;padding:10px 6px;gap:4px;min-height:74px}
+  .gl-mode-text small{display:none}
+  .gl-mode-text b{font-size:12px}
+  .gl-scan{grid-template-columns:1fr}
+  .gl-scan-btn{min-height:64px}
+}
+/* KPI values (e.g. 1,162.50$ or 5.75 CBM) must never be cut to "1,162…":
+   wider cards on desktop and a font that shrinks a little instead of an ellipsis. */
+body:has(#app) .grid-kpi.gl-kpi{grid-template-columns:repeat(auto-fit,minmax(158px,1fr))!important}
+body:has(#app) .grid-kpi.gl-kpi .kpi strong{font-size:clamp(19px,1.7vw,25px)!important;white-space:nowrap;overflow:visible;text-overflow:clip}
+body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
+@media(max-width:680px){
+  body:has(#app) .grid-kpi.gl-kpi{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  body:has(#app) .grid-kpi.gl-kpi .kpi strong{font-size:18px!important;white-space:normal;overflow-wrap:anywhere}
+}
+/* Label reader progress (gc-label-reader-20261211.js): sits above the receive dialog. */
+.gc-lr-backdrop{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:16px;background:rgba(2,10,20,.78);backdrop-filter:blur(6px)}
+.gc-lr-card{width:min(420px,100%);display:grid;gap:12px;justify-items:center;padding:18px;border-radius:20px;background:linear-gradient(160deg,#0d2c4a,#051322);border:1px solid rgba(126,195,232,.22);box-shadow:0 24px 60px rgba(0,0,0,.45);color:#e6fafc}
+.gc-lr-img{width:100%;max-height:46vh;object-fit:contain;border-radius:14px;background:#02101c}
+.gc-lr-bar{width:100%;height:8px;border-radius:99px;background:rgba(126,195,232,.18);overflow:hidden}
+.gc-lr-bar i{display:block;height:100%;width:4%;border-radius:inherit;background:linear-gradient(90deg,#20c7d9,#8beaf6);transition:width .4s ease}
+.gc-lr-msg{margin:0;min-height:1.6em;text-align:center;font-weight:700}
+.gc-lr-cancel{min-width:160px}
+@media (prefers-reduced-motion:reduce){.gc-lr-bar i{transition:none}}
+
+/* carton stickers */
+.gl-sticker-opt{align-items:flex-start;padding:10px 12px;border-radius:13px;border:1px dashed rgba(99,232,182,.4);background:rgba(99,232,182,.04);color:var(--text,#e8f3f8);font-size:13px;font-weight:800}
+.gl-sticker-opt input{margin-top:2px;flex:none}
+.gl-sticker-opt b{display:inline-block;min-width:22px;margin-inline-start:4px;padding:0 7px;border-radius:999px;background:rgba(99,232,182,.18);text-align:center}
+.gl-sticker-opt small{display:block;margin-top:3px;font-size:11px;font-weight:600;color:var(--muted);line-height:1.6}
+.gl-stickers{margin:8px 0 10px;padding:12px;border-radius:15px;border:1px solid rgba(99,232,182,.3);background:rgba(99,232,182,.05)}
+.gl-stickers .card-head{margin-bottom:10px}
+.gl-stk-old{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px;font-size:12px}
+.gl-stk-new{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.14);font-size:12px}
+.gl-stk-new input{width:96px}
+@media (max-width:640px){.gcs-box{flex-direction:column}.gcs-side{width:100%}}
+/* A global input reset (appearance:none, no border) hid every checkbox of this screen. */
+#glModal input[type=checkbox],#view .gl-check input[type=checkbox],#view [data-lines] input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;width:18px!important;height:18px!important;min-width:18px!important;min-height:18px!important;padding:0!important;margin:0!important;border:0!important;background:none!important;box-shadow:none!important;accent-color:#2fd3b2;cursor:pointer;flex:none}
