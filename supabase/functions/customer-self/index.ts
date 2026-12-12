@@ -255,6 +255,29 @@ const CARGO_PHOTO_MIMES_BY_EXTENSION: Record<string, string[]> = {
   heif: ['image/heif', 'image/heic'],
 }
 
+// The quote_requests trigger checks the cargo rules and prices the request with the live rate card
+// (calculate_logistics_price). When it refuses the customer's route, product type or quantity, that is an
+// input problem, so the customer gets a clear 422 instead of a generic server error.
+const QUOTE_RULE_ERRORS: Array<[RegExp, string, string]> = [
+  [/^Unsupported Dubai (Air|Land) product category$/i, 'UNSUPPORTED_PRODUCT_FOR_ROUTE',
+    'ئەم جۆرە کاڵایە بۆ ئەم ڕێگایە نرخی دیاریکراوی نییە. جۆرێکی تر هەڵبژێرە یان لە بەشی نامەکانەوە پرسیار لە ستاف بکە.'],
+  [/^(USA is configured for Air only|China is configured for Air and Sea only|Sea rate is configured for China to Erbil only|Unsupported UAE transport mode|Unsupported transport mode)$/i, 'UNSUPPORTED_ROUTE',
+    'ئەم شێوازی گواستنەوەیە بۆ ئەم وڵاتە بەردەست نییە. چین: ئاسمانی و دەریایی · ئەمریکا: ئاسمانی · دوبەی: ئاسمانی و وشکانی.'],
+  [/^(Unsupported origin|This pricing contract is currently for Erbil)$/i, 'UNSUPPORTED_ROUTE',
+    'ئەم ڕێگایە ئێستا بەردەست نییە. تکایە وڵاتێکی تر هەڵبژێرە یان پەیوەندی بە ستافەوە بکە.'],
+  [/^(Weight is required for (air|UAE) cargo|CBM volume is required for sea cargo|Weight or volume is required|Invalid weight|Invalid volume)$/i, 'INVALID_QUANTITY',
+    'کێش یان قەبارەی بار دروست نییە. بۆ باری دەریایی CBM و بۆ ئەوانی تر کێش (kg) بنووسە.'],
+  [/^MEDICAL_EQUIPMENT_PROHIBITED$/, 'MEDICAL_EQUIPMENT_PROHIBITED', 'ئامێر و کەلوپەلی پزیشکی بە هیچ شێوەیەک وەرناگیرێت.'],
+  [/^MSDS_REQUIRED$/, 'MSDS_REQUIRED', 'بۆ کاڵای باتری‌دار یان شلەمەنی، فایلێکی MSDS پێویستە.'],
+]
+const quoteRuleError = (error: unknown) => {
+  const candidate = error as {code?: unknown, message?: unknown} | null
+  if (!candidate || candidate.code !== 'P0001') return null
+  const message = String(candidate.message || '').trim()
+  const match = QUOTE_RULE_ERRORS.find(([pattern]) => pattern.test(message))
+  return match ? {error: match[2], code: match[1]} : null
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', {headers: cors(req)})
   if (!['GET', 'POST'].includes(req.method)) return json(req, {error: 'Method not allowed'}, 405)
@@ -409,12 +432,17 @@ Deno.serve(async (req) => {
         const requestedCargoImagePath = text(data.cargo_image_path, 240)
         const requestedMsdsDocumentPath = text(data.msds_document_path, 240)
         const cargoComplianceText = [productType, cargoDescription, notes].filter(Boolean).join(' ')
+        // "General Cargo (No Battery/Screen)" or "بێ باتری" says there is NO battery or liquid; drop those phrases
+        // before looking for battery and liquid words (enforce_logistics_quote_rules does the same).
+        const cargoScanText = cargoComplianceText
+          .replace(/\b(no|without|non)[\s-]+(battery|batteries|liquids?)\b/gi, ' ')
+          .replace(/بێ\s*(باتری|پاتری|شلەمەنی|شلە)/g, ' ')
         const inferredMedical = data.medical_device === true
           || /(medical|medicine|medication|surgical|clinic|hospital|پزیشک|دەرمان|نەشتەرگەری)/i.test(cargoComplianceText)
         const inferredBattery = data.has_battery === true
-          || /(battery|batteries|lithium|power\s?bank|باتری|پاتری)/i.test(cargoComplianceText)
+          || /(battery|batteries|lithium|power\s?bank|باتری|پاتری)/i.test(cargoScanText)
         const inferredLiquid = data.has_liquid === true
-          || /(liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتری|پەرفیوم)/i.test(cargoComplianceText)
+          || /(liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتری|پەرفیوم)/i.test(cargoScanText)
         if (inferredMedical) {
           return json(req, {error:'ئامێر و کەلوپەلی پزیشکی بە هیچ شێوەیەک وەرناگیرێت.', code:'MEDICAL_EQUIPMENT_PROHIBITED'}, 422)
         }
@@ -490,7 +518,11 @@ Deno.serve(async (req) => {
           notes: notes || null,
           status: 'pending',
         }).select('id').single()
-        if (error) throw error
+        if (error) {
+          const refused = quoteRuleError(error)
+          if (refused) return json(req, refused, 422)
+          throw error
+        }
         return json(req, {ok: true, request: rows}, 201)
       }
       return json(req, {error: 'Unsupported customer action.'}, 400)

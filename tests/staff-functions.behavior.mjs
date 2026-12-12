@@ -325,6 +325,40 @@ r = await post('operations',{id:'1',notes:'',eta:null})
   ok('editor clears a field only when sent explicitly', r.status===200 && w?.notes===null && w?.eta===null && w?.service_level==='express', JSON.stringify(w)) }
 fixtures.__dbError='shipments'; r = await post('operations',{id:'1'}); ok('editor db error masked', r.status===500 && r.body.error==='Internal server error', JSON.stringify(r)); delete fixtures.__dbError
 
+// ---- customer-self: quote requests the rate card refuses are input errors (422), not server errors
+h = await load('customer-self')
+fixtures.customer_directory = [{ id:'cd-1', code:'GC-1', gc_code:'GC-1', name:'Customer', auth_user_id:'cust-1', is_active:true }]
+const quote = (data) => call(h, 'cust-1', 'customer-self', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({ action:'request_quote', data:{ origin_key:'dubai', dest_key:'Erbil', transport_mode:'land', weight_kg:10, cargo_description:'boxes', ...data } }) })
+const triggerError = (message) => ({ quote_requests:[{ code:'P0001', details:null, hint:null, message }] })
+fixtures.__insertErrors = triggerError('Unsupported Dubai Land product category')
+r = await quote({ product_type:'General Cargo (No Battery/Screen)' })
+ok('customer quote: a product the route has no rate for -> 422 with a clear message', r.status===422 && r.body.code==='UNSUPPORTED_PRODUCT_FOR_ROUTE' && /نرخی دیاریکراوی نییە/.test(r.body.error), JSON.stringify(r))
+fixtures.__insertErrors = triggerError('USA is configured for Air only')
+r = await quote({ origin_key:'usa', transport_mode:'land' })
+ok('customer quote: a transport mode the origin does not offer -> 422', r.status===422 && r.body.code==='UNSUPPORTED_ROUTE', JSON.stringify(r))
+fixtures.__insertErrors = triggerError('Weight is required for UAE cargo')
+r = await quote({ product_type:'Shoes & Clothes' })
+ok('customer quote: a missing weight reported by the rate card -> 422', r.status===422 && r.body.code==='INVALID_QUANTITY', JSON.stringify(r))
+fixtures.__insertErrors = triggerError('No active rate configured for the requested route/category (dubai_erbil_land_shoes_clothes).')
+r = await quote({ product_type:'Shoes & Clothes' })
+ok('customer quote: a missing rate-card row stays a masked server error', r.status===500 && !JSON.stringify(r.body).includes('dubai_erbil'), JSON.stringify(r))
+fixtures.__insertErrors = { quote_requests:[{ code:'23505', message:'Unsupported Dubai Land product category' }] }
+r = await quote({ product_type:'Shoes & Clothes' })
+ok('customer quote: only raised rule errors (P0001) are mapped', r.status===500, JSON.stringify(r))
+delete fixtures.__insertErrors
+fixtures.quote_requests = [{ id:'q-1' }]; fixtures.__writes = []
+r = await quote({ origin_key:'china', transport_mode:'air', product_type:'General Cargo (No Battery/Screen)' })
+{ const w = fixtures.__writes.find(x=>x.table==='quote_requests'&&x.op==='insert')?.v
+  ok('customer quote: "General Cargo (No Battery/Screen)" is not battery cargo and needs no MSDS', r.status===201 && w?.has_battery===false && w?.has_liquid===false && w?.msds_provided===false, JSON.stringify({r, w})) }
+fixtures.__writes = []
+r = await quote({ origin_key:'dubai', transport_mode:'land', product_type:'Shoes & Clothes', cargo_description:'جل، بێ باتری' })
+ok('customer quote: "بێ باتری" (no battery) in the description is not battery cargo', r.status===201, JSON.stringify(r))
+r = await quote({ origin_key:'china', transport_mode:'air', product_type:'Battery' })
+ok('customer quote: real battery cargo still needs an MSDS file', r.status===400 && r.body.code==='MSDS_REQUIRED', JSON.stringify(r))
+r = await quote({ origin_key:'china', transport_mode:'air', product_type:'General Cargo (No Battery/Screen)', cargo_description:'10 power banks' })
+ok('customer quote: a battery named in the description still needs an MSDS file', r.status===400 && r.body.code==='MSDS_REQUIRED', JSON.stringify(r))
+fixtures.quote_requests = []; fixtures.customer_directory = []
+
 // ---- cargo-loads (بار): roles, money fields, Dubai receipt, Erbil arrival, prices
 h = await load('cargo-loads')
 {
