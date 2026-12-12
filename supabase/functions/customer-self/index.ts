@@ -83,7 +83,7 @@ const moneyOrNull = (value: unknown) => {
 export async function customerCargoLines(service: any, customerId: string) {
   try {
     const {data: rows, error} = await service.from('cargo_load_items')
-      .select('id,load_id,gc_code,item_type,boxes,pieces,dubai_weight_kg,weight_kg,cbm,billing_unit,rate_usd_per_kg,amount_usd,dubai_received_dates,dubai_photos,erbil_photos,erbil_arrived_at,delivered_at,payment_status,created_at,updated_at')
+      .select('id,load_id,gc_code,item_type,boxes,pieces,dubai_weight_kg,weight_kg,cbm,billing_unit,rate_usd_per_kg,amount_usd,dubai_received_dates,dubai_photos,erbil_photos,delivery_photos,delivery_receiver,erbil_arrived_at,delivered_at,payment_status,created_at,updated_at')
       .eq('directory_customer_id', customerId)
       .order('created_at', {ascending: false})
       .limit(CARGO_LINE_LIMIT)
@@ -96,6 +96,24 @@ export async function customerCargoLines(service: any, customerId: string) {
       .in('id', loadIds)
     if (loadError) throw loadError
     const loadById = new Map<string, Record<string, any>>((loads || []).map((load: Record<string, any>) => [String(load.id), load]))
+    // Each carton's code (courier label or GC sticker) is scanned in at Erbil
+    // and again at delivery: "2 of 3 cartons in Erbil". Optional: without it
+    // the lines still show.
+    const parcelsByItem = new Map<string, Record<string, any>[]>()
+    try {
+      const {data: parcels, error: parcelError} = await service.from('cargo_parcels')
+        .select('item_id,erbil_scanned_at,delivered_at')
+        .in('item_id', items.map((item) => String(item.id)))
+        .limit(5000)
+      if (parcelError) throw parcelError
+      for (const parcel of parcels || []) {
+        const key = String(parcel.item_id)
+        if (!parcelsByItem.has(key)) parcelsByItem.set(key, [])
+        parcelsByItem.get(key)!.push(parcel)
+      }
+    } catch (parcelFailure) {
+      console.warn('[customer-self] cargo cartons unavailable', String((parcelFailure as any)?.message ?? parcelFailure))
+    }
     // Newest photos first, a few per stage, within one signing budget.
     let budget = CARGO_LINE_PHOTO_BUDGET
     const take = (value: unknown) => {
@@ -106,8 +124,8 @@ export async function customerCargoLines(service: any, customerId: string) {
       budget -= chosen.length
       return {chosen, total: all.length}
     }
-    const picked = items.map((item) => ({dubai: take(item.dubai_photos), erbil: take(item.erbil_photos)}))
-    const paths = picked.flatMap((entry) => [...entry.dubai.chosen, ...entry.erbil.chosen])
+    const picked = items.map((item) => ({dubai: take(item.dubai_photos), erbil: take(item.erbil_photos), delivery: take(item.delivery_photos)}))
+    const paths = picked.flatMap((entry) => [...entry.dubai.chosen, ...entry.erbil.chosen, ...entry.delivery.chosen])
     const signed = new Map<string, string>()
     if (paths.length) {
       try {
@@ -131,8 +149,11 @@ export async function customerCargoLines(service: any, customerId: string) {
       const priced = quantity !== null && quantity > 0 && rate !== null && rate > 0
       const amount = priced ? (moneyOrNull(item.amount_usd) ?? Math.round(quantity * rate * 100) / 100) : null
       const fx = moneyOrNull(load.fx_iqd_per_usd) ?? 1680
+      const parcels = parcelsByItem.get(String(item.id)) || []
+      const inErbil = parcels.filter((parcel) => parcel.erbil_scanned_at).length
+      const expected = Math.max(Number(item.boxes || 0), inErbil) || parcels.length
       const stage = item.delivered_at ? 'delivered'
-        : item.erbil_arrived_at ? 'erbil'
+        : item.erbil_arrived_at || inErbil > 0 ? 'erbil'
         : ['shipped', 'arrived', 'closed'].includes(String(load.status)) ? 'shipped'
         : 'dubai'
       const urls = (chosen: string[]) => chosen.map((path) => signed.get(path)).filter((url): url is string => Boolean(url))
@@ -165,6 +186,10 @@ export async function customerCargoLines(service: any, customerId: string) {
         erbil_photos: urls(picked[index].erbil.chosen),
         dubai_photo_count: picked[index].dubai.total,
         erbil_photo_count: picked[index].erbil.total,
+        delivery_photos: urls(picked[index].delivery.chosen),
+        delivery_photo_count: picked[index].delivery.total,
+        delivery_receiver: item.delivered_at ? (item.delivery_receiver || null) : null,
+        cartons: {expected, labelled: parcels.length, in_erbil: Math.min(inErbil, expected), delivered: parcels.filter((parcel) => parcel.delivered_at).length},
         created_at: item.created_at || null,
         updated_at: item.updated_at || null,
       }]
@@ -172,6 +197,50 @@ export async function customerCargoLines(service: any, customerId: string) {
   } catch (failure) {
     console.warn('[customer-self] cargo lines unavailable', String((failure as any)?.message ?? failure))
     return []
+  }
+}
+// What the customer owes for cargo and the payments they made (voided
+// payments are left out). Their own balance row only; null when they have no
+// cargo or the balance cannot be read.
+export async function customerCargoAccount(service: any, customerId: string) {
+  try {
+    const [balance, payments] = await Promise.all([
+      service.from('cargo_customer_balances').select('lines,unpriced_lines,billed_usd,paid_usd,payments,due_usd,last_payment_on').eq('customer_key', customerId).maybeSingle(),
+      service.from('cargo_payments').select('id,load_id,currency,amount,amount_usd,method,received_on,voided_at')
+        .eq('customer_key', customerId).is('voided_at', null).order('received_on', {ascending: false}).limit(60),
+    ])
+    if (balance.error) throw balance.error
+    if (payments.error) throw payments.error
+    if (!balance.data) return null
+    const rows: Record<string, any>[] = (payments.data || []).filter((payment: Record<string, any>) => !payment.voided_at)
+    const loadIds = [...new Set(rows.map((payment) => payment.load_id).filter(Boolean).map(String))]
+    const codes = new Map<string, string>()
+    if (loadIds.length) {
+      const {data: loads, error: loadError} = await service.from('cargo_loads').select('id,load_code').in('id', loadIds)
+      if (loadError) throw loadError
+      for (const load of loads || []) codes.set(String(load.id), String(load.load_code))
+    }
+    const b = balance.data
+    return {
+      lines: Number(b.lines || 0),
+      unpriced_lines: Number(b.unpriced_lines || 0),
+      billed_usd: moneyOrNull(b.billed_usd) ?? 0,
+      paid_usd: moneyOrNull(b.paid_usd) ?? 0,
+      due_usd: moneyOrNull(b.due_usd) ?? 0,
+      last_payment_on: b.last_payment_on || null,
+      payments: rows.map((payment) => ({
+        id: payment.id,
+        currency: payment.currency === 'IQD' ? 'IQD' : 'USD',
+        amount: moneyOrNull(payment.amount),
+        amount_usd: moneyOrNull(payment.amount_usd),
+        method: ['cash', 'transfer', 'card', 'other'].includes(String(payment.method)) ? String(payment.method) : 'other',
+        received_on: payment.received_on || null,
+        load_code: payment.load_id ? (codes.get(String(payment.load_id)) || null) : null,
+      })),
+    }
+  } catch (failure) {
+    console.warn('[customer-self] cargo account unavailable', String((failure as any)?.message ?? failure))
+    return null
   }
 }
 const CARGO_PHOTO_MAX_BYTES = 10 * 1024 * 1024
@@ -529,6 +598,7 @@ Deno.serve(async (req) => {
       }
     })
     const cargoLinesPromise=customerCargoLines(service,String(customer.id))
+    const cargoAccountPromise=customerCargoAccount(service,String(customer.id))
     const financeCode=String(customer.gc_code||customer.code||'').normalize('NFKC').trim().toUpperCase()
     const [notifications,preferences,quotes,documentsByUser,invoicesByUser,events,receipts,chatThreads,customerTransactions]=await Promise.all([
       service.from('customer_notifications').select('id,shipment_id,kind,title,body,action_url,event_key,read_at,created_at').eq('customer_user_id',user.id).order('created_at',{ascending:false}).limit(30),
@@ -659,6 +729,7 @@ Deno.serve(async (req) => {
     const secondFailure=secondResults.find((result:any)=>result?.error)
     if(secondFailure?.error)throw secondFailure.error
     const cargoLines=await cargoLinesPromise
+    const cargoAccount=await cargoAccountPromise
     return json(req,{
       ok:true,
       profile:{
@@ -675,7 +746,7 @@ Deno.serve(async (req) => {
       shipments:safeShipments,cargo_items:ownCargoRows,notifications:customerNotifications,
       quotes:quotes.data||[],documents,pods:pods.data||[],invoices,
       payments:payments.data||[],customer_transactions:customerTransactions.data||[],events:events.data||[],ledger:ledger.data||[],receipts:customerReceipts,
-      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,
+      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,cargo_account:cargoAccount,
       notification_preferences:preferences.data||{email_enabled:false,whatsapp_enabled:false,sms_enabled:false,in_app_enabled:true}
     })
   } catch (error) {

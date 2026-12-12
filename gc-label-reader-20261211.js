@@ -12,7 +12,7 @@
  * functions/_middleware.js); the page CSP stays unchanged.
  *
  * API: window.gcLabelReader
- *   scan({ verify })  → opens the camera / photo picker. Must be called straight
+ *   scan({ verify, codeOnly }) → opens the camera / photo picker. Must be called straight
  *                       from a click. Resolves to null if cancelled, else
  *                       { tracking, trackingMethod, carrier, gc, gcVerified, customer, photo }.
  *                       verify(code) → customer|null is asked which GC codes exist.
@@ -314,7 +314,9 @@
   }
 
   // ---------- read one photo ----------
-  async function read(file, { verify, onProgress } = {}) {
+  // codeOnly: only the code on the carton matters (Erbil check-in, delivery):
+  // stop after a readable barcode instead of reading the label text.
+  async function read(file, { verify, onProgress, codeOnly = false } = {}) {
     const report = (stage, step, of) => { try { onProgress && onProgress(stage, step, of); } catch { /* ignore */ } };
     report('open');
     const bmp = await bitmapOf(file);
@@ -331,6 +333,9 @@
           gc: sticker.gc, gcMethod: sticker.gc ? 'sticker' : '', gcVerified: Boolean(customer), customer,
           sticker, photo: file, text: '',
         };
+      }
+      if (codeOnly && barcode.tracking) {
+        return { tracking: barcode.tracking, trackingMethod: 'barcode', carrier: carrierOf(barcode.tracking, ''), gc: '', gcMethod: '', gcVerified: false, customer: null, photo: file, text: '' };
       }
       let gc = { gc: '', gcVerified: false, customer: null, text: '' };
       try { gc = await readGc(bmp, barcode.rotate, verify, report); } catch { /* OCR unavailable on this device: staff type the code */ }
@@ -405,7 +410,7 @@
     });
   }
 
-  async function scan({ verify } = {}) {
+  async function scan({ verify, codeOnly = false } = {}) {
     const picked = pickPhoto();          // must open inside the click that called scan()
     loadZXing().catch(() => {});        // warm up while the camera is open
     getWorker().then(releaseWorkerLater, () => {});
@@ -416,7 +421,7 @@
     let cancelled = false;
     const cancel = new Promise((resolve) => ui.el.querySelector('.gc-lr-cancel').addEventListener('click', () => { cancelled = true; resolve(null); }));
     try {
-      const out = await Promise.race([read(file, { verify, onProgress: (s, a, b) => ui.set(s, a, b) }), cancel]);
+      const out = await Promise.race([read(file, { verify, codeOnly, onProgress: (s, a, b) => ui.set(s, a, b) }), cancel]);
       return cancelled ? null : out;
     } finally { ui.close(); }
   }
