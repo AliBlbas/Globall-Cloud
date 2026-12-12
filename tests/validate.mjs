@@ -108,6 +108,21 @@ const configChecks = [
 ]
 for (const [label, passed] of configChecks) passed ? ok(label) : fail(label)
 
+// $ is document.querySelector in the Staff scripts: one element, never a list.
+// $('.nav-btn').forEach(...) broke the Dubai manifest tab on 2026-12-02.
+{
+  const singleDollar = /const\s+\$\s*=\s*\([^)]*\)\s*=>\s*\(?[^;\n]*\.querySelector\(/
+  const listCall = /(?<![\w$])\$\(\s*(['"])[^'"]*\1\s*(?:,[^)]*)?\)\.(forEach|map|filter|some|every|reduce)\(/
+  const offenders = readdirSync(ROOT)
+    .filter((name) => /^(gc-staff-|staff-os-|gc-cargo-).*\.js$/.test(name))
+    .filter((name) => { const src = read(name); return singleDollar.test(src) && listCall.test(src) })
+  offenders.length ? fail(`Staff scripts call a list method on a single $() element: ${offenders.join(', ')}`) : ok('Staff scripts never call list methods on a single $() element')
+  const manifest = read('gc-staff-land-manifest-20261018.js')
+  manifest.includes("$$('.nav-btn').forEach") && manifest.includes("if (v && typeof v === 'object')")
+    ? ok('Dubai manifest tab marks its nav button and keeps typed GC codes')
+    : fail('Dubai manifest tab must mark nav buttons with $$ and read GC codes from row objects')
+}
+
 const runtimeFiles = walk(ROOT, ['.js', '.mjs', '.ts', '.html', '.css', '.json', '.toml'])
 for (const file of runtimeFiles) {
   const source = readFileSync(file, 'utf8')
@@ -178,7 +193,7 @@ const surfaceChecks = [
     '/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-3',
     '/gc-staff-traffic-intelligence.js?v=20261101-1',
     '/gc-staff-customer-bridge-20261019.js?v=3',
-    '/gc-staff-land-manifest-20261018.js?v=4',
+    '/gc-staff-land-manifest-20261018.js?v=5',
     '/staff-ai-workspace-20260915.js?v=20260915-1',
     '/staff-console-hardening-20260916.js?v=20260916-1',
     '/gc-staff-final-20260922.js?v=1',

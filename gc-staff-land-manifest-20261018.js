@@ -15,7 +15,13 @@
     const d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
   };
+  // Accepts a GC code, a customer name that contains one, or a row {gc_code, customer_name}.
   const normalizeGC = (v) => {
+    if (v && typeof v === 'object') {
+      const code = String(v.gc_code == null ? '' : v.gc_code).normalize('NFKC').trim();
+      if (/^\d{1,8}$/.test(code)) return 'GC-' + code;
+      return normalizeGC(code) || normalizeGC(v.customer_name);
+    }
     const match = String(v || '').normalize('NFKC').toUpperCase().match(/\bGC\s*[-–—]?\s*[A-Z0-9]{2,24}\b/);
     return match ? match[0].replace(/[–—−]/g,'-').replace(/\s+/g,'').replace(/^GC(?!-)/,'GC-').replace(/^GC-?/, 'GC-') : '';
   };
@@ -38,7 +44,7 @@
   const dateOnly = (v) => {
     if (v == null || v === '') return '';
     const raw = String(v);
-    if (/^\\d{4}-\\d{2}-\\d{2}$/.test(raw)) return raw;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
     const d = new Date(raw);
     if (!Number.isFinite(d.getTime())) return raw.slice(0,10);
     const parts = new Intl.DateTimeFormat('en-CA', {
@@ -536,7 +542,7 @@
     if(!tab)return;
     if(tab.dataset.tab==='land-manifests'){
       event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-      state.active=true;$('.nav-btn').forEach(x=>x.classList.toggle('active',x===tab));
+      state.active=true;$$('.nav-btn').forEach(x=>x.classList.toggle('active',x===tab));
       document.title='مانيفێستی دوبەی — Globall Cloud Staff';
       const title=$('#pageTitle');if(title)title.textContent='مانيفێستی دوبەی → هەولێر';
       const sub=$('#pageSub');if(sub)sub.textContent='Excel · manifest · boxes · pcs · kg · sell price';
