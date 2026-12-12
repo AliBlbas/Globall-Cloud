@@ -586,7 +586,7 @@
   };
 
   /* Goods in the loads to Erbil (cargo_lines from customer-self):
-     Dubai land/air, China air/sea, USA air. The first stage is "received" at the origin. */
+     Dubai land/air/sea, China air/sea, USA air. The first stage is "received" at the origin. */
   const CARGO_STAGES = [
     { key: 'dubai', label: 'وەرگیرا', icon: 'warehouse', tone: 'info' },
     { key: 'shipped', label: 'لە ڕێگایە', icon: 'truck', tone: 'brand' },
