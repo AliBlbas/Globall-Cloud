@@ -9,8 +9,8 @@
  * customer in the portal and produces a ready-to-send WhatsApp text.
  *
  * Routes (origin -> Erbil, mode):
- *   dubai  land, air
- *   china  air, sea      sea loads are billed per CBM, every other load per kg
+ *   dubai  land, air, sea
+ *   china  air, sea      all sea loads are billed per CBM, every other load per kg
  *   usa    air
  * Each route has its own price list, customer prices and load numbers.
  *
@@ -46,13 +46,13 @@ const ROLES = new Set(['super_admin','admin','accountant','finance','operations'
 const MONEY_ROLES = new Set(['super_admin','admin','accountant','finance'])
 const RATE_ROLES = new Set(['super_admin','admin','accountant'])
 const FIXED_BRANCH: Record<string, string> = { warehouse_uae: 'dubai', warehouse_china: 'china', warehouse_erbil: 'erbil' }
-export const ROUTES: Record<string, string[]> = { dubai: ['land', 'air'], china: ['air', 'sea'], usa: ['air'] }
+export const ROUTES: Record<string, string[]> = { dubai: ['land', 'air', 'sea'], china: ['air', 'sea'], usa: ['air'] }
 const ALL_ORIGINS = Object.keys(ROUTES)
 const ORIGIN_KU: Record<string, string> = { dubai: 'دوبەی', china: 'چین', usa: 'ئەمریکا' }
 const MODE_KU: Record<string, string> = { land: '🚛 وشکانی', air: '✈️ ئاسمانی', sea: '🚢 دەریایی' }
 const CARRIER_DEFAULT: Record<string, string> = { land: 'DARGUL', air: 'AIR CARGO', sea: 'SEA FREIGHT' }
 // Dubai land loads keep the workbook's plain numbers (54, 55, ...); the other routes are numbered on their own.
-const CODE_PREFIX: Record<string, string> = { 'dubai/air': 'DXB-AIR', 'china/air': 'CN-AIR', 'china/sea': 'CN-SEA', 'usa/air': 'US-AIR' }
+const CODE_PREFIX: Record<string, string> = { 'dubai/air': 'DXB-AIR', 'dubai/sea': 'DXB-SEA', 'china/air': 'CN-AIR', 'china/sea': 'CN-SEA', 'usa/air': 'US-AIR' }
 const TRACKING = /^[A-Z0-9][A-Z0-9._/-]{3,59}$/
 const READ_METHODS = new Set(['barcode', 'ocr', 'manual'])
 // Carton stickers (goods without a courier label) are kept in cargo_parcels too.
