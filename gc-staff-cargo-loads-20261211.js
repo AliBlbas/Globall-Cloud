@@ -614,7 +614,16 @@
     };
     stickerBox?.addEventListener('change', () => { stickersTouched = true; });
     m.querySelector('#glBoxes').addEventListener('input', syncStickers);
-    const lookup = async () => {
+    // note: what the label scan adds about how sure it is of the customer.
+    const showCustomer = (c, note = '') => {
+      customer = c || null;
+      who.innerHTML = customer
+        ? '<b>' + esc(customer.name || '') + '</b> ' + ltr(customer.gc_code) + (customer.whatsapp_group_name ? '<span class="muted"> · گروپ: ' + esc(customer.whatsapp_group_name) + '</span>' : '')
+          + (customer.has_account ? ' <span class="pill mint">ئاگادارکردنەوە دەچێت بۆ پۆرتاڵ</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە</span>') + note
+        : '<span class="pill red">ئەم کۆدە نەدۆزرایەوە</span>' + note;
+      return customer;
+    };
+    const lookup = async (note = '') => {
       const code = gc.value.trim();
       customer = null;
       if (!code) { who.innerHTML = '<span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span>'; return null; }
@@ -623,12 +632,7 @@
       try {
         const r = await api('?view=customer&code=' + encodeURIComponent(code));
         if (seq !== lookupSeq) return null;
-        customer = r.customer;
-        who.innerHTML = customer
-          ? '<b>' + esc(customer.name || '') + '</b> ' + ltr(customer.gc_code) + (customer.whatsapp_group_name ? '<span class="muted"> · گروپ: ' + esc(customer.whatsapp_group_name) + '</span>' : '')
-            + (customer.has_account ? ' <span class="pill mint">ئاگادارکردنەوە دەچێت بۆ پۆرتاڵ</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە</span>')
-          : '<span class="pill red">ئەم کۆدە نەدۆزرایەوە</span>';
-        return customer;
+        return showCustomer(r.customer, note);
       } catch (err) { if (seq === lookupSeq) who.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; return null; }
     };
     let timer;
@@ -677,7 +681,14 @@
         if (out.tracking) { track.value = out.tracking; readMethod = out.trackingMethod || 'barcode'; carrier = out.carrier || ''; syncStickers(); checkTracking(); }
         if (out.gc) {
           if (nocode.checked) { nocode.checked = false; nocode.dispatchEvent(new Event('change')); }
-          gc.value = out.gc; await lookup();
+          gc.value = out.gc;
+          // How sure the scan is: the name on the label matches, or the code was written loosely
+          // (HaiderGC370, GC-0370, CG-370…) and staff should glance at the name.
+          const note = (out.nameMatch ? ' <span class="pill mint">✓ ناوی سەر لیبڵ دەگونجێت</span>' : '')
+            + (out.gcMethod === 'ocr-loose' ? '<div class="gl-loose" role="status">⚠️ کڕیار کۆدەکەی تێکەڵ نووسیبوو؛ سیستەم ' + ltr(out.gc) + ' ـی دۆزییەوە. ناوەکە بپشکنە.</div>' : '');
+          // The scan already asked the server who owns the code: no second lookup.
+          if (out.gcVerified && out.customer) { ++lookupSeq; clearTimeout(timer); showCustomer(out.customer, note); }
+          else await lookup(note);
         }
         const missing = [!out.tracking && 'بارکۆد', !out.gc && 'کۆدی GC'].filter(Boolean);
         toast(missing.length ? missing.join(' و ') + ' نەخوێندرایەوە؛ بە دەست بینووسە.' : 'لیبڵ خوێندرایەوە ✓', missing.length ? 'bad' : '');
@@ -736,6 +747,7 @@
         + (r.sticker_set ? '<div class="gl-stickers" data-stickers-out></div>' : '')
         + (r.stickers_failed ? '<div class="gl-dup" role="alert">⚠️ کاڵاکە تۆمارکرا، بەڵام ستیکەرەکان دروست نەبوون. لە ڕیزی ئەم کڕیارەدا «ستیکەری نوێ» دابگرە.</div>' : '')
         + '<div class="modal-foot"><button class="btn primary" data-share>ناردن بۆ واتسەپ' + (sent.length ? ' (لەگەڵ ' + sent.length + ' وێنە)' : '') + '</button>'
+        + (m.querySelector('[data-scan]') ? '<button class="btn primary" data-next-scan>📷 سکانی لیبڵی دواتر</button>' : '')
         + '<button class="btn" data-copy>کۆپی نووسین</button><button class="btn" data-next>+ کاڵای دیکە</button><button class="btn" data-close>داخستن</button></div></div>';
       result.querySelector('[data-share]').addEventListener('click', async () => {
         if (!(await shareFiles(sent, r.whatsapp_text))) window.open(waLink(c?.whatsapp_phone, r.whatsapp_text), '_blank', 'noopener');
@@ -746,15 +758,19 @@
         window.gcCargoStickers.mount(out, r.sticker_set);
         setTimeout(() => out.querySelector('[data-sticker-print]')?.focus(), 60);
       }
-      result.querySelector('[data-next]').addEventListener('click', () => {
+      const nextItem = () => {
         result.hidden = true; form.hidden = false; photos.reset();
+        ++lookupSeq; clearTimeout(timer);
         gc.value = ''; customer = null; who.innerHTML = '<span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span>';
         track.value = ''; trackNote.innerHTML = ''; duplicate = null; readMethod = 'manual'; carrier = ''; track.classList.remove('gl-bad');
         m.querySelector('#glBoxes').value = '1'; m.querySelector('#glPieces').value = '0'; m.querySelector('#glDkg').value = '';
         const c2 = m.querySelector('#glCbm'); if (c2) c2.value = '';
         stickersTouched = false; syncStickers();
-        (m.querySelector('[data-scan]') || track).focus();
-      });
+      };
+      result.querySelector('[data-next]').addEventListener('click', () => { nextItem(); (m.querySelector('[data-scan]') || track).focus(); });
+      // One tap for the next parcel: a clean form and the camera at once. The scan
+      // is started inside this click, so the phone lets it open the camera.
+      result.querySelector('[data-next-scan]')?.addEventListener('click', () => { nextItem(); m.querySelector('[data-scan]')?.click(); });
     }
   }
 

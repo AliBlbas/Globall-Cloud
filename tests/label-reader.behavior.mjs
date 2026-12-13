@@ -32,6 +32,22 @@ check('ignores words that only look like a code', same(gcOf('GC-OIL'), []))
 check('ignores codes with a leading zero, a single digit or too many digits', same(gcOf('GC-0012 GC-7 GC-123456'), []))
 check('ignores an empty or missing text', same(gcOf(''), []) && same(gcOf(null), []))
 
+// Codes customers wrote loosely into the shop's name field. Clean shapes stay in
+// `gc`; the loose ones are offered separately and only taken once verified.
+const parsed = (text) => reader.parseLabel(text)
+const looseOf = (text) => parsed(text).loose
+check('the real GC-370 label: name and code written twice', same(gcOf('Haider GC-370 GC-370'), ['GC-370']) && same(looseOf('Haider GC-370 GC-370'), []))
+check('Kurdish/Arabic digits are read as digits', same(gcOf('GC-٣٧٠'), ['GC-370']) && same(gcOf('GC ۳۷۰'), ['GC-370']))
+check('any separator, once or twice, between GC and the number', ['GC--370', 'GC #370', 'GC/370', 'gc_370', 'GC - 370', 'GC370GC370', 'GC-370Haider'].every((t) => same(gcOf(t), ['GC-370'])))
+check('a code glued to the name is a loose code', same(gcOf('HaiderGC370'), []) && same(looseOf('HaiderGC370'), ['GC-370']) && same(looseOf('HAIDERGC-370'), ['GC-370']))
+check('G.C, CG, leading zeros, spaced digits, "No" and number-first are loose codes',
+  ['Haider G.C-370', 'G C 370', 'CG-370', 'cg370', 'GC-0370', 'GC 00370', 'GC 3 7 0', 'GC-37 0', 'GC NO. 370', 'Gc no:370', '370 GC', '370-GC'].every((t) => same(looseOf(t), ['GC-370'])))
+check('a whole code followed by other numbers is not re-read as a longer code', same(gcOf('GC-370 1/1'), ['GC-370']) && same(looseOf('GC-370 1/1'), []))
+check('phones, weights, prices and sort codes on a J&T label give no code at all',
+  ['+971-507206201 8602586707811', 'DB01-DB002-004', 'X1 Crossbody Bag 0.37 KG 96.53AED', 'Weight 370 kg', 'DX-AE-JT02CVM26112400117357', 'DISC-123 MUSC 450', 'GC-0012 GC-7'].every((t) => same(gcOf(t), []) && same(looseOf(t), [])))
+check('loose codes have 3–4 real digits and never repeat a clean code', same(looseOf('GC 1 2'), []) && same(looseOf('GC 12345'), []) && same(looseOf('GC-370 370 GC'), []))
+check("J&T's second barcode (the shop's order number) is recognised", reader.isShopOrder('M26112400117357') && !reader.isShopOrder('JTE300544829104') && !reader.isShopOrder('GC-370-7F3A09C2-C001'))
+
 // Tracking numbers from the barcode.
 check('tracking numbers are upper-cased and spaces removed', reader.cleanTracking(' jte 3005 44429585 ') === 'JTE300544429585')
 check('too short or invalid tracking numbers are rejected', reader.cleanTracking('ab') === '' && reader.cleanTracking('JT E<script>') === '' && reader.cleanTracking('') === '')
@@ -58,6 +74,8 @@ check('a weight on the next line is not joined to the number', tr('JTE3005445963
 check('a price next to the number is not joined', tr('xx JTE300544596345 142 AED') === 'JTE300544596345')
 check('phone numbers and the J&T logo are not parcel numbers', tr('+971-507206201 8602586707811') === '' && tr('J&T EXPRESS JTEXPRESS 1/1') === '')
 check('a UPS number keeps its letters', tr('1Z999AA10123456784') === '1Z999AA10123456784')
+check('a J read as | or ] is still a J&T number (the real GC-370 label)', tr('Pale |TE300544829104 Sade') === 'JTE300544829104' && tr(']TE30054482 9104') === 'JTE300544829104')
+check('words ending in JT or |T are not parcel numbers', tr('ADJT300544829104') === '' && tr('|T 12') === '')
 
 // Our own carton stickers carry the GC code inside the barcode.
 check('a GC sticker barcode names its customer and carton', same(reader.parseSticker('GC-244-7F3A09C2-C003'), { code: 'GC-244-7F3A09C2-C003', gc: 'GC-244', batch: '7F3A09C2', carton: 3 }))
@@ -79,6 +97,14 @@ check('a scanned sticker of a carton already received is named in the warning', 
 check('the Staff Console loads the reader before the cargo screen', staff.indexOf('gc-label-reader-20261211.js') > 0 && staff.indexOf('gc-label-reader-20261211.js') < staff.indexOf('gc-staff-cargo-loads-20261211.js'))
 check('the receive form offers the scan button only when the reader is there', cargo.includes("typeof window.gcLabelReader?.scan === 'function'") && cargo.includes('window.gcLabelReader.scan({'))
 check('the label photo is attached to the receipt (it reaches the customer)', cargo.includes('photos.add(await shrink(out.photo))'))
+const lrSrc = read('gc-label-reader-20261211.js')
+check('the reader reads the recipient block as sparse text first (fastest pass that found every real label)', /const OCR_PASSES = \[\s*\{ crop: \[0, 0, 1, 0\.45\], psm: '11' \}/.test(lrSrc))
+check('a loose code counts at once only with the name on the label, else only when no clean code was read', lrSrc.includes("return l && (l.nameMatch || (final && !strict.length)) ? l : null") && lrSrc.includes("best(loose, 'ocr-loose')"))
+check('an upside-down label is turned and read again when nothing was found', lrSrc.includes('await pass(TURN_PASS, (rotate + 2) % 4') && lrSrc.includes('function cropOnPhoto('))
+check("the parcel barcode wins over the shop's order barcode, which is taken last", lrSrc.includes('if (ORDER_NO.test(text)) { if (!orderNo)') && lrSrc.includes("else if (barcode.orderNo) { tracking = barcode.tracking"))
+check('the receive form uses the customer the scan found, without a second lookup', cargo.includes('if (out.gcVerified && out.customer) { ++lookupSeq; clearTimeout(timer); showCustomer(out.customer, note); }'))
+check('the receive form flags a loosely written code and a matching name', cargo.includes("out.gcMethod === 'ocr-loose'") && cargo.includes('gl-loose') && cargo.includes('out.nameMatch'))
+check('after saving, one tap scans the next label', cargo.includes('data-next-scan') && cargo.includes("nextItem(); m.querySelector('[data-scan]')?.click();"))
 check('pages keep the strict CSP: no WebAssembly or eval', pageCsp && !pageCsp.includes('unsafe-eval'))
 check('only the OCR worker folder may compile WebAssembly', workerCsp === "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'" && middleware.includes("export const OCR_WORKER_PATH = '/vendor/tesseract-7.0.0/'") && middleware.includes("if (path.startsWith(OCR_WORKER_PATH))"))
 check('_headers detaches the page CSP for the worker folder and sets the same worker policy', headerWorkerBlock.includes('! Content-Security-Policy') && headerWorkerBlock.includes(`Content-Security-Policy: ${workerCsp}`) && headers.indexOf('/vendor/tesseract-7.0.0/*') > headers.indexOf('/vendor/*\n'))
