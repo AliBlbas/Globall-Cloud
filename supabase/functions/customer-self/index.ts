@@ -243,6 +243,91 @@ export async function customerCargoAccount(service: any, customerId: string) {
     return null
   }
 }
+// Pre-alerts: courier tracking numbers (SHEIN, Amazon, J&T ...) the customer
+// registers before the parcels reach the warehouse, so a scan of the barcode
+// alone finds the owner. The database decides each number's fate
+// (cargo_prealert_add); a number someone else holds only reads "taken".
+export const PREALERT_ORIGINS = ['dubai', 'china', 'usa']
+export const PREALERT_MAX_PER_REQUEST = 50
+const PREALERT_RESULTS = new Set(['added', 'exists', 'received', 'taken', 'invalid'])
+// Arabic-Indic and Persian digits (٣٧٠, ۳۷۰) from Kurdish keyboards become 0-9,
+// and the invisible direction marks that come with text copied from chat apps
+// are dropped. Checked by code point, so no escapes are needed in the source.
+const isInvisible = (code: number) => (code >= 0x200B && code <= 0x200F) || (code >= 0x202A && code <= 0x202E)
+  || (code >= 0x2060 && code <= 0x2069) || code === 0xFEFF
+const isEasternDigit = (code: number) => (code >= 0x0660 && code <= 0x0669) || (code >= 0x06F0 && code <= 0x06F9)
+export function prealertTracking(value: unknown) {
+  if (typeof value !== 'string') return ''
+  let out = ''
+  for (const ch of value.slice(0, 200).normalize('NFKC')) {
+    const code = ch.codePointAt(0) ?? 0
+    if (isInvisible(code) || /\s/.test(ch)) continue
+    out += isEasternDigit(code) ? String(code & 0xF) : ch
+  }
+  return out.toUpperCase().slice(0, 80)
+}
+// Free text on one line: control characters and direction overrides become spaces.
+export function prealertNote(value: unknown) {
+  if (typeof value !== 'string') return ''
+  const line = Array.from(value.slice(0, 400), (ch) => {
+    const code = ch.codePointAt(0) ?? 0
+    return code < 32 || code === 127 || isInvisible(code) ? ' ' : ch
+  }).join('')
+  return line.replace(/\s+/g, ' ').trim().slice(0, 200)
+}
+// One number per line (or separated by commas), or an array; repeats dropped.
+export function prealertNumbers(value: unknown) {
+  const raw = Array.isArray(value) ? value.slice(0, 500) : typeof value === 'string' ? value.slice(0, 40000).split(/[\r\n,;،]+/) : []
+  return [...new Set(raw.map(prealertTracking).filter(Boolean))]
+}
+const PREALERT_SELECT = 'id,tracking_number,origin,description,expected_boxes,status,load_id,item_id,received_at,created_at,created_by_staff'
+export async function customerPrealerts(service: any, customerId: string) {
+  try {
+    const [waiting, received] = await Promise.all([
+      service.from('cargo_prealerts').select(PREALERT_SELECT).eq('directory_customer_id', customerId).eq('status', 'waiting')
+        .order('created_at', {ascending: false}).limit(300),
+      service.from('cargo_prealerts').select(PREALERT_SELECT).eq('directory_customer_id', customerId).eq('status', 'received')
+        .order('received_at', {ascending: false}).limit(100),
+    ])
+    if (waiting.error) throw waiting.error
+    if (received.error) throw received.error
+    const rows: Record<string, any>[] = [...(waiting.data || []), ...(received.data || [])]
+    const loadIds = [...new Set(rows.map((row) => row.load_id).filter(Boolean).map(String))]
+    const loads = new Map<string, Record<string, any>>()
+    if (loadIds.length) {
+      const {data, error} = await service.from('cargo_loads').select('id,load_code,status').in('id', loadIds)
+      if (error) throw error
+      for (const load of data || []) loads.set(String(load.id), load)
+    }
+    return rows.map((row) => {
+      const isReceived = row.status === 'received'
+      const load = isReceived && row.load_id ? loads.get(String(row.load_id)) : null
+      return {
+        id: row.id,
+        tracking_number: String(row.tracking_number),
+        origin: PREALERT_ORIGINS.includes(String(row.origin)) ? String(row.origin) : 'dubai',
+        description: row.description || null,
+        expected_boxes: row.expected_boxes ?? null,
+        status: isReceived ? 'received' : 'waiting',
+        received_at: isReceived ? (row.received_at || null) : null,
+        load_code: load ? String(load.load_code) : null,
+        load_status: load ? String(load.status) : null,
+        item_id: isReceived ? (row.item_id || null) : null,
+        added_by: row.created_by_staff ? 'staff' : 'customer',
+        created_at: row.created_at || null,
+      }
+    })
+  } catch (failure) {
+    console.warn('[customer-self] pre-alerts unavailable', String((failure as any)?.message ?? failure))
+    return []
+  }
+}
+const PREALERT_ERRORS: [RegExp, number, string, string][] = [
+  [/cargo_prealert_limit/, 409, 'prealert_limit', 'زۆرترین ژمارەی چاوەڕوانکراوت هەیە (٣٠٠). با هەندێکیان بگەن یان هەڵیانبوەشێنەوە.'],
+  [/cargo_prealert_count/, 400, 'prealert_count', `لە یەک جاردا ١ تا ${PREALERT_MAX_PER_REQUEST} ژمارەی تراکینگ بنووسە.`],
+  [/cargo_prealert_origin/, 400, 'prealert_origin', 'شوێنی ناردن دروست نییە.'],
+  [/cargo_prealert_customer/, 403, 'prealert_customer', 'هەژمارەکەت چالاک نییە.'],
+]
 const CARGO_PHOTO_MAX_BYTES = 10 * 1024 * 1024
 const CARGO_PHOTO_MIMES_BY_EXTENSION: Record<string, string[]> = {
   jpg: ['image/jpeg', 'image/jpg', 'image/pjpeg'],
@@ -493,6 +578,51 @@ Deno.serve(async (req) => {
         if (error) throw error
         return json(req, {ok: true, request: rows}, 201)
       }
+
+      if (action === 'prealert_add') {
+        const origin = text(data.origin, 12).toLowerCase() || 'dubai'
+        if (!PREALERT_ORIGINS.includes(origin)) return json(req, {error: 'شوێنی ناردن دروست نییە.', code: 'prealert_origin'}, 400)
+        const numbers = prealertNumbers(data.tracking_numbers)
+        if (!numbers.length || numbers.length > PREALERT_MAX_PER_REQUEST) {
+          return json(req, {error: `لە یەک جاردا ١ تا ${PREALERT_MAX_PER_REQUEST} ژمارەی تراکینگ بنووسە.`, code: 'prealert_count'}, 400)
+        }
+        const description = prealertNote(data.description)
+        let boxes: number | null = null
+        if (data.expected_boxes !== undefined && data.expected_boxes !== null && data.expected_boxes !== '') {
+          boxes = Number(data.expected_boxes)
+          if (!Number.isInteger(boxes) || boxes < 1 || boxes > 9999) return json(req, {error: 'ژمارەی کارتۆن دەبێت ١ تا ٩٩٩٩ بێت.', code: 'prealert_boxes'}, 400)
+        }
+        const {data: rows, error} = await service.rpc('cargo_prealert_add', {
+          p_customer_id: customer.id, p_origin: origin, p_trackings: numbers, p_description: description || null,
+          p_expected_boxes: boxes, p_user_id: user.id, p_staff_id: null,
+        })
+        if (error) {
+          const known = PREALERT_ERRORS.find(([pattern]) => pattern.test(String(error.message || '')))
+          if (known) return json(req, {error: known[3], code: known[2]}, known[1])
+          throw error
+        }
+        const results = (Array.isArray(rows) ? rows : []).map((row: Record<string, any>) => {
+          const result = PREALERT_RESULTS.has(String(row.result)) ? String(row.result) : 'invalid'
+          // Nothing about a number held by someone else goes back, not even its id.
+          return {tracking_number: String(row.tracking_number ?? ''), result, ...(['added', 'exists', 'received'].includes(result) && row.prealert_id ? {id: String(row.prealert_id)} : {})}
+        })
+        const summary: Record<string, number> = {added: 0, exists: 0, received: 0, taken: 0, invalid: 0}
+        for (const row of results) summary[row.result] += 1
+        return json(req, {ok: true, results, summary, prealerts: await customerPrealerts(service, String(customer.id))})
+      }
+
+      if (action === 'prealert_cancel') {
+        const id = text(data.id, 64)
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return json(req, {error: 'Pre-alert id is required.'}, 400)
+        // Only the customer's own number, and only while it is still waiting.
+        const {data: row, error} = await service.from('cargo_prealerts')
+          .update({status: 'cancelled', cancelled_at: new Date().toISOString()})
+          .eq('id', id).eq('directory_customer_id', customer.id).eq('status', 'waiting')
+          .select('id').maybeSingle()
+        if (error) throw error
+        if (!row) return json(req, {error: 'ئەم ژمارەیە نەدۆزرایەوە یان کاڵاکەی گەیشتووە.', code: 'prealert_not_waiting'}, 409)
+        return json(req, {ok: true, id: String(row.id), prealerts: await customerPrealerts(service, String(customer.id))})
+      }
       return json(req, {error: 'Unsupported customer action.'}, 400)
     }
 
@@ -599,6 +729,7 @@ Deno.serve(async (req) => {
     })
     const cargoLinesPromise=customerCargoLines(service,String(customer.id))
     const cargoAccountPromise=customerCargoAccount(service,String(customer.id))
+    const prealertsPromise=customerPrealerts(service,String(customer.id))
     const financeCode=String(customer.gc_code||customer.code||'').normalize('NFKC').trim().toUpperCase()
     const [notifications,preferences,quotes,documentsByUser,invoicesByUser,events,receipts,chatThreads,customerTransactions]=await Promise.all([
       service.from('customer_notifications').select('id,shipment_id,kind,title,body,action_url,event_key,read_at,created_at').eq('customer_user_id',user.id).order('created_at',{ascending:false}).limit(30),
@@ -730,6 +861,7 @@ Deno.serve(async (req) => {
     if(secondFailure?.error)throw secondFailure.error
     const cargoLines=await cargoLinesPromise
     const cargoAccount=await cargoAccountPromise
+    const prealerts=await prealertsPromise
     return json(req,{
       ok:true,
       profile:{
@@ -746,7 +878,7 @@ Deno.serve(async (req) => {
       shipments:safeShipments,cargo_items:ownCargoRows,notifications:customerNotifications,
       quotes:quotes.data||[],documents,pods:pods.data||[],invoices,
       payments:payments.data||[],customer_transactions:customerTransactions.data||[],events:events.data||[],ledger:ledger.data||[],receipts:customerReceipts,
-      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,cargo_account:cargoAccount,
+      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,cargo_account:cargoAccount,prealerts,
       notification_preferences:preferences.data||{email_enabled:false,whatsapp_enabled:false,sms_enabled:false,in_app_enabled:true}
     })
   } catch (error) {

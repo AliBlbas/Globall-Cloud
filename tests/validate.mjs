@@ -69,6 +69,7 @@ const required = [
   'supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql', 'supabase/migrations/20261212122959_cargo_customer_balances.sql',
   'supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql',
   'supabase/migrations/20261212164622_enable_dubai_sea_cargo_route.sql',
+  'supabase/migrations/20261213160225_cargo_parcel_prealerts.sql',
   'supabase/functions/cargo-loads/index.ts', 'supabase/migrations/20261211053633_cargo_loads_v1.sql',
   'supabase/functions/super-admin-control/index.ts', 'supabase/functions/super-admin-control/deno.json',
   'supabase/functions/customer-requests/index.ts', 'supabase/functions/customer-requests/deno.json',
@@ -254,6 +255,22 @@ const surfaceChecks = [
       && /revoke all on (table )?public\.cargo_payments from (public, )?anon, authenticated/i.test(mig)
       && ['cargo_erbil_scan_v1', 'cargo_deliver_v1', 'cargo_record_payment_v1', 'cargo_void_payment_v1'].every((f) => new RegExp('revoke all on function public\\.' + f + '[\\s\\S]*?from (public, )?anon, authenticated', 'i').test(mig))
       && /security_invoker/i.test(view) && /revoke all on (table )?public\.cargo_customer_balances from (public, )?anon, authenticated/i.test(view)
+  })()],
+  ['pre-alerts: customers and staff register tracking numbers; the origin scan finds the owner; the table is server-only', (() => {
+    const mig = read('supabase/migrations/20261213160225_cargo_parcel_prealerts.sql'), self = read('supabase/functions/customer-self/index.ts'), fn = read('supabase/functions/cargo-loads/index.ts')
+    const add = self.slice(self.indexOf("action === 'prealert_add'"), self.indexOf("action === 'prealert_cancel'"))
+    const cancel = self.slice(self.indexOf("action === 'prealert_cancel'"), self.indexOf("action === 'prealert_cancel'") + 900)
+    return /create table if not exists public\.cargo_prealerts/i.test(mig) && /alter table public\.cargo_prealerts enable row level security/i.test(mig)
+      && /revoke all on (table )?public\.cargo_prealerts from (public, )?anon, authenticated/i.test(mig)
+      && /revoke all on function public\.cargo_prealert_add[\s\S]*?from (public, )?anon, authenticated/i.test(mig) && /create unique index[\s\S]*?cargo_prealerts[\s\S]*?where status <> 'cancelled'/i.test(mig)
+      && add.includes('p_user_id: user.id, p_staff_id: null') && add.includes("['added', 'exists', 'received'].includes(result)") && !/holder/.test(add)
+      && cancel.includes(".eq('directory_customer_id', customer.id).eq('status', 'waiting')")
+      && /added_by: row\.created_by_staff \? 'staff' : 'customer',/.test(self) && (self.match(/created_by_staff/g) || []).length === 2
+      && fn.includes('prealert = await findPrealert(admin, tracking)') && fn.includes('p_user_id: null, p_staff_id: staff.id,')
+      && ['staffPrealertAdd', 'staffPrealertCancel', 'prealertList'].every((f) => new RegExp('async function ' + f + '\\([^)]*\\)[^{]*\\{\\s*if \\(!can\\.manage\\) throw forbidden\\(\\)').test(fn))
+      && cargoLoadsModule.includes('function prealertsModal(') && cargoLoadsModule.includes('window.confirm(') && cargoLoadsStyles.includes('.gl-pre')
+      && index.includes('id="prealertCard"') && index.includes('id="prealertForm"') && portal.includes("customerApi('prealert_add'") && portal.includes("customerApi('prealert_cancel'")
+      && portal.includes('<strong class="mono">${ltrText(row.tracking_number)}</strong>') && !/innerHTML\s*=\s*[^;]*row\.description(?![^;]*esc)/.test(portal)
   })()],
   ['customers see their cartons, delivery proof and cargo account, never the driver', (() => {
     const self = read('supabase/functions/customer-self/index.ts')
