@@ -1,0 +1,166 @@
+/*
+ * Behavioural tests for Staff Console browser code that has no other test:
+ * - the Analytics tab asks the server once per open and never paints over another tab;
+ * - modal save buttons run once until their request finishes (no double create);
+ * - no script declares the same function twice in one scope (the later one silently wins).
+ * Plain Node with small DOM stand-ins, so no browser is needed. Run through `npm test`.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+let passed = 0
+const failures = []
+const check = (name, ok, extra = '') => { if (ok) passed += 1; else failures.push(extra ? `${name} — ${extra}` : name) }
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))])
+
+// ---- Analytics tab (gc-staff-traffic-intelligence.js)
+{
+  const view = { innerHTML: '' }
+  let activeTab = 'analytics'
+  const calls = []
+  let reply = () => Promise.resolve({ summary: { total_shipments: 4, active_shipments: 1 }, routes: [], staff: [], recent_costs: [] })
+  const document = {
+    getElementById: (id) => (id === 'view' ? view : null),
+    querySelector: (sel) => (sel === '.nav-btn.active[data-tab]' ? { dataset: { tab: activeTab } } : null),
+  }
+  const window = {
+    gcSupabase: { auth: { getSession: async () => ({ data: { session: { access_token: 'token' } } }) } },
+  }
+  const fetch = async (url) => {
+    calls.push(String(url))
+    // A request loop is stopped here so the test fails instead of running forever.
+    if (calls.length > 25) return new Promise(() => {})
+    const body = await reply()
+    return { ok: true, status: 200, json: async () => body }
+  }
+  const context = vm.createContext({ window, document, fetch, console, setTimeout, clearTimeout })
+  vm.runInContext(read('gc-staff-traffic-intelligence.js'), context, { filename: 'gc-staff-traffic-intelligence.js' })
+  const render = window.gcStaffTrafficRender
+  check('analytics add-on exposes its renderer', typeof render === 'function')
+
+  await within(render(), 300)
+  for (let i = 0; i < 5; i += 1) await tick()
+  check('opening Analytics asks the server once (no request loop)', calls.length === 1, `requests: ${calls.length}`)
+  if (calls.length !== 1) {
+    // The later cases assume one request per open; report now rather than wait on a loop.
+    for (const f of failures) console.log('FAIL', f)
+    console.log(`${failures.length} Staff Console behaviour check(s) failed (${passed} passed)`)
+    process.exit(1)
+  }
+  check('opening Analytics paints the dashboard', view.innerHTML.includes('gc-intel-shell'), view.innerHTML.slice(0, 80))
+
+  // A slow reply that arrives after staff moved to another tab must not replace that tab.
+  let release
+  reply = () => new Promise((resolve) => { release = () => resolve({ summary: {} }) })
+  const slow = render(true)
+  await tick()
+  activeTab = 'alerts'
+  view.innerHTML = 'ALERTS TAB'
+  release()
+  await within(slow)
+  check('a late Analytics reply does not paint over another tab', view.innerHTML === 'ALERTS TAB', view.innerHTML.slice(0, 80))
+
+  // Two opens in a row: only the newer reply paints.
+  activeTab = 'analytics'
+  const releases = []
+  reply = () => new Promise((resolve) => { releases.push(resolve) })
+  const first = render(true)
+  await tick()
+  const second = render(true)
+  await tick()
+  releases[1]?.({ summary: { total_shipments: 2 }, routes: [{ route: 'NEWER', shipments: 2 }] })
+  await within(second)
+  releases[0]?.({ summary: { total_shipments: 1 }, routes: [{ route: 'OLDER', shipments: 1 }] })
+  await within(first)
+  check('only the newest Analytics reply paints', view.innerHTML.includes('NEWER') && !view.innerHTML.includes('OLDER'))
+
+  // A failed reply shows the error and its retry once, only while the tab is open.
+  reply = () => Promise.reject(new Error('offline'))
+  const before = calls.length
+  await within(render(true))
+  check('an Analytics error is shown with a retry, after one request', view.innerHTML.includes('Analytics service error') && calls.length === before + 1)
+}
+
+// ---- Modal save buttons (staff-os-v5-20261017.js guardModalActions)
+{
+  const source = read('staff-os-v5-20261017.js')
+  check('openModal wraps the modal buttons once their handlers are set', /queueMicrotask\(\(\)=>guardModalActions\(back\)\)/.test(source))
+  const fn = source.match(/function guardModalActions\(root\)\{.*\}\)\}/)
+  check('guardModalActions is declared on one line the test can load', Boolean(fn))
+  if (fn) {
+    const guard = vm.runInNewContext(`(${fn[0]})`)
+    const makeButton = () => {
+      const attrs = {}
+      return { dataset: {}, disabled: false, onclick: null, setAttribute: (k, v) => { attrs[k] = v }, removeAttribute: (k) => { delete attrs[k] }, attrs }
+    }
+    const save = makeButton()
+    let creates = 0
+    let finish
+    save.onclick = async () => { creates += 1; await new Promise((resolve) => { finish = resolve }) }
+    const close = makeButton() // a button without a handler is left alone
+    const root = { querySelectorAll: () => [save, close] }
+    guard(root)
+    guard(root) // wrapping twice must not stack guards
+    const firstClick = save.onclick({})
+    const secondClick = save.onclick({})
+    await tick()
+    check('a double click on Save sends one request', creates === 1, `requests: ${creates}`)
+    check('Save is disabled and marked busy while its request runs', save.disabled === true && save.attrs['aria-busy'] === 'true')
+    finish()
+    await firstClick; await secondClick
+    check('Save is enabled again when the request finishes', save.disabled === false && !('aria-busy' in save.attrs) && save.dataset.busy === undefined)
+    save.onclick({})
+    await tick()
+    check('Save works again after the first request finished', creates === 2, `requests: ${creates}`)
+    finish()
+    const failing = makeButton()
+    failing.onclick = async () => { throw new Error('server said no') }
+    guard({ querySelectorAll: () => [failing] })
+    let rejected = false
+    try { await failing.onclick({}) } catch { rejected = true }
+    check('a failed save re-enables the button', rejected && failing.disabled === false)
+    check('a button with no handler is not given one', close.onclick === null)
+  }
+}
+
+// ---- One name, one function: a second declaration in the same scope silently replaces the first.
+{
+  const files = [
+    ...fs.readdirSync(ROOT).filter((f) => f.endsWith('.js')),
+    ...fs.readdirSync(path.join(ROOT, 'app')).filter((f) => f.endsWith('.js')).map((f) => `app/${f}`),
+    ...fs.readdirSync(path.join(ROOT, 'supabase/functions')).map((d) => `supabase/functions/${d}/index.ts`).filter((f) => fs.existsSync(path.join(ROOT, f))),
+  ]
+  const duplicates = []
+  for (const rel of files) {
+    const kind = rel.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.JS
+    const src = ts.createSourceFile(rel, read(rel), ts.ScriptTarget.Latest, true, kind)
+    const visit = (node) => {
+      if (node.statements) {
+        const seen = new Map()
+        for (const s of node.statements) {
+          if (!ts.isFunctionDeclaration(s) || !s.name || !s.body) continue // bodiless TS overloads are fine
+          const line = src.getLineAndCharacterOfPosition(s.getStart()).line + 1
+          if (seen.has(s.name.text)) duplicates.push(`${rel}: ${s.name.text} at lines ${seen.get(s.name.text)} and ${line}`)
+          else seen.set(s.name.text, line)
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(src)
+  }
+  check(`no function is declared twice in one scope (${files.length} files)`, duplicates.length === 0, duplicates.join('; '))
+}
+
+if (failures.length) {
+  for (const f of failures) console.log('FAIL', f)
+  console.log(`${failures.length} Staff Console behaviour check(s) failed (${passed} passed)`)
+  process.exit(1)
+}
+console.log(`Staff Console behaviour: ${passed} checks passed`)
+process.exit(0)
