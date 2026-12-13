@@ -108,7 +108,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k)
 
 // Arabic-Indic and Persian digits (٣٧٠, ۳۷۰), as typed on Kurdish and Arabic keyboards.
-const EASTERN_DIGITS = /[٠-٩۰-۹]/g
+const EASTERN_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g
 function cleanGc(v: unknown) {
   const s = text(v).normalize('NFKC').replace(EASTERN_DIGITS, (c) => String(c.charCodeAt(0) & 0xF))
     .toUpperCase().replace(/[–—−]/g, '-').replace(/\s+/g, '')

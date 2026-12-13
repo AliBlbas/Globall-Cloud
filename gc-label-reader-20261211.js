@@ -67,7 +67,7 @@
   }
 
   // Arabic-Indic and Persian digits (٣٧٠, ۳۷۰), as typed on Kurdish and Arabic phones.
-  const EASTERN_DIGITS = /[٠-٩۰-۹]/g;
+  const EASTERN_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
   const westernDigits = (s) => String(s == null ? '' : s).replace(EASTERN_DIGITS, (c) => String(c.charCodeAt(0) & 0xF));
 
   // OCR misreads we accept around a GC code: G→6 or S (a real J&T label read as
