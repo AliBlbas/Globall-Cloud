@@ -4,7 +4,8 @@
   /*
    * Staff Console — کارگۆ, after the origin:
    *   📥 Erbil check-in: scan every carton (courier label or GC sticker) with a
-   *      barcode scanner, the camera or by typing: "GC-244 · 2 / 3 کارتۆن".
+   *      barcode scanner, the live camera or by typing: "GC-244 · 37 / 150 کارتۆن".
+   *      Scans are queued and sent in order, so a fast scanner never loses one.
    *   🚚 Delivery: scan any carton of the customer (or type the GC code), see
    *      what is ready and what is still on the way, photograph the hand-over.
    *   💵 Accounts: what each customer owes, payments (USD or IQD, cash goes to
@@ -48,6 +49,10 @@
     [/Only finance staff/i, 'ئەمە تەنها بۆ بەشی دارایی و ژمێریارییە.'],
     [/Only managers and accountants can void/i, 'هەڵوەشاندنەوەی پارەدان تەنها بۆ بەڕێوەبەر و ژمێریارە.'],
     [/Customer not found/i, 'کڕیار نەدۆزرایەوە.'],
+    [/camera_denied/, 'ڕێگە بە کامێرا نەدراوە. لە ڕێکخستنی وێبگەڕ ڕێگەی کامێرا بدە، یان «📸 وێنە» بەکاربهێنە.'],
+    [/camera_busy/, 'کامێرا لەلایەن بەرنامەیەکی ترەوە بەکاردێت. ئەو بەرنامەیە دابخە و دووبارە هەوڵ بدە.'],
+    [/camera_unavailable/, 'کامێرای ڕاستەوخۆ لەم ئامێرەدا نییە؛ «📸 وێنە» یان سکانەری بارکۆد بەکاربهێنە.'],
+    [/label_reader_unavailable/, 'خوێنەری بارکۆد بار نەبوو. پەڕەکە نوێ بکەرەوە.'],
   ];
   const err = (e) => {
     const m = String(e?.message || e || '');
@@ -58,10 +63,17 @@
 
   // A short beep and a buzz on each scan, so the warehouse hears it without looking.
   let audio = null;
+  // iPhone keeps sound off until a tap: every scan button calls this first.
+  function primeAudio() {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume().catch(() => {});
+    } catch { /* no audio */ }
+  }
   function beep(ok) {
     try { navigator.vibrate?.(ok ? 40 : [80, 60, 80]); } catch { /* no vibration */ }
     try {
-      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      primeAudio();
       const o = audio.createOscillator(), g = audio.createGain();
       o.frequency.value = ok ? 1320 : 260; o.type = ok ? 'sine' : 'square';
       g.gain.setValueAtTime(0.08, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + (ok ? 0.12 : 0.35));
@@ -73,18 +85,86 @@
   const asGc = (v) => { const m = cleanCode(v).match(/^(?:GC-?)?(\d{1,6})$/); return m ? 'GC-' + m[1] : null; };
   const bar = (part, whole) => '<span class="gco-bar' + (whole && part >= whole ? ' done' : '') + '"><i style="width:' + (whole ? Math.min(100, Math.round(part / whole * 100)) : 0) + '%"></i></span>';
   const who = (x) => (x?.gc_code ? ltr(x.gc_code) + ' · ' : '') + esc(x?.customer_label || x?.name || '');
-  const cameraButton = () => typeof window.gcLabelReader?.scan === 'function' ? '<button type="button" class="btn gco-cam" data-camera>📷 کامێرا</button>' : '';
+  const pad3 = (n) => String(n).padStart(3, '0');
+
+  // Cartons not scanned yet, as ranges: "C004–C020 · C045" instead of 17 separate pills.
+  // The server lists the first 60; the count line says how many are missing in all.
+  function missingHtml(c, limit = 10) {
+    const list = c?.not_scanned || [];
+    if (!list.length || c.complete) return '';
+    const nums = list.filter((p) => p.kind === 'sticker' && p.carton_no).map((p) => Number(p.carton_no)).sort((a, b) => a - b);
+    const ranges = [];
+    for (const n of nums) { const last = ranges[ranges.length - 1]; if (last && n === last[1] + 1) last[1] = n; else if (!last || n !== last[1]) ranges.push([n, n]); }
+    const parts = ranges.map(([a, b]) => 'C' + pad3(a) + (b > a ? '–C' + pad3(b) : ''))
+      .concat(list.filter((p) => !(p.kind === 'sticker' && p.carton_no)).map((p) => p.code));
+    const notScanned = Math.max(list.length, Number(c.registered || 0) - Number(c.in_erbil || 0));
+    const more = parts.length > limit || notScanned > list.length;
+    return '<p class="gco-left"><span class="muted">ماوە:</span> ' + parts.slice(0, limit).map((p) => '<span class="pill">' + ltr(p) + '</span>').join(' ') + (more ? ' <span class="muted">…</span>' : '') + '</p>';
+  }
+
+  // A USB or Bluetooth scanner types like a keyboard. With the Kurdish or Arabic
+  // layout switched on, "GC-244" would arrive as Arabic letters, so the physical
+  // key is read instead of the typed character. Scanners that send no Enter are
+  // caught by their speed: a fast burst of keys followed by a pause is one code.
+  const KEY_CHAR = (e) => {
+    const c = e.code || '';
+    let m = /^Key([A-Z])$/.exec(c); if (m) return m[1];
+    m = /^(?:Digit|Numpad)(\d)$/.exec(c); if (m) return m[1];
+    return { Minus: '-', NumpadSubtract: '-', Period: '.', NumpadDecimal: '.', Slash: '/', NumpadDivide: '/' }[c] || '';
+  };
+  const STICKER_CODE = /^(?:GC-[1-9]\d{1,5}|GCN)-[0-9A-F]{8,12}-C\d{3}$/;
+  function scannerInput(input, submit) {
+    let times = [], idle = 0;
+    const fire = () => { clearTimeout(idle); times = []; const v = cleanCode(input.value); if (v) submit(v); };
+    input.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter' || (e.key === 'Tab' && cleanCode(input.value))) { e.preventDefault(); fire(); return; }
+      const ch = KEY_CHAR(e);
+      if (!ch) return;                       // phone keyboards and other keys type as usual
+      e.preventDefault();
+      input.setRangeText(ch, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, 'end');
+      const now = performance.now();
+      times.push(now);
+      if (times.length > 64) times.shift();
+      clearTimeout(idle);
+      const v = cleanCode(input.value);
+      const quick = times.length >= 6 && (times[times.length - 1] - times[0]) / (times.length - 1) < 40;
+      if (STICKER_CODE.test(v) || quick) idle = setTimeout(fire, STICKER_CODE.test(v) ? 160 : 320);
+    });
+    input.addEventListener('input', () => { if (!input.value) times = []; });
+  }
+
+  const reader = () => window.gcLabelReader;
+  const liveReady = () => typeof reader()?.live === 'function' && Boolean(navigator.mediaDevices?.getUserMedia);
+  const photoReady = () => typeof reader()?.scan === 'function';
+  // 📷 keeps the camera open (many cartons); 📸 takes one photo (older phones, or no camera permission).
+  const cameraButtons = (liveLabel) => (liveReady() ? '<button type="button" class="btn gco-cam" data-live>' + liveLabel + '</button>' : '')
+    + (photoReady() ? '<button type="button" class="btn ghost gco-cam" data-camera>' + (liveReady() ? '📸 وێنە' : '📷 کامێرا') + '</button>' : '');
   async function cameraCode() {
-    const out = await window.gcLabelReader.scan({ codeOnly: true });
+    const out = await reader().scan({ codeOnly: true });
     if (!out) return null;
     if (!out.tracking) { K().toast('بارکۆد نەخوێندرایەوە؛ نزیکتر وێنە بگرە یان بە دەست بینووسە.', 'bad'); return null; }
     return out.tracking;
   }
+  // One code from the live camera, then the camera closes (delivery).
+  function liveOnce(title) {
+    return new Promise((resolve, reject) => {
+      let got = null, ctl = null;
+      reader().live({
+        title, hint: 'کامێرا بگرە سەر هەر کارتۆنێکی کڕیار.',
+        onCode: (code) => { if (got) return; got = code; ctl?.stop(); },
+        onClose: () => resolve(got),
+      }).then((c) => { ctl = c; if (got) c.stop(); }).catch(reject);
+    });
+  }
   function setPage(page, arg) { const S = K().state; S.page = page; S.pageArg = arg; S.loadId = null; S.load = null; }
-  const backBar = (title, eyebrow) => '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ بارەکان</button><div class="eyebrow">' + esc(eyebrow) + '</div><h1>' + title + '</h1></div><div class="actions" data-head-actions></div></div>';
+  const backBar = (title, eyebrow) => '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ ' + esc((K().state.back && K().state.backLabel) || 'بارەکان') + '</button><div class="eyebrow">' + esc(eyebrow) + '</div><h1>' + title + '</h1></div><div class="actions" data-head-actions></div></div>';
   function bindBack(root) { root.querySelector('[data-back]')?.addEventListener('click', () => K().backToLoads().catch(K().fail)); }
 
   // ---------- 📥 Erbil check-in ----------
+  // Built for big customers (150+ cartons): every scan goes into a queue and is
+  // sent in order, so a fast scanner never loses a carton; one that does not
+  // reach the server stays listed with a "send again" button.
   async function erbilScan(load) {
     const kit = K();
     if (!kit.state.can?.erbil) { kit.toast('سکانی هەولێر تەنها بۆ کارمەندانی کۆگای هەولێرە.', 'bad'); return; }
@@ -92,57 +172,164 @@
       '<div class="gco-scan">'
       + '<form class="gco-scan-row" data-scan-form novalidate><label class="sr-only" for="gcoScanCode">کۆدی کارتۆن</label>'
       + '<input id="gcoScanCode" class="field gl-big" data-code dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="بارکۆدی کارتۆن سکان بکە…">'
-      + '<button class="btn primary" type="submit">تۆمار</button>' + cameraButton() + '</form>'
-      + '<p class="muted gco-hint">سکانەری بارکۆد (USB یان Bluetooth) ڕاستەوخۆ دەنووسێت و Enter دەدات. هەر کارتۆنێک یەک جار سکان بکە: ستیکەری GC یان بارکۆدی کۆمپانیای گەیاندن (J&amp;T، Aramex…).</p>'
+      + '<button class="btn primary" type="submit">تۆمار</button>' + cameraButtons('📷 کامێرای بەردەوام') + '</form>'
+      + '<p class="muted gco-hint">سکانەری بارکۆد (USB یان Bluetooth) ڕاستەوخۆ دەنووسێت؛ دەتوانیت خێرا یەک لە دوای یەک سکان بکەیت، هیچ کارتۆنێک ون نابێت. بە مۆبایل «کامێرای بەردەوام» بەکاربهێنە: کامێرا کراوە دەمێنێتەوە و هەر ستیکەرێک خۆکار دەخوێنێتەوە. هەر کارتۆنێک یەک جار سکان بکە: ستیکەری GC یان بارکۆدی کۆمپانیای گەیاندن (J&amp;T، Aramex…).</p>'
+      + '<div class="gco-queue" data-queue hidden></div>'
       + '<div data-result aria-live="polite"></div><div data-progress></div>'
+      + '<div class="gco-custs" data-custs hidden><h4>کڕیارەکانی ئەم سکانە</h4><div data-cust-list></div></div>'
       + '<div class="gco-log-wrap" hidden data-log-wrap><h4>سکانەکانی ئێستا <span class="muted" data-log-count></span></h4><ol class="gco-log" data-log></ol></div></div>', { wide: true });
     const input = m.querySelector('[data-code]'), result = m.querySelector('[data-result]'), progress = m.querySelector('[data-progress]');
-    const log = m.querySelector('[data-log]'), logWrap = m.querySelector('[data-log-wrap]');
-    let busy = false, count = 0, touched = new Set();
+    const log = m.querySelector('[data-log]'), logWrap = m.querySelector('[data-log-wrap]'), qEl = m.querySelector('[data-queue]');
+    const custs = m.querySelector('[data-custs]'), custList = m.querySelector('[data-cust-list]');
+
+    const queue = [];             // codes waiting for the server, in scan order
+    const done = new Map();       // code → { it, c } for cartons the server checked in
+    const failed = new Map();     // code → reason: never reached the server, can be sent again
+    const refused = new Map();    // code → reason: the server said no (not registered, load closed…)
+    const lines = new Map();      // line id → { it, c, loadCode, at }: per-customer progress
+    const touched = new Set();
+    let running = false, count = 0, source = 'keys', cam = null, refusedOpen = false;
+
     const show = (html, cls) => { result.innerHTML = '<div class="gco-result ' + cls + '">' + html + '</div>'; };
-    async function send(code) {
-      code = cleanCode(code);
-      if (!code || busy) return;
-      busy = true; input.value = '';
-      try {
-        const r = await kit.post('erbil_scan', { tracking: code, load_id: load?.id || null });
-        const c = r.cartons, it = r.item, sc = r.scan;
-        touched.add(r.load.id);
-        beep(sc.first_scan && !r.other_load);
-        const warn = [];
-        if (!sc.first_scan) warn.push('ئەم کارتۆنە پێشتر سکان کراوە (' + day(sc.scanned_at) + ').');
-        if (r.other_load) warn.push('ئەم کارتۆنە سەر بە باری ' + ltr(r.load.load_code) + ' ـە، نەک ئەم بارە.');
-        show('<div class="gco-who"><b>' + who(it) + '</b><span class="pill">' + esc(it.item_type) + '</span><span class="muted">بار ' + ltr(r.load.load_code) + '</span>'
-          + (sc.kind === 'sticker' && sc.carton_no ? '<span class="pill">کارتۆنی ' + U(sc.carton_no + ' / ' + (sc.carton_total || '?')) + '</span>' : '<span class="pill">' + ltr(sc.tracking_number) + '</span>') + '</div>'
-          + '<div class="gco-count"><strong>' + U(num(c.in_erbil, 0) + ' / ' + num(c.expected, 0)) + '</strong> کارتۆن گەیشتووە' + (c.complete ? ' · <b class="gco-ok">✓ هەمووی گەیشت</b>' : ' · <b class="gco-miss">' + U(num(c.missing, 0)) + ' ماوە</b>') + '</div>'
-          + bar(c.in_erbil, c.expected)
-          + (warn.length ? '<p class="gco-warn">⚠️ ' + warn.join(' ') + '</p>' : '')
-          + (!c.complete && c.not_scanned.length ? '<p class="gco-left"><span class="muted">ماوە:</span> ' + c.not_scanned.slice(0, 10).map((p) => '<span class="pill">' + ltr(p.kind === 'sticker' && p.carton_no ? 'C' + String(p.carton_no).padStart(3, '0') : p.code) + '</span>').join(' ') + '</p>' : '')
-          + (c.unlabelled ? '<p class="muted">' + U(num(c.unlabelled, 0)) + ' کارتۆن بێ کۆد هاتووە؛ بە چاو بیانژمێرە.</p>' : '')
-          + (r.notification?.queued ? '<p class="gco-ok">کڕیار ئاگادار کرایەوە کە هەموو کارتۆنەکانی گەیشتوون.</p>' : '')
-          + '<div class="actions">' + (r.weigh_needed ? '<button type="button" class="btn primary" data-weigh="' + esc(it.id) + '">⚖️ کێش و وێنە</button>' : '<span class="pill mint">کێشراوە</span>') + '</div>',
-          sc.first_scan && !r.other_load ? 'ok' : 'warn');
-        result.querySelector('[data-weigh]')?.addEventListener('click', (e) => { const id = e.currentTarget.dataset.weigh; kit.closeModal(); kit.openItem(id).catch(bad); });
-        const lc = r.load_cartons;
-        progress.innerHTML = '<div class="gco-loadbar"><span>بار ' + ltr(r.load.load_code) + ': <b>' + U(num(lc.in_erbil, 0) + ' / ' + num(lc.expected, 0)) + '</b> کارتۆن · ' + U(num(lc.lines_complete, 0) + ' / ' + num(lc.lines, 0)) + ' کڕیار تەواو</span>' + bar(lc.in_erbil, lc.expected) + '</div>'
-          + (sc.load_arrived ? '<p class="gco-ok">بار ' + ltr(r.load.load_code) + ' وەک «گەیشتە هەولێر» تۆمار کرا.</p>' : '');
-        if (sc.first_scan) {
-          count++;
-          logWrap.hidden = false;
-          m.querySelector('[data-log-count]').textContent = '(' + count + ')';
-          log.insertAdjacentHTML('afterbegin', '<li><span>' + who(it) + '</span><span class="muted">' + esc(it.item_type) + '</span><b>' + U(num(c.in_erbil, 0) + '/' + num(c.expected, 0)) + '</b></li>');
-        }
-      } catch (e) {
-        beep(false);
-        show('<b>✕ ' + esc(err(e)) + '</b><div class="muted" dir="ltr">' + esc(code) + '</div>', 'bad');
-      } finally { busy = false; input.focus(); }
+    const counter = (c) => U(num(c.in_erbil, 0) + ' / ' + num(c.expected, 0));
+    const camStatus = (html, tone) => { try { cam?.setStatus(html, tone); } catch { /* camera closed */ } };
+    const keepFocus = () => { if (m.isConnected && !cam && source === 'keys') input.focus(); };
+
+    function drawQueue() {
+      const parts = [];
+      if (queue.length) parts.push('<span class="pill">⏳ ' + U(queue.length) + ' سکان دەنێردرێت…</span>');
+      if (failed.size) parts.push('<span class="gco-miss">⚠️ ' + U(failed.size) + ' سکان نەگەیشتە سێرڤەر</span> <button type="button" class="btn small-btn" data-retry>دووبارە ناردن</button>');
+      if (refused.size) parts.push('<details class="gco-refused"' + (refusedOpen ? ' open' : '') + '><summary>✕ ' + U(refused.size) + ' کۆد وەرنەگیرا</summary>'
+        + [...refused].slice(-40).reverse().map(([k, why]) => '<div>' + ltr(k) + ' <small class="muted">' + esc(why) + '</small></div>').join('') + '</details>');
+      qEl.hidden = !parts.length;
+      qEl.innerHTML = parts.join(' ');
+      qEl.querySelector('details')?.addEventListener('toggle', (e) => { refusedOpen = e.currentTarget.open; });
+      qEl.querySelector('[data-retry]')?.addEventListener('click', () => { const codes = [...failed.keys()]; failed.clear(); codes.forEach((k) => enqueue(k, source)); });
+      try { cam?.setCount(count + ' کارتۆن' + (queue.length ? ' · ⏳' + queue.length : '') + (failed.size ? ' · ⚠️' + failed.size : '')); } catch { /* camera closed */ }
     }
-    m.querySelector('[data-scan-form]').addEventListener('submit', (e) => { e.preventDefault(); send(input.value); });
-    m.querySelector('[data-camera]')?.addEventListener('click', async () => { try { const code = await cameraCode(); if (code) await send(code); } catch (e) { bad(e); } });
-    // Refresh the open load when the dialog closes, so its counts follow the scans.
+    function drawCusts() {
+      const rows = [...lines.values()].sort((a, b) => b.at - a.at).slice(0, 40);
+      custs.hidden = !rows.length;
+      custList.innerHTML = rows.map(({ it, c, loadCode }) => '<div class="gco-cust-row' + (c.complete ? ' done' : '') + '">'
+        + '<div class="gco-cust-head"><span>' + who(it) + ' <small class="muted">' + esc(it.item_type) + ' · بار ' + ltr(loadCode) + '</small></span><b>' + counter(c) + (c.complete ? ' ✓' : '') + '</b></div>'
+        + bar(c.in_erbil, c.expected) + missingHtml(c, 8) + '</div>').join('');
+    }
+    function addLog(html) {
+      logWrap.hidden = false;
+      log.insertAdjacentHTML('afterbegin', html);
+      while (log.children.length > 80) log.lastElementChild.remove();
+      m.querySelector('[data-log-count]').textContent = '(' + count + ')';
+    }
+
+    function enqueue(raw, from) {
+      const code = cleanCode(raw);
+      if (!code) return;
+      source = from;
+      if (queue.includes(code)) return;
+      const seen = done.get(code);
+      if (seen) {
+        // Already checked in during this session: say so at once, without asking the server again.
+        beep(false);
+        const html = '<div class="gco-who"><b>' + who(seen.it) + '</b><span class="pill">' + esc(seen.it.item_type) + '</span></div><p class="gco-warn">⚠️ ئەم کارتۆنە ئێستا سکان کرا. ' + ltr(code) + '</p>';
+        show(html, 'warn'); camStatus(html, 'warn');
+        return;
+      }
+      failed.delete(code); refused.delete(code);
+      queue.push(code);
+      drawQueue();
+      pump();
+    }
+    async function pump() {
+      if (running) return;
+      running = true;
+      try {
+        while (queue.length) {
+          try { await sendOne(queue[0]); } catch (e) { failed.set(queue[0], err(e)); }
+          queue.shift();
+          drawQueue();
+        }
+      } finally { running = false; keepFocus(); }
+    }
+    async function sendOne(code) {
+      let r;
+      try {
+        r = await kit.post('erbil_scan', { tracking: code, load_id: load?.id || null });
+      } catch (e) {
+        // No answer, a server error or a lost login: keep the code to send again.
+        // A clear "no" (not registered, load closed…) is listed instead.
+        const retry = !e?.status || e.status >= 500 || e.status === 429 || e.status === 401;
+        const why = err(e);
+        (retry ? failed : refused).set(code, why);
+        if (retry) { try { cam?.forget(code); } catch { /* camera closed */ } }
+        beep(false);
+        const html = '<b>✕ ' + esc(why) + '</b><div class="muted" dir="ltr">' + esc(code) + '</div>' + (retry ? '<p class="muted">لە لیستی «دووبارە ناردن» ماوەتەوە.</p>' : '');
+        show(html, 'bad'); camStatus(html, 'bad');
+        addLog('<li class="bad"><span>' + ltr(code) + '</span><span class="muted">' + esc(why) + '</span><b>✕</b></li>');
+        if (!m.isConnected) kit.toast('سکانی ' + code + ' تۆمار نەکرا: ' + why, 'bad');
+        return;
+      }
+      const c = r.cartons, it = r.item, sc = r.scan;
+      touched.add(r.load.id);
+      done.set(code, { it, c });
+      lines.set(String(it.id), { it, c, loadCode: r.load.load_code, at: Date.now() });
+      const ok = sc.first_scan && !r.other_load;
+      beep(ok);
+      const warn = [];
+      if (!sc.first_scan) warn.push('ئەم کارتۆنە پێشتر سکان کراوە (' + day(sc.scanned_at) + ').');
+      if (r.other_load) warn.push('ئەم کارتۆنە سەر بە باری ' + ltr(r.load.load_code) + ' ـە، نەک ئەم بارە.');
+      const carton = sc.kind === 'sticker' && sc.carton_no ? '<span class="pill">کارتۆنی ' + U(sc.carton_no + ' / ' + (sc.carton_total || '?')) + '</span>' : '<span class="pill">' + ltr(sc.tracking_number) + '</span>';
+      const head = '<div class="gco-who"><b>' + who(it) + '</b><span class="pill">' + esc(it.item_type) + '</span>' + carton + '</div>'
+        + '<div class="gco-count"><strong>' + counter(c) + '</strong> کارتۆن گەیشتووە' + (c.complete ? ' · <b class="gco-ok">✓ هەمووی گەیشت</b>' : ' · <b class="gco-miss">' + U(num(c.missing, 0)) + ' ماوە</b>') + '</div>'
+        + bar(c.in_erbil, c.expected)
+        + (warn.length ? '<p class="gco-warn">⚠️ ' + warn.join(' ') + '</p>' : '');
+      show(head + '<span class="muted">بار ' + ltr(r.load.load_code) + '</span>'
+        + missingHtml(c, 12)
+        + (c.unlabelled ? '<p class="muted">' + U(num(c.unlabelled, 0)) + ' کارتۆن بێ کۆد هاتووە؛ بە چاو بیانژمێرە.</p>' : '')
+        + (r.notification?.queued ? '<p class="gco-ok">کڕیار ئاگادار کرایەوە کە هەموو کارتۆنەکانی گەیشتوون.</p>' : '')
+        + '<div class="actions">' + (r.weigh_needed ? '<button type="button" class="btn primary" data-weigh="' + esc(it.id) + '">⚖️ کێش و وێنە</button>' : '<span class="pill mint">کێشراوە</span>') + '</div>',
+        ok ? 'ok' : 'warn');
+      camStatus(head, ok ? 'ok' : 'warn');
+      result.querySelector('[data-weigh]')?.addEventListener('click', (e) => {
+        if (queue.length) { kit.toast('چاوەڕێ بکە تا ' + queue.length + ' سکانی ماوە دەنێردرێن.', 'bad'); return; }
+        const id = e.currentTarget.dataset.weigh; kit.closeModal(); kit.openItem(id).catch(bad);
+      });
+      const lc = r.load_cartons;
+      progress.innerHTML = '<div class="gco-loadbar"><span>بار ' + ltr(r.load.load_code) + ': <b>' + U(num(lc.in_erbil, 0) + ' / ' + num(lc.expected, 0)) + '</b> کارتۆن · ' + U(num(lc.lines_complete, 0) + ' / ' + num(lc.lines, 0)) + ' کڕیار تەواو</span>' + bar(lc.in_erbil, lc.expected) + '</div>'
+        + (sc.load_arrived ? '<p class="gco-ok">بار ' + ltr(r.load.load_code) + ' وەک «گەیشتە هەولێر» تۆمار کرا.</p>' : '');
+      drawCusts();
+      if (sc.first_scan) {
+        count++;
+        addLog('<li><span>' + who(it) + '</span><span class="muted">' + esc(it.item_type) + '</span><b>' + U(num(c.in_erbil, 0) + '/' + num(c.expected, 0)) + '</b></li>');
+      }
+    }
+
+    scannerInput(input, (v) => { input.value = ''; enqueue(v, 'keys'); });
+    m.querySelector('[data-scan-form]').addEventListener('submit', (e) => { e.preventDefault(); primeAudio(); const v = input.value; input.value = ''; enqueue(v, 'keys'); });
+    m.querySelector('[data-camera]')?.addEventListener('click', async () => {
+      primeAudio();
+      try { const code = await cameraCode(); if (code) enqueue(code, 'photo'); } catch (e) { bad(e); }
+    });
+    m.querySelector('[data-live]')?.addEventListener('click', async () => {
+      primeAudio();
+      if (cam) return;
+      try {
+        const ctl = await reader().live({
+          title: '📥 سکانی هەولێر' + (load ? ' · ' + load.load_code : ''),
+          hint: 'کامێرا بگرە سەر ستیکەری کارتۆن؛ هەر کارتۆنێک خۆکار دەخوێندرێتەوە.',
+          onCode: (code) => enqueue(code, 'camera'),
+          onClose: () => { cam = null; drawQueue(); },
+        });
+        cam = ctl.el.isConnected ? ctl : null;
+        drawQueue();
+      } catch (e) { cam = null; bad(e); }
+    });
+    // When the dialog closes: stop the camera, refresh the open load, and say if scans are still on their way.
     const observer = new MutationObserver(() => {
       if (document.getElementById('glModal') === m) return;
       observer.disconnect();
+      try { cam?.stop(); } catch { /* already closed */ }
+      if (queue.length) kit.toast(queue.length + ' سکان هێشتا دەنێردرێن…');
+      else if (failed.size) kit.toast(failed.size + ' سکان نەگەیشتنە سێرڤەر؛ دووبارە سکانیان بکە.', 'bad');
       const S = kit.state;
       if (S.loadId && touched.has(S.loadId)) kit.openLoad(S.loadId).catch(() => {});
     });
@@ -161,12 +348,15 @@
     function askCode(message) {
       host.innerHTML = '<form class="gco-scan-row" data-find novalidate><label class="sr-only" for="gcoDelCode">کارتۆن یان کۆدی GC</label>'
         + '<input id="gcoDelCode" class="field gl-big" data-code dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" placeholder="کارتۆنێک سکان بکە یان کۆدی GC (244)">'
-        + '<button class="btn primary" type="submit">دۆزینەوە</button>' + cameraButton() + '</form>'
+        + '<button class="btn primary" type="submit">دۆزینەوە</button>' + cameraButtons('📷 کامێرا') + '</form>'
         + '<p class="muted gco-hint">هەر کارتۆنێکی کڕیار سکان بکە: هەموو کاڵاکانی کە لە هەولێرن دەردەکەون.</p>'
         + (message ? '<div class="gco-result bad"><b>✕ ' + esc(message) + '</b></div>' : '');
       const input = host.querySelector('[data-code]');
-      host.querySelector('[data-find]').addEventListener('submit', (e) => { e.preventDefault(); const v = cleanCode(input.value); if (v) find(asGc(v) ? { code: asGc(v) } : { tracking: v }); });
-      host.querySelector('[data-camera]')?.addEventListener('click', async () => { try { const code = await cameraCode(); if (code) find({ tracking: code }); } catch (e) { bad(e); } });
+      const go = (v) => { v = cleanCode(v); if (v) find(asGc(v) ? { code: asGc(v) } : { tracking: v }); };
+      scannerInput(input, (v) => { input.value = ''; primeAudio(); go(v); });
+      host.querySelector('[data-find]').addEventListener('submit', (e) => { e.preventDefault(); primeAudio(); go(input.value); });
+      host.querySelector('[data-live]')?.addEventListener('click', async () => { primeAudio(); try { const code = await liveOnce('🚚 گەیاندن · کارتۆنێکی کڕیار سکان بکە'); if (code) go(code); } catch (e) { bad(e); } });
+      host.querySelector('[data-camera]')?.addEventListener('click', async () => { primeAudio(); try { const code = await cameraCode(); if (code) go(code); } catch (e) { bad(e); } });
       setTimeout(() => input.focus(), 30);
     }
     async function find(q) {
@@ -390,11 +580,7 @@
     const no = 'GC-INV-' + (a.customer.gc_code || 'X').replace(/^GC-/, '') + '-' + (loadCode ? String(loadCode).replace(/[^\w-]+/g, '') : 'ALL') + '-' + kit.today().replace(/-/g, '');
     const unit = (l) => l.billing_unit === 'cbm' ? (l.cbm == null ? '—' : num(l.cbm, 3) + ' CBM') : (l.weight_kg == null ? '—' : num(l.weight_kg) + ' kg');
     const route = (l) => (kit.MODE[l.mode]?.[3] || '') + ' · ' + kit.oName(l.origin);
-    if (printCleanup) printCleanup();
-    const sheet = document.createElement('div');
-    sheet.id = 'gcoPrintSheet';
-    sheet.setAttribute('aria-hidden', 'true');
-    sheet.innerHTML = '<div class="gco-inv" dir="rtl">'
+    printSheet('<div class="gco-inv" dir="rtl">'
       + '<header><div class="gco-inv-brand"><img src="/invoice-logo.png" alt=""><div><b>Globall Cloud</b><small>کارگۆ و گواستنەوە · هەولێر</small></div></div>'
       + '<div class="gco-inv-title"><h2>' + (loadId ? 'پسوولەی کارگۆ' : 'کەشفی حسابی کارگۆ') + '</h2><small dir="ltr">' + esc(loadId ? 'CARGO INVOICE' : 'CARGO STATEMENT') + '</small><span dir="ltr">' + esc(no) + '</span><span>' + day(new Date().toISOString()) + '</span></div></header>'
       + '<section class="gco-inv-to"><div><small>بۆ</small><b>' + (a.customer.gc_code ? '<bdi dir="ltr">' + esc(a.customer.gc_code) + '</bdi> · ' : '') + esc(a.customer.name) + '</b>' + (a.customer.whatsapp_phone ? '<span dir="ltr">' + esc(a.customer.whatsapp_phone) + '</span>' : '') + '</div>'
@@ -408,10 +594,19 @@
       + (loadId ? '<div class="due"><span>کۆی قەرزی حساب</span><b dir="ltr">' + esc(usd(a.balance.due_usd)) + '</b></div>' : '') + '</section>'
       + (pays.length ? '<section class="gco-inv-pay"><h3>پارەدانەکان</h3><table><tbody>' + pays.map((p) => '<tr><td>' + day(p.received_on) + '</td><td dir="ltr">' + esc(p.currency === 'IQD' ? iqd(p.amount) : usd(p.amount)) + '</td><td dir="ltr">' + esc(usd(p.amount_usd)) + '</td><td>' + esc(METHOD[p.method] || '') + '</td></tr>').join('') + '</tbody></table></section>' : '')
       + (lines.some((l) => l.rate_usd_per_kg == null || (l.billing_unit === 'cbm' ? l.cbm == null : l.weight_kg == null)) ? '<p class="gco-inv-note">تێبینی: ئەو ڕیزانەی بێ کێش یان نرخن، دوای کێشان دەخرێنە سەر حساب.</p>' : '')
-      + '<footer>سوپاس بۆ متمانەتان · Globall Cloud · globall-cloud.pages.dev</footer></div>';
+      + '<footer>سوپاس بۆ متمانەتان · Globall Cloud · globall-cloud.pages.dev</footer></div>');
+  }
+
+  // Print one A4 sheet from the page itself (no pop-up); the console comes back after printing.
+  function printSheet(html, { landscape = false } = {}) {
+    if (printCleanup) printCleanup();
+    const sheet = document.createElement('div');
+    sheet.id = 'gcoPrintSheet';
+    sheet.setAttribute('aria-hidden', 'true');
+    sheet.innerHTML = html;
     const pageCss = document.createElement('style');
     pageCss.id = 'gcoPrintPage';
-    pageCss.textContent = '@page{size:A4;margin:12mm}';
+    pageCss.textContent = '@page{size:A4' + (landscape ? ' landscape' : '') + ';margin:12mm}';
     document.head.appendChild(pageCss);
     document.body.appendChild(sheet);
     document.documentElement.classList.add('gco-printing');
@@ -488,5 +683,5 @@
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
-  window.gcCargoOps = Object.freeze({ erbilScan, delivery, accounts, account, dashboard, printInvoice });
+  window.gcCargoOps = Object.freeze({ erbilScan, delivery, accounts, account, dashboard, printInvoice, printSheet });
 })();

@@ -4,3 +4,31 @@
 .gc-ops-tools,.gc-ledger-tools{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:-2px 0 11px;padding:10px;border-radius:15px;border:1px solid rgba(126,195,232,.11);background:rgba(255,255,255,.025)}
 .gc-ops-tools label,.gc-ledger-tools label{display:grid;gap:4px;color:#9fbad2;font-size:9px;font-weight:800}.gc-ops-tools select,.gc-ledger-tools select{min-height:34px;padding:6px 9px;border:1px solid var(--line);border-radius:9px;background:#03101d;color:var(--text);font-size:10px}.gc-tool-count{margin-inline-start:auto;color:var(--cyan2);font:700 9px var(--mono);padding-bottom:9px;white-space:nowrap}.gc-ops-tools .btn,.gc-ledger-tools .btn{margin-inline-start:0;min-height:34px;font-size:10px}
 @media(max-width:650px){.gc-admin-shortcuts{display:grid}.gc-admin-shortcut-actions{display:grid;grid-template-columns:repeat(3,1fr)}.gc-admin-shortcut-actions .btn{min-width:0}.gc-ops-tools,.gc-ledger-tools{align-items:stretch}.gc-ops-tools label,.gc-ledger-tools label{flex:1;min-width:130px}.gc-tool-count{margin-inline-start:0;width:100%;padding-bottom:0}.gc-ops-tools .btn,.gc-ledger-tools .btn{width:100%}}
+
+
+/* Staff warehouse network: China, Dubai, USA and the Erbil hub. */
+.gc-live-wh-location-panel{margin:0 0 14px;padding:14px;border:1px solid rgba(126,195,232,.14);border-radius:18px;background:linear-gradient(145deg,rgba(14,42,68,.52),rgba(5,18,32,.72));}
+.gc-live-wh-location-title{display:flex;align-items:end;justify-content:space-between;gap:10px;margin:0 0 11px;}
+.gc-live-wh-location-title>div{display:grid;gap:3px}
+.gc-live-wh-location-title>div>span{color:var(--cyan2,#8beaf6);font:800 9px var(--mono);letter-spacing:.12em}
+.gc-live-wh-location-title h2{margin:0;color:var(--text);font-size:16px;font-weight:900}
+.gc-live-wh-location-title>small{color:var(--muted);font-size:10px}
+.gc-live-wh-location-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.gc-live-wh-location-card{min-width:0;padding:9px;border:1px solid var(--line2,rgba(126,195,232,.16));border-radius:15px;background:rgba(255,255,255,.025)}
+.gc-live-wh-location-card.is-erbil-hub{border-color:rgba(99,232,182,.32);background:linear-gradient(150deg,rgba(99,232,182,.07),rgba(255,255,255,.02))}
+.gc-live-wh-location-button{display:flex;align-items:center;gap:9px;width:100%;min-width:0;min-height:54px;padding:7px;border:1px solid transparent;border-radius:11px;background:transparent;color:var(--text);text-align:right;cursor:pointer;font:inherit}
+.gc-live-wh-location-button:hover,.gc-live-wh-location-button:focus-visible{border-color:rgba(139,234,246,.4);outline:none;background:rgba(139,234,246,.06)}
+.gc-live-wh-location-button.active{border-color:rgba(99,232,182,.55);background:rgba(99,232,182,.09);box-shadow:0 0 0 2px rgba(99,232,182,.07)}
+.gc-live-wh-location-icon{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;border-radius:11px;background:rgba(139,234,246,.09);font-size:20px}
+.gc-live-wh-location-copy{display:grid;gap:3px;flex:1;min-width:0}
+.gc-live-wh-location-copy b{color:var(--text);font-size:13px;font-weight:900}
+.gc-live-wh-location-copy small{color:var(--muted);font-size:9px;line-height:1.4}
+.gc-live-wh-location-button>strong{display:grid;place-items:center;min-width:28px;height:27px;padding:0 6px;border-radius:9px;background:rgba(139,234,246,.1);color:var(--cyan2,#8beaf6);font:800 11px var(--mono)}
+.gc-live-wh-inbound{display:grid;gap:7px;margin-top:7px;padding:9px 7px 2px;border-top:1px solid rgba(126,195,232,.12)}
+.gc-live-wh-inbound>span{color:var(--muted);font-size:9px;font-weight:800}
+.gc-live-wh-inbound>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.gc-live-wh-inbound button{min-width:0;min-height:31px;padding:5px 4px;border:1px solid rgba(99,232,182,.23);border-radius:9px;background:rgba(99,232,182,.06);color:var(--text);font:700 9px var(--font);cursor:pointer;white-space:nowrap}
+.gc-live-wh-inbound button:hover,.gc-live-wh-inbound button:focus-visible{border-color:rgba(99,232,182,.58);background:rgba(99,232,182,.12);outline:none}
+.gc-live-wh-inbound button:disabled{opacity:.5;cursor:wait}
+@media(max-width:980px){.gc-live-wh-location-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.gc-live-wh-location-card.is-erbil-hub{grid-column:1/-1}}
+@media(max-width:520px){.gc-live-wh-location-panel{padding:11px}.gc-live-wh-location-title{align-items:start;flex-direction:column}.gc-live-wh-location-grid{gap:7px}.gc-live-wh-location-card{padding:7px}.gc-live-wh-location-button{gap:6px;padding:5px;min-height:50px}.gc-live-wh-location-icon{flex-basis:31px;width:31px;height:31px;font-size:18px}.gc-live-wh-location-copy b{font-size:12px}.gc-live-wh-location-copy small{font-size:8px}.gc-live-wh-location-button>strong{min-width:24px;height:24px;font-size:10px}.gc-live-wh-inbound>div{grid-template-columns:1fr}.gc-live-wh-inbound button{min-height:35px;font-size:10px}}

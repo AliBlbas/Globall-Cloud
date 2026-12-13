@@ -161,6 +161,26 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
 .gc-lr-msg{margin:0;min-height:1.6em;text-align:center;font-weight:700}
 .gc-lr-cancel{min-width:160px}
 @media (prefers-reduced-motion:reduce){.gc-lr-bar i{transition:none}}
+/* Live camera (gcLabelReader.live): full screen, the camera stays open between cartons. */
+.gc-lr-live{position:fixed;inset:0;z-index:2147483001;display:flex;flex-direction:column;background:#010a13;color:#e6fafc}
+.gc-lr-live-top{display:flex;align-items:center;gap:10px;padding:max(10px,env(safe-area-inset-top)) 12px 10px;background:rgba(5,19,34,.96);border-bottom:1px solid rgba(126,195,232,.18)}
+.gc-lr-live-title{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gc-lr-live-count{font-weight:900;color:#8beaf6;font-variant-numeric:tabular-nums}
+.gc-lr-torch[aria-pressed="true"]{background:#ffd75e;color:#1a1300}
+.gc-lr-live-view{position:relative;flex:1;min-height:0;overflow:hidden}
+.gc-lr-live-view video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.gc-lr-live-frame{position:absolute;left:8%;right:8%;top:19%;bottom:19%;border:3px solid rgba(139,234,246,.85);border-radius:18px;box-shadow:0 0 0 100vmax rgba(1,10,19,.38);pointer-events:none}
+.gc-lr-live-frame.hit{animation:gcLrHit .45s ease}
+.gc-lr-live-frame.again{animation:gcLrAgain .45s ease}
+@keyframes gcLrHit{0%{border-color:#63e8b6;box-shadow:0 0 0 100vmax rgba(99,232,182,.35)}100%{border-color:rgba(139,234,246,.85);box-shadow:0 0 0 100vmax rgba(1,10,19,.38)}}
+@keyframes gcLrAgain{0%{border-color:#ffd75e}100%{border-color:rgba(139,234,246,.85)}}
+.gc-lr-live-hint{position:absolute;left:12px;right:12px;bottom:12px;margin:0;padding:8px 12px;border-radius:12px;background:rgba(1,10,19,.72);text-align:center;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.gc-lr-live-status{min-height:86px;max-height:38vh;overflow:auto;padding:12px 14px max(12px,env(safe-area-inset-bottom));background:rgba(5,19,34,.98);border-top:3px solid rgba(126,195,232,.25);font-size:14px}
+.gc-lr-live-status.ok{border-top-color:#63e8b6}
+.gc-lr-live-status.warn{border-top-color:#ffd75e}
+.gc-lr-live-status.bad{border-top-color:#ff6b7a}
+.gc-lr-live-status p{margin:4px 0 0}
+@media (prefers-reduced-motion:reduce){.gc-lr-live-frame.hit,.gc-lr-live-frame.again{animation:none}}
 
 /* carton stickers */
 .gl-sticker-opt{align-items:flex-start;padding:10px 12px;border-radius:13px;border:1px dashed rgba(99,232,182,.4);background:rgba(99,232,182,.04);color:var(--text,#e8f3f8);font-size:13px;font-weight:800}
@@ -175,3 +195,30 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
 @media (max-width:640px){.gcs-box{flex-direction:column}.gcs-side{width:100%}}
 /* A global input reset (appearance:none, no border) hid every checkbox of this screen. */
 #glModal input[type=checkbox],#view .gl-check input[type=checkbox],#view [data-lines] input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;width:18px!important;height:18px!important;min-width:18px!important;min-height:18px!important;padding:0!important;margin:0!important;border:0!important;background:none!important;box-shadow:none!important;accent-color:#2fd3b2;cursor:pointer;flex:none}
+
+
+/* Staff cargo navigation: three origin sections with route buttons. */
+.gl-regions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.gl-region-card{display:grid;align-content:start;gap:12px;min-width:0;padding:14px;border:1px solid var(--line2);border-radius:18px;background:linear-gradient(155deg,rgba(255,255,255,.045),rgba(255,255,255,.015));box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.gl-region-head{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 2px 10px;border-bottom:1px solid var(--line2)}
+.gl-region-flag{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border-radius:13px;background:rgba(139,234,246,.08);font-size:23px}
+.gl-region-head h2{margin:0;color:var(--text);font-size:17px;font-weight:900}
+.gl-region-head small{display:block;margin-top:3px;color:var(--muted);font-size:10px}
+.gl-region-routes{display:grid;gap:8px}
+.gl-region-mode{position:relative;display:flex;align-items:center;gap:9px;width:100%;min-width:0;min-height:50px;padding:9px 12px;border:1px solid var(--line2);border-radius:999px;background:rgba(255,255,255,.025);color:var(--text);text-align:right;cursor:pointer;font:inherit;transition:border-color .16s ease,background .16s ease,box-shadow .16s ease}
+.gl-region-mode:hover,.gl-region-mode:focus-visible{border-color:rgba(139,234,246,.55);outline:none;box-shadow:0 0 0 3px rgba(139,234,246,.09)}
+.gl-region-mode.active{border-color:rgba(99,232,182,.65);background:linear-gradient(135deg,rgba(99,232,182,.15),rgba(24,201,232,.08));box-shadow:0 0 0 2px rgba(99,232,182,.08)}
+.gl-region-route-icon{display:grid;place-items:center;flex:0 0 27px;width:27px;height:27px;border-radius:50%;background:rgba(139,234,246,.1);font-size:16px}
+.gl-region-mode b{flex:1;min-width:0;color:var(--text);font-size:13px;font-weight:900}
+.gl-region-mode small{color:var(--muted);font-size:10px;white-space:nowrap}
+.gl-region-mode em{position:absolute;top:-5px;inset-inline-start:8px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--mint);color:#02161c;font:800 10px/19px var(--font);font-style:normal;text-align:center}
+@media(max-width:780px){
+  .gl-regions{grid-template-columns:1fr;gap:9px}
+  .gl-region-card{padding:12px;gap:10px}
+  .gl-region-head{min-height:42px;padding-bottom:8px}
+  .gl-region-flag{flex-basis:38px;width:38px;height:38px}
+  .gl-region-head h2{font-size:15px}
+  .gl-region-routes{grid-template-columns:1fr}
+  .gl-region-mode{min-height:46px;padding:8px 11px}
+}
+@media(prefers-reduced-motion:reduce){.gl-region-mode{transition:none}}

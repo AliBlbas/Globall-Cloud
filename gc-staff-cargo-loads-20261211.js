@@ -3,7 +3,7 @@
 
   /*
    * Staff Console — کارگۆ: باری وشکانی، ئاسمانی و دەریایی بۆ هەولێر.
-   *   Dubai: land, air · China: air, sea (priced per CBM) · USA: air
+   *   Dubai: land, air, sea · China: air, sea · USA: air (all sea loads use CBM)
    * Replaces the "barekra" workbook sheet and the per-customer WhatsApp groups:
    * receive goods at the origin with photos and the parcel's tracking number,
    * ship the load, photograph and weigh in Erbil, price per kg or CBM, deliver,
@@ -19,11 +19,15 @@
   const ENDPOINT = SUPABASE_URL + '/functions/v1/cargo-loads';
   const MAX_PHOTOS = 8;
 
-  const ROUTES = { dubai: ['land', 'air'], china: ['air', 'sea'], usa: ['air'] };
+  const ROUTES = { dubai: ['land', 'air', 'sea'], china: ['air', 'sea'], usa: ['air'] };
   const ORIGIN = { dubai: ['دوبەی', 'DUBAI'], china: ['چین', 'CHINA'], usa: ['ئەمریکا', 'USA'] };
   const MODE = { land: ['باری وشکانی', '🚛', 'LAND', 'وشکانی'], air: ['باری ئاسمانی', '✈️', 'AIR', 'ئاسمانی'], sea: ['باری دەریایی', '🚢', 'SEA', 'دەریایی'] };
   const MODES = ['land', 'air', 'sea'];
-  const CODE_PREFIX = { 'dubai/air': 'DXB-AIR', 'china/air': 'CN-AIR', 'china/sea': 'CN-SEA', 'usa/air': 'US-AIR' };
+  // RTL layout: China is the right card, then USA, then Dubai, matching the Staff Console reference.
+  const REGION_ORDER = ['china', 'usa', 'dubai'];
+  const REGION_MODES = { dubai: ['air', 'sea', 'land'], usa: ['air'], china: ['air', 'sea'] };
+  const REGION_EMOJI = { dubai: '🇦🇪', china: '🇨🇳', usa: '🇺🇸' };
+  const CODE_PREFIX = { 'dubai/air': 'DXB-AIR', 'dubai/sea': 'DXB-SEA', 'china/air': 'CN-AIR', 'china/sea': 'CN-SEA', 'usa/air': 'US-AIR' };
   const originsFor = (mode) => Object.keys(ROUTES).filter((o) => ROUTES[o].includes(mode));
   const allRoutes = () => MODES.flatMap((m) => originsFor(m).map((o) => ({ origin: o, mode: m })));
   const oName = (o) => ORIGIN[o]?.[0] || String(o || '');
@@ -32,9 +36,17 @@
   const unitName = (u) => u === 'cbm' ? 'CBM' : 'kg';
   const routeText = (r) => MODE[r.mode][1] + ' ' + MODE[r.mode][3] + ' · ' + oName(r.origin) + ' ← هەولێر';
   const routeBadge = (l) => { const r = routeOf(l); return '<span class="gl-route gl-route-' + r.mode + '">' + esc(MODE[r.mode][1] + ' ' + MODE[r.mode][3] + ' · ' + oName(r.origin)) + '</span>'; };
-  const storedMode = (() => { try { const v = localStorage.getItem('gcLoadsMode'); return MODES.includes(v) ? v : null; } catch { return null; } })();
+  const storedRoute = (() => {
+    try {
+      const mode = localStorage.getItem('gcLoadsMode');
+      const origin = localStorage.getItem('gcLoadsOrigin');
+      return MODES.includes(mode) ? { mode, origin: ROUTES[origin]?.includes(mode) ? origin : 'all' } : null;
+    } catch { return null; }
+  })();
 
-  const S = { can: {}, loads: [], load: null, items: [], summary: null, typeCache: {}, mode: storedMode || 'land', modeChosen: Boolean(storedMode), origin: 'all', rateRoute: null, filter: 'all', q: '', selected: new Set(), loadId: null };
+  const S = { can: {}, loads: [], load: null, items: [], summary: null, typeCache: {}, mode: storedRoute?.mode || 'land', modeChosen: Boolean(storedRoute), origin: storedRoute?.origin || 'all', rateRoute: null, filter: 'all', q: '', selected: new Set(), loadId: null,
+    // Set by gc-cargo-sections: the region a Cargo tab is locked to, where «back» returns, and the tab that owns this view.
+    region: null, modeByRegion: {}, back: null, backLabel: '', ctx: null };
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = (v, d = 2) => (v === null || v === undefined || v === '') ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: d });
@@ -208,13 +220,13 @@
   // After the origin: Erbil scan, delivery, accounts and the dashboard live in
   // gc-cargo-ops-20261212.js, which uses the kit this module exposes below.
   const ops = () => window.gcCargoOps;
-  function opsBar() {
-    const can = S.can;
+  function opsBar(scope) {
+    const can = S.can, erbilWork = scope !== 'origin';
     if (!ops()) return '';
     const b = [];
     b.push('<button class="btn gl-op" data-op="dashboard">📊 داشبۆرد</button>');
-    if (can.erbil) b.push('<button class="btn gl-op" data-op="erbilScan">📥 سکانی هەولێر</button>');
-    if (can.deliver || can.rates) b.push('<button class="btn gl-op" data-op="delivery">🚚 گەیاندن بە وێنە</button>');
+    if (can.erbil && erbilWork) b.push('<button class="btn gl-op" data-op="erbilScan">📥 سکانی هەولێر</button>');
+    if ((can.deliver || can.rates) && erbilWork) b.push('<button class="btn gl-op" data-op="delivery">🚚 گەیاندن بە وێنە</button>');
     if (can.money) b.push('<button class="btn gl-op" data-op="accounts">💵 حساب و قەرز</button>');
     return '<div class="gl-ops" role="group" aria-label="کارەکانی دوای گەیشتن">' + b.join('') + '</div>';
   }
@@ -230,15 +242,30 @@
     S.loadId = null; S.load = null; S.page = null;
     const list = await api('?view=loads');
     S.can = list.can || {}; S.loads = list.loads || [];
-    // First visit: start on a kind of load this person works with (China staff never see an empty land tab).
-    if (!S.modeChosen) {
+
+    // A Cargo tab (China, Dubai, USA) shows only its own region; anyone may look,
+    // the server still decides who can open or receive.
+    if (S.region && ROUTES[S.region]) {
+      S.origin = S.region;
+      if (!ROUTES[S.region].includes(S.mode)) S.mode = ROUTES[S.region][0];
+      S.modeByRegion[S.region] = S.mode;
+    } else if (!S.modeChosen) {
+      // Open the first route this staff member can receive on. The server remains
+      // the authority for every permission; the cards only organise navigation.
       const mine = S.can.origins || [];
-      S.mode = MODES.find((m) => originsFor(m).some((o) => mine.includes(o))) || 'land';
+      const first = allRoutes().find((r) => mine.includes(r.origin)) || allRoutes()[0];
+      S.origin = first.origin;
+      S.mode = first.mode;
     }
-    const mode = S.mode, origins = originsFor(mode), money = S.can.money;
-    if (S.origin !== 'all' && !origins.includes(S.origin)) S.origin = 'all';
-    const inMode = S.loads.filter((l) => routeOf(l).mode === mode);
-    const shown = inMode.filter((l) => S.origin === 'all' || routeOf(l).origin === S.origin);
+    if (!S.region && (!ROUTES[S.origin]?.includes(S.mode) || (S.can.origins?.length && !canOpen(S.origin)))) {
+      const first = allRoutes().find((r) => r.mode === S.mode && canOpen(r.origin))
+        || allRoutes().find((r) => canOpen(r.origin)) || allRoutes()[0];
+      S.origin = first.origin;
+      S.mode = first.mode;
+    }
+
+    const origin = S.origin, mode = S.mode, money = S.can.money;
+    const shown = S.loads.filter((l) => routeOf(l).origin === origin && routeOf(l).mode === mode);
     const open = shown.filter((l) => l.status === 'receiving' && receivesAt(routeOf(l).origin));
     const cbmMode = mode === 'sea';
     const rows = shown.map((l) => '<tr data-load="' + esc(l.id) + '" tabindex="0">'
@@ -248,42 +275,68 @@
       + '<td>' + (cbmMode ? cbm(l.cbm) : kg(l.weight_kg)) + '</td>'
       + (money ? '<td>' + U(usd(l.amount_usd)) + '</td><td>' + num(l.paid_lines, 0) + '/' + num(l.lines, 0) + '</td>' : '')
       + '<td>' + num(l.arrived_lines, 0) + '/' + num(l.lines, 0) + ' · ' + num(l.delivered_lines, 0) + '</td></tr>').join('');
-    const tabs = '<div class="gl-modes" role="tablist" aria-label="جۆری بار">' + MODES.map((m) => {
-      const waiting = S.loads.filter((l) => routeOf(l).mode === m && l.status === 'receiving').length;
-      return '<button type="button" role="tab" class="gl-mode' + (m === mode ? ' active' : '') + '" aria-selected="' + (m === mode) + '" data-mode="' + m + '">'
-        + '<span class="gl-mode-icon" aria-hidden="true">' + MODE[m][1] + '</span><span class="gl-mode-text"><b>' + MODE[m][0] + '</b><small>' + esc(originsFor(m).map(oName).join(' · ')) + ' ← هەولێر</small></span>'
-        + (waiting ? '<em title="بار لە وەرگرتندا">' + waiting + '</em>' : '') + '</button>';
+
+    const regions = '<div class="gl-regions' + (S.region ? ' gl-regions-one' : '') + '" aria-label="بەشەکانی بار">' + REGION_ORDER.filter((region) => !S.region || region === S.region).map((region) => {
+      const regionLoads = S.loads.filter((l) => routeOf(l).origin === region);
+      const routes = REGION_MODES[region] || [];
+      const routeButtons = routes.map((routeMode) => {
+        const routeLoads = regionLoads.filter((l) => routeOf(l).mode === routeMode);
+        const waiting = routeLoads.filter((l) => l.status === 'receiving').length;
+        const active = region === origin && routeMode === mode;
+        return '<button type="button" class="gl-region-mode gl-route-' + routeMode + (active ? ' active' : '') + '" data-route-origin="' + region + '" data-route-mode="' + routeMode + '" aria-pressed="' + active + '">'
+          + '<span class="gl-region-route-icon" aria-hidden="true">' + MODE[routeMode][1] + '</span>'
+          + '<b>' + esc(MODE[routeMode][3]) + '</b><small>' + num(routeLoads.length, 0) + ' بار</small>'
+          + (waiting ? '<em title="بار لە وەرگرتندا">' + num(waiting, 0) + '</em>' : '')
+          + '</button>';
+      }).join('');
+      return '<section class="gl-region-card" aria-label="بەشی ' + esc(oName(region)) + '">'
+        + '<header class="gl-region-head"><span class="gl-region-flag" aria-hidden="true">' + REGION_EMOJI[region] + '</span>'
+        + '<div><h2>' + esc(oName(region)) + '</h2><small>' + num(regionLoads.length, 0) + ' بار · ' + num(routes.length, 0) + ' شێوازی گواستنەوە</small></div></header>'
+        + '<div class="gl-region-routes">' + routeButtons + '</div></section>';
     }).join('') + '</div>';
-    const chips = origins.length > 1 ? '<div class="gl-origins" role="group" aria-label="شوێنی وەرگرتن">' + [['all', 'هەموو شوێنەکان'], ...origins.map((o) => [o, oName(o)])]
-      .map(([k, label]) => '<button type="button" class="btn' + (S.origin === k ? ' primary' : '') + '" data-origin="' + k + '" aria-pressed="' + (S.origin === k) + '">' + esc(label) + '</button>').join('') + '</div>' : '';
+
     const about = {
-      land: 'دوبەی ← هەولێر بە ڕێگای وشکانی. وەرگرتن و وێنە لە دوبەی، وێنە و کێش لە هەولێر، نرخی کیلۆ و گەیاندن.',
-      air: 'دوبەی، چین و ئەمریکا ← هەولێر بە فڕۆکە. هەر شوێنێک بار و ژمارەی بارەکانی خۆی هەیە؛ نرخ بە کیلۆ.',
-      sea: 'چین ← هەولێر بە کەشتی. نرخ بە CBM (مەتری سێجا)؛ کێش و قەبارە لە هەولێر تۆمار دەکرێن.',
-    }[mode];
-    view().innerHTML = '<div class="gl">' + tabs
-      + '<div class="section-head"><div><div class="eyebrow">LOADS · ' + MODE[mode][2] + ' → ERBIL</div><h1>' + MODE[mode][1] + ' ' + MODE[mode][0] + '</h1>'
-      + '<p>' + esc(about) + ' کڕیار هەموو هەنگاوێک لە پۆرتاڵەکەی دەبینێت.</p></div>'
-      + '<div class="actions">' + (origins.some(canOpen) ? '<button class="btn primary" data-new-load>+ بارێکی نوێ</button>' : '')
+      dubai: {
+        land: 'دوبەی ← هەولێر بە ڕێگای وشکانی. نرخ بە کیلۆ ژمێردرێت.',
+        air: 'دوبەی ← هەولێر بە فڕۆکە. نرخ بە کیلۆ ژمێردرێت.',
+        sea: 'دوبەی ← هەولێر بە کەشتی. نرخ بە CBM (مەتری سێجا) ژمێردرێت.',
+      },
+      usa: { air: 'ئەمریکا ← هەولێر بە فڕۆکە. نرخ بە کیلۆ ژمێردرێت.' },
+      china: {
+        air: 'چین ← هەولێر بە فڕۆکە. نرخ بە کیلۆ ژمێردرێت.',
+        sea: 'چین ← هەولێر بە کەشتی. نرخ بە CBM (مەتری سێجا) ژمێردرێت.',
+      },
+    }[origin]?.[mode] || '';
+
+    view().innerHTML = '<div class="gl">' + regions
+      + '<div class="section-head"><div><div class="eyebrow">LOADS · ' + esc(ORIGIN[origin][1]) + ' · ' + MODE[mode][2] + ' → ERBIL</div><h1>' + esc(oName(origin)) + ' · ' + MODE[mode][1] + ' ' + MODE[mode][0] + '</h1>'
+      + '<p>' + esc(about) + ' هەموو هەنگاوەکان لەلایەن سیستەمەوە تۆمار و پارێزراون.</p></div>'
+      + '<div class="actions">' + (canOpen(origin) ? '<button class="btn primary" data-new-load>+ بارێکی نوێ</button>' : '')
       + (money ? '<button class="btn" data-rates>نرخەکان</button>' : '') + '<button class="btn" data-reload aria-label="نوێکردنەوە">↻</button></div></div>'
-      + opsBar()
-      + chips
+      + opsBar(S.region ? 'origin' : '')
       + (open.length ? '<div class="gl-open">' + open.map((l) => '<button class="gl-open-btn" data-receive="' + esc(l.id) + '"><span>وەرگرتنی کاڵا لە ' + esc(oName(routeOf(l).origin)) + '</span><b>بار ' + ltr(l.load_code) + '</b><small>' + num(l.customers, 0) + ' کڕیار · ' + num(l.boxes, 0) + ' کارتۆن</small></button>').join('') + '</div>' : '')
       + (shown.length ? '<div class="table-wrap"><table class="table gl-table"><thead><tr><th>بار</th><th>لە</th><th>دۆخ</th><th>کرایەوە</th><th>گەیشت</th><th>کڕیار</th><th>ڕیز</th><th>کارتۆن</th><th>' + (cbmMode ? 'قەبارە' : 'کێش') + '</th>'
         + (money ? '<th>کۆی $</th><th>پارەدراو</th>' : '') + '<th>گەیشتوو · گەیەندراو</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
-        : '<div class="empty"><strong>هێشتا هیچ بارێکی ' + esc(MODE[mode][3]) + ' نییە</strong><div style="margin-top:6px">' + (origins.some(canOpen) ? 'بە «بارێکی نوێ» یەکەم بار بکەرەوە، پاشان کاڵای کڕیاران وەربگرە.' : 'کاتێک کارمەندی ' + esc(origins.map(oName).join(' یان ')) + ' بارێک دەکاتەوە لێرە دەردەکەوێت.') + '</div></div>')
+        : '<div class="empty"><strong>هێشتا هیچ باری ' + esc(oName(origin)) + ' · ' + esc(MODE[mode][3]) + ' نییە</strong><div style="margin-top:6px">' + (canOpen(origin) ? 'بە «بارێکی نوێ» یەکەم بار بکەرەوە، پاشان کاڵای کڕیاران وەربگرە.' : 'ئەم بەشە بۆ بینینە؛ مۆڵەتی کردنەوە و وەرگرتنی بار بۆ ڕۆڵەکەت نییە.') + '</div></div>')
       + '</div>';
+
     const root = view();
     root.querySelector('[data-reload]')?.addEventListener('click', () => renderList().catch(fail));
     root.querySelector('[data-new-load]')?.addEventListener('click', () => newLoad());
     root.querySelector('[data-rates]')?.addEventListener('click', () => ratesModal().catch((e) => toast(kuError(e.message), 'bad')));
     bindOps(root);
-    root.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
-      S.mode = b.dataset.mode; S.modeChosen = true; S.origin = 'all';
-      try { localStorage.setItem('gcLoadsMode', S.mode); } catch { /* private mode */ }
+    root.querySelectorAll('[data-route-origin][data-route-mode]').forEach((button) => button.addEventListener('click', () => {
+      const nextOrigin = button.dataset.routeOrigin;
+      const nextMode = button.dataset.routeMode;
+      if (!ROUTES[nextOrigin]?.includes(nextMode)) return;
+      S.origin = nextOrigin; S.mode = nextMode; S.modeChosen = true;
+      if (S.region) S.modeByRegion[S.region] = nextMode;
+      try {
+        localStorage.setItem('gcLoadsMode', S.mode);
+        localStorage.setItem('gcLoadsOrigin', S.origin);
+      } catch { /* private mode */ }
       renderList().catch(fail);
     }));
-    root.querySelectorAll('[data-origin]').forEach((b) => b.addEventListener('click', () => { S.origin = b.dataset.origin; renderList().catch(fail); }));
     root.querySelectorAll('[data-receive]').forEach((b) => b.addEventListener('click', () => receiveModal(S.loads.find((l) => l.id === b.dataset.receive)).catch((e) => toast(kuError(e.message), 'bad'))));
     root.querySelectorAll('tr[data-load]').forEach((tr) => {
       const go = () => openLoad(tr.dataset.load).catch(fail);
@@ -303,7 +356,8 @@
   }
 
   function newLoad() {
-    const routes = allRoutes().filter((r) => canOpen(r.origin));
+    const mine = allRoutes().filter((r) => canOpen(r.origin));
+    const routes = S.region && mine.some((r) => r.origin === S.region) ? mine.filter((r) => r.origin === S.region) : mine;
     if (!routes.length) return;
     const first = routes.find((r) => r.mode === S.mode && (S.origin === 'all' || r.origin === S.origin)) || routes.find((r) => r.mode === S.mode) || routes[0];
     const key = (r) => r.origin + '/' + r.mode;
@@ -330,8 +384,11 @@
       try {
         const r = await post('create_load', { origin, mode, load_code: code.value.trim(), notes: m.querySelector('#glNewNotes').value.trim() });
         closeModal(); toast('باری ' + r.load.load_code + ' کرایەوە');
-        S.mode = mode; S.modeChosen = true;
-        try { localStorage.setItem('gcLoadsMode', mode); } catch { /* private mode */ }
+        S.mode = mode; S.origin = origin; S.modeChosen = true;
+        try {
+          localStorage.setItem('gcLoadsMode', mode);
+          localStorage.setItem('gcLoadsOrigin', origin);
+        } catch { /* private mode */ }
         await openLoad(r.load.id);
       } catch (err) { btn.disabled = false; toast(kuError(err.message), 'bad'); }
     });
@@ -370,7 +427,7 @@
     const carrier = L.carrier_name || 'DARGUL';
     const acts = [];
     if (st === 'receiving' && here) acts.push('<button class="btn primary" data-receive>+ وەرگرتنی کاڵا</button>');
-    if (st === 'receiving' && (here || can.rates)) acts.push('<button class="btn" data-status="shipped">ناردن بۆ هەولێر</button>');
+    if (st === 'receiving' && (here || can.rates)) acts.push('<button class="btn" data-status="shipped">داخستن و ناردن بۆ هەولێر</button>');
     if (st === 'shipped' && (here || can.rates)) acts.push('<button class="btn ghost" data-status="receiving">گەڕانەوە بۆ وەرگرتن</button>');
     if (st === 'shipped' && (can.erbil || here || can.rates)) acts.push('<button class="btn" data-status="arrived">گەیشتە هەولێر</button>');
     if (st === 'arrived' && can.rates) acts.push('<button class="btn" data-status="closed">داخستنی بار</button>');
@@ -390,7 +447,7 @@
     const types = (S.summary?.types || []).map((x) => '<tr><td><b>' + esc(x.item_type) + '</b></td><td>' + num(x.lines, 0) + '</td><td>' + num(x.boxes, 0) + '</td><td>' + measure(x) + (x.unweighed ? ' <span class="pill warn">' + x.unweighed + ' بێ ' + (byCbm ? 'CBM' : 'کێش') + '</span>' : '') + '</td>'
       + (money ? '<td>' + U(usd(x.amount_usd)) + '</td><td>' + (x.carrier_usd_per_kg == null ? '<span class="pill red">نییە</span>' : U(num(x.carrier_usd_per_kg) + '$')) + '</td><td>' + U(usd(x.carrier_cost_usd)) + '</td><td><b>' + U(usd(x.profit_usd)) + '</b></td>' : '') + '</tr>').join('');
     view().innerHTML = '<div class="gl">'
-      + '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ ' + esc(MODE[R.mode][0]) + '</button>'
+      + '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ ' + esc(S.back ? S.backLabel || 'گەڕانەوە' : MODE[R.mode][0]) + '</button>'
       + '<h1>بار ' + ltr(L.load_code) + ' ' + statusPill(st, R.origin) + ' ' + routeBadge(L) + '</h1>'
       + '<p>کرایەوە ' + day(L.opened_at) + (L.shipped_at ? ' · نێردرا ' + day(L.shipped_at) : '') + (L.arrived_at ? ' · گەیشت ' + day(L.arrived_at) : '') + (L.closed_at ? ' · داخرا ' + day(L.closed_at) : '')
       + ' · ' + esc(carrier) + ' · نرخ بە ' + u + (money ? ' · ' + U('1$ = ' + num(L.fx_iqd_per_usd, 0) + ' IQD') : '') + (L.notes ? ' · ' + esc(L.notes) : '') + '</p></div>'
@@ -402,7 +459,7 @@
       + '<div data-lines></div></div>';
     drawLines();
     const root = view();
-    root.querySelector('[data-back]').addEventListener('click', () => { S.q = ''; S.filter = 'all'; renderList().catch(fail); });
+    root.querySelector('[data-back]').addEventListener('click', () => { S.q = ''; S.filter = 'all'; goBack().catch(fail); });
     root.querySelector('[data-receive]')?.addEventListener('click', () => receiveModal(S.load).catch((e) => toast(kuError(e.message), 'bad')));
     root.querySelector('[data-settings]')?.addEventListener('click', () => loadSettings().catch((e) => toast(kuError(e.message), 'bad')));
     root.querySelector('[data-export]').addEventListener('click', exportLoad);
@@ -466,10 +523,10 @@
   }
 
   async function setStatus(status, btn) {
-    const ask = { shipped: 'بارەکە بنێردرێت بۆ هەولێر؟ دوای ئەمە کاڵای نوێ وەرناگیرێت.', closed: 'بارەکە دابخرێت؟ دوای داخستن کێش و نرخ ناگۆڕدرێن.', receiving: 'بارەکە بگەڕێتەوە بۆ وەرگرتن؟', arrived: 'بارەکە وەک گەیشتوو بە هەولێر تۆمار بکرێت؟' }[status];
+    const ask = { shipped: 'وەرگرتنی بارەکە دابخرێت و بنێردرێت بۆ هەولێر؟ دوای ئەمە کاڵای نوێ وەرناگیرێت و بارەکە دەچێتە مانیفێست.', closed: 'بارەکە دابخرێت؟ دوای داخستن کێش و نرخ ناگۆڕدرێن.', receiving: 'بارەکە بگەڕێتەوە بۆ وەرگرتن؟', arrived: 'بارەکە وەک گەیشتوو بە هەولێر تۆمار بکرێت؟' }[status];
     if (ask && !confirm(ask)) return;
     btn.disabled = true;
-    try { await post('set_load_status', { id: S.load.id, status }); toast('دۆخی بار گۆڕدرا'); await openLoad(S.load.id); } catch (err) { btn.disabled = false; toast(kuError(err.message), 'bad'); }
+    try { await post('set_load_status', { id: S.load.id, status }); toast(status === 'shipped' ? 'بار نێردرا بۆ هەولێر و چووە مانیفێست' : 'دۆخی بار گۆڕدرا'); await openLoad(S.load.id); } catch (err) { btn.disabled = false; toast(kuError(err.message), 'bad'); }
   }
 
   // ---------- receipt at the origin (Dubai, China, USA) ----------
@@ -873,9 +930,9 @@
   }
 
   // ---------- prices ----------
-  // Each route (Dubai land, Dubai air, China air, China sea, USA air) has its own price list.
+  // Each route (Dubai land/air/sea, China air/sea, USA air) has its own price list.
   async function ratesModal(route) {
-    const first = route || S.rateRoute || { origin: originsFor(S.mode)[0], mode: S.mode };
+    const first = route || S.rateRoute || { origin: ROUTES[S.origin]?.includes(S.mode) ? S.origin : originsFor(S.mode)[0], mode: S.mode };
     S.rateRoute = first;
     const r = await api('?view=rates&origin=' + first.origin + '&mode=' + first.mode);
     const can = r.can || S.can, edit = can.rates;
@@ -990,11 +1047,32 @@
     if (S.loadId) return openLoad(S.loadId);
     return renderList();
   }
-  window.gcStaffLoadsRender = () => render().catch((e) => { fail(e); });
+  window.gcStaffLoadsRender = () => { S.region = null; S.back = null; S.ctx = 'loads'; return render().catch((e) => { fail(e); }); };
+  // Where «back» goes from a load or an Erbil page: the section that opened it, else the loads list.
+  const goBack = () => (S.back ? Promise.resolve(S.back()) : renderList());
+  // One Cargo tab per region (China, Dubai, USA). A refresh keeps an open load or page of the same tab.
+  async function renderRegion(origin, { force = false, tab = null } = {}) {
+    if (!ROUTES[origin]) throw new Error('Unknown region');
+    const keep = force && S.ctx === tab && S.region === origin && !S.back && (S.page || S.loadId);
+    if (S.region !== origin) { S.q = ''; S.filter = 'all'; }
+    S.region = origin; S.back = null; S.backLabel = ''; S.ctx = tab;
+    const stored = (() => { try { return localStorage.getItem('gcLoadsOrigin') === origin ? localStorage.getItem('gcLoadsMode') : null; } catch { return null; } })();
+    const mode = [S.modeByRegion[origin], stored].find((m) => ROUTES[origin].includes(m));
+    S.mode = mode || ROUTES[origin][0]; S.origin = origin;
+    if (keep) return render();
+    return renderList();
+  }
+  // Open a load from another section (all loads, Erbil, a warehouse, the manifest); «back» returns there.
+  function openLoadFrom(id, back, label) {
+    S.back = typeof back === 'function' ? back : null; S.backLabel = label || '';
+    S.q = ''; S.filter = 'all';
+    return openLoad(id);
+  }
   // Shared with gc-cargo-ops-20261212.js (Erbil scan, delivery, accounts, dashboard).
   window.gcCargoKit = Object.freeze({
     api, post, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, day, today, kg, cbm, waHtml, waLink, shareFiles, copy,
     photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, payPill, PAY, state: S, view, fail,
-    openLoad: (id) => openLoad(id), openItem: (id) => itemModal(id), backToLoads: () => renderList(),
+    openLoad: (id) => openLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
+    renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,
   });
 })();

@@ -68,6 +68,7 @@ const required = [
   'gc-cargo-ops-20261212.js', 'gc-cargo-ops-20261212.css',
   'supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql', 'supabase/migrations/20261212122959_cargo_customer_balances.sql',
   'supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql',
+  'supabase/migrations/20261212164622_enable_dubai_sea_cargo_route.sql',
   'supabase/functions/cargo-loads/index.ts', 'supabase/migrations/20261211053633_cargo_loads_v1.sql',
   'supabase/functions/super-admin-control/index.ts', 'supabase/functions/super-admin-control/deno.json',
   'supabase/functions/customer-requests/index.ts', 'supabase/functions/customer-requests/deno.json',
@@ -158,6 +159,8 @@ const superAdminControl = read('supabase/functions/super-admin-control/index.ts'
 const customerRequests = read('supabase/functions/customer-requests/index.ts')
 const quoteGuard = read('supabase/migrations/20261211114230_quote_request_guard_allows_service_role.sql')
 const invoiceModule = read('gc-staff-invoice-system-20261116.js')
+const cargoLoadsModule = read('gc-staff-cargo-loads-20261211.js')
+const cargoLoadsStyles = read('gc-staff-cargo-loads-20261211.css')
 // PNG width/height straight from the IHDR chunk.
 const pngSize = (file) => { const b = readFileSync(join(ROOT, file)); return b.toString('ascii', 1, 4) === 'PNG' ? [b.readUInt32BE(16), b.readUInt32BE(20)] : [0, 0]; };
 const manifestIcons = (file) => JSON.parse(read(file)).icons || [];
@@ -179,14 +182,71 @@ const surfaceChecks = [
   ['customer root is the Customer Portal app (sign-in, guest tracking and workspace)', index.includes('id="authView"') && index.includes('id="loginForm"') && index.includes('id="trackForm"') && index.includes('id="appView"') && index.includes('<script src="/app/portal.js?v=')],
   ['customer finance unavailable state is explicit rather than a false zero balance', portal.includes("state.accountBlocked = true") && portal.includes("byId('finPaid').textContent = '—'") && portal.includes('زانیاریی دارایی بەردەست نییە')],
   ['customer receipt evidence is owner-scoped and shows cartons, time and photos', portal.includes("callFn('customer-self'") && portal.includes('receipt.cartons') && portal.includes('receipt.carton_count') && portal.includes('photo_taken_at')],
+  ['customer sees every received goods line in بارەکانم and on the home page, each with where it is now', index.includes('id="whereStrip"') && portal.includes('const entries = () =>') && /cargoLines\(\)\.map\([\s\S]{0,120}cargoWhere\(line\)/.test(portal) && portal.includes("entry.kind === 'cargo' ? cargoCard(entry.line)") && portal.includes("entry.kind === 'cargo' ? cargoMini(entry.line)") && /const renderKpis[\s\S]{0,500}const all = entries\(\)/.test(portal) && portal.includes('if (d.cargoOpen) return openCargo(d.cargoOpen);') && /const openCargo[\s\S]{0,700}ئێستا لە کوێیە؟[\s\S]{0,200}cargoLineHtml\(line\)/.test(portal) && /AT_ORIGIN\.includes\(status\)\) return 'dubai'/.test(portal)],
   ['customer sees own goods per load (Dubai/Erbil photos, kg, $ and IQD) and cargo alerts open that view', index.includes('data-view="cargo"') && index.includes('data-nav="cargo"') && portal.includes("cargo: ['") && portal.includes('const renderCargo') && portal.includes('data().cargo_lines') && /cargoPhotos[\s\S]{0,200}safeUrl/.test(portal)],
   ['Loads tab is wired into the Staff Console with its own module and stylesheet', staff.includes('/gc-staff-cargo-loads-20261211.js?v=') && staff.includes('/gc-staff-cargo-loads-20261211.css?v=') && staffController.includes("tab==='loads'") && /\[functions\.cargo-loads\][\s\S]*?verify_jwt\s*=\s*true/.test(config)],
+  ['Staff Console has a Cargo and a Warehouse tab for China, Dubai, USA and Erbil, plus one Manifest tab', (() => {
+    const groups = read('gc-staff-navigation-groups-20261019.js'), sections = read('gc-cargo-sections-20261213.js')
+    const tabs = ['loads-china', 'loads-dubai', 'loads-usa', 'loads-erbil', 'wh-china', 'wh-dubai', 'wh-usa', 'wh-erbil', 'manifest']
+    return staffController.includes("const PLACE_TABS = { china:'چین', dubai:'دوبەی', usa:'ئەمریکا', erbil:'هەولێر' };")
+      && staffController.includes("...placeTabs('loads-', 'کارگۆی ')") && staffController.includes("...placeTabs('wh-', 'کۆگای ')") && staffController.includes("['manifest','مانیفێست','']")
+      && !/\['loads','کارگۆ',''\]|\['warehouses','کۆگاكان',''\]/.test(staffController)
+      && tabs.every((t) => groups.includes("'" + t + "'") && sections.includes("'" + t + "'")) && !groups.includes("'land-manifests'")
+      && staffController.includes('else if (CARGO_SECTION_TABS.has(tab)) await renderCargoSection(tab, force);')
+      && staff.indexOf('/gc-cargo-sections-20261213.js?v=') > staff.indexOf('/gc-cargo-ops-20261212.js?v=') && staff.includes('/gc-cargo-sections-20261213.css?v=')
+  })()],
+  ['the Manifest lists shipped loads per origin; a warehouse lists only goods not shipped yet; Erbil only goods not delivered', (() => {
+    const sections = read('gc-cargo-sections-20261213.js')
+    return sections.includes("const SHIPPED = ['shipped', 'arrived', 'closed'];") && sections.includes("const ORIGINS = ['china', 'dubai', 'usa'];")
+      && sections.includes(".filter((l) => SHIPPED.includes(l.status))") && sections.includes("seg('mo', ORIGINS.map(")
+      && sections.includes("l.status === 'receiving' && kit.routeOf(l).origin === place")
+      && sections.includes("(i.erbil_arrived_at || Number(i.cartons_in_erbil) > 0) && !i.delivered_at")
+      && sections.includes("print('<div class=\"gco-inv gcs-manifest-print\"") && read('gc-cargo-ops-20261212.js').includes('function printSheet(html')
+  })()],
+  ['the Loads tab lists every cargo load of every route (land included) and keeps the old shipment list one tap away', (() => {
+    const sections = read('gc-cargo-sections-20261213.js')
+    const body = sections.slice(sections.indexOf('async function allLoads()'), sections.indexOf('function bindSwitch('))
+    return body.includes('await fetchLoads()') && !/routeOf\(l\)\.mode ===/.test(body) && body.includes('legacy.shipments')
+      && sections.includes("r = await kit.api('?view=loads');") && staffController.includes('shipments: renderShipments, warehouses: renderWarehouses')
+  })()],
+  ['old Cargo/Warehouse links and the Dubai receipt alerts open the matching place tab', staffController.includes('function resolveTab(tab)') && staffController.includes('tab = resolveTab(tab);')
+    && staffController.includes("openWarehouseReceipts('dubai')") && read('gc-staff-mobile-dock-20261016.js').includes("['@home-warehouse', 'کۆگا', 'warehouse']")
+    && staffController.includes(`data-home-wh="1"`) && read('gc-staff-land-manifest-20261018.js').includes('window.gcLandManifestOpen=open;')],
+  ['a Cargo tab is locked to its region and «back» returns to the section that opened a load', (() => {
+    const cargo = read('gc-staff-cargo-loads-20261211.js')
+    return cargo.includes('async function renderRegion(origin, { force = false, tab = null } = {})') && cargo.includes('REGION_ORDER.filter((region) => !S.region || region === S.region)')
+      && cargo.includes('function openLoadFrom(id, back, label)') && cargo.includes("backToLoads: () => goBack(),") && cargo.includes("goBack().catch(fail)")
+  })()],
+  ['Staff cargo loads show China, USA and Dubai route cards, including Dubai sea billed by CBM', cargoLoadsModule.includes("const REGION_ORDER = ['china', 'usa', 'dubai']") && cargoLoadsModule.includes("'dubai/sea': 'DXB-SEA'") && cargoLoadsModule.includes("sea: 'دوبەی ← هەولێر بە کەشتی") && cargoLoadsModule.includes('data-route-origin=') && cargoLoadsStyles.includes('.gl-regions{')],
   ['Erbil scan, delivery, accounts and dashboard load after the Loads module in the Staff Console', (() => {
     const loads = staff.indexOf('/gc-staff-cargo-loads-20261211.js?v='), opsJs = staff.indexOf('/gc-cargo-ops-20261212.js?v=')
     const opsSrc = read('gc-cargo-ops-20261212.js'), loadsSrc = read('gc-staff-cargo-loads-20261211.js')
     return loads > 0 && opsJs > loads && staff.includes('/gc-cargo-ops-20261212.css?v=') && loadsSrc.includes('window.gcCargoKit = Object.freeze(')
       && opsSrc.includes('window.gcCargoOps = Object.freeze(') && ['erbil_scan', 'record_payment', 'void_payment', "?view=delivery&", '?view=debts', '?view=dashboard', '?view=account&'].every((x) => opsSrc.includes(x))
       && opsSrc.includes("fd.append('action', 'deliver')") && opsSrc.includes('codeOnly: true')
+  })()],
+  ['Erbil carton scans are queued in order, retried after a failed upload and never dropped while the server answers', (() => {
+    const ops = read('gc-cargo-ops-20261212.js')
+    return ops.includes('const queue = [];') && ops.includes('while (queue.length) {') && ops.includes("try { await sendOne(queue[0]); }")
+      && ops.includes('const retry = !e?.status || e.status >= 500 || e.status === 429 || e.status === 401;') && ops.includes('data-retry')
+      && !/if \(!code \|\| busy\) return/.test(ops) && ops.includes("missingHtml(c, 12)")
+  })()],
+  ['barcode scanners work with the Kurdish or Arabic keyboard layout and without an Enter key', (() => {
+    const ops = read('gc-cargo-ops-20261212.js')
+    return ops.includes('function scannerInput(input, submit)') && ops.includes("let m = /^Key([A-Z])$/.exec(c);") && ops.includes('(?:Digit|Numpad)(\\d)')
+      && ops.includes('const STICKER_CODE = /^(?:GC-[1-9]\\d{1,5}|GCN)-[0-9A-F]{8,12}-C\\d{3}$/;') && (ops.match(/scannerInput\(input, /g) || []).length >= 2
+  })()],
+  ['the live camera keeps reading cartons, sends each code once and stops the camera when closed', (() => {
+    const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), css = read('gc-staff-cargo-loads-20261211.css')
+    return lr.includes('async function live({ onCode, onClose') && lr.includes('api.live = live;') && lr.includes('if (sent.has(code)) {')
+      && lr.includes("stream.getTracks().forEach((t) => t.stop())") && lr.includes("doc.addEventListener('visibilitychange', onVisible)")
+      && lr.includes("facingMode: { ideal: 'environment' }") && ops.includes("onCode: (code) => enqueue(code, 'camera')") && ops.includes('function liveOnce(title)')
+      && ops.includes('cam?.stop()') && css.includes('.gc-lr-live{') && /Permissions-Policy: camera=\(self\)/.test(read('_headers'))
+  })()],
+  ['each Erbil scan is answered in one round of database reads', (() => {
+    const fn = read('supabase/functions/cargo-loads/index.ts')
+    return fn.includes("parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),")
+      && fn.includes("const [items, parcels] = await Promise.all([loadItemBoxes(admin, loadId), parcelsWhere(admin, 'load_id', loadId)])")
   })()],
   ['payments, debts and carton scans live in server-only tables and functions', (() => {
     const mig = read('supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql'), view = read('supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql')
@@ -211,11 +271,11 @@ const surfaceChecks = [
   ['Staff V5 handoff verifies only the signed-in user through staff-auth-verify, not account-admin directory listing', read('staff-os-v5-20261017.js').includes("const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;") && staffIdentitySource.includes('fetch(STAFF_VERIFY_URL') && !staffIdentitySource.includes("account('staff')") && read('tests/e2e/staff-browser-boot.mjs').includes('mocked Staff session handoff')],
   ['Staff login clears stale mobile overlays while preserving the five mobile dock controls', read('staff-os-v5-20261017.js').includes('function clearStaffLoginOverlays()') && read('staff-os-v5-20261017.js').includes('gcStaffMobileBackdrop') && read('staff-os-v5-20261017.js').includes('mobileDock.hidden = true') && !read('staff-os-v5-20261017.js').includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") && read('staff-os-v5-20261017.js').includes("document.body?.classList.remove('gc-staff-login-active')") && read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active') && read('gc-staff-login-keyboard-20261127.css').includes('body.gc-staff-login-active > :not(#app)') && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff floating UI runtimes are absent until a verified staff shell is rendered', [
-    '/gc-staff-navigation-groups-20261019.js?v=2',
+    '/gc-staff-navigation-groups-20261019.js?v=3',
     '/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-3',
     '/gc-staff-traffic-intelligence.js?v=20261101-1',
     '/gc-staff-customer-bridge-20261019.js?v=3',
-    '/gc-staff-land-manifest-20261018.js?v=5',
+    '/gc-staff-land-manifest-20261018.js?v=6',
     '/staff-ai-workspace-20260915.js?v=20260915-1',
     '/staff-console-hardening-20260916.js?v=20260916-1',
     '/gc-staff-final-20260922.js?v=1',
@@ -228,8 +288,9 @@ const surfaceChecks = [
     '/gc-staff-tracking-intake.js?v=20261127-3',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
+  ['Staff warehouse view shows four locations and Erbil inbound routes', staff.includes('gc-staff-admin-warehouse-finance-20260929.css?v=2') && read('staff-os-v5-20261017.js').includes('data-wh-location="China"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Dubai"') && read('staff-os-v5-20261017.js').includes('data-wh-location="USA"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Erbil"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="china"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="usa"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="dubai"') && read('gc-staff-admin-warehouse-finance-20260929.css').includes('.gc-live-wh-location-grid')],
   ['Staff Finance includes branch cash balances and a protected ledger entry form', staff.includes('gc-staff-branch-cash-20261211.js?v=2') && branchCashModule.includes('finance-control') && branchCashModule.includes('ledger_cash_entries') && branchCashModule.includes('fx_rate_to_usd')],
-  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261205-tab-watchdog-2" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261211-cargo-routes-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
+  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261213-regions-1" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261213-regions-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
   ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('/vendor/supabase-2.120.0.js') === false && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
   ['old tracking URLs open the portal tracking tab with their query string', middleware.includes("'/track'") && middleware.includes("'/tracking'") && middleware.includes("destination.hash = 'track'") && middleware.includes('destination.search = url.search') && !/^\/track/m.test(routes)],
