@@ -44,6 +44,21 @@
 .gco-log{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:230px;overflow:auto}
 .gco-log li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,.03);font-size:12px}
 .gco-log li span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gco-log li.bad{background:rgba(255,113,128,.09);color:#ffd5da}
+/* scan queue: still sending, failed (send again), refused codes */
+.gco-queue{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-radius:12px;border:1px dashed var(--line2);font-size:12px}
+.gco-refused{flex-basis:100%;font-size:12px}
+.gco-refused summary{cursor:pointer;color:#ffd5da;font-weight:800}
+.gco-refused div{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;padding:3px 0}
+/* per-customer progress during a scan session: "GC-244 · 37 / 150" */
+.gco-custs h4{margin:4px 0 6px;font-size:12px}
+.gco-custs [data-cust-list]{display:grid;gap:6px;max-height:300px;overflow:auto}
+.gco-cust-row{padding:8px 10px;border-radius:12px;border:1px solid var(--line2);background:rgba(255,255,255,.025)}
+.gco-cust-row.done{border-color:rgba(99,232,182,.45)}
+.gco-cust-head{display:flex;gap:8px;align-items:baseline;justify-content:space-between;font-size:13px}
+.gco-cust-head span{min-width:0;overflow-wrap:anywhere}
+.gco-cust-head b{flex:none;font-size:15px}
+.gc-lr-live-status .gco-who{color:#e6fafc}
 @keyframes gco-pop{from{transform:scale(.98);opacity:.4}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.gco-result{animation:none}.gco-bar i{transition:none}}
 

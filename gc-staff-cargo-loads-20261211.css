@@ -161,6 +161,26 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
 .gc-lr-msg{margin:0;min-height:1.6em;text-align:center;font-weight:700}
 .gc-lr-cancel{min-width:160px}
 @media (prefers-reduced-motion:reduce){.gc-lr-bar i{transition:none}}
+/* Live camera (gcLabelReader.live): full screen, the camera stays open between cartons. */
+.gc-lr-live{position:fixed;inset:0;z-index:2147483001;display:flex;flex-direction:column;background:#010a13;color:#e6fafc}
+.gc-lr-live-top{display:flex;align-items:center;gap:10px;padding:max(10px,env(safe-area-inset-top)) 12px 10px;background:rgba(5,19,34,.96);border-bottom:1px solid rgba(126,195,232,.18)}
+.gc-lr-live-title{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gc-lr-live-count{font-weight:900;color:#8beaf6;font-variant-numeric:tabular-nums}
+.gc-lr-torch[aria-pressed="true"]{background:#ffd75e;color:#1a1300}
+.gc-lr-live-view{position:relative;flex:1;min-height:0;overflow:hidden}
+.gc-lr-live-view video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.gc-lr-live-frame{position:absolute;left:8%;right:8%;top:19%;bottom:19%;border:3px solid rgba(139,234,246,.85);border-radius:18px;box-shadow:0 0 0 100vmax rgba(1,10,19,.38);pointer-events:none}
+.gc-lr-live-frame.hit{animation:gcLrHit .45s ease}
+.gc-lr-live-frame.again{animation:gcLrAgain .45s ease}
+@keyframes gcLrHit{0%{border-color:#63e8b6;box-shadow:0 0 0 100vmax rgba(99,232,182,.35)}100%{border-color:rgba(139,234,246,.85);box-shadow:0 0 0 100vmax rgba(1,10,19,.38)}}
+@keyframes gcLrAgain{0%{border-color:#ffd75e}100%{border-color:rgba(139,234,246,.85)}}
+.gc-lr-live-hint{position:absolute;left:12px;right:12px;bottom:12px;margin:0;padding:8px 12px;border-radius:12px;background:rgba(1,10,19,.72);text-align:center;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.gc-lr-live-status{min-height:86px;max-height:38vh;overflow:auto;padding:12px 14px max(12px,env(safe-area-inset-bottom));background:rgba(5,19,34,.98);border-top:3px solid rgba(126,195,232,.25);font-size:14px}
+.gc-lr-live-status.ok{border-top-color:#63e8b6}
+.gc-lr-live-status.warn{border-top-color:#ffd75e}
+.gc-lr-live-status.bad{border-top-color:#ff6b7a}
+.gc-lr-live-status p{margin:4px 0 0}
+@media (prefers-reduced-motion:reduce){.gc-lr-live-frame.hit,.gc-lr-live-frame.again{animation:none}}
 
 /* carton stickers */
 .gl-sticker-opt{align-items:flex-start;padding:10px 12px;border-radius:13px;border:1px dashed rgba(99,232,182,.4);background:rgba(99,232,182,.04);color:var(--text,#e8f3f8);font-size:13px;font-weight:800}
