@@ -224,6 +224,29 @@ const surfaceChecks = [
       && opsSrc.includes('window.gcCargoOps = Object.freeze(') && ['erbil_scan', 'record_payment', 'void_payment', "?view=delivery&", '?view=debts', '?view=dashboard', '?view=account&'].every((x) => opsSrc.includes(x))
       && opsSrc.includes("fd.append('action', 'deliver')") && opsSrc.includes('codeOnly: true')
   })()],
+  ['Erbil carton scans are queued in order, retried after a failed upload and never dropped while the server answers', (() => {
+    const ops = read('gc-cargo-ops-20261212.js')
+    return ops.includes('const queue = [];') && ops.includes('while (queue.length) {') && ops.includes("try { await sendOne(queue[0]); }")
+      && ops.includes('const retry = !e?.status || e.status >= 500 || e.status === 429 || e.status === 401;') && ops.includes('data-retry')
+      && !/if \(!code \|\| busy\) return/.test(ops) && ops.includes("missingHtml(c, 12)")
+  })()],
+  ['barcode scanners work with the Kurdish or Arabic keyboard layout and without an Enter key', (() => {
+    const ops = read('gc-cargo-ops-20261212.js')
+    return ops.includes('function scannerInput(input, submit)') && ops.includes("let m = /^Key([A-Z])$/.exec(c);") && ops.includes('(?:Digit|Numpad)(\\d)')
+      && ops.includes('const STICKER_CODE = /^(?:GC-[1-9]\\d{1,5}|GCN)-[0-9A-F]{8,12}-C\\d{3}$/;') && (ops.match(/scannerInput\(input, /g) || []).length >= 2
+  })()],
+  ['the live camera keeps reading cartons, sends each code once and stops the camera when closed', (() => {
+    const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), css = read('gc-staff-cargo-loads-20261211.css')
+    return lr.includes('async function live({ onCode, onClose') && lr.includes('api.live = live;') && lr.includes('if (sent.has(code)) {')
+      && lr.includes("stream.getTracks().forEach((t) => t.stop())") && lr.includes("doc.addEventListener('visibilitychange', onVisible)")
+      && lr.includes("facingMode: { ideal: 'environment' }") && ops.includes("onCode: (code) => enqueue(code, 'camera')") && ops.includes('function liveOnce(title)')
+      && ops.includes('cam?.stop()') && css.includes('.gc-lr-live{') && /Permissions-Policy: camera=\(self\)/.test(read('_headers'))
+  })()],
+  ['each Erbil scan is answered in one round of database reads', (() => {
+    const fn = read('supabase/functions/cargo-loads/index.ts')
+    return fn.includes("parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),")
+      && fn.includes("const [items, parcels] = await Promise.all([loadItemBoxes(admin, loadId), parcelsWhere(admin, 'load_id', loadId)])")
+  })()],
   ['payments, debts and carton scans live in server-only tables and functions', (() => {
     const mig = read('supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql'), view = read('supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql')
     return /create table if not exists public\.cargo_payments/i.test(mig) && /alter table public\.cargo_payments enable row level security/i.test(mig)

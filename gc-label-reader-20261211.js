@@ -17,6 +17,10 @@
  *                       { tracking, trackingMethod, carrier, gc, gcVerified, customer, photo }.
  *                       verify(code) → customer|null is asked which GC codes exist.
  *   read(file, { verify }) → the same, for a photo already in hand.
+ *   live({ onCode, onClose, title, hint }) → keeps the camera open and calls onCode(code)
+ *                       once for every new carton code it sees. Resolves to
+ *                       { setStatus(html, tone), setCount(text), forget(code), stop() };
+ *                       rejects with camera_denied / camera_busy / camera_unavailable.
  *   parseLabel(text)  → { gc: [...candidates], carrier }   (pure, unit-tested)
  *   cleanTracking(v)  → normalised tracking number or ''   (pure, unit-tested)
  */
@@ -426,7 +430,197 @@
     } finally { ui.close(); }
   }
 
+  // ---------- live camera: many cartons in a row ----------
+  // The camera stays open and every new code is handed to onCode once, so a
+  // customer with 150 cartons is scanned carton after carton without taking a
+  // photo of each. Our stickers (QR or CODE128 with a fixed shape) count on the
+  // first read; any other barcode must be read twice in a row, so a smudged
+  // bar is never sent as a wrong code.
+  let liveOpen = null;
+  function liveFormats(lib) {
+    const F = (lib && lib.BarcodeFormat) || {};
+    return ['QR_CODE', 'CODE_128', 'CODE_39', 'CODE_93', 'EAN_13', 'EAN_8', 'ITF', 'UPC_A', 'CODABAR', 'DATA_MATRIX']
+      .map((k) => F[k]).filter((v) => v !== undefined);
+  }
+  async function nativeDetector() {
+    const BD = root.BarcodeDetector;
+    if (typeof BD !== 'function') return null;
+    try {
+      const have = await BD.getSupportedFormats();
+      const formats = ['qr_code', 'code_128', 'code_39', 'code_93', 'ean_13', 'ean_8', 'itf', 'upc_a', 'codabar', 'data_matrix'].filter((f) => have.includes(f));
+      return formats.includes('qr_code') && formats.includes('code_128') ? new BD({ formats }) : null;
+    } catch { return null; }
+  }
+  function cameraError(e) {
+    const name = e && e.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError') return new Error('camera_denied');
+    if (name === 'NotReadableError' || name === 'AbortError') return new Error('camera_busy');
+    return new Error('camera_unavailable');
+  }
+
+  async function live({ onCode, onClose, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
+    if (liveOpen) return liveOpen;
+    if (!root.navigator || !root.navigator.mediaDevices || typeof root.navigator.mediaDevices.getUserMedia !== 'function') throw new Error('camera_unavailable');
+    const el = doc.createElement('div');
+    el.className = 'gc-lr-live';
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', title);
+    el.innerHTML = '<div class="gc-lr-live-top"><b class="gc-lr-live-title"></b><span class="gc-lr-live-count" aria-live="polite"></span>'
+      + '<button type="button" class="btn gc-lr-torch" hidden aria-pressed="false">🔦</button><button type="button" class="btn primary gc-lr-done">تەواو</button></div>'
+      + '<div class="gc-lr-live-view"><video playsinline muted autoplay></video><i class="gc-lr-live-frame" aria-hidden="true"></i><p class="gc-lr-live-hint"></p></div>'
+      + '<div class="gc-lr-live-status" aria-live="polite"></div>';
+    el.querySelector('.gc-lr-live-title').textContent = title;
+    const hintEl = el.querySelector('.gc-lr-live-hint');
+    hintEl.textContent = 'کامێرا دەکرێتەوە…';
+    const video = el.querySelector('video'), frame = el.querySelector('.gc-lr-live-frame');
+    const statusEl = el.querySelector('.gc-lr-live-status'), countEl = el.querySelector('.gc-lr-live-count');
+    const torchBtn = el.querySelector('.gc-lr-torch');
+    doc.body.appendChild(el);
+
+    let stopped = false, timer = 0, stream = null, track = null, torchOn = false, frameNo = 0;
+    let detector = null, zx = null, zxQr = null;
+    const sent = new Set();          // codes handed to onCode in this session
+    const lastSeen = new Map();      // code → when it was last in view
+    const firstRead = new Map();     // weak codes waiting for a second, matching read
+    const canvas = doc.createElement('canvas');
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+
+    const ctl = {
+      el,
+      // html is built by the caller from escaped values.
+      setStatus(html, tone) { statusEl.className = 'gc-lr-live-status' + (tone ? ' ' + tone : ''); statusEl.innerHTML = html; },
+      setCount(textValue) { countEl.textContent = textValue || ''; },
+      // Let a code be read again (its upload failed, so the carton must be scanned again).
+      forget(code) { sent.delete(code); lastSeen.delete(code); },
+      stop,
+    };
+
+    function flash(tone) {
+      frame.classList.remove('hit', 'again');
+      void frame.offsetWidth;            // restart the animation
+      frame.classList.add(tone);
+    }
+    function take(textValue, format) {
+      const code = cleanTracking(textValue);
+      if (!code) return;                 // a web link or text in a QR code: not a carton code
+      const now = Date.now();
+      if (sent.has(code)) {
+        // Still in view, or shown again: remind once every few seconds, without a new upload.
+        const last = lastSeen.get(code) || 0;
+        lastSeen.set(code, now);
+        if (now - last > 2500) { flash('again'); hintEl.textContent = code + ' — پێشتر لەم سکانەدا خوێندراوەتەوە.'; }
+        return;
+      }
+      const strong = STICKER_RE.test(code) || format === 'qr_code' || (zxQr !== null && format === zxQr);
+      if (!strong) {
+        const first = firstRead.get(code);
+        if (!first || now - first > 1500) { firstRead.set(code, now); return; }
+      }
+      firstRead.delete(code);
+      sent.add(code); lastSeen.set(code, now);
+      flash('hit');
+      hintEl.textContent = hint;
+      try { root.navigator.vibrate && root.navigator.vibrate(35); } catch { /* no vibration */ }
+      try { onCode && onCode(code); } catch { /* the caller shows its own errors */ }
+    }
+    async function decodeFrame() {
+      if (detector) {
+        const found = await detector.detect(video);
+        for (const b of found) take(b.rawValue, b.format);
+        return;
+      }
+      if (!zx) return;
+      // ZXing: the guide frame first, then the whole picture, in turn.
+      const W = video.videoWidth, H = video.videoHeight;
+      const centre = frameNo++ % 2 === 0;
+      const sw = centre ? W * 0.84 : W, sh = centre ? H * 0.62 : H;
+      const scale = Math.min(1, 960 / Math.max(sw, sh));
+      canvas.width = Math.max(1, Math.round(sw * scale)); canvas.height = Math.max(1, Math.round(sh * scale));
+      g.drawImage(video, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
+      try {
+        const r = zx.decodeFromCanvas(canvas);
+        if (r) take(r.getText ? r.getText() : r.text, r.getBarcodeFormat ? r.getBarcodeFormat() : r.format);
+      } catch { /* nothing readable in this frame */ }
+    }
+    async function tick() {
+      if (stopped) return;
+      const t0 = Date.now();
+      try { if (video.readyState >= 2 && video.videoWidth) await decodeFrame(); } catch { /* skip this frame */ }
+      if (!stopped) timer = setTimeout(tick, Math.max(30, 110 - (Date.now() - t0)));
+    }
+    async function start() {
+      try {
+        stream = await root.navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        });
+      } catch (e) { throw cameraError(e); }
+      if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+      track = stream.getVideoTracks()[0] || null;
+      video.srcObject = stream;
+      try { await video.play(); } catch { /* autoplay starts it once the video is ready */ }
+      const caps = (track && typeof track.getCapabilities === 'function' && track.getCapabilities()) || {};
+      if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+      torchBtn.hidden = !caps.torch;
+      if (caps.torch && torchOn) track.applyConstraints({ advanced: [{ torch: true }] }).catch(() => {});
+      track && track.addEventListener('ended', () => { if (!stopped) hintEl.textContent = 'کامێرا وەستا. «تەواو» دابگرە و دووبارە بیکەرەوە.'; });
+      hintEl.textContent = hint;
+    }
+    function onKey(e) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault(); e.stopPropagation();   // close the camera only, not the dialog under it
+      stop();
+    }
+    function onVisible() {
+      // Phones stop the camera in the background; start it again on return.
+      if (stopped || doc.visibilityState !== 'visible') return;
+      if (!track || track.readyState === 'ended') {
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        start().catch(() => { hintEl.textContent = 'کامێرا نەکرایەوە. «تەواو» دابگرە و دووبارە هەوڵ بدە.'; });
+      }
+    }
+    function stop() {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(timer);
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      video.srcObject = null;
+      el.remove();
+      doc.removeEventListener('keydown', onKey, true);
+      doc.removeEventListener('visibilitychange', onVisible);
+      liveOpen = null;
+      try { onClose && onClose(); } catch { /* ignore */ }
+    }
+    el.querySelector('.gc-lr-done').addEventListener('click', stop);
+    torchBtn.addEventListener('click', () => {
+      if (!track) return;
+      torchOn = !torchOn;
+      torchBtn.setAttribute('aria-pressed', String(torchOn));
+      track.applyConstraints({ advanced: [{ torch: torchOn }] }).catch(() => { torchOn = false; torchBtn.setAttribute('aria-pressed', 'false'); });
+    });
+    doc.addEventListener('keydown', onKey, true);
+    doc.addEventListener('visibilitychange', onVisible);
+    liveOpen = ctl;
+
+    try {
+      const [native] = await Promise.all([nativeDetector(), start()]);
+      detector = native;
+      if (!detector) {
+        const lib = await loadZXing();
+        const formats = liveFormats(lib);
+        // No TRY_HARDER here: a quick pass on every frame finds more codes than a slow one.
+        zx = new lib.BrowserMultiFormatReader(formats.length ? new Map([[2, formats]]) : undefined);
+        zxQr = lib.BarcodeFormat && lib.BarcodeFormat.QR_CODE !== undefined ? lib.BarcodeFormat.QR_CODE : null;
+      }
+    } catch (e) {
+      stop();
+      throw e && /^camera_/.test(e.message) ? e : new Error('label_reader_unavailable');
+    }
+    if (!stopped) tick();
+    return ctl;
+  }
+
   api.read = read;
   api.scan = scan;
+  api.live = live;
   root.gcLabelReader = api;
 })(typeof window !== 'undefined' ? window : null);

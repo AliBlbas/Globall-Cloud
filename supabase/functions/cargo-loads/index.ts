@@ -1050,7 +1050,7 @@ export function cartonProgress(item: any, parcels: any[]) {
 const cartonCounts = (c: ReturnType<typeof cartonProgress>) => ({
   cartons_expected: c.expected, cartons_registered: c.registered, cartons_in_erbil: c.in_erbil, cartons_delivered: c.delivered,
 })
-async function loadCartons(admin: any, loadId: string) {
+async function loadItemBoxes(admin: any, loadId: string) {
   const items: any[] = []
   for (let from = 0; from < 20000; from += 1000) {
     const r = await admin.from('cargo_load_items').select('id,boxes').eq('load_id', loadId).range(from, from + 999)
@@ -1058,7 +1058,12 @@ async function loadCartons(admin: any, loadId: string) {
     items.push(...(r.data ?? []))
     if ((r.data ?? []).length < 1000) break
   }
-  const byItem = groupParcels(await parcelsWhere(admin, 'load_id', loadId))
+  return items
+}
+async function loadCartons(admin: any, loadId: string) {
+  // The lines and the cartons of the load are read at the same time.
+  const [items, parcels] = await Promise.all([loadItemBoxes(admin, loadId), parcelsWhere(admin, 'load_id', loadId)])
+  const byItem = groupParcels(parcels)
   let expected = 0, inErbil = 0, complete = 0
   for (const i of items) {
     const c = cartonProgress(i, byItem.get(String(i.id)) ?? [])
@@ -1077,9 +1082,13 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
   if (error) throw error
   const scan = Array.isArray(data) ? data[0] : data
   if (!scan?.item_id) throw new Error('cargo_erbil_scan_v1 returned no row')
-  const [item, load] = await Promise.all([getItem(admin, scan.item_id), getLoad(admin, scan.load_id)])
-  const cartons = cartonProgress(item, await parcelsWhere(admin, 'item_id', item.id))
-  const loadProgress = await loadCartons(admin, load.id)
+  // Every read after the scan runs at once, so a carton is answered in one round trip
+  // (a customer with 150 cartons is scanned one after another).
+  const [item, load, itemParcels, loadProgress] = await Promise.all([
+    getItem(admin, scan.item_id), getLoad(admin, scan.load_id),
+    parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),
+  ])
+  const cartons = cartonProgress(item, itemParcels)
   let notification = null
   if (scan.first_scan && cartons.complete) {
     notification = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil-cartons`, 'cargo_erbil_cartons', 'کارتۆنەکانت گەیشتنە هەولێر',
