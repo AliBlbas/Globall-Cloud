@@ -107,9 +107,15 @@ const text = (v: unknown) => String(v ?? '').trim()
 const round2 = (n: number) => Math.round(n * 100) / 100
 const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k)
 
+// Arabic-Indic and Persian digits (٣٧٠, ۳۷۰), as typed on Kurdish and Arabic keyboards.
+const EASTERN_DIGITS = /[٠-٩۰-۹]/g
 function cleanGc(v: unknown) {
-  const s = text(v).normalize('NFKC').toUpperCase().replace(/[–—−]/g, '-').replace(/\s+/g, '')
+  const s = text(v).normalize('NFKC').replace(EASTERN_DIGITS, (c) => String(c.charCodeAt(0) & 0xF))
+    .toUpperCase().replace(/[–—−]/g, '-').replace(/\s+/g, '')
   if (!s) return null
+  // The same code written loosely: GC370, GC_370, G.C-370, CG-370, GC-0370, 0370, ٣٧٠ → GC-370.
+  const loose = /^(?:G[^A-Z0-9]{0,2}C|CG)?[^A-Z0-9]{0,3}0*([1-9]\d{0,7})$/.exec(s)
+  if (loose) return 'GC-' + loose[1]
   const withPrefix = /^GC-/.test(s) ? s : /^GC\d/.test(s) ? 'GC-' + s.slice(2) : /^\d{1,8}$/.test(s) ? 'GC-' + s : s
   return /^GC-[A-Z0-9-]{2,30}$/.test(withPrefix) ? withPrefix : null
 }

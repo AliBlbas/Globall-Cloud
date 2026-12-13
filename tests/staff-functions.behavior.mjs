@@ -410,6 +410,10 @@ r = await get('warehouse_uae', 'view=rates'); ok('cargo price list for field sta
 r = await get('accountant', 'view=rates'); ok('cargo price list for accountants has prices and customer prices', r.body.types[0].sell_usd_per_kg===1.5 && r.body.customer_rates[0]?.gc_code==='GC-1001', JSON.stringify(r.body))
 r = await get('warehouse_uae', 'view=customer&code=gc 1001'); ok('cargo customer lookup accepts a loosely typed GC code', r.status===200 && r.body.customer?.gc_code==='GC-1001' && r.body.customer.has_account===true && !('rates' in r.body.customer), JSON.stringify(r.body))
 r = await get('warehouse_uae', 'view=customer&code=1001'); ok('cargo customer lookup accepts the bare number', r.body.customer?.id===C1, JSON.stringify(r.body))
+for (const typed of ['GC_1001', 'G.C-1001', 'CG-1001', 'cg1001', 'GC-01001', '01001', 'gc--1001', 'GC #1001', 'GC/1001', '١٠٠١', 'GC-۱۰۰۱']) {
+  r = await get('warehouse_uae', 'view=customer&code=' + encodeURIComponent(typed)); ok(`cargo customer lookup finds a code typed as ${typed}`, r.status===200 && r.body.customer?.id===C1, JSON.stringify(r.body))
+}
+r = await get('warehouse_uae', 'view=customer&code=GC-1002'); ok('cargo customer lookup does not stretch to a neighbouring code', r.status===200 && r.body.customer===null, JSON.stringify(r.body))
 
 // Dubai receipt
 reset()
