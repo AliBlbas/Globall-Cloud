@@ -41,8 +41,8 @@
   };
   const requestedStaffTab = () => {
     const requested = new URLSearchParams(location.search).get('tab');
-    const allowed = new Set(['overview','shipments','loads','alerts','customers','pricing','warehouses','finance','analytics','excel-review','staff-chat','customer-chat','requests','activity','settings']);
-    return allowed.has(requested) ? requested : 'overview';
+    const allowed = new Set(['overview','shipments','loads','alerts','customers','pricing','warehouses','finance','analytics','excel-review','staff-chat','customer-chat','requests','activity','settings','manifest','loads-china','loads-dubai','loads-usa','loads-erbil','wh-china','wh-dubai','wh-usa','wh-erbil']);
+    return allowed.has(requested) ? resolveTab(requested) : 'overview';
   };
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -325,6 +325,7 @@
       overview: icon('M4 10.5 12 4l8 6.5V20H4z'),
       shipments: icon('M3 7h18v13H3zM7 7V4h10v3M7 12h10M7 16h6'),
       loads: icon('M2 16V7h11v9M13 10h4l4 3.5V16h-8M6.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17.5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4'),
+      manifest: icon('M6 3h9l3 3v15H6zM9 9h6M9 13h6M9 17h4M15 3v3h3'),
       alerts: icon('M12 3 21 20H3zM12 9v5M12 17h.01'),
       customers: icon('M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 3.5a4 4 0 0 1 0 7.5'),
       pricing: icon('M6 3h9l3 3v15H6zM9 8h6M9 12h6M9 16h4'),
@@ -338,13 +339,16 @@
       activity: icon('M6 4h12M6 8h12M6 12h8M6 16h10'),
       settings: icon('M12 3l1.6 2.8 3.2.5-.8 3.1 2.1 2.3-2.1 2.3.8 3.1-3.2.5L12 21l-1.6-2.8-3.2-.5.8-3.1-2.1-2.3L8 10.1 7.2 7l3.2-.5zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6')
     };
+    const placeTabs = (prefix, word) => Object.entries(PLACE_TABS).map(([place, name]) => [prefix + place, word + name, '']);
     const items = [
-      ['overview','داشبۆرد',''],['shipments','بارەکان',''],['loads','کارگۆ',''],['alerts','ئاگادارییەکان','alertsBadge'],['customers','کڕیاران',''],
-      ['pricing','نرخەکان',''],['warehouses','کۆگاكان',''],...(canViewFinance() ? [['finance','دارایی',''],['excel-review','Excel · پشکنین','']] : []),['analytics','Traffic · Analytics',''],['staff-chat','چاتی ستاف','staffChatBadge'],
+      ['overview','داشبۆرد',''],['shipments','بارەکان',''],['manifest','مانیفێست',''],...placeTabs('loads-', 'کارگۆی '),['alerts','ئاگادارییەکان','alertsBadge'],['customers','کڕیاران',''],
+      ['pricing','نرخەکان',''],...placeTabs('wh-', 'کۆگای '),...(canViewFinance() ? [['finance','دارایی',''],['excel-review','Excel · پشکنین','']] : []),['analytics','Traffic · Analytics',''],['staff-chat','چاتی ستاف','staffChatBadge'],
       ['customer-chat','چاتی کڕیار','customerChatBadge'],['requests','داواکاری و پرسیارەکان','requestBadge'],['activity','تۆماری کردارەکان',''],['settings','ڕێکخستنەکان','']
     ];
+    const home = 'wh-' + homePlace();
+    const navIcon = (id) => icons[id] || (id.startsWith('loads-') ? icons.loads : id.startsWith('wh-') ? icons.warehouses : '');
     const navButtons = items.map(([id,label,badge]) =>
-      '<button class="nav-btn '+(state.tab===id?'active':'')+'" data-tab="'+id+'"><span class="nav-icon">'+(icons[id]||'')+'</span><span>'+label+'</span>'+(badge?'<em class="nav-badge '+(badge==='alertsBadge'?'hidden':'')+'" id="'+badge+'">0</em>':'')+'</button>'
+      '<button class="nav-btn '+(state.tab===id?'active':'')+'" data-tab="'+id+'"'+(id===home?' data-home-wh="1"':'')+'><span class="nav-icon">'+navIcon(id)+'</span><span>'+label+'</span>'+(badge?'<em class="nav-badge '+(badge==='alertsBadge'?'hidden':'')+'" id="'+badge+'">0</em>':'')+'</button>'
     ).join('');
     return '<div class="gc-shell"><aside class="gc-side"><div class="brand"><div class="brand-row"><div class="brand-logo has-mark"><img src="/brand-logo-192.png" alt="Globall Cloud" width="46" height="46" decoding="async"></div><div><b>Globall Cloud</b><small>STAFF OPERATING SYSTEM · V5</small></div></div></div><nav class="nav" aria-label="Staff modules">'+navButtons+'</nav><div class="side-foot"><strong id="sideName">'+esc(state.staff?.full_name || 'Staff')+'</strong><span id="sideRole" class="role-pill">'+esc(roleLabel(state.staff?.role))+' · '+esc(state.staff?.branch || 'all')+'</span><div style="margin-top:8px">Session: <span style="color:var(--mint)">SECURE</span><br>Actions: <span style="color:var(--cyan2)">AUDITED</span></div><button class="btn" id="logoutBtn" style="width:100%;margin-top:8px">چوونەدەرەوە</button></div></aside><main class="gc-main"><header class="topbar"><div class="top-title"><strong id="pageTitle">Dashboard</strong><span id="pageSub">کۆنترۆڵی یەکگرتووی عملیات و کڕیاران.</span></div><div class="top-actions"><span class="status" id="systemStatus">Supabase · Secure</span><a class="btn gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer" aria-label="کردنەوەی کونسۆڵی کڕیار"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M17 14a5 5 0 0 1 4 6"/></svg><span>کونسۆڵی کڕیار</span></a><button class="btn" id="refreshBtn">↻ نوێکردنەوە</button></div></header><section class="view" id="view"></section></main></div>';
   }
@@ -585,6 +589,40 @@
   let staffTabClickDelegationInstalled = false;
   let activeTabLoadId = 0;
 
+  // Cargo and warehouses are one tab per place: China, Dubai, USA and the Erbil hub.
+  const PLACE_TABS = { china:'چین', dubai:'دوبەی', usa:'ئەمریکا', erbil:'هەولێر' };
+  const CARGO_SECTION_TABS = new Set(['shipments','manifest','loads-china','loads-dubai','loads-usa','loads-erbil','wh-china','wh-dubai','wh-usa','wh-erbil']);
+  // The place a staff member works at, so the old Cargo/Warehouse links open their own tab.
+  function homePlace() {
+    const role = String(state.staff?.role || '').toLowerCase();
+    const fixed = { warehouse_uae:'dubai', warehouse_china:'china', warehouse_erbil:'erbil', driver:'erbil', delivery:'erbil' }[role];
+    if (fixed) return fixed;
+    const branch = String(state.staff?.branch || '').normalize('NFKC').trim().toLowerCase();
+    if (/dubai|uae|دوبەی/.test(branch)) return 'dubai';
+    if (/china|چین/.test(branch)) return 'china';
+    if (/usa|america|ئەمریکا/.test(branch)) return 'usa';
+    if (/erbil|hawler|هەولێر/.test(branch)) return 'erbil';
+    return 'dubai';
+  }
+  // Old tab names still work: «loads» opens the last Cargo region, «warehouses» the last warehouse.
+  function resolveTab(tab) {
+    const remembered = (key) => { try { return localStorage.getItem(key) || ''; } catch { return ''; } };
+    if (tab === 'loads') {
+      const origin = remembered('gcLoadsOrigin');
+      return 'loads-' + (['china','dubai','usa'].includes(origin) ? origin : (homePlace() === 'erbil' ? 'erbil' : homePlace()));
+    }
+    if (tab === 'warehouses') {
+      const place = remembered('gcWarehousePlace');
+      return 'wh-' + (PLACE_TABS[place] ? place : homePlace());
+    }
+    return tab;
+  }
+  // Open one warehouse on its GC receipt records (used by the Dubai receipt alerts).
+  function openWarehouseReceipts(place) {
+    try { sessionStorage.setItem('gcSections:wh:' + place, 'receipts'); } catch { /* private mode */ }
+    return loadTab('wh-' + place);
+  }
+
   function bindShell() {
     // Use one capture-phase delegate for navigation. The shell is re-rendered
     // after login and mobile navigation proxies click the sidebar buttons; this
@@ -617,6 +655,7 @@
   }
 
   async function loadTab(tab, force=false) {
+    tab = resolveTab(tab);
     if ((tab === 'finance' || tab === 'excel-review') && !canViewFinance()) {
       const view = document.getElementById('view');
       const title = document.getElementById('pageTitle');
@@ -629,7 +668,7 @@
     const loadId = ++activeTabLoadId;
     state.tab = tab;
     document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
-    const titles = {overview:['داشبۆرد','وێنەی گشتی لە دۆخی عملیات و پارە'],shipments:['بارەکان','ئاسمانی · وشکانی · دەریایی · tracking · carton · cargo'],loads:['کارگۆ','باری وشکانی · ئاسمانی · دەریایی — دوبەی · چین · ئەمریکا ← هەولێر'],alerts:['Alerts','ئاگادارییەکانی عملیات و کار'],customers:['کڕیاران','GC code · account · balance · shipment history'],pricing:['نرخەکان','Rate catalog · FX · calculator'],warehouses:['کۆگاكان','چین · دوبەی · هەولێر · ئەمریکا'],finance:['دارایی','داهات · خەرجی · قەرز · قازانج'],analytics:['Traffic · Analytics','Website traffic · route performance · finance signals'], 'excel-review':['Excel · پشکنین','بارکردن · row review · approval · audit trail'], 'staff-chat':['چاتی ستاف','گفتوگۆی ناوخۆیی کارمەندان'], 'customer-chat':['چاتی کڕیار','وەڵامدانەوەی کڕیاران لە GC'],requests:['ئاگاداری / داواکاری','پرسیاری نرخ · account · support'],activity:['Audit Log','کێ چی کرد و کەی'],settings:['ڕێکخستنەکان','پڕۆفایل · زمان · وشەی نهێنی']};
+    const titles = {overview:['داشبۆرد','وێنەی گشتی لە دۆخی عملیات و پارە'],shipments:['بارەکان','هەموو بارەکان: وشکانی · ئاسمانی · دەریایی — چین · دوبەی · ئەمریکا ← هەولێر'],loads:['کارگۆ','باری وشکانی · ئاسمانی · دەریایی — دوبەی · چین · ئەمریکا ← هەولێر'],manifest:['مانیفێست','بارە نێردراوەکان — چین · دوبەی · ئەمریکا'],'loads-china':['کارگۆی چین','باری ئاسمانی و دەریایی — چین ← هەولێر'],'loads-dubai':['کارگۆی دوبەی','باری وشکانی، ئاسمانی و دەریایی — دوبەی ← هەولێر'],'loads-usa':['کارگۆی ئەمریکا','باری ئاسمانی — ئەمریکا ← هەولێر'],'loads-erbil':['کارگۆی هەولێر','بارە نێردراو و گەیشتووەکان · سکان · گەیاندن · حساب'],'wh-china':['کۆگای چین','ئەو کاڵایانەی لە کۆگای چینن و هێشتا نەنێردراون'],'wh-dubai':['کۆگای دوبەی','ئەو کاڵایانەی لە کۆگای دوبەین و هێشتا نەنێردراون'],'wh-usa':['کۆگای ئەمریکا','ئەو کاڵایانەی لە کۆگای ئەمریکان و هێشتا نەنێردراون'],'wh-erbil':['کۆگای هەولێر','ئەو کاڵایانەی لە هەولێرن و چاوەڕێی گەیاندنن'],alerts:['Alerts','ئاگادارییەکانی عملیات و کار'],customers:['کڕیاران','GC code · account · balance · shipment history'],pricing:['نرخەکان','Rate catalog · FX · calculator'],warehouses:['کۆگاكان','چین · دوبەی · هەولێر · ئەمریکا'],finance:['دارایی','داهات · خەرجی · قەرز · قازانج'],analytics:['Traffic · Analytics','Website traffic · route performance · finance signals'], 'excel-review':['Excel · پشکنین','بارکردن · row review · approval · audit trail'], 'staff-chat':['چاتی ستاف','گفتوگۆی ناوخۆیی کارمەندان'], 'customer-chat':['چاتی کڕیار','وەڵامدانەوەی کڕیاران لە GC'],requests:['ئاگاداری / داواکاری','پرسیاری نرخ · account · support'],activity:['Audit Log','کێ چی کرد و کەی'],settings:['ڕێکخستنەکان','پڕۆفایل · زمان · وشەی نهێنی']};
     document.title = `${titles[tab]?.[0] || tab} — Globall Cloud Staff`;
     document.getElementById('pageTitle').textContent = titles[tab]?.[0] || tab;
     document.getElementById('pageSub').textContent = titles[tab]?.[1] || '';
@@ -643,7 +682,7 @@
     try {
       await deadline((async () => {
         if (tab==='overview') await loadOverview(force);
-        else if (tab==='shipments') await renderShipments();
+        else if (CARGO_SECTION_TABS.has(tab)) await renderCargoSection(tab, force);
         else if (tab==='loads') await renderLoadsModule();
         else if (tab==='alerts') await renderAlerts();
         else if (tab==='customers') await renderCustomers();
@@ -675,7 +714,8 @@
   // on the hidden desktop sidebar; invoke the same tab loader directly instead.
   const STAFF_NAV_TABS = new Set([
     'overview','shipments','loads','alerts','customers','pricing','warehouses','finance',
-    'analytics','excel-review','staff-chat','customer-chat','requests','activity','settings'
+    'analytics','excel-review','staff-chat','customer-chat','requests','activity','settings',
+    ...CARGO_SECTION_TABS
   ]);
   window.gcStaffLoadTab = (tab, force=false) => {
     const target = String(tab || '');
@@ -692,6 +732,19 @@
     while (typeof window.gcStaffLoadsRender !== 'function' && Date.now() - start < 8000) await new Promise(r => setTimeout(r, 80));
     if (typeof window.gcStaffLoadsRender !== 'function') throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
     await window.gcStaffLoadsRender();
+  }
+
+  // بارەکان, مانیفێست and the Cargo/Warehouse tab of each place live in gc-cargo-sections-20261213.js.
+  // The old shipment list and GC receipt records stay reachable from those tabs.
+  async function renderCargoSection(tab, force=false) {
+    const start = Date.now();
+    while (typeof window.gcCargoSections?.render !== 'function' && Date.now() - start < 8000) await new Promise(r => setTimeout(r, 80));
+    if (tab.startsWith('wh-')) { try { localStorage.setItem('gcWarehousePlace', tab.slice(3)); } catch { /* private mode */ } }
+    if (typeof window.gcCargoSections?.render !== 'function') {
+      if (tab === 'shipments') return renderShipments();
+      throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
+    }
+    await window.gcCargoSections.render(tab, { force, shipments: renderShipments, warehouses: renderWarehouses });
   }
 
   async function loadOverview() {
@@ -1493,14 +1546,14 @@
         button.addEventListener('click', () => receiptDetail(button.dataset.dubaiAlertReceipt));
       });
       list.querySelectorAll('[data-dubai-alert-open-warehouse]').forEach((button) => {
-        button.addEventListener('click', () => loadTab('warehouses'));
+        button.addEventListener('click', () => openWarehouseReceipts('dubai'));
       });
     };
 
     document.getElementById('gcDubaiAlertSearch')?.addEventListener('input', draw);
     document.getElementById('gcDubaiAlertFilter')?.addEventListener('change', draw);
     document.getElementById('gcDubaiAlertRefresh')?.addEventListener('click', () => loadTab('alerts', true));
-    document.getElementById('gcDubaiAlertOpenWarehouse')?.addEventListener('click', () => loadTab('warehouses'));
+    document.getElementById('gcDubaiAlertOpenWarehouse')?.addEventListener('click', () => openWarehouseReceipts('dubai'));
     draw();
   }
 
@@ -1751,7 +1804,7 @@ async function renderCustomers() {
   function editRate(id){const x=(state.data.pricing.rates||[]).find(r=>String(r.id)===String(id));if(!x)return;openModal('دەستکاری نرخ',`<form id="editRate" class="form-grid"><input type="hidden" name="id" value="${esc(x.id)}"><div class="form-field"><label>Product</label><input class="field" value="${esc(x.product_type)}" disabled></div><div class="form-field"><label>Amount</label><input class="field" name="amount" type="number" step="0.01" value="${esc(x.amount??0)}"></div><div class="form-field"><label>Min days</label><input class="field" name="transit_min_days" type="number" value="${esc(x.transit_min_days??'')}"></div><div class="form-field"><label>Max days</label><input class="field" name="transit_max_days" type="number" value="${esc(x.transit_max_days??'')}"></div><div class="form-field"><label>حالت</label><select class="field" name="is_active"><option value="true" ${x.is_active!==false?'selected':''}>چالاک</option><option value="false" ${x.is_active===false?'selected':''}>ناچالاک</option></select></div><div class="form-field full"><label>Notes</label><textarea class="field" name="notes">${esc(x.notes||'')}</textarea></div></form>`,'<button class="btn" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveEditRate">پاشەکەوت</button>');document.getElementById('saveEditRate').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('editRate')).entries());d.is_active=d.is_active==='true';d.transit_min_days=d.transit_min_days===''?null:Number(d.transit_min_days);d.transit_max_days=d.transit_max_days===''?null:Number(d.transit_max_days);try{await opsPost('pricing_update',{...d,amount:Number(d.amount)});closeModal();toast('نرخ نوێکرایەوە');await renderPricing()}catch(e){toast(e.message,'bad')}};}
   function newFxModal(){openModal('گۆڕینی USD/IQD',`<form id="fxForm" class="form-grid"><div class="form-field"><label>USD → IQD</label><input class="field" name="usd_to_iqd" type="number" step="0.01" required placeholder="1550"></div><div class="form-field"><label>Source</label><input class="field" name="source" value="manual"></div></form>`,'<button class="btn" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveFx">پاشەکەوت</button>');document.getElementById('saveFx').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('fxForm')).entries());try{await opsPost('fx_update',d);closeModal();toast('FX نوێکرایەوە');await renderPricing()}catch(e){toast(e.message,'bad')}};}
 
-  async function renderWarehouses() {
+  async function renderWarehouses(presetLocation = '') {
     const response = await request(FN.warehouse, '/');
     const receipts = Array.isArray(response.items) ? response.items : [];
     state.data.receipts = receipts;
@@ -1958,7 +2011,7 @@ async function renderCustomers() {
             else if (outcome.notification?.external_opt_in === false) toast('WhatsApp/Email بێ ڕەزامەندیی کڕیار نەنێردران.','ok');
             else toast('هیچ ڕێگای ئاگادارکردنەوە بەردەست نەبوو؛ وردەکاری پشکنە.','bad');
           }
-          await loadTab('warehouses', true);
+          await loadTab(state.tab, true);
         } catch (error) {
           toast('ئاگادارکردنەوە سەرکەوتوو نەبوو: ' + errorText(error,'هەڵەی نادیار'),'bad');
           button.disabled = false;
@@ -1973,6 +2026,12 @@ async function renderCustomers() {
       locationFilter.value = button.dataset.whLocation;
       draw();
     }));
+    // Opened from one warehouse tab: show that place's receipts only.
+    if (presetLocation && locationFilter && [...locationFilter.options].some(option => option.value === presetLocation)) {
+      locationFilter.value = presetLocation;
+      view.querySelector('.gc-live-wh-location-panel')?.setAttribute('hidden', '');
+      locationFilter.closest('label')?.setAttribute('hidden', '');
+    }
     view.querySelectorAll('[data-erbil-source]').forEach(button => button.addEventListener('click', async () => {
       const origin = button.dataset.erbilSource;
       const defaultMode = ({ china: 'air', usa: 'air', dubai: 'land' })[origin];

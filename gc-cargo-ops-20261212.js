@@ -81,7 +81,7 @@
     return out.tracking;
   }
   function setPage(page, arg) { const S = K().state; S.page = page; S.pageArg = arg; S.loadId = null; S.load = null; }
-  const backBar = (title, eyebrow) => '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ بارەکان</button><div class="eyebrow">' + esc(eyebrow) + '</div><h1>' + title + '</h1></div><div class="actions" data-head-actions></div></div>';
+  const backBar = (title, eyebrow) => '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ ' + esc((K().state.back && K().state.backLabel) || 'بارەکان') + '</button><div class="eyebrow">' + esc(eyebrow) + '</div><h1>' + title + '</h1></div><div class="actions" data-head-actions></div></div>';
   function bindBack(root) { root.querySelector('[data-back]')?.addEventListener('click', () => K().backToLoads().catch(K().fail)); }
 
   // ---------- 📥 Erbil check-in ----------
@@ -390,11 +390,7 @@
     const no = 'GC-INV-' + (a.customer.gc_code || 'X').replace(/^GC-/, '') + '-' + (loadCode ? String(loadCode).replace(/[^\w-]+/g, '') : 'ALL') + '-' + kit.today().replace(/-/g, '');
     const unit = (l) => l.billing_unit === 'cbm' ? (l.cbm == null ? '—' : num(l.cbm, 3) + ' CBM') : (l.weight_kg == null ? '—' : num(l.weight_kg) + ' kg');
     const route = (l) => (kit.MODE[l.mode]?.[3] || '') + ' · ' + kit.oName(l.origin);
-    if (printCleanup) printCleanup();
-    const sheet = document.createElement('div');
-    sheet.id = 'gcoPrintSheet';
-    sheet.setAttribute('aria-hidden', 'true');
-    sheet.innerHTML = '<div class="gco-inv" dir="rtl">'
+    printSheet('<div class="gco-inv" dir="rtl">'
       + '<header><div class="gco-inv-brand"><img src="/invoice-logo.png" alt=""><div><b>Globall Cloud</b><small>کارگۆ و گواستنەوە · هەولێر</small></div></div>'
       + '<div class="gco-inv-title"><h2>' + (loadId ? 'پسوولەی کارگۆ' : 'کەشفی حسابی کارگۆ') + '</h2><small dir="ltr">' + esc(loadId ? 'CARGO INVOICE' : 'CARGO STATEMENT') + '</small><span dir="ltr">' + esc(no) + '</span><span>' + day(new Date().toISOString()) + '</span></div></header>'
       + '<section class="gco-inv-to"><div><small>بۆ</small><b>' + (a.customer.gc_code ? '<bdi dir="ltr">' + esc(a.customer.gc_code) + '</bdi> · ' : '') + esc(a.customer.name) + '</b>' + (a.customer.whatsapp_phone ? '<span dir="ltr">' + esc(a.customer.whatsapp_phone) + '</span>' : '') + '</div>'
@@ -408,10 +404,19 @@
       + (loadId ? '<div class="due"><span>کۆی قەرزی حساب</span><b dir="ltr">' + esc(usd(a.balance.due_usd)) + '</b></div>' : '') + '</section>'
       + (pays.length ? '<section class="gco-inv-pay"><h3>پارەدانەکان</h3><table><tbody>' + pays.map((p) => '<tr><td>' + day(p.received_on) + '</td><td dir="ltr">' + esc(p.currency === 'IQD' ? iqd(p.amount) : usd(p.amount)) + '</td><td dir="ltr">' + esc(usd(p.amount_usd)) + '</td><td>' + esc(METHOD[p.method] || '') + '</td></tr>').join('') + '</tbody></table></section>' : '')
       + (lines.some((l) => l.rate_usd_per_kg == null || (l.billing_unit === 'cbm' ? l.cbm == null : l.weight_kg == null)) ? '<p class="gco-inv-note">تێبینی: ئەو ڕیزانەی بێ کێش یان نرخن، دوای کێشان دەخرێنە سەر حساب.</p>' : '')
-      + '<footer>سوپاس بۆ متمانەتان · Globall Cloud · globall-cloud.pages.dev</footer></div>';
+      + '<footer>سوپاس بۆ متمانەتان · Globall Cloud · globall-cloud.pages.dev</footer></div>');
+  }
+
+  // Print one A4 sheet from the page itself (no pop-up); the console comes back after printing.
+  function printSheet(html, { landscape = false } = {}) {
+    if (printCleanup) printCleanup();
+    const sheet = document.createElement('div');
+    sheet.id = 'gcoPrintSheet';
+    sheet.setAttribute('aria-hidden', 'true');
+    sheet.innerHTML = html;
     const pageCss = document.createElement('style');
     pageCss.id = 'gcoPrintPage';
-    pageCss.textContent = '@page{size:A4;margin:12mm}';
+    pageCss.textContent = '@page{size:A4' + (landscape ? ' landscape' : '') + ';margin:12mm}';
     document.head.appendChild(pageCss);
     document.body.appendChild(sheet);
     document.documentElement.classList.add('gco-printing');
@@ -488,5 +493,5 @@
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
-  window.gcCargoOps = Object.freeze({ erbilScan, delivery, accounts, account, dashboard, printInvoice });
+  window.gcCargoOps = Object.freeze({ erbilScan, delivery, accounts, account, dashboard, printInvoice, printSheet });
 })();
