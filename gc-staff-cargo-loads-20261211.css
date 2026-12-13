@@ -133,6 +133,15 @@
 #glModal .gl-dup{color:#ffd9de!important}
 .gl-loose{flex-basis:100%;margin-top:4px;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,211,125,.55);background:rgba(255,211,125,.12);color:#ffe2a3;font-weight:700;line-height:1.7}
 #glModal .gl-loose{color:#ffe2a3!important}
+/* Pre-alerts: tracking numbers registered before the parcels arrive */
+.gl-pre{margin-top:6px;padding:10px 12px;border-radius:12px;border:1px solid rgba(139,234,246,.45);background:rgba(139,234,246,.1);color:#c9f5fb;font-weight:700;line-height:1.8}
+#glModal .gl-pre{color:#c9f5fb!important}
+.gl-pre-form{display:grid;gap:10px;margin:10px 0 14px;padding:12px;border-radius:15px;border:1px solid rgba(139,234,246,.3);background:rgba(139,234,246,.04)}
+.gl-pre-form .form-field{margin:0}
+.gl-pre-form textarea{min-height:96px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.02em}
+.gl-pre-results{margin:6px 0 0;padding:0 18px 0 0;display:grid;gap:4px;font-size:12px}
+.gl-pre-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:6px}
+.gl-pre-head .field{max-width:280px}
 #glModal .gl-route{background:rgba(139,234,246,.12)!important;color:#8beaf6!important}
 #glModal .gl-route-air{background:rgba(168,150,255,.15)!important;color:#cfc4ff!important}
 #glModal .gl-route-sea{background:rgba(80,160,255,.15)!important;color:#a9d2ff!important}

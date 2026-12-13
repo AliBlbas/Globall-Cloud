@@ -90,6 +90,12 @@
     [/Tracking number must be/i, 'ژمارەی تراکینگ دروست نییە (٤ تا ٦٠ پیت یان ژمارە).'],
     [/loads go by|Origin must be/i, 'ئەم جۆرە بارە بۆ ئەو شوێنە نییە.'],
     [/Already exists/i, 'ئەم ژمارەی بارە پێشتر هەیە.'],
+    [/300 numbers waiting/i, 'ئەم کڕیارە ٣٠٠ ژمارەی چاوەڕوانکراوی هەیە؛ با هەندێکیان بگەن یان هەڵیانبوەشێنەوە.'],
+    [/1 to 50 tracking numbers/i, 'لە یەک جاردا ١ تا ٥٠ ژمارەی تراکینگ بنووسە.'],
+    [/customer is not active/i, 'ئەم کڕیارە ناچالاکە.'],
+    [/Only a waiting number/i, 'تەنها ژمارەی چاوەڕوانکراو هەڵدەوەشێتەوە؛ ئەمە پێشتر گەیشتووە یان هەڵوەشاوەتەوە.'],
+    [/Expected cartons/i, 'ژمارەی کارتۆن ١ تا ٩٩٩٩ بێت.'],
+    [/GC customer code is required/i, 'کۆدی GC ـی کڕیار بنووسە.'],
     [/Permission required|Forbidden|Only /i, 'ئەم کردارە بۆ ڕۆڵەکەت ڕێگەپێدراو نییە.'],
     [/Unauthorized/i, 'چوونەژوورەوە بەسەرچووە. پەڕەکە نوێ بکەرەوە.'],
     [/changed meanwhile/i, 'بارەکە لەم ماوەیەدا گۆڕاوە. نوێی بکەرەوە.'],
@@ -312,6 +318,7 @@
       + '<div class="section-head"><div><div class="eyebrow">LOADS · ' + esc(ORIGIN[origin][1]) + ' · ' + MODE[mode][2] + ' → ERBIL</div><h1>' + esc(oName(origin)) + ' · ' + MODE[mode][1] + ' ' + MODE[mode][0] + '</h1>'
       + '<p>' + esc(about) + ' هەموو هەنگاوەکان لەلایەن سیستەمەوە تۆمار و پارێزراون.</p></div>'
       + '<div class="actions">' + (canOpen(origin) ? '<button class="btn primary" data-new-load>+ بارێکی نوێ</button>' : '')
+      + (S.can.manage ? '<button class="btn" data-prealerts>📦 تراکینگی پێشوەختە</button>' : '')
       + (money ? '<button class="btn" data-rates>نرخەکان</button>' : '') + '<button class="btn" data-reload aria-label="نوێکردنەوە">↻</button></div></div>'
       + opsBar(S.region ? 'origin' : '')
       + (open.length ? '<div class="gl-open">' + open.map((l) => '<button class="gl-open-btn" data-receive="' + esc(l.id) + '"><span>وەرگرتنی کاڵا لە ' + esc(oName(routeOf(l).origin)) + '</span><b>بار ' + ltr(l.load_code) + '</b><small>' + num(l.customers, 0) + ' کڕیار · ' + num(l.boxes, 0) + ' کارتۆن</small></button>').join('') + '</div>' : '')
@@ -324,6 +331,7 @@
     root.querySelector('[data-reload]')?.addEventListener('click', () => renderList().catch(fail));
     root.querySelector('[data-new-load]')?.addEventListener('click', () => newLoad());
     root.querySelector('[data-rates]')?.addEventListener('click', () => ratesModal().catch((e) => toast(kuError(e.message), 'bad')));
+    root.querySelector('[data-prealerts]')?.addEventListener('click', () => prealertsModal(origin).catch((e) => toast(kuError(e.message), 'bad')));
     bindOps(root);
     root.querySelectorAll('[data-route-origin][data-route-mode]').forEach((button) => button.addEventListener('click', () => {
       const nextOrigin = button.dataset.routeOrigin;
@@ -564,7 +572,26 @@
     ? '⚠️ ئەم کارتۆنە پێشتر وەرگیراوە (ستیکەری کارتۆنی ' + U((p.carton_no || '?') + ' / ' + (p.carton_total || '?')) + '): بار '
     : '⚠️ ئەم پارسێلە پێشتر وەرگیراوە: بار ') + ltr(p.load_code || '—') + ' · ' + (p.gc_code ? ltr(p.gc_code) + ' ' : '') + esc(p.customer_label || '')
     + (p.item_type ? ' · ' + esc(p.item_type) : '') + (p.received_on ? ' · ' + day(p.received_on) : '');
-  const cleanTracking = (v) => String(v || '').normalize('NFKC').toUpperCase().replace(/\s+/g, '');
+  // Like the server: Kurdish keyboards type ٣٧٠ for 370, and text copied from chat
+  // apps carries invisible direction marks.
+  const cleanTracking = (v) => Array.from(String(v || '').normalize('NFKC'), (ch) => {
+    const c = ch.codePointAt(0);
+    if ((c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x2069) || c === 0xFEFF) return '';
+    return (c >= 0x0660 && c <= 0x0669) || (c >= 0x06F0 && c <= 0x06F9) ? String(c & 0xF) : ch;
+  }).join('').toUpperCase().replace(/\s+/g, '');
+  // A number the customer (or staff for them) registered before it arrived. `chosen` is
+  // the customer now in the form; a different one gets a warning, not a block.
+  const prealertHtml = (p, chosen, origin) => {
+    const owner = p.customer || {};
+    const other = Boolean(chosen && String(chosen.id) !== String(owner.id));
+    return '<div class="' + (other ? 'gl-dup' : 'gl-pre') + '" role="' + (other ? 'alert' : 'status') + '">'
+      + (other ? '⚠️ ئەم تراکینگە پێشوەختە بۆ کڕیارێکی دیکە تۆمارکراوە: ' : '📦 پێشوەختە تۆمارکراوە بۆ ')
+      + ltr(owner.gc_code || '—') + ' <b>' + esc(owner.name || '') + '</b>'
+      + (p.description ? ' · ' + esc(p.description) : '') + (p.expected_boxes ? ' · ' + num(p.expected_boxes, 0) + ' کارتۆن' : '')
+      + (p.origin && origin && p.origin !== origin ? ' · <span class="muted">کڕیار ' + esc(oName(p.origin)) + ' ـی هەڵبژاردبوو</span>' : '')
+      + (other && chosen.gc_code ? '<br>ئەگەر لیبڵەکە هی ' + ltr(chosen.gc_code) + ' ـە، تۆماری بکە؛ ژمارەکە بۆ پشکنین لە لیستی پێشوەختە دەمێنێتەوە.' : '')
+      + '</div>';
+  };
   const stickersReady = () => typeof window.gcCargoStickers?.mount === 'function';
   // Sticker codes end in the print batch and the carton: GC-244-7F3A09C2-C001.
   const stickerBatch = (code) => String(code || '').split('-').slice(-2, -1)[0] || '';
@@ -601,7 +628,7 @@
     const photos = bindPhotos(m, 'glPhotoIn');
     const gc = m.querySelector('#glGc'), who = m.querySelector('[data-customer]');
     const track = m.querySelector('#glTrack'), trackNote = m.querySelector('[data-track-note]');
-    let customer = null, lookupSeq = 0, readMethod = 'manual', carrier = '', trackSeq = 0, duplicate = null;
+    let customer = null, lookupSeq = 0, readMethod = 'manual', carrier = '', trackSeq = 0, duplicate = null, prealert = null;
     // Stickers are for goods without a courier label: on by default, off once a parcel number is
     // scanned or typed, unless staff chose themselves.
     const stickerBox = m.querySelector('[data-stickers]'), stickerCount = m.querySelector('[data-sticker-count]');
@@ -621,12 +648,13 @@
         ? '<b>' + esc(customer.name || '') + '</b> ' + ltr(customer.gc_code) + (customer.whatsapp_group_name ? '<span class="muted"> · گروپ: ' + esc(customer.whatsapp_group_name) + '</span>' : '')
           + (customer.has_account ? ' <span class="pill mint">ئاگادارکردنەوە دەچێت بۆ پۆرتاڵ</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە</span>') + note
         : '<span class="pill red">ئەم کۆدە نەدۆزرایەوە</span>' + note;
+      if (prealert) renderTrackNote();
       return customer;
     };
     const lookup = async (note = '') => {
       const code = gc.value.trim();
       customer = null;
-      if (!code) { who.innerHTML = '<span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span>'; return null; }
+      if (!code) { who.innerHTML = '<span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span>'; if (prealert) renderTrackNote(); return null; }
       const seq = ++lookupSeq;
       who.innerHTML = '<span class="muted">گەڕان…</span>';
       try {
@@ -638,13 +666,20 @@
     let timer;
     gc.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(lookup, 450); });
     const nocode = m.querySelector('[data-nocode]'), labelWrap = m.querySelector('[data-label-wrap]');
-    nocode.addEventListener('change', () => { labelWrap.hidden = !nocode.checked; gc.disabled = nocode.checked; who.hidden = nocode.checked; (nocode.checked ? m.querySelector('#glLabel') : gc).focus(); });
+    nocode.addEventListener('change', () => { labelWrap.hidden = !nocode.checked; gc.disabled = nocode.checked; who.hidden = nocode.checked; if (prealert) renderTrackNote(); (nocode.checked ? m.querySelector('#glLabel') : gc).focus(); });
+    // What the number says: already received, new, or registered in advance for someone.
+    const renderTrackNote = () => {
+      if (!cleanTracking(track.value)) { trackNote.innerHTML = ''; return; }
+      if (duplicate) { trackNote.innerHTML = '<div class="gl-dup" role="alert">' + parcelHtml(duplicate) + '</div>'; return; }
+      const chosen = nocode.checked ? { id: 'typed-name', gc_code: '' } : customer;
+      trackNote.innerHTML = '<span class="pill mint">✓ پارسێلی نوێیە</span>' + (prealert ? prealertHtml(prealert, chosen, R.origin) : '');
+    };
 
     // A parcel can be received once: check the number as soon as it is scanned or typed.
     const checkTracking = async () => {
       const t = cleanTracking(track.value);
       if (t && track.value !== t) track.value = t;
-      duplicate = null;
+      duplicate = null; prealert = null;
       track.classList.remove('gl-bad');
       if (!t) { trackNote.innerHTML = ''; return; }
       if (!/^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(t)) { trackNote.innerHTML = '<span class="pill red">ژمارەی تراکینگ دروست نییە</span>'; return; }
@@ -654,8 +689,17 @@
         const r = await api('?view=parcel&tracking=' + encodeURIComponent(t));
         if (seq !== trackSeq) return;
         duplicate = r.parcel || null;
+        prealert = duplicate ? null : (r.prealert || null);
         track.classList.toggle('gl-bad', Boolean(duplicate));
-        trackNote.innerHTML = duplicate ? '<div class="gl-dup" role="alert">' + parcelHtml(duplicate) + '</div>' : '<span class="pill mint">✓ پارسێلی نوێیە</span>';
+        // Registered in advance: its owner goes into an empty GC field (and the cartons they announced).
+        if (prealert && !gc.value.trim() && !nocode.checked && prealert.customer?.gc_code) {
+          gc.value = prealert.customer.gc_code;
+          ++lookupSeq; clearTimeout(timer);
+          showCustomer(prealert.customer, ' <span class="pill mint">✓ لە تراکینگی پێشوەختەوە</span>');
+          const boxes = m.querySelector('#glBoxes');
+          if (prealert.expected_boxes && boxes.value === '1') { boxes.value = String(prealert.expected_boxes); syncStickers(); }
+        }
+        renderTrackNote();
       } catch (err) { if (seq === trackSeq) trackNote.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; }
     };
     let trackTimer;
@@ -678,7 +722,8 @@
         if (!out) return;
         // The label photo goes with the receipt, so the customer sees it too.
         if (out.photo) photos.add(await shrink(out.photo));
-        if (out.tracking) { track.value = out.tracking; readMethod = out.trackingMethod || 'barcode'; carrier = out.carrier || ''; syncStickers(); checkTracking(); }
+        let checking = null;
+        if (out.tracking) { track.value = out.tracking; readMethod = out.trackingMethod || 'barcode'; carrier = out.carrier || ''; syncStickers(); checking = checkTracking(); }
         if (out.gc) {
           if (nocode.checked) { nocode.checked = false; nocode.dispatchEvent(new Event('change')); }
           gc.value = out.gc;
@@ -690,7 +735,9 @@
           if (out.gcVerified && out.customer) { ++lookupSeq; clearTimeout(timer); showCustomer(out.customer, note); }
           else await lookup(note);
         }
-        const missing = [!out.tracking && 'بارکۆد', !out.gc && 'کۆدی GC'].filter(Boolean);
+        // No GC code on the label: a number registered in advance still names the customer.
+        if (!out.gc && checking) await checking;
+        const missing = [!out.tracking && 'بارکۆد', !out.gc && !gc.value.trim() && 'کۆدی GC'].filter(Boolean);
         toast(missing.length ? missing.join(' و ') + ' نەخوێندرایەوە؛ بە دەست بینووسە.' : 'لیبڵ خوێندرایەوە ✓', missing.length ? 'bad' : '');
         (missing.length ? (!out.tracking ? track : gc) : m.querySelector('#glBoxes')).focus();
       } catch (err) { toast(kuError(err?.message || 'سکان سەرنەکەوت'), 'bad'); }
@@ -701,6 +748,8 @@
       e.preventDefault();
       const btn = form.querySelector('.gl-submit');
       if (duplicate) { toast('ئەم پارسێلە پێشتر وەرگیراوە.', 'bad'); track.focus(); return; }
+      if (prealert && !nocode.checked && customer && String(customer.id) !== String(prealert.customer?.id)
+        && !window.confirm('ئەم تراکینگە پێشوەختە بۆ ' + (prealert.customer?.gc_code || '') + ' تۆمارکراوە. بۆ ' + (customer.gc_code || '') + ' تۆماری بکەم؟')) return;
       const fd = new FormData();
       fd.append('action', 'receive');
       fd.append('load_id', load.id);
@@ -742,6 +791,8 @@
         + '<div class="muted">' + esc(r.item?.item_type) + ' · کۆی ئەم کڕیارە لەم بارەدا: ' + num(r.item?.boxes, 0) + ' کارتۆن · ' + num(r.item?.pieces, 0) + ' دانە'
         + (r.tracking_number ? ' · پارسێل ' + ltr(r.tracking_number) : '')
         + (r.notification?.queued ? ' · کڕیار لە پۆرتاڵ ئاگادار کرایەوە' : '') + '</div>'
+        + (r.prealert ? (r.prealert.matched ? '<div class="gl-pre">📦 تراکینگی پێشوەختەی کڕیار گەیشت ✓</div>'
+          : '<div class="gl-dup" role="alert">⚠️ ئەم تراکینگە بۆ ' + ltr(r.prealert.owner?.gc_code || '—') + ' ' + esc(r.prealert.owner?.name || '') + ' تۆمارکرابوو؛ لە لیستی تراکینگی پێشوەختە دەمێنێتەوە بۆ پشکنین.</div>') : '')
         + '<div class="gl-wa">' + waHtml(r.whatsapp_text) + '</div>'
         + (c?.whatsapp_group_name ? '<div class="muted">گروپی واتسەپ: <b>' + esc(c.whatsapp_group_name) + '</b></div>' : '')
         + (r.sticker_set ? '<div class="gl-stickers" data-stickers-out></div>' : '')
@@ -762,7 +813,7 @@
         result.hidden = true; form.hidden = false; photos.reset();
         ++lookupSeq; clearTimeout(timer);
         gc.value = ''; customer = null; who.innerHTML = '<span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span>';
-        track.value = ''; trackNote.innerHTML = ''; duplicate = null; readMethod = 'manual'; carrier = ''; track.classList.remove('gl-bad');
+        track.value = ''; trackNote.innerHTML = ''; duplicate = null; prealert = null; readMethod = 'manual'; carrier = ''; track.classList.remove('gl-bad');
         m.querySelector('#glBoxes').value = '1'; m.querySelector('#glPieces').value = '0'; m.querySelector('#glDkg').value = '';
         const c2 = m.querySelector('#glCbm'); if (c2) c2.value = '';
         stickersTouched = false; syncStickers();
@@ -947,6 +998,95 @@
 
   // ---------- prices ----------
   // Each route (Dubai land/air/sea, China air/sea, USA air) has its own price list.
+  // ---------- pre-alerts (تراکینگی پێشوەختە) ----------
+  const PRE_RESULT = { added: ['تۆمارکرا', 'mint'], exists: ['پێشتر تۆمارکرابوو', ''], received: ['پێشتر گەیشتووە', 'mint'], taken: ['بۆ کڕیارێکی دیکەیە', 'red'], invalid: ['ژمارەی هەڵە', 'red'] };
+  const preResultHtml = (out) => {
+    const s = out.summary || {};
+    const others = (out.results || []).filter((x) => x.result !== 'added');
+    return '<div class="gl-pre" role="status">✅ ' + num(s.added || 0, 0) + ' ژمارە تۆمارکرا بۆ ' + ltr(out.customer?.gc_code || '') + ' ' + esc(out.customer?.name || '') + '</div>'
+      + (others.length ? '<ul class="gl-pre-results">' + others.map((x) => {
+        const [label, cls] = PRE_RESULT[x.result] || PRE_RESULT.invalid;
+        return '<li>' + ltr(x.tracking_number) + ' <span class="pill ' + cls + '">' + esc(label) + '</span>'
+          + (x.holder ? ' ' + ltr(x.holder.gc_code || '') + ' ' + esc(x.holder.name || '') : '') + '</li>';
+      }).join('') + '</ul>' : '');
+  };
+  // Numbers expected at the warehouse; staff register numbers for customers
+  // without a portal account, and cancel what will not come.
+  async function prealertsModal(wanted, flash = '') {
+    const mine = S.can.rates ? Object.keys(ROUTES) : (S.can.origins || []);
+    const origin = mine.includes(wanted) ? wanted : (mine[0] || 'dubai');
+    const r = await api('?view=prealerts&origin=' + encodeURIComponent(origin));
+    const list = r.prealerts || [];
+    const conflicts = list.filter((p) => p.received_for_other).length;
+    const tabs = mine.length > 1 ? '<div class="gl-rate-routes" role="group" aria-label="شوێن">' + mine.map((o) => '<button type="button" class="btn' + (o === origin ? ' primary' : '') + '" data-pre-origin="' + esc(o) + '">' + esc(oName(o)) + '</button>').join('') + '</div>' : '';
+    const row = (p) => '<tr data-pre-row data-search="' + esc([p.tracking_number, p.customer?.gc_code, p.customer?.name, p.description].filter(Boolean).join(' ').toUpperCase()) + '">'
+      + '<td>' + ltr(p.tracking_number) + '</td>'
+      + '<td>' + ltr(p.customer?.gc_code || '—') + ' ' + esc(p.customer?.name || '') + '</td>'
+      + '<td>' + esc(p.description || '—') + (p.expected_boxes ? ' · ' + num(p.expected_boxes, 0) + ' کارتۆن' : '') + '</td>'
+      + '<td>' + day(p.created_at) + ' <span class="muted">' + (p.added_by === 'staff' ? 'ستاف' : 'کڕیار') + '</span></td>'
+      + '<td>' + (p.received_for_other ? '<span class="pill red">بۆ ' + ltr(p.received_for_other.gc_code || '—') + ' وەرگیرا · بار ' + ltr(p.received_for_other.load_code || '—') + '</span>' : '<span class="pill warn">چاوەڕوان</span>') + '</td>'
+      + '<td><button type="button" class="btn danger" data-pre-cancel="' + esc(p.id) + '" data-pre-number="' + esc(p.tracking_number) + '">هەڵوەشاندنەوە</button></td></tr>';
+    const m = modal('📦 تراکینگی پێشوەختە · ' + esc(oName(origin)),
+      tabs
+      + '<p class="muted">کڕیاران لە پۆرتاڵ (یان ستاف بۆیان) ژمارەی تراکینگی پارسێلەکانیان پێش گەیشتن تۆمار دەکەن. کاتێک بارکۆدەکە سکان دەکرێت، سیستەم خاوەنەکەی دەناسێتەوە، تەنانەت ئەگەر کۆدی GC لەسەر لیبڵ نەبێت.</p>'
+      + '<form class="gl-form gl-pre-form" data-pre-add novalidate>'
+      + '<div class="form-grid gl-grid4">'
+      + '<div class="form-field"><label for="glPreGc">کۆدی کڕیار (GC)</label><input id="glPreGc" class="field" dir="ltr" autocomplete="off" placeholder="GC-1234" maxlength="34"></div>'
+      + '<div class="form-field"><label for="glPreOrigin">لە</label><select id="glPreOrigin" class="field">' + Object.keys(ROUTES).map((o) => '<option value="' + o + '"' + (o === origin ? ' selected' : '') + '>' + esc(oName(o)) + '</option>').join('') + '</select></div>'
+      + '<div class="form-field"><label for="glPreDesc">کاڵا (ئارەزوومەندانە)</label><input id="glPreDesc" class="field" maxlength="200" placeholder="SHEIN، جلوبەرگ…"></div>'
+      + '<div class="form-field"><label for="glPreBoxes">کارتۆن (ئارەزوومەندانە)</label><input id="glPreBoxes" class="field" type="number" inputmode="numeric" min="1" max="9999"></div>'
+      + '</div>'
+      + '<div class="gl-customer" data-pre-who aria-live="polite"><span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span></div>'
+      + '<div class="form-field"><label for="glPreNums">ژمارەکانی تراکینگ (هەر دێڕێک یەک ژمارە، تا ٥٠)</label><textarea id="glPreNums" class="field" rows="4" dir="ltr" spellcheck="false" autocapitalize="characters" placeholder="JTE300544429585&#10;SH1234567890"></textarea></div>'
+      + '<div class="modal-foot"><button class="btn primary" type="submit">تۆمارکردن</button></div>'
+      + '<div data-pre-result aria-live="polite">' + flash + '</div></form>'
+      + '<div class="gl-pre-head"><h3 class="gl-h3">چاوەڕوانن: ' + num(list.length, 0) + (conflicts ? ' <span class="pill red">' + num(conflicts, 0) + ' بۆ کەسێکی دیکە وەرگیراون</span>' : '') + '</h3>'
+      + (list.length ? '<input class="field" data-pre-search type="search" placeholder="گەڕان: تراکینگ، GC، ناو…" aria-label="گەڕان لە تراکینگی پێشوەختە">' : '') + '</div>'
+      + (list.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>تراکینگ</th><th>کڕیار</th><th>کاڵا</th><th>تۆمارکرا</th><th>دۆخ</th><th></th></tr></thead><tbody>' + list.map(row).join('') + '</tbody></table></div>'
+        : '<div class="empty gl-small-empty">هیچ تراکینگێکی چاوەڕوانکراو نییە.</div>'),
+      { wide: true });
+    m.querySelectorAll('[data-pre-origin]').forEach((b) => b.addEventListener('click', () => prealertsModal(b.dataset.preOrigin).catch((e) => toast(kuError(e.message), 'bad'))));
+    const gcIn = m.querySelector('#glPreGc'), whoEl = m.querySelector('[data-pre-who]');
+    let seq = 0, t;
+    gcIn.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        const code = gcIn.value.trim(), mySeq = ++seq;
+        if (!code) { whoEl.innerHTML = '<span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span>'; return; }
+        try {
+          const c = (await api('?view=customer&code=' + encodeURIComponent(code))).customer;
+          if (mySeq !== seq) return;
+          whoEl.innerHTML = c ? '<b>' + esc(c.name || '') + '</b> ' + ltr(c.gc_code) + (c.has_account ? ' <span class="pill mint">لە پۆرتاڵ دەیبینێت</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە</span>') : '<span class="pill red">ئەم کۆدە نەدۆزرایەوە</span>';
+        } catch (err) { if (mySeq === seq) whoEl.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; }
+      }, 450);
+    });
+    m.querySelector('[data-pre-add]').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = e.currentTarget.querySelector('[type=submit]');
+      const numbers = m.querySelector('#glPreNums').value;
+      if (!gcIn.value.trim()) { toast('کۆدی GC ـی کڕیار بنووسە.', 'bad'); gcIn.focus(); return; }
+      if (!numbers.split(/[\r\n,;،]+/).map(cleanTracking).some(Boolean)) { toast('لانیکەم یەک ژمارەی تراکینگ بنووسە.', 'bad'); m.querySelector('#glPreNums').focus(); return; }
+      btn.disabled = true;
+      try {
+        const out = await post('prealert_add', { gc_code: gcIn.value.trim(), origin: m.querySelector('#glPreOrigin').value, tracking_numbers: numbers,
+          description: m.querySelector('#glPreDesc').value.trim(), expected_boxes: m.querySelector('#glPreBoxes').value || null });
+        toast(num(out.summary?.added || 0, 0) + ' ژمارە تۆمارکرا');
+        await prealertsModal(origin, preResultHtml(out));
+      } catch (err) { toast(kuError(err.message), 'bad'); }
+      finally { btn.disabled = false; }
+    });
+    m.querySelector('[data-pre-search]')?.addEventListener('input', (e) => {
+      const q = cleanTracking(e.target.value);
+      m.querySelectorAll('[data-pre-row]').forEach((tr) => { tr.hidden = Boolean(q) && !tr.dataset.search.replace(/\s+/g, '').includes(q); });
+    });
+    m.querySelectorAll('[data-pre-cancel]').forEach((b) => b.addEventListener('click', async () => {
+      if (!window.confirm('ژمارەی ' + b.dataset.preNumber + ' هەڵبوەشێنرێتەوە؟')) return;
+      b.disabled = true;
+      try { await post('prealert_cancel', { id: b.dataset.preCancel }); toast('هەڵوەشێنرایەوە'); b.closest('tr').remove(); }
+      catch (err) { b.disabled = false; toast(kuError(err.message), 'bad'); }
+    }));
+  }
+
   async function ratesModal(route) {
     const first = route || S.rateRoute || { origin: ROUTES[S.origin]?.includes(S.mode) ? S.origin : originsFor(S.mode)[0], mode: S.mode };
     S.rateRoute = first;

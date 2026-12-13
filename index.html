@@ -21,9 +21,9 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.json">
   <link rel="preload" href="/vendor/fonts/vazirmatn-variable-33.0.3.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app/portal.css?v=20261213-goods-1">
+  <link rel="stylesheet" href="/app/portal.css?v=20261213-prealert-1">
   <script src="/vendor/supabase-2.120.0.js" defer></script>
-  <script src="/app/portal.js?v=20261213-goods-1" defer></script>
+  <script src="/app/portal.js?v=20261213-prealert-1" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -226,6 +226,7 @@
           <div class="quick-actions">
             <a class="quick" href="#requests"><svg><use href="#i-plus"/></svg><span><strong>داواکاری باری نوێ</strong><small>نرخ وەربگرە یان بار تۆمار بکە</small></span></a>
             <a class="quick" href="#cargo"><svg><use href="#i-camera"/></svg><span><strong>کاڵاکانم لە بار</strong><small>وێنەی دوبەی و هەولێر، کێش و نرخ</small></span></a>
+            <a class="quick" href="#cargo" data-prealert-open><svg><use href="#i-pin"/></svg><span><strong>تراکینگی پێشوەختە</strong><small>ژمارەی تراکینگی کڕینەکانت تۆمار بکە</small></span></a>
             <a class="quick" href="#messages"><svg><use href="#i-chat"/></svg><span><strong>پەیوەندی بە ستاف</strong><small>پەیامی ڕاستەوخۆ بنێرە</small></span></a>
           </div>
         </section>
@@ -233,6 +234,7 @@
         <!-- Shipments -->
         <section class="view" data-view="shipments" hidden>
           <div class="kpis where-strip" id="whereStrip" role="group" aria-label="بار و کاڵاکانت ئێستا لە کوێن" hidden></div>
+          <a class="info-strip prealert-strip" id="prealertStrip" href="#cargo" hidden></a>
           <div class="toolbar">
             <label class="search"><svg><use href="#i-search"/></svg><input id="shipmentSearch" type="search" placeholder="گەڕان بە ژمارەی بار، جۆری کاڵا، Tracking ID یان ڕێگا" aria-label="گەڕان لە بارەکان"></label>
             <div class="chips" role="group" aria-label="پاڵاوتنی بارەکان">
@@ -248,6 +250,27 @@
         <!-- Goods in the Dubai → Erbil loads -->
         <section class="view" data-view="cargo" hidden>
           <div class="info-strip"><svg><use href="#i-camera"/></svg><p>هەر کاڵایەکت کە لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت و دەگاتە هەولێر وێنەی دەگیرێت و لێرە دەبینرێت. نرخ دوای کێشان (یان پێوانی CBM بۆ باری دەریایی) لە هەولێر دیاری دەکرێت.</p></div>
+          <article class="card prealert-card" id="prealertCard" hidden>
+            <header class="card-head">
+              <div><h3>📦 تراکینگی پێشوەختە</h3><small class="muted">ژمارەی تراکینگی کڕینەکانت (SHEIN، Amazon، J&amp;T…) پێش گەیشتن تۆمار بکە. کاتێک کۆگا بارکۆدەکە سکان دەکات، کاڵاکە ڕاستەوخۆ بە ناوی تۆوە تۆمار دەبێت، تەنانەت ئەگەر کۆدی GC لەسەر لیبڵ نەبێت.</small></div>
+              <span class="pill info" id="prealertCount" hidden></span>
+            </header>
+            <details class="prealert-add" id="prealertAdd">
+              <summary class="btn primary sm"><svg><use href="#i-plus"/></svg><span>زیادکردنی ژمارەی تراکینگ</span></summary>
+              <form id="prealertForm" class="form" novalidate>
+                <div class="form-grid">
+                  <label class="field span-2"><span>ژمارەکانی تراکینگ <small class="muted" id="preNumsCount">(هەر دێڕێک یەک ژمارە، تا ٥٠)</small></span><textarea id="preNums" rows="4" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585&#10;SH1234567890"></textarea></label>
+                  <label class="field"><span>لە کۆگای</span><select id="preOrigin"><option value="dubai">دوبەی</option><option value="china">چین</option><option value="usa">ئەمریکا</option></select></label>
+                  <label class="field"><span>ژمارەی کارتۆن (ئارەزوومەندانە)</span><input id="preBoxes" type="number" min="1" max="9999" step="1" inputmode="numeric" dir="ltr"></label>
+                  <label class="field span-2"><span>کاڵا (ئارەزوومەندانە)</span><input id="preDesc" maxlength="200" autocomplete="off" placeholder="بۆ نموونە: SHEIN، جلوبەرگ"></label>
+                </div>
+                <p class="form-msg" id="preMsg" role="status" aria-live="polite"></p>
+                <div class="prealert-result" id="preResult" hidden></div>
+                <button class="btn primary" type="submit" id="preSubmit">تۆمارکردن</button>
+              </form>
+            </details>
+            <div id="prealertList" class="prealert-list"></div>
+          </article>
           <div class="kpis" id="cargoKpis"></div>
           <div class="card cargo-account" id="cargoAccount" hidden></div>
           <div class="toolbar">

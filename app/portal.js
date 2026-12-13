@@ -768,6 +768,153 @@
     }).join('');
   };
 
+  /* Pre-alerts: tracking numbers the customer registers before the parcel reaches the
+     warehouse (customer-self prealert_add / prealert_cancel). The origin scan matches
+     the barcode to this list, so the parcel is booked to the customer without a GC label. */
+  const PREALERT_MAX = 50;
+  const PREALERT_RESULT = {
+    added: ['ok', 'تۆمارکرا'],
+    exists: ['info', 'پێشتر تۆمارت کردبوو'],
+    received: ['ok', 'کاڵاکەی گەیشتووە'],
+    taken: ['danger', 'بۆ هەژمارێکی تر تۆمارکراوە — پەیوەندی بە ستاف بکە'],
+    invalid: ['danger', 'ژمارەکە دروست نییە'],
+  };
+  const prealerts = () => (Array.isArray(data().prealerts) ? data().prealerts : []);
+  // The same split as the server: one number per line, or separated by commas.
+  const prealertInput = (value) => [...new Set(String(value || '').split(/[\r\n,;،]+/)
+    .map((part) => part.normalize('NFKC').replace(/\s+/g, '').toUpperCase()).filter(Boolean))];
+  const prealertRow = (row) => {
+    const waiting = row.status === 'waiting';
+    const goods = [row.description, Number(row.expected_boxes) > 0 ? `${num(row.expected_boxes, 0)} کارتۆن` : ''].filter(Boolean).join(' · ');
+    const search = [row.tracking_number, row.description, CARGO_ORIGIN[row.origin], row.load_code].join(' ').toLowerCase();
+    return `<li class="prealert-row${waiting ? '' : ' is-received'}" data-pre-row data-search="${esc(search)}">
+      <div class="prealert-main">
+        <strong class="mono">${ltrText(row.tracking_number)}</strong>
+        <small class="muted">${esc(CARGO_ORIGIN[row.origin] || CARGO_ORIGIN.dubai)}${goods ? ` · ${esc(goods)}` : ''}${row.added_by === 'staff' ? ' · ستاف تۆماری کرد' : ''}</small>
+      </div>
+      ${waiting
+        ? `<span class="pill warn">چاوەڕوانی گەیشتن</span><small class="muted">${esc(fmtDate(row.created_at, false))}</small><button type="button" class="btn danger-ghost sm" data-prealert-cancel="${esc(row.id)}">لابردن</button>`
+        : `<span class="pill ok">گەیشت${row.load_code ? ` · بار ${esc(row.load_code)}` : ''}</span><small class="muted">${esc(fmtDate(row.received_at, false))}</small>`}
+    </li>`;
+  };
+  const renderPrealerts = () => {
+    const card = byId('prealertCard');
+    const strip = byId('prealertStrip');
+    if (state.accountBlocked) { card.hidden = true; strip.hidden = true; return; }
+    card.hidden = false;
+    const rows = prealerts();
+    const waiting = rows.filter((row) => row.status === 'waiting');
+    const received = rows.filter((row) => row.status === 'received');
+    const count = byId('prealertCount');
+    count.hidden = !waiting.length;
+    count.textContent = `${num(waiting.length, 0)} چاوەڕوان`;
+    strip.hidden = !waiting.length;
+    strip.innerHTML = `${icon('pin')}<span><strong>${ltrText(num(waiting.length, 0))}</strong> ژمارەی تراکینگت چاوەڕوانی گەیشتنە بە کۆگا. بۆ بینین و زیادکردن دابگرە.</span>`;
+    // Start the form on the warehouse the customer uses most recently.
+    const origin = byId('preOrigin');
+    if (!origin.dataset.dirty) {
+      const last = rows[0]?.origin || cargoLines()[0]?.origin;
+      if (CARGO_ORIGIN[last]) origin.value = last;
+    }
+    const list = byId('prealertList');
+    if (!rows.length) {
+      list.innerHTML = '<p class="fine">هێشتا هیچ ژمارەیەکت تۆمار نەکردووە. کاتێک شتێک دەکڕیت، ژمارەی تراکینگەکەی لێرە بنووسە.</p>';
+      return;
+    }
+    const term = (byId('preSearch')?.value || '').trim();
+    list.innerHTML = `${rows.length > 6 ? `<label class="search"><svg><use href="#i-search"/></svg><input id="preSearch" type="search" placeholder="گەڕان بە ژمارەی تراکینگ یان کاڵا" aria-label="گەڕان لە تراکینگەکان" value="${esc(term)}"></label>` : ''}
+      ${waiting.length ? `<h4 class="prealert-title">چاوەڕوانی گەیشتن (${ltrText(num(waiting.length, 0))})</h4><ul class="prealert-rows">${waiting.map(prealertRow).join('')}</ul>` : ''}
+      ${received.length ? `<details class="prealert-received"${waiting.length ? '' : ' open'}><summary>گەیشتووەکان (${ltrText(num(received.length, 0))})</summary><ul class="prealert-rows">${received.map(prealertRow).join('')}</ul></details>` : ''}
+      <p class="fine" id="preNoMatch" hidden>هیچ ژمارەیەک نەدۆزرایەوە.</p>`;
+    if (term) filterPrealerts(term);
+  };
+  const filterPrealerts = (value) => {
+    const term = String(value || '').trim().toLowerCase();
+    let shown = 0;
+    $$('[data-pre-row]').forEach((row) => {
+      const hit = !term || row.dataset.search.includes(term);
+      row.hidden = !hit;
+      if (hit) shown += 1;
+    });
+    if (term) { const received = document.querySelector('.prealert-received'); if (received) received.open = true; }
+    const none = byId('preNoMatch');
+    if (none) none.hidden = shown > 0;
+  };
+  const countPrealertInput = () => {
+    const total = prealertInput(byId('preNums').value).length;
+    const node = byId('preNumsCount');
+    node.textContent = total ? `(${num(total, 0)} ژمارە${total > PREALERT_MAX ? ` — زۆرترین ${PREALERT_MAX}` : ''})` : '(هەر دێڕێک یەک ژمارە، تا ٥٠)';
+    node.classList.toggle('is-over', total > PREALERT_MAX);
+  };
+  const openPrealertForm = () => {
+    const box = byId('prealertAdd');
+    box.open = true;
+    window.setTimeout(() => {
+      box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      byId('preNums').focus({ preventScroll: true });
+    }, 60);
+  };
+  const onPrealertAdd = async (event) => {
+    event.preventDefault();
+    const msg = byId('preMsg');
+    const result = byId('preResult');
+    const button = byId('preSubmit');
+    const numbers = prealertInput(byId('preNums').value);
+    result.hidden = true;
+    if (!numbers.length) { setMsg(msg, 'لانیکەم یەک ژمارەی تراکینگ بنووسە.', 'error'); byId('preNums').focus(); return; }
+    if (numbers.length > PREALERT_MAX) { setMsg(msg, `لە یەک جاردا زۆرترین ${PREALERT_MAX} ژمارە بنووسە.`, 'error'); return; }
+    const boxesText = byId('preBoxes').value.trim();
+    const boxes = boxesText ? Number(boxesText) : null;
+    if (boxes !== null && (!Number.isInteger(boxes) || boxes < 1 || boxes > 9999)) { setMsg(msg, 'ژمارەی کارتۆن دەبێت ١ تا ٩٩٩٩ بێت.', 'error'); byId('preBoxes').focus(); return; }
+    setMsg(msg, '');
+    busy(button, true);
+    try {
+      const reply = await customerApi('prealert_add', {
+        tracking_numbers: numbers,
+        origin: byId('preOrigin').value,
+        description: byId('preDesc').value.trim() || null,
+        expected_boxes: boxes,
+      });
+      if (Array.isArray(reply.prealerts)) state.data.prealerts = reply.prealerts;
+      const rows = Array.isArray(reply.results) ? reply.results : [];
+      const summary = reply.summary || {};
+      const problems = rows.filter((row) => row.result !== 'added');
+      const added = Number(summary.added) || 0;
+      setMsg(msg, added ? `${num(added, 0)} ژمارە تۆمارکرا. کاتێک دەگاتە کۆگا ئاگادارت دەکەینەوە.` : 'هیچ ژمارەیەکی نوێ تۆمار نەکرا.', added ? 'success' : 'error');
+      result.innerHTML = problems.length ? `<ul>${problems.map((row) => {
+        const [tone, label] = PREALERT_RESULT[row.result] || PREALERT_RESULT.invalid;
+        return `<li><strong class="mono">${ltrText(row.tracking_number)}</strong><span class="pill ${tone}">${esc(label)}</span></li>`;
+      }).join('')}</ul>` : '';
+      result.hidden = !problems.length;
+      // Keep only the numbers that can still be fixed, so a typo is easy to correct.
+      byId('preNums').value = rows.filter((row) => row.result === 'invalid').map((row) => row.tracking_number).join('\n');
+      if (!byId('preNums').value) { byId('preDesc').value = ''; byId('preBoxes').value = ''; }
+      countPrealertInput();
+      renderPrealerts();
+      if (added) toast(`${num(added, 0)} ژمارەی تراکینگ تۆمارکرا.`, 'success');
+    } catch (error) {
+      setMsg(msg, error.message || 'تۆمارکردن سەرکەوتوو نەبوو.', 'error');
+    } finally {
+      busy(button, false);
+    }
+  };
+  const cancelPrealert = async (button) => {
+    const row = prealerts().find((item) => String(item.id) === button.dataset.prealertCancel);
+    if (!window.confirm(`ژمارەی ${row?.tracking_number || ''} لە لیستەکە لادەبرێت. دڵنیایت؟`)) return;
+    busy(button, true);
+    try {
+      const reply = await customerApi('prealert_cancel', { id: button.dataset.prealertCancel });
+      if (Array.isArray(reply.prealerts)) state.data.prealerts = reply.prealerts;
+      else state.data.prealerts = prealerts().filter((item) => String(item.id) !== button.dataset.prealertCancel);
+      renderPrealerts();
+      toast('ژمارەکە لابرا.', 'success');
+    } catch (error) {
+      busy(button, false);
+      toast(error.message, 'error');
+      if (error.status === 409) load().catch(() => {});
+    }
+  };
+
   /* A goods line as an entry of "بارەکانم": in a few words, where it is now. */
   const daysSince = (value) => { const t = stamp(value); return t ? Math.max(0, Math.floor((Date.now() - t) / 86400000)) : null; };
   const cargoReceivedOn = (line) => (Array.isArray(line.dubai_received_dates) ? line.dubai_received_dates : []).filter(Boolean).sort().pop() || null;
@@ -969,6 +1116,7 @@
     renderShipments();
     renderReceipts();
     renderCargo();
+    renderPrealerts();
     renderQuotes();
     renderFinance();
     renderNotifications();
@@ -1659,6 +1807,10 @@
     byId('profileForm').addEventListener('submit', onProfile);
     byId('passwordForm').addEventListener('submit', onPassword);
     byId('prefsForm').addEventListener('submit', onPrefs);
+    byId('prealertForm').addEventListener('submit', onPrealertAdd);
+    byId('preNums').addEventListener('input', countPrealertInput);
+    byId('preOrigin').addEventListener('change', (e) => { e.currentTarget.dataset.dirty = '1'; });
+    byId('prealertList').addEventListener('input', (e) => { if (e.target.id === 'preSearch') filterPrealerts(e.target.value); });
     byId('profileForm').addEventListener('input', (e) => { e.currentTarget.dataset.dirty = '1'; });
     byId('prefsForm').addEventListener('change', (e) => { e.currentTarget.dataset.dirty = '1'; });
     ['reqMode', 'reqProduct'].forEach((id) => byId(id).addEventListener('change', syncRequestForm));
@@ -1686,6 +1838,8 @@
       }
       if (d.shipment) return openShipment(d.shipment);
       if (d.cargoOpen) return openCargo(d.cargoOpen);
+      if (d.prealertCancel) return cancelPrealert(target);
+      if (d.prealertOpen !== undefined) return openPrealertForm();
       if (d.closeDrawer !== undefined) return closeDrawer();
       if (d.openSidebar !== undefined) return openSidebar();
       if (d.closeSidebar !== undefined) return closeSidebar();
