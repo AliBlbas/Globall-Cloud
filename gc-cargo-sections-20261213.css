@@ -1,0 +1,47 @@
+/* Staff Console — cargo sections: all loads, region cargo tabs, four warehouses and the manifest. Uses the console's own tokens. */
+.gcs .section-head{margin-top:2px}
+.gcs-legacy-bar{margin:0 0 12px}
+.gcs-seg{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.gcs-seg-btn{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:7px 13px;border:1px solid var(--line2);border-radius:999px;background:rgba(255,255,255,.025);color:var(--text);font:700 12px/1.4 var(--font);cursor:pointer;transition:border-color .15s,background .15s}
+.gcs-seg-btn:hover,.gcs-seg-btn:focus-visible{border-color:rgba(139,234,246,.55);outline:none;box-shadow:0 0 0 3px rgba(139,234,246,.09)}
+.gcs-seg-btn.active{border-color:rgba(99,232,182,.65);background:linear-gradient(135deg,rgba(99,232,182,.16),rgba(24,201,232,.08))}
+.gcs-seg-btn em{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:rgba(139,234,246,.14);color:var(--cyan2);font:800 10px/20px var(--font);font-style:normal;text-align:center}
+.gcs-seg-btn.active em{background:var(--mint);color:#02161c}
+.gcs-legacy-bar .gcs-seg{margin:0;padding:5px;border:1px solid var(--line2);border-radius:999px;background:rgba(255,255,255,.02);width:max-content;max-width:100%}
+.gcs-legacy-bar .gcs-seg-btn{border-color:transparent;background:none}
+.gcs-legacy-bar .gcs-seg-btn.active{border-color:rgba(99,232,182,.55);background:linear-gradient(135deg,rgba(99,232,182,.16),rgba(24,201,232,.08))}
+.gcs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.gcs-toolbar .gcs-seg{margin:0}
+.gcs-toolbar .field{flex:1 1 200px;min-width:0}
+.gcs-kpi{margin-bottom:12px}
+.gcs-empty{margin-top:4px}
+.gcs-wh-load{margin-bottom:12px}
+.gcs-wh-load .card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.gcs-wh-load .card-head h3{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0}
+.gcs-wh-load .card-head .muted{display:block;margin-top:4px;font-size:11px}
+.gcs-wh-load .actions{display:flex;gap:6px;flex-wrap:wrap}
+.gcs-onway{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;border:1px dashed var(--line2);border-radius:14px;color:var(--muted);font-size:12px}
+.gcs-chip{min-height:32px;padding:4px 11px;border:1px solid var(--line2);border-radius:999px;background:rgba(255,255,255,.03);color:var(--text);font:700 11px/1.4 var(--font);cursor:pointer}
+.gcs-chip:hover,.gcs-chip:focus-visible{border-color:var(--cyan);outline:none}
+.gcs-sheet-btn{min-height:30px;padding:4px 10px;font-size:11px;white-space:nowrap}
+.gl-table tbody tr[data-manifest]{cursor:pointer}
+.gl-table tbody tr[data-manifest]:focus-visible,.gl-table tbody tr[data-item]:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+/* One region per Cargo tab: its transport modes sit side by side */
+.gl-regions.gl-regions-one{grid-template-columns:minmax(0,1fr)}
+.gl-regions-one .gl-region-card{grid-template-columns:minmax(150px,220px) minmax(0,1fr);align-items:center}
+.gl-regions-one .gl-region-head{border-bottom:0;padding-bottom:0}
+.gl-regions-one .gl-region-routes{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+/* Printed manifest: signatures under the table */
+.gcs-sign{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:22px}
+.gcs-sign div{display:grid;gap:26px;font-size:11px;color:#2c4257}
+.gcs-sign i{display:block;border-bottom:1px solid #6c8296}
+@media(max-width:760px){
+  .gcs-seg{gap:5px}
+  .gcs-seg-btn{min-height:36px;padding:6px 10px;font-size:11px}
+  .gcs-legacy-bar .gcs-seg{width:100%;border-radius:16px}
+  .gcs-legacy-bar .gcs-seg-btn{flex:1 1 0;justify-content:center}
+  .gl-regions-one .gl-region-card{grid-template-columns:1fr}
+  .gl-regions-one .gl-region-routes{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+  .gcs-toolbar .gcs-seg{width:100%}
+}
+@media(prefers-reduced-motion:reduce){.gcs-seg-btn{transition:none}}

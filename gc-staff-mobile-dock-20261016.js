@@ -7,7 +7,8 @@
     ['overview', 'داشبۆرد', 'home'],
     ['shipments', 'بارەکان', 'package'],
     ['requests', 'Inbox', 'inbox'],
-    ['warehouses', 'کۆگا', 'warehouse'],
+    // Warehouses are one tab per place: the dock opens this staff member's own warehouse.
+    ['@home-warehouse', 'کۆگا', 'warehouse'],
     ['alerts', 'ئاگاداری', 'bell']
   ];
   const iconMarkup = {
@@ -21,6 +22,9 @@
 
   const navButtons = () => [...document.querySelectorAll('.gc-side .nav-btn[data-tab]')];
   const findNav = (tab) => navButtons().find((button) => button.dataset.tab === tab);
+  const homeWarehouse = () => document.querySelector('.gc-side .nav-btn[data-home-wh]')?.dataset.tab
+    || navButtons().find((button) => button.dataset.tab.startsWith('wh-'))?.dataset.tab || 'warehouses';
+  const dockTabs = () => primary.map(([tab, label, icon]) => [tab === '@home-warehouse' ? homeWarehouse() : tab, label, icon]);
   const navigate = (tab) => {
     // The land-manifest module has state of its own, so keep its delegated route.
     if (tab === 'land-manifests') return findNav(tab)?.click();
@@ -37,7 +41,8 @@
     const side = document.querySelector('.gc-side');
     const topActions = document.querySelector('.top-actions');
     if (!side || !topActions || document.getElementById('gcStaffMobileDock')) return false;
-    if (!primary.every(([tab]) => findNav(tab))) return false;
+    const quick = dockTabs();
+    if (!quick.every(([tab]) => findNav(tab))) return false;
 
     const backdrop = document.createElement('div');
     backdrop.className = 'gc-staff-mobile-backdrop';
@@ -88,7 +93,7 @@
     dock.id = 'gcStaffMobileDock';
     dock.setAttribute('aria-label', 'ناوبەری خێرای ستاف');
 
-    primary.forEach(([tab, label, icon]) => {
+    quick.forEach(([tab, label, icon]) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.mobileTab = tab;

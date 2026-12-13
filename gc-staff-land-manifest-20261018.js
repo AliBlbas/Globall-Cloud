@@ -511,27 +511,22 @@
     if(action==='cancel-edit-row'){state.editId='';state.editRow=null;renderDetailIntoView({manifest:state.current,lines:state.lines});return}
     if(action==='save-edit-row'){await saveEditRow();return}
   };
-  const mount = () => {
-    const nav=$('.gc-side .nav');
-    if(nav&&!$('[data-tab="land-manifests"]',nav)){
-      const btn=document.createElement('button');
-      btn.type='button';btn.className='nav-btn';btn.dataset.tab='land-manifests';
-      btn.innerHTML='<span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3zM7 7V4h10v3M7 12h10M7 16h6"/></svg></span><span>مانيفێستی دوبەی</span><em class="nav-badge hidden">0</em>';
-      const before=nav.querySelector('[data-tab="warehouses"]');
-      const group=before?.closest('.nav-group');
-      // The Staff navigation can be grouped after authentication. Insert into
-      // the same group as Warehouses instead of using a non-child reference.
-      if(before&&group)group.insertBefore(btn,before);
-      else if(before&&before.parentElement===nav)nav.insertBefore(btn,before);
-      else{
-        const primaryGroup=nav.querySelector('.nav-group[aria-label="سەرەکی و بار"]');
-        (primaryGroup||nav).appendChild(btn);
-      }
-    }
+  // The Staff Console's «مانیفێست» tab now lists shipped cargo loads (gc-cargo-sections-20261213.js).
+  // This older Excel manifest of Dubai land rows opens from a button there instead of its own nav tab.
+  const open=()=>{
+    state.active=true;
+    $$('.nav-btn').forEach(x=>x.classList.toggle('active',x.dataset.tab==='manifest'));
+    document.title='مانيفێستی دوبەی — Globall Cloud Staff';
+    const title=$('#pageTitle');if(title)title.textContent='مانيفێستی Excel ی دوبەی (کۆن)';
+    const sub=$('#pageSub');if(sub)sub.textContent='Excel · manifest · boxes · pcs · kg · sell price';
+    renderDashboard();
   };
+  window.gcLandManifestOpen=open;
   document.addEventListener('click',(event)=>{
     const el=event.target.closest('[data-action]');
     if(!el||!$('#view')?.closest('.gc-shell'))return;
+    // Another tab replaced the view (for example from the mobile dock): stop handling its buttons.
+    if(state.active&&!$('#view .gc-land-manifest'))state.active=false;
     if(state.active){
       const action=el.dataset.action;
       if(action){event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();void clickAction(action,el)}
@@ -542,11 +537,7 @@
     if(!tab)return;
     if(tab.dataset.tab==='land-manifests'){
       event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-      state.active=true;$$('.nav-btn').forEach(x=>x.classList.toggle('active',x===tab));
-      document.title='مانيفێستی دوبەی — Globall Cloud Staff';
-      const title=$('#pageTitle');if(title)title.textContent='مانيفێستی دوبەی → هەولێر';
-      const sub=$('#pageSub');if(sub)sub.textContent='Excel · manifest · boxes · pcs · kg · sell price';
-      renderDashboard();
+      open();
     }else{
       state.active=false;
     }
@@ -558,7 +549,4 @@
   document.addEventListener('change',(event)=>{
     if(event.target.id==='gc-land-import-file') void importFile(event.target.files?.[0]);
   },true);
-  const observer=new MutationObserver(()=>mount());
-  observer.observe(document.documentElement,{childList:true,subtree:true});
-  mount();
 })();
