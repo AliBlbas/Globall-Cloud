@@ -21,9 +21,9 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.json">
   <link rel="preload" href="/vendor/fonts/vazirmatn-variable-33.0.3.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app/portal.css?v=20261212-cargo-2">
+  <link rel="stylesheet" href="/app/portal.css?v=20261213-goods-1">
   <script src="/vendor/supabase-2.120.0.js" defer></script>
-  <script src="/app/portal.js?v=20261212-cargo-2" defer></script>
+  <script src="/app/portal.js?v=20261213-goods-1" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -209,7 +209,7 @@
           </div>
           <div class="kpis">
             <a class="kpi" href="#shipments"><span class="kpi-icon"><svg><use href="#i-box"/></svg></span><span class="kpi-label">کۆی بارەکان</span><strong id="kpiShipments">—</strong></a>
-            <a class="kpi" href="#shipments" data-filter-link="active"><span class="kpi-icon teal"><svg><use href="#i-truck"/></svg></span><span class="kpi-label">لە ڕێگادا</span><strong id="kpiMoving">—</strong></a>
+            <a class="kpi" href="#shipments" data-filter-link="active"><span class="kpi-icon teal"><svg><use href="#i-truck"/></svg></span><span class="kpi-label">چالاک · نەگەیەنراو</span><strong id="kpiMoving">—</strong></a>
             <a class="kpi" href="#finance"><span class="kpi-icon amber"><svg><use href="#i-wallet"/></svg></span><span class="kpi-label">بڕی ماوە</span><strong id="kpiDue" dir="ltr">—</strong></a>
             <a class="kpi" href="#notifications"><span class="kpi-icon blue"><svg><use href="#i-bell"/></svg></span><span class="kpi-label">ئاگادارکردنەوەی نوێ</span><strong id="kpiUnread">—</strong></a>
           </div>
@@ -232,8 +232,9 @@
 
         <!-- Shipments -->
         <section class="view" data-view="shipments" hidden>
+          <div class="kpis where-strip" id="whereStrip" role="group" aria-label="بار و کاڵاکانت ئێستا لە کوێن" hidden></div>
           <div class="toolbar">
-            <label class="search"><svg><use href="#i-search"/></svg><input id="shipmentSearch" type="search" placeholder="گەڕان بە Tracking ID، ڕێگا یان کاڵا" aria-label="گەڕان لە بارەکان"></label>
+            <label class="search"><svg><use href="#i-search"/></svg><input id="shipmentSearch" type="search" placeholder="گەڕان بە ژمارەی بار، جۆری کاڵا، Tracking ID یان ڕێگا" aria-label="گەڕان لە بارەکان"></label>
             <div class="chips" role="group" aria-label="پاڵاوتنی بارەکان">
               <button type="button" class="chip is-active" data-shipment-filter="all">هەموو</button>
               <button type="button" class="chip" data-shipment-filter="active">چالاک</button>

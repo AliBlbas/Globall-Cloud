@@ -420,6 +420,32 @@ a.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
 .mini-ship:hover { border-color: var(--brand); }
 .mini-ship .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
+/* Goods in the loads shown in "بارەکانم": where each one is now. */
+.where-strip { margin-bottom: 4px; }
+button.kpi { font: inherit; text-align: start; cursor: pointer; width: 100%; }
+button.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
+.where-tile.is-active { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft), var(--shadow); }
+.progress.p4 { grid-template-columns: repeat(4, 1fr); }
+.ship-goods .ship-id { direction: rtl; }
+.ship-route small { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+.ship-where { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--info-soft); color: var(--info); text-align: start; }
+.ship-where > svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
+.ship-where > span { display: grid; gap: 1px; min-width: 0; }
+.ship-where strong { font-size: 14px; font-weight: 800; color: var(--text); }
+.ship-where small { font-size: 12.5px; color: var(--text-2); font-weight: 500; }
+.tone-ok.ship-where, .tone-ok.where-now { background: var(--ok-soft); color: var(--ok); }
+.tone-warn.ship-where, .tone-warn.where-now { background: var(--warn-soft); color: var(--warn); }
+.tone-brand.ship-where, .tone-brand.where-now { background: var(--brand-soft); color: var(--brand-strong); }
+.tone-info.where-now { background: var(--info-soft); color: var(--info); }
+.ship-more { color: var(--brand-strong); font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
+.ship-side svg { width: 14px; height: 14px; vertical-align: -2px; }
+.where-now { display: flex; align-items: center; gap: 14px; border: 0; }
+.where-icon { width: 48px; height: 48px; flex: none; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, currentColor 14%, transparent); }
+.where-icon svg { width: 24px; height: 24px; }
+.where-now strong { display: block; font-size: 18px; font-weight: 900; color: var(--text); }
+.where-now small { display: block; color: var(--text-2); font-size: 13.5px; margin-top: 2px; }
+.where-now .eyebrow { color: inherit; margin: 0 0 2px; }
+
 /* Timeline */
 .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .steps li { display: grid; justify-items: center; gap: 6px; text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); position: relative; }
