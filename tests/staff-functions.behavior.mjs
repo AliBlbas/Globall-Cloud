@@ -1098,6 +1098,29 @@ fixtures.staff = savedStaff
   fixtures.customer_directory = savedDir; fixtures.quote_requests = savedQuotes; fixtures.__writes = []
 }
 
+// ---- account-admin: duplicate GC codes and literal search text
+{
+  const aa = await load('account-admin')
+  const savedDir = fixtures.customer_directory
+  fixtures.customer_directory = []; fixtures.__writes = []; fixtures.__ilikes = []
+  // Two "create customer" clicks race for one GC code: the second insert hits the unique key.
+  fixtures.__insertErrors = { customer_directory:[{ code:'23505', message:'duplicate key value violates unique constraint "customer_directory_code_key"', details:'Key (code)=(GC-340) already exists.' }] }
+  let r = await call(aa, 'super_admin', 'account-admin', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ kind:'customer', action:'create', data:{ name:'Test', gc_code:'GC-340' } }) })
+  ok('account-admin answers a taken GC code with 409 and a clear message, not 500', r.status === 409 && /GC/.test(r.body?.error || '') && !/duplicate key/.test(r.body?.error || ''), JSON.stringify(r))
+  fixtures.__insertErrors = { customer_directory:[{ code:'23505', message:'duplicate key value violates unique constraint "customer_directory_phone_key"' }] }
+  r = await call(aa, 'super_admin', 'account-admin', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ kind:'customer', action:'create', data:{ name:'Test 2', gc_code:'GC-341' } }) })
+  ok('account-admin answers any other taken unique key with 409', r.status === 409 && !/duplicate key/.test(r.body?.error || ''), JSON.stringify(r))
+  fixtures.__insertErrors = { customer_directory:[{ code:'42501', message:'permission denied for table customer_directory' }] }
+  r = await call(aa, 'super_admin', 'account-admin', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ kind:'customer', action:'create', data:{ name:'Test 3', gc_code:'GC-342' } }) })
+  ok('account-admin keeps 500 for database errors that are not a taken key', r.status === 500, JSON.stringify(r))
+  fixtures.__insertErrors = null
+  // Customer search: %, _ and \ typed by staff are matched as text, not as LIKE wildcards.
+  r = await call(aa, 'operations', 'account-admin?kind=customer_match&q=' + encodeURIComponent('GC_3%'))
+  const pats = (fixtures.__ilikes || []).filter(x => x.table === 'customer_directory').map(x => x.val)
+  ok('customer search escapes LIKE wildcards in what staff type', r.status === 200 && pats.length > 0 && pats.every(v => v === '%GC\\_3\\%%'), JSON.stringify({ status:r.status, pats }))
+  fixtures.customer_directory = savedDir; fixtures.__writes = []; fixtures.__ilikes = []
+}
+
 // ---- retired stubs
 for (const n of ['rapid-responder','staff-v5-data']) { h = await load(n); const res = await h(new Request('https://x.test/f',{headers:{Authorization:'Bearer x'}})); const b = await res.json(); ok(`${n} returns 410`, res.status===410 && b.code==='endpoint_retired') }
 fs.rmSync(OUT, { recursive: true, force: true })

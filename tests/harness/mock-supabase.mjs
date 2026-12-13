@@ -148,6 +148,8 @@ export async function installMocks(page, { role = 'anon', overrides = {} } = {})
     if (key === 'fn:customer-self') return role === 'customer' ? json(route, customerPayload()) : json(route, { error: 'Unauthorized' }, 401);
     if (key === 'fn:customer-gc-login') return json(route, { session: sessionFor('customer') });
     if (key === 'fn:cargo-loads') return role === 'staff' ? json(route, cargoLoadsMock(url, request)) : json(route, { error: 'Unauthorized' }, 401);
+    // Excel review lists import batches as { batches: [...] }, like excel-import-control.
+    if (key === 'fn:excel-import-control') return role === 'staff' ? json(route, request.method() === 'GET' ? { batches: [] } : { ok: true }) : json(route, { error: 'Forbidden' }, 403);
     if (key === 'fn:staff-auth-verify') return role === 'staff' ? json(route, { authorized: true, staff: staffProfile() }) : json(route, { error: 'Forbidden' }, 403);
     if (key === 'fn:staff-data-health') return role === 'staff'
       ? json(route, {

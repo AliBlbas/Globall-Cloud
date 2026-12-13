@@ -131,6 +131,19 @@ function normalizeAction(value: unknown): Action {
   return 'list'
 }
 
+// Postgres errors the staff can act on get a clear answer instead of a 500.
+// 23505: a unique key is taken, e.g. two "create customer" requests for one GC code.
+export function knownDbError(err: unknown): { status: number; message: string } | null {
+  const e = (err && typeof err === 'object' ? err : {}) as { code?: unknown; message?: unknown; details?: unknown }
+  const code = typeof e.code === 'string' ? e.code : ''
+  if (code !== '23505') return null
+  const text = `${typeof e.message === 'string' ? e.message : ''} ${typeof e.details === 'string' ? e.details : ''}`
+  if (/customer_directory_code_key|\(code\)=/i.test(text)) {
+    return { status: 409, message: 'ئەم کۆدی GC ـە پێشتر بۆ کڕیارێک تۆمار کراوە. لیستەکە نوێ بکەرەوە و بیپشکنە.' }
+  }
+  return { status: 409, message: 'ئەم تۆمارە پێشتر هەیە. لیستەکە نوێ بکەرەوە پێش ئەوەی دووبارە پاشەکەوتی بکەیت.' }
+}
+
 function toErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message
   if (typeof err === 'string') return err
@@ -1293,7 +1306,8 @@ async function searchCustomerDirectory(client: ReturnType<typeof createClient>, 
   if (!raw) return []
   const query = raw.normalize('NFKC').replace(/\s+/g, ' ').slice(0, 80)
   if (query.length < 2) return []
-  const escaped = query.replace(/[\\%_]/g, '\\Deno.serve(async (req) => {')
+  // Escape LIKE wildcards so a typed %, _ or \ is matched literally.
+  const escaped = query.replace(/[\\%_]/g, (ch) => '\\' + ch)
   const pattern = '%' + escaped + '%'
   const columns = 'id,code,gc_code,normalized_gc_code,name,phone,phone2,whatsapp_phone,city,delivery_location,is_active,auth_user_id'
   const fields = ['name', 'code', 'gc_code', 'normalized_gc_code', 'phone', 'phone2', 'whatsapp_phone']
@@ -1445,6 +1459,11 @@ Deno.serve(async (req) => {
     return json({ error: 'Unsupported action' }, { status: 400 }, req)
   } catch (error) {
     if (error instanceof Response) return error
+    const known = knownDbError(error)
+    if (known) {
+      console.warn('account-admin conflict', toErrorMessage(error))
+      return json({ error: known.message }, { status: known.status }, req)
+    }
     console.error('account-admin error', error)
     return json({ error: toErrorMessage(error) }, { status: 500 }, req)
   }
