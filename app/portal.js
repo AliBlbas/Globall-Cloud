@@ -212,7 +212,7 @@
   /* ------------------------------------------------------------------ */
   const VIEWS = {
     overview: ['سەرەکی', 'پوختەی هەژمار و بارەکانت'],
-    shipments: ['بارەکانم', 'هەموو بارە تۆمارکراوەکانی هەژمارەکەت'],
+    shipments: ['بارەکانم', 'هەموو بار و کاڵاکانت و ئێستا لە کوێن'],
     cargo: ['کاڵاکانم لە بار', 'وشکانی، ئاسمانی و دەریایی · دوبەی، چین و ئەمریکا ← هەولێر: وێنە، کێش، نرخ و گەیاندن'],
     warehouse: ['کۆگا و پسوولە', 'بەڵگەی وەرگرتنی کاڵا لە کۆگاکان'],
     requests: ['داواکاری و نرخ', 'داواکاری نوێ بنێرە و نرخەکان ببینە'],
@@ -470,19 +470,20 @@
       setCount('cargo', 0);
       return;
     }
-    const shipments = data().shipments || [];
+    // Shipments and the goods in the loads count together: both are "بارەکانم".
+    const all = entries();
     const invoices = data().invoices || [];
     const due = invoices.reduce((out, item) => {
       const currency = String(item.currency || 'USD').toUpperCase();
       out[currency] = (out[currency] || 0) + Math.max(0, Number(item.total || 0) - Number(item.paid_total || 0));
       return out;
     }, {});
-    byId('kpiShipments').textContent = String(shipments.length);
-    byId('kpiMoving').textContent = String(shipments.filter(isActive).length);
+    byId('kpiShipments').textContent = String(all.length);
+    byId('kpiMoving').textContent = String(all.filter((entry) => entry.active).length);
     byId('kpiDue').textContent = formatBuckets(due, invoices.length > 0);
     byId('kpiUnread').textContent = String(unreadNotifications().length);
     setCount('notifications', unreadNotifications().length);
-    setCount('shipments', shipments.filter(isActive).length);
+    setCount('shipments', all.filter((entry) => entry.active).length);
     setCount('cargo', cargoLines().filter((line) => line.stage !== 'delivered').length);
   };
 
@@ -522,41 +523,89 @@
     </button>`;
   };
 
+  const shipmentMini = (shipment, cargo = []) => {
+    const index = stepIndex(shipment);
+    return `<button type="button" class="mini-ship" data-shipment="${esc(shipment.id)}">
+      <span class="row"><strong class="ltr">${esc(shipment.tracking_id || shipment.id)}</strong>${pill(shipment.status)}</span>
+      <span class="ship-route">${icon(modeIcon(shipment.transport_mode))}<span>${esc(place(shipment.origin_key))}</span>${icon('arrow')}<span>${esc(place(shipment.dest_key))}</span></span>
+      <span class="progress">${STEPS.map((_, i) => `<i class="${i < index ? 'done' : i === index ? 'now' : ''}"></i>`).join('')}</span>
+      ${cargo.length ? `<small class="muted">${esc(cargo.slice(0, 2).map(cargoLine).join(' · '))}</small>` : ''}
+    </button>`;
+  };
+
   const renderOverview = () => {
-    const shipments = data().shipments || [];
-    const cargo = cargoByShipment();
-    const active = shipments.filter(isActive).slice(0, 4);
+    // Goods in the loads and shipments that are not delivered yet, newest first.
+    const active = entries().filter((entry) => entry.active).slice(0, 4);
     byId('activeShipments').innerHTML = active.length
-      ? active.map((shipment) => {
-        const index = stepIndex(shipment);
-        return `<button type="button" class="mini-ship" data-shipment="${esc(shipment.id)}">
-          <span class="row"><strong class="ltr">${esc(shipment.tracking_id || shipment.id)}</strong>${pill(shipment.status)}</span>
-          <span class="ship-route">${icon(modeIcon(shipment.transport_mode))}<span>${esc(place(shipment.origin_key))}</span>${icon('arrow')}<span>${esc(place(shipment.dest_key))}</span></span>
-          <span class="progress">${STEPS.map((_, i) => `<i class="${i < index ? 'done' : i === index ? 'now' : ''}"></i>`).join('')}</span>
-          ${(cargo.get(String(shipment.id)) || []).length ? `<small class="muted">${esc(cargo.get(String(shipment.id)).slice(0, 2).map(cargoLine).join(' · '))}</small>` : ''}
-        </button>`;
-      }).join('')
-      : empty('box', 'هیچ بارێکی چالاک نییە', 'کاتێک بارێکی نوێ بۆ هەژمارەکەت تۆمار بکرێت لێرە دەردەکەوێت.');
+      ? active.map((entry) => (entry.kind === 'cargo' ? cargoMini(entry.line) : shipmentMini(entry.shipment, entry.cargo))).join('')
+      : empty('box', 'هیچ بارێکی چالاک نییە', 'کاتێک کاڵاکەت وەردەگیرێت یان بارێکی نوێ بۆ هەژمارەکەت تۆمار دەکرێت، لێرە دەردەکەوێت.');
     const recent = (data().notifications || []).slice(0, 4);
     byId('recentNotifications').innerHTML = recent.length ? recent.map((item) => notificationHtml(item, true)).join('') : empty('bell', 'هیچ ئاگادارکردنەوەیەک نییە', 'نوێکارییەکانی بار و پەیامەکان لێرە پیشان دەدرێن.');
   };
 
-  const renderShipments = () => {
-    const shipments = data().shipments || [];
+  /* "بارەکانم" lists the shipments and, beside them, every goods line the
+     warehouses received for the customer (cargo_lines), each with where it is
+     now. Things still on their way come first, then the newest. */
+  const stamp = (value) => { const t = Date.parse(value || ''); return Number.isFinite(t) ? t : 0; };
+  const AT_ORIGIN = ['pending', 'created', 'booked', 'received_origin', 'received', 'at_warehouse', 'stored', 'verified', 'ready'];
+  const ON_WAY = ['in_transit', 'departed', 'picked_up', 'at_transit_hub', 'arrived_hub', 'customs'];
+  const shipmentWhere = (shipment) => {
+    if (isDelivered(shipment)) return 'delivered';
+    if (!isActive(shipment)) return '';
+    const status = String(shipment.status || shipment.operational_status || '').toLowerCase();
+    if (AT_ORIGIN.includes(status)) return 'dubai';
+    if (ON_WAY.includes(status)) return 'shipped';
+    if (['out_for_delivery', 'arrived'].includes(status)) return 'erbil';
+    const index = stepIndex(shipment);
+    return index >= 4 ? 'erbil' : index >= 1 ? 'shipped' : 'dubai';
+  };
+  const entries = () => {
     const cargo = cargoByShipment();
-    const query = state.search.trim().toLowerCase();
-    const rows = shipments.filter((shipment) => {
-      if (state.shipmentFilter === 'active' && !isActive(shipment)) return false;
-      if (state.shipmentFilter === 'delivered' && !isDelivered(shipment)) return false;
-      if (state.shipmentFilter === 'consolidated' && !shipment.is_consolidated) return false;
-      if (!query) return true;
-      const haystack = [shipment.tracking_id, shipment.id, shipment.origin_key, shipment.dest_key, shipment.current_location_label, shipment.cargo_description,
-        ...(cargo.get(String(shipment.id)) || []).map((row) => row.item_name)].join(' ').toLowerCase();
-      return haystack.includes(query);
+    const goods = cargoLines().map((line) => {
+      const where = cargoWhere(line);
+      return {
+        kind: 'cargo', line, bucket: line.stage, active: line.stage !== 'delivered', consolidated: false, at: stamp(cargoLastAt(line)),
+        text: [line.load_code, `بار ${line.load_code || ''}`, line.item_type, line.gc_code, line.origin, cargoOrigin(line), line.mode, (CARGO_MODE[line.mode] || CARGO_MODE.land)[1],
+          'هەولێر', where.place, plain(where.note), stageLabel(cargoStage(line), line)].join(' ').toLowerCase(),
+      };
     });
+    const shipments = (data().shipments || []).map((shipment) => ({
+      kind: 'shipment', shipment, cargo: cargo.get(String(shipment.id)) || [], bucket: shipmentWhere(shipment), active: isActive(shipment),
+      consolidated: Boolean(shipment.is_consolidated), at: stamp(shipment.tracking_updated_at || shipment.updated_at || shipment.created_at),
+      text: [shipment.tracking_id, shipment.id, shipment.origin_key, shipment.dest_key, place(shipment.origin_key), place(shipment.dest_key), shipment.current_location_label,
+        shipment.cargo_description, ...(cargo.get(String(shipment.id)) || []).map((row) => row.item_name)].join(' ').toLowerCase(),
+    }));
+    return [...goods, ...shipments].sort((a, b) => (Number(b.active) - Number(a.active)) || (b.at - a.at));
+  };
+  // Where the customer's things are: tap a tile to see only those.
+  const WHERE_TILES = [
+    { key: 'dubai', icon: 'warehouse', tone: '', label: 'لە کۆگا' },
+    { key: 'shipped', icon: 'truck', tone: 'teal', label: 'لە ڕێگا' },
+    { key: 'erbil', icon: 'pin', tone: 'amber', label: 'لە هەولێر' },
+    { key: 'delivered', icon: 'check', tone: 'blue', label: 'گەیەنرا' },
+  ];
+  const entryMatches = (entry, filter) => filter === 'all' || (filter === 'active' ? entry.active
+    : filter === 'consolidated' ? entry.consolidated : entry.bucket === filter);
+
+  const renderShipments = () => {
+    const all = entries();
+    const filter = state.shipmentFilter;
+    const query = state.search.trim().toLowerCase();
+    const strip = byId('whereStrip');
+    strip.hidden = !all.length;
+    strip.innerHTML = WHERE_TILES.map((tile) => {
+      const on = filter === tile.key;
+      return `<button type="button" class="kpi where-tile${on ? ' is-active' : ''}" data-shipment-filter="${tile.key}" aria-pressed="${on}"><span class="kpi-icon ${tile.tone}">${icon(tile.icon)}</span><span class="kpi-label">${esc(tile.label)}</span><strong>${ltrText(num(all.filter((entry) => entry.bucket === tile.key).length, 0))}</strong></button>`;
+    }).join('');
+    $$('.chip[data-shipment-filter]').forEach((chip) => {
+      chip.classList.toggle('is-active', chip.dataset.shipmentFilter === filter);
+      // "کۆکراوە" only means something when the customer has a consolidated shipment.
+      if (chip.dataset.shipmentFilter === 'consolidated') chip.hidden = filter !== 'consolidated' && !all.some((entry) => entry.consolidated);
+    });
+    const rows = all.filter((entry) => entryMatches(entry, filter) && (!query || entry.text.includes(query)));
     byId('shipmentList').innerHTML = rows.length
-      ? rows.map((shipment) => shipmentCard(shipment, cargo.get(String(shipment.id)) || [])).join('')
-      : empty('box', shipments.length ? 'هیچ بارێک لەگەڵ ئەم گەڕانە ناگونجێت' : 'هێشتا هیچ بارێک نییە', shipments.length ? 'پاڵاوتنەکە بگۆڕە یان وشەیەکی تر تاقی بکەرەوە.' : 'کاتێک ستاف بارێک بۆ هەژمارەکەت تۆمار بکات، لێرە دەردەکەوێت.');
+      ? rows.map((entry) => (entry.kind === 'cargo' ? cargoCard(entry.line) : shipmentCard(entry.shipment, entry.cargo))).join('')
+      : empty('box', all.length ? 'هیچ بارێک لەگەڵ ئەم گەڕانە ناگونجێت' : 'هێشتا هیچ بارێک نییە', all.length ? 'پاڵاوتنەکە بگۆڕە یان وشەیەکی تر تاقی بکەرەوە.' : 'کاتێک کاڵاکەت لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت، یان ستاف بارێک بۆ هەژمارەکەت تۆمار دەکات، لێرە دەردەکەوێت و دەزانیت ئێستا لە کوێیە.');
   };
 
   const receiptHtml = (receipt) => {
@@ -717,6 +766,69 @@
         <div class="receipt-list">${group.map(cargoLineHtml).join('')}</div>
       </section>`;
     }).join('');
+  };
+
+  /* A goods line as an entry of "بارەکانم": in a few words, where it is now. */
+  const daysSince = (value) => { const t = stamp(value); return t ? Math.max(0, Math.floor((Date.now() - t) / 86400000)) : null; };
+  const cargoReceivedOn = (line) => (Array.isArray(line.dubai_received_dates) ? line.dubai_received_dates : []).filter(Boolean).sort().pop() || null;
+  const cargoLastAt = (line) => line.delivered_at || line.erbil_arrived_at || (line.stage !== 'dubai' && line.shipped_at) || cargoReceivedOn(line) || line.updated_at || line.created_at;
+  // place is plain text; note is HTML whose numbers read as on the rest of the card.
+  const cargoWhere = (line) => {
+    const origin = cargoOrigin(line);
+    const n = (value) => ltrText(num(value, 0));
+    if (line.stage === 'delivered') {
+      return { icon: 'check', tone: 'ok', place: 'گەیەنرا',
+        note: [line.delivered_at ? esc(fmtDate(line.delivered_at)) : '', line.delivery_receiver ? `وەرگر: ${esc(line.delivery_receiver)}` : ''].filter(Boolean).join(' · ') };
+    }
+    if (line.stage === 'erbil') {
+      const cartons = line.cartons && Number(line.cartons.expected) > 0 && Number(line.cartons.labelled) > 0 ? line.cartons : null;
+      const missing = cartons ? Number(cartons.expected) - Number(cartons.in_erbil) : 0;
+      const arrived = line.erbil_arrived_at ? `گەیشت ${esc(fmtDate(line.erbil_arrived_at, false))} · ` : '';
+      return { icon: 'pin', tone: 'warn', place: 'لە کۆگای هەولێر',
+        note: missing > 0 ? `${n(cartons.in_erbil)} لە ${n(cartons.expected)} کارتۆن گەیشتووە · ${n(missing)} لە ڕێگادایە` : `${arrived}ئامادەیە بۆ گەیاندن` };
+    }
+    if (line.stage === 'shipped') {
+      if (['arrived', 'closed'].includes(line.load_status)) return { icon: 'pin', tone: 'brand', place: 'بارەکە گەیشتە هەولێر', note: 'چاوەڕێی دابەزاندن و کێشانە' };
+      const days = daysSince(line.shipped_at);
+      return { icon: 'truck', tone: 'brand', place: `لە ڕێگایە: ${origin} ← هەولێر`,
+        note: line.shipped_at ? `بارکرا ${esc(fmtDate(line.shipped_at, false))}${days ? ` · ${n(days)} ڕۆژە لە ڕێگایە` : ''}` : 'بارکرا' };
+    }
+    const received = cargoReceivedOn(line);
+    return { icon: 'warehouse', tone: 'info', place: `لە کۆگای ${origin}`,
+      note: `${received ? `وەرگیرا ${esc(fmtDate(received, false))} · ` : ''}چاوەڕێی بارکردنە بۆ هەولێر` };
+  };
+  const plain = (html) => String(html || '').replace(/<[^>]*>/g, '');
+  const cargoProgress = (line) => {
+    const stage = cargoStage(line);
+    const index = CARGO_STAGES.indexOf(stage);
+    return `<span class="progress p4" aria-label="قۆناغی ${index + 1} لە ${CARGO_STAGES.length}">${CARGO_STAGES.map((step, i) => `<i class="${i < index || (i === index && step.key === 'delivered') ? 'done' : i === index ? 'now' : ''}"></i>`).join('')}</span>`;
+  };
+  const cargoGoods = (line) => `${ltrText(line.item_type || 'کاڵا')} · ${ltrText(num(line.boxes, 0))} کارتۆن${Number(line.pieces) > 0 ? ` · ${ltrText(num(line.pieces, 0))} دانە` : ''}`;
+  const cargoCard = (line) => {
+    const stage = cargoStage(line);
+    const where = cargoWhere(line);
+    const [, modeName] = CARGO_MODE[line.mode] || CARGO_MODE.land;
+    return `<button type="button" class="ship ship-goods" data-cargo-open="${esc(line.id)}">
+      <span class="ship-mode">${icon(modeIcon(line.mode || 'land'))}</span>
+      <span class="ship-main">
+        <span class="ship-top"><span class="ship-id">بار ${ltrText(line.load_code || '—')}</span><span class="pill ${stage.tone}">${esc(stageLabel(stage, line))}</span></span>
+        <span class="ship-route"><span>${esc(cargoOrigin(line))}</span>${icon('arrow')}<span>هەولێر</span><small>${esc(modeName)}</small></span>
+        ${cargoProgress(line)}
+        <span class="ship-cargo">${cargoGoods(line)}</span>
+        <span class="ship-where tone-${where.tone}">${icon(where.icon)}<span><strong>${esc(where.place)}</strong>${where.note ? `<small>${where.note}</small>` : ''}</span></span>
+      </span>
+      <span class="ship-side"><span class="ship-more">${icon('eye')} وردەکاری و وێنە</span></span>
+    </button>`;
+  };
+  const cargoMini = (line) => {
+    const stage = cargoStage(line);
+    const where = cargoWhere(line);
+    return `<button type="button" class="mini-ship" data-cargo-open="${esc(line.id)}">
+      <span class="row"><strong>بار ${ltrText(line.load_code || '—')} · ${ltrText(line.item_type || '—')}</strong><span class="pill ${stage.tone}">${esc(stageLabel(stage, line))}</span></span>
+      <span class="ship-route">${icon(modeIcon(line.mode || 'land'))}<span>${esc(cargoOrigin(line))}</span>${icon('arrow')}<span>هەولێر</span></span>
+      ${cargoProgress(line)}
+      <small class="ship-where tone-${where.tone}">${icon(where.icon)}<span><strong>${esc(where.place)}</strong>${where.note ? `<small>${where.note}</small>` : ''}</span></small>
+    </button>`;
   };
 
   const renderQuotes = () => {
@@ -978,6 +1090,7 @@
     const lng = shipment.current_lng ?? events.find((e) => e.lng != null)?.lng;
     const totalKnown = shipment.total_amount != null && !shipment.is_consolidated;
     byId('drawerEyebrow').textContent = `${modeLabel(shipment.transport_mode)} · ${place(shipment.origin_key)} ← ${place(shipment.dest_key)}`;
+    byId('drawerTitle').dir = 'ltr';
     byId('drawerTitle').textContent = shipment.tracking_id || sid;
     byId('drawerBody').innerHTML = `
       <section class="card">${stepsHtml(index)}</section>
@@ -1003,10 +1116,31 @@
       ${docs.length ? `<section class="card"><header class="card-head"><h3>بەڵگەنامەکان</h3></header><div class="stack">${docs.map(documentHtml).join('')}</div></section>` : ''}
       ${pods.length ? `<section class="card"><header class="card-head"><h3>بەڵگەی گەیاندن</h3></header><div class="stack">${pods.map(podHtml).join('')}</div></section>` : ''}
     `;
+    showDrawer();
+  };
+  const showDrawer = () => {
     drawerReturnFocus = document.activeElement;
     byId('drawer').hidden = false;
     document.body.style.overflow = 'hidden';
     document.querySelector('.drawer-head .icon-btn').focus();
+  };
+  // A goods line from "بارەکانم": where it is now, its stages, photos, weight and price.
+  const openCargo = (id) => {
+    const line = cargoLines().find((item) => String(item.id) === String(id));
+    if (!line) return;
+    const where = cargoWhere(line);
+    byId('drawerEyebrow').textContent = cargoRoute(line);
+    byId('drawerTitle').dir = 'rtl';
+    byId('drawerTitle').innerHTML = `بار ${ltrText(line.load_code || '—')} · ${ltrText(line.item_type || '—')}`;
+    byId('drawerBody').innerHTML = `
+      <section class="card where-now tone-${where.tone}">
+        <span class="where-icon">${icon(where.icon)}</span>
+        <div><p class="eyebrow">ئێستا لە کوێیە؟</p><strong>${esc(where.place)}</strong>${where.note ? `<small>${where.note}</small>` : ''}</div>
+      </section>
+      ${cargoLineHtml(line)}
+      <a class="btn ghost" href="#cargo">${icon('truck')}هەموو کاڵاکانم لە بار</a>
+    `;
+    showDrawer();
   };
   const closeDrawer = () => {
     if (byId('drawer').hidden) return;
@@ -1551,6 +1685,7 @@
         return undefined;
       }
       if (d.shipment) return openShipment(d.shipment);
+      if (d.cargoOpen) return openCargo(d.cargoOpen);
       if (d.closeDrawer !== undefined) return closeDrawer();
       if (d.openSidebar !== undefined) return openSidebar();
       if (d.closeSidebar !== undefined) return closeSidebar();
