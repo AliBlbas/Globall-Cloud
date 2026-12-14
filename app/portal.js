@@ -1467,7 +1467,8 @@
 
   const compliance = () => {
     const product = byId('reqProduct').value;
-    const text = [product, byId('reqDescription').value, byId('reqNotes').value].join(' ');
+    // "(No Battery/Screen)" in a product name says what the cargo is NOT; it must not trigger the battery rule.
+    const text = [product, byId('reqDescription').value, byId('reqNotes').value].join(' ').replace(/\(\s*no\s[^)]*\)/gi, ' ');
     const medical = /medical|medicine|medication|surgical|clinic|hospital|پزیشک|دەرمان|نەشتەرگەری/i.test(text);
     const battery = /battery|batteries|lithium|power\s?bank|باتری|پاتری/i.test(text);
     const liquid = /liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتر|پەرفیوم/i.test(text);
@@ -1498,6 +1499,8 @@
   const MSDS_TYPES = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
   const MSDS_EXT_MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
   const MAX_UPLOAD = 10 * 1024 * 1024;
+  // MSDS photos keep more detail than cargo photos so the small print stays legible.
+  const MSDS_PHOTO = { maxSide: 2400, quality: 0.85, minBytes: 600 * 1024 };
   const fileExt = (file) => String(file?.name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
   const fileKind = (file, byType, byExt) => {
     if (!file) return null;
@@ -1536,8 +1539,19 @@
       return;
     }
     if (!description) { setMsg(msg, 'وەسفێکی کورتی کاڵاکە بنووسە.', 'error'); byId('reqDescription').focus(); return; }
-    const image = byId('reqImage').files?.[0] || null;
-    const msds = c.needsMsds ? (byId('reqMsds').files?.[0] || null) : null;
+    let image = byId('reqImage').files?.[0] || null;
+    let msds = c.needsMsds ? (byId('reqMsds').files?.[0] || null) : null;
+    // Phone photos (2–5 MB) are re-encoded on the device before upload; PDFs and
+    // anything the browser cannot re-encode are sent unchanged (see gc-media).
+    if (window.gcMedia?.shrinkImage && (image || msds)) {
+      busy(button, true);
+      setMsg(msg, 'وێنەکە ئامادە دەکرێت…');
+      try {
+        if (image) image = await window.gcMedia.shrinkImage(image);
+        if (msds) msds = await window.gcMedia.shrinkImage(msds, MSDS_PHOTO);
+      } finally { busy(button, false); }
+      setMsg(msg, '');
+    }
     const imageKind = fileKind(image, IMAGE_TYPES, IMAGE_EXT_MIME);
     const msdsKind = fileKind(msds, MSDS_TYPES, MSDS_EXT_MIME);
     if (imageKind === false) { setMsg(msg, 'وێنە دەبێت JPEG، PNG، WebP، AVIF، GIF یان HEIC بێت و لە 10MB کەمتر بێت.', 'error'); return; }

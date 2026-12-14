@@ -313,7 +313,8 @@
         + '<section class="gcs-sign"><div><span>نێرەر</span><i></i></div><div><span>گواستنەوە</span><i></i></div><div><span>وەرگر لە هەولێر</span><i></i></div></section>'
         + '<footer>Globall Cloud · globall-cloud.pages.dev</footer></div>');
     });
-    root.querySelector('[data-xlsx]').addEventListener('click', () => {
+    root.querySelector('[data-xlsx]').addEventListener('click', (e) => exportManifest(e.currentTarget).catch((err) => kit.toast(kit.kuError(err?.message), 'bad')));
+    async function exportManifest(button) {
       const rows = items.map((i, n) => {
         const row = { '#': n + 1, GC: i.gc_code || '', 'کڕیار': i.customer_label || '', 'جۆر': i.item_type || '', 'کارتۆن': Number(i.boxes || 0), 'دانە': Number(i.pieces || 0) };
         row['کێش kg'] = (i.weight_kg ?? i.dubai_weight_kg) ?? '';
@@ -322,10 +323,16 @@
         return row;
       });
       const name = 'manifest-' + String(L.load_code).replace(/[^\w-]+/g, '_');
-      if (window.XLSX?.utils) {
-        const wb = window.XLSX.utils.book_new();
-        window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(rows), ('مانیفێست ' + L.load_code).slice(0, 30));
-        window.XLSX.writeFile(wb, name + '.xlsx');
+      // SheetJS is fetched on first use (gcMedia.loadXlsx); without it the manifest is a CSV.
+      let X = window.XLSX?.utils ? window.XLSX : null;
+      if (!X && window.gcMedia?.loadXlsx) {
+        if (button) button.disabled = true;
+        try { X = await window.gcMedia.loadXlsx(); } catch { X = null; } finally { if (button) button.disabled = false; }
+      }
+      if (X?.utils) {
+        const wb = X.utils.book_new();
+        X.utils.book_append_sheet(wb, X.utils.json_to_sheet(rows), ('مانیفێست ' + L.load_code).slice(0, 30));
+        X.writeFile(wb, name + '.xlsx');
         return;
       }
       const cols = Object.keys(rows[0] || { GC: '' });
@@ -334,7 +341,7 @@
       a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
       a.download = name + '.csv'; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    });
+    }
   }
 
   // ---------- entry ----------

@@ -493,7 +493,8 @@ Deno.serve(async (req) => {
         const cargoDescription = text(data.cargo_description, 2000)
         const requestedCargoImagePath = text(data.cargo_image_path, 240)
         const requestedMsdsDocumentPath = text(data.msds_document_path, 240)
-        const cargoComplianceText = [productType, cargoDescription, notes].filter(Boolean).join(' ')
+        // "(No Battery/Screen)" in a product name says what the cargo is NOT; it must not trigger the battery rule.
+        const cargoComplianceText = [productType, cargoDescription, notes].filter(Boolean).join(' ').replace(/\(\s*no\s[^)]*\)/gi, ' ')
         const inferredMedical = data.medical_device === true
           || /(medical|medicine|medication|surgical|clinic|hospital|پزیشک|دەرمان|نەشتەرگەری)/i.test(cargoComplianceText)
         const inferredBattery = data.has_battery === true

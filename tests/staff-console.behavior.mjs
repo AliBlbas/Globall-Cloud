@@ -119,6 +119,24 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     await tick()
     check('Save works again after the first request finished', creates === 2, `requests: ${creates}`)
     finish()
+    // Handlers that stop when their own button is already disabled (the receipt form) must still run.
+    const receipt = makeButton()
+    let receiptSent = 0, receiptDone = () => {}
+    receipt.onclick = async () => { if (receipt.disabled) return; receipt.disabled = true; receiptSent += 1; await new Promise((resolve) => { receiptDone = resolve }) }
+    guard({ querySelectorAll: () => [receipt] })
+    const receiptClick = receipt.onclick({})
+    receipt.onclick({})
+    await tick()
+    check('a handler that checks its own disabled button still sends its request, once', receiptSent === 1, `requests: ${receiptSent}`)
+    check('that button is disabled and busy while the request runs', receipt.disabled === true && receipt.attrs['aria-busy'] === 'true')
+    receiptDone(); await receiptClick
+    check('that button is enabled again afterwards', receipt.disabled === false && receipt.dataset.busy === undefined)
+    const syncThrow = makeButton()
+    syncThrow.onclick = () => { throw new Error('bad input') }
+    guard({ querySelectorAll: () => [syncThrow] })
+    let syncRejected = false
+    await syncThrow.onclick({}).catch(() => { syncRejected = true })
+    check('a handler that throws at once leaves the button usable', syncRejected && syncThrow.disabled === false && syncThrow.dataset.busy === undefined)
     const failing = makeButton()
     failing.onclick = async () => { throw new Error('server said no') }
     guard({ querySelectorAll: () => [failing] })

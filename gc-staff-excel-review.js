@@ -28,8 +28,15 @@
   };
   const post = (action, data) => api('', { method: 'POST', body: JSON.stringify({ action, data }) });
   const hash = async (file) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))).map((b) => b.toString(16).padStart(2, '0')).join('');
-  const rowsFromWorkbook = (file) => {
-    const wb = XLSX.read(file, { type: 'array', cellDates: true });
+  // SheetJS is fetched only when a workbook is opened (gcMedia.loadXlsx).
+  const excelLibrary = async () => {
+    const XLSX = window.gcMedia?.loadXlsx ? await window.gcMedia.loadXlsx() : window.XLSX;
+    if (!XLSX?.read) throw new Error('خوێنەری Excel بار نەبوو؛ ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەرەوە.');
+    return XLSX;
+  };
+  // `data` must be the file's bytes: SheetJS reads a File object as an empty sheet.
+  const rowsFromWorkbook = (XLSX, data) => {
+    const wb = XLSX.read(data, { type: 'array', cellDates: true });
     const rows = [];
     const sheets = [];
     const formulaError = (value) => /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!)/i.test(String(value ?? '').trim());
@@ -159,8 +166,11 @@
   const upload = async (event) => {
     const file = event.target.files?.[0]; if (!file) return;
     if (file.size > 25 * 1024 * 1024) return alert('Excel فایلەکە نابێت لە 25MB زیاتر بێت.');
-    const parsed = rowsFromWorkbook(file); if (!parsed.rows.length) return alert('هیچ row ـێکی بەکارهێنراو نەدۆزرایەوە.');
     const button = document.querySelector('.gc-excel-upload'); if (button) button.classList.add('is-loading');
+    let parsed;
+    try { parsed = rowsFromWorkbook(await excelLibrary(), await file.arrayBuffer()); }
+    catch (error) { if (button) button.classList.remove('is-loading'); return alert(error.message || 'Excel فایلەکە نەخوێندرایەوە.'); }
+    if (!parsed.rows.length) { if (button) button.classList.remove('is-loading'); return alert('هیچ row ـێکی بەکارهێنراو نەدۆزرایەوە.'); }
     try { const batch = await post('upload_batch', { source_filename: file.name, source_size_bytes: file.size, source_sha256: await hash(file), rows: parsed.rows, workbook_profile: parsed.profile }); window.gcExcelActiveBatch = batch.batch.id; window.gcExcelLastBatch = batch.batch.id; window.gcExcelRowOffset = 0; await render(); }
     catch (error) { alert(error.message); if (button) button.classList.remove('is-loading'); }
   };

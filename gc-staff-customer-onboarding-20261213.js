@@ -210,6 +210,8 @@
 
   function loadXlsx() {
     if (window.XLSX?.read) return Promise.resolve(window.XLSX);
+    // Shared loader (gc-media): one download per page, retried after a failure.
+    if (window.gcMedia?.loadXlsx) return window.gcMedia.loadXlsx();
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = XLSX_SRC;
