@@ -1,0 +1,80 @@
+/* Staff Console — customer phone import and portal invites (gc-staff-customer-onboarding-20261213.js). */
+/* Above the mobile dock (9999) and floating helpers, like the cargo dialog (#glModal). */
+#gcoModal.gco-backdrop{z-index:10020!important}
+#gcToast.gco-toast{z-index:10030!important}
+/* Staff skins reset form controls; keep real checkboxes visible here. */
+#gcoModal input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;padding:0!important;margin:0!important;border:0!important;background:none!important;box-shadow:none!important;accent-color:#2fd3b2;cursor:pointer;flex:none;opacity:1!important;position:static!important}
+#gcoModal .gco-modal{width:min(1080px,100%);max-height:92vh;max-height:92dvh;display:flex;flex-direction:column;overflow:hidden;padding:16px}
+#gcoModal .modal-head{flex:0 0 auto}
+#gcoModal .gco-x{min-width:38px;font-size:18px;line-height:1}
+#gcoModal .gco-body{flex:1 1 auto;overflow:auto;display:grid;gap:12px;align-content:start;padding-inline-end:2px}
+#gcoModal .gco-card{border:1px solid var(--line2,rgba(126,195,232,.14));border-radius:16px;background:rgba(255,255,255,.024);padding:14px;display:grid;gap:10px}
+#gcoModal .gco-lead{margin:0;color:var(--muted,#9ab5cf);font-size:12px;line-height:1.9}
+#gcoModal .gco-lead b{color:var(--text,#f5fbff)}
+#gcoModal .gco-source{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#gcoModal .gco-file{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+#gcoModal .gco-file:focus-within{outline:2px solid var(--cyan,#18c9e8);outline-offset:2px}
+#gcoModal .gco-file-name{font-size:11px;overflow-wrap:anywhere}
+#gcoModal .gco-label{font-size:11px;font-weight:800;color:#a9c5df}
+#gcoModal .gco-paste{min-height:120px;resize:vertical;font-family:var(--mono,ui-monospace,monospace);font-size:12px;line-height:1.7;text-align:left}
+#gcoModal .gco-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;align-items:end;padding:10px;border-radius:12px;border:1px dashed rgba(126,195,232,.22)}
+#gcoModal .gco-columns label{display:grid;gap:4px;font-size:10px;font-weight:800;color:#a9c5df}
+#gcoModal .gco-check{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text,#f5fbff);cursor:pointer}
+#gcoModal .gco-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#gcoModal .gco-count{font-size:11px}
+#gcoModal .gco-warn{margin:0;padding:9px 11px;border-radius:11px;background:rgba(255,113,128,.08);border:1px solid rgba(255,113,128,.25);color:#ffd0d6;font-size:12px;line-height:1.7}
+#gcoModal .gco-note{margin:0;font-size:11px;line-height:1.8;color:#ffe2a3}
+#gcoModal .muted.gco-note{color:var(--muted,#9ab5cf)}
+#gcoModal .gco-result-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#gcoModal .gco-result-head h3{margin:0;font-size:14px}
+#gcoModal .gco-chips{display:flex;gap:6px;flex-wrap:wrap}
+#gcoModal .gco-chip{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 11px;border-radius:999px;border:1px solid rgba(126,195,232,.18);background:rgba(255,255,255,.03);color:#cfe4f6;font-size:11px;font-weight:800;cursor:pointer}
+#gcoModal .gco-chip b{font-family:var(--mono,ui-monospace,monospace);font-size:10px;color:var(--cyan2,#8beaf6)}
+#gcoModal .gco-chip.is-mint b{color:#aaf2d2}
+#gcoModal .gco-chip.is-warn b{color:#ffe2a3}
+#gcoModal .gco-chip.is-red b{color:#ffc6cc}
+#gcoModal .gco-chip.is-on{border-color:rgba(139,234,246,.55);background:rgba(24,201,232,.14);color:#fff}
+#gcoModal .gco-chip:focus-visible,#gcoModal .gco-row .btn:focus-visible{outline:2px solid var(--cyan,#18c9e8);outline-offset:2px}
+#gcoModal .gco-list{display:grid;gap:6px}
+#gcoModal .gco-row{display:grid;grid-template-columns:44px minmax(150px,1.2fr) minmax(140px,1fr) minmax(170px,1.2fr);gap:10px;align-items:center;padding:9px 11px;border:1px solid rgba(255,255,255,.06);border-radius:12px;background:rgba(255,255,255,.022);font-size:12px}
+#gcoModal .gco-invite-list .gco-row{grid-template-columns:32px minmax(140px,1.1fr) minmax(130px,.9fr) minmax(150px,1fr) minmax(220px,1.4fr)}
+#gcoModal .gco-row.has-link{border-color:rgba(99,232,182,.28);background:rgba(99,232,182,.05)}
+#gcoModal .gco-row small{display:block;margin-top:3px;color:var(--muted,#9ab5cf);font-size:10px;line-height:1.6}
+#gcoModal .gco-line{color:#7fa0bf;font-size:10px}
+#gcoModal .gco-who b{display:block}
+#gcoModal .gco-who small{overflow-wrap:anywhere}
+#gcoModal .gco-shared{color:#ffe2a3!important}
+#gcoModal .gco-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#gcoModal .gco-acts .btn{min-height:34px;padding:6px 10px;font-size:11px;display:inline-flex;align-items:center}
+#gcoModal .gco-wa{background:linear-gradient(135deg,#5ee3a0,#25d366);color:#03200f}
+#gcoModal .btn.is-sent{border-color:rgba(99,232,182,.45);color:#aaf2d2}
+#gcoModal .gco-inline{display:flex;gap:6px;width:100%}
+#gcoModal .gco-inline .field{min-height:34px;padding:6px 9px;font-size:12px;text-align:left}
+#gcoModal .gco-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#gcoModal .gco-toolbar .field{flex:1 1 220px;min-width:0}
+#gcoModal .gco-invites{display:grid;gap:10px}
+#gcoModal .gco-progress{display:flex;align-items:center;gap:10px}
+#gcoModal .gco-bar{flex:1;height:10px;border-radius:999px;background:rgba(255,255,255,.06);overflow:hidden}
+#gcoModal .gco-bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cyan,#18c9e8),#63e8b6);transition:width .25s ease}
+#gcoModal .gco-progress b{font-family:var(--mono,ui-monospace,monospace);font-size:11px;white-space:nowrap}
+#gcoModal .gco-sendbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;border-radius:14px;border:1px solid rgba(99,232,182,.3);background:rgba(99,232,182,.07)}
+#gcoModal .gco-sendbar b{font-size:13px}
+#gcoModal .gco-sendbar small{display:block;margin-top:4px;color:#ffe2a3;font-size:11px;line-height:1.7}
+#gcoModal .gco-errors{padding:10px 12px;border-radius:12px;border:1px solid rgba(255,113,128,.25);background:rgba(255,113,128,.07);color:#ffd0d6;font-size:11px;line-height:1.8}
+#gcoModal .gco-errors ul{margin:4px 0 0;padding-inline-start:18px}
+#gcoModal .gco-loading{display:flex;align-items:center;justify-content:center;gap:10px;padding:40px 10px;color:var(--muted,#9ab5cf);font-size:12px}
+#gcoModal .gco-spinner{width:18px;height:18px;border-radius:50%;border:2px solid rgba(139,234,246,.25);border-top-color:var(--cyan,#18c9e8);animation:gcoSpin .8s linear infinite}
+@keyframes gcoSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#gcoModal .gco-spinner{animation:none}#gcoModal .gco-bar span{transition:none}}
+@media (max-width:780px){
+  #gcoModal.gco-backdrop{place-items:stretch;align-items:end;padding:7px 7px calc(7px + env(safe-area-inset-bottom,0px))}
+  #gcoModal .gco-modal{width:100%;max-height:90dvh;padding:12px;border-radius:20px 20px 15px 15px}
+  #gcoModal .gco-row,#gcoModal .gco-invite-list .gco-row{grid-template-columns:28px minmax(0,1fr) auto;gap:6px 10px}
+  #gcoModal .gco-row>.gco-line{grid-column:1}
+  #gcoModal .gco-invite-list .gco-row>.gco-pick{grid-row:1/span 2}
+  #gcoModal .gco-row>.gco-phone{grid-column:2}
+  #gcoModal .gco-row>.gco-state{grid-column:3;grid-row:1}
+  #gcoModal .gco-row>.gco-acts{grid-column:1/-1;justify-content:stretch}
+  #gcoModal .gco-row>.gco-acts .btn{flex:1 1 auto;justify-content:center}
+  #gcoModal .gco-toolbar .btn{flex:1 1 auto}
+}

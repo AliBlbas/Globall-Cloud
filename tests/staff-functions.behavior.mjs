@@ -1326,6 +1326,167 @@ fixtures.staff = savedStaff
   fixtures.customer_directory = savedDir; fixtures.__writes = []; fixtures.__ilikes = []
 }
 
+// ---- account-admin: customer onboarding (phone import, activation links)
+{
+  const { createHash } = await import('node:crypto')
+  const sha = (v) => createHash('sha256').update(v).digest('hex')
+  const aa = await load('account-admin')
+  const saved = { dir: fixtures.customer_directory, links: fixtures.customer_activation_links, users: fixtures.__authUsers }
+  const post = (who, action, data) => call(aa, who, 'account-admin', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ kind:'customer', action, data }) })
+  const U = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
+  const cust = (n, extra) => ({ id:U(n), code:'GC-' + n, gc_code:'GC-' + n, normalized_gc_code:'GC-' + n, name:'Customer ' + n, phone:null, whatsapp_phone:null, auth_user_id:null, is_active:true, created_at:'2026-01-0' + (n % 9 + 1), ...extra })
+  const reset = () => {
+    fixtures.customer_directory = [
+      cust(501), cust(502, { phone:'0750 123 4567' }), cust(503, { phone:'+9647709998877', auth_user_id:'u503' }),
+      cust(504, { phone:'+9647501110000', is_active:false }), cust(505, { phone:'+9647501110001', auth_user_id:'operations' }),
+    ]
+    fixtures.customer_activation_links = []; fixtures.__writes = []; fixtures.__authAdmin = []; fixtures.__authCreated = 0; fixtures.__authUsers = {}
+  }
+  reset()
+  for (const who of ['admin', 'operations', 'accountant']) for (const action of ['invites', 'import_phones', 'invite']) {
+    const r = await post(who, action, { rows:[{ gc_code:'GC-501', phone:'07501112233' }], ids:[U(501)] })
+    ok(`onboarding ${action} is Super Admin only (${who} -> 403)`, r.status === 403, JSON.stringify(r))
+  }
+  ok('refused onboarding calls write nothing', !(fixtures.__writes || []).length)
+
+  // Preview: every row gets a status; nothing is written.
+  const rows = [
+    { gc_code:'gc 501', phone:'0750 111 2233' },     // new (Excel style, spaces)
+    { gc_code:'502', phone:'+964 750 123 4567' },     // same as 0750 123 4567 on file
+    { gc_code:'GC-503', phone:'٠٧٧١ ٠٠٠ ٠٠٠٠' },       // different (Arabic-Indic digits)
+    { gc_code:'GC-599', phone:'07501112233' },        // not found; same number as GC-501
+    { gc_code:'hello', phone:'07501112244' },         // invalid GC
+    { gc_code:'GC-502', phone:'12345' },              // invalid phone
+    { gc_code:'GC-506', phone:'07501111111' }, { gc_code:'GC-506', phone:'07502222222' }, // conflict
+    { gc_code:'GC-0501', phone:'7501112233' },        // duplicate of the first row (leading 0s, no 0 prefix)
+  ]
+  let r = await post('super_admin', 'import_phones', { rows, apply:false })
+  const st = (r.body?.rows || []).map((x) => x.status)
+  ok('phone import preview classifies every row', r.status === 200 && st.join() === 'new,same,different,not_found,invalid_gc,invalid_phone,conflict,conflict,duplicate', JSON.stringify(st))
+  ok('phone import normalises to +964', r.body?.rows?.[0]?.phone === '+9647501112233' && r.body?.rows?.[2]?.phone === '+9647710000000', JSON.stringify(r.body?.rows?.slice(0, 3)))
+  ok('phone import reports a number shared with another GC', r.body?.rows?.[3]?.shared_with?.includes('GC-501') && r.body?.rows?.[0]?.shared_with?.includes('GC-599'))
+  ok('phone import preview writes nothing', !(fixtures.__writes || []).length && r.body?.applied === false)
+  r = await post('super_admin', 'import_phones', { rows: Array.from({ length: 2001 }, () => ({ gc_code:'GC-1', phone:'07501112233' })) })
+  ok('phone import refuses more than 2000 rows', r.status === 400, JSON.stringify(r).slice(0, 200))
+
+  // Apply with overwrite: the new and the different number are saved, guarded by the value the preview saw.
+  r = await post('super_admin', 'import_phones', { rows, apply:true, overwrite:true })
+  const saves = (fixtures.__writes || []).filter((w) => w.table === 'customer_directory' && w.op === 'update')
+  ok('phone import apply saves new and changed numbers only', r.status === 200 && r.body.summary.set === 1 && r.body.summary.changed === 1 && saves.length === 2
+    && saves.map((w) => w.v.phone).sort().join() === '+9647501112233,+9647710000000', JSON.stringify({ s:r.body?.summary, saves }))
+  ok('phone import apply is audited', (fixtures.__writes || []).some((w) => w.table === 'staff_activity_log' && w.op === 'insert' && w.v.action === 'import_customer_phones'))
+
+  // Invite list: phone normalised, the newest link decides "open", expired links are not open.
+  reset()
+  fixtures.customer_activation_links = [
+    { directory_customer_id:U(503), created_at:'2026-12-01T00:00:00Z', expires_at:'2026-12-02T00:00:00Z', used_at:null, revoked_at:null },
+    { directory_customer_id:U(502), created_at:'2026-12-12T00:00:00Z', expires_at:'2099-01-01T00:00:00Z', used_at:null, revoked_at:null },
+  ]
+  r = await post('super_admin', 'invites', {})
+  const byGc = Object.fromEntries((r.body?.customers || []).map((c) => [c.gc_code, c]))
+  ok('invite list normalises phones and link state', r.status === 200 && byGc['GC-502']?.phone === '+9647501234567' && byGc['GC-502']?.invite?.open === true
+    && byGc['GC-503']?.invite?.open === false && byGc['GC-501']?.invite === null && byGc['GC-504']?.is_active === false, JSON.stringify(byGc['GC-503']))
+
+  // Invite: accounts are created where missing, links are single-use hashes, nothing secret is stored or logged.
+  reset()
+  r = await post('super_admin', 'invite', { ids:[U(501), U(502), U(503), U(504), U(505), U(999), 'not-a-uuid', U(502)] })
+  const res = Object.fromEntries((r.body?.results || []).map((x) => [x.gc_code || x.id, x]))
+  ok('invite skips customers without phone, inactive, staff accounts and unknown ids', r.status === 200 && r.body.results.length === 6
+    && res['GC-501']?.reason === 'no_phone' && res['GC-504']?.reason === 'inactive' && res['GC-505']?.reason === 'staff_account' && res[U(999)]?.reason === 'not_found', JSON.stringify(r.body?.results))
+  const inv2 = res['GC-502'], inv3 = res['GC-503']
+  const tokenOf = (x) => String(x?.link || '').split('#activate=')[1] || ''
+  ok('invite returns a portal activation link for each invited customer', inv2?.status === 'invited' && inv3?.status === 'invited'
+    && /^https:\/\/globall-cloud\.pages\.dev\/#activate=[A-Za-z0-9_-]{43}$/.test(inv2.link) && tokenOf(inv2) !== tokenOf(inv3), JSON.stringify([inv2, inv3]))
+  ok('invite creates the account only where missing, with a GC login email', inv2.created_account === true && inv3.created_account === false
+    && fixtures.__authAdmin.filter((a) => a.op === 'create').length === 1 && fixtures.__authAdmin.find((a) => a.op === 'create').attrs.email === 'gc-502@customers.globall-cloud.internal')
+  const linkRows = (fixtures.__writes || []).filter((w) => w.table === 'customer_activation_links' && w.op === 'insert').map((w) => w.v)
+  ok('only the SHA-256 of each link is stored, with the phone and a 7-day expiry', linkRows.length === 2
+    && linkRows.some((l) => l.token_hash === sha(tokenOf(inv2)) && l.phone === '+9647501234567' && l.auth_user_id === 'auth-1')
+    && linkRows.some((l) => l.token_hash === sha(tokenOf(inv3)) && l.auth_user_id === 'u503')
+    && linkRows.every((l) => Math.abs(Date.parse(l.expires_at) - Date.parse(l.created_at) - 7 * 86400000) < 5000), JSON.stringify(linkRows))
+  const everything = JSON.stringify(fixtures.__writes)
+  ok('no link token is written anywhere', ![inv2, inv3].some((x) => everything.includes(tokenOf(x))))
+  const audit = (fixtures.__writes || []).filter((w) => w.table === 'staff_activity_log').map((w) => ({ ...w.v, details: JSON.parse(w.v.details || 'null') }))
+  ok('the audit log keeps the last 4 digits of the phone, not the number', audit.some((a) => a.action === 'customer_activation_link_created' && a.details?.phone_end === '4567' && a.details?.gc_code === 'GC-502')
+    && !JSON.stringify(audit).includes('+9647501234567'), JSON.stringify(audit.map((a) => a.action)))
+  const revokeIdx = (fixtures.__writes || []).findIndex((w) => w.table === 'customer_activation_links' && w.op === 'update' && w.v.revoked_at)
+  const insertIdx = (fixtures.__writes || []).findIndex((w) => w.table === 'customer_activation_links' && w.op === 'insert')
+  ok('a new link replaces the open one (revoke before insert)', revokeIdx >= 0 && revokeIdx < insertIdx)
+  ok('the account created for an invite is never given out (no password in the reply)', !JSON.stringify(r.body).includes('temporary_password') && !JSON.stringify(r.body).includes('"password"'))
+  r = await post('super_admin', 'invite', { ids: Array.from({ length: 26 }, (_, i) => U(1000 + i)) })
+  ok('invite refuses more than 25 customers per call', r.status === 400, JSON.stringify(r))
+  r = await post('super_admin', 'invite', { ids:['x', 'y'] })
+  ok('invite refuses calls without valid ids', r.status === 400, JSON.stringify(r))
+  fixtures.customer_directory = saved.dir; fixtures.customer_activation_links = saved.links; fixtures.__authUsers = saved.users
+  fixtures.__writes = []; fixtures.__authAdmin = []
+}
+
+// ---- customer-activate: public single-use link
+{
+  const { createHash } = await import('node:crypto')
+  const sha = (v) => createHash('sha256').update(v).digest('hex')
+  const ca = await load('customer-activate')
+  const saved = { dir: fixtures.customer_directory, links: fixtures.customer_activation_links, rpc: fixtures.__rpcResults, users: fixtures.__authUsers }
+  const T = (c) => c.repeat(43)
+  const post = (body, origin = 'https://globall-cloud.pages.dev') => call(ca, '', 'customer-activate', { method:'POST', headers:{ 'content-type':'application/json', origin }, body: JSON.stringify(body) })
+  const reset = () => {
+    fixtures.customer_directory = [
+      { id:'c1', code:'GC-700', gc_code:'GC-700', name:'Hemin', auth_user_id:'auth-700', is_active:true },
+      { id:'c2', code:'GC-701', gc_code:'GC-701', name:'Off', auth_user_id:'auth-701', is_active:false },
+    ]
+    const link = (id, token, extra) => ({ id, directory_customer_id:'c1', auth_user_id:'auth-700', token_hash:sha(token), expires_at:'2099-01-01T00:00:00Z', used_at:null, revoked_at:null, ...extra })
+    fixtures.customer_activation_links = [
+      link('l-ok', T('a')), link('l-used', T('b'), { used_at:'2026-12-01T00:00:00Z' }), link('l-old', T('c'), { revoked_at:'2026-12-01T00:00:00Z' }),
+      link('l-exp', T('d'), { expires_at:'2026-01-01T00:00:00Z' }), link('l-other', T('e'), { auth_user_id:'auth-999' }), link('l-off', T('f'), { directory_customer_id:'c2', auth_user_id:'auth-701' }),
+    ]
+    fixtures.__rpcResults = { consume_public_message_rate_limit: true }
+    fixtures.__authUsers = { 'auth-700': { id:'auth-700', email:'gc-700@customers.globall-cloud.internal' } }
+    fixtures.__writes = []; fixtures.__authAdmin = []; fixtures.__signIns = []; delete fixtures.__authAdminError; delete fixtures.__signInError
+  }
+  reset()
+  let r = await post({ action:'peek', token:T('a') }, 'https://evil.example')
+  ok('customer-activate refuses other origins', r.status === 403)
+  r = await post({ action:'peek', token:T('a') })
+  ok('peek shows the GC code and name of a valid link', r.status === 200 && r.body.gc_code === 'GC-700' && r.body.name === 'Hemin' && !('auth_user_id' in r.body), JSON.stringify(r))
+  for (const [t, code, status] of [['b','link_used',410], ['c','link_replaced',410], ['d','link_expired',410], ['e','link_invalid',404], ['f','link_invalid',404], ['z','link_invalid',404]]) {
+    r = await post({ action:'peek', token:T(t) })
+    ok(`peek: ${code} (${t})`, r.status === status && r.body.code === code, JSON.stringify(r))
+  }
+  r = await post({ action:'peek', token:'short' })
+  ok('a malformed token is refused before any lookup', r.status === 404 && r.body.code === 'link_invalid')
+  r = await post({ action:'set', token:T('a'), password:'short' })
+  ok('set refuses a short password and keeps the link', r.status === 400 && r.body.code === 'short_password' && !(fixtures.__writes || []).length)
+  r = await post({ action:'set', token:T('a'), password:'x'.repeat(129) })
+  ok('set refuses a password over 128 characters', r.status === 400 && r.body.code === 'long_password')
+  r = await post({ action:'set', token:T('a'), password:'  gc-700     ' })
+  const releases = (fixtures.__writes || []).filter((w) => w.table === 'customer_activation_links' && w.op === 'update' && w.v.used_at === null)
+  ok('set refuses the GC code as password and releases the link', r.status === 400 && r.body.code === 'weak_password' && releases.length === 1 && !fixtures.__authAdmin.some((a) => a.op === 'update'), JSON.stringify(r))
+  reset()
+  r = await post({ action:'set', token:T('a'), password:'  My Strong Pass 2026 ' })
+  const claim = (fixtures.__writes || []).find((w) => w.table === 'customer_activation_links' && w.op === 'update' && w.v.used_at)
+  const upd = fixtures.__authAdmin.find((a) => a.op === 'update')
+  ok('set claims the link, sets the exact password and returns a session', r.status === 200 && r.body.ok === true && r.body.session?.access_token === 'at:gc-700@customers.globall-cloud.internal'
+    && claim && upd?.id === 'auth-700' && upd.attrs.password === '  My Strong Pass 2026 ' && fixtures.__signIns[0]?.password === '  My Strong Pass 2026 ', JSON.stringify(r))
+  const { session: _session, ...reply } = r.body
+  ok('set reply carries no user id or email besides the session', !JSON.stringify(reply).includes('auth-700') && !JSON.stringify(reply).includes('@customers'), JSON.stringify(reply))
+  r = await post({ action:'set', token:T('b'), password:'Another Strong 1' })
+  ok('set on a used link says so', r.status === 410 && r.body.code === 'link_used' && !fixtures.__authAdmin.filter((a) => a.op === 'update').slice(1).length, JSON.stringify(r))
+  reset(); fixtures.__authAdminError = 'Password should contain at least one character of each'
+  r = await post({ action:'set', token:T('a'), password:'aaaaaaaaaaaaaa' })
+  ok('a password Auth rejects releases the link and says weak_password', r.status === 400 && r.body.code === 'weak_password'
+    && (fixtures.__writes || []).some((w) => w.table === 'customer_activation_links' && w.op === 'update' && w.v.used_at === null), JSON.stringify(r))
+  reset(); fixtures.__signInError = 'temporarily unavailable'
+  r = await post({ action:'set', token:T('a'), password:'My Strong Pass 2026' })
+  ok('if the session cannot be made the password is still set (sign in with GC code)', r.status === 200 && r.body.session === null && r.body.gc_code === 'GC-700')
+  reset(); fixtures.__rpcResults = { consume_public_message_rate_limit: false }
+  r = await post({ action:'peek', token:T('a') })
+  ok('customer-activate is rate limited', r.status === 429 && r.body.code === 'rate_limited')
+  const keys = (fixtures.__rpc || []).filter((x) => x.name === 'consume_public_message_rate_limit').map((x) => x.args)
+  ok('rate-limit keys are hashed, never the raw IP or token', keys.length > 0 && keys.every((a) => /^[0-9a-f]{64}$/.test(a.p_key_hash) && a.p_window_seconds === 600 && a.p_max_requests <= 30))
+  fixtures.customer_directory = saved.dir; fixtures.customer_activation_links = saved.links; fixtures.__rpcResults = saved.rpc; fixtures.__authUsers = saved.users
+  fixtures.__writes = []; fixtures.__authAdmin = []; delete fixtures.__authAdminError; delete fixtures.__signInError
+}
+
 // ---- retired stubs
 for (const n of ['rapid-responder','staff-v5-data']) { h = await load(n); const res = await h(new Request('https://x.test/f',{headers:{Authorization:'Bearer x'}})); const b = await res.json(); ok(`${n} returns 410`, res.status===410 && b.code==='endpoint_retired') }
 fs.rmSync(OUT, { recursive: true, force: true })
