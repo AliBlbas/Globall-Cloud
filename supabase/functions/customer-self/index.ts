@@ -1,5 +1,15 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
+// Erbil time in Sorani with English digits, e.g. "14 کانوونی یەکەم 2026 · 12:30".
+// Built by hand: the ku-IQ locale prints Kurmanji ("2026 M12 14 12:22 PM").
+const CKB_MONTHS = ['کانوونی دووەم', 'شوبات', 'ئازار', 'نیسان', 'ئایار', 'حوزەیران', 'تەمووز', 'ئاب', 'ئەیلوول', 'تشرینی یەکەم', 'تشرینی دووەم', 'کانوونی یەکەم']
+const ERBIL_PARTS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Baghdad' })
+function erbilTime(value: Date): string {
+  if (Number.isNaN(value.getTime())) return '—'
+  const part = Object.fromEntries(ERBIL_PARTS.formatToParts(value).map(({ type, value: v }) => [type, v]))
+  return `${Number(part.day)} ${CKB_MONTHS[Number(part.month) - 1]} ${part.year} · ${part.hour}:${part.minute}`
+}
+
 const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const cors = (req: Request) => ({
   ...(ORIGINS.has(req.headers.get('origin') || '') ? {'Access-Control-Allow-Origin': req.headers.get('origin') || ''} : {}),
@@ -323,8 +333,8 @@ export async function customerPrealerts(service: any, customerId: string) {
   }
 }
 const PREALERT_ERRORS: [RegExp, number, string, string][] = [
-  [/cargo_prealert_limit/, 409, 'prealert_limit', 'زۆرترین ژمارەی چاوەڕوانکراوت هەیە (٣٠٠). با هەندێکیان بگەن یان هەڵیانبوەشێنەوە.'],
-  [/cargo_prealert_count/, 400, 'prealert_count', `لە یەک جاردا ١ تا ${PREALERT_MAX_PER_REQUEST} ژمارەی تراکینگ بنووسە.`],
+  [/cargo_prealert_limit/, 409, 'prealert_limit', 'زۆرترین ژمارەی چاوەڕوانکراوت هەیە (300). با هەندێکیان بگەن یان هەڵیانبوەشێنەوە.'],
+  [/cargo_prealert_count/, 400, 'prealert_count', `لە یەک جاردا 1 تا ${PREALERT_MAX_PER_REQUEST} ژمارەی تراکینگ بنووسە.`],
   [/cargo_prealert_origin/, 400, 'prealert_origin', 'شوێنی ناردن دروست نییە.'],
   [/cargo_prealert_customer/, 403, 'prealert_customer', 'هەژمارەکەت چالاک نییە.'],
 ]
@@ -617,13 +627,13 @@ Deno.serve(async (req) => {
         if (!PREALERT_ORIGINS.includes(origin)) return json(req, {error: 'شوێنی ناردن دروست نییە.', code: 'prealert_origin'}, 400)
         const numbers = prealertNumbers(data.tracking_numbers)
         if (!numbers.length || numbers.length > PREALERT_MAX_PER_REQUEST) {
-          return json(req, {error: `لە یەک جاردا ١ تا ${PREALERT_MAX_PER_REQUEST} ژمارەی تراکینگ بنووسە.`, code: 'prealert_count'}, 400)
+          return json(req, {error: `لە یەک جاردا 1 تا ${PREALERT_MAX_PER_REQUEST} ژمارەی تراکینگ بنووسە.`, code: 'prealert_count'}, 400)
         }
         const description = prealertNote(data.description)
         let boxes: number | null = null
         if (data.expected_boxes !== undefined && data.expected_boxes !== null && data.expected_boxes !== '') {
           boxes = Number(data.expected_boxes)
-          if (!Number.isInteger(boxes) || boxes < 1 || boxes > 9999) return json(req, {error: 'ژمارەی کارتۆن دەبێت ١ تا ٩٩٩٩ بێت.', code: 'prealert_boxes'}, 400)
+          if (!Number.isInteger(boxes) || boxes < 1 || boxes > 9999) return json(req, {error: 'ژمارەی کارتۆن دەبێت 1 تا 9999 بێت.', code: 'prealert_boxes'}, 400)
         }
         const {data: rows, error} = await service.rpc('cargo_prealert_add', {
           p_customer_id: customer.id, p_origin: origin, p_trackings: numbers, p_description: description || null,
@@ -836,7 +846,7 @@ Deno.serve(async (req) => {
         ? `کۆدی کارتۆنەکان: ${cartonCodes.slice(0, 15).join(', ')}${cartonCodes.length > 15 ? ` و ${cartonCodes.length - 15} دانەی تر` : ''}`
         : 'کۆدی تاکەکارتۆن: بەردەست نییە'
       const receivedAt = receipt.received_at || new Date().toISOString()
-      const localTime = new Intl.DateTimeFormat('ku-IQ', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Baghdad' }).format(new Date(receivedAt))
+      const localTime = erbilTime(new Date(receivedAt))
       const batchCode = String(receipt.batch_code || '—')
       const existingBody = String(notification.body || '').trim()
       const hasDetailedBody = existingBody.includes(`GC: ${gcCode}`) && existingBody.includes('Batch:')

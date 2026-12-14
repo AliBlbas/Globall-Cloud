@@ -23,6 +23,9 @@
     if (button) button.click();
   };
 
+  // "WhatsApp 0" inside a Kurdish line: each name stays next to its own count (no-break space),
+  // and each pair is isolated (U+2068…U+2069) so the dots between them keep right-to-left order.
+  const channelCount = (name, count) => '\u2068' + name + '\u00a0' + number(count) + '\u2069';
   const metric = (label, value, detail, tone) =>
     '<div class="gc-action-metric" data-tone="' + esc(tone || 'normal') + '">' +
       '<span>' + esc(label) + '</span><strong>' + number(value) + '</strong>' +
@@ -66,24 +69,24 @@
       card.setAttribute('data-gc-action-center', '1');
       card.innerHTML =
         '<div class="gc-action-center-head">' +
-          '<div><div class="gc-action-center-kicker">GLOBALL CLOUD · OPERATIONS INTELLIGENCE</div>' +
+          '<div><div class="gc-action-center-kicker">Globall Cloud · دۆخی سیستەم</div>' +
           '<h3 class="gc-action-center-title">ناوەندی کردارە پێویستەکان</h3>' +
-          '<div class="gc-action-center-sub">کورتەی دۆخی بار، پشکنینی Excel و ئاگادارکردنەوەکان لە live backend</div></div>' +
-          '<span class="gc-action-center-live">' + (needsAttention ? 'REVIEW NEEDED' : 'LIVE · READY') + '</span>' +
+          '<div class="gc-action-center-sub">کورتەی دۆخی بارەکان، پشکنینی Excel و ئاگادارکردنەوەکان، ڕاستەوخۆ لە سێرڤەرەوە</div></div>' +
+          '<span class="gc-action-center-live"' + (needsAttention ? ' data-tone="warning">پێویستی بە پشکنینە' : '>ڕاستەوخۆ · ئامادەیە') + '</span>' +
           '<button type="button" class="gc-action-center-refresh" data-gc-action-refresh>نوێکردنەوە ↻</button>' +
         '</div>' +
         '<div class="gc-action-center-grid">' +
-          metric('ڕیزی Excel بۆ پشکنین', pending, 'Unreviewed + mapping', pending ? 'warning' : 'normal') +
-          metric('ئاگادارکردنەوەی سەرنەکەوتوو', failed, 'Email ' + number(failedByChannel.email) + ' · WhatsApp ' + number(failedByChannel.whatsapp) + ' · SMS ' + number(failedByChannel.sms), failed ? 'danger' : 'normal') +
-          metric('بار لەسەر ڕاگرتن', held, 'On hold · بە پێداچوونەوەی ستاف', held ? 'warning' : 'normal') +
-          metric('بارە کۆنەکان', q.stale_72h, 'بێ نوێکردنەوە زیاتر لە ٧٢ کاتژمێر', q.stale_72h ? 'warning' : 'normal') +
-          metric('بێ GC Code', q.missing_gc, 'بارە پێویستەکان بەستربدرێن', q.missing_gc ? 'warning' : 'normal') +
-          metric('بێ شێوازی گواستنەوە', q.missing_mode, 'Air · Sea · Land', q.missing_mode ? 'warning' : 'normal') +
-          metric('بێ Timeline', q.missing_timeline, 'پێویستی بە تۆماری ڕووداو هەیە', q.missing_timeline ? 'warning' : 'normal') +
+          metric('ڕیزی Excel بۆ پشکنین', pending, 'چاوەڕێی پشکنین یان ڕێکخستنی ستوون', pending ? 'warning' : 'normal') +
+          metric('ئاگادارکردنەوەی سەرنەکەوتوو', failed, [channelCount('ئیمەیل', failedByChannel.email), channelCount('WhatsApp', failedByChannel.whatsapp), channelCount('SMS', failedByChannel.sms)].join(' · '), failed ? 'danger' : 'normal') +
+          metric('بار لەسەر ڕاگرتن', held, 'ڕاگیراوە · چاوەڕێی پێداچوونەوەی ستاف', held ? 'warning' : 'normal') +
+          metric('بارە کۆنەکان', q.stale_72h, 'بێ نوێکردنەوە زیاتر لە 72 کاتژمێر', q.stale_72h ? 'warning' : 'normal') +
+          metric('بێ کۆدی GC', q.missing_gc, 'پێویستە بە کڕیارەوە ببەسترێنەوە', q.missing_gc ? 'warning' : 'normal') +
+          metric('بێ شێوازی گواستنەوە', q.missing_mode, 'ئاسمانی · دەریایی · وشکانی', q.missing_mode ? 'warning' : 'normal') +
+          metric('بێ مێژووی ڕووداو', q.missing_timeline, 'هیچ ڕووداوێکی بۆ تۆمار نەکراوە', q.missing_timeline ? 'warning' : 'normal') +
           metric('ئەرکی کراوە', q.tasks_open, 'کارە تەواونەکراوەکان', q.tasks_open ? 'normal' : 'normal') +
         '</div>' +
         '<div class="gc-action-center-foot">' +
-          '<div class="gc-action-center-note">داتاکان تەنها بۆ پشاندانی دۆخە. هیچ batch ـێک پەسەند ناکرێت و هیچ Email/WhatsApp/SMS ـێک لەم پانێڵەوە نانێردرێت. پێش هەر کردارێک پشکنینی دەستی پێویستە.</div>' +
+          '<div class="gc-action-center-note">ئەم پانێڵە تەنها دۆخەکە پیشان دەدات: هیچ شتێک پەسەند ناکات و هیچ ئیمەیل، WhatsApp یان SMS ـێک نانێرێت. پێش هەر کردارێک خۆت بیپشکنە.</div>' +
           '<div class="gc-action-center-actions">' +
             (pending ? '<button type="button" data-gc-action-tab="excel-review">پشکنینی Excel (' + number(pending) + ')</button>' : '') +
             (held || q.stale_72h || q.missing_timeline ? '<button type="button" data-gc-action-tab="shipments">پشکنینی بارەکان</button>' : '') +

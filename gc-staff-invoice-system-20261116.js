@@ -46,7 +46,7 @@
     [/Refund the payments/i, 'ئەم فاتورەیە پارەی لەسەر دراوە؛ سەرەتا لە «دەستکاری» پارەی دراو بکە بە 0.'],
     [/payment records/i, 'ئەم فاتورەیە تۆماری پارەدانی هەیە؛ لە جیاتی سڕینەوە هەڵیبوەشێنەوە.'],
     [/Type the invoice number exactly/i, 'ژمارەی فاتورەکە بە تەواوی بنووسە بۆ دڵنیابوونەوە.'],
-    [/Write a short reason/i, 'هۆکارێکی کورت بنووسە (لانیکەم ٣ پیت).'],
+    [/Write a short reason/i, 'هۆکارێکی کورت بنووسە (لانیکەم 3 پیت).'],
     [/Nothing to change/i, 'هیچ گۆڕانکارییەک نییە.'],
     [/Shipment not found/i, 'بارەکە نەدۆزرایەوە.'],
     [/Invoice not found/i, 'فاتورەکە نەدۆزرایەوە؛ لیستەکە نوێ بکەرەوە.'],
@@ -620,7 +620,7 @@
     }).catch(() => { message.textContent = 'لیستی بارەکان نەهات؛ گۆڕینی ژمارە هێشتا دەکرێت.'; });
     const run = async (button, action, data, done) => {
       const why = field('reason').value.trim();
-      if (why.length < 3) { message.textContent = 'هۆکارێکی کورت بنووسە (لانیکەم ٣ پیت).'; field('reason').focus(); return; }
+      if (why.length < 3) { message.textContent = 'هۆکارێکی کورت بنووسە (لانیکەم 3 پیت).'; field('reason').focus(); return; }
       root.querySelectorAll('[data-tool]').forEach((b) => { b.disabled = true; });
       message.textContent = 'خەریکە…';
       try {
@@ -674,7 +674,7 @@
     const actions = view.querySelector('.section-head .actions');
     if (actions && !document.getElementById('gcInvoiceTemplateBtn')) { const button = document.createElement('button'); button.id = 'gcInvoiceTemplateBtn'; button.className = 'btn primary'; button.textContent = '+ Invoice ـی نوێ'; button.onclick = () => open(); actions.prepend(button); }
     if (document.getElementById('gcInvoiceHistoryPanel')) return;
-    const panel = document.createElement('section'); panel.id = 'gcInvoiceHistoryPanel'; panel.className = 'card gc-invoice-history-wrap'; panel.innerHTML = `<div class="card-head"><div><div class="eyebrow">INVOICE HISTORY · SAVED RECORDS</div><h3>مێژووی فاتورە</h3><p class="muted">گەڕان، فلتەری دۆخ، بینین و دووبارە چاپکردنی فاتورە پاشەکەوتکراوەکان.</p></div><span class="pill" data-gc-invoice-count>—</span></div><div class="toolbar"><input class="field" type="search" data-gc-invoice-search placeholder="Invoice / customer / shipment / receipt"><select class="field" data-gc-invoice-status><option value="all">هەموو دۆخەکان</option><option value="issued">Issued</option><option value="partially_paid">Partially paid</option><option value="paid">Paid</option><option value="overdue">Overdue</option><option value="cancelled">Cancelled</option></select><button class="btn" type="button" data-gc-invoice-refresh>نوێکردنەوە</button></div><div class="table-wrap"><table class="table"><thead><tr><th>Invoice</th><th>Customer</th><th>Shipment</th><th>Total</th><th>Status</th><th>Due</th><th></th></tr></thead><tbody><tr><td colspan="7"><div class="empty">فاتورەکان بار دەکرێن…</div></td></tr></tbody></table></div>`;
+    const panel = document.createElement('section'); panel.id = 'gcInvoiceHistoryPanel'; panel.className = 'card gc-invoice-history-wrap'; panel.innerHTML = `<div class="card-head"><div><div class="eyebrow">پسوولەکان · تۆمارە پاشەکەوتکراوەکان</div><h3>مێژووی فاتورە</h3><p class="muted">گەڕان، فلتەری دۆخ، بینین و دووبارە چاپکردنی فاتورە پاشەکەوتکراوەکان.</p></div><span class="pill" data-gc-invoice-count>—</span></div><div class="toolbar"><input class="field" type="search" data-gc-invoice-search placeholder="Invoice / customer / shipment / receipt"><select class="field" data-gc-invoice-status><option value="all">هەموو دۆخەکان</option><option value="issued">Issued</option><option value="partially_paid">Partially paid</option><option value="paid">Paid</option><option value="overdue">Overdue</option><option value="cancelled">Cancelled</option></select><button class="btn" type="button" data-gc-invoice-refresh>نوێکردنەوە</button></div><div class="table-wrap"><table class="table"><thead><tr><th>Invoice</th><th>Customer</th><th>Shipment</th><th>Total</th><th>Status</th><th>Due</th><th></th></tr></thead><tbody><tr><td colspan="7"><div class="empty">فاتورەکان بار دەکرێن…</div></td></tr></tbody></table></div>`;
     view.appendChild(panel);
     panel.querySelector('[data-gc-invoice-search]').oninput = () => historyRender(panel);
     panel.querySelector('[data-gc-invoice-status]').onchange = () => historyRender(panel);

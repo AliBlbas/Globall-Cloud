@@ -97,7 +97,8 @@ body {
   line-height: 1.6;
   color: var(--text);
   background: var(--bg);
-  font-feature-settings: "ss01";
+  /* Numbers use English digits everywhere (49, not ۴۹): Vazirmatn draws 0-9 as
+     Persian digits only when its ss01 set is on, so it stays off. */
   -webkit-font-smoothing: antialiased;
 }
 img { max-width: 100%; display: block; }
@@ -118,10 +119,6 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--brand-strong); }
 .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: .92em; letter-spacing: 0; }
 .ltr { direction: ltr; unicode-bidi: isolate; }
-/* Codes, tracking IDs, emails and phone numbers keep Latin digits. Under
-   lang="ckb" Vazirmatn's localized forms would turn GC-2026-4F7A21C9 into
-   mixed Arabic-Indic digits, which is hard to read back or type. */
-.ltr, [dir="ltr"], .code-chip, .mono { font-feature-settings: "locl" 0; }
 
 /* ---------- Boot ---------- */
 .boot {
@@ -200,6 +197,15 @@ em[data-count]:empty { display: none; }
 }
 .field input[dir="ltr"] { text-align: left; }
 .field input[type="file"] { padding: 8px; min-height: 44px; background: var(--surface-2); }
+/* File picker in Kurdish: the browser's own "Choose File / No file chosen" text is
+   in the phone's language, so the real input is transparent and covers the box. */
+.file-pick { position: relative; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 7px 8px; border: 1px dashed var(--line-strong); border-radius: 10px; background: var(--surface-2); cursor: pointer; }
+.file-pick:hover { border-color: var(--brand); }
+.file-pick:focus-within { border-color: var(--brand); box-shadow: var(--focus); }
+.field .file-pick input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; margin: 0; border: 0; opacity: 0; cursor: pointer; }
+.file-pick-btn { flex: none; padding: 7px 14px; border-radius: 8px; background: var(--brand); color: var(--brand-ink); font-size: 13.5px; font-weight: 800; }
+.file-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 500; }
+.file-pick.has-file .file-pick-name { color: var(--text); font-weight: 700; }
 .input-affix { position: relative; display: block; }
 .input-affix input { padding-inline-start: 46px; }
 .input-affix .icon-btn { position: absolute; inset-inline-start: 3px; top: 50%; transform: translateY(-50%); }
@@ -492,6 +498,8 @@ button.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
 .table-row.head { background: var(--surface-2); font-size: 12.5px; font-weight: 800; color: var(--muted); }
 .table-row .num { direction: ltr; text-align: end; font-weight: 700; font-variant-numeric: tabular-nums; }
 .table-row .cell-label { display: none; }
+/* Invoice numbers and other codes stay on one line (INV-2026-0142 used to break at a hyphen). */
+.table-row .ltr { white-space: nowrap; }
 .empty { display: grid; justify-items: center; gap: 8px; padding: 34px 16px; text-align: center; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: var(--radius); }
 .empty svg { width: 34px; height: 34px; color: var(--line-strong); }
 .empty strong { color: var(--text-2); }
@@ -672,8 +680,9 @@ button.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
   .tabbar a, .tabbar button { display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 11px; font-weight: 700; color: var(--muted); border: 0; background: none; text-decoration: none; cursor: pointer; }
   .tabbar a.is-active { color: var(--brand-strong); }
   .tabbar .tab-primary svg { width: 44px; height: 44px; padding: 10px; border-radius: 14px; background: var(--brand); color: var(--brand-ink); margin-top: -18px; box-shadow: 0 10px 22px -10px rgba(0, 148, 168, .9); }
-  .topbar-title p, .live-status span { display: none; }
-  .live-status { padding: 8px; }
+  .topbar-title p { display: none; }
+  /* On a phone the live pill shows only when live updates stop, with its words. */
+  .live-status:not(.is-offline) { display: none; }
   .topbar-actions .icon-btn[data-reload] { display: none; }
   .kpis { gap: 10px; }
   .kpi { padding: 14px; column-gap: 10px; }

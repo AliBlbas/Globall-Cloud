@@ -47,7 +47,7 @@
     shell.setAttribute('role', 'presentation');
     shell.innerHTML =
       '<section class="modal gc-customer-bind-modal" role="dialog" aria-modal="true" aria-labelledby="gcCustomerBindTitle" dir="rtl">' +
-        '<header class="modal-head"><div><div class="eyebrow">CUSTOMER WORKSPACE · SHARED ACCOUNT</div><h2 id="gcCustomerBindTitle">' + esc(title) + '</h2></div>' +
+        '<header class="modal-head"><div><div class="eyebrow">کڕیاران · هەژماری هاوبەش</div><h2 id="gcCustomerBindTitle">' + esc(title) + '</h2></div>' +
         '<button type="button" class="btn gc-bind-close" data-gc-bind-close aria-label="داخستن">×</button></header>' +
         '<div class="modal-body gc-customer-bind-body">' + bodyHTML + '</div>' +
         '<footer class="modal-foot gc-customer-bind-footer">' + (footerHTML || '') + '</footer>' +
@@ -131,7 +131,7 @@
             ? 'ئەم هەژمارە پێشتر بوو؛ پاسوۆردەکەی ناگۆڕدرێت. کڕیار پەڕەکە نوێ بکاتەوە یان دووبارە بچێتە ژوورەوە.'
             : 'زانیاری چوونەژوورەوە بە شێوەی پارێزراو بگەیەنە بە خاوەنی ئەکاونت. تکایە لە چات یان گروپی گشتی بڵاوی مەکەرەوە.') +
         '</p>' +
-        '<a class="btn primary gc-customer-workspace-link" href="/#auth" target="_blank" rel="noopener noreferrer">کردنەوەی کونسۆڵی کڕیار ↗</a>' +
+        '<a class="btn primary gc-customer-workspace-link" href="/#auth" target="_blank" rel="noopener noreferrer">کردنەوەی کۆنسۆڵی کڕیار ↗</a>' +
       '</div>',
       '<button class="btn primary" id="gcRefreshCustomers">تەواو · نوێکردنەوەی لیستی کڕیار</button><button type="button" class="btn" data-gc-bind-close>داخستن</button>');
     const copyText = async (value) => {
@@ -238,7 +238,7 @@
         return;
       }
       if (password && password.length < 12) {
-        errorBox.textContent = 'وشەی نهێنی دەبێت لانیکەم ١٢ پیت بێت.';
+        errorBox.textContent = 'وشەی نهێنی دەبێت لانیکەم 12 پیت بێت.';
         errorBox.hidden = false;
         return;
       }

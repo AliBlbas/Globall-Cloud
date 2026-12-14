@@ -1,0 +1,225 @@
+name: Daily backup to Cloudflare R2
+
+# Every night: dump the Supabase database and copy every Storage file into the
+# private R2 bucket globall-cloud-backups (encrypted, write-once), read the
+# copies back to prove they are whole, then restore the new backup into a
+# throwaway Supabase on the runner to prove it can be restored. Failures open
+# a GitHub issue. Nothing here writes to the production database or Storage.
+# How it works and how to restore: docs/BACKUP-RUNBOOK.md
+
+on:
+  schedule:
+    - cron: '23 0 * * *' # 00:23 UTC = 03:23 in Erbil, every day
+  workflow_dispatch:
+    inputs:
+      restore_drill:
+        description: Restore the new backup into a throwaway database on the runner and compare it
+        type: boolean
+        default: true
+      verify_all_files:
+        description: Download and decrypt every backed-up file (otherwise a sample of 50; every file on Sundays)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-r2
+  cancel-in-progress: false
+
+env:
+  R2_BUCKET: globall-cloud-backups
+  SUPABASE_PROJECT_REF: ahslifnthiwfkmaswjno
+  SUPABASE_URL: https://ahslifnthiwfkmaswjno.supabase.co
+  SUPABASE_CLI: supabase@3.6.0
+  DO_NOT_TRACK: '1'
+
+jobs:
+  backup:
+    name: Back up the database and every file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      stamp: ${{ steps.stamp.outputs.stamp }}
+      db_set: ${{ steps.db.outputs.db_set }}
+      storage_set: ${{ steps.files.outputs.storage_set }}
+      anomaly_json: ${{ steps.db.outputs.anomaly_json }}
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # GitHub hides whole secrets in logs; the password inside the connection
+      # string is hidden here too, in both its raw and decoded form.
+      - name: Hide the database password in logs
+        run: |
+          node -e '
+            try {
+              const u = new URL(process.env.SUPABASE_DB_URL)
+              for (const p of new Set([u.password, decodeURIComponent(u.password)])) if (p) console.log(`::add-mask::${p}`)
+            } catch {}
+          '
+
+      - name: Check the backup settings
+        run: node scripts/backup/cli.mjs preflight --for backup
+
+      - name: Check the tools
+        run: |
+          command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+          gpg --version | head -n 1
+          psql --version
+          docker --version
+
+      - name: Name this backup
+        id: stamp
+        run: echo "stamp=$(date -u +%Y%m%dT%H%M%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Dump the database
+        run: scripts/backup/dump-db.sh "$RUNNER_TEMP/dump"
+
+      - name: Encrypt and upload the database backup
+        id: db
+        env:
+          STAMP: ${{ steps.stamp.outputs.stamp }}
+          SUPABASE_CLI_VERSION: '3.6.0'
+        run: node scripts/backup/cli.mjs db-upload --dir "$RUNNER_TEMP/dump" --stamp "$STAMP" --pg-version 17
+
+      - name: Remove the unencrypted dump from the runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/dump"
+
+      - name: Back up every Storage file
+        id: files
+        env:
+          STAMP: ${{ steps.stamp.outputs.stamp }}
+        run: node scripts/backup/cli.mjs storage-backup --stamp "$STAMP"
+
+      - name: Read the backup back and check it
+        env:
+          DB_SET: ${{ steps.db.outputs.db_set }}
+          STORAGE_SET: ${{ steps.files.outputs.storage_set }}
+          VERIFY_ALL: ${{ github.event.inputs.verify_all_files }}
+        run: |
+          blobs=sample:50
+          if [ "$VERIFY_ALL" = "true" ] || [ "$(date -u +%u)" = "7" ]; then blobs=all; fi
+          node scripts/backup/cli.mjs verify --db-set "$DB_SET" --storage-set "$STORAGE_SET" --blobs "$blobs"
+
+  restore-drill:
+    name: Restore drill on a throwaway database
+    needs: backup
+    if: github.event_name == 'schedule' || inputs.restore_drill
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # No production credentials here: this job can only read the backup.
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      DB_SET: ${{ needs.backup.outputs.db_set }}
+      STORAGE_SET: ${{ needs.backup.outputs.storage_set }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Check the tools
+        run: |
+          command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+          node scripts/backup/cli.mjs preflight --for drill
+
+      - name: Start a throwaway Supabase on this runner
+        run: scripts/backup/local-supabase.sh start "$RUNNER_TEMP/drill"
+
+      - name: Download and decrypt the new backup
+        run: node scripts/backup/cli.mjs fetch-db --set "$DB_SET" --out "$RUNNER_TEMP/restore"
+
+      - name: Restore the database into the throwaway copy
+        run: node scripts/backup/cli.mjs restore-db --dir "$RUNNER_TEMP/restore" --db-url postgresql://postgres:postgres@127.0.0.1:54322/postgres
+
+      - name: Compare the restored copy with the backup
+        run: node scripts/backup/cli.mjs check-restore --dir "$RUNNER_TEMP/restore" --db-url postgresql://postgres:postgres@127.0.0.1:54322/postgres
+
+      - name: Restore every file into the throwaway copy
+        run: |
+          set -a; . "$RUNNER_TEMP/drill/drill.env"; set +a
+          RESTORE_SUPABASE_KEY="$DRILL_SERVICE_KEY" node scripts/backup/cli.mjs restore-storage --set "$STORAGE_SET" --to-url "$DRILL_API_URL" --apply --after-db-restore
+
+      - name: Remove the throwaway copy
+        if: always()
+        run: |
+          scripts/backup/local-supabase.sh stop "$RUNNER_TEMP/drill"
+          rm -rf "$RUNNER_TEMP/restore"
+
+  report:
+    name: Record the result and alert on failure
+    needs: [backup, restore-drill]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BACKUP_RESULT: ${{ needs.backup.result }}
+      DRILL_RESULT: ${{ needs.restore-drill.result }}
+      STAMP: ${{ needs.backup.outputs.stamp }}
+      DB_SET: ${{ needs.backup.outputs.db_set }}
+      STORAGE_SET: ${{ needs.backup.outputs.storage_set }}
+      ANOMALY_JSON: ${{ needs.backup.outputs.anomaly_json }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Work out the result
+        id: result
+        run: |
+          result=ok
+          stage=
+          if [ "$BACKUP_RESULT" != "success" ]; then result=failed; stage=backup
+          elif [ "$DRILL_RESULT" != "success" ] && [ "$DRILL_RESULT" != "skipped" ]; then result=failed; stage=restore-drill
+          fi
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          echo "stage=$stage" >> "$GITHUB_OUTPUT"
+          echo "Backup: $BACKUP_RESULT · Restore drill: $DRILL_RESULT · Result: $result"
+
+      - name: Add this run to the backup history in R2
+        env:
+          RESULT: ${{ steps.result.outputs.result }}
+        run: node scripts/backup/cli.mjs record --stamp "$STAMP" --result "$RESULT" --db-set "$DB_SET" --storage-set "$STORAGE_SET" --backup "$BACKUP_RESULT" --drill "$DRILL_RESULT"
+
+      - name: Open or close the failure issue
+        env:
+          RESULT: ${{ steps.result.outputs.result }}
+          STAGE: ${{ steps.result.outputs.stage }}
+        run: |
+          if [ -n "$ANOMALY_JSON" ]; then printf '%s' "$ANOMALY_JSON" > "$RUNNER_TEMP/anomaly.json"; fi
+          node scripts/backup/cli.mjs alert --result "$RESULT" --stage "$STAGE" --anomaly-file "$RUNNER_TEMP/anomaly.json"

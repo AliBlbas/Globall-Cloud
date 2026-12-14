@@ -441,7 +441,7 @@
     const rows = (r.debtors || []).slice().sort((a, b) => b.due_usd - a.due_usd);
     const ageDays = (v) => v ? Math.max(0, Math.floor((Date.now() - Date.parse(v)) / 86400000)) : null;
     const v = kit.view();
-    v.innerHTML = '<div class="gl gco">' + backBar('💵 حساب و قەرزی کڕیارانی کارگۆ', 'CARGO · ACCOUNTS')
+    v.innerHTML = '<div class="gl gco">' + backBar('💵 حساب و قەرزی کڕیارانی کارگۆ', 'کارگۆ · حسابەکان')
       + '<div class="grid-kpi gl-kpi"><div class="kpi"><span>کۆی قەرزی ماوە</span><strong dir="ltr">' + esc(usd(r.total_due_usd)) + '</strong></div><div class="kpi"><span>کڕیاری قەرزدار</span><strong dir="ltr">' + esc(num(rows.length, 0)) + '</strong></div></div>'
       + '<div class="toolbar gl-toolbar"><form class="gco-scan-row" data-open-acc novalidate><input class="field" data-acc-code dir="ltr" placeholder="کۆدی GC (244) یان ناو" aria-label="کردنەوەی حسابی کڕیار"><button class="btn primary" type="submit">کردنەوەی حساب</button></form>'
       + '<input class="field" type="search" data-q placeholder="گەڕان لە لیستی قەرزداران" aria-label="گەڕان"></div>'
@@ -476,7 +476,7 @@
     for (const l of a.lines) if (!loads.some((x) => x.id === l.load_id)) loads.push({ id: l.load_id, code: l.load_code, opened: l.opened_at });
     const unit = (l) => l.billing_unit === 'cbm' ? (l.cbm == null ? '—' : num(l.cbm, 3) + ' CBM') : (l.weight_kg == null ? '—' : num(l.weight_kg) + ' kg');
     const v = kit.view();
-    v.innerHTML = '<div class="gl gco">' + backBar((a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + esc(a.customer.name), 'CARGO · CUSTOMER ACCOUNT')
+    v.innerHTML = '<div class="gl gco">' + backBar((a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + esc(a.customer.name), 'کارگۆ · حسابی کڕیار')
       + '<div class="grid-kpi gl-kpi">'
       + '<div class="kpi"><span>کۆی نرخ</span><strong dir="ltr">' + esc(usd(b.billed_usd)) + '</strong><small>' + U(iqd(b.billed_usd * fx)) + '</small></div>'
       + '<div class="kpi"><span>دراوە</span><strong dir="ltr">' + esc(usd(b.paid_usd)) + '</strong><small>' + esc(num(b.payments, 0)) + ' پارەدان</small></div>'
@@ -642,7 +642,7 @@
     const tile = (label, value, sub, cls = '') => '<div class="kpi ' + cls + '"><span>' + esc(label) + '</span><strong dir="ltr">' + esc(value) + '</strong>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
     const loadRow = (l, cells) => '<tr data-load="' + esc(l.id) + '" tabindex="0"><td><b>' + ltr(l.load_code) + '</b></td><td>' + kit.routeBadge(l) + '</td>' + cells + '</tr>';
     const v = kit.view();
-    v.innerHTML = '<div class="gl gco">' + backBar('📊 داشبۆردی کارگۆ', 'CARGO · DASHBOARD · ' + r.today)
+    v.innerHTML = '<div class="gl gco">' + backBar('📊 داشبۆردی کارگۆ', 'کارگۆ · داشبۆرد · ' + r.today)
       + '<div class="grid-kpi gl-kpi">'
       + tile('ڕیزی وەرگیراوی ئەمڕۆ', num(t.received_today_lines, 0), U(num(t.received_today_cartons, 0)) + ' کارتۆنی کۆددار')
       + tile('بار لە وەرگرتندا', num(t.receiving_loads, 0))
@@ -653,7 +653,7 @@
         + tile('پارەی وەرگیراوی ئەمڕۆ', usd(money.paid_today_usd), 'ئەم مانگە: ' + U(usd(money.paid_month_usd))) : '')
       + '</div>'
       + '<div class="two-col gl-two">'
-      + '<div class="card"><div class="card-head"><h3>وەرگرتنی ٧ ڕۆژی ڕابردوو</h3><span class="muted">ڕیزی کاڵا · کڕیار · کارتۆنی کۆددار</span></div><div class="gco-days">'
+      + '<div class="card"><div class="card-head"><h3>وەرگرتنی 7 ڕۆژی ڕابردوو</h3><span class="muted">ڕیزی کاڵا · کڕیار · کارتۆنی کۆددار</span></div><div class="gco-days">'
       + r.received.map((d) => '<div class="gco-day"><span>' + day(d.date) + '</span><span class="gco-daybar"><i style="width:' + Math.round(d.lines / maxDay * 100) + '%"></i></span><b>' + U(num(d.lines, 0)) + '</b><small>' + U(num(d.customers, 0)) + ' کڕیار · ' + U(num(d.cartons, 0)) + ' کارتۆن</small></div>').join('')
       + '</div></div>'
       + '<div class="card"><div class="card-head"><h3>🚚 بار لە ڕێگا</h3></div>' + (r.in_transit.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>نێردرا</th><th>ڕۆژ</th><th>کارتۆن</th><th>کێش</th></tr></thead><tbody>'

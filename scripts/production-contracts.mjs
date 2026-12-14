@@ -157,20 +157,20 @@ const staffBootWatchdog = read('staff-os-boot-watchdog-20261124.js')
 const staffLoader = read('staff-os-v5-enhancement-loader-20261017.js')
 const authGatedStaffScripts = [
   '/gc-staff-navigation-groups-20261019.js?v=3',
-  '/gc-staff-excel-review.js?v=20261214-lazy-xlsx-1',
-  '/gc-staff-traffic-intelligence.js?v=20261213-1',
-  '/gc-staff-customer-bridge-20261019.js?v=3',
-  '/gc-staff-land-manifest-20261018.js?v=7',
+  '/gc-staff-excel-review.js?v=20261214-clarity-1',
+  '/gc-staff-traffic-intelligence.js?v=20261214-clarity-1',
+  '/gc-staff-customer-bridge-20261019.js?v=20261214-clarity-1',
+  '/gc-staff-land-manifest-20261018.js?v=20261214-clarity-1',
   '/staff-ai-workspace-20260915.js?v=20260915-1',
   '/staff-console-hardening-20260916.js?v=20260916-1',
-  '/gc-staff-final-20260922.js?v=1',
-  '/gc-staff-admin-warehouse-finance-20260929.js?v=1',
+  '/gc-staff-final-20260922.js?v=20261214-clarity-1',
+  '/gc-staff-admin-warehouse-finance-20260929.js?v=20261214-clarity-1',
   '/gc-realtime-notifications-20261003.js?v=7',
   '/gc-staff-preferences-20261003.js?v=4',
   '/staff-os-final-visibility-guard.js?v=20261004-1',
   '/gc-staff-carton-tools-20261017.js?v=2',
-  '/gc-staff-invoice-system-20261116.js?v=11',
-  '/gc-staff-tracking-intake.js?v=20261214-media-1'
+  '/gc-staff-invoice-system-20261116.js?v=20261214-clarity-warnings-2',
+  '/gc-staff-tracking-intake.js?v=20261214-clarity-1'
 ];
 if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`) && !read('staff-os-v5-enhancement-loader-20261017.js').includes(`'${src}'`)) ||
     authGatedStaffScripts.some((src) => staff.includes(src))) {
@@ -223,7 +223,7 @@ if (!shopAuthMigration.includes('private.is_real_authenticated_session()') ||
 
 const staffV5Entry = read('staff-os-v5.html')
 const staffV5Loader = read('staff-os-entry-loader-20261124.js')
-if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261214-media-1') ||
+if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261214-clarity-1') ||
     !staffV5Loader.includes('staff-os-v5-20261017.js') ||
     !productionMiddleware.includes("new URL('/staff-os-v5', url)") ||
     !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)")) {
@@ -250,7 +250,7 @@ if (!staffV5Loader.includes("const SDK_SOURCES = ['/vendor/supabase-2.120.0.js']
 const staffV5Script = read('staff-os-v5-20261017.js')
 if (!staffV5Script.includes('function clearStaffLoginOverlays()') || !staffV5Script.includes('gcStaffMobileBackdrop') || !staffV5Script.includes('mobileDock.hidden = true') || staffV5Script.includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") || !read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active')) fail('Staff login must close stale mobile backdrops while preserving the authenticated mobile dock');
 else ok('Staff login closes stale mobile backdrops and preserves the five authenticated dock controls');
-if (!staffV5Script.includes('login-hint') || !staffV5Script.includes('هەژماری چالاکی Staff') || !staffV5Script.includes('invalid login credentials') || !staffV5Script.includes('if (!email)')) fail('Staff login must explain example email and show actionable authentication errors');
+if (!staffV5Script.includes('login-hint') || !staffV5Script.includes('هەژماری چالاکی ستاف') || !staffV5Script.includes('invalid login credentials') || !staffV5Script.includes('if (!email)')) fail('Staff login must explain example email and show actionable authentication errors');
 else ok('Staff login clarifies example email and surfaces actionable Auth errors')
 const staffIdentityBlock = staffV5Script.match(/async function identify\(session\)\s*\{([\s\S]*?)\n  \}/)?.[1] || ''
 if (!staffV5Script.includes("const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;") ||
@@ -367,7 +367,7 @@ else ok('Staff OS loads the short-viewport accessibility repair');
 if (!staffV5Script.includes('Globall Cloud Staff') || !staffV5Script.includes('document.title') || !read('gc-staff-land-manifest-20261018.js').includes("document.title='مانيفێستی دوبەی — Globall Cloud Staff'")) fail('Staff console document title must track the active view');
 else ok('Staff document title follows the active panel and land manifest');
 
-if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261214-media-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261214-media-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261214-media-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
+if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261214-clarity-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261214-clarity-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261214-clarity-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
 else ok('Staff OS loads the scoped command-system design layer')
 
 if (!staff.includes('<script src="/vendor/qrcode-1.5.1.js" defer data-gc-qrcode="1"></script>') || !staff.includes('<script src="/vendor/JsBarcode-3.11.6.all.min.js" defer data-gc-jsbarcode="1"></script>')) fail('Staff QRCode and barcode libraries must be same-origin pinned vendor bundles with deterministic deferred loading')
@@ -376,7 +376,7 @@ else ok('Staff QRCode and barcode libraries are same-origin pinned deferred bund
 const trackingIntake = read('gc-staff-tracking-intake.js');
 const trackingCustomerSearch = read('supabase/functions/account-admin/index.ts');
 const trackingReceiptBackend = read('supabase/functions/warehouse-receiving/index.ts');
-if (!staffLoader.includes("'/gc-staff-tracking-intake.js?v=20261214-media-1'") ||
+if (!staffLoader.includes("'/gc-staff-tracking-intake.js?v=20261214-clarity-1'") ||
     !trackingIntake.includes('BrowserMultiFormatReader') ||
     !trackingIntake.includes("kind=customer_match") ||
     !trackingIntake.includes('tracking_number=') ||
@@ -388,7 +388,7 @@ if (!staffLoader.includes("'/gc-staff-tracking-intake.js?v=20261214-media-1'") |
     !trackingReceiptBackend.includes(".eq('barcode',tracking)")) fail('Staff tracking barcode intake must scan, search active existing customers through the protected Staff API, prevent duplicate receipts, and link the warehouse receipt');
 else ok('Staff tracking barcode intake is loaded with protected customer-first lookup and duplicate-safe receipt linking');
 const staffVisualQuality = read('gc-visual-quality-20261124.css');
-if (!staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') ||
+if (!staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=20261214-clarity-1" data-gc-staff-boot-watchdog="1"></script>') ||
     !staffVisualQuality.includes('.gc-boot-watchdog-actions') ||
     !staffBootWatchdog.includes('window.setTimeout(renderRecovery, 45000)') ||
     !staffBootWatchdog.includes('gc-boot-watchdog-actions')) fail('Staff OS boot watchdog must load independently, be styled and preserve existing recovery UI')
@@ -404,9 +404,9 @@ if (!staffV5Script.includes('async function getSessionSafely') || !staffV5Script
 else ok('Staff session, API, and tab reads are time-bounded and cannot leave the dashboard loading forever')
 if (!staffV5Script.includes('const dashboardFeeds =') || !staffV5Script.includes('const settledFeeds = await Promise.allSettled') || !staffV5Script.includes('settledFeeds.slice(0, dashboardFeeds.length)')) fail('Staff overview feeds and optional outbox probe must resolve in one parallel batch')
 else ok('Staff overview data feeds and optional outbox probe load in parallel')
-if (!staffV5Script.includes('const customerBridgePanel =') || !staffV5Script.includes('${customerBridgePanel}') || !staffV5Script.includes('CUSTOMER WORKSPACE · SHARED DATA')) fail('Staff overview must expose the live customer workspace integration panel')
+if (!staffV5Script.includes('const customerBridgePanel =') || !staffV5Script.includes('${customerBridgePanel}') || !staffV5Script.includes('کڕیاران · داتای هاوبەش')) fail('Staff overview must expose the live customer workspace integration panel')
 else ok('Staff overview exposes customer account linkage and portal access')
-if (!staffLoader.includes("'/gc-staff-customer-bridge-20261019.js?v=3'") || !staffCustomerBridgeScript.includes("SUPABASE_URL + '/functions/v1/account-admin'") || !staffCustomerBridgeScript.includes('identity_verified: true') || !staffCustomerBridgeScript.includes('confirmed_gc_code: confirmedCode') || !staffCustomerBridgeScript.includes('existing_auth_email') || !staffCustomerBridgeScript.includes("result.link_mode === 'existing_auth'") || !staffCustomerBridgeScript.includes('gcCopyLinkEmail') || !staffCustomerBridgeScript.includes('ئیمەیلی تۆماری کڕیار تەنها بۆ پەیوەندییە') || !staffCustomerBridgeScript.includes('event.stopImmediatePropagation()')) fail('Staff customer-account bridge must verify identity and never assume the directory contact email is the Auth login')
+if (!staffLoader.includes("'/gc-staff-customer-bridge-20261019.js?v=20261214-clarity-1'") || !staffCustomerBridgeScript.includes("SUPABASE_URL + '/functions/v1/account-admin'") || !staffCustomerBridgeScript.includes('identity_verified: true') || !staffCustomerBridgeScript.includes('confirmed_gc_code: confirmedCode') || !staffCustomerBridgeScript.includes('existing_auth_email') || !staffCustomerBridgeScript.includes("result.link_mode === 'existing_auth'") || !staffCustomerBridgeScript.includes('gcCopyLinkEmail') || !staffCustomerBridgeScript.includes('ئیمەیلی تۆماری کڕیار تەنها بۆ پەیوەندییە') || !staffCustomerBridgeScript.includes('event.stopImmediatePropagation()')) fail('Staff customer-account bridge must verify identity and never assume the directory contact email is the Auth login')
 else ok('Staff customer-account bridge supports verified existing Auth links and safe new GC logins')
 if (!trackingCustomerSearch.includes('async function findAuthUserByEmail') || !trackingCustomerSearch.includes('email_confirmed_at') || !trackingCustomerSearch.includes('link_mode: linkMode') || !trackingCustomerSearch.includes("if (linkMode === 'new_auth' && userId)") || !trackingCustomerSearch.includes(".eq('is_active', true)") || !trackingCustomerSearch.includes('already linked to another customer record') || !trackingCustomerSearch.includes("email = code.toLowerCase() + '@customers.globall-cloud.internal'") || trackingCustomerSearch.includes('email = txt(customer.email)')) fail('Customer Auth binding must only attach a verified existing Auth account and never verify an unverified directory contact email as a login')
 else ok('Customer Auth binding verifies existing email, blocks staff/cross-customer links, and preserves existing passwords')
@@ -419,8 +419,13 @@ if (!staffV5Script.includes('r.account_linked') || !staffV5Script.includes('cust
 else ok('Warehouse receipt details show account state and open the owning customer record')
 const staffHealthPanel = read('staff-os-data-health-panel.js');
 const staffHealthFunction = read('supabase/functions/staff-data-health/index.ts');
-if (!staffLoader.includes("'/staff-os-data-health-panel.js?v=20261210-1'") || !staffHealthPanel.includes("/functions/v1/staff-data-health") || !staffHealthPanel.includes('data-gc-action-center') || !/req\.method\s*!==?\s*['"]GET['"]/.test(staffHealthFunction) || !staffHealthFunction.includes('Staff permission required')) fail('staff data-health panel must be loaded and backed by a read-only role-protected endpoint');
+if (!staffLoader.includes("'/staff-os-data-health-panel.js?v=20261214-clarity-1'") || !staffHealthPanel.includes("/functions/v1/staff-data-health") || !staffHealthPanel.includes('data-gc-action-center') || !/req\.method\s*!==?\s*['"]GET['"]/.test(staffHealthFunction) || !staffHealthFunction.includes('Staff permission required')) fail('staff data-health panel must be loaded and backed by a read-only role-protected endpoint');
 else ok('Staff Data Health is active with a read-only, role-protected backend');
+const staffClarity = read('gc-staff-clarity-20261214.css')
+if (!staffLoader.includes("'/gc-staff-clarity-20261214.css?v=1'") || !staffLoader.includes("loadStyle('/gc-staff-clarity-20261214.css?v=1')") || !staffClarity.includes('.gc-action-center .gc-action-metric') || !staffClarity.includes('var(--gcd-surface-alt)') || !staffClarity.includes('#gcScanOpen')) fail('Staff clarity layer must load last and keep the action panel readable and every top-bar button on screen on phones')
+else ok('Staff clarity layer loads last: readable action panel and a phone top bar with every button visible')
+if (!staff.includes('/gc-staff-dates-20261214.js?v=1') || !staffV5Script.includes('window.GCDate') || /toLocale(?:Date|Time)?String\(\s*['"]ku/.test(staffV5Script)) fail('Staff dates must use the shared Sorani date helper (English digits), not the ku-IQ locale')
+else ok('Staff dates use the shared Sorani date helper with English digits')
 
 const warehouseReceivingSource = read('supabase/functions/warehouse-receiving/index.ts')
 const warehouseNotifySource = read('supabase/functions/warehouse-notify/index.ts')
@@ -493,14 +498,14 @@ else ok('Repository validation guards the retired public registration endpoint')
 
 if (!branchCashAuditMigration.includes('branch is null') || !branchCashAuditMigration.includes('recorded_by is not null') || !branchCashAuditMigration.includes('source_ref is not null') || !branchCashAuditMigration.includes('recorded_by = (select auth.uid())')) fail('Branch cash ledger must enforce FX/audit completeness and self-attributed writes');
 if (!branchCashModule.includes('recorded_by: user.id') || !branchCashModule.includes("source: 'staff_console'") || !branchCashModule.includes('fx_rate_to_usd: fxRate') || branchCashModule.includes(".from('ledger_cash_entries').update(") || branchCashModule.includes(".from('ledger_cash_entries').delete(")) fail('Branch cash UI must make audited append-only ledger writes');
-if (!staff.includes('gc-staff-branch-cash-20261211.js?v=2') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
-if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261214-media-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261214-media-1" defer')) fail('Staff structured cargo editor controller is not loaded through the deterministic deferred entry loader')
+if (!staff.includes('gc-staff-branch-cash-20261211.js?v=20261214-clarity-1') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261214-clarity-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261214-clarity-1" defer')) fail('Staff structured cargo editor controller is not loaded through the deterministic deferred entry loader')
 
 const mobileLoader = read('staff-os-v5-enhancement-loader-20261017.js')
-if (!mobileLoader.includes("'/gc-staff-mobile-dock-20261016.js?v=9'")) fail('Staff V5 must load the single mobile dock from its authenticated-shell enhancement loader')
-if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261214-media-1')) fail('Staff enhancement loader cache-buster is stale')
+if (!mobileLoader.includes("'/gc-staff-mobile-dock-20261016.js?v=20261214-clarity-1'")) fail('Staff V5 must load the single mobile dock from its authenticated-shell enhancement loader')
+if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261214-clarity-1')) fail('Staff enhancement loader cache-buster is stale')
 if (!staff.includes('data-gc-mobile-dock-preload="1"') || !staff.includes('/gc-staff-mobile-dock-20261016.css?v=6')) fail('Mobile dock CSS must be preloaded before the app initializes')
-if (mobileLoader.indexOf("'/gc-staff-mobile-dock-20261016.js?v=9'") > mobileLoader.indexOf("'/staff-os-v5-shipment-create-fix.js?v=20260912-2'")) fail('Mobile navigation must initialize before optional staff bridges')
+if (mobileLoader.indexOf("'/gc-staff-mobile-dock-20261016.js?v=20261214-clarity-1'") > mobileLoader.indexOf("'/staff-os-v5-shipment-create-fix.js?v=20260912-2'")) fail('Mobile navigation must initialize before optional staff bridges')
 if (!mobileLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'") || !mobileLoader.includes("loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2')") || !mobileLoader.includes("loadStyle('/gc-staff-mobile-elegance-20261106.css?v=3')") && !staff.includes('gc-staff-mobile-elegance-20261106.css?v=3')) fail('Staff responsive dock and final refinement cascade are missing')
 const staffMobile = read('gc-staff-mobile-dock-20261016.css')
 if (!staffMobile.includes('#app .customer-control-hero') || !staffMobile.includes('#app .customer-control-kpis') || !staffMobile.includes('#app .customer-control-toolbar')) fail('Staff Customer 360 workspace styles are incomplete')
@@ -598,7 +603,7 @@ if (!staffV5Script.includes('data-dubai-alert-open-warehouse') || !staffV5Script
 else ok('Warehouse notification center provides safe empty and warehouse handoff states')
 if (!staffV5Script.includes('notification_status') || !staffV5Script.includes('result.notification?.not_applicable') || !staffV5Script.includes('isDubaiLocation')) fail('Warehouse notification status must remain Dubai-scoped and idempotent')
 else ok('Warehouse notification status remains Dubai-scoped and retry-safe')
-if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261214-media-1'") || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2')) fail('Staff notification center release must use immutable-cache asset URLs')
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261214-clarity-1'") || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2')) fail('Staff notification center release must use immutable-cache asset URLs')
 else ok('Staff notification center assets use cache-busted URLs')
 console.log('Invoice finance contract')
 const invoiceSystem = read('gc-staff-invoice-system-20261116.js')
@@ -614,7 +619,7 @@ const invoiceChecks = [
   ['classic invoice print uses the workbook-style customer information grid and separate IQD balance rows', invoiceSystem.includes('customer-grid') && invoiceSystem.includes('TOTAL IN IQD') && invoiceSystem.includes('c-contacts')],
   ['invoice printout shows USD and IQD together without signature or payment-method fields', invoiceSystem.includes('currency-total') && invoiceSystem.includes('TOTAL USD') && invoiceSystem.includes('TOTAL IQD') && !invoiceSystem.includes('Customer Signature') && !invoiceSystem.includes('Stamp / Signature') && !invoiceSystem.includes('name="payment_method"')],
   ['invoice printout includes due date', invoiceSystem.includes("data.due_at || '—'")],
-  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=11'")],
+  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=20261214-clarity-warnings-2'")],
   ['saved invoices reopen in the same form for correction and keep their number and shipment', invoiceSystem.includes('const open = (existing = null)') && invoiceSystem.includes("if (!editing) void loadInvoiceOptions(form)") && invoiceSystem.includes("${editing ? 'readonly' : ''}")],
   ['lowering the amount paid refunds the difference before the corrected invoice is saved', invoiceSystem.indexOf("transaction_type: 'refund'") > -1 && invoiceSystem.indexOf("transaction_type: 'refund'") < invoiceSystem.indexOf("invoice = await post('upsert_invoice', data)")],
   ['invoice repair tools (number, shipment, cancel, delete) are Super-Admin-only and need a reason', invoiceSystem.includes("role() === 'super_admin' ? `<button class=\"btn danger\" type=\"button\" data-gc-invoice-fix") && invoiceSystem.includes('why.length < 3') && invoiceSystem.includes('/functions/v1/super-admin-control')],
@@ -635,7 +640,7 @@ const excelReviewChecks = [
   ['Excel workbook parser is sparse and preserves legacy wide-matrix warnings', staffExcelReview.includes('Object.entries(worksheet)') && !staffExcelReview.includes('sheet_to_json') && staffExcelReview.includes('wide_legacy_matrix_requires_manual_mapping') && staffExcelReview.includes("_format: 'sparse-cells-v1'") && staffExcelReview.includes('raw.cells.map') && staffExcelReview.includes('if (column <= 40) row.raw[column - 1] = value;')],
   ['Excel row review is paginated and computes approval counts across the full batch', staffExcelReview.includes('pageSize = 100') && staffExcelReview.includes('gcExcelNext') && excelImportControl.includes('total_count: page.count || 0') && excelImportControl.includes(".range(offset, offset + pageSize - 1)")],
   ['Excel staging access is restricted to finance roles in both UI and API', excelImportControl.includes("const REVIEW_ROLES = new Set(['super_admin', 'admin', 'accountant', 'finance'])") && staffRuntime.includes("(tab === 'finance' || tab === 'excel-review') && !canViewFinance()") && staffRuntime.includes("[['finance','دارایی',''],['excel-review','Excel · پشکنین','']]")],
-  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261214-lazy-xlsx-1'")],
+  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261214-clarity-1'")],
 ]
 for (const [label, passed] of excelReviewChecks) passed ? ok(label) : fail(label)
 
