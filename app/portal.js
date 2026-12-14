@@ -304,7 +304,7 @@
   const friendlyLoginError = (error) => {
     const raw = String(error?.message || error || '');
     if (/invalid login credentials|invalid gc code or password|invalid credentials/i.test(raw)) return 'کۆد، ئیمەیڵ یان وشەی نهێنی هەڵەیە.';
-    if (/too many|rate limit/i.test(raw)) return 'هەوڵی زۆرت داوە؛ تکایە ١٠ خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.';
+    if (/too many|rate limit/i.test(raw)) return 'هەوڵی زۆرت داوە؛ تکایە 10 خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.';
     if (/not ready|not active|not linked/i.test(raw)) return 'هەژمارەکەت هێشتا ئامادە نییە؛ تکایە پەیوەندی بە ستافی Globall Cloud بکە.';
     if (/email not confirmed/i.test(raw)) return 'ئیمەیڵەکەت هێشتا پشتڕاست نەکراوەتەوە.';
     if (/failed to fetch|networkerror|load failed/i.test(raw)) return 'پەیوەندی ئینتەرنێت یان سێرڤەر کێشەی هەیە؛ دواتر هەوڵ بدەوە.';
@@ -342,9 +342,9 @@
     link_used: 'ئەم لینکە پێشتر بەکارهاتووە. بە کۆدی GC و وشەی نهێنییەکەت بچۆ ژوورەوە.',
     link_replaced: 'لینکێکی نوێترت بۆ نێردراوە؛ تەنها دوایین لینک کار دەکات.',
     link_expired: 'ماوەی ئەم لینکە تەواو بووە. داوای لینکی نوێ لە ستافی Globall Cloud بکە.',
-    rate_limited: 'هەوڵی زۆرت داوە؛ تکایە ١٠ خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.',
-    short_password: 'وشەی نهێنی دەبێت لانیکەم ١٢ پیت بێت.',
-    long_password: 'وشەی نهێنی زۆر درێژە (زۆرترین ١٢٨ پیت).',
+    rate_limited: 'هەوڵی زۆرت داوە؛ تکایە 10 خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.',
+    short_password: 'وشەی نهێنی دەبێت لانیکەم 12 پیت بێت.',
+    long_password: 'وشەی نهێنی زۆر درێژە (زۆرترین 128 پیت).',
     weak_password: 'وشەی نهێنییەکی بەهێزتر هەڵبژێرە؛ نابێت کۆدی GC ـەکەت بێت.',
   };
   const activation = { token: '', gc: '' };
@@ -524,7 +524,7 @@
     const events = Array.isArray(payload.events) ? payload.events : [];
     const index = stepIndex(shipment);
     return `<article class="card">
-      <header class="card-head"><div><p class="eyebrow">Tracking</p><h3 class="ltr">${esc(shipment.tracking_id || shipment.id)}</h3></div>${pill(shipment.status)}</header>
+      <header class="card-head"><div><p class="eyebrow">ژمارەی تراکینگ</p><h3 class="ltr">${esc(shipment.tracking_id || shipment.id)}</h3></div>${pill(shipment.status)}</header>
       <div class="stack">
         <div class="ship-route">${icon(modeIcon(shipment.transport_mode))}<span>${esc(place(shipment.origin_key))}</span>${icon('arrow')}<span>${esc(place(shipment.dest_key))}</span></div>
         ${stepsHtml(index)}
@@ -552,7 +552,7 @@
       result.innerHTML = renderTrackResult(payload);
     } catch (error) {
       if (error.status === 401 && error.payload?.code === 'login_required') {
-        setMsg(msg, 'گەڕان بە کۆدی GC تەنها دوای چوونەژوورەوە بەردەستە. بۆ گەڕانی بێ چوونەژوورەوە ژمارەی Tracking بەکاربهێنە.', 'error');
+        setMsg(msg, 'گەڕان بە کۆدی GC تەنها دوای چوونەژوورەوە بەردەستە. بۆ گەڕانی بێ چوونەژوورەوە ژمارەی تراکینگ بەکاربهێنە.', 'error');
         byId('loginId').value = id.toUpperCase();
       } else if (error.status === 404) {
         setMsg(msg, 'هیچ بارێک بەم ژمارەیە نەدۆزرایەوە.', 'error');
@@ -658,7 +658,7 @@
       </span>
       <span class="ship-side">
         <span>${icon('pin')} ${esc(shipment.current_location_label || '—')}</span>
-        <span>ETA: ${esc(fmtDate(shipment.eta, false))}</span>
+        <span>کاتی گەیشتن: ${esc(fmtDate(shipment.eta, false))}</span>
       </span>
     </button>`;
   };
@@ -983,7 +983,7 @@
   const countPrealertInput = () => {
     const total = prealertInput(byId('preNums').value).length;
     const node = byId('preNumsCount');
-    node.textContent = total ? `(${num(total, 0)} ژمارە${total > PREALERT_MAX ? ` — زۆرترین ${PREALERT_MAX}` : ''})` : '(هەر دێڕێک یەک ژمارە، تا ٥٠)';
+    node.textContent = total ? `(${num(total, 0)} ژمارە${total > PREALERT_MAX ? ` — زۆرترین ${PREALERT_MAX}` : ''})` : '(هەر دێڕێک یەک ژمارە، تا 50)';
     node.classList.toggle('is-over', total > PREALERT_MAX);
   };
   const openPrealertForm = () => {
@@ -1005,7 +1005,7 @@
     if (numbers.length > PREALERT_MAX) { setMsg(msg, `لە یەک جاردا زۆرترین ${PREALERT_MAX} ژمارە بنووسە.`, 'error'); return; }
     const boxesText = byId('preBoxes').value.trim();
     const boxes = boxesText ? Number(boxesText) : null;
-    if (boxes !== null && (!Number.isInteger(boxes) || boxes < 1 || boxes > 9999)) { setMsg(msg, 'ژمارەی کارتۆن دەبێت ١ تا ٩٩٩٩ بێت.', 'error'); byId('preBoxes').focus(); return; }
+    if (boxes !== null && (!Number.isInteger(boxes) || boxes < 1 || boxes > 9999)) { setMsg(msg, 'ژمارەی کارتۆن دەبێت 1 تا 9999 بێت.', 'error'); byId('preBoxes').focus(); return; }
     setMsg(msg, '');
     busy(button, true);
     try {
@@ -1132,6 +1132,14 @@
     }).join('') : empty('file', 'هیچ داواکارییەک نییە', 'داواکاری یەکەمت لە فۆرمی سەرەوە بنێرە.');
   };
 
+  // How a payment was made, in Kurdish: "نەقد", "FIB · کارت"… (raw codes were shown before).
+  const PAY_METHODS = { cash: 'نەقد', transfer: 'حەواڵە', card: 'کارت', other: 'شێوازی تر' };
+  const PAY_PROVIDERS = { fib: 'FIB', qicard: 'Qi Card' };
+  const payWay = (item) => {
+    const provider = String(item.provider || '').toLowerCase();
+    const method = String(item.method || '').toLowerCase();
+    return [PAY_PROVIDERS[provider] || item.provider, PAY_METHODS[method] || item.method].filter(Boolean).join(' · ') || '—';
+  };
   const renderFinance = () => {
     if (state.accountBlocked) {
       byId('finBilled').textContent = '—';
@@ -1155,7 +1163,7 @@
         const balance = Math.max(0, Number(invoice.total || 0) - Number(invoice.paid_total || 0));
         const payable = balance > 0 && String(invoice.status || '').toLowerCase() !== 'paid';
         return `<div class="table-row">
-          <span><strong class="ltr">${esc(invoice.invoice_number || 'Invoice')}</strong> ${pill(invoice.status)}</span>
+          <span><strong class="ltr">${esc(invoice.invoice_number || 'پسوولە')}</strong> ${pill(invoice.status)}</span>
           <span class="muted"><span class="cell-label">بەروار:</span>${esc(fmtDate(invoice.invoice_date || invoice.issued_at || invoice.created_at, false))}</span>
           <span class="num"><span class="cell-label">کۆ:</span>${esc(money(invoice.total, invoice.currency))}</span>
           <span class="num"><span class="cell-label">ماوە:</span>${esc(money(balance, invoice.currency))}</span>
@@ -1166,7 +1174,7 @@
     const payments = data().payments || [];
     byId('paymentList').innerHTML = payments.length ? payments.map((item) => `<div class="row-item">
       <div class="row"><strong dir="ltr">${esc(money(item.amount, item.currency))}</strong>${pill(item.status)}</div>
-      <div class="meta"><span>${esc(item.provider || '—')}</span><span>${esc(item.method || '')}</span><span>${esc(fmtDate(item.paid_at || item.created_at))}</span></div>
+      <div class="meta"><span>${esc(payWay(item))}</span><span>${esc(fmtDate(item.paid_at || item.created_at))}</span></div>
     </div>`).join('') : empty('wallet', 'هیچ پارەدانێک نییە', 'پارەدانەکانت لێرە تۆمار دەکرێن.');
     const labels = { customer_charge: 'قەرزی هەژمار', customer_payment: 'پارەدان', refund: 'گەڕاندنەوە', adjustment: 'ڕێکخستن' };
     const transactions = (data().customer_transactions || []).map((item) => ({
@@ -1313,10 +1321,20 @@
   /* ------------------------------------------------------------------ */
   /* Realtime                                                            */
   /* ------------------------------------------------------------------ */
+  // The live pill always says what it means: colour alone is not enough, and on a
+  // phone it only appears when live updates have stopped.
+  const LIVE_STATES = {
+    live: ['is-live', 'ڕاستەوخۆ', 'ئاگادارکردنەوەی ڕاستەوخۆ چالاکە'],
+    connecting: ['is-connecting', 'پەیوەندی دەکرێت…', 'پەیوەندی دەکرێت بۆ ئاگادارکردنەوەی ڕاستەوخۆ'],
+    offline: ['is-offline', 'پەیوەندی پچڕاوە', 'ئاگادارکردنەوەی نوێ خۆکار نایەت؛ بۆ بینینی دوایین زانیاری پەڕەکە نوێ بکەرەوە.'],
+  };
   const setLive = (mode) => {
     const node = byId('liveStatus');
-    node.className = `live-status ${mode === 'live' ? 'is-live' : mode === 'offline' ? 'is-offline' : 'is-connecting'}`;
-    node.title = mode === 'live' ? 'ئاگادارکردنەوەی ڕاستەوخۆ چالاکە' : mode === 'offline' ? 'پەیوەندی ڕاستەوخۆ پچڕاوە' : 'پەیوەندی دەکرێت…';
+    const [cls, text, title] = LIVE_STATES[mode] || LIVE_STATES.connecting;
+    node.className = `live-status ${cls}`;
+    node.title = title;
+    const label = node.querySelector('span');
+    if (label) label.textContent = text;
   };
   const stopRealtime = async () => {
     const channel = state.channel;
@@ -1387,7 +1405,7 @@
         <header class="card-head"><h3>پوختە</h3>${pill(shipment.status)}</header>
         <dl class="facts">
           <div><dt>شوێنی ئێستا</dt><dd>${esc(shipment.current_location_label || '—')}</dd></div>
-          <div><dt>ETA</dt><dd>${esc(fmtDate(shipment.eta, false))}</dd></div>
+          <div><dt>کاتی گەیشتنی پێشبینیکراو</dt><dd>${esc(fmtDate(shipment.eta, false))}</dd></div>
           <div><dt>کێش</dt><dd dir="ltr">${shipment.weight_kg ? `${esc(num(shipment.weight_kg))} kg` : '—'}</dd></div>
           <div><dt>قەبارە</dt><dd dir="ltr">${shipment.volume_cbm ? `${esc(num(shipment.volume_cbm, 3))} CBM` : '—'}</dd></div>
           <div><dt>کارتۆن / پارچە</dt><dd>${esc(num(shipment.box_count || 0, 0))} / ${esc(num(shipment.items_count || 0, 0))}</dd></div>
@@ -1786,7 +1804,7 @@
     const current = byId('pwCurrent').value;
     const next = byId('pwNew').value;
     if (!current) { setMsg(msg, 'وشەی نهێنیی ئێستا بنووسە.', 'error'); return; }
-    if (next.length < 12) { setMsg(msg, 'وشەی نهێنیی نوێ دەبێت لانیکەم ١٢ پیت بێت.', 'error'); return; }
+    if (next.length < 12) { setMsg(msg, 'وشەی نهێنیی نوێ دەبێت لانیکەم 12 پیت بێت.', 'error'); return; }
     if (next !== byId('pwConfirm').value) { setMsg(msg, 'دووبارەکردنەوەی وشەی نهێنی هاوتا نییە.', 'error'); return; }
     if (next === current) { setMsg(msg, 'وشەی نهێنیی نوێ دەبێت جیاواز بێت.', 'error'); return; }
     busy(button, true);
@@ -1953,7 +1971,18 @@
     }
   };
 
+  // Kurdish file pickers: show the chosen file's name, and clear it when the form resets.
+  const syncFilePick = (input) => {
+    const box = input.closest('.file-pick');
+    const name = box?.querySelector('.file-pick-name');
+    if (!box || !name) return;
+    const files = [...(input.files || [])];
+    box.classList.toggle('has-file', files.length > 0);
+    name.textContent = files.length > 1 ? `${files.length} فایل هەڵبژێردرا` : files[0]?.name || name.dataset.empty || '';
+  };
   const bindEvents = () => {
+    document.addEventListener('change', (e) => { if (e.target.matches?.('.file-pick input[type="file"]')) syncFilePick(e.target); });
+    document.addEventListener('reset', (e) => { window.setTimeout(() => e.target.querySelectorAll?.('.file-pick input[type="file"]').forEach(syncFilePick), 0); }, true);
     byId('loginForm').addEventListener('submit', onLogin);
     byId('trackForm').addEventListener('submit', onTrack);
     byId('activateForm').addEventListener('submit', onActivate);

@@ -87,14 +87,14 @@
     [/arrive in Erbil before delivery/i, 'کاڵا دەبێت سەرەتا بگاتە هەولێر.'],
     [/weight or add photos/i, 'کێش بنووسە یان وێنە زیاد بکە.'],
     [/parcel was already received/i, 'ئەم پارسێلە پێشتر وەرگیراوە.'],
-    [/Tracking number must be/i, 'ژمارەی تراکینگ دروست نییە (٤ تا ٦٠ پیت یان ژمارە).'],
+    [/Tracking number must be/i, 'ژمارەی تراکینگ دروست نییە (4 تا 60 پیت یان ژمارە).'],
     [/loads go by|Origin must be/i, 'ئەم جۆرە بارە بۆ ئەو شوێنە نییە.'],
     [/Already exists/i, 'ئەم ژمارەی بارە پێشتر هەیە.'],
-    [/300 numbers waiting/i, 'ئەم کڕیارە ٣٠٠ ژمارەی چاوەڕوانکراوی هەیە؛ با هەندێکیان بگەن یان هەڵیانبوەشێنەوە.'],
-    [/1 to 50 tracking numbers/i, 'لە یەک جاردا ١ تا ٥٠ ژمارەی تراکینگ بنووسە.'],
+    [/300 numbers waiting/i, 'ئەم کڕیارە 300 ژمارەی چاوەڕوانکراوی هەیە؛ با هەندێکیان بگەن یان هەڵیانبوەشێنەوە.'],
+    [/1 to 50 tracking numbers/i, 'لە یەک جاردا 1 تا 50 ژمارەی تراکینگ بنووسە.'],
     [/customer is not active/i, 'ئەم کڕیارە ناچالاکە.'],
     [/Only a waiting number/i, 'تەنها ژمارەی چاوەڕوانکراو هەڵدەوەشێتەوە؛ ئەمە پێشتر گەیشتووە یان هەڵوەشاوەتەوە.'],
-    [/Expected cartons/i, 'ژمارەی کارتۆن ١ تا ٩٩٩٩ بێت.'],
+    [/Expected cartons/i, 'ژمارەی کارتۆن 1 تا 9999 بێت.'],
     [/GC customer code is required/i, 'کۆدی GC ـی کڕیار بنووسە.'],
     [/Permission required|Forbidden|Only /i, 'ئەم کردارە بۆ ڕۆڵەکەت ڕێگەپێدراو نییە.'],
     [/Unauthorized/i, 'چوونەژوورەوە بەسەرچووە. پەڕەکە نوێ بکەرەوە.'],
@@ -318,7 +318,7 @@
     }[origin]?.[mode] || '';
 
     view().innerHTML = '<div class="gl">' + regions
-      + '<div class="section-head"><div><div class="eyebrow">LOADS · ' + esc(ORIGIN[origin][1]) + ' · ' + MODE[mode][2] + ' → ERBIL</div><h1>' + esc(oName(origin)) + ' · ' + MODE[mode][1] + ' ' + MODE[mode][0] + '</h1>'
+      + '<div class="section-head"><div><div class="eyebrow">بارەکان · ' + esc(ORIGIN[origin][0]) + ' · ' + MODE[mode][3] + ' ← هەولێر</div><h1>' + esc(oName(origin)) + ' · ' + MODE[mode][1] + ' ' + MODE[mode][0] + '</h1>'
       + '<p>' + esc(about) + ' هەموو هەنگاوەکان لەلایەن سیستەمەوە تۆمار و پارێزراون.</p></div>'
       + '<div class="actions">' + (canOpen(origin) ? '<button class="btn primary" data-new-load>+ بارێکی نوێ</button>' : '')
       + (S.can.manage ? '<button class="btn" data-prealerts>📦 تراکینگی پێشوەختە</button>' : '')
@@ -1040,7 +1040,7 @@
       + '<div class="form-field"><label for="glPreBoxes">کارتۆن (ئارەزوومەندانە)</label><input id="glPreBoxes" class="field" type="number" inputmode="numeric" min="1" max="9999"></div>'
       + '</div>'
       + '<div class="gl-customer" data-pre-who aria-live="polite"><span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span></div>'
-      + '<div class="form-field"><label for="glPreNums">ژمارەکانی تراکینگ (هەر دێڕێک یەک ژمارە، تا ٥٠)</label><textarea id="glPreNums" class="field" rows="4" dir="ltr" spellcheck="false" autocapitalize="characters" placeholder="JTE300544429585&#10;SH1234567890"></textarea></div>'
+      + '<div class="form-field"><label for="glPreNums">ژمارەکانی تراکینگ (هەر دێڕێک یەک ژمارە، تا 50)</label><textarea id="glPreNums" class="field" rows="4" dir="ltr" spellcheck="false" autocapitalize="characters" placeholder="JTE300544429585&#10;SH1234567890"></textarea></div>'
       + '<div class="modal-foot"><button class="btn primary" type="submit">تۆمارکردن</button></div>'
       + '<div data-pre-result aria-live="polite">' + flash + '</div></form>'
       + '<div class="gl-pre-head"><h3 class="gl-h3">چاوەڕوانن: ' + num(list.length, 0) + (conflicts ? ' <span class="pill red">' + num(conflicts, 0) + ' بۆ کەسێکی دیکە وەرگیراون</span>' : '') + '</h3>'

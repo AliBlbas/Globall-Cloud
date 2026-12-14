@@ -11,7 +11,7 @@
   function addAdminShortcuts(view) {
     if ($('.gc-admin-shortcuts', view) || !/dashboard|داشبۆرد|overview/i.test($('.section-head h1', view)?.textContent || '')) return;
     const box = document.createElement('section'); box.className = 'gc-admin-shortcuts';
-    box.innerHTML = `<div><span class="eyebrow">ADMIN CONTROL SURFACE</span><strong>بەڕێوەبەرایەتی بە یەک کلیک</strong><small>کارە گرنگەکان لە یەک شوێنەوە بەڕێوە ببە.</small></div><div class="gc-admin-shortcut-actions"></div>`;
+    box.innerHTML = `<div><span class="eyebrow">کۆنترۆڵی بەڕێوەبەر</span><strong>بەڕێوەبەرایەتی بە یەک کلیک</strong><small>کارە گرنگەکان لە یەک شوێنەوە بەڕێوە ببە.</small></div><div class="gc-admin-shortcut-actions"></div>`;
     const actions = $('.gc-admin-shortcut-actions', box);
     [['warehouse','کۆگا','وەرگرتن و بەڵگە'],['finance','دارایی','ledger و balance'],['staff','ستاف','role و دەستگەیشتن']].forEach(([tab, label, note]) => { const b = button(label, () => { const n = $(`[data-tab="${tab}"]`); n?.click(); }); b.title = note; actions.appendChild(b); });
     const head = $('.section-head', view); head?.after(box);

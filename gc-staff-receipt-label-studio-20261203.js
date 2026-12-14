@@ -18,7 +18,8 @@
   const date = (value) => {
     if (!value) return '—';
     const parsed = new Date(value);
-    return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString('ku-IQ', { dateStyle:'medium', timeStyle:'short' }) : '—';
+    if (!Number.isFinite(parsed.getTime())) return '—';
+    return window.GCDate ? window.GCDate.dateTime(parsed) : parsed.toLocaleString('en-GB');
   };
   const metadata = (row) => row && row.label_metadata && typeof row.label_metadata === 'object' ? row.label_metadata : {};
   const tracking = (row) => fmt(row.barcode || row.scan_code || metadata(row).tracking_number || metadata(row).carrier_tracking_number, '');
@@ -94,7 +95,7 @@
     modal.className = 'gc-rl-backdrop';
     modal.innerHTML =
       '<section class="gc-rl-panel" role="dialog" aria-modal="true" aria-labelledby="gcRlTitle">' +
-        '<header class="gc-rl-head"><div><span class="gc-rl-kicker">GLOBALL CLOUD · DOCUMENT STUDIO</span><h2 id="gcRlTitle">سیستەمی وەسڵ و ستیکەر</h2><p>وەسڵی تۆمارکراوی کۆگا هەڵبژێرە، پێشبینین بکە و بە A4 یان Thermal چاپی بکە.</p></div><button class="gc-rl-close" type="button" data-gc-rl-close aria-label="داخستن">×</button></header>' +
+        '<header class="gc-rl-head"><div><span class="gc-rl-kicker">Globall Cloud · چاپی بەڵگەنامە</span><h2 id="gcRlTitle">سیستەمی وەسڵ و ستیکەر</h2><p>وەسڵی تۆمارکراوی کۆگا هەڵبژێرە، پێشبینین بکە و بە A4 یان Thermal چاپی بکە.</p></div><button class="gc-rl-close" type="button" data-gc-rl-close aria-label="داخستن">×</button></header>' +
         '<div class="gc-rl-content"><aside class="gc-rl-list"><div class="gc-rl-list-head"><b>وەسڵە تۆمارکراوەکان</b><span id="gcRlCount">—</span></div><input id="gcRlSearch" type="search" placeholder="گەڕان بە GC / Batch / Tracking" autocomplete="off"><div id="gcRlRecords" class="gc-rl-records"><div class="gc-rl-empty">داتا بار دەکرێت…</div></div></aside>' +
         '<main class="gc-rl-work"><div id="gcRlSelected" class="gc-rl-selected"><div class="gc-rl-empty">یەک وەسڵ هەڵبژێرە بۆ بینینی پێشبینین و چاپ.</div></div><div id="gcReceiptLabelStatus" class="gc-rl-status" role="status" aria-live="polite">چاپکردن تەنها وەسڵە هەڵبژێردراوەکە بەکاردەهێنێت؛ هیچ داتایەکی نوێ لە داتابەیس زیاد ناکات.</div></main></div>' +
       '</section>';
@@ -168,7 +169,7 @@
     const count = packageCount(row);
     const detail = $('#gcRlSelected', modal);
     detail.innerHTML =
-      '<div class="gc-rl-detail-head"><div><span class="gc-rl-kicker">SELECTED WAREHOUSE RECEIPT</span><h3>' + esc(gcCode(row)) + '</h3><p>' + esc(customerName(row)) + ' · ' + esc(warehouse(row)) + '</p></div><span class="gc-rl-verified">' + esc(row.verification_status || 'received') + '</span></div>' +
+      '<div class="gc-rl-detail-head"><div><span class="gc-rl-kicker">پسوولەی کۆگای هەڵبژێردراو</span><h3>' + esc(gcCode(row)) + '</h3><p>' + esc(customerName(row)) + ' · ' + esc(warehouse(row)) + '</p></div><span class="gc-rl-verified">' + esc(row.verification_status || 'received') + '</span></div>' +
       '<div class="gc-rl-facts">' +
         fact('Batch Code', row.batch_code) + fact('Tracking Number', tracking(row)) +
         fact('Cartons', count) + fact('Weight', weight(row) == null ? '—' : num(weight(row)).toLocaleString('en-US') + ' KG') +

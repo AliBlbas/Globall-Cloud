@@ -41,9 +41,9 @@ const riskFor=(s:any)=>{
   const eta=s.eta?new Date(s.eta).getTime():null
   const outstanding=Math.max(num(s.total_amount)-num(s.paid_amount),0)
   if(eta && eta<now && num(s.current_step_index)<5) return {code:'ETA_OVERDUE',level:'critical',reason:'ETA تێپەڕیوە و بارەکە هێشتا نەگەیشتووە.'}
-  if(outstanding>0 && eta && eta<now+24*60*60*1000) return {code:'PAYMENT_RISK',level:'high',reason:'بڕی ماوەی پارەدان هەیە و ETA لە ٢٤ کاتژمێردایە.'}
+  if(outstanding>0 && eta && eta<now+24*60*60*1000) return {code:'PAYMENT_RISK',level:'high',reason:'بڕی ماوەی پارەدان هەیە و ETA لە 24 کاتژمێردایە.'}
   if(num(s.current_step_index)===3 && eta && eta<now+72*60*60*1000) return {code:'CUSTOMS_RISK',level:'high',reason:'بارەکە لە گومرکە و ETA نزیکە.'}
-  if(s.tracking_updated_at && new Date(s.tracking_updated_at).getTime()<now-6*60*60*1000 && num(s.current_step_index)>=1 && num(s.current_step_index)<=4) return {code:'STALE_TRACKING',level:'medium',reason:'زیاتر لە ٦ کاتژمێرە هیچ نوێکارییەکی tracking نییە.'}
+  if(s.tracking_updated_at && new Date(s.tracking_updated_at).getTime()<now-6*60*60*1000 && num(s.current_step_index)>=1 && num(s.current_step_index)<=4) return {code:'STALE_TRACKING',level:'medium',reason:'زیاتر لە 6 کاتژمێرە هیچ نوێکارییەکی tracking نییە.'}
   return {code:'WATCH',level:'low',reason:'بارەکە لە چاودێرییە.'}
 }
 

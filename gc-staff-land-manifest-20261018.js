@@ -110,7 +110,7 @@
     const view=$('#view');
     if (!view) return;
     view.innerHTML='<section class="gc-land-manifest">'+
-      '<div class="gc-land-hero"><div class="gc-land-hero-copy"><div class="gc-land-eyebrow">GLOBALL CLOUD · DUBAI → ERBIL · LAND FREIGHT</div>'+
+      '<div class="gc-land-hero"><div class="gc-land-hero-copy"><div class="gc-land-eyebrow">Globall Cloud · دوبەی ← هەولێر · باری وشکانی</div>'+
       '<h1>'+esc(title)+'</h1><p>'+esc(desc)+'</p></div>'+
       '<div class="gc-land-hero-mark"><span class="gc-land-route-node">DXB</span><span class="gc-land-route-line"></span><span class="gc-land-route-node">EBL</span></div></div>'+
       content+'</section>';
@@ -153,10 +153,10 @@
     const t=totals(state.draftRows);
     const numberDefault='GC-LAND-'+today().replace(/-/g,'')+'-028';
     const content='<form id="gc-land-create-form" class="gc-land-create-form">'+
-      '<div class="gc-land-section-head"><div><span class="gc-land-eyebrow">NEW MANIFEST</span><h2>مانيفێستی نوێی دوبەی بۆ هەولێر</h2><p>یەک مانيفێست بۆ هەموو کڕیارەکانی ئەم ناردنە؛ هەر ڕیزێک بە جیا تۆمار دەکرێت.</p></div>'+
+      '<div class="gc-land-section-head"><div><span class="gc-land-eyebrow">مانیفێستی نوێ</span><h2>مانيفێستی نوێی دوبەی بۆ هەولێر</h2><p>یەک مانيفێست بۆ هەموو کڕیارەکانی ئەم ناردنە؛ هەر ڕیزێک بە جیا تۆمار دەکرێت.</p></div>'+
       '<div class="gc-land-form-actions">'+button('گەڕانەوە','back','')+button('داگرتنی فۆڕمی Excel','template','')+'</div></div>'+
       '<div class="gc-land-header-fields">'+
-      '<label><span>ژمارەی مانيفێست · SHIPMENT NO</span><input id="gc-land-number" value="'+esc(numberDefault)+'" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._/-]{1,79}"></label>'+
+      '<label><span>ژمارەی مانیفێست</span><input id="gc-land-number" value="'+esc(numberDefault)+'" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._/-]{1,79}"></label>'+
       '<label><span>بەرواری مانيفێست</span><input id="gc-land-date" type="date" value="'+today()+'" required></label>'+
       '<label><span>دراو</span><select id="gc-land-currency"><option value="USD">USD · دۆلار</option><option value="IQD">IQD · دینار</option><option value="AED">AED · درهەم</option></select></label>'+
       '<label class="gc-land-notes-field"><span>تێبینیی ناردن</span><input id="gc-land-notes" maxlength="2000" placeholder="بۆ نموونە: دوبەی → هەولێر، بارە وشکەکان"></label>'+
@@ -199,7 +199,7 @@
     if(!rows.length){showToast('لانیکەم یەک ڕیزی بار زیاد بکە','bad');return}
     const missing=rows.filter(r=>!r.customer_name||!r.cargo_type);
     if(missing.length){showToast('ناوی کڕیار و جۆری کاڵا بۆ هەموو ڕیزە چالاکەکان پێویستە','bad');return}
-    if(rows.length>1000){showToast('زۆرترین ژمارەی ڕیز ١٠٠٠ ـە','bad');return}
+    if(rows.length>1000){showToast('زۆرترین ژمارەی ڕیز 1000 ـە','bad');return}
     const buttonEl=$('[data-action="save-create"]');
     if(buttonEl){buttonEl.disabled=true;buttonEl.textContent='پاشەکەوتکردن…'}
     try{
@@ -229,7 +229,7 @@
       const cards=state.manifests.length?state.manifests.map(m=>{
         const date=dateOnly(m.actual_departure||m.planned_departure||m.created_at||'');
         return '<article class="gc-land-manifest-card">'+
-          '<div class="gc-land-manifest-card-top"><div><span class="gc-land-eyebrow">SHIPMENT NO</span><h3>'+esc(m.manifest_number)+'</h3><small>'+esc(date)+' · Dubai → Erbil · Land</small></div>'+
+          '<div class="gc-land-manifest-card-top"><div><span class="gc-land-eyebrow">ژمارەی بار</span><h3>'+esc(m.manifest_number)+'</h3><small>'+esc(date)+' · دوبەی ← هەولێر · باری وشکانی</small></div>'+
           '<span class="gc-land-status '+statusClass(m.status)+'">'+esc(statusLabel(m.status))+'</span></div>'+
           '<div class="gc-land-mini-metrics"><div><span>ڕیزی کڕیاران</span><b>'+num(m.row_count)+'</b></div><div><span>بۆکس</span><b>'+num(m.total_packages)+'</b></div><div><span>PCS</span><b>'+num(m.total_pieces)+'</b></div><div><span>KG</span><b>'+num(m.total_weight_kg)+'</b></div></div>'+
           '<div class="gc-land-manifest-card-foot"><div><small>کۆی نرخی فرۆشتن</small><strong>'+esc(money(m.total_sell_price,m.currency||currency))+'</strong></div>'+
@@ -245,7 +245,7 @@
         summaryCard('بۆکس / دانە',num(all.boxes)+' / '+num(all.pcs),'Boxes · pieces','')+
         summaryCard('کێشی کۆیی',num(all.kg)+' kg','Gross cargo weight','')+
         summaryCard('نرخی فرۆشتن',money(all.price,currency),'All listed manifests','price')+'</div>'+
-        '<div class="gc-land-list-head"><div><span class="gc-land-eyebrow">MANIFEST REGISTER</span><h2>تۆمارەکانی ناردن</h2><p>مانيفێستێک هەڵبژێرە بۆ بینینی ناوی کڕیار، جۆری کاڵا و وردەکاریی بەڵگەکان.</p></div>'+
+        '<div class="gc-land-list-head"><div><span class="gc-land-eyebrow">تۆماری مانیفێست</span><h2>تۆمارەکانی ناردن</h2><p>مانيفێستێک هەڵبژێرە بۆ بینینی ناوی کڕیار، جۆری کاڵا و وردەکاریی بەڵگەکان.</p></div>'+
         '<label class="gc-land-search"><span>گەڕان</span><input id="gc-land-search" placeholder="ژمارەی shipment، GC، ناوی کڕیار"></label></div>'+
         '<div class="gc-land-manifest-list" id="gc-land-manifest-list">'+cards+'</div>';
       base('مانيفێستی بارە وشکەکان','کۆنترۆڵی ناردنەکانی دوبەی → هەولێر، وەک فۆڕمی Excel بە زانیاریی ڕاستەقینەی سیستەم.',content);
@@ -282,7 +282,7 @@
   const renderEditRow=()=>{
     if(!state.editId || !state.editRow) return '';
     const r=state.editRow;
-    return '<form id="gc-land-edit-row-form" class="gc-land-edit-panel"><div class="gc-land-section-head"><div><span class="gc-land-eyebrow">EDIT DRAFT ROW</span><h2>دەستکاریی زانیاریی ڕیز</h2></div>'+button('پاشگەزبوونەوە','cancel-edit-row','')+'</div>'+
+    return '<form id="gc-land-edit-row-form" class="gc-land-edit-panel"><div class="gc-land-section-head"><div><span class="gc-land-eyebrow">دەستکاری ڕیزی ڕەشنووس</span><h2>دەستکاریی زانیاریی ڕیز</h2></div>'+button('پاشگەزبوونەوە','cancel-edit-row','')+'</div>'+
       '<input type="hidden" id="gc-land-edit-id" value="'+esc(state.editId)+'">'+
       '<div class="gc-land-header-fields">'+
       '<label><span>ناوی کڕیار</span><input data-edit-field="customer_name" value="'+esc(r.customer_name)+'" required></label>'+
@@ -306,12 +306,12 @@
     const lines=state.lines.length?state.lines.map((r,i)=>renderSavedLine(r,i,editable)).join(''):'<div class="gc-land-empty"><h3>هیچ ڕیزێک بۆ ئەم مانيفێستە نییە</h3></div>';
     const body='<div class="gc-land-detail-actions">'+button('← هەموو مانيفێستەکان','back','')+
       '<div class="gc-land-form-actions">'+button('داگرتنی Excel','export-detail','')+button('نوێکردنەوە','reload-detail','')+'</div></div>'+
-      '<article class="gc-land-detail-header"><div><span class="gc-land-eyebrow">SHIPMENT NO</span><h2>'+esc(m.manifest_number)+'</h2><p>Dubai → Erbil · Land freight · '+esc(date)+'</p></div><span class="gc-land-status '+statusClass(m.status)+'">'+esc(statusLabel(m.status))+'</span>'+
+      '<article class="gc-land-detail-header"><div><span class="gc-land-eyebrow">ژمارەی بار</span><h2>'+esc(m.manifest_number)+'</h2><p>دوبەی ← هەولێر · باری وشکانی · '+esc(date)+'</p></div><span class="gc-land-status '+statusClass(m.status)+'">'+esc(statusLabel(m.status))+'</span>'+
       '<div class="gc-land-detail-workflow">'+statusActionMarkup(m)+'</div></article>'+
       summaryMarkup(t,m.metadata?.currency||'USD')+
       '<div class="gc-land-link-audit"><strong>پشکنینی کۆدی کڕیار:</strong><span>'+num(t.linked)+' بەستراو</span><span>'+num(t.rows-t.linked)+' پێویستی بە پشتڕاستکردنەوە هەیە</span><small>تەنها GC ـی گونجاو بە داتابەیسەوە دەبەسترێت؛ کۆدی ناسراوی نادڵنیا خۆکارانە بە هەژمارێک نابەسترێت.</small></div>'+
       renderEditRow()+
-      '<div class="gc-land-list-head"><div><span class="gc-land-eyebrow">CUSTOMER MANIFEST ROWS</span><h2>لیستی کاڵاکانی کڕیاران</h2><p>هەر ڕیزێک بارێکی کڕیارە و Tracking ـی تایبەتی خۆی هەیە.</p></div></div>'+
+      '<div class="gc-land-list-head"><div><span class="gc-land-eyebrow">ڕیزەکانی مانیفێستی کڕیار</span><h2>لیستی کاڵاکانی کڕیاران</h2><p>هەر ڕیزێک بارێکی کڕیارە و Tracking ـی تایبەتی خۆی هەیە.</p></div></div>'+
       '<div class="gc-land-saved-lines">'+lines+'</div>'+
       '<div class="gc-land-footer-actions">'+button('گەڕانەوە بۆ مانيفێستەکان','back','')+button('داگرتنی ئەم مانيفێستە بۆ Excel','export-detail','primary')+'</div>';
     base('مانيفێست · '+m.manifest_number,'وردەکاریی ناردن و کۆی گشتیی داتای کڕیاران.',body);

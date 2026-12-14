@@ -13,40 +13,42 @@
     '/gc-staff-command-deck-20261023.css?v=20261120-2',
     '/gc-staff-mobile-finance-fix-20261120.css?v=1',
     '/gc-action-center-20261125.css?v=1',
-    '/gc-staff-receipt-label-studio-20261203.css?v=2'
+    '/gc-staff-receipt-label-studio-20261203.css?v=2',
+    // Clarity fixes (readable action panel, phone top bar, Kurdish labels) settle the layers above.
+    '/gc-staff-clarity-20261214.css?v=1'
   ];
 
   const enhancementScripts = [
     // Navigation structure must exist before the mobile dock snapshots the nav.
     '/gc-staff-navigation-groups-20261019.js?v=3',
-    '/gc-staff-mobile-dock-20261016.js?v=9',
+    '/gc-staff-mobile-dock-20261016.js?v=20261214-clarity-1',
     // Load the document printer early so optional analytics/chat add-ons cannot delay it.
-    '/gc-staff-receipt-label-studio-20261203.js?v=20261203-mobile-print-priority-1',
+    '/gc-staff-receipt-label-studio-20261203.js?v=20261214-clarity-1',
     '/staff-os-v5-shipment-create-fix.js?v=20260912-2',
     '/staff-os-v5-shipment-control-bridge.js?v=20260912-2',
-    '/staff-os-data-health-panel.js?v=20261210-1',
-    '/staff-os-v5-integrations.js?v=20260912-2',
+    '/staff-os-data-health-panel.js?v=20261214-clarity-1',
+    '/staff-os-v5-integrations.js?v=20261214-clarity-1',
     '/staff-os-v5-profile.js?v=20260912-2',
     '/staff-os-production-analytics-bridge.js?v=20260912-2',
     '/staff-os-v5-stability.js?v=20260912-2',
-    '/staff-workflow-chain.js?v=20260912-2',
+    '/staff-workflow-chain.js?v=20261214-clarity-1',
     '/staff-os-premium-20260918.js?v=20260918-1',
-    '/gc-cargo-control-v1.js?v=20261016-1',
+    '/gc-cargo-control-v1.js?v=20261214-clarity-1',
     // All UI portals, body-level modals and staff-only tools are auth-gated.
-    '/gc-staff-excel-review.js?v=20261214-lazy-xlsx-1',
-    '/gc-staff-traffic-intelligence.js?v=20261213-1',
-    '/gc-staff-customer-bridge-20261019.js?v=3',
-    '/gc-staff-land-manifest-20261018.js?v=7',
+    '/gc-staff-excel-review.js?v=20261214-clarity-1',
+    '/gc-staff-traffic-intelligence.js?v=20261214-clarity-1',
+    '/gc-staff-customer-bridge-20261019.js?v=20261214-clarity-1',
+    '/gc-staff-land-manifest-20261018.js?v=20261214-clarity-1',
     '/staff-ai-workspace-20260915.js?v=20260915-1',
     '/staff-console-hardening-20260916.js?v=20260916-1',
-    '/gc-staff-final-20260922.js?v=1',
-    '/gc-staff-admin-warehouse-finance-20260929.js?v=1',
+    '/gc-staff-final-20260922.js?v=20261214-clarity-1',
+    '/gc-staff-admin-warehouse-finance-20260929.js?v=20261214-clarity-1',
     '/gc-realtime-notifications-20261003.js?v=7',
     '/gc-staff-preferences-20261003.js?v=4',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
-    '/gc-staff-invoice-system-20261116.js?v=10',
-    '/gc-staff-tracking-intake.js?v=20261214-media-1'
+    '/gc-staff-invoice-system-20261116.js?v=20261214-clarity-1',
+    '/gc-staff-tracking-intake.js?v=20261214-clarity-1'
   ];
 
   const loadStyle = (href) => {
@@ -109,6 +111,7 @@
       // The command deck is intentionally re-appended after runtime bridges.
       loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2');
       loadStyle('/gc-staff-mobile-finance-fix-20261120.css?v=1');
+      loadStyle('/gc-staff-clarity-20261214.css?v=1');
       window.__gcStaffEnhancementsLoaded = true;
     } finally {
       window.__gcStaffEnhancementsLoading = false;
