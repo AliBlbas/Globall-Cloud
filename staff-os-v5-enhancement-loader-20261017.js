@@ -15,7 +15,9 @@
     '/gc-action-center-20261125.css?v=1',
     '/gc-staff-receipt-label-studio-20261203.css?v=2',
     // Clarity fixes (readable action panel, phone top bar, Kurdish labels) settle the layers above.
-    '/gc-staff-clarity-20261214.css?v=1'
+    '/gc-staff-clarity-20261214.css?v=1',
+    // Section layouts (warehouse alerts, empty and wide tables) come last.
+    '/gc-staff-sections-20261214.css?v=1'
   ];
 
   const enhancementScripts = [
@@ -28,7 +30,7 @@
     '/staff-os-v5-shipment-control-bridge.js?v=20260912-2',
     '/staff-os-data-health-panel.js?v=20261214-clarity-1',
     '/staff-os-v5-integrations.js?v=20261214-clarity-1',
-    '/staff-os-v5-profile.js?v=20260912-2',
+    '/staff-os-v5-profile.js?v=20261214-sections-1',
     '/staff-os-production-analytics-bridge.js?v=20260912-2',
     '/staff-os-v5-stability.js?v=20260912-2',
     '/staff-workflow-chain.js?v=20261214-clarity-1',
@@ -112,6 +114,7 @@
       loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2');
       loadStyle('/gc-staff-mobile-finance-fix-20261120.css?v=1');
       loadStyle('/gc-staff-clarity-20261214.css?v=1');
+      loadStyle('/gc-staff-sections-20261214.css?v=1');
       window.__gcStaffEnhancementsLoaded = true;
     } finally {
       window.__gcStaffEnhancementsLoading = false;
