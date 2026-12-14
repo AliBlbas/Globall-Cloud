@@ -257,6 +257,13 @@
     changed_meanwhile: ['لەم ماوەیەدا لە شوێنێکی تر گۆڕدرا', 'warn'],
     failed: ['سەرکەوتوو نەبوو', 'red'],
   };
+  const previewReady = (result) => result?.preview_version === 1;
+  const previewRowCanSave = (row) => ['new', 'change'].includes(row?.status);
+  const snapshotRow = (row) => ({
+    line: row.line, gc_code: row.gc_code, phone: row.phone,
+    expected_customer_id: String(row.customer_id), expected_phone: row.current_phone ?? null,
+  });
+  const PREVIEW_NEEDED = 'پێش پاشەکەوتکردن، لیستەکە دووبارە پشکنە.';
   const STATUS_ORDER = ['new', 'change', 'set', 'changed', 'different', 'same', 'not_found', 'invalid_gc', 'invalid_phone', 'conflict', 'duplicate', 'changed_meanwhile', 'failed'];
 
   function openPhones() {
@@ -290,7 +297,15 @@
       }
       return linesToRows(text);
     };
+    let sent = null;
+    let inputRevision = 0;
+    const invalidatePreview = () => {
+      inputRevision++;
+      sent = null;
+      if (P.result && !P.result.applied) { P.result = null; drawResult(); }
+    };
     const updateCount = () => {
+      invalidatePreview();
       const n = currentRows().length;
       $('[data-gco-count]').textContent = n ? num(n) + ' دێڕ ئامادەیە' + (n > MAX_ROWS ? ' — زۆرترین ' + num(MAX_ROWS) + ' دێڕ لە یەک جاردا' : '') : '';
     };
@@ -329,9 +344,12 @@
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
+      invalidatePreview();
+      const readRevision = inputRevision;
       $('[data-gco-file-name]').textContent = 'خوێندنەوەی ' + file.name + '…';
       try {
         const sheets = (await readFile(file)).filter((s) => s.grid.length);
+        if (readRevision !== inputRevision) return;
         if (!sheets.length) throw new Error('هیچ دێڕێک لە فایلەکەدا نییە.');
         const ranked = sheets.map((s, i) => ({ i, cols: guessColumns(s.grid) })).sort((a, b) => b.cols.fit - a.cols.fit);
         P.sheets = sheets;
@@ -343,6 +361,7 @@
         drawColumns(); updateCount();
         if (!ranked[0].cols.fit) toast('لەم فایلەدا ژمارەی مۆبایل نەدۆزرایەوە؛ ستوونەکان بپشکنە.', 'bad');
       } catch (err) {
+        if (readRevision !== inputRevision) return;
         P.sheets = []; P.source = 'paste';
         $('[data-gco-file-name]').textContent = 'هیچ فایلێک هەڵنەبژێردراوە';
         drawColumns(); updateCount();
@@ -395,27 +414,34 @@
       box.querySelector('[data-gco-to-invites]')?.addEventListener('click', () => { closeModal(true); openInvites(); });
     };
 
-    let sent = null;
     async function run(apply) {
       if (P.busy) return;
-      const rows = apply && sent ? sent.rows : currentRows();
+      if (apply && !sent) { toast(PREVIEW_NEEDED, 'bad'); return; }
+      const rows = apply ? sent.rows : currentRows();
       if (!rows.length) { toast('هیچ دێڕێک نییە؛ فایل هەڵبژێرە یان لیستەکە بنووسە.', 'bad'); return; }
       if (rows.length > MAX_ROWS) { toast('زۆرترین ' + num(MAX_ROWS) + ' دێڕ لە یەک جاردا؛ لیستەکە بەش بکە.', 'bad'); return; }
-      const overwrite = apply && sent ? sent.overwrite : $('[data-gco-overwrite]').checked;
+      const overwrite = apply ? sent.overwrite : $('[data-gco-overwrite]').checked;
       if (apply && !window.confirm('ژمارەکان لەسەر تۆماری کڕیاران پاشەکەوت بکرێن؟')) return;
+      if (!apply) invalidatePreview();
+      const revision = inputRevision;
       P.busy = true;
       const btn = $(apply ? '[data-gco-apply]' : '[data-gco-preview]');
       const label = btn?.textContent;
       if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = apply ? 'پاشەکەوتکردن…' : 'پشکنین…'; }
       try {
         const result = await call('import_phones', { rows, apply, overwrite }, 90000);
-        sent = apply ? null : { rows, overwrite };
+        if (!apply && inputRevision !== revision) return;
+        if (!previewReady(result)) throw new Error(PREVIEW_NEEDED);
+        sent = apply ? null : { rows: (result.rows || []).filter(previewRowCanSave).map(snapshotRow), overwrite };
         P.result = result;
         P.filter = 'all';
         drawResult();
         if (apply) {
           const s = result.summary || {};
-          toast(num((s.set || 0) + (s.changed || 0)) + ' ژمارە پاشەکەوت کرا' + (s.failed ? ' · ' + num(s.failed) + ' سەرکەوتوو نەبوو' : ''), s.failed ? 'bad' : 'ok');
+          toast(num((s.set || 0) + (s.changed || 0)) + ' ژمارە پاشەکەوت کرا' +
+            (s.failed ? ' · ' + num(s.failed) + ' سەرکەوتوو نەبوو' : '') +
+            (s.changed_meanwhile ? ' · ' + num(s.changed_meanwhile) + ' ' + PREVIEW_NEEDED : ''),
+            s.failed || s.changed_meanwhile ? 'bad' : 'ok');
         }
       } catch (err) {
         toast(err?.message || 'هەڵەیەک ڕوویدا.', 'bad');
@@ -425,7 +451,7 @@
       }
     }
     $('[data-gco-preview]').addEventListener('click', () => run(false));
-    $('[data-gco-overwrite]').addEventListener('change', () => { if (P.result && !P.result.applied) { sent = null; P.result = null; drawResult(); } });
+    $('[data-gco-overwrite]').addEventListener('change', invalidatePreview);
   }
 
   // ---------- ✉ invites ----------
@@ -641,8 +667,17 @@
       if (!c || !value) { input.focus(); return; }
       btn.disabled = true;
       try {
-        const res = await call('import_phones', { rows: [{ line: 1, gc_code: c.gc_code, phone: value }], apply: true, overwrite: true }, 30000);
-        const row = res.rows?.[0] || {};
+        const res = await call('import_phones', { rows: [{ line: 1, gc_code: c.gc_code, phone: value }], apply: false, overwrite: true }, 30000);
+        if (!previewReady(res)) throw new Error(PREVIEW_NEEDED);
+        let row = res.rows?.[0] || {};
+        if (previewRowCanSave(row)) {
+          if (String(row.customer_id) !== String(c.id) || String(row.current_phone ?? '').trim() !== String(c.raw_phone ?? '').trim()) {
+            throw new Error('ژمارەی کڕیار لە شوێنێکی تر گۆڕدراوە؛ لیستی کڕیاران نوێ بکەرەوە.');
+          }
+          const saved = await call('import_phones', { rows: [snapshotRow(row)], apply: true, overwrite: true }, 30000);
+          if (!previewReady(saved)) throw new Error(PREVIEW_NEEDED);
+          row = saved.rows?.[0] || {};
+        }
         if (['set', 'changed', 'same'].includes(row.status)) {
           c.phone = row.phone; c.raw_phone = row.phone;
           toast('ژمارەی ' + c.gc_code + ' پاشەکەوت کرا' + (row.shared_with?.length ? ' · هەمان ژمارە لای ' + row.shared_with.join('، ') + ' یش هەیە' : ''));

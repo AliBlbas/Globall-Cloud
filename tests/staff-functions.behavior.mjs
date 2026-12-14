@@ -17,15 +17,21 @@ const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-fn-test-'))
 console.error = () => {} // functions log masked errors on purpose
 const env = { SUPABASE_URL:'http://x', SUPABASE_ANON_KEY:'anon-key', SUPABASE_SERVICE_ROLE_KEY:'service-key' }
 let handler
+let lastModule = null   // the exports of the function loaded last (pure helpers are tested directly)
 globalThis.Deno = { env:{ get:k=>env[k] }, serve:(fn)=>{ handler = fn } }
 async function load(name) {
   const src = fs.readFileSync(path.join(ROOT, `supabase/functions/${name}/index.ts`), 'utf8')
   const diag = ts.transpileModule(src, { reportDiagnostics:true, compilerOptions:{ target:'ES2022', module:'ES2022' } })
   if (diag.diagnostics?.length) throw new Error(name + ' syntax: ' + diag.diagnostics.map(d=>ts.flattenDiagnosticMessageText(d.messageText,'\n')).join('; '))
   const js = diag.outputText.replace(/from 'npm:@supabase\/supabase-js@2'|from "npm:@supabase\/supabase-js@2"/, `from '${STUB_URL}'`)
+    .replace("from '../_shared/service-key.ts'", "from './service-key.mjs'")
+  if (name === 'logistics-control-tower') {
+    const shared = fs.readFileSync(path.join(ROOT, 'supabase/functions/_shared/service-key.ts'), 'utf8')
+    fs.writeFileSync(path.join(OUT, 'service-key.mjs'), ts.transpileModule(shared, { compilerOptions:{ target:'ES2022', module:'ES2022' } }).outputText)
+  }
   const file = path.join(OUT, `${name}.mjs`)
   fs.writeFileSync(file, js)
-  await import(`${pathToFileURL(file).href}?${Date.now()}`)
+  lastModule = await import(`${pathToFileURL(file).href}?${Date.now()}`)
   return handler
 }
 const staff = (role, branch='all') => ({ id: role, full_name: role, role, branch, is_active: true, email: role+'@x.test' })
@@ -42,6 +48,32 @@ async function call(h, token, path, init={}) {
   const res = await h(new Request('https://x.test/functions/v1/'+path, { headers:{ Authorization:'Bearer '+token, origin:'https://globall-cloud.pages.dev', ...(init.headers||{}) }, method:init.method||'GET', body:init.body }))
   let body=null; try{ body = await res.json() }catch{}
   return { status:res.status, body }
+}
+
+// All active shipments contribute to dashboard counts even if only 40 details are shown.
+{
+  const tower = await load('logistics-control-tower')
+  const original = fixtures.shipments
+  const now = Date.now()
+  const eta = ms => new Date(now + ms).toISOString()
+  fixtures.shipments = [
+    ...Array.from({ length:42 }, (_,i) => ({ id:'late-'+i, current_step_index:2, eta:eta(-3600000) })),
+    { id:'soon', current_step_index:1, eta:eta(3600000), total_amount:25, paid_amount:10 },
+    { id:'customs', current_step_index:3, eta:eta(36*3600000) },
+    { id:'stale', current_step_index:1, tracking_updated_at:eta(-7*3600000) },
+    { id:'normal', current_step_index:0 },
+    { id:'complete', current_step_index:5, eta:eta(-3600000) },
+    { id:'delivered', operational_status:'delivered', eta:eta(-3600000) },
+  ]
+  const result = await call(tower, 'admin', 'logistics-control-tower')
+  const k = result.body?.kpis
+  ok('control tower responds for active shipments and excludes completed shipments', result.status===200 && k?.active===46 && k.in_transit===45)
+  ok('control tower counts all risks before limiting the details', k?.overdue===42 && k.payment_risk===1 && k.stale_tracking===1 && k.customs_risk===1)
+  ok('control tower shows the 40 most urgent shipments', result.body?.risk_shipments?.length===40 && result.body.risk_shipments.every(s=>s.risk_code==='ETA_OVERDUE'))
+  fixtures.shipments = []
+  const empty = await call(tower, 'admin', 'logistics-control-tower')
+  ok('control tower is usable before the first shipment', empty.status===200 && empty.body.kpis.active===0 && empty.body.risk_shipments.length===0)
+  fixtures.shipments = original
 }
 
 // ---- staff-command-v5
@@ -325,8 +357,52 @@ r = await post('operations',{id:'1',notes:'',eta:null})
   ok('editor clears a field only when sent explicitly', r.status===200 && w?.notes===null && w?.eta===null && w?.service_level==='express', JSON.stringify(w)) }
 fixtures.__dbError='shipments'; r = await post('operations',{id:'1'}); ok('editor db error masked', r.status===500 && r.body.error==='Internal server error', JSON.stringify(r)); delete fixtures.__dbError
 
+// ---- customer-self: quote requests the rate card refuses are input errors (422), not server errors
+h = await load('customer-self')
+fixtures.customer_directory = [{ id:'cd-1', code:'GC-1', gc_code:'GC-1', name:'Customer', auth_user_id:'cust-1', is_active:true }]
+const quote = (data) => call(h, 'cust-1', 'customer-self', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({ action:'request_quote', data:{ origin_key:'dubai', dest_key:'Erbil', transport_mode:'land', weight_kg:10, cargo_description:'boxes', ...data } }) })
+const triggerError = (message) => ({ quote_requests:[{ code:'P0001', details:null, hint:null, message }] })
+fixtures.__insertErrors = triggerError('Unsupported Dubai Land product category')
+r = await quote({ product_type:'General Cargo (No Battery/Screen)' })
+ok('customer quote: a product the route has no rate for -> 422 with a clear message', r.status===422 && r.body.code==='UNSUPPORTED_PRODUCT_FOR_ROUTE' && /نرخی دیاریکراوی نییە/.test(r.body.error), JSON.stringify(r))
+fixtures.__insertErrors = triggerError('USA is configured for Air only')
+r = await quote({ origin_key:'usa', transport_mode:'land' })
+ok('customer quote: a transport mode the origin does not offer -> 422', r.status===422 && r.body.code==='UNSUPPORTED_ROUTE', JSON.stringify(r))
+fixtures.__insertErrors = triggerError('Weight is required for UAE cargo')
+r = await quote({ product_type:'Shoes & Clothes' })
+ok('customer quote: a missing weight reported by the rate card -> 422', r.status===422 && r.body.code==='INVALID_QUANTITY', JSON.stringify(r))
+fixtures.__insertErrors = triggerError('No active rate configured for the requested route/category (dubai_erbil_land_shoes_clothes).')
+r = await quote({ product_type:'Shoes & Clothes' })
+ok('customer quote: a missing rate-card row stays a masked server error', r.status===500 && !JSON.stringify(r.body).includes('dubai_erbil'), JSON.stringify(r))
+fixtures.__insertErrors = { quote_requests:[{ code:'23505', message:'Unsupported Dubai Land product category' }] }
+r = await quote({ product_type:'Shoes & Clothes' })
+ok('customer quote: only raised rule errors (P0001) are mapped', r.status===500, JSON.stringify(r))
+delete fixtures.__insertErrors
+fixtures.quote_requests = [{ id:'q-1' }]; fixtures.__writes = []
+r = await quote({ origin_key:'china', transport_mode:'air', product_type:'General Cargo (No Battery/Screen)' })
+{ const w = fixtures.__writes.find(x=>x.table==='quote_requests'&&x.op==='insert')?.v
+  ok('customer quote: "General Cargo (No Battery/Screen)" is not battery cargo and needs no MSDS', r.status===201 && w?.has_battery===false && w?.has_liquid===false && w?.msds_provided===false, JSON.stringify({r, w})) }
+fixtures.__writes = []
+r = await quote({ origin_key:'dubai', transport_mode:'land', product_type:'Shoes & Clothes', cargo_description:'جل، بێ باتری' })
+ok('customer quote: "بێ باتری" (no battery) in the description is not battery cargo', r.status===201, JSON.stringify(r))
+r = await quote({ origin_key:'china', transport_mode:'air', product_type:'Battery' })
+ok('customer quote: real battery cargo still needs an MSDS file', r.status===400 && r.body.code==='MSDS_REQUIRED', JSON.stringify(r))
+r = await quote({ origin_key:'china', transport_mode:'air', product_type:'General Cargo (No Battery/Screen)', cargo_description:'10 power banks' })
+ok('customer quote: a battery named in the description still needs an MSDS file', r.status===400 && r.body.code==='MSDS_REQUIRED', JSON.stringify(r))
+fixtures.quote_requests = []; fixtures.customer_directory = []
+
 // ---- cargo-loads (بار): roles, money fields, Dubai receipt, Erbil arrival, prices
 h = await load('cargo-loads')
+{
+  const { cartonProgress } = lastModule
+  const parcels = (n, scanned) => Array.from({ length:n }, (_, i) => ({ tracking_number:'JTE30000000000' + i, kind:'carrier', erbil_scanned_at:i < scanned ? '2026-12-14T10:00:00Z' : null }))
+  let c = cartonProgress({ boxes:0, pieces:200 }, parcels(200, 1))
+  ok('carton progress: a line counted in pieces expects every registered parcel', c.expected===200 && c.in_erbil===1 && c.missing===199 && c.complete===false, JSON.stringify({ ...c, not_scanned:c.not_scanned.length }))
+  c = cartonProgress({ boxes:0, pieces:3 }, parcels(3, 3)); ok('carton progress: pieces line complete once every parcel is scanned', c.expected===3 && c.complete===true, JSON.stringify(c))
+  c = cartonProgress({ boxes:5, pieces:0 }, parcels(2, 1)); ok('carton progress: counted cartons still set the target', c.expected===5 && c.unlabelled===3 && c.missing===4 && !c.complete, JSON.stringify(c))
+  c = cartonProgress({ boxes:2, pieces:0 }, parcels(3, 3)); ok('carton progress: more scans than counted cartons raise the target', c.expected===3 && c.complete===true, JSON.stringify(c))
+  c = cartonProgress({ boxes:0, pieces:4 }, []); ok('carton progress: a line without codes expects nothing to scan', c.expected===0 && !c.complete, JSON.stringify(c))
+}
 {
 const L1='11111111-1111-4111-8111-111111111111', L2='22222222-2222-4222-8222-222222222222', L3='33333333-3333-4333-8333-333333333333'
 const IT1='44444444-4444-4444-8444-444444444444', IT2='55555555-5555-4555-8555-555555555555', C1='66666666-6666-4666-8666-666666666666'
@@ -421,6 +497,7 @@ r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_co
 { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
   ok('cargo dubai receipt is accepted for Dubai staff', r.status===200, JSON.stringify(r))
   ok('cargo dubai receipt sends the customer, the cleaned type and the customer price', a?.p_customer_id===C1 && a.p_gc_code==='GC-1001' && a.p_item_type==='SHEIN' && a.p_boxes===2 && a.p_pieces===12 && a.p_rate_usd_per_kg===1.25 && a.p_received_on==='2026-12-11', JSON.stringify(a))
+  ok('cargo dubai receipt one by one sends no scan id', a && !('p_session' in a), JSON.stringify(a))
   ok('cargo dubai photos are stored privately under the load', a?.p_photos?.length===2 && fixtures.__uploads.every(u => u.bucket==='warehouse-receipts' && u.path.startsWith(`cargo/${L1}/dubai/2026-12-11/`)), JSON.stringify(fixtures.__uploads))
   const n = fixtures.__writes.find(w => w.table==='customer_notifications')?.v
   ok('cargo dubai receipt notifies the customer in the portal', n?.customer_user_id==='cust-user-1' && n.kind==='cargo_dubai_received' && n.action_url==='/#cargo' && n.body.includes('بار \u206654\u2069'), JSON.stringify(n))
@@ -434,7 +511,7 @@ for (const [who, want] of [['ops-dubai',200],['super_admin',200],['warehouse_erb
   ok(`cargo dubai receipt by ${who} -> ${want}`, r.status===want, JSON.stringify(r))
 }
 reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L2, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }, [photo()])
-ok('cargo receipt into a load that left Dubai is refused (409) before any upload', r.status===409 && !fixtures.__uploads.length, JSON.stringify(r))
+ok('cargo receipt into a load that left Dubai is refused (409, load_not_receiving) before any upload', r.status===409 && r.body?.code==='load_not_receiving' && !fixtures.__uploads.length, JSON.stringify(r))
 reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-9999', item_type:'SHEIN', boxes:1 }, [photo()])
 ok('cargo receipt for an unknown GC code is refused (404) before any upload', r.status===404 && !fixtures.__uploads.length, JSON.stringify(r))
 reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }, [photo('x.gif','image/gif')])
@@ -447,7 +524,7 @@ reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:
 ok('cargo receipt with an invalid goods type is refused', r.status===400, JSON.stringify(r))
 reset(); fixtures.__rpcError = 'cargo_load_not_receiving'
 r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }, [photo()])
-ok('cargo receipt refused by the database removes the uploaded photos', r.status===409 && fixtures.__removed.length===1 && fixtures.__removed[0]===fixtures.__uploads[0].path, JSON.stringify([r, fixtures.__removed]))
+ok('cargo receipt refused by the database removes the uploaded photos', r.status===409 && r.body?.code==='load_not_receiving' && fixtures.__removed.length===1 && fixtures.__removed[0]===fixtures.__uploads[0].path, JSON.stringify([r, fixtures.__removed]))
 delete fixtures.__rpcError
 reset(); fixtures.__uploadError = 'storage down'
 r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }, [photo()])
@@ -573,7 +650,7 @@ reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:
   ok('cargo receipt records the scanned tracking number, carrier and how it was read', r.status===200 && a?.p_tracking==='JTE300544429585' && a.p_carrier==='J&T' && a.p_read_method==='barcode' && r.body.tracking_number==='JTE300544429585', JSON.stringify([r, a]))
   ok('cargo receipt WhatsApp text carries the tracking number', r.body.whatsapp_text.includes('JTE300544429585'), r.body.whatsapp_text) }
 reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:'JTE111222333', read_method:'nonsense' }, [photo()])
-ok('cargo a parcel that was already received is refused with where it went, before any upload', r.status===409 && r.body.code==='duplicate_parcel' && r.body.parcel?.load_code==='53' && r.body.parcel.gc_code==='GC-1001' && r.body.parcel.customer_label==='Ahmad' && !fixtures.__uploads.length && !fixtures.__rpc.length, JSON.stringify(r))
+ok('cargo a parcel that was already received is refused with where it went, before any upload', r.status===409 && r.body.code==='duplicate_parcel' && r.body.parcel?.load_code==='53' && r.body.parcel.gc_code==='GC-1001' && r.body.parcel.customer_label==='Ahmad' && !('this_scan' in r.body.parcel) && !('receive_session' in r.body.parcel) && !fixtures.__uploads.length && !fixtures.__rpc.length, JSON.stringify(r))
 reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:'NEW123456', read_method:'nonsense' })
 ok('cargo unknown read method is stored as manual', fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args.p_read_method==='manual', JSON.stringify(fixtures.__rpc))
 reset(); fixtures.__rpcError = 'cargo_parcel_duplicate'
@@ -635,6 +712,96 @@ ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_
   ok('cargo receipt of an unknown number without a code or name is still refused', r.status===400 && !fixtures.__rpc.some(x => x.name==='cargo_receive_line_v2'), JSON.stringify(r))
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:'NOPRE12345' }, [photo()])
   ok('cargo receipt without a pre-alert carries none', r.status===200 && r.body.prealert===null && !('prealert' in (audited('dubai_received') || {})), JSON.stringify(r.body.prealert))
+
+  // camera scan of one customer's many parcels (bulk): no notice per parcel, numbers pre-registered for someone else are held
+  const SESSION = 'bbbbbbbb-2222-4222-8222-000000000001'
+  for (const incomplete of [{ session: SESSION }, { tracking_number: 'JTE900000000104' }]) {
+    preset()
+    r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, bulk:'1', ...incomplete })
+    ok('bulk receipt requires both session and tracking before a write', r.status === 400 && !fixtures.__rpc.some(x => x.name === 'cargo_receive_line_v2') && !fixtures.__writes.length, JSON.stringify(r))
+  }
+  const notices = () => fixtures.__writes.filter(w => w.table==='customer_notifications')
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:0, pieces:1, tracking_number:'JTE900000000101', carrier:'J&T', read_method:'barcode', bulk:'1', session:SESSION })
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+    ok('cargo bulk receipt records the parcel as one piece for the chosen customer', r.status===200 && a?.p_customer_id===C1 && a.p_boxes===0 && a.p_pieces===1 && a.p_tracking==='JTE900000000101' && a.p_read_method==='barcode', JSON.stringify([r.status, a]))
+    ok('cargo bulk receipt sends no portal notice per parcel', !notices().length && r.body.notification?.queued===false && r.body.notification.deferred===true && r.body.notification.linked===true, JSON.stringify([r.body.notification, notices()]))
+    ok('cargo bulk receipt is audited with its scan session', audited('dubai_received')?.bulk===true && audited('dubai_received').session===SESSION, JSON.stringify(audited('dubai_received'))) }
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-2002', item_type:'SHEIN', pieces:1, tracking_number:'300544429585', bulk:'1', session:SESSION })
+  ok('cargo bulk receipt holds a number pre-registered for another customer, writing nothing', r.status===409 && r.body.code==='prealert_other_customer' && r.body.owner?.gc_code==='GC-1001' && r.body.owner.name==='Ahmad' && r.body.tracking_number==='300544429585'
+    && !fixtures.__rpc.some(x => x.name==='cargo_receive_line_v2') && !fixtures.__writes.length, JSON.stringify([r, fixtures.__writes]))
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, customer_label:'Walk-in', item_type:'SHEIN', pieces:1, tracking_number:'300544429585', bulk:'1', session:SESSION })
+  ok('cargo bulk receipt for a typed name also holds a pre-registered number', r.status===409 && r.body.code==='prealert_other_customer', JSON.stringify(r))
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-2002', item_type:'SHEIN', pieces:1, tracking_number:'300544429585', bulk:'1', session:SESSION, prealert_ok:'1' })
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+    ok('cargo bulk receipt goes to the chosen customer once staff confirm', r.status===200 && a?.p_customer_id===C2 && r.body.prealert?.matched===false && audited('dubai_received')?.prealert==='other_customer', JSON.stringify([r.status, a?.p_customer_id, r.body.prealert]))
+    ok('cargo bulk receipt keeps the scan id with the parcel', a?.p_session===SESSION, JSON.stringify(a)) }
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, tracking_number:'300544429585', bulk:'1', session:SESSION })
+  ok('cargo bulk receipt of the customer\'s own pre-registered number goes through as matched', r.status===200 && r.body.prealert?.matched===true, JSON.stringify(r.body.prealert))
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:2, tracking_number:'NOPRE22222', bulk:'1', session:SESSION, stickers:'1' })
+  ok('cargo bulk receipt prints no stickers', r.status===200 && r.body.sticker_set===null && audited('dubai_received')?.stickers===0, JSON.stringify(r.body))
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, tracking_number:'NOPRE33333', bulk:'1', session:'not-a-session' })
+  ok('cargo bulk receipt with a broken session id is refused before any write', r.status===400 && !fixtures.__rpc.some(x => x.name==='cargo_receive_line_v2'), JSON.stringify(r))
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, tracking_number:'JTE111222333', bulk:'1', session:SESSION })
+  ok('cargo bulk receipt of a parcel received before says where it is, and that it was not in this scan', r.status===409 && r.body.code==='duplicate_parcel' && r.body.parcel?.load_code==='53' && r.body.parcel.this_scan===false && !('receive_session' in r.body.parcel), JSON.stringify(r))
+  // The first answer was lost: the parcel is already there, received in this same scan.
+  preset(); fixtures.cargo_parcels.push({ tracking_number:'JTE300000000009', carrier:'J&T', load_id:L1, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-14', read_method:'barcode', created_at:'2026-12-14T09:00:00Z', receive_session:SESSION })
+  r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, tracking_number:'JTE300000000009', bulk:'1', session:SESSION })
+  ok('cargo bulk receipt sent again after a lost answer says the parcel was received in this scan', r.status===409 && r.body.code==='duplicate_parcel' && r.body.parcel?.this_scan===true && !fixtures.__rpc.some(x => x.name==='cargo_receive_line_v2'), JSON.stringify(r))
+  r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, tracking_number:'JTE300000000009', bulk:'1', session:'bbbbbbbb-2222-4222-8222-000000000002' })
+  ok('cargo bulk receipt in another scan does not take that parcel for its own', r.status===409 && r.body.parcel?.this_scan===false, JSON.stringify(r))
+
+  // the summary at the end of the scan: one notice and one WhatsApp text
+  const IT9 = 'cccccccc-3333-4333-8333-000000000009'
+  const scanned = () => {
+    preset()
+    fixtures.cargo_load_items.push({ id:IT9, load_id:L1, directory_customer_id:C1, gc_code:'GC-1001', customer_label:'Ahmad', item_type:'SHEIN', boxes:0, pieces:3, customer_key:C1, dubai_photos:[], erbil_photos:[] })
+    fixtures.cargo_parcels.push(...['JTE300000000001', 'JTE300000000002', 'JTE300000000003'].map((t) => ({ tracking_number:t, carrier:'J&T', load_id:L1, item_id:IT9, gc_code:'GC-1001', created_by:'warehouse_uae', created_at:'2026-12-14T09:00:00Z', receive_session:SESSION })))
+  }
+  // the phone sends the numbers it saved; one of them never reached this line
+  const trackings = ['JTE300000000001', ' jte300000000002 ', 'JTE300000000003', 'JTE300000000003', 'JTE399999999999']
+  scanned(); r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
+  { const n = notices()
+    ok('cargo scan summary counts the parcels this staff member put on the line', r.status===200 && r.body.parcels===3, JSON.stringify(r))
+    ok('cargo scan summary sends one portal notice keyed to the scan', n.length===1 && n[0].op==='upsert' && n[0].v.customer_user_id==='cust-user-1' && n[0].v.event_key===`cargo:${IT9}:dubai:scan:${SESSION}` && n[0].v.title.startsWith('3 پارسێلت') && n[0].v.body.includes('3 پارسێل'), JSON.stringify(n))
+    ok('cargo scan summary returns one WhatsApp text with the count and the line totals', /✅ 3 پارسێلت لە دوبەی وەرگیران/.test(r.body.whatsapp_text) && r.body.whatsapp_text.includes('کۆی ئەم بارە: کارتۆن: 0 · دانە: 3') && !/\$|IQD/.test(r.body.whatsapp_text), r.body.whatsapp_text)
+    ok('cargo scan summary says how many pre-registered numbers of the customer still wait', r.body.prealerts_waiting===1 && r.body.customer?.gc_code==='GC-1001', JSON.stringify([r.body.prealerts_waiting, r.body.customer]))
+    ok('cargo scan summary is written to the activity log', audited('dubai_scan_summary')?.parcels===3 && audited('dubai_scan_summary').session===SESSION, JSON.stringify(audited('dubai_scan_summary'))) }
+  // Parcels of the same customer and line received before (in another scan, or one by one) are
+  // never counted, even if the phone lists them.
+  scanned(); fixtures.cargo_parcels.push(
+    { tracking_number:'JTE300000000004', carrier:'J&T', load_id:L1, item_id:IT9, gc_code:'GC-1001', created_by:'warehouse_uae', created_at:'2026-12-13T09:00:00Z', receive_session:'bbbbbbbb-2222-4222-8222-000000000002' },
+    { tracking_number:'JTE300000000005', carrier:'J&T', load_id:L1, item_id:IT9, gc_code:'GC-1001', created_by:'warehouse_uae', created_at:'2026-12-13T09:00:00Z', receive_session:null })
+  r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings:[...trackings, 'JTE300000000004', 'JTE300000000005'] })
+  ok('cargo scan summary counts only the parcels this scan received', r.status===200 && r.body.parcels===3 && notices().length===1 && notices()[0].v.title.startsWith('3 پارسێلت')
+    && fixtures.__eqs.some((e) => e.table==='cargo_parcels' && e.col==='receive_session' && e.val===SESSION), JSON.stringify([r.body.parcels, notices()]))
+  scanned(); r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
+  ok('cargo scan summary sent twice for the same scan keeps the same notice key', r.status===200 && notices().length===1 && notices()[0].v.event_key===`cargo:${IT9}:dubai:scan:${SESSION}`, JSON.stringify(notices()))
+  // the notice could not be saved: the phone is told, so it sends the summary again for the same scan
+  scanned(); fixtures.__dbError = 'customer_notifications'
+  r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
+  delete fixtures.__dbError
+  ok('cargo scan summary whose notice was not saved answers 503 (notice_not_saved) so it is sent again', r.status===503 && r.body.code==='notice_not_saved' && !audited('dubai_scan_summary'), JSON.stringify(r))
+  r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
+  ok('cargo scan summary sent again after that saves the notice with the same scan key', r.status===200 && r.body.parcels===3 && r.body.notification?.queued===true
+    && notices().length===2 && notices().every((n) => n.v.event_key===`cargo:${IT9}:dubai:scan:${SESSION}`) && audited('dubai_scan_summary')?.notified===true, JSON.stringify([r.status, notices()]))
+  scanned(); fixtures.customer_directory.forEach((c) => { if (c.id===C1) c.__auth = c.auth_user_id, c.auth_user_id = null })
+  r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
+  fixtures.customer_directory.forEach((c) => { if (c.id===C1 && '__auth' in c) { c.auth_user_id = c.__auth; delete c.__auth } })
+  ok('cargo scan summary for a customer without a portal account still answers 200 with the WhatsApp text', r.status===200 && r.body.parcels===3 && r.body.notification?.linked===false && Boolean(r.body.whatsapp_text) && !notices().length, JSON.stringify(r))
+  scanned(); fixtures.cargo_parcels.forEach((p) => { if (p.item_id===IT9) p.created_by = 'someone-else' })
+  r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
+  ok('cargo scan summary with nothing scanned sends nothing', r.status===200 && r.body.parcels===0 && r.body.whatsapp_text===null && !notices().length && !audited('dubai_scan_summary'), JSON.stringify(r))
+  for (const [who, body, want] of [
+    ['warehouse_erbil', { item_id:IT9, session:SESSION, trackings }, 403],
+    ['accountant', { item_id:IT9, session:SESSION, trackings }, 403],
+    ['wh-china', { item_id:IT9, session:SESSION, trackings }, 403],
+    ['warehouse_uae', { item_id:IT9, trackings }, 400],
+    ['warehouse_uae', { item_id:IT9, session:'x', trackings }, 400],
+    ['warehouse_uae', { item_id:IT9, session:SESSION }, 400],
+    ['warehouse_uae', { item_id:IT9, session:SESSION, trackings:[] }, 400],
+    ['warehouse_uae', { item_id:IT9, session:SESSION, trackings:Array.from({ length:5001 }, (_, i) => 'JTE3' + String(i).padStart(11, '0')) }, 400],
+    ['warehouse_uae', { item_id:'nope', session:SESSION, trackings }, 400],
+  ]) { scanned(); r = await post(who, { action:'receive_summary', ...body }); ok(`cargo scan summary by ${who} with ${Object.keys(body).join('+')} -> ${want}`, r.status===want && !notices().length, JSON.stringify(r)) }
 
   // the waiting list
   preset(); r = await get('warehouse_uae', 'view=prealerts')
@@ -1369,12 +1536,30 @@ fixtures.staff = savedStaff
   r = await post('super_admin', 'import_phones', { rows: Array.from({ length: 2001 }, () => ({ gc_code:'GC-1', phone:'07501112233' })) })
   ok('phone import refuses more than 2000 rows', r.status === 400, JSON.stringify(r).slice(0, 200))
 
-  // Apply with overwrite: the new and the different number are saved, guarded by the value the preview saw.
+  // Saving requires the row identity and exact phone the staff member reviewed.
+  const snapshotRows = (result) => result.rows.filter(x => ['new', 'change'].includes(x.status)).map(x => ({
+    line:x.line, gc_code:x.gc_code, phone:x.phone, expected_customer_id:x.customer_id, expected_phone:x.current_phone,
+  }))
   r = await post('super_admin', 'import_phones', { rows, apply:true, overwrite:true })
+  ok('phone import refuses a save without a review snapshot', r.status === 409 && !fixtures.__writes.length, JSON.stringify(r))
+  const review = await post('super_admin', 'import_phones', { rows, apply:false, overwrite:true })
+  ok('phone import advertises guarded review and preserves exact old values', review.body?.preview_version === 1
+    && snapshotRows(review.body).map(x => x.expected_phone).join() === ',+9647709998877')
+  r = await post('super_admin', 'import_phones', { rows:snapshotRows(review.body), apply:true, overwrite:true })
   const saves = (fixtures.__writes || []).filter((w) => w.table === 'customer_directory' && w.op === 'update')
   ok('phone import apply saves new and changed numbers only', r.status === 200 && r.body.summary.set === 1 && r.body.summary.changed === 1 && saves.length === 2
     && saves.map((w) => w.v.phone).sort().join() === '+9647501112233,+9647710000000', JSON.stringify({ s:r.body?.summary, saves }))
   ok('phone import apply is audited', (fixtures.__writes || []).some((w) => w.table === 'staff_activity_log' && w.op === 'insert' && w.v.action === 'import_customer_phones'))
+
+  reset()
+  const concurrentReview = await post('super_admin', 'import_phones', { rows, apply:false, overwrite:true })
+  const priorRows = snapshotRows(concurrentReview.body)
+  fixtures.customer_directory.find(x => x.gc_code === 'GC-503').phone = '+9647500123456'
+  r = await post('super_admin', 'import_phones', { rows:priorRows, apply:true, overwrite:true })
+  const targeted = fixtures.__writes.filter(w => w.table === 'customer_directory' && w.op === 'update')
+  ok('phone import skips an intervening edit while saving the unchanged row', r.status === 200
+    && r.body.summary.changed_meanwhile === 1 && r.body.summary.set === 1 && targeted.length === 1
+    && targeted[0].v.phone === '+9647501112233', JSON.stringify(r))
 
   // Invite list: phone normalised, the newest link decides "open", expired links are not open.
   reset()
@@ -1475,6 +1660,18 @@ fixtures.staff = savedStaff
   r = await post({ action:'set', token:T('a'), password:'aaaaaaaaaaaaaa' })
   ok('a password Auth rejects releases the link and says weak_password', r.status === 400 && r.body.code === 'weak_password'
     && (fixtures.__writes || []).some((w) => w.table === 'customer_activation_links' && w.op === 'update' && w.v.used_at === null), JSON.stringify(r))
+  reset()
+  fixtures.customer_directory.find(x => x.id === 'c1').is_active = false
+  r = await post({ action:'set', token:T('a'), password:'My Strong Pass 2026' })
+  ok('an inactive customer leaves the link unused without changing a password', r.status === 404
+    && fixtures.__authAdmin.length === 0 && fixtures.__writes.some(w => w.table === 'customer_activation_links'
+      && w.op === 'update' && w.v.used_at === null), JSON.stringify(r))
+  reset(); fixtures.__dbError = 'customer_directory'
+  r = await post({ action:'set', token:T('a'), password:'My Strong Pass 2026' })
+  ok('a customer lookup error releases the link for retry without changing a password', r.status === 500
+    && fixtures.__authAdmin.length === 0 && fixtures.__writes.some(w => w.table === 'customer_activation_links'
+      && w.op === 'update' && w.v.used_at === null), JSON.stringify(r))
+  delete fixtures.__dbError
   reset(); fixtures.__signInError = 'temporarily unavailable'
   r = await post({ action:'set', token:T('a'), password:'My Strong Pass 2026' })
   ok('if the session cannot be made the password is still set (sign in with GC code)', r.status === 200 && r.body.session === null && r.body.gc_code === 'GC-700')
@@ -1485,6 +1682,40 @@ fixtures.staff = savedStaff
   ok('rate-limit keys are hashed, never the raw IP or token', keys.length > 0 && keys.every((a) => /^[0-9a-f]{64}$/.test(a.p_key_hash) && a.p_window_seconds === 600 && a.p_max_requests <= 30))
   fixtures.customer_directory = saved.dir; fixtures.customer_activation_links = saved.links; fixtures.__rpcResults = saved.rpc; fixtures.__authUsers = saved.users
   fixtures.__writes = []; fixtures.__authAdmin = []; delete fixtures.__authAdminError; delete fixtures.__signInError
+}
+
+// ---- warehouse receipt photos: same upload names and names that sanitize alike.
+{
+  const saved = { ...fixtures }
+  h = await load('warehouse-receiving')
+  fixtures.customer_directory = [{ id:'photo-test-customer', gc_code:'GC-TEST', name:'Synthetic' }]
+  fixtures.warehouse_receipts = [{ id:'new-warehouse_receipts', directory_customer_id:'photo-test-customer' }]
+  fixtures.warehouse_receipt_cartons = [{
+    id:'photo-test-carton', receipt_id:'new-warehouse_receipts',
+    customer_directory_id:'photo-test-customer', carton_index:1, carton_total:1,
+  }]
+  fixtures.shipments = []
+  fixtures.__enforceUniqueUploads = true
+  for (const names of [['label.jpg', 'label.jpg'], ['label+a.jpg', 'label a.jpg']]) {
+    fixtures.__writes = []; fixtures.__uploads = []; fixtures.__signed = []; fixtures.__removed = []
+    const form = new FormData()
+    form.set('customer_code', 'GC-TEST')
+    form.set('location', 'Erbil')
+    for (const name of names) form.append('photos', new Blob(['synthetic proof'], { type:'image/jpeg' }), name)
+    r = await call(h, 'warehouse', 'warehouse-receiving', { method:'POST', body:form })
+    const paths = fixtures.__uploads.map(x => x.path)
+    const receiptWrite = fixtures.__writes.find(x => x.table === 'warehouse_receipts' && x.op === 'insert')
+    const label = names.join(' / ')
+    ok(`receipt accepts both photos: ${label}`, r.status === 200 && r.body?.receipt?.photos?.length === 2, JSON.stringify(r))
+    ok(`storage records two distinct objects in the same receipt: ${label}`,
+      new Set(paths).size === 2 && new Set(paths.map(p => p.slice(0, p.lastIndexOf('/')))).size === 1, JSON.stringify(paths))
+    ok(`both stored paths are saved and signed without cleanup: ${label}`, paths.length === 2
+      && JSON.stringify(receiptWrite?.v.photos) === JSON.stringify(paths)
+      && JSON.stringify(fixtures.__signed) === JSON.stringify(paths)
+      && fixtures.__removed.length === 0)
+  }
+  for (const key of Object.keys(fixtures)) delete fixtures[key]
+  Object.assign(fixtures, saved)
 }
 
 // ---- retired stubs

@@ -21,7 +21,7 @@
   const enhancementScripts = [
     // Navigation structure must exist before the mobile dock snapshots the nav.
     '/gc-staff-navigation-groups-20261019.js?v=3',
-    '/gc-staff-mobile-dock-20261016.js?v=20261214-clarity-1',
+    '/gc-staff-mobile-dock-20261016.js?v=20261214-release-1',
     // Load the document printer early so optional analytics/chat add-ons cannot delay it.
     '/gc-staff-receipt-label-studio-20261203.js?v=20261214-clarity-1',
     '/staff-os-v5-shipment-create-fix.js?v=20260912-2',
@@ -39,7 +39,7 @@
     '/gc-staff-traffic-intelligence.js?v=20261214-clarity-1',
     '/gc-staff-customer-bridge-20261019.js?v=20261214-clarity-1',
     '/gc-staff-land-manifest-20261018.js?v=20261214-clarity-1',
-    '/staff-ai-workspace-20260915.js?v=20260915-1',
+    '/staff-ai-workspace-20260915.js?v=20261214-release-1',
     '/staff-console-hardening-20260916.js?v=20260916-1',
     '/gc-staff-final-20260922.js?v=20261214-clarity-1',
     '/gc-staff-admin-warehouse-finance-20260929.js?v=20261214-clarity-1',
@@ -47,7 +47,7 @@
     '/gc-staff-preferences-20261003.js?v=4',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
-    '/gc-staff-invoice-system-20261116.js?v=20261214-clarity-1',
+    '/gc-staff-invoice-system-20261116.js?v=20261214-clarity-warnings-2',
     '/gc-staff-tracking-intake.js?v=20261214-clarity-1'
   ];
 

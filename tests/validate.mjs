@@ -170,8 +170,13 @@ const pngSize = (file) => { const b = readFileSync(join(ROOT, file)); return b.t
 const manifestIcons = (file) => JSON.parse(read(file)).icons || [];
 const iconsMatch = (file) => { const icons = manifestIcons(file); return icons.length >= 4 && icons.some((i) => i.purpose === 'maskable') && icons.every((i) => { const [w, h] = pngSize(i.src.replace(/^\//, '')); return i.type === 'image/png' && `${w}x${h}` === i.sizes; }); };
 const logoPages = ['index.html', '404.html', 'staff-os-v5.html'];
+// One responsive portal header serves both desktop and mobile sign-in.
+const hasBrandMarks = (html, containers) => containers.every((name) => {
+  const start = html.indexOf('class="' + name + '"')
+  return start >= 0 && html.slice(start, html.indexOf('</', start)).includes('src="/brand-logo-192.png"')
+})
 const surfaceChecks = [
-  ['the company logo is the site icon and brand mark on the portal, 404 page and Staff Console', logoPages.every((page) => { const html = read(page); return html.includes('<link rel="icon" href="/favicon.ico" sizes="any">') && html.includes('<link rel="apple-touch-icon" href="/apple-touch-icon.png">'); }) && (index.match(/src="\/brand-logo-192\.png"/g) || []).length === 4 && (staffController.match(/<div class="brand-logo has-mark"><img src="\/brand-logo-192\.png"/g) || []).length === 2 && !/logo-icon\.svg/.test(index + read('404.html') + read('manifest.json') + read('logo-fix.css').replace(/img\[src\*="logo-icon\.svg"\]/g, ''))],
+  ['the company logo is the site icon and brand mark on the portal, 404 page and Staff Console', logoPages.every((page) => { const html = read(page); return html.includes('<link rel="icon" href="/favicon.ico" sizes="any">') && html.includes('<link rel="apple-touch-icon" href="/apple-touch-icon.png">'); }) && hasBrandMarks(index, ['boot', 'auth-header', 'side-brand']) && hasBrandMarks(staffController, ['brand-logo has-mark', 'login-title']) && !/logo-icon\.svg/.test(index + read('404.html') + read('manifest.json') + read('logo-fix.css').replace(/img\[src\*="logo-icon\.svg"\]/g, ''))],
   ['portal and Staff manifests list real PNG icons with matching sizes, including maskable ones', iconsMatch('manifest.json') && iconsMatch('staff-manifest.json') && pngSize('apple-touch-icon.png').join('x') === '180x180' && pngSize('brand-logo-192.png').join('x') === '192x192'],
   ['Super Admin control function is JWT-verified and refuses every role but an active super_admin', /\[functions\.super-admin-control\][\s\S]*?verify_jwt\s*=\s*true/.test(config) && superAdminControl.includes("String(staff.role) !== 'super_admin'") && superAdminControl.includes('staff.is_active !== true') && superAdminControl.includes('auth.getUser')],
   ['customer delete is Super-Admin-only, needs the typed GC code and refuses customers with history', superAdminControl.includes("'customer_has_history'") && superAdminControl.includes("'confirm_mismatch'") && staffController.includes('data-customer-delete') && staffController.includes("superAdmin('purge_customer'") && staffController.includes('const isSuperAdmin = () =>')],
@@ -246,6 +251,37 @@ const surfaceChecks = [
       && lr.includes("stream.getTracks().forEach((t) => t.stop())") && lr.includes("doc.addEventListener('visibilitychange', onVisible)")
       && lr.includes("facingMode: { ideal: 'environment' }") && ops.includes("onCode: (code) => enqueue(code, 'camera')") && ops.includes('function liveOnce(title)')
       && ops.includes('cam?.stop()') && css.includes('.gc-lr-live{') && /Permissions-Policy: camera=\(self\)/.test(read('_headers'))
+  })()],
+  ['origin staff scan one customer\'s many parcels with the camera kept open: courier numbers only, one queue, one summary notice', (() => {
+    const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), loads = read('gc-staff-cargo-loads-20261211.js'), fn = read('supabase/functions/cargo-loads/index.ts')
+    return ops.includes('async function bulkReceive(load, preset = {})') && ops.includes('window.gcCargoOps = Object.freeze({ erbilScan, bulkReceive,')
+      && ops.includes("fd.append('bulk', '1');") && ops.includes("fd.append('session', session);") && ops.includes("kit.post('receive_summary', { item_id: id, session, trackings:")
+      && ops.includes("onCode: (code, info) => enqueue(code, { format: info?.format, method: 'camera' })") && ops.includes("if (LR.isShopOrder?.(code)) return { code, skip: 'order' };")
+      && ops.includes("kind === 'prealert_other_customer'") && ops.includes("kind === 'duplicate_parcel'") && (ops.match(/scannerInput\(input, /g) || []).length >= 3
+      && ops.includes('push(before ? { ...before, retry: true } :') && existsSync(join(ROOT, 'tests/cargo-bulk-scan.browser.mjs'))
+      && ops.includes('fixed = { owner: owner(), type: typeIn.value.trim(), unit, date: dateIn.value };') && ops.includes('++lookupSeq; customer = null; sync();')
+      && ops.includes('data-resend=') && ops.includes('for (const wait of [0, 4000, 15000])')
+      && loads.includes("root.querySelector('[data-bulk-scan]')?.addEventListener") && loads.includes("m.querySelector('[data-bulk-scan]')?.addEventListener")
+      && !loads.includes("querySelector('[data-bulk]')?.addEventListener('click', () => ops()")
+      && loads.includes('const known = customer && typed && key(customer.gc_code) === key(typed) ? customer : null;') && ops.includes('gcKey(preset.customer.gc_code) === gcKey(gc.value)')
+      && fn.includes("if (parcels && note.linked && !note.queued) throw new Fail(503,") && fn.includes("code: 'notice_not_saved'")
+      // each parcel keeps its scan: the summary counts only that scan's, a lost answer is told from an earlier receipt
+      && fn.includes(".eq('receive_session', session).in('tracking_number', part)") && fn.includes('...(session ? { p_session: session } : {}),')
+      && fn.includes('...(session ? { this_scan: p.receive_session === session } : {})') && ops.includes('if (ours && job.retry && p.this_scan === true) {')
+      && /p_session uuid default null/.test(read('supabase/migrations/20261214193720_cargo_parcel_receive_session.sql'))
+      // nothing is added once the scan is finished; a parcel read from the first label's photo is never lost
+      && ops.includes('if (finished) return false;\n      failed.delete(job.code); refused.delete(job.code);') && ops.includes("const off = () => (finished ? ' disabled' : '');")
+      && ops.includes('for (const [code, p] of photo) {') && ops.includes('data-photo-add') && ops.includes("if (photo.size && !window.confirm(")
+      // a late answer for a load staff already left never pulls the page back to it
+      && loads.includes('    if (S.want !== id) return;') && loads.includes('const refreshLoad = (id) => (id && S.want === id ? openLoad(id) : Promise.resolve());')
+      && !ops.includes('kit.openLoad(load.id)')
+      // the dialog keeps the field the scan chose: a barcode scanner never types into the customer code
+      && loads.includes('if (back.isConnected && !back.contains(document.activeElement))') && ops.includes("(ready() ? ((touch && $('[data-live]')) || input) :")
+      && lr.includes('declined.add(code)') && lr.includes("onCode(code, { format: formatName(format) }) !== false")
+      && loads.includes('typeof ops()?.bulkReceive === \'function\'') && loads.includes('typesFor: (origin, mode) => typesFor(origin, mode),')
+      && fn.includes("if (action === 'receive_summary')") && fn.includes("code: 'prealert_other_customer'") && fn.includes('const wantStickers = !bulk &&')
+      && fn.includes('`cargo:${item.id}:${origin}:scan:${session}`') && fn.includes('const expected = Math.max(Number(item?.boxes || 0) || parcels.length, scanned)')
+      && staff.includes('/gc-cargo-ops-20261212.css?v=4') && read('gc-cargo-ops-20261212.css').includes('.gcb-board{')
   })()],
   ['each Erbil scan is answered in one round of database reads', (() => {
     const fn = read('supabase/functions/cargo-loads/index.ts')
@@ -338,7 +374,7 @@ const surfaceChecks = [
     '/gc-staff-traffic-intelligence.js?v=20261214-clarity-1',
     '/gc-staff-customer-bridge-20261019.js?v=20261214-clarity-1',
     '/gc-staff-land-manifest-20261018.js?v=20261214-clarity-1',
-    '/staff-ai-workspace-20260915.js?v=20260915-1',
+    '/staff-ai-workspace-20260915.js?v=20261214-release-1',
     '/staff-console-hardening-20260916.js?v=20260916-1',
     '/gc-staff-final-20260922.js?v=20261214-clarity-1',
     '/gc-staff-admin-warehouse-finance-20260929.js?v=20261214-clarity-1',
@@ -346,13 +382,13 @@ const surfaceChecks = [
     '/gc-staff-preferences-20261003.js?v=4',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
-    '/gc-staff-invoice-system-20261116.js?v=20261214-clarity-1',
+    '/gc-staff-invoice-system-20261116.js?v=20261214-clarity-warnings-2',
     '/gc-staff-tracking-intake.js?v=20261214-clarity-1',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff warehouse view shows four locations and Erbil inbound routes', staff.includes('gc-staff-admin-warehouse-finance-20260929.css?v=2') && read('staff-os-v5-20261017.js').includes('data-wh-location="China"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Dubai"') && read('staff-os-v5-20261017.js').includes('data-wh-location="USA"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Erbil"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="china"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="usa"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="dubai"') && read('gc-staff-admin-warehouse-finance-20260929.css').includes('.gc-live-wh-location-grid')],
   ['Staff Finance includes branch cash balances and a protected ledger entry form', staff.includes('gc-staff-branch-cash-20261211.js?v=20261214-clarity-1') && branchCashModule.includes('finance-control') && branchCashModule.includes('ledger_cash_entries') && branchCashModule.includes('fx_rate_to_usd')],
-  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261214-clarity-1" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261214-clarity-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=20261214-clarity-1" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
+  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261214-release-1" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261214-release-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=20261214-clarity-1" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
   ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('/vendor/supabase-2.120.0.js') === false && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
   ['old tracking URLs open the portal tracking tab with their query string', middleware.includes("'/track'") && middleware.includes("'/tracking'") && middleware.includes("destination.hash = 'track'") && middleware.includes('destination.search = url.search') && !/^\/track/m.test(routes)],
@@ -461,7 +497,7 @@ try { execFileSync(process.execPath, [join(ROOT, 'tests/staff-theme-observer.mjs
 catch { fail('tests/staff-theme-observer.mjs failed') }
 
 console.log('Production contract suites')
-for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs']) {
+for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs', 'tests/warehouse-pilot.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }
   catch { fail(`${script} failed`) }
 }

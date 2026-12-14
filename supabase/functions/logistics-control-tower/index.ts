@@ -55,7 +55,9 @@ async function dashboard(a:{admin:any,staff:Staff}){
   if(shipmentError) throw shipmentError
 
   const active=(shipments||[]).filter((s:any)=>!['delivered','cancelled','closed'].includes(String(s.operational_status||s.status||''))&&num(s.current_step_index)<5)
-  const risks=active.map((s:any)=>({...s,_risk:riskFor(s),_outstanding:Math.max(num(s.total_amount)-num(s.paid_amount),0)})).filter((s:any)=>s._risk.level!=='low').sort((a:any,b:any)=>({critical:0,high:1,medium:2}[a._risk.level]-({critical:0,high:1,medium:2}[b._risk.level]) || (a.eta?new Date(a.eta).getTime():Infinity)-(b.eta?new Date(b.eta).getTime():Infinity))).slice(0,40)
+    .map((s:any)=>({...s,_risk:riskFor(s),_outstanding:Math.max(num(s.total_amount)-num(s.paid_amount),0)}))
+  // Build KPIs from every assessed shipment, before sorting and limiting the detail list.
+  const risks=active.filter((s:any)=>s._risk.level!=='low').sort((a:any,b:any)=>({critical:0,high:1,medium:2}[a._risk.level]-({critical:0,high:1,medium:2}[b._risk.level]) || (a.eta?new Date(a.eta).getTime():Infinity)-(b.eta?new Date(b.eta).getTime():Infinity))).slice(0,40)
 
   const [exceptionsResult,unverifiedResult,queueResult]=await Promise.all([
     admin.from('logistics_exceptions').select('id,shipment_id,severity,title,note,status,due_at,created_at').in('status',['open','acknowledged']).order('created_at',{ascending:false}).limit(100),

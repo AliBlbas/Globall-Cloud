@@ -207,7 +207,7 @@
   /* ------------------------------------------------------------------ */
   const applyTheme = (theme) => {
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#050e1b' : '#061428');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0c1b30' : '#ffffff');
   };
   const initTheme = () => {
     let saved = null;
@@ -226,7 +226,7 @@
   const VIEWS = {
     overview: ['سەرەکی', 'پوختەی هەژمار و بارەکانت'],
     shipments: ['بارەکانم', 'هەموو بار و کاڵاکانت و ئێستا لە کوێن'],
-    cargo: ['کاڵاکانم لە بار', 'وشکانی، ئاسمانی و دەریایی · دوبەی، چین و ئەمریکا ← هەولێر: وێنە، کێش، نرخ و گەیاندن'],
+    cargo: ['کاڵاکانم', 'وێنە، کێش، نرخ و قۆناغی گەیاندن'],
     warehouse: ['کۆگا و پسوولە', 'بەڵگەی وەرگرتنی کاڵا لە کۆگاکان'],
     requests: ['داواکاری و نرخ', 'داواکاری نوێ بنێرە و نرخەکان ببینە'],
     finance: ['دارایی', 'پسوولە، پارەدان و جووڵەی حیساب'],
@@ -247,13 +247,23 @@
     if (LEGACY_HASHES[hash]) return LEGACY_HASHES[hash];
     return 'overview';
   };
-  const closeSidebar = () => {
-    byId('sidebar').classList.remove('is-open');
-    document.querySelector('.scrim').hidden = true;
+  let sidebarTrigger = null;
+  const setSidebarOpen = (open) => {
+    byId('sidebar').classList.toggle('is-open', open);
+    document.querySelector('.scrim').hidden = !open;
+    $$('[data-open-sidebar]').forEach((button) => button.setAttribute('aria-expanded', String(open)));
+    $$('.shell, .tabbar').forEach((section) => { section.inert = open; });
   };
-  const openSidebar = () => {
-    byId('sidebar').classList.add('is-open');
-    document.querySelector('.scrim').hidden = false;
+  const closeSidebar = () => {
+    if (!sidebarTrigger) return;
+    setSidebarOpen(false);
+    sidebarTrigger.focus({ preventScroll: true });
+    sidebarTrigger = null;
+  };
+  const openSidebar = (trigger) => {
+    sidebarTrigger = trigger;
+    setSidebarOpen(true);
+    document.querySelector('.side-close').focus({ preventScroll: true });
   };
   const showView = (view, { focus = true } = {}) => {
     state.view = view;
@@ -280,6 +290,8 @@
   const hideBoot = () => { byId('boot').hidden = true; };
   const showAuth = () => {
     hideBoot();
+    closeDrawer();
+    closeSidebar();
     byId('appView').hidden = true;
     byId('authView').hidden = false;
     document.title = 'چوونەژوورەوە — Globall Cloud';
@@ -290,15 +302,22 @@
     byId('appView').hidden = false;
     showView(currentView(), { focus: false });
   };
-  const setAuthTab = (tab) => {
+  const setAuthTab = (tab, focusTab = false) => {
+    const login = tab === 'login';
     byId('activateForm').hidden = true;
     byId('authTabs').hidden = false;
-    byId('authLead').textContent = 'بە کۆدی GC یان ئیمەیڵەکەت بچۆ ژوورەوە.';
-    $$('[data-auth-tab]').forEach((button) => button.setAttribute('aria-selected', String(button.dataset.authTab === tab)));
-    byId('loginForm').hidden = tab !== 'login';
-    byId('trackForm').hidden = tab !== 'track';
-    byId('authTitle').textContent = tab === 'login' ? 'بەخێربێیت' : 'بەدواداچوونی بار';
-    (tab === 'login' ? byId('loginId') : byId('trackId')).focus();
+    byId('authTitle').textContent = login ? 'بەخێربێیتەوە' : 'بارەکەم لە کوێیە؟';
+    byId('authLead').textContent = login ? 'بۆ بینینی بارەکانت بچۆ ژوورەوە.' : 'بەبێ چوونەژوورەوە، ژمارەی بەدواداچوون بنووسە.';
+    document.title = (login ? 'چوونەژوورەوە' : 'بەدواداچوونی بار') + ' — Globall Cloud';
+    $$('[data-auth-tab]').forEach((button) => {
+      const selected = button.dataset.authTab === tab;
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    });
+    byId('loginForm').hidden = !login;
+    byId('trackForm').hidden = login;
+    const target = focusTab ? byId(login ? 'tabLogin' : 'tabTrack') : byId(login ? 'loginId' : 'trackId');
+    target.focus({ preventScroll: true });
   };
 
   const friendlyLoginError = (error) => {
@@ -364,6 +383,7 @@
   const activateStop = (message) => {
     byId('activateFields').hidden = true;
     byId('activateWho').hidden = !activation.gc;
+    byId('authLead').textContent = '';
     setMsg(byId('activateState'), '');
     setMsg(byId('activateMsg'), message, 'error');
     byId('activateToLogin').hidden = false;
@@ -388,7 +408,7 @@
     byId('activateWho').hidden = true;
     byId('activateToLogin').hidden = true;
     byId('authTitle').textContent = 'چالاککردنی هەژمار';
-    byId('authLead').textContent = 'وشەی نهێنیی خۆت دابنێ بۆ چوونەژوورەوە بۆ پۆرتاڵ.';
+    byId('authLead').textContent = 'وشەیەکی نهێنی بۆ هەژمارەکەت دابنێ.';
     document.title = 'چالاککردنی هەژمار — Globall Cloud';
     setMsg(byId('activateMsg'), '');
     if (!token) { activateStop(ACTIVATE_ERRORS.link_missing); return; }
@@ -465,7 +485,11 @@
     const identifier = byId('loginId').value.trim();
     const password = byId('loginPassword').value;
     const msg = byId('loginMsg');
-    if (!identifier || !password) { setMsg(msg, 'کۆدی GC یان ئیمەیڵ و وشەی نهێنی بنووسە.', 'error'); return; }
+    if (!identifier || !password) {
+      setMsg(msg, !identifier ? 'کۆدی GC یان ئیمەیڵەکەت بنووسە.' : 'وشەی نهێنیت بنووسە.', 'error');
+      byId(!identifier ? 'loginId' : 'loginPassword').focus();
+      return;
+    }
     busy(button, true);
     setMsg(msg, '');
     try {
@@ -524,7 +548,7 @@
     const events = Array.isArray(payload.events) ? payload.events : [];
     const index = stepIndex(shipment);
     return `<article class="card">
-      <header class="card-head"><div><p class="eyebrow">ژمارەی تراکینگ</p><h3 class="ltr">${esc(shipment.tracking_id || shipment.id)}</h3></div>${pill(shipment.status)}</header>
+      <header class="card-head"><h3 class="ltr">${esc(shipment.tracking_id || shipment.id)}</h3>${pill(shipment.status)}</header>
       <div class="stack">
         <div class="ship-route">${icon(modeIcon(shipment.transport_mode))}<span>${esc(place(shipment.origin_key))}</span>${icon('arrow')}<span>${esc(place(shipment.dest_key))}</span></div>
         ${stepsHtml(index)}
@@ -543,7 +567,7 @@
     const msg = byId('trackMsg');
     const result = byId('trackResult');
     const id = byId('trackId').value.trim();
-    if (!id) { setMsg(msg, 'ژمارەی بەدواداچوون بنووسە.', 'error'); return; }
+    if (!id) { setMsg(msg, 'ژمارەی بەدواداچوون بنووسە.', 'error'); byId('trackId').focus(); return; }
     busy(button, true);
     setMsg(msg, '');
     result.innerHTML = '';
@@ -651,7 +675,7 @@
     return `<button type="button" class="ship" data-shipment="${esc(shipment.id)}">
       <span class="ship-mode">${icon(modeIcon(shipment.transport_mode || shipment.type))}</span>
       <span class="ship-main">
-        <span class="ship-top"><span class="ship-id">${esc(tracking)}</span>${pill(shipment.status)}${shipment.is_consolidated ? '<span class="pill info">کۆکراوە</span>' : ''}</span>
+        <span class="ship-top"><span class="ship-id ltr">${esc(tracking)}</span>${pill(shipment.status)}${shipment.is_consolidated ? '<span class="pill info">کۆکراوە</span>' : ''}</span>
         <span class="ship-route"><span>${esc(place(shipment.origin_key || shipment.origin))}</span>${icon('arrow')}<span>${esc(place(shipment.dest_key || shipment.destination))}</span></span>
         <span class="progress" aria-label="قۆناغی ${index + 1} لە ${STEPS.length}">${STEPS.map((_, i) => `<i class="${i < index || index >= 5 ? 'done' : i === index ? 'now' : ''}"></i>`).join('')}</span>
         ${cargoText ? `<span class="ship-cargo">${esc(cargoText)}</span>` : ''}
@@ -739,6 +763,7 @@
     }).join('');
     $$('.chip[data-shipment-filter]').forEach((chip) => {
       chip.classList.toggle('is-active', chip.dataset.shipmentFilter === filter);
+      chip.setAttribute('aria-pressed', String(chip.dataset.shipmentFilter === filter));
       // "کۆکراوە" only means something when the customer has a consolidated shipment.
       if (chip.dataset.shipmentFilter === 'consolidated') chip.hidden = filter !== 'consolidated' && !all.some((entry) => entry.consolidated);
     });
@@ -856,27 +881,28 @@
     const due = Number(acc.due_usd) || 0;
     const payments = Array.isArray(acc.payments) ? acc.payments : [];
     box.hidden = false;
-    box.innerHTML = `<div class="cargo-account-head">
-        <div><p class="eyebrow">حسابی کارگۆ</p><strong class="${due > 0 ? 'is-due' : 'is-clear'}">${due > 0 ? `${ltrText(usd(due))} ماوە` : due < 0 ? `${ltrText(usd(-due))} پارەی زیادە لات هەیە` : 'هیچ قەرزێکت نییە'}</strong></div>
+    box.innerHTML = `<summary class="cargo-account-head">
+        <span>حسابی کارگۆ</span><strong class="${due > 0 ? 'is-due' : 'is-clear'}">${due > 0 ? `${ltrText(usd(due))} ماوە` : due < 0 ? `${ltrText(usd(-due))} پارەی زیادە لات هەیە` : 'هیچ قەرزێکت نییە'}</strong>
+      </summary>
         <dl class="facts">
           <div><dt>کۆی نرخ</dt><dd>${ltrText(usd(acc.billed_usd))}</dd></div>
           <div><dt>دراوە</dt><dd>${ltrText(usd(acc.paid_usd))}</dd></div>
           <div><dt>ماوە</dt><dd>${ltrText(usd(Math.max(0, due)))}</dd></div>
         </dl>
-      </div>
       ${Number(acc.unpriced_lines) > 0 ? `<p class="fine">${ltrText(num(acc.unpriced_lines, 0))} جۆر هێشتا نەکێشراوە یان نرخی بۆ دانەنراوە؛ دوای کێشان دەخرێتە سەر حساب.</p>` : ''}
       ${payments.length ? `<details class="cargo-payments"><summary>پارەدانەکانت (${ltrText(num(payments.length, 0))})</summary><ul>${payments.map((payment) => `<li><span>${esc(fmtDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(PAY_METHOD[payment.method] || '')}${payment.load_code ? ` · بار ${ltrText(payment.load_code)}` : ''}</small></li>`).join('')}</ul></details>` : ''}`;
   };
   const renderCargo = () => {
     renderCargoAccount();
     const lines = cargoLines();
-    const count = (key) => lines.filter((line) => line.stage === key).length;
-    byId('cargoKpis').innerHTML = [
-      ['warehouse', '', 'وەرگیراو', count('dubai')],
-      ['truck', 'teal', 'لە ڕێگا', count('shipped')],
-      ['pin', 'amber', 'لە هەولێر', count('erbil')],
-      ['check', 'blue', 'گەیەنرا', count('delivered')],
-    ].map(([name, tone, label, value]) => `<div class="kpi"><span class="kpi-icon ${tone}">${icon(name)}</span><span class="kpi-label">${esc(label)}</span><strong>${ltrText(num(value, 0))}</strong></div>`).join('');
+    $$('[data-cargo-filter]').forEach((chip) => {
+      const key = chip.dataset.cargoFilter;
+      const active = key === state.cargoFilter;
+      const count = key === 'all' ? lines.length : lines.filter((line) => line.stage === key).length;
+      chip.classList.toggle('is-active', active);
+      chip.setAttribute('aria-pressed', String(active));
+      chip.querySelector('span').textContent = num(count, 0);
+    });
     const shown = lines.filter((line) => state.cargoFilter === 'all' || line.stage === state.cargoFilter);
     if (!shown.length) {
       byId('cargoList').innerHTML = lines.length
@@ -940,16 +966,18 @@
   const renderPrealerts = () => {
     const card = byId('prealertCard');
     const strip = byId('prealertStrip');
+    document.querySelector('[data-prealert-open]').hidden = state.accountBlocked;
     if (state.accountBlocked) { card.hidden = true; strip.hidden = true; return; }
     card.hidden = false;
     const rows = prealerts();
     const waiting = rows.filter((row) => row.status === 'waiting');
     const received = rows.filter((row) => row.status === 'received');
+    byId('prealertHistory').hidden = !rows.length;
     const count = byId('prealertCount');
     count.hidden = !waiting.length;
     count.textContent = `${num(waiting.length, 0)} چاوەڕوان`;
     strip.hidden = !waiting.length;
-    strip.innerHTML = `${icon('pin')}<span><strong>${ltrText(num(waiting.length, 0))}</strong> ژمارەی تراکینگت چاوەڕوانی گەیشتنە بە کۆگا. بۆ بینین و زیادکردن دابگرە.</span>`;
+    strip.innerHTML = `${icon('pin')}<span><strong>${ltrText(num(waiting.length, 0))}</strong> ژمارەی تراکینگ چاوەڕوانی گەیشتنە بە کۆگا. بینینی لیست</span>`;
     // Start the form on the warehouse the customer uses most recently.
     const origin = byId('preOrigin');
     if (!origin.dataset.dirty) {
@@ -958,7 +986,7 @@
     }
     const list = byId('prealertList');
     if (!rows.length) {
-      list.innerHTML = '<p class="fine">هێشتا هیچ ژمارەیەکت تۆمار نەکردووە. کاتێک شتێک دەکڕیت، ژمارەی تراکینگەکەی لێرە بنووسە.</p>';
+      list.innerHTML = '';
       return;
     }
     const term = (byId('preSearch')?.value || '').trim();
@@ -1129,7 +1157,7 @@
         <div class="row"><span>${quote.quoted_amount == null ? '<span class="muted">لە پێداچوونەوەدایە</span>' : `<strong dir="ltr">${esc(money(quote.quoted_amount, quote.currency))}</strong>`}</span>${quote.valid_until ? `<small class="muted">کاریگەرە تا ${esc(fmtDate(quote.valid_until, false))}</small>` : ''}</div>
         ${canAccept ? `<div class="actions"><button type="button" class="btn primary sm" data-accept-quote="${esc(quote.id)}">${icon('check')}پەسەندکردنی نرخ</button></div>` : ''}
       </div>`;
-    }).join('') : empty('file', 'هیچ داواکارییەک نییە', 'داواکاری یەکەمت لە فۆرمی سەرەوە بنێرە.');
+    }).join('') : empty('file', 'هیچ داواکارییەک نییە', 'لە فۆرمی باری نوێدا داواکاری بنێرە.');
   };
 
   // How a payment was made, in Kurdish: "نەقد", "FIB · کارت"… (raw codes were shown before).
@@ -1165,8 +1193,8 @@
         return `<div class="table-row">
           <span><strong class="ltr">${esc(invoice.invoice_number || 'پسوولە')}</strong> ${pill(invoice.status)}</span>
           <span class="muted"><span class="cell-label">بەروار:</span>${esc(fmtDate(invoice.invoice_date || invoice.issued_at || invoice.created_at, false))}</span>
-          <span class="num"><span class="cell-label">کۆ:</span>${esc(money(invoice.total, invoice.currency))}</span>
-          <span class="num"><span class="cell-label">ماوە:</span>${esc(money(balance, invoice.currency))}</span>
+          <span class="num ltr"><span class="cell-label">کۆ</span>${esc(money(invoice.total, invoice.currency))}</span>
+          <span class="num ltr"><span class="cell-label">ماوە</span>${esc(money(balance, invoice.currency))}</span>
           <span class="opt">${payable ? `<button type="button" class="btn primary sm" data-pay-invoice="${esc(invoice.id)}">${icon('wallet')}پارەدان</button>` : ''}</span>
         </div>`;
       }).join('')}`
@@ -1187,7 +1215,7 @@
     const moves = [...transactions, ...ledger].sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0));
     byId('ledgerList').innerHTML = moves.length ? moves.slice(0, 60).map((item) => `<div class="row-item">
       <div class="row"><strong dir="ltr">${esc(item.sign)}${esc(money(item.amount, item.currency))}</strong><span class="pill">${esc(item.label)}</span></div>
-      <div class="meta"><span>${esc(item.note || '')}</span><span>${esc(fmtDate(item.at))}</span></div>
+      <div class="meta"><span>${text(item.note || '')}</span><span>${esc(fmtDate(item.at))}</span></div>
     </div>`).join('') : empty('wallet', 'هیچ جووڵەیەک نییە', 'قەرز و پارەدانی هەژمارەکەت لێرە دەردەکەوێت.');
   };
 
@@ -1426,6 +1454,7 @@
   };
   const showDrawer = () => {
     drawerReturnFocus = document.activeElement;
+    byId('appView').inert = true;
     byId('drawer').hidden = false;
     document.body.style.overflow = 'hidden';
     document.querySelector('.drawer-head .icon-btn').focus();
@@ -1451,6 +1480,8 @@
   const closeDrawer = () => {
     if (byId('drawer').hidden) return;
     byId('drawer').hidden = true;
+    byId('drawerBody').replaceChildren();
+    byId('appView').inert = false;
     document.body.style.overflow = '';
     drawerReturnFocus?.focus?.();
   };
@@ -1483,16 +1514,67 @@
     fillRateKinds();
   };
 
+  // "General Cargo (No Battery/Screen)" or "بێ باتری" says there is NO battery or liquid, so those
+  // phrases are removed before looking for battery and liquid words (the server does the same).
+  const withoutNegatedCargo = (value) => String(value || '')
+    .replace(/\b(no|without|non)[\s-]+(battery|batteries|liquids?)\b/gi, ' ')
+    .replace(/بێ\s*(باتری|پاتری|شلەمەنی|شلە)/g, ' ');
   const compliance = () => {
     const product = byId('reqProduct').value;
     // "(No Battery/Screen)" in a product name says what the cargo is NOT; it must not trigger the battery rule.
     const text = [product, byId('reqDescription').value, byId('reqNotes').value].join(' ').replace(/\(\s*no\s[^)]*\)/gi, ' ');
+    const scan = withoutNegatedCargo(text);
     const medical = /medical|medicine|medication|surgical|clinic|hospital|پزیشک|دەرمان|نەشتەرگەری/i.test(text);
-    const battery = /battery|batteries|lithium|power\s?bank|باتری|پاتری/i.test(text);
-    const liquid = /liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتر|پەرفیوم/i.test(text);
+    const battery = /battery|batteries|lithium|power\s?bank|باتری|پاتری/i.test(scan);
+    const liquid = /liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتر|پەرفیوم/i.test(scan);
     return { product, medical, battery, liquid, needsMsds: battery || liquid };
   };
+
+  // The request form only offers routes the server can price. This mirrors public.calculate_logistics_price:
+  // China ships by air or sea, the USA by air, Dubai by air (phones, laptops and electronics) or by land
+  // (clothes, cosmetics, perfume). Any other combination is refused by the server.
+  const REQUEST_MODES = { china: ['air', 'sea'], usa: ['air'], dubai: ['air', 'land'] };
+  const DUBAI_PRODUCTS = {
+    air: ['Accessories', 'Camera', 'Tablet', 'Used iPhone', 'Android Phone', 'iPhone 17 / Samsung S25/S26', 'PlayStation', 'Laptop'],
+    land: ['Shoes & Clothes', 'Cosmetics & Electronics', 'iHerb & Perfume'],
+  };
+  const PROHIBITED_PRODUCT = 'Medical Equipment (Prohibited)';
+  let requestChoices = null;
+  const requestProducts = (country, mode) => {
+    const all = requestChoices.product.map(([value]) => value);
+    if (country !== 'dubai') return all;
+    const priced = DUBAI_PRODUCTS[mode] || [];
+    // The prohibited option stays visible so the form can explain why medical goods are refused.
+    return all.filter((value) => priced.includes(value) || value === PROHIBITED_PRODUCT);
+  };
+  const fillChoices = (select, choices, allowed) => {
+    const current = select.value;
+    const shown = choices.filter(([value]) => allowed.includes(value));
+    select.innerHTML = shown.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join('');
+    select.value = shown.some(([value]) => value === current) ? current : (shown[0]?.[0] ?? '');
+  };
+  const syncRequestRoute = () => {
+    // Remember the full option lists from the page once; each change rebuilds the lists from them,
+    // because hiding <option> elements does not work in iOS Safari.
+    if (!requestChoices) {
+      const read = (id) => [...byId(id).options].map((option) => [option.value, option.textContent]);
+      requestChoices = { mode: read('reqMode'), product: read('reqProduct') };
+    }
+    const country = byId('reqCountry').value;
+    fillChoices(byId('reqMode'), requestChoices.mode, REQUEST_MODES[country] || requestChoices.mode.map(([value]) => value));
+    fillChoices(byId('reqProduct'), requestChoices.product, requestProducts(country, byId('reqMode').value));
+  };
+  const resetRequestForm = () => {
+    // Put the full lists back first so reset() returns every select to its first option (China, air, general cargo).
+    if (requestChoices) {
+      fillChoices(byId('reqMode'), requestChoices.mode, requestChoices.mode.map(([value]) => value));
+      fillChoices(byId('reqProduct'), requestChoices.product, requestChoices.product.map(([value]) => value));
+    }
+    byId('requestForm').reset();
+    syncRequestForm();
+  };
   const syncRequestForm = () => {
+    syncRequestRoute();
     const sea = byId('reqMode').value === 'sea';
     byId('reqWeightLabel').textContent = sea ? 'کێش (kg) — ئارەزوومەندانە' : 'کێش (kg)';
     byId('reqVolumeLabel').textContent = sea ? 'قەبارە (CBM)' : 'قەبارە (CBM) — ئارەزوومەندانە';
@@ -1623,8 +1705,7 @@
         msds_provided: Boolean(msdsPath),
       }).catch((error) => { responseStatus = error.status || null; throw error; });
       setMsg(msg, `داواکارییەکەت نێردرا (ژمارە ${String(result.request?.id || '').slice(0, 8).toUpperCase()}). ستاف بەم زووانە وەڵامت دەداتەوە.`, 'success');
-      byId('requestForm').reset();
-      syncRequestForm();
+      resetRequestForm();
       load().catch(() => {});
     } catch (error) {
       // Remove private uploads when the request was never accepted by the server.
@@ -1983,6 +2064,14 @@
   const bindEvents = () => {
     document.addEventListener('change', (e) => { if (e.target.matches?.('.file-pick input[type="file"]')) syncFilePick(e.target); });
     document.addEventListener('reset', (e) => { window.setTimeout(() => e.target.querySelectorAll?.('.file-pick input[type="file"]').forEach(syncFilePick), 0); }, true);
+    window.matchMedia('(max-width: 1024px)').addEventListener('change', closeSidebar);
+    byId('authTabs').addEventListener('keydown', (event) => {
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 'login' : event.key === 'End' ? 'track'
+        : event.target.dataset.authTab === 'login' ? 'track' : 'login';
+      setAuthTab(next, true);
+    });
     byId('loginForm').addEventListener('submit', onLogin);
     byId('trackForm').addEventListener('submit', onTrack);
     byId('activateForm').addEventListener('submit', onActivate);
@@ -1998,7 +2087,7 @@
     byId('prealertList').addEventListener('input', (e) => { if (e.target.id === 'preSearch') filterPrealerts(e.target.value); });
     byId('profileForm').addEventListener('input', (e) => { e.currentTarget.dataset.dirty = '1'; });
     byId('prefsForm').addEventListener('change', (e) => { e.currentTarget.dataset.dirty = '1'; });
-    ['reqMode', 'reqProduct'].forEach((id) => byId(id).addEventListener('change', syncRequestForm));
+    ['reqCountry', 'reqMode', 'reqProduct'].forEach((id) => byId(id).addEventListener('change', syncRequestForm));
     ['reqDescription', 'reqNotes'].forEach((id) => byId(id).addEventListener('input', syncRequestForm));
     byId('rateRoute').addEventListener('change', fillRateKinds);
     byId('rateKind').addEventListener('change', computeRate);
@@ -2012,7 +2101,7 @@
     byId('payDialog').addEventListener('submit', (e) => { if (e.target.id === 'payForm') onPaySubmit(e); });
 
     document.addEventListener('click', (event) => {
-      const target = event.target.closest('button, a');
+      const target = event.target.closest('button, a, [data-close-sidebar], [data-close-drawer]');
       if (!target) return;
       const d = target.dataset;
       if (d.authTab) return setAuthTab(d.authTab);
@@ -2020,15 +2109,18 @@
       if (d.togglePassword !== undefined) {
         const input = byId(d.togglePassword);
         input.type = input.type === 'password' ? 'text' : 'password';
+        target.setAttribute('aria-pressed', String(input.type === 'text'));
         return undefined;
       }
       if (d.shipment) return openShipment(d.shipment);
       if (d.cargoOpen) return openCargo(d.cargoOpen);
       if (d.prealertCancel) return cancelPrealert(target);
       if (d.prealertOpen !== undefined) return openPrealertForm();
+      if (target.id === 'prealertStrip') byId('prealertHistory').open = true;
       if (d.closeDrawer !== undefined) return closeDrawer();
-      if (d.openSidebar !== undefined) return openSidebar();
+      if (d.openSidebar !== undefined) return openSidebar(target);
       if (d.closeSidebar !== undefined) return closeSidebar();
+      if (d.nav && sidebarTrigger) closeSidebar();
       if (d.logout !== undefined) return signOut();
       if (d.themeToggle !== undefined) return toggleTheme();
       if (d.reload !== undefined) {
@@ -2038,17 +2130,20 @@
       if (d.copy !== undefined) return copyText(d.copy);
       if (d.shipmentFilter) {
         state.shipmentFilter = d.shipmentFilter;
-        $$('[data-shipment-filter]').forEach((chip) => chip.classList.toggle('is-active', chip === target));
-        return renderShipments();
+        renderShipments();
+        if (target.classList.contains('where-tile')) {
+          byId('whereStrip').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+        }
+        return undefined;
       }
       if (d.cargoFilter) {
         state.cargoFilter = d.cargoFilter;
-        $$('[data-cargo-filter]').forEach((chip) => chip.classList.toggle('is-active', chip === target));
         return renderCargo();
       }
       if (d.filterLink) {
         state.shipmentFilter = d.filterLink;
-        $$('[data-shipment-filter]').forEach((chip) => chip.classList.toggle('is-active', chip.dataset.shipmentFilter === d.filterLink));
+        state.search = '';
+        byId('shipmentSearch').value = '';
         renderShipments();
         return undefined;
       }
@@ -2111,6 +2206,9 @@
     initTheme();
     $$('[data-year]').forEach((node) => { node.textContent = String(new Date().getFullYear()); });
     bindEvents();
+    if (window.matchMedia('(max-width: 1180px)').matches) {
+      $$('.request-tools details').forEach((tool) => { tool.open = false; });
+    }
     initRates();
     syncRequestForm();
 
@@ -2138,12 +2236,7 @@
       setAuthTab('track');
       byId('trackId').value = tracking;
       byId('trackForm').requestSubmit();
-    } else if (wantsTrack) {
-      setAuthTab('track');
-      byId('trackId').focus();
-    } else {
-      byId('loginId').focus();
-    }
+    } else if (wantsTrack) setAuthTab('track');
   };
 
   start().catch((error) => {

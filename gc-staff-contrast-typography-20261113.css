@@ -154,3 +154,149 @@ html:not([data-gc-theme="dark"]) body.gc-staff-os-shell #app #view :where(.eyebr
 html[data-gc-theme="dark"] body.gc-staff-os-shell #app #view :where(.kpi,.metric,.metric-card,.stat-card,.card,.panel,.section-card,.notice,.room,.chat-card,.customer-control-kpi,.customer-control-hero,.customer-link-guidance,.tower-grid>.card,.tower-flow-card){background:#102536!important;color:#eefaff!important;border-color:#365666!important}
 html[data-gc-theme="dark"] body.gc-staff-os-shell #app #view :where(.kpi>span,.kpi small,.metric>span,.metric small,.card p,.card small,.panel p,.panel small,.muted,.tower-route small,.tower-stream-row small,.section-head p){color:#bad2dc!important;opacity:1!important}
 html[data-gc-theme="dark"] body.gc-staff-os-shell #app #view :where(.kpi>strong,.metric>strong,.metric-card>strong,.stat-card>strong,.card h2,.card h3,.panel h2,.panel h3,.tower-route b,.tower-route>strong,.tower-stream-row b){color:#eefaff!important;opacity:1!important}
+
+/* Navigation and overview */
+html[data-gc-theme="light"] body.gc-staff-page:has(#app) {background:#f3f7fa!important}
+body.gc-staff-page #app #view:has(> .staff-summary, > .gc-live-wh-workspace) {
+  background:transparent!important; box-shadow:none!important; border:0!important; padding-inline:0!important; padding-top:0!important;
+}
+body.gc-staff-page #app .topbar .top-actions #systemStatus:not([data-health="ready"]) {
+  background:#fff2d6!important; border:1px solid #ebc270!important; color:#744500!important;
+}
+body.gc-staff-os-shell #app .staff-title-row .top-title {flex:1 1 auto; width:auto}
+body.gc-staff-page #app .topbar #gcStaffMobileMenuButton {
+  color:var(--gc-readable-ink)!important; border:1px solid var(--gc-readable-line)!important;
+  background:var(--gc-readable-subtle)!important;
+}
+body.gc-staff-page #gcStaffMobileDock .gc-staff-mobile-label {font-size:11px!important}
+#app #view :is(.gc-customer-bridge-metrics,.gc-notification-outbox-metrics) {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr)); gap:8px;
+}
+#app #view :is(.gc-customer-bridge-metrics,.gc-notification-outbox-metrics) > div {
+  display:grid; gap:4px; padding:12px; background:var(--gc-readable-subtle);
+  border:1px solid var(--gc-readable-line); border-radius:10px;
+}
+#app #view :is(.gc-customer-bridge-metrics,.gc-notification-outbox-metrics) span {color:var(--gc-readable-muted);font-size:13px}
+#app #view :is(.gc-customer-bridge-metrics,.gc-notification-outbox-metrics) strong {color:var(--gc-readable-ink);font-size:20px}
+#app #view :is(.gc-customer-bridge-panel,.gc-notification-outbox-panel) :is(p,small) {font-size:13px!important}
+#app #view .gc-customer-bridge-actions button.btn:not(.primary) {
+  color:var(--gc-readable-ink)!important; background:var(--gc-readable-subtle)!important; border-color:var(--gc-readable-line)!important;
+}
+#app #view .gc-notification-outbox-panel {display:grid; gap:14px; margin:14px 0}
+#app #view .gc-notification-outbox-actions {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px}
+
+.staff-title-row {
+  display:flex; align-items:center; gap:16px; min-width:0;
+}
+body.gc-staff-os-shell #app .staff-title-row #gcStaffAiButton {
+  position:static!important; width:auto!important; height:auto!important;
+  min-height:44px; padding:7px 12px; border-radius:10px!important;
+  background:var(--gc-readable-subtle); color:var(--gc-readable-ink);
+  font:700 13px/1.5 "Vazirmatn",sans-serif; border:1px solid var(--gc-readable-line);
+  box-shadow:none;
+}
+body.gc-staff-os-shell #app .gc-side nav.nav .nav-btn {
+  min-height:44px!important; padding:5px 10px!important; font-size:14px!important;
+}
+body.gc-staff-os-shell #app .gc-side nav.nav .nav-icon {
+  background:none!important; border:none!important; height:24px!important;
+}
+body.gc-staff-os-shell #app .gc-side .brand small {
+  font-size:12px!important; letter-spacing:0!important;
+}
+body.gc-staff-os-shell #app .gc-side .nav-group-title { font-size:12px; opacity:.84; }
+body.gc-staff-os-shell #app .topbar .staff-title-row .top-title span {font-size:13px!important}
+#app #view .staff-summary,
+#app #view .gc-live-wh-hero {
+  display:flex; align-items:center; flex-wrap:wrap; gap:16px;
+  justify-content:space-between; padding:18px 22px; border-radius:14px;
+  color:white; background:linear-gradient(115deg,#102c46,#0c4555);
+}
+.staff-summary {margin-bottom:14px}
+#app #view .staff-summary h1,
+#app #view .gc-live-wh-hero h1 {
+  color:white!important; font-size:22px!important; margin:0; line-height:1.55!important;
+}
+#app #view .staff-summary time {display:inline-block; font-size:13px; color:#c2d8e3}
+#app #view .staff-summary h1 bdi {color:#7ce2df; margin-inline:6px}
+#app #view .staff-shortcuts,
+#app #view .gc-live-wh-hero-actions { display:flex; flex-wrap:wrap; gap:8px; }
+#app #view :is(.staff-shortcuts,.gc-live-wh-hero-actions) button.btn {
+  min-height:44px!important; padding:9px 16px!important; font-size:14px!important;
+  background:transparent!important; color:white!important; border:1px solid #7ba3ad!important;
+  box-shadow:none!important; border-radius:10px!important;
+}
+#app #view :is(.staff-shortcuts,.gc-live-wh-hero-actions) button.btn.primary {
+  background:#84e4df!important; color:#102c46!important; border-color:transparent!important;
+}
+#app #view :is(.staff-shortcuts,.gc-live-wh-hero-actions) button.btn:hover {
+  border-color:white!important; background:#176371!important; color:white!important;
+}
+
+/* Receipt lists and their alert status share the same layout. */
+.gc-live-wh-workspace, .gc-live-wh-list, .gc-live-wh-card, .gc-live-wh-id,
+.gc-live-wh-empty, .gc-live-wh-metric, .gc-live-wh-toolbar label,
+.gc-live-wh-details, .gc-live-wh-facts > div, .gc-live-wh-linkstate {
+  display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:6px;
+}
+.gc-live-wh-workspace, .gc-live-wh-list, .gc-live-wh-card {gap:14px}
+.gc-live-wh-hero-main {flex:1 1 340px}
+#app #view .gc-live-wh-hero p {margin:4px 0 0; color:#d3e8ee!important; font-size:14px!important}
+.gc-live-wh-metrics, .gc-live-wh-facts, .gc-live-wh-toolbar {
+  display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));
+}
+.gc-live-wh-workspace :is(.gc-live-wh-card,.gc-live-wh-empty,.gc-live-wh-metric,.gc-live-wh-toolbar) {
+  padding:16px; border:1px solid var(--gc-readable-line); border-radius:14px;
+}
+.gc-live-wh-metric {gap:2px; align-content:start; font-size:14px; font-weight:700}
+.gc-live-wh-metric strong {font-size:24px}
+.gc-live-wh-workspace small {font-size:13px}
+.gc-live-wh-toolbar {align-items:end; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+.gc-live-wh-toolbar label {font-size:14px; font-weight:700}
+.gc-live-wh-workspace .gc-live-wh-search {background:transparent!important}
+.gc-live-wh-search > span {display:none}
+#app #view .gc-live-wh-toolbar .field {font-size:16px!important; min-width:0; width:100%; min-height:46px!important}
+.gc-live-wh-count {font-size:14px}
+.gc-live-wh-empty {justify-items:center; text-align:center; gap:12px}
+#app #view .gc-live-wh-empty :is(h3,p) {margin:0; color:var(--gc-readable-ink)!important}
+#app #view .gc-live-wh-empty p {max-width:54ch; font-size:14px; color:var(--gc-readable-muted)!important}
+.gc-live-wh-card-head, .gc-live-wh-status, .gc-live-wh-actions, .gc-live-wh-details > span {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px;
+}
+.gc-live-wh-card-head, .gc-live-wh-details > span {justify-content:space-between}
+.gc-live-wh-id {justify-items:start; gap:2px}
+.gc-live-wh-id strong {font-size:19px}
+.gc-live-wh-facts > div {padding:10px; border-radius:9px; font-size:14px}
+.gc-live-wh-details {font-size:14px}
+.gc-live-wh-badge {width:fit-content; padding:4px 8px; border-radius:7px; font-size:13px; font-weight:700}
+@media(max-width:900px) {
+  .staff-title-row {width:100%; justify-content:space-between; gap:10px}
+  .staff-title-row > button {flex-shrink:0}
+  #app #view .staff-summary, #app #view .gc-live-wh-hero {padding:14px!important; gap:12px}
+  #app #view .staff-summary h1, #app #view .gc-live-wh-hero h1 {font-size:20px!important}
+  #app #view .staff-shortcuts, #app #view .gc-live-wh-hero-actions {width:100%; gap:6px}
+  #app #view :is(.staff-shortcuts,.gc-live-wh-hero-actions) button.btn {
+    flex:1 1 auto; padding:7px 6px!important; font-size:13px!important;
+  }
+  #app #view .gc-live-wh-metrics, #app #view .gc-live-wh-facts {grid-template-columns:repeat(2,minmax(0,1fr))!important; gap:8px}
+  #app #view .gc-live-wh-metric span {font-size:13px!important}
+  #app #view .gc-live-wh-metric small {font-size:12px!important}
+  #app #view .gc-live-wh-toolbar {padding:10px}
+}
+
+
+/* The dock stops at 760px. Keep a compact sidebar on portrait tablets. */
+@media (min-width:761px) and (max-width:900px) {
+  body.gc-staff-os-shell.gc-staff-page #app .gc-shell {
+    display:grid!important; grid-template-columns:185px minmax(0,1fr)!important;
+    gap:10px!important; padding:10px!important;
+  }
+  body.gc-staff-os-shell.gc-staff-page #app .gc-shell .gc-side {
+    display:flex!important; position:sticky!important; inset-block-start:10px!important;
+    height:calc(100dvh - 20px)!important;
+  }
+  body.gc-staff-os-shell.gc-staff-page #app .gc-side .side-foot {display:grid!important}
+  body.gc-staff-os-shell.gc-staff-page #app .gc-side nav.nav {display:flex!important}
+  body.gc-staff-os-shell.gc-staff-page #app .gc-main .top-actions {display:flex!important;flex-wrap:wrap!important}
+  body.gc-staff-os-shell.gc-staff-page #app .gc-main .top-actions > * {width:auto!important;flex:1 1 140px!important}
+}
