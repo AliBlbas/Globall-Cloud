@@ -79,9 +79,10 @@ export const withSecurityHeaders = (response, extra = {}) => {
 
 const matchesPrefix = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));
 
-const permanentRedirect = (url, pathname) => {
+const permanentRedirect = (url, pathname, hash = '') => {
   const destination = new URL(pathname, url);
   destination.search = url.search;
+  destination.hash = hash;
   return withSecurityHeaders(new Response(null, {
     status: 301,
     headers: {
@@ -120,6 +121,10 @@ export async function onRequest(context) {
 
   if (matchesPrefix(path, STAFF_REDIRECT_PREFIXES)) {
     return permanentRedirect(url, '/staff');
+  }
+
+  if (matchesPrefix(path, ['/login'])) {
+    return permanentRedirect(url, '/', 'auth');
   }
 
   if (matchesPrefix(path, CUSTOMER_REDIRECT_PREFIXES)) {

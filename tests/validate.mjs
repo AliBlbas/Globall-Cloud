@@ -356,7 +356,7 @@ const surfaceChecks = [
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
   ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('/vendor/supabase-2.120.0.js') === false && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
   ['old tracking URLs open the portal tracking tab with their query string', middleware.includes("'/track'") && middleware.includes("'/tracking'") && middleware.includes("destination.hash = 'track'") && middleware.includes('destination.search = url.search') && !/^\/track/m.test(routes)],
-  ['retired status, login and registration pages redirect to the portal auth view', routes.includes('/status* / 301') && routes.includes('/login* /#auth 301') && routes.includes('/register* / 301')],
+  ['retired status, login and registration pages redirect to the portal auth view', routes.includes('/status* / 301') && routes.includes('/login* /#auth 301') && routes.includes('/register* / 301') && middleware.includes("return permanentRedirect(url, '/', 'auth')")],
 ]
 surfaceChecks.push(
   ['Staff finance data is blocked server-side for roles outside Finance/Admin', operationsApi.includes("const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance'])") && operationsApi.includes("if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required')")],
