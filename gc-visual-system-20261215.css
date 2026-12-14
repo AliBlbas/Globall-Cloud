@@ -1,0 +1,192 @@
+/* Globall Cloud — final visual system layer
+ * Scoped to Staff OS. Behavior selectors, IDs and runtime modules remain unchanged.
+ */
+:root {
+  --gc-ui-bg: #06111d;
+  --gc-ui-surface: #0a1b2c;
+  --gc-ui-surface-2: #0e2439;
+  --gc-ui-line: rgba(148, 201, 226, .16);
+  --gc-ui-line-strong: rgba(148, 201, 226, .28);
+  --gc-ui-text: #eff8fc;
+  --gc-ui-muted: #9ab3c7;
+  --gc-ui-brand: #30c6d9;
+  --gc-ui-brand-strong: #8ceaf3;
+  --gc-ui-ok: #70e3b6;
+  --gc-ui-warn: #ffd27b;
+  --gc-ui-danger: #ff8995;
+  --gc-ui-radius: 16px;
+  --gc-ui-shadow: 0 18px 52px rgba(0, 0, 0, .26);
+}
+
+html body.gc-staff-page {
+  background: radial-gradient(900px 500px at 90% -5%, rgba(48, 198, 217, .11), transparent 62%), var(--gc-ui-bg);
+  color: var(--gc-ui-text);
+}
+
+html body.gc-staff-page #app {
+  max-width: 1680px;
+}
+
+html body.gc-staff-page #app .gc-shell {
+  gap: 16px;
+}
+
+html body.gc-staff-page #app .gc-side {
+  border-color: var(--gc-ui-line);
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(10, 31, 51, .98), rgba(5, 16, 28, .98));
+  box-shadow: var(--gc-ui-shadow);
+  padding: 16px 13px;
+}
+
+html body.gc-staff-page #app .brand {
+  padding: 7px 7px 14px;
+  border-bottom-color: var(--gc-ui-line);
+}
+
+html body.gc-staff-page #app .nav-btn {
+  border-radius: 11px;
+  color: #c7dceb;
+}
+
+html body.gc-staff-page #app .nav-btn:hover {
+  background: rgba(48, 198, 217, .07);
+  border-color: var(--gc-ui-line);
+}
+
+html body.gc-staff-page #app .nav-btn.active {
+  background: rgba(48, 198, 217, .12);
+  border-color: rgba(140, 234, 243, .32);
+  color: #fff;
+  box-shadow: inset 3px 0 0 var(--gc-ui-brand);
+}
+
+html body.gc-staff-page #app .topbar {
+  margin-bottom: 16px;
+  border-color: var(--gc-ui-line);
+  border-radius: 16px;
+  background: rgba(7, 24, 40, .9);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .2);
+}
+
+html body.gc-staff-page #app .view {
+  border-color: var(--gc-ui-line);
+  border-radius: 20px;
+  background: linear-gradient(150deg, rgba(10, 30, 49, .95), rgba(5, 16, 28, .98));
+  box-shadow: var(--gc-ui-shadow);
+  padding: 20px;
+}
+
+html body.gc-staff-page #app .card,
+html body.gc-staff-page #app .kpi,
+html body.gc-staff-page #app .shipment-card {
+  border-color: var(--gc-ui-line);
+  border-radius: var(--gc-ui-radius);
+}
+
+html body.gc-staff-page #app .card {
+  background: rgba(255, 255, 255, .025);
+  box-shadow: none;
+}
+
+html body.gc-staff-page #app .kpi {
+  background: rgba(14, 36, 57, .76);
+  box-shadow: none;
+}
+
+html body.gc-staff-page #app .kpi strong {
+  color: var(--gc-ui-brand-strong);
+}
+
+html body.gc-staff-page #app .btn {
+  min-height: 40px;
+  border-radius: 10px;
+  border-color: var(--gc-ui-line);
+}
+
+html body.gc-staff-page #app .btn.primary {
+  background: linear-gradient(135deg, var(--gc-ui-brand-strong), var(--gc-ui-brand));
+  color: #04171d;
+  box-shadow: 0 8px 20px -12px rgba(48, 198, 217, .9);
+}
+
+html body.gc-staff-page #app .field {
+  border-color: var(--gc-ui-line-strong);
+  border-radius: 10px;
+  background: #061522;
+}
+
+html body.gc-staff-page #app .field:focus {
+  border-color: var(--gc-ui-brand);
+  box-shadow: 0 0 0 3px rgba(48, 198, 217, .12);
+}
+
+html body.gc-staff-page #app .table-wrap,
+html body.gc-staff-page #app .chat-box,
+html body.gc-staff-page #app .modal {
+  border-color: var(--gc-ui-line);
+}
+
+html body.gc-staff-page #app .login-card {
+  width: min(460px, 100%);
+  padding: 30px;
+  border-radius: 22px;
+  border-color: rgba(140, 234, 243, .22);
+  background: linear-gradient(155deg, #0c2a45, #061827);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, .38);
+}
+
+html body.gc-staff-page #app .login-card h1 {
+  letter-spacing: -.02em;
+}
+
+html body.gc-staff-page #app .login-card .btn.primary {
+  min-height: 46px;
+}
+
+html body.gc-staff-page #app :focus-visible {
+  outline: 2px solid var(--gc-ui-brand-strong);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(48, 198, 217, .16);
+}
+
+@media (max-width: 1100px) {
+  html body.gc-staff-page #app .gc-side {
+    border-radius: 16px;
+  }
+  html body.gc-staff-page #app .view {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 780px) {
+  html body.gc-staff-page {
+    padding: 6px;
+  }
+  html body.gc-staff-page #app .topbar {
+    margin-bottom: 10px;
+    border-radius: 14px;
+  }
+  html body.gc-staff-page #app .view {
+    border-radius: 16px;
+    padding: 13px;
+  }
+  html body.gc-staff-page #app .login {
+    padding: 8px 0;
+  }
+  html body.gc-staff-page #app .login-card {
+    padding: 24px 20px;
+    border-radius: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body.gc-staff-page #app *,
+  html body.gc-staff-page #app *::before,
+  html body.gc-staff-page #app *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
