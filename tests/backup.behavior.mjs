@@ -83,6 +83,21 @@ attempts = 0
 const denied = createS3Client({ endpoint: R2_ENDPOINT, bucket: 'b', accessKeyId: 'a', secretAccessKey: 's', retryDelayMs: 1, fetchImpl: async () => { attempts++; return new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 }) } })
 check('the R2 client does not retry a 403 and names the error code', await denied.get('k').then(() => false, (e) => /403 AccessDenied/.test(e.message)) && attempts === 1)
 
+// R2 checks bucket lock rules before If-None-Match: a locked key that already
+// exists answers 409 ObjectLockedByBucketPolicy instead of 412.
+for (const lock of [true, false]) {
+  const creds = { bucket: 'lock-test', accessKeyId: 'AKIDLOCKTEST000000001', secretAccessKey: 'lock-test-secret' }
+  const fake = await startFakeS3({ ...creds, lock })
+  const client = createS3Client({ endpoint: fake.url, ...creds, retryDelayMs: 1 })
+  const first = await client.put('db/k.gpg', 'original', { ifNoneMatch: true })
+  const again = await client.put('db/k.gpg', 'replacement', { ifNoneMatch: true })
+  const kept = (await client.get('db/k.gpg')).toString()
+  check(`a write-once PUT on a key that exists reports "already there" and changes nothing (${lock ? 'locked bucket, 409' : 'no lock, 412'})`, first.created === true && again.created === false && kept === 'original')
+  await fake.close()
+}
+const conflict = createS3Client({ endpoint: R2_ENDPOINT, bucket: 'b', accessKeyId: 'a', secretAccessKey: 's', retryDelayMs: 1, fetchImpl: async () => new Response('<Error><Code>OperationAborted</Code></Error>', { status: 409 }) })
+check('any other 409 on a write-once PUT is still an error', await conflict.put('k', 'x', { ifNoneMatch: true }).then(() => false, (e) => /409 OperationAborted/.test(e.message)))
+
 // ------------------------------------------------------------------ Storage client
 
 const sentHeaders = []

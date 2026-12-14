@@ -124,7 +124,15 @@ export function createS3Client({ endpoint, bucket, accessKeyId, secretAccessKey,
       }
       for (const [k, v] of Object.entries(metadata)) headers[`x-amz-meta-${k.toLowerCase()}`] = String(v)
       if (ifNoneMatch) headers['if-none-match'] = '*'
-      const res = await send('PUT', key, { headers, body: payload, okStatuses: ifNoneMatch ? [200, 412] : [200] })
+      // R2 checks bucket lock rules before If-None-Match, so a key that exists
+      // and is locked answers 409 ObjectLockedByBucketPolicy, not 412. A lock
+      // never blocks a new key, so both answers mean "already there".
+      const res = await send('PUT', key, { headers, body: payload, okStatuses: ifNoneMatch ? [200, 409, 412] : [200] })
+      if (res.status === 409) {
+        const code = xmlValues(await res.text().catch(() => ''), 'Code')[0] || 'HTTP409'
+        if (code !== 'ObjectLockedByBucketPolicy') throw new S3Error(`R2 PUT ${key} failed: 409 ${code}`, 409, code)
+        return { created: false, etag: null, locked: true }
+      }
       await res.arrayBuffer().catch(() => {})
       return { created: res.status === 200, etag: res.headers.get('etag') }
     },

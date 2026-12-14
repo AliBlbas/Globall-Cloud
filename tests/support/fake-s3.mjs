@@ -88,8 +88,9 @@ export function startFakeS3({ port = 0, host = '127.0.0.1', bucket, accessKeyId,
     if (req.method === 'PUT') {
       const checksum = req.headers['x-amz-checksum-sha256']
       if (checksum && checksum !== createHash('sha256').update(body).digest('base64')) return send(400, errorXml('BadDigest', 'checksum mismatch'))
-      if (existing && req.headers['if-none-match'] === '*') return send(412, errorXml('PreconditionFailed', 'object exists'))
+      // Like R2: the lock rule is checked before If-None-Match.
       if (existing && lock) return send(409, errorXml('ObjectLockedByBucketPolicy', 'object is locked'))
+      if (existing && req.headers['if-none-match'] === '*') return send(412, errorXml('PreconditionFailed', 'object exists'))
       const meta = {}
       for (const [k, v] of Object.entries(req.headers)) if (k.startsWith('x-amz-meta-')) meta[k.slice(11)] = v
       const etag = createHash('md5').update(body).digest('hex')
