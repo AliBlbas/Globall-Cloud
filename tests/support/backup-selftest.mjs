@@ -29,7 +29,9 @@ function bytes(label, size) {
 
 const BUCKETS = [{ id: 'selftest-photos', public: false }, { id: 'Globall Cloud', public: false }, { id: 'avatars-selftest', public: true }]
 const FILES = [
-  { bucket: 'selftest-photos', path: 'GC-225/صورة 1.jpg', body: bytes('photo-1', 180_000), type: 'image/jpeg' },
+  // Supabase Storage accepts only ASCII letters, digits and a few symbols
+  // (spaces and brackets included) in object keys.
+  { bucket: 'selftest-photos', path: 'GC-225/photo 1 (front).jpg', body: bytes('photo-1', 180_000), type: 'image/jpeg' },
   { bucket: 'selftest-photos', path: 'GC-225/nested/deeper/second photo.jpg', body: bytes('photo-2', 2_048), type: 'image/jpeg' },
   { bucket: 'Globall Cloud', path: 'docs/2026/invoice (1).pdf', body: bytes('invoice', 40_000), type: 'application/pdf' },
   { bucket: 'avatars-selftest', path: 'u1/me.png', body: bytes('avatar', 5_000), type: 'image/png' },
