@@ -444,6 +444,10 @@ r = await get('warehouse_uae', 'view=rates'); ok('cargo price list for field sta
 r = await get('accountant', 'view=rates'); ok('cargo price list for accountants has prices and customer prices', r.body.types[0].sell_usd_per_kg===1.5 && r.body.customer_rates[0]?.gc_code==='GC-1001', JSON.stringify(r.body))
 r = await get('warehouse_uae', 'view=customer&code=gc 1001'); ok('cargo customer lookup accepts a loosely typed GC code', r.status===200 && r.body.customer?.gc_code==='GC-1001' && r.body.customer.has_account===true && !('rates' in r.body.customer), JSON.stringify(r.body))
 r = await get('warehouse_uae', 'view=customer&code=1001'); ok('cargo customer lookup accepts the bare number', r.body.customer?.id===C1, JSON.stringify(r.body))
+for (const typed of ['GC_1001', 'G.C-1001', 'CG-1001', 'cg1001', 'GC-01001', '01001', 'gc--1001', 'GC #1001', 'GC/1001', '١٠٠١', 'GC-۱۰۰۱']) {
+  r = await get('warehouse_uae', 'view=customer&code=' + encodeURIComponent(typed)); ok(`cargo customer lookup finds a code typed as ${typed}`, r.status===200 && r.body.customer?.id===C1, JSON.stringify(r.body))
+}
+r = await get('warehouse_uae', 'view=customer&code=GC-1002'); ok('cargo customer lookup does not stretch to a neighbouring code', r.status===200 && r.body.customer===null, JSON.stringify(r.body))
 
 // Dubai receipt
 reset()
@@ -621,6 +625,94 @@ r = await get('driver', 'view=parcel&tracking=JTE111222333'); ok('cargo parcel l
 r = await get('warehouse_uae', 'view=parcel&tracking=%3Cx%3E'); ok('cargo parcel lookup validates the number', r.status===400, JSON.stringify(r))
 reset(); r = await get('warehouse_uae', `view=item&id=${IT1}`)
 ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_number==='JTE111222333', JSON.stringify(r.body.parcels))
+
+// pre-alerts: a number registered in advance names its owner when it is scanned
+{
+  const C2 = '99999999-9999-4999-8999-999999999999', PW = 'aaaaaaaa-1111-4111-8111-000000000001', PC = 'aaaaaaaa-1111-4111-8111-000000000002', PX = 'aaaaaaaa-1111-4111-8111-000000000003'
+  const audited = (action) => { const w = fixtures.__writes.filter(x => x.table==='staff_activity_log' && x.v.action===`cargo.${action}`).pop(); return w ? JSON.parse(w.v.details) : null }
+  const preset = () => {
+    reset()
+    fixtures.customer_directory = [...fixtures.customer_directory, { id:C2, gc_code:'GC-2002', normalized_gc_code:'GC-2002', code:'GC-2002', name:'Sara', whatsapp_phone:null, auth_user_id:null, is_active:true },
+      { id:'inactive-c', gc_code:'GC-3003', normalized_gc_code:'GC-3003', code:'GC-3003', name:'Gone', is_active:false }]
+    fixtures.cargo_parcels[0].directory_customer_id = C1
+    fixtures.cargo_prealerts = [
+      { id:PW, directory_customer_id:C1, tracking_number:'300544429585', origin:'dubai', description:'shein dress', expected_boxes:2, status:'waiting', created_at:'2026-12-12T08:00:00Z', created_by_user:'cust-user-1' },
+      { id:PC, directory_customer_id:C1, tracking_number:'CANCEL12345', origin:'dubai', status:'cancelled', cancelled_at:'x', created_at:'2026-12-11T08:00:00Z' },
+      { id:PX, directory_customer_id:C2, tracking_number:'JTE111222333', origin:'dubai', status:'waiting', created_at:'2026-12-10T08:00:00Z', created_by_staff:'warehouse_uae' },
+      { id:'pre-china', directory_customer_id:C2, tracking_number:'CN0000001', origin:'china', status:'waiting', created_at:'2026-12-09T08:00:00Z' },
+    ]
+    fixtures.__rpcResults.cargo_prealert_add = (a) => a.p_trackings.map((t) => ({ tracking_number:t, result:t === 'JTE111222333' ? 'taken' : t.startsWith('ZZ') ? 'invalid' : 'added', prealert_id:t === 'JTE111222333' || t.startsWith('ZZ') ? null : 'new-' + t }))
+  }
+  preset(); r = await get('warehouse_uae', 'view=parcel&tracking=' + encodeURIComponent('٣٠٠٥٤٤٤٢٩٥٨٥'))
+  ok('cargo parcel lookup of a pre-alerted number names its owner (typed in Kurdish digits)', r.status===200 && r.body.parcel===null && r.body.prealert?.customer?.gc_code==='GC-1001' && r.body.prealert.customer.name==='Ahmad' && r.body.prealert.description==='shein dress' && r.body.prealert.expected_boxes===2 && r.body.prealert.added_by==='customer' && r.body.prealert.tracking_number==='300544429585', JSON.stringify(r))
+  r = await get('warehouse_uae', 'view=parcel&tracking=' + encodeURIComponent('‏300544429585‎'))
+  ok('cargo tracking numbers copied with invisible direction marks still match', r.status===200 && r.body.prealert?.id===PW, JSON.stringify(r))
+  r = await get('warehouse_uae', 'view=parcel&tracking=JTE111222333')
+  ok('cargo a parcel that was already received shows the parcel, not the pre-alert', r.status===200 && r.body.parcel?.load_code==='53' && r.body.prealert===null, JSON.stringify(r))
+  r = await get('warehouse_uae', 'view=parcel&tracking=CANCEL12345')
+  ok('cargo a cancelled pre-alert names nobody', r.status===200 && r.body.parcel===null && r.body.prealert===null, JSON.stringify(r))
+
+  // receive: the owner comes from the pre-alert when the label has no code
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, item_type:'SHEIN', boxes:2, tracking_number:'300544429585', read_method:'barcode' }, [photo()])
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+    ok('cargo receipt with only a pre-alerted number goes to its owner', r.status===200 && a?.p_customer_id===C1 && a.p_gc_code==='GC-1001' && a.p_label==='Ahmad' && a.p_tracking==='300544429585' && r.body.customer?.gc_code==='GC-1001', JSON.stringify([r.status, a, r.body.customer]))
+    ok('cargo receipt reports the pre-alert as matched and audits it', r.body.prealert?.matched===true && r.body.prealert.id===PW && audited('dubai_received')?.prealert==='matched', JSON.stringify([r.body.prealert, audited('dubai_received')])) }
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-2002', item_type:'SHEIN', boxes:1, tracking_number:'300544429585' }, [photo()])
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+    ok('cargo receipt under another GC code follows the label and names the pre-alert owner', r.status===200 && a?.p_customer_id===C2 && r.body.prealert?.matched===false && r.body.prealert.owner?.gc_code==='GC-1001' && audited('dubai_received')?.prealert==='other_customer', JSON.stringify([a?.p_customer_id, r.body.prealert])) }
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, customer_label:'Walk-in', item_type:'SHEIN', boxes:1, tracking_number:'300544429585' }, [photo()])
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+    ok('cargo receipt with a typed name keeps the name and flags the pre-alert', r.status===200 && a?.p_customer_id===null && a.p_label==='Walk-in' && r.body.prealert?.matched===false, JSON.stringify([a, r.body.prealert])) }
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'1001', item_type:'SHEIN', boxes:1, tracking_number:'300544429585' }, [photo()])
+  ok('cargo receipt with the same GC code matches the pre-alert', r.status===200 && r.body.prealert?.matched===true, JSON.stringify(r.body.prealert))
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, item_type:'SHEIN', boxes:1, tracking_number:'NOPRE12345' }, [photo()])
+  ok('cargo receipt of an unknown number without a code or name is still refused', r.status===400 && !fixtures.__rpc.some(x => x.name==='cargo_receive_line_v2'), JSON.stringify(r))
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:'NOPRE12345' }, [photo()])
+  ok('cargo receipt without a pre-alert carries none', r.status===200 && r.body.prealert===null && !('prealert' in (audited('dubai_received') || {})), JSON.stringify(r.body.prealert))
+
+  // the waiting list
+  preset(); r = await get('warehouse_uae', 'view=prealerts')
+  ok('cargo pre-alert list: Dubai staff see the numbers expected in Dubai', r.status===200 && r.body.prealerts.map(p => p.id).sort().join()===[PW, PX].sort().join() && JSON.stringify(r.body.origins)==='["dubai"]', JSON.stringify(r.body))
+  { const w = r.body.prealerts.find(p => p.id===PW), x = r.body.prealerts.find(p => p.id===PX)
+    ok('cargo pre-alert list: each number with its customer', w.customer?.gc_code==='GC-1001' && w.customer.has_account===true && w.received_for_other===null && x.added_by==='staff' && x.customer?.gc_code==='GC-2002', JSON.stringify([w, x]))
+    ok('cargo pre-alert list: a number received for someone else is flagged with where it went', x.received_for_other?.gc_code==='GC-1001' && x.received_for_other.load_code==='53', JSON.stringify(x)) }
+  r = await get('accountant', 'view=prealerts'); ok('cargo pre-alert list: managers see every origin', r.status===200 && r.body.prealerts.length===3 && r.body.origins.length===3, JSON.stringify(r.body.origins))
+  r = await get('accountant', 'view=prealerts&origin=china'); ok('cargo pre-alert list can be narrowed to one origin', r.status===200 && r.body.prealerts.map(p => p.id).join()==='pre-china', JSON.stringify(r.body))
+  r = await get('warehouse_uae', 'view=prealerts&origin=china'); ok('cargo pre-alert list: Dubai staff cannot open China\'s list', r.status===403, JSON.stringify(r))
+  r = await get('warehouse_uae', 'view=prealerts&origin=mars'); ok('cargo pre-alert list refuses an unknown origin', r.status===400, JSON.stringify(r))
+  for (const who of ['driver', 'delivery', 'warehouse_erbil', 'finance']) { r = await get(who, 'view=prealerts'); ok(`cargo pre-alert list is closed to ${who}`, r.status===403, JSON.stringify(r)) }
+
+  // staff add numbers for a customer
+  preset(); r = await post('warehouse_uae', { action:'prealert_add', data:{ gc_code:'gc 1001', tracking_numbers:'aa 1234\n٣٣٣٣٣٣\nAA1234\nJTE111222333\nzz', description:' two\tbags ', expected_boxes:'2' } })
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_prealert_add')?.args
+    ok('cargo staff pre-alert: sent for the customer, by this staff member, with clean unique numbers', r.status===200 && a?.p_customer_id===C1 && a.p_staff_id==='warehouse_uae' && a.p_user_id===null && JSON.stringify(a.p_trackings)==='["AA1234","333333","JTE111222333","ZZ"]' && a.p_origin==='dubai' && a.p_description==='two bags' && a.p_expected_boxes===2, JSON.stringify([r, a]))
+    const taken = r.body.results?.find(x => x.result==='taken')
+    ok('cargo staff pre-alert: staff see who holds a taken number', taken?.holder?.gc_code==='GC-2002' && taken.holder.name==='Sara' && !('id' in taken && taken.id), JSON.stringify(r.body.results))
+    ok('cargo staff pre-alert: summary, customer and audit', JSON.stringify(r.body.summary)==='{"added":2,"exists":0,"received":0,"taken":1,"invalid":1}' && r.body.customer?.gc_code==='GC-1001' && audited('prealert_added')?.numbers===4, JSON.stringify([r.body.summary, audited('prealert_added')])) }
+  for (const [label, who, data, want] of [
+    ['a driver', 'driver', { gc_code:'GC-1001', tracking_numbers:'AB1234' }, 403],
+    ['a missing GC code', 'warehouse_uae', { tracking_numbers:'AB1234' }, 400],
+    ['an unknown customer', 'warehouse_uae', { gc_code:'GC-7777', tracking_numbers:'AB1234' }, 404],
+    ['an inactive customer', 'warehouse_uae', { gc_code:'GC-3003', tracking_numbers:'AB1234' }, 409],
+    ['no numbers', 'warehouse_uae', { gc_code:'GC-1001', tracking_numbers:' , \n' }, 400],
+    ['51 numbers', 'warehouse_uae', { gc_code:'GC-1001', tracking_numbers:Array.from({ length:51 }, (_, i) => 'NUM' + (1000 + i)) }, 400],
+    ['zero cartons', 'warehouse_uae', { gc_code:'GC-1001', tracking_numbers:'AB1234', expected_boxes:0 }, 400],
+    ['an unknown origin', 'warehouse_uae', { gc_code:'GC-1001', tracking_numbers:'AB1234', origin:'mars' }, 400],
+  ]) { preset(); r = await post(who, { action:'prealert_add', data }); ok(`cargo staff pre-alert refuses ${label} (${want})`, r.status===want && !fixtures.__rpc.some(x => x.name==='cargo_prealert_add'), JSON.stringify(r)) }
+  preset(); fixtures.__rpcError = 'cargo_prealert_limit'
+  r = await post('warehouse_uae', { action:'prealert_add', data:{ gc_code:'GC-1001', tracking_numbers:'AB1234' } })
+  ok('cargo staff pre-alert: the 300 waiting limit is a clear 409', r.status===409 && r.body.code==='prealert_limit', JSON.stringify(r))
+  delete fixtures.__rpcError
+
+  // staff cancel a waiting number
+  preset(); r = await post('warehouse_uae', { action:'prealert_cancel', data:{ id:PW } })
+  { const w = fixtures.__writes.find(x => x.table==='cargo_prealerts' && x.op==='update')?.v
+    ok('cargo staff pre-alert cancel: a waiting number is cancelled and audited', r.status===200 && r.body.cancelled===PW && w?.status==='cancelled' && typeof w.cancelled_at==='string' && audited('prealert_cancelled')?.tracking==='300544429585', JSON.stringify([r, w])) }
+  preset(); r = await post('warehouse_uae', { action:'prealert_cancel', data:{ id:PC } }); ok('cargo staff pre-alert cancel: only a waiting number', r.status===409 && r.body.code==='prealert_not_waiting', JSON.stringify(r))
+  preset(); r = await post('warehouse_uae', { action:'prealert_cancel', data:{ id:'x' } }); ok('cargo staff pre-alert cancel: a malformed id is refused', r.status===400, JSON.stringify(r))
+  preset(); r = await post('driver', { action:'prealert_cancel', data:{ id:PW } }); ok('cargo staff pre-alert cancel is closed to drivers', r.status===403 && !fixtures.__writes.some(x => x.table==='cargo_prealerts'), JSON.stringify(r))
+  fixtures.cargo_prealerts = []
+}
 
 // carton stickers: one GC sticker per carton, registered so a scan names the customer
 const STICKER = /^GC-1001-[0-9A-F]{8}-C00[1-3]$/
@@ -929,6 +1021,123 @@ fixtures.staff = savedStaff
   ok('cargo failures are logged by message, not as [object Object]', warnings.length === 2 && warnings.every(w => !w.includes('[object Object]')) && warnings.some(w => w.includes('storage down')), JSON.stringify(warnings))
 }
 
+// ---- customer-self: pre-alerts (courier tracking numbers registered ahead of the parcels)
+{
+  const warnings = []; const realWarn = console.warn; console.warn = (...args) => warnings.push(args.join(' '))
+  const cs = await load('customer-self')
+  const src = fs.readFileSync(path.join(ROOT, 'supabase/functions/customer-self/index.ts'), 'utf8')
+  const js = ts.transpileModule(src, { compilerOptions:{ target:'ES2022', module:'ES2022' } }).outputText.replace(/from 'npm:@supabase\/supabase-js@2'/, `from '${STUB_URL}'`)
+  const file = path.join(OUT, 'customer-self-prealerts.mjs'); fs.writeFileSync(file, js)
+  const { prealertTracking, prealertNumbers, prealertNote, customerPrealerts } = await import(`${pathToFileURL(file).href}?${Date.now()}`)
+  ok('pre-alert numbers: spaces dropped, upper case', prealertTracking(' jt 1234 5678 ') === 'JT12345678')
+  ok('pre-alert numbers: Arabic-Indic and Persian digits become 0-9', prealertTracking('٣٧٠٠١٢٣٤') === '37001234' && prealertTracking('SH۱۲۳۴۵') === 'SH12345')
+  ok('pre-alert numbers: invisible direction marks from chat apps are dropped', prealertTracking('‏JT1234‎﻿') === 'JT1234' && prealertTracking('‮AB12‬') === 'AB12')
+  ok('pre-alert numbers: full-width letters are folded', prealertTracking('ＪＴ１２３４') === 'JT1234')
+  ok('pre-alert numbers: non-text is empty', prealertTracking(42) === '' && prealertTracking(null) === '')
+  ok('pre-alert list: lines, commas and Arabic commas split; repeats dropped', JSON.stringify(prealertNumbers('jt1234\r\nJT 1234, sh5678;am9999،  \n\n')) === '["JT1234","SH5678","AM9999"]', JSON.stringify(prealertNumbers('jt1234\r\nJT 1234, sh5678;am9999،  \n\n')))
+  ok('pre-alert list: arrays work and anything else is empty', JSON.stringify(prealertNumbers(['a1234', 'A1234', 7, ''])) === '["A1234"]' && prealertNumbers({}).length === 0 && prealertNumbers(Array(900).fill(0).map((_, i) => 'X' + i)).length === 500)
+  ok('pre-alert note: one clean line, no control or override characters, at most 200', prealertNote('  shein\n\tdress ‮ evil\u0000 ') === 'shein dress evil' && prealertNote('x'.repeat(500)).length === 200 && prealertNote(5) === '')
+
+  const savedDir = fixtures.customer_directory
+  fixtures.customer_directory = [
+    { id:'c1', gc_code:'GC-1005', name:'Customer One', auth_user_id:'cust1', is_active:true },
+    { id:'c2', gc_code:'GC-2000', name:'Customer Two', auth_user_id:'cust2', is_active:true },
+    { id:'c3', gc_code:'GC-3000', name:'Old', auth_user_id:'cust3', is_active:false },
+  ]
+  fixtures.cargo_loads = [{ id:'L1', load_code:'54', status:'shipped' }]
+  fixtures.cargo_prealerts = [
+    { id:'p-wait', directory_customer_id:'c1', tracking_number:'JT1111', origin:'dubai', description:'shein', expected_boxes:2, status:'waiting', created_at:'2026-12-12', created_by_user:'cust1' },
+    { id:'p-recv', directory_customer_id:'c1', tracking_number:'JT2222', origin:'china', status:'received', load_id:'L1', item_id:'i1', parcel_id:'pc1', received_at:'2026-12-11', created_at:'2026-12-10', created_by_staff:'staff-secret-id' },
+    { id:'p-gone', directory_customer_id:'c1', tracking_number:'JT3333', origin:'dubai', status:'cancelled', cancelled_at:'2026-12-09', created_at:'2026-12-09' },
+    { id:'p-other', directory_customer_id:'c2', tracking_number:'JT4444', origin:'dubai', status:'waiting', created_at:'2026-12-12' },
+    { id:'p-odd', directory_customer_id:'c1', tracking_number:'JT5555', origin:'mars', status:'waiting', load_id:'L1', item_id:'i9', created_at:'2026-12-08' },
+  ]
+  const svc = (await import(STUB_URL)).createClient('http://x', 'service-key')
+  let list = await customerPrealerts(svc, 'c1')
+  ok('pre-alert list: the customer\'s waiting and received numbers only, never cancelled or someone else\'s', list.map(p => p.id).sort().join() === 'p-odd,p-recv,p-wait', JSON.stringify(list.map(p => p.id)))
+  { const recv = list.find(p => p.id === 'p-recv'), wait = list.find(p => p.id === 'p-wait'), odd = list.find(p => p.id === 'p-odd')
+    ok('pre-alert list: a received number shows its load code, date and line', recv.status === 'received' && recv.load_code === '54' && recv.load_status === 'shipped' && recv.item_id === 'i1' && recv.received_at === '2026-12-11' && recv.origin === 'china', JSON.stringify(recv))
+    ok('pre-alert list: who on the staff added it is never shown', recv.added_by === 'staff' && wait.added_by === 'customer' && !JSON.stringify(list).includes('staff-secret-id') && !('parcel_id' in recv) && !('created_by_user' in wait), JSON.stringify(list))
+    ok('pre-alert list: a waiting number carries no load and an unknown origin reads Dubai', wait.load_code === null && wait.item_id === null && odd.load_code === null && odd.item_id === null && odd.origin === 'dubai', JSON.stringify([wait, odd])) }
+  fixtures.__dbError = 'cargo_prealerts'
+  list = await customerPrealerts(svc, 'c1')
+  ok('pre-alert list: a database failure gives an empty list and a message-only log', Array.isArray(list) && list.length === 0 && warnings.some(w => w.includes('pre-alerts unavailable') && !w.includes('[object Object]')), JSON.stringify(warnings))
+  delete fixtures.__dbError
+
+  const add = (who, data) => call(cs, who, 'customer-self', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ action:'prealert_add', data }) })
+  const cancel = (who, id) => call(cs, who, 'customer-self', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ action:'prealert_cancel', data:{ id } }) })
+  fixtures.__rpc = []
+  fixtures.__rpcResults = { cargo_prealert_add: (args) => args.p_trackings.map((t, i) => ({ tracking_number:t, result:['added', 'taken', 'exists', 'received', 'strange'][i % 5], prealert_id:'id-' + t })) }
+  let r = await add('cust1', { tracking_numbers:'jt 9001\n٩٠٠٢\nJT9001\nsh9003, am9004;x9005', description:' shein\norder ', expected_boxes:'3' })
+  const sent = fixtures.__rpc.at(-1)
+  ok('pre-alert add: the database gets this customer, the signed-in user and clean unique numbers', r.status === 200 && sent?.name === 'cargo_prealert_add' && sent.args.p_customer_id === 'c1' && sent.args.p_user_id === 'cust1' && sent.args.p_staff_id === null && JSON.stringify(sent.args.p_trackings) === '["JT9001","9002","SH9003","AM9004","X9005"]', JSON.stringify({ r, sent }))
+  ok('pre-alert add: Dubai by default, the note on one line, boxes as a number', sent.args.p_origin === 'dubai' && sent.args.p_description === 'shein order' && sent.args.p_expected_boxes === 3, JSON.stringify(sent.args))
+  ok('pre-alert add: each number\'s result comes back with a summary', r.body.results.length === 5 && JSON.stringify(r.body.summary) === '{"added":1,"exists":1,"received":1,"taken":1,"invalid":1}', JSON.stringify(r.body))
+  ok('pre-alert add: a number someone else holds reveals nothing, not even an id', (() => { const t = r.body.results.find(x => x.result === 'taken'); const bad = r.body.results.find(x => x.result === 'invalid'); return t && !('id' in t) && bad && !('id' in bad) && r.body.results.find(x => x.result === 'added').id === 'id-JT9001' })(), JSON.stringify(r.body.results))
+  ok('pre-alert add: the refreshed list comes back with the answer', Array.isArray(r.body.prealerts) && r.body.prealerts.length === 3)
+  fixtures.__rpc = []
+  r = await add('cust1', { tracking_numbers:['A1234'], origin:'China', description:'', expected_boxes:null })
+  ok('pre-alert add: origin is read case-insensitively; an empty note and no boxes are sent as null', r.status === 200 && fixtures.__rpc[0]?.args.p_origin === 'china' && fixtures.__rpc[0].args.p_description === null && fixtures.__rpc[0].args.p_expected_boxes === null, JSON.stringify(fixtures.__rpc))
+  fixtures.__rpc = []
+  for (const [label, data, code] of [
+    ['an unknown origin', { tracking_numbers:['A1234'], origin:'mars' }, 'prealert_origin'],
+    ['no numbers', { tracking_numbers:'  \n , ' }, 'prealert_count'],
+    ['more than 50 numbers', { tracking_numbers:Array.from({ length:51 }, (_, i) => 'NUM' + (1000 + i)) }, 'prealert_count'],
+    ['zero boxes', { tracking_numbers:['A1234'], expected_boxes:0 }, 'prealert_boxes'],
+    ['half a box', { tracking_numbers:['A1234'], expected_boxes:1.5 }, 'prealert_boxes'],
+    ['boxes as words', { tracking_numbers:['A1234'], expected_boxes:'many' }, 'prealert_boxes'],
+    ['too many boxes', { tracking_numbers:['A1234'], expected_boxes:10000 }, 'prealert_boxes'],
+  ]) { r = await add('cust1', data); ok(`pre-alert add refuses ${label} with 400 before the database`, r.status === 400 && r.body.code === code, JSON.stringify(r)) }
+  ok('pre-alert add: refused requests never reach the database', fixtures.__rpc.length === 0, JSON.stringify(fixtures.__rpc))
+  r = await add('cust1', { tracking_numbers:Array.from({ length:50 }, (_, i) => 'NUM' + (1000 + i)) })
+  ok('pre-alert add: exactly 50 numbers are accepted', r.status === 200 && fixtures.__rpc.at(-1).args.p_trackings.length === 50)
+  delete fixtures.__rpcResults
+  for (const [message, status, code] of [['cargo_prealert_limit', 409, 'prealert_limit'], ['cargo_prealert_count', 400, 'prealert_count'], ['cargo_prealert_origin', 400, 'prealert_origin'], ['cargo_prealert_customer', 403, 'prealert_customer']]) {
+    fixtures.__rpcError = message
+    r = await add('cust1', { tracking_numbers:['A1234'] })
+    ok(`pre-alert add: ${message} becomes ${status} with a Kurdish message`, r.status === status && r.body.code === code && /[؀-ۿ]/.test(r.body.error) && !r.body.error.includes('cargo_'), JSON.stringify(r))
+  }
+  fixtures.__rpcError = 'relation "secret_table" does not exist'
+  r = await add('cust1', { tracking_numbers:['A1234'] })
+  ok('pre-alert add: other database errors stay a generic 500', r.status === 500 && !JSON.stringify(r.body).includes('secret_table'), JSON.stringify(r))
+  delete fixtures.__rpcError
+  r = await add('cust3', { tracking_numbers:['A1234'] })
+  ok('pre-alert add: an inactive customer is refused', r.status === 403, JSON.stringify(r))
+  r = await add('stranger', { tracking_numbers:['A1234'] })
+  ok('pre-alert add: a user with no customer record is refused', r.status === 403, JSON.stringify(r))
+
+  fixtures.__writes = []; fixtures.__eqs = []
+  r = await cancel('cust1', 'not-an-id')
+  ok('pre-alert cancel: a malformed id is refused', r.status === 400 && fixtures.__writes.length === 0, JSON.stringify(r))
+  const W = 'aaaaaaaa-0000-4000-8000-000000000001', R = 'aaaaaaaa-0000-4000-8000-000000000002', O = 'aaaaaaaa-0000-4000-8000-000000000003'
+  fixtures.cargo_prealerts = [
+    { id:W, directory_customer_id:'c1', tracking_number:'JT1111', status:'waiting', created_at:'x' },
+    { id:R, directory_customer_id:'c1', tracking_number:'JT2222', status:'received', received_at:'x', created_at:'x' },
+    { id:O, directory_customer_id:'c2', tracking_number:'JT4444', status:'waiting', created_at:'x' },
+  ]
+  r = await cancel('cust1', W)
+  const upd = fixtures.__writes.find(w => w.table === 'cargo_prealerts' && w.op === 'update')
+  const scoped = ['id', 'directory_customer_id', 'status'].every(col => fixtures.__eqs.some(e => e.table === 'cargo_prealerts' && e.col === col))
+  ok('pre-alert cancel: the customer\'s own waiting number is cancelled with a time', r.status === 200 && r.body.id === W && upd?.v.status === 'cancelled' && typeof upd.v.cancelled_at === 'string' && scoped, JSON.stringify({ r, upd }))
+  { const updateFilters = fixtures.__eqs.filter(e => e.table === 'cargo_prealerts').slice(0, 3).map(e => `${e.col}=${e.val}`).join()
+    ok('pre-alert cancel: the update itself is limited to this id, this customer and waiting numbers', updateFilters === `id=${W},directory_customer_id=c1,status=waiting`, updateFilters) }
+  r = await cancel('cust1', R)
+  ok('pre-alert cancel: a number already received cannot be cancelled', r.status === 409 && r.body.code === 'prealert_not_waiting', JSON.stringify(r))
+  r = await cancel('cust1', O)
+  ok('pre-alert cancel: another customer\'s number is not found', r.status === 409 && r.body.code === 'prealert_not_waiting', JSON.stringify(r))
+
+  fixtures.cargo_prealerts = [{ id:W, directory_customer_id:'c1', tracking_number:'JT1111', status:'waiting', created_at:'x' }, { id:O, directory_customer_id:'c2', tracking_number:'JT4444', status:'waiting', created_at:'x' }]
+  r = await call(cs, 'cust1', 'customer-self')
+  ok('portal payload carries the customer\'s pre-alerts', r.status === 200 && Array.isArray(r.body.prealerts) && r.body.prealerts.map(p => p.id).join() === W, JSON.stringify(r.body?.prealerts ?? r))
+  fixtures.__dbError = 'cargo_prealerts'
+  r = await call(cs, 'cust1', 'customer-self')
+  ok('portal payload still loads when pre-alerts cannot be read', r.status === 200 && Array.isArray(r.body.prealerts) && r.body.prealerts.length === 0, JSON.stringify(r))
+  delete fixtures.__dbError
+  fixtures.customer_directory = savedDir
+  fixtures.__writes = []; fixtures.__eqs = []; fixtures.__rpc = []
+  console.warn = realWarn
+}
+
 // ---- super-admin-control: delete a customer, clear numbers, correct invoices (Super Admin only)
 {
   const sa = await load('super-admin-control')
@@ -1126,6 +1335,29 @@ fixtures.staff = savedStaff
   fixtures.__dbError = 'quote_requests'; r = await call(cr, 'operations', 'customer-requests')
   ok('customer-requests masks database errors', r.status === 500 && r.body.error === 'Internal server error' && !JSON.stringify(r.body).includes('secret_table'), JSON.stringify(r)); delete fixtures.__dbError
   fixtures.customer_directory = savedDir; fixtures.quote_requests = savedQuotes; fixtures.__writes = []
+}
+
+// ---- account-admin: duplicate GC codes and literal search text
+{
+  const aa = await load('account-admin')
+  const savedDir = fixtures.customer_directory
+  fixtures.customer_directory = []; fixtures.__writes = []; fixtures.__ilikes = []
+  // Two "create customer" clicks race for one GC code: the second insert hits the unique key.
+  fixtures.__insertErrors = { customer_directory:[{ code:'23505', message:'duplicate key value violates unique constraint "customer_directory_code_key"', details:'Key (code)=(GC-340) already exists.' }] }
+  let r = await call(aa, 'super_admin', 'account-admin', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ kind:'customer', action:'create', data:{ name:'Test', gc_code:'GC-340' } }) })
+  ok('account-admin answers a taken GC code with 409 and a clear message, not 500', r.status === 409 && /GC/.test(r.body?.error || '') && !/duplicate key/.test(r.body?.error || ''), JSON.stringify(r))
+  fixtures.__insertErrors = { customer_directory:[{ code:'23505', message:'duplicate key value violates unique constraint "customer_directory_phone_key"' }] }
+  r = await call(aa, 'super_admin', 'account-admin', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ kind:'customer', action:'create', data:{ name:'Test 2', gc_code:'GC-341' } }) })
+  ok('account-admin answers any other taken unique key with 409', r.status === 409 && !/duplicate key/.test(r.body?.error || ''), JSON.stringify(r))
+  fixtures.__insertErrors = { customer_directory:[{ code:'42501', message:'permission denied for table customer_directory' }] }
+  r = await call(aa, 'super_admin', 'account-admin', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ kind:'customer', action:'create', data:{ name:'Test 3', gc_code:'GC-342' } }) })
+  ok('account-admin keeps 500 for database errors that are not a taken key', r.status === 500, JSON.stringify(r))
+  fixtures.__insertErrors = null
+  // Customer search: %, _ and \ typed by staff are matched as text, not as LIKE wildcards.
+  r = await call(aa, 'operations', 'account-admin?kind=customer_match&q=' + encodeURIComponent('GC_3%'))
+  const pats = (fixtures.__ilikes || []).filter(x => x.table === 'customer_directory').map(x => x.val)
+  ok('customer search escapes LIKE wildcards in what staff type', r.status === 200 && pats.length > 0 && pats.every(v => v === '%GC\\_3\\%%'), JSON.stringify({ status:r.status, pats }))
+  fixtures.customer_directory = savedDir; fixtures.__writes = []; fixtures.__ilikes = []
 }
 
 // ---- retired stubs

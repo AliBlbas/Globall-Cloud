@@ -386,7 +386,7 @@ a.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
 .kpi strong { font-size: 24px; font-weight: 900; letter-spacing: -.02em; line-height: 1.25; }
 .kpis.three .kpi { grid-template-columns: 1fr; }
 .kpi.is-due strong { color: var(--warn); }
-.quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.quick-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
 .quick { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: var(--radius-lg); border: 1px dashed var(--line-strong); color: inherit; transition: border-color .15s, background .15s; }
 .quick:hover { text-decoration: none; border-color: var(--brand); background: var(--brand-soft); }
 .quick svg { width: 24px; height: 24px; color: var(--brand-strong); }
@@ -526,6 +526,32 @@ button.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
 .cargo-cartons strong { font-size: 16px; font-weight: 900; }
 .cargo-cartons i { position: absolute; inset-inline-start: 0; bottom: 0; height: 4px; width: var(--done, 0%); background: var(--brand); border-radius: 0 4px 4px 0; }
 .cargo-cartons.is-complete i { background: var(--ok); }
+/* Pre-alerts: tracking numbers registered before the parcel reaches the warehouse */
+.prealert-card { display: grid; gap: 14px; }
+.prealert-card .card-head { align-items: flex-start; margin-bottom: 0; }
+.prealert-card .card-head small { display: block; margin-top: 4px; line-height: 1.7; }
+.prealert-add > summary { list-style: none; width: fit-content; display: inline-flex; align-items: center; gap: 8px; }
+.prealert-add > summary::-webkit-details-marker { display: none; }
+.prealert-add > summary svg { width: 16px; height: 16px; }
+.prealert-add[open] > summary { margin-bottom: 14px; }
+.prealert-add form { display: grid; gap: 12px; padding: 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface-2); }
+.prealert-add textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .02em; }
+.prealert-add .is-over { color: var(--danger); }
+.prealert-result ul, .prealert-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.prealert-result li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.prealert-list { display: grid; gap: 10px; }
+.prealert-list .search { max-width: none; }
+.prealert-title { margin: 4px 0 0; font-size: 14px; font-weight: 800; color: var(--text-2); }
+.prealert-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.prealert-row[hidden] { display: none; }
+.prealert-row.is-received { background: var(--surface-2); }
+.prealert-main { display: grid; gap: 2px; flex: 1 1 220px; min-width: 0; }
+.prealert-main strong { font-size: 15px; overflow-wrap: anywhere; }
+.prealert-received summary { cursor: pointer; font-weight: 800; padding: 4px 0; }
+.prealert-received[open] summary { margin-bottom: 8px; }
+.prealert-strip { color: var(--text-2); text-decoration: none; }
+.prealert-strip:hover { text-decoration: none; border-color: var(--brand); }
+.prealert-strip[hidden] { display: none; }
 .cargo-account { display: grid; gap: 10px; }
 .cargo-account-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
 .cargo-account-head strong { font-size: 22px; font-weight: 900; }

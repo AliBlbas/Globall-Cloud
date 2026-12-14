@@ -14,14 +14,16 @@
  * API: window.gcLabelReader
  *   scan({ verify, codeOnly }) → opens the camera / photo picker. Must be called straight
  *                       from a click. Resolves to null if cancelled, else
- *                       { tracking, trackingMethod, carrier, gc, gcVerified, customer, photo }.
+ *                       { tracking, trackingMethod, carrier, gc, gcMethod, gcVerified, nameMatch, customer, photo }.
  *                       verify(code) → customer|null is asked which GC codes exist.
+ *                       gcMethod 'ocr-loose': the customer wrote the code loosely (HaiderGC370,
+ *                       GC-0370, CG-370…); nameMatch: their name is on the label too.
  *   read(file, { verify }) → the same, for a photo already in hand.
  *   live({ onCode, onClose, title, hint }) → keeps the camera open and calls onCode(code)
  *                       once for every new carton code it sees. Resolves to
  *                       { setStatus(html, tone), setCount(text), forget(code), stop() };
  *                       rejects with camera_denied / camera_busy / camera_unavailable.
- *   parseLabel(text)  → { gc: [...candidates], carrier }   (pure, unit-tested)
+ *   parseLabel(text)  → { gc: [...clean codes], loose: [...loosely written codes], carrier }   (pure, unit-tested)
  *   cleanTracking(v)  → normalised tracking number or ''   (pure, unit-tested)
  */
 (function (root) {
@@ -64,14 +66,35 @@
     return '';
   }
 
+  // Arabic-Indic and Persian digits (٣٧٠, ۳۷۰), as typed on Kurdish and Arabic phones.
+  const EASTERN_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
+  const westernDigits = (s) => String(s == null ? '' : s).replace(EASTERN_DIGITS, (c) => String(c.charCodeAt(0) & 0xF));
+
   // OCR misreads we accept around a GC code: G→6 or S (a real J&T label read as
-  // "[SC-225"), C→( or €; dashes of any kind;
+  // "[SC-225"), C→( or €; up to two separators of any kind (GC--370, GC #370);
   // O/I/l/S/Z/B inside the number when the rest of it is digits.
   const DIGIT_FIX = { O: '0', D: '0', Q: '0', I: '1', L: '1', '|': '1', '!': '1', S: '5', Z: '2', B: '8', G: '6', T: '7' };
-  const GC_RE = /(^|[^A-Z0-9])([G6S][C(€])\s{0,2}[-–—_.:~=]?\s{0,2}([0-9OIlLSZBDQ|!]{1,6})(?![0-9])/gi;
+  const GC_RE = /(^|[^A-Z0-9])([G6S][C(€])\s{0,2}(?:[-–—_.:~=#/\\+*]\s{0,2}){0,2}([0-9OIlLSZBDQ|!]{1,6})(?![0-9])/gi;
+  // Customers type their own code into the shop's name field, and some write it
+  // loosely. These shapes are only offered after the clean ones, and only a code
+  // that exists (verify) is taken: HaiderGC370 · G.C-370 · CG-370 · GC-0370 ·
+  // GC 3 7 0 · GC NO. 370 · 370 GC. Real digits only, 3–4 of them, like every
+  // code in the directory (GC-101 … GC-6263).
+  const SEP = '(?:[-–—_.:~=#/\\\\+*]\\s{0,2}){0,2}';
+  const LOOSE_RE = [
+    new RegExp('[A-Z]GC\\s{0,2}' + SEP + '(\\d{3,4})(?!\\d)', 'gi'),                              // glued to the name
+    new RegExp('(?:^|[^A-Z0-9])G\\s{0,2}[-–—_.:~=#/\\\\+* ]\\s{0,2}C\\s{0,2}' + SEP + '(\\d{3,4})(?!\\d)', 'gi'), // G.C-370
+    new RegExp('(?:^|[^A-Z0-9])CG\\s{0,2}' + SEP + '(\\d{3,4})(?!\\d)', 'gi'),                    // letters swapped
+    new RegExp('(?:^|[^A-Z0-9])[G6S][C(€]\\s{0,2}' + SEP + '0+(\\d{3,4})(?!\\d)', 'gi'),          // leading zeros
+    // Digits spaced out (GC 3 7 0, GC-37 0); a whole code followed by other
+    // numbers (GC-370 1/1) is not one of these.
+    new RegExp('(?:^|[^A-Z0-9])GC\\s{0,2}' + SEP + '(\\d{1,2}[ .]\\d(?:[ .]?\\d){0,2})(?!\\d)', 'gi'),
+    new RegExp('(?:^|[^A-Z0-9])GC\\s{0,2}N[O0]\\.?\\s{0,2}' + SEP + '(\\d{3,4})(?!\\d)', 'gi'),    // GC NO. 370
+    new RegExp('(?:^|[^A-Z0-9])(\\d{3,4})\\s{0,2}' + SEP + 'GC(?![A-Z])', 'gi'),                  // number first
+  ];
   function parseLabel(text) {
-    const src = String(text || '').normalize('NFKC');
-    const seen = new Set(), gc = [];
+    const src = westernDigits(String(text || '').normalize('NFKC'));
+    const seen = new Set(), gc = [], loose = [];
     let m;
     GC_RE.lastIndex = 0;
     while ((m = GC_RE.exec(src))) {
@@ -84,7 +107,16 @@
       const code = 'GC-' + digits;
       if (!seen.has(code)) { seen.add(code); gc.push(code); }
     }
-    return { gc, carrier: carrierOf('', src) };
+    for (const re of LOOSE_RE) {
+      re.lastIndex = 0;
+      while ((m = re.exec(src))) {
+        const digits = m[1].replace(/\D/g, '');
+        if (!/^[1-9]\d{2,3}$/.test(digits)) continue;
+        const code = 'GC-' + digits;
+        if (!seen.has(code)) { seen.add(code); loose.push(code); }
+      }
+    }
+    return { gc, loose, carrier: carrierOf('', src) };
   }
 
   // Our own carton sticker: GC-244-7F3A09C2-C001 (or GCN-… for a customer
@@ -106,17 +138,21 @@
     /\bJJ?D\s?\d{10,20}\b/,                    // DHL eCommerce
     /\bSMSA?\s?\d{8,14}\b/,                    // SMSA
   ];
+  // The shop's order number in J&T's second barcode ("Client Order No.", M26112400117357).
+  const ORDER_NO = /^M\d{12,16}$/;
+  const isShopOrder = (v) => ORDER_NO.test(cleanTracking(v));
   const fixDigits = (s) => s.replace(/[^0-9]/g, (c) => DIGIT_FIX[c] || '');
   function trackingFromText(text) {
     const up = String(text || '').normalize('NFKC').toUpperCase();
     // J&T (JTE300544596345): OCR often splits the digits once ("JTE30054459 6345").
     // The second part is joined only while the whole stays a J&T length, so a
     // weight or price printed next to it is never swallowed.
-    const jt = /\b(JT[A-Z]?) ?([0-9OISZB]{3,13})(?: ([0-9OISZB]{1,10}))?(?![0-9A-Z.,])/.exec(up);
+    // OCR also reads the J as | or ] ("|TE300544829104" on a real label).
+    const jt = /(?:^|[^0-9A-Z])[J|\]]T([A-Z]?) ?([0-9OISZB]{3,13})(?: ([0-9OISZB]{1,10}))?(?![0-9A-Z.,])/.exec(up);
     if (jt) {
       let digits = fixDigits(jt[2]);
       if (jt[3] && digits.length + jt[3].length <= 13) digits += fixDigits(jt[3]);
-      if (digits.length >= 10 && digits.length <= 13) return jt[1] + digits;
+      if (digits.length >= 10 && digits.length <= 13) return 'JT' + jt[1] + digits;
     }
     for (const re of PRINTED_TRACKING) {
       const m = re.exec(up);
@@ -127,7 +163,7 @@
     return '';
   }
 
-  const api = { parseLabel, cleanTracking, carrierOf, parseSticker, trackingFromText };
+  const api = { parseLabel, cleanTracking, carrierOf, parseSticker, trackingFromText, isShopOrder };
 
   // Node (unit tests) stops here: everything below needs a browser.
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -204,17 +240,29 @@
       } finally { URL.revokeObjectURL(url); }
     }
   }
-  // Draws (part of) the photo, scaled and optionally turned 90°, in grey.
+  // A crop of the turned label ([x, y, w, h] as fractions) mapped back onto the photo.
+  function cropOnPhoto([x, y, w, h], turn) {
+    if (turn === 1) return [y, 1 - x - w, h, w];
+    if (turn === 2) return [1 - x - w, 1 - y - h, w, h];
+    if (turn === 3) return [1 - y - h, x, h, w];
+    return [x, y, w, h];
+  }
+  // Draws (part of) the photo, scaled, turned clockwise by `rotate` quarter
+  // turns and in grey. The crop is taken from the turned label, so "the top
+  // 45%" stays the recipient block however the parcel lay.
   function canvasOf(bmp, { crop = [0, 0, 1, 1], maxSide = MAX_SIDE, rotate = 0, gray = true } = {}) {
-    const W = bmp.width, H = bmp.height;
-    const sx = crop[0] * W, sy = crop[1] * H, sw = crop[2] * W, sh = crop[3] * H;
+    const W = bmp.width, H = bmp.height, turn = ((rotate | 0) % 4 + 4) % 4;
+    const [cx, cy, cw, ch] = cropOnPhoto(crop, turn);
+    const sx = cx * W, sy = cy * H, sw = cw * W, sh = ch * H;
     const scale = Math.min(1, maxSide / Math.max(sw, sh));
     const w = Math.max(1, Math.round(sw * scale)), h = Math.max(1, Math.round(sh * scale));
     const c = doc.createElement('canvas');
-    c.width = rotate ? h : w; c.height = rotate ? w : h;
+    c.width = turn % 2 ? h : w; c.height = turn % 2 ? w : h;
     const g = c.getContext('2d', { willReadFrequently: true });
     g.imageSmoothingQuality = 'high';
-    if (rotate) { g.translate(h, 0); g.rotate(Math.PI / 2); }
+    if (turn === 1) { g.translate(h, 0); g.rotate(Math.PI / 2); }
+    else if (turn === 2) { g.translate(w, h); g.rotate(Math.PI); }
+    else if (turn === 3) { g.translate(0, w); g.rotate(-Math.PI / 2); }
     g.drawImage(bmp, sx, sy, sw, sh, 0, 0, w, h);
     if (gray) {
       const im = g.getImageData(0, 0, c.width, c.height), d = im.data;
@@ -249,57 +297,91 @@
       { maxSide: 900, crop: [0, 0, 1, 0.6] }, { maxSide: MAX_SIDE, crop: [0, 0.3, 1, 0.45] }, { maxSide: MAX_SIDE },
       { maxSide: 900, rotate: 1 }, { maxSide: 1400, rotate: 1 },
     ];
+    let orderNo = null;
     for (const t of tries) {
       try {
         const r = reader.decodeFromCanvas(canvasOf(bmp, { ...t, gray: false }));
         const text = cleanTracking(r && (r.getText ? r.getText() : r.text));
-        if (text) return { tracking: text, rotate: t.rotate || 0 };
+        if (!text) continue;
+        // J&T labels carry a second barcode, the shop's order number: keep
+        // looking for the parcel number and fall back to the order number last.
+        if (ORDER_NO.test(text)) { if (!orderNo) orderNo = { tracking: text, rotate: t.rotate || 0, orderNo: true }; continue; }
+        return { tracking: text, rotate: t.rotate || 0 };
       } catch { /* not found at this size or angle: try the next */ }
     }
-    return { tracking: '', rotate: 0 };
+    return orderNo || { tracking: '', rotate: 0 };
   }
 
   // ---------- GC code ----------
-  // The GC code sits in the recipient block, usually in the upper half of the
-  // label. Each pass stops the search as soon as a code is confirmed.
+  // The GC code sits in the recipient block, in the upper half of the label.
+  // Each pass stops the search as soon as a code is confirmed. Measured on real
+  // J&T labels, the recipient block read as sparse text (psm 11) found the code
+  // on every label and is the fastest pass, so it comes first.
   const OCR_PASSES = [
-    { crop: [0, 0, 1, 0.45], psm: '6' },
+    { crop: [0, 0, 1, 0.45], psm: '11' },
     { crop: [0, 0, 1, 1], psm: '11', maxSide: 1600 },
-    { crop: [0, 0.35, 1, 0.65], psm: '6' },
+    { crop: [0, 0, 1, 0.45], psm: '6' },
   ];
+  const TURN_PASS = { crop: [0, 0, 1, 1], psm: '11', maxSide: 1600 };
   const latin = (s) => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toUpperCase();
   function nameScore(customer, text) {
     const words = latin(customer && customer.name).split(/[^A-Z]+/).filter((w) => w.length >= 3);
     const up = latin(text);
     return words.filter((w) => up.includes(w)).length;
   }
-  async function readGc(bmp, rotate, verify, report) {
+  async function readGc(bmp, rotate, verify, report, barcodeFound) {
     const worker = await getWorker();
-    const checked = new Map(), candidates = [];
+    const checked = new Map(), strict = [], loose = [];
     let allText = '';
+    async function pass(p, turn, stage, step, of) {
+      report(stage, step, of);
+      await worker.setParameters({ tessedit_pageseg_mode: p.psm });
+      let data;
+      try { ({ data } = await deadline(worker.recognize(canvasOf(bmp, { crop: p.crop, maxSide: p.maxSide || MAX_SIDE, rotate: turn })), RECOGNIZE_MS, 'ocr_timeout')); }
+      catch (err) { dropWorker(); throw err; }
+      allText += '\n' + (data && data.text || '');
+      const found = parseLabel(data && data.text);
+      for (const code of found.gc) if (!strict.includes(code)) strict.push(code);
+      for (const code of found.loose) if (!strict.includes(code) && !loose.includes(code)) loose.push(code);
+      if (!verify) return;
+      // Every new code is checked in one round, the clean and the loose ones together.
+      const fresh = [...found.gc, ...found.loose].filter((code) => !checked.has(code));
+      const results = await Promise.all(fresh.map((code) => Promise.resolve(verify(code)).catch(() => null)));
+      fresh.forEach((code, k) => checked.set(code, results[k] || null));
+    }
+    function best(codes, method) {
+      const hits = codes.filter((code) => checked.get(code));
+      if (!hits.length) return null;
+      hits.sort((a, b) => nameScore(checked.get(b), allText) - nameScore(checked.get(a), allText));
+      const customer = checked.get(hits[0]);
+      return { gc: hits[0], gcVerified: true, customer, gcMethod: method, nameMatch: nameScore(customer, allText) > 0, text: allText };
+    }
+    // A clean code that exists wins. A loosely written one counts at once only
+    // when the customer's name is on the label too; without the name it is
+    // taken at the end, and only when no clean code was read at all.
+    function decide(final) {
+      const clean = best(strict, 'ocr');
+      if (clean) return clean;
+      const l = best(loose, 'ocr-loose');
+      return l && (l.nameMatch || (final && !strict.length)) ? l : null;
+    }
     try {
       for (let i = 0; i < OCR_PASSES.length; i++) {
-        const p = OCR_PASSES[i];
-        report('ocr', i + 1, OCR_PASSES.length);
-        await worker.setParameters({ tessedit_pageseg_mode: p.psm });
-        let data;
-        try { ({ data } = await deadline(worker.recognize(canvasOf(bmp, { crop: p.crop, maxSide: p.maxSide || MAX_SIDE, rotate })), RECOGNIZE_MS, 'ocr_timeout')); }
-        catch (err) { dropWorker(); throw err; }
-        allText += '\n' + (data && data.text || '');
-        const found = parseLabel(data && data.text).gc;
-        for (const code of found) if (!candidates.includes(code)) candidates.push(code);
-        if (!verify) { if (candidates.length) break; continue; }
-        const fresh = found.filter((code) => !checked.has(code));
-        const results = await Promise.all(fresh.map((code) => Promise.resolve(verify(code)).catch(() => null)));
-        fresh.forEach((code, k) => checked.set(code, results[k] || null));
-        const hits = candidates.filter((code) => checked.get(code));
-        if (hits.length) {
-          hits.sort((a, b) => nameScore(checked.get(b), allText) - nameScore(checked.get(a), allText));
-          return { gc: hits[0], gcVerified: true, customer: checked.get(hits[0]), text: allText };
-        }
+        await pass(OCR_PASSES[i], rotate, 'ocr', i + 1, OCR_PASSES.length);
+        if (!verify) { if (strict.length) break; continue; }
+        const hit = decide(false);
+        if (hit) return hit;
       }
+      // Nothing that looks like a code: the parcel may lie upside down. The
+      // barcode already told which axis the label lies on.
+      if (barcodeFound && !strict.length && !loose.length) {
+        await pass(TURN_PASS, (rotate + 2) % 4, 'turn', 1, 1);
+      }
+      const hit = verify ? decide(true) : null;
+      if (hit) return hit;
     } finally { releaseWorkerLater(); }
-    return { gc: candidates[0] || '', gcVerified: false, customer: null, text: allText };
+    const guess = strict[0] || (!verify && loose[0]) || '';
+    return { gc: guess, gcVerified: false, customer: null, gcMethod: !guess ? '' : strict[0] ? 'ocr' : 'ocr-loose', nameMatch: false, text: allText };
   }
 
   // The parcel number printed under a barcode that could not be decoded; it
@@ -341,25 +423,28 @@
       if (codeOnly && barcode.tracking) {
         return { tracking: barcode.tracking, trackingMethod: 'barcode', carrier: carrierOf(barcode.tracking, ''), gc: '', gcMethod: '', gcVerified: false, customer: null, photo: file, text: '' };
       }
-      let gc = { gc: '', gcVerified: false, customer: null, text: '' };
-      try { gc = await readGc(bmp, barcode.rotate, verify, report); } catch { /* OCR unavailable on this device: staff type the code */ }
-      let tracking = barcode.tracking, trackingMethod = tracking ? 'barcode' : '', text = gc.text;
+      let gc = { gc: '', gcVerified: false, customer: null, gcMethod: '', nameMatch: false, text: '' };
+      try { gc = await readGc(bmp, barcode.rotate, verify, report, Boolean(barcode.tracking)); } catch { /* OCR unavailable on this device: staff type the code */ }
+      let tracking = barcode.orderNo ? '' : barcode.tracking, trackingMethod = tracking ? 'barcode' : '', text = gc.text;
       if (!tracking) {
-        // The barcode could not be read: take the number printed under it.
+        // The parcel barcode could not be read: take the number printed under it.
         tracking = trackingFromText(text);
         if (!tracking) {
           try { const t = await readPrintedTracking(bmp, barcode.rotate, report); tracking = t.tracking; text += t.text; }
           catch { /* OCR unavailable: staff type the number */ }
         }
         if (tracking) trackingMethod = 'ocr';
+        // Only the shop's order number was readable: better than nothing.
+        else if (barcode.orderNo) { tracking = barcode.tracking; trackingMethod = 'barcode'; }
       }
       return {
         tracking,
         trackingMethod,
         carrier: carrierOf(tracking, text),
         gc: gc.gc,
-        gcMethod: gc.gc ? 'ocr' : '',
+        gcMethod: gc.gcMethod || '',     // 'ocr', or 'ocr-loose' when the customer wrote the code loosely
         gcVerified: gc.gcVerified,
+        nameMatch: Boolean(gc.nameMatch), // the customer's name is on the label too
         customer: gc.customer,
         photo: file,
         text,                          // what OCR saw; for support when a code is missed
@@ -373,6 +458,7 @@
     barcode: 'بارکۆد دەخوێنرێتەوە…',
     ocr: 'کۆدی GC لەسەر لیبڵ دەخوێنرێتەوە…',
     tracking: 'ژمارەی پارسێل لە ژێر بارکۆدەکە دەخوێنرێتەوە…',
+    turn: 'لیبڵەکە سەرەوژێرە؛ دەسوڕێنرێت و دووبارە دەخوێنرێتەوە…',
   };
   function overlay(file) {
     const el = doc.createElement('div');
@@ -388,7 +474,7 @@
       el,
       set(stage, step, of) {
         msg.textContent = (STAGE_TEXT[stage] || '') + (stage === 'ocr' && of > 1 ? ' (' + step + '/' + of + ')' : '');
-        const pct = stage === 'open' ? 8 : stage === 'barcode' ? 22 : stage === 'tracking' ? 92 : 30 + Math.round(60 * (step - 1) / Math.max(1, of));
+        const pct = stage === 'open' ? 8 : stage === 'barcode' ? 22 : stage === 'tracking' || stage === 'turn' ? 92 : 30 + Math.round(60 * (step - 1) / Math.max(1, of));
         bar.style.width = pct + '%';
       },
       close() { URL.revokeObjectURL(url); el.remove(); },

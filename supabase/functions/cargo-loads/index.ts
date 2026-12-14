@@ -107,9 +107,15 @@ const text = (v: unknown) => String(v ?? '').trim()
 const round2 = (n: number) => Math.round(n * 100) / 100
 const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k)
 
+// Arabic-Indic and Persian digits (٣٧٠, ۳۷۰), as typed on Kurdish and Arabic keyboards.
+const EASTERN_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g
 function cleanGc(v: unknown) {
-  const s = text(v).normalize('NFKC').toUpperCase().replace(/[–—−]/g, '-').replace(/\s+/g, '')
+  const s = text(v).normalize('NFKC').replace(EASTERN_DIGITS, (c) => String(c.charCodeAt(0) & 0xF))
+    .toUpperCase().replace(/[–—−]/g, '-').replace(/\s+/g, '')
   if (!s) return null
+  // The same code written loosely: GC370, GC_370, G.C-370, CG-370, GC-0370, 0370, ٣٧٠ → GC-370.
+  const loose = /^(?:G[^A-Z0-9]{0,2}C|CG)?[^A-Z0-9]{0,3}0*([1-9]\d{0,7})$/.exec(s)
+  if (loose) return 'GC-' + loose[1]
   const withPrefix = /^GC-/.test(s) ? s : /^GC\d/.test(s) ? 'GC-' + s.slice(2) : /^\d{1,8}$/.test(s) ? 'GC-' + s : s
   return /^GC-[A-Z0-9-]{2,30}$/.test(withPrefix) ? withPrefix : null
 }
@@ -133,12 +139,30 @@ function decimal(v: unknown, label: string, max: number, places = 2) {
   return Math.round(n * f) / f
 }
 const cbmValue = (v: unknown, label = 'CBM') => decimal(v, label, 100000, 3)
-// Carrier barcodes: letters and digits, read from a scanner, the camera or typed.
+// Invisible direction marks come along when a number is copied from a chat app.
+const invisibleMark = (ch: string) => {
+  const c = ch.codePointAt(0) ?? 0
+  return (c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x2069) || c === 0xFEFF
+}
+// Carrier barcodes: letters and digits, read from a scanner, the camera or typed
+// (Kurdish keyboards type ٣٧٠ for 370).
+export function trackingText(v: unknown) {
+  return Array.from(text(v).slice(0, 200).normalize('NFKC'), (ch) => invisibleMark(ch) ? '' : ch).join('')
+    .replace(EASTERN_DIGITS, (c) => String(c.charCodeAt(0) & 0xF)).toUpperCase().replace(/\s+/g, '').slice(0, 80)
+}
 export function cleanTracking(v: unknown) {
-  const s = text(v).normalize('NFKC').toUpperCase().replace(/\s+/g, '')
+  const s = trackingText(v)
   if (!s) return null
   if (!TRACKING.test(s)) throw bad('Tracking number must be 4 to 60 letters or digits')
   return s
+}
+// A short free-text note on one line: control characters and direction overrides become spaces.
+function oneLine(v: unknown, max: number) {
+  const s = Array.from(String(v ?? '').slice(0, max * 2), (ch) => {
+    const c = ch.codePointAt(0) ?? 0
+    return c < 32 || c === 127 || invisibleMark(ch) ? ' ' : ch
+  }).join('').replace(/\s+/g, ' ').trim()
+  return s.slice(0, max) || null
 }
 export function route(originRaw: unknown, modeRaw: unknown) {
   const origin = text(originRaw).toLowerCase() || 'dubai'
@@ -220,6 +244,10 @@ function failure(req: Request, e: unknown) {
   if (/cargo_payment_too_small/.test(m)) return json(req, { error: 'Enter the amount', code: 'amount_required' }, 400)
   if (/cargo_payment_not_found/.test(m)) return json(req, { error: 'Payment not found' }, 404)
   if (/cargo_payment_already_voided/.test(m)) return json(req, { error: 'This payment was already voided.', code: 'already_voided' }, 409)
+  if (/cargo_prealert_limit/.test(m)) return json(req, { error: 'This customer already has 300 numbers waiting.', code: 'prealert_limit' }, 409)
+  if (/cargo_prealert_count/.test(m)) return json(req, { error: 'Enter 1 to 50 tracking numbers at a time.', code: 'prealert_count' }, 400)
+  if (/cargo_prealert_origin/.test(m)) return json(req, { error: 'Origin must be dubai, china or usa', code: 'prealert_origin' }, 400)
+  if (/cargo_prealert_customer/.test(m)) return json(req, { error: 'This customer is not active.', code: 'prealert_customer' }, 409)
   if (/cargo_(load|item)_not_found/.test(m)) return json(req, { error: 'Not found' }, 404)
   if (code === '23505') return json(req, { error: 'Already exists', code: 'duplicate' }, 409)
   if (code === '23514' || code === '22P02' || code === '22003') return json(req, { error: 'A value is out of range', code: 'invalid_value' }, 400)
@@ -397,12 +425,18 @@ async function rateCard(admin: any, origin: string, mode: string) {
   if (error) throw error
   return data ?? []
 }
+const CUSTOMER_COLUMNS = 'id,gc_code,normalized_gc_code,code,name,whatsapp_phone,phone,whatsapp_group_name,auth_user_id,is_active'
 async function findCustomer(admin: any, gc: string) {
   const { data, error } = await admin.from('customer_directory')
-    .select('id,gc_code,normalized_gc_code,code,name,whatsapp_phone,phone,whatsapp_group_name,auth_user_id,is_active')
+    .select(CUSTOMER_COLUMNS)
     .or(`gc_code.eq.${gc},normalized_gc_code.eq.${gc},code.eq.${gc}`).limit(1)
   if (error) throw error
   return (data ?? [])[0] ?? null
+}
+async function customerById(admin: any, id: string) {
+  const { data, error } = await admin.from('customer_directory').select(CUSTOMER_COLUMNS).eq('id', id).maybeSingle()
+  if (error) throw error
+  return data ?? null
 }
 async function signPaths(admin: any, paths: string[]) {
   if (!paths.length) return new Map<string, string>()
@@ -592,7 +626,125 @@ async function parcelLookup(admin: any, can: Caps, url: URL) {
   if (!can.origins.length && !can.erbil && !can.rates) throw forbidden()
   const tracking = cleanTracking(url.searchParams.get('tracking'))
   if (!tracking) throw bad('Tracking number is required')
-  return { parcel: await findParcel(admin, tracking) }
+  const parcel = await findParcel(admin, tracking)
+  return { parcel, prealert: parcel ? null : await findPrealert(admin, tracking) }
+}
+
+// ---------- pre-alerts ----------
+// Courier numbers registered before the parcels arrive, by the customer in the
+// portal or by staff for them. Scanning a registered number names its owner,
+// even when the GC code on the label is missing or unreadable. Receiving the
+// parcel for that customer marks the number received (database trigger).
+async function findPrealert(admin: any, tracking: string) {
+  const { data, error } = await admin.from('cargo_prealerts')
+    .select('id,directory_customer_id,origin,description,expected_boxes,created_at,created_by_staff')
+    .eq('tracking_number', tracking).eq('status', 'waiting').limit(1)
+  if (error) throw error
+  const p = (data ?? [])[0]
+  if (!p) return null
+  const customer = await directoryCustomer(admin, p.directory_customer_id)
+  if (!customer) return null
+  return { id: p.id, tracking_number: tracking, origin: ROUTES[String(p.origin)] ? String(p.origin) : 'dubai',
+    description: p.description ?? null, expected_boxes: p.expected_boxes ?? null, created_at: p.created_at ?? null,
+    added_by: p.created_by_staff ? 'staff' : 'customer', customer }
+}
+const chunks = <T>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size))
+async function customersById(admin: any, ids: string[]) {
+  const m = new Map<string, any>()
+  for (const part of chunks([...new Set(ids.filter(Boolean).map(String))], 200)) {
+    const { data, error } = await admin.from('customer_directory').select('id,gc_code,name,auth_user_id').in('id', part)
+    if (error) throw error
+    for (const c of data ?? []) m.set(String(c.id), { id: c.id, gc_code: c.gc_code ?? null, name: c.name ?? null, has_account: Boolean(c.auth_user_id) })
+  }
+  return m
+}
+// Waiting numbers at the warehouses this staff member works for (managers: all).
+// A number that was received for someone else stays waiting and is flagged.
+async function prealertList(admin: any, can: Caps, url: URL) {
+  if (!can.manage) throw forbidden()
+  const mine = can.rates ? ALL_ORIGINS : can.origins
+  const want = text(url.searchParams.get('origin')).toLowerCase()
+  if (want && !ROUTES[want]) throw bad('Origin must be dubai, china or usa')
+  const scope = want ? mine.filter((o) => o === want) : mine
+  if (!scope.length) throw forbidden()
+  const { data, error } = await admin.from('cargo_prealerts')
+    .select('id,directory_customer_id,tracking_number,origin,description,expected_boxes,created_at,created_by_staff')
+    .eq('status', 'waiting').in('origin', scope).order('created_at', { ascending: false }).limit(500)
+  if (error) throw error
+  const rows: any[] = data ?? []
+  const customers = await customersById(admin, rows.map((r) => r.directory_customer_id))
+  const parcels = new Map<string, any>()
+  for (const part of chunks(rows.map((r) => String(r.tracking_number)), 200)) {
+    const r = await admin.from('cargo_parcels').select('tracking_number,load_id,gc_code,received_on').in('tracking_number', part)
+    if (r.error) throw r.error
+    for (const p of r.data ?? []) parcels.set(String(p.tracking_number), p)
+  }
+  const loads = await loadsById(admin, [...parcels.values()].map((p) => String(p.load_id)))
+  return {
+    origins: scope,
+    prealerts: rows.map((r) => {
+      const p = parcels.get(String(r.tracking_number))
+      return {
+        id: r.id, tracking_number: r.tracking_number, origin: String(r.origin), description: r.description ?? null,
+        expected_boxes: r.expected_boxes ?? null, created_at: r.created_at ?? null, added_by: r.created_by_staff ? 'staff' : 'customer',
+        customer: customers.get(String(r.directory_customer_id)) ?? null,
+        received_for_other: p ? { gc_code: p.gc_code ?? null, load_code: loads.get(String(p.load_id))?.load_code ?? null, received_on: p.received_on ?? null } : null,
+      }
+    }),
+  }
+}
+// Who holds numbers that came back "taken": staff may see it, customers never do.
+async function prealertHolders(admin: any, trackings: string[]) {
+  const holders = new Map<string, string>()
+  if (!trackings.length) return new Map<string, any>()
+  const [open, parcels] = await Promise.all([
+    admin.from('cargo_prealerts').select('tracking_number,directory_customer_id').in('tracking_number', trackings).neq('status', 'cancelled'),
+    admin.from('cargo_parcels').select('tracking_number,directory_customer_id').in('tracking_number', trackings),
+  ])
+  if (open.error) throw open.error
+  if (parcels.error) throw parcels.error
+  for (const r of [...(parcels.data ?? []), ...(open.data ?? [])]) if (r.directory_customer_id) holders.set(String(r.tracking_number), String(r.directory_customer_id))
+  const customers = await customersById(admin, [...holders.values()])
+  return new Map([...holders].map(([t, id]) => [t, customers.get(id) ?? null]))
+}
+async function staffPrealertAdd(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.manage) throw forbidden()
+  const gc = cleanGc(body.gc_code)
+  if (!gc) throw bad('GC customer code is required')
+  const customer = await findCustomer(admin, gc)
+  if (!customer) throw new Fail(404, `Customer ${gc} was not found`)
+  if (customer.is_active === false) throw new Fail(409, 'This customer is not active.', { code: 'prealert_customer' })
+  const origin = text(body.origin).toLowerCase() || 'dubai'
+  if (!ROUTES[origin]) throw bad('Origin must be dubai, china or usa')
+  const raw: unknown[] = Array.isArray(body.tracking_numbers) ? body.tracking_numbers.slice(0, 500)
+    : String(body.tracking_numbers ?? '').slice(0, 40000).split(/[\r\n,;،]+/)
+  const numbers = [...new Set(raw.map(trackingText).filter(Boolean))]
+  if (!numbers.length || numbers.length > 50) throw new Fail(400, 'Enter 1 to 50 tracking numbers at a time.', { code: 'prealert_count' })
+  const boxes = wholeNumber(body.expected_boxes, 'Expected cartons', 9999, null)
+  if (boxes === 0) throw bad('Expected cartons must be a whole number from 1 to 9999')
+  const { data, error } = await admin.rpc('cargo_prealert_add', {
+    p_customer_id: customer.id, p_origin: origin, p_trackings: numbers, p_description: oneLine(body.description, 200),
+    p_expected_boxes: boxes, p_user_id: null, p_staff_id: staff.id,
+  })
+  if (error) throw error
+  const rows: any[] = Array.isArray(data) ? data : []
+  const holders = await prealertHolders(admin, rows.filter((r) => r.result === 'taken').map((r) => String(r.tracking_number)))
+  const results = rows.map((r) => ({ tracking_number: String(r.tracking_number), result: String(r.result), id: r.prealert_id ?? null,
+    ...(r.result === 'taken' ? { holder: holders.get(String(r.tracking_number)) ?? null } : {}) }))
+  const summary: Record<string, number> = { added: 0, exists: 0, received: 0, taken: 0, invalid: 0 }
+  for (const r of results) if (r.result in summary) summary[r.result] += 1
+  await audit(admin, staff, 'prealert_added', customer.id, { gc_code: customer.gc_code || gc, origin, numbers: numbers.length, ...summary })
+  return { results, summary, customer: { id: customer.id, gc_code: customer.gc_code || gc, name: customer.name, has_account: Boolean(customer.auth_user_id) } }
+}
+async function staffPrealertCancel(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.manage) throw forbidden()
+  const id = uuid(body.id, 'Pre-alert')
+  const { data, error } = await admin.from('cargo_prealerts').update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
+    .eq('id', id).eq('status', 'waiting').select('id,tracking_number,directory_customer_id').maybeSingle()
+  if (error) throw error
+  if (!data) throw new Fail(409, 'Only a waiting number can be cancelled.', { code: 'prealert_not_waiting' })
+  await audit(admin, staff, 'prealert_cancelled', id, { tracking: data.tracking_number, customer: data.directory_customer_id })
+  return { cancelled: data.id }
 }
 
 // ---------- carton stickers ----------
@@ -753,9 +905,11 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const wantStickers = YES.has(text(form.get('stickers')).toLowerCase())
   const stickerCount = boxes > 0 ? boxes : 1
   if (wantStickers && stickerCount > MAX_STICKERS) throw bad(`At most ${MAX_STICKERS} stickers can be printed at once`)
+  let prealert: Awaited<ReturnType<typeof findPrealert>> = null
   if (tracking) {
     const seen = await findParcel(admin, tracking)
     if (seen) throw new Fail(409, 'This parcel was already received.', { code: 'duplicate_parcel', parcel: seen })
+    prealert = await findPrealert(admin, tracking)
   }
   const rawGc = text(form.get('gc_code'))
   let customer: any = null
@@ -766,8 +920,12 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     customer = await findCustomer(admin, gc)
     if (!customer) throw new Fail(404, `Customer ${gc} was not found`)
     gc = customer.gc_code || gc
+  } else if (prealert && !text(form.get('customer_label'))) {
+    // No code on the label: the number was registered in advance, so its owner is known.
+    customer = await customerById(admin, String(prealert.customer.id))
+    gc = customer?.gc_code || null
   }
-  const label = customer ? text(customer.name) || gc! : text(form.get('customer_label'))
+  const label = customer ? text(customer.name) || gc || '' : text(form.get('customer_label'))
   if (!label) throw bad('GC customer code or customer name is required')
   if (label.length > 120) throw bad('Customer name must be at most 120 characters')
 
@@ -803,8 +961,13 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     try { stickerSetOut = await registerStickers(admin, staff, item, load, stickerCount, receivedOn) }
     catch (err) { stickersFailed = true; console.error('[cargo-loads] stickers not registered', String((err as any)?.message ?? err)) }
   }
-  await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, origin, mode, gc_code: gc, item_type: type, boxes, pieces, photos: up.paths.length, tracking, read_method: tracking ? readMethod : null, stickers: stickerSetOut ? stickerCount : 0 })
+  // The number was registered for another customer: the goods go where staff said, and the number stays waiting for review.
+  const prealertOut = prealert ? { id: prealert.id, matched: Boolean(customer && String(customer.id) === String(prealert.customer.id)),
+    owner: { gc_code: prealert.customer.gc_code, name: prealert.customer.name } } : null
+  await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, origin, mode, gc_code: gc, item_type: type, boxes, pieces, photos: up.paths.length, tracking, read_method: tracking ? readMethod : null, stickers: stickerSetOut ? stickerCount : 0,
+    ...(prealertOut ? { prealert: prealertOut.matched ? 'matched' : 'other_customer' } : {}) })
   return {
+    prealert: prealertOut,
     sticker_set: stickerSetOut, stickers_failed: stickersFailed,
     item: itemOut(item, can), load: loadOut(load, can),
     customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, whatsapp_group_name: customer.whatsapp_group_name || null, has_account: Boolean(customer.auth_user_id) } : null,
@@ -1448,6 +1611,7 @@ Deno.serve(async (req) => {
       if (view === 'account') return json(req, { ok: true, can, ...(await accountView(admin, can, url)) })
       if (view === 'debts') return json(req, { ok: true, can, ...(await debtsView(admin, can)) })
       if (view === 'dashboard') return json(req, { ok: true, can, ...(await dashboard(admin, can)) })
+      if (view === 'prealerts') return json(req, { ok: true, ...(await prealertList(admin, can, url)) })
       throw bad('Unknown view')
     }
     if (req.method !== 'POST') throw new Fail(405, 'Method not allowed')
@@ -1478,6 +1642,8 @@ Deno.serve(async (req) => {
     if (action === 'erbil_scan') return json(req, { ok: true, ...(await erbilScan(admin, staff, can, data)) })
     if (action === 'record_payment') return json(req, { ok: true, ...(await recordPayment(admin, staff, can, data)) })
     if (action === 'void_payment') return json(req, { ok: true, ...(await voidPayment(admin, staff, can, data)) })
+    if (action === 'prealert_add') return json(req, { ok: true, ...(await staffPrealertAdd(admin, staff, can, data)) })
+    if (action === 'prealert_cancel') return json(req, { ok: true, ...(await staffPrealertCancel(admin, staff, can, data)) })
     throw bad('Unknown action')
   } catch (e) {
     return failure(req, e)

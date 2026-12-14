@@ -25,7 +25,7 @@
     return `<article class="gc-intel-kpi ${tone}"><div class="gc-intel-kpi-top"><span>${esc(label)}</span><i>${icon}</i></div><strong>${esc(value)}</strong><small>${esc(detail)}</small></article>`;
   }
 
-  function render(data) {
+  function paint(data) {
     const view = document.getElementById('view'); if (!view) return;
     const s = data.summary || {};
     const routes = Array.isArray(data.routes) ? data.routes.slice(0, 6) : [];
@@ -43,11 +43,18 @@
     $('#gcIntelOpenExcel')?.addEventListener('click', () => window.gcStaffLoadTab?.('excel-review'));
   }
 
+  // One request per open of the tab. A newer open, or a switch to another tab,
+  // makes an older reply stale, so it never paints over what is on screen.
+  let latest = 0;
+  const activeTab = () => document.querySelector('.nav-btn.active[data-tab]')?.dataset.tab || 'analytics';
+  const stillOpen = (ticket) => ticket === latest && activeTab() === 'analytics';
+
   async function render(force = false) {
     const view = document.getElementById('view'); if (!view) return;
+    const ticket = ++latest;
     view.innerHTML = '<div class="empty">Traffic و عملیات analytics لە بارکردندایە…</div>';
-    try { render(await getData()); }
-    catch (error) { view.innerHTML = `<div class="empty"><strong style="color:var(--red)">Analytics service error</strong><div>${esc(error.message)}</div><button class="btn" id="gcIntelRetry">↻ دووبارە هەوڵدان</button><button class="btn" id="gcIntelExcelFallback">Excel Review</button></div>`; $('#gcIntelRetry')?.addEventListener('click', () => render(true)); $('#gcIntelExcelFallback')?.addEventListener('click', () => window.gcStaffLoadTab?.('excel-review')); }
+    try { const data = await getData(); if (stillOpen(ticket)) paint(data); }
+    catch (error) { if (!stillOpen(ticket)) return; view.innerHTML = `<div class="empty"><strong style="color:var(--red)">Analytics service error</strong><div>${esc(error.message)}</div><button class="btn" id="gcIntelRetry">↻ دووبارە هەوڵدان</button><button class="btn" id="gcIntelExcelFallback">Excel Review</button></div>`; $('#gcIntelRetry')?.addEventListener('click', () => render(true)); $('#gcIntelExcelFallback')?.addEventListener('click', () => window.gcStaffLoadTab?.('excel-review')); }
   }
   window.gcStaffTrafficRender = render;
 })();

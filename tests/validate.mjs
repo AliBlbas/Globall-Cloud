@@ -69,6 +69,7 @@ const required = [
   'supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql', 'supabase/migrations/20261212122959_cargo_customer_balances.sql',
   'supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql',
   'supabase/migrations/20261212164622_enable_dubai_sea_cargo_route.sql',
+  'supabase/migrations/20261213160225_cargo_parcel_prealerts.sql',
   'supabase/functions/cargo-loads/index.ts', 'supabase/migrations/20261211053633_cargo_loads_v1.sql',
   'supabase/functions/super-admin-control/index.ts', 'supabase/functions/super-admin-control/deno.json',
   'supabase/functions/customer-requests/index.ts', 'supabase/functions/customer-requests/deno.json',
@@ -255,6 +256,22 @@ const surfaceChecks = [
       && ['cargo_erbil_scan_v1', 'cargo_deliver_v1', 'cargo_record_payment_v1', 'cargo_void_payment_v1'].every((f) => new RegExp('revoke all on function public\\.' + f + '[\\s\\S]*?from (public, )?anon, authenticated', 'i').test(mig))
       && /security_invoker/i.test(view) && /revoke all on (table )?public\.cargo_customer_balances from (public, )?anon, authenticated/i.test(view)
   })()],
+  ['pre-alerts: customers and staff register tracking numbers; the origin scan finds the owner; the table is server-only', (() => {
+    const mig = read('supabase/migrations/20261213160225_cargo_parcel_prealerts.sql'), self = read('supabase/functions/customer-self/index.ts'), fn = read('supabase/functions/cargo-loads/index.ts')
+    const add = self.slice(self.indexOf("action === 'prealert_add'"), self.indexOf("action === 'prealert_cancel'"))
+    const cancel = self.slice(self.indexOf("action === 'prealert_cancel'"), self.indexOf("action === 'prealert_cancel'") + 900)
+    return /create table if not exists public\.cargo_prealerts/i.test(mig) && /alter table public\.cargo_prealerts enable row level security/i.test(mig)
+      && /revoke all on (table )?public\.cargo_prealerts from (public, )?anon, authenticated/i.test(mig)
+      && /revoke all on function public\.cargo_prealert_add[\s\S]*?from (public, )?anon, authenticated/i.test(mig) && /create unique index[\s\S]*?cargo_prealerts[\s\S]*?where status <> 'cancelled'/i.test(mig)
+      && add.includes('p_user_id: user.id, p_staff_id: null') && add.includes("['added', 'exists', 'received'].includes(result)") && !/holder/.test(add)
+      && cancel.includes(".eq('directory_customer_id', customer.id).eq('status', 'waiting')")
+      && /added_by: row\.created_by_staff \? 'staff' : 'customer',/.test(self) && (self.match(/created_by_staff/g) || []).length === 2
+      && fn.includes('prealert = await findPrealert(admin, tracking)') && fn.includes('p_user_id: null, p_staff_id: staff.id,')
+      && ['staffPrealertAdd', 'staffPrealertCancel', 'prealertList'].every((f) => new RegExp('async function ' + f + '\\([^)]*\\)[^{]*\\{\\s*if \\(!can\\.manage\\) throw forbidden\\(\\)').test(fn))
+      && cargoLoadsModule.includes('function prealertsModal(') && cargoLoadsModule.includes('window.confirm(') && cargoLoadsStyles.includes('.gl-pre')
+      && index.includes('id="prealertCard"') && index.includes('id="prealertForm"') && portal.includes("customerApi('prealert_add'") && portal.includes("customerApi('prealert_cancel'")
+      && portal.includes('<strong class="mono">${ltrText(row.tracking_number)}</strong>') && !/innerHTML\s*=\s*[^;]*row\.description(?![^;]*esc)/.test(portal)
+  })()],
   ['customers see their cartons, delivery proof and cargo account, never the driver', (() => {
     const self = read('supabase/functions/customer-self/index.ts')
     return index.includes('id="cargoAccount"') && portal.includes('const renderCargoAccount = ') && portal.includes('cargo-cartons')
@@ -273,7 +290,7 @@ const surfaceChecks = [
   ['Staff floating UI runtimes are absent until a verified staff shell is rendered', [
     '/gc-staff-navigation-groups-20261019.js?v=3',
     '/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-3',
-    '/gc-staff-traffic-intelligence.js?v=20261101-1',
+    '/gc-staff-traffic-intelligence.js?v=20261213-1',
     '/gc-staff-customer-bridge-20261019.js?v=3',
     '/gc-staff-land-manifest-20261018.js?v=6',
     '/staff-ai-workspace-20260915.js?v=20260915-1',
@@ -290,7 +307,7 @@ const surfaceChecks = [
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff warehouse view shows four locations and Erbil inbound routes', staff.includes('gc-staff-admin-warehouse-finance-20260929.css?v=2') && read('staff-os-v5-20261017.js').includes('data-wh-location="China"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Dubai"') && read('staff-os-v5-20261017.js').includes('data-wh-location="USA"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Erbil"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="china"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="usa"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="dubai"') && read('gc-staff-admin-warehouse-finance-20260929.css').includes('.gc-live-wh-location-grid')],
   ['Staff Finance includes branch cash balances and a protected ledger entry form', staff.includes('gc-staff-branch-cash-20261211.js?v=2') && branchCashModule.includes('finance-control') && branchCashModule.includes('ledger_cash_entries') && branchCashModule.includes('fx_rate_to_usd')],
-  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261213-regions-1" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261213-regions-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
+  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261213-audit-1" defer') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261213-audit-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=3" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
   ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('/vendor/supabase-2.120.0.js') === false && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
   ['old tracking URLs open the portal tracking tab with their query string', middleware.includes("'/track'") && middleware.includes("'/tracking'") && middleware.includes("destination.hash = 'track'") && middleware.includes('destination.search = url.search') && !/^\/track/m.test(routes)],
@@ -399,7 +416,7 @@ try { execFileSync(process.execPath, [join(ROOT, 'tests/staff-theme-observer.mjs
 catch { fail('tests/staff-theme-observer.mjs failed') }
 
 console.log('Production contract suites')
-for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs']) {
+for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }
   catch { fail(`${script} failed`) }
 }

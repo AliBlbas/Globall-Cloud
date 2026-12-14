@@ -64,7 +64,30 @@ export const customerPayload = () => ({
     { id: 'cl3', load_id: 'L53', load_code: '53', load_status: 'arrived', stage: 'delivered', gc_code: 'GC-1005', item_type: 'IHERB', boxes: 1, pieces: 6, dubai_weight_kg: null, weight_kg: 2.1, rate_usd_per_kg: 10, amount_usd: 21, amount_iqd: 35280, fx_iqd_per_usd: 1680, payment_status: 'paid', dubai_received_dates: ['2026-12-03'], shipped_at: '2026-12-05T06:00:00Z', erbil_arrived_at: '2026-12-09T08:00:00Z', delivered_at: '2026-12-10T12:00:00Z', dubai_photos: [SIGNED_PHOTO], erbil_photos: [SIGNED_PHOTO], dubai_photo_count: 1, erbil_photo_count: 1, created_at: day(-8) },
   ],
   warehouse_addresses: [{ id: 'w1', name: 'Yiwu Warehouse', country: 'China', address: 'Yiwu, Zhejiang', phone: '+86 000 0000' }],
+  // Tracking numbers registered before the parcels reached the warehouse, shaped like customer-self's prealerts.
+  prealerts: customerPrealerts(),
 });
+const customerPrealerts = () => [
+  { id: 'pc000000-0000-4000-8000-000000000001', tracking_number: 'SHEIN2026120077', origin: 'dubai', description: 'SHEIN · جلوبەرگ', expected_boxes: 2, status: 'waiting', received_at: null, load_code: null, load_status: null, item_id: null, added_by: 'customer', created_at: day(-1) },
+  { id: 'pc000000-0000-4000-8000-000000000002', tracking_number: 'AMZ5550001112', origin: 'dubai', description: null, expected_boxes: null, status: 'waiting', received_at: null, load_code: null, load_status: null, item_id: null, added_by: 'staff', created_at: day(-2) },
+  { id: 'pc000000-0000-4000-8000-000000000003', tracking_number: 'JTE300544429585', origin: 'dubai', description: 'iHerb', expected_boxes: 1, status: 'received', received_at: day(-3), load_code: '54', load_status: 'receiving', item_id: 'cl1', added_by: 'customer', created_at: day(-6) },
+];
+// customer-self POST actions the portal sends while a test runs.
+export function customerSelfPost(posted) {
+  if (posted.action === 'prealert_add') {
+    const numbers = (Array.isArray(posted.data?.tracking_numbers) ? posted.data.tracking_numbers : []).map((t) => String(t).toUpperCase());
+    const mine = new Set(customerPrealerts().map((p) => p.tracking_number));
+    const results = numbers.map((t) => t === 'JTE111222333' ? { tracking_number: t, result: 'taken' }
+      : mine.has(t) ? { tracking_number: t, result: 'exists', id: customerPrealerts().find((p) => p.tracking_number === t).id }
+      : /^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(t) && !/^GCN?-/.test(t) ? { tracking_number: t, result: 'added', id: `pn-${t}` } : { tracking_number: t, result: 'invalid' });
+    const summary = { added: 0, exists: 0, received: 0, taken: 0, invalid: 0 };
+    results.forEach((r) => { summary[r.result] += 1; });
+    const added = results.filter((r) => r.result === 'added').map((r) => ({ id: r.id, tracking_number: r.tracking_number, origin: posted.data?.origin || 'dubai', description: posted.data?.description || null, expected_boxes: posted.data?.expected_boxes ?? null, status: 'waiting', received_at: null, load_code: null, load_status: null, item_id: null, added_by: 'customer', created_at: new Date().toISOString() }));
+    return { ok: true, results, summary, prealerts: [...added, ...customerPrealerts()] };
+  }
+  if (posted.action === 'prealert_cancel') return { ok: true, id: posted.data?.id, prealerts: customerPrealerts().filter((p) => p.id !== posted.data?.id) };
+  return { ok: true };
+}
 
 // Loads (کارگۆ: land, air, sea) sample data for the Staff Console. Names and codes are invented.
 const CARGO_L1 = '7a1f0000-0000-4000-8000-000000000054', CARGO_L0 = '7a1f0000-0000-4000-8000-000000000053';
@@ -85,17 +108,36 @@ const cargoLoad = (id, code, status, extra = {}) => ({ id, load_code: code, stat
 // The portal only renders https photo links, like the signed URLs customer-self returns.
 const SIGNED_PHOTO = `${PROJECT_URL}/storage/v1/object/sign/warehouse-receipts/cargo/sample.svg?token=mock`;
 const PIXEL = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#c9b38f"/><rect x="40" y="70" width="220" height="160" fill="#a7845a" stroke="#6d5233" stroke-width="6"/><path d="M40 120h220" stroke="#6d5233" stroke-width="5"/><text x="150" y="190" font-size="28" text-anchor="middle" fill="#3b2b17" font-family="monospace">GC-1005</text></svg>');
+// Tracking numbers customers registered before their parcels arrived.
+const CARGO_PREALERTS = [
+  { id: 'pa000000-0000-4000-8000-000000000001', tracking_number: 'SHEIN2026120001', origin: 'dubai', description: 'SHEIN · جلوبەرگ', expected_boxes: 3, created_at: '2026-12-12T08:00:00Z', added_by: 'customer', customer: { id: 'c0000000-0000-4000-8000-000000000012', gc_code: 'GC-1012', name: 'ڕێبین عومەر', has_account: true }, received_for_other: null },
+  { id: 'pa000000-0000-4000-8000-000000000002', tracking_number: 'AMZ7781234500', origin: 'dubai', description: null, expected_boxes: null, created_at: '2026-12-11T08:00:00Z', added_by: 'staff', customer: { id: 'c0000000-0000-4000-8000-000000000015', gc_code: 'GC-1015', name: 'هێمن جەلال', has_account: false }, received_for_other: null },
+  { id: 'pa000000-0000-4000-8000-000000000003', tracking_number: 'JTE111222333', origin: 'dubai', description: 'iHerb', expected_boxes: 1, created_at: '2026-12-10T08:00:00Z', added_by: 'customer', customer: { id: 'c0000000-0000-4000-8000-000000000012', gc_code: 'GC-1012', name: 'ڕێبین عومەر', has_account: true }, received_for_other: { gc_code: 'GC-1005', load_code: '53', received_on: '2026-12-02' } },
+];
 export function cargoLoadsMock(url, request) {
   const view = url.searchParams.get('view');
   const items = cargoLines();
   if (request.method() === 'POST') {
     const type = request.headers()['content-type'] || '';
+    const posted = type.startsWith('application/json') ? (request.postDataJSON() || {}) : {};
+    if (posted.action === 'prealert_add') {
+      const numbers = String(posted.data?.tracking_numbers || '').split(/[\r\n,;]+/).map((t) => t.trim().toUpperCase()).filter(Boolean);
+      const results = numbers.map((t) => t === 'JTE111222333' ? { tracking_number: t, result: 'taken', id: null, holder: { gc_code: 'GC-1005', name: 'شیلان ئەحمەد' } }
+        : /^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(t) ? { tracking_number: t, result: 'added', id: 'new-' + t } : { tracking_number: t, result: 'invalid', id: null });
+      const summary = { added: 0, exists: 0, received: 0, taken: 0, invalid: 0 };
+      results.forEach((r) => { summary[r.result] += 1; });
+      return { ok: true, results, summary, customer: { id: 'c0000000-0000-4000-8000-000000000012', gc_code: 'GC-1012', name: 'ڕێبین عومەر', has_account: false } };
+    }
+    if (posted.action === 'prealert_cancel') return { ok: true, cancelled: posted.data?.id };
     if (type.startsWith('multipart/')) return { ok: true, item: { ...items[0], load_id: CARGO_L1, boxes: 2, pieces: 12 }, load: cargoLoad(CARGO_L1, '54', 'receiving'), customer: { id: items[0].directory_customer_id, gc_code: 'GC-1005', name: 'شیلان ئەحمەد', whatsapp_phone: '+9647500000000', whatsapp_group_name: 'GC-1005 شیلان', has_account: true }, notification: { linked: true, queued: true }, whatsapp_text: 'Globall Cloud | GC-1005 · شیلان ئەحمەد\n✅ کاڵاکانت لە دوبەی وەرگیران · بار \u206654\u2069\nجۆر: \u2066SHEIN\u2069\nکارتۆن: 2 · دانە: 12\n2 وێنە' };
     return { ok: true, load: cargoLoad(CARGO_L1, '54', 'receiving'), item: items[0], updated: 0, delivered: 0 };
   }
+  if (view === 'prealerts') return { ok: true, origins: [url.searchParams.get('origin') || 'dubai'], prealerts: CARGO_PREALERTS };
   if (view === 'parcel') {
     const t = String(url.searchParams.get('tracking') || '').toUpperCase();
-    return { ok: true, parcel: t === 'JTE111222333' ? { tracking_number: t, carrier: 'J&T', load_id: CARGO_L0, load_code: '53', origin: 'dubai', mode: 'land', item_id: items[0].id, gc_code: 'GC-1005', customer_label: 'شیلان ئەحمەد', item_type: 'SHEIN', received_on: '2026-12-02' } : null };
+    const pre = CARGO_PREALERTS.find((p) => p.tracking_number === t && !p.received_for_other);
+    if (pre) return { ok: true, parcel: null, prealert: { id: pre.id, tracking_number: t, origin: pre.origin, description: pre.description, expected_boxes: pre.expected_boxes, created_at: pre.created_at, added_by: pre.added_by, customer: { ...pre.customer, whatsapp_phone: null } } };
+    return { ok: true, prealert: null, parcel: t === 'JTE111222333' ? { tracking_number: t, carrier: 'J&T', load_id: CARGO_L0, load_code: '53', origin: 'dubai', mode: 'land', item_id: items[0].id, gc_code: 'GC-1005', customer_label: 'شیلان ئەحمەد', item_type: 'SHEIN', received_on: '2026-12-02' } : null };
   }
   if (view === 'rates' && url.searchParams.get('mode') === 'sea') return { ok: true, can: cargoCan, origin: 'china', mode: 'sea', billing_unit: 'cbm', types: [{ item_type: 'GENERAL', sell_usd_per_kg: 180, carrier_usd_per_kg: 120, sort_order: 1, is_active: true }, { item_type: 'FURNITURE', sell_usd_per_kg: 210, carrier_usd_per_kg: 140, sort_order: 2, is_active: true }], customer_rates: [] };
   if (view === 'rates' && url.searchParams.get('mode') === 'air') return { ok: true, can: cargoCan, origin: url.searchParams.get('origin') || 'dubai', mode: 'air', billing_unit: 'kg', types: [], customer_rates: [] };
@@ -145,9 +187,14 @@ export async function installMocks(page, { role = 'anon', overrides = {} } = {})
     if (url.pathname === '/auth/v1/user') return role === 'anon' ? json(route, { message: 'invalid' }, 401) : json(route, userFor(role));
     if (url.pathname === '/auth/v1/token') return json(route, sessionFor(role === 'anon' ? 'customer' : role));
     if (url.pathname.startsWith('/auth/v1/logout')) return route.fulfill({ status: 204 });
-    if (key === 'fn:customer-self') return role === 'customer' ? json(route, customerPayload()) : json(route, { error: 'Unauthorized' }, 401);
+    if (key === 'fn:customer-self') {
+      if (role !== 'customer') return json(route, { error: 'Unauthorized' }, 401);
+      return json(route, request.method() === 'POST' ? customerSelfPost(request.postDataJSON() || {}) : customerPayload());
+    }
     if (key === 'fn:customer-gc-login') return json(route, { session: sessionFor('customer') });
     if (key === 'fn:cargo-loads') return role === 'staff' ? json(route, cargoLoadsMock(url, request)) : json(route, { error: 'Unauthorized' }, 401);
+    // Excel review lists import batches as { batches: [...] }, like excel-import-control.
+    if (key === 'fn:excel-import-control') return role === 'staff' ? json(route, request.method() === 'GET' ? { batches: [] } : { ok: true }) : json(route, { error: 'Forbidden' }, 403);
     if (key === 'fn:staff-auth-verify') return role === 'staff' ? json(route, { authorized: true, staff: staffProfile() }) : json(route, { error: 'Forbidden' }, 403);
     if (key === 'fn:staff-data-health') return role === 'staff'
       ? json(route, {
