@@ -375,14 +375,23 @@ try {
   await page.keyboard.press('Enter')
   ok('a number typed on a phone keyboard and Enter is received too', await seen('#glModal [data-count]:text-is("3")', 5000)
     && lastPost().code === '612345678901235' && lastPost().method === 'manual', JSON.stringify(lastPost()))
-  // A scanner still skips a code it does not know: a fast burst of keys, or a device that puts the whole code in at once.
+  // A scanner still skips a code it does not know: a fast burst of keys, or a device that puts the
+  // whole code in at once. A short code, and a scan after a few keys a person typed, are a scanner's too.
   await scan('712345678901234')
   await page.locator('#gcbCode').focus()
   await page.keyboard.insertText('712345678901235')
   await page.keyboard.press('Enter')
+  await scan('81234')
+  await page.locator('#gcbCode').focus()
+  await page.keyboard.type('123', { delay: 1000 })
+  await page.keyboard.type('712345678901236')
+  await page.keyboard.press('Enter')
   await page.waitForTimeout(300)
-  ok('a scanner still skips a code it does not know, listed so it can be added by hand', !posts.some((p) => /^71234567890123[45]$/.test(p.code || '')) && await count() === 3
-    && await page.locator('#glModal [data-skip-add="712345678901234"]').count() === 1 && await page.locator('#glModal [data-skip-add="712345678901235"]').count() === 1)
+  { const unknown = ['712345678901234', '712345678901235', '81234', '123712345678901236']
+    const listed = []
+    for (const c of unknown) listed.push(await page.locator(`#glModal [data-skip-add="${c}"]`).count() === 1)
+    ok('a scanner still skips a code it does not know, listed so it can be added by hand', !posts.some((p) => unknown.includes(p.code)) && await count() === 3 && listed.every(Boolean),
+      listed.join() + ' / ' + posts.slice(-2).map((p) => p.code + ':' + p.method).join()) }
   // Closing sends the summary and then draws load 54 again; its answer is slow, and meanwhile staff
   // open load 53. The page must stay on load 53, not jump back to 54 when the late answer comes.
   const gets = load54Gets

@@ -120,12 +120,13 @@
   // keyboard), so Enter then does what the form's button does.
   function scannerInput(input, submit) {
     let times = [], idle = 0, injected = false;
-    // Keys faster than ms apart on average: no person types that fast.
-    const burst = (ms) => times.length >= 6 && (times[times.length - 1] - times[0]) / (times.length - 1) < ms;
+    // The last n keys (at least min of them) came less than ms apart on average: no person types that fast.
+    const fast = (n, min, ms) => { const t = times.slice(-n); return t.length >= min && (t[t.length - 1] - t[0]) / (t.length - 1) < ms; };
     const fire = () => {
       clearTimeout(idle);
-      // A scanner: a fast burst of keys, or a device that puts the whole code in at once.
-      const scanned = burst(80) || injected;
+      // A scanner: the code ends in a fast burst of keys (4 is the shortest code taken; keys a person
+      // typed before it do not count), or the device put the whole code in at once.
+      const scanned = fast(8, 4, 80) || injected;
       times = []; injected = false;
       const v = cleanCode(input.value);
       if (v) submit(v, { scanned });
@@ -142,7 +143,7 @@
       if (times.length > 64) times.shift();
       clearTimeout(idle);
       const v = cleanCode(input.value);
-      const quick = burst(40);
+      const quick = fast(64, 6, 40);
       if (STICKER_CODE.test(v) || quick) idle = setTimeout(fire, STICKER_CODE.test(v) ? 160 : 320);
     });
     input.addEventListener('input', (e) => {
