@@ -161,7 +161,7 @@ jobs:
       - name: Restore every file into the throwaway copy
         run: |
           set -a; . "$RUNNER_TEMP/drill/drill.env"; set +a
-          RESTORE_SUPABASE_KEY="$DRILL_SERVICE_KEY" node scripts/backup/cli.mjs restore-storage --set "$STORAGE_SET" --to-url "$DRILL_API_URL" --apply
+          RESTORE_SUPABASE_KEY="$DRILL_SERVICE_KEY" node scripts/backup/cli.mjs restore-storage --set "$STORAGE_SET" --to-url "$DRILL_API_URL" --apply --after-db-restore
 
       - name: Remove the throwaway copy
         if: always()

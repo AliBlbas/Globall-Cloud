@@ -5,7 +5,7 @@
 // which needs Docker.
 import { execFile, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -310,6 +310,29 @@ async function runCliChecks() {
     r = await cli(['restore-db', '--dir', fetched, '--db-url', 'postgresql://u:p@db.other.example:5432/postgres'])
     check('restore-db refuses another host unless it is confirmed', r.code !== 0 && /--confirm-host db\.other\.example/.test(r.stderr))
 
+    // A stand-in psql: answers the column lookup and, with FAKE_EXTRAS_FAIL=1,
+    // fails on extras.sql the way a dropped connection does (exit 2, no ERROR line).
+    const fakeBin = join(work, 'fake-bin')
+    mkdirSync(fakeBin)
+    writeFileSync(join(fakeBin, 'psql'), [
+      '#!/bin/sh',
+      'case "$*" in',
+      `  *information_schema.columns*) printf 'auth.users\\tid\\nauth.users\\temail\\n' ;;`,
+      `  *extras.sql*) if [ "$FAKE_EXTRAS_FAIL" = 1 ]; then echo 'psql: error: connection to server at "127.0.0.1", port 54322 failed: FATAL:  the database system is shutting down' >&2; exit 2; fi ;;`,
+      'esac',
+      'exit 0',
+      '',
+    ].join('\n'), { mode: 0o755 })
+    const localDb = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+    const restoreDir = join(work, 'restore-copy')
+    cpSync(fetched, restoreDir, { recursive: true })
+    const restoreReport = () => JSON.parse(readFileSync(join(restoreDir, 'restore-report.json'), 'utf8'))
+    r = await cli(['restore-db', '--dir', restoreDir, '--db-url', localDb], { PATH: `${fakeBin}:${process.env.PATH}` })
+    check('restore-db succeeds when every psql step succeeds (stand-in psql)', r.code === 0 && restoreReport().extras_failed === false)
+    r = await cli(['restore-db', '--dir', restoreDir, '--db-url', localDb], { PATH: `${fakeBin}:${process.env.PATH}`, FAKE_EXTRAS_FAIL: '1' })
+    check('restore-db fails when extras.sql could not run to the end, even without an ERROR line', r.code !== 0 && restoreReport().extras_failed === true
+      && r.stderr.includes('extras.sql could not run to the end (psql exit 2)') && !r.stderr.includes('127.0.0.1'))
+
     const toTarget = ['restore-storage', '--set', 'latest', '--to-url', restoreTarget.url]
     r = await cli(toTarget, { RESTORE_SUPABASE_KEY: 'sb_secret_TARGET' })
     check('restore-storage without --apply only reports what it would do', r.code === 0 && /4 would be restored/.test(r.stdout) && restoreTarget.store.size === 0)
@@ -323,6 +346,41 @@ async function runCliChecks() {
     check('running restore-storage again changes nothing', r.code === 0 && /4 already present, 0 restored/.test(r.stdout))
     r = await cli(['restore-storage', '--set', 'latest', '--to-url', 'https://abcdefghijklmnopqrst.supabase.co', '--apply'], { RESTORE_SUPABASE_KEY: 'k' })
     check('restore-storage into a hosted project needs --confirm-target <ref>', r.code !== 0 && /--confirm-target abcdefghijklmnopqrst/.test(r.stderr))
+
+    // ---- restore-storage writes a file only once Storage has said it is missing
+    const t2 = await startFakeStorage({ key: 'sb_secret_T2', buckets: [{ id: 'avatars', public: true }] })
+    try {
+      const toT2 = (...extra) => cli(['restore-storage', '--set', 'latest', '--to-url', t2.url, '--apply', ...extra], { RESTORE_SUPABASE_KEY: 'sb_secret_T2' })
+      const t2File = (id) => t2.store.get(id)?.body.toString()
+      const AVATAR = 'avatars/u1/me.png'
+      const INVOICE = 'Globall Cloud/docs/2026/invoice-ahmad.pdf'
+      t2.put('avatars', 'u1/me.png', 'NEWER-FILE-KEEP-ME', 'image/png')
+      t2.faults.failGets.add(AVATAR)
+      r = await toT2()
+      check('when Storage cannot say whether a file is there, restore-storage leaves it untouched and fails', r.code !== 0
+        && t2File(AVATAR) === 'NEWER-FILE-KEEP-ME' && r.stderr.includes('left untouched') && r.stdout.includes('1 file(s) could not be checked')
+        && t2File(INVOICE) === 'PDF SECRET-FILE-CONTENT v2')
+      t2.faults.failGets.clear()
+
+      // A file row without its file, as right after restore-db. Hosted Supabase answers "not found".
+      t2.store.delete(INVOICE)
+      t2.faults.rowsOnly.add(INVOICE)
+      r = await toT2()
+      check('a file row whose file Storage says is missing is filled in from the backup', r.code === 0 && t2File(INVOICE) === 'PDF SECRET-FILE-CONTENT v2' && t2File(AVATAR) === 'NEWER-FILE-KEEP-ME')
+
+      // Supabase's local file backend answers 500 for the same case.
+      t2.store.delete(INVOICE)
+      t2.faults.rowsOnly.add(INVOICE)
+      t2.faults.rowOnlyAnswer = 500
+      r = await toT2()
+      check('without --after-db-restore, a 500 is not taken for "missing"', r.code !== 0 && !t2.store.has(INVOICE) && t2.faults.rowsOnly.has(INVOICE) && r.stdout.includes('--after-db-restore'))
+      const getsBefore = t2.gets.get(INVOICE)
+      r = await toT2('--after-db-restore')
+      check('with --after-db-restore, that row is filled in at once (no retries) and files that are there stay as they are', r.code === 0
+        && t2File(INVOICE) === 'PDF SECRET-FILE-CONTENT v2' && t2File(AVATAR) === 'NEWER-FILE-KEEP-ME' && r.stdout.includes(', 1 restored') && t2.gets.get(INVOICE) - getsBefore === 2)
+    } finally {
+      await t2.close()
+    }
 
     // ---- history and alerts
     s3.failNext(1, 500)
@@ -451,6 +509,7 @@ check('only the backup job holds production credentials; the drill can only read
 })())
 check('no workflow step puts event text straight into a shell command', ![...(wf + selftest).matchAll(/run: [^\n]*\$\{\{/g)].length && !/\$\{\{ *github\.event\.(issue|pull_request|comment|head_commit)/.test(wf + selftest))
 check('the workflow never echoes commands (set -x)', !/set -[a-z]*x/.test(wf + selftest))
+check('both drills fill in the file rows that restore-db brought back (--after-db-restore)', /restore-storage[^\n]*--after-db-restore/.test(wf) && /restore-storage[^\n]*--after-db-restore/.test(selftest))
 check('the restore drill restores only into the local database on the runner', wf.includes('postgresql://postgres:postgres@127.0.0.1:54322/postgres') && !/restore-db[^\n]*SUPABASE_DB_URL/.test(wf))
 check('failures open a GitHub issue and every run is recorded', /alert --result/.test(wf) && /record --stamp/.test(wf) && /issues: write/.test(wf))
 check('the self-test runs on backup changes without any secrets', /pull_request:/.test(selftest) && selftest.includes('scripts/backup/**') && !/secrets\./.test(selftest))

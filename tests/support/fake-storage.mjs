@@ -7,6 +7,13 @@ import { createServer } from 'node:http'
 export function startFakeStorage({ key, buckets = [], files = [] } = {}) {
   const bucketMap = new Map(buckets.map((b) => [b.id, { public: false, ...b }]))
   const store = new Map()
+  // Faults a test can switch on:
+  // - failGets: paths whose GET answers 503 (an outage);
+  // - rowsOnly: paths with a database row but no file, as right after
+  //   restore-db. Hosted Supabase (S3 backend) answers "not found" for them;
+  //   the local file backend answers 500 (rowOnlyAnswer = 500).
+  const faults = { failGets: new Set(), rowsOnly: new Set(), rowOnlyAnswer: 'not_found' }
+  const gets = new Map()
   const put = (bucket, path, body, contentType = 'application/octet-stream') => {
     const data = Buffer.isBuffer(body) ? body : Buffer.from(body)
     store.set(`${bucket}/${path}`, { bucket, path, body: data, contentType, etag: `"${createHash('md5').update(data).digest('hex')}"`, updated_at: new Date().toISOString() })
@@ -51,6 +58,13 @@ export function startFakeStorage({ key, buckets = [], files = [] } = {}) {
       const objectPath = m[2].split('/').map(decodeURIComponent).join('/')
       const id = `${bucket}/${objectPath}`
       if (req.method === 'GET') {
+        gets.set(id, (gets.get(id) || 0) + 1)
+        if (faults.failGets.has(id)) return json(503, { statusCode: '503', error: 'Service Unavailable', message: 'try again later' })
+        if (faults.rowsOnly.has(id)) {
+          return faults.rowOnlyAnswer === 500
+            ? json(500, { statusCode: '500', error: 'Internal', message: 'Internal Server Error' })
+            : json(400, { statusCode: '404', error: 'Not found', message: 'The resource was not found' })
+        }
         const f = store.get(id)
         if (!f) return json(400, { statusCode: '404', error: 'not_found', message: 'Object not found' })
         if (req.headers.range === 'bytes=0-0') { res.writeHead(206, { 'content-type': f.contentType }); return res.end(f.body.subarray(0, 1)) }
@@ -59,7 +73,8 @@ export function startFakeStorage({ key, buckets = [], files = [] } = {}) {
       }
       if (req.method === 'POST') {
         if (!bucketMap.has(bucket)) return json(400, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' })
-        if (store.has(id) && req.headers['x-upsert'] !== 'true') return json(400, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' })
+        if ((store.has(id) || faults.rowsOnly.has(id)) && req.headers['x-upsert'] !== 'true') return json(400, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' })
+        faults.rowsOnly.delete(id)
         put(bucket, objectPath, body, req.headers['content-type'])
         return json(200, { Key: id })
       }
@@ -72,6 +87,8 @@ export function startFakeStorage({ key, buckets = [], files = [] } = {}) {
       resolve({
         url: `http://127.0.0.1:${server.address().port}`,
         store,
+        faults,
+        gets,
         buckets: bucketMap,
         put,
         close: () => new Promise((r) => server.close(r)),

@@ -475,13 +475,19 @@ async function restoreDb(args) {
   }
   const extras = await psql(dbUrl, ['-q', '-v', 'ON_ERROR_STOP=0', '-f', join(dir, 'extras.sql')])
   const extrasErrors = (extras.stderr.match(/ERROR:/g) || []).length
-  if (extrasErrors) console.error(`extras.sql: ${extrasErrors} statement(s) failed:\n${sanitizePsqlOutput(extras.stderr)}`)
-  const report = { target: target.local ? 'local' : target.host, seconds: Math.round((Date.now() - started) / 1000), skipped: plan.skipped, dropped_columns: plan.droppedColumns.map((d) => ({ table: d.table, columns: d.columns })), extras_errors: extrasErrors, outbound_quieted: !args['keep-outbound'], not_restored: plan.notRestored.map((n) => ({ table: n.table, rows: n.rows })) }
+  // With ON_ERROR_STOP=0 a failed statement leaves the exit code at 0, so
+  // those are counted above. A non-zero exit means psql could not run the
+  // file to the end at all (no connection, or the server closed it), which
+  // can happen without a single ERROR line.
+  const extrasStopped = extras.code !== 0
+  if (extrasStopped) console.error(`extras.sql could not run to the end (psql exit ${extras.code}); auth/storage policies, triggers and pg_cron jobs may be missing:\n${sanitizePsqlOutput(extras.stderr)}`)
+  else if (extrasErrors) console.error(`extras.sql: ${extrasErrors} statement(s) failed:\n${sanitizePsqlOutput(extras.stderr)}`)
+  const report = { target: target.local ? 'local' : target.host, seconds: Math.round((Date.now() - started) / 1000), skipped: plan.skipped, dropped_columns: plan.droppedColumns.map((d) => ({ table: d.table, columns: d.columns })), extras_errors: extrasErrors, extras_failed: extrasStopped || extrasErrors > 0, outbound_quieted: !args['keep-outbound'], not_restored: plan.notRestored.map((n) => ({ table: n.table, rows: n.rows })) }
   await writeFile(join(dir, 'restore-report.json'), JSON.stringify(report, null, 1))
   log(`restored into ${report.target} in ${report.seconds}s; skipped empty managed tables: ${plan.skipped.length}; managed columns dropped: ${plan.droppedColumns.length}`)
   for (const d of plan.droppedColumns) log(`  note: target lacks ${d.table} column(s) ${d.columns.join(', ')} (older Supabase version)`)
   for (const n of plan.notRestored) log(`  not loaded on purpose: ${n.table}, ${n.rows} row(s): ${n.reason}`)
-  if (extrasErrors) process.exitCode = 1
+  if (report.extras_failed) process.exitCode = 1
 }
 
 async function checkRestore(args) {
@@ -559,32 +565,49 @@ async function restoreStorage(args) {
     if (apply) {
       for (const b of manifest.buckets.filter((b) => wanted.some((o) => o.bucket === b.id))) await storage.createBucket(b)
     }
+    // --after-db-restore: the target's file rows came from restore-db, so a
+    // row whose file Storage cannot serve is a file to put back. Without it,
+    // a file is only ever written once Storage has said it is missing.
+    const afterDbRestore = Boolean(args['after-db-restore'])
     let present = 0
     let restored = 0
     let wouldRestore = 0
+    let unchecked = 0
     const failed = []
-    await mapLimit(wanted, 4, async (o, i) => {
-      if (await storage.exists(o.bucket, o.path).catch(() => false)) { present++; return }
-      if (!apply) { wouldRestore++; return }
+    const isThere = async (o) => {
       try {
+        return await storage.exists(o.bucket, o.path, { serverErrorMeansMissing: afterDbRestore })
+      } catch (error) {
+        unchecked++
+        throw new Error(`could not check whether the file is there, so it was left untouched (${String(error.message).slice(0, 60)})`)
+      }
+    }
+    await mapLimit(wanted, 4, async (o, i) => {
+      try {
+        if (await isThere(o)) { present++; return }
+        if (!apply) { wouldRestore++; return }
         const enc = await s3.get(o.blob)
         const plain = enc && await crypt.decrypt(enc).catch(() => null)
         if (!plain || sha256Hex(plain) !== o.sha256) throw new Error('backup copy failed decryption or its checksum')
+        const put = (upsert) => storage.upload(o.bucket, o.path, plain, { contentType: o.content_type, cacheControl: o.cache_control, upsert })
         try {
-          await storage.upload(o.bucket, o.path, plain, { contentType: o.content_type, cacheControl: o.cache_control, upsert: false })
+          await put(false)
         } catch (error) {
-          // The row exists (for example from a database restore) but the file
-          // does not: replacing the empty row is safe.
-          if (error.status !== 400 && error.status !== 409) throw error
-          await storage.upload(o.bucket, o.path, plain, { contentType: o.content_type, cacheControl: o.cache_control, upsert: true })
+          if (error.status !== 409 && !/duplicate|already exists/i.test(error.message)) throw error
+          // A row for this path exists. Fill it in only if Storage says again
+          // that the file itself is missing (a row without its file, as after
+          // restore-db); a file that turned up in the meantime is kept.
+          if (await isThere(o)) { present++; return }
+          await put(true)
         }
         restored++
       } catch (error) {
-        failed.push(`${o.bucket} #${i + 1}: ${String(error.message).slice(0, 80)}`)
+        failed.push(`${o.bucket} #${i + 1}: ${String(error.message).slice(0, 140)}`)
       }
     })
     log(`Storage set ${stamp}: ${wanted.length} selected, ${present} already present, ${apply ? `${restored} restored` : `${wouldRestore} would be restored (dry run; add --apply)`}, ${failed.length} failed`)
     for (const f of failed.slice(0, 20)) console.error(`  failed: ${f}`)
+    if (unchecked && !afterDbRestore) log(`  ${unchecked} file(s) could not be checked and were not touched. Run again later; if this project's file rows came from restore-db, add --after-db-restore.`)
     if (apply) {
       await summary([
         `### ${failed.length ? '❌' : '✅'} File restore · گەڕاندنەوەی فایلەکان (set ${stamp})`,

@@ -106,7 +106,7 @@ jobs:
           node scripts/backup/cli.mjs fetch-db --set latest --out "$RUNNER_TEMP/restore"
           node scripts/backup/cli.mjs restore-db --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB"
           node scripts/backup/cli.mjs check-restore --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB"
-          RESTORE_SUPABASE_KEY="$DRILL_SERVICE_KEY" node scripts/backup/cli.mjs restore-storage --set latest --to-url "$DRILL_API_URL" --apply
+          RESTORE_SUPABASE_KEY="$DRILL_SERVICE_KEY" node scripts/backup/cli.mjs restore-storage --set latest --to-url "$DRILL_API_URL" --apply --after-db-restore
 
       - name: The restored copy works like the original
         run: |
