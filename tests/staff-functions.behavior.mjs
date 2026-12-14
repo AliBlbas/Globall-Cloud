@@ -24,6 +24,11 @@ async function load(name) {
   const diag = ts.transpileModule(src, { reportDiagnostics:true, compilerOptions:{ target:'ES2022', module:'ES2022' } })
   if (diag.diagnostics?.length) throw new Error(name + ' syntax: ' + diag.diagnostics.map(d=>ts.flattenDiagnosticMessageText(d.messageText,'\n')).join('; '))
   const js = diag.outputText.replace(/from 'npm:@supabase\/supabase-js@2'|from "npm:@supabase\/supabase-js@2"/, `from '${STUB_URL}'`)
+    .replace("from '../_shared/service-key.ts'", "from './service-key.mjs'")
+  if (name === 'logistics-control-tower') {
+    const shared = fs.readFileSync(path.join(ROOT, 'supabase/functions/_shared/service-key.ts'), 'utf8')
+    fs.writeFileSync(path.join(OUT, 'service-key.mjs'), ts.transpileModule(shared, { compilerOptions:{ target:'ES2022', module:'ES2022' } }).outputText)
+  }
   const file = path.join(OUT, `${name}.mjs`)
   fs.writeFileSync(file, js)
   lastModule = await import(`${pathToFileURL(file).href}?${Date.now()}`)
@@ -43,6 +48,32 @@ async function call(h, token, path, init={}) {
   const res = await h(new Request('https://x.test/functions/v1/'+path, { headers:{ Authorization:'Bearer '+token, origin:'https://globall-cloud.pages.dev', ...(init.headers||{}) }, method:init.method||'GET', body:init.body }))
   let body=null; try{ body = await res.json() }catch{}
   return { status:res.status, body }
+}
+
+// All active shipments contribute to dashboard counts even if only 40 details are shown.
+{
+  const tower = await load('logistics-control-tower')
+  const original = fixtures.shipments
+  const now = Date.now()
+  const eta = ms => new Date(now + ms).toISOString()
+  fixtures.shipments = [
+    ...Array.from({ length:42 }, (_,i) => ({ id:'late-'+i, current_step_index:2, eta:eta(-3600000) })),
+    { id:'soon', current_step_index:1, eta:eta(3600000), total_amount:25, paid_amount:10 },
+    { id:'customs', current_step_index:3, eta:eta(36*3600000) },
+    { id:'stale', current_step_index:1, tracking_updated_at:eta(-7*3600000) },
+    { id:'normal', current_step_index:0 },
+    { id:'complete', current_step_index:5, eta:eta(-3600000) },
+    { id:'delivered', operational_status:'delivered', eta:eta(-3600000) },
+  ]
+  const result = await call(tower, 'admin', 'logistics-control-tower')
+  const k = result.body?.kpis
+  ok('control tower responds for active shipments and excludes completed shipments', result.status===200 && k?.active===46 && k.in_transit===45)
+  ok('control tower counts all risks before limiting the details', k?.overdue===42 && k.payment_risk===1 && k.stale_tracking===1 && k.customs_risk===1)
+  ok('control tower shows the 40 most urgent shipments', result.body?.risk_shipments?.length===40 && result.body.risk_shipments.every(s=>s.risk_code==='ETA_OVERDUE'))
+  fixtures.shipments = []
+  const empty = await call(tower, 'admin', 'logistics-control-tower')
+  ok('control tower is usable before the first shipment', empty.status===200 && empty.body.kpis.active===0 && empty.body.risk_shipments.length===0)
+  fixtures.shipments = original
 }
 
 // ---- staff-command-v5
