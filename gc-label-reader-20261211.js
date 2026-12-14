@@ -19,8 +19,9 @@
  *                       gcMethod 'ocr-loose': the customer wrote the code loosely (HaiderGC370,
  *                       GC-0370, CG-370…); nameMatch: their name is on the label too.
  *   read(file, { verify }) → the same, for a photo already in hand.
- *   live({ onCode, onClose, title, hint }) → keeps the camera open and calls onCode(code)
- *                       once for every new carton code it sees. Resolves to
+ *   live({ onCode, onClose, title, hint }) → keeps the camera open and calls onCode(code, { format })
+ *                       once for every new carton code it sees (format: "code_128", "qr_code"…);
+ *                       onCode returning false turns the code down without a flash. Resolves to
  *                       { setStatus(html, tone), setCount(text), forget(code), stop() };
  *                       rejects with camera_denied / camera_busy / camera_unavailable.
  *   parseLabel(text)  → { gc: [...clean codes], loose: [...loosely written codes], carrier }   (pure, unit-tested)
@@ -563,8 +564,9 @@
     doc.body.appendChild(el);
 
     let stopped = false, timer = 0, stream = null, track = null, torchOn = false, frameNo = 0;
-    let detector = null, zx = null, zxQr = null;
+    let detector = null, zx = null, zxQr = null, zxLib = null;
     const sent = new Set();          // codes handed to onCode in this session
+    const declined = new Set();      // codes onCode turned down (another barcode on the same label)
     const lastSeen = new Map();      // code → when it was last in view
     const firstRead = new Map();     // weak codes waiting for a second, matching read
     const canvas = doc.createElement('canvas');
@@ -576,7 +578,7 @@
       setStatus(html, tone) { statusEl.className = 'gc-lr-live-status' + (tone ? ' ' + tone : ''); statusEl.innerHTML = html; },
       setCount(textValue) { countEl.textContent = textValue || ''; },
       // Let a code be read again (its upload failed, so the carton must be scanned again).
-      forget(code) { sent.delete(code); lastSeen.delete(code); },
+      forget(code) { sent.delete(code); declined.delete(code); lastSeen.delete(code); },
       stop,
     };
 
@@ -585,9 +587,17 @@
       void frame.offsetWidth;            // restart the animation
       frame.classList.add(tone);
     }
+    // The barcode type as a lower-case name ("code_128", "ean_13"), from the
+    // phone's detector or from ZXing's numbered list.
+    function formatName(format) {
+      if (typeof format === 'string') return format.toLowerCase();
+      const names = zxLib && zxLib.BarcodeFormat;
+      return names && typeof format === 'number' && typeof names[format] === 'string' ? names[format].toLowerCase() : '';
+    }
     function take(textValue, format) {
       const code = cleanTracking(textValue);
       if (!code) return;                 // a web link or text in a QR code: not a carton code
+      if (declined.has(code)) return;    // turned down once: no reminders while it stays in view
       const now = Date.now();
       if (sent.has(code)) {
         // Still in view, or shown again: remind once every few seconds, without a new upload.
@@ -603,10 +613,14 @@
       }
       firstRead.delete(code);
       sent.add(code); lastSeen.set(code, now);
+      // onCode may answer false: not a code it wants (a shop order number next
+      // to the parcel number), so there is no flash or buzz for it.
+      let wanted = true;
+      try { wanted = !onCode || onCode(code, { format: formatName(format) }) !== false; } catch { /* the caller shows its own errors */ }
+      if (!wanted) { sent.delete(code); declined.add(code); return; }
       flash('hit');
       hintEl.textContent = hint;
       try { root.navigator.vibrate && root.navigator.vibrate(35); } catch { /* no vibration */ }
-      try { onCode && onCode(code); } catch { /* the caller shows its own errors */ }
     }
     async function decodeFrame() {
       if (detector) {
@@ -692,6 +706,7 @@
       detector = native;
       if (!detector) {
         const lib = await loadZXing();
+        zxLib = lib;
         const formats = liveFormats(lib);
         // No TRY_HARDER here: a quick pass on every frame finds more codes than a slow one.
         zx = new lib.BrowserMultiFormatReader(formats.length ? new Map([[2, formats]]) : undefined);
