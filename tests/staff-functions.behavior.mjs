@@ -1369,12 +1369,30 @@ fixtures.staff = savedStaff
   r = await post('super_admin', 'import_phones', { rows: Array.from({ length: 2001 }, () => ({ gc_code:'GC-1', phone:'07501112233' })) })
   ok('phone import refuses more than 2000 rows', r.status === 400, JSON.stringify(r).slice(0, 200))
 
-  // Apply with overwrite: the new and the different number are saved, guarded by the value the preview saw.
+  // Saving requires the row identity and exact phone the staff member reviewed.
+  const snapshotRows = (result) => result.rows.filter(x => ['new', 'change'].includes(x.status)).map(x => ({
+    line:x.line, gc_code:x.gc_code, phone:x.phone, expected_customer_id:x.customer_id, expected_phone:x.current_phone,
+  }))
   r = await post('super_admin', 'import_phones', { rows, apply:true, overwrite:true })
+  ok('phone import refuses a save without a review snapshot', r.status === 409 && !fixtures.__writes.length, JSON.stringify(r))
+  const review = await post('super_admin', 'import_phones', { rows, apply:false, overwrite:true })
+  ok('phone import advertises guarded review and preserves exact old values', review.body?.preview_version === 1
+    && snapshotRows(review.body).map(x => x.expected_phone).join() === ',+9647709998877')
+  r = await post('super_admin', 'import_phones', { rows:snapshotRows(review.body), apply:true, overwrite:true })
   const saves = (fixtures.__writes || []).filter((w) => w.table === 'customer_directory' && w.op === 'update')
   ok('phone import apply saves new and changed numbers only', r.status === 200 && r.body.summary.set === 1 && r.body.summary.changed === 1 && saves.length === 2
     && saves.map((w) => w.v.phone).sort().join() === '+9647501112233,+9647710000000', JSON.stringify({ s:r.body?.summary, saves }))
   ok('phone import apply is audited', (fixtures.__writes || []).some((w) => w.table === 'staff_activity_log' && w.op === 'insert' && w.v.action === 'import_customer_phones'))
+
+  reset()
+  const concurrentReview = await post('super_admin', 'import_phones', { rows, apply:false, overwrite:true })
+  const priorRows = snapshotRows(concurrentReview.body)
+  fixtures.customer_directory.find(x => x.gc_code === 'GC-503').phone = '+9647500123456'
+  r = await post('super_admin', 'import_phones', { rows:priorRows, apply:true, overwrite:true })
+  const targeted = fixtures.__writes.filter(w => w.table === 'customer_directory' && w.op === 'update')
+  ok('phone import skips an intervening edit while saving the unchanged row', r.status === 200
+    && r.body.summary.changed_meanwhile === 1 && r.body.summary.set === 1 && targeted.length === 1
+    && targeted[0].v.phone === '+9647501112233', JSON.stringify(r))
 
   // Invite list: phone normalised, the newest link decides "open", expired links are not open.
   reset()
@@ -1475,6 +1493,18 @@ fixtures.staff = savedStaff
   r = await post({ action:'set', token:T('a'), password:'aaaaaaaaaaaaaa' })
   ok('a password Auth rejects releases the link and says weak_password', r.status === 400 && r.body.code === 'weak_password'
     && (fixtures.__writes || []).some((w) => w.table === 'customer_activation_links' && w.op === 'update' && w.v.used_at === null), JSON.stringify(r))
+  reset()
+  fixtures.customer_directory.find(x => x.id === 'c1').is_active = false
+  r = await post({ action:'set', token:T('a'), password:'My Strong Pass 2026' })
+  ok('an inactive customer leaves the link unused without changing a password', r.status === 404
+    && fixtures.__authAdmin.length === 0 && fixtures.__writes.some(w => w.table === 'customer_activation_links'
+      && w.op === 'update' && w.v.used_at === null), JSON.stringify(r))
+  reset(); fixtures.__dbError = 'customer_directory'
+  r = await post({ action:'set', token:T('a'), password:'My Strong Pass 2026' })
+  ok('a customer lookup error releases the link for retry without changing a password', r.status === 500
+    && fixtures.__authAdmin.length === 0 && fixtures.__writes.some(w => w.table === 'customer_activation_links'
+      && w.op === 'update' && w.v.used_at === null), JSON.stringify(r))
+  delete fixtures.__dbError
   reset(); fixtures.__signInError = 'temporarily unavailable'
   r = await post({ action:'set', token:T('a'), password:'My Strong Pass 2026' })
   ok('if the session cannot be made the password is still set (sign in with GC code)', r.status === 200 && r.body.session === null && r.body.gc_code === 'GC-700')
@@ -1485,6 +1515,40 @@ fixtures.staff = savedStaff
   ok('rate-limit keys are hashed, never the raw IP or token', keys.length > 0 && keys.every((a) => /^[0-9a-f]{64}$/.test(a.p_key_hash) && a.p_window_seconds === 600 && a.p_max_requests <= 30))
   fixtures.customer_directory = saved.dir; fixtures.customer_activation_links = saved.links; fixtures.__rpcResults = saved.rpc; fixtures.__authUsers = saved.users
   fixtures.__writes = []; fixtures.__authAdmin = []; delete fixtures.__authAdminError; delete fixtures.__signInError
+}
+
+// ---- warehouse receipt photos: same upload names and names that sanitize alike.
+{
+  const saved = { ...fixtures }
+  h = await load('warehouse-receiving')
+  fixtures.customer_directory = [{ id:'photo-test-customer', gc_code:'GC-TEST', name:'Synthetic' }]
+  fixtures.warehouse_receipts = [{ id:'new-warehouse_receipts', directory_customer_id:'photo-test-customer' }]
+  fixtures.warehouse_receipt_cartons = [{
+    id:'photo-test-carton', receipt_id:'new-warehouse_receipts',
+    customer_directory_id:'photo-test-customer', carton_index:1, carton_total:1,
+  }]
+  fixtures.shipments = []
+  fixtures.__enforceUniqueUploads = true
+  for (const names of [['label.jpg', 'label.jpg'], ['label+a.jpg', 'label a.jpg']]) {
+    fixtures.__writes = []; fixtures.__uploads = []; fixtures.__signed = []; fixtures.__removed = []
+    const form = new FormData()
+    form.set('customer_code', 'GC-TEST')
+    form.set('location', 'Erbil')
+    for (const name of names) form.append('photos', new Blob(['synthetic proof'], { type:'image/jpeg' }), name)
+    r = await call(h, 'warehouse', 'warehouse-receiving', { method:'POST', body:form })
+    const paths = fixtures.__uploads.map(x => x.path)
+    const receiptWrite = fixtures.__writes.find(x => x.table === 'warehouse_receipts' && x.op === 'insert')
+    const label = names.join(' / ')
+    ok(`receipt accepts both photos: ${label}`, r.status === 200 && r.body?.receipt?.photos?.length === 2, JSON.stringify(r))
+    ok(`storage records two distinct objects in the same receipt: ${label}`,
+      new Set(paths).size === 2 && new Set(paths.map(p => p.slice(0, p.lastIndexOf('/')))).size === 1, JSON.stringify(paths))
+    ok(`both stored paths are saved and signed without cleanup: ${label}`, paths.length === 2
+      && JSON.stringify(receiptWrite?.v.photos) === JSON.stringify(paths)
+      && JSON.stringify(fixtures.__signed) === JSON.stringify(paths)
+      && fixtures.__removed.length === 0)
+  }
+  for (const key of Object.keys(fixtures)) delete fixtures[key]
+  Object.assign(fixtures, saved)
 }
 
 // ---- retired stubs
