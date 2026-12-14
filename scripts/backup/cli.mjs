@@ -129,6 +129,14 @@ const NEEDS = {
   drill: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'BACKUP_PASSPHRASE'],
 }
 
+// The role a legacy Supabase key (a JWT) was made for, or null for any other
+// kind of key. Only the payload is read; the signature does not matter here.
+function jwtRole(token) {
+  const payload = token.split('.')[1]
+  if (!payload) return null
+  try { return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')).role || null } catch { return null }
+}
+
 async function preflight(args) {
   const mode = args.for || 'backup'
   const need = NEEDS[mode]
@@ -136,12 +144,26 @@ async function preflight(args) {
   const missing = need.filter((n) => !env[n] || !String(env[n]).trim())
   const problems = []
   if (env.BACKUP_PASSPHRASE && env.BACKUP_PASSPHRASE.length < 16) problems.push('BACKUP_PASSPHRASE is shorter than 16 characters')
+  // Copy-paste slips that would otherwise fail later with a less clear error.
+  // The messages name the secret but never repeat its value.
+  for (const name of need) {
+    if (name !== 'BACKUP_PASSPHRASE' && env[name] && /\s/.test(env[name])) problems.push(`${name} contains a space or a line break; paste the value again without it`)
+  }
+  if (!env.R2_ENDPOINT && env.R2_ACCOUNT_ID && !/^[0-9a-f]{32}$/.test(env.R2_ACCOUNT_ID.trim())) {
+    problems.push('R2_ACCOUNT_ID must be only the 32-character account ID: the part before .r2.cloudflarestorage.com, without https://')
+  }
+  if (mode === 'backup' && env.SUPABASE_SERVICE_ROLE_KEY) {
+    const key = env.SUPABASE_SERVICE_ROLE_KEY.trim()
+    if (key.startsWith('sb_publishable_') || jwtRole(key) === 'anon') problems.push('SUPABASE_SERVICE_ROLE_KEY is a public (publishable/anon) key; use a secret key (sb_secret_…)')
+  }
   if (mode === 'backup' && env.SUPABASE_DB_URL) {
     try {
       const url = new URL(env.SUPABASE_DB_URL)
       if (!/^postgres(ql)?:$/.test(url.protocol)) problems.push('SUPABASE_DB_URL must start with postgresql://')
       if (/\[YOUR-PASSWORD\]/i.test(env.SUPABASE_DB_URL)) problems.push('SUPABASE_DB_URL still contains [YOUR-PASSWORD]')
       if (!url.password) problems.push('SUPABASE_DB_URL has no password')
+      if (/^db\.[a-z0-9]+\.supabase\.co$/i.test(url.hostname)) problems.push('SUPABASE_DB_URL is the direct connection, which GitHub runners cannot reach (IPv6 only); use the Session pooler address (…pooler.supabase.com, port 5432)')
+      if (/\.pooler\.supabase\.com$/i.test(url.hostname) && url.port === '6543') problems.push('SUPABASE_DB_URL is the Transaction pooler (port 6543); use the Session pooler (port 5432)')
     } catch { problems.push('SUPABASE_DB_URL is not a valid connection string') }
   }
   const gpgCheck = await run('gpg', ['--version']).catch(() => ({ code: 1 }))

@@ -352,6 +352,22 @@ async function runCliChecks() {
     check('preflight catches the placeholder password', r.code !== 0 && /YOUR-PASSWORD/.test(r.stderr))
     r = await cli(['preflight'], { R2_ACCOUNT_ID: '0123', SUPABASE_DB_URL: 'postgresql://postgres.ref:pw@h:5432/postgres' })
     check('preflight passes with every setting present', r.code === 0)
+    const slipEnv = { R2_ENDPOINT: '', R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef', SUPABASE_DB_URL: 'postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres' }
+    rmSync(summaryFile, { force: true })
+    r = await cli(['preflight'], { ...slipEnv, R2_ACCOUNT_ID: 'https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com', SUPABASE_DB_URL: 'postgresql://postgres:pw@db.abcdefghijklmnopqrst.supabase.co:5432/postgres', SUPABASE_SERVICE_ROLE_KEY: 'sb_publishable_PUBLICKEY01', R2_SECRET_ACCESS_KEY: `${R2.secretAccessKey}\n` })
+    const slips = readFileSync(summaryFile, 'utf8')
+    check('preflight names copy-paste slips without repeating the values', r.code !== 0
+      && slips.includes('R2_ACCOUNT_ID must be only the 32-character account ID') && slips.includes('is the direct connection')
+      && slips.includes('is a public (publishable/anon) key') && slips.includes('R2_SECRET_ACCESS_KEY contains a space or a line break')
+      && !/0123456789abcdef|PUBLICKEY01|abcdefghijklmnopqrst/.test(slips + r.stdout + r.stderr) && !(slips + r.stderr).includes(R2.secretAccessKey))
+    const anonJwt = [{ alg: 'HS256', typ: 'JWT' }, { iss: 'supabase', role: 'anon' }].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.') + '.signature'
+    r = await cli(['preflight'], { ...slipEnv, SUPABASE_DB_URL: slipEnv.SUPABASE_DB_URL.replace(':5432/', ':6543/'), SUPABASE_SERVICE_ROLE_KEY: anonJwt })
+    check('preflight asks for the Session pooler and refuses an anon key', r.code !== 0 && r.stderr.includes('Transaction pooler (port 6543)') && r.stderr.includes('publishable/anon'))
+    const serviceJwt = [{ alg: 'HS256', typ: 'JWT' }, { iss: 'supabase', role: 'service_role' }].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.') + '.signature'
+    r = await cli(['preflight'], slipEnv)
+    check('preflight passes with a real-shaped account ID, the Session pooler and a secret key', r.code === 0)
+    r = await cli(['preflight'], { ...slipEnv, SUPABASE_SERVICE_ROLE_KEY: serviceJwt })
+    check('preflight still accepts a legacy service_role key', r.code === 0)
 
     // ---- corruption is caught
     s3.corrupt(keys.dbFile(S1, 'data.sql.gpg'))
