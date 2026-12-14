@@ -43,7 +43,7 @@ for (const worker of ['sw.js', 'sw-v98.js', 'staff-sw.js']) {
 const required = [
   'index.html','404.html','app/portal.js','app/portal.css','staff-os-v5.html','_headers','_redirects','robots.txt','sitemap.xml','manifest.json','staff-manifest.json','og-image.jpg',
   'functions/_middleware.js','functions/api/health.js','functions/api/ready.js','sw.js','sw-v98.js','staff-sw.js','scripts/cloudflare-build.mjs',
-  'vendor/README.md','vendor/supabase-2.120.0.js','vendor/qrcode-1.5.1.js','vendor/JsBarcode-3.11.6.all.min.js','vendor/xlsx-0.20.3.full.min.js','vendor/zxing-browser-0.2.1.min.js','vendor/fonts/vazirmatn.css','vendor/fonts/vazirmatn-variable-33.0.3.woff2','vendor/fonts/Vazirmatn-OFL.txt',
+  'gc-media-20261214.js','vendor/README.md','vendor/supabase-2.120.0.js','vendor/qrcode-1.5.1.js','vendor/JsBarcode-3.11.6.all.min.js','vendor/xlsx-0.20.3.full.min.js','vendor/zxing-browser-0.2.1.min.js','vendor/fonts/vazirmatn.css','vendor/fonts/vazirmatn-variable-33.0.3.woff2','vendor/fonts/Vazirmatn-OFL.txt',
   'staff-os-entry-loader-20261124.js','staff-os-boot-watchdog-20261124.js','gc-staff-branch-cash-20261211.js','staff-os-v5.css','staff-os-v5-20261017.js','staff-os-v5-enhancement-loader-20261017.js','staff-os-data-health-panel.js',
   'gc-staff-command-deck-20261023.css','gc-staff-customer-bridge-20261019.js','gc-staff-mobile-finance-fix-20261120.css','gc-staff-mobile-dock-20261016.js','gc-staff-mobile-dock-20261016.css',
   'gc-staff-invoice-system-20261116.js','gc-staff-tracking-intake.js','gc-staff-excel-review.js','gc-staff-carton-tools-20261017.js','gc-staff-command-system-20261017.css','gc-accessibility-mobile-20261021.css','gc-realtime-notifications-20261003.js',
@@ -115,7 +115,7 @@ const portalCss = read('app/portal.css')
 const executableInlineScript = /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i
 const portalScripts = [...portalHtml.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1])
 const portalChecks = [
-  ['portal loads only the pinned same-origin SDK and its own controller, with no inline script', portalScripts.length === 2 && portalScripts[0] === '/vendor/supabase-2.120.0.js' && /^\/app\/portal\.js\?v=/.test(portalScripts[1]) && !executableInlineScript.test(portalHtml)],
+  ['portal loads only the pinned same-origin SDK, the shared media helper and its own controller, with no inline script', portalScripts.length === 3 && portalScripts[0] === '/vendor/supabase-2.120.0.js' && /^\/gc-media-20261214\.js\?v=/.test(portalScripts[1]) && /^\/app\/portal\.js\?v=/.test(portalScripts[2]) && !executableInlineScript.test(portalHtml)],
   ['portal HTML has no inline event handlers', !/\son(?:click|change|submit|input|load|error|keydown|keyup|focus|blur)\s*=/i.test(portalHtml)],
   ['portal styles and fonts are same-origin', !/https?:\/\/(?!globall-cloud\.pages\.dev|wa\.me|www\.w3\.org)/.test(portalHtml.replace(/<meta[^>]+>/g, '').replace(/<a\b[^>]*>/g, '')) && /url\(["']\/vendor\/fonts\/vazirmatn-variable-33\.0\.3\.woff2["']\)/.test(portalCss)],
   ['portal creates exactly one Supabase client, pinned to production, with PKCE', (portal.match(/createClient\(/g) || []).length === 1 && portal.includes("'https://ahslifnthiwfkmaswjno.supabase.co'") && portal.includes("flowType: 'pkce'")],
@@ -157,10 +157,10 @@ const staffBootWatchdog = read('staff-os-boot-watchdog-20261124.js')
 const staffLoader = read('staff-os-v5-enhancement-loader-20261017.js')
 const authGatedStaffScripts = [
   '/gc-staff-navigation-groups-20261019.js?v=3',
-  '/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-3',
+  '/gc-staff-excel-review.js?v=20261214-lazy-xlsx-1',
   '/gc-staff-traffic-intelligence.js?v=20261213-1',
   '/gc-staff-customer-bridge-20261019.js?v=3',
-  '/gc-staff-land-manifest-20261018.js?v=6',
+  '/gc-staff-land-manifest-20261018.js?v=7',
   '/staff-ai-workspace-20260915.js?v=20260915-1',
   '/staff-console-hardening-20260916.js?v=20260916-1',
   '/gc-staff-final-20260922.js?v=1',
@@ -170,7 +170,7 @@ const authGatedStaffScripts = [
   '/staff-os-final-visibility-guard.js?v=20261004-1',
   '/gc-staff-carton-tools-20261017.js?v=2',
   '/gc-staff-invoice-system-20261116.js?v=10',
-  '/gc-staff-tracking-intake.js?v=20261127-3'
+  '/gc-staff-tracking-intake.js?v=20261214-media-1'
 ];
 if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`) && !read('staff-os-v5-enhancement-loader-20261017.js').includes(`'${src}'`)) ||
     authGatedStaffScripts.some((src) => staff.includes(src))) {
@@ -223,7 +223,7 @@ if (!shopAuthMigration.includes('private.is_real_authenticated_session()') ||
 
 const staffV5Entry = read('staff-os-v5.html')
 const staffV5Loader = read('staff-os-entry-loader-20261124.js')
-if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261213-audit-1') ||
+if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261214-media-1') ||
     !staffV5Loader.includes('staff-os-v5-20261017.js') ||
     !productionMiddleware.includes("new URL('/staff-os-v5', url)") ||
     !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)")) {
@@ -239,8 +239,11 @@ if (!staffV5Loader.includes("const SDK_SOURCES = ['/vendor/supabase-2.120.0.js']
 {
   const thirdParty = [...staff.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="(https?:\/\/[^"]+)"/g)].map((match) => match[1])
   thirdParty.length ? fail(`Staff Console must not load third-party scripts or styles: ${thirdParty.join(', ')}`) : ok('Staff Console loads every script, stylesheet and font from this origin')
-  if (!staff.includes('/vendor/xlsx-0.20.3.full.min.js') || staff.includes('xlsx@0.18.5')) fail('Staff Excel tools must use the patched same-origin SheetJS 0.20.3')
-  else ok('Staff Excel tools use the patched same-origin SheetJS 0.20.3')
+  // SheetJS is fetched on demand by gc-media, never as a startup <script>, and only the patched 0.20.3 build.
+  const media = read('gc-media-20261214.js')
+  if (!media.includes("const XLSX_SRC = '/vendor/xlsx-0.20.3.full.min.js'") || !staff.includes('/gc-media-20261214.js?v=') || staff.includes('/vendor/xlsx-')
+    || [staff, media].some((text) => text.includes('xlsx@0.18.5'))) fail('Staff Excel tools must load the patched same-origin SheetJS 0.20.3 on demand through gc-media')
+  else ok('Staff Excel tools load the patched same-origin SheetJS 0.20.3 on demand through gc-media')
   if (!read('gc-staff-tracking-intake.js').includes('/vendor/zxing-browser-0.2.1.min.js') || read('gc-staff-tracking-intake.js').includes('unpkg.com')) fail('Staff barcode scanner must load ZXing from /vendor')
   else ok('Staff barcode scanner loads ZXing from /vendor')
 }
@@ -364,7 +367,7 @@ else ok('Staff OS loads the short-viewport accessibility repair');
 if (!staffV5Script.includes('Globall Cloud Staff') || !staffV5Script.includes('document.title') || !read('gc-staff-land-manifest-20261018.js').includes("document.title='مانيفێستی دوبەی — Globall Cloud Staff'")) fail('Staff console document title must track the active view');
 else ok('Staff document title follows the active panel and land manifest');
 
-if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261213-audit-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261213-audit-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261213-audit-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
+if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261214-media-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261214-media-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261214-media-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
 else ok('Staff OS loads the scoped command-system design layer')
 
 if (!staff.includes('<script src="/vendor/qrcode-1.5.1.js" defer data-gc-qrcode="1"></script>') || !staff.includes('<script src="/vendor/JsBarcode-3.11.6.all.min.js" defer data-gc-jsbarcode="1"></script>')) fail('Staff QRCode and barcode libraries must be same-origin pinned vendor bundles with deterministic deferred loading')
@@ -373,7 +376,7 @@ else ok('Staff QRCode and barcode libraries are same-origin pinned deferred bund
 const trackingIntake = read('gc-staff-tracking-intake.js');
 const trackingCustomerSearch = read('supabase/functions/account-admin/index.ts');
 const trackingReceiptBackend = read('supabase/functions/warehouse-receiving/index.ts');
-if (!staffLoader.includes("'/gc-staff-tracking-intake.js?v=20261127-3'") ||
+if (!staffLoader.includes("'/gc-staff-tracking-intake.js?v=20261214-media-1'") ||
     !trackingIntake.includes('BrowserMultiFormatReader') ||
     !trackingIntake.includes("kind=customer_match") ||
     !trackingIntake.includes('tracking_number=') ||
@@ -491,11 +494,11 @@ else ok('Repository validation guards the retired public registration endpoint')
 if (!branchCashAuditMigration.includes('branch is null') || !branchCashAuditMigration.includes('recorded_by is not null') || !branchCashAuditMigration.includes('source_ref is not null') || !branchCashAuditMigration.includes('recorded_by = (select auth.uid())')) fail('Branch cash ledger must enforce FX/audit completeness and self-attributed writes');
 if (!branchCashModule.includes('recorded_by: user.id') || !branchCashModule.includes("source: 'staff_console'") || !branchCashModule.includes('fx_rate_to_usd: fxRate') || branchCashModule.includes(".from('ledger_cash_entries').update(") || branchCashModule.includes(".from('ledger_cash_entries').delete(")) fail('Branch cash UI must make audited append-only ledger writes');
 if (!staff.includes('gc-staff-branch-cash-20261211.js?v=2') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
-if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261213-audit-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261213-audit-1" defer')) fail('Staff structured cargo editor controller is not loaded through the deterministic deferred entry loader')
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261214-media-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261214-media-1" defer')) fail('Staff structured cargo editor controller is not loaded through the deterministic deferred entry loader')
 
 const mobileLoader = read('staff-os-v5-enhancement-loader-20261017.js')
 if (!mobileLoader.includes("'/gc-staff-mobile-dock-20261016.js?v=9'")) fail('Staff V5 must load the single mobile dock from its authenticated-shell enhancement loader')
-if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261213-audit-1')) fail('Staff enhancement loader cache-buster is stale')
+if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261214-media-1')) fail('Staff enhancement loader cache-buster is stale')
 if (!staff.includes('data-gc-mobile-dock-preload="1"') || !staff.includes('/gc-staff-mobile-dock-20261016.css?v=6')) fail('Mobile dock CSS must be preloaded before the app initializes')
 if (mobileLoader.indexOf("'/gc-staff-mobile-dock-20261016.js?v=9'") > mobileLoader.indexOf("'/staff-os-v5-shipment-create-fix.js?v=20260912-2'")) fail('Mobile navigation must initialize before optional staff bridges')
 if (!mobileLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'") || !mobileLoader.includes("loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2')") || !mobileLoader.includes("loadStyle('/gc-staff-mobile-elegance-20261106.css?v=3')") && !staff.includes('gc-staff-mobile-elegance-20261106.css?v=3')) fail('Staff responsive dock and final refinement cascade are missing')
@@ -595,7 +598,7 @@ if (!staffV5Script.includes('data-dubai-alert-open-warehouse') || !staffV5Script
 else ok('Warehouse notification center provides safe empty and warehouse handoff states')
 if (!staffV5Script.includes('notification_status') || !staffV5Script.includes('result.notification?.not_applicable') || !staffV5Script.includes('isDubaiLocation')) fail('Warehouse notification status must remain Dubai-scoped and idempotent')
 else ok('Warehouse notification status remains Dubai-scoped and retry-safe')
-if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261213-audit-1'") || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2')) fail('Staff notification center release must use immutable-cache asset URLs')
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261214-media-1'") || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2')) fail('Staff notification center release must use immutable-cache asset URLs')
 else ok('Staff notification center assets use cache-busted URLs')
 console.log('Invoice finance contract')
 const invoiceSystem = read('gc-staff-invoice-system-20261116.js')
@@ -632,7 +635,7 @@ const excelReviewChecks = [
   ['Excel workbook parser is sparse and preserves legacy wide-matrix warnings', staffExcelReview.includes('Object.entries(worksheet)') && !staffExcelReview.includes('sheet_to_json') && staffExcelReview.includes('wide_legacy_matrix_requires_manual_mapping') && staffExcelReview.includes("_format: 'sparse-cells-v1'") && staffExcelReview.includes('raw.cells.map') && staffExcelReview.includes('if (column <= 40) row.raw[column - 1] = value;')],
   ['Excel row review is paginated and computes approval counts across the full batch', staffExcelReview.includes('pageSize = 100') && staffExcelReview.includes('gcExcelNext') && excelImportControl.includes('total_count: page.count || 0') && excelImportControl.includes(".range(offset, offset + pageSize - 1)")],
   ['Excel staging access is restricted to finance roles in both UI and API', excelImportControl.includes("const REVIEW_ROLES = new Set(['super_admin', 'admin', 'accountant', 'finance'])") && staffRuntime.includes("(tab === 'finance' || tab === 'excel-review') && !canViewFinance()") && staffRuntime.includes("[['finance','دارایی',''],['excel-review','Excel · پشکنین','']]")],
-  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261211-sparse-compressed-pagination-3'")],
+  ['Excel review script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-excel-review.js?v=20261214-lazy-xlsx-1'")],
 ]
 for (const [label, passed] of excelReviewChecks) passed ? ok(label) : fail(label)
 

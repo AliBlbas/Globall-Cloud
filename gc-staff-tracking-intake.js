@@ -220,7 +220,9 @@ async function saveReceipt(){
   const form=new FormData();form.append('customer_code',code);form.append('customer_phone',c.phone||c.phone2||c.whatsapp_phone||'');form.append('location',$('#gcScanLocation').value);
   form.append('tracking_number',tr);form.append('carrier',$('#gcScanCarrier').value.trim()||'Unknown carrier');form.append('invoice_number',$('#gcScanInvoice').value.trim());form.append('gross_weight_kg',$('#gcScanWeight').value.trim());
   form.append('total_packages',String(Number($('#gcScanPackages').value||1)));form.append('item_summary',$('#gcScanItem').value.trim());form.append('scan_type','barcode');form.append('label_capture_method','camera_barcode');form.append('ocr_text','Tracking barcode: '+tr);form.append('idempotency_key',crypto.randomUUID());
-  if(state.shipment?.id)form.append('shipment_id',String(state.shipment.id));form.append('photos',photo,photo.name||'tracking-label.jpg');
+  // The evidence photo is re-encoded on the device (~250 KB); if that fails the original is sent.
+  const evidence=window.gcMedia?.shrinkImage?await window.gcMedia.shrinkImage(photo):photo;
+  if(state.shipment?.id)form.append('shipment_id',String(state.shipment.id));form.append('photos',evidence,evidence.name||'tracking-label.jpg');
   const res=await fetch(API,{method:'POST',headers:{Authorization:'Bearer '+state.session.access_token,apikey:KEY},body:form,cache:'no-store'}),data=await res.json().catch(()=>({}));
   if(!res.ok)throw new Error(data.error||'وەسڵ تۆمار نەکرا.');
   const receipt=data.receipt||{},chain=data.chain||{};

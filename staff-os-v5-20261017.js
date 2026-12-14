@@ -2238,6 +2238,12 @@ async function renderCustomers() {
       fd.set('scan_type',prefill.scanType||'qr');
       button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='لە تۆمارکردن و ناردنی ئاگادارکردنەوەدایە…';
       try{
+        // Phone photos are re-encoded on the device (~250 KB each); any photo that cannot be is sent as it is.
+        if(window.gcMedia?.shrinkAll){
+          const smaller=await window.gcMedia.shrinkAll(files);
+          fd.delete('photos');
+          smaller.forEach(file=>fd.append('photos',file,file.name));
+        }
         const result=await request(FN.warehouse,'/',{method:'POST',body:fd});
         closeModal();
         const code=result.customer?.code||result.receipt?.gc_code_detected||result.receipt?.gc_code||prefill.code||'GC';
@@ -2482,7 +2488,8 @@ async function renderCustomers() {
   // A save button runs once until its request finishes: a double click on "create customer"
   // used to send two creates for the same GC code. Handlers are set right after openModal,
   // so they are wrapped on the next microtask.
-  function guardModalActions(root){root?.querySelectorAll('.modal-foot button.primary,button[id^="save"]').forEach(btn=>{const fn=btn.onclick;if(typeof fn!=='function'||fn.__gcGuarded)return;const guarded=async function(event){if(btn.dataset.busy==='1')return;btn.dataset.busy='1';btn.disabled=true;btn.setAttribute('aria-busy','true');try{return await fn.call(this,event)}finally{delete btn.dataset.busy;btn.disabled=false;btn.removeAttribute('aria-busy')}};guarded.__gcGuarded=true;btn.onclick=guarded})}
+  // The handler starts before the button is disabled: handlers such as Save receipt stop early when their button is already disabled.
+  function guardModalActions(root){root?.querySelectorAll('.modal-foot button.primary,button[id^="save"]').forEach(btn=>{const fn=btn.onclick;if(typeof fn!=='function'||fn.__gcGuarded)return;const guarded=async function(event){if(btn.dataset.busy==='1')return;btn.dataset.busy='1';let run;try{run=fn.call(this,event)}catch(error){delete btn.dataset.busy;throw error}btn.disabled=true;btn.setAttribute('aria-busy','true');try{return await run}finally{delete btn.dataset.busy;btn.disabled=false;btn.removeAttribute('aria-busy')}};guarded.__gcGuarded=true;btn.onclick=guarded})}
   function closeModal(){const modal=document.getElementById('gcModal');modal?.querySelectorAll('img[data-receipt-preview-url]').forEach(image=>{try{URL.revokeObjectURL(image.dataset.receiptPreviewUrl||image.src)}catch{}});modal?.remove();stopScanner();}
 
   async function scannerModal(kind){

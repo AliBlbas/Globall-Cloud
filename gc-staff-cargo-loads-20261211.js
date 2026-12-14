@@ -136,8 +136,11 @@
   }
   const post = (action, data) => api('', { method: 'POST', json: { action, data } });
 
-  // Phone photos are large; send them at 1800px so a receipt uploads quickly.
+  // Phone photos are 2–5 MB: gcMedia re-encodes them on the phone (1600 px, ~250 KB)
+  // before upload and keeps the original whenever that fails. The code below is the
+  // older fallback, used only if gc-media did not load.
   async function shrink(file) {
+    if (window.gcMedia?.shrinkImage) return window.gcMedia.shrinkImage(file);
     if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 900 * 1024 || typeof createImageBitmap !== 'function') return file;
     try {
       const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
@@ -470,7 +473,7 @@
     root.querySelector('[data-back]').addEventListener('click', () => { S.q = ''; S.filter = 'all'; goBack().catch(fail); });
     root.querySelector('[data-receive]')?.addEventListener('click', () => receiveModal(S.load).catch((e) => toast(kuError(e.message), 'bad')));
     root.querySelector('[data-settings]')?.addEventListener('click', () => loadSettings().catch((e) => toast(kuError(e.message), 'bad')));
-    root.querySelector('[data-export]').addEventListener('click', exportLoad);
+    root.querySelector('[data-export]').addEventListener('click', (e) => exportLoad(e.currentTarget).catch((err) => toast(kuError(err?.message), 'bad')));
     bindOps(root);
     root.querySelector('[data-apply]')?.addEventListener('click', async (e) => {
       e.currentTarget.disabled = true;
@@ -1156,7 +1159,13 @@
   }
 
   // ---------- export ----------
-  function exportLoad() {
+  // SheetJS is fetched on first use (gcMedia.loadXlsx); null means "fall back to CSV".
+  async function excelLib() {
+    if (window.XLSX?.utils) return window.XLSX;
+    try { return window.gcMedia?.loadXlsx ? await window.gcMedia.loadXlsx() : null; } catch { return null; }
+  }
+
+  async function exportLoad(button) {
     const L = S.load, money = S.can.money, fx = Number(L.fx_iqd_per_usd || 1680);
     const R = routeOf(L), byCbm = R.unit === 'cbm', u = unitName(R.unit), place = oName(R.origin);
     const rows = S.items.map((i) => {
@@ -1176,11 +1185,14 @@
       return row;
     });
     const name = 'load-' + String(L.load_code).replace(/[^\w-]+/g, '_');
-    if (window.XLSX?.utils) {
-      const wb = window.XLSX.utils.book_new();
-      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(rows), 'بار ' + String(L.load_code).slice(0, 20));
-      window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(types), 'کورتە');
-      window.XLSX.writeFile(wb, name + '.xlsx');
+    if (button) button.disabled = true;
+    let X = null;
+    try { X = await excelLib(); } finally { if (button) button.disabled = false; }
+    if (X) {
+      const wb = X.utils.book_new();
+      X.utils.book_append_sheet(wb, X.utils.json_to_sheet(rows), 'بار ' + String(L.load_code).slice(0, 20));
+      X.utils.book_append_sheet(wb, X.utils.json_to_sheet(types), 'کورتە');
+      X.writeFile(wb, name + '.xlsx');
       return;
     }
     const cols = Object.keys(rows[0] || { GC: '' });
