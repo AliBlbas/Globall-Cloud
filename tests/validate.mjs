@@ -247,6 +247,19 @@ const surfaceChecks = [
       && lr.includes("facingMode: { ideal: 'environment' }") && ops.includes("onCode: (code) => enqueue(code, 'camera')") && ops.includes('function liveOnce(title)')
       && ops.includes('cam?.stop()') && css.includes('.gc-lr-live{') && /Permissions-Policy: camera=\(self\)/.test(read('_headers'))
   })()],
+  ['origin staff scan one customer\'s many parcels with the camera kept open: courier numbers only, one queue, one summary notice', (() => {
+    const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), loads = read('gc-staff-cargo-loads-20261211.js'), fn = read('supabase/functions/cargo-loads/index.ts')
+    return ops.includes('async function bulkReceive(load, preset = {})') && ops.includes('window.gcCargoOps = Object.freeze({ erbilScan, bulkReceive,')
+      && ops.includes("fd.append('bulk', '1');") && ops.includes("fd.append('session', session);") && ops.includes("kit.post('receive_summary', { item_id: id, session, trackings:")
+      && ops.includes("onCode: (code, info) => enqueue(code, { format: info?.format, method: 'camera' })") && ops.includes("if (LR.isShopOrder?.(code)) return { code, skip: 'order' };")
+      && ops.includes("kind === 'prealert_other_customer'") && ops.includes("kind === 'duplicate_parcel'") && (ops.match(/scannerInput\(input, /g) || []).length >= 3
+      && ops.includes('retry: failed.has(code) });') && existsSync(join(ROOT, 'tests/cargo-bulk-scan.browser.mjs'))
+      && lr.includes('declined.add(code)') && lr.includes("onCode(code, { format: formatName(format) }) !== false")
+      && loads.includes('typeof ops()?.bulkReceive === \'function\'') && loads.includes('typesFor: (origin, mode) => typesFor(origin, mode),')
+      && fn.includes("if (action === 'receive_summary')") && fn.includes("code: 'prealert_other_customer'") && fn.includes('const wantStickers = !bulk &&')
+      && fn.includes('`cargo:${item.id}:${origin}:scan:${session}`') && fn.includes('const expected = Math.max(Number(item?.boxes || 0) || parcels.length, scanned)')
+      && staff.includes('/gc-cargo-ops-20261212.css?v=3') && read('gc-cargo-ops-20261212.css').includes('.gcb-board{')
+  })()],
   ['each Erbil scan is answered in one round of database reads', (() => {
     const fn = read('supabase/functions/cargo-loads/index.ts')
     return fn.includes("parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),")

@@ -180,6 +180,13 @@ function uuid(v: unknown, label: string) {
   if (!UUID.test(s)) throw bad(`${label} is required`)
   return s.toLowerCase()
 }
+// The id a camera scan gives itself, kept in the activity log and the summary notice key.
+function sessionId(v: unknown) {
+  const s = text(v).toLowerCase()
+  if (!s) return null
+  if (!UUID.test(s)) throw bad('Scan session must be a UUID')
+  return s
+}
 function isoDate(v: unknown) {
   const s = text(v)
   if (!s) return new Date().toISOString().slice(0, 10)
@@ -383,9 +390,12 @@ const fmt3 = (n: unknown) => {
   return Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 3 }) : '-'
 }
 export const routeLabel = (load: any) => `${MODE_KU[modeOf(load)]} · ${ORIGIN_KU[originOf(load)]} ← هەولێر`
-export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null } = {}) {
+export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null, parcels?: number } = {}) {
   const who = [item.gc_code, item.customer_label && item.customer_label !== item.gc_code ? item.customer_label : null].filter(Boolean).join(' · ')
   const head = `Globall Cloud | ${who}`
+  // A camera scan of many parcels: how many came in now, and what the line holds in all.
+  if (stage === 'dubai' && receipt.parcels) return [head, `✅ ${receipt.parcels} پارسێلت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`, routeLabel(load), `جۆر: ${iso(item.item_type)}`,
+    `کۆی ئەم بارە: کارتۆن: ${item.boxes} · دانە: ${item.pieces}`].join('\n')
   if (stage === 'dubai') return [head, `✅ کاڵاکانت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`, routeLabel(load), `جۆر: ${iso(item.item_type)}`,
     `کارتۆن: ${receipt.boxes ?? item.boxes} · دانە: ${receipt.pieces ?? item.pieces}`,
     receipt.tracking ? `تراکینگ: ${iso(receipt.tracking)}` : null,
@@ -890,7 +900,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const load = await getLoad(admin, loadId)
   const origin = originOf(load), mode = modeOf(load)
   if (!can.origins.includes(origin)) throw forbidden(`Only ${origin} warehouse staff can receive goods into this load`)
-  if (load.status !== 'receiving') throw new Fail(409, 'This load is no longer receiving goods. Open a new load.')
+  if (load.status !== 'receiving') throw new Fail(409, 'This load is no longer receiving goods. Open a new load.', { code: 'load_not_receiving' })
   const type = itemType(form.get('item_type'))
   const boxes = wholeNumber(form.get('boxes'), 'Boxes', 9999)!
   const pieces = wholeNumber(form.get('pieces'), 'Pieces', 99999)!
@@ -901,8 +911,14 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const tracking = cleanTracking(form.get('tracking_number'))
   const carrier = shortText(form.get('carrier'), 'Carrier', 40)
   const readMethod = READ_METHODS.has(text(form.get('read_method'))) ? text(form.get('read_method')) : 'manual'
+  // A camera or scanner session for one customer's many parcels: no portal
+  // notice per parcel (receive_summary sends one at the end), and a number
+  // registered in advance for someone else is held until staff choose.
+  const bulk = YES.has(text(form.get('bulk')).toLowerCase())
+  const prealertOk = YES.has(text(form.get('prealert_ok')).toLowerCase())
+  const session = bulk ? sessionId(form.get('session')) : null
   // One sticker per carton received now (one for loose pieces).
-  const wantStickers = YES.has(text(form.get('stickers')).toLowerCase())
+  const wantStickers = !bulk && YES.has(text(form.get('stickers')).toLowerCase())
   const stickerCount = boxes > 0 ? boxes : 1
   if (wantStickers && stickerCount > MAX_STICKERS) throw bad(`At most ${MAX_STICKERS} stickers can be printed at once`)
   let prealert: Awaited<ReturnType<typeof findPrealert>> = null
@@ -928,6 +944,11 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const label = customer ? text(customer.name) || gc || '' : text(form.get('customer_label'))
   if (!label) throw bad('GC customer code or customer name is required')
   if (label.length > 120) throw bad('Customer name must be at most 120 characters')
+  if (bulk && prealert && !prealertOk && !(customer && String(customer.id) === String(prealert.customer.id))) {
+    throw new Fail(409, 'This parcel was registered in advance for another customer.', {
+      code: 'prealert_other_customer', tracking_number: tracking, owner: { gc_code: prealert.customer.gc_code ?? null, name: prealert.customer.name ?? null },
+    })
+  }
 
   let rate: number | null = null
   if (customer) {
@@ -952,9 +973,11 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const item = Array.isArray(data) ? data[0] : data
   if (!item?.id) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw new Error('cargo_receive_line_v2 returned no row') }
   const receipt = { boxes, pieces, photos: up.paths.length, tracking }
-  const note = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:${crypto.randomUUID()}`, 'cargo_dubai_received',
-    `کاڵاکانت لە ${ORIGIN_KU[origin]} وەرگیران`,
-    [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(type), `${boxes} کارتۆن`, `${pieces} دانە`, up.paths.length ? `${up.paths.length} وێنە` : null, tracking ? iso(tracking) : null].filter(Boolean).join(' · '))
+  const note = bulk
+    ? { linked: Boolean(customer?.auth_user_id), queued: false, deferred: true }
+    : await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:${crypto.randomUUID()}`, 'cargo_dubai_received',
+      `کاڵاکانت لە ${ORIGIN_KU[origin]} وەرگیران`,
+      [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(type), `${boxes} کارتۆن`, `${pieces} دانە`, up.paths.length ? `${up.paths.length} وێنە` : null, tracking ? iso(tracking) : null].filter(Boolean).join(' · '))
   // The goods are received either way; if the stickers fail, they can be printed from the line.
   let stickerSetOut: any = null, stickersFailed = false
   if (wantStickers) {
@@ -965,13 +988,57 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const prealertOut = prealert ? { id: prealert.id, matched: Boolean(customer && String(customer.id) === String(prealert.customer.id)),
     owner: { gc_code: prealert.customer.gc_code, name: prealert.customer.name } } : null
   await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, origin, mode, gc_code: gc, item_type: type, boxes, pieces, photos: up.paths.length, tracking, read_method: tracking ? readMethod : null, stickers: stickerSetOut ? stickerCount : 0,
-    ...(prealertOut ? { prealert: prealertOut.matched ? 'matched' : 'other_customer' } : {}) })
+    ...(prealertOut ? { prealert: prealertOut.matched ? 'matched' : 'other_customer' } : {}), ...(bulk ? { bulk: true, session } : {}) })
   return {
     prealert: prealertOut,
     sticker_set: stickerSetOut, stickers_failed: stickersFailed,
     item: itemOut(item, can), load: loadOut(load, can),
     customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, whatsapp_group_name: customer.whatsapp_group_name || null, has_account: Boolean(customer.auth_user_id) } : null,
     notification: note, whatsapp_text: whatsappText('dubai', load, item, receipt), tracking_number: tracking,
+  }
+}
+
+// The end of a camera scan: one portal notice and one WhatsApp text for the
+// parcels of the scan that this staff member put on the line. The phone sends
+// the numbers it saved, so no clock is trusted; sending the summary twice for
+// the same scan changes nothing, as the notice has one key per scan.
+const SUMMARY_MAX = 5000
+async function receiveSummary(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.origins.length) throw forbidden('Only warehouse staff of the origin can receive goods')
+  const id = uuid(body.item_id, 'Line')
+  const session = sessionId(body.session)
+  if (!session) throw bad('Scan session is required')
+  const sent = Array.isArray(body.trackings) ? body.trackings : []
+  if (!sent.length || sent.length > SUMMARY_MAX) throw bad(`Send the parcel numbers of this scan (1 to ${SUMMARY_MAX})`)
+  const trackings = [...new Set(sent.map((t: unknown) => trackingText(t)).filter((t: string) => TRACKING.test(t)))]
+  const item = await getItem(admin, id)
+  const load = await getLoad(admin, item.load_id)
+  const origin = originOf(load), mode = modeOf(load)
+  if (!can.origins.includes(origin)) throw forbidden(`Only ${origin} warehouse staff can receive goods into this load`)
+  let parcels = 0
+  for (const part of chunks(trackings, 150)) {
+    const r = await admin.from('cargo_parcels').select('tracking_number').eq('item_id', id).eq('created_by', staff.id).in('tracking_number', part)
+    if (r.error) throw r.error
+    parcels += (r.data ?? []).length
+  }
+  const customer = item.directory_customer_id ? await customerById(admin, String(item.directory_customer_id)) : null
+  let waiting: number | null = null
+  if (customer) {
+    const w = await admin.from('cargo_prealerts').select('id').eq('directory_customer_id', customer.id).eq('origin', origin).eq('status', 'waiting').range(0, 1999)
+    if (w.error) throw w.error
+    waiting = (w.data ?? []).length
+  }
+  const note = parcels
+    ? await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:scan:${session}`, 'cargo_dubai_received',
+      `${parcels} پارسێلت لە ${ORIGIN_KU[origin]} وەرگیران`,
+      [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(item.item_type), `${parcels} پارسێل`, `کۆی ئەم بارە: ${item.boxes} کارتۆن · ${item.pieces} دانە`].join(' · '))
+    : { linked: Boolean(customer?.auth_user_id), queued: false }
+  if (parcels) await audit(admin, staff, 'dubai_scan_summary', item.id, { load_id: load.id, origin, parcels, session, notified: note.queued })
+  return {
+    parcels, prealerts_waiting: waiting, notification: note,
+    whatsapp_text: parcels ? whatsappText('dubai', load, item, { parcels }) : null,
+    item: itemOut(item, can), load: loadOut(load, can),
+    customer: customer ? { id: customer.id, gc_code: customer.gc_code ?? null, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, whatsapp_group_name: customer.whatsapp_group_name || null, has_account: Boolean(customer.auth_user_id) } : null,
   }
 }
 
@@ -1197,7 +1264,8 @@ function groupParcels(rows: any[]) {
 }
 export function cartonProgress(item: any, parcels: any[]) {
   const scanned = parcels.filter((p) => p.erbil_scanned_at).length
-  const expected = Math.max(Number(item?.boxes || 0), scanned) || parcels.length
+  // Counted at the origin as cartons, or (pieces only) one per registered parcel.
+  const expected = Math.max(Number(item?.boxes || 0) || parcels.length, scanned)
   return {
     expected, registered: parcels.length,
     in_erbil: Math.min(scanned, expected),
@@ -1640,6 +1708,7 @@ Deno.serve(async (req) => {
     if (action === 'apply_rates') return json(req, { ok: true, ...(await applyRates(admin, staff, can, data)) })
     if (action === 'stickers') return json(req, { ok: true, ...(await makeStickers(admin, staff, can, data)) })
     if (action === 'erbil_scan') return json(req, { ok: true, ...(await erbilScan(admin, staff, can, data)) })
+    if (action === 'receive_summary') return json(req, { ok: true, ...(await receiveSummary(admin, staff, can, data)) })
     if (action === 'record_payment') return json(req, { ok: true, ...(await recordPayment(admin, staff, can, data)) })
     if (action === 'void_payment') return json(req, { ok: true, ...(await voidPayment(admin, staff, can, data)) })
     if (action === 'prealert_add') return json(req, { ok: true, ...(await staffPrealertAdd(admin, staff, can, data)) })

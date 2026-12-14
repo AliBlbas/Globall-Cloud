@@ -100,6 +100,9 @@
     [/Unauthorized/i, 'چوونەژوورەوە بەسەرچووە. پەڕەکە نوێ بکەرەوە.'],
     [/changed meanwhile/i, 'بارەکە لەم ماوەیەدا گۆڕاوە. نوێی بکەرەوە.'],
     [/At most \d+ stickers|how many stickers/i, 'ژمارەی ستیکەر لە 1 تا 300 بێت.'],
+    [/registered in advance for another customer/i, 'ئەم پارسێلە پێشوەختە بۆ کڕیارێکی دیکە تۆمارکراوە.'],
+    [/Scan session/i, 'سکانەکە دووبارە بکەرەوە (ژمارەی سکان نەناسرا).'],
+    [/parcel numbers of this scan/i, 'هیچ پارسێلێک لەم سکانەدا تۆمار نەکرابوو.'],
     [/unique sticker codes/i, 'ستیکەرەکان دروست نەبوون؛ دووبارە هەوڵ بدە.'],
   ];
   const kuError = (msg) => {
@@ -438,6 +441,7 @@
     const carrier = L.carrier_name || 'DARGUL';
     const acts = [];
     if (st === 'receiving' && here) acts.push('<button class="btn primary" data-receive>+ وەرگرتنی کاڵا</button>');
+    if (st === 'receiving' && here && typeof ops()?.bulkReceive === 'function') acts.push('<button class="btn primary" data-bulk>📦 زۆر پارسێل · کامێرای بەردەوام</button>');
     if (st === 'receiving' && (here || can.rates)) acts.push('<button class="btn" data-status="shipped">داخستن و ناردن بۆ هەولێر</button>');
     if (st === 'shipped' && (here || can.rates)) acts.push('<button class="btn ghost" data-status="receiving">گەڕانەوە بۆ وەرگرتن</button>');
     if (st === 'shipped' && (can.erbil || here || can.rates)) acts.push('<button class="btn" data-status="arrived">گەیشتە هەولێر</button>');
@@ -472,6 +476,7 @@
     const root = view();
     root.querySelector('[data-back]').addEventListener('click', () => { S.q = ''; S.filter = 'all'; goBack().catch(fail); });
     root.querySelector('[data-receive]')?.addEventListener('click', () => receiveModal(S.load).catch((e) => toast(kuError(e.message), 'bad')));
+    root.querySelector('[data-bulk]')?.addEventListener('click', () => ops().bulkReceive(S.load).catch((e) => toast(kuError(e?.message), 'bad')));
     root.querySelector('[data-settings]')?.addEventListener('click', () => loadSettings().catch((e) => toast(kuError(e.message), 'bad')));
     root.querySelector('[data-export]').addEventListener('click', (e) => exportLoad(e.currentTarget).catch((err) => toast(kuError(err?.message), 'bad')));
     bindOps(root);
@@ -609,6 +614,7 @@
       '<form class="gl-form" data-form novalidate>'
       + '<div class="gl-scan">'
       + (scanner ? '<button type="button" class="btn primary gl-scan-btn" data-scan>📷 سکانی لیبڵ<small>بارکۆد و کۆدی GC بە یەک وێنە</small></button>' : '')
+      + (typeof ops()?.bulkReceive === 'function' ? '<button type="button" class="btn gl-scan-btn gl-bulk-btn" data-bulk>📦 زۆر پارسێل<small>یەک کڕیار · کامێرای بەردەوام</small></button>' : '')
       + '<div class="form-field"><label for="glTrack">ژمارەی تراکینگی پارسێل (بارکۆد)</label><input id="glTrack" class="field gl-big" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585" maxlength="64"></div>'
       + '<div class="gl-track-note" data-track-note aria-live="polite"></div></div>'
       + '<div class="gl-who"><div class="form-field"><label for="glGc">کۆدی کڕیار (GC)</label><input id="glGc" class="field gl-big" dir="ltr" inputmode="text" autocomplete="off" placeholder="GC-1234" maxlength="34"></div>'
@@ -712,6 +718,15 @@
       if (e.key !== 'Enter') return;
       e.preventDefault(); readMethod = 'barcode'; clearTimeout(trackTimer); checkTracking();
       (nocode.checked ? m.querySelector('#glLabel') : gc).focus();
+    });
+
+    // Many parcels of one customer: the camera stays open and every parcel goes onto the same line.
+    m.querySelector('[data-bulk]')?.addEventListener('click', () => {
+      const typed = gc.value.trim();
+      ops().bulkReceive(load, {
+        gc: typed, customer: customer && typed ? customer : null, nocode: nocode.checked, label: m.querySelector('#glLabel').value.trim(),
+        type: m.querySelector('#glType').value.trim(), date: m.querySelector('#glDate').value,
+      }).catch((err) => toast(kuError(err?.message), 'bad'));
     });
 
     m.querySelector('[data-scan]')?.addEventListener('click', async (e) => {
@@ -1242,5 +1257,6 @@
     photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, payPill, PAY, state: S, view, fail,
     openLoad: (id) => openLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,
+    typesFor: (origin, mode) => typesFor(origin, mode),
   });
 })();
