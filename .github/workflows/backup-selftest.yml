@@ -1,0 +1,129 @@
+name: Backup self-test
+
+# Proves the whole backup system on every change to it, with no secrets and
+# without touching production: a throwaway local Supabase plays production,
+# an in-memory bucket stands in for Cloudflare R2, and the backup is restored
+# into a second, empty Supabase and compared with the original. It runs the
+# same scripts as .github/workflows/backup.yml.
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/backup/**'
+      - 'tests/backup.behavior.mjs'
+      - 'tests/support/fake-s3.mjs'
+      - 'tests/support/fake-storage.mjs'
+      - 'tests/support/backup-selftest*'
+      - '.github/workflows/backup.yml'
+      - '.github/workflows/backup-selftest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SUPABASE_CLI: supabase@3.6.0
+  DO_NOT_TRACK: '1'
+  # Stand-in values for the in-memory bucket; none of them is a real credential.
+  R2_ENDPOINT: http://127.0.0.1:9000
+  R2_ACCOUNT_ID: selftest
+  R2_BUCKET: globall-cloud-backups
+  R2_ACCESS_KEY_ID: SELFTEST0ACCESS0KEY
+  R2_SECRET_ACCESS_KEY: selftest-stand-in-value
+  BACKUP_PASSPHRASE: selftest-stand-in-passphrase
+  SUPABASE_PROJECT_REF: selftest
+  DRILL_DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+
+jobs:
+  selftest:
+    name: Back up a local Supabase and restore it into another
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Check the tools
+        run: |
+          command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+          gpg --version | head -n 1
+          psql --version
+          docker --version
+          pw="$(openssl rand -hex 16)"
+          echo "::add-mask::$pw"
+          echo "SELFTEST_PASSWORD=$pw" >> "$GITHUB_ENV"
+
+      - name: Unit and command-line checks
+        run: node tests/backup.behavior.mjs
+
+      - name: Start the in-memory R2 bucket
+        run: |
+          nohup node tests/support/fake-s3.mjs --port 9000 --page-size 50 > "$RUNNER_TEMP/fake-r2.log" 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:9000/ && break; sleep 0.5; done
+
+      - name: Start a local Supabase that plays production
+        run: scripts/backup/local-supabase.sh start "$RUNNER_TEMP/prod"
+
+      - name: Give it data, files, a login, policies, triggers and a cron job
+        run: |
+          set -a; . "$RUNNER_TEMP/prod/drill.env"; set +a
+          psql "$DRILL_DB_URL" -X -q -f tests/support/backup-selftest-seed.sql
+          node tests/support/backup-selftest.mjs seed "$RUNNER_TEMP/prod/drill.env"
+
+      - name: Back up with the daily workflow's commands
+        run: |
+          set -a; . "$RUNNER_TEMP/prod/drill.env"; set +a
+          export SUPABASE_DB_URL="$DRILL_DB_URL" SUPABASE_URL="$DRILL_API_URL" SUPABASE_SERVICE_ROLE_KEY="$DRILL_SERVICE_KEY"
+          node scripts/backup/cli.mjs preflight --for backup
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          scripts/backup/dump-db.sh "$RUNNER_TEMP/dump"
+          node scripts/backup/cli.mjs db-upload --dir "$RUNNER_TEMP/dump" --stamp "$stamp" --pg-version 17
+          rm -rf "$RUNNER_TEMP/dump"
+          node scripts/backup/cli.mjs storage-backup --stamp "$stamp"
+          node scripts/backup/cli.mjs verify --db-set "$stamp" --storage-set "$stamp" --blobs all
+          sleep 1
+          node scripts/backup/cli.mjs storage-backup --stamp "$(date -u +%Y%m%dT%H%M%SZ)" | tee "$RUNNER_TEMP/second.log"
+          grep -q '; 0 uploaded,' "$RUNNER_TEMP/second.log" || { echo "::error::the second backup re-uploaded unchanged files"; exit 1; }
+
+      - name: Stop "production" and start an empty Supabase
+        run: |
+          scripts/backup/local-supabase.sh stop "$RUNNER_TEMP/prod"
+          scripts/backup/local-supabase.sh start "$RUNNER_TEMP/drill"
+
+      - name: Restore with the daily workflow's commands
+        run: |
+          set -a; . "$RUNNER_TEMP/drill/drill.env"; set +a
+          node scripts/backup/cli.mjs fetch-db --set latest --out "$RUNNER_TEMP/restore"
+          node scripts/backup/cli.mjs restore-db --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB"
+          node scripts/backup/cli.mjs check-restore --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB"
+          RESTORE_SUPABASE_KEY="$DRILL_SERVICE_KEY" node scripts/backup/cli.mjs restore-storage --set latest --to-url "$DRILL_API_URL" --apply
+
+      - name: The restored copy works like the original
+        run: |
+          node tests/support/backup-selftest.mjs check "$RUNNER_TEMP/drill/drill.env"
+          psql "$DRILL_DB" -X -q -At -f tests/support/backup-selftest-check.sql
+
+      - name: Production stays out of reach
+        run: |
+          if node scripts/backup/cli.mjs restore-db --dir "$RUNNER_TEMP/restore" --db-url 'postgresql://postgres.ahslifnthiwfkmaswjno:x@aws-0-eu-central-1.pooler.supabase.com:5432/postgres'; then
+            echo "::error::restore-db accepted the production database"; exit 1
+          fi
+          echo "ok: restore-db refused the production database"
+
+      - name: Clean up
+        if: always()
+        run: |
+          scripts/backup/local-supabase.sh stop "$RUNNER_TEMP/prod" || true
+          scripts/backup/local-supabase.sh stop "$RUNNER_TEMP/drill" || true
+          rm -rf "$RUNNER_TEMP/restore" "$RUNNER_TEMP/dump"
+          cat "$RUNNER_TEMP/fake-r2.log" || true

@@ -1,0 +1,158 @@
+# ڕێنمایی باکئەپ و گەڕاندنەوە — Globall Cloud
+
+**Workflow:** `.github/workflows/backup.yml` (ڕۆژانە، کاتژمێر 03:23ی هەولێر)  
+**شوێنی هەڵگرتن:** Cloudflare R2، bucket ـی تایبەت `globall-cloud-backups`  
+**ئامرازەکان:** `scripts/backup/` · **تاقیکردنەوە:** `tests/backup.behavior.mjs` و `.github/workflows/backup-selftest.yml`
+
+## چی باکئەپ دەکرێت
+
+| بەش | چی تێدایە | چەند جار |
+|---|---|---|
+| Database | `roles.sql`، `schema.sql`، `data.sql` (بە `supabase db dump`ـی فەرمی)؛ `extras.sql` (policy و trigger ـەکانی سەر `auth`/`storage` کە dump ـی ئاسایی جێیان دەهێڵێت)؛ `outbound.sql` (تەنها بۆ زانیاری: webhook، cron job، ناوی Vault secret) | هەموو ڕۆژێک، کۆپییەکی تەواو |
+| Storage | هەموو فایلێکی هەموو bucket ـێک (avatars، وێنەی بار، بەڵگەنامە، …) | هەموو ڕۆژێک؛ تەنها فایلی نوێ یان گۆڕاو بار دەکرێت |
+| مێژوو | هەر run ـێک تۆماری `status/runs/…-ok.json` یان `-failed.json` دەنووسێت | هەموو run ـێک |
+
+**ئەوەی تێیدا نییە** (لە کاتی گەڕاندنەوەی تەواودا بە دەست دووبارە دادەنرێنەوە): بەهای Vault secret ـەکان (تەنها ناوەکانیان لە `outbound.sql` هەن)، secret ـەکانی Edge Functions، ڕێکخستنەکانی Auth لە dashboard (SMTP، redirect URL)، و کۆدی Edge Functions (ئەوە لە git ـدایە).
+
+## چۆن دەتپارێزێت
+
+- **شاردنەوە (encryption):** هەموو فایلێک پێش ناردن بە gpg (OpenPGP، AES-256) دادەخرێت. بێ `BACKUP_PASSPHRASE` کەس ناتوانێت بیخوێنێتەوە، Cloudflare خۆیشی نا.
+- **پشکنینی سەلامەتی:** هەر فایلێک دوای ناردن دووبارە دادەبەزێنرێت و checksum ـەکەی (SHA-256) بەراورد دەکرێت. دواتر ڕۆژانە نموونەی 50 فایل، و ڕۆژانی یەکشەممە هەموو فایلەکان، دادەبەزێنرێن و دەکرێنەوە.
+- **تاقیکردنەوەی Restore ڕۆژانە:** هەر شەوێک backup ـی نوێ دەخرێتە Supabase ـێکی کاتی لەسەر runner. ژمارەی ڕیزی هەموو خشتەکان، policy، trigger و هەموو فایلەکان بەراورد دەکرێن، دواتر هەمووی دەسڕدرێتەوە.
+- **پاراستن لە سڕینەوەی هەڵە:** هیچ ئامرازێک فەرمانی سڕینەوەی (DELETE) تێدا نییە. هەر کلیلێک تەنها یەک جار دەنووسرێت (`If-None-Match: *`). **Bucket lock rule** ـی R2 ڕێگە نادات هیچ فایلێک پێش 30 ڕۆژ بسڕدرێتەوە یان بگۆڕدرێت، تەنانەت بە token ـی دزراویش. ئەگەر خشتەیەک لە ڕۆژێکەوە بۆ ڕۆژێکی تر زیاتر لە 20% کەم بێتەوە، issue ـی `backup-anomaly` دەکرێتەوە (تەنها ناوی خشتە و ڕێژەی سەدی، هیچ داتا یان ژمارەیەک نا).
+- **جیاکردنەوە لە Database ـی سەرەکی:** backup لە دابینکەرێکی تر (Cloudflare) هەڵدەگیرێت، نەک لە Supabase. `restore-db` هەرگیز نانووسێتە سەر project ـی production (`ahslifnthiwfkmaswjno`) و ڕەتی دەکاتەوە. job ـی restore drill هیچ کلیلێکی production ـی نییە.
+- **ئاگادارکردنەوە:** ئەگەر هەر قۆناغێک شکست بهێنێت، issue ـێک بە label ـی `backup-failure` دەکرێتەوە (یان comment لەسەر ئەوەی کراوەیە دادەنرێت) و GitHub ئیمەیڵی run ـی شکستخواردوو دەنێرێت. کە دواتر سەرکەوتوو بوو، issue ـەکە خۆی دادەخرێت.
+- **Log ـی گشتی:** repository گشتییە، بۆیە log ـەکان تەنها کۆی گشتی نیشان دەدەن (ژمارەی خشتە و فایل، قەبارە). هیچ ڕیزێکی داتا، ناوی فایل یان secret ـێک تێیاندا نییە، و هەڵەکانی psql پێش نیشاندان پاک دەکرێنەوە.
+
+## Setup · ڕێکخستنی یەکجاری
+
+### 1. Cloudflare R2 token
+Dashboard → **R2 Object Storage** → **Manage API tokens** → **Create API token**:
+- **Permissions:** `Object Read & Write`
+- **Specify bucket(s):** `Apply to specific buckets only` → `globall-cloud-backups`
+- **TTL:** Forever (یان بەرواری کۆتایی، و پێش ئەوە token ـی نوێ دروست بکە)
+
+دوای Create سێ شت دەردەکەون: **Access Key ID**، **Secret Access Key** و **Account ID** (لە ناو endpoint ـەکەدایە: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`). Secret تەنها یەک جار نیشان دەدرێت.
+
+### 2. Bucket lock (پاراستن لە سڕینەوە)
+R2 → `globall-cloud-backups` → **Settings** → **Bucket lock rules** → **Add rule**:
+- Rule name: `keep-30-days` · Prefix: بەتاڵ (هەموو bucket) · Retention: **30 days**
+
+### 3. Lifecycle (سڕینەوەی خۆکاری کۆنەکان)
+R2 → `globall-cloud-backups` → **Settings** → **Object lifecycle rules**:
+
+| Prefix | Action |
+|---|---|
+| `db/` | Delete objects after **180 days** |
+| `storage/manifests/` | Delete objects after **180 days** |
+| `status/` | Delete objects after **365 days** |
+
+⚠️ هیچ rule ـێک بۆ `storage/blobs/` دامەنێ: هەر فایلێکی Storage تەنها یەک کۆپی تێدایە و هەموو ڕۆژەکان پێکەوە بەکاری دەهێنن.
+
+### 4. Database connection string
+Supabase dashboard → **Connect** → **Session pooler**، شێوەکەی:
+`postgresql://postgres.ahslifnthiwfkmaswjno:[PASSWORD]@<pooler-host>:5432/postgres`
+
+(`<pooler-host>` وەک `aws-0-eu-central-1.pooler.supabase.com`ـە؛ ڕێک ئەوەی dashboard نیشانی دەدات کۆپی بکە، و `[PASSWORD]` بە password ـی ڕاستەقینە بگۆڕە.) Direct connection بەکارمەهێنە، چونکە runner ـەکانی GitHub پەیوەندیی IPv6 یان نییە. ئەگەر password ـەکەت لەبیر نییە، لە **Database → Settings → Reset database password** password ـێکی نوێی تەنها پیت و ژمارە دروست بکە. پێش ئەوە دڵنیابە هیچ شتێکی تر password ـە کۆنەکە بەکارناهێنێت.
+
+### 5. Passphrase ـی شاردنەوە
+لە کۆمپیوتەری خۆت: `openssl rand -base64 32`
+⚠️ **ئەمە لە شوێنێکی ئەمنی دەرەوەی GitHub ـیش هەڵبگرە** (password manager یان کاغەز لە سەندووقێکدا). ئەگەر GitHub secret ـەکە ون بێت و تۆ کۆپییەکت نەبێت، هیچ backup ـێک ناکرێتەوە.
+
+### 6. GitHub secrets
+Repository → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**:
+
+| ناو | بەها |
+|---|---|
+| `R2_ACCOUNT_ID` | Account ID ی Cloudflare |
+| `R2_ACCESS_KEY_ID` | Access Key ID ی token ـەکە |
+| `R2_SECRET_ACCESS_KEY` | Secret Access Key ی token ـەکە |
+| `SUPABASE_DB_URL` | connection string ـی هەنگاوی 4، لەگەڵ password ـی ڕاستەقینە |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → **Project Settings → API Keys** → `service_role` (یان secret key ـی `sb_secret_…`) |
+| `BACKUP_PASSPHRASE` | passphrase ـی هەنگاوی 5 |
+
+### 7. یەکەم run
+**Actions** → **Daily backup to Cloudflare R2** → **Run workflow**. پێویستە هەر سێ job سەوز بن و Summary ـی run ـەکە ئەمانە نیشان بدات: Database backup، Storage backup، Integrity check، Restore drill و File restore.
+
+## کاری ڕۆژانە
+
+- ئەنجامی هەر شەوێک لە **Actions → Daily backup to Cloudflare R2** دەردەکەوێت، و Summary ـی هەر run ـێک ڕاپۆرتی تەواوی تێدایە.
+- issue ـی کراوە بە label ـی `backup-failure` واتە باکئەپی دوایین شکستی هێناوە، و `backup-anomaly` واتە داتایەک بە شێوەیەکی چاوەڕواننەکراو کەم بووەتەوە.
+- مێژوو لە R2: `node scripts/backup/cli.mjs history` (پێویستی بە env ـی R2 هەیە).
+- ⚠️ GitHub ئەگەر repository ـێکی گشتی 60 ڕۆژ هیچ گۆڕانکارییەکی تێدا نەکرێت، workflow ـە خشتەکراوەکانی دەوەستێنێت. ئەگەر ئیمەیڵی ئاگادارییەکەی هات، لە Actions ـەوە **Enable workflow** بکە.
+
+## When a backup fails · کاتێک باکئەپ شکست دەهێنێت
+
+issue ـەکە لینکی run ـەکەی تێدایە. یەکەم هەنگاوی سوور بکەرەوە:
+
+| هەنگاوی سوور | هۆی باو | چارەسەر |
+|---|---|---|
+| Check the backup settings | secret ـێک دانەنراوە یان هەڵەیە | Summary ـەکە ناوی secret ـەکە دەڵێت؛ لە Settings → Secrets چاکی بکە |
+| Dump the database | password ـی database گۆڕاوە، یان host ـی pooler هەڵەیە | `SUPABASE_DB_URL` نوێ بکەرەوە (Setup، هەنگاوی 4) |
+| Encrypt and upload / Back up every Storage file | token ـی R2 بەسەرچووە یان دەسەڵاتی نییە (`403`) | token ـی نوێ دروست بکە (Setup، هەنگاوی 1) و secret ـەکان نوێ بکەرەوە |
+| Back up every Storage file | `SUPABASE_SERVICE_ROLE_KEY` گۆڕاوە | key ـی نوێ دابنێ |
+| Read the backup back and check it | فایلێک لە R2 تێکچووە | جێی مەترسییە: run ـێکی تر بە دەست بکە (Run workflow)، ئەگەر دووبارە بووەوە بە Cloudflare ڕابگەیەنە |
+| Restore drill | وەشانی Supabase گۆڕاوە یان خشتەیەکی نوێی managed هاتووە | log ـی `restore-db` ناوی خشتەکە دەڵێت (هیچ داتایەکی تێدا نییە)؛ ئامرازەکە نوێ بکەرەوە |
+
+کە هۆکارەکە چاک کرا، **Run workflow** بکە. دوای سەرکەوتن issue ـەکە خۆی دادەخرێت.
+
+## Restore · گەڕاندنەوە
+
+**یاسای سەرەکی:** هەرگیز backup مەخەرە سەر database ـی production. هەمیشە بۆ **project ـێکی نوێ و بەتاڵ**ـی Supabase بیگەڕێنەرەوە، پشکنینی بکە، دواتر سایتەکە بگوازەرەوە بۆ ئەوێ. `restore-db` خۆی production ڕەت دەکاتەوە.
+
+ئامادەکاری لە کۆمپیوتەرێک کە Node 20+، gpg و psql ی تێدایە:
+```bash
+export R2_ACCOUNT_ID=… R2_ACCESS_KEY_ID=… R2_SECRET_ACCESS_KEY=… BACKUP_PASSPHRASE=…
+node scripts/backup/cli.mjs history            # کام ڕۆژ؟
+```
+
+### A. هەموو database (کارەساتی گەورە)
+1. Supabase project ـێکی نوێ دروست بکە (هەمان region: `eu-central-1`، Postgres 17).
+2. backup دابەزێنە و بیکەرەوە (تەنها بۆ خوێندنەوە، لە دەرەوەی git):
+   ```bash
+   node scripts/backup/cli.mjs fetch-db --set latest --out ./restore     # یان --set 20261214T002300Z
+   ```
+3. بیخەرە project ـە نوێیەکە (session pooler URL ـی project ـی نوێ):
+   ```bash
+   node scripts/backup/cli.mjs restore-db  --dir ./restore --db-url "$NEW_DB_URL" --confirm-host <host-ی-نوێ>
+   node scripts/backup/cli.mjs check-restore --dir ./restore --db-url "$NEW_DB_URL" --confirm-host <host-ی-نوێ>
+   ```
+   هەموو شتێک لە یەک transaction ـدایە: ئەگەر شتێک هەڵە بێت هیچ نانووسرێت. cron job ـەکان بە ناچالاکی دەگەڕێنەوە.
+4. فایلەکان (پێشتر بەبێ `--apply` ببینە چی دەکات):
+   ```bash
+   RESTORE_SUPABASE_KEY=<service key ی project ـی نوێ> node scripts/backup/cli.mjs restore-storage --set latest --to-url https://<ref-ی-نوێ>.supabase.co --confirm-target <ref-ی-نوێ>
+   … هەمان فەرمان + --apply
+   ```
+5. بە دەست دووبارە دایبنێرەوە: Vault secret ـەکان (ناوەکانیان لە `./restore/outbound.sql` ـدایە)، secret ـەکانی Edge Functions، deploy ـی Functions، ڕێکخستنەکانی Auth (SMTP، redirect URL)، و webhook ـەکان. دوای دڵنیابوون لەوەی URL ـەکان بۆ project ـی نوێ دەچن، cron job ـەکان چالاک بکەرەوە (`update cron.job set active = true where jobname = …`).
+6. project ref ـی نوێ لە ڕێکخستنەکانی سایت و workflow ـەکان (`SUPABASE_PROJECT_REF`) دابنێ.
+7. لە کۆتاییدا `./restore` بسڕەوە، چونکە داتای ناشاردراوە.
+
+### B. چەند ڕیزێک بە هەڵە سڕاونەتەوە
+بە هەنگاوی A ـی 1 تا 3، backup ـی پێش هەڵەکە بخەرە project ـێکی کاتی (یان Supabase ـی ناوخۆیی: `scripts/backup/local-supabase.sh start ./drill`)، ڕیزە پێویستەکان بدۆزەرەوە و تەنها ئەوانە بە SQL بگوازەرەوە بۆ production. پێش گواستنەوە لە production backup ـێکی تازە بکە (Run workflow).
+
+### C. فایلێکی Storage سڕاوەتەوە
+`restore-storage` تەنها فایلی **ون** دادەنێتەوە و هەرگیز فایلێکی هەبوو ناگۆڕێت، بۆیە بۆ production ـیش بەکاردێت:
+```bash
+RESTORE_SUPABASE_KEY=<service key> node scripts/backup/cli.mjs restore-storage --set <stamp-ی-پێش-سڕینەوە> \
+  --to-url https://ahslifnthiwfkmaswjno.supabase.co --confirm-target ahslifnthiwfkmaswjno \
+  --bucket customer-request-photos --prefix GC-225/        # پێشتر بەبێ --apply
+```
+
+### D. کردنەوە بە دەست، بەبێ ئەم ئامرازانە
+هەر فایلێکی `.gpg` بە gpg ی ئاسایی دەکرێتەوە: `gpg --decrypt data.sql.gpg > data.sql` (passphrase دەپرسێت). شوێنی هەر فایلێکی Storage لە `storage/manifests/…/<stamp>.json` ـدایە (`bucket`، `path` → `blob`).
+
+## شێوەی ڕیزکردن لە R2
+
+```
+db/YYYY/MM/DD/<stamp>/{roles,schema,data,extras,outbound}.sql.gpg, SHA256SUMS, manifest.json
+storage/blobs/sha256/<ab>/<sha256>.gpg        هەر ناوەڕۆکێک تەنها یەک جار
+storage/manifests/YYYY/MM/DD/<stamp>.json     لیستی هەموو فایلەکانی ئەو ڕۆژە
+status/runs/YYYY/MM/DD/<stamp>-ok|failed.json
+```
+`<stamp>` کاتی UTC ـە، بۆ نموونە `20261214T002300Z`. `manifest.json` دوایین شتە کە دەنووسرێت، بۆیە بوونی واتای ئەوەیە set ـەکە تەواوە.
+
+## تێچوون و ئاسایش
+
+- قەبارەی ئێستا (نزیکەی 35 MB database و 45 MB فایل) زۆر لە خوار سنووری بێبەرامبەری R2 ـەوەیە (10 GB، و بەبێ تێچووی egress).
+- token ـی R2 تەنها بۆ ئەم bucket ـەیە. بۆ گۆڕینی: token ـی نوێ دروست بکە، secret ـەکان نوێ بکەرەوە، run ـێک تاقی بکەرەوە، دواتر کۆنەکە Revoke بکە.
+- `BACKUP_PASSPHRASE` هەرگیز مەگۆڕە، مەگەر کۆنەکە بپارێزیت: backup ـە کۆنەکان تەنها بە passphrase ـی کۆن دەکرێنەوە.

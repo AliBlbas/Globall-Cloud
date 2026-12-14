@@ -1,0 +1,341 @@
+// Shared helpers for the Cloudflare R2 backup system.
+//
+// Everything here is pure or close to it so tests/backup.behavior.mjs can
+// exercise it without a network, a database or real credentials.
+
+import { spawn } from 'node:child_process'
+import { createHash, randomInt } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+export const PRODUCTION_REF = 'ahslifnthiwfkmaswjno'
+export const DEFAULT_BUCKET = 'globall-cloud-backups'
+
+// Schemas that `supabase db dump` (schema part) does not create. Their tables
+// already exist in any fresh Supabase project, so a restore only loads rows
+// into them. Mirrors the CLI's own exclusion list.
+export const MANAGED_SCHEMAS = new Set([
+  '_analytics', '_realtime', '_supavisor', 'auth', 'cron', 'dbdev', 'etl', 'extensions', 'graphql',
+  'graphql_public', 'information_schema', 'net', 'pgbouncer', 'pgmq', 'pgsodium', 'pgsodium_masks',
+  'pgtle', 'realtime', 'repack', 'storage', 'supabase_functions', 'supabase_migrations', 'tiger',
+  'tiger_data', 'topology', 'vault',
+])
+
+export function sha256Hex(data) {
+  return createHash('sha256').update(data).digest('hex')
+}
+
+// ---------------------------------------------------------------- naming
+
+export function stampOf(date = new Date()) {
+  return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
+}
+
+export function isStamp(value) {
+  return /^\d{8}T\d{6}Z$/.test(String(value || ''))
+}
+
+export function datePath(stamp) {
+  if (!isStamp(stamp)) throw new Error(`invalid backup stamp: ${stamp}`)
+  return `${stamp.slice(0, 4)}/${stamp.slice(4, 6)}/${stamp.slice(6, 8)}`
+}
+
+// Every key is written once and never overwritten, so one bucket-wide lock
+// rule can protect the whole bucket.
+export const keys = {
+  dbPrefix: (stamp) => `db/${datePath(stamp)}/${stamp}/`,
+  dbFile: (stamp, name) => `db/${datePath(stamp)}/${stamp}/${name}`,
+  storageManifest: (stamp) => `storage/manifests/${datePath(stamp)}/${stamp}.json`,
+  blob: (sha) => `storage/blobs/sha256/${sha.slice(0, 2)}/${sha}.gpg`,
+  run: (stamp, result) => `status/runs/${datePath(stamp)}/${stamp}-${result}.json`,
+}
+
+export const DB_FILES = ['roles.sql', 'schema.sql', 'data.sql', 'extras.sql', 'outbound.sql']
+
+// ---------------------------------------------------------------- async helpers
+
+export async function mapLimit(items, limit, fn) {
+  const results = new Array(items.length)
+  let next = 0
+  async function worker() {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await fn(items[index], index)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return results
+}
+
+export function sample(items, count) {
+  if (count >= items.length) return [...items]
+  const copy = [...items]
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1)
+    ;[copy[i], copy[j]] = [copy[j], copy[i]]
+  }
+  return copy.slice(0, count)
+}
+
+// ---------------------------------------------------------------- encryption
+
+// gpg symmetric AES-256 (OpenPGP, integrity-protected). The passphrase goes
+// through a private pipe (fd 3), never argv or a file. Anyone with gpg and the
+// passphrase can decrypt a file by hand: gpg --decrypt file.gpg
+export function createGpg(passphrase) {
+  if (!passphrase || String(passphrase).length < 16) throw new Error('BACKUP_PASSPHRASE must be at least 16 characters')
+  const home = mkdtempSync(join(tmpdir(), 'gc-backup-gnupg-'))
+  function run(args, input) {
+    return new Promise((resolve, reject) => {
+      const child = spawn('gpg', ['--batch', '--quiet', '--no-tty', '--homedir', home, '--pinentry-mode', 'loopback', '--passphrase-fd', '3', ...args], { stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
+      const out = []
+      const err = []
+      child.stdout.on('data', (d) => out.push(d))
+      child.stderr.on('data', (d) => err.push(d))
+      child.on('error', reject)
+      child.on('close', (code) => {
+        if (code === 0) resolve(Buffer.concat(out))
+        else reject(new Error(`gpg exited ${code}: ${Buffer.concat(err).toString().split('\n')[0].slice(0, 200)}`))
+      })
+      child.stdio[3].on('error', () => {})
+      child.stdin.on('error', () => {})
+      child.stdio[3].end(`${passphrase}\n`)
+      child.stdin.end(input)
+    })
+  }
+  return {
+    encrypt: (plain) => run(['--rfc4880', '--symmetric', '--cipher-algo', 'AES256', '--s2k-digest-algo', 'SHA512', '--compress-algo', 'zlib', '--output', '-'], plain),
+    decrypt: (cipher) => run(['--decrypt', '--output', '-'], cipher),
+    close: () => rmSync(home, { recursive: true, force: true }),
+  }
+}
+
+// ---------------------------------------------------------------- data.sql parsing
+
+// Parse `"schema"."table"` or `schema.table` into parts, honouring "" escapes.
+export function parseQualifiedName(text) {
+  const parts = []
+  let i = 0
+  const s = String(text).trim()
+  while (i < s.length) {
+    if (s[i] === '"') {
+      let j = i + 1
+      let value = ''
+      while (j < s.length) {
+        if (s[j] === '"' && s[j + 1] === '"') { value += '"'; j += 2; continue }
+        if (s[j] === '"') break
+        value += s[j++]
+      }
+      parts.push(value)
+      i = j + 1
+    } else {
+      let j = i
+      while (j < s.length && s[j] !== '.') j++
+      parts.push(s.slice(i, j).trim())
+      i = j
+    }
+    if (s[i] === '.') i++
+  }
+  return parts
+}
+
+export function quoteIdent(name) {
+  return `"${String(name).replace(/"/g, '""')}"`
+}
+
+export function qualified(schema, table) {
+  return `${quoteIdent(schema)}.${quoteIdent(table)}`
+}
+
+function splitColumnList(text) {
+  const columns = []
+  let current = ''
+  let quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '"') {
+      if (quoted && text[i + 1] === '"') { current += '"'; i++; continue }
+      quoted = !quoted
+      continue
+    }
+    if (ch === ',' && !quoted) { columns.push(current.trim()); current = ''; continue }
+    current += ch
+  }
+  if (current.trim()) columns.push(current.trim())
+  return columns
+}
+
+const COPY_RE = /^COPY (.+?)(?: \((.*)\))? FROM stdin;$/
+
+// Find every COPY ... FROM stdin block. Row data is never returned, only
+// positions and counts, so callers cannot leak it by accident.
+export function scanCopyBlocks(lines) {
+  const blocks = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = COPY_RE.exec(lines[i])
+    if (!m) continue
+    const [schema, table] = parseQualifiedName(m[1])
+    const columns = m[2] ? splitColumnList(m[2]) : null
+    let end = i + 1
+    while (end < lines.length && lines[end] !== '\\.') end++
+    if (end >= lines.length) throw new Error(`COPY block for ${schema}.${table} has no end marker`)
+    blocks.push({ schema, table, columns, start: i, end, rows: end - i - 1 })
+    i = end
+  }
+  return blocks
+}
+
+export function rowCounts(text) {
+  const counts = {}
+  for (const b of scanCopyBlocks(String(text).split('\n'))) counts[`${b.schema}.${b.table}`] = (counts[`${b.schema}.${b.table}`] || 0) + b.rows
+  return counts
+}
+
+// Adapt data.sql to the database it is restored into.
+//
+// App schemas (public, private, ...) are created by schema.sql, so their rows
+// are always loaded unchanged. Supabase-managed tables (auth.*, storage.*, ...)
+// come from the target's own Supabase version, which can be older or newer
+// than production. An empty managed table the target lacks is skipped; a
+// managed column the target lacks is dropped from the COPY; a managed table
+// that has rows but no home in the target is a hard error, because loading
+// would lose data.
+//
+// `target` maps "schema.table" -> Set(columns) for the target's managed tables.
+export function planDataRestore(text, target, { managed = MANAGED_SCHEMAS } = {}) {
+  const lines = String(text).split('\n')
+  const blocks = scanCopyBlocks(lines)
+  const skipped = []
+  const droppedColumns = []
+  const errors = []
+  const replace = new Map()
+  for (const b of blocks) {
+    if (!managed.has(b.schema)) continue
+    const id = `${b.schema}.${b.table}`
+    const have = target.get(id)
+    if (!have) {
+      if (b.rows === 0) { skipped.push(id); replace.set(b.start, { drop: true, block: b }) }
+      else errors.push(`${id}: target has no such table but the backup has rows`)
+      continue
+    }
+    if (!b.columns) continue
+    const keep = b.columns.map((c) => have.has(c))
+    if (keep.every(Boolean)) continue
+    const missing = b.columns.filter((c, i) => !keep[i])
+    droppedColumns.push({ table: id, columns: missing, rows: b.rows })
+    replace.set(b.start, { keep, block: b })
+  }
+  if (errors.length) return { ok: false, errors, skipped, droppedColumns, sql: null }
+
+  const out = []
+  for (let i = 0; i < lines.length; i++) {
+    const change = replace.get(i)
+    if (!change) { out.push(lines[i]); continue }
+    const { block } = change
+    if (change.drop) { i = block.end; continue }
+    const cols = block.columns.filter((_, k) => change.keep[k]).map(quoteIdent).join(', ')
+    out.push(`COPY ${qualified(block.schema, block.table)} (${cols}) FROM stdin;`)
+    for (let r = block.start + 1; r < block.end; r++) {
+      const fields = lines[r].split('\t')
+      out.push(fields.filter((_, k) => change.keep[k]).join('\t'))
+    }
+    out.push('\\.')
+    i = block.end
+  }
+  return { ok: true, errors, skipped, droppedColumns, sql: out.join('\n') }
+}
+
+// Statements run inside the restore transaction, after the data load. A drill
+// database must never call the outside world: pg_cron jobs and queued pg_net
+// requests from production would otherwise fire against live services.
+export const QUIET_OUTBOUND_SQL = `DO $gc_backup$
+BEGIN
+  IF to_regclass('cron.job') IS NOT NULL THEN UPDATE cron.job SET active = false; END IF;
+  IF to_regclass('net.http_request_queue') IS NOT NULL THEN DELETE FROM net.http_request_queue; END IF;
+END
+$gc_backup$;`
+
+// ---------------------------------------------------------------- log safety
+
+// The repository is public, so Actions logs are public. psql errors can quote
+// row values (DETAIL: Key (phone)=(...), CONTEXT: COPY x, line 3: "..."), so
+// only the error class, table and line number are allowed through.
+export function sanitizePsqlOutput(text, { maxLines = 40 } = {}) {
+  const out = []
+  let hidden = 0
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trimEnd()
+    if (!line) continue
+    const m = /^(?:psql:[^:]*:\d+:\s*)?(ERROR|WARNING|NOTICE|FATAL|DETAIL|HINT|CONTEXT|LINE \d+|QUERY):\s*(.*)$/.exec(line)
+    if (!m) { hidden++; continue }
+    const [, level, rest] = m
+    if (level === 'ERROR' || level === 'WARNING' || level === 'FATAL' || level === 'NOTICE') {
+      const safe = rest
+        .replace(/:\s*".*$/, ': [value hidden]')
+        .replace(/\([^()]*\)=\([^]*\)/, '[values hidden]')
+        .replace(/'[^']*'/g, "'…'")
+      out.push(`${level}: ${safe}`.slice(0, 300))
+    } else if (level === 'CONTEXT') {
+      const copy = /^(COPY [^,]+, line \d+)/.exec(rest)
+      out.push(`CONTEXT: ${copy ? copy[1] : '[hidden]'}`)
+    } else {
+      out.push(`${level}: [hidden]`)
+    }
+    if (out.length >= maxLines) break
+  }
+  if (hidden) out.push(`(${hidden} other line(s) hidden)`)
+  return out.join('\n')
+}
+
+// ---------------------------------------------------------------- targets
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', 'host.docker.internal'])
+
+// Backups are never written back into production by these tools. A local
+// database (the restore drill) is always allowed; any other host must be named
+// exactly by the operator.
+export function assertRestoreTarget(dbUrl, { confirmHost } = {}) {
+  let url
+  try { url = new URL(dbUrl) } catch { throw new Error('restore target is not a valid postgres URL') }
+  if (!/^postgres(ql)?:$/.test(url.protocol)) throw new Error('restore target must be a postgres:// URL')
+  const host = url.hostname.toLowerCase()
+  if (String(dbUrl).includes(PRODUCTION_REF)) throw new Error('refusing to restore into the production project; restore into a new project or the local drill database instead')
+  if (LOCAL_HOSTS.has(host)) return { host, local: true }
+  if (!confirmHost || confirmHost.toLowerCase() !== host) throw new Error(`restore target ${host} is not local; repeat with --confirm-host ${host} to restore there`)
+  return { host, local: false }
+}
+
+export function projectRefFromUrl(value) {
+  const m = /^https:\/\/([a-z0-9]{20})\.supabase\.co\/?$/.exec(String(value || '').trim())
+  return m ? m[1] : null
+}
+
+export function requireEnv(env, names) {
+  const missing = names.filter((n) => !env[n] || !String(env[n]).trim())
+  if (missing.length) {
+    const error = new Error(`missing required settings: ${missing.join(', ')}`)
+    error.missing = missing
+    throw error
+  }
+}
+
+export function formatBytes(n) {
+  if (!Number.isFinite(n)) return '?'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let v = n
+  let u = 0
+  while (v >= 1024 && u < units.length - 1) { v /= 1024; u++ }
+  return `${v.toFixed(u ? 1 : 0)} ${units[u]}`
+}
+
+// Compare today's row counts with the previous backup's and report tables
+// that shrank sharply. Returns percentages only (counts stay private).
+export function shrinkingTables(previous, current, { minDrop = 0.2, minRows = 10 } = {}) {
+  const out = []
+  for (const [table, before] of Object.entries(previous || {})) {
+    const after = current[table] ?? 0
+    if (before >= minRows && after < before * (1 - minDrop)) out.push({ table, dropPercent: Math.round((1 - after / before) * 100) })
+  }
+  return out.sort((a, b) => b.dropPercent - a.dropPercent)
+}
