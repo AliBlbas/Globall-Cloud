@@ -145,7 +145,11 @@
 .gcb-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:end}
 .gcb-unit{margin:0;padding:6px 10px 8px;border:1px solid var(--line2);border-radius:12px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;min-height:48px}
 #glModal .gcb-unit legend{padding:0 4px;font-size:12px;color:#a9c5df!important}
-.gcb-unit label{display:flex;gap:6px;align-items:center;font-weight:800;cursor:pointer}
+#glModal .gcb-unit{gap:6px;min-width:0;padding-inline:6px}
+#glModal .gcb-unit label{display:flex;flex:1 1 90px;min-height:44px;gap:5px;align-items:center;justify-content:center;font-weight:800;cursor:pointer;border:1px solid #4c687f;border-radius:9px;font-size:14px}
+#glModal .gcb-unit input[type="radio"]{appearance:auto!important;-webkit-appearance:radio!important;flex:0 0 17px;width:17px!important;height:17px!important;min-height:0!important;margin:0;accent-color:#6ee8da}
+#glModal .gcb-unit label:has(input:checked){background:#174147!important;border-color:#6ee8da!important;color:#cffff4!important}
+#glModal .gcb-unit label:has(input:focus-visible){outline:2px solid #fff;outline-offset:2px}
 .gcb-started .gcb-setup{opacity:.75}
 .gcb-live{min-width:210px;font-size:16px!important}
 .gcb-board{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-radius:16px;border:1px solid rgba(99,232,182,.4);background:rgba(99,232,182,.07)}

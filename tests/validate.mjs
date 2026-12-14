@@ -281,7 +281,7 @@ const surfaceChecks = [
       && loads.includes('typeof ops()?.bulkReceive === \'function\'') && loads.includes('typesFor: (origin, mode) => typesFor(origin, mode),')
       && fn.includes("if (action === 'receive_summary')") && fn.includes("code: 'prealert_other_customer'") && fn.includes('const wantStickers = !bulk &&')
       && fn.includes('`cargo:${item.id}:${origin}:scan:${session}`') && fn.includes('const expected = Math.max(Number(item?.boxes || 0) || parcels.length, scanned)')
-      && staff.includes('/gc-cargo-ops-20261212.css?v=3') && read('gc-cargo-ops-20261212.css').includes('.gcb-board{')
+      && staff.includes('/gc-cargo-ops-20261212.css?v=4') && read('gc-cargo-ops-20261212.css').includes('.gcb-board{')
   })()],
   ['each Erbil scan is answered in one round of database reads', (() => {
     const fn = read('supabase/functions/cargo-loads/index.ts')

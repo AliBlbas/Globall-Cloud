@@ -189,6 +189,8 @@ try {
   await page.waitForSelector('.gl-customer b')
   const bulkBtn = page.locator('#glModal [data-bulk-scan]')
   ok('the receive form offers the many-parcels scan', await bulkBtn.isVisible())
+  ok('both scan choices have legible instructions', await page.locator('#glModal .gl-scan-btn small').evaluateAll(els =>
+    els.length === 2 && els.every(el => getComputedStyle(el).color === getComputedStyle(el.parentElement).color && parseFloat(getComputedStyle(el).fontSize) >= 12)))
   await bulkBtn.click()
   await page.waitForSelector('#glModal [data-gcb] #gcbCode')
   await page.waitForFunction(() => !document.querySelector('#gcbCode').disabled, null, { timeout: 5000 })
@@ -197,6 +199,17 @@ try {
   await page.waitForTimeout(200)   // longer than the dialog's own delayed focus of its first field
   { const focused = await page.evaluate(() => { const a = document.activeElement; return a?.id === 'gcbCode' ? 'parcel field' : a?.matches?.('[data-live]') ? 'camera button' : (a?.id || a?.tagName) })
     ok('the scan opens ready: the parcel field on a computer (barcode scanner), the camera button on a phone', focused === (VIEW === 'phone' ? 'camera button' : 'parcel field'), focused) }
+
+  const boxRadio = page.locator('input[name="gcbUnit"][value="box"]')
+  const pieceRadio = page.locator('input[name="gcbUnit"][value="piece"]')
+  const unitLabels = page.locator('#glModal .gcb-unit label')
+  ok('the selected unit is visible and both labels are touch targets', await unitLabels.evaluateAll(labels =>
+    labels.length === 2 && labels.every(label => label.getBoundingClientRect().height >= 44)
+      && getComputedStyle(labels[0]).backgroundColor !== getComputedStyle(labels[1]).backgroundColor))
+  await unitLabels.filter({ has:boxRadio }).click()
+  ok('tap switches to one carton', await boxRadio.isChecked() && !await pieceRadio.isChecked())
+  await unitLabels.filter({ has:pieceRadio }).click()
+  ok('tap restores one piece', await pieceRadio.isChecked() && !await boxRadio.isChecked())
 
   // A changed code drops the customer at once: nothing is scanned for the old one while the new one is looked up.
   ok('changing the customer code stops scanning for the old customer at once', await page.evaluate(() => {
