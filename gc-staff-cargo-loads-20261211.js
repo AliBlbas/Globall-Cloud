@@ -44,7 +44,7 @@
     } catch { return null; }
   })();
 
-  const S = { can: {}, loads: [], load: null, items: [], summary: null, typeCache: {}, mode: storedRoute?.mode || 'land', modeChosen: Boolean(storedRoute), origin: storedRoute?.origin || 'all', rateRoute: null, filter: 'all', q: '', selected: new Set(), loadId: null,
+  const S = { can: {}, loads: [], load: null, items: [], summary: null, typeCache: {}, mode: storedRoute?.mode || 'land', modeChosen: Boolean(storedRoute), origin: storedRoute?.origin || 'all', rateRoute: null, filter: 'all', q: '', selected: new Set(), loadId: null, want: null,
     // Set by gc-cargo-sections: the region a Cargo tab is locked to, where «back» returns, and the tab that owns this view.
     region: null, modeByRegion: {}, back: null, backLabel: '', ctx: null };
 
@@ -100,6 +100,9 @@
     [/Unauthorized/i, 'چوونەژوورەوە بەسەرچووە. پەڕەکە نوێ بکەرەوە.'],
     [/changed meanwhile/i, 'بارەکە لەم ماوەیەدا گۆڕاوە. نوێی بکەرەوە.'],
     [/At most \d+ stickers|how many stickers/i, 'ژمارەی ستیکەر لە 1 تا 300 بێت.'],
+    [/registered in advance for another customer/i, 'ئەم پارسێلە پێشوەختە بۆ کڕیارێکی دیکە تۆمارکراوە.'],
+    [/Scan session/i, 'سکانەکە دووبارە بکەرەوە (ژمارەی سکان نەناسرا).'],
+    [/parcel numbers of this scan/i, 'هیچ پارسێلێک لەم سکانەدا تۆمار نەکرابوو.'],
     [/unique sticker codes/i, 'ستیکەرەکان دروست نەبوون؛ دووبارە هەوڵ بدە.'],
   ];
   const kuError = (msg) => {
@@ -198,7 +201,9 @@
     // (after a save the focused button is gone and focus falls to <body>).
     escHandler = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) closeModal(); };
     document.addEventListener('keydown', escHandler);
-    setTimeout(() => back.querySelector('input:not([type=hidden]):not([type=file]),select,textarea,button:not([data-close])')?.focus(), 30);
+    // The first field gets focus, unless the dialog's own code has already put focus inside it
+    // (the parcel scan chooses its field itself: a barcode scanner must not type into another one).
+    setTimeout(() => { if (back.isConnected && !back.contains(document.activeElement)) back.querySelector('input:not([type=hidden]):not([type=file]),select,textarea,button:not([data-close])')?.focus(); }, 30);
     return back;
   }
   let escHandler = null;
@@ -248,7 +253,7 @@
   }
 
   async function renderList() {
-    S.loadId = null; S.load = null; S.page = null;
+    S.want = null; S.loadId = null; S.load = null; S.page = null;
     const list = await api('?view=loads');
     S.can = list.can || {}; S.loads = list.loads || [];
 
@@ -406,8 +411,12 @@
   }
 
   // ---------- one load ----------
+  // S.want is the load staff asked for last. A slower answer for an earlier one is dropped, so the
+  // page never jumps back to a load staff have already left.
   async function openLoad(id) {
+    S.want = id;
     const r = await api('?view=load&id=' + encodeURIComponent(id));
+    if (S.want !== id) return;
     S.can = r.can || S.can; S.load = r.load; S.items = r.items || []; S.summary = r.summary; S.loadId = id; S.selected.clear(); S.page = null;
     S.mode = routeOf(r.load).mode;
     if (S.filter === 'all' && !S.q) S.filter = defaultFilter();
@@ -438,6 +447,7 @@
     const carrier = L.carrier_name || 'DARGUL';
     const acts = [];
     if (st === 'receiving' && here) acts.push('<button class="btn primary" data-receive>+ وەرگرتنی کاڵا</button>');
+    if (st === 'receiving' && here && typeof ops()?.bulkReceive === 'function') acts.push('<button class="btn primary" data-bulk-scan>📦 زۆر پارسێل · کامێرای بەردەوام</button>');
     if (st === 'receiving' && (here || can.rates)) acts.push('<button class="btn" data-status="shipped">داخستن و ناردن بۆ هەولێر</button>');
     if (st === 'shipped' && (here || can.rates)) acts.push('<button class="btn ghost" data-status="receiving">گەڕانەوە بۆ وەرگرتن</button>');
     if (st === 'shipped' && (can.erbil || here || can.rates)) acts.push('<button class="btn" data-status="arrived">گەیشتە هەولێر</button>');
@@ -472,6 +482,8 @@
     const root = view();
     root.querySelector('[data-back]').addEventListener('click', () => { S.q = ''; S.filter = 'all'; goBack().catch(fail); });
     root.querySelector('[data-receive]')?.addEventListener('click', () => receiveModal(S.load).catch((e) => toast(kuError(e.message), 'bad')));
+    // data-bulk is the delivery toolbar of the lines (drawn above); this is the scan button only.
+    root.querySelector('[data-bulk-scan]')?.addEventListener('click', () => ops().bulkReceive(S.load).catch((e) => toast(kuError(e?.message), 'bad')));
     root.querySelector('[data-settings]')?.addEventListener('click', () => loadSettings().catch((e) => toast(kuError(e.message), 'bad')));
     root.querySelector('[data-export]').addEventListener('click', (e) => exportLoad(e.currentTarget).catch((err) => toast(kuError(err?.message), 'bad')));
     bindOps(root);
@@ -609,6 +621,7 @@
       '<form class="gl-form" data-form novalidate>'
       + '<div class="gl-scan">'
       + (scanner ? '<button type="button" class="btn primary gl-scan-btn" data-scan>📷 سکانی لیبڵ<small>بارکۆد و کۆدی GC بە یەک وێنە</small></button>' : '')
+      + (typeof ops()?.bulkReceive === 'function' ? '<button type="button" class="btn gl-scan-btn gl-bulk-btn" data-bulk-scan>📦 زۆر پارسێل<small>یەک کڕیار · کامێرای بەردەوام</small></button>' : '')
       + '<div class="form-field"><label for="glTrack">ژمارەی تراکینگی پارسێل (بارکۆد)</label><input id="glTrack" class="field gl-big" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585" maxlength="64"></div>'
       + '<div class="gl-track-note" data-track-note aria-live="polite"></div></div>'
       + '<div class="gl-who"><div class="form-field"><label for="glGc">کۆدی کڕیار (GC)</label><input id="glGc" class="field gl-big" dir="ltr" inputmode="text" autocomplete="off" placeholder="GC-1234" maxlength="34"></div>'
@@ -714,6 +727,17 @@
       (nocode.checked ? m.querySelector('#glLabel') : gc).focus();
     });
 
+    // Many parcels of one customer: the camera stays open and every parcel goes onto the same line.
+    m.querySelector('[data-bulk-scan]')?.addEventListener('click', () => {
+      const typed = gc.value.trim(), key = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      // Only the customer found for the code now in the field: one typed a moment ago is still being looked up.
+      const known = customer && typed && key(customer.gc_code) === key(typed) ? customer : null;
+      ops().bulkReceive(load, {
+        gc: typed, customer: known, nocode: nocode.checked, label: m.querySelector('#glLabel').value.trim(),
+        type: m.querySelector('#glType').value.trim(), date: m.querySelector('#glDate').value,
+      }).catch((err) => toast(kuError(err?.message), 'bad'));
+    });
+
     m.querySelector('[data-scan]')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
@@ -774,7 +798,7 @@
         const r = await api('', { method: 'POST', form: fd, timeout: 120000 });
         showReceipt(r, sent);
         form.hidden = true;
-        if (S.loadId === load.id) openLoad(load.id).catch(() => {});
+        refreshLoad(load.id).catch(() => {});
       } catch (err) {
         if (err.body?.code === 'duplicate_parcel') {
           duplicate = err.body.parcel || { load_code: '' };
@@ -1212,7 +1236,7 @@
 
   async function render() {
     if (S.page && typeof ops()?.[S.page] === 'function') return ops()[S.page](S.pageArg);
-    if (S.loadId) return openLoad(S.loadId);
+    if (S.want || S.loadId) return openLoad(S.want || S.loadId);
     return renderList();
   }
   window.gcStaffLoadsRender = () => { S.region = null; S.back = null; S.ctx = 'loads'; return render().catch((e) => { fail(e); }); };
@@ -1230,6 +1254,8 @@
     if (keep) return render();
     return renderList();
   }
+  // After work in a dialog: the load's page is drawn again only if staff are still on it (or opening it).
+  const refreshLoad = (id) => (id && S.want === id ? openLoad(id) : Promise.resolve());
   // Open a load from another section (all loads, Erbil, a warehouse, the manifest); «back» returns there.
   function openLoadFrom(id, back, label) {
     S.back = typeof back === 'function' ? back : null; S.backLabel = label || '';
@@ -1240,7 +1266,8 @@
   window.gcCargoKit = Object.freeze({
     api, post, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, day, today, kg, cbm, waHtml, waLink, shareFiles, copy,
     photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, payPill, PAY, state: S, view, fail,
-    openLoad: (id) => openLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
+    openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,
+    typesFor: (origin, mode) => typesFor(origin, mode),
   });
 })();
