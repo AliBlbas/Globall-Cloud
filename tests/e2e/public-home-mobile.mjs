@@ -38,6 +38,8 @@ const visibleState = () => {
     loginVisible: visible(document.getElementById('loginForm')),
     trackVisible: visible(document.getElementById('trackForm')),
     trackValue: document.getElementById('trackId')?.value || '',
+    lead: document.getElementById('authLead')?.textContent || '',
+    activeId: document.activeElement?.id,
     selectedTab: tabs.find((tab) => tab.getAttribute('aria-selected') === 'true')?.dataset.authTab || '',
     tabHeights: tabs.map((tab) => Math.round(tab.getBoundingClientRect().height)),
     inputFonts: ['loginId', 'loginPassword', 'trackId'].map((id) => fontPx(document.getElementById(id))),
@@ -68,6 +70,18 @@ for (const engine of engines) {
       }, undefined, { timeout: 20000 });
       result.login = await page.evaluate(visibleState);
 
+      const themeToggle = page.locator('#authView [data-theme-toggle]');
+      const initialTheme = await page.locator('html').getAttribute('data-theme');
+      await themeToggle.tap();
+      const alternateTheme = await page.locator('html').getAttribute('data-theme');
+      await themeToggle.tap();
+      result.themeWorks = initialTheme !== alternateTheme && initialTheme === await page.locator('html').getAttribute('data-theme');
+
+      await page.locator('#tabLogin').press('ArrowLeft');
+      result.keyboardTrack = await page.evaluate(visibleState);
+      await page.locator('#tabTrack').press('ArrowRight');
+      result.keyboardLogin = await page.evaluate(visibleState);
+
       await page.locator('#tabTrack').tap({ timeout: 5000 });
       await page.waitForTimeout(200);
       result.trackTab = await page.evaluate(visibleState);
@@ -90,6 +104,10 @@ for (const engine of engines) {
       stylesLoaded: login.portalStyles === true,
       loginFirst: login.authVisible && login.loginVisible && !login.trackVisible && login.selectedTab === 'login',
       trackTabWorks: trackTab.trackVisible && !trackTab.loginVisible && trackTab.selectedTab === 'track',
+      trackingHasOwnInstructions: Boolean(trackTab.lead && trackTab.lead !== login.lead),
+      themeToggle: result.themeWorks,
+      keyboardTabs: result.keyboardTrack?.activeId === 'tabTrack' && result.keyboardTrack.trackVisible
+        && result.keyboardLogin?.activeId === 'tabLogin' && result.keyboardLogin.loginVisible,
       legacyTrackLink: trackLink.trackVisible && trackLink.trackValue === 'GC-2026-SMOKE000' && trackLink.url.startsWith('/?id=GC-2026-SMOKE000'),
       touchTargets: (login.tabHeights || []).length === 2 && login.tabHeights.every((h) => h >= 40),
       noIosZoom: (login.inputFonts || []).length === 3 && login.inputFonts.every((px) => px >= 16),

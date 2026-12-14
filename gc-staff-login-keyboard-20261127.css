@@ -1,6 +1,7 @@
 /* Globall Cloud — iOS/Safari native keyboard recovery for Staff OS login. */
 html body.gc-staff-os-shell.gc-staff-page #app > .login {
   display:grid!important;
+  grid-template-columns:minmax(0, 1fr)!important;
   place-items:center!important;
   align-content:center!important;
   min-height:100svh!important;
@@ -11,11 +12,17 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login {
 }
 html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card {
   position:relative!important;
+  width:min(440px,100%)!important;
+  padding:clamp(22px,5vw,36px)!important;
+  border-radius:18px!important;
+  border:1px solid #dce6ed!important;
+  box-shadow:0 12px 42px rgba(6,28,45,.1)!important;
   isolation:isolate!important;
   overflow:visible!important;
 }
 html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card::before,
 html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card::after {
+  content:none!important;
   pointer-events:none!important;
 }
 html body.gc-staff-os-shell.gc-staff-page #app > .login #loginForm,
@@ -34,14 +41,14 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login input#mfaCode {
   width:100%!important;
   max-width:100%!important;
   min-width:0!important;
-  min-height:54px!important;
+  min-height:50px!important;
   padding:12px 14px!important;
   border:1px solid #bdd5dc!important;
-  border-radius:13px!important;
+  border-radius:10px!important;
   background:#fff!important;
   color:#173449!important;
   caret-color:#087f95!important;
-  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;
+  font-family:"Vazirmatn",sans-serif!important;
   font-size:16px!important;
   font-weight:500!important;
   line-height:1.5!important;
@@ -76,22 +83,45 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login input#mfaCode {
 }
 @media(max-width:520px) {
   html body.gc-staff-os-shell.gc-staff-page #app > .login { padding:12px 12px max(28px,env(safe-area-inset-bottom))!important; }
-  html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card { width:min(460px,100%)!important; }
+
 }
 
-/* Login guidance: distinguish the example email from a real Staff credential. */
-html body.gc-staff-os-shell.gc-staff-page #app > .login .login-hint{
-  margin:10px 0 12px!important;padding:10px 12px!important;
-  border:1px solid #cde5e9!important;border-radius:12px!important;
-  background:#f0fafb!important;color:#426675!important;
-  font:600 12px/1.9 "Vazirmatn",system-ui,sans-serif!important;
-  direction:rtl!important;text-align:right!important;
+/* Staff sign-in */
+html.gc-staff-login-active body.gc-staff-page.gc-staff-os-shell:has(#app) {
+  background: #f3f7fa!important;
+  padding: 0!important;
 }
-html body.gc-staff-os-shell.gc-staff-page #app > .login .login-msg{
-  min-height:24px!important;line-height:1.9!important;overflow-wrap:anywhere!important;
+html.gc-staff-login-active body.gc-staff-page #app > .login .login-title {
+  display:flex!important; align-items:center; gap:10px; color:#102c46;
+  font-size:20px; margin:0 0 22px!important;
 }
-html body.gc-staff-os-shell.gc-staff-page #app > .login #loginBtn:disabled{opacity:.7!important;cursor:wait!important}
-
+html.gc-staff-login-active body.gc-staff-page #app > .login h1 {
+  font-size:clamp(23px,5vw,28px)!important; margin:0 0 6px!important;
+}
+html.gc-staff-login-active body.gc-staff-page #app > .login .login-hint {
+  margin:0 0 20px!important; font-size:14px!important; line-height:1.8!important;
+}
+html.gc-staff-login-active body.gc-staff-page #app > .login .form-field {
+  display:grid; gap:6px; margin:0 0 16px;
+}
+html.gc-staff-login-active body.gc-staff-page #app > .login .form-field label {
+  font:700 14px/1.6 "Vazirmatn",sans-serif!important; margin:0!important;
+}
+html.gc-staff-login-active body.gc-staff-page #app .login-msg {
+  min-height:0!important; margin:0!important; overflow-wrap:anywhere;
+  color:#b12e42; font-size:14px; line-height:1.8;
+}
+html.gc-staff-login-active body.gc-staff-page #app .login-msg:not(:empty) { margin:0 0 12px!important }
+html.gc-staff-login-active body.gc-staff-page #app > .login #loginBtn {
+  min-height:50px!important; width:100%; background:#007b83!important;
+  color:#fff!important; font-size:16px!important; border-radius:10px!important; box-shadow:none!important;
+}
+html.gc-staff-login-active body.gc-staff-page #app > .login #loginBtn:hover {background:#00666d!important}
+html.gc-staff-login-active body.gc-staff-page #app > .login #loginBtn:disabled {opacity:.7!important;cursor:wait!important}
+.login .login-customer {
+  display:flex; justify-content:center; align-items:center; min-height:44px;
+  margin-top:12px; color:#006f76; font-weight:700; font-size:14px;
+}
 
 /* 2026-12-01: force readable contrast on the white Staff login card.
    Explicit colors and text fill prevent inherited themes from fading the heading. */
@@ -140,7 +170,6 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card .form-field 
   }
   html body.gc-staff-os-shell.gc-staff-page #app > .login .login-hint {
     margin:7px 0 9px!important;
-    padding:7px 9px!important;
     line-height:1.6!important;
   }
   html body.gc-staff-os-shell.gc-staff-page #app > .login input {
@@ -151,7 +180,7 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login .login-card .form-field 
   }
   html body.gc-staff-os-shell.gc-staff-page #app > .login #loginBtn {
     min-height:48px!important;
-    margin-bottom:18px!important;
+    margin-bottom:0!important;
     scroll-margin-bottom:260px!important;
   }
 }
