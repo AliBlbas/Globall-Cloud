@@ -1,5 +1,15 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
+// Erbil time in Sorani with English digits, e.g. "14 کانوونی یەکەم 2026 · 12:30".
+// Built by hand: the ku-IQ locale prints Kurmanji ("2026 M12 14 12:22 PM").
+const CKB_MONTHS = ['کانوونی دووەم', 'شوبات', 'ئازار', 'نیسان', 'ئایار', 'حوزەیران', 'تەمووز', 'ئاب', 'ئەیلوول', 'تشرینی یەکەم', 'تشرینی دووەم', 'کانوونی یەکەم']
+const ERBIL_PARTS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Baghdad' })
+function erbilTime(value: Date): string {
+  if (Number.isNaN(value.getTime())) return '—'
+  const part = Object.fromEntries(ERBIL_PARTS.formatToParts(value).map(({ type, value: v }) => [type, v]))
+  return `${Number(part.day)} ${CKB_MONTHS[Number(part.month) - 1]} ${part.year} · ${part.hour}:${part.minute}`
+}
+
 const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
 const BUCKET = 'warehouse-receipts'
 function isDubaiLocation(location: unknown) {
@@ -216,7 +226,7 @@ Deno.serve(async (req: Request) => {
     const cartonSummary = cartonCodes.length
       ? `کۆدی کارتۆنەکان: ${cartonCodes.slice(0, 15).join(', ')}${cartonCodes.length > 15 ? ` و ${cartonCodes.length - 15} دانەی تر` : ''}`
       : 'کۆدی تاکەکارتۆن: بەردەست نییە'
-    const localTime = new Intl.DateTimeFormat('ku-IQ', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Baghdad' }).format(new Date(receivedAt))
+    const localTime = erbilTime(new Date(receivedAt))
     const isDubaiWarehouse = isDubaiLocation(warehouse)
     const title = 'کاڵاکەت لە کۆگای دوبەی وەرگیرا'
     const bodyText = [

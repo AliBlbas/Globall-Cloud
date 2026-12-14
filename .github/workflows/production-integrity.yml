@@ -139,7 +139,7 @@ jobs:
           grep -Fq "const availableLocations=roleLocation[state.staff?.role]?[roleLocation[state.staff.role]]:['China','Dubai','Erbil','USA'];" staff-os-v5-20261017.js
           grep -Fq "storageKey: 'gc-staff-os-auth-v5-ahslifnthiwfkmaswjno'" staff-os-v5-20261017.js
           grep -Fq 'const customerBridgePanel =' staff-os-v5-20261017.js
-          grep -Fq 'CUSTOMER WORKSPACE · SHARED DATA' staff-os-v5-20261017.js
+          grep -Fq 'کڕیاران · داتای هاوبەش' staff-os-v5-20261017.js
           grep -Fq "original.querySelector('.nav-icon svg')" gc-staff-mobile-dock-20261016.js
           grep -Fq "loadStyle('/gc-staff-command-system-20261017.css?v=2')" staff-os-v5-enhancement-loader-20261017.js
           grep -q 'gc-csp-scripts/customer-portal-inline-20261017.js?v=20261017-8' index.html

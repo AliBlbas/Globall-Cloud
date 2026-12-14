@@ -6,7 +6,7 @@
   const primary = [
     ['overview', 'داشبۆرد', 'home'],
     ['shipments', 'بارەکان', 'package'],
-    ['requests', 'Inbox', 'inbox'],
+    ['requests', 'داواکاری', 'inbox'],
     // Warehouses are one tab per place: the dock opens this staff member's own warehouse.
     ['@home-warehouse', 'کۆگا', 'warehouse'],
     ['alerts', 'ئاگاداری', 'bell']

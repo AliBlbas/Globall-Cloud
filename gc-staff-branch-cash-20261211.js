@@ -17,7 +17,7 @@
   const dateLabel = (value) => {
     if (!value) return '—';
     const parsed = new Date(value);
-    return Number.isNaN(parsed.getTime()) ? esc(value) : parsed.toLocaleDateString('ku-IQ');
+    return Number.isNaN(parsed.getTime()) ? esc(value) : (window.GCDate ? window.GCDate.short(parsed) : parsed.toLocaleDateString('en-GB'));
   };
   const localDate = () => {
     const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
@@ -141,7 +141,7 @@
       return '<tr><td>' + esc(dateLabel(row.entry_date || row.created_at)) + '</td><td>' + esc(from) + ' → ' + esc(to) + '</td><td>' + esc(row.party || '—') + '</td><td>' + esc(amounts.join(' · ') || '—') + '</td><td>' + esc(row.status || '—') + '</td></tr>';
     }).join('') || '<tr><td colspan="5">هێشتا گواستنەوەیەک نییە.</td></tr>';
 
-    return '<div class="gc-cash-head"><div><div class="gc-cash-eyebrow">BRANCH CASH · IQD / USD / AED</div><h3>قاسەی هەولێر و دوبەی</h3><div class="gc-cash-muted">باڵانسەکان بە پێی لق و دراو جیاکراونەتەوە؛ هیچ دراوێک بە نرخێکی نەسەلمێنراو ناگۆڕدرێت.</div></div><button class="gc-cash-add" type="button" id="gcCashToggle">+ تۆمارکردنی مامەڵەی قاسە</button></div>' +
+    return '<div class="gc-cash-head"><div><div class="gc-cash-eyebrow">قاسەی لق · IQD / USD / AED</div><h3>قاسەی هەولێر و دوبەی</h3><div class="gc-cash-muted">باڵانسەکان بە پێی لق و دراو جیاکراونەتەوە؛ هیچ دراوێک بە نرخێکی نەسەلمێنراو ناگۆڕدرێت.</div></div><button class="gc-cash-add" type="button" id="gcCashToggle">+ تۆمارکردنی مامەڵەی قاسە</button></div>' +
       '<div class="gc-cash-grid">' + cards + '</div>' +
       (legacyCount ? '<div class="gc-cash-warning">ئاگاداری: ' + count(legacyCount) + ' تۆماری کۆنی قاسە هەن کە لق و شوێنیان دیاری نەکراوە. ئەمانە لە باڵانسی هەولێر یان دوبەی هەژمار نەکراون تا پشکنین و دڵنیاییان لێبکرێتەوە.</div>' : '') +
       '<div class="gc-cash-subgrid"><div class="gc-cash-mini"><span class="gc-cash-muted">قەرزی کراوەی هەولێر · ' + count(hawlerLoans.count) + ' تۆمار</span><b style="font-size:12px;line-height:1.8">' + esc(hawlerLoans.totals) + '</b></div><div class="gc-cash-mini"><span class="gc-cash-muted">قەرزی کراوەی دوبەی · ' + count(dubaiLoans.count) + ' تۆمار</span><b style="font-size:12px;line-height:1.8">' + esc(dubaiLoans.totals) + '</b></div><div class="gc-cash-mini"><span class="gc-cash-muted">تۆماری گواستنەوە</span><b>' + count(transfers.length) + '</b></div></div>' +
@@ -155,7 +155,7 @@
           '<label>دراو<select name="currency" id="gcCashCurrency"><option value="IQD">IQD · دینار</option><option value="USD">USD · دۆلار</option></select></label>' +
           '<label>جۆری مامەڵە<select name="direction"><option value="opening">باڵانسی دەستپێک</option><option value="in">پارەی هاتوو</option><option value="out">پارەی چوو</option></select></label>' +
           '<label>بڕ<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required placeholder="0.00"></label>' +
-          '<label id="gcCashFxWrap">نرخ · ١ دۆلار = <span id="gcCashFxCurrency">IQD</span><input name="usd_to_local" id="gcCashFx" type="number" min="0.000001" step="0.000001" inputmode="decimal" placeholder="نرخی ڕاستەقینە بنووسە"></label>' +
+          '<label id="gcCashFxWrap">نرخ · 1 دۆلار = <span id="gcCashFxCurrency">IQD</span><input name="usd_to_local" id="gcCashFx" type="number" min="0.000001" step="0.000001" inputmode="decimal" placeholder="نرخی ڕاستەقینە بنووسە"></label>' +
           '<label>بەروار<input name="entry_date" type="date" value="' + localDate() + '" required></label>' +
           '<label>پۆل / جۆری خەرجی<input name="kind" maxlength="80" placeholder="وەک: گواستنەوە، خەرجی ئۆفیس..."></label>' +
           '<label style="grid-column:1/-1">تێبینی<textarea name="note" maxlength="1000" placeholder="وردەکاریی مامەڵە..."></textarea></label>' +
