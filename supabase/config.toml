@@ -2,8 +2,9 @@ project_id = "ahslifnthiwfkmaswjno"
 
 [auth]
 enabled = true
-site_url = "https://globall-cloud.pages.dev"
+site_url = "https://globallcloud.com"
 additional_redirect_urls = [
+  "https://globallcloud.com/**",
   "https://globall-cloud.pages.dev/**"
 ]
 
