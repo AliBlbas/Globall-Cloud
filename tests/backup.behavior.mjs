@@ -1,0 +1,423 @@
+// Backup system (scripts/backup): request signing against published AWS and
+// botocore vectors, the pure helpers, and the whole CLI end to end against an
+// in-memory R2 bucket, an in-memory Supabase Storage and a fake GitHub API.
+// The real database dump and restore run in .github/workflows/backup-selftest.yml,
+// which needs Docker.
+import { execFile, spawnSync } from 'node:child_process'
+import { createServer } from 'node:http'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createS3Client, signRequest, uriEncode, encodeKeyPath } from '../scripts/backup/s3.mjs'
+import { createStorageClient, encodeObjectPath } from '../scripts/backup/storage.mjs'
+import {
+  CRON_JOB_LINE, QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg, datePath, isStamp, keys, parseQualifiedName, planDataRestore,
+  projectRefFromUrl, rowCounts, sanitizePsqlOutput, scanCopyBlocks, sha256Hex, shrinkingTables, stampOf,
+} from '../scripts/backup/lib.mjs'
+import { startFakeS3 } from './support/fake-s3.mjs'
+import { startFakeStorage } from './support/fake-storage.mjs'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const read = (rel) => readFileSync(join(ROOT, rel), 'utf8')
+
+let passed = 0
+const failures = []
+const check = (name, ok) => { if (ok) passed += 1; else failures.push(name) }
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const throwsLike = (fn, re) => { try { fn(); return false } catch (e) { return re.test(e.message) } }
+
+// ------------------------------------------------------------------ SigV4
+
+const EMPTY = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+// AWS's own examples (S3 API reference, "Signature Calculations for the Authorization Header").
+const awsCreds = { accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', region: 'us-east-1', date: new Date(Date.UTC(2013, 4, 24)) }
+check('SigV4 matches the AWS documented GET object example',
+  signRequest({ ...awsCreds, method: 'GET', host: 'examplebucket.s3.amazonaws.com', path: '/test.txt', headers: { range: 'bytes=0-9', 'x-amz-content-sha256': EMPTY, 'x-amz-date': '20130524T000000Z' }, payloadHash: EMPTY }).signature
+    === 'f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41')
+check('SigV4 matches the AWS documented list objects example',
+  signRequest({ ...awsCreds, method: 'GET', host: 'examplebucket.s3.amazonaws.com', path: '/', query: { 'max-keys': '2', prefix: 'J' }, headers: { 'x-amz-content-sha256': EMPTY, 'x-amz-date': '20130524T000000Z' }, payloadHash: EMPTY }).signature
+    === '34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7')
+
+// The client's real requests, compared with botocore (the AWS SDK for Python)
+// signing the same requests for an R2 endpoint.
+const R2_ENDPOINT = 'https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com'
+const AUTH = 'AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE0000000001/20261214/auto/s3/aws4_request, SignedHeaders='
+const botocore = {
+  put: `${AUTH}content-type;host;if-none-match;x-amz-checksum-sha256;x-amz-content-sha256;x-amz-date;x-amz-meta-plain-sha256, Signature=2d55124a03e42ec34df6a2263a18622bc6ae6e8b89df078aa608d8936f22b2ae`,
+  putOdd: `${AUTH}content-type;host;x-amz-checksum-sha256;x-amz-content-sha256;x-amz-date, Signature=cf18bf0d112e3e30de11ca06c0dc725ab880bf699015ac6d534e93325fa86d42`,
+  list: `${AUTH}host;x-amz-content-sha256;x-amz-date, Signature=41a62731a377a535fdf1c2b33080989bdc26c3893a1c7f723054dcd2ab574ec7`,
+  head: `${AUTH}host;x-amz-content-sha256;x-amz-date, Signature=121c3f9a9ba3e33fedd4f3800794708b53c41d261fddc5d6e9761e1989e03426`,
+  get: `${AUTH}host;x-amz-content-sha256;x-amz-date, Signature=0558ac3a2e1b0740a6b4a9188fae1cbc8ff011291a0f42f9e414688e088b3699`,
+}
+const seen = []
+const scripted = []
+const fakeFetch = async (url, init) => {
+  seen.push({ url, ...init })
+  const next = scripted.shift()
+  if (next) return next()
+  return new Response(init.method === 'HEAD' ? null : '', { status: 200, headers: { 'content-length': '0' } })
+}
+const vectorClient = createS3Client({ endpoint: R2_ENDPOINT, bucket: 'globall-cloud-backups', accessKeyId: 'AKIDEXAMPLE0000000001', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY', fetchImpl: fakeFetch, now: () => new Date(Date.UTC(2026, 11, 14, 1, 23, 45)) })
+await vectorClient.put('db/2026/12/14/20261214T012345Z/data.sql.gpg', 'hello backup \u0000\u0001 bytes', { ifNoneMatch: true, metadata: { 'plain-sha256': 'abc' } })
+check('client PUT with checksum, If-None-Match and metadata is signed like botocore', seen.at(-1).headers.authorization === botocore.put)
+await vectorClient.put('storage/test $file (1)+é/ملف.txt', 'x', { contentType: 'text/plain' })
+check('client PUT of a key with spaces, brackets, plus and Arabic letters is signed like botocore', seen.at(-1).headers.authorization === botocore.putOdd)
+check('the odd key is sent percent-encoded on the path', seen.at(-1).url === `${R2_ENDPOINT}/globall-cloud-backups/storage/test%20%24file%20%281%29%2B%C3%A9/%D9%85%D9%84%D9%81.txt`)
+await vectorClient.head('storage/blobs/sha256/ab/abcdef.gpg')
+check('client HEAD is signed like botocore', seen.at(-1).headers.authorization === botocore.head)
+await vectorClient.get('status/runs/20261214T012345Z-ok.json')
+check('client GET is signed like botocore', seen.at(-1).headers.authorization === botocore.get)
+scripted.push(() => new Response('<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>1/abc+def==~x y</NextContinuationToken><Contents><Key>a&amp;b</Key><Size>3</Size></Contents></ListBucketResult>'))
+scripted.push(() => new Response('<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>c</Key><Size>4</Size></Contents></ListBucketResult>'))
+const listed = await vectorClient.list('db/2026/')
+check('client list follows the continuation token, signed like botocore', seen.at(-1).headers.authorization === botocore.list)
+check('client list decodes XML keys across pages', same(listed.map((i) => [i.key, i.size]), [['a&b', 3], ['c', 4]]))
+check('URI encoding escapes the characters S3 needs escaped', uriEncode("a b!'()*~._-") === 'a%20b%21%27%28%29%2A~._-' && encodeKeyPath('a b/c+d') === 'a%20b/c%2Bd')
+check('the R2 client has no delete method', !('delete' in vectorClient) && !/['"]DELETE['"]/.test(read('scripts/backup/s3.mjs')))
+
+let attempts = 0
+const flaky = createS3Client({ endpoint: R2_ENDPOINT, bucket: 'b', accessKeyId: 'a', secretAccessKey: 's', retryDelayMs: 1, fetchImpl: async () => (++attempts < 3 ? new Response('<Error><Code>SlowDown</Code></Error>', { status: 503 }) : new Response('ok')) })
+check('the R2 client retries 503 and then succeeds', (await flaky.get('k')).toString() === 'ok' && attempts === 3)
+attempts = 0
+const denied = createS3Client({ endpoint: R2_ENDPOINT, bucket: 'b', accessKeyId: 'a', secretAccessKey: 's', retryDelayMs: 1, fetchImpl: async () => { attempts++; return new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 }) } })
+check('the R2 client does not retry a 403 and names the error code', await denied.get('k').then(() => false, (e) => /403 AccessDenied/.test(e.message)) && attempts === 1)
+
+// ------------------------------------------------------------------ Storage client
+
+const sentHeaders = []
+const sc = (key) => createStorageClient({ url: 'https://abcdefghijklmnopqrst.supabase.co', key, fetchImpl: async (u, init) => { sentHeaders.push(init.headers); return new Response('[]') } })
+await sc('sb_secret_abc').listBuckets()
+await sc('eyJhbGciOi.fake.jwt').listBuckets()
+check('a new-style secret key goes only in apikey; a JWT key is also sent as Bearer', !sentHeaders[0].authorization && sentHeaders[1].authorization === 'Bearer eyJhbGciOi.fake.jwt')
+check('object paths are encoded per segment, bucket names with spaces included', encodeObjectPath('Globall Cloud', 'a b/ملف#1.jpg') === 'Globall%20Cloud/a%20b/%D9%85%D9%84%D9%81%231.jpg')
+
+// ------------------------------------------------------------------ naming and parsing
+
+const stamp = stampOf(new Date(Date.UTC(2026, 11, 14, 1, 23, 45, 678)))
+check('backup stamps are compact UTC times', stamp === '20261214T012345Z' && isStamp(stamp) && !isStamp('2026-12-14') && datePath(stamp) === '2026/12/14')
+check('backup keys are laid out by date', keys.dbFile(stamp, 'data.sql.gpg') === 'db/2026/12/14/20261214T012345Z/data.sql.gpg' && keys.storageManifest(stamp) === 'storage/manifests/2026/12/14/20261214T012345Z.json' && keys.blob('ab'.padEnd(64, '0')) === `storage/blobs/sha256/ab/${'ab'.padEnd(64, '0')}.gpg` && keys.run(stamp, 'ok') === 'status/runs/2026/12/14/20261214T012345Z-ok.json')
+check('qualified names with quotes, dots and spaces parse', same(parseQualifiedName('"public"."Globall Cloud"'), ['public', 'Globall Cloud']) && same(parseQualifiedName('"a""b"."c.d"'), ['a"b', 'c.d']) && same(parseQualifiedName('auth.users'), ['auth', 'users']))
+
+const dump = [
+  'SET session_replication_role = replica;',
+  'COPY "auth"."users" ("id", "email", "new_col") FROM stdin;',
+  'u1\ta@example.invalid\tx',
+  'u2\tb@example.invalid\t\\N',
+  '\\.',
+  'COPY "storage"."vector_indexes" ("id") FROM stdin;',
+  '\\.',
+  'COPY "public"."Globall Cloud" ("id", "note, with comma") FROM stdin;',
+  '1\tSECRET-ROW-VALUE',
+  '\\.',
+  'COPY "public"."shipments" ("id", "code") FROM stdin;',
+  '1\tGC-1',
+  '\\.',
+  'RESET ALL;',
+].join('\n')
+const blocks = scanCopyBlocks(dump.split('\n'))
+check('COPY blocks are found with their columns and row counts', same(blocks.map((b) => [b.schema, b.table, b.columns, b.rows]), [['auth', 'users', ['id', 'email', 'new_col'], 2], ['storage', 'vector_indexes', ['id'], 0], ['public', 'Globall Cloud', ['id', 'note, with comma'], 1], ['public', 'shipments', ['id', 'code'], 1]]))
+check('row counts never include row values', same(rowCounts(dump), { 'auth.users': 2, 'storage.vector_indexes': 0, 'public.Globall Cloud': 1, 'public.shipments': 1 }) && !JSON.stringify(blocks).includes('SECRET'))
+check('a COPY block without its end marker is an error', throwsLike(() => scanCopyBlocks(['COPY "public"."t" ("a") FROM stdin;', '1']), /no end marker/))
+
+const target = new Map([['auth.users', new Set(['id', 'email'])]])
+const plan = planDataRestore(dump, target)
+check('restore plan drops a managed column the target lacks and skips an empty managed table it lacks', plan.ok && same(plan.skipped, ['storage.vector_indexes']) && same(plan.droppedColumns, [{ table: 'auth.users', columns: ['new_col'], rows: 2 }]))
+check('restore plan rewrites only that COPY and keeps app rows unchanged', plan.sql.includes('COPY "auth"."users" ("id", "email") FROM stdin;\nu1\ta@example.invalid\nu2\tb@example.invalid\n\\.') && plan.sql.includes('COPY "public"."Globall Cloud" ("id", "note, with comma") FROM stdin;\n1\tSECRET-ROW-VALUE\n\\.') && !plan.sql.includes('vector_indexes') && plan.sql.startsWith('SET session_replication_role = replica;') && plan.sql.endsWith('RESET ALL;'))
+const lossy = planDataRestore(dump, new Map())
+check('restore plan refuses when a managed table with rows has no home in the target', !lossy.ok && lossy.sql === null && lossy.errors.some((e) => e.startsWith('auth.users:')))
+const withCron = [
+  'SET session_replication_role = replica;',
+  'COPY "cron"."job" ("jobid", "schedule", "command", "jobname", "active") FROM stdin;',
+  '3\t0 3 * * *\tselect 1\tnightly\tt',
+  '\\.',
+  'COPY "cron"."job_run_details" ("runid", "jobid") FROM stdin;',
+  '1\t3',
+  '2\t3',
+  '\\.',
+  'COPY "public"."shipments" ("id", "code") FROM stdin;',
+  '1\tGC-1',
+  '\\.',
+  `SELECT pg_catalog.setval('"cron"."jobid_seq"', 3, true);`,
+  `SELECT pg_catalog.setval('"cron"."runid_seq"', 2, true);`,
+  `SELECT pg_catalog.setval('"public"."shipments_id_seq"', 1, true);`,
+  'RESET ALL;',
+].join('\n')
+const cronPlan = planDataRestore(withCron, new Map([['cron.job', new Set(['jobid'])]]))
+check('restore plan never writes pg_cron tables or sequences (postgres may not on Supabase) and says what it left out', cronPlan.ok && !/"cron"/.test(cronPlan.sql) && cronPlan.sql.includes(`setval('"public"."shipments_id_seq"', 1, true)`) && cronPlan.sql.includes('COPY "public"."shipments" ("id", "code") FROM stdin;\n1\tGC-1\n\\.') && same(cronPlan.notRestored.map((n) => [n.table, n.rows]), [['cron.job', 1], ['cron.job_run_details', 2]]))
+check('restore plan leaves a dump unchanged when the target matches', planDataRestore(dump, new Map([['auth.users', new Set(['id', 'email', 'new_col'])], ['storage.vector_indexes', new Set(['id'])]])).sql === dump)
+
+const psqlErr = [
+  'psql:/tmp/x/data.planned.sql:42: ERROR:  duplicate key value violates unique constraint "customers_phone_key"',
+  'DETAIL:  Key (phone)=(07501234567) already exists.',
+  'CONTEXT:  COPY customers, line 3: "17\tAhmad Karim\t07501234567"',
+  'ERROR:  invalid input syntax for type uuid: "Ahmad Karim"',
+  'some other noise with 07501234567',
+].join('\n')
+const clean = sanitizePsqlOutput(psqlErr)
+check('psql errors keep the error and table but hide every value', clean.includes('duplicate key value violates unique constraint') && clean.includes('CONTEXT: COPY customers, line 3') && !/0750|Ahmad|Karim/.test(clean))
+
+check('restore refuses the production project', throwsLike(() => assertRestoreTarget('postgresql://postgres.ahslifnthiwfkmaswjno:pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres'), /production/) && throwsLike(() => assertRestoreTarget('postgresql://postgres:pw@db.ahslifnthiwfkmaswjno.supabase.co:5432/postgres', { confirmHost: 'db.ahslifnthiwfkmaswjno.supabase.co' }), /production/))
+check('restore allows the local drill database', assertRestoreTarget('postgresql://postgres:postgres@127.0.0.1:54322/postgres').local === true)
+check('restore into another host needs that host named exactly', throwsLike(() => assertRestoreTarget('postgresql://u:p@db.newproject.example:5432/postgres'), /--confirm-host db\.newproject\.example/) && assertRestoreTarget('postgresql://u:p@db.newproject.example:5432/postgres', { confirmHost: 'db.newproject.example' }).local === false)
+check('restore refuses something that is not a postgres URL', throwsLike(() => assertRestoreTarget('https://example.com'), /postgres/) && throwsLike(() => assertRestoreTarget('not a url'), /valid/))
+check('project refs are read only from real Supabase URLs', projectRefFromUrl('https://abcdefghijklmnopqrst.supabase.co') === 'abcdefghijklmnopqrst' && projectRefFromUrl('https://evil.example/abcdefghijklmnopqrst.supabase.co') === null)
+check('sharp shrinks are reported as percentages only', same(shrinkingTables({ 'public.a': 100, 'public.b': 100, 'public.c': 5, 'public.d': 50 }, { 'public.a': 70, 'public.b': 90, 'public.c': 0 }), [{ table: 'public.d', dropPercent: 100 }, { table: 'public.a', dropPercent: 30 }]))
+check('a restore drill switches off pg_cron jobs through pg_cron and drops queued HTTP calls', /cron\.alter_job\(jobid, active := false\)/.test(QUIET_OUTBOUND_SQL) && !/UPDATE cron\.job/i.test(QUIET_OUTBOUND_SQL) && /DELETE FROM net\.http_request_queue/.test(QUIET_OUTBOUND_SQL))
+
+const extrasSql = read('scripts/backup/managed-extras.sql')
+const outboundSql = read('scripts/backup/outbound.sql')
+check('extras.sql generator reads only catalogs (policies, triggers), never rows', /from pg_policy/.test(extrasSql) && /from pg_trigger/.test(extrasSql) && !/from\s+(auth|storage|public)\./i.test(extrasSql))
+check('extras.sql makes pg_cron jobs again through pg_cron, switched off, only when pg_cron is there', /\\if :gc_has_cron/.test(extrasSql) && /'SELECT cron\.alter_job\(cron\.schedule\(%s\), database := nullif\(%L, current_database\(\)\), active := false\);/.test(extrasSql) && !/(insert into|update)\s+cron\./i.test(extrasSql) && extrasSql.trimEnd().endsWith("select '-- end of extras';"))
+check('backed-up pg_cron jobs are counted by their extras.sql line, comments aside', ("SELECT cron.alter_job(cron.schedule('a', '* * * * *', 'select 1'), database := nullif('postgres', current_database()), active := false);\nSELECT cron.alter_job(cron.schedule('0 4 * * *', 'select 2'), database := nullif('postgres', current_database()), active := false);\n-- SELECT cron.alter_job(cron.schedule(".match(CRON_JOB_LINE) || []).length === 2)
+check('extras.sql leaves database webhooks out', /fn\.nspname not in \('auth', 'storage', 'supabase_functions'\)/.test(extrasSql))
+check('outbound.sql never reads Vault secret values and comments out every line', !/decrypted_secret|s\.secret\b/.test(outboundSql) && /E'\\n', E'\\n-- '/.test(outboundSql))
+
+// ------------------------------------------------------------------ gpg
+
+const hasGpg = spawnSync('gpg', ['--version']).status === 0
+if (!hasGpg) {
+  console.warn('Backup: gpg is not installed here; the encryption and CLI checks were SKIPPED (the backup workflow installs nothing: GitHub runners ship gpg).')
+} else {
+  check('a short passphrase is refused', throwsLike(() => createGpg('short'), /16 characters/))
+  const gpg = createGpg('correct horse battery staple')
+  const plain = Buffer.from('SECRET-ROW-VALUE '.repeat(500))
+  const sealed = await gpg.encrypt(plain)
+  check('gpg encrypts (no plaintext left) and decrypts back exactly', !sealed.includes(Buffer.from('SECRET-ROW-VALUE')) && sealed.length < plain.length && (await gpg.decrypt(sealed)).equals(plain))
+  const tampered = Buffer.from(sealed)
+  tampered[tampered.length - 5] ^= 0xff
+  check('gpg refuses a tampered file', await gpg.decrypt(tampered).then(() => false, () => true))
+  gpg.close()
+  const other = createGpg('a different passphrase!!')
+  check('gpg refuses the wrong passphrase', await other.decrypt(sealed).then(() => false, () => true))
+  other.close()
+
+  await runCliChecks()
+}
+
+// ------------------------------------------------------------------ CLI end to end
+
+async function runCliChecks() {
+  const work = mkdtempSync(join(tmpdir(), 'gc-backup-test-'))
+  const R2 = { bucket: 'globall-cloud-backups', accessKeyId: 'AKIDTEST00000000000001', secretAccessKey: 'test-secret-key/with+chars' }
+  const PASSPHRASE = 'test-passphrase-0123456789'
+  const SERVICE_KEY = 'sb_secret_TESTKEY_0001'
+  const s3 = await startFakeS3({ ...R2, pageSize: 3 })
+  const storage = await startFakeStorage({
+    key: SERVICE_KEY,
+    buckets: [{ id: 'avatars', public: true }, { id: 'Globall Cloud' }, { id: 'customer-request-photos' }],
+    files: [
+      { bucket: 'avatars', path: 'u1/me.png', body: 'PNG-BYTES-1', contentType: 'image/png' },
+      { bucket: 'avatars', path: 'u2/me.png', body: 'PNG-BYTES-1', contentType: 'image/png' },
+      { bucket: 'Globall Cloud', path: 'docs/2026/invoice-ahmad.pdf', body: 'PDF SECRET-FILE-CONTENT', contentType: 'application/pdf' },
+      { bucket: 'customer-request-photos', path: 'GC-225/صورة 1.jpg', body: Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]), contentType: 'image/jpeg' },
+    ],
+  })
+  const restoreTarget = await startFakeStorage({ key: 'sb_secret_TARGET', buckets: [] })
+  const issues = []
+  const github = await startFakeGitHub(issues)
+  const summaryFile = join(work, 'summary.md')
+  const outputFile = join(work, 'output.txt')
+  const baseEnv = {
+    PATH: process.env.PATH, HOME: process.env.HOME || work, TMPDIR: tmpdir(),
+    R2_ENDPOINT: s3.url, R2_BUCKET: R2.bucket, R2_ACCESS_KEY_ID: R2.accessKeyId, R2_SECRET_ACCESS_KEY: R2.secretAccessKey,
+    BACKUP_PASSPHRASE: PASSPHRASE, SUPABASE_URL: storage.url, SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY, SUPABASE_PROJECT_REF: 'testprojectref000000',
+    GITHUB_STEP_SUMMARY: summaryFile, GITHUB_OUTPUT: outputFile, GITHUB_REPOSITORY: 'owner/repo', GITHUB_RUN_ID: '42', GITHUB_SERVER_URL: 'https://github.com',
+    GITHUB_API_URL: github.url, GITHUB_TOKEN: 'ghs_TESTTOKEN',
+  }
+  let allLogs = ''
+  const cli = (args, env = {}) => new Promise((resolve) => {
+    execFile(process.execPath, [join(ROOT, 'scripts/backup/cli.mjs'), ...args], { env: { ...baseEnv, ...env }, timeout: 60000 }, (error, stdout, stderr) => {
+      allLogs += stdout + stderr
+      resolve({ code: error ? (error.code ?? 1) : 0, stdout, stderr })
+    })
+  })
+  const objectKeys = (prefix) => [...s3.objects.keys()].filter((k) => k.startsWith(prefix)).sort()
+
+  try {
+    // ---- database sets
+    const dir1 = join(work, 'dump1')
+    writeDumpSet(dir1, { shipments: 12, outbox: 20 })
+    const S1 = '20261210T002300Z'
+    let r = await cli(['db-upload', '--dir', dir1, '--stamp', S1, '--anomaly-out', join(work, 'anomaly1.json')])
+    check('db-upload succeeds', r.code === 0)
+    const set1 = objectKeys(`db/2026/12/10/${S1}/`)
+    check('db-upload writes five encrypted files, SHA256SUMS and the manifest', same(set1.map((k) => k.split('/').at(-1)), ['SHA256SUMS', 'data.sql.gpg', 'extras.sql.gpg', 'manifest.json', 'outbound.sql.gpg', 'roles.sql.gpg', 'schema.sql.gpg']))
+    check('nothing readable is stored: no row values or SQL in R2', set1.filter((k) => k.endsWith('.gpg')).every((k) => { const b = s3.objects.get(k).body; return !b.includes(Buffer.from('SECRET-ROW-VALUE')) && !b.includes(Buffer.from('CREATE TABLE')) }))
+    const manifest1 = JSON.parse(s3.objects.get(keys.dbFile(S1, 'manifest.json')).body)
+    check('the manifest records row counts, managed policies and triggers, and no secrets', manifest1.row_counts['public.shipments'] === 12 && manifest1.managed.policies === 1 && manifest1.managed.triggers === 1 && manifest1.managed.cron_jobs === 1 && !JSON.stringify(manifest1).includes(PASSPHRASE) && !JSON.stringify(manifest1).includes('SECRET-ROW-VALUE'))
+    check('db-upload reports the set to later steps', readFileSync(outputFile, 'utf8').includes(`db_set=${S1}`))
+    r = await cli(['db-upload', '--dir', dir1, '--stamp', S1])
+    check('a backup set is write-once: uploading the same stamp again fails', r.code !== 0 && /already exists/.test(r.stderr))
+
+    const dir2 = join(work, 'dump2')
+    writeDumpSet(dir2, { shipments: 3, outbox: 0 })
+    const S2 = '20261211T002300Z'
+    s3.failNext(2, 503)
+    r = await cli(['db-upload', '--dir', dir2, '--stamp', S2, '--anomaly-out', join(work, 'anomaly2.json')])
+    check('db-upload rides out two R2 503 errors', r.code === 0)
+    const anomaly = JSON.parse(readFileSync(join(work, 'anomaly2.json'), 'utf8'))
+    check('a table that lost most of its rows is flagged, as a percentage only', same(anomaly.tables, [{ table: 'public.shipments', dropPercent: 75 }]) && anomaly.previous === S1 && readFileSync(outputFile, 'utf8').includes('db_anomaly=true'))
+    check('an outbox emptying itself is not flagged', !JSON.stringify(anomaly).includes('outbox'))
+
+    // ---- storage sets
+    const A = '20261211T002301Z'
+    r = await cli(['storage-backup', '--stamp', A])
+    check('storage-backup succeeds over buckets with spaces, folders and Arabic names', r.code === 0)
+    const manifestA = JSON.parse(s3.objects.get(keys.storageManifest(A)).body)
+    check('every file is in the Storage manifest', manifestA.objects.length === 4 && manifestA.totals.objects === 4 && manifestA.objects.some((o) => o.bucket === 'customer-request-photos' && o.path === 'GC-225/صورة 1.jpg'))
+    check('identical files are stored once (content-addressed)', objectKeys('storage/blobs/').length === 3 && manifestA.totals.uploaded === 3)
+    check('stored files are encrypted', objectKeys('storage/blobs/').every((k) => !s3.objects.get(k).body.includes(Buffer.from('SECRET-FILE-CONTENT'))))
+    const B = '20261211T002302Z'
+    r = await cli(['storage-backup', '--stamp', B])
+    const manifestB = JSON.parse(s3.objects.get(keys.storageManifest(B)).body)
+    check('the next run uploads nothing when no file changed', r.code === 0 && manifestB.totals.uploaded === 0 && manifestB.totals.reused === 4 && objectKeys('storage/blobs/').length === 3)
+    storage.put('Globall Cloud', 'docs/2026/invoice-ahmad.pdf', 'PDF SECRET-FILE-CONTENT v2', 'application/pdf')
+    const C = '20261211T002303Z'
+    r = await cli(['storage-backup', '--stamp', C])
+    const manifestC = JSON.parse(s3.objects.get(keys.storageManifest(C)).body)
+    check('a changed file is uploaded as a new copy; the old copy stays', r.code === 0 && manifestC.totals.uploaded === 1 && objectKeys('storage/blobs/').length === 4)
+
+    // ---- integrity
+    r = await cli(['verify', '--db-set', 'latest', '--storage-set', 'latest', '--blobs', 'all'])
+    check('verify downloads, decrypts and checks the latest sets', r.code === 0 && readFileSync(summaryFile, 'utf8').includes(`Database set ${S2}`) && readFileSync(summaryFile, 'utf8').includes(`Storage set ${C}`))
+    r = await cli(['verify', '--db-set', S1, '--storage-set', A, '--blobs', 'sample:2'])
+    check('verify can check an older set by its stamp', r.code === 0)
+
+    // ---- fetch and restore
+    const fetched = join(work, 'fetched')
+    r = await cli(['fetch-db', '--set', 'latest', '--out', fetched])
+    check('fetch-db restores the exact dump files', r.code === 0 && ['roles.sql', 'schema.sql', 'data.sql', 'extras.sql', 'outbound.sql'].every((f) => readFileSync(join(fetched, f)).equals(readFileSync(join(dir2, f)))))
+    check('fetched files are private to the runner user', (statSync(fetched).mode & 0o077) === 0 && (statSync(join(fetched, 'data.sql')).mode & 0o077) === 0)
+
+    r = await cli(['restore-db', '--dir', fetched, '--db-url', 'postgresql://postgres.ahslifnthiwfkmaswjno:pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres'])
+    check('restore-db refuses the production database', r.code !== 0 && /production/.test(r.stderr))
+    r = await cli(['restore-db', '--dir', fetched, '--db-url', 'postgresql://u:p@db.other.example:5432/postgres'])
+    check('restore-db refuses another host unless it is confirmed', r.code !== 0 && /--confirm-host db\.other\.example/.test(r.stderr))
+
+    const toTarget = ['restore-storage', '--set', 'latest', '--to-url', restoreTarget.url]
+    r = await cli(toTarget, { RESTORE_SUPABASE_KEY: 'sb_secret_TARGET' })
+    check('restore-storage without --apply only reports what it would do', r.code === 0 && /4 would be restored/.test(r.stdout) && restoreTarget.store.size === 0)
+    restoreTarget.buckets.set('avatars', { id: 'avatars', public: true })
+    restoreTarget.put('avatars', 'u1/me.png', 'NEWER-FILE-KEEP-ME', 'image/png')
+    r = await cli([...toTarget, '--apply'], { RESTORE_SUPABASE_KEY: 'sb_secret_TARGET' })
+    const restored = (b, p) => restoreTarget.store.get(`${b}/${p}`)?.body.toString()
+    check('restore-storage --apply puts back every missing file with its bytes and bucket', r.code === 0 && restoreTarget.store.size === 4 && restored('Globall Cloud', 'docs/2026/invoice-ahmad.pdf') === 'PDF SECRET-FILE-CONTENT v2' && restoreTarget.buckets.has('customer-request-photos'))
+    check('restore-storage never overwrites a file that is already there', restored('avatars', 'u1/me.png') === 'NEWER-FILE-KEEP-ME')
+    r = await cli([...toTarget, '--apply'], { RESTORE_SUPABASE_KEY: 'sb_secret_TARGET' })
+    check('running restore-storage again changes nothing', r.code === 0 && /4 already present, 0 restored/.test(r.stdout))
+    r = await cli(['restore-storage', '--set', 'latest', '--to-url', 'https://abcdefghijklmnopqrst.supabase.co', '--apply'], { RESTORE_SUPABASE_KEY: 'k' })
+    check('restore-storage into a hosted project needs --confirm-target <ref>', r.code !== 0 && /--confirm-target abcdefghijklmnopqrst/.test(r.stderr))
+
+    // ---- history and alerts
+    s3.failNext(1, 500)
+    r = await cli(['record', '--stamp', S2, '--result', 'ok', '--db-set', S2, '--storage-set', C, '--backup', 'success', '--drill', 'success'])
+    check('a run record is written to R2 history', r.code === 0 && s3.objects.has(keys.run(S2, 'ok')) && JSON.parse(s3.objects.get(keys.run(S2, 'ok')).body).run_url === 'https://github.com/owner/repo/actions/runs/42')
+    r = await cli(['history'])
+    check('history lists recorded runs', r.code === 0 && r.stdout.includes(`${S2}  ok`))
+
+    r = await cli(['alert', '--result', 'failed', '--stage', 'restore-drill'])
+    check('a failed run opens one labelled issue with the run link', r.code === 0 && issues.length === 1 && issues[0].labels.includes('backup-failure') && issues[0].body.includes('actions/runs/42') && issues[0].body.includes('_Generated by [Claude Code](https://claude.ai/code)_'))
+    r = await cli(['alert', '--result', 'failed'])
+    check('a second failure comments on the open issue instead of opening another', r.code === 0 && issues.length === 1 && issues[0].comments.length === 1)
+    r = await cli(['alert', '--result', 'ok', '--anomaly-file', join(work, 'anomaly2.json')])
+    check('a success comments and closes the failure issue', r.code === 0 && issues[0].state === 'closed' && issues[0].comments.length === 2)
+    check('a data shrink opens a separate warning issue with percentages only', issues.length === 2 && issues[1].labels.includes('backup-anomaly') && issues[1].body.includes('`public.shipments`: −75%') && !/\b12\b.*\b3\b/.test(issues[1].body))
+
+    // ---- settings check
+    rmSync(summaryFile, { force: true })
+    r = await cli(['preflight'], { R2_ACCOUNT_ID: '', SUPABASE_DB_URL: '', BACKUP_PASSPHRASE: 'short' })
+    const pre = readFileSync(summaryFile, 'utf8')
+    check('preflight names every missing secret and a weak passphrase', r.code !== 0 && pre.includes('`R2_ACCOUNT_ID`') && pre.includes('`SUPABASE_DB_URL`') && pre.includes('shorter than 16'))
+    r = await cli(['preflight'], { R2_ACCOUNT_ID: '0123', SUPABASE_DB_URL: 'postgresql://postgres.ref:[YOUR-PASSWORD]@h:5432/postgres' })
+    check('preflight catches the placeholder password', r.code !== 0 && /YOUR-PASSWORD/.test(r.stderr))
+    r = await cli(['preflight'], { R2_ACCOUNT_ID: '0123', SUPABASE_DB_URL: 'postgresql://postgres.ref:pw@h:5432/postgres' })
+    check('preflight passes with every setting present', r.code === 0)
+
+    // ---- corruption is caught
+    s3.corrupt(keys.dbFile(S1, 'data.sql.gpg'))
+    r = await cli(['verify', '--db-set', S1, '--storage-set', 'none'])
+    check('verify catches a damaged database file', r.code !== 0 && /data\.sql: encrypted file does not match its checksum/.test(r.stderr))
+    const blobA = manifestA.objects.find((o) => o.bucket === 'customer-request-photos').blob
+    s3.corrupt(blobA)
+    r = await cli(['verify', '--db-set', 'none', '--storage-set', A, '--blobs', 'all'])
+    check('verify catches a damaged Storage file', r.code !== 0 && /customer-request-photos failed decryption/.test(r.stderr))
+
+    // ---- safety of the logs and the bucket
+    check('the R2 bucket never received a DELETE', s3.requests.every((q) => q.method !== 'DELETE'))
+    check('no log line shows a secret, a row value or a file name', ![PASSPHRASE, SERVICE_KEY, R2.secretAccessKey, 'SECRET-ROW-VALUE', 'SECRET-FILE-CONTENT', 'invoice-ahmad', 'صورة', 'ghs_TESTTOKEN'].some((s) => allLogs.includes(s)))
+  } finally {
+    await Promise.all([s3.close(), storage.close(), restoreTarget.close(), github.close()])
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
+function writeDumpSet(dir, { shipments, outbox }) {
+  mkdirSync(dir, { recursive: true })
+  const rows = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1)).join('\n') + (n ? '\n' : '')
+  writeFileSync(join(dir, 'roles.sql'), 'SET default_transaction_read_only = off;\nRESET ALL;\n')
+  writeFileSync(join(dir, 'schema.sql'), 'CREATE TABLE IF NOT EXISTS "public"."shipments" ("id" integer PRIMARY KEY, "code" text);\nCREATE TABLE IF NOT EXISTS "public"."notification_outbox" ("id" integer);\n')
+  writeFileSync(join(dir, 'data.sql'), [
+    'SET session_replication_role = replica;',
+    'COPY "auth"."users" ("id", "email") FROM stdin;',
+    'u1\tSECRET-ROW-VALUE@example.invalid',
+    '\\.',
+    'COPY "public"."shipments" ("id", "code") FROM stdin;',
+    rows(shipments, (i) => `${i}\tGC-${i}`) + '\\.',
+    'COPY "public"."notification_outbox" ("id") FROM stdin;',
+    rows(outbox, (i) => `${i}`) + '\\.',
+    'RESET ALL;',
+    '',
+  ].join('\n'))
+  writeFileSync(join(dir, 'extras.sql'), `DROP POLICY IF EXISTS "p" ON "storage"."objects";\nCREATE POLICY "p" ON "storage"."objects" AS PERMISSIVE FOR SELECT TO "authenticated" USING (true);\n\nDROP TRIGGER IF EXISTS "t" ON "auth"."users";\nCREATE TRIGGER t AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION private.link();\n\n-- pg_cron jobs, made again SWITCHED OFF.\nSELECT cron.alter_job(cron.schedule('nightly', '0 3 * * *', 'select 1'), database := nullif('postgres', current_database()), active := false);\n-- end of extras\n`)
+  writeFileSync(join(dir, 'outbound.sql'), '-- reference only\n')
+}
+
+function startFakeGitHub(issues) {
+  const server = createServer(async (req, res) => {
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null
+    const json = (status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
+    if (req.headers.authorization !== 'Bearer ghs_TESTTOKEN') return json(401, {})
+    const url = new URL(req.url, 'http://x')
+    if (url.pathname === '/repos/owner/repo/labels' && req.method === 'POST') return json(issues.labels?.has(body.name) ? 422 : 201, ((issues.labels ||= new Set()).add(body.name), {}))
+    if (url.pathname === '/repos/owner/repo/issues' && req.method === 'GET') return json(200, issues.filter((i) => i.state === 'open' && i.labels.includes(url.searchParams.get('labels'))))
+    if (url.pathname === '/repos/owner/repo/issues' && req.method === 'POST') { const issue = { number: issues.length + 1, state: 'open', comments: [], ...body }; issues.push(issue); return json(201, issue) }
+    let m = /^\/repos\/owner\/repo\/issues\/(\d+)\/comments$/.exec(url.pathname)
+    if (m && req.method === 'POST') { issues[m[1] - 1].comments.push(body.body); return json(201, {}) }
+    m = /^\/repos\/owner\/repo\/issues\/(\d+)$/.exec(url.pathname)
+    if (m && req.method === 'PATCH') { Object.assign(issues[m[1] - 1], body); return json(200, issues[m[1] - 1]) }
+    return json(404, {})
+  })
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) })))
+}
+
+// ------------------------------------------------------------------ workflow wiring
+
+const wf = existsSync(join(ROOT, '.github/workflows/backup.yml')) ? read('.github/workflows/backup.yml') : ''
+const selftest = existsSync(join(ROOT, '.github/workflows/backup-selftest.yml')) ? read('.github/workflows/backup-selftest.yml') : ''
+check('the backup workflow exists and runs daily and on demand', /schedule:\s*\n\s*- cron: '\d+ \d+ \* \* \*'/.test(wf) && wf.includes('workflow_dispatch:'))
+check('backup runs never overlap', /concurrency:\s*\n\s*group: backup-r2\s*\n\s*cancel-in-progress: false/.test(wf))
+check('every action in the backup workflows is pinned to a commit', [...(wf + selftest).matchAll(/uses:\s*(\S+)/g)].every((m) => /@[0-9a-f]{40}$/.test(m[1])))
+check('the workflow masks the database password before any step can print it', wf.includes('::add-mask::') && wf.indexOf('::add-mask::') < wf.indexOf('dump-db.sh') && wf.indexOf('::add-mask::') < wf.indexOf('preflight'))
+check('only the backup job holds production credentials; the drill can only read the backup', (() => {
+  const drill = wf.slice(wf.indexOf('  restore-drill:'), wf.indexOf('  report:'))
+  const report = wf.slice(wf.indexOf('  report:'))
+  return drill.length > 100 && !/SUPABASE_DB_URL|SUPABASE_SERVICE_ROLE_KEY/.test(drill + report) && !/BACKUP_PASSPHRASE/.test(report)
+})())
+check('no workflow step puts event text straight into a shell command', ![...(wf + selftest).matchAll(/run: [^\n]*\$\{\{/g)].length && !/\$\{\{ *github\.event\.(issue|pull_request|comment|head_commit)/.test(wf + selftest))
+check('the workflow never echoes commands (set -x)', !/set -[a-z]*x/.test(wf + selftest))
+check('the restore drill restores only into the local database on the runner', wf.includes('postgresql://postgres:postgres@127.0.0.1:54322/postgres') && !/restore-db[^\n]*SUPABASE_DB_URL/.test(wf))
+check('failures open a GitHub issue and every run is recorded', /alert --result/.test(wf) && /record --stamp/.test(wf) && /issues: write/.test(wf))
+check('the self-test runs on backup changes without any secrets', /pull_request:/.test(selftest) && selftest.includes('scripts/backup/**') && !/secrets\./.test(selftest))
+const ls = readdirSync(join(ROOT, 'scripts/backup')).sort()
+check('the backup scripts are all in place', same(ls, ['cli.mjs', 'dump-db.sh', 'lib.mjs', 'local-supabase.sh', 'managed-extras.sql', 'outbound.sql', 's3.mjs', 'storage.mjs']))
+check('the dump uses the official Supabase CLI and checks its output', /db dump --remote="\$SUPABASE_DB_URL" --role-only/.test(read('scripts/backup/dump-db.sh')) && /--data-only --use-copy/.test(read('scripts/backup/dump-db.sh')) && /set -euo pipefail/.test(read('scripts/backup/dump-db.sh')) && /umask 077/.test(read('scripts/backup/dump-db.sh')))
+check('the runbook explains setup, restore and failures', existsSync(join(ROOT, 'docs/BACKUP-RUNBOOK.md')) && ['## Setup', '## Restore', 'When a backup fails'].every((h) => read('docs/BACKUP-RUNBOOK.md').includes(h)))
+
+if (failures.length) {
+  console.error(`Backup: ${failures.length} check(s) failed:\n - ${failures.join('\n - ')}`)
+  process.exit(1)
+}
+console.log(`Backup: ${passed} checks passed${hasGpg ? '' : ' (encryption and CLI checks skipped: no gpg)'}`)
