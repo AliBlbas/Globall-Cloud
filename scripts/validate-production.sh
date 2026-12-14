@@ -22,7 +22,7 @@ check "service-worker and middleware asset integrity" python3 scripts/validate-a
 check "portal and Staff Console have no executable inline script" bash -c '! grep -qE "<script[^>]*>([^<]|$)" index.html staff-os-v5.html 404.html'
 check "portal and Staff Console have no inline event attributes" bash -c '! grep -qiE "\s(on(click|change|submit|keydown|keyup|input|load|error|focus|blur|mouseover|mouseout))\s*=" index.html staff-os-v5.html 404.html'
 check "online payment runs inside the portal through payment-checkout" bash -c 'grep -q "callFn('"'"'payment-checkout'"'"'" app/portal.js && grep -q "x-idempotency-key" app/portal.js && grep -q "^/payment-checkout\* / 301$" _redirects'
-check "legacy customer portal URLs redirect to the portal" bash -c 'grep -q "^/customer-portal\* / 301$" _redirects && grep -q "^/customer-access\* / 301$" _redirects && grep -q "^/login\* / 301$" _redirects'
+check "legacy customer portal URLs redirect to the portal auth view" bash -c 'grep -q "^/customer-portal\* / 301$" _redirects && grep -q "^/customer-access\* / 301$" _redirects && grep -q "^/login\* /#auth 301$" _redirects'
 check "CSP has same-origin script policy" grep -q "script-src 'self'" _headers
 check "CSP script policy excludes unsafe-inline" bash -c '! grep -qE "script-src[^;]*unsafe-inline" _headers'
 check "retired service workers clear caches and unregister" bash -c 'for f in sw.js sw-v98.js staff-sw.js; do grep -q "caches.delete(key)" "$f" && grep -q "self.registration.unregister()" "$f" && ! grep -q "addEventListener('"'"'fetch'"'"'" "$f" || exit 1; done'

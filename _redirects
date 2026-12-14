@@ -11,7 +11,8 @@
 # string (?id=GC-2026-xxxxxxxx) is always carried to the portal's tracking tab.
 
 # Retired customer and marketing pages.
-/login* / 301
+# Keep the legacy login URL useful: the portal opens its existing auth view.
+/login* /#auth 301
 /register* / 301
 /dashboard* / 301
 /portal* / 301
