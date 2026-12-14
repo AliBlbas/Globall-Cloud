@@ -17,7 +17,7 @@
  */
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
+const ORIGINS = new Set(['https://globall-cloud.pages.dev', 'https://globallcloud.com'])
 const ROLES = new Set(['super_admin','admin','accountant','finance','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','driver','delivery'])
 const OFFICE_ROLES = new Set(['super_admin','admin','accountant','finance','operations'])
 const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance'])
