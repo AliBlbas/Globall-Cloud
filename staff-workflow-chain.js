@@ -53,7 +53,7 @@
     if (document.getElementById('gcWorkflowChainModal')) return document.getElementById('gcWorkflowChainModal');
     const m = document.createElement('div'); m.id='gcWorkflowChainModal'; m.className='gc-chain-modal';
     m.innerHTML=`<section class="gc-chain-card" role="dialog" aria-modal="true" aria-labelledby="gcChainTitle">
-      <div class="gc-chain-head"><div><div class="gc-chain-title" id="gcChainTitle">زنجیرەی تەواوی بار</div><div class="gc-chain-sub">بار → کۆگا → عملیات → فاکتۆر/دارایی → ئەرک و بەڵگەی audit</div></div><button class="gc-chain-close" id="gcChainClose">داخستن</button></div>
+      <div class="gc-chain-head"><div><div class="gc-chain-title" id="gcChainTitle">زنجیرەی تەواوی بار</div><div class="gc-chain-sub">بار → کۆگا → کارەکان → پسوولە و دارایی → ئەرک و تۆماری کردار</div></div><button class="gc-chain-close" id="gcChainClose">داخستن</button></div>
       <form class="gc-chain-search" id="gcChainForm"><input id="gcChainInput" placeholder="Tracking ID بنووسە" autocomplete="off" required><button class="primary" type="submit">پشکنین</button></form>
       <div id="gcChainResult"><div class="gc-chain-empty">Tracking ID ـەکە بنووسە بۆ بینینی زنجیرەی production.</div></div>
     </section>`;
@@ -64,7 +64,7 @@
     return m;
   };
 
-  const fmtDate = v => v ? new Date(v).toLocaleString('ku-IQ',{dateStyle:'medium',timeStyle:'short'}) : '—';
+  const fmtDate = v => window.GCDate ? window.GCDate.dateTime(v) : (v ? new Date(v).toLocaleString('en-GB') : '—');
   const summarize = (p) => {
     if (!p || typeof p !== 'object') return '';
     const pairs = [];

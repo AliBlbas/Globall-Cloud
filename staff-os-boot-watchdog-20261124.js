@@ -14,7 +14,7 @@
       <main class="gc-boot-watchdog" dir="rtl">
         <section class="gc-boot-watchdog-card">
           <div class="gc-rescue-mark">GC</div>
-          <div class="gc-rescue-eyebrow">STAFF OPERATING SYSTEM · V5</div>
+          <div class="gc-rescue-eyebrow">کۆنسۆڵی ستاف</div>
           <h1>پەڕەی ستاف بە تەواوی بار نەبوو</h1>
           <p>وەڵامی خزمەتی چوونەژوورەوە یان فایلێکی سیستەم دوا کەوتووە. هیچ داتایەک نەسڕاوەتەوە؛ پەڕەکە دووبارە بار بکەرەوە، یان Staff Gateway بکەرەوە.</p>
           <div class="gc-boot-watchdog-actions">

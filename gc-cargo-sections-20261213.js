@@ -103,7 +103,7 @@
       + '<td>' + n0(l.arrived_lines) + '/' + n0(l.lines) + ' · ' + n0(l.delivered_lines) + '</td></tr>').join('');
     view().innerHTML = '<div class="gl gcs">'
       + '<div class="gcs-legacy-bar">' + seg('sv', [['cargo', '🚚 بارەکانی کارگۆ', loads.length], ['legacy', '📦 شیپمێنتی تاک (کۆن)']], 'cargo', 'جۆری لیست') + '</div>'
-      + head('ALL LOADS · CHINA · DUBAI · USA → ERBIL', 'هەموو بارەکان', 'هەموو بارەکانی وشکانی، ئاسمانی و دەریایی لە یەک لیستدا: ئەوانەی لە کۆگان، لە ڕێگان، گەیشتوون یان داخراون. کلیک لە بارێک بکە بۆ کردنەوەی.')
+      + head('هەموو بارەکان · چین · دوبەی · ئەمریکا ← هەولێر', 'هەموو بارەکان', 'هەموو بارەکانی وشکانی، ئاسمانی و دەریایی لە یەک لیستدا: ئەوانەی لە کۆگان، لە ڕێگان، گەیشتوون یان داخراون. کلیک لە بارێک بکە بۆ کردنەوەی.')
       + seg('st', [['all', 'هەموو', loads.length], ...STATUS_TABS.map(([s, label]) => [s, label, byStatus(s)])], F.status, 'دۆخی بار')
       + '<div class="toolbar gcs-toolbar">' + seg('rg', [['all', 'هەموو شوێنەکان'], ...ORIGINS.map((o) => [o, PLACE[o][2] + ' ' + PLACE[o][0], loads.filter((l) => kit.routeOf(l).origin === o).length])], F.region, 'شوێن')
       + '<input class="field" type="search" data-sec-q placeholder="گەڕان بە ژمارەی بار" value="' + esc(F.q) + '" aria-label="گەڕان بە ژمارەی بار"></div>'
@@ -142,7 +142,7 @@
       + (money ? '<td>' + kit.U(kit.usd(l.amount_usd)) + '</td><td>' + n0(l.paid_lines) + '/' + n0(l.lines) + '</td>' : '')
       + '<td>' + n0(l.arrived_lines) + '/' + n0(l.lines) + ' · ' + n0(l.delivered_lines) + '</td></tr>').join('');
     view().innerHTML = '<div class="gl gcs">'
-      + head('ERBIL · CARGO HUB', PLACE.erbil[2] + ' کارگۆی هەولێر', 'ئەو بارانەی لە چین، دوبەی و ئەمریکاوە بۆ هەولێر نێردراون. لێرەوە کارتۆن سکان دەکرێت، کاڵا بە وێنە دەگەیەنرێت و حساب وەردەگیرێت.')
+      + head('هەولێر · ناوەندی کارگۆ', PLACE.erbil[2] + ' کارگۆی هەولێر', 'ئەو بارانەی لە چین، دوبەی و ئەمریکاوە بۆ هەولێر نێردراون. لێرەوە کارتۆن سکان دەکرێت، کاڵا بە وێنە دەگەیەنرێت و حساب وەردەگیرێت.')
       + kit.opsBar('')
       + seg('eb', [['shipped', '🚚 لە ڕێگان', count('shipped')], ['arrived', '📥 گەیشتوونەتە هەولێر', count('arrived')], ['closed', '✅ داخراو', count('closed')]], F.erbil, 'دۆخی بار')
       + (shown.length ? '<div class="table-wrap"><table class="table gl-table"><thead><tr><th>بار</th><th>ڕێگا</th><th>دۆخ</th><th>نێردرا</th><th>گەیشت</th><th>کڕیار</th><th>کارتۆن</th><th>کێش / قەبارە</th>'
@@ -208,7 +208,7 @@
     const acts = erbil ? kit.opsBar('') : '';
     view().innerHTML = '<div class="gl gcs">'
       + '<div class="gcs-legacy-bar">' + seg('wv', [['stock', '📦 کاڵای ناو کۆگا', lines.length], ['receipts', '🧾 تۆماری وەرگرتنی GC']], 'stock', 'جۆری لیست') + '</div>'
-      + head('WAREHOUSE · ' + PLACE[place][1], PLACE[place][2] + ' کۆگای ' + esc(PLACE[place][0]), about)
+      + head('کۆگا · ' + PLACE[place][0], PLACE[place][2] + ' کۆگای ' + esc(PLACE[place][0]), about)
       + acts + kpis(k)
       + (onWay.length ? '<div class="gcs-onway"><span>🚚 لە ڕێگان بۆ هەولێر:</span>' + onWay.map((l) => '<button type="button" class="gcs-chip" data-open-load="' + esc(l.id) + '">' + kit.ltr(l.load_code) + ' · ' + esc(kit.oName(kit.routeOf(l).origin)) + ' · ' + n0(l.boxes) + ' کارتۆن</button>').join('') + '</div>' : '')
       + (lines.length ? '<div class="toolbar gcs-toolbar"><input class="field" type="search" data-wh-q placeholder="گەڕان: GC، ناو، جۆر" value="' + esc(F.whQ) + '" aria-label="گەڕان لە کۆگا"></div>' : '')
@@ -251,7 +251,7 @@
       + (money ? '<td>' + kit.U(kit.usd(l.amount_usd)) + '</td>' : '') + '<td><button type="button" class="btn gcs-sheet-btn" data-manifest-open="' + esc(l.id) + '">📄 مانیفێست</button></td></tr>').join('');
     const old = typeof window.gcLandManifestOpen === 'function' ? '<button class="btn ghost" data-old-manifest>📄 مانیفێستی Excel (کۆن)</button>' : '';
     view().innerHTML = '<div class="gl gcs">'
-      + head('MANIFEST · SHIPPED LOADS → ERBIL', 'مانیفێستی بارە نێردراوەکان', 'هەر بارێک کە وەرگرتنی داخرا و «داخستن و ناردن بۆ هەولێر»ی بۆ کرا، خۆکارانە دێتە ئێرە. مانیفێستی هەر بار چاپ دەکرێت یان بە Excel دادەبەزێت.', old)
+      + head('مانیفێست · بارە نێردراوەکان ← هەولێر', 'مانیفێستی بارە نێردراوەکان', 'هەر بارێک کە وەرگرتنی داخرا و «داخستن و ناردن بۆ هەولێر»ی بۆ کرا، خۆکارانە دێتە ئێرە. مانیفێستی هەر بار چاپ دەکرێت یان بە Excel دادەبەزێت.', old)
       + seg('mo', ORIGINS.map((o) => [o, PLACE[o][2] + ' ' + PLACE[o][0], count(o)]), origin, 'شوێنی ناردن')
       + (modes.length > 1 ? seg('mm', [['all', 'هەموو', mine.length], ...modes.map((m) => [m, kit.MODE[m][1] + ' ' + kit.MODE[m][3], mine.filter((l) => kit.routeOf(l).mode === m).length])], F.manifestMode, 'شێوازی گواستنەوە') : '')
       + (shown.length ? '<div class="table-wrap"><table class="table gl-table"><thead><tr><th>بار</th><th>ڕێگا</th><th>دۆخ</th><th>نێردرا</th><th>گەیشت</th><th>کڕیار</th><th>ڕیز</th><th>کارتۆن</th><th>کێش / قەبارە</th>'
@@ -290,7 +290,7 @@
     const back = () => manifest().catch((e) => fail(e, manifest));
     own('manifest', manifest, 'مانیفێست');
     view().innerHTML = '<div class="gl gcs">'
-      + '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ مانیفێستی ' + esc(PLACE[R.origin]?.[0] || '') + '</button><div class="eyebrow">CARGO MANIFEST · ' + esc(PLACE[R.origin]?.[1] || '') + ' → ERBIL</div>'
+      + '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ مانیفێستی ' + esc(PLACE[R.origin]?.[0] || '') + '</button><div class="eyebrow">مانیفێستی کارگۆ · ' + esc(PLACE[R.origin]?.[0] || '') + ' ← هەولێر</div>'
       + '<h1>مانیفێستی بار ' + kit.ltr(L.load_code) + ' ' + kit.statusPill(L.status) + ' ' + kit.routeBadge(L) + '</h1>'
       + '<p>کرایەوە ' + kit.day(L.opened_at) + (L.shipped_at ? ' · نێردرا ' + kit.day(L.shipped_at) : '') + (L.arrived_at ? ' · گەیشت ' + kit.day(L.arrived_at) : '') + ' · ' + esc(carrier) + '</p></div>'
       + '<div class="actions"><button class="btn primary" data-print>🖨 چاپکردن</button><button class="btn" data-xlsx>Excel ⬇</button><button class="btn" data-open-load>کردنەوەی بار</button></div></div>'

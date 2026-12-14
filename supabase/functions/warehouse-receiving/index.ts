@@ -1,4 +1,14 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+
+// Erbil time in Sorani with English digits, e.g. "14 کانوونی یەکەم 2026 · 12:30".
+// Built by hand: the ku-IQ locale prints Kurmanji ("2026 M12 14 12:22 PM").
+const CKB_MONTHS = ['کانوونی دووەم', 'شوبات', 'ئازار', 'نیسان', 'ئایار', 'حوزەیران', 'تەمووز', 'ئاب', 'ئەیلوول', 'تشرینی یەکەم', 'تشرینی دووەم', 'کانوونی یەکەم']
+const ERBIL_PARTS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Baghdad' })
+function erbilTime(value: Date): string {
+  if (Number.isNaN(value.getTime())) return '—'
+  const part = Object.fromEntries(ERBIL_PARTS.formatToParts(value).map(({ type, value: v }) => [type, v]))
+  return `${Number(part.day)} ${CKB_MONTHS[Number(part.month) - 1]} ${part.year} · ${part.hour}:${part.minute}`
+}
 const ALLOWED_ORIGINS=new Set(['https://globall-cloud.pages.dev'])
 const ALLOWED_ROLES=new Set(['admin','super_admin','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','delivery'])
 const BUCKET='warehouse-receipts'
@@ -149,7 +159,7 @@ async function queueReceiptNotifications(admin:ReturnType<typeof createClient>,r
  const eventKey=`warehouse_received:${String(receipt.id)}`;
  const actionUrl='/#shipmentsSection';
  const receivedAt=receipt.received_at||new Date().toISOString();
- const localTime=new Intl.DateTimeFormat('ku-IQ',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Baghdad'}).format(new Date(receivedAt));
+ const localTime=erbilTime(new Date(receivedAt));
  const title='کاڵاکەت لە کۆگای دوبەی وەرگیرا';
  const detailedBodyText = [
   `GC: ${gc}`,

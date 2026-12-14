@@ -21,13 +21,13 @@
   const primary=[
     ['overview',icons.overview,'داشبۆرد'],
     ['shipments',icons.shipments,'بارەکان'],
-    ['alerts',icons.alerts,'Alerts'],
+    ['alerts',icons.alerts,'ئاگاداری'],
     ['finance',icons.finance,'دارایی']
   ];
   const all=[
-    ['overview',icons.overview,'داشبۆرد'],['shipments',icons.shipments,'بارەکان'],['alerts',icons.alerts,'Alerts'],['customers',icons.customers,'کڕیاران'],
+    ['overview',icons.overview,'داشبۆرد'],['shipments',icons.shipments,'بارەکان'],['alerts',icons.alerts,'ئاگاداری'],['customers',icons.customers,'کڕیاران'],
     ['pricing',icons.pricing,'نرخەکان'],['warehouses',icons.warehouses,'کۆگاکان'],['finance',icons.finance,'دارایی'],['staff-chat',icons['staff-chat'],'چاتی ستاف'],
-    ['customer-chat',icons['customer-chat'],'چاتی کڕیار'],['requests',icons.requests,'داواکاری'],['activity',icons.activity,'Audit Log'],['settings',icons.settings,'ڕێکخستن']
+    ['customer-chat',icons['customer-chat'],'چاتی کڕیار'],['requests',icons.requests,'داواکاری'],['activity',icons.activity,'تۆماری کردار'],['settings',icons.settings,'ڕێکخستن']
   ];
   let dock=null, sheet=null;
   const buttonHtml=([id,icon,label],attr='data-dock-tab')=>'<button type="button" '+attr+'="'+id+'"><span class="dock-icon">'+icon+'</span><span>'+label+'</span></button>';

@@ -1,0 +1,202 @@
+/* Staff Console clarity fixes · 2026-12-14
+   Loaded last by staff-os-v5-enhancement-loader-20261017.js so it settles the older layers.
+   Colours come from the command-deck theme variables (--gcd-*), which switch with light/dark mode. */
+
+/* Kurdish letters inside monospaced text (dates, notes next to codes) use Vazirmatn;
+   Latin letters and digits stay monospaced. */
+@font-face {
+  font-family: "GC Kurdish";
+  src: url("/vendor/fonts/vazirmatn-variable-33.0.3.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200F, U+FB50-FDFF, U+FE70-FEFF;
+}
+:root { --mono: 'JetBrains Mono', ui-monospace, "GC Kurdish", monospace; }
+
+/* Section labels are Kurdish now: Kurdish font, normal spacing, readable size.
+   Letter-spacing and capitals were made for the old English labels and pull Kurdish words apart. */
+html body.gc-staff-os-shell .eyebrow,
+html body.gc-staff-os-shell #app .eyebrow,
+html body.gc-staff-os-shell #app #view .eyebrow,
+html body.gc-staff-os-shell #app #view .tower-hero .eyebrow,
+html body.gc-staff-os-shell #app > .login .eyebrow,
+html body.gc-staff-os-shell :is(.gc-action-center-kicker, .gc-cargo-kicker, .gc-rl-kicker, .gc-land-eyebrow, .gcs-kicker, .gc-cash-eyebrow, .gc-live-wh-eyebrow),
+html body.gc-staff-os-shell #app :is(.gc-action-center-kicker, .gc-cargo-kicker, .gc-rl-kicker, .gc-land-eyebrow, .gcs-kicker, .gc-cash-eyebrow, .gc-live-wh-eyebrow) {
+  font-family: var(--font, 'Vazirmatn', system-ui, sans-serif) !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  line-height: 1.6 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+
+/* Dashboard date chip: Kurdish month names read right to left. The <bdi> inside it is forced
+   left-to-right by gc-staff-dashboard-final (meant for bare numbers), which put the day after the time. */
+html body.gc-staff-os-shell #app .tower-hero-meta .tower-meta-date,
+html body.gc-staff-os-shell #app .tower-hero-meta .tower-meta-date bdi {
+  direction: rtl !important;
+  font-family: var(--font, 'Vazirmatn', system-ui, sans-serif) !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0 !important;
+}
+
+/* Top bar buttons in dark mode: dark chips with light text instead of glaring white blocks. */
+html[data-gc-theme="dark"] body.gc-staff-os-shell #app .topbar .top-actions > .btn:not(.primary):not(.danger) {
+  background: var(--gcd-surface) !important;
+  color: var(--gcd-ink) !important;
+  border: 1px solid var(--gcd-line) !important;
+  box-shadow: none !important;
+}
+html[data-gc-theme="dark"] body.gc-staff-os-shell #app .topbar .top-actions > .btn:not(.primary):not(.danger) svg {
+  color: currentColor !important;
+}
+html[data-gc-theme="dark"] body.gc-staff-os-shell #app .topbar .top-actions > .btn:not(.primary):not(.danger):hover {
+  border-color: var(--gcd-cyan) !important;
+}
+
+/* Server status pill: amber when degraded, red when failing or offline. The selectors name
+   #systemStatus so they outrank the always-green ".status#systemStatus" rule in the command deck. */
+html body.gc-staff-os-shell #app .topbar .top-actions > #systemStatus[data-health="degraded"] {
+  background: #fff4df !important; color: #7a4b00 !important; border: 1px solid #f0cf8e !important;
+}
+html body.gc-staff-os-shell #app .topbar .top-actions > #systemStatus:is([data-health="error"], [data-health="offline"]) {
+  background: #ffecee !important; color: #a32035 !important; border: 1px solid #f3b8c0 !important;
+}
+html[data-gc-theme="dark"] body.gc-staff-os-shell #app .topbar .top-actions > #systemStatus[data-health="degraded"] {
+  background: rgba(240, 195, 108, .1) !important; color: #f0c36c !important; border-color: rgba(240, 195, 108, .38) !important;
+}
+html[data-gc-theme="dark"] body.gc-staff-os-shell #app .topbar .top-actions > #systemStatus:is([data-health="error"], [data-health="offline"]) {
+  background: rgba(255, 135, 146, .1) !important; color: #ff8792 !important; border-color: rgba(255, 135, 146, .38) !important;
+}
+
+/* Phone top bar: every button stays on screen (before, three of them sat off-screen and the
+   server pill was cut). Row 1: menu, workflow chain, theme, refresh. Row 2: tracking scan and
+   the customer-console link. The server pill shows only when something is wrong.
+   The selectors name .gc-main so they outrank the older one-row scrolling rule in
+   gc-staff-mobile-dock-20261016.css (body.….gc-staff-mobile-dock-active #app .gc-main .top-actions). */
+@media (max-width: 760px) {
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions {
+    display: grid !important;
+    grid-template-columns: 44px minmax(0, 1fr) 44px 44px !important;
+    grid-auto-flow: row !important;
+    align-items: stretch !important;
+    gap: 6px !important;
+    width: 100% !important;
+    overflow: visible !important;
+  }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > * {
+    order: 20 !important;
+    flex: none !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    min-height: 44px !important;
+    margin: 0 !important;
+  }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > .gc-staff-mobile-menu-button { order: 1 !important; width: 44px !important; height: 44px !important; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > .gc-chain-top-btn { order: 2 !important; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > .gc-global-theme-toggle { order: 3 !important; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > #refreshBtn { order: 4 !important; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > #gcScanOpen { order: 5 !important; grid-column: span 3 !important; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > .gc-customer-console-link { order: 6 !important; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > #systemStatus { order: 7 !important; grid-column: 1 / -1 !important; justify-content: center !important; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > #systemStatus:is(:not([data-health]), [data-health="ready"]) { display: none !important; }
+
+  /* Small square buttons show only their symbol; the full name stays in aria-label and title. */
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > :is(.gc-global-theme-toggle, #refreshBtn, .gc-customer-console-link) {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 0 !important;
+    width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+  }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > :is(.gc-global-theme-toggle, #refreshBtn) { font-size: 0 !important; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > :is(.gc-global-theme-toggle, #refreshBtn)::before { font-size: 19px; line-height: 1; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > .gc-global-theme-toggle::before { content: "☼"; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > .gc-global-theme-toggle[aria-pressed="true"]::before { content: "☾"; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > #refreshBtn::before { content: "↻"; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > .gc-customer-console-link > span { display: none !important; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > .gc-customer-console-link svg { width: 20px !important; height: 20px !important; }
+  html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > :is(.gc-chain-top-btn, #gcScanOpen) {
+    justify-content: center !important;
+    font-size: 13px !important;
+    white-space: nowrap !important;
+  }
+}
+
+/* Action panel ("ناوەندی کردارە پێویستەکان"): its tiles and buttons were white with white text in
+   dark mode because they used a --surface colour that the Staff Console never defined. */
+html body.gc-staff-os-shell .gc-action-center {
+  border-color: var(--gcd-line) !important;
+  background: var(--gcd-surface) !important;
+  color: var(--gcd-ink) !important;
+}
+html body.gc-staff-os-shell .gc-action-center .gc-action-center-title,
+html body.gc-staff-os-shell .gc-action-center .gc-action-metric strong { color: var(--gcd-ink) !important; }
+html body.gc-staff-os-shell .gc-action-center :is(.gc-action-center-sub, .gc-action-center-note, .gc-action-metric span, .gc-action-metric small) { color: var(--gcd-muted) !important; }
+html body.gc-staff-os-shell .gc-action-center .gc-action-center-kicker { color: var(--gcd-teal) !important; }
+html body.gc-staff-os-shell .gc-action-center .gc-action-metric {
+  background: var(--gcd-surface-alt) !important;
+  border-color: var(--gcd-line) !important;
+}
+html body.gc-staff-os-shell .gc-action-center .gc-action-metric[data-tone="warning"] strong { color: #9a5b00 !important; }
+html body.gc-staff-os-shell .gc-action-center .gc-action-metric[data-tone="danger"] strong { color: #b42335 !important; }
+html[data-gc-theme="dark"] body.gc-staff-os-shell .gc-action-center .gc-action-metric[data-tone="warning"] strong { color: #f0c36c !important; }
+html[data-gc-theme="dark"] body.gc-staff-os-shell .gc-action-center .gc-action-metric[data-tone="danger"] strong { color: #ff8792 !important; }
+html body.gc-staff-os-shell .gc-action-center :is(.gc-action-center-actions button, .gc-action-center-refresh) {
+  background: var(--gcd-surface-alt) !important;
+  color: var(--gcd-ink) !important;
+  border: 1px solid var(--gcd-line) !important;
+  font-size: 12px !important;
+}
+html body.gc-staff-os-shell .gc-action-center :is(.gc-action-center-actions button, .gc-action-center-refresh):hover { border-color: var(--gcd-cyan) !important; }
+html body.gc-staff-os-shell .gc-action-center .gc-action-center-live {
+  font-family: var(--font, 'Vazirmatn', system-ui, sans-serif) !important;
+  font-size: 11.5px !important;
+  letter-spacing: 0 !important;
+  background: #e7f7f1 !important; color: #116b55 !important; border-color: #b8e3d2 !important;
+}
+html body.gc-staff-os-shell .gc-action-center .gc-action-center-live[data-tone="warning"] {
+  background: #fff4df !important; color: #7a4b00 !important; border-color: #f0cf8e !important;
+}
+html[data-gc-theme="dark"] body.gc-staff-os-shell .gc-action-center .gc-action-center-live {
+  background: rgba(103, 216, 174, .1) !important; color: #67d8ae !important; border-color: rgba(103, 216, 174, .35) !important;
+}
+html[data-gc-theme="dark"] body.gc-staff-os-shell .gc-action-center .gc-action-center-live[data-tone="warning"] {
+  background: rgba(240, 195, 108, .1) !important; color: #f0c36c !important; border-color: rgba(240, 195, 108, .38) !important;
+}
+@media (max-width: 760px) {
+  /* The title gets the full width; the status badge and refresh button sit on the line below. */
+  html body.gc-staff-os-shell .gc-action-center .gc-action-center-head { flex-wrap: wrap !important; }
+  html body.gc-staff-os-shell .gc-action-center .gc-action-center-head > div:first-child { flex: 1 1 100% !important; }
+}
+
+/* Phone menu button (☰): its colours were made for dark mode only, so in light mode it was pale
+   cyan on pale cyan. */
+html[data-gc-theme="light"] body.gc-staff-os-shell .gc-staff-mobile-menu-button {
+  border-color: var(--gcd-line) !important;
+  background: var(--gcd-surface-alt) !important;
+  color: var(--gcd-teal) !important;
+}
+
+/* GC AI helper: a smaller, quieter button that covers less of the tables under it. */
+html body.gc-staff-os-shell #gcStaffAiButton {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 14px !important;
+  background: var(--gcd-surface) !important;
+  color: var(--gcd-teal) !important;
+  border: 1px solid var(--gcd-line) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .22) !important;
+  font-size: 12px !important;
+  line-height: 1.1 !important;
+}
+html body.gc-staff-os-shell #gcStaffAiButton span { font-size: 9px !important; margin-top: 1px !important; }
+/* On phones it sat on the right edge, where every Kurdish line and the main buttons start.
+   It now sits bottom-left above the dock, as it already does on desktop. */
+@media (max-width: 760px) {
+  html body.gc-staff-os-shell #gcStaffAiButton { right: auto !important; left: 14px !important; }
+}

@@ -261,7 +261,7 @@
 
   function openPhones() {
     const P = { sheets: [], sheet: 0, cols: null, source: 'paste', result: null, filter: 'all', busy: false };
-    const m = openModal('هاوردەی ژمارەی مۆبایلی کڕیاران', 'CUSTOMERS · PHONE IMPORT',
+    const m = openModal('هاوردەی ژمارەی مۆبایلی کڕیاران', 'کڕیاران · هاوردەی ژمارە',
       '<section class="gco-card">' +
         '<p class="gco-lead">فایلی Excel یان CSV هەڵبژێرە، یان لیستەکە لێرە بنووسە. هەر دێڕێک: <b>کۆدی GC</b> و <b>ژمارەی مۆبایل</b>. ژمارەی عێراقی بە 07… یان 7… دەخوێندرێتەوە؛ ژمارەی وڵاتی تر بە کۆدی وڵاتەوە بنووسە (+971…).</p>' +
         '<div class="gco-source">' +
@@ -482,7 +482,7 @@
 
   async function openInvites() {
     const I = { customers: [], links: new Map(), sent: new Set(), selected: new Set(), filter: 'ready', q: '', busy: false, days: 7, errors: [] };
-    const m = openModal('بانگهێشتی کڕیاران بۆ پۆرتاڵ', 'CUSTOMERS · PORTAL INVITES',
+    const m = openModal('بانگهێشتی کڕیاران بۆ پۆرتاڵ', 'کڕیاران · بانگهێشتی پۆرتاڵ',
       '<div class="gco-loading" data-gco-body><span class="gco-spinner" aria-hidden="true"></span> بارکردنی لیستی کڕیاران…</div>');
     const body = m.querySelector('[data-gco-body]');
     closeGuard = () => {
