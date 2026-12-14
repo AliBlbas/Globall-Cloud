@@ -116,9 +116,20 @@
     return { Minus: '-', NumpadSubtract: '-', Period: '.', NumpadDecimal: '.', Slash: '/', NumpadDivide: '/' }[c] || '';
   };
   const STICKER_CODE = /^(?:GC-[1-9]\d{1,5}|GCN)-[0-9A-F]{8,12}-C\d{3}$/;
+  // submit(code, { scanned }): scanned is false when a person typed the code (slow keys, a phone
+  // keyboard), so Enter then does what the form's button does.
   function scannerInput(input, submit) {
-    let times = [], idle = 0;
-    const fire = () => { clearTimeout(idle); times = []; const v = cleanCode(input.value); if (v) submit(v); };
+    let times = [], idle = 0, injected = false;
+    // Keys faster than ms apart on average: no person types that fast.
+    const burst = (ms) => times.length >= 6 && (times[times.length - 1] - times[0]) / (times.length - 1) < ms;
+    const fire = () => {
+      clearTimeout(idle);
+      // A scanner: a fast burst of keys, or a device that puts the whole code in at once.
+      const scanned = burst(80) || injected;
+      times = []; injected = false;
+      const v = cleanCode(input.value);
+      if (v) submit(v, { scanned });
+    };
     input.addEventListener('keydown', (e) => {
       if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter' || (e.key === 'Tab' && cleanCode(input.value))) { e.preventDefault(); fire(); return; }
@@ -131,10 +142,12 @@
       if (times.length > 64) times.shift();
       clearTimeout(idle);
       const v = cleanCode(input.value);
-      const quick = times.length >= 6 && (times[times.length - 1] - times[0]) / (times.length - 1) < 40;
+      const quick = burst(40);
       if (STICKER_CODE.test(v) || quick) idle = setTimeout(fire, STICKER_CODE.test(v) ? 160 : 320);
     });
-    input.addEventListener('input', () => { if (!input.value) times = []; });
+    input.addEventListener('input', (e) => {
+      if (!input.value) { times = []; injected = false; } else if (e.inputType === 'insertText' && (e.data || '').length > 3) injected = true;
+    });
   }
 
   const reader = () => window.gcLabelReader;
@@ -711,7 +724,8 @@
     }
 
     // ---- inputs: barcode scanner, typing, the first label's photo, the live camera ----
-    scannerInput(input, (v) => { input.value = ''; primeAudio(); enqueue(v, { method: 'keys' }); });
+    // Typed by hand and Enter: the same as the button (a courier number the reader does not know is received).
+    scannerInput(input, (v, how) => { input.value = ''; primeAudio(); enqueue(v, how?.scanned ? { method: 'keys' } : { method: 'manual', typed: true }); });
     $('[data-scan-form]').addEventListener('submit', (e) => { e.preventDefault(); primeAudio(); const v = input.value; input.value = ''; enqueue(v, { method: 'manual', typed: true }); input.focus(); });
     $('[data-label-photo]')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;

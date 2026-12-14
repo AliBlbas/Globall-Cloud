@@ -272,6 +272,9 @@ const surfaceChecks = [
       && !ops.includes('kit.openLoad(load.id)')
       // the dialog keeps the field the scan chose: a barcode scanner never types into the customer code
       && loads.includes('if (back.isConnected && !back.contains(document.activeElement))') && ops.includes("(ready() ? ((touch && $('[data-live]')) || input) :")
+      // Enter after typing by hand does what the button does; a scanner's burst still skips unknown codes
+      && ops.includes('const scanned = burst(80) || injected;') && ops.includes('const quick = burst(40);')
+      && ops.includes("enqueue(v, how?.scanned ? { method: 'keys' } : { method: 'manual', typed: true })")
       && lr.includes('declined.add(code)') && lr.includes("onCode(code, { format: formatName(format) }) !== false")
       && loads.includes('typeof ops()?.bulkReceive === \'function\'') && loads.includes('typesFor: (origin, mode) => typesFor(origin, mode),')
       && fn.includes("if (action === 'receive_summary')") && fn.includes("code: 'prealert_other_customer'") && fn.includes('const wantStickers = !bulk &&')

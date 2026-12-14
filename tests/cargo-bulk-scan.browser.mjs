@@ -361,6 +361,28 @@ try {
   await page.locator('#glModal [data-photo-add]').click()
   ok('the waiting photographed parcel can also be received by hand', await seen('#glModal [data-count]:text-is("1")', 5000)
     && posts[posts.length - 1].code === 'JTE300000000654' && posts[posts.length - 1].gc === 'GC-1005' && posts[posts.length - 1].method === 'ocr')
+  // Typed by hand, Enter does what the button does: a courier number the reader does not know
+  // (FedEx numbers have no known shape) is received, as typed.
+  const lastPost = () => posts[posts.length - 1] || {}
+  await page.locator('#gcbCode').focus()
+  await page.keyboard.type('612345678901234', { delay: 120 })
+  await page.keyboard.press('Enter')
+  ok('a number typed by hand and Enter is received, as the button would', await seen('#glModal [data-count]:text-is("2")', 5000)
+    && lastPost().code === '612345678901234' && lastPost().method === 'manual' && lastPost().gc === 'GC-1005', JSON.stringify(lastPost()))
+  // A phone keyboard sends no key codes: also typed by hand.
+  await page.locator('#gcbCode').focus()
+  for (const ch of '612345678901235') await page.keyboard.insertText(ch)
+  await page.keyboard.press('Enter')
+  ok('a number typed on a phone keyboard and Enter is received too', await seen('#glModal [data-count]:text-is("3")', 5000)
+    && lastPost().code === '612345678901235' && lastPost().method === 'manual', JSON.stringify(lastPost()))
+  // A scanner still skips a code it does not know: a fast burst of keys, or a device that puts the whole code in at once.
+  await scan('712345678901234')
+  await page.locator('#gcbCode').focus()
+  await page.keyboard.insertText('712345678901235')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  ok('a scanner still skips a code it does not know, listed so it can be added by hand', !posts.some((p) => /^71234567890123[45]$/.test(p.code || '')) && await count() === 3
+    && await page.locator('#glModal [data-skip-add="712345678901234"]').count() === 1 && await page.locator('#glModal [data-skip-add="712345678901235"]').count() === 1)
   // Closing sends the summary and then draws load 54 again; its answer is slow, and meanwhile staff
   // open load 53. The page must stay on load 53, not jump back to 54 when the late answer comes.
   const gets = load54Gets
