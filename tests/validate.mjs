@@ -296,8 +296,8 @@ const surfaceChecks = [
     return index.includes('id="cargoAccount"') && portal.includes('const renderCargoAccount = ') && portal.includes('cargo-cartons')
       && self.includes('export async function customerCargoAccount') && self.includes('cargo_account') && !/delivery_driver\s*:/.test(self.slice(self.indexOf('function customerCargoLines')))
   })()],
-  ['customer portal is one stylesheet and one controller, both same-origin', (index.match(/rel="stylesheet"/g) || []).length === 1 && index.includes('href="/app/portal.css?v=') && (index.match(/<script\b/g) || []).length === 3
-    && index.indexOf('src="/gc-media-20261214.js?v=') > 0 && index.indexOf('src="/gc-media-20261214.js?v=') < index.indexOf('src="/app/portal.js?v=')],
+  ['customer portal keeps the initial script surface small and loads media optimization on demand', (index.match(/rel="stylesheet"/g) || []).length === 1 && index.includes('href="/app/portal.css?v=') && (index.match(/<script\b/g) || []).length === 2
+    && !index.includes('src="/gc-media-20261214.js?v=') && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1")],
   ['general cargo labelled "(No Battery/Screen)" needs no MSDS, while real battery and liquid cargo still does (portal and server)', (() => {
     const self = read('supabase/functions/customer-self/index.ts')
     const strip = ".replace(/\\(\\s*no\\s[^)]*\\)/gi, ' ')"
@@ -320,7 +320,7 @@ const surfaceChecks = [
       && review.includes('rowsFromWorkbook(await excelLibrary(), await file.arrayBuffer())') && !/XLSX\.read\(file\b/.test(review)
       && loads.includes('if (window.gcMedia?.shrinkImage) return window.gcMedia.shrinkImage(file);')
       && intake.includes('window.gcMedia.shrinkImage(photo)') && controller.includes('await window.gcMedia.shrinkAll(files)') && controller.includes("fd.delete('photos')")
-      && portal.includes('await window.gcMedia.shrinkImage(image)') && portal.includes('await window.gcMedia.shrinkImage(msds, MSDS_PHOTO)')
+      && portal.includes('loadMediaHelper') && portal.includes('await media.shrinkImage(image)') && portal.includes('await media.shrinkImage(msds, MSDS_PHOTO)')
       && portal.indexOf('await window.gcMedia.shrinkImage(image)') < portal.indexOf('const imageKind = fileKind(image')
   })()],
   ['China general cargo no longer maps to the Screen/Display rate', pricingHotfix.includes("'generalcargonobatteryscreen'") && pricingHotfix.includes("'china_erbil_air_general_cargo_no_battery_screen_'") && pricingHotfix.includes("'china_erbil_air_screen_display'")],

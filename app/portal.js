@@ -18,6 +18,20 @@
     document.getElementById('bootHelp').hidden = false;
     document.getElementById('bootRetry').onclick = () => window.location.reload();
   };
+  let mediaLoadPromise;
+  const loadMediaHelper = () => {
+    if (window.gcMedia?.shrinkImage) return Promise.resolve(window.gcMedia);
+    if (mediaLoadPromise) return mediaLoadPromise;
+    mediaLoadPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '/gc-media-20261214.js?v=1';
+      script.async = true;
+      script.onload = () => window.gcMedia?.shrinkImage ? resolve(window.gcMedia) : reject(new Error('media helper unavailable'));
+      script.onerror = () => reject(new Error('media helper failed to load'));
+      document.head.appendChild(script);
+    });
+    return mediaLoadPromise;
+  };
   if (!window.supabase?.createClient) {
     showBootHelp();
     return;
@@ -1663,13 +1677,15 @@
     let msds = c.needsMsds ? (byId('reqMsds').files?.[0] || null) : null;
     // Phone photos (2–5 MB) are re-encoded on the device before upload; PDFs and
     // anything the browser cannot re-encode are sent unchanged (see gc-media).
-    if (window.gcMedia?.shrinkImage && (image || msds)) {
+    if (image || msds) {
       busy(button, true);
       setMsg(msg, 'وێنەکە ئامادە دەکرێت…');
       try {
-        if (image) image = await window.gcMedia.shrinkImage(image);
-        if (msds) msds = await window.gcMedia.shrinkImage(msds, MSDS_PHOTO);
-      } finally { busy(button, false); }
+        const media = await loadMediaHelper();
+        if (image) image = await media.shrinkImage(image);
+        if (msds) msds = await media.shrinkImage(msds, MSDS_PHOTO);
+      } catch { /* upload the originals if the optional optimizer cannot load */ }
+      finally { busy(button, false); }
       setMsg(msg, '');
     }
     const imageKind = fileKind(image, IMAGE_TYPES, IMAGE_EXT_MIME);
