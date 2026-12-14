@@ -21,16 +21,17 @@
 - **تاقیکردنەوەی Restore ڕۆژانە:** هەر شەوێک backup ـی نوێ دەخرێتە Supabase ـێکی کاتی لەسەر runner. ژمارەی ڕیزی هەموو خشتەکان، policy، trigger و هەموو فایلەکان بەراورد دەکرێن، دواتر هەمووی دەسڕدرێتەوە.
 - **پاراستن لە سڕینەوەی هەڵە:** هیچ ئامرازێک فەرمانی سڕینەوەی (DELETE) تێدا نییە. هەر کلیلێک تەنها یەک جار دەنووسرێت (`If-None-Match: *`). **Bucket lock rule** ـی R2 ڕێگە نادات هیچ فایلێک پێش 30 ڕۆژ بسڕدرێتەوە یان بگۆڕدرێت، تەنانەت بە token ـی دزراویش. ئەگەر خشتەیەک لە ڕۆژێکەوە بۆ ڕۆژێکی تر زیاتر لە 20% کەم بێتەوە، issue ـی `backup-anomaly` دەکرێتەوە (تەنها ناوی خشتە و ڕێژەی سەدی، هیچ داتا یان ژمارەیەک نا).
 - **جیاکردنەوە لە Database ـی سەرەکی:** backup لە دابینکەرێکی تر (Cloudflare) هەڵدەگیرێت، نەک لە Supabase. `restore-db` هەرگیز نانووسێتە سەر project ـی production (`ahslifnthiwfkmaswjno`) و ڕەتی دەکاتەوە. job ـی restore drill هیچ کلیلێکی production ـی نییە.
-- **ئاگادارکردنەوە:** ئەگەر هەر قۆناغێک شکست بهێنێت، issue ـێک بە label ـی `backup-failure` دەکرێتەوە (یان comment لەسەر ئەوەی کراوەیە دادەنرێت) و GitHub ئیمەیڵی run ـی شکستخواردوو دەنێرێت. کە دواتر سەرکەوتوو بوو، issue ـەکە خۆی دادەخرێت.
+- **ئاگادارکردنەوە:** ئەگەر هەر قۆناغێک شکست بهێنێت، issue ـێک بە label ـی `backup-failure` دەکرێتەوە (یان comment لەسەر ئەوەی کراوەیە دادەنرێت). issue ـەکە دەدرێتە خاوەنی repository (assign)، بۆیە GitHub بە ئیمەیڵ و لە ئەپی مۆبایل ئاگادارت دەکاتەوە، هەر ڕێکخستنێکی Watch ـت هەبێت. کە دواتر سەرکەوتوو بوو، issue ـەکە خۆی دادەخرێت.
 - **Log ـی گشتی:** repository گشتییە، بۆیە log ـەکان تەنها کۆی گشتی نیشان دەدەن (ژمارەی خشتە و فایل، قەبارە). هیچ ڕیزێکی داتا، ناوی فایل یان secret ـێک تێیاندا نییە، و هەڵەکانی psql پێش نیشاندان پاک دەکرێنەوە.
 
 ## Setup · ڕێکخستنی یەکجاری
 
 ### 1. Cloudflare R2 token
-Dashboard → **R2 Object Storage** → **Manage API tokens** → **Create API token**:
+Dashboard → **R2 Object Storage** → **Manage API tokens** (<https://dash.cloudflare.com/?to=/:account/r2/api-tokens>) → **Create Account API token**:
 - **Permissions:** `Object Read & Write`
 - **Specify bucket(s):** `Apply to specific buckets only` → `globall-cloud-backups`
 - **TTL:** Forever (یان بەرواری کۆتایی، و پێش ئەوە token ـی نوێ دروست بکە)
+- **Client IP Address Filtering:** بەتاڵی بهێڵە (runner ـەکانی GitHub IP ـی جێگیریان نییە)
 
 دوای Create سێ شت دەردەکەون: **Access Key ID**، **Secret Access Key** و **Account ID** (لە ناو endpoint ـەکەدایە: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`). Secret تەنها یەک جار نیشان دەدرێت.
 
@@ -68,7 +69,7 @@ Repository → **Settings** → **Secrets and variables** → **Actions** → **
 | `R2_ACCESS_KEY_ID` | Access Key ID ی token ـەکە |
 | `R2_SECRET_ACCESS_KEY` | Secret Access Key ی token ـەکە |
 | `SUPABASE_DB_URL` | connection string ـی هەنگاوی 4، لەگەڵ password ـی ڕاستەقینە |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → **Project Settings → API Keys** → `service_role` (یان secret key ـی `sb_secret_…`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | secret key ـێکی نوێی تایبەت بەم کارە (`sb_secret_…`): Supabase → **Project Settings → API Keys** → **Publishable and secret API keys** → **Secret keys** → **Add new secret key**، ناوی بنێ `github_backup`. key ـی کۆنی `service_role` (legacy JWT) تەنها تا کۆتایی 2026 کار دەکات، بۆیە بەکاری مەهێنە. |
 | `BACKUP_PASSPHRASE` | passphrase ـی هەنگاوی 5 |
 
 ### 7. یەکەم run
@@ -120,9 +121,10 @@ node scripts/backup/cli.mjs history            # کام ڕۆژ؟
    schema و داتا لە یەک transaction ـدان: ئەگەر شتێک هەڵە بێت هیچ نانووسرێت. دوای ئەوە `extras.sql` جێبەجێ دەکرێت (policy، trigger، و cron job). cron job ـەکان هەمیشە **بە کوژاوەیی** دەگەڕێنەوە، بۆ ئەوەی کۆپییەکی گەڕێندراوە خۆی پەیوەندی بە خزمەتگوزارییە زیندووەکانەوە نەکات.
 4. فایلەکان (پێشتر بەبێ `--apply` ببینە چی دەکات):
    ```bash
-   RESTORE_SUPABASE_KEY=<service key ی project ـی نوێ> node scripts/backup/cli.mjs restore-storage --set latest --to-url https://<ref-ی-نوێ>.supabase.co --confirm-target <ref-ی-نوێ>
+   RESTORE_SUPABASE_KEY=<service key ی project ـی نوێ> node scripts/backup/cli.mjs restore-storage --set latest --to-url https://<ref-ی-نوێ>.supabase.co --confirm-target <ref-ی-نوێ> --after-db-restore
    … هەمان فەرمان + --apply
    ```
+   `--after-db-restore` تەنها لێرە بەکاربهێنە: هەنگاوی 3 ڕیزی هەموو فایلەکانی هێناوەتەوە، بەڵام خودی فایلەکان هێشتا نین. بەم flag ـە فایلێک کە Storage ناتوانێت بیدات (وەڵامی 500) وەک «ون» دادەنرێت و لە backup ـەوە پڕ دەکرێتەوە.
 5. بە دەست دووبارە دایبنێرەوە: Vault secret ـەکان (ناوەکانیان لە `./restore/outbound.sql` ـدایە)، secret ـەکانی Edge Functions، deploy ـی Functions، ڕێکخستنەکانی Auth (SMTP، redirect URL)، و webhook ـەکان. دوای دڵنیابوون لەوەی URL ـەکان بۆ project ـی نوێ دەچن، cron job ـەکان یەک بە یەک چالاک بکەرەوە:
    ```sql
    select cron.alter_job(jobid, active := true) from cron.job where jobname = '<ناوی job>';
@@ -135,7 +137,7 @@ node scripts/backup/cli.mjs history            # کام ڕۆژ؟
 بە هەنگاوی A ـی 1 تا 3، backup ـی پێش هەڵەکە بخەرە project ـێکی کاتی (یان Supabase ـی ناوخۆیی: `scripts/backup/local-supabase.sh start ./drill`)، ڕیزە پێویستەکان بدۆزەرەوە و تەنها ئەوانە بە SQL بگوازەرەوە بۆ production. پێش گواستنەوە لە production backup ـێکی تازە بکە (Run workflow).
 
 ### C. فایلێکی Storage سڕاوەتەوە
-`restore-storage` تەنها فایلی **ون** دادەنێتەوە و هەرگیز فایلێکی هەبوو ناگۆڕێت، بۆیە بۆ production ـیش بەکاردێت:
+`restore-storage` تەنها فایلێک دادەنێتەوە کە Storage خۆی گوتبێتی **ون**ە، و هەرگیز فایلێکی هەبوو ناگۆڕێت، بۆیە بۆ production ـیش بەکاردێت. ئەگەر Storage نەیتوانی وەڵام بداتەوە (بۆ نموونە لە کاتی کێشەیەکی Storage ـدا)، ئەو فایلە دەست لێنەدراو دەمێنێتەوە و وەک failed ڕادەگەیەنرێت؛ دواتر دووبارەی بکەرەوە. لێرە `--after-db-restore` بەکارمەهێنە:
 ```bash
 RESTORE_SUPABASE_KEY=<service key> node scripts/backup/cli.mjs restore-storage --set <stamp-ی-پێش-سڕینەوە> \
   --to-url https://ahslifnthiwfkmaswjno.supabase.co --confirm-target ahslifnthiwfkmaswjno \

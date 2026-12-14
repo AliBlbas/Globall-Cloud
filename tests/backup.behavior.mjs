@@ -5,7 +5,7 @@
 // which needs Docker.
 import { execFile, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -82,6 +82,21 @@ check('the R2 client retries 503 and then succeeds', (await flaky.get('k')).toSt
 attempts = 0
 const denied = createS3Client({ endpoint: R2_ENDPOINT, bucket: 'b', accessKeyId: 'a', secretAccessKey: 's', retryDelayMs: 1, fetchImpl: async () => { attempts++; return new Response('<Error><Code>AccessDenied</Code></Error>', { status: 403 }) } })
 check('the R2 client does not retry a 403 and names the error code', await denied.get('k').then(() => false, (e) => /403 AccessDenied/.test(e.message)) && attempts === 1)
+
+// R2 checks bucket lock rules before If-None-Match: a locked key that already
+// exists answers 409 ObjectLockedByBucketPolicy instead of 412.
+for (const lock of [true, false]) {
+  const creds = { bucket: 'lock-test', accessKeyId: 'AKIDLOCKTEST000000001', secretAccessKey: 'lock-test-secret' }
+  const fake = await startFakeS3({ ...creds, lock })
+  const client = createS3Client({ endpoint: fake.url, ...creds, retryDelayMs: 1 })
+  const first = await client.put('db/k.gpg', 'original', { ifNoneMatch: true })
+  const again = await client.put('db/k.gpg', 'replacement', { ifNoneMatch: true })
+  const kept = (await client.get('db/k.gpg')).toString()
+  check(`a write-once PUT on a key that exists reports "already there" and changes nothing (${lock ? 'locked bucket, 409' : 'no lock, 412'})`, first.created === true && again.created === false && kept === 'original')
+  await fake.close()
+}
+const conflict = createS3Client({ endpoint: R2_ENDPOINT, bucket: 'b', accessKeyId: 'a', secretAccessKey: 's', retryDelayMs: 1, fetchImpl: async () => new Response('<Error><Code>OperationAborted</Code></Error>', { status: 409 }) })
+check('any other 409 on a write-once PUT is still an error', await conflict.put('k', 'x', { ifNoneMatch: true }).then(() => false, (e) => /409 OperationAborted/.test(e.message)))
 
 // ------------------------------------------------------------------ Storage client
 
@@ -295,6 +310,29 @@ async function runCliChecks() {
     r = await cli(['restore-db', '--dir', fetched, '--db-url', 'postgresql://u:p@db.other.example:5432/postgres'])
     check('restore-db refuses another host unless it is confirmed', r.code !== 0 && /--confirm-host db\.other\.example/.test(r.stderr))
 
+    // A stand-in psql: answers the column lookup and, with FAKE_EXTRAS_FAIL=1,
+    // fails on extras.sql the way a dropped connection does (exit 2, no ERROR line).
+    const fakeBin = join(work, 'fake-bin')
+    mkdirSync(fakeBin)
+    writeFileSync(join(fakeBin, 'psql'), [
+      '#!/bin/sh',
+      'case "$*" in',
+      `  *information_schema.columns*) printf 'auth.users\\tid\\nauth.users\\temail\\n' ;;`,
+      `  *extras.sql*) if [ "$FAKE_EXTRAS_FAIL" = 1 ]; then echo 'psql: error: connection to server at "127.0.0.1", port 54322 failed: FATAL:  the database system is shutting down' >&2; exit 2; fi ;;`,
+      'esac',
+      'exit 0',
+      '',
+    ].join('\n'), { mode: 0o755 })
+    const localDb = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+    const restoreDir = join(work, 'restore-copy')
+    cpSync(fetched, restoreDir, { recursive: true })
+    const restoreReport = () => JSON.parse(readFileSync(join(restoreDir, 'restore-report.json'), 'utf8'))
+    r = await cli(['restore-db', '--dir', restoreDir, '--db-url', localDb], { PATH: `${fakeBin}:${process.env.PATH}` })
+    check('restore-db succeeds when every psql step succeeds (stand-in psql)', r.code === 0 && restoreReport().extras_failed === false)
+    r = await cli(['restore-db', '--dir', restoreDir, '--db-url', localDb], { PATH: `${fakeBin}:${process.env.PATH}`, FAKE_EXTRAS_FAIL: '1' })
+    check('restore-db fails when extras.sql could not run to the end, even without an ERROR line', r.code !== 0 && restoreReport().extras_failed === true
+      && r.stderr.includes('extras.sql could not run to the end (psql exit 2)') && !r.stderr.includes('127.0.0.1'))
+
     const toTarget = ['restore-storage', '--set', 'latest', '--to-url', restoreTarget.url]
     r = await cli(toTarget, { RESTORE_SUPABASE_KEY: 'sb_secret_TARGET' })
     check('restore-storage without --apply only reports what it would do', r.code === 0 && /4 would be restored/.test(r.stdout) && restoreTarget.store.size === 0)
@@ -309,6 +347,41 @@ async function runCliChecks() {
     r = await cli(['restore-storage', '--set', 'latest', '--to-url', 'https://abcdefghijklmnopqrst.supabase.co', '--apply'], { RESTORE_SUPABASE_KEY: 'k' })
     check('restore-storage into a hosted project needs --confirm-target <ref>', r.code !== 0 && /--confirm-target abcdefghijklmnopqrst/.test(r.stderr))
 
+    // ---- restore-storage writes a file only once Storage has said it is missing
+    const t2 = await startFakeStorage({ key: 'sb_secret_T2', buckets: [{ id: 'avatars', public: true }] })
+    try {
+      const toT2 = (...extra) => cli(['restore-storage', '--set', 'latest', '--to-url', t2.url, '--apply', ...extra], { RESTORE_SUPABASE_KEY: 'sb_secret_T2' })
+      const t2File = (id) => t2.store.get(id)?.body.toString()
+      const AVATAR = 'avatars/u1/me.png'
+      const INVOICE = 'Globall Cloud/docs/2026/invoice-ahmad.pdf'
+      t2.put('avatars', 'u1/me.png', 'NEWER-FILE-KEEP-ME', 'image/png')
+      t2.faults.failGets.add(AVATAR)
+      r = await toT2()
+      check('when Storage cannot say whether a file is there, restore-storage leaves it untouched and fails', r.code !== 0
+        && t2File(AVATAR) === 'NEWER-FILE-KEEP-ME' && r.stderr.includes('left untouched') && r.stdout.includes('1 file(s) could not be checked')
+        && t2File(INVOICE) === 'PDF SECRET-FILE-CONTENT v2')
+      t2.faults.failGets.clear()
+
+      // A file row without its file, as right after restore-db. Hosted Supabase answers "not found".
+      t2.store.delete(INVOICE)
+      t2.faults.rowsOnly.add(INVOICE)
+      r = await toT2()
+      check('a file row whose file Storage says is missing is filled in from the backup', r.code === 0 && t2File(INVOICE) === 'PDF SECRET-FILE-CONTENT v2' && t2File(AVATAR) === 'NEWER-FILE-KEEP-ME')
+
+      // Supabase's local file backend answers 500 for the same case.
+      t2.store.delete(INVOICE)
+      t2.faults.rowsOnly.add(INVOICE)
+      t2.faults.rowOnlyAnswer = 500
+      r = await toT2()
+      check('without --after-db-restore, a 500 is not taken for "missing"', r.code !== 0 && !t2.store.has(INVOICE) && t2.faults.rowsOnly.has(INVOICE) && r.stdout.includes('--after-db-restore'))
+      const getsBefore = t2.gets.get(INVOICE)
+      r = await toT2('--after-db-restore')
+      check('with --after-db-restore, that row is filled in at once (no retries) and files that are there stay as they are', r.code === 0
+        && t2File(INVOICE) === 'PDF SECRET-FILE-CONTENT v2' && t2File(AVATAR) === 'NEWER-FILE-KEEP-ME' && r.stdout.includes(', 1 restored') && t2.gets.get(INVOICE) - getsBefore === 2)
+    } finally {
+      await t2.close()
+    }
+
     // ---- history and alerts
     s3.failNext(1, 500)
     r = await cli(['record', '--stamp', S2, '--result', 'ok', '--db-set', S2, '--storage-set', C, '--backup', 'success', '--drill', 'success'])
@@ -318,11 +391,15 @@ async function runCliChecks() {
 
     r = await cli(['alert', '--result', 'failed', '--stage', 'restore-drill'])
     check('a failed run opens one labelled issue with the run link', r.code === 0 && issues.length === 1 && issues[0].labels.includes('backup-failure') && issues[0].body.includes('actions/runs/42') && issues[0].body.includes('_Generated by [Claude Code](https://claude.ai/code)_'))
+    check('the failure issue is assigned to the repository owner, so GitHub notifies them', same(issues[0].assignees, ['owner']))
     r = await cli(['alert', '--result', 'failed'])
     check('a second failure comments on the open issue instead of opening another', r.code === 0 && issues.length === 1 && issues[0].comments.length === 1)
     r = await cli(['alert', '--result', 'ok', '--anomaly-file', join(work, 'anomaly2.json')])
     check('a success comments and closes the failure issue', r.code === 0 && issues[0].state === 'closed' && issues[0].comments.length === 2)
     check('a data shrink opens a separate warning issue with percentages only', issues.length === 2 && issues[1].labels.includes('backup-anomaly') && issues[1].body.includes('`public.shipments`: −75%') && !/\b12\b.*\b3\b/.test(issues[1].body))
+    check('the data-shrink issue is assigned to the repository owner too', same(issues[1].assignees, ['owner']))
+    r = await cli(['alert', '--result', 'failed'], { GITHUB_REPOSITORY_OWNER: 'an-organisation' })
+    check('when the owner cannot be assigned, the failure issue still opens', r.code === 0 && issues.length === 3 && issues[2].labels.includes('backup-failure') && !issues[2].assignees && /could not assign issue #3/.test(r.stdout + r.stderr))
 
     // ---- settings check
     rmSync(summaryFile, { force: true })
@@ -333,6 +410,22 @@ async function runCliChecks() {
     check('preflight catches the placeholder password', r.code !== 0 && /YOUR-PASSWORD/.test(r.stderr))
     r = await cli(['preflight'], { R2_ACCOUNT_ID: '0123', SUPABASE_DB_URL: 'postgresql://postgres.ref:pw@h:5432/postgres' })
     check('preflight passes with every setting present', r.code === 0)
+    const slipEnv = { R2_ENDPOINT: '', R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef', SUPABASE_DB_URL: 'postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres' }
+    rmSync(summaryFile, { force: true })
+    r = await cli(['preflight'], { ...slipEnv, R2_ACCOUNT_ID: 'https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com', SUPABASE_DB_URL: 'postgresql://postgres:pw@db.abcdefghijklmnopqrst.supabase.co:5432/postgres', SUPABASE_SERVICE_ROLE_KEY: 'sb_publishable_PUBLICKEY01', R2_SECRET_ACCESS_KEY: `${R2.secretAccessKey}\n` })
+    const slips = readFileSync(summaryFile, 'utf8')
+    check('preflight names copy-paste slips without repeating the values', r.code !== 0
+      && slips.includes('R2_ACCOUNT_ID must be only the 32-character account ID') && slips.includes('is the direct connection')
+      && slips.includes('is a public (publishable/anon) key') && slips.includes('R2_SECRET_ACCESS_KEY contains a space or a line break')
+      && !/0123456789abcdef|PUBLICKEY01|abcdefghijklmnopqrst/.test(slips + r.stdout + r.stderr) && !(slips + r.stderr).includes(R2.secretAccessKey))
+    const anonJwt = [{ alg: 'HS256', typ: 'JWT' }, { iss: 'supabase', role: 'anon' }].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.') + '.signature'
+    r = await cli(['preflight'], { ...slipEnv, SUPABASE_DB_URL: slipEnv.SUPABASE_DB_URL.replace(':5432/', ':6543/'), SUPABASE_SERVICE_ROLE_KEY: anonJwt })
+    check('preflight asks for the Session pooler and refuses an anon key', r.code !== 0 && r.stderr.includes('Transaction pooler (port 6543)') && r.stderr.includes('publishable/anon'))
+    const serviceJwt = [{ alg: 'HS256', typ: 'JWT' }, { iss: 'supabase', role: 'service_role' }].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.') + '.signature'
+    r = await cli(['preflight'], slipEnv)
+    check('preflight passes with a real-shaped account ID, the Session pooler and a secret key', r.code === 0)
+    r = await cli(['preflight'], { ...slipEnv, SUPABASE_SERVICE_ROLE_KEY: serviceJwt })
+    check('preflight still accepts a legacy service_role key', r.code === 0)
 
     // ---- corruption is caught
     s3.corrupt(keys.dbFile(S1, 'data.sql.gpg'))
@@ -386,6 +479,14 @@ function startFakeGitHub(issues) {
     if (url.pathname === '/repos/owner/repo/issues' && req.method === 'POST') { const issue = { number: issues.length + 1, state: 'open', comments: [], ...body }; issues.push(issue); return json(201, issue) }
     let m = /^\/repos\/owner\/repo\/issues\/(\d+)\/comments$/.exec(url.pathname)
     if (m && req.method === 'POST') { issues[m[1] - 1].comments.push(body.body); return json(201, {}) }
+    m = /^\/repos\/owner\/repo\/issues\/(\d+)\/assignees$/.exec(url.pathname)
+    if (m && req.method === 'POST') {
+      // Like GitHub for a login that can't be assigned here: the call fails.
+      if (!body.assignees.every((a) => a === 'owner')) return json(500, {})
+      const issue = issues[m[1] - 1]
+      issue.assignees = [...new Set([...(issue.assignees || []), ...body.assignees])]
+      return json(201, issue)
+    }
     m = /^\/repos\/owner\/repo\/issues\/(\d+)$/.exec(url.pathname)
     if (m && req.method === 'PATCH') { Object.assign(issues[m[1] - 1], body); return json(200, issues[m[1] - 1]) }
     return json(404, {})
@@ -408,6 +509,7 @@ check('only the backup job holds production credentials; the drill can only read
 })())
 check('no workflow step puts event text straight into a shell command', ![...(wf + selftest).matchAll(/run: [^\n]*\$\{\{/g)].length && !/\$\{\{ *github\.event\.(issue|pull_request|comment|head_commit)/.test(wf + selftest))
 check('the workflow never echoes commands (set -x)', !/set -[a-z]*x/.test(wf + selftest))
+check('both drills fill in the file rows that restore-db brought back (--after-db-restore)', /restore-storage[^\n]*--after-db-restore/.test(wf) && /restore-storage[^\n]*--after-db-restore/.test(selftest))
 check('the restore drill restores only into the local database on the runner', wf.includes('postgresql://postgres:postgres@127.0.0.1:54322/postgres') && !/restore-db[^\n]*SUPABASE_DB_URL/.test(wf))
 check('failures open a GitHub issue and every run is recorded', /alert --result/.test(wf) && /record --stamp/.test(wf) && /issues: write/.test(wf))
 check('the self-test runs on backup changes without any secrets', /pull_request:/.test(selftest) && selftest.includes('scripts/backup/**') && !/secrets\./.test(selftest))

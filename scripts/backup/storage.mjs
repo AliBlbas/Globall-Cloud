@@ -83,10 +83,30 @@ export function createStorageClient({ url, key, fetchImpl = globalThis.fetch, at
       return Buffer.from(await res.arrayBuffer())
     },
 
-    async exists(bucket, path) {
-      const res = await call('GET', `/object/${encodeObjectPath(bucket, path)}`, { headers: { range: 'bytes=0-0' }, ok: [200, 206, 400, 404] })
-      await res.arrayBuffer().catch(() => {})
-      return res.status === 200 || res.status === 206
+    // true when the file is there, false when Storage says it is not.
+    // Anything else (an outage, a wrong key, an unexpected answer) throws, so
+    // "could not check" is never taken for "missing".
+    //
+    // serverErrorMeansMissing: right after restore-db the target has a row
+    // for every file but none of the bytes, and Supabase's file backend
+    // answers 500 for such a row. Only a caller that knows this is the case
+    // passes the flag; a 500 is then "missing" and is not retried.
+    async exists(bucket, path, { serverErrorMeansMissing = false } = {}) {
+      const ok = [200, 206, 400, 404, 416, ...(serverErrorMeansMissing ? [500] : [])]
+      const res = await call('GET', `/object/${encodeObjectPath(bucket, path)}`, { headers: { range: 'bytes=0-0' }, ok })
+      if (res.status === 200 || res.status === 206) { await res.arrayBuffer().catch(() => {}); return true }
+      if (res.status === 500) { await res.arrayBuffer().catch(() => {}); return false }
+      const text = await res.text().catch(() => '')
+      let info = {}
+      try { info = JSON.parse(text) || {} } catch {}
+      // Storage often answers 400 and puts the real status in the body.
+      const code = String(info.statusCode || res.status)
+      if (code === '404') return false
+      // An empty file has no first byte to send: 416 means it is there.
+      if (code === '416') return true
+      const error = new Error(`Storage GET /object/${encodeURIComponent(bucket)} failed: ${res.status} ${String(info.error || info.message || '').slice(0, 80)}`)
+      error.status = res.status
+      throw error
     },
 
     async upload(bucket, path, body, { contentType, cacheControl, upsert = false } = {}) {
