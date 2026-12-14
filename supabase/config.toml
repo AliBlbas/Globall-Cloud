@@ -42,6 +42,10 @@ verify_jwt = true
 [functions.customer-gc-login]
 verify_jwt = false
 
+# Public: a customer opens a single-use activation link before having a session.
+[functions.customer-activate]
+verify_jwt = false
+
 [functions.customer-gc-register]
 verify_jwt = true
 

@@ -21,9 +21,9 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.json">
   <link rel="preload" href="/vendor/fonts/vazirmatn-variable-33.0.3.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app/portal.css?v=20261213-prealert-1">
+  <link rel="stylesheet" href="/app/portal.css?v=20261213-activate-1">
   <script src="/vendor/supabase-2.120.0.js" defer></script>
-  <script src="/app/portal.js?v=20261214-prealert-quote-routes-5" defer></script>
+  <script src="/app/portal.js?v=20261214-activate-quote-routes-6" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -101,9 +101,9 @@
         <div class="auth-card-head">
           <img class="auth-mobile-logo" src="/brand-logo-192.png" alt="" width="56" height="56">
           <h2 id="authTitle">بەخێربێیت</h2>
-          <p class="muted">بە کۆدی GC یان ئیمەیڵەکەت بچۆ ژوورەوە.</p>
+          <p class="muted" id="authLead">بە کۆدی GC یان ئیمەیڵەکەت بچۆ ژوورەوە.</p>
         </div>
-        <div class="segmented" role="tablist" aria-label="جۆری چوونەژوورەوە">
+        <div class="segmented" id="authTabs" role="tablist" aria-label="جۆری چوونەژوورەوە">
           <button type="button" role="tab" id="tabLogin" aria-selected="true" aria-controls="loginForm" data-auth-tab="login">چوونەژوورەوە</button>
           <button type="button" role="tab" id="tabTrack" aria-selected="false" aria-controls="trackForm" data-auth-tab="track">بەدواداچوونی بار</button>
         </div>
@@ -134,6 +134,37 @@
           <p id="trackMsg" class="form-msg" role="status" aria-live="polite"></p>
           <p class="auth-note">بۆ بینینی هەموو بارەکانت بە کۆدی GC، سەرەتا بچۆ ژوورەوە.</p>
           <div id="trackResult" class="track-result"></div>
+        </form>
+
+        <!-- Activation link from Globall Cloud staff: /#activate=<token> -->
+        <form id="activateForm" class="form activate-form" hidden novalidate>
+          <p id="activateState" class="activate-state" role="status" aria-live="polite"></p>
+          <div id="activateWho" class="activate-who" hidden>
+            <span class="activate-who-label">هەژماری</span>
+            <strong id="activateCode" class="mono" dir="ltr"></strong>
+            <span id="activateName" class="activate-who-name"></span>
+          </div>
+          <div id="activateFields" class="activate-fields" hidden>
+            <label class="field">
+              <span>وشەی نهێنیی نوێ</span>
+              <span class="input-affix">
+                <input id="activatePassword" name="new-password" type="password" autocomplete="new-password" dir="ltr" minlength="12" maxlength="128" required>
+                <button type="button" class="icon-btn ghost" data-toggle-password="activatePassword" aria-label="پیشاندانی وشەی نهێنی"><svg><use href="#i-eye"/></svg></button>
+              </span>
+            </label>
+            <p id="activateHint" class="activate-hint" aria-live="polite">لانیکەم ١٢ پیت (پیت، ژمارە یان هێما).</p>
+            <label class="field">
+              <span>دووبارەکردنەوەی وشەی نهێنی</span>
+              <span class="input-affix">
+                <input id="activateConfirm" name="confirm-password" type="password" autocomplete="new-password" dir="ltr" maxlength="128" required>
+                <button type="button" class="icon-btn ghost" data-toggle-password="activateConfirm" aria-label="پیشاندانی دووبارەکردنەوەی وشەی نهێنی"><svg><use href="#i-eye"/></svg></button>
+              </span>
+            </label>
+            <button id="activateSubmit" class="btn primary block" type="submit">دانانی وشەی نهێنی و چوونەژوورەوە</button>
+          </div>
+          <p id="activateMsg" class="form-msg" role="alert" aria-live="assertive"></p>
+          <button type="button" id="activateToLogin" class="btn block" data-activate-login hidden>چوونەژوورەوە بە کۆدی GC</button>
+          <p class="auth-note">دوای ئەمە هەموو جارێک بە کۆدی GC و ئەم وشەی نهێنییە دەچیتە ژوورەوە. وشەی نهێنی بە کەس مەڵێ، ستافی Globall Cloud هەرگیز داوای ناکات.</p>
         </form>
       </div>
       <footer class="auth-foot">
