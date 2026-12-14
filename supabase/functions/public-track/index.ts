@@ -2,6 +2,28 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
 type Service = ReturnType<typeof createClient>
+type Staff = { id: string, role: string, branch: string | null }
+
+// Keep read scope aligned with staff-command-v5, not shipment editor write scope.
+const STAFF_ROLES = new Set(['super_admin','admin','accountant','finance','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','driver','delivery'])
+const FINANCE_ROLES = new Set(['super_admin','admin','accountant','finance'])
+const NO_BRANCH_LIMIT = new Set(['super_admin','admin','accountant','finance'])
+const FIXED_BRANCH: Record<string, string> = { warehouse_china: 'china', warehouse_uae: 'dubai', warehouse_erbil: 'erbil' }
+
+function staffShipmentBranch(staff: Staff): string | null {
+  if (NO_BRANCH_LIMIT.has(staff.role)) return null
+  if (FIXED_BRANCH[staff.role]) return FIXED_BRANCH[staff.role]
+  const branch = String(staff.branch || 'all').normalize('NFKC').trim().toLowerCase()
+  return branch && branch !== 'all' ? branch : null
+}
+
+function staffCanReadShipment(staff: Staff | null, shipment: Record<string, unknown>): boolean {
+  if (!staff) return false
+  const branch = staffShipmentBranch(staff)
+  // Match the canonical query's exact branch comparison; missing branches do
+  // not belong to a limited staff member. Unrestricted roles retain all rows.
+  return branch === null || shipment.branch === branch
+}
 
 // Tracking lookups:
 // - A tracking ID (GC-YYYY-xxxxxxxx) or a shipment UUID is a capability token:
@@ -87,10 +109,10 @@ async function getUser(req: Request) {
   return data.user || null
 }
 
-async function isActiveStaff(service: Service, userId: string) {
-  const { data, error } = await service.from('staff').select('id').eq('id', userId).eq('is_active', true).maybeSingle()
+async function isActiveStaff(service: Service, userId: string): Promise<Staff | null> {
+  const { data, error } = await service.from('staff').select('id,role,branch').eq('id', userId).eq('is_active', true).maybeSingle()
   if (error) throw error
-  return Boolean(data)
+  return data && STAFF_ROLES.has(String(data.role)) ? data : null
 }
 
 // The active customer account linked to this auth user, if any.
@@ -115,11 +137,15 @@ async function shipmentByToken(service: Service, lookup: string) {
   return { shipment: byTracking.data || null, trackingKey: 'tracking_id' }
 }
 
-async function latestShipmentForCustomer(service: Service, customerId: string) {
-  const shipments = await service
+async function latestShipmentForCustomer(service: Service, customerId: string, staff: Staff | null = null) {
+  let query = service
     .from('shipments')
     .select(SHIPMENT_FIELDS)
     .eq('directory_customer_id', customerId)
+  const branch = staff ? staffShipmentBranch(staff) : null
+  // Scope before the bounded window, latest selection and matching count.
+  if (branch) query = query.eq('branch', branch)
+  const shipments = await query
     .order('created_at', { ascending: false })
     .limit(50)
   if (shipments.error) throw shipments.error
@@ -148,8 +174,9 @@ Deno.serve(async (req) => {
     if (!lookup || lookup.length > 128) return json(req, { error: 'Invalid tracking id' }, 400)
 
     const user = await getUser(req)
-    const staff = user?.id ? await isActiveStaff(service, user.id) : false
-    const account = user?.id && !staff ? await customerAccountFor(service, user.id) : null
+    const staff = user?.id ? await isActiveStaff(service, user.id) : null
+    // Ownership is independent of staff role/branch, including dual accounts.
+    const account = user?.id ? await customerAccountFor(service, user.id) : null
 
     let shipment: Record<string, unknown> | null = null
     let trackingKey = 'tracking_id'
@@ -163,7 +190,10 @@ Deno.serve(async (req) => {
         return json(req, { error: 'Login required', code: 'login_required', tracking_key: trackingKey }, 401)
       }
       let customer: { id: string, gc_code: string | null, code: string | null } | null = null
-      if (staff) {
+      const ownCode = account ? normalizeGcCode(String(account.gc_code || account.code || '')) : null
+      if (account && ownCode === gcCode) {
+        customer = account
+      } else if (staff) {
         const directory = await service
           .from('customer_directory')
           .select('id,gc_code,code')
@@ -171,14 +201,11 @@ Deno.serve(async (req) => {
           .limit(1)
         if (directory.error) throw directory.error
         customer = (directory.data || [])[0] || null
-      } else if (account) {
-        const ownCode = normalizeGcCode(String(account.gc_code || account.code || ''))
-        if (ownCode === gcCode) customer = account
       }
       // A signed-in customer asking for someone else's code gets the same answer
       // as a code that does not exist.
       if (!customer) return json(req, { error: 'Shipment not found', tracking_key: trackingKey }, 404)
-      const latest = await latestShipmentForCustomer(service, customer.id)
+      const latest = await latestShipmentForCustomer(service, customer.id, customer.id === account?.id ? null : staff)
       shipment = latest.shipment
       matchingCount = latest.matchingCount
       customerCode = customer.gc_code || customer.code || gcCode
@@ -195,7 +222,11 @@ Deno.serve(async (req) => {
       shipment.customer_user_id === user.id
       || (account && shipment.directory_customer_id === account.id)
     ))
-    const privileged = staff || owner
+    // A token remains public even for a staff caller outside its branch; it
+    // must never promote that caller to privileged access for this shipment.
+    const scopedStaff = staffCanReadShipment(staff, shipment)
+    const privileged = scopedStaff || owner
+    const seesMoney = owner || (scopedStaff && Boolean(staff && FINANCE_ROLES.has(staff.role)))
 
     const { data: eventRows, error: eventError } = await service
       .from('shipment_tracking_events')
@@ -224,8 +255,8 @@ Deno.serve(async (req) => {
         weight_kg: shipment.weight_kg,
         volume_cbm: shipment.volume_cbm,
         items_count: shipment.items_count,
-        total_amount: privileged ? shipment.total_amount : null,
-        paid_amount: privileged ? shipment.paid_amount : null,
+        total_amount: seesMoney ? shipment.total_amount : null,
+        paid_amount: seesMoney ? shipment.paid_amount : null,
         current_step_index: shipment.current_step_index,
         step_dates: shipment.step_dates,
         eta: shipment.eta,
@@ -233,7 +264,7 @@ Deno.serve(async (req) => {
         directory_customer_id: privileged ? shipment.directory_customer_id : null,
         step_photos: privileged ? shipment.step_photos : null,
         batch_code: privileged ? shipment.batch_code : null,
-        branch: staff ? shipment.branch : null,
+        branch: scopedStaff ? shipment.branch : null,
         created_at: shipment.created_at,
         current_location_label: shipment.current_location_label,
         transport_mode: shipment.transport_mode,

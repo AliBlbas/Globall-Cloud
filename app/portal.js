@@ -12,8 +12,14 @@
   const THEME_KEY = 'gc-portal-theme';
   const fnUrl = (name) => `${SUPABASE_URL}/functions/v1/${name}`;
 
+  const showBootHelp = () => {
+    document.getElementById('bootBar').hidden = true;
+    document.getElementById('bootStatus').hidden = true;
+    document.getElementById('bootHelp').hidden = false;
+    document.getElementById('bootRetry').onclick = () => window.location.reload();
+  };
   if (!window.supabase?.createClient) {
-    document.getElementById('boot').innerHTML = '<p style="color:#fff;max-width:320px;text-align:center">پەیوەندی بە سێرڤەرەوە نەکرا. تکایە پەڕەکە نوێ بکەرەوە.</p>';
+    showBootHelp();
     return;
   }
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -158,7 +164,7 @@
   /* ------------------------------------------------------------------ */
   const accessToken = async () => (await sb.auth.getSession()).data.session?.access_token || null;
 
-  const callFn = async (name, { method = 'GET', body, query, headers = {}, auth = true } = {}) => {
+  const callFn = async (name, { method = 'GET', body, query, headers = {}, auth = true, signal } = {}) => {
     const url = new URL(fnUrl(name));
     Object.entries(query || {}).forEach(([key, value]) => url.searchParams.set(key, value));
     const finalHeaders = { apikey: SUPABASE_KEY, ...headers };
@@ -168,8 +174,11 @@
       if (token) finalHeaders.Authorization = `Bearer ${token}`;
       else if (auth === 'required') throw Object.assign(new Error('تکایە سەرەتا بچۆ ژوورەوە.'), { status: 401 });
     }
-    const response = await fetch(url, { method, headers: finalHeaders, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
-    const payload = await response.json().catch(() => ({}));
+    const response = await fetch(url, { method, headers: finalHeaders, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', signal });
+    const payload = await response.json().catch((error) => {
+      if (signal?.aborted) throw error;
+      return {};
+    });
     if (!response.ok) {
       const error = new Error(payload.error || `هەڵەی سێرڤەر (${response.status})`);
       error.status = response.status;
@@ -178,9 +187,9 @@
     }
     return payload;
   };
-  const customerApi = (action, data = {}) => (action
+  const customerApi = (action, data = {}, signal) => (action
     ? callFn('customer-self', { method: 'POST', body: { action, data }, auth: 'required' })
-    : callFn('customer-self', { auth: 'required' }));
+    : callFn('customer-self', { auth: 'required', signal }));
 
   /* ------------------------------------------------------------------ */
   /* State                                                               */
@@ -188,6 +197,10 @@
   const state = {
     session: null,
     data: null,
+    workspace: null,
+    resetting: false,
+    signingOut: false,
+    trackRequest: null,
     view: 'overview',
     shipmentFilter: 'all',
     cargoFilter: 'all',
@@ -290,25 +303,45 @@
     byId('appView').hidden = false;
     showView(currentView(), { focus: false });
   };
-  const setAuthTab = (tab) => {
+  const setAuthTab = (tab, { focus = 'field' } = {}) => {
     byId('activateForm').hidden = true;
     byId('authTabs').hidden = false;
-    byId('authLead').textContent = 'بە کۆدی GC یان ئیمەیڵەکەت بچۆ ژوورەوە.';
-    $$('[data-auth-tab]').forEach((button) => button.setAttribute('aria-selected', String(button.dataset.authTab === tab)));
-    byId('loginForm').hidden = tab !== 'login';
-    byId('trackForm').hidden = tab !== 'track';
+    byId('authLead').textContent = tab === 'login'
+      ? 'بە کۆدی GC یان ئیمەیڵەکەت بچۆ ژوورەوە بۆ بینینی هەموو بارەکانت.'
+      : 'بە ژمارەی بەدواداچوون، دوایین دۆخی بارەکەت ببینە.';
+    $$('[data-auth-tab]').forEach((button) => {
+      const selected = button.dataset.authTab === tab;
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+      if (selected && focus === 'tab') button.focus({ preventScroll: true });
+    });
+    byId('loginPanel').hidden = tab !== 'login';
+    byId('trackPanel').hidden = tab !== 'track';
     byId('authTitle').textContent = tab === 'login' ? 'بەخێربێیت' : 'بەدواداچوونی بار';
-    (tab === 'login' ? byId('loginId') : byId('trackId')).focus();
+    if (focus === 'field') (tab === 'login' ? byId('loginId') : byId('trackId')).focus();
   };
 
+  const authTabKeys = (event) => {
+    const tabs = $$('[data-auth-tab]');
+    const from = tabs.indexOf(event.target);
+    if (from < 0) return;
+    const rtl = document.documentElement.dir === 'rtl';
+    const next = { Home: 0, End: tabs.length - 1, ArrowLeft: (from + (rtl ? 1 : tabs.length - 1)) % tabs.length, ArrowRight: (from + (rtl ? tabs.length - 1 : 1)) % tabs.length }[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    setAuthTab(tabs[next].dataset.authTab, { focus: 'tab' });
+  };
+
+  const OFFLINE_MSG = 'پەیوەندی بە ئینتەرنێتەوە نییە. پەیوەندییەکەت بپشکنە و دووبارە هەوڵ بدەوە.';
   const friendlyLoginError = (error) => {
     const raw = String(error?.message || error || '');
+    if (navigator.onLine === false) return OFFLINE_MSG;
     if (/invalid login credentials|invalid gc code or password|invalid credentials/i.test(raw)) return 'کۆد، ئیمەیڵ یان وشەی نهێنی هەڵەیە.';
-    if (/too many|rate limit/i.test(raw)) return 'هەوڵی زۆرت داوە؛ تکایە 10 خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.';
+    if (error?.status === 429 || /too many|rate limit/i.test(raw)) return 'هەوڵی زۆرت داوە؛ تکایە کەمێک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.';
     if (/not ready|not active|not linked/i.test(raw)) return 'هەژمارەکەت هێشتا ئامادە نییە؛ تکایە پەیوەندی بە ستافی Globall Cloud بکە.';
     if (/email not confirmed/i.test(raw)) return 'ئیمەیڵەکەت هێشتا پشتڕاست نەکراوەتەوە.';
     if (/failed to fetch|networkerror|load failed/i.test(raw)) return 'پەیوەندی ئینتەرنێت یان سێرڤەر کێشەی هەیە؛ دواتر هەوڵ بدەوە.';
-    return raw || 'چوونەژوورەوە سەرکەوتوو نەبوو.';
+    return 'چوونەژوورەوە سەرکەوتوو نەبوو. دووبارە هەوڵ بدەوە یان پەیوەندی بە پشتیوانی بکە.';
   };
 
   // GC codes sign in through the dedicated Edge Function, which returns a
@@ -328,7 +361,7 @@
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.session?.access_token || !payload.session?.refresh_token) {
-      throw new Error(payload.error || 'چوونەژوورەوە سەرکەوتوو نەبوو.');
+      throw Object.assign(new Error(payload.error || 'چوونەژوورەوە سەرکەوتوو نەبوو.'), { status: response.status });
     }
     const { error } = await sb.auth.setSession({ access_token: payload.session.access_token, refresh_token: payload.session.refresh_token });
     if (error) throw error;
@@ -381,8 +414,8 @@
     activation.token = token;
     activation.gc = '';
     byId('authTabs').hidden = true;
-    byId('loginForm').hidden = true;
-    byId('trackForm').hidden = true;
+    byId('loginPanel').hidden = true;
+    byId('trackPanel').hidden = true;
     byId('activateForm').hidden = false;
     byId('activateFields').hidden = true;
     byId('activateWho').hidden = true;
@@ -462,15 +495,24 @@
     event.preventDefault();
     const button = byId('loginSubmit');
     if (button.disabled) return;
-    const identifier = byId('loginId').value.trim();
-    const password = byId('loginPassword').value;
+    const idField = byId('loginId'), passwordField = byId('loginPassword');
+    const identifier = idField.value.trim(), password = passwordField.value;
     const msg = byId('loginMsg');
-    if (!identifier || !password) { setMsg(msg, 'کۆدی GC یان ئیمەیڵ و وشەی نهێنی بنووسە.', 'error'); return; }
+    if (!identifier || !password) {
+      if (!identifier) idField.setAttribute('aria-invalid', 'true');
+      if (!password) passwordField.setAttribute('aria-invalid', 'true');
+      setMsg(msg, 'کۆدی GC یان ئیمەیڵ و وشەی نهێنی بنووسە.', 'error');
+      (identifier ? passwordField : idField).focus();
+      return;
+    }
+    if (navigator.onLine === false) { setMsg(msg, OFFLINE_MSG, 'error'); return; }
     busy(button, true);
-    setMsg(msg, '');
+    setMsg(msg, 'دەچیتە ژوورەوە…');
     try {
       await signIn(identifier, password);
+      if (state.resetting) return;
       byId('loginPassword').value = '';
+      setMsg(msg, '');
       if (!VIEWS[currentView()] || window.location.hash === '' || window.location.hash === '#auth') {
         history.replaceState(null, '', '#overview');
       }
@@ -482,17 +524,38 @@
     }
   };
 
-  const signOut = async () => {
-    await stopRealtime();
-    stopPayPolling();
-    await sb.auth.signOut().catch(() => {});
+  // A new document clears private DOM, dialogs and action handlers as one unit.
+  // Never reuse an in-flight response from an account that has been replaced.
+  const resetSessionDocument = (signedOut) => {
+    if (state.resetting) return;
+    state.resetting = true;
+    state.workspace?.controller.abort();
+    state.workspace = null;
+    state.loading = null;
     state.session = null;
     state.data = null;
-    state.accountBlocked = false;
-    state.thread = null;
-    history.replaceState(null, '', '/');
-    showAuth();
-    setAuthTab('login');
+    window.clearTimeout(state.reloadTimer);
+    stopPayPolling();
+    cancelTracking();
+    byId('appView').hidden = true;
+    byId('authView').hidden = true;
+    byId('boot').hidden = false;
+    history.replaceState(null, '', signedOut ? '/#auth' : '/#overview');
+    window.location.reload();
+  };
+
+  const signOut = async () => {
+    if (state.signingOut || state.resetting) return;
+    state.signingOut = true;
+    try {
+      const { error } = await sb.auth.signOut();
+      if (error) throw error;
+      resetSessionDocument(true);
+    } catch {
+      toast('چوونەدەرەوە سەرکەوتوو نەبوو. پەیوەندییەکەت بپشکنە و دووبارە هەوڵ بدەوە.', 'error');
+    } finally {
+      state.signingOut = false;
+    }
   };
 
   /* ------------------------------------------------------------------ */
@@ -537,32 +600,60 @@
     </article>`;
   };
 
+  const isGcCode = (value) => /^GC-\d{1,6}$/i.test(value);
+  const cancelTracking = () => {
+    const previous = state.trackRequest;
+    if (previous) previous.abort();
+    state.trackRequest = null;
+    busy(byId('trackSubmit'), false);
+  };
+
   const onTrack = async (event) => {
     event.preventDefault();
     const button = byId('trackSubmit');
+    if (button.disabled || state.resetting) return;
     const msg = byId('trackMsg');
     const result = byId('trackResult');
-    const id = byId('trackId').value.trim();
-    if (!id) { setMsg(msg, 'ژمارەی بەدواداچوون بنووسە.', 'error'); return; }
+    const input = byId('trackId');
+    const id = input.value.trim();
+    result.replaceChildren();
+    if (!id) {
+      input.setAttribute('aria-invalid', 'true');
+      setMsg(msg, 'ژمارەی بەدواداچوون بنووسە.', 'error');
+      input.focus();
+      return;
+    }
+    if (navigator.onLine === false) { setMsg(msg, OFFLINE_MSG, 'error'); return; }
+    const controller = new AbortController();
+    const deadline = window.setTimeout(() => controller.abort(), 12000);
+    state.trackRequest = controller;
     busy(button, true);
-    setMsg(msg, '');
-    result.innerHTML = '';
+    setMsg(msg, 'بارەکەت دەگەڕێین…');
     try {
-      const payload = await callFn('public-track', { query: { id } });
+      // Opaque tracking links always show the guest view, even with a local session.
+      const token = isGcCode(id) ? state.session?.access_token : null;
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const payload = await callFn('public-track', { query: { id }, auth: false, headers, signal: controller.signal });
+      if (state.trackRequest !== controller) return;
+      if (!payload.shipment) throw new Error('Unexpected tracking response');
       result.innerHTML = renderTrackResult(payload);
+      setMsg(msg, 'بارەکە دۆزرایەوە.', 'success');
     } catch (error) {
+      if (state.trackRequest !== controller) return;
       if (error.status === 401 && error.payload?.code === 'login_required') {
         setMsg(msg, 'گەڕان بە کۆدی GC تەنها دوای چوونەژوورەوە بەردەستە. بۆ گەڕانی بێ چوونەژوورەوە ژمارەی تراکینگ بەکاربهێنە.', 'error');
-        byId('loginId').value = id.toUpperCase();
       } else if (error.status === 404) {
-        setMsg(msg, 'هیچ بارێک بەم ژمارەیە نەدۆزرایەوە.', 'error');
+        setMsg(msg, 'هیچ بارێک بەم ژمارەیە نەدۆزرایەوە. ژمارەکە لە پسوولە یان پەیامی بارەکەت بپشکنە.', 'error');
       } else if (error.status === 429) {
         setMsg(msg, 'داواکاری زۆر نێردرا؛ تکایە کەمێک چاوەڕێ بکە.', 'error');
+      } else if (controller.signal.aborted) {
+        setMsg(msg, 'وەڵامەکە درەنگ بوو. پەیوەندییەکەت بپشکنە و دووبارە هەوڵ بدەوە.', 'error');
       } else {
-        setMsg(msg, error.message || 'گەڕان سەرکەوتوو نەبوو.', 'error');
+        setMsg(msg, navigator.onLine === false ? OFFLINE_MSG : 'ئێستا بەدواداچوون بەردەست نییە. تکایە دووبارە هەوڵ بدەوە.', 'error');
       }
     } finally {
-      busy(button, false);
+      window.clearTimeout(deadline);
+      if (state.trackRequest === controller) cancelTracking();
     }
   };
 
@@ -1287,28 +1378,35 @@
     node.hidden = !html;
   };
 
+  const currentWorkspace = (workspace) => Boolean(workspace && state.workspace === workspace && state.session?.user?.id === workspace.userId);
   const load = async () => {
+    const workspace = state.workspace;
+    if (!currentWorkspace(workspace)) return false;
     if (state.loading) return state.loading;
     state.loading = (async () => {
       try {
-        state.data = await customerApi();
+        const incoming = await customerApi(null, {}, workspace.controller.signal);
+        if (!currentWorkspace(workspace)) return false;
+        state.data = incoming;
         state.accountBlocked = false;
         showAccountAlert('');
         renderAll();
         if (state.view === 'messages') openThreadFromState();
+        return true;
       } catch (error) {
-        if (error.status === 401) { await signOut(); return; }
+        if (!currentWorkspace(workspace)) return false;
+        if (error.status === 401) { await signOut(); return false; }
         if (error.status === 403) {
           state.accountBlocked = true;
           state.data = { profile: { name: state.session?.user?.user_metadata?.full_name || state.session?.user?.email || 'کڕیار' } };
           renderAll();
           showAccountAlert(`${icon('alert')}<span><strong>هەژمارەکەت پێویستی بە پشتڕاستکردنەوە هەیە.</strong> چوونەژوورەوە سەرکەوتوو بوو، بەڵام ئەم هەژمارە هێشتا بە کۆدی GC ـەوە نەبەستراوەتەوە یان چالاک نییە. <a href="${SUPPORT_WHATSAPP}" target="_blank" rel="noopener noreferrer">پەیوەندی بە پشتیوانی بکە</a>.</span>`);
-          return;
+          return false;
         }
         showAccountAlert(`${icon('alert')}<span>داتاکان بار نەبوون. <button type="button" class="btn sm" data-reload>دووبارە هەوڵ بدەوە</button></span>`);
         throw error;
       } finally {
-        state.loading = null;
+        if (currentWorkspace(workspace)) state.loading = null;
       }
     })();
     return state.loading;
@@ -1345,14 +1443,18 @@
   const startRealtime = async (userId) => {
     if (state.channel?.gcUser === userId) return;
     await stopRealtime();
+    if (state.workspace?.userId !== userId || state.resetting) return;
     const channel = sb.channel(`gc-portal-${userId}`);
     channel.gcUser = userId;
+    state.channel = channel;
     channel
       .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_notifications', filter: `customer_user_id=eq.${userId}` }, (payload) => {
+        if (state.channel !== channel || state.resetting) return;
         if (payload.eventType === 'INSERT' && payload.new?.title) toast(payload.new.title);
         scheduleReload();
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'customer_chat_messages' }, (payload) => {
+        if (state.channel !== channel || state.resetting) return;
         const message = payload.new || {};
         if (message.thread_id && message.thread_id === state.thread && state.view === 'messages') appendMessage(message);
         if (message.sender_type === 'staff') {
@@ -1361,10 +1463,10 @@
         }
       })
       .subscribe((status) => {
+        if (state.channel !== channel || state.resetting) return;
         if (status === 'SUBSCRIBED') setLive('live');
         else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) setLive('offline');
       });
-    state.channel = channel;
   };
 
   /* ------------------------------------------------------------------ */
@@ -1983,8 +2085,14 @@
   const bindEvents = () => {
     document.addEventListener('change', (e) => { if (e.target.matches?.('.file-pick input[type="file"]')) syncFilePick(e.target); });
     document.addEventListener('reset', (e) => { window.setTimeout(() => e.target.querySelectorAll?.('.file-pick input[type="file"]').forEach(syncFilePick), 0); }, true);
+    byId('authTabs').addEventListener('keydown', authTabKeys);
     byId('loginForm').addEventListener('submit', onLogin);
     byId('trackForm').addEventListener('submit', onTrack);
+    ['loginId', 'loginPassword', 'trackId'].forEach((id) => byId(id).addEventListener('input', (e) => {
+      e.target.removeAttribute('aria-invalid');
+      if (id === 'trackId') { cancelTracking(); setMsg(byId('trackMsg'), ''); byId('trackResult').replaceChildren(); }
+      else if (!byId('loginSubmit').disabled) setMsg(byId('loginMsg'), '');
+    }));
     byId('activateForm').addEventListener('submit', onActivate);
     byId('activatePassword').addEventListener('input', activateHint);
     byId('requestForm').addEventListener('submit', onRequest);
@@ -2015,11 +2123,18 @@
       const target = event.target.closest('button, a');
       if (!target) return;
       const d = target.dataset;
-      if (d.authTab) return setAuthTab(d.authTab);
+      if (d.authTab) return setAuthTab(d.authTab, { focus: 'tab' });
+      if (d.trackLogin !== undefined) {
+        const value = byId('trackId').value.trim();
+        if (!byId('loginId').value && isGcCode(value)) byId('loginId').value = value.toUpperCase();
+        return setAuthTab('login');
+      }
       if (d.activateLogin !== undefined) return leaveActivation();
       if (d.togglePassword !== undefined) {
         const input = byId(d.togglePassword);
-        input.type = input.type === 'password' ? 'text' : 'password';
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        target.setAttribute('aria-pressed', String(show));
         return undefined;
       }
       if (d.shipment) return openShipment(d.shipment);
@@ -2033,7 +2148,7 @@
       if (d.themeToggle !== undefined) return toggleTheme();
       if (d.reload !== undefined) {
         busy(target, true);
-        return load().then(() => toast('داتاکان نوێ کرانەوە.')).catch(() => {}).finally(() => busy(target, false));
+        return load().then((ok) => { if (ok) toast('داتاکان نوێ کرانەوە.'); }).catch(() => {}).finally(() => busy(target, false));
       }
       if (d.copy !== undefined) return copyText(d.copy);
       if (d.shipmentFilter) {
@@ -2090,10 +2205,12 @@
   /* ------------------------------------------------------------------ */
   /* Boot                                                                */
   /* ------------------------------------------------------------------ */
-  const enterApp = async () => {
-    const { data: sessionData } = await sb.auth.getSession();
-    state.session = sessionData.session;
+  const enterApp = async (knownSession) => {
+    const session = knownSession || (await sb.auth.getSession()).data.session;
+    if (state.resetting) return;
+    state.session = session;
     if (!state.session) { showAuth(); return; }
+    state.workspace = { userId: session.user.id, controller: new AbortController() };
     showApp();
     renderSkeletons();
     startRealtime(state.session.user.id).catch(() => setLive('offline'));
@@ -2115,10 +2232,13 @@
     syncRequestForm();
 
     sb.auth.onAuthStateChange((event, session) => {
+      if (state.resetting) return;
+      const previousId = state.workspace?.userId || state.session?.user?.id;
       if (event === 'SIGNED_OUT') {
-        if (state.session) { state.session = null; stopRealtime(); showAuth(); }
+        if (previousId) resetSessionDocument(true);
         return;
       }
+      if (session && previousId && previousId !== session.user.id) { resetSessionDocument(false); return; }
       if (session) state.session = session;
     });
 
@@ -2128,26 +2248,25 @@
     }
     const tracking = trackingFromUrl();
     const wantsTrack = Boolean(tracking) || window.location.hash === '#track';
-    const { data: sessionData } = await sb.auth.getSession();
-    if (sessionData.session && !wantsTrack) {
-      await enterApp();
+    if (wantsTrack) {
+      showAuth();
+      setAuthTab('track', { focus: false });
+      if (tracking) {
+        byId('trackId').value = tracking;
+        byId('trackForm').requestSubmit();
+      }
       return;
     }
+    const { data: sessionData, error } = await sb.auth.getSession();
+    if (state.resetting) return;
+    if (sessionData.session) { await enterApp(sessionData.session); return; }
     showAuth();
-    if (tracking) {
-      setAuthTab('track');
-      byId('trackId').value = tracking;
-      byId('trackForm').requestSubmit();
-    } else if (wantsTrack) {
-      setAuthTab('track');
-      byId('trackId').focus();
-    } else {
-      byId('loginId').focus();
-    }
+    if (error && navigator.onLine === false) setMsg(byId('loginMsg'), OFFLINE_MSG, 'error');
   };
 
+  const bootTimer = window.setTimeout(() => { if (!byId('boot').hidden && !state.resetting) showBootHelp(); }, 10000);
   start().catch((error) => {
     console.error('[portal] start failed', error);
-    showAuth();
-  });
+    if (!byId('boot').hidden) showBootHelp();
+  }).finally(() => window.clearTimeout(bootTimer));
 })();
