@@ -7,8 +7,12 @@ export function createClient(url, key) {
       if (!t) return { data: { user: null }, error: { message: 'no' } }
       return { data: { user: { id: t, email: t + '@x.test' } }, error: null }
     },
+      // Password sign-in (anon client): records the attempt; fixtures.__signInError makes it fail.
+      signInWithPassword: async ({ email, password }) => { (fixtures.__signIns ??= []).push({ email, password }); return fixtures.__signInError ? { data: { session: null, user: null }, error: { message: fixtures.__signInError } } : { data: { session: { access_token: 'at:' + email, refresh_token: 'rt:' + email, expires_in: 3600, expires_at: 4102444800, token_type: 'bearer' }, user: { email } }, error: null } },
       // Service-role Auth admin calls are recorded; fixtures.__authUsers holds the users getUserById can find.
       admin: {
+        // New Auth users get ids auth-1, auth-2, … and become visible to getUserById.
+        createUser: async (attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'create', attrs }); if (fixtures.__authAdminError) return { data: { user: null }, error: { message: fixtures.__authAdminError } }; const id = 'auth-' + (fixtures.__authCreated = (fixtures.__authCreated ?? 0) + 1); (fixtures.__authUsers ??= {})[id] = { id, email: attrs.email }; return { data: { user: { id, email: attrs.email } }, error: null } },
         deleteUser: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'delete', id }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: {}, error: null } },
         getUserById: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'get', id }); const user = (fixtures.__authUsers ?? {})[id]; return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: 'User not found' } } },
         updateUserById: async (id, attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'update', id, attrs }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: { user: { id, ...attrs } }, error: null } },

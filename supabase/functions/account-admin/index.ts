@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Kind = 'customer' | 'customer_match' | 'staff' | 'receipt' | 'log' | 'shipment' | 'task' | 'finance' | 'pricing' | 'quote' | 'quote_requests' | 'notification' | 'notification_delivery' | 'chat'
-type Action = 'list' | 'create' | 'update' | 'archive' | 'delete' | 'bind' | 'claim' | 'complete' | 'send' | 'mark_read'
+type Action = 'list' | 'create' | 'update' | 'archive' | 'delete' | 'bind' | 'claim' | 'complete' | 'send' | 'mark_read' | 'invite' | 'import_phones' | 'invites'
 type JsonRecord = Record<string, unknown>
 
 const ALLOWED_ORIGINS = new Set([
@@ -127,7 +127,7 @@ function normalizeKind(value: unknown): Kind {
 
 function normalizeAction(value: unknown): Action {
   const action = String(value || 'list').toLowerCase()
-  if (action === 'create' || action === 'update' || action === 'archive' || action === 'delete' || action === 'bind' || action === 'claim' || action === 'complete' || action === 'send' || action === 'mark_read') return action
+  if (action === 'create' || action === 'update' || action === 'archive' || action === 'delete' || action === 'bind' || action === 'claim' || action === 'complete' || action === 'send' || action === 'mark_read' || action === 'invite' || action === 'import_phones' || action === 'invites') return action
   return 'list'
 }
 
@@ -939,7 +939,9 @@ async function findAuthUserByEmail(client: ReturnType<typeof createClient>, emai
   throw responseError('Auth account lookup exceeded the safe search limit; no customer data was changed', 503)
 }
 
-async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
+// opts.invite: the account is created for an activation link sent to the phone on file
+// (inviteCustomers); the random password is never shown to anyone.
+async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }, opts: { invite?: boolean } = {}) {
   if (!actor.isSuperAdmin) throw responseError('Only Super Admin can bind customer accounts', 403)
   const id = txt(payload.id)
   if (!id) throw responseError('Missing customer id', 400)
@@ -1025,9 +1027,10 @@ async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload
     auth_user_id: userId,
     link_mode: linkMode,
     auth_email_verified: linkMode === 'existing_auth',
-    identity_verified: true,
+    identity_verified: !opts.invite,
     identity_verified_by: actor.id,
     identity_verified_at: new Date().toISOString(),
+    delivery: opts.invite ? 'activation_link_to_phone_on_file' : 'temporary_password',
     synthetic_email: email.endsWith('@customers.globall-cloud.internal'),
     shipment_links_updated: linkedRows.data?.length || 0,
     shipment_link_sync_warning: linkSyncWarning,
@@ -1058,6 +1061,248 @@ async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload
       ? 'Existing verified Auth account linked. Password and existing sessions were not changed.'
       : 'Deliver this password securely; it is not shown again.',
   }
+}
+
+// ---------- onboarding: phone import and activation links (Super Admin) ----------
+// Customers get their portal account through a single-use link sent on WhatsApp
+// to the phone on file; the link lets them choose their own password
+// (customer-activate). Only the SHA-256 of the link's token is stored.
+const PORTAL_URL = 'https://globall-cloud.pages.dev'
+const ACTIVATION_DAYS = 7
+const MAX_INVITES_PER_CALL = 25
+const MAX_PHONE_ROWS = 2000
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// Arabic-Indic and Persian digits, as typed on Kurdish and Arabic keyboards.
+function asciiDigits(value: string): string {
+  return Array.from(value, (ch) => {
+    const c = ch.codePointAt(0) ?? 0
+    if (c >= 0x660 && c <= 0x669) return String(c - 0x660)
+    if (c >= 0x6F0 && c <= 0x6F9) return String(c - 0x6F0)
+    return ch
+  }).join('')
+}
+
+// A phone from a pasted list or a spreadsheet, as an international number.
+// Local numbers are read as Iraqi (07xx / 7xx, also without the 0 that Excel
+// drops), UAE (05x) or Chinese (1xx) mobiles; anything else needs its country code.
+export function importPhone(value: unknown): string | null {
+  const raw = asciiDigits(String(value ?? '').slice(0, 60).normalize('NFKC')).trim()
+  if (!raw) return null
+  let s = raw.replace(/[^\d+]/g, '')
+  if (s.startsWith('00')) s = '+' + s.slice(2)
+  if (s.lastIndexOf('+') > 0) return null
+  if (!s.startsWith('+')) {
+    if (/^07\d{9}$/.test(s)) s = '+964' + s.slice(1)
+    else if (/^7\d{9}$/.test(s)) s = '+964' + s
+    else if (/^9647\d{9}$/.test(s)) s = '+' + s
+    else if (/^05\d{8}$/.test(s)) s = '+971' + s.slice(1)
+    else if (/^9715\d{8}$/.test(s)) s = '+' + s
+    else if (/^1[3-9]\d{9}$/.test(s)) s = '+86' + s
+    else if (/^861[3-9]\d{9}$/.test(s)) s = '+' + s
+    else return null
+  }
+  return /^\+[1-9]\d{7,14}$/.test(s) ? s : null
+}
+
+// GC code written loosely: GC370, gc-370, GC 0370, 370, ٣٧٠ -> GC-370.
+export function importGc(value: unknown): string | null {
+  const s = asciiDigits(String(value ?? '').slice(0, 40).normalize('NFKC')).toUpperCase().replace(/\s+/g, '')
+  if (!s) return null
+  const m = /^(?:G[^A-Z0-9]{0,2}C|CG)?[^A-Z0-9]{0,3}0*([1-9]\d{0,7})$/.exec(s)
+  return m ? 'GC-' + m[1] : null
+}
+
+function activationToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+const customerKey = (row: Record<string, unknown>) => importGc(row.gc_code) ?? importGc(row.code) ?? importGc(row.normalized_gc_code)
+
+async function onboardingCustomers(client: ReturnType<typeof createClient>) {
+  const rows: any[] = []
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data, error } = await client.from('customer_directory')
+      .select('id,code,gc_code,normalized_gc_code,name,phone,whatsapp_phone,auth_user_id,is_active,created_at')
+      .order('created_at', { ascending: true }).range(from, from + 999)
+    if (error) throw error
+    rows.push(...(data ?? []))
+    if ((data ?? []).length < 1000) break
+  }
+  return rows
+}
+
+// Preview (apply: false) or save (apply: true) a list of GC code + phone rows.
+// A phone already on file is only replaced with overwrite: true.
+async function importCustomerPhones(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null }) {
+  const input = Array.isArray(payload.rows) ? payload.rows : null
+  if (!input || !input.length) throw responseError('Add at least one row (GC code and phone).', 400)
+  if (input.length > MAX_PHONE_ROWS) throw responseError(`At most ${MAX_PHONE_ROWS} rows at a time.`, 400)
+  const apply = payload.apply === true
+  const overwrite = payload.overwrite === true
+  const customers = await onboardingCustomers(client)
+  const byGc = new Map<string, any>()
+  const owners = new Map<string, Set<string>>()
+  const own = (phone: string | null, gc: string | null) => { if (phone && gc) { if (!owners.has(phone)) owners.set(phone, new Set()); owners.get(phone)!.add(gc) } }
+  for (const c of customers) {
+    const k = customerKey(c)
+    if (!k) continue
+    if (!byGc.has(k)) byGc.set(k, c)
+    own(importPhone(c.phone), k); own(importPhone(c.whatsapp_phone), k)
+  }
+  const parsed = input.map((r: any, i: number) => {
+    const rawGc = String(r?.gc_code ?? r?.code ?? '').trim().slice(0, 40)
+    const rawPhone = String(r?.phone ?? '').trim().slice(0, 40)
+    return { line: Number.isInteger(r?.line) ? r.line : i + 1, rawGc, rawPhone, gc: importGc(rawGc), phone: importPhone(rawPhone) }
+  })
+  const filePhones = new Map<string, Set<string>>()
+  for (const p of parsed) {
+    if (!p.gc || !p.phone) continue
+    if (!filePhones.has(p.gc)) filePhones.set(p.gc, new Set())
+    filePhones.get(p.gc)!.add(p.phone)
+    own(p.phone, p.gc)
+  }
+  const seen = new Set<string>()
+  const rows = parsed.map((p) => {
+    const customer = p.gc ? byGc.get(p.gc) ?? null : null
+    let status: string
+    if (!p.gc) status = 'invalid_gc'
+    else if (!p.phone) status = 'invalid_phone'
+    else if ((filePhones.get(p.gc)?.size ?? 0) > 1) status = 'conflict'
+    else if (seen.has(p.gc)) status = 'duplicate'
+    else if (!customer) status = 'not_found'
+    else {
+      seen.add(p.gc)
+      const current = importPhone(customer.phone)
+      if (current === p.phone || (!txt(customer.phone) && importPhone(customer.whatsapp_phone) === p.phone)) status = 'same'
+      else if (!txt(customer.phone)) status = 'new'
+      else status = overwrite ? 'change' : 'different'
+    }
+    const shared = p.phone ? [...(owners.get(p.phone) ?? [])].filter((g) => g !== p.gc) : []
+    return {
+      line: p.line, gc_code: p.gc ?? p.rawGc, phone: p.phone ?? p.rawPhone, status,
+      customer_id: customer?.id ?? null, name: customer?.name ?? null, current_phone: customer?.phone ?? null,
+      inactive: customer ? customer.is_active !== true : false, shared_with: shared.slice(0, 5),
+      _prev: customer?.phone ?? null,
+    }
+  })
+  if (apply) {
+    const todo = rows.filter((r) => r.status === 'new' || r.status === 'change')
+    for (let i = 0; i < todo.length; i += 20) {
+      await Promise.all(todo.slice(i, i + 20).map(async (r) => {
+        // Only if the phone on file is still what the preview saw.
+        let q = client.from('customer_directory').update({ phone: r.phone }).eq('id', String(r.customer_id))
+        q = r._prev === null || r._prev === undefined ? q.is('phone', null) : q.eq('phone', String(r._prev))
+        const { data, error } = await q.select('id')
+        if (error) { r.status = 'failed'; console.error('phone import row failed', toErrorMessage(error)); return }
+        r.status = (data ?? []).length ? (r.status === 'new' ? 'set' : 'changed') : 'changed_meanwhile'
+      }))
+    }
+  }
+  const out = rows.map(({ _prev, ...r }) => r)
+  const summary: Record<string, number> = {}
+  for (const r of out) summary[r.status] = (summary[r.status] ?? 0) + 1
+  if (apply) await logActivity(client, actor.id, actor.name, 'import_customer_phones', null, { rows: out.length, overwrite, ...summary })
+  return { ok: true, applied: apply, overwrite, summary, rows: out }
+}
+
+// Customers for the onboarding screen, with their activation-link history.
+async function listInvites(client: ReturnType<typeof createClient>) {
+  const customers = await onboardingCustomers(client)
+  const links = new Map<string, any>()
+  const now = Date.now()
+  for (let from = 0; from < 50000; from += 1000) {
+    const { data, error } = await client.from('customer_activation_links')
+      .select('directory_customer_id,created_at,expires_at,used_at,revoked_at')
+      .order('created_at', { ascending: false }).range(from, from + 999)
+    if (error) throw error
+    for (const r of data ?? []) {
+      const k = String(r.directory_customer_id)
+      // The newest link decides whether one is still waiting to be opened.
+      const cur = links.get(k) ?? { links: 0, last_sent_at: r.created_at, expires_at: r.expires_at, open: !r.used_at && !r.revoked_at && Date.parse(String(r.expires_at)) > now, activated_at: null }
+      cur.links += 1
+      if (r.used_at && (!cur.activated_at || String(r.used_at) > String(cur.activated_at))) cur.activated_at = r.used_at
+      links.set(k, cur)
+    }
+    if ((data ?? []).length < 1000) break
+  }
+  return {
+    ok: true, expires_in_days: ACTIVATION_DAYS,
+    customers: customers.map((c) => ({
+      id: c.id, gc_code: customerKey(c) ?? normalizeGcCode(c.gc_code ?? c.code), name: c.name ?? null,
+      phone: importPhone(c.whatsapp_phone) ?? importPhone(c.phone), raw_phone: txt(c.phone),
+      has_account: Boolean(c.auth_user_id), is_active: c.is_active === true,
+      invite: links.get(String(c.id)) ?? null,
+    })),
+  }
+}
+
+async function inviteOne(client: ReturnType<typeof createClient>, customer: any, id: string, actor: { id: string, name: string | null }) {
+  const code = customer ? normalizeGcCode(customer.gc_code ?? customer.code) : null
+  const base = { id, gc_code: code, name: customer?.name ?? null }
+  if (!customer) return { ...base, status: 'skipped', reason: 'not_found' }
+  if (customer.is_active !== true) return { ...base, status: 'skipped', reason: 'inactive' }
+  if (!code) return { ...base, status: 'skipped', reason: 'no_gc' }
+  const phone = importPhone(customer.whatsapp_phone) ?? importPhone(customer.phone)
+  if (!phone) return { ...base, status: 'skipped', reason: 'no_phone' }
+  try {
+    let userId = txt(customer.auth_user_id)
+    let created = false
+    if (!userId) {
+      const bound = await bindCustomerAuth(client, { id, identity_verified: true, confirmed_gc_code: code, password: randomPassword(32) },
+        { id: actor.id, name: actor.name, isSuperAdmin: true }, { invite: true })
+      userId = txt((bound as JsonRecord).auth_user_id)
+      if (!userId) throw new Error('Customer account was not created')
+      created = true
+    } else {
+      const { data: staffTarget, error } = await client.from('staff').select('id').eq('id', userId).maybeSingle()
+      if (error) throw error
+      if (staffTarget) return { ...base, phone, status: 'skipped', reason: 'staff_account' }
+    }
+    const now = new Date()
+    // One open link per customer: a new link replaces the one not used yet.
+    const revoked = await client.from('customer_activation_links').update({ revoked_at: now.toISOString() })
+      .eq('directory_customer_id', id).is('used_at', null).is('revoked_at', null)
+    if (revoked.error) throw revoked.error
+    const token = activationToken()
+    const expiresAt = new Date(now.getTime() + ACTIVATION_DAYS * 86400_000).toISOString()
+    const saved = await client.from('customer_activation_links').insert({
+      directory_customer_id: id, auth_user_id: userId, token_hash: await sha256Hex(token), phone,
+      expires_at: expiresAt, created_by: actor.id, created_at: now.toISOString(),
+    }).select('id').single()
+    if (saved.error) throw saved.error
+    await logActivity(client, actor.id, actor.name, 'customer_activation_link_created', id, { gc_code: code, created_account: created, expires_at: expiresAt, phone_end: phone.slice(-4) })
+    return { ...base, phone, status: 'invited', created_account: created, link: `${PORTAL_URL}/#activate=${token}`, expires_at: expiresAt }
+  } catch (err) {
+    let message = toErrorMessage(err)
+    if (err instanceof Response) message = await err.clone().json().then((b: any) => String(b?.error || 'failed')).catch(() => 'failed')
+    console.error('customer invite failed', id, message)
+    return { ...base, phone, status: 'failed', reason: message.slice(0, 200) }
+  }
+}
+
+// Create the portal account where missing and a fresh activation link, for up to
+// 25 customers per call. The links are returned once; only their hashes are kept.
+async function inviteCustomers(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null }) {
+  const ids = Array.isArray(payload.ids) ? [...new Set(payload.ids.map((v) => String(v ?? '').trim().toLowerCase()).filter((v) => UUID_RE.test(v)))] : []
+  if (!ids.length) throw responseError('Choose at least one customer.', 400)
+  if (ids.length > MAX_INVITES_PER_CALL) throw responseError(`At most ${MAX_INVITES_PER_CALL} customers per request.`, 400)
+  const { data, error } = await client.from('customer_directory').select('id,code,gc_code,name,phone,whatsapp_phone,auth_user_id,is_active').in('id', ids)
+  if (error) throw error
+  const byId = new Map((data ?? []).map((r: any) => [String(r.id).toLowerCase(), r]))
+  const results = []
+  for (const id of ids) results.push(await inviteOne(client, byId.get(id) ?? null, id, actor))
+  const summary: Record<string, number> = {}
+  for (const r of results) summary[r.status] = (summary[r.status] ?? 0) + 1
+  return { ok: true, results, summary, expires_in_days: ACTIVATION_DAYS }
 }
 
 async function updateCustomer(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
@@ -1444,6 +1689,13 @@ Deno.serve(async (req) => {
       return json({ error: 'Unsupported task action' }, { status: 400 }, req)
     }
     if (!canWrite) return json({ error: 'Forbidden' }, { status: 403 }, req)
+    if (kind === 'customer' && (action === 'invite' || action === 'import_phones' || action === 'invites')) {
+      if (!isSuperAdmin) return json({ error: 'Only Super Admin can onboard customers' }, { status: 403 }, req)
+      const onboardingActor = { id: staffRow.id, name: staffRow.full_name }
+      if (action === 'invites') return json(await listInvites(serviceClient), {}, req)
+      if (action === 'import_phones') return json(await importCustomerPhones(serviceClient, data, onboardingActor), {}, req)
+      return json(await inviteCustomers(serviceClient, data, onboardingActor), {}, req)
+    }
     if ((kind === 'customer' || kind === 'staff') && action === 'create' && !isSuperAdmin) return json({ error: 'Only Super Admin can create accounts' }, { status: 403 }, req)
     if (kind === 'customer') {
       if (action === 'create') return json(await upsertCustomer(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)

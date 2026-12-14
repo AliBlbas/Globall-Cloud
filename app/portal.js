@@ -20,6 +20,19 @@
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
   });
 
+  // Activation link sent by Globall Cloud staff on WhatsApp: /#activate=<token>.
+  // The token is read once and taken out of the address bar, so it does not stay
+  // in the browser history or get copied along with the page address.
+  const ACTIVATION = (() => {
+    const match = /^#activate(?:=(.*))?$/s.exec(window.location.hash || '');
+    if (!match) return null;
+    // Take the token out of the address bar and history at once; a cut-off or
+    // altered link is never sent and shows the "open the full link" message.
+    history.replaceState(null, '', '/#activate');
+    const token = String(match[1] || '').trim();
+    return { token: /^[A-Za-z0-9_-]{40,64}$/.test(token) ? token : '' };
+  })();
+
   /* ------------------------------------------------------------------ */
   /* Helpers                                                             */
   /* ------------------------------------------------------------------ */
@@ -278,6 +291,9 @@
     showView(currentView(), { focus: false });
   };
   const setAuthTab = (tab) => {
+    byId('activateForm').hidden = true;
+    byId('authTabs').hidden = false;
+    byId('authLead').textContent = 'بە کۆدی GC یان ئیمەیڵەکەت بچۆ ژوورەوە.';
     $$('[data-auth-tab]').forEach((button) => button.setAttribute('aria-selected', String(button.dataset.authTab === tab)));
     byId('loginForm').hidden = tab !== 'login';
     byId('trackForm').hidden = tab !== 'track';
@@ -316,6 +332,130 @@
     }
     const { error } = await sb.auth.setSession({ access_token: payload.session.access_token, refresh_token: payload.session.refresh_token });
     if (error) throw error;
+  };
+
+  /* Activation link: the customer sets their own password ----------- */
+  const ACTIVATE_MIN = 12;
+  const ACTIVATE_ERRORS = {
+    link_missing: 'لینکەکە تەواو نەکرایەوە. دووبارە لە نامەکەی WhatsApp ـەوە بیکەرەوە.',
+    link_invalid: 'ئەم لینکە دروست نییە. بە تەواوی لە نامەکەی WhatsApp ـەوە بیکەرەوە، یان داوای لینکی نوێ لە ستاف بکە.',
+    link_used: 'ئەم لینکە پێشتر بەکارهاتووە. بە کۆدی GC و وشەی نهێنییەکەت بچۆ ژوورەوە.',
+    link_replaced: 'لینکێکی نوێترت بۆ نێردراوە؛ تەنها دوایین لینک کار دەکات.',
+    link_expired: 'ماوەی ئەم لینکە تەواو بووە. داوای لینکی نوێ لە ستافی Globall Cloud بکە.',
+    rate_limited: 'هەوڵی زۆرت داوە؛ تکایە ١٠ خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.',
+    short_password: 'وشەی نهێنی دەبێت لانیکەم ١٢ پیت بێت.',
+    long_password: 'وشەی نهێنی زۆر درێژە (زۆرترین ١٢٨ پیت).',
+    weak_password: 'وشەی نهێنییەکی بەهێزتر هەڵبژێرە؛ نابێت کۆدی GC ـەکەت بێت.',
+  };
+  const activation = { token: '', gc: '' };
+  const activateCall = async (body) => {
+    const response = await fetch(fnUrl('customer-activate'), {
+      method: 'POST',
+      headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+    });
+    const payload = await response.json().catch(() => ({}));
+    return { ok: response.ok, payload };
+  };
+  const activateProblem = (payload, fallback) => ACTIVATE_ERRORS[payload?.code] || fallback;
+  // A link that cannot be used: say why and offer the normal sign-in.
+  const activateStop = (message) => {
+    byId('activateFields').hidden = true;
+    byId('activateWho').hidden = !activation.gc;
+    setMsg(byId('activateState'), '');
+    setMsg(byId('activateMsg'), message, 'error');
+    byId('activateToLogin').hidden = false;
+  };
+  const activateHint = () => {
+    const length = byId('activatePassword').value.length;
+    const hint = byId('activateHint');
+    hint.textContent = length >= ACTIVATE_MIN
+      ? `باشە: ${length} پیت.`
+      : `لانیکەم ${ACTIVATE_MIN} پیت (پیت، ژمارە یان هێما). ئێستا: ${length}`;
+    hint.classList.toggle('is-ok', length >= ACTIVATE_MIN);
+  };
+  const showActivation = async (token) => {
+    showAuth();
+    activation.token = token;
+    activation.gc = '';
+    byId('authTabs').hidden = true;
+    byId('loginForm').hidden = true;
+    byId('trackForm').hidden = true;
+    byId('activateForm').hidden = false;
+    byId('activateFields').hidden = true;
+    byId('activateWho').hidden = true;
+    byId('activateToLogin').hidden = true;
+    byId('authTitle').textContent = 'چالاککردنی هەژمار';
+    byId('authLead').textContent = 'وشەی نهێنیی خۆت دابنێ بۆ چوونەژوورەوە بۆ پۆرتاڵ.';
+    document.title = 'چالاککردنی هەژمار — Globall Cloud';
+    setMsg(byId('activateMsg'), '');
+    if (!token) { activateStop(ACTIVATE_ERRORS.link_missing); return; }
+    setMsg(byId('activateState'), 'لینکەکە دەپشکنرێت…');
+    try {
+      const { ok, payload } = await activateCall({ action: 'peek', token });
+      if (!ok || !payload.gc_code) { activateStop(activateProblem(payload, ACTIVATE_ERRORS.link_invalid)); return; }
+      activation.gc = String(payload.gc_code);
+      byId('activateCode').textContent = activation.gc;
+      byId('activateName').textContent = payload.name || '';
+      byId('activateWho').hidden = false;
+      byId('activateFields').hidden = false;
+      setMsg(byId('activateState'), '');
+      activateHint();
+      byId('activatePassword').focus();
+    } catch {
+      activateStop('پەیوەندی ئینتەرنێت یان سێرڤەر کێشەی هەیە؛ دواتر لینکەکە دووبارە بکەرەوە.');
+    }
+  };
+  const onActivate = async (event) => {
+    event.preventDefault();
+    const button = byId('activateSubmit');
+    if (button.disabled || byId('activateFields').hidden) return;
+    const msg = byId('activateMsg');
+    const password = byId('activatePassword').value;
+    if (password.length < ACTIVATE_MIN) { setMsg(msg, ACTIVATE_ERRORS.short_password, 'error'); byId('activatePassword').focus(); return; }
+    if (password.length > 128) { setMsg(msg, ACTIVATE_ERRORS.long_password, 'error'); return; }
+    if (password !== byId('activateConfirm').value) { setMsg(msg, 'دووبارەکردنەوەی وشەی نهێنی هاوتا نییە.', 'error'); byId('activateConfirm').focus(); return; }
+    if (password.trim().toUpperCase() === activation.gc) { setMsg(msg, ACTIVATE_ERRORS.weak_password, 'error'); return; }
+    busy(button, true);
+    setMsg(msg, '');
+    try {
+      const { ok, payload } = await activateCall({ action: 'set', token: activation.token, password });
+      if (!ok) {
+        if (/^link_/.test(String(payload?.code || ''))) { activateStop(activateProblem(payload, ACTIVATE_ERRORS.link_invalid)); return; }
+        setMsg(msg, activateProblem(payload, 'دانانی وشەی نهێنی سەرکەوتوو نەبوو؛ دووبارە هەوڵ بدەوە.'), 'error');
+        return;
+      }
+      byId('activatePassword').value = '';
+      byId('activateConfirm').value = '';
+      activation.token = '';
+      const session = payload.session;
+      if (session?.access_token && session?.refresh_token) {
+        const { error } = await sb.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+        if (!error) {
+          history.replaceState(null, '', '#overview');
+          await enterApp();
+          toast('بەخێربێیت! هەژمارەکەت چالاک کرا.');
+          return;
+        }
+      }
+      // The password is set; sign in with it.
+      setAuthTab('login');
+      byId('loginId').value = payload.gc_code || activation.gc;
+      setMsg(byId('loginMsg'), 'وشەی نهێنی دانرا. ئێستا بە کۆدی GC و وشەی نهێنییەکەت بچۆ ژوورەوە.', 'success');
+      byId('loginPassword').focus();
+    } catch {
+      setMsg(msg, 'پەیوەندی ئینتەرنێت یان سێرڤەر کێشەی هەیە؛ دووبارە هەوڵ بدەوە.', 'error');
+    } finally {
+      busy(button, false);
+    }
+  };
+  const leaveActivation = () => {
+    activation.token = '';
+    history.replaceState(null, '', '/');
+    setAuthTab('login');
+    if (activation.gc) byId('loginId').value = activation.gc;
   };
 
   const onLogin = async (event) => {
@@ -1802,6 +1942,8 @@
   const bindEvents = () => {
     byId('loginForm').addEventListener('submit', onLogin);
     byId('trackForm').addEventListener('submit', onTrack);
+    byId('activateForm').addEventListener('submit', onActivate);
+    byId('activatePassword').addEventListener('input', activateHint);
     byId('requestForm').addEventListener('submit', onRequest);
     byId('chatForm').addEventListener('submit', onChatSend);
     byId('profileForm').addEventListener('submit', onProfile);
@@ -1831,6 +1973,7 @@
       if (!target) return;
       const d = target.dataset;
       if (d.authTab) return setAuthTab(d.authTab);
+      if (d.activateLogin !== undefined) return leaveActivation();
       if (d.togglePassword !== undefined) {
         const input = byId(d.togglePassword);
         input.type = input.type === 'password' ? 'text' : 'password';
@@ -1936,6 +2079,10 @@
       if (session) state.session = session;
     });
 
+    if (ACTIVATION) {
+      await showActivation(ACTIVATION.token);
+      return;
+    }
     const tracking = trackingFromUrl();
     const wantsTrack = Boolean(tracking) || window.location.hash === '#track';
     const { data: sessionData } = await sb.auth.getSession();

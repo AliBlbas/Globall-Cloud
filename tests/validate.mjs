@@ -70,6 +70,8 @@ const required = [
   'supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql',
   'supabase/migrations/20261212164622_enable_dubai_sea_cargo_route.sql',
   'supabase/migrations/20261213160225_cargo_parcel_prealerts.sql',
+  'supabase/migrations/20261213235754_customer_activation_links.sql', 'supabase/functions/customer-activate/index.ts', 'supabase/functions/customer-activate/deno.json',
+  'gc-staff-customer-onboarding-20261213.js', 'gc-staff-customer-onboarding-20261213.css',
   'supabase/functions/cargo-loads/index.ts', 'supabase/migrations/20261211053633_cargo_loads_v1.sql',
   'supabase/functions/super-admin-control/index.ts', 'supabase/functions/super-admin-control/deno.json',
   'supabase/functions/customer-requests/index.ts', 'supabase/functions/customer-requests/deno.json',
@@ -271,6 +273,22 @@ const surfaceChecks = [
       && cargoLoadsModule.includes('function prealertsModal(') && cargoLoadsModule.includes('window.confirm(') && cargoLoadsStyles.includes('.gl-pre')
       && index.includes('id="prealertCard"') && index.includes('id="prealertForm"') && portal.includes("customerApi('prealert_add'") && portal.includes("customerApi('prealert_cancel'")
       && portal.includes('<strong class="mono">${ltrText(row.tracking_number)}</strong>') && !/innerHTML\s*=\s*[^;]*row\.description(?![^;]*esc)/.test(portal)
+  })()],
+  ['customer onboarding: Super Admin creates accounts and single-use links; customers set their own password; links are stored hashed and server-only', (() => {
+    const mig = read('supabase/migrations/20261213235754_customer_activation_links.sql'), act = read('supabase/functions/customer-activate/index.ts')
+    const mod = read('gc-staff-customer-onboarding-20261213.js'), css = read('gc-staff-customer-onboarding-20261213.css')
+    return /create table if not exists public\.customer_activation_links/i.test(mig) && /alter table public\.customer_activation_links enable row level security/i.test(mig)
+      && /revoke all on table public\.customer_activation_links from public, anon, authenticated/i.test(mig) && /token_hash ~ '\^\[0-9a-f\]\{64\}\$'/.test(mig)
+      && /create unique index[\s\S]*?customer_activation_links_open_uq[\s\S]*?where used_at is null and revoked_at is null/i.test(mig)
+      && /\[functions\.customer-activate\]\s*verify_jwt\s*=\s*false/.test(config)
+      && accountAdmin.includes("if (!isSuperAdmin) return json({ error: 'Only Super Admin can onboard customers' }, { status: 403 }, req)")
+      && accountAdmin.includes('token_hash: await sha256Hex(token)') && !/insert\(\{[^}]*\btoken\b\s*[,}]/.test(accountAdmin) && accountAdmin.includes("phone_end: phone.slice(-4)")
+      && act.includes("ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev'])") && act.includes("rateAllowed('ip:' + clientKey(req), MAX_PER_IP)") && act.includes("rateAllowed('link:' + hash, MAX_PER_LINK)")
+      && act.includes(".eq('token_hash', hash).is('used_at', null).is('revoked_at', null).gt('expires_at', now)") && act.includes('const MIN_PASSWORD = 12') && !/password\.trim\(\)\s*[,)]/.test(act.replace("password.trim().toUpperCase() === gcOf(customer)", ''))
+      && index.includes('id="activateForm"') && index.includes('autocomplete="new-password"') && portal.includes("history.replaceState(null, '', '/#activate')") && portal.includes("fnUrl('customer-activate')") && portal.includes("referrerPolicy: 'no-referrer'")
+      && staff.includes('/gc-staff-customer-onboarding-20261213.js?v=') && staff.includes('/gc-staff-customer-onboarding-20261213.css?v=')
+      && mod.includes("String(window.gcStaffIdentity?.role || '') === 'super_admin'") && !/localStorage|sessionStorage|indexedDB/.test(mod) && mod.includes("const XLSX_SRC = '/vendor/xlsx-0.20.3.full.min.js'")
+      && mod.includes("rel=\"noopener noreferrer\"") && css.includes('#gcoModal.gco-backdrop{z-index:10020!important}')
   })()],
   ['customers see their cartons, delivery proof and cargo account, never the driver', (() => {
     const self = read('supabase/functions/customer-self/index.ts')
