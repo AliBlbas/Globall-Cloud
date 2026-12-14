@@ -350,7 +350,7 @@
     const navButtons = items.map(([id,label,badge]) =>
       '<button class="nav-btn '+(state.tab===id?'active':'')+'" data-tab="'+id+'"'+(id===home?' data-home-wh="1"':'')+'><span class="nav-icon">'+navIcon(id)+'</span><span>'+label+'</span>'+(badge?'<em class="nav-badge '+(badge==='alertsBadge'?'hidden':'')+'" id="'+badge+'">0</em>':'')+'</button>'
     ).join('');
-    return '<div class="gc-shell"><aside class="gc-side"><div class="brand"><div class="brand-row"><div class="brand-logo has-mark"><img src="/brand-logo-192.png" alt="Globall Cloud" width="46" height="46" decoding="async"></div><div><b>Globall Cloud</b><small>STAFF OPERATING SYSTEM · V5</small></div></div></div><nav class="nav" aria-label="Staff modules">'+navButtons+'</nav><div class="side-foot"><strong id="sideName">'+esc(state.staff?.full_name || 'Staff')+'</strong><span id="sideRole" class="role-pill">'+esc(roleLabel(state.staff?.role))+' · '+esc(state.staff?.branch || 'all')+'</span><div style="margin-top:8px">Session: <span style="color:var(--mint)">SECURE</span><br>Actions: <span style="color:var(--cyan2)">AUDITED</span></div><button class="btn" id="logoutBtn" style="width:100%;margin-top:8px">چوونەدەرەوە</button></div></aside><main class="gc-main"><header class="topbar"><div class="top-title"><strong id="pageTitle">Dashboard</strong><span id="pageSub">کۆنترۆڵی یەکگرتووی عملیات و کڕیاران.</span></div><div class="top-actions"><span class="status" id="systemStatus">Supabase · Secure</span><a class="btn gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer" aria-label="کردنەوەی کونسۆڵی کڕیار"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M17 14a5 5 0 0 1 4 6"/></svg><span>کونسۆڵی کڕیار</span></a><button class="btn" id="refreshBtn">↻ نوێکردنەوە</button></div></header><section class="view" id="view"></section></main></div>';
+    return '<div class="gc-shell"><aside class="gc-side"><div class="brand"><div class="brand-row"><div class="brand-logo has-mark"><img src="/brand-logo-192.png" alt="Globall Cloud" width="46" height="46" decoding="async"></div><div><b>Globall Cloud</b><small>بەشی ستاف</small></div></div></div><nav class="nav" aria-label="بەشەکانی ستاف">'+navButtons+'</nav><div class="side-foot"><strong id="sideName">'+esc(state.staff?.full_name || 'Staff')+'</strong><span id="sideRole" class="role-pill">'+esc(roleLabel(state.staff?.role))+' · '+esc(state.staff?.branch || 'all')+'</span><button class="btn" id="logoutBtn" style="width:100%;margin-top:8px">چوونەدەرەوە</button></div></aside><main class="gc-main"><header class="topbar"><div class="staff-title-row"><div class="top-title"><strong id="pageTitle">داشبۆرد</strong><span id="pageSub"></span></div></div><div class="top-actions"><span class="status" id="systemStatus">پشکنینی سێرڤەر</span><a class="btn gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer" aria-label="کردنەوەی کونسۆڵی کڕیار"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M17 14a5 5 0 0 1 4 6"/></svg><span>کونسۆڵی کڕیار</span></a><button class="btn" id="refreshBtn">↻ نوێکردنەوە</button></div></header><section class="view" id="view"></section></main></div>';
   }
 
   async function refreshRuntimeHealth() {
@@ -360,14 +360,14 @@
       const response = await fetch('/api/ready?ui=staff', { cache: 'no-store', headers: { 'Accept': 'application/json' } });
       const body = await response.json().catch(() => ({}));
       if (response.ok && body.status === 'ready') {
-        el.textContent = 'Server · Ready';
+        el.textContent = 'سێرڤەر چالاکە';
         el.dataset.health = 'ready';
       } else {
-        el.textContent = body.status === 'degraded' ? 'Server · Degraded' : 'Server · Error';
+        el.textContent = body.status === 'degraded' ? 'خزمەتگوزاری سنووردارە' : 'هەڵەی سێرڤەر';
         el.dataset.health = body.status || 'error';
       }
     } catch {
-      el.textContent = 'Server · Offline';
+      el.textContent = 'سێرڤەر پچڕاوە';
       el.dataset.health = 'offline';
     }
   }
@@ -489,7 +489,35 @@
   function renderLogin(mfa=false, message='') {
     clearStaffLoginOverlays();
     document.title = `${mfa ? 'پشتڕاستکردنەوەی 2FA' : 'چوونەژوورەوە'} — Globall Cloud Staff`;
-    renderSurface(`<main class="login"><section class="login-card"><div class="login-title"><div class="brand-logo has-mark"><img src="/brand-logo-192.png" alt="Globall Cloud" width="46" height="46" decoding="async"></div><div><b>Globall Cloud</b><div class="eyebrow">SECURE STAFF ACCESS</div></div></div><h1>${mfa?'پشتڕاستکردنەوەی 2FA':'Staff Command Center'}</h1><p>${mfa?'کۆدی ٦ ژمارەیی Google Authenticator بنووسە.':'چوونەژوورەوە بۆ سیستەمی کارگێڕی و عملیات.'}</p>${mfa?'':'<div class="login-hint">ئیمەیلی نموونەی خانەکە تەنها بۆ ڕێنماییە؛ ئیمەیلی هەژماری چالاکی Staff ـی خۆت بنووسە.</div>'}<form id="loginForm" style="margin-top:16px" novalidate><div id="loginFields" class="${mfa?'hidden':''}"><div class="form-field"><label for="loginEmail">ئیمەیل</label><input class="field" id="loginEmail" name="email" type="email" inputmode="email" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" autocomplete="username" required placeholder="email@example.com"></div><div class="form-field" style="margin-top:9px"><label for="loginPassword">وشەی نهێنی</label><input class="field" id="loginPassword" name="password" type="password" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" autocomplete="current-password" required placeholder="••••••••"></div></div>${mfa?'<div class="form-field"><label for="mfaCode">کۆدی 2FA</label><input class="field" id="mfaCode" name="mfa_code" type="text" inputmode="numeric" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="text-align:center;letter-spacing:6px;font:900 20px var(--mono)"></div>':' '}<div class="login-msg" id="loginMsg">${esc(message)}</div><button class="btn primary" id="loginBtn" type="submit">${mfa?'پشتڕاستکردنەوەی 2FA':'چوونەژوورەوە'}</button></form><div style="margin-top:12px;color:#6f8da8;font-size:9px">GLOBALL CLOUD · AUTH + RLS + EDGE FUNCTIONS</div></section></main>`);
+    renderSurface(`<main class="login">
+      <section class="login-card" aria-labelledby="staffLoginTitle">
+        <div class="login-title">
+          <img src="/brand-logo-192.png" alt="" width="48" height="48" decoding="async">
+          <b dir="ltr">Globall Cloud</b>
+        </div>
+        <h1 id="staffLoginTitle">${mfa?'پشتڕاستکردنەوە بە دوو هەنگاو':'چوونەژوورەوەی ستاف'}</h1>
+        <p class="login-hint" id="staffLoginHint">${mfa?'کۆدی ٦ ژمارەیی Google Authenticator بنووسە.':'ئیمەیلی نموونەی خانەکە تەنها بۆ ڕێنماییە. ئیمەیلی هەژماری چالاکی Staff بنووسە.'}</p>
+        <form id="loginForm" novalidate>
+          <div id="loginFields" class="${mfa?'hidden':''}">
+            <div class="form-field">
+              <label for="loginEmail">ئیمەیڵ</label>
+              <input class="field" id="loginEmail" name="email" type="email" inputmode="email" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" autocomplete="username" required placeholder="email@example.com" aria-describedby="staffLoginHint">
+            </div>
+            <div class="form-field">
+              <label for="loginPassword">وشەی نهێنی</label>
+              <input class="field" id="loginPassword" name="password" type="password" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" autocomplete="current-password" required>
+            </div>
+          </div>
+          ${mfa?`<div class="form-field">
+            <label for="mfaCode">کۆدی پشتڕاستکردنەوە</label>
+            <input class="field" id="mfaCode" name="mfa_code" type="text" inputmode="numeric" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-describedby="staffLoginHint">
+          </div>`:''}
+          <div class="login-msg" id="loginMsg" role="status">${esc(message)}</div>
+          <button class="btn primary" id="loginBtn" type="submit">${mfa?'پشتڕاستکردنەوە':'چوونەژوورەوە'}</button>
+        </form>
+        <a class="login-customer" href="/">گەڕانەوە بۆ پۆرتاڵی کڕیار</a>
+      </section>
+    </main>`);
     const form = document.getElementById('loginForm');
     if (!form) return;
 
@@ -538,7 +566,7 @@
         const email = String(emailInput?.value || '').trim().toLowerCase();
         const password = String(passwordInput?.value || '');
         if (!email) { msg.textContent = 'تکایە ئیمەیلی هەژماری ستافەکەت بنووسە.'; emailInput?.focus(); return; }
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = 'فۆرماتی ئیمەیل دروست نییە.'; emailInput?.focus(); return; }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { msg.textContent = 'ئیمەیڵەکە دروست نییە.'; emailInput?.focus(); return; }
         if (!password) { msg.textContent = 'تکایە وشەی نهێنی بنووسە.'; passwordInput?.focus(); return; }
         state.loginAttempted = true;
         btn.disabled = true;
@@ -667,8 +695,13 @@
     }
     const loadId = ++activeTabLoadId;
     state.tab = tab;
-    document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
-    const titles = {overview:['داشبۆرد','وێنەی گشتی لە دۆخی عملیات و پارە'],shipments:['بارەکان','هەموو بارەکان: وشکانی · ئاسمانی · دەریایی — چین · دوبەی · ئەمریکا ← هەولێر'],loads:['کارگۆ','باری وشکانی · ئاسمانی · دەریایی — دوبەی · چین · ئەمریکا ← هەولێر'],manifest:['مانیفێست','بارە نێردراوەکان — چین · دوبەی · ئەمریکا'],'loads-china':['کارگۆی چین','باری ئاسمانی و دەریایی — چین ← هەولێر'],'loads-dubai':['کارگۆی دوبەی','باری وشکانی، ئاسمانی و دەریایی — دوبەی ← هەولێر'],'loads-usa':['کارگۆی ئەمریکا','باری ئاسمانی — ئەمریکا ← هەولێر'],'loads-erbil':['کارگۆی هەولێر','بارە نێردراو و گەیشتووەکان · سکان · گەیاندن · حساب'],'wh-china':['کۆگای چین','ئەو کاڵایانەی لە کۆگای چینن و هێشتا نەنێردراون'],'wh-dubai':['کۆگای دوبەی','ئەو کاڵایانەی لە کۆگای دوبەین و هێشتا نەنێردراون'],'wh-usa':['کۆگای ئەمریکا','ئەو کاڵایانەی لە کۆگای ئەمریکان و هێشتا نەنێردراون'],'wh-erbil':['کۆگای هەولێر','ئەو کاڵایانەی لە هەولێرن و چاوەڕێی گەیاندنن'],alerts:['Alerts','ئاگادارییەکانی عملیات و کار'],customers:['کڕیاران','GC code · account · balance · shipment history'],pricing:['نرخەکان','Rate catalog · FX · calculator'],warehouses:['کۆگاكان','چین · دوبەی · هەولێر · ئەمریکا'],finance:['دارایی','داهات · خەرجی · قەرز · قازانج'],analytics:['Traffic · Analytics','Website traffic · route performance · finance signals'], 'excel-review':['Excel · پشکنین','بارکردن · row review · approval · audit trail'], 'staff-chat':['چاتی ستاف','گفتوگۆی ناوخۆیی کارمەندان'], 'customer-chat':['چاتی کڕیار','وەڵامدانەوەی کڕیاران لە GC'],requests:['ئاگاداری / داواکاری','پرسیاری نرخ · account · support'],activity:['Audit Log','کێ چی کرد و کەی'],settings:['ڕێکخستنەکان','پڕۆفایل · زمان · وشەی نهێنی']};
+    document.querySelectorAll('[data-tab]').forEach(x => {
+      const active = x.dataset.tab === tab;
+      x.classList.toggle('active', active);
+      if (active) x.setAttribute('aria-current', 'page');
+      else x.removeAttribute('aria-current');
+    });
+    const titles = {overview:['داشبۆرد','پوختەی بار و کارەکان'],shipments:['بارەکان','هەموو بارەکان: وشکانی · ئاسمانی · دەریایی — چین · دوبەی · ئەمریکا ← هەولێر'],loads:['کارگۆ','باری وشکانی · ئاسمانی · دەریایی — دوبەی · چین · ئەمریکا ← هەولێر'],manifest:['مانیفێست','بارە نێردراوەکان — چین · دوبەی · ئەمریکا'],'loads-china':['کارگۆی چین','باری ئاسمانی و دەریایی — چین ← هەولێر'],'loads-dubai':['کارگۆی دوبەی','باری وشکانی، ئاسمانی و دەریایی — دوبەی ← هەولێر'],'loads-usa':['کارگۆی ئەمریکا','باری ئاسمانی — ئەمریکا ← هەولێر'],'loads-erbil':['کارگۆی هەولێر','بارە نێردراو و گەیشتووەکان · سکان · گەیاندن · حساب'],'wh-china':['کۆگای چین','ئەو کاڵایانەی لە کۆگای چینن و هێشتا نەنێردراون'],'wh-dubai':['کۆگای دوبەی','ئەو کاڵایانەی لە کۆگای دوبەین و هێشتا نەنێردراون'],'wh-usa':['کۆگای ئەمریکا','ئەو کاڵایانەی لە کۆگای ئەمریکان و هێشتا نەنێردراون'],'wh-erbil':['کۆگای هەولێر','ئەو کاڵایانەی لە هەولێرن و چاوەڕێی گەیاندنن'],alerts:['ئاگادارییەکان','کاڵا وەرگیراوەکانی کۆگای دوبەی'],customers:['کڕیاران','کۆدی GC، هەژمار، باڵانس و مێژووی بارەکان'],pricing:['نرخەکان','نرخەکان، ئاڵوگۆڕی دراو و ژمێرەر'],warehouses:['کۆگاكان','چین · دوبەی · هەولێر · ئەمریکا'],finance:['دارایی','داهات · خەرجی · قەرز · قازانج'],analytics:['Traffic · Analytics','سەردانەکانی سایت، ڕێگا و دارایی'], 'excel-review':['Excel · پشکنین','بارکردن، پشکنین و پەسەندکردن'], 'staff-chat':['چاتی ستاف','گفتوگۆی ناوخۆیی کارمەندان'], 'customer-chat':['چاتی کڕیار','وەڵامدانەوەی کڕیاران لە GC'],requests:['ئاگاداری / داواکاری','نرخ، هەژمار و پشتیوانی'],activity:['تۆماری کردارەکان','کێ چی کرد و کەی'],settings:['ڕێکخستنەکان','پڕۆفایل · زمان · وشەی نهێنی']};
     document.title = `${titles[tab]?.[0] || tab} — Globall Cloud Staff`;
     document.getElementById('pageTitle').textContent = titles[tab]?.[0] || tab;
     document.getElementById('pageSub').textContent = titles[tab]?.[1] || '';
@@ -817,28 +850,39 @@
     const linkedCustomerAccounts = customerRecords.filter(x => Boolean(x.auth_user_id)).length;
     const activeCustomerAccounts = customerRecords.filter(x => x.is_active !== false).length;
     const activeUnlinkedCustomerAccounts = customerRecords.filter(x => x.is_active !== false && !x.auth_user_id).length;
-    const customerBridgePanel = `<section class="card gc-customer-bridge-panel" aria-label="Customer Portal integration status">
+    const customerBridgePanel = `<section class="card gc-customer-bridge-panel" aria-label="CUSTOMER WORKSPACE · SHARED DATA">
       <div class="gc-customer-bridge-head">
-        <div class="gc-customer-bridge-heading"><span class="gc-customer-bridge-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M17 14a5 5 0 0 1 4 6"/></svg></span><div><div class="eyebrow">CUSTOMER WORKSPACE · SHARED DATA</div><h3>پەیوەندی کونسۆڵی کڕیار</h3><p>داتای کڕیار و بارەکان لە backend ـی هاوبەشەوە بەڕێوەدەبرێن؛ هەر کڕیار تەنها داتای خۆی دەبینێت.</p></div></div>
-        <span class="pill ${!customerFeedReady?'red':activeUnlinkedCustomerAccounts===0?'mint':'red'}">${!customerFeedReady?'CUSTOMER FEED ISSUE':activeUnlinkedCustomerAccounts===0?'CUSTOMER LINKS HEALTHY':'ACCOUNT LINKING REQUIRED'}</span>
+        <div class="gc-customer-bridge-heading"><span class="gc-customer-bridge-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M17 14a5 5 0 0 1 4 6"/></svg></span><div><h3>هەژماری کڕیاران</h3><p>هەر کڕیار تەنها بار و زانیارییەکانی خۆی دەبینێت.</p></div></div>
+        <span class="pill ${!customerFeedReady?'red':activeUnlinkedCustomerAccounts===0?'mint':'red'}">${!customerFeedReady?'داتا بەردەست نییە':activeUnlinkedCustomerAccounts===0?'هەمووی بەستراوە':'پێویستە هەژمار ببەسترێتەوە'}</span>
       </div>
       <div class="gc-customer-bridge-metrics">
         <div><span>هەموو کڕیار</span><strong>${number(customerRecords.length)}</strong></div>
         <div><span>هەژماری بەستراو</span><strong>${number(linkedCustomerAccounts)}</strong></div>
         <div><span>کڕیاری چالاکی بێ هەژمار</span><strong>${number(activeUnlinkedCustomerAccounts)}</strong></div>
       </div>
-      <div class="gc-customer-bridge-actions"><button class="btn" data-jump="customers" data-customer-status-filter="unlinked">بینینی هەژمارە بێ بەستنەوە (${number(activeUnlinkedCustomerAccounts)})</button><a class="btn primary gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8M12 16v4"/><circle cx="12" cy="10" r="2.5"/></svg>کردنەوەی Portal ـی کڕیار ↗</a></div>
+      <div class="gc-customer-bridge-actions"><button class="btn" data-jump="customers" data-customer-status-filter="unlinked">هەژمارە نەبەستراوەکان (${number(activeUnlinkedCustomerAccounts)})</button><a class="btn primary gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8M12 16v4"/><circle cx="12" cy="10" r="2.5"/></svg>پۆرتاڵی کڕیار ↗</a></div>
       ${customerFeedReady?'<small class="gc-customer-bridge-foot">چالاک: '+number(activeCustomerAccounts)+' · هەژماری بەستراو: '+number(linkedCustomerAccounts)+' · بێ بەستنەوە: '+number(activeUnlinkedCustomerAccounts)+'</small>':'<small class="gc-customer-bridge-foot is-error">داتای کڕیار لە overview بارنەبوو؛ بەشی کڕیاران بکەرەوە و دۆخی API بپشکنە.</small>'}
     </section>`;
     const notificationOutboxPanel = canProcessInAppOutbox ? `<section class="card gc-notification-outbox-panel" aria-label="Notification delivery control">
       <div class="gc-notification-outbox-head">
-        <div><div class="eyebrow">CUSTOMER NOTIFICATIONS · DELIVERY QUEUE</div><h3>ڕیزی ئاگادارکردنەوەی ناوخۆیی</h3><p>تەنها ئاگادارکردنەوەکانی ناو Portal لێرە بەڕێوە دەبرێن؛ ڕیزی WhatsApp و Email بە ڕەزامەندی و ڕێکخستنەکانی کڕیار پارێزراوە.</p></div>
-        <span class="pill ${outboxLoadFailed?'red':pendingInAppJobs?'warn':'mint'}">${outboxLoadFailed?'QUEUE API ISSUE':pendingInAppJobs?'PENDING IN-APP':'QUEUE HEALTHY'}</span>
+        <div><h3>ڕیزی ئاگادارکردنەوەی ناوخۆیی</h3><p>لێرە تەنها ئاگادارکردنەوەکانی ناو پۆرتاڵ بەڕێوە دەبەیت. واتساپ و ئیمەیڵ بە ڕەزامەندی و ڕێکخستنەکانی کڕیار دەنێردرێن.</p></div>
+        <span class="pill ${outboxLoadFailed?'red':pendingInAppJobs?'warn':'mint'}">${outboxLoadFailed?'داتا بەردەست نییە':pendingInAppJobs?'چاوەڕوان':'ڕیزەکە بەتاڵە'}</span>
       </div>
       <div class="gc-notification-outbox-metrics"><div><span>چاوەڕوانی ناردن</span><strong>${outboxLoadFailed?'—':number(pendingInAppJobs)}</strong></div><div><span>کۆنتر لە ٢٤ کاتژمێر</span><strong>${outboxLoadFailed?'—':number(staleInAppJobs)}</strong></div></div>
       <div class="gc-notification-outbox-actions"><small>${outboxLoadFailed?'ناتوانرێت ڕیزی ئاگادارکردنەوە بخوێندرێتەوە؛ دۆخی API و دەسەڵات بپشکنە.':'کارەکان تەنها بە کلیکی ئەدمین دەستیان پێ دەکرێت؛ هیچ ناردنێکی خۆکار لەم پانێڵەوە ناکرێت.'}</small><button type="button" class="btn primary" data-process-in-app-outbox ${outboxLoadFailed || pendingInAppJobs===0?'disabled':''}>بەڕێوەبردنی ئاگادارکردنەوەکان</button></div>
     </section>` : '';
-    document.getElementById('view').innerHTML = `<div class="tower-hero"><div><div class="eyebrow">GLOBAL CLOUD · OPERATIONS CONTROL TOWER</div><h1>کۆنترۆڵی ناوەندیی عملیات</h1><p>لە وەرگرتنی کۆگا تا گەیاندن؛ هەموو کێشە و هەنگاوێک لە یەک cockpit ـدا.</p><div class="tower-hero-meta"><span class="tower-live"><i></i> ژێر چاودێری ڕاستەوخۆ</span><span><bdi dir="ltr">${number(active.length)}</bdi> بار لە ژێر چاودێری</span><span class="tower-meta-date" dir="ltr"><bdi dir="ltr">${esc(date(new Date()))}</bdi></span></div></div><div class="tower-hero-actions"><button class="btn primary" data-jump="shipments">بینینی بارەکان</button><button class="btn" data-jump="warehouses">کۆگا / Scan</button><button class="btn" data-jump="requests">Inbox <b>${number(state.data.quoteRequests.length)}</b></button></div></div>${serviceHealthPanel}<div class="grid-kpi tower-kpis"><div class="kpi tower-kpi-accent"><span>کۆی بارەکان</span><strong>${number(shipments.length)}</strong><small><bdi dir="ltr">${number(active.length)}</bdi> چالاک · <bdi dir="ltr">${number(delivered.length)}</bdi> گەیەنراو</small></div><div class="kpi"><span>تەندروستیی عملیات</span><strong class="${failedFeeds.length?'tower-number-alert':''}">${health}%</strong><small>${exceptionCount?`${number(exceptionCount)} کێشە پێویستی بە کارە`:'هیچ کێشەیەکی فۆری نییە'}</small></div>${financeAccess ? `<div class="kpi"><span>داهات / قازانج</span><strong>${money(income-expense)}</strong><small><bdi dir="ltr">${money(income)}</bdi> داهات · <bdi dir="ltr">${money(expense)}</bdi> خەرجی</small></div><div class="kpi"><span>پارەی ماوە</span><strong>${money(Math.max(0,due-paid))}</strong><small><bdi dir="ltr">${number(paymentRisk.length)}</bdi> بار پارەی ماوەی هەیە</small></div>` : `<div class="kpi"><span>دارایی</span><strong>—</strong><small>زانیاریی دارایی بەپێی ڕۆڵ پارێزراوە</small></div>`}<div class="kpi"><span>کێشەکان</span><strong class="${exceptionCount?'tower-number-alert':''}">${number(exceptionCount)}</strong><small><bdi dir="ltr">${number(overdue.length)}</bdi> دواخراو · <bdi dir="ltr">${number(stale.length)}</bdi> بێ نوێکردنەوە</small></div><div class="kpi"><span>ڕیزی کار</span><strong>${number(tasksOpen+state.data.quoteRequests.length)}</strong><small><bdi dir="ltr">${number(tasksOpen)}</bdi> کار · <bdi dir="ltr">${number(state.data.quoteRequests.length)}</bdi> داواکاری</small></div></div>${customerBridgePanel}${notificationOutboxPanel}<div class="tower-grid"><section class="card tower-flow-card"><div class="card-head"><div><div class="eyebrow">SHIPMENT LIFECYCLE</div><h3>لە کوێیە هەر بارێک؟</h3></div><button class="btn" data-jump="shipments">وەردەکارێک</button></div><div class="tower-flow">${flow.map((x,i)=>`<button class="tower-flow-step ${x.count?'has-data':''}" data-flow-status="${x.key}" data-jump="shipments"><span class="tower-flow-icon">${i+1}</span><b>${number(x.count)}</b><small>${x.label}</small>${i<flow.length-1?'<i class="tower-flow-connector"></i>':''}</button>`).join('')}</div><div class="tower-mode-strip">${modes.map(x=>`<div><span class="mode-dot ${x.mode}"></span><b>${modeLabel(x.mode)}</b><strong>${number(x.count)}</strong></div>`).join('')}</div></section><section class="card tower-exception-card"><div class="card-head"><div><div class="eyebrow">EXCEPTION RADAR</div><h3>ئەو شتانەی پێویستیان بە کارە</h3></div><span class="pill ${exceptionCount?'red':'mint'}">${exceptionCount?'ACTION NEEDED':'ALL CLEAR'}</span></div><div class="tower-exceptions">${exceptionRows.length?exceptionRows.map(x=>`<button class="tower-exception ${x.tone}" data-jump="${x.action}"><span class="tower-exception-mark"></span><span><b>${esc(x.label)}</b><small>${esc(x.detail)}</small></span><span class="tower-arrow">←</span></button>`).join(''):'<div class="tower-clear"><b>✓</b><span>هەموو شتێک لە دۆخی جێگیرە.<small>هیچ exception ـێکی پێویستی بە دەستێوەردان نییە.</small></span></div>'}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">ROUTE INTELLIGENCE</div><h3>ڕێڕەوە چالاکەکان</h3></div><button class="btn" data-jump="pricing">نرخەکان</button></div><div class="tower-route-list">${topRoutes.length?topRoutes.map((x,i)=>`<div class="tower-route"><span class="tower-route-rank">0${i+1}</span><div><b><bdi dir="auto">${esc(x.route)}</bdi></b><small><bdi dir="ltr">${number(x.count)} shipment</bdi>${financeAccess ? ` · <bdi dir="ltr">${money(x.outstanding)}</bdi> ماوە` : ''}</small><i><em style="width:${Math.max(8,Math.min(100,(financeAccess ? x.revenue/(topRoutes[0].revenue||1) : x.count/(topRoutes[0].count||1))*100))}%"></em></i></div>${financeAccess ? `<strong><bdi dir="ltr">${money(x.revenue)}</bdi></strong>` : ''}</div>`).join(''):'<div class="empty">هێشتا route data نییە.</div>'}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">COMMAND STREAM</div><h3>دواین ڕووداوەکان</h3></div><button class="btn" data-jump="activity">Audit log</button></div><div class="tower-stream">${state.data.logs.slice(0,6).map(l=>`<div class="tower-stream-row"><span class="tower-stream-dot"></span><div><b><bdi dir="auto">${esc(l.action||'Activity')}</bdi></b><small><bdi dir="auto">${esc(l.staff_name||'Staff')}</bdi> · <bdi dir="ltr">${esc(shortDate(l.created_at))}</bdi></small></div><span class="mono" dir="ltr"><bdi dir="ltr">${esc(l.target_id||'—')}</bdi></span></div>`).join('')||'<div class="empty">هێشتا activity نییە.</div>'}</div></section></div>`;
+    document.getElementById('view').innerHTML = `<section class="staff-summary">
+      <div>
+        <h1>بارە چالاکەکان <bdi dir="ltr">${number(active.length)}</bdi></h1>
+        <time dir="ltr">${esc(date(new Date()))}</time>
+      </div>
+      <div class="staff-shortcuts">
+        <button class="btn primary" data-jump="shipments">بارەکان</button>
+        <button class="btn" data-jump="warehouses">کۆگا</button>
+        <button class="btn" data-jump="requests">داواکاری <b>${number(state.data.quoteRequests.length)}</b></button>
+      </div>
+    </section>
+    ${serviceHealthPanel}<div class="grid-kpi tower-kpis"><div class="kpi tower-kpi-accent"><span>کۆی بارەکان</span><strong>${number(shipments.length)}</strong><small><bdi dir="ltr">${number(active.length)}</bdi> چالاک · <bdi dir="ltr">${number(delivered.length)}</bdi> گەیەنراو</small></div><div class="kpi"><span>دۆخی کار</span><strong class="${failedFeeds.length?'tower-number-alert':''}">${health}%</strong><small>${exceptionCount?`${number(exceptionCount)} کێشە پێویستی بە چارەسەرە`:'هیچ کێشەیەکی فۆری نییە'}</small></div>${financeAccess ? `<div class="kpi"><span>داهاتی پوخت</span><strong>${money(income-expense)}</strong><small><bdi dir="ltr">${money(income)}</bdi> داهات · <bdi dir="ltr">${money(expense)}</bdi> خەرجی</small></div><div class="kpi"><span>پارەی ماوە</span><strong>${money(Math.max(0,due-paid))}</strong><small><bdi dir="ltr">${number(paymentRisk.length)}</bdi> بار پارەی ماوەی هەیە</small></div>` : `<div class="kpi"><span>دارایی</span><strong>—</strong><small>زانیاریی دارایی بەپێی ڕۆڵ پارێزراوە</small></div>`}<div class="kpi"><span>کێشەکان</span><strong class="${exceptionCount?'tower-number-alert':''}">${number(exceptionCount)}</strong><small><bdi dir="ltr">${number(overdue.length)}</bdi> دواخراو · <bdi dir="ltr">${number(stale.length)}</bdi> بێ نوێکردنەوە</small></div><div class="kpi"><span>ڕیزی کار</span><strong>${number(tasksOpen+state.data.quoteRequests.length)}</strong><small><bdi dir="ltr">${number(tasksOpen)}</bdi> کار · <bdi dir="ltr">${number(state.data.quoteRequests.length)}</bdi> داواکاری</small></div></div>${customerBridgePanel}${notificationOutboxPanel}<div class="tower-grid"><section class="card tower-flow-card"><div class="card-head"><div><div class="eyebrow">SHIPMENT LIFECYCLE</div><h3>لە کوێیە هەر بارێک؟</h3></div><button class="btn" data-jump="shipments">وردەکاری</button></div><div class="tower-flow">${flow.map((x,i)=>`<button class="tower-flow-step ${x.count?'has-data':''}" data-flow-status="${x.key}" data-jump="shipments"><span class="tower-flow-icon">${i+1}</span><b>${number(x.count)}</b><small>${x.label}</small>${i<flow.length-1?'<i class="tower-flow-connector"></i>':''}</button>`).join('')}</div><div class="tower-mode-strip">${modes.map(x=>`<div><span class="mode-dot ${x.mode}"></span><b>${modeLabel(x.mode)}</b><strong>${number(x.count)}</strong></div>`).join('')}</div></section><section class="card tower-exception-card"><div class="card-head"><div><div class="eyebrow">EXCEPTION RADAR</div><h3>ئەو شتانەی پێویستیان بە کارە</h3></div><span class="pill ${exceptionCount?'red':'mint'}">${exceptionCount?'ACTION NEEDED':'ALL CLEAR'}</span></div><div class="tower-exceptions">${exceptionRows.length?exceptionRows.map(x=>`<button class="tower-exception ${x.tone}" data-jump="${x.action}"><span class="tower-exception-mark"></span><span><b>${esc(x.label)}</b><small>${esc(x.detail)}</small></span><span class="tower-arrow">←</span></button>`).join(''):'<div class="tower-clear"><b>✓</b><span>هەموو شتێک لە دۆخی جێگیرە.<small>هیچ exception ـێکی پێویستی بە دەستێوەردان نییە.</small></span></div>'}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">ROUTE INTELLIGENCE</div><h3>ڕێڕەوە چالاکەکان</h3></div><button class="btn" data-jump="pricing">نرخەکان</button></div><div class="tower-route-list">${topRoutes.length?topRoutes.map((x,i)=>`<div class="tower-route"><span class="tower-route-rank">0${i+1}</span><div><b><bdi dir="auto">${esc(x.route)}</bdi></b><small><bdi dir="ltr">${number(x.count)} shipment</bdi>${financeAccess ? ` · <bdi dir="ltr">${money(x.outstanding)}</bdi> ماوە` : ''}</small><i><em style="width:${Math.max(8,Math.min(100,(financeAccess ? x.revenue/(topRoutes[0].revenue||1) : x.count/(topRoutes[0].count||1))*100))}%"></em></i></div>${financeAccess ? `<strong><bdi dir="ltr">${money(x.revenue)}</bdi></strong>` : ''}</div>`).join(''):'<div class="empty">هێشتا route data نییە.</div>'}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">COMMAND STREAM</div><h3>دواین ڕووداوەکان</h3></div><button class="btn" data-jump="activity">Audit log</button></div><div class="tower-stream">${state.data.logs.slice(0,6).map(l=>`<div class="tower-stream-row"><span class="tower-stream-dot"></span><div><b><bdi dir="auto">${esc(l.action||'Activity')}</bdi></b><small><bdi dir="auto">${esc(l.staff_name||'Staff')}</bdi> · <bdi dir="ltr">${esc(shortDate(l.created_at))}</bdi></small></div><span class="mono" dir="ltr"><bdi dir="ltr">${esc(l.target_id||'—')}</bdi></span></div>`).join('')||'<div class="empty">هێشتا activity نییە.</div>'}</div></section></div>`;
     document.querySelectorAll('[data-jump]').forEach(x=>x.addEventListener('click',async()=>{await loadTab(x.dataset.jump);const filter=x.dataset.customerStatusFilter;if(filter&&x.dataset.jump==='customers'){const status=document.getElementById('customerStatusFilter');if(status){status.value=filter;status.dispatchEvent(new Event('change',{bubbles:true}));}}}));
     const processInAppButton = document.querySelector('[data-process-in-app-outbox]');
     const openOutboxReview = () => {
@@ -1431,10 +1475,8 @@
       '<section class="gc-live-wh-workspace gc-staff-dubai-alert-center">' +
         '<header class="gc-live-wh-hero">' +
           '<div class="gc-live-wh-hero-main">' +
-            '<span class="gc-live-wh-eyebrow">DUBAI → ERBIL · CUSTOMER NOTIFICATION CENTER</span>' +
-            '<h1>ئاگادارکردنەوەی کڕیاران · کۆگای دوبەی</h1>' +
-            '<p>تەنها کاڵا وەرگیراوەکانی دوبەی لێرە دەردەکەون. کۆدی GC، وێنە، شوێن، بەرواری وەرگرتن و دۆخی ئاگادارکردنەوەی هەژماری کڕیار لە یەک شوێن پشکنین بکە.</p>' +
-            '<div class="gc-live-wh-flow"><span>١ · GC Code</span><i>→</i><span>٢ · وێنە و شوێن</span><i>→</i><span>٣ · دۆخی Portal</span></div>' +
+            '<h1>ئاگادارکردنەوەی کڕیاران</h1>' +
+            '<p>دۆخی ئاگادارکردنەوەی کڕیار بۆ هەر کاڵایەکی وەرگیراو لە دوبەی بپشکنە.</p>' +
           '</div>' +
           '<div class="gc-live-wh-hero-actions">' +
             '<button class="btn primary" id="gcDubaiAlertOpenWarehouse" type="button">＋ تۆمارکردنی کاڵای نوێ</button>' +
@@ -1442,9 +1484,9 @@
           '</div>' +
         '</header>' +
         '<div class="gc-live-wh-metrics">' +
-          metric('کۆی تۆمارەکانی دوبەی', alerts.length, 'تۆمارە گەڕاوەکان', '') +
-          metric('لە هەژماری کڕیار تۆمارکراوە', registeredCount, 'GC و هەژمار هاوتان', 'teal') +
-          metric('هەژمار پەیوەست نییە', unlinkedCount, 'پێویست بە پشتڕاستکردنەوە', unlinkedCount ? 'red' : '') +
+          metric('کۆی تۆمارەکان', alerts.length, 'کۆگای دوبەی', '') +
+          metric('تۆمارکراو', registeredCount, 'لە هەژماری کڕیار', 'teal') +
+          metric('هەژماری نەبەستراو', unlinkedCount, 'خاوەنەکەی بپشکنە', unlinkedCount ? 'red' : '') +
           metric('پێویست بە پشکنین', attentionCount, 'ئاگادارکردنەوە و ڕێکخستن', attentionCount ? 'amber' : 'green') +
         '</div>' +
         '<div class="gc-live-wh-toolbar">' +
@@ -1458,7 +1500,7 @@
         '</div>' +
         '<div class="gc-live-wh-count" id="gcDubaiAlertCount" aria-live="polite"></div>' +
         '<div class="gc-live-wh-list" id="gcDubaiAlertList" aria-live="polite"></div>' +
-        '<p class="muted" style="margin-top:12px;line-height:1.8">تێبینی: ئەم بەشە دۆخی تۆمارکردنی ئاگادارکردنەوە پیشان دەدات؛ پشتڕاستکردنەوەی گەیشتنی پەیامی دەرەکی/WhatsApp بە جیا پێویستی بە provider delivery status هەیە.</p>' +
+        '<p class="muted" style="margin-top:12px;line-height:1.8">بۆ دڵنیابوون لە گەیشتنی پەیامی واتساپ، دۆخی گەیاندن لە خزمەتگوزاریی ناردن بپشکنە.</p>' +
       '</section>';
 
     const list = document.getElementById('gcDubaiAlertList');
@@ -1485,9 +1527,9 @@
       if (!rows.length) {
         const message = alerts.length
           ? 'هیچ تۆمارێک لەگەڵ ئەم گەڕان و فلتەرەدا نەدۆزرایەوە.'
-          : 'هێشتا هیچ کاڵایەکی دوبەی لەم داتابەیسەدا تۆمار نەکراوە.';
+          : 'هێشتا هیچ کاڵایەک لە دوبەی تۆمار نەکراوە.';
         list.innerHTML =
-          '<div class="gc-live-wh-empty"><span>DUBAI WAREHOUSE ALERTS</span>' +
+          '<div class="gc-live-wh-empty">' +
             '<h3>' + esc(message) + '</h3>' +
             '<p>کاتێک ستاف کاڵا بە GC code، شوێنی کۆگا، بەروار و وێنە تۆمار بکات، دۆخی ئاگادارکردنەوەی کڕیار لێرە دەردەکەوێت.</p>' +
             '<button class="btn primary" type="button" data-dubai-alert-open-warehouse>کردنەوەی بەشی کۆگا</button>' +
@@ -1517,7 +1559,7 @@
             : '<span class="gc-live-wh-badge red">هەژماری GC پەیوەست نییە</span>';
           return '<article class="gc-live-wh-card ' + (status.key === 'registered' ? '' : 'needs-attention') + '">' +
             '<div class="gc-live-wh-card-head">' +
-              '<div class="gc-live-wh-id"><span>DUBAI RECEIPT · CUSTOMER</span><strong>' + esc(code) + '</strong>' +
+              '<div class="gc-live-wh-id"><strong dir="ltr">' + esc(code) + '</strong>' +
                 '<small>' + esc(item.customer_name || 'ناوی کڕیار لەم تۆمارەدا نییە') + '</small></div>' +
               '<div class="gc-live-wh-status"><span class="gc-live-wh-badge ' + status.tone + '">' + esc(status.label) + '</span>' +
                 '<span class="gc-live-wh-badge">دوبەی</span></div>' +
@@ -1840,10 +1882,8 @@ async function renderCustomers() {
       '<section class="gc-live-wh-workspace">' +
         '<header class="gc-live-wh-hero">' +
           '<div class="gc-live-wh-hero-main">' +
-            '<span class="gc-live-wh-eyebrow">CHINA · DUBAI · USA → ERBIL · WAREHOUSE CONTROL</span>' +
-            '<h1>بەڕێوەبردنی چوار کۆگا</h1>' +
-            '<p>چین، دوبەی و ئەمریکا کۆگاکانی سەرچاوەن؛ هەولێر کۆگای ناوەندییە بۆ وەرگرتنی بار، پشکنینی کاڵا و ئامادەکردنی گەیاندن. هەر تۆمارێک بە GC، شوێن، بەروار و وێنەی بەڵگە پارێزراوە.</p>' +
-            '<div class="gc-live-wh-flow"><span>١ · GC Code</span><i>→</i><span>٢ · وێنە و شوێن</span><i>→</i><span>٣ · Portal و ئاگاداری</span></div>' +
+            '<h1>تۆمارەکانی کۆگا</h1>' +
+            '<p>کۆدی GC، شوێن، بەروار و وێنەی هەر کاڵایەکی وەرگیراو تۆمار بکە.</p>' +
           '</div>' +
           '<div class="gc-live-wh-hero-actions"><button class="btn primary" id="newReceipt" type="button">＋ تۆمارکردنی وەرگرتنی نوێ</button><button class="btn" id="scanReceipt" type="button">⌁ سکانکردنی GC</button></div>' +
         '</header>' +
@@ -1870,7 +1910,7 @@ async function renderCustomers() {
           '</div>' +
         '</section>' +
         '<div class="gc-live-wh-metrics">' +
-          metric('کۆی receipt', number(receipts.length), 'هەموو تۆمارەکان', '') +
+          metric('کۆی پسوولەکان', number(receipts.length), 'هەموو تۆمارەکان', '') +
           metric('وەرگرتنی ئەمڕۆ', number(todayCount), 'بە کاتی تۆمارکراو', 'teal') +
           metric('وێنەی بەڵگە', number(photoCount), 'لە کۆگای تایبەت', '') +
           metric('ئاگاداری نێردراو', number(notifiedCount), 'تۆمارەکانی دوبەی', 'green') +

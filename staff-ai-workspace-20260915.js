@@ -7,8 +7,9 @@
     const button = document.createElement('button');
     button.id = 'gcStaffAiButton';
     button.type = 'button';
-    button.setAttribute('aria-label', 'Globall Cloud Staff Intelligence');
-    button.innerHTML = 'GC<span>AI</span>';
+    button.setAttribute('aria-label', 'یاریدەدەری ستاف');
+    button.setAttribute('aria-controls', 'gcStaffAiPanel');
+    button.textContent = 'یاریدەدەر';
 
     const panel = document.createElement('section');
     panel.id = 'gcStaffAiPanel';
@@ -36,7 +37,16 @@
       </form>
     `;
 
-    document.body.append(button, panel);
+    // Keep the assistant beside the page title so it cannot cover a value or action.
+    // Login replaces the shell, so move the same button back on the next sign-in.
+    const mountButton = () => {
+      const title = document.querySelector('.gc-shell .staff-title-row');
+      if (title) title.append(button);
+      else panel.classList.remove('is-open');
+    };
+    document.body.append(panel);
+    mountButton();
+    new MutationObserver(mountButton).observe(document.getElementById('app'), {childList:true});
     const messages = panel.querySelector('.gc-ai-messages');
     const input = panel.querySelector('input');
 
@@ -78,6 +88,8 @@
 
     add('بەخێربێیت. من یاریدەدەری ناوخۆیی Globall Cloud ـم. لە Staff دەتوانم ڕێڕەوی کارەکانت خێراتر بکەم.');
     button.addEventListener('click', () => {
+      panel.hidden = false;
+      panel.removeAttribute('aria-hidden');
       panel.classList.toggle('is-open');
       if (panel.classList.contains('is-open')) setTimeout(() => input.focus(), 80);
     });

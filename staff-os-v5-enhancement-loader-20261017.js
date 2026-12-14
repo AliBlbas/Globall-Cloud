@@ -19,7 +19,7 @@
   const enhancementScripts = [
     // Navigation structure must exist before the mobile dock snapshots the nav.
     '/gc-staff-navigation-groups-20261019.js?v=3',
-    '/gc-staff-mobile-dock-20261016.js?v=9',
+    '/gc-staff-mobile-dock-20261016.js?v=10',
     // Load the document printer early so optional analytics/chat add-ons cannot delay it.
     '/gc-staff-receipt-label-studio-20261203.js?v=20261203-mobile-print-priority-1',
     '/staff-os-v5-shipment-create-fix.js?v=20260912-2',
@@ -37,7 +37,7 @@
     '/gc-staff-traffic-intelligence.js?v=20261213-1',
     '/gc-staff-customer-bridge-20261019.js?v=3',
     '/gc-staff-land-manifest-20261018.js?v=7',
-    '/staff-ai-workspace-20260915.js?v=20260915-1',
+    '/staff-ai-workspace-20260915.js?v=20261214-portal-2',
     '/staff-console-hardening-20260916.js?v=20260916-1',
     '/gc-staff-final-20260922.js?v=1',
     '/gc-staff-admin-warehouse-finance-20260929.js?v=1',
