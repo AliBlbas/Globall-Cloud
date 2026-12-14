@@ -247,6 +247,40 @@ const surfaceChecks = [
       && lr.includes("facingMode: { ideal: 'environment' }") && ops.includes("onCode: (code) => enqueue(code, 'camera')") && ops.includes('function liveOnce(title)')
       && ops.includes('cam?.stop()') && css.includes('.gc-lr-live{') && /Permissions-Policy: camera=\(self\)/.test(read('_headers'))
   })()],
+  ['origin staff scan one customer\'s many parcels with the camera kept open: courier numbers only, one queue, one summary notice', (() => {
+    const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), loads = read('gc-staff-cargo-loads-20261211.js'), fn = read('supabase/functions/cargo-loads/index.ts')
+    return ops.includes('async function bulkReceive(load, preset = {})') && ops.includes('window.gcCargoOps = Object.freeze({ erbilScan, bulkReceive,')
+      && ops.includes("fd.append('bulk', '1');") && ops.includes("fd.append('session', session);") && ops.includes("kit.post('receive_summary', { item_id: id, session, trackings:")
+      && ops.includes("onCode: (code, info) => enqueue(code, { format: info?.format, method: 'camera' })") && ops.includes("if (LR.isShopOrder?.(code)) return { code, skip: 'order' };")
+      && ops.includes("kind === 'prealert_other_customer'") && ops.includes("kind === 'duplicate_parcel'") && (ops.match(/scannerInput\(input, /g) || []).length >= 3
+      && ops.includes('push(before ? { ...before, retry: true } :') && existsSync(join(ROOT, 'tests/cargo-bulk-scan.browser.mjs'))
+      && ops.includes('fixed = { owner: owner(), type: typeIn.value.trim(), unit, date: dateIn.value };') && ops.includes('++lookupSeq; customer = null; sync();')
+      && ops.includes('data-resend=') && ops.includes('for (const wait of [0, 4000, 15000])')
+      && loads.includes("root.querySelector('[data-bulk-scan]')?.addEventListener") && loads.includes("m.querySelector('[data-bulk-scan]')?.addEventListener")
+      && !loads.includes("querySelector('[data-bulk]')?.addEventListener('click', () => ops()")
+      && loads.includes('const known = customer && typed && key(customer.gc_code) === key(typed) ? customer : null;') && ops.includes('gcKey(preset.customer.gc_code) === gcKey(gc.value)')
+      && fn.includes("if (parcels && note.linked && !note.queued) throw new Fail(503,") && fn.includes("code: 'notice_not_saved'")
+      // each parcel keeps its scan: the summary counts only that scan's, a lost answer is told from an earlier receipt
+      && fn.includes(".eq('receive_session', session).in('tracking_number', part)") && fn.includes('...(session ? { p_session: session } : {}),')
+      && fn.includes('...(session ? { this_scan: p.receive_session === session } : {})') && ops.includes('if (ours && job.retry && p.this_scan === true) {')
+      && /p_session uuid default null/.test(read('supabase/migrations/20261214193720_cargo_parcel_receive_session.sql'))
+      // nothing is added once the scan is finished; a parcel read from the first label's photo is never lost
+      && ops.includes('if (finished) return false;\n      failed.delete(job.code); refused.delete(job.code);') && ops.includes("const off = () => (finished ? ' disabled' : '');")
+      && ops.includes('for (const [code, p] of photo) {') && ops.includes('data-photo-add') && ops.includes("if (photo.size && !window.confirm(")
+      // a late answer for a load staff already left never pulls the page back to it
+      && loads.includes('    if (S.want !== id) return;') && loads.includes('const refreshLoad = (id) => (id && S.want === id ? openLoad(id) : Promise.resolve());')
+      && !ops.includes('kit.openLoad(load.id)')
+      // the dialog keeps the field the scan chose: a barcode scanner never types into the customer code
+      && loads.includes('if (back.isConnected && !back.contains(document.activeElement))') && ops.includes("(ready() ? ((touch && $('[data-live]')) || input) :")
+      // Enter after typing by hand does what the button does; a scanner's burst still skips unknown codes
+      && ops.includes('const scanned = fast(8, 4, 80) || injected;') && ops.includes('const quick = fast(64, 6, 40);')
+      && ops.includes("enqueue(v, how?.scanned ? { method: 'keys' } : { method: 'manual', typed: true })")
+      && lr.includes('declined.add(code)') && lr.includes("onCode(code, { format: formatName(format) }) !== false")
+      && loads.includes('typeof ops()?.bulkReceive === \'function\'') && loads.includes('typesFor: (origin, mode) => typesFor(origin, mode),')
+      && fn.includes("if (action === 'receive_summary')") && fn.includes("code: 'prealert_other_customer'") && fn.includes('const wantStickers = !bulk &&')
+      && fn.includes('`cargo:${item.id}:${origin}:scan:${session}`') && fn.includes('const expected = Math.max(Number(item?.boxes || 0) || parcels.length, scanned)')
+      && staff.includes('/gc-cargo-ops-20261212.css?v=3') && read('gc-cargo-ops-20261212.css').includes('.gcb-board{')
+  })()],
   ['each Erbil scan is answered in one round of database reads', (() => {
     const fn = read('supabase/functions/cargo-loads/index.ts')
     return fn.includes("parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),")
