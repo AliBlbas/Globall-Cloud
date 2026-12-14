@@ -306,6 +306,24 @@ try {
   await page.waitForTimeout(500)
   ok('the delivery toolbar of an arrived load does not open the scan', await page.locator('#glModal').count() === 0
     && await page.locator('.gl-toast:has-text("کاڵا وەرناگرێت")').count() === 0 && await page.locator('.gl-bulk [data-driver]').inputValue() === 'REBIN KIA')
+
+  // In the receive form the code is changed and the button pressed before the new code is looked
+  // up: the scan is for the code in the field, not for the customer shown a moment before.
+  await page.evaluate((id) => window.gcCargoKit.openLoad(id), CARGO_L1)
+  await page.locator('.section-head [data-receive]').click({ timeout: 10000 })
+  await page.locator('#glGc').fill('GC-1005')
+  await page.waitForSelector('.gl-customer b')
+  await page.evaluate(() => {
+    const gc = document.querySelector('#glGc')
+    gc.value = 'GC-1031'
+    gc.dispatchEvent(new Event('input', { bubbles: true }))
+    document.querySelector('#glModal [data-bulk-scan]').click()
+  })
+  await page.waitForFunction(() => !document.querySelector('#gcbCode')?.disabled && /GC-1031/.test(document.querySelector('#glModal [data-customer]')?.textContent || ''), null, { timeout: 5000 }).catch(() => {})
+  ok('a code changed just before the many-parcels button is looked up, not swapped for the customer shown before',
+    await page.locator('#gcbGc').inputValue() === 'GC-1031' && (await customerText()).includes('GC-1031') && !(await customerText()).includes('GC-1005'), await customerText())
+  await page.locator('#glModal [data-close]').first().click()
+  await page.waitForSelector('#glModal', { state: 'detached', timeout: 5000 })
   ok('no page errors', !errors.length, errors.join(' | '))
 } finally {
   await browser.close()

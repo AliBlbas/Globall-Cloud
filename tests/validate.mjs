@@ -258,6 +258,8 @@ const surfaceChecks = [
       && ops.includes('data-resend=') && ops.includes('for (const wait of [0, 4000, 15000])')
       && loads.includes("root.querySelector('[data-bulk-scan]')?.addEventListener") && loads.includes("m.querySelector('[data-bulk-scan]')?.addEventListener")
       && !loads.includes("querySelector('[data-bulk]')?.addEventListener('click', () => ops()")
+      && loads.includes('const known = customer && typed && key(customer.gc_code) === key(typed) ? customer : null;') && ops.includes('gcKey(preset.customer.gc_code) === gcKey(gc.value)')
+      && fn.includes("if (parcels && note.linked && !note.queued) throw new Fail(503,") && fn.includes("code: 'notice_not_saved'")
       && lr.includes('declined.add(code)') && lr.includes("onCode(code, { format: formatName(format) }) !== false")
       && loads.includes('typeof ops()?.bulkReceive === \'function\'') && loads.includes('typesFor: (origin, mode) => typesFor(origin, mode),')
       && fn.includes("if (action === 'receive_summary')") && fn.includes("code: 'prealert_other_customer'") && fn.includes('const wantStickers = !bulk &&')

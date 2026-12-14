@@ -690,6 +690,18 @@ ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_
     ok('cargo scan summary is written to the activity log', audited('dubai_scan_summary')?.parcels===3 && audited('dubai_scan_summary').session===SESSION, JSON.stringify(audited('dubai_scan_summary'))) }
   scanned(); r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
   ok('cargo scan summary sent twice for the same scan keeps the same notice key', r.status===200 && notices().length===1 && notices()[0].v.event_key===`cargo:${IT9}:dubai:scan:${SESSION}`, JSON.stringify(notices()))
+  // the notice could not be saved: the phone is told, so it sends the summary again for the same scan
+  scanned(); fixtures.__dbError = 'customer_notifications'
+  r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
+  delete fixtures.__dbError
+  ok('cargo scan summary whose notice was not saved answers 503 (notice_not_saved) so it is sent again', r.status===503 && r.body.code==='notice_not_saved' && !audited('dubai_scan_summary'), JSON.stringify(r))
+  r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
+  ok('cargo scan summary sent again after that saves the notice with the same scan key', r.status===200 && r.body.parcels===3 && r.body.notification?.queued===true
+    && notices().length===2 && notices().every((n) => n.v.event_key===`cargo:${IT9}:dubai:scan:${SESSION}`) && audited('dubai_scan_summary')?.notified===true, JSON.stringify([r.status, notices()]))
+  scanned(); fixtures.customer_directory.forEach((c) => { if (c.id===C1) c.__auth = c.auth_user_id, c.auth_user_id = null })
+  r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
+  fixtures.customer_directory.forEach((c) => { if (c.id===C1 && '__auth' in c) { c.auth_user_id = c.__auth; delete c.__auth } })
+  ok('cargo scan summary for a customer without a portal account still answers 200 with the WhatsApp text', r.status===200 && r.body.parcels===3 && r.body.notification?.linked===false && Boolean(r.body.whatsapp_text) && !notices().length, JSON.stringify(r))
   scanned(); fixtures.cargo_parcels.forEach((p) => { if (p.item_id===IT9) p.created_by = 'someone-else' })
   r = await post('warehouse_uae', { action:'receive_summary', item_id:IT9, session:SESSION, trackings })
   ok('cargo scan summary with nothing scanned sends nothing', r.status===200 && r.body.parcels===0 && r.body.whatsapp_text===null && !notices().length && !audited('dubai_scan_summary'), JSON.stringify(r))

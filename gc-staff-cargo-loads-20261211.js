@@ -723,9 +723,11 @@
 
     // Many parcels of one customer: the camera stays open and every parcel goes onto the same line.
     m.querySelector('[data-bulk-scan]')?.addEventListener('click', () => {
-      const typed = gc.value.trim();
+      const typed = gc.value.trim(), key = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      // Only the customer found for the code now in the field: one typed a moment ago is still being looked up.
+      const known = customer && typed && key(customer.gc_code) === key(typed) ? customer : null;
       ops().bulkReceive(load, {
-        gc: typed, customer: customer && typed ? customer : null, nocode: nocode.checked, label: m.querySelector('#glLabel').value.trim(),
+        gc: typed, customer: known, nocode: nocode.checked, label: m.querySelector('#glLabel').value.trim(),
         type: m.querySelector('#glType').value.trim(), date: m.querySelector('#glDate').value,
       }).catch((err) => toast(kuError(err?.message), 'bad'));
     });

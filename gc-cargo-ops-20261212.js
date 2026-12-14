@@ -28,6 +28,8 @@
   const iqd = (v) => K().iqd(v);
   const day = (v) => K().day(v);
 
+  // One GC code written in different ways: GC-1005, gc 1005, GC1005.
+  const gcKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const KU = [
     [/not registered on any load/i, 'ئەم کۆدە لەسەر هیچ بارێک تۆمار نەکراوە.'],
     [/has not left the origin/i, 'ئەم بارە هێشتا لە شوێنی وەرگرتن نەنێردراوە.'],
@@ -53,6 +55,7 @@
     [/camera_busy/, 'کامێرا لەلایەن بەرنامەیەکی ترەوە بەکاردێت. ئەو بەرنامەیە دابخە و دووبارە هەوڵ بدە.'],
     [/camera_unavailable/, 'کامێرای ڕاستەوخۆ لەم ئامێرەدا نییە؛ «📸 وێنە» یان سکانەری بارکۆد بەکاربهێنە.'],
     [/label_reader_unavailable/, 'خوێنەری بارکۆد بار نەبوو. پەڕەکە نوێ بکەرەوە.'],
+    [/customer notice could not be saved/i, 'ئاگادارکردنەوەی کڕیار پاشەکەوت نەکرا؛ کورتەکە دووبارە بنێرەوە.'],
   ];
   const err = (e) => {
     const m = String(e?.message || e || '');
@@ -813,7 +816,8 @@
     observer.observe(document.body, { childList: true });
 
     sync(); drawStats();
-    if (preset.customer && !preset.nocode) { ++lookupSeq; showCustomer(preset.customer); }
+    // A customer from the receive form is used only if it is the one for the code now in the field.
+    if (preset.customer && !preset.nocode && gcKey(preset.customer.gc_code) === gcKey(gc.value)) { ++lookupSeq; showCustomer(preset.customer); }
     else if (gc.value.trim() && !preset.nocode) await lookup();
     if (preset.nocode) { gc.disabled = true; who.hidden = true; }
     (ready() ? ($('[data-live]') || input) : (preset.nocode ? labelIn : gc)).focus();

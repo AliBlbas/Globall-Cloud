@@ -1033,6 +1033,9 @@ async function receiveSummary(admin: any, staff: any, can: Caps, body: any) {
       `${parcels} پارسێلت لە ${ORIGIN_KU[origin]} وەرگیران`,
       [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(item.item_type), `${parcels} پارسێل`, `کۆی ئەم بارە: ${item.boxes} کارتۆن · ${item.pieces} دانە`].join(' · '))
     : { linked: Boolean(customer?.auth_user_id), queued: false }
+  // The notice is what this summary is for: if it could not be saved, the phone is told so and
+  // sends the summary again. The key is the scan's, so the customer still gets one notice.
+  if (parcels && note.linked && !note.queued) throw new Fail(503, 'The customer notice could not be saved. Send the summary again.', { code: 'notice_not_saved' })
   if (parcels) await audit(admin, staff, 'dubai_scan_summary', item.id, { load_id: load.id, origin, parcels, session, notified: note.queued })
   return {
     parcels, prealerts_waiting: waiting, notification: note,
