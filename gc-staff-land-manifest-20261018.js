@@ -11,6 +11,11 @@
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = (v, currency='USD') => Number(v || 0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) + ' ' + currency;
   const num = (v) => Number(v || 0).toLocaleString('en-US',{maximumFractionDigits:3});
+  // SheetJS is fetched on first Excel use (gcMedia.loadXlsx); null means "fall back to CSV".
+  const excelLib = async () => {
+    try { return window.gcMedia?.loadXlsx ? await window.gcMedia.loadXlsx() : (window.XLSX || null); }
+    catch { return null; }
+  };
   const today = () => {
     const d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
@@ -360,7 +365,7 @@
   const lineExportRows=(lines)=>[['NAME','GC CODE','date','type','box','pcs','kg','sell price','Tracking','Status']].concat((lines||[]).map(r=>[
     r.customer_name||'',r.gc_code||'',r.shipment_date||'',r.cargo_type||'',Number(r.box_count||0),Number(r.quantity_pc||0),Number(r.weight_kg||0),Number(r.sell_price||0),r.tracking_id||'',statusLabel(r.status)
   ]));
-  const exportWorkbook=(manifest,lines)=>{
+  const exportWorkbook=async(manifest,lines)=>{
     const currency=manifest.metadata?.currency||manifest.currency||'USD';
     const data=[
       ['GLOBALL CLOUD · DUBAI TO ERBIL LAND MANIFEST'],
@@ -371,12 +376,13 @@
       [],
       ...lineExportRows(lines)
     ];
-    if(window.XLSX){
-      const ws=XLSX.utils.aoa_to_sheet(data);
+    const X=await excelLib();
+    if(X){
+      const ws=X.utils.aoa_to_sheet(data);
       ws['!cols']=[{wch:30},{wch:18},{wch:14},{wch:20},{wch:10},{wch:10},{wch:12},{wch:16},{wch:32},{wch:22}];
       ws['!autofilter']={ref:'A7:J'+Math.max(7,data.length)};
-      const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Land Manifest');
-      XLSX.writeFile(wb, String(manifest.manifest_number||'GC-LAND')+'.xlsx');
+      const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Land Manifest');
+      X.writeFile(wb, String(manifest.manifest_number||'GC-LAND')+'.xlsx');
     }else{
       const csv=data.map(row=>row.map(value=>'"'+String(value??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
       const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'});
@@ -386,19 +392,20 @@
   const exportById=async(id)=>{
     try{
       const found=await request('?kind=detail&id='+encodeURIComponent(id));
-      exportWorkbook(found.manifest,found.lines);
+      await exportWorkbook(found.manifest,found.lines);
     }catch(error){showToast(error.message||'Excel دەرنەچوو','bad')}
   };
-  const downloadTemplate=()=>{
+  const downloadTemplate=async()=>{
     const rows=[
       ['GLOBALL CLOUD · DUBAI TO ERBIL LAND MANIFEST'],
       ['NAME','GC CODE','date','type','box','pcs','kg','sell price'],
       ['GC-108','GC-108',today(),'SHEIN',1,3,5.5,25],
       ['','',today(),'CAR PARTS',0,0,0,0],
     ];
-    if(window.XLSX){
-      const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:32},{wch:18},{wch:14},{wch:24},{wch:10},{wch:10},{wch:12},{wch:16}];
-      const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Dubai Manifest');XLSX.writeFile(wb,'GC-Dubai-Land-Manifest-Template.xlsx');
+    const X=await excelLib();
+    if(X){
+      const ws=X.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:32},{wch:18},{wch:14},{wch:24},{wch:10},{wch:10},{wch:12},{wch:16}];
+      const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Dubai Manifest');X.writeFile(wb,'GC-Dubai-Land-Manifest-Template.xlsx');
     }else{
       const csv=rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
       const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}));a.download='GC-Dubai-Land-Manifest-Template.csv';a.click();URL.revokeObjectURL(a.href);
@@ -458,15 +465,16 @@
     setMessage('فایلەکە خەریکی خوێندنەوەیە…');
     try{
       let matrix=[];
-      if(file.name.toLowerCase().endsWith('.csv')&&!window.XLSX){
+      const X=await excelLib();
+      if(file.name.toLowerCase().endsWith('.csv')&&!X){
         const text=await file.text();
         matrix=text.split(/\r?\n/).map(line=>line.split(',').map(x=>x.trim().replace(/^"|"$/g,'').replace(/""/g,'"')));
       }else{
-        if(!window.XLSX) throw new Error('خوێنەری Excel بارنەبووە؛ دووبارە reload بکە یان CSV هەڵبژێرە.');
+        if(!X) throw new Error('خوێنەری Excel بار نەبوو؛ ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەرەوە، یان CSV هەڵبژێرە.');
         const data=await file.arrayBuffer();
-        const wb=XLSX.read(data,{type:'array',cellDates:true});
+        const wb=X.read(data,{type:'array',cellDates:true});
         const ws=wb.Sheets[wb.SheetNames[0]];
-        matrix=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
+        matrix=X.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
       }
       state.draftRows=importRowsFromMatrix(matrix);
       state.draftRows.forEach(r=>r.currency=state.currency);
@@ -492,7 +500,7 @@
     if(action==='back'){goDashboard();return}
     if(action==='reload'){renderDashboard();return}
     if(action==='reload-detail'&&state.current){openDetail(state.current.id);return}
-    if(action==='template'){downloadTemplate();return}
+    if(action==='template'){await downloadTemplate();return}
     if(action==='import'){$('#gc-land-import-file')?.click();return}
     if(action==='add-draft-row'){state.draftRows.push(lineDefaults());renderCreate();return}
     if(action==='remove-draft-row'){
@@ -501,8 +509,8 @@
     }
     if(action==='save-create'){await saveDraft();return}
     if(action==='open-detail'){openDetail(buttonEl.dataset.id);return}
-    if(action==='export-list'){exportById(buttonEl.dataset.id);return}
-    if(action==='export-detail'&&state.current){exportWorkbook(state.current,state.lines);return}
+    if(action==='export-list'){await exportById(buttonEl.dataset.id);return}
+    if(action==='export-detail'&&state.current){try{await exportWorkbook(state.current,state.lines)}catch(error){showToast(error.message||'Excel دەرنەچوو','bad')}return}
     if(action.startsWith('status-')&&state.current){
       const status=action.slice(7);await updateStatus(buttonEl.dataset.id||state.current.id,status);return
     }

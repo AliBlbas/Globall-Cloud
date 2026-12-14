@@ -516,9 +516,10 @@ Deno.serve(async (req) => {
         const cargoDescription = text(data.cargo_description, 2000)
         const requestedCargoImagePath = text(data.cargo_image_path, 240)
         const requestedMsdsDocumentPath = text(data.msds_document_path, 240)
-        const cargoComplianceText = [productType, cargoDescription, notes].filter(Boolean).join(' ')
-        // "General Cargo (No Battery/Screen)" or "بێ باتری" says there is NO battery or liquid; drop those phrases
-        // before looking for battery and liquid words (enforce_logistics_quote_rules does the same).
+        // "(No Battery/Screen)" in a product name says what the cargo is NOT; it must not trigger the battery rule.
+        const cargoComplianceText = [productType, cargoDescription, notes].filter(Boolean).join(' ').replace(/\(\s*no\s[^)]*\)/gi, ' ')
+        // Also drop "no battery", "non-liquid" or "بێ باتری" written in the description before looking for battery and
+        // liquid words (enforce_logistics_quote_rules does the same).
         const cargoScanText = cargoComplianceText
           .replace(/\b(no|without|non)[\s-]+(battery|batteries|liquids?)\b/gi, ' ')
           .replace(/بێ\s*(باتری|پاتری|شلەمەنی|شلە)/g, ' ')
