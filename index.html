@@ -21,10 +21,10 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.json">
   <link rel="preload" href="/vendor/fonts/vazirmatn-variable-33.0.3.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app/portal.css?v=20261214-clarity-1">
+  <link rel="stylesheet" href="/app/portal.css?v=20261215-portal-1">
   <script src="/vendor/supabase-2.120.0.js" defer></script>
   <script src="/gc-media-20261214.js?v=1" defer data-gc-media="1"></script>
-  <script src="/app/portal.js?v=20261214-clarity-1" defer></script>
+  <script src="/app/portal.js?v=20261215-portal-1" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -64,8 +64,14 @@
 
   <div id="boot" class="boot" role="status" aria-live="polite">
     <img src="/brand-logo-192.png" alt="" width="56" height="56">
-    <span class="boot-bar" aria-hidden="true"><span></span></span>
-    <span class="sr-only">پۆرتاڵی کڕیار ئامادە دەکرێت…</span>
+    <span id="bootBar" class="boot-bar" aria-hidden="true"><span></span></span>
+    <span id="bootStatus" class="sr-only">پۆرتاڵی کڕیار ئامادە دەکرێت…</span>
+    <div id="bootHelp" class="boot-help" hidden>
+      <p>پۆرتاڵەکە بار نەبوو. پەیوەندی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەوە.</p>
+      <button type="button" id="bootRetry" class="btn">دووبارە هەوڵ بدەوە</button>
+      <a href="https://wa.me/9647507577137" target="_blank" rel="noopener noreferrer">پشتیوانی WhatsApp</a>
+    </div>
+    <noscript><div class="boot-help portal-noscript">بۆ چوونەژوورەوە و بەدواداچوونی بار، JavaScript لە وێبگەڕەکەت چالاک بکە. <a href="https://wa.me/9647507577137" target="_blank" rel="noopener noreferrer">پشتیوانی WhatsApp</a></div></noscript>
   </div>
 
   <!-- Sign-in and guest tracking -->
@@ -97,19 +103,20 @@
       </ul>
     </div>
 
-    <div class="auth-panel">
+    <div class="auth-panel" role="main" aria-labelledby="authTitle">
       <div class="auth-card">
         <div class="auth-card-head">
           <img class="auth-mobile-logo" src="/brand-logo-192.png" alt="" width="56" height="56">
-          <h2 id="authTitle">بەخێربێیت</h2>
-          <p class="muted" id="authLead">بە کۆدی GC یان ئیمەیڵەکەت بچۆ ژوورەوە.</p>
+          <h1 id="authTitle">بەخێربێیت</h1>
+          <p class="muted" id="authLead">بە کۆدی GC یان ئیمەیڵەکەت بچۆ ژوورەوە بۆ بینینی هەموو بارەکانت.</p>
         </div>
-        <div class="segmented" id="authTabs" role="tablist" aria-label="جۆری چوونەژوورەوە">
-          <button type="button" role="tab" id="tabLogin" aria-selected="true" aria-controls="loginForm" data-auth-tab="login">چوونەژوورەوە</button>
-          <button type="button" role="tab" id="tabTrack" aria-selected="false" aria-controls="trackForm" data-auth-tab="track">بەدواداچوونی بار</button>
+        <div class="segmented" id="authTabs" role="tablist" aria-label="چوونەژوورەوە و بەدواداچوون">
+          <button type="button" role="tab" id="tabLogin" aria-selected="true" aria-controls="loginPanel" tabindex="0" data-auth-tab="login">چوونەژوورەوە</button>
+          <button type="button" role="tab" id="tabTrack" aria-selected="false" aria-controls="trackPanel" tabindex="-1" data-auth-tab="track">بەدواداچوونی بار</button>
         </div>
 
-        <form id="loginForm" class="form" role="tabpanel" aria-labelledby="tabLogin" novalidate>
+        <div id="loginPanel" role="tabpanel" aria-labelledby="tabLogin">
+        <form id="loginForm" class="form" novalidate>
           <label class="field">
             <span>کۆدی GC یان ئیمەیڵ</span>
             <input id="loginId" name="identifier" type="text" inputmode="email" autocomplete="username" dir="ltr" maxlength="254" spellcheck="false" autocapitalize="off" placeholder="GC-1005" required>
@@ -118,24 +125,27 @@
             <span>وشەی نهێنی</span>
             <span class="input-affix">
               <input id="loginPassword" name="password" type="password" autocomplete="current-password" dir="ltr" required>
-              <button type="button" class="icon-btn ghost" data-toggle-password="loginPassword" aria-label="پیشاندانی وشەی نهێنی"><svg><use href="#i-eye"/></svg></button>
+              <button type="button" class="icon-btn ghost" data-toggle-password="loginPassword" aria-label="پیشاندانی وشەی نهێنی" aria-controls="loginPassword" aria-pressed="false"><svg aria-hidden="true"><use href="#i-eye"/></svg></button>
             </span>
           </label>
           <button id="loginSubmit" class="btn primary block" type="submit">چوونەژوورەوە</button>
           <p id="loginMsg" class="form-msg" role="alert" aria-live="assertive"></p>
           <p class="auth-note">هەژماری نوێ تەنها لەلایەن ستافی Globall Cloud دروست دەکرێت. وشەی نهێنیت لەبیرچووە؟ <a href="https://wa.me/9647507577137" target="_blank" rel="noopener noreferrer">لە WhatsApp پەیوەندی بکە</a>.</p>
         </form>
+        </div>
 
-        <form id="trackForm" class="form" role="tabpanel" aria-labelledby="tabTrack" hidden novalidate>
+        <div id="trackPanel" role="tabpanel" aria-labelledby="tabTrack" hidden>
+        <form id="trackForm" class="form" novalidate>
           <label class="field">
-            <span>ژمارەی تراکینگ</span>
-            <input id="trackId" name="tracking" type="text" dir="ltr" maxlength="128" autocomplete="off" spellcheck="false" placeholder="GC-2026-ab12cd34" required>
+            <span>ژمارەی بەدواداچوونی بار</span>
+            <input id="trackId" name="tracking" type="text" dir="ltr" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="GC-2026-ab12cd34" aria-describedby="trackHelp" required>
           </label>
-          <button id="trackSubmit" class="btn primary block" type="submit"><svg><use href="#i-search"/></svg>گەڕان</button>
+          <button id="trackSubmit" class="btn primary block" type="submit"><svg aria-hidden="true"><use href="#i-search"/></svg>گەڕان بۆ بار</button>
           <p id="trackMsg" class="form-msg" role="status" aria-live="polite"></p>
-          <p class="auth-note">بۆ بینینی هەموو بارەکانت بە کۆدی GC، سەرەتا بچۆ ژوورەوە.</p>
+          <p class="auth-note" id="trackHelp">ژمارەی بەدواداچوون لە پسوولە یان پەیامی بارەکەتدایە. بۆ بینینی هەموو بارەکانت بە کۆدی GC، <button type="button" class="text-link" data-track-login>بچۆ ژوورەوە</button>.</p>
           <div id="trackResult" class="track-result"></div>
         </form>
+        </div>
 
         <!-- Activation link from Globall Cloud staff: /#activate=<token> -->
         <form id="activateForm" class="form activate-form" hidden novalidate>
@@ -150,7 +160,7 @@
               <span>وشەی نهێنیی نوێ</span>
               <span class="input-affix">
                 <input id="activatePassword" name="new-password" type="password" autocomplete="new-password" dir="ltr" minlength="12" maxlength="128" required>
-                <button type="button" class="icon-btn ghost" data-toggle-password="activatePassword" aria-label="پیشاندانی وشەی نهێنی"><svg><use href="#i-eye"/></svg></button>
+                <button type="button" class="icon-btn ghost" data-toggle-password="activatePassword" aria-label="پیشاندانی وشەی نهێنی" aria-controls="activatePassword" aria-pressed="false"><svg aria-hidden="true"><use href="#i-eye"/></svg></button>
               </span>
             </label>
             <p id="activateHint" class="activate-hint" aria-live="polite">لانیکەم 12 پیت (پیت، ژمارە یان هێما).</p>
@@ -158,7 +168,7 @@
               <span>دووبارەکردنەوەی وشەی نهێنی</span>
               <span class="input-affix">
                 <input id="activateConfirm" name="confirm-password" type="password" autocomplete="new-password" dir="ltr" maxlength="128" required>
-                <button type="button" class="icon-btn ghost" data-toggle-password="activateConfirm" aria-label="پیشاندانی دووبارەکردنەوەی وشەی نهێنی"><svg><use href="#i-eye"/></svg></button>
+                <button type="button" class="icon-btn ghost" data-toggle-password="activateConfirm" aria-label="پیشاندانی دووبارەکردنەوەی وشەی نهێنی" aria-controls="activateConfirm" aria-pressed="false"><svg aria-hidden="true"><use href="#i-eye"/></svg></button>
               </span>
             </label>
             <button id="activateSubmit" class="btn primary block" type="submit">دانانی وشەی نهێنی و چوونەژوورەوە</button>

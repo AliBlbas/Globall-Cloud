@@ -129,6 +129,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .boot-bar { width: 140px; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; }
 .boot-bar span { display: block; width: 40%; height: 100%; background: var(--cyan-300); animation: boot 1.1s var(--ease) infinite; }
 @keyframes boot { from { transform: translateX(160%); } to { transform: translateX(-260%); } }
+.boot-help { display: grid; justify-items: center; gap: 12px; max-width: 330px; margin: 0 20px; text-align: center; color: #fff; }
+.boot-help a { color: var(--cyan-300); text-decoration: underline; text-underline-offset: .18em; }
+.boot:has(.portal-noscript) .boot-bar, .boot:has(.portal-noscript) #bootStatus { display: none; }
 
 /* ---------- Buttons ---------- */
 .btn {
@@ -207,8 +210,10 @@ em[data-count]:empty { display: none; }
 .file-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 500; }
 .file-pick.has-file .file-pick-name { color: var(--text); font-weight: 700; }
 .input-affix { position: relative; display: block; }
-.input-affix input { padding-inline-start: 46px; }
-.input-affix .icon-btn { position: absolute; inset-inline-start: 3px; top: 50%; transform: translateY(-50%); }
+.field .input-affix input[dir="ltr"] { padding-inline-end: 51px; }
+.input-affix .icon-btn { position: absolute; inset-inline-start: 1px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; }
+.input-affix .icon-btn[aria-pressed="true"] { color: var(--brand-strong); background: var(--brand-soft); }
+.field input[aria-invalid="true"] { border-color: var(--danger); }
 .form-msg { min-height: 1.4em; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 .form-msg.is-error { color: var(--danger); }
 .form-msg.is-success { color: var(--ok); }
@@ -272,16 +277,22 @@ em[data-count]:empty { display: none; }
 .auth-points svg { color: var(--cyan-300); width: 22px; height: 22px; padding: 6px; box-sizing: content-box; border-radius: 10px; background: rgba(103, 237, 246, .1); }
 .auth-panel { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 40px 24px 24px; gap: 24px; background: var(--bg); }
 .auth-card { width: min(440px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 30px; box-shadow: var(--shadow-lg); display: grid; gap: 20px; }
-.auth-card-head h2 { font-size: 26px; font-weight: 900; }
+.auth-card-head h1 { font-size: 26px; font-weight: 900; }
 .auth-card-head .muted { margin-top: 4px; }
 .auth-mobile-logo { display: none; width: 56px; height: 56px; margin-bottom: 14px; border-radius: 14px; box-shadow: 0 6px 18px rgba(8, 40, 70, .12); }
 .auth-note { font-size: 13px; color: var(--muted); }
-.auth-foot { display: flex; gap: 16px; justify-content: center; font-size: 13px; color: var(--muted); margin-top: auto; }
-.segmented { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
-.segmented button { border: 0; background: transparent; padding: 9px 10px; border-radius: 9px; font-weight: 700; color: var(--muted); cursor: pointer; }
+.auth-note a, .auth-foot a { font-weight: 700; text-decoration: underline; text-underline-offset: .18em; }
+.auth-card .btn.primary { background: var(--brand-strong); border-color: var(--brand-strong); min-height: 44px; }
+.auth-card .btn.primary:hover { filter: brightness(.94); }
+.auth-foot { display: flex; gap: 16px; justify-content: center; font-size: 13px; color: var(--text-2); margin-top: auto; }
+.text-link { padding: 2px 0; border: 0; background: transparent; color: var(--brand-strong); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
+.segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 4px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.segmented button { min-height: 44px; border: 0; background: transparent; padding: 8px 6px; border-radius: 9px; font-weight: 700; color: var(--text-2); cursor: pointer; }
 .segmented button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+.segmented button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .track-result:empty { display: none; }
 .track-result { display: grid; gap: 14px; padding-top: 4px; }
+.track-result h3 { overflow-wrap: anywhere; }
 /* Activation link: the customer sets their own password */
 .activate-form { gap: 14px; }
 .activate-state:empty { display: none; }
@@ -712,6 +723,7 @@ button.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .route-dot { display: none; }
 }
 @media print {
   .sidebar, .topbar, .tabbar, .toolbar, .btn, .icon-btn { display: none !important; }
