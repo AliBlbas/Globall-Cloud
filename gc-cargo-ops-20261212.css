@@ -170,6 +170,7 @@
 .gcb-acts{display:flex;gap:6px;flex-wrap:wrap}
 .gcb-done{display:grid;gap:8px;padding:12px;border-radius:15px;border:1px solid rgba(99,232,182,.4);background:rgba(99,232,182,.06);margin-bottom:10px}
 .gcb-done .actions{display:flex;gap:8px;flex-wrap:wrap}
+.gcb-unsent{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 @media(max-width:780px){
   .gcb-grid{grid-template-columns:1fr 1fr}
   .gcb-grid .gcb-unit{grid-column:1/-1}

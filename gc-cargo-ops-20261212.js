@@ -374,7 +374,7 @@
     if (preset.unit === 'box' || preset.unit === 'piece') unit = preset.unit;
     const type0 = preset.type || types[0] || (R.mode === 'land' ? 'SHEIN' : 'GENERAL');
     const m = kit.modal('📦 سکانی بەردەوام · بار ' + ltr(load.load_code) + ' · ' + esc(place),
-      '<div class="gcb" data-bulk>'
+      '<div class="gcb" data-gcb>'
       + '<section class="gcb-setup" aria-label="کڕیار و جۆر">'
       + '<div class="form-field"><label for="gcbGc">کۆدی کڕیار (GC) · هەموو پارسێلەکان بۆ ئەم کڕیارەن</label><div class="gco-inline">'
       + '<input id="gcbGc" class="field gl-big" dir="ltr" autocomplete="off" placeholder="GC-1234" maxlength="34" value="' + esc(preset.gc || '') + '">'
@@ -406,9 +406,10 @@
     const gc = $('#gcbGc'), who = $('[data-customer]'), nocodeBox = $('[data-nocode]'), labelIn = $('#gcbLabel'), typeIn = $('#gcbType'), dateIn = $('#gcbDate');
     const input = $('[data-code]'), result = $('[data-result]'), qEl = $('[data-queue]'), lists = $('[data-lists]');
     const log = $('[data-log]'), logWrap = $('[data-log-wrap]'), countEl = $('[data-count]'), stats = $('[data-stats]');
-    const finishBtn = $('[data-finish]'), bulkEl = $('[data-bulk]'), summaryEl = $('[data-summary]');
+    const finishBtn = $('[data-finish]'), bulkEl = $('[data-gcb]'), summaryEl = $('[data-summary]');
 
     let customer = null, lookupSeq = 0, timer = 0, started = false, running = false, cam = null, finished = false, closed = false, count = 0, pendingPhoto = null;
+    let fixed = null;            // { owner, type, unit, date }: set with the first parcel; every parcel is sent with these
     const session = newSession();
     const queue = [];            // { code, carrier, method, force, gc, retry } waiting for the server, in scan order
     const saved = new Map();     // code → { at, prealert }: received in this scan
@@ -424,7 +425,7 @@
 
     const nocode = () => nocodeBox.checked;
     const label = () => labelIn.value.trim();
-    const owner = () => nocode() ? (label() ? { name: label() } : null) : customer;
+    const owner = () => fixed ? fixed.owner : nocode() ? (label() ? { name: label() } : null) : customer;
     const show = (html, cls) => { result.innerHTML = '<div class="gco-result ' + cls + '">' + html + '</div>'; };
     const camStatus = (html, tone) => { try { cam?.setStatus(html, tone); } catch { /* camera closed */ } };
     const keepFocus = () => { if (m.isConnected && !cam && started && !finished) input.focus({ preventScroll: true }); };
@@ -432,6 +433,7 @@
 
     // ---- the customer, chosen once ----
     const showCustomer = (c, note = '') => {
+      if (started) return owner();   // the scan has begun: its customer does not change
       customer = c || null;
       who.innerHTML = customer
         ? whoHtml(customer) + (customer.has_account ? ' <span class="pill mint">کورتەیەک دەچێت بۆ پۆرتاڵ</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە؛ واتسەپ بەکاربهێنە</span>') + note
@@ -440,6 +442,7 @@
       return customer;
     };
     const lookup = async (note = '') => {
+      if (started) return owner();
       const code = gc.value.trim();
       customer = null; sync();
       if (!code) { who.innerHTML = '<span class="muted">کۆدی کڕیار بنووسە، یان وێنەی لیبڵی یەکەم پارسێل بگرە.</span>'; return null; }
@@ -447,11 +450,18 @@
       who.innerHTML = '<span class="muted">گەڕان…</span>';
       try {
         const r = await kit.api('?view=customer&code=' + encodeURIComponent(code));
-        if (seq !== lookupSeq) return null;
+        if (seq !== lookupSeq || started) return null;
         return showCustomer(r.customer, note);
       } catch (e) { if (seq === lookupSeq) who.innerHTML = '<span class="pill red">' + esc(err(e)) + '</span>'; return null; }
     };
-    gc.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(lookup, 450); });
+    // A changed code drops the customer at once: nothing is scanned for the old one while the new one is looked up.
+    gc.addEventListener('input', () => {
+      clearTimeout(timer);
+      if (started) return;
+      ++lookupSeq; customer = null; sync();
+      who.innerHTML = '<span class="muted">' + (gc.value.trim() ? 'گەڕان…' : 'کۆدی کڕیار بنووسە، یان وێنەی لیبڵی یەکەم پارسێل بگرە.') + '</span>';
+      timer = setTimeout(lookup, 450);
+    });
     gc.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); lookup().then(() => { if (ready()) input.focus(); }); } });
     nocodeBox.addEventListener('change', () => {
       $('[data-label-wrap]').hidden = !nocode(); gc.disabled = nocode(); who.hidden = nocode();
@@ -476,6 +486,8 @@
     // Once the first parcel is on its way, the customer, type, count and date stay as they are.
     function lock() {
       if (started) return;
+      clearTimeout(timer); ++lookupSeq;   // a lookup still on its way is ignored
+      fixed = { owner: owner(), type: typeIn.value.trim(), unit, date: dateIn.value };
       started = true;
       [gc, nocodeBox, labelIn, typeIn, dateIn, ...m.querySelectorAll('input[name="gcbUnit"]'), $('[data-label-photo]')].forEach((x) => { if (x) x.disabled = true; });
       bulkEl.classList.add('gcb-started');
@@ -559,9 +571,11 @@
       }
       if (held.has(code)) { beep(false); camStatus('<b>⚠️ ئەم پارسێلە چاوەڕێی بڕیارە (پێشوەختە بۆ کڕیارێکی دیکە).</b>', 'warn'); return true; }
       skipped.delete(code);
-      // Read again after it failed: the first try may have reached the server, so a
-      // "received before" answer for this customer then counts it once.
-      push({ code, carrier: c.carrier || '', method: method === 'camera' || method === 'keys' ? 'barcode' : method, force: false, gc: null, retry: failed.has(code) });
+      // Read again after it failed: send the same job again (its customer and any decision on a
+      // pre-alert). The first try may have reached the server; a "received before" answer for
+      // that customer then counts it once.
+      const before = failed.get(code)?.job;
+      push(before ? { ...before, retry: true } : { code, carrier: c.carrier || '', method: method === 'camera' || method === 'keys' ? 'barcode' : method, force: false, gc: null, retry: false });
       return true;
     }
     function push(job) {
@@ -584,7 +598,7 @@
       } finally {
         running = false;
         drawQueue();
-        if (closed && !finished) finishQuietly();
+        if (closed) finishQuietly();
         keepFocus();
       }
     }
@@ -592,13 +606,14 @@
       const fd = new FormData();
       fd.append('action', 'receive');
       fd.append('load_id', load.id);
+      const o = fixed.owner;
       if (job.gc) fd.append('gc_code', job.gc);
-      else if (nocode()) fd.append('customer_label', label());
-      else fd.append('gc_code', customer.gc_code);
-      fd.append('item_type', typeIn.value.trim());
-      fd.append('boxes', unit === 'box' ? '1' : '0');
-      fd.append('pieces', unit === 'box' ? '0' : '1');
-      fd.append('received_on', dateIn.value);
+      else if (o.gc_code) fd.append('gc_code', o.gc_code);
+      else fd.append('customer_label', o.name);
+      fd.append('item_type', fixed.type);
+      fd.append('boxes', fixed.unit === 'box' ? '1' : '0');
+      fd.append('pieces', fixed.unit === 'box' ? '0' : '1');
+      fd.append('received_on', fixed.date);
       fd.append('tracking_number', job.code);
       fd.append('read_method', job.method);
       if (job.carrier) fd.append('carrier', job.carrier);
@@ -675,7 +690,7 @@
       try {
         const out = await reader().scan({ verify: async (code) => { try { return (await kit.api('?view=customer&code=' + encodeURIComponent(code))).customer || null; } catch { return null; } } });
         if (!out) return;
-        if (out.gc && !nocode()) {
+        if (out.gc && !nocode() && !started) {
           gc.value = out.gc;
           const note = out.nameMatch ? ' <span class="pill mint">✓ ناوی سەر لیبڵ دەگونجێت</span>' : (out.gcMethod === 'ocr-loose' ? ' <span class="pill warn">کۆدەکە تێکەڵ نووسرابوو؛ ناوەکە بپشکنە</span>' : '');
           if (out.gcVerified && out.customer) { ++lookupSeq; clearTimeout(timer); showCustomer(out.customer, note); } else await lookup(note);
@@ -705,20 +720,36 @@
     });
 
     // ---- the end: one notice and one WhatsApp text per line ----
-    async function summaries() {
-      const out = [];
-      for (const [id, codes] of perLine) {
-        try { out.push(await kit.post('receive_summary', { item_id: id, session, trackings: [...codes].slice(0, 5000) })); }
-        catch (e) { out.push({ error: err(e), item: lines.get(id) }); }
+    // Each line's answer is kept. A summary that did not go out (no connection, a server error)
+    // can be sent again with the same scan session and numbers; the notice has one key per scan,
+    // so one that did reach the server is never shown to the customer twice.
+    const sums = new Map();      // line id → the receive_summary answer, or { error }
+    const sending = new Set();   // line ids whose summary is on its way
+    const unsent = () => [...perLine.keys()].filter((id) => !sending.has(id) && (!sums.has(id) || sums.get(id).error));
+    async function sendSummaries(ids) {
+      for (const id of ids) {
+        if (sending.has(id) || !perLine.has(id)) continue;
+        sending.add(id);
+        try { sums.set(id, await kit.post('receive_summary', { item_id: id, session, trackings: [...perLine.get(id)].slice(0, 5000) })); }
+        catch (e) { sums.set(id, { error: err(e), item: lines.get(id) }); }
+        finally { sending.delete(id); }
       }
-      return out;
     }
+    // The dialog was closed: what is still unsent goes out in the background, tried again twice.
+    let quiet = false;
     async function finishQuietly() {
-      if (finished || !saved.size) return;
-      finished = true;
-      const out = await summaries();
-      const n = out.reduce((s, x) => s + (x.parcels || 0), 0);
-      if (out.some((x) => x.error)) kit.toast('کورتەی سکانەکە بۆ کڕیار نەنێردرا؛ لە ڕیزی کڕیارەکەدا بیپشکنە.', 'bad');
+      if (quiet || !unsent().length) return;
+      quiet = true; finished = true;
+      const ids = unsent();
+      try {
+        for (const wait of [0, 4000, 15000]) {
+          if (wait) await new Promise((r) => setTimeout(r, wait));
+          await sendSummaries(unsent());
+          if (!unsent().length) break;
+        }
+      } finally { quiet = false; }
+      const n = ids.reduce((s, id) => s + (sums.get(id)?.parcels || 0), 0);
+      if (unsent().length) kit.toast('کورتەی سکانەکە بۆ کڕیار نەنێردرا؛ لە ڕیزی کڕیارەکەدا بیپشکنە.', 'bad');
       else if (n) kit.toast(n + ' پارسێل تۆمارکرا؛ کورتەیەک بۆ کڕیار نێردرا.');
       const S = kit.state;
       if (S.loadId === load.id) kit.openLoad(load.id).catch(() => {});
@@ -730,47 +761,54 @@
       if (!saved.size) { kit.closeModal(); return; }
       finished = true; sync();
       finishBtn.disabled = true; finishBtn.textContent = 'ناردنی کورتە…';
-      const out = await summaries();
+      await sendSummaries(unsent());
       const S = kit.state;
       if (S.loadId === load.id) kit.openLoad(load.id).catch(() => {});
-      drawSummary(out);
+      // Closed while the summaries were on their way: one that failed is tried again in the background.
+      if (m.isConnected) drawSummary(); else finishQuietly();
     });
-    function drawSummary(out) {
+    function drawSummary() {
       bulkEl.hidden = true;
       summaryEl.hidden = false;
-      const blocks = out.map((x) => {
-        if (x.error) return '<div class="gl-dup" role="alert">✕ کورتەی ' + esc(x.item?.gc_code || x.item?.customer_label || '') + ' نەنێردرا: ' + esc(x.error) + '</div>';
+      const blocks = [...perLine.keys()].map((id) => {
+        const x = sums.get(id) || { error: 'هێشتا نەنێردراوە', item: lines.get(id) };
+        if (x.error) return '<div class="gl-dup gcb-unsent" role="alert">✕ کورتەی ' + esc(x.item?.gc_code || x.item?.customer_label || '') + ' نەنێردرا: ' + esc(x.error)
+          + ' <button type="button" class="btn small-btn" data-resend="' + esc(id) + '">↻ دووبارە ناردن</button></div>';
         const c = x.customer, it = x.item || {};
         return '<div class="gl-done gcb-done"><div class="gl-done-head">✅ ' + U(num(x.parcels, 0)) + ' پارسێل تۆمارکرا · ' + (c ? whoHtml(c) : esc(it.customer_label || '')) + '</div>'
           + '<div class="muted">' + esc(it.item_type || '') + ' · کۆی ئەم کڕیارە لەم بارەدا: ' + U(num(it.boxes, 0)) + ' کارتۆن · ' + U(num(it.pieces, 0)) + ' دانە'
           + (x.notification?.queued ? ' · کڕیار بە یەک ئاگاداری لە پۆرتاڵ ئاگادار کرایەوە' : (c && !c.has_account ? ' · هەژماری پۆرتاڵی نییە' : '')) + '</div>'
           + (x.prealerts_waiting ? '<div class="gl-pre">📦 ' + U(x.prealerts_waiting) + ' تراکینگی پێشوەختەی ئەم کڕیارە هێشتا نەگەیشتوون.</div>' : '')
           + (x.whatsapp_text ? '<div class="gl-wa">' + kit.waHtml(x.whatsapp_text) + '</div>'
-            + '<div class="actions"><button type="button" class="btn primary" data-share="' + esc(it.id) + '">ناردن بۆ واتسەپ</button><button type="button" class="btn" data-copy="' + esc(it.id) + '">کۆپی نووسین</button></div>' : '')
+            + '<div class="actions"><button type="button" class="btn primary" data-share="' + esc(id) + '">ناردن بۆ واتسەپ</button><button type="button" class="btn" data-copy="' + esc(id) + '">کۆپی نووسین</button></div>' : '')
           + '</div>';
       });
       const notes = [held.size && '⚠️ ' + U(held.size) + ' پارسێل بێ بڕیار مانەوە و تۆمار نەکران.', failed.size && '✕ ' + U(failed.size) + ' پارسێل نەگەیشتنە سێرڤەر؛ دووبارە سکانیان بکە.',
         refused.size && '✕ ' + U(refused.size) + ' پارسێل وەرنەگیران.', dup.size && '↺ ' + U(dup.size) + ' پارسێل پێشتر وەرگیرابوون.'].filter(Boolean);
       summaryEl.innerHTML = blocks.join('') + (notes.length ? '<div class="gco-warn">' + notes.join('<br>') + '</div>' : '')
         + '<div class="modal-foot"><button type="button" class="btn primary" data-again>📦 کڕیارێکی تر</button><button type="button" class="btn" data-close>داخستن</button></div>';
-      const byId = new Map(out.filter((x) => x.item?.id).map((x) => [String(x.item.id), x]));
+      summaryEl.querySelectorAll('[data-resend]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true; b.textContent = 'ناردن…';
+        await sendSummaries([b.dataset.resend]);
+        if (m.isConnected) drawSummary(); else finishQuietly();
+      }));
       summaryEl.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', async () => {
-        const x = byId.get(b.dataset.share); if (!x) return;
+        const x = sums.get(b.dataset.share); if (!x?.whatsapp_text) return;
         if (!(await kit.shareFiles([], x.whatsapp_text))) window.open(kit.waLink(x.customer?.whatsapp_phone, x.whatsapp_text), '_blank', 'noopener');
       }));
-      summaryEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => { const x = byId.get(b.dataset.copy); if (x) kit.copy(x.whatsapp_text); }));
-      summaryEl.querySelector('[data-again]').addEventListener('click', () => bulkReceive(load, { type: typeIn.value.trim(), unit, date: dateIn.value }).catch(bad));
-      summaryEl.querySelector('[data-again]').focus();
+      summaryEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => { const x = sums.get(b.dataset.copy); if (x?.whatsapp_text) kit.copy(x.whatsapp_text); }));
+      summaryEl.querySelector('[data-again]').addEventListener('click', () => bulkReceive(load, { type: fixed?.type || typeIn.value.trim(), unit: fixed?.unit || unit, date: fixed?.date || dateIn.value }).catch(bad));
+      (summaryEl.querySelector('[data-resend]') || summaryEl.querySelector('[data-again]')).focus();
     }
 
-    // When the dialog closes: stop the camera; scans still on their way finish, then the summary goes out.
+    // When the dialog closes: stop the camera; scans still on their way finish, then what is unsent goes out.
     const observer = new MutationObserver(() => {
       if (document.getElementById('glModal') === m) return;
       observer.disconnect();
       closed = true;
       try { cam?.stop(); } catch { /* already closed */ }
       if (queue.length) kit.toast(queue.length + ' پارسێل هێشتا دەنێردرێن…');
-      else if (!finished) finishQuietly();
+      else finishQuietly();
     });
     observer.observe(document.body, { childList: true });
 

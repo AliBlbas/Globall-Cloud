@@ -253,7 +253,11 @@ const surfaceChecks = [
       && ops.includes("fd.append('bulk', '1');") && ops.includes("fd.append('session', session);") && ops.includes("kit.post('receive_summary', { item_id: id, session, trackings:")
       && ops.includes("onCode: (code, info) => enqueue(code, { format: info?.format, method: 'camera' })") && ops.includes("if (LR.isShopOrder?.(code)) return { code, skip: 'order' };")
       && ops.includes("kind === 'prealert_other_customer'") && ops.includes("kind === 'duplicate_parcel'") && (ops.match(/scannerInput\(input, /g) || []).length >= 3
-      && ops.includes('retry: failed.has(code) });') && existsSync(join(ROOT, 'tests/cargo-bulk-scan.browser.mjs'))
+      && ops.includes('push(before ? { ...before, retry: true } :') && existsSync(join(ROOT, 'tests/cargo-bulk-scan.browser.mjs'))
+      && ops.includes('fixed = { owner: owner(), type: typeIn.value.trim(), unit, date: dateIn.value };') && ops.includes('++lookupSeq; customer = null; sync();')
+      && ops.includes('data-resend=') && ops.includes('for (const wait of [0, 4000, 15000])')
+      && loads.includes("root.querySelector('[data-bulk-scan]')?.addEventListener") && loads.includes("m.querySelector('[data-bulk-scan]')?.addEventListener")
+      && !loads.includes("querySelector('[data-bulk]')?.addEventListener('click', () => ops()")
       && lr.includes('declined.add(code)') && lr.includes("onCode(code, { format: formatName(format) }) !== false")
       && loads.includes('typeof ops()?.bulkReceive === \'function\'') && loads.includes('typesFor: (origin, mode) => typesFor(origin, mode),')
       && fn.includes("if (action === 'receive_summary')") && fn.includes("code: 'prealert_other_customer'") && fn.includes('const wantStickers = !bulk &&')
