@@ -616,8 +616,11 @@ async function customerLookup(admin: any, can: Caps, url: URL) {
 
 // Was this carrier parcel already received? Checked before the photos are
 // uploaded, so a second scan of the same label is caught at once.
-async function findParcel(admin: any, tracking: string) {
-  const { data, error } = await admin.from('cargo_parcels').select('tracking_number,carrier,kind,carton_no,carton_total,load_id,item_id,gc_code,received_on,created_at').eq('tracking_number', tracking).limit(1)
+// Given a camera scan's id, also says whether the parcel was received in that scan: its first
+// answer was lost, so the phone sent it again. A parcel received before (in another scan, or one
+// by one) is never counted as one of this scan.
+async function findParcel(admin: any, tracking: string, session: string | null = null) {
+  const { data, error } = await admin.from('cargo_parcels').select('tracking_number,carrier,kind,carton_no,carton_total,load_id,item_id,gc_code,received_on,created_at,receive_session').eq('tracking_number', tracking).limit(1)
   if (error) throw error
   const p = (data ?? [])[0]
   if (!p) return null
@@ -630,7 +633,8 @@ async function findParcel(admin: any, tracking: string) {
   return { tracking_number: p.tracking_number, carrier: p.carrier ?? null, load_id: p.load_id, load_code: l.data?.load_code ?? null,
     origin: originOf(l.data), mode: modeOf(l.data), item_id: p.item_id, gc_code: p.gc_code ?? null,
     customer_label: i.data?.customer_label ?? null, item_type: i.data?.item_type ?? null, received_on: p.received_on,
-    kind: p.kind === 'sticker' ? 'sticker' : 'carrier', carton_no: p.carton_no ?? null, carton_total: p.carton_total ?? null }
+    kind: p.kind === 'sticker' ? 'sticker' : 'carrier', carton_no: p.carton_no ?? null, carton_total: p.carton_total ?? null,
+    ...(session ? { this_scan: p.receive_session === session } : {}) }
 }
 async function parcelLookup(admin: any, can: Caps, url: URL) {
   if (!can.origins.length && !can.erbil && !can.rates) throw forbidden()
@@ -923,7 +927,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   if (wantStickers && stickerCount > MAX_STICKERS) throw bad(`At most ${MAX_STICKERS} stickers can be printed at once`)
   let prealert: Awaited<ReturnType<typeof findPrealert>> = null
   if (tracking) {
-    const seen = await findParcel(admin, tracking)
+    const seen = await findParcel(admin, tracking, session)
     if (seen) throw new Fail(409, 'This parcel was already received.', { code: 'duplicate_parcel', parcel: seen })
     prealert = await findPrealert(admin, tracking)
   }
@@ -968,6 +972,8 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     p_boxes: boxes, p_pieces: pieces, p_dubai_weight_kg: dubaiKg, p_cbm: cbm, p_received_on: receivedOn,
     p_photos: up.photos, p_rate_usd_per_kg: rate, p_actor: staff.id,
     p_tracking: tracking, p_carrier: carrier, p_read_method: readMethod,
+    // The scan's id stays with the parcel: its summary counts exactly the parcels of the scan.
+    ...(session ? { p_session: session } : {}),
   })
   if (error) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw error }
   const item = Array.isArray(data) ? data[0] : data
@@ -1000,7 +1006,8 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
 
 // The end of a camera scan: one portal notice and one WhatsApp text for the
 // parcels of the scan that this staff member put on the line. The phone sends
-// the numbers it saved, so no clock is trusted; sending the summary twice for
+// the numbers it saved, and only those the scan received (each parcel keeps its
+// scan's id) are counted, so no clock is trusted; sending the summary twice for
 // the same scan changes nothing, as the notice has one key per scan.
 const SUMMARY_MAX = 5000
 async function receiveSummary(admin: any, staff: any, can: Caps, body: any) {
@@ -1017,7 +1024,7 @@ async function receiveSummary(admin: any, staff: any, can: Caps, body: any) {
   if (!can.origins.includes(origin)) throw forbidden(`Only ${origin} warehouse staff can receive goods into this load`)
   let parcels = 0
   for (const part of chunks(trackings, 150)) {
-    const r = await admin.from('cargo_parcels').select('tracking_number').eq('item_id', id).eq('created_by', staff.id).in('tracking_number', part)
+    const r = await admin.from('cargo_parcels').select('tracking_number').eq('item_id', id).eq('created_by', staff.id).eq('receive_session', session).in('tracking_number', part)
     if (r.error) throw r.error
     parcels += (r.data ?? []).length
   }

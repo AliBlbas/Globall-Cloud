@@ -44,7 +44,7 @@
     } catch { return null; }
   })();
 
-  const S = { can: {}, loads: [], load: null, items: [], summary: null, typeCache: {}, mode: storedRoute?.mode || 'land', modeChosen: Boolean(storedRoute), origin: storedRoute?.origin || 'all', rateRoute: null, filter: 'all', q: '', selected: new Set(), loadId: null,
+  const S = { can: {}, loads: [], load: null, items: [], summary: null, typeCache: {}, mode: storedRoute?.mode || 'land', modeChosen: Boolean(storedRoute), origin: storedRoute?.origin || 'all', rateRoute: null, filter: 'all', q: '', selected: new Set(), loadId: null, want: null,
     // Set by gc-cargo-sections: the region a Cargo tab is locked to, where «back» returns, and the tab that owns this view.
     region: null, modeByRegion: {}, back: null, backLabel: '', ctx: null };
 
@@ -201,7 +201,9 @@
     // (after a save the focused button is gone and focus falls to <body>).
     escHandler = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) closeModal(); };
     document.addEventListener('keydown', escHandler);
-    setTimeout(() => back.querySelector('input:not([type=hidden]):not([type=file]),select,textarea,button:not([data-close])')?.focus(), 30);
+    // The first field gets focus, unless the dialog's own code has already put focus inside it
+    // (the parcel scan chooses its field itself: a barcode scanner must not type into another one).
+    setTimeout(() => { if (back.isConnected && !back.contains(document.activeElement)) back.querySelector('input:not([type=hidden]):not([type=file]),select,textarea,button:not([data-close])')?.focus(); }, 30);
     return back;
   }
   let escHandler = null;
@@ -251,7 +253,7 @@
   }
 
   async function renderList() {
-    S.loadId = null; S.load = null; S.page = null;
+    S.want = null; S.loadId = null; S.load = null; S.page = null;
     const list = await api('?view=loads');
     S.can = list.can || {}; S.loads = list.loads || [];
 
@@ -409,8 +411,12 @@
   }
 
   // ---------- one load ----------
+  // S.want is the load staff asked for last. A slower answer for an earlier one is dropped, so the
+  // page never jumps back to a load staff have already left.
   async function openLoad(id) {
+    S.want = id;
     const r = await api('?view=load&id=' + encodeURIComponent(id));
+    if (S.want !== id) return;
     S.can = r.can || S.can; S.load = r.load; S.items = r.items || []; S.summary = r.summary; S.loadId = id; S.selected.clear(); S.page = null;
     S.mode = routeOf(r.load).mode;
     if (S.filter === 'all' && !S.q) S.filter = defaultFilter();
@@ -792,7 +798,7 @@
         const r = await api('', { method: 'POST', form: fd, timeout: 120000 });
         showReceipt(r, sent);
         form.hidden = true;
-        if (S.loadId === load.id) openLoad(load.id).catch(() => {});
+        refreshLoad(load.id).catch(() => {});
       } catch (err) {
         if (err.body?.code === 'duplicate_parcel') {
           duplicate = err.body.parcel || { load_code: '' };
@@ -1230,7 +1236,7 @@
 
   async function render() {
     if (S.page && typeof ops()?.[S.page] === 'function') return ops()[S.page](S.pageArg);
-    if (S.loadId) return openLoad(S.loadId);
+    if (S.want || S.loadId) return openLoad(S.want || S.loadId);
     return renderList();
   }
   window.gcStaffLoadsRender = () => { S.region = null; S.back = null; S.ctx = 'loads'; return render().catch((e) => { fail(e); }); };
@@ -1248,6 +1254,8 @@
     if (keep) return render();
     return renderList();
   }
+  // After work in a dialog: the load's page is drawn again only if staff are still on it (or opening it).
+  const refreshLoad = (id) => (id && S.want === id ? openLoad(id) : Promise.resolve());
   // Open a load from another section (all loads, Erbil, a warehouse, the manifest); «back» returns there.
   function openLoadFrom(id, back, label) {
     S.back = typeof back === 'function' ? back : null; S.backLabel = label || '';
@@ -1258,7 +1266,7 @@
   window.gcCargoKit = Object.freeze({
     api, post, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, day, today, kg, cbm, waHtml, waLink, shareFiles, copy,
     photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, payPill, PAY, state: S, view, fail,
-    openLoad: (id) => openLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
+    openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,
     typesFor: (origin, mode) => typesFor(origin, mode),
   });

@@ -260,6 +260,18 @@ const surfaceChecks = [
       && !loads.includes("querySelector('[data-bulk]')?.addEventListener('click', () => ops()")
       && loads.includes('const known = customer && typed && key(customer.gc_code) === key(typed) ? customer : null;') && ops.includes('gcKey(preset.customer.gc_code) === gcKey(gc.value)')
       && fn.includes("if (parcels && note.linked && !note.queued) throw new Fail(503,") && fn.includes("code: 'notice_not_saved'")
+      // each parcel keeps its scan: the summary counts only that scan's, a lost answer is told from an earlier receipt
+      && fn.includes(".eq('receive_session', session).in('tracking_number', part)") && fn.includes('...(session ? { p_session: session } : {}),')
+      && fn.includes('...(session ? { this_scan: p.receive_session === session } : {})') && ops.includes('if (ours && job.retry && p.this_scan === true) {')
+      && /p_session uuid default null/.test(read('supabase/migrations/20261214193720_cargo_parcel_receive_session.sql'))
+      // nothing is added once the scan is finished; a parcel read from the first label's photo is never lost
+      && ops.includes('if (finished) return false;\n      failed.delete(job.code); refused.delete(job.code);') && ops.includes("const off = () => (finished ? ' disabled' : '');")
+      && ops.includes('for (const [code, p] of photo) {') && ops.includes('data-photo-add') && ops.includes("if (photo.size && !window.confirm(")
+      // a late answer for a load staff already left never pulls the page back to it
+      && loads.includes('    if (S.want !== id) return;') && loads.includes('const refreshLoad = (id) => (id && S.want === id ? openLoad(id) : Promise.resolve());')
+      && !ops.includes('kit.openLoad(load.id)')
+      // the dialog keeps the field the scan chose: a barcode scanner never types into the customer code
+      && loads.includes('if (back.isConnected && !back.contains(document.activeElement))') && ops.includes("(ready() ? ((touch && $('[data-live]')) || input) :")
       && lr.includes('declined.add(code)') && lr.includes("onCode(code, { format: formatName(format) }) !== false")
       && loads.includes('typeof ops()?.bulkReceive === \'function\'') && loads.includes('typesFor: (origin, mode) => typesFor(origin, mode),')
       && fn.includes("if (action === 'receive_summary')") && fn.includes("code: 'prealert_other_customer'") && fn.includes('const wantStickers = !bulk &&')

@@ -171,6 +171,7 @@
 .gcb-done{display:grid;gap:8px;padding:12px;border-radius:15px;border:1px solid rgba(99,232,182,.4);background:rgba(99,232,182,.06);margin-bottom:10px}
 .gcb-done .actions{display:flex;gap:8px;flex-wrap:wrap}
 .gcb-unsent{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.gcb-photo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-basis:100%;padding:8px 10px;border-radius:12px;border:1px solid rgba(255,211,125,.55);background:rgba(255,211,125,.08);font-size:13px}
 @media(max-width:780px){
   .gcb-grid{grid-template-columns:1fr 1fr}
   .gcb-grid .gcb-unit{grid-column:1/-1}
