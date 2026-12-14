@@ -233,3 +233,10 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
   .gl-region-mode{min-height:46px;padding:8px 11px}
 }
 @media(prefers-reduced-motion:reduce){.gl-region-mode{transition:none}}
+/* Two ways to scan: one label, or many parcels of one customer with the camera kept open */
+.gl-scan:has(.gl-bulk-btn){grid-template-columns:auto auto 1fr}
+#glModal .gl-bulk-btn{border-color:rgba(255,211,125,.6)!important;background:rgba(255,211,125,.12)!important;color:#ffe2a3!important}
+@media(max-width:780px){
+  .gl-scan:has(.gl-bulk-btn){grid-template-columns:1fr 1fr}
+  .gl-scan:has(.gl-bulk-btn) .form-field{grid-column:1/-1}
+}

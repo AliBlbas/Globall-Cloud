@@ -27,7 +27,7 @@ const SHOTS = [
   { name: 'portal-messages', role: 'customer', url: '/#messages' },
   { name: 'portal-notifications', role: 'customer', url: '/#notifications' },
   { name: 'portal-settings', role: 'customer', url: '/#settings' },
-  { name: 'portal-dark', role: 'customer', url: '/#overview', action: async (page) => { await page.locator('[data-theme-toggle]').first().click(); await page.waitForTimeout(400); } },
+  { name: 'portal-dark', role: 'customer', url: '/#overview', action: async (page) => { await page.locator('#appView [data-theme-toggle]').click(); await page.waitForTimeout(400); } },
   { name: 'staff-login', role: 'anon', url: '/staff' },
   { name: 'staff-home', role: 'staff', url: '/staff' },
   { name: 'staff-loads', role: 'staff', url: '/staff-os-v5.html?tab=loads' },
