@@ -622,6 +622,21 @@ async function openIssues(repo, label) {
   return (list || []).filter((i) => !i.pull_request)
 }
 
+// GitHub tells an assignee about a new issue whatever their watch settings
+// are, so an alert reaches the owner by email and in the app. If the
+// assignment fails (for example when the owner is an organisation), the
+// issue is still there.
+async function assignOwner(repo, number) {
+  const owner = env.GITHUB_REPOSITORY_OWNER || repo.split('/')[0]
+  if (!number || !owner) return
+  try {
+    await gh('POST', `/repos/${repo}/issues/${number}/assignees`, { assignees: [owner] })
+    log(`assigned issue #${number} to the repository owner`)
+  } catch (error) {
+    log(`warning: could not assign issue #${number} (${error.message}); the issue is open all the same`)
+  }
+}
+
 async function alert(args) {
   const repo = env.GITHUB_REPOSITORY
   const label = 'backup-failure'
@@ -646,6 +661,7 @@ async function alert(args) {
     } else {
       const issue = await gh('POST', `/repos/${repo}/issues`, { title: `⚠️ Backup failed · باکئەپ شکستی هێنا — ${when}`, body, labels: [label] })
       log(`opened issue #${issue?.number}`)
+      await assignOwner(repo, issue?.number)
     }
   } else {
     for (const issue of open) {
@@ -669,8 +685,9 @@ async function alert(args) {
         '',
         `Previous set: \`${anomaly.previous}\` · New set: \`${anomaly.set}\`${run_url ? ` · ${run_url}` : ''}`,
       ].join('\n') + FOOTER
-      await gh('POST', `/repos/${repo}/issues`, { title: `🔎 Data shrank sharply · داتا زۆر کەم بووەتەوە — ${when}`, body, labels: [aLabel] })
+      const issue = await gh('POST', `/repos/${repo}/issues`, { title: `🔎 Data shrank sharply · داتا زۆر کەم بووەتەوە — ${when}`, body, labels: [aLabel] })
       log('opened a data-shrink anomaly issue')
+      await assignOwner(repo, issue?.number)
     }
   }
 }
