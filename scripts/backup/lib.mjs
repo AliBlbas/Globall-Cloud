@@ -192,6 +192,19 @@ export function rowCounts(text) {
   return counts
 }
 
+// pg_cron owns the cron schema, so `supabase db dump --data-only` leaves its
+// rows out, and on Supabase the postgres role may read cron.job but neither
+// write it nor move pg_cron's sequences. Jobs therefore come back through
+// pg_cron's own functions in extras.sql (switched off). Should a dump ever
+// carry cron rows, they are left out here rather than failing the restore,
+// and the report says so.
+const NOT_LOADED_SCHEMAS = new Map([['cron', 'pg_cron rows: jobs are made again from extras.sql; run history stays in the backup file']])
+
+// The line extras.sql uses for each pg_cron job (see managed-extras.sql).
+export const CRON_JOB_LINE = /^SELECT cron\.alter_job\(cron\.schedule\(/gm
+
+const SETVAL_RE = /^SELECT pg_catalog\.setval\('((?:[^']|'')+)', -?\d+, (?:true|false)\);$/
+
 // Adapt data.sql to the database it is restored into.
 //
 // App schemas (public, private, ...) are created by schema.sql, so their rows
@@ -200,7 +213,7 @@ export function rowCounts(text) {
 // than production. An empty managed table the target lacks is skipped; a
 // managed column the target lacks is dropped from the COPY; a managed table
 // that has rows but no home in the target is a hard error, because loading
-// would lose data.
+// would lose data. pg_cron rows are left out, as described above.
 //
 // `target` maps "schema.table" -> Set(columns) for the target's managed tables.
 export function planDataRestore(text, target, { managed = MANAGED_SCHEMAS } = {}) {
@@ -208,11 +221,17 @@ export function planDataRestore(text, target, { managed = MANAGED_SCHEMAS } = {}
   const blocks = scanCopyBlocks(lines)
   const skipped = []
   const droppedColumns = []
+  const notRestored = []
   const errors = []
   const replace = new Map()
   for (const b of blocks) {
     if (!managed.has(b.schema)) continue
     const id = `${b.schema}.${b.table}`
+    if (NOT_LOADED_SCHEMAS.has(b.schema)) {
+      replace.set(b.start, { drop: true, block: b })
+      notRestored.push({ table: id, rows: b.rows, reason: NOT_LOADED_SCHEMAS.get(b.schema) })
+      continue
+    }
     const have = target.get(id)
     if (!have) {
       if (b.rows === 0) { skipped.push(id); replace.set(b.start, { drop: true, block: b }) }
@@ -226,12 +245,17 @@ export function planDataRestore(text, target, { managed = MANAGED_SCHEMAS } = {}
     droppedColumns.push({ table: id, columns: missing, rows: b.rows })
     replace.set(b.start, { keep, block: b })
   }
-  if (errors.length) return { ok: false, errors, skipped, droppedColumns, sql: null }
+  if (errors.length) return { ok: false, errors, skipped, droppedColumns, notRestored, sql: null }
 
   const out = []
   for (let i = 0; i < lines.length; i++) {
     const change = replace.get(i)
-    if (!change) { out.push(lines[i]); continue }
+    if (!change) {
+      const sv = SETVAL_RE.exec(lines[i])
+      if (sv && NOT_LOADED_SCHEMAS.has(parseQualifiedName(sv[1].replace(/''/g, "'"))[0])) continue
+      out.push(lines[i])
+      continue
+    }
     const { block } = change
     if (change.drop) { i = block.end; continue }
     const cols = block.columns.filter((_, k) => change.keep[k]).map(quoteIdent).join(', ')
@@ -243,15 +267,20 @@ export function planDataRestore(text, target, { managed = MANAGED_SCHEMAS } = {}
     out.push('\\.')
     i = block.end
   }
-  return { ok: true, errors, skipped, droppedColumns, sql: out.join('\n') }
+  return { ok: true, errors, skipped, droppedColumns, notRestored, sql: out.join('\n') }
 }
 
 // Statements run inside the restore transaction, after the data load. A drill
 // database must never call the outside world: pg_cron jobs and queued pg_net
 // requests from production would otherwise fire against live services.
+// extras.sql makes the backed-up jobs again already switched off; this also
+// switches off any job the target had. pg_cron's own function is used because
+// postgres cannot write cron.job on Supabase.
 export const QUIET_OUTBOUND_SQL = `DO $gc_backup$
 BEGIN
-  IF to_regclass('cron.job') IS NOT NULL THEN UPDATE cron.job SET active = false; END IF;
+  IF to_regclass('cron.job') IS NOT NULL THEN
+    PERFORM cron.alter_job(jobid, active := false) FROM cron.job WHERE active AND username = current_user;
+  END IF;
   IF to_regclass('net.http_request_queue') IS NOT NULL THEN DELETE FROM net.http_request_queue; END IF;
 END
 $gc_backup$;`

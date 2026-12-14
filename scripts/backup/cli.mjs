@@ -22,7 +22,7 @@ import { join } from 'node:path'
 import { createS3Client } from './s3.mjs'
 import { createStorageClient } from './storage.mjs'
 import {
-  DB_FILES, DEFAULT_BUCKET, MANAGED_SCHEMAS, QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg,
+  DB_FILES, DEFAULT_BUCKET, MANAGED_SCHEMAS, QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg, CRON_JOB_LINE,
   formatBytes, isStamp, keys, mapLimit, planDataRestore, projectRefFromUrl, qualified, requireEnv, rowCounts,
   sample, sanitizePsqlOutput, sha256Hex, shrinkingTables, stampOf,
 } from './lib.mjs'
@@ -192,6 +192,7 @@ async function dbUpload(args) {
     const managed = {
       policies: (extrasText.match(/^CREATE POLICY /gm) || []).length,
       triggers: (extrasText.match(/^CREATE (?:CONSTRAINT )?TRIGGER /gm) || []).length,
+      cron_jobs: (extrasText.match(CRON_JOB_LINE) || []).length,
     }
 
     const prevKey = await latestKey(s3, 'db/', '/manifest.json')
@@ -238,7 +239,7 @@ async function dbUpload(args) {
       `### ✅ Database backup ${stamp}`,
       `- Tables: ${Object.keys(counts).length} · Files: ${files.length} (encrypted, re-downloaded and checked)`,
       `- Size: ${formatBytes(files.reduce((a, f) => a + f.plain_bytes, 0))} → ${formatBytes(files.reduce((a, f) => a + f.stored_bytes, 0))} in R2`,
-      `- Storage rules kept: ${managed.policies} policies, ${managed.triggers} triggers on auth/storage`,
+      `- Storage rules kept: ${managed.policies} policies, ${managed.triggers} triggers on auth/storage · scheduled jobs (pg_cron): ${managed.cron_jobs}`,
       shrinking.length ? `- ⚠️ ${shrinking.length} table(s) shrank sharply since the last backup (see the anomaly issue)` : '- No table shrank sharply since the last backup',
     ].join('\n'))
     log(`database set ${stamp}: ${Object.keys(counts).length} tables, ${totalRows > 0 ? 'rows present' : 'no rows'}`)
@@ -453,10 +454,11 @@ async function restoreDb(args) {
   const extras = await psql(dbUrl, ['-q', '-v', 'ON_ERROR_STOP=0', '-f', join(dir, 'extras.sql')])
   const extrasErrors = (extras.stderr.match(/ERROR:/g) || []).length
   if (extrasErrors) console.error(`extras.sql: ${extrasErrors} statement(s) failed:\n${sanitizePsqlOutput(extras.stderr)}`)
-  const report = { target: target.local ? 'local' : target.host, seconds: Math.round((Date.now() - started) / 1000), skipped: plan.skipped, dropped_columns: plan.droppedColumns.map((d) => ({ table: d.table, columns: d.columns })), extras_errors: extrasErrors, outbound_quieted: !args['keep-outbound'] }
+  const report = { target: target.local ? 'local' : target.host, seconds: Math.round((Date.now() - started) / 1000), skipped: plan.skipped, dropped_columns: plan.droppedColumns.map((d) => ({ table: d.table, columns: d.columns })), extras_errors: extrasErrors, outbound_quieted: !args['keep-outbound'], not_restored: plan.notRestored.map((n) => ({ table: n.table, rows: n.rows })) }
   await writeFile(join(dir, 'restore-report.json'), JSON.stringify(report, null, 1))
   log(`restored into ${report.target} in ${report.seconds}s; skipped empty managed tables: ${plan.skipped.length}; managed columns dropped: ${plan.droppedColumns.length}`)
   for (const d of plan.droppedColumns) log(`  note: target lacks ${d.table} column(s) ${d.columns.join(', ')} (older Supabase version)`)
+  for (const n of plan.notRestored) log(`  not loaded on purpose: ${n.table}, ${n.rows} row(s): ${n.reason}`)
   if (extrasErrors) process.exitCode = 1
 }
 
@@ -468,7 +470,8 @@ async function checkRestore(args) {
   const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'))
   const report = existsSync(join(dir, 'restore-report.json')) ? JSON.parse(await readFile(join(dir, 'restore-report.json'), 'utf8')) : { skipped: [] }
   const skipped = new Set(report.skipped || [])
-  const tables = Object.keys(manifest.row_counts).filter((t) => !skipped.has(t))
+  const notRestored = new Set((report.not_restored || []).map((n) => n.table))
+  const tables = Object.keys(manifest.row_counts).filter((t) => !skipped.has(t) && !notRestored.has(t))
   const parts = tables.map((t) => {
     const dot = t.indexOf('.')
     return `select ${sqlLiteral(t)}, count(*) from ${qualified(t.slice(0, dot), t.slice(dot + 1))}`
@@ -486,27 +489,30 @@ async function checkRestore(args) {
     (select count(*) from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname in ('auth','storage')),
     (select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace join pg_proc f on f.oid = t.tgfoid join pg_namespace fn on fn.oid = f.pronamespace
        where n.nspname in ('auth','storage') and not t.tgisinternal and fn.nspname not in ('auth','storage','supabase_functions')),
-    (select case when to_regclass('cron.job') is null then 0 else (select count(*) from cron.job where active) end)`
+    (select case when to_regclass('cron.job') is null then 0 else (select count(*) from cron.job where active) end),
+    (select case when to_regclass('cron.job') is null then 0 else (select count(*) from cron.job) end)`
   const m = await psql(dbUrl, ['-At', '-F', '\t', '-v', 'ON_ERROR_STOP=1', '-c', managedQ])
   if (m.code !== 0) throw new Error(`managed-schema check failed: ${sanitizePsqlOutput(m.stderr)}`)
-  const [policies, triggers, activeCron] = m.stdout.trim().split('\t').map(Number)
+  const [policies, triggers, activeCron, cronJobs] = m.stdout.trim().split('\t').map(Number)
   const problems = []
   if (mismatched.length) problems.push(`${mismatched.length} table(s) have a different row count than the backup: ${mismatched.slice(0, 10).join(', ')}`)
   if (policies < (manifest.managed?.policies || 0)) problems.push(`only ${policies} of ${manifest.managed.policies} auth/storage policies were restored`)
   if (triggers < (manifest.managed?.triggers || 0)) problems.push(`only ${triggers} of ${manifest.managed.triggers} auth/storage triggers were restored`)
+  if (cronJobs < (manifest.managed?.cron_jobs || 0)) problems.push(`only ${cronJobs} of ${manifest.managed.cron_jobs} pg_cron jobs were restored`)
   if (report.outbound_quieted !== false && activeCron > 0) problems.push(`${activeCron} cron job(s) are still active in the restored database`)
-  const result = { tables: tables.length, matched: tables.length - mismatched.length, skipped: skipped.size, policies, triggers, problems }
+  const result = { tables: tables.length, matched: tables.length - mismatched.length, skipped: skipped.size, not_restored: [...notRestored], policies, triggers, cron_jobs: cronJobs, active_cron: activeCron, problems }
   await writeFile(join(dir, 'check-report.json'), JSON.stringify(result, null, 1))
   const ok = !problems.length
   await summary([
     `### ${ok ? '✅' : '❌'} Restore drill · تاقیکردنەوەی گەڕاندنەوە (set ${manifest.set})`,
     `- Tables compared: ${tables.length} · Row counts identical: ${tables.length - mismatched.length}`,
-    `- auth/storage policies: ${policies} · triggers: ${triggers} · active cron jobs in the drill copy: ${activeCron}`,
+    `- auth/storage policies: ${policies} · triggers: ${triggers} · pg_cron jobs: ${cronJobs} (switched on: ${activeCron})`,
     skipped.size ? `- Empty Supabase-internal tables this Supabase version lacks (skipped): ${skipped.size}` : '',
+    notRestored.size ? `- Not loaded on purpose (history only, kept in the backup): ${[...notRestored].join(', ')}` : '',
     ...problems.map((p) => `- ❌ ${p}`),
   ].filter(Boolean).join('\n'))
   if (!ok) { for (const p of problems) console.error(`- ${p}`); process.exitCode = 1; return }
-  log(`restore check ok: ${tables.length} tables identical, ${policies} policies, ${triggers} triggers`)
+  log(`restore check ok: ${tables.length} tables identical, ${policies} policies, ${triggers} triggers, ${cronJobs} pg_cron job(s), ${activeCron} switched on`)
 }
 
 function sqlLiteral(value) {

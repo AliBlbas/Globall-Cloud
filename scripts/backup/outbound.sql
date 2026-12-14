@@ -16,7 +16,7 @@ select case when to_regclass('cron.job') is null then false else has_table_privi
 
 select concat_ws(E'\n',
   '-- Globall Cloud backup: outbound connections (REFERENCE ONLY; every line is commented out on purpose).',
-  '-- Restore drills switch pg_cron jobs off. After a real restore, re-create what is needed by hand.',
+  '-- pg_cron jobs come back SWITCHED OFF through extras.sql. Webhooks and Vault secrets are re-created by hand.',
   '',
   '-- Database webhooks on auth/storage tables (supabase_functions.http_request):',
   coalesce((
@@ -33,7 +33,7 @@ select concat_ws(E'\n',
 \if :gc_has_cron
 select concat_ws(E'\n',
   '',
-  '-- pg_cron jobs (their rows are also in data.sql):',
+  '-- pg_cron jobs as they were (extras.sql already makes them again, switched off):',
   coalesce((
     select string_agg(
       replace(format('-- select cron.schedule(%L, %L, %L);%s', coalesce(j.jobname, 'job-' || j.jobid), j.schedule, j.command, case when j.active then '' else '  -- was inactive' end), E'\n', E'\n-- ')

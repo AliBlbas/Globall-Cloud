@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { createS3Client, signRequest, uriEncode, encodeKeyPath } from '../scripts/backup/s3.mjs'
 import { createStorageClient, encodeObjectPath } from '../scripts/backup/storage.mjs'
 import {
-  QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg, datePath, isStamp, keys, parseQualifiedName, planDataRestore,
+  CRON_JOB_LINE, QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg, datePath, isStamp, keys, parseQualifiedName, planDataRestore,
   projectRefFromUrl, rowCounts, sanitizePsqlOutput, scanCopyBlocks, sha256Hex, shrinkingTables, stampOf,
 } from '../scripts/backup/lib.mjs'
 import { startFakeS3 } from './support/fake-s3.mjs'
@@ -126,6 +126,25 @@ check('restore plan drops a managed column the target lacks and skips an empty m
 check('restore plan rewrites only that COPY and keeps app rows unchanged', plan.sql.includes('COPY "auth"."users" ("id", "email") FROM stdin;\nu1\ta@example.invalid\nu2\tb@example.invalid\n\\.') && plan.sql.includes('COPY "public"."Globall Cloud" ("id", "note, with comma") FROM stdin;\n1\tSECRET-ROW-VALUE\n\\.') && !plan.sql.includes('vector_indexes') && plan.sql.startsWith('SET session_replication_role = replica;') && plan.sql.endsWith('RESET ALL;'))
 const lossy = planDataRestore(dump, new Map())
 check('restore plan refuses when a managed table with rows has no home in the target', !lossy.ok && lossy.sql === null && lossy.errors.some((e) => e.startsWith('auth.users:')))
+const withCron = [
+  'SET session_replication_role = replica;',
+  'COPY "cron"."job" ("jobid", "schedule", "command", "jobname", "active") FROM stdin;',
+  '3\t0 3 * * *\tselect 1\tnightly\tt',
+  '\\.',
+  'COPY "cron"."job_run_details" ("runid", "jobid") FROM stdin;',
+  '1\t3',
+  '2\t3',
+  '\\.',
+  'COPY "public"."shipments" ("id", "code") FROM stdin;',
+  '1\tGC-1',
+  '\\.',
+  `SELECT pg_catalog.setval('"cron"."jobid_seq"', 3, true);`,
+  `SELECT pg_catalog.setval('"cron"."runid_seq"', 2, true);`,
+  `SELECT pg_catalog.setval('"public"."shipments_id_seq"', 1, true);`,
+  'RESET ALL;',
+].join('\n')
+const cronPlan = planDataRestore(withCron, new Map([['cron.job', new Set(['jobid'])]]))
+check('restore plan never writes pg_cron tables or sequences (postgres may not on Supabase) and says what it left out', cronPlan.ok && !/"cron"/.test(cronPlan.sql) && cronPlan.sql.includes(`setval('"public"."shipments_id_seq"', 1, true)`) && cronPlan.sql.includes('COPY "public"."shipments" ("id", "code") FROM stdin;\n1\tGC-1\n\\.') && same(cronPlan.notRestored.map((n) => [n.table, n.rows]), [['cron.job', 1], ['cron.job_run_details', 2]]))
 check('restore plan leaves a dump unchanged when the target matches', planDataRestore(dump, new Map([['auth.users', new Set(['id', 'email', 'new_col'])], ['storage.vector_indexes', new Set(['id'])]])).sql === dump)
 
 const psqlErr = [
@@ -144,11 +163,13 @@ check('restore into another host needs that host named exactly', throwsLike(() =
 check('restore refuses something that is not a postgres URL', throwsLike(() => assertRestoreTarget('https://example.com'), /postgres/) && throwsLike(() => assertRestoreTarget('not a url'), /valid/))
 check('project refs are read only from real Supabase URLs', projectRefFromUrl('https://abcdefghijklmnopqrst.supabase.co') === 'abcdefghijklmnopqrst' && projectRefFromUrl('https://evil.example/abcdefghijklmnopqrst.supabase.co') === null)
 check('sharp shrinks are reported as percentages only', same(shrinkingTables({ 'public.a': 100, 'public.b': 100, 'public.c': 5, 'public.d': 50 }, { 'public.a': 70, 'public.b': 90, 'public.c': 0 }), [{ table: 'public.d', dropPercent: 100 }, { table: 'public.a', dropPercent: 30 }]))
-check('a restore drill switches off pg_cron jobs and queued HTTP calls', /UPDATE cron\.job SET active = false/.test(QUIET_OUTBOUND_SQL) && /DELETE FROM net\.http_request_queue/.test(QUIET_OUTBOUND_SQL))
+check('a restore drill switches off pg_cron jobs through pg_cron and drops queued HTTP calls', /cron\.alter_job\(jobid, active := false\)/.test(QUIET_OUTBOUND_SQL) && !/UPDATE cron\.job/i.test(QUIET_OUTBOUND_SQL) && /DELETE FROM net\.http_request_queue/.test(QUIET_OUTBOUND_SQL))
 
 const extrasSql = read('scripts/backup/managed-extras.sql')
 const outboundSql = read('scripts/backup/outbound.sql')
 check('extras.sql generator reads only catalogs (policies, triggers), never rows', /from pg_policy/.test(extrasSql) && /from pg_trigger/.test(extrasSql) && !/from\s+(auth|storage|public)\./i.test(extrasSql))
+check('extras.sql makes pg_cron jobs again through pg_cron, switched off, only when pg_cron is there', /\\if :gc_has_cron/.test(extrasSql) && /'SELECT cron\.alter_job\(cron\.schedule\(%s\), database := nullif\(%L, current_database\(\)\), active := false\);/.test(extrasSql) && !/(insert into|update)\s+cron\./i.test(extrasSql) && extrasSql.trimEnd().endsWith("select '-- end of extras';"))
+check('backed-up pg_cron jobs are counted by their extras.sql line, comments aside', ("SELECT cron.alter_job(cron.schedule('a', '* * * * *', 'select 1'), database := nullif('postgres', current_database()), active := false);\nSELECT cron.alter_job(cron.schedule('0 4 * * *', 'select 2'), database := nullif('postgres', current_database()), active := false);\n-- SELECT cron.alter_job(cron.schedule(".match(CRON_JOB_LINE) || []).length === 2)
 check('extras.sql leaves database webhooks out', /fn\.nspname not in \('auth', 'storage', 'supabase_functions'\)/.test(extrasSql))
 check('outbound.sql never reads Vault secret values and comments out every line', !/decrypted_secret|s\.secret\b/.test(outboundSql) && /E'\\n', E'\\n-- '/.test(outboundSql))
 
@@ -224,7 +245,7 @@ async function runCliChecks() {
     check('db-upload writes five encrypted files, SHA256SUMS and the manifest', same(set1.map((k) => k.split('/').at(-1)), ['SHA256SUMS', 'data.sql.gpg', 'extras.sql.gpg', 'manifest.json', 'outbound.sql.gpg', 'roles.sql.gpg', 'schema.sql.gpg']))
     check('nothing readable is stored: no row values or SQL in R2', set1.filter((k) => k.endsWith('.gpg')).every((k) => { const b = s3.objects.get(k).body; return !b.includes(Buffer.from('SECRET-ROW-VALUE')) && !b.includes(Buffer.from('CREATE TABLE')) }))
     const manifest1 = JSON.parse(s3.objects.get(keys.dbFile(S1, 'manifest.json')).body)
-    check('the manifest records row counts, managed policies and triggers, and no secrets', manifest1.row_counts['public.shipments'] === 12 && manifest1.managed.policies === 1 && manifest1.managed.triggers === 1 && !JSON.stringify(manifest1).includes(PASSPHRASE) && !JSON.stringify(manifest1).includes('SECRET-ROW-VALUE'))
+    check('the manifest records row counts, managed policies and triggers, and no secrets', manifest1.row_counts['public.shipments'] === 12 && manifest1.managed.policies === 1 && manifest1.managed.triggers === 1 && manifest1.managed.cron_jobs === 1 && !JSON.stringify(manifest1).includes(PASSPHRASE) && !JSON.stringify(manifest1).includes('SECRET-ROW-VALUE'))
     check('db-upload reports the set to later steps', readFileSync(outputFile, 'utf8').includes(`db_set=${S1}`))
     r = await cli(['db-upload', '--dir', dir1, '--stamp', S1])
     check('a backup set is write-once: uploading the same stamp again fails', r.code !== 0 && /already exists/.test(r.stderr))
@@ -348,7 +369,7 @@ function writeDumpSet(dir, { shipments, outbox }) {
     'RESET ALL;',
     '',
   ].join('\n'))
-  writeFileSync(join(dir, 'extras.sql'), 'DROP POLICY IF EXISTS "p" ON "storage"."objects";\nCREATE POLICY "p" ON "storage"."objects" AS PERMISSIVE FOR SELECT TO "authenticated" USING (true);\n\nDROP TRIGGER IF EXISTS "t" ON "auth"."users";\nCREATE TRIGGER t AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION private.link();\n')
+  writeFileSync(join(dir, 'extras.sql'), `DROP POLICY IF EXISTS "p" ON "storage"."objects";\nCREATE POLICY "p" ON "storage"."objects" AS PERMISSIVE FOR SELECT TO "authenticated" USING (true);\n\nDROP TRIGGER IF EXISTS "t" ON "auth"."users";\nCREATE TRIGGER t AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION private.link();\n\n-- pg_cron jobs, made again SWITCHED OFF.\nSELECT cron.alter_job(cron.schedule('nightly', '0 3 * * *', 'select 1'), database := nullif('postgres', current_database()), active := false);\n-- end of extras\n`)
   writeFileSync(join(dir, 'outbound.sql'), '-- reference only\n')
 }
 

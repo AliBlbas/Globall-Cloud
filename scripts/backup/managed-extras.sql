@@ -1,16 +1,25 @@
 -- Writes extras.sql for one backup set. Run with:
 --   psql "$SUPABASE_DB_URL" -X -At -v ON_ERROR_STOP=1 -f scripts/backup/managed-extras.sql -o extras.sql
 --
--- `supabase db dump` skips the Supabase-managed schemas (auth, storage, ...),
--- but two kinds of object there belong to this app and must come back after a
--- restore:
+-- `supabase db dump` skips the Supabase-managed schemas (auth, storage, ...)
+-- and anything an extension owns, but three kinds of object there belong to
+-- this app and must come back after a restore:
 --   * Row Level Security policies on auth/storage tables (who may read or
---     upload which file), and
+--     upload which file),
 --   * triggers on auth/storage tables that call the app's own functions
---     (for example linking a new login to its customer record).
+--     (for example linking a new login to its customer record), and
+--   * scheduled pg_cron jobs. On Supabase the postgres role may read cron.job
+--     but not write it, so each job is made again through pg_cron's own
+--     functions, SWITCHED OFF: a restored copy must never call live services
+--     until someone decides it is production.
 -- Database webhooks (functions in supabase_functions) call live services, so
 -- they are left to outbound.sql, which is never applied automatically.
--- Only catalog metadata is read here, never table rows.
+-- Only catalog metadata and job definitions are read here, never app rows.
+
+\set QUIET on
+select case when to_regclass('cron.job') is null then false else has_table_privilege('cron.job', 'select') end as gc_has_cron
+\gset
+\set QUIET off
 
 with rls as (
   select n.nspname, c.relname,
@@ -62,6 +71,26 @@ select concat_ws(E'\n\n',
   '-- Applied by `node scripts/backup/cli.mjs restore-db` after roles.sql, schema.sql and data.sql.',
   (select string_agg(stmt, E'\n' order by nspname, relname) from rls),
   (select string_agg(stmt, E'\n\n' order by nspname, relname, polname) from policies),
-  (select string_agg(stmt, E'\n\n' order by nspname, relname, tgname) from triggers),
-  '-- end of extras'
+  (select string_agg(stmt, E'\n\n' order by nspname, relname, tgname) from triggers)
 );
+
+\if :gc_has_cron
+select concat_ws(E'\n',
+  '',
+  '-- pg_cron jobs, made again SWITCHED OFF. Switch one on by hand once this database is production:',
+  '--   select cron.alter_job(jobid, active := true) from cron.job where jobname = ''<name>'';',
+  coalesce((
+    select string_agg(
+      format('SELECT cron.alter_job(cron.schedule(%s), database := nullif(%L, current_database()), active := false);%s%s',
+        case when j.jobname is null then format('%L, %L', j.schedule, j.command)
+             else format('%L, %L, %L', j.jobname, j.schedule, j.command) end,
+        j.database,
+        case when j.active then '' else '  -- was switched off in production too' end,
+        case when j.username = current_user then '' else format('  -- ran as %s in production', j.username) end),
+      E'\n' order by j.jobid)
+    from cron.job j
+  ), '-- (no pg_cron jobs)')
+);
+\endif
+
+select '-- end of extras';

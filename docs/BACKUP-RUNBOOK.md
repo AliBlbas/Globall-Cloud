@@ -8,11 +8,11 @@
 
 | بەش | چی تێدایە | چەند جار |
 |---|---|---|
-| Database | `roles.sql`، `schema.sql`، `data.sql` (بە `supabase db dump`ـی فەرمی)؛ `extras.sql` (policy و trigger ـەکانی سەر `auth`/`storage` کە dump ـی ئاسایی جێیان دەهێڵێت)؛ `outbound.sql` (تەنها بۆ زانیاری: webhook، cron job، ناوی Vault secret) | هەموو ڕۆژێک، کۆپییەکی تەواو |
+| Database | `roles.sql`، `schema.sql`، `data.sql` (بە `supabase db dump`ـی فەرمی)؛ `extras.sql` (policy و trigger ـەکانی سەر `auth`/`storage`، و cron job ـەکانی pg_cron، کە dump ـی ئاسایی جێیان دەهێڵێت)؛ `outbound.sql` (تەنها بۆ زانیاری: webhook، cron job وەک خۆی، ناوی Vault secret) | هەموو ڕۆژێک، کۆپییەکی تەواو |
 | Storage | هەموو فایلێکی هەموو bucket ـێک (avatars، وێنەی بار، بەڵگەنامە، …) | هەموو ڕۆژێک؛ تەنها فایلی نوێ یان گۆڕاو بار دەکرێت |
 | مێژوو | هەر run ـێک تۆماری `status/runs/…-ok.json` یان `-failed.json` دەنووسێت | هەموو run ـێک |
 
-**ئەوەی تێیدا نییە** (لە کاتی گەڕاندنەوەی تەواودا بە دەست دووبارە دادەنرێنەوە): بەهای Vault secret ـەکان (تەنها ناوەکانیان لە `outbound.sql` هەن)، secret ـەکانی Edge Functions، ڕێکخستنەکانی Auth لە dashboard (SMTP، redirect URL)، و کۆدی Edge Functions (ئەوە لە git ـدایە).
+**ئەوەی تێیدا نییە** (لە کاتی گەڕاندنەوەی تەواودا بە دەست دووبارە دادەنرێنەوە): بەهای Vault secret ـەکان (تەنها ناوەکانیان لە `outbound.sql` هەن)، secret ـەکانی Edge Functions، ڕێکخستنەکانی Auth لە dashboard (SMTP، redirect URL)، و کۆدی Edge Functions (ئەوە لە git ـدایە). مێژووی run ـی cron job ـەکانیش (`cron.job_run_details`) تێیدا نییە: تەنها log ـە و pg_cron خاوەنیەتی.
 
 ## چۆن دەتپارێزێت
 
@@ -117,13 +117,17 @@ node scripts/backup/cli.mjs history            # کام ڕۆژ؟
    node scripts/backup/cli.mjs restore-db  --dir ./restore --db-url "$NEW_DB_URL" --confirm-host <host-ی-نوێ>
    node scripts/backup/cli.mjs check-restore --dir ./restore --db-url "$NEW_DB_URL" --confirm-host <host-ی-نوێ>
    ```
-   هەموو شتێک لە یەک transaction ـدایە: ئەگەر شتێک هەڵە بێت هیچ نانووسرێت. cron job ـەکان بە ناچالاکی دەگەڕێنەوە.
+   schema و داتا لە یەک transaction ـدان: ئەگەر شتێک هەڵە بێت هیچ نانووسرێت. دوای ئەوە `extras.sql` جێبەجێ دەکرێت (policy، trigger، و cron job). cron job ـەکان هەمیشە **بە کوژاوەیی** دەگەڕێنەوە، بۆ ئەوەی کۆپییەکی گەڕێندراوە خۆی پەیوەندی بە خزمەتگوزارییە زیندووەکانەوە نەکات.
 4. فایلەکان (پێشتر بەبێ `--apply` ببینە چی دەکات):
    ```bash
    RESTORE_SUPABASE_KEY=<service key ی project ـی نوێ> node scripts/backup/cli.mjs restore-storage --set latest --to-url https://<ref-ی-نوێ>.supabase.co --confirm-target <ref-ی-نوێ>
    … هەمان فەرمان + --apply
    ```
-5. بە دەست دووبارە دایبنێرەوە: Vault secret ـەکان (ناوەکانیان لە `./restore/outbound.sql` ـدایە)، secret ـەکانی Edge Functions، deploy ـی Functions، ڕێکخستنەکانی Auth (SMTP، redirect URL)، و webhook ـەکان. دوای دڵنیابوون لەوەی URL ـەکان بۆ project ـی نوێ دەچن، cron job ـەکان چالاک بکەرەوە (`update cron.job set active = true where jobname = …`).
+5. بە دەست دووبارە دایبنێرەوە: Vault secret ـەکان (ناوەکانیان لە `./restore/outbound.sql` ـدایە)، secret ـەکانی Edge Functions، deploy ـی Functions، ڕێکخستنەکانی Auth (SMTP، redirect URL)، و webhook ـەکان. دوای دڵنیابوون لەوەی URL ـەکان بۆ project ـی نوێ دەچن، cron job ـەکان یەک بە یەک چالاک بکەرەوە:
+   ```sql
+   select cron.alter_job(jobid, active := true) from cron.job where jobname = '<ناوی job>';
+   ```
+   (`update cron.job …` لەسەر Supabase ڕێگەی پێ نادرێت: `postgres` تەنها دەتوانێت `cron.job` بخوێنێتەوە.)
 6. project ref ـی نوێ لە ڕێکخستنەکانی سایت و workflow ـەکان (`SUPABASE_PROJECT_REF`) دابنێ.
 7. لە کۆتاییدا `./restore` بسڕەوە، چونکە داتای ناشاردراوە.
 
