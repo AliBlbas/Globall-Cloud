@@ -24,6 +24,58 @@ const helpers = new Function(`${[
 ].join('')}return { text, statusInfo };`)();
 const notice = helpers.text('بارەکەت GC-2026-4F7A21C9 گەیشت. INV-2026-0157 <img src=x onerror=alert(1)> GC-1005');
 
+// Run the request form's route guard against the real <select> markup from index.html.
+// A fake select keeps only what the guard uses: options, value and innerHTML.
+const decode = (value) => value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+const fakeSelect = (html) => {
+  const select = { options: [], selectedValue: '' };
+  Object.defineProperty(select, 'innerHTML', {
+    set(markup) {
+      select.options = [...markup.matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)].map(([, value, label]) => ({ value: decode(value), textContent: decode(label) }));
+      select.selectedValue = select.options[0]?.value ?? '';
+    },
+  });
+  Object.defineProperty(select, 'value', {
+    get: () => select.selectedValue,
+    set(value) { select.selectedValue = select.options.some((option) => option.value === value) ? value : ''; },
+  });
+  select.innerHTML = html;
+  return select;
+};
+const selectHtml = (id) => {
+  const match = index.match(new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`));
+  if (!match) throw new Error(`index.html has no #${id}`);
+  return match[1].replace(/\s*\n\s*/g, '');
+};
+const routeForm = { reqCountry: fakeSelect(selectHtml('reqCountry')), reqMode: fakeSelect(selectHtml('reqMode')), reqProduct: fakeSelect(selectHtml('reqProduct')) };
+const routeGuard = new Function('byId', `${[
+  pick(/  const esc = .*\n/),
+  pick(/  const REQUEST_MODES = .*\n/),
+  pick(/  const DUBAI_PRODUCTS = \{[\s\S]*?\n  \};\n/),
+  pick(/  const PROHIBITED_PRODUCT = .*\n/),
+  pick(/  let requestChoices = .*\n/),
+  pick(/  const requestProducts = [\s\S]*?\n  \};\n/),
+  pick(/  const fillChoices = [\s\S]*?\n  \};\n/),
+  pick(/  const syncRequestRoute = [\s\S]*?\n  \};\n/),
+].join('')}return syncRequestRoute;`)((id) => routeForm[id]);
+const routeOptions = (country, mode) => {
+  routeForm.reqCountry.value = country;
+  routeGuard();
+  if (mode) { routeForm.reqMode.value = mode; routeGuard(); }
+  return { modes: routeForm.reqMode.options.map((option) => option.value), products: routeForm.reqProduct.options.map((option) => option.value), product: routeForm.reqProduct.value };
+};
+const chinaAir = routeOptions('china', 'air');
+const chinaSea = routeOptions('china', 'sea');
+const usaAir = routeOptions('usa');
+const dubaiAir = routeOptions('dubai', 'air');
+const dubaiLand = routeOptions('dubai', 'land');
+const backToChina = routeOptions('china');
+
+// The MSDS rule must not read "No Battery" as a battery.
+const withoutNegatedCargo = new Function(`${pick(/  const withoutNegatedCargo = [\s\S]*?;\n/)}return withoutNegatedCargo;`)();
+const batteryWords = /battery|batteries|lithium|power\s?bank|باتری|پاتری/i;
+const liquidWords = /liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتر|پەرفیوم/i;
+
 const checks = [
   ['portal is Sorani, right-to-left and mobile-ready', index.includes('<html lang="ckb" dir="rtl"') && index.includes('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"')],
   ['portal is indexable with canonical and Open Graph preview metadata', !index.includes('name="robots" content="noindex"') && index.includes('<link rel="canonical" href="https://globall-cloud.pages.dev/">') && index.includes('property="og:image" content="https://globall-cloud.pages.dev/og-image.jpg"') && fs.existsSync(new URL('../og-image.jpg', import.meta.url))],
@@ -40,6 +92,16 @@ const checks = [
   ['free text stays escaped when codes are isolated', notice.includes('&lt;img src=x onerror=alert(1)&gt;') && !notice.includes('<img')],
   ['notifications, messages and the timeline render free text through the code-safe helper', ['${text(item.title', '${text(compact ?', '${text(message.body)}', '${text(event.note)}'].every((part) => portalJs.includes(part))],
   ['every status reads as words, never as a raw key', helpers.statusInfo('at_warehouse')[0] === 'لە کۆگایە' && helpers.statusInfo('loading_bay')[0] === 'loading bay' && helpers.statusInfo('')[0] === '—'],
+  ['quote requests from China offer air and sea with every product type', chinaAir.modes.join() === 'air,sea' && chinaSea.products.length === chinaAir.products.length && chinaAir.products.includes('General Cargo (No Battery/Screen)') && chinaAir.products.includes('Other')],
+  ['quote requests from the USA offer air only', usaAir.modes.join() === 'air'],
+  ['Dubai land offers only the priced land goods (clothes, cosmetics, perfume)', dubaiLand.modes.join() === 'air,land' && dubaiLand.products.join() === 'Shoes & Clothes,Cosmetics & Electronics,iHerb & Perfume,Medical Equipment (Prohibited)' && dubaiLand.product === 'Shoes & Clothes'],
+  ['Dubai air offers only the priced air goods and never general cargo', dubaiAir.products.length === 9 && dubaiAir.products.includes('Laptop') && !dubaiAir.products.includes('General Cargo (No Battery/Screen)') && !dubaiAir.products.includes('Shoes & Clothes')],
+  ['switching back to China restores sea and the full product list', backToChina.modes.join() === 'air,sea' && backToChina.products.length === chinaAir.products.length],
+  ['general cargo "(No Battery/Screen)" does not ask for an MSDS file', !batteryWords.test(withoutNegatedCargo('General Cargo (No Battery/Screen) Clothes'))],
+  ['"بێ باتری" and "non-liquid" are not battery or liquid cargo', !batteryWords.test(withoutNegatedCargo('جل بێ باتری')) && !liquidWords.test(withoutNegatedCargo('non-liquid powder'))],
+  ['real battery or liquid cargo still asks for an MSDS file', batteryWords.test(withoutNegatedCargo('Battery')) && batteryWords.test(withoutNegatedCargo('General Cargo (No Battery/Screen) 10 power banks')) && liquidWords.test(withoutNegatedCargo('iHerb & Perfume'))],
+  ['the form checks battery and liquid words on the cleaned text', portalJs.includes('const scan = withoutNegatedCargo(text);') && portalJs.includes(".test(scan);")],
+  ['the country select re-filters the form when it changes', portalJs.includes("['reqCountry', 'reqMode', 'reqProduct'].forEach((id) => byId(id).addEventListener('change', syncRequestForm))")],
   ['web app manifest describes the portal', manifest.start_url === '/' && manifest.lang === 'ckb' && manifest.dir === 'rtl' && manifest.icons.length > 0],
 ];
 
