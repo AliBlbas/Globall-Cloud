@@ -1148,6 +1148,10 @@ async function importCustomerPhones(client: ReturnType<typeof createClient>, pay
   if (input.length > MAX_PHONE_ROWS) throw responseError(`At most ${MAX_PHONE_ROWS} rows at a time.`, 400)
   const apply = payload.apply === true
   const overwrite = payload.overwrite === true
+  if (apply && input.some((r: any) =>
+    typeof r?.expected_customer_id !== 'string' || !r.expected_customer_id ||
+    (typeof r.expected_phone !== 'string' && r.expected_phone !== null)
+  )) throw responseError('Refresh the phone preview before saving.', 409)
   const customers = await onboardingCustomers(client)
   const byGc = new Map<string, any>()
   const owners = new Map<string, Set<string>>()
@@ -1161,7 +1165,10 @@ async function importCustomerPhones(client: ReturnType<typeof createClient>, pay
   const parsed = input.map((r: any, i: number) => {
     const rawGc = String(r?.gc_code ?? r?.code ?? '').trim().slice(0, 40)
     const rawPhone = String(r?.phone ?? '').trim().slice(0, 40)
-    return { line: Number.isInteger(r?.line) ? r.line : i + 1, rawGc, rawPhone, gc: importGc(rawGc), phone: importPhone(rawPhone) }
+    return {
+      line: Number.isInteger(r?.line) ? r.line : i + 1, rawGc, rawPhone, gc: importGc(rawGc), phone: importPhone(rawPhone),
+      expectedCustomerId: r?.expected_customer_id, expectedPhone: r?.expected_phone,
+    }
   })
   const filePhones = new Map<string, Set<string>>()
   for (const p of parsed) {
@@ -1182,7 +1189,8 @@ async function importCustomerPhones(client: ReturnType<typeof createClient>, pay
     else {
       seen.add(p.gc)
       const current = importPhone(customer.phone)
-      if (current === p.phone || (!txt(customer.phone) && importPhone(customer.whatsapp_phone) === p.phone)) status = 'same'
+      if (apply && (p.expectedCustomerId !== String(customer.id) || p.expectedPhone !== (customer.phone ?? null))) status = 'changed_meanwhile'
+      else if (current === p.phone || (!txt(customer.phone) && importPhone(customer.whatsapp_phone) === p.phone)) status = 'same'
       else if (!txt(customer.phone)) status = 'new'
       else status = overwrite ? 'change' : 'different'
     }
@@ -1191,7 +1199,7 @@ async function importCustomerPhones(client: ReturnType<typeof createClient>, pay
       line: p.line, gc_code: p.gc ?? p.rawGc, phone: p.phone ?? p.rawPhone, status,
       customer_id: customer?.id ?? null, name: customer?.name ?? null, current_phone: customer?.phone ?? null,
       inactive: customer ? customer.is_active !== true : false, shared_with: shared.slice(0, 5),
-      _prev: customer?.phone ?? null,
+      _prev: p.expectedPhone,
     }
   })
   if (apply) {
@@ -1211,7 +1219,7 @@ async function importCustomerPhones(client: ReturnType<typeof createClient>, pay
   const summary: Record<string, number> = {}
   for (const r of out) summary[r.status] = (summary[r.status] ?? 0) + 1
   if (apply) await logActivity(client, actor.id, actor.name, 'import_customer_phones', null, { rows: out.length, overwrite, ...summary })
-  return { ok: true, applied: apply, overwrite, summary, rows: out }
+  return { ok: true, preview_version: 1, applied: apply, overwrite, summary, rows: out }
 }
 
 // Customers for the onboarding screen, with their activation-link history.

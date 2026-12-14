@@ -22,7 +22,17 @@ export function createClient(url, key) {
     rpc: async (name, args) => { (fixtures.__rpc ??= []).push({ name, args }); if (fixtures.__rpcError) return { data: null, error: { message: fixtures.__rpcError } }; if (fixtures.__rpcResults && name in fixtures.__rpcResults) { const v = fixtures.__rpcResults[name]; return { data: typeof v === 'function' ? v(args) : v, error: null } } return { data: { id: 'tx1', invoice_id: args?.p_invoice_id ?? null, amount: args?.p_amount ?? null }, error: null } },
     // Private bucket stand-in: uploads and removals are recorded, signed URLs are fake.
     storage: { from(bucket) { return {
-      upload: async (path) => { if (fixtures.__uploadError) return { data: null, error: { message: fixtures.__uploadError } }; (fixtures.__uploads ??= []).push({ bucket, path }); return { data: { path }, error: null } },
+      upload: async (path, _file, options) => {
+        const uploads = (fixtures.__uploads ??= [])
+        if (fixtures.__uploadError || fixtures.__failUploadAt === uploads.length + 1) {
+          return { data: null, error: { message: fixtures.__uploadError || 'Synthetic upload refused' } }
+        }
+        if (fixtures.__enforceUniqueUploads && options?.upsert === false && uploads.some(x => x.bucket === bucket && x.path === path)) {
+          return { data: null, error: { message: 'Object already exists' } }
+        }
+        uploads.push({ bucket, path })
+        return { data: { path }, error: null }
+      },
       remove: async (paths) => { (fixtures.__removed ??= []).push(...paths); return { data: [], error: null } },
       createSignedUrls: async (paths) => { (fixtures.__signed ??= []).push(...paths); if (fixtures.__signError) return { data: null, error: { message: fixtures.__signError } }; return { data: paths.map(path => ({ path, signedUrl: `https://signed.test/${bucket}/${path}` })), error: null } },
     } } },
@@ -35,6 +45,24 @@ export function createClient(url, key) {
       let insertError = null
       const shaped = () => inserted ? [{ id: 'new-' + table, ...inserted }] : patch ? rows.map(r => ({ ...r, ...patch })) : rows
       const slice = () => window ? shaped().slice(window[0], window[1] + 1) : shaped()
+      const persisted = () => fixtures.__persistTables?.includes(table)
+      const persistInserted = () => {
+        if (!persisted() || !inserted) return
+        const stored = (fixtures[table] ??= [])
+        const row = shaped()[0]
+        if (!stored.some(x => x.id === row.id)) stored.push(row)
+      }
+      const persistUpserted = (values, options) => {
+        if (!persisted() || !Array.isArray(values)) return
+        const stored = (fixtures[table] ??= [])
+        const keys = String(options?.onConflict || 'id').split(',')
+        for (const v of values) {
+          const exists = stored.find(x => keys.every(k => x[k] === v[k]))
+          if (!exists) stored.push({ id: 'new-' + table + '-' + (stored.length + 1), ...v })
+          else if (!options?.ignoreDuplicates) Object.assign(exists, v)
+        }
+      }
+
       const q = {
         select() { return q }, order(col) { (fixtures.__orders ??= []).push({ table, col }); return q }, limit() { return q },
         is(col, val) { rows = rows.filter(r => val === null ? (r[col] === null || r[col] === undefined) : r[col] === val); return q },
@@ -52,10 +80,10 @@ export function createClient(url, key) {
         eq(col, val) { (fixtures.__eqs ??= []).push({ table, col, val }); rows = rows.filter(r => String(r[col]) === String(val)); return q },
         neq(col, val) { rows = rows.filter(r => String(r[col]) !== String(val)); return q },
         maybeSingle: async () => fixtures.__dbError === table ? { data:null, error:{ message:'relation "secret_table" does not exist' } } : ({ data: shaped()[0] ?? null, error: null }),
-        single: async () => { if (insertError) return { data: null, error: insertError }; const row = shaped()[0]; return { data: row ?? null, error: row ? null : { message: 'none' } } },
-        insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); if (v && !Array.isArray(v)) inserted = v; insertError = fixtures.__insertErrors?.[table]?.shift() ?? null; return q }, update(v) { (fixtures.__writes ??= []).push({ table, op:'update', v }); patch = v; return q }, upsert(v) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); return q },
+        single: async () => { if (insertError) return { data: null, error: insertError }; persistInserted(); const row = shaped()[0]; return { data: row ?? null, error: row ? null : { message: 'none' } } },
+        insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); if (v && !Array.isArray(v)) inserted = v; insertError = fixtures.__insertErrors?.[table]?.shift() ?? null; return q }, update(v) { (fixtures.__writes ??= []).push({ table, op:'update', v }); patch = v; return q }, upsert(v, options) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); persistUpserted(v, options); return q },
         delete() { (fixtures.__writes ??= []).push({ table, op:'delete' }); return q },
-        then(res) { if (insertError) return res({ data: null, error: insertError }); if (fixtures.__dbError === table) return res({ data: null, error: { message: 'relation "secret_table" does not exist' } }); return res({ data: slice(), error: null }) },
+        then(res) { if (insertError) return res({ data: null, error: insertError }); if (fixtures.__dbError === table) return res({ data: null, error: { message: 'relation "secret_table" does not exist' } }); if (persisted() && patch) rows.forEach(row => Object.assign(row, patch)); return res({ data: slice(), error: null }) },
       }
       return q
     },

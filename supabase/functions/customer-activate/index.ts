@@ -110,8 +110,17 @@ async function setPassword(req: Request, hash: string, password: string) {
     const r = await service.from('customer_activation_links').update({ used_at: null }).eq('id', String(link.id)).eq('used_at', now)
     if (r.error) console.error('customer-activate release failed', r.error.message)
   }
-  const customer = await customerOf(link)
-  if (!customer) return json(req, { error: 'This link cannot be used.', code: 'link_invalid' }, 404)
+  let customer: Awaited<ReturnType<typeof customerOf>>
+  try {
+    customer = await customerOf(link)
+  } catch (error) {
+    await release()
+    throw error
+  }
+  if (!customer) {
+    await release()
+    return json(req, { error: 'This link cannot be used.', code: 'link_invalid' }, 404)
+  }
   if (password.trim().toUpperCase() === gcOf(customer)) {
     await release()
     return json(req, { error: 'Choose a password that is not your GC code.', code: 'weak_password' }, 400)

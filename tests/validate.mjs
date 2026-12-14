@@ -461,7 +461,7 @@ try { execFileSync(process.execPath, [join(ROOT, 'tests/staff-theme-observer.mjs
 catch { fail('tests/staff-theme-observer.mjs failed') }
 
 console.log('Production contract suites')
-for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs']) {
+for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/staff-functions.behavior.mjs', 'tests/warehouse-pilot.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }
   catch { fail(`${script} failed`) }
 }
