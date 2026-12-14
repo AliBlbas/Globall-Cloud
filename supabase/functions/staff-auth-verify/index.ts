@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ORIGINS = new Set([
   'https://globall-cloud.pages.dev',
+  'https://globallcloud.com',
 ])
 
 const ALLOWED_ROLES = new Set([
