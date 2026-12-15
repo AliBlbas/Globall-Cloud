@@ -72,7 +72,7 @@ html body.gc-staff-os-shell.gc-staff-page #app .gc-main #view .gcs-warehouse-bac
 }
 /* The entry-page grid guard otherwise leaves tablet warehouses in the hidden sidebar's column. */
 @media(max-width:900px){
-  html body.gc-staff-page:not(.gc-staff-login-active) #app>.gc-shell:has(#view .gcs-warehouse-hub,#view .gcs-warehouse-back,#view [data-warehouse-history],#view [data-warehouse-loading]){display:flex!important;flex-direction:column!important;width:100%!important;max-width:none!important}
+  html body.gc-staff-page:not(.gc-staff-login-active) #app>.gc-shell:has(#view .gcs-warehouse-hub,#view .gcs-warehouse-back,#view [data-warehouse-history],#view [data-warehouse-loading],#view [data-branch-list]){display:flex!important;flex-direction:column!important;width:100%!important;max-width:none!important}
 }
 #view [data-warehouse-history] .gc-live-wh-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:16px 0}
 #view [data-warehouse-history] .gc-live-wh-metric{display:grid;align-content:center;gap:7px;min-height:104px;padding:16px;border:1px solid var(--line2);border-radius:14px}
