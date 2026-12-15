@@ -540,7 +540,8 @@
   }
   function cameraError(e) {
     const name = e && e.name;
-    if (name === 'NotAllowedError' || name === 'SecurityError') return new Error('camera_denied');
+    if (name === 'SecurityError') return new Error('camera_restricted');
+    if (name === 'NotAllowedError') return new Error('camera_denied');
     if (name === 'NotReadableError' || name === 'AbortError') return new Error('camera_busy');
     return new Error('camera_unavailable');
   }
@@ -647,7 +648,12 @@
       try { if (video.readyState >= 2 && video.videoWidth) await decodeFrame(); } catch { /* skip this frame */ }
       if (!stopped) timer = setTimeout(tick, Math.max(30, 110 - (Date.now() - t0)));
     }
-    async function start() {
+    let opening = null;
+    function start() {
+      if (!opening) opening = openCamera().finally(() => { opening = null; });
+      return opening;
+    }
+    async function openCamera() {
       try {
         stream = await root.navigator.mediaDevices.getUserMedia({
           audio: false,
@@ -658,6 +664,7 @@
       track = stream.getVideoTracks()[0] || null;
       video.srcObject = stream;
       try { await video.play(); } catch { /* autoplay starts it once the video is ready */ }
+      if (stopped) return;
       const caps = (track && typeof track.getCapabilities === 'function' && track.getCapabilities()) || {};
       if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
       torchBtn.hidden = !caps.torch;
