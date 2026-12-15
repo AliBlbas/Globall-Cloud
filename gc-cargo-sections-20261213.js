@@ -87,7 +87,7 @@
     const root = view();
     root.innerHTML = '<div class="gcs"><h1>بارەکان</h1><div class="gcs-places">'
       + ['dubai', 'china', 'usa', 'erbil'].map(place => '<button type="button" class="btn" data-place="' + place + '">' + PLACE[place][2] + ' ' + PLACE[place][0] + '</button>').join('')
-      + '</div><button type="button" class="btn" data-old-shipments>شیپمێنتی تاک (کۆن)</button></div>';
+      + '</div><button type="button" class="btn" data-old-shipments>بەدواداچوونی بارە تاکەکانی کڕیاران</button></div>';
     root.querySelectorAll('[data-place]').forEach(button => button.onclick = () => {
       const open = () => branchLoads(button.dataset.place);
       open().catch(error => fail(error, open));
