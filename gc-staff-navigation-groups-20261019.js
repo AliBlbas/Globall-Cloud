@@ -7,7 +7,7 @@
     { title: 'سەرەکی و بار', tabs: ['overview', 'shipments', 'manifest'] },
     // One Cargo tab and one Warehouse tab per place, in the order China, Dubai, USA, Erbil.
     { title: 'کارگۆ', tabs: ['loads-china', 'loads-dubai', 'loads-usa', 'loads-erbil'] },
-    { title: 'کۆگاکان', tabs: ['wh-china', 'wh-dubai', 'wh-usa', 'wh-erbil'] },
+    { title: 'کۆگاکان', tabs: ['warehouses', 'wh-china', 'wh-dubai', 'wh-usa', 'wh-erbil'] },
     { title: 'کڕیار و داواکاری', tabs: ['customers', 'customer-chat', 'requests'] },
     { title: 'بازرگانی و دارایی', tabs: ['pricing', 'finance', 'analytics'] },
     { title: 'ئاگاداری و بەڕێوەبردن', tabs: ['alerts', 'staff-chat', 'activity', 'settings'] }

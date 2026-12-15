@@ -7,7 +7,7 @@
     ['overview', 'داشبۆرد', 'home'],
     ['shipments', 'بارەکان', 'package'],
     ['requests', 'داواکاری', 'inbox'],
-    // Warehouses are one tab per place: the dock opens this staff member's own warehouse.
+    // The warehouse entry opens the four-place chooser; direct place links still work.
     ['@home-warehouse', 'کۆگا', 'warehouse'],
     ['alerts', 'ئاگاداری', 'bell']
   ];
@@ -22,7 +22,7 @@
 
   const navButtons = () => [...document.querySelectorAll('.gc-side .nav-btn[data-tab]')];
   const findNav = (tab) => navButtons().find((button) => button.dataset.tab === tab);
-  const homeWarehouse = () => document.querySelector('.gc-side .nav-btn[data-home-wh]')?.dataset.tab
+  const homeWarehouse = () => findNav('warehouses')?.dataset.tab || document.querySelector('.gc-side .nav-btn[data-home-wh]')?.dataset.tab
     || navButtons().find((button) => button.dataset.tab.startsWith('wh-'))?.dataset.tab || 'warehouses';
   const dockTabs = () => primary.map(([tab, label, icon]) => [tab === '@home-warehouse' ? homeWarehouse() : tab, label, icon]);
   const navigate = (tab) => {
@@ -193,7 +193,7 @@
     function sync() {
       const active = document.querySelector('.gc-side .nav-btn.active')?.dataset.tab || 'overview';
       [...dock.querySelectorAll('[data-mobile-tab]'), ...moduleGrid.querySelectorAll('[data-mobile-tab]')].forEach((button) => {
-        const isActive = button.dataset.mobileTab === active;
+        const isActive = button.dataset.mobileTab === active || (button.closest('.gc-staff-mobile-dock') && button.dataset.mobileTab === 'warehouses' && active.startsWith('wh-'));
         button.classList.toggle('active', isActive);
         if (isActive) button.setAttribute('aria-current', 'page');
         else button.removeAttribute('aria-current');
