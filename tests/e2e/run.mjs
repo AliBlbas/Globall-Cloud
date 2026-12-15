@@ -79,7 +79,7 @@ async function publicSuite() {
     await assertHttp(`public route ${route}`, `${SITE}${route}?e2e=1`, 200, {}, (body) => typeof body === 'string' && body.length > 200)
   }
   for (const [from, to] of [
-    ['/customer-portal.html', '/'], ['/login.html', '/'], ['/tracking-integration.html', '/#track'],
+    ['/customer-portal.html', '/'], ['/login.html', '/#auth'], ['/tracking-integration.html', '/#track'],
     ['/track?id=GC-2026-E2E00000', '/?id=GC-2026-E2E00000#track'], ['/warehouse-os.html', '/staff'],
     ['/operations-command-center.html', '/staff'], ['/super-admin-command-center.html', '/staff'], ['/driver-workspace.html', '/staff'],
   ]) {
