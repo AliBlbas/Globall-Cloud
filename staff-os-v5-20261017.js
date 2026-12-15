@@ -753,7 +753,7 @@
       if (tab === 'shipments') return renderShipments();
       throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
     }
-    await window.gcCargoSections.render(tab, { force, shipments: renderShipments, warehouses: renderWarehouses, shipmentData: (page = 1) => ops('shipments', `page=${page}&page_size=100`), shipmentOpen: shipDetail });
+    await window.gcCargoSections.render(tab, { force, shipments: renderShipments, warehouses: renderWarehouses });
   }
 
   async function loadOverview() {

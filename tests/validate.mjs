@@ -229,11 +229,9 @@ const surfaceChecks = [
   ['the Loads tab lists every cargo load of every route (land included) and keeps the old shipment list one tap away', (() => {
     const sections = read('gc-cargo-sections-20261213.js')
     const body = sections.slice(sections.indexOf('async function allLoads()'), sections.indexOf('function bindSwitch('))
-    return body.includes('fetchLoads(current)') && !/routeOf\(l\)\.mode ===/.test(body) && body.includes('legacy.shipments')
-      && sections.includes("r = await kit.api('?view=loads');") && staffController.includes('shipments: renderShipments, warehouses: renderWarehouses')
-      && body.includes('legacy.shipmentData(1)') && body.includes('data-shipment=') && body.includes('data-load=')
-      && body.includes('Promise.allSettled') && body.includes('current()') && body.includes('data-more-shipments')
-      && staffController.includes("shipmentData: (page = 1) => ops('shipments'")
+    return body.includes("window.gcStaffLoadTab('loads-' + button.dataset.place)") && body.includes('legacy.shipments')
+      && sections.includes('kit.renderRegion(REGION_TABS[tab], { force, tab })')
+      && !sections.includes('data-warehouse-shipments')
       && !read('gc-staff-navigation-groups-20261019.js').includes("title: 'کارگۆ'")
   })()],
   ['old Cargo/Warehouse links and the Dubai receipt alerts open the matching place tab', staffController.includes('function resolveTab(tab)') && staffController.includes('tab = resolveTab(tab);')
