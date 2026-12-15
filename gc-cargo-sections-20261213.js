@@ -23,7 +23,7 @@
   };
   const SHIPPED = ['shipped', 'arrived', 'closed'];
   const STATUS_TABS = [['receiving', 'لە کۆگا'], ['shipped', 'لە ڕێگا'], ['arrived', 'گەیشتووە'], ['closed', 'داخراو']];
-  const F = { status: 'all', region: 'all', q: '', erbil: '', manifest: '', manifestMode: 'all', whQ: '' };
+  const F = { erbil: '', manifest: '', manifestMode: 'all', whQ: '' };
   let legacy = {};
 
   const mem = {
@@ -81,44 +81,68 @@
     });
   }
 
-  // ---------- بارەکان: every load ----------
+  // Staff select a branch before opening its load list.
   async function allLoads() {
-    const kit = K();
-    if (mem.get('shipments', 'cargo') === 'legacy' && typeof legacy.shipments === 'function') {
-      await legacy.shipments();
-      view()?.insertAdjacentHTML('afterbegin', '<div class="gcs-legacy-bar">' + seg('sv', [['cargo', '🚚 بارەکانی کارگۆ'], ['legacy', '📦 شیپمێنتی تاک (کۆن)']], 'legacy', 'جۆری لیست') + '</div>');
-      bindSwitch(view(), 'sv', 'shipments', allLoads);
+    own('shipments', allLoads, 'بارەکان');
+    const root = view();
+    root.innerHTML = '<div class="gcs"><h1>بارەکان</h1><div class="gcs-places">'
+      + ['dubai', 'china', 'usa', 'erbil'].map(place => '<button type="button" class="btn" data-place="' + place + '">' + PLACE[place][2] + ' ' + PLACE[place][0] + '</button>').join('')
+      + '</div><button type="button" class="btn" data-old-shipments>شیپمێنتی تاک (کۆن)</button></div>';
+    root.querySelectorAll('[data-place]').forEach(button => button.onclick = () => {
+      const open = () => branchLoads(button.dataset.place);
+      open().catch(error => fail(error, open));
+    });
+    root.querySelector('[data-old-shipments]').onclick = async () => {
+      try {
+        await legacy.shipments();
+        root.insertAdjacentHTML('afterbegin', '<button class="btn" data-places-back>‹ لقەکان</button>');
+        root.querySelector('[data-places-back]').onclick = allLoads;
+      } catch (error) { fail(error, allLoads); }
+    };
+  }
+  async function branchLoads(place, status = 'all', query = '', cachedLoads = null) {
+    const kit = K(), label = PLACE[place][0];
+    const again = () => branchLoads(place, status, query);
+    own('shipments', again, label);
+    const root = view();
+    const inbound = place === 'erbil';
+    root.innerHTML = '<div class="gl gcs"><button type="button" class="btn" data-places-back>‹ لقەکان</button>'
+      + head('', 'بارەکانی ' + label, inbound ? 'بارە نێردراو، گەیشتوو و داخراوەکان بۆ هەولێر.' : '')
+      + '<div class="gcs-branch-actions"><button class="btn" data-branch-tab="loads-' + place + '">کارگۆی ' + label + '</button><button class="btn" data-branch-tab="wh-' + place + '">کۆگای ' + label + '</button>'
+      + (inbound ? '' : '<button class="btn" data-branch-tab="manifest">مانیفێستی ' + label + '</button>') + '</div>'
+      + '<div data-branch-list role="region" aria-label="بارەکان"><p role="status">بارەکان بار دەکرێن…</p></div></div>';
+    root.querySelector('[data-places-back]').onclick = allLoads;
+    root.querySelectorAll('[data-branch-tab]').forEach(button => button.onclick = () => {
+      if (button.dataset.branchTab === 'manifest') { F.manifest = place; F.manifestMode = 'all'; }
+      window.gcStaffLoadTab(button.dataset.branchTab);
+    });
+    root.querySelector('[data-sec-reload]').onclick = again;
+    const marker = root.querySelector('[data-branch-list]');
+    let loads;
+    try { loads = cachedLoads || await fetchLoads(); }
+    catch (error) {
+      if (marker.isConnected) marker.innerHTML = '<p role="alert">بارەکان بار نەبوون. بۆ دووبارە هەوڵدان، نوێکردنەوە دابگرە.</p>';
       return;
     }
-    own('shipments', allLoads, 'هەموو بارەکان');
-    const loads = await fetchLoads(), money = kit.state.can.money;
-    const byStatus = (s) => loads.filter((l) => l.status === s).length;
-    const inRegion = loads.filter((l) => F.region === 'all' || kit.routeOf(l).origin === F.region);
-    const q = F.q.toLowerCase();
-    const shown = inRegion.filter((l) => (F.status === 'all' || l.status === F.status) && (!q || String(l.load_code).toLowerCase().includes(q) || String(l.notes || '').toLowerCase().includes(q)));
+    if (!marker.isConnected) return;
+    const inRegion = loads.filter(l => inbound ? SHIPPED.includes(l.status) : kit.routeOf(l).origin === place);
+    const money = kit.state.can.money;
+    const byStatus = key => inRegion.filter(l => l.status === key).length;
+    const q = query.toLowerCase();
+    const shown = inRegion.filter(l => (status === 'all' || l.status === status) && (!q || String(l.load_code).toLowerCase().includes(q) || String(l.notes || '').toLowerCase().includes(q)));
     const rows = shown.map((l) => '<tr data-load="' + esc(l.id) + '" tabindex="0"><td><b class="gl-code">' + kit.ltr(l.load_code) + '</b></td><td>' + kit.routeBadge(l) + '</td>'
       + '<td>' + kit.statusPill(l.status, kit.routeOf(l).origin) + '</td><td>' + kit.day(l.opened_at) + '</td><td>' + kit.day(l.shipped_at) + '</td><td>' + kit.day(l.arrived_at) + '</td>'
       + '<td>' + n0(l.customers) + '</td><td>' + n0(l.boxes) + '</td><td>' + measure(l) + '</td>'
       + (money ? '<td>' + kit.U(kit.usd(l.amount_usd)) + '</td>' : '')
       + '<td>' + n0(l.arrived_lines) + '/' + n0(l.lines) + ' · ' + n0(l.delivered_lines) + '</td></tr>').join('');
-    view().innerHTML = '<div class="gl gcs">'
-      + '<div class="gcs-legacy-bar">' + seg('sv', [['cargo', '🚚 بارەکانی کارگۆ', loads.length], ['legacy', '📦 شیپمێنتی تاک (کۆن)']], 'cargo', 'جۆری لیست') + '</div>'
-      + head('هەموو بارەکان · چین · دوبەی · ئەمریکا ← هەولێر', 'هەموو بارەکان', 'هەموو بارەکانی وشکانی، ئاسمانی و دەریایی لە یەک لیستدا: ئەوانەی لە کۆگان، لە ڕێگان، گەیشتوون یان داخراون. کلیک لە بارێک بکە بۆ کردنەوەی.')
-      + seg('st', [['all', 'هەموو', loads.length], ...STATUS_TABS.map(([s, label]) => [s, label, byStatus(s)])], F.status, 'دۆخی بار')
-      + '<div class="toolbar gcs-toolbar">' + seg('rg', [['all', 'هەموو شوێنەکان'], ...ORIGINS.map((o) => [o, PLACE[o][2] + ' ' + PLACE[o][0], loads.filter((l) => kit.routeOf(l).origin === o).length])], F.region, 'شوێن')
-      + '<input class="field" type="search" data-sec-q placeholder="گەڕان بە ژمارەی بار" value="' + esc(F.q) + '" aria-label="گەڕان بە ژمارەی بار"></div>'
+    marker.innerHTML = seg('st', [['all', 'هەموو', inRegion.length], ...STATUS_TABS.filter(([key]) => !inbound || SHIPPED.includes(key)).map(([key, title]) => [key, title, byStatus(key)])], status, 'دۆخی بار')
+      + '<div class="toolbar gcs-toolbar"><input class="field" type="search" data-sec-q placeholder="گەڕان بە ژمارەی بار" value="' + esc(query) + '" aria-label="گەڕان بە ژمارەی بار"></div>'
       + (shown.length ? '<div class="table-wrap"><table class="table gl-table"><thead><tr><th>بار</th><th>ڕێگا</th><th>دۆخ</th><th>کرایەوە</th><th>نێردرا</th><th>گەیشت</th><th>کڕیار</th><th>کارتۆن</th><th>کێش / قەبارە</th>'
         + (money ? '<th>کۆی $</th>' : '') + '<th>گەیشتوو · گەیەندراو</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
-        : empty(loads.length ? 'هیچ بارێک بەم فلتەرە نییە' : 'هێشتا هیچ بارێک نییە', loads.length ? 'فلتەر یان گەڕان بگۆڕە.' : 'لە بەشی کارگۆی چین، دوبەی یان ئەمریکا بارێکی نوێ بکەرەوە.'))
-      + '</div>';
-    const root = view();
-    bindSwitch(root, 'sv', 'shipments', allLoads);
-    root.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => { F.status = b.dataset.st; allLoads().catch((e) => fail(e, allLoads)); }));
-    root.querySelectorAll('[data-rg]').forEach((b) => b.addEventListener('click', () => { F.region = b.dataset.rg; allLoads().catch((e) => fail(e, allLoads)); }));
-    const input = root.querySelector('[data-sec-q]');
-    input?.addEventListener('change', () => { F.q = input.value.trim(); allLoads().catch((e) => fail(e, allLoads)); });
-    root.querySelector('[data-sec-reload]')?.addEventListener('click', () => allLoads().catch((e) => fail(e, allLoads)));
-    bindRows(root, allLoads, 'هەموو بارەکان');
+        : empty(inRegion.length ? 'هیچ بارێک بەم فلتەرە نییە' : 'هێشتا هیچ بارێک بۆ ' + label + ' نییە', ''));
+    root.querySelectorAll('[data-st]').forEach(button => button.onclick = () => branchLoads(place, button.dataset.st, query, loads));
+    root.querySelector('[data-sec-q]').onchange = event => branchLoads(place, status, event.target.value.trim(), loads);
+    bindRows(root, again, label);
   }
   function bindSwitch(root, name, key, again) {
     root?.querySelectorAll('[data-' + name + ']').forEach((b) => b.addEventListener('click', () => {
