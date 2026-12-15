@@ -49,3 +49,55 @@
 .gcs-places{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
 .gcs-places .btn{min-height:76px;font-size:1.1rem}
 .gcs-branch-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.gcs-warehouse-hub{max-width:1000px;margin-inline:auto}
+.gcs-warehouse-hub .section-head p{max-width:60ch;line-height:1.8}
+.gcs-places .gcs-place-card{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;min-height:132px;padding:24px;text-align:start;white-space:normal;border-radius:18px;background:linear-gradient(135deg,rgba(99,232,182,.07),rgba(24,201,232,.025));border:1px solid var(--line2)}
+.gcs-place-card strong{font-size:22px;color:var(--text)}
+.gcs-place-card small{font-size:13px;font-weight:500;line-height:1.7;color:var(--muted)}
+.gcs-place-card:hover,.gcs-place-card:focus-visible{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(139,234,246,.1)}
+.gcs-origin-places{grid-template-columns:repeat(3,minmax(0,1fr))}
+.gcs-warehouse-back{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.gcs-warehouse-back .btn,.gcs-warehouse-hub>.btn,.gcs .gcs-seg-btn[data-warehouse-origin],.gcs-legacy-bar .gcs-seg-btn[data-wv]{min-height:44px}
+.gcs-warehouse-hub .gcs-origin-places+.btn{min-height:44px}
+#view .gcs-warehouse-back .btn,#view .gcs-warehouse-hub>[data-erbil-history],#view .gcs-seg-btn[data-warehouse-origin],#view .gcs-legacy-bar .gcs-seg-btn[data-wv]{min-height:44px!important}
+html body.gc-staff-os-shell.gc-staff-page #app .gc-main #view .gcs-warehouse-back .btn{min-height:44px!important}
+@media(max-width:760px){
+  .gcs-places{gap:10px}
+  .gcs-places .gcs-place-card{padding:18px 14px;min-height:120px}
+  .gcs-place-card strong{font-size:20px}
+  .gcs-place-card small{font-size:12px}
+  .gcs-origin-places{grid-template-columns:1fr}
+  .gcs-origin-places .gcs-place-card{min-height:96px}
+  .gcs-warehouse-back .btn{flex:1;white-space:normal}
+}
+/* The entry-page grid guard otherwise leaves tablet warehouses in the hidden sidebar's column. */
+@media(max-width:900px){
+  html body.gc-staff-page:not(.gc-staff-login-active) #app>.gc-shell:has(#view .gcs-warehouse-hub,#view .gcs-warehouse-back,#view [data-warehouse-history],#view [data-warehouse-loading],#view [data-branch-list]){display:flex!important;flex-direction:column!important;width:100%!important;max-width:none!important}
+}
+#view [data-warehouse-history] .gc-live-wh-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:16px 0}
+#view [data-warehouse-history] .gc-live-wh-metric{display:grid;align-content:center;gap:7px;min-height:104px;padding:16px;border:1px solid var(--line2);border-radius:14px}
+#view [data-warehouse-history] .gc-live-wh-metric strong{font-size:24px;line-height:1.2}
+#view [data-warehouse-history] .gc-live-wh-metric small{font-size:11px;line-height:1.6}
+#view [data-warehouse-history] .gc-live-wh-flow{display:flex;flex-wrap:wrap;gap:7px;font-size:11px;margin:12px 0}
+#view [data-warehouse-history] .gc-live-wh-hero-actions,#view [data-warehouse-history] .gc-live-wh-actions{display:flex;flex-wrap:wrap;gap:8px}
+#view [data-warehouse-history] .gc-live-wh-actions .btn,#view [data-warehouse-history] .gc-live-wh-hero-actions .btn{min-height:44px}
+#view [data-warehouse-history] .gc-live-wh-toolbar{display:flex;flex-wrap:wrap;gap:10px;padding:12px;margin:14px 0;border-radius:14px}
+#view [data-warehouse-history] .gc-live-wh-toolbar>label{display:grid;gap:6px;flex:1 1 160px;min-width:0}
+#view [data-warehouse-history] .gc-live-wh-toolbar>label[hidden]{display:none!important}
+#view [data-warehouse-history] .gc-live-wh-toolbar>.gc-live-wh-search{flex-basis:100%}
+#view [data-warehouse-history] .gc-live-wh-search>span{display:none}
+#view [data-warehouse-history] .gc-live-wh-toolbar .field{width:100%;min-height:44px;min-width:0}
+#view [data-warehouse-history] .gc-live-wh-list{display:grid;gap:14px}
+#view [data-warehouse-history] .gc-live-wh-card{padding:16px;border:1px solid var(--line2);border-radius:16px;min-width:0}
+#view [data-warehouse-history] .gc-live-wh-card-head{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:12px}
+#view [data-warehouse-history] .gc-live-wh-id{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+#view [data-warehouse-history] .gc-live-wh-status{display:flex;flex-wrap:wrap;gap:6px}
+#view [data-warehouse-history] .gc-live-wh-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+#view [data-warehouse-history] .gc-live-wh-facts>div{display:grid;gap:4px;padding:10px;border-radius:10px}
+#view [data-warehouse-history] .gc-live-wh-details{display:grid;gap:7px;margin:12px 0;font-size:12px}
+#view [data-warehouse-history] .gc-live-wh-details>span{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#view [data-warehouse-history] .gc-live-wh-linkstate{margin-bottom:12px;line-height:1.7}
+@media(max-width:760px){
+  #view [data-warehouse-history] .gc-live-wh-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view [data-warehouse-history] .gc-live-wh-card .gc-live-wh-actions .btn{flex:1 1 120px}
+}

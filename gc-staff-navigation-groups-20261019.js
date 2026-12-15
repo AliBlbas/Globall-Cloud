@@ -4,9 +4,8 @@
   // Organize existing Staff OS links without replacing their original buttons,
   // click handlers, permissions, or data routes.
   const GROUPS = [
-    { title: 'سەرەکی و بار', tabs: ['overview', 'shipments', 'manifest'] },
-    // One Cargo tab and one Warehouse tab per place, in the order China, Dubai, USA, Erbil.
-    { title: 'کارگۆ', tabs: ['loads-china', 'loads-dubai', 'loads-usa', 'loads-erbil'] },
+    { title: 'سەرەکی و بار', tabs: ['overview', 'shipments', 'loads-dubai', 'loads-china', 'loads-usa', 'loads-erbil', 'manifest'] },
+    // Cargo is shipments: preserve each existing route/button in the same shipment group.
     { title: 'کۆگاکان', tabs: ['warehouses', 'wh-china', 'wh-dubai', 'wh-usa', 'wh-erbil'] },
     { title: 'کڕیار و داواکاری', tabs: ['customers', 'customer-chat', 'requests'] },
     { title: 'بازرگانی و دارایی', tabs: ['pricing', 'finance', 'analytics'] },
