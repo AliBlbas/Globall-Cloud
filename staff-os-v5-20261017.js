@@ -657,6 +657,7 @@
 
   async function loadTab(tab, force=false) {
     tab = resolveTab(tab);
+    const loadId = ++activeTabLoadId;
     if ((tab === 'finance' || tab === 'excel-review') && !canViewFinance()) {
       const view = document.getElementById('view');
       const title = document.getElementById('pageTitle');
@@ -666,7 +667,6 @@
       if (view) view.innerHTML = '<div class="empty" role="alert"><strong>ڕێگەپێدراو نییە</strong><div style="margin-top:6px">ئەم بەشە و داتای دارایی تەنها بۆ بەڕێوەبەر و تیمی دارایی کراوەتەوە.</div></div>';
       return;
     }
-    const loadId = ++activeTabLoadId;
     state.tab = tab;
     document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
     const titles = {overview:['داشبۆرد','وێنەی گشتی لە دۆخی کارەکان و پارە'],shipments:['بارەکان','هەموو بارەکان: وشکانی · ئاسمانی · دەریایی — چین · دوبەی · ئەمریکا ← هەولێر'],loads:['کارگۆ','باری وشکانی · ئاسمانی · دەریایی — دوبەی · چین · ئەمریکا ← هەولێر'],manifest:['مانیفێست','بارە نێردراوەکان — چین · دوبەی · ئەمریکا'],'loads-china':['کارگۆی چین','باری ئاسمانی و دەریایی — چین ← هەولێر'],'loads-dubai':['کارگۆی دوبەی','باری وشکانی، ئاسمانی و دەریایی — دوبەی ← هەولێر'],'loads-usa':['کارگۆی ئەمریکا','باری ئاسمانی — ئەمریکا ← هەولێر'],'loads-erbil':['کارگۆی هەولێر','بارە نێردراو و گەیشتووەکان · سکان · گەیاندن · حساب'],'wh-china':['کۆگای چین','ئەو کاڵایانەی لە کۆگای چینن و هێشتا نەنێردراون'],'wh-dubai':['کۆگای دوبەی','ئەو کاڵایانەی لە کۆگای دوبەین و هێشتا نەنێردراون'],'wh-usa':['کۆگای ئەمریکا','ئەو کاڵایانەی لە کۆگای ئەمریکان و هێشتا نەنێردراون'],'wh-erbil':['کۆگای هەولێر','ئەو کاڵایانەی لە هەولێرن و چاوەڕێی گەیاندنن'],alerts:['ئاگادارییەکان','ئاگادارییەکانی کار و سیستەم'],customers:['کڕیاران','کۆدی GC · هەژمار · باڵانس · مێژووی بارەکان'],pricing:['نرخەکان','لیستی نرخ · نرخی دراو · ژمێرەر'],warehouses:['کۆگاكان','چین · دوبەی · هەولێر · ئەمریکا'],finance:['دارایی','داهات · خەرجی · قەرز · قازانج'],analytics:['شیکاری','سەردانی ماڵپەڕ · کاری ڕێگاکان · نیشانە داراییەکان'], 'excel-review':['Excel · پشکنین','بارکردن · پشکنینی ڕیزەکان · پەسەندکردن · تۆماری کردار'], 'staff-chat':['چاتی ستاف','گفتوگۆی ناوخۆیی کارمەندان'], 'customer-chat':['چاتی کڕیار','وەڵامدانەوەی کڕیاران لە GC'],requests:['ئاگاداری / داواکاری','پرسیاری نرخ · هەژمار · پشتگیری'],activity:['تۆماری کردارەکان','کێ چی کرد و کەی'],settings:['ڕێکخستنەکان','پڕۆفایل · زمان · وشەی نهێنی']};
@@ -690,8 +690,18 @@
         else if (tab==='pricing') await renderPricing();
         else if (tab==='warehouses') await renderWarehouses();
         else if (tab==='finance') await renderFinance();
-        else if (tab==='analytics') await window.gcStaffTrafficRender?.(force);
-        else if (tab==='excel-review') await window.gcStaffExcelRender?.();
+        else if (tab==='analytics' || tab==='excel-review') {
+          const key = tab === 'analytics' ? 'gcStaffTrafficRender' : 'gcStaffExcelRender';
+          const until = Date.now() + 5000;
+          while (!window[key] && !window.__gcStaffEnhancementsLoaded && Date.now() < until) {
+            if (loadId !== activeTabLoadId) return;
+            await new Promise(resolve => setTimeout(resolve, 80));
+          }
+          if (loadId !== activeTabLoadId) return;
+          const render = window[key];
+          if (typeof render !== 'function') throw new Error('فایلەکانی بەشەکە هێشتا ئامادە نین. دووبارە هەوڵ بدەرەوە.');
+          await render(force);
+        }
         else if (tab==='staff-chat') await renderStaffChat();
         else if (tab==='customer-chat') await renderCustomerChat();
         else if (tab==='requests') await renderRequests();
@@ -700,6 +710,7 @@
       })(), TAB_TIMEOUT_MS, 'بارکردنی ئەم بەشە زۆر درێژ بوو. دۆخی API یان پەیوەندیی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.');
       void refreshRuntimeHealth();
     } catch (err) {
+      if (loadId !== activeTabLoadId) return;
       const message = errorText(err, 'Data service error');
       view.innerHTML = `<div class="empty"><strong style="color:var(--red)">ئەم بەشە بار نەبوو</strong><div style="margin-top:5px">${esc(message)}</div><button class="btn" data-retry style="margin-top:10px">↻ دووبارە هەوڵدان</button></div>`;
       view.querySelector('[data-retry]')?.addEventListener('click', () => loadTab(tab, true));
