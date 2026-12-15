@@ -5,7 +5,7 @@ type Action = 'list' | 'create' | 'update' | 'archive' | 'delete' | 'bind' | 'cl
 type JsonRecord = Record<string, unknown>
 
 const ALLOWED_ORIGINS = new Set([
-  'https://globall-cloud.pages.dev',
+  'https://globallcloud.com', 'https://globall-cloud.pages.dev',
 ])
 
 function corsHeaders(req?: Request) {
@@ -1067,7 +1067,7 @@ async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload
 // Customers get their portal account through a single-use link sent on WhatsApp
 // to the phone on file; the link lets them choose their own password
 // (customer-activate). Only the SHA-256 of the link's token is stored.
-const PORTAL_URL = 'https://globall-cloud.pages.dev'
+const PORTAL_URL = 'https://globallcloud.com'
 const ACTIVATION_DAYS = 7
 const MAX_INVITES_PER_CALL = 25
 const MAX_PHONE_ROWS = 2000

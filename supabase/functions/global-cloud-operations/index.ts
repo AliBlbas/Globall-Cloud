@@ -27,7 +27,7 @@ const CREATE_ROLES = new Set(["super_admin","admin","operations","warehouse","wa
 // Branch-limited staff do not see shipments that have no branch.
 const NO_BRANCH_LIMIT = new Set(["super_admin","admin","accountant","finance"]);
 const FIXED_BRANCH:Record<string,string> = {warehouse_china:"china",warehouse_uae:"dubai",warehouse_erbil:"erbil"};
-const ALLOWED_ORIGINS = new Set(["https://globall-cloud.pages.dev"]);
+const ALLOWED_ORIGINS = new Set(["https://globallcloud.com", "https://globall-cloud.pages.dev"]);
 class ApiError extends Error { status:number; constructor(status:number,message:string){super(message);this.status=status;} }
 function cors(req:Request){const origin=req.headers.get("origin")||"";const allowed=ALLOWED_ORIGINS.has(origin)||/^https:\/\/[a-z0-9-]+\.globall-cloud\.pages\.dev$/i.test(origin);const h:Record<string,string>={"Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, x-idempotency-key","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Max-Age":"86400","Cache-Control":"no-store","Vary":"Origin","X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin"};if(allowed)h["Access-Control-Allow-Origin"]=origin;return h;}
 const json=(req:Request,data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...cors(req),"Content-Type":"application/json; charset=utf-8"}});

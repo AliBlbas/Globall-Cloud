@@ -10,7 +10,7 @@ function erbilTime(value: Date): string {
   return `${Number(part.day)} ${CKB_MONTHS[Number(part.month) - 1]} ${part.year} · ${part.hour}:${part.minute}`
 }
 
-const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
+const ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const BUCKET = 'warehouse-receipts'
 function isDubaiLocation(location: unknown) {
   const value = String(location ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')

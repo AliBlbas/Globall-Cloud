@@ -9,7 +9,7 @@ function erbilTime(value: Date): string {
   const part = Object.fromEntries(ERBIL_PARTS.formatToParts(value).map(({ type, value: v }) => [type, v]))
   return `${Number(part.day)} ${CKB_MONTHS[Number(part.month) - 1]} ${part.year} · ${part.hour}:${part.minute}`
 }
-const ALLOWED_ORIGINS=new Set(['https://globall-cloud.pages.dev'])
+const ALLOWED_ORIGINS=new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const ALLOWED_ROLES=new Set(['admin','super_admin','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','delivery'])
 const BUCKET='warehouse-receipts'
 const MSDS_BUCKET='customer-msds-documents'

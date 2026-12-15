@@ -318,7 +318,7 @@ const surfaceChecks = [
       && /\[functions\.customer-activate\]\s*verify_jwt\s*=\s*false/.test(config)
       && accountAdmin.includes("if (!isSuperAdmin) return json({ error: 'Only Super Admin can onboard customers' }, { status: 403 }, req)")
       && accountAdmin.includes('token_hash: await sha256Hex(token)') && !/insert\(\{[^}]*\btoken\b\s*[,}]/.test(accountAdmin) && accountAdmin.includes("phone_end: phone.slice(-4)")
-      && act.includes("ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev'])") && act.includes("rateAllowed('ip:' + clientKey(req), MAX_PER_IP)") && act.includes("rateAllowed('link:' + hash, MAX_PER_LINK)")
+      && act.includes("ALLOWED_ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])") && act.includes("rateAllowed('ip:' + clientKey(req), MAX_PER_IP)") && act.includes("rateAllowed('link:' + hash, MAX_PER_LINK)")
       && act.includes(".eq('token_hash', hash).is('used_at', null).is('revoked_at', null).gt('expires_at', now)") && act.includes('const MIN_PASSWORD = 12') && !/password\.trim\(\)\s*[,)]/.test(act.replace("password.trim().toUpperCase() === gcOf(customer)", ''))
       && index.includes('id="activateForm"') && index.includes('autocomplete="new-password"') && portal.includes("history.replaceState(null, '', '/#activate')") && portal.includes("fnUrl('customer-activate')") && portal.includes("referrerPolicy: 'no-referrer'")
       && staff.includes('/gc-staff-customer-onboarding-20261213.js?v=') && staff.includes('/gc-staff-customer-onboarding-20261213.css?v=')

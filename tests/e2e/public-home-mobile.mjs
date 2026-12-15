@@ -7,7 +7,7 @@
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
-const site = (process.env.GC_SITE_URL || 'https://globall-cloud.pages.dev').replace(/\/$/, '');
+const site = (process.env.GC_SITE_URL || 'https://globallcloud.com').replace(/\/$/, '');
 const root = process.env.PLAYWRIGHT_PACKAGE;
 if (!root) throw new Error('PLAYWRIGHT_PACKAGE is required');
 const { chromium, webkit } = await import(pathToFileURL(resolve(root, 'index.mjs')).href);
@@ -17,7 +17,7 @@ const engines = [{ name: 'Chromium', type: chromium }, { name: 'WebKit', type: w
   .filter((engine) => wanted.some((name) => engine.name.toLowerCase().startsWith(name)));
 if (!engines.length) throw new Error('GC_BROWSER_ENGINES did not select a supported engine');
 const siteOrigin = new URL(site).origin;
-const CANONICAL = 'https://globall-cloud.pages.dev/';
+const CANONICAL = 'https://globallcloud.com/';
 const allowedHosts = new Set([new URL(site).host, 'ahslifnthiwfkmaswjno.supabase.co', 'static.cloudflareinsights.com', 'cloudflareinsights.com']);
 const widths = [320, 360, 390, 430, 768];
 const failures = [];

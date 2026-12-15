@@ -1493,7 +1493,7 @@ fixtures.staff = savedStaff
   const inv2 = res['GC-502'], inv3 = res['GC-503']
   const tokenOf = (x) => String(x?.link || '').split('#activate=')[1] || ''
   ok('invite returns a portal activation link for each invited customer', inv2?.status === 'invited' && inv3?.status === 'invited'
-    && /^https:\/\/globall-cloud\.pages\.dev\/#activate=[A-Za-z0-9_-]{43}$/.test(inv2.link) && tokenOf(inv2) !== tokenOf(inv3), JSON.stringify([inv2, inv3]))
+    && /^https:\/\/globallcloud\.com\/#activate=[A-Za-z0-9_-]{43}$/.test(inv2.link) && tokenOf(inv2) !== tokenOf(inv3), JSON.stringify([inv2, inv3]))
   ok('invite creates the account only where missing, with a GC login email', inv2.created_account === true && inv3.created_account === false
     && fixtures.__authAdmin.filter((a) => a.op === 'create').length === 1 && fixtures.__authAdmin.find((a) => a.op === 'create').attrs.email === 'gc-502@customers.globall-cloud.internal')
   const linkRows = (fixtures.__writes || []).filter((w) => w.table === 'customer_activation_links' && w.op === 'insert').map((w) => w.v)

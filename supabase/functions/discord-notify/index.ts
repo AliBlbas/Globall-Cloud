@@ -3,9 +3,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 type Json = Record<string, unknown>
 
 const SERVER_ID = '1515534446122762420'
-const SITE_URL = 'https://globall-cloud.pages.dev/'
+const SITE_URL = 'https://globallcloud.com/'
 const ORIGINS = new Set([
-  'https://globall-cloud.pages.dev',
+  'https://globallcloud.com', 'https://globall-cloud.pages.dev',
 ])
 
 const cors = (req: Request) => ({
