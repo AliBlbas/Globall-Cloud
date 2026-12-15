@@ -18,7 +18,7 @@
  */
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
+const ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Same reach as the old account-admin list, plus finance, who may also decide.
 export const READ_ROLES = ['admin', 'super_admin', 'accountant', 'finance', 'operations', 'warehouse', 'warehouse_china', 'warehouse_uae', 'warehouse_erbil', 'delivery']

@@ -19,7 +19,7 @@
  */
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
+const ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const CLEARABLE = ['phone', 'phone2', 'whatsapp_phone', 'whatsapp_group_id', 'email', 'city', 'delivery_location', 'note'] as const
 // Contact fields that customer-admin also copies into the login's metadata.

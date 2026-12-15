@@ -311,7 +311,7 @@
         + '<table><thead>' + thead + '</thead><tbody>' + tableRows + '</tbody></table>'
         + '<section class="gco-inv-sum">' + totals.map(([k, v]) => '<div><span>' + esc(k) + '</span><b dir="ltr">' + esc(v) + '</b></div>').join('') + '</section>'
         + '<section class="gcs-sign"><div><span>نێرەر</span><i></i></div><div><span>گواستنەوە</span><i></i></div><div><span>وەرگر لە هەولێر</span><i></i></div></section>'
-        + '<footer>Globall Cloud · globall-cloud.pages.dev</footer></div>');
+        + '<footer>Globall Cloud · globallcloud.com</footer></div>');
     });
     root.querySelector('[data-xlsx]').addEventListener('click', (e) => exportManifest(e.currentTarget).catch((err) => kit.toast(kit.kuError(err?.message), 'bad')));
     async function exportManifest(button) {

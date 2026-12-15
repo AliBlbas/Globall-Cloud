@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev'])
+const ALLOWED_ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const WINDOW_SECONDS = 10 * 60
 const MAX_PER_WINDOW = 60
 const buckets = new Map<string, { startedAt: number; count: number }>()

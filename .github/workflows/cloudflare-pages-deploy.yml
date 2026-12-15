@@ -109,7 +109,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          url="https://globall-cloud.pages.dev/api/health"
+          url="https://globallcloud.com/api/health"
           for attempt in {1..12}; do
             body="$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' "$url?verify=$GITHUB_SHA" 2>/dev/null || true)"
             if printf '%s' "$body" | grep -q '\"ok\":true'; then
@@ -130,7 +130,7 @@ jobs:
           body=""
           status=""
           for attempt in {1..12}; do
-            status="$(curl -sS -o /tmp/globall-ready.json -w '%{http_code}' --max-time 12 -H 'Cache-Control: no-cache' "https://globall-cloud.pages.dev/api/ready?verify=$GITHUB_SHA" || true)"
+            status="$(curl -sS -o /tmp/globall-ready.json -w '%{http_code}' --max-time 12 -H 'Cache-Control: no-cache' "https://globallcloud.com/api/ready?verify=$GITHUB_SHA" || true)"
             body="$(cat /tmp/globall-ready.json 2>/dev/null || true)"
             if [ "$status" = "200" ] && printf '%s' "$body" | grep -q '"status":"ready"' && printf '%s' "$body" | grep -q "\"commit\":\"$GITHUB_SHA\""; then
               printf '%s\n' "$body"
@@ -150,7 +150,7 @@ jobs:
           set -euo pipefail
           body=""
           for attempt in {1..12}; do
-            body="$(curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "https://globall-cloud.pages.dev/release.json?verify=$GITHUB_SHA&attempt=$attempt" 2>/dev/null || true)"
+            body="$(curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "https://globallcloud.com/release.json?verify=$GITHUB_SHA&attempt=$attempt" 2>/dev/null || true)"
             if python3 - "$body" "$GITHUB_SHA" <<'PY'
           import json, sys
           try:
@@ -175,7 +175,7 @@ jobs:
       - name: Run read-only live public and international smoke tests
         if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
-          GC_SITE_URL: https://globall-cloud.pages.dev
+          GC_SITE_URL: https://globallcloud.com
         shell: bash
         run: |
           set -euo pipefail
@@ -209,11 +209,11 @@ jobs:
       - name: Verify Staff OS V5 boots in a mobile browser
         if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
-          GC_SITE_URL: https://globall-cloud.pages.dev
+          GC_SITE_URL: https://globallcloud.com
         run: node tests/e2e/staff-browser-boot.mjs
 
       - name: Verify the Customer Portal and legacy tracking links at iPhone width
         if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
-          GC_SITE_URL: https://globall-cloud.pages.dev
+          GC_SITE_URL: https://globallcloud.com
         run: node tests/e2e/public-home-mobile.mjs

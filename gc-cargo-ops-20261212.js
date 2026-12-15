@@ -1135,7 +1135,7 @@
       + (loadId ? '<div class="due"><span>کۆی قەرزی حساب</span><b dir="ltr">' + esc(usd(a.balance.due_usd)) + '</b></div>' : '') + '</section>'
       + (pays.length ? '<section class="gco-inv-pay"><h3>پارەدانەکان</h3><table><tbody>' + pays.map((p) => '<tr><td>' + day(p.received_on) + '</td><td dir="ltr">' + esc(p.currency === 'IQD' ? iqd(p.amount) : usd(p.amount)) + '</td><td dir="ltr">' + esc(usd(p.amount_usd)) + '</td><td>' + esc(METHOD[p.method] || '') + '</td></tr>').join('') + '</tbody></table></section>' : '')
       + (lines.some((l) => l.rate_usd_per_kg == null || (l.billing_unit === 'cbm' ? l.cbm == null : l.weight_kg == null)) ? '<p class="gco-inv-note">تێبینی: ئەو ڕیزانەی بێ کێش یان نرخن، دوای کێشان دەخرێنە سەر حساب.</p>' : '')
-      + '<footer>سوپاس بۆ متمانەتان · Globall Cloud · globall-cloud.pages.dev</footer></div>');
+      + '<footer>سوپاس بۆ متمانەتان · Globall Cloud · globallcloud.com</footer></div>');
   }
 
   // Print one A4 sheet from the page itself (no pop-up); the console comes back after printing.

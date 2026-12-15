@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ALLOWED_ORIGINS = new Set([
-  'https://globall-cloud.pages.dev',
+  'https://globallcloud.com', 'https://globall-cloud.pages.dev',
 ])
 
 function cors(req: Request) {

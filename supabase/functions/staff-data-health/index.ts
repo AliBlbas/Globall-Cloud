@@ -6,7 +6,7 @@ const ROLES = new Set([
   'operations', 'delivery', 'driver'
 ])
 const ORIGINS = new Set([
-  'https://globall-cloud.pages.dev',
+  'https://globallcloud.com', 'https://globall-cloud.pages.dev',
 ])
 const headers = (req: Request) => ({
   'Content-Type': 'application/json; charset=utf-8',

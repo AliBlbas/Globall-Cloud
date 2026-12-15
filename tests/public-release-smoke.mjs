@@ -26,7 +26,7 @@ const notice = helpers.text('بارەکەت GC-2026-4F7A21C9 گەیشت. INV-202
 
 const checks = [
   ['portal is Sorani, right-to-left and mobile-ready', index.includes('<html lang="ckb" dir="rtl"') && index.includes('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"')],
-  ['portal is indexable with canonical and Open Graph preview metadata', !index.includes('name="robots" content="noindex"') && index.includes('<link rel="canonical" href="https://globall-cloud.pages.dev/">') && index.includes('property="og:image" content="https://globall-cloud.pages.dev/og-image.jpg"') && fs.existsSync(new URL('../og-image.jpg', import.meta.url))],
+  ['portal is indexable with canonical and Open Graph preview metadata', !index.includes('name="robots" content="noindex"') && index.includes('<link rel="canonical" href="https://globallcloud.com/">') && index.includes('property="og:image" content="https://globallcloud.com/og-image.jpg"') && fs.existsSync(new URL('../og-image.jpg', import.meta.url))],
   ['workspace has a keyboard skip link to the main region', index.includes('class="skip-link" href="#main"') && index.includes('<main id="main" tabindex="-1">') && portalCss.includes('.skip-link:focus')],
   ['tracking input is bounded and spellcheck-safe', /id="trackId"[^>]*maxlength="128"[^>]*spellcheck="false"/.test(index)],
   ['sign-in fields expose autocomplete metadata for password managers', /id="loginId"[^>]*autocomplete="username"/.test(index) && /id="loginPassword"[^>]*autocomplete="current-password"/.test(index)],

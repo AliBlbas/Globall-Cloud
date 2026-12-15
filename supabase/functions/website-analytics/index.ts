@@ -11,7 +11,7 @@
 // Limits are per Edge Function isolate (in memory); they bound abuse, they are
 // not an exact global quota.
 
-const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev'])
+const ALLOWED_ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 
 const RATE_WINDOW_MS = 10 * 60 * 1000
 const RATE_MAX_PER_IP = 20

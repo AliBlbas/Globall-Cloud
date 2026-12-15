@@ -4,7 +4,7 @@
  * Default behavior is read-only. It never creates users or mutates production.
  */
 
-const SITE = (process.env.GC_SITE_URL || 'https://globall-cloud.pages.dev').replace(/\/$/, '')
+const SITE = (process.env.GC_SITE_URL || 'https://globallcloud.com').replace(/\/$/, '')
 const configuredSupabaseUrl = process.env.E2E_SUPABASE_URL || process.env.SUPABASE_URL || ''
 const SUPABASE = (/^https?:\/\//i.test(configuredSupabaseUrl) ? configuredSupabaseUrl : 'https://ahslifnthiwfkmaswjno.supabase.co').replace(/\/$/, '')
 const ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || ''

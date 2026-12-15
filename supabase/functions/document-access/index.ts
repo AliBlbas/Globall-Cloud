@@ -3,7 +3,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 type Json = Record<string, unknown>
 
 const ORIGINS = new Set([
-  'https://globall-cloud.pages.dev',
+  'https://globallcloud.com', 'https://globall-cloud.pages.dev',
 ])
 
 const STAFF_DOCUMENT_ROLES = new Set([

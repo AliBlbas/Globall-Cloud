@@ -18,7 +18,7 @@
   const SUPABASE_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
   const ACCOUNT_API = SUPABASE_URL + '/functions/v1/account-admin';
-  const PORTAL_URL = 'https://globall-cloud.pages.dev';
+  const PORTAL_URL = 'https://globallcloud.com';
   const XLSX_SRC = '/vendor/xlsx-0.20.3.full.min.js';
   const MAX_ROWS = 2000;      // account-admin import_phones limit
   const INVITE_CHUNK = 25;    // account-admin invite limit

@@ -6,4 +6,4 @@ Disallow: /staff-os-v5
 Disallow: /staff-portal
 Disallow: /staff-login
 
-Sitemap: https://globall-cloud.pages.dev/sitemap.xml
+Sitemap: https://globallcloud.com/sitemap.xml

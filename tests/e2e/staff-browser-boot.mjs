@@ -7,7 +7,7 @@
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
-const site = (process.env.GC_SITE_URL || 'https://globall-cloud.pages.dev').replace(/\/$/, '');
+const site = (process.env.GC_SITE_URL || 'https://globallcloud.com').replace(/\/$/, '');
 const packageRoot = process.env.PLAYWRIGHT_PACKAGE;
 if (!packageRoot) throw new Error('PLAYWRIGHT_PACKAGE is required');
 const { chromium, webkit } = await import(pathToFileURL(resolve(packageRoot, 'index.mjs')).href);

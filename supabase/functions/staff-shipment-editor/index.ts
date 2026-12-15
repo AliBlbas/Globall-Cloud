@@ -9,7 +9,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
-const ORIGINS = new Set(['https://globall-cloud.pages.dev'])
+const ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const cors = (req: Request) => { const origin=req.headers.get('origin')||''; return {'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':ORIGINS.has(origin)?origin:'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST,OPTIONS','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff'} }
 const out=(req:Request,body:Json,status=200)=>new Response(JSON.stringify(body),{status,headers:cors(req)})
 const txt=(v:unknown,max=1600)=>{if(v===null||v===undefined||v==='')return null;const s=String(v).trim();return s?s.slice(0,max):null}

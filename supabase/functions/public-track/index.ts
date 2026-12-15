@@ -31,7 +31,7 @@ function staffCanReadShipment(staff: Staff | null, shipment: Record<string, unkn
 // - A customer GC code (GC-1005) is guessable, so it only resolves for the
 //   signed-in owner of that customer account or for active staff. Guests get
 //   401 before any directory lookup, so codes cannot be enumerated.
-const ALLOWED_ORIGINS = new Set(['https://globall-cloud.pages.dev'])
+const ALLOWED_ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const WINDOW_SECONDS = 10 * 60
 const MAX_PER_WINDOW = 60
 const RATE_LIMIT_PREFIX = 'globall-cloud:public-track:v1:'

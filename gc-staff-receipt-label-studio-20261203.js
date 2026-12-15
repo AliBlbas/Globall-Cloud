@@ -220,7 +220,7 @@
     ].filter(([,value]) => value !== '' && value !== null && value !== undefined);
     if (compact) {
       return '<article class="receipt receipt-thermal">' +
-        '<header><img src="https://globall-cloud.pages.dev/logo-icon.png" alt="GC"><div><b>GLOBALL CLOUD</b><small>WAREHOUSE RECEIPT</small></div></header>' +
+        '<header><img src="https://globallcloud.com/logo-icon.png" alt="GC"><div><b>GLOBALL CLOUD</b><small>WAREHOUSE RECEIPT</small></div></header>' +
         '<div class="receipt-code">' + esc(gcCode(row)) + '</div>' +
         '<div class="receipt-row"><span>Batch</span><b>' + esc(fmt(row.batch_code)) + '</b></div>' +
         '<div class="receipt-row"><span>Customer</span><b>' + esc(customerName(row)) + '</b></div>' +
@@ -233,11 +233,11 @@
         '<div class="receipt-row"><span>Received</span><b>' + esc(date(row.received_at || row.created_at)) + '</b></div>' +
         '<p class="receipt-items">' + esc(itemSummary(row) || row.notes || '—') + '</p>' +
         '<svg class="barcode" data-barcode="' + esc(trackingCode) + '"></svg>' +
-        '<div class="receipt-qr">' + qrPayload + '</div><footer>globall-cloud.pages.dev · Erbil, Iraq</footer>' +
+        '<div class="receipt-qr">' + qrPayload + '</div><footer>globallcloud.com · Erbil, Iraq</footer>' +
       '</article>';
     }
     return '<article class="receipt receipt-a4">' +
-      '<header><div class="receipt-brand"><img src="https://globall-cloud.pages.dev/logo-icon.png" alt="GC"><div><b>GLOBALL CLOUD</b><small>GLOBAL LOGISTICS · WAREHOUSE RECEIPT</small><small>China · UAE · USA · Erbil</small></div></div><div class="receipt-number"><span>WAREHOUSE RECEIPT</span><b>' + esc(fmt(row.batch_code)) + '</b><small>' + esc(date(row.received_at || row.created_at)) + '</small></div></header>' +
+      '<header><div class="receipt-brand"><img src="https://globallcloud.com/logo-icon.png" alt="GC"><div><b>GLOBALL CLOUD</b><small>GLOBAL LOGISTICS · WAREHOUSE RECEIPT</small><small>China · UAE · USA · Erbil</small></div></div><div class="receipt-number"><span>WAREHOUSE RECEIPT</span><b>' + esc(fmt(row.batch_code)) + '</b><small>' + esc(date(row.received_at || row.created_at)) + '</small></div></header>' +
       '<div class="receipt-accent"></div><div class="receipt-customer"><div><small>CUSTOMER / کڕیار</small><h2>' + esc(customerName(row)) + '</h2><b class="gc-code">' + esc(gcCode(row)) + '</b><p>' + esc(phone(row)) + '</p></div><div class="receipt-qr">' + qrPayload + '</div></div>' +
       '<div class="receipt-grid">' + details.map(([label,value]) => '<div><small>' + esc(label) + '</small><b>' + esc(fmt(value)) + '</b></div>').join('') + '</div>' +
       '<section class="receipt-description"><small>ITEMS / NOTES</small><p>' + esc(itemSummary(row) || row.notes || 'وردەکاریی کاڵا تۆمار نەکراوە.') + '</p></section>' +
@@ -251,7 +251,7 @@
     const route = [origin(row), destination(row)].filter(value => value && value !== '—').join(' → ');
     const qr = qrUrl ? '<img class="qr" src="' + esc(qrUrl) + '" alt="Carton QR">' : '<div class="qr-fallback">GC<br>' + esc(gcCode(row)) + '</div>';
     return '<article class="shipping-label">' +
-      '<header><img src="https://globall-cloud.pages.dev/logo-icon.png" alt="GC"><div><b>GLOBALL CLOUD</b><small>INTERNATIONAL LOGISTICS</small></div><span>WAREHOUSE</span></header>' +
+      '<header><img src="https://globallcloud.com/logo-icon.png" alt="GC"><div><b>GLOBALL CLOUD</b><small>INTERNATIONAL LOGISTICS</small></div><span>WAREHOUSE</span></header>' +
       '<div class="label-route"><small>SHIP TO / DESTINATION</small><strong>' + esc(destination(row) || warehouse(row)) + '</strong><span>' + esc(route || warehouse(row)) + '</span></div>' +
       '<div class="label-customer"><div><small>CONSIGNEE / کڕیار</small><b>' + esc(customerName(row)) + '</b><span>' + esc(phone(row)) + '</span></div><strong class="label-gc">' + esc(gcCode(row)) + '</strong></div>' +
       '<div class="label-meta"><div><small>BATCH</small><b>' + esc(fmt(row.batch_code)) + '</b></div><div><small>CARTON</small><b>' + index + ' / ' + total + '</b></div><div><small>WEIGHT</small><b>' + esc(weight(row) == null ? '—' : num(weight(row)).toLocaleString('en-US') + ' KG') + '</b></div><div><small>WAREHOUSE</small><b>' + esc(warehouse(row)) + '</b></div></div>' +
