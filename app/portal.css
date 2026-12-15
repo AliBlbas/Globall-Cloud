@@ -814,3 +814,122 @@ main { padding: 24px 24px 52px; }
   main { padding: 16px 12px 42px; }
   .kpi { padding: 13px; }
 }
+
+/* ---------- Customer auth visual polish 20261215 ---------- */
+.auth { background: var(--bg); }
+.auth-brand { isolation: isolate; }
+.auth-brand::after {
+  content: "";
+  position: absolute;
+  inset: auto 8% 13% auto;
+  width: 180px;
+  height: 180px;
+  border: 1px solid rgba(103, 237, 246, .18);
+  border-radius: 50%;
+  box-shadow: 0 0 0 18px rgba(103, 237, 246, .035), 0 0 0 36px rgba(103, 237, 246, .02);
+  pointer-events: none;
+  z-index: -1;
+}
+.auth-brand-top img {
+  width: 48px;
+  height: 48px;
+  padding: 5px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, .16);
+}
+.auth-brand-top strong { letter-spacing: -.015em; }
+.auth-hero { width: min(100%, 600px); align-self: flex-end; }
+.auth-hero h1 { letter-spacing: -.035em; }
+.auth-hero .lead { max-width: 560px; line-height: 1.85; }
+.auth-points { width: min(100%, 600px); align-self: flex-end; }
+.auth-points li { min-height: 34px; }
+.route-map { filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .12)); }
+
+.auth-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(500px 320px at 50% 0%, rgba(7, 143, 162, .08), transparent 72%),
+    var(--bg);
+}
+.auth-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .55;
+  background-image: linear-gradient(rgba(16, 33, 49, .035) 1px, transparent 1px), linear-gradient(90deg, rgba(16, 33, 49, .035) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: linear-gradient(to bottom, #000, transparent 78%);
+  z-index: -1;
+}
+:root[data-theme="dark"] .auth-panel::before { opacity: .28; }
+.auth-card {
+  position: relative;
+  width: min(460px, 100%);
+  border-radius: 22px;
+  padding: 32px;
+  box-shadow: 0 30px 70px -34px rgba(4, 26, 45, .38);
+}
+.auth-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px -1px auto;
+  height: 3px;
+  border-radius: 22px 22px 0 0;
+  background: linear-gradient(90deg, var(--amber-400), var(--cyan-300), var(--brand));
+}
+.auth-card-head { display: grid; gap: 8px; }
+.auth-card-head h1 { letter-spacing: -.025em; }
+.auth-card-head .muted { max-width: 34em; }
+.auth-kicker {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 7px;
+  min-height: 28px;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--brand) 18%, var(--line));
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.auth-kicker svg { width: 14px; height: 14px; }
+.auth-kicker i { width: 5px; height: 5px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.auth-card .btn.primary { min-height: 46px; border-radius: 11px; box-shadow: 0 8px 18px -10px rgba(0, 116, 135, .8); }
+.auth-card .btn.primary:focus-visible { box-shadow: var(--focus), 0 8px 18px -10px rgba(0, 116, 135, .8); }
+.segmented { border-radius: 13px; padding: 3px; }
+.segmented button { min-height: 45px; }
+.segmented button[aria-selected="true"] { color: var(--brand-strong); }
+.auth-note { padding-top: 2px; line-height: 1.8; }
+.auth-foot { color: var(--muted); }
+.field input:hover, .field select:hover, .field textarea:hover { border-color: color-mix(in srgb, var(--brand) 42%, var(--line-strong)); }
+.auth-card .field > span:first-child { color: var(--text-2); font-size: 13px; }
+.auth-card .field input, .auth-card .field select { background: color-mix(in srgb, var(--surface) 88%, var(--surface-2)); }
+
+@media (max-width: 1024px) {
+  .auth-panel { min-height: 100dvh; }
+}
+
+@media (max-width: 760px) {
+  .auth-panel { padding: 28px 16px 20px; }
+  .auth-panel::before { background-size: 26px 26px; }
+  .auth-card { width: 100%; padding: 24px 20px; border-radius: 18px; }
+  .auth-card::before { border-radius: 18px 18px 0 0; }
+  .auth-card-head { gap: 7px; }
+  .auth-mobile-logo { margin-inline: auto; margin-bottom: 4px; }
+  .auth-kicker { justify-self: center; }
+  .auth-card-head h1, .auth-card-head .muted { text-align: center; }
+  .auth-foot { width: min(460px, 100%); justify-content: space-between; font-size: 12px; }
+}
+
+@media (max-width: 380px) {
+  .auth-panel { padding-inline: 12px; }
+  .auth-card { padding-inline: 16px; }
+  .segmented button { font-size: 13px; padding-inline: 4px; }
+  .auth-note { font-size: 12.5px; }
+}
