@@ -343,7 +343,7 @@
     const placeTabs = (prefix, word) => Object.entries(PLACE_TABS).map(([place, name]) => [prefix + place, word + name, '']);
     const items = [
       ['overview','داشبۆرد',''],['shipments','بارەکان',''],['manifest','مانیفێست',''],...placeTabs('loads-', 'کارگۆی '),['alerts','ئاگادارییەکان','alertsBadge'],['customers','کڕیاران',''],
-      ['pricing','نرخەکان',''],...placeTabs('wh-', 'کۆگای '),...(canViewFinance() ? [['finance','دارایی',''],['excel-review','Excel · پشکنین','']] : []),['analytics','شیکاری',''],['staff-chat','چاتی ستاف','staffChatBadge'],
+      ['pricing','نرخەکان',''],['warehouses','کۆگاکان',''],...placeTabs('wh-', 'کۆگای '),...(canViewFinance() ? [['finance','دارایی',''],['excel-review','Excel · پشکنین','']] : []),['analytics','شیکاری',''],['staff-chat','چاتی ستاف','staffChatBadge'],
       ['customer-chat','چاتی کڕیار','customerChatBadge'],['requests','داواکاری و پرسیارەکان','requestBadge'],['activity','تۆماری کردارەکان',''],['settings','ڕێکخستنەکان','']
     ];
     const home = 'wh-' + homePlace();
@@ -592,7 +592,7 @@
 
   // Cargo and warehouses are one tab per place: China, Dubai, USA and the Erbil hub.
   const PLACE_TABS = { china:'چین', dubai:'دوبەی', usa:'ئەمریکا', erbil:'هەولێر' };
-  const CARGO_SECTION_TABS = new Set(['shipments','manifest','loads-china','loads-dubai','loads-usa','loads-erbil','wh-china','wh-dubai','wh-usa','wh-erbil']);
+  const CARGO_SECTION_TABS = new Set(['warehouses','shipments','manifest','loads-china','loads-dubai','loads-usa','loads-erbil','wh-china','wh-dubai','wh-usa','wh-erbil']);
   // The place a staff member works at, so the old Cargo/Warehouse links open their own tab.
   function homePlace() {
     const role = String(state.staff?.role || '').toLowerCase();
@@ -611,10 +611,6 @@
     if (tab === 'loads') {
       const origin = remembered('gcLoadsOrigin');
       return 'loads-' + (['china','dubai','usa'].includes(origin) ? origin : (homePlace() === 'erbil' ? 'erbil' : homePlace()));
-    }
-    if (tab === 'warehouses') {
-      const place = remembered('gcWarehousePlace');
-      return 'wh-' + (PLACE_TABS[place] ? place : homePlace());
     }
     return tab;
   }
@@ -688,7 +684,6 @@
         else if (tab==='alerts') await renderAlerts();
         else if (tab==='customers') await renderCustomers();
         else if (tab==='pricing') await renderPricing();
-        else if (tab==='warehouses') await renderWarehouses();
         else if (tab==='finance') await renderFinance();
         else if (tab==='analytics' || tab==='excel-review') {
           const key = tab === 'analytics' ? 'gcStaffTrafficRender' : 'gcStaffExcelRender';

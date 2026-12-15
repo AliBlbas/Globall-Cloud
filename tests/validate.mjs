@@ -209,12 +209,12 @@ const surfaceChecks = [
   })()],
   ['the Loads tab lists every cargo load of every route (land included) and keeps the old shipment list one tap away', (() => {
     const sections = read('gc-cargo-sections-20261213.js')
-    const body = sections.slice(sections.indexOf('async function allLoads()'), sections.indexOf('function bindSwitch('))
-    return body.includes('await fetchLoads()') && !/routeOf\(l\)\.mode ===/.test(body) && body.includes('legacy.shipments')
+    const body = sections.slice(sections.indexOf('function placePicker(tab)'), sections.indexOf('function bindSwitch('))
+    return body.includes("window.gcStaffLoadTab((cargo ? 'loads-' : 'wh-') + place)") && !/routeOf\(l\)\.mode ===/.test(body) && body.includes('legacy.shipments')
       && sections.includes("r = await kit.api('?view=loads');") && staffController.includes('shipments: renderShipments, warehouses: renderWarehouses')
   })()],
   ['old Cargo/Warehouse links and the Dubai receipt alerts open the matching place tab', staffController.includes('function resolveTab(tab)') && staffController.includes('tab = resolveTab(tab);')
-    && staffController.includes("openWarehouseReceipts('dubai')") && read('gc-staff-mobile-dock-20261016.js').includes("['@home-warehouse', 'کۆگا', 'warehouse']")
+    && staffController.includes("openWarehouseReceipts('dubai')") && read('gc-staff-mobile-dock-20261016.js').includes("['warehouses', 'کۆگا', 'warehouse']")
     && staffController.includes(`data-home-wh="1"`) && read('gc-staff-land-manifest-20261018.js').includes('window.gcLandManifestOpen=open;')],
   ['a Cargo tab is locked to its region and «back» returns to the section that opened a load', (() => {
     const cargo = read('gc-staff-cargo-loads-20261211.js')
