@@ -7,18 +7,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 // All backend replies are fixtures; no real accounts, writes, or credentials.
 const packageRoot=process.env.PLAYWRIGHT_PACKAGE
 if (!packageRoot) throw new Error('PLAYWRIGHT_PACKAGE is required')
-const {chromium}=await import(pathToFileURL(path.resolve(packageRoot,'index.mjs')).href)
+const engine=process.env.GC_BROWSER_ENGINE==='webkit'?'webkit':'chromium'
+const { [engine]:launcher }=await import(pathToFileURL(path.resolve(packageRoot,'index.mjs')).href)
 const assets=fileURLToPath(new URL('../../public/',import.meta.url))
-const browser=await chromium.launch({
-  ...(process.env.GC_CHROMIUM_EXECUTABLE ? {executablePath:process.env.GC_CHROMIUM_EXECUTABLE} : {}),
-  args:['--no-sandbox','--disable-dev-shm-usage'],headless:true
+const browser=await launcher.launch({
+  ...(engine==='chromium' && process.env.GC_CHROMIUM_EXECUTABLE ? {executablePath:process.env.GC_CHROMIUM_EXECUTABLE} : {}),
+  ...(engine==='chromium' ? {args:['--no-sandbox','--disable-dev-shm-usage']} : {}),headless:true
 })
 const id='00000000-0000-4000-8000-000000000099', other='00000000-0000-4000-8000-000000000088'
 const shipment={id,tracking_id:'GC-CHAIN-FIXTURE',customer_gc_code:'GC-1001',customer_name:'Chain fixture',status:'in_transit',origin_warehouse:'Dubai',destination_warehouse:'Erbil',route:'Dubai → Erbil',created_at:'2026-12-16T09:00:00Z'}
 const run=[]
+const widthLabel=()=>Number(process.env.GC_TEST_WIDTH || 390)
 try {
  for(const role of ['admin','operations']){
- const width=375
+ const width=Number(process.env.GC_TEST_WIDTH || 390)
  const ctx=await browser.newContext({viewport:{width,height:812},isMobile:true,hasTouch:true,serviceWorkers:'block'})
  const page=await ctx.newPage()
  const writes=[]
@@ -32,6 +34,8 @@ try {
    const u=new URL(r.request().url()), name=u.pathname.split('/')[3], kind=u.searchParams.get('kind')
    if (r.request().method()==='POST' && name!=='staff-auth-verify') writes.push(name)
    const body=name==='staff-auth-verify'?{authorized:true,staff:{id,email:'fixture@example.invalid',full_name:'Staff fixture',role,branch:'dubai',is_active:true}}:
+     kind==='customers'?{items:[{id,auth_user_id:null,is_active:true}]}:
+     kind==='alerts'?{items:[{id,title:'ناردنی مانیفێستی ستاف',body:'ئاگادارییەکی ساختەی درێژ بۆ تاقیکردنەوەی خوێندنەوە لە مۆبایل',read_by:[]}]}:
      kind==='shipment'?{shipment,events:[],packages:[],cargo_items:[],receipts:[]}:
      kind==='invoice_options'?{items:[shipment,{id:other,customer_name:'Other shipment'}],exchange_rate_usd_iqd:1680}:
      name==='finance-control'?{transactions:[],customers:[],company_costs:[],summary:{}}:{items:[]}
@@ -39,6 +43,16 @@ try {
  })
  await page.goto('http://127.0.0.1:8171/staff-os-v5.html?staff_login=success')
  await page.locator('#gcStaffMobileDock').waitFor({timeout:20000})
+ const followups=page.locator('#view .gc-followup-action')
+ await followups.first().waitFor()
+ assert(await followups.count()>=2)
+ await page.waitForFunction(()=>Array.from(document.styleSheets).some(s=>s.href?.includes('gc-staff-command-deck-20261023.css')))
+ for(const row of await followups.all()) {
+   const layout=await row.evaluate(el=>({row:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,text:el.querySelector('.gc-followup-copy').getBoundingClientRect().width,display:getComputedStyle(el).display}))
+   assert(layout.text>=layout.row*0.65 && layout.height<165 && layout.display==='flex', JSON.stringify({engine,width,role,...layout}))
+ }
+ await followups.filter({hasText:'ناردنی مانیفێستی ستاف'}).click()
+ await page.locator('#gcDubaiAlertFilter').waitFor()
  const nav=page.locator('#gcStaffMobileDock')
  assert.equal(await nav.locator('[data-mobile-tab=finance]').count(),role==='admin'?1:0)
  assert.equal(await nav.locator('[data-mobile-tab=alerts]').count(),0)
@@ -77,5 +91,5 @@ try {
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
  await ctx.close();run.push(role)
  }
- console.log('Mobile navigation and same-shipment chain passed:',run)
+ console.log('Mobile navigation and same-shipment chain passed:',engine,widthLabel(),run)
 } finally {await browser.close()}
