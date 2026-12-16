@@ -728,3 +728,55 @@ html body.gc-staff-os-shell #app .gc-request-switch > button {
 .gc-chain-actions > button {
   min-height: 44px;
 }
+
+/* Keep mobile chrome clear of the notch and give the first-screen content
+   its space back. Use #view here because command-deck loads after this file. */
+@media (max-width: 680px) {
+  html body.gc-staff-os-shell #app .gc-main > .topbar {
+    padding-block-start: calc(10px + var(--gc-staff-top-inset, env(safe-area-inset-top, 0px))) !important;
+  }
+
+  html body.gc-staff-os-shell #app #view .tower-hero {
+    padding: 15px 13px !important;
+  }
+
+  html body.gc-staff-os-shell #app #view .tower-hero h1 {
+    font-size: clamp(21px, 6.2vw, 26px) !important;
+    line-height: 1.3 !important;
+    margin-block: 4px 5px !important;
+  }
+
+  html body.gc-staff-os-shell #app #view .tower-hero p {
+    line-height: 1.55 !important;
+  }
+
+  html body.gc-staff-os-shell #app #view .tower-hero-meta {
+    margin-block-start: 9px !important;
+    gap: 5px 7px !important;
+  }
+
+  html body.gc-staff-os-shell #app #view .tower-hero-meta > span {
+    min-block-size: 28px;
+    padding: 4px 8px !important;
+    max-inline-size: 100%;
+    white-space: normal !important;
+  }
+
+  html body.gc-staff-os-shell #app #view .gc-dashboard-priority .tower-exception {
+    border-inline-start-width: 3px !important;
+  }
+  html body.gc-staff-os-shell #app #view .gc-dashboard-priority .tower-exception.red {
+    border-inline-start-color: #f68792 !important;
+  }
+  html body.gc-staff-os-shell #app #view .gc-dashboard-priority .tower-exception:is(.warn, .gold) {
+    border-inline-start-color: #efbd6d !important;
+  }
+  html body.gc-staff-os-shell #app #view .gc-dashboard-priority .tower-exception.cyan {
+    border-inline-start-color: #75dbe7 !important;
+  }
+
+  html body.gc-staff-os-shell #app #view :is(.gc-dashboard-quick .btn, .gc-dashboard-priority button):focus-visible {
+    outline: 2px solid #75e7f0 !important;
+    outline-offset: 3px;
+  }
+}
