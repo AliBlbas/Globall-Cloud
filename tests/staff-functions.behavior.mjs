@@ -950,6 +950,10 @@ reset(); r = await post('accountant', { action:'record_payment', data:{ gc_code:
 reset(); r = await post('accountant', { action:'record_payment', data:{ customer_key:'nobody', amount:5 } }); ok('cargo payment for a name with no cargo -> 404', r.status===404 && !fixtures.__rpc.length, JSON.stringify(r))
 reset(); r = await post('accountant', { action:'record_payment', data:{ customer_key:'hiper', amount:'12,5', method:'transfer' } })
 ok('cargo payment of a walk-in sender, transfer, comma decimal', r.status===200 && fixtures.__rpc.at(-1)?.args.p_customer_key==='HIPER' && fixtures.__rpc.at(-1).args.p_amount===12.5 && fixtures.__rpc.at(-1).args.p_gc_code===null && r.body.payment.in_cash_book===false, JSON.stringify([r, fixtures.__rpc]))
+reset(); r = await post('accountant', { action:'record_payment', data:{ customer_key:'hiper', amount:20, method:'qicard' } })
+ok('cargo payment supports QiCard method explicitly', r.status===200 && fixtures.__rpc.at(-1)?.args.p_method==='qicard' && r.body.payment.in_cash_book===false, JSON.stringify([r, fixtures.__rpc]))
+reset(); r = await post('accountant', { action:'record_payment', data:{ customer_key:'hiper', amount:20, method:'fib' } })
+ok('cargo payment supports FIB method explicitly', r.status===200 && fixtures.__rpc.at(-1)?.args.p_method==='fib' && r.body.payment.in_cash_book===false, JSON.stringify([r, fixtures.__rpc]))
 for (const who of ['driver', 'warehouse_erbil', 'warehouse_uae', 'operations']) { reset(); r = await post(who, { action:'record_payment', data:{ gc_code:'GC-1001', amount:5 } }); ok(`cargo payment by ${who} -> 403`, r.status===403 && !fixtures.__rpc.length, JSON.stringify(r)) }
 reset(); await post('finance', { action:'record_payment', data:{ gc_code:'GC-1001', amount:50 } }); { const pid = fixtures.cargo_payments[0].id
   r = await post('finance', { action:'void_payment', data:{ id:pid, reason:'typed twice' } }); ok('cargo finance cannot void a payment', r.status===403, JSON.stringify(r))

@@ -973,7 +973,7 @@
   }
 
   // ---------- 💵 accounts, payments, debts ----------
-  const METHOD = { cash: 'نەختینە', transfer: 'حەواڵە', card: 'کارت', other: 'تر' };
+  const METHOD = { cash: 'نەختینە', transfer: 'حەواڵە', card: 'کارت', qicard: 'QiCard', fib: 'FIB', other: 'تر' };
   async function accounts() {
     const kit = K();
     if (!kit.state.can?.money) { kit.toast('ئەمە تەنها بۆ بەشی دارایی و ژمێریارییە.', 'bad'); return; }

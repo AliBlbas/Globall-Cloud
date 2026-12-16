@@ -1450,7 +1450,7 @@ async function deliver(admin: any, staff: any, can: Caps, form: FormData) {
 }
 
 // ---------- customer accounts: payments and debts ----------
-const PAY_METHODS = new Set(['cash', 'transfer', 'card', 'other'])
+const PAY_METHODS = new Set(['cash', 'transfer', 'card', 'qicard', 'fib', 'other'])
 const money2 = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? round2(n) : 0 }
 // A customer is their directory record (GC code) or, for a walk-in sender
 // without one, the upper-cased name their lines were received under.
@@ -1544,7 +1544,7 @@ async function recordPayment(admin: any, staff: any, can: Caps, body: any) {
   const fx = currency === 'IQD' ? decimal(body.fx_iqd_per_usd, 'Exchange rate', 99999) : null
   if (currency === 'IQD' && !fx) throw bad('Exchange rate is required for IQD')
   const method = text(body.method) || 'cash'
-  if (!PAY_METHODS.has(method)) throw bad('Payment method must be cash, transfer, card or other')
+  if (!PAY_METHODS.has(method)) throw bad('Payment method must be cash, transfer, card, qicard, fib or other')
   const note = shortText(body.note, 'Note', 500)
   const receivedOn = isoDate(body.received_on)
   const loadId = text(body.load_id) ? uuid(body.load_id, 'Load id') : null
