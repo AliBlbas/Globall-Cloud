@@ -26,70 +26,66 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+
+          fetch_json() {
+            local url="$1"
+            local out="$2"
+            curl -fsS --retry 2 --retry-delay 2 --retry-all-errors \
+              --max-time 20 -H 'Cache-Control: no-cache' "$url" > "$out"
+          }
+
+          for attempt in 1 2 3; do
+            if fetch_json "${CUSTOM_SITE}/api/health?watch=${RUN_ID}&attempt=${attempt}" "${tmpdir}/health.json" \
+              && fetch_json "${CUSTOM_SITE}/api/ready?watch=${RUN_ID}&attempt=${attempt}" "${tmpdir}/ready.json" \
+              && fetch_json "${CUSTOM_SITE}/release.json?watch=${RUN_ID}&attempt=${attempt}" "${tmpdir}/custom-release.json" \
+              && fetch_json "${PAGES_SITE}/release.json?watch=${RUN_ID}&attempt=${attempt}" "${tmpdir}/pages-release.json"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Failed to fetch required production JSON endpoints after ${attempt} attempts." >&2
+              exit 1
+            fi
+            sleep 10
+          done
+
+          python3 - "${tmpdir}/health.json" "${tmpdir}/ready.json" "${tmpdir}/custom-release.json" "${tmpdir}/pages-release.json" <<'PY'
           import json
-          import os
-          import time
-          import urllib.request
+          import sys
 
-          custom = os.environ["CUSTOM_SITE"].rstrip("/")
-          pages = os.environ["PAGES_SITE"].rstrip("/")
-          run_id = os.environ["RUN_ID"]
-          headers = {"Cache-Control": "no-cache"}
+          health = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          ready = json.loads(open(sys.argv[2], encoding="utf-8").read())
+          custom_release = json.loads(open(sys.argv[3], encoding="utf-8").read())
+          pages_release = json.loads(open(sys.argv[4], encoding="utf-8").read())
 
-          def get_json(url: str) -> dict:
-              req = urllib.request.Request(url, headers=headers)
-              with urllib.request.urlopen(req, timeout=20) as response:
-                  body = response.read().decode("utf-8", "replace")
-                  if response.status != 200:
-                      raise RuntimeError(f"{url} returned HTTP {response.status}")
-                  try:
-                      return json.loads(body)
-                  except Exception as exc:
-                      raise RuntimeError(f"{url} returned non-JSON: {body[:200]}") from exc
+          if health.get("ok") is not True:
+              raise RuntimeError(f"health not ok: {health}")
+          if ready.get("ok") is not True or ready.get("status") != "ready":
+              raise RuntimeError(f"ready not healthy: {ready}")
+          if custom_release.get("service") != "globall-cloud":
+              raise RuntimeError(f"custom release has wrong service: {custom_release}")
+          if pages_release.get("service") != "globall-cloud":
+              raise RuntimeError(f"pages release has wrong service: {pages_release}")
 
-          for attempt in range(1, 4):
-              try:
-                  health = get_json(f"{custom}/api/health?watch={run_id}&attempt={attempt}")
-                  ready = get_json(f"{custom}/api/ready?watch={run_id}&attempt={attempt}")
-                  custom_release = get_json(f"{custom}/release.json?watch={run_id}&attempt={attempt}")
-                  pages_release = get_json(f"{pages}/release.json?watch={run_id}&attempt={attempt}")
+          custom_commit = custom_release.get("commit")
+          pages_commit = pages_release.get("commit")
+          if not custom_commit or not pages_commit:
+              raise RuntimeError(
+                  f"missing release commit (custom={custom_release}, pages={pages_release})"
+              )
+          if custom_commit != pages_commit:
+              raise RuntimeError(f"release mismatch: custom={custom_commit}, pages={pages_commit}")
 
-                  if health.get("ok") is not True:
-                      raise RuntimeError(f"health not ok: {health}")
-                  if ready.get("ok") is not True or ready.get("status") != "ready":
-                      raise RuntimeError(f"ready not healthy: {ready}")
-                  if custom_release.get("service") != "globall-cloud":
-                      raise RuntimeError(f"custom release has wrong service: {custom_release}")
-                  if pages_release.get("service") != "globall-cloud":
-                      raise RuntimeError(f"pages release has wrong service: {pages_release}")
-
-                  custom_commit = custom_release.get("commit")
-                  pages_commit = pages_release.get("commit")
-                  if not custom_commit or not pages_commit:
-                      raise RuntimeError(
-                          f"missing release commit (custom={custom_release}, pages={pages_release})"
-                      )
-                  if custom_commit != pages_commit:
-                      raise RuntimeError(
-                          f"release mismatch: custom={custom_commit}, pages={pages_commit}"
-                      )
-
-                  print(json.dumps({"health": health, "ready": ready}, ensure_ascii=False))
-                  print(
-                      json.dumps(
-                          {
-                              "custom_release": custom_release,
-                              "pages_release": pages_release,
-                              "release_commit": custom_commit,
-                          },
-                          ensure_ascii=False,
-                      )
-                  )
-                  break
-              except Exception as exc:
-                  if attempt == 3:
-                      raise
-                  time.sleep(10)
-
+          print(json.dumps({"health": health, "ready": ready}, ensure_ascii=False))
+          print(
+              json.dumps(
+                  {
+                      "custom_release": custom_release,
+                      "pages_release": pages_release,
+                      "release_commit": custom_commit,
+                  },
+                  ensure_ascii=False,
+              )
+          )
           PY
