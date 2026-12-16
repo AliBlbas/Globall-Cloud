@@ -176,6 +176,7 @@ jobs:
         if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           GC_SITE_URL: https://globallcloud.com
+          E2E_PUBLIC_QUOTE_ORIGIN: https://globall-cloud.pages.dev
         shell: bash
         run: |
           set -euo pipefail

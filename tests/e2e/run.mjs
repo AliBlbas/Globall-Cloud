@@ -5,6 +5,9 @@
  */
 
 const SITE = (process.env.GC_SITE_URL || 'https://globallcloud.com').replace(/\/$/, '')
+// public-quote may be deployed independently of the web bundle; keep its
+// smoke checks pinned to the stable public Pages origin.
+const QUOTE_ORIGIN = (process.env.E2E_PUBLIC_QUOTE_ORIGIN || SITE).replace(/\/$/, '')
 const configuredSupabaseUrl = process.env.E2E_SUPABASE_URL || process.env.SUPABASE_URL || ''
 const SUPABASE = (/^https?:\/\//i.test(configuredSupabaseUrl) ? configuredSupabaseUrl : 'https://ahslifnthiwfkmaswjno.supabase.co').replace(/\/$/, '')
 const ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || ''
@@ -46,12 +49,12 @@ async function readResponse(response) {
   return { status: response.status, headers: response.headers, body }
 }
 
-function jsonHeaders(token = '') {
+function jsonHeaders(token = '', origin = SITE) {
   return {
     apikey: ANON_KEY,
     ...(token ? { authorization: `Bearer ${token}` } : {}),
     'content-type': 'application/json',
-    origin: SITE,
+    ...(origin ? { origin } : {}),
   }
 }
 
@@ -113,11 +116,11 @@ async function publicSuite() {
   await assertHttp('public-config works', `${SUPABASE}/functions/v1/public-config?key=usd_iqd_rate`, 200, { headers: jsonHeaders() }, (body) => body?.key === 'usd_iqd_rate' && body.value !== undefined)
   await assertHttp('public-track validates missing id', `${SUPABASE}/functions/v1/public-track?id=`, 400, { headers: jsonHeaders() }, (body) => body?.error === 'Invalid tracking id')
   await assertHttp('public-track requires sign-in for customer GC codes', `${SUPABASE}/functions/v1/public-track?id=GC-1005`, 401, { headers: jsonHeaders() }, (body) => body?.code === 'login_required')
-  await assertHttp('public-quote validates input', `${SUPABASE}/functions/v1/public-quote`, 400, { method: 'POST', headers: jsonHeaders(), body: '{}' }, (body) => typeof body?.error === 'string')
-  await assertHttp('public quote catalog returns active production rates', `${SUPABASE}/functions/v1/public-quote?catalog=1`, 200, { headers: jsonHeaders() }, (body) => Array.isArray(body?.rates) && body.rates.some((rate) => rate.rate_key === 'china_erbil_air_general_cargo_no_battery_screen_'))
+  await assertHttp('public-quote validates input', `${SUPABASE}/functions/v1/public-quote`, 400, { method: 'POST', headers: jsonHeaders('', QUOTE_ORIGIN), body: '{}' }, (body) => typeof body?.error === 'string')
+  await assertHttp('public quote catalog returns active production rates', `${SUPABASE}/functions/v1/public-quote?catalog=1`, 200, { headers: jsonHeaders('', QUOTE_ORIGIN) }, (body) => Array.isArray(body?.rates) && body.rates.some((rate) => rate.rate_key === 'china_erbil_air_general_cargo_no_battery_screen_'))
   await assertHttp('public pricing uses the live China General Cargo rate', `${SUPABASE}/functions/v1/public-pricing`, 200, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ origin_key: 'china', destination_key: 'erbil', transport_mode: 'air', product_type: 'General Cargo (No Battery/Screen)', weight_kg: 1.25 }) }, (body) => body?.allowed === true && body?.quote?.rate_key === 'china_erbil_air_general_cargo_no_battery_screen_' && Number(body.quote.rate_usd) > 0 && body.quote.currency === 'IQD')
   await assertHttp('public-message validates input', `${SUPABASE}/functions/v1/public-message`, 400, { method: 'POST', headers: jsonHeaders(), body: '{}' }, (body) => typeof body?.error === 'string')
-  await assertHttp('public-quote accepts UI payload through honeypot without insert', `${SUPABASE}/functions/v1/public-quote`, 200, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ company_website: 'e2e-honeypot', name: 'E2E Synthetic', phone: '+9647000000000', email: '', origin_key: 'guangzhou', dest_key: 'erbil', transport_mode: 'air', weight_kg: 1 }) }, (body) => body?.ok === true)
+  await assertHttp('public-quote accepts UI payload through honeypot without insert', `${SUPABASE}/functions/v1/public-quote`, 200, { method: 'POST', headers: jsonHeaders('', QUOTE_ORIGIN), body: JSON.stringify({ company_website: 'e2e-honeypot', name: 'E2E Synthetic', phone: '+9647000000000', email: '', origin_key: 'guangzhou', dest_key: 'erbil', transport_mode: 'air', weight_kg: 1 }) }, (body) => body?.ok === true)
   await assertHttp('public-message accepts UI payload through honeypot without insert', `${SUPABASE}/functions/v1/public-message`, 200, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ company_website: 'e2e-honeypot', name: 'E2E Synthetic', email: 'e2e@example.com', message: 'Synthetic no-op', request_type: 'info' }) }, (body) => body?.ok === true)
   await assertHttp('account-admin rejects missing auth', `${ACCOUNT_ADMIN}?kind=chat`, 401, { headers: { apikey: ANON_KEY, origin: SITE } }, (body) => typeof (body?.error || body?.code || body?.message) === 'string')
   await assertHttp('customer-self rejects missing auth', `${SUPABASE}/functions/v1/customer-self`, 401, { headers: jsonHeaders() }, (body) => typeof (body?.error || body?.code || body?.message) === 'string')
@@ -142,18 +145,18 @@ async function internationalSuite() {
   ]) {
     await assertHttp(`international validation ${label}`, `${SUPABASE}/functions/v1/public-quote`, 400, {
       method: 'POST',
-      headers: jsonHeaders(),
+      headers: jsonHeaders('', QUOTE_ORIGIN),
       body: JSON.stringify({...validBase, ...patch}),
     }, (body) => typeof body?.error === 'string')
   }
   await assertHttp('international supported route no-op guangzhou -> erbil', `${SUPABASE}/functions/v1/public-quote`, 200, {
     method: 'POST',
-    headers: jsonHeaders(),
+    headers: jsonHeaders('', QUOTE_ORIGIN),
     body: JSON.stringify({...validBase, company_website: 'e2e-honeypot'}),
   }, (body) => body?.ok === true)
   await assertHttp('international multimodal mode no-op', `${SUPABASE}/functions/v1/public-quote`, 200, {
     method: 'POST',
-    headers: jsonHeaders(),
+    headers: jsonHeaders('', QUOTE_ORIGIN),
     body: JSON.stringify({...validBase, transport_mode: 'multimodal', company_website: 'e2e-honeypot'}),
   }, (body) => body?.ok === true)
   for (const requestType of ['shipping', 'info', 'support']) {
