@@ -427,7 +427,7 @@ const staffClarity = read('gc-staff-clarity-20261214.css')
 const staffPolish = read('gc-staff-console-polish-20261216.css')
 const workflowChain = read('staff-workflow-chain.js')
 if (!staffLoader.includes("'/gc-staff-clarity-20261214.css?v=1'") || !staffLoader.includes("loadStyle('/gc-staff-clarity-20261214.css?v=1')") || !staffClarity.includes('.gc-action-center .gc-action-metric') || !staffClarity.includes('var(--gcd-surface-alt)') ||
-    !staff.includes('gc-staff-console-polish-20261216.css?v=20261216-chain-1') ||
+    !staff.includes('gc-staff-console-polish-20261216.css?v=20261216-priority-1') ||
     !staffPolish.includes('.topbar .top-actions > :is(.gc-customer-console-link, .gc-chain-top-btn, #gcScanOpen)') ||
     !trackingIntake.includes("$('.tower-hero-actions')") ||
     !workflowChain.includes("document.querySelector('.tower-hero-actions')") ||
