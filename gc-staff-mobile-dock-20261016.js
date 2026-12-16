@@ -9,7 +9,7 @@
     ['requests', 'داواکاری', 'inbox'],
     // The warehouse entry opens the four-place chooser; direct place links still work.
     ['@home-warehouse', 'کۆگا', 'warehouse'],
-    ['alerts', 'ئاگاداری', 'bell']
+    ['@role-shortcut', 'دارایی', 'wallet']
   ];
   const iconMarkup = {
     home: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
@@ -17,6 +17,7 @@
     inbox: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 13h4l2 3h4l2-3h4M8 8h8"/></svg>',
     users: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.5-3.6 2.5-5.5 6-5.5s5.5 1.9 6 5.5M16 5.3a3.1 3.1 0 0 1 0 5.9M17 14.8c2.3.6 3.6 2.3 4 5.2"/></svg>',
     warehouse: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-6 9 6v10H3V10Z"/><path d="M7 20v-6h10v6M7 10h.01M12 10h.01M17 10h.01"/></svg>',
+    wallet: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M15 10h6m-6 4h6"/></svg>',
     bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg>'
   };
 
@@ -24,7 +25,10 @@
   const findNav = (tab) => navButtons().find((button) => button.dataset.tab === tab);
   const homeWarehouse = () => findNav('warehouses')?.dataset.tab || document.querySelector('.gc-side .nav-btn[data-home-wh]')?.dataset.tab
     || navButtons().find((button) => button.dataset.tab.startsWith('wh-'))?.dataset.tab || 'warehouses';
-  const dockTabs = () => primary.map(([tab, label, icon]) => [tab === '@home-warehouse' ? homeWarehouse() : tab, label, icon]);
+  const dockTabs = () => primary.map(([tab, label, icon]) => {
+    if (tab === '@role-shortcut') return findNav('finance') ? ['finance', label, icon] : ['customers', 'کڕیاران', 'users'];
+    return [tab === '@home-warehouse' ? homeWarehouse() : tab, label, icon];
+  }).filter(([tab]) => findNav(tab));
   const navigate = (tab) => {
     // The land-manifest module has state of its own, so keep its delegated route.
     if (tab === 'land-manifests') return findNav(tab)?.click();
@@ -193,7 +197,10 @@
     function sync() {
       const active = document.querySelector('.gc-side .nav-btn.active')?.dataset.tab || 'overview';
       [...dock.querySelectorAll('[data-mobile-tab]'), ...moduleGrid.querySelectorAll('[data-mobile-tab]')].forEach((button) => {
-        const isActive = button.dataset.mobileTab === active || (button.closest('.gc-staff-mobile-dock') && button.dataset.mobileTab === 'warehouses' && active.startsWith('wh-'));
+        const isDock = Boolean(button.closest('.gc-staff-mobile-dock'));
+        const isActive = button.dataset.mobileTab === active
+          || (isDock && button.dataset.mobileTab === 'warehouses' && active.startsWith('wh-'))
+          || (isDock && button.dataset.mobileTab === 'requests' && active === 'alerts');
         button.classList.toggle('active', isActive);
         if (isActive) button.setAttribute('aria-current', 'page');
         else button.removeAttribute('aria-current');

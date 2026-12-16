@@ -652,6 +652,23 @@
     updateBadges();
   }
 
+  function mountRequestSwitch(view, tab) {
+    if (!['requests','alerts'].includes(tab) || view.querySelector('.gc-request-switch')) return;
+    const switcher = document.createElement('nav');
+    switcher.className = 'gc-request-switch';
+    switcher.setAttribute('aria-label','داواکاری و ئاگاداری');
+    for (const [target,label] of [['requests','داواکارییەکان'],['alerts','ئاگادارییەکانی دوبەی']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn' + (target === tab ? ' primary' : '');
+      button.textContent = label;
+      if (target === tab) button.setAttribute('aria-current','page');
+      button.onclick = () => { if (target !== tab) void loadTab(target); };
+      switcher.append(button);
+    }
+    view.prepend(switcher);
+  }
+
   async function loadTab(tab, force=false) {
     tab = resolveTab(tab);
     const loadId = ++activeTabLoadId;
@@ -672,9 +689,11 @@
     document.getElementById('pageSub').textContent = titles[tab]?.[1] || '';
     const view = document.getElementById('view');
     view.innerHTML = `<div class="empty">لە بارکردنی ${esc(titles[tab]?.[0] || tab)}…</div>`;
+    mountRequestSwitch(view, tab);
     const loadingWatchdog = setTimeout(() => {
       if (loadId !== activeTabLoadId || state.tab !== tab) return;
       view.innerHTML = `<div class="empty"><strong style="color:var(--red)">بارکردنی ${esc(titles[tab]?.[0] || tab)} زۆر درێژ بوو</strong><div style="margin-top:5px">سێرڤەر وەڵامی نەدایەوە. دووبارە هەوڵ بدەرەوە.</div><button class="btn" data-retry style="margin-top:10px">↻ دووبارە هەوڵدان</button></div>`;
+      mountRequestSwitch(view, tab);
       view.querySelector('[data-retry]')?.addEventListener('click', () => loadTab(tab, true));
     }, 7000);
     try {
@@ -710,6 +729,7 @@
       if (loadId !== activeTabLoadId) return;
       const message = errorText(err, 'Data service error');
       view.innerHTML = `<div class="empty"><strong style="color:var(--red)">ئەم بەشە بار نەبوو</strong><div style="margin-top:5px">${esc(message)}</div><button class="btn" data-retry style="margin-top:10px">↻ دووبارە هەوڵدان</button></div>`;
+      mountRequestSwitch(view, tab);
       view.querySelector('[data-retry]')?.addEventListener('click', () => loadTab(tab, true));
       void refreshRuntimeHealth();
     } finally {
@@ -1165,7 +1185,16 @@
     document.getElementById('advanceShipment')?.addEventListener('click', async () => { await updateShipmentFromDetail(id, next, `Lifecycle advance: ${statusLabel(next)}`); });
     document.getElementById('holdShipment')?.addEventListener('click', async () => { await updateShipmentFromDetail(id, 'on_hold', 'بار بۆ پشکنینی ستاف وەستاندرا.'); });
     document.getElementById('editFromDetail')?.addEventListener('click', () => { closeModal(); editShipment(id); });
+    if (s.id && typeof window.gcOpenStaffWorkflowChain === 'function') {
+      const target = document.getElementById('editFromDetail');
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'btn'; button.textContent = 'زنجیرەی ئەم بارە';
+      button.onclick = () => { closeModal(); void window.gcOpenStaffWorkflowChain({ shipmentId: String(s.id) }); };
+      target?.before(button);
+    }
   }
+
+  window.gcOpenStaffShipmentDetail = (id) => shipDetail(id);
 
   async function updateShipmentFromDetail(id, nextStatus, note) {
     const button = document.querySelector('#advanceShipment, #holdShipment');
@@ -1399,7 +1428,9 @@
   async function renderAlerts() {
     // Customer-facing alerts are driven by actual Dubai warehouse receipts.
     // The receiving Edge Function enforces staff authentication and branch scope.
+    const renderId = activeTabLoadId;
     const response = await request(FN.warehouse, '/');
+    if (renderId !== activeTabLoadId || state.tab !== 'alerts') return;
     const receipts = Array.isArray(response.items) ? response.items : [];
     state.data.receipts = receipts;
 
@@ -1481,6 +1512,7 @@
         '<p class="muted" style="margin-top:12px;line-height:1.8">تێبینی: ئەم بەشە دۆخی تۆمارکردنی ئاگادارکردنەوە پیشان دەدات؛ پشتڕاستکردنەوەی گەیشتنی پەیامی دەرەکی/WhatsApp بە جیا پێویستی بە provider delivery status هەیە.</p>' +
       '</section>';
 
+    mountRequestSwitch(view, 'alerts');
     const list = document.getElementById('gcDubaiAlertList');
     const resultCount = document.getElementById('gcDubaiAlertCount');
 
@@ -2136,6 +2168,12 @@ async function renderCustomers() {
       const search=document.getElementById('customerSearch');
       if(search&&gc){search.value=gc;search.dispatchEvent(new Event('input'));}
     };
+    if (r.shipment_id && typeof window.gcOpenStaffWorkflowChain === 'function') {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'btn'; button.textContent = 'زنجیرەی باری ئەم وەسڵە';
+      button.onclick = () => { closeModal(); void window.gcOpenStaffWorkflowChain({ shipmentId: String(r.shipment_id) }); };
+      document.getElementById('openReceiptCustomer')?.after(button);
+    }
     const bindReceiptCustomerButton=document.getElementById('bindReceiptCustomer');
     if(bindReceiptCustomerButton)bindReceiptCustomerButton.onclick=async()=>{
       const code=text(r.gc_code_detected||r.gc_code||'').normalize('NFKC').toUpperCase().replace(/[–—−]/g,'-').replace(/\s+/g,'');
@@ -2455,7 +2493,9 @@ async function renderCustomers() {
     };
   }
   async function renderRequests(){
+    const renderId = activeTabLoadId;
     const r = await requestsApi();
+    if (renderId !== activeTabLoadId || state.tab !== 'requests') return;
     state.data.quoteRequests = r.items || [];
     if (!REQUEST_FILTERS.some(([key]) => key === state.requestFilter)) state.requestFilter = 'open';
     const all = state.data.quoteRequests;
@@ -2465,6 +2505,7 @@ async function renderCustomers() {
     const emptyText = state.requestFilter === 'open' ? 'هیچ داواکارییەکی کراوە نییە.' : 'لەم بەشەدا هیچ داواکارییەک نییە.';
     document.getElementById('view').innerHTML = `<div class="section-head"><div><div class="eyebrow">داواکارییەکان</div><h1>ئاگاداری / داواکاری</h1><p>پرسیاری نرخ و داواکاری ناردنی بار؛ قبوڵی بکە، ڕەتی بکەرەوە یان نرخ بنێرە.</p></div></div><div class="actions" style="margin-bottom:12px;flex-wrap:wrap">${filters}</div><div class="list">${shown.map(requestCard).join('') || `<div class="empty">${emptyText}</div>`}</div>`;
     updateBadges();
+    mountRequestSwitch(document.getElementById('view'), 'requests');
     const find = (id) => state.data.quoteRequests.find((item) => String(item.id) === String(id));
     document.querySelectorAll('[data-request-filter]').forEach((b) => b.onclick = () => { state.requestFilter = b.dataset.requestFilter; void renderRequests(); });
     document.querySelectorAll('[data-request-photo]').forEach((button) => {
