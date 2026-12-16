@@ -607,3 +607,97 @@ html body.gc-staff-os-shell #app .gc-dashboard-quick .tower-hero-actions > .btn:
   background: #163748 !important;
   color: #e8f7f8 !important;
 }
+
+/* Signature refresh: dashboard + alerts visual identity */
+html body.gc-staff-os-shell #app .tower-hero {
+  overflow: hidden !important;
+}
+
+html body.gc-staff-os-shell #app .tower-hero::before {
+  content: "";
+  position: absolute;
+  inset: auto -6% -38%;
+  height: 66%;
+  background:
+    radial-gradient(65% 90% at 75% 88%, rgba(120, 239, 209, .24), transparent 70%),
+    radial-gradient(45% 60% at 22% 96%, rgba(96, 188, 240, .22), transparent 74%);
+  pointer-events: none;
+}
+
+html body.gc-staff-os-shell #app .gc-dashboard-priority {
+  border-inline-start-color: #67ebd6 !important;
+  background: linear-gradient(160deg, rgba(10, 36, 54, .97), rgba(7, 27, 44, .99)) !important;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, .18), inset 0 1px rgba(255, 255, 255, .035) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-dashboard-priority .tower-exception {
+  display: grid !important;
+  grid-template-columns: auto 1fr auto !important;
+  align-items: center !important;
+  gap: 10px !important;
+  min-height: 54px !important;
+  border-width: 1.5px !important;
+}
+
+html body.gc-staff-os-shell #app .gc-dashboard-priority .tower-exception b {
+  font-size: 13px !important;
+  color: #ebfffb !important;
+}
+
+html body.gc-staff-os-shell #app .gc-dashboard-priority .tower-exception small {
+  color: #b7d9de !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-hero-main h1 {
+  line-height: 1.32 !important;
+  max-width: 22ch !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-hero-main p {
+  max-width: 74ch !important;
+  color: #d7eff2 !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-toolbar {
+  position: sticky !important;
+  top: 8px !important;
+  z-index: 4 !important;
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-card .gc-live-wh-status .gc-live-wh-badge {
+  font-weight: 780 !important;
+  letter-spacing: .01em !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-card .gc-live-wh-actions .btn.primary {
+  background: linear-gradient(132deg, #93ffe1, #3ad2d8) !important;
+  color: #06363d !important;
+  border-color: rgba(179, 255, 241, .78) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-card .gc-live-wh-actions .btn.primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(23, 219, 224, .18);
+}
+
+@media (max-width: 680px) {
+  html body.gc-staff-os-shell #app .gc-live-wh-hero-main h1 {
+    max-width: none !important;
+    font-size: clamp(24px, 7.5vw, 33px) !important;
+  }
+
+  html body.gc-staff-os-shell #app .gc-live-wh-toolbar {
+    top: 4px !important;
+    padding: 10px !important;
+  }
+
+  html body.gc-staff-os-shell #app .gc-dashboard-priority .tower-exception {
+    grid-template-columns: 1fr auto !important;
+  }
+
+  html body.gc-staff-os-shell #app .gc-dashboard-priority .tower-exception .tower-exception-mark {
+    display: none !important;
+  }
+}

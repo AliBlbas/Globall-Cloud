@@ -24,7 +24,7 @@ end;
 $$;
 
 -- Default price list: what the customer pays per kg, and what the carrier
--- (Dargul) charges per kg, for each goods type.
+-- shipping-cost charges per kg, for each goods type.
 create table if not exists public.cargo_rate_card (
   item_type text primary key
     check (item_type ~ '^[A-Z0-9][A-Z0-9 .&/+-]{0,39}$'),
@@ -282,7 +282,7 @@ grant execute on function public.cargo_receive_line(uuid, uuid, text, text, text
 grant execute on function public.cargo_erbil_arrival(uuid, numeric, jsonb, uuid) to service_role;
 
 -- Starting prices, taken from the latest loads in the workbook: the most used
--- customer price per kg and the latest Dargul price per kg for each type.
+-- customer price per kg and the latest shipping-cost price per kg for each type.
 insert into public.cargo_rate_card (item_type, sell_usd_per_kg, carrier_usd_per_kg, sort_order) values
   ('SHEIN', 1.50, 1.25, 10),
   ('E.L.C', 3.75, 3.00, 20),
