@@ -780,3 +780,63 @@ html body.gc-staff-os-shell #app .gc-request-switch > button {
     outline-offset: 3px;
   }
 }
+
+/* Follow-up actions have independent structure, so an old command-deck grid
+   cannot squeeze the text into the former decorative marker's column. */
+html body.gc-staff-os-shell #app #view .gc-followup-list {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+html body.gc-staff-os-shell #app #view .gc-followup-action {
+  -webkit-appearance: none;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 52px;
+  padding: 11px 12px;
+  border: 1px solid #416073;
+  border-inline-start-width: 3px;
+  border-radius: 12px;
+  background: #102331;
+  color: #ecf9fc;
+  font: inherit;
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+}
+html body.gc-staff-os-shell #app #view .gc-followup-copy {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+html body.gc-staff-os-shell #app #view .gc-followup-copy > b,
+html body.gc-staff-os-shell #app #view .gc-followup-copy > small {
+  display: block;
+  font-size: .83rem;
+  line-height: 1.55;
+}
+html body.gc-staff-os-shell #app #view .gc-followup-copy > small {
+  margin-block-start: 2px;
+  font-size: .73rem;
+  color: #b7d9de;
+}
+html body.gc-staff-os-shell #app #view .gc-followup-arrow {
+  flex: none;
+  color: #75e7f0;
+  font-size: 1.05rem;
+}
+html body.gc-staff-os-shell #app #view .gc-followup-action[data-tone="red"] { border-inline-start-color: #f68792; }
+html body.gc-staff-os-shell #app #view .gc-followup-action:is([data-tone="warn"],[data-tone="gold"]) { border-inline-start-color: #efbd6d; }
+html body.gc-staff-os-shell #app #view .gc-followup-action[data-tone="cyan"] { border-inline-start-color: #75dbe7; }
+html body.gc-staff-os-shell #app #view .gc-followup-action:hover { background: #173448; }
+html body.gc-staff-os-shell #app #view .gc-followup-action:focus-visible {
+  outline: 2px solid #75e7f0;
+  outline-offset: 2px;
+}
