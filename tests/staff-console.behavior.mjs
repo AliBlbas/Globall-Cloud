@@ -175,6 +175,51 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   check(`no function is declared twice in one scope (${files.length} files)`, duplicates.length === 0, duplicates.join('; '))
 }
 
+// Exercise the real Staff overview renderer with unavailable and available feeds.
+{
+  const source = read('staff-os-v5-20261017.js')
+  const renderer = source.slice(source.indexOf('  async function loadOverview()'), source.indexOf('  async function renderShipments()')).trim()
+  const view = { innerHTML: '' }
+  const retries = []
+  let unavailable = true
+  let finance = true
+  let financeCalls = 0
+  const api = async kind => {
+    if (kind === 'finance') financeCalls++
+    if (unavailable) throw Error('Load failed <network>')
+    return kind === 'shipments' ? { items: [{status: 'in_transit'}] } : { items: [] }
+  }
+  const context = {
+    state: { staff: { id: 'fixture', role: 'operations' }, data: {} },
+    canViewFinance: () => finance, ops: api, account: api,
+    document: {
+      getElementById: () => view, querySelectorAll: () => [],
+      querySelector: selector => selector === '[data-overview-retry]' ? { addEventListener: (_, fn) => retries.push(fn) } : null
+    },
+    loadTab: (...args) => retries.push(args), number: String, money: n => '$' + n,
+    errorText: err => err.message, esc: v => String(v).replaceAll('<', '&lt;'),
+    date: () => '16.12.2026', MODES: [], modeLabel: String,
+  }
+  const render = vm.runInNewContext(`(${renderer})`, context)
+  await render()
+  check('missing feeds show diagnostics with escaped details and no invented shipment or health numbers',
+    view.innerHTML.includes('gc-dashboard-health') && view.innerHTML.includes('&lt;network>') &&
+    view.innerHTML.includes('کۆی بارەکان</span><strong>—</strong>') && !view.innerHTML.includes('60%</strong>'))
+  check('overview retry reloads only the dashboard', retries.length === 1)
+  retries[0]()
+  check('the retry action refreshes overview', retries[1]?.[0] === 'overview' && retries[1]?.[1] === true)
+  unavailable = false
+  finance = false
+  financeCalls = 0
+  await render()
+  check('the priority card is ahead of metrics and administrative panels',
+    view.innerHTML.indexOf('gc-dashboard-priority') < view.innerHTML.indexOf('tower-kpis') &&
+    view.innerHTML.indexOf('tower-kpis') < view.innerHTML.indexOf('gc-customer-bridge-panel'))
+  check('healthy overview shows real counts without calling finance for a non-finance role',
+    !view.innerHTML.includes('gc-dashboard-health') && view.innerHTML.includes('کۆی بارەکان</span><strong>1</strong>') &&
+    financeCalls === 0 && !view.innerHTML.includes('داهات / قازانج'))
+}
+
 if (failures.length) {
   for (const f of failures) console.log('FAIL', f)
   console.log(`${failures.length} Staff Console behaviour check(s) failed (${passed} passed)`)

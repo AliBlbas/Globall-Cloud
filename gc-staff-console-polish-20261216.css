@@ -496,3 +496,114 @@ html body.gc-staff-os-shell #app .modal-head {
     transform: none !important;
   }
 }
+
+/* Dashboard triage: keep failures readable and important work above secondary cards. */
+html body.gc-staff-os-shell #app .tower-hero {
+  min-height: auto !important;
+  padding: clamp(16px, 2.5vw, 27px) !important;
+}
+html body.gc-staff-os-shell #app .tower-hero-meta {
+  margin-top: 10px !important;
+}
+html body.gc-staff-os-shell #app .tower-kpis {
+  margin-block: 12px !important;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-priority {
+  margin-block: 12px !important;
+  border-inline-start: 3px solid #73d8d0 !important;
+  padding: 14px !important;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-priority .card-head {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-priority .card-head > div {
+  flex: 1 1 145px;
+  min-width: 0;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-priority .tower-exception {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-health {
+  margin: 12px 0 !important;
+  padding: 14px !important;
+  background: #19303d !important;
+  color: #f1fafb !important;
+  border: 1px solid #bb8c57 !important;
+  border-inline-start-width: 4px !important;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-health-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-health :is(h2, p, b, small, summary) {
+  color: #f1fafb !important;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-health h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-health p {
+  margin-block: 4px;
+  font-size: .84rem;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-health summary {
+  cursor: pointer;
+  padding-block: 7px;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-health ul {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 8px;
+  list-style: none;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-health li {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #64818b;
+  border-radius: 8px;
+  background: #0d2532;
+  overflow-wrap: anywhere;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-health small {
+  display: block;
+}
+html body.gc-staff-os-shell #app :is(.gc-dashboard-health button, .gc-dashboard-health summary, .gc-dashboard-priority .card-head button) {
+  min-height: 44px;
+}
+@media (max-width: 540px) {
+  html body.gc-staff-os-shell #app .tower-hero h1 {
+    font-size: 24px !important;
+    margin-block: 4px !important;
+  }
+  html body.gc-staff-os-shell #app .tower-hero-actions > .btn {
+    min-height: 44px !important;
+  }
+  html body.gc-staff-os-shell #app .gc-dashboard-priority .card-head > .pill {
+    display: none;
+  }
+}
+html body.gc-staff-os-shell #app .gc-dashboard-quick {
+  margin-block: 12px !important;
+  padding: 12px !important;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-quick h2 {
+  margin-block: 0 8px;
+  font-size: .92rem;
+  font-weight: 850;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-quick .tower-hero-actions {
+  min-width: 0 !important;
+  margin: 0 !important;
+}
+html body.gc-staff-os-shell #app .gc-dashboard-quick .tower-hero-actions > .btn:not(.primary) {
+  background: #163748 !important;
+  color: #e8f7f8 !important;
+}
