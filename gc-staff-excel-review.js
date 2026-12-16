@@ -11,9 +11,11 @@
     if (/baraurd|mangana|dashboard|start here|archive|monthly|rollup|summary/.test(n)) return 'reporting';
     if (/freight_entry|2026wshkani barekra|shipment_intake/.test(n)) return 'shipment_intake';
     if (/expense_entry|rozhana/.test(n)) return 'expenses';
+    if (/te?chw?y[\\s_-]*bar|shipping[\\s_-]*cost/.test(n)) return 'expenses';
     if (/qasa|cash/.test(n)) return 'cash_ledger';
     if (/qard/.test(n)) return 'receivables';
-    if (/7isab[\\s_-]*dargul/.test(n)) return 'receivables';
+    // Legacy "7isab dargul" sheets are now treated as shipping-cost expenses.
+    if (/7isab[\\s_-]*dargul/.test(n)) return 'expenses';
     if (/7isab/.test(n)) return 'mixed_finance';
     if (/wshkani/.test(n)) return 'shipment_intake';
     return 'unclassified';

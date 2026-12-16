@@ -47,12 +47,12 @@
   // Carriers seen on parcels received in Dubai, China and the USA.
   const CARRIERS = [
     [/^JT[A-Z]?\d{9,}/, /\bJ\s*&\s*T\b|\bJT\s*EXPRESS\b/, 'J&T'],
-    [/^(?:AE|SA)?\d{10,12}$/, /\bARAMEX\b/, 'ARAMEX'],
+    [/^(?:(?:AAE|AE|SA)\d{10,12}|(?:AE|SA)?\d{10,12})$/, /\bARAMEX\b/, 'ARAMEX'],
     [/^SMS?A?\d{8,}/, /\bSMSA\b/, 'SMSA'],
     [/^(?:JD|JJD)\d{10,}/, /\bDHL\b/, 'DHL'],
     [/^1Z[0-9A-Z]{16}$/, /\bUPS\b/, 'UPS'],
     [null, /\bFED\s*EX\b/, 'FEDEX'],
-    [/^(?:IM|IMILE)\d{8,}/, /\bI\s*MILE\b/, 'IMILE'],
+    [/^(?:(?:IM|IMILE)\d{8,}|49\d{11,14})$/, /\bI\s*MILE\b/, 'IMILE'],
     [/^(?:SF)\d{10,}/, /\bSF\s*EXPRESS\b/, 'SF EXPRESS'],
     [/^(?:YT)\d{10,}/, /\bYUNEXPRESS\b|\bYUN\s*EXPRESS\b/, 'YUNEXPRESS'],
     [null, /\bEMIRATES\s*POST\b/, 'EMIRATES POST'],

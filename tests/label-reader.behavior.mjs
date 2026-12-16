@@ -55,6 +55,8 @@ check('the server and the reader accept the same tracking format', read('supabas
 
 // Carrier names.
 check('J&T is known from its tracking number', reader.carrierOf('JTE300544429585', '') === 'J&T')
+check('Aramex AAE labels are known from their tracking number', reader.carrierOf('AAE2033501905', '') === 'ARAMEX')
+check('iMile numeric labels are known from their tracking number', reader.carrierOf('49935514065950', '') === 'IMILE')
 check('a carrier is found in the label text when the number does not say', reader.carrierOf('', 'Shipped by ARAMEX Express') === 'ARAMEX' && reader.parseLabel('J&T EXPRESS UAE').carrier === 'J&T')
 check('an unknown carrier is left empty', reader.carrierOf('XY12345678', 'random text') === '')
 
