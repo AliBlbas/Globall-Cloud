@@ -7,18 +7,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 // All backend replies are fixtures; no real accounts, writes, or credentials.
 const packageRoot=process.env.PLAYWRIGHT_PACKAGE
 if (!packageRoot) throw new Error('PLAYWRIGHT_PACKAGE is required')
-const {chromium}=await import(pathToFileURL(path.resolve(packageRoot,'index.mjs')).href)
+const engine=process.env.GC_BROWSER_ENGINE==='webkit'?'webkit':'chromium'
+const { [engine]: launcher }=await import(pathToFileURL(path.resolve(packageRoot,'index.mjs')).href)
 const assets=fileURLToPath(new URL('../../public/',import.meta.url))
-const browser=await chromium.launch({
-  ...(process.env.GC_CHROMIUM_EXECUTABLE ? {executablePath:process.env.GC_CHROMIUM_EXECUTABLE} : {}),
-  args:['--no-sandbox','--disable-dev-shm-usage'],headless:true
+const browser=await launcher.launch({
+  ...(engine==='chromium' && process.env.GC_CHROMIUM_EXECUTABLE ? {executablePath:process.env.GC_CHROMIUM_EXECUTABLE} : {}),
+  ...(engine==='chromium' ? {args:['--no-sandbox','--disable-dev-shm-usage']} : {}),headless:true
 })
 const id='00000000-0000-4000-8000-000000000099', other='00000000-0000-4000-8000-000000000088'
 const shipment={id,tracking_id:'GC-CHAIN-FIXTURE',customer_gc_code:'GC-1001',customer_name:'Chain fixture',status:'in_transit',origin_warehouse:'Dubai',destination_warehouse:'Erbil',route:'Dubai → Erbil',created_at:'2026-12-16T09:00:00Z'}
 const run=[]
 try {
  for(const role of ['admin','operations']){
- const width=375
+ const width=390
  const ctx=await browser.newContext({viewport:{width,height:812},isMobile:true,hasTouch:true,serviceWorkers:'block'})
  const page=await ctx.newPage()
  const writes=[]
@@ -73,9 +74,23 @@ try {
    assert.equal(await page.getByRole('button',{name:'فاتورەی ئەم بارە',exact:true}).count(),0)
    assert.equal(await page.locator('#gcChainResult').getByText('test-invoice',{exact:false}).count(),0)
  }
+ // A manual tracking lookup uses the same scoped RPC, and a missing/forbidden
+ // tracking number must clear the previous result rather than show old buttons.
+ await page.evaluate(()=>window.gcOpenStaffWorkflowChain())
+ const search=page.locator('#gcChainInput')
+ const submit=page.locator('#gcChainForm button')
+ await search.fill(shipment.tracking_id)
+ await submit.click()
+ await page.locator('#gcChainResult .gc-chain-actions').waitFor()
+ assert.deepEqual((await page.evaluate(()=>window.__chainCalls)).slice(-1),[['get_staff_workflow_chain_v2',shipment.tracking_id,true]])
+ await search.fill('NOT-AVAILABLE-FIXTURE')
+ await submit.click()
+ await page.locator('#gcChainResult .gc-chain-empty').filter({hasText:'بارێکی پەیوەست'}).waitFor()
+ assert.equal(await page.locator('#gcChainResult .gc-chain-actions').count(),0)
+ assert.equal(await page.locator('#gcChainResult .gc-chain-meta').count(),0)
  assert.deepEqual(writes,[])
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
  await ctx.close();run.push(role)
  }
- console.log('Mobile navigation and same-shipment chain passed:',run)
+ console.log('Mobile navigation and same-shipment chain passed:',engine,run)
 } finally {await browser.close()}
