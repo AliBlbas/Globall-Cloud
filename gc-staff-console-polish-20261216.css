@@ -1,0 +1,498 @@
+/* Staff Console dashboard and alert-center polish. */
+html body.gc-staff-os-shell #app .topbar .top-actions > :is(.gc-customer-console-link, .gc-chain-top-btn, #gcScanOpen) {
+  display: none !important;
+}
+
+html body.gc-staff-os-shell #app .topbar {
+  border-color: rgba(130, 195, 220, .2) !important;
+  background: linear-gradient(110deg, rgba(6, 25, 42, .97), rgba(8, 39, 57, .92)) !important;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .22), inset 0 1px rgba(255, 255, 255, .035) !important;
+}
+
+html body.gc-staff-os-shell #app .top-title strong {
+  font-size: 19px !important;
+  font-weight: 900 !important;
+}
+
+html body.gc-staff-os-shell #app .tower-hero {
+  position: relative !important;
+  isolation: isolate !important;
+  align-items: center !important;
+  min-height: 220px !important;
+  padding: clamp(20px, 3vw, 34px) !important;
+  border-color: rgba(118, 230, 225, .3) !important;
+  background:
+    radial-gradient(ellipse at 82% 18%, rgba(128, 237, 206, .2), transparent 34%),
+    radial-gradient(ellipse at 8% 100%, rgba(74, 164, 221, .24), transparent 44%),
+    linear-gradient(125deg, #082238 2%, #0b4253 58%, #12645e 100%) !important;
+  box-shadow: 0 22px 55px rgba(0, 12, 24, .24), inset 0 1px rgba(255,255,255,.12) !important;
+}
+
+html body.gc-staff-os-shell #app .tower-hero::after {
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  height: 1px;
+  content: "";
+  background: linear-gradient(90deg, transparent, rgba(174, 255, 231, .7), transparent);
+}
+
+html body.gc-staff-os-shell #app .tower-hero h1 {
+  max-width: 760px !important;
+  margin: 8px 0 !important;
+  font-size: clamp(25px, 3vw, 36px) !important;
+  line-height: 1.45 !important;
+  letter-spacing: -.025em !important;
+}
+
+html body.gc-staff-os-shell #app .tower-hero p {
+  max-width: 720px !important;
+  font-size: 13px !important;
+  line-height: 1.9 !important;
+  color: #d3edf0 !important;
+}
+
+html body.gc-staff-os-shell #app .tower-hero-meta {
+  gap: 8px !important;
+  margin-top: 16px !important;
+}
+
+html body.gc-staff-os-shell #app .tower-hero-meta > span {
+  padding: 7px 10px !important;
+  border: 1px solid rgba(220, 255, 248, .16) !important;
+  border-radius: 999px !important;
+  background: rgba(2, 20, 33, .24) !important;
+  color: #e3f7f5 !important;
+  font-size: 10px !important;
+}
+
+html body.gc-staff-os-shell #app .tower-live i {
+  box-shadow: 0 0 0 4px rgba(113, 237, 183, .12), 0 0 15px rgba(113, 237, 183, .7) !important;
+}
+
+html body.gc-staff-os-shell #app .tower-hero-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  min-width: min(390px, 44%) !important;
+}
+
+html body.gc-staff-os-shell #app .tower-hero-actions > .btn {
+  min-height: 44px !important;
+  border-color: rgba(220, 255, 248, .22) !important;
+  background: rgba(3, 24, 39, .36) !important;
+  color: #f0fffc !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.06) !important;
+}
+
+html body.gc-staff-os-shell #app .tower-hero-actions > .btn:hover {
+  border-color: rgba(186, 255, 235, .62) !important;
+  background: rgba(13, 69, 76, .64) !important;
+  transform: translateY(-1px);
+}
+
+html body.gc-staff-os-shell #app .tower-hero-actions > .btn.primary {
+  background: linear-gradient(135deg, #d6fff0, #6ee2c0) !important;
+  color: #07352f !important;
+  box-shadow: 0 8px 24px rgba(0, 16, 23, .2) !important;
+}
+
+html body.gc-staff-os-shell #app .grid-kpi.tower-kpis {
+  gap: 12px !important;
+  margin: 14px 0 !important;
+}
+
+html body.gc-staff-os-shell #app .grid-kpi.tower-kpis > .kpi {
+  position: relative !important;
+  overflow: hidden !important;
+  min-height: 126px !important;
+  padding: 17px !important;
+  border-color: rgba(140, 196, 220, .17) !important;
+  border-radius: 17px !important;
+  background: linear-gradient(155deg, rgba(13, 43, 64, .96), rgba(7, 24, 39, .98)) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .14), inset 0 1px rgba(255,255,255,.035) !important;
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease !important;
+}
+
+html body.gc-staff-os-shell #app .grid-kpi.tower-kpis > .kpi::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  content: "";
+  background: linear-gradient(90deg, transparent, rgba(99, 215, 216, .65), transparent);
+}
+
+html body.gc-staff-os-shell #app .grid-kpi.tower-kpis > .kpi:hover {
+  transform: translateY(-2px);
+  border-color: rgba(99, 215, 216, .34) !important;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, .2) !important;
+}
+
+html body.gc-staff-os-shell #app .grid-kpi.tower-kpis > .kpi > span {
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  color: #b6ccdc !important;
+}
+
+html body.gc-staff-os-shell #app .grid-kpi.tower-kpis > .kpi > strong {
+  font-size: clamp(20px, 2.2vw, 29px) !important;
+  line-height: 1.35 !important;
+  color: #d2fff1 !important;
+}
+
+html body.gc-staff-os-shell #app .grid-kpi.tower-kpis > .kpi > small {
+  font-size: 10px !important;
+  color: #91adbf !important;
+}
+
+html body.gc-staff-os-shell #app .tower-grid {
+  gap: 13px !important;
+}
+
+html body.gc-staff-os-shell #app .tower-grid > .card,
+html body.gc-staff-os-shell #app .gc-customer-bridge-panel,
+html body.gc-staff-os-shell #app .gc-notification-outbox-panel {
+  border-color: rgba(136, 192, 215, .18) !important;
+  border-radius: 17px !important;
+  background: linear-gradient(155deg, rgba(11, 33, 52, .94), rgba(6, 22, 36, .98)) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .14), inset 0 1px rgba(255,255,255,.025) !important;
+}
+
+html body.gc-staff-os-shell #app .tower-grid > .card .card-head {
+  padding-bottom: 10px !important;
+  border-bottom: 1px solid rgba(143, 191, 212, .12) !important;
+}
+
+html body.gc-staff-os-shell #app .tower-grid > .card .card-head h3 {
+  font-size: 15px !important;
+}
+
+html body.gc-staff-os-shell #app .tower-exception,
+html body.gc-staff-os-shell #app .tower-stream-row,
+html body.gc-staff-os-shell #app .tower-route {
+  border-color: rgba(140, 190, 211, .13) !important;
+  border-radius: 12px !important;
+  background: rgba(255, 255, 255, .025) !important;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease !important;
+}
+
+html body.gc-staff-os-shell #app .tower-exception:hover,
+html body.gc-staff-os-shell #app .tower-route:hover {
+  transform: translateY(-1px);
+  border-color: rgba(99, 215, 216, .34) !important;
+  background: rgba(61, 161, 168, .08) !important;
+}
+
+html body.gc-staff-os-shell #app .tower-flow-step {
+  min-height: 88px !important;
+  border-radius: 14px !important;
+  background: linear-gradient(160deg, rgba(19, 53, 74, .82), rgba(8, 29, 47, .9)) !important;
+}
+
+html body.gc-staff-os-shell #app .tower-flow-step.has-data {
+  border-color: rgba(103, 226, 197, .4) !important;
+  background: linear-gradient(160deg, rgba(28, 102, 98, .28), rgba(9, 43, 57, .78)) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-notification-outbox-panel,
+html body.gc-staff-os-shell #app .gc-customer-bridge-panel {
+  padding: 17px !important;
+}
+
+html body.gc-staff-os-shell #app .gc-notification-outbox-head h3,
+html body.gc-staff-os-shell #app .gc-customer-bridge-heading h3 {
+  margin: 5px 0 !important;
+  font-size: 17px !important;
+}
+
+html body.gc-staff-os-shell #app .gc-notification-outbox-head p,
+html body.gc-staff-os-shell #app .gc-customer-bridge-heading p {
+  max-width: 850px !important;
+  line-height: 1.85 !important;
+}
+
+html body.gc-staff-os-shell #app .gc-notification-outbox-metrics > div,
+html body.gc-staff-os-shell #app .gc-customer-bridge-metrics > div {
+  border-color: rgba(143, 195, 213, .15) !important;
+  border-radius: 13px !important;
+  background: rgba(255,255,255,.035) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-notification-outbox-metrics strong,
+html body.gc-staff-os-shell #app .gc-customer-bridge-metrics strong {
+  color: #c9fff0 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-workspace {
+  display: grid !important;
+  gap: 15px !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-hero {
+  align-items: center !important;
+  padding: clamp(19px, 3vw, 30px) !important;
+  border: 1px solid rgba(102, 219, 201, .3) !important;
+  border-radius: 20px !important;
+  background:
+    radial-gradient(ellipse at 90% 15%, rgba(101, 229, 198, .2), transparent 36%),
+    linear-gradient(125deg, #09283a, #0d5260 72%, #12665d) !important;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, .19) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-hero h1 {
+  margin: 8px 0 !important;
+  font-size: clamp(23px, 3vw, 32px) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-hero p {
+  max-width: 800px !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-flow > span {
+  border-color: rgba(224, 255, 247, .18) !important;
+  border-radius: 999px !important;
+  background: rgba(2, 20, 33, .22) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-metrics {
+  gap: 11px !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-metric {
+  min-height: 116px !important;
+  padding: 16px !important;
+  border: 1px solid rgba(137, 192, 216, .17) !important;
+  border-radius: 16px !important;
+  background: linear-gradient(150deg, rgba(14, 43, 62, .96), rgba(7, 24, 39, .98)) !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .13) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-metric strong {
+  font-size: 27px !important;
+  color: #dcfff3 !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-toolbar {
+  gap: 10px !important;
+  padding: 12px !important;
+  border: 1px solid rgba(137, 192, 216, .15) !important;
+  border-radius: 15px !important;
+  background: rgba(8, 28, 45, .8) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-toolbar :is(input, select) {
+  min-height: 44px !important;
+  border-radius: 11px !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-count {
+  padding-inline: 3px !important;
+  font-weight: 800 !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-list {
+  gap: 12px !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-card {
+  padding: 17px !important;
+  border: 1px solid rgba(137, 192, 216, .16) !important;
+  border-radius: 17px !important;
+  background: linear-gradient(155deg, rgba(12, 36, 55, .97), rgba(6, 23, 38, .99)) !important;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, .16) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-card.needs-attention {
+  border-inline-start: 3px solid #f0bd63 !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-facts > div,
+html body.gc-staff-os-shell #app .gc-live-wh-details > span {
+  border-color: rgba(137, 192, 216, .13) !important;
+  border-radius: 11px !important;
+  background: rgba(255, 255, 255, .025) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-linkstate {
+  border-color: rgba(137, 192, 216, .13) !important;
+  border-radius: 12px !important;
+  background: rgba(255, 255, 255, .025) !important;
+}
+
+html body.gc-staff-os-shell #app .gc-live-wh-empty {
+  padding: 36px 20px !important;
+  border: 1px dashed rgba(125, 196, 211, .3) !important;
+  border-radius: 17px !important;
+  background: rgba(12, 39, 57, .6) !important;
+}
+
+html body.gc-staff-os-shell #app .view {
+  border: 1px solid rgba(133, 188, 212, .16) !important;
+  border-radius: 20px !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.03) !important;
+}
+
+html body.gc-staff-os-shell #app .card,
+html body.gc-staff-os-shell #app .kpi,
+html body.gc-staff-os-shell #app .table-wrap,
+html body.gc-staff-os-shell #app .chat-box,
+html body.gc-staff-os-shell #app .room,
+html body.gc-staff-os-shell #app .notice,
+html body.gc-staff-os-shell #app .mini-row,
+html body.gc-staff-os-shell #app .timeline-row {
+  border-color: rgba(133, 188, 212, .15) !important;
+}
+
+html body.gc-staff-os-shell #app .card {
+  border-radius: 16px !important;
+  box-shadow: 0 12px 30px -24px rgba(0, 0, 0, .8), inset 0 1px rgba(255,255,255,.02) !important;
+}
+
+html body.gc-staff-os-shell #app .card-head {
+  margin-bottom: 12px !important;
+  padding-bottom: 9px !important;
+  border-bottom: 1px solid rgba(133, 188, 212, .1) !important;
+}
+
+html body.gc-staff-os-shell #app .kpi {
+  border-radius: 14px !important;
+  min-height: 112px !important;
+}
+
+html body.gc-staff-os-shell #app .toolbar .field,
+html body.gc-staff-os-shell #app .field,
+html body.gc-staff-os-shell #app textarea.field {
+  border-color: rgba(128, 197, 229, .26) !important;
+  border-radius: 11px !important;
+  background: linear-gradient(160deg, rgba(10, 34, 53, .9), rgba(7, 24, 39, .95)) !important;
+}
+
+html body.gc-staff-os-shell #app .toolbar .field:focus,
+html body.gc-staff-os-shell #app .field:focus {
+  border-color: rgba(111, 226, 200, .55) !important;
+  box-shadow: 0 0 0 3px rgba(111, 226, 200, .14) !important;
+}
+
+html body.gc-staff-os-shell #app .btn:not(.primary),
+html body.gc-staff-os-shell #app .btn.ghost {
+  background: rgba(255,255,255,.03) !important;
+  border-color: rgba(138, 197, 225, .22) !important;
+}
+
+html body.gc-staff-os-shell #app .btn:not(.primary):hover,
+html body.gc-staff-os-shell #app .btn.ghost:hover {
+  border-color: rgba(111, 226, 200, .52) !important;
+  background: rgba(72, 179, 171, .14) !important;
+}
+
+html body.gc-staff-os-shell #app .table-wrap {
+  border-radius: 14px !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.02) !important;
+}
+
+html body.gc-staff-os-shell #app .table th {
+  background: rgba(255,255,255,.04) !important;
+  color: #bfe0f5 !important;
+}
+
+html body.gc-staff-os-shell #app .table td {
+  border-bottom-color: rgba(255,255,255,.05) !important;
+}
+
+html body.gc-staff-os-shell #app .table tr:hover td {
+  background: rgba(80, 196, 210, .08) !important;
+}
+
+html body.gc-staff-os-shell #app .mini-row,
+html body.gc-staff-os-shell #app .notice,
+html body.gc-staff-os-shell #app .room,
+html body.gc-staff-os-shell #app .timeline-row {
+  border-radius: 12px !important;
+  background: rgba(255,255,255,.03) !important;
+}
+
+html body.gc-staff-os-shell #app .notice.unread {
+  box-shadow: inset 4px 0 0 #4bc9d2 !important;
+}
+
+html body.gc-staff-os-shell #app .chat-box {
+  border-radius: 16px !important;
+  background: linear-gradient(180deg, rgba(6, 22, 38, .92), rgba(4, 17, 29, .96)) !important;
+  box-shadow: 0 16px 34px -28px rgba(0, 0, 0, .84) !important;
+}
+
+html body.gc-staff-os-shell #app .messages {
+  background: radial-gradient(circle at 1px 1px, rgba(255,255,255,.05) 1px, transparent 0) 0 0 / 20px 20px !important;
+  border-radius: 11px !important;
+}
+
+html body.gc-staff-os-shell #app .bubble {
+  border-radius: 14px !important;
+  box-shadow: 0 8px 18px -18px rgba(0, 0, 0, .8) !important;
+}
+
+html body.gc-staff-os-shell #app .bubble.own {
+  box-shadow: 0 10px 20px -18px rgba(0, 0, 0, .82) !important;
+}
+
+html body.gc-staff-os-shell #app .modal {
+  border-radius: 20px !important;
+  border-color: rgba(126, 201, 230, .24) !important;
+}
+
+html body.gc-staff-os-shell #app .modal-head {
+  border-bottom: 1px solid rgba(133, 188, 212, .14) !important;
+}
+
+@media (max-width: 760px) {
+  html body.gc-staff-os-shell #app .tower-hero {
+    min-height: 0 !important;
+    padding: 20px 14px !important;
+  }
+
+  html body.gc-staff-os-shell #app .tower-hero-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    min-width: 0 !important;
+  }
+
+  html body.gc-staff-os-shell #app .tower-hero-actions > #gcScanOpen {
+    grid-column: 1 / -1 !important;
+  }
+
+  html body.gc-staff-os-shell #app .tower-hero-actions > :last-child:not(#gcScanOpen) {
+    grid-column: auto !important;
+  }
+
+  html body.gc-staff-os-shell #app .tower-hero-meta > span {
+    display: inline-flex !important;
+    width: auto !important;
+  }
+
+  html body.gc-staff-os-shell #app .gc-live-wh-hero {
+    border-radius: 17px !important;
+  }
+
+  html body.gc-staff-os-shell #app .gc-live-wh-card {
+    padding: 13px !important;
+  }
+
+  html body.gc-staff-os-shell #app .gc-live-wh-toolbar {
+    grid-template-columns: 1fr !important;
+  }
+
+  html body.gc-staff-os-shell #app .view {
+    border-radius: 16px !important;
+  }
+
+  html body.gc-staff-os-shell #app .card,
+  html body.gc-staff-os-shell #app .kpi {
+    border-radius: 13px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body.gc-staff-os-shell #app :is(.kpi, .tower-exception, .tower-route, .tower-hero-actions > .btn) {
+    transition: none !important;
+    transform: none !important;
+  }
+}

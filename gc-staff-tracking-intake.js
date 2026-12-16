@@ -248,10 +248,11 @@ async function openModal(){
 }
 window.gcOpenTrackingIntake = openModal;
 function mountLaunchButton(){
- const actions=$('.top-actions');
- if(!actions||$('#gcScanOpen'))return;
- const b=document.createElement('button');b.id='gcScanOpen';b.type='button';b.className='btn tiny';b.textContent='▦ وەسڵی وەرگرتنی پاکەت';b.addEventListener('click',openModal);
- const refresh=$('#refreshBtn',actions);actions.insertBefore(b,refresh||null);
+ const actions=$('.tower-hero-actions');
+ if(!actions)return;
+ let b=$('#gcScanOpen');
+ if(!b){b=document.createElement('button');b.id='gcScanOpen';b.type='button';b.className='btn tiny';b.textContent='▦ وەسڵی وەرگرتنی پاکەت';b.addEventListener('click',openModal);}
+ if(b.parentElement!==actions)actions.appendChild(b);
 }
 function bind(){
  mountLaunchButton();

@@ -1,0 +1,247 @@
+/* Portal full-surface polish (all views) */
+
+:root {
+  --portal-glass-line: color-mix(in srgb, var(--brand) 24%, transparent);
+  --portal-glass-bg: color-mix(in srgb, var(--surface) 88%, transparent);
+}
+
+#appView .shell {
+  background:
+    radial-gradient(820px 420px at 104% -10%, color-mix(in srgb, var(--brand) 12%, transparent), transparent 60%),
+    radial-gradient(760px 420px at -8% 112%, color-mix(in srgb, var(--info) 8%, transparent), transparent 58%),
+    var(--bg);
+}
+
+#appView .topbar {
+  border-bottom-color: color-mix(in srgb, var(--line) 75%, var(--brand) 25%);
+  box-shadow: 0 8px 26px -22px rgba(8, 24, 40, .9);
+}
+
+#appView .topbar-title h1 {
+  letter-spacing: -.02em;
+}
+
+#appView .view[data-view] {
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid color-mix(in srgb, var(--line) 82%, var(--brand) 18%);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--bg-elev) 84%, transparent);
+  box-shadow: inset 0 1px rgba(255,255,255,.3), 0 10px 24px -24px rgba(8, 24, 40, .9);
+}
+
+#appView .card,
+#appView .kpi,
+#appView .ship,
+#appView .row-item,
+#appView .receipt,
+#appView .prealert-row,
+#appView .thread {
+  border-color: color-mix(in srgb, var(--line) 78%, var(--brand) 22%);
+}
+
+#appView .card {
+  box-shadow: 0 12px 26px -24px rgba(7, 26, 48, .9);
+}
+
+#appView .card-head {
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 86%, transparent);
+}
+
+#appView .card-head h3 {
+  font-size: 17px;
+}
+
+#appView .hero-card {
+  border: 1px solid color-mix(in srgb, var(--cyan-300) 30%, transparent);
+  position: relative;
+  overflow: hidden;
+}
+
+#appView .hero-card::after {
+  content: "";
+  position: absolute;
+  inset: auto -12% -50% auto;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,255,255,.18), transparent 68%);
+  pointer-events: none;
+}
+
+#appView .quick {
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 16px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--surface) 88%, transparent), color-mix(in srgb, var(--surface-2) 85%, transparent));
+  box-shadow: 0 8px 20px -20px rgba(7, 26, 48, .8);
+}
+
+#appView .quick:hover {
+  box-shadow: 0 14px 28px -22px rgba(0, 116, 135, .65);
+}
+
+#appView .kpi {
+  min-height: 108px;
+  overflow: hidden;
+  position: relative;
+  box-shadow: 0 10px 24px -26px rgba(7, 26, 48, .85);
+}
+
+#appView .kpi::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--brand) 55%, transparent), transparent);
+  opacity: .8;
+}
+
+#appView .kpi strong {
+  font-size: clamp(23px, 2.4vw, 30px);
+}
+
+#appView [data-view="shipments"] .ship,
+#appView [data-view="cargo"] .cargo-line,
+#appView [data-view="cargo"] .cargo-total,
+#appView [data-view="warehouse"] .receipt {
+  box-shadow: 0 10px 24px -24px rgba(7, 26, 48, .8);
+}
+
+#appView [data-view="shipments"] .ship:hover,
+#appView [data-view="cargo"] .cargo-line:hover {
+  transform: translateY(-2px);
+}
+
+#appView [data-view="cargo"] .prealert-add form,
+#appView [data-view="requests"] .rate-result,
+#appView [data-view="warehouse"] .facts div,
+#appView [data-view="finance"] .table-row,
+#appView [data-view="messages"] .chat-compose,
+#appView [data-view="settings"] .field input,
+#appView [data-view="settings"] .field select {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--surface-2) 84%, transparent), color-mix(in srgb, var(--surface) 88%, transparent));
+}
+
+#appView [data-view="requests"] .card .banner,
+#appView [data-view="settings"] .banner {
+  border: 1px solid color-mix(in srgb, var(--brand) 24%, transparent);
+}
+
+#appView [data-view="finance"] .table-list {
+  border-radius: 14px;
+  border-color: color-mix(in srgb, var(--line) 78%, var(--brand) 22%);
+}
+
+#appView [data-view="finance"] .table-row:not(.head):hover {
+  background: color-mix(in srgb, var(--brand-soft) 64%, var(--surface));
+}
+
+#appView [data-view="messages"] .chat {
+  border-radius: 18px;
+  border-color: color-mix(in srgb, var(--line) 74%, var(--brand) 26%);
+  box-shadow: 0 16px 34px -28px rgba(7, 26, 48, .92);
+}
+
+#appView [data-view="messages"] .thread {
+  border-radius: 11px;
+}
+
+#appView [data-view="messages"] .thread.is-active {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--brand) 72%, transparent);
+}
+
+#appView [data-view="messages"] .msg {
+  border-radius: 14px;
+  box-shadow: 0 8px 16px -16px rgba(7, 26, 48, .8);
+}
+
+#appView [data-view="messages"] .msg.me {
+  box-shadow: 0 10px 20px -16px rgba(0, 116, 135, .78);
+}
+
+#appView [data-view="notifications"] .row-item,
+#appView [data-view="documents"] .row-item,
+#appView [data-view="settings"] .row-item {
+  border-radius: 13px;
+}
+
+#appView [data-view="notifications"] .row-item.is-unread {
+  border-inline-start: 3px solid var(--brand);
+}
+
+#appView .drawer-panel {
+  border-inline-start: 1px solid color-mix(in srgb, var(--line) 65%, var(--brand) 35%);
+}
+
+#appView .modal {
+  border: 1px solid color-mix(in srgb, var(--line) 64%, var(--brand) 36%);
+}
+
+#appView .modal-head {
+  border-bottom-color: color-mix(in srgb, var(--line) 72%, var(--brand) 28%);
+}
+
+#appView .btn:not(.primary),
+#appView .icon-btn {
+  border-color: color-mix(in srgb, var(--line-strong) 72%, var(--brand) 28%);
+  background: var(--portal-glass-bg);
+}
+
+#appView .btn:not(.primary):hover,
+#appView .icon-btn:hover {
+  border-color: color-mix(in srgb, var(--brand) 52%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 50%, var(--surface));
+}
+
+#appView .field input,
+#appView .field select,
+#appView .field textarea,
+#appView .search input {
+  border-color: color-mix(in srgb, var(--line-strong) 72%, var(--brand) 28%);
+}
+
+#appView .field input:focus,
+#appView .field select:focus,
+#appView .field textarea:focus,
+#appView .search input:focus {
+  border-color: var(--brand);
+}
+
+@media (max-width: 1024px) {
+  #appView .view[data-view] {
+    border-radius: 16px;
+    padding: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  #appView .topbar {
+    box-shadow: 0 6px 20px -18px rgba(7, 26, 48, .85);
+  }
+
+  #appView .view[data-view] {
+    border-radius: 14px;
+    padding: 12px;
+  }
+
+  #appView .kpi {
+    min-height: 96px;
+  }
+
+  #appView .hero-card {
+    border-radius: 16px;
+  }
+
+  #appView [data-view="messages"] .chat {
+    border-radius: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #appView :is(.quick, .ship, .cargo-line, .kpi, .btn, .icon-btn, .row-item) {
+    transition: none !important;
+    transform: none !important;
+  }
+}

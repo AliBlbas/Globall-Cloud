@@ -58,7 +58,7 @@ if (typescript) {
 
 console.log('Required current production files')
 const required = [
-  'index.html', '404.html', 'app/portal.js', 'app/portal.css', 'sw.js', '_headers', '_redirects',
+  'index.html', '404.html', 'app/portal.js', 'app/portal.css', 'app/portal-polish-20261216.css', 'sw.js', '_headers', '_redirects',
   'functions/_middleware.js', 'functions/api/health.js', 'functions/api/ready.js',
   'vendor/supabase-2.120.0.js', 'vendor/qrcode-1.5.1.js', 'vendor/JsBarcode-3.11.6.all.min.js', 'vendor/xlsx-0.20.3.full.min.js', 'vendor/zxing-browser-0.2.1.min.js',
   'staff-os-v5.html', 'gc-media-20261214.js', 'staff-os-entry-loader-20261124.js', 'gc-staff-branch-cash-20261211.js', 'tests/e2e/staff-browser-boot.mjs', 'staff-os-v5-20261017.js', 'staff-os-v5-enhancement-loader-20261017.js',
@@ -351,7 +351,7 @@ const surfaceChecks = [
     return index.includes('id="cargoAccount"') && portal.includes('const renderCargoAccount = ') && portal.includes('cargo-cartons')
       && self.includes('export async function customerCargoAccount') && self.includes('cargo_account') && !/delivery_driver\s*:/.test(self.slice(self.indexOf('function customerCargoLines')))
   })()],
-  ['customer portal keeps the initial script surface small and loads media optimization on demand', (index.match(/rel="stylesheet"/g) || []).length === 1 && index.includes('href="/app/portal.css?v=') && (index.match(/<script\b/g) || []).length === 2
+  ['customer portal keeps a small script surface, with one base stylesheet plus one polish layer and on-demand media optimization', (index.match(/rel="stylesheet"/g) || []).length === 2 && index.includes('href="/app/portal.css?v=') && index.includes('href="/app/portal-polish-20261216.css?v=1"') && (index.match(/<script\b/g) || []).length === 2
     && !index.includes('src="/gc-media-20261214.js?v=') && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1")],
   ['general cargo labelled "(No Battery/Screen)" needs no MSDS, while real battery and liquid cargo still does (portal and server)', (() => {
     const self = read('supabase/functions/customer-self/index.ts')
@@ -402,7 +402,7 @@ const surfaceChecks = [
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
     '/gc-staff-invoice-system-20261116.js?v=20261214-clarity-1',
-    '/gc-staff-tracking-intake.js?v=20261214-clarity-1',
+    '/gc-staff-tracking-intake.js?v=20261216-console-polish-1',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261202-staff-login-isolation-2') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff warehouse view shows four locations and Erbil inbound routes', staff.includes('gc-staff-admin-warehouse-finance-20260929.css?v=2') && read('staff-os-v5-20261017.js').includes('data-wh-location="China"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Dubai"') && read('staff-os-v5-20261017.js').includes('data-wh-location="USA"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Erbil"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="china"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="usa"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="dubai"') && read('gc-staff-admin-warehouse-finance-20260929.css').includes('.gc-live-wh-location-grid')],

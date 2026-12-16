@@ -99,17 +99,21 @@
   }
 
   function addButton() {
-    if (document.getElementById('gcWorkflowChainBtn')) return true;
-    const actions=document.querySelector('.top-actions'); if(!actions) return false;
-    const b=document.createElement('button'); b.id='gcWorkflowChainBtn'; b.className='btn gc-chain-top-btn'; b.type='button'; b.textContent='⛓ زنجیرەی بار';
-    b.onclick=()=>{const m=modal();m.classList.add('open');setTimeout(()=>document.getElementById('gcChainInput')?.focus(),30)};
-    actions.prepend(b); return true;
+    const actions=document.querySelector('.tower-hero-actions');
+    if(!actions) return false;
+    let b=document.getElementById('gcWorkflowChainBtn');
+    if(!b){
+      b=document.createElement('button'); b.id='gcWorkflowChainBtn'; b.className='btn gc-chain-top-btn'; b.type='button'; b.textContent='⛓ زنجیرەی بار';
+      b.onclick=()=>{const m=modal();m.classList.add('open');setTimeout(()=>document.getElementById('gcChainInput')?.focus(),30)};
+    }
+    if(b.parentElement!==actions) actions.appendChild(b);
+    return true;
   }
 
   async function boot(){
     style();
-    const start=Date.now();
-    while(Date.now()-start<20000){ if(addButton()) break; await new Promise(r=>setTimeout(r,250)); }
+    addButton();
+    new MutationObserver(addButton).observe(document.documentElement,{childList:true,subtree:true});
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot,{once:true}); else boot();
 })();

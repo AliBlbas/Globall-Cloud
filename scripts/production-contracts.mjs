@@ -41,12 +41,12 @@ for (const worker of ['sw.js', 'sw-v98.js', 'staff-sw.js']) {
 }
 
 const required = [
-  'index.html','404.html','app/portal.js','app/portal.css','staff-os-v5.html','_headers','_redirects','robots.txt','sitemap.xml','manifest.json','staff-manifest.json','og-image.jpg',
+  'index.html','404.html','app/portal.js','app/portal.css','app/portal-polish-20261216.css','staff-os-v5.html','_headers','_redirects','robots.txt','sitemap.xml','manifest.json','staff-manifest.json','og-image.jpg',
   'functions/_middleware.js','functions/api/health.js','functions/api/ready.js','sw.js','sw-v98.js','staff-sw.js','scripts/cloudflare-build.mjs',
   'gc-media-20261214.js','vendor/README.md','vendor/supabase-2.120.0.js','vendor/qrcode-1.5.1.js','vendor/JsBarcode-3.11.6.all.min.js','vendor/xlsx-0.20.3.full.min.js','vendor/zxing-browser-0.2.1.min.js','vendor/fonts/vazirmatn.css','vendor/fonts/vazirmatn-variable-33.0.3.woff2','vendor/fonts/Vazirmatn-OFL.txt',
   'staff-os-entry-loader-20261124.js','staff-os-boot-watchdog-20261124.js','gc-staff-branch-cash-20261211.js','staff-os-v5.css','staff-os-v5-20261017.js','staff-os-v5-enhancement-loader-20261017.js','staff-os-data-health-panel.js',
   'gc-staff-command-deck-20261023.css','gc-staff-customer-bridge-20261019.js','gc-staff-mobile-finance-fix-20261120.css','gc-staff-mobile-dock-20261016.js','gc-staff-mobile-dock-20261016.css',
-  'gc-staff-invoice-system-20261116.js','gc-staff-tracking-intake.js','gc-staff-excel-review.js','gc-staff-carton-tools-20261017.js','gc-staff-command-system-20261017.css','gc-accessibility-mobile-20261021.css','gc-realtime-notifications-20261003.js',
+  'gc-staff-invoice-system-20261116.js','gc-staff-tracking-intake.js','gc-staff-console-polish-20261216.css','gc-staff-excel-review.js','gc-staff-carton-tools-20261017.js','gc-staff-command-system-20261017.css','gc-accessibility-mobile-20261021.css','gc-realtime-notifications-20261003.js',
   'supabase/config.toml','package.json','supabase/functions/_shared/service-key.ts','supabase/functions/logistics-control-plane/index.ts',
   'supabase/functions/notification-dispatch/index.ts','supabase/functions/warehouse-receiving/index.ts','supabase/functions/warehouse-notify/index.ts',
   'supabase/functions/staff-ops-hub/index.ts','supabase/functions/staff-analytics/index.ts','supabase/functions/invoice-ai/index.ts',
@@ -112,12 +112,14 @@ console.log('Customer Portal')
 const portalHtml = read('index.html')
 const portal = read('app/portal.js')
 const portalCss = read('app/portal.css')
+const portalPolish = read('app/portal-polish-20261216.css')
 const executableInlineScript = /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i
 const portalScripts = [...portalHtml.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1])
 const portalChecks = [
   ['portal loads only the pinned same-origin SDK and its own controller, with media optimization on demand and no inline script', portalScripts.length === 2 && portalScripts[0] === '/vendor/supabase-2.120.0.js' && /^\/app\/portal\.js\?v=/.test(portalScripts[1]) && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1") && !executableInlineScript.test(portalHtml)],
   ['portal HTML has no inline event handlers', !/\son(?:click|change|submit|input|load|error|keydown|keyup|focus|blur)\s*=/i.test(portalHtml)],
   ['portal styles and fonts are same-origin', !/https?:\/\/(?!globallcloud\.com|wa\.me|www\.w3\.org)/.test(portalHtml.replace(/<meta[^>]+>/g, '').replace(/<a\b[^>]*>/g, '').replace(/<link\b[^>]+rel="(?:preconnect|dns-prefetch)"[^>]*>/g, '')) && /url\(["']\/vendor\/fonts\/vazirmatn-variable-33\.0\.3\.woff2["']\)/.test(portalCss)],
+  ['portal full-surface polish layer is loaded for overview, shipments, cargo, requests, finance, messages and settings', portalHtml.includes('/app/portal-polish-20261216.css?v=1') && portalPolish.includes('.view[data-view]') && portalPolish.includes('[data-view="shipments"]') && portalPolish.includes('[data-view="cargo"]') && portalPolish.includes('[data-view="requests"]') && portalPolish.includes('[data-view="finance"]') && portalPolish.includes('[data-view="messages"]') && portalPolish.includes('[data-view="settings"]')],
   ['portal creates exactly one Supabase client, pinned to production, with PKCE', (portal.match(/createClient\(/g) || []).length === 1 && portal.includes("'https://ahslifnthiwfkmaswjno.supabase.co'") && portal.includes("flowType: 'pkce'")],
   ['GC-code sign-in uses customer-gc-login and stores the returned session; email sign-in uses Supabase Auth', portal.includes("fnUrl('customer-gc-login')") && portal.includes('sb.auth.setSession') && portal.includes('signInWithPassword')],
   ['the sign-in identifier accepts GC codes (plain text input, not type=email)', /id="loginId"[^>]*type="text"|type="text"[^>]*id="loginId"/.test(portalHtml)],
@@ -170,7 +172,7 @@ const authGatedStaffScripts = [
   '/staff-os-final-visibility-guard.js?v=20261004-1',
   '/gc-staff-carton-tools-20261017.js?v=2',
   '/gc-staff-invoice-system-20261116.js?v=20261214-clarity-1',
-  '/gc-staff-tracking-intake.js?v=20261214-clarity-1'
+  '/gc-staff-tracking-intake.js?v=20261216-console-polish-1'
 ];
 if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`) && !read('staff-os-v5-enhancement-loader-20261017.js').includes(`'${src}'`)) ||
     authGatedStaffScripts.some((src) => staff.includes(src))) {
@@ -376,7 +378,7 @@ else ok('Staff QRCode and barcode libraries are same-origin pinned deferred bund
 const trackingIntake = read('gc-staff-tracking-intake.js');
 const trackingCustomerSearch = read('supabase/functions/account-admin/index.ts');
 const trackingReceiptBackend = read('supabase/functions/warehouse-receiving/index.ts');
-if (!staffLoader.includes("'/gc-staff-tracking-intake.js?v=20261214-clarity-1'") ||
+if (!staffLoader.includes("'/gc-staff-tracking-intake.js?v=20261216-console-polish-1'") ||
     !trackingIntake.includes('BrowserMultiFormatReader') ||
     !trackingIntake.includes("kind=customer_match") ||
     !trackingIntake.includes('tracking_number=') ||
@@ -422,8 +424,16 @@ const staffHealthFunction = read('supabase/functions/staff-data-health/index.ts'
 if (!staffLoader.includes("'/staff-os-data-health-panel.js?v=20261214-clarity-1'") || !staffHealthPanel.includes("/functions/v1/staff-data-health") || !staffHealthPanel.includes('data-gc-action-center') || !/req\.method\s*!==?\s*['"]GET['"]/.test(staffHealthFunction) || !staffHealthFunction.includes('Staff permission required')) fail('staff data-health panel must be loaded and backed by a read-only role-protected endpoint');
 else ok('Staff Data Health is active with a read-only, role-protected backend');
 const staffClarity = read('gc-staff-clarity-20261214.css')
-if (!staffLoader.includes("'/gc-staff-clarity-20261214.css?v=1'") || !staffLoader.includes("loadStyle('/gc-staff-clarity-20261214.css?v=1')") || !staffClarity.includes('.gc-action-center .gc-action-metric') || !staffClarity.includes('var(--gcd-surface-alt)') || !staffClarity.includes('#gcScanOpen')) fail('Staff clarity layer must load last and keep the action panel readable and every top-bar button on screen on phones')
-else ok('Staff clarity layer loads last: readable action panel and a phone top bar with every button visible')
+const staffPolish = read('gc-staff-console-polish-20261216.css')
+const workflowChain = read('staff-workflow-chain.js')
+if (!staffLoader.includes("'/gc-staff-clarity-20261214.css?v=1'") || !staffLoader.includes("loadStyle('/gc-staff-clarity-20261214.css?v=1')") || !staffClarity.includes('.gc-action-center .gc-action-metric') || !staffClarity.includes('var(--gcd-surface-alt)') ||
+    !staff.includes('gc-staff-console-polish-20261216.css?v=2') ||
+    !staffPolish.includes('.topbar .top-actions > :is(.gc-customer-console-link, .gc-chain-top-btn, #gcScanOpen)') ||
+    !trackingIntake.includes("$('.tower-hero-actions')") ||
+    !workflowChain.includes("document.querySelector('.tower-hero-actions')") ||
+    !staffPolish.includes('.gc-live-wh-workspace') ||
+    !staffPolish.includes('.gc-notification-outbox-panel')) fail('Staff dashboard polish must hide the three shortcuts from the top bar, keep them in dashboard actions, and style dashboard alerts and notifications')
+else ok('Staff top bar is simplified; dashboard actions, alert center and notification panel use the refreshed layout')
 if (!staff.includes('/gc-staff-dates-20261214.js?v=1') || !staffV5Script.includes('window.GCDate') || /toLocale(?:Date|Time)?String\(\s*['"]ku/.test(staffV5Script)) fail('Staff dates must use the shared Sorani date helper (English digits), not the ku-IQ locale')
 else ok('Staff dates use the shared Sorani date helper with English digits')
 

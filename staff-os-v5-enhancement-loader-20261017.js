@@ -31,7 +31,7 @@
     '/staff-os-v5-profile.js?v=20260912-2',
     '/staff-os-production-analytics-bridge.js?v=20260912-2',
     '/staff-os-v5-stability.js?v=20260912-2',
-    '/staff-workflow-chain.js?v=20261214-clarity-1',
+    '/staff-workflow-chain.js?v=20261216-console-polish-1',
     '/staff-os-premium-20260918.js?v=20260918-1',
     '/gc-cargo-control-v1.js?v=20261214-clarity-1',
     // All UI portals, body-level modals and staff-only tools are auth-gated.
@@ -48,7 +48,7 @@
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
     '/gc-staff-invoice-system-20261116.js?v=20261214-clarity-1',
-    '/gc-staff-tracking-intake.js?v=20261214-clarity-1'
+    '/gc-staff-tracking-intake.js?v=20261216-console-polish-1'
   ];
 
   const loadStyle = (href) => {
