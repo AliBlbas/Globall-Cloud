@@ -701,3 +701,24 @@ html body.gc-staff-os-shell #app .gc-live-wh-card .gc-live-wh-actions .btn.prima
     display: none !important;
   }
 }
+
+/* Alerts and requests share a workspace; neither is injected into Finance. */
+html body.gc-staff-os-shell #app .gc-request-switch {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px;
+  margin-block: 0 12px;
+  padding: 8px;
+  border: 1px solid #416073;
+  border-radius: 12px;
+  background: #0e2737;
+}
+html body.gc-staff-os-shell #app .gc-request-switch > button {
+  white-space: normal;
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 9px;
+}
+.gc-chain-actions > button {
+  min-height: 44px;
+}

@@ -3,7 +3,9 @@
   if (window.__gcStaffWorkflowChain) return;
   window.__gcStaffWorkflowChain = true;
 
-  const SUPABASE_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
+  let loadVersion = 0;
+  const financialRoles = new Set(['admin','super_admin','accountant','finance']);
+  const invoiceEditors = new Set(['admin','super_admin','accountant']);
   const esc = (v) => String(v ?? '').replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]));
   const labels = {
     shipment_created: 'دروستکردنی بار',
@@ -58,9 +60,10 @@
       <div id="gcChainResult"><div class="gc-chain-empty">Tracking ID ـەکە بنووسە بۆ بینینی زنجیرەی production.</div></div>
     </section>`;
     document.body.appendChild(m);
-    m.addEventListener('click', e => { if(e.target===m) m.classList.remove('open'); });
-    document.getElementById('gcChainClose').onclick=()=>m.classList.remove('open');
-    document.getElementById('gcChainForm').onsubmit=load;
+    m.addEventListener('click', e => { if(e.target===m) close(); });
+    m.addEventListener('keydown', e => { if(e.key==='Escape') close(); });
+    document.getElementById('gcChainClose').onclick=close;
+    document.getElementById('gcChainForm').onsubmit=(e)=>{e.preventDefault();void load();};
     return m;
   };
 
@@ -77,26 +80,54 @@
     return pairs.join(' · ');
   };
 
-  async function load(e) {
-    e.preventDefault();
+  const close = () => { ++loadVersion; document.getElementById('gcWorkflowChainModal')?.classList.remove('open'); };
+  async function load(shipmentId='') {
     const input=document.getElementById('gcChainInput'), result=document.getElementById('gcChainResult');
-    const key=input.value.trim(); if(!key) return;
+    const key=input.value.trim(); if(!key && !shipmentId) return;
+    const version = ++loadVersion;
     result.innerHTML='<div class="gc-chain-empty">زنجیرەکە لە Supabase ـەوە دەهێنرێت…</div>';
     try {
       const sb=await wait();
-      const {data:shipment,error:se}=await sb.from('shipments').select('id,tracking_id,route,type,status,directory_customer_id,created_at').eq('tracking_id',key).maybeSingle();
+      const {data:shipment,error:se}=await sb.from('shipments').select('id,tracking_id,route,type,status,directory_customer_id,created_at').eq(shipmentId ? 'id' : 'tracking_id', shipmentId || key).maybeSingle();
+      if (version !== loadVersion) return;
       if(se) throw se;
-      if(!shipment) { result.innerHTML='<div class="gc-chain-empty">هیچ بارێک بەو Tracking ID ـە نەدۆزرایەوە.</div>'; return; }
+      if (!shipment || (shipmentId && String(shipment.id) !== shipmentId)) { result.innerHTML='<div class="gc-chain-empty">بارێکی پەیوەست بەو کۆدە بەردەست نییە.</div>'; return; }
+      input.value=shipment.tracking_id || key;
       const {data:chain,error}=await sb.rpc('get_staff_workflow_chain',{p_shipment_id:String(shipment.id)});
+      if (version !== loadVersion) return;
       if(error) throw error;
-      const items=Array.isArray(chain)?chain:[];
+      const canViewFinance = financialRoles.has(String(window.gcStaffIdentity?.role || ''));
+      const items = (Array.isArray(chain) ? chain : []).filter(x => canViewFinance || !['invoice','finance_ledger'].includes(x.event_type) && !['shipment_invoices','shipment_financial_ledger'].includes(x.source_table));
       const html=`<div class="gc-chain-meta"><span class="gc-chain-pill">Tracking: ${esc(shipment.tracking_id)}</span><span class="gc-chain-pill">Route: ${esc(shipment.route)}</span><span class="gc-chain-pill">Status: ${esc(shipment.status||'—')}</span><span class="gc-chain-pill">ژمارەی هەنگاو: ${items.length}</span></div>
         ${items.length?`<div class="gc-chain">${items.map(x=>`<article class="gc-chain-item"><i class="gc-chain-dot"></i><div class="gc-chain-box"><div class="gc-chain-row"><div><div class="gc-chain-event">${esc(labels[x.event_type]||x.event_type)}</div><div class="gc-chain-source">${esc(sourceLabels[x.source_table]||x.source_table)} · ${esc(x.source_id)}</div></div><time class="gc-chain-time">${esc(fmtDate(x.occurred_at))}</time></div><div class="gc-chain-detail">${summarize(x.payload)||'ڕووداوێکی تۆمارکراوی بەڵگەدار.'}</div></div></article>`).join('')}</div>`:'<div class="gc-chain-empty">هێشتا هیچ event ـێکی chain بۆ ئەم بارە تۆمار نەکراوە.</div>'}`;
       result.innerHTML=html;
+      const controls = document.createElement('div');
+      controls.className = 'gc-chain-meta gc-chain-actions';
+      const add = (title, action) => {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'btn'; button.textContent = title;
+        button.onclick = async () => {
+          button.disabled = true;
+          try { await action(); close(); }
+          catch { if (version === loadVersion) button.textContent = 'دووبارە هەوڵ بدە'; }
+          finally { button.disabled = false; }
+        };
+        controls.append(button);
+      };
+      if (typeof window.gcOpenStaffShipmentDetail === 'function') add('وردەکاریی ئەم بارە', () => window.gcOpenStaffShipmentDetail(String(shipment.id)));
+      if (invoiceEditors.has(String(window.gcStaffIdentity?.role || '')) && typeof window.gcInvoiceForShipment === 'function') add('فاتورەی ئەم بارە', () => window.gcInvoiceForShipment(String(shipment.id)));
+      result.prepend(controls);
     } catch(err) {
+      if (version !== loadVersion) return;
       result.innerHTML=`<div class="gc-chain-error">نەتوانرا زنجیرەکە بخوێندرێتەوە: ${esc(err?.message||'هەڵەی نادیار')}</div>`;
     }
   }
+
+  window.gcOpenStaffWorkflowChain = ({ shipmentId } = {}) => {
+    const m = modal(); m.classList.add('open');
+    if (shipmentId) return load(String(shipmentId));
+    document.getElementById('gcChainInput')?.focus();
+  };
 
   function addButton() {
     const actions=document.querySelector('.tower-hero-actions');
@@ -104,7 +135,7 @@
     let b=document.getElementById('gcWorkflowChainBtn');
     if(!b){
       b=document.createElement('button'); b.id='gcWorkflowChainBtn'; b.className='btn gc-chain-top-btn'; b.type='button'; b.textContent='⛓ زنجیرەی بار';
-      b.onclick=()=>{const m=modal();m.classList.add('open');setTimeout(()=>document.getElementById('gcChainInput')?.focus(),30)};
+      b.onclick=()=>window.gcOpenStaffWorkflowChain();
     }
     if(b.parentElement!==actions) actions.appendChild(b);
     return true;

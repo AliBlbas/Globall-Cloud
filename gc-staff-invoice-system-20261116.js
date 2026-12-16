@@ -154,16 +154,19 @@
   const dateOnly = (value) => { const raw = String(value || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : ''; };
 
 
-  const loadInvoiceOptions = async (form) => {
+  const loadInvoiceOptions = async (form, shipmentId = '') => {
     const select = form.elements.shipment_id;
-    const message = document.getElementById('gcInvoiceMsg');
+    const message = form.closest('.gc-invoice-modal').querySelector('#gcInvoiceMsg');
+    const contextualSave = form.closest('.gc-invoice-modal').querySelector('#gcSaveInvoice');
+    if (shipmentId) contextualSave.disabled = true;
     select.innerHTML = '<option value="">بارەکان بارکردنە…</option>';
     try {
       const result = await get(`${API}?kind=invoice_options&limit=200`);
-      const shipments = Array.isArray(result.items) ? result.items : [];
+      const available = Array.isArray(result.items) ? result.items : [];
+      const shipments = shipmentId ? available.filter(item => String(item.id) === shipmentId) : available;
       if (!shipments.length) {
         select.innerHTML = '<option value="">هیچ بارێکی چالاک لەم لقەدا نییە</option>';
-        message.textContent = 'بارێکی چالاک نەدۆزرایەوە؛ پێش دروستکردنی فاتورە بارێک تۆمار بکە.';
+        message.textContent = shipmentId ? 'ئەم بارە لە لیستی بارە ڕێپێدراوەکاندا نییە. فاتورە بۆ بارێکی تر لێرە دروست ناکرێت.' : 'بارێکی چالاک نەدۆزرایەوە؛ پێش دروستکردنی فاتورە بارێک تۆمار بکە.';
         return;
       }
       select.innerHTML = '<option value="">بارێک هەڵبژێرە…</option>' + shipments.map((item) => {
@@ -180,7 +183,13 @@
         form.elements.shipment_date.value = option?.dataset.date ? new Date(option.dataset.date).toISOString().slice(0, 10) : '';
         form.elements.shipment_label.value = option?.dataset.label || '';
       });
-      message.textContent = `${shipments.length} بار ئامادەی هەڵبژاردنن. زانیاریی کڕیار لە بارەکەوە دەهێنرێت.`;
+      if (shipmentId) {
+        select.value = shipmentId;
+        if (select.value !== shipmentId) return;
+        select.dispatchEvent(new Event('change', {bubbles:true}));
+        contextualSave.disabled = false;
+      }
+      message.textContent = shipmentId ? 'فاتورە بۆ هەمان بار ئامادە دەکرێت؛ هێشتا پاشەکەوت نەکراوە.' : `${shipments.length} بار ئامادەی هەڵبژاردنن. زانیاریی کڕیار لە بارەکەوە دەهێنرێت.`;
     } catch (error) {
       select.innerHTML = '<option value="">بارەکان نەهاتن</option>';
       message.textContent = error.message || 'بارەکان نەهاتن.';
@@ -351,7 +360,7 @@
     win.document.close();
   };
 
-  const open = (existing = null) => {
+  const open = (existing = null, shipmentId = '') => {
     // Editing keeps the invoice number and shipment (the Super Admin tools change those) and saves through the same upsert.
     const editing = Boolean(existing && existing.id);
     const superAdmin = role() === 'super_admin';
@@ -422,7 +431,7 @@
     };
     form.addEventListener('input', calc);
     form.addEventListener('change', calc);
-    if (!editing) void loadInvoiceOptions(form);
+    if (!editing) void loadInvoiceOptions(form, shipmentId);
     modal.querySelector('#gcAddInvoiceLine').onclick = () => { lines.insertAdjacentHTML('beforeend', line()); calc(); };
     lines.addEventListener('click', (event) => {
       if (event.target.closest('[data-remove-line]')) {
@@ -459,7 +468,7 @@
           unit_price: n(row.querySelector('[name=unit_price]').value),
           amount: n(row.querySelector('[data-line-amount]').textContent)
         })).filter((item) => item.description || item.amount);
-        if (!formData.get('shipment_id')) throw new Error('تکایە بارێکی ڕاستەقینە هەڵبژێرە.');
+        if (!formData.get('shipment_id') || (shipmentId && formData.get('shipment_id') !== shipmentId)) throw new Error('تکایە هەمان باری ڕێپێدراو هەڵبژێرە.');
         if (!items.length || items.some((item) => !item.description || item.quantity <= 0)) throw new Error('لانیکەم یەک Item بە ناو و ژمارەی دروست پێویستە.');
         const paidTarget = editing && superAdmin ? n(formData.get('paid_correct')) : paidBefore + n(formData.get('amount_paid'));
         if (paidTarget < 0 || n(formData.get('amount_paid')) < 0 || paidTarget > values.total + 0.001) throw new Error('پارەی دراو نابێت لە کۆی فاتورە زیاتر بێت.');
@@ -650,6 +659,10 @@
   };
 
   window.gcInvoiceCreate = open;
+  window.gcInvoiceForShipment = (shipmentId) => {
+    if (!FINANCE_EDITORS.includes(role()) || !String(shipmentId || '').trim()) throw new Error('Finance permission required');
+    return open(null, String(shipmentId));
+  };
   window.gcInvoicePrint = printInvoice;
   let historyItems = [];
   const historyStatus = (item) => { const total = n(item.total); const paid = n(item.paid_total); if (/cancel|void/i.test(String(item.status || ''))) return 'cancelled'; if (total > 0 && paid >= total) return 'paid'; if (paid > 0) return 'partially_paid'; if (item.due_at && new Date(item.due_at).getTime() < Date.now()) return 'overdue'; return String(item.status || 'issued').toLowerCase().replace(/\s+/g, '_'); };
