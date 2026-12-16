@@ -88,14 +88,14 @@
     result.innerHTML='<div class="gc-chain-empty">زنجیرەکە لە Supabase ـەوە دەهێنرێت…</div>';
     try {
       const sb=await wait();
-      const {data:shipment,error:se}=await sb.from('shipments').select('id,tracking_id,route,type,status,directory_customer_id,created_at').eq(shipmentId ? 'id' : 'tracking_id', shipmentId || key).maybeSingle();
-      if (version !== loadVersion) return;
-      if(se) throw se;
-      if (!shipment || (shipmentId && String(shipment.id) !== shipmentId)) { result.innerHTML='<div class="gc-chain-empty">بارێکی پەیوەست بەو کۆدە بەردەست نییە.</div>'; return; }
-      input.value=shipment.tracking_id || key;
-      const {data:chain,error}=await sb.rpc('get_staff_workflow_chain',{p_shipment_id:String(shipment.id)});
+      const {data:answer,error}=await sb.rpc('get_staff_workflow_chain_v2',{
+        p_lookup:shipmentId || key,p_by_tracking:!shipmentId,
+      });
       if (version !== loadVersion) return;
       if(error) throw error;
+      const shipment=answer?.shipment, chain=answer?.events;
+      if (!shipment || (shipmentId && String(shipment.id) !== shipmentId)) { result.innerHTML='<div class="gc-chain-empty">بارێکی پەیوەست بەو کۆدە بەردەست نییە.</div>'; return; }
+      input.value=shipment.tracking_id || key;
       const canViewFinance = financialRoles.has(String(window.gcStaffIdentity?.role || ''));
       const items = (Array.isArray(chain) ? chain : []).filter(x => canViewFinance || !['invoice','finance_ledger'].includes(x.event_type) && !['shipment_invoices','shipment_financial_ledger'].includes(x.source_table));
       const html=`<div class="gc-chain-meta"><span class="gc-chain-pill">Tracking: ${esc(shipment.tracking_id)}</span><span class="gc-chain-pill">Route: ${esc(shipment.route)}</span><span class="gc-chain-pill">Status: ${esc(shipment.status||'—')}</span><span class="gc-chain-pill">ژمارەی هەنگاو: ${items.length}</span></div>
