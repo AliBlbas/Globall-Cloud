@@ -184,9 +184,14 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   let unavailable = true
   let finance = true
   let financeCalls = 0
+  let ledger = []
+  let notices = []
   const api = async kind => {
     if (kind === 'finance') financeCalls++
     if (unavailable) throw Error('Load failed <network>')
+    if (kind === 'finance') return {transactions: ledger}
+    if (kind === 'alerts') return {items: notices}
+    if (kind === 'customers') return {items: [{is_active:true,auth_user_id:null}]}
     return kind === 'shipments' ? { items: [{status: 'in_transit'}] } : { items: [] }
   }
   const context = {
@@ -217,7 +222,24 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     view.innerHTML.indexOf('tower-kpis') < view.innerHTML.indexOf('gc-customer-bridge-panel'))
   check('healthy overview shows real counts without calling finance for a non-finance role',
     !view.innerHTML.includes('gc-dashboard-health') && view.innerHTML.includes('کۆی بارەکان</span><strong>1</strong>') &&
-    financeCalls === 0 && !view.innerHTML.includes('داهات / قازانج'))
+    financeCalls === 0 && !view.innerHTML.includes('داهاتی تۆمارکراو'))
+  finance = true
+  const fixture = (type, reference, amount_usd) => ({ type, reference, amount_usd, gc_code: 'GC-TEST-001', created_at: '2026-10-02' })
+  ledger = [
+    fixture('income','TEST-FIN-INC-001',450), fixture('customer_payment','TEST-FIN-PAY-001',300), fixture('expense','TEST-FIN-EXP-001',125.5),
+    { type:'income', amount_usd:537, note:'test word alone does not exclude a real entry', created_at:'2026-10-16' },
+    { type:'income', amount_usd:200, created_at:'2026-10-15' },
+    { type:'customer_payment', amount_usd:12, created_at:'2026-10-16' },
+  ]
+  notices = Array.from({length:23},() => ({title:'Unread staff notice',read_by:[]}))
+  await render()
+  check('only the confirmed fixture rows are excluded, and receipts are not called revenue or profit',
+    view.innerHTML.includes('داهاتی تۆمارکراو · نەک قازانج') && view.innerHTML.includes('$737</bdi>') &&
+    view.innerHTML.includes('پارەدانی تۆمارکراو') && view.innerHTML.includes('$12</bdi>') &&
+    !view.innerHTML.includes('$125.5') && !view.innerHTML.includes('2026-10-02'))
+  check('unread notices are distinct from the unlinked-customer warning and data completeness',
+    view.innerHTML.includes('ئاگاداریی نەخوێندراوەی ستاف</span><strong>23</strong>') &&
+    view.innerHTML.includes('سەرچاوەی داتا') && !view.innerHTML.includes('100%</strong>'))
 }
 
 if (failures.length) {
