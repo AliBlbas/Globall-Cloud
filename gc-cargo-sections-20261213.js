@@ -30,6 +30,14 @@
     get: (k, d) => { try { return sessionStorage.getItem('gcSections:' + k) || d; } catch { return d; } },
     set: (k, v) => { try { sessionStorage.setItem('gcSections:' + k, v); } catch { /* private mode */ } },
   };
+  const staffChainPeek = (tab) => {
+    try {
+      const raw = sessionStorage.getItem('gcStaffSectionChain:' + String(tab || '').trim());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch { return null; }
+  };
   const view = () => document.getElementById('view');
   const esc = (v) => K().esc(v);
   const n0 = (v) => K().num(v, 0);
@@ -106,6 +114,13 @@
   async function allLoads() {
     own('shipments', allLoads, 'بارەکان');
     const root = view();
+    const openLegacy = async () => {
+      try {
+        await legacy.shipments();
+        root.insertAdjacentHTML('afterbegin', '<button class="btn" data-places-back>‹ لقەکان</button>');
+        root.querySelector('[data-places-back]').onclick = allLoads;
+      } catch (error) { fail(error, allLoads); }
+    };
     root.innerHTML = '<div class="gcs"><h1>بارەکان</h1><div class="gcs-places">'
       + ['dubai', 'china', 'usa', 'erbil'].map(place => '<button type="button" class="btn" data-place="' + place + '">' + PLACE[place][2] + ' ' + PLACE[place][0] + '</button>').join('')
       + '</div><button type="button" class="btn" data-old-shipments>بەدواداچوونی بارە تاکەکانی کڕیاران</button></div>';
@@ -113,13 +128,10 @@
       const open = () => window.gcStaffLoadTab('loads-' + button.dataset.place);
       open().catch(error => fail(error, open));
     });
-    root.querySelector('[data-old-shipments]').onclick = async () => {
-      try {
-        await legacy.shipments();
-        root.insertAdjacentHTML('afterbegin', '<button class="btn" data-places-back>‹ لقەکان</button>');
-        root.querySelector('[data-places-back]').onclick = allLoads;
-      } catch (error) { fail(error, allLoads); }
-    };
+    root.querySelector('[data-old-shipments]').onclick = openLegacy;
+    const chain = staffChainPeek('shipments');
+    const shouldAutoOpenLegacy = chain && (chain.openLegacy === true || chain.search || chain.status || chain.mode || chain.trackingId);
+    if (shouldAutoOpenLegacy && typeof legacy.shipments === 'function') await openLegacy();
   }
   function bindSwitch(root, name, key, again) {
     root?.querySelectorAll('[data-' + name + ']').forEach((b) => b.addEventListener('click', () => {

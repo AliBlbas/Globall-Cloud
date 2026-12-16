@@ -60,6 +60,25 @@
   const shortDate = (v) => window.GCDate ? window.GCDate.short(v) : (v ? new Date(v).toLocaleDateString('en-GB') : '—');
   const text = (v) => String(v ?? '').trim();
   const safeJson = (v) => { try { return JSON.parse(v); } catch { return v; } };
+  const SECTION_CHAIN_PREFIX = 'gcStaffSectionChain:';
+  const chainKey = (tab) => SECTION_CHAIN_PREFIX + String(tab || '').trim();
+  const queueSectionContext = (tab, payload) => {
+    const target = resolveTab(tab);
+    if (!target || !payload || typeof payload !== 'object') return;
+    try { sessionStorage.setItem(chainKey(target), JSON.stringify(payload)); } catch {}
+  };
+  const consumeSectionContext = (tab) => {
+    const target = resolveTab(tab);
+    if (!target) return null;
+    try {
+      const key = chainKey(target);
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return null;
+      sessionStorage.removeItem(key);
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch { return null; }
+  };
   const errorText = (value, fallback = 'Data service error') => {
     if (value instanceof Error) return value.message || fallback;
     if (typeof value === 'string') return value || fallback;
@@ -816,9 +835,9 @@
       ['received_origin','وەرگیراوە'],['in_transit','لە ڕێگایە'],['customs','گومرک'],['out_for_delivery','بۆ گەیاندن'],['delivered','گەیشتووە']
     ].map(([key,label])=>({key,label,count:shipments.filter(x=>String(x.status||x.operational_status||'').toLowerCase()===key).length}));
     const exceptionRows = [
-      ...(customerLinkExceptions ? [{tone:'red',label:'پەیوەستکردنی هەژماری کڕیار',detail:`${number(customerLinkExceptions)} کڕیاری چالاک هەژماری چوونەژوورەوەیان پەیوەست نییە`,action:'customers'}] : []),
-      ...overdue.slice(0,4).map(x=>({tone:'red',label:'ETA تێپەڕیوە',detail:x.tracking_id||x.customer_gc_code||'Shipment',action:'shipments'})),
-      ...stale.slice(0,4).map(x=>({tone:'warn',label:'72 کاتژمێر بێ update',detail:x.tracking_id||x.customer_gc_code||'Shipment',action:'shipments'})),
+      ...(customerLinkExceptions ? [{tone:'red',label:'پەیوەستکردنی هەژماری کڕیار',detail:`${number(customerLinkExceptions)} کڕیاری چالاک هەژماری چوونەژوورەوەیان پەیوەست نییە`,action:'customers',customerStatusFilter:'unlinked'}] : []),
+      ...overdue.slice(0,4).map(x=>({tone:'red',label:'ETA تێپەڕیوە',detail:x.tracking_id||x.customer_gc_code||'Shipment',action:'shipments',search:x.tracking_id||x.customer_gc_code||'',status:'all',openLegacy:true})),
+      ...stale.slice(0,4).map(x=>({tone:'warn',label:'72 کاتژمێر بێ update',detail:x.tracking_id||x.customer_gc_code||'Shipment',action:'shipments',search:x.tracking_id||x.customer_gc_code||'',status:'all',openLegacy:true})),
       ...(openAlerts?state.data.alerts.filter(x=>Array.isArray(x.read_by)?!x.read_by.includes(state.staff.id):!x.read_at).slice(0,3).map(x=>({tone:'cyan',label:x.title||'Alert',detail:x.body||'',action:'alerts'})):[]),
       ...(paymentRisk.length?[{tone:'gold',label:'پارەی ماوە',detail:`${paymentRisk.length} shipment پێویستی بە follow-up هەیە`,action:'finance'}]:[])
     ].slice(0,7);
@@ -845,7 +864,7 @@
         <div><span>هەژماری بەستراو</span><strong>${feedNumber(1,linkedCustomerAccounts)}</strong></div>
         <div><span>کڕیاری چالاکی بێ هەژمار</span><strong>${feedNumber(1,activeUnlinkedCustomerAccounts)}</strong></div>
       </div>
-      <div class="gc-customer-bridge-actions"><button class="btn" data-jump="customers" data-customer-status-filter="unlinked">بینینی هەژمارە بێ بەستنەوە (${number(activeUnlinkedCustomerAccounts)})</button><a class="btn primary gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8M12 16v4"/><circle cx="12" cy="10" r="2.5"/></svg>کردنەوەی پۆرتاڵی کڕیار ↗</a></div>
+      <div class="gc-customer-bridge-actions"><button class="btn" data-jump="customers" data-jump-customer-status="unlinked" data-customer-status-filter="unlinked">بینینی هەژمارە بێ بەستنەوە (${number(activeUnlinkedCustomerAccounts)})</button><a class="btn primary gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8M12 16v4"/><circle cx="12" cy="10" r="2.5"/></svg>کردنەوەی پۆرتاڵی کڕیار ↗</a></div>
       ${customerFeedReady?'<small class="gc-customer-bridge-foot">چالاک: '+number(activeCustomerAccounts)+' · هەژماری بەستراو: '+number(linkedCustomerAccounts)+' · بێ بەستنەوە: '+number(activeUnlinkedCustomerAccounts)+'</small>':'<small class="gc-customer-bridge-foot is-error">داتای کڕیار لە کورتەکەدا بار نەبوو؛ بەشی کڕیاران بکەرەوە و دۆخی سێرڤەر بپشکنە.</small>'}
     </section>`;
     const notificationOutboxPanel = canProcessInAppOutbox ? `<section class="card gc-notification-outbox-panel" aria-label="کۆنترۆڵی ناردنی ئاگادارکردنەوە">
@@ -856,9 +875,31 @@
       <div class="gc-notification-outbox-metrics"><div><span>چاوەڕوانی ناردن</span><strong>${outboxLoadFailed?'—':number(pendingInAppJobs)}</strong></div><div><span>کۆنتر لە 24 کاتژمێر</span><strong>${outboxLoadFailed?'—':number(staleInAppJobs)}</strong></div></div>
       <div class="gc-notification-outbox-actions"><small>${outboxLoadFailed?'ناتوانرێت ڕیزی ئاگادارکردنەوە بخوێندرێتەوە؛ دۆخی API و دەسەڵات بپشکنە.':'کارەکان تەنها بە کلیکی ئەدمین دەستیان پێ دەکرێت؛ هیچ ناردنێکی خۆکار لەم پانێڵەوە ناکرێت.'}</small><button type="button" class="btn primary" data-process-in-app-outbox ${outboxLoadFailed || pendingInAppJobs===0?'disabled':''}>بەڕێوەبردنی ئاگادارکردنەوەکان</button></div>
     </section>` : '';
-    const priorityPanel = `<section class="card tower-exception-card gc-dashboard-priority" aria-labelledby="gcDashboardPriorityTitle"><div class="card-head"><div><div class="eyebrow">ئاگاداریی پێویست</div><h3 id="gcDashboardPriorityTitle">ئەو شتانەی پێویستیان بە کارە</h3></div><button class="btn" type="button" data-jump="alerts">ناوەندی ئاگاداری</button><span class="pill ${hasFollowup?'red':'mint'}">${hasFollowup?'پێویستی بە کارە':'هیچ کاری فۆری نییە'}</span></div><div class="tower-exceptions">${exceptionRows.length?exceptionRows.map(x=>`<button class="tower-exception ${x.tone}" data-jump="${x.action}"><span class="tower-exception-mark"></span><span><b>${esc(x.label)}</b><small>${esc(x.detail)}</small></span><span class="tower-arrow">←</span></button>`).join(''):failedFeeds.length?'<div class="empty">داتا تەواو نییە؛ هێشتا ناتوانرێت دۆخی کارەکان دیاری بکرێت.</div>':'<div class="tower-clear"><b>✓</b><span>لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.</span></div>'}</div></section>`;
-    document.getElementById('view').innerHTML = `<div class="tower-hero"><div><div class="eyebrow">Globall Cloud · ناوەندی کارەکان</div><h1>کۆنترۆڵی ناوەندی کارەکان</h1><p>دۆخی بارەکان، ئاگادارییە گرنگەکان و ئەو کارانەی پێویستیان بە کردارە.</p><div class="tower-hero-meta"><span class="tower-live"><i></i> ${failedFeeds.length ? 'داتا تەواو نییە' : 'داتای ئەم بارکردنەوەیە'}</span><span><bdi dir="ltr">${feedNumber(0,active.length)}</bdi> باری چالاک</span><span class="tower-meta-date"><bdi>${esc(date(new Date()))}</bdi></span></div></div></div>${serviceHealthPanel}${priorityPanel}<section class="card gc-dashboard-quick" aria-labelledby="gcDashboardQuickTitle"><h2 id="gcDashboardQuickTitle">هەڵبژاردەی خێرا</h2><div class="tower-hero-actions"><button class="btn primary" data-jump="shipments">بینینی بارەکان</button><button class="btn" data-jump="warehouses">کۆگا و وەرگرتن</button><button class="btn" data-jump="requests">داواکاریی پێویست <b>${feedNumber(5,state.data.quoteRequests.length)}</b></button></div></section><div class="grid-kpi tower-kpis"><div class="kpi tower-kpi-accent"><span>کۆی بارەکان</span><strong>${feedNumber(0,shipments.length)}</strong><small><bdi dir="ltr">${feedNumber(0,active.length)}</bdi> چالاک · <bdi dir="ltr">${feedNumber(0,delivered.length)}</bdi> گەیەنراو</small></div><div class="kpi"><span>سەرچاوەی داتا</span><strong class="${failedFeeds.length?'tower-number-alert':''}"><bdi dir="ltr">${feedStatus}</bdi></strong><small>سەرچاوەی بارکراو، نەک دۆخی بار</small></div>${financeAccess ? `<div class="kpi"><span>داهاتی تۆمارکراو · نەک قازانج</span><strong><bdi dir="ltr">${ready(2)?money(income):'—'}</bdi></strong><small>${ready(2)&&ledgerRange?`<bdi dir="ltr">${esc(ledgerRange)}</bdi>`:'—'}<br>تێچوی بار: <bdi dir="ltr">${ready(2)?money(expense):'—'}</bdi></small></div><div class="kpi"><span>پارەدانی تۆمارکراو</span><strong><bdi dir="ltr">${ready(2)?money(receipts):'—'}</bdi></strong><small>جیاواز لە داهات؛ قەرزی ماوە لێرە نیشان نادرێت.</small></div>` : `<div class="kpi"><span>دارایی</span><strong>—</strong><small>زانیاریی دارایی بەپێی ڕۆڵ پارێزراوە</small></div>`}<div class="kpi"><span>ئاگاداریی نەخوێندراوەی ستاف</span><strong>${feedNumber(3,openAlerts)}</strong><small><bdi dir="ltr">${feedNumber(0,overdue.length)}</bdi> باری دواخراو · <bdi dir="ltr">${feedNumber(0,stale.length)}</bdi> بار بێ نوێکردنەوە</small></div><div class="kpi"><span>ڕیزی کار</span><strong>${ready(6)&&ready(5)?number(tasksOpen+state.data.quoteRequests.length):'—'}</strong><small><bdi dir="ltr">${feedNumber(6,tasksOpen)}</bdi> کار · <bdi dir="ltr">${feedNumber(5,state.data.quoteRequests.length)}</bdi> داواکاری</small></div></div><div class="tower-grid"><section class="card tower-flow-card"><div class="card-head"><div><div class="eyebrow">قۆناغەکانی بار</div><h3>لە کوێیە هەر بارێک؟</h3></div><button class="btn" data-jump="shipments">وەردەکارێک</button></div><div class="tower-flow">${flow.map((x,i)=>`<button class="tower-flow-step ${x.count?'has-data':''}" data-flow-status="${x.key}" data-jump="shipments"><span class="tower-flow-icon">${i+1}</span><b>${feedNumber(0,x.count)}</b><small>${x.label}</small>${i<flow.length-1?'<i class="tower-flow-connector"></i>':''}</button>`).join('')}</div><div class="tower-mode-strip">${modes.map(x=>`<div><span class="mode-dot ${x.mode}"></span><b>${modeLabel(x.mode)}</b><strong>${feedNumber(0,x.count)}</strong></div>`).join('')}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">ڕێگاکان</div><h3>ڕێڕەوە چالاکەکان</h3></div><button class="btn" data-jump="pricing">نرخەکان</button></div><div class="tower-route-list">${topRoutes.length?topRoutes.map((x,i)=>`<div class="tower-route"><span class="tower-route-rank">0${i+1}</span><div><b><bdi dir="auto">${esc(x.route)}</bdi></b><small><bdi dir="ltr">${number(x.count)} shipment</bdi>${financeAccess ? ` · <bdi dir="ltr">${money(x.outstanding)}</bdi> ماوە` : ''}</small><i><em style="width:${Math.max(8,Math.min(100,(financeAccess ? x.revenue/(topRoutes[0].revenue||1) : x.count/(topRoutes[0].count||1))*100))}%"></em></i></div>${financeAccess ? `<strong><bdi dir="ltr">${money(x.revenue)}</bdi></strong>` : ''}</div>`).join(''):'<div class="empty">هێشتا زانیاری ڕێگا نییە.</div>'}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">دوایین کردارەکان</div><h3>دوایین ڕووداوەکان</h3></div><button class="btn" data-jump="activity">تۆماری کردارەکان</button></div><div class="tower-stream">${state.data.logs.slice(0,6).map(l=>`<div class="tower-stream-row"><span class="tower-stream-dot"></span><div><b><bdi dir="auto">${esc(l.action||'Activity')}</bdi></b><small><bdi dir="auto">${esc(l.staff_name||'ستاف')}</bdi> · <bdi dir="ltr">${esc(shortDate(l.created_at))}</bdi></small></div><span class="mono" dir="ltr"><bdi dir="ltr">${esc(l.target_id||'—')}</bdi></span></div>`).join('')||'<div class="empty">هێشتا هیچ کردارێک نییە.</div>'}</div></section></div>${customerBridgePanel}${notificationOutboxPanel}`;
-    document.querySelectorAll('[data-jump]').forEach(x=>x.addEventListener('click',async()=>{await loadTab(x.dataset.jump);const filter=x.dataset.customerStatusFilter;if(filter&&x.dataset.jump==='customers'){const status=document.getElementById('customerStatusFilter');if(status){status.value=filter;status.dispatchEvent(new Event('change',{bubbles:true}));}}}));
+    const priorityPanel = `<section class="card tower-exception-card gc-dashboard-priority" aria-labelledby="gcDashboardPriorityTitle"><div class="card-head"><div><div class="eyebrow">ئاگاداریی پێویست</div><h3 id="gcDashboardPriorityTitle">ئەو شتانەی پێویستیان بە کارە</h3></div><button class="btn" type="button" data-jump="alerts">ناوەندی ئاگاداری</button><span class="pill ${hasFollowup?'red':'mint'}">${hasFollowup?'پێویستی بە کارە':'هیچ کاری فۆری نییە'}</span></div><div class="tower-exceptions">${exceptionRows.length?exceptionRows.map(x=>`<button class="tower-exception ${x.tone}" data-jump="${x.action}"${x.search?` data-jump-search="${esc(x.search)}"`:''}${x.status?` data-jump-status="${esc(x.status)}"`:''}${x.customerStatusFilter?` data-jump-customer-status="${esc(x.customerStatusFilter)}" data-customer-status-filter="${esc(x.customerStatusFilter)}"`:''}${x.openLegacy?' data-jump-open-legacy="1"':''}><span class="tower-exception-mark"></span><span><b>${esc(x.label)}</b><small>${esc(x.detail)}</small></span><span class="tower-arrow">←</span></button>`).join(''):failedFeeds.length?'<div class="empty">داتا تەواو نییە؛ هێشتا ناتوانرێت دۆخی کارەکان دیاری بکرێت.</div>':'<div class="tower-clear"><b>✓</b><span>لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.</span></div>'}</div></section>`;
+    document.getElementById('view').innerHTML = `<div class="tower-hero"><div><div class="eyebrow">Globall Cloud · ناوەندی کارەکان</div><h1>کۆنترۆڵی ناوەندی کارەکان</h1><p>دۆخی بارەکان، ئاگادارییە گرنگەکان و ئەو کارانەی پێویستیان بە کردارە.</p><div class="tower-hero-meta"><span class="tower-live"><i></i> ${failedFeeds.length ? 'داتا تەواو نییە' : 'داتای ئەم بارکردنەوەیە'}</span><span><bdi dir="ltr">${feedNumber(0,active.length)}</bdi> باری چالاک</span><span class="tower-meta-date"><bdi>${esc(date(new Date()))}</bdi></span></div></div></div>${serviceHealthPanel}${priorityPanel}<section class="card gc-dashboard-quick" aria-labelledby="gcDashboardQuickTitle"><h2 id="gcDashboardQuickTitle">هەڵبژاردەی خێرا</h2><div class="tower-hero-actions"><button class="btn primary" data-jump="shipments">بینینی بارەکان</button><button class="btn" data-jump="warehouses">کۆگا و وەرگرتن</button><button class="btn" data-jump="requests">داواکاریی پێویست <b>${feedNumber(5,state.data.quoteRequests.length)}</b></button></div></section><div class="grid-kpi tower-kpis"><div class="kpi tower-kpi-accent"><span>کۆی بارەکان</span><strong>${feedNumber(0,shipments.length)}</strong><small><bdi dir="ltr">${feedNumber(0,active.length)}</bdi> چالاک · <bdi dir="ltr">${feedNumber(0,delivered.length)}</bdi> گەیەنراو</small></div><div class="kpi"><span>سەرچاوەی داتا</span><strong class="${failedFeeds.length?'tower-number-alert':''}"><bdi dir="ltr">${feedStatus}</bdi></strong><small>سەرچاوەی بارکراو، نەک دۆخی بار</small></div>${financeAccess ? `<div class="kpi"><span>داهاتی تۆمارکراو · نەک قازانج</span><strong><bdi dir="ltr">${ready(2)?money(income):'—'}</bdi></strong><small>${ready(2)&&ledgerRange?`<bdi dir="ltr">${esc(ledgerRange)}</bdi>`:'—'}<br>تێچوی بار: <bdi dir="ltr">${ready(2)?money(expense):'—'}</bdi></small></div><div class="kpi"><span>پارەدانی تۆمارکراو</span><strong><bdi dir="ltr">${ready(2)?money(receipts):'—'}</bdi></strong><small>جیاواز لە داهات؛ قەرزی ماوە لێرە نیشان نادرێت.</small></div>` : `<div class="kpi"><span>دارایی</span><strong>—</strong><small>زانیاریی دارایی بەپێی ڕۆڵ پارێزراوە</small></div>`}<div class="kpi"><span>ئاگاداریی نەخوێندراوەی ستاف</span><strong>${feedNumber(3,openAlerts)}</strong><small><bdi dir="ltr">${feedNumber(0,overdue.length)}</bdi> باری دواخراو · <bdi dir="ltr">${feedNumber(0,stale.length)}</bdi> بار بێ نوێکردنەوە</small></div><div class="kpi"><span>ڕیزی کار</span><strong>${ready(6)&&ready(5)?number(tasksOpen+state.data.quoteRequests.length):'—'}</strong><small><bdi dir="ltr">${feedNumber(6,tasksOpen)}</bdi> کار · <bdi dir="ltr">${feedNumber(5,state.data.quoteRequests.length)}</bdi> داواکاری</small></div></div><div class="tower-grid"><section class="card tower-flow-card"><div class="card-head"><div><div class="eyebrow">قۆناغەکانی بار</div><h3>لە کوێیە هەر بارێک؟</h3></div><button class="btn" data-jump="shipments">وەردەکارێک</button></div><div class="tower-flow">${flow.map((x,i)=>`<button class="tower-flow-step ${x.count?'has-data':''}" data-flow-status="${x.key}" data-jump="shipments" data-jump-open-legacy="1" data-jump-status="${x.key}"><span class="tower-flow-icon">${i+1}</span><b>${feedNumber(0,x.count)}</b><small>${x.label}</small>${i<flow.length-1?'<i class="tower-flow-connector"></i>':''}</button>`).join('')}</div><div class="tower-mode-strip">${modes.map(x=>`<div><span class="mode-dot ${x.mode}"></span><b>${modeLabel(x.mode)}</b><strong>${feedNumber(0,x.count)}</strong></div>`).join('')}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">ڕێگاکان</div><h3>ڕێڕەوە چالاکەکان</h3></div><button class="btn" data-jump="pricing">نرخەکان</button></div><div class="tower-route-list">${topRoutes.length?topRoutes.map((x,i)=>`<div class="tower-route"><span class="tower-route-rank">0${i+1}</span><div><b><bdi dir="auto">${esc(x.route)}</bdi></b><small><bdi dir="ltr">${number(x.count)} shipment</bdi>${financeAccess ? ` · <bdi dir="ltr">${money(x.outstanding)}</bdi> ماوە` : ''}</small><i><em style="width:${Math.max(8,Math.min(100,(financeAccess ? x.revenue/(topRoutes[0].revenue||1) : x.count/(topRoutes[0].count||1))*100))}%"></em></i></div>${financeAccess ? `<strong><bdi dir="ltr">${money(x.revenue)}</bdi></strong>` : ''}</div>`).join(''):'<div class="empty">هێشتا زانیاری ڕێگا نییە.</div>'}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">دوایین کردارەکان</div><h3>دوایین ڕووداوەکان</h3></div><button class="btn" data-jump="activity">تۆماری کردارەکان</button></div><div class="tower-stream">${state.data.logs.slice(0,6).map(l=>`<div class="tower-stream-row"><span class="tower-stream-dot"></span><div><b><bdi dir="auto">${esc(l.action||'Activity')}</bdi></b><small><bdi dir="auto">${esc(l.staff_name||'ستاف')}</bdi> · <bdi dir="ltr">${esc(shortDate(l.created_at))}</bdi></small></div><span class="mono" dir="ltr"><bdi dir="ltr">${esc(l.target_id||'—')}</bdi></span></div>`).join('')||'<div class="empty">هێشتا هیچ کردارێک نییە.</div>'}</div></section></div>${customerBridgePanel}${notificationOutboxPanel}`;
+    document.querySelectorAll('[data-jump]').forEach(x=>x.addEventListener('click',async()=>{
+      if (!x.dataset.jump) return;
+      const context = {};
+      const search = text(x.dataset.jumpSearch);
+      const mode = text(x.dataset.jumpMode);
+      const status = text(x.dataset.jumpStatus);
+      const customerStatusFilter = text(x.dataset.jumpCustomerStatus || x.dataset.customerStatusFilter);
+      if (search) context.search = search;
+      if (mode) context.mode = mode;
+      if (status) context.status = status;
+      if (customerStatusFilter) context.customerStatusFilter = customerStatusFilter;
+      if (x.dataset.jumpOpenLegacy === '1') context.openLegacy = true;
+      if (Object.keys(context).length) queueSectionContext(x.dataset.jump, context);
+      await loadTab(x.dataset.jump);
+      const filter=x.dataset.customerStatusFilter||x.dataset.jumpCustomerStatus;
+      if(filter&&x.dataset.jump==='customers'){
+        const status=document.getElementById('customerStatusFilter');
+        if(status){
+          status.value=filter;
+          status.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+      }
+    }));
     const processInAppButton = document.querySelector('[data-process-in-app-outbox]');
     const openOutboxReview = () => {
       if (processInAppButton?.disabled && outboxLoadFailed) return toast('ڕیزی ئاگادارکردنەوە بەردەست نییە؛ API و دەسەڵات بپشکنە.', 'bad');
@@ -934,6 +975,7 @@
   }
 
   async function renderShipments() {
+    const sectionContext = consumeSectionContext('shipments') || {};
     const res = await ops('shipments', 'page=1&page_size=100');
     state.data.shipments = res.items || [];
     let page = Number(res.page || 1);
@@ -974,6 +1016,15 @@
     </section>
     <div class="shipment-grid" id="shipmentCards"></div>
     <div class="actions" id="shipmentPager" style="justify-content:center;align-items:center;margin:16px 0;gap:10px;flex-wrap:wrap" aria-live="polite"></div>`;
+
+    const searchInput = document.getElementById('shipmentSearch');
+    const modeInput = document.getElementById('shipmentMode');
+    const statusInput = document.getElementById('shipmentStatus');
+    if (searchInput && sectionContext.search) searchInput.value = String(sectionContext.search);
+    if (modeInput && MODES.includes(String(sectionContext.mode || '').toLowerCase())) modeInput.value = String(sectionContext.mode).toLowerCase();
+    const requestedStatus = String(sectionContext.status || '').toLowerCase();
+    const statusOptions = new Set(['dispatched', 'all', ...STATUS]);
+    if (statusInput && statusOptions.has(requestedStatus)) statusInput.value = requestedStatus;
 
     const draw = () => {
       const q = text(document.getElementById('shipmentSearch')?.value).toLowerCase();
@@ -1099,6 +1150,11 @@
 
     ['shipmentSearch','shipmentMode','shipmentStatus'].forEach(id => document.getElementById(id).addEventListener('input', draw));
     draw();
+    if (sectionContext.trackingId) {
+      const target = String(sectionContext.trackingId).trim().toLowerCase();
+      const found = state.data.shipments.find(item => String(item.tracking_id || '').trim().toLowerCase() === target);
+      if (found) void shipDetail(found.id);
+    }
     document.getElementById('newShipmentBtn').onclick = () => newShipmentModal();
   }
 
@@ -1557,13 +1613,44 @@
             '<div class="gc-live-wh-linkstate">' + linkedMarkup + '<small>' + esc(status.detail) + '</small></div>' +
             photosHTML +
             (item.photo_signing_warning ? '<p class="muted" role="status">لینکی وێنەکان ئامادە نەبوو؛ لە وردەکاریی receipt پشکنینی بکە.</p>' : '') +
-            '<div class="gc-live-wh-actions"><button class="btn primary" type="button" data-dubai-alert-receipt="' + esc(item.id) + '">وردەکاری، وێنە و دووبارە ناردن</button></div>' +
+            '<div class="gc-live-wh-actions"><button class="btn primary" type="button" data-dubai-alert-receipt="' + esc(item.id) + '">وردەکاری، وێنە و دووبارە ناردن</button><button class="btn" type="button" data-dubai-alert-customer="' + esc(item.id) + '">کڕیار</button><button class="btn" type="button" data-dubai-alert-shipment="' + esc(item.id) + '">بار</button></div>' +
           '</article>';
         }).join('');
       }
 
       list.querySelectorAll('[data-dubai-alert-receipt]').forEach((button) => {
         button.addEventListener('click', () => receiptDetail(button.dataset.dubaiAlertReceipt));
+      });
+      list.querySelectorAll('[data-dubai-alert-customer]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const item = alerts.find(row => String(row.id) === String(button.dataset.dubaiAlertCustomer));
+          if (!item) return;
+          const code = item.gc_code_detected || item.gc_code || (item.cartons || []).map((carton) => carton.gc_code).find(Boolean) || '';
+          const owner = (state.data.customers || []).find(customer => {
+            const customerCode = String(customer.gc_code || customer.code || '').normalize('NFKC').trim().toUpperCase().replace(/\s+/g, '');
+            const receiptCode = String(code || '').normalize('NFKC').trim().toUpperCase().replace(/\s+/g, '');
+            return customerCode && customerCode === receiptCode;
+          });
+          queueSectionContext('customers', {
+            search: code,
+            customerStatusFilter: 'all',
+            ...(owner ? { customerId: owner.id } : {})
+          });
+          await loadTab('customers');
+        });
+      });
+      list.querySelectorAll('[data-dubai-alert-shipment]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const item = alerts.find(row => String(row.id) === String(button.dataset.dubaiAlertShipment));
+          if (!item) return;
+          const trackingToken = item.scan_code || item.barcode || item.label_metadata?.tracking_number || item.gc_code_detected || item.gc_code || '';
+          queueSectionContext('shipments', {
+            search: trackingToken,
+            status: 'all',
+            openLegacy: true
+          });
+          await loadTab('shipments');
+        });
       });
       list.querySelectorAll('[data-dubai-alert-open-warehouse]').forEach((button) => {
         button.addEventListener('click', () => openWarehouseReceipts('dubai'));
@@ -1619,6 +1706,7 @@
   }
 
 async function renderCustomers() {
+    const sectionContext = consumeSectionContext('customers') || {};
     const financeAccess=canViewFinance();
     const r=await ops('customers'); state.data.customers=r.items||[];
     const active=state.data.customers.filter(x=>x.is_active!==false).length;
@@ -1628,6 +1716,16 @@ async function renderCustomers() {
     const inactiveUnlinked=state.data.customers.filter(x=>x.is_active===false&&!x.auth_user_id).length;
     const outstanding=financeAccess?state.data.customers.reduce((sum,x)=>sum+Number(x.outstanding_amount||0),0):0;
     document.getElementById('view').innerHTML=`<div class="customer-control-hero"><div><div class="eyebrow">کڕیاران · هەژمار و زانیاری</div><h1>کۆنترۆڵی هەژمارەکانی کڕیار</h1><p>لە یەک شوێنەوە GC identity، پەیوەندی، shipment، balance، activation و login account ـەکان بە شێوەی audit ـکراو بەڕێوە ببە.</p></div><div class="actions">${state.staff?.role==='super_admin' ? '<button class="btn primary" id="newCustomer">+ کڕیاری نوێ</button>' : ''}<button class="btn" id="customerScanner">⌁ Scan GC</button>${state.staff?.role==='super_admin' ? '<button class="btn" id="exportUnlinkedCustomers">دابەزاندنی لیستی بێ هەژمار</button>' : ''}</div></div><div class="customer-control-kpis"><div class="customer-control-kpi is-blue"><span>هەموو کڕیار</span><strong>${number(state.data.customers.length)}</strong></div><div class="customer-control-kpi is-green"><span>چالاک</span><strong>${number(active)}</strong></div><div class="customer-control-kpi is-red"><span>ناچالاک</span><strong>${number(inactive)}</strong></div><div class="customer-control-kpi"><span>هەژماری بەستراو / بێ هەژمار</span><strong>${number(linked)} / ${number(unlinked)}</strong><small>ناچالاک و بێ هەژمار: ${number(inactiveUnlinked)}${financeAccess ? ` · Outstanding: ${money(outstanding)}` : ''}</small></div></div><div class="customer-link-guidance" role="status"><strong>پەیوەستکردنی هەژماری چوونەژوورەوە</strong><span>${number(unlinked)} کڕیاری چالاک هێشتا هەژماری پەیوەستکراویان نییە. پێش Bind، ناسنامەی کڕیار پشتڕاست بکەرەوە؛ تەنها Super Admin دەتوانێت هەژمار بەستێتەوە.</span><span>${number(inactiveUnlinked)} کڕیاری ناچالاک هێشتا هەژماریان نییە؛ پێش هەر کردارێک سەرەتا دۆخیان بپشکنە.</span></div><div class="customer-control-toolbar"><input class="field" id="customerSearch" placeholder="گەڕان بە GC / ناو / ژمارە / شار" aria-label="گەڕان بە کڕیار"><select class="field" id="customerStatusFilter" aria-label="فلتەری دۆخی کڕیار"><option value="all">هەموو دۆخەکان</option><option value="active">تەنها چالاک</option><option value="inactive">تەنها ناچالاک</option><option value="linked">Auth linked</option><option value="unlinked">بێ هەژمار (چالاک)</option><option value="inactive-unlinked">ناچالاک و بێ هەژمار</option></select><select class="field" id="customerSort" aria-label="ڕیزکردنی کڕیار"><option value="recent">نوێترین</option><option value="name">ناو</option>${financeAccess ? '<option value="balance">ماوەی زۆرتر</option>' : ''}</select><span class="toolbar-note" id="customerResultCount"></span></div><div class="table-wrap"><table class="table customer-control-table"><thead><tr><th>GC</th><th>ناو</th><th>پەیوەندی</th><th>shipment</th>${financeAccess ? '<th>ماوە</th>' : ''}<th>manager</th><th>حالت</th><th>کۆنترۆڵ</th></tr></thead><tbody id="customerRows"></tbody></table></div>`;
+    const searchInput = document.getElementById('customerSearch');
+    const statusInput = document.getElementById('customerStatusFilter');
+    const sortInput = document.getElementById('customerSort');
+    if (searchInput && sectionContext.search) searchInput.value = String(sectionContext.search);
+    if (statusInput && ['all','active','inactive','linked','unlinked','inactive-unlinked'].includes(String(sectionContext.customerStatusFilter || '').toLowerCase())) {
+      statusInput.value = String(sectionContext.customerStatusFilter).toLowerCase();
+    }
+    if (sortInput && ['recent','name','balance'].includes(String(sectionContext.sort || '').toLowerCase())) {
+      sortInput.value = String(sectionContext.sort).toLowerCase();
+    }
     const draw=()=>{
       const q=text(document.getElementById('customerSearch').value).toLowerCase();
       const filter=document.getElementById('customerStatusFilter').value;
@@ -1638,6 +1736,10 @@ async function renderCustomers() {
       document.querySelectorAll('[data-customer]').forEach(b=>b.onclick=()=>customerDetail(b.dataset.customer)); document.querySelectorAll('[data-customer-edit]').forEach(b=>b.onclick=()=>editCustomer(b.dataset.customerEdit)); document.querySelectorAll('[data-customer-code]').forEach(b=>b.onclick=()=>customerCode(b.dataset.customerCode)); document.querySelectorAll('[data-customer-bind]').forEach(b=>b.onclick=()=>bindCustomerLogin(b.dataset.customerBind)); document.querySelectorAll('[data-customer-delete]').forEach(b=>b.onclick=()=>deleteCustomerFlow(b.dataset.customerDelete));
     };
     ['customerSearch','customerStatusFilter','customerSort'].forEach(id=>document.getElementById(id).addEventListener(id==='customerSearch'?'input':'change',draw)); draw();
+    if (sectionContext.customerId) {
+      const owner = state.data.customers.find(customer => String(customer.id) === String(sectionContext.customerId));
+      if (owner) customerDetail(owner.id);
+    }
     const newCustomerButton=document.getElementById('newCustomer');if(newCustomerButton)newCustomerButton.onclick=newCustomerModal; document.getElementById('customerScanner').onclick=()=>scannerModal('customer'); document.getElementById('exportUnlinkedCustomers')?.addEventListener('click',downloadUnlinkedCustomerReport);
   }
   async function bindCustomerLogin(id) {
@@ -2006,17 +2108,12 @@ async function renderCustomers() {
         if (!item) return;
         const owner = customerForReceipt(item);
         const code = receiptCode(item);
+        queueSectionContext('customers', {
+          search: code,
+          customerStatusFilter: 'all',
+          ...(owner ? { customerId: owner.id } : {})
+        });
         await loadTab('customers');
-        if (owner) {
-          const freshOwner = (state.data.customers || []).find(customer => String(customer.id) === String(owner.id));
-          if (freshOwner) { customerDetail(String(freshOwner.id)); return; }
-        }
-        const customerSearch = document.getElementById('customerSearch');
-        if (customerSearch && code) {
-          customerSearch.value = code;
-          customerSearch.dispatchEvent(new Event('input', { bubbles:true }));
-          toast('لیستی کڕیاران بە GC Code فلتەر کرا؛ خاوەنی ڕاستەقینە هەڵبژێرە.');
-        } else toast('تۆماری خاوەنی ئەم GC Code ـە نەدۆزرایەوە؛ لە لیستی کڕیاران بگەڕێ.');
       }));
       list.querySelectorAll('[data-receipt-notify]').forEach(button => button.addEventListener('click', async () => {
         if (button.disabled) return;
