@@ -693,11 +693,17 @@ html body.gc-staff-os-shell #app .gc-live-wh-card .gc-live-wh-actions .btn.prima
     padding: 10px !important;
   }
 
-  html body.gc-staff-os-shell #app .gc-dashboard-priority .tower-exception {
-    grid-template-columns: 1fr auto !important;
+  /* The command-deck stylesheet loads later and targets #view. Keep the
+     text in the flexible column after the decorative mark is hidden. */
+  html body.gc-staff-os-shell #app #view .gc-dashboard-priority .tower-exception {
+    grid-template-columns: minmax(0, 1fr) auto !important;
   }
 
-  html body.gc-staff-os-shell #app .gc-dashboard-priority .tower-exception .tower-exception-mark {
+  html body.gc-staff-os-shell #app #view .gc-dashboard-priority .tower-exception > span:nth-child(2) {
+    min-inline-size: 0;
+  }
+
+  html body.gc-staff-os-shell #app #view .gc-dashboard-priority .tower-exception .tower-exception-mark {
     display: none !important;
   }
 }
