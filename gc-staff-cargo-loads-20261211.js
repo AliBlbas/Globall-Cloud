@@ -73,6 +73,10 @@
   };
   const PAY = { unpaid: ['نەدراوە', 'red'], partial: ['بەشێکی دراوە', 'warn'], paid: ['دراوە', 'mint'] };
   const payPill = (s) => { const [label, cls] = PAY[s] || PAY.unpaid; return '<span class="pill ' + cls + '">' + label + '</span>'; };
+  const carrierName = (name) => {
+    const n = String(name || '').trim();
+    return (!n || /^dargul$/i.test(n)) ? 'تێچوی بار' : n;
+  };
 
   const KU_ERRORS = [
     [/no longer receiving/i, 'ئەم بارە ئیتر کاڵا وەرناگرێت. بارێکی نوێ بکەرەوە.'],
@@ -389,7 +393,7 @@
       const [origin, mode] = sel.value.split('/');
       code.value = suggestCode(origin, mode);
       hint.textContent = (mode === 'sea' ? 'نرخی ئەم بارە بە CBM (مەتری سێجا) دەژمێردرێت. ' : 'نرخی ئەم بارە بە کیلۆ دەژمێردرێت. ')
-        + 'نرخی گواستنەوە لە لیستی نرخی ' + routeText({ origin, mode }) + ' دادەنرێت و دواتر دەگۆڕدرێت.';
+        + 'تێچوی بار لە لیستی نرخی ' + routeText({ origin, mode }) + ' دادەنرێت و دواتر دەگۆڕدرێت.';
     };
     sync();
     sel.addEventListener('change', sync);
@@ -444,7 +448,7 @@
   function drawLoad() {
     const L = S.load, can = S.can, money = can.money, t = S.summary?.total || {};
     const st = L.status, R = routeOf(L), here = receivesAt(R.origin), byCbm = R.unit === 'cbm', u = unitName(R.unit);
-    const carrier = L.carrier_name || 'DARGUL';
+    const carrier = carrierName(L.carrier_name);
     const acts = [];
     if (st === 'receiving' && here) acts.push('<button class="btn primary" data-receive>+ وەرگرتنی کاڵا</button>');
     if (st === 'receiving' && here && typeof ops()?.bulkReceive === 'function') acts.push('<button class="btn primary" data-bulk-scan>📦 زۆر پارسێل · کامێرای بەردەوام</button>');
@@ -455,7 +459,7 @@
     if (st === 'closed' && can.rates) acts.push('<button class="btn ghost" data-status="arrived">کردنەوەی دووبارە</button>');
     if (ops() && can.erbil && (st === 'shipped' || st === 'arrived')) acts.push('<button class="btn primary" data-op="erbilScan">📥 سکانی کارتۆن</button>');
     if (ops() && (can.deliver || can.rates) && st === 'arrived') acts.push('<button class="btn" data-op="delivery">🚚 گەیاندن</button>');
-    if (can.rates && st !== 'closed') acts.push('<button class="btn" data-settings>نرخی گواستنەوە و دۆلار</button>');
+    if (can.rates && st !== 'closed') acts.push('<button class="btn" data-settings>تێچوی بار و دۆلار</button>');
     if (can.rates && st !== 'closed' && (t.unpriced || 0) > 0) acts.push('<button class="btn" data-apply>دانانی نرخ بۆ ' + num(t.unpriced, 0) + ' ڕیز</button>');
     acts.push('<button class="btn" data-export>Excel ⬇</button>');
     const missing = t.unweighed ? num(t.unweighed, 0) + ' ڕیز بێ ' + (byCbm ? 'CBM' : 'کێش') : (byCbm ? 'هەموو پێوراون' : 'هەموو کێشراون');
@@ -463,7 +467,7 @@
     if (byCbm) kpis.push(['قەبارە', num(t.cbm, 3) + ' CBM', missing], ['کێش', num(t.weight_kg) + ' kg']);
     else kpis.push(['کێش', num(t.weight_kg) + ' kg', missing]);
     if (st !== 'receiving' && Number(L.cartons_expected) > 0) kpis.push(['کارتۆن لە هەولێر', num(L.cartons_in_erbil, 0) + ' / ' + num(L.cartons_expected, 0), Number(L.cartons_in_erbil) >= Number(L.cartons_expected) ? 'هەموو گەیشتوون' : num(Number(L.cartons_expected) - Number(L.cartons_in_erbil), 0) + ' نەگەیشتوو']);
-    if (money) kpis.push(['کۆی پارە', usd(t.amount_usd), iqd(t.amount_iqd)], [carrier, usd(t.carrier_cost_usd), t.missing_carrier_rates ? 'نرخی گواستنەوە کەمە' : 'تێچووی گواستنەوە'], ['قازانج', usd(t.profit_usd), iqd(t.profit_iqd)]);
+    if (money) kpis.push(['کۆی پارە', usd(t.amount_usd), iqd(t.amount_iqd)], [carrier, usd(t.carrier_cost_usd), t.missing_carrier_rates ? 'تێچوی بار کەمە' : 'کۆی تێچوی بار'], ['قازانج', usd(t.profit_usd), iqd(t.profit_iqd)]);
     const measure = (x) => byCbm ? cbm(x.cbm) : kg(x.weight_kg);
     const types = (S.summary?.types || []).map((x) => '<tr><td><b>' + esc(x.item_type) + '</b></td><td>' + num(x.lines, 0) + '</td><td>' + num(x.boxes, 0) + '</td><td>' + measure(x) + (x.unweighed ? ' <span class="pill warn">' + x.unweighed + ' بێ ' + (byCbm ? 'CBM' : 'کێش') + '</span>' : '') + '</td>'
       + (money ? '<td>' + U(usd(x.amount_usd)) + '</td><td>' + (x.carrier_usd_per_kg == null ? '<span class="pill red">نییە</span>' : U(num(x.carrier_usd_per_kg) + '$')) + '</td><td>' + U(usd(x.carrier_cost_usd)) + '</td><td><b>' + U(usd(x.profit_usd)) + '</b></td>' : '') + '</tr>').join('');
@@ -503,6 +507,29 @@
     const rows = filtered(), can = S.can, money = can.money;
     const fx = Number(S.load?.fx_iqd_per_usd || 1680);
     const R = routeOf(S.load), byCbm = R.unit === 'cbm';
+    const typeCarrierRate = new Map();
+    if (money) {
+      Object.entries(S.load?.carrier_rates || {}).forEach(([type, value]) => {
+        const n = Number(value);
+        if (Number.isFinite(n)) typeCarrierRate.set(String(type || '').trim(), n);
+      });
+      (S.summary?.types || []).forEach((t) => {
+        if (typeCarrierRate.has(t.item_type)) return;
+        const n = Number(t.carrier_usd_per_kg);
+        if (Number.isFinite(n)) typeCarrierRate.set(t.item_type, n);
+      });
+    }
+    const lineCarrierCost = (item) => {
+      const rate = typeCarrierRate.get(String(item.item_type || '').trim());
+      const qty = Number(byCbm ? item.cbm : item.weight_kg);
+      if (!Number.isFinite(rate) || !Number.isFinite(qty)) return null;
+      return Number((rate * qty).toFixed(2));
+    };
+    const lineProfit = (item, carrierCost = lineCarrierCost(item)) => {
+      const amount = Number(item.amount_usd);
+      if (!Number.isFinite(amount) || !Number.isFinite(carrierCost)) return null;
+      return Number((amount - carrierCost).toFixed(2));
+    };
     const selectable = (can.deliver || can.rates) && S.load.status === 'arrived';
     const cartonPill = (i) => (S.load.status === 'receiving' || !Number(i.cartons_registered)) ? ''
       : ' <span class="pill ' + (Number(i.cartons_in_erbil) >= Number(i.cartons_expected) ? 'mint' : 'warn') + '" title="کارتۆنی سکانکراو لە هەولێر">📦 ' + U(num(i.cartons_in_erbil, 0) + '/' + num(i.cartons_expected, 0)) + '</span>';
@@ -511,7 +538,7 @@
       + (ops() ? '<button class="btn primary" data-deliver-photo>🚚 گەیاندن بە وێنە</button>' : '')
       + (can.rates ? '<input class="field small" data-driver placeholder="ناوی شۆفێر (وەک REBIN KIA)" maxlength="80"><button class="btn" data-deliver title="بێ وێنە: تەنها بۆ ڕاستکردنەوەی بەڕێوەبەر">گەیەندرا ✓ (بێ وێنە)</button>' : '') + '</div>' : '')
       + '<div class="table-wrap"><table class="table gl-table gl-lines"><thead><tr>' + (selectable ? '<th><span class="sr-only">هەڵبژاردن</span></th>' : '') + '<th>کڕیار</th><th>جۆر</th><th>کارتۆن</th><th>دانە</th><th>' + esc(oName(R.origin)) + '</th>' + (byCbm ? '<th>CBM</th>' : '') + '<th>کێش</th>'
-      + (money ? '<th>$/' + unitName(R.unit) + '</th><th>$</th><th>IQD</th><th>پارە</th>' : '') + '<th>هەولێر</th><th>گەیاندن</th><th></th></tr></thead><tbody>'
+      + (money ? '<th>$/' + unitName(R.unit) + '</th><th>$</th><th>IQD</th><th>تێچوی بار</th><th>قازانج</th><th>پارە</th>' : '') + '<th>هەولێر</th><th>گەیاندن</th><th></th></tr></thead><tbody>'
       + rows.map((i) => '<tr data-item="' + esc(i.id) + '">'
         + (selectable ? '<td>' + (i.erbil_arrived_at && !i.delivered_at ? '<input type="checkbox" data-pick="' + esc(i.id) + '" aria-label="هەڵبژاردنی ' + esc(i.gc_code || i.customer_label) + '"' + (S.selected.has(i.id) ? ' checked' : '') + '>' : '') + '</td>' : '')
         + '<td><b>' + (i.gc_code ? ltr(i.gc_code) : '') + '</b><span class="gl-name">' + esc(i.customer_label) + '</span></td>'
@@ -519,7 +546,14 @@
         + '<td><span class="gl-dates">' + (i.dubai_received_dates || []).map(day).join('، ') + '</span>' + (i.dubai_photo_count ? ' <span class="pill">📷 ' + i.dubai_photo_count + '</span>' : '') + '</td>'
         + (byCbm ? '<td>' + (i.cbm == null ? '<span class="pill warn">بێ CBM</span>' : '<b dir="ltr">' + num(i.cbm, 3) + ' CBM</b>') + '</td>' : '')
         + '<td>' + (i.weight_kg == null ? (byCbm ? '<span class="muted">—</span>' : '<span class="pill warn">بێ کێش</span>') : '<b dir="ltr">' + num(i.weight_kg) + ' kg</b>') + '</td>'
-        + (money ? '<td>' + (i.rate_usd_per_kg == null ? '<span class="pill red">بێ نرخ</span>' : U(num(i.rate_usd_per_kg))) + '</td><td><b>' + U(usd(i.amount_usd)) + '</b></td><td>' + U(iqd(Number(i.amount_usd || 0) * fx)) + '</td><td>' + payPill(i.payment_status) + '</td>' : '')
+        + (money
+          ? '<td>' + (i.rate_usd_per_kg == null ? '<span class="pill red">بێ نرخ</span>' : U(num(i.rate_usd_per_kg))) + '</td>'
+            + '<td><b>' + U(usd(i.amount_usd)) + '</b></td>'
+            + '<td>' + U(iqd(Number(i.amount_usd || 0) * fx)) + '</td>'
+            + '<td>' + (lineCarrierCost(i) == null ? '<span class="pill warn">نییە</span>' : U(usd(lineCarrierCost(i)))) + '</td>'
+            + '<td>' + (lineProfit(i) == null ? '<span class="muted">—</span>' : '<b class="' + (lineProfit(i) < 0 ? 'tower-number-alert' : '') + '">' + U(usd(lineProfit(i))) + '</b>') + '</td>'
+            + '<td>' + payPill(i.payment_status) + '</td>'
+          : '')
         + '<td>' + (i.erbil_arrived_at ? '<span class="pill mint">✓ ' + day(i.erbil_arrived_at) + '</span>' + (i.erbil_photo_count ? ' <span class="pill">📷 ' + i.erbil_photo_count + '</span>' : '') : '<span class="muted">—</span>') + cartonPill(i) + '</td>'
         + '<td>' + (i.delivered_at ? '<span class="pill mint">' + day(i.delivered_at) + '</span>' + (i.delivery_photo_count ? ' <span class="pill" title="وێنەی گەیاندن">📷 ' + i.delivery_photo_count + '</span>' : '') : '') + (i.delivery_receiver ? '<span class="gl-name">وەرگر: ' + esc(i.delivery_receiver) + '</span>' : '') + (i.delivery_driver ? '<span class="gl-name">' + esc(i.delivery_driver) + '</span>' : '') + '</td>'
         + '<td><button class="btn small-btn" data-open="' + esc(i.id) + '">' + (can.erbil && !i.erbil_arrived_at && S.load.status !== 'receiving' && S.load.status !== 'closed' ? 'کێش و وێنە' : 'بینین') + '</button></td></tr>').join('')
@@ -864,6 +898,12 @@
       ? '<div class="photo-grid gl-gallery">' + urls.map((u, n) => '<a class="photo" href="' + esc(u) + '" target="_blank" rel="noopener"><img loading="lazy" alt="' + label + ' ' + (n + 1) + '" src="' + esc(u) + '"></a>').join('') + '</div>'
       : '<div class="empty gl-small-empty">هیچ وێنەیەک نییە</div>';
     const fx = Number(L.fx_iqd_per_usd || 1680);
+    const typeCarrierRate = Number(L.carrier_rates?.[i.item_type]);
+    const summaryCarrierRate = Number((S.summary?.types || []).find((x) => x.item_type === i.item_type)?.carrier_usd_per_kg);
+    const carrierRate = Number.isFinite(typeCarrierRate) ? typeCarrierRate : (Number.isFinite(summaryCarrierRate) ? summaryCarrierRate : null);
+    const lineQty = Number(byCbm ? i.cbm : i.weight_kg);
+    const lineCarrierCost = (Number.isFinite(carrierRate) && Number.isFinite(lineQty)) ? Number((carrierRate * lineQty).toFixed(2)) : null;
+    const lineProfit = (lineCarrierCost != null && Number.isFinite(Number(i.amount_usd))) ? Number((Number(i.amount_usd) - lineCarrierCost).toFixed(2)) : null;
     const editRows = [];
     if ((here && L.status === 'receiving') || (can.rates && open)) {
       editRows.push(['boxes', 'کارتۆن', i.boxes, 'numeric'], ['pieces', 'دانە', i.pieces, 'numeric'], ['item_type', 'جۆر', i.item_type, 'text']);
@@ -887,6 +927,8 @@
       + (byCbm ? '<div class="kpi"><span>قەبارە</span><strong dir="ltr">' + (i.cbm == null ? '—' : num(i.cbm, 3) + ' CBM') + '</strong></div>' : '')
       + '<div class="kpi"><span>کێش</span><strong dir="ltr">' + (i.weight_kg == null ? '—' : num(i.weight_kg) + ' kg') + '</strong>' + (i.dubai_weight_kg != null ? '<small>' + esc(place) + ': ' + kg(i.dubai_weight_kg) + '</small>' : '') + '</div>'
       + (can.money ? '<div class="kpi"><span>پارە</span><strong dir="ltr">' + usd(i.amount_usd) + '</strong><small>' + U(iqd(Number(i.amount_usd || 0) * fx)) + ' · ' + (i.rate_usd_per_kg == null ? 'بێ نرخ' : U(num(i.rate_usd_per_kg) + '$/' + u)) + '</small></div>'
+        + '<div class="kpi"><span>تێچوی بار</span><strong dir="ltr">' + (lineCarrierCost == null ? '—' : usd(lineCarrierCost)) + '</strong><small>' + (carrierRate == null ? 'نرخی تێچوی بار دیاری نەکراوە' : U(num(carrierRate) + '$/' + u)) + '</small></div>'
+        + '<div class="kpi"><span>قازانج</span><strong dir="ltr"' + (lineProfit != null && lineProfit < 0 ? ' class="tower-number-alert"' : '') + '>' + (lineProfit == null ? '—' : usd(lineProfit)) + '</strong><small>' + (lineProfit == null ? 'پارە/تێچوی بار پڕ نییە' : 'فرۆشتن − تێچوی بار') + '</small></div>'
         + '<div class="kpi"><span>پارەدان</span><strong class="gl-paytext ' + esc(i.payment_status || 'unpaid') + '">' + (PAY[i.payment_status] || PAY.unpaid)[0] + '</strong></div>' : '')
       + '<div class="kpi"><span>گەیاندن</span><strong>' + (i.delivered_at ? day(i.delivered_at) : '—') + '</strong>' + (i.delivery_driver ? '<small>' + esc(i.delivery_driver) + '</small>' : '') + '</div></div>'
       + '<div class="two-col gl-two"><div class="card"><div class="card-head"><h3>وێنەکانی ' + esc(place) + '</h3><span class="muted">' + (i.dubai_received_dates || []).map(day).join('، ') + '</span></div>' + gallery(r.dubai_photos || [], 'وێنەی ' + esc(place)) + '</div>'
@@ -1124,14 +1166,14 @@
     const routeTabs = '<div class="gl-rate-routes" role="group" aria-label="ڕێگا">' + allRoutes().map((x) => '<button type="button" class="btn' + (x.origin === first.origin && x.mode === first.mode ? ' primary' : '') + '" data-route="' + x.origin + '/' + x.mode + '">' + esc(MODE[x.mode][1] + ' ' + MODE[x.mode][3] + ' · ' + oName(x.origin)) + '</button>').join('') + '</div>';
     const m = modal('نرخەکان · ' + esc(routeText(first)),
       routeTabs
-      + '<p class="muted">نرخی کڕیار بۆ هەر ' + (unitL === 'CBM' ? 'CBM (مەتری سێجا)' : 'کیلۆیەک') + ' بە جۆری کاڵا. نرخی گواستنەوە تێچووی کۆمپانیای گواستنەوەیە و بۆ ژماردنی قازانج بەکاردێت. کاتێک کاڵا وەردەگیرێت نرخی تایبەتی کڕیار، ئەگەر نەبوو نرخی ئەم لیستە دادەنرێت.</p>'
+      + '<p class="muted">نرخی کڕیار بۆ هەر ' + (unitL === 'CBM' ? 'CBM (مەتری سێجا)' : 'کیلۆیەک') + ' بە جۆری کاڵا. تێچوی بار بۆ ژماردنی قازانج بەکاردێت. کاتێک کاڵا وەردەگیرێت نرخی تایبەتی کڕیار، ئەگەر نەبوو نرخی ئەم لیستە دادەنرێت.</p>'
       + (!card.length ? '<div class="empty gl-small-empty">هێشتا هیچ نرخێک بۆ ئەم ڕێگایە دانەنراوە' + (edit ? '؛ لە خوارەوە جۆرێکی نوێ زیاد بکە.' : '.') + '</div>' : '')
-      + '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>جۆر</th><th>نرخی کڕیار $/' + unitL + '</th><th>گواستنەوە $/' + unitL + '</th><th>قازانجی ' + unitL + '</th>' + (edit ? '<th></th>' : '') + '</tr></thead><tbody>'
+      + '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>جۆر</th><th>نرخی کڕیار $/' + unitL + '</th><th>تێچوی بار $/' + unitL + '</th><th>قازانجی ' + unitL + '</th>' + (edit ? '<th></th>' : '') + '</tr></thead><tbody>'
       + card.map((t) => '<tr data-type="' + esc(t.item_type) + '"><td><b>' + esc(t.item_type) + '</b></td>'
-        + (edit ? '<td><input class="field small" data-sell inputmode="decimal" dir="ltr" value="' + esc(t.sell_usd_per_kg) + '" aria-label="نرخی کڕیار ' + esc(t.item_type) + '"></td><td><input class="field small" data-carrier inputmode="decimal" dir="ltr" value="' + esc(t.carrier_usd_per_kg) + '" aria-label="نرخی گواستنەوە ' + esc(t.item_type) + '"></td>'
+        + (edit ? '<td><input class="field small" data-sell inputmode="decimal" dir="ltr" value="' + esc(t.sell_usd_per_kg) + '" aria-label="نرخی کڕیار ' + esc(t.item_type) + '"></td><td><input class="field small" data-carrier inputmode="decimal" dir="ltr" value="' + esc(t.carrier_usd_per_kg) + '" aria-label="تێچوی بار ' + esc(t.item_type) + '"></td>'
           : '<td>' + num(t.sell_usd_per_kg) + '</td><td>' + num(t.carrier_usd_per_kg) + '</td>')
         + '<td>' + num(t.sell_usd_per_kg - t.carrier_usd_per_kg) + '$</td>' + (edit ? '<td><button class="btn" data-save-type>پاشەکەوت</button></td>' : '') + '</tr>').join('')
-      + (edit ? '<tr data-type=""><td><input class="field small" data-new-type dir="ltr" placeholder="جۆری نوێ" maxlength="40" aria-label="جۆری نوێ"></td><td><input class="field small" data-sell inputmode="decimal" dir="ltr" aria-label="نرخی کڕیار"></td><td><input class="field small" data-carrier inputmode="decimal" dir="ltr" aria-label="نرخی گواستنەوە"></td><td></td><td><button class="btn" data-save-type>زیادکردن</button></td></tr>' : '')
+      + (edit ? '<tr data-type=""><td><input class="field small" data-new-type dir="ltr" placeholder="جۆری نوێ" maxlength="40" aria-label="جۆری نوێ"></td><td><input class="field small" data-sell inputmode="decimal" dir="ltr" aria-label="نرخی کڕیار"></td><td><input class="field small" data-carrier inputmode="decimal" dir="ltr" aria-label="تێچوی بار"></td><td></td><td><button class="btn" data-save-type>زیادکردن</button></td></tr>' : '')
       + '</tbody></table></div>'
       + '<h3 class="gl-h3">نرخی تایبەتی کڕیار · ' + esc(routeText(first)) + '</h3>'
       + '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>کڕیار</th><th>جۆر</th><th>$/' + unitL + '</th>' + (edit ? '<th></th>' : '') + '</tr></thead><tbody>'
@@ -1165,10 +1207,10 @@
   async function loadSettings() {
     const L = S.load, R = routeOf(L), u = unitName(R.unit);
     const types = [...new Set([...Object.keys(L.carrier_rates || {}), ...(await typesFor(R.origin, R.mode))])];
-    const m = modal('نرخی گواستنەوە و دۆلار · بار ' + ltr(L.load_code), '<form data-ls novalidate><div class="form-grid">'
+    const m = modal('تێچوی بار و دۆلار · بار ' + ltr(L.load_code), '<form data-ls novalidate><div class="form-grid">'
       + '<div class="form-field"><label for="glFx">1$ = ? IQD</label><input id="glFx" class="field" inputmode="decimal" dir="ltr" value="' + esc(L.fx_iqd_per_usd) + '"></div>'
-      + '<div class="form-field"><label for="glCarrier">کۆمپانیای گواستنەوە</label><input id="glCarrier" class="field" dir="ltr" value="' + esc(L.carrier_name || 'DARGUL') + '" maxlength="60"></div>'
-      + types.map((t) => '<div class="form-field"><label>گواستنەوە · ' + esc(t) + ' ($/' + u + ')</label><input class="field" data-cr-type="' + esc(t) + '" inputmode="decimal" dir="ltr" value="' + esc(L.carrier_rates?.[t] ?? '') + '"></div>').join('')
+      + '<div class="form-field"><label for="glCarrier">ناوی تێچوی بار</label><input id="glCarrier" class="field" dir="ltr" value="' + esc(carrierName(L.carrier_name)) + '" maxlength="60"></div>'
+      + types.map((t) => '<div class="form-field"><label>تێچوی بار · ' + esc(t) + ' ($/' + u + ')</label><input class="field" data-cr-type="' + esc(t) + '" inputmode="decimal" dir="ltr" value="' + esc(L.carrier_rates?.[t] ?? '') + '"></div>').join('')
       + '<div class="form-field full"><label for="glNotes">تێبینی بار</label><input id="glNotes" class="field" value="' + esc(L.notes || '') + '" maxlength="2000"></div>'
       + '</div><div class="modal-foot"><button class="btn primary" type="submit">پاشەکەوتکردن</button><button class="btn" type="button" data-close>داخستن</button></div></form>');
     m.querySelector('[data-ls]').addEventListener('submit', async (e) => {
@@ -1192,15 +1234,39 @@
   async function exportLoad(button) {
     const L = S.load, money = S.can.money, fx = Number(L.fx_iqd_per_usd || 1680);
     const R = routeOf(L), byCbm = R.unit === 'cbm', u = unitName(R.unit), place = oName(R.origin);
+    const typeCarrierRate = new Map();
+    Object.entries(L.carrier_rates || {}).forEach(([type, value]) => {
+      const n = Number(value);
+      if (Number.isFinite(n)) typeCarrierRate.set(String(type || '').trim(), n);
+    });
+    (S.summary?.types || []).forEach((t) => {
+      if (typeCarrierRate.has(t.item_type)) return;
+      const n = Number(t.carrier_usd_per_kg);
+      if (Number.isFinite(n)) typeCarrierRate.set(t.item_type, n);
+    });
     const rows = S.items.map((i) => {
       const row = { 'GC': i.gc_code || '', 'ناو': i.customer_label, ['بەرواری ' + place]: (i.dubai_received_dates || []).join(', '), 'جۆر': i.item_type, 'کارتۆن': i.boxes, 'دانە': i.pieces };
       if (byCbm) row.CBM = i.cbm ?? '';
       row['کێش kg'] = i.weight_kg ?? '';
-      if (money) Object.assign(row, { ['$/' + u]: i.rate_usd_per_kg ?? '', '$': i.amount_usd ?? '', 'IQD': Math.round(Number(i.amount_usd || 0) * fx), 'پارەدان': PAY[i.payment_status]?.[0] || '' });
+      if (money) {
+        const qty = Number(byCbm ? i.cbm : i.weight_kg);
+        const rate = typeCarrierRate.get(String(i.item_type || '').trim());
+        const carrierCost = (Number.isFinite(qty) && Number.isFinite(rate)) ? Number((qty * rate).toFixed(2)) : '';
+        const amount = Number(i.amount_usd);
+        const profit = (carrierCost !== '' && Number.isFinite(amount)) ? Number((amount - carrierCost).toFixed(2)) : '';
+        Object.assign(row, {
+          ['$/' + u]: i.rate_usd_per_kg ?? '',
+          '$': i.amount_usd ?? '',
+          'IQD': Math.round(Number(i.amount_usd || 0) * fx),
+          'تێچوی بار $': carrierCost,
+          'قازانج $': profit,
+          'پارەدان': PAY[i.payment_status]?.[0] || ''
+        });
+      }
       Object.assign(row, { 'گەیشتنی هەولێر': i.erbil_arrived_at ? String(i.erbil_arrived_at).slice(0, 10) : '', 'شۆفێر': i.delivery_driver || '', 'گەیەندرا': i.delivered_at ? String(i.delivered_at).slice(0, 10) : '', 'تێبینی': i.notes || '' });
       return row;
     });
-    const carrier = L.carrier_name || 'DARGUL';
+    const carrier = carrierName(L.carrier_name);
     const types = (S.summary?.types || []).map((t) => {
       const row = { 'ڕێگا': routeText(R), 'جۆر': t.item_type, 'ڕیز': t.lines, 'کارتۆن': t.boxes };
       if (byCbm) row.CBM = t.cbm;

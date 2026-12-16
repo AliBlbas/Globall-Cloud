@@ -45,6 +45,7 @@ A dedicated VPS is not required for the current architecture. Add a VPS only for
 Monitor at minimum:
 
 - `/api/health` edge health endpoint.
+- GitHub Actions workflow `Production Domain Watch` (every 15 minutes) to verify `globallcloud.com` health/readiness and release parity with `globall-cloud.pages.dev`.
 - Supabase Edge Function errors and latency.
 - Database CPU, memory, connections, storage growth and slow queries.
 - Shipment event ingestion and tracking freshness.

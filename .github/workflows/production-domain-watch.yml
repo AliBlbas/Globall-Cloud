@@ -1,0 +1,91 @@
+name: Production Domain Watch
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-domain-watch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    name: Verify custom domain health and release parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Probe custom and pages domains
+        env:
+          CUSTOM_SITE: https://globallcloud.com
+          PAGES_SITE: https://globall-cloud.pages.dev
+          RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+
+          fetch_json() {
+            local url="$1"
+            local out="$2"
+            curl -fsS --retry 2 --retry-delay 2 --retry-all-errors \
+              --max-time 20 -H 'Cache-Control: no-cache' "$url" > "$out"
+          }
+
+          for attempt in 1 2 3; do
+            if fetch_json "${CUSTOM_SITE}/api/health?watch=${RUN_ID}&attempt=${attempt}" "${tmpdir}/health.json" \
+              && fetch_json "${CUSTOM_SITE}/api/ready?watch=${RUN_ID}&attempt=${attempt}" "${tmpdir}/ready.json" \
+              && fetch_json "${CUSTOM_SITE}/release.json?watch=${RUN_ID}&attempt=${attempt}" "${tmpdir}/custom-release.json" \
+              && fetch_json "${PAGES_SITE}/release.json?watch=${RUN_ID}&attempt=${attempt}" "${tmpdir}/pages-release.json"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Failed to fetch required production JSON endpoints after ${attempt} attempts." >&2
+              exit 1
+            fi
+            sleep 10
+          done
+
+          python3 - "${tmpdir}/health.json" "${tmpdir}/ready.json" "${tmpdir}/custom-release.json" "${tmpdir}/pages-release.json" <<'PY'
+          import json
+          import sys
+
+          health = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          ready = json.loads(open(sys.argv[2], encoding="utf-8").read())
+          custom_release = json.loads(open(sys.argv[3], encoding="utf-8").read())
+          pages_release = json.loads(open(sys.argv[4], encoding="utf-8").read())
+
+          if health.get("ok") is not True:
+              raise RuntimeError(f"health not ok: {health}")
+          if ready.get("ok") is not True or ready.get("status") != "ready":
+              raise RuntimeError(f"ready not healthy: {ready}")
+          if custom_release.get("service") != "globall-cloud":
+              raise RuntimeError(f"custom release has wrong service: {custom_release}")
+          if pages_release.get("service") != "globall-cloud":
+              raise RuntimeError(f"pages release has wrong service: {pages_release}")
+
+          custom_commit = custom_release.get("commit")
+          pages_commit = pages_release.get("commit")
+          if not custom_commit or not pages_commit:
+              raise RuntimeError(
+                  f"missing release commit (custom={custom_release}, pages={pages_release})"
+              )
+          if custom_commit != pages_commit:
+              raise RuntimeError(f"release mismatch: custom={custom_commit}, pages={pages_commit}")
+
+          print(json.dumps({"health": health, "ready": ready}, ensure_ascii=False))
+          print(
+              json.dumps(
+                  {
+                      "custom_release": custom_release,
+                      "pages_release": pages_release,
+                      "release_commit": custom_commit,
+                  },
+                  ensure_ascii=False,
+              )
+          )
+          PY
