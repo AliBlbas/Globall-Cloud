@@ -19,9 +19,18 @@ try {
     const page = await browser.newPage({viewport:{width,height:844},isMobile:width<681,hasTouch:width<681})
     // Match the production order: the enhancement loader adds command-deck after polish.
     await page.setContent(`<!doctype html><html dir="rtl" lang="ckb"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${polish}</style><style>${deck}</style></head>
-      <body class="gc-staff-os-shell"><div id="app"><main id="view"><section class="card tower-exception-card gc-dashboard-priority"><div class="tower-exceptions">
+      <body class="gc-staff-os-shell"><div id="app"><main class="gc-main"><header class="topbar"><div class="top-title"><strong>داشبۆرد</strong></div></header><div id="view"><div class="tower-hero"><div><h1>کۆنترۆڵی ناوەندی کارەکان</h1><p>دۆخی بارەکان و ئاگادارییە گرنگەکان.</p><div class="tower-hero-meta"><span>داتای ئەم بارکردنەوەیە</span><span>بارە چالاکەکان · 12</span></div></div></div><section class="card tower-exception-card gc-dashboard-priority"><div class="tower-exceptions">
       <button class="tower-exception red" data-jump="customers"><span class="tower-exception-mark"></span><span><b>پەیوەستکردنی هەژماری کڕیار</b><small>813 کڕیاری چالاک هەژماری چوونەژوورەوەیان پەیوەست نییە</small></span><span class="tower-arrow">←</span></button>
-      </div></section></main></div></body></html>`)
+      </div></section></div></main></div></body></html>`)
+    if (width <= 680) {
+      const topbar = page.locator('.topbar')
+      const before = await topbar.evaluate(el => parseFloat(getComputedStyle(el).paddingBlockStart))
+      await page.evaluate(() => document.documentElement.style.setProperty('--gc-staff-top-inset','47px'))
+      const after = await topbar.evaluate(el => parseFloat(getComputedStyle(el).paddingBlockStart))
+      assert.equal(after - before, 47, 'mobile header must reserve the reported safe-area inset')
+      assert.equal(await page.locator('.tower-hero').evaluate(el => getComputedStyle(el).paddingBlockStart), '15px')
+      assert.equal(await page.locator('.tower-exception').evaluate(el => getComputedStyle(el).borderInlineStartWidth), '3px')
+    }
     const row = page.locator('.tower-exception')
     const stats = await row.evaluate(el => ({
       row: el.getBoundingClientRect().width,
