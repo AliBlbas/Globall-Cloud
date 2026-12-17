@@ -1390,6 +1390,45 @@ html body.gc-staff-os-shell #gcModal.gc-fin-modal .modal {
   display:flex; flex-direction:column; min-width:0; width:min(760px,100%) !important; max-width:100% !important;
   max-height:calc(100dvh - 32px) !important; overflow:hidden !important;
 }
+/* The narrow tablet dock retains its dark background in the light theme. */
+@media (min-width:761px) and (max-width:900px) {
+  html body.gc-staff-os-shell > #gcStaffMobileDock button.active {
+    color:#f3feff !important; background:#104450 !important; border-color:#407986 !important;
+  }
+  html body.gc-staff-os-shell > #gcStaffMobileDock button .gc-staff-mobile-label { font-size:12px !important; line-height:1.4; }
+}
+/* Super-admin backup checks use the existing finance dialog and never collect keys. */
+html body.gc-staff-os-shell #app #view .gc-backup-card {
+  display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin-block-start:16px;
+}
+html body.gc-staff-os-shell #app #view .gc-backup-card > div { min-width:0; flex:1 1 255px; }
+html body.gc-staff-os-shell #app #view .gc-backup-card :is(p,h2) { margin:0; text-align:start; }
+html body.gc-staff-os-shell #app #view .gc-backup-card p { margin-block-start:5px; color:var(--gcd-muted); }
+html body.gc-staff-os-shell #gcModal.gc-fin-backup .modal { width:min(530px,100%) !important; }
+html body.gc-staff-os-shell #gcModal #finBackupStatus { color:var(--gcd-ink); line-height:1.6; text-align:start; }
+html body.gc-staff-os-shell #gcModal #finBackupStatus .gc-backup-result {
+  padding:12px 14px; border-radius:12px; border-inline-start:4px solid #5387bf; background:var(--gcd-surface-alt);
+}
+html body.gc-staff-os-shell #gcModal #finBackupStatus .gc-backup-result[data-tone=warn] { border-color:#d7872c; }
+html body.gc-staff-os-shell #gcModal #finBackupStatus .gc-backup-result[data-tone=good] { border-color:#129882; }
+html body.gc-staff-os-shell #gcModal #finBackupStatus p { margin:4px 0 0; font-size:14px; color:var(--gcd-muted); }
+html body.gc-staff-os-shell #gcModal #finBackupStatus dl { margin:12px 0 4px; font-size:14px; }
+html body.gc-staff-os-shell #gcModal #finBackupStatus dl > div {
+  display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:2px 14px; padding:9px 0; border-bottom:1px solid var(--gcd-line);
+}
+html body.gc-staff-os-shell #gcModal #finBackupStatus dd { margin:0; font-weight:750; }
+html body.gc-staff-os-shell #gcModal #finBackupStatus :is(dt,small) { color:var(--gcd-muted); }
+html body.gc-staff-os-shell #gcModal #finBackupStatus .gc-backup-links { display:flex; flex-wrap:wrap; gap:0 20px; }
+html body.gc-staff-os-shell #gcModal #finBackupStatus a {
+  display:inline-flex; align-items:center; min-height:44px; font-size:14px; font-weight:700; color:var(--gcd-ink);
+  text-decoration:underline; text-underline-offset:4px; text-decoration-color:#15928d;
+}
+html body.gc-staff-os-shell #gcModal #finBackupStatus a:focus-visible { outline:3px solid #189999; outline-offset:1px; }
+@media(max-width:600px) {
+  html body.gc-staff-os-shell #app #view #financeTop .actions:has(#finBackupBtn):has(#gcInvoiceTemplateBtn) {
+    display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+}
 html body.gc-staff-os-shell #gcModal.gc-fin-report .modal { width:min(1100px,100%) !important; }
 html body.gc-staff-os-shell #gcModal.gc-fin-modal :is(.modal-foot,.modal-head) { flex-shrink:0; min-width:0; flex-wrap:wrap; gap:8px; }
 html body.gc-staff-os-shell #gcModal.gc-fin-modal .modal-head > div { flex:1; min-width:0; }

@@ -7,7 +7,7 @@ async function auth(req:Request){
   const url=Deno.env.get('SUPABASE_URL')||'',anon=Deno.env.get('SUPABASE_ANON_KEY')||Deno.env.get('SUPABASE_PUBLISHABLE_KEY')||'',service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||Deno.env.get('SUPABASE_SECRET_KEY')||'',authorization=req.headers.get('Authorization')||''
   if(!url||!anon||!service||!/^Bearer\s+/i.test(authorization))throw Error('Unauthorized')
   const ac=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:authorization}}});const u=await ac.auth.getUser();if(u.error||!u.data.user)throw Error('Unauthorized')
-  const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});const s=await db.from('staff').select('id,role,is_active').eq('id',u.data.user.id).maybeSingle();if(s.error)throw s.error;if(!s.data?.is_active||!ROLES.has(String(s.data.role)))throw Error('Finance permission required');return {db,reader:ac}
+  const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});const s=await db.from('staff').select('id,role,is_active').eq('id',u.data.user.id).maybeSingle();if(s.error)throw s.error;if(!s.data?.is_active||!ROLES.has(String(s.data.role)))throw Error('Finance permission required');return {db,reader:ac,role:String(s.data.role)}
 }
 
 // The live reports have always excluded precisely these three fixtures.
@@ -206,12 +206,84 @@ async function snapshot(db: any, reader: any, range?: Range) {
     cargo_accounts:cargo,...cash}
 }
 
+// Public workflow metadata only. Never forward user or service credentials,
+// repository logs, failure text, URLs, or caller-provided paths to this API.
+const actionsRoot = 'https://api.github.com/repos/AliBlbas/Globall-Cloud/actions/'
+async function actionsMetadata(path: string, signal: AbortSignal): Promise<Row> {
+  const r = await fetch(actionsRoot+path, {
+    method:'GET',redirect:'error',signal,
+    headers:{'Accept':'application/vnd.github+json','User-Agent':'Globall-Cloud-Backup-Status'},
+  })
+  if (!r.ok) throw Error('Backup status unavailable')
+  return await r.json()
+}
+
+let recentStatus: { expires: number; data: Row } | undefined
+export async function backupStatus() {
+  // Only a super admin can request this. Cache only the reduced public result.
+  if (recentStatus && Date.now() < recentStatus.expires) return recentStatus.data
+  const signal = AbortSignal.timeout(6500)
+  const [workflow,history] = await Promise.all([
+    actionsMetadata('workflows/backup.yml',signal),
+    actionsMetadata('workflows/backup.yml/runs?branch=Product&per_page=20',signal),
+  ])
+  if (workflow.path !== '.github/workflows/backup.yml' || typeof workflow.state !== 'string' ||
+      !Array.isArray(history.workflow_runs)) throw Error('Backup status unavailable')
+  // Ignore unrelated event types. Never skip a newer malformed response
+  // and present an older success as if it were the latest result.
+  const runs: Row[] = history.workflow_runs.filter((row: Row) =>
+    row?.path === workflow.path && row.head_branch === 'Product' && ['schedule','workflow_dispatch'].includes(row.event))
+  if ((!runs.length && history.workflow_runs.length) || runs.some(r =>
+    !Number.isSafeInteger(r.id) || r.id < 1 || typeof r.created_at !== 'string' ||
+    !Number.isFinite(Date.parse(r.created_at)) || Date.parse(r.created_at)>Date.now()+300000 ||
+    !['completed','in_progress','queued','requested','waiting','pending'].includes(r.status))) {
+    throw Error('Backup status unavailable')
+  }
+  runs.sort((a,b) => Date.parse(b.created_at)-Date.parse(a.created_at) || b.id-a.id)
+  const latest = runs[0]
+  const data: Row = {
+    kind:'backup_status', enabled:workflow.state === 'active', checked_at:new Date(Date.now()).toISOString(),
+    state:'never', started_at:null, run_id:null, backup:'unknown', restore:'unknown', report:'unknown', setup_failed:false
+  }
+  if (latest) {
+    data.started_at = new Date(latest.created_at).toISOString()
+    data.run_id = latest.id
+    data.state = latest.status !== 'completed' ? 'running' : latest.conclusion === 'success' ? 'unverified' : 'failed'
+    if (latest.status === 'completed') {
+      const {jobs} = await actionsMetadata(`runs/${latest.id}/jobs`,signal)
+      if (!Array.isArray(jobs)) throw Error('Backup status unavailable')
+      const backup = jobs.find((job: Row) => job?.name === 'Back up the database and every file')
+      const restore = jobs.find((job: Row) => job?.name === 'Restore drill on a throwaway database')
+      const report = jobs.find((job: Row) => job?.name === 'Record the result and alert on failure')
+      const result = (job?: Row) => ['success','failure','skipped','cancelled'].includes(job?.conclusion) ? job?.conclusion : 'unknown'
+      data.backup = result(backup)
+      data.restore = result(restore)
+      data.report = result(report)
+      data.setup_failed = data.backup === 'failure' && Array.isArray(backup?.steps) &&
+        backup.steps.some((step: Row)=>step?.name === 'Check the backup settings' && step?.conclusion === 'failure')
+      if (latest.conclusion === 'success' && data.backup === 'success' &&
+          data.restore === 'success' && data.report === 'success') {
+        data.state = Date.now() - Date.parse(latest.created_at) > 36*3600000 ? 'stale' : 'verified'
+      }
+    }
+  }
+  recentStatus = {expires:Date.now()+60000,data}
+  return data
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null,{headers:headers(req)})
   if (req.method !== 'GET') return json(req,{error:'Method not allowed'},405)
   try {
-    const {db,reader} = await auth(req)
-    const month = new URL(req.url).searchParams.get('month')
+    const {db,reader,role} = await auth(req)
+    const params = new URL(req.url).searchParams
+    if (params.has('backup_status')) {
+      if (role !== 'super_admin') return json(req,{error:'Permission required'},403)
+      if (params.get('backup_status') !== '1' || [...params].length !== 1) return json(req,{error:'Invalid request'},400)
+      try { return json(req,await backupStatus()) }
+      catch { return json(req,{error:'Backup status unavailable'},503) }
+    }
+    const month = params.get('month')
     const period = month === null ? undefined : reportPeriod(month)
     return json(req,await snapshot(db,reader,period))
   } catch (error) {

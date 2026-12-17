@@ -3029,6 +3029,32 @@
     fixture: ['تاقیکاری، لە کۆدا نییە', 'تجريبية، خارج الإجمالي', 'Test entry, excluded'],
     adjustmentHint: ['بڕەکە بە قەرزی کڕیار زیاد دەکرێت.', 'سيُضاف المبلغ إلى رصيد العميل المستحق.', 'The amount increases the customer balance due.'],
     paymentHint: ['بڕەکە لە قەرزی کڕیار کەم دەکرێتەوە.', 'سيُخصم المبلغ من رصيد العميل المستحق.', 'The amount reduces the customer balance due.'],
+    backupTitle: ['پاشەکەوتی ڕۆژانە', 'النسخ الاحتياطي اليومي', 'Daily backup'],
+    backupWait: ['دۆخی پاشەکەوت دەپشکنرێت…', 'جارٍ التحقق من حالة النسخ…', 'Checking backup status…'],
+    backupInfo: ['دوایین پاشەکەوت و تاقیکردنەوەی گەڕاندنەوە بپشکنە.', 'تحقق من آخر نسخة احتياطية واختبار الاستعادة.', 'Check the latest backup and restore test.'],
+    backupCheck: ['پشکنینی دۆخ', 'التحقق من الحالة', 'Check status'],
+    backupLatest: ['دوایین هەوڵ بە کاتی هەولێر', 'آخر محاولة بتوقيت أربيل', 'Last attempt in Erbil time'],
+    backupSchedule: ['خشتەی ڕۆژانە بە کاتی هەولێر', 'الجدول اليومي بتوقيت أربيل', 'Daily schedule in Erbil time'],
+    backupOff: ['خشتەکە ناچالاکە', 'الجدول متوقف', 'Schedule disabled'],
+    backupCopy: ['داتابەیس و فایلەکان', 'قاعدة البيانات والملفات', 'Database and files'],
+    backupRestore: ['تاقیکردنەوەی گەڕاندنەوە', 'اختبار الاستعادة', 'Restore test'],
+    backupSuccess: ['سەرکەوتوو بوو', 'نجح', 'Succeeded'],
+    backupFailure: ['سەرکەوتوو نەبوو', 'فشل', 'Failed'],
+    backupSkip: ['جێبەجێ نەکرا', 'لم يُنفّذ', 'Skipped'],
+    backupCancel: ['هەڵوەشایەوە', 'أُلغي', 'Cancelled'],
+    backupUnknown: ['نادیارە', 'غير معروف', 'Unknown'],
+    backupVerified: ['پاشەکەوت و گەڕاندنەوە سەرکەوتوو بوون', 'نجح النسخ واختبار الاستعادة', 'Backup and restore test passed'],
+    backupFailed: ['دوایین هەوڵ سەرکەوتوو نەبوو', 'لم تنجح المحاولة الأخيرة', 'Last run failed'],
+    backupStale: ['زیاتر لە ٣٦ کاتژمێر بەسەر دوایین پاشەکەوتدا تێپەڕیوە', 'مضت أكثر من ٣٦ ساعة على آخر نسخة', 'Last backup is over 36 hours old'],
+    backupPartial: ['هەموو پشکنینەکان پشتڕاست نەکراونەتەوە', 'لم تتأكد نتيجة جميع الفحوص', 'Some checks are unconfirmed'],
+    backupRunning: ['پاشەکەوت لە جێبەجێکردندایە', 'النسخ قيد التنفيذ', 'Backup in progress'],
+    backupNever: ['هیچ هەوڵێک تۆمار نەکراوە', 'لا توجد محاولات مسجلة', 'No recorded attempts'],
+    backupSetup: ['پشکنینی ڕێکخستنەکان سەرکەوتوو نەبوو. کلیلی نهێنی لە چاتدا مەبنێرە. ڕێنمایی ڕێکخستن بخوێنەوە.', 'فشل التحقق من الإعدادات. راجع دليل الإعداد وتجنب إرسال المفاتيح السرية في المحادثة.', 'The settings check failed. Review the setup guide. Keep secret keys out of chat.'],
+    backupView: ['وردەکاریی هەوڵەکە', 'تفاصيل المحاولة', 'View run'],
+    backupHistory: ['مێژووی پاشەکەوت', 'سجل النسخ الاحتياطي', 'Backup history'],
+    backupGuide: ['ڕێنمایی ڕێکخستن', 'دليل الإعداد', 'Setup guide'],
+    backupCache: ['دۆخەکە دەکرێت تا خولەکێک دوا بکەوێت.', 'قد يتأخر تحديث الحالة دقيقة واحدة.', 'Status can take a minute to update.'],
+    backupError: ['دۆخی پاشەکەوت بەردەست نییە. مێژوو بپشکنە یان دووبارە هەوڵ بدە.', 'تعذر التحقق من حالة النسخ. راجع السجل أو أعد المحاولة.', 'Backup status is unavailable. Check the history or try again.'],
   };
   const financeLangs = ['ckb','ar','en'];
   const financePref = () => `gc-staff-finance-language:${state.staff?.id || state.session?.user?.id}`;
@@ -3269,7 +3295,8 @@
     view.innerHTML = `<div class="section-head gc-fin-heading" id="financeTop">
       <div><div class="eyebrow">${ft('book')}</div><h1>${ft('finance')}</h1><p>${ft('title')}</p></div>
       ${financeLanguages()}
-      <div class="actions"><button type="button" class="btn" id="monthlyReportBtn">${ft('report')}</button>
+      <div class="actions">${canCheckBackup() ? `<button type="button" class="btn" id="finBackupBtn">${ft('backupTitle')}</button>` : ''}
+        <button type="button" class="btn" id="monthlyReportBtn">${ft('report')}</button>
         <button class="btn primary" type="button" id="newFinance">+ ${ft('newEntry')}</button></div>
     </div>
     ${finLinks(data,limited)}
@@ -3347,6 +3374,7 @@
     };
     byId('newFinance').onclick = () => financeEntry();
     byId('monthlyReportBtn').onclick = renderMonthlyReport;
+    if (byId('finBackupBtn')) byId('finBackupBtn').onclick = renderBackupStatus;
     window.gcStaffBranchCashMount?.(data,previous?.cash);
     window.gcStaffInvoiceHistoryMount?.(previous?.history);
   }
@@ -3446,6 +3474,74 @@
       toast(ft('saved'));
       await loadTab('finance',true);
     };
+  }
+
+  const canCheckBackup = () => state.staff?.role === 'super_admin' && state.staff?.is_active !== false;
+  function renderBackupStatus() {
+    if (!canCheckBackup() || !['finance','settings'].includes(state.tab)) return;
+    const owner = window.gcStaffIdentity, generation = activeTabLoadId;
+    const modal = finModal(ft('backupTitle'),
+      `<div id="finBackupStatus" role="status" aria-live="polite" aria-atomic="true"></div>`,
+      `<button type="button" class="btn" data-close>${ft('close')}</button>
+      <button type="button" class="btn primary" id="finBackupRefresh">${ft('refresh')}</button>`);
+    modal.classList.add('gc-fin-backup');
+    modal.querySelector('.modal-head .eyebrow').textContent = 'Globall Cloud';
+    const body = modal.querySelector('#finBackupStatus'), refresh = modal.querySelector('#finBackupRefresh');
+    const current = () => modal.isConnected && owner === window.gcStaffIdentity &&
+      generation === activeTabLoadId && canCheckBackup();
+    const links = id => {
+      const repo = 'https://github.com/AliBlbas/Globall-Cloud';
+      const run = Number.isSafeInteger(id) && id > 0;
+      return `<div class="gc-backup-links">
+        <a href="${repo}/actions/${run ? 'runs/'+id : 'workflows/backup.yml'}" target="_blank" rel="noopener noreferrer">${ft(run ? 'backupView' : 'backupHistory')}</a>
+        <a href="${repo}/blob/Product/docs/BACKUP-RUNBOOK.md" target="_blank" rel="noopener noreferrer">${ft('backupGuide')}</a>
+      </div>`;
+    };
+    const labels = {verified:'backupVerified',stale:'backupStale',failed:'backupFailed',unverified:'backupPartial',never:'backupNever',running:'backupRunning'};
+    const jobs = {success:'backupSuccess',failure:'backupFailure',skipped:'backupSkip',cancelled:'backupCancel'};
+    const job = status => ft(Object.hasOwn(jobs,status) ? jobs[status] : 'backupUnknown');
+    const item = (name,value) => `<div><dt>${ft(name)}</dt><dd>${value}</dd></div>`;
+    async function check() {
+      if (refresh.disabled || !current()) return;
+      // Disabling a focused button otherwise sends keyboard focus outside
+      // the dialog and prevents Escape from reaching it while the call runs.
+      const close = modal.querySelector('.modal-foot [data-close]');
+      const keyboard = document.activeElement === refresh;
+      if (keyboard || !modal.contains(document.activeElement)) close.focus({preventScroll:true});
+      refresh.disabled = true;
+      body.setAttribute('aria-busy','true');
+      body.textContent = ft('backupWait');
+      try {
+        const data = await request(FN.finance,'/?backup_status=1');
+        if (!current()) return;
+        if (data?.kind !== 'backup_status' || typeof data.enabled !== 'boolean' || !Object.hasOwn(labels,data.state) ||
+            (data.state !== 'never' && (!Number.isSafeInteger(data.run_id) || data.run_id <= 0 ||
+              !Number.isFinite(Date.parse(data.started_at)))) ||
+            (['verified','stale'].includes(data.state) && (data.setup_failed ||
+              ![data.backup,data.restore,data.report].every(value => value === 'success')))) throw new Error('status');
+        const tone = data.state === 'verified' && data.enabled ? 'good' : data.state === 'running' ? 'wait' : 'warn';
+        body.innerHTML = `<div class="gc-backup-result" data-tone="${tone}"><strong>${ft(labels[data.state])}</strong>
+          ${data.setup_failed === true ? `<p>${ft('backupSetup')}</p>` : ''}</div>
+          <dl>
+            ${item('backupSchedule',data.enabled ? '<bdi dir="ltr">03:23</bdi>' : ft('backupOff'))}
+            ${item('backupLatest',data.started_at ? `<bdi>${esc(finDate(data.started_at))}</bdi>` : '—')}
+            ${item('backupCopy',job(data.backup))}
+            ${item('backupRestore',job(data.restore))}
+          </dl>
+          ${links(data.run_id)}
+          <small>${ft('backupCache')}</small>`;
+      } catch {
+        if (current()) body.innerHTML = `<div class="gc-backup-result" data-tone="warn">${ft('backupError')}</div>${links()}`;
+      } finally {
+        if (current()) {
+          body.removeAttribute('aria-busy');
+          refresh.disabled = false;
+          if (keyboard && document.activeElement === close) refresh.focus({preventScroll:true});
+        }
+      }
+    }
+    refresh.onclick = check;
+    void check();
   }
 
   function renderMonthlyReport() {
@@ -3726,6 +3822,15 @@
     const r = await request(FN.hub,'/?kind=profile');
     if (renderId !== activeTabLoadId || state.tab !== 'settings') return;
     const p=r.profile||{};document.getElementById('view').innerHTML=`<div class="section-head"><div><div class="eyebrow">پرۆفایل و ئاسایش</div><h1>ڕێکخستنەکان</h1><p>زمان، ناو، پەیوەندی و وشەی نهێنی.</p></div></div><div class="two-col"><section class="card"><div class="card-head"><h3>Profile</h3><span class="pill">${esc(roleLabel(state.staff.role))}</span></div><form id="profileForm" class="form-grid"><div class="form-field"><label>ناوی تەواو</label><input class="field" name="full_name" value="${esc(state.staff.full_name||'')}"></div><div class="form-field"><label>ژمارەی مۆبایل</label><input class="field" name="phone" value="${esc(p.settings?.phone||'')}"></div><div class="form-field"><label>ناونیشانی کار</label><input class="field" name="job_title" value="${esc(p.settings?.job_title||'')}"></div><div class="form-field"><label>زمان</label><select class="field" name="locale"><option value="ckb" ${p.settings?.locale!=='en'?'selected':''}>کوردی</option><option value="en" ${p.settings?.locale==='en'?'selected':''}>English</option></select></div><div class="form-field full"><label>ناوچەی کاتی</label><input class="field" name="timezone" value="${esc(p.settings?.timezone||'Asia/Baghdad')}"></div></form><button class="btn primary" id="saveProfile" style="margin-top:9px">پاشەکەوت</button></section><section class="card"><div class="card-head"><h3>گۆڕینی وشەی نهێنی</h3><span class="pill warn">Self-service</span></div><form id="passwordForm" class="form-grid"><div class="form-field"><label>وشەی نوێ</label><input class="field" name="password" type="password" autocomplete="new-password" minlength="12" required></div><div class="form-field"><label>دووبارەکردنەوەی وشەی نهێنی</label><input class="field" name="confirm" type="password" autocomplete="new-password" minlength="12" required></div></form><button class="btn primary" id="savePassword" style="margin-top:9px">گۆڕین</button><div style="margin-top:12px;color:var(--muted);font-size:10px;line-height:1.8">2FA، RLS و Edge Function ـەکان بۆ role ـەکەی تۆ جێبەجێ دەکرێن.</div></section></div><section class="card" style="margin-top:10px"><div class="card-head"><h3>Staff & Roles</h3><span class="pill">${state.staff.role==='super_admin'?'Full control':'read / restricted'}</span></div><div class="actions"><button class="btn" id="openStaffManager">کردنەوەی Staff Manager</button></div></section>`;associateFieldLabels(document.getElementById('view'));
+    if (canCheckBackup()) {
+      const box = document.createElement('section');
+      box.className = 'card gc-backup-card';
+      finLocale(box);
+      box.innerHTML = `<div><h2>${ft('backupTitle')}</h2><p>${ft('backupInfo')}</p></div>
+        <button id="gcBackupStatusBtn" type="button" class="btn">${ft('backupCheck')}</button>`;
+      box.querySelector('button').onclick = renderBackupStatus;
+      document.getElementById('view').append(box);
+    }
     void window.gcStaffAvatarMount?.();
     document.getElementById('saveProfile').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('profileForm')).entries());try{await hubPost('profile_update',d);state.staff.full_name=d.full_name;toast('Profile نوێکرایەوە')}catch(e){toast(e.message,'bad')}};document.getElementById('savePassword').onclick=async function(){
       const form = document.getElementById('passwordForm');

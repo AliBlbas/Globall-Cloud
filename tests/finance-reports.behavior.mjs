@@ -105,3 +105,95 @@ assert.equal(paged.transactions.length,1025)
 assert.equal(paged.summary.other_income_usd,10.25)
 assert.deepEqual(fixtures.__writes || [],[])
 console.log('Finance reports passed for all roles, Erbil months, separate currencies, missing sources, credit, fixtures and 1,025 rows.')
+
+// Public GitHub status may be queried on demand by an active super admin only.
+// Responses must contain no job logs, caller info, external URLs or auth headers.
+const fetchBefore = globalThis.fetch, nowBefore = Date.now
+let now = Date.parse('2026-12-17T21:00:00Z')
+Date.now = () => now
+const backupQuery = '?backup_status=1'
+const workflow = {state:'active',path:'.github/workflows/backup.yml'}
+const run = {path:workflow.path,id:951,event:'schedule',head_branch:'Product',created_at:'2026-12-17T20:00:00Z',status:'completed',conclusion:'failure',
+  actor:{login:'DO_NOT_LEAK'},html_url:'https://invalid.example.com',message:'DO_NOT_LEAK'}
+const jobs = [
+  {name:'Back up the database and every file',conclusion:'failure',steps:[{name:'Check the backup settings',conclusion:'failure',details:'DO_NOT_LEAK'}]},
+  {name:'Restore drill on a throwaway database',conclusion:'skipped'},
+  {name:'Record the result and alert on failure',conclusion:'success'},
+]
+let history = [run], unavailable = false
+const calls = []
+const base = 'https://api.github.com/repos/AliBlbas/Globall-Cloud/actions/'
+globalThis.fetch = async (url,options) => {
+  assert.equal(options.method,'GET')
+  assert.equal(options.redirect,'error')
+  assert.equal(options.signal instanceof AbortSignal,true)
+  assert.deepEqual(Object.keys(options.headers).sort(),['Accept','User-Agent'])
+  assert.ok(url.startsWith(base))
+  const path = url.slice(base.length)
+  calls.push(path)
+  if (unavailable) return new Response('DO_NOT_LEAK',{status:403})
+  if (path==='workflows/backup.yml') return Response.json(workflow)
+  if (path==='workflows/backup.yml/runs?branch=Product&per_page=20') return Response.json({workflow_runs:history})
+  assert.equal(path,'runs/951/jobs')
+  return Response.json({jobs})
+}
+async function status(code=200,advance=true) {
+  if (advance) now += 60001
+  const r = await get('super_admin',backupQuery)
+  assert.equal(r.status,code)
+  assert.equal(r.headers.get('cache-control'),'no-store')
+  const data = await r.json()
+  assert.doesNotMatch(JSON.stringify(data),/DO_NOT_LEAK|invalid\.example|authorization|service-key|super_admin/i)
+  return data
+}
+try {
+  for (const role of ['admin','finance','accountant','warehouse','operations','inactive','customer','driver']) {
+    assert.equal((await get(role,backupQuery)).status,403)
+  }
+  assert.equal((await get('super_admin',backupQuery,'POST')).status,405)
+  for (const q of ['?backup_status=0',backupQuery+'&month=2026-12',backupQuery+'&backup_status=1',backupQuery+'&url=https://invalid.example.com']) {
+    assert.equal((await get('super_admin',q)).status,400)
+  }
+  assert.equal(calls.length,0)
+  const failed = await status()
+  assert.equal(failed.state,'failed')
+  assert.equal(failed.setup_failed,true)
+  assert.equal(failed.enabled,true)
+  assert.equal(failed.restore,'skipped')
+  assert.equal(failed.run_id,951)
+  assert.equal(failed.kind,'backup_status')
+  assert.deepEqual(await status(200,false),failed)
+  assert.equal((await get('admin',backupQuery)).status,403)
+  assert.equal((await get('',backupQuery)).status,401)
+  assert.equal(calls.length,3)
+  run.conclusion = jobs[0].conclusion = 'success'
+  assert.equal((await status()).state,'unverified')
+  jobs[1].conclusion = 'success'
+  jobs[2].conclusion = 'failure'
+  assert.equal((await status()).state,'unverified')
+  jobs[2].conclusion = 'success'
+  history = [{...run,id:960,head_branch:'Other'},{...run,id:100,created_at:'2026-12-14T00:00:00Z'},run]
+  const ok = await status()
+  assert.equal(ok.state,'verified')
+  assert.equal(ok.setup_failed,false)
+  assert.equal(ok.report,'success')
+  workflow.state = 'disabled_manually'
+  assert.equal((await status()).enabled,false)
+  now += 36*3600000
+  assert.equal((await status()).state,'stale')
+  run.status = 'in_progress'
+  assert.equal((await status()).state,'running')
+  history = []
+  assert.equal((await status()).state,'never')
+  history = [{...run,id:'951/../../something'},run]
+  assert.equal((await status(503)).error,'Backup status unavailable')
+  history = [{...run,id:10,head_branch:'Other'}]
+  await status(503)
+  unavailable = true
+  await status(503)
+  assert.deepEqual(fixtures.__writes || [],[])
+} finally {
+  globalThis.fetch = fetchBefore
+  Date.now = nowBefore
+}
+console.log('Backup status passed for access control, credential isolation, stale, skipped, failed, verified and unavailable results.')
