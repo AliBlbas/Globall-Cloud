@@ -23,10 +23,10 @@
   <link rel="preconnect" href="https://ahslifnthiwfkmaswjno.supabase.co">
   <link rel="dns-prefetch" href="//ahslifnthiwfkmaswjno.supabase.co">
   <link rel="preload" href="/vendor/fonts/vazirmatn-variable-33.0.3.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app/portal.css?v=20261217-finance-1">
+  <link rel="stylesheet" href="/app/portal.css?v=20261217-accounts-1">
   <link rel="stylesheet" href="/app/portal-polish-20261216.css?v=1">
   <script src="/vendor/supabase-2.120.0.js" defer></script>
-  <script src="/app/portal.js?v=20261217-finance-1" defer></script>
+  <script src="/app/portal.js?v=20261217-accounts-1" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -410,23 +410,44 @@
         </section>
 
         <!-- Finance -->
-        <section class="view" data-view="finance" hidden>
+        <section class="view" data-view="finance" lang="ckb" dir="rtl" hidden>
+          <div class="fin-bar">
+            <div id="finLanguages" class="fin-languages" role="group" aria-label="زمانی بەشی دارایی">
+              <button type="button" data-fin-lang="ckb" lang="ckb" dir="rtl" aria-pressed="true">کوردی</button>
+              <button type="button" data-fin-lang="ar" lang="ar" dir="rtl" aria-pressed="false">العربية</button>
+              <button type="button" data-fin-lang="en" lang="en" dir="ltr" aria-pressed="false">English</button>
+            </div>
+            <p class="fine" data-fin-text="scope"></p>
+          </div>
           <div class="kpis three">
-            <div class="kpi"><span class="kpi-label">کۆی پسوولەکان</span><strong id="finBilled" dir="ltr">—</strong></div>
-            <div class="kpi"><span class="kpi-label">دراو</span><strong id="finPaid" dir="ltr">—</strong></div>
-            <div class="kpi is-due"><span class="kpi-label">ماوە</span><strong id="finDue" dir="ltr">—</strong></div>
+            <div class="kpi"><span class="kpi-label" data-fin-text="billed">کۆی پسووڵەکان</span><strong id="finBilled" dir="ltr">—</strong></div>
+            <div class="kpi"><span class="kpi-label" data-fin-text="paidTotal">دراو</span><strong id="finPaid" dir="ltr">—</strong></div>
+            <div class="kpi is-due"><span class="kpi-label" data-fin-text="balance">ماوە</span><strong id="finDue" dir="ltr">—</strong></div>
           </div>
           <article class="card">
-            <header class="card-head"><h3>پسوولەکان</h3></header>
+            <header class="card-head"><h3 data-fin-text="invoices">پسووڵەکان</h3><span class="tag" id="finCount" role="status"></span></header>
+            <div id="finControls" hidden>
+              <label class="field"><span data-fin-text="search"></span><input id="finSearch" type="search" autocomplete="off"></label>
+              <label class="field"><span data-fin-text="filter"></span>
+                <select id="finFilter">
+                  <option value="all" data-fin-text="all"></option>
+                  <option value="due" data-fin-text="outstanding"></option>
+                  <option value="paid" data-fin-text="paid"></option>
+                  <option value="inactive" data-fin-text="inactive"></option>
+                </select>
+              </label>
+            </div>
             <div id="invoiceList" class="table-list"></div>
+            <p class="fine" id="finOnlineNote" data-fin-text="payRule" hidden></p>
           </article>
+          <article class="card cargo-account" id="finCargo" hidden></article>
           <div class="grid-2">
             <article class="card">
-              <header class="card-head"><h3>پارەدانەکان</h3></header>
+              <header class="card-head"><h3 data-fin-text="payments">پارەدانەکان</h3></header>
               <div id="paymentList" class="stack"></div>
             </article>
             <article class="card">
-              <header class="card-head"><h3>جووڵەی حیساب</h3></header>
+              <header class="card-head"><h3 data-fin-text="ledger">جووڵەی هەژمار</h3></header>
               <div id="ledgerList" class="stack"></div>
             </article>
           </div>
@@ -549,9 +570,17 @@
   </div>
 
   <!-- Invoice payment -->
+  <dialog id="finDetail" class="modal" aria-labelledby="finDetailTitle">
+    <form method="dialog" class="modal-head">
+      <h2 id="finDetailTitle" data-fin-text="details">وردەکاریی پسووڵە</h2>
+      <button class="icon-btn" value="close" aria-label="داخستن"><svg><use href="#i-close"/></svg></button>
+    </form>
+    <div id="finDetailBody" class="modal-body"></div>
+  </dialog>
+
   <dialog id="payDialog" class="modal" aria-labelledby="payTitle">
     <form method="dialog" class="modal-head">
-      <h2 id="payTitle">پارەدانی پسوولە</h2>
+      <h2 id="payTitle" data-fin-text="payTitle">پارەدانی پسوولە</h2>
       <button class="icon-btn" value="close" aria-label="داخستن"><svg><use href="#i-close"/></svg></button>
     </form>
     <div id="payBody" class="modal-body"></div>

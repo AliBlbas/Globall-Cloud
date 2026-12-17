@@ -953,3 +953,77 @@ main { padding: 24px 24px 52px; }
   .segmented button { font-size: 13px; padding-inline: 4px; }
   .auth-note { font-size: 12.5px; }
 }
+
+/* Finance has its own reading direction. Keep the portal shell in Sorani. */
+.fin-bar, .fin-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; }
+.fin-bar p { flex: 1 1 250px; text-align: end; }
+.fin-languages {
+  display: inline-grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
+  max-width: 100%; background: var(--surface-2); padding: 3px; border: 1px solid var(--line); border-radius: 14px;
+}
+.fin-languages button {
+  min-height: 44px; border-radius: 10px; padding: 6px 14px; border: 0;
+  color: var(--text-2); font-size: 14px; font-weight: 700; background: transparent;
+}
+.fin-languages button[aria-pressed=true] { background: var(--brand-strong); color: white; box-shadow: var(--shadow-sm); }
+[data-theme=dark] .fin-languages button[aria-pressed=true] { background: var(--brand); color: #061620; }
+#finControls { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(185px, 1fr); gap: 12px; margin-bottom: 16px; }
+#finControls :is(.field, input, select) { min-width: 0; min-height: 44px; }
+#finCount { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+#finCount:empty { display: none; }
+#finOnlineNote { margin-top: 14px; }
+.fin-link {
+  min-height: 44px; max-width: 100%; min-width: 0; padding: 3px 0; border: 0; font-weight: 750;
+  text-align: start; color: var(--brand-strong); overflow-wrap: anywhere; white-space: normal;
+  background: transparent; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px;
+}
+.fin-link:hover { color: var(--text); }
+[data-view=finance][dir=ltr] :is(.kpi strong, .table-row bdi, .invoice-ref strong) { text-align: left; }
+[data-view=finance] :is(.row-item, .row, .meta, .stack, .card), .fin-lines { min-width: 0; }
+[data-view=finance] :is(.meta, .row, .cargo-payments, .facts) > *,
+#finDetail :is(dd, .row-item, .row, .actions, .row > *), #payDialog :is(.row-item, .row, .actions, .field, dd) { min-width: 0; overflow-wrap: anywhere; }
+#finCargo summary { min-height: 44px; display: list-item; padding-block: 8px; }
+#finDetail { width: min(660px, calc(100% - 24px)); }
+:is(#finDetail, #payDialog) .modal-body { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+:is(#finDetail, #payDialog) .btn { white-space: normal; height: auto; min-height: 44px; }
+:is(#finDetail, #payDialog) .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#finDetail .fin-identity { border-block-end: 1px solid var(--line); padding-bottom: 12px; }
+.fin-identity strong { font-size: 18px; color: var(--brand-strong); }
+.fin-lines { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.fin-breakdown { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; }
+.fin-breakdown div { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
+.fin-breakdown dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fin-breakdown div:last-child { border-block-start: 1px solid var(--line); padding-top: 12px; font-size: 18px; font-weight: 800; }
+@media (max-width: 600px) {
+  .fin-bar { justify-content: center; }
+  .fin-bar p { text-align: center; }
+  .fin-languages { width: 100%; }
+  .fin-languages button { padding-inline: 4px; }
+  #finControls { grid-template-columns: minmax(0, 1fr); }
+  #finControls :is(input, select), #payAmount { font-size: 16px; }
+  #finDetail .actions .btn { flex: 1 1 100%; }
+}
+@media print {
+  body:has(#finDetail[open]) > :not(#finDetail), #finDetail .actions, #finDetail::backdrop { display: none !important; }
+  body:has(#finDetail[open]) { background: white !important; overflow: visible; }
+  #finDetail[open] {
+    position: static; inset: auto; margin: 0; width: 100%; height: auto; max-width: none; max-height: none;
+    overflow: visible; box-shadow: none; background: white; color: black; --text: black; --text-2: #222; --muted: #333;
+    --line: #ccc; --surface: white; --surface-2: white; --brand-strong: black;
+  }
+  #finDetail .row-item, #finDetail .fin-breakdown { break-inside: avoid; }
+}
+/* A large amount and its currency must still be legible in each KPI. */
+#appView [data-view=finance] .kpi { container-type: inline-size; }
+#appView [data-view=finance] .kpi strong { max-width: 100%; font-size: clamp(15px, 8.9cqi, 26px); }
+#appView [data-view=finance] .kpi strong span { display: inline-block; max-width: 100%; }
+#appView [data-view=finance] .fin-separator { padding-inline: .3em; }
+@container (max-width: 375px) {
+  #appView [data-view=finance] strong.fin-multi { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; font-size: clamp(15px, 9.6cqi, 20px); }
+  #appView [data-view=finance] strong.fin-multi .fin-separator { display: none; }
+}
+@media (max-width: 375px) {
+  #appView [data-view=finance] .kpis.three { grid-template-columns: minmax(0, 1fr); }
+  #appView [data-view=finance] .kpis.three .kpi { display: flex; min-height: 0; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 12px; flex-wrap: wrap; }
+  #appView [data-view=finance] .kpi strong.fin-multi { font-size: 16px; }
+}

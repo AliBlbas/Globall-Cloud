@@ -26,7 +26,16 @@ try {
   const [partial, issued] = payload.invoices;
   const paid = { ...issued, id: 'dinars', currency: 'IQD', total: 1300000, paid_total: 1300000, status: 'paid' };
   const large = { ...paid, invoice_number: 'INV-' + '0123456789'.repeat(5), id: 'big', status: 'issued', total: 125689000, paid_total: 0 };
-  payload.invoices = [partial, issued, large, paid];
+  const iqPartial = { ...partial, id: 'dinars-partial', currency: 'IQD', total: 1240, paid_total: 600 };
+  const iqIssued = { ...issued, id: 'dinars-issued', currency: 'IQD' };
+  const draft = { ...large, id: 'draft', status: 'draft' };
+  const voided = { ...large, id: 'void', status: 'void' };
+  const credit = { ...issued, id: 'credit', status: 'paid', total: 4, paid_total: 9 };
+  partial.receipt_no = 'RCP-844';
+  partial.line_items = [{ description: '<strong>Test & Co</strong>', quantity: 2, unit_price: 620, amount: 1240 }];
+  payload.invoices = [partial, issued, large, paid, draft, voided, credit];
+  payload.cargo_account = { billed_usd: 125, paid_usd: 140, due_usd: -15, unpriced_lines: 1,
+    payments: [{ amount: 140, currency: 'USD', received_on: '2026-12-05', method: 'cash' }] };
   payload.customer_transactions = [{ type: 'customer_payment', amount_usd: 12, reference: 'REF-' + '9'.repeat(70) }];
   await installMocks(page, { role: 'customer', overrides: { 'fn:customer-self': () => payload } });
   const calls = [];
@@ -57,8 +66,8 @@ try {
       held.signal();
       await held.until;
     }
-    const invoice = mismatch ? issued : payload.invoices.find(inv => inv.id === id);
-    const session = { id: 'local-session', provider: 'fib', amount: 100, currency: 'USD',
+    const invoice = mismatch ? iqIssued : payload.invoices.find(inv => inv.id === id);
+    const session = { id: 'local-session', invoice_id: iqPartial.id, provider: 'fib', amount: 100, currency: 'IQD',
       status: action === 'cancel' ? 'cancelled' : 'pending' };
     return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: body ? { session } : { invoice } });
   });
@@ -68,10 +77,12 @@ try {
   const close = () => page.locator('#payDialog [value=close]').click();
   await rows.first().waitFor();
   await page.evaluate(() => document.fonts.ready);
-  assert.equal(await rows.count(), 4);
-  assert.equal(await page.locator('#invoiceList [data-pay-invoice]').count(), 3);
+  assert.equal(await rows.count(), 7);
+  assert.deepEqual(await page.locator('#invoiceList [data-pay-invoice]').evaluateAll(nodes => nodes.map(n => n.dataset.payInvoice)), ['big']);
+  assert.equal(await page.locator('#finBilled').textContent(), '3,394 USD · 126,989,000 IQD');
+  assert.equal(await page.locator('#finPaid').textContent(), '609 USD · 1,300,000 IQD');
   assert.deepEqual(await rows.first().locator('bdi').allTextContents(), ['1,240 USD', '640 USD']);
-  assert.equal(await page.locator('#finDue').innerText(), '2,790 USD · 125,689,000 IQD');
+  assert.equal(await page.locator('#finDue').textContent(), '2,790 USD · 125,689,000 IQD');
   for (const theme of ['light', 'dark']) {
     if (await page.locator('html').getAttribute('data-theme') !== theme) await page.locator('[data-theme-toggle]').click();
     for (const width of [320, 375, 390, 430, 760, 761, 768, 1024, 1025, 1440]) {
@@ -88,27 +99,79 @@ try {
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  const switchFinance = lang => page.locator('[data-fin-lang=' + lang + ']').click();
+  const finance = page.locator('[data-view=finance]');
+  for (const [lang, title, partialLabel, direction] of [
+    ['en', 'Finance', 'Partially paid', 'ltr'], ['ar', 'المالية', 'مدفوعة جزئياً', 'rtl'], ['ckb', 'دارایی', 'بەشێکی دراوە', 'rtl'],
+  ]) {
+    await switchFinance(lang);
+    assert.equal(await finance.getAttribute('dir'), direction);
+    assert.equal(await finance.getAttribute('lang'), lang);
+    assert.equal(await page.locator('#viewTitle').textContent(), title);
+    assert.equal(await rows.first().locator('.pill').textContent(), partialLabel);
+    await page.locator('#finFilter').selectOption('inactive');
+    assert.equal(await rows.count(), 2);
+    assert.equal(await page.locator('#invoiceList [data-pay-invoice]').count(), 0);
+    await page.locator('#finFilter').selectOption('due');
+    assert.equal(await rows.count(), 3);
+    await page.locator('#finSearch').fill('rcp-844');
+    assert.equal(await rows.count(), 1);
+    await rows.first().locator('.fin-link').click();
+    assert.equal(await page.locator('#finDetail').getAttribute('dir'), direction);
+    assert.equal(await page.locator('#finDetail .fin-lines .row-item > strong').textContent(), '<strong>Test & Co</strong>');
+    assert.equal(await page.locator('#finDetail .fin-lines strong strong').count(), 0);
+    assert.equal(await page.locator('#finDetail .fin-breakdown dd').last().textContent(), '640 USD');
+    assert.equal(await page.locator('#finDetail [data-pay-invoice]').count(), 0);
+    await page.locator('#finDetail [value=close]').click();
+    await page.locator('#finSearch').fill('not-a-receipt');
+    await page.locator('[data-fin-clear]').click();
+    assert.equal(await rows.count(), 7);
+    assert.ok((await page.locator('#finCargo .is-clear').textContent()).includes('15'));
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await finance.evaluate(f => [...f.querySelectorAll('.kpi, .table-row, button, .row-item, .kpi strong span, .card')].every(n => n.clientWidth === 0 || n.scrollWidth <= n.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth), lang + ' ' + width);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#finFilter').selectOption('due');
+  await page.locator('#finSearch').fill('844');
+  await switchFinance('en');
+  assert.equal(await rows.count(), 1);
+  assert.equal(await page.locator('#finFilter').inputValue(), 'due');
+  assert.equal(await page.locator('#finSearch').inputValue(), '844');
+  // Only local-currency invoices can enter real QiCard/FIB checkout.
+  payload.invoices = [iqPartial, iqIssued];
+  await page.reload();
+  await page.locator('[data-pay-invoice="dinars-issued"]').waitFor();
+  assert.equal(await finance.getAttribute('lang'), 'en', 'customer choice persists on refresh');
+  await switchFinance('ar');
   // Invoice A must not replace B if it returns later.
-  const delayed = pause(partial.id);
-  await clickInvoice(partial.id);
+  const delayed = pause(iqPartial.id);
+  await clickInvoice(iqPartial.id);
   await delayed.started;
   await close();
-  await clickInvoice(issued.id);
+  await clickInvoice(iqIssued.id);
   await page.locator('#payForm').waitFor();
-  const older = waitFor(partial.id);
+  const older = waitFor(iqPartial.id);
   delayed.resume();
   await (await older).finished();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.deepEqual(await page.locator('#payBody dd').allTextContents(), [issued.invoice_number, '2,150 USD']);
+  assert.deepEqual(await page.locator('#payBody dd').allTextContents(), [iqIssued.invoice_number, '2,150 IQD']);
   await close();
   mismatch = true;
-  await clickInvoice(partial.id);
+  await clickInvoice(iqPartial.id);
   await page.locator('#payBody .banner.warn').waitFor();
   assert.equal(await page.locator('#payForm').count(), 0);
   await close();
   mismatch = false;
-  await clickInvoice(partial.id);
+  await clickInvoice(iqPartial.id);
   await page.locator('#payForm').waitFor();
+  assert.equal(await page.locator('#payDialog').getAttribute('lang'), 'ar');
+  assert.equal(await page.locator('#payTitle').textContent(), 'دفع الفاتورة');
+  await page.locator('#payAmount').fill('0.009');
+  await page.locator('#paySubmit').click();
+  await page.locator('#payMsg.is-error').waitFor();
+  assert.equal(calls.length, 0);
   await page.locator('#payAmount').fill('641');
   await page.locator('#paySubmit').click();
   await page.locator('#payMsg.is-error').waitFor();
@@ -120,7 +183,8 @@ try {
   await creating.started;
   assert.ok(await page.locator('#paySubmit').isDisabled());
   assert.ok(await page.locator('[data-provider=qicard]').isDisabled());
-  assert.equal(calls[0].data.invoice_id, partial.id);
+  assert.ok(await page.locator('#payAmount').isDisabled());
+  assert.equal(calls[0].data.invoice_id, iqPartial.id);
   assert.equal(calls[0].data.provider, 'fib');
   assert.ok(calls[0].key && calls[0].data.idempotency_key === calls[0].key);
   creating.resume();
@@ -137,6 +201,7 @@ try {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.ok(await page.locator('[data-pay-refresh]').isDisabled());
   assert.deepEqual(calls.map(c => c.action), ['create', 'status', 'cancel']);
+  assert.equal(await page.locator('#payBody .pill').textContent(), 'أُلغيت');
   await close();
   for (const [invoices, due] of [[[paid], '0 IQD'], [[{ ...paid, currency: 'USD' }, paid], '0 USD · 0 IQD'], [[], '—']]) {
     payload.invoices = invoices;
@@ -147,7 +212,7 @@ try {
     assert.equal(await page.locator('#invoiceList [data-pay-invoice]').count(), 0);
   }
   assert.deepEqual(errors, []);
-  console.log('Customer finance passed at ten widths in both themes, including IQD, USD, empty, paid and out-of-order checkout fixtures.');
+  console.log('Customer finance passed for all three languages, both themes, invoice filters, credit, voids, currency rules, print details and checkout races.');
 } finally {
   await browser.close();
 }
