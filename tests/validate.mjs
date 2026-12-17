@@ -355,12 +355,19 @@ const surfaceChecks = [
     && !index.includes('src="/gc-media-20261214.js?v=') && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1")],
   ['general cargo labelled "(No Battery/Screen)" needs no MSDS, while real battery and liquid cargo still does (portal and server)', (() => {
     const self = read('supabase/functions/customer-self/index.ts')
-    const strip = ".replace(/\\(\\s*no\\s[^)]*\\)/gi, ' ')"
-    const clean = (value) => value.replace(/\(\s*no\s[^)]*\)/gi, ' ')
+    const portalHelper = portal.match(/  const withoutNegatedCargo = [\s\S]*?;\n/)
+    const serverHelper = self.match(/const cargoScanText = cargoComplianceText\s*\n\s*\.replace[^\n]+\n\s*\.replace[^\n]+/)
+    if (!portalHelper || !serverHelper) return false
+    const cleanPortal = new Function(portalHelper[0] + 'return withoutNegatedCargo;')()
+    const cleanServer = new Function('cargoComplianceText', serverHelper[0] + '\nreturn cargoScanText;')
     const battery = /(battery|batteries|lithium|power\s?bank|باتری|پاتری)/i
-    return portal.includes("join(' ')" + strip) && self.includes("join(' ')" + strip)
-      && !battery.test(clean('General Cargo (No Battery/Screen) shoes and clothes')) && battery.test(clean('Battery'))
-      && battery.test(clean('General Cargo (No Battery/Screen) 2 power bank')) && battery.test(clean('Notebook (lithium cells)'))
+    const liquid = /(liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتر|پەرفیوم)/i
+    const broadStrip = ".replace(/\\(\\s*no\\s[^)]*\\)/gi, ' ')"
+    return !portal.includes("join(' ')" + broadStrip) && !self.includes("join(' ')" + broadStrip)
+      && [cleanPortal, cleanServer].every(clean => !battery.test(clean('General Cargo (No Battery/Screen) shoes and clothes'))
+        && battery.test(clean('Battery')) && battery.test(clean('General Cargo (No Battery/Screen) 2 power bank'))
+        && battery.test(clean('Notebook (lithium cells)')) && battery.test(clean('(no liquid, power bank)'))
+        && liquid.test(clean('(no battery, perfume)')) && !liquid.test(clean('non-liquid powder')))
   })()],
   ['Excel library loads on demand and phone photos are shrunk on the device before every upload', (() => {
     const media = read('gc-media-20261214.js'), loads = read('gc-staff-cargo-loads-20261211.js'), sections = read('gc-cargo-sections-20261213.js')
