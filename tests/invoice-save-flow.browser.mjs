@@ -30,7 +30,7 @@ const savedRow = {
 }
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] })
-const scenario = async (label, { rpcFails = false, paymentFails = false, history = [], role = 'accountant', superReply = null } = {}) => {
+const scenario = async (label, { rpcFails = false, paymentFails = false, history = [], role = 'accountant', superReply = null, saved = savedRow } = {}) => {
   const page = await browser.newPage()
   const posts = []
   const bodies = []
@@ -48,7 +48,7 @@ const scenario = async (label, { rpcFails = false, paymentFails = false, history
       const body = JSON.parse(request.postData() || '{}')
       posts.push(body.action)
       bodies.push(body)
-      if (body.action === 'upsert_invoice') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ item: savedRow }) })
+      if (body.action === 'upsert_invoice') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ item: saved }) })
       if (body.action === 'record_payment' && paymentFails) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'Payment exceeds the invoice balance' }) })
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ item: {} }) })
     }
@@ -59,7 +59,7 @@ const scenario = async (label, { rpcFails = false, paymentFails = false, history
     return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' })
   })
   await page.route((url) => !url.href.startsWith(API) && !url.href.startsWith(SUPER_API) && url.protocol.startsWith('http'), (route) => route.fulfill({ status: 200, body: '' }))
-  await page.setContent('<!doctype html><html><body><div id="view"><div class="section-head"><div class="actions"></div></div><h2>FINANCE CONTROL</h2></div></body></html>')
+  await page.setContent('<!doctype html><html><body><div id="view"><div class="section-head"><div class="actions"></div></div><h2>FINANCE CONTROL</h2><input id="financeSearch"></div></body></html>')
   await page.evaluate(({ failRpc, staffRole }) => {
     window.gcStaffIdentity = { role: staffRole }
     window.__rpc = []
@@ -161,6 +161,29 @@ const saveEdit = async (page) => {
   await page.waitForFunction(() => /پاشەکەوت کرا|نەکران|نابێت|پێویستە/.test(document.getElementById('gcInvoiceMsg')?.textContent || ''), null, { timeout: 10000 })
   return popup
 }
+for (const currency of ['USD', 'IQD', 'AED', 'CNY', 'EUR']) {
+  const isUsd = currency === 'USD'
+  const row = { ...savedRow, currency, total: 17.01, discount: 0.84, tax: 1.25, payment_method: 'cash',
+    due_at: '2027-02-24T09:31:12Z', iqd_exchange_rate: isUsd ? 1680 : null, total_iqd: isUsd ? 28577 : null }
+  const { page, posts, bodies } = await scenario('preserve ' + currency, { history: [row], saved: row })
+  const form = await openEditor(page)
+  ok(currency + ' total includes stored tax and discount', await form.locator('#gcInvoiceTotal').textContent() === '17.01')
+  ok(currency + ' presents only applicable exchange fields and themes',
+    (await form.locator('[name=iqd_exchange_rate]').count() === (isUsd ? 1 : 0)) &&
+    (await form.locator('[name=theme] [value=classic]').count() === (isUsd ? 1 : 0)))
+  await form.locator('[name=receipt_no]').fill('edited')
+  const popup = await saveEdit(page)
+  const payload = bodies[0].data
+  ok(currency + ' edit keeps currency, tax, discount, payment method and due timestamp without payment attempts',
+    payload.currency === currency && payload.tax === row.tax && payload.discount === row.discount &&
+    payload.payment_method === row.payment_method && payload.due_at === row.due_at && posts.join(',') === 'upsert_invoice')
+  await popup.waitForSelector(isUsd ? '.gc-classic' : '.invoice')
+  const print = await popup.locator('body').innerText()
+  ok(currency + ' prints in its own currency', isUsd ? print.includes('$17.01') :
+    print.includes('TOTAL ' + currency) && print.includes('17.01 ' + currency) && !print.includes('TOTAL USD') && !print.includes('1 USD ='))
+  await popup.close()
+  await page.close()
+}
 {
   const { page, posts, bodies } = await scenario('edit as accountant', { history: [storedPaid] })
   const form = await openEditor(page)
@@ -230,8 +253,13 @@ const saveEdit = async (page) => {
 }
 {
   const { page } = await scenario('staff role', { history: [storedPaid], role: 'staff' })
-  await page.waitForSelector('[data-gc-invoice-view]')
   ok('a non-finance role sees no edit or repair buttons', await page.locator('[data-gc-invoice-edit]').count() === 0 && await page.locator('[data-gc-invoice-fix]').count() === 0)
+  ok('a non-finance role has no invoice panel or create button', await page.locator('#gcInvoiceHistoryPanel,#gcInvoiceTemplateBtn').count() === 0)
+  await page.close()
+}
+{
+  const { page } = await scenario('accountant can view saved invoices', { history: [storedPaid], role: 'accountant' })
+  await page.waitForSelector('[data-gc-invoice-view]')
   await page.click('[data-gc-invoice-view]')
   ok('the view modal now shows the invoice number as its title', (await page.locator('.gc-invoice-modal-head h2').textContent()).includes(savedRow.invoice_number) && await page.locator('.gc-invoice-modal-foot #gcInvoiceHistoryReprint').count() === 1)
   await page.close()

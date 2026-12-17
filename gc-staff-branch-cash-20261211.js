@@ -5,7 +5,7 @@
   const SUPABASE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
   const FINANCE_URL = SUPABASE_URL + '/functions/v1/finance-control';
   const MODULE_ID = 'gc-branch-cash-module';
-  let mounting = false;
+  const hasLedger = data => Array.isArray(data?.cash_balances) && Array.isArray(data?.cash_entries);
 
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -75,17 +75,22 @@
     const sessionResult = await client.auth.getSession();
     const session = sessionResult && sessionResult.data && sessionResult.data.session;
     if (!session || !session.access_token) return null;
-    const response = await fetch(FINANCE_URL, {
-      method: 'GET',
-      cache: 'no-store',
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: 'Bearer ' + session.access_token
-      }
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error || ('Finance API ' + response.status));
-    return payload;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(FINANCE_URL, {
+        signal: controller.signal,
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: 'Bearer ' + session.access_token
+        }
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || ('Finance API ' + response.status));
+      return payload;
+    } finally { clearTimeout(timeout); }
   }
 
   function makeMarkup(data) {
@@ -141,13 +146,13 @@
       return '<tr><td>' + esc(dateLabel(row.entry_date || row.created_at)) + '</td><td>' + esc(from) + ' → ' + esc(to) + '</td><td>' + esc(row.party || '—') + '</td><td>' + esc(amounts.join(' · ') || '—') + '</td><td>' + esc(row.status || '—') + '</td></tr>';
     }).join('') || '<tr><td colspan="5">هێشتا گواستنەوەیەک نییە.</td></tr>';
 
-    return '<div class="gc-cash-head"><div><div class="gc-cash-eyebrow">قاسەی لق · IQD / USD / AED</div><h3>قاسەی هەولێر و دوبەی</h3><div class="gc-cash-muted">باڵانسەکان بە پێی لق و دراو جیاکراونەتەوە؛ هیچ دراوێک بە نرخێکی نەسەلمێنراو ناگۆڕدرێت.</div></div><button class="gc-cash-add" type="button" id="gcCashToggle">+ تۆمارکردنی مامەڵەی قاسە</button></div>' +
+    return '<div class="gc-cash-head"><div><div class="gc-cash-eyebrow">قاسەی لق · IQD / USD / AED</div><h3>قاسەی هەولێر و دوبەی</h3><div class="gc-cash-muted">باڵانسەکان بە پێی لق و دراو جیاکراونەتەوە؛ هیچ دراوێک بە نرخێکی نەسەلمێنراو ناگۆڕدرێت.</div></div><button class="gc-cash-add" type="button" id="gcCashToggle" aria-expanded="false" aria-controls="gcCashForm">+ تۆمارکردنی مامەڵەی قاسە</button></div>' +
       '<div class="gc-cash-grid">' + cards + '</div>' +
       (legacyCount ? '<div class="gc-cash-warning">ئاگاداری: ' + count(legacyCount) + ' تۆماری کۆنی قاسە هەن کە لق و شوێنیان دیاری نەکراوە. ئەمانە لە باڵانسی هەولێر یان دوبەی هەژمار نەکراون تا پشکنین و دڵنیاییان لێبکرێتەوە.</div>' : '') +
       '<div class="gc-cash-subgrid"><div class="gc-cash-mini"><span class="gc-cash-muted">قەرزی کراوەی هەولێر · ' + count(hawlerLoans.count) + ' تۆمار</span><b style="font-size:12px;line-height:1.8">' + esc(hawlerLoans.totals) + '</b></div><div class="gc-cash-mini"><span class="gc-cash-muted">قەرزی کراوەی دوبەی · ' + count(dubaiLoans.count) + ' تۆمار</span><b style="font-size:12px;line-height:1.8">' + esc(dubaiLoans.totals) + '</b></div><div class="gc-cash-mini"><span class="gc-cash-muted">تۆماری گواستنەوە</span><b>' + count(transfers.length) + '</b></div></div>' +
-      '<details style="margin-top:12px"><summary style="cursor:pointer;color:#8fe2e9;font-weight:800;padding:8px 2px">وردەکاری قەرزەکان · ' + count(loans.length) + '</summary><div class="gc-cash-table-wrap"><table><thead><tr><th>بەروار</th><th>لق</th><th>لایەن</th><th>بڕ</th><th>دۆخ</th><th>Reference</th></tr></thead><tbody>' + loanRows + '</tbody></table></div></details>' +
-      '<div class="gc-cash-muted">دوایین مامەڵەکانی قاسە</div><div class="gc-cash-table-wrap"><table><thead><tr><th>بەروار</th><th>لق</th><th>دراو</th><th>جۆر</th><th>بڕ</th><th>تێبینی</th></tr></thead><tbody>' + entryRows + '</tbody></table></div>' +
-      '<details style="margin-top:12px"><summary style="cursor:pointer;color:#8fe2e9;font-weight:800;padding:8px 2px">گواستنەوە نێوان لقەکان · ' + count(transfers.length) + '</summary><div class="gc-cash-table-wrap"><table><thead><tr><th>بەروار</th><th>ڕێڕەوی پارە</th><th>لایەن</th><th>بڕ</th><th>دۆخ</th></tr></thead><tbody>' + transferRows + '</tbody></table></div></details>' +
+      '<details style="margin-top:12px"><summary style="cursor:pointer;color:#8fe2e9;font-weight:800;padding:8px 2px">وردەکاری قەرزەکان · ' + count(loans.length) + '</summary><div class="gc-cash-table-wrap" tabindex="0" role="region" aria-label="وردەکاریی قەرزەکان"><table><thead><tr><th>بەروار</th><th>لق</th><th>لایەن</th><th>بڕ</th><th>دۆخ</th><th>Reference</th></tr></thead><tbody>' + loanRows + '</tbody></table></div></details>' +
+      '<div class="gc-cash-muted">دوایین مامەڵەکانی قاسە</div><div class="gc-cash-table-wrap" tabindex="0" role="region" aria-label="دوایین مامەڵەکانی قاسە"><table><thead><tr><th>بەروار</th><th>لق</th><th>دراو</th><th>جۆر</th><th>بڕ</th><th>تێبینی</th></tr></thead><tbody>' + entryRows + '</tbody></table></div>' +
+      '<details style="margin-top:12px"><summary style="cursor:pointer;color:#8fe2e9;font-weight:800;padding:8px 2px">گواستنەوە نێوان لقەکان · ' + count(transfers.length) + '</summary><div class="gc-cash-table-wrap" tabindex="0" role="region" aria-label="گواستنەوە نێوان لقەکان"><table><thead><tr><th>بەروار</th><th>ڕێڕەوی پارە</th><th>لایەن</th><th>بڕ</th><th>دۆخ</th></tr></thead><tbody>' + transferRows + '</tbody></table></div></details>' +
       '<form id="gcCashForm" class="gc-cash-form" hidden>' +
         '<div class="gc-cash-head"><div><h3>تۆمارکردنی مامەڵەی نوێ</h3><div class="gc-cash-muted">تۆمارەکان زیاد دەکرێن؛ مێژووی مامەڵەی کۆن دەستکاری یان ناسڕدرێتەوە.</div></div></div>' +
         '<div class="gc-cash-form-grid">' +
@@ -177,12 +182,15 @@
     const save = section.querySelector('#gcCashSave');
     toggle.addEventListener('click', () => {
       form.hidden = !form.hidden;
+      toggle.setAttribute('aria-expanded', String(!form.hidden));
       toggle.textContent = form.hidden ? '+ تۆمارکردنی مامەڵەی قاسە' : 'داخستنی فۆڕم';
     });
     section.querySelector('#gcCashCancel').addEventListener('click', () => {
       form.reset();
       form.querySelector('[name="entry_date"]').value = localDate();
       form.hidden = true;
+      toggle.setAttribute('aria-expanded','false');
+      toggle.focus();
       toggle.textContent = '+ تۆمارکردنی مامەڵەی قاسە';
       status.textContent = '';
       updateCurrency();
@@ -205,6 +213,7 @@
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (save.disabled) return;
       const client = window.gcSupabase;
       if (!client) {
         status.textContent = 'پەیوەندی Supabase بەردەست نییە.';
@@ -262,7 +271,8 @@
         try {
           const refreshed = await getFinanceData();
           if (!refreshed) throw new Error('Session ـی ستاف پاش تۆمارکردن نەخوێندرایەوە.');
-          if (document.getElementById('view') !== view) return;
+          if (!section.isConnected || !view.contains(section)) return;
+          if (!hasLedger(refreshed)) throw new Error('زانیاریی قاسەکان بە تەواوی نەگەیشت.');
           section.innerHTML = makeMarkup(refreshed);
           bindModule(section, view, refreshed);
         } catch (refreshError) {
@@ -278,47 +288,38 @@
     });
   }
 
-  async function mountIfFinance() {
+  // The main Finance response already contains the ledger snapshot. Only a
+  // fallback response or a newly saved entry needs a separate ledger request.
+  async function mountIfFinance(snapshot) {
     const view = document.getElementById('view');
-    if (!view || !view.querySelector('#financeSearch') || view.querySelector('#' + MODULE_ID) || mounting) return;
-    mounting = true;
+    const search = view?.querySelector('#financeSearch');
+    if (!search || view.querySelector('#' + MODULE_ID)) return;
+    addStyle();
+    const section = document.createElement('section');
+    section.id = MODULE_ID;
+    section.className = 'gc-branch-cash';
+    section.innerHTML = '<div role="status">زانیاریی قاسەکان بار دەکرێن…</div>';
+    const anchor = view.querySelector('.finance-debt-card') || view.querySelector('.grid-kpi');
+    if (anchor) anchor.before(section);
+    else view.prepend(section);
+    const current = () => section.isConnected && search.isConnected && view.contains(search);
     try {
-      const data = await getFinanceData();
-      if (!data || document.getElementById('view') !== view) return;
-      addStyle();
-      const section = document.createElement('section');
-      section.id = MODULE_ID;
-      section.className = 'gc-branch-cash';
+      const data = hasLedger(snapshot) ? snapshot : await getFinanceData();
+      if (!current()) return;
+      if (!hasLedger(data)) throw new Error('زانیاریی قاسەکان بە تەواوی نەگەیشت.');
       section.innerHTML = makeMarkup(data);
-      const anchor = view.querySelector('.finance-debt-card') || view.querySelector('.grid-kpi');
-      if (anchor) anchor.before(section);
-      else view.prepend(section);
       bindModule(section, view, data);
     } catch (error) {
-      if (document.getElementById('view') !== view || view.querySelector('#' + MODULE_ID)) return;
-      const section = document.createElement('section');
-      section.id = MODULE_ID;
-      section.className = 'gc-branch-cash';
-      section.innerHTML = '<div class="gc-cash-warning">بەشی قاسەکان نەیتوانی باربێت: ' + esc(error && error.message ? error.message : String(error)) + '</div>';
-      const anchor = view.querySelector('.finance-debt-card') || view.querySelector('.grid-kpi');
-      if (anchor) anchor.before(section);
-      else view.prepend(section);
-    } finally {
-      mounting = false;
+      if (!current()) return;
+      section.innerHTML = '<div class="gc-cash-warning" role="alert">بەشی قاسەکان بار نەبوو. ' +
+        esc(error.message || '') + ' <button type="button" class="btn" data-cash-retry>دووبارە هەوڵ بدەرەوە</button></div>';
+      section.querySelector('[data-cash-retry]').onclick = () => {
+        if (!current()) return;
+        section.remove();
+        void mountIfFinance();
+      };
     }
   }
-
-  function schedule() {
-    if (mounting) return;
-    if (window.requestAnimationFrame) window.requestAnimationFrame(() => { void mountIfFinance(); });
-    else void mountIfFinance();
-  }
-
-  const observer = new MutationObserver(schedule);
-  const start = () => {
-    if (document.body) observer.observe(document.body, { childList: true, subtree: true });
-    schedule();
-  };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
-  else start();
+  window.gcStaffBranchCashMount = mountIfFinance;
+  void mountIfFinance();
 })();

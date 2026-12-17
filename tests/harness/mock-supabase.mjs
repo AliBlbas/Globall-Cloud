@@ -194,6 +194,9 @@ export async function installMocks(page, { role = 'anon', overrides = {} } = {})
       return json(route, request.method() === 'POST' ? customerSelfPost(request.postDataJSON() || {}) : customerPayload());
     }
     if (key === 'fn:customer-gc-login') return json(route, { session: sessionFor('customer') });
+    if (key === 'fn:finance-control/' || key === 'fn:finance-control') return role === 'staff'
+      ? json(route, { kind: 'finance', transactions: [], summary: {}, company_costs: [], customers: [], cash_entries: [], cash_balances: [] })
+      : json(route, { error: 'Forbidden' }, 403);
     if (key === 'fn:cargo-loads') return role === 'staff' ? json(route, cargoLoadsMock(url, request)) : json(route, { error: 'Unauthorized' }, 401);
     // Excel review lists import batches as { batches: [...] }, like excel-import-control.
     if (key === 'fn:excel-import-control') return role === 'staff' ? json(route, request.method() === 'GET' ? { batches: [] } : { ok: true }) : json(route, { error: 'Forbidden' }, 403);

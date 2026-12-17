@@ -195,7 +195,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     return kind === 'shipments' ? { items: [{status: 'in_transit'}] } : { items: [] }
   }
   const context = {
-    state: { staff: { id: 'fixture', role: 'operations' }, data: {} },
+    activeTabLoadId: 1, state: { tab: 'overview', staff: { id: 'fixture', role: 'operations' }, data: {} },
     canViewFinance: () => finance, ops: api, account: api,
     document: {
       getElementById: () => view, querySelectorAll: () => [],
