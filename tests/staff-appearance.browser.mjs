@@ -92,6 +92,21 @@ try {
   await page.locator('#gcDubaiAlertCount').filter({ hasText: '1 / 1' }).waitFor();
   assert.equal(await filter.inputValue(), 'all');
   assert.equal(await cards.count(), 1);
+  // Never hide a later receipt for the same GC, including a reused label.
+  const dismissed = [items[0], items[1]].map(item => ({
+    ...item, label_metadata: { staff_alert_dismissal: { receipt_id: item.id, dismissed_at: '2026-12-17T19:00:00Z' } }
+  }));
+  receipts = dismissed;
+  await page.locator('#gcDubaiAlertRefresh').click();
+  await page.locator('#gcDubaiAlertCount').filter({ hasText: '0 / 0' }).waitFor();
+  assert.equal(await cards.count(), 0);
+  assert.match(await page.locator('.gc-live-wh-empty h3').innerText(), /ئاگادارییەکی/);
+  receipts = [...dismissed, { ...dismissed[0], id: 'subsequent-receipt' }];
+  await page.locator('#gcDubaiAlertRefresh').click();
+  await page.locator('[data-dubai-alert-receipt="subsequent-receipt"]').waitFor();
+  assert.equal(await cards.count(), 1);
+  assert.match(await cards.first().innerText(), /GC-1234/);
+  assert.match(await page.locator('#gcDubaiAlertCount').innerText(), /1 \/ 1/);
   receipts = [];
   await page.locator('#gcDubaiAlertRefresh').click();
   await page.locator('.gc-live-wh-empty [data-dubai-alert-open-warehouse]').waitFor();

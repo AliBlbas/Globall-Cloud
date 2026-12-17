@@ -1616,8 +1616,14 @@
     const receipts = response.items;
     state.data.receipts = receipts;
 
+    // A dismissal is scoped to one receipt. Keep the warehouse record and
+    // subsequent alerts for the same customer, even if label data is reused.
     const alerts = receipts
       .filter((item) => isDubaiLocation(item.location || item.source_warehouse || item.warehouse))
+      .filter((item) => {
+        const dismissal = item.label_metadata?.staff_alert_dismissal;
+        return !item.id || dismissal?.receipt_id !== item.id || !dismissal.dismissed_at;
+      })
       .sort((a, b) => new Date(b.received_at || b.scanned_at || b.created_at || 0).getTime()
         - new Date(a.received_at || a.scanned_at || a.created_at || 0).getTime());
 
@@ -1674,7 +1680,7 @@
           '</div>' +
         '</header>' +
         '<div class="gc-live-wh-metrics">' +
-          metric('هەموو تۆمارەکان', alerts.length, 'کۆگای دوبەی', '') +
+          metric('هەموو ئاگادارییەکان', alerts.length, 'کۆگای دوبەی', '') +
           metric('تۆمارکراو', registeredCount, 'لە هەژماری کڕیار', 'teal') +
           metric('بێ پەیوەندی', unlinkedCount, 'هەژمار نەبەستراوەتەوە', unlinkedCount ? 'red' : '') +
           metric('پشکنینی تر', attentionCount, 'دۆخی ئاگادارکردنەوە', attentionCount ? 'amber' : 'green') +
@@ -1716,11 +1722,11 @@
             || (filter === 'action' && status.key !== 'registered'));
       });
 
-      resultCount.textContent = number(rows.length) + ' / ' + number(alerts.length) + ' تۆماری دوبەی';
+      resultCount.textContent = number(rows.length) + ' / ' + number(alerts.length) + ' ئاگاداریی دوبەی';
       if (!rows.length) {
         const message = alerts.length
           ? 'هیچ تۆمارێک لەگەڵ ئەم گەڕان و فلتەرەدا نەدۆزرایەوە.'
-          : 'هێشتا هیچ تۆمارێکی کۆگای دوبەی بەردەست نییە.';
+          : 'ئێستا هیچ ئاگادارییەکی کۆگای دوبەی نییە.';
         list.innerHTML =
           '<div class="gc-live-wh-empty"><span>ناوەندی ئاگاداریی دوبەی</span>' +
             '<h3>' + esc(message) + '</h3>' +
