@@ -1608,7 +1608,52 @@
     const liquid = /liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتر|پەرفیوم/i.test(text);
     return { product, medical, battery, liquid, needsMsds: battery || liquid };
   };
+
+  // The request form only offers routes the server can price. This mirrors public.calculate_logistics_price:
+  // China ships by air or sea, the USA by air, Dubai by air (phones, laptops and electronics) or by land
+  // (clothes, cosmetics, perfume). Any other combination is refused by the server.
+  const REQUEST_MODES = { china: ['air', 'sea'], usa: ['air'], dubai: ['air', 'land'] };
+  const DUBAI_PRODUCTS = {
+    air: ['Accessories', 'Camera', 'Tablet', 'Used iPhone', 'Android Phone', 'iPhone 17 / Samsung S25/S26', 'PlayStation', 'Laptop'],
+    land: ['Shoes & Clothes', 'Cosmetics & Electronics', 'iHerb & Perfume'],
+  };
+  const PROHIBITED_PRODUCT = 'Medical Equipment (Prohibited)';
+  let requestChoices = null;
+  const requestProducts = (country, mode) => {
+    const all = requestChoices.product.map(([value]) => value);
+    if (country !== 'dubai') return all;
+    const priced = DUBAI_PRODUCTS[mode] || [];
+    // The prohibited option stays visible so the form can explain why medical goods are refused.
+    return all.filter((value) => priced.includes(value) || value === PROHIBITED_PRODUCT);
+  };
+  const fillChoices = (select, choices, allowed) => {
+    const current = select.value;
+    const shown = choices.filter(([value]) => allowed.includes(value));
+    select.innerHTML = shown.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join('');
+    select.value = shown.some(([value]) => value === current) ? current : (shown[0]?.[0] ?? '');
+  };
+  const syncRequestRoute = () => {
+    // Remember the full option lists from the page once; each change rebuilds the lists from them,
+    // because hiding <option> elements does not work in iOS Safari.
+    if (!requestChoices) {
+      const read = (id) => [...byId(id).options].map((option) => [option.value, option.textContent]);
+      requestChoices = { mode: read('reqMode'), product: read('reqProduct') };
+    }
+    const country = byId('reqCountry').value;
+    fillChoices(byId('reqMode'), requestChoices.mode, REQUEST_MODES[country] || requestChoices.mode.map(([value]) => value));
+    fillChoices(byId('reqProduct'), requestChoices.product, requestProducts(country, byId('reqMode').value));
+  };
+  const resetRequestForm = () => {
+    // Put the full lists back first so reset() returns every select to its first option (China, air, general cargo).
+    if (requestChoices) {
+      fillChoices(byId('reqMode'), requestChoices.mode, requestChoices.mode.map(([value]) => value));
+      fillChoices(byId('reqProduct'), requestChoices.product, requestChoices.product.map(([value]) => value));
+    }
+    byId('requestForm').reset();
+    syncRequestForm();
+  };
   const syncRequestForm = () => {
+    syncRequestRoute();
     const sea = byId('reqMode').value === 'sea';
     byId('reqWeightLabel').textContent = sea ? 'کێش (kg) — ئارەزوومەندانە' : 'کێش (kg)';
     byId('reqVolumeLabel').textContent = sea ? 'قەبارە (CBM)' : 'قەبارە (CBM) — ئارەزوومەندانە';
@@ -1741,8 +1786,7 @@
         msds_provided: Boolean(msdsPath),
       }).catch((error) => { responseStatus = error.status || null; throw error; });
       setMsg(msg, `داواکارییەکەت نێردرا (ژمارە ${String(result.request?.id || '').slice(0, 8).toUpperCase()}). ستاف بەم زووانە وەڵامت دەداتەوە.`, 'success');
-      byId('requestForm').reset();
-      syncRequestForm();
+      resetRequestForm();
       load().catch(() => {});
     } catch (error) {
       // Remove private uploads when the request was never accepted by the server.
@@ -2122,7 +2166,7 @@
     byId('prealertList').addEventListener('input', (e) => { if (e.target.id === 'preSearch') filterPrealerts(e.target.value); });
     byId('profileForm').addEventListener('input', (e) => { e.currentTarget.dataset.dirty = '1'; });
     byId('prefsForm').addEventListener('change', (e) => { e.currentTarget.dataset.dirty = '1'; });
-    ['reqMode', 'reqProduct'].forEach((id) => byId(id).addEventListener('change', syncRequestForm));
+    ['reqCountry', 'reqMode', 'reqProduct'].forEach((id) => byId(id).addEventListener('change', syncRequestForm));
     ['reqDescription', 'reqNotes'].forEach((id) => byId(id).addEventListener('input', syncRequestForm));
     byId('rateRoute').addEventListener('change', fillRateKinds);
     byId('rateKind').addEventListener('change', computeRate);
