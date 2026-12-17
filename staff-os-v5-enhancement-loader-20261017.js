@@ -19,6 +19,8 @@
   ];
 
   const enhancementScripts = [
+    // Customer account tools are never needed before verified Staff authentication.
+    '/gc-staff-customer-onboarding-20261213.js?v=20261214-clarity-1',
     // Navigation structure must exist before the mobile dock snapshots the nav.
     '/gc-staff-navigation-groups-20261019.js?v=5',
     '/gc-staff-mobile-dock-20261016.js?v=20261216-chain-1',
