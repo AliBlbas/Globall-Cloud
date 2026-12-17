@@ -175,7 +175,9 @@ export async function installMocks(page, { role = 'anon', overrides = {} } = {})
   const seen = [];
   const thirdParty = [];
   await page.route(/https:\/\/(cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.sheetjs\.com)\/.*/, (route) => { thirdParty.push(route.request().url()); return route.fulfill({ status: 404, body: '' }); });
-  await page.route(/https:\/\/(static\.cloudflareinsights\.com|www\.openstreetmap\.org|[a-z]\.tile\.openstreetmap\.org).*/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>map</title><body style="margin:0;background:#dfe9ef"></body>' }));
+  // Pages adds a JavaScript beacon in production. Treat it separately from map frames.
+  await page.route('https://static.cloudflareinsights.com/**', route => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
+  await page.route(/https:\/\/(www\.openstreetmap\.org|[a-z]\.tile\.openstreetmap\.org).*/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>map</title><body style="margin:0;background:#dfe9ef"></body>' }));
   await page.route(`${PROJECT_URL}/**`, (route) => {
     const request = route.request();
     const url = new URL(request.url());

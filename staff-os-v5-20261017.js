@@ -1431,7 +1431,10 @@
     const renderId = activeTabLoadId;
     const response = await request(FN.warehouse, '/');
     if (renderId !== activeTabLoadId || state.tab !== 'alerts') return;
-    const receipts = Array.isArray(response.items) ? response.items : [];
+    if (!Array.isArray(response?.items)) {
+      throw new Error('لیستی وەرگیراوەکانی کۆگا بە تەواوی نەگەیشت. دووبارە هەوڵ بدەرەوە.');
+    }
+    const receipts = response.items;
     state.data.receipts = receipts;
 
     const alerts = receipts
@@ -1482,10 +1485,9 @@
       '<section class="gc-live-wh-workspace gc-staff-dubai-alert-center">' +
         '<header class="gc-live-wh-hero">' +
           '<div class="gc-live-wh-hero-main">' +
-            '<span class="gc-live-wh-eyebrow">ناوەندی ئاگاداری · دوبەی ← هەولێر</span>' +
-            '<h1>ئاگادارییە پێویستەکانی کڕیار · کۆگای دوبەی</h1>' +
-            '<p>تەنها کاڵا وەرگیراوەکانی دوبەی لێرە دەردەکەون. کۆدی GC، وێنە، شوێن، بەرواری وەرگرتن و دۆخی ئاگادارکردنەوەی هەژماری کڕیار لە یەک شوێن پشکنین بکە.</p>' +
-            '<div class="gc-live-wh-flow"><span>1 · GC Code</span><i>→</i><span>2 · وێنە و شوێن</span><i>→</i><span>3 · Portal + پەیوەندی کڕیار</span></div>' +
+            '<span class="gc-live-wh-eyebrow">کۆگای دوبەی</span>' +
+            '<h1>ئاگادارییەکانی کڕیاران</h1>' +
+            '<p>کاڵا وەرگیراوەکان و دۆخی ئاگادارکردنەوەی هەر کڕیارێک بپشکنە.</p>' +
           '</div>' +
           '<div class="gc-live-wh-hero-actions">' +
             '<button class="btn primary" id="gcDubaiAlertOpenWarehouse" type="button">＋ تۆمارکردنی کاڵای نوێ</button>' +
@@ -1493,23 +1495,23 @@
           '</div>' +
         '</header>' +
         '<div class="gc-live-wh-metrics">' +
-          metric('کۆی تۆمارەکانی دوبەی', alerts.length, 'تۆمارە گەڕاوەکان', '') +
-          metric('لە هەژماری کڕیار تۆمارکراوە', registeredCount, 'GC و هەژمار هاوتان', 'teal') +
-          metric('هەژمار پەیوەست نییە', unlinkedCount, 'پێویست بە پشتڕاستکردنەوە', unlinkedCount ? 'red' : '') +
-          metric('پێویست بە پشکنین', attentionCount, 'ئاگادارکردنەوە و ڕێکخستن', attentionCount ? 'amber' : 'green') +
+          metric('هەموو تۆمارەکان', alerts.length, 'کۆگای دوبەی', '') +
+          metric('تۆمارکراو', registeredCount, 'لە هەژماری کڕیار', 'teal') +
+          metric('بێ پەیوەندی', unlinkedCount, 'هەژمار نەبەستراوەتەوە', unlinkedCount ? 'red' : '') +
+          metric('پشکنینی تر', attentionCount, 'دۆخی ئاگادارکردنەوە', attentionCount ? 'amber' : 'green') +
         '</div>' +
         '<div class="gc-live-wh-toolbar">' +
-          '<label class="gc-live-wh-search"><span aria-hidden="true">⌕</span><input class="field" id="gcDubaiAlertSearch" type="search" autocomplete="off" placeholder="گەڕان بە GC، کڕیار، batch یان tracking" aria-label="گەڕان لە ئاگادارکردنەوەکانی دوبەی"></label>' +
-          '<label><span>ئاگاداریی پێویست</span><select class="field" id="gcDubaiAlertFilter">' +
-            '<option value="action"' + (needsAttention ? ' selected' : '') + '>پێویست بە پشکنین (' + number(needsAttention) + ')</option>' +
-            '<option value="all">هەموو دۆخەکان</option>' +
+          '<label class="gc-live-wh-search"><span>گەڕان</span><input class="field" id="gcDubaiAlertSearch" type="search" autocomplete="off" placeholder="کۆدی GC، کڕیار، گرووپ یان تراکینگ" aria-label="گەڕان لە ئاگادارکردنەوەکانی دوبەی"></label>' +
+          '<label><span>دۆخی ئاگاداری</span><select class="field" id="gcDubaiAlertFilter">' +
+            '<option value="action"' + (needsAttention ? ' selected' : '') + '>پێویست بە بەدواداچوون (' + number(needsAttention) + ')</option>' +
+            '<option value="all"' + (needsAttention ? '' : ' selected') + '>هەموو دۆخەکان</option>' +
             '<option value="unlinked">هەژمار پەیوەست نییە</option>' +
             '<option value="registered">لە هەژماری کڕیار تۆمارکراوە</option>' +
           '</select></label>' +
         '</div>' +
         '<div class="gc-live-wh-count" id="gcDubaiAlertCount" aria-live="polite"></div>' +
         '<div class="gc-live-wh-list" id="gcDubaiAlertList" aria-live="polite"></div>' +
-        '<p class="muted" style="margin-top:12px;line-height:1.8">تێبینی: ئەم بەشە دۆخی تۆمارکردنی ئاگادارکردنەوە پیشان دەدات؛ پشتڕاستکردنەوەی گەیشتنی پەیامی دەرەکی/WhatsApp بە جیا پێویستی بە provider delivery status هەیە.</p>' +
+        '<p class="muted">دۆخی تۆمارکردنی ئاگاداری لە هەژماری کڕیار لێرە دەردەکەوێت. بۆ دڵنیابوون لە گەیشتنی پەیامی واتساپ یان پەیامێکی دەرەکی، دۆخی گەیاندن لای دابینکەری خزمەتگوزارییەکە بپشکنە.</p>' +
       '</section>';
 
     mountRequestSwitch(view, 'alerts');
@@ -1523,7 +1525,9 @@
         const status = statusFor(item);
         const searchText = [
           item.gc_code, item.gc_code_detected, item.customer_name, item.batch_code,
-          item.barcode, item.scan_code, item.location, item.source_warehouse,
+          item.barcode, item.scan_code, item.label_metadata?.tracking_number,
+          ...(Array.isArray(item.cartons) ? item.cartons.map(carton => carton?.gc_code) : []),
+          item.location, item.source_warehouse,
           item.warehouse, item.product_type, item.description, item.notes
         ].map((value) => String(value || '')).join(' ').toLocaleLowerCase();
         return (!query || searchText.includes(query))
@@ -1537,17 +1541,19 @@
       if (!rows.length) {
         const message = alerts.length
           ? 'هیچ تۆمارێک لەگەڵ ئەم گەڕان و فلتەرەدا نەدۆزرایەوە.'
-          : 'هێشتا هیچ کاڵایەکی دوبەی لەم داتابەیسەدا تۆمار نەکراوە.';
+          : 'هێشتا هیچ تۆمارێکی کۆگای دوبەی بەردەست نییە.';
         list.innerHTML =
           '<div class="gc-live-wh-empty"><span>ناوەندی ئاگاداریی دوبەی</span>' +
             '<h3>' + esc(message) + '</h3>' +
-            '<p>کاتێک ستاف کاڵا بە GC code، شوێنی کۆگا، بەروار و وێنە تۆمار بکات، دۆخی ئاگادارکردنەوەی کڕیار لێرە دەردەکەوێت.</p>' +
-            '<button class="btn primary" type="button" data-dubai-alert-open-warehouse>کردنەوەی بەشی کۆگا</button>' +
+            (alerts.length
+              ? '<button class="btn" type="button" data-dubai-alert-reset>پیشاندانی هەموو تۆمارەکان</button>'
+              : '<p>دوای تۆمارکردنی کاڵا لە کۆگا، دۆخی ئاگادارکردنەوەی کڕیار لێرە دەردەکەوێت.</p>' +
+                '<button class="btn primary" type="button" data-dubai-alert-open-warehouse>کردنەوەی بەشی کۆگا</button>') +
           '</div>';
       } else {
         list.innerHTML = rows.map((item) => {
           const status = statusFor(item);
-          const code = item.gc_code_detected || item.gc_code || (item.cartons || []).map((carton) => carton.gc_code).find(Boolean) || 'GC ـی تۆمارکراو نییە';
+          const code = item.gc_code_detected || item.gc_code || (Array.isArray(item.cartons) && item.cartons.find(carton => carton?.gc_code)?.gc_code) || 'کۆدی GC تۆمار نەکراوە';
           const location = item.location || item.source_warehouse || item.warehouse || '—';
           const received = item.received_at || item.scanned_at || item.created_at;
           const batch = item.batch_code || '—';
@@ -1563,13 +1569,13 @@
               ).join('') +
               (item.photos.length > 3 ? '<span class="gc-live-wh-badge">+' + number(item.photos.length - 3) + ' وێنەی تر</span>' : '') +
               '</div>'
-            : '<p class="muted">وێنەی بەڵگە بەردەست نییە؛ وردەکاریی receipt بپشکنە.</p>';
+            : '<p class="muted">وێنەی بەڵگە بەردەست نییە. وردەکاریی تۆمارەکە بپشکنە.</p>';
           const linkedMarkup = item.account_linked === true
             ? '<span class="gc-live-wh-badge green">هەژماری GC پەیوەستە</span>'
             : '<span class="gc-live-wh-badge red">هەژماری GC پەیوەست نییە</span>';
           return '<article class="gc-live-wh-card ' + (status.key === 'registered' ? '' : 'needs-attention') + '">' +
             '<div class="gc-live-wh-card-head">' +
-              '<div class="gc-live-wh-id"><span>وەرگرتنی دوبەی · کڕیار</span><strong>' + esc(code) + '</strong>' +
+              '<div class="gc-live-wh-id"><span>وەرگرتنی دوبەی · کڕیار</span><strong dir="auto">' + esc(code) + '</strong>' +
                 '<small>' + esc(item.customer_name || 'ناوی کڕیار لەم تۆمارەدا نییە') + '</small></div>' +
               '<div class="gc-live-wh-status"><span class="gc-live-wh-badge ' + status.tone + '">' + esc(status.label) + '</span>' +
                 '<span class="gc-live-wh-badge">دوبەی</span></div>' +
@@ -1582,13 +1588,13 @@
             '</div>' +
             '<div class="gc-live-wh-details">' +
               '<span><span>شوێنی کۆگا</span><b>' + esc(location) + '</b></span>' +
-              '<span><span>Batch</span><b>' + esc(batch) + '</b></span>' +
-              '<span><span>Tracking / Scan</span><b>' + esc(item.scan_code || item.barcode || item.label_metadata?.tracking_number || '—') + '</b></span>' +
+              '<span><span>گرووپ</span><b dir="auto">' + esc(batch) + '</b></span>' +
+              '<span><span>تراکینگ / سکان</span><b dir="auto">' + esc(item.scan_code || item.barcode || item.label_metadata?.tracking_number || '—') + '</b></span>' +
               '<span><span>ناوەڕۆکی کاڵا</span><b>' + esc(item.product_type || item.description || item.notes || '—') + '</b></span>' +
             '</div>' +
             '<div class="gc-live-wh-linkstate">' + linkedMarkup + '<small>' + esc(status.detail) + '</small></div>' +
             photosHTML +
-            (item.photo_signing_warning ? '<p class="muted" role="status">لینکی وێنەکان ئامادە نەبوو؛ لە وردەکاریی receipt پشکنینی بکە.</p>' : '') +
+            (item.photo_signing_warning ? '<p class="muted" role="status">لینکی وێنەکان ئامادە نەبوو. لە وردەکاریی تۆمارەکە پشکنینی بکە.</p>' : '') +
             '<div class="gc-live-wh-actions"><button class="btn primary" type="button" data-dubai-alert-receipt="' + esc(item.id) + '">وردەکاری، وێنە و دووبارە ناردن</button></div>' +
           '</article>';
         }).join('');
@@ -1599,6 +1605,13 @@
       });
       list.querySelectorAll('[data-dubai-alert-open-warehouse]').forEach((button) => {
         button.addEventListener('click', () => openWarehouseReceipts('dubai'));
+      });
+      list.querySelector('[data-dubai-alert-reset]')?.addEventListener('click', () => {
+        const search = document.getElementById('gcDubaiAlertSearch');
+        search.value = '';
+        document.getElementById('gcDubaiAlertFilter').value = 'all';
+        draw();
+        search.focus();
       });
     };
 

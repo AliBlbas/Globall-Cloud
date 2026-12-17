@@ -840,3 +840,196 @@ html body.gc-staff-os-shell #app #view .gc-followup-action:focus-visible {
   outline: 2px solid #75e7f0;
   outline-offset: 2px;
 }
+
+/* The authenticated shell loads the command deck after this stylesheet.
+   Keep surfaces and foregrounds in the same theme, even on legacy modules. */
+html[data-gc-theme="light"] body.gc-staff-os-shell:has(#app > .gc-shell) {
+  --gcd-muted: #486477;
+  --gcd-teal: #006675;
+  --gcd-green: #126649;
+  --gcd-line: #cbdce5;
+  background: var(--gcd-canvas, #edf3f7) !important;
+  color: var(--gcd-ink, #142f43) !important;
+}
+html[data-gc-theme="light"] body.gc-staff-os-shell #app .gc-main > .topbar,
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view {
+  background: var(--gcd-surface, #fff) !important;
+  border-color: var(--gcd-line) !important;
+  box-shadow: 0 6px 18px rgba(15, 48, 72, .05) !important;
+}
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view {
+  --text: #142f43;
+  --muted: #486477;
+  --line: #d5e2ea;
+  --line2: #bfd3df;
+  --cyan: #007987;
+  --cyan2: #006675;
+}
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view :is(.gl-region-card, .chat-box, .gc-request-switch, .empty, .gc-dashboard-quick .tower-hero-actions) {
+  color: var(--gcd-ink) !important;
+  background: var(--gcd-surface-alt) !important;
+  border-color: var(--gcd-line) !important;
+}
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view :is(.gl-region-mode, .gcs-seg-btn, .gcs-chip, .room, .bubble, .btn:not(.primary, .danger, .active)),
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view .gc-dashboard-quick .tower-hero-actions > .btn:not(.primary) {
+  background: var(--gcd-surface) !important;
+  border-color: #b6cfdb !important;
+  color: #133c51 !important;
+}
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view :is(.gl-region-mode.active, .gl-open-btn, .gcs-seg-btn.active, .room.active, .bubble.own, .btn:not(.primary, .danger):hover) {
+  color: #084c55 !important;
+  border-color: #53a7ad !important;
+  background: #e1f6f3 !important;
+}
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view :is(.mono, .gl-open-btn b, .gl-route, .gc-customer-bridge-icon) { color: #075968 !important; }
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view .gl-route-air { color: #503583 !important; }
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view .gl-route-sea { color: #135695 !important; }
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view .gl-route-land { color: #744308 !important; }
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view :is(.customer-control-kpi, .gc-notification-outbox-metrics, .gc-customer-bridge-metrics) :is(span, small) { color: var(--gcd-muted) !important; }
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view :is(.customer-control-kpi, .gc-notification-outbox-metrics, .gc-customer-bridge-metrics) strong { color: var(--gcd-ink) !important; }
+html body.gc-staff-os-shell #app #view #customerResultCount { color: var(--gcd-muted) !important; font-size: 13px !important; }
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view .gc-followup-action { background: #f2f8fb; color: #14364d; }
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view .gc-followup-action :is(b, small, .gc-followup-arrow) { color: #173e54 !important; }
+html[data-gc-theme="light"] body.gc-staff-os-shell #app #view .gc-followup-action:hover { background: #e1f6f3; }
+
+/* Keep the two dark headers readable in either theme. The dashboard shortcuts
+   now occupy their own row below the header. */
+html body.gc-staff-os-shell #app #view .tower-hero { grid-template-columns: minmax(0, 1fr) !important; }
+html body.gc-staff-os-shell #app #view .tower-hero::after { background: none !important; }
+html body.gc-staff-os-shell #app #view .gc-dashboard-quick .tower-hero-actions {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)) !important;
+  gap: 8px !important;
+  padding: 8px !important;
+}
+html body.gc-staff-os-shell #app #view .gc-dashboard-quick .tower-hero-actions > .btn {
+  grid-column: auto !important;
+  justify-content: center !important;
+  min-width: 0 !important;
+  min-height: 44px !important;
+  white-space: normal !important;
+}
+html body.gc-staff-os-shell #app #view .btn.primary:not(.danger) {
+  background: #006e79 !important;
+  border-color: #006e79 !important;
+  color: #fff !important;
+}
+html body.gc-staff-os-shell #app #view .btn.primary:not(.danger):hover { background: #005964 !important; }
+html body.gc-staff-os-shell #app #view :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--gcd-teal) !important;
+  outline-offset: 2px;
+}
+
+/* The alerts section is independent of the warehouse history view. Its grid
+   and labels must work before a user visits any other section. */
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center {
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--gcd-ink);
+  overflow-wrap: anywhere;
+}
+html body.gc-staff-os-shell #app #view .gc-live-wh-hero :is(h1, .gc-live-wh-eyebrow) { color: #f6feff !important; }
+html body.gc-staff-os-shell #app #view .gc-live-wh-hero p { color: #e2f5fa !important; font-size: 14px; line-height: 1.8; }
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  background: linear-gradient(120deg, #09283a, #0d4856 70%, #0d5550) !important;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center :is(.gc-live-wh-hero-actions, .gc-live-wh-actions, .gc-live-wh-card-head, .gc-live-wh-status) {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .btn { min-height: 44px !important; white-space: normal !important; }
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-hero-main p { margin: 0 !important; }
+html body.gc-staff-os-shell #app #view .gc-live-wh-hero-actions .btn.primary {
+  background: #b2f4e4 !important;
+  color: #073c40 !important;
+  border-color: #b2f4e4 !important;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center :is(.gc-live-wh-metrics, .gc-live-wh-facts, .gc-live-wh-details) {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 10px;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center :is(.gc-live-wh-metric, .gc-live-wh-card, .gc-live-wh-toolbar, .gc-live-wh-empty) {
+  display: grid;
+  min-width: 0;
+  background: var(--gcd-surface) !important;
+  border-color: var(--gcd-line) !important;
+  box-shadow: var(--gcd-shadow) !important;
+  color: var(--gcd-ink) !important;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-metric {
+  align-content: start;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-metric strong {
+  color: var(--gcd-ink) !important;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center :is(.gc-live-wh-metric, .gc-live-wh-card) small {
+  color: var(--gcd-muted) !important;
+  font-size: 12px;
+  font-weight: 500;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-toolbar {
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 35%);
+  align-items: end;
+  position: static !important;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-toolbar label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-size: 12px;
+}
+html body.gc-staff-os-shell #app #view .gc-live-wh-toolbar :is(input, select) { min-width: 0; width: 100%; }
+html body.gc-staff-os-shell #app #view .gc-live-wh-list { display: grid; grid-template-columns: minmax(0, 1fr); }
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center :is(.gc-live-wh-card, .gc-live-wh-empty) { gap: 14px; grid-template-columns: minmax(0, 1fr); }
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-card.needs-attention { border-inline-start: 4px solid #d68b1c !important; }
+html body.gc-staff-os-shell #app #view .gc-live-wh-card-head { justify-content: space-between; }
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center :is(.gc-live-wh-id, .gc-live-wh-linkstate, .gc-live-wh-facts > div, .gc-live-wh-details > span) {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center :is(.gc-live-wh-facts > div, .gc-live-wh-details > span, .gc-live-wh-linkstate) {
+  padding: 10px;
+  background: var(--gcd-surface-alt) !important;
+  color: var(--gcd-ink) !important;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center :is(.gc-live-wh-facts, .gc-live-wh-details, .gc-live-wh-id) :is(strong, b) { color: var(--gcd-ink) !important; unicode-bidi: isolate; }
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center [dir="auto"] { text-align: right; }
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-badge {
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--gcd-surface-alt);
+  font-size: 12px;
+  font-weight: 750;
+}
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-badge.green { background: #dcf6ec !important; color: #075f45 !important; }
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-badge.red { background: #ffe5e6 !important; color: #942636 !important; }
+html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-badge.amber { background: #fff0ce !important; color: #744308 !important; }
+@media (max-width: 1100px) {
+  html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-hero { grid-template-columns: minmax(0, 1fr); }
+  html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center :is(.gc-live-wh-metrics, .gc-live-wh-facts, .gc-live-wh-details) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+@media (max-width: 680px) {
+  html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-toolbar { grid-template-columns: minmax(0, 1fr) !important; }
+  html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-hero { padding: 15px !important; }
+  html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-hero h1 { font-size: 23px !important; }
+  html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-metric { padding: 11px !important; min-height: 0 !important; }
+  html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-actions .btn { width: 100%; }
+  html body.gc-staff-os-shell #app #view .gc-staff-dubai-alert-center .gc-live-wh-hero-actions .btn { flex: 1 1 auto; }
+}
