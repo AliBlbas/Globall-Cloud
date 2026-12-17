@@ -73,6 +73,13 @@ export const withSecurityHeaders = (response, extra = {}) => {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
   for (const [name, value] of Object.entries(extra)) headers.set(name, value);
+  // A missing asset during a Pages rollout must not become a cached 404 for
+  // the rest of the release. Leave successful static asset caching unchanged.
+  if (response.status >= 400) {
+    headers.set('cache-control', 'private, no-store, max-age=0, must-revalidate');
+    headers.set('cdn-cache-control', 'no-store');
+    headers.set('cloudflare-cdn-cache-control', 'no-store');
+  }
   if (!headers.has('x-request-id')) headers.set('x-request-id', crypto.randomUUID());
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 };

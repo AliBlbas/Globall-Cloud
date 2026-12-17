@@ -40,7 +40,14 @@ export function createClient(url, key) {
         is(col, val) { rows = rows.filter(r => val === null ? (r[col] === null || r[col] === undefined) : r[col] === val); return q },
         in(col, vals) { const set = new Set((vals ?? []).map(String)); rows = rows.filter(r => set.has(String(r[col]))); return q },
         range(from, to) { window = [from, to]; return q },
-        gte() { return q }, lt() { return q }, gt() { return q },
+        gte(col, value) {
+          if (fixtures.__timeRanges) rows = rows.filter(r => String(r[col]) >= value)
+          return q
+        },
+        lt(col, value) {
+          if (fixtures.__timeRanges) rows = rows.filter(r => String(r[col]) < value)
+          return q
+        }, gt() { return q },
         not(col, op, val) { if (op === 'is' && val === null) rows = rows.filter(r => r[col] !== null && r[col] !== undefined); return q },
         or(expr) {
           (fixtures.__ors ??= []).push({ table, expr })

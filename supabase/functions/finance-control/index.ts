@@ -9,28 +9,216 @@ async function auth(req:Request){
   const ac=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:authorization}}});const u=await ac.auth.getUser();if(u.error||!u.data.user)throw Error('Unauthorized')
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});const s=await db.from('staff').select('id,role,is_active').eq('id',u.data.user.id).maybeSingle();if(s.error)throw s.error;if(!s.data?.is_active||!ROLES.has(String(s.data.role)))throw Error('Finance permission required');return {db,reader:ac}
 }
-Deno.serve(async(req:Request)=>{if(req.method==='OPTIONS')return new Response(null,{headers:headers(req)});try{if(req.method!=='GET')return json(req,{error:'Method not allowed'},405);const authContext=await auth(req),db=authContext.db,reader=authContext.reader;const [txQ,shipQ,customerQ,costEntryQ,legacyCostQ,fxQ,cashBalancesQ,cashEntriesQ,cashLegacyQ,loansQ,transfersQ]=await Promise.all([
- db.from('finance_transactions').select('id,type,gc_code,amount_usd,reference,note,created_at').order('created_at',{ascending:false}).limit(5000),
- db.from('shipments').select('id,customer_gc_code,directory_customer_id,total_amount,paid_amount,currency,status,created_at,archived_at').order('created_at',{ascending:false}).limit(5000),
- db.from('customer_directory').select('id,code,gc_code,name,phone,is_active').order('created_at',{ascending:false}).limit(5000),
- db.from('company_cost_entries').select('id,category,description,amount,currency,branch,route_key,occurred_at,created_at').order('occurred_at',{ascending:false}).limit(5000),
- db.from('company_costs').select('id,description,amount_iqd,origin_key,dest_key,branch,occurred_at,created_at').order('created_at',{ascending:false}).limit(5000),
- db.from('exchange_rates').select('rate,usd_to_iqd,is_active,created_at').order('created_at',{ascending:false}).limit(20),
- reader.from('finance_branch_cash_balances').select('branch,currency,balance,entry_count,last_entry_date').order('branch').order('currency'),
- reader.from('ledger_cash_entries').select('id,branch,currency,direction,amount,kind,entry_date,fx_rate_to_usd,note,source_ref,created_at').order('created_at',{ascending:false}).limit(250),
- db.from('ledger_cash_entries').select('id',{count:'exact',head:true}).is('branch',null),
- reader.from('ledger_loans').select('id,side,party,reference,amount_iqd,amount_usd,amount_aed,entry_date,status,note,source_ref,created_at').order('created_at',{ascending:false}).limit(500),
- reader.from('ledger_transfers').select('id,party,kind,amount_iqd,amount_usd,amount_aed,entry_date,status,note,source_ref,from_branch,to_branch,created_at').order('created_at',{ascending:false}).limit(300)
- ]);for(const q of [txQ,shipQ,customerQ,cashBalancesQ,cashEntriesQ,cashLegacyQ,loansQ,transfersQ])if(q.error)throw q.error
- const tx=txQ.data||[],shipments=(shipQ.data||[]).filter((x:any)=>!x.archived_at),customers=customerQ.data||[],fx=Number((fxQ.data||[]).find((x:any)=>x.is_active)?.rate||(fxQ.data||[])[0]?.rate||(fxQ.data||[])[0]?.usd_to_iqd||0),costs:any[]=[]
- if(!costEntryQ.error)for(const x of costEntryQ.data||[])costs.push({...x,source:'company_cost_entries'})
- if(!legacyCostQ.error)for(const x of legacyCostQ.data||[])costs.push({id:x.id,category:'legacy_operating_cost',description:x.description,amount:Number(x.amount_iqd||0),currency:'IQD',branch:x.branch,route_key:x.origin_key&&x.dest_key?`${x.origin_key} → ${x.dest_key}`:null,occurred_at:x.occurred_at,created_at:x.created_at,source:'company_costs'})
- const byType=(types:string[])=>tx.filter((x:any)=>types.includes(String(x.type||'').toLowerCase())).reduce((n:number,x:any)=>n+Number(x.amount_usd||0),0),revenue=shipments.reduce((n:number,x:any)=>n+Number(x.total_amount||0),0),collected=shipments.reduce((n:number,x:any)=>n+Number(x.paid_amount||0),0),otherIncome=byType(['income']),manualExpense=byType(['expense','cost','out']),outstanding=Math.max(0,revenue-collected)
- const costsByCurrency:any={};for(const c of costs){const cur=String(c.currency||'USD').toUpperCase();costsByCurrency[cur]=(costsByCurrency[cur]||0)+Number(c.amount||0)}
- const operatingCostUsd=Number(costsByCurrency.USD||0)+(fx>0?Number(costsByCurrency.IQD||0)/fx:0),profit=revenue+otherIncome-manualExpense-operatingCostUsd,balances=new Map<string,any>()
- for(const c of customers){const code=String(c.gc_code||c.code||'').toUpperCase();if(code)balances.set(code,{gc_code:code,name:c.name||'—',phone:c.phone||'',is_active:c.is_active!==false,shipment_count:0,shipment_total:0,shipment_paid:0,shipment_outstanding:0,ledger_delta:0})}
- for(const x of shipments){const code=String(x.customer_gc_code||'').toUpperCase();if(!code)continue;const r=balances.get(code)||{gc_code:code,name:'—',phone:'',is_active:true,shipment_count:0,shipment_total:0,shipment_paid:0,shipment_outstanding:0,ledger_delta:0};r.shipment_count++;r.shipment_total+=Number(x.total_amount||0);r.shipment_paid+=Number(x.paid_amount||0);r.shipment_outstanding+=Math.max(0,Number(x.total_amount||0)-Number(x.paid_amount||0));balances.set(code,r)}
- for(const x of tx){const code=String(x.gc_code||'').toUpperCase();if(!code)continue;const r=balances.get(code)||{gc_code:code,name:'—',phone:'',is_active:true,shipment_count:0,shipment_total:0,shipment_paid:0,shipment_outstanding:0,ledger_delta:0},type=String(x.type||'').toLowerCase(),amount=Number(x.amount_usd||0);if(type==='customer_charge'||type==='adjustment')r.ledger_delta+=amount;else if(type==='customer_payment'||type==='refund')r.ledger_delta-=amount;balances.set(code,r)}
- const customer_balances=[...balances.values()].map((r:any)=>({...r,account_balance:Number(Math.max(0,r.shipment_outstanding+r.ledger_delta).toFixed(2)),ledger_delta:Number(r.ledger_delta.toFixed(2)),shipment_total:Number(r.shipment_total.toFixed(2)),shipment_paid:Number(r.shipment_paid.toFixed(2)),shipment_outstanding:Number(r.shipment_outstanding.toFixed(2))})).sort((a:any,b:any)=>b.account_balance-a.account_balance)
- return json(req,{kind:'finance',transactions:tx,customers:customer_balances,company_costs:costs,exchange_rate_usd_iqd:fx,cash_balances:cashBalancesQ.data||[],cash_entries:cashEntriesQ.data||[],cash_legacy_unassigned_count:cashLegacyQ.count||0,loans:loansQ.data||[],transfers:transfersQ.data||[],summary:{revenue_usd:Number(revenue.toFixed(2)),collected_usd:Number(collected.toFixed(2)),outstanding_usd:Number(outstanding.toFixed(2)),other_income_usd:Number(otherIncome.toFixed(2)),manual_expense_usd:Number(manualExpense.toFixed(2)),operating_cost_usd:Number(operatingCostUsd.toFixed(2)),profit_usd:Number(profit.toFixed(2)),costs_by_currency:costsByCurrency},period:'all_available_records'})
- }catch(e){const m=e instanceof Error?e.message:String(e);return json(req,{error:m},/Unauthorized/i.test(m)?401:/permission/i.test(m)?403:500)}})
+
+// The live reports have always excluded precisely these three fixtures.
+// Keep the original ledger rows visible and out of derived balances.
+const isConfirmedFinanceFixture = (row: Row) => row.gc_code === 'GC-TEST-001' &&
+  ['TEST-FIN-INC-001', 'TEST-FIN-PAY-001', 'TEST-FIN-EXP-001'].includes(row.reference)
+type Row = Record<string, any>
+type Range = { from: string, until: string, month: string }
+const currency = (row: Row) => String(row.currency || 'USD').trim().toUpperCase()
+const exact = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
+const num = (value: unknown) => {
+  const n = Number(value ?? 0)
+  if (!Number.isFinite(n)) throw Error('Invalid monetary value')
+  return n
+}
+const add = (a: number | null, b: number | null) => a === null || b === null ? null : a + b
+const rounded = (value: number | null) => value === null ? null : exact(value)
+
+export function reportPeriod(month: string): Range {
+  if (!/^(?:19|20|21)\d{2}-(?:0[1-9]|1[0-2])$/.test(month)) throw Error('Invalid month')
+  const [y,m] = month.split('-').map(Number)
+  // Erbil keeps UTC+03:00 year round. Both endpoints are half-open in UTC.
+  const start = (index: number) => new Date(Date.UTC(y,index,1,-3)).toISOString()
+  return { from: start(m-1), until: start(m), month }
+}
+
+// PostgREST limits a response to the project's row cap. A single .limit(5000)
+// may silently return just 1000. Read ordered pages and fail closed on gaps.
+async function readRows(db: any, table: string, fields: string, sort: string, period?: Range, tie = 'id') {
+  const batch = 500
+  const results: Row[] = []
+  const seen = new Set<string>()
+  for (let start = 0; start < 50000; start += batch) {
+    let query = db.from(table).select(fields, { count: 'exact' }).order(sort,{ascending:false})
+    if (tie !== sort) query = query.order(tie, {ascending:true})
+    if (period) {
+      // Legacy shipment and ledger created_at fields store UTC without tz.
+      const stamp = (s: string) => sort === 'occurred_at' ? s : s.slice(0,19)
+      query = query.gte(sort, stamp(period.from)).lt(sort, stamp(period.until))
+    }
+    const {data,error,count} = await query.range(start, start + batch - 1)
+    if (error || !Array.isArray(data)) throw Error('Source unavailable')
+    for (const row of data) {
+      const key = String(row[tie])
+      if (seen.has(key)) throw Error('Source changed during read')
+      seen.add(key)
+      results.push(row)
+    }
+    if (count != null && (results.length > count || (data.length < batch && results.length !== count))) throw Error('Incomplete source')
+    if (data.length < batch || results.length === count) return results
+  }
+  throw Error('Too many rows')
+}
+
+const byCurrency = (rows: Row[], value: (row: Row) => number) => {
+  const result: Record<string,number> = Object.create(null)
+  for (const row of rows) {
+    const code = currency(row)
+    result[code] = exact((result[code] || 0) + value(row))
+  }
+  return result
+}
+const openAmount = (row: Row) => Math.max(0, exact(num(row.total_amount) - num(row.paid_amount)))
+export function summarize(shipments: Row[], transactions: Row[], customers: Row[], costs: Row[], fxRows: Row[], costsReady: boolean) {
+  const rates = new Map<string,number>([['USD',1]])
+  for (const row of fxRows) {
+    if (row.is_active !== true) continue
+    const base = String(row.base_currency || 'USD').toUpperCase()
+    const quote = String(row.quote_currency || 'IQD').toUpperCase()
+    const rate = num(row.rate || (base === 'USD' && quote === 'IQD' ? row.usd_to_iqd : 0))
+    if (!(rate > 0)) continue
+    if (base === 'USD' && !rates.has(quote)) rates.set(quote, rate)
+    else if (quote === 'USD' && !rates.has(base)) rates.set(base, 1 / rate)
+  }
+  const missing = new Set<string>()
+  const usd = (row: Row, value: number) => {
+    if (!value) return 0
+    const code = currency(row), rate = rates.get(code)
+    if (rate) return value / rate
+    missing.add(code)
+    return null
+  }
+  const total = (rows: Row[], value: (row: Row) => number) => rows.reduce<number|null>((sum,row) => add(sum,usd(row,value(row))),0)
+  const tx = transactions.filter(x => !isConfirmedFinanceFixture(x))
+  const byType = (...types: string[]) => exact(tx.filter(x => types.includes(String(x.type).toLowerCase())).reduce((n,x) => n + num(x.amount_usd),0))
+  const revenue = total(shipments,x => num(x.total_amount))
+  const collected = total(shipments,x => num(x.paid_amount))
+  const outstanding = total(shipments,openAmount)
+  const operating = costsReady ? total(costs,x => num(x.amount)) : null
+  const otherIncome = byType('income'), manual = byType('expense','cost','out')
+  const expenses = add(operating,manual)
+  const profit = revenue === null || expenses === null ? null : exact(revenue + otherIncome - expenses)
+  const balances = new Map<string,Row>()
+  function account(code: unknown, customer?: Row) {
+    const gc = String(code || '').trim().toUpperCase()
+    if (!gc) return null
+    if (!balances.has(gc)) balances.set(gc, {
+      gc_code: gc, name: customer?.name || '—', phone: customer?.phone || '', is_active: customer?.is_active !== false,
+      shipment_count: 0, shipment_total: 0, shipment_paid: 0, shipment_outstanding: 0, ledger_delta: 0,
+    })
+    return balances.get(gc)!
+  }
+  for (const c of customers) account(c.gc_code || c.code, c)
+  const routes = new Map<string,Row>(), modes = new Map<string,Row>()
+  const metrics = {shipment_count: shipments.length, weight_kg: 0, volume_cbm: 0, cartons: 0}
+  for (const row of shipments) {
+    const billed = usd(row,num(row.total_amount)), paid = usd(row,num(row.paid_amount))
+    const r = account(row.customer_gc_code)
+    if (r) {
+      r.shipment_count++
+      r.shipment_total = add(r.shipment_total,billed)
+      r.shipment_paid = add(r.shipment_paid,paid)
+      r.shipment_outstanding = add(r.shipment_outstanding,usd(row,openAmount(row)))
+    }
+    const route = `${row.origin_key || '—'} → ${row.dest_key || '—'}`
+    const mode = String(row.transport_mode || 'other')
+    const init = () => ({shipments:0,weight_kg:0,volume_cbm:0,cartons:0,revenue_usd:0})
+    if (!routes.has(route)) routes.set(route,{route,...init()})
+    if (!modes.has(mode)) modes.set(mode,{mode,...init()})
+    const weight = num(row.weight_kg), volume = num(row.volume_cbm), cartons = num(row.carton_count)
+    metrics.weight_kg += weight
+    metrics.volume_cbm += volume
+    metrics.cartons += cartons
+    for (const group of [routes.get(route)!,modes.get(mode)!]) {
+      group.shipments++
+      group.weight_kg += weight
+      group.volume_cbm += volume
+      group.cartons += cartons
+      group.revenue_usd = add(group.revenue_usd, billed)
+    }
+  }
+  for (const x of tx) {
+    const r = account(x.gc_code)
+    if (!r) continue
+    const type = String(x.type).toLowerCase()
+    if (type === 'customer_charge' || type === 'adjustment') r.ledger_delta += num(x.amount_usd)
+    else if (type === 'customer_payment' || type === 'refund') r.ledger_delta -= num(x.amount_usd)
+  }
+  const accounts = Array.from(balances.values(),r => {
+    const net = rounded(add(r.shipment_outstanding,r.ledger_delta))
+    return { ...r, account_balance: net === null ? null : Math.max(0,net), credit_usd: net === null ? null : Math.max(0,-net),
+      shipment_total: rounded(r.shipment_total), shipment_paid: rounded(r.shipment_paid),
+      shipment_outstanding: rounded(r.shipment_outstanding), ledger_delta: exact(r.ledger_delta) }
+  }).sort((a,b) => (b.account_balance ?? -1) - (a.account_balance ?? -1))
+  const roundGroups = (groups: Map<string,Row>) => Array.from(groups.values(),r => ({...r, revenue_usd:rounded(r.revenue_usd)}))
+  return {
+    customers: accounts, exchange_rate_usd_iqd: rates.get('IQD') || null, conversion_rates: Object.fromEntries(rates),
+    missing_rates: [...missing].sort(), costs_available: costsReady, routes:roundGroups(routes), modes:roundGroups(modes),
+    summary: {
+      ...metrics, revenue_usd:rounded(revenue), collected_usd:rounded(collected), outstanding_usd:rounded(outstanding),
+      other_income_usd:otherIncome, manual_expense_usd:manual, operating_cost_usd:rounded(operating),
+      customer_payments_usd:byType('customer_payment'), customer_charges_usd:byType('customer_charge'), refunds_usd:byType('refund'),
+      expense_usd:rounded(expenses), profit_usd:profit, transaction_count:tx.length,
+      revenue_by_currency:byCurrency(shipments,x => num(x.total_amount)),
+      collected_by_currency:byCurrency(shipments,x => num(x.paid_amount)),
+      outstanding_by_currency:byCurrency(shipments,openAmount), costs_by_currency:byCurrency(costs,x => num(x.amount)),
+    }
+  }
+}
+
+async function cashLedger(db: any, reader: any) {
+  // Keep the caller's RLS on every branch, loan and transfer query.
+  const [balances,entries,legacy,loans,transfers] = await Promise.all([
+    reader.from('finance_branch_cash_balances').select('branch,currency,balance,entry_count,last_entry_date').order('branch').order('currency'),
+    reader.from('ledger_cash_entries').select('id,branch,currency,direction,amount,kind,entry_date,fx_rate_to_usd,note,source_ref,created_at').order('created_at',{ascending:false}).limit(250),
+    db.from('ledger_cash_entries').select('id',{count:'exact',head:true}).is('branch',null),
+    readRows(reader,'ledger_loans','id,side,party,reference,amount_iqd,amount_usd,amount_aed,entry_date,status,note,source_ref,created_at','created_at'),
+    readRows(reader,'ledger_transfers','id,party,kind,amount_iqd,amount_usd,amount_aed,entry_date,status,note,source_ref,from_branch,to_branch,created_at','created_at'),
+  ])
+  if (balances.error || entries.error || legacy.error) throw Error('Cash unavailable')
+  return {cash_balances:balances.data || [],cash_entries:entries.data || [],cash_legacy_unassigned_count:legacy.count || 0,loans,transfers}
+}
+
+async function snapshot(db: any, reader: any, range?: Range) {
+  const [tx,shipments,customers,current,legacy,fx,cash,cargo] = await Promise.all([
+    readRows(db,'finance_transactions','id,type,gc_code,amount_usd,reference,note,created_at','created_at',range),
+    readRows(db,'shipments','id,customer_gc_code,total_amount,paid_amount,currency,created_at,archived_at,origin_key,dest_key,transport_mode,weight_kg,volume_cbm,carton_count','created_at',range),
+    range ? [] : readRows(db,'customer_directory','id,code,gc_code,name,phone,is_active','created_at'),
+    readRows(db,'company_cost_entries','id,category,description,amount,currency,branch,route_key,occurred_at,created_at','occurred_at',range).catch(() => null),
+    readRows(db,'company_costs','id,description,amount_iqd,origin_key,dest_key,branch,occurred_at,created_at','occurred_at',range).catch(() => null),
+    db.from('exchange_rates').select('rate,usd_to_iqd,is_active,base_currency,quote_currency,created_at').eq('is_active',true).order('created_at',{ascending:false}).limit(100),
+    range ? {} : cashLedger(db,reader).catch(() => ({cash_unavailable:true})),
+    range ? [] : readRows(db,'cargo_customer_balances','customer_key,gc_code,customer_label,lines,unpriced_lines,billed_usd,paid_usd,due_usd,oldest_unpaid_at','customer_key',undefined,'customer_key').catch(() => null),
+  ])
+  const costs: Row[] = [
+    ...(current || []).map((x: Row) => ({...x,source:'company_cost_entries'})),
+    ...(legacy || []).map((x: Row) => ({
+      id:x.id,category:'legacy_operating_cost',description:x.description,amount:num(x.amount_iqd),currency:'IQD',branch:x.branch,
+      route_key:x.origin_key && x.dest_key ? `${x.origin_key} → ${x.dest_key}` : null,occurred_at:x.occurred_at,created_at:x.created_at,source:'company_costs'
+    })),
+  ].sort((a: Row,b: Row) => String(b.occurred_at).localeCompare(String(a.occurred_at)))
+  const {customers:accounts,...report} = summarize(shipments.filter(x => !x.archived_at),tx,customers,costs,
+    fx.error ? [] : (fx.data || []),current !== null && legacy !== null)
+  if (range) return {kind:'monthly_report',period:range,...report}
+  return {kind:'finance',period:'all_available_records',...report,customers:accounts,transactions:tx,company_costs:costs,
+    cargo_accounts:cargo,...cash}
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response(null,{headers:headers(req)})
+  if (req.method !== 'GET') return json(req,{error:'Method not allowed'},405)
+  try {
+    const {db,reader} = await auth(req)
+    const month = new URL(req.url).searchParams.get('month')
+    const period = month === null ? undefined : reportPeriod(month)
+    return json(req,await snapshot(db,reader,period))
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    if (message === 'Unauthorized') return json(req,{error:message},401)
+    if (message === 'Finance permission required') return json(req,{error:message},403)
+    if (message === 'Invalid month') return json(req,{error:message},400)
+    return json(req,{error:'Finance report unavailable'},503)
+  }
+})

@@ -1,0 +1,107 @@
+// Exercise finance-control against in-memory tables only. Use the deployed
+// handler, including its independent staff check and read-only contract.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import ts from 'typescript'
+import { fixtures } from './support/supabase-client-stub.mjs'
+
+const env = { SUPABASE_URL:'http://test.invalid', SUPABASE_ANON_KEY:'anon-key', SUPABASE_SERVICE_ROLE_KEY:'service-key' }
+let handler
+globalThis.Deno = {env:{get:key => env[key]},serve:fn => { handler = fn }}
+const src = fs.readFileSync(new URL('../supabase/functions/finance-control/index.ts',import.meta.url),'utf8')
+const {outputText,diagnostics} = ts.transpileModule(src,{reportDiagnostics:true,compilerOptions:{target:'ES2022',module:'ES2022'}})
+assert.equal(diagnostics.length,0)
+const stub = new URL('./support/supabase-client-stub.mjs',import.meta.url).href
+const js = outputText.replace('npm:@supabase/supabase-js@2',stub)
+const {reportPeriod,summarize} = await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'))
+const get = async (token,query='',method='GET') => {
+  globalThis.__token = token
+  return handler(new Request('https://finance.test/'+query,{method,headers: token ? {Authorization:'Bearer '+token} : {}}))
+}
+fixtures.staff = ['warehouse','operations','driver','finance','admin','super_admin','accountant'].map(role => ({id:role,role,is_active:true}))
+fixtures.staff.push({id:'inactive',role:'admin',is_active:false})
+assert.equal((await get('')).status,401)
+for (const denied of ['inactive','warehouse','operations','driver','customer']) {
+  for (const query of ['', '?month=2026-12']) assert.equal((await get(denied,query)).status,403)
+}
+assert.equal((await get('admin','','POST')).status,405)
+for (const month of ['','2026-13','2026-00','2026-01-01','new']) assert.equal((await get('admin','?month='+month)).status,400)
+assert.deepEqual(reportPeriod('2024-02'),{month:'2024-02',from:'2024-01-31T21:00:00.000Z',until:'2024-02-29T21:00:00.000Z'})
+assert.equal(reportPeriod('2026-12').until,'2026-12-31T21:00:00.000Z')
+const start = '2026-11-30T21:00:00'
+const end = '2026-12-31T21:00:00'
+fixtures.__timeRanges = true
+fixtures.exchange_rates = [
+  {base_currency:'USD',quote_currency:'IQD',rate:2000,is_active:false},
+  {base_currency:'USD',quote_currency:'IQD',rate:1500,is_active:true},
+  {base_currency:'AED',quote_currency:'USD',rate:0.25,is_active:true},
+]
+const shipment = {customer_gc_code:'GC-123',origin_key:'dubai',dest_key:'hawler',transport_mode:'air',created_at:start,weight_kg:4,carton_count:1}
+fixtures.shipments = [
+  {...shipment,id:'dinars',currency:'IQD',total_amount:150000,paid_amount:30000},
+  {...shipment,id:'dollars',currency:'USD',total_amount:50,paid_amount:55},
+  {...shipment,id:'dirhams',currency:'AED',total_amount:20,paid_amount:20},
+  {...shipment,id:'archived',currency:'USD',total_amount:10000,paid_amount:10,archived_at:start},
+  {...shipment,id:'next',currency:'USD',total_amount:45,paid_amount:45,created_at:end},
+]
+const tx = {gc_code:'GC-123', created_at:start}
+fixtures.finance_transactions = [
+  {...tx, id:1,type:'customer_charge',amount_usd:25},
+  {...tx, id:2,type:'customer_payment',amount_usd:20},
+  {...tx, id:3,type:'income',amount_usd:8},
+  {...tx, id:4,type:'expense',amount_usd:3},
+  {...tx, id:5,type:'income',amount_usd:8000,reference:'TEST-FIN-INC-001',gc_code:'GC-TEST-001'},
+  {...tx, id:6,type:'income',amount_usd:1,reference:'TEST-FIN-INC-001'},
+]
+fixtures.company_cost_entries = [{id:'a',currency:'USD',amount:7,occurred_at:start+'.000Z'}]
+fixtures.company_costs = [{id:'b',amount_iqd:15000,occurred_at:start+'.000Z'}]
+fixtures.cargo_customer_balances = [{customer_key:'c',due_usd:150}]
+fixtures.customer_directory = [{id:'p',name:'Customer',gc_code:'GC-123'}]
+for (const role of ['finance','accountant','super_admin','admin']) {
+  const result = await get(role)
+  assert.equal(result.status,200)
+  assert.match(result.headers.get('cache-control'),/no-store/)
+  const data = await result.json()
+  assert.equal(data.transactions.length,6)
+  assert.equal(data.summary.transaction_count,5)
+  assert.equal(data.summary.revenue_usd,200)
+  assert.equal(data.summary.collected_usd,125)
+  assert.equal(data.summary.outstanding_usd,80)
+  assert.equal(data.customers[0].account_balance,85)
+  assert.equal(data.cargo_accounts[0].due_usd,150)
+  assert.equal(data.summary.profit_usd,189)
+  assert.deepEqual(data.summary.revenue_by_currency,{IQD:150000,USD:95,AED:20})
+}
+const monthly = await (await get('admin','?month=2026-12')).json()
+assert.equal(monthly.summary.shipment_count,3)
+assert.equal(monthly.summary.revenue_usd,155)
+assert.equal(monthly.summary.profit_usd,144)
+assert.equal(monthly.summary.expense_usd,20)
+assert.equal(monthly.summary.other_income_usd,9)
+assert.equal(monthly.routes[0].revenue_usd,155)
+assert.equal(monthly.modes[0].weight_kg,12)
+for (const field of ['cash_entries','loans','customers','transactions','cargo_accounts']) assert.equal(field in monthly,false)
+const unmapped = summarize(fixtures.shipments.slice(0,2),[],[],[{amount:1,currency:'CNY'}],[],true)
+assert.equal(unmapped.summary.revenue_usd,null)
+assert.equal(unmapped.customers[0].account_balance,null)
+assert.equal(unmapped.summary.operating_cost_usd,null)
+assert.equal(unmapped.summary.profit_usd,null)
+assert.deepEqual(unmapped.missing_rates,['CNY','IQD'])
+const credit = summarize([], [{...tx,type:'customer_payment',amount_usd:250}],[],[],[],true).customers[0]
+assert.equal(credit.account_balance,0)
+assert.equal(credit.credit_usd,250)
+fixtures.__dbError = 'company_costs'
+const incomplete = await (await get('admin')).json()
+assert.equal(incomplete.costs_available,false)
+assert.equal(incomplete.summary.profit_usd,null)
+fixtures.__dbError = 'shipments'
+const failed = await get('admin')
+assert.equal(failed.status,503)
+assert.doesNotMatch(await failed.text(),/secret_table/)
+delete fixtures.__dbError
+fixtures.finance_transactions = Array.from({length:1025},(_,i) => ({...tx,id:i,type:'income',amount_usd:0.01}))
+const paged = await (await get('finance')).json()
+assert.equal(paged.transactions.length,1025)
+assert.equal(paged.summary.other_income_usd,10.25)
+assert.deepEqual(fixtures.__writes || [],[])
+console.log('Finance reports passed for all roles, Erbil months, separate currencies, missing sources, credit, fixtures and 1,025 rows.')

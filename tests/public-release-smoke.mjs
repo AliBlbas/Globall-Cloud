@@ -71,7 +71,17 @@ const dubaiAir = routeOptions('dubai', 'air');
 const dubaiLand = routeOptions('dubai', 'land');
 const backToChina = routeOptions('china');
 
+const edge = await import('data:text/javascript;base64,' + Buffer.from(read('functions/_middleware.js')).toString('base64'));
+const asset = status => edge.onRequest({
+  request: new Request('https://globallcloud.com/gc-cargo-ops-20261212.css?v=3'),
+  next: async () => new Response('asset', { status, headers: { 'cache-control': 'public, max-age=14400' } }),
+});
+const [found, missing, outage] = await Promise.all([asset(200), asset(404), asset(503)]);
 const checks = [
+  ['successful stylesheets retain their cache lifetime', found.status === 200 && found.headers.get('cache-control') === 'public, max-age=14400'],
+  ['failed asset responses are never cached at the browser or edge', [missing, outage].every(r => r.status >= 400 &&
+    r.headers.get('cache-control').includes('no-store') && r.headers.get('cdn-cache-control') === 'no-store' &&
+    r.headers.get('cloudflare-cdn-cache-control') === 'no-store')],
   ['portal is Sorani, right-to-left and mobile-ready', index.includes('<html lang="ckb" dir="rtl"') && index.includes('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"')],
   ['portal is indexable with canonical and Open Graph preview metadata', !index.includes('name="robots" content="noindex"') && index.includes('<link rel="canonical" href="https://globallcloud.com/">') && index.includes('property="og:image" content="https://globallcloud.com/og-image.jpg"') && fs.existsSync(new URL('../og-image.jpg', import.meta.url))],
   ['workspace has a keyboard skip link to the main region', index.includes('class="skip-link" href="#main"') && index.includes('<main id="main" tabindex="-1">') && portalCss.includes('.skip-link:focus')],
