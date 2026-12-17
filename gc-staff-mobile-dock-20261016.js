@@ -67,7 +67,13 @@
     headTitle.textContent = 'هەموو بەشەکان';
     const headMeta = document.createElement('span');
     headMeta.textContent = 'GLOBALL CLOUD · STAFF OS';
-    head.append(headTitle, headMeta);
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'gc-staff-mobile-close';
+    dismiss.setAttribute('aria-label', 'داخستنی لیستی بەشەکان');
+    dismiss.textContent = '×';
+    dismiss.addEventListener('click', () => close());
+    head.append(headTitle, headMeta, dismiss);
 
     const moduleGrid = document.createElement('div');
     moduleGrid.className = 'gc-staff-mobile-module-grid';
@@ -209,11 +215,12 @@
 
     function open() {
       drawer.hidden = false;
+      drawer.scrollTop = 0;
       drawer.classList.add('open');
       backdrop.classList.add('open');
       menu.setAttribute('aria-expanded', 'true');
       renderDrawer();
-      drawer.querySelector('button')?.focus();
+      dismiss.focus({ preventScroll: true });
     }
     function close(restoreFocus = true) {
       drawer.classList.remove('open');
@@ -223,6 +230,14 @@
       if (restoreFocus) menu.focus();
     }
 
+    // A hidden open dialog would still trap Tab after rotating to desktop.
+    const compact = window.matchMedia('(max-width: 900px)');
+    const onLayoutChange = () => {
+      if (compact.matches || drawer.hidden) return;
+      close(false);
+      document.querySelector('.gc-side .nav-btn.active')?.focus({ preventScroll: true });
+    };
+    compact.addEventListener('change', onLayoutChange);
     backdrop.addEventListener('click', () => close());
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !drawer.hidden) close();
@@ -272,6 +287,7 @@
     shellObserver.observe(appRoot, {childList:true,subtree:true});
     syncShell();
     window.addEventListener('beforeunload', () => {
+      compact.removeEventListener('change', onLayoutChange);
       shellObserver.disconnect();
       navObserver.disconnect();
     }, {once:true});

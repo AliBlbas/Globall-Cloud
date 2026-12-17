@@ -1,5 +1,5 @@
 /* Grouped drawer layout for the existing mobile Staff OS navigation. */
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .gc-staff-mobile-module-grid {
     grid-template-columns: minmax(0, 1fr) !important;
     align-items: start;
@@ -36,8 +36,18 @@
     width: 100%;
     min-width: 0;
   }
+  #gcStaffMobileDrawer .gc-staff-mobile-module-group-items > button[aria-current="page"] {
+    border-color: #65dbe8 !important;
+    background: #104252 !important;
+    box-shadow: inset -3px 0 #65dbe8;
+  }
 }
 
+@media (min-width: 680px) and (max-width: 900px) {
+  #gcStaffMobileDrawer .gc-staff-mobile-module-group-items {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
 @media (max-width: 360px) {
   .gc-staff-mobile-module-group-items {
     grid-template-columns: minmax(0, 1fr);
