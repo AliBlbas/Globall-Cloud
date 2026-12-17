@@ -74,7 +74,7 @@ jobs:
           '
 
       - name: Check the backup settings
-        run: node scripts/backup/cli.mjs preflight --for backup
+        run: node scripts/backup/cli.mjs preflight --for backup --require-matching-project
 
       - name: Check the tools
         run: |

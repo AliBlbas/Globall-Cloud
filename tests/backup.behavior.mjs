@@ -424,6 +424,21 @@ async function runCliChecks() {
     const serviceJwt = [{ alg: 'HS256', typ: 'JWT' }, { iss: 'supabase', role: 'service_role' }].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.') + '.signature'
     r = await cli(['preflight'], slipEnv)
     check('preflight passes with a real-shaped account ID, the Session pooler and a secret key', r.code === 0)
+    const expected = 'abcdefghijklmnopqrst'
+    const mismatch = 'zyxwvutsrqponmlkjihg'
+    const guarded = { ...slipEnv, SUPABASE_PROJECT_REF: expected, SUPABASE_URL: 'https://' + expected + '.supabase.co' }
+    const strict = ['preflight', '--for', 'backup', '--require-matching-project']
+    r = await cli(strict, guarded)
+    check('backup guard accepts a matching Session pooler and Storage project', r.code === 0)
+    r = await cli(strict, { ...guarded, SUPABASE_DB_URL: guarded.SUPABASE_DB_URL.replace(expected, mismatch) })
+    check('backup guard rejects a different DB project without echoing the connection', r.code !== 0 && /same project/.test(r.stderr) && !r.stderr.includes(mismatch))
+    r = await cli(strict, { ...guarded, SUPABASE_URL: 'https://' + mismatch + '.supabase.co' })
+    check('backup guard rejects a different Storage project', r.code !== 0 && /configured backup project/.test(r.stderr))
+    r = await cli(strict, { ...guarded, SUPABASE_DB_URL: guarded.SUPABASE_DB_URL + '?host=localhost' })
+    check('backup guard rejects connection-string overrides', r.code !== 0 && /no connection overrides/.test(r.stderr))
+    r = await cli(strict, { ...guarded, SUPABASE_DB_URL: guarded.SUPABASE_DB_URL + '?sslmode=require' })
+    check('backup guard permits a single supported TLS mode', r.code === 0)
+
     r = await cli(['preflight'], { ...slipEnv, SUPABASE_SERVICE_ROLE_KEY: serviceJwt })
     check('preflight still accepts a legacy service_role key', r.code === 0)
 
@@ -501,6 +516,7 @@ const selftest = existsSync(join(ROOT, '.github/workflows/backup-selftest.yml'))
 check('the backup workflow exists and runs daily and on demand', /schedule:\s*\n\s*- cron: '\d+ \d+ \* \* \*'/.test(wf) && wf.includes('workflow_dispatch:'))
 check('backup runs never overlap', /concurrency:\s*\n\s*group: backup-r2\s*\n\s*cancel-in-progress: false/.test(wf))
 check('every action in the backup workflows is pinned to a commit', [...(wf + selftest).matchAll(/uses:\s*(\S+)/g)].every((m) => /@[0-9a-f]{40}$/.test(m[1])))
+check('the live workflow requires matching backup project refs', wf.includes('preflight --for backup --require-matching-project'))
 check('the workflow masks the database password before any step can print it', wf.includes('::add-mask::') && wf.indexOf('::add-mask::') < wf.indexOf('dump-db.sh') && wf.indexOf('::add-mask::') < wf.indexOf('preflight'))
 check('only the backup job holds production credentials; the drill can only read the backup', (() => {
   const drill = wf.slice(wf.indexOf('  restore-drill:'), wf.indexOf('  report:'))

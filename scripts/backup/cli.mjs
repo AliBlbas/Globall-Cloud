@@ -166,6 +166,32 @@ async function preflight(args) {
       if (/\.pooler\.supabase\.com$/i.test(url.hostname) && url.port === '6543') problems.push('SUPABASE_DB_URL is the Transaction pooler (port 6543); use the Session pooler (port 5432)')
     } catch { problems.push('SUPABASE_DB_URL is not a valid connection string') }
   }
+  if (mode === 'backup' && args['require-matching-project']) {
+    const ref = env.SUPABASE_PROJECT_REF || ''
+    let storageMatches = false
+    try {
+      const storage = new URL(env.SUPABASE_URL)
+      storageMatches = /^[a-z0-9]{20}$/.test(ref) &&
+        storage.origin === 'https://' + ref + '.supabase.co' &&
+        storage.pathname === '/' && !storage.username && !storage.password && !storage.search && !storage.hash
+    } catch {}
+    if (!storageMatches) problems.push('SUPABASE_URL must be the HTTPS endpoint for the configured backup project')
+    if (env.SUPABASE_DB_URL) {
+      let dbMatches = false
+      try {
+        const db = new URL(env.SUPABASE_DB_URL)
+        const params = [...db.searchParams]
+        dbMatches = /^[a-z0-9]{20}$/.test(ref) &&
+          /^postgres(ql)?:$/.test(db.protocol) &&
+          /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(db.hostname) &&
+          (db.port === '' || db.port === '5432') &&
+          db.username === 'postgres.' + ref && db.pathname === '/postgres' && !db.hash &&
+          (params.length === 0 || (params.length === 1 && params[0][0] === 'sslmode' &&
+            ['require', 'verify-ca', 'verify-full'].includes(params[0][1])))
+      } catch {}
+      if (!dbMatches) problems.push('SUPABASE_DB_URL must use the same project as SUPABASE_URL via its Session pooler, with no connection overrides')
+    }
+  }
   const gpgCheck = await run('gpg', ['--version']).catch(() => ({ code: 1 }))
   if (gpgCheck.code !== 0) problems.push('gpg is not installed')
   if (missing.length || problems.length) {
