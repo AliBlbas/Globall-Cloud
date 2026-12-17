@@ -238,6 +238,11 @@ async function contractChecks(browserName, browser) {
     const places = await page.locator('[data-warehouse-place]').evaluateAll((buttons) => buttons.map((b) => b.getAttribute('data-warehouse-place')))
     check('hub has exactly four warehouse choices', places.length === 4 && places.join(',') === 'dubai,china,usa,erbil', places.join(','))
 
+    await page.evaluate(() => window.gcCargoSections.render('loads-erbil'))
+    await assertOnly(await codes(page), ['DXB-ONWAY','CHN-ONWAY','USA-ONWAY'], ['DXB-ARRIVED','CHN-ARRIVED','USA-ARRIVED'], 'Erbil cargo shows all three origins in transit, not arrived')
+    await clickAndWait(page, '[data-eb="arrived"]')
+    await assertOnly(await codes(page), ['DXB-ARRIVED','CHN-ARRIVED','USA-ARRIVED'], ['DXB-ONWAY','CHN-ONWAY','USA-ONWAY'], 'Erbil cargo arrived filter does not mix in-transit loads')
+
     // Non-Erbil branches are origin-locked receiving stock. Cancelled and shipped records are
     // deliberately present in the same API response to ensure filtering is not just UI labels.
     for (const origin of ['dubai', 'china', 'usa']) {
@@ -266,9 +271,9 @@ async function contractChecks(browserName, browser) {
       await clickAndWait(page, `[data-warehouse-origin="${origin}"]`)
       await page.waitForTimeout(80)
       const sourceText = await codes(page)
-      const keep = origin === 'dubai' ? ['GC-ERB-DXB-PARTIAL', 'DXB-ONWAY', 'DXB-ARRIVED'] : origin === 'china' ? ['GC-ERB-CHN', 'CHN-ONWAY', 'CHN-ARRIVED'] : ['GC-ERB-USA', 'USA-ONWAY', 'USA-ARRIVED']
+      const keep = origin === 'dubai' ? ['GC-ERB-DXB-PARTIAL', 'DXB-ARRIVED'] : origin === 'china' ? ['GC-ERB-CHN', 'CHN-ARRIVED'] : ['GC-ERB-USA', 'USA-ARRIVED']
       const forbidden = ['GC-ERB-DXB-PARTIAL', 'GC-ERB-CHN', 'GC-ERB-USA', 'DXB-ONWAY', 'CHN-ONWAY', 'USA-ONWAY', 'DXB-CLOSED', 'ERB-CANCELLED'].filter((value) => !keep.includes(value))
-      await assertOnly(sourceText, keep, forbidden, `Erbil ${origin} stock, on-way chips, and counts are origin-only`)
+      await assertOnly(sourceText, keep, forbidden, `Erbil ${origin} stock is origin-only and excludes loads in transit`)
       check(`Erbil ${origin} view has a source back control`, await page.locator('[data-erbil-sources-back]').count() === 1)
       check(`Erbil ${origin} excludes delivered and zero-remaining rows`, !sourceText.includes('GC-ERB-DXB-DELIVERED') && !sourceText.includes('GC-ERB-DXB-ZERO'))
       if (origin === 'dubai') {
