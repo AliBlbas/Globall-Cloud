@@ -11,6 +11,8 @@
   },
   "scripts": {
     "build": "node scripts/cloudflare-build.mjs",
+    "backup:check": "node scripts/backup/setup.mjs --check",
+    "backup:setup": "node scripts/backup/setup.mjs --apply",
     "test": "node tests/validate.mjs",
     "test:public-release": "node tests/public-release-smoke.mjs",
     "test:contracts": "node scripts/production-contracts.mjs",

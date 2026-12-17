@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { createS3Client, signRequest, uriEncode, encodeKeyPath } from '../scripts/backup/s3.mjs'
 import { createStorageClient, encodeObjectPath } from '../scripts/backup/storage.mjs'
 import {
+  BACKUP_KEYS, PRODUCTION_REF, validateProductionSetting,
   CRON_JOB_LINE, QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg, datePath, isStamp, keys, parseQualifiedName, planDataRestore,
   projectRefFromUrl, rowCounts, sanitizePsqlOutput, scanCopyBlocks, sha256Hex, shrinkingTables, stampOf,
 } from '../scripts/backup/lib.mjs'
@@ -427,6 +428,33 @@ async function runCliChecks() {
     r = await cli(['preflight'], { ...slipEnv, SUPABASE_SERVICE_ROLE_KEY: serviceJwt })
     check('preflight still accepts a legacy service_role key', r.code === 0)
 
+    const prodShape = { ...slipEnv, SUPABASE_PROJECT_REF: PRODUCTION_REF, SUPABASE_URL: `https://${PRODUCTION_REF}.supabase.co`,
+      SUPABASE_DB_URL: slipEnv.SUPABASE_DB_URL.replace('abcdefghijklmnopqrst',PRODUCTION_REF).replace(':pw@',':local%23test@'),
+      SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY, R2_ACCESS_KEY_ID:'a'.repeat(32), R2_SECRET_ACCESS_KEY:'b'.repeat(64) }
+    r = await cli(['preflight'],prodShape)
+    check('preflight accepts the correct project and credential formats without connecting',r.code === 0)
+    const incorrect = {
+      SUPABASE_DB_URL: [slipEnv.SUPABASE_DB_URL,prodShape.SUPABASE_DB_URL+'?host=elsewhere',prodShape.SUPABASE_DB_URL.replace('local%23test','%5BPASSWORD%5D'),
+        prodShape.SUPABASE_DB_URL.replace('pooler.supabase.com','example.invalid'),prodShape.SUPABASE_DB_URL.replace('/postgres.','/admin.')],
+      R2_SECRET_ACCESS_KEY: ['cfat_'+'x'.repeat(40), 'b'.repeat(63)],
+      R2_ACCESS_KEY_ID: ['bad-id'],
+      SUPABASE_SERVICE_ROLE_KEY: [serviceJwt,anonJwt,'sb_publishable_TEST'],
+      BACKUP_PASSPHRASE: ['tiny\n'+'x'.repeat(32),'x'.repeat(30)+'\r','a\0b'+'y'.repeat(20)]
+    }
+    for (const [name,samples] of Object.entries(incorrect)) {
+      check('unsafe '+name+' is rejected without echoing the supplied value',BACKUP_KEYS.includes(name) && samples.every(value => {
+        const problem = validateProductionSetting(name,value)
+        return problem && !problem.includes(value)
+      }))
+    }
+    check('GnuPG cannot silently truncate a multiline encryption passphrase',throwsLike(()=>createGpg('tiny\n'+'d'.repeat(22)),/single line/))
+    rmSync(summaryFile,{force:true})
+    r = await cli(['preflight'],{...prodShape,SUPABASE_DB_URL:slipEnv.SUPABASE_DB_URL,BACKUP_PASSPHRASE:'unsafe\n'+'p'.repeat(28),R2_SECRET_ACCESS_KEY:'cfat_'+'m'.repeat(32)})
+    const problem = readFileSync(summaryFile,'utf8') + r.stdout + r.stderr
+    check('the production runner stops before dumping for an unrelated project, a multi-line secret or the wrong R2 token',
+      r.code !== 0 && problem.includes('Session pooler for this project') && problem.includes('single line') && problem.includes('S3 secret access key') &&
+      !/abcdefghijklmnopqrst|unsafe|pppppppp|cfat_|mmmmmmmmm/.test(problem))
+
     // ---- corruption is caught
     s3.corrupt(keys.dbFile(S1, 'data.sql.gpg'))
     r = await cli(['verify', '--db-set', S1, '--storage-set', 'none'])
@@ -514,7 +542,7 @@ check('the restore drill restores only into the local database on the runner', w
 check('failures open a GitHub issue and every run is recorded', /alert --result/.test(wf) && /record --stamp/.test(wf) && /issues: write/.test(wf))
 check('the self-test runs on backup changes without any secrets', /pull_request:/.test(selftest) && selftest.includes('scripts/backup/**') && !/secrets\./.test(selftest))
 const ls = readdirSync(join(ROOT, 'scripts/backup')).sort()
-check('the backup scripts are all in place', same(ls, ['cli.mjs', 'dump-db.sh', 'lib.mjs', 'local-supabase.sh', 'managed-extras.sql', 'outbound.sql', 's3.mjs', 'storage.mjs']))
+check('the backup scripts are all in place', same(ls, ['cli.mjs', 'dump-db.sh', 'lib.mjs', 'local-supabase.sh', 'managed-extras.sql', 'outbound.sql', 's3.mjs', 'setup.mjs', 'storage.mjs']))
 check('the dump uses the official Supabase CLI and checks its output', /db dump --remote="\$SUPABASE_DB_URL" --role-only/.test(read('scripts/backup/dump-db.sh')) && /--data-only --use-copy/.test(read('scripts/backup/dump-db.sh')) && /set -euo pipefail/.test(read('scripts/backup/dump-db.sh')) && /umask 077/.test(read('scripts/backup/dump-db.sh')))
 check('the runbook explains setup, restore and failures', existsSync(join(ROOT, 'docs/BACKUP-RUNBOOK.md')) && ['## Setup', '## Restore', 'When a backup fails'].every((h) => read('docs/BACKUP-RUNBOOK.md').includes(h)))
 

@@ -12,6 +12,53 @@ import { join } from 'node:path'
 export const PRODUCTION_REF = 'ahslifnthiwfkmaswjno'
 export const DEFAULT_BUCKET = 'globall-cloud-backups'
 
+export const BACKUP_KEYS = Object.freeze(['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'BACKUP_PASSPHRASE', 'SUPABASE_DB_URL', 'SUPABASE_SERVICE_ROLE_KEY'])
+
+// These checks run before opening any connection. Messages must never contain
+// a password, database URL, key, or account ID because this repo has public logs.
+export function validateProductionSetting(name, value) {
+  if (!value || !value.trim()) return 'a value is required'
+  if (name === 'BACKUP_PASSPHRASE') {
+    // GnuPG reads only the first line from --passphrase-fd.
+    if (/[\r\n\0]/.test(value)) return 'use a single line, without a line break or NUL'
+    if (value.length < 16) return 'use at least 16 characters'
+    return ''
+  }
+  if (/[\s\0]/.test(value)) return 'remove whitespace'
+  if (name === 'R2_ACCOUNT_ID' || name === 'R2_ACCESS_KEY_ID') {
+    return /^[a-f0-9]{32}$/i.test(value) ? '' : 'use the 32-character hexadecimal ID'
+  }
+  if (name === 'R2_SECRET_ACCESS_KEY') {
+    return /^[a-f0-9]{64}$/i.test(value) ? '' : 'use the S3 secret access key, not the Cloudflare API token'
+  }
+  if (name === 'SUPABASE_DB_URL') {
+    try {
+      const u = new URL(value)
+      const password = decodeURIComponent(u.password)
+      if (!/^postgres(ql)?:$/.test(u.protocol) || !password ||
+          /\[(?:YOUR[-_ ]?)?PASSWORD\]/i.test(password) || /[\r\n\0]/.test(password)) return 'use the full Postgres URL with its URL-encoded password'
+      if (u.username !== 'postgres.' + PRODUCTION_REF || u.pathname !== '/postgres' ||
+          !/^[a-z0-9-]+\.pooler\.supabase\.com$/i.test(u.hostname) || (u.port && u.port !== '5432')) {
+        return 'use the Session pooler for this project on port 5432'
+      }
+      if (u.hash || [...u.searchParams].some(([key,val]) => key !== 'sslmode' || !['require','verify-ca','verify-full'].includes(val))) {
+        return 'use the original Session pooler URL without connection overrides'
+      }
+    } catch { return 'use a valid Postgres URL with a URL-encoded password' }
+    return ''
+  }
+  if (name === 'SUPABASE_SERVICE_ROLE_KEY') {
+    if (/^sb_secret_[A-Za-z0-9_-]{12,}$/.test(value)) return ''
+    try {
+      const pieces = value.split('.')
+      const claims = JSON.parse(Buffer.from(pieces[1], 'base64url').toString('utf8'))
+      if (pieces.length === 3 && pieces[2] && claims?.role === 'service_role' && claims.ref === PRODUCTION_REF) return ''
+    } catch { /* Never echo malformed credentials. */ }
+    return 'use a secret Storage key for this project'
+  }
+  return 'unknown backup setting'
+}
+
 // Schemas that `supabase db dump` (schema part) does not create. Their tables
 // already exist in any fresh Supabase project, so a restore only loads rows
 // into them. Mirrors the CLI's own exclusion list.
@@ -85,6 +132,7 @@ export function sample(items, count) {
 // passphrase can decrypt a file by hand: gpg --decrypt file.gpg
 export function createGpg(passphrase) {
   if (!passphrase || String(passphrase).length < 16) throw new Error('BACKUP_PASSPHRASE must be at least 16 characters')
+  if (/[\r\n\0]/.test(String(passphrase))) throw new Error('BACKUP_PASSPHRASE must use a single line')
   const home = mkdtempSync(join(tmpdir(), 'gc-backup-gnupg-'))
   function run(args, input) {
     return new Promise((resolve, reject) => {

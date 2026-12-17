@@ -22,6 +22,7 @@ import { join } from 'node:path'
 import { createS3Client } from './s3.mjs'
 import { createStorageClient } from './storage.mjs'
 import {
+  BACKUP_KEYS, PRODUCTION_REF, validateProductionSetting,
   DB_FILES, DEFAULT_BUCKET, MANAGED_SCHEMAS, QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg, CRON_JOB_LINE,
   formatBytes, isStamp, keys, mapLimit, planDataRestore, projectRefFromUrl, qualified, requireEnv, rowCounts,
   sample, sanitizePsqlOutput, sha256Hex, shrinkingTables, stampOf,
@@ -125,7 +126,7 @@ function psql(dbUrl, argv, opts) {
 // ------------------------------------------------------------------ preflight
 
 const NEEDS = {
-  backup: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'BACKUP_PASSPHRASE', 'SUPABASE_DB_URL', 'SUPABASE_SERVICE_ROLE_KEY'],
+  backup: BACKUP_KEYS,
   drill: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'BACKUP_PASSPHRASE'],
 }
 
@@ -165,6 +166,17 @@ async function preflight(args) {
       if (/^db\.[a-z0-9]+\.supabase\.co$/i.test(url.hostname)) problems.push('SUPABASE_DB_URL is the direct connection, which GitHub runners cannot reach (IPv6 only); use the Session pooler address (…pooler.supabase.com, port 5432)')
       if (/\.pooler\.supabase\.com$/i.test(url.hostname) && url.port === '6543') problems.push('SUPABASE_DB_URL is the Transaction pooler (port 6543); use the Session pooler (port 5432)')
     } catch { problems.push('SUPABASE_DB_URL is not a valid connection string') }
+  }
+  if (projectRef() === PRODUCTION_REF) {
+    for (const name of need) {
+      if (!env[name]) continue
+      const problem = validateProductionSetting(name, env[name])
+      if (problem) problems.push(`${name} · ${problem}`)
+    }
+    if (mode === 'backup' && projectRefFromUrl(env.SUPABASE_URL) !== PRODUCTION_REF) problems.push('SUPABASE_URL must match this project')
+    if (env.R2_ENDPOINT || (env.R2_BUCKET && env.R2_BUCKET !== DEFAULT_BUCKET)) problems.push('Check the production R2 endpoint and bucket')
+  } else if (/[\r\n\0]/.test(env.BACKUP_PASSPHRASE || '')) {
+    problems.push('BACKUP_PASSPHRASE must use a single line')
   }
   const gpgCheck = await run('gpg', ['--version']).catch(() => ({ code: 1 }))
   if (gpgCheck.code !== 0) problems.push('gpg is not installed')
