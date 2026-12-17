@@ -74,7 +74,7 @@
     document.head.appendChild(link);
   };
 
-  const loadOne = (src) => new Promise((resolve) => {
+  const loadOne = (src, retry = false) => new Promise((resolve) => {
     const existing = document.querySelector('script[data-gc-enhancement-script="' + src + '"]');
     if (existing?.dataset.gcLoadState === 'loaded' || existing?.dataset.gcLoadState === 'failed' || existing?.dataset.gcLoadState === 'timeout') {
       return resolve(existing.dataset.gcLoadState === 'loaded');
@@ -94,12 +94,22 @@
       resolve(loadState === 'loaded');
     };
     const watchdog = setTimeout(() => finish('timeout'), 10000);
-    script.src = src;
+    const url = new URL(src, location.href);
+    if (retry) url.searchParams.set('gc_asset_retry', '1');
+    script.src = url.href;
     script.defer = false;
     script.dataset.gcEnhancementScript = src;
     script.dataset.gcLoadState = 'loading';
     script.onload = () => finish('loaded');
-    script.onerror = () => finish('failed');
+    script.onerror = () => {
+      if (retry) return finish('failed');
+      if (settled) return;
+      // Wait for a single recovery attempt before starting the next dependent script.
+      settled = true;
+      clearTimeout(watchdog);
+      script.remove();
+      setTimeout(() => resolve(loadOne(src, true)), 250);
+    };
     document.body.appendChild(script);
   });
 

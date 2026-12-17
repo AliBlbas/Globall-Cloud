@@ -2052,16 +2052,322 @@
   }
   async function customerCode(id) { const c=state.data.customers.find(x=>String(x.id)===String(id));if(!c)return;const code=c.gc_code||c.code;openModal(`GC Identity · ${code}`,`<div class="qr-wrap"><div><div class="code-box"><canvas id="gcQr" width="220" height="220"></canvas></div></div><div><div class="barcode-box"><svg id="gcBarcode"></svg></div><p class="muted" style="margin-top:10px;text-align:center">${esc(c.name||'')} · ${esc(c.phone||'')}</p></div></div>`,'<button class="btn" id="printCode">چاپ</button><button class="btn" data-close>داخستن</button>'); try{if(window.QRCode)await window.QRCode.toCanvas(document.getElementById('gcQr'),`${location.origin}/track?gc=${encodeURIComponent(code)}`,{width:220,margin:2});if(window.JsBarcode)window.JsBarcode('#gcBarcode',code,{format:'CODE128',width:2,height:64,displayValue:true});}catch(e){toast(e.message,'bad')}document.getElementById('printCode').onclick=()=>window.print(); }
 
+  const canChangePricing = () => ['super_admin', 'admin'].includes(state.staff?.role);
+  const canCreateRate = () => canChangePricing() || state.staff?.role === 'accountant';
+  const rateAmount = row => row.amount ?? row.price_usd;
+  const rateCurrency = row => text(row.currency || 'USD').toUpperCase();
+  const routeLabel = place => ({
+    china: 'چین', dubai: 'دوبەی', uae: 'ئیمارات', erbil: 'هەولێر', usa: 'ئەمریکا'
+  })[text(place).toLowerCase()] || text(place) || '—';
+  const pricingModes = () => MODES.map(mode => `<option value="${mode}">${modeLabel(mode)}</option>`).join('');
+  const rateStatus = row => {
+    if (row.is_active === false) return 'ناچالاک';
+    const today = datetimeLocal(new Date()).slice(0, 10);
+    if (row.effective_to && row.effective_to < today) return 'بەسەرچووە';
+    if (row.effective_from && row.effective_from > today) return 'داهاتوو';
+    return 'چالاک';
+  };
+  const usableKgRate = row => rateStatus(row) === 'چالاک' && text(row.unit).toLowerCase() === 'kg'
+    && ['USD', 'IQD'].includes(rateCurrency(row)) && MODES.includes(row.transport_mode)
+    && text(rateAmount(row)) !== '' && Number.isFinite(Number(rateAmount(row))) && Number(rateAmount(row)) >= 0;
+
+  function rateRow(row) {
+    const status = rateStatus(row);
+    const active = status === 'چالاک';
+    const amount = rateAmount(row);
+    const value = text(amount) !== '' && Number.isFinite(Number(amount)) ? money(amount, rateCurrency(row)) : '—';
+    const min = row.transit_min_days, max = row.transit_max_days;
+    const days = min == null && max == null ? '—'
+      : min != null && max != null ? (Number(min) === Number(max) ? min : min + '–' + max) + ' ڕۆژ'
+      : min != null ? 'لانیکەم ' + min + ' ڕۆژ' : 'زۆرترین ' + max + ' ڕۆژ';
+    const title = row.product_type || row.name_ku || '—';
+    const use = usableKgRate(row);
+    const edit = canChangePricing();
+    return `<article class="rate-card">
+      <div class="rate-line">
+        <span class="rate-mode">${esc(modeLabel(row.transport_mode))}</span>
+        <span class="rate-state${active ? ' current' : ''}">${status}</span>
+      </div>
+      <h3 dir="auto">${esc(title)}</h3>
+      <p><bdi>${esc(routeLabel(row.origin_key))}</bdi> بۆ <bdi>${esc(routeLabel(row.destination_key))}</bdi></p>
+      <div class="rate-line rate-figures">
+        <strong dir="ltr">${esc(value)} / ${esc(row.unit || '—')}</strong>
+        <span>${esc(days)}</span>
+      </div>
+      ${row.effective_from || row.effective_to ? `<small>${row.effective_from ? 'لە <bdi dir="ltr">' + esc(row.effective_from) + '</bdi>' : ''} ${row.effective_to ? 'تا <bdi dir="ltr">' + esc(row.effective_to) + '</bdi>' : ''}</small>` : ''}
+      ${use || edit ? `<div class="rate-controls">
+        ${use ? `<button type="button" class="btn" data-use-rate="${esc(row.id)}" aria-label="حیسابکردن بە نرخی ${esc(title)}">بۆ حاسیبە</button>` : ''}
+        ${edit ? `<button type="button" class="btn" data-edit-rate="${esc(row.id)}" aria-label="دەستکاری نرخی ${esc(title)}">دەستکاری</button>` : ''}
+      </div>` : ''}
+    </article>`;
+  }
+
   async function renderPricing() {
     const renderId = activeTabLoadId;
-    const r = await ops('pricing');
+    const result = await ops('pricing');
     if (renderId !== activeTabLoadId || state.tab !== 'pricing') return;
-    state.data.pricing=r;const rates=r.rates||[];const fx=r.exchange_rates||[];document.getElementById('view').innerHTML=`<div class="section-head"><div><div class="eyebrow">نرخ و تێچوو</div><h1>نرخەکان</h1><p>هەموو نرخەکان editable ـن و FX تاریخچەی هەیە.</p></div><div class="actions"><button class="btn primary" id="newRate">+ نرخێکی نوێ</button><button class="btn" id="newFx">+ نرخەی USD/IQD</button></div></div><div class="three-col"><section class="card"><div class="card-head"><h3>China Air</h3><span class="pill">kg</span></div>${rates.filter(x=>String(x.origin_key).toLowerCase().includes('china')&&x.transport_mode==='air').map(rateRow).join('')||'<div class="empty">داتا نییە.</div>'}</section><section class="card"><div class="card-head"><h3>UAE Air / Land</h3><span class="pill">route</span></div>${rates.filter(x=>String(x.origin_key).toLowerCase().includes('uae')||String(x.origin_key).toLowerCase().includes('dubai')).map(rateRow).join('')||'<div class="empty">داتا نییە.</div>'}</section><section class="card"><div class="card-head"><h3>هەموو نرخەکان</h3><span class="pill mint">${rates.length}</span></div>${rates.slice(0,15).map(rateRow).join('')||'<div class="empty">داتا نییە.</div>'}</section></div><section class="card" style="margin-top:10px"><div class="card-head"><h3>USD / IQD</h3><span class="pill warn">History</span></div><div class="table-wrap" tabindex="0" role="region" aria-label="نرخەکان"><table class="table"><thead><tr><th>Rate</th><th>Source</th><th>Effective</th><th>Updated</th></tr></thead><tbody>${fx.slice(0,20).map(x=>`<tr><td class="mono"><b>${esc(x.rate??x.usd_to_iqd??'—')}</b></td><td>${esc(x.source_note||x.source||'manual')}</td><td>${esc(x.effective_from||x.effective_on||'')}</td><td>${esc(date(x.updated_at||x.created_at))}</td></tr>`).join('')||'<tr><td colspan="4"><div class="empty">هیچ FX history نییە.</div></td></tr>'}</tbody></table></div></section><section class="card" style="margin-top:10px"><div class="card-head"><h3>Calculator</h3><span class="pill">Volumetric / 6000</span></div><form id="calcForm" class="form-grid"><div class="form-field"><label>جۆری گواستنەوە</label><select class="field" name="transport_mode"><option value="air">Air</option><option value="sea">Sea</option><option value="land">Land</option></select></div><div class="form-field"><label>نرخ بۆ هەر یەکەیەک</label><input class="field" name="rate" type="number" step="0.01" value="9"></div><div class="form-field"><label>کێشی ڕاستەقینە (kg)</label><input class="field" name="actual_weight" type="number" step="0.01"></div><div class="form-field"><label>درێژی (cm)</label><input class="field" name="length_cm" type="number" step="0.01"></div><div class="form-field"><label>پانی (cm)</label><input class="field" name="width_cm" type="number" step="0.01"></div><div class="form-field"><label>بەرزی (cm)</label><input class="field" name="height_cm" type="number" step="0.01"></div></form><div id="calcResult" class="kpi" style="margin-top:10px"><span>حیساب</span><strong>0.00</strong><small>USD</small></div><button class="btn primary" id="runCalc" style="margin-top:8px">حیساب بکە</button></section>`; document.querySelectorAll('[data-edit-rate]').forEach(b=>b.onclick=()=>editRate(b.dataset.editRate));document.getElementById('newRate').onclick=newRateModal;document.getElementById('newFx').onclick=newFxModal;associateFieldLabels(document.getElementById('calcForm'));
-    document.getElementById('runCalc').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('calcForm')).entries());try{const r=await opsPost('quote_calculate',{...d,origin_key:'china',destination_key:'erbil',product_type:'General goods / no battery / no screen'});document.querySelector('#calcResult strong').textContent=money(r.total,r.currency)}catch(e){const actual=Number(d.actual_weight||0),v=(Number(d.length_cm||0)*Number(d.width_cm||0)*Number(d.height_cm||0))/6000,b=Math.max(actual,v),total=b*Number(d.rate||0);document.querySelector('#calcResult strong').textContent=money(total)}} }
-  function rateRow(x){return `<div class="mini-row"><div><b>${esc(x.product_type||x.name_ku||'Rate')}</b><span>${esc(x.origin_key||'')} → ${esc(x.destination_key||'')} · ${esc(x.transit_min_days??'—')}-${esc(x.transit_max_days??'—')} days</span></div><div style="text-align:end"><strong class="mono">${esc(x.amount??x.price_usd??'—')} ${esc(x.currency||'USD')}</strong><button class="btn" data-edit-rate="${esc(x.id)}" style="display:block;margin-top:5px">دەستکاری</button></div></div>` }
-  function newRateModal(){openModal('زیادکردنی نرخ',`<form id="rateForm" class="form-grid"><div class="form-field"><label>Origin</label><input class="field" name="origin_key" placeholder="china"></div><div class="form-field"><label>Destination</label><input class="field" name="destination_key" value="erbil"></div><div class="form-field"><label>Mode</label><select class="field" name="transport_mode">${MODES.map(x=>`<option value="${x}">${modeLabel(x)}</option>`).join('')}</select></div><div class="form-field"><label>Product type</label><input class="field" name="product_type" required></div><div class="form-field"><label>Amount</label><input class="field" name="amount" type="number" step="0.01" min="0" required></div><div class="form-field"><label>Unit</label><select class="field" name="unit"><option value="kg">kg</option><option value="cbm">cbm</option></select></div><div class="form-field"><label>Min days</label><input class="field" name="transit_min_days" type="number"></div><div class="form-field"><label>Max days</label><input class="field" name="transit_max_days" type="number"></div><div class="form-field full"><label>Notes</label><textarea class="field" name="notes"></textarea></div></form>`,'<button class="btn" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveRate">دروستکردن</button>');document.getElementById('saveRate').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('rateForm')).entries());try{await hubPost('pricing_create',{...d,price_usd:d.amount});closeModal();toast('نرخ زیاد کرا');await renderPricing()}catch(e){toast(e.message,'bad')}};}
-  function editRate(id){const x=(state.data.pricing.rates||[]).find(r=>String(r.id)===String(id));if(!x)return;openModal('دەستکاری نرخ',`<form id="editRate" class="form-grid"><input type="hidden" name="id" value="${esc(x.id)}"><div class="form-field"><label>Product</label><input class="field" value="${esc(x.product_type)}" disabled></div><div class="form-field"><label>Amount</label><input class="field" name="amount" type="number" step="0.01" value="${esc(x.amount??0)}"></div><div class="form-field"><label>Min days</label><input class="field" name="transit_min_days" type="number" value="${esc(x.transit_min_days??'')}"></div><div class="form-field"><label>Max days</label><input class="field" name="transit_max_days" type="number" value="${esc(x.transit_max_days??'')}"></div><div class="form-field"><label>حالت</label><select class="field" name="is_active"><option value="true" ${x.is_active!==false?'selected':''}>چالاک</option><option value="false" ${x.is_active===false?'selected':''}>ناچالاک</option></select></div><div class="form-field full"><label>Notes</label><textarea class="field" name="notes">${esc(x.notes||'')}</textarea></div></form>`,'<button class="btn" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveEditRate">پاشەکەوت</button>');document.getElementById('saveEditRate').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('editRate')).entries());d.is_active=d.is_active==='true';d.transit_min_days=d.transit_min_days===''?null:Number(d.transit_min_days);d.transit_max_days=d.transit_max_days===''?null:Number(d.transit_max_days);try{await opsPost('pricing_update',{...d,amount:Number(d.amount)});closeModal();toast('نرخ نوێکرایەوە');await renderPricing()}catch(e){toast(e.message,'bad')}};}
-  function newFxModal(){openModal('گۆڕینی USD/IQD',`<form id="fxForm" class="form-grid"><div class="form-field"><label>USD → IQD</label><input class="field" name="usd_to_iqd" type="number" step="0.01" required placeholder="1550"></div><div class="form-field"><label>Source</label><input class="field" name="source" value="manual"></div></form>`,'<button class="btn" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveFx">پاشەکەوت</button>');document.getElementById('saveFx').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('fxForm')).entries());try{await opsPost('fx_update',d);closeModal();toast('FX نوێکرایەوە');await renderPricing()}catch(e){toast(e.message,'bad')}};}
+    if (!Array.isArray(result?.rates) || !Array.isArray(result?.exchange_rates)) {
+      throw new Error('لیستی نرخەکان بە تەواوی نەگەیشت. دووبارە هەوڵ بدەرەوە.');
+    }
+    state.data.pricing = result;
+    const rates = result.rates, fx = result.exchange_rates;
+    const origins = [...new Set(rates.map(row => text(row.origin_key)).filter(Boolean))];
+    const view = document.getElementById('view');
+    view.innerHTML = `<div id="pricingWorkspace">
+      <div class="section-head"><div><div class="eyebrow">نرخی گواستنەوە</div>
+        <h1>نرخەکان</h1><p>بە پێی جۆری کاڵا، شوێن و ڕێگای گواستنەوە بگەڕێ.</p></div>
+        <div class="actions">
+          ${canCreateRate() ? '<button type="button" class="btn primary" id="newRate">+ نرخی نوێ</button>' : ''}
+          ${canChangePricing() ? '<button type="button" class="btn" id="newFx">+ نرخی دۆلار</button>' : ''}
+          <button type="button" class="btn" id="goCalculator">حاسیبە</button>
+          <button type="button" class="btn" id="goExchange">مێژووی دۆلار</button>
+        </div>
+      </div>
+      <section aria-label="لیستی نرخەکان">
+        <div class="rate-filters">
+          <input type="search" class="field" id="rateSearch" placeholder="ناوی کاڵا، شوێن یان دراو" aria-label="گەڕان لە نرخەکان" autocomplete="off">
+          <select class="field" id="rateOrigin" aria-label="شوێنی بارکردن"><option value="">هەموو شوێنەکان</option>
+            ${origins.map(place => `<option value="${esc(place)}">${esc(routeLabel(place))}</option>`).join('')}
+          </select>
+          <select class="field" id="rateMode" aria-label="جۆری گواستنەوە"><option value="">هەموو ڕێگاکان</option>${pricingModes()}</select>
+          <select class="field" id="rateState" aria-label="دۆخی نرخ"><option value="">هەموو دۆخەکان</option>
+            <option value="active">چالاک</option><option value="inactive">ناچالاک و نرخەکانی تر</option></select>
+        </div>
+        <div class="rate-line rate-summary"><span id="rateCount" role="status"></span>
+          <button type="button" class="btn" id="resetRates" hidden>پاککردنەوەی فلتەر</button>
+        </div>
+        <div id="rateCards" class="rate-cards"></div>
+      </section>
+      ${calculatorMarkup()}
+      <section class="card" aria-labelledby="exchangeHeading">
+        <div class="card-head"><h3 tabindex="-1" id="exchangeHeading">مێژووی نرخی دۆلار</h3><bdi dir="ltr" class="pill">USD / IQD</bdi></div>
+        <div class="exchange-rows">${fx.map(item => `<article>
+          <div><strong dir="ltr">1 USD = ${esc(item.rate ?? item.usd_to_iqd ?? '—')} IQD</strong>
+            <span>سەرچاوە · <bdi>${esc(item.source_note || item.source || 'دەستی')}</bdi></span></div>
+          <div><span>بەرواری کارپێکردن · <bdi dir="ltr">${esc(item.effective_from || item.effective_on || '—')}</bdi></span>
+            <span>نوێکردنەوە · ${esc(date(item.updated_at || item.created_at))}</span></div>
+        </article>`).join('') || '<div class="empty">هێشتا نرخی دۆلار تۆمار نەکراوە.</div>'}</div>
+      </section>
+    </div>`;
+    const search = view.querySelector('#rateSearch'), origin = view.querySelector('#rateOrigin');
+    const mode = view.querySelector('#rateMode'), status = view.querySelector('#rateState');
+    const reset = view.querySelector('#resetRates'), cards = view.querySelector('#rateCards');
+    const draw = () => {
+      const query = text(search.value).toLocaleLowerCase();
+      const selected = rates.filter(row => {
+        if (origin.value && text(row.origin_key) !== origin.value) return false;
+        if (mode.value && row.transport_mode !== mode.value) return false;
+        if (status.value && (rateStatus(row) === 'چالاک') !== (status.value === 'active')) return false;
+        return !query || [row.product_type, row.name_ku, row.origin_key, row.destination_key, row.rate_key,
+          routeLabel(row.origin_key), routeLabel(row.destination_key), modeLabel(row.transport_mode),
+          row.transport_mode, row.unit, rateCurrency(row)].join(' ').toLocaleLowerCase().includes(query);
+      });
+      view.querySelector('#rateCount').textContent = number(selected.length) + ' لە ' + number(rates.length) + ' نرخ';
+      reset.hidden = !(query || mode.value || origin.value || status.value);
+      cards.innerHTML = selected.map(rateRow).join('') || `<div class="empty">${rates.length
+        ? 'هیچ نرخێک لەگەڵ ئەم گەڕانەدا نەدۆزرایەوە.' : 'هێشتا هیچ نرخێک تۆمار نەکراوە.'}</div>`;
+    };
+    search.oninput = draw;
+    for (const select of [origin, mode, status]) select.onchange = draw;
+    reset.onclick = () => { search.value = origin.value = mode.value = status.value = ''; draw(); search.focus(); };
+    const jump = target => {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center' });
+    };
+    const calc = bindRateCalculator(view);
+    view.querySelector('#goCalculator').onclick = () => jump(calc.elements.rate);
+    view.querySelector('#goExchange').onclick = () => jump(view.querySelector('#exchangeHeading'));
+    const newRate = view.querySelector('#newRate'), newFx = view.querySelector('#newFx');
+    if (newRate) newRate.onclick = () => rateModal();
+    if (newFx) newFx.onclick = newFxModal;
+    cards.onclick = event => {
+      const button = event.target.closest('[data-edit-rate],[data-use-rate]');
+      if (!button) return;
+      const row = rates.find(x => String(x.id) === (button.dataset.editRate || button.dataset.useRate));
+      if (!row) return;
+      if (button.hasAttribute('data-edit-rate')) return rateModal(row);
+      if (!usableKgRate(row)) return;
+      calc.elements.transport_mode.value = row.transport_mode;
+      calc.elements.rate.value = rateAmount(row);
+      calc.elements.currency.value = rateCurrency(row);
+      calc.dispatchEvent(new Event('input'));
+      view.querySelector('#rateSource').textContent = [
+        row.product_type || row.name_ku, routeLabel(row.origin_key) + ' بۆ ' + routeLabel(row.destination_key),
+        money(rateAmount(row), rateCurrency(row)) + ' / kg'
+      ].filter(Boolean).join(' · ');
+      jump(calc.elements.actual_weight);
+    };
+    draw();
+  }
+
+  function calculatorMarkup() {
+    const quantity = (name, label) => `<div class="form-field"><label>${label}</label>
+      <input class="field" type="number" name="${name}" dir="ltr" inputmode="decimal" min="0" step="any"></div>`;
+    return `<section id="pricingCalculator" class="card" aria-labelledby="calcHeading">
+      <div class="card-head"><h3 id="calcHeading">حاسیبەی نرخ بە کیلۆگرام</h3><span class="pill" dir="ltr">kg</span></div>
+      <p>کێش یان هەر سێ ڕەهەندەکە بنووسە. کێشی قەبارەیی بە دابەشکردنی قەبارە بە ٦٠٠٠ هەژمار دەکرێت. کێشی گەورەتر بۆ حیساب بەکاردێت.</p>
+      <div id="rateSource" role="status"></div>
+      <form id="calcForm">
+        <div class="rate-inputs">
+          <div class="form-field"><label>جۆری گواستنەوە</label>
+            <select class="field" name="transport_mode">${pricingModes()}</select></div>
+          <div class="form-field"><label>دراو</label>
+            <select class="field" name="currency" dir="ltr"><option>USD</option><option>IQD</option></select></div>
+          <div class="form-field"><label>نرخی یەک کیلۆگرام</label>
+            <input class="field" name="rate" type="number" inputmode="decimal" min="0" step="0.01" dir="ltr" required></div>
+          ${quantity('actual_weight','کێشی ڕاستەقینە (kg)')}
+          ${quantity('length_cm','درێژی (cm)')}
+          ${quantity('width_cm','پانی (cm)')}
+          ${quantity('height_cm','بەرزی (cm)')}
+        </div>
+        <button class="btn primary" type="submit" id="runCalc">حیساب بکە</button>
+      </form>
+      <div id="calcResult" role="status" aria-live="polite" aria-atomic="true"></div>
+    </section>`;
+  }
+
+  function bindRateCalculator(view) {
+    const form = view.querySelector('#calcForm');
+    const result = view.querySelector('#calcResult'), button = form.querySelector('#runCalc');
+    const source = view.querySelector('#rateSource');
+    associateFieldLabels(form);
+    let version = 0;
+    const enable = () => { button.disabled = false; form.removeAttribute('aria-busy'); };
+    const changed = event => {
+      ++version;
+      const field = event.target.name;
+      if (field === 'currency' || (field === 'transport_mode' && source.textContent)) form.elements.rate.value = '';
+      if (['rate', 'currency', 'transport_mode'].includes(field)) source.textContent = '';
+      result.replaceChildren();
+      enable();
+    };
+    form.oninput = form.onchange = changed;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (button.disabled || !form.reportValidity()) return;
+      const data = Object.fromEntries(new FormData(form));
+      const dims = [data.length_cm, data.width_cm, data.height_cm].map(Number);
+      const missing = dims.findIndex(value => !(value > 0));
+      if (missing !== -1 && dims.some(value => value > 0)) {
+        result.textContent = 'بۆ کێشی قەبارەیی، درێژی و پانی و بەرزی هەرسێکیان پێویستن.';
+        form.elements[['length_cm','width_cm','height_cm'][missing]].focus();
+        return;
+      }
+      if (missing !== -1 && !(Number(data.actual_weight) > 0)) {
+        result.textContent = 'کێشی ڕاستەقینە یان هەر سێ ڕەهەندەکە بنووسە.';
+        form.elements.actual_weight.focus();
+        return;
+      }
+      const ticket = ++version;
+      const current = () => ticket === version && form.isConnected && state.tab === 'pricing';
+      button.disabled = true;
+      form.setAttribute('aria-busy','true');
+      result.textContent = 'نرخەکە هەژمار دەکرێت…';
+      try {
+        const quote = await opsPost('quote_calculate', data);
+        if (!current()) return;
+        if (quote?.currency !== data.currency || !['actual_weight','volumetric_weight','chargeable_weight','rate','total']
+          .every(key => Number.isFinite(quote[key]) && quote[key] >= 0)) throw new Error('Invalid quote response');
+        result.innerHTML = `<span>نرخی خەمڵێنراو · ${esc(modeLabel(data.transport_mode))}</span>
+          <strong dir="ltr">${esc(money(quote.total, quote.currency))}</strong>
+          <dl>${[['کێشی ڕاستەقینە', quote.actual_weight], ['کێشی قەبارەیی', quote.volumetric_weight],
+            ['کێشی حیسابکراو', quote.chargeable_weight]].map(([label, value]) =>
+            `<div><dt>${label}</dt><dd dir="ltr">${esc(number(value))} kg</dd></div>`).join('')}</dl>`;
+      } catch {
+        if (current()) result.textContent = 'نرخەکە هەژمار نەکرا. زانیارییەکانت ماونەتەوە، دووبارە هەوڵ بدەرەوە.';
+      } finally {
+        if (current()) {
+          enable();
+          if (result.getBoundingClientRect().bottom > window.innerHeight - 95) result.scrollIntoView({ block: 'center' });
+        }
+      }
+    };
+    return form;
+  }
+
+  function bindPricingSave(dialog, allow, submit) {
+    const form = dialog.querySelector('form'), save = dialog.querySelector('.modal-foot .primary');
+    const view = document.getElementById('pricingWorkspace');
+    const feedback = dialog.querySelector('[role="alert"]');
+    const permitted = () => dialog.isConnected && view?.isConnected && state.tab === 'pricing' && allow();
+    form.onsubmit = event => { event.preventDefault(); if (permitted()) save.click(); };
+    form.oninput = () => { feedback.textContent = ''; };
+    save.onclick = async () => {
+      if (!permitted() || !form.reportValidity()) return;
+      const data = Object.fromEntries(new FormData(form));
+      for (const field of form.querySelectorAll('input[required]')) {
+        if (!field.value.trim()) { field.focus(); feedback.textContent = 'ئەم خانەیە پێویستە پڕ بکرێتەوە.'; return; }
+      }
+      for (const key of ['transit_min_days','transit_max_days']) {
+        if (key in data) data[key] = data[key] === '' ? null : Number(data[key]);
+      }
+      if (data.transit_min_days != null && data.transit_max_days != null && data.transit_min_days > data.transit_max_days) {
+        feedback.textContent = 'زۆرترین ماوە نابێت لە کەمترین ماوە کەمتر بێت.';
+        form.elements.transit_max_days.focus();
+        return;
+      }
+      feedback.textContent = '';
+      try {
+        const response = await submit(data);
+        if (!permitted()) return;
+        if (!response?.rate?.id || (data.id && String(response.rate.id) !== String(data.id))) {
+          feedback.textContent = 'پاشەکەوتکردن پشتڕاست نەکرایەوە. پێش هەوڵێکی تر، لیستەکە نوێ بکەرەوە.';
+          return;
+        }
+        closeModal();
+        toast('نرخەکە پاشەکەوت کرا.');
+        await loadTab('pricing', true);
+      } catch (error) {
+        if (permitted()) feedback.textContent = errorText(error, 'نرخەکە پاشەکەوت نەکرا.');
+      }
+    };
+  }
+
+  function rateModal(row = null) {
+    const editing = Boolean(row);
+    const allowed = editing ? canChangePricing : canCreateRate;
+    if (!allowed()) return;
+    const fields = editing
+      ? `<input type="hidden" name="id" value="${esc(row.id)}">
+         <div class="form-field full"><label>جۆری کاڵا</label><input class="field" value="${esc(row.product_type || row.name_ku)}" readonly></div>
+         <div class="form-field"><label>دۆخ</label><select class="field" name="is_active">
+           <option value="true" ${row.is_active !== false ? 'selected' : ''}>چالاک</option>
+           <option value="false" ${row.is_active === false ? 'selected' : ''}>ناچالاک</option>
+         </select></div>`
+      : `<div class="form-field"><label>شوێنی بارکردن</label><input class="field" name="origin_key" placeholder="china" required></div>
+         <div class="form-field"><label>مەبەست</label><input class="field" name="destination_key" value="erbil" required></div>
+         <div class="form-field"><label>جۆری گواستنەوە</label><select class="field" name="transport_mode">${pricingModes()}</select></div>
+         <div class="form-field"><label>جۆری کاڵا</label><input class="field" name="product_type" required></div>
+         <div class="form-field"><label>یەکە</label><select class="field" name="unit"><option value="kg">کیلۆگرام (kg)</option>
+           <option value="cbm">مەتر سێجا (cbm)</option></select></div>`;
+    const dialog = openModal(editing ? 'دەستکاری نرخ' : 'زیادکردنی نرخ',
+      `<form id="${editing ? 'editRate' : 'rateForm'}" class="form-grid rate-form">${fields}
+        <div class="form-field"><label>نرخ <bdi dir="ltr">${esc(editing ? rateCurrency(row) + ' / ' + (row.unit || '—') : 'USD')}</bdi></label>
+          <input class="field" name="amount" type="number" inputmode="decimal" dir="ltr" step="0.01" min="0" value="${esc(editing ? rateAmount(row) : '')}" required></div>
+        <div class="form-field"><label>کەمترین ماوە بە ڕۆژ</label>
+          <input class="field" name="transit_min_days" type="number" inputmode="numeric" min="0" value="${esc(row?.transit_min_days)}"></div>
+        <div class="form-field"><label>زۆرترین ماوە بە ڕۆژ</label>
+          <input class="field" name="transit_max_days" type="number" inputmode="numeric" min="0" value="${esc(row?.transit_max_days)}"></div>
+        <div class="form-field full"><label>تێبینی</label><textarea class="field" name="notes">${esc(row?.notes)}</textarea></div>
+        <div class="form-field full" role="alert"></div>
+      </form>`, `<button class="btn" type="button" data-close>هەڵوەشاندنەوە</button>
+        <button class="btn primary" type="button" id="${editing ? 'saveEditRate' : 'saveRate'}">پاشەکەوتکردن</button>`);
+    bindPricingSave(dialog, allowed, data => editing
+      ? opsPost('pricing_update', { ...data, amount: Number(data.amount), is_active: data.is_active === 'true' })
+      : hubPost('pricing_create', { ...data, price_usd: data.amount }));
+  }
+
+  function newFxModal() {
+    if (!canChangePricing()) return;
+    const dialog = openModal('گۆڕینی نرخی دۆلار', `<form id="fxForm" class="form-grid rate-form">
+      <div class="form-field"><label>یەک دۆلار بە دینار</label>
+        <input class="field" name="usd_to_iqd" type="number" min="0.01" step="0.01" dir="ltr" inputmode="decimal" required></div>
+      <div class="form-field"><label>سەرچاوە</label><input class="field" name="source" value="manual"></div>
+      <div class="form-field full" role="alert"></div>
+    </form>`, `<button class="btn" type="button" data-close>هەڵوەشاندنەوە</button>
+      <button class="btn primary" type="button" id="saveFx">پاشەکەوتکردن</button>`);
+    bindPricingSave(dialog, canChangePricing, data => opsPost('fx_update', data));
+  }
 
   async function renderWarehouses(presetLocation = '', presetSource = '', isCurrent = () => true) {
     const response = await request(FN.warehouse, '/');

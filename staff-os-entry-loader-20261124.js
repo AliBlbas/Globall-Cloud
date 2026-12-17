@@ -13,9 +13,29 @@
   // The SDK is vendored and served from this origin (see /vendor/README.md);
   // the Content-Security-Policy only allows same-origin scripts.
   const SDK_SOURCES = ['/vendor/supabase-2.120.0.js'];
-  const CONTROLLER = '/staff-os-v5-20261017.js?v=20261217-receipt-alerts-1';
+  const CONTROLLER = '/staff-os-v5-20261017.js?v=20261217-pricing-1';
   const hasSdk = () => Boolean(window.supabase && typeof window.supabase.createClient === 'function');
   const hasSurface = () => Boolean(root.querySelector('.gc-shell, .login, .login-card'));
+
+  // Retry a missing local stylesheet once, in place, so the cascade order is unchanged.
+  // Some links load before this asynchronous entry script can observe their error.
+  const recoverStyle = (link, failed = false) => {
+    if (!(link instanceof HTMLLinkElement) || link.rel !== 'stylesheet' || !link.href ||
+        link.disabled || !link.isConnected) return;
+    const url = new URL(link.href);
+    if (url.origin !== location.origin || url.searchParams.has('gc_asset_retry')) return;
+    if (!failed && link.sheet) {
+      // Chromium may attach an empty CSSStyleSheet even for an HTTP 5xx.
+      const entries = window.performance?.getEntriesByName?.(link.href, 'resource') || [];
+      if (!(entries[entries.length - 1]?.responseStatus >= 400)) return;
+    }
+    url.searchParams.set('gc_asset_retry', '1');
+    link.href = url.href;
+  };
+  window.addEventListener('error', event => recoverStyle(event.target, true), true);
+  window.addEventListener('load', () => {
+    document.querySelectorAll('link[rel="stylesheet"]').forEach(link => recoverStyle(link));
+  }, { once: true });
 
   const style = document.createElement('style');
   style.textContent = [
@@ -53,7 +73,7 @@
     }, { once: true });
   };
 
-  const loadScript = (src, timeoutMs, checkReady) => new Promise((resolve, reject) => {
+  const loadScript = (src, timeoutMs, checkReady, retry = true) => new Promise((resolve, reject) => {
     if (checkReady && checkReady()) return resolve(true);
     const script = document.createElement('script');
     script.src = src;
@@ -77,7 +97,18 @@
     script.onload = () => finish(checkReady && !checkReady()
       ? new Error('فایل بارکرا بەڵام خزمەتگوزاری چالاک نەبوو: ' + src)
       : null);
-    script.onerror = () => finish(new Error('نەتوانرا فایل باربکرێت: ' + src));
+    script.onerror = () => {
+      // A network failure means the script never ran. A timeout is ambiguous
+      // and deliberately never starts another copy of the controller.
+      if (!retry) return finish(new Error('نەتوانرا فایل باربکرێت: ' + src));
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      script.remove();
+      const url = new URL(src, location.href);
+      url.searchParams.set('gc_asset_retry', '1');
+      setTimeout(() => resolve(loadScript(url.href, timeoutMs, checkReady, false)), 250);
+    };
     document.head.appendChild(script);
   });
 

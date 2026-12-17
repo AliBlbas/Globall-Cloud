@@ -1195,3 +1195,108 @@ body.gc-staff-os-shell #gcInvoiceModal .gc-history-detail ul { padding-inline-st
 @media (max-height: 480px) {
   body.gc-staff-os-shell #gcInvoiceModal .gc-invoice-modal-card { display: block; overflow: auto; }
 }
+
+/* A floating launcher must not cover a field or receive focus in a dialogue. */
+html body.gc-staff-os-shell:has(#gcModal, #gcInvoiceModal) :is(#gcStaffAiButton, #gcStaffAiPanel) {
+  display: none !important;
+}
+
+/* Staff rates, currency history and weight estimates share the active theme. */
+#app #view #pricingWorkspace {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px;
+  --rate-gap: 12px; min-width: 0; color: var(--gcd-ink); overflow-wrap: anywhere;
+}
+#app #view #pricingWorkspace .section-head { margin-bottom: 0; }
+#app #view #pricingWorkspace :is(.field, .btn) {
+  min-width: 0 !important; min-height: 44px; max-width: 100%; white-space: normal;
+}
+#app #view #pricingWorkspace :is(.rate-inputs, .rate-filters, .rate-cards) {
+  display: grid; gap: var(--rate-gap); min-width: 0;
+}
+#app #view #pricingWorkspace .rate-filters { grid-template-columns: minmax(180px, 1.5fr) repeat(3, minmax(0, 1fr)); }
+#app #view #pricingWorkspace .rate-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 289px), 1fr)); }
+#app #view #pricingWorkspace .rate-cards > .empty { grid-column: 1 / -1; }
+#app #view #pricingWorkspace .rate-inputs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); }
+#app #view #pricingWorkspace :is(.rate-line, .exchange-rows article) {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+}
+#app #view #pricingWorkspace .rate-summary { margin: 6px 0; min-height: 44px; }
+#app #view #resetRates[hidden] { display: none !important; }
+#app #view #pricingWorkspace .rate-card {
+  padding: 15px; border: 1px solid var(--gcd-line); background: var(--gcd-surface);
+  display: flex; flex-direction: column; gap: 8px; border-radius: 16px; min-width: 0; box-shadow: var(--gcd-shadow);
+}
+#app #view #pricingWorkspace .rate-card h3 {
+  margin: 0; font-size: 16px; color: var(--gcd-ink) !important; line-height: 1.55; overflow-wrap: anywhere;
+}
+#app #view #pricingWorkspace :is(.rate-card, .exchange-rows, #calcResult, .rate-summary) :is(p, small, span, dt) {
+  margin: 0; font-size: 13px; color: var(--gcd-muted) !important; line-height: 1.7;
+}
+#app #view #pricingWorkspace .rate-card .rate-mode { color: var(--gcd-teal) !important; font-weight: 850; }
+#app #view #pricingWorkspace .rate-card .rate-state { padding: 2px 9px; background: var(--gcd-surface-alt); border-radius: 8px; }
+#app #view #pricingWorkspace .rate-card .rate-state.current { color: var(--gcd-green) !important; }
+#app #view #pricingWorkspace .rate-card .rate-figures {
+  border-top: 1px solid var(--gcd-line); margin-top: auto; padding-top: 10px;
+}
+#app #view #pricingWorkspace :is(.rate-figures, .exchange-rows) strong {
+  color: var(--gcd-ink) !important; font-size: 16px; font-variant-numeric: tabular-nums;
+}
+#app #view #pricingWorkspace .rate-controls {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 106px), 1fr)); gap: 6px;
+}
+#app #view #pricingWorkspace .rate-controls .btn { min-height: 44px; font-size: 13px; }
+#app #view #pricingWorkspace :is(.rate-filters, .rate-inputs) .field { width: 100%; }
+#app #view #pricingWorkspace :is(.form-field, .exchange-rows article > div) { display: grid; gap: 5px; min-width: 0; }
+#app #view #pricingWorkspace .exchange-rows article { padding-block: 12px; }
+#app #view #pricingWorkspace .exchange-rows article + article { border-top: 1px solid var(--gcd-line); }
+#app #view #pricingCalculator > p { font-size: 14px; line-height: 1.85; color: var(--gcd-muted) !important; }
+#app #view #pricingCalculator #rateSource:not(:empty) {
+  background: var(--gcd-surface-alt); border-inline-start: 3px solid var(--gcd-teal);
+  font-weight: 700; font-size: 14px; padding: 10px; margin-bottom: 12px; color: var(--gcd-ink);
+}
+#app #view #pricingCalculator #runCalc { margin-top: 12px; min-width: min(100%, 180px) !important; }
+#app #view #calcResult:not(:empty) {
+  margin-top: var(--rate-gap); padding: 14px; border-radius: 14px; background: var(--gcd-surface-alt);
+  color: var(--gcd-ink) !important; border: 1px solid var(--gcd-line); line-height: 1.7;
+}
+#app #view #calcResult strong { display: block; font-size: 24px; color: var(--gcd-teal) !important; text-align: right; }
+#app #view #calcResult dl { margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr)); gap: 8px; }
+#app #view #calcResult dd { margin: 0; text-align: right; font-weight: 800; }
+body.gc-staff-os-shell #gcModal .modal:has(.rate-form) {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden !important; width: min(720px, 100%) !important; max-height: min(100%, 94dvh) !important;
+}
+body.gc-staff-os-shell #gcModal .gc-modal-body:has(.rate-form) {
+  min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px; scroll-padding-block: 12px;
+}
+body.gc-staff-os-shell #gcModal .rate-form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+body.gc-staff-os-shell #gcModal .rate-form .form-field.full { grid-column: 1 / -1; }
+body.gc-staff-os-shell #gcModal .rate-form :is(.field, .form-field) { min-width: 0; width: 100%; }
+body.gc-staff-os-shell #gcModal .rate-form [role="alert"] { overflow-wrap: anywhere; font-weight: 700; }
+body.gc-staff-os-shell #gcModal .rate-form [role="alert"]:empty { display: none; }
+@media (max-width: 1079px) {
+  #app #view #pricingWorkspace .rate-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  #app #view #pricingWorkspace { --rate-gap: 8px; }
+  #app #view #pricingWorkspace .section-head .actions {
+    display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; width: 100%;
+  }
+  #app #view #pricingWorkspace .section-head .actions .btn:only-child,
+  #app #view #pricingWorkspace .section-head .actions .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  #app #view #pricingWorkspace .rate-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #app #view #pricingWorkspace .rate-inputs .form-field:last-child,
+  #app #view #pricingWorkspace .rate-filters :is(#rateSearch, #rateState) { grid-column: 1 / -1; }
+  #app #view #pricingWorkspace .rate-card { padding: 12px; }
+  #app #view #pricingCalculator #runCalc { width: 100%; }
+  #app #view #pricingWorkspace .field, body.gc-staff-os-shell #gcModal .rate-form .field { font-size: 16px !important; }
+}
+@media (max-width: 480px) {
+  body.gc-staff-os-shell #gcModal .rate-form { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 359px) {
+  #app #view #pricingWorkspace :is(.rate-inputs, .rate-filters) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 480px) {
+  body.gc-staff-os-shell #gcModal .modal:has(.rate-form) { display: block; overflow: auto !important; }
+}

@@ -194,6 +194,9 @@ export async function installMocks(page, { role = 'anon', overrides = {} } = {})
       return json(route, request.method() === 'POST' ? customerSelfPost(request.postDataJSON() || {}) : customerPayload());
     }
     if (key === 'fn:customer-gc-login') return json(route, { session: sessionFor('customer') });
+    if (key === 'fn:operations-v4/' && url.searchParams.get('kind') === 'pricing') return role === 'staff'
+      ? json(route, { rates: [], exchange_rates: [], rules: [] })
+      : json(route, { error: 'Forbidden' }, 403);
     if (key === 'fn:finance-control/' || key === 'fn:finance-control') return role === 'staff'
       ? json(route, { kind: 'finance', transactions: [], summary: {}, company_costs: [], customers: [], cash_entries: [], cash_balances: [] })
       : json(route, { error: 'Forbidden' }, 403);
