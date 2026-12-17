@@ -358,6 +358,12 @@ r = await quote({ origin_key:'china', transport_mode:'air', product_type:'Batter
 ok('customer quote: real battery cargo still needs an MSDS file', r.status===400 && r.body.code==='MSDS_REQUIRED', JSON.stringify(r))
 r = await quote({ origin_key:'china', transport_mode:'air', product_type:'General Cargo (No Battery/Screen)', cargo_description:'10 power banks' })
 ok('customer quote: a battery named in the description still needs an MSDS file', r.status===400 && r.body.code==='MSDS_REQUIRED', JSON.stringify(r))
+r = await quote({ origin_key:'china', transport_mode:'air', product_type:'General Cargo (No Battery/Screen)', cargo_description:'(no battery, perfume)' })
+ok('customer quote: perfume inside a negated parenthesis still requires MSDS', r.status===400 && r.body.code==='MSDS_REQUIRED', JSON.stringify(r))
+r = await quote({ origin_key:'china', transport_mode:'air', product_type:'General Cargo (No Battery/Screen)', cargo_description:'(no liquid, power bank)' })
+ok('customer quote: power bank inside a negated parenthesis still requires MSDS', r.status===400 && r.body.code==='MSDS_REQUIRED', JSON.stringify(r))
+r = await quote({ origin_key:'china', transport_mode:'air', product_type:'General Cargo (No Battery/Screen)', cargo_description:'(no battery, medical equipment)' })
+ok('customer quote: medical goods inside a negated parenthesis remain prohibited', r.status===422 && r.body.code==='MEDICAL_EQUIPMENT_PROHIBITED', JSON.stringify(r))
 fixtures.quote_requests = []; fixtures.customer_directory = []
 
 // ---- cargo-loads (بار): roles, money fields, Dubai receipt, Erbil arrival, prices

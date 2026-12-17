@@ -75,6 +75,14 @@ const backToChina = routeOptions('china');
 const withoutNegatedCargo = new Function(`${pick(/  const withoutNegatedCargo = [\s\S]*?;\n/)}return withoutNegatedCargo;`)();
 const batteryWords = /battery|batteries|lithium|power\s?bank|باتری|پاتری/i;
 const liquidWords = /liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتر|پەرفیوم/i;
+const complianceFields = { reqProduct: { value: 'General Cargo (No Battery/Screen)' }, reqDescription: { value: '' }, reqNotes: { value: '' } };
+const compliance = new Function('byId', [
+  pick(/  const withoutNegatedCargo = [\s\S]*?;\n/),
+  pick(/  const compliance = [\s\S]*?\n  \};\n/),
+  'return compliance;'
+].join(''))((id) => complianceFields[id]);
+const classifyDescription = (value) => { complianceFields.reqDescription.value = value; return compliance(); };
+
 
 const checks = [
   ['portal is Sorani, right-to-left and mobile-ready', index.includes('<html lang="ckb" dir="rtl"') && index.includes('name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"')],
@@ -100,6 +108,10 @@ const checks = [
   ['general cargo "(No Battery/Screen)" does not ask for an MSDS file', !batteryWords.test(withoutNegatedCargo('General Cargo (No Battery/Screen) Clothes'))],
   ['"بێ باتری" and "non-liquid" are not battery or liquid cargo', !batteryWords.test(withoutNegatedCargo('جل بێ باتری')) && !liquidWords.test(withoutNegatedCargo('non-liquid powder'))],
   ['real battery or liquid cargo still asks for an MSDS file', batteryWords.test(withoutNegatedCargo('Battery')) && batteryWords.test(withoutNegatedCargo('General Cargo (No Battery/Screen) 10 power banks')) && liquidWords.test(withoutNegatedCargo('iHerb & Perfume'))],
+  ['ordinary cargo with a negated battery label needs no MSDS', !classifyDescription('clothes (no battery)').needsMsds],
+  ['a positive liquid inside a negated parenthesis is still detected', classifyDescription('(no battery, perfume)').liquid],
+  ['a positive battery inside a negated parenthesis is still detected', classifyDescription('(no liquid, power bank)').battery],
+  ['medical goods inside a negated parenthesis remain prohibited', classifyDescription('(no battery, medical equipment)').medical],
   ['the form checks battery and liquid words on the cleaned text', portalJs.includes('const scan = withoutNegatedCargo(text);') && portalJs.includes(".test(scan);")],
   ['the country select re-filters the form when it changes', portalJs.includes("['reqCountry', 'reqMode', 'reqProduct'].forEach((id) => byId(id).addEventListener('change', syncRequestForm))")],
   ['web app manifest describes the portal', manifest.start_url === '/' && manifest.lang === 'ckb' && manifest.dir === 'rtl' && manifest.icons.length > 0],

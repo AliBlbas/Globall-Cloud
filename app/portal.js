@@ -1607,7 +1607,7 @@
   const compliance = () => {
     const product = byId('reqProduct').value;
     // "(No Battery/Screen)" in a product name says what the cargo is NOT; it must not trigger the battery rule.
-    const text = [product, byId('reqDescription').value, byId('reqNotes').value].join(' ').replace(/\(\s*no\s[^)]*\)/gi, ' ');
+    const text = [product, byId('reqDescription').value, byId('reqNotes').value].join(' ');
     const scan = withoutNegatedCargo(text);
     const medical = /medical|medicine|medication|surgical|clinic|hospital|پزیشک|دەرمان|نەشتەرگەری/i.test(text);
     const battery = /battery|batteries|lithium|power\s?bank|باتری|پاتری/i.test(scan);
