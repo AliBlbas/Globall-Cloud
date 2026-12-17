@@ -178,7 +178,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
 // Exercise the real Staff overview renderer with unavailable and available feeds.
 {
   const source = read('staff-os-v5-20261017.js')
-  const renderer = source.slice(source.indexOf('  async function loadOverview()'), source.indexOf('  async function renderShipments()')).trim()
+  const renderer = source.slice(source.indexOf('  async function loadOverview()'), source.indexOf('  async function renderShipments(')).trim()
   const view = { innerHTML: '' }
   const retries = []
   let unavailable = true

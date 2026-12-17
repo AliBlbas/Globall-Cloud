@@ -373,3 +373,139 @@ body:has(#gcModal) .gc-staff-mobile-menu-button { display: none !important; }
   #gcModal .cargo-item-row .cargo-item-notes,
   #gcModal .cargo-item-row .cargo-item-remove { grid-column: 1; }
 }
+
+/* Individual shipments share the live console's theme. Dialogs are mounted
+   on the body, outside the themed #app and its mobile navigation. */
+html body.gc-staff-os-shell #app #view .shipment-browser {
+  display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr);
+}
+html body.gc-staff-os-shell #app #view .shipment-browser :is(.section-head, .toolbar, .shipment-summary) {
+  margin-block: 0 !important;
+}
+html body.gc-staff-os-shell #app #view .shipment-browser :is(.shipment-summary, .shipment-card) {
+  background: var(--gcd-surface-alt) !important; border-color: var(--gcd-line) !important;
+  color: var(--gcd-ink) !important; box-shadow: none !important;
+  min-width: 0; padding: 14px !important; overflow-wrap: anywhere;
+}
+html body.gc-staff-os-shell #app #view .shipment-browser :is(.shipment-summary-card, .shipment-facts > div, .shipment-content, .shipment-route > span) {
+  background: var(--gcd-surface) !important; border-color: var(--gcd-line) !important;
+  color: var(--gcd-ink) !important; min-width: 0;
+}
+html body.gc-staff-os-shell #app #view .shipment-browser :is(.shipment-summary-card strong, .shipment-summary summary b, .shipment-card b, .shipment-facts bdi) {
+  color: var(--gcd-ink) !important; overflow-wrap: anywhere; white-space: normal !important;
+}
+html body.gc-staff-os-shell #app #view .shipment-browser :is(.shipment-summary-card span, .shipment-summary summary span, .shipment-track, .shipment-customer span, .shipment-facts span, .shipment-content span) {
+  color: var(--gcd-muted) !important; font-size: 12px !important; line-height: 1.6;
+}
+html body.gc-staff-os-shell #app #view .shipment-browser details.shipment-summary {
+  display: block !important; padding-block: 6px !important;
+}
+html body.gc-staff-os-shell #app #view .shipment-browser summary { cursor: pointer; min-height: 44px; line-height: 2; padding-block: 8px; }
+html body.gc-staff-os-shell #app #view .shipment-browser summary span { margin-inline-start: 8px; }
+html body.gc-staff-os-shell #app #view .shipment-browser .shipment-summary-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; }
+html body.gc-staff-os-shell #app #view .shipment-browser .shipment-summary-card { padding: 9px !important; min-height: auto !important; }
+html body.gc-staff-os-shell #app #view .shipment-browser .shipment-card :is(.shipment-card-head > div, .shipment-track, .shipment-content b, .shipment-route span) {
+  min-width: 0; white-space: normal !important; overflow-wrap: anywhere;
+}
+html body.gc-staff-os-shell #app #view .shipment-browser .shipment-card :is(.shipment-tags span, .shipment-card-head span.pill, .shipment-route span, .shipment-facts b, .shipment-facts bdi, .shipment-content b) {
+  font-size: 13px !important; line-height: 1.65;
+}
+html body.gc-staff-os-shell #app #view .shipment-browser .shipment-facts bdi { display: block; font-weight: bold; }
+html body.gc-staff-os-shell #app #view .shipment-browser .shipment-card-head .pill { flex-shrink: 0; }
+html body.gc-staff-os-shell #app #view .shipment-browser :is(.btn, .field) { min-height: 44px !important; }
+html body.gc-staff-os-shell #app #view .shipment-browser .shipment-empty { grid-column: 1 / -1; }
+@media (max-width: 1170px) {
+  html body.gc-staff-os-shell #app #view .shipment-browser .shipment-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  html body.gc-staff-os-shell #app #view .shipment-browser .shipment-summary-card:last-child { grid-column: span 2; }
+}
+@media (max-width: 680px) {
+  html body.gc-staff-os-shell #app #view .shipment-browser .toolbar { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+  html body.gc-staff-os-shell #app #view .shipment-browser .toolbar input { grid-column: 1 / -1; }
+  html body.gc-staff-os-shell #app #view .shipment-browser .toolbar .field { min-width: 0 !important; width: 100% !important; font-size: 16px !important; padding-inline: 8px !important; }
+  html body.gc-staff-os-shell #app #view .shipment-browser .shipment-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  html body.gc-staff-os-shell #app #view .shipment-browser .shipment-summary-card:first-child { grid-column: 1 / -1; display: flex !important; align-items: center; justify-content: space-between; }
+  html body.gc-staff-os-shell #app #view .shipment-browser .shipment-summary-card:last-child { grid-column: auto; }
+  html body.gc-staff-os-shell #app #view .shipment-browser .shipment-summary-card { padding: 6px !important; }
+  html body.gc-staff-os-shell #app #view .shipment-browser .shipment-summary-card strong { font-size: 17px !important; }
+}
+
+html:has(#gcModal), body:has(#gcModal) { overflow: hidden !important; }
+body.gc-staff-os-shell #gcModal.modal-backdrop {
+  /* Above the mobile dock and assistant, below the scanner and label studio. */
+  z-index: 10000 !important; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  place-items: center !important; padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)) !important;
+}
+body.gc-staff-os-shell #gcToast { z-index: 10001 !important; font-size: 14px; max-width: calc(100% - 28px); pointer-events: none; }
+body.gc-staff-os-shell #gcModal .modal {
+  background: var(--gcd-surface, #102535) !important; color: var(--gcd-ink, #edf6ff) !important;
+  border-color: var(--gcd-line) !important; max-height: 100% !important; min-width: 0; overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+body.gc-staff-os-shell #gcModal .modal-head { align-items: center; }
+body.gc-staff-os-shell #gcModal .modal-head > div { min-width: 0; }
+body.gc-staff-os-shell #gcModal .modal-head h2 { color: var(--gcd-ink) !important; }
+body.gc-staff-os-shell #gcModal .modal-head .eyebrow { color: var(--gcd-teal) !important; }
+body.gc-staff-os-shell #gcModal .modal-head [data-close] { flex: 0 0 44px; min-height: 44px; font-size: 20px; }
+body.gc-staff-os-shell #gcModal :is(.field, .btn:not(.primary, .danger)) {
+  background: var(--gcd-surface-alt) !important; color: var(--gcd-ink) !important; border-color: var(--gcd-line) !important;
+}
+body.gc-staff-os-shell #gcModal .btn.primary { background: #006d77 !important; color: #fff !important; border-color: #16868f !important; }
+body.gc-staff-os-shell #gcModal :is(.btn.danger, button.btn.cargo-item-remove) { background: #ffeaed !important; color: #89162c !important; border-color: #e7aaba !important; }
+body.gc-staff-os-shell #gcModal :is(.btn, .field) { min-height: 44px !important; }
+body.gc-staff-os-shell #gcModal .field::placeholder { color: var(--gcd-muted) !important; opacity: 1; }
+body.gc-staff-os-shell #gcModal .field:is(:read-only, :disabled) { opacity: 1; }
+body.gc-staff-os-shell #gcModal :focus-visible { outline: 3px solid var(--gcd-teal) !important; outline-offset: 1px; }
+body.gc-staff-os-shell #gcModal :is(.form-field > label, .dispatch-field small, .cargo-items-head small) {
+  color: var(--gcd-muted) !important; font-size: 13px !important; line-height: 1.65;
+}
+body.gc-staff-os-shell #gcModal .modal:has(#shipForm, #shipEdit, .shipment-command) {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden !important; width: min(980px, 100%) !important; max-height: min(100%, 94dvh) !important;
+}
+body.gc-staff-os-shell #gcModal .gc-modal-body:has(#shipForm, #shipEdit, .shipment-command) {
+  min-height: 0; overflow: auto; padding: 4px; overscroll-behavior: contain; scroll-padding-block: 12px;
+}
+body.gc-staff-os-shell #gcModal :is(#shipForm, #shipEdit, .cargo-item-row) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+body.gc-staff-os-shell #gcModal :is(#shipForm, #shipEdit) :is(.form-field, .field) { min-width: 0; width: 100%; max-width: 100%; }
+body.gc-staff-os-shell #gcModal :is(#shipForm, #shipEdit) .form-field.full { grid-column: 1 / -1; }
+body.gc-staff-os-shell #gcModal .cargo-item-row { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; }
+body.gc-staff-os-shell #gcModal .cargo-item-row .cargo-item-notes { grid-column: 1 / span 3; }
+body.gc-staff-os-shell #gcModal .cargo-item-row .cargo-item-remove { grid-column: auto; }
+body.gc-staff-os-shell #gcModal :is(.cargo-items-editor, .shipment-command-kpis > div, .shipment-progress-panel, .shipment-command .card, .shipment-command .package-row) {
+  background: var(--gcd-surface-alt) !important; border-color: var(--gcd-line) !important;
+}
+body.gc-staff-os-shell #gcModal :is(.cargo-item-row, .shipment-milestone, .shipment-command .empty) {
+  background: var(--gcd-surface) !important; border-color: var(--gcd-line) !important; color: var(--gcd-ink) !important;
+}
+body.gc-staff-os-shell #gcModal .shipment-milestone.current { border-color: var(--gcd-teal) !important; }
+body.gc-staff-os-shell #gcModal :is(.cargo-items-head strong, .shipment-command-kpis b, .shipment-milestone b, .shipment-command .card b, .shipment-command h3, .package-weight) {
+  color: var(--gcd-ink) !important;
+}
+body.gc-staff-os-shell #gcModal :is(.shipment-milestone > span, .package-index, .shipment-command .eyebrow) { color: var(--gcd-teal) !important; }
+body.gc-staff-os-shell #gcModal :is(.shipment-command-kpis > div > span, .shipment-command .card p, .shipment-command .card small, .timeline-row time, .timeline-row div span, .shipment-milestone small) { color: var(--gcd-muted) !important; }
+body.gc-staff-os-shell #gcModal .shipment-command .shipment-command-banner :is(h2, p, b, small, .eyebrow) { color: #ebf9ff !important; }
+body.gc-staff-os-shell #gcModal .shipment-command .shipment-command-banner h2 { font-size: 20px; }
+body.gc-staff-os-shell #gcModal .shipment-command :is(.card p, .card b, .card small, .shipment-milestone b, .shipment-milestone small, .shipment-command-kpis span, .shipment-command-status small) { font-size: 12px; line-height: 1.65; }
+body.gc-staff-os-shell #gcModal .shipment-command-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+body.gc-staff-os-shell #gcModal .shipment-command-kpis > div > b { font-size: 14px; }
+@media (max-width: 760px) {
+  body.gc-staff-os-shell #gcModal .modal:has(#shipForm, #shipEdit, .shipment-command) { padding: 10px; border-radius: 17px; }
+  body.gc-staff-os-shell #gcModal .modal:has(#shipForm, #shipEdit, .shipment-command) .modal-foot { border-top: 1px solid var(--gcd-line); padding-top: 9px; margin-top: 6px; }
+  body.gc-staff-os-shell #gcModal :is(#shipForm, #shipEdit, .cargo-item-row, .shipment-command-kpis) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  body.gc-staff-os-shell #gcModal :is(#shipForm, #shipEdit) .field { font-size: 16px !important; padding-inline: 9px !important; }
+  body.gc-staff-os-shell #gcModal :is(.cargo-item-notes, .cargo-item-row .cargo-item-remove, .dispatch-field) { grid-column: 1 / -1 !important; }
+  body.gc-staff-os-shell #gcModal .cargo-items-editor { padding: 8px; }
+  body.gc-staff-os-shell #gcModal .cargo-item-row { padding: 8px; }
+  body.gc-staff-os-shell #gcModal .modal-foot .btn { font-size: 13px; }
+  body.gc-staff-os-shell #gcModal .modal:has(.shipment-command) .modal-foot:has(#editFromDetail) [data-close] { display: none; }
+}
+@media (max-width: 430px) {
+  body.gc-staff-os-shell #gcModal .shipment-command .shipment-milestones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body.gc-staff-os-shell #gcModal .cargo-item-row .form-field:has([data-cargo-field="item_name"], [data-cargo-field="customer_gc_code"]) { grid-column: 1 / -1; }
+}
+@media (max-width: 364px) {
+  body.gc-staff-os-shell #gcModal :is(#shipForm, #shipEdit, .cargo-item-row) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-height: 520px) {
+  body.gc-staff-os-shell #gcModal .modal:has(#shipForm, #shipEdit, .shipment-command) { display: block; overflow: auto !important; }
+}

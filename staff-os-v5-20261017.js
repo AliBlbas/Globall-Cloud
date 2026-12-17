@@ -57,6 +57,16 @@
     const pad = (n) => String(n).padStart(2, '0');
     return String(d.getFullYear()) + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   };
+  // Mirror the existing create and control permissions in the controls we show.
+  // The server still checks each operation and the branch scope.
+  const canCreateShipment = () => ['admin','super_admin','operations','warehouse','warehouse_china','warehouse_uae','warehouse_erbil'].includes(state.staff?.role);
+  const canEditShipment = () => canCreateShipment() || ['delivery','driver'].includes(state.staff?.role);
+  const dispatchStamp = s => [s.dispatched_at, s.step_dates?.departed, s.shipped_at]
+    .find(value => value && Number.isFinite(new Date(value).getTime()));
+  const dispatchLabel = stamp => stamp ? date(stamp) : 'تۆمار نەکراوە';
+  const shipmentMode = s => text(s.transport_mode || s.type || s.mode).toLowerCase();
+  const shipmentStatus = s => text(s.status || s.operational_status).toLowerCase();
+
   const shortDate = (v) => window.GCDate ? window.GCDate.short(v) : (v ? new Date(v).toLocaleDateString('en-GB') : '—');
   const text = (v) => String(v ?? '').trim();
   const safeJson = (v) => { try { return JSON.parse(v); } catch { return v; } };
@@ -83,6 +93,7 @@
   function toast(message, kind='ok') {
     let el = document.getElementById('gcToast');
     if (!el) { el = document.createElement('div'); el.id = 'gcToast'; el.className = 'toast'; document.body.appendChild(el); }
+    el.setAttribute('role', kind === 'bad' ? 'alert' : 'status');
     el.textContent = message;
     el.dataset.kind = kind;
     clearTimeout(el._timer);
@@ -953,9 +964,35 @@
     document.querySelector('[data-overview-retry]')?.addEventListener('click', () => loadTab('overview', true));
   }
 
-  async function renderShipments() {
-    const res = await ops('shipments', 'page=1&page_size=100');
-    state.data.shipments = res.items || [];
+  async function renderShipments({ back, query = '', mode = 'all', status = 'dispatched', limit = 100, expanded } = {}) {
+    const panel = document.createElement('section');
+    panel.className = 'shipment-browser';
+    const view = document.getElementById('view');
+    view.replaceChildren(panel);
+    if (back) {
+      const button = document.createElement('button');
+      button.className = 'btn'; button.type = 'button'; button.dataset.placesBack = '';
+      button.textContent = '‹ گەڕانەوە بۆ لقەکان';
+      button.onclick = back;
+      view.prepend(button);
+    }
+    panel.innerHTML = '<div class="empty" role="status">بارە تاکەکان بار دەکرێن…</div>';
+    const fetchPage = async (page, size) => {
+      const result = await ops('shipments', `page=${page}&page_size=${size}`);
+      if (!Array.isArray(result?.items)) throw new Error('لیستی بارەکان بە تەواوی نەگەیشت.');
+      return result;
+    };
+    let res;
+    try {
+      res = await fetchPage(1, limit);
+    } catch (error) {
+      if (!panel.isConnected) return;
+      panel.innerHTML = '<div class="empty" role="alert"><p>بارەکان بار نەبوون.</p><button class="btn" data-retry>دووبارە هەوڵ بدەرەوە</button></div>';
+      panel.querySelector('[data-retry]').onclick = () => renderShipments({ back, query, mode, status, limit, expanded });
+      return;
+    }
+    if (!panel.isConnected) return;
+    state.data.shipments = res.items;
     let page = Number(res.page || 1);
     let pageSize = Number(res.page_size || 100);
     let total = Number(res.total ?? state.data.shipments.length);
@@ -964,47 +1001,59 @@
     let loadError = '';
 
     const dispatchedStatuses = new Set(['in_transit','at_transit_hub','customs','out_for_delivery','delivered']);
-    document.getElementById('view').innerHTML = `<div class="section-head">
+    panel.innerHTML = `<div class="section-head">
       <div>
         <div class="eyebrow">بارەکان · چاودێری ڕاستەوخۆ</div>
         <h1>بارەکان</h1>
-        <p>تەنها بارە نێردراو و بەڕێکراوەکان لە پێشەوە پیشان دەدرێن؛ Air / Land / Sea، کڕیار، ناوەڕۆک و کاتی ناردن.</p>
+        <p>بە پێی کڕیار، جۆری گواستنەوە و دۆخی بار بگەڕێ.</p>
       </div>
       <div class="actions">
-        <button class="btn primary" id="newShipmentBtn">+ بارێکی نوێ</button>
-        <a class="btn" href="/track" target="_blank" rel="noopener">Public Tracking ↗</a>
+        ${canCreateShipment() ? '<button class="btn primary" id="newShipmentBtn">+ بارێکی نوێ</button>' : ''}
+        <a class="btn" href="/track" target="_blank" rel="noopener">بەدواداچوون ↗</a>
       </div>
     </div>
     <div class="toolbar">
-      <input class="field" id="shipmentSearch" placeholder="گەڕان بە GC / tracking / کڕیار / route / کاڵا">
-      <select class="field" id="shipmentMode"><option value="all">هەموو جۆرەکان</option>${MODES.map(m=>`<option value="${m}">${modeLabel(m)}</option>`).join('')}</select>
-      <select class="field" id="shipmentStatus">
+      <input class="field" type="search" id="shipmentSearch" aria-label="گەڕان لە بارەکان" placeholder="گەڕان بە GC، کڕیار، کاڵا یان کۆدی بەدواداچوون">
+      <select class="field" id="shipmentMode" aria-label="جۆری گواستنەوە"><option value="all">هەموو جۆرەکان</option>${MODES.map(m=>`<option value="${m}">${modeLabel(m)}</option>`).join('')}</select>
+      <select class="field" id="shipmentStatus" aria-label="دۆخی بار">
         <option value="dispatched" selected>بەڕێکراو / نێردراو</option>
-        <option value="all">هەموو status ـەکان</option>
+        <option value="all">هەموو دۆخەکان</option>
         ${STATUS.map(s=>`<option value="${s}">${statusLabel(s)}</option>`).join('')}
       </select>
     </div>
-    <section class="shipment-summary" aria-label="پوختەی فلتەری بارەکان">
-      <div class="shipment-summary-header">
-        <div><b>پوختەی بارەکان</b><small>ژمارەکان بە پێی گەڕان و فلتەری چالاک نوێ دەبنەوە</small></div>
-        <span class="shipment-summary-live">فلتەری ڕاستەوخۆ</span>
-      </div>
+    <details class="shipment-summary">
+      <summary><b>پوختەی بارەکان</b> <span id="shipmentSummaryNote" aria-live="polite"></span></summary>
       <div class="shipment-summary-grid" id="shipmentSummaryGrid"></div>
-      <p class="shipment-summary-note" id="shipmentSummaryNote" aria-live="polite"></p>
-    </section>
+    </details>
     <div class="shipment-grid" id="shipmentCards"></div>
     <div class="actions" id="shipmentPager" style="justify-content:center;align-items:center;margin:16px 0;gap:10px;flex-wrap:wrap" aria-live="polite"></div>`;
 
+    const search = panel.querySelector('#shipmentSearch');
+    const modes = panel.querySelector('#shipmentMode');
+    const statuses = panel.querySelector('#shipmentStatus');
+    const summary = panel.querySelector('.shipment-summary');
+    summary.open = expanded ?? window.matchMedia('(min-width: 761px)').matches;
+    search.value = query;
+    modes.value = mode;
+    statuses.value = status;
+    const refresh = () => panel.isConnected && renderShipments({
+      back, query: search.value, mode: modes.value, status: statuses.value, expanded: summary.open,
+      limit: Math.min(500, Math.max(100, state.data.shipments.length))
+    });
     const draw = () => {
-      const q = text(document.getElementById('shipmentSearch')?.value).toLowerCase();
-      const m = document.getElementById('shipmentMode').value;
-      const st = document.getElementById('shipmentStatus').value;
+      if (!panel.isConnected) return;
+      const q = text(search.value).toLowerCase();
+      const m = modes.value;
+      const st = statuses.value;
       const rows = state.data.shipments.filter(x => {
-        const currentStatus = String(x.status || x.operational_status || '').toLowerCase();
-        const currentMode = String(x.transport_mode || x.type || x.mode || '').toLowerCase();
+        const currentStatus = shipmentStatus(x);
+        const currentMode = shipmentMode(x);
         return (m === 'all' || currentMode === m) &&
           (st === 'dispatched' ? dispatchedStatuses.has(currentStatus) : (st === 'all' || currentStatus === st)) &&
-          (!q || JSON.stringify(x).toLowerCase().includes(q));
+          (!q || [x.tracking_id, x.customer_gc_code, x.customer_phone, x.customer_name,
+            x.origin_key, x.dest_key, x.origin_warehouse, x.destination_warehouse, x.route,
+            x.cargo_description, x.description, x.cargo_contents, currentMode, modeLabel(currentMode),
+            currentStatus, statusLabel(currentStatus)].some(value => text(value).toLowerCase().includes(q)));
       });
 
 
@@ -1012,7 +1061,7 @@
       // Counts are limited to shipments currently fetched from the API; paging status is stated below.
       const summaryMetrics = { total: rows.length, air: 0, land: 0, sea: 0, customers: 0, pieces: 0, cartons: 0 };
       rows.forEach((shipment) => {
-        const mode = String(shipment.transport_mode || shipment.type || shipment.mode || '').toLowerCase();
+        const mode = shipmentMode(shipment);
         if (MODES.includes(mode)) summaryMetrics[mode] += 1;
         summaryMetrics.customers += Number(shipment.customer_goods_count || shipment.customer_count || shipment.customers_count || (shipment.customer_gc_code ? 1 : 0));
         const structuredCargo = Number(shipment.cargo_item_count || 0) > 0;
@@ -1039,13 +1088,13 @@
       const summaryNote = document.getElementById('shipmentSummaryNote');
       if (summaryNote) {
         summaryNote.textContent = number(rows.length) + ' ئەنجام لە ' + number(state.data.shipments.length) +
-          ' باری بارکراو. ' + (hasMore ? 'بۆ بارەکانی تر «بارکردنی زیاتر» بکە.' : 'هەموو بارەکانی سێرڤەر بارکراون.');
+          (hasMore ? ' باری بارکراو' : ' بار');
       }
 
       document.getElementById('shipmentCards').innerHTML = rows.length ? rows.map(x => {
-        const currentStatus = String(x.status || x.operational_status || '').toLowerCase();
-        const currentMode = String(x.transport_mode || x.type || x.mode || '').toLowerCase();
-        const sentAt = x.dispatched_at || x.step_dates?.departed || x.shipped_at || x.created_at;
+        const currentStatus = shipmentStatus(x);
+        const currentMode = shipmentMode(x);
+        const sentAt = dispatchStamp(x);
         const customerCount = Number(x.customer_goods_count || x.customer_count || x.customers_count || (x.customer_gc_code ? 1 : 0));
         const hasStructuredCargo = Number(x.cargo_item_count || 0) > 0;
         const pieceCount = hasStructuredCargo ? Number(x.cargo_piece_count ?? x.items_count ?? 0) : Number(x.items_count ?? x.pc_count ?? 0);
@@ -1073,18 +1122,21 @@
           </div>
           <div class="shipment-content"><span>ناوەڕۆکی کاڵا</span><b>${esc(contents)}</b></div>
           <div class="shipment-facts">
-            <div><span>کێش</span><b>${esc(x.chargeable_weight_kg ?? x.weight_kg ?? '—')} kg</b></div>
-            <div><span>نێردراو</span><b>${esc(date(sentAt))}</b></div>
+            <div><span>کێش</span><bdi dir="ltr">${esc(x.chargeable_weight_kg ?? x.actual_weight_kg ?? x.weight_kg ?? '—')} kg</bdi></div>
+            <div><span>کاتی ناردن</span><b data-dispatch>${esc(dispatchLabel(sentAt))}</b></div>
           </div>
           <div class="actions shipment-actions">
             <button class="btn" data-view-ship="${esc(x.id)}">بینین</button>
-            <button class="btn primary" data-edit-ship="${esc(x.id)}">دەستکاری</button>
+            ${canEditShipment() ? `<button class="btn primary" data-edit-ship="${esc(x.id)}">دەستکاری</button>` : ''}
           </div>
         </article>`;
-      }).join('') : `<div class="empty shipment-empty">هیچ باری نێردراو لەو فلتەرەدا نییە.</div>`;
+      }).join('') : `<div class="empty shipment-empty"><p>${state.data.shipments.length ? 'هیچ بارێک بەم فلتەرە نەدۆزرایەوە.' : 'هێشتا هیچ بارێک تۆمار نەکراوە.'}</p>${state.data.shipments.length ? '<button class="btn" data-clear-shipments>هەموو بارەکان پیشان بدە</button>' : ''}</div>`;
 
-      document.querySelectorAll('[data-view-ship]').forEach(b => b.onclick = () => shipDetail(b.dataset.viewShip));
-      document.querySelectorAll('[data-edit-ship]').forEach(b => b.onclick = () => editShipment(b.dataset.editShip));
+      panel.querySelector('[data-clear-shipments]')?.addEventListener('click', () => {
+        search.value = ''; modes.value = 'all'; statuses.value = 'all'; draw(); search.focus();
+      });
+      panel.querySelectorAll('[data-view-ship]').forEach(b => b.onclick = () => shipDetail(b.dataset.viewShip, refresh, b));
+      panel.querySelectorAll('[data-edit-ship]').forEach(b => b.onclick = () => editShipment(b.dataset.editShip, refresh, b));
 
       const pager = document.getElementById('shipmentPager');
       if (pager) {
@@ -1100,7 +1152,8 @@
       loadError = '';
       draw();
       try {
-        const next = await ops('shipments', `page=${page + 1}&page_size=${pageSize}`);
+        const next = await fetchPage(page + 1, pageSize);
+        if (!panel.isConnected) return;
         const seen = new Set(state.data.shipments.map(item => String(item.id)));
         for (const item of (next.items || [])) {
           const id = String(item.id);
@@ -1119,39 +1172,62 @@
 
     ['shipmentSearch','shipmentMode','shipmentStatus'].forEach(id => document.getElementById(id).addEventListener('input', draw));
     draw();
-    document.getElementById('newShipmentBtn').onclick = () => newShipmentModal();
+    panel.querySelector('#newShipmentBtn')?.addEventListener('click', () => newShipmentModal(refresh));
   }
 
-  async function shipDetail(id) {
+  async function readShipment(id, retry, trigger) {
+    const pending = openModal('وردەکاریی بار', '<div class="empty" role="status">وردەکارییەکان بار دەکرێن…</div>');
+    if (trigger?.isConnected) pending.returnFocus = trigger;
+    const tabId = activeTabLoadId;
+    try {
+      const data = await ops('shipment', 'id=' + encodeURIComponent(id));
+      if (!pending.isConnected || tabId !== activeTabLoadId) return null;
+      if (!data?.shipment?.id || String(data.shipment.id) !== String(id) || !Array.isArray(data.cargo_items)) {
+        throw new Error('وردەکاریی بارەکە بە تەواوی نەگەیشت.');
+      }
+      return data;
+    } catch (error) {
+      if (pending.isConnected && tabId === activeTabLoadId) {
+        const message = pending.querySelector('[role="status"]');
+        message.setAttribute('role', 'alert');
+        message.innerHTML = '<p>وردەکاریی بارەکە بار نەبوو.</p><button class="btn" data-retry>دووبارە هەوڵ بدەرەوە</button>';
+        message.querySelector('button').onclick = retry;
+      }
+      return null;
+    } finally {
+      if (pending.isConnected && tabId !== activeTabLoadId) closeModal();
+    }
+  }
+
+  async function shipDetail(id, refresh, trigger) {
     const financeAccess = canViewFinance();
-    const d = await ops('shipment', `id=${encodeURIComponent(id)}`);
-    const s = d.shipment || {};
+    const d = await readShipment(id, () => shipDetail(id, refresh, trigger), trigger);
+    if (!d) return;
+    const s = d.shipment;
     const ev = d.events || [];
     const packages = d.packages || [];
     const cargoItems = d.cargo_items || [];
     const receipts = d.receipts || [];
     const photos = receipts.flatMap(r => Array.isArray(r.photos) ? r.photos : []);
-    const status = String(s.status || 'received_origin');
+    const status = shipmentStatus(s);
     const flow = ['received_origin','in_transit','at_transit_hub','customs','out_for_delivery','delivered'];
-    const next = flow[flow.indexOf(status) + 1];
+    const next = flow.includes(status) ? flow[flow.indexOf(status) + 1] : null;
     const packageCustomerCodes = new Set();
     const packageContents = [];
     for (const p of packages) {
       const meta = (p.metadata && typeof p.metadata === 'object') ? p.metadata : {};
       const gc = meta.customer_gc_code || meta.gc_code || meta.customer_code;
-      if (gc) packageCustomerCodes.add(String(gc).toUpperCase());
+      if (gc) packageCustomerCodes.add(String(gc).normalize('NFKC').trim().toUpperCase().replace(/\s+/g, ''));
       const desc = p.description || meta.contents || meta.description;
       if (desc) packageContents.push(String(desc));
     }
     for (const item of cargoItems) {
-      const gc = String(item.customer_gc_code || '').normalize('NFKC').trim().toUpperCase().replace(/\\s+/g, '');
+      const gc = String(item.customer_gc_code || '').normalize('NFKC').trim().toUpperCase().replace(/\s+/g, '');
       if (gc) packageCustomerCodes.add(gc);
     }
-    const shipmentGc = String(s.customer_gc_code || '').normalize('NFKC').trim().toUpperCase().replace(/\\s+/g, '');
-    if (shipmentGc) packageCustomerCodes.add(shipmentGc);
     const customerGoodsCount = Number(s.customer_goods_count || s.customer_count || packageCustomerCodes.size || (s.customer_gc_code ? 1 : 0));
-    const sentAt = s.dispatched_at || s.step_dates?.departed || s.shipped_at || s.created_at;
-    const updatedAt = s.tracking_updated_at || s.updated_at || sentAt;
+    const sentAt = dispatchStamp(s);
+    const updatedAt = s.tracking_updated_at || s.updated_at || sentAt || s.created_at;
     const cargoItemContents = cargoItems.map(item => {
       const name = String(item.item_name || '').trim();
       const details = [];
@@ -1164,29 +1240,40 @@
     const sla = etaMs ? Math.max(0, Math.min(100, Math.round(((etaMs - Date.now()) / (7 * 86400000)) * 100))) : null;
     const milestoneRows = flow.map((key, index) => {
       const event = ev.find(x => String(x.status_key || x.status || x.event_type) === key);
-      const stamp = s.step_dates?.[key] || event?.created_at || event?.occurred_at;
-      const complete = Boolean(stamp) || index < (Number(s.current_step_index ?? -1) + 1);
+      const stamp = (key === 'in_transit' && sentAt) || s.step_dates?.[key] || event?.occurred_at || event?.created_at;
+      const complete = Boolean(stamp) || index <= Math.max(Number(s.current_step_index ?? -1), flow.indexOf(status));
       return { key, complete, stamp, event };
     });
     const eventRows = ev.slice(0, 20).map(e => `<div class="timeline-row"><time>${esc(date(e.created_at||e.occurred_at))}</time><div><b>${esc(statusLabel(e.status_key||e.status)||e.event_type||'Event')}</b><span>${esc(e.location_label||e.location||e.note||'')}</span><small>${esc(e.created_by_name||'Operations')}</small></div></div>`).join('');
     const cargoItemRows = cargoItems.slice(0, 30).map((item, index) => {
       const details = [];
-      if (item.customer_gc_code) details.push(`GC ${item.customer_gc_code}`);
+      if (item.customer_gc_code) details.push(String(item.customer_gc_code));
       if (Number(item.quantity_pc || 0) > 0) details.push(`${Number(item.quantity_pc)} pc`);
       if (Number(item.box_count || 0) > 0) details.push(`${Number(item.box_count)} box`);
-      if (item.item_status) details.push(String(item.item_status));
+      if (item.item_status) details.push(statusLabel(item.item_status));
       if (item.notes) details.push(String(item.notes));
       return `<div class="package-row"><span class="package-index">${String(index+1).padStart(2,'0')}</span><div><b>${esc(item.item_name || 'کاڵا')}</b><small>${esc(details.join(' · ') || 'وردەکاریی کاڵا تۆمار نەکراوە')}</small></div><span class="package-weight">${esc(item.weight_kg??'—')} kg</span></div>`;
     }).join('');
     const packageRows = packages.slice(0, 20).map((pkg, index) => { const meta = pkg.metadata && typeof pkg.metadata === 'object' ? pkg.metadata : {}; return `<div class="package-row"><span class="package-index">${String(index+1).padStart(2,'0')}</span><div><b>${esc(pkg.package_code||pkg.package_id||`Carton ${index+1}`)}</b><small>${esc(pkg.description||meta.contents||meta.customer_gc_code||'کارتۆن / پەکەجی بێ وەسف')}</small></div><span class="package-weight">${esc(pkg.weight_kg??'—')} kg</span></div>`; }).join('');
     const displayCartonCount = Math.max(Number(s.carton_count || 0), cargoItems.reduce((sum, item) => sum + Number(item.box_count || 0), 0), packages.length);
-    const footer = `<button class="btn" data-close>داخستن</button>${next && !['cancelled','on_hold'].includes(status) ? `<button class="btn primary" id="advanceShipment" data-next-status="${next}">→ ${statusLabel(next)}</button>` : ''}<button class="btn danger" id="holdShipment">وەستاندن / Hold</button><button class="btn" id="editFromDetail">دەستکاری ورد</button>`;
-    openModal(`Shipment Command · ${s.customer_gc_code || s.tracking_id || ''}`, `<div class="shipment-command"><section class="shipment-command-banner"><div><div class="eyebrow">وردەکاری بار</div><h2>${esc(s.tracking_id||s.customer_gc_code||'بار')}</h2><p>${esc(s.customer_name||'کڕیار نەناسراو')} · ${esc(s.origin_warehouse||s.origin_key||'—')} → ${esc(s.destination_warehouse||s.dest_key||'—')}</p></div><div class="shipment-command-status"><span class="pill ${status==='delivered'?'mint':status==='cancelled'?'red':'warn'}">${esc(statusLabel(status))}</span><small>Last update<br><b>${esc(date(updatedAt))}</b></small></div></section><div class="shipment-command-kpis"><div><span>Current location</span><b>${esc(s.current_location_label||s.origin_warehouse||'—')}</b></div><div><span>ETA</span><b>${esc(s.eta ? date(s.eta) : 'دیاری نەکراوە')}</b></div><div><span>Cartons / packages</span><b>${number(displayCartonCount)} / ${number(packages.length)}</b></div><div><span>Chargeable weight</span><b>${esc(s.chargeable_weight_kg??s.weight_kg??'—')} kg</b></div></div><section class="shipment-progress-panel"><div class="card-head"><div><div class="eyebrow">قۆناغەکان</div><h3>هەنگاوی بار</h3></div>${sla === null ? '<span class="pill">SLA بێ ETA</span>' : `<span class="pill ${sla<25?'red':'mint'}">SLA ${sla}%</span>`}</div><div class="shipment-milestones">${milestoneRows.map((m,i)=>`<div class="shipment-milestone ${m.complete?'complete':''} ${m.key===status?'current':''}"><span>${m.complete?'✓':String(i+1)}</span><b>${statusLabel(m.key)}</b><small>${m.stamp ? esc(shortDate(m.stamp)) : 'چاوەڕوان'}</small></div>`).join('')}</div></section><div class="two-col"><section class="card"><div class="card-head"><h3>بار و دارایی</h3><span class="pill mint">${number(customerGoodsCount)} کڕیار</span></div><div class="detail-lines">${financeAccess ? `<p>کۆی بهای بار: <b>${money(s.total_amount||0,s.currency||'USD')}</b></p><p>پارەدراو: <b>${money(s.paid_amount||0,s.currency||'USD')}</b></p><p>ماوە: <b class="${Number(s.total_amount||0)>Number(s.paid_amount||0)?'text-danger':''}">${money(Math.max(0,Number(s.total_amount||0)-Number(s.paid_amount||0)),s.currency||'USD')}</b></p>` : ''}<p>کێشی واقعی: <b>${esc(s.actual_weight_kg??s.weight_kg??'—')} kg</b></p><p>Priority: <b>${esc(s.priority||'normal')}</b></p></div></section><section class="card"><div class="card-head"><h3>کاڵا و کارتۆن</h3><span class="pill">${number(packages.length)} evidence</span></div><p class="muted">${esc(contents)}</p><div class="package-list">${cargoItemRows}${packageRows}${!cargoItemRows && !packageRows ? '<div class="empty">هیچ وردەکاریی کاڵا / کارتۆن نییە.</div>' : ''}</div></section></div><section class="card"><div class="card-head"><div><div class="eyebrow">دەستاودەستکردن</div><h3>مێژووی ڕووداوەکان</h3></div><span class="pill">${number(ev.length)} events</span></div><div class="timeline">${eventRows || '<div class="empty">هێشتا event نییە.</div>'}</div></section>${photos.length ? `<section class="card"><div class="card-head"><div><div class="eyebrow">بەڵگەی کۆگا</div><h3>وێنە و بەڵگە</h3></div><span class="pill mint">${number(photos.length)} photos</span></div><div class="photo-grid">${photos.slice(0,16).map(u=>`<a class="photo" href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Warehouse evidence"></a>`).join('')}</div></section>` : ''}</div>`, footer);
-    document.getElementById('advanceShipment')?.addEventListener('click', async () => { await updateShipmentFromDetail(id, next, `Lifecycle advance: ${statusLabel(next)}`); });
-    document.getElementById('holdShipment')?.addEventListener('click', async () => { await updateShipmentFromDetail(id, 'on_hold', 'بار بۆ پشکنینی ستاف وەستاندرا.'); });
-    document.getElementById('editFromDetail')?.addEventListener('click', () => { closeModal(); editShipment(id); });
+    const footer = `<button class="btn" data-close>داخستن</button>` + (canEditShipment() ? `
+      ${next ? `<button class="btn primary" id="advanceShipment" data-next-status="${next}">→ ${statusLabel(next)}</button>` : ''}
+      ${!['on_hold','cancelled','delivered'].includes(status) ? '<button class="btn danger" id="holdShipment">وەستاندن</button>' : ''}
+      <button class="btn" id="editFromDetail">دەستکاری ورد</button>` : '');
+    openModal(`وردەکاریی بار · ${s.customer_gc_code || s.tracking_id || ''}`, `<div class="shipment-command">
+      <section class="shipment-command-banner"><div><div class="eyebrow">وردەکاری بار</div><h2>${esc(s.tracking_id||s.customer_gc_code||'بار')}</h2><p>${esc(s.customer_name||'کڕیار نەناسراو')} · ${esc(s.origin_warehouse||s.origin_key||'—')} → ${esc(s.destination_warehouse||s.dest_key||'—')}</p></div><div class="shipment-command-status"><span class="pill ${status==='delivered'?'mint':status==='cancelled'?'red':'warn'}">${esc(statusLabel(status))}</span><small>دوا نوێکردنەوە<br><b>${esc(date(updatedAt))}</b></small></div></section>
+      <div class="shipment-command-kpis"><div><span>جۆری گواستنەوە</span><b>${esc(modeLabel(shipmentMode(s)))}</b></div><div><span>بەروار و کاتی ناردن</span><b data-dispatch>${esc(dispatchLabel(sentAt))}</b></div><div><span>شوێنی ئێستا</span><b>${esc(s.current_location_label||s.origin_warehouse||'—')}</b></div><div><span>کاتی پێشبینیکراوی گەیشتن</span><b>${esc(s.eta ? date(s.eta) : 'دیاری نەکراوە')}</b></div><div><span>کارتۆن / پاکەت</span><b>${number(displayCartonCount)} / ${number(packages.length)}</b></div><div><span>کێشی ژمێردراو</span><b>${esc(s.chargeable_weight_kg??s.weight_kg??'—')} kg</b></div></div>
+      <section class="shipment-progress-panel"><div class="card-head"><div><div class="eyebrow">قۆناغەکان</div><h3>هەنگاوی بار</h3></div>${sla === null ? '<span class="pill">کاتی گەیشتن دیاری نەکراوە</span>' : `<span class="pill ${sla<25?'red':'mint'}">SLA ${sla}%</span>`}</div><div class="shipment-milestones">${milestoneRows.map((m,i)=>`<div class="shipment-milestone ${m.complete?'complete':''} ${m.key===status?'current':''}"><span>${m.complete?'✓':String(i+1)}</span><b>${statusLabel(m.key)}</b><small>${m.stamp ? esc(shortDate(m.stamp)) : m.complete ? 'بەروار نییە' : 'چاوەڕوان'}</small></div>`).join('')}</div></section>
+      <div class="two-col">
+      <section class="card"><div class="card-head"><h3>بار و دارایی</h3><span class="pill mint">${number(customerGoodsCount)} کڕیار</span></div><div class="detail-lines">${financeAccess ? `<p>کۆی بهای بار: <b>${money(s.total_amount||0,s.currency||'USD')}</b></p><p>پارەدراو: <b>${money(s.paid_amount||0,s.currency||'USD')}</b></p><p>ماوە: <b class="${Number(s.total_amount||0)>Number(s.paid_amount||0)?'text-danger':''}">${money(Math.max(0,Number(s.total_amount||0)-Number(s.paid_amount||0)),s.currency||'USD')}</b></p>` : ''}<p>کێشی ڕاستەقینە: <b>${esc(s.actual_weight_kg??s.weight_kg??'—')} kg</b></p><p>پێشینە: <b>${esc(s.priority||'normal')}</b></p></div></section>
+      <section class="card"><div class="card-head"><h3>کاڵا و کارتۆن</h3><span class="pill">${number(packages.length)} پاکەت</span></div><p class="muted">${esc(contents)}</p><div class="package-list">${cargoItemRows}${packageRows}${!cargoItemRows && !packageRows ? '<div class="empty">هیچ وردەکاریی کاڵا / کارتۆن نییە.</div>' : ''}</div></section></div>
+      <section class="card"><div class="card-head"><div><div class="eyebrow">دەستاودەستکردن</div><h3>مێژووی ڕووداوەکان</h3></div><span class="pill">${number(ev.length)} ڕووداو</span></div><div class="timeline">${eventRows || '<div class="empty">هێشتا ڕووداوێک تۆمار نەکراوە.</div>'}</div></section>${photos.length ? `
+      <section class="card"><div class="card-head"><div><div class="eyebrow">بەڵگەی کۆگا</div><h3>وێنە و بەڵگە</h3></div><span class="pill mint">${number(photos.length)} وێنە</span></div><div class="photo-grid">${photos.slice(0,16).map(u=>`<a class="photo" href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Warehouse evidence"></a>`).join('')}</div></section>` : ''}</div>`, footer);
+    document.getElementById('advanceShipment')?.addEventListener('click', () => updateShipmentFromDetail(id, next, `Lifecycle advance: ${statusLabel(next)}`, refresh));
+    document.getElementById('holdShipment')?.addEventListener('click', () => updateShipmentFromDetail(id, 'on_hold', 'بار بۆ پشکنینی ستاف وەستاندرا.', refresh));
+    document.getElementById('editFromDetail')?.addEventListener('click', () => editShipment(id, refresh, trigger));
     if (s.id && typeof window.gcOpenStaffWorkflowChain === 'function') {
-      const target = document.getElementById('editFromDetail');
+      const target = document.getElementById('editFromDetail') || document.querySelector('#gcModal .modal-foot [data-close]');
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'btn'; button.textContent = 'زنجیرەی ئەم بارە';
       button.onclick = () => { closeModal(); void window.gcOpenStaffWorkflowChain({ shipmentId: String(s.id) }); };
@@ -1196,10 +1283,24 @@
 
   window.gcOpenStaffShipmentDetail = (id) => shipDetail(id);
 
-  async function updateShipmentFromDetail(id, nextStatus, note) {
-    const button = document.querySelector('#advanceShipment, #holdShipment');
-    if (button) button.disabled = true;
-    try { await request(FN.shipmentControl, '/', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({data:{id, status:nextStatus, note}})}); closeModal(); toast(`بار نوێکرایەوە: ${statusLabel(nextStatus)}`); await renderShipments(); } catch (e) { toast(e.message, 'bad'); if (button) button.disabled = false; }
+  async function updateShipmentFromDetail(id, nextStatus, note, refresh) {
+    const footer = document.querySelector('#gcModal .modal-foot');
+    if (!footer || footer.getAttribute('aria-busy') === 'true' || !canEditShipment()) return;
+    footer.setAttribute('aria-busy','true');
+    const actions = footer.querySelectorAll('button:not([data-close])');
+    actions.forEach(button => { button.disabled = true; });
+    try {
+      await request(FN.shipmentControl, '/', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({data:{id, status:nextStatus, note}})});
+      if (!footer.isConnected) return;
+      closeModal();
+      toast(`بار نوێکرایەوە: ${statusLabel(nextStatus)}`);
+      await refresh?.();
+    } catch (error) {
+      if (!footer.isConnected) return;
+      toast(error.message, 'bad');
+      actions.forEach(button => { button.disabled = false; });
+      footer.removeAttribute('aria-busy');
+    }
   }
 
 
@@ -1263,13 +1364,49 @@
       '<div class="cargo-items-list" id="cargoItemsList">' + rows.map(cargoItemRowHTML).join('') + '</div></section>';
   }
 
+  function hasCargoData(row) {
+    if (row.dataset.itemId) return true;
+    return Array.from(row.querySelectorAll('[data-cargo-field]')).some(field => {
+      const key = field.dataset.cargoField;
+      return key === 'item_name' || key === 'notes' ? text(field.value) !== ''
+        : field.type === 'number' && Number(field.value) !== 0;
+    });
+  }
+
   function bindCargoEditor(defaultGcCode) {
     const list = document.getElementById('cargoItemsList');
     if (!list) return;
     refreshCargoCustomerDatalist();
+    const form = list.closest('form');
+    const status = form.elements.namedItem('status');
+    const cartons = form.elements.namedItem('carton_count');
+    let manualCount = cartons.value;
+    const syncTotals = () => {
+      const boxes = Array.from(list.querySelectorAll('[data-cargo-field="box_count"]'));
+      const sum = boxes.reduce((total, box) => total + Number(box.value || 0), 0);
+      const automatic = sum > 0 || (status && (Array.from(list.children).some(hasCargoData) || readDeletedCargoIds().length > 0));
+      if (!cartons.readOnly) manualCount = cartons.value;
+      cartons.readOnly = Boolean(automatic);
+      cartons.value = automatic ? String(sum) : manualCount;
+      cartons.previousElementSibling.textContent = automatic ? 'کۆی کارتۆن لە ڕیزەکان' : 'کۆی کارتۆن';
+    };
+    const syncRows = () => {
+      associateFieldLabels(list);
+      // When editing, the server always mirrors the shipment status on its rows.
+      if (status) list.querySelectorAll('[data-cargo-field="item_status"]').forEach(field => {
+        field.disabled = true;
+        field.value = status.value;
+      });
+      syncTotals();
+    };
+    syncRows();
+    status?.addEventListener('change', syncRows);
+    list.addEventListener('input', syncTotals);
     const add = document.getElementById('addCargoItem');
     if (add) add.onclick = function() {
       list.insertAdjacentHTML('beforeend', cargoItemRowHTML({ customer_gc_code: defaultGcCode || '' }));
+      syncRows();
+      list.lastElementChild.querySelector('input')?.focus();
     };
     list.addEventListener('click', function(event) {
       const button = event.target && event.target.closest ? event.target.closest('[data-remove-cargo-item]') : null;
@@ -1289,6 +1426,8 @@
       if (!list.querySelector('[data-cargo-row]')) {
         list.insertAdjacentHTML('beforeend', cargoItemRowHTML({ customer_gc_code: defaultGcCode || '' }));
       }
+      syncRows();
+      add?.focus();
     });
   }
 
@@ -1340,87 +1479,121 @@
     } catch (_) { return []; }
   }
 
-  function newShipmentModal() {
+  function newShipmentModal(refresh) {
+    if (!canCreateShipment()) return;
     openModal('دروستکردنی بار',
       '<form id="shipForm" class="form-grid">' +
-      '<div class="form-field"><label>GC code</label><input class="field" name="customer_gc_code" list="gcCargoCustomerCodes" required placeholder="GC-1005"></div>' +
-      '<div class="form-field"><label>Tracking</label><input class="field" name="tracking_id" required placeholder="GC-2026-0001"></div>' +
-      '<div class="form-field"><label>Mode</label><select class="field" name="transport_mode">' + MODES.map(function(x) { return '<option value="' + x + '">' + modeLabel(x) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="form-field"><label>کۆدی کڕیار (GC)</label><input class="field" name="customer_gc_code" list="gcCargoCustomerCodes" required placeholder="GC-1005"></div>' +
+      '<div class="form-field"><label>کۆدی بەدواداچوون</label><input class="field" name="tracking_id" required placeholder="GC-2026-0001"></div>' +
+      '<div class="form-field"><label>جۆری گواستنەوە</label><select class="field" name="transport_mode">' + MODES.map(function(x) { return '<option value="' + x + '">' + modeLabel(x) + '</option>'; }).join('') + '</select></div>' +
       '<div class="form-field"><label>کۆی کارتۆن</label><input class="field" name="carton_count" type="number" min="0" step="1" value="1"></div>' +
-      '<div class="form-field"><label>Origin warehouse</label><input class="field" name="origin_warehouse" placeholder="China"></div>' +
-      '<div class="form-field"><label>Destination warehouse</label><input class="field" name="destination_warehouse" value="Erbil"></div>' +
-      '<div class="form-field"><label>Actual kg</label><input class="field" name="actual_weight_kg" type="number" min="0" step="0.01"></div>' +
-      '<div class="form-field"><label>Length cm</label><input class="field" name="length_cm" type="number" min="0" step="0.01"></div>' +
-      '<div class="form-field"><label>Width cm</label><input class="field" name="width_cm" type="number" min="0" step="0.01"></div>' +
-      '<div class="form-field"><label>Height cm</label><input class="field" name="height_cm" type="number" min="0" step="0.01"></div>' +
+      '<div class="form-field"><label>کۆگای سەرچاوە</label><input class="field" name="origin_warehouse" placeholder="China"></div>' +
+      '<div class="form-field"><label>کۆگای مەبەست</label><input class="field" name="destination_warehouse" value="Erbil"></div>' +
+      '<div class="form-field"><label>کێشی ڕاستەقینە (kg)</label><input class="field" name="actual_weight_kg" type="number" min="0" step="0.01"></div>' +
+      '<div class="form-field"><label>درێژی (cm)</label><input class="field" name="length_cm" type="number" min="0" step="0.01"></div>' +
+      '<div class="form-field"><label>پانی (cm)</label><input class="field" name="width_cm" type="number" min="0" step="0.01"></div>' +
+      '<div class="form-field"><label>بەرزی (cm)</label><input class="field" name="height_cm" type="number" min="0" step="0.01"></div>' +
       '<div class="form-field full"><label>تێبینی گشتیی بار</label><textarea class="field" name="cargo_description" placeholder="تێبینی یان کورتەی ناوەڕۆکی بار"></textarea></div>' +
       cargoItemEditorHTML([], '') + '</form>',
       '<button class="btn" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveShip">دروستکردن</button>');
     bindCargoEditor('');
     document.getElementById('saveShip').onclick = async function() {
       const button = document.getElementById('saveShip');
+      const form = document.getElementById('shipForm');
+      if (!form.reportValidity()) return;
       if (button) button.disabled = true;
       try {
-        const d = Object.fromEntries(new FormData(document.getElementById('shipForm')).entries());
+        const d = Object.fromEntries(new FormData(form));
         d.cargo_items = collectCargoItems(d.customer_gc_code);
         if (!d.cargo_description && d.cargo_items.length) {
           d.cargo_description = d.cargo_items.map(function(item) { return item.item_name + ' (' + item.quantity_pc + ' pc, ' + item.box_count + ' box)'; }).join(', ');
         }
         const r = await request(FN.shipmentCreate, '/', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({data:{...d,status:'received_origin'}}) });
+        if (!button.isConnected) return;
         closeModal();
         toast('بارەکە و لیستی کاڵاکان تۆمار کران');
-        await renderShipments();
+        await refresh?.();
         return r;
       } catch (e) {
+        if (!button.isConnected) return;
         toast(e.message, 'bad');
         if (button) button.disabled = false;
       }
     };
   }
 
-  async function editShipment(id) {
-    const d = await ops('shipment', 'id=' + encodeURIComponent(id));
-    const s = d.shipment || {};
-    const cargoItems = Array.isArray(d.cargo_items) ? d.cargo_items : [];
+  async function editShipment(id, refresh, trigger) {
+    if (!canEditShipment()) return;
+    const details = await readShipment(id, () => editShipment(id, refresh, trigger), trigger);
+    if (!details) return;
+    const s = details.shipment;
+    const cargoItems = details.cargo_items;
+    const options = (values, current, label) => (values.includes(current) ? values : [current, ...values])
+      .map(value => `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(label(value))}</option>`).join('');
     openModal('دەستکاری · ' + (s.customer_gc_code || s.tracking_id || ''),
       '<form id="shipEdit" class="form-grid">' +
       '<input type="hidden" name="id" value="' + esc(s.id) + '">' +
       '<input type="hidden" name="customer_gc_code" value="' + esc(s.customer_gc_code || '') + '">' +
-      '<div class="form-field"><label>Status</label><select class="field" name="status">' + STATUS.map(function(x) { return '<option value="' + x + '"' + (x === s.status ? ' selected' : '') + '>' + statusLabel(x) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="form-field"><label>Mode</label><select class="field" name="transport_mode">' + MODES.map(function(x) { return '<option value="' + x + '"' + (x === s.transport_mode ? ' selected' : '') + '>' + modeLabel(x) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="form-field"><label>Origin warehouse</label><input class="field" name="origin_warehouse" value="' + esc(s.origin_warehouse || s.origin_key || '') + '"></div>' +
-      '<div class="form-field"><label>Destination warehouse</label><input class="field" name="destination_warehouse" value="' + esc(s.destination_warehouse || s.dest_key || 'Erbil') + '"></div>' +
-      '<div class="form-field"><label>بەرواری ناردن</label><input class="field" type="datetime-local" name="dispatched_at" value="' + esc(datetimeLocal(s.dispatched_at || (s.step_dates && s.step_dates.departed))) + '" aria-label="بەرواری ناردن"></div>' +
+      '<div class="form-field"><label>دۆخی بار</label><select class="field" name="status">' + options(STATUS, shipmentStatus(s), statusLabel) + '</select></div>' +
+      '<div class="form-field"><label>جۆری گواستنەوە</label><select class="field" name="transport_mode">' + options(MODES, shipmentMode(s), modeLabel) + '</select></div>' +
+      '<div class="form-field"><label>کۆگای سەرچاوە</label><input class="field" name="origin_warehouse" value="' + esc(s.origin_warehouse || s.origin_key || '') + '"></div>' +
+      '<div class="form-field"><label>کۆگای مەبەست</label><input class="field" name="destination_warehouse" value="' + esc(s.destination_warehouse || s.dest_key || 'Erbil') + '"></div>' +
+      '<div class="form-field dispatch-field"><label>بەروار و کاتی ناردن</label><input class="field" type="datetime-local" dir="ltr" name="dispatched_at" value="' + esc(datetimeLocal(dispatchStamp(s))) + '" aria-describedby="dispatchZone"><small id="dispatchZone">بە کاتی ئامێرەکەت · <bdi dir="ltr">' + esc(Intl.DateTimeFormat().resolvedOptions().timeZone) + '</bdi></small></div>' +
       '<div class="form-field"><label>کۆی کارتۆن</label><input class="field" name="carton_count" type="number" min="0" step="1" value="' + esc(s.carton_count == null ? 0 : s.carton_count) + '"></div>' +
-      '<div class="form-field"><label>Actual kg</label><input class="field" name="actual_weight_kg" type="number" min="0" step="0.01" value="' + esc(s.actual_weight_kg == null ? (s.weight_kg == null ? '' : s.weight_kg) : s.actual_weight_kg) + '"></div>' +
-      '<div class="form-field"><label>Length cm</label><input class="field" name="length_cm" type="number" min="0" step="0.01" value="' + esc(s.length_cm == null ? '' : s.length_cm) + '"></div>' +
-      '<div class="form-field"><label>Width cm</label><input class="field" name="width_cm" type="number" min="0" step="0.01" value="' + esc(s.width_cm == null ? '' : s.width_cm) + '"></div>' +
-      '<div class="form-field"><label>Height cm</label><input class="field" name="height_cm" type="number" min="0" step="0.01" value="' + esc(s.height_cm == null ? '' : s.height_cm) + '"></div>' +
+      '<div class="form-field"><label>کێشی ڕاستەقینە (kg)</label><input class="field" name="actual_weight_kg" type="number" min="0" step="0.01" value="' + esc(s.actual_weight_kg == null ? (s.weight_kg == null ? '' : s.weight_kg) : s.actual_weight_kg) + '"></div>' +
+      '<div class="form-field"><label>درێژی (cm)</label><input class="field" name="length_cm" type="number" min="0" step="0.01" value="' + esc(s.length_cm == null ? '' : s.length_cm) + '"></div>' +
+      '<div class="form-field"><label>پانی (cm)</label><input class="field" name="width_cm" type="number" min="0" step="0.01" value="' + esc(s.width_cm == null ? '' : s.width_cm) + '"></div>' +
+      '<div class="form-field"><label>بەرزی (cm)</label><input class="field" name="height_cm" type="number" min="0" step="0.01" value="' + esc(s.height_cm == null ? '' : s.height_cm) + '"></div>' +
       '<div class="form-field full"><label>تێبینی گشتیی بار</label><textarea class="field" name="cargo_description">' + esc(s.cargo_description || '') + '</textarea></div>' +
       cargoItemEditorHTML(cargoItems, s.customer_gc_code || '') + '</form>',
       '<button class="btn" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveShipEdit">پاشەکەوت</button>');
     bindCargoEditor(s.customer_gc_code || '');
+    const form = document.getElementById('shipEdit');
+    const initial = Object.fromEntries(new FormData(form));
+    // Omit untouched fields. Posting a minute-resolution input would overwrite
+    // seconds; an empty cargo array would zero counts on a shipment without rows.
+    const cargoSnapshot = () => JSON.stringify(Array.from(form.querySelectorAll('[data-cargo-row]'))
+      .filter(hasCargoData).map(row => [row.dataset.itemId,
+        ...Array.from(row.querySelectorAll('[data-cargo-field]:not(:disabled)'), field => field.value)]));
+    const initialCargo = cargoSnapshot();
     document.getElementById('saveShipEdit').onclick = async function() {
       const button = document.getElementById('saveShipEdit');
+      if (!form.reportValidity()) return;
       if (button) button.disabled = true;
       try {
-        const d = Object.fromEntries(new FormData(document.getElementById('shipEdit')).entries());
-        d.cargo_items = collectCargoItems(d.customer_gc_code || s.customer_gc_code || '');
-        d.deleted_cargo_item_ids = readDeletedCargoIds();
+        const d = { id: s.id };
+        for (const [name, value] of new FormData(form)) {
+          if (name !== 'id' && name !== 'customer_gc_code' && value !== initial[name]) d[name] = value;
+        }
+        if (cargoSnapshot() !== initialCargo || readDeletedCargoIds().length) {
+          const items = collectCargoItems(s.customer_gc_code || '');
+          const removed = readDeletedCargoIds();
+          if (items.length || removed.length) {
+            d.cargo_items = items;
+            d.deleted_cargo_item_ids = removed;
+          }
+        }
+        if (Object.keys(d).length === 1) {
+          toast('هیچ گۆڕانکارییەک نییە.');
+          return;
+        }
         if (d.dispatched_at) {
           const dispatchDate = new Date(d.dispatched_at);
-          if (!Number.isFinite(dispatchDate.getTime())) throw new Error('بەرواری ناردن دروست نییە');
+          if (datetimeLocal(dispatchDate) !== d.dispatched_at) throw new Error('بەرواری ناردن دروست نییە');
           d.dispatched_at = dispatchDate.toISOString();
-        } else {
+        } else if (d.dispatched_at === '') {
           d.dispatched_at = null;
         }
         await request(FN.shipmentControl, '/', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({data:d}) });
+        if (!button.isConnected) return;
         closeModal();
-        toast('بار و ناوەڕۆکی کاڵاکان نوێکرانەوە');
-        await renderShipments();
+        toast('زانیاریی بارەکە پاشەکەوت کرا.');
+        await refresh?.();
       } catch (e) {
+        if (!button.isConnected) return;
         toast(e.message, 'bad');
-        if (button) button.disabled = false;
+      } finally {
+        if (button.isConnected) button.disabled = false;
       }
     };
   }
@@ -2570,13 +2743,66 @@ async function renderCustomers() {
 
   function updateBadges(){const set=(id,n)=>{const x=document.getElementById(id);if(!x)return;x.textContent=String(n||0);x.classList.toggle('hidden',!n)};const alerts=(state.data.alerts||[]).filter(x=>!Array.isArray(x.read_by)||!x.read_by.includes(state.staff?.id)).length;const requests=(state.data.quoteRequests||[]).filter(x=>!['closed','replied','accepted','rejected','expired'].includes(x.status)).length;const staffChat=(state.data.chatRooms||[]).reduce((s,x)=>s+Number(x.unread_count||0),0);set('alertsBadge',alerts);set('requestBadge',requests);set('staffChatBadge',staffChat);set('customerChatBadge',(state.data.customerChat?.threads||[]).filter(x=>x.status==='open').length);}
 
-  function openModal(title, body, footer='') { closeModal(); const back=document.createElement('div'); back.className='modal-backdrop'; back.id='gcModal'; back.innerHTML=`<div class="modal"><div class="modal-head"><div><div class="eyebrow">Globall Cloud · کۆنترۆڵ</div><h2>${esc(title)}</h2></div><button class="btn" data-close>×</button></div><div>${body}</div>${footer?`<div class="modal-foot">${footer}</div>`:''}</div>`;document.body.appendChild(back);back.addEventListener('click',e=>{if(e.target===back||e.target.closest('[data-close]'))closeModal()});queueMicrotask(()=>guardModalActions(back));return back; }
+  let staffFieldId = 0;
+  function associateFieldLabels(root) {
+    root.querySelectorAll('.form-field > label:not([for])').forEach(label => {
+      const field = label.nextElementSibling;
+      if (!field?.matches('input:not([type="hidden"]),select,textarea') || label.control) return;
+      if (!field.id) field.id = 'gcStaffField-' + (++staffFieldId);
+      label.htmlFor = field.id;
+    });
+  }
+
+  function openModal(title, body, footer='') {
+    const returnFocus = document.getElementById('gcModal')?.returnFocus || document.activeElement;
+    closeModal(false);
+    const back = document.createElement('div');
+    back.className = 'modal-backdrop';
+    back.id = 'gcModal';
+    back.returnFocus = returnFocus;
+    back.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="gcModalTitle">
+      <div class="modal-head"><div><div class="eyebrow">Globall Cloud · کۆنترۆڵ</div><h2 id="gcModalTitle">${esc(title)}</h2></div>
+      <button class="btn" type="button" data-close aria-label="داخستن">×</button></div>
+      <div class="gc-modal-body">${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}
+    </div>`;
+    document.body.appendChild(back);
+    associateFieldLabels(back);
+    if (back.querySelector('.shipment-command')) back.querySelector('.gc-modal-body').tabIndex = 0;
+    back.addEventListener('click', event => {
+      if (event.target === back || event.target.closest('[data-close]')) closeModal();
+    });
+    back.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.key === 'Escape') {
+        event.preventDefault(); closeModal(); return;
+      }
+      if (event.key !== 'Tab') return;
+      const fields = Array.from(back.querySelectorAll('a[href],button,input,select,textarea,[tabindex]'))
+        .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
+      const first = fields[0], last = fields[fields.length - 1];
+      if (first && document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    });
+    queueMicrotask(()=>guardModalActions(back));
+    back.querySelector('.modal-head [data-close]').focus({ preventScroll: true });
+    return back;
+  }
   // A save button runs once until its request finishes: a double click on "create customer"
   // used to send two creates for the same GC code. Handlers are set right after openModal,
   // so they are wrapped on the next microtask.
   // The handler starts before the button is disabled: handlers such as Save receipt stop early when their button is already disabled.
   function guardModalActions(root){root?.querySelectorAll('.modal-foot button.primary,button[id^="save"]').forEach(btn=>{const fn=btn.onclick;if(typeof fn!=='function'||fn.__gcGuarded)return;const guarded=async function(event){if(btn.dataset.busy==='1')return;btn.dataset.busy='1';let run;try{run=fn.call(this,event)}catch(error){delete btn.dataset.busy;throw error}btn.disabled=true;btn.setAttribute('aria-busy','true');try{return await run}finally{delete btn.dataset.busy;btn.disabled=false;btn.removeAttribute('aria-busy')}};guarded.__gcGuarded=true;btn.onclick=guarded})}
-  function closeModal(){const modal=document.getElementById('gcModal');modal?.querySelectorAll('img[data-receipt-preview-url]').forEach(image=>{try{URL.revokeObjectURL(image.dataset.receiptPreviewUrl||image.src)}catch{}});modal?.remove();stopScanner();}
+  function closeModal(restoreFocus = true) {
+    const modal = document.getElementById('gcModal');
+    modal?.querySelectorAll('img[data-receipt-preview-url]').forEach(image => {
+      try { URL.revokeObjectURL(image.dataset.receiptPreviewUrl || image.src); } catch {}
+    });
+    modal?.remove();
+    stopScanner();
+    if (restoreFocus && modal?.returnFocus?.isConnected) modal.returnFocus.focus({ preventScroll: true });
+  }
 
   async function scannerModal(kind){
     openModal(kind==='customer'?'Scan GC Customer':'Scan GC for Warehouse',`<div class="scanner"><video id="scanVideo" autoplay playsinline muted></video><div class="scanline"></div></div><div id="scanStatus" class="muted" style="margin-top:9px">Camera دەستپێدەکات…</div>`,'<button class="btn" id="manualScan">دابینکردنی دستی</button><button class="btn" data-close>داخستن</button>');

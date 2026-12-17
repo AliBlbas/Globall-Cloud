@@ -113,13 +113,7 @@
       const open = () => window.gcStaffLoadTab('loads-' + button.dataset.place);
       open().catch(error => fail(error, open));
     });
-    root.querySelector('[data-old-shipments]').onclick = async () => {
-      try {
-        await legacy.shipments();
-        root.insertAdjacentHTML('afterbegin', '<button class="btn" data-places-back>‹ لقەکان</button>');
-        root.querySelector('[data-places-back]').onclick = allLoads;
-      } catch (error) { fail(error, allLoads); }
-    };
+    root.querySelector('[data-old-shipments]').onclick = () => legacy.shipments({ back: allLoads });
   }
   function bindSwitch(root, name, key, again) {
     root?.querySelectorAll('[data-' + name + ']').forEach((b) => b.addEventListener('click', () => {
