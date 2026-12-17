@@ -22,6 +22,7 @@ const targets = [
   // Public smoke validates every alias returns the isolated login. Browser
   // smoke checks the real mobile login UX once, then its authenticated V5 handoff.
   { label: 'short Staff entry alias', path: '/staff' },
+  { label: 'login independent of optional module', path: '/staff-os-v5.html', slowOptional: true },
   { label: 'mocked Staff session handoff', path: '/staff-os-v5.html?staff_login=success', handoff: true },
   { label: 'non-finance direct finance-route guard', path: '/staff-os-v5.html?staff_login=success&tab=finance', handoff: true, restrictedFinance: true },
 ];
@@ -43,6 +44,19 @@ for (const engine of engines) {
         serviceWorkers: 'block',
       });
       const page = await context.newPage();
+      let optionalGateSeen = false;
+      let loginBeforeOptionalRelease = false;
+      if (target.slowOptional) {
+        // Hold a real noncritical deferred bundle until the login surface appears.
+        // This reproduces the startup dependency without changing security or using a real account.
+        await page.route('**/gc-staff-customer-onboarding-20261213.js?*', async route => {
+          optionalGateSeen = true;
+          try {
+            await page.locator('#loginEmail').waitFor({ state: 'visible', timeout: 12000 });
+            loginBeforeOptionalRelease = true;
+          } catch {} finally { await route.continue(); }
+        });
+      }
       const staffVerifierRequests = [];
       const legacyDirectoryRequests = [];
       const financeEndpointRequests = [];
@@ -203,6 +217,8 @@ for (const engine of engines) {
         const password = root?.querySelector('#loginPassword');
         const resources = performance.getEntriesByType('resource').map((item) => item.name);
         return {
+          readyState: document.readyState,
+          slowAssets: performance.getEntriesByType('resource').map(r => ({ path: new URL(r.name).pathname, ms: Math.round(r.duration) })).sort((a,b) => b.ms-a.ms).slice(0,8),
           title: document.title,
           url: location.href,
           loginVisible: Boolean(login && email && password && email.getBoundingClientRect().height > 0),
@@ -240,12 +256,15 @@ for (const engine of engines) {
         : state.loginVisible || state.dashboardVisible;
       const financeIsolationReady = !target.handoff || (!state.financeTabVisible && financeEndpointRequests.length === 0);
       const directFinanceGuardReady = !target.restrictedFinance || state.financeGuardVisible;
-      const success = surfaceReady && financeIsolationReady && directFinanceGuardReady && (!state.loginVisible || (keyboardEntryWorks && emptySubmitGuardWorks && state.stayedOnStandaloneRoute)) && state.supabaseAvailable && requiredAssetsReady && state.horizontalOverflowPx <= 1 && !navigationError && pageErrors.length === 0 && failedRequests.length === 0 && failedResponses.length === 0;
+      const optionalIsolationReady = !target.slowOptional || (optionalGateSeen && loginBeforeOptionalRelease);
+      const success = optionalIsolationReady && surfaceReady && financeIsolationReady && directFinanceGuardReady && (!state.loginVisible || (keyboardEntryWorks && emptySubmitGuardWorks && state.stayedOnStandaloneRoute)) && state.supabaseAvailable && requiredAssetsReady && state.horizontalOverflowPx <= 1 && !navigationError && pageErrors.length === 0 && failedRequests.length === 0 && failedResponses.length === 0;
       console.log(JSON.stringify({
         engine: engine.name,
         target: target.label,
         success,
         state,
+        optionalGateSeen,
+        loginBeforeOptionalRelease,
         keyboardEntryWorks,
         keyboardEntryError,
         emptySubmitGuardWorks,

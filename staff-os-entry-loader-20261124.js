@@ -1,6 +1,7 @@
 /* Globall Cloud — deterministic Staff OS V5 entry loader.
  * Loads Supabase first, then the protected V5 controller. Independent of optional
- * deferred enhancements so a slow addon cannot strand the entry page on loading.
+ * deferred enhancements: the HTML loads this entry script asynchronously, after #app,
+ * so earlier deferred barcode/feature bundles cannot delay authentication startup.
  */
 (() => {
   'use strict';
