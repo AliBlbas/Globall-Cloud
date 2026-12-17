@@ -14,19 +14,91 @@
     minimumFractionDigits: 2, maximumFractionDigits: 2
   }) + ' ' + currency;
   const count = (value) => Number(value || 0).toLocaleString('en-US');
-  const dateLabel = (value) => {
-    if (!value) return '—';
-    const parsed = new Date(value);
-    return Number.isNaN(parsed.getTime()) ? esc(value) : (window.GCDate ? window.GCDate.short(parsed) : parsed.toLocaleDateString('en-GB'));
+  const words = {
+    opening: ['باڵانسی دەستپێک', 'الرصيد الافتتاحي', 'Opening balance'],
+    in: ['پارەی هاتوو', 'قبض', 'Cash in'],
+    out: ['پارەی چوو', 'صرف', 'Cash out'],
+    unknown: ['لق دیاری نەکراوە', 'الفرع غير محدد', 'Unassigned branch'],
+    last: ['دوا تۆمار', 'آخر حركة', 'Last entry'],
+    none: ['هێشتا مامەڵە نییە', 'لا توجد حركات بعد', 'No entries yet'],
+    heading: ['قاسەی هەولێر و دوبەی', 'صندوقا أربيل ودبي', 'Erbil and Dubai cash balances'],
+    hint: ['باڵانسی هەر لقێک بە دراوی خۆی پیشان دەدرێت.', 'يُعرض رصيد كل فرع بعملته الأصلية.', 'Each balance is shown in its original currency.'],
+    add: ['تۆمارکردنی مامەڵەی قاسە', 'تسجيل حركة صندوق', 'New cash entry'],
+    hide: ['داخستنی فۆڕم', 'إغلاق النموذج', 'Close form'],
+    legacy: ['تۆماری کۆن لقەکەیان دیاری نەکراوە و لە باڵانسی لقەکاندا نین.', 'حركة قديمة بلا فرع، غير محسوبة ضمن أرصدة الفروع.', 'older entries have no branch and are excluded from branch balances.'],
+    openLoans: ['قەرزی کراوە', 'الديون المفتوحة', 'Open loans'],
+    loans: ['وردەکاریی قەرزەکان', 'تفاصيل الديون', 'Loan details'],
+    transfers: ['گواستنەوەی نێوان لقەکان', 'التحويلات بين الفروع', 'Interbranch transfers'],
+    recent: ['دوایین مامەڵەکانی قاسە', 'أحدث حركات الصندوق', 'Recent cash entries'],
+    party: ['لایەن', 'الطرف', 'Counterparty'],
+    newHint: ['مامەڵەیەکی نوێ زیاد دەکرێت. مێژووی مامەڵەکان بەجێ دەمێنێت.', 'تُضاف حركة جديدة مع الاحتفاظ بالسجل السابق.', 'A new entry is added and earlier records are preserved.'],
+    fx: ['نرخی گۆڕینەوە', 'سعر الصرف', 'Exchange rate'],
+    kind: ['پۆل یان جۆری خەرجی', 'الفئة أو نوع المصروف', 'Category or expense type'],
+    kindHint: ['گواستنەوە یان خەرجی ئۆفیس', 'نقل أو مصاريف المكتب', 'Transport or office expenses'],
+    noteHint: ['وردەکاریی مامەڵە', 'تفاصيل الحركة', 'Entry details'],
+    invalid: ['لق، دراو، بەروار یان جۆری مامەڵە نادروستە.', 'تحقق من الفرع والعملة والتاريخ ونوع الحركة.', 'Check branch, currency, date and entry type.'],
+    rateBad: ['نرخی گۆڕینەوە بە دروستی بنووسە.', 'أدخل سعر صرف صحيحاً.', 'Enter a valid exchange rate.'],
+    refreshing: ['مامەڵەکە تۆمار کرا. باڵانس نوێ دەکرێتەوە…', 'تم التسجيل. جارٍ تحديث الرصيد…', 'Entry saved. Refreshing balances…'],
+    savedStale: ['مامەڵەکە تۆمار کرا. پەڕەکە نوێ بکەرەوە بۆ بینینی باڵانس. دووبارە تۆماری مەکە.', 'تم التسجيل. حدّث الصفحة لرؤية الرصيد ولا تسجّل الحركة مجدداً.', 'Entry saved. Reload to see the balance. Do not enter it again.'],
+    loadingCash: ['زانیاریی قاسەکان بار دەکرێت…', 'جارٍ تحميل الصناديق…', 'Loading cash balances…'],
+    cashError: ['بەشی قاسەکان بار نەبوو.', 'تعذّر تحميل أرصدة الصناديق.', 'Cash balances could not be loaded.'],
+    noSession: ['تکایە دووبارە بچۆ ژوورەوە.', 'يرجى تسجيل الدخول مجدداً.', 'Please sign in again.'],
+    open: ['کراوە', 'مفتوح', 'Open'],
+    closed: ['داخراو', 'مغلق', 'Closed'],
+    settled: ['یەکلاییکراوە', 'تمت التسوية', 'Settled'],
+    confirmed: ['پشتڕاستکراوە', 'مؤكد', 'Confirmed'],
+    pending: ['چاوەڕوان', 'قيد الانتظار', 'Pending'],
+    completed: ['تەواوبوو', 'مكتمل', 'Completed'],
+    repaid: ['دراوەتەوە', 'مُسدّد', 'Repaid'],
+    recorded: ['تۆمارکراو', 'مسجل', 'Recorded'],
+    unassigned: ['دیاری نەکراو', 'غير محدد', 'Unassigned'],
+    retryBalance: ['نوێکردنەوەی باڵانس', 'تحديث الرصيد', 'Refresh balances'],
+    searchCash: ['گەڕان لە قاسە بە لق، دراو یان تێبینی', 'البحث في الصندوق بالفرع أو العملة أو الملاحظة', 'Search cash by branch, currency or note'],
   };
-  const localDate = () => {
-    const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
-    return d.toISOString().slice(0, 10);
-  };
-  const branchLabel = (value) => value === 'hawler' ? 'هەولێر' : value === 'dubai' ? 'دوبەی' : 'لقی نادیار · تۆماری کۆن';
-  const directionLabel = (value) => ({
-    opening: 'باڵانسی دەستپێک', in: 'پارەی هاتوو', out: 'پارەی چوو'
-  }[value] || value || '—');
+  const locale = () => window.gcStaffFinanceLocale;
+  const t = key => Object.hasOwn(words,key) ? (locale()?.pick(...words[key]) || words[key][0]) : locale()?.t(key) || '';
+  const dateLabel = value => locale()?.date(value,false) || '—';
+  const localDate = () => new Date(Date.now()+3*3600000).toISOString().slice(0,10);
+  const branchLabel = value => ['hawler','dubai'].includes(value) ? t(value) : t('unknown');
+  const snapshots = new WeakMap();
+  const fmt = (value,currency) => `<bdi dir="ltr">${esc(money(value,currency))}</bdi>`;
+  const amounts = row => ['IQD','USD','AED'].map(currency => {
+    const value = Number(row['amount_'+currency.toLowerCase()] || 0);
+    return value ? fmt(value,currency) : '';
+  }).filter(Boolean).join(' · ') || '—';
+  const cell = text => `<bdi>${esc(text || '—')}</bdi>`;
+  const table = (key,columns) => `<div class="gc-cash-table-wrap" tabindex="0" role="region" aria-label="${t(key)}">
+    <table class="gc-fin-grid"><thead><tr>${columns.map(k => `<th scope="col">${t(k)}</th>`).join('')}</tr></thead><tbody data-cash-rows="${key}"></tbody></table></div>
+    <div class="gc-fin-pages" data-cash-pages="${key}" hidden>
+      <button class="btn" type="button" data-prev>${t('prevPage')}</button>
+      <bdi dir="ltr" aria-live="polite"></bdi>
+      <button class="btn" type="button" data-next>${t('nextPage')}</button>
+    </div>`;
+  const entryCols = ['date','branch','currency','type','amount','note'];
+  const loanCols = ['date','branch','party','amount','status','reference'];
+  const transferCols = ['date','route','party','amount','status'];
+  function cashRows(section,key,columns,rows,render) {
+    const body = section.querySelector(`[data-cash-rows="${key}"]`);
+    const nav = section.querySelector(`[data-cash-pages="${key}"]`);
+    let page = 0;
+    const search = key === 'recent' && section.querySelector('[data-cash-search]');
+    const draw = () => {
+      const q = search ? search.value.trim().toLowerCase() : '';
+      const visible = q ? rows.filter(x => [branchLabel(x.branch),x.branch,x.currency,t(x.direction),x.kind,x.note,x.amount].some(v => String(v || '').toLowerCase().includes(q))) : rows;
+      const pages = Math.ceil(visible.length/15);
+      body.innerHTML = visible.slice(page*15,(page+1)*15).map(row => `<tr>${render(row).map((value,i) =>
+        `<td data-label="${t(columns[i])}"><div>${value}</div></td>`).join('')}</tr>`).join('') ||
+        `<tr><td colspan="${columns.length}">${t(rows.length ? 'noResults' : 'noRows')}</td></tr>`;
+      nav.hidden = pages < 2;
+      nav.querySelector('bdi').textContent = `${page+1} / ${pages}`;
+      nav.querySelector('[data-prev]').disabled = page === 0;
+      nav.querySelector('[data-next]').disabled = page >= pages-1;
+    };
+    nav.querySelector('[data-prev]').onclick = () => { page--; draw(); };
+    nav.querySelector('[data-next]').onclick = () => { page++; draw(); };
+    if (search) search.oninput = () => { page = 0; draw(); };
+    draw();
+  }
 
   const addStyle = () => {
     if (document.getElementById('gc-branch-cash-style')) return;
@@ -94,203 +166,191 @@
   }
 
   function makeMarkup(data) {
-    const balances = Array.isArray(data.cash_balances) ? data.cash_balances : [];
-    const entries = Array.isArray(data.cash_entries) ? data.cash_entries : [];
-    const loans = Array.isArray(data.loans) ? data.loans : [];
-    const transfers = Array.isArray(data.transfers) ? data.transfers : [];
+    const balances = data.cash_balances, loans = data.loans || [], transfers = data.transfers || [];
     const legacyCount = Number(data.cash_legacy_unassigned_count || 0);
-    const cashConfigs = [
-      { branch: 'hawler', currency: 'IQD', title: 'قاسەی هەولێر · دینار' },
-      { branch: 'hawler', currency: 'USD', title: 'قاسەی هەولێر · دۆلار' },
-      { branch: 'dubai', currency: 'AED', title: 'قاسەی دوبەی · دەرھەم' },
-      { branch: 'dubai', currency: 'USD', title: 'قاسەی دوبەی · دۆلار' }
-    ];
-    const cards = cashConfigs.map((item) => {
-      const row = balances.find((x) => x.branch === item.branch && x.currency === item.currency);
-      const rows = Number(row && row.entry_count || 0);
-      const balance = rows ? money(row.balance, item.currency) : '—';
-      const sub = rows ? count(rows) + ' مامەڵە · دوا تۆمار: ' + dateLabel(row.last_entry_date) : 'هێشتا مامەڵەی branch ـدار نییە';
-      return '<article class="gc-cash-balance"><span>' + esc(item.title) + '</span><strong>' + esc(balance) + '</strong><small>' + esc(sub) + '</small></article>';
+    const configs = [['hawler','IQD'],['hawler','USD'],['dubai','AED'],['dubai','USD']];
+    const cards = configs.map(([branch,currency]) => {
+      const row = balances.find(x => x.branch === branch && x.currency === currency);
+      const rows = Number(row?.entry_count || 0);
+      const label = rows ? `${count(rows)} · ${t('last')} ${dateLabel(row.last_entry_date)}` : t('none');
+      return `<article class="gc-cash-balance"><span>${t(branch)} · ${currency}</span><strong>${rows ? fmt(row.balance,currency) : '—'}</strong><small>${esc(label)}</small></article>`;
     }).join('');
-    const entryRows = entries.slice(0, 15).map((row) => {
-      const branch = branchLabel(row.branch);
-      const details = [row.kind, row.note].filter(Boolean).join(' · ');
-      return '<tr><td>' + esc(dateLabel(row.entry_date || row.created_at)) + '</td><td>' + esc(branch) + '</td><td>' + esc(row.currency) + '</td><td>' + esc(directionLabel(row.direction)) + '</td><td><b>' + esc(money(row.amount, row.currency)) + '</b></td><td>' + esc(details || '—') + '</td></tr>';
-    }).join('') || '<tr><td colspan="6">هێشتا هیچ مامەڵەیەکی قاسە تۆمار نەکراوە.</td></tr>';
-    const openLoans = loans.filter((row) => row.status === 'open');
-    const loanSummary = (side) => {
-      const rows = openLoans.filter((row) => row.side === side);
-      const totals = ['IQD', 'USD', 'AED'].map((currency) => {
-        const column = 'amount_' + currency.toLowerCase();
-        const total = rows.reduce((sum, row) => sum + Number(row[column] || 0), 0);
-        return total > 0 ? money(total, currency) : null;
-      }).filter(Boolean);
-      return { count: rows.length, totals: totals.length ? totals.join(' · ') : 'بڕی تۆمارکراو نییە' };
+    const loanCard = side => {
+      const open = loans.filter(row => row.status === 'open' && row.side === side);
+      const sums = {};
+      for (const key of ['amount_iqd','amount_aed','amount_usd']) sums[key] = open.reduce((n,row) => n + Number(row[key] || 0),0);
+      return `<div class="gc-cash-mini"><span class="gc-cash-muted">${t('openLoans')} · ${t(side)} (${count(open.length)})</span><b>${amounts(sums)}</b></div>`;
     };
-    const hawlerLoans = loanSummary('hawler');
-    const dubaiLoans = loanSummary('dubai');
-    const loanRows = loans.slice(0, 12).map((row) => {
-      const amounts = [];
-      if (Number(row.amount_iqd || 0)) amounts.push(money(row.amount_iqd, 'IQD'));
-      if (Number(row.amount_usd || 0)) amounts.push(money(row.amount_usd, 'USD'));
-      if (Number(row.amount_aed || 0)) amounts.push(money(row.amount_aed, 'AED'));
-      return '<tr><td>' + esc(dateLabel(row.entry_date || row.created_at)) + '</td><td>' + esc(branchLabel(row.side)) + '</td><td>' + esc(row.party || '—') + '</td><td><b>' + esc(amounts.join(' · ') || '—') + '</b></td><td>' + esc(row.status || '—') + '</td><td>' + esc(row.reference || '—') + '</td></tr>';
-    }).join('') || '<tr><td colspan="6">تۆماری قەرز نییە.</td></tr>';
-    const transferRows = transfers.slice(0, 6).map((row) => {
-      const from = branchLabel(row.from_branch).replace(' · تۆماری کۆن', '');
-      const to = branchLabel(row.to_branch).replace(' · تۆماری کۆن', '');
-      const amounts = [];
-      if (Number(row.amount_iqd || 0)) amounts.push(money(row.amount_iqd, 'IQD'));
-      if (Number(row.amount_usd || 0)) amounts.push(money(row.amount_usd, 'USD'));
-      if (Number(row.amount_aed || 0)) amounts.push(money(row.amount_aed, 'AED'));
-      return '<tr><td>' + esc(dateLabel(row.entry_date || row.created_at)) + '</td><td>' + esc(from) + ' → ' + esc(to) + '</td><td>' + esc(row.party || '—') + '</td><td>' + esc(amounts.join(' · ') || '—') + '</td><td>' + esc(row.status || '—') + '</td></tr>';
-    }).join('') || '<tr><td colspan="5">هێشتا گواستنەوەیەک نییە.</td></tr>';
-
-    return '<div class="gc-cash-head"><div><div class="gc-cash-eyebrow">قاسەی لق · IQD / USD / AED</div><h3>قاسەی هەولێر و دوبەی</h3><div class="gc-cash-muted">باڵانسەکان بە پێی لق و دراو جیاکراونەتەوە؛ هیچ دراوێک بە نرخێکی نەسەلمێنراو ناگۆڕدرێت.</div></div><button class="gc-cash-add" type="button" id="gcCashToggle" aria-expanded="false" aria-controls="gcCashForm">+ تۆمارکردنی مامەڵەی قاسە</button></div>' +
-      '<div class="gc-cash-grid">' + cards + '</div>' +
-      (legacyCount ? '<div class="gc-cash-warning">ئاگاداری: ' + count(legacyCount) + ' تۆماری کۆنی قاسە هەن کە لق و شوێنیان دیاری نەکراوە. ئەمانە لە باڵانسی هەولێر یان دوبەی هەژمار نەکراون تا پشکنین و دڵنیاییان لێبکرێتەوە.</div>' : '') +
-      '<div class="gc-cash-subgrid"><div class="gc-cash-mini"><span class="gc-cash-muted">قەرزی کراوەی هەولێر · ' + count(hawlerLoans.count) + ' تۆمار</span><b style="font-size:12px;line-height:1.8">' + esc(hawlerLoans.totals) + '</b></div><div class="gc-cash-mini"><span class="gc-cash-muted">قەرزی کراوەی دوبەی · ' + count(dubaiLoans.count) + ' تۆمار</span><b style="font-size:12px;line-height:1.8">' + esc(dubaiLoans.totals) + '</b></div><div class="gc-cash-mini"><span class="gc-cash-muted">تۆماری گواستنەوە</span><b>' + count(transfers.length) + '</b></div></div>' +
-      '<details style="margin-top:12px"><summary style="cursor:pointer;color:#8fe2e9;font-weight:800;padding:8px 2px">وردەکاری قەرزەکان · ' + count(loans.length) + '</summary><div class="gc-cash-table-wrap" tabindex="0" role="region" aria-label="وردەکاریی قەرزەکان"><table><thead><tr><th>بەروار</th><th>لق</th><th>لایەن</th><th>بڕ</th><th>دۆخ</th><th>Reference</th></tr></thead><tbody>' + loanRows + '</tbody></table></div></details>' +
-      '<div class="gc-cash-muted">دوایین مامەڵەکانی قاسە</div><div class="gc-cash-table-wrap" tabindex="0" role="region" aria-label="دوایین مامەڵەکانی قاسە"><table><thead><tr><th>بەروار</th><th>لق</th><th>دراو</th><th>جۆر</th><th>بڕ</th><th>تێبینی</th></tr></thead><tbody>' + entryRows + '</tbody></table></div>' +
-      '<details style="margin-top:12px"><summary style="cursor:pointer;color:#8fe2e9;font-weight:800;padding:8px 2px">گواستنەوە نێوان لقەکان · ' + count(transfers.length) + '</summary><div class="gc-cash-table-wrap" tabindex="0" role="region" aria-label="گواستنەوە نێوان لقەکان"><table><thead><tr><th>بەروار</th><th>ڕێڕەوی پارە</th><th>لایەن</th><th>بڕ</th><th>دۆخ</th></tr></thead><tbody>' + transferRows + '</tbody></table></div></details>' +
-      '<form id="gcCashForm" class="gc-cash-form" hidden>' +
-        '<div class="gc-cash-head"><div><h3>تۆمارکردنی مامەڵەی نوێ</h3><div class="gc-cash-muted">تۆمارەکان زیاد دەکرێن؛ مێژووی مامەڵەی کۆن دەستکاری یان ناسڕدرێتەوە.</div></div></div>' +
-        '<div class="gc-cash-form-grid">' +
-          '<label>لق<select name="branch" id="gcCashBranch"><option value="hawler">هەولێر</option><option value="dubai">دوبەی</option></select></label>' +
-          '<label>دراو<select name="currency" id="gcCashCurrency"><option value="IQD">IQD · دینار</option><option value="USD">USD · دۆلار</option></select></label>' +
-          '<label>جۆری مامەڵە<select name="direction"><option value="opening">باڵانسی دەستپێک</option><option value="in">پارەی هاتوو</option><option value="out">پارەی چوو</option></select></label>' +
-          '<label>بڕ<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required placeholder="0.00"></label>' +
-          '<label id="gcCashFxWrap">نرخ · 1 دۆلار = <span id="gcCashFxCurrency">IQD</span><input name="usd_to_local" id="gcCashFx" type="number" min="0.000001" step="0.000001" inputmode="decimal" placeholder="نرخی ڕاستەقینە بنووسە"></label>' +
-          '<label>بەروار<input name="entry_date" type="date" value="' + localDate() + '" required></label>' +
-          '<label>پۆل / جۆری خەرجی<input name="kind" maxlength="80" placeholder="وەک: گواستنەوە، خەرجی ئۆفیس..."></label>' +
-          '<label style="grid-column:1/-1">تێبینی<textarea name="note" maxlength="1000" placeholder="وردەکاریی مامەڵە..."></textarea></label>' +
-        '</div>' +
-        '<div class="gc-cash-form-actions"><button class="gc-cash-save" type="submit" id="gcCashSave">پاشەکەوتکردنی مامەڵە</button><button class="gc-cash-cancel" type="button" id="gcCashCancel">هەڵوەشاندنەوە</button></div>' +
-        '<div class="gc-cash-status" id="gcCashStatus" aria-live="polite"></div>' +
-      '</form>';
+    return `<div class="gc-cash-head"><div><div class="gc-cash-eyebrow">${t('cashHeading')}</div>
+      <h3>${t('heading')}</h3><div class="gc-cash-muted">${t('hint')}</div></div>
+      <button class="gc-cash-add" type="button" id="gcCashToggle" aria-expanded="false" aria-controls="gcCashForm">+ ${t('add')}</button></div>
+      <form id="gcCashForm" class="gc-cash-form" hidden novalidate>
+        <div class="gc-cash-head"><div><h3>${t('add')}</h3><div class="gc-cash-muted">${t('newHint')}</div></div></div>
+        <div class="gc-cash-form-grid">
+          <label>${t('branch')}<select name="branch" id="gcCashBranch"><option value="hawler">${t('hawler')}</option><option value="dubai">${t('dubai')}</option></select></label>
+          <label>${t('currency')}<select name="currency" id="gcCashCurrency"></select></label>
+          <label>${t('type')}<select name="direction">${['opening','in','out'].map(key => `<option value="${key}">${t(key)}</option>`).join('')}</select></label>
+          <label>${t('amount')}<input name="amount" type="number" min="0.01" step="0.01" dir="ltr" inputmode="decimal" required placeholder="0.00"></label>
+          <label id="gcCashFxWrap">${t('fx')} <bdi dir="ltr">1 USD = <span id="gcCashFxCurrency">IQD</span></bdi><input name="usd_to_local" id="gcCashFx" type="number" min="0.000001" step="0.000001" dir="ltr" inputmode="decimal" required></label>
+          <label>${t('date')}<input name="entry_date" type="date" value="${localDate()}" required></label>
+          <label>${t('kind')}<input name="kind" dir="auto" maxlength="80" placeholder="${t('kindHint')}"></label>
+          <label style="grid-column:1/-1">${t('note')}<textarea name="note" dir="auto" maxlength="1000" placeholder="${t('noteHint')}"></textarea></label>
+        </div>
+        <div class="gc-cash-form-actions"><button class="gc-cash-save" type="submit" id="gcCashSave">${t('save')}</button>
+          <button class="gc-cash-cancel" type="button" id="gcCashCancel">${t('cancel')}</button></div>
+        <div class="gc-cash-status" id="gcCashStatus" role="status" aria-live="polite"></div>
+      </form>
+      <div class="gc-cash-grid">${cards}</div>
+      ${legacyCount ? `<div class="gc-cash-warning">${count(legacyCount)} ${t('legacy')}</div>` : ''}
+      <div class="gc-cash-subgrid">${loanCard('hawler')}${loanCard('dubai')}
+        <div class="gc-cash-mini"><span class="gc-cash-muted">${t('transfers')}</span><b>${count(transfers.length)}</b></div></div>
+      <details data-cash-group="loans"><summary>${t('loans')} · ${count(loans.length)}</summary>${table('loans',loanCols)}</details>
+      <details data-cash-group="transfers"><summary>${t('transfers')} · ${count(transfers.length)}</summary>${table('transfers',transferCols)}</details>
+      <div class="gc-cash-head"><h3>${t('recent')}</h3><input class="field" type="search" data-cash-search placeholder="${t('searchCash')}" aria-label="${t('searchCash')}"></div>
+      ${table('recent',entryCols)}`;
   }
 
-  function bindModule(section, view, data) {
-    const toggle = section.querySelector('#gcCashToggle');
-    const form = section.querySelector('#gcCashForm');
-    const branch = section.querySelector('#gcCashBranch');
-    const currency = section.querySelector('#gcCashCurrency');
-    const fxWrap = section.querySelector('#gcCashFxWrap');
-    const fxInput = section.querySelector('#gcCashFx');
-    const fxCurrency = section.querySelector('#gcCashFxCurrency');
-    const status = section.querySelector('#gcCashStatus');
-    const save = section.querySelector('#gcCashSave');
-    toggle.addEventListener('click', () => {
-      form.hidden = !form.hidden;
-      toggle.setAttribute('aria-expanded', String(!form.hidden));
-      toggle.textContent = form.hidden ? '+ تۆمارکردنی مامەڵەی قاسە' : 'داخستنی فۆڕم';
-    });
-    section.querySelector('#gcCashCancel').addEventListener('click', () => {
+  function bindModule(section, view, data, previous) {
+    const owner = window.gcStaffIdentity;
+    const snapshot = {owner,data};
+    snapshots.set(section,snapshot);
+    const current = () => section.isConnected && view.contains(section) && owner === window.gcStaffIdentity && snapshots.get(section) === snapshot;
+    const find = selector => section.querySelector(selector);
+    const toggle = find('#gcCashToggle'), form = find('#gcCashForm'), branch = find('#gcCashBranch'), currency = find('#gcCashCurrency');
+    const fxWrap = find('#gcCashFxWrap'), fxInput = find('#gcCashFx'), fxCurrency = find('#gcCashFxCurrency');
+    const status = find('#gcCashStatus'), save = find('#gcCashSave'), cancel = find('#gcCashCancel');
+    const entryDate = row => esc(dateLabel(row.entry_date || row.created_at));
+    const stateLabel = row => cell(t(row.status) || row.status);
+    cashRows(section,'loans',loanCols,data.loans || [],row =>
+      [entryDate(row),branchLabel(row.side),cell(row.party),amounts(row),stateLabel(row),cell(row.reference)]);
+    cashRows(section,'transfers',transferCols,data.transfers || [],row => [
+      entryDate(row),[branchLabel(row.from_branch),branchLabel(row.to_branch)].join(locale()?.dir === 'ltr' ? ' → ' : ' ← '),
+      cell(row.party),amounts(row),stateLabel(row),
+    ]);
+    cashRows(section,'recent',entryCols,data.cash_entries,row => [
+      entryDate(row),branchLabel(row.branch),cell(row.currency),cell(t(row.direction) || row.direction),
+      fmt(row.amount,row.currency),cell([row.kind,row.note].filter(Boolean).join(' · ')),
+    ]);
+    const expand = open => {
+      form.hidden = !open;
+      toggle.setAttribute('aria-expanded',String(open));
+      toggle.textContent = open ? t('hide') : '+ '+t('add');
+    };
+    toggle.onclick = () => expand(form.hidden);
+    cancel.onclick = () => {
       form.reset();
-      form.querySelector('[name="entry_date"]').value = localDate();
-      form.hidden = true;
-      toggle.setAttribute('aria-expanded','false');
+      branch.value = 'hawler';
+      currency.value = 'IQD';
+      form.elements.entry_date.value = localDate();
+      expand(false);
       toggle.focus();
-      toggle.textContent = '+ تۆمارکردنی مامەڵەی قاسە';
       status.textContent = '';
       updateCurrency();
-    });
+    };
     function updateCurrency() {
-      const allowed = branch.value === 'dubai' ? ['AED', 'USD'] : ['IQD', 'USD'];
-      const previous = currency.value;
-      currency.innerHTML = allowed.map((code) => '<option value="' + code + '">' + code + '</option>').join('');
-      currency.value = allowed.includes(previous) ? previous : allowed[0];
-      const isUsd = currency.value === 'USD';
-      fxWrap.hidden = isUsd;
-      fxInput.required = !isUsd;
-      fxInput.disabled = isUsd;
-      fxInput.value = isUsd ? '1' : '';
+      const allowed = branch.value === 'dubai' ? ['AED','USD'] : ['IQD','USD'];
+      const oldValue = currency.value;
+      currency.innerHTML = allowed.map(code => `<option value="${code}">${code}</option>`).join('');
+      currency.value = allowed.includes(oldValue) ? oldValue : allowed[0];
+      const usd = currency.value === 'USD';
+      fxWrap.hidden = usd;
+      fxInput.required = !usd;
+      fxInput.disabled = usd;
+      const localRate = data.conversion_rates?.[currency.value] || (currency.value === 'IQD' && data.exchange_rate_usd_iqd);
+      fxInput.value = usd ? '1' : Number(localRate) > 0 ? String(localRate) : '';
       fxCurrency.textContent = currency.value;
     }
-    branch.addEventListener('change', updateCurrency);
-    currency.addEventListener('change', updateCurrency);
+    branch.onchange = currency.onchange = updateCurrency;
+    const draft = previous?.querySelector('#gcCashForm');
+    if (draft) branch.value = draft.elements.branch.value;
     updateCurrency();
-
-    form.addEventListener('submit', async (event) => {
+    if (draft) {
+      currency.value = draft.elements.currency.value;
+      updateCurrency();
+      for (const field of draft.elements) if (field.name) form.elements[field.name].value = field.value;
+      expand(!draft.hidden);
+      for (const detail of previous.querySelectorAll('[data-cash-group][open]')) find(`[data-cash-group="${detail.dataset.cashGroup}"]`).open = true;
+      const search = find('[data-cash-search]');
+      search.value = previous.querySelector('[data-cash-search]')?.value || '';
+      search.oninput();
+    }
+    const busy = on => {
+      form.setAttribute('aria-busy',String(on));
+      toggle.disabled = on;
+      for (const el of form.elements) el.disabled = on;
+      if (!on) fxInput.disabled = currency.value === 'USD';
+      save.textContent = t(on ? 'saving' : 'save');
+    };
+    const fail = (key,field) => {
+      status.textContent = t(key);
+      if (field) { field.setAttribute('aria-invalid','true'); field.focus(); }
+    };
+    form.oninput = event => { event.target.removeAttribute('aria-invalid'); status.textContent = ''; };
+    form.onsubmit = async event => {
       event.preventDefault();
-      if (save.disabled) return;
+      if (!current() || save.disabled) return;
       const client = window.gcSupabase;
-      if (!client) {
-        status.textContent = 'پەیوەندی Supabase بەردەست نییە.';
-        return;
-      }
-      const formData = new FormData(form);
-      const selectedBranch = String(formData.get('branch') || '');
-      const selectedCurrency = String(formData.get('currency') || '');
-      const direction = String(formData.get('direction') || '');
-      const amount = Number(formData.get('amount'));
-      const usdToLocal = selectedCurrency === 'USD' ? 1 : Number(formData.get('usd_to_local'));
-      if (!['hawler', 'dubai'].includes(selectedBranch)) {
-        status.textContent = 'لقی هەڵبژێردراو دروست نییە.';
-        return;
-      }
-      const validCurrency = selectedBranch === 'hawler' ? ['IQD', 'USD'].includes(selectedCurrency) : ['AED', 'USD'].includes(selectedCurrency);
-      if (!validCurrency || !['opening', 'in', 'out'].includes(direction)) {
-        status.textContent = 'لق، دراو یان جۆری مامەڵە نادروستە.';
-        return;
-      }
-      if (!Number.isFinite(amount) || amount <= 0) {
-        status.textContent = 'بڕی مامەڵە دەبێت لە سفر گەورەتر بێت.';
-        return;
-      }
-      if (!Number.isFinite(usdToLocal) || usdToLocal <= 0) {
-        status.textContent = 'نرخی گۆڕینی دراو دروست بنووسە.';
-        return;
-      }
-      save.disabled = true;
-      save.textContent = 'تۆمار دەکرێت...';
-      status.textContent = 'پەسەندکردنی دەسەڵات و تۆمارکردن...';
+      if (!client) return fail('noSession');
+      const values = Object.fromEntries(new FormData(form));
+      const amount = Number(values.amount), usdToLocal = values.currency === 'USD' ? 1 : Number(values.usd_to_local);
+      const allowed = values.branch === 'hawler' ? ['IQD','USD'] : values.branch === 'dubai' ? ['AED','USD'] : [];
+      if (!allowed.includes(values.currency) || !['opening','in','out'].includes(values.direction)) return fail('invalid',branch);
+      if (!form.elements.entry_date.validity.valid) return fail('invalid',form.elements.entry_date);
+      if (!Number.isFinite(amount) || amount <= 0 || !form.elements.amount.validity.valid || !Number.isSafeInteger(Math.round(amount*100))) return fail('invalidAmount',form.elements.amount);
+      if (!Number.isFinite(usdToLocal) || usdToLocal <= 0 || !fxInput.validity.valid) return fail('rateBad',fxInput);
+      busy(true);
+      status.textContent = t('saving');
       let committed = false;
       try {
-        const userResult = await client.auth.getUser();
-        const user = userResult && userResult.data && userResult.data.user;
-        if (userResult.error || !user) throw new Error('Session ـی ستاف پشتڕاست نەکرایەوە.');
-        const fxRate = selectedCurrency === 'USD' ? 1 : 1 / usdToLocal;
+        const {data:identity,error} = await client.auth.getUser();
+        if (!current()) return;
+        if (error || !identity?.user?.id || identity.user.id !== owner?.id) { busy(false); return fail('noSession'); }
+        const user = identity.user, fxRate = 1 / usdToLocal;
+        if (!Number.isFinite(fxRate) || fxRate <= 0) { busy(false); return fail('rateBad',fxInput); }
         const row = {
-          branch: selectedBranch,
-          currency: selectedCurrency,
-          direction,
-          amount,
-          fx_rate_to_usd: fxRate,
-          kind: String(formData.get('kind') || '').trim() || null,
-          entry_date: String(formData.get('entry_date') || localDate()),
-          note: String(formData.get('note') || '').trim() || null,
-          recorded_by: user.id,
-          source: 'staff_console',
-          source_ref: 'gc-cash-' + (crypto.randomUUID ? crypto.randomUUID() : (Date.now() + '-' + Math.random().toString(16).slice(2)))
+          branch:values.branch, currency:values.currency, direction:values.direction, amount,
+          fx_rate_to_usd: fxRate, kind:values.kind.trim() || null, entry_date:values.entry_date,
+          note:values.note.trim() || null, recorded_by: user.id, source: 'staff_console',
+          source_ref:'gc-cash-'+crypto.randomUUID(),
         };
         const result = await client.from('ledger_cash_entries').insert(row);
         if (result.error) throw result.error;
         committed = true;
-        status.textContent = 'مامەڵەکە تۆمار کرا. باڵانسەکان نوێ دەکرێنەوە...';
-        try {
-          const refreshed = await getFinanceData();
-          if (!refreshed) throw new Error('Session ـی ستاف پاش تۆمارکردن نەخوێندرایەوە.');
-          if (!section.isConnected || !view.contains(section)) return;
-          if (!hasLedger(refreshed)) throw new Error('زانیاریی قاسەکان بە تەواوی نەگەیشت.');
-          section.innerHTML = makeMarkup(refreshed);
-          bindModule(section, view, refreshed);
-        } catch (refreshError) {
-          status.textContent = 'مامەڵەکە بە سەرکەوتوویی پاشەکەوت کرا؛ بەڵام نوێکردنەوەی پیشاندان سەرکەوتوو نەبوو. تکایە پەڕەکە reload بکە. هۆکار: ' + (refreshError && refreshError.message ? refreshError.message : String(refreshError));
+        if (!current()) return;
+        status.textContent = t('refreshing');
+        const refreshed = await getFinanceData();
+        if (!current()) return;
+        if (!hasLedger(refreshed)) throw new Error('Cash unavailable');
+        section.innerHTML = makeMarkup(refreshed);
+        bindModule(section,view,refreshed);
+        const message = document.createElement('p');
+        message.setAttribute('role','status');
+        message.textContent = t('saved');
+        section.prepend(message);
+      } catch {
+        if (!current()) return;
+        if (committed) {
+          // Do not enable the old submit button when only the read-back failed.
+          form.setAttribute('aria-busy','false');
+          save.textContent = t('saved');
+          status.textContent = t('savedStale');
+          const retry = document.createElement('button');
+          retry.type = 'button';
+          retry.className = 'btn';
+          retry.textContent = t('retryBalance');
+          retry.onclick = () => { if (current()) window.gcStaffLoadTab('finance',true); };
+          status.append(' ',retry);
+          return;
         }
-      } catch (error) {
-        status.textContent = (committed ? 'مامەڵەکە پاشەکەوت کرا، بەڵام نوێکردنەوەی داتا هەڵەی تێدا بوو: ' : 'تۆمارکردن سەرکەوتوو نەبوو: ') + (error && error.message ? error.message : String(error));
+        busy(false);
+        fail('saveFailed');
       }
-      finally {
-        save.disabled = false;
-        save.textContent = 'پاشەکەوتکردنی مامەڵە';
-      }
-    });
+    };
   }
 
   // The main Finance response already contains the ledger snapshot. Only a
   // fallback response or a newly saved entry needs a separate ledger request.
-  async function mountIfFinance(snapshot) {
+  async function mountIfFinance(snapshot,previous) {
     const view = document.getElementById('view');
     const search = view?.querySelector('#financeSearch');
     if (!search || view.querySelector('#' + MODULE_ID)) return;
@@ -298,21 +358,24 @@
     const section = document.createElement('section');
     section.id = MODULE_ID;
     section.className = 'gc-branch-cash';
-    section.innerHTML = '<div role="status">زانیاریی قاسەکان بار دەکرێن…</div>';
+    section.innerHTML = '<div role="status">'+t('loadingCash')+'</div>';
     const anchor = view.querySelector('.finance-debt-card') || view.querySelector('.grid-kpi');
     if (anchor) anchor.before(section);
     else view.prepend(section);
-    const current = () => section.isConnected && search.isConnected && view.contains(search);
+    const owner = window.gcStaffIdentity;
+    const current = () => section.isConnected && search.isConnected && view.contains(search) && owner === window.gcStaffIdentity;
     try {
-      const data = hasLedger(snapshot) ? snapshot : await getFinanceData();
+      const prior = snapshots.get(previous);
+      const reuse = prior && owner && prior.owner === owner;
+      const data = reuse ? prior.data : hasLedger(snapshot) ? snapshot : await getFinanceData();
       if (!current()) return;
       if (!hasLedger(data)) throw new Error('زانیاریی قاسەکان بە تەواوی نەگەیشت.');
       section.innerHTML = makeMarkup(data);
-      bindModule(section, view, data);
+      bindModule(section,view,data,reuse ? previous : null);
     } catch (error) {
       if (!current()) return;
-      section.innerHTML = '<div class="gc-cash-warning" role="alert">بەشی قاسەکان بار نەبوو. ' +
-        esc(error.message || '') + ' <button type="button" class="btn" data-cash-retry>دووبارە هەوڵ بدەرەوە</button></div>';
+      section.innerHTML = `<div class="gc-cash-warning" role="alert">${t('cashError')}
+        <button type="button" class="btn" data-cash-retry>${t('retry')}</button></div>`;
       section.querySelector('[data-cash-retry]').onclick = () => {
         if (!current()) return;
         section.remove();

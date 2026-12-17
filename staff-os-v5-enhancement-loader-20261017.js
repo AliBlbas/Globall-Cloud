@@ -25,7 +25,7 @@
     '/gc-staff-customer-onboarding-20261213.js?v=20261214-clarity-1',
     // Navigation structure must exist before the mobile dock snapshots the nav.
     '/gc-staff-navigation-groups-20261019.js?v=5',
-    '/gc-staff-mobile-dock-20261016.js?v=20261217-tablet-1',
+    '/gc-staff-mobile-dock-20261016.js?v=20261217-trilingual-1',
     // Load the document printer early so optional analytics/chat add-ons cannot delay it.
     '/gc-staff-receipt-label-studio-20261203.js?v=20261214-clarity-1',
     '/staff-os-v5-shipment-create-fix.js?v=20260912-2',
@@ -36,7 +36,7 @@
     '/staff-os-production-analytics-bridge.js?v=20260912-2',
     '/staff-os-v5-stability.js?v=20260912-2',
     '/staff-workflow-chain.js?v=20261216-chain-1',
-    '/staff-os-premium-20260918.js?v=20260918-1',
+    '/staff-os-premium-20260918.js?v=20261217-trilingual-1',
     '/gc-cargo-control-v1.js?v=20261214-clarity-1',
     // All UI portals, body-level modals and staff-only tools are auth-gated.
     '/gc-staff-excel-review.js?v=20261217-finance-view-1',
@@ -46,11 +46,11 @@
     '/staff-ai-workspace-20260915.js?v=20260915-1',
     '/staff-console-hardening-20260916.js?v=20260916-1',
     '/gc-staff-final-20260922.js?v=20261214-clarity-1',
-    '/gc-staff-admin-warehouse-finance-20260929.js?v=20261214-clarity-1',
+    '/gc-staff-admin-warehouse-finance-20260929.js?v=20261217-trilingual-1',
     '/gc-realtime-notifications-20261003.js?v=7',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=2',
-    '/gc-staff-invoice-system-20261116.js?v=20261217-finance-view-1',
+    '/gc-staff-invoice-system-20261116.js?v=20261217-trilingual-1',
     '/gc-staff-tracking-intake.js?v=20261216-console-polish-1'
   ];
 

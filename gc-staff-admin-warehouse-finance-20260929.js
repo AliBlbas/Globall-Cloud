@@ -31,7 +31,7 @@
   }
 
   function addFinanceTools(view) {
-    if ($('.gc-ledger-tools', view)) return;
+    if ($('#financeTop', view) || $('.gc-ledger-tools', view)) return;
     const search = $('#financeSearch', view); const table = $('.table', view); if (!search || !table) return;
     const toolbar = $('.toolbar', view); if (!toolbar) return;
     const tools = document.createElement('div'); tools.className = 'gc-ledger-tools';

@@ -104,6 +104,7 @@
     dock.setAttribute('aria-label', 'ناوبەری خێرای ستاف');
 
     quick.forEach(([tab, label, icon]) => {
+      if (tab === 'finance') label = window.gcStaffFinanceLocale?.t('finance') || label;
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.mobileTab = tab;

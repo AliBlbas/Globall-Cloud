@@ -19,7 +19,7 @@
     return body;
   };
   async function addFinanceCustomerBalances() {
-    if (!document.getElementById('financeRows') || document.getElementById('gcFinanceBalances')) return;
+    if (document.getElementById('financeTop') || !document.getElementById('financeRows') || document.getElementById('gcFinanceBalances')) return;
     try {
       const [customers, finance] = await Promise.all([getOps('customers'), getOps('finance')]);
       const rows = (customers.items || []).map((c) => ({ code: c.gc_code || c.code || '—', name: c.name || '—', outstanding: Number(c.outstanding_amount ?? c.outstanding ?? 0), shipments: Number(c.shipment_count || 0) })).filter((x) => x.outstanding > 0).sort((a,b) => b.outstanding - a.outstanding);
