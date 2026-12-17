@@ -45,18 +45,15 @@ for (const engine of engines) {
       });
       const page = await context.newPage();
       let optionalGateSeen = false;
-      let loginBeforeOptionalRelease = false;
-      if (target.slowOptional) {
-        // Hold a real noncritical deferred bundle until the login surface appears.
-        // This reproduces the startup dependency without changing security or using a real account.
-        await page.route('**/gc-staff-customer-onboarding-20261213.js?*', async route => {
-          optionalGateSeen = true;
-          try {
-            await page.locator('#loginEmail').waitFor({ state: 'visible', timeout: 12000 });
-            loginBeforeOptionalRelease = true;
-          } catch {} finally { await route.continue(); }
-        });
-      }
+      let shellBeforeOptionalRelease = false;
+      // Track actual requests: the module must not be fetched on the login surface.
+      // For the isolated mock session, confirm the authenticated shell exists before release.
+      await page.route('**/gc-staff-customer-onboarding-20261213.js?*', async route => {
+        optionalGateSeen = true;
+        try {
+          if (target.handoff) shellBeforeOptionalRelease = await page.locator('#app > .gc-shell').isVisible();
+        } finally { await route.continue(); }
+      });
       const staffVerifierRequests = [];
       const legacyDirectoryRequests = [];
       const financeEndpointRequests = [];
@@ -157,6 +154,9 @@ for (const engine of engines) {
             root.querySelector('.gc-entry-detail')
           );
         }, undefined, { timeout: 20000 });
+        if (target.handoff) {
+          await page.waitForFunction(() => Boolean(window.gcCustomerOnboarding?.openPhones), undefined, { timeout: 12000 });
+        }
         await page.waitForTimeout(400);
       } catch (error) {
         navigationError = String(error?.message || error).slice(0, 800);
@@ -256,15 +256,16 @@ for (const engine of engines) {
         : state.loginVisible || state.dashboardVisible;
       const financeIsolationReady = !target.handoff || (!state.financeTabVisible && financeEndpointRequests.length === 0);
       const directFinanceGuardReady = !target.restrictedFinance || state.financeGuardVisible;
-      const optionalIsolationReady = !target.slowOptional || (optionalGateSeen && loginBeforeOptionalRelease);
-      const success = optionalIsolationReady && surfaceReady && financeIsolationReady && directFinanceGuardReady && (!state.loginVisible || (keyboardEntryWorks && emptySubmitGuardWorks && state.stayedOnStandaloneRoute)) && state.supabaseAvailable && requiredAssetsReady && state.horizontalOverflowPx <= 1 && !navigationError && pageErrors.length === 0 && failedRequests.length === 0 && failedResponses.length === 0;
+      const optionalIsolatedFromLogin = target.handoff ? (optionalGateSeen && shellBeforeOptionalRelease) : !optionalGateSeen;
+      const success = optionalIsolatedFromLogin && surfaceReady && financeIsolationReady && directFinanceGuardReady && (!state.loginVisible || (keyboardEntryWorks && emptySubmitGuardWorks && state.stayedOnStandaloneRoute)) && state.supabaseAvailable && requiredAssetsReady && state.horizontalOverflowPx <= 1 && !navigationError && pageErrors.length === 0 && failedRequests.length === 0 && failedResponses.length === 0;
       console.log(JSON.stringify({
         engine: engine.name,
         target: target.label,
         success,
         state,
         optionalGateSeen,
-        loginBeforeOptionalRelease,
+        shellBeforeOptionalRelease,
+        optionalIsolatedFromLogin,
         keyboardEntryWorks,
         keyboardEntryError,
         emptySubmitGuardWorks,
