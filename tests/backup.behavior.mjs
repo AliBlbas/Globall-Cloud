@@ -13,7 +13,7 @@ import { createS3Client, signRequest, uriEncode, encodeKeyPath } from '../script
 import { createStorageClient, encodeObjectPath } from '../scripts/backup/storage.mjs'
 import {
   BACKUP_KEYS, PRODUCTION_REF, validateProductionSetting,
-  CRON_JOB_LINE, QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg, datePath, isStamp, keys, parseQualifiedName, planDataRestore,
+  CRON_JOB_LINE, QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg, datePath, isStamp, keys, mapLimit, parseQualifiedName, planDataRestore,
   projectRefFromUrl, rowCounts, sanitizePsqlOutput, scanCopyBlocks, sha256Hex, shrinkingTables, stampOf,
 } from '../scripts/backup/lib.mjs'
 import { startFakeS3 } from './support/fake-s3.mjs'
@@ -108,11 +108,48 @@ await sc('eyJhbGciOi.fake.jwt').listBuckets()
 check('a new-style secret key goes only in apikey; a JWT key is also sent as Bearer', !sentHeaders[0].authorization && sentHeaders[1].authorization === 'Bearer eyJhbGciOi.fake.jwt')
 check('object paths are encoded per segment, bucket names with spaces included', encodeObjectPath('Globall Cloud', 'a b/ملف#1.jpg') === 'Globall%20Cloud/a%20b/%D9%85%D9%84%D9%81%231.jpg')
 
+// Neither an R2 signature nor a Storage API key should follow an HTTP redirect.
+// All traffic here stays on a throwaway loopback server using fake values.
+let redirected = 0
+const local = createServer((req,res) => {
+  if (req.url === '/received') {
+    redirected++
+    res.writeHead(200);res.end('[]')
+  } else { res.writeHead(307,{Location:'/received'});res.end() }
+})
+await new Promise(resolve=>local.listen(0,'127.0.0.1',resolve))
+try {
+  const url = 'http://127.0.0.1:'+local.address().port
+  const r2 = createS3Client({endpoint:url,bucket:'b',accessKeyId:'a',secretAccessKey:'s',attempts:1})
+  const storage = createStorageClient({url,key:'test-only',attempts:1})
+  const settled = await Promise.allSettled([r2.get('k'),storage.listBuckets()])
+  check('signed reads never follow redirects', redirected === 0 && settled.every(x=>x.status === 'rejected'))
+} finally { await new Promise(resolve=>local.close(resolve)) }
+const apiError = JSON.stringify({message:'path/PRIVATE-NAME.pdf'})
+const privateStorage = createStorageClient({url:'https://example.invalid',key:'test-only',attempts:1,
+  fetchImpl:async()=>new Response(apiError,{status:400})})
+const privateR2 = createS3Client({endpoint:R2_ENDPOINT,bucket:'b',accessKeyId:'a',secretAccessKey:'s',attempts:1,
+  fetchImpl:async()=>new Response('<Error><Code>PRIVATE-NAME</Code></Error>',{status:403})})
+for (const [op,req] of [['read',privateStorage.download('b','PRIVATE-NAME.pdf')],['check',privateStorage.exists('b','PRIVATE-NAME.pdf')],['R2',privateR2.get('k')]]) {
+  check(`${op} suppresses private data in provider error bodies`,await req.then(()=>false,e=>!e.message.includes('PRIVATE-NAME') && !!e.status))
+}
+
+const started = [], finished = []
+const settledWorkers = await mapLimit([1,2,3,4],2,async value=>{
+  started.push(value)
+  if (value===1) throw new Error('transfer failed')
+  await new Promise(resolve=>setTimeout(resolve,20))
+  finished.push(value)
+}).then(()=>false,e=>e.message==='transfer failed')
+check('a failed transfer drains active workers and never starts a new one',
+  settledWorkers && same(started,[1,2]) && same(finished,[2]))
+check('zero workers cannot silently produce a partial result', await mapLimit([1],0,()=>null).then(()=>false,()=>true))
+
 // ------------------------------------------------------------------ naming and parsing
 
 const stamp = stampOf(new Date(Date.UTC(2026, 11, 14, 1, 23, 45, 678)))
 check('backup stamps are compact UTC times', stamp === '20261214T012345Z' && isStamp(stamp) && !isStamp('2026-12-14') && datePath(stamp) === '2026/12/14')
-check('backup keys are laid out by date', keys.dbFile(stamp, 'data.sql.gpg') === 'db/2026/12/14/20261214T012345Z/data.sql.gpg' && keys.storageManifest(stamp) === 'storage/manifests/2026/12/14/20261214T012345Z.json' && keys.blob('ab'.padEnd(64, '0')) === `storage/blobs/sha256/ab/${'ab'.padEnd(64, '0')}.gpg` && keys.run(stamp, 'ok') === 'status/runs/2026/12/14/20261214T012345Z-ok.json')
+check('backup keys are laid out by date', keys.dbFile(stamp, 'data.sql.gpg') === 'db/2026/12/14/20261214T012345Z/data.sql.gpg' && keys.storageManifest(stamp) === 'storage/manifests/2026/12/14/20261214T012345Z.json.gpg' && keys.legacyStorageManifest(stamp) === 'storage/manifests/2026/12/14/20261214T012345Z.json' && keys.blob('ab'.padEnd(64, '0')) === `storage/blobs/sha256/ab/${'ab'.padEnd(64, '0')}.gpg` && keys.run(stamp, 'ok') === 'status/runs/2026/12/14/20261214T012345Z-ok.json')
 check('qualified names with quotes, dots and spaces parse', same(parseQualifiedName('"public"."Globall Cloud"'), ['public', 'Globall Cloud']) && same(parseQualifiedName('"a""b"."c.d"'), ['a"b', 'c.d']) && same(parseQualifiedName('auth.users'), ['auth', 'users']))
 
 const dump = [
@@ -280,18 +317,54 @@ async function runCliChecks() {
     const A = '20261211T002301Z'
     r = await cli(['storage-backup', '--stamp', A])
     check('storage-backup succeeds over buckets with spaces, folders and Arabic names', r.code === 0)
-    const manifestA = JSON.parse(s3.objects.get(keys.storageManifest(A)).body)
+    const openManifest = async code => {
+      const crypt = createGpg(PASSPHRASE)
+      try {
+        const item = s3.objects.get(keys.storageManifest(code))
+        const plain = await crypt.decrypt(item.body)
+        return JSON.parse(plain.toString('utf8'))
+      } finally { crypt.close() }
+    }
+    const manifestA = await openManifest(A)
+    const secured = s3.objects.get(keys.storageManifest(A))
+    check('the Storage manifest hides file names, paths, customer identifiers and media types',
+      secured.contentType === 'application/pgp-encrypted' && manifestA.version===2 &&
+      !['GC-225','invoice-ahmad','avatars','image/png','صورة'].some(word=>secured.body.includes(word)) &&
+      !s3.objects.has(keys.legacyStorageManifest(A)))
+    check('an encrypted manifest is read back before success is reported',
+      s3.requests.some(x=>x.method === 'GET' && x.path === '/' + R2.bucket + '/' + keys.storageManifest(A)))
+    r = await cli(['storage-backup','--stamp',A])
+    check('the same Storage set cannot be overwritten',r.code!==0 && /already exists/.test(r.stderr))
+
+    const old = '20261211T002300Z'
+    const legacy = {...manifestA,version:1,set:old}
+    const addLegacy = manifest => s3.objects.set(keys.legacyStorageManifest(manifest.set),{
+      ...secured,contentType:'application/json',body:Buffer.from(JSON.stringify(manifest))})
+    addLegacy(legacy)
+    r = await cli(['verify','--storage-set',old,'--blobs','all'])
+    check('an old plaintext Storage manifest still verifies without modification', r.code===0)
+    r = await cli(['restore-storage','--set',old,'--to-url',restoreTarget.url],{RESTORE_SUPABASE_KEY:'sb_secret_TARGET'})
+    check('a legacy set can still be opened for restore', r.code===0 && /4 would be restored/.test(r.stdout))
+    r = await cli(['storage-backup','--stamp',old])
+    check('a new encrypted set cannot shadow an existing legacy set with the same stamp',r.code!==0 && /already exists/.test(r.stderr))
+    const badOld = '20261211T002259Z'
+    addLegacy({...legacy,set:badOld,objects:legacy.objects.map((o,i)=>i===0 ? {...o,path:'../PRIVATE-NAME.pdf'} : o)})
+    r = await cli(['restore-storage','--set',badOld,'--to-url',restoreTarget.url,'--apply'],{RESTORE_SUPABASE_KEY:'sb_secret_TARGET'})
+    check('unsafe paths in legacy metadata cannot trigger restore writes or appear in logs',
+      r.code!==0 && !r.stderr.includes('PRIVATE-NAME') && restoreTarget.store.size===0)
+    r = await cli(['verify','--storage-set',A,'--blobs','none'],{BACKUP_PASSPHRASE:'deliberately-wrong-private-passphrase'})
+    check('the wrong passphrase fails even when blob sampling is off',r.code!==0 && /validation or decryption/.test(r.stderr))
     check('every file is in the Storage manifest', manifestA.objects.length === 4 && manifestA.totals.objects === 4 && manifestA.objects.some((o) => o.bucket === 'customer-request-photos' && o.path === 'GC-225/صورة 1.jpg'))
     check('identical files are stored once (content-addressed)', objectKeys('storage/blobs/').length === 3 && manifestA.totals.uploaded === 3)
     check('stored files are encrypted', objectKeys('storage/blobs/').every((k) => !s3.objects.get(k).body.includes(Buffer.from('SECRET-FILE-CONTENT'))))
     const B = '20261211T002302Z'
     r = await cli(['storage-backup', '--stamp', B])
-    const manifestB = JSON.parse(s3.objects.get(keys.storageManifest(B)).body)
+    const manifestB = await openManifest(B)
     check('the next run uploads nothing when no file changed', r.code === 0 && manifestB.totals.uploaded === 0 && manifestB.totals.reused === 4 && objectKeys('storage/blobs/').length === 3)
     storage.put('Globall Cloud', 'docs/2026/invoice-ahmad.pdf', 'PDF SECRET-FILE-CONTENT v2', 'application/pdf')
     const C = '20261211T002303Z'
     r = await cli(['storage-backup', '--stamp', C])
-    const manifestC = JSON.parse(s3.objects.get(keys.storageManifest(C)).body)
+    const manifestC = await openManifest(C)
     check('a changed file is uploaded as a new copy; the old copy stays', r.code === 0 && manifestC.totals.uploaded === 1 && objectKeys('storage/blobs/').length === 4)
 
     // ---- integrity
@@ -455,6 +528,21 @@ async function runCliChecks() {
       r.code !== 0 && problem.includes('Session pooler for this project') && problem.includes('single line') && problem.includes('S3 secret access key') &&
       !/abcdefghijklmnopqrst|unsafe|pppppppp|cfat_|mmmmmmmmm/.test(problem))
 
+    // A corrupt read-back fails the run, without an output claiming success.
+    const damaged = '20261211T002304Z'
+    s3.corruptNextPut(keys.storageManifest(damaged))
+    r = await cli(['storage-backup','--stamp',damaged])
+    check('read-back catches an altered Storage index before announcing success',
+      r.code !== 0 && /read-back check/.test(r.stderr) && !readFileSync(outputFile,'utf8').includes('storage_set='+damaged))
+    const recovered = '20261211T002305Z'
+    r = await cli(['storage-backup','--stamp',recovered])
+    check('a new run can safely rebuild a damaged previous index from source files',
+      r.code===0 && /Rechecking all files/.test(r.stdout) && (await openManifest(recovered)).objects.length===4)
+    const attempt = '20261211T002306Z'
+    r = await cli(['storage-backup','--stamp',attempt],{BACKUP_PASSPHRASE:'incorrect-private-passphrase'})
+    check('a wrong passphrase cannot silently reuse previous file blobs',
+      r.code!==0 && !s3.objects.has(keys.storageManifest(attempt)) && !r.stderr.includes('incorrect-private-passphrase'))
+
     // ---- corruption is caught
     s3.corrupt(keys.dbFile(S1, 'data.sql.gpg'))
     r = await cli(['verify', '--db-set', S1, '--storage-set', 'none'])
@@ -463,6 +551,16 @@ async function runCliChecks() {
     s3.corrupt(blobA)
     r = await cli(['verify', '--db-set', 'none', '--storage-set', A, '--blobs', 'all'])
     check('verify catches a damaged Storage file', r.code !== 0 && /customer-request-photos failed decryption/.test(r.stderr))
+
+    addLegacy({...legacy,set:B})
+    s3.corrupt(keys.storageManifest(B))
+    r = await cli(['verify','--storage-set',B,'--blobs','none'])
+    check('a damaged encrypted manifest never falls back to plaintext', r.code!==0 && /validation or decryption/.test(r.stderr))
+    const copy = s3.objects.get(keys.storageManifest(recovered))
+    s3.objects.set(keys.storageManifest(recovered),secured)
+    r = await cli(['verify','--storage-set','latest','--blobs','none'])
+    check('a correctly encrypted manifest from the wrong date is rejected', r.code!==0 && /validation or decryption/.test(r.stderr))
+    s3.objects.set(keys.storageManifest(recovered),copy)
 
     // ---- safety of the logs and the bucket
     check('the R2 bucket never received a DELETE', s3.requests.every((q) => q.method !== 'DELETE'))

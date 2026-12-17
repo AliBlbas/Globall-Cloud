@@ -4,6 +4,12 @@
 **شوێنی هەڵگرتن:** Cloudflare R2، bucket ـی تایبەت `globall-cloud-backups`  
 **ئامرازەکان:** `scripts/backup/` · **تاقیکردنەوە:** `tests/backup.behavior.mjs` و `.github/workflows/backup-selftest.yml`
 
+## پشکنینی دۆخ · حالة النسخة الاحتياطية · Backup status
+
+- **کوردی** بە هەژماری بەڕێوەبەری گشتی لە [دارایی](https://globallcloud.com/staff?tab=finance) یان [ڕێکخستنەکان](https://globallcloud.com/staff?tab=settings) «پاشەکەوتی ڕۆژانە» بکەرەوە. کاتی دیاریکراو ٠٣:٢٣ی بەیانییە بە کاتی هەولێر و دەکرێت جێبەجێکردن دوا بکەوێت. خشتە و ئەنجامی دوایین هەوڵ جیا پیشان دەدرێن. دۆخەکە تا خولەکێک لەبیرگەدا دەمێنێتەوە.
+- **العربية** افتح «النسخ الاحتياطي اليومي» من [المالية](https://globallcloud.com/staff?tab=finance) أو [الإعدادات](https://globallcloud.com/staff?tab=settings) بحساب المدير العام. الموعد اليومي 03:23 بتوقيت أربيل وقد يتأخر التنفيذ. تأكد من نجاح النسخ واختبار الاستعادة وتسجيل النتيجة. قد يتأخر تحديث الحالة دقيقة واحدة.
+- **English** As a super admin, open **Daily backup** in [Finance](https://globallcloud.com/staff?tab=finance) or [Settings](https://globallcloud.com/staff?tab=settings). The target time is 03:23 in Erbil. GitHub may start later. Look for a successful backup, restore test and result report. The status may be cached for a minute.
+
 ## چی باکئەپ دەکرێت
 
 | بەش | چی تێدایە | چەند جار |
@@ -41,6 +47,10 @@
 ## Setup · ڕێکخستنی یەکجاری
 
 ### 1. Cloudflare R2 token
+
+سەرەتا لە Cloudflare R2 دڵنیابە کە `globall-cloud-backups` هەیە و تایبەتە. ئەگەر نییە، بە هەمان ناو دروستی بکە. بۆ ئەم شوێنە دەستگەیشتنی گشتی بە ڕێگەی `r2.dev` یان دۆمەینی تایبەت چالاک مەکە. ئەگەر تۆکنەکە پێشتر لە چات نێردراوە، لە **Manage API tokens** هەڵیبەشێنەوە و کلیلی نوێ بەکاربهێنە.
+
+
 Dashboard → **R2 Object Storage** → **Manage API tokens** (<https://dash.cloudflare.com/?to=/:account/r2/api-tokens>) → **Create Account API token**:
 - **Permissions:** `Object Read & Write`
 - **Specify bucket(s):** `Apply to specific buckets only` → `globall-cloud-backups`
@@ -50,10 +60,13 @@ Dashboard → **R2 Object Storage** → **Manage API tokens** (<https://dash.clo
 دوای Create سێ شت دەردەکەون: **Access Key ID**، **Secret Access Key** و **Account ID** (لە ناو endpoint ـەکەدایە: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`). Secret تەنها یەک جار نیشان دەدرێت.
 
 ### 2. Bucket lock (پاراستن لە سڕینەوە)
+
+ئەم هەنگاوە و هەنگاوی ٣ هەڵبژاردەن. ماوەکان نموونەن. ئامرازی ڕێکخستن هیچ یاسای قوفڵکردن یان سڕینەوە دانانێت. ئەگەر بڕیارێک بۆ سڕینەوەی کۆپییە کۆنەکان نەدراوە، یاسای سڕینەوە دامەنێ.
+
 R2 → `globall-cloud-backups` → **Settings** → **Bucket lock rules** → **Add rule**:
 - Rule name: `keep-30-days` · Prefix: بەتاڵ (هەموو bucket) · Retention: **30 days**
 
-### 3. Lifecycle (سڕینەوەی خۆکاری کۆنەکان)
+### 3. Lifecycle (نموونەی ماوەی هەڵگرتن لە ئەگەری هەڵبژاردنی سڕینەوەی خۆکار)
 R2 → `globall-cloud-backups` → **Settings** → **Object lifecycle rules**:
 
 | Prefix | Action |
@@ -87,7 +100,7 @@ Repository → **Settings** → **Secrets and variables** → **Actions** → **
 | `BACKUP_PASSPHRASE` | passphrase ـی هەنگاوی 5 |
 
 ### 7. یەکەم run
-**Actions** → **Daily backup to Cloudflare R2** → **Run workflow**. پێویستە هەر سێ job سەوز بن و Summary ـی run ـەکە ئەمانە نیشان بدات: Database backup، Storage backup، Integrity check، Restore drill و File restore.
+ئەگەر `backup:setup` پێشتر هەوڵێکی دەست پێکردووە، لە [مێژووی پاشەکەوت](https://github.com/AliBlbas/Globall-Cloud/actions/workflows/backup.yml) ئەنجامەکەی بپشکنە. بۆ یەکەم هەوڵ بە دەست، **Run workflow** بکەرەوە و لقی `Product` هەڵبژێرە. هەردوو هەڵبژاردەی `restore_drill` و `verify_all_files` چالاک بکە. دەبێت هەر سێ هەنگاو سەرکەوتوو بن. هەنگاوێک کە جێبەجێ نەکرابێت بە سەرکەوتوو هەژمار ناکرێت.
 
 ## کاری ڕۆژانە
 
@@ -159,17 +172,26 @@ RESTORE_SUPABASE_KEY=<service key> node scripts/backup/cli.mjs restore-storage -
 ```
 
 ### D. کردنەوە بە دەست، بەبێ ئەم ئامرازانە
-هەر فایلێکی `.gpg` بە gpg ی ئاسایی دەکرێتەوە: `gpg --decrypt data.sql.gpg > data.sql` (passphrase دەپرسێت). شوێنی هەر فایلێکی Storage لە `storage/manifests/…/<stamp>.json` ـدایە (`bucket`، `path` → `blob`).
+فایلە نوێکان و لیستی ناو و ڕێڕەوەکانیان بە GnuPG شفرە دەکرێن. لە کۆمپیوتەرێکی پارێزراودا تەنها فایلی پێویست دابگرە. دەرئەنجامی کردنەوە لە بوخچەیەکی تایبەت هەڵبگرە. وشەی نهێنی لە داواکاریی GnuPG بنووسە.
+
+```bash
+umask 077
+gpg --output data.sql --decrypt data.sql.gpg
+gpg --output storage-list.json --decrypt 20261214T002300Z.json.gpg
+```
+
+لە لیستی کراوەدا بۆ هەر فایلێک `bucket` و `path` و `blob` هەیە. `blob` شوێنی فایلی شفرەکراوە لە R2. بەرواری ناوی فایلەکە لە نموونەکەدا بە بەرواری کۆپیی پێویست بگۆڕە. ئامرازی نوێ هەردوو جۆری لیستەکەی پێشوو و نوێ دەخوێنێتەوە. ئەگەر لیستی شفرەکراو کێشەی هەبێت، پشکنین و گەڕاندنەوە دەوەستن و لیستی کۆنی هەمان کات بەکارناهێنن. کۆپییە پێشووەکان بە هەمان شێوە دەهێڵرێنەوە.
 
 ## شێوەی ڕیزکردن لە R2
 
 ```
 db/YYYY/MM/DD/<stamp>/{roles,schema,data,extras,outbound}.sql.gpg, SHA256SUMS, manifest.json
 storage/blobs/sha256/<ab>/<sha256>.gpg        هەر ناوەڕۆکێک تەنها یەک جار
-storage/manifests/YYYY/MM/DD/<stamp>.json     لیستی هەموو فایلەکانی ئەو ڕۆژە
+storage/manifests/YYYY/MM/DD/<stamp>.json.gpg لیستی شفرەکراوی فایلەکان
+storage/manifests/YYYY/MM/DD/<stamp>.json     لیستی کۆن، تەنها بۆ خوێندنەوە
 status/runs/YYYY/MM/DD/<stamp>-ok|failed.json
 ```
-`<stamp>` کاتی UTC ـە، بۆ نموونە `20261214T002300Z`. `manifest.json` دوایین شتە کە دەنووسرێت، بۆیە بوونی واتای ئەوەیە set ـەکە تەواوە.
+`<stamp>` کاتی UTC ـە، بۆ نموونە `20261214T002300Z`. لیستی داتابەیس و لیستی فایلەکان لە کۆتایی هەر قۆناغێکدا دەنووسرێن. تەنها دوای پشکنینی تەواوی و تاقیکردنەوەی گەڕاندنەوە دەتوانیت پشت بە کۆپییەکە ببەستیت.
 
 ## تێچوون و ئاسایش
 

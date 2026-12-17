@@ -91,12 +91,71 @@ async function resolveDbSet(s3, value) {
   return key.split('/')[4]
 }
 
+// The file list contains private object paths and names. Version 2 is encrypted
+// as one OpenPGP object. Keep version 1 readable for disaster recovery, never
+// downgrade to a plaintext manifest when the encrypted one is corrupt.
+async function storageSets(s3) {
+  const dates = new Set()
+  for (const {key} of await s3.list('storage/manifests/')) {
+    const stamp = key.split('/').at(-1).replace(/\.json(?:\.gpg)?$/, '')
+    if (isStamp(stamp) && (key === keys.storageManifest(stamp) || key === keys.legacyStorageManifest(stamp))) dates.add(stamp)
+  }
+  return [...dates].sort()
+}
+
 async function resolveStorageSet(s3, value) {
   if (isStamp(value)) return value
-  if (value && value !== 'latest') throw new Error(`--storage-set must be a stamp or "latest"`)
-  const key = await latestKey(s3, 'storage/manifests/', '.json')
-  if (!key) throw new Error('no Storage backup found in R2')
-  return key.split('/').at(-1).replace(/\.json$/, '')
+  if (value && value !== 'latest') throw new Error('--storage-set must be a stamp or "latest"')
+  const stamp = (await storageSets(s3)).at(-1)
+  if (!stamp) throw new Error('no Storage backup found in R2')
+  return stamp
+}
+
+function validStorageManifest(m, stamp, version) {
+  if (m?.kind !== 'globall-storage-backup' || m.version !== version || m.set !== stamp ||
+      !Array.isArray(m.objects) || !Array.isArray(m.buckets) ||
+      m.totals?.objects !== m.objects.length || m.totals.buckets !== m.buckets.length) return false
+  const segment = part => typeof part === 'string' && !!part && !['.','..'].includes(part) && !/[/\0\r\n]/.test(part)
+  const buckets = new Set(m.buckets.map(b=>b?.id))
+  if (buckets.size !== m.buckets.length || ![...buckets].every(segment)) return false
+  const paths = new Set()
+  let bytes = 0
+  for (const item of m.objects) {
+    if (!buckets.has(item?.bucket) || typeof item.path !== 'string' || !item.path.split('/').every(segment) ||
+        typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256) || item.blob !== keys.blob(item.sha256) ||
+        !Number.isSafeInteger(item.bytes) || item.bytes < 0) return false
+    const key = item.bucket+'/'+item.path
+    if (paths.has(key)) return false
+    paths.add(key)
+    bytes += item.bytes
+  }
+  return bytes === m.totals.bytes
+}
+
+async function readStorageManifest(s3, crypt, stamp) {
+  const encrypted = await s3.get(keys.storageManifest(stamp))
+  const legacy = encrypted === null ? await s3.get(keys.legacyStorageManifest(stamp)) : null
+  if (!encrypted && !legacy) throw new Error(`missing Storage manifest ${stamp}`)
+  try {
+    const plain = encrypted ? await crypt.decrypt(encrypted) : legacy
+    const manifest = JSON.parse(plain.toString('utf8'))
+    if (validStorageManifest(manifest, stamp, encrypted ? 2 : 1)) return manifest
+  } catch { /* Never echo gpg output or a JSON parse error containing private names. */ }
+  throw new Error(`Storage manifest ${stamp} failed validation or decryption`)
+}
+
+async function saveStorageManifest(s3, crypt, manifest) {
+  const stamp = manifest.set
+  if (!validStorageManifest(manifest, stamp, 2)) throw new Error('Invalid Storage listing. No manifest saved.')
+  const key = keys.storageManifest(stamp)
+  const plain = Buffer.from(JSON.stringify(manifest))
+  const encrypted = await crypt.encrypt(plain)
+  const put = await s3.put(key, encrypted, { contentType: 'application/pgp-encrypted', ifNoneMatch: true })
+  if (!put.created) throw new Error(`Storage manifest ${stamp} already exists`)
+  // Check the exact bytes and the passphrase before announcing this set.
+  const back = await s3.get(key)
+  const check = back && back.equals(encrypted) && await crypt.decrypt(back).catch(() => null)
+  if (!check || !check.equals(plain)) throw new Error(`Storage manifest ${stamp} failed its read-back check`)
 }
 
 async function getJson(s3, key) {
@@ -304,9 +363,18 @@ async function storageBackup(args) {
   const storage = createStorageClient({ url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_ROLE_KEY })
   try {
     const buckets = await storage.listBuckets()
-    const prevKey = await latestKey(s3, 'storage/manifests/', '.json')
-    const previous = prevKey ? await getJson(s3, prevKey).catch(() => null) : null
-    const prevIndex = new Map((previous?.objects || []).map((o) => [`${o.bucket}\n${o.path}`, o]))
+    const sets = await storageSets(s3)
+    if (sets.includes(stamp)) throw new Error(`Storage manifest ${stamp} already exists`)
+    const last = sets.at(-1)
+    // A damaged index should not block tomorrow's backup. Rebuild it from
+    // Storage and check every reused ciphertext when there is no trusted index.
+    let previous = null
+    if (last) {
+      try { previous = await readStorageManifest(s3, crypt, last) }
+      catch { log('Previous Storage index unavailable. Rechecking all files from the source.') }
+    }
+    if (previous && previous.project_ref !== projectRef()) throw new Error('Previous Storage backup belongs to another project')
+    const prevIndex = new Map((previous?.version === 2 ? previous.objects : []).map((o) => [`${o.bucket}\n${o.path}`, o]))
     const stored = await blobIndex(s3)
 
     const listed = []
@@ -329,33 +397,33 @@ async function storageBackup(args) {
       if (o.size !== null && data.length !== o.size) throw new Error(`bucket ${o.bucket} file #${index + 1}: downloaded ${data.length} bytes, Storage says ${o.size}`)
       const sha = sha256Hex(data)
       const blob = keys.blob(sha)
-      let storedBytes = stored.get(blob)
-      if (storedBytes !== undefined) reused++
-      else if (inFlight.has(blob)) { storedBytes = await inFlight.get(blob); reused++ }
-      else {
-        // Two files with the same bytes share one encrypted copy.
-        const upload = (async () => {
-          const encrypted = await crypt.encrypt(data)
-          const put = await s3.put(blob, encrypted, { contentType: 'application/pgp-encrypted', ifNoneMatch: true, metadata: { 'plain-sha256': sha } })
+      const known = inFlight.get(blob)
+      if (!known) {
+        const checked = (async () => {
+          let created = false
+          if (!stored.has(blob)) {
+            const encrypted = await crypt.encrypt(data)
+            const put = await s3.put(blob, encrypted, { contentType: 'application/pgp-encrypted', ifNoneMatch: true, metadata: { 'plain-sha256': sha } })
+            created = put.created
+          }
+          // A matching key alone does not prove the blob can be restored
+          // with this passphrase, including on the first encrypted index.
           const back = await s3.get(blob)
-          if (!back) throw new Error(`a file from bucket ${o.bucket} vanished from R2 after upload`)
+          if (!back) throw new Error('A Storage file could not be read back from R2')
           const check = await crypt.decrypt(back).catch(() => null)
-          if (!check || sha256Hex(check) !== sha) throw new Error(`a file from bucket ${o.bucket} failed its read-back check in R2`)
-          if (put.created) { uploaded++; uploadedBytes += data.length } else reused++
+          if (!check || sha256Hex(check) !== sha) throw new Error('A Storage file failed its read-back check in R2')
+          if (created) { uploaded++; uploadedBytes += data.length } else reused++
           return back.length
         })()
-        inFlight.set(blob, upload)
-        storedBytes = await upload
-        stored.set(blob, storedBytes)
-        inFlight.delete(blob)
-      }
+        inFlight.set(blob, checked)
+      } else reused++
+      const storedBytes = await inFlight.get(blob)
       return { bucket: o.bucket, path: o.path, bytes: data.length, sha256: sha, content_type: o.content_type, cache_control: o.cache_control, etag: o.etag, updated_at: o.updated_at, blob, stored_bytes: storedBytes }
     })
 
     const totals = { buckets: buckets.length, objects: objects.length, bytes: objects.reduce((a, o) => a + o.bytes, 0), uploaded, uploaded_bytes: uploadedBytes, reused }
-    const manifest = { kind: 'globall-storage-backup', version: 1, set: stamp, created_at: new Date().toISOString(), project_ref: projectRef(), source: runInfo(), buckets, objects, totals, previous_set: previous?.set || null }
-    const put = await s3.put(keys.storageManifest(stamp), Buffer.from(JSON.stringify(manifest)), { contentType: 'application/json', ifNoneMatch: true })
-    if (!put.created) throw new Error(`Storage manifest ${stamp} already exists`)
+    const manifest = { kind: 'globall-storage-backup', version: 2, set: stamp, created_at: new Date().toISOString(), project_ref: projectRef(), source: runInfo(), buckets, objects, totals, previous_set: previous?.set || null }
+    await saveStorageManifest(s3, crypt, manifest)
     await output('storage_set', stamp)
     await summary([
       `### ✅ Storage backup ${stamp}`,
@@ -408,7 +476,7 @@ async function verify(args) {
     }
     if (args['storage-set'] && args['storage-set'] !== 'none') {
       const stamp = await resolveStorageSet(s3, args['storage-set'])
-      const manifest = await getJson(s3, keys.storageManifest(stamp))
+      const manifest = await readStorageManifest(s3, crypt, stamp)
       const unique = [...new Map(manifest.objects.map((o) => [o.blob, o])).values()]
       const stored = await blobIndex(s3)
       const missing = unique.filter((o) => !blobOk(stored, o))
@@ -571,7 +639,7 @@ async function restoreStorage(args) {
   const storage = createStorageClient({ url, key })
   try {
     const stamp = await resolveStorageSet(s3, args.set || 'latest')
-    const manifest = await getJson(s3, keys.storageManifest(stamp))
+    const manifest = await readStorageManifest(s3, crypt, stamp)
     const wanted = manifest.objects.filter((o) => (!args.bucket || o.bucket === args.bucket) && (!args.prefix || o.path.startsWith(args.prefix)))
     const apply = Boolean(args.apply)
     if (apply) {
@@ -664,7 +732,7 @@ async function history(args) {
 async function gh(method, path, body) {
   requireEnv(env, ['GITHUB_TOKEN', 'GITHUB_REPOSITORY'])
   const res = await fetch(`${env.GITHUB_API_URL || 'https://api.github.com'}${path}`, {
-    method,
+    method, redirect: 'error',
     headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'globall-cloud-backup', ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   })

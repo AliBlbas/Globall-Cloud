@@ -28,6 +28,7 @@ export function startFakeS3({ port = 0, host = '127.0.0.1', bucket, accessKeyId,
   const objects = new Map()
   const requests = []
   let failures = []
+  const damageOnPut = new Set()
 
   const server = createServer(async (req, res) => {
     const chunks = []
@@ -95,6 +96,7 @@ export function startFakeS3({ port = 0, host = '127.0.0.1', bucket, accessKeyId,
       for (const [k, v] of Object.entries(req.headers)) if (k.startsWith('x-amz-meta-')) meta[k.slice(11)] = v
       const etag = createHash('md5').update(body).digest('hex')
       objects.set(key, { body, etag, contentType: req.headers['content-type'] || 'application/octet-stream', lastModified: new Date(), meta })
+      if (damageOnPut.delete(key) && body.length) body[body.length-1] ^= 0xff
       return send(200, '', { etag: `"${etag}"` })
     }
     if (req.method === 'GET' || req.method === 'HEAD') {
@@ -117,6 +119,7 @@ export function startFakeS3({ port = 0, host = '127.0.0.1', bucket, accessKeyId,
         url: `http://${host}:${address.port}`,
         objects,
         requests,
+        corruptNextPut: key => damageOnPut.add(key),
         failNext: (count, status = 503) => { failures = failures.concat(Array(count).fill(status)) },
         // Tests use this to simulate silent corruption inside the bucket.
         corrupt: (k) => { const o = objects.get(k); o.body = Buffer.concat([o.body.subarray(0, -1), Buffer.from([o.body.at(-1) ^ 0xff])]) },

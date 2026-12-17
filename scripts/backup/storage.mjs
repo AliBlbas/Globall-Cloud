@@ -18,12 +18,13 @@ export function createStorageClient({ url, key, fetchImpl = globalThis.fetch, at
     let lastError
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
-        const res = await fetchImpl(`${base}${path}`, { method, headers: { ...auth, ...headers }, body })
+        const res = await fetchImpl(`${base}${path}`, { method, redirect: 'error', headers: { ...auth, ...headers }, body })
         if (ok.includes(res.status)) return res
         const text = await res.text().catch(() => '')
-        let reason = `HTTP ${res.status}`
-        try { const j = JSON.parse(text); reason = j.error || j.message || reason } catch {}
-        const error = new Error(`Storage ${method} ${path.split('/').slice(0, 3).join('/')} failed: ${res.status} ${String(reason).slice(0, 80)}`)
+        // A Storage error may repeat the complete object path or user metadata.
+        // Only a fixed classification may be included in a public job log.
+        const duplicate = res.status === 400 && /already exists|duplicate/i.test(text)
+        const error = new Error(`Storage ${method} ${path.startsWith('/bucket') ? 'bucket' : 'object'} failed: ${res.status}${duplicate ? ' duplicate' : ''}`)
         error.status = res.status
         if (!RETRYABLE.has(res.status)) throw error
         lastError = error
@@ -104,7 +105,7 @@ export function createStorageClient({ url, key, fetchImpl = globalThis.fetch, at
       if (code === '404') return false
       // An empty file has no first byte to send: 416 means it is there.
       if (code === '416') return true
-      const error = new Error(`Storage GET /object/${encodeURIComponent(bucket)} failed: ${res.status} ${String(info.error || info.message || '').slice(0, 80)}`)
+      const error = new Error(`Storage GET object failed: ${res.status}`)
       error.status = res.status
       throw error
     },

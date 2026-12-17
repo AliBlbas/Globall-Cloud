@@ -69,6 +69,15 @@ function decodeXml(text) {
   return text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&')
 }
 
+// Only known provider codes reach public workflow logs.
+function serviceCode(xml,status) {
+  const value = xmlValues(xml,'Code')[0]
+  return ['AccessDenied','NoSuchBucket','NoSuchKey','InvalidAccessKeyId','MalformedXML','OperationAborted',
+    'ObjectLockedByBucketPolicy','RequestTimeTooSkewed','SignatureDoesNotMatch','SlowDown','InternalError',
+    'InvalidArgument','InvalidRequest','EntityTooLarge','BadDigest','PreconditionFailed'].includes(value)
+    ? value : `HTTP${status}`
+}
+
 export class S3Error extends Error {
   constructor(message, status, code) {
     super(message)
@@ -97,10 +106,10 @@ export function createS3Client({ endpoint, bucket, accessKeyId, secretAccessKey,
       const qs = Object.keys(query).sort().map((k) => `${uriEncode(k)}=${uriEncode(query[k] ?? '')}`).join('&')
       const url = `${base.protocol}//${host}${path}${qs ? '?' + qs : ''}`
       try {
-        const res = await fetchImpl(url, { method, headers: { ...signed, authorization }, body: payload })
+        const res = await fetchImpl(url, { method, redirect: 'error', headers: { ...signed, authorization }, body: payload })
         if (okStatuses.includes(res.status)) return res
         const text = method === 'HEAD' ? '' : await res.text().catch(() => '')
-        const code = xmlValues(text, 'Code')[0] || `HTTP${res.status}`
+        const code = serviceCode(text,res.status)
         const err = new S3Error(`R2 ${method} ${key || '/'} failed: ${res.status} ${code}`, res.status, code)
         if (!RETRYABLE.has(res.status)) throw err
         lastError = err
@@ -129,7 +138,7 @@ export function createS3Client({ endpoint, bucket, accessKeyId, secretAccessKey,
       // never blocks a new key, so both answers mean "already there".
       const res = await send('PUT', key, { headers, body: payload, okStatuses: ifNoneMatch ? [200, 409, 412] : [200] })
       if (res.status === 409) {
-        const code = xmlValues(await res.text().catch(() => ''), 'Code')[0] || 'HTTP409'
+        const code = serviceCode(await res.text().catch(() => ''),409)
         if (code !== 'ObjectLockedByBucketPolicy') throw new S3Error(`R2 PUT ${key} failed: 409 ${code}`, 409, code)
         return { created: false, etag: null, locked: true }
       }

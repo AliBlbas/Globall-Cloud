@@ -93,7 +93,8 @@ export function datePath(stamp) {
 export const keys = {
   dbPrefix: (stamp) => `db/${datePath(stamp)}/${stamp}/`,
   dbFile: (stamp, name) => `db/${datePath(stamp)}/${stamp}/${name}`,
-  storageManifest: (stamp) => `storage/manifests/${datePath(stamp)}/${stamp}.json`,
+  storageManifest: (stamp) => `storage/manifests/${datePath(stamp)}/${stamp}.json.gpg`,
+  legacyStorageManifest: (stamp) => `storage/manifests/${datePath(stamp)}/${stamp}.json`,
   blob: (sha) => `storage/blobs/sha256/${sha.slice(0, 2)}/${sha}.gpg`,
   run: (stamp, result) => `status/runs/${datePath(stamp)}/${stamp}-${result}.json`,
 }
@@ -103,15 +104,21 @@ export const DB_FILES = ['roles.sql', 'schema.sql', 'data.sql', 'extras.sql', 'o
 // ---------------------------------------------------------------- async helpers
 
 export async function mapLimit(items, limit, fn) {
+  if (!Number.isSafeInteger(limit) || limit <= 0) throw new Error('A positive concurrency limit is required')
   const results = new Array(items.length)
   let next = 0
+  let failure
   async function worker() {
-    while (next < items.length) {
+    while (!failure && next < items.length) {
       const index = next++
-      results[index] = await fn(items[index], index)
+      try { results[index] = await fn(items[index], index) }
+      catch (error) { failure ??= { error } }
     }
   }
+  // Drain in-flight work before the caller closes GnuPG and its private
+  // directory. After a failure no new object should start transferring.
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  if (failure) throw failure.error
   return results
 }
 
