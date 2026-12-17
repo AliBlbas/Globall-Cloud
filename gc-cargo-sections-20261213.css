@@ -23,6 +23,10 @@
 .gcs-onway{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;border:1px dashed var(--line2);border-radius:14px;color:var(--muted);font-size:12px}
 .gcs-chip{min-height:32px;padding:4px 11px;border:1px solid var(--line2);border-radius:999px;background:rgba(255,255,255,.03);color:var(--text);font:700 11px/1.4 var(--font);cursor:pointer}
 .gcs-chip:hover,.gcs-chip:focus-visible{border-color:var(--cyan);outline:none}
+.gcs-onway > strong{flex-basis:100%;color:var(--gcd-ink);font-size:14px}
+.gcs-onway .gcs-chip{display:grid;gap:4px;min-height:44px;padding:9px 12px;border-radius:12px;font-size:13px;text-align:start;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.gcs-onway .gcs-chip span:last-child:not(:only-child){font-size:12px;font-weight:500}
+@media(max-width:600px){.gcs-onway .gcs-chip{width:100%}}
 .gcs-sheet-btn{min-height:30px;padding:4px 10px;font-size:11px;white-space:nowrap}
 .gl-table tbody tr[data-manifest]{cursor:pointer}
 .gl-table tbody tr[data-manifest]:focus-visible,.gl-table tbody tr[data-item]:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}

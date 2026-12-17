@@ -150,7 +150,9 @@ async function makePage(browser, width = 390) {
       kg: (v) => `${Number(v || 0).toFixed(1)} kg`,
       ltr: (v) => String(v ?? ''),
       oName: (v) => name[v] || String(v || ''),
-      day,
+      day, dispatchTime: day,
+      fitTables: () => {},
+      requestView: path => window.gcCargoKit.api(path),
       usd: (v) => Number(v || 0), U: (v) => `$${v}`,
       routeBadge: (load) => `<span class="mock-route">${esc(name[routeOf(load).origin] || routeOf(load).origin)}</span>`,
       statusPill: (status) => `<span class="mock-status">${esc(status)}</span>`,
@@ -269,6 +271,9 @@ async function contractChecks(browserName, browser) {
       const keep = origin === 'dubai' ? ['GC-ERB-DXB-PARTIAL', 'DXB-ONWAY', 'DXB-ARRIVED'] : origin === 'china' ? ['GC-ERB-CHN', 'CHN-ONWAY', 'CHN-ARRIVED'] : ['GC-ERB-USA', 'USA-ONWAY', 'USA-ARRIVED']
       const forbidden = ['GC-ERB-DXB-PARTIAL', 'GC-ERB-CHN', 'GC-ERB-USA', 'DXB-ONWAY', 'CHN-ONWAY', 'USA-ONWAY', 'DXB-CLOSED', 'ERB-CANCELLED'].filter((value) => !keep.includes(value))
       await assertOnly(sourceText, keep, forbidden, `Erbil ${origin} stock, on-way chips, and counts are origin-only`)
+      check(`Erbil ${origin} separates inbound loads from warehouse KPIs`,
+        await page.locator('.gcs-onway [data-open-load]').count() === (origin === 'dubai' ? 2 : 1)
+        && (await page.locator('.gcs-kpi .kpi strong').first().innerText()) === '1')
       check(`Erbil ${origin} view has a source back control`, await page.locator('[data-erbil-sources-back]').count() === 1)
       check(`Erbil ${origin} excludes delivered and zero-remaining rows`, !sourceText.includes('GC-ERB-DXB-DELIVERED') && !sourceText.includes('GC-ERB-DXB-ZERO'))
       if (origin === 'dubai') {
@@ -451,8 +456,11 @@ const engines = [
   ['chromium', chromium],
   ['webkit', webkit],
 ]
+const selected = (process.env.GC_BROWSER_ENGINES || 'chromium,webkit').split(',')
+if (selected.some(name => !engines.some(([key]) => key === name))) throw new Error('Unknown browser engine')
 for (const [name, launcher] of engines) {
-  const browser = await launcher.launch()
+  if (!selected.includes(name)) continue
+  const browser = await launcher.launch(name === 'chromium' ? { executablePath: process.env.CHROMIUM_PATH } : {})
   try {
     await contractChecks(name, browser)
     await failureAndResponsiveChecks(name, browser)

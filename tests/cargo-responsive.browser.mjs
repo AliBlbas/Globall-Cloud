@@ -1,0 +1,162 @@
+// Use the Pages build and isolated Cargo fixtures, including a deliberately
+// late reply, two permission levels and dates at the Dubai / Erbil day boundary.
+import assert from 'node:assert/strict';
+import { cargoLoadsMock } from './harness/mock-supabase.mjs';
+import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+
+const browser = await launchStaffBrowser();
+let restricted = false;
+let incomplete = false;
+const fixture = (url, request) => {
+  const data = cargoLoadsMock(url, request);
+  if (incomplete && data.loads) return { ok: true };
+  if (data.loads) {
+    data.loads.find(l => l.load_code === 'DXB-AIR-1').shipped_at = '2026-12-05T20:30:00Z';
+  }
+  if (restricted && data.can) data.can = { ...data.can, money: false, rates: false, manage: false, deliver: false };
+  return data;
+};
+const overrides = { 'fn:cargo-loads': fixture };
+try {
+  const { page, errors, seen } = await staffPage(browser, { tab: 'loads-dubai', overrides });
+  const tab = name => page.evaluate(name => window.gcStaffLoadTab(name), name);
+  const row = name => page.locator('tr[data-load]').filter({ hasText: name });
+  const noOverflow = async label => {
+    const clipped = await page.evaluate(() => [...document.querySelectorAll('html,#view,.gl-record-wrap,.gl-record-table td')]
+      .filter(el => el.clientWidth && el.scrollWidth - el.clientWidth > 1)
+      .map(el => [el.className, el.dataset.heading, el.clientWidth, el.scrollWidth]));
+    assert.deepEqual(clipped, [], label);
+  };
+  const at = width => page.setViewportSize({ width, height: 844 });
+  const route = mode => page.locator('[data-route-mode="' + mode + '"]').click();
+  const land = row('53');
+  await land.waitFor();
+  assert.equal(await row('54').locator('time').count(), 0);
+  assert.equal(await land.locator('.gl-dispatched').innerText(), '05/12/2026 · 09:00');
+  assert.equal(await land.locator('[data-heading="کڕیار"]').innerText(), '5');
+  assert.equal(await land.locator('[data-heading="کارتۆن"]').innerText(), '18');
+  assert.deepEqual(await page.evaluate(() => [null, 'bad', '2026-12-05'].map(window.gcCargoKit.dispatchTime)), ['—', '—', '05/12/2026']);
+  for (const width of [320, 375, 390, 430, 768, 900, 901, 1024, 1365, 1366, 1440]) {
+    await at(width);
+    assert.equal(await land.locator('.gl-expand').isVisible(), width <= 1365);
+    assert.equal(await land.locator('[data-heading="کرایەوە"]').isVisible(), width > 1365);
+    assert.ok(await land.locator('.gl-dispatched').isVisible());
+    await noOverflow('Dubai at ' + width);
+  }
+  await at(320);
+  await land.locator('.gl-expand').press('Enter');
+  assert.equal(await land.locator('.gl-expand').getAttribute('aria-expanded'), 'true');
+  assert.ok(await land.locator('[data-heading="کرایەوە"]').isVisible());
+  await noOverflow('Expanded land load');
+  await land.locator('.gl-view-load').press('Enter');
+  await page.locator('.gl-lines').waitFor();
+  assert.equal(await page.locator('h1 .mono').first().innerText(), '53');
+  assert.equal(await page.locator('.section-head time').innerText(), '05/12/2026 · 09:00');
+  await page.locator('.gl-types summary').click();
+  await page.locator('.gl-types table').waitFor();
+  await noOverflow('Expanded cargo summary');
+  await at(1366);
+  await noOverflow('Load detail at desktop width');
+  await at(320);
+  await page.locator('.gl-types summary').click();
+  await page.locator('[data-show-items]').click();
+  assert.ok(await page.locator('.gl-toolbar').evaluate(el => el === document.activeElement && el.getBoundingClientRect().top < 160));
+  await page.locator('[data-q]').fill('GC-1012');
+  assert.equal(await page.locator('tr[data-item]').count(), 2);
+  assert.match(await page.locator('.gl-lines tbody').innerText(), /IHERB/);
+  await page.locator('[data-q]').fill('');
+  await page.locator('[data-filter=ready]').click();
+  assert.equal(await page.locator('[data-filter=ready]').getAttribute('aria-pressed'), 'true');
+  await page.locator('[data-pick]').first().check();
+  assert.ok(await page.locator('[data-bulk]').isVisible());
+  await page.locator('[data-pick]').first().uncheck();
+  assert.ok(await page.locator('[data-bulk]').isHidden());
+  await page.locator('.gl-lines .gl-expand').first().click();
+  await noOverflow('Expanded item on a small phone');
+  await page.locator('[data-filter=all]').click();
+  await page.locator('[data-open]').first().click();
+  await page.locator('#glModal .gl-gallery').first().waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#glModal').waitFor({ state: 'detached' });
+  await page.locator('.gl-back').click();
+  await route('air');
+  await row('DXB-AIR-1').waitFor();
+  assert.equal(await row('DXB-AIR-1').locator('time').innerText(), '05/12/2026 · 23:30');
+  assert.equal(await row('DXB-AIR-1').locator('[data-heading="کڕیار"]').innerText(), '8');
+  await noOverflow('Dubai air');
+  await route('sea');
+  await page.locator('#view .gl .empty').waitFor();
+  await tab('loads-china');
+  await route('sea');
+  await row('CN-SEA-1').locator('.gl-view-load').click();
+  await page.locator('.gl-lines').waitFor();
+  assert.match(await page.locator('.gl-lines').innerText(), /FURNITURE/);
+  assert.match(await page.locator('.gl-lines').innerText(), /CBM/);
+  await noOverflow('China sea');
+  await tab('loads-erbil');
+  await row('DXB-AIR-1').waitFor();
+  await noOverflow('Erbil inbound');
+  await tab('manifest');
+  await page.locator('[data-mm=land]').click();
+  await page.locator('[data-manifest-open]').first().click();
+  await page.locator('.gcs-manifest-table').waitFor();
+  assert.equal(await page.locator('.section-head time').innerText(), '05/12/2026 · 09:00');
+  await noOverflow('Manifest goods');
+  await tab('wh-erbil');
+  await page.locator('[data-warehouse-origin=dubai]').click();
+  await page.locator('.gcs-onway [data-open-load]').waitFor();
+  assert.match(await page.locator('.gcs-onway').innerText(), /DXB-AIR-1/);
+  await noOverflow('Erbil warehouse');
+  await page.locator('[data-warehouse-origin=china]').click();
+  await page.locator('[data-warehouse-origin=china][aria-selected=true]').waitFor();
+  assert.equal(await page.locator('.gcs-onway').count(), 0);
+
+  restricted = true;
+  await tab('loads-dubai');
+  await route('land');
+  await land.waitFor();
+  await land.locator('.gl-expand').click();
+  assert.doesNotMatch(await page.locator('table').innerText(), /\$|IQD/);
+  assert.equal(await page.locator('[data-rates]').count(), 0);
+  await land.locator('.gl-view-load').click();
+  await page.locator('.gl-lines').waitFor();
+  assert.doesNotMatch(await page.locator('#view').innerText(), /\$|IQD/);
+  assert.equal(await page.locator('[data-pick],[data-settings],[data-filter=unpaid]').count(), 0);
+  await noOverflow('Restricted cargo detail');
+  incomplete = true;
+  await page.locator('.gl-back').click();
+  await page.locator('[data-retry]').waitFor();
+  incomplete = false;
+  await page.locator('[data-retry]').click();
+  await land.waitFor();
+
+  // Hold a request until the user has switched to a different section.
+  const path = '**/functions/v1/cargo-loads?view=loads';
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const delay = async route => {
+    if (route.request().method() === 'GET') await held;
+    return route.fallback();
+  };
+  await page.route(path, delay);
+  const pending = page.waitForRequest(request => request.method() === 'GET' && request.url().includes('cargo-loads?view=loads'));
+  const loading = tab('loads-china');
+  await pending;
+  await page.locator('#gcStaffMobileDock [data-mobile-tab=warehouses]').click();
+  await page.locator('[data-warehouse-place=erbil]').waitFor();
+  release();
+  await loading;
+  await page.unroute(path, delay);
+  assert.equal(await page.locator('[data-warehouse-place]').count(), 4);
+  assert.deepEqual(seen.filter(call => /^(POST|PATCH|PUT|DELETE) /.test(call)), []);
+  assert.deepEqual(errors, []);
+
+  const dubai = await staffPage(browser, { tab: 'loads-dubai', timezoneId: 'Asia/Dubai', overrides });
+  await dubai.page.locator('[data-route-mode=air]').click();
+  await dubai.page.locator('tr[data-load]').filter({ hasText: 'DXB-AIR-1' }).waitFor();
+  assert.equal(await dubai.page.locator('.gl-dispatched').innerText(), '06/12/2026 · 00:30');
+  assert.deepEqual(dubai.errors, []);
+  console.log('Cargo layout, dispatch times, filters, role boundaries, slow navigation and warehouses passed.');
+} finally {
+  await browser.close();
+}

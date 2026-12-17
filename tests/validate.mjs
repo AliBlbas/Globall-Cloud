@@ -224,7 +224,7 @@ const surfaceChecks = [
       && staffController.includes("const receipts = allReceipts.filter(item => (!presetLocation || warehouseLocationKey(item) === presetLocation)")
       && staffController.includes('(!presetSource || sourceKey(item) === presetSource)') && staffController.includes('if (!isCurrent()) return;')
       && sections.includes('data-erbil-history') && sections.includes('data-warehouse-history=')
-      && staff.includes('/gc-cargo-sections-20261213.js?v=warehouse-20261215-2') && staff.includes('/gc-cargo-sections-20261213.css?v=warehouse-20261215-2')
+      && staff.includes('/gc-cargo-sections-20261213.js?v=20261217-cargo-1') && staff.includes('/gc-cargo-sections-20261213.css?v=20261217-cargo-1')
   })()],
   ['the Loads tab lists every cargo load of every route (land included) and keeps the old shipment list one tap away', (() => {
     const sections = read('gc-cargo-sections-20261213.js')

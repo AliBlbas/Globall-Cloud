@@ -240,3 +240,166 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
   .gl-scan:has(.gl-bulk-btn){grid-template-columns:1fr 1fr}
   .gl-scan:has(.gl-bulk-btn) .form-field{grid-column:1/-1}
 }
+
+/* Keep one set of data, controls and permissions at every viewport size. */
+.gl .gl-dispatched {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+html body.gc-staff-os-shell #app #view .gl-record-table .gl-expand-cell { display: none !important; }
+html body.gc-staff-os-shell #app #view .gl-record-table .gl-view-load { min-height: 40px; white-space: nowrap; }
+@media screen and (max-width: 1365px) {
+  html body.gc-staff-os-shell #app #view .gl-record-wrap {
+    min-width: 0;
+    width: 100%;
+    overflow: visible !important;
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  html body.gc-staff-os-shell #app #view table.gl-record-table {
+    position: relative;
+    display: block !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    background: transparent !important;
+    border: none !important;
+    white-space: normal !important;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table thead {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px), 1fr));
+    align-items: start;
+    gap: 12px;
+    width: 100%;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody tr {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-width: 0;
+    gap: 10px 12px;
+    padding: 14px !important;
+    border-radius: 16px !important;
+    border: 1px solid var(--gcd-line) !important;
+    color: var(--gcd-ink) !important;
+    background: var(--gcd-surface) !important;
+    box-shadow: var(--gcd-shadow);
+    scroll-margin-block: 20px 116px;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody tr:focus-within {
+    border-color: var(--gcd-teal) !important;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody td {
+    display: block !important;
+    position: static !important;
+    text-align: right !important;
+    padding: 0 !important;
+    min-width: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    border: none !important;
+    color: var(--gcd-ink) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    font-size: 14px !important;
+    line-height: 1.55;
+    font-weight: 700;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody td[data-heading]::before {
+    display: block;
+    content: attr(data-heading);
+    content: attr(data-heading) / "";
+    margin-bottom: 3px;
+    color: var(--gcd-muted);
+    font-size: 12px;
+    font-weight: 500;
+    direction: rtl;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody td:is(.gl-wide, :has(.gl-dispatched)) {
+    grid-column: 1 / -1;
+    padding: 8px 10px !important;
+    background: var(--gcd-surface-alt) !important;
+    border-radius: 9px;
+    display: flex !important;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody td:has(.gl-dispatched)::before { margin: 0; }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody td:is(.gl-secondary, :empty) { display: none !important; }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody tr.gl-expanded td.gl-secondary:not(:empty) {
+    display: block !important;
+    order: 2;
+    padding-top: 9px !important;
+    border-top: 1px solid var(--gcd-line) !important;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody td.gl-expand-cell { display: block !important; }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody td:has(button) { align-self: end; }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody td button {
+    min-height: 44px !important;
+    width: 100%;
+    padding: 7px 5px !important;
+    font-size: 12px !important;
+    white-space: normal !important;
+    scroll-margin-block: 24px 120px;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody td :is(.pill, .gl-name, .gl-dates, .gl-route, .mono) {
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    text-overflow: clip;
+    font-size: 12px !important;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody td :is(.gl-code .mono, .gl-name) {
+    font-size: 14px !important;
+    color: var(--gcd-ink) !important;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table [data-pick] { width: 24px; height: 24px; }
+  html body.gc-staff-os-shell #app #view .gl-record-table tbody tr:nth-child(n) td:nth-child(n):not(.gl-wide, :has(.gl-dispatched)) {
+    background: transparent !important;
+  }
+  html body.gc-staff-os-shell #app #view .grid-kpi.gl-kpi .kpi {
+    min-height: 0 !important;
+    padding: 12px !important;
+    gap: 4px !important;
+  }
+  html body.gc-staff-os-shell #app #view .gl-filters .btn { min-height: 44px !important; flex-grow: 1; }
+}
+
+html body.gc-staff-os-shell #app #view .gl-types summary {
+  padding: 10px 2px;
+  min-height: 44px;
+  color: var(--gcd-ink);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 800;
+}
+html body.gc-staff-os-shell #app #view .gl-types summary:focus-visible {
+  outline: 3px solid var(--gcd-teal);
+  outline-offset: 2px;
+}
+html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
+@media screen and (min-width: 1366px) {
+  html body.gc-staff-os-shell #app #view .gl-record-wrap table.gl-record-table,
+  html body.gc-staff-os-shell #app #view .gl-record-wrap table.gl-record-table :is(th, td) {
+    min-width: 0 !important;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-wrap table.gl-record-table :is(th, td) {
+    padding-inline: clamp(6px, 2vw - 22px, 12px) !important;
+  }
+  html body.gc-staff-os-shell #app #view .gl-record-table .gl-dates { white-space: normal !important; }
+}

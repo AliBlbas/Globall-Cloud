@@ -1176,7 +1176,8 @@
   async function dashboard() {
     const kit = K();
     setPage('dashboard');
-    const r = await kit.api('?view=dashboard');
+    const r = await kit.requestView('?view=dashboard');
+    if (!r) return;
     kit.state.can = r.can || kit.state.can;
     const can = kit.state.can, t = r.totals, money = r.money;
     const maxDay = Math.max(1, ...r.received.map((d) => d.lines));
@@ -1198,7 +1199,7 @@
       + r.received.map((d) => '<div class="gco-day"><span>' + day(d.date) + '</span><span class="gco-daybar"><i style="width:' + Math.round(d.lines / maxDay * 100) + '%"></i></span><b>' + U(num(d.lines, 0)) + '</b><small>' + U(num(d.customers, 0)) + ' کڕیار · ' + U(num(d.cartons, 0)) + ' کارتۆن</small></div>').join('')
       + '</div></div>'
       + '<div class="card"><div class="card-head"><h3>🚚 بار لە ڕێگا</h3></div>' + (r.in_transit.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>نێردرا</th><th>ڕۆژ</th><th>کارتۆن</th><th>کێش</th></tr></thead><tbody>'
-        + r.in_transit.map((l) => loadRow(l, '<td>' + day(l.shipped_at) + '</td><td><b>' + U(num(l.days_on_way, 0)) + '</b></td><td>' + num(l.boxes, 0) + '</td><td>' + U(num(l.dubai_weight_kg) + ' kg') + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە ڕێگا نییە</div>') + '</div>'
+        + r.in_transit.map((l) => loadRow(l, '<td>' + kit.dispatchTime(l.shipped_at) + '</td><td><b>' + U(num(l.days_on_way, 0)) + '</b></td><td>' + num(l.boxes, 0) + '</td><td>' + U(num(l.dubai_weight_kg) + ' kg') + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە ڕێگا نییە</div>') + '</div>'
       + '</div>'
       + '<div class="two-col gl-two">'
       + '<div class="card"><div class="card-head"><h3>📍 لە هەولێر</h3>' + (can.erbil ? '<button class="btn small-btn" data-op-scan>📥 سکان</button>' : '') + '</div>' + (r.arrived.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>گەیشت</th><th>چاوەڕێی کێشان</th><th>ئامادەی گەیاندن</th><th>گەیەندراو</th></tr></thead><tbody>'
@@ -1214,6 +1215,7 @@
         + '</div>' : '')
       + '</div>';
     const head = v.querySelector('[data-head-actions]');
+    kit.fitTables(v);
     head.innerHTML = (can.erbil ? '<button class="btn" data-op-scan>📥 سکانی هەولێر</button>' : '') + (can.deliver || can.rates ? '<button class="btn" data-op-deliver>🚚 گەیاندن</button>' : '') + '<button class="btn" data-op-reload aria-label="نوێکردنەوە">↻</button>';
     bindBack(v);
     v.querySelectorAll('[data-op-scan]').forEach((b) => b.addEventListener('click', () => erbilScan(null).catch(bad)));
