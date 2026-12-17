@@ -96,7 +96,14 @@
     out[currency] = (out[currency] || 0) + Number(row[key] || 0);
     return out;
   }, {});
-  const formatBuckets = (buckets, hasRecords = Object.keys(buckets).length > 0) => Object.entries(buckets).filter(([, v]) => v > 0).map(([c, v]) => money(v, c)).join(' · ') || (hasRecords ? '0 USD' : '—');
+  const formatBuckets = (buckets, hasRecords = Object.keys(buckets).length > 0) => {
+    if (!hasRecords) return '—';
+    const currencies = Object.keys(buckets);
+    const positive = currencies.filter(currency => buckets[currency] > 0);
+    return positive.length
+      ? positive.map(currency => money(buckets[currency], currency)).join(' · ')
+      : currencies.map(currency => money(0, currency)).join(' · ') || '—';
+  };
   const randomId = () => (window.crypto?.randomUUID ? window.crypto.randomUUID()
     : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
       const r = Math.floor(Math.random() * 16);
@@ -1247,6 +1254,7 @@
   };
   const renderFinance = () => {
     if (state.accountBlocked) {
+      if (byId('payDialog').open) byId('payDialog').close();
       byId('finBilled').textContent = '—';
       byId('finPaid').textContent = '—';
       byId('finDue').textContent = '—';
@@ -1264,16 +1272,17 @@
     byId('finPaid').textContent = formatBuckets(paid, invoices.length > 0);
     byId('finDue').textContent = formatBuckets(due, invoices.length > 0);
     byId('invoiceList').innerHTML = invoices.length
-      ? `<div class="table-row head"><span>پسوولە</span><span>بەروار</span><span class="num">کۆ</span><span class="num">ماوە</span><span></span></div>${invoices.map((invoice) => {
+      ? `<div class="table-row head" aria-hidden="true"><span>پسوولە</span><span>بەروار</span><span>کۆ</span><span>ماوە</span><span></span></div>${invoices.map((invoice) => {
         const balance = Math.max(0, Number(invoice.total || 0) - Number(invoice.paid_total || 0));
         const payable = balance > 0 && String(invoice.status || '').toLowerCase() !== 'paid';
-        return `<div class="table-row">
-          <span><strong class="ltr">${esc(invoice.invoice_number || 'پسوولە')}</strong> ${pill(invoice.status)}</span>
-          <span class="muted"><span class="cell-label">بەروار:</span>${esc(fmtDate(invoice.invoice_date || invoice.issued_at || invoice.created_at, false))}</span>
-          <span class="num"><span class="cell-label">کۆ:</span>${esc(money(invoice.total, invoice.currency))}</span>
-          <span class="num"><span class="cell-label">ماوە:</span>${esc(money(balance, invoice.currency))}</span>
-          <span class="opt">${payable ? `<button type="button" class="btn primary sm" data-pay-invoice="${esc(invoice.id)}">${icon('wallet')}پارەدان</button>` : ''}</span>
-        </div>`;
+        const reference = esc(invoice.invoice_number || 'پسوولە');
+        return `<article class="table-row">
+          <span class="invoice-ref"><strong dir="auto">${reference}</strong> ${pill(invoice.status)}</span>
+          <span class="invoice-date muted"><span class="cell-label">بەروار</span> ${esc(fmtDate(invoice.invoice_date || invoice.issued_at || invoice.created_at, false))}</span>
+          <span class="num"><span class="cell-label">کۆ</span><bdi dir="ltr">${esc(money(invoice.total, invoice.currency))}</bdi></span>
+          <span class="num"><span class="cell-label">ماوە</span><bdi dir="ltr">${esc(money(balance, invoice.currency))}</bdi></span>
+          ${payable ? `<span class="opt"><button type="button" class="btn primary sm" data-pay-invoice="${esc(invoice.id)}" aria-label="پارەدان بۆ ${reference}">${icon('wallet')}پارەدان</button></span>` : ''}
+        </article>`;
       }).join('')}`
       : empty('file', 'هیچ پسوولەیەک نییە', 'کاتێک پسوولەیەک بۆ هەژمارەکەت دەردەچێت، لێرە دەبینرێت.');
     const payments = data().payments || [];
@@ -2014,6 +2023,10 @@
   /* Invoice payment (QiCard / FIB through payment-checkout)              */
   /* ------------------------------------------------------------------ */
   const PAY_FINAL = ['succeeded', 'failed', 'cancelled', 'expired'];
+  // Each opening owns its replies, even if the user closes a dialog and
+  // immediately opens the same invoice again or switches accounts.
+  const currentPayment = pay => state.pay === pay && currentWorkspace(pay.workspace)
+    && byId('payDialog').open && !state.accountBlocked;
   const stopPayPolling = () => {
     if (state.pay.poller) window.clearInterval(state.pay.poller);
     state.pay.poller = null;
@@ -2065,18 +2078,22 @@
   const openPay = async (invoiceId) => {
     const dialog = byId('payDialog');
     stopPayPolling();
-    state.pay = { invoice: null, session: null, provider: 'qicard', poller: null, key: null, invoiceId };
+    const pay = { invoice: null, session: null, provider: 'qicard', poller: null, key: null, invoiceId, workspace: state.workspace };
+    state.pay = pay;
     byId('payBody').innerHTML = '<div class="skeleton"></div>';
     if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
     try {
       const result = await payApi(undefined, { invoice_id: invoiceId });
-      state.pay.invoice = result.invoice;
+      if (!currentPayment(pay)) return;
+      if (result.invoice?.id !== invoiceId) throw new Error('پسوولەکە پشتڕاست نەکرایەوە.');
+      pay.invoice = result.invoice;
       if (String(result.invoice?.status || '').toLowerCase() === 'paid') {
         byId('payBody').innerHTML = '<div class="banner">ئەم پسوولەیە پێشتر بە تەواوی دراوە.</div>';
         return;
       }
       renderPayForm();
     } catch (error) {
+      if (!currentPayment(pay)) return;
       byId('payBody').innerHTML = `<div class="banner warn">${icon('alert')}<span><strong>پارەدانی ئۆنلاین ئێستا بەردەست نییە.</strong> تکایە بۆ پارەدانی ئەم پسوولەیە <a href="${SUPPORT_WHATSAPP}" target="_blank" rel="noopener noreferrer">پەیوەندی بە ستاف بکە</a>.<br><small class="muted">${esc(error.message || '')}</small></span></div>`;
     }
   };
@@ -2095,30 +2112,49 @@
   const onPaySubmit = async (event) => {
     event.preventDefault();
     const button = byId('paySubmit');
+    const pay = state.pay;
+    if (!currentPayment(pay) || pay.invoice?.id !== pay.invoiceId || !button || button.disabled) return;
     const amount = Number(byId('payAmount').value);
-    const invoice = state.pay.invoice;
+    const invoice = pay.invoice;
     const balance = Math.max(0, Number(invoice.total || 0) - Number(invoice.paid_total || 0));
     if (!Number.isFinite(amount) || amount <= 0 || amount > balance) { setMsg(byId('payMsg'), 'بڕەکە دەبێت لە نێوان سفر و بڕی ماوەدا بێت.', 'error'); return; }
     busy(button, true);
+    const providers = $$('#payBody [data-provider]');
+    providers.forEach(provider => { provider.disabled = true; });
     try {
-      state.pay.key = state.pay.key || payKey();
-      const result = await payApi({ action: 'create', data: { provider: state.pay.provider, invoice_id: state.pay.invoiceId, amount, idempotency_key: state.pay.key } }, undefined, { 'x-idempotency-key': state.pay.key });
+      pay.key = pay.key || payKey();
+      const result = await payApi({ action: 'create', data: { provider: pay.provider, invoice_id: pay.invoiceId, amount, idempotency_key: pay.key } }, undefined, { 'x-idempotency-key': pay.key });
+      if (!currentPayment(pay)) return;
       renderPayResult(result);
       stopPayPolling();
-      state.pay.poller = window.setInterval(refreshPay, 10000);
+      if (pay.session?.id && !PAY_FINAL.includes(pay.session.status)) pay.poller = window.setInterval(refreshPay, 10000);
     } catch (error) {
+      if (!currentPayment(pay)) return;
       setMsg(byId('payMsg'), error.message, 'error');
+      providers.forEach(provider => { provider.disabled = false; });
       busy(button, false);
     }
   };
-  async function refreshPay() {
-    if (!state.pay.session?.id) return;
-    try { renderPayResult(await payApi({ action: 'status', data: { session_id: state.pay.session.id } })); } catch (error) { toast(error.message, 'error'); }
+  async function updatePay(action) {
+    const pay = state.pay;
+    if (!currentPayment(pay) || !pay.session?.id || PAY_FINAL.includes(pay.session.status)) return;
+    if (pay.pending === 'cancel' || (action === 'status' && pay.pending)) return;
+    if (action === 'cancel' && !window.confirm('دڵنیایت لە هەڵوەشاندنەوەی ئەم پارەدانە؟')) return;
+    // A cancellation supersedes a status request that is still in flight.
+    const request = {};
+    pay.request = request;
+    pay.pending = action;
+    try {
+      const result = await payApi({ action, data: { session_id: pay.session.id } });
+      if (currentPayment(pay) && pay.request === request) renderPayResult(result);
+    } catch (error) {
+      if (currentPayment(pay) && pay.request === request) toast(error.message, 'error');
+    } finally {
+      if (pay.request === request) pay.pending = null;
+    }
   }
-  const cancelPay = async () => {
-    if (!state.pay.session?.id || !window.confirm('دڵنیایت لە هەڵوەشاندنەوەی ئەم پارەدانە؟')) return;
-    try { renderPayResult(await payApi({ action: 'cancel', data: { session_id: state.pay.session.id } })); } catch (error) { toast(error.message, 'error'); }
-  };
+  const refreshPay = () => updatePay('status');
+  const cancelPay = () => updatePay('cancel');
 
   /* ------------------------------------------------------------------ */
   /* Events                                                              */
@@ -2176,7 +2212,9 @@
     byId('chatInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); byId('chatForm').requestSubmit(); }
     });
-    byId('payDialog').addEventListener('close', () => { stopPayPolling(); });
+    byId('payDialog').addEventListener('close', () => {
+      if (!byId('payDialog').open) stopPayPolling();
+    });
     byId('payDialog').addEventListener('submit', (e) => { if (e.target.id === 'payForm') onPaySubmit(e); });
 
     document.addEventListener('click', (event) => {
