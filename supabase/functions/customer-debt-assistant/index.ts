@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const json = (body: Record<string, unknown>, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
@@ -12,7 +13,7 @@ Deno.serve(async (req) => {
     if (!anon || !service) throw new Error('Supabase keys are not configured')
     const authHeader = req.headers.get('Authorization') || ''
     const auth = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { headers: { Authorization: authHeader } } })
-    const { data: userData, error: userError } = await auth.auth.getUser()
+    const { data: userData, error: userError } = await assuredUser(req, auth.auth.getUser())
     if (userError || !userData.user) return json({ error: 'Unauthorized' }, 401)
     const db = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
     const body = await req.json().catch(() => ({})) as { text?: string }
@@ -24,6 +25,7 @@ Deno.serve(async (req) => {
     const { data: invoices, error: invoiceError } = await db.from('shipment_invoices').select('id,invoice_number,shipment_id,total,paid_total,currency,status,issued_at').eq('customer_user_id', userData.user.id).order('issued_at', { ascending: false }).limit(100)
     if (invoiceError) throw invoiceError
 
+    const normalized = text.toLowerCase()
     const asksDebt = /(قەرز|قەرزار|دەبێ|debt|balance|owe|outstanding)/i.test(text)
     if (!asksDebt) return json({ answer: 'دەتوانم قەرز و باڵانسی حسابەکەت بۆت پیشان بدەم. بنووسە: «چەند قەرزارم؟»', gc_code: gcCode, intent: 'help' })
 

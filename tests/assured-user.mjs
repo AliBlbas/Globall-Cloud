@@ -37,6 +37,8 @@ const staffEndpoints = [
   'account-self-profile',
   'cargo-loads',
   'control-tower',
+  'customer-debt-assistant',
+  'customer-receipt-evidence',
   'customer-requests',
   'document-access',
   'driver-gps',
@@ -87,4 +89,4 @@ assert.equal(reads,1)
 user = {id}
 assert.equal((await handler(request(low))).status,200)
 assert.equal(reads,2)
-console.log('✓ Current factor, user binding, anonymous denial, server challenge before profile read and '+staffEndpoints.length+' protected staff routes')
+console.log('✓ Current factor, user binding, anonymous denial, server challenge before profile read and '+staffEndpoints.length+' protected staff and customer routes')

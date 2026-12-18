@@ -1,4 +1,5 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
@@ -63,7 +64,7 @@ Deno.serve(async (req) => {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       global: { headers: { Authorization: authorization } },
     })
-    const { data: userData, error: userError } = await authClient.auth.getUser()
+    const { data: userData, error: userError } = await assuredUser(req, authClient.auth.getUser())
     const user = userData.user
     if (userError || !user) return json(req, { error: 'Unauthorized' }, 401)
 
