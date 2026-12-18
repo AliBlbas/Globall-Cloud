@@ -449,6 +449,10 @@ async function runCliChecks() {
     restoreTarget.buckets.set('avatars', { id: 'avatars', public: true })
     restoreTarget.put('avatars', 'u1/me.png', 'NEWER-FILE-KEEP-ME', 'image/png')
     r = await cli([...toTarget, '--apply'], { RESTORE_SUPABASE_KEY: 'sb_secret_TARGET' })
+    check('a public destination blocks the whole restore before any write', r.code !== 0 && r.stderr.includes('public bucket') &&
+      restoreTarget.buckets.size === 1 && restoreTarget.buckets.get('avatars').public && restoreTarget.store.size === 1)
+    restoreTarget.buckets.get('avatars').public = false
+    r = await cli([...toTarget, '--apply'], { RESTORE_SUPABASE_KEY: 'sb_secret_TARGET' })
     const restored = (b, p) => restoreTarget.store.get(`${b}/${p}`)?.body.toString()
     check('restore-storage --apply puts back every missing file with its bytes and bucket', r.code === 0 && restoreTarget.store.size === 4 && restored('Globall Cloud', 'docs/2026/invoice-ahmad.pdf') === 'PDF SECRET-FILE-CONTENT v2' && restoreTarget.buckets.has('customer-request-photos'))
     check('restore-storage never overwrites a file that is already there', restored('avatars', 'u1/me.png') === 'NEWER-FILE-KEEP-ME')
@@ -461,8 +465,23 @@ async function runCliChecks() {
       '--confirm-target', PRODUCTION_REF, '--apply', '--after-db-restore'], { RESTORE_SUPABASE_KEY: 'k' })
     check('a database drill can never apply to production Storage', r.code !== 0 && /cannot target production/.test(r.stderr))
 
+    const fresh = await startFakeStorage({ key: 'sb_secret_PRIVATE' })
+    try {
+      const freshRestore = (...extra) => cli(['restore-storage', '--set', 'latest', '--to-url', fresh.url, '--apply', '--bucket','avatars', ...extra], { RESTORE_SUPABASE_KEY: 'sb_secret_PRIVATE' })
+      fresh.faults.leavePublic = true
+      r = await freshRestore()
+      check('a successful bucket create is verified before any upload',r.code !== 0 && r.stderr.includes('private restore destination') && !fresh.store.size)
+      r = await freshRestore('--after-db-restore')
+      check('a local privacy failure also prevents uploads',r.code !== 0 && r.stderr.includes('private restore destination') && !fresh.store.size)
+      fresh.faults.leavePublic = false
+      r = await freshRestore('--after-db-restore')
+      check('a restored local legacy bucket is made private before copying anything',r.code === 0 && fresh.buckets.get('avatars').public === false && fresh.store.size === 2)
+    } finally {
+      await fresh.close()
+    }
+
     // ---- restore-storage writes a file only once Storage has said it is missing
-    const t2 = await startFakeStorage({ key: 'sb_secret_T2', buckets: [{ id: 'avatars', public: true }] })
+    const t2 = await startFakeStorage({ key: 'sb_secret_T2', buckets: [] })
     try {
       const toT2 = (...extra) => cli(['restore-storage', '--set', 'latest', '--to-url', t2.url, '--apply', ...extra], { RESTORE_SUPABASE_KEY: 'sb_secret_T2' })
       const t2File = (id) => t2.store.get(id)?.body.toString()
@@ -474,6 +493,7 @@ async function runCliChecks() {
       check('when Storage cannot say whether a file is there, restore-storage leaves it untouched and fails', r.code !== 0
         && t2File(AVATAR) === 'NEWER-FILE-KEEP-ME' && r.stderr.includes('left untouched') && r.stdout.includes('1 file(s) could not be checked')
         && t2File(INVOICE) === 'PDF SECRET-FILE-CONTENT v2')
+      check('old public bucket settings never recreate public access on a fresh target', t2.buckets.get('avatars').public === false)
       t2.faults.failGets.clear()
 
       // A file row without its file, as right after restore-db. Hosted Supabase answers "not found".

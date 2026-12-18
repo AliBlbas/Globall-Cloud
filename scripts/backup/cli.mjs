@@ -684,8 +684,30 @@ async function restoreStorage(args) {
     const manifest = await readStorageManifest(s3, crypt, stamp)
     const wanted = manifest.objects.filter((o) => (!args.bucket || o.bucket === args.bucket) && (!args.prefix || o.path.startsWith(args.prefix)))
     const apply = Boolean(args.apply)
-    if (apply) {
-      for (const b of manifest.buckets.filter((b) => wanted.some((o) => o.bucket === b.id))) await storage.createBucket(b)
+    if (apply && wanted.length) {
+      // Inspect every selected target before writing any files. Only a local
+      // throwaway copy may have visibility changed for a legacy DB snapshot.
+      const ids = new Set(wanted.map(o => o.bucket))
+      const catalog = new Map(manifest.buckets.map(b => [b.id, b]))
+      const buckets = async () => new Map((await storage.listBuckets()).map(b => [b.id, b]))
+      const target = await buckets()
+      for (const id of ids) {
+        if (!catalog.has(id)) throw new Error('Backup bucket settings are incomplete')
+        if (target.get(id)?.public && !(local && afterDbRestore)) {
+          throw new Error('Restore target contains a public bucket. Make the selected destination private before retrying.')
+        }
+      }
+      for (const id of ids) {
+        if (!target.has(id)) await storage.createBucket(catalog.get(id))
+        else if (target.get(id).public) await storage.makeDrillBucketPrivate(target.get(id))
+      }
+      // Check what Storage actually created. A target may have changed since
+      // the first read, or a concurrent creator may have won the race.
+      const verified = await buckets()
+      for (const id of ids) {
+        if (verified.get(id)?.public !== false) throw new Error('Could not verify a private restore destination')
+      }
+      log(`Restore target: ${ids.size} bucket(s) verified private`)
     }
     // --after-db-restore: the target's file rows came from restore-db, so a
     // row whose file Storage cannot serve is a file to put back. Without it,

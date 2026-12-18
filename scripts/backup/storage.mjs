@@ -49,7 +49,8 @@ export function createStorageClient({ url, key, fetchImpl = globalThis.fetch, at
     async listBuckets() {
       const res = await call('GET', '/bucket')
       const rows = await res.json()
-      return rows.map((b) => ({ id: b.id, name: b.name, public: Boolean(b.public), file_size_limit: b.file_size_limit ?? null, allowed_mime_types: b.allowed_mime_types ?? null }))
+      if (!Array.isArray(rows) || rows.some(b => typeof b?.public !== 'boolean')) throw new Error('Storage did not confirm bucket visibility')
+      return rows.map((b) => ({ id: b.id, name: b.name, public: b.public, file_size_limit: b.file_size_limit ?? null, allowed_mime_types: b.allowed_mime_types ?? null }))
     },
 
     // Every file in a bucket, walking folders. Folders come back with id null.
@@ -116,14 +117,25 @@ export function createStorageClient({ url, key, fetchImpl = globalThis.fetch, at
       await call('POST', `/object/${encodeObjectPath(bucket, path)}`, { body, headers })
     },
 
-    async createBucket({ id, public: isPublic, file_size_limit, allowed_mime_types }) {
+    // A restored bucket starts private, including backups made while a
+    // legacy client still used public photo links.
+    async createBucket({ id, file_size_limit, allowed_mime_types }) {
       const res = await call('POST', '/bucket', {
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id, name: id, public: isPublic, file_size_limit, allowed_mime_types }),
+        body: JSON.stringify({ id, name: id, public: false, file_size_limit, allowed_mime_types }),
         ok: [200, 400, 409],
       })
       const text = await res.text()
-      if (res.status !== 200 && !/already exists|Duplicate/i.test(text)) throw new Error(`could not create bucket ${id}: ${res.status}`)
+      if (res.status !== 200 && !/already exists|Duplicate/i.test(text)) throw new Error(`could not create restore bucket (HTTP ${res.status})`)
+    },
+
+    async makeDrillBucketPrivate({ id, file_size_limit, allowed_mime_types }) {
+      if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url)) throw new Error('Bucket changes require a local drill')
+      const res = await call('PUT', `/bucket/${encodeURIComponent(id)}`, {
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id, name: id, public: false, file_size_limit, allowed_mime_types }),
+      })
+      await res.text()
     },
   }
 }

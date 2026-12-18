@@ -30,10 +30,17 @@ export function startFakeStorage({ key, buckets = [], files = [] } = {}) {
     const path = url.pathname.replace(/^\/storage\/v1/, '')
 
     if (path === '/bucket' && req.method === 'GET') return json(200, [...bucketMap.values()].map((b) => ({ ...b, name: b.id })))
+    if (path.startsWith('/bucket/') && req.method === 'PUT') {
+      const id = decodeURIComponent(path.slice(8))
+      const b = JSON.parse(body.toString())
+      if (b.id !== id || !bucketMap.has(id) || b.public !== false) return json(400, {})
+      if (!faults.leavePublic) bucketMap.set(id, { ...bucketMap.get(id), ...b })
+      return json(200, { name:id })
+    }
     if (path === '/bucket' && req.method === 'POST') {
       const b = JSON.parse(body.toString())
       if (bucketMap.has(b.id)) return json(400, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' })
-      bucketMap.set(b.id, { id: b.id, public: Boolean(b.public) })
+      bucketMap.set(b.id, { id: b.id, public: Boolean(b.public || faults.leavePublic) })
       return json(200, { name: b.id })
     }
     let m = /^\/object\/list\/([^/]+)$/.exec(path)
