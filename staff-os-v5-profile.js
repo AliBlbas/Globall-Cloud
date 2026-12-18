@@ -1,7 +1,6 @@
 (() => {
   'use strict';
   if(window.__gcV5ProfileUpload)return; window.__gcV5ProfileUpload=true;
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const toast=msg=>{let x=document.getElementById('gcToast');if(!x){x=document.createElement('div');x.id='gcToast';x.className='toast';document.body.appendChild(x)}x.textContent=msg;clearTimeout(x._t);x._t=setTimeout(()=>x.remove(),3200)};
   async function enhance(){
     const form = document.querySelector('#view #profileForm');
@@ -13,8 +12,60 @@
     form.after(wrap);
     wrap.querySelector('button').onclick = () => wrap.querySelector('#gcAvatarFile').click();
     const img=wrap.querySelector('#gcAvatarPreview');
-    try{const {data:p}=await window.gcSupabase.from('staff_profiles').select('avatar_key').eq('staff_id',session.user.id).maybeSingle();if(p?.avatar_key){const u=window.gcSupabase.storage.from('avatars').getPublicUrl(p.avatar_key).data.publicUrl;img.innerHTML=`<img src="${esc(u)}" alt="profile" style="width:100%;height:100%;object-fit:cover">`}}catch{}
-    wrap.querySelector('#gcAvatarFile').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>5*1024*1024){toast('وێنەکە دەبێت کەمتر لە 5MB بێت');return}if(!/^image\/(png|jpeg|webp)$/.test(file.type)){toast('تەنها PNG/JPG/WebP ڕێگەپێدراوە');return}const path=`${session.user.id}/profile-${Date.now()}.${file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg'}`;try{const up=await window.gcSupabase.storage.from('avatars').upload(path,file,{upsert:true,contentType:file.type,cacheControl:'3600'});if(up.error)throw up.error;const old=await window.gcSupabase.from('staff_profiles').select('avatar_key').eq('staff_id',session.user.id).maybeSingle();const db=await window.gcSupabase.from('staff_profiles').update({avatar_key:path,updated_at:new Date().toISOString()}).eq('staff_id',session.user.id);if(db.error)throw db.error;if(old.data?.avatar_key&&old.data.avatar_key!==path)await window.gcSupabase.storage.from('avatars').remove([old.data.avatar_key]).catch(()=>{});const u=window.gcSupabase.storage.from('avatars').getPublicUrl(path).data.publicUrl;img.innerHTML=`<img src="${esc(u)}" alt="profile" style="width:100%;height:100%;object-fit:cover">`;toast('وێنەی profile پاشەکەوت کرا')}catch(err){toast(err.message||'Upload سەرکەوتوو نەبوو')}};
+    const client=window.gcSupabase;
+    const owner=session.user.id;
+    const current=()=>wrap.isConnected && window.gcStaffIdentity?.id===owner;
+    const input=wrap.querySelector('#gcAvatarFile');
+    const button=wrap.querySelector('button');
+    const photos=()=>import('/app/profile-photo.js?v=20261218-private-1');
+    let version=0;
+
+    input.onchange=async ()=>{
+      const file=input.files?.[0];
+      input.value='';
+      if(!file || button.disabled || !current()) return;
+      button.disabled=true;
+      try {
+        const {decodePhoto,maxPhotoBytes}=await photos();
+        if(!current())return;
+        if(file.size>maxPhotoBytes){toast('وێنەکە دەبێت کەمتر لە 5MB بێت');return}
+        const photo=await decodePhoto(file);
+        if(!current())return;
+        if(!photo){toast('تەنها PNG/JPG/WebP ڕێگەپێدراوە');return}
+        const ext={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[file.type];
+        const path=`${owner}/profile-${crypto.randomUUID()}.${ext}`;
+        // Send only the image bytes. A multipart File also carries the
+        // person's original file name, which the storage service does not need.
+        const bytes=await file.arrayBuffer();
+        if(!current())return;
+        const up=await client.storage.from('avatars').upload(path,bytes,{
+          upsert:false,contentType:file.type,cacheControl:'0',
+        });
+        if(up.error)throw up.error;
+        if(!current())return;
+        const saved=await client.from('staff_profiles')
+          .update({avatar_key:path,updated_at:new Date().toISOString()})
+          .eq('staff_id',owner).select('avatar_key').maybeSingle();
+        if(saved.error || saved.data?.avatar_key!==path)throw new Error('Avatar was not saved');
+        if(!current())return;
+        ++version;
+        img.replaceChildren(photo);
+        toast('وێنەی profile پاشەکەوت کرا');
+      } catch {
+        if(current())toast('Upload سەرکەوتوو نەبوو');
+      } finally {
+        button.disabled=false;
+      }
+    };
+    const request=version;
+    try {
+      const {data:profile}=await client.from('staff_profiles').select('avatar_key').eq('staff_id',owner).maybeSingle();
+      if (!profile?.avatar_key || !current() || version!==request) return;
+      const {loadPhoto}=await photos();
+      if(!current() || version!==request)return;
+      const photo=await loadPhoto(client,profile.avatar_key,owner);
+      if(photo && current() && version===request)img.replaceChildren(photo);
+    } catch { /* Keep the initials when Storage is unavailable. */ }
   }
   window.gcStaffAvatarMount = () => enhance().catch(() => {});
   void window.gcStaffAvatarMount();

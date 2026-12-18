@@ -113,6 +113,47 @@ fixtures.__writes = []
 r = await jsonPost(h, 'warehouse', { action:'profile_update', job_title:'Lead', timezone:'Asia/Dubai' })
 { const w = fixtures.__writes.find(x=>x.table==='staff_profiles'&&x.op==='upsert')?.v
   ok('profile_update (flat body) keeps submitted fields', r.status===200 && w?.job_title==='Lead' && w?.timezone==='Asia/Dubai', JSON.stringify(fixtures.__writes)) }
+{
+  const me='10000000-1111-4222-8333-111111111111'
+  const other='20000000-1111-4222-8333-111111111111'
+  const owned=me+'/profile-1.jpg'
+  fixtures.staff.push({...staff('warehouse'),id:me})
+  const avatar=async key=>{
+    fixtures.__signed=[]
+    fixtures.staff_profiles=[{staff_id:me,avatar_key:key}]
+    return call(h,me,'staff-command-v5?kind=profile')
+  }
+  for(const key of [owned,'staff/'+me+'/old.webp']){
+    const result=await avatar(key)
+    ok('profile signs only own key including legacy directory',result.status===200 && result.body?.profile?.avatar_url==='https://signed.test/avatars/'+key && fixtures.__signed.join()===key)
+  }
+  for(const key of [other+'/profile.jpg','staff/'+other+'/old.webp',me+'/../'+other+'/profile.png',me+'/%2e%2e/test.png',me+'/book.xlsx','archive.zip','profile.jpg']){
+    const result=await avatar(key)
+    ok('foreign or invalid key cannot mint an avatar link',result.status===200 && result.body?.profile?.avatar_url===null && !fixtures.__signed.length)
+  }
+  fixtures.__signError='do not reveal the error'
+  const fallback=await avatar(owned)
+  ok('a storage failure keeps the profile usable without a public fallback',fallback.status===200 && fallback.body.profile.avatar_url===null)
+  delete fixtures.__signError
+  const savePhoto=async (bytes,type)=>{
+    const form=new FormData()
+    form.set('avatar',new Blob([bytes],{type}),'Original-file-name.png')
+    return call(h,me,'staff-command-v5?action=profile_update',{method:'POST',body:form})
+  }
+  fixtures.__uploads=[];fixtures.__writes=[]
+  for (const [bytes,kind] of [['wrong','image/png'],['<svg/>','image/svg+xml'],['','image/webp'],[new Uint8Array(5*1024*1024+1),'image/jpeg']]){
+    const result=await savePhoto(bytes,kind)
+    ok('unsupported profile content never reaches the bucket',result.status===400 && !fixtures.__uploads.length && !fixtures.__writes.length)
+  }
+  const result=await savePhoto(fs.readFileSync(path.join(ROOT,'logo-icon-192.png')),'image/png')
+  const stored=fixtures.__uploads[0]
+  ok('private upload uses an opaque name below the owner directory',result.status===200 && stored?.bucket==='avatars' &&
+    stored.path.startsWith(me+'/profile-') && stored.path.endsWith('.png') && !stored.path.includes('Original') &&
+    fixtures.__writes.some(w=>w.table==='staff_profiles' && w.v.avatar_key===stored.path))
+  const savedPhoto=fixtures.__writes.find(w=>w.table==='staff_profiles')?.v
+  ok('a photo update preserves the saved language and time zone',savedPhoto && !('locale' in savedPhoto) && !('timezone' in savedPhoto))
+  fixtures.staff.pop();fixtures.staff_profiles=[{id:1}];fixtures.__uploads=[];fixtures.__writes=[];fixtures.__signed=[]
+}
 fixtures.customer_chat_messages = [{ id:'m2', thread_id:'t1', created_at:'2' }, { id:'m1', thread_id:'t1', created_at:'1' }]
 r = await call(h,'operations','staff-command-v5?kind=inbox')
 ok('inbox lists oldest->newest with the newest as last_message', r.body.threads[0].messages.map(m=>m.id).join()==='m1,m2' && r.body.threads[0].last_message.id==='m2', JSON.stringify(r.body.threads?.[0]))

@@ -32,7 +32,7 @@
     '/staff-os-v5-shipment-control-bridge.js?v=20260912-2',
     '/staff-os-data-health-panel.js?v=20261218-ops-1',
     '/staff-os-v5-integrations.js?v=20261218-locale-1',
-    '/staff-os-v5-profile.js?v=20261217-finance-view-1',
+    '/staff-os-v5-profile.js?v=20261218-private-1',
     '/staff-os-production-analytics-bridge.js?v=20260912-2',
     '/staff-os-v5-stability.js?v=20260912-2',
     '/staff-workflow-chain.js?v=20261216-chain-1',

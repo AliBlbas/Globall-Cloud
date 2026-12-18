@@ -84,11 +84,36 @@ async function actor(req: Request) {
   return { admin, user:userData.user, staff }
 }
 
+// Both generations of staff pictures live under an owner directory.
+// Never use a profile field as an unchecked service-role signing path.
+function ownPhotoKey(key:string, owner:string) {
+  if (!UUID.test(owner)) return false
+  const prefix = key.startsWith('staff/') ? 'staff/'+owner+'/' : owner+'/'
+  return key.startsWith(prefix) && /^[a-z0-9_-][a-z0-9._-]{0,240}\.(?:png|webp|jpe?g)$/i.test(key.slice(prefix.length))
+}
+
+async function photoExtension(file:File) {
+  if (!file.size || file.size>5*1024*1024) throw new Error('Profile image must be 5MB or smaller')
+  const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer())
+  const starts=(...values:number[])=>values.every((value,i)=>bytes[i]===value)
+  if(file.type==='image/jpeg' && starts(255,216,255))return 'jpg'
+  if(file.type==='image/png' && starts(137,80,78,71,13,10,26,10))return 'png'
+  if(file.type==='image/webp' && starts(82,73,70,70) && String.fromCharCode(...bytes.slice(8,12))==='WEBP')return 'webp'
+  throw new Error('Invalid profile image')
+}
+
 async function profile(admin:any, staff:any, user:any) {
   const { data, error } = await admin.from('staff_profiles').select('*').eq('staff_id', staff.id).maybeSingle()
   if (error) throw error
   const avatarKey = text(data?.avatar_key)
-  const avatarUrl = avatarKey ? `${Deno.env.get('SUPABASE_URL')}/storage/v1/object/public/${BUCKET}/${avatarKey}` : null
+  let avatarUrl:string|null=null
+  if(ownPhotoKey(avatarKey,staff.id)){
+    try {
+      const signed=await admin.storage.from(BUCKET).createSignedUrls([avatarKey],60)
+      const first=signed.data?.[0]
+      if(!signed.error && !first?.error && first?.path===avatarKey) avatarUrl=first.signedUrl||null
+    } catch { /* Keep the staff profile usable without a photo. */ }
+  }
   return { ...staff, email: user?.email ?? staff.email ?? null, profile: data ?? null, avatar_url: avatarUrl, locale: data?.locale ?? 'ckb', timezone: data?.timezone ?? 'Asia/Baghdad' }
 }
 
@@ -249,9 +274,25 @@ async function profileUpdate(req:Request, admin:any, staff:any, parsed:any) {
   const updates:any={}
   for(const key of ['job_title','phone','locale','timezone'])if(data[key]!==undefined)updates[key]=text(data[key])||null
   if(data.notification_preferences){try{updates.notification_preferences=typeof data.notification_preferences==='string'?JSON.parse(data.notification_preferences):data.notification_preferences}catch{throw new Error('Invalid notification preferences')}}
-  if(avatar){if(!avatar.type.startsWith('image/'))throw new Error('Profile image must be an image');if(avatar.size>5*1024*1024)throw new Error('Profile image must be 5MB or smaller');const safe=(avatar.name||'avatar').replace(/[^A-Za-z0-9._-]+/g,'_');const path=`staff/${staff.id}/${crypto.randomUUID()}-${safe}`;const up=await admin.storage.from(BUCKET).upload(path,avatar,{contentType:avatar.type,upsert:false});if(up.error)throw up.error;updates.avatar_key=path}
+  if(avatar){
+    const ext=await photoExtension(avatar)
+    const path=`${staff.id}/profile-${crypto.randomUUID()}.${ext}`
+    const up=await admin.storage.from(BUCKET).upload(path,await avatar.arrayBuffer(),{
+      contentType:avatar.type,upsert:false,cacheControl:'0'
+    })
+    if(up.error)throw new Error('Profile image upload failed')
+    updates.avatar_key=path
+  }
   if(data.full_name!==undefined){const name=text(data.full_name);if(!name)throw new Error('Name is required');const {error}=await admin.from('staff').update({full_name:name,updated_at:new Date().toISOString()}).eq('id',staff.id);if(error)throw error}
-  const {data:row,error}=await admin.from('staff_profiles').upsert({staff_id:staff.id,locale:updates.locale||data.locale||'ckb',timezone:updates.timezone||data.timezone||'Asia/Baghdad',...updates,updated_at:new Date().toISOString()},{onConflict:'staff_id'}).select('*').single();if(error)throw error;return row
+  // A photo or job-title edit must not reset an existing language or zone.
+  // Let the table supply its defaults only when a new profile is inserted.
+  if(!updates.locale)delete updates.locale
+  if(!updates.timezone)delete updates.timezone
+  const {data:row,error}=await admin.from('staff_profiles')
+    .upsert({staff_id:staff.id,...updates,updated_at:new Date().toISOString()},{onConflict:'staff_id',defaultToNull:false})
+    .select('*').single()
+  if(error)throw error
+  return row
 }
 
 async function chatSend(admin:any, staff:any, data:any) {

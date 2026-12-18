@@ -696,8 +696,24 @@
     byId('sideCode').textContent = code;
     byId('sideCode').dataset.copy = profile.code || '';
     const avatar = byId('sideAvatar');
-    const avatarUrl = safeUrl(profile.avatar_url);
-    avatar.innerHTML = avatarUrl ? `<img src="${esc(avatarUrl)}" alt="">` : esc(initials(name));
+    const workspace = state.workspace;
+    const stored = profile.avatar_url;
+    if (!stored || !currentWorkspace(workspace)) {
+      if (workspace) workspace.photo = null;
+      avatar.textContent = initials(name);
+    } else if (workspace.photo?.stored !== stored) {
+      avatar.textContent = initials(name);
+      const request = workspace.photo = { stored };
+      const current = () => currentWorkspace(workspace) && workspace.photo === request;
+      // A missing, stale or foreign profile value keeps the account initials.
+      void import('/app/profile-photo.js?v=20261218-private-1').then(async photos => {
+        const key = photos.photoKey(stored, workspace.userId, SUPABASE_URL);
+        if (!current() || !key) return;
+        const img = await photos.loadPhoto(sb, key, workspace.userId);
+        if (img && current()) avatar.replaceChildren(img);
+        else if (current()) workspace.photo = null;
+      }).catch(() => { if (current()) workspace.photo = null; });
+    }
     const hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Baghdad' }).format(new Date()));
     byId('greetTime').textContent = hour < 12 ? 'بەیانیت باش' : hour < 18 ? 'ڕۆژت باش' : 'ئێوارەت باش';
     byId('greetName').textContent = name;
