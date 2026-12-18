@@ -384,7 +384,11 @@ export function assertRestoreTarget(dbUrl, { confirmHost } = {}) {
   try { url = new URL(dbUrl) } catch { throw new Error('restore target is not a valid postgres URL') }
   if (!/^postgres(ql)?:$/.test(url.protocol)) throw new Error('restore target must be a postgres:// URL')
   const host = url.hostname.toLowerCase()
-  if (String(dbUrl).includes(PRODUCTION_REF)) throw new Error('refusing to restore into the production project; restore into a new project or the local drill database instead')
+  if (!host || url.hash || [...url.searchParams].some(([k,v]) =>
+    k !== 'sslmode' || !['disable','allow','prefer','require','verify-ca','verify-full'].includes(v))) {
+    throw new Error('restore target cannot use connection overrides')
+  }
+  if (decodeURIComponent(String(dbUrl)).toLowerCase().includes(PRODUCTION_REF)) throw new Error('refusing to restore into the production project; restore into a new project or the local drill database instead')
   if (LOCAL_HOSTS.has(host)) return { host, local: true }
   if (!confirmHost || confirmHost.toLowerCase() !== host) throw new Error(`restore target ${host} is not local; repeat with --confirm-host ${host} to restore there`)
   return { host, local: false }

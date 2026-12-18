@@ -3,6 +3,17 @@
 -- restores each of them. Runs as postgres on a throwaway local Supabase.
 \set ON_ERROR_STOP on
 
+-- Reproduce the hosted pg_tle layout with a harmless local fixture. No
+-- external installer or production SQL is involved in this drill.
+create extension if not exists pg_tle;
+select pgtle.install_extension('supabase-dbdev','0.0.5','PostgreSQL package manager',
+$fixture$
+  create schema dbdev;
+  create function dbdev.gc_selftest() returns text language sql immutable
+    as $$ select 'local-test'::text $$;
+$fixture$);
+create extension "supabase-dbdev" with schema "public" version '0.0.5';
+
 create schema if not exists private;
 
 create table public.customer_directory (

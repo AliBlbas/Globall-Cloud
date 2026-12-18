@@ -29,6 +29,10 @@ echo "Dumping roles"
 sb db dump --remote="$SUPABASE_DB_URL" --role-only -f "$out/roles.sql"
 echo "Dumping schema"
 sb db dump --remote="$SUPABASE_DB_URL" -f "$out/schema.sql"
+# pg_tle packages are stored outside the schemas exported by the CLI.
+# Keep the exact source private and let the existing schema encryption cover it.
+psql "$SUPABASE_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$here/dbdev.sql" -o "$work/dbdev.json"
+node "$here/dbdev.mjs" "$out/schema.sql" "$work/dbdev.json"
 echo "Dumping data"
 # Two tables of Storage's vector feature, which this app does not use, are left out.
 sb db dump --remote="$SUPABASE_DB_URL" --data-only --use-copy -x storage.buckets_vectors -x storage.vector_indexes -f "$out/data.sql"

@@ -160,6 +160,25 @@ node scripts/backup/cli.mjs history            # کام ڕۆژ؟
 6. project ref ـی نوێ لە ڕێکخستنەکانی سایت و workflow ـەکان (`SUPABASE_PROJECT_REF`) دابنێ.
 7. لە کۆتاییدا `./restore` بسڕەوە، چونکە داتای ناشاردراوە.
 
+### پاشەکەوتی کۆن و هەڵەی `supabase-dbdev`
+
+لە دۆخی `extension "supabase-dbdev" is not available`دا، یەکەم جار ببینە هەنگاوی بارکردن و پشکنینی R2 سەرکەوتوون یان نا. شکست لە گەڕاندنەوەدا لەسەر کۆپیی کاتییە. تا پشکنینی تەواوی خشتە و فایلەکان سەرنەکەوێت، گەڕاندنەوە پشتڕاست نەکراوەتەوە.
+
+- بۆ پاشەکەوتێکی نوێ لە [Daily backup to Cloudflare R2](https://github.com/AliBlbas/Globall-Cloud/actions/workflows/backup.yml) لقی `Product` هەڵبژێرە و **Run workflow** دابگرە. هەردوو هەڵبژاردەی گەڕاندنەوە و پشکنینی هەموو فایلەکان چالاک بکە. دووبارەکردنەوەی هەوڵی کۆن بە **Re-run jobs** هەمان کۆدی پێشووتر بەکار دەهێنێت.
+- ئامرازەکە وەشانی دامەزراوی `supabase-dbdev` لە کاتەلۆگی `pg_tle` دەخوێنێتەوە و لەناو `schema.sql` ـی شفرەکراودا هەڵیدەگرێت. لە کاتی گەڕاندنەوەدا پێویستە `pg_tle` لە ژینگەی مەبەست بەردەست بێت. وەشان و پەنجەمۆری SHA-256 ـی پێکهاتەکە پێش بارکردنی داتا و دوای گەڕاندنەوە پشکنراون. هیچ کۆدێک لە ئینتەرنێت دانابەزێت.
+- بۆ پاشەکەوتێکی کۆن کە تەنها فەرمانی دامەزراندنی تێدایە، دوو کۆپیی پشتڕاستکراوەی هەمان پڕۆژە لە دەرەوەی Git دابەزێنە. `OLD_SET` ناسنامەی پاشەکەوتی کۆنە و `PACKAGE_SET` ناسنامەی پاشەکەوتێکی نوێیە کە هەمان وەشانی پێکهاتەی تێدایە. وەشانی پێشووتر بە دڵنیایی دیاری بکە. لەم نموونەیەدا `0.0.5` ـە. ئەگەر وەشانەکان جیاواز بوون، کارەکە ڕادەوەستێت.
+
+```bash
+umask 077
+node scripts/backup/cli.mjs fetch-db --set "$OLD_SET" --out ./old-set
+node scripts/backup/cli.mjs fetch-db --set "$PACKAGE_SET" --out ./package-set
+node scripts/backup/cli.mjs restore-db --dir ./old-set --db-url "$LOCAL_DRILL_DB" \
+  --dbdev-from ./package-set --dbdev-version 0.0.5
+node scripts/backup/cli.mjs check-restore --dir ./old-set --db-url "$LOCAL_DRILL_DB"
+```
+
+ئەم فەرمانانە بۆ بنکەدراوەیەکی بەتاڵی ناوخۆیین. لە کۆپیی نوێ تەنها پێکهاتەکە دەهێنرێت. داتا و ڕێکخستنی خشتەکان هی پاشەکەوتی کۆنن. `schema.planned.sql` لە هەمان بوخچەی تایبەت دروست دەبێت و فایلە ڕەسەنەکان وەک خۆیان دەمێننەوە. بۆ گەڕاندنەوەی فایلەکان لە هەنگاوی A.4 ناسنامەی پاشەکەوتی فایلەکانی هەمان کات بەکاربهێنە. هیچ فایلی دابەزێنراو یان کرایەوە مەخەرە GitHub.
+
 ### B. چەند ڕیزێک بە هەڵە سڕاونەتەوە
 بە هەنگاوی A ـی 1 تا 3، backup ـی پێش هەڵەکە بخەرە project ـێکی کاتی (یان Supabase ـی ناوخۆیی: `scripts/backup/local-supabase.sh start ./drill`)، ڕیزە پێویستەکان بدۆزەرەوە و تەنها ئەوانە بە SQL بگوازەرەوە بۆ production. پێش گواستنەوە لە production backup ـێکی تازە بکە (Run workflow).
 

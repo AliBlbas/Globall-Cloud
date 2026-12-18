@@ -7,6 +7,10 @@ declare
   n bigint;
   t text;
 begin
+  if not exists (select 1 from pg_extension where extname='supabase-dbdev' and extversion='0.0.5')
+      or dbdev.gc_selftest() is distinct from 'local-test' then
+    raise exception 'the installed pg_tle package did not survive the round trip';
+  end if;
   select count(*) into n from public.shipments;
   if n <> 250 then raise exception 'shipments: expected 250 rows, got %', n; end if;
 

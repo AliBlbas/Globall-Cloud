@@ -16,6 +16,7 @@ import {
   CRON_JOB_LINE, QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg, datePath, isStamp, keys, mapLimit, parseQualifiedName, planDataRestore,
   projectRefFromUrl, rowCounts, sanitizePsqlOutput, scanCopyBlocks, sha256Hex, shrinkingTables, stampOf,
 } from '../scripts/backup/lib.mjs'
+import { bundleDbdev, dbdevMeta, supplyLegacyDbdev } from '../scripts/backup/dbdev.mjs'
 import { startFakeS3 } from './support/fake-s3.mjs'
 import { startFakeStorage } from './support/fake-storage.mjs'
 
@@ -217,6 +218,41 @@ check('restore refuses something that is not a postgres URL', throwsLike(() => a
 check('project refs are read only from real Supabase URLs', projectRefFromUrl('https://abcdefghijklmnopqrst.supabase.co') === 'abcdefghijklmnopqrst' && projectRefFromUrl('https://evil.example/abcdefghijklmnopqrst.supabase.co') === null)
 check('sharp shrinks are reported as percentages only', same(shrinkingTables({ 'public.a': 100, 'public.b': 100, 'public.c': 5, 'public.d': 50 }, { 'public.a': 70, 'public.b': 90, 'public.c': 0 }), [{ table: 'public.d', dropPercent: 100 }, { table: 'public.a', dropPercent: 30 }]))
 check('a restore drill switches off pg_cron jobs through pg_cron and drops queued HTTP calls', /cron\.alter_job\(jobid, active := false\)/.test(QUIET_OUTBOUND_SQL) && !/UPDATE cron\.job/i.test(QUIET_OUTBOUND_SQL) && /DELETE FROM net\.http_request_queue/.test(QUIET_OUTBOUND_SQL))
+
+check('local targets cannot change the destination through libpq options',
+  ['host','hostaddr','user','service','options','dbname'].every(key => throwsLike(() => assertRestoreTarget('postgresql://u:p@localhost/test?'+key+'=other'), /overrides/)))
+check('a production ref cannot be hidden with URL encoding', throwsLike(() => assertRestoreTarget('postgresql://postgres.%61hslifnthiwfkmaswjno:pw@localhost/postgres'), /production/))
+
+// A TLE package is missing from a normal Supabase schema-only dump. The
+// restored script must supply the right package privately and transactionally.
+const dbdevDecl = 'CREATE EXTENSION IF NOT EXISTS "supabase-dbdev" WITH SCHEMA "public";'
+const dbdevSchema = ['CREATE EXTENSION IF NOT EXISTS "pg_tle";',dbdevDecl,'CREATE TABLE "public"."demo" (id integer);'].join('\n')
+const packageSource = `SELECT $_pgtle_i_$create schema dbdev;
+create function dbdev.local_marker() returns text language sql as $$select 'PRIVATE-PACKAGE-BODY'::text$$;
+$_pgtle_i_$`
+const dbdevRecord = {schema:'public',version:'0.0.5',source:Buffer.from(packageSource).toString('hex')}
+const packaged = bundleDbdev(dbdevSchema,JSON.stringify(dbdevRecord))
+check('without a database package the schema is untouched', bundleDbdev('CREATE TABLE test(id int);','') === 'CREATE TABLE test(id int);')
+check('the installer loads before the exact extension version and application DDL',
+  packaged.indexOf('pgtle.install_extension(')>0 && packaged.indexOf('pgtle.install_extension(')<packaged.indexOf('CREATE EXTENSION IF NOT EXISTS "supabase-dbdev"') &&
+  packaged.indexOf("VERSION '0.0.5'")<packaged.indexOf('CREATE TABLE') && !packaged.includes('PRIVATE-PACKAGE-BODY') && !/https?:|http_get|dbdev\.install\(/i.test(packaged))
+check('the installed package carries a version and SHA-256 of the original wrapper',
+  same(dbdevMeta(packaged),{version:'0.0.5',sha256:sha256Hex(packageSource)}) && dbdevMeta(dbdevSchema) === null)
+check('missing, damaged and duplicate declarations are not silently skipped',
+  [packaged,dbdevSchema+'\n'+dbdevDecl,dbdevDecl.replace('public','other'),''].every(schema=>
+    throwsLike(()=>bundleDbdev(schema,JSON.stringify(dbdevRecord)),/matching/)) && throwsLike(()=>bundleDbdev(dbdevSchema,''),/matching/))
+check('invalid package wrappers, schemas and versions never become SQL',
+  [{schema:'other'},{source:null},{source:'abc'},{source:'5351'},{source:'0000'},{version:"0.0.5'; select 1"}].every(
+    patch=>throwsLike(()=>bundleDbdev(dbdevSchema,JSON.stringify({...dbdevRecord,...patch})),/metadata|format/)))
+check('a legacy set gets just the same verified version from the second dump',
+  supplyLegacyDbdev(dbdevSchema,packaged+'\nCREATE TABLE donor_only(id int);','0.0.5')===packaged)
+check('the legacy path refuses mismatched or damaged packages',
+  throwsLike(()=>supplyLegacyDbdev(dbdevSchema,packaged,'0.0.4'),/version/) &&
+  throwsLike(()=>supplyLegacyDbdev(dbdevSchema,packaged.replace(sha256Hex(packageSource),'0'.repeat(64)),'0.0.5'),/checksum/))
+check('the dump reads only extension catalogs and the self-test checks the restored function',
+  /pg_catalog\.pg_proc/.test(read('scripts/backup/dbdev.sql')) && !/\bfrom\s+(auth|public|storage|pgtle)\./i.test(read('scripts/backup/dbdev.sql')) &&
+  read('scripts/backup/dump-db.sh').includes('"$here/dbdev.mjs"') &&
+  read('tests/support/backup-selftest-check.sql').includes('dbdev.gc_selftest()'))
 
 const extrasSql = read('scripts/backup/managed-extras.sql')
 const outboundSql = read('scripts/backup/outbound.sql')
@@ -640,7 +676,7 @@ check('the restore drill restores only into the local database on the runner', w
 check('failures open a GitHub issue and every run is recorded', /alert --result/.test(wf) && /record --stamp/.test(wf) && /issues: write/.test(wf))
 check('the self-test runs on backup changes without any secrets', /pull_request:/.test(selftest) && selftest.includes('scripts/backup/**') && !/secrets\./.test(selftest))
 const ls = readdirSync(join(ROOT, 'scripts/backup')).sort()
-check('the backup scripts are all in place', same(ls, ['cli.mjs', 'dump-db.sh', 'lib.mjs', 'local-supabase.sh', 'managed-extras.sql', 'outbound.sql', 's3.mjs', 'setup.mjs', 'storage.mjs']))
+check('the backup scripts are all in place', same(ls, ['cli.mjs', 'dbdev.mjs', 'dbdev.sql', 'dump-db.sh', 'lib.mjs', 'local-supabase.sh', 'managed-extras.sql', 'outbound.sql', 's3.mjs', 'setup.mjs', 'storage.mjs']))
 check('the dump uses the official Supabase CLI and checks its output', /db dump --remote="\$SUPABASE_DB_URL" --role-only/.test(read('scripts/backup/dump-db.sh')) && /--data-only --use-copy/.test(read('scripts/backup/dump-db.sh')) && /set -euo pipefail/.test(read('scripts/backup/dump-db.sh')) && /umask 077/.test(read('scripts/backup/dump-db.sh')))
 check('the runbook explains setup, restore and failures', existsSync(join(ROOT, 'docs/BACKUP-RUNBOOK.md')) && ['## Setup', '## Restore', 'When a backup fails'].every((h) => read('docs/BACKUP-RUNBOOK.md').includes(h)))
 

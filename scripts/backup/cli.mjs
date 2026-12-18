@@ -20,6 +20,7 @@ import { existsSync } from 'node:fs'
 import { appendFile, chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createS3Client } from './s3.mjs'
+import { dbdevMeta, supplyLegacyDbdev } from './dbdev.mjs'
 import { createStorageClient } from './storage.mjs'
 import {
   BACKUP_KEYS, PRODUCTION_REF, validateProductionSetting,
@@ -283,6 +284,7 @@ async function dbUpload(args) {
     if (!/CREATE TABLE/.test(schemaText)) throw new Error('schema.sql has no CREATE TABLE; the dump is empty or broken')
     const extrasText = plain['extras.sql'].toString('utf8')
     const managed = {
+      dbdev: dbdevMeta(schemaText),
       policies: (extrasText.match(/^CREATE POLICY /gm) || []).length,
       triggers: (extrasText.match(/^CREATE (?:CONSTRAINT )?TRIGGER /gm) || []).length,
       cron_jobs: (extrasText.match(CRON_JOB_LINE) || []).length,
@@ -533,6 +535,28 @@ async function restoreDb(args) {
   const dbUrl = args['db-url'] || env.RESTORE_DB_URL
   if (!dir || !dbUrl) throw new Error('--dir and --db-url are required')
   const target = assertRestoreTarget(dbUrl, { confirmHost: args['confirm-host'] })
+  let schemaPath = join(dir, 'schema.sql')
+  const schema = await readFile(schemaPath, 'utf8')
+  let dbdev = dbdevMeta(schema)
+  if (args['dbdev-from'] || args['dbdev-version']) {
+    const donorDir = args['dbdev-from'], version = args['dbdev-version']
+    if (typeof donorDir !== 'string' || typeof version !== 'string' || dbdev) {
+      throw new Error('For an older set, provide both --dbdev-from DIR and --dbdev-version X.Y.Z')
+    }
+    const donor = await readFile(join(donorDir, 'schema.sql'), 'utf8')
+    const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'))
+    const other = JSON.parse(await readFile(join(donorDir, 'manifest.json'), 'utf8'))
+    const digest = m => m.files?.find(f => f.name === 'schema.sql')?.plain_sha256
+    if (!manifest.project_ref || manifest.project_ref !== other.project_ref ||
+        sha256Hex(schema) !== digest(manifest) || sha256Hex(donor) !== digest(other) ||
+        other.managed?.dbdev?.sha256 !== dbdevMeta(donor)?.sha256) {
+      throw new Error('Restore requires two verified schema files from the same project')
+    }
+    const prepared = supplyLegacyDbdev(schema, donor, version)
+    dbdev = dbdevMeta(prepared)
+    schemaPath = join(dir,'schema.planned.sql')
+    await writeFile(schemaPath, prepared, {mode:0o600})
+  }
   const data = await readFile(join(dir, 'data.sql'), 'utf8')
   const plan = planDataRestore(data, await targetManagedColumns(dbUrl))
   if (!plan.ok) {
@@ -543,12 +567,15 @@ async function restoreDb(args) {
   }
   const planned = join(dir, 'data.planned.sql')
   await writeFile(planned, plan.sql, { mode: 0o600 })
-  const argv = ['-q', '--single-transaction', '-v', 'ON_ERROR_STOP=1', '-f', join(dir, 'roles.sql'), '-f', join(dir, 'schema.sql'), '-c', 'SET session_replication_role = replica', '-f', planned]
+  const argv = ['-q', '--single-transaction', '-v', 'ON_ERROR_STOP=1', '-f', join(dir, 'roles.sql'), '-f', schemaPath, '-c', 'SET session_replication_role = replica', '-f', planned]
   if (!args['keep-outbound']) argv.push('-c', QUIET_OUTBOUND_SQL)
   const started = Date.now()
   const res = await psql(dbUrl, argv)
   if (res.code !== 0) {
     console.error('Restore failed and was rolled back:')
+    if (!dbdev && res.stderr.includes('extension "supabase-dbdev" is not available')) {
+      console.error('This older set needs a matching verified package. See --dbdev-from in the backup runbook.')
+    }
     console.error(sanitizePsqlOutput(res.stderr))
     process.exitCode = 1
     return
@@ -562,7 +589,7 @@ async function restoreDb(args) {
   const extrasStopped = extras.code !== 0
   if (extrasStopped) console.error(`extras.sql could not run to the end (psql exit ${extras.code}); auth/storage policies, triggers and pg_cron jobs may be missing:\n${sanitizePsqlOutput(extras.stderr)}`)
   else if (extrasErrors) console.error(`extras.sql: ${extrasErrors} statement(s) failed:\n${sanitizePsqlOutput(extras.stderr)}`)
-  const report = { target: target.local ? 'local' : target.host, seconds: Math.round((Date.now() - started) / 1000), skipped: plan.skipped, dropped_columns: plan.droppedColumns.map((d) => ({ table: d.table, columns: d.columns })), extras_errors: extrasErrors, extras_failed: extrasStopped || extrasErrors > 0, outbound_quieted: !args['keep-outbound'], not_restored: plan.notRestored.map((n) => ({ table: n.table, rows: n.rows })) }
+  const report = { dbdev, target: target.local ? 'local' : target.host, seconds: Math.round((Date.now() - started) / 1000), skipped: plan.skipped, dropped_columns: plan.droppedColumns.map((d) => ({ table: d.table, columns: d.columns })), extras_errors: extrasErrors, extras_failed: extrasStopped || extrasErrors > 0, outbound_quieted: !args['keep-outbound'], not_restored: plan.notRestored.map((n) => ({ table: n.table, rows: n.rows })) }
   await writeFile(join(dir, 'restore-report.json'), JSON.stringify(report, null, 1))
   log(`restored into ${report.target} in ${report.seconds}s; skipped empty managed tables: ${plan.skipped.length}; managed columns dropped: ${plan.droppedColumns.length}`)
   for (const d of plan.droppedColumns) log(`  note: target lacks ${d.table} column(s) ${d.columns.join(', ')} (older Supabase version)`)
@@ -603,18 +630,31 @@ async function checkRestore(args) {
   if (m.code !== 0) throw new Error(`managed-schema check failed: ${sanitizePsqlOutput(m.stderr)}`)
   const [policies, triggers, activeCron, cronJobs] = m.stdout.trim().split('\t').map(Number)
   const problems = []
+  const dbdev = manifest.managed?.dbdev || report.dbdev
+  if (dbdev) {
+    const installed = await psql(dbUrl, ['-At', '-F', '\t', '-v', 'ON_ERROR_STOP=1', '-c', `select e.extversion,
+        pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')
+      from pg_catalog.pg_extension e
+      join pg_catalog.pg_proc p on p.pronamespace='pgtle'::regnamespace
+        and p.proname='supabase-dbdev--' || e.extversion || '.sql' and p.pronargs=0
+      where e.extname='supabase-dbdev' and e.extnamespace='public'::regnamespace`])
+    if (installed.code !== 0 || installed.stdout.trim() !== dbdev.version+'\t'+dbdev.sha256) {
+      problems.push('The restored supabase-dbdev version or checksum does not match the backup')
+    }
+  }
   if (mismatched.length) problems.push(`${mismatched.length} table(s) have a different row count than the backup: ${mismatched.slice(0, 10).join(', ')}`)
   if (policies < (manifest.managed?.policies || 0)) problems.push(`only ${policies} of ${manifest.managed.policies} auth/storage policies were restored`)
   if (triggers < (manifest.managed?.triggers || 0)) problems.push(`only ${triggers} of ${manifest.managed.triggers} auth/storage triggers were restored`)
   if (cronJobs < (manifest.managed?.cron_jobs || 0)) problems.push(`only ${cronJobs} of ${manifest.managed.cron_jobs} pg_cron jobs were restored`)
   if (report.outbound_quieted !== false && activeCron > 0) problems.push(`${activeCron} cron job(s) are still active in the restored database`)
-  const result = { tables: tables.length, matched: tables.length - mismatched.length, skipped: skipped.size, not_restored: [...notRestored], policies, triggers, cron_jobs: cronJobs, active_cron: activeCron, problems }
+  const result = { dbdev, tables: tables.length, matched: tables.length - mismatched.length, skipped: skipped.size, not_restored: [...notRestored], policies, triggers, cron_jobs: cronJobs, active_cron: activeCron, problems }
   await writeFile(join(dir, 'check-report.json'), JSON.stringify(result, null, 1))
   const ok = !problems.length
   await summary([
     `### ${ok ? '✅' : '❌'} Restore drill · تاقیکردنەوەی گەڕاندنەوە (set ${manifest.set})`,
     `- Tables compared: ${tables.length} · Row counts identical: ${tables.length - mismatched.length}`,
     `- auth/storage policies: ${policies} · triggers: ${triggers} · pg_cron jobs: ${cronJobs} (switched on: ${activeCron})`,
+    dbdev ? '- supabase-dbdev package version and checksum checked' : '',
     skipped.size ? `- Empty Supabase-internal tables this Supabase version lacks (skipped): ${skipped.size}` : '',
     notRestored.size ? `- Not loaded on purpose (history only, kept in the backup): ${[...notRestored].join(', ')}` : '',
     ...problems.map((p) => `- ❌ ${p}`),
