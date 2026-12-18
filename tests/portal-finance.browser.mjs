@@ -39,7 +39,7 @@ try {
   payload.customer_transactions = [{ type: 'customer_payment', amount_usd: 12, reference: 'REF-' + '9'.repeat(70) }];
   await installMocks(page, { role: 'customer', overrides: { 'fn:customer-self': () => payload } });
   const calls = [];
-  let hold, mismatch = false;
+  let hold, mismatch = false, providers = { qicard: true, fib: true };
   const waitFor = action => page.waitForResponse(response => {
     const request = response.request();
     if (!request.url().includes('/functions/v1/payment-checkout')) return false;
@@ -68,8 +68,9 @@ try {
     }
     const invoice = mismatch ? iqIssued : payload.invoices.find(inv => inv.id === id);
     const session = { id: 'local-session', invoice_id: iqPartial.id, provider: 'fib', amount: 100, currency: 'IQD',
-      status: action === 'cancel' ? 'cancelled' : 'pending' };
-    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: body ? { session } : { invoice } });
+      readable_code: 'TEST-CODE', checkout_url: 'https://example.invalid/checkout',
+      expires_at: new Date(Date.now() - 60000).toISOString(), status: action === 'cancel' ? 'cancelled' : 'pending' };
+    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: body ? { session } : { invoice, providers } });
   });
   await page.goto('/#finance');
   const rows = page.locator('#invoiceList article');
@@ -164,6 +165,19 @@ try {
   assert.equal(await page.locator('#payForm').count(), 0);
   await close();
   mismatch = false;
+  for (providers of [undefined, { qicard: false, fib: false }, { qicard: false, fib: 'false' }]) {
+    await clickInvoice(iqPartial.id);
+    await page.locator('#payBody .banner.warn').waitFor();
+    assert.equal(await page.locator('#payForm').count(), 0);
+    await close();
+  }
+  providers = { qicard: false, fib: true };
+  await clickInvoice(iqPartial.id);
+  await page.locator('#payForm').waitFor();
+  assert.equal(await page.locator('[data-provider=qicard]').count(), 0);
+  assert.equal(await page.locator('[data-provider=fib]').getAttribute('aria-pressed'), 'true');
+  await close();
+  providers = { qicard: true, fib: true };
   await clickInvoice(iqPartial.id);
   await page.locator('#payForm').waitFor();
   assert.equal(await page.locator('#payDialog').getAttribute('lang'), 'ar');
@@ -189,6 +203,9 @@ try {
   assert.ok(calls[0].key && calls[0].data.idempotency_key === calls[0].key);
   creating.resume();
   await page.locator('[data-pay-refresh]').waitFor();
+  assert.equal(await page.locator('#payBody a').count(), 0);
+  assert.ok(!(await page.locator('#payBody').textContent()).includes('TEST-CODE'));
+  assert.ok(await page.locator('#payBody .banner.warn').isVisible());
   const checking = pause('status');
   await page.locator('[data-pay-refresh]').click();
   await checking.started;

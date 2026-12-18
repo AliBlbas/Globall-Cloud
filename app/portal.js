@@ -1332,6 +1332,7 @@
     success: ['پارەدان سەرکەوتوو بوو.', 'تم الدفع بنجاح.', 'Payment successful.'],
     settled: ['ئەم پسووڵەیە پێشتر بە تەواوی دراوە.', 'تم سداد هذه الفاتورة بالكامل.', 'This invoice is already paid in full.'],
     notPayable: ['ئەم پسووڵەیە بۆ پارەدان بەردەست نییە.', 'هذه الفاتورة غير متاحة للدفع.', 'This invoice is unavailable for payment.'],
+    payLinkExpired: ['کاتی ئەم کۆدە بەسەرچووە. پێش هەوڵدانەوە دۆخی پارەدانەکە نوێ بکەرەوە.', 'انتهت صلاحية الرمز. حدّث حالة الدفع قبل إعادة المحاولة.', 'This code expired. Refresh the payment status before trying again.'],
     payOffline: ['پارەدانی ئۆنلاین ئێستا بەردەست نییە.', 'الدفع الإلكتروني غير متاح حالياً.', 'Online payment is currently unavailable.'],
     support: ['پەیوەندی بە ستاف بکە', 'تواصل مع فريقنا', 'Contact our team'],
     payError: ['پارەدان پشتڕاست نەکرایەوە. پێش هەوڵدانەوە دۆخی پارەدانەکە بپشکنە.', 'تعذّر تأكيد الدفع. تحقق من حالة الدفع قبل المحاولة مجدداً.', 'Payment could not be confirmed. Check the payment status before retrying.'],
@@ -2731,6 +2732,8 @@
   const stopPayPolling = () => {
     if (state.pay.poller) window.clearInterval(state.pay.poller);
     state.pay.poller = null;
+    window.clearTimeout(state.pay.expiryTimer);
+    state.pay.expiryTimer = null;
   };
   const payApi = (body, query, headers) => callFn('payment-checkout', { method: body ? 'POST' : 'GET', body, query, headers, auth: 'required' });
   const renderPayForm = () => {
@@ -2742,8 +2745,7 @@
         <div><dt>${ft('balance')}</dt><dd dir="ltr">${esc(money(balance, invoice.currency))}</dd></div>
       </dl>
       <div class="providers" role="group" aria-label="${ft('payMethod')}">
-        <button type="button" class="provider" data-provider="qicard" aria-pressed="${state.pay.provider === 'qicard'}">QiCard</button>
-        <button type="button" class="provider" data-provider="fib" aria-pressed="${state.pay.provider === 'fib'}">FIB</button>
+        ${state.pay.providers.map(key => `<button type="button" class="provider" data-provider="${key}" aria-pressed="${state.pay.provider === key}">${key === 'fib' ? 'FIB' : 'QiCard'}</button>`).join('')}
       </div>
       <form id="payForm" class="form" novalidate>
         <label class="field"><span>${ft('payAmount')} (${esc(String(invoice.currency || 'IQD').toUpperCase())})</span><input id="payAmount" type="number" inputmode="decimal" min="0.01" max="${esc(balance.toFixed(2))}" step="0.01" dir="ltr" value="${esc(balance.toFixed(2))}" required></label>
@@ -2753,7 +2755,6 @@
   };
   const renderPayResult = (payload) => {
     const session = payload.session || payload;
-    const provider = payload.provider || {};
     const pay = state.pay;
     if (!session.id || session.invoice_id !== pay.invoiceId || session.provider !== pay.provider ||
         session.currency !== 'IQD' || Number(session.amount) !== pay.amount ||
@@ -2761,15 +2762,24 @@
         !['created', 'pending', ...PAY_FINAL].includes(session.status)) throw new Error(ft('payError'));
     pay.session = session;
     const status = session.status;
-    const qr = session.qr_code || provider.qrCode;
-    const qrSrc = typeof qr === 'string' && (/^data:image\/(png|jpeg|svg\+xml);base64,/i.test(qr) || /^https:\/\//i.test(qr)) ? qr : '';
-    const code = session.readable_code || provider.readableCode;
-    const link = safeUrl(session.checkout_url || provider.checkoutUrl);
+    window.clearTimeout(pay.expiryTimer);
+    const remaining = session.expires_at ? Date.parse(session.expires_at) - Date.now() : Infinity;
+    const usable = status === 'pending' && remaining > 0;
+    if (usable && Number.isFinite(remaining)) {
+      pay.expiryTimer = window.setTimeout(() => {
+        if (currentPayment(pay) && pay.session === session) renderPayResult({ session });
+      }, Math.min(remaining + 20, 2147483647));
+    }
+    const qr = usable && session.qr_code;
+    const qrSrc = typeof qr === 'string' && (/^data:image\/(png|jpeg);base64,[a-z0-9+/=]+$/i.test(qr)) ? qr : '';
+    const code = usable && session.readable_code;
+    const link = usable && /^https:\/\//i.test(session.checkout_url || '') && safeUrl(session.checkout_url);
     byId('payBody').innerHTML = `
       <div class="row-item"><div class="row"><strong>${esc(String(session.provider || state.pay.provider).toUpperCase())}</strong>${finPill(status)}</div>
         <div class="meta"><span dir="ltr">${esc(money(session.amount, session.currency))}</span></div></div>
       ${qrSrc && !PAY_FINAL.includes(status) ? `<img class="pay-qr" src="${esc(qrSrc)}" alt="${ft('payQr')}">` : ''}
       ${code && !PAY_FINAL.includes(status) ? `<p>${ft('payCode')} <strong class="ltr">${esc(code)}</strong></p>` : ''}
+      ${status === 'pending' && !usable ? `<div class="banner warn">${ft('payLinkExpired')}</div>` : ''}
       ${status === 'failed' ? `<div class="banner danger">${ft('payError')}</div>` : ''}
       <div class="row-item"><div class="actions">
         ${link && !PAY_FINAL.includes(status) ? `<a class="btn primary" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${ft('payOpen')}</a>` : ''}
@@ -2800,6 +2810,9 @@
         byId('payBody').innerHTML = `<div class="banner">${ft(invoiceStatus(pay.invoice) === 'paid' ? 'settled' : 'notPayable')}</div>`;
         return;
       }
+      pay.providers = ['qicard', 'fib'].filter(key => result.providers?.[key] === true);
+      if (!pay.providers.length) throw new Error(ft('payOffline'));
+      pay.provider = pay.providers[0];
       renderPayForm();
     } catch {
       if (!currentPayment(pay)) return;
@@ -2822,7 +2835,7 @@
     event.preventDefault();
     const button = byId('paySubmit');
     const pay = state.pay;
-    if (!currentPayment(pay) || pay.invoice?.id !== pay.invoiceId || !button || button.disabled) return;
+    if (!currentPayment(pay) || pay.invoice?.id !== pay.invoiceId || !pay.providers?.includes(pay.provider) || !button || button.disabled) return;
     const amount = Number(byId('payAmount').value);
     const invoice = pay.invoice;
     const balance = invoiceDue(invoice);
@@ -2840,8 +2853,8 @@
       pay.key = payKey(pay, amount);
       const result = await payApi({ action: 'create', data: { provider: pay.provider, invoice_id: pay.invoiceId, amount, idempotency_key: pay.key } }, undefined, { 'x-idempotency-key': pay.key });
       if (!currentPayment(pay)) return;
-      renderPayResult(result);
       stopPayPolling();
+      renderPayResult(result);
       if (pay.session?.id && !PAY_FINAL.includes(pay.session.status)) pay.poller = window.setInterval(refreshPay, 10000);
     } catch (error) {
       if (!currentPayment(pay)) return;
@@ -3018,7 +3031,7 @@
         closeDrawer();
         return openPay(d.payInvoice);
       }
-      if (d.provider) {
+      if (d.provider && state.pay.providers?.includes(d.provider) && !target.disabled) {
         state.pay.provider = d.provider;
         state.pay.key = null;
         $$('[data-provider]').forEach((b) => b.setAttribute('aria-pressed', String(b === target)));

@@ -11,7 +11,6 @@ export type ProviderPayment = {
   validUntil?: string
   amount?: number
   currency?: string
-  raw: Record<string, unknown>
 }
 
 const jsonHeaders = { Accept: 'application/json', 'Content-Type': 'application/json' }
@@ -23,21 +22,73 @@ const envRequired = (name: string) => {
   return value
 }
 
+export const securePaymentUrl = (value: unknown) => {
+  if (typeof value !== 'string' || value.length>4096 || !/^https:\/\//i.test(value)) throw new Error('Invalid payment URL')
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid payment URL')
+  return url.href
+}
 const baseUrlRequired = (name: string) => {
-  const value = envRequired(name)
-  if (!/^https:\/\//i.test(value)) throw new Error(`${name} must use HTTPS`)
-  return value.replace(/\/$/, '')
+  const base = new URL(securePaymentUrl(envRequired(name)))
+  if (base.hash || base.search) throw new Error('Invalid payment endpoint')
+  return base.href.replace(/\/$/, '')
 }
 
-const readJson = async (response: Response) => {
-  const raw = await response.text()
-  let body: Record<string, unknown> = {}
-  try { body = raw ? JSON.parse(raw) : {} } catch { body = { raw: raw.slice(0, 1000) } }
-  if (!response.ok) {
-    const detail = typeof body.error === 'string' ? body.error : typeof body.message === 'string' ? body.message : `provider response ${response.status}`
-    throw new Error(detail)
-  }
+// Installing secrets alone must not start accepting money. The operator opens
+// each checkout separately after its integration has been tested.
+export const checkoutEnabled = (provider: PaymentProvider) => {
+  const name = provider.toUpperCase()
+  if (Deno.env.get(name+'_CHECKOUT_ENABLED') !== 'true') return false
+  try {
+    baseUrlRequired(name+'_API_BASE_URL')
+    for(const key of provider==='qicard' ? ['USERNAME','PASSWORD','TERMINAL_ID','WEBHOOK_PUBLIC_KEY'] : ['CLIENT_ID','CLIENT_SECRET']) {
+      envRequired(name+'_'+key)
+    }
+    return true
+  } catch { return false }
+}
+
+const readJson = async (response: Response):Promise<Record<string,unknown>> => {
+  if (!response.ok) throw new Error('Provider unavailable')
+  if (response.status === 204) return {}
+  const body = await response.json()
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid provider response')
   return body
+}
+
+export const paymentIdText = (id: unknown) => {
+  if ((typeof id !== 'string' && !(typeof id==='number' && Number.isSafeInteger(id))) ||
+      !/^[A-Za-z0-9._:-]{1,180}$/.test(String(id)) || id==='.' || id==='..') throw new Error('Invalid payment reference')
+  return String(id)
+}
+const paymentValue = (value:unknown) => {
+  if (value===undefined || value===null) return undefined
+  if ((typeof value!=='number' && typeof value!=='string') || !/^\d{1,12}(\.\d{1,6})?$/.test(String(value))) throw new Error('Invalid amount')
+  return Number(value)
+}
+const paymentCurrency = (value:unknown) => {
+  if (value===undefined || value===null) return undefined
+  if (typeof value!=='string'||!/^[a-z]{3}$/i.test(value.trim())) throw new Error('Invalid currency')
+  return value.trim().toUpperCase()
+}
+const providerCode = (value:unknown) => {
+  if (typeof value!=='string'||!/^[a-z0-9_-]{1,80}$/i.test(value.trim())) throw new Error('Invalid status')
+  return value.trim().toUpperCase()
+}
+const verifyReference = (body:Record<string, unknown>, id:string) => {
+  for(const field of ['paymentId','id']) {
+    if(body[field]!==undefined && paymentIdText(body[field])!==id) throw new Error('Wrong payment reference')
+  }
+}
+const fibAmount = (body:Record<string, unknown>) => {
+  const pair=body.monetaryValue ?? body.amount
+  const obj = pair && typeof pair==='object' ? pair as Record<string,unknown> : body
+  const amount=paymentValue(obj.amount)
+  const currency=paymentCurrency(obj.currency??body.currency)
+  if ((obj!==body && body.currency!=null && currency!==paymentCurrency(body.currency)) ||
+    (body.monetaryValue!=null && body.amount!=null && typeof body.amount!=='object' && paymentValue(body.amount)!==amount))
+    throw new Error('Conflicting payment details')
+  return {amount,currency}
 }
 
 const qicardAuth = () => {
@@ -65,7 +116,7 @@ export const qicardCreate = async (input: {
   const response = await fetch(`${qicardBase()}/api/v1/payment`, {
     method: 'POST',
     headers: qicardHeaders(),
-    signal: timeoutSignal(),
+    signal: timeoutSignal(), redirect: 'error',
     body: JSON.stringify({
       requestId: input.requestId,
       amount: Number(input.amount.toFixed(3)),
@@ -80,13 +131,12 @@ export const qicardCreate = async (input: {
   const body = await readJson(response)
   return {
     provider: 'qicard',
-    providerRequestId: String(body.requestId || input.requestId),
-    providerPaymentId: String(body.paymentId || ''),
-    providerStatus: String(body.status || 'CREATED'),
-    checkoutUrl: typeof body.formUrl === 'string' ? body.formUrl : undefined,
-    amount: Number(body.amount ?? input.amount),
-    currency: String(body.currency || input.currency),
-    raw: body,
+    providerRequestId: paymentIdText(body.requestId ?? input.requestId),
+    providerPaymentId: paymentIdText(body.paymentId),
+    providerStatus: providerCode(body.status ?? 'CREATED'),
+    checkoutUrl: securePaymentUrl(body.formUrl),
+    amount: paymentValue(body.amount),
+    currency: paymentCurrency(body.currency),
   }
 }
 
@@ -94,17 +144,17 @@ export const qicardStatus = async (paymentId: string): Promise<ProviderPayment> 
   const response = await fetch(`${qicardBase()}/api/v1/payment/${encodeURIComponent(paymentId)}/status`, {
     method: 'GET',
     headers: qicardHeaders(),
-    signal: timeoutSignal(),
+    signal: timeoutSignal(), redirect: 'error',
   })
   const body = await readJson(response)
+  verifyReference(body,paymentId)
   return {
     provider: 'qicard',
-    providerRequestId: typeof body.requestId === 'string' ? body.requestId : undefined,
+    providerRequestId: body.requestId==null ? undefined : paymentIdText(body.requestId),
     providerPaymentId: paymentId,
-    providerStatus: String(body.status || ''),
-    amount: Number(body.amount || 0),
-    currency: String(body.currency || ''),
-    raw: body,
+    providerStatus: providerCode(body.status),
+    amount: paymentValue(body.amount),
+    currency: paymentCurrency(body.currency),
   }
 }
 
@@ -112,9 +162,9 @@ export const qicardCancel = async (paymentId: string) => {
   const response = await fetch(`${qicardBase()}/api/v1/payment/${encodeURIComponent(paymentId)}/cancel`, {
     method: 'POST',
     headers: qicardHeaders(),
-    signal: timeoutSignal(),
+    signal: timeoutSignal(), redirect: 'error',
   })
-  await readJson(response).catch((error) => { if (response.status !== 204) throw error })
+  if (!response.ok) throw new Error('Cancellation declined')
 }
 
 let fibTokenCache: { token: string; expiresAt: number } | null = null
@@ -129,12 +179,12 @@ const fibAccessToken = async () => {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
     body: form,
-    signal: timeoutSignal(),
+    signal: timeoutSignal(), redirect: 'error',
   })
   const body = await readJson(response)
   const token = String(body.access_token || '')
   if (!token) throw new Error('FIB access token was not returned')
-  const expiresIn = Math.max(30, Number(body.expires_in || 60))
+  const expiresIn = Math.max(0, Number(body.expires_in ?? 60))
   fibTokenCache = { token, expiresAt: Date.now() + expiresIn * 1000 }
   return token
 }
@@ -150,7 +200,7 @@ export const fibCreate = async (input: {
   const response = await fetch(`${fibBase()}/protected/v1/payments`, {
     method: 'POST',
     headers: await fibHeaders(),
-    signal: timeoutSignal(),
+    signal: timeoutSignal(), redirect: 'error',
     body: JSON.stringify({
       monetaryValue: { amount: input.amount.toFixed(2), currency: input.currency },
       statusCallbackUrl: input.callbackUrl,
@@ -160,15 +210,13 @@ export const fibCreate = async (input: {
   const body = await readJson(response)
   return {
     provider: 'fib',
-    providerPaymentId: String(body.paymentId || ''),
+    providerPaymentId: paymentIdText(body.paymentId),
     providerStatus: 'UNPAID',
-    checkoutUrl: typeof body.personalAppLink === 'string' ? body.personalAppLink : typeof body.businessAppLink === 'string' ? body.businessAppLink : undefined,
+    checkoutUrl: [body.personalAppLink, body.businessAppLink].find(v => typeof v === 'string' && v.startsWith('https://')) as string | undefined,
     qrCode: typeof body.qrCode === 'string' ? body.qrCode : undefined,
     readableCode: typeof body.readableCode === 'string' ? body.readableCode : undefined,
     validUntil: typeof body.validUntil === 'string' ? body.validUntil : undefined,
-    amount: input.amount,
-    currency: input.currency,
-    raw: body,
+    ...fibAmount(body),
   }
 }
 
@@ -176,18 +224,16 @@ export const fibStatus = async (paymentId: string): Promise<ProviderPayment> => 
   const response = await fetch(`${fibBase()}/protected/v1/payments/${encodeURIComponent(paymentId)}/status`, {
     method: 'GET',
     headers: await fibHeaders(),
-    signal: timeoutSignal(),
+    signal: timeoutSignal(), redirect: 'error',
   })
   const body = await readJson(response)
-  const amountBody = body.amount && typeof body.amount === 'object' ? body.amount as Record<string, unknown> : {}
+  verifyReference(body,paymentId)
   return {
     provider: 'fib',
     providerPaymentId: paymentId,
-    providerStatus: String(body.status || ''),
-    amount: Number(amountBody.amount || 0),
-    currency: String(amountBody.currency || ''),
+    providerStatus: providerCode(body.status),
+    ...fibAmount(body),
     validUntil: typeof body.validUntil === 'string' ? body.validUntil : undefined,
-    raw: body,
   }
 }
 
@@ -195,7 +241,7 @@ export const fibCancel = async (paymentId: string) => {
   const response = await fetch(`${fibBase()}/protected/v1/payments/${encodeURIComponent(paymentId)}/cancel`, {
     method: 'POST',
     headers: await fibHeaders(),
-    signal: timeoutSignal(),
+    signal: timeoutSignal(), redirect: 'error',
   })
   if (!response.ok && response.status !== 204) await readJson(response)
 }
@@ -216,6 +262,7 @@ export const cancelProviderPayment = (provider: PaymentProvider, paymentId: stri
 
 export const normalizeProviderStatus = (provider: PaymentProvider, status: string): ProviderStatus => {
   const normalized = status.trim().toUpperCase()
+  if (normalized === 'EXPIRED') return 'expired'
   if (provider === 'qicard') {
     if (normalized === 'SUCCESS') return 'succeeded'
     if (normalized === 'FAILED' || normalized === 'AUTHENTICATION_FAILED') return 'failed'
@@ -226,4 +273,20 @@ export const normalizeProviderStatus = (provider: PaymentProvider, status: strin
   if (normalized === 'DECLINED') return 'failed'
   if (normalized === 'CANCELLED' || normalized === 'CANCELED') return 'cancelled'
   return 'pending'
+}
+
+// The browser and callback supply no settlement fields. All amounts and status
+// values reaching SQL come from a fresh authenticated provider lookup.
+export const gatewayResult = (session:Record<string,unknown>, checked:ProviderPayment,
+  via:'status'|'reconcile'|'webhook'|'cancel',event:string|null=null,signed=false) => {
+  const provider=checked.provider, payment=paymentIdText(session.provider_payment_id)
+  if (session.provider!==provider || checked.providerPaymentId!==payment ||
+      (provider==='qicard' && checked.providerRequestId && checked.providerRequestId!==session.id))
+    throw new Error('Payment reference mismatch')
+  const code=providerCode(checked.providerStatus)
+  if(normalizeProviderStatus(provider,code)==='succeeded' &&
+    (checked.amount===undefined || checked.amount!==Number(session.amount) || checked.currency!=='IQD' || session.currency!=='IQD'))
+    throw new Error('Payment details mismatch')
+  return {p_session:session.id,p_provider:provider,p_payment:payment,p_via:via,p_code:code,
+    p_amount:checked.amount??null,p_currency:checked.currency??null,p_event:event,p_signed:signed}
 }

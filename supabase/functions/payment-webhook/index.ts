@@ -1,5 +1,5 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
-import { getProviderPayment, normalizeProviderStatus, type PaymentProvider } from '../_shared/payment-providers.ts'
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
+import { getProviderPayment, gatewayResult, paymentIdText } from '../_shared/payment-providers.ts'
 
 type Json = Record<string, unknown>
 const WINDOW_SECONDS = 10 * 60
@@ -25,75 +25,49 @@ const verifyQiCardSignature = async (payload: Json, signature: string) => {
   const key = await crypto.subtle.importKey('spki', pemToDer(publicKeyPem), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'])
   return crypto.subtle.verify({ name: 'RSASSA-PKCS1-v1_5' }, key, decodeBase64(signature), new TextEncoder().encode(data))
 }
-const providerFromPath = (req: Request): PaymentProvider => {
-  const segment = new URL(req.url).pathname.split('/').filter(Boolean).pop()?.toLowerCase()
-  if (segment !== 'qicard' && segment !== 'fib') throw new Error('Provider path must be qicard or fib')
-  return segment
-}
-const safeString = (value: unknown, max = 240) => String(value ?? '').trim().slice(0, max)
 const clientKey = (req: Request) => (req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown').split(',')[0].trim().slice(0, 80) || 'unknown'
 const sha256Hex = async (value: string) => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-Deno.serve(async (req) => {
-  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+Deno.serve(async (req:Request) => {
+  if(req.method!=='POST') return json({error:'method_not_allowed'},405)
+  const provider=new URL(req.url).pathname.split('/').filter(Boolean).pop()?.toLowerCase()
+  if(provider!=='qicard'&&provider!=='fib') return json({error:'invalid_provider'},400)
   try {
-    const provider = providerFromPath(req)
-    const service = serviceClient()
-    const rateKey = await sha256Hex(`${RATE_LIMIT_PREFIX}${provider}:${clientKey(req)}`)
-    const rate = await service.rpc('consume_public_message_rate_limit', {
-      p_key_hash: rateKey,
-      p_window_seconds: WINDOW_SECONDS,
-      p_max_requests: MAX_WEBHOOKS_PER_WINDOW,
+    const service=serviceClient()
+    const rate=await service.rpc('consume_public_message_rate_limit',{
+      p_key_hash:await sha256Hex(RATE_LIMIT_PREFIX+provider+':'+clientKey(req)),
+      p_window_seconds:WINDOW_SECONDS,p_max_requests:MAX_WEBHOOKS_PER_WINDOW,
     })
-    if (rate.error) throw rate.error
-    if (rate.data !== true) return json({ error: 'Too many webhook requests' }, 429)
-
-    const rawBody = await req.text()
-    if (rawBody.length > 256000) return json({ error: 'Payload too large' }, 413)
-    const body = JSON.parse(rawBody) as Json
-    const paymentId = safeString(body.paymentId || body.id, 180)
-    const providerStatus = safeString(body.status, 80)
-    if (!paymentId || !providerStatus) return json({ error: 'payment id and status are required' }, 400)
-
-    let signatureValid = false
-    if (provider === 'qicard') {
-      signatureValid = await verifyQiCardSignature(body, req.headers.get('x-signature') || '')
-      if (!signatureValid) return json({ error: 'Invalid QiCard webhook signature' }, 401)
-    }
-
-    const requestId = safeString(body.requestId, 180)
-    const creationDate = safeString(body.creationDate, 80)
-    const eventKey = provider === 'qicard' ? `${requestId || paymentId}:${providerStatus}:${creationDate || 'no-date'}` : `${paymentId}:${providerStatus}`
-    const insert = await service.from('payment_webhook_events').insert({ provider, event_key: eventKey, signature_valid: signatureValid, provider_status: providerStatus, payload: body }).select('id').maybeSingle()
-    if (insert.error?.code === '23505') return json({ ok: true, duplicate: true })
-    if (insert.error) throw insert.error
-
-    const session = await service.from('payment_sessions').select('id,provider,provider_payment_id').eq('provider', provider).eq('provider_payment_id', paymentId).maybeSingle()
-    if (session.error) throw session.error
-    if (!session.data) {
-      await service.from('payment_webhook_events').update({ processed_at: new Date().toISOString(), processing_error: 'No matching payment session' }).eq('id', insert.data?.id)
-      return json({ ok: true, matched: false })
-    }
-
-    const providerPayment = await getProviderPayment(provider, paymentId)
-    const normalized = normalizeProviderStatus(provider, providerPayment.providerStatus || providerStatus)
-    const settled = await service.rpc('settle_payment_session', {
-      p_session_id: session.data.id,
-      p_status: normalized,
-      p_provider_payment_id: paymentId,
-      p_provider_status: providerPayment.providerStatus || providerStatus,
-      p_provider_amount: providerPayment.amount ?? null,
-      p_provider_currency: providerPayment.currency || null,
-      p_metadata: { webhook: body, status_requeried: true, fib_callback_signature: signatureValid },
-    })
-    if (settled.error) throw settled.error
-    await service.from('payment_webhook_events').update({ payment_session_id: session.data.id, processed_at: new Date().toISOString() }).eq('id', insert.data?.id)
-    return json({ ok: true, matched: true, status: normalized })
-  } catch (error) {
-    console.error('payment-webhook error', error)
-    return json({ error: error instanceof Error ? error.message : 'Webhook processing failed' }, 500)
+    if(rate.error) throw rate.error
+    if(rate.data!==true) return json({error:'rate_limit'},429)
+    const raw=await req.text()
+    if(raw.length>256000) return json({error:'too_large'},413)
+    let body:Json,paymentId:string
+    try{
+      body=JSON.parse(raw)
+      paymentId=paymentIdText(provider==='qicard'?body.paymentId:body.paymentId??body.id)
+      if(typeof body.status!=='string'||!/^[a-z0-9_-]{1,80}$/i.test(body.status)) throw new Error('invalid_status')
+    }catch{return json({error:'invalid_request'},400)}
+    const signed=provider==='qicard'&&await verifyQiCardSignature(body,req.headers.get('x-signature')||'').catch(()=>false)
+    if(provider==='qicard'&&!signed) return json({error:'invalid_signature'},401)
+    const {data:row,error}=await service.from('payment_sessions').select('id,provider,provider_payment_id,amount,currency')
+      .eq('provider',provider).eq('provider_payment_id',paymentId).maybeSingle()
+    if(error) throw error
+    // Unknown IDs have no effect. Do not echo existence or financial state.
+    if(!row) return json({ok:true})
+    const checked=await getProviderPayment(provider,paymentId)
+    // FIB callbacks are unsigned. Varying callback fields must not create
+    // unbounded events for one verified provider payment and status.
+    const event=await sha256Hex(JSON.stringify([provider,paymentId,signed?body.status:'',signed?body.creationDate:'']))
+    const saved=await service.rpc('gc_gateway_result',gatewayResult(row,checked,'webhook',event,signed))
+    if(saved.error) throw saved.error
+    return json({ok:true})
+  }catch{
+    // Provider outages and transaction rollbacks are retryable. The SQL
+    // transaction inserts its deduplication key together with the settlement.
+    return json({error:'verification_unavailable'},503)
   }
 })

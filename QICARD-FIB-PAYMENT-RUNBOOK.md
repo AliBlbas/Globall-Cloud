@@ -25,26 +25,27 @@ QICARD_WEBHOOK_PUBLIC_KEY=-----BEGIN PUBLIC KEY-----...
 FIB_API_BASE_URL=https://fib.stage.fib.iq
 FIB_CLIENT_ID=...
 FIB_CLIENT_SECRET=...
-FIB_CALLBACK_URL=https://<your-public-domain>/functions/v1/payment-webhook/fib
-PAYMENT_FINISH_URL=https://globall-cloud.pages.dev/payment-checkout.html
+FIB_CALLBACK_URL=https://<project>.supabase.co/functions/v1/payment-webhook/fib
+QICARD_WEBHOOK_URL=https://<project>.supabase.co/functions/v1/payment-webhook/qicard
+PAYMENT_FINISH_URL=https://globallcloud.com/#finance
+QICARD_CHECKOUT_ENABLED=false
+FIB_CHECKOUT_ENABLED=false
 PAYMENT_WORKER_SECRET=...
 ```
 
-لە production ـدا `QICARD_API_BASE_URL` و `FIB_API_BASE_URL` بە host ـی live ـی ئەو provider ـە بگۆڕە کە merchant account ـەکەت بۆی چالاک کراوە. Sandbox default ـەکان تەنها بۆ integration test ـن.
+بە بنەڕەت هەردوو بانک ناچالاکن. هەر بانکێک تەنها بە ڕێکخستنی `true` لە گۆڕاوەی تایبەت بەو بانکە و تەواوبوونی زانیارییەکانی کار دەکات. تەنها لە پڕۆژەی تاقیکردنەوەدا ناونیشانەکانی سەرەوەی تاقیکردنەوە بەکاربهێنە. بۆ کارکردنی ڕاستەقینە، پێش چالاککردن ناونیشانی فەرمی و هەژماری بازرگانیی پەسەندکراوی بانک و ئەنجامی تاقیکردنەوەکان بپشکنە. گەڕاندنەوە بۆ `false` ڕێگری لە دەستپێکردنی پارەدانی نوێ دەکات. زانیارییەکانی بانک لە کاتی پشکنینی پارەدانە هەڵواسراوەکاندا بپارێزە.
 
-## Deploy order
+## دامەزراندن و پاراستن
 
-یەکەم backup ـی داتابەیس بگرە و migration ـی `20260817222119_qicard_fib_payment_sessions.sql` جێبەجێ بکە. دووەم، ئەم function ـانە deploy بکە: `payment-checkout`، `payment-webhook`، `payment-reconcile` و `system-health`. سێیەم، secret ـەکان دابنێ. چوارەم، URL ـی webhook ـەکان لە panel ـی Qicard و FIB ڕێکبخە و پشکنە کە بە HTTPS و accessible ـن. پێنجەم، Cloudflare Pages ـی frontend deploy بکە و sandbox transaction ـی هەر دوو provider جێبەجێ بکە.
+دوای پاشەکەوتکردن، لەسەر بنکەدراوەی نوێکراوەی پڕۆژەکە، گۆڕانکاریی `verified_gateway_settlement` جێبەجێ بکە. پاشان `payment-webhook` و `payment-reconcile` و `payment-checkout` بڵاو بکەرەوە. تەنها `payment-checkout` بۆ کڕیاری چووەژوورەوە یان بەڕێوەبەری داراییە. هەژماری دوو قۆناغی پێویستی بە `aal2` هەیە.
 
-## Security و reconciliation
+واژۆی QiCard بە RSA-SHA256 دەپشکنرێت. لە هەردوو بانکدا هەمیشە سێرڤەر دۆخی مامەڵە، ژمارەی پارەدان، بڕ و دراو لە بانک دەخوێنێتەوە. وەڵامی دووبارە هەمان ئەنجامی گشتی دەگەڕێنێتەوە و هیچ تۆمارێکی دووەم زیاد ناکات. ئەگەر پشکنین کاتییەن سەرنەکەوێت، وەڵامی `503` دەدرێتەوە بۆ هەوڵدانەوە. فاکتۆری نیوەدراو بە تەواوی دراو هەژمار ناکرێت. دۆخەکانی گەڕاندنەوەی پارە بە `review_refund` لە `payment_webhook_events` بۆ پشکنینی دارایی تۆمار دەکرێن. پارە بە خۆکار ناگەڕێتەوە و پسووڵەی کۆن ناگۆڕێت.
 
-Qicard webhook بە `X-Signature` ـی RSA-SHA256 پشکنین دەکرێت. FIB callback بە خۆی بەڵگەی settlement نییە؛ backend دۆخی payment لە FIB status endpoint دووبارە دەخوێنێتەوە. هەر دوو provider لە `payment_webhook_events` بە event key یەکجار هەڵدەگیرێن و `payment_sessions` بە `(provider,idempotency_key)` پارێزراوە.
+## تاقیکردنەوە
 
-`settle_payment_session` پێش ledger update بڕ و currency ـی provider لەگەڵ invoice بەراورد دەکات. ئەگەر mismatch، provider credentials نەبوون، status ـی نادیار، یان signature ـی هەڵە هەبێت، invoice بە paid ناگۆڕدرێت. `payment-reconcile` بۆ session ـە pending ـەکان status polling دەکات و session ـی بەسەرچوو بە expired نیشان دەدات.
+`node tests/database/ops.mjs` دوای `npm ci` و `npm ci --prefix tests/database` بۆ پشکنینی ناوخۆیی بە داتابەیسی کاتی و وەڵامی دەستکردی بانک بەکاربهێنە. تاقیکردنەوەکە هیچ پەیوەندییەک بە بانکەوە ناکات.
 
-## تاقیکردنەوەی sandbox
-
-لە sandbox ـدا invoice ـێک بە `currency = IQD` دروست بکە. لە `payment-checkout.html?invoice_id=<id>` Qicard و FIB بە جیا تاقی بکەرەوە. دڵنیابە لەوەی create payment session هەمان idempotency key بە دووبارەکردنەوە payment ـێکی نوێ دروست ناکات، callback ـی دووبارە تەنها `duplicate` دەگەڕێنێتەوە، amount mismatch reject دەکرێت، و browser redirect بە تەنیا invoice ناگۆڕێت بۆ paid.
+بۆ تاقیکردنەوە لەگەڵ خودی بانک لە ژینگەی جیاکراوە، فاکتۆری IQD بە هەژمار و بارێکی تاقیکردنەوەوە ببەستەوە. لە `/#finance` هەر بانکێک بە جیا بپشکنە. دوو پەنجەرە، پەیامی دووبارە، وەڵامی هەڵە، بەسەرچوونی QR، هەڵوەشاندنەوە، پارەدانی بەشی و گەڕاندنەوە تاقی بکەرەوە. بڕی وەرگیراو لە فاکتۆر و پسووڵە و تۆماری دارایی بەراورد بکە. تەنها گەڕانەوە بۆ وێبگە دۆخی فاکتۆر ناگۆڕێت.
 
 ### سەرچاوەکان
 

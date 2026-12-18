@@ -1,18 +1,161 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
-import { cancelProviderPayment, createProviderPayment, getProviderPayment, normalizeProviderStatus, type PaymentProvider } from '../_shared/payment-providers.ts'
-type Json=Record<string,unknown>
-const ORIGINS=new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
-const headers=(req:Request)=>{const origin=req.headers.get('origin')||'';return {'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':ORIGINS.has(origin)?origin:'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-idempotency-key','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin'}}
-const json=(req:Request,body:Json,status=200)=>new Response(JSON.stringify(body),{status,headers:headers(req)})
-const requiredText=(value:unknown,name:string,max=240)=>{const text=String(value??'').trim();if(!text||text.length>max)throw new Error(`${name} is required`);return text}
-const providerValue=(value:unknown):PaymentProvider=>{const provider=String(value??'').trim().toLowerCase();if(provider!=='qicard'&&provider!=='fib')throw new Error('provider must be qicard or fib');return provider}
-const serviceClient=()=>{const url=Deno.env.get('SUPABASE_URL'),key=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||Deno.env.get('SUPABASE_SECRET_KEY');if(!url||!key)throw new Error('Supabase service configuration is unavailable');return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})}
-const authenticate=async(req:Request)=>{const url=Deno.env.get('SUPABASE_URL'),anon=Deno.env.get('SUPABASE_ANON_KEY')||Deno.env.get('SUPABASE_PUBLISHABLE_KEY'),authorization=req.headers.get('authorization')||'';if(!url||!anon||!authorization.toLowerCase().startsWith('bearer '))throw new Response(JSON.stringify({error:'Unauthorized'}),{status:401,headers:headers(req)});const userClient=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:authorization}}});const result=await userClient.auth.getUser();if(result.error||!result.data.user)throw new Response(JSON.stringify({error:'Unauthorized'}),{status:401,headers:headers(req)});const service=serviceClient();const staff=await service.from('staff').select('id,role,is_active').eq('id',result.data.user.id).maybeSingle();if(staff.error)throw staff.error;return{service,userId:result.data.user.id,staff:staff.data&&staff.data.is_active?staff.data:null}}
-const assertSessionAccess=async(service:ReturnType<typeof serviceClient>,sessionId:string,userId:string,isStaff:boolean)=>{const result=await service.from('payment_sessions').select('*').eq('id',sessionId).maybeSingle();if(result.error)throw result.error;if(!result.data)throw new Error('Payment session not found');if(!isStaff&&result.data.customer_user_id!==userId)throw new Error('Payment session access denied');return result.data as Record<string,unknown>}
-const finishUrl=()=>Deno.env.get('PAYMENT_FINISH_URL')?.trim()||'https://globallcloud.com/payment-checkout.html'
-const webhookUrl=(provider:PaymentProvider)=>{const configured=Deno.env.get(provider==='qicard'?'QICARD_WEBHOOK_URL':'FIB_CALLBACK_URL')?.trim();if(configured)return configured;const base=Deno.env.get('SUPABASE_URL');if(!base)throw new Error('SUPABASE_URL is not configured');return`${base}/functions/v1/payment-webhook/${provider}`}
-const errorStatus=(error:unknown)=>{const message=error instanceof Error?error.message:String(error??'');if(/access denied/i.test(message))return 403;if(/not found/i.test(message))return 404;if(/provider payment creation failed/i.test(message))return 502;if(/required|must be positive|must be qicard or fib|unsupported action|not created yet|method not allowed/i.test(message))return 400;return 500}
-const createSession=async(req:Request,service:ReturnType<typeof serviceClient>,userId:string,isStaff:boolean,data:Json)=>{const provider=providerValue(data.provider),invoiceId=requiredText(data.invoice_id,'invoice_id',80),idempotencyKey=requiredText(data.idempotency_key||req.headers.get('x-idempotency-key'),'idempotency_key',180),amount=Number(data.amount);if(!Number.isFinite(amount)||amount<=0)throw new Error('amount must be positive');const invoice=await service.from('shipment_invoices').select('id,shipment_id,customer_user_id,total,paid_total,currency,invoice_number').eq('id',invoiceId).maybeSingle();if(invoice.error)throw invoice.error;if(!invoice.data)throw new Error('Invoice not found');if(!isStaff&&invoice.data.customer_user_id!==userId)throw new Error('Invoice access denied');const sessionResult=await service.rpc('create_payment_session',{p_actor_id:userId,p_invoice_id:invoiceId,p_provider:provider,p_amount:amount,p_currency:invoice.data.currency,p_idempotency_key:idempotencyKey,p_metadata:{invoice_number:invoice.data.invoice_number,requested_by:userId}});if(sessionResult.error)throw sessionResult.error;const session=sessionResult.data as Record<string,unknown>;if(session.provider_payment_id&&session.checkout_url)return{session,reused:true};try{const providerPayment=await createProviderPayment(provider,{requestId:String(session.id),amount:Number(session.amount),currency:String(session.currency),finishPaymentUrl:finishUrl(),notificationUrl:webhookUrl(provider),description:`Globall ${invoice.data.invoice_number}`});const update=await service.from('payment_sessions').update({status:'pending',provider_request_id:providerPayment.providerRequestId||null,provider_payment_id:providerPayment.providerPaymentId||null,provider_status:providerPayment.providerStatus||null,checkout_url:providerPayment.checkoutUrl||null,qr_code:providerPayment.qrCode||null,readable_code:providerPayment.readableCode||null,expires_at:providerPayment.validUntil||null,metadata:providerPayment.raw,updated_at:new Date().toISOString()}).eq('id',String(session.id)).select('*').single();if(update.error)throw update.error;return{session:update.data,provider:providerPayment,reused:false}}catch(error){await service.from('payment_sessions').update({status:'failed',failure_reason:error instanceof Error?error.message:'Provider create failed',updated_at:new Date().toISOString()}).eq('id',String(session.id));throw new Error(`Provider payment creation failed: ${error instanceof Error?error.message:'unknown provider error'}`)}}
-const refreshSession=async(service:ReturnType<typeof serviceClient>,session:Record<string,unknown>)=>{const provider=String(session.provider) as PaymentProvider,paymentId=String(session.provider_payment_id||'');if(!paymentId)throw new Error('Provider payment is not created yet');const providerPayment=await getProviderPayment(provider,paymentId),status=normalizeProviderStatus(provider,providerPayment.providerStatus||''),settled=await service.rpc('settle_payment_session',{p_session_id:String(session.id),p_status:status,p_provider_payment_id:paymentId,p_provider_status:providerPayment.providerStatus||null,p_provider_amount:providerPayment.amount??null,p_provider_currency:providerPayment.currency||null,p_metadata:providerPayment.raw});if(settled.error)throw settled.error;return{session:settled.data,provider:providerPayment}}
-const cancelSession=async(service:ReturnType<typeof serviceClient>,session:Record<string,unknown>)=>{const provider=String(session.provider) as PaymentProvider,paymentId=String(session.provider_payment_id||'');if(!paymentId)throw new Error('Provider payment is not created yet');await cancelProviderPayment(provider,paymentId);const result=await service.rpc('settle_payment_session',{p_session_id:String(session.id),p_status:'cancelled',p_provider_payment_id:paymentId,p_provider_status:'CANCELLED',p_metadata:{cancelled_by:'customer_or_staff'}});if(result.error)throw result.error;return result.data}
-Deno.serve(async(req)=>{if(req.method==='OPTIONS')return new Response('ok',{status:200,headers:headers(req)});try{const{service,userId,staff}=await authenticate(req),isStaff=Boolean(staff&&['admin','super_admin','accountant'].includes(String(staff.role)));if(req.method==='GET'){const url=new URL(req.url),invoiceId=url.searchParams.get('invoice_id')?.trim();if(invoiceId){const invoice=await service.from('shipment_invoices').select('id,invoice_number,shipment_id,customer_user_id,total,paid_total,currency,status,due_at').eq('id',invoiceId).maybeSingle();if(invoice.error)throw invoice.error;if(!invoice.data||(!isStaff&&invoice.data.customer_user_id!==userId))return json(req,{error:'Invoice not found'},404);return json(req,{invoice:invoice.data})}const sessionId=requiredText(url.searchParams.get('session_id'),'session_id',80);const session=await assertSessionAccess(service,sessionId,userId,isStaff);return json(req,{session})}if(req.method!=='POST')return json(req,{error:'Method not allowed'},405);const body=await req.json().catch(()=>({})) as Json,action=String(body.action||'').trim().toLowerCase();if(action==='create')return json(req,await createSession(req,service,userId,isStaff,(body.data||body) as Json));const sessionId=requiredText((body.data as Json)?.session_id||body.session_id,'session_id',80),session=await assertSessionAccess(service,sessionId,userId,isStaff);if(action==='status')return json(req,await refreshSession(service,session));if(action==='cancel')return json(req,{session:await cancelSession(service,session)});return json(req,{error:'Unsupported action'},400)}catch(error){if(error instanceof Response)return error;console.error('payment-checkout error',error);return json(req,{error:error instanceof Error?error.message:'Internal server error'},errorStatus(error))}})
+import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
+import { cancelProviderPayment, checkoutEnabled, createProviderPayment, gatewayResult, getProviderPayment, paymentIdText, securePaymentUrl, type PaymentProvider } from '../_shared/payment-providers.ts'
+
+type Json = Record<string,unknown>
+const origins = new Set(['https://globallcloud.com','https://globall-cloud.pages.dev'])
+const headers = (req:Request) => {
+  const origin=req.headers.get('origin')||''
+  return {
+    'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':origins.has(origin)?origin:'https://globall-cloud.pages.dev',
+    'Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-idempotency-key',
+    'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff',
+    'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer',
+  }
+}
+class Problem extends Error {
+  constructor(public status:number, message:string){super(message)}
+}
+const uuid=(value:unknown)=>{
+  if(typeof value!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)) throw new Problem(400,'invalid_id')
+  return value.toLowerCase()
+}
+const providerOf=(value:unknown):PaymentProvider=>{
+  if(value!=='qicard' && value!=='fib') throw new Problem(400,'invalid_provider')
+  return value
+}
+const dbClient=()=>createClient(Deno.env.get('SUPABASE_URL')!, (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||Deno.env.get('SUPABASE_SECRET_KEY'))!,
+  {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
+type Db=ReturnType<typeof dbClient>
+
+async function authenticate(req:Request,db:Db) {
+  const token=req.headers.get('authorization')?.match(/^Bearer\s+([^\s]+)$/i)?.[1]
+  if(!token) throw new Problem(401,'unauthorized')
+  const {data,error}=await db.auth.getUser(token)
+  const user=data?.user
+  if(error||!user?.id||user.is_anonymous) throw new Problem(401,'unauthorized')
+  if(user.factors?.some(f=>f.status==='verified')){
+    let ok=false
+    try {
+      const claims=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))
+      ok=claims.sub===user.id && claims.aal==='aal2'
+    } catch { /* deny unverified assurance */ }
+    if(!ok) throw new Problem(403,'second_factor_required')
+  }
+  const staff=await db.from('staff').select('id,role,is_active').eq('id',user.id).maybeSingle()
+  if(staff.error) throw staff.error
+  if(staff.data){
+    if(staff.data.is_active!==true||!['admin','super_admin','accountant'].includes(staff.data.role)) throw new Problem(403,'forbidden')
+    return {id:user.id,finance:true}
+  }
+  const customer=await db.from('customer_directory').select('is_active').eq('auth_user_id',user.id).maybeSingle()
+  if(customer.error) throw customer.error
+  if(customer.data?.is_active!==true) throw new Problem(403,'forbidden')
+  return {id:user.id,finance:false}
+}
+const sessionView=(row:Json)=>{
+  const {id,invoice_id,provider,status,amount,currency,expires_at}=row
+  const pending=status==='pending'&&(!expires_at||Date.parse(String(expires_at))>Date.now()) &&
+    !['REFUNDED','PARTIALLY_REFUNDED','REVERSED','CHARGEBACK'].includes(String(row.provider_status))
+  return {id,invoice_id,provider,status,amount,currency,expires_at,
+    checkout_url:pending?row.checkout_url:null,qr_code:pending?row.qr_code:null,readable_code:pending?row.readable_code:null}
+}
+const gatewayRow=(data:unknown):Json=>{
+  const row=Array.isArray(data)?data[0]:data
+  if(!row?.id) throw new Problem(503,'service_unavailable')
+  return row
+}
+const returnLink=()=>{
+  const url=new URL(securePaymentUrl(Deno.env.get('PAYMENT_FINISH_URL')||'https://globallcloud.com/#finance'))
+  if(!origins.has(url.origin)) throw new Problem(503,'checkout_unavailable')
+  if(url.pathname.startsWith('/payment-checkout')) return url.origin+'/#finance'
+  return url.href
+}
+const callback=(provider:PaymentProvider)=>securePaymentUrl(Deno.env.get(provider==='qicard'?'QICARD_WEBHOOK_URL':'FIB_CALLBACK_URL')?.trim() ||
+  `${Deno.env.get('SUPABASE_URL')}/functions/v1/payment-webhook/${provider}`)
+const createSession=async(req:Request,db:Db,actor:string,body:Json)=>{
+  const provider=providerOf(body.provider)
+  const invoice=uuid(body.invoice_id)
+  if(!checkoutEnabled(provider)) throw new Problem(503,'checkout_unavailable')
+  const finishPaymentUrl=returnLink(),notificationUrl=callback(provider)
+  const header=req.headers.get('x-idempotency-key'),key=body.idempotency_key??header
+  const amount=body.amount
+  if((header && key!==header)||typeof key!=='string'||!/^[A-Za-z0-9._:-]{8,180}$/.test(key)||
+     typeof amount!=='number'||!Number.isFinite(amount)||amount<=0||amount!==Math.round(amount*100)/100)
+    throw new Problem(400,'invalid_payment')
+  const opened=await db.rpc('gc_checkout_begin',{p_actor:actor,p_invoice:invoice,p_provider:provider,p_amount:amount,p_key:key})
+  if(opened.error){
+    if(opened.error.message==='gc_forbidden') throw new Problem(404,'not_found')
+    if(['gc_invalid','gc_pending_checkout','gc_conflict'].includes(opened.error.message)) throw new Problem(409,'check_invoice')
+    throw opened.error
+  }
+  const row=gatewayRow(opened.data?.session)
+  if(opened.data.fresh!==true) return {session:sessionView(row),reused:true}
+  const base={p_actor:actor,p_session:row.id,p_provider:provider}
+  let attach:Json
+  try {
+    const payment=await createProviderPayment(provider,{requestId:String(row.id),amount:Number(row.amount),currency:String(row.currency),
+      finishPaymentUrl,notificationUrl,description:'Globall Cloud'})
+    if((payment.amount!=null&&payment.amount!==amount)||(payment.currency!=null&&payment.currency!=='IQD')||
+        (provider==='qicard'&&payment.providerRequestId!==row.id)) throw new Error('Invalid payment')
+    const link=payment.checkoutUrl?securePaymentUrl(payment.checkoutUrl):null
+    const valid=payment.validUntil?new Date(payment.validUntil).toISOString():null
+    const qr=payment.qrCode&&payment.qrCode.length<=300000&&/^data:image\/(png|jpeg);base64,[a-z0-9+/=]+$/i.test(payment.qrCode)?payment.qrCode:null
+    const code=payment.readableCode?.trim()
+    if((!link&&!qr&&!code)||(code&&code.length>128)||(valid&&Date.parse(valid)<=Date.now())) throw new Error('Invalid payment')
+    attach={...base,p_payment:paymentIdText(payment.providerPaymentId),p_request:payment.providerRequestId||null,p_status:payment.providerStatus||null,
+      p_link:link,p_qr:qr,p_code:code||null,p_until:valid,p_failed:false}
+  } catch {
+    await db.rpc('gc_checkout_attach',{...base,p_payment:null,p_request:null,p_status:null,p_link:null,p_qr:null,p_code:null,p_until:null,p_failed:true})
+    throw new Problem(502,'provider_unavailable')
+  }
+  // Do not mark a working checkout failed on an ambiguous database timeout.
+  const saved=await db.rpc('gc_checkout_attach',attach)
+  if(saved.error) throw saved.error
+  return {session:sessionView(gatewayRow(saved.data)),reused:false}
+}
+
+Deno.serve(async(req:Request)=>{
+  const reply=(body:Json,status=200)=>new Response(JSON.stringify(body),{status,headers:headers(req)})
+  const origin=req.headers.get('origin')
+  if(origin&&!origins.has(origin)) return reply({error:'forbidden'},403)
+  if(req.method==='OPTIONS') return new Response(null,{status:204,headers:headers(req)})
+  if(!['GET','POST'].includes(req.method)) return reply({error:'method_not_allowed'},405)
+  try {
+    const db=dbClient(),actor=await authenticate(req,db)
+    const params=new URL(req.url).searchParams
+    if(req.method==='GET' && params.has('invoice_id')){
+      const inv=await db.from('shipment_invoices').select('id,invoice_number,customer_user_id,total,paid_total,currency,status,due_at').eq('id',uuid(params.get('invoice_id'))).maybeSingle()
+      if(inv.error) throw inv.error
+      if(!inv.data||(!actor.finance&&inv.data.customer_user_id!==actor.id)||['draft','void'].includes(inv.data.status)) return reply({error:'not_found'},404)
+      const {id,invoice_number,total,paid_total,currency,status,due_at}=inv.data
+      return reply({invoice:{id,invoice_number,total,paid_total,currency,status,due_at},
+        providers:{qicard:checkoutEnabled('qicard'),fib:checkoutEnabled('fib')}})
+    }
+    const body:Json=req.method==='GET'?{}:await (async()=>{
+      const raw=await req.text()
+      if(raw.length>8192) throw new Problem(413,'too_large')
+      try {return JSON.parse(raw)||{}} catch {throw new Problem(400,'invalid_request')}
+    })()
+    const input=(body.data??body) as Json
+    if(body.action==='create') return reply(await createSession(req,db,actor.id,input))
+    if(req.method==='POST'&&body.action!=='status'&&body.action!=='cancel') return reply({error:'invalid_action'},400)
+    const id=uuid(req.method==='GET'?params.get('session_id'):input.session_id)
+    const {data:row,error}=await db.from('payment_sessions').select('id,invoice_id,customer_user_id,provider,provider_payment_id,provider_status,status,amount,currency,checkout_url,qr_code,readable_code,expires_at')
+      .eq('id',id).maybeSingle()
+    if(error) throw error
+    if(!row||(!actor.finance&&row.customer_user_id!==actor.id)) return reply({error:'not_found'},404)
+    if(req.method==='GET'||row.status!=='pending'||!row.provider_payment_id) return reply({session:sessionView(row)})
+    const provider=providerOf(row.provider),payment=paymentIdText(row.provider_payment_id)
+    if(body.action==='cancel') await cancelProviderPayment(provider,payment)
+    // A successful HTTP cancellation request can race with payment. Always use
+    // the fresh bank status, including a payment which won the race.
+    const checked=await getProviderPayment(provider,payment)
+    const cancelled=body.action==='cancel'&&['CANCELLED','CANCELED'].includes(checked.providerStatus||'')
+    const result=await db.rpc('gc_gateway_result',gatewayResult(row,checked,cancelled?'cancel':'status'))
+    if(result.error) throw result.error
+    return reply({session:sessionView(gatewayRow(result.data))})
+  } catch (error) {
+    if(error instanceof Problem) return reply({error:error.message},error.status)
+    return reply({error:'service_unavailable'},503)
+  }
+})
