@@ -16,7 +16,8 @@ const call=async (action:string, role='super_admin',data:Row={},meta:Row={})=>{
           table==='customer_directory'?{id:user,is_active:true}:table==='pricing_rates'?route:null})}
       return api
     },
-    rpc:(name:string,args:Row)=>{calls.push({name,args});return {data:name==='calculate_logistics_price'?
+    rpc:(name:string,args:Row)=>{calls.push({name,args});return {data:name==='gc_finance_document'?
+      {type:args.p_kind,record:{id:args.p_id}}:name==='calculate_logistics_price'?
       {ok:true,rate_key:route.rate_key,rate_usd:12,exchange_rate:1500,usd:3.33,iqd:5000,minimum_applied:true}:null}},
   }
   const req=new Request('https://example.org',{method:'POST',headers:{origin:'https://globallcloud.com',
@@ -127,4 +128,22 @@ Deno.test('Customers can only read and file their own reports and cannot send st
     args.p_reference===null && args.p_case===null && args.p_revision===0)
   await dispatch(stub,{id:user,role:'admin',branch:'all'},'case_update',{...valid,id:rate,revision:5,status:'resolved'})
   check(calls[1].args.p_customer===null && calls[1].args.p_actor===user && calls[1].args.p_revision===5)
+})
+Deno.test('Financial exports are customer-only and the request cannot select a different owner or send a total',async()=>{
+  const action='financial_document'
+  for (const role of ['super_admin','finance','staff','disabled']) {
+    const r=await call(action,role,{kind:'statement'})
+    check(r.status===403 && !r.calls.length)
+  }
+  for(const data of [{kind:'statement',id:rate},{kind:'payment',id:user},{kind:'receipt',id:'*'},{kind:'invoice'}]){
+    const r=await call(action,'customer',data)
+    check(r.status===400 && !r.calls.length)
+  }
+  for(const kind of ['statement','invoice','receipt','cargo_receipt']){
+    const id=kind==='statement'?null:rate
+    const r=await call(action,'customer',{kind,id,p_actor:rate,p_customer:rate,amount:10000})
+    const {name,args}=r.calls[0]
+    check(r.status===200 && name==='gc_finance_document' && args.p_actor===user &&
+      args.p_customer===user && args.p_id===id && !('amount' in args) && r.body.document.type===kind)
+  }
 })

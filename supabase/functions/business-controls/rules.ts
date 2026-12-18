@@ -10,7 +10,7 @@ const warehouses = new Set([...managers,'operations','warehouse','warehouse_uae'
 const locations = ['dubai','china','usa']
 const catalogColumns = 'id,origin_key,destination_key,transport_mode,product_type,unit,amount,currency,transit_min_days,transit_max_days,effective_from,effective_to,is_active,updated_at'
 const transitColumns = 'kind,id,code,origin,mode,status,eta_day,reason,estimated,days_left'
-const customerActions = new Set(['catalog','quote','arrivals','cases','case_count','case_thread','new_case','case_reply'])
+const customerActions = new Set(['catalog','quote','financial_document','arrivals','cases','case_count','case_thread','new_case','case_reply'])
 class Fault extends Error { constructor(public status:number, message:string) { super(message) } }
 function guard(allowed:unknown) { if (!allowed) throw new Fault(403,'forbidden') }
 function reject():never { throw new Fault(400,'invalid') }
@@ -205,6 +205,18 @@ async function saveCase(db:Db,who:User,action:string,input:Row) {
 }
 export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<Row> {
   switch (action) {
+    case 'financial_document': {
+      guard(customer(who))
+      if (!['invoice','receipt','cargo_receipt','statement'].includes(input.kind)) reject()
+      if (input.kind==='statement' && input.id!=null) reject()
+      const recordId=input.kind==='statement'?null:id(input.id)
+      const document=result(await db.rpc('gc_finance_document',{
+        p_actor:who.id,p_customer:who.directory,p_kind:input.kind,p_id:recordId,
+      }))
+      if (document?.type!==input.kind || !document.record || (recordId && document.record.id!==recordId))
+        throw new Fault(503,'unavailable')
+      return {document}
+    }
     case 'arrivals': {
       guard(customer(who))
       const q=db.from('gc_customer_targets').select('source,item_id,eta_day,days_left,estimated,reason')

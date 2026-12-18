@@ -42,5 +42,5 @@ try{
  await exec('reset role;grant insert on staff_activity_log to service_role');
  console.log('✓ Atomic receive, append-only decision, owner change, duplicate, invalid staff, failed audit rollback and restricted RPC grants');
  const ctx={read,exec,query,migr,fail,sid,staff,staff2,load,c1,c2,session,alert,uid,uid2,assert,db}
- for (const f of ['finance','owner','customer']) await (await import('./'+f+'.mjs')).default(ctx);
+ for (const f of ['finance','owner','customer','documents']) await (await import('./'+f+'.mjs')).default(ctx);
 }catch(e){console.error(e.code,e.message,e.detail,e.where,e.position,e.stack?.split('\n').slice(0,5));process.exitCode=1;}finally{await db.close()}

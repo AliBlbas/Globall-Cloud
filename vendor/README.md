@@ -27,3 +27,14 @@ minified and exposes the same `QRCode` global.
 The Tesseract worker files in `tesseract-7.0.0/` and the standalone entry point
 `/gc-barcode-worker-20261218.js` compile WebAssembly. They are served with their own worker policy (`script-src 'self' 'wasm-unsafe-eval'`),
 set in both `_headers` and `functions/_middleware.js`. Pages keep the strict CSP.
+
+## Local financial PDF assets
+
+Loaded on demand in a same-origin worker. These assets use the same font family as the portal.
+
+| File | Source | File SHA-256 |
+| --- | --- | --- |
+| `pdfkit-0.21.0.min.js` | pdfkit@0.21.0 standalone with whitespace and identifiers minified by terser@5.51.4 (compress false, mangle true), MIT license prefixed | `da1c1feb19dbc1c0532d09553edf960f26a937620ae23b57087a27076685dc5a` |
+| `bidi-1.1.0.min.js` | bidi-js@1.1.0 dist/bidi.min.js, MIT license prefixed | `8b956eba32e302e7a7c45f45bde493fe5f8b1e22ddfba7a3fe1dda1da9980768` |
+| `fonts/vazirmatn-medium-33.0.3.ttf` | vazirmatn@33.0.3 Medium, OFL 1.1 | `b986623e4ddef10755e04be39f8ea7bcb1dc08bfe8dd0aa6af395736f256ad4a` |
+| `fonts/vazirmatn-bold-33.0.3.ttf` | vazirmatn@33.0.3 Bold, OFL 1.1 | `f635fdbea28f265de395ba83b4b1570dcf2f58d13c65469e61903b1c2d2ae723` |

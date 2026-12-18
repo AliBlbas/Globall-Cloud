@@ -984,7 +984,7 @@
       </div>
       ${box.id === 'finCargo' ? `<p class="fine">${ft('cargoHint')}</p>` : ''}
       ${Number(acc.unpriced_lines) > 0 ? `<p class="fine">${ltrText(num(acc.unpriced_lines, 0))} ${ft('unpriced')}</p>` : ''}
-      ${payments.length ? `<details class="cargo-payments" ${opened ? 'open' : ''}><summary>${ft('payments')} (${ltrText(num(payments.length, 0))})</summary><ul>${payments.map(payment => `<li><span>${esc(finDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(ft(payment.method) || ft('other'))}${payment.load_code ? ` · ${ft('load')} ${ltrText(payment.load_code)}` : ''}</small></li>`).join('')}</ul></details>` : ''}`;
+      ${payments.length ? `<details class="cargo-payments" ${opened ? 'open' : ''}><summary>${ft('payments')} (${ltrText(num(payments.length, 0))})</summary><ul>${payments.map(payment => `<li><span>${esc(finDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(ft(payment.method) || ft('other'))}${payment.load_code ? ` · ${ft('load')} ${ltrText(payment.load_code)}` : ''}</small>${payment.id&&Number(payment.amount)>0?pdfControl('cargo_receipt',payment.id):''}</li>`).join('')}</ul></details>` : ''}`;
     }
   };
   const renderCargo = () => {
@@ -1257,12 +1257,34 @@
   // The site choice is local. Only an explicit profile save updates the account.
   // Older per-customer preferences are still read on first use.
   const FIN_WORDS = {
+    doc_statement: ['کشفی تەواوی هەژمار','كشف الحساب الكامل','Full account statement'],
+    doc_invoice: ['پسووڵە','فاتورة','Invoice'],
+    doc_receipt: ['وەسڵی پارەدان','إيصال دفع','Payment receipt'],
+    doc_cargo_receipt: ['وەسڵی کارگۆ','إيصال دفع الشحن','Cargo payment receipt'],
+    doc_wait: ['فایلی PDF ئامادە دەکرێت…','جارٍ إعداد ملف PDF…','Preparing PDF…'],
+    doc_save: ['داگرتنی PDF','تنزيل ملف PDF','Download PDF'],
+    doc_retry: ['فایلی PDF ئامادە نەبوو. پەڕەکە نوێ بکەرەوە و دووبارە هەوڵ بدەرەوە.','تعذر إعداد ملف PDF. حدّث الصفحة وحاول مرة أخرى.','Could not create the PDF. Refresh the page and try again.'],
+    doc_page: ['لاپەڕە','الصفحة','Page'],
+    doc_time: ['کاتی هەولێر','توقيت أربيل','Erbil time'],
+    doc_currency: ['جۆری دراو','العملة','Currency'],
+    doc_status: ['دۆخ','الحالة','Status'],
+    doc_quantity: ['بڕ','الكمية','Quantity'],
+    doc_unit: ['نرخی یەکە','سعر الوحدة','Unit price'],
+    doc_received: ['بڕی وەرگیراو','المبلغ المستلم','Amount received'],
+    doc_amount: ['بڕی پارە','المبلغ','Amount'],
+    doc_usd: ['بەرامبەر بە دۆلار','المعادل بالدولار','USD equivalent'],
+    doc_reference: ['ژمارەی بەڵگە','المرجع','Reference'],
+    doc_fx: ['نرخی ئاڵوگۆڕ','سعر الصرف','Exchange rate'],
+    doc_bill: ['بە ناوی','باسم','Billed to'],
+    doc_cargo_paid: ['پارەدانەکانی کارگۆ','مدفوعات الشحن','Cargo payments'],
+    doc_receipt_info: ['ئەم وەسڵە تەنها بڕی وەرگیراو لەو بەروارەدا پشتڕاست دەکاتەوە. بۆ باڵانسی ئێستا کشفی هەژمار ببینە.','يثبت هذا الإيصال المبلغ المستلم في التاريخ المذكور. للاطلاع على الرصيد الحالي راجع كشف الحساب.','This receipt records the amount received on the date shown. See your account statement for the current balance.'],
+    doc_summary_info: ['لیستی پارەدان و جووڵەکان بۆ وردەکارییە و دووبارە لە کۆی هەژمار هەژمار ناکرێت.','تُعرض المدفوعات والحركات للتفصيل ولا تُحتسب مرة أخرى ضمن الإجماليات.','Payments and account activity are listed for reference and are counted only once.'],
     finance: ['دارایی', 'المالية', 'Finance'],
     subtitle: ['پسووڵە، پارەدان و جووڵەی هەژمار', 'الفواتير والمدفوعات وحركة الحساب', 'Invoices, payments and account activity'],
     language: ['زمانی ماڵپەڕ', 'لغة الموقع', 'Site language'],
     scope: ['کۆی پسووڵە نوێکان، جگە لە ڕەشنووس و هەڵوەشاوەکان', 'إجمالي الفواتير الأخيرة باستثناء المسودات والملغاة', 'Recent invoice totals exclude drafts and voids'],
     billed: ['کۆی پسووڵەکان', 'إجمالي الفواتير', 'Total invoiced'],
-    paidTotal: ['دراو', 'المبلغ المدفوع', 'Amount paid'],
+    paidTotal: ['پارەی دراو', 'المبلغ المدفوع', 'Amount paid'],
     balance: ['ماوە', 'المتبقي', 'Balance due'],
     invoice: ['پسووڵە', 'فاتورة', 'Invoice'],
     invoices: ['پسووڵەکان', 'الفواتير', 'Invoices'],
@@ -1442,6 +1464,88 @@
   const invoiceDate = item => finDate(item.invoice_date || item.issued_at || item.created_at, false);
   const invoiceButton = item => payableOnline(item) ? `<button type="button" class="btn primary sm" data-pay-invoice="${esc(item.id)}" aria-label="${ft('payFor')} ${esc(item.invoice_number || '')}">${icon('wallet')}${ft('pay')}</button>` : '';
   const finMoney = (item, value) => `<bdi dir="ltr">${esc(money(value, item.currency))}</bdi>`;
+  const pdfControl=(kind,id='')=>`<button type="button" class="btn ghost" translate="no" data-fin-pdf="${kind}"
+    data-record="${esc(id)}">${esc(ft('doc_'+kind))} <bdi dir="ltr">PDF</bdi></button>`;
+  const exportable=item=>item?.id&&['issued','partially_paid','overdue','paid'].includes(invoiceStatus(item));
+  let activeExport=null,releasePdf=null;
+  const makePdf=(document,lang,signal)=>new Promise((resolve,reject)=>{
+    const worker=new Worker('/app/finance-pdf-worker.js?v=20261218-docs-1');
+    const timeout=setTimeout(()=>finish(),60000);
+    const stop=()=>finish();
+    function finish(file){
+      clearTimeout(timeout);
+      signal.removeEventListener('abort',stop);
+      worker.terminate();
+      if(file instanceof Blob && file.type==='application/pdf' && file.size>800)resolve(file);
+      else reject(new Error('document'));
+    }
+    if(signal.aborted)return stop();
+    signal.addEventListener('abort',stop,{once:true});
+    worker.onerror=worker.onmessageerror=stop;
+    worker.onmessage=e=>finish(e.data?.file);
+    const strings=Object.fromEntries(Object.keys(FIN_WORDS).map(k=>[k,FIN_WORDS[k][FIN_LANGS.indexOf(lang)]]));
+    worker.postMessage({document,lang,strings});
+  });
+  const downloadFinance=async target=>{
+    const workspace=state.workspace;
+    const kind=target.dataset.finPdf,id=target.dataset.record||null;
+    const active=()=>currentWorkspace(workspace)&&!state.accountBlocked&&!state.resetting&&!!state.data;
+    if(!active()||!['invoice','statement','receipt','cargo_receipt'].includes(kind)||
+      ((kind==='statement')!==(id===null)))return;
+    if(activeExport)return toast(ft('doc_wait'));
+    releasePdf?.();
+    const label=target.textContent,lang=financeLang;
+    activeExport=target;
+    target.disabled=true;
+    target.setAttribute('aria-busy','true');
+    target.textContent=ft('doc_wait');
+    const status=document.createElement('span');
+    status.className='fine';
+    status.setAttribute('role','status');
+    status.setAttribute('translate','no');
+    target.after(status);
+    try{
+      const response=await business('financial_document',{kind,id},workspace);
+      const snapshot=response.document;
+      if(!active()||snapshot?.type!==kind||!snapshot.record||(id&&snapshot.record.id!==id))
+        throw new Error('unavailable');
+      const file=await makePdf(snapshot,lang,workspace.controller.signal);
+      if(!active()||!status.isConnected||target.closest('[hidden],dialog:not([open])'))return;
+      // Leave a short-lived direct link for browsers requiring a second user gesture.
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(file);
+      const date=new Date(Date.parse(snapshot.generated)+10800000).toISOString().slice(0,10);
+      const suffix=id?'-'+id.replace(/[^a-z0-9]/gi,'').slice(-8):'';
+      link.download='Globall-Cloud-'+kind+'-'+lang+'-'+date+suffix+'.pdf';
+      link.className='fin-link';
+      link.textContent=ft('doc_save');
+      status.replaceChildren(link);
+      const release=()=>{
+        clearTimeout(expire);
+        workspace.controller.signal.removeEventListener('abort',release);
+        URL.revokeObjectURL(link.href);
+        status.remove();
+        if(releasePdf===release)releasePdf=null;
+      };
+      const expire=setTimeout(release,120000);
+      workspace.controller.signal.addEventListener('abort',release,{once:true});
+      releasePdf=release;
+      link.click();
+    }catch{
+      if(active()){
+        status.textContent=ft('doc_retry');
+        status.setAttribute('role','alert');
+        if(!status.isConnected)toast(ft('doc_retry'),'error');
+        setTimeout(()=>status.remove(),10000);
+      }
+    }finally{
+      target.removeAttribute('aria-busy');
+      target.textContent=label;
+      target.disabled=false;
+      if(activeExport===target)activeExport=null;
+      if(!status.hasChildNodes())status.remove();
+    }
+  };
   const renderInvoiceList = () => {
     if (!state.data || state.accountBlocked) return;
     const invoices = data().invoices || [];
@@ -1497,6 +1601,7 @@
         ${facts('balance', isBillable(item) ? finMoney(item, invoiceDue(item)) : '—')}
       </dl>
       <div class="actions"><button type="button" class="btn" data-fin-print>${ft('print')}</button>
+        ${exportable(item)?pdfControl('invoice',item.id):''}
         ${invoiceButton(item) || (invoiceDue(item) ? `<a class="btn" href="${SUPPORT_WHATSAPP}" target="_blank" rel="noopener noreferrer">${ft('offlineHint')}</a>` : '')}</div>`;
     if (!dialog.open) dialog.showModal();
   };
@@ -1524,6 +1629,8 @@
   };
   const renderFinance = () => {
     localizeFinance();
+    byId('finExport').innerHTML=state.data&&!state.accountBlocked?pdfControl('statement'):'';
+    if(state.accountBlocked||!state.data)releasePdf?.();
     if (byId('finDetail').open) showInvoice(detailId);
     if (state.accountBlocked || !state.data) {
       if (byId('payDialog').open) byId('payDialog').close();
@@ -1551,7 +1658,8 @@
       const invoice = invoices.find(row => row.id === item.invoice_id);
       return `<div class="row-item">
         <div class="row"><strong dir="ltr">${esc(money(item.amount, item.currency))}</strong>${finPill(item.status)}</div>
-        <div class="meta"><bdi>${esc(payWay(item))}</bdi><span>${esc(finDate(item.paid_at || item.created_at))}</span></div>
+        <div class="meta">${item.transaction_type?`<span>${esc(ft(item.transaction_type)||ft('transaction'))}</span>`:''}<bdi>${esc(payWay(item))}</bdi><span>${esc(finDate(item.paid_at || item.created_at))}</span></div>
+        ${item.id&&item.transaction_type==='payment'&&item.status==='succeeded'&&Number(item.amount)>0&&exportable(invoice)?pdfControl('receipt',item.id):''}
         ${invoice ? `<button type="button" class="fin-link" data-fin-detail="${esc(invoice.id)}">${ft('invoice')} <bdi>${esc(invoice.invoice_number || '—')}</bdi></button>` : ''}
       </div>`;
     }).join('') : empty('wallet', ft('noPayments'), ft('paymentHint'));
@@ -2745,6 +2853,7 @@
         return undefined;
       }
       if (d.finDetail) { closeDrawer(); return showInvoice(d.finDetail); }
+      if (d.finPdf) return downloadFinance(target);
       if (d.finPrint !== undefined && byId('finDetail').open && !state.accountBlocked) return window.print();
       if (d.finMore !== undefined && !state.accountBlocked) {
         moveLimit += 20;
