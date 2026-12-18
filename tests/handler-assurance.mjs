@@ -90,3 +90,140 @@ for (const [slug, verbs] of Object.entries(methods)) {
   }
 }
 console.log('✓',count,'session checks and',origins,'browser origin checks passed across',Object.keys(methods).length,'staff and customer handlers.')
+
+// Run the actual read-only invoice helper with the same identity boundary.
+// The test double has no mutation methods, and uses only invented invoices.
+{
+  let handler, active, invoices, issue, calls
+  const token='Bearer fixture.'+Buffer.from(JSON.stringify({sub:subject,aal:'aal2'})).toString('base64url')+'.fixture'
+  const privateError='internal fixture details must stay private'
+  const mock={from(table){
+    const call={table,filters:{},order:[]}
+    calls.push(call)
+    return {
+      select(names,opts){call.fields=names;call.count=opts?.count;return this},
+      eq(name,value){call.filters[name]=value;return this},
+      in(name,list){call.filters[name]=[...list];return this},
+      order(name){call.order.push(name);return this},
+      async maybeSingle(){
+        if(issue==='lookup')return {data:null,error:{message:privateError}}
+        return {data:active,error:null}
+      },
+      async range(start,end){
+        call.start=start
+        if(issue==='service')throw Error(privateError)
+        if(issue==='page' && start)return {data:[],error:{message:privateError}}
+        const rows=invoices.filter(r=>r.customer_user_id===call.filters.customer_user_id && call.filters.status?.includes(r.status))
+        const count=issue==='missing'?null:issue==='limit'?5001:issue==='changed' && start?rows.length+1:rows.length
+        return {data:issue==='empty' && start ? [] : rows.slice(start,end+1),count,error:null}
+      },
+    }
+  }}
+  moduleAt('customer-debt-assistant/index.ts',{
+    Deno:{env:{get:key=>settings[key]},serve:f=>{handler=f}},
+    require(id){
+      if(id==='../_shared/assured-user.ts')return identity
+      if(id==='npm:@supabase/supabase-js@2')return {createClient:(_,key)=>key==='service-fixture'?mock:{auth:{
+        async getUser(){return {data:{user:enrolled},error:null}}
+      }}}
+      throw Error('Unexpected dependency')
+    },
+  })
+  let checked=0
+  const ask=async (input,expected=200)=>{
+    calls=[]
+    const res=await handler(new Request('https://fixture.invalid/',{method:'POST',headers:{Authorization:token},body:JSON.stringify(input)}))
+    const result=await res.json()
+    assert.equal(res.headers.get('cache-control'),'no-store')
+    assert.equal(res.status,expected)
+    assert.ok(!JSON.stringify(result).includes(privateError))
+    if(expected!==200)assert.deepEqual(Object.keys(result),['error'])
+    for(const call of calls){
+      if(call.table==='customer_directory'){
+        assert.deepEqual(call.filters,{auth_user_id:subject})
+        assert.doesNotMatch(call.fields,/email|phone|name/)
+      } else {
+        assert.equal(call.table,'shipment_invoices')
+        assert.deepEqual(call.filters,{customer_user_id:subject,status:['issued','partially_paid','overdue']})
+        assert.equal(call.count,'exact')
+        assert.deepEqual(call.order,['issued_at','id'])
+      }
+    }
+    checked++
+    return result
+  }
+  const activeCustomer={code:'GC-100',gc_code:'GC-101',preferred_language:'ckb',is_active:true}
+  const question={lang:'en-US',text:'How much do I owe?',gc_code:'GC-200',customer_user_id:'other'}
+  const invoice=(id,props={})=>({id:String(id),invoice_number:'INV-'+id,shipment_id:'T'+id,customer_user_id:subject,status:'issued',total:0.3,paid_total:'0.20',currency:'usd',...props})
+  active=activeCustomer
+  invoices=[
+    invoice(1),invoice(2,{status:'partially_paid',total:'0.4'}),invoice(3,{status:'overdue',total:2100,paid_total:100,currency:'IQD'}),
+    invoice(4,{status:'paid'}),invoice(5,{status:'draft'}),invoice(6,{status:'void'}),invoice(7,{paid_total:0.30}),
+    invoice(8,{customer_user_id:'other'}),invoice(9,{customer_user_id:null}),
+  ]
+  const en=await ask(question)
+  assert.equal(en.lang,'en')
+  assert.equal(en.gc_code,activeCustomer.gc_code)
+  assert.equal(en.scope,'linked_shipment_invoices')
+  assert.match(en.answer,/0\.3 USD.*2,000 IQD.*cargo balance is separate/)
+  assert.deepEqual(en.outstanding,{USD:0.3,IQD:2000})
+  assert.deepEqual(en.open_invoices.map(x=>x.id),['1','2','3'])
+  assert.ok(en.open_invoices.every(x=>x.payment_url==='/#finance'))
+  assert.equal(en.payment_url,'/#finance')
+  for(const text of ['ما هو رصيدي؟','كَمْ عَلَيَّ؟','كم عليّ من الدين؟','كم ديوني؟','كم المتبقي على الفواتير؟']){
+    const ar=await ask({locale:'ar-IQ',text})
+    assert.equal(ar.intent,'debt',text)
+    assert.match(ar.answer,/الشحن منفصل/)
+  }
+  for(const text of ['چەند قەرزارم؟','باڵانسم چەندە؟','پسوڵەکانم']){
+    const ku=await ask({lang:'ku',text})
+    assert.equal(ku.intent,'debt')
+    assert.match(ku.answer,/حیسابی کارگۆ/)
+  }
+  active={...activeCustomer,preferred_language:'ar',gc_code:null}
+  const help=await ask({text:'المدينة'})
+  assert.equal(help.lang,'ar')
+  assert.equal(help.gc_code,activeCustomer.code)
+  assert.equal(help.intent,'help')
+  assert.deepEqual(calls.map(c=>c.table),['customer_directory'])
+  for(const [lang,text,phrase] of [
+    ['en','Where do I pay?',/cannot collect a payment/],
+    ['ar','كيف أدفع؟',/قسم المالية/],
+    ['ckb','چۆن پارە بدەم؟',/بەشی دارایی/],
+  ]){
+    const guide=await ask({lang,text})
+    assert.equal(guide.lang,lang)
+    assert.match(guide.answer,phrase)
+    assert.equal(guide.payment_url,'/#finance')
+    assert.deepEqual(calls.map(c=>c.table),['customer_directory'])
+  }
+  for(const text of [null,'   ',4,{},'x'.repeat(501)]){
+    await ask({text},400)
+    assert.equal(calls.length,0)
+  }
+  for(const user of [null,{...activeCustomer,is_active:false},{...activeCustomer,is_active:null}]){
+    active=user
+    await ask(question,403)
+    assert.deepEqual(calls.map(c=>c.table),['customer_directory'])
+  }
+  active=activeCustomer
+  invoices=[]
+  const empty=await ask(question)
+  assert.deepEqual(empty.outstanding,{})
+  assert.equal(empty.payment_url,null)
+  assert.match(empty.answer,/no unpaid amount on invoices.*cargo balance is separate/)
+  invoices=Array.from({length:503},(_,i)=>invoice(i))
+  const bulk=await ask(question)
+  assert.deepEqual(bulk.outstanding,{USD:50.3})
+  assert.equal(bulk.open_invoices.length,503)
+  assert.deepEqual(calls.slice(1).map(c=>c.start),[0,250,500])
+  for(issue of ['empty','page','changed','missing','lookup','service','limit'])await ask(question,503)
+  issue=null
+  invoices[500]=invoice(1)
+  await ask(question,503)
+  for(const bad of [{paid_total:null},{paid_total:4},{total:'0.009'},{currency:''},{currency:'__proto__'},{total:null}]){
+    invoices=[invoice(11,bad)]
+    await ask(question,503)
+  }
+  console.log('✓',checked,'read-only invoice responses including three languages, exact currency totals, pagination, scoped access and incomplete results.')
+}
