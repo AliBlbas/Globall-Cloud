@@ -8,6 +8,7 @@ try {
 for(const width of [375,1280]){
  const c=await b.newContext({viewport:{width,height:812}});await seedSession(c,'staff');
  const page=await c.newPage();await installMocks(page,{role:'staff'});await page.goto((process.env.GC_SITE_URL || 'http://127.0.0.1:8788') + '/staff-os-v5.html?tab=shipments');
+ await page.waitForFunction(()=>typeof window.gcStaffLoadTab==='function' && window.__gcStaffEnhancementsLoaded && document.getElementById('logoutBtn'));
  const labels={dubai:'دوبەی',china:'چین',usa:'ئەمریکا',erbil:'هەولێر'};
 
  for(const mode of ['shipments','warehouses']){

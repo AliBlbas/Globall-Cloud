@@ -299,6 +299,7 @@
     if (focus) byId('main').focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
     if (view === 'messages') openThreadFromState();
+    if (view === 'requests' && state.workspace) loadRates();
   };
 
   /* ------------------------------------------------------------------ */
@@ -1825,29 +1826,107 @@
   /* ------------------------------------------------------------------ */
   /* Requests and rates                                                  */
   /* ------------------------------------------------------------------ */
-  const RATES = {
-    chinaAir: { label: 'چین ← هەولێر (ئاسمانی)', transit: '7–10 ڕۆژ', unit: 'kg', kinds: [['normal', 'کاڵای ئاسایی', 9], ['screen', 'شاشە / LCD', 12], ['battery', 'کاڵای باتری‌دار', 14]] },
-    chinaSea: { label: 'چین ← هەولێر (دەریایی)', transit: '~60 ڕۆژ', unit: 'CBM', kinds: [['sea', 'باری دەریایی', 300]] },
-    usaAir: { label: 'ئەمریکا ← هەولێر (ئاسمانی)', transit: '10–15 ڕۆژ', unit: 'kg', kinds: [['usa', 'باری ئاسمانی', 13]] },
-    dubaiAir: { label: 'دوبەی ← هەولێر (ئاسمانی)', transit: '3–7 ڕۆژ', unit: 'دانە', kinds: [['usedPhone', 'iPhone / Android ـی بەکارهاتوو', 15], ['newPhone', 'iPhone 17 / S25–S26', 22], ['laptop', 'لاپتۆپ', 10.5], ['accessory', 'ئاکسسوارات', 8.25]] },
-    dubaiLand: { label: 'دوبەی ← هەولێر (وشکانی)', transit: '14–25 ڕۆژ', unit: 'kg', kinds: [['clothes', 'جل / Shein', 1.5], ['cosmetic', 'کۆسمێتیک / ئەلیکترۆنی', 4], ['perfume', 'عەتر / iHerb', 12]] },
+  const ct = (ku,ar,en) => ({ar,en})[window.GCLocale?.lang] || ku;
+  const business = async (action, values={}, workspace=state.workspace) => {
+    if (!currentWorkspace(workspace)) throw new Error('workspace');
+    const response = await callFn('business-controls',{method:'POST',auth:'required',
+      body:{action,data:values},signal:workspace.controller.signal});
+    if (!currentWorkspace(workspace) || response?.ok !== true) throw new Error('unavailable');
+    return response;
+  };
+  const productName = name => ({
+    __proto__:null,
+    'Battery':ct('باتری','بطارية','Battery'),
+    'General Cargo (No Battery/Screen)':ct('کاڵای ئاسایی بێ باتری و شاشە','بضائع عامة بدون بطارية أو شاشة','General cargo without a battery or screen'),
+    'Screen/Display':ct('شاشە','شاشة','Screen'),
+    'Container (Per Meter)':ct('کۆنتێنەر','حاوية','Container'),
+    'Accessories':ct('ئاکسسوارات','إكسسوارات','Accessories'),
+    'Android Phone':ct('مۆبایلی ئەندرۆید','هاتف أندرويد','Android phone'),
+    'Camera':ct('کامێرا','كاميرا','Camera'),
+    'Laptop':ct('لاپتۆپ','حاسوب محمول','Laptop'),
+    'Tablet':ct('تابلێت','جهاز لوحي','Tablet'),
+    'Used iPhone':ct('ئایفۆنی بەکارهاتوو','آيفون مستعمل','Used iPhone'),
+    'AirPods & Perfume':ct('ئێرپۆد و عەتر','سماعات وعطور','AirPods and perfume'),
+    'Cosmetics & Electronics':ct('جوانکاری و ئەلیکترۆنیات','مستحضرات تجميل وإلكترونيات','Cosmetics and electronics'),
+    'Shein / Clothing':ct('جلوبەرگ و شین','ملابس وشي إن','Shein and clothing'),
+    'General Goods':ct('کاڵای ئاسایی','بضائع عامة','General goods'),
+  })[name] || name;
+  const rateRouteName = ({origin,mode}) => {
+    const place = origin==='china'?ct('چین','الصين','China'):['us','usa'].includes(origin)
+      ?ct('ئەمریکا','أمريكا','USA'):ct('دوبەی','دبي','Dubai');
+    const via = mode==='air'?ct('ئاسمانی','جوي','Air'):mode==='sea'?ct('دەریایی','بحري','Sea'):ct('وشکانی','بري','Land');
+    return place+ct(' بۆ هەولێر',' إلى أربيل',' to Erbil')+' · '+via;
+  };
+  const rateState = { rows:[], version:0, load:0, timer:0, checked:0 };
+  const rateGroup = r => r.origin+'/'+r.mode;
+  const quoteUnavailable = () => ct('نرخی چالاک بەردەست نییە. داوای نرخ بنێرە یان دووبارە هەوڵ بدەوە.',
+    'تعذر تحميل السعر الحالي. اطلب عرض سعر أو حاول مجدداً.','Current price unavailable. Request a quote or try again.');
+  const setRateResult = (note,total='—') => {
+    byId('rateTotal').textContent=total;
+    byId('rateMeta').textContent=note;
   };
   const fillRateKinds = () => {
-    const route = RATES[byId('rateRoute').value];
-    byId('rateKind').innerHTML = route.kinds.map(([key, label, price]) => `<option value="${esc(key)}">${esc(label)} — $${esc(price)}/${esc(route.unit)}</option>`).join('');
-    byId('rateUnitLabel').textContent = route.unit === 'kg' ? 'کێش (kg)' : route.unit === 'CBM' ? 'قەبارە (CBM)' : 'ژمارەی دانە';
+    const current = byId('rateKind').value;
+    const options = rateState.rows.filter(r=>rateGroup(r)===byId('rateRoute').value);
+    byId('rateKind').innerHTML=options.map(r=>`<option value="${esc(r.id)}">${esc(productName(r.product))} · $${num(r.usd)} / ${r.unit==='cbm'?'CBM':'kg'}</option>`).join('');
+    if (options.some(row=>row.id===current)) byId('rateKind').value=current;
+    byId('rateUnitLabel').textContent=options[0]?.unit==='cbm'?ct('قەبارە (CBM)','الحجم (CBM)','Volume (CBM)'):ct('کێش (kg)','الوزن (kg)','Weight (kg)');
     computeRate();
   };
+  const drawRateRoutes = () => {
+    const selected=byId('rateRoute').value;
+    const routes=new Map(rateState.rows.map(r=>[rateGroup(r),rateRouteName(r)]));
+    byId('rateRoute').innerHTML=[...routes].map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('');
+    if (routes.has(selected)) byId('rateRoute').value=selected;
+    for (const id of ['rateRoute','rateKind','rateQty']) byId(id).disabled=!routes.size;
+    fillRateKinds();
+  };
   const computeRate = () => {
-    const route = RATES[byId('rateRoute').value];
-    const kind = route.kinds.find(([key]) => key === byId('rateKind').value) || route.kinds[0];
-    const qty = Math.max(0, Number(byId('rateQty').value || 0));
-    byId('rateTotal').textContent = `$${num(qty * kind[2])}`;
-    byId('rateMeta').textContent = `${route.label} · ماوەی گەیاندن ${route.transit} · $${kind[2]} بۆ هەر ${route.unit}`;
+    const version=++rateState.version, workspace=state.workspace;
+    window.clearTimeout(rateState.timer);
+    const row=rateState.rows.find(r=>r.id===byId('rateKind').value);
+    const quantity=Number(byId('rateQty').value);
+    if (!row) return setRateResult(quoteUnavailable());
+    if (!(quantity>0 && quantity<=100000) || !byId('rateQty').validity.valid) return setRateResult(ct('بڕێکی دروست بنووسە.','أدخل كمية صحيحة.','Enter a valid quantity.'));
+    setRateResult(ct('نرخ دەپشکنرێت…','جارٍ التحقق من السعر…','Checking the price…'));
+    rateState.timer=window.setTimeout(async()=>{
+      const current=()=>version===rateState.version && currentWorkspace(workspace);
+      try {
+        const q=await business('quote',{rate_id:row.id,quantity},workspace);
+        if (!current()) return;
+        if (q.rate_id!==row.id || q.quantity!==quantity || q.rate!==Number(row.usd) || q.unit!==row.unit ||
+            ![q.usd,q.iqd].every(v=>Number.isFinite(v) && v>=0)) throw new Error('price changed');
+        const days=row.max_days>0 ? (row.min_days>0 && row.max_days!==row.min_days ? row.min_days+'–':'')+
+          row.max_days+ct(' ڕۆژ',' أيام',' days') : '';
+        const summary=['$'+num(q.rate)+' / '+(row.unit==='cbm'?'CBM':'kg'),days,
+          q.minimum?ct('کەمترین کرێ حیساب کرا','طُبّق الحد الأدنى للأجرة','Minimum charge applied'):'',
+          ct('پشکنرا','تم التحقق','Checked')+' '+new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Baghdad',dateStyle:'short'}).format(new Date(q.checked_at))];
+        setRateResult(summary.filter(Boolean).join(' · '),'$'+num(q.usd)+' · '+num(q.iqd,0)+' IQD');
+      } catch { if(current()) setRateResult(quoteUnavailable()); }
+    },320);
+  };
+  const loadRates = async () => {
+    const workspace=state.workspace, seq=++rateState.load;
+    if (!currentWorkspace(workspace)) return;
+    ++rateState.version;
+    clearTimeout(rateState.timer);
+    const current=()=>currentWorkspace(workspace)&&seq===rateState.load;
+    byId('refreshRates').disabled=true;
+    for (const id of ['rateRoute','rateKind','rateQty']) byId(id).disabled=true;
+    setRateResult(ct('نرخەکان باردەکرێن…','جارٍ تحميل الأسعار…','Loading rates…'));
+    try {
+      const r=await business('catalog',{},workspace);
+      if (!current()) return;
+      rateState.rows=Array.isArray(r.rates)?r.rates.filter(x=>x.id && x.product && x.usd>0 && ['kg','cbm'].includes(x.unit)):[];
+      rateState.checked=Date.now();
+    } catch { if(current()) rateState.rows=[]; }
+    finally { if(current()){ byId('refreshRates').disabled=false; drawRateRoutes(); } }
   };
   const initRates = () => {
-    byId('rateRoute').innerHTML = Object.entries(RATES).map(([key, route]) => `<option value="${esc(key)}">${esc(route.label)}</option>`).join('');
-    fillRateKinds();
+    byId('rateForm').onsubmit=event=>{event.preventDefault();computeRate();};
+    byId('refreshRates').onclick=loadRates;
+    byId('refreshRates').textContent=ct('نوێکردنەوەی نرخ','تحديث الأسعار','Refresh prices');
+    ['rateKind','rateRoute','rateUnitLabel','rateMeta','refreshRates'].forEach(id=>{byId(id).translate=false;});
   };
 
   const compliance = () => {
@@ -2582,7 +2661,10 @@
     });
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && state.session) scheduleReload(300);
+      if (document.visibilityState === 'visible' && state.session) {
+        scheduleReload(300);
+        if (state.view==='requests' && Date.now()-rateState.checked>60000) loadRates();
+      }
     });
   };
 
@@ -2599,6 +2681,8 @@
     else renderFinance();
     if (state.view && VIEWS[state.view]) setFinHeading();
     renderCargoAccount();
+    byId('refreshRates').textContent=ct('نوێکردنەوەی نرخ','تحديث الأسعار','Refresh prices');
+    if (state.view==='requests' && !byId('refreshRates').disabled) drawRateRoutes();
   };
   window.addEventListener('gc:languagechange', refreshSiteLanguage);
   window.addEventListener('gc:localerestored', () => {

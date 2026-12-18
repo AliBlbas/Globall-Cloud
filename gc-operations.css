@@ -4,3 +4,94 @@
 .gc-journal-row button{min-height:44px}
 .gc-journal-row bdi{direction:ltr;unicode-bidi:isolate}
 .gc-journal-row button[hidden]{display:none!important}
+
+/* The native dialog stays above the handheld camera and fixed navigation. */
+body:has(dialog.gc-business[open]){overflow:hidden}
+dialog.gc-business{
+  --gb-bg:#f5f8fc;--gb-card:#fff;--gb-ink:#102740;--gb-sub:#405975;--gb-border:#cdd8e4;
+  --gb-blue:#075889;--gb-amber:#854311;--gb-alert:#fff3d9;--gb-mint:#d8f5ed;--gb-green:#075d4f;
+  width:min(1080px,calc(100vw - 24px));max-width:none;max-height:none;height:min(900px,92vh);height:min(900px,92dvh);
+  margin:auto;position:fixed;inset:0;padding:0;overflow:hidden;border-radius:20px;border:1px solid var(--gb-border);
+  background:var(--gb-bg);color:var(--gb-ink);font:500 15px/1.65 var(--font,system-ui,sans-serif);
+  box-shadow:0 18px 80px #00152555;text-align:start;color-scheme:light
+}
+html[data-gc-theme="dark"] dialog.gc-business{
+ --gb-bg:#081827;--gb-card:#10273c;--gb-ink:#f1f8ff;--gb-sub:#bdd1e5;--gb-border:#36536c;
+ --gb-blue:#92e4ff;--gb-amber:#ffdb98;--gb-alert:#382c22;--gb-mint:#0c3934;--gb-green:#88f6d9;color-scheme:dark}
+dialog.gc-business::backdrop{background:#031321ac;backdrop-filter:blur(4px)}
+dialog.gc-business[open]{display:flex;flex-direction:column}
+dialog.gc-business:not([open]){display:none}
+dialog.gc-business *{box-sizing:border-box;min-width:0;text-align:start;white-space:normal;overflow-wrap:anywhere}
+dialog.gc-business > header{display:flex;align-items:center;justify-content:space-between;padding:12px 20px;gap:8px;background:var(--gb-card)}
+dialog.gc-business h2,dialog.gc-business h3{color:var(--gb-ink);font-weight:800;line-height:1.45;margin:0}
+dialog.gc-business h2{font-size:clamp(18px,3vw,24px)}
+dialog.gc-business h3{font-size:17px;margin-block:16px 8px}
+dialog.gc-business > nav{display:flex;gap:6px;flex:none;overflow:auto;scrollbar-width:thin;padding:0 16px 10px;background:var(--gb-card);border-bottom:1px solid var(--gb-border)}
+dialog.gc-business > nav:empty{display:none}
+dialog.gc-business > nav button{flex:0 0 auto;white-space:nowrap}
+.gb-tools{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-block:12px}
+.gb-tools.gb-nav{margin-block:12px}
+body .gc-biz-open.gb-attention{box-shadow:inset 0 0 0 2px #cd842a!important}
+dialog.gc-business .gb-body{overflow:auto;overscroll-behavior:contain;padding:0 clamp(12px,2.4vw,26px) max(22px,env(safe-area-inset-bottom));flex:1}
+dialog.gc-business .gb-button,dialog.gc-business summary{
+  appearance:none;cursor:pointer;border:1px solid var(--gb-border);background:var(--gb-card);color:var(--gb-blue);
+  padding:9px 13px;min-height:44px;font:inherit;font-weight:700;border-radius:12px;text-decoration:none;line-height:1.5;max-width:100%
+}
+dialog.gc-business .gb-button{display:inline-flex;align-items:center;justify-content:center;text-align:center}
+dialog.gc-business summary{display:list-item}
+dialog.gc-business button[data-gb-close]{font-size:24px;width:44px;line-height:1;flex:none}
+dialog.gc-business button[aria-current],dialog.gc-business .gb-main{background:#08619a;color:white;border-color:#08619a}
+dialog.gc-business :is(a,button,summary):hover{border-color:var(--gb-blue)}
+dialog.gc-business :focus-visible{outline:3px solid #2896c8;outline-offset:2px}
+dialog.gc-business :disabled{opacity:.6;cursor:progress}
+dialog.gc-business .gb-info,dialog.gc-business small,dialog.gc-business label,dialog.gc-business .gb-cell>span{color:var(--gb-sub)}
+dialog.gc-business small{display:block;font-size:13px}
+dialog.gc-business .gb-info{font-size:14px;padding:10px 0;margin-block:4px 8px}
+dialog.gc-business .gb-grid,dialog.gc-business .gb-duo,dialog.gc-business .gb-form{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));margin-block:10px}
+dialog.gc-business .gb-form{align-items:end}
+dialog.gc-business .gb-duo{grid-template-columns:repeat(auto-fit,minmax(min(410px,100%),1fr))}
+dialog.gc-business .gb-wide{grid-column:1/-1}
+dialog.gc-business .gb-cell,dialog.gc-business .gb-sheet{
+  background:var(--gb-card);border:1px solid var(--gb-border);border-radius:14px;padding:14px;margin-bottom:6px}
+dialog.gc-business .gb-sheet h3:first-child{margin-top:0}
+dialog.gc-business .gb-cell strong{display:block;font:800 clamp(15px,2vw,20px)/1.5 var(--font,system-ui);color:inherit;margin-block:5px}
+dialog.gc-business .gb-badge{display:inline-block;padding:4px 9px;border-radius:9px;font-size:13px}
+dialog.gc-business .gb-warn{background-color:var(--gb-alert);color:var(--gb-amber);border-radius:10px;padding:8px}
+dialog.gc-business .gb-success,dialog.gc-business .gb-good{background:var(--gb-mint);color:var(--gb-green);padding:10px;border-radius:10px}
+dialog.gc-business label{display:grid;gap:4px;max-width:100%;font-size:14px;font-weight:650}
+dialog.gc-business :is(input,select){display:block;width:100%;max-width:100%;padding:9px 10px;min-height:46px;background:var(--gb-card);border:1px solid var(--gb-border);border-radius:10px;color:var(--gb-ink);font:inherit;font-size:16px}
+dialog.gc-business output,dialog.gc-business [data-message]{font-size:15px;font-weight:700}
+dialog.gc-business [data-message]:empty{display:none}
+dialog.gc-business [data-message]{color:var(--gb-amber)}
+dialog.gc-business .gb-table{overflow-x:auto;border:1px solid var(--gb-border);border-radius:12px;max-width:100%;background:var(--gb-card);margin-block:10px 14px}
+dialog.gc-business table{border:0;width:100%;border-collapse:collapse;min-width:0;table-layout:auto}
+dialog.gc-business :is(td,th){text-align:start;font:inherit;border:0;padding:10px;border-bottom:1px solid var(--gb-border);color:var(--gb-ink);vertical-align:middle}
+dialog.gc-business th{background:var(--gb-bg);font-weight:700;color:var(--gb-sub);line-height:1.45}
+dialog.gc-business tbody tr:last-child td{border:none}
+dialog.gc-business bdi[dir=ltr]{font-variant-numeric:tabular-nums;unicode-bidi:isolate;white-space:nowrap}
+dialog.gc-business .gb-sheet .gb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:760px){
+ dialog.gc-business{width:calc(100vw - 12px);height:96vh;height:96dvh;border-radius:16px}
+ dialog.gc-business > header{padding:10px 14px}
+ dialog.gc-business > nav{padding:0 12px 10px}
+ dialog.gc-business .gb-table{border:0;background:transparent}
+ dialog.gc-business :is(table,tbody,tr){display:block;width:100%}
+ dialog.gc-business thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ dialog.gc-business tr{padding:8px 10px;background:var(--gb-card);border:1px solid var(--gb-border);border-radius:12px;margin-block-end:10px}
+ dialog.gc-business td{display:block;clear:both;text-align:end;padding:6px 0;min-height:34px}
+ dialog.gc-business td::before{content:attr(data-col);text-align:start;color:var(--gb-sub);font-size:13px;float:inline-start;max-width:46%;margin-inline-end:6px}
+ dialog.gc-business td::after{display:block;content:"";clear:both}
+ dialog.gc-business bdi[dir=ltr]{white-space:normal}
+ dialog.gc-business .gb-top{margin-block:8px}
+ dialog.gc-business .gb-form{grid-template-columns:1fr}
+ dialog.gc-business .gb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ dialog.gc-business .gb-sheet,dialog.gc-business .gb-cell{padding:10px}
+ dialog.gc-business .gb-sheet .gb-table :is(tr,td,th){padding-inline:0;border-inline:0}
+}
+
+dialog.gc-business > nav select[data-go]{display:none}
+@media(max-width:1100px){
+  dialog.gc-business > nav select[data-go]{display:block;appearance:auto!important;-webkit-appearance:menulist!important;white-space:nowrap;overflow-wrap:normal;text-overflow:ellipsis;flex:1;height:48px;color:var(--gb-blue);font-weight:700}
+  dialog.gc-business > nav button.gb-button{display:none}
+}
+dialog.gc-business h3 bdi[dir=ltr]{white-space:nowrap}

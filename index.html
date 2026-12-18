@@ -30,7 +30,7 @@
   <script src="/app/messages-portal.js?v=20261218-locale-1" defer></script>
   <script src="/app/locale-recovery.js?v=20261218-locale-2" defer></script>
   <script src="/vendor/supabase-2.120.0.js" defer></script>
-  <script src="/app/portal.js?v=20261218-locale-2" defer></script>
+  <script src="/app/portal.js?v=20261218-ops-2" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -403,9 +403,10 @@
               <form id="rateForm" class="form compact" novalidate>
                 <label class="field"><span>ڕێگا</span><select id="rateRoute"></select></label>
                 <label class="field"><span>جۆری کاڵا</span><select id="rateKind"></select></label>
-                <label class="field"><span id="rateUnitLabel">کێش (kg)</span><input id="rateQty" type="number" min="0" step="0.01" inputmode="decimal" dir="ltr" value="1"></label>
+                <label class="field"><span id="rateUnitLabel">کێش (kg)</span><input id="rateQty" type="number" min="0.001" max="100000" step="0.001" inputmode="decimal" dir="ltr" value="1"></label>
               </form>
-              <div class="rate-result"><span class="muted">تێچووی خەمڵێنراو</span><strong id="rateTotal" dir="ltr">—</strong><small id="rateMeta" class="muted"></small></div>
+              <div class="rate-result" role="status" aria-live="polite"><span class="muted">تێچووی خەمڵێنراو</span><strong id="rateTotal" dir="ltr">—</strong><small id="rateMeta" class="muted"></small></div>
+              <button type="button" class="btn ghost" id="refreshRates"></button>
               <p class="fine">نرخی کۆتایی لەلایەن ستافەوە دوای پشکنینی کاڵا دیاری دەکرێت.</p>
             </article>
           </div>

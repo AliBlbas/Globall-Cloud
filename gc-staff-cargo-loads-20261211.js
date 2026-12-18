@@ -200,7 +200,14 @@
     setTimeout(() => el.remove(), 4200);
   }
 
-  async function api(path, { method = 'GET', json, form, actorId, timeout = 25000 } = {}) {
+  const api = (path, options) => authorized(ENDPOINT + path,options);
+  const controls = (action,data,actorId) => action==='warehouse_count'
+    ? authorized(SUPABASE_URL+'/functions/v1/business-controls?warehouse_count=1',{actorId})
+    : authorized(SUPABASE_URL + '/functions/v1/business-controls', {
+    method:'POST',json:{action,data},actorId,
+  });
+  const backup = actorId => authorized(SUPABASE_URL + '/functions/v1/finance-control/?backup_status=1',{actorId});
+  async function authorized(url, { method = 'GET', json, form, actorId, timeout = 25000 } = {}) {
     const session = (await window.gcSupabase?.auth.getSession())?.data?.session;
     if (!session?.access_token || (actorId && (session.user?.id !== actorId || window.gcStaffIdentity?.id !== actorId))) throw new Error('Unauthorized');
     const ctrl = new AbortController();
@@ -208,7 +215,7 @@
     try {
       const headers = { Authorization: 'Bearer ' + session.access_token, apikey: SUPABASE_KEY };
       if (json) headers['Content-Type'] = 'application/json';
-      const res = await fetch(ENDPOINT + path, { method, headers, body: json ? JSON.stringify(json) : form, signal: ctrl.signal });
+      const res = await fetch(url, { method, headers, cache:'no-store', body: json ? JSON.stringify(json) : form, signal: ctrl.signal });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { const err = new Error(body.error || ('HTTP ' + res.status)); err.body = body; err.status = res.status; throw err; }
       return body;
@@ -340,6 +347,7 @@
     const b = [];
     b.push('<button class="btn gl-op" data-op="dashboard">📊 داشبۆرد</button>');
     if (window.gcScanJournal && (can.erbil || can.origins?.length)) b.push('<button class="btn gl-op" data-op="pending" translate="no">' + esc(window.gcScanJournal.heading()) + '</button>');
+    if (window.gcBusiness) b.push(window.gcBusiness.controls(['warehouse','transit','reviews','loads']));
     if (can.erbil && erbilWork) b.push('<button class="btn gl-op" data-op="erbilScan">📥 سکانی هەولێر</button>');
     if ((can.deliver || can.rates) && erbilWork) b.push('<button class="btn gl-op" data-op="delivery">🚚 گەیاندن بە وێنە</button>');
     if (can.money) b.push('<button class="btn gl-op" data-op="accounts">💵 حساب و قەرز</button>');
@@ -347,6 +355,7 @@
   }
   function bindOps(root) {
     window.gcScanJournal?.refresh();
+    window.gcBusiness?.updateFlags();
     root.querySelectorAll('[data-op]').forEach((b) => b.addEventListener('click', () => {
       const run = ops()?.[b.dataset.op];
       if (typeof run !== 'function') return;
@@ -564,6 +573,8 @@
     if (st === 'closed' && can.rates) acts.push('<button class="btn ghost" data-status="arrived">کردنەوەی دووبارە</button>');
     if (ops() && can.erbil && (st === 'shipped' || st === 'arrived')) acts.push('<button class="btn primary" data-op="erbilScan">📥 سکانی کارتۆن</button>');
     if (ops() && (can.deliver || can.rates) && st === 'arrived') acts.push('<button class="btn" data-op="delivery">🚚 گەیاندن</button>');
+    if (money && window.gcBusiness) acts.push(window.gcBusiness.button('expenses',L.id));
+    if (window.gcBusiness && ['receiving','shipped'].includes(st)) acts.push(window.gcBusiness.button('transit',L.id));
     if (can.rates && st !== 'closed') acts.push('<button class="btn" data-settings>تێچوی بار و دۆلار</button>');
     if (can.rates && st !== 'closed' && (t.unpriced || 0) > 0) acts.push('<button class="btn" data-apply>دانانی نرخ بۆ ' + num(t.unpriced, 0) + ' ڕیز</button>');
     acts.push('<button class="btn" data-export>Excel ⬇</button>');
@@ -572,7 +583,7 @@
     if (byCbm) kpis.push(['قەبارە', num(t.cbm, 3) + ' CBM', missing], ['کێش', num(t.weight_kg) + ' kg']);
     else kpis.push(['کێش', num(t.weight_kg) + ' kg', missing]);
     if (st !== 'receiving' && Number(L.cartons_expected) > 0) kpis.push(['کارتۆن لە هەولێر', num(L.cartons_in_erbil, 0) + ' / ' + num(L.cartons_expected, 0), Number(L.cartons_in_erbil) >= Number(L.cartons_expected) ? 'هەموو گەیشتوون' : num(Number(L.cartons_expected) - Number(L.cartons_in_erbil), 0) + ' نەگەیشتوو']);
-    if (money) kpis.push(['کۆی پارە', usd(t.amount_usd), iqd(t.amount_iqd)], [carrier, usd(t.carrier_cost_usd), t.missing_carrier_rates ? 'تێچوی بار کەمە' : 'کۆی تێچوی بار'], ['قازانج', usd(t.profit_usd), iqd(t.profit_iqd)]);
+    if (money) kpis.push(['کۆی پارە', usd(t.amount_usd), iqd(t.amount_iqd)], [carrier, usd(t.carrier_cost_usd), t.missing_carrier_rates ? 'تێچوی بار کەمە' : 'کۆی تێچوی بار'], [window.gcBusiness?.t('gross')||'قازانج', t.unpriced||t.unweighed||t.missing_carrier_rates?'—':usd(t.profit_usd), t.unpriced||t.unweighed||t.missing_carrier_rates?window.gcBusiness?.t('incomplete'):iqd(t.profit_iqd)]);
     const measure = (x) => byCbm ? cbm(x.cbm) : kg(x.weight_kg);
     const types = (S.summary?.types || []).map((x) => '<tr><td><b>' + esc(x.item_type) + '</b></td><td>' + num(x.lines, 0) + '</td><td>' + num(x.boxes, 0) + '</td><td>' + measure(x) + (x.unweighed ? ' <span class="pill warn">' + x.unweighed + ' بێ ' + (byCbm ? 'CBM' : 'کێش') + '</span>' : '') + '</td>'
       + (money ? '<td>' + U(usd(x.amount_usd)) + '</td><td>' + (x.carrier_usd_per_kg == null ? '<span class="pill red">نییە</span>' : U(num(x.carrier_usd_per_kg) + '$')) + '</td><td>' + U(usd(x.carrier_cost_usd)) + '</td><td><b>' + U(usd(x.profit_usd)) + '</b></td>' : '') + '</tr>').join('');
@@ -1418,6 +1429,7 @@
     const types = [...new Set([...Object.keys(L.carrier_rates || {}), ...(await typesFor(R.origin, R.mode))])];
     const m = modal('تێچوی بار و دۆلار · بار ' + ltr(L.load_code), '<form data-ls novalidate><div class="form-grid">'
       + '<div class="form-field"><label for="glFx">1$ = ? IQD</label><input id="glFx" class="field" inputmode="decimal" dir="ltr" value="' + esc(L.fx_iqd_per_usd) + '"></div>'
+      + '<div class="form-field"><label translate="no" for="glFinalCost">'+esc(window.gcBusiness?.t('finalCost')||'تێچووی کۆتایی گواستنەوە')+'</label><input id="glFinalCost" type="number" min="0" step="0.01" max="99999999999" class="field" inputmode="decimal" dir="ltr" value="'+esc(L.final_cost_usd??'')+'"></div>'
       + '<div class="form-field"><label for="glCarrier">ناوی تێچوی بار</label><input id="glCarrier" class="field" dir="ltr" value="' + esc(carrierName(L.carrier_name)) + '" maxlength="60"></div>'
       + types.map((t) => '<div class="form-field"><label>تێچوی بار · ' + esc(t) + ' ($/' + u + ')</label><input class="field" data-cr-type="' + esc(t) + '" inputmode="decimal" dir="ltr" value="' + esc(L.carrier_rates?.[t] ?? '') + '"></div>').join('')
       + '<div class="form-field full"><label for="glNotes">تێبینی بار</label><input id="glNotes" class="field" value="' + esc(L.notes || '') + '" maxlength="2000"></div>'
@@ -1427,7 +1439,9 @@
       const carrier_rates = {};
       m.querySelectorAll('[data-cr-type]').forEach((x) => { if (x.value.trim() !== '') carrier_rates[x.dataset.crType] = x.value.trim(); });
       try {
-        await post('update_load', { id: L.id, fx_iqd_per_usd: m.querySelector('#glFx').value, carrier_name: m.querySelector('#glCarrier').value, carrier_rates, notes: m.querySelector('#glNotes').value });
+        const carrierTotal=m.querySelector('#glFinalCost');
+        if(!carrierTotal.reportValidity())return;
+        await post('update_load', { id: L.id, final_cost_usd:carrierTotal.value.trim() || null, fx_iqd_per_usd: m.querySelector('#glFx').value, carrier_name: m.querySelector('#glCarrier').value, carrier_rates, notes: m.querySelector('#glNotes').value });
         closeModal(); toast('پاشەکەوت کرا'); await openLoad(L.id);
       } catch (err) { toast(kuError(err.message), 'bad'); }
     });
@@ -1539,7 +1553,7 @@
   }
   // Shared with gc-cargo-ops-20261212.js (Erbil scan, delivery, accounts, dashboard).
   window.gcCargoKit = Object.freeze({
-    api, requestView, post, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
+    api, requestView, post, controls, backup, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
     photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, payPill, PAY, state: S, view, fail,
     openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,

@@ -744,6 +744,7 @@
         else if (tab==='activity') await renderActivity();
         else if (tab==='settings') await renderSettings();
       })(), TAB_TIMEOUT_MS, 'بارکردنی ئەم بەشە زۆر درێژ بوو. دۆخی API یان پەیوەندیی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.');
+      if (loadId === activeTabLoadId) window.gcBusiness?.mount(view,tab);
       void refreshRuntimeHealth();
     } catch (err) {
       if (loadId !== activeTabLoadId) return;
@@ -2092,6 +2093,8 @@
       : min != null ? 'لانیکەم ' + min + ' ڕۆژ' : 'زۆرترین ' + max + ' ڕۆژ';
     const title = row.product_type || row.name_ku || '—';
     const use = usableKgRate(row);
+    const catalog = active && row.rate_key && rateCurrency(row)==='USD' && window.gcBusiness
+      ? window.gcBusiness.button('quote',row.id,`data-unit="${esc(row.unit)}" data-product="${esc(title)}" data-rate="${esc(amount)}"`) : '';
     const edit = canChangePricing();
     return `<article class="rate-card">
       <div class="rate-line">
@@ -2105,7 +2108,8 @@
         <span>${esc(days)}</span>
       </div>
       ${row.effective_from || row.effective_to ? `<small>${row.effective_from ? 'لە <bdi dir="ltr">' + esc(row.effective_from) + '</bdi>' : ''} ${row.effective_to ? 'تا <bdi dir="ltr">' + esc(row.effective_to) + '</bdi>' : ''}</small>` : ''}
-      ${use || edit ? `<div class="rate-controls">
+      ${use || edit || catalog ? `<div class="rate-controls">
+        ${catalog}
         ${use ? `<button type="button" class="btn" data-use-rate="${esc(row.id)}" aria-label="حیسابکردن بە نرخی ${esc(title)}">بۆ حاسیبە</button>` : ''}
         ${edit ? `<button type="button" class="btn" data-edit-rate="${esc(row.id)}" aria-label="دەستکاری نرخی ${esc(title)}">دەستکاری</button>` : ''}
       </div>` : ''}
@@ -3419,6 +3423,7 @@
     byId('newFinance').onclick = () => financeEntry();
     byId('monthlyReportBtn').onclick = renderMonthlyReport;
     if (byId('finBackupBtn')) byId('finBackupBtn').onclick = renderBackupStatus;
+    window.gcBusiness?.mount(view,'finance');
     window.gcStaffBranchCashMount?.(data,previous?.cash);
     window.gcStaffInvoiceHistoryMount?.(previous?.history);
   }

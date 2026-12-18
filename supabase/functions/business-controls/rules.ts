@@ -1,0 +1,274 @@
+// The browser supplies a business action, never a table, an actor or a role.
+type Row = Record<string, any>
+type Db = any
+type User = { id: string; role: string; branch: string; directory?: string }
+const origins = ['https://globallcloud.com','https://globall-cloud.pages.dev']
+const money = new Set(['super_admin','admin','finance','accountant'])
+const managers = new Set(['super_admin','admin'])
+const expenseWriters = new Set([...managers,'accountant'])
+const warehouses = new Set([...managers,'operations','warehouse','warehouse_uae','warehouse_china','warehouse_erbil'])
+const locations = ['dubai','china','usa']
+const catalogColumns = 'id,origin_key,destination_key,transport_mode,product_type,unit,amount,currency,transit_min_days,transit_max_days,effective_from,effective_to,is_active,updated_at'
+const transitColumns = 'kind,id,code,origin,mode,status,eta_day,reason,estimated,days_left'
+const customerActions = new Set(['catalog','quote'])
+class Fault extends Error { constructor(public status:number, message:string) { super(message) } }
+function guard(allowed:unknown) { if (!allowed) throw new Fault(403,'forbidden') }
+function reject():never { throw new Fault(400,'invalid') }
+function number(value:unknown,positive=false) {
+  if ((typeof value!=='string' && typeof value!=='number') || !/^[0-9]{1,14}(?:\.[0-9]{1,6})?$/.test(String(value))) reject()
+  const n = Number(value)
+  if (!Number.isFinite(n) || n < 0 || (positive && !n)) reject()
+  return n
+}
+function id(value:unknown) {
+  if (typeof value!=='string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)) reject()
+  return value
+}
+function day(value:unknown) {
+  if (typeof value!=='string' || !/^(?:19|20|21)\d{2}-\d{2}-\d{2}$/.test(value) ||
+      !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0,10)!==value) reject()
+  return value
+}
+function text(value:unknown,max:number) {
+  if (typeof value!=='string' || value.trim().length>max || /[\x00-\x08\x0b-\x1f\u202a-\u202e]/u.test(value)) reject()
+  return value.trim()
+}
+export function result(r:Row) {
+  if (!r.error) return r.data
+  const m=String(r.error.message||'')
+  if (r.error.code==='23505' || m==='gc_conflict') throw new Fault(409,'conflict')
+  if (m==='gc_forbidden') throw new Fault(403,'forbidden')
+  if (['gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid'].includes(m)) throw new Fault(409,m.slice(3))
+  if (['23514','23503','22003','22P02'].includes(r.error.code)) reject()
+  throw new Fault(503,'unavailable')
+}
+const today = () => new Date(Date.now()+10800000).toISOString().slice(0,10)
+const otherRoles = ['delivery','driver','customer_service','support','staff','viewer','sales','operator']
+async function verify(db:Db,req:Request,action:string):Promise<User> {
+  const bearer = /^Bearer ([a-zA-Z0-9._-]+)$/i.exec(req.headers.get('authorization')||'')
+  if (!bearer) throw new Fault(401,'unauthorized')
+  const auth=await db.auth.getUser(bearer[1])
+  const u=auth?.data?.user
+  if (!u?.id || u.is_anonymous || auth.error) throw new Fault(401,'unauthorized')
+  // Only trust claims after Auth has verified the exact token.
+  if ((u.factors||[]).some((factor:Row)=>factor.status==='verified')) {
+    try {
+      const b=bearer[1].split('.')[1].replace(/-/g,'+').replace(/_/g,'/')
+      const claims=JSON.parse(atob(b))
+      guard(claims.aal==='aal2' && claims.sub===u.id)
+    } catch { throw new Fault(403,'mfa_required') }
+  }
+  const staff=result(await db.from('staff').select('id,role,branch,is_active').eq('id',u.id).maybeSingle())
+  if (staff) {
+    guard(staff.is_active===true && (money.has(staff.role)||warehouses.has(staff.role)||otherRoles.includes(staff.role)))
+    return {id:u.id,role:staff.role,branch:String(staff.branch||'all').toLowerCase()}
+  }
+  guard(customerActions.has(action))
+  const customer=result(await db.from('customer_directory').select('id,is_active').eq('auth_user_id',u.id).maybeSingle())
+  guard(customer?.is_active===true)
+  return {id:u.id,role:'customer',branch:'',directory:customer.id}
+}
+function scopedBranches(who: User) {
+  if (managers.has(who.role) || who.role==='warehouse_erbil') return null
+  if (who.role==='warehouse_uae') return ['dubai']
+  if (who.role==='warehouse_china') return ['china']
+  if (['all','erbil','hawler'].includes(who.branch)) return null
+  const place = who.branch==='uae'?'dubai':who.branch
+  guard(locations.includes(place))
+  return [place]
+}
+export function published(row:Row,d:string) {
+  const origin=String(row.origin_key||'').toLowerCase(), mode=String(row.transport_mode||'').toLowerCase()
+  const route = (['china'].includes(origin) && ['air','sea'].includes(mode)) ||
+    (['dubai','uae'].includes(origin) && ['land','air'].includes(mode)) || (['usa','us'].includes(origin) && mode==='air')
+  const unit=String(row.unit||'').toLowerCase()
+  return route && String(row.destination_key).toLowerCase()==='erbil' && row.is_active===true && !!row.product_type &&
+    row.currency==='USD' && Number(row.amount)>0 && (mode==='sea' ? ['cbm','meter','per cbm'].includes(unit) : unit==='kg') &&
+    (!row.effective_from || row.effective_from<=d) && (!row.effective_to || row.effective_to>=d)
+}
+async function quote(db:Db,input:Row) {
+  const amount=number(input.quantity,true)
+  if (amount>100000) reject()
+  const row=result(await db.from('pricing_rates').select(catalogColumns+',rate_key').eq('id',id(input.rate_id)).maybeSingle())
+  if (!row || !row.rate_key || !published(row,today())) throw new Fault(409,'rate_changed')
+  const byVolume=String(row.transport_mode).toLowerCase()==='sea'
+  const calc=await db.rpc('calculate_logistics_price',{
+    p_origin_key:row.origin_key,p_destination_key:'erbil',p_transport_mode:row.transport_mode,
+    p_product_type:row.product_type,p_rate_key:row.rate_key,
+    p_weight_kg:byVolume?null:amount,p_volume_cbm:byVolume?amount:null,
+  })
+  const v=calc.data
+  if (calc.error||!v?.ok||v.rate_key!==row.rate_key||Number(v.rate_usd)!==Number(row.amount)||
+      ![v.usd,v.iqd,v.rate_usd,v.exchange_rate].every(x=>typeof x==='number' && Number.isFinite(x) && x>=0)) {
+    throw new Fault(409,'rate_changed')
+  }
+  return {rate_id:row.id,usd:v.usd,iqd:v.iqd,unit:byVolume?'cbm':'kg',rate:v.rate_usd,
+    minimum:v.minimum_applied===true,exchange:v.exchange_rate,quantity:amount,checked_at:new Date().toISOString()}
+}
+async function pageOf(query:any,input:Row,size=50) {
+  const page=number(input.page??0)
+  if (!Number.isInteger(page)||page>10000) reject()
+  const data=result(await query.range(page*size,page*size+size))
+  return {rows:data.slice(0,size),more:data.length>size,page}
+}
+async function cash(db:Db,d:string) {
+  const [rows,unassigned,history]=await Promise.all([
+    db.rpc('gc_cash_snapshot',{p_day:d}),
+    db.from('ledger_cash_entries').select('id',{head:true,count:'exact'}).is('branch',null),
+    db.from('gc_cash_counts').select('id,branch,currency,counted,expected,difference,revision,note,created_at,staff:staff(full_name)')
+      .eq('business_day',d).order('created_at',{ascending:false}).limit(100),
+  ])
+  result(unassigned)
+  return {day:d,rows:result(rows),unassigned:unassigned.count,history:result(history)}
+}
+async function loadCosts(db:Db,loadId:string,write:boolean) {
+  const [load,extra,company]=await Promise.all([
+    db.from('gc_load_results').select('*').eq('id',loadId).maybeSingle(),
+    db.from('gc_load_expenses').select('id,company_cost_id,description,amount,currency,units_per_usd,usd,created_at')
+      .eq('load_id',loadId).order('created_at',{ascending:false}).limit(200),
+    write ? db.from('company_cost_entries').select('id,category,description,amount,currency,occurred_at,gc_load_expenses(id)')
+      .is('gc_load_expenses',null).gt('amount',0).order('occurred_at',{ascending:false}).limit(100) : {data:[]},
+  ])
+  const row=result(load)
+  if (!row) throw new Fault(404,'not_found')
+  return {load:row,expenses:result(extra),available:result(company).map(({gc_load_expenses:_,...x}:Row)=>x),write:write&&row.status!=='closed'}
+}
+async function warehouse(db:Db,who:User,input:Row) {
+  guard(warehouses.has(who.role))
+  const branches=scopedBranches(who)
+  let q=db.from('gc_warehouse_flags').select('kind,load_id,code,origin,item_id,gc_code,tracking,expected,actual,days')
+  if (branches) q=q.in('origin',branches)
+  return pageOf(q.order('kind').order('days',{ascending:false,nullsFirst:false}).order('code').order('item_id').order('tracking'),input)
+}
+async function scanHistory(db:Db,who:User,input:Row) {
+  guard(managers.has(who.role))
+  const out=await pageOf(db.from('staff_activity_log').select('id,staff_name,created_at,details')
+    .eq('action','cargo.scan_review').order('created_at',{ascending:false}).order('id',{ascending:false}),input)
+  out.rows=out.rows.map((r:Row)=>{
+    let x:Row={}
+    try { x=JSON.parse(r.details) || {} } catch { /* other clients' old entries */ }
+    return {staff:r.staff_name,at:r.created_at,tracking:x.tracking,codes:Array.isArray(x.codes)?x.codes.slice(0,8):[],
+      reason:x.reason,assigned:x.assigned,selected:x.selected,registered:x.registered,override:x.overrode_registration===true}
+  })
+  return out
+}
+export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<Row> {
+  switch (action) {
+    case 'catalog': {
+      const d=today()
+      const rows=result(await db.from('pricing_rates').select(catalogColumns).eq('is_active',true)
+        .order('origin_key').order('transport_mode').order('product_type').limit(1000))
+      return {as_of:d,rates:rows.filter((row:Row)=>published(row,d)).map((r:Row)=>({
+        id:r.id,origin:r.origin_key.toLowerCase(),mode:r.transport_mode.toLowerCase(),product:r.product_type,unit:r.transport_mode.toLowerCase()==='sea'?'cbm':'kg',
+        usd:r.amount,min_days:r.transit_min_days,max_days:r.transit_max_days,updated_at:r.updated_at,
+      }))}
+    }
+    case 'quote': return quote(db,input)
+    case 'owner': {
+      guard(who.role==='super_admin')
+      return result(await db.rpc('gc_owner_snapshot',{p_actor:who.id}))
+    }
+    case 'warehouse_count': {
+      guard(warehouses.has(who.role))
+      const branches=scopedBranches(who)
+      let q=db.from('gc_warehouse_flags').select('kind',{head:true,count:'exact'})
+      if (branches) q=q.in('origin',branches)
+      const summary=await q
+      result(summary)
+      if (!Number.isSafeInteger(summary.count)) throw new Fault(503,'unavailable')
+      return {count:summary.count}
+    }
+    case 'warehouse': return warehouse(db,who,input)
+    case 'reviews': return scanHistory(db,who,input)
+    case 'transit': {
+      guard(managers.has(who.role))
+      let q=db.from('gc_transit_board').select(transitColumns)
+      if (input.kind) q=q.eq('kind',input.kind==='load'?'load':'shipment')
+      if (input.id) q=q.eq('id',id(input.id))
+      if (input.search) q=q.ilike('code','%'+text(input.search,45).replace(/[%_\\]/g,'')+'%')
+      return pageOf(q.order('days_left',{nullsFirst:false}).order('code').order('id'),input)
+    }
+    case 'set_transit': {
+      guard(managers.has(who.role))
+      if (!['load','shipment'].includes(input.kind)) reject()
+      const key=id(input.id)
+      return {saved:result(await db.rpc('gc_set_transit',{p_actor:who.id,p_id:id(input.key),
+        p_load:input.kind==='load'?key:null,p_shipment:input.kind==='shipment'?key:null,
+        p_day:input.day?day(input.day):null,p_reason:input.reason?text(input.reason,20):null}))}
+    }
+    case 'cash': guard(money.has(who.role)); return cash(db,input.day?day(input.day):today())
+    case 'close_cash': {
+      guard(money.has(who.role))
+      const d=day(input.day)
+      const key=result(await db.rpc('gc_close_cash',{p_actor:who.id,p_id:id(input.key),p_day:d,
+        p_branch:text(input.branch,10),p_currency:text(input.currency,3),p_counted:number(input.counted),
+        p_version:text(input.version,32),p_revision:number(input.revision),p_note:text(input.note||'',400)}))
+      return {saved:key}
+    }
+    case 'aging': {
+      guard(money.has(who.role))
+      let q=db.from('gc_debt_aging').select('source,account,label,gc_code,currency,total,current_due,under30,days30,days60,days90,undated')
+      if (input.period) {
+        if (!['current_due','under30','days30','days60','days90','undated'].includes(input.period)) reject()
+        q=q.gt(input.period,0)
+      }
+      if (input.search) {
+        const term=text(input.search,60).replace(/[^\p{L}\p{N} -]/gu,'').trim()
+        if (!term) reject()
+        q=q.or('label.ilike.*'+term+'*,gc_code.ilike.*'+term+'*')
+      }
+      const out=await pageOf(q.order('days90',{ascending:false}).order('days60',{ascending:false})
+        .order('account').order('source').order('currency'),input)
+      out.rows=out.rows.map(({account:_,...row}:Row)=>row)
+      return out
+    }
+    case 'loads': {
+      guard(money.has(who.role))
+      let q=db.from('gc_load_results').select('*')
+      if (input.search) q=q.ilike('load_code','%'+text(input.search,40).replace(/[%_\\]/g,'')+'%')
+      return pageOf(q.order('closed_at',{ascending:false,nullsFirst:true}).order('load_code').order('id'),input)
+    }
+    case 'expenses': {
+      guard(money.has(who.role))
+      return loadCosts(db,id(input.load_id),expenseWriters.has(who.role))
+    }
+    case 'add_expense': {
+      guard(expenseWriters.has(who.role))
+      const key=result(await db.rpc('gc_add_load_expense',{p_actor:who.id,p_id:id(input.key),p_load:id(input.load_id),
+        p_cost:input.cost_id?id(input.cost_id):null,p_description:text(input.description,180),
+        p_amount:number(input.amount,true),p_currency:text(input.currency,3),p_rate:number(input.rate,true)}))
+      return {saved:key}
+    }
+    default: return reject()
+  }
+}
+export async function handle(req:Request,createDb:()=>Db) {
+  const origin=req.headers.get('origin')||''
+  const headers={
+    'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin',
+    'Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info',
+    'Access-Control-Allow-Methods':'GET,POST,OPTIONS','X-Content-Type-Options':'nosniff',
+    ...(origins.includes(origin)?{'Access-Control-Allow-Origin':origin}:{}),
+  }
+  const response=(body:Row,status=200)=>new Response(JSON.stringify(body),{status,headers})
+  try {
+    if (origin && !origins.includes(origin)) throw new Fault(403,'forbidden')
+    if (req.method==='OPTIONS') return new Response(null,{status:204,headers})
+    if (req.method==='GET' && new URL(req.url).search==='?warehouse_count=1') {
+      const db=createDb(),who=await verify(db,req,'warehouse_count')
+      return response({ok:true,...await dispatch(db,who,'warehouse_count',{})})
+    }
+    if (req.method!=='POST') throw new Fault(405,'method')
+    if (!/^application\/json\b/i.test(req.headers.get('content-type')||'') || Number(req.headers.get('content-length'))>12000) reject()
+    const raw=await req.text()
+    if (raw.length>12000) reject()
+    let payload
+    try { payload=JSON.parse(raw) } catch { reject() }
+    const {action,data={}}=payload||{}
+    if (!action || typeof action!=='string' || typeof data!=='object' || !data || Array.isArray(data)) reject()
+    const db=createDb(), who=await verify(db,req,action)
+    return response({ok:true,...await dispatch(db,who,action,data)})
+  } catch (e) {
+    return e instanceof Fault?response({error:e.message},e.status):response({error:'unavailable'},503)
+  }
+}

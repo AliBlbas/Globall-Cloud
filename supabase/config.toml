@@ -159,3 +159,6 @@ verify_jwt = true
 
 [functions.customer-requests]
 verify_jwt = true
+
+[functions.business-controls]
+verify_jwt = true
