@@ -457,6 +457,10 @@ async function runCliChecks() {
     r = await cli(['restore-storage', '--set', 'latest', '--to-url', 'https://abcdefghijklmnopqrst.supabase.co', '--apply'], { RESTORE_SUPABASE_KEY: 'k' })
     check('restore-storage into a hosted project needs --confirm-target <ref>', r.code !== 0 && /--confirm-target abcdefghijklmnopqrst/.test(r.stderr))
 
+    r = await cli(['restore-storage', '--set', 'latest', '--to-url', 'https://'+PRODUCTION_REF+'.supabase.co',
+      '--confirm-target', PRODUCTION_REF, '--apply', '--after-db-restore'], { RESTORE_SUPABASE_KEY: 'k' })
+    check('a database drill can never apply to production Storage', r.code !== 0 && /cannot target production/.test(r.stderr))
+
     // ---- restore-storage writes a file only once Storage has said it is missing
     const t2 = await startFakeStorage({ key: 'sb_secret_T2', buckets: [{ id: 'avatars', public: true }] })
     try {
@@ -486,8 +490,20 @@ async function runCliChecks() {
       check('without --after-db-restore, a 500 is not taken for "missing"', r.code !== 0 && !t2.store.has(INVOICE) && t2.faults.rowsOnly.has(INVOICE) && r.stdout.includes('--after-db-restore'))
       const getsBefore = t2.gets.get(INVOICE)
       r = await toT2('--after-db-restore')
-      check('with --after-db-restore, that row is filled in at once (no retries) and files that are there stay as they are', r.code === 0
-        && t2File(INVOICE) === 'PDF SECRET-FILE-CONTENT v2' && t2File(AVATAR) === 'NEWER-FILE-KEEP-ME' && r.stdout.includes(', 1 restored') && t2.gets.get(INVOICE) - getsBefore === 2)
+      check('a local drill restores the row and reads the new bytes back without overwriting an existing file', r.code !== 0
+        && t2File(INVOICE) === 'PDF SECRET-FILE-CONTENT v2' && t2File(AVATAR) === 'NEWER-FILE-KEEP-ME'
+        && r.stdout.includes(', 1 restored') && t2.gets.get(INVOICE) - getsBefore === 3
+        && r.stderr.includes('a different existing file was left untouched'))
+      t2.store.delete(AVATAR)
+      r = await toT2('--after-db-restore')
+      check('every file in the drill is downloaded from the restored copy and checksum matched',
+        r.code === 0 && r.stdout.includes('4 file(s) matched SHA-256'))
+      t2.store.delete(INVOICE)
+      t2.faults.corruptReadBack.add(INVOICE)
+      r = await toT2('--after-db-restore')
+      check('a successful upload followed by a damaged download fails the drill without exposing a file name or content',
+        r.code !== 0 && r.stderr.includes('restored file checksum mismatch') && !/ahmad|SIMULATED BAD COPY|SECRET-FILE-CONTENT/.test(r.stderr+r.stdout))
+      t2.faults.corruptReadBack.clear()
     } finally {
       await t2.close()
     }
@@ -496,6 +512,15 @@ async function runCliChecks() {
     s3.failNext(1, 500)
     r = await cli(['record', '--stamp', S2, '--result', 'ok', '--db-set', S2, '--storage-set', C, '--backup', 'success', '--drill', 'success'])
     check('a run record is written to R2 history', r.code === 0 && s3.objects.has(keys.run(S2, 'ok')) && JSON.parse(s3.objects.get(keys.run(S2, 'ok')).body).run_url === 'https://github.com/owner/repo/actions/runs/42')
+    r = await cli(['record', '--stamp', S2, '--result', 'ok', '--db-set', S2, '--storage-set', C, '--backup', 'success', '--drill', 'success'])
+    check('a repeated status write confirms the original run', r.code===0 && r.stdout.includes('verified it'))
+    r = await cli(['record', '--stamp', S2, '--result', 'ok', '--db-set', S1, '--storage-set', C, '--backup', 'success', '--drill', 'success'])
+    check('a different run cannot claim a locked history record as its own',
+      r.code!==0 && r.stderr.includes('Could not confirm') && JSON.parse(s3.objects.get(keys.run(S2, 'ok')).body).db_set===S2)
+    r = await cli(['record','--stamp',S1,'--result','ok'],{R2_ACCESS_KEY_ID:''})
+    check('a positive result requires confirmation from R2', r.code!==0 && !r.stdout.includes('recorded'))
+    r = await cli(['record','--stamp',S1,'--result','failed'],{R2_ACCESS_KEY_ID:''})
+    check('on a backup failure the separate alert step stays reachable even when R2 is off', r.code===0 && r.stderr.includes('Could not confirm'))
     r = await cli(['history'])
     check('history lists recorded runs', r.code === 0 && r.stdout.includes(`${S2}  ok`))
 

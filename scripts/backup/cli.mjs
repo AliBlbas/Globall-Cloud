@@ -673,6 +673,8 @@ async function restoreStorage(args) {
   if (!url || !key) throw new Error('--to-url and the RESTORE_SUPABASE_KEY environment variable are required')
   const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url)
   const ref = projectRefFromUrl(url)
+  const afterDbRestore = Boolean(args['after-db-restore'])
+  if (afterDbRestore && ref === PRODUCTION_REF) throw new Error('A restore drill cannot target production Storage')
   if (!local && (!ref || args['confirm-target'] !== ref)) throw new Error(`repeat with --confirm-target ${ref || '<project-ref>'} to restore files into ${url}`)
   const s3 = r2()
   const crypt = gpg()
@@ -688,7 +690,17 @@ async function restoreStorage(args) {
     // --after-db-restore: the target's file rows came from restore-db, so a
     // row whose file Storage cannot serve is a file to put back. Without it,
     // a file is only ever written once Storage has said it is missing.
-    const afterDbRestore = Boolean(args['after-db-restore'])
+    // A local drill must prove that Supabase can serve the restored bytes.
+    // A separate manual recovery may encounter a newer, unrelated file.
+    let checked = 0
+    const readBack = async (o, existing) => {
+      if (!apply || (existing && !(local && afterDbRestore))) return
+      const body = await storage.download(o.bucket, o.path)
+      if (sha256Hex(body) !== o.sha256) {
+        throw new Error(existing ? 'a different existing file was left untouched' : 'restored file checksum mismatch')
+      }
+      checked++
+    }
     let present = 0
     let restored = 0
     let wouldRestore = 0
@@ -696,7 +708,7 @@ async function restoreStorage(args) {
     const failed = []
     const isThere = async (o) => {
       try {
-        return await storage.exists(o.bucket, o.path, { serverErrorMeansMissing: afterDbRestore })
+        return await storage.exists(o.bucket, o.path, { serverErrorMeansMissing: local && afterDbRestore })
       } catch (error) {
         unchecked++
         throw new Error(`could not check whether the file is there, so it was left untouched (${String(error.message).slice(0, 60)})`)
@@ -704,7 +716,7 @@ async function restoreStorage(args) {
     }
     await mapLimit(wanted, 4, async (o, i) => {
       try {
-        if (await isThere(o)) { present++; return }
+        if (await isThere(o)) { await readBack(o, true); present++; return }
         if (!apply) { wouldRestore++; return }
         const enc = await s3.get(o.blob)
         const plain = enc && await crypt.decrypt(enc).catch(() => null)
@@ -717,21 +729,24 @@ async function restoreStorage(args) {
           // A row for this path exists. Fill it in only if Storage says again
           // that the file itself is missing (a row without its file, as after
           // restore-db); a file that turned up in the meantime is kept.
-          if (await isThere(o)) { present++; return }
+          if (await isThere(o)) { await readBack(o, true); present++; return }
           await put(true)
         }
+        await readBack(o, false)
         restored++
       } catch (error) {
         failed.push(`${o.bucket} #${i + 1}: ${String(error.message).slice(0, 140)}`)
       }
     })
     log(`Storage set ${stamp}: ${wanted.length} selected, ${present} already present, ${apply ? `${restored} restored` : `${wouldRestore} would be restored (dry run; add --apply)`}, ${failed.length} failed`)
+    if (apply) log(`Restored Storage read-back: ${checked} file(s) matched SHA-256`)
     for (const f of failed.slice(0, 20)) console.error(`  failed: ${f}`)
     if (unchecked && !afterDbRestore) log(`  ${unchecked} file(s) could not be checked and were not touched. Run again later; if this project's file rows came from restore-db, add --after-db-restore.`)
     if (apply) {
       await summary([
         `### ${failed.length ? '❌' : '✅'} File restore · گەڕاندنەوەی فایلەکان (set ${stamp})`,
         `- Files in the backup: ${wanted.length} · Already there: ${present} · Put back: ${restored} · Failed: ${failed.length}`,
+        `- Downloaded from the restore target and matched SHA-256: ${checked}`,
       ].join('\n'))
     }
     if (failed.length) process.exitCode = 1
@@ -752,10 +767,21 @@ async function record(args) {
   }
   try {
     const s3 = r2()
-    await s3.put(keys.run(stamp, result), Buffer.from(JSON.stringify(entry)), { contentType: 'application/json', ifNoneMatch: true })
-    log(`recorded ${result} run ${stamp} in R2 history`)
-  } catch (error) {
-    console.error(`could not write the run record to R2: ${error.message}`)
+    const path = keys.run(stamp, result)
+    await s3.put(path, Buffer.from(JSON.stringify(entry)), { contentType: 'application/json', ifNoneMatch: true })
+    // A retry can find a write-once record. Verify which run and which
+    // stages were recorded before reporting that a backup succeeded.
+    const stored = await getJson(s3, path)
+    if (!stored || ['stamp','result','git_sha','run_id','db_set','storage_set'].some(k => stored[k] !== entry[k]) ||
+        stored.stages?.backup !== entry.stages.backup || stored.stages?.restore_drill !== entry.stages.restore_drill) {
+      throw new Error('Unverified history record')
+    }
+    log(`recorded ${result} run ${stamp} in R2 history and verified it`)
+  } catch {
+    console.error('Could not confirm the run record in R2')
+    // Existing backup/restore failures still need the following alert step.
+    // Never close a failure as recovered if the record did not persist.
+    if (result === 'ok') process.exitCode = 1
   }
 }
 

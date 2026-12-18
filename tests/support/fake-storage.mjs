@@ -12,7 +12,7 @@ export function startFakeStorage({ key, buckets = [], files = [] } = {}) {
   // - rowsOnly: paths with a database row but no file, as right after
   //   restore-db. Hosted Supabase (S3 backend) answers "not found" for them;
   //   the local file backend answers 500 (rowOnlyAnswer = 500).
-  const faults = { failGets: new Set(), rowsOnly: new Set(), rowOnlyAnswer: 'not_found' }
+  const faults = { corruptReadBack: new Set(), failGets: new Set(), rowsOnly: new Set(), rowOnlyAnswer: 'not_found' }
   const gets = new Map()
   const put = (bucket, path, body, contentType = 'application/octet-stream') => {
     const data = Buffer.isBuffer(body) ? body : Buffer.from(body)
@@ -69,7 +69,7 @@ export function startFakeStorage({ key, buckets = [], files = [] } = {}) {
         if (!f) return json(400, { statusCode: '404', error: 'not_found', message: 'Object not found' })
         if (req.headers.range === 'bytes=0-0') { res.writeHead(206, { 'content-type': f.contentType }); return res.end(f.body.subarray(0, 1)) }
         res.writeHead(200, { 'content-type': f.contentType, etag: f.etag })
-        return res.end(f.body)
+        return res.end(faults.corruptReadBack.has(id) ? Buffer.from('SIMULATED BAD COPY') : f.body)
       }
       if (req.method === 'POST') {
         if (!bucketMap.has(bucket)) return json(400, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' })
