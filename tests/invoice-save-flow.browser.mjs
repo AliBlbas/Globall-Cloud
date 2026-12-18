@@ -29,7 +29,7 @@ const savedRow = {
   shipment_date: null, shipment_description: null, box_count: null, pcs_count: null, customer_mobile: null, customer_mobile2: null,
 }
 
-const browser = await chromium.launch({ args: ['--no-sandbox'] })
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] })
 const scenario = async (label, { rpcFails = false, paymentFails = false, history = [], role = 'accountant', superReply = null, saved = savedRow } = {}) => {
   const page = await browser.newPage()
   const posts = []

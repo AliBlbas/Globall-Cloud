@@ -380,7 +380,7 @@ else ok('Staff OS loads the short-viewport accessibility repair');
 if (!staffV5Script.includes('Globall Cloud Staff') || !staffV5Script.includes('document.title') || !read('gc-staff-land-manifest-20261018.js').includes("document.title='مانيفێستی دوبەی — Globall Cloud Staff'")) fail('Staff console document title must track the active view');
 else ok('Staff document title follows the active panel and land manifest');
 
-if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-ops-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-ops-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261218-ops-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
+if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-ops-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-ops-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261218-fast-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
 else ok('Staff OS loads the scoped command-system design layer')
 
 if (!staff.includes('<script src="/vendor/qrcode-1.5.1.js" defer data-gc-qrcode="1"></script>') || !staff.includes('<script src="/vendor/JsBarcode-3.11.6.all.min.js" defer data-gc-jsbarcode="1"></script>')) fail('Staff QRCode and barcode libraries must be same-origin pinned vendor bundles with deterministic deferred loading')
@@ -523,9 +523,18 @@ if (!branchCashModule.includes('recorded_by: user.id') || !branchCashModule.incl
 if (!staff.includes('gc-staff-branch-cash-20261211.js?v=20261218-fin-2') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
 if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-ops-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-ops-1" async')) fail('Staff structured cargo editor controller is not loaded through the deterministic independent async entry loader')
 
+// Staff dialog modules must register after the shared helpers and before
+// mounting. Keep those dependencies in order on a clean production build.
+const staffToolsAt = staff.indexOf('src="/app/staff-tools.js?')
+const staffControlsAt = staff.indexOf('src="/gc-business-controls.js?')
+for (const part of ['assurance','management-report','finance-review','evidence','inventory','feedback','dispatch']) {
+  const pos=staff.indexOf('src="/app/staff-'+part+'.js?')
+  if (staffToolsAt<0||pos<=staffToolsAt||pos>=staffControlsAt) fail('Staff tool missing or loaded out of order '+part)
+}
 const mobileLoader = read('staff-os-v5-enhancement-loader-20261017.js')
 if (!mobileLoader.includes("'/gc-staff-mobile-dock-20261016.js?v=20261218-locale-1'")) fail('Staff V5 must load the single mobile dock from its authenticated-shell enhancement loader')
-if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261218-ops-1')) fail('Staff enhancement loader cache-buster is stale')
+if (!staff.includes('/gc-scan-journal.js?v=20261218-queue-2')) fail('Staff offline queue cache-buster is stale')
+if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261218-fast-1')) fail('Staff enhancement loader cache-buster is stale')
 if (!staff.includes('data-gc-mobile-dock-preload="1"') || !staff.includes('/gc-staff-mobile-dock-20261016.css?v=7')) fail('Mobile dock CSS must be preloaded before the app initializes')
 if (mobileLoader.indexOf("'/gc-staff-mobile-dock-20261016.js?v=20261218-locale-1'") > mobileLoader.indexOf("'/staff-os-v5-shipment-create-fix.js?v=20260912-2'")) fail('Mobile navigation must initialize before optional staff bridges')
 if (!mobileLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'") || !mobileLoader.includes("loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2')") || !mobileLoader.includes("loadStyle('/gc-staff-mobile-elegance-20261106.css?v=3')") && !staff.includes('gc-staff-mobile-elegance-20261106.css?v=3')) fail('Staff responsive dock and final refinement cascade are missing')

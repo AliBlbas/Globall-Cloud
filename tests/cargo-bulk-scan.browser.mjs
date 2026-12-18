@@ -33,7 +33,7 @@ const ORDER_NO = 'C2612000000001'
 const tmp = fs.mkdtempSync(join(os.tmpdir(), 'gc-bulk-scan-'))
 const CAM = join(tmp, 'camera.mjpeg')
 {
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   await page.setContent('<html><body style="margin:0;width:1280px;height:720px;background:#8f9aa3;display:grid;place-items:center;font-family:Arial"><div id="l"></div></body></html>')
   await page.addScriptTag({ path: join(ROOT, 'vendor', 'JsBarcode-3.11.6.all.min.js') })
@@ -98,7 +98,7 @@ let summaryGate = null   // while set, summaries wait for it (the finish is stil
 let load54Gets = 0, slowLoad54 = 0   // load 54's page asked for, and how long its answer takes (ms)
 const field = (body, name) => { const m = body.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([^\\r]*)\\r\\n')); return m ? m[1] : null }
 
-const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + CAM] })
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + CAM] })
 try {
   const context = await browser.newContext(VIEW === 'phone'
     ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, permissions: ['camera'] }

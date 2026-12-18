@@ -52,19 +52,20 @@ try {
   const storage = async n => {
     for (let i=0;i<100;i++) {
       const ok = await page.evaluate(async n => {
-    const db = await new Promise((resolve,reject) => {
-      const req = indexedDB.open('gc-receive-v1');
-      req.onsuccess = () => resolve(req.result); req.onerror = reject;
-    });
-    if (!db.objectStoreNames.contains('jobs')) return false;
-    const all = await new Promise(resolve => {
-      const req = db.transaction('jobs').objectStore('jobs').getAll();
-      req.onsuccess = () => resolve(req.result);
-    });
-    db.close();
-    return all.length === n && all.every(row => row.cipher instanceof ArrayBuffer && !row.form && !JSON.stringify(row).includes('GC-340'));
+        const db = await new Promise((resolve,reject) => {
+          const req = indexedDB.open('gc-receive-v1');
+          req.onsuccess = () => resolve(req.result); req.onerror = reject;
+        });
+        if (!db.objectStoreNames.contains('jobs')) { db.close(); return false; }
+        const all = await new Promise(resolve => {
+          const req = db.transaction('jobs').objectStore('jobs').getAll();
+          req.onsuccess = () => resolve(req.result);
+        });
+        db.close();
+        const safe = all.length === n && all.every(row => row.cipher instanceof ArrayBuffer && !row.form && !JSON.stringify(row).includes('GC-340'));
+        return safe ? {session:all[0]?.session} : null;
       },n);
-      if (ok) return;
+      if (ok) return ok.session;
       await page.waitForTimeout(130);
     }
     assert.fail('Unable to confirm '+n+' encrypted queue entries');
@@ -103,22 +104,72 @@ try {
   console.log('✓ A different staff login cannot view or send a queue. Reload sends the original receipt once');
   await start(); await setOnline(false); await scan(hold); await storage(1);
   await page.reload(); await page.waitForSelector('[data-receive]');
-  await page.waitForTimeout(700);
-  assert.equal(retries,1); assert.equal(posts.length,3);
+  // Wait for the actual customer conflict in the persisted queue. Decryption,
+  // lock handoff and the HTTP reply can all outlast the first paint.
   await page.evaluate(() => window.gcScanJournal.show());
-  await page.locator('[data-gc-pending] [data-send]').click();
+  const held = page.locator('[data-gc-pending] .gc-journal-row')
+    .filter({hasText:hold}).filter({hasText:'GC-240'}).filter({hasText:'GC-340'});
+  await held.waitFor({state:'visible',timeout:25000});
+  assert.equal(retries,1); assert.equal(posts.length,3);
+  assert.equal(summaries.length,2);
+  await held.locator('[data-send]').click();
   await page.waitForSelector('.gc-lr-review[open][data-reason=prealert]');
   assert.equal(posts.length,3);
   await page.locator('.gc-lr-review [data-decision=accept]').click();
   await storage(0);
   assert.equal(posts.length,4); assert.equal(posts.at(-1).approved,'GC-240'); assert.equal(posts.at(-1).force,'1');
-  assert.equal(summaries.length,3);
+  assert.equal(summaries.length,3); assert.equal(retries,1);
   console.log('✓ A conflicting pre-alert after reload waits for explicit staff confirmation');
   await page.evaluate(() => window.gcCargoKit.closeModal());
   await page.evaluate(() => window.gcCargoOps.erbilScan());
   await setOnline(false); await scan('JTE300000000127'); await storage(1);
   await page.reload(); await page.waitForSelector('[data-receive]'); await storage(0);
   assert.deepEqual(inbound,['JTE300000000127']);
-  assert.deepEqual(errors,[]);
   console.log('✓ Inbound scans survive a reload and never enter the outbound receipt flow');
+
+  // A second tab can retain the session lock during reconnection.
+  // The observer forwards real Web Locks without changing their outcome.
+  await start(); await setOnline(false); await scan('JTE300000000128');
+  const session = await storage(1);
+  assert.ok(session);
+  await page.evaluate(() => window.gcCargoKit.closeModal());
+  const peer = await page.context().newPage();
+  const peerUrl = new URL('/test-queue-owner',page.url()).href;
+  await peer.route(peerUrl,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Lock owner</title>'}));
+  await peer.goto(peerUrl);
+  await peer.evaluate(session=>new Promise((ready,reject)=>{
+    const timeout=setTimeout(()=>reject(new Error('Second tab could not obtain lock')),10000);
+    navigator.locks.request('gc-intake-'+session,()=>new Promise(release=>{
+      clearTimeout(timeout);
+      window.releaseQueue=release;
+      ready(true);
+    })).catch(reject);
+  }),session);
+  await page.bringToFront();
+  await page.evaluate(session=>{
+    const request=navigator.locks.request.bind(navigator.locks);
+    navigator.locks.request=(key,opts,fn)=>{
+      if (key!=='gc-intake-'+session || !opts?.ifAvailable) return request(key,opts,fn);
+      return request(key,opts,lock=>{
+        if (!lock) window.observedBusy=true;
+        return fn(lock);
+      });
+    };
+  },session);
+  await setOnline(true);
+  await page.waitForFunction(()=>window.observedBusy===true,null,{polling:120});
+  await storage(1);
+  await page.waitForFunction(()=>document.querySelector('[data-op="pending"]')?.textContent.includes('·'),null,{polling:120});
+  assert.equal(posts.length,4); assert.equal(summaries.length,3);
+  await peer.evaluate(()=>window.releaseQueue());
+  // Stay online without a focus change, manual sync or reload.
+  await page.waitForFunction(()=>document.querySelector('[data-op="pending"]') &&
+    !document.querySelector('[data-op="pending"]').textContent.includes('·'),null,{polling:120,timeout:25000});
+  await storage(0);
+  assert.equal(posts.length,5); assert.equal(summaries.length,4);
+  assert.equal(posts.at(-1).code,'JTE300000000128');
+  assert.deepEqual(summaries.at(-1).trackings,['JTE300000000128']);
+  await peer.close();
+  assert.deepEqual(errors,[]);
+  console.log('✓ A temporary lock in another tab releases and the original receipt completes exactly once');
 } finally { await browser.close(); }

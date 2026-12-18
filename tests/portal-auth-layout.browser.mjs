@@ -1,13 +1,13 @@
 // Run after npm run build with tests/harness/dev-server.mjs on port 8788.
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { launchStaffBrowser } from './harness/staff-page.mjs';
 import { installMocks, seedSession } from './harness/mock-supabase.mjs';
 
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
-const baseURL = 'http://127.0.0.1:8788';
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
+const browser = await launchStaffBrowser();
 try {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  await context.route('**/*', route=>route.request().method()==='GET' && new URL(route.request().url()).origin===baseURL ? route.continue() : route.abort());
   await context.routeWebSocket('**/*', () => {});
   const page = await context.newPage();
   await installMocks(page);

@@ -213,7 +213,11 @@
       const rows = (await read(owner)).filter(row => !active.has(row.session));
       for (const session of new Set(rows.map(row => row.session))) {
         if (owner !== actor()) return;
-        await locked(session,() => drain(owner,session));
+        // The outgoing page may still own this session during a reload.
+        // Re-read under the lock on the normal retry timer. If that page
+        // completed the receipt meanwhile there is nothing left to replay.
+        const drained = await locked(session,() => drain(owner,session));
+        if (drained === false) schedule();
       }
       const left = await refresh();
       if (!rows.length || owner !== actor()) return;

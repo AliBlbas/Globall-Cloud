@@ -113,6 +113,39 @@
     document.body.appendChild(script);
   });
 
+  // Overlap a small window of same-origin downloads only after sign-in.
+  // Preload never executes a file. loadOne retains control of dependency
+  // order, its single retry, and per-script failure reporting.
+  const loadInOrder = async () => {
+    const pending = new Map();
+    const preload = document.createElement('link').relList?.supports?.('preload');
+    const windowSize = !preload ? 1 : navigator.connection?.saveData ? 2 : 5;
+    const warm = index => {
+      if (index >= enhancementScripts.length) return;
+      const src = enhancementScripts[index];
+      if (document.querySelector('script[data-gc-enhancement-script="' + src + '"]')) return;
+      const link = document.createElement('link');
+      link.rel = 'preload';
+      link.as = 'script';
+      link.setAttribute('data-gc-warm', '');
+      link.href = src;
+      pending.set(index, link);
+      document.head.appendChild(link);
+    };
+    try {
+      for (let i = 0; i < enhancementScripts.length; i++) {
+        const execution = loadOne(enhancementScripts[i]);
+        if (i === 0) for (let j = 1; j < windowSize; j++) warm(j);
+        await execution;
+        pending.get(i)?.remove();
+        pending.delete(i);
+        if (windowSize > 1) warm(i + windowSize);
+      }
+    } finally {
+      for (const link of pending.values()) link.remove();
+    }
+  };
+
   const loadEnhancements = async () => {
     if (window.__gcStaffEnhancementsLoaded || window.__gcStaffEnhancementsLoading) return;
     if (!document.querySelector('.gc-shell')) return;
@@ -120,7 +153,7 @@
     window.__gcStaffEnhancementFailures = [];
     enhancementStyles.forEach(loadStyle);
     try {
-      for (const src of enhancementScripts) await loadOne(src);
+      await loadInOrder();
       // The command deck is intentionally re-appended after runtime bridges.
       loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2');
       loadStyle('/gc-staff-mobile-finance-fix-20261120.css?v=1');
