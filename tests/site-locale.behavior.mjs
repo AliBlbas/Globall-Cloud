@@ -44,6 +44,15 @@ for (const surface of ['portal', 'staff']) {
     }
     count++;
   }
+  if (surface === 'staff') {
+    // The boot loader fetches static dependencies. These are never uploads.
+    const asset = '/staff-os-v5-20261017.js?v=1';
+    for (const [source, en] of [
+      ['کاتی بارکردنی فایل تەواو بوو', 'File load timed out'],
+      ['فایل بارکرا بەڵام خزمەتگوزاری چالاک نەبوو', 'The file loaded but the service did not start'],
+      ['نەتوانرا فایل باربکرێت', 'Could not load the file'],
+    ]) assert.equal(api.text(source + ': ' + asset, 'en'), en + ': ' + asset);
+  }
   assert.equal(api.useProfile('unknown', 'ar'), 'ar');
   assert.equal(api.hasChoice, false);
   api.set('en');
