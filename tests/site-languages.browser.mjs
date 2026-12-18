@@ -79,7 +79,7 @@ async function checkView(page, role, name, code) {
     for (const node of document.querySelectorAll('body *')) {
       if (node.closest('script, style, [hidden], [data-fin-lang], [data-language-slot], #profLang, #profileForm select[name=locale], textarea')) continue;
       if (!node.getClientRects().length || getComputedStyle(node).visibility === 'hidden') continue;
-      for (const child of node.childNodes) if (child.nodeType === 3) inspect(child.nodeValue);
+      for (const child of node.childNodes) if (child.nodeType === 3 && !(node.matches('.ws-welcome h1 bdi') && child.nodeValue === 'ئارام')) inspect(child.nodeValue);
       for (const key of ['placeholder', 'aria-label', 'title', 'alt', 'data-label', 'data-heading']) inspect(node.getAttribute(key));
       if (node.options) for (const option of node.options) inspect(option.textContent);
     }

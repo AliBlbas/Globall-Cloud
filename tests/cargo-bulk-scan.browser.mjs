@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Browser test of the origin continuous scan: one customer's many parcels received with the
 // camera kept open (Staff Console → load → receive → 📦 many parcels).
-// Chromium's fake camera plays a video of courier labels made here with JsBarcode: each label has
+// Chromium's MJPEG camera and WebKit's canvas stream play the same JsBarcode labels. Each has
 // the parcel barcode and a shop "Client Order No." barcode, like the J&T labels in Dubai. The
 // Supabase backend is mocked (tests/harness/mock-supabase.mjs); nothing reaches production.
 // Usage: npm run build && node tests/cargo-bulk-scan.browser.mjs [desktop|phone]
+//        Set GC_BROWSER_ENGINE=webkit to exercise the WebKit stream.
 //        (PLAYWRIGHT_PACKAGE=/path/to/node_modules/playwright if playwright is not installed)
 import { createRequire } from 'node:module'
 import { spawn } from 'node:child_process'
@@ -16,7 +17,9 @@ import { fileURLToPath } from 'node:url'
 import { cargoLoadsMock, installMocks, seedSession } from './harness/mock-supabase.mjs'
 
 const require = createRequire(import.meta.url)
-const { chromium } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright')
+const { chromium, webkit } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright')
+const useWebKit = process.env.GC_BROWSER_ENGINE === 'webkit'
+const slides = []
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const VIEW = process.argv[2] === 'phone' ? 'phone' : 'desktop'
 if (!fs.existsSync(join(ROOT, 'public', 'gc-cargo-ops-20261212.js'))) throw new Error('Run npm run build first: the preview server serves ./public')
@@ -33,7 +36,7 @@ const ORDER_NO = 'C2612000000001'
 const tmp = fs.mkdtempSync(join(os.tmpdir(), 'gc-bulk-scan-'))
 const CAM = join(tmp, 'camera.mjpeg')
 {
-  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
+  const browser = useWebKit ? await webkit.launch() : await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   await page.setContent('<html><body style="margin:0;width:1280px;height:720px;background:#8f9aa3;display:grid;place-items:center;font-family:Arial"><div id="l"></div></body></html>')
   await page.addScriptTag({ path: join(ROOT, 'vendor', 'JsBarcode-3.11.6.all.min.js') })
@@ -62,10 +65,11 @@ const CAM = join(tmp, 'camera.mjpeg')
   const parts = []
   for (const code of LABELS) {
     const f = await frame(code)
+    if (useWebKit) { slides.push(f.toString('base64')); continue }
     for (let i = 0; i < 45; i++) parts.push(f)      // 1.5 s at 30 fps
     for (let i = 0; i < 15; i++) parts.push(blank)  // 0.5 s while the next bag comes
   }
-  fs.writeFileSync(CAM, Buffer.concat(parts))
+  if (!useWebKit) fs.writeFileSync(CAM, Buffer.concat(parts))
   await browser.close()
 }
 
@@ -77,7 +81,10 @@ await new Promise((resolve, reject) => {
   server.stdout.on('data', (d) => { if (String(d).includes('localhost')) { clearTimeout(t); resolve() } })
   server.on('exit', (c) => { clearTimeout(t); reject(new Error('preview server exited ' + c)) })
 })
-const BASE = `http://localhost:${port}`
+const LOCAL = `http://localhost:${port}`
+// Production CSP upgrades subresources to HTTPS. Keep it intact on WebKit
+// using an isolated, routed HTTPS origin for the local build.
+const BASE = useWebKit ? 'https://staff-camera.test' : LOCAL
 
 // ---- the mocked cargo-loads receive and summary ----
 const CARGO_L1 = '7a1f0000-0000-4000-8000-000000000054', CARGO_L0 = '7a1f0000-0000-4000-8000-000000000053'
@@ -98,12 +105,54 @@ let summaryGate = null   // while set, summaries wait for it (the finish is stil
 let load54Gets = 0, slowLoad54 = 0   // load 54's page asked for, and how long its answer takes (ms)
 const field = (body, name) => { const m = body.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([^\\r]*)\\r\\n')); return m ? m[1] : null }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + CAM] })
+const browser = useWebKit ? await webkit.launch() : await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + CAM] })
 try {
   const context = await browser.newContext(VIEW === 'phone'
-    ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, permissions: ['camera'] }
-    : { viewport: { width: 1366, height: 900 }, permissions: ['camera'] })
-  await context.grantPermissions(['camera'], { origin: BASE })
+    ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+    : { viewport: { width: 1366, height: 900 } })
+  await context.routeWebSocket('**/*',()=>{})
+  await context.route('**/*',async route=>{
+    const request = route.request()
+    const url = new URL(request.url())
+    if (url.protocol === 'blob:') return route.continue()
+    if (request.method() !== 'GET' || url.origin !== BASE) return route.abort()
+    if (!useWebKit) return route.continue()
+    const response = await fetch(LOCAL+url.pathname+url.search,{redirect:'manual'})
+    const headers = Object.fromEntries(response.headers)
+    for (const h of ['connection','transfer-encoding','keep-alive']) delete headers[h]
+    return route.fulfill({status:response.status,headers,body:Buffer.from(await response.arrayBuffer())})
+  })
+  if (!useWebKit) await context.grantPermissions(['camera'], { origin: BASE })
+  else await context.addInitScript(frames=>{
+    Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{
+      async getUserMedia(){
+        const images = await Promise.all(frames.map(async data=>{
+          const label = new Image()
+          label.src = 'data:image/jpeg;base64,'+data
+          await label.decode()
+          return label
+        }))
+        const sensor = document.createElement('canvas')
+        sensor.width = 1280
+        sensor.height = 720
+        const g = sensor.getContext('2d')
+        const stream = sensor.captureStream(15)
+        const track = stream.getVideoTracks()[0]
+        const start = performance.now()
+        let pixel = 0
+        const timer = setInterval(()=>{
+          if (track.readyState === 'ended') { clearInterval(timer); return }
+          const ms = performance.now()-start
+          if (ms % 2000 < 1500) g.drawImage(images[Math.floor(ms/2000) % images.length],0,0)
+          else { g.fillStyle='#8f9aa3'; g.fillRect(0,0,1280,720) }
+          // A changing pixel gives WebKit fresh frames even on a static label.
+          g.fillStyle = ++pixel%2 ? '#8f9aa3' : '#8f9aa4'
+          g.fillRect(0,0,2,2)
+        },80)
+        return stream
+      },
+    }})
+  },slides)
   await seedSession(context, 'staff')
   const page = await context.newPage()
   const errors = []

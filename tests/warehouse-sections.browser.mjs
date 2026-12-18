@@ -110,7 +110,7 @@ async function makePage(browser, width = 390) {
   await page.addInitScript(({ loads, details }) => {
     const state = { can: { money: false, origins: ['dubai', 'china', 'usa'] }, loads: [] }
     const calls = []
-    const delays = Object.create(null)
+    let held, resume
     const failures = Object.create(null)
     const failuresById = Object.create(null)
     const clone = (v) => JSON.parse(JSON.stringify(v))
@@ -123,9 +123,18 @@ async function makePage(browser, width = 390) {
     const name = { dubai: 'Dubai', china: 'China', usa: 'USA', erbil: 'Erbil' }
     window.__warehouseMock = {
       calls,
-      delays,
       failures,
-      setDelay(id, ms) { delays[id] = ms },
+      // A short fixed delay can elapse before WebKit reports the click.
+      // Keep the request pending until the test has observed the loading UI.
+      hold(id) { held = id },
+      get pending() { return Boolean(resume) },
+      release() {
+        if (!resume) throw new Error('Expected a pending warehouse request')
+        const done = resume
+        held = resume = null
+        done()
+        return new Promise(resolve => requestAnimationFrame(() => resolve()))
+      },
       failNext(view, count = 1) { failures[view] = count },
       failNextId(id, count = 1) { failuresById[id] = count },
       reset() { calls.length = 0 },
@@ -172,8 +181,7 @@ async function makePage(browser, width = 390) {
         const view = url.searchParams.get('view')
         const id = url.searchParams.get('id')
         calls.push({ type: 'api', view, id })
-        const delay = delays[id || view] || 0
-        if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+        if (held && held === (id || view)) await new Promise(resolve => { resume = resolve })
         if (failures[view] > 0) {
           failures[view]--
           throw new Error(`mock ${view} failure`)
@@ -309,15 +317,16 @@ async function contractChecks(browserName, browser) {
 
     // A delayed old warehouse request must not paint over the warehouse chosen afterwards.
     await renderHub(page)
-    await page.evaluate(() => window.__warehouseMock.setDelay('load-dubai-receiving', 350))
+    await page.evaluate(() => window.__warehouseMock.hold('load-dubai-receiving'))
     await clickAndWait(page, '[data-warehouse-place="dubai"]')
     // The branch starts with a loading marker and has no back button until its response. Render
     // the hub directly while that request is pending, then choose China from the new hub.
+    await page.waitForFunction(() => window.__warehouseMock.pending, null, { timeout: 4000 })
     await page.waitForSelector('[data-warehouse-loading]', { timeout: 1000 })
     await renderHub(page)
     await clickAndWait(page, '[data-warehouse-place="china"]')
     await page.waitForSelector('[data-wh-q]', { timeout: 4000 })
-    await page.waitForTimeout(500)
+    await page.evaluate(() => window.__warehouseMock.release())
     const afterRace = await codes(page)
     check('stale Dubai response cannot replace the chosen China view', afterRace.includes('GC-CHN-KEEP') && !afterRace.includes('GC-DXB-KEEP') && !afterRace.includes('Dubai stock'))
 
@@ -325,15 +334,16 @@ async function contractChecks(browserName, browser) {
     // staff has selected another warehouse, rather than painting an error over China.
     await renderHub(page)
     await page.evaluate(() => {
-      window.__warehouseMock.setDelay('load-dubai-receiving', 180)
+      window.__warehouseMock.hold('load-dubai-receiving')
       window.__warehouseMock.failNextId('load-dubai-receiving')
     })
     await clickAndWait(page, '[data-warehouse-place="dubai"]')
+    await page.waitForFunction(() => window.__warehouseMock.pending, null, { timeout: 4000 })
     await page.waitForSelector('[data-warehouse-loading]', { timeout: 1000 })
     await renderHub(page)
     await clickAndWait(page, '[data-warehouse-place="china"]')
     await page.waitForSelector('[data-wh-q]', { timeout: 4000 })
-    await page.waitForTimeout(260)
+    await page.evaluate(() => window.__warehouseMock.release())
     const afterRejectedRace = await codes(page)
     check('stale rejected Dubai response cannot replace the chosen China view', afterRejectedRace.includes('GC-CHN-KEEP') && !afterRejectedRace.includes('ئەم بەشە نەکرایەوە') && !afterRejectedRace.includes('GC-DXB-KEEP'))
 
@@ -341,13 +351,14 @@ async function contractChecks(browserName, browser) {
     // suppress an old warehouse failure and leave that unrelated page intact.
     await renderHub(page)
     await page.evaluate(() => {
-      window.__warehouseMock.setDelay('load-dubai-receiving', 180)
+      window.__warehouseMock.hold('load-dubai-receiving')
       window.__warehouseMock.failNextId('load-dubai-receiving')
     })
     await clickAndWait(page, '[data-warehouse-place="dubai"]')
+    await page.waitForFunction(() => window.__warehouseMock.pending, null, { timeout: 4000 })
     await page.waitForSelector('[data-warehouse-loading]', { timeout: 1000 })
     await page.evaluate(() => { document.getElementById('view').innerHTML = '<p data-unrelated-page>OTHER MODULE</p>' })
-    await page.waitForTimeout(260)
+    await page.evaluate(() => window.__warehouseMock.release())
     check('stale warehouse rejection cannot replace a non-cargo page', await page.locator('[data-unrelated-page]').count() === 1 && !(await codes(page)).includes('ئەم بەشە نەکرایەوە'))
 
     // Search memory is keyed by source as well as warehouse. A Dubai Erbil query must not bleed
@@ -402,11 +413,13 @@ async function failureAndResponsiveChecks(browserName, browser) {
   const { context, page } = await makePage(browser, 390)
   try {
     await renderHub(page)
-    await page.evaluate(() => window.__warehouseMock.setDelay('loads', 100))
+    await page.evaluate(() => window.__warehouseMock.hold('loads'))
     await page.evaluate(() => window.__warehouseMock.failNext('loads'))
     await page.locator('[data-warehouse-place="dubai"]').click()
+    await page.waitForFunction(() => window.__warehouseMock.pending, null, { timeout: 4000 })
     await page.waitForSelector('[data-warehouse-loading]', { timeout: 1000 })
-    await page.waitForTimeout(250)
+    await page.evaluate(() => window.__warehouseMock.release())
+    await page.waitForSelector('[data-retry], [data-sec-reload]', { timeout: 4000 })
     const failedText = await codes(page)
     const retryControls = page.locator('[data-retry], [data-sec-reload]')
     check('warehouse failure renders a retry/reload affordance', /بار نەبوون|دووبارە|نوێکردنەوە|retry|reload/i.test(failedText) && await retryControls.count() > 0, failedText.slice(0, 240))

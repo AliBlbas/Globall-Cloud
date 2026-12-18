@@ -21,6 +21,7 @@
   const enhancementScripts = [
     // Set the saved theme and its navigation controls before loading optional tools.
     '/gc-staff-preferences-20261003.js?v=20261218-locale-1',
+    '/app/staff-workspace.js?v=20261218-desk-1',
     // Customer account tools are never needed before verified Staff authentication.
     '/gc-staff-customer-onboarding-20261213.js?v=20261218-locale-1',
     // Navigation structure must exist before the mobile dock snapshots the nav.

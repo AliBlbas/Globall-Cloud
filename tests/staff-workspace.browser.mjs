@@ -1,0 +1,193 @@
+// Playwright against the published staff application. The harness blocks all
+// external requests, including auth, realtime, database and cargo services.
+import assert from 'node:assert/strict';
+import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { cargoLoadsMock, staffProfile } from './harness/mock-supabase.mjs';
+
+const browser = await launchStaffBrowser();
+const stats = '.ws-stat .ws-value bdi';
+const codes = '.ws-list .ws-code';
+const overflow = async (page,more='') => page.evaluate(extra=>{
+  const selectors = 'html, #view, .topbar, #pageTitle, .ws-board, .ws-row, .ws-focus, .ws-panel, .ws-stat, .ws-legend button, .ws-hub, .ws-hub .gcs-places button, .ws-hub .ws-routes, .ws-finder, .ws-results button, #gcStaffMobileDock, .ws-welcome h1';
+  return [...document.querySelectorAll(selectors+extra)].filter(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth+1)
+    .map(x=>[x.id||x.className,x.scrollWidth,x.clientWidth]);
+},more);
+const choose = (page,code) => page.locator('.top-actions [data-site-lang]').selectOption(code);
+const card = (page,key) => page.locator('[data-ws-filter="'+key+'"]');
+const tab = (page,key) => page.evaluate(t=>window.gcStaffLoadTab(t),key);
+const checkControls = async page=>{
+  const controls=await page.evaluate(()=>[...document.querySelectorAll('.topbar :is(button,a,[data-site-lang]),.ws-board button, .ws-start button,#gcStaffMobileDock button')]
+    .filter(x=>x.getClientRects().length).filter(x=>{
+      const r=x.getBoundingClientRect();
+      return r.width<43.9 || r.height<43.9 || r.left<-.5 || r.right>innerWidth+.5;
+    }).map(x=>[x.id||x.className,x.offsetWidth,x.offsetHeight]));
+  assert.deepEqual(controls,[], 'Small or off-screen action at '+page.viewportSize().width);
+};
+try {
+  let mode='ok', follow=false;
+  const {page,context,errors,seen} = await staffPage(browser,{tab:'overview',width:390,overrides:{
+    'fn:operations-v4/':url=>{
+      const kind=url.searchParams.get('kind');
+      if (kind==='pricing') return {rates:[],exchange_rates:[],rules:[]};
+      if (follow && kind==='alerts') return {items:[{title:'Read',read_at:'2026-01-01'},{title:'New'}]};
+      if (follow && kind==='shipments') return {items:[{
+        id:'sample',tracking_id:'REF-407',status:'in_transit',transport_mode:'land',eta:'2020-01-01',created_at:'2019-12-15'
+      }]};
+      return {items:[]};
+    },
+    'fn:cargo-loads':(url,request)=>{
+      const response=cargoLoadsMock(url,request);
+      if (url.searchParams.get('view')!=='loads') return response;
+      if (mode==='missing') return {ok:false};
+      if (mode==='empty') return {ok:true,loads:[]};
+      if (mode==='partial') response.loads.find(x=>x.status==='arrived').delivered_lines=null;
+      if (mode==='long') {
+        const first=response.loads[0];
+        response.loads=Array.from({length:200},(_,index)=>({...first,id:String(index),load_code:'<b>UNTRUSTED</b>-'+'1234567890'.repeat(6)+index}));
+      }
+      return response;
+    },
+  }});
+  page.setDefaultTimeout(13500);
+  await page.locator('#wsList').waitFor();
+  assert.deepEqual(await page.locator(stats).allTextContents(),['2','1','2','4']);
+  assert.deepEqual(await page.locator('.ws-legend bdi').allTextContents(),['2','2','1']);
+  assert.equal(await page.locator('.ws-donut bdi').textContent(),'5');
+  const initialReads=()=>seen.filter(s=>s.startsWith('GET ') && s.includes('cargo-loads?view=loads')).length;
+  assert.equal(initialReads(),1);
+  await card(page,'shipped').click();
+  assert.deepEqual(await page.locator(codes).allTextContents(),['DXB-AIR-1']);
+  await card(page,'ready').click();
+  assert.deepEqual(await page.locator(codes).allTextContents(),['53','CN-SEA-1']);
+  await page.locator('[data-ws-mode=sea]').click();
+  assert.deepEqual(await page.locator(codes).allTextContents(),['CN-SEA-1']);
+  const sizes=[320,360,375,390,430,520,540,600,650,651,720,760,761,768,820,900,901,940,990,991,1024,1100,1121,1280,1440];
+  for (const lang of ['ar','en','ckb']) {
+    await choose(page,lang);
+    assert.equal(await page.locator('[data-ws-mode=sea]').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#view .ws-code').innerText(),'CN-SEA-1');
+    assert.equal(await page.locator('.tower-meta-date bdi').getAttribute('dir'),lang==='en'?'ltr':'rtl');
+    if (lang==='ckb') assert.doesNotMatch(await page.locator('.ws-stamp').innerText(),/[a-z]/i);
+    for (const width of sizes) {
+      await page.setViewportSize({width,height:844});
+      assert.deepEqual(await overflow(page),[],lang+' overflow at '+width);
+      await checkControls(page);
+    }
+  }
+  assert.equal(initialReads(),1,'Changing language or filter fetched cargo again');
+  console.log('75 language and width combinations passed');
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('[data-ws-clear]').click();
+  await page.locator('[data-ws-more]').click();
+  assert.equal(await page.locator(codes).count(),5);
+  await page.locator('[data-ws-more]').click();
+  assert.equal(await page.locator(codes).count(),4);
+  await page.locator('[data-ws-more]').click();
+  await page.locator('.ws-row').filter({hasText:'CN-SEA-1'}).click();
+  await page.locator('#view .gl [data-back]').waitFor();
+  assert.match(await page.locator('#view').innerText(),/CN-SEA-1/);
+  assert.equal(initialReads(),1,'Direct links should not reload the branch totals');
+  await page.locator('#view [data-back]').first().click();
+  await page.locator('[data-place=dubai]').waitFor();
+  assert.deepEqual(await overflow(page),[]);
+  await page.locator('[data-place=dubai] .ws-branch-tally bdi').waitFor();
+  assert.equal(initialReads(),2,'Visible branches refresh their totals once');
+  assert.equal(await page.locator('.ws-branch-graphic').count(),4);
+  assert.equal(await page.locator('[data-place=dubai] .ws-icon-sea').count(),1);
+  assert.equal(await page.locator('[data-place=usa] .ws-icon-sea').count(),0);
+  await page.locator('[data-place=china]').click();
+  await page.locator('#view .gl-region-card').waitFor();
+  await page.keyboard.press('Control+k');
+  const search=page.locator('dialog.ws-finder input');
+  await search.waitFor();
+  await search.fill('٥٣');
+  await page.locator('[data-ws-result] bdi').filter({hasText:/^53$/}).waitFor();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(()=>document.activeElement.querySelector('bdi')?.textContent),'53');
+  await page.keyboard.press('Enter');
+  await page.locator('#view .gl [data-back]').waitFor();
+  assert.ok(seen.some(s=>s.includes('cargo-loads?view=load&id=') && s.endsWith('0053')));
+  assert.equal(await page.locator('.ws-finder').count(),0);
+  await page.locator('.ws-search').click();
+  await search.fill('گۆڕەپانی نادیار');
+  await page.locator('.ws-results p').filter({hasText:'هیچ'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.ws-finder').waitFor({state:'detached'});
+  assert.ok(await page.locator('.ws-search').evaluate(el=>document.activeElement===el));
+  await choose(page,'en');
+  await page.locator('.ws-search').click();
+  await search.fill('warehouse');
+  await page.locator('.ws-results').getByRole('button',{name:'Warehouse',exact:true}).click();
+  await page.locator('[data-warehouse-place=erbil]').waitFor();
+  await page.locator('[data-warehouse-place=erbil]').click();
+  await page.waitForFunction(()=>document.getElementById('view').dataset.gcView==='wh-erbil');
+  await page.locator('.ws-alert').click();
+  await page.locator('#gcDubaiAlertFilter').waitFor();
+  console.log('Filters, shipment details, keyboard, section and load-code search, alerts and branches passed');
+  follow=true;
+  await tab(page,'overview');
+  await page.locator('.ws-notice').waitFor();
+  assert.equal(await page.locator('.ws-alert bdi').innerText(),'1');
+  await page.locator('.ws-notice').click();
+  assert.ok(await page.locator('.gc-dashboard-priority').evaluate(el=>el.contains(document.activeElement)));
+  await page.locator('.gc-followup-action[data-tracking="REF-407"]').first().click();
+  await page.locator('#shipmentSearch').waitFor();
+  assert.equal(await page.locator('#shipmentSearch').inputValue(),'REF-407');
+  await tab(page,'overview');
+  await page.locator('[data-flow-status=in_transit]').click();
+  await page.locator('#shipmentStatus').waitFor();
+  assert.equal(await page.locator('#shipmentStatus').inputValue(),'in_transit');
+  assert.equal(await page.locator('#shipmentSearch').inputValue(),'');
+  await tab(page,'overview');
+  await page.locator('[data-customer-status-filter="unlinked"]').click();
+  await page.locator('#customerStatusFilter').waitFor();
+  assert.equal(await page.locator('#customerStatusFilter').inputValue(),'unlinked');
+  follow=false;
+  mode='missing';
+  await tab(page,'overview');
+  await page.locator('[data-ws-retry]').waitFor();
+  assert.deepEqual(await page.locator(stats).allTextContents(),['—','—','—','—']);
+  mode='empty';
+  await page.locator('[data-ws-retry]').click();
+  await page.locator('.ws-empty').waitFor();
+  assert.deepEqual(await page.locator(stats).allTextContents(),['0','0','0','0']);
+  assert.equal(await page.locator('.ws-donut circle').count(),1);
+  assert.equal(await page.locator('.ws-notice').count(),0);
+  mode='partial';
+  await tab(page,'overview');
+  await page.locator('#wsList').waitFor();
+  assert.deepEqual(await page.locator(stats).allTextContents(),['2','1','2','—']);
+  assert.ok(await card(page,'ready').isDisabled());
+  mode='long';
+  await tab(page,'overview');
+  await page.locator('.ws-limit').waitFor();
+  assert.equal(await page.locator('.ws-code b').count(),0);
+  assert.equal(await page.locator('.ws-donut bdi').innerText(),'200');
+  assert.deepEqual(await overflow(page),[]);
+  await page.locator('.ws-search').click();
+  await search.fill('missing_913');
+  await page.locator('.ws-results .ws-limit').waitFor();
+  assert.match(await page.locator('.ws-results [role="status"]').innerText(),/No results/);
+  await search.fill('UNTRUSTED');
+  assert.equal(await page.locator('.ws-results button').count(),200);
+  assert.equal(await page.locator('.ws-results button b').count(),0);
+  assert.deepEqual(await overflow(page),[]);
+  await page.keyboard.press('Escape');
+  assert.equal(seen.filter(req=>/^(POST|PUT|DELETE|PATCH) .*\/cargo-loads/.test(req)).length,0);
+  assert.deepEqual(errors,[]);
+  await context.close();
+
+  const user={...staffProfile(),full_name:'<b>تاقیکردنەوە</b>'.repeat(8),role:'warehouse_uae',branch:'dubai'};
+  const second=await staffPage(browser,{tab:'overview',width:320,overrides:{'fn:staff-auth-verify':{authorized:true,staff:user}}});
+  await second.page.locator('#wsList').waitFor();
+  assert.equal(await second.page.locator('.ws-welcome h1 b').count(),0);
+  assert.ok(await second.page.locator('.ws-welcome h1').evaluate(el=>el.offsetHeight<=2*parseFloat(getComputedStyle(el).lineHeight)+1));
+  await choose(second.page,'en');
+  await second.page.locator('.ws-search').click();
+  await second.page.locator('.ws-results button').first().waitFor();
+  assert.doesNotMatch(await second.page.locator('.ws-results').innerText(),/Finance|Owner report|Owner dashboard/);
+  assert.deepEqual(await overflow(second.page),[]);
+  assert.deepEqual(second.errors,[]);
+  await second.context.close();
+  console.log('Failure, retry, empty, partial, untrusted content, 200-row limit and scoped navigation passed.');
+} finally { await browser.close(); }
