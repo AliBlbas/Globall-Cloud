@@ -12,6 +12,7 @@ import { createStorageClient } from '../../scripts/backup/storage.mjs'
 const [mode, envFile] = process.argv.slice(2)
 const env = Object.fromEntries(readFileSync(envFile, 'utf8').trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
 const api = env.DRILL_API_URL.replace(/\/+$/, '')
+if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(api)) throw new Error('Backup self-test requires a local Supabase')
 const password = process.env.SELFTEST_PASSWORD
 if (!password || password.length < 12) throw new Error('SELFTEST_PASSWORD must be set (12+ characters)')
 const EMAIL = 'backup-selftest@example.invalid'
@@ -42,14 +43,20 @@ const sha = (b) => createHash('sha256').update(b).digest('hex')
 const auth = (key) => (/^eyJ/.test(key) ? { apikey: key, authorization: `Bearer ${key}` } : { apikey: key })
 
 async function call(method, path, key, body) {
-  const res = await fetch(`${api}${path}`, { method, headers: { ...auth(key), 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  const res = await fetch(`${api}${path}`, { method, redirect: 'error', headers: { ...auth(key), 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
   const text = await res.text()
   return { status: res.status, json: (() => { try { return JSON.parse(text) } catch { return null } })() }
 }
 
 if (mode === 'seed') {
   const storage = createStorageClient({ url: api, key: env.DRILL_SERVICE_KEY })
-  for (const b of BUCKETS) await storage.createBucket(b)
+  // Simulate legacy settings independently of the private restore client.
+  for (const b of BUCKETS) {
+    const created = await call('POST', '/storage/v1/bucket', env.DRILL_SERVICE_KEY, { name: b.id, ...b })
+    if (created.status !== 200) throw new Error(`could not seed a local bucket: HTTP ${created.status}`)
+  }
+  const seeded = new Map((await storage.listBuckets()).map((b) => [b.id, b.public]))
+  if (BUCKETS.some(b => seeded.get(b.id) !== b.public)) throw new Error('Local legacy bucket visibility fixture did not match')
   for (const f of FILES) await storage.upload(f.bucket, f.path, f.body, { contentType: f.type })
   const user = await call('POST', '/auth/v1/admin/users', env.DRILL_SERVICE_KEY, { email: EMAIL, password, email_confirm: true })
   if (user.status !== 200) throw new Error(`could not create the test login: HTTP ${user.status}`)
@@ -62,14 +69,14 @@ if (mode === 'seed') {
     if (got && sha(got) !== sha(f.body)) problems.push(`${f.bucket}/${f.path}: bytes differ after restore`)
   }
   const buckets = new Map((await storage.listBuckets()).map((b) => [b.id, b]))
-  for (const b of BUCKETS) if (!buckets.has(b.id) || buckets.get(b.id).public !== b.public) problems.push(`bucket ${b.id} missing or wrong visibility`)
+  for (const b of BUCKETS) if (buckets.get(b.id)?.public !== false) problems.push(`bucket ${b.id} missing or not private`)
   const login = await call('POST', '/auth/v1/token?grant_type=password', env.DRILL_ANON_KEY, { email: EMAIL, password })
   if (login.status !== 200 || !login.json?.access_token) problems.push(`the restored login could not sign in: HTTP ${login.status}`)
   if (problems.length) {
     console.error(`Restored copy differs from the original:\n - ${problems.join('\n - ')}`)
     process.exit(1)
   }
-  console.log(`restored copy matches: ${FILES.length} files byte-for-byte, ${BUCKETS.length} buckets, and the login signs in with its old password`)
+  console.log(`restored copy matches: ${FILES.length} files byte-for-byte, ${BUCKETS.length} private buckets, and the login signs in with its old password`)
 } else {
   console.error('usage: backup-selftest.mjs seed|check ENVFILE')
   process.exit(2)
