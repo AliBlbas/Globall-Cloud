@@ -1,3 +1,4 @@
+import { tripAction } from './trips.ts'
 import { attach,preview,PhotoError } from './evidence.ts'
 import { scheduled } from './safety.ts'
 // The browser supplies a business action, never a table, an actor or a role.
@@ -41,7 +42,7 @@ export function result(r:Row) {
   if (r.error.code==='23505' || m==='gc_conflict') throw new Fault(409,'conflict')
   if (m==='gc_rate_limit') throw new Fault(429,'rate_limit')
   if (m==='gc_forbidden') throw new Fault(403,'forbidden')
-  if (['gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid','gc_period_locked','gc_missing_checks','gc_not_in_stock','gc_count_closed'].includes(m)) throw new Fault(409,m.slice(3))
+  if (['gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid','gc_period_locked','gc_missing_checks','gc_not_in_stock','gc_count_closed','gc_blocked'].includes(m)) throw new Fault(409,m.slice(3))
   if (['23514','23503','22003','22P02'].includes(r.error.code)) reject()
   throw new Fault(503,'unavailable')
 }
@@ -226,6 +227,11 @@ async function channelHealth(db:Db){
 }
 export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<Row> {
   switch (action) {
+    case 'trips':
+    case 'trip_plan':
+    case 'trip_event':
+    case 'trip_proof':
+      return await tripAction(db,who,action,input,{guard,reject,id,day,text,number,result})
     case 'wa_status':
     case 'wa_consent': {
       guard(customer(who))
@@ -484,14 +490,19 @@ export async function handle(req:Request,createDb:()=>Db) {
       return response({ok:true,...await dispatch(db,who,action,{})})
     }
     if (req.method!=='POST') throw new Fault(405,'method')
-    if (!/^application\/json\b/i.test(req.headers.get('content-type')||'') || Number(req.headers.get('content-length'))>1412000) reject()
+    if (!/^application\/json\b/i.test(req.headers.get('content-type')||'') || Number(req.headers.get('content-length'))>2812000) reject()
     const raw=await req.text()
-    if (raw.length>1412000) reject()
+    if (raw.length>2812000) reject()
     let payload
     try { payload=JSON.parse(raw) } catch { reject() }
     const {action,data={}}=payload||{}
-    if (raw.length>12000 && !(action==='stock_event'&&data?.kind==='damage'&&typeof data?.photo==='string'&&
-      data.photo.length<=1400000&&raw.length-data.photo.length<=12000)) reject()
+    if (raw.length>12000) {
+      const trip=action==='trip_event'&&['delivered','returned'].includes(data?.kind)
+      const image=trip||(action==='stock_event'&&data?.kind==='damage')
+      const photo=image&&typeof data?.photo==='string'?data.photo.length:0
+      const signature=trip&&data.kind==='delivered'&&typeof data?.signature==='string'?data.signature.length:0
+      if (photo>1400000||signature>1400000||raw.length-photo-signature>12000) reject()
+    }
     if (!action || typeof action!=='string' || typeof data!=='object' || !data || Array.isArray(data)) reject()
     const db=createDb(), who=await verify(db,req,action)
     return response({ok:true,...await dispatch(db,who,action,data)})
