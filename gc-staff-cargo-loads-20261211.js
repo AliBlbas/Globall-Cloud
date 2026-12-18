@@ -154,6 +154,7 @@
   };
 
   const KU_ERRORS = [
+    [/label_multiple_parcels/, 'زیاتر لە یەک ژمارەی گەیاندن هەیە. تەنها یەک پارسێل پیشان بدە.'],
     [/no longer receiving/i, 'ئەم بارە ئیتر کاڵا وەرناگرێت. بارێکی نوێ بکەرەوە.'],
     [/load is closed/i, 'ئەم بارە داخراوە. سەرەتا بیکەرەوە.'],
     [/Customer (GC-[A-Z0-9-]+) was not found/i, (m) => 'کڕیاری ' + m[1] + ' نەدۆزرایەوە.'],
@@ -775,7 +776,7 @@
       + '<div class="gl-scan">'
       + (scanner ? '<button type="button" class="btn primary gl-scan-btn" data-scan>📷 سکانی لیبڵ<small>بارکۆد و کۆدی GC بە یەک وێنە</small></button>' : '')
       + (typeof ops()?.bulkReceive === 'function' ? '<button type="button" class="btn gl-scan-btn gl-bulk-btn" data-bulk-scan>📦 زۆر پارسێل<small>یەک کڕیار · کامێرای بەردەوام</small></button>' : '')
-      + '<div class="form-field"><label for="glTrack">ژمارەی تراکینگی پارسێل (بارکۆد)</label><input id="glTrack" class="field gl-big" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585" maxlength="64"></div>'
+      + '<div class="form-field"><label for="glTrack">ژمارەی تراکینگی پارسێل (بارکۆد)</label><input id="glTrack" class="field gl-big" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585" maxlength="2048"></div>'
       + '<div class="gl-track-note" data-track-note aria-live="polite"></div></div>'
       + '<div class="gl-who"><div class="form-field"><label for="glGc">کۆدی کڕیار (GC)</label><input id="glGc" class="field gl-big" dir="ltr" inputmode="text" autocomplete="off" placeholder="GC-1234" maxlength="34"></div>'
       + '<div class="gl-customer" data-customer aria-live="polite"><span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span></div>'
@@ -798,6 +799,8 @@
     const gc = m.querySelector('#glGc'), who = m.querySelector('[data-customer]');
     const track = m.querySelector('#glTrack'), trackNote = m.querySelector('[data-track-note]');
     let customer = null, lookupSeq = 0, readMethod = 'manual', carrier = '', trackSeq = 0, duplicate = null, prealert = null;
+    let scannedLabel = null, checkedTracking = '';
+    const labelOwners = new WeakMap();
     // Stickers are for goods without a courier label: on by default, off once a parcel number is
     // scanned or typed, unless staff chose themselves.
     const stickerBox = m.querySelector('[data-stickers]'), stickerCount = m.querySelector('[data-sticker-count]');
@@ -833,10 +836,12 @@
       } catch (err) { if (seq === lookupSeq) who.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; return null; }
     };
     let timer;
-    gc.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(lookup, 450); });
+    gc.addEventListener('input', () => { clearTimeout(timer); ++lookupSeq; customer = null; timer = setTimeout(lookup, 450); });
     const nocode = m.querySelector('[data-nocode]'), labelWrap = m.querySelector('[data-label-wrap]');
     nocode.addEventListener('change', () => { labelWrap.hidden = !nocode.checked; gc.disabled = nocode.checked; who.hidden = nocode.checked; if (prealert) renderTrackNote(); (nocode.checked ? m.querySelector('#glLabel') : gc).focus(); });
     // What the number says: already received, new, or registered in advance for someone.
+    const selectedOwner = () => nocode.checked ? m.querySelector('#glLabel').value.trim()
+      : window.gcLabelReader?.customerCode(gc.value) || gc.value.trim();
     const renderTrackNote = () => {
       if (!cleanTracking(track.value)) { trackNote.innerHTML = ''; return; }
       if (duplicate) { trackNote.innerHTML = '<div class="gl-dup" role="alert">' + parcelHtml(duplicate) + '</div>'; return; }
@@ -846,17 +851,46 @@
 
     // A parcel can be received once: check the number as soon as it is scanned or typed.
     const checkTracking = async () => {
+      const seq = ++trackSeq;
+      checkedTracking = '';
+      const lr = window.gcLabelReader;
+      const raw = track.value;
+      const data = lr?.payload?.(raw);
+      // A hand-held reader can type a whole shipping QR into the field.
+      // Compare any embedded customer before extracting the number.
+      if (data?.code && !data.sticker && (data.gc || data.gcCodes?.length)) {
+        const picked = selectedOwner();
+        const selected = picked || (!nocode.checked ? data.gc : '');
+        const answer = selected ? await lr.confirmCustomer({ selected, info: data, tracking: data.code,
+          anchor: m, unknown: !lr.carrierOf(data.code) && !data.sscc, retry: false }) : 'accept';
+        if (!m.isConnected || seq !== trackSeq || track.value !== raw || picked !== selectedOwner()) return;
+        if (answer !== 'accept') {
+          track.value = ''; trackNote.innerHTML = ''; syncStickers();
+          track.focus();
+          return;
+        }
+        scannedLabel = { tracking: data.code, info: data, approved: selected };
+        if (!picked && selected) { gc.value = selected; clearTimeout(timer); void lookup(); }
+        readMethod = 'barcode';
+        carrier = lr.carrierOf(data.code);
+        track.value = data.code;
+      } else if (data?.code && !data.sticker && data.code !== cleanTracking(raw)) {
+        track.value = data.code;
+      } else if (data?.gc && !data.code) {
+        trackNote.innerHTML = '<span class="pill red">بارکۆد و کۆدی GC پێکەوە پیشان بدە.</span>';
+        return;
+      }
       const t = cleanTracking(track.value);
       if (t && track.value !== t) track.value = t;
       duplicate = null; prealert = null;
       track.classList.remove('gl-bad');
       if (!t) { trackNote.innerHTML = ''; return; }
       if (!/^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(t)) { trackNote.innerHTML = '<span class="pill red">ژمارەی تراکینگ دروست نییە</span>'; return; }
-      const seq = ++trackSeq;
       trackNote.innerHTML = '<span class="muted">پشکنین…</span>';
       try {
         const r = await api('?view=parcel&tracking=' + encodeURIComponent(t));
-        if (seq !== trackSeq) return;
+        if (seq !== trackSeq || t !== cleanTracking(track.value) || !m.isConnected) return;
+        checkedTracking = t;
         duplicate = r.parcel || null;
         prealert = duplicate ? null : (r.prealert || null);
         track.classList.toggle('gl-bad', Boolean(duplicate));
@@ -872,12 +906,14 @@
       } catch (err) { if (seq === trackSeq) trackNote.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; }
     };
     let trackTimer;
-    track.addEventListener('input', () => { readMethod = 'manual'; carrier = ''; syncStickers(); clearTimeout(trackTimer); trackTimer = setTimeout(checkTracking, 500); });
+    track.addEventListener('input', () => { ++trackSeq; checkedTracking = ''; duplicate = null; prealert = null; readMethod = 'manual'; carrier = ''; syncStickers(); clearTimeout(trackTimer); trackTimer = setTimeout(checkTracking, 500); });
     // Hand-held barcode scanners type the number and press Enter: check it and go on to the GC code.
     track.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
-      e.preventDefault(); readMethod = 'barcode'; clearTimeout(trackTimer); checkTracking();
-      (nocode.checked ? m.querySelector('#glLabel') : gc).focus();
+      e.preventDefault(); readMethod = 'barcode'; clearTimeout(trackTimer);
+      checkTracking().then(() => {
+        if (m.isConnected && checkedTracking && document.activeElement === track) (nocode.checked ? m.querySelector('#glLabel') : gc).focus();
+      });
     });
 
     // Many parcels of one customer: the camera stays open and every parcel goes onto the same line.
@@ -899,13 +935,27 @@
           // The reader asks which GC codes it read really exist, and picks the one whose name is on the label.
           verify: async (code) => { try { return (await api('?view=customer&code=' + encodeURIComponent(code))).customer || null; } catch { return null; } },
         });
-        if (!out) return;
-        // The label photo goes with the receipt, so the customer sees it too.
-        if (out.photo) photos.add(await shrink(out.photo));
+        if (!out || !m.isConnected) return;
+        const lr = window.gcLabelReader;
+        const picked = selectedOwner();
+        const selected = picked || (!nocode.checked ? out.gc : '');
+        const info = { gc: out.gc, gcCodes: out.gcCodes, gcCertain: out.gcCertain, gcMethod: out.gcMethod };
+        const unknown = Boolean(out.tracking && (lr.retailFormat(out.format) || lr.isShopOrder(out.tracking)
+          || (!lr.carrierOf(out.tracking) && !out.sscc && !out.sticker)));
+        if (selected && await lr.confirmCustomer({ selected, info, anchor: m, tracking: out.tracking, unknown, retry: false }) !== 'accept') return;
+        if (!m.isConnected || picked !== selectedOwner()) return;
+        scannedLabel = { tracking: out.tracking, info, approved: selected };
+        // Label photos reach the customer. Never attach one with another
+        // customer's code, even when staff intentionally accept the tracking.
+        const conflict = ['other', 'multiple'].includes(lr.customerCheck(selected, info).reason);
+        if (out.photo && !conflict) {
+          const file = await shrink(out.photo);
+          if (!m.isConnected || picked !== selectedOwner()) return;
+          if (photos.add(file) && selected) labelOwners.set(file, selected);
+        }
         let checking = null;
-        if (out.tracking) { track.value = out.tracking; readMethod = out.trackingMethod || 'barcode'; carrier = out.carrier || ''; syncStickers(); checking = checkTracking(); }
-        if (out.gc) {
-          if (nocode.checked) { nocode.checked = false; nocode.dispatchEvent(new Event('change')); }
+        if (out.tracking) { clearTimeout(trackTimer); track.value = out.tracking; readMethod = out.trackingMethod || 'barcode'; carrier = out.carrier || ''; syncStickers(); checking = checkTracking(); }
+        if (out.gc && !picked && !nocode.checked) {
           gc.value = out.gc;
           // How sure the scan is: the name on the label matches, or the code was written loosely
           // (HaiderGC370, GC-0370, CG-370…) and staff should glance at the name.
@@ -916,9 +966,10 @@
           else await lookup(note);
         }
         // No GC code on the label: a number registered in advance still names the customer.
-        if (!out.gc && checking) await checking;
+        if (checking) await checking;
+        if (conflict) toast('وێنەی لیبڵی کڕیارێکی تر هاوپێچ نەکرا.', 'bad');
         const missing = [!out.tracking && 'بارکۆد', !out.gc && !gc.value.trim() && 'کۆدی GC'].filter(Boolean);
-        toast(missing.length ? missing.join(' و ') + ' نەخوێندرایەوە؛ بە دەست بینووسە.' : 'لیبڵ خوێندرایەوە ✓', missing.length ? 'bad' : '');
+        if (!conflict) toast(missing.length ? missing.join(' و ') + ' نەخوێندرایەوە؛ بە دەست بینووسە.' : 'لیبڵ خوێندرایەوە ✓', missing.length ? 'bad' : '');
         (missing.length ? (!out.tracking ? track : gc) : m.querySelector('#glBoxes')).focus();
       } catch (err) { toast(kuError(err?.message || 'سکان سەرنەکەوت'), 'bad'); }
       finally { btn.disabled = false; }
@@ -927,9 +978,31 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = form.querySelector('.gl-submit');
+      if (btn.disabled) return;
+      // Enter can be followed by a submit before the debounce or lookup
+      // finishes. Never book a received parcel ahead of its ownership check.
+      if (cleanTracking(track.value) !== checkedTracking) {
+        clearTimeout(trackTimer);
+        btn.disabled = true;
+        try { await checkTracking(); } finally { btn.disabled = false; }
+        if (!m.isConnected || !checkedTracking || checkedTracking !== cleanTracking(track.value)) return;
+      }
       if (duplicate) { toast('ئەم پارسێلە پێشتر وەرگیراوە.', 'bad'); track.focus(); return; }
-      if (prealert && !nocode.checked && customer && String(customer.id) !== String(prealert.customer?.id)
-        && !window.confirm(uiText('ئەم تراکینگە پێشوەختە بۆ ' + (prealert.customer?.gc_code || '') + ' تۆمارکراوە. بۆ ' + (customer.gc_code || '') + ' تۆماری بکەم؟'))) return;
+      if (scannedLabel && scannedLabel.tracking === cleanTracking(track.value) && selectedOwner() && selectedOwner() !== scannedLabel.approved) {
+        const selected = selectedOwner();
+        const decision = await window.gcLabelReader.confirmCustomer({ selected, info: scannedLabel.info,
+          tracking: scannedLabel.tracking, anchor: m, retry: false });
+        if (decision !== 'accept' || !m.isConnected || selectedOwner() !== selected) return;
+        scannedLabel.approved = selected;
+      }
+      if (prealert && selectedOwner() && selectedOwner() !== prealert.customer?.gc_code) {
+        const selected = selectedOwner(), registered = prealert.customer || {};
+        if (window.gcLabelReader?.confirmCustomer) {
+          const decision = await window.gcLabelReader.confirmCustomer({ selected, tracking: checkedTracking,
+            info: { gc: registered.gc_code }, prealert: registered, anchor: m, retry: false });
+          if (decision !== 'accept' || !m.isConnected || selectedOwner() !== selected || checkedTracking !== cleanTracking(track.value)) return;
+        } else if (!window.confirm(uiText('ئەم تراکینگە پێشوەختە بۆ ' + (registered.gc_code || '') + ' تۆمارکراوە. بۆ ' + selected + ' تۆماری بکەم؟'))) return;
+      }
       const fd = new FormData();
       fd.append('action', 'receive');
       fd.append('load_id', load.id);
@@ -944,7 +1017,7 @@
       if (stickerBox?.checked) fd.append('stickers', '1');
       const dkg = m.querySelector('#glDkg').value.trim(); if (dkg) fd.append('dubai_weight_kg', dkg);
       const cbmIn = m.querySelector('#glCbm')?.value.trim(); if (cbmIn) fd.append('cbm', cbmIn);
-      const sent = [...photos.files];
+      const sent = photos.files.filter(file => !labelOwners.has(file) || labelOwners.get(file) === selectedOwner());
       sent.forEach((f) => fd.append('photos', f, f.name));
       btn.disabled = true; btn.textContent = sent.length ? 'ناردنی ' + sent.length + ' وێنە…' : 'تۆمارکردن…';
       try {
@@ -990,7 +1063,8 @@
         setTimeout(() => out.querySelector('[data-sticker-print]')?.focus(), 60);
       }
       const nextItem = () => {
-        result.hidden = true; form.hidden = false; photos.reset();
+        result.hidden = true; form.hidden = false; photos.reset(); scannedLabel = null;
+        ++trackSeq; clearTimeout(trackTimer); checkedTracking = '';
         ++lookupSeq; clearTimeout(timer);
         gc.value = ''; customer = null; who.innerHTML = '<span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span>';
         track.value = ''; trackNote.innerHTML = ''; duplicate = null; prealert = null; readMethod = 'manual'; carrier = ''; track.classList.remove('gl-bad');

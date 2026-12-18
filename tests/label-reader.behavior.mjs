@@ -2,6 +2,7 @@
 // and the security wiring of the OCR worker. The camera and OCR themselves run
 // only in a browser; tests/harness covers them with a real label photo locally.
 import { createRequire } from 'node:module'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -98,7 +99,7 @@ check('the receive form asks for stickers and sends the choice', cargo.includes(
 check('a scanned sticker of a carton already received is named in the warning', cargo.includes("p.kind === 'sticker'") && cargo.includes('carton_total'))
 check('the Staff Console loads the reader before the cargo screen', staff.indexOf('gc-label-reader-20261211.js') > 0 && staff.indexOf('gc-label-reader-20261211.js') < staff.indexOf('gc-staff-cargo-loads-20261211.js'))
 check('the receive form offers the scan button only when the reader is there', cargo.includes("typeof window.gcLabelReader?.scan === 'function'") && cargo.includes('window.gcLabelReader.scan({'))
-check('the label photo is attached to the receipt (it reaches the customer)', cargo.includes('photos.add(await shrink(out.photo))'))
+check('the label photo is attached to the receipt (it reaches the customer)', cargo.includes('if (out.photo && !conflict)') && cargo.includes('await shrink(out.photo)') && cargo.includes('photos.add(file)') && cargo.includes('labelOwners.get(file) === selectedOwner()'))
 const lrSrc = read('gc-label-reader-20261211.js')
 check('the reader reads the recipient block as sparse text first (fastest pass that found every real label)', /const OCR_PASSES = \[\s*\{ crop: \[0, 0, 1, 0\.45\], psm: '11' \}/.test(lrSrc))
 check('a loose code counts at once only with the name on the label, else only when no clean code was read', lrSrc.includes("return l && (l.nameMatch || (final && !strict.length)) ? l : null") && lrSrc.includes("best(loose, 'ocr-loose')"))
@@ -108,11 +109,56 @@ check('the receive form uses the customer the scan found, without a second looku
 check('the receive form flags a loosely written code and a matching name', cargo.includes("out.gcMethod === 'ocr-loose'") && cargo.includes('gl-loose') && cargo.includes('out.nameMatch'))
 check('after saving, one tap scans the next label', cargo.includes('data-next-scan') && cargo.includes("nextItem(); m.querySelector('[data-scan]')?.click();"))
 check('pages keep the strict CSP: no WebAssembly or eval', pageCsp && !pageCsp.includes('unsafe-eval'))
-check('only the OCR worker folder may compile WebAssembly', workerCsp === "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'" && middleware.includes("export const OCR_WORKER_PATH = '/vendor/tesseract-7.0.0/'") && middleware.includes("if (path.startsWith(OCR_WORKER_PATH))"))
+check('only OCR assets and the barcode worker entry point may compile WebAssembly', workerCsp === "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'" && middleware.includes("export const OCR_WORKER_PATH = '/vendor/tesseract-7.0.0/'") && middleware.includes("if (path.startsWith(OCR_WORKER_PATH) || path === BARCODE_WORKER_PATH)") && middleware.includes("export const BARCODE_WORKER_PATH = '/gc-barcode-worker-20261218.js'"))
 check('_headers detaches the page CSP for the worker folder and sets the same worker policy', headerWorkerBlock.includes('! Content-Security-Policy') && headerWorkerBlock.includes(`Content-Security-Policy: ${workerCsp}`) && headers.indexOf('/vendor/tesseract-7.0.0/*') > headers.indexOf('/vendor/*\n'))
 const src = read('gc-label-reader-20261211.js')
 check('the reader loads only vendored files from this origin', !/https?:\/\//.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')) && src.includes("const TESS_DIR = '/vendor/tesseract-7.0.0/'") && src.includes('workerBlobURL: false'))
 check('the vendored OCR files are listed in vendor/README.md', ['tesseract.min.js', 'worker.min.js', 'tesseract-core-simd-lstm.wasm.js', 'tesseract-core-lstm.wasm.js', 'eng.traineddata.gz'].every((f) => read('vendor/README.md').includes(f)))
+
+const barcodeHeaders = headers.split('/gc-barcode-worker-20261218.js\n')[1]?.split('\n\n')[0] || ''
+const scanWorker = read('gc-barcode-worker-20261218.js')
+check('worker receives its own CSP without giving WASM compilation to pages', barcodeHeaders.includes('! Content-Security-Policy') && barcodeHeaders.includes(workerCsp))
+check('worker uses only local files and requests every readable format', scanWorker.includes("const base = '/vendor/zxing-wasm-3.1.9/'")
+  && scanWorker.includes("locateFile: () => base + 'zxing_reader.wasm'") && scanWorker.includes('formats: []') && !/https?:\/\//.test(scanWorker))
+for (const [file, digest] of [
+  ['zxing_reader.wasm', '98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1'],
+  ['reader.js', '456a27a109cfc6019695f19de634e8aac9e92b0b984757036de467a3c4f31057'],
+]) check('pinned local barcode reader ' + file, createHash('sha256').update(readFileSync(join(ROOT,'vendor/zxing-wasm-3.1.9', file))).digest('hex') === digest)
+const reason = info => reader.customerCheck('GC-340', info).reason
+check('an exact GC matches after Eastern numeral and dash normalization', !reason({gc:'gc–٣٤٠'}) && !reason({gc:'GC ۳۴۰'}))
+check('a different customer, missing print and conflicting evidence all require review',
+  reason({gc:'GC-240'}) === 'other' && reason({}) === 'missing' && reason({gc:'GC-340',gcCodes:['GC-240']}) === 'multiple')
+check('a fuzzy match cannot approve intake automatically', reason({gc:'GC-340',gcCertain:false}) === 'uncertain'
+  && reason({gc:'GC-340',gcMethod:'ocr-loose'}) === 'uncertain' && !reader.gcEvidence('GC-34O Summer').certain)
+check('no prefix matching or leading digit confusion', reason({gc:'GC-3401'}) === 'other' && reason({gc:'GC-34'}) === 'other')
+check('iMile accepts labelled invoice text only', tr('Invoice Number: 49000000000027') === '49000000000027'
+  && tr('Tel 49000000000027') === '' && tr('RefNo C26000000000000') === '')
+const waybill = { rawValue:'49000000000027', format:'Code128' }
+const order = { rawValue:'C26000000000000', format:'QRCode' }
+const selection = reader.selectBarcode([order, waybill, { ...waybill, format:'ITF' }, {rawValue:'GC-240',format:'QRCode'}], true)
+check('the two identical iMile waybills win once over an order QR, with GC separate', selection.code === waybill.rawValue && !selection.multiple
+  && selection.other.length === 1 && selection.other[0].code === order.rawValue && reason(selection) === 'other')
+check('two distinct waybills prevent intake', reader.selectBarcode([waybill,{ ...waybill, rawValue:'JTE900000000000' }],true).multiple)
+check('product codes are recognized in the decoder-specific spelling', ['EAN13','ean_8','UPC_A','UPCE','DataBarStk'].every(reader.retailFormat))
+check('a customer-only QR is not a tracking', !reader.payload('GC-340').code && !reader.selectBarcode([{rawValue:'GC-340'}],true).code)
+check('structured shipping QR handles GC separately', reader.payload('{"gc_code":"GC-240","tracking_number":"49000000000027"}').code === waybill.rawValue
+  && reader.payload('AWB:49000000000027|GC-240').gc === 'GC-240'
+  && reader.payload('https://example.invalid/?tracking=49000000000027&gc=340').gc === 'GC-340')
+check('two customer fields in one QR cannot be silently reduced to the matching one',
+  reason(reader.payload('AWB:49000000000027|GC-340|GC-240')) === 'multiple'
+  && reason(reader.payload('https://example.invalid/?tracking=49000000000027&gc=240&gc=340')) === 'multiple'
+  && reason(reader.selectBarcode([{ rawValue:'{"gc_code":"GC-240","gc":340,"tracking_number":"49000000000027"}' }], true)) === 'multiple')
+check('a GS1 SSCC uses a valid check digit and a plain number keeps its 00 prefix',
+  reader.payload('00000000000000000017', true).sscc === true
+  && reader.payload('00000000000000000018', true).sscc === false
+  && reader.payload('(00)000000000000000017').code === '000000000000000017'
+  && reader.payload('00000000000000000017').code === '00000000000000000017')
+check('Codabar guards are stripped only in Codabar format',
+  reader.selectBarcode([{ rawValue:'A0123456789B', format:'Codabar' }]).code === '0123456789'
+  && reader.selectBarcode([{ rawValue:'A0123456789B', format:'Code128' }]).code === 'A0123456789B')
+check('unrelated links, raw script and bogus tracking fields cannot become shipments',
+  !reader.payload('https://example.invalid/49000000000027').code && !reader.payload('javascript:alert(0)').code && !reader.payload('{"tracking":"<img>"}').code)
+check('Arabic tracking digits and direction marks match the server', reader.cleanTracking('\u2066٤۹۰۰۰۰۰۰۰۰۰۰۲۷\u2069') === waybill.rawValue)
 
 if (failures.length) {
   console.error(`Label reader: ${failures.length} check(s) failed:\n - ${failures.join('\n - ')}`)

@@ -1,0 +1,8 @@
+zxing-wasm 3.1.9 reader
+Copyright (c) 2023 Ze-Zheng Wu (MIT, see LICENSE).
+
+The reader contains ZXing-C++ (commit 16f1d281f280700abb73ea14b16f6af197a98a09)
+and the ZXingWasm C++ bindings, distributed under the Apache License, Version 2.0
+(see LICENSE-APACHE). Sources and notices:
+https://github.com/zxing-cpp/zxing-cpp/tree/16f1d281f280700abb73ea14b16f6af197a98a09
+https://github.com/Sec-ant/zxing-wasm/tree/v3.1.9/src/cpp

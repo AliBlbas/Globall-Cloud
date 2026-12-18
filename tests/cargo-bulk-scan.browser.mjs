@@ -221,6 +221,12 @@ try {
   // The camera stays open while the labels pass; the video loops, so every label is seen again.
   await page.locator('#glModal [data-live]').click()
   await page.waitForSelector('.gc-lr-live video', { timeout: 10000 })
+  const warning = page.locator('.gc-lr-review[open]')
+  await warning.waitFor({ timeout: 35000 })
+  const warningText = await warning.innerText()
+  ok('a server conflict pauses the live camera and names both customers', await warning.getAttribute('data-reason') === 'prealert'
+    && warningText.includes('GC-1031') && warningText.includes('GC-1005') && warningText.includes('JTE300000000777'), warningText)
+  await warning.locator('[data-decision="skip"]').click()
   await page.waitForFunction(() => {
     const s = document.querySelector('#glModal [data-stats]')?.textContent || ''
     return /پێشتر وەرگیراوە/.test(s) && /چاوەڕێی بڕیار/.test(s) && Number(document.querySelector('#glModal [data-count]')?.textContent) >= 5 && /بارکۆدی تر/.test(s)
@@ -309,7 +315,7 @@ try {
   ok('the next customer gets a fresh form with the same goods type', await page.locator('#gcbGc').inputValue() === '' && !(await page.locator('#gcbGc').isDisabled()) && await page.locator('#gcbType').inputValue() === 'SHEIN')
 
   // The first label's photo reads the parcel number but not the customer code: the parcel waits on
-  // screen and is received, first, with the first parcel scanned once the code is typed.
+  // screen until the GC choice has been explicitly confirmed.
   await page.evaluate(() => { window.gcLabelReader.scan = async () => ({ gc: null, tracking: 'JTE300000000321', trackingMethod: 'barcode' }) })
   await page.locator('#glModal [data-label-photo]').click()
   await page.waitForSelector('#glModal [data-queue] [data-photo-add]', { timeout: 5000 })
@@ -320,10 +326,15 @@ try {
   await page.locator('#gcbGc').fill('GC-1005')
   await page.waitForFunction(() => !document.querySelector('#gcbCode').disabled, null, { timeout: 5000 })
   ok('once the code is typed, the waiting parcel can be received', await page.locator('#glModal [data-photo-add]').isEnabled())
+  await page.locator('#glModal [data-photo-add]').click()
+  await warning.waitFor({ timeout: 5000 })
+  ok('the missing printed code requires explicit approval before receiving the photo', await warning.getAttribute('data-reason') === 'missing'
+    && (await warning.innerText()).includes('GC-1005') && !posts.some(p => p.code === 'JTE300000000321'))
+  await warning.locator('[data-decision="accept"]').click()
   await scan('JTE900000000077')
   await page.waitForFunction(() => document.querySelector('#glModal [data-count]')?.textContent === '2', null, { timeout: 5000 }).catch(() => {})
   { const two = posts.slice(-2)
-    ok('the photographed parcel is received first, for the typed customer, with the first parcel scanned',
+    ok('the approved photo and the next scan are received once each for the typed customer',
       two.map((p) => p.code + ':' + p.gc + ':' + p.method).join() === 'JTE300000000321:GC-1005:barcode,JTE900000000077:GC-1005:barcode' && await count() === 2
       && !(await page.locator('#glModal [data-photo-add]').count()), posts.slice(-2).map((p) => p.code + ':' + p.gc).join()) }
   const before = summaries.length, calls = summaryCalls.length
@@ -359,6 +370,10 @@ try {
   await page.locator('#gcbGc').fill('GC-1005')
   await page.waitForFunction(() => document.querySelector('#glModal [data-photo-add]') && !document.querySelector('#glModal [data-photo-add]').disabled, null, { timeout: 5000 })
   await page.locator('#glModal [data-photo-add]').click()
+  await warning.waitFor({ timeout: 5000 })
+  ok('manual acceptance of an unverified OCR number needs a GC check too', await warning.getAttribute('data-reason') === 'missing'
+    && !posts.some(p => p.code === 'JTE300000000654'))
+  await warning.locator('[data-decision="accept"]').click()
   ok('the waiting photographed parcel can also be received by hand', await seen('#glModal [data-count]:text-is("1")', 5000)
     && posts[posts.length - 1].code === 'JTE300000000654' && posts[posts.length - 1].gc === 'GC-1005' && posts[posts.length - 1].method === 'ocr')
   // Typed by hand, Enter does what the button does: a courier number the reader does not know

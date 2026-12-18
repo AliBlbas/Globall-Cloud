@@ -8,7 +8,7 @@ const ROLES=['admin','super_admin','warehouse','warehouse_china','warehouse_uae'
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=v=>String(v??'').normalize('NFKC').toUpperCase().replace(/\s+/g,'').trim();
-const state={db:null,session:null,staff:null,reader:null,controls:null,photo:null,selected:null,shipment:null,shipmentMismatch:false,customerShipments:[],duplicate:[]};
+const state={db:null,session:null,staff:null,controls:null,reading:0,busy:false,photo:null,selected:null,shipment:null,shipmentMismatch:false,customerShipments:[],duplicate:[]};
 
 function message(id,text,type=''){const n=$('#'+id);if(!n)return;n.textContent=text;n.classList.toggle('bad',type==='bad');n.classList.toggle('good',type==='good');}
 function addStyle(){
@@ -23,12 +23,12 @@ function addStyle(){
  '.gcs-head h2{margin:4px 0;font-size:21px}.gcs-head p{margin:0;color:#9db6d3;font-size:12px;line-height:1.8}.gcs-kicker{font:800 10px monospace;letter-spacing:1.5px;color:#8beaf6}',
  '.gcs-close{width:40px;height:40px;border:1px solid #34536b;border-radius:12px;background:#0b2035;color:#fff;font-size:22px}',
  '.gcs-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.gcs-card{padding:13px;border:1px solid #25445f;border-radius:16px;background:linear-gradient(145deg,#0d2d4b,#04111f)}',
- '.gcs-card h3{margin:0 0 9px;font-size:14px}.gcs-video{position:relative;aspect-ratio:16/10;background:#020811;border:1px solid #285071;border-radius:13px;overflow:hidden}.gcs-video video{width:100%;height:100%;object-fit:cover}.gcs-frame{position:absolute;inset:18% 12%;border:2px solid #58e6b0;border-radius:12px;pointer-events:none}',
+ '.gcs-card h3{margin:0 0 9px;font-size:14px}',
  '.gcs-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}.gcs-btn{border:1px solid #345b7a;border-radius:10px;background:#102a45;color:#fff;padding:10px 12px;min-height:40px;font-weight:800;cursor:pointer}.gcs-btn.primary{background:linear-gradient(135deg,#8beaf6,#16c7e5);border:0;color:#04151c}.gcs-btn:disabled{opacity:.45}',
  '.gcs-field{width:100%;min-height:42px;border:1px solid #34536b;border-radius:10px;background:#04111f;color:#fff;padding:9px 11px;font:inherit;font-size:14px;outline:none}.gcs-field:focus{border-color:#62deed;box-shadow:0 0 0 3px #16c7e522}',
  '.gcs-label{display:block;margin:9px 0 5px;color:#b5cce2;font-size:11px;font-weight:800}.gcs-note,.gcs-status{font-size:11px;line-height:1.8;color:#9db6d3}.gcs-status{padding:9px 10px;margin-top:8px;border:1px solid #294b67;border-radius:10px;background:#8beaf60c;color:#d8faff}.gcs-status.bad{border-color:#ff6b7a66;background:#ff6b7a12;color:#ffd3d8}.gcs-status.good{border-color:#58e6b066;background:#58e6b012;color:#b9f6df}',
  '.gcs-list{display:grid;gap:6px;max-height:210px;overflow:auto;margin-top:8px}.gcs-customer{width:100%;text-align:right;padding:10px;border:1px solid #294b67;border-radius:11px;background:#ffffff08;color:#fff}.gcs-customer strong,.gcs-customer span{display:block}.gcs-customer span{font-size:11px;color:#a9c1d9;margin-top:3px}.gcs-selected,.gcs-alert,.gcs-success{padding:11px;margin-top:9px;border-radius:11px;line-height:1.8;font-size:12px}.gcs-selected,.gcs-success{border:1px solid #58e6b055;background:#58e6b00d;color:#b9f6df}.gcs-alert{border:1px solid #ffb35a66;background:#ffb35a12;color:#ffe3b5}.gcs-fields{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.gcs-hidden{display:none!important}',
- '@media(max-width:740px){#gcScanModal{padding:5px;align-items:end}.gcs-panel{max-height:97dvh;padding:11px;border-radius:18px}.gcs-grid{grid-template-columns:1fr}.gcs-head h2{font-size:18px}.gcs-video{aspect-ratio:4/3}.gcs-fields{grid-template-columns:1fr 1fr}}@media(max-width:380px){.gcs-fields{grid-template-columns:1fr}}'
+ '@media(max-width:740px){#gcScanModal{padding:5px;align-items:end}.gcs-panel{max-height:97dvh;padding:11px;border-radius:18px}.gcs-grid{grid-template-columns:1fr}.gcs-head h2{font-size:18px}.gcs-fields{grid-template-columns:1fr 1fr}}@media(max-width:380px){.gcs-fields{grid-template-columns:1fr}}'
  ].join('\n');
  document.head.appendChild(s);
 }
@@ -41,8 +41,8 @@ function makeModal(){
  '<div class="gcs-grid">',
  '<section class="gcs-card"><h3>1. گەڕان بۆ کڕیاری هەبوو</h3><label class="gcs-label" for="gcScanQuery">GC Code / ناو / ژمارەی مۆبایل</label><input class="gcs-field" id="gcScanQuery" placeholder="GC-338 یان 0770... یان ناوی کڕیار" autocomplete="off">',
  '<div class="gcs-actions"><button class="gcs-btn primary" id="gcScanSearch" type="button">گەڕان لە کڕیارە هەبووەکان</button></div><div class="gcs-list" id="gcScanCustomers"></div><div class="gcs-selected gcs-hidden" id="gcScanSelected"></div><div class="gcs-alert gcs-hidden" id="gcScanShipment"></div></section>',
- '<section class="gcs-card"><h3>2. سکانکردنی تراکینگ</h3><div class="gcs-video" hidden><video id="gcScanVideo" autoplay muted playsinline></video><div class="gcs-frame"></div></div>',
- '<div class="gcs-actions"><button class="gcs-btn primary" id="gcScanStart" type="button" disabled>کامێرا بکەرەوە و سکان بکە</button><button class="gcs-btn" id="gcScanStop" type="button" disabled>وەستاندن</button></div>',
+ '<section class="gcs-card"><h3>2. سکانکردنی تراکینگ</h3>',
+ '<div class="gcs-actions"><button class="gcs-btn primary" id="gcScanStart" type="button" disabled>کامێرا بکەرەوە و سکان بکە</button></div>',
  '<div class="gcs-status" id="gcScanStatus" role="status" aria-live="polite">سەرەتا کڕیاری هەبوو هەڵبژێرە؛ پاشان کامێرا چالاک دەبێت.</div>',
  '<label class="gcs-label" for="gcScanTracking">Tracking Number</label><input class="gcs-field" id="gcScanTracking" dir="ltr" placeholder="JTE30053866832" autocomplete="off" disabled>',
  '<label class="gcs-label" for="gcScanPhoto">وێنەی پاکەت / لیبڵ (ئەگەر وێنەی کامێرا نەگیرا)</label><input class="gcs-field" id="gcScanPhoto" type="file" accept="image/*" capture="environment" disabled><div class="gcs-note" id="gcScanPhotoNote">وێنەی کامێرا دوای سکان وەک بەڵگە هەڵدەگیرێت.</div>',
@@ -72,28 +72,88 @@ async function getClient(){
  if(r.error)throw r.error;if(!r.data||r.data.is_active!==true||!ROLES.includes(String(r.data.role||'')))throw new Error('ئەم هەژمارە ڕێگەی سکانکردنی بارەکانی کۆگا نییە.');
  state.staff=r.data;
 }
-function stopCamera(){const preview=$('.gcs-video');if(preview)preview.hidden=true;if(state.controls){try{state.controls.stop();}catch{}state.controls=null;}state.scanning=false;const v=$('#gcScanVideo');if(v){try{v.pause();v.srcObject=null;}catch{}}if($('#gcScanStop'))$('#gcScanStop').disabled=true;}
-function photoFromVideo(){return new Promise(resolve=>{const v=$('#gcScanVideo');if(!v?.videoWidth)return resolve(null);const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;const ctx=c.getContext('2d');if(!ctx)return resolve(null);ctx.drawImage(v,0,0,c.width,c.height);c.toBlob(b=>resolve(b||null),'image/jpeg',.88);});}
-async function loadZXing(){
- if(window.ZXingBrowser?.BrowserMultiFormatReader)return window.ZXingBrowser;
- return new Promise((resolve,reject)=>{let s=$('script[data-gc-zxing]');if(s){s.addEventListener('load',()=>window.ZXingBrowser?resolve(window.ZXingBrowser):reject(new Error('Barcode reader بارنەکرا.')),{once:true});s.addEventListener('error',()=>reject(new Error('کتێبخانەی سکانکردن بارنەکرا.')),{once:true});return;}
- s=document.createElement('script');s.src='/vendor/zxing-browser-0.2.1.min.js';s.async=true;s.dataset.gcZxing='1';s.onload=()=>window.ZXingBrowser?resolve(window.ZXingBrowser):reject(new Error('Barcode reader ئامادە نەبوو.'));s.onerror=()=>reject(new Error('کتێبخانەی سکانکردن بارنەکرا؛ ژمارەکە بە دەست بنووسە.'));document.head.appendChild(s);});
+function stopCamera() {
+ ++state.reading;
+ state.controls?.stop();
+ state.controls = null;
+ state.busy = false;
+ $('#gcScanModal').inert = false;
 }
-async function startCamera(){
- if(!state.selected){message('gcScanStatus','سەرەتا کڕیاری هەبوو بدۆزەوە و هەڵیبژێرە.','bad');return;}
- stopCamera();message('gcScanStatus','کامێرا دەکرێتەوە…');
- try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('کامێرا بەردەست نییە؛ لە Safari ڕێگەپێدانی کامێرا بدە.');
- const lib=await loadZXing();state.reader=new lib.BrowserMultiFormatReader();$('.gcs-video').hidden=false;state.scanning=true;$('#gcScanStop').disabled=false;message('gcScanStatus','کامێرا کراوەتەوە؛ بارکۆدی سەر پاکەت لە ناو چوارچێوەکە دابنێ.');
- state.controls=await state.reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}},$('#gcScanVideo'),async(result)=>{
-  if(!state.scanning||!result)return;state.scanning=false;const raw=result.getText?result.getText():String(result.text||'');
-  const blob=await photoFromVideo();if(blob){state.photo=new File([blob],'globall-tracking-label.jpg',{type:'image/jpeg'});$('#gcScanPhotoNote').textContent='وێنەی سکان وەک بەڵگە هەڵگیرا.';}
-  stopCamera();$('#gcScanTracking').value=norm(raw);await verifyTracking();message('gcScanStatus','بارکۆد خوێندرایەوە: '+norm(raw),'good');
- });
- }catch(e){stopCamera();message('gcScanStatus',e.message||'کامێرا نەکرایەوە.','bad');}
+function scanningFor(customer, id) {
+ return state.selected === customer && id === state.reading && $('#gcScanModal').classList.contains('open');
 }
-async function decodePhoto(file){
- if(!file)return;message('gcScanStatus','بارکۆدی وێنەکە دەخوێندرێتەوە…');
- try{const lib=await loadZXing();state.reader=new lib.BrowserMultiFormatReader();const url=URL.createObjectURL(file);try{const r=await state.reader.decodeFromImageUrl(url);$('#gcScanTracking').value=norm(r.getText?r.getText():'');state.photo=file;$('#gcScanPhotoNote').textContent='وێنەی هەڵبژێردراو وەک بەڵگە بەکاردێت.';await verifyTracking();message('gcScanStatus','بارکۆد لە وێنەکە خوێندرایەوە.','good');}finally{URL.revokeObjectURL(url);}}catch(e){state.photo=file;$('#gcScanPhotoNote').textContent='وێنە هەڵگیرا؛ ژمارەکە بە دەست بنووسە.';message('gcScanStatus',e.message||'بارکۆد نەخوێندرایەوە.','bad');}saveReady();
+function scanError(e) {
+ const text = e.message === 'label_multiple_parcels' ? 'زیاتر لە یەک ژمارەی گەیاندن هەیە. تەنها یەک پارسێل پیشان بدە.'
+  : /^camera_/.test(e.message) ? 'کامێرا بەردەست نییە؛ لە Safari ڕێگەپێدانی کامێرا بدە.'
+  : 'بارکۆد نەخوێندرایەوە؛ نزیکتر وێنە بگرە یان بە دەست بینووسە.';
+ message('gcScanStatus',text,'bad');
+}
+async function applyScan(customer, id, code, info, anchor, file) {
+ const reader = window.gcLabelReader;
+ if (!scanningFor(customer,id)) return false;
+ const selected = norm(customer.gc_code || customer.code);
+ const unknown = Boolean(code && (reader.retailFormat(info.format) || reader.isShopOrder(code)
+   || (!reader.carrierOf(code) && !info.sscc && !reader.parseSticker(code))));
+ const decision = await reader.confirmCustomer({ selected, info, tracking: code, anchor, unknown, retry: !file });
+ if (decision !== 'accept') return decision;
+ if (!scanningFor(customer,id) || !anchor.isConnected) return false;
+ const conflict = ['multiple','other'].includes(reader.customerCheck(selected,info).reason);
+ let evidence = conflict ? null : file;
+ if (!conflict && !file) {
+  const blob = await new Promise(resolve => info.image.toBlob(resolve, 'image/jpeg', .88));
+  if (blob) evidence = new File([blob],'globall-tracking-label.jpg',{type:'image/jpeg'});
+ }
+ if (!scanningFor(customer,id) || !anchor.isConnected) return false;
+ state.photo = evidence;
+ if (code) $('#gcScanTracking').value = norm(code);
+ const carrier = reader.carrierOf(code);
+ if (carrier) $('#gcScanCarrier').value = carrier;
+ $('#gcScanPhotoNote').textContent = conflict ? 'وێنەی لیبڵی کڕیارێکی تر هاوپێچ نەکرا.'
+  : file ? 'وێنەی هەڵبژێردراو وەک بەڵگە بەکاردێت.' : 'وێنەی سکان وەک بەڵگە هەڵگیرا.';
+ if (!file) stopCamera();
+ await verifyTracking();
+ if (!code) message('gcScanStatus','بارکۆد نەخوێندرایەوە؛ نزیکتر وێنە بگرە یان بە دەست بینووسە.','bad');
+ return true;
+}
+async function startCamera() {
+ const customer = state.selected;
+ if (!customer || state.busy) return;
+ stopCamera();
+ const id = state.reading;
+ const modal = $('#gcScanModal');
+ modal.inert = true;
+ state.busy = true;
+ try {
+  const ctl = await window.gcLabelReader.live({
+   title: norm(customer.gc_code || customer.code),
+   hint: 'بارکۆد و کۆدی GC پێکەوە پیشان بدە.',
+   parcels: true, capture: true,
+   onCode: (code, info) => applyScan(customer, id, code, info, info.anchor, null),
+   onClose: () => {
+    state.controls = null;
+    state.busy = false;
+    modal.inert = false;
+    if (state.reading === id) ++state.reading;
+    saveReady();
+   },
+  });
+  if (scanningFor(customer,id) && ctl.el.isConnected) state.controls = ctl;
+  else ctl.stop();
+ } catch(e) { stopCamera(); scanError(e); }
+}
+async function decodePhoto(file) {
+ const customer = state.selected;
+ if (!customer || !file) return;
+ const id = ++state.reading;
+ state.busy = true;
+ state.photo = null;
+ saveReady();
+ message('gcScanStatus','بارکۆدی وێنەکە دەخوێندرێتەوە…');
+ try {
+  const result = await window.gcLabelReader.read(file);
+  await applyScan(customer, id, result.tracking, result, $('#gcScanModal'), file);
+ } catch(e) { if (scanningFor(customer,id)) scanError(e); }
+ finally { if (state.reading === id) { state.busy = false; saveReady(); } }
 }
 async function findDuplicate(tracking){
  const r=await fetch(API+'?tracking_number='+encodeURIComponent(tracking),{headers:{Authorization:'Bearer '+state.session.access_token,apikey:KEY,Accept:'application/json'},cache:'no-store'});
@@ -205,7 +265,7 @@ function saveReady(){
  const mismatch=Boolean(state.shipmentMismatch||(state.shipment&&state.selected&&((state.shipment.directory_customer_id&&String(state.shipment.directory_customer_id)!==String(state.selected.id))||(state.shipment.customer_gc_code&&norm(state.shipment.customer_gc_code)!==code))));
  const ambiguous=(state.customerShipments||[]).length>1&&!state.shipment;
  const valid=Boolean(state.selected)&&/^[A-Z0-9._/-]{5,160}$/.test(tr)&&/^GC-[A-Z0-9-]{2,30}$/.test(code)&&Number.isInteger(count)&&count>=1&&count<=999&&(!w||(Number.isFinite(Number(w))&&Number(w)>=0));
- const photo=Boolean(state.photo||$('#gcScanPhoto')?.files?.[0]);
+ const photo=Boolean(state.photo) && !state.busy;
  if($('#gcScanSave'))$('#gcScanSave').disabled=!(valid&&photo&&!state.duplicate.length&&!mismatch&&!ambiguous);
  if(state.selected&&!/^GC-[A-Z0-9-]{2,30}$/.test(code))message('gcScanSaveStatus','ئەم کڕیارە GC Code ـی دروستی نییە؛ ناتوانرێت وەسڵی warehouse پێوە ببەسترێت.','bad');
  else if(ambiguous)message('gcScanSaveStatus','چەند Shipment ـی چالاک هەیە؛ یەکێک هەڵبژێرە تا وەسڵ بە باری دروستەوە ببەسترێت.','bad');
@@ -213,7 +273,7 @@ function saveReady(){
 
 async function saveReceipt(){
  saveReady();if($('#gcScanSave').disabled)return;
- const tr=norm($('#gcScanTracking').value),c=state.selected,code=norm(c.gc_code||c.code),photo=$('#gcScanPhoto').files?.[0]||state.photo,btn=$('#gcScanSave');
+ const tr=norm($('#gcScanTracking').value),c=state.selected,code=norm(c.gc_code||c.code),photo=state.photo,btn=$('#gcScanSave');
  btn.disabled=true;btn.textContent='وەسڵ تۆمار دەکرێت…';message('gcScanSaveStatus','دووبارە پشکنینی تراکینگ و ناسنامەی کڕیار…');
  try{
   if((await findDuplicate(tr)).length)throw new Error('ئەم تراکینگ ژمارەیە پێشتر وەسڵی هەیە؛ وەسڵی دووبارە دروست نەکرا.');
@@ -260,12 +320,16 @@ function bind(){
  shellObserver.observe(document.documentElement,{childList:true,subtree:true});
  $('#gcScanClose')?.addEventListener('click',()=>{$('#gcScanModal').classList.remove('open');stopCamera();});
  $('#gcScanModal')?.addEventListener('click',e=>{if(e.target?.id==='gcScanModal'){$('#gcScanModal').classList.remove('open');stopCamera();}});
- $('#gcScanStart')?.addEventListener('click',startCamera);$('#gcScanStop')?.addEventListener('click',stopCamera);
+ $('#gcScanStart')?.addEventListener('click',startCamera);
  $('#gcScanSearch')?.addEventListener('click',searchCustomers);$('#gcScanQuery')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchCustomers();}});
  $('#gcScanSave')?.addEventListener('click',saveReceipt);$('#gcScanReset')?.addEventListener('click',reset);
  $('#gcScanTracking')?.addEventListener('change',()=>{state.duplicate=[];state.shipment=null;verifyTracking();});
  $('#gcScanTracking')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#gcScanTracking').dispatchEvent(new Event('change'));}});
- $('#gcScanPhoto')?.addEventListener('change',e=>{state.photo=null;const f=e.target.files?.[0];$('#gcScanPhotoNote').textContent=f?'وێنەی هەڵبژێردراو وەک بەڵگە بەکاردێت.':'وێنەی کامێرا بە شێوەی خۆکار وەک بەڵگە هەڵدەگیرێت.';if(f)decodePhoto(f);saveReady();});
+ $('#gcScanPhoto')?.addEventListener('change',e=>{
+  const file=e.target.files?.[0];
+  e.target.value='';
+  if(file) decodePhoto(file);
+ });
  ['gcScanPackages','gcScanWeight'].forEach(id=>$('#'+id)?.addEventListener('input',saveReady));
  $('#gcScanModal')?.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#gcScanModal').classList.remove('open');stopCamera();}});
 }

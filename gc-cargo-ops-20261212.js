@@ -56,6 +56,7 @@
     [/camera_denied/, 'ڕێگە بە کامێرا نەدراوە. لە ڕێکخستنی وێبگەڕ ڕێگەی کامێرا بدە، یان بارکۆدەکە بە دەست بنووسە.'],
     [/camera_busy/, 'کامێرا لەلایەن بەرنامەیەکی ترەوە بەکاردێت. ئەو بەرنامەیە دابخە و دووبارە هەوڵ بدە.'],
     [/camera_unavailable/, 'کامێرای ڕاستەوخۆ لەم ئامێرەدا نییە؛ «📸 وێنە» یان سکانەری بارکۆد بەکاربهێنە.'],
+    [/label_multiple_parcels/, 'زیاتر لە یەک ژمارەی گەیاندن هەیە. تەنها یەک پارسێل پیشان بدە.'],
     [/label_reader_unavailable/, 'خوێنەری بارکۆد بار نەبوو. پەڕەکە نوێ بکەرەوە.'],
     [/customer notice could not be saved/i, 'ئاگادارکردنەوەی کڕیار پاشەکەوت نەکرا؛ کورتەکە دووبارە بنێرەوە.'],
   ];
@@ -113,6 +114,8 @@
   // caught by their speed: a fast burst of keys followed by a pause is one code.
   const KEY_CHAR = (e) => {
     const c = e.code || '';
+    // Preserve separators in labelled QR/URL fields from a keyboard wedge.
+    if (e.shiftKey && /^[?&:_#|{}"+]$/.test(e.key)) return e.key;
     let m = /^Key([A-Z])$/.exec(c); if (m) return m[1];
     m = /^(?:Digit|Numpad)(\d)$/.exec(c); if (m) return m[1];
     return { Minus: '-', NumpadSubtract: '-', Period: '.', NumpadDecimal: '.', Slash: '/', NumpadDivide: '/' }[c] || '';
@@ -130,8 +133,9 @@
       // typed before it do not count), or the device put the whole code in at once.
       const scanned = fast(8, 4, 80) || injected;
       times = []; injected = false;
-      const v = cleanCode(input.value);
-      if (v) submit(v, { scanned });
+      const raw = input.value;
+      const v = cleanCode(raw);
+      if (v) submit(v, { scanned, raw });
     };
     input.addEventListener('keydown', (e) => {
       if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -374,12 +378,13 @@
     const LR = reader();
     const code = LR?.cleanTracking ? LR.cleanTracking(raw) : cleanCode(raw);
     if (!code) return { code: '' };
+    if (/^GC-?\d+$/.test(code)) return { code: '' };
     if (LR?.parseSticker?.(code)) return { code, skip: 'sticker' };
     if (!LR?.carrierOf) return { code, carrier: '' };           // no reader: take what the scanner typed
     const carrier = LR.carrierOf(code, '');
     if (typed) return { code, carrier };                         // typed by hand on purpose
     if (LR.isShopOrder?.(code)) return { code, skip: 'order' };
-    if (/^(?:ean|upc)/.test(String(format || ''))) return { code, skip: 'product' };
+    if (LR.retailFormat?.(format) || /^(?:ean|upc)/.test(String(format || ''))) return { code, skip: 'product' };
     return carrier ? { code, carrier } : { code, skip: 'unknown' };
   }
 
@@ -414,7 +419,7 @@
       + '<input id="gcbCode" class="field gl-big" data-code dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="بارکۆدی پارسێل سکان بکە…">'
       + '<button class="btn" type="submit">تۆمار</button>'
       + (liveReady() ? '<button type="button" class="btn primary gco-cam gcb-live" data-live>📷 کامێرای بەردەوام</button>' : '') + '</form>'
-      + '<p class="muted gco-hint">کامێرا بگرە سەر بارکۆدی پارسێلەکان یەک لە دوای یەک؛ هەر یەکێک خۆکار تۆمار دەکرێت. تەنها ژمارەی کۆمپانیای گەیاندن (J&amp;T، Aramex…) وەردەگیرێت؛ بارکۆدی داواکاری فرۆشگا و بارکۆدەکانی تری سەر لیبڵ پشتگوێ دەخرێن.</p>'
+      + '<p class="muted gco-hint">بارکۆد و کۆدی GC لە هەمان کاتدا پیشان بدە. ئەگەر کۆدەکە جیاواز بێت یان نەخوێندرێتەوە، پێش تۆمارکردن داوای پشتڕاستکردنەوە دەکرێت.</p>'
       + '<div class="gcb-board" data-board><div class="gcb-total"><strong data-count>0</strong><span>پارسێل تۆمارکرا</span></div><div class="gcb-stats" data-stats></div></div>'
       + '<div class="gco-queue" data-queue hidden></div>'
       + '<div data-result aria-live="polite"></div>'
@@ -437,7 +442,7 @@
     const dup = new Map();       // code → { parcel, ours }: received before
     const held = new Map();      // code → { owner, job }: registered in advance for someone else, waiting for staff
     const failed = new Map();    // code → { why, job }: did not reach the server, can be sent again
-    const photo = new Map();     // code → { method, carrier }: read from a label photo before the customer was chosen
+    const photo = new Map();     // Only the tracking and GC evidence. Never queue it implicitly.
     const refused = new Map();   // code → why: the server said no
     const skipped = new Map();   // code → kind: another barcode on the label
     const lines = new Map();     // line id → line: what this scan added to
@@ -548,11 +553,7 @@
         failed.clear();
         jobs.forEach((j) => push({ ...j, retry: true }));
       });
-      // Staff chose the customer by hand: the photographed parcel goes now (with the first scan otherwise).
-      qEl.querySelector('[data-photo-add]')?.addEventListener('click', () => {
-        const [code, p] = [...photo][0] || [];
-        if (code && ready() && !finished) enqueue(code, { method: p.method, typed: true });
-      });
+      qEl.querySelector('[data-photo-add]')?.addEventListener('click', () => addPhoto().catch(bad));
       qEl.querySelector('[data-photo-drop]')?.addEventListener('click', () => { if (finished) return; photo.clear(); drawQueue(); });
       drawStats();
     }
@@ -567,7 +568,9 @@
       const dupRows = [...dup].map(([code, d]) => '<div class="gcb-row"><span>' + ltr(code) + '</span><small>' + (d.ours ? '✓ پێشتر لەسەر هەمان کڕیار تۆمارکراوە' : '')
         + (d.parcel ? (d.ours ? ' · ' : '') + 'بار ' + ltr(d.parcel.load_code || '—') + (d.parcel.gc_code ? ' · ' + ltr(d.parcel.gc_code) : '') + (d.parcel.customer_label ? ' ' + esc(d.parcel.customer_label) : '') + (d.parcel.received_on ? ' · ' + day(d.parcel.received_on) : '') : '') + '</small></div>');
       const refusedRows = [...refused].map(([code, why]) => '<div class="gcb-row"><span>' + ltr(code) + '</span><small>' + esc(why) + '</small></div>');
-      const skipRows = [...skipped].map(([code, kind]) => '<div class="gcb-row"><span>' + ltr(code) + '</span><small>' + esc(SKIP[kind] || '') + '</small><span class="gcb-acts"><button type="button" class="btn small-btn" data-skip-add="' + esc(code) + '"' + off() + '>وەک پارسێل تۆماری بکە</button></span></div>');
+      const skipRows = [...skipped].map(([code, kind]) => '<div class="gcb-row"><span>' + ltr(code)
+        + '</span><small>' + esc(SKIP[kind] || '') + '</small>'
+        + (kind === 'sticker' ? '' : '<span class="gcb-acts"><button type="button" class="btn small-btn" data-skip-add="' + esc(code) + '"' + off() + '>وەک پارسێل تۆماری بکە</button></span>') + '</div>');
       lists.innerHTML = (heldRows.length ? '<div class="gcb-held"><b>⚠️ ' + U(held.size) + ' پارسێل پێشوەختە بۆ کڕیارێکی دیکە تۆمارکراون؛ بڕیار بدە بۆ کێ تۆمار بکرێن:</b>' + heldRows.join('') + '</div>' : '')
         + details('refused', '✕ ' + U(refused.size) + ' پارسێل وەرنەگیرا', refusedRows, 'bad')
         + details('dup', '↺ ' + U(dup.size) + ' پارسێل پێشتر وەرگیرابوو', dupRows)
@@ -576,7 +579,13 @@
       lists.querySelectorAll('[data-held-mine]').forEach((b) => b.addEventListener('click', () => { const h = held.get(b.dataset.heldMine); if (!h || finished) return; held.delete(b.dataset.heldMine); push({ ...h.job, force: true }); drawLists(); }));
       lists.querySelectorAll('[data-held-owner]').forEach((b) => b.addEventListener('click', () => { const h = held.get(b.dataset.heldOwner); if (!h || finished) return; held.delete(b.dataset.heldOwner); push({ ...h.job, force: false, gc: h.owner.gc_code }); drawLists(); }));
       lists.querySelectorAll('[data-held-drop]').forEach((b) => b.addEventListener('click', () => { if (finished) return; held.delete(b.dataset.heldDrop); drawLists(); drawStats(); }));
-      lists.querySelectorAll('[data-skip-add]').forEach((b) => b.addEventListener('click', () => { if (finished) return; const code = b.dataset.skipAdd; skipped.delete(code); enqueue(code, { typed: true, method: 'barcode' }); drawLists(); }));
+      lists.querySelectorAll('[data-skip-add]').forEach(b => b.addEventListener('click', async () => {
+        const code = b.dataset.skipAdd;
+        if (finished || !skipped.has(code)) return;
+        try {
+          if (await checkedScan(code, {}, 'barcode', m, false, true) === true) drawLists();
+        } catch (e) { bad(e); }
+      }));
       drawStats();
     }
     function addLog(html) {
@@ -588,14 +597,18 @@
 
     // ---- the queue ----
     function enqueue(raw, { format = '', method = 'barcode', typed = false } = {}) {
-      if (finished) return false;
+      if (finished || closed || !m.isConnected) return false;
       if (!ready()) { show('<b>سەرەتا کۆدی کڕیار بنووسە.</b>', 'warn'); camStatus('<b>سەرەتا کۆدی کڕیار بنووسە.</b>', 'warn'); return false; }
       const c = parcelCode(raw, format, typed);
       if (!c.code) return false;
       if (c.skip) {
         // Another barcode on the same label: listed, so it can still be added by hand.
         if (!skipped.has(c.code)) { skipped.set(c.code, c.skip); drawLists(); }
-        if (method !== 'camera') show(ltr(c.code) + ' <span class="muted">· ' + esc(SKIP[c.skip]) + '، ژمارەی پارسێل نییە؛ تۆمار نەکرا.</span>', 'warn');
+        if (method === 'camera') {
+          camStatus(ltr(c.code) + ' <b>' + esc(SKIP[c.skip]) + '</b> · <span>تۆمار نەکرا</span>', 'warn');
+        } else if (method !== 'secondary') {
+          show(ltr(c.code) + ' <span class="muted">· ' + esc(SKIP[c.skip]) + '، ژمارەی پارسێل نییە؛ تۆمار نەکرا.</span>', 'warn');
+        }
         return false;
       }
       const code = c.code;
@@ -620,11 +633,8 @@
       if (finished) return false;
       failed.delete(job.code); refused.delete(job.code);
       lock();
-      // Parcels read from a label photo while the customer was still being chosen go first, for that customer.
-      for (const [code, p] of photo) {
-        if (code !== job.code && !saved.has(code) && !dup.has(code) && !queue.some((q) => q.code === code)) queue.push({ code, carrier: p.carrier, method: p.method, force: false, gc: null, retry: false });
-      }
-      photo.clear();
+      // A photo waiting for a GC decision cannot ride along with the next scan.
+      photo.delete(job.code);
       queue.push(job);
       drawQueue();
       pump();
@@ -694,8 +704,21 @@
         if (kind === 'prealert_other_customer') {
           held.set(job.code, { owner: e.body.owner || {}, job });
           beep(false);
-          const html = '<b>⚠️ ئەم پارسێلە پێشوەختە بۆ ' + whoHtml(e.body.owner || {}) + ' تۆمارکراوە.</b> ' + ltr(job.code) + '<div class="muted">لە لیستی خوارەوە بڕیار بدە؛ سکانەکە بەردەوامە.</div>';
+          const html = '<b>⚠️ ئەم پارسێلە پێشوەختە بۆ ' + whoHtml(e.body.owner || {}) + ' تۆمارکراوە.</b> ' + ltr(job.code);
           show(html, 'warn'); camStatus(html, 'warn');
+          // The server has not recorded anything. Never treat approval for a
+          // printed label as permission to override a different pre-alert.
+          const active = cam?.el;
+          if (active?.isConnected && !job.force) {
+            const decision = await reader().confirmCustomer({
+              selected: o.gc_code, name: o.name, tracking: job.code, anchor: active,
+              info: { gc: e.body.owner?.gc_code }, prealert: e.body.owner || {},
+            });
+            if (decision === 'accept' && active.isConnected && !closed && !finished && held.has(job.code)) {
+              held.delete(job.code);
+              push({ ...job, force: true });
+            }
+          }
           return;
         }
         // No answer, a server error or a lost login: keep it to send again. A clear "no" is listed.
@@ -727,24 +750,70 @@
     }
 
     // ---- inputs: barcode scanner, typing, the first label's photo, the live camera ----
-    // Typed by hand and Enter: the same as the button (a courier number the reader does not know is received).
-    scannerInput(input, (v, how) => { input.value = ''; primeAudio(); enqueue(v, how?.scanned ? { method: 'keys' } : { method: 'manual', typed: true }); });
-    $('[data-scan-form]').addEventListener('submit', (e) => { e.preventDefault(); primeAudio(); const v = input.value; input.value = ''; enqueue(v, { method: 'manual', typed: true }); input.focus(); });
+    // Automatic intake compares GC before touching the queue. Neither a
+    // warning nor a retry changes the customer for the rest of the batch.
+    async function checkedScan(code, info, method, anchor, retry = false, manualOverride = false) {
+      const chosen = owner();
+      if (!chosen || !anchor?.isConnected || closed || finished || !ready()) return false;
+      const item = parcelCode(code, info.format, false);
+      if (!item.code) return false;
+      if (item.skip && item.skip !== 'unknown' && !manualOverride) return enqueue(code, { format: info.format, method });
+      if (photo.has(code)) {
+        const original = photo.get(code);
+        const gcCodes = [original.gc, ...(original.gcCodes || []), info.gc, ...(info.gcCodes || [])].filter(Boolean);
+        info = { ...info, gcCodes, gcCertain: original.gcCertain !== false && info.gcCertain !== false };
+      }
+      if (saved.has(code) || dup.has(code) || held.has(code) || queue.some(q => q.code === code)) {
+        return enqueue(code, { typed: true, method });
+      }
+      const decision = await reader().confirmCustomer({
+        selected: chosen.gc_code, name: chosen.name, tracking: code, info, anchor,
+        unknown: manualOverride || (item.skip === 'unknown' && !info.sscc), retry, onWarn: () => beep(false),
+      });
+      if (decision !== 'accept') return decision;
+      const current = owner();
+      if (!anchor.isConnected || closed || finished || !current || current.gc_code !== chosen.gc_code || current.name !== chosen.name) return false;
+      return enqueue(code, { format: info.format, method, typed: true });
+    }
+    async function addPhoto(code = photo.keys().next().value) {
+      const info = photo.get(code);
+      if (!code || !info || !ready() || finished || closed) return false;
+      const result = await checkedScan(code, info, info.method, m);
+      if (result === 'skip' || result === false) { photo.delete(code); drawQueue(); }
+      return result === true;
+    }
+    // A USB reader cannot see printed text. A GC in a structured payload
+    // gets the same review as the camera. Plain numbers retain server checks.
+    function fromInput(raw, scanned) {
+      const data = reader()?.payload?.(raw);
+      const method = scanned ? 'keys' : 'manual';
+      if ((data?.gc || data?.gcCodes?.length) && data.code && !data.sticker) {
+        checkedScan(data.code, data, method, m).catch(bad);
+      } else if (data?.code && photo.has(data.code)) {
+        addPhoto(data.code).catch(bad);
+      } else {
+        enqueue(data?.code || raw, { method, typed: !scanned });
+      }
+    }
+    scannerInput(input, (v, how) => { input.value = ''; primeAudio(); fromInput(how?.raw || v, how?.scanned); });
+    $('[data-scan-form]').addEventListener('submit', (e) => { e.preventDefault(); primeAudio(); const v = input.value; input.value = ''; fromInput(v, false); input.focus(); });
     $('[data-label-photo]')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       primeAudio();
       btn.disabled = true;
       try {
         const out = await reader().scan({ verify: async (code) => { try { return (await kit.api('?view=customer&code=' + encodeURIComponent(code))).customer || null; } catch { return null; } } });
-        if (!out) return;
-        if (out.gc && !nocode() && !started) {
+        if (!out || started || closed || finished || !m.isConnected) return;
+        // A first photo can select an empty field but never replace a choice.
+        if (out.gc && !nocode() && !gc.value.trim() && !(out.gcCodes?.length > 1)) {
           gc.value = out.gc;
           const note = out.nameMatch ? ' <span class="pill mint">✓ ناوی سەر لیبڵ دەگونجێت</span>' : (out.gcMethod === 'ocr-loose' ? ' <span class="pill warn">کۆدەکە تێکەڵ نووسرابوو؛ ناوەکە بپشکنە</span>' : '');
           if (out.gcVerified && out.customer) { ++lookupSeq; clearTimeout(timer); showCustomer(out.customer, note); } else await lookup(note);
         }
         if (out.tracking && !started) {
-          const c = parcelCode(out.tracking, '', true);
-          if (c.code && !c.skip) photo.set(c.code, { method: out.trackingMethod === 'ocr' ? 'ocr' : 'barcode', carrier: c.carrier || '' });
+          const c = parcelCode(out.tracking, out.format, true);
+          if (c.code && !c.skip) photo.set(c.code, { gc: out.gc, gcCodes: out.gcCodes, gcCertain: out.gcCertain,
+            gcMethod: out.gcMethod, format: out.format, sscc: out.sscc, method: out.trackingMethod === 'ocr' ? 'ocr' : 'barcode' });
         }
         if (!ready()) {
           // The parcel number waits on screen; it is received once the customer is chosen.
@@ -754,7 +823,7 @@
           (owner() ? typeIn : gc).focus();
           return;
         }
-        if (photo.size) { const [code, p] = [...photo][0]; enqueue(code, { method: p.method, typed: true }); }
+        if (photo.size && !await addPhoto()) return;
         kit.toast('کڕیار هەڵبژێردرا ✓ ئێستا «کامێرای بەردەوام» بکەرەوە.');
         ($('[data-live]') || input).focus();
       } catch (x) { bad(x); }
@@ -765,15 +834,24 @@
       if (cam || !ready()) return;
       try {
         const who0 = owner();
+        m.inert = true;
         const ctl = await reader().live({
+          parcels: true,
           title: '📦 ' + (who0?.gc_code || who0?.name || '') + ' · بار ' + load.load_code,
-          hint: 'کامێرا بگرە سەر بارکۆدی پارسێلەکان یەک لە دوای یەک.',
-          onCode: (code, info) => enqueue(code, { format: info?.format, method: 'camera' }),
-          onClose: () => { cam = null; drawQueue(); keepFocus(); },
+          hint: 'بارکۆد و کۆدی GC پێکەوە پیشان بدە.',
+          onOther: symbols => {
+            for (const s of symbols) {
+              const item = parcelCode(s.code, s.format, false);
+              if (item.skip && !skipped.has(s.code)) enqueue(s.code, { format: s.format, method: 'secondary' });
+            }
+          },
+          onCode: (code, info) => checkedScan(code, info, 'camera', info.anchor, true),
+          onClose: () => { cam = null; m.inert = false; drawQueue(); keepFocus(); },
         });
+        if (closed || finished || !m.isConnected) { ctl.stop(); return; }
         cam = ctl.el.isConnected ? ctl : null;
         drawQueue();
-      } catch (e) { cam = null; bad(e); }
+      } catch (e) { cam = null; m.inert = false; bad(e); }
     });
 
     // ---- the end: one notice and one WhatsApp text per line ----

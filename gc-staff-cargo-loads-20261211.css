@@ -403,3 +403,30 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
   }
   html body.gc-staff-os-shell #app #view .gl-record-table .gl-dates { white-space: normal !important; }
 }
+
+/* Parcel review stays readable over both the camera and the photo form. */
+.gc-lr-live-view video{object-fit:contain}
+.gc-lr-review{position:fixed;inset:0;z-index:2147483003;width:min(420px,calc(100vw - 24px));max-width:100%;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);margin:auto;padding:0;border:1px solid #6d5940;border-radius:21px;background:#0b1e2e;color:#eff8ff;font:inherit;line-height:1.55;overflow:auto;overscroll-behavior:contain;box-shadow:0 20px 70px #02091499}
+.gc-lr-review::backdrop{background:rgba(1,9,18,.78);backdrop-filter:blur(3px)}
+.gc-lr-panel{display:grid;gap:14px;padding:20px;text-align:start;overflow-wrap:anywhere}
+.gc-lr-panel h2{display:flex;align-items:center;gap:10px;font-size:19px;line-height:1.45;color:#ffcc74;margin:0}
+.gc-lr-panel h2:before{content:"!";display:grid;place-items:center;min-width:30px;height:30px;border:2px solid currentColor;border-radius:50%;font:bold 21px/1 system-ui}
+.gc-lr-panel p{margin:0;color:inherit}
+.gc-lr-panel p[hidden],.gc-lr-choices button[hidden]{display:none}
+.gc-lr-number{display:flex;align-items:baseline;gap:10px;justify-content:space-between;flex-wrap:wrap;font-size:14px}
+.gc-lr-number span,.gc-lr-pair span{color:#c4d9ea;font-size:13px}
+.gc-lr-number bdi{font-weight:700;letter-spacing:.3px}
+.gc-lr-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
+.gc-lr-pair>div{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:6px;background:#362a20;border:1px solid #735938;border-radius:13px;text-align:center;padding:12px 7px;min-width:0}
+.gc-lr-pair>div+div{background:#0b3344;border-color:#256079}
+.gc-lr-pair bdi{color:#ffce85;font-size:clamp(18px,5.8vw,25px);max-width:100%;font-weight:850;font-variant-numeric:tabular-nums}
+.gc-lr-pair>div+div bdi{color:#86e8fa}
+.gc-lr-panel #gcLrQuestion{font-size:16px;font-weight:700}
+.gc-lr-panel .gc-lr-unknown{color:#ffd48b;font-size:14px}
+.gc-lr-choices{display:flex;flex-wrap:wrap;gap:10px}
+.gc-lr-choices button{display:block;flex:1 1 100px;min-height:49px;padding:10px 12px;border:1px solid #516579;border-radius:12px;background:#1b3447;color:#eff8ff;font:inherit;font-size:15px;font-weight:750;cursor:pointer;touch-action:manipulation}
+.gc-lr-choices button[data-decision=accept]{flex-basis:100%;background:#ffcb76;border-color:#ffcb76;color:#231906}
+.gc-lr-choices button:focus-visible{outline:3px solid #93edff;outline-offset:2px}
+.gc-lr-choices button:active{filter:brightness(.86)}
+@media(max-height:500px){.gc-lr-panel{gap:7px;padding:12px}.gc-lr-pair>div{gap:1px;padding:5px}.gc-lr-pair{margin-top:6px}.gc-lr-choices button{min-height:44px;padding:7px}.gc-lr-live-top,.gc-lr-live-status{padding-block:5px;min-height:44px}}
+@media(max-width:520px){.gc-lr-live-top{flex-wrap:wrap;gap:7px}.gc-lr-live-count:not(:empty){order:5;flex-basis:100%;text-align:center;font-size:14px}.gc-lr-live-status{min-height:66px}.gc-lr-live-title{font-size:14px}}
