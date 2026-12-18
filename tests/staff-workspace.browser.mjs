@@ -112,12 +112,15 @@ try {
     await checkPhoto(page.locator('.ws-city-'+key),name);
   }
   const originalSize=page.viewportSize();
-  for (const width of [320,390,600,760,900,1366,1440]) {
+  for (const width of [320,390,600,760,900,1130,1131,1320,1366,1440,390]) {
     await page.setViewportSize({width,height:originalSize.height});
-    const clipped=await page.locator('.ws-hub [data-place]').evaluateAll(cards=>cards
-      .filter(el=>el.getClientRects().length && el.scrollHeight>el.clientHeight+2)
-      .map(el=>el.dataset.place));
-    assert.deepEqual(clipped,[],'Branch labels clipped after resizing to '+width);
+    const clipped=await page.locator('.ws-hub [data-place]').evaluateAll(cards=>cards.filter(el=>{
+      const image=el.querySelector('.ws-branch-graphic').getBoundingClientRect();
+      const modes=Array.from(el.querySelectorAll('.ws-routes > span'),mode=>mode.offsetTop);
+      return !image.width || Math.abs(image.width*5/8-image.height)>1
+        || el.scrollHeight>el.clientHeight+2 || new Set(modes).size>1;
+    }).map(el=>el.dataset.place));
+    assert.deepEqual(clipped,[],'Check 8:5 photo and single row of transport modes after resizing to '+width);
     assert.deepEqual(await overflow(page),[]);
   }
   await page.setViewportSize(originalSize);

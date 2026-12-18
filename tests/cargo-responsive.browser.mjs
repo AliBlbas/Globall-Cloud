@@ -28,6 +28,12 @@ try {
     assert.deepEqual(clipped, [], label);
   };
   const at = width => page.setViewportSize({ width, height: 844 });
+  const checkFrames = async expected => {
+    const sizes = await page.locator('#view .ws-region-photo, #view .ws-branch-graphic').evaluateAll(nodes =>
+      nodes.map(el => [el.offsetWidth, el.offsetHeight]));
+    assert.equal(sizes.length, expected);
+    assert.ok(sizes.every(([w, h]) => w > 0 && Math.abs(w * 5 / 8 - h) <= 1), 'Unexpected photo frames ' + JSON.stringify(sizes));
+  };
   const route = mode => page.locator('[data-route-mode="' + mode + '"]').click();
   const land = row('53');
   await land.waitFor();
@@ -57,6 +63,7 @@ try {
       const rows=await page.locator('.gl-region-mode').evaluateAll(nodes=>nodes.map(n=>n.offsetTop));
       assert.equal(new Set(rows).size,1,'One row for all modes');
     }
+    await checkFrames(1);
     await noOverflow('Dubai at ' + width);
   }
   await at(320);
@@ -134,6 +141,7 @@ try {
   for (const key of ['erbilScan','delivery','pending']) assert.ok(await page.locator('#view [data-op="'+key+'"]').isVisible());
   await page.locator('.ws-arrival-title .ws-region-photo.ws-city-erbil').waitFor();
   assert.equal(await page.locator('.ws-cargo > .ws-photo-source').count(),1);
+  await checkFrames(1);
   await noOverflow('Erbil inbound');
   await tab('manifest');
   await page.locator('[data-mm=land]').click();
@@ -143,8 +151,13 @@ try {
   await noOverflow('Manifest goods');
   await tab('wh-erbil');
   await page.locator('.gcs-origin-places .ws-city-dubai').waitFor();
-  assert.equal(await page.locator('.gcs-origin-places .ws-branch-graphic').count(),3);
-  await noOverflow('Erbil origins');
+  for (const width of [320, 680, 681, 1024, 320]) {
+    await at(width);
+    await checkFrames(3);
+    const rows = await page.locator('[data-warehouse-origin]').evaluateAll(nodes => nodes.map(el => el.offsetTop));
+    assert.equal(new Set(rows).size, width <= 680 ? 3 : 1);
+    await noOverflow('Erbil origins at ' + width);
+  }
   await page.locator('[data-warehouse-origin=dubai]').click();
   await page.locator('.gcs-onway [data-open-load]').waitFor();
   assert.match(await page.locator('.gcs-onway').innerText(), /DXB-AIR-1/);

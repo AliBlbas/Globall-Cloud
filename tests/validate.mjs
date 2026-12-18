@@ -389,7 +389,7 @@ const surfaceChecks = [
   ['Super Admin unlinked-customer export is an active conditional button', staffController.includes('id="exportUnlinkedCustomers"') && !staffController.includes('\\${state.staff?.role') && /\$\{state\.staff\?\.role===\x27super_admin\x27/.test(staffController)],
   ['Staff workspace is versioned, session-scoped and covered by responsive browser tests', (() => {
     const desk=read('app/staff-workspace.js');
-    return staff.includes('/app/staff-workspace.css?v=20261218-cargo-desk-1')
+    return staff.includes('/app/staff-workspace.css?v=20261218-branch-frames-1')
       && !staff.includes('/app/staff-workspace.js') && loader.includes('/app/staff-workspace.js?v=20261218-cargo-desk-1')
       && ['port','port-small','erbil','dubai','shanghai','manhattan'].every(name=>{
         const photo='app/staff-photos/'+name+'.jpg';

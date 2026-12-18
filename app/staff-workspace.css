@@ -615,7 +615,7 @@
   .ws-staff .ws-results small { color:var(--ws-muted)!important; display:block!important; font-size:13px!important; font-weight:500!important }
   .ws-staff .ws-results span { min-width:0!important; overflow-wrap:anywhere!important }
 
-  /* Route and warehouse chooser. Each graphic is a decorative skyline. */
+  /* Route and warehouse chooser. Use an 8:5 frame on every branch card and thumbnail. */
   .ws-staff #view .ws-hub { padding:0!important; margin:0!important }
   .ws-staff #view .ws-hub > h1 {
     padding:0!important; margin:6px 0 16px!important; font-size:21px!important; line-height:1.5!important;
@@ -632,17 +632,17 @@
     overflow:hidden!important; text-align:start!important; white-space:normal!important;
   }
   .ws-staff .ws-hub .ws-branch-graphic {
-    display:block!important; width:100%!important; aspect-ratio:2!important; margin-bottom:14px!important;
-    background:var(--ws-wash) var(--ws-photo) center var(--ws-horizon,50%) / cover no-repeat!important;
+    display:block!important; width:100%!important; aspect-ratio:8/5!important; margin-bottom:14px!important;
+    background:var(--ws-wash) var(--ws-photo) center / cover no-repeat!important;
   }
   /* WebKit can keep the previous aspect-ratio height after a rotation. */
   @supports (height:1cqi) {
     .ws-staff .ws-hub .gcs-places > button { container-type:inline-size!important }
-    .ws-staff .ws-hub .ws-branch-graphic { height:50cqi!important; aspect-ratio:auto!important }
+    .ws-staff .ws-hub .ws-branch-graphic { height:62.5cqi!important; aspect-ratio:auto!important }
   }
-  .ws-staff .ws-city-dubai { --ws-photo:url("/app/staff-photos/dubai.jpg?v=20261218-photos-1"); --ws-horizon:12% }
+  .ws-staff .ws-city-dubai { --ws-photo:url("/app/staff-photos/dubai.jpg?v=20261218-photos-1") }
   .ws-staff .ws-city-china { --ws-photo:url("/app/staff-photos/shanghai.jpg?v=20261218-photos-1") }
-  .ws-staff .ws-city-usa { --ws-photo:url("/app/staff-photos/manhattan.jpg?v=20261218-photos-1"); --ws-horizon:60% }
+  .ws-staff .ws-city-usa { --ws-photo:url("/app/staff-photos/manhattan.jpg?v=20261218-photos-1") }
   .ws-staff .ws-city-erbil { --ws-photo:url("/app/staff-photos/erbil.jpg?v=20261218-photos-1") }
   .ws-staff #view .ws-photo-source {
     display:flex!important; min-height:44px!important; justify-content:center!important; align-items:center!important;
@@ -689,6 +689,16 @@
     .ws-staff .ws-hub .ws-routes .ws-icon { width:14px!important; height:14px!important }
     .ws-staff .ws-hub [data-old-shipments] { width:100%!important; font-size:13px!important }
   }
+  /* Use the card width because the number of columns changes with the sidebar. */
+  @container (max-width:288px) {
+    .ws-staff .ws-hub .gcs-places .ws-routes {
+      justify-content:space-evenly!important; gap:6px 4px!important; margin-inline:9px!important;
+    }
+    .ws-staff .ws-hub .gcs-places .ws-routes > span {
+      flex-direction:column!important; gap:4px!important; font-size:clamp(11px,7.6cqi,13px)!important;
+    }
+    .ws-staff .ws-hub .gcs-places .ws-routes .ws-icon { width:17px!important; height:17px!important }
+  }
 }
 
 @layer staff-workspace {
@@ -712,8 +722,8 @@
     align-items:center!important; min-height:0!important; text-align:start!important;
   }
   .ws-staff #view .ws-cargo .ws-region-photo {
-    flex:0 0 98px!important; width:98px!important; height:52px!important; border-radius:10px!important;
-    background:var(--ws-wash) var(--ws-photo) center var(--ws-horizon,50%) / cover no-repeat!important;
+    flex:0 0 88px!important; width:88px!important; height:55px!important; border-radius:10px!important;
+    background:var(--ws-wash) var(--ws-photo) center / cover no-repeat!important;
   }
   .ws-staff #view .ws-cargo .ws-arrival-title {
     display:grid!important; grid-template-columns:auto minmax(0,1fr)!important;
@@ -792,7 +802,7 @@
   @media (max-width:900px) {
     .ws-staff #view .ws-cargo .gl-regions { margin:0 0 11px!important }
     .ws-staff #view .ws-cargo .gl-region-card { padding:10px!important; gap:11px!important }
-    .ws-staff #view .ws-cargo .ws-region-photo { flex-basis:77px!important; width:77px!important; height:42px!important; border-radius:8px!important }
+    .ws-staff #view .ws-cargo .ws-region-photo { flex-basis:72px!important; width:72px!important; height:45px!important; border-radius:8px!important }
     .ws-staff #view .ws-cargo .gl-region-head h2 { font-size:16px!important }
     .ws-staff #view .ws-cargo .gl-region-head small { font-size:12px!important }
     .ws-staff #view .ws-cargo .gl-region-routes { gap:6px!important }
@@ -836,14 +846,15 @@
     }
     .ws-staff #view .ws-cargo .gl-open { margin:0 0 12px!important }
   }
+  .ws-staff #view .ws-hub .gcs-origin-places { grid-template-columns:repeat(3,minmax(0,1fr))!important }
   @media (max-width:680px) {
     .ws-staff #view .ws-hub .gcs-origin-places { grid-template-columns:minmax(0,1fr)!important }
     .ws-staff #view .ws-hub .gcs-origin-places button {
-      display:grid!important; grid-template-columns:29% minmax(0,1fr)!important;
+      display:grid!important; grid-template-columns:112px minmax(0,1fr)!important;
       grid-template-rows:auto auto!important; align-content:center!important; padding:0!important;
     }
     .ws-staff #view .ws-hub .gcs-origin-places .ws-branch-graphic {
-      grid-area:1/1/3/2!important; margin:0!important; height:100%!important; aspect-ratio:auto!important;
+      grid-area:1/1/3/2!important; margin:0!important; height:70px!important; align-self:center!important; aspect-ratio:auto!important;
     }
     .ws-staff #view .ws-hub .gcs-origin-places button strong { padding:10px 13px 0!important }
     .ws-staff #view .ws-hub .gcs-origin-places button small { margin:3px 13px 11px!important }
