@@ -86,6 +86,8 @@ try {
     }});
   });
   await page.waitForSelector('.gc-lr-review[open][data-reason="missing"]', { timeout: 13000 });
+  await page.evaluate(() => window.GCLocale.set('en'));
+  assert.match(await page.locator('#gcLrGuidance').innerText(), /text reader is unavailable/i);
   assert.deepEqual(await page.evaluate(() => [window.requests, window.attempts >= 2]), [1, true]);
   console.log('✓ A stalled first frame recovers on the same camera stream');
   assert.deepEqual(await page.evaluate(() => window.requestedFormats), ['aztec','pdf417','upc_e']);

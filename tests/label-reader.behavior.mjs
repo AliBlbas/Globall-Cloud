@@ -131,10 +131,25 @@ check('a different customer, missing print and conflicting evidence all require 
 check('a fuzzy match cannot approve intake automatically', reason({gc:'GC-340',gcCertain:false}) === 'uncertain'
   && reason({gc:'GC-340',gcMethod:'ocr-loose'}) === 'uncertain' && !reader.gcEvidence('GC-34O Summer').certain)
 check('no prefix matching or leading digit confusion', reason({gc:'GC-3401'}) === 'other' && reason({gc:'GC-34'}) === 'other')
+check('a lowercase recipient code stays separate from an adjacent order suffix across reads',
+  same(reader.gcEvidence('gc-340 TEST-712\ngc-340 TEST-712'), { codes: ['GC-340'], certain: true })
+  && !reader.gcEvidence('9c-340 TEST-712').certain && !reader.gcEvidence('6c-340 TEST-712').certain)
+check('a printed 50-series number requires its shipping caption',
+  tr('Invoice Number: 50000000000001') === '50000000000001'
+  && tr('Order Number 50000000000001') === '' && tr('Tel 50000000000001') === '')
 check('iMile accepts labelled invoice text only', tr('Invoice Number: 49000000000027') === '49000000000027'
   && tr('Tel 49000000000027') === '' && tr('RefNo C26000000000000') === '')
 const waybill = { rawValue:'49000000000027', format:'Code128' }
 const order = { rawValue:'C26000000000000', format:'QRCode' }
+const numericLabel = { rawValue: '50000000000001', format: 'Code128' }
+const numericRead = reader.selectBarcode([order, numericLabel], true)
+check('50-series Code 128 waybills are distinct from retail codes, order QR and the GC',
+  numericRead.numericWaybill && numericRead.code === numericLabel.rawValue && reason(numericRead) === 'missing'
+  && !reader.carrierOf(numericRead.code) && reader.selectBarcode([numericLabel, waybill], true).multiple)
+check('plain digits, GS1, GTIN-14, incompatible formats and plain shop QR do not establish a 50-series waybill',
+  [{format:''},{format:'ITF14'},{format:'QRCode'},{gs1:true},{rawValue:'50000000000005'},
+    {rawValue:'5000000000000'},{rawValue:'500000000000011'},{rawValue:'AWB:50000000000001 GC-340'}]
+    .every(patch => !reader.selectBarcode([{...numericLabel,...patch}],true).numericWaybill))
 const selection = reader.selectBarcode([order, waybill, { ...waybill, format:'ITF' }, {rawValue:'GC-240',format:'QRCode'}], true)
 check('the two identical iMile waybills win once over an order QR, with GC separate', selection.code === waybill.rawValue && !selection.multiple
   && selection.other.length === 1 && selection.other[0].code === order.rawValue && reason(selection) === 'other')

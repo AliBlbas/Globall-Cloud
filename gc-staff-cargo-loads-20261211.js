@@ -941,7 +941,7 @@
         const selected = picked || (!nocode.checked ? out.gc : '');
         const info = { gc: out.gc, gcCodes: out.gcCodes, gcCertain: out.gcCertain, gcMethod: out.gcMethod };
         const unknown = Boolean(out.tracking && (lr.retailFormat(out.format) || lr.isShopOrder(out.tracking)
-          || (!lr.carrierOf(out.tracking) && !out.sscc && !out.sticker)));
+          || (!lr.carrierOf(out.tracking) && !out.sscc && !out.numericWaybill && !out.sticker)));
         if (selected && await lr.confirmCustomer({ selected, info, anchor: m, tracking: out.tracking, unknown, retry: false }) !== 'accept') return;
         if (!m.isConnected || picked !== selectedOwner()) return;
         scannedLabel = { tracking: out.tracking, info, approved: selected };

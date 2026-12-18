@@ -191,6 +191,8 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
 .gc-lr-live-status.warn{border-top-color:#ffd75e}
 .gc-lr-live-status.bad{border-top-color:#ff6b7a}
 .gc-lr-live-status p{margin:4px 0 0}
+.gc-lr-live-status .gc-lr-matched{display:flex;align-items:center;gap:7px;font-size:14px;color:#76ebc3}
+.gc-lr-matched bdi{font-size:17px;font-weight:800}
 @media (prefers-reduced-motion:reduce){.gc-lr-live-frame.hit,.gc-lr-live-frame.again{animation:none}}
 
 /* carton stickers */
@@ -422,6 +424,7 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
 .gc-lr-pair bdi{color:#ffce85;font-size:clamp(18px,5.8vw,25px);max-width:100%;font-weight:850;font-variant-numeric:tabular-nums}
 .gc-lr-pair>div+div bdi{color:#86e8fa}
 .gc-lr-panel #gcLrQuestion{font-size:16px;font-weight:700}
+.gc-lr-panel #gcLrGuidance{font-size:14px;color:#d6edf8}
 .gc-lr-panel .gc-lr-unknown{color:#ffd48b;font-size:14px}
 .gc-lr-choices{display:flex;flex-wrap:wrap;gap:10px}
 .gc-lr-choices button{display:block;flex:1 1 100px;min-height:49px;padding:10px 12px;border:1px solid #516579;border-radius:12px;background:#1b3447;color:#eff8ff;font:inherit;font-size:15px;font-weight:750;cursor:pointer;touch-action:manipulation}

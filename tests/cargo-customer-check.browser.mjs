@@ -35,6 +35,7 @@ const dialog = page.locator('.gc-lr-review[open]');
 const button = decision => dialog.locator('[data-decision="' + decision + '"]');
 const received = n => page.waitForFunction(count => Number(document.querySelector('#glModal [data-count]')?.textContent) === count, n, { timeout: 12000 });
 const label = (no, gc, opts = {}) => page.evaluate(args => window.paintLabel(...args), [no, gc, opts]);
+const longLabel = (no, gc, angle) => page.evaluate(args => window.paintLongLabel(...args), [no, gc, angle]);
 const waitWarning = async (reason, code) => {
   await dialog.waitFor({ timeout: 15000 });
   assert.equal(await dialog.getAttribute('data-reason'), reason, await dialog.innerText());
@@ -72,6 +73,40 @@ try {
         print(second || tracking, 166, 1116);
         if (qrValue) ctx.drawImage(qr, 604, 528, 132, 132);
       }
+      ctx.restore();
+    };
+    // A long waybill with lowercase print next to a table border, a full
+    // sender block between recipient and barcode, and a smaller shop order.
+    window.paintLongLabel = (tracking, customer, angle) => {
+      const label = document.createElement('canvas'), bar = document.createElement('canvas');
+      label.width = 1368; label.height = 1824;
+      const g = label.getContext('2d');
+      g.fillStyle = '#ecebe4'; g.fillRect(108, 200, 1110, 1572);
+      g.fillStyle = '#131316';
+      for (const y of [208, 365, 502, 755, 1010, 1238, 1435, 1512, 1752]) g.fillRect(114, y, 1080, 3);
+      g.fillRect(165, 502, 4, 508); g.fillRect(1191, 208, 3, 1546);
+      g.font = 'bold 60px Arial'; g.fillText('J&T EXPRESS', 130, 330);
+      g.font = 'bold 88px Arial'; g.fillText('DX01-XX000-000', 220, 465);
+      g.font = 'bold 40px Arial'; g.fillText(customer + ' SAMPLE-712', 176, 562);
+      g.fillText('+000-000000000', 780, 560);
+      g.font = '28px Arial'; g.fillText('TEST WAREHOUSE / SHIPPING', 181, 646);
+      g.fillText('Parcel sorting centre - SAMPLE AREA', 181, 689);
+      g.font = 'bold 39px Arial'; g.fillText('Sender', 183, 801);
+      g.font = '31px Arial'; g.fillText('TEST DISTRIBUTION', 182, 890);
+      g.fillText('ORIGIN', 181, 951);
+      JsBarcode(bar, tracking, { format: 'CODE128', displayValue: false, width: 5, height: 110, margin: 0 });
+      g.drawImage(bar, 204, 1021, 888, 155);
+      g.font = '43px Arial'; g.fillText(tracking, 444, 1222);
+      g.font = '23px Arial'; g.fillText('Client Order No.', 158, 1549);
+      JsBarcode(bar, 'C26000000000000', { format: 'CODE128', displayValue: false, width: 5, height: 110, margin: 0 });
+      g.drawImage(bar, 184, 1570, 310, 92);
+      ctx.save();
+      ctx.fillStyle = '#9ba5ac'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.translate(c.width / 2, c.height / 2);
+      ctx.rotate(angle * Math.PI / 180);
+      ctx.scale(c.width / label.width, c.width / label.width);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(label, -684, -912);
       ctx.restore();
     };
     const media = {};
@@ -136,6 +171,7 @@ try {
   await button('accept').click();
   await received(2);
   assert.equal(posts[1].code, '49000000000029');
+  assert.equal(await page.locator('.gc-lr-matched').count(), 0, 'do not show a label match for a manual override');
   assert.ok(!posts[1].force, 'a label override is not an override of a server pre-alert');
   await label('49000000000030', 'GC-240');
   await waitWarning('other', '49000000000030');
@@ -147,6 +183,12 @@ try {
   console.log('✓ An override applies to one parcel only. A rescan verifies the new frame for the same tracking');
   await label('49000000000031', '');
   await waitWarning('missing', '49000000000031');
+  for (const [lang, text] of [['ckb','کۆدی GC'],['ar','اسم المستلم'],['en','recipient']]) {
+    await page.evaluate(language => window.GCLocale.set(language), lang);
+    assert.ok((await dialog.locator('#gcLrGuidance').innerText()).includes(text));
+    assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth + 1));
+    await shot('guidance-' + lang);
+  }
   assert.equal(posts.length, 3);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
@@ -233,6 +275,13 @@ try {
     return route.fulfill({ status: 409, headers: { 'access-control-allow-origin': '*' },
       json: { code: 'prealert_other_customer', owner: { gc_code: 'GC-241' }, error: 'Pre-alert conflict' } });
   });
+  await longLabel('JTE300000000012', 'gc-240', 2);
+  await upload('#glModal [data-label-photo]');
+  await waitWarning('other', 'JTE300000000012');
+  assert.equal(await dialog.locator('.gc-lr-pair div:first-child bdi').textContent(), 'GC-240');
+  await button('skip').click();
+  assert.equal(posts.length, 4);
+  console.log('✓ A photo with a lowercase recipient and two barcodes uses the courier number and flags the other GC');
   await label('49000000000038', 'GC-340');
   await page.locator('#glModal [data-live]').click();
   await waitWarning('prealert','49000000000038');
@@ -244,6 +293,52 @@ try {
   assert.equal(posts.length, 5);
   assert.equal(posts[4].force, '1');
   assert.equal(posts[4].owner, 'GC-340');
+  await longLabel('JTE300000000013', 'gc-340', 3);
+  await received(2);
+  assert.equal(posts[5].code, 'JTE300000000013');
+  assert.equal(posts[5].owner, 'GC-340');
+  assert.equal(posts[5].carrier, 'J&T');
+  assert.equal(await page.locator('.gc-lr-matched bdi').innerText(), 'GC-340');
+  await page.evaluate(() => window.GCLocale.set('ckb'));
+  assert.match(await page.locator('.gc-lr-matched').innerText(), /کۆدی سەر لیبڵ/);
+  await shot('long-matched');
+  await longLabel('JTE300000000014', 'gc-3401', -3);
+  await waitWarning('other', 'JTE300000000014');
+  assert.equal(await dialog.locator('.gc-lr-pair div:first-child bdi').textContent(), 'GC-3401');
+  assert.equal(posts.length, 6);
+  await shot('long-mismatch');
+  await page.evaluate(() => window.GCLocale.set('en'));
+  await button('skip').click();
+  console.log('✓ Lowercase print above a sender block matches exactly, never a longer GC or the shop barcode');
+
+  const refocusHint = () => page.waitForFunction(() => document.querySelector('.gc-lr-live-hint')?.textContent.includes('Hold the same parcel'));
+  await label('50000000000001', '');
+  await refocusHint();
+  await label('50000000000001', 'GC-340');
+  await received(3);
+  assert.equal(posts[6].code, '50000000000001');
+  assert.ok(!posts[6].carrier);
+  assert.equal(await page.locator('.gc-lr-matched bdi').innerText(), 'GC-340');
+  assert.equal(posts.length, 7);
+  await label('50000000000002', '');
+  await refocusHint();
+  await label('50000000000003', 'GC-340');
+  await waitWarning('missing', '50000000000002');
+  assert.equal(await dialog.locator('.gc-lr-pair div:first-child bdi').textContent(), '—');
+  assert.equal(posts.length, 7, 'the replacement parcel cannot verify the previous waybill');
+  await button('skip').click();
+  await received(4);
+  assert.equal(posts[7].code, '50000000000003');
+  await label('50000000000004', 'GC-240');
+  await waitWarning('other', '50000000000004');
+  assert.equal(await dialog.locator('.gc-lr-unknown').isVisible(), false);
+  await button('skip').click();
+  await label('50000000000005', 'GC-340'); // Also a valid GTIN-14
+  await waitWarning('unknown', '50000000000005');
+  assert.ok(await dialog.locator('.gc-lr-unknown').isVisible());
+  await button('skip').click();
+  assert.equal(posts.length, 8);
+  console.log('✓ Refocus requires the same barcode. A different GC, changed parcel and plausible product number still stop intake');
   await page.locator('.gc-lr-done').click();
   await page.locator('#glModal [data-close]').first().click();
   console.log('✓ Explicit approval overrides a server pre-alert exactly once');
@@ -268,6 +363,10 @@ try {
   await button('skip').click();
   assert.equal(await page.locator('#gcScanTracking').inputValue(), '49000000000040');
   assert.equal(await page.locator('#gcScanSave').isEnabled(), false);
+  await label('50000000000006', 'GC-340');
+  await upload('#gcScanPhoto');
+  await page.waitForFunction(() => document.querySelector('#gcScanTracking').value === '50000000000006');
+  assert.equal(await page.locator('#gcScanCarrier').inputValue(), '', 'do not carry a guessed courier into a numeric label');
   await page.locator('#gcScanClose').click();
   assert.deepEqual(errors, []);
   console.log('✓ Warehouse receipt intake checks live and uploaded labels before staging evidence');
@@ -285,7 +384,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await page.waitForFunction(() => window.fakeTrack.readyState === 'ended');
   assert.equal(await page.locator('.gc-lr-live').count(), 0);
-  assert.equal(posts.length, 5);
+  assert.equal(posts.length, 8);
   assert.deepEqual(errors, []);
   console.log('✓ Customer lookup reads the GC separately from the tracking and page exit releases the camera');
 } catch (error) {

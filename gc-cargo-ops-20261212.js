@@ -596,7 +596,7 @@
     }
 
     // ---- the queue ----
-    function enqueue(raw, { format = '', method = 'barcode', typed = false } = {}) {
+    function enqueue(raw, { format = '', method = 'barcode', typed = false, labelGc = '' } = {}) {
       if (finished || closed || !m.isConnected) return false;
       if (!ready()) { show('<b>سەرەتا کۆدی کڕیار بنووسە.</b>', 'warn'); camStatus('<b>سەرەتا کۆدی کڕیار بنووسە.</b>', 'warn'); return false; }
       const c = parcelCode(raw, format, typed);
@@ -625,7 +625,7 @@
       // pre-alert). The first try may have reached the server; a "received before" answer for
       // that customer then counts it once.
       const before = failed.get(code)?.job;
-      push(before ? { ...before, retry: true } : { code, carrier: c.carrier || '', method: method === 'camera' || method === 'keys' ? 'barcode' : method, force: false, gc: null, retry: false });
+      push(before ? { ...before, retry: true } : { code, labelGc, carrier: c.carrier || '', method: method === 'camera' || method === 'keys' ? 'barcode' : method, force: false, gc: null, retry: false });
       return true;
     }
     function push(job) {
@@ -745,7 +745,11 @@
       const pre = r.prealert ? (r.prealert.matched ? ' <span class="pill mint">📦 پێشوەختە</span>' : ' <span class="pill warn">پێشوەختە بۆ ' + ltr(r.prealert.owner?.gc_code || '—') + '</span>') : '';
       const html = '<div class="gco-who"><b>✓ ' + U(count) + '</b>' + ltr(job.code) + (job.carrier ? '<span class="pill">' + esc(job.carrier) + '</span>' : '') + pre + '</div>'
         + (job.gc ? '<span class="muted">بۆ ' + ltr(job.gc) + '</span>' : '');
-      show(html, 'ok'); camStatus(html, 'ok');
+      // Show the code actually read, only after the server accepts it.
+      // A staff override or reassignment must not look like a label match.
+      const match = job.labelGc && job.labelGc === (job.gc || o.gc_code) && !job.force
+        ? '<p class="gc-lr-matched"><span>کۆدی سەر لیبڵ</span> <bdi dir="ltr" translate="no">' + esc(job.labelGc) + '</bdi> ✓</p>' : '';
+      show(html, 'ok'); camStatus(html + match, 'ok');
       addLog('<li><span>' + ltr(job.code) + '</span><span class="muted">' + esc(job.carrier || '') + (job.gc ? ' · ' + esc(job.gc) : '') + '</span><b>#' + U(count) + '</b></li>');
     }
 
@@ -768,12 +772,14 @@
       }
       const decision = await reader().confirmCustomer({
         selected: chosen.gc_code, name: chosen.name, tracking: code, info, anchor,
-        unknown: manualOverride || (item.skip === 'unknown' && !info.sscc), retry, onWarn: () => beep(false),
+        unknown: manualOverride || (item.skip === 'unknown' && !info.sscc && !info.numericWaybill), retry, onWarn: () => beep(false),
       });
       if (decision !== 'accept') return decision;
       const current = owner();
       if (!anchor.isConnected || closed || finished || !current || current.gc_code !== chosen.gc_code || current.name !== chosen.name) return false;
-      return enqueue(code, { format: info.format, method, typed: true });
+      const labelGc = method === 'camera' && info.gcCertain === true && !reader().customerCheck(chosen.gc_code, info).reason
+        ? info.gc : '';
+      return enqueue(code, { format: info.format, method, typed: true, labelGc });
     }
     async function addPhoto(code = photo.keys().next().value) {
       const info = photo.get(code);
@@ -813,7 +819,7 @@
         if (out.tracking && !started) {
           const c = parcelCode(out.tracking, out.format, true);
           if (c.code && !c.skip) photo.set(c.code, { gc: out.gc, gcCodes: out.gcCodes, gcCertain: out.gcCertain,
-            gcMethod: out.gcMethod, format: out.format, sscc: out.sscc, method: out.trackingMethod === 'ocr' ? 'ocr' : 'barcode' });
+            gcMethod: out.gcMethod, format: out.format, sscc: out.sscc, numericWaybill: out.numericWaybill, method: out.trackingMethod === 'ocr' ? 'ocr' : 'barcode' });
         }
         if (!ready()) {
           // The parcel number waits on screen; it is received once the customer is chosen.

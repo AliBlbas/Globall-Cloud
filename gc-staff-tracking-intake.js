@@ -93,7 +93,7 @@ async function applyScan(customer, id, code, info, anchor, file) {
  if (!scanningFor(customer,id)) return false;
  const selected = norm(customer.gc_code || customer.code);
  const unknown = Boolean(code && (reader.retailFormat(info.format) || reader.isShopOrder(code)
-   || (!reader.carrierOf(code) && !info.sscc && !reader.parseSticker(code))));
+   || (!reader.carrierOf(code) && !info.sscc && !info.numericWaybill && !reader.parseSticker(code))));
  const decision = await reader.confirmCustomer({ selected, info, tracking: code, anchor, unknown, retry: !file });
  if (decision !== 'accept') return decision;
  if (!scanningFor(customer,id) || !anchor.isConnected) return false;
@@ -107,7 +107,13 @@ async function applyScan(customer, id, code, info, anchor, file) {
  state.photo = evidence;
  if (code) $('#gcScanTracking').value = norm(code);
  const carrier = reader.carrierOf(code);
- if (carrier) $('#gcScanCarrier').value = carrier;
+ const carrierField = $('#gcScanCarrier');
+ // A numeric waybill alone does not identify the courier. Clear an old
+ // automatic value but preserve an operator's own carrier entry.
+ if (carrier || (info.numericWaybill && [carrierField.defaultValue, carrierField.dataset.detected].includes(carrierField.value))) {
+  carrierField.value = carrier;
+  carrierField.dataset.detected = carrier;
+ }
  $('#gcScanPhotoNote').textContent = conflict ? 'وێنەی لیبڵی کڕیارێکی تر هاوپێچ نەکرا.'
   : file ? 'وێنەی هەڵبژێردراو وەک بەڵگە بەکاردێت.' : 'وێنەی سکان وەک بەڵگە هەڵگیرا.';
  if (!file) stopCamera();
