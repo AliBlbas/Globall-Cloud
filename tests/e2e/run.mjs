@@ -4,6 +4,8 @@
  * Default behavior is read-only. It never creates users or mutates production.
  */
 
+import { checkPage } from './page-check.mjs'
+
 const SITE = (process.env.GC_SITE_URL || 'https://globallcloud.com').replace(/\/$/, '')
 // public-quote may be deployed independently of the web bundle; keep its
 // smoke checks pinned to the stable public Pages origin.
@@ -76,35 +78,40 @@ async function assertHttp(name, url, expected, options = {}, shape = null) {
 
 async function publicSuite() {
   requireEnv(['SUPABASE_ANON_KEY'])
+  async function assertPage(name, path, expected, shape) {
+    try {
+      const { ok, detail } = await checkPage(SITE, path, expected, shape, request)
+      record(name, ok, detail)
+    } catch (error) {
+      record(name, false, error instanceof Error ? error.message : String(error))
+    }
+  }
   // The site serves exactly two applications: the Customer Portal at / and the
   // Staff Console at /staff. Every retired page answers with a permanent redirect.
   for (const route of ['/', '/staff', '/staff-os', '/staff-os-v5.html']) {
-    await assertHttp(`public route ${route}`, `${SITE}${route}?e2e=1`, 200, {}, (body) => typeof body === 'string' && body.length > 200)
+    await assertPage(`public route ${route}`, `${route}?e2e=1`, 200, (body) => typeof body === 'string' && body.length > 200)
   }
   for (const [from, to] of [
     ['/customer-portal.html', '/'], ['/login.html', '/#auth'], ['/tracking-integration.html', '/#track'],
     ['/track?id=GC-2026-E2E00000', '/?id=GC-2026-E2E00000#track'], ['/warehouse-os.html', '/staff'],
     ['/operations-command-center.html', '/staff'], ['/super-admin-command-center.html', '/staff'], ['/driver-workspace.html', '/staff'],
   ]) {
-    try {
-      const response = await request(`${SITE}${from}`, { redirect: 'manual' })
-      const location = response.headers.get('location') || ''
-      const target = location ? new URL(location, SITE) : null
-      const landed = target ? `${target.pathname}${target.search}${target.hash}` : ''
-      record(`retired route ${from} redirects to ${to}`, response.status === 301 && landed === to, `HTTP ${response.status} -> ${landed || '(none)'}`)
-    } catch (error) {
-      record(`retired route ${from} redirects to ${to}`, false, error instanceof Error ? error.message : String(error))
-    }
+    await assertPage(`retired route ${from} redirects to ${to}`, from, 301, (_, headers) => {
+      const location = headers.get('location')
+      if (!location) return false
+      const target = new URL(location, SITE)
+      return target.origin === new URL(SITE).origin && `${target.pathname}${target.search}${target.hash}` === to
+    })
   }
   for (const asset of ['/robots.txt', '/sitemap.xml', '/manifest.json', '/app/portal.css', '/app/portal.js', '/vendor/supabase-2.120.0.js', '/sw.js']) {
-    await assertHttp(`public asset ${asset}`, `${SITE}${asset}?e2e=1`, 200, {}, (body) => (typeof body === 'string' && body.length > 20) || (body && typeof body === 'object'))
+    await assertPage(`public asset ${asset}`, `${asset}?e2e=1`, 200, (body) => (typeof body === 'string' && body.length > 20) || (body && typeof body === 'object'))
   }
   for (const asset of ['/staff-os-console.js', '/production-bridge.js', '/package.json', '/supabase/functions/public-track/index.ts']) {
-    await assertHttp(`retired or private file ${asset} is not published`, `${SITE}${asset}`, 404)
+    await assertPage(`retired or private file ${asset} is not published`, asset, 404)
   }
-  await assertHttp('unknown page returns the branded 404', `${SITE}/e2e-no-such-page`, 404, {}, (body) => typeof body === 'string' && body.includes('/#track'))
+  await assertPage('unknown page returns the branded 404', '/e2e-no-such-page', 404, (body) => typeof body === 'string' && body.includes('/#track'))
   for (const route of ['/staff', '/staff-os', '/staff-os-v5.html']) {
-    await assertHttp(`Staff entry ${route} serves the single canonical V5 login`, `${SITE}${route}?e2e=1`, 200, {}, (body) =>
+    await assertPage(`Staff entry ${route} serves the single canonical V5 login`, `${route}?e2e=1`, 200, (body) =>
       typeof body === 'string' &&
       body.includes('data-staff-entry="v5"') &&
       body.includes('staff-os-entry-loader-20261124.js') &&

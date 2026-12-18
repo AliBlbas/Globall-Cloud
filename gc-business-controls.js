@@ -31,6 +31,14 @@
     incomplete:['هێشتا کێش، قەبارە، نرخ یان تێچوو تەواو نییە.','الوزن أو الحجم أو السعر أو التكلفة غير مكتمل.','Weight, volume, price or cost is incomplete.'],
     received:['وەرگرتن لە سەرچاوە','استلام في المنشأ','Origin receipts'],
     inbound:['سکان لە هەولێر','الممسوح في أربيل','Scanned in Erbil'],
+    wa:['ئاگاداریی واتسئاپ','تحديثات واتساب','WhatsApp updates'],
+    waGuide:['ڕێنمایی واتسئاپ','دليل واتساب','WhatsApp setup'],
+    sender:['پەیوەندیی Meta','اتصال Meta','Meta provider'],
+    template:['قاڵبی نامە','قالب الرسالة','Message template'],
+    webhook:['پشتڕاستکردنەوەی گەیشتن','تأكيد التسليم','Delivery webhook'],
+    waEnable:['چالاککردنی ناردن','تفعيل الإرسال','Enable delivery'],
+    waReady:['ئامادەیە','جاهزة','Ready'],
+    waWorker:['پشکنینی ناردن','فحص الإرسال','Dispatcher check'],
     health:['دۆخی سیستەم','حالة النظام','System health'],backup:['پاشەکەوت و گەڕاندنەوە','النسخ والاستعادة','Backup and restore'],
     verified:['پشتڕاست کرایەوە','تم التحقق','Verified'],unverified:['پشتڕاست نەکراوەتەوە','غير مؤكد','Unverified'],
     failed:['سەرکەوتوو نەبوو','فشل','Failed'],running:['لە جێبەجێکردندایە','قيد التنفيذ','Running'],
@@ -435,7 +443,9 @@
       table(['currency','sales','costs','net'],p.book.map(x=>[clean(x.currency),n(x.revenue,x.currency),n(x.costs,x.currency),n(x.net,x.currency)]))+
       '<p>'+t('closedLoads')+' · '+n(p.loads.closed)+'</p>'+
       (p.loads.closed?grid([['sales',usd(p.loads.revenue)],['net',usd(p.loads.net),p.loads.incomplete?t('incomplete'):'']]):'')+'</section>';
-    const status=out.backup;
+    const status=out.backup,channel=out.whatsapp||{};
+    const needs=channel.fresh?[['provider','sender'],['template','template'],['webhook','webhook'],['enabled','waEnable'],['healthy','waWorker']]
+      .filter(([k])=>!channel[k]).map(([,key])=>t(key)).join(' · '):t('waWorker');
     const tone=status.state==='verified'?'gb-good':'gb-warn';
     const url='https://github.com/AliBlbas/Globall-Cloud';
     return info(t('dashboardNote'))+
@@ -449,9 +459,12 @@
       title('activity')+table(['staff','actions','reviews','latest'],out.staff.map(r=>[clean(r.name),n(r.actions),n(r.reviews),instant(r.last_at)]))+
       title('warehouse')+grid(['missing','extra','wrong_owner','waiting'].map(k=>[k,n(out.alerts[k]||0),'',out.alerts[k]?'gb-warn':'']))+
       title('health')+grid([['service',t(out.ready?'verified':'unverified'),instant(out.checked_at),out.ready?'gb-good':'gb-warn'],
+        ['wa',t(channel.ready?'waReady':channel.fresh?'setup':'unverified'),
+          [instant(channel.checked_at),needs].filter(Boolean).join(' · '),channel.ready?'gb-good':'gb-warn'],
         ['backup',t(status.setup_failed?'setup':status.state),instant(status.started_at),tone],
         ['outbox',n((out.outbox.pending||0)+(out.outbox.processing||0)),t('failed')+' '+n(out.outbox.failed||0),out.outbox.failed?'gb-warn':'']])+
       '<div class="gb-tools"><a class="gb-button" target="_blank" rel="noopener noreferrer" href="'+url+'/actions/workflows/backup.yml">'+t('backup')+'</a>'+
+      '<a class="gb-button" target="_blank" rel="noopener noreferrer" href="'+url+'/blob/Product/docs/WHATSAPP-STAGES.md">'+t('waGuide')+'</a>'+
       (status.setup_failed?'<a class="gb-button" target="_blank" rel="noopener noreferrer" href="'+url+'/settings/secrets/actions">'+t('settings')+'</a>':'')+'</div>';
   }
   // The count is derived from still-open records, without writing alerts

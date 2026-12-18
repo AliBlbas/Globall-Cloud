@@ -305,6 +305,7 @@
     if (view === 'messages') openThreadFromState();
     if(['messages','notifications','shipments','cargo'].includes(view) && state.data)mountCare();
     if (view === 'requests' && state.workspace) loadRates();
+    if (view === 'settings') void readWa();
   };
 
   /* ------------------------------------------------------------------ */
@@ -551,6 +552,7 @@
     if (state.resetting) return;
     state.resetting = true;
     care?.close();
+    ++waSequence;waState=null;waForm().replaceChildren();
     clearTimeout(arrivalTimer);
     state.workspace?.controller.abort();
     state.workspace = null;
@@ -1724,6 +1726,7 @@
       byId('prefQuietStart').value = String(prefs.quiet_hours_start || '').slice(0, 5);
       byId('prefQuietEnd').value = String(prefs.quiet_hours_end || '').slice(0, 5);
     }
+    void readWa();
   };
 
   const renderThreads = () => {
@@ -1962,6 +1965,125 @@
     if (!currentWorkspace(workspace) || response?.ok !== true) throw new Error('unavailable');
     return response;
   };
+  // The saved channel preference and informed consent to future stage
+  // updates are separate. This card is private and loaded only in Settings.
+  let waState=null,waSequence=0,waSaving=false;
+  const waForm=()=>byId('waSubscription');
+  const waLabel=key=>{
+    const words={
+      heading:['قۆناغەکانی بار لە واتسئاپ','مراحل الشحنة عبر واتساب','Shipment updates on WhatsApp'],
+      intro:['بۆ گۆڕانی دۆخی بارەکانت نامە وەربگرە. کاتی بێدەنگی بە کاتی هەولێرە.',
+        'استلم رسالة عند تغيّر حالة شحناتك. تسري ساعات الهدوء بتوقيت أربيل.',
+        'Receive messages when a shipment changes stage. Quiet hours use Erbil time.'],
+      unavailable:['ناردنی ئەم ئاگادارییانە هێشتا چالاک نییە.','إرسال هذه التحديثات غير مُفعّل حالياً.','Delivery of these updates is currently unavailable.'],
+      first:['سەرەتا واتسئاپ لە ئاگادارکردنەوەکان چالاک و پاشەکەوت بکە.','فعّل واتساب في الإشعارات واحفظ الإعدادات أولاً.','First enable WhatsApp in Notifications and save your settings.'],
+      phone:['تکایە بۆ پشتڕاستکردنەوەی ژمارەی واتسئاپەکەت پەیوەندی بە پشتیوانی بکە.',
+        'تواصل مع الدعم لتأكيد رقم واتساب المسجّل في حسابك.','Contact support to confirm the WhatsApp number on your account.'],
+      tail:['ژمارەی تۆمارکراو','الرقم المسجّل','Registered number'],
+      digits:['چوار ژمارەی کۆتایی بنووسە','أدخل آخر أربعة أرقام','Enter the last four digits'],
+      consent:['ڕازیم ئاگاداریی قۆناغەکانی بارەکانم بەو ژمارەیە و بەو زمانە وەربگرم. هەر کاتێک بمەوێت دەوەستم.',
+        'أوافق على تلقّي تحديثات شحناتي بهذا الرقم وبهذه اللغة. يمكنني إيقافها في أي وقت.',
+        'I agree to receive shipment updates at this number in this language. I can stop at any time.'],
+      start:['چالاککردنی ئاگاداریی بار','تفعيل تحديثات الشحن','Enable shipment updates'],
+      stop:['وەستاندنی ئاگاداریی بار','إيقاف تحديثات الشحن','Stop shipment updates'],
+      active:['چالاکە','مفعّلة','Enabled'],paused:['ڕاگیراوە','متوقفة مؤقتاً','Paused'],
+      off:['ناچالاکە','غير مفعّلة','Off'],history:['دوایین ئاگادارییەکان','آخر التحديثات','Recent updates'],
+      reload:['نوێکردنەوەی دۆخ','تحديث الحالة','Refresh status'],
+      retry:['دۆخەکە پشتڕاست نەکرایەوە. دووبارە هەوڵ بدەرەوە.','تعذر التحقق من الحالة. حاول مرة أخرى.','Could not verify the status. Please try again.'],
+      check:['ژمارەکە و ڕێکخستنەکان بپشکنە و دووبارە هەوڵ بدەرەوە.','تحقق من الرقم والإعدادات ثم حاول مجدداً.','Check the number and settings, then try again.'],
+      saved:['ڕێکخستنەکە پاشەکەوت کرا.','تم حفظ الإعداد.','Preference saved.'],
+      pending:['لە چاوەڕوانیدا','قيد الانتظار','Queued'],accepted:['واتسئاپ وەریگرت','قبله واتساب','Accepted by WhatsApp'],
+      sent:['نێردرا','أُرسلت','Sent'],delivered:['نامەکە گەیشت','وصلت الرسالة','Message delivered'],read:['خوێندرایەوە','قُرئت','Read'],
+      failed:['ناردن پشتڕاست نەکرایەوە','لم يتأكد الإرسال','Delivery unconfirmed'],cancelled:['نەنێردرا','لم تُرسَل','Not sent'],
+      stage_received:['وەرگرتنی دوبەی','استلام دبي','Dubai receipt'],stage_transit:['لە ڕێگایە','في الطريق','In transit'],
+      stage_hub:['ناوەندی گواستنەوە','مركز العبور','Transit hub'],stage_customs:['گومرگ','الجمارك','Customs'],
+      stage_arrived:['گەیشت','وصلت الشحنة','Arrived'],stage_erbil:['کۆگای هەولێر','مستودع أربيل','Erbil warehouse'],
+      stage_out:['بۆ گەیاندن','خرجت للتسليم','Out for delivery'],stage_delivered:['بار گەیەنرا','تم تسليم الشحنة','Shipment delivered'],
+      quiet:['سەرەتا و کۆتایی کاتی بێدەنگی دیاری بکە، یان هەردووکیان بەتاڵ بهێڵەوە. کاتەکان دەبێت جیاواز بن.',
+        'حدّد وقتين مختلفين لبداية الهدوء ونهايته أو اتركهما فارغين.','Choose different start and end times for quiet hours or leave both blank.'],
+    };
+    return Object.hasOwn(words,key)?ct(...words[key]):'—';
+  };
+  function drawWa(note='',preserve=false){
+    const root=waForm(),settings=waState?.settings,ready=waState?.ready===true;
+    const previous=preserve?root.querySelector('[name=digits]')?.value:'';
+    const checked=preserve&&root.querySelector('[name=agree]')?.checked;
+    const detailsOpen=root.querySelector('details')?.open;
+    const subscribed=!!settings?.consent;
+    const canStart=ready&&settings?.channel&&settings.eligible&&!subscribed;
+    const problem=!settings?'retry':!ready?'unavailable':!settings.channel?'first':!settings.eligible?'phone':'';
+    root.hidden=!state.data||state.accountBlocked;
+    root.lang=window.GCLocale?.lang||'ckb';
+    root.dir=root.lang==='en'?'ltr':'rtl';
+    const t=waLabel;
+    root.innerHTML=`<header class="card-head"><h3>${t('heading')}</h3>${settings?`<span class="pill ${subscribed&&!problem?'ok':'info'}">${t(subscribed?problem?'paused':'active':'off')}</span>`:''}</header>
+      <p class="fine">${t('intro')}</p>
+      ${problem?`<p class="fine" data-wa-reason>${t(problem)}</p>`:''}
+      ${settings?.tail?`<p>${t('tail')} · <bdi dir="ltr">•••• ${esc(settings.tail)}</bdi></p>`:''}
+      ${canStart?`<label class="field"><span>${t('digits')}</span>
+        <input name="digits" dir="ltr" type="text" autocomplete="off" inputmode="numeric" maxlength="4" minlength="4" required></label>
+        <label class="switch"><input type="checkbox" name="agree" required><span>${t('consent')}</span></label>`:''}
+      ${canStart||subscribed?`<button type="submit" class="btn ${subscribed?'danger-ghost':'primary'}">${t(subscribed?'stop':'start')}</button>`:''}
+      <p id="waMessage" role="status" class="form-msg">${note?t(note):''}</p>
+      ${settings?.history?.length?`<details ${detailsOpen?'open':''}><summary class="fin-link">${t('history')} (${settings.history.length})</summary>
+        <div class="stack">${settings.history.map(row=>`<div class="row-item"><div class="row">
+          <strong>${t('stage_'+row.stage)}</strong><span class="pill">${t(row.state)}</span></div>
+          <small>${esc(finDate(row.created_at))}</small></div>`).join('')}</div></details>`:''}
+      <button type="button" data-wa-refresh class="btn ghost">${t('reload')}</button>`;
+    if(previous&&root.elements.digits)root.elements.digits.value=previous;
+    if(checked&&root.elements.agree)root.elements.agree.checked=true;
+    root.querySelector('[data-wa-refresh]').onclick=()=>readWa(true);
+    for(const node of root.elements)node.disabled=waSaving;
+  }
+  async function readWa(force=false){
+    const workspace=state.workspace,root=waForm();
+    if(!state.data||state.accountBlocked){waState=null;root.hidden=true;root.replaceChildren();++waSequence;return;}
+    if(state.view!=='settings'||waSaving||!currentWorkspace(workspace))return;
+    if(!force&&root.elements.agree&&(root.elements.agree.checked||root.elements.digits.value))return;
+    const seq=++waSequence;
+    const current=()=>seq===waSequence&&currentWorkspace(workspace)&&!state.accountBlocked;
+    root.setAttribute('aria-busy','true');
+    try{
+      const out=await business('wa_status',{},workspace);
+      if(!current())return;
+      const keep=!!waState&&waState.settings?.tail===out.settings?.tail;
+      waState=out;
+      drawWa('',keep);
+    }catch{if(current()){waState=null;drawWa();}}
+    finally{if(current())root.removeAttribute('aria-busy');}
+  }
+  async function saveWa(event){
+    event.preventDefault();
+    const root=event.currentTarget,workspace=state.workspace,settings=waState?.settings;
+    if(waSaving||!currentWorkspace(workspace)||!settings||state.accountBlocked)return;
+    let values;
+    if(settings.consent)values={enable:false,prior:settings.consent};
+    else{
+      if(!waState.ready||!settings.eligible||!settings.channel||!root.elements.agree?.checked)return;
+      const digits=root.elements.digits.value.replace(/[٠-٩۰-۹]/g,s=>String(s.codePointAt(0)&15));
+      if(!/^[0-9]{4}$/.test(digits))return setMsg(byId('waMessage'),waLabel('check'),'error');
+      values={enable:true,consent:'stages-v1',digits,language:root.lang};
+    }
+    ++waSequence;waSaving=true;
+    root.setAttribute('aria-busy','true');
+    for(const node of root.elements)node.disabled=true;
+    try{
+      const out=await business('wa_consent',values,workspace);
+      if(!currentWorkspace(workspace)||state.accountBlocked)return;
+      if(!!out.settings?.consent!==values.enable)throw Error('status');
+      waState=out;
+      drawWa('saved');
+    }catch(error){
+      if(currentWorkspace(workspace)&&!state.accountBlocked){
+        if(error.status===409&&error.message==='invalid')drawWa('check');
+        else{waState=null;drawWa();}
+      }
+    }finally{
+      waSaving=false;
+      root.removeAttribute('aria-busy');
+      for(const node of root.elements)node.disabled=false;
+    }
+  }
   // Resolve arrival dates by the signed-in customer's records. All date math
   // uses Erbil calendar days. Unknown ETAs never become a fabricated deadline.
   let care,careLoading,arrivalVersion=0,arrivalTimer=0,plans=new Map();
@@ -2549,6 +2671,8 @@
     const button = form.querySelector('button[type="submit"]');
     busy(button, true);
     try {
+      const start=byId('prefQuietStart').value, end=byId('prefQuietEnd').value;
+      if((start||end)&&(!start||!end||start===end))return setMsg(byId('prefsMsg'),waLabel('quiet'),'error');
       await customerApi('update_notification_preferences', {
         in_app_enabled: byId('prefInApp').checked,
         whatsapp_enabled: byId('prefWhatsapp').checked,
@@ -2558,6 +2682,7 @@
         quiet_hours_end: byId('prefQuietEnd').value || null,
       });
       delete form.dataset.dirty;
+      if(!byId('prefWhatsapp').checked){waState=null;waForm().replaceChildren();}
       setMsg(byId('prefsMsg'), 'ڕێکخستنەکان پاشەکەوت کران.', 'success');
       await load();
     } catch (error) {
@@ -2759,6 +2884,7 @@
     byId('profileForm').addEventListener('submit', onProfile);
     byId('passwordForm').addEventListener('submit', onPassword);
     byId('prefsForm').addEventListener('submit', onPrefs);
+    waForm().addEventListener('submit',saveWa);
     byId('prealertForm').addEventListener('submit', onPrealertAdd);
     byId('preNums').addEventListener('input', countPrealertInput);
     byId('preOrigin').addEventListener('change', (e) => { e.currentTarget.dataset.dirty = '1'; });
@@ -2911,6 +3037,7 @@
     drawArrivals();
     byId('refreshRates').textContent=ct('نوێکردنەوەی نرخ','تحديث الأسعار','Refresh prices');
     if (state.view==='requests' && !byId('refreshRates').disabled) drawRateRoutes();
+    if(!waForm().hidden)drawWa('',true);
   };
   window.addEventListener('gc:languagechange', refreshSiteLanguage);
   window.addEventListener('gc:localerestored', () => {

@@ -18,7 +18,7 @@ const timingSafeEqual = (left: string, right: string) => {
   return result === 0
 }
 const hmac = async (hash: Hash, secret: Uint8Array, value: string) => {
-  const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash }, false, ['sign'])
+  const key = await crypto.subtle.importKey('raw', new Uint8Array(secret), { name: 'HMAC', hash }, false, ['sign'])
   return crypto.subtle.sign('HMAC', key, encoder.encode(value))
 }
 const serviceClient = () => {
@@ -113,7 +113,10 @@ const handleWhatsApp = async (request: Request, raw: string, service: ReturnType
         const providerStatus = normalizeStatus(status.status)
         const eventId = `${messageId}:${String(status.status || '')}:${String(status.timestamp || '')}`
         const occurredAt = typeof status.timestamp === 'string' ? new Date(Number(status.timestamp) * 1000).toISOString() : new Date().toISOString()
-        await recordEvent(service, 'whatsapp', eventId, messageId, providerStatus, typeof status.recipient_id === 'string' ? status.recipient_id : null, occurredAt, status)
+        // Match the signed provider message id only. A phone fallback can
+        // attach a delayed callback to a different parcel for the same user.
+        if (!['sent','delivered','read','failed','rejected','accepted'].includes(String(status.status))) continue
+        await recordEvent(service, 'whatsapp', eventId, messageId, providerStatus, null, occurredAt, {status: providerStatus})
         count += 1
       }
     }

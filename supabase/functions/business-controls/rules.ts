@@ -1,7 +1,7 @@
 // The browser supplies a business action, never a table, an actor or a role.
 type Row = Record<string, any>
 type Db = any
-type User = { id: string; role: string; branch: string; directory?: string }
+type User = { id: string; role: string; branch: string; directory?: string; confirmedPhone?: string }
 const origins = ['https://globallcloud.com','https://globall-cloud.pages.dev']
 const money = new Set(['super_admin','admin','finance','accountant'])
 const managers = new Set(['super_admin','admin'])
@@ -10,7 +10,7 @@ const warehouses = new Set([...managers,'operations','warehouse','warehouse_uae'
 const locations = ['dubai','china','usa']
 const catalogColumns = 'id,origin_key,destination_key,transport_mode,product_type,unit,amount,currency,transit_min_days,transit_max_days,effective_from,effective_to,is_active,updated_at'
 const transitColumns = 'kind,id,code,origin,mode,status,eta_day,reason,estimated,days_left'
-const customerActions = new Set(['catalog','quote','financial_document','arrivals','cases','case_count','case_thread','new_case','case_reply'])
+const customerActions = new Set(['catalog','quote','wa_status','wa_consent','financial_document','arrivals','cases','case_count','case_thread','new_case','case_reply'])
 class Fault extends Error { constructor(public status:number, message:string) { super(message) } }
 function guard(allowed:unknown) { if (!allowed) throw new Fault(403,'forbidden') }
 function reject():never { throw new Fault(400,'invalid') }
@@ -67,7 +67,8 @@ async function verify(db:Db,req:Request,action:string):Promise<User> {
   guard(customerActions.has(action))
   const customer=result(await db.from('customer_directory').select('id,is_active').eq('auth_user_id',u.id).maybeSingle())
   guard(customer?.is_active===true)
-  return {id:u.id,role:'customer',branch:'',directory:customer.id}
+  return {id:u.id,role:'customer',branch:'',directory:customer.id,
+    confirmedPhone:u.phone_confirmed_at&&u.phone?u.phone:undefined}
 }
 function scopedBranches(who: User) {
   if (managers.has(who.role) || who.role==='warehouse_erbil') return null
@@ -203,8 +204,39 @@ async function saveCase(db:Db,who:User,action:string,input:Row) {
   if (!record) throw new Fault(503,'unavailable')
   return {saved:key,id:record}
 }
+// A missing or stale worker heartbeat can never enable a new subscription.
+async function channelHealth(db:Db){
+  try{
+    const row=result(await db.from('gc_wa_health').select('checked_at,provider,template,webhook,enabled,healthy')
+      .eq('singleton',true).maybeSingle())
+    if(!row)return {ready:false}
+    const age=Date.now()-Date.parse(row.checked_at)
+    const fresh=age>=-30000 && age<600000
+    const flags={provider:row.provider===true,template:row.template===true,webhook:row.webhook===true,
+      enabled:row.enabled===true,healthy:row.healthy===true}
+    return {checked_at:row.checked_at,...flags,fresh,ready:fresh&&Object.values(flags).every(Boolean)}
+  }catch{return {ready:false}}
+}
 export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<Row> {
   switch (action) {
+    case 'wa_status':
+    case 'wa_consent': {
+      guard(customer(who))
+      const mode=action==='wa_status'?'get':input.enable===false?'disable':input.enable===true?'enable':''
+      if(!mode)reject()
+      const channel=await channelHealth(db)
+      if(mode==='enable'){
+        if(!channel.ready)throw new Fault(503,'unavailable')
+        if(input.consent!=='stages-v1'||!['ckb','ar','en'].includes(input.language)||
+           typeof input.digits!=='string'||!/^\d{4}$/.test(input.digits))reject()
+      }
+      const settings=result(await db.rpc('gc_wa_settings',{
+        p_actor:who.id,p_customer:who.directory,p_action:mode,p_prior:mode==='disable'?id(input.prior):null,
+        p_locale:mode==='enable'?input.language:null,p_digits:mode==='enable'?input.digits:null,p_verified:who.confirmedPhone||null,
+      }))
+      if(!settings||!Array.isArray(settings.history))throw new Fault(503,'unavailable')
+      return {ready:channel.ready,settings}
+    }
     case 'financial_document': {
       guard(customer(who))
       if (!['invoice','receipt','cargo_receipt','statement'].includes(input.kind)) reject()
@@ -251,7 +283,8 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
     case 'quote': return quote(db,input)
     case 'owner': {
       guard(who.role==='super_admin')
-      return result(await db.rpc('gc_owner_snapshot',{p_actor:who.id}))
+      const [snapshot,channel]=await Promise.all([db.rpc('gc_owner_snapshot',{p_actor:who.id}),channelHealth(db)])
+      return {...result(snapshot),whatsapp:channel}
     }
     case 'warehouse_count': {
       guard(warehouses.has(who.role))
