@@ -219,6 +219,18 @@ async function actionsMetadata(path: string, signal: AbortSignal): Promise<Row> 
   return await r.json()
 }
 
+// Map only known workflow steps. Never expose arbitrary job text or diagnostics.
+const backupSteps = new Map([
+  ['Dump the database','dump'], ['Encrypt and upload the database backup','encrypt'],
+  ['Back up every Storage file','copyFiles'], ['Read the backup back and check it','verify'],
+  ['Start a throwaway Supabase on this runner','prepare'],
+  ['Download and decrypt the new backup','decrypt'],
+  ['Restore the database into the throwaway copy','restoreDb'],
+  ['Compare the restored copy with the backup','compare'],
+  ['Restore every file into the throwaway copy','restoreFiles'],
+  ['Add this run to the backup history in R2','history'],
+])
+
 let recentStatus: { expires: number; data: Row } | undefined
 export async function backupStatus() {
   // Only a super admin can request this. Cache only the reduced public result.
@@ -250,22 +262,45 @@ export async function backupStatus() {
     data.started_at = new Date(latest.created_at).toISOString()
     data.run_id = latest.id
     data.state = latest.status !== 'completed' ? 'running' : latest.conclusion === 'success' ? 'unverified' : 'failed'
-    if (latest.status === 'completed') {
-      const {jobs} = await actionsMetadata(`runs/${latest.id}/jobs`,signal)
-      if (!Array.isArray(jobs)) throw Error('Backup status unavailable')
-      const backup = jobs.find((job: Row) => job?.name === 'Back up the database and every file')
-      const restore = jobs.find((job: Row) => job?.name === 'Restore drill on a throwaway database')
-      const report = jobs.find((job: Row) => job?.name === 'Record the result and alert on failure')
-      const result = (job?: Row) => ['success','failure','skipped','cancelled'].includes(job?.conclusion) ? job?.conclusion : 'unknown'
-      data.backup = result(backup)
-      data.restore = result(restore)
-      data.report = result(report)
-      data.setup_failed = data.backup === 'failure' && Array.isArray(backup?.steps) &&
-        backup.steps.some((step: Row)=>step?.name === 'Check the backup settings' && step?.conclusion === 'failure')
-      if (latest.conclusion === 'success' && data.backup === 'success' &&
-          data.restore === 'success' && data.report === 'success') {
-        data.state = Date.now() - Date.parse(latest.created_at) > 36*3600000 ? 'stale' : 'verified'
+    const complete = latest.status === 'completed'
+    // A queued run can still have jobs from a prior attempt. Only request
+    // stages once work starts, and use the latest attempt returned by GitHub.
+    let jobs: Row[] = []
+    if (complete || latest.status === 'in_progress') {
+      try {
+        const details = await actionsMetadata(`runs/${latest.id}/jobs`,signal)
+        if (!Array.isArray(details.jobs)) throw Error('Backup status unavailable')
+        jobs = details.jobs
+      } catch (error) {
+        // A transient metadata error can never turn into a verified result.
+        // While running, the run itself is known, even if steps are pending.
+        if (complete) throw error
       }
+    }
+    const backup = jobs.find(job => job?.name === 'Back up the database and every file')
+    const restore = jobs.find(job => job?.name === 'Restore drill on a throwaway database')
+    const report = jobs.find(job => job?.name === 'Record the result and alert on failure')
+    const result = (job?: Row) => {
+      if (!job || (job.status && job.status !== 'completed')) {
+        if (complete) return 'unknown'
+        return job?.status === 'in_progress' ? 'running' : 'pending'
+      }
+      return ['success','failure','skipped','cancelled'].includes(job.conclusion) ? job.conclusion : 'unknown'
+    }
+    data.backup = result(backup)
+    data.restore = result(restore)
+    data.report = result(report)
+    data.setup_failed = data.backup === 'failure' && Array.isArray(backup?.steps) &&
+      backup.steps.some((step: Row)=>step?.name === 'Check the backup settings' && step?.conclusion === 'failure')
+    const selected = [backup,restore,report].find(job => result(job) === (complete ? 'failure' : 'running'))
+    if (Array.isArray(selected?.steps)) {
+      const step = selected.steps.find((row: Row) => complete ? row?.conclusion === 'failure' : row?.status === 'in_progress')
+      const name = backupSteps.get(step?.name)
+      if (name && (!complete || data.state === 'failed')) data.stage = name
+    }
+    if (complete && latest.conclusion === 'success' && data.backup === 'success' &&
+        data.restore === 'success' && data.report === 'success') {
+      data.state = Date.now() - Date.parse(latest.created_at) > 36*3600000 ? 'stale' : 'verified'
     }
   }
   recentStatus = {expires:Date.now()+60000,data}

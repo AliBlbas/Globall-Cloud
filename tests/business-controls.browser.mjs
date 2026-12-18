@@ -97,7 +97,16 @@ try{
    await fit(page,lang+width);
    await shot(page,'owner-'+lang+width);
  }
+ await close();
+ backupResult={...backupResult,state:'running',restore:'running',report:'pending',stage:'restoreFiles'};
+ await page.locator('[data-biz=owner]').click();
+ await dialog.locator('a[href*="/actions/runs/1234"]').waitFor();
  await page.setViewportSize({width:375,height:812});
+ for (const [lang,caption] of [['ckb','گەڕاندنەوە تاقی دەکرێتەوە'],['ar','جارٍ اختبار الاستعادة'],['en','Testing the restore']]){
+   await page.evaluate(l=>window.GCLocale.set(l),lang);
+   await dialog.getByText(caption,{exact:true}).waitFor();
+   await fit(page,'owner-active-'+lang);
+ }
  await next('cash');
  const cash=dialog.locator('form[data-count-cash="0"]');
  await cash.locator('input[name=counted]').fill('5250');

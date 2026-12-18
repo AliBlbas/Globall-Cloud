@@ -59,7 +59,16 @@ try {
     }
     assert.equal(await body.locator('input,textarea').count(),0);
     await fit(p);
-    await refresh({...good,state:'failed',restore:'failure'});
+    await refresh({...good,state:'running',restore:'running',report:'pending',stage:'restoreFiles'});
+    assert.deepEqual((await body.locator('dd').allInnerTexts()).slice(2),[
+      ['Succeeded','In progress','Awaiting result','File restore and verification'],
+      ['نجح','جارٍ التنفيذ','بانتظار النتيجة','استعادة الملفات وفحصها'],
+      ['سەرکەوتوو بوو','بەردەوامە','چاوەڕوانی ئەنجام','گەڕاندنەوە و پشکنینی فایلەکان']
+    ][i]);
+    assert.equal(await body.locator('[data-tone=wait]').count(),1);
+    await fit(p);
+    await refresh({...good,state:'failed',restore:'failure',stage:'restoreDb'});
+    assert.equal(await body.locator('dd').last().innerText(),['Database restore','استعادة قاعدة البيانات','گەڕاندنەوەی داتابەیس'][i]);
     assert.ok((await body.innerText()).includes(['Backup saved. Restore test failed.','نجح النسخ الاحتياطي وفشل اختبار الاستعادة.','پاشەکەوت سەرکەوتوو بوو. تاقیکردنەوەی گەڕاندنەوە شکستی هێنا.'][i]));
     assert.equal(await body.locator('[data-tone=good]').count(),0);
     await fit(p);
@@ -88,6 +97,12 @@ try {
   await fit(p);
   await refresh({...good,state:'running',backup:'unknown',restore:'unknown'});
   assert.match(await body.innerText(),/in progress/);
+  assert.doesNotMatch(await body.innerText(),/Unknown/);
+  for (const stage of ['__proto__','<img src=leak>','backupError','constructor']) {
+    await refresh({...good,state:'running',backup:'running',restore:'pending',report:'pending',stage});
+    assert.equal(await body.locator('dd').count(),5);
+    assert.equal(await body.locator('img').count(),0);
+  }
   await refresh({...good,state:'unverified',restore:'skipped'});
   assert.match(await body.innerText(),/unconfirmed/);
   await refresh({...failed,state:'never',started_at:null,run_id:null,setup_failed:false,backup:'unknown',restore:'unknown'});

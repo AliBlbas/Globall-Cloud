@@ -3096,6 +3096,20 @@
     backupFailure: ['سەرکەوتوو نەبوو', 'فشل', 'Failed'],
     backupSkip: ['جێبەجێ نەکرا', 'لم يُنفّذ', 'Skipped'],
     backupCancel: ['هەڵوەشایەوە', 'أُلغي', 'Cancelled'],
+    backupAwaiting: ['چاوەڕوانی ئەنجام', 'بانتظار النتيجة', 'Awaiting result'],
+    backupInProgress: ['بەردەوامە', 'جارٍ التنفيذ', 'In progress'],
+    backupCurrentStep: ['هەنگاوی ئێستا', 'الخطوة الحالية', 'Current step'],
+    backupFailedStep: ['هەنگاوی سەرنەکەوتوو', 'الخطوة التي فشلت', 'Failed step'],
+    backupDump: ['کۆپیکردنی داتابەیس', 'نسخ قاعدة البيانات', 'Database export'],
+    backupEncrypt: ['شفرەکردن و بارکردن', 'التشفير والرفع', 'Encryption and upload'],
+    backupCopyFiles: ['پاشەکەوتکردنی فایلەکان', 'نسخ الملفات', 'File backup'],
+    backupVerify: ['پشکنینی کۆپیی R2', 'التحقق من نسخة R2', 'R2 integrity check'],
+    backupPrepare: ['ئامادەکردنی کۆپیی تاقیکردنەوە', 'تجهيز نسخة الاختبار', 'Test environment setup'],
+    backupDecrypt: ['داگرتن و کردنەوەی شفرە', 'التنزيل وفك التشفير', 'Download and decryption'],
+    backupRestoreDb: ['گەڕاندنەوەی داتابەیس', 'استعادة قاعدة البيانات', 'Database restore'],
+    backupCompare: ['بەراوردی داتابەیس', 'مقارنة قاعدة البيانات', 'Database comparison'],
+    backupRestoreFiles: ['گەڕاندنەوە و پشکنینی فایلەکان', 'استعادة الملفات وفحصها', 'File restore and verification'],
+    backupRecordHistory: ['تۆمارکردنی ئەنجام لە R2', 'حفظ النتيجة في R2', 'Saving the result in R2'],
     backupUnknown: ['نادیارە', 'غير معروف', 'Unknown'],
     backupVerified: ['پاشەکەوت و گەڕاندنەوە سەرکەوتوو بوون', 'نجح النسخ واختبار الاستعادة', 'Backup and restore test passed'],
     backupRestoreFailed: ['پاشەکەوت سەرکەوتوو بوو. تاقیکردنەوەی گەڕاندنەوە شکستی هێنا.', 'نجح النسخ الاحتياطي وفشل اختبار الاستعادة.', 'Backup saved. Restore test failed.'],
@@ -3589,7 +3603,11 @@
     };
     const labels = {verified:'backupVerified',stale:'backupStale',failed:'backupFailed',unverified:'backupPartial',never:'backupNever',running:'backupRunning'};
     const jobs = {success:'backupSuccess',failure:'backupFailure',skipped:'backupSkip',cancelled:'backupCancel'};
-    const job = status => ft(Object.hasOwn(jobs,status) ? jobs[status] : 'backupUnknown');
+    const steps = {dump:'backupDump',encrypt:'backupEncrypt',copyFiles:'backupCopyFiles',verify:'backupVerify',
+      prepare:'backupPrepare',decrypt:'backupDecrypt',restoreDb:'backupRestoreDb',compare:'backupCompare',
+      restoreFiles:'backupRestoreFiles',history:'backupRecordHistory'};
+    const job = (status,active) => ft(Object.hasOwn(jobs,status) ? jobs[status] :
+      !active ? 'backupUnknown' : status === 'running' ? 'backupInProgress' : 'backupAwaiting');
     const item = (name,value) => `<div><dt>${ft(name)}</dt><dd>${value}</dd></div>`;
     async function check() {
       if (refresh.disabled || !current()) return;
@@ -3609,6 +3627,9 @@
               !Number.isFinite(Date.parse(data.started_at)))) ||
             (['verified','stale'].includes(data.state) && (data.setup_failed ||
               ![data.backup,data.restore,data.report].every(value => value === 'success')))) throw new Error('status');
+        const active = data.state === 'running';
+        const phase = (active || data.state === 'failed') && typeof data.stage === 'string' && Object.hasOwn(steps,data.stage)
+          ? item(active ? 'backupCurrentStep' : 'backupFailedStep',ft(steps[data.stage])) : '';
         const tone = data.state === 'verified' && data.enabled ? 'good' : data.state === 'running' ? 'wait' : 'warn';
         const headline = data.state === 'failed' && data.backup === 'success' && !data.setup_failed
           ? data.restore === 'failure' ? 'backupRestoreFailed'
@@ -3619,9 +3640,10 @@
           <dl>
             ${item('backupSchedule',data.enabled ? '<bdi dir="ltr">03:23</bdi>' : ft('backupOff'))}
             ${item('backupLatest',data.started_at ? `<bdi>${esc(finDate(data.started_at))}</bdi>` : '—')}
-            ${item('backupCopy',job(data.backup))}
-            ${item('backupRestore',job(data.restore))}
-            ${item('backupReport',job(data.report))}
+            ${item('backupCopy',job(data.backup,active))}
+            ${item('backupRestore',job(data.restore,active))}
+            ${item('backupReport',job(data.report,active))}
+            ${phase}
           </dl>
           ${links(data.run_id)}
           <small>${ft('backupCache')}</small>`;

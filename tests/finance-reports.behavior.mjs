@@ -121,7 +121,7 @@ const jobs = [
   {name:'Restore drill on a throwaway database',conclusion:'skipped'},
   {name:'Record the result and alert on failure',conclusion:'success'},
 ]
-let history = [run], unavailable = false
+let history = [run], unavailable = false, skipJobs = false
 const calls = []
 const base = 'https://api.github.com/repos/AliBlbas/Globall-Cloud/actions/'
 globalThis.fetch = async (url,options) => {
@@ -136,6 +136,7 @@ globalThis.fetch = async (url,options) => {
   if (path==='workflows/backup.yml') return Response.json(workflow)
   if (path==='workflows/backup.yml/runs?branch=Product&per_page=20') return Response.json({workflow_runs:history})
   assert.equal(path,'runs/951/jobs')
+  if (skipJobs) return new Response('DO_NOT_LEAK',{status:403})
   return Response.json({jobs})
 }
 async function status(code=200,advance=true) {
@@ -182,8 +183,49 @@ try {
   assert.equal((await status()).enabled,false)
   now += 36*3600000
   assert.equal((await status()).state,'stale')
+  // The daily workflow is only verified after the last step. Jobs that
+  // GitHub has not created yet should not be called skipped or failed.
+  run.status = 'queued'
+  const beforeQueue = calls.length
+  const queued = await status()
+  assert.deepEqual([queued.state,queued.backup,queued.restore,queued.report],['running','pending','pending','pending'])
+  assert.equal(calls.length-beforeQueue,2)
   run.status = 'in_progress'
-  assert.equal((await status()).state,'running')
+  const reportJob = jobs.pop()
+  jobs[1].status = 'in_progress'
+  jobs[1].steps = [{name:'Restore every file into the throwaway copy',status:'in_progress',private:'DO_NOT_LEAK'}]
+  const active = await status()
+  assert.deepEqual([active.state,active.backup,active.restore,active.report,active.stage],
+    ['running','success','running','pending','restoreFiles'])
+  // An earlier attempt can have a terminal conclusion while a rerun is active.
+  assert.equal((await status(200,false)).restore,'running')
+  jobs[1].steps[0].name = 'DO_NOT_LEAK'
+  assert.equal((await status()).stage,undefined)
+  skipJobs = true
+  const transient = await status()
+  assert.deepEqual([transient.state,transient.restore,transient.stage],['running','pending',undefined])
+  run.status = 'completed'
+  await status(503)
+  skipJobs = false
+  jobs.push(reportJob)
+  assert.equal((await status()).state,'unverified')
+  jobs[1].status = 'completed'
+  run.conclusion = jobs[1].conclusion = 'failure'
+  jobs[1].steps = [{name:'Restore the database into the throwaway copy',conclusion:'failure',status:'completed',details:'DO_NOT_LEAK'}]
+  const dbFailed = await status()
+  assert.deepEqual([dbFailed.state,dbFailed.backup,dbFailed.restore,dbFailed.report,dbFailed.stage],
+    ['failed','success','failure','success','restoreDb'])
+  jobs[1].steps[0].name = '__proto__'
+  assert.equal((await status()).stage,undefined)
+  run.status = 'in_progress'
+  reportJob.status = 'in_progress'
+  reportJob.steps = [{name:'Add this run to the backup history in R2',status:'in_progress'}]
+  const finishing = await status()
+  assert.deepEqual([finishing.state,finishing.restore,finishing.report,finishing.stage],['running','failure','running','history'])
+  run.status = 'completed'
+  run.conclusion = jobs[1].conclusion = 'success'
+  reportJob.status = 'completed'
+  assert.equal((await status()).stage,undefined)
   history = []
   assert.equal((await status()).state,'never')
   history = [{...run,id:'951/../../something'},run]

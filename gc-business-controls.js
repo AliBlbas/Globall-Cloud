@@ -43,6 +43,9 @@
     verified:['پشتڕاست کرایەوە','تم التحقق','Verified'],unverified:['پشتڕاست نەکراوەتەوە','غير مؤكد','Unverified'],
     failed:['سەرکەوتوو نەبوو','فشل','Failed'],running:['لە جێبەجێکردندایە','قيد التنفيذ','Running'],
     stale:['کۆنە','قديم','Out of date'],never:['هێشتا جێبەجێ نەکراوە','لم ينفذ بعد','No run yet'],
+    copyingBackup:['داتابەیس و فایلەکان پاشەکەوت دەکرێن','جارٍ نسخ قاعدة البيانات والملفات','Backing up database and files'],
+    testingRestore:['گەڕاندنەوە تاقی دەکرێتەوە','جارٍ اختبار الاستعادة','Testing the restore'],
+    savingResult:['ئەنجامەکە تۆمار دەکرێت','جارٍ تسجيل النتيجة','Recording the result'],
     restoreFailed:['پاشەکەوت کرا. گەڕاندنەوە شکستی هێنا.','نجح النسخ وفشل اختبار الاستعادة.','Backup saved. Restore test failed.'],
     reportFailed:['پاشەکەوت و گەڕاندنەوە سەرکەوتوو بوون. ڕاپۆرت شکستی هێنا.','نجح النسخ والاستعادة وفشل التقرير.','Backup and restore passed. Report failed.'],
     setup:['ڕێکخستن پێویستە','يتطلب الإعداد','Setup required'],
@@ -451,6 +454,8 @@
     const tone=status.state==='verified'?'gb-good':'gb-warn';
     const runPath=Number.isSafeInteger(status.run_id)&&status.run_id>0?'/actions/runs/'+status.run_id:'/actions/workflows/backup.yml';
     const backupLabel=status.setup_failed?'setup':
+      status.state==='running'?
+        status.backup==='running'?'copyingBackup':status.restore==='running'?'testingRestore':status.report==='running'?'savingResult':'running':
       status.state==='failed'&&status.backup==='success'?
         status.restore==='failure'?'restoreFailed':status.restore==='success'&&status.report==='failure'?'reportFailed':'unverified':
       status.state;
