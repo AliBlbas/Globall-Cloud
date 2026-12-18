@@ -481,6 +481,18 @@
     }catch{ for(const b of list) if(b.isConnected) b.textContent=t('warehouse')+' · —'; }
     if(person===actor() && list.some(b=>b.isConnected)){ clearTimeout(refreshTimer); refreshTimer=setTimeout(updateFlags,90000); }
   }
+  let support,supportUser;
+  function mountSupport(target){
+    if(!target || !manager() || !window.GCCare || target.querySelector('[data-open-care]'))return;
+    if(supportUser!==actor()){
+      support?.close();
+      const person=actor();
+      supportUser=person;
+      support=window.GCCare.init({staff:true,call,active:()=>person===actor()&&manager()&&!!document.getElementById('logoutBtn')});
+    }
+    target.insertAdjacentHTML('beforeend','<button class="btn" translate="no" type="button" data-open-care="list">'+window.GCCare.t('queue')+'</button>');
+    support.refresh();
+  }
   function mount(root,tab){
     if(!root || !actor()) return;
     if(tab==='overview'){
@@ -497,6 +509,7 @@
       const target=root.querySelector('#financeTop .actions');
       if(target && !target.querySelector('[data-biz]')) target.insertAdjacentHTML('beforeend',controls(['cash','aging','loads']));
     }
+    if(tab==='overview'||tab==='alerts')mountSupport(root.querySelector('[data-biz-tools],.gc-live-wh-hero-actions'));
     if(root.querySelector('[data-biz="warehouse"]')) updateFlags();
   }
   document.addEventListener('click',e=>{
@@ -516,6 +529,6 @@
       nav(section,filter,model && snapshots(content()));
     }
   });
-  window.addEventListener('gc:staff-verified',()=>{ if(panel?.open&&actor()!==owner)panel.close(); });
+  window.addEventListener('gc:staff-verified',()=>{ if(panel?.open&&actor()!==owner)panel.close();if(actor()!==supportUser)support?.close(); });
   window.gcBusiness=Object.freeze({button,controls,mount,updateFlags,t});
 })();

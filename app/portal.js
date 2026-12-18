@@ -179,15 +179,19 @@
   /* ------------------------------------------------------------------ */
   /* API                                                                 */
   /* ------------------------------------------------------------------ */
-  const accessToken = async () => (await sb.auth.getSession()).data.session?.access_token || null;
+  const accessToken = async expected => {
+    const session=(await sb.auth.getSession()).data.session;
+    if(expected && session?.user?.id!==expected) throw new Error('Account changed');
+    return session?.access_token || null;
+  };
 
-  const callFn = async (name, { method = 'GET', body, query, headers = {}, auth = true, signal } = {}) => {
+  const callFn = async (name, { method = 'GET', body, query, headers = {}, auth = true, signal, expectedUser } = {}) => {
     const url = new URL(fnUrl(name));
     Object.entries(query || {}).forEach(([key, value]) => url.searchParams.set(key, value));
     const finalHeaders = { apikey: SUPABASE_KEY, ...headers };
     if (body !== undefined) finalHeaders['Content-Type'] = 'application/json';
     if (auth) {
-      const token = await accessToken();
+      const token = await accessToken(expectedUser);
       if (token) finalHeaders.Authorization = `Bearer ${token}`;
       else if (auth === 'required') throw Object.assign(new Error('تکایە سەرەتا بچۆ ژوورەوە.'), { status: 401 });
     }
@@ -299,6 +303,7 @@
     if (focus) byId('main').focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
     if (view === 'messages') openThreadFromState();
+    if(['messages','notifications','shipments','cargo'].includes(view) && state.data)mountCare();
     if (view === 'requests' && state.workspace) loadRates();
   };
 
@@ -545,6 +550,8 @@
   const resetSessionDocument = (signedOut) => {
     if (state.resetting) return;
     state.resetting = true;
+    care?.close();
+    clearTimeout(arrivalTimer);
     state.workspace?.controller.abort();
     state.workspace = null;
     state.loading = null;
@@ -757,11 +764,12 @@
         <span class="ship-top"><span class="ship-id">${esc(tracking)}</span>${pill(shipment.status)}${shipment.is_consolidated ? '<span class="pill info">کۆکراوە</span>' : ''}</span>
         <span class="ship-route"><span>${esc(place(shipment.origin_key || shipment.origin))}</span>${icon('arrow')}<span>${esc(place(shipment.dest_key || shipment.destination))}</span></span>
         <span class="progress" aria-label="قۆناغی ${index + 1} لە ${STEPS.length}">${STEPS.map((_, i) => `<i class="${i < index || index >= 5 ? 'done' : i === index ? 'now' : ''}"></i>`).join('')}</span>
+        ${arrivalSlot('shipment',shipment)}
         ${cargoText ? `<span class="ship-cargo">${esc(cargoText)}</span>` : ''}
       </span>
       <span class="ship-side">
         <span>${icon('pin')} ${esc(shipment.current_location_label || '—')}</span>
-        <span>کاتی گەیشتن: ${esc(fmtDate(shipment.eta, false))}</span>
+
       </span>
     </button>`;
   };
@@ -772,6 +780,7 @@
       <span class="row"><strong class="ltr">${esc(shipment.tracking_id || shipment.id)}</strong>${pill(shipment.status)}</span>
       <span class="ship-route">${icon(modeIcon(shipment.transport_mode))}<span>${esc(place(shipment.origin_key))}</span>${icon('arrow')}<span>${esc(place(shipment.dest_key))}</span></span>
       <span class="progress">${STEPS.map((_, i) => `<i class="${i < index ? 'done' : i === index ? 'now' : ''}"></i>`).join('')}</span>
+      ${arrivalSlot('shipment',shipment)}
       ${cargo.length ? `<small class="muted">${esc(cargo.slice(0, 2).map(cargoLine).join(' · '))}</small>` : ''}
     </button>`;
   };
@@ -947,10 +956,12 @@
         ${pill(line.payment_status || 'unpaid')}
       </div>` : `<p class="fine">${byCbm ? 'نرخ دوای پێوانی قەبارەی کاڵاکان (CBM) دیاری دەکرێت.' : 'نرخ دوای کێشانی کاڵاکان لە هەولێر دیاری دەکرێت.'}</p>`}
       ${cartonHtml}
+      ${arrivalSlot('cargo',line)}
       <p class="fine">${dates.length ? `وەرگرتن لە ${esc(place)}: ${dates.slice(0, 6).map((day) => esc(fmtDate(day, false))).join('، ')}` : ''}${line.erbil_arrived_at ? `${dates.length ? ' · ' : ''}گەیشتنە هەولێر: ${esc(fmtDate(line.erbil_arrived_at))}` : ''}${line.delivered_at ? ` · گەیەنرا: ${esc(fmtDate(line.delivered_at))}` : ''}${line.delivered_at && line.delivery_receiver ? ` · وەرگر: ${esc(line.delivery_receiver)}` : ''}</p>
       ${cargoPhotos(line.dubai_photos, line.dubai_photo_count, `وێنەکانی ${place}`)}
       ${cargoPhotos(line.erbil_photos, line.erbil_photo_count, 'وێنەکانی هەولێر')}
       ${cargoPhotos(line.delivery_photos, line.delivery_photo_count, 'وێنەی گەیاندن')}
+      ${serviceActions('cargo',line.id)}
     </article>`;
   };
   // What the customer owes for cargo and the payments they made (cargo_account from customer-self).
@@ -1210,6 +1221,7 @@
         <span class="ship-top"><span class="ship-id">بار ${ltrText(line.load_code || '—')}</span><span class="pill ${stage.tone}">${esc(stageLabel(stage, line))}</span></span>
         <span class="ship-route"><span>${esc(cargoOrigin(line))}</span>${icon('arrow')}<span>هەولێر</span><small>${esc(modeName)}</small></span>
         ${cargoProgress(line)}
+        ${arrivalSlot('cargo',line)}
         <span class="ship-cargo">${cargoGoods(line)}</span>
         <span class="ship-where tone-${where.tone}">${icon(where.icon)}<span><strong>${esc(where.place)}</strong>${where.note ? `<small>${where.note}</small>` : ''}</span></span>
       </span>
@@ -1223,6 +1235,7 @@
       <span class="row"><strong>بار ${ltrText(line.load_code || '—')} · ${ltrText(line.item_type || '—')}</strong><span class="pill ${stage.tone}">${esc(stageLabel(stage, line))}</span></span>
       <span class="ship-route">${icon(modeIcon(line.mode || 'land'))}<span>${esc(cargoOrigin(line))}</span>${icon('arrow')}<span>هەولێر</span></span>
       ${cargoProgress(line)}
+      ${arrivalSlot('cargo',line)}
       <small class="ship-where tone-${where.tone}">${icon(where.icon)}<span><strong>${esc(where.place)}</strong>${where.note ? `<small>${where.note}</small>` : ''}</span></small>
     </button>`;
   };
@@ -1627,6 +1640,12 @@
     renderDocuments();
     renderSettings();
     renderThreads();
+    if(state.accountBlocked){
+      ++arrivalVersion;clearTimeout(arrivalTimer);plans.clear();drawArrivals();care?.close();
+      for(const row of $$('[data-care-actions]'))row.hidden=true;
+    }else{
+      mountCare();readArrivals();
+    }
   };
 
   const renderSkeletons = () => {
@@ -1767,13 +1786,12 @@
     byId('drawerTitle').dir = 'ltr';
     byId('drawerTitle').textContent = shipment.tracking_id || sid;
     byId('drawerBody').innerHTML = `
-      <section class="card">${stepsHtml(index)}</section>
+      <section class="card">${stepsHtml(index)}${arrivalSlot('shipment',shipment)}${serviceActions('shipment',sid)}</section>
       ${shipment.is_consolidated ? '<div class="banner">ئەمە بارێکی کۆکراوەیە؛ تەنها کاڵا و زانیاریی تایبەت بە هەژماری خۆت پیشان دەدرێت.</div>' : ''}
       <section class="card">
         <header class="card-head"><h3>پوختە</h3>${pill(shipment.status)}</header>
         <dl class="facts">
           <div><dt>شوێنی ئێستا</dt><dd>${esc(shipment.current_location_label || '—')}</dd></div>
-          <div><dt>کاتی گەیشتنی پێشبینیکراو</dt><dd>${esc(fmtDate(shipment.eta, false))}</dd></div>
           <div><dt>کێش</dt><dd dir="ltr">${shipment.weight_kg ? `${esc(num(shipment.weight_kg))} kg` : '—'}</dd></div>
           <div><dt>قەبارە</dt><dd dir="ltr">${shipment.volume_cbm ? `${esc(num(shipment.volume_cbm, 3))} CBM` : '—'}</dd></div>
           <div><dt>کارتۆن / پارچە</dt><dd>${esc(num(shipment.box_count || 0, 0))} / ${esc(num(shipment.items_count || 0, 0))}</dd></div>
@@ -1829,11 +1847,111 @@
   const ct = (ku,ar,en) => ({ar,en})[window.GCLocale?.lang] || ku;
   const business = async (action, values={}, workspace=state.workspace) => {
     if (!currentWorkspace(workspace)) throw new Error('workspace');
-    const response = await callFn('business-controls',{method:'POST',auth:'required',
-      body:{action,data:values},signal:workspace.controller.signal});
+    const count=action==='case_count';
+    const response = await callFn('business-controls',{method:count?'GET':'POST',auth:'required',
+      query:count?{case_count:1}:undefined,expectedUser:workspace.userId,
+      body:count?undefined:{action,data:values},signal:workspace.controller.signal});
     if (!currentWorkspace(workspace) || response?.ok !== true) throw new Error('unavailable');
     return response;
   };
+  // Resolve arrival dates by the signed-in customer's records. All date math
+  // uses Erbil calendar days. Unknown ETAs never become a fabricated deadline.
+  let care,careLoading,arrivalVersion=0,arrivalTimer=0,plans=new Map();
+  const careTargets=()=>[
+    ...(data().shipments||[]).filter(x=>!['cancelled','canceled','void'].includes(x.status))
+      .map(x=>({source:'shipment',id:x.id,text:x.tracking_id||x.tracking_number||x.id})),
+    ...cargoLines().map(x=>({source:'cargo',id:x.id,text:[x.load_code,x.item_type].filter(Boolean).join(' · ')})),
+    ...prealerts().filter(x=>['waiting','received'].includes(x.status)).map(x=>({source:'prealert',id:x.id,text:x.tracking_number})),
+  ].map(x=>({...x,key:x.source+'/'+x.id}));
+  const serviceActions = (source,id) => `<div class="care-actions" data-care-actions translate="no"${care?'':' hidden'}>
+    <button type="button" class="btn ghost" data-open-care="new" data-target="${esc(source+'/'+id)}">${window.GCCare?.t('report')||''}</button>
+    <button type="button" class="btn ghost" data-open-care="list">${window.GCCare?.t('reports')||''}</button></div>`;
+  const mountCare = async () => {
+    const workspace=state.workspace;
+    if(!currentWorkspace(workspace)||state.accountBlocked)return;
+    try{
+      if(!careLoading){
+        const style=document.createElement('link');
+        style.rel='stylesheet';style.href='/gc-care.css?v=20261218-care-1';
+        const styles=new Promise((resolve,reject)=>{
+          style.onload=resolve;
+          style.onerror=()=>{style.remove();reject(new Error('styles unavailable'));};
+        });
+        document.head.append(style);
+        careLoading=Promise.all([styles,import('/gc-case-ui.js?v=20261218-care-1')]);
+      }
+      await careLoading;
+      const active=()=>currentWorkspace(workspace) && !state.accountBlocked && !state.resetting;
+      if(!active())return;
+      if(!care)care=window.GCCare.init({call:(a,d)=>business(a,d,workspace),active,targets:careTargets});
+      for(const root of $$('[data-care-slot]')){
+        if(!root.children.length)root.innerHTML=serviceActions('','');
+      }
+      for(const row of $$('[data-care-actions]'))row.hidden=false;
+      care.refresh();
+    }catch{careLoading=null;}
+  };
+  const delayReason = key => ({
+    customs:ct('گومرگ','الجمارك','Customs'),
+    weather:ct('کەشوهەوا','الطقس','Weather'),
+    carrier:ct('کۆمپانیای گواستنەوە','شركة النقل','Carrier delay'),
+    documents:ct('بەڵگەنامەکان','المستندات','Documentation'),
+    route:ct('گۆڕینی ڕێگا','تغيير المسار','Route change'),
+    inspection:ct('پشکنین','التفتيش','Inspection'),
+    other:ct('هۆکاری تر','سبب آخر','Other delay'),
+  })[key]||'';
+  const arrivalText=(p)=>{
+    const label=ct('گەیشتنی پێشبینیکراو','الوصول المتوقع','Expected arrival');
+    const days=p?.days_left;
+    const when=days===0?ct('ئەمڕۆ','اليوم','Today'):days===1?ct('سبەی','غداً','Tomorrow'):
+      days===-1?ct('١ ڕۆژ دواکەوتووە','تأخر يوماً واحداً','1 day late'):
+      days>1?ct(days+' ڕۆژ ماوە',days===2?'متبقي يومان':'متبقي '+days+(days<=10?' أيام':' يوماً'),days+' days left'):
+      days<0?ct(-days+' ڕۆژ دواکەوتووە',days===-2?'تأخر يومين':'تأخر '+(-days)+(days>=-10?' أيام':' يوماً'),-days+' days late'):'';
+    const reason=p?.reason?ct('هۆکار','السبب','Reason')+' · '+delayReason(p.reason):'';
+    return [p?.eta_day?label+' '+p.eta_day:'',when,reason].filter(Boolean).join(' · ');
+  };
+  const arrivalSlot=(source,x)=>{
+    if (source==='cargo' ? ['delivered','erbil'].includes(x.stage)||['arrived','closed'].includes(x.load_status):
+      !isActive(x)||['arrived','out_for_delivery'].includes(x.status))return '';
+    const key=source+'/'+x.id, p=plans.get(key), note=arrivalText(p);
+    return `<span translate="no" class="gc-arrival${p?.days_left<0?' is-late':''}" data-arrival="${esc(key)}"${note?'':' hidden'}>${esc(note)}</span>`;
+  };
+  const drawArrivals=()=>{
+    for(const el of $$('[data-arrival]')){
+      const row=plans.get(el.dataset.arrival),note=arrivalText(row);
+      el.textContent=note;
+      el.hidden=!note;
+      el.classList.toggle('is-late',row?.days_left<0);
+    }
+  };
+  async function readArrivals(){
+    const workspace=state.workspace,seq=++arrivalVersion;
+    clearTimeout(arrivalTimer);
+    if(!currentWorkspace(workspace) || state.accountBlocked || !state.data || document.hidden)return;
+    const current=()=>seq===arrivalVersion && currentWorkspace(workspace) && !state.accountBlocked;
+    const next=new Map();
+    try{
+      if((data().shipments||[]).length || cargoLines().length)for(let page=0;page<8;page++){
+        const out=await business('arrivals',{page},workspace);
+        if(!current()||out.page!==page||!Array.isArray(out.rows))return;
+        for(const x of out.rows) {
+          if((/^\d{4}-\d{2}-\d{2}$/.test(x.eta_day) && Number.isInteger(x.days_left)) || x.reason)next.set(x.source+'/'+x.item_id,x);
+        }
+        if(!out.more)break;
+      }
+      plans=next;
+    }catch{
+      if(!current())return;
+      // Do not show stale days or a superseded ETA after an unsuccessful refresh.
+      plans.clear();
+    }
+    if(!current())return;
+    drawArrivals();
+    const untilTomorrow=86400000-(Date.now()+10800000)%86400000;
+    if((data().shipments||[]).length || cargoLines().length)
+      arrivalTimer=setTimeout(readArrivals,Math.min(untilTomorrow+2000,5*60000));
+  }
+
   const productName = name => ({
     __proto__:null,
     'Battery':ct('باتری','بطارية','Battery'),
@@ -2649,7 +2767,7 @@
     });
 
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
       if (!byId('drawer').hidden) closeDrawer();
       else if (byId('sidebar').classList.contains('is-open')) closeSidebar();
     });
@@ -2681,6 +2799,7 @@
     else renderFinance();
     if (state.view && VIEWS[state.view]) setFinHeading();
     renderCargoAccount();
+    drawArrivals();
     byId('refreshRates').textContent=ct('نوێکردنەوەی نرخ','تحديث الأسعار','Refresh prices');
     if (state.view==='requests' && !byId('refreshRates').disabled) drawRateRoutes();
   };

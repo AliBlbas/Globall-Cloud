@@ -10,7 +10,7 @@ const warehouses = new Set([...managers,'operations','warehouse','warehouse_uae'
 const locations = ['dubai','china','usa']
 const catalogColumns = 'id,origin_key,destination_key,transport_mode,product_type,unit,amount,currency,transit_min_days,transit_max_days,effective_from,effective_to,is_active,updated_at'
 const transitColumns = 'kind,id,code,origin,mode,status,eta_day,reason,estimated,days_left'
-const customerActions = new Set(['catalog','quote'])
+const customerActions = new Set(['catalog','quote','arrivals','cases','case_count','case_thread','new_case','case_reply'])
 class Fault extends Error { constructor(public status:number, message:string) { super(message) } }
 function guard(allowed:unknown) { if (!allowed) throw new Fault(403,'forbidden') }
 function reject():never { throw new Fault(400,'invalid') }
@@ -37,6 +37,7 @@ export function result(r:Row) {
   if (!r.error) return r.data
   const m=String(r.error.message||'')
   if (r.error.code==='23505' || m==='gc_conflict') throw new Fault(409,'conflict')
+  if (m==='gc_rate_limit') throw new Fault(429,'rate_limit')
   if (m==='gc_forbidden') throw new Fault(403,'forbidden')
   if (['gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid'].includes(m)) throw new Fault(409,m.slice(3))
   if (['23514','23503','22003','22P02'].includes(r.error.code)) reject()
@@ -152,8 +153,80 @@ async function scanHistory(db:Db,who:User,input:Row) {
   })
   return out
 }
+
+const caseStatus=['opened','reviewing','needs_info','resolved','closed']
+function customer(who:User) {
+  return who.role==='customer' && !!who.directory
+}
+function caseQuery(db:Db,who:User) {
+  const own=customer(who)
+  guard(own || managers.has(who.role))
+  const select='id,case_no,source,item_id,reference,kind,status,revision,created_at,updated_at'
+  const q=db.from('gc_cases').select(own?select:select+',customer:customer_directory(gc_code)')
+  return own?q.eq('customer_id',who.directory).eq('customer_user_id',who.id):q
+}
+async function lists(db:Db,who:User,input:Row) {
+  let q=caseQuery(db,who)
+  if (input.status) {
+    if (input.status==='active') q=q.in('status',['opened','reviewing','needs_info'])
+    else if (caseStatus.includes(input.status)) q=q.eq('status',input.status)
+    else reject()
+  }
+  if (input.search) {
+    const term=text(input.search,45).replace(/[^a-zA-Z0-9 -]/g,'').trim()
+    if (!term) reject()
+    q=q.or('case_no.ilike.*'+term+'*,reference.ilike.*'+term+'*')
+  }
+  return pageOf(q.order('updated_at',{ascending:false}).order('id'),input,25)
+}
+async function caseThread(db:Db,who:User,input:Row) {
+  const record=result(await caseQuery(db,who).eq('id',id(input.id)).maybeSingle())
+  if (!record) throw new Fault(404,'not_found')
+  const updates=await pageOf(db.from('gc_case_changes').select('sender,status,revision,message,created_at')
+    .eq('case_id',record.id).lte('revision',record.revision).order('revision',{ascending:false}),input,40)
+  return {record,...updates,rows:updates.rows.reverse()}
+}
+async function saveCase(db:Db,who:User,action:string,input:Row) {
+  const opening=action==='new_case',staff=action==='case_update'
+  guard(staff?managers.has(who.role):customer(who))
+  if (opening && (!['shipment','cargo','prealert','unlisted'].includes(input.source) || !['missing','damaged','short'].includes(input.kind))) reject()
+  if (!opening && !(staff?['reviewing','needs_info','resolved']:['reply','closed']).includes(input.status)) reject()
+  const key=id(input.key), message=text(input.message,1500)
+  const version=opening?0:number(input.revision)
+  if (message.length<(opening?5:1) || !Number.isSafeInteger(version) || version>2147483646 || (!opening && version<1)) reject()
+  const record=result(await db.rpc('gc_case_write',{
+    p_actor:who.id,p_customer:staff?null:who.directory,p_key:key,p_case:opening?null:id(input.id),
+    p_revision:version,p_source:opening?input.source:null,p_item:opening && input.source!=='unlisted'?id(input.item_id):null,
+    p_reference:opening && input.source==='unlisted'?text(input.reference,60):null,p_kind:opening?input.kind:null,
+    p_status:opening?'opened':input.status,p_message:message,
+  }))
+  if (!record) throw new Fault(503,'unavailable')
+  return {saved:key,id:record}
+}
 export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<Row> {
   switch (action) {
+    case 'arrivals': {
+      guard(customer(who))
+      const q=db.from('gc_customer_targets').select('source,item_id,eta_day,days_left,estimated,reason')
+        .eq('customer_id',who.directory).eq('customer_user_id',who.id).in('source',['shipment','cargo'])
+        .order('created_at',{ascending:false}).order('item_id').order('source')
+      return {...await pageOf(q,input,300),today:today()}
+    }
+    case 'case_count': {
+      const own=customer(who)
+      guard(own || managers.has(who.role))
+      const q=db.from('gc_cases').select('id',{count:'exact',head:true})
+      const summary=await (own?q.eq('customer_id',who.directory).eq('customer_user_id',who.id).in('status',['needs_info','resolved']):
+        q.in('status',['opened','reviewing']))
+      result(summary)
+      if (!Number.isSafeInteger(summary.count)) throw new Fault(503,'unavailable')
+      return {count:summary.count}
+    }
+    case 'cases':return lists(db,who,input)
+    case 'case_thread':return caseThread(db,who,input)
+    case 'new_case':
+    case 'case_reply':
+    case 'case_update':return saveCase(db,who,action,input)
     case 'catalog': {
       const d=today()
       const rows=result(await db.from('pricing_rates').select(catalogColumns).eq('is_active',true)
@@ -254,9 +327,12 @@ export async function handle(req:Request,createDb:()=>Db) {
   try {
     if (origin && !origins.includes(origin)) throw new Fault(403,'forbidden')
     if (req.method==='OPTIONS') return new Response(null,{status:204,headers})
-    if (req.method==='GET' && new URL(req.url).search==='?warehouse_count=1') {
-      const db=createDb(),who=await verify(db,req,'warehouse_count')
-      return response({ok:true,...await dispatch(db,who,'warehouse_count',{})})
+    if (req.method==='GET') {
+      const search=new URL(req.url).search
+      const action=search==='?warehouse_count=1'?'warehouse_count':search==='?case_count=1'?'case_count':''
+      if (!action) throw new Fault(405,'method')
+      const db=createDb(),who=await verify(db,req,action)
+      return response({ok:true,...await dispatch(db,who,action,{})})
     }
     if (req.method!=='POST') throw new Fault(405,'method')
     if (!/^application\/json\b/i.test(req.headers.get('content-type')||'') || Number(req.headers.get('content-length'))>12000) reject()

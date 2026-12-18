@@ -89,3 +89,42 @@ Deno.test('Warehouse badge requests send a branch-filtered count only',async()=>
   check((await get('finance')).status===403)
   check((await get('warehouse_uae','?owner=1')).status===405)
 })
+Deno.test('Customers can only read and file their own reports and cannot send staff status changes',async()=>{
+  const tracks=['arrivals','cases','case_thread','new_case','case_reply']
+  const valid={key:rate,kind:'short',source:'shipment',item_id:rate,message:'Missing one box',customer_id:rate}
+  for (const action of [...tracks,'case_update']) check((await call(action,'warehouse_china',valid)).status===403)
+  for (const action of ['new_case','case_reply']) check((await call(action,'admin',valid)).status===403)
+  check((await call('case_update','customer',{...valid,id:rate,revision:2,status:'resolved'})).status===403)
+  check((await call('case_reply','customer',{...valid,id:rate,revision:2,status:'resolved'})).status===400)
+  for (const bad of [{source:'other'},{item_id:null},{message:' '},{kind:'credit'},{message:'x'.repeat(1501)}])
+    check((await call('new_case','customer',{...valid,...bad})).status===400)
+  const log:Row[]=[],calls:Row[]=[]
+  const who={id:user,directory:rate,role:'customer',branch:''}
+  const stub={
+    from:(name:string)=>{
+      const entry:Row={name,where:{}}
+      log.push(entry)
+      const builder:Row={
+        select:(cols:string)=>{entry.columns=cols;return builder},
+        eq:(k:string,v:unknown)=>{entry.where[k]=v;return builder},
+        order:()=>builder,in:()=>builder,lte:()=>builder,
+        range:()=>({data:[]}),maybeSingle:()=>({data:null}),
+      }
+      return builder
+    },
+    rpc:(name:string,args:Row)=>{calls.push({name,args});return {data:rate}},
+  }
+  for(const action of ['arrivals','cases','case_thread']){
+    try{await dispatch(stub,who,action,{id:rate,customer_id:user})}catch(e){check(action==='case_thread' && (e as Row).status===404)}
+    const logRow=log.at(-1)!
+    check(logRow.where.customer_id===rate && logRow.where.customer_user_id===user)
+    check(!/actor|phone|email|staff|gc_code/.test(logRow.columns))
+  }
+  check(!log.some(x=>x.name==='gc_case_changes'))
+  const done=await dispatch(stub,who,'new_case',{...valid,actor:rate,p_customer:user,reference:'forged',status:'closed',id:user})
+  const args=calls[0].args
+  check(done.saved===rate && args.p_actor===user && args.p_customer===rate && args.p_status==='opened' &&
+    args.p_reference===null && args.p_case===null && args.p_revision===0)
+  await dispatch(stub,{id:user,role:'admin',branch:'all'},'case_update',{...valid,id:rate,revision:5,status:'resolved'})
+  check(calls[1].args.p_customer===null && calls[1].args.p_actor===user && calls[1].args.p_revision===5)
+})

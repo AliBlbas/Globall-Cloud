@@ -30,7 +30,7 @@
   <script src="/app/messages-portal.js?v=20261218-locale-1" defer></script>
   <script src="/app/locale-recovery.js?v=20261218-locale-2" defer></script>
   <script src="/vendor/supabase-2.120.0.js" defer></script>
-  <script src="/app/portal.js?v=20261218-ops-2" defer></script>
+  <script src="/app/portal.js?v=20261218-care-1" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -284,6 +284,7 @@
 
         <!-- Shipments -->
         <section class="view" data-view="shipments" hidden>
+          <div data-care-slot translate="no"></div>
           <div class="kpis where-strip" id="whereStrip" role="group" aria-label="بار و کاڵاکانت ئێستا لە کوێن" hidden></div>
           <a class="info-strip prealert-strip" id="prealertStrip" href="#cargo" hidden></a>
           <div class="toolbar">
@@ -300,6 +301,7 @@
 
         <!-- Goods in the Dubai → Erbil loads -->
         <section class="view" data-view="cargo" hidden>
+          <div data-care-slot translate="no"></div>
           <div class="info-strip"><svg><use href="#i-camera"/></svg><p>هەر کاڵایەکت کە لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت و دەگاتە هەولێر وێنەی دەگیرێت و لێرە دەبینرێت. نرخ دوای کێشان (یان پێوانی CBM بۆ باری دەریایی) لە هەولێر دیاری دەکرێت.</p></div>
           <article class="card prealert-card" id="prealertCard" hidden>
             <header class="card-head">
@@ -462,6 +464,7 @@
 
         <!-- Messages -->
         <section class="view" data-view="messages" hidden>
+          <div data-care-slot translate="no"></div>
           <div class="chat">
             <aside class="chat-threads">
               <button type="button" class="btn primary block" data-new-thread><svg><use href="#i-plus"/></svg>گفتوگۆی نوێ</button>
@@ -484,6 +487,7 @@
 
         <!-- Notifications -->
         <section class="view" data-view="notifications" hidden>
+          <div data-care-slot translate="no"></div>
           <div class="toolbar end"><button type="button" class="btn ghost" data-read-all>هەمووی وەک خوێندراو نیشان بدە</button></div>
           <div id="notificationList" class="stack"></div>
         </section>

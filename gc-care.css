@@ -1,0 +1,56 @@
+/* Authenticated support panels only. */
+.care-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block:10px 14px}
+.care-actions[hidden],dialog.gc-care [hidden],.gc-arrival[hidden]{display:none!important}
+.care-actions button,[data-open-care]{min-height:44px;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+body [data-open-care].cr-attention{box-shadow:inset 0 0 0 2px #d08617!important}
+body:has(dialog.gc-care[open]){overflow:hidden}
+dialog.gc-care{
+  --c-bg:#f5f8fc;--c-surface:#fff;--c-line:#cad9e6;--c-fg:#0e2946;--c-sub:#415773;
+  --c-action:#045f84;--c-tint:#dcf4fa;--c-warn:#7a3b00;--c-paper:#fff0cf;--c-success:#135445;--c-ok:#d7f4ed;
+  color-scheme:light;background:var(--c-bg);color:var(--c-fg);border:1px solid var(--c-line);border-radius:18px;
+  max-width:none;width:min(630px,calc(100vw - 22px));max-height:92vh;max-height:92dvh;padding:0;position:fixed;inset:0;
+  margin:auto;overflow:hidden;box-shadow:0 18px 80px #00152548;font:500 15px/1.65 var(--font,system-ui,sans-serif)}
+html:is([data-theme=dark],[data-gc-theme=dark]) dialog.gc-care{
+  --c-bg:#071522;--c-surface:#102539;--c-line:#385975;--c-fg:#f2faff;--c-sub:#b7d0e9;
+  --c-action:#8ee7ff;--c-tint:#163c52;--c-warn:#ffdc94;--c-paper:#392b22;--c-success:#8dedde;--c-ok:#0b3933;color-scheme:dark}
+dialog.gc-care[open]{display:flex;flex-direction:column}
+dialog.gc-care:not([open]){display:none}
+dialog.gc-care::backdrop{background:#031423ab;backdrop-filter:blur(3px)}
+dialog.gc-care *{box-sizing:border-box;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:start;color:inherit}
+dialog.gc-care :is(h2,h3,p,ol,form){margin:0}
+dialog.gc-care h2{font:800 20px/1.5 var(--font,system-ui)}
+dialog.gc-care h3{font:750 17px/1.5 var(--font,system-ui)}
+dialog.gc-care>header,dialog.gc-care .cr-row{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+dialog.gc-care>header{flex:none;flex-wrap:nowrap;padding:12px 18px;background:var(--c-surface);border-bottom:1px solid var(--c-line)}
+dialog.gc-care .cr-content{padding:16px 18px max(env(safe-area-inset-bottom),22px);overflow:auto;overscroll-behavior:contain}
+dialog.gc-care .cr-content>*+*{margin-top:14px}
+dialog.gc-care .cr-btn,dialog.gc-care .cr-item{display:inline-flex;align-items:center;justify-content:center;font:700 15px/1.5 var(--font,system-ui);background:var(--c-surface);color:var(--c-action);cursor:pointer;min-height:44px;border:1px solid var(--c-line);border-radius:12px;padding:9px 14px;text-align:center;max-width:100%}
+dialog.gc-care .cr-main{background:#065e89;border-color:#065e89;color:white}
+dialog.gc-care [data-close-care]{width:44px;flex:none;font-size:23px;line-height:1}
+dialog.gc-care :focus-visible{outline:3px solid #369bd8;outline-offset:2px}
+dialog.gc-care .cr-list,dialog.gc-care form,dialog.gc-care ol{display:grid;gap:12px;list-style:none;padding:0}
+dialog.gc-care label{display:grid;gap:5px;font-weight:650}
+dialog.gc-care :is(input,select,textarea){appearance:auto!important;box-shadow:none;border:1px solid var(--c-line);border-radius:10px;padding:10px 11px;display:block;background:var(--c-surface);color:var(--c-fg);font:inherit;font-weight:500;font-size:16px;min-height:46px;width:100%;max-width:100%}
+dialog.gc-care select{white-space:nowrap;padding-inline-end:25px;text-overflow:ellipsis}
+dialog.gc-care textarea{resize:vertical;min-height:88px;white-space:pre-wrap}
+dialog.gc-care :disabled{opacity:.65;cursor:progress}
+dialog.gc-care .cr-item,dialog.gc-care .cr-card{display:grid;gap:6px;border:1px solid var(--c-line);border-radius:14px;color:var(--c-fg);background:var(--c-surface);justify-content:stretch;padding:13px;text-align:start;width:100%}
+dialog.gc-care .cr-item:hover,dialog.gc-care .cr-btn:hover{border-color:var(--c-action)}
+dialog.gc-care .cr-state,dialog.gc-care .cr-ok{font-size:14px;padding:4px 10px;border-radius:9px;font-weight:700;color:var(--c-action);background:var(--c-tint)}
+dialog.gc-care :is(.cr-ok,.cr-resolved,.cr-closed){background:var(--c-ok);color:var(--c-success)}
+dialog.gc-care .cr-needs_info,dialog.gc-care :is([role=alert],span[role=status]:not(:empty)){background:var(--c-paper);color:var(--c-warn);padding:6px 10px;border-radius:8px}
+dialog.gc-care .cr-card p{white-space:pre-wrap;unicode-bidi:plaintext}
+dialog.gc-care .cr-staff{border-inline-start:4px solid var(--c-action)}
+dialog.gc-care small{font-size:14px;color:var(--c-sub)}
+dialog.gc-care .cr-search{grid-template-columns:1fr minmax(125px,.62fr) auto;align-items:end}
+.gc-arrival{display:block;line-height:1.6;font-size:14px;overflow-wrap:anywhere;white-space:normal;color:var(--text-2);font-weight:650;margin-top:6px}
+.gc-arrival.is-late{border-inline-start:3px solid #cf810d;padding-inline-start:9px}
+.gc-arrival strong{color:var(--text)}
+@media(max-width:610px){
+  dialog.gc-care .cr-search{grid-template-columns:1fr}
+  dialog.gc-care>header{padding:9px 12px}
+  dialog.gc-care .cr-content{padding:12px 12px max(env(safe-area-inset-bottom),22px)}
+  dialog.gc-care h2{font-size:18px}
+  dialog.gc-care .cr-card,dialog.gc-care .cr-item{padding:10px}
+  .care-actions button{flex:1 1 128px}
+}

@@ -18,10 +18,12 @@ const result={id:code,load_code:'DOUBLE-WIDE-TEST',origin:'china',mode:'sea',bil
 const written=[];
 let emptyCatalog=false;
 const service=(url,req)=>{
+  if(req.method()==='GET' && url.search==='?case_count=1')return {ok:true,count:0};
   if(req.method()==='GET' && url.search==='?warehouse_count=1')return {ok:true,count:2};
   const {action,data}=req.postDataJSON();
   const ok=true;
   switch(action){
+    case 'arrivals':return {ok,rows:[],page:0,more:false};
     case 'owner':return {ok,day:book,month:book,cash:accounts,received:31,inbound:15,unassigned:6,debts:[{source:'cargo',currency:'IQD',total:100000,overdue:5000}],
       alerts:{missing:2,late_load:5},outbox:{pending:2,failed:1},staff:[{name:'<x> Example',actions:53,reviews:1,last_at:when}],checked_at:when};
     case 'cash':return {ok,day:'2026-12-17',rows:accounts,unassigned:6,history:[]};
