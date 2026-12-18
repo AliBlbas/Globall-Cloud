@@ -665,7 +665,7 @@
       if (count > 37) edge = x;
     }
     if (edge >= 0) ctx.fillRect(0, 0, edge + 5, line.height);
-    return line;
+    return { image: line, tilt: Math.atan(slope), strong: best >= (w / stride - 1) * 53 };
   }
 
   function hasRecipientRow(symbol) {
@@ -680,19 +680,24 @@
     const cx = corners.reduce((s, p) => s + p[0], 0) / 4;
     const cy = corners.reduce((s, p) => s + p[1], 0) / 4;
     const guide = cy - 0.667 * span;
-    if (span < 140 || guide < -0.13 * span) return [];
+    if (span < 140 || guide < -0.13 * span) return { rows: [], tilt };
     const line = recipientLine(view, cx, guide, span);
-    const passes = line ? [{ image: line, psm: '7' }, { image: line, psm: '7', enlarge: 1.35 }] : [];
-    // A faint or creased rule may be invisible. Also try a wider band in
-    // the levelled view, leaving the general label passes as a fallback.
+    const passes = line ? [{ image: line.image, psm: '7' }, { image: line.image, psm: '7', enlarge: 1.35 }] : [];
+    // A narrow strip decoded across a slanted barcode may have two
+    // horizontal edges. In that case the long rule above the recipient
+    // gives a better angle for the rest of the OCR copy of this frame.
+    const stripHeight = Math.abs(corners[2][1] + corners[3][1] - corners[0][1] - corners[1][1]) / 2;
+    if (line?.strong && stripHeight < span * 0.1 && Math.abs(line.tilt - tilt) > 0.024) tilt = line.tilt;
+    // The first row can just be a RECIPIENT heading. Include the next
+    // line of print in this pass, with room for the full customer number.
     const { width: w, height: h } = view;
     const x = w / 2 + (cx - w / 2) * Math.cos(tilt) + (cy - h / 2) * Math.sin(tilt);
     const y = h / 2 + (cy - h / 2) * Math.cos(tilt) - (cx - w / 2) * Math.sin(tilt);
     if (y > span * 0.618) {
-      const crop = [(x - span * 0.61) / w, (y - span * 0.714) / h, span * 0.68 / w, span * 0.192 / h];
+      const crop = [(x - span * 0.61) / w, (y - span * 0.714) / h, span * 0.70 / w, span * 0.31 / h];
       passes.push({ image: view, crop, psm: '11', maxSide: 675, enlarge: 3 });
     }
-    return passes;
+    return { rows: passes, tilt };
   }
 
   // Use the two ends of the bars to level the print. The recipient usually
@@ -723,7 +728,8 @@
       ctx.fill();
     }
     if (Math.abs(tilt) < 0.024) tilt = 0;
-    const rows = longLabel ? recipientPasses(view, corners, tilt) : [];
+    let rows = [];
+    if (longLabel) ({ rows, tilt } = recipientPasses(view, corners, tilt));
     if (tilt) {
       const copy = canvasOf(view);
       ctx.fillRect(0, 0, view.width, view.height);

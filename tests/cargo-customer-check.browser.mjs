@@ -35,7 +35,7 @@ const dialog = page.locator('.gc-lr-review[open]');
 const button = decision => dialog.locator('[data-decision="' + decision + '"]');
 const received = n => page.waitForFunction(count => Number(document.querySelector('#glModal [data-count]')?.textContent) === count, n, { timeout: 12000 });
 const label = (no, gc, opts = {}) => page.evaluate(args => window.paintLabel(...args), [no, gc, opts]);
-const longLabel = (no, gc, angle) => page.evaluate(args => window.paintLongLabel(...args), [no, gc, angle]);
+const longLabel = (no, gc, angle, caption = false) => page.evaluate(args => window.paintLongLabel(...args), [no, gc, angle, caption]);
 const waitWarning = async (reason, code) => {
   await dialog.waitFor({ timeout: 15000 });
   assert.equal(await dialog.getAttribute('data-reason'), reason, await dialog.innerText());
@@ -77,7 +77,7 @@ try {
     };
     // A long waybill with lowercase print next to a table border, a full
     // sender block between recipient and barcode, and a smaller shop order.
-    window.paintLongLabel = (tracking, customer, angle) => {
+    window.paintLongLabel = (tracking, customer, angle, caption) => {
       const label = document.createElement('canvas'), bar = document.createElement('canvas');
       label.width = 1368; label.height = 1824;
       const g = label.getContext('2d');
@@ -87,7 +87,8 @@ try {
       g.fillRect(165, 502, 4, 508); g.fillRect(1191, 208, 3, 1546);
       g.font = 'bold 60px Arial'; g.fillText('J&T EXPRESS', 130, 330);
       g.font = 'bold 88px Arial'; g.fillText('DX01-XX000-000', 220, 465);
-      g.font = 'bold 40px Arial'; g.fillText(customer + ' SAMPLE-712', 176, 562);
+      if (caption) { g.font = 'bold 27px Arial'; g.fillText('RECIPIENT', 186, 546); }
+      g.font = 'bold 40px Arial'; g.fillText(customer + ' SAMPLE-712', 176, caption ? 610 : 562);
       g.fillText('+000-000000000', 780, 560);
       g.font = '28px Arial'; g.fillText('TEST WAREHOUSE / SHIPPING', 181, 646);
       g.fillText('Parcel sorting centre - SAMPLE AREA', 181, 689);
@@ -315,6 +316,16 @@ try {
   await button('skip').click();
   console.log('✓ Lowercase print above a sender block matches exactly, never a longer GC or the shop barcode');
 
+  // With a tilted label the decoder may return a thin horizontal slice
+  // of bars. The number sits on a second line, below the recipient heading.
+  for (const [number, tilt] of [['JTE900000000703', -8], ['JTE900000000704', 8]]) {
+    await longLabel(number, 'gc-3401', tilt, true);
+    await waitWarning('other', number);
+    assert.equal(await dialog.locator('.gc-lr-pair div:first-child bdi').textContent(), 'GC-3401');
+    await button('skip').click();
+    assert.equal(posts.length, 6);
+  }
+  console.log('✓ Both directions of tilt keep the fourth GC digit below the recipient heading');
   const refocusHint = () => page.waitForFunction(() => document.querySelector('.gc-lr-live-hint')?.textContent.includes('Hold the same parcel'));
   await label('50000000000001', '');
   await refocusHint();
