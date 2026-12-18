@@ -12,7 +12,7 @@ const mockConsole={info(){},warn(){},error(){}};
 const endpoint=(name,db)=>{
   let callback;
   const Deno={env:{get:key=>fake[key]},serve:fn=>{callback=fn}};
-  const imports=name==='notification-dispatch'?load(name+'/stages').replace(/\bexport /g,''):'';
+  const imports=name==='notification-dispatch'?(load(name+'/stages')+'\n'+load(name+'/push')).replace(/\bexport /g,''):'';
   new Function('Deno','createClient','fetch','console',imports+'\n'+load(name+'/index'))(Deno,()=>db,noSend,mockConsole);
   return callback;
 };
@@ -45,6 +45,7 @@ const db={
       {id:'id1',event_key:'warehouse_received:example',channel:'whatsapp'},
       {id:'id2',event_key:'gc-stage:example',channel:'whatsapp',customer_user_id:'uid'},
     ]};
+    if(name==='gc_push_reserve')return {data:{rows:[]}};
     if(name==='gc_wa_prepare')return {data:{result:'deferred'}};
     throw Error('Unexpected RPC');
   },
@@ -64,6 +65,7 @@ assert.equal((await run('')).status,401);
 assert.equal((await run('denied')).status,401);
 assert.deepEqual(calls,['verify_notification_worker_secret']);
 const {claimed,results}=await (await run('worker')).json();
+assert.equal(calls.filter(x=>x==='gc_push_reserve').length,1);
 assert.equal(claimed,2);
 assert.deepEqual(results.map(i=>i.status),['cancelled','deferred']);
 assert.equal(calls.find(r=>r?.table==='gc_wa_health').enabled,false);

@@ -305,7 +305,7 @@
     if (view === 'messages') openThreadFromState();
     if(['messages','notifications','shipments','cargo'].includes(view) && state.data)mountCare();
     if (view === 'requests' && state.workspace) loadRates();
-    if (view === 'settings') void readWa();
+    if (view === 'settings') { void readWa();void readDevices(); }
   };
 
   /* ------------------------------------------------------------------ */
@@ -552,7 +552,7 @@
     if (state.resetting) return;
     state.resetting = true;
     care?.close();
-    ++waSequence;waState=null;waForm().replaceChildren();
+    ++waSequence;waState=null;waForm().replaceChildren();devicePanel?.reset();devicePanel=null;
     clearTimeout(arrivalTimer);
     state.workspace?.controller.abort();
     state.workspace = null;
@@ -573,6 +573,7 @@
     if (state.signingOut || state.resetting) return;
     state.signingOut = true;
     try {
+      await stopDeviceAlerts();
       const { error } = await sb.auth.signOut();
       if (error) throw error;
       resetSessionDocument(true);
@@ -1726,7 +1727,7 @@
       byId('prefQuietStart').value = String(prefs.quiet_hours_start || '').slice(0, 5);
       byId('prefQuietEnd').value = String(prefs.quiet_hours_end || '').slice(0, 5);
     }
-    void readWa();
+    void readWa();void readDevices();
   };
 
   const renderThreads = () => {
@@ -1967,6 +1968,31 @@
   };
   // The saved channel preference and informed consent to future stage
   // updates are separate. This card is private and loaded only in Settings.
+  let devicePanel=null;
+  const deviceModule=()=>import('/app/device-alerts.js?v=20261218-device-1');
+  async function stopDeviceAlerts(){
+    // A local sign-out must still work during a provider outage.
+    if(!navigator.serviceWorker?.getRegistration)return;
+    await Promise.race([
+      (async()=>{
+        const reg=await navigator.serviceWorker.getRegistration('/app/alerts/');
+        if(reg?.scope!==new URL('/app/alerts/',location.origin).href)return;
+        await deviceModule();await window.GCDeviceAlerts.clear();
+      })().catch(()=>{}),
+      new Promise(done=>setTimeout(done,1200))
+    ]);
+  }
+  async function readDevices(){
+    const w=state.workspace;
+    if(!state.data||state.accountBlocked){devicePanel?.reset();devicePanel=null;return}
+    if(state.view!=='settings'||!currentWorkspace(w))return;
+    const active=()=>currentWorkspace(w)&&!state.accountBlocked&&!state.resetting&&!state.signingOut;
+    try{
+      await deviceModule();if(!active()||state.view!=='settings')return;
+      devicePanel??=window.GCDeviceAlerts.init(byId('deviceAlerts'),(a,d)=>business(a,d,w),active);
+      await devicePanel.refresh();
+    }catch{if(active())byId('deviceAlerts').hidden=true}
+  }
   let waState=null,waSequence=0,waSaving=false;
   const waForm=()=>byId('waSubscription');
   const waLabel=key=>{
@@ -2683,6 +2709,7 @@
         quiet_hours_end: byId('prefQuietEnd').value || null,
       });
       delete form.dataset.dirty;
+      if(!byId('prefInApp').checked){devicePanel?.reset();await stopDeviceAlerts();}
       if(!byId('prefWhatsapp').checked){waState=null;waForm().replaceChildren();}
       setMsg(byId('prefsMsg'), 'ڕێکخستنەکان پاشەکەوت کران.', 'success');
       await load();
@@ -3039,6 +3066,7 @@
     byId('refreshRates').textContent=ct('نوێکردنەوەی نرخ','تحديث الأسعار','Refresh prices');
     if (state.view==='requests' && !byId('refreshRates').disabled) drawRateRoutes();
     if(!waForm().hidden)drawWa('',true);
+    if(state.view==='settings')devicePanel?.redraw();
   };
   window.addEventListener('gc:languagechange', refreshSiteLanguage);
   window.addEventListener('gc:localerestored', () => {

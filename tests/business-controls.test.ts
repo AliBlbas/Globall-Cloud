@@ -193,3 +193,14 @@ Deno.test('Private timeline and post-delivery ratings require the correct sessio
   check(out.status===200&&out.calls[0].args.p_actor===user&&out.calls[0].args.p_customer===user)
   check((await call('rating_queue','admin',{view:'low'})).calls[0].args.p_view==='low')
 })
+Deno.test('Device consent must be explicit and identity comes from Auth',async()=>{
+  const payload={key:rate,consent:'device-v1',signer:'B'+'a'.repeat(86),language:'ar',endpoint:'https://web.push.apple.com/'+'w'.repeat(60),enable:true}
+  for(const role of ['admin','super_admin','disabled','viewer'])check((await call('push_consent',role,payload)).status===403)
+  for(const edit of [{consent:0},{enable:1},{endpoint:'http://example.org'},{language:'es'},{key:undefined}]){
+    const r=await call('push_consent','customer',{...payload,...edit});check(r.status===400&&!r.calls.length)
+  }
+  const r=await call('push_consent','customer',{...payload,p_actor:rate})
+  check(r.calls[0].args.p_actor===user&&r.calls[0].args.p_action==='enable')
+  check((await call('push_status','customer',payload)).calls[0].args.p_action==='get')
+  check((await call('push_consent','customer',{key:rate,enable:false})).calls[0].args.p_action==='disable')
+})

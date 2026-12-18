@@ -1,3 +1,4 @@
+import {deliverPush} from './push.ts'
 import {processWhatsApp,providerConfig,refreshStages} from './stages.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 type Json=Record<string,unknown>
@@ -69,6 +70,7 @@ Deno.serve(async req=>{
         results.push({id:item.id,channel:item.channel,status:'retryable'})
       }
     }
+    await deliverPush(service)
     return json({claimed:results.length,results})
   }catch{return json({error:'Notification service error'},500)}
 })

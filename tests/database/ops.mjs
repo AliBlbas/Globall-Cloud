@@ -1,10 +1,11 @@
 // From repository root run npm ci --prefix tests/database, then node tests/database/ops.mjs.
 // In-memory PostgreSQL only. No environment credentials or live customer data are used.
+import {pgcrypto} from '@electric-sql/pglite/contrib/pgcrypto';
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync,readdirSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const dir='supabase/migrations/';
-const db=new PGlite();
+const db=new PGlite({extensions:{pgcrypto}});
 const read=file=>readFileSync(file,'utf8');
 const query=async sql=>(await db.query(sql)).rows;
 const exec=sql=>db.exec(sql);
@@ -42,5 +43,5 @@ try{
  await exec('reset role;grant insert on staff_activity_log to service_role');
  console.log('✓ Atomic receive, append-only decision, owner change, duplicate, invalid staff, failed audit rollback and restricted RPC grants');
  const ctx={read,exec,query,migr,fail,sid,staff,staff2,load,c1,c2,session,alert,uid,uid2,assert,db}
- for (const f of ['finance','owner','customer','documents','whatsapp','assurance','ops-health','finance-review','inventory','trips','activity']) await (await import('./'+f+'.mjs')).default(ctx);
+ for (const f of ['finance','owner','customer','documents','whatsapp','assurance','ops-health','finance-review','inventory','trips','activity','push']) await (await import('./'+f+'.mjs')).default(ctx);
 }catch(e){console.error(e.code,e.message,e.detail,e.where,e.position,e.stack?.split('\n').slice(0,5));process.exitCode=1;}finally{await db.close()}

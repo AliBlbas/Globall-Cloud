@@ -151,5 +151,12 @@ export async function onRequest(context) {
     return withSecurityHeaders(await context.next(), { 'content-security-policy': OCR_WORKER_CSP });
   }
 
+  if (new URL(context.request.url).pathname === '/app/alerts/worker.js') {
+    return withSecurityHeaders(await context.next(), {
+      'cache-control': 'private, no-store, max-age=0',
+      'service-worker-allowed': '/app/alerts/',
+      'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'none'; object-src 'none'"
+    });
+  }
   return withSecurityHeaders(await context.next());
 }

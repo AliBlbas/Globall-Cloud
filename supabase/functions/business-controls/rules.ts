@@ -13,7 +13,7 @@ const warehouses = new Set([...managers,'operations','warehouse','warehouse_uae'
 const locations = ['dubai','china','usa']
 const catalogColumns = 'id,origin_key,destination_key,transport_mode,product_type,unit,amount,currency,transit_min_days,transit_max_days,effective_from,effective_to,is_active,updated_at'
 const transitColumns = 'kind,id,code,origin,mode,status,eta_day,reason,estimated,days_left'
-const customerActions = new Set(['catalog','quote','wa_status','wa_consent','financial_document','my_activity','give_rating','arrivals','cases','case_count','case_thread','new_case','case_reply'])
+const customerActions = new Set(['catalog','quote','push_status','push_consent','wa_status','wa_consent','financial_document','my_activity','give_rating','arrivals','cases','case_count','case_thread','new_case','case_reply'])
 class Fault extends Error { constructor(public status:number, message:string) { super(message) } }
 function guard(allowed:unknown) { if (!allowed) throw new Fault(403,'forbidden') }
 function reject():never { throw new Fault(400,'invalid') }
@@ -232,6 +232,21 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
     case 'trip_event':
     case 'trip_proof':
       return await tripAction(db,who,action,input,{guard,reject,id,day,text,number,result})
+    case 'push_status':
+    case 'push_consent': {
+      guard(customer(who))
+      const mode=action==='push_status'?'get':input.enable===true?'enable':input.enable===false?'disable':''
+      if(!mode)reject()
+      if(mode==='enable'&&(input.consent!=='device-v1'||!['ckb','ar','en'].includes(input.language)))reject()
+      const endpoint=input.endpoint==null?null:text(input.endpoint,1800)
+      if((mode==='enable'&&!endpoint)||(endpoint&&!/^https:\/\/[^\s#\\]+$/.test(endpoint)))reject()
+      const settings=result(await db.rpc('gc_push_preferences',{
+        p_actor:who.id,p_customer:who.directory,p_action:mode,p_key:mode==='get'?null:id(input.key),
+        p_address:endpoint,p_language:mode==='enable'?input.language:null,p_signer:mode==='enable'?text(input.signer,87):null
+      }))
+      if(!settings||!Array.isArray(settings.devices))throw new Fault(503,'unavailable')
+      return {settings}
+    }
     case 'wa_status':
     case 'wa_consent': {
       guard(customer(who))

@@ -28,7 +28,7 @@ console.log('Production contract validation')
 const config = read('supabase/config.toml')
 if (/^project_id\s*=\s*"ahslifnthiwfkmaswjno"$/m.test(config)) ok('Supabase production project is pinned')
 else fail('Supabase project_id is not pinned to production')
-// Service workers are retired. Each old worker URL serves a kill switch that clears
+// Legacy caching service workers are retired. Each old worker URL serves a kill switch that clears
 // caches and unregisters, so returning visitors never stay on a cached interface.
 for (const worker of ['sw.js', 'sw-v98.js', 'staff-sw.js']) {
   const source = read(worker)
@@ -37,7 +37,13 @@ for (const worker of ['sw.js', 'sw-v98.js', 'staff-sw.js']) {
 }
 {
   const registering = walk(ROOT).filter((file) => /\.(?:js|html)$/.test(file) && !/\/(?:node_modules|public|Build|tests|scripts|supabase)\//.test(file)).filter((file) => readFileSync(file, 'utf8').includes('serviceWorker.register'))
-  registering.length ? fail(`No surface may register a service worker: ${registering.map((file) => relative(ROOT, file)).join(', ')}`) : ok('No surface registers a service worker')
+  const worker=read('app/alerts/worker.js'),enrol=read('app/device-alerts.js')
+  const valid=registering.length===1 && relative(ROOT,registering[0])==='app/device-alerts.js'
+    && enrol.includes("const scope='/app/alerts/'") && enrol.includes("serviceWorker.register('/app/alerts/worker.js?lang='+lang,{scope,updateViaCache:'none'})")
+    && enrol.match(/serviceWorker\.register\s*\(/g)?.length===1 && enrol.includes('userVisibleOnly:true') && enrol.includes('root.elements.agree?.checked')
+    && worker.includes("addEventListener('push'") && worker.includes("addEventListener('notificationclick'")
+    && worker.includes("new URL('/#notifications',self.location.origin)") && !/fetch|caches|importScripts|clients\.claim|event\.data/.test(worker)
+  valid ? ok('Only an opt-in, notification-only worker outside app page scopes may register') : fail('Unexpected service worker registration, cache or network handler')
 }
 
 const required = [
@@ -116,7 +122,7 @@ const portalPolish = read('app/portal-polish-20261216.css')
 const executableInlineScript = /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i
 const portalScripts = [...portalHtml.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1])
 const portalChecks = [
-  ['portal pins the local language runtime, messages, SDK and controller, with media optimization on demand and no inline script', portalScripts.length === 5 && portalScripts[0] === '/app/site-locale.js?v=20261218-locale-2' && portalScripts[1] === '/app/messages-portal.js?v=20261218-locale-1' && portalScripts[2] === '/app/locale-recovery.js?v=20261218-locale-2' && portalScripts[3] === '/vendor/supabase-2.120.0.js' && portalScripts[4] === '/app/portal.js?v=20261218-activity-1' && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1") && !executableInlineScript.test(portalHtml)],
+  ['portal pins the local language runtime, messages, SDK and controller, with media optimization on demand and no inline script', portalScripts.length === 5 && portalScripts[0] === '/app/site-locale.js?v=20261218-locale-2' && portalScripts[1] === '/app/messages-portal.js?v=20261218-locale-1' && portalScripts[2] === '/app/locale-recovery.js?v=20261218-locale-2' && portalScripts[3] === '/vendor/supabase-2.120.0.js' && portalScripts[4] === '/app/portal.js?v=20261218-device-1' && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1") && !executableInlineScript.test(portalHtml)],
   ['portal HTML has no inline event handlers', !/\son(?:click|change|submit|input|load|error|keydown|keyup|focus|blur)\s*=/i.test(portalHtml)],
   ['portal styles and fonts are same-origin', !/https?:\/\/(?!globallcloud\.com|wa\.me|www\.w3\.org)/.test(portalHtml.replace(/<meta[^>]+>/g, '').replace(/<a\b[^>]*>/g, '').replace(/<link\b[^>]+rel="(?:preconnect|dns-prefetch)"[^>]*>/g, '')) && /url\(["']\/vendor\/fonts\/vazirmatn-variable-33\.0\.3\.woff2["']\)/.test(portalCss)],
   ['portal full-surface polish layer is loaded for overview, shipments, cargo, requests, finance, messages and settings', portalHtml.includes('/app/portal-polish-20261216.css?v=1') && portalPolish.includes('.view[data-view]') && portalPolish.includes('[data-view="shipments"]') && portalPolish.includes('[data-view="cargo"]') && portalPolish.includes('[data-view="requests"]') && portalPolish.includes('[data-view="finance"]') && portalPolish.includes('[data-view="messages"]') && portalPolish.includes('[data-view="settings"]')],
