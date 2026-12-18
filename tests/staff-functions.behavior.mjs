@@ -378,6 +378,7 @@ const reset = () => {
   ]
   fixtures.__writes = []; fixtures.__rpc = []; fixtures.__uploads = []; fixtures.__removed = []
   fixtures.__rpcResults = {
+    cargo_receive_reviewed_v1: (a) => fixtures.__rpcResults.cargo_receive_line_v2(a),
     cargo_receive_line_v2: (a) => [{ id:'new-line', load_id:a.p_load_id, directory_customer_id:a.p_customer_id, gc_code:a.p_gc_code, customer_label:a.p_label, item_type:a.p_item_type, boxes:a.p_boxes, pieces:a.p_pieces, cbm:a.p_cbm, rate_usd_per_kg:a.p_rate_usd_per_kg, amount_usd:0, weight_kg:null, dubai_photos:a.p_photos, erbil_photos:[], payment_status:'unpaid' }],
     cargo_erbil_arrival_v2: (a) => { const it = fixtures.cargo_load_items.find(i => i.id === a.p_item_id); const cbm = a.p_cbm ?? it.cbm ?? null; const unit = it.billing_unit || 'kg'; const w = a.p_weight_kg ?? it.weight_kg; return [{ ...it, weight_kg:w, cbm, amount_usd:Math.round((unit === 'cbm' ? cbm : w) * Number(it.rate_usd_per_kg) * 100) / 100, erbil_arrived_at:'2026-12-11T00:00:00Z' }] },
     cargo_erbil_scan_v1: (a) => { const p = fixtures.cargo_parcels.find(x => x.tracking_number === a.p_tracking); const first = !p.erbil_scanned_at; if (first) p.erbil_scanned_at = '2026-12-12T10:00:00Z'
@@ -463,7 +464,7 @@ ok('cargo receipt refused by the database removes the uploaded photos', r.status
 delete fixtures.__rpcError
 reset(); fixtures.__uploadError = 'storage down'
 r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }, [photo()])
-ok('cargo receipt whose photo upload fails records nothing', r.status===502 && !fixtures.__rpc.some(x => x.name==='cargo_receive_line_v2') && !/storage down/.test(JSON.stringify(r.body)), JSON.stringify(r))
+ok('cargo receipt whose photo upload fails records nothing', r.status===502 && !fixtures.__rpc.some(x => ['cargo_receive_line_v2','cargo_receive_reviewed_v1'].includes(x.name)) && !/storage down/.test(JSON.stringify(r.body)), JSON.stringify(r))
 delete fixtures.__uploadError
 
 // Erbil arrival
@@ -581,13 +582,13 @@ ok('cargo accountants do not receive goods', r.status===403, JSON.stringify(r))
 
 // scanned parcels: tracking number, duplicate guard
 reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:' jte 300544429585 ', carrier:'J&T', read_method:'barcode' }, [photo()])
-{ const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+{ const a = fixtures.__rpc.find(x => x.name==='cargo_receive_reviewed_v1')?.args
   ok('cargo receipt records the scanned tracking number, carrier and how it was read', r.status===200 && a?.p_tracking==='JTE300544429585' && a.p_carrier==='J&T' && a.p_read_method==='barcode' && r.body.tracking_number==='JTE300544429585', JSON.stringify([r, a]))
   ok('cargo receipt WhatsApp text carries the tracking number', r.body.whatsapp_text.includes('JTE300544429585'), r.body.whatsapp_text) }
 reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:'JTE111222333', read_method:'nonsense' }, [photo()])
 ok('cargo a parcel that was already received is refused with where it went, before any upload', r.status===409 && r.body.code==='duplicate_parcel' && r.body.parcel?.load_code==='53' && r.body.parcel.gc_code==='GC-1001' && r.body.parcel.customer_label==='Ahmad' && !('this_scan' in r.body.parcel) && !('receive_session' in r.body.parcel) && !fixtures.__uploads.length && !fixtures.__rpc.length, JSON.stringify(r))
 reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:'NEW123456', read_method:'nonsense' })
-ok('cargo unknown read method is stored as manual', fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args.p_read_method==='manual', JSON.stringify(fixtures.__rpc))
+ok('cargo unknown read method is stored as manual', fixtures.__rpc.find(x => x.name==='cargo_receive_reviewed_v1')?.args.p_read_method==='manual', JSON.stringify(fixtures.__rpc))
 reset(); fixtures.__rpcError = 'cargo_parcel_duplicate'
 r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:'RACE123456' }, [photo()])
 ok('cargo a parcel received at the same moment elsewhere is refused and its photos removed', r.status===409 && r.body.code==='duplicate_parcel' && fixtures.__removed.length===1, JSON.stringify([r, fixtures.__removed]))
@@ -632,37 +633,51 @@ ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_
 
   // receive: the owner comes from the pre-alert when the label has no code
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, item_type:'SHEIN', boxes:2, tracking_number:'300544429585', read_method:'barcode' }, [photo()])
-  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_reviewed_v1')?.args
     ok('cargo receipt with only a pre-alerted number goes to its owner', r.status===200 && a?.p_customer_id===C1 && a.p_gc_code==='GC-1001' && a.p_label==='Ahmad' && a.p_tracking==='300544429585' && r.body.customer?.gc_code==='GC-1001', JSON.stringify([r.status, a, r.body.customer]))
     ok('cargo receipt reports the pre-alert as matched and audits it', r.body.prealert?.matched===true && r.body.prealert.id===PW && audited('dubai_received')?.prealert==='matched', JSON.stringify([r.body.prealert, audited('dubai_received')])) }
-  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-2002', item_type:'SHEIN', boxes:1, tracking_number:'300544429585' }, [photo()])
-  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-2002', item_type:'SHEIN', boxes:1, tracking_number:'300544429585', prealert_ok:'1', prealert_gc:'GC-1001' }, [photo()])
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_reviewed_v1')?.args
     ok('cargo receipt under another GC code follows the label and names the pre-alert owner', r.status===200 && a?.p_customer_id===C2 && r.body.prealert?.matched===false && r.body.prealert.owner?.gc_code==='GC-1001' && audited('dubai_received')?.prealert==='other_customer', JSON.stringify([a?.p_customer_id, r.body.prealert])) }
-  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, customer_label:'Walk-in', item_type:'SHEIN', boxes:1, tracking_number:'300544429585' }, [photo()])
-  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, customer_label:'Walk-in', item_type:'SHEIN', boxes:1, tracking_number:'300544429585', prealert_ok:'1', prealert_gc:'GC-1001' }, [photo()])
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_reviewed_v1')?.args
     ok('cargo receipt with a typed name keeps the name and flags the pre-alert', r.status===200 && a?.p_customer_id===null && a.p_label==='Walk-in' && r.body.prealert?.matched===false, JSON.stringify([a, r.body.prealert])) }
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'1001', item_type:'SHEIN', boxes:1, tracking_number:'300544429585' }, [photo()])
   ok('cargo receipt with the same GC code matches the pre-alert', r.status===200 && r.body.prealert?.matched===true, JSON.stringify(r.body.prealert))
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, item_type:'SHEIN', boxes:1, tracking_number:'NOPRE12345' }, [photo()])
-  ok('cargo receipt of an unknown number without a code or name is still refused', r.status===400 && !fixtures.__rpc.some(x => x.name==='cargo_receive_line_v2'), JSON.stringify(r))
+  ok('cargo receipt of an unknown number without a code or name is still refused', r.status===400 && !fixtures.__rpc.some(x => ['cargo_receive_line_v2','cargo_receive_reviewed_v1'].includes(x.name)), JSON.stringify(r))
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:'NOPRE12345' }, [photo()])
   ok('cargo receipt without a pre-alert carries none', r.status===200 && r.body.prealert===null && !('prealert' in (audited('dubai_received') || {})), JSON.stringify(r.body.prealert))
+
+  const typed = {action:'receive',load_id:L1,gc_code:'GC-2002',item_type:'SHEIN',boxes:1,tracking_number:'300544429585'}
+  for (const extra of [{},{prealert_ok:'1'},{prealert_ok:'1',prealert_gc:'GC-901'}]) {
+    preset(); r=await multipart('warehouse_uae',{...typed,...extra},[photo()])
+    ok('a single scan cannot override a changed or unconfirmed pre-alert',r.status===409 && r.body.code==='prealert_other_customer' && !fixtures.__rpc.length && !fixtures.__uploads.length,JSON.stringify(r))
+  }
+  const mismatch = {...typed,tracking_number:'JTE300000000555',scan_source:'camera',label_gc:'gc-1001'}
+  preset(); r=await multipart('warehouse_uae',mismatch)
+  ok('different printed customer requires a decision',r.status===400 && !fixtures.__rpc.length, JSON.stringify(r))
+  preset(); r=await multipart('warehouse_uae',{...mismatch,scan_decision:'accepted',scan_reason:'match'})
+  const evidence = fixtures.__rpc.find(x=>x.name==='cargo_receive_reviewed_v1')?.args.p_review
+  ok('server derives other GC from normalized evidence, never an asserted match',r.status===200 && evidence?.reason==='other' && evidence?.selected==='GC-2002' && evidence.codes[0]==='GC-1001' && evidence.accepted, JSON.stringify(evidence))
+  preset(); r=await multipart('warehouse_uae',{...typed,tracking_number:'JTE300000000555',bulk:'1'})
+  ok('bulk receipt needs its original scan session',r.status===400 && !fixtures.__rpc.length,JSON.stringify(r))
 
   // camera scan of one customer's many parcels (bulk): no notice per parcel, numbers pre-registered for someone else are held
   const SESSION = 'bbbbbbbb-2222-4222-8222-000000000001'
   const notices = () => fixtures.__writes.filter(w => w.table==='customer_notifications')
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:0, pieces:1, tracking_number:'JTE900000000101', carrier:'J&T', read_method:'barcode', bulk:'1', session:SESSION })
-  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_reviewed_v1')?.args
     ok('cargo bulk receipt records the parcel as one piece for the chosen customer', r.status===200 && a?.p_customer_id===C1 && a.p_boxes===0 && a.p_pieces===1 && a.p_tracking==='JTE900000000101' && a.p_read_method==='barcode', JSON.stringify([r.status, a]))
     ok('cargo bulk receipt sends no portal notice per parcel', !notices().length && r.body.notification?.queued===false && r.body.notification.deferred===true && r.body.notification.linked===true, JSON.stringify([r.body.notification, notices()]))
     ok('cargo bulk receipt is audited with its scan session', audited('dubai_received')?.bulk===true && audited('dubai_received').session===SESSION, JSON.stringify(audited('dubai_received'))) }
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-2002', item_type:'SHEIN', pieces:1, tracking_number:'300544429585', bulk:'1', session:SESSION })
   ok('cargo bulk receipt holds a number pre-registered for another customer, writing nothing', r.status===409 && r.body.code==='prealert_other_customer' && r.body.owner?.gc_code==='GC-1001' && r.body.owner.name==='Ahmad' && r.body.tracking_number==='300544429585'
-    && !fixtures.__rpc.some(x => x.name==='cargo_receive_line_v2') && !fixtures.__writes.length, JSON.stringify([r, fixtures.__writes]))
+    && !fixtures.__rpc.some(x => ['cargo_receive_line_v2','cargo_receive_reviewed_v1'].includes(x.name)) && !fixtures.__writes.length, JSON.stringify([r, fixtures.__writes]))
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, customer_label:'Walk-in', item_type:'SHEIN', pieces:1, tracking_number:'300544429585', bulk:'1', session:SESSION })
   ok('cargo bulk receipt for a typed name also holds a pre-registered number', r.status===409 && r.body.code==='prealert_other_customer', JSON.stringify(r))
-  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-2002', item_type:'SHEIN', pieces:1, tracking_number:'300544429585', bulk:'1', session:SESSION, prealert_ok:'1' })
-  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args
+  preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-2002', item_type:'SHEIN', pieces:1, tracking_number:'300544429585', bulk:'1', session:SESSION, prealert_ok:'1', prealert_gc:'GC-1001' })
+  { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_reviewed_v1')?.args
     ok('cargo bulk receipt goes to the chosen customer once staff confirm', r.status===200 && a?.p_customer_id===C2 && r.body.prealert?.matched===false && audited('dubai_received')?.prealert==='other_customer', JSON.stringify([r.status, a?.p_customer_id, r.body.prealert]))
     ok('cargo bulk receipt keeps the scan id with the parcel', a?.p_session===SESSION, JSON.stringify(a)) }
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, tracking_number:'300544429585', bulk:'1', session:SESSION })
@@ -670,13 +685,13 @@ ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:2, tracking_number:'NOPRE22222', bulk:'1', session:SESSION, stickers:'1' })
   ok('cargo bulk receipt prints no stickers', r.status===200 && r.body.sticker_set===null && audited('dubai_received')?.stickers===0, JSON.stringify(r.body))
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, tracking_number:'NOPRE33333', bulk:'1', session:'not-a-session' })
-  ok('cargo bulk receipt with a broken session id is refused before any write', r.status===400 && !fixtures.__rpc.some(x => x.name==='cargo_receive_line_v2'), JSON.stringify(r))
+  ok('cargo bulk receipt with a broken session id is refused before any write', r.status===400 && !fixtures.__rpc.some(x => ['cargo_receive_line_v2','cargo_receive_reviewed_v1'].includes(x.name)), JSON.stringify(r))
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, tracking_number:'JTE111222333', bulk:'1', session:SESSION })
   ok('cargo bulk receipt of a parcel received before says where it is, and that it was not in this scan', r.status===409 && r.body.code==='duplicate_parcel' && r.body.parcel?.load_code==='53' && r.body.parcel.this_scan===false && !('receive_session' in r.body.parcel), JSON.stringify(r))
   // The first answer was lost: the parcel is already there, received in this same scan.
   preset(); fixtures.cargo_parcels.push({ tracking_number:'JTE300000000009', carrier:'J&T', load_id:L1, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-14', read_method:'barcode', created_at:'2026-12-14T09:00:00Z', receive_session:SESSION })
   r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, tracking_number:'JTE300000000009', bulk:'1', session:SESSION })
-  ok('cargo bulk receipt sent again after a lost answer says the parcel was received in this scan', r.status===409 && r.body.code==='duplicate_parcel' && r.body.parcel?.this_scan===true && !fixtures.__rpc.some(x => x.name==='cargo_receive_line_v2'), JSON.stringify(r))
+  ok('cargo bulk receipt sent again after a lost answer says the parcel was received in this scan', r.status===409 && r.body.code==='duplicate_parcel' && r.body.parcel?.this_scan===true && !fixtures.__rpc.some(x => ['cargo_receive_line_v2','cargo_receive_reviewed_v1'].includes(x.name)), JSON.stringify(r))
   r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', pieces:1, tracking_number:'JTE300000000009', bulk:'1', session:'bbbbbbbb-2222-4222-8222-000000000002' })
   ok('cargo bulk receipt in another scan does not take that parcel for its own', r.status===409 && r.body.parcel?.this_scan===false, JSON.stringify(r))
 

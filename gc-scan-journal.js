@@ -1,0 +1,297 @@
+// On-device write-ahead log for *approved* parcel receipts, never camera frames,
+// Supabase tokens, or a customer's full record. A different staff sign-in cannot
+// see or send this queue. Server-side role, owner, duplicate and load checks
+// still run on every replay. Nothing runs while the staff page is closed.
+(() => {
+  'use strict';
+  const kit = () => window.gcCargoKit;
+  const actor = () => document.getElementById('logoutBtn') ? window.gcStaffIdentity?.id || '' : '';
+  const lang = () => window.GCLocale?.lang || 'ckb';
+  const tr = (ku, ar, en) => ({ ar, en })[lang()] || ku;
+  const heading = () => tr('سکانە چاوەڕوانەکان','المسحات المعلّقة','Pending scans');
+  const resend = () => tr('دووبارە ناردن','إعادة الإرسال','Retry');
+  const offline = () => tr('لەسەر ئەم ئامێرە پارێزرا. کاتێک ئینتەرنێت دەگەڕێتەوە و ماڵپەڕەکە کراوەیە خۆکارانە دەنێردرێت.',
+    'حُفظ على هذا الجهاز. سيُرسل تلقائياً عند عودة الاتصال وفتح الموقع.',
+    'Saved on this device. Sends automatically when the site is open and online.');
+  const unsafe = () => tr('نەتوانرا لەم ئامێرەدا پاشەکەوت بکرێت. تا پشتڕاستکردنەوەی سێرڤەر پەڕەکە دامەخە.',
+    'تعذر الحفظ على هذا الجهاز. أبقِ الصفحة مفتوحة حتى يؤكد الخادم الاستلام.',
+    'Device storage unavailable. Keep this page open until the server confirms receipt.');
+  const changed = () => tr('پێویستی بە پشکنینی کارمەندە','يتطلب مراجعة الموظف','Staff review required');
+  const done = () => tr('هەموو سکانەکان نێردران','أُرسلت جميع المسحات','All scans sent');
+  const dbName = 'gc-receive-v1', enc = new TextEncoder();
+  const active = new Map();
+  let dbPromise, syncing = false, timer, delay = 12000, currentModal;
+  const db = () => dbPromise ||= new Promise((resolve, reject) => {
+    const open = indexedDB.open(dbName, 1);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore('keys');
+      open.result.createObjectStore('jobs', { keyPath: 'id' }).createIndex('owner','owner');
+    };
+    open.onsuccess = () => {
+      const conn = open.result;
+      conn.onversionchange = () => { conn.close(); dbPromise = undefined; };
+      resolve(conn);
+    };
+    open.onerror = open.onblocked = () => reject(open.error || new Error('blocked'));
+  }).catch(e => { dbPromise = undefined; throw e; });
+  async function tx(store, mode, run) {
+    const conn = await db();
+    return new Promise((resolve, reject) => {
+      const transaction = conn.transaction(store,mode);
+      const request = run(transaction.objectStore(store));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = transaction.onerror = () => reject(transaction.error || new Error('aborted'));
+    });
+  }
+  const keys = new Map();
+  async function userKey(id) {
+    if (!keys.has(id)) keys.set(id, (async () => {
+      const read = () => tx('keys','readonly',s => s.get(id));
+      const old = await read();
+      if (old) return old;
+      const key = await crypto.subtle.generateKey({ name:'AES-GCM',length:256 },false,['encrypt','decrypt']);
+      try { await tx('keys','readwrite',s => s.add(key,id)); } catch { /* second tab may have won */ }
+      const created = await read();
+      if (!created) throw new Error('key');
+      return created;
+    })().catch(e => { keys.delete(id); throw e; }));
+    return keys.get(id);
+  }
+  const address = (owner, session, id) => enc.encode(JSON.stringify([owner,session,id]));
+  async function write(row) {
+    const { owner, session, id } = row;
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipher = await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:address(owner,session,id)},
+      await userKey(owner),enc.encode(JSON.stringify(row)));
+    return tx('jobs','readwrite',s => s.put({ id,owner,session,iv,cipher }));
+  }
+  const remove = id => tx('jobs','readwrite',s => s.delete(id));
+  async function read(owner, filter) {
+    const entries = await tx('jobs','readonly',s => s.index('owner').getAll(owner));
+    if (!entries.length) return [];
+    const key = await userKey(owner);
+    const rows = [];
+    for (const { session,id,iv,cipher } of entries) {
+      if (filter && session !== filter) continue;
+      try {
+        const raw = await crypto.subtle.decrypt({ name:'AES-GCM',iv,additionalData:address(owner,session,id) },key,cipher);
+        const row = JSON.parse(new TextDecoder().decode(raw));
+        if (row.owner === owner && row.id === id && row.session === session && row.form.session === session) rows.push(row);
+      } catch { warn(owner); } // Never replay an altered or unreadable receipt.
+    }
+    return rows.sort((a,b) => a.at - b.at || a.order - b.order);
+  }
+  let warned = '';
+  function warn(owner) {
+    if (owner && owner === actor() && owner !== warned) {
+      warned = owner;
+      kit()?.toast(unsafe(),'bad');
+    }
+  }
+  const locked = (session, run) => navigator.locks
+    ? navigator.locks.request('gc-intake-'+session, {ifAvailable:true},lock => lock ? run() : false)
+    : run();
+  function schedule() {
+    if (timer || navigator.onLine === false) return;
+    timer = setTimeout(() => { timer = 0; sync(); },delay);
+    delay = Math.min(180000,delay * 2);
+  }
+  function start(session, retry) {
+    const owner = actor(), records = new Map();
+    let unlock, counter = 0, ended = false, durable = Boolean(owner);
+    const holding = new Promise(resolve => { unlock = resolve; });
+    const run = { owner,retry };
+    active.set(session,run);
+    locked(session,() => holding).catch(() => { durable = false; warn(owner); });
+    let writes = Promise.resolve();
+    function save(work) {
+      if (!owner || ended) return Promise.resolve(false);
+      writes = writes.then(work).then(() => true).catch(() => { durable = false; warn(owner); return false; });
+      return writes;
+    }
+    function stage(form) {
+      const data = Object.fromEntries(form);
+      const code = data.tracking_number;
+      const existing = records.get(code);
+      const row = { owner,session,at:existing?.at || Date.now(),order:existing?.order || ++counter,
+        id:existing?.id || session + '-' + counter,form:data,state:'queued' };
+      records.set(code,row);
+      return save(() => write(row));
+    }
+    function mark(code,state,item,other) {
+      const row = records.get(code);
+      if (!row) return Promise.resolve(false);
+      if (state === 'remove') { records.delete(code); return save(() => remove(row.id)); }
+      const next = { ...row,state,item,other };
+      records.set(code,next);
+      return save(() => write(next));
+    }
+    async function summarized(item) {
+      return Promise.all([...records.values()].filter(row => row.state === 'received' && String(row.item) === String(item))
+        .map(row => mark(row.form.tracking_number,'remove')));
+    }
+    async function close() {
+      if (ended) return;
+      ended = true;
+      await writes;
+      active.delete(session); unlock();
+      if (records.size) schedule();
+      refresh().catch(() => warn(owner));
+    }
+    return { owner,stage,mark,summarized,close, schedule, get durable() {return durable;} };
+  }
+  const toForm = fields => {
+    const form = new FormData();
+    for (const [k,v] of Object.entries(fields)) form.set(k,v);
+    return form;
+  };
+  const retryable = e => !e?.status || [401,408,425,429].includes(e.status) || e.status >= 500;
+  async function replay(row) {
+    const { form,owner } = row;
+    if (actor() !== owner || navigator.onLine === false) return false;
+    try {
+      if (form.action === 'erbil_scan') {
+        const r = await kit().post('erbil_scan',{tracking:form.tracking_number,load_id:form.load_id || null},owner);
+        if (!r?.scan?.tracking_number) return false;
+        if (r.other_load) {
+          row.state = 'review'; row.reason = 'other_load'; row.other = r.load?.load_code;
+          await write(row);
+        } else { row.state = 'complete'; await remove(row.id); }
+        return true;
+      }
+      const data = await kit().api('',{method:'POST',form:toForm(form),actorId:owner,timeout:30000});
+      if (!data?.item?.id) return false;
+      row.state = 'received';
+      row.item = data.item.id;
+    } catch (e) {
+      if (retryable(e)) return false;
+      const p = e.body?.parcel;
+      const ours = form.gc_code ? p?.gc_code === form.gc_code :
+        String(p?.customer_label || '').toUpperCase() === String(form.customer_label || '').toUpperCase();
+      if (e.body?.code === 'duplicate_parcel' && p?.this_scan === true && ours &&
+          p.item_id && String(p.load_id) === String(form.load_id)) {
+        row.state = 'received'; row.item = p.item_id;
+      } else {
+        row.state = e.body?.code === 'prealert_other_customer' ? 'held' : 'review';
+        row.other = e.body?.owner?.gc_code || p?.gc_code || '';
+        row.reason = e.body?.code || 'review';
+      }
+    }
+    await write(row);
+    return true;
+  }
+  async function drain(owner,session) {
+    const rows = await read(owner,session);
+    const groups = new Map();
+    for (const row of rows) {
+      if (actor() !== owner) return;
+      if (row.state === 'queued' && !await replay(row)) { schedule(); return; }
+      if (row.state !== 'received' || !row.item) continue;
+      if (!groups.has(row.item)) groups.set(row.item,[]);
+      groups.get(row.item).push(row);
+    }
+    // A held parcel can be confirmed later. Don't send a partial count under
+    // a single-use notification key while the same batch is unresolved.
+    if (rows.some(row => row.state !== 'received' && row.state !== 'complete')) return;
+    for (const [item_id,batch] of groups) {
+      if (actor() !== owner || navigator.onLine === false) return;
+      try {
+        const trackings = batch.map(r => r.form.tracking_number);
+        const result = await kit().post('receive_summary',{item_id,session,trackings},owner);
+        if (Number(result?.parcels) !== batch.length) throw new Error('count');
+        for (const row of batch) await remove(row.id);
+        kit().refreshLoad(batch[0].form.load_id)?.catch(() => {});
+      } catch { schedule(); }
+    }
+  }
+  async function sync() {
+    const owner = actor();
+    if (!owner || !kit() || syncing || navigator.onLine === false || document.hidden) return;
+    syncing = true;
+    try {
+      for (const run of active.values()) if (run.owner === owner) run.retry();
+      const rows = (await read(owner)).filter(row => !active.has(row.session));
+      for (const session of new Set(rows.map(row => row.session))) {
+        if (owner !== actor()) return;
+        await locked(session,() => drain(owner,session));
+      }
+      const left = await refresh();
+      if (!rows.length || owner !== actor()) return;
+      if (left === 0) { delay = 12000; kit().toast(done()); }
+      else if (left > 0) kit().toast(heading()+' · '+left,'bad');
+    } catch { warn(owner); } finally { syncing = false; }
+  }
+  async function review(row,drop) {
+    const {owner,id,session} = row;
+    if (actor() !== owner || active.has(session)) return;
+    await locked(session,async () => {
+      const fresh = (await read(owner,session)).find(r => r.id === id);
+      if (!fresh || fresh.state === 'received' || actor() !== owner) return;
+      const {form} = fresh;
+      if (drop) {
+        if (!confirm(tr('تەنها لە ڕیزی ئەم ئامێرە لایببەم؟ تۆماری سێرڤەر ناگۆڕدرێت.',
+          'إزالة من قائمة هذا الجهاز فقط؟ لن يتغير سجل الخادم.',
+          'Remove from this device queue only? Server records stay unchanged.'))) return;
+        await remove(id);
+      } else {
+        if (fresh.state === 'held') {
+          if (!fresh.other || !currentModal?.isConnected) return;
+          const choice = await window.gcLabelReader.confirmCustomer({
+            selected:form.gc_code, name:form.customer_label, tracking:form.tracking_number, anchor:currentModal,
+            info:{gc:fresh.other}, prealert:{gc_code:fresh.other}, retry:false,
+          });
+          if (choice !== 'accept' || !currentModal?.isConnected || actor() !== owner) return;
+          form.prealert_ok = '1';
+          form.prealert_gc = fresh.other;
+        }
+        fresh.state = 'queued';
+        await write(fresh);
+      }
+    });
+    await sync(); await refresh();
+  }
+  async function refresh() {
+    const owner = actor();
+    if (!owner || !kit()) return;
+    const rows = (await read(owner)).filter(r => !active.has(r.session));
+    if (owner !== actor()) return;
+    for (const b of document.querySelectorAll('[data-op="pending"]')) b.textContent = heading() + (rows.length ? ' · '+rows.length : '');
+    const box = currentModal?.isConnected && currentModal.querySelector('[data-gc-pending]');
+    if (box && currentModal.dataset.actor === owner) {
+      const {esc,ltr} = kit();
+      box.innerHTML = (rows.length ? '' : '<p>'+done()+'</p>') + rows.map((r,index) => {
+        const waiting = r.state === 'received';
+        const state = r.reason === 'other_load' ? tr('گەیشت بۆ بارێکی تر','وصل لشحنة أخرى','Received on a different load')
+          : waiting ? tr('چاوەڕێی ناردنی کورتە','بانتظار إرسال الملخص','Summary pending')
+          : r.state === 'queued' ? offline() : r.reason === 'duplicate_parcel' ? tr('پێشتر وەرگیراوە','مستلم سابقاً','Already received')
+          : r.reason === 'load_not_receiving' ? tr('وەرگرتن داخراوە','الاستلام مغلق','Load closed') : changed();
+        return '<section class="gc-journal-row"><b>'+ltr(r.form.tracking_number)+' · '+esc(r.form.gc_code || r.form.customer_label || '—')+'</b>'
+          +'<span>'+esc(state)+(r.other ? ' · '+ltr(r.other) : '')+'</span>'
+          + (waiting ? '' : '<div class="actions"><button type="button" class="btn" '+(r.reason === 'other_load' ? 'hidden' : '')+' data-send="'+index+'">'+(r.state === 'held' ? changed() : resend())+'</button>'
+            +'<button type="button" class="btn ghost" data-drop="'+index+'">'+tr('لە ڕیز لایببە','إزالة من القائمة','Remove from queue')+'</button></div>')+'</section>';
+      }).join('');
+      box.querySelectorAll('[data-send],[data-drop]').forEach(b => b.onclick = () => {
+        b.disabled = true;
+        review(rows[Number(b.dataset.send ?? b.dataset.drop)],b.hasAttribute('data-drop')).catch(() => warn(owner)).finally(() => {b.disabled = false;});
+      });
+    }
+    return rows.length;
+  }
+  async function show() {
+    const owner = actor();
+    if (!owner) return;
+    currentModal = kit().modal(heading(),'<div class="gc-journal" translate="no"><div data-gc-pending role="status"></div>'
+      +'<button type="button" class="btn primary" data-retry-pending>'+resend()+'</button></div>');
+    currentModal.dataset.actor = owner;
+    currentModal.querySelector('[data-retry-pending]').onclick = sync;
+    await refresh().catch(() => warn(owner));
+  }
+  const wake = () => { clearTimeout(timer); timer = 0; delay = 12000; sync(); };
+  window.addEventListener('online',wake);
+  window.addEventListener('gc:staff-verified',wake);
+  window.addEventListener('pageshow',wake);
+  document.addEventListener('visibilitychange',() => { if (!document.hidden) wake(); });
+  window.addEventListener('gc:languagechange',() => refresh().catch(() => {}));
+  window.gcScanJournal = Object.freeze({ start,show,heading,offline,unsafe,changed,refresh:() => refresh().catch(() => {}) });
+  if (actor()) wake();
+})();

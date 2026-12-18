@@ -21,6 +21,9 @@
   window.__gcCargoOps20261212 = true;
 
   const K = () => window.gcCargoKit;
+  const pending = () => window.gcScanJournal?.show();
+  const localState = journal => journal?.durable ? window.gcScanJournal.offline() : window.gcScanJournal?.unsafe();
+  const retryNote = journal => '<p translate="no" role="status">' + esc(localState(journal) || '') + '</p>';
   const esc = (v) => K().esc(v);
   const U = (v) => K().U(v);
   const ltr = (v) => K().ltr(v);
@@ -213,6 +216,10 @@
     const refused = new Map();    // code → reason: the server said no (not registered, load closed…)
     const lines = new Map();      // line id → { it, c, loadCode, at }: per-customer progress
     const touched = new Set();
+    const session = newSession(), staged = new Map();
+    const journal = window.gcScanJournal?.start(session, () => {
+      if (!running && m.isConnected) [...failed.keys()].forEach(k => enqueue(k,source));
+    });
     let running = false, count = 0, source = 'keys', cam = null, refusedOpen = false;
 
     const show = (html, cls) => { result.innerHTML = '<div class="gco-result ' + cls + '">' + html + '</div>'; };
@@ -224,6 +231,7 @@
       const parts = [];
       if (queue.length) parts.push('<span class="pill">⏳ ' + U(queue.length) + ' سکان دەنێردرێت…</span>');
       if (failed.size) parts.push('<span class="gco-miss">⚠️ ' + U(failed.size) + ' سکان نەگەیشتە سێرڤەر</span> <button type="button" class="btn small-btn" data-retry>دووبارە ناردن</button>');
+      if (failed.size) parts.push(retryNote(journal));
       if (refused.size) parts.push('<details class="gco-refused"' + (refusedOpen ? ' open' : '') + '><summary>✕ ' + U(refused.size) + ' کۆد وەرنەگیرا</summary>'
         + [...refused].slice(-40).reverse().map(([k, why]) => '<div>' + ltr(k) + ' <small class="muted">' + esc(why) + '</small></div>').join('') + '</details>');
       qEl.hidden = !parts.length;
@@ -260,6 +268,7 @@
         return;
       }
       failed.delete(code); refused.delete(code);
+      staged.set(code,journal?.stage([['action','erbil_scan'],['tracking_number',code],['load_id',load?.id || ''],['session',session]]));
       queue.push(code);
       drawQueue();
       pump();
@@ -269,16 +278,22 @@
       running = true;
       try {
         while (queue.length) {
-          try { await sendOne(queue[0]); } catch (e) { failed.set(queue[0], err(e)); }
+          const code = queue[0];
+          await staged.get(code);
+          staged.delete(code);
+          try { await sendOne(code); } catch (e) { failed.set(code, err(e)); }
+          if (failed.has(code)) journal?.schedule();
+          else await journal?.mark(code,refused.has(code) && !m.isConnected ? 'review' : 'remove');
           queue.shift();
           drawQueue();
         }
-      } finally { running = false; keepFocus(); }
+      } finally { running = false; if (!m.isConnected) journal?.close(); keepFocus(); }
     }
     async function sendOne(code) {
       let r;
       try {
-        r = await kit.post('erbil_scan', { tracking: code, load_id: load?.id || null });
+        if (navigator.onLine === false) { failed.set(code,localState(journal)); camStatus(retryNote(journal),'warn'); return; }
+        r = await kit.post('erbil_scan', { tracking: code, load_id: load?.id || null },journal?.owner);
       } catch (e) {
         // No answer, a server error or a lost login: keep the code to send again.
         // A clear "no" (not registered, load closed…) is listed instead.
@@ -354,7 +369,8 @@
       observer.disconnect();
       try { cam?.stop(); } catch { /* already closed */ }
       if (queue.length) kit.toast(queue.length + ' سکان هێشتا دەنێردرێن…');
-      else if (failed.size) kit.toast(failed.size + ' سکان نەگەیشتنە سێرڤەر؛ دووبارە سکانیان بکە.', 'bad');
+      else if (failed.size) kit.toast(localState(journal), 'bad');
+      if (!running) journal?.close();
       const S = kit.state;
       if (S.loadId && touched.has(S.loadId)) refreshLoad(S.loadId);
     });
@@ -437,6 +453,11 @@
     let customer = null, lookupSeq = 0, timer = 0, started = false, running = false, cam = null, finished = false, closed = false, count = 0;
     let fixed = null;            // { owner, type, unit, date }: set with the first parcel; every parcel is sent with these
     const session = newSession();
+    const journal = window.gcScanJournal?.start(session,() => {
+      if (!running && !closed && !finished) for (const {job,blocked} of [...failed.values()]) {
+        if (!blocked) push({ ...job, retry:true });
+      }
+    });
     const queue = [];            // { code, carrier, method, force, gc, retry } waiting for the server, in scan order
     const saved = new Map();     // code → { at, prealert }: received in this scan
     const dup = new Map();       // code → { parcel, ours }: received before
@@ -545,6 +566,8 @@
         + '<button type="button" class="btn small-btn" data-photo-add' + (ready() && !finished ? '' : ' disabled') + '>تۆماری بکە</button> '
         + '<button type="button" class="btn ghost small-btn" data-photo-drop aria-label="لابردن"' + off() + '>✕</button></div>');
       if (failed.size) parts.push('<span class="gco-miss">⚠️ ' + U(failed.size) + ' پارسێل نەگەیشتە سێرڤەر</span> <button type="button" class="btn small-btn" data-retry' + off() + '>دووبارە ناردن</button>');
+      if (failed.size) parts.push([...failed.values()].some(f => f.blocked) ?
+        '<p translate="no">'+esc(window.gcScanJournal?.changed() || '')+'</p>' : retryNote(journal));
       qEl.hidden = !parts.length;
       qEl.innerHTML = parts.join(' ');
       qEl.querySelector('[data-retry]')?.addEventListener('click', () => {
@@ -576,9 +599,9 @@
         + details('dup', '↺ ' + U(dup.size) + ' پارسێل پێشتر وەرگیرابوو', dupRows)
         + details('skipped', '⏭ ' + U(skipped.size) + ' بارکۆدی تری سەر لیبڵ پشتگوێ خران', skipRows, 'muted');
       lists.querySelectorAll('details[data-list]').forEach((d) => d.addEventListener('toggle', () => { opened[d.dataset.list] = d.open; }));
-      lists.querySelectorAll('[data-held-mine]').forEach((b) => b.addEventListener('click', () => { const h = held.get(b.dataset.heldMine); if (!h || finished) return; held.delete(b.dataset.heldMine); push({ ...h.job, force: true }); drawLists(); }));
+      lists.querySelectorAll('[data-held-mine]').forEach((b) => b.addEventListener('click', () => { const h = held.get(b.dataset.heldMine); if (!h || finished) return; held.delete(b.dataset.heldMine); push({ ...h.job, force:true, registered:h.owner.gc_code }); drawLists(); }));
       lists.querySelectorAll('[data-held-owner]').forEach((b) => b.addEventListener('click', () => { const h = held.get(b.dataset.heldOwner); if (!h || finished) return; held.delete(b.dataset.heldOwner); push({ ...h.job, force: false, gc: h.owner.gc_code }); drawLists(); }));
-      lists.querySelectorAll('[data-held-drop]').forEach((b) => b.addEventListener('click', () => { if (finished) return; held.delete(b.dataset.heldDrop); drawLists(); drawStats(); }));
+      lists.querySelectorAll('[data-held-drop]').forEach((b) => b.addEventListener('click', () => { if (finished) return; held.delete(b.dataset.heldDrop); journal?.mark(b.dataset.heldDrop,'remove'); drawLists(); drawStats(); }));
       lists.querySelectorAll('[data-skip-add]').forEach(b => b.addEventListener('click', async () => {
         const code = b.dataset.skipAdd;
         if (finished || !skipped.has(code)) return;
@@ -596,7 +619,7 @@
     }
 
     // ---- the queue ----
-    function enqueue(raw, { format = '', method = 'barcode', typed = false, labelGc = '' } = {}) {
+    function enqueue(raw, { format = '', method = 'barcode', typed = false, labelGc = '', evidence = null } = {}) {
       if (finished || closed || !m.isConnected) return false;
       if (!ready()) { show('<b>سەرەتا کۆدی کڕیار بنووسە.</b>', 'warn'); camStatus('<b>سەرەتا کۆدی کڕیار بنووسە.</b>', 'warn'); return false; }
       const c = parcelCode(raw, format, typed);
@@ -625,7 +648,7 @@
       // pre-alert). The first try may have reached the server; a "received before" answer for
       // that customer then counts it once.
       const before = failed.get(code)?.job;
-      push(before ? { ...before, retry: true } : { code, labelGc, carrier: c.carrier || '', method: method === 'camera' || method === 'keys' ? 'barcode' : method, force: false, gc: null, retry: false });
+      push(before ? { ...before, retry: true } : { code, labelGc, evidence, source: method, carrier: c.carrier || '', method: method === 'camera' || method === 'keys' ? 'barcode' : method, force: false, gc: null, retry: false });
       return true;
     }
     function push(job) {
@@ -635,6 +658,9 @@
       lock();
       // A photo waiting for a GC decision cannot ride along with the next scan.
       photo.delete(job.code);
+      // Persist before sending, including while a previous request is in flight.
+      job.form = receiptForm(job);
+      job.staged = journal?.stage(job.form);
       queue.push(job);
       drawQueue();
       pump();
@@ -646,7 +672,14 @@
       try {
         while (queue.length) {
           const job = queue[0];
+          await job.staged;
           try { await sendOne(job); } catch (e) { failed.set(job.code, { why: err(e), job }); }
+          if (held.has(job.code)) await journal?.mark(job.code,'held',null,held.get(job.code).owner?.gc_code || '');
+          else if (failed.has(job.code)) {
+            if (failed.get(job.code).blocked) await journal?.mark(job.code,'review');
+            else journal?.schedule();
+          } else if (saved.has(job.code)) await journal?.mark(job.code,'received',saved.get(job.code).item);
+          else if (!queue.slice(1).some(next => next.code === job.code)) await journal?.mark(job.code,closed ? 'review' : 'remove');
           queue.shift();
           drawQueue(); drawLists();
         }
@@ -657,7 +690,7 @@
         keepFocus();
       }
     }
-    async function sendOne(job) {
+    function receiptForm(job) {
       const fd = new FormData();
       fd.append('action', 'receive');
       fd.append('load_id', load.id);
@@ -674,10 +707,26 @@
       if (job.carrier) fd.append('carrier', job.carrier);
       fd.append('bulk', '1');
       fd.append('session', session);
-      if (job.force) fd.append('prealert_ok', '1');
+      if (job.force) { fd.append('prealert_ok','1'); fd.append('prealert_gc',job.registered || ''); }
+      if (o.gc_code) fd.set('scan_selected',o.gc_code);
+      fd.set('scan_source',job.source || job.method);
+      if (job.evidence) {
+        fd.set('label_gc',job.evidence.codes.join(','));
+        fd.set('scan_reason',job.evidence.reason || 'match');
+        fd.set('scan_decision','accepted');
+      }
+      return fd;
+    }
+    async function sendOne(job) {
+      const fd = job.form, o = fixed.owner;
+      if (navigator.onLine === false) {
+        failed.set(job.code,{why:localState(journal),job});
+        show(retryNote(journal),'warn'); camStatus(retryNote(journal),'warn');
+        return;
+      }
       let r;
       try {
-        r = await kit.api('', { method: 'POST', form: fd, timeout: 30000 });
+        r = await kit.api('', { method: 'POST', form: fd, actorId:journal?.owner, timeout: 30000 });
       } catch (e) {
         const kind = e?.body?.code;
         if (kind === 'duplicate_parcel') {
@@ -688,7 +737,7 @@
           if (ours && job.retry && p.this_scan === true) {
             // The first try reached the server after all (its answer was lost): the server says the
             // parcel was received in this scan, so it is counted once. One received before is not.
-            saved.set(job.code, { at: Date.now(), prealert: null });
+            saved.set(job.code, { at: Date.now(), item:p.item_id, prealert: null });
             if (p.item_id) { keep(p.item_id, job.code); if (!lines.has(String(p.item_id))) lines.set(String(p.item_id), { id: p.item_id }); }
             count++;
             addLog('<li><span>' + ltr(job.code) + '</span><span class="muted">' + esc(job.carrier || '') + '</span><b>#' + count + '</b></li>');
@@ -716,29 +765,32 @@
             });
             if (decision === 'accept' && active.isConnected && !closed && !finished && held.has(job.code)) {
               held.delete(job.code);
-              push({ ...job, force: true });
+              push({ ...job, force:true, registered:e.body.owner?.gc_code });
             }
           }
           return;
         }
         // No answer, a server error or a lost login: keep it to send again. A clear "no" is listed.
-        const retry = !e?.status || e.status >= 500 || e.status === 429 || e.status === 401 || kind === 'load_not_receiving';
+        const retry = !e?.status || e.status >= 500 || [401,408,425,429].includes(e.status) || kind === 'load_not_receiving' || kind === 'prealert_changed';
         const why = err(e);
-        if (retry) { failed.set(job.code, { why, job }); try { cam?.forget(job.code); } catch { /* camera closed */ } }
+        if (retry) { failed.set(job.code, { why, job, blocked:kind === 'load_not_receiving' }); try { cam?.forget(job.code); } catch { /* camera closed */ } }
         else refused.set(job.code, why);
         beep(false);
         const html = '<b>✕ ' + esc(why) + '</b> <span class="muted" dir="ltr">' + esc(job.code) + '</span>' + (retry ? '<p class="muted">لە لیستی «دووبارە ناردن» ماوەتەوە.</p>' : '');
         show(html, 'bad'); camStatus(html, 'bad');
         if (kind === 'load_not_receiving') {
           // The load was closed meanwhile: hold everything still waiting and stop the camera.
-          for (const j of queue.slice(1)) failed.set(j.code, { why, job: j });
+          for (const j of queue.slice(1)) {
+            failed.set(j.code,{why,job:j,blocked:true});
+            journal?.mark(j.code,'review');
+          }
           queue.splice(1);
           try { cam?.stop(); } catch { /* already closed */ }
         }
         if (!m.isConnected) kit.toast('پارسێلی ' + job.code + ' تۆمار نەکرا: ' + why, 'bad');
         return;
       }
-      saved.set(job.code, { at: Date.now(), prealert: r.prealert || null });
+      saved.set(job.code, { at: Date.now(), item:r.item?.id, prealert: r.prealert || null });
       if (r.item?.id) { lines.delete(String(r.item.id)); lines.set(String(r.item.id), r.item); keep(r.item.id, job.code); }
       count++;
       beep(true);
@@ -779,7 +831,9 @@
       if (!anchor.isConnected || closed || finished || !current || current.gc_code !== chosen.gc_code || current.name !== chosen.name) return false;
       const labelGc = method === 'camera' && info.gcCertain === true && !reader().customerCheck(chosen.gc_code, info).reason
         ? info.gc : '';
-      return enqueue(code, { format: info.format, method, typed: true, labelGc });
+      const evidence = reader().customerCheck(chosen.gc_code,info);
+      if (!evidence.reason && (manualOverride || item.skip === 'unknown' && !info.sscc && !info.numericWaybill)) evidence.reason = 'unknown';
+      return enqueue(code, { format: info.format, method, typed: true, labelGc, evidence });
     }
     async function addPhoto(code = photo.keys().next().value) {
       const info = photo.get(code);
@@ -871,7 +925,10 @@
       for (const id of ids) {
         if (sending.has(id) || !perLine.has(id)) continue;
         sending.add(id);
-        try { sums.set(id, await kit.post('receive_summary', { item_id: id, session, trackings: [...perLine.get(id)].slice(0, 5000) })); }
+        try {
+          sums.set(id, await kit.post('receive_summary', { item_id: id, session, trackings: [...perLine.get(id)].slice(0, 5000) },journal?.owner));
+          if (Number(sums.get(id)?.parcels) === perLine.get(id).size) await journal?.summarized(id);
+        }
         catch (e) { sums.set(id, { error: err(e), item: lines.get(id) }); }
         finally { sending.delete(id); }
       }
@@ -879,7 +936,13 @@
     // The dialog was closed: what is still unsent goes out in the background, tried again twice.
     let quiet = false;
     async function finishQuietly() {
-      if (quiet || !unsent().length) return;
+      if (quiet || sending.size) return;
+      if (journal?.durable && (failed.size || held.size)) {
+        kit.toast(held.size ? window.gcScanJournal.changed() : localState(journal),'bad');
+        await journal.close();
+        return;
+      }
+      if (!unsent().length) { await journal?.close(); return; }
       quiet = true; finished = true;
       const ids = unsent();
       try {
@@ -888,7 +951,7 @@
           await sendSummaries(unsent());
           if (!unsent().length) break;
         }
-      } finally { quiet = false; }
+      } finally { quiet = false; await journal?.close(); }
       const n = ids.reduce((s, id) => s + (sums.get(id)?.parcels || 0), 0);
       if (unsent().length) kit.toast('کورتەی سکانەکە بۆ کڕیار نەنێردرا؛ لە ڕیزی کڕیارەکەدا بیپشکنە.', 'bad');
       else if (n) kit.toast(n + ' پارسێل تۆمارکرا؛ کورتەیەک بۆ کڕیار نێردرا.');
@@ -896,9 +959,12 @@
     }
     finishBtn.addEventListener('click', async () => {
       if (queue.length) { kit.toast('چاوەڕێ بکە تا ' + queue.length + ' پارسێلی ماوە دەنێردرێن.', 'bad'); return; }
+      if (failed.size && journal?.durable) { kit.closeModal(); return; }
       if (held.size && !window.confirm(uiText(held.size + ' پارسێل چاوەڕێی بڕیارن و تۆمار ناکرێن. تەواوی بکەم؟'))) return;
       if (photo.size && !window.confirm(uiText(photo.size + ' پارسێلی وێنەی لیبڵ هێشتا تۆمار نەکراوە و تۆمار ناکرێت. تەواوی بکەم؟'))) return;
       try { cam?.stop(); } catch { /* already closed */ }
+      for (const code of held.keys()) journal?.mark(code,'remove');
+      held.clear();
       if (!saved.size) { kit.closeModal(); return; }
       finished = true; sync();
       finishBtn.disabled = true; finishBtn.textContent = 'ناردنی کورتە…';
@@ -1312,5 +1378,5 @@
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
-  window.gcCargoOps = Object.freeze({ erbilScan, bulkReceive, delivery, accounts, account, dashboard, printInvoice, printSheet });
+  window.gcCargoOps = Object.freeze({ erbilScan, bulkReceive, pending, delivery, accounts, account, dashboard, printInvoice, printSheet });
 })();

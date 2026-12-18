@@ -239,6 +239,7 @@ function failure(req: Request, e: unknown) {
   if (e instanceof Fail) return json(req, { error: e.message, ...e.extra }, e.status)
   const m = e && typeof e === 'object' ? String((e as any).message || '') : ''
   const code = e && typeof e === 'object' ? String((e as any).code || '') : ''
+  if (/cargo_prealert_changed/.test(m)) return json(req, { error: 'The pre-alert changed. Review the parcel again.', code: 'prealert_changed' }, 409)
   if (/cargo_load_not_receiving/.test(m)) return json(req, { error: 'This load is no longer receiving goods. Open a new load.', code: 'load_not_receiving' }, 409)
   if (/cargo_parcel_duplicate/.test(m)) return json(req, { error: 'This parcel was already received.', code: 'duplicate_parcel' }, 409)
   if (/cargo_load_closed/.test(m)) return json(req, { error: 'This load is closed.', code: 'load_closed' }, 409)
@@ -318,6 +319,7 @@ export function loadOut(row: any, can: Caps, totals?: any) {
   }
   if (can.money) {
     out.fx_iqd_per_usd = Number(row.fx_iqd_per_usd ?? 1680)
+    out.final_cost_usd = row.final_cost_usd == null ? null : Number(row.final_cost_usd)
     out.carrier_rates = row.carrier_rates ?? {}
     out.amount_usd = Number(totals?.amount_usd ?? 0)
     out.paid_lines = totals?.paid_lines ?? 0
@@ -369,10 +371,11 @@ export function loadSummary(load: any, items: any[], rateCard: any[], can: Caps)
     carrier += t.carrier_cost_usd ?? 0
     amount += t.amount_usd
   }
+  if (load.final_cost_usd != null) carrier = Number(load.final_cost_usd)
   Object.assign(total, {
     amount_usd: round2(amount), amount_iqd: Math.round(amount * fx), carrier_cost_usd: round2(carrier),
     profit_usd: round2(amount - carrier), profit_iqd: Math.round((amount - carrier) * fx),
-    unpriced: types.reduce((s, t) => s + t.unpriced, 0), missing_carrier_rates: missingCarrier,
+    unpriced: types.reduce((s, t) => s + t.unpriced, 0), missing_carrier_rates: load.final_cost_usd == null ? missingCarrier : 0,
     paid_usd: round2(items.filter((i) => i.payment_status === 'paid').reduce((s, i) => s + Number(i.amount_usd || 0), 0)),
     fx_iqd_per_usd: fx,
   })
@@ -853,6 +856,10 @@ async function updateLoad(admin: any, staff: any, can: Caps, body: any) {
     if (has(body, 'load_code')) { const c = text(body.load_code); if (!LOAD_CODE.test(c)) throw bad('Load number may use letters, digits, space ( ) / + -'); patch.load_code = c }
     if (has(body, 'notes')) patch.notes = shortText(body.notes, 'Notes', 2000)
   }
+  if (has(body, 'final_cost_usd')) {
+    if (!can.rates) throw forbidden('Only managers and accountants can change costs')
+    patch.final_cost_usd = decimal(body.final_cost_usd, 'Final load cost', 1000000000000)
+  }
   if (has(body, 'fx_iqd_per_usd') || has(body, 'carrier_rates') || has(body, 'carrier_name')) {
     if (!can.rates) throw forbidden('Only managers and accountants can change prices')
     if (has(body, 'fx_iqd_per_usd')) { const fx = decimal(body.fx_iqd_per_usd, 'Exchange rate', 100000); if (!fx) throw bad('Exchange rate must be above 0'); patch.fx_iqd_per_usd = fx }
@@ -896,6 +903,24 @@ async function setLoadStatus(admin: any, staff: any, can: Caps, body: any) {
   return { load: loadOut(data, can) }
 }
 
+// Only accept normalized customer codes and a fixed decision vocabulary.
+// Actor, time, load, tracking and registered customer are set by the server.
+export function scanEvidence(form: FormData, gc: string | null, method: string) {
+  const selected = cleanGc(form.get('scan_selected')) || gc
+  const codes = [...new Set(text(form.get('label_gc')).slice(0,350).split(',').map(cleanGc).filter(Boolean))].slice(0,8)
+  const reason = text(form.get('scan_reason'))
+  const source = text(form.get('scan_source'))
+  const evidence = ['camera','barcode','keys','ocr','manual','photo'].includes(source) ? source : method
+  const derived = codes.length > 1 ? 'multiple' : codes.length && codes[0] !== selected ? 'other'
+    : codes.length ? (reason === 'uncertain' || reason === 'unknown' ? reason : 'match')
+    : reason === 'missing' ? 'missing' : evidence === 'manual' ? 'manual' : 'unverified'
+  const decision = text(form.get('scan_decision')) === 'accepted'
+  if (['other','multiple','uncertain','missing','unknown'].includes(derived) && !decision) {
+    throw bad('The label needs confirmation.')
+  }
+  return { selected, codes, reason: derived, accepted: decision, source: evidence }
+}
+
 // Goods received at the load's origin (Dubai, China or USA). The action keeps
 // its first name, dubai_receive, for the Staff Console already in use.
 async function originReceive(admin: any, staff: any, can: Caps, form: FormData) {
@@ -921,6 +946,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const bulk = YES.has(text(form.get('bulk')).toLowerCase())
   const prealertOk = YES.has(text(form.get('prealert_ok')).toLowerCase())
   const session = bulk ? sessionId(form.get('session')) : null
+  if (bulk && (!session || !tracking)) throw bad('A scan session and tracking number are required for bulk receive')
   // One sticker per carton received now (one for loose pieces).
   const wantStickers = !bulk && YES.has(text(form.get('stickers')).toLowerCase())
   const stickerCount = boxes > 0 ? boxes : 1
@@ -948,7 +974,9 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const label = customer ? text(customer.name) || gc || '' : text(form.get('customer_label'))
   if (!label) throw bad('GC customer code or customer name is required')
   if (label.length > 120) throw bad('Customer name must be at most 120 characters')
-  if (bulk && prealert && !prealertOk && !(customer && String(customer.id) === String(prealert.customer.id))) {
+  const reviewedOwner = cleanGc(form.get('prealert_gc'))
+  const confirmed = Boolean(prealertOk && reviewedOwner && prealert && reviewedOwner === cleanGc(prealert.customer.gc_code))
+  if (prealert && !confirmed && !(customer && String(customer.id) === String(prealert.customer.id))) {
     throw new Fail(409, 'This parcel was registered in advance for another customer.', {
       code: 'prealert_other_customer', tracking_number: tracking, owner: { gc_code: prealert.customer.gc_code ?? null, name: prealert.customer.name ?? null },
     })
@@ -966,8 +994,10 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     if (r.data) rate = Number(r.data.sell_usd_per_kg)
   }
 
+  const review = tracking ? scanEvidence(form,gc,readMethod) : null
   const up = await uploadPhotos(admin, form, `cargo/${loadId}/${origin}/${receivedOn}`, false)
-  const { data, error } = await admin.rpc('cargo_receive_line_v2', {
+  const { data, error } = await admin.rpc(tracking ? 'cargo_receive_reviewed_v1' : 'cargo_receive_line_v2', {
+    ...(tracking ? { p_review: review, p_prealert_id: prealert?.id ?? null, p_confirmed: confirmed } : {}),
     p_load_id: loadId, p_customer_id: customer?.id ?? null, p_gc_code: gc, p_label: label, p_item_type: type,
     p_boxes: boxes, p_pieces: pieces, p_dubai_weight_kg: dubaiKg, p_cbm: cbm, p_received_on: receivedOn,
     p_photos: up.photos, p_rate_usd_per_kg: rate, p_actor: staff.id,

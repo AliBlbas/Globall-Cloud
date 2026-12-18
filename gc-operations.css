@@ -1,0 +1,6 @@
+.gc-journal,.gc-journal-row{display:grid;gap:.75rem;min-width:0;overflow-wrap:anywhere}
+.gc-journal-row{padding:1rem 0;border-block-end:1px solid currentColor}
+.gc-journal-row .actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.gc-journal-row button{min-height:44px}
+.gc-journal-row bdi{direction:ltr;unicode-bidi:isolate}
+.gc-journal-row button[hidden]{display:none!important}

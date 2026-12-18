@@ -200,9 +200,9 @@
     setTimeout(() => el.remove(), 4200);
   }
 
-  async function api(path, { method = 'GET', json, form, timeout = 25000 } = {}) {
+  async function api(path, { method = 'GET', json, form, actorId, timeout = 25000 } = {}) {
     const session = (await window.gcSupabase?.auth.getSession())?.data?.session;
-    if (!session?.access_token) throw new Error('Unauthorized');
+    if (!session?.access_token || (actorId && (session.user?.id !== actorId || window.gcStaffIdentity?.id !== actorId))) throw new Error('Unauthorized');
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeout);
     try {
@@ -217,7 +217,7 @@
       throw e;
     } finally { clearTimeout(timer); }
   }
-  const post = (action, data) => api('', { method: 'POST', json: { action, data } });
+  const post = (action, data, actorId) => api('', { method: 'POST', json: { action, data }, actorId });
 
   // Phone photos are 2–5 MB: gcMedia re-encodes them on the phone (1600 px, ~250 KB)
   // before upload and keeps the original whenever that fails. The code below is the
@@ -339,12 +339,14 @@
     if (!ops()) return '';
     const b = [];
     b.push('<button class="btn gl-op" data-op="dashboard">📊 داشبۆرد</button>');
+    if (window.gcScanJournal && (can.erbil || can.origins?.length)) b.push('<button class="btn gl-op" data-op="pending" translate="no">' + esc(window.gcScanJournal.heading()) + '</button>');
     if (can.erbil && erbilWork) b.push('<button class="btn gl-op" data-op="erbilScan">📥 سکانی هەولێر</button>');
     if ((can.deliver || can.rates) && erbilWork) b.push('<button class="btn gl-op" data-op="delivery">🚚 گەیاندن بە وێنە</button>');
     if (can.money) b.push('<button class="btn gl-op" data-op="accounts">💵 حساب و قەرز</button>');
     return '<div class="gl-ops" role="group" aria-label="کارەکانی دوای گەیشتن">' + b.join('') + '</div>';
   }
   function bindOps(root) {
+    window.gcScanJournal?.refresh();
     root.querySelectorAll('[data-op]').forEach((b) => b.addEventListener('click', () => {
       const run = ops()?.[b.dataset.op];
       if (typeof run !== 'function') return;
@@ -1014,6 +1016,20 @@
       fd.append('received_on', m.querySelector('#glDate').value);
       const t = cleanTracking(track.value);
       if (t) { fd.append('tracking_number', t); fd.append('read_method', readMethod); if (carrier) fd.append('carrier', carrier); }
+      if (t) {
+        const info = scannedLabel?.tracking === t ? scannedLabel.info : null;
+        if (info && window.gcLabelReader?.customerCheck) {
+          const check = window.gcLabelReader.customerCheck(nocode.checked ? '' : selectedOwner(), info);
+          fd.set('label_gc',check.codes.join(','));
+          fd.set('scan_reason',check.reason || 'match');
+          fd.set('scan_decision','accepted');
+          fd.set('scan_source',readMethod === 'ocr' ? 'ocr' : 'barcode');
+        }
+        if (prealert && selectedOwner() && selectedOwner() !== prealert.customer?.gc_code) {
+          fd.set('prealert_ok','1');
+          fd.set('prealert_gc',prealert.customer?.gc_code || '');
+        }
+      }
       if (stickerBox?.checked) fd.append('stickers', '1');
       const dkg = m.querySelector('#glDkg').value.trim(); if (dkg) fd.append('dubai_weight_kg', dkg);
       const cbmIn = m.querySelector('#glCbm')?.value.trim(); if (cbmIn) fd.append('cbm', cbmIn);

@@ -498,6 +498,7 @@
     document.title = 'Globall Cloud — Staff OS V5';
     renderSurface(shellHTML());
     bindShell();
+    window.dispatchEvent?.(new CustomEvent('gc:staff-verified'));
     void refreshRuntimeHealth();
   }
 
@@ -654,7 +655,7 @@
     document.getElementById('logoutBtn')?.addEventListener('click', async () => {
       try {
         await state.client.auth.signOut();
-        state.session=null; state.staff=null; state.loginAttempted=false;
+        state.session=null; state.staff=null; window.gcStaffIdentity=null; state.loginAttempted=false;
         // Clear the V5 handoff URL after logout so the edge middleware routes
         // the next visit back through the isolated secure login page.
         location.replace('/staff');
