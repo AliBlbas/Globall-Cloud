@@ -17,6 +17,7 @@
     office: ['ئامرازەکانی ستاف','أدوات الموظفين','Staff tools'],
     cargo: ['بارەکانی کارگۆ', 'شحنات البضائع', 'Cargo loads'],
     individual: ['بارە تاکەکانی کڕیاران', 'شحنات العملاء الفردية', 'Individual customer shipments'],
+    credits: ['سەرچاوەی وێنەکان', 'مصادر الصور', 'Photo credits'],
     hello: ['بەخێربێیت', 'أهلًا', 'Welcome'],
     loads: ['بینینی بارەکان', 'عرض الشحنات', 'View loads'],
     depot: ['کۆگاکان', 'المستودعات', 'Warehouses'],
@@ -371,7 +372,22 @@
     input.focus();
   }
 
+  function photoCredits(section) {
+    let link=section.querySelector(':scope > .ws-photo-source');
+    if (!link) {
+      link=document.createElement('a');
+      link.className='ws-photo-source';
+      link.href='/app/staff-photos/credits.html?v=20261218-photos-1';
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      link.setAttribute('translate','no');
+      section.append(link);
+    }
+    link.textContent=t('credits');
+  }
+
   function banner(hero,actor,stamp) {
+    photoCredits(hero.parentElement);
     const name=(actor.fullName||'').trim().split(/\s+/)[0];
     hero.setAttribute('translate','no');
     hero.innerHTML = `<div class="ws-welcome">
@@ -385,6 +401,7 @@
   }
 
   function branchCards(hub,rows) {
+    photoCredits(hub);
     const warehouse = hub.classList.contains('gcs-warehouse-hub');
     const heading = hub.querySelector('h1');
     if (!warehouse && heading) {
@@ -401,7 +418,7 @@
       const snippet = warehouse ? '' : `<span class="ws-branch-tally">${rows && rows.length<200 ? `<bdi>${count(loads.length)}</bdi> ${unitText('active',loads.length)}` : ''}</span>`;
       const desc = warehouse ? `<small>${key==='erbil'?t('arrived'):t('receiving')}</small>` : '';
       btn.setAttribute('translate','no');
-      btn.innerHTML=`<span class="ws-branch-graphic ws-city-${key}"></span>
+      btn.innerHTML=`<span class="ws-branch-graphic ws-city-${key}" aria-hidden="true"></span>
         <strong>${t(key)}${icon('arrow')}</strong>
         ${snippet}<span class="ws-routes">${routes.map(mode=>`<span>${icon(mode)}${t(mode)}</span>`).join('')}</span>`;
       if (desc) btn.insertAdjacentHTML('beforeend',desc);

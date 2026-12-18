@@ -233,24 +233,26 @@
     .ws-staff .topbar .ws-search > span { display:none!important }
   }
 
-  /* Overview. The illustration is decorative and never carries status. */
+  /* The photo sits at the reading edge opposite the controls. Shift the crop, never mirror the image. */
   .ws-staff #view[data-gc-view=overview] > * { margin:0!important; width:100%!important; min-width:0!important }
   .ws-staff .gc-main .tower-hero {
-    position:relative!important; isolation:isolate!important; min-height:166px!important; border:0!important;
+    position:relative!important; isolation:isolate!important; min-height:188px!important; border:0!important;
     padding:23px clamp(20px,2vw,36px)!important; display:flex!important; justify-content:flex-start!important;
     align-items:center!important; overflow:hidden!important; border-radius:var(--ws-radius)!important;
-    background:linear-gradient(112deg,#123757 5%,#124666 58%,#087887)!important; box-shadow:none!important;
+    --ws-fade:to right; --ws-port:url("/app/staff-photos/port.jpg?v=20261218-photos-1");
+    background:#0b2942!important; box-shadow:none!important;
     color:white!important; text-align:start!important;
   }
-  html[dir=rtl] .ws-staff .tower-hero { background:linear-gradient(248deg,#123757 5%,#124666 58%,#087887)!important }
+  html[dir=rtl] .ws-staff .tower-hero { --ws-fade:to left }
   .ws-staff .gc-main .tower-hero::after { content:none!important }
   .ws-staff .gc-main .tower-hero::before {
-    content:""!important; position:absolute!important; inset:0!important; z-index:-1!important;
-    width:100%!important; height:100%!important; transform:none!important; opacity:1!important;
-    background: url("/app/staff-freight.svg?v=20261218-desk-1") right bottom / auto 102% no-repeat!important;
+    content:""!important; position:absolute!important; inset:auto!important; inset-block:0!important;
+    inset-inline-end:0!important; z-index:-1!important; width:min(64%,508px)!important;
+    height:100%!important; transform:none!important; opacity:1!important;
+    background:linear-gradient(var(--ws-fade),#0b2942 0%,rgba(11,41,66,.95) 16%,rgba(11,41,66,.14) 46%,transparent 64%),
+      var(--ws-port) center 49% / cover no-repeat!important;
     border:0!important; border-radius:0!important; pointer-events:none!important;
   }
-  html[dir=rtl] .ws-staff .tower-hero::before { transform:scaleX(-1)!important }
   .ws-staff .tower-hero .ws-welcome { width:62%!important; min-width:0!important; padding:0!important; margin:0!important }
   .ws-staff .ws-welcome .ws-stamp {
     font-size:13px!important; line-height:1.6!important; display:flex!important; gap:6px!important; align-items:center!important;
@@ -277,7 +279,6 @@
   .ws-staff .ws-start button:focus-visible { outline-color:white!important }
   .ws-staff .ws-start .ws-icon { width:18px!important; height:18px!important }
   @media (min-width:901px) and (max-width:1160px), (max-width:870px) {
-    .ws-staff .gc-main .tower-hero::before { background-size:57% auto!important }
     .ws-staff .ws-stamp > span { display:none!important }
   }
 
@@ -504,9 +505,17 @@
     .ws-staff .gc-main > #view { padding-top:13px!important }
     .ws-staff .gc-main .tower-hero { padding:16px!important; min-height:140px!important; align-items:flex-start!important }
     .ws-staff .tower-hero .ws-welcome { width:100%!important }
-    .ws-staff .gc-main .tower-hero::before { background-size:auto 83%!important; background-position:right -26px bottom!important }
+    .ws-staff .gc-main .tower-hero::before {
+      width:70%!important; inset-inline-end:-10%!important;
+      background:linear-gradient(var(--ws-fade),#0b2942 0%,rgba(11,41,66,.94) 29%,rgba(11,41,66,.11) 53%,transparent 71%),
+        var(--ws-port) center 47% / cover no-repeat!important;
+    }
     .ws-staff .tower-hero .ws-welcome h1 { font-size:23px!important; margin:7px 0 13px!important; max-width:60%!important }
-    .ws-staff .ws-welcome .ws-stamp { font-size:12px!important }
+    .ws-staff .ws-welcome .ws-stamp {
+      font-size:12px!important; max-width:65%!important; color:#e1f3f7!important; flex-wrap:nowrap!important;
+    }
+    .ws-staff .ws-welcome .ws-stamp bdi { min-width:0!important; white-space:normal!important }
+    .ws-staff .ws-welcome .ws-stamp .ws-icon { flex:none!important }
     .ws-staff .ws-start { gap:7px!important }
     .ws-staff .ws-start button { font-size:12px!important; padding:8px 10px!important; gap:5px!important }
     .ws-staff .ws-start .ws-icon { width:16px!important; height:16px!important }
@@ -536,7 +545,7 @@
     .ws-staff .ws-legend button { gap:8px!important; padding:0 5px!important; font-size:13px!important }
   }
   @media(max-width:520px) {
-    .ws-staff .gc-main .tower-hero::before { background-size:68% auto!important; background-position:right -35px bottom 7px!important }
+    .ws-staff .gc-main .tower-hero { --ws-port:url("/app/staff-photos/port-small.jpg?v=20261218-photos-1") }
     .ws-staff .ws-start button:nth-child(2) .ws-icon { display:none!important }
     .ws-staff .ws-start button { padding:6px 9px!important }
     .ws-staff .ws-start button:nth-child(2) { background:#173d59!important }
@@ -623,12 +632,19 @@
     overflow:hidden!important; text-align:start!important; white-space:normal!important;
   }
   .ws-staff .ws-hub .ws-branch-graphic {
-    display:block!important; width:100%!important; aspect-ratio:2.5!important; margin-bottom:14px!important;
-    background:url("/app/staff-hubs.svg?v=20261218-desk-1") 0 50% / 400% auto no-repeat!important;
+    display:block!important; width:100%!important; aspect-ratio:2!important; margin-bottom:14px!important;
+    background:var(--ws-wash) var(--ws-photo) center var(--ws-horizon,50%) / cover no-repeat!important;
   }
-  .ws-staff .ws-branch-graphic.ws-city-china { background-position:33.3333% 50%!important }
-  .ws-staff .ws-branch-graphic.ws-city-usa { background-position:66.6667% 50%!important }
-  .ws-staff .ws-branch-graphic.ws-city-erbil { background-position:100% 50%!important }
+  .ws-staff .ws-city-dubai { --ws-photo:url("/app/staff-photos/dubai.jpg?v=20261218-photos-1"); --ws-horizon:12% }
+  .ws-staff .ws-city-china { --ws-photo:url("/app/staff-photos/shanghai.jpg?v=20261218-photos-1") }
+  .ws-staff .ws-city-usa { --ws-photo:url("/app/staff-photos/manhattan.jpg?v=20261218-photos-1"); --ws-horizon:60% }
+  .ws-staff .ws-city-erbil { --ws-photo:url("/app/staff-photos/erbil.jpg?v=20261218-photos-1") }
+  .ws-staff #view .ws-photo-source {
+    display:flex!important; min-height:44px!important; justify-content:center!important; align-items:center!important;
+    width:fit-content!important; margin:5px auto 0!important; font-size:12px!important; font-weight:500!important;
+    text-decoration:underline!important; text-underline-offset:3px!important; color:var(--ws-muted)!important;
+  }
+  .ws-staff #view .ws-photo-source:is(:focus-visible,:hover) { color:var(--ws-brand)!important }
   .ws-staff .ws-hub .gcs-places button strong {
     display:flex!important; align-items:center!important; justify-content:space-between!important;
     font-size:20px!important; font-weight:720!important; color:var(--ws-text)!important; line-height:1.4!important;

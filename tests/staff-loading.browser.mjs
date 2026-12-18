@@ -21,7 +21,8 @@ try{
   const login=await guest.newPage();
   const requested=[];
   login.on('request',req=>{
-    const url=new URL(req.url());if(assets.includes(url.pathname+url.search))requested.push(url.pathname);
+    const url=new URL(req.url());
+    if(assets.includes(url.pathname+url.search)||url.pathname.startsWith('/app/staff-photos/'))requested.push(url.pathname);
   });
   await installMocks(login);
   await login.goto('/staff-os-v5.html?tab=overview');
@@ -30,7 +31,7 @@ try{
   assert.deepEqual(requested,[]);
   assert.equal(await login.locator('[data-gc-warm],[data-gc-enhancement-script]').count(),0);
   await guest.close();
-  console.log('Signed-out screen did not request any of the optional tools');
+  console.log('Signed-out screen did not request optional tools or staff photographs');
   const durations=[];
   for(let pass=0;pass<3;pass++){
     let start=0,active=0,peak=0;

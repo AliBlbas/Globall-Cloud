@@ -12,6 +12,18 @@ const overflow = async (page,more='') => page.evaluate(extra=>{
   return [...document.querySelectorAll(selectors+extra)].filter(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth+1)
     .map(x=>[x.id||x.className,x.scrollWidth,x.clientWidth]);
 },more);
+const checkPhoto=async (locator,name,pseudo=null)=>{
+  const result=await locator.evaluate(async(el,pseudo)=>{
+    const style=getComputedStyle(el,pseudo);
+    const raw=style.backgroundImage.match(/url\(["']?([^"')]+)/)?.[1];
+    if (!raw || new URL(raw).origin!==location.origin) return null;
+    const img=new Image();
+    img.src=raw;
+    await img.decode();
+    return [new URL(img.src).pathname,img.naturalWidth,style.transform];
+  },pseudo);
+  assert.deepEqual(result,['/app/staff-photos/'+name+'.jpg',name==='port'?960:500,'none']);
+};
 const choose = (page,code) => page.locator('.top-actions [data-site-lang]').selectOption(code);
 const card = (page,key) => page.locator('[data-ws-filter="'+key+'"]');
 const tab = (page,key) => page.evaluate(t=>window.gcStaffLoadTab(t),key);
@@ -53,6 +65,7 @@ try {
   assert.deepEqual(await page.locator(stats).allTextContents(),['2','1','2','4']);
   assert.deepEqual(await page.locator('.ws-legend bdi').allTextContents(),['2','2','1']);
   assert.equal(await page.locator('.ws-donut bdi').textContent(),'5');
+  await checkPhoto(page.locator('.tower-hero'),'port-small','::before');
   const initialReads=()=>seen.filter(s=>s.startsWith('GET ') && s.includes('cargo-loads?view=loads')).length;
   assert.equal(initialReads(),1);
   await card(page,'shipped').click();
@@ -67,6 +80,7 @@ try {
     assert.equal(await page.locator('[data-ws-mode=sea]').getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('#view .ws-code').innerText(),'CN-SEA-1');
     assert.equal(await page.locator('.tower-meta-date bdi').getAttribute('dir'),lang==='en'?'ltr':'rtl');
+    assert.equal(await page.locator('#view .ws-photo-source').textContent(),{ar:'مصادر الصور',en:'Photo credits',ckb:'سەرچاوەی وێنەکان'}[lang]);
     if (lang==='ckb') assert.doesNotMatch(await page.locator('.ws-stamp').innerText(),/[a-z]/i);
     for (const width of sizes) {
       await page.setViewportSize({width,height:844});
@@ -74,6 +88,7 @@ try {
       await checkControls(page);
     }
   }
+  await checkPhoto(page.locator('.tower-hero'),'port','::before');
   assert.equal(initialReads(),1,'Changing language or filter fetched cargo again');
   console.log('75 language and width combinations passed');
   await page.setViewportSize({width:390,height:844});
@@ -93,6 +108,20 @@ try {
   await page.locator('[data-place=dubai] .ws-branch-tally bdi').waitFor();
   assert.equal(initialReads(),2,'Visible branches refresh their totals once');
   assert.equal(await page.locator('.ws-branch-graphic').count(),4);
+  for(const [key,name] of Object.entries({dubai:'dubai',china:'shanghai',usa:'manhattan',erbil:'erbil'})){
+    await checkPhoto(page.locator('.ws-city-'+key),name);
+  }
+  const creditLink=page.locator('#view .ws-photo-source');
+  assert.equal(await creditLink.getAttribute('rel'),'noopener noreferrer');
+  const sources=await context.newPage();
+  await sources.goto(await creditLink.getAttribute('href'));
+  assert.equal(await sources.locator('li a[href^="https://commons.wikimedia.org/"]').count(),5);
+  assert.equal(await sources.locator('li a[href^="https://creativecommons.org/licenses/"]').count(),5);
+  assert.ok(await sources.evaluate(()=>[...document.images].every(img=>img.naturalWidth>0)));
+  await sources.setViewportSize({width:320,height:640});
+  assert.deepEqual(await overflow(sources),[]);
+  await sources.close();
+  console.log('Both port sizes, all four branch photographs and attribution links passed');
   assert.equal(await page.locator('[data-place=dubai] .ws-icon-sea').count(),1);
   assert.equal(await page.locator('[data-place=usa] .ws-icon-sea').count(),0);
   await page.locator('[data-place=china]').click();

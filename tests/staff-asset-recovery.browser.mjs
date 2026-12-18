@@ -75,6 +75,32 @@ try {
     await fallback.context.close();
   }
   console.log('Existing staff navigation remains usable after both attempts to load workspace CSS or JS fail.');
+
+  // The photographs carry no operational state. Even a full image outage
+  // must leave the actual controls and branch information intact.
+  const blocked=new Set();
+  const offline=await staffPage(browser,{
+    tab:'overview', width:375, beforeNavigate:async p=>{
+      await p.route('**/app/staff-photos/*.jpg*',async route=>{
+        blocked.add(new URL(route.request().url()).pathname);
+        await route.fulfill({status:503,contentType:'text/plain',body:'Image unavailable'});
+      });
+    }
+  });
+  const mobile=offline.page;
+  await mobile.locator('.ws-welcome h1').waitFor();
+  await mobile.locator('.ws-stat').first().waitFor();
+  assert.equal(await mobile.locator('.ws-stat').count(),4);
+  await mobile.locator('.ws-start [data-ws-go=shipments]').click();
+  await mobile.locator('.ws-hub [data-place=china] .ws-branch-tally bdi').waitFor();
+  assert.equal(await mobile.locator('.ws-hub [data-place] strong').count(),4);
+  await mobile.locator('.ws-hub [data-place=china]').click();
+  await mobile.locator('.gl-region-card').waitFor();
+  assert.equal(blocked.size,5);
+  assert.deepEqual(offline.errors,[]);
+  assert.deepEqual(offline.seen.filter(s=>/^(POST|DELETE|PUT|PATCH) /.test(s)),[]);
+  await offline.context.close();
+  console.log('Dashboard and branch selection work with all five photographs unavailable.');
 } finally {
   await browser.close();
 }
