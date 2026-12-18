@@ -70,7 +70,7 @@ fs.cpSync(out, legacyOut, { recursive: true });
 
 const failures = [];
 for (const required of ['index.html', '404.html', 'staff-os-v5.html', '_headers', '_redirects', 'app/portal.js', 'app/portal.css',
-  'gc-barcode-worker-20261218.js', 'vendor/zxing-wasm-3.1.9/reader.js', 'vendor/zxing-wasm-3.1.9/zxing_reader.wasm',
+  'gc-staff-mfa.js', 'gc-barcode-worker-20261218.js', 'vendor/zxing-wasm-3.1.9/reader.js', 'vendor/zxing-wasm-3.1.9/zxing_reader.wasm',
   'vendor/supabase-2.120.0.js', 'functions/_middleware.js', 'functions/api/health.js', 'functions/api/ready.js']) {
   if (!fs.existsSync(path.join(out, required))) failures.push(`missing required file ${required}`);
 }

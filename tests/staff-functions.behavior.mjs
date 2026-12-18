@@ -1,3 +1,4 @@
+import {linkAssurance} from './support/assurance.mjs'
 /*
  * Behavioural tests for the staff Edge Functions that are deployed with
  * verify_jwt = true and authorise in code (role, branch, money fields).
@@ -23,7 +24,7 @@ async function load(name) {
   const src = fs.readFileSync(path.join(ROOT, `supabase/functions/${name}/index.ts`), 'utf8')
   const diag = ts.transpileModule(src, { reportDiagnostics:true, compilerOptions:{ target:'ES2022', module:'ES2022' } })
   if (diag.diagnostics?.length) throw new Error(name + ' syntax: ' + diag.diagnostics.map(d=>ts.flattenDiagnosticMessageText(d.messageText,'\n')).join('; '))
-  const js = diag.outputText.replace(/from 'npm:@supabase\/supabase-js@2'|from "npm:@supabase\/supabase-js@2"/, `from '${STUB_URL}'`)
+  const js = linkAssurance(diag.outputText).replace(/from 'npm:@supabase\/supabase-js@2'|from "npm:@supabase\/supabase-js@2"/, `from '${STUB_URL}'`)
   const file = path.join(OUT, `${name}.mjs`)
   fs.writeFileSync(file, js)
   lastModule = await import(`${pathToFileURL(file).href}?${Date.now()}`)

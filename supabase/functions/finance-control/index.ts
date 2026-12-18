@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 const ORIGINS=new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const ROLES=new Set(['super_admin','admin','accountant','finance'])
@@ -6,7 +7,7 @@ const json=(req:Request,b:unknown,status=200)=>new Response(JSON.stringify(b),{s
 async function auth(req:Request){
   const url=Deno.env.get('SUPABASE_URL')||'',anon=Deno.env.get('SUPABASE_ANON_KEY')||Deno.env.get('SUPABASE_PUBLISHABLE_KEY')||'',service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||Deno.env.get('SUPABASE_SECRET_KEY')||'',authorization=req.headers.get('Authorization')||''
   if(!url||!anon||!service||!/^Bearer\s+/i.test(authorization))throw Error('Unauthorized')
-  const ac=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:authorization}}});const u=await ac.auth.getUser();if(u.error||!u.data.user)throw Error('Unauthorized')
+  const ac=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:authorization}}});const u=await assuredUser(req, ac.auth.getUser());if(u.error||!u.data.user)throw Error('Unauthorized')
   const db=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});const s=await db.from('staff').select('id,role,is_active').eq('id',u.data.user.id).maybeSingle();if(s.error)throw s.error;if(!s.data?.is_active||!ROLES.has(String(s.data.role)))throw Error('Finance permission required');return {db,reader:ac,role:String(s.data.role)}
 }
 

@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
@@ -41,7 +42,7 @@ const text = (value: unknown, max = 500) => {
 const numberOrNull = (value: unknown) => {
   if (value === null || value === undefined || value === '') return null
   const number = Number(value)
-  if (!Number.isFinite(number)) throw new Error('Invalid numeric value')
+  if (!Number.isFinite(number)) throw new InvalidRequest()
   return number
 }
 
@@ -81,25 +82,85 @@ const authenticateStaff = async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { headers: { Authorization: authorization } },
   })
-  const user = await userClient.auth.getUser()
+  const user = await assuredUser(req, userClient.auth.getUser())
   if (user.error || !user.data.user) {
     throw new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: cors(req) })
   }
   const service = serviceClient()
   const staff = await service
     .from('staff')
-    .select('id,full_name,role,branch,is_active')
+    .select('id,full_name,role,branch,is_active,active')
     .eq('id', user.data.user.id)
     .maybeSingle()
   if (staff.error) throw staff.error
-  if (!staff.data?.is_active) {
+  if (!staff.data?.is_active || staff.data.active === false || staff.data.id !== user.data.user.id) {
     throw new Response(JSON.stringify({ error: 'Active staff account required' }), { status: 403, headers: cors(req) })
   }
-  return { service, staff: staff.data as Staff }
+  const actor = staff.data as Staff
+  requireRole(actor, READ)
+  const fixed = new Map([['warehouse_uae','dubai'], ['warehouse_china','china'], ['warehouse_erbil','erbil']]).get(actor.role)
+  const branch = actor.branch === 'uae' ? 'dubai' : actor.branch
+  if (!branch || !['dubai','china','erbil','usa','all'].includes(branch) ||
+      (fixed && branch !== 'all' && fixed !== branch)) throw new Forbidden()
+  return { service, staff: { ...actor, branch: fixed || branch } }
 }
 
-const requireRole = (staff: Staff, roles: string[]) => {
-  if (!roles.includes(staff.role)) throw new Error(`Role required: ${roles.join(', ')}`)
+class Forbidden extends Error {}
+class InvalidRequest extends Error {}
+const ADMIN = ['admin','super_admin']
+const FINANCE = [...ADMIN,'accountant']
+const OPS = [...ADMIN,'operations','warehouse','warehouse_china','warehouse_uae','warehouse_erbil']
+const READ = [...OPS,'staff','accountant']
+const requireRole = (staff: Staff, roles: readonly string[]) => {
+  if (!roles.includes(staff.role)) throw new Forbidden()
+}
+
+// These service-role RPCs must be authorized before their first side effect.
+// Shared batches, quotes, company reports and the queue have no branch bound.
+const actions = new Map<string, {roles: string[], global?: boolean}>([
+  ['transition_shipment', {roles: OPS}],
+  ['upsert_package', {roles: OPS}],
+  ['upsert_customs', {roles: OPS}],
+  ['upsert_consolidation', {roles: ADMIN, global: true}],
+  ['attach_package', {roles: ADMIN, global: true}],
+  ['upsert_invoice', {roles: FINANCE}],
+  ['record_payment', {roles: FINANCE}],
+  ['resolve_exception', {roles: FINANCE}],
+  ['approve_quote', {roles: ADMIN, global: true}],
+  ['record_warehouse_movement', {roles: ADMIN}],
+  ['upsert_route_leg', {roles: ADMIN}],
+  ['register_document', {roles: ADMIN}],
+  ['upload_document', {roles: [...ADMIN, 'staff']}],
+  ['get_report', {roles: FINANCE, global: true}],
+  ['process_outbox', {roles: ADMIN, global: true}],
+  ['cancel_outbox', {roles: ADMIN, global: true}],
+])
+const authorize = (staff: Staff, action: string | null) => {
+  const policy = action && actions.get(action)
+  if (!policy || (policy.global && staff.branch !== 'all')) throw new Forbidden()
+  requireRole(staff, policy.roles)
+}
+
+const uuid = (v: unknown): v is string => typeof v === 'string' &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
+
+const requireShipment = async (service: ReturnType<typeof serviceClient>, staff: Staff, id: unknown) => {
+  if (!uuid(id)) throw new Forbidden()
+  const result = await service.from('shipments').select('id,branch,archived_at').eq('id', id).maybeSingle()
+  if (result.error) throw result.error
+  const row = result.data
+  if (!row || row.archived_at || row.id !== id.toLowerCase() ||
+      (staff.branch !== 'all' && row.branch !== staff.branch)) throw new Forbidden()
+  return row.id as string
+}
+
+// Resolve related records from the database. A client-supplied shipment or
+// role never grants access to a payment, exception, linked receipt or package.
+const linkedShipment = async (service: ReturnType<typeof serviceClient>, staff: Staff,
+    table: 'shipment_invoices' | 'logistics_exceptions' | 'shipment_packages' | 'warehouse_receipts', id: string | number) => {
+  const row = await service.from(table).select('shipment_id').eq('id', id).maybeSingle()
+  if (row.error) throw row.error
+  return requireShipment(service, staff, row.data?.shipment_id)
 }
 
 const audit = async (service: ReturnType<typeof serviceClient>, staff: Staff, action: string, targetId: string, details: Json = {}) => {
@@ -114,10 +175,11 @@ const audit = async (service: ReturnType<typeof serviceClient>, staff: Staff, ac
 }
 
 const transition = async (service: ReturnType<typeof serviceClient>, staff: Staff, data: Json, req: Request) => {
-  const shipmentId = text(data.shipment_id, 128)
+  const shipmentId = await requireShipment(service, staff, data.shipment_id)
   const status = text(data.to_status, 64)
   const step = Number(data.to_step)
   if (!shipmentId || !status || !Number.isInteger(step)) throw new Error('shipment_id, to_status and integer to_step are required')
+  if (['pending','booked','cancelled','archived'].includes(status.toLowerCase())) requireRole(staff, ADMIN)
   const result = await service.rpc('record_shipment_transition', {
     p_actor_id: staff.id,
     p_shipment_id: shipmentId,
@@ -134,9 +196,13 @@ const transition = async (service: ReturnType<typeof serviceClient>, staff: Staf
 }
 
 const packageUpsert = async (service: ReturnType<typeof serviceClient>, staff: Staff, data: Json) => {
-  const shipmentId = text(data.shipment_id, 128)
+  const shipmentId = await requireShipment(service, staff, data.shipment_id)
   const packageCode = text(data.package_code, 120)
   if (!shipmentId || !packageCode) throw new Error('shipment_id and package_code are required')
+  if (typeof data.package_code !== 'string' || data.package_code.trim() !== packageCode) throw new InvalidRequest()
+  const prior = await service.from('shipment_packages').select('shipment_id').eq('package_code', packageCode).maybeSingle()
+  if (prior.error) throw prior.error
+  if (prior.data && prior.data.shipment_id !== shipmentId) throw new Forbidden()
   const result = await service.rpc('upsert_shipment_package', {
     p_actor_id: staff.id,
     p_shipment_id: shipmentId,
@@ -154,7 +220,7 @@ const packageUpsert = async (service: ReturnType<typeof serviceClient>, staff: S
 }
 
 const customsUpsert = async (service: ReturnType<typeof serviceClient>, staff: Staff, data: Json) => {
-  const shipmentId = text(data.shipment_id, 128)
+  const shipmentId = await requireShipment(service, staff, data.shipment_id)
   if (!shipmentId) throw new Error('shipment_id is required')
   const result = await service.rpc('upsert_shipment_customs_case', {
     p_actor_id: staff.id,
@@ -196,6 +262,8 @@ const packageAttach = async (service: ReturnType<typeof serviceClient>, staff: S
   const batchId = text(data.batch_id, 80)
   const packageId = text(data.package_id, 80)
   if (!batchId || !packageId) throw new Error('batch_id and package_id are required')
+  if (!uuid(batchId) || !uuid(packageId)) throw new InvalidRequest()
+  await linkedShipment(service, staff, 'shipment_packages', packageId)
   const result = await service.rpc('attach_package_to_consolidation', {
     p_actor_id: staff.id,
     p_batch_id: batchId,
@@ -208,8 +276,12 @@ const packageAttach = async (service: ReturnType<typeof serviceClient>, staff: S
 const invoiceUpsert = async (service: ReturnType<typeof serviceClient>, staff: Staff, data: Json) => {
   requireRole(staff, ['admin', 'super_admin', 'accountant'])
   const invoiceNumber = text(data.invoice_number, 120)
-  const shipmentId = text(data.shipment_id, 128)
+  const shipmentId = await requireShipment(service, staff, data.shipment_id)
   if (!invoiceNumber || !shipmentId) throw new Error('invoice_number and shipment_id are required')
+  const prior = await service.from('shipment_invoices').select('shipment_id')
+    .eq('invoice_number', invoiceNumber.toUpperCase()).maybeSingle()
+  if (prior.error) throw prior.error
+  if (prior.data && prior.data.shipment_id !== shipmentId) throw new Forbidden()
   const result = await service.rpc('upsert_shipment_invoice_template', {
     p_actor_id: staff.id,
     p_invoice_number: invoiceNumber,
@@ -239,20 +311,38 @@ const paymentRecord = async (service: ReturnType<typeof serviceClient>, staff: S
   requireRole(staff, ['admin', 'super_admin', 'accountant'])
   const invoiceId = text(data.invoice_id, 80)
   const amount = numberOrNull(data.amount)
-  if (!invoiceId || amount === null) throw new Error('invoice_id and amount are required')
+  const type = data.transaction_type ?? 'payment'
+  const key = data.idempotency_key
+  if (!uuid(invoiceId) || typeof data.amount !== 'number' || !amount || amount <= 0 ||
+      (type !== 'payment' && type !== 'refund') || (data.status ?? 'succeeded') !== 'succeeded' ||
+      (data.provider ?? 'manual') !== 'manual' || typeof key !== 'string' ||
+      !/^[a-z0-9_-]{8,180}$/i.test(key)) throw new InvalidRequest()
+  const shipmentId = await linkedShipment(service, staff, 'shipment_invoices', invoiceId)
+  if (data.shipment_id != null && data.shipment_id !== shipmentId) throw new Forbidden()
+  const matches = (row: Json) => row.invoice_id === invoiceId && row.shipment_id === shipmentId &&
+    row.transaction_type === type && Number(row.amount) === amount && row.provider === 'manual' &&
+    row.status === 'succeeded' && row.created_by === staff.id
+  // The underlying routine replays by key. Never return a transaction from
+  // a different invoice, caller, amount or type, including on a racing retry.
+  const prior = await service.from('payment_transactions')
+    .select('invoice_id,shipment_id,transaction_type,amount,provider,status,created_by')
+    .eq('idempotency_key', key).maybeSingle()
+  if (prior.error) throw prior.error
+  if (prior.data && !matches(prior.data)) throw new Forbidden()
   const result = await service.rpc('record_payment_transaction', {
     p_actor_id: staff.id,
     p_invoice_id: invoiceId,
     p_amount: amount,
-    p_transaction_type: text(data.transaction_type, 30) || 'payment',
-    p_status: text(data.status, 30) || 'succeeded',
-    p_provider: text(data.provider, 50) || 'manual',
-    p_provider_reference: text(data.provider_reference, 160),
+    p_transaction_type: type,
+    p_status: 'succeeded',
+    p_provider: 'manual',
+    p_provider_reference: null,
     p_method: text(data.method, 50),
-    p_idempotency_key: text(data.idempotency_key, 180),
-    p_metadata: data.metadata && typeof data.metadata === 'object' ? data.metadata : {},
+    p_idempotency_key: key,
+    p_metadata: {},
   })
   if (result.error) throw result.error
+  if (!result.data || !matches(result.data)) throw new Forbidden()
   return result.data
 }
 
@@ -260,6 +350,8 @@ const exceptionResolve = async (service: ReturnType<typeof serviceClient>, staff
   requireRole(staff, ['admin', 'super_admin', 'accountant'])
   const exceptionId = text(data.exception_id, 80)
   if (!exceptionId) throw new Error('exception_id is required')
+  if (!/^[1-9][0-9]{0,18}$/.test(exceptionId)) throw new InvalidRequest()
+  await linkedShipment(service, staff, 'logistics_exceptions', exceptionId)
   const result = await service.rpc('resolve_logistics_exception', {
     p_actor_id: staff.id,
     p_exception_id: exceptionId,
@@ -292,27 +384,47 @@ const warehouseMovement = async (service: ReturnType<typeof serviceClient>, staf
   requireRole(staff, ['admin', 'super_admin', 'staff'])
   const toHub = text(data.to_hub, 80)
   if (!toHub) throw new Error('to_hub is required')
+  const shipmentId = await requireShipment(service, staff, data.shipment_id)
+  const packageId = data.package_id ?? null
+  const receiptId = data.receipt_id ?? null
+  if (packageId !== null && (!uuid(packageId) ||
+      await linkedShipment(service, staff, 'shipment_packages', packageId) !== shipmentId)) throw new Forbidden()
+  if (receiptId !== null && (!uuid(receiptId) ||
+      await linkedShipment(service, staff, 'warehouse_receipts', receiptId) !== shipmentId)) throw new Forbidden()
+  const moveType = text(data.movement_type, 24)?.toLowerCase() || 'transfer'
+  const key = text(data.idempotency_key || req.headers.get('x-idempotency-key'), 180)
+  const matches = (row: Json) => row.shipment_id === shipmentId && row.scanned_by === staff.id &&
+    row.package_id === packageId && row.receipt_id === receiptId && row.to_hub === toHub.toLowerCase() &&
+    row.movement_type === moveType
+  if (key) {
+    const prior = await service.from('warehouse_movements')
+      .select('shipment_id,scanned_by,package_id,receipt_id,to_hub,movement_type')
+      .eq('idempotency_key',key).maybeSingle()
+    if (prior.error) throw prior.error
+    if (prior.data && !matches(prior.data)) throw new Forbidden()
+  }
   const result = await service.rpc('record_warehouse_movement', {
     p_actor_id: staff.id,
-    p_shipment_id: text(data.shipment_id, 128),
-    p_package_id: text(data.package_id, 80),
-    p_receipt_id: numberOrNull(data.receipt_id),
+    p_shipment_id: shipmentId,
+    p_package_id: packageId,
+    p_receipt_id: receiptId,
     p_from_hub: text(data.from_hub, 80),
     p_to_hub: toHub,
-    p_movement_type: text(data.movement_type, 24) || 'transfer',
+    p_movement_type: moveType,
     p_scan_code: text(data.scan_code, 160),
     p_notes: text(data.notes, 1000),
     p_metadata: data.metadata && typeof data.metadata === 'object' ? data.metadata : {},
-    p_idempotency_key: text(data.idempotency_key || req.headers.get('x-idempotency-key'), 180),
+    p_idempotency_key: key,
   })
   if (result.error) throw result.error
+  if (!result.data || !matches(result.data)) throw new Forbidden()
   await audit(service, staff, 'record_warehouse_movement', String(data.shipment_id || data.package_id), { to_hub: toHub, movement_type: data.movement_type || 'transfer' })
   return result.data
 }
 
 const routeLegUpsert = async (service: ReturnType<typeof serviceClient>, staff: Staff, data: Json) => {
   requireRole(staff, ['admin', 'super_admin', 'staff'])
-  const shipmentId = text(data.shipment_id, 128)
+  const shipmentId = await requireShipment(service, staff, data.shipment_id)
   const legNumber = numberOrNull(data.leg_number)
   const fromHub = text(data.from_hub, 80)
   const toHub = text(data.to_hub, 80)
@@ -340,10 +452,17 @@ const routeLegUpsert = async (service: ReturnType<typeof serviceClient>, staff: 
 
 const documentRegister = async (service: ReturnType<typeof serviceClient>, staff: Staff, data: Json) => {
   requireRole(staff, ['admin', 'super_admin', 'staff'])
-  const shipmentId = text(data.shipment_id, 128)
+  const shipmentId = await requireShipment(service, staff, data.shipment_id)
   const documentType = text(data.document_type, 40)
   const title = text(data.title, 200)
   const fileUrl = text(data.file_url, 2000)
+  // References may only point to a private object in this shipment's folder.
+  // External URLs and arbitrary storage paths require a separate review.
+  const path = text(data.file_path, 500)
+  if (!path?.startsWith('shipments/' + shipmentId + '/') || !/^[a-zA-Z0-9_.-]+$/.test(path.split('/').slice(2).join('/')) ||
+      path.includes('..') || !fileUrl || data.is_public === true) throw new Forbidden()
+  const base = Deno.env.get('SUPABASE_URL') + '/storage/v1/object/sign/shipment-documents/'
+  if (fileUrl.split('?')[0] !== base + path) throw new Forbidden()
   if (!shipmentId || !documentType || !title || !fileUrl) throw new Error('shipment_id, document_type, title and file_url are required')
   const result = await service.rpc('register_shipment_document', {
     p_actor_id: staff.id,
@@ -355,7 +474,7 @@ const documentRegister = async (service: ReturnType<typeof serviceClient>, staff
     p_mime_type: text(data.mime_type, 120),
     p_file_size_bytes: numberOrNull(data.file_size_bytes),
     p_sha256: text(data.sha256, 128),
-    p_is_public: data.is_public === true,
+    p_is_public: false,
   })
   if (result.error) throw result.error
   return result.data
@@ -368,10 +487,12 @@ const documentUpload = async (service: ReturnType<typeof serviceClient>, staff: 
   requireRole(staff, ['admin', 'super_admin', 'staff'])
   const form = await req.formData()
   const file = form.get('file')
-  const shipmentId = text(form.get('shipment_id'), 128)
+  const shipmentId = await requireShipment(service, staff, form.get('shipment_id'))
   const documentType = text(form.get('document_type'), 40)
   const title = text(form.get('title'), 200)
   if (!(file instanceof File) || !shipmentId || !documentType || !title) throw new Error('file, shipment_id, document_type and title are required')
+  if (form.get('is_public') === 'true') throw new Forbidden()
+  if (!['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type)) throw new InvalidRequest()
   if (file.size <= 0 || file.size > 25 * 1024 * 1024) throw new Error('Document size must be between 1 byte and 25 MB')
   const bytes = await file.arrayBuffer()
   const digest = await crypto.subtle.digest('SHA-256', bytes)
@@ -397,7 +518,7 @@ const documentUpload = async (service: ReturnType<typeof serviceClient>, staff: 
     p_mime_type: file.type || 'application/octet-stream',
     p_file_size_bytes: file.size,
     p_sha256: sha256,
-    p_is_public: form.get('is_public') === 'true',
+    p_is_public: false,
   })
   if (result.error) {
     await service.storage.from('shipment-documents').remove([path])
@@ -430,7 +551,7 @@ const listOperationalAlerts = async (service: ReturnType<typeof serviceClient>, 
   ])
   if (shipments.error) throw shipments.error
   if (exceptions.error) throw exceptions.error
-  const visible = (branch: unknown) => staff.branch === 'all' || branch == null || String(branch) === String(staff.branch)
+  const visible = (branch: unknown) => staff.branch === 'all' || branch === staff.branch
   const now = Date.now()
   const alerts: Array<Record<string, unknown>> = []
   for (const row of (shipments.data || []) as Array<Record<string, unknown>>) {
@@ -456,15 +577,58 @@ const listOperationalAlerts = async (service: ReturnType<typeof serviceClient>, 
   const shipmentBranch = new Map(((shipments.data || []) as Array<Record<string, unknown>>).map(row => [String(row.id), row.branch]))
   for (const row of (exceptions.data || []) as Array<Record<string, unknown>>) {
     const branch = row.shipment_id ? shipmentBranch.get(String(row.shipment_id)) : null
-    if (!visible(branch) && !(branch == null && ['admin','super_admin','accountant','operations'].includes(staff.role))) continue
+    if (!visible(branch)) continue
     alerts.push({ id: `exception:${row.id}:${row.status}`, source: 'logistics_exceptions', type: 'exception', severity: row.severity || 'medium', status: row.status || 'open', title: row.title || 'Logistics exception', note: row.note || '', shipment_id: row.shipment_id, occurred_at: row.updated_at || row.created_at, due_at: row.due_at, action_url: row.shipment_id ? `/staff-os?tab=shipments&shipment_id=${encodeURIComponent(String(row.shipment_id))}` : '/staff-os?tab=alerts' })
   }
   alerts.sort((a, b) => new Date(String(b.occurred_at || 0)).getTime() - new Date(String(a.occurred_at || 0)).getTime())
   return { kind: 'alerts', items: alerts.slice(0, 200), generated_at: new Date().toISOString() }
 }
 
+// These two legacy tables have text links rather than a PostgREST foreign
+// key. Filter by active parent IDs *before* applying the requested page.
+// Only identifiers are read until the branch check succeeds.
+const financePage = async (service: ReturnType<typeof serviceClient>, staff: Staff,
+    kind: 'invoices' | 'payments', offset: number, limit: number) => {
+  const table = kind === 'invoices' ? 'shipment_invoices' : 'payment_transactions'
+  const items: Json[] = []
+  let skip = offset
+  const batch = 96
+  for (let start = 0; items.length < limit; start += batch) {
+    const links = await service.from(table).select('id,shipment_id')
+      .order('created_at', {ascending: false}).order('id').range(start, start + batch - 1)
+    if (links.error) throw links.error
+    const pairs = links.data || []
+    const ids = Array.from(new Set(pairs.map(r => r.shipment_id).filter(uuid)))
+    if (ids.length) {
+      const parents = await service.from('shipments').select('id').eq('branch', staff.branch)
+        .is('archived_at', null).in('id', ids)
+      if (parents.error) throw parents.error
+      const visible = new Set((parents.data || []).map(r => r.id))
+      const authorized = pairs.filter(r => visible.has(r.shipment_id) && uuid(r.id))
+      const page = authorized.slice(skip, skip + limit - items.length)
+      skip = Math.max(0, skip - authorized.length)
+      if (page.length) {
+        const detail = await service.from(table).select('*').in('id', page.map(r => r.id))
+        if (detail.error) throw detail.error
+        const byId = new Map((detail.data || []).map(r => [r.id, r]))
+        for (const pair of page) {
+          const row = byId.get(pair.id)
+          if (row && row.shipment_id === pair.shipment_id) items.push(row)
+        }
+      }
+    }
+    if (pairs.length < batch) break
+  }
+  return {kind, items, offset, limit}
+}
+
 const list = async (service: ReturnType<typeof serviceClient>, staff: Staff, requestUrl: URL) => {
   const kind = requestUrl.searchParams.get('kind') || 'shipments'
+  if (['invoices','payments','invoice_options'].includes(kind)) requireRole(staff, FINANCE)
+  if (['quotes','outbox','consolidations','manifests'].includes(kind)) {
+    requireRole(staff, ADMIN)
+    if (staff.branch !== 'all') throw new Forbidden()
+  }
   if (kind === 'alerts') return listOperationalAlerts(service, staff)
   if (kind === 'invoice_options') {
     requireRole(staff, ['admin', 'super_admin', 'accountant'])
@@ -486,9 +650,7 @@ const list = async (service: ReturnType<typeof serviceClient>, staff: Staff, req
   if (kind === 'events') {
     const shipmentId = text(requestUrl.searchParams.get('shipment_id'), 128)
     if (!shipmentId) throw new Error('shipment_id is required')
-    const shipment = await service.from('shipments').select('id,branch,archived_at').eq('id', shipmentId).maybeSingle()
-    if (shipment.error) throw shipment.error
-    if (!shipment.data || shipment.data.archived_at || (staff.branch !== 'all' && shipment.data.branch && String(shipment.data.branch) !== String(staff.branch))) return { kind, items: [], offset: 0, limit: 0 }
+    await requireShipment(service, staff, shipmentId)
     const limit = Math.min(200, Math.max(1, Number(requestUrl.searchParams.get('limit') || 100)))
     const offset = Math.max(0, Number(requestUrl.searchParams.get('offset') || 0))
     const result = await service.from('shipment_events').select('id,shipment_id,event_type,status,location,note,occurred_at,created_by,created_by_name,metadata').eq('shipment_id', shipmentId).order('occurred_at', { ascending: false }).range(offset, offset + limit - 1)
@@ -499,12 +661,15 @@ const list = async (service: ReturnType<typeof serviceClient>, staff: Staff, req
   const offset = Math.max(0, Number(requestUrl.searchParams.get('offset') || 0))
   const allowed = new Set(['shipments', 'events', 'packages', 'customs', 'consolidations', 'invoices', 'payments', 'exceptions', 'outbox', 'status_history', 'quotes', 'documents', 'movements', 'route_legs', 'manifests', 'alerts', 'invoice_options'])
   if (!allowed.has(kind)) throw new Error('Unsupported list kind')
-  const scopedKinds = new Set(['packages', 'customs', 'invoices', 'payments', 'exceptions', 'status_history', 'documents', 'movements', 'route_legs', 'manifests'])
+  const scopedKinds = new Set(['packages', 'customs', 'invoices', 'payments', 'exceptions', 'status_history', 'documents', 'movements', 'route_legs'])
   const shipmentId = text(requestUrl.searchParams.get('shipment_id'), 128)
   if (shipmentId && scopedKinds.has(kind)) {
-    const shipment = await service.from('shipments').select('id,branch,archived_at').eq('id', shipmentId).maybeSingle()
-    if (shipment.error) throw shipment.error
-    if (!shipment.data || shipment.data.archived_at || (staff.branch !== 'all' && shipment.data.branch && String(shipment.data.branch) !== String(staff.branch))) return { kind, items: [], offset: 0, limit: 0 }
+    await requireShipment(service, staff, shipmentId)
+  }
+  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(limit)) throw new InvalidRequest()
+  if (staff.branch !== 'all' && !shipmentId && scopedKinds.has(kind)) {
+    if (kind === 'invoices' || kind === 'payments') return financePage(service, staff, kind, offset, limit)
+    throw new Forbidden()
   }
   const from = offset
   const to = offset + limit - 1
@@ -537,9 +702,15 @@ const list = async (service: ReturnType<typeof serviceClient>, staff: Staff, req
     query = service.from('shipment_manifests').select('*').order('created_at', { ascending: false })
   } else if (kind === 'outbox') {
     requireRole(staff, ['admin', 'super_admin'])
-    query = service.from('notification_outbox').select('*').order('created_at', { ascending: false })
+    query = service.from('notification_outbox').select('id,channel,event_key,status,attempts,next_attempt_at,created_at')
+      .eq('channel', 'in_app').in('status', ['pending','processing','failed']).order('created_at', { ascending: false })
   } else {
     query = service.from('shipment_status_history').select('*').order('occurred_at', { ascending: false })
+  }
+  if (kind === 'shipments') {
+    query = query.is('archived_at', null)
+    if (staff.branch !== 'all') query = query.eq('branch', staff.branch)
+    if (shipmentId) query = query.eq('id', shipmentId)
   }
   if (shipmentId && scopedKinds.has(kind)) query = query.eq('shipment_id', shipmentId)
   const result = await query.range(from, to)
@@ -591,9 +762,10 @@ const processOutbox = async (service: ReturnType<typeof serviceClient>, staff: S
     const found = await service.from('notification_outbox').select('id,status,channel,event_key,created_at').eq('id', id).maybeSingle()
     if (found.error) throw found.error
     if (!found.data) throw new Error('Notification job was not found')
+    if (!(Date.parse(found.data.created_at) <= Date.now() - 24 * 60 * 60 * 1000)) throw new Forbidden()
     if (found.data.status !== 'pending') throw new Error('Only pending notification jobs can be cancelled')
     if (found.data.channel !== 'in_app') throw new Error('Only in-app notification jobs can be cancelled from Staff OS')
-    const updated = await service.from('notification_outbox').update({ status: 'cancelled', last_error: ('Cancelled after staff review: ' + reason).slice(0, 500), updated_at: new Date().toISOString() }).eq('id', id).eq('status', 'pending').select('id').maybeSingle()
+    const updated = await service.from('notification_outbox').update({ status: 'cancelled', last_error: ('Cancelled after staff review: ' + reason).slice(0, 500), updated_at: new Date().toISOString() }).eq('id', id).eq('status', 'pending').eq('channel', 'in_app').select('id').maybeSingle()
     if (updated.error) throw updated.error
     if (!updated.data) throw new Error('The notification job changed while this action was running; refresh the queue')
     await audit(service, staff, 'cancel_notification_outbox', id, { channel: found.data.channel, event_key: found.data.event_key, status_before: 'pending', reason })
@@ -607,10 +779,14 @@ Deno.serve(async (req) => {
     if (req.method === 'GET') return json(req, await list(service, staff, new URL(req.url)))
     if (req.method !== 'POST') return json(req, { error: 'Method not allowed' }, 405)
     if ((req.headers.get('content-type') || '').toLowerCase().includes('multipart/form-data')) {
+      authorize(staff, 'upload_document')
       return json(req, { item: await documentUpload(service, staff, req) })
     }
     const body = await req.json().catch(() => ({})) as Json
-    const action = text(body.action, 64)
+    const action = typeof body?.action === 'string' ? body.action : null
+    authorize(staff, action)
+    // JSON is only a reference. Uploading bytes uses multipart above.
+    if (action === 'upload_document') authorize(staff, 'register_document')
     const data = (body.data && typeof body.data === 'object' ? body.data : body) as Json
     if (action === 'transition_shipment') return json(req, { item: await transition(service, staff, data, req) })
     if (action === 'upsert_package') return json(req, { item: await packageUpsert(service, staff, data) })
@@ -625,12 +801,18 @@ Deno.serve(async (req) => {
     if (action === 'upsert_route_leg') return json(req, { item: await routeLegUpsert(service, staff, data) })
     if (action === 'register_document' || action === 'upload_document') return json(req, { item: await documentRegister(service, staff, data) })
     if (action === 'get_report') return json(req, { item: await report(service, staff, new URL(req.url)) })
+    if (action === 'process_outbox' && !Number.isSafeInteger(data.limit ?? 20)) throw new InvalidRequest()
     if (action === 'process_outbox') return json(req, { item: await processOutbox(service, staff, Number(data.limit || 20)) })
     if (action === 'cancel_outbox') return json(req, { item: await cancelOutbox(service, staff, data) })
     return json(req, { error: 'Unsupported action' }, 400)
   } catch (error) {
     if (error instanceof Response) return error
-    console.error('logistics-control-plane error', error)
-    return json(req, { error: error instanceof Error ? error.message : 'Internal server error' }, 500)
+    if (error instanceof Forbidden) return json(req, { error: 'Access denied' }, 403)
+    if (error instanceof InvalidRequest) return json(req, { error: 'Invalid request' }, 400)
+    if (typeof error === 'object' && error && 'code' in error && ['PGRST202','42883','22P02'].includes(String(error.code))) {
+      return json(req, { error: 'Operation unavailable' }, 503)
+    }
+    console.error('logistics-control-plane request failed')
+    return json(req, { error: 'The operation could not be completed' }, 500)
   }
 })

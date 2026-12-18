@@ -1,3 +1,5 @@
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 // Erbil time in Sorani with English digits, e.g. "14 کانوونی یەکەم 2026 · 12:30".
@@ -71,7 +73,7 @@ async function actor(req: Request) {
   const anon = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUBLISHABLE_KEY')!
   const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
   const client = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: auth } } })
-  const { data: authData, error: authError } = await client.auth.getUser()
+  const { data: authData, error: authError } = await assuredUser(req, client.auth.getUser())
   if (authError || !authData.user) throw new Error('Unauthorized')
   const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } })
   const { data: staff, error: staffError } = await admin.from('staff')
@@ -83,7 +85,7 @@ async function actor(req: Request) {
   if (!staff?.is_active || !allowed.has(String(staff.role))) throw new Error('Forbidden')
   return { admin, staff }
 }
-async function signedPhotos(admin: ReturnType<typeof createClient>, value: unknown): Promise<string[]> {
+async function signedPhotos(admin: SupabaseClient, value: unknown): Promise<string[]> {
   const paths = (Array.isArray(value) ? value : []).map(storagePath).filter((item): item is string => Boolean(item))
   if (!paths.length) return []
   const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(paths, SIGNED_URL_TTL)
@@ -108,7 +110,7 @@ function nextDeliveryTimeOutsideQuietHours(quietStart: unknown, quietEnd: unknow
   if (delay === 0) delay = 1440
   return new Date(now.getTime() + delay * 60000 + 1000).toISOString()
 }
-async function cancelQueuedChannel(admin: ReturnType<typeof createClient>, eventKey: string, channel: Channel, reason: string) {
+async function cancelQueuedChannel(admin: SupabaseClient, eventKey: string, channel: Channel, reason: string) {
   const { data, error } = await admin.from('notification_outbox')
     .update({ status: 'cancelled', last_error: reason, updated_at: new Date().toISOString() })
     .eq('event_key', eventKey).eq('channel', channel).in('status', ['pending', 'processing', 'retry', 'queued'])
@@ -117,7 +119,7 @@ async function cancelQueuedChannel(admin: ReturnType<typeof createClient>, event
   return (data || []).length
 }
 async function queueOutboxChannel(
-  admin: ReturnType<typeof createClient>,
+  admin: SupabaseClient,
   args: { channel: Channel; eventKey: string; recipient: string; customerUserId: string | null; shipmentId: string | null; payload: Json; nextAttemptAt: string },
 ) {
   const now = new Date().toISOString()

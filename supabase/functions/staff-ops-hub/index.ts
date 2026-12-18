@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
@@ -23,7 +24,7 @@ async function actor(req:Request){
   const auth=req.headers.get('Authorization')||''
   if(!url||!anon||!service||!/^Bearer\s+/i.test(auth))throw new Error('Unauthorized')
   const authClient=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:auth}}})
-  const {data,error}=await authClient.auth.getUser();if(error||!data.user)throw new Error('Unauthorized')
+  const {data,error}=await assuredUser(req, authClient.auth.getUser());if(error||!data.user)throw new Error('Unauthorized')
   const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
   const {data:staff,error:staffError}=await admin.from('staff').select('id,full_name,role,branch,is_active,email').eq('id',data.user.id).maybeSingle()
   if(staffError)throw staffError
@@ -72,19 +73,19 @@ async function notifyCustomerFinance(a:any, transaction:any, eventType:'created'
     const customer=lookup.data;
     if (!customer || customer.is_active!==true || !customer.auth_user_id) return {status:customer?'customer_login_not_linked_or_inactive':'gc_customer_not_found'};
     const language=String(customer.preferred_language||'ckb').toLowerCase();
-    const english={
+    const english:Record<string,[string,string]>={
       customer_charge:['New customer charge','A new customer charge has been recorded on your account.'],
       customer_payment:['Customer payment recorded','A customer payment has been recorded on your account.'],
       refund:['Refund recorded','A refund has been recorded on your account.'],
       adjustment:['Account balance updated','A customer-account adjustment has been recorded.']
     };
-    const arabic={
+    const arabic:Record<string,[string,string]>={
       customer_charge:['تم تسجيل مبلغ مستحق جديد','تم تسجيل مبلغ مستحق جديد على حسابك.'],
       customer_payment:['تم تسجيل دفعة','تم تسجيل دفعة على حسابك.'],
       refund:['تم تسجيل استرداد','تم تسجيل استرداد على حسابك.'],
       adjustment:['تم تحديث رصيد الحساب','تم تسجيل تعديل على حسابك.']
     };
-    const kurdish={
+    const kurdish:Record<string,[string,string]>={
       customer_charge:['قەرزی نوێ تۆمار کرا','بڕێکی نوێ لەسەر هەژماری کڕیاری تۆ تۆمار کرا.'],
       customer_payment:['پارەدان تۆمار کرا','پارەدانێک لە هەژماری کڕیاری تۆ تۆمار کرا.'],
       refund:['گەڕاندنەوەی پارە تۆمار کرا','گەڕاندنەوەیەک لە هەژماری کڕیاری تۆ تۆمار کرا.'],

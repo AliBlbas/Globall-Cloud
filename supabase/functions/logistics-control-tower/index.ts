@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { requireServiceKey } from '../_shared/service-key.ts'
 
@@ -22,7 +23,7 @@ async function auth(req:Request){
   const authorization=req.headers.get('Authorization')||''
   if(!url||!anon||!/^Bearer\s+/i.test(authorization)) throw new Error('Unauthorized')
   const authClient=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:authorization}}})
-  const {data,error}=await authClient.auth.getUser()
+  const {data,error}=await assuredUser(req, authClient.auth.getUser())
   if(error||!data.user) throw new Error('Unauthorized')
   const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
   const {data:staff,error:staffError}=await admin.from('staff').select('id,full_name,role,branch,is_active').eq('id',data.user.id).maybeSingle()
@@ -55,7 +56,8 @@ async function dashboard(a:{admin:any,staff:Staff}){
   if(shipmentError) throw shipmentError
 
   const active=(shipments||[]).filter((s:any)=>!['delivered','cancelled','closed'].includes(String(s.operational_status||s.status||''))&&num(s.current_step_index)<5)
-  const risks=active.map((s:any)=>({...s,_risk:riskFor(s),_outstanding:Math.max(num(s.total_amount)-num(s.paid_amount),0)})).filter((s:any)=>s._risk.level!=='low').sort((a:any,b:any)=>({critical:0,high:1,medium:2}[a._risk.level]-({critical:0,high:1,medium:2}[b._risk.level]) || (a.eta?new Date(a.eta).getTime():Infinity)-(b.eta?new Date(b.eta).getTime():Infinity))).slice(0,40)
+  const severityRank = (key:string) => ({critical:0,high:1,warning:2,medium:2} as Record<string,number>)[key] ?? 3
+  const risks=active.map((s:any)=>({...s,_risk:riskFor(s),_outstanding:Math.max(num(s.total_amount)-num(s.paid_amount),0)})).filter((s:any)=>s._risk.level!=='low').sort((a:any,b:any)=>(severityRank(a._risk.level)-severityRank(b._risk.level) || (a.eta?new Date(a.eta).getTime():Infinity)-(b.eta?new Date(b.eta).getTime():Infinity))).slice(0,40)
 
   const [exceptionsResult,unverifiedResult,queueResult]=await Promise.all([
     admin.from('logistics_exceptions').select('id,shipment_id,severity,title,note,status,due_at,created_at').in('status',['open','acknowledged']).order('created_at',{ascending:false}).limit(100),
@@ -68,8 +70,8 @@ async function dashboard(a:{admin:any,staff:Staff}){
 
   const scopedIds=new Set(active.map((s:any)=>String(s.id)))
   const scopedExceptions=(exceptionsResult.data||[]).filter((e:any)=>!e.shipment_id || scopedIds.has(String(e.shipment_id)))
-  const shipmentMap=new Map((shipments||[]).map((s:any)=>[String(s.id),s]))
-  const exceptionRows=scopedExceptions.map((e:any)=>{const s=e.shipment_id?shipmentMap.get(String(e.shipment_id)):null;return {...e,customer_name:s?.customer_name||null,tracking_number:s?.tracking_number||s?.tracking_id||null,location:s?.current_location_label||null,origin_key:s?.origin_key||null,dest_key:s?.dest_key||null}}).sort((a:any,b:any)=>({critical:0,high:1,warning:2,medium:2}[String(a.severity||'medium')]-({critical:0,high:1,warning:2,medium:2}[String(b.severity||'medium')]))).slice(0,40)
+  const shipmentMap=new Map<string,Record<string,unknown>>((shipments||[]).map((s:Record<string,unknown>)=>[String(s.id),s] as const))
+  const exceptionRows=scopedExceptions.map((e:any)=>{const s=e.shipment_id?shipmentMap.get(String(e.shipment_id)):null;return {...e,customer_name:s?.customer_name||null,tracking_number:s?.tracking_number||s?.tracking_id||null,location:s?.current_location_label||null,origin_key:s?.origin_key||null,dest_key:s?.dest_key||null}}).sort((a:any,b:any)=>(severityRank(String(a.severity||'medium'))-severityRank(String(b.severity||'medium')))).slice(0,40)
 
   return {ok:true,generated_at:new Date().toISOString(),staff:{id:staff.id,full_name:staff.full_name,role:staff.role,branch:staff.branch||'all'},kpis:{active:active.length,in_transit:active.filter((s:any)=>num(s.current_step_index)>=1&&num(s.current_step_index)<=4).length,overdue:active.filter((s:any)=>s._risk.code==='ETA_OVERDUE').length,payment_risk:active.filter((s:any)=>s._risk.code==='PAYMENT_RISK').length,customs_risk:active.filter((s:any)=>s._risk.code==='CUSTOMS_RISK').length,stale_tracking:active.filter((s:any)=>s._risk.code==='STALE_TRACKING').length,open_exceptions:scopedExceptions.length,unverified_documents:unverifiedResult.count||0,notification_queue:queueResult.count||0},risk_shipments:risks.map((s:any)=>({id:s.id,tracking_number:s.tracking_number||s.tracking_id||null,customer_name:s.customer_name,origin_key:s.origin_key,dest_key:s.dest_key,status:s.operational_status||s.status,current_step_index:s.current_step_index,eta:s.eta,transport_mode:s.transport_mode,current_location_label:s.current_location_label,tracking_updated_at:s.tracking_updated_at,outstanding:s._outstanding,risk_code:s._risk.code,risk_level:s._risk.level,risk_reason:s._risk.reason})),exceptions:exceptionRows}
 }

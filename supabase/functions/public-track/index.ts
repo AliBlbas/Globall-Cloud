@@ -1,7 +1,9 @@
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
-type Service = ReturnType<typeof createClient>
+type Service = SupabaseClient
 type Staff = { id: string, role: string, branch: string | null }
 
 // Keep read scope aligned with staff-command-v5, not shipment editor write scope.
@@ -105,7 +107,7 @@ async function getUser(req: Request) {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { headers: { Authorization: auth } },
   })
-  const { data } = await client.auth.getUser()
+  const { data } = await assuredUser(req, client.auth.getUser())
   return data.user || null
 }
 

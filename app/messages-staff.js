@@ -215,6 +215,8 @@ window.GCLocale?.register([
   ["کۆدی 6 ژمارەیی Google Authenticator بنووسە.", "أدخل الرمز المكوّن من 6 أرقام من Google Authenticator.", "Enter the 6-digit code from Google Authenticator."],
   ["چوونەژوورەوە بۆ سیستەمی کارگێڕی و کارەکان.", "سجّل الدخول لإدارة العمليات والمهام.", "Sign in to manage operations and tasks."],
   ["ئیمەیلی نموونەی خانەکە تەنها بۆ ڕێنماییە؛ ئیمەیلی هەژماری چالاکی ستافی خۆت بنووسە.", "العنوان المعروض مثال فقط. أدخل البريد الإلكتروني لحساب الموظف النشط الخاص بك.", "The address shown is an example. Enter the email for your active staff account."],
+  ["کۆدی ٦ ژمارەیی ئەپی پشتڕاستکردنەوە بنووسە.", "أدخل الرمز المكوّن من 6 أرقام من تطبيق المصادقة.", "Enter the six-digit code from your authenticator app."],
+  ["چوونەژوورەوە بە هەژمارێکی تر", "تسجيل الدخول بحساب آخر", "Use another account"],
   ["کۆدی 2FA", "رمز التحقق بخطوتين", "2FA code"],
   ["تکایە ئیمەیلی هەژماری ستافەکەت بنووسە.", "أدخل البريد الإلكتروني لحساب الموظف.", "Enter your staff email."],
   ["فۆرماتی ئیمەیل دروست نییە.", "صيغة البريد الإلكتروني غير صحيحة.", "Enter a valid email address."],

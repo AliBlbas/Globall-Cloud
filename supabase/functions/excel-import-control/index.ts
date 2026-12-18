@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
@@ -20,7 +21,7 @@ async function actor(req: Request) {
   const authorization = req.headers.get('Authorization') || ''
   if (!url || !anon || !service || !/^Bearer\s+/i.test(authorization)) throw new Error('Unauthorized')
   const auth = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: authorization } } })
-  const { data, error } = await auth.auth.getUser()
+  const { data, error } = await assuredUser(req, auth.auth.getUser())
   if (error || !data.user) throw new Error('Unauthorized')
   const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } })
   const { data: staff, error: staffError } = await admin.from('staff').select('id,full_name,role,branch,is_active').eq('id', data.user.id).maybeSingle()

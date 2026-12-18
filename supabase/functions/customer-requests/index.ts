@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 /*
  * Globall Cloud — customer requests inbox (customer-requests).
  *
@@ -61,7 +62,7 @@ async function actor(req: Request) {
   const auth = req.headers.get('Authorization') || ''
   if (!/^Bearer\s+\S/i.test(auth)) throw new Fail(401, 'Unauthorized')
   const authClient = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { headers: { Authorization: auth } } })
-  const { data: userData, error: userError } = await authClient.auth.getUser()
+  const { data: userData, error: userError } = await assuredUser(req, authClient.auth.getUser())
   if (userError || !userData.user) throw new Fail(401, 'Unauthorized')
   const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
   const { data: staff, error } = await admin.from('staff').select('id,full_name,role,is_active').eq('id', userData.user.id).maybeSingle()

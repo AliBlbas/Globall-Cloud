@@ -60,7 +60,7 @@ function warehouseReceiptStoragePath(value: unknown): string | null {
   }
   return null
 }
-async function secureWarehouseReceiptPhotos(service: any, receipt: Record<string, any>) {
+async function secureWarehouseReceiptPhotos(service: any, receipt: Record<string, any>): Promise<Record<string, any>> {
   const values = Array.isArray(receipt.photos) ? receipt.photos : []
   const paths = values.map(warehouseReceiptStoragePath).filter((value): value is string => Boolean(value))
   if (!paths.length) return { ...receipt, photos: [] }

@@ -1,3 +1,4 @@
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
@@ -39,7 +40,7 @@ function extractStoragePath(value: unknown) {
   return null
 }
 
-async function signedPhotos(service: ReturnType<typeof createClient>, photos: unknown) {
+async function signedPhotos(service: SupabaseClient, photos: unknown) {
   const values = Array.isArray(photos) ? photos : []
   const paths = values.map(extractStoragePath).filter((v): v is string => Boolean(v))
   if (!paths.length) return []

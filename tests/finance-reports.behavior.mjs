@@ -1,3 +1,4 @@
+import {linkAssurance} from './support/assurance.mjs'
 // Exercise finance-control against in-memory tables only. Use the deployed
 // handler, including its independent staff check and read-only contract.
 import assert from 'node:assert/strict'
@@ -12,7 +13,7 @@ const src = fs.readFileSync(new URL('../supabase/functions/finance-control/index
 const {outputText,diagnostics} = ts.transpileModule(src,{reportDiagnostics:true,compilerOptions:{target:'ES2022',module:'ES2022'}})
 assert.equal(diagnostics.length,0)
 const stub = new URL('./support/supabase-client-stub.mjs',import.meta.url).href
-const js = outputText.replace('npm:@supabase/supabase-js@2',stub)
+const js = linkAssurance(outputText).replace('npm:@supabase/supabase-js@2',stub)
 const {reportPeriod,summarize} = await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'))
 const get = async (token,query='',method='GET') => {
   globalThis.__token = token

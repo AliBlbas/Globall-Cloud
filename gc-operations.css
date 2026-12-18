@@ -95,3 +95,24 @@ dialog.gc-business > nav select[data-go]{display:none}
   dialog.gc-business > nav button.gb-button{display:none}
 }
 dialog.gc-business h3 bdi[dir=ltr]{white-space:nowrap}
+
+dialog.gc-business.gc-mfa{width:min(480px,calc(100vw - 20px));height:auto;max-height:90vh;max-height:90dvh}
+dialog.gc-mfa > header{border-bottom:1px solid var(--gb-border);padding:12px 15px}
+dialog.gc-mfa h2{font-size:18px}
+dialog.gc-mfa form{display:grid;gap:12px;padding-top:12px}
+dialog.gc-mfa form p{margin:0}
+dialog.gc-mfa form img{width:min(192px,100%);height:auto;aspect-ratio:1;justify-self:center;background:white;padding:10px;border-radius:12px}
+dialog.gc-mfa form code{display:block;font:600 16px/1.6 monospace;background:var(--gb-card);padding:12px;word-break:break-all;user-select:text;-webkit-user-select:text}
+dialog.gc-mfa .gc-mfa-check{display:flex;align-items:center;gap:12px}
+dialog.gc-mfa .gc-mfa-check input{appearance:auto;flex:0 0 22px;width:22px;height:22px;min-height:0;accent-color:var(--gb-blue);margin:0}
+dialog.gc-mfa input[name=code]{text-align:center;letter-spacing:.32em;font:700 21px/1.3 monospace}
+dialog.gc-mfa .gb-tools{display:flex;gap:8px;flex-wrap:wrap}
+dialog.gc-mfa .gb-tools button{flex:1 1 auto}
+@media print{dialog.gc-mfa{display:none!important}}
+dialog.gc-mfa header [data-act=close]{flex:none;white-space:nowrap}
+@media(max-width:355px),(max-height:735px){
+ dialog.gc-mfa form{gap:8px}
+ dialog.gc-mfa form img{width:164px}
+ dialog.gc-mfa form p{font-size:14px;line-height:1.5}
+ dialog.gc-mfa .gb-tools{margin-top:0}
+}

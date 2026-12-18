@@ -1,7 +1,9 @@
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Kind = 'customer' | 'customer_match' | 'staff' | 'receipt' | 'log' | 'shipment' | 'task' | 'finance' | 'pricing' | 'quote' | 'quote_requests' | 'notification' | 'notification_delivery' | 'chat'
-type Action = 'list' | 'create' | 'update' | 'archive' | 'delete' | 'bind' | 'claim' | 'complete' | 'send' | 'mark_read' | 'invite' | 'import_phones' | 'invites'
+type Action = 'list' | 'create' | 'update' | 'archive' | 'delete' | 'bind' | 'claim' | 'complete' | 'send' | 'mark_read' | 'invite' | 'import_phones' | 'invites' | 'calculate' | 'approve' | 'reject'
 type JsonRecord = Record<string, unknown>
 
 const ALLOWED_ORIGINS = new Set([
@@ -161,7 +163,7 @@ async function getActor(req: Request) {
     global: { headers: authHeader ? { Authorization: authHeader } : {} },
   })
 
-  const { data: userData, error: userErr } = await authClient.auth.getUser()
+  const { data: userData, error: userErr } = await assuredUser(req, authClient.auth.getUser())
   if (userErr || !userData.user) throw responseError('Unauthorized', 401, req)
 
   const service = secretKey()
@@ -187,7 +189,7 @@ async function getActor(req: Request) {
   return { serviceClient, staffRow, role, isSuperAdmin, canRead, canReadOperations, canWrite, canChat }
 }
 
-async function logActivity(client: ReturnType<typeof createClient>, staffId: string, staffName: string | null, action: string, targetId: string | null, details: JsonRecord | null = null) {
+async function logActivity(client: SupabaseClient, staffId: string, staffName: string | null, action: string, targetId: string | null, details: JsonRecord | null = null) {
   try {
     await client.from('staff_activity_log').insert({
       staff_id: staffId,
@@ -199,7 +201,7 @@ async function logActivity(client: ReturnType<typeof createClient>, staffId: str
   } catch { /* best effort */ }
 }
 
-async function listCustomers(client: ReturnType<typeof createClient>) {
+async function listCustomers(client: SupabaseClient) {
   const { data: customers, error } = await client
     .from('customer_directory')
     .select('id,code,gc_code,name,phone,phone2,whatsapp_phone,whatsapp_group_name,whatsapp_group_id,purchase_first_name,purchase_last_name,email,city,delivery_location,note,auth_user_id,manager_staff_id,is_active,created_at,updated_at')
@@ -246,20 +248,20 @@ async function listCustomers(client: ReturnType<typeof createClient>) {
   }
 }
 
-async function listShipments(client: ReturnType<typeof createClient>) {
+async function listShipments(client: SupabaseClient) {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
   const { data, error } = await client.from('shipments').select('id,created_at,total_amount,paid_amount,origin_key,dest_key,branch,customer_name,customer_phone,directory_customer_id,current_step_index,step_dates,eta,type,items_count,weight_kg,volume_cbm').gte('created_at', since).order('created_at', { ascending: false })
   if (error) throw error
   return { items: (data ?? []).map((row: any) => ({ ...row, delivered_at: row.step_dates?.delivered ?? null })), kind: 'shipment' }
 }
 
-async function listStaff(client: ReturnType<typeof createClient>) {
+async function listStaff(client: SupabaseClient) {
   const { data, error } = await client.from('staff').select('id,full_name,email,role,branch,is_active,created_at,updated_at').order('created_at', { ascending: false })
   if (error) throw error
   return { items: data ?? [], kind: 'staff' }
 }
 
-async function listTasks(client: ReturnType<typeof createClient>, actor: { id: string, role: string, branch: string | null }) {
+async function listTasks(client: SupabaseClient, actor: { id: string, role: string, branch: string | null }) {
   const { data, error } = await client.from('staff_tasks').select('id,title,description,status,priority,branch,assignee_id,created_by,entity_type,entity_id,due_at,blocked_reason,completed_at,created_at,updated_at').order('due_at', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false }).limit(200)
   if (error) throw error
   const staffIds = [...new Set((data ?? []).flatMap((task: any) => [task.assignee_id, task.created_by].filter(Boolean)))]
@@ -272,10 +274,10 @@ async function listTasks(client: ReturnType<typeof createClient>, actor: { id: s
 }
 
 function addAmount(target: Record<string, number>, currency: unknown, amount: unknown) { const key = String(currency || 'USD').toUpperCase(); target[key] = Math.round(((target[key] || 0) + Number(amount || 0)) * 100) / 100 }
-async function calculateQuote(client: ReturnType<typeof createClient>, data: JsonRecord) { const transport = txt(data.transport_mode || data.type).toLowerCase(); const origin = txt(data.origin_key || data.origin); const destination = txt(data.destination_key || data.destination); const product = txt(data.product_type || 'General goods / no battery / no screen'); const actual = Number(data.actual_weight ?? data.weight_kg ?? 0); const length = Number(data.length_cm || 0); const width = Number(data.width_cm || 0); const height = Number(data.height_cm || 0); if (!['air','sea','land'].includes(transport) || !origin || !destination || !Number.isFinite(actual) || actual < 0) throw responseError('Invalid quote inputs', 400); const volumeCbm = length > 0 && width > 0 && height > 0 ? (length * width * height) / 1000000 : 0; const volumetricWeight = transport === 'air' || transport === 'sea' ? (length > 0 && width > 0 && height > 0 ? (length * width * height) / 6000 : 0) : 0; const billableWeight = Math.max(actual, volumetricWeight); const unit = transport === 'sea' ? 'cbm' : 'kg'; const { data: rates, error } = await client.from('pricing_rates').select('id,rate_key,origin_key,destination_key,transport_mode,product_type,unit,amount,currency,transit_min_days,transit_max_days,effective_from').eq('is_active', true).eq('origin_key', origin).eq('destination_key', destination).eq('transport_mode', transport).eq('unit', unit).order('effective_from', { ascending: false }).limit(100); if (error) throw error; const exact = (rates ?? []).find((r: any) => r.product_type === product) || (rates ?? []).find((r: any) => r.product_type === 'General goods / no battery / no screen') || (rates ?? [])[0]; if (!exact) throw responseError('No active rate found for this route and product', 404); const billableUnits = unit === 'cbm' ? volumeCbm : billableWeight; const amount = Math.round(billableUnits * Number(exact.amount) * 100) / 100; return { rate_snapshot: exact, actual_weight_kg: actual, volume_cbm: Math.round(volumeCbm * 10000) / 10000, volumetric_weight_kg: Math.round(volumetricWeight * 100) / 100, billable_weight_kg: Math.round(billableWeight * 100) / 100, billable_units: Math.round(billableUnits * 10000) / 10000, total: amount, currency: exact.currency, transit_min_days: exact.transit_min_days, transit_max_days: exact.transit_max_days, formula: 'Volumetric weight = L × W × H ÷ 6000; billable weight = max(actual, volumetric)' } }
-async function listQuoteRequests(client: ReturnType<typeof createClient>) { const { data, error } = await client.from('quote_requests').select('id,customer_user_id,customer_name,customer_phone,origin_key,dest_key,transport_mode,weight_kg,volume_cbm,items_count,service_level,request_type,cargo_country,cargo_description,cargo_image_path,dimensional_weight_kg,billable_weight_kg,status,quoted_amount,currency,valid_until,decision_note,created_at,updated_at').order('created_at', { ascending: false }).limit(300); if (error) throw error; return { kind: 'quote_requests', items: data ?? [] }
+async function calculateQuote(client: SupabaseClient, data: JsonRecord) { const transport = (txt(data.transport_mode || data.type) || '').toLowerCase(); const origin = txt(data.origin_key || data.origin); const destination = txt(data.destination_key || data.destination); const product = txt(data.product_type || 'General goods / no battery / no screen'); const actual = Number(data.actual_weight ?? data.weight_kg ?? 0); const length = Number(data.length_cm || 0); const width = Number(data.width_cm || 0); const height = Number(data.height_cm || 0); if (!['air','sea','land'].includes(transport) || !origin || !destination || !Number.isFinite(actual) || actual < 0) throw responseError('Invalid quote inputs', 400); const volumeCbm = length > 0 && width > 0 && height > 0 ? (length * width * height) / 1000000 : 0; const volumetricWeight = transport === 'air' || transport === 'sea' ? (length > 0 && width > 0 && height > 0 ? (length * width * height) / 6000 : 0) : 0; const billableWeight = Math.max(actual, volumetricWeight); const unit = transport === 'sea' ? 'cbm' : 'kg'; const { data: rates, error } = await client.from('pricing_rates').select('id,rate_key,origin_key,destination_key,transport_mode,product_type,unit,amount,currency,transit_min_days,transit_max_days,effective_from').eq('is_active', true).eq('origin_key', origin).eq('destination_key', destination).eq('transport_mode', transport).eq('unit', unit).order('effective_from', { ascending: false }).limit(100); if (error) throw error; const exact = (rates ?? []).find((r: any) => r.product_type === product) || (rates ?? []).find((r: any) => r.product_type === 'General goods / no battery / no screen') || (rates ?? [])[0]; if (!exact) throw responseError('No active rate found for this route and product', 404); const billableUnits = unit === 'cbm' ? volumeCbm : billableWeight; const amount = Math.round(billableUnits * Number(exact.amount) * 100) / 100; return { rate_snapshot: exact, actual_weight_kg: actual, volume_cbm: Math.round(volumeCbm * 10000) / 10000, volumetric_weight_kg: Math.round(volumetricWeight * 100) / 100, billable_weight_kg: Math.round(billableWeight * 100) / 100, billable_units: Math.round(billableUnits * 10000) / 10000, total: amount, currency: exact.currency, transit_min_days: exact.transit_min_days, transit_max_days: exact.transit_max_days, formula: 'Volumetric weight = L × W × H ÷ 6000; billable weight = max(actual, volumetric)' } }
+async function listQuoteRequests(client: SupabaseClient) { const { data, error } = await client.from('quote_requests').select('id,customer_user_id,customer_name,customer_phone,origin_key,dest_key,transport_mode,weight_kg,volume_cbm,items_count,service_level,request_type,cargo_country,cargo_description,cargo_image_path,dimensional_weight_kg,billable_weight_kg,status,quoted_amount,currency,valid_until,decision_note,created_at,updated_at').order('created_at', { ascending: false }).limit(300); if (error) throw error; return { kind: 'quote_requests', items: data ?? [] }
 }
-async function decideQuote(client: ReturnType<typeof createClient>, data: JsonRecord, actor: {id:string, name:string|null, role:string}, decision: 'approve'|'reject') {
+async function decideQuote(client: SupabaseClient, data: JsonRecord, actor: {id:string, name:string|null, role:string}, decision: 'approve'|'reject') {
   const id=txt(data.id); if(!id) throw responseError('Quote id is required',400);
   const allowed=['admin','super_admin','accountant','finance','operations','staff']; if(!allowed.includes(actor.role)) throw responseError('Quote decision permission required',403);
   if(decision==='approve'){
@@ -292,9 +294,9 @@ async function decideQuote(client: ReturnType<typeof createClient>, data: JsonRe
   if(row.customer_user_id) await client.from('customer_notifications').insert({customer_user_id:row.customer_user_id,kind:'quote_rejected',title:'Quote request update',body:note,action_url:'/customer-portal.html#quotes',event_key:`quote:${row.id}:rejected`});
   return {quote:row};
 }
-async function listStaffNotifications(client: ReturnType<typeof createClient>, staffId: string) { const { data, error } = await client.from('staff_notifications').select('id,kind,title,body,action_url,entity_type,entity_id,read_at,created_at').eq('staff_id', staffId).order('created_at', { ascending: false }).limit(50); if (error) throw error; return { kind: 'notification', items: data ?? [], unread_count: (data ?? []).filter((row: any) => !row.read_at).length } }
-async function listNotificationDelivery(client: ReturnType<typeof createClient>) { const { data, error } = await client.from('notification_delivery_events').select('id,provider,provider_message_id,provider_event_id,status,recipient,occurred_at,received_at').order('occurred_at', { ascending: false }).limit(40); if (error) throw error; return { kind: 'notification_delivery', items: data ?? [] } }
-async function listChat(client: ReturnType<typeof createClient>, staffId: string) {
+async function listStaffNotifications(client: SupabaseClient, staffId: string) { const { data, error } = await client.from('staff_notifications').select('id,kind,title,body,action_url,entity_type,entity_id,read_at,created_at').eq('staff_id', staffId).order('created_at', { ascending: false }).limit(50); if (error) throw error; return { kind: 'notification', items: data ?? [], unread_count: (data ?? []).filter((row: any) => !row.read_at).length } }
+async function listNotificationDelivery(client: SupabaseClient) { const { data, error } = await client.from('notification_delivery_events').select('id,provider,provider_message_id,provider_event_id,status,recipient,occurred_at,received_at').order('occurred_at', { ascending: false }).limit(40); if (error) throw error; return { kind: 'notification_delivery', items: data ?? [] } }
+async function listChat(client: SupabaseClient, staffId: string) {
   const { data: memberships, error: membershipError } = await client.from('staff_chat_members').select('room_id,last_read_at').eq('staff_id', staffId)
   if (membershipError) throw membershipError
   const roomIds = (memberships ?? []).map((row: any) => String(row.room_id))
@@ -318,7 +320,7 @@ async function listChat(client: ReturnType<typeof createClient>, staffId: string
   const membershipMap = new Map((memberships ?? []).map((row: any) => [String(row.room_id), row]))
   return { kind: 'chat', rooms: (rooms ?? []).map((room: any) => { const membership = membershipMap.get(String(room.id)); const roomMessages = messagesByRoom.get(String(room.id)) ?? []; const lastRead = membership?.last_read_at ? new Date(membership.last_read_at).getTime() : 0; return { ...room, members: membersByRoom.get(String(room.id)) ?? [], messages: roomMessages, unread_count: roomMessages.filter((message: any) => String(message.sender_id) !== staffId && new Date(message.created_at).getTime() > lastRead).length } }) }
 }
-async function sendChatMessage(client: ReturnType<typeof createClient>, staffId: string, staffName: string | null, data: JsonRecord, req: Request) {
+async function sendChatMessage(client: SupabaseClient, staffId: string, staffName: string | null, data: JsonRecord, req: Request) {
   const roomId = txt(data.room_id)
   const body = txt(data.body)
   if (!roomId) throw responseError('Chat room is required', 400, req)
@@ -332,15 +334,15 @@ async function sendChatMessage(client: ReturnType<typeof createClient>, staffId:
   await client.from('staff_chat_rooms').update({ updated_at: new Date().toISOString() }).eq('id', roomId)
   return { kind: 'chat', message: { ...row, sender: { id: staffId, full_name: staffName } } }
 }
-async function markChatRead(client: ReturnType<typeof createClient>, staffId: string, data: JsonRecord, req: Request) {
+async function markChatRead(client: SupabaseClient, staffId: string, data: JsonRecord, req: Request) {
   const roomId = txt(data.room_id)
   if (!roomId) throw responseError('Chat room is required', 400, req)
   const { data: row, error } = await client.from('staff_chat_members').update({ last_read_at: new Date().toISOString() }).eq('room_id', roomId).eq('staff_id', staffId).select('room_id,staff_id,last_read_at').single()
   if (error) throw error
   return { kind: 'chat', membership: row }
 }
-async function markStaffNotificationRead(client: ReturnType<typeof createClient>, staffId: string, data: JsonRecord) { const id = txt(data.id); if (!id) throw responseError('Notification id is required', 400); const { data: row, error } = await client.from('staff_notifications').update({ read_at: new Date().toISOString() }).eq('id', id).eq('staff_id', staffId).select('id,read_at').single(); if (error) throw error; return { notification: row } }
-async function listPricing(client: ReturnType<typeof createClient>) {
+async function markStaffNotificationRead(client: SupabaseClient, staffId: string, data: JsonRecord) { const id = txt(data.id); if (!id) throw responseError('Notification id is required', 400); const { data: row, error } = await client.from('staff_notifications').update({ read_at: new Date().toISOString() }).eq('id', id).eq('staff_id', staffId).select('id,read_at').single(); if (error) throw error; return { notification: row } }
+async function listPricing(client: SupabaseClient) {
   const [rates, fx, setting] = await Promise.all([
     client.from('pricing_rates')
       .select('id,rate_key,origin_key,destination_key,transport_mode,product_type,unit,amount,currency,transit_min_days,transit_max_days,effective_from,effective_to,is_active,notes,updated_at')
@@ -403,7 +405,7 @@ function validatePricingFields(row: JsonRecord) {
   return { origin, destination, transport, product, unit, currency, amount, minDays, maxDays, effectiveFrom, effectiveTo };
 }
 
-async function createPricing(client: ReturnType<typeof createClient>, data: JsonRecord, actor: { id: string, name: string | null }) {
+async function createPricing(client: SupabaseClient, data: JsonRecord, actor: { id: string, name: string | null }) {
   const fields = validatePricingFields(data);
   let rateKey = txt(data.rate_key);
   if (!rateKey) {
@@ -443,7 +445,7 @@ async function createPricing(client: ReturnType<typeof createClient>, data: Json
   return { rate: saved };
 }
 
-async function updatePricing(client: ReturnType<typeof createClient>, data: JsonRecord, actor: { id: string, name: string | null }) {
+async function updatePricing(client: SupabaseClient, data: JsonRecord, actor: { id: string, name: string | null }) {
   const id = txt(data.id);
   if (!id) throw responseError('Pricing rate id is required', 400);
   const { data: current, error: currentError } = await client.from('pricing_rates')
@@ -483,7 +485,7 @@ async function updatePricing(client: ReturnType<typeof createClient>, data: Json
   return { rate: saved };
 }
 
-async function updateExchangeRate(client: ReturnType<typeof createClient>, data: JsonRecord, actor: { id: string, name: string | null }) {
+async function updateExchangeRate(client: SupabaseClient, data: JsonRecord, actor: { id: string, name: string | null }) {
   const rate = Number(data.rate);
   if (!Number.isFinite(rate) || rate <= 0 || rate > 1_000_000_000) throw responseError('Valid positive exchange rate is required', 400);
   const requestedId = txt(data.id);
@@ -542,7 +544,7 @@ async function updateExchangeRate(client: ReturnType<typeof createClient>, data:
   return { exchange_rate: exchangeRate, settings_rate: rate };
 }
 
-async function listFinance(client: ReturnType<typeof createClient>) {
+async function listFinance(client: SupabaseClient) {
   const [invoiceResult, costResult] = await Promise.all([
     client.from('shipment_invoices').select('id,invoice_number,shipment_id,total,paid_total,currency,status,due_at,issued_at,created_at').order('created_at', { ascending: false }).limit(1000),
     client.from('company_cost_entries').select('id,category,description,amount,currency,branch,route_key,occurred_at,created_at').order('occurred_at', { ascending: false }).limit(1000),
@@ -570,7 +572,7 @@ function taskPriority(value: unknown, fallback = 'normal'): string {
   if (!['critical','high','normal','low'].includes(priority)) throw responseError('Invalid task priority', 400)
   return priority
 }
-async function createTask(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, role: string, branch: string | null }) {
+async function createTask(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, role: string, branch: string | null }) {
   if (!['admin','super_admin','accountant'].includes(actor.role)) throw responseError('Task creation is not allowed for this staff role', 403)
   const title = txt(payload.title)
   if (!title || title.length < 2 || title.length > 180) throw responseError('Task title must be between 2 and 180 characters', 400)
@@ -582,7 +584,7 @@ async function createTask(client: ReturnType<typeof createClient>, payload: Json
   await logActivity(client, actor.id, actor.name, 'create_staff_task', String(data.id), { title, priority: row.priority, assignee_id: assigneeId, due_at: row.due_at })
   return { task: data }
 }
-async function updateTask(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, role: string, branch: string | null }, action: Action) {
+async function updateTask(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, role: string, branch: string | null }, action: Action) {
   const id = txt(payload.id)
   if (!id) throw responseError('Missing task id', 400)
   const { data: current, error: currentErr } = await client.from('staff_tasks').select('id,title,description,status,priority,branch,assignee_id,created_by,entity_type,entity_id,due_at,blocked_reason,completed_at').eq('id', id).maybeSingle()
@@ -633,7 +635,7 @@ function warehouseReceiptObjectPath(value: unknown): string | null {
   return path;
 }
 
-async function secureWarehouseReceiptPhotos(client: ReturnType<typeof createClient>, receipt: Record<string, any>) {
+async function secureWarehouseReceiptPhotos(client: SupabaseClient, receipt: Record<string, any>) {
   const values = Array.isArray(receipt.photos) ? receipt.photos : [];
   const paths = values.map(warehouseReceiptObjectPath).filter((value): value is string => Boolean(value));
   if (!paths.length) return { ...receipt, photos: [] };
@@ -651,7 +653,7 @@ async function secureWarehouseReceiptPhotos(client: ReturnType<typeof createClie
   }
 }
 
-async function listReceipts(client: ReturnType<typeof createClient>) {
+async function listReceipts(client: SupabaseClient) {
   const { data, error } = await client.from('warehouse_receipts')
     .select('id,batch_code,location,stage,latitude,longitude,photo_taken_at,gc_code_detected,gc_code,customer_name,barcode,label_metadata,ocr_text,ocr_confidence,ai_detected_items,auto_assigned,notes,received_at,created_by_name,directory_customer_id,directory_phone,consolidated,photos,shipment_id,scan_code,scan_type,verification_status,created_at:received_at')
     .order('received_at', { ascending: false }).limit(100);
@@ -660,13 +662,13 @@ async function listReceipts(client: ReturnType<typeof createClient>) {
   return { items, kind: 'receipt' };
 }
 
-async function listLogs(client: ReturnType<typeof createClient>) {
+async function listLogs(client: SupabaseClient) {
   const { data, error } = await client.from('staff_activity_log').select('id,staff_id,staff_name,action,target_id,details,created_at').order('created_at', { ascending: false }).limit(100)
   if (error) throw error
   return { items: data ?? [], kind: 'log' }
 }
 
-async function findCustomerRow(client: ReturnType<typeof createClient>, payload: JsonRecord) {
+async function findCustomerRow(client: SupabaseClient, payload: JsonRecord) {
   const id = txt(payload.id)
   const phone = txt(payload.phone)
   const email = txt(payload.email)
@@ -694,7 +696,7 @@ async function findCustomerRow(client: ReturnType<typeof createClient>, payload:
   return null
 }
 
-async function createCustomerAuth(client: ReturnType<typeof createClient>, payload: JsonRecord, existingAuthUserId: string | null) {
+async function createCustomerAuth(client: SupabaseClient, payload: JsonRecord, existingAuthUserId: string | null) {
   if (existingAuthUserId) {
     return { userId: existingAuthUserId, warning: null, loginEmail: null, temporaryPassword: null, invited: false }
   }
@@ -746,7 +748,7 @@ async function createCustomerAuth(client: ReturnType<typeof createClient>, paylo
   }
 }
 
-async function upsertCustomer(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
+async function upsertCustomer(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
   if (!actor.isSuperAdmin) throw responseError('Only Super Admin can create customer accounts', 403)
   const name = txt(payload.name) || txt(payload.phone) || txt(payload.email) || 'Customer'
   const email = txt(payload.email)
@@ -804,7 +806,7 @@ async function upsertCustomer(client: ReturnType<typeof createClient>, payload: 
 }
 
 async function queueExistingWarehouseReceiptNotifications(
-  client: ReturnType<typeof createClient>,
+  client: SupabaseClient,
   customerDirectoryId: string,
   customerUserId: string,
   gcCode: string
@@ -925,7 +927,7 @@ async function queueExistingWarehouseReceiptNotifications(
   }
 }
 
-async function findAuthUserByEmail(client: ReturnType<typeof createClient>, email: string) {
+async function findAuthUserByEmail(client: SupabaseClient, email: string) {
   const wanted = email.trim().toLowerCase()
   for (let page = 1; page <= 25; page += 1) {
     const { data, error } = await client.auth.admin.listUsers({ page, perPage: 1000 })
@@ -941,7 +943,7 @@ async function findAuthUserByEmail(client: ReturnType<typeof createClient>, emai
 
 // opts.invite: the account is created for an activation link sent to the phone on file
 // (inviteCustomers); the random password is never shown to anyone.
-async function bindCustomerAuth(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }, opts: { invite?: boolean } = {}) {
+async function bindCustomerAuth(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }, opts: { invite?: boolean } = {}) {
   if (!actor.isSuperAdmin) throw responseError('Only Super Admin can bind customer accounts', 403)
   const id = txt(payload.id)
   if (!id) throw responseError('Missing customer id', 400)
@@ -1127,7 +1129,7 @@ async function sha256Hex(value: string): Promise<string> {
 
 const customerKey = (row: Record<string, unknown>) => importGc(row.gc_code) ?? importGc(row.code) ?? importGc(row.normalized_gc_code)
 
-async function onboardingCustomers(client: ReturnType<typeof createClient>) {
+async function onboardingCustomers(client: SupabaseClient) {
   const rows: any[] = []
   for (let from = 0; from < 20000; from += 1000) {
     const { data, error } = await client.from('customer_directory')
@@ -1142,7 +1144,7 @@ async function onboardingCustomers(client: ReturnType<typeof createClient>) {
 
 // Preview (apply: false) or save (apply: true) a list of GC code + phone rows.
 // A phone already on file is only replaced with overwrite: true.
-async function importCustomerPhones(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null }) {
+async function importCustomerPhones(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null }) {
   const input = Array.isArray(payload.rows) ? payload.rows : null
   if (!input || !input.length) throw responseError('Add at least one row (GC code and phone).', 400)
   if (input.length > MAX_PHONE_ROWS) throw responseError(`At most ${MAX_PHONE_ROWS} rows at a time.`, 400)
@@ -1215,7 +1217,7 @@ async function importCustomerPhones(client: ReturnType<typeof createClient>, pay
 }
 
 // Customers for the onboarding screen, with their activation-link history.
-async function listInvites(client: ReturnType<typeof createClient>) {
+async function listInvites(client: SupabaseClient) {
   const customers = await onboardingCustomers(client)
   const links = new Map<string, any>()
   const now = Date.now()
@@ -1245,7 +1247,7 @@ async function listInvites(client: ReturnType<typeof createClient>) {
   }
 }
 
-async function inviteOne(client: ReturnType<typeof createClient>, customer: any, id: string, actor: { id: string, name: string | null }) {
+async function inviteOne(client: SupabaseClient, customer: any, id: string, actor: { id: string, name: string | null }) {
   const code = customer ? normalizeGcCode(customer.gc_code ?? customer.code) : null
   const base = { id, gc_code: code, name: customer?.name ?? null }
   if (!customer) return { ...base, status: 'skipped', reason: 'not_found' }
@@ -1291,7 +1293,7 @@ async function inviteOne(client: ReturnType<typeof createClient>, customer: any,
 
 // Create the portal account where missing and a fresh activation link, for up to
 // 25 customers per call. The links are returned once; only their hashes are kept.
-async function inviteCustomers(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null }) {
+async function inviteCustomers(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null }) {
   const ids = Array.isArray(payload.ids) ? [...new Set(payload.ids.map((v) => String(v ?? '').trim().toLowerCase()).filter((v) => UUID_RE.test(v)))] : []
   if (!ids.length) throw responseError('Choose at least one customer.', 400)
   if (ids.length > MAX_INVITES_PER_CALL) throw responseError(`At most ${MAX_INVITES_PER_CALL} customers per request.`, 400)
@@ -1305,7 +1307,7 @@ async function inviteCustomers(client: ReturnType<typeof createClient>, payload:
   return { ok: true, results, summary, expires_in_days: ACTIVATION_DAYS }
 }
 
-async function updateCustomer(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
+async function updateCustomer(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
   const id = txt(payload.id)
   if (!id) throw responseError('Missing customer id', 400)
   if (!actor.isSuperAdmin && (
@@ -1378,7 +1380,7 @@ async function updateCustomer(client: ReturnType<typeof createClient>, payload: 
   return canonicalCustomerIdentity(updated)
 }
 
-async function archiveCustomer(client: ReturnType<typeof createClient>, payload: JsonRecord, staffId: string, staffName: string | null) {
+async function archiveCustomer(client: SupabaseClient, payload: JsonRecord, staffId: string, staffName: string | null) {
   const id = txt(payload.id)
   if (!id) throw responseError('Missing customer id', 400)
   const hardDeleteAuth = bool(payload.hard_delete_auth, false)
@@ -1395,7 +1397,7 @@ async function archiveCustomer(client: ReturnType<typeof createClient>, payload:
   return { ...updated, warning: authWarning }
 }
 
-async function createStaff(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
+async function createStaff(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
   if (!actor.isSuperAdmin) throw responseError('Only Super Admin can create staff accounts', 403)
   const email = txt(payload.email)
   const fullName = txt(payload.full_name) || txt(payload.name) || email || 'Staff member'
@@ -1424,7 +1426,7 @@ async function createStaff(client: ReturnType<typeof createClient>, payload: Jso
   return { staff: row, auth_user_id: userId, status: invite ? 'invited' : 'created' }
 }
 
-async function updateStaff(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
+async function updateStaff(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
   const id = txt(payload.id)
   if (!id) throw responseError('Missing staff id', 400)
   const { data: current, error: currentErr } = await client.from('staff').select('id,full_name,email,role,branch,is_active').eq('id', id).maybeSingle()
@@ -1466,7 +1468,7 @@ async function updateStaff(client: ReturnType<typeof createClient>, payload: Jso
   return row
 }
 
-async function deleteStaff(client: ReturnType<typeof createClient>, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
+async function deleteStaff(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
   const id = txt(payload.id)
   if (!id) throw responseError('Missing staff id', 400)
   if (id === actor.id) throw responseError('You cannot deactivate your own account', 400)
@@ -1482,7 +1484,7 @@ async function deleteStaff(client: ReturnType<typeof createClient>, payload: Jso
   return { ok: true, warning: authWarning }
 }
 
-async function lookupCustomer(client: ReturnType<typeof createClient>, payload: JsonRecord) {
+async function lookupCustomer(client: SupabaseClient, payload: JsonRecord) {
   const id = txt(payload.directory_customer_id)
   const phone = txt(payload.customer_phone)
   const code = normalizeGcCode(payload.customer_code)
@@ -1496,7 +1498,7 @@ async function lookupCustomer(client: ReturnType<typeof createClient>, payload: 
   return null
 }
 
-async function createReceipt(client: ReturnType<typeof createClient>, payload: JsonRecord, files: File[], actor: { id: string, name: string | null }) {
+async function createReceipt(client: SupabaseClient, payload: JsonRecord, files: File[], actor: { id: string, name: string | null }) {
   const batchCode = txt(payload.batch_code)
   const location = txt(payload.location) || 'Dubai'
   const notes = txt(payload.notes)
@@ -1546,7 +1548,7 @@ async function createReceipt(client: ReturnType<typeof createClient>, payload: J
 }
 
 
-async function searchCustomerDirectory(client: ReturnType<typeof createClient>, rawQuery: unknown) {
+async function searchCustomerDirectory(client: SupabaseClient, rawQuery: unknown) {
   const raw = txt(rawQuery)
   if (!raw) return []
   const query = raw.normalize('NFKC').replace(/\s+/g, ' ').slice(0, 80)
@@ -1567,7 +1569,7 @@ async function searchCustomerDirectory(client: ReturnType<typeof createClient>, 
   return [...found.values()].slice(0, 12)
 }
 
-async function listActiveCustomerShipments(client: ReturnType<typeof createClient>, customer: Record<string, any>) {
+async function listActiveCustomerShipments(client: SupabaseClient, customer: Record<string, any>) {
   const customerId = String(customer.id || '')
   if (!customerId) return []
   const code = normalizeGcCode(customer.gc_code ?? customer.code)

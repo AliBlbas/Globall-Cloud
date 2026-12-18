@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ALLOWED_ORIGINS = new Set([
@@ -50,7 +51,7 @@ Deno.serve(async (req) => {
       global: { headers: { Authorization: auth } },
     })
 
-    const { data: userData, error: userError } = await client.auth.getUser()
+    const { data: userData, error: userError } = await assuredUser(req, client.auth.getUser())
     if (userError || !userData.user) return json(req, { error: 'Unauthorized' }, 401)
 
     const { error } = await client.auth.updateUser({ password })

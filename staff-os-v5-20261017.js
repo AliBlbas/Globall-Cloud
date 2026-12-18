@@ -255,6 +255,9 @@
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload?.authorized !== true || !payload?.staff?.id) {
         if (response.status === 401) throw new Error('Session ـی هەژمار پشتڕاست نەکراوەتەوە. تکایە دووبارە بچۆ ژوورەوە.');
+        if (response.status === 403 && payload.code === 'mfa_required') {
+          throw Object.assign(new Error('MFA_REQUIRED'), { code:'MFA_REQUIRED' });
+        }
         if (response.status === 403) throw new Error('ئەم هەژمارە مافی چوونەژوورەوەی Staff OS ـی نییە یان چالاک نییە.');
         throw new Error(payload?.error || payload?.message || 'پشکنینی دەستگەیشتنی Staff سەرکەوتوو نەبوو.');
       }
@@ -288,6 +291,12 @@
     try {
       await identify(state.session);
     } catch (error) {
+      if (error?.code === 'MFA_REQUIRED') {
+        state.staff = null;
+        window.gcStaffIdentity = null;
+        renderLogin(true);
+        throw error;
+      }
       // Do not leave a non-staff Auth session active in the Staff OS browser context.
       try { await state.client.auth.signOut({ scope: 'local' }); } catch {}
       state.session = null;
@@ -309,7 +318,14 @@
     if (state.loginAttempted || !data?.session) return false;
     try {
       await identify(data.session);
-    } catch {
+    } catch (error) {
+      if (error?.code === 'MFA_REQUIRED' && !state.loginAttempted) {
+        state.session = data.session;
+        state.staff = null;
+        window.gcStaffIdentity = null;
+        renderLogin(true);
+        return true;
+      }
       // A stale session must not block the visible login form while sign-out waits on the network.
       if (!state.loginAttempted) {
         state.session = null;
@@ -505,10 +521,19 @@
   function renderLogin(mfa=false, message='') {
     clearStaffLoginOverlays();
     document.title = `${mfa ? 'پشتڕاستکردنەوەی 2FA' : 'چوونەژوورەوە'} — Globall Cloud Staff`;
-    renderSurface(`<main class="login"><section class="login-card"><span data-language-slot></span><div class="login-title"><div class="brand-logo has-mark"><img src="/brand-logo-192.png" alt="Globall Cloud" width="46" height="46" decoding="async"></div><div><b>Globall Cloud</b><div class="eyebrow">چوونەژوورەوەی پارێزراو</div></div></div><h1>${mfa?'پشتڕاستکردنەوەی 2FA':'کۆنسۆڵی ستاف'}</h1><p>${mfa?'کۆدی 6 ژمارەیی Google Authenticator بنووسە.':'چوونەژوورەوە بۆ سیستەمی کارگێڕی و کارەکان.'}</p>${mfa?'':'<div class="login-hint">ئیمەیلی نموونەی خانەکە تەنها بۆ ڕێنماییە؛ ئیمەیلی هەژماری چالاکی ستافی خۆت بنووسە.</div>'}<form id="loginForm" style="margin-top:16px" novalidate><div id="loginFields" class="${mfa?'hidden':''}"><div class="form-field"><label for="loginEmail">ئیمەیل</label><input class="field" id="loginEmail" name="email" type="email" inputmode="email" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" autocomplete="username" required placeholder="email@example.com"></div><div class="form-field" style="margin-top:9px"><label for="loginPassword">وشەی نهێنی</label><input class="field" id="loginPassword" name="password" type="password" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" autocomplete="current-password" required placeholder="••••••••"></div></div>${mfa?'<div class="form-field"><label for="mfaCode">کۆدی 2FA</label><input class="field" id="mfaCode" name="mfa_code" type="text" inputmode="numeric" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="text-align:center;letter-spacing:6px;font:900 20px var(--mono)"></div>':' '}<div class="login-msg" id="loginMsg">${esc(message)}</div><button class="btn primary" id="loginBtn" type="submit">${mfa?'پشتڕاستکردنەوەی 2FA':'چوونەژوورەوە'}</button></form><div class="login-security-note">Globall Cloud · چوونەژوورەوەی پارێزراو بۆ ستاف</div></section></main>`);
+    renderSurface(`<main class="login"><section class="login-card"><span data-language-slot></span><div class="login-title"><div class="brand-logo has-mark"><img src="/brand-logo-192.png" alt="Globall Cloud" width="46" height="46" decoding="async"></div><div><b>Globall Cloud</b><div class="eyebrow">چوونەژوورەوەی پارێزراو</div></div></div><h1>${mfa?'پشتڕاستکردنەوەی 2FA':'کۆنسۆڵی ستاف'}</h1><p>${mfa?'کۆدی ٦ ژمارەیی ئەپی پشتڕاستکردنەوە بنووسە.':'چوونەژوورەوە بۆ سیستەمی کارگێڕی و کارەکان.'}</p>${mfa?'':'<div class="login-hint">ئیمەیلی نموونەی خانەکە تەنها بۆ ڕێنماییە؛ ئیمەیلی هەژماری چالاکی ستافی خۆت بنووسە.</div>'}<form id="loginForm" style="margin-top:16px" novalidate><div id="loginFields" class="${mfa?'hidden':''}"><div class="form-field"><label for="loginEmail">ئیمەیل</label><input class="field" id="loginEmail" name="email" type="email" inputmode="email" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" autocomplete="username" required placeholder="email@example.com"></div><div class="form-field" style="margin-top:9px"><label for="loginPassword">وشەی نهێنی</label><input class="field" id="loginPassword" name="password" type="password" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" autocomplete="current-password" required placeholder="••••••••"></div></div>${mfa?'<div class="form-field"><label for="mfaCode">کۆدی 2FA</label><input class="field" id="mfaCode" name="mfa_code" type="text" inputmode="numeric" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="text-align:center;letter-spacing:6px;font:900 20px var(--mono)"></div>':' '}<div class="login-msg" id="loginMsg">${esc(message)}</div><button class="btn primary" id="loginBtn" type="submit">${mfa?'پشتڕاستکردنەوەی 2FA':'چوونەژوورەوە'}</button></form>${mfa?'<button type="button" class="btn" style="margin-top:12px;width:100%" id="changeAccount">چوونەژوورەوە بە هەژمارێکی تر</button>':''}<div class="login-security-note">Globall Cloud · چوونەژوورەوەی پارێزراو بۆ ستاف</div></section></main>`);
     const form = document.getElementById('loginForm');
     if (!form) return;
 
+    document.getElementById('changeAccount')?.addEventListener('click', async function () {
+      if (document.getElementById('loginBtn')?.disabled) return;
+      this.disabled = true;
+      document.getElementById('loginBtn').disabled = true;
+      try { await state.client.auth.signOut({scope:'local'}); } catch {}
+      state.session = state.staff = window.gcStaffIdentity = null;
+      state.loginAttempted = false;
+      renderLogin(false);
+    });
     // iOS/in-app browsers can inherit user-select:none from a host shell.
     // Make the login surface and its editable controls explicitly writable.
     const loginSurfaces = [
@@ -582,7 +607,9 @@
       btn.disabled = true;
       msg.textContent = 'کۆدی 2FA پشکنین دەکرێت…';
       try {
-        const code = text(document.getElementById('mfaCode')?.value);
+        const field = document.getElementById('mfaCode');
+        const code = text(field?.value).replace(/[٠-٩۰-۹]/g,d=>String(d.codePointAt(0)&15));
+        if (field) field.value = '';
         if (!/^\d{6}$/.test(code)) throw new Error('کۆدی 6 ژمارەیی بنووسە');
         const factors = await state.client.auth.mfa.listFactors();
         const factor = factors.data?.totp?.find(x => x.status === 'verified');
@@ -597,7 +624,9 @@
         renderApp();
         await loadTab(requestedStaffTab());
       } catch (err) {
-        if (err?.code !== 'MFA_REQUIRED') msg.textContent = String(err?.message || 'پشتڕاستکردنەوەی 2FA سەرکەوتوو نەبوو.');
+        const local = ['کۆدی 6 ژمارەیی بنووسە','2FA factor نەدۆزرایەوە'].includes(err?.message);
+        msg.textContent = uiText(local ? err.message : 'پشتڕاستکردنەوەی 2FA سەرکەوتوو نەبوو.');
+        document.getElementById('mfaCode')?.focus();
       } finally { btn.disabled = false; }
     };
   }
@@ -804,7 +833,7 @@
 
   async function loadOverview() {
     const renderId = activeTabLoadId;
-    const canProcessInAppOutbox = ['admin','super_admin'].includes(state.staff?.role);
+    const canProcessInAppOutbox = ['admin','super_admin'].includes(state.staff?.role) && state.staff?.branch === 'all';
     const financeAccess = canViewFinance();
     const dashboardFeeds = [ops('shipments'), ops('customers'), financeAccess ? ops('finance') : Promise.resolve({transactions:[],summary:[]}), ops('alerts'), account('notification'), account('quote_requests'), account('task'), account('log'), ops('pricing')];
     const outboxTask = canProcessInAppOutbox ? request(FN.controlPlane, '/?kind=outbox&limit=200') : null;
@@ -3881,7 +3910,7 @@
     if (renderId !== activeTabLoadId || state.tab !== 'settings') return;
     const p=r.profile||{};
     if (financeLangs.includes(p.settings?.locale)) readFinanceLanguage(p.settings.locale);
-    document.getElementById('view').innerHTML=`<div class="section-head"><div><div class="eyebrow">پرۆفایل و ئاسایش</div><h1>ڕێکخستنەکان</h1><p>زمان، ناو، پەیوەندی و وشەی نهێنی.</p></div></div><div class="two-col"><section class="card"><div class="card-head"><h3>Profile</h3><span class="pill">${esc(roleLabel(state.staff.role))}</span></div><form id="profileForm" class="form-grid"><div class="form-field"><label>ناوی تەواو</label><input class="field" name="full_name" value="${esc(state.staff.full_name||'')}"></div><div class="form-field"><label>ژمارەی مۆبایل</label><input class="field" name="phone" value="${esc(p.settings?.phone||'')}"></div><div class="form-field"><label>ناونیشانی کار</label><input class="field" name="job_title" value="${esc(p.settings?.job_title||'')}"></div><div class="form-field"><label>زمان</label><select class="field" name="locale"><option value="ckb">کوردی</option><option value="ar">العربية</option><option value="en">English</option></select></div><div class="form-field full"><label>ناوچەی کاتی</label><input class="field" name="timezone" value="${esc(p.settings?.timezone||'Asia/Baghdad')}"></div></form><button class="btn primary" id="saveProfile" style="margin-top:9px">پاشەکەوت</button></section><section class="card"><div class="card-head"><h3>گۆڕینی وشەی نهێنی</h3><span class="pill warn">Self-service</span></div><form id="passwordForm" class="form-grid"><div class="form-field"><label>وشەی نوێ</label><input class="field" name="password" type="password" autocomplete="new-password" minlength="12" required></div><div class="form-field"><label>دووبارەکردنەوەی وشەی نهێنی</label><input class="field" name="confirm" type="password" autocomplete="new-password" minlength="12" required></div></form><button class="btn primary" id="savePassword" style="margin-top:9px">گۆڕین</button><div style="margin-top:12px;color:var(--muted);font-size:10px;line-height:1.8">2FA، RLS و Edge Function ـەکان بۆ role ـەکەی تۆ جێبەجێ دەکرێن.</div></section></div><section class="card" style="margin-top:10px"><div class="card-head"><h3>Staff & Roles</h3><span class="pill">${state.staff.role==='super_admin'?'Full control':'read / restricted'}</span></div><div class="actions"><button class="btn" id="openStaffManager">کردنەوەی Staff Manager</button></div></section>`;associateFieldLabels(document.getElementById('view'));
+    document.getElementById('view').innerHTML=`<div class="section-head"><div><div class="eyebrow">پرۆفایل و ئاسایش</div><h1>ڕێکخستنەکان</h1><p>زمان، ناو، پەیوەندی و وشەی نهێنی.</p></div></div><div class="two-col"><section class="card"><div class="card-head"><h3>Profile</h3><span class="pill">${esc(roleLabel(state.staff.role))}</span></div><form id="profileForm" class="form-grid"><div class="form-field"><label>ناوی تەواو</label><input class="field" name="full_name" value="${esc(state.staff.full_name||'')}"></div><div class="form-field"><label>ژمارەی مۆبایل</label><input class="field" name="phone" value="${esc(p.settings?.phone||'')}"></div><div class="form-field"><label>ناونیشانی کار</label><input class="field" name="job_title" value="${esc(p.settings?.job_title||'')}"></div><div class="form-field"><label>زمان</label><select class="field" name="locale"><option value="ckb">کوردی</option><option value="ar">العربية</option><option value="en">English</option></select></div><div class="form-field full"><label>ناوچەی کاتی</label><input class="field" name="timezone" value="${esc(p.settings?.timezone||'Asia/Baghdad')}"></div></form><button class="btn primary" id="saveProfile" style="margin-top:9px">پاشەکەوت</button></section><section class="card"><div class="card-head"><h3>گۆڕینی وشەی نهێنی</h3><span class="pill warn">Self-service</span></div><form id="passwordForm" class="form-grid"><div class="form-field"><label>وشەی نوێ</label><input class="field" name="password" type="password" autocomplete="new-password" minlength="12" required></div><div class="form-field"><label>دووبارەکردنەوەی وشەی نهێنی</label><input class="field" name="confirm" type="password" autocomplete="new-password" minlength="12" required></div></form><button class="btn primary" id="savePassword" style="margin-top:9px">گۆڕین</button><div class="actions" style="margin-top:12px"><button class="btn" type="button" id="manageMfa">پشتڕاستکردنەوەی 2FA</button></div></section></div><section class="card" style="margin-top:10px"><div class="card-head"><h3>Staff & Roles</h3><span class="pill">${state.staff.role==='super_admin'?'Full control':'read / restricted'}</span></div><div class="actions"><button class="btn" id="openStaffManager">کردنەوەی Staff Manager</button></div></section>`;associateFieldLabels(document.getElementById('view'));
     document.querySelector('#profileForm [name="locale"]').value = window.GCLocale?.lang || p.settings?.locale || 'ckb';
     if (canCheckBackup()) {
       const box = document.createElement('section');
@@ -3892,6 +3921,21 @@
       box.querySelector('button').onclick = renderBackupStatus;
       document.getElementById('view').append(box);
     }
+    const security = document.getElementById('manageMfa');
+    security.onclick = async () => {
+      if (security.disabled) return;
+      const owner=state.staff?.id;
+      const current=()=>security.isConnected && state.staff?.id===owner && state.tab==='settings';
+      security.disabled=true;
+      try {
+        const {staffSecurity}=await import('/gc-staff-mfa.js?v=20261218-secure-1');
+        if(current())staffSecurity({anchor:security,owner,auth:state.client.auth,current,refresh:async()=>{
+          const {data}=await getSessionSafely();
+          if(current()&&data.session?.user.id===owner)await identify(data.session);
+        }});
+      } catch { if(current())toast(uiText('پشتڕاستکردنەوەی 2FA سەرکەوتوو نەبوو.'),'bad'); }
+      finally { security.disabled=false; }
+    };
     void window.gcStaffAvatarMount?.();
     document.getElementById('saveProfile').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('profileForm')).entries());try{await hubPost('profile_update',d);state.staff.full_name=d.full_name;toast('Profile نوێکرایەوە')}catch(e){toast(e.message,'bad')}};document.getElementById('savePassword').onclick=async function(){
       const form = document.getElementById('passwordForm');

@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
@@ -79,7 +80,7 @@ Deno.serve(async (req) => {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       global: { headers: { Authorization: authorization } },
     })
-    const userResult = await userClient.auth.getUser()
+    const userResult = await assuredUser(req, userClient.auth.getUser())
     if (userResult.error || !userResult.data.user) return respond(req, { error: 'Unauthorized' }, 401)
 
     const documentId = new URL(req.url).searchParams.get('document_id')

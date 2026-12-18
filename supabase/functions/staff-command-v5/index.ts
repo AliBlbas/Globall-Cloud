@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 /*
  * Globall Cloud — Staff command API (V5).
  *
@@ -74,7 +75,7 @@ async function actor(req: Request) {
   const auth = req.headers.get('Authorization') || ''
   if (!/^Bearer\s+/i.test(auth)) throw new Error('Unauthorized')
   const authClient = createClient(url, anon, { auth: { persistSession:false, autoRefreshToken:false, detectSessionInUrl:false }, global: { headers: { Authorization: auth } } })
-  const { data:userData, error:userError } = await authClient.auth.getUser()
+  const { data:userData, error:userError } = await assuredUser(req, authClient.auth.getUser())
   if (userError || !userData.user) throw new Error('Unauthorized')
   const admin = createClient(url, service, { auth:{ persistSession:false, autoRefreshToken:false, detectSessionInUrl:false } })
   const { data:staff, error } = await admin.from('staff').select('id,full_name,role,branch,is_active,email').eq('id', userData.user.id).maybeSingle()
@@ -267,7 +268,7 @@ async function chatSend(admin:any, staff:any, data:any) {
       if(!gc)throw new Error('A customer (customer_user_id or gc_code) is required to open a chat thread')
       const found=await admin.from('customer_directory').select('auth_user_id').or(`gc_code.eq.${gc},code.eq.${gc}`).limit(2)
       if(found.error)throw found.error
-      const owners=[...new Set((found.data??[]).map((r:any)=>String(r.auth_user_id||'')).filter(Boolean))]
+      const owners=[...new Set<string>((found.data??[]).map((r:any)=>String(r.auth_user_id||'')).filter(Boolean))]
       if(owners.length!==1)throw new Error('Customer account not found or ambiguous')
       owner=owners[0]
     }

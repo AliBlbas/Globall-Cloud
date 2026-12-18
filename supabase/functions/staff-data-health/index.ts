@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ROLES = new Set([
@@ -38,7 +39,7 @@ Deno.serve(async (req) => {
       global: { headers: { Authorization: authorization } },
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
     })
-    const user = await userClient.auth.getUser()
+    const user = await assuredUser(req, userClient.auth.getUser())
     if (user.error || !user.data.user) return out(req, { error: 'Unauthorized' }, 401)
 
     const db = createClient(url, service, {

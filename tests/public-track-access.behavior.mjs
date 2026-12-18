@@ -1,3 +1,4 @@
+import {linkAssurance} from './support/assurance.mjs'
 /*
  * Synthetic functional tests for public-track. No credentials, network, Deno,
  * or new dependencies: node tests/public-track-access.behavior.mjs
@@ -132,7 +133,7 @@ await test('public-track actual handler: synthetic authorization contracts', asy
     const source = fs.readFileSync(path.join(ROOT, 'supabase/functions/public-track/index.ts'), 'utf8')
     const compiled = ts.transpileModule(source, { reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } })
     assert.deepEqual(compiled.diagnostics, [])
-    const js = compiled.outputText.replace(/import \{ createClient \} from 'npm:@supabase\/supabase-js@2';?/, 'const { createClient } = globalThis.__publicTrackTest;')
+    const js = linkAssurance(compiled.outputText).replace(/import \{ createClient \} from 'npm:@supabase\/supabase-js@2';?/, 'const { createClient } = globalThis.__publicTrackTest;')
     assert.ok(!js.includes('npm:@supabase'))
     const modulePath = path.join(out, 'public-track.mjs')
     fs.writeFileSync(modulePath, js)

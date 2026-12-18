@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ORIGINS = new Set([
@@ -56,7 +57,8 @@ async function getUser(req: Request) {
     global: { headers: { Authorization: authorization } },
   })
 
-  const { data, error } = await client.auth.getUser()
+  const { data, error } = await assuredUser(req, client.auth.getUser())
+  if (error?.code === 'mfa_required') throw new Error('mfa_required')
   if (error || !data.user) return null
   return data.user
 }
@@ -96,7 +98,9 @@ Deno.serve(async (req) => {
       },
     })
   } catch (error) {
-    console.error('staff-auth-verify error', error)
-    return json(req, { authorized: false, error: error instanceof Error ? error.message : 'Staff verification failed' }, 500)
+    if (error instanceof Error && error.message === 'mfa_required') {
+      return json(req, { authorized: false, code: 'mfa_required', error: 'Additional verification required' }, 403)
+    }
+    return json(req, { authorized: false, error: 'Staff verification failed' }, 500)
   }
 })

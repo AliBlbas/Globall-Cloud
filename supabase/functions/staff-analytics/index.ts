@@ -1,3 +1,4 @@
+import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 const ORIGINS=new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const REPORT_ROLES=new Set(['admin','super_admin','accountant','finance','operations'])
@@ -15,7 +16,7 @@ Deno.serve(async(req)=>{
     const authHeader=req.headers.get('Authorization')||''
     if(!/^Bearer\s+/i.test(authHeader))return json(req,{error:'Unauthorized'},401)
     const auth=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:authHeader}}})
-    const {data:u,error:ue}=await auth.auth.getUser();if(ue||!u.user)return json(req,{error:'Unauthorized'},401)
+    const {data:u,error:ue}=await assuredUser(req, auth.auth.getUser());if(ue||!u.user)return json(req,{error:'Unauthorized'},401)
     const db=createClient(url,svc,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
     const {data:actor,error:ae}=await db.from('staff').select('id,full_name,role,branch,is_active').eq('id',u.user.id).maybeSingle()
     if(ae)throw ae
