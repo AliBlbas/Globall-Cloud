@@ -531,4 +531,5 @@
   });
   window.addEventListener('gc:staff-verified',()=>{ if(panel?.open&&actor()!==owner)panel.close();if(actor()!==supportUser)support?.close(); });
   window.gcBusiness=Object.freeze({button,controls,mount,updateFlags,t});
+  window.dispatchEvent(new CustomEvent('gc:business-ready'));
 })();

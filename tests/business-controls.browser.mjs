@@ -51,8 +51,19 @@ async function fit(page,label){
  assert.deepEqual(bad,[],label+' clipping '+JSON.stringify(bad));
 }
 try{
- const {page,errors,context}=await staffPage(browser,{tab:'overview',overrides,width:375});
+ // Authentication runs independently of the optional tools. Force both possible
+ // arrival orders without blocking the controller or retrying a form submission.
+ let toolsUrl;
+ const {page,errors,context}=await staffPage(browser,{tab:'overview',overrides,width:375,
+   beforeNavigate:p=>p.route('**/gc-business-controls.js*',route=>{
+     toolsUrl=route.request().url();
+     return route.fulfill({contentType:'application/javascript',body:'/* Simulated delayed optional module */'});
+   },{times:1})
+ });
  page.setDefaultTimeout(12000);
+ await page.locator('.tower-hero').waitFor();
+ assert.ok(toolsUrl && await page.evaluate(()=>!window.gcBusiness),'Dashboard renders independently');
+ await page.addScriptTag({url:toolsUrl+'&test=delayed'});
  const dialog=page.locator('dialog.gc-business[open]');
  const next=async mode=>{
    if(await dialog.locator('[data-go]').isVisible())await dialog.locator('[data-go]').selectOption(mode);
@@ -60,6 +71,8 @@ try{
    await dialog.locator('.gb-body:not([aria-busy])').waitFor();
  };
  const close=async()=>{await dialog.locator('[data-gb-close]').click();await dialog.waitFor({state:'detached'});};
+ assert.equal(await page.locator('[data-biz=owner]').count(),1,'Mount after delayed module arrival');
+ assert.equal(await page.locator('[data-open-care]').count(),1);
  await page.locator('[data-biz=owner]').click();
  await dialog.locator('a[href*="secrets/actions"]').waitFor();
  assert.equal(await dialog.locator('x').count(),0);

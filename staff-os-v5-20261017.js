@@ -2116,6 +2116,12 @@
     </article>`;
   }
 
+  // Deferred tools may finish after a fast cached dashboard. Attach once to
+  // the current view without reloading the tab or touching draft forms.
+  window.addEventListener('gc:business-ready', () => {
+    if (document.getElementById('logoutBtn')) window.gcBusiness?.mount(document.getElementById('view'), state.tab);
+  }, {once:true});
+
   async function renderPricing() {
     const renderId = activeTabLoadId;
     const result = await ops('pricing');
@@ -2181,6 +2187,9 @@
       cards.innerHTML = selected.map(rateRow).join('') || `<div class="empty">${rates.length
         ? 'هیچ نرخێک لەگەڵ ئەم گەڕانەدا نەدۆزرایەوە.' : 'هێشتا هیچ نرخێک تۆمار نەکراوە.'}</div>`;
     };
+    if (!window.gcBusiness) window.addEventListener('gc:business-ready', () => {
+      if (cards.isConnected && state.tab === 'pricing' && renderId === activeTabLoadId) draw();
+    }, {once:true});
     search.oninput = draw;
     for (const select of [origin, mode, status]) select.onchange = draw;
     reset.onclick = () => { search.value = origin.value = mode.value = status.value = ''; draw(); search.focus(); };

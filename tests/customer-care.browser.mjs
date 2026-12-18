@@ -97,6 +97,7 @@ try{
  await s.page.locator('[data-open-care=list]').first().click();
  const staff=s.page.locator('dialog.gc-care[open]');
  await staff.locator('[data-case]').click();
+ await staff.locator('[data-report-editor]').waitFor();
  assert.match(await staff.innerText(),/GC-1005/);
  assert.equal(await staff.locator('img').count(),0);
  await staff.locator('select[name=status]').selectOption('resolved');
