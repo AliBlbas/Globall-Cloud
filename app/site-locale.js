@@ -129,7 +129,7 @@
 
   const excluded = [
     'script', 'style', 'noscript', 'code', 'pre', '[contenteditable]', '[translate="no"]',
-    '[data-fin-lang]', '[data-language-slot]', '#profLang', '#profileForm select[name="locale"]',
+    '[data-language-slot]', '#profLang', '#profileForm select[name="locale"]',
     '.gc-staff-mobile-user b', '#activateName', '#activateCode', '#sideName', '#sideAvatar', '#greetName', '#purchaseName', '#setGroup', '#setWhatsapp',
   ].join(',');
   const attributes = ['aria-label', 'aria-description', 'placeholder', 'title', 'alt', 'data-label', 'data-heading'];

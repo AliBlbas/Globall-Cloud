@@ -2965,7 +2965,6 @@
     lines:['جۆری کاڵا','بنود الشحن','Cargo lines'],
     cargoSearch:['گەڕان بە GC یان ناو','البحث برمز GC أو الاسم','Search GC or name'],
     finance: ['دارایی', 'المالية', 'Finance'],
-    language: ['زمانی ماڵپەڕ', 'لغة الموقع', 'Site language'],
     paidTotal: ['دراو', 'المبلغ المدفوع', 'Amount paid'],
     balance: ['ماوە', 'المتبقي', 'Balance due'],
     invoice: ['پسووڵە', 'فاتورة', 'Invoice'],
@@ -3161,19 +3160,20 @@
     backupError: ['دۆخی پاشەکەوت بەردەست نییە. مێژوو بپشکنە یان دووبارە هەوڵ بدە.', 'تعذر التحقق من حالة النسخ. راجع السجل أو أعد المحاولة.', 'Backup status is unavailable. Check the history or try again.'],
   };
   const financeLangs = ['ckb','ar','en'];
-  const financePref = () => `gc-staff-finance-language:${state.staff?.id || state.session?.user?.id}`;
+  // Read-only fallback for accounts that used Finance before site-wide language settings.
+  const legacyFinancePref = () => `gc-staff-finance-language:${state.staff?.id || state.session?.user?.id}`;
   let financeLang = 'ckb';
   function readFinanceLanguage(preferred = state.staff?.settings?.locale || state.staff?.locale) {
     let saved;
-    try { saved = localStorage.getItem(financePref()); } catch { /* session only */ }
+    try { saved = localStorage.getItem(legacyFinancePref()); } catch { /* session only */ }
     const locale = window.GCLocale;
-    financeLang = locale?.useProfile(saved,preferred) || [saved,preferred,'ckb'].find(value => financeLangs.includes(value));
+    financeLang = locale?.useProfile(preferred,saved) || [preferred,saved,'ckb'].find(value => financeLangs.includes(value));
     // Authentication returns only the staff identity. On a new device, load
     // a saved profile language without delaying the initial view or replacing
     // a choice made while this request was in flight. Settings loads it itself.
     const staff = state.staff;
-    if (!staff || !locale || locale.hasChoice || financeLangs.includes(saved) ||
-        financeLangs.includes(preferred) || requestedStaffTab() === 'settings') return;
+    if (!staff || !locale || locale.hasChoice || financeLangs.includes(preferred) ||
+        requestedStaffTab() === 'settings') return;
     void hub('profile').then(({ profile }) => {
       const value = profile?.settings?.locale;
       if (staff === state.staff && financeLangs.includes(value)) locale.useProfile(value);
@@ -3246,10 +3246,6 @@
     get lang() { return financeLang; }, get dir() { return finDir(); },
     pick:finPick, t:ft, date:finDate, day:finDay, apply:finLocale,
   });
-  const financeLanguages = () => `<div class="gc-fin-languages" role="group" aria-label="${ft('language')}">
-    ${[['ckb','کوردی'],['ar','العربية'],['en','English']].map(([lang,label]) =>
-      `<button type="button" class="btn" data-fin-lang="${lang}" lang="${lang}" dir="${lang === 'en' ? 'ltr' : 'rtl'}" aria-pressed="${lang === financeLang}">${label}</button>`).join('')}
-  </div>`;
   let repaintFinance = null;
   function refreshLanguage() {
     financeLang = window.GCLocale.lang;
@@ -3268,27 +3264,11 @@
   window.addEventListener('gc:localeready',() => {
     if (state.staff && document.getElementById('view')) { readFinanceLanguage(); refreshLanguage(); }
   },{once:true});
-  function bindFinanceLanguages(root,apply) {
-    repaintFinance = apply;
-    root.querySelectorAll('[data-fin-lang]').forEach(button => button.onclick = () => {
-      const next = button.dataset.finLang;
-      if (!financeLangs.includes(next) || next === financeLang || !canViewFinance()) return;
-      if (root.querySelector('#gcCashSave:disabled')) return toast(ft('saving'));
-      if (window.GCLocale) window.GCLocale.set(next);
-      else {
-        financeLang = next;
-        try { localStorage.setItem(financePref(),next); } catch { /* session only */ }
-        financeHead();
-        apply();
-      }
-      root.querySelector(`[data-fin-lang="${next}"]`)?.focus({preventScroll:true});
-    });
-  }
   function financeProblem(view,slow = false) {
-    view.innerHTML = `<div class="gc-fin-top">${financeLanguages()}</div><div class="empty" role="alert">
+    view.innerHTML = `<div class="empty" role="alert">
       <strong>${ft(slow ? 'slow' : 'loadError')}</strong>
       <button type="button" class="btn" data-retry>${ft('retry')}</button></div>`;
-    bindFinanceLanguages(view,() => financeProblem(view,slow));
+    repaintFinance = () => financeProblem(view,slow);
     view.querySelector('[data-retry]').onclick = () => loadTab('finance',true);
   }
   const finTypes = ['income','expense','customer_payment','customer_charge','refund','adjustment'];
@@ -3430,7 +3410,6 @@
       <p id="finRangeError" class="gc-fin-warn" role="alert" hidden>${ft('dateInvalid')}</p>`;
     view.innerHTML = `<div class="section-head gc-fin-heading" id="financeTop">
       <div><div class="eyebrow">${ft('book')}</div><h1>${ft('finance')}</h1><p>${ft('title')}</p></div>
-      ${financeLanguages()}
       <div class="actions">${canCheckBackup() ? `<button type="button" class="btn" id="finBackupBtn">${ft('backupTitle')}</button>` : ''}
         <button type="button" class="btn" id="monthlyReportBtn">${ft('report')}</button>
         <button class="btn primary" type="button" id="newFinance">+ ${ft('newEntry')}</button></div>
@@ -3445,7 +3424,7 @@
     for (const [id,value] of previous?.values || []) if (id && byId(id)) byId(id).value = value;
     for (const [id,page] of previous?.pages || []) if (byId(id) && page) byId(id).dataset.page = page;
     const current = () => view.isConnected && state.tab === 'finance' && canViewFinance() && state.data.finance === data;
-    bindFinanceLanguages(view,() => { if (current()) paintFinance(data,limited,captureFinanceView(view)); });
+    repaintFinance = () => { if (current()) paintFinance(data,limited,captureFinanceView(view)); };
     if (limited) view.querySelector('[data-retry]').onclick = () => loadTab('finance',true);
     view.querySelectorAll('[data-fin-target]').forEach(button => button.onclick = () => {
       const target = byId(button.dataset.finTarget);

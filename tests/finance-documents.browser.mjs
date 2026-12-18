@@ -89,7 +89,7 @@ try{
   await page.locator('#finDetail [value=close]').click();
   for(const [lang,width] of [['ckb',375],['ar',320],['en',800]]){
     await page.setViewportSize({width,height:844});
-    await page.locator('[data-fin-lang='+lang+']').click();
+    await page.locator('[data-site-lang]:visible').selectOption(lang);
     await page.locator('#invoiceList [data-fin-detail]').first().click();
     await save('invoice',lang);
     await page.locator('#finDetail [value=close]').click();

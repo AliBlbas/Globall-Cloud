@@ -122,7 +122,7 @@ const portalPolish = read('app/portal-polish-20261216.css')
 const executableInlineScript = /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i
 const portalScripts = [...portalHtml.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1])
 const portalChecks = [
-  ['portal pins the local language runtime, messages, SDK and controller, with media optimization on demand and no inline script', portalScripts.length === 5 && portalScripts[0] === '/app/site-locale.js?v=20261218-locale-2' && portalScripts[1] === '/app/messages-portal.js?v=20261218-locale-1' && portalScripts[2] === '/app/locale-recovery.js?v=20261218-locale-2' && portalScripts[3] === '/vendor/supabase-2.120.0.js' && portalScripts[4] === '/app/portal.js?v=20261218-private-1' && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1") && !executableInlineScript.test(portalHtml)],
+  ['portal pins the local language runtime, messages, SDK and controller, with media optimization on demand and no inline script', portalScripts.length === 5 && portalScripts[0] === '/app/site-locale.js?v=20261218-fin-settings-1' && portalScripts[1] === '/app/messages-portal.js?v=20261218-locale-1' && portalScripts[2] === '/app/locale-recovery.js?v=20261218-fin-settings-1' && portalScripts[3] === '/vendor/supabase-2.120.0.js' && portalScripts[4] === '/app/portal.js?v=20261218-fin-settings-1' && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1") && !executableInlineScript.test(portalHtml)],
   ['portal HTML has no inline event handlers', !/\son(?:click|change|submit|input|load|error|keydown|keyup|focus|blur)\s*=/i.test(portalHtml)],
   ['portal styles and fonts are same-origin', !/https?:\/\/(?!globallcloud\.com|wa\.me|www\.w3\.org)/.test(portalHtml.replace(/<meta[^>]+>/g, '').replace(/<a\b[^>]*>/g, '').replace(/<link\b[^>]+rel="(?:preconnect|dns-prefetch)"[^>]*>/g, '')) && /url\(["']\/vendor\/fonts\/vazirmatn-variable-33\.0\.3\.woff2["']\)/.test(portalCss)],
   ['portal full-surface polish layer is loaded for overview, shipments, cargo, requests, finance, messages and settings', portalHtml.includes('/app/portal-polish-20261216.css?v=1') && portalPolish.includes('.view[data-view]') && portalPolish.includes('[data-view="shipments"]') && portalPolish.includes('[data-view="cargo"]') && portalPolish.includes('[data-view="requests"]') && portalPolish.includes('[data-view="finance"]') && portalPolish.includes('[data-view="messages"]') && portalPolish.includes('[data-view="settings"]')],
@@ -137,7 +137,11 @@ const portalChecks = [
   ['customer portal restores finance only after customer-self succeeds for the current session', /const incoming = await customerApi\([^;]+\);\s*if \(!currentWorkspace\(workspace\)\) return false;\s*state\.data = incoming;\s*state\.accountBlocked = false;\s*showAccountAlert\(''\);\s*renderAll\(\);/.test(portal)],
   ['customer portal distinguishes unavailable totals from zero in the actual invoice currencies', portal.includes("const formatBuckets = (buckets, hasRecords = Object.keys(buckets).length > 0)") && portal.includes("if (!hasRecords) return '—'") && portal.includes("currencies.map(currency => money(0, currency))") && portal.includes("renderAmount('finBilled', billed)") && portal.includes("renderAmount('finPaid', paid)") && portal.includes("renderAmount('finDue', due)") && portal.includes("formatBuckets(totals)") && portal.includes("if (!isBillable(row)) continue")],
   ['online checkout requires eligible IQD invoices and checks the session against the actual order', portal.includes("String(item.currency).toUpperCase() === 'IQD'") && portal.includes("session.invoice_id !== pay.invoiceId") && portal.includes("Number(session.amount) !== pay.amount") && portal.includes('!payableOnline(pay.invoice)')],
-  ['customer finance supports the site language, existing account preferences, filters and invoice details', ['ckb','ar','en'].every(lang => portalHtml.includes(`data-fin-lang="${lang}"`)) && portal.includes('gc-portal-finance-language:') && portal.includes('data-fin-detail') && portalHtml.includes('id="finFilter"')],
+  ['customer finance follows Settings without a second language switcher',
+    !/data-fin-lang|id="finLanguages"/.test(portalHtml + portal) &&
+    portalHtml.includes('id="profLang"') && portal.includes('useProfile(data().profile?.preferred_language, legacyFinanceLanguage)') &&
+    portal.includes("window.addEventListener('gc:languagechange', refreshSiteLanguage)") &&
+    portal.includes('data-fin-detail') && portalHtml.includes('id="finFilter"')],
 
   ['realtime is scoped to the signed-in customer and removed on sign-out', portal.includes('filter: `customer_user_id=eq.${userId}`') && portal.includes('sb.removeChannel') && portal.includes("event === 'SIGNED_OUT'")],
   ['untrusted text is escaped and only https links are rendered', portal.includes("const esc = (value) =>") && portal.includes('const safeUrl = (value) =>') && portal.includes('/^https:\\/\\//i')],
@@ -233,7 +237,7 @@ if (!shopAuthMigration.includes('private.is_real_authenticated_session()') ||
 
 const staffV5Entry = read('staff-os-v5.html')
 const staffV5Loader = read('staff-os-entry-loader-20261124.js')
-if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261218-desk-1') ||
+if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261218-fin-settings-1') ||
     !staffV5Loader.includes('staff-os-v5-20261017.js') ||
     !productionMiddleware.includes("new URL('/staff-os-v5', url)") ||
     !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)")) {
@@ -380,7 +384,7 @@ else ok('Staff OS loads the short-viewport accessibility repair');
 if (!staffV5Script.includes('Globall Cloud Staff') || !staffV5Script.includes('document.title') || !read('gc-staff-land-manifest-20261018.js').includes("document.title='مانيفێستی دوبەی — Globall Cloud Staff'")) fail('Staff console document title must track the active view');
 else ok('Staff document title follows the active panel and land manifest');
 
-if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-desk-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-desk-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261218-photos-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
+if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-fin-settings-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-fin-settings-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261218-photos-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
 else ok('Staff OS loads the scoped command-system design layer')
 
 if (!staff.includes('<script src="/vendor/qrcode-1.5.1.js" defer data-gc-qrcode="1"></script>') || !staff.includes('<script src="/vendor/JsBarcode-3.11.6.all.min.js" defer data-gc-jsbarcode="1"></script>')) fail('Staff QRCode and barcode libraries must be same-origin pinned vendor bundles with deterministic deferred loading')
@@ -439,7 +443,7 @@ const staffClarity = read('gc-staff-clarity-20261214.css')
 const staffPolish = read('gc-staff-console-polish-20261216.css')
 const workflowChain = read('staff-workflow-chain.js')
 if (!staffLoader.includes("'/gc-staff-clarity-20261214.css?v=1'") || !staffLoader.includes("loadStyle('/gc-staff-clarity-20261214.css?v=1')") || !staffClarity.includes('.gc-action-center .gc-action-metric') || !staffClarity.includes('var(--gcd-surface-alt)') ||
-    !staff.includes('gc-staff-console-polish-20261216.css?v=20261217-backup-status-1') ||
+    !staff.includes('gc-staff-console-polish-20261216.css?v=20261218-fin-settings-1') ||
     !staffPolish.includes('.topbar .top-actions > :is(.gc-customer-console-link, .gc-chain-top-btn, #gcScanOpen)') ||
     !trackingIntake.includes("$('.tower-hero-actions')") ||
     !workflowChain.includes("document.querySelector('.tower-hero-actions')") ||
@@ -521,7 +525,7 @@ else ok('Repository validation guards the retired public registration endpoint')
 if (!branchCashAuditMigration.includes('branch is null') || !branchCashAuditMigration.includes('recorded_by is not null') || !branchCashAuditMigration.includes('source_ref is not null') || !branchCashAuditMigration.includes('recorded_by = (select auth.uid())')) fail('Branch cash ledger must enforce FX/audit completeness and self-attributed writes');
 if (!branchCashModule.includes('recorded_by: user.id') || !branchCashModule.includes("source: 'staff_console'") || !branchCashModule.includes('fx_rate_to_usd: fxRate') || branchCashModule.includes(".from('ledger_cash_entries').update(") || branchCashModule.includes(".from('ledger_cash_entries').delete(")) fail('Branch cash UI must make audited append-only ledger writes');
 if (!staff.includes('gc-staff-branch-cash-20261211.js?v=20261218-fin-2') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
-if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-desk-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-desk-1" async')) fail('Staff structured cargo editor controller is not loaded through the deterministic independent async entry loader')
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-fin-settings-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-fin-settings-1" async')) fail('Staff structured cargo editor controller is not loaded through the deterministic independent async entry loader')
 
 // Staff dialog modules must register after the shared helpers and before
 // mounting. Keep those dependencies in order on a clean production build.
@@ -646,7 +650,7 @@ if (!staffV5Script.includes('data-dubai-alert-open-warehouse') || !staffV5Script
 else ok('Warehouse notification center provides safe empty and warehouse handoff states')
 if (!staffV5Script.includes('notification_status') || !staffV5Script.includes('result.notification?.not_applicable') || !staffV5Script.includes('isDubaiLocation')) fail('Warehouse notification status must remain Dubai-scoped and idempotent')
 else ok('Warehouse notification status remains Dubai-scoped and retry-safe')
-if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-desk-1'") || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2')) fail('Staff notification center release must use immutable-cache asset URLs')
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-fin-settings-1'") || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2')) fail('Staff notification center release must use immutable-cache asset URLs')
 else ok('Staff notification center assets use cache-busted URLs')
 console.log('Invoice finance contract')
 const invoiceSystem = read('gc-staff-invoice-system-20261116.js')
@@ -656,8 +660,8 @@ const invoiceChecks = [
   ['invoice selector reads only active shipments through the protected staff endpoint', invoiceControlPlane.includes("kind === 'invoice_options'") && invoiceControlPlane.includes(".is('archived_at', null)")],
   ['staff transaction, branch cash and invoice controls share the site language', [
     "const financeLangs = ['ckb','ar','en']", 'gc-staff-finance-language:', 'window.gcStaffFinanceLocale = Object.freeze(',
-    'data-fin-lang=', 'captureFinanceView(view)', 'window.gcStaffBranchCashMount?.(data,previous?.cash)', 'window.gcStaffInvoiceHistoryMount?.(previous?.history)'
-  ].every(token => staffV5Script.includes(token)) &&
+    "window.addEventListener('gc:languagechange',refreshLanguage)", 'locale?.useProfile(preferred,saved)', 'captureFinanceView(view)', 'window.gcStaffBranchCashMount?.(data,previous?.cash)', 'window.gcStaffInvoiceHistoryMount?.(previous?.history)'
+  ].every(token => staffV5Script.includes(token)) && !/data-fin-lang|gc-fin-languages/.test(staffV5Script) &&
     [invoiceSystem,branchCashModule].every(source => source.includes('window.gcStaffFinanceLocale'))],
   ['invoice history and cash keep the same staff identity when switching languages',
     invoiceSystem.includes('old.owner === window.gcStaffIdentity') && invoiceSystem.includes('owner !== window.gcStaffIdentity') &&

@@ -100,12 +100,13 @@ try {
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  const switchFinance = lang => page.locator('[data-fin-lang=' + lang + ']').click();
+  const switchSiteLanguage = lang => page.locator('[data-site-lang]:visible').selectOption(lang);
   const finance = page.locator('[data-view=finance]');
   for (const [lang, title, partialLabel, direction] of [
     ['en', 'Finance', 'Partially paid', 'ltr'], ['ar', 'المالية', 'مدفوعة جزئياً', 'rtl'], ['ckb', 'دارایی', 'بەشێکی دراوە', 'rtl'],
   ]) {
-    await switchFinance(lang);
+    await switchSiteLanguage(lang);
+    assert.equal(await finance.locator('[data-fin-lang],[data-site-lang],#finLanguages').count(),0);
     assert.equal(await finance.getAttribute('dir'), direction);
     assert.equal(await finance.getAttribute('lang'), lang);
     assert.equal(await page.locator('#viewTitle').textContent(), title);
@@ -136,7 +137,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#finFilter').selectOption('due');
   await page.locator('#finSearch').fill('844');
-  await switchFinance('en');
+  await switchSiteLanguage('en');
   assert.equal(await rows.count(), 1);
   assert.equal(await page.locator('#finFilter').inputValue(), 'due');
   assert.equal(await page.locator('#finSearch').inputValue(), '844');
@@ -145,7 +146,7 @@ try {
   await page.reload();
   await page.locator('[data-pay-invoice="dinars-issued"]').waitFor();
   assert.equal(await finance.getAttribute('lang'), 'en', 'customer choice persists on refresh');
-  await switchFinance('ar');
+  await switchSiteLanguage('ar');
   // Invoice A must not replace B if it returns later.
   const delayed = pause(iqPartial.id);
   await clickInvoice(iqPartial.id);

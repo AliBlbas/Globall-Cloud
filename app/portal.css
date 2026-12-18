@@ -954,19 +954,9 @@ main { padding: 24px 24px 52px; }
   .auth-note { font-size: 12.5px; }
 }
 
-/* Finance has its own reading direction. Keep the portal shell in Sorani. */
+/* Finance follows the language and reading direction of the portal. */
 .fin-bar, .fin-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; }
-.fin-bar p { flex: 1 1 250px; text-align: end; }
-.fin-languages {
-  display: inline-grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
-  max-width: 100%; background: var(--surface-2); padding: 3px; border: 1px solid var(--line); border-radius: 14px;
-}
-.fin-languages button {
-  min-height: 44px; border-radius: 10px; padding: 6px 14px; border: 0;
-  color: var(--text-2); font-size: 14px; font-weight: 700; background: transparent;
-}
-.fin-languages button[aria-pressed=true] { background: var(--brand-strong); color: white; box-shadow: var(--shadow-sm); }
-[data-theme=dark] .fin-languages button[aria-pressed=true] { background: var(--brand); color: #061620; }
+.fin-bar p { flex: 1 1 250px; text-align: start; }
 #finControls { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(185px, 1fr); gap: 12px; margin-bottom: 16px; }
 #finControls :is(.field, input, select) { min-width: 0; min-height: 44px; }
 #finCount { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
@@ -997,8 +987,6 @@ main { padding: 24px 24px 52px; }
 @media (max-width: 600px) {
   .fin-bar { justify-content: center; }
   .fin-bar p { text-align: center; }
-  .fin-languages { width: 100%; }
-  .fin-languages button { padding-inline: 4px; }
   #finControls { grid-template-columns: minmax(0, 1fr); }
   #finControls :is(input, select), #payAmount { font-size: 16px; }
   #finDetail .actions .btn { flex: 1 1 100%; }

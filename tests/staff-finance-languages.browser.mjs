@@ -72,7 +72,7 @@ try {
   const loc = s => p.locator(s).first();
   const txt = s => loc(s).innerText();
   const click = s => loc(s).click();
-  const lang = v => click(`[data-fin-lang="${v}"]`);
+  const lang = v => loc('[data-site-lang]:visible').selectOption(v);
   const fit = async selector => {
     const clipped = await p.locator(selector).evaluateAll(nodes=>nodes.filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+2).map(el=>[el.id || el.className,el.clientWidth,el.scrollWidth]));
     assert.deepEqual(clipped,[],JSON.stringify(clipped));
@@ -106,7 +106,8 @@ try {
     assert.equal(await txt('#gcStaffMobileDock [data-mobile-tab=finance] .gc-staff-mobile-label'),title);
     assert.equal(await loc('#view').getAttribute('lang'),code);
     assert.equal(await loc('#view').evaluate(el=>getComputedStyle(el).direction),dir);
-    assert.equal(await loc('[data-fin-lang='+code+']').getAttribute('aria-pressed'),'true');
+    assert.equal(await p.locator('#view :is([data-fin-lang],[data-site-lang],.gc-fin-languages)').count(),0);
+    assert.equal(await loc('[data-site-lang]:visible').inputValue(),code);
     assert.ok((await txt('#gcInvoiceTemplateBtn')).includes(add));
     assert.ok((await txt('#newFinance')).includes(newEntry),await txt('#newFinance'));
     assert.equal(await txt('#gcInvoiceHistoryPanel h3'),history);
@@ -128,7 +129,7 @@ try {
     assert.match(await txt('.gc-fin-summary'),/125,120\.25 USD/);
     for (const width of [320,390,768,1440]) {
       await p.setViewportSize({width,height:844});
-      await fit('html,#view,#financeTop,#gc-branch-cash-module,.gc-fin-summary,.gc-fin-card,#gcInvoiceHistoryPanel,.gc-fin-languages,.gc-fin-toolbar');
+      await fit('html,#view,#financeTop,#gc-branch-cash-module,.gc-fin-summary,.gc-fin-card,#gcInvoiceHistoryPanel,.gc-fin-toolbar');
     }
     await p.setViewportSize({width:390,height:844});
     await click('[data-gc-invoice-view]');

@@ -149,6 +149,28 @@ try {
     assert.deepEqual(scope.errors, []);
     await scope.context.close();
   }
+  // The error and recovery paths must follow Settings as well.
+  let unavailable=true;
+  const failure=await staffPage(browser,{
+    tab:'finance',width:320,overrides:{
+      'fn:staff-auth-verify':{authorized:true,staff:{...staffProfile(),settings:{locale:'ar'}}},
+      'fn:finance-control/':()=>unavailable?{}:{...finance,...ledger},
+      'fn:staff-ops-hub/':{},'fn:staff-ops-hub':{},
+    },
+  });
+  const financeRetry=failure.page.locator('#view [data-retry]');
+  await financeRetry.waitFor({timeout:10000});
+  assert.equal(await financeRetry.innerText(),'إعادة المحاولة');
+  assert.equal(await failure.page.locator('#view :is(.gc-fin-languages,[data-fin-lang],[data-site-lang])').count(),0);
+  await failure.page.locator('[data-site-lang]:visible').selectOption('en');
+  assert.equal(await financeRetry.innerText(),'Retry');
+  unavailable=false;
+  await financeRetry.click();
+  await failure.page.locator('#financeTop').waitFor();
+  assert.equal(await failure.page.locator('#view').getAttribute('lang'),'en');
+  assert.equal(await failure.page.locator('#view :is(.gc-fin-languages,[data-fin-lang],[data-site-lang])').count(),0);
+  assert.deepEqual(failure.errors,[]);
+  await failure.context.close();
   console.log('Staff finance passed at twelve widths, including retry, role, focus and nine out-of-order tab checks.');
 } finally {
   await browser.close();

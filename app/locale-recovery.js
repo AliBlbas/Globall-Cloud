@@ -19,17 +19,21 @@
     document.head.appendChild(script);
   });
 
-  // Replace a failed stylesheet in place, preserving its cascade position.
-  window.addEventListener('load', () => {
-    const link = document.querySelector('link[rel="stylesheet"][href^="/app/languages.css?"]');
+  // The portal and its language selector share the same page. Restore only
+  // missing styles, in their original cascade order, without restarting it.
+  const retryStyle = path => {
+    const link = document.querySelector('link[rel="stylesheet"][href^="' + path + '?"]');
     if (!link || link.disabled) return;
     const entries = window.performance?.getEntriesByName?.(link.href, 'resource') || [];
     if (link.sheet && !(entries[entries.length - 1]?.responseStatus >= 400)) {
       // WebKit may report a loaded but empty CSS sheet after a 503.
       try { if (link.sheet.cssRules.length) return; } catch { return; }
     }
-    const url = retryUrl('/app/languages.css');
+    const url = retryUrl(path);
     if (url) link.href = url;
+  };
+  window.addEventListener('load', () => {
+    ['/app/portal.css', '/app/portal-polish-20261216.css', '/app/languages.css'].forEach(retryStyle);
   }, { once: true });
 
   if (window.GCLocale?.hasMessages) return;

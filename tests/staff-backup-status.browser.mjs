@@ -41,7 +41,7 @@ try {
   for (const [i,[lang,dir,title,problem,skip,ok,off]] of langs.entries()) {
     const width = [320,390,768][i];
     await p.setViewportSize({width,height:width===320?568:844});
-    await click(`[data-fin-lang="${lang}"]`);
+    await p.locator('[data-site-lang]:visible').selectOption(lang);
     assert.equal(await p.locator('#finBackupBtn').innerText(),title);
     response = failed;
     await click('#finBackupBtn');
@@ -89,7 +89,7 @@ try {
     assert.equal(await p.evaluate(()=>document.activeElement.id),'finBackupBtn');
   }
   await p.setViewportSize({width:1440,height:900});
-  await click('[data-fin-lang="en"]');
+  await p.locator('[data-site-lang]:visible').selectOption('en');
   response = {...good,state:'stale'};
   await click('#finBackupBtn');
   await ready();

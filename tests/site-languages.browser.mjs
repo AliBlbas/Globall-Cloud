@@ -77,7 +77,7 @@ async function checkView(page, role, name, code) {
     };
     inspect(document.title);
     for (const node of document.querySelectorAll('body *')) {
-      if (node.closest('script, style, [hidden], [data-fin-lang], [data-language-slot], #profLang, #profileForm select[name=locale], textarea')) continue;
+      if (node.closest('script, style, [hidden], [data-language-slot], #profLang, #profileForm select[name=locale], textarea')) continue;
       if (!node.getClientRects().length || getComputedStyle(node).visibility === 'hidden') continue;
       for (const child of node.childNodes) if (child.nodeType === 3 && !(node.matches('.ws-welcome h1 bdi') && child.nodeValue === 'ئارام')) inspect(child.nodeValue);
       for (const key of ['placeholder', 'aria-label', 'title', 'alt', 'data-label', 'data-heading']) inspect(node.getAttribute(key));
@@ -148,13 +148,14 @@ async function publicPages() {
 }
 
 async function recoverLanguage() {
-  // A missing script or stylesheet should only retry local language assets.
+  // A transient failure should retry only the missing scripts and styles.
   // Keep the retry pending until after the customer has started typing.
   const { page, context, errors } = await isolated();
   const attempts = new Map();
   let resume;
   const waiting = new Promise(resolve => { resume = resolve; });
-  const assets = ['/app/site-locale.js', '/app/messages-portal.js', '/app/languages.css'];
+  const assets = ['/app/site-locale.js', '/app/messages-portal.js', '/app/languages.css',
+    '/app/portal.css', '/app/portal-polish-20261216.css'];
   await page.route(url => url.origin === baseURL && assets.includes(url.pathname), async route => {
     const url = new URL(route.request().url());
     const list = attempts.get(url.pathname) || [];
@@ -173,6 +174,9 @@ async function recoverLanguage() {
   await page.waitForLoadState('load');
   await page.waitForFunction(() => window.GCLocale?.hasMessages && document.querySelector('#authTitle')?.textContent === 'أهلاً بك' &&
     getComputedStyle(document.querySelector('#authView [data-site-lang]')).position === 'absolute');
+  await page.waitForFunction(paths => paths.every(path =>
+    [...document.styleSheets].some(sheet => sheet.href && new URL(sheet.href).pathname === path && sheet.cssRules.length)),
+    assets.filter(path => path.endsWith('.css')));
   await expectLanguage(page, 'ar');
   await choose(page, 'en');
   assert.equal(await page.inputValue('#loginId'), 'GC-1054');
@@ -225,6 +229,8 @@ async function customer() {
     if (req.method() === 'POST') posts.push(req.postDataJSON().action);
     return payload;
   } });
+  // A saved profile language wins over the old per-finance setting.
+  await page.addInitScript(id => localStorage.setItem('gc-portal-finance-language:'+id,'en'),sessionFor('customer').user.id);
   await page.goto('/#overview');
   await page.waitForSelector('#activeShipments button');
   await expectLanguage(page, 'ar');
@@ -263,7 +269,9 @@ async function customer() {
   await expectLanguage(page, 'en');
   assert.equal(await page.inputValue('#profName'), 'New name');
   await open('finance');
-  await page.click('[data-fin-lang=ckb]');
+  assert.equal(await page.locator('[data-view=finance]').getAttribute('lang'),'en','Finance uses customer settings');
+  assert.equal(await page.locator('[data-view=finance] :is([data-fin-lang],[data-site-lang],#finLanguages)').count(),0);
+  await choose(page,'ckb');
   await expectLanguage(page, 'ckb');
   await open('notifications');
   assert.match(await page.innerText('#notificationList'), /پارەدان تۆمار کرا/);
@@ -307,7 +315,10 @@ async function staff() {
   assert.equal(await page.textContent('#pageTitle'), 'الإعدادات');
   await page.click('#gcStaffMobileMenuButton');
   await page.locator('#gcStaffMobileDrawer [data-mobile-tab=finance]').click();
-  await page.locator('#view [data-fin-lang="en"]').click();
+  await page.locator('#financeTop').waitFor();
+  assert.equal(await page.locator('#view').getAttribute('lang'),'ar','Finance uses staff settings');
+  assert.equal(await page.locator('#view :is([data-fin-lang],[data-site-lang],.gc-fin-languages)').count(),0);
+  await choose(page,'en');
   await expectLanguage(page, 'en');
   await page.click('#gcStaffMobileMenuButton');
   const drawerCopy = await page.innerText('#gcStaffMobileDrawer');
@@ -351,7 +362,10 @@ async function recordsAndPrint() {
       messages: [{ sender_type: 'customer', thread_id: 'thr', body: 'نرخ', created_at: stamp }],
     },
   };
-  const { page, context, errors, seen } = await staffPage(browser, { tab: 'wh-dubai', overrides });
+  const { page, context, errors, seen } = await staffPage(browser, {
+    tab:'wh-dubai', overrides,
+    beforeNavigate:p=>p.addInitScript(id=>localStorage.setItem('gc-staff-finance-language:'+id,'en'),sessionFor('staff').user.id),
+  });
   await expectLanguage(page, 'ar');
   for (const [tab, sample] of [['staff-chat', ['بار', 'ڕێکخستنەکان', 'نرخ', 'کڕیار']], ['customer-chat', ['کۆگا', 'نرخ']]]) {
     await page.evaluate(name => window.gcStaffLoadTab(name), tab);

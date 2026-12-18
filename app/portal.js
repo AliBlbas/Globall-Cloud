@@ -1300,7 +1300,6 @@
     doc_summary_info: ['لیستی پارەدان و جووڵەکان بۆ وردەکارییە و دووبارە لە کۆی هەژمار هەژمار ناکرێت.','تُعرض المدفوعات والحركات للتفصيل ولا تُحتسب مرة أخرى ضمن الإجماليات.','Payments and account activity are listed for reference and are counted only once.'],
     finance: ['دارایی', 'المالية', 'Finance'],
     subtitle: ['پسووڵە، پارەدان و جووڵەی هەژمار', 'الفواتير والمدفوعات وحركة الحساب', 'Invoices, payments and account activity'],
-    language: ['زمانی ماڵپەڕ', 'لغة الموقع', 'Site language'],
     scope: ['کۆی پسووڵە نوێکان، جگە لە ڕەشنووس و هەڵوەشاوەکان', 'إجمالي الفواتير الأخيرة باستثناء المسودات والملغاة', 'Recent invoice totals exclude drafts and voids'],
     billed: ['کۆی پسووڵەکان', 'إجمالي الفواتير', 'Total invoiced'],
     paidTotal: ['پارەی دراو', 'المبلغ المدفوع', 'Amount paid'],
@@ -1408,8 +1407,9 @@
     reversed: ['گەڕێنراوەتەوە', 'معكوسة', 'Reversed'],
   };
   const FIN_LANGS = ['ckb', 'ar', 'en'];
-  let financeLang = 'ckb', financeChoice = '', moveLimit = 20, detailId = null;
-  const financePref = () => `gc-portal-finance-language:${state.workspace?.userId}`;
+  let financeLang = 'ckb', legacyFinanceLanguage = '', moveLimit = 20, detailId = null;
+  // A pre-existing finance preference is only a fallback for profiles without a language.
+  const legacyFinancePref = () => `gc-portal-finance-language:${state.workspace?.userId}`;
   const ft = key => Object.hasOwn(FIN_WORDS, key) ? FIN_WORDS[key][FIN_LANGS.indexOf(financeLang)] : '';
   const finDir = () => financeLang === 'en' ? 'ltr' : 'rtl';
   const finDateFormats = new Map();
@@ -1437,7 +1437,7 @@
   };
   const localizeFinance = () => {
     const preferred = data().profile?.preferred_language;
-    financeLang = window.GCLocale?.lang || financeChoice || (FIN_LANGS.includes(preferred) ? preferred : 'ckb');
+    financeLang = window.GCLocale?.lang || (FIN_LANGS.includes(preferred) ? preferred : legacyFinanceLanguage || 'ckb');
     for (const node of $$('[data-view="finance"], #payDialog, #finDetail, #cargoAccount, [data-nav="finance"] span, [href="#finance"] .kpi-label')) {
       node.lang = financeLang;
       node.dir = finDir();
@@ -1445,8 +1445,6 @@
     $$('[data-nav="finance"] span').forEach(node => { node.textContent = ft('finance'); });
     $$('[href="#finance"] .kpi-label').forEach(node => { node.textContent = ft('balance'); });
     $$('[data-fin-text]').forEach(node => { node.textContent = ft(node.dataset.finText); });
-    $$('[data-fin-lang]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.finLang === financeLang)));
-    byId('finLanguages').setAttribute('aria-label', ft('language'));
     $$('#payDialog button[value="close"], #finDetail button[value="close"]').forEach(node => node.setAttribute('aria-label', ft('close')));
     if (state.view === 'finance') setFinHeading();
   };
@@ -1755,7 +1753,7 @@
   };
 
   const renderAll = () => {
-    window.GCLocale?.useProfile(financeChoice, data().profile?.preferred_language);
+    window.GCLocale?.useProfile(data().profile?.preferred_language, legacyFinanceLanguage);
     renderIdentity();
     renderKpis();
     renderOverview();
@@ -3019,15 +3017,6 @@
       if (d.document) return openDocument(target);
       if (d.thread) return selectThread(d.thread);
       if (d.newThread !== undefined) return startNewThread();
-      if (FIN_LANGS.includes(d.finLang)) {
-        if (window.GCLocale) return window.GCLocale.set(d.finLang);
-        financeChoice = d.finLang;
-        try { localStorage.setItem(financePref(), financeChoice); } catch { /* session only */ }
-        if (!state.data && state.loading) localizeFinance();
-        else renderFinance();
-        renderCargoAccount();
-        return undefined;
-      }
       if (d.finClear !== undefined) {
         byId('finSearch').value = '';
         byId('finFilter').value = 'all';
@@ -3103,7 +3092,7 @@
     // Refresh notices composed before the dictionary arrived. No account
     // request or form submission is needed to restore their translated text.
     const before = window.GCLocale.lang;
-    const next = window.GCLocale.useProfile(financeChoice, data().profile?.preferred_language);
+    const next = window.GCLocale.useProfile(data().profile?.preferred_language, legacyFinanceLanguage);
     if (before === next) refreshSiteLanguage();
   }, { once: true });
 
@@ -3113,9 +3102,9 @@
     state.session = session;
     if (!state.session) { showAuth(); return; }
     state.workspace = { userId: session.user.id, controller: new AbortController() };
-    try { financeChoice = localStorage.getItem(financePref()) || ''; } catch { financeChoice = ''; }
-    if (!FIN_LANGS.includes(financeChoice)) financeChoice = '';
-    window.GCLocale?.useProfile(financeChoice);
+    try { legacyFinanceLanguage = localStorage.getItem(legacyFinancePref()) || ''; } catch { legacyFinanceLanguage = ''; }
+    if (!FIN_LANGS.includes(legacyFinanceLanguage)) legacyFinanceLanguage = '';
+    window.GCLocale?.useProfile(legacyFinanceLanguage);
     localizeFinance();
     showApp();
     renderSkeletons();
