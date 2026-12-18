@@ -116,3 +116,61 @@ dialog.gc-mfa header [data-act=close]{flex:none;white-space:nowrap}
  dialog.gc-mfa form p{font-size:14px;line-height:1.5}
  dialog.gc-mfa .gb-tools{margin-top:0}
 }
+
+/* Owner-only report. The print surface is built from the visible snapshot,
+   outside the scrolling dialog, and removed after printing or a role change. */
+dialog[data-work=management] .gc-rp-stamp{
+  border-block-start:1px solid var(--gb-border);color:var(--gb-sub);
+  padding-block:12px 4px;font-size:.95em;overflow-wrap:anywhere;
+}
+dialog[data-work=management] [data-rp-status]:empty{display:none}
+dialog[data-work=management] [data-rp-status]{color:var(--gb-amber)}
+dialog[data-work=management] details{
+  border-block-end:1px solid var(--gb-border);max-width:100%;overflow-wrap:anywhere;
+}
+dialog[data-work=management] summary{cursor:pointer;font-weight:750;padding:13px 4px;min-height:46px;color:var(--gb-blue)}
+dialog[data-work=management] summary::marker{color:var(--gb-sub)}
+dialog[data-work=management] summary:focus-visible{outline:3px solid var(--gb-blue);outline-offset:-3px}
+dialog[data-work=management] .gb-table bdi{overflow-wrap:anywhere}
+dialog[data-work=management] td bdi[dir=auto]{white-space:normal}
+#gc-management-print{display:none!important}
+@page managementReport{size:A4;margin:12mm}
+@layer gcOwnerPrint{
+@media print{
+  html:has(body.gc-report-printing),html:has(body.gc-report-printing) body,#gc-management-print{
+    color-scheme:light!important;background:white!important;color:#162834!important;
+    -webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;
+  }
+  #gc-management-print *{background-color:transparent!important;color:#162834!important;text-shadow:none!important;box-shadow:none!important}
+  body.gc-report-printing > #app,body.gc-report-printing > #app *{display:none!important}
+
+  html:has(body.gc-report-printing),body.gc-report-printing{
+    display:block!important;background:#fff!important;color:#162834!important;position:static!important;
+    height:auto!important;max-height:none!important;min-height:0!important;width:auto!important;
+    margin:0!important;padding:0!important;overflow:visible!important;transform:none!important;
+  }
+  body.gc-report-printing > :not(#gc-management-print),body.gc-report-printing > dialog::backdrop,
+  body.gc-report-printing::before,body.gc-report-printing::after{display:none!important}
+  body.gc-report-printing #gc-management-print{
+    display:block!important;page:managementReport;color:#162834!important;margin:0;padding:0;
+    font:10pt/1.45 var(--font,system-ui,sans-serif);text-align:start;white-space:normal;
+  }
+  #gc-management-print h1{font-size:16pt;margin:0 0 2mm;color:#123d57}
+  #gc-management-print h2,#gc-management-print h3{
+    font-size:11pt;margin:3mm 0 1mm;padding:0;color:#123d57;break-after:avoid-page;
+  }
+  #gc-management-print h3{border-top:1pt solid #417a8b;padding-top:3mm}
+  #gc-management-print .gb-info,#gc-management-print .gc-rp-stamp{
+    font-size:9pt;color:#425360;line-height:1.45;break-inside:avoid-page;margin:1mm 0;
+  }
+  #gc-management-print table{border-collapse:collapse;table-layout:auto;width:100%;font-size:8.75pt;margin:0}
+  #gc-management-print thead{display:table-header-group}
+  #gc-management-print tr{break-inside:avoid-page}
+  #gc-management-print :is(td,th){
+    color:#162834;text-align:start;vertical-align:top;white-space:normal;overflow-wrap:anywhere;
+    padding:1mm 1.5mm;border-bottom:.65pt solid #bdcdd5;font-size:inherit;
+  }
+  #gc-management-print th{color:#153c56;border-block:1pt solid #8ba6b3}
+  #gc-management-print bdi[dir=ltr]{unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+}
+}

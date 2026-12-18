@@ -344,6 +344,14 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
       const [domain,backup]=await Promise.all([scheduled('production-domain-watch.yml'),scheduled('backup.yml')])
       return {...summary,domain,backup}
     }
+    case 'management_report': {
+      guard(who.role==='super_admin')
+      const date=day(input.day)
+      if (!['day','month','year'].includes(input.period)||date>today()) reject()
+      const report=result(await db.rpc('gc_management_report',{p_actor:who.id,p_period:input.period,p_day:date}))
+      if (report?.period!==input.period || report.day!==date || !report.totals?.through) throw new Fault(503,'unavailable')
+      return {report}
+    }
     case 'owner': {
       guard(who.role==='super_admin')
       const [snapshot,channel]=await Promise.all([db.rpc('gc_owner_snapshot',{p_actor:who.id}),channelHealth(db)])

@@ -16,7 +16,8 @@ const call=async (action:string, role='super_admin',data:Row={},meta:Row={})=>{
           table==='customer_directory'?{id:user,is_active:true}:table==='pricing_rates'?route:null})}
       return api
     },
-    rpc:(name:string,args:Row)=>{calls.push({name,args});return {data:name==='gc_finance_document'?
+    rpc:(name:string,args:Row)=>{calls.push({name,args});return {data:name==='gc_management_report'?
+      {period:args.p_period,day:args.p_day,totals:{through:args.p_day}}:name==='gc_finance_document'?
       {type:args.p_kind,record:{id:args.p_id}}:name==='calculate_logistics_price'?
       {ok:true,rate_key:route.rate_key,rate_usd:12,exchange_rate:1500,usd:3.33,iqd:5000,minimum_applied:true}:null}},
   }
@@ -203,4 +204,20 @@ Deno.test('Device consent must be explicit and identity comes from Auth',async()
   check(r.calls[0].args.p_actor===user&&r.calls[0].args.p_action==='enable')
   check((await call('push_status','customer',payload)).calls[0].args.p_action==='get')
   check((await call('push_consent','customer',{key:rate,enable:false})).calls[0].args.p_action==='disable')
+})
+
+Deno.test('Period trends require a verified owner and a valid Erbil date',async()=>{
+  const input={period:'month',day:'2020-02-29',p_actor:rate,role:'super_admin'}
+  for(const role of ['accountant','customer','admin','disabled','driver','warehouse_uae']){
+    const r=await call('management_report',role,input)
+    check(r.status===403 && !r.calls.length)
+  }
+  for(const invalid of [{period:'weekly'},{day:'2021-02-29'},{day:'2199-01-01'},{period:undefined}]){
+    const r=await call('management_report','super_admin',{...input,...invalid})
+    check(r.status===400 && !r.calls.length)
+  }
+  for(const period of ['day','month','year']){
+    const r=await call('management_report','super_admin',{...input,period})
+    check(r.status===200 && r.body.report.period===period && r.calls[0].args.p_actor===user)
+  }
 })
