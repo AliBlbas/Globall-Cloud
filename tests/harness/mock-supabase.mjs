@@ -7,7 +7,8 @@ export const PROJECT_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
 const USER_ID = '11111111-2222-4333-8444-555555555555';
 
 const b64url = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-const fakeJwt = (role) => `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: USER_ID, role: 'authenticated', email: role === 'staff' ? 'ops@example.com' : 'customer@example.com', exp: 4102444800, aud: 'authenticated' })}.signature`;
+// The MFA helper decodes all three base64url parts, including the dummy signature.
+const fakeJwt = (role) => `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: USER_ID, role: 'authenticated', email: role === 'staff' ? 'ops@example.com' : 'customer@example.com', exp: 4102444800, aud: 'authenticated' })}.${b64url('fixture')}`;
 
 export const userFor = (role) => ({
   id: USER_ID, aud: 'authenticated', role: 'authenticated',
@@ -227,9 +228,9 @@ export async function installMocks(page, { role = 'anon', overrides = {} } = {})
   return seen;
 }
 
-export async function seedSession(context, role) {
+export async function seedSession(context, role, fixture) {
   if (role === 'anon') return;
-  const session = sessionFor(role);
+  const session = fixture || sessionFor(role);
   const keys = role === 'staff'
     ? ['gc-staff-os-auth-v5-ahslifnthiwfkmaswjno']
     : ['sb-ahslifnthiwfkmaswjno-auth-token'];

@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const uiText = value => window.GCLocale?.text(value) ?? value;
 
   /*
    * Staff Console — کارگۆ, after the origin:
@@ -88,7 +89,7 @@
   // "244", "gc244" or "GC-244" is a customer; anything else is a carton code.
   const asGc = (v) => { const m = cleanCode(v).match(/^(?:GC-?)?(\d{1,6})$/); return m ? 'GC-' + m[1] : null; };
   const bar = (part, whole) => '<span class="gco-bar' + (whole && part >= whole ? ' done' : '') + '"><i style="width:' + (whole ? Math.min(100, Math.round(part / whole * 100)) : 0) + '%"></i></span>';
-  const who = (x) => (x?.gc_code ? ltr(x.gc_code) + ' · ' : '') + esc(x?.customer_label || x?.name || '');
+  const who = (x) => (x?.gc_code ? ltr(x.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(x?.customer_label || x?.name || '') + '</bdi>';
   const pad3 = (n) => String(n).padStart(3, '0');
 
   // Cartons not scanned yet, as ranges: "C004–C020 · C045" instead of 17 separate pills.
@@ -450,7 +451,7 @@
     const show = (html, cls) => { result.innerHTML = '<div class="gco-result ' + cls + '">' + html + '</div>'; };
     const camStatus = (html, tone) => { try { cam?.setStatus(html, tone); } catch { /* camera closed */ } };
     const keepFocus = () => { if (m.isConnected && !cam && started && !finished) input.focus({ preventScroll: true }); };
-    const whoHtml = (c) => c ? (c.gc_code ? ltr(c.gc_code) + ' ' : '') + '<b>' + esc(c.name || '') + '</b>' : '';
+    const whoHtml = (c) => c ? (c.gc_code ? ltr(c.gc_code) + ' ' : '') + '<b translate="no" dir="auto">' + esc(c.name || '') + '</b>' : '';
 
     // ---- the customer, chosen once ----
     const showCustomer = (c, note = '') => {
@@ -811,8 +812,8 @@
     }
     finishBtn.addEventListener('click', async () => {
       if (queue.length) { kit.toast('چاوەڕێ بکە تا ' + queue.length + ' پارسێلی ماوە دەنێردرێن.', 'bad'); return; }
-      if (held.size && !window.confirm(held.size + ' پارسێل چاوەڕێی بڕیارن و تۆمار ناکرێن. تەواوی بکەم؟')) return;
-      if (photo.size && !window.confirm(photo.size + ' پارسێلی وێنەی لیبڵ هێشتا تۆمار نەکراوە و تۆمار ناکرێت. تەواوی بکەم؟')) return;
+      if (held.size && !window.confirm(uiText(held.size + ' پارسێل چاوەڕێی بڕیارن و تۆمار ناکرێن. تەواوی بکەم؟'))) return;
+      if (photo.size && !window.confirm(uiText(photo.size + ' پارسێلی وێنەی لیبڵ هێشتا تۆمار نەکراوە و تۆمار ناکرێت. تەواوی بکەم؟'))) return;
       try { cam?.stop(); } catch { /* already closed */ }
       if (!saved.size) { kit.closeModal(); return; }
       finished = true; sync();
@@ -1017,7 +1018,7 @@
     for (const l of a.lines) if (!loads.some((x) => x.id === l.load_id)) loads.push({ id: l.load_id, code: l.load_code, opened: l.opened_at });
     const unit = (l) => l.billing_unit === 'cbm' ? (l.cbm == null ? '—' : num(l.cbm, 3) + ' CBM') : (l.weight_kg == null ? '—' : num(l.weight_kg) + ' kg');
     const v = kit.view();
-    v.innerHTML = '<div class="gl gco">' + backBar((a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + esc(a.customer.name), 'کارگۆ · حسابی کڕیار')
+    v.innerHTML = '<div class="gl gco">' + backBar((a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(a.customer.name) + '</bdi>', 'کارگۆ · حسابی کڕیار')
       + '<div class="grid-kpi gl-kpi">'
       + '<div class="kpi"><span>کۆی نرخ</span><strong dir="ltr">' + esc(usd(b.billed_usd)) + '</strong><small>' + U(iqd(b.billed_usd * fx)) + '</small></div>'
       + '<div class="kpi"><span>دراوە</span><strong dir="ltr">' + esc(usd(b.paid_usd)) + '</strong><small>' + esc(num(b.payments, 0)) + ' پارەدان</small></div>'
@@ -1031,7 +1032,7 @@
       + '<div class="card"><div class="card-head"><h3>پارەدانەکان</h3></div>' + (a.payments.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بەروار</th><th>بڕ</th><th>بە دۆلار</th><th>شێواز</th><th>بار</th><th>تۆمارکەر</th><th>تێبینی</th><th></th></tr></thead><tbody>'
         + a.payments.map((p) => '<tr class="' + (p.voided_at ? 'gco-void' : '') + '"><td>' + day(p.received_on) + '</td><td><b>' + U(p.currency === 'IQD' ? iqd(p.amount) : usd(p.amount)) + '</b>' + (p.currency === 'IQD' ? '<span class="gl-name" dir="ltr">1$ = ' + esc(num(p.fx_iqd_per_usd, 0)) + '</span>' : '') + '</td><td>' + U(usd(p.amount_usd)) + '</td>'
           + '<td>' + esc(METHOD[p.method] || p.method) + (p.in_cash_book ? ' <span class="pill mint" title="لە دەفتەری نەختینەی هەولێر تۆمارکرا">صندوق</span>' : '') + '</td><td>' + (p.load_code ? ltr(p.load_code) : '—') + '</td><td>' + esc(p.created_by || '') + '</td>'
-          + '<td>' + esc(p.note || '') + (p.voided_at ? '<span class="gl-name">هەڵوەشێنراوە: ' + esc(p.void_reason || '') + (p.voided_by ? ' · ' + esc(p.voided_by) : '') + '</span>' : '') + '</td>'
+          + '<td><bdi translate="no">' + esc(p.note || '') + '</bdi>' + (p.voided_at ? '<span class="gl-name">هەڵوەشێنراوە: ' + esc(p.void_reason || '') + (p.voided_by ? ' · ' + esc(p.voided_by) : '') + '</span>' : '') + '</td>'
           + '<td>' + (!p.voided_at && can.rates ? '<button class="btn small-btn danger" data-void="' + esc(p.id) + '">هەڵوەشاندنەوە</button>' : (p.voided_at ? '<span class="pill red">هەڵوەشێنراوە</span>' : '')) + '</td></tr>').join('')
         + '</tbody></table></div>' : '<div class="empty gl-small-empty">هێشتا هیچ پارەدانێک نییە</div>') + '</div>'
       + '</div>';
@@ -1051,7 +1052,7 @@
     const due = Math.max(0, Number(a.balance.due_usd) || 0), fx = Number(a.fx_iqd_per_usd || 1680);
     const loads = [];
     for (const l of a.lines) if (!loads.some((x) => x.id === l.load_id)) loads.push({ id: l.load_id, code: l.load_code });
-    const m = kit.modal('وەرگرتنی پارە · ' + (a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + esc(a.customer.name),
+    const m = kit.modal('وەرگرتنی پارە · ' + (a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(a.customer.name) + '</bdi>',
       '<form class="gl-form" data-pay-form novalidate><p class="gco-hint">ماوە: <b dir="ltr">' + esc(usd(due)) + '</b> · ' + U(iqd(due * fx)) + '</p><div class="form-grid">'
       + '<div class="form-field"><label for="gcoCur">دراو</label><select id="gcoCur" class="field" name="currency"><option value="USD">دۆلار ($)</option><option value="IQD">دینار (IQD)</option></select></div>'
       + '<div class="form-field"><label for="gcoAmt">بڕ</label><div class="gco-inline"><input id="gcoAmt" class="field gl-big" name="amount" inputmode="decimal" dir="ltr" required><button type="button" class="btn" data-all>هەمووی</button></div></div>'
@@ -1121,10 +1122,10 @@
     const no = 'GC-INV-' + (a.customer.gc_code || 'X').replace(/^GC-/, '') + '-' + (loadCode ? String(loadCode).replace(/[^\w-]+/g, '') : 'ALL') + '-' + kit.today().replace(/-/g, '');
     const unit = (l) => l.billing_unit === 'cbm' ? (l.cbm == null ? '—' : num(l.cbm, 3) + ' CBM') : (l.weight_kg == null ? '—' : num(l.weight_kg) + ' kg');
     const route = (l) => (kit.MODE[l.mode]?.[3] || '') + ' · ' + kit.oName(l.origin);
-    printSheet('<div class="gco-inv" dir="rtl">'
+    printSheet('<div class="gco-inv">'
       + '<header><div class="gco-inv-brand"><img src="/invoice-logo.png" alt=""><div><b>Globall Cloud</b><small>کارگۆ و گواستنەوە · هەولێر</small></div></div>'
       + '<div class="gco-inv-title"><h2>' + (loadId ? 'پسوولەی کارگۆ' : 'کەشفی حسابی کارگۆ') + '</h2><small dir="ltr">' + esc(loadId ? 'CARGO INVOICE' : 'CARGO STATEMENT') + '</small><span dir="ltr">' + esc(no) + '</span><span>' + day(new Date().toISOString()) + '</span></div></header>'
-      + '<section class="gco-inv-to"><div><small>بۆ</small><b>' + (a.customer.gc_code ? '<bdi dir="ltr">' + esc(a.customer.gc_code) + '</bdi> · ' : '') + esc(a.customer.name) + '</b>' + (a.customer.whatsapp_phone ? '<span dir="ltr">' + esc(a.customer.whatsapp_phone) + '</span>' : '') + '</div>'
+      + '<section class="gco-inv-to"><div><small>بۆ</small><b>' + (a.customer.gc_code ? '<bdi dir="ltr">' + esc(a.customer.gc_code) + '</bdi> · ' : '') + '<bdi translate="no">' + esc(a.customer.name) + '</bdi>' + '</b>' + (a.customer.whatsapp_phone ? '<span dir="ltr">' + esc(a.customer.whatsapp_phone) + '</span>' : '') + '</div>'
       + (loadId ? '<div><small>بار</small><b dir="ltr">' + esc(loadCode) + '</b><span>' + esc(route(lines[0])) + '</span></div>' : '') + '<div><small>نرخی دۆلار</small><b dir="ltr">1$ = ' + esc(num(fx, 0)) + ' IQD</b></div></section>'
       + '<table><thead><tr><th>#</th>' + (loadId ? '' : '<th>بار</th>') + '<th>جۆری کاڵا</th><th>کارتۆن</th><th>کێش / قەبارە</th><th>نرخی یەکە</th><th>کۆ ($)</th><th>دۆخ</th></tr></thead><tbody>'
       + lines.map((l, n) => '<tr><td>' + (n + 1) + '</td>' + (loadId ? '' : '<td dir="ltr">' + esc(l.load_code || '') + '</td>') + '<td dir="ltr">' + esc(l.item_type) + '</td><td>' + esc(num(l.boxes, 0)) + '</td><td dir="ltr">' + esc(unit(l)) + '</td>'
@@ -1149,6 +1150,7 @@
     pageCss.id = 'gcoPrintPage';
     pageCss.textContent = '@page{size:A4' + (landscape ? ' landscape' : '') + ';margin:12mm}';
     document.head.appendChild(pageCss);
+    window.GCLocale?.apply(sheet);
     document.body.appendChild(sheet);
     document.documentElement.classList.add('gco-printing');
     let finished = false;

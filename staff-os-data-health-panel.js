@@ -34,7 +34,7 @@
   async function render(force) {
     const view = document.getElementById('view');
     const title = document.getElementById('pageTitle');
-    if (!view || !title || !/داشبۆرد/.test(title.textContent || '')) return;
+    if (!view || !title || view.dataset.gcView !== 'overview') return;
     if (loading || (!force && view.querySelector('[data-gc-action-center]'))) return;
     if (!force && Date.now() < retryAt) return;
 
@@ -115,7 +115,7 @@
   const observer = new MutationObserver(() => {
     const view = document.getElementById('view');
     if (!view || !document.getElementById('pageTitle')) return;
-    if (/داشبۆرد/.test(document.getElementById('pageTitle').textContent || '') &&
+    if (view.dataset.gcView === 'overview' &&
         !view.querySelector('[data-gc-action-center]')) void render(false);
   });
   if (document.body) observer.observe(document.body, { childList: true, subtree: true });

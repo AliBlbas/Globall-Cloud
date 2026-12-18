@@ -233,6 +233,7 @@
     }
     const pageCss = el('style', '', `@page{size:${SIZES[id].page};margin:${SIZES[id].margin}}`, { id: 'gcStickerPage' });
     document.head.appendChild(pageCss);
+    window.GCLocale?.apply(sheet);
     document.body.appendChild(sheet);
     document.documentElement.classList.add('gcs-printing');
     // An inline !important background outranks every page rule while the stickers print.

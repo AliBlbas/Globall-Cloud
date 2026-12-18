@@ -245,6 +245,7 @@
       expand(false);
       toggle.focus();
       status.textContent = '';
+      snapshot.errorKey = '';
       updateCurrency();
     };
     function updateCurrency() {
@@ -282,10 +283,29 @@
       save.textContent = t(on ? 'saving' : 'save');
     };
     const fail = (key,field) => {
+      snapshot.errorKey = key;
       status.textContent = t(key);
       if (field) { field.setAttribute('aria-invalid','true'); field.focus(); }
     };
-    form.oninput = event => { event.target.removeAttribute('aria-invalid'); status.textContent = ''; };
+    // A language change may recreate the finance cards. Keep a recorded entry
+    // locked when the subsequent balance request failed.
+    const savedStale = () => {
+      snapshot.stale = true;
+      busy(true);
+      form.setAttribute('aria-busy','false');
+      save.textContent = t('saved');
+      status.textContent = t('savedStale');
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn';
+      retry.textContent = t('retryBalance');
+      retry.onclick = () => { if (current()) window.gcStaffLoadTab('finance',true); };
+      status.append(' ',retry);
+    };
+    const prior = snapshots.get(previous);
+    if (prior?.stale) savedStale();
+    else if (prior?.errorKey) fail(prior.errorKey);
+    form.oninput = event => { event.target.removeAttribute('aria-invalid'); snapshot.errorKey = ''; status.textContent = ''; };
     form.onsubmit = async event => {
       event.preventDefault();
       if (!current() || save.disabled) return;
@@ -329,21 +349,14 @@
         section.prepend(message);
       } catch {
         if (!current()) return;
-        if (committed) {
-          // Do not enable the old submit button when only the read-back failed.
-          form.setAttribute('aria-busy','false');
-          save.textContent = t('saved');
-          status.textContent = t('savedStale');
-          const retry = document.createElement('button');
-          retry.type = 'button';
-          retry.className = 'btn';
-          retry.textContent = t('retryBalance');
-          retry.onclick = () => { if (current()) window.gcStaffLoadTab('finance',true); };
-          status.append(' ',retry);
-          return;
-        }
+        if (committed) return savedStale();
         busy(false);
         fail('saveFailed');
+      } finally {
+        if (snapshot.relabel && current()) {
+          section.remove();
+          void mountIfFinance(data,section);
+        }
       }
     };
   }
@@ -355,18 +368,25 @@
     const search = view?.querySelector('#financeSearch');
     if (!search || view.querySelector('#' + MODULE_ID)) return;
     addStyle();
+    const owner = window.gcStaffIdentity;
+    const prior = snapshots.get(previous);
+    const reuse = prior && owner && prior.owner === owner;
+    const anchor = view.querySelector('.finance-debt-card') || view.querySelector('.grid-kpi');
+    // Preserve the one live submit handler until its write and read-back finish.
+    if (reuse && previous.querySelector('#gcCashForm[aria-busy="true"]')) {
+      prior.relabel = true;
+      if (anchor) anchor.before(previous);
+      else view.prepend(previous);
+      return;
+    }
     const section = document.createElement('section');
     section.id = MODULE_ID;
     section.className = 'gc-branch-cash';
     section.innerHTML = '<div role="status">'+t('loadingCash')+'</div>';
-    const anchor = view.querySelector('.finance-debt-card') || view.querySelector('.grid-kpi');
     if (anchor) anchor.before(section);
     else view.prepend(section);
-    const owner = window.gcStaffIdentity;
     const current = () => section.isConnected && search.isConnected && view.contains(search) && owner === window.gcStaffIdentity;
     try {
-      const prior = snapshots.get(previous);
-      const reuse = prior && owner && prior.owner === owner;
       const data = reuse ? prior.data : hasLedger(snapshot) ? snapshot : await getFinanceData();
       if (!current()) return;
       if (!hasLedger(data)) throw new Error('زانیاریی قاسەکان بە تەواوی نەگەیشت.');

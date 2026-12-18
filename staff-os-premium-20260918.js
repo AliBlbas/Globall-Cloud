@@ -33,30 +33,11 @@
       console.warn('[GC premium finance]', error);
     }
   }
-  function addArabicLocale() {
-    const select = document.querySelector('#profileForm select[name="locale"]');
-    if (!select || select.querySelector('option[value="ar"]')) return;
-    const option = document.createElement('option');
-    option.value = 'ar';
-    option.textContent = 'العربية';
-    select.appendChild(option);
-  }
-  function reflectLocale() {
-    const select = document.querySelector('#profileForm select[name="locale"]');
-    if (!select) return;
-    const locale = select.value;
-    document.documentElement.lang = locale === 'ar' ? 'ar' : locale === 'en' ? 'en' : 'ckb';
-    document.documentElement.dir = locale === 'en' ? 'ltr' : 'rtl';
-    select.dataset.gcLocaleApplied = locale;
-  }
   function enhance() {
-    addArabicLocale();
-    reflectLocale();
     if (document.getElementById('financeRows')) addFinanceCustomerBalances();
   }
   const observer = new MutationObserver(() => enhance());
   observer.observe(document.documentElement, { childList: true, subtree: true });
-  document.addEventListener('change', (event) => { if (event.target?.matches?.('#profileForm select[name="locale"]')) reflectLocale(); });
   window.addEventListener('gc:staff-tab', enhance);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', enhance, { once: true }); else enhance();
 })();

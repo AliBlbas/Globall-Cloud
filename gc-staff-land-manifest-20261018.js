@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const uiText = value => window.GCLocale?.text(value) ?? value;
   if (window.__gcStaffLandManifest20261018) return;
   window.__gcStaffLandManifest20261018 = true;
 
@@ -352,13 +353,13 @@
     return 'مانيفێست بۆ هەنگاوی داهاتوو ئامادە بکرێت؟';
   };
   const updateStatus=async(id,status)=>{
-    if(!window.confirm(statusConfirm(status)))return;
+    if(!window.confirm(uiText(statusConfirm(status))))return;
     try{await post('set_status',{manifest_id:id,status});showToast('دۆخی مانيفێست نوێکرایەوە','ok');await openDetail(id)}
     catch(error){showToast(error.message||'گۆڕینی دۆخ سەرکەوتوو نەبوو','bad')}
   };
   const archiveLine=async(id)=>{
     if(!state.current||state.current.status!=='draft')return;
-    if(!window.confirm('ئەم ڕیزە لە مانيفێستی ڕەشنووس لادەبەیت؟ تۆمارەکە لە پاشبنەما دەمێنێتەوە بۆ مێژووی کردار.'))return;
+    if(!window.confirm(uiText('ئەم ڕیزە لە مانيفێستی ڕەشنووس لادەبەیت؟ تۆمارەکە لە پاشبنەما دەمێنێتەوە بۆ مێژووی کردار.')))return;
     try{await post('archive_row',{manifest_id:state.current.id,shipment_id:id});showToast('ڕیزەکە لە مانيفێستی ڕەشنووس لادرا','ok');await openDetail(state.current.id)}
     catch(error){showToast(error.message||'سڕینەوەی ڕیز سەرکەوتوو نەبوو','bad')}
   };

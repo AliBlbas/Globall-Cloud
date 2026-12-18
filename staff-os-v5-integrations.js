@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const uiText = value => window.GCLocale?.text(value) ?? value;
   const SUPABASE_URL='https://ahslifnthiwfkmaswjno.supabase.co';
   const KEY='sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
   const INVOICE_AI=`${SUPABASE_URL}/functions/v1/invoice-ai`;
@@ -18,10 +19,10 @@
 
   async function gcDebt( gcCode ){
     if(!gcCode)return toast('GC code بۆ ئەم چاتە نەدۆزرایەوە');
-    try{const r=await authFetch(`${SUPABASE_URL}/functions/v1/operations-v4?kind=finance`);const d=await r.json();if(!r.ok)throw new Error(d.error||`Finance HTTP ${r.status}`);const rows=(d.transactions||[]).filter(x=>String(x.gc_code||'').toUpperCase()===String(gcCode).toUpperCase());const charge=rows.filter(x=>['charge','customer_charge'].includes(String(x.type))).reduce((s,x)=>s+Number(x.amount_usd||0),0);const paid=rows.filter(x=>['payment','customer_payment','income'].includes(String(x.type))).reduce((s,x)=>s+Number(x.amount_usd||0),0);alert(`کۆدی ${gcCode}\nقەرزی تۆمارکراو: ${Math.max(0,charge-paid).toLocaleString('en-US',{maximumFractionDigits:2})} USD`)}catch(e){toast(e.message)}}
+    try{const r=await authFetch(`${SUPABASE_URL}/functions/v1/operations-v4?kind=finance`);const d=await r.json();if(!r.ok)throw new Error(d.error||`Finance HTTP ${r.status}`);const rows=(d.transactions||[]).filter(x=>String(x.gc_code||'').toUpperCase()===String(gcCode).toUpperCase());const charge=rows.filter(x=>['charge','customer_charge'].includes(String(x.type))).reduce((s,x)=>s+Number(x.amount_usd||0),0);const paid=rows.filter(x=>['payment','customer_payment','income'].includes(String(x.type))).reduce((s,x)=>s+Number(x.amount_usd||0),0);alert(uiText(`کۆدی ${gcCode}\nقەرزی تۆمارکراو: ${Math.max(0,charge-paid).toLocaleString('en-US',{maximumFractionDigits:2})} USD`))}catch(e){toast(e.message)}}
 
-  function enhanceWarehouse(){const view=document.getElementById('view');if(!view||!view.textContent.includes('کۆگاكان'))return;if(document.getElementById('gcAiInvoiceBtn'))return;const heads=view.querySelector('.section-head .actions');if(!heads)return;const b=document.createElement('button');b.id='gcAiInvoiceBtn';b.className='btn';b.textContent='AI فاتورە';b.onclick=aiInvoiceModal;heads.appendChild(b)}
-  function enhanceCustomerChat(){const view=document.getElementById('view');if(!view||!view.textContent.includes('چاتی کڕیار'))return;let b=document.getElementById('gcDebtAssistantBtn');if(b)return;const heads=view.querySelector('.section-head .actions')||view.querySelector('.section-head');if(!heads)return;b=document.createElement('button');b.id='gcDebtAssistantBtn';b.className='btn';b.textContent='قەرزی GC';b.onclick=()=>{const title=document.getElementById('customerChatTitle')?.textContent||'';const m=title.match(/GC-[A-Z0-9-]+/i);gcDebt(m?.[0]||'')};heads.appendChild(b)}
+  function enhanceWarehouse(){const view=document.getElementById('view');if(!view||view.dataset.gcView!=='warehouses')return;if(document.getElementById('gcAiInvoiceBtn'))return;const heads=view.querySelector('.section-head .actions');if(!heads)return;const b=document.createElement('button');b.id='gcAiInvoiceBtn';b.className='btn';b.textContent='AI فاتورە';b.onclick=aiInvoiceModal;heads.appendChild(b)}
+  function enhanceCustomerChat(){const view=document.getElementById('view');if(!view||view.dataset.gcView!=='customer-chat')return;let b=document.getElementById('gcDebtAssistantBtn');if(b)return;const heads=view.querySelector('.section-head .actions')||view.querySelector('.section-head');if(!heads)return;b=document.createElement('button');b.id='gcDebtAssistantBtn';b.className='btn';b.textContent='قەرزی GC';b.onclick=()=>{const title=document.getElementById('customerChatTitle')?.textContent||'';const m=title.match(/GC-[A-Z0-9-]+/i);gcDebt(m?.[0]||'')};heads.appendChild(b)}
   const observer=new MutationObserver(()=>{enhanceWarehouse();enhanceCustomerChat()});observer.observe(document.body,{subtree:true,childList:true});
   setTimeout(()=>{enhanceWarehouse();enhanceCustomerChat();},900);
 })();

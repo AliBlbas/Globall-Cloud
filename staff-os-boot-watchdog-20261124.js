@@ -11,7 +11,7 @@
   const renderRecovery = () => {
     if (hasRealStaffApp() || hasRecovery()) return;
     app.innerHTML = `
-      <main class="gc-boot-watchdog" dir="rtl">
+      <main class="gc-boot-watchdog">
         <section class="gc-boot-watchdog-card">
           <div class="gc-rescue-mark">GC</div>
           <div class="gc-rescue-eyebrow">کۆنسۆڵی ستاف</div>

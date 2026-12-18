@@ -35,8 +35,9 @@
       // mount() runs from a page-wide MutationObserver. Assigning textContent replaces the text node even when the text
       // is the same, which is itself a DOM change: the observer fired again, mount() wrote again, and the Staff OS froze
       // in an endless loop as soon as the signed-in shell (and its .top-actions bar) existed. Only write what changed.
-      const label = next === 'dark' ? '☼ ڕووناک' : '☾ تاریک';
-      const hint = next === 'dark' ? 'گۆڕین بۆ دۆخی ڕووناک' : 'گۆڕین بۆ دۆخی تاریک';
+      const translate = value => globalThis.GCLocale?.text(value) || value;
+      const label = translate(next === 'dark' ? '☼ ڕووناک' : '☾ تاریک');
+      const hint = translate(next === 'dark' ? 'گۆڕین بۆ دۆخی ڕووناک' : 'گۆڕین بۆ دۆخی تاریک');
       if (button.textContent !== label) button.textContent = label;
       setAttr(button, 'aria-label', hint);
       setAttr(button, 'aria-pressed', String(next === 'light'));

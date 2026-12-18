@@ -1,0 +1,59 @@
+// Verify every message against the production matcher, including the variables
+// in full sentences and the source languages of saved system notices.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const read = name => readFileSync(new URL('../app/' + name + '.js', import.meta.url), 'utf8');
+const slots = value => [...value.matchAll(/\{(\d+)\}/g)].map(match => Number(match[1])).sort();
+const sample = value => value.replace(/\{(\d+)\}/g, (_, n) => 'X' + n + 'Z');
+let count = 0;
+for (const surface of ['portal', 'staff']) {
+  const store = new Map();
+  const sandbox = {
+    document: { documentElement: {}, nodeType: 9, addEventListener() {}, querySelectorAll() { return []; } },
+    localStorage: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) },
+    MutationObserver: class { observe() {} }, Event: class {}, CustomEvent: class {},
+    addEventListener() {}, dispatchEvent() {},
+  };
+  sandbox.window = sandbox;
+  runInNewContext(read('site-locale'), sandbox);
+  const api = sandbox.GCLocale;
+  const entries = [], unique = new Set();
+  const register = (rows, options) => {
+    api.register(rows, options);
+    for (const row of rows) entries.push({ row, multilingual: options?.multilingual });
+  };
+  runInNewContext(read('messages-' + surface), { window: { GCLocale: { register } } });
+  assert.ok(entries.length > 0);
+  for (const { row, multilingual } of entries) {
+    const [key, ar, en, ckb = key] = row;
+    assert.ok(!unique.has(key), 'Duplicate UI message: ' + key);
+    unique.add(key);
+    assert.doesNotMatch(en, /[\u0600-\u06ff]/, key);
+    assert.doesNotMatch(ar, /[پچڤڕڵۆێەکگژی]/, key);
+    const ids = slots(key);
+    assert.deepEqual(ids, ids.map((_, i) => i), key);
+    for (const [code, target] of Object.entries({ en, ar, ckb })) {
+      assert.ok(target.trim());
+      assert.doesNotMatch(target, /[<>]/);
+      assert.deepEqual(slots(target), ids, key);
+      for (const source of multilingual ? [ckb, ar, en] : [key]) {
+        assert.equal(api.text(sample(source), code).trim(), sample(target).trim(), code + ' · ' + source);
+      }
+    }
+    count++;
+  }
+  assert.equal(api.useProfile('unknown', 'ar'), 'ar');
+  assert.equal(api.hasChoice, false);
+  api.set('en');
+  assert.equal(api.useProfile('ckb'), 'en');
+  assert.equal(api.hasChoice, true);
+  assert.equal(api.dir, 'ltr');
+  assert.equal(store.get('gc-site-language'), 'en');
+  api.set('invalid');
+  assert.equal(api.lang, 'en');
+  assert.equal(api.text('INV-2026-0157 · 1,340.58 USD'), 'INV-2026-0157 · 1,340.58 USD');
+  assert.equal(api.text('کارتۆن: 3\nکێش: 5.5 kg'), surface === 'staff' ? 'Cartons: 3\nWeight: 5.5 kg' : 'Cartons: 3\nWeight 5.5 kg');
+}
+console.log(`Verified ${count} site messages in Sorani, Arabic and English.`);

@@ -298,9 +298,27 @@ try {
   assert.equal(cash.length,0);
   await loc('#gcCashFx').fill('3.67');
   failReadback=true;
+  let releaseWrite, notifyStarted;
+  const pendingWrite = new Promise(resolve => { releaseWrite = resolve; });
+  const writeStarted = new Promise(resolve => { notifyStarted = resolve; });
+  await p.route('**/rest/v1/ledger_cash_entries*', async route => {
+    if (route.request().method() === 'POST') {
+      notifyStarted();
+      await pendingWrite;
+    }
+    await route.fallback();
+  });
   await loc('#gcCashSave').evaluate(button=>{button.click();button.click()});
+  await writeStarted;
+  await loc('[data-site-lang]:visible').selectOption('ar');
+  assert.ok(await loc('#gcCashSave').isDisabled(), 'Language changes must not interrupt a pending cash entry');
+  assert.equal(await loc('#gcCashForm [name=amount]').inputValue(), '150');
+  releaseWrite();
   await loc('#gcCashStatus button').waitFor();
-  assert.ok(await loc('#gcCashSave').isDisabled());
+  assert.match(await txt('#gcCashStatus'), /[ء-ي]/);
+  await loc('[data-site-lang]:visible').selectOption('en');
+  assert.equal(await txt('#gcCashStatus button'), 'Refresh balances');
+  assert.ok(await loc('#gcCashSave').isDisabled(), 'A recorded entry stays locked after a language switch');
   assert.equal(cash.length,1);
   assert.equal(cash[0].branch,'dubai');
   assert.equal(cash[0].currency,'AED');

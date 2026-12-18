@@ -5,6 +5,7 @@
  */
 (() => {
   'use strict';
+  const uiText = value => window.GCLocale?.text(value) ?? value;
 
   const SUPABASE_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
@@ -779,6 +780,10 @@
     byId('activeShipments').innerHTML = active.length
       ? active.map((entry) => (entry.kind === 'cargo' ? cargoMini(entry.line) : shipmentMini(entry.shipment, entry.cargo))).join('')
       : empty('box', 'هیچ بارێکی چالاک نییە', 'کاتێک کاڵاکەت وەردەگیرێت یان بارێکی نوێ بۆ هەژمارەکەت تۆمار دەکرێت، لێرە دەردەکەوێت.');
+    renderRecentNotifications();
+  };
+
+  const renderRecentNotifications = () => {
     const recent = (data().notifications || []).slice(0, 4);
     byId('recentNotifications').innerHTML = recent.length ? recent.map((item) => notificationHtml(item, true)).join('') : empty('bell', 'هیچ ئاگادارکردنەوەیەک نییە', 'نوێکارییەکانی بار و پەیامەکان لێرە پیشان دەدرێن.');
   };
@@ -865,7 +870,7 @@
         <div><dt>وێنە</dt><dd>${esc(photos.length)}</dd></div>
       </dl>
       ${cartons.length ? `<div class="cartons" aria-label="کۆدی کارتۆنەکان">${cartons.slice(0, 60).map((carton) => `<span>${esc(carton.carton_code || `${carton.carton_index || ''}/${carton.carton_total || count}`)}</span>`).join('')}${cartons.length > 60 ? `<span>+${cartons.length - 60}</span>` : ''}</div>` : ''}
-      ${receipt.notes ? `<p class="muted">${esc(receipt.notes)}</p>` : ''}
+      ${receipt.notes ? `<p class="muted" translate="no" dir="auto">${esc(receipt.notes)}</p>` : ''}
       ${photos.length ? photosHtml(photos, `بەڵگەی وەرگرتنی ${receipt.gc_code || ''}`) : '<p class="fine">وێنەی بەستراو بەردەست نییە.</p>'}
     </article>`;
   };
@@ -891,7 +896,7 @@
   const cargoLines = () => (Array.isArray(data().cargo_lines) ? data().cargo_lines : []);
   const cargoStage = (line) => CARGO_STAGES.find((stage) => stage.key === line.stage) || CARGO_STAGES[0];
   const isNum = (value) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
-  const ltrText = (value) => `<bdi class="ltr">${esc(value)}</bdi>`;
+  const ltrText = (value) => `<bdi class="ltr" translate="no">${esc(value)}</bdi>`;
   const usd = (value) => `$${num(value)}`;
   const iqd = (value) => `${num(value, 0)} IQD`;
   const cargoPhotos = (urls, count, label) => {
@@ -921,7 +926,7 @@
       : '';
     return `<article class="card cargo-line" data-cargo-line="${esc(line.id)}">
       <div class="receipt-head">
-        <div><p class="eyebrow">جۆری کاڵا</p><strong>${esc(line.item_type || '—')}</strong></div>
+        <div><p class="eyebrow">جۆری کاڵا</p><strong translate="no" dir="auto">${esc(line.item_type || '—')}</strong></div>
         <span class="pill ${stage.tone}">${esc(stageLabel(stage, line))}</span>
       </div>
       <ol class="steps cargo-steps" aria-label="قۆناغی ${index + 1} لە ${CARGO_STAGES.length}">${CARGO_STAGES.map((step, i) => {
@@ -1027,12 +1032,12 @@
     .map((part) => part.normalize('NFKC').replace(/\s+/g, '').toUpperCase()).filter(Boolean))];
   const prealertRow = (row) => {
     const waiting = row.status === 'waiting';
-    const goods = [row.description, Number(row.expected_boxes) > 0 ? `${num(row.expected_boxes, 0)} کارتۆن` : ''].filter(Boolean).join(' · ');
+    const boxes = Number(row.expected_boxes) > 0 ? ` · ${num(row.expected_boxes, 0)} کارتۆن` : '';
     const search = [row.tracking_number, row.description, CARGO_ORIGIN[row.origin], row.load_code].join(' ').toLowerCase();
     return `<li class="prealert-row${waiting ? '' : ' is-received'}" data-pre-row data-search="${esc(search)}">
       <div class="prealert-main">
         <strong class="mono">${ltrText(row.tracking_number)}</strong>
-        <small class="muted">${esc(CARGO_ORIGIN[row.origin] || CARGO_ORIGIN.dubai)}${goods ? ` · ${esc(goods)}` : ''}${row.added_by === 'staff' ? ' · ستاف تۆماری کرد' : ''}</small>
+        <small class="muted">${esc(CARGO_ORIGIN[row.origin] || CARGO_ORIGIN.dubai)}${row.description ? ` · <bdi translate="no">${esc(row.description)}</bdi>` : ''}${esc(boxes)}${row.added_by === 'staff' ? ' · ستاف تۆماری کرد' : ''}</small>
       </div>
       ${waiting
         ? `<span class="pill warn">چاوەڕوانی گەیشتن</span><small class="muted">${esc(fmtDate(row.created_at, false))}</small><button type="button" class="btn danger-ghost sm" data-prealert-cancel="${esc(row.id)}">لابردن</button>`
@@ -1142,7 +1147,7 @@
   };
   const cancelPrealert = async (button) => {
     const row = prealerts().find((item) => String(item.id) === button.dataset.prealertCancel);
-    if (!window.confirm(`ژمارەی ${row?.tracking_number || ''} لە لیستەکە لادەبرێت. دڵنیایت؟`)) return;
+    if (!window.confirm(uiText(`ژمارەی ${row?.tracking_number || ''} لە لیستەکە لادەبرێت. دڵنیایت؟`))) return;
     busy(button, true);
     try {
       const reply = await customerApi('prealert_cancel', { id: button.dataset.prealertCancel });
@@ -1192,7 +1197,7 @@
     const index = CARGO_STAGES.indexOf(stage);
     return `<span class="progress p4" aria-label="قۆناغی ${index + 1} لە ${CARGO_STAGES.length}">${CARGO_STAGES.map((step, i) => `<i class="${i < index || (i === index && step.key === 'delivered') ? 'done' : i === index ? 'now' : ''}"></i>`).join('')}</span>`;
   };
-  const cargoGoods = (line) => `${ltrText(line.item_type || 'کاڵا')} · ${ltrText(num(line.boxes, 0))} کارتۆن${Number(line.pieces) > 0 ? ` · ${ltrText(num(line.pieces, 0))} دانە` : ''}`;
+  const cargoGoods = (line) => `${line.item_type ? ltrText(line.item_type) : 'کاڵا'} · ${ltrText(num(line.boxes, 0))} کارتۆن${Number(line.pieces) > 0 ? ` · ${ltrText(num(line.pieces, 0))} دانە` : ''}`;
   const cargoCard = (line) => {
     const stage = cargoStage(line);
     const where = cargoWhere(line);
@@ -1234,12 +1239,12 @@
     }).join('') : empty('file', 'هیچ داواکارییەک نییە', 'داواکاری یەکەمت لە فۆرمی سەرەوە بنێرە.');
   };
 
-  // A browser preference is scoped to the signed-in customer. It never changes
-  // their preferred language for messages or any server-side account details.
+  // The site choice is local. Only an explicit profile save updates the account.
+  // Older per-customer preferences are still read on first use.
   const FIN_WORDS = {
     finance: ['دارایی', 'المالية', 'Finance'],
     subtitle: ['پسووڵە، پارەدان و جووڵەی هەژمار', 'الفواتير والمدفوعات وحركة الحساب', 'Invoices, payments and account activity'],
-    language: ['زمانی بەشی دارایی', 'لغة قسم المالية', 'Finance language'],
+    language: ['زمانی ماڵپەڕ', 'لغة الموقع', 'Site language'],
     scope: ['کۆی پسووڵە نوێکان، جگە لە ڕەشنووس و هەڵوەشاوەکان', 'إجمالي الفواتير الأخيرة باستثناء المسودات والملغاة', 'Recent invoice totals exclude drafts and voids'],
     billed: ['کۆی پسووڵەکان', 'إجمالي الفواتير', 'Total invoiced'],
     paidTotal: ['دراو', 'المبلغ المدفوع', 'Amount paid'],
@@ -1368,14 +1373,14 @@
     for (const [id, value] of [['viewTitle', title], ['viewSubtitle', sub]]) {
       const node = byId(id);
       node.textContent = value;
-      node.lang = fin ? financeLang : 'ckb';
-      node.dir = fin ? finDir() : 'rtl';
+      node.lang = fin ? financeLang : document.documentElement.lang;
+      node.dir = fin ? finDir() : document.documentElement.dir;
     }
     document.title = `${title} — Globall Cloud`;
   };
   const localizeFinance = () => {
     const preferred = data().profile?.preferred_language;
-    financeLang = financeChoice || (FIN_LANGS.includes(preferred) ? preferred : 'ckb');
+    financeLang = window.GCLocale?.lang || financeChoice || (FIN_LANGS.includes(preferred) ? preferred : 'ckb');
     for (const node of $$('[data-view="finance"], #payDialog, #finDetail, #cargoAccount, [data-nav="finance"] span, [href="#finance"] .kpi-label')) {
       node.lang = financeLang;
       node.dir = finDir();
@@ -1467,7 +1472,7 @@
         ${item.receipt_no ? facts('receipt', `<bdi>${esc(item.receipt_no)}</bdi>`) : ''}
       </dl>
       ${rows.length ? `<section class="fin-lines"><h3>${ft('items')}</h3>${rows.map(line => `<div class="row-item">
-        <strong dir="auto">${esc(line.description || ft('item'))}</strong>
+        <strong dir="auto"${line.description ? ' translate="no"' : ''}>${esc(line.description || ft('item'))}</strong>
         <div class="row"><bdi dir="ltr">${esc(num(line.quantity))} ${esc(line.unit || '')} × ${esc(money(line.unit_price, item.currency))}</bdi>
         <strong>${finMoney(item, line.amount ?? Number(line.quantity || 0) * Number(line.unit_price || 0))}</strong></div></div>`).join('')}</section>` : ''}
       <dl class="fin-breakdown">
@@ -1543,11 +1548,12 @@
     // customer-self attaches signed receipt photos to warehouse-received alerts.
     const photos = Array.isArray(item.receipt_photos) ? item.receipt_photos : [];
     // Some stored bodies carry a literal "\n" instead of a line break.
-    const body = String(item.body || '').replace(/\\n/g, '\n').trim();
+    // Translate complete system messages before isolating codes with <bdi>.
+    const body = uiText(String(item.body || '').replace(/\\n/g, '\n').trim());
     const action = typeof item.action_url === 'string' && /^(\/#|#)[A-Za-z]+$/.test(item.action_url) ? item.action_url.replace(/^\//, '') : '';
     return `<article class="row-item ${unread ? 'is-unread' : ''}">
-      <div class="row"><strong>${text(item.title || 'ئاگادارکردنەوە')}</strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
-      ${body ? `<p class="body">${text(compact ? body.split('\n').slice(0, 2).join('\n') : body)}</p>` : ''}
+      <div class="row"><strong translate="no">${text(uiText(item.title || 'ئاگادارکردنەوە'))}</strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
+      ${body ? `<p class="body" translate="no">${text(compact ? body.split('\n').slice(0, 2).join('\n') : body)}</p>` : ''}
       ${!compact ? photosHtml(photos, 'بەڵگەی وەرگرتن') : ''}
       ${!compact && (unread || action) ? `<div class="actions">${unread ? `<button type="button" class="btn sm" data-read="${esc(item.id)}">${icon('check')}خوێندرایەوە</button>` : ''}${action ? `<a class="btn ghost sm" href="${esc(action)}">بینین</a>` : ''}</div>` : ''}
     </article>`;
@@ -1584,7 +1590,7 @@
       byId('profName').value = profile.name || '';
       byId('profPhone').value = profile.phone || '';
       byId('profEmail').value = profile.email || '';
-      byId('profLang').value = ['ckb', 'ar', 'en'].includes(profile.preferred_language) ? profile.preferred_language : 'ckb';
+      byId('profLang').value = window.GCLocale?.lang || financeLang;
     }
     const prefsForm = byId('prefsForm');
     if (!prefsForm.dataset.dirty) {
@@ -1600,11 +1606,12 @@
   const renderThreads = () => {
     const threads = data().chat_threads || [];
     byId('threadList').innerHTML = threads.length ? threads.map((thread) => `<button type="button" class="thread ${state.thread === thread.id && !state.newThread ? 'is-active' : ''}" data-thread="${esc(thread.id)}">
-      <strong>${esc(thread.subject || 'پشتیوانی')}</strong><small>${esc(relTime(thread.last_message_at || thread.created_at))}</small>
+      <strong${thread.subject ? ' translate="no" dir="auto"' : ''}>${esc(thread.subject || 'پشتیوانی')}</strong><small>${esc(relTime(thread.last_message_at || thread.created_at))}</small>
     </button>`).join('') : '<p class="fine">هێشتا گفتوگۆیەک نییە. یەکەم پەیامت بنێرە.</p>';
   };
 
   const renderAll = () => {
+    window.GCLocale?.useProfile(financeChoice, data().profile?.preferred_language);
     renderIdentity();
     renderKpis();
     renderOverview();
@@ -1773,9 +1780,9 @@
         </dl>
         ${mapEmbed(lat, lng)}
       </section>
-      ${cargo.length || shipment.cargo_description ? `<section class="card"><header class="card-head"><h3>کاڵاکانت</h3></header><div class="stack">${cargo.length ? cargo.map((row) => `<div class="row-item"><div class="row"><strong>${esc(row.item_name || 'کاڵا')}</strong>${row.item_status ? pill(row.item_status) : ''}</div><div class="meta">${Number(row.quantity_pc) > 0 ? `<span>${esc(num(row.quantity_pc, 0))} pc</span>` : ''}${Number(row.box_count) > 0 ? `<span>${esc(num(row.box_count, 0))} box</span>` : ''}${Number(row.weight_kg) > 0 ? `<span dir="ltr">${esc(num(row.weight_kg))} kg</span>` : ''}${row.notes ? `<span>${esc(row.notes)}</span>` : ''}</div></div>`).join('') : `<p>${esc(shipment.cargo_description)}</p>`}</div></section>` : ''}
+      ${cargo.length || shipment.cargo_description ? `<section class="card"><header class="card-head"><h3>کاڵاکانت</h3></header><div class="stack">${cargo.length ? cargo.map((row) => `<div class="row-item"><div class="row"><strong${row.item_name ? ' translate="no" dir="auto"' : ''}>${esc(row.item_name || 'کاڵا')}</strong>${row.item_status ? pill(row.item_status) : ''}</div><div class="meta">${Number(row.quantity_pc) > 0 ? `<span>${esc(num(row.quantity_pc, 0))} pc</span>` : ''}${Number(row.box_count) > 0 ? `<span>${esc(num(row.box_count, 0))} box</span>` : ''}${Number(row.weight_kg) > 0 ? `<span dir="ltr">${esc(num(row.weight_kg))} kg</span>` : ''}${row.notes ? `<span translate="no" dir="auto">${esc(row.notes)}</span>` : ''}</div></div>`).join('') : `<p>${esc(shipment.cargo_description)}</p>`}</div></section>` : ''}
       <section class="card"><header class="card-head"><h3>مێژووی جووڵە</h3></header>${timelineHtml(events)}</section>
-      ${packages.length ? `<section class="card"><header class="card-head"><h3>پاکێجەکان</h3></header><div class="stack">${packages.map((p) => `<div class="row-item"><div class="row"><strong class="ltr">${esc(p.package_code || 'Package')}</strong><span class="pill">${esc(p.package_type || 'carton')}</span></div><div class="meta"><span>${esc(p.description || '')}</span>${p.weight_kg != null ? `<span dir="ltr">${esc(num(p.weight_kg))} kg</span>` : ''}</div></div>`).join('')}</div></section>` : ''}
+      ${packages.length ? `<section class="card"><header class="card-head"><h3>پاکێجەکان</h3></header><div class="stack">${packages.map((p) => `<div class="row-item"><div class="row"><strong class="ltr">${esc(p.package_code || 'Package')}</strong><span class="pill">${esc(p.package_type || 'carton')}</span></div><div class="meta"><span translate="no" dir="auto">${esc(p.description || '')}</span>${p.weight_kg != null ? `<span dir="ltr">${esc(num(p.weight_kg))} kg</span>` : ''}</div></div>`).join('')}</div></section>` : ''}
       ${receipts.length ? `<section class="card"><header class="card-head"><h3>پسوولەی کۆگا</h3></header><div class="stack">${receipts.map((r) => `<div class="row-item"><div class="row"><strong>${esc(r.batch_code || 'Receipt')}</strong>${pill(r.verification_status || 'received')}</div><div class="meta"><span>${esc(r.location || r.warehouse || '')}</span><span>${esc(fmtDate(r.received_at))}</span></div>${photosHtml(r.photos, 'بەڵگەی کۆگا')}</div>`).join('')}</div></section>` : ''}
       ${invoices.length ? `<section class="card" dir="${finDir()}" lang="${financeLang}"><header class="card-head"><h3>${ft('invoices')}</h3></header><div class="stack">${invoices.map(inv => `<div class="row-item"><div class="row"><button type="button" class="fin-link" data-fin-detail="${esc(inv.id)}"><bdi>${esc(inv.invoice_number || ft('invoice'))}</bdi></button>${finPill(inv.status)}</div><div class="meta">${finMoney(inv, inv.total)}<span>${ft('balance')} ${isBillable(inv) ? finMoney(inv, invoiceDue(inv)) : '—'}</span></div>${invoiceButton(inv)}</div>`).join('')}</div></section>` : ''}
       ${docs.length ? `<section class="card"><header class="card-head"><h3>بەڵگەنامەکان</h3></header><div class="stack">${docs.map(documentHtml).join('')}</div></section>` : ''}
@@ -1795,7 +1802,7 @@
     if (!line) return;
     const where = cargoWhere(line);
     byId('drawerEyebrow').textContent = cargoRoute(line);
-    byId('drawerTitle').dir = 'rtl';
+    byId('drawerTitle').removeAttribute('dir');
     byId('drawerTitle').innerHTML = `بار ${ltrText(line.load_code || '—')} · ${ltrText(line.item_type || '—')}`;
     byId('drawerBody').innerHTML = `
       <section class="card where-now tone-${where.tone}">
@@ -2092,7 +2099,7 @@
   /* Support chat                                                        */
   /* ------------------------------------------------------------------ */
   const messageHtml = (message) => `<div class="msg ${message.sender_type === 'customer' ? 'me' : ''}" data-message="${esc(message.id)}">
-    <p>${text(message.body)}</p><small>${message.sender_type === 'customer' ? 'تۆ' : 'ستاف'} · ${esc(fmtDate(message.created_at))}</small>
+    <p translate="no" dir="auto">${text(message.body)}</p><small>${message.sender_type === 'customer' ? 'تۆ' : 'ستاف'} · ${esc(fmtDate(message.created_at))}</small>
   </div>`;
   const appendMessage = (message) => {
     const box = byId('chatMessages');
@@ -2104,6 +2111,7 @@
   const setComposeMode = () => {
     byId('chatSubjectInput').hidden = !state.newThread;
     const thread = (data().chat_threads || []).find((t) => t.id === state.thread);
+    byId('chatSubject').translate = state.newThread || !thread?.subject;
     byId('chatSubject').textContent = state.newThread ? 'گفتوگۆی نوێ' : (thread?.subject || 'پشتیوانی Globall Cloud');
     byId('chatMeta').textContent = state.newThread ? 'بابەت و پەیامەکەت بنووسە' : thread ? `${thread.status ? statusLabel(thread.status) : ''} · ${relTime(thread.last_message_at || thread.created_at)}` : '';
   };
@@ -2523,6 +2531,7 @@
       if (d.thread) return selectThread(d.thread);
       if (d.newThread !== undefined) return startNewThread();
       if (FIN_LANGS.includes(d.finLang)) {
+        if (window.GCLocale) return window.GCLocale.set(d.finLang);
         financeChoice = d.finLang;
         try { localStorage.setItem(financePref(), financeChoice); } catch { /* session only */ }
         if (!state.data && state.loading) localizeFinance();
@@ -2579,6 +2588,18 @@
   /* ------------------------------------------------------------------ */
   /* Boot                                                                */
   /* ------------------------------------------------------------------ */
+  window.addEventListener('gc:languagechange', () => {
+    if (!state.workspace) return;
+    if (state.data && !state.accountBlocked) {
+      renderRecentNotifications();
+      renderNotifications();
+    }
+    if (!state.data && state.loading) localizeFinance();
+    else renderFinance();
+    if (state.view && VIEWS[state.view]) setFinHeading();
+    renderCargoAccount();
+  });
+
   const enterApp = async (knownSession) => {
     const session = knownSession || (await sb.auth.getSession()).data.session;
     if (state.resetting) return;
@@ -2587,6 +2608,7 @@
     state.workspace = { userId: session.user.id, controller: new AbortController() };
     try { financeChoice = localStorage.getItem(financePref()) || ''; } catch { financeChoice = ''; }
     if (!FIN_LANGS.includes(financeChoice)) financeChoice = '';
+    window.GCLocale?.useProfile(financeChoice);
     localizeFinance();
     showApp();
     renderSkeletons();

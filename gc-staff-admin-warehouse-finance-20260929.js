@@ -9,7 +9,7 @@
   const button = (label, action, primary = false) => { const b = document.createElement('button'); b.type = 'button'; b.className = `btn${primary ? ' primary' : ''}`; b.textContent = label; b.addEventListener('click', action); return b; };
 
   function addAdminShortcuts(view) {
-    if ($('.gc-admin-shortcuts', view) || !/dashboard|داشبۆرد|overview/i.test($('.section-head h1', view)?.textContent || '')) return;
+    if ($('.gc-admin-shortcuts', view) || view.dataset.gcView !== 'overview' || !$('.section-head h1', view)) return;
     const box = document.createElement('section'); box.className = 'gc-admin-shortcuts';
     box.innerHTML = `<div><span class="eyebrow">کۆنترۆڵی بەڕێوەبەر</span><strong>بەڕێوەبەرایەتی بە یەک کلیک</strong><small>کارە گرنگەکان لە یەک شوێنەوە بەڕێوە ببە.</small></div><div class="gc-admin-shortcut-actions"></div>`;
     const actions = $('.gc-admin-shortcut-actions', box);
@@ -26,7 +26,7 @@
     const exportBtn = button('↓ Export CSV', () => { const rows = $$('tbody tr', table).filter(r => r.style.display !== 'none').map(r => $$('td', r).map(c => c.textContent.trim())); download('globall-warehouse-receipts.csv', csv([$$('th', table).map(x => x.textContent.trim()), ...rows])); });
     tools.appendChild(exportBtn); toolbar.after(tools);
     const location = $('#gcWarehouseLocation');
-    const apply = () => { const q = String(search.value || '').toLowerCase(); const loc = String(location.value || '').toLowerCase(); const rows = $$('tbody tr', table); let visible = 0; rows.forEach(row => { const text = row.textContent.toLowerCase(); const show = (!q || text.includes(q)) && (!loc || text.includes(loc)); row.style.display = show ? '' : 'none'; if (show) visible++; }); const count = $('#gcWarehouseCount'); if (count) count.textContent = `${visible} receipt · filtered view`; };
+    const apply = () => { const q = String(search.value || '').toLowerCase(); const loc = location.value ? location.selectedOptions[0].textContent.toLowerCase() : ''; const rows = $$('tbody tr', table); let visible = 0; rows.forEach(row => { const text = row.textContent.toLowerCase(); const show = (!q || text.includes(q)) && (!loc || text.includes(loc)); row.style.display = show ? '' : 'none'; if (show) visible++; }); const count = $('#gcWarehouseCount'); if (count) count.textContent = `${visible} receipt · filtered view`; };
     search.addEventListener('input', apply); location.addEventListener('change', apply); apply();
   }
 

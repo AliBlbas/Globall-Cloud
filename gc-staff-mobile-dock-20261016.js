@@ -275,7 +275,7 @@
       if (currentNav !== observedNav) {
         navObserver.disconnect();
         observedNav = currentNav;
-        if (currentNav) navObserver.observe(currentNav, {childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+        if (currentNav) navObserver.observe(currentNav, {childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['class']});
       }
       renderDrawer();
       sync();

@@ -13,7 +13,7 @@
   // The SDK is vendored and served from this origin (see /vendor/README.md);
   // the Content-Security-Policy only allows same-origin scripts.
   const SDK_SOURCES = ['/vendor/supabase-2.120.0.js'];
-  const CONTROLLER = '/staff-os-v5-20261017.js?v=20261217-backup-status-1';
+  const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-locale-1';
   const hasSdk = () => Boolean(window.supabase && typeof window.supabase.createClient === 'function');
   const hasSurface = () => Boolean(root.querySelector('.gc-shell, .login, .login-card'));
 
@@ -59,11 +59,11 @@
   const render = (mode, message) => {
     if (hasSurface()) return;
     if (mode === 'loading') {
-      root.innerHTML = '<main class="gc-entry-state" dir="rtl"><section class="gc-entry-card"><div class="gc-entry-mark">GC</div><div class="gc-entry-eyebrow">کۆنسۆڵی ستاف</div><h1>کۆنسۆڵی ستاف بە شێوەیەکی پارێزراو دەکرێتەوە</h1><p>سەرەتا پەیوەندیی پاراستن و پاشان کۆنسۆڵ بار دەکرێت.</p><p class="gc-entry-step" aria-live="polite">پەیوەندی بە خزمەتگوزاری پاراستن...</p><div class="gc-entry-loader"><i></i><i></i><i></i></div></section></main>';
+      root.innerHTML = '<main class="gc-entry-state"><section class="gc-entry-card"><div class="gc-entry-mark">GC</div><div class="gc-entry-eyebrow">کۆنسۆڵی ستاف</div><h1>کۆنسۆڵی ستاف بە شێوەیەکی پارێزراو دەکرێتەوە</h1><p>سەرەتا پەیوەندیی پاراستن و پاشان کۆنسۆڵ بار دەکرێت.</p><p class="gc-entry-step" aria-live="polite">پەیوەندی بە خزمەتگوزاری پاراستن...</p><div class="gc-entry-loader"><i></i><i></i><i></i></div></section></main>';
       if (message) { const step = root.querySelector('.gc-entry-step'); if (step) step.textContent = String(message).slice(0, 160); }
       return;
     }
-    root.innerHTML = '<main class="gc-entry-state" dir="rtl"><section class="gc-entry-card"><div class="gc-entry-mark">GC</div><div class="gc-entry-eyebrow">کۆنسۆڵی ستاف · گەڕاندنەوە</div><h1>کۆنسۆڵی ستاف نەیتوانی باربکرێت</h1><p>پەیوەندیی چوونەژوورەوە یان فایلێکی سەرەکی وەڵامی نەدا. دەتوانیت دووبارە هەوڵ بدەیتەوە.</p><p class="gc-entry-detail" role="alert"></p><div class="gc-entry-actions"><button type="button" id="gcStaffEntryRetry">دووبارە هەوڵدانەوە</button><a href="/">پۆرتاڵی کڕیار</a></div></section></main>';
+    root.innerHTML = '<main class="gc-entry-state"><section class="gc-entry-card"><div class="gc-entry-mark">GC</div><div class="gc-entry-eyebrow">کۆنسۆڵی ستاف · گەڕاندنەوە</div><h1>کۆنسۆڵی ستاف نەیتوانی باربکرێت</h1><p>پەیوەندیی چوونەژوورەوە یان فایلێکی سەرەکی وەڵامی نەدا. دەتوانیت دووبارە هەوڵ بدەیتەوە.</p><p class="gc-entry-detail" role="alert"></p><div class="gc-entry-actions"><button type="button" id="gcStaffEntryRetry">دووبارە هەوڵدانەوە</button><a href="/">پۆرتاڵی کڕیار</a></div></section></main>';
     const detail = root.querySelector('.gc-entry-detail');
     if (detail) detail.textContent = String(message || 'هەڵەیەک لە بارکردنی سیستەمی ستاف ڕوویدا.').slice(0, 260);
     root.querySelector('#gcStaffEntryRetry')?.addEventListener('click', () => {

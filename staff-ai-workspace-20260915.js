@@ -12,7 +12,6 @@
 
     const panel = document.createElement('section');
     panel.id = 'gcStaffAiPanel';
-    panel.setAttribute('dir', 'rtl');
     panel.innerHTML = `
       <header class="gc-ai-head">
         <div class="gc-ai-brand">
@@ -43,36 +42,39 @@
     const route = (label, selector, prompt) => `<button class="gc-ai-route" type="button" data-route="${selector}">${label}</button><div>${prompt}</div>`;
     const answer = (q) => {
       const t = String(q || '').trim().toLowerCase();
-      if (t.includes('بار') || t.includes('shipment') || t.includes('track')) {
+      if (/کێشە|exception|alert|استثناء|تنبيه|مشكل/.test(t)) return 'Exceptions: ئەو shipment ـانەی on_hold، delay یان کێشەیان هەیە لە alerts و exception workflow ـەکەدا پشکنە.';
+      if (/کۆگا|warehouse|مستودع|مخزن/.test(t)) {
+        return route('کردنەوەی کۆگا', '[data-tab="warehouses"], .nav-btn[data-home-wh], .nav-btn[data-tab^="wh-"]', 'کۆگا بۆ وەرگرتن، scan، movement و پشکنینی stock ـەکان بەکاربهێنە.');
+      }
+      if (/گومرک|customs|جمارك|جمرك/.test(t)) return 'گومرک: shipment ـەکانی لە status ی customs ـدا پشکنە و document / hold / release ـیان دابنێ.';
+      if (/task|مهام|مهمة/.test(t)) return 'Tasks: کارە چالاکەکانت بە priority و deadline ـەکانیان پشکنە، پاشان ئەوەی گرنگترە یەکەم ئەنجام بدە.';
+      if (/قیمت|نرخ|quote|price|سعر|أسعار/.test(t)) return 'نرخ: quote ـە نوێکان لە workflow ـی Operations بپشکنە و پێش پەسەندکردن mode، weight و destination پشتڕاست بکەوە.';
+      if (/بار|shipment|track|شحن|تتبع/.test(t)) {
         return route('کردنەوەی بارەکان', '[data-tab="shipments"], .nav-btn[data-tab="shipments"]', 'بۆ پشکنینی بارەکان، لە بەشی بارەکان دەتوانیت status، شێوازی گواستنەوە و وردەکارییەکانی هەر shipment ببینیت.');
       }
-      if (t.includes('کۆگا') || t.includes('warehouse')) {
-        return route('کردنەوەی کۆگا', '[data-tab="warehouse"], .nav-btn[data-tab="warehouse"]', 'کۆگا بۆ وەرگرتن، scan، movement و پشکنینی stock ـەکان بەکاربهێنە.');
-      }
-      if (t.includes('گومرک') || t.includes('customs')) return 'گومرک: shipment ـەکانی لە status ی customs ـدا پشکنە و document / hold / release ـیان دابنێ.';
-      if (t.includes('task')) return 'Tasks: کارە چالاکەکانت بە priority و deadline ـەکانیان پشکنە، پاشان ئەوەی گرنگترە یەکەم ئەنجام بدە.';
-      if (t.includes('کێشە') || t.includes('exception') || t.includes('alert')) return 'Exceptions: ئەو shipment ـانەی on_hold، delay یان کێشەیان هەیە لە alerts و exception workflow ـەکەدا پشکنە.';
-      if (t.includes('قیمت') || t.includes('نرخ') || t.includes('quote')) return 'نرخ: quote ـە نوێکان لە workflow ـی Operations بپشکنە و پێش پەسەندکردن mode، weight و destination پشتڕاست بکەوە.';
-      if (t.includes('یاریدە') || t.includes('help') || t.includes('چی')) return 'من لە ناو Staff ـدا یارمەتیدەرم بۆ بارەکان، کۆگا، گومرک، Tasks، Exceptions و ڕێڕەوی Operations. پرسیارێک بنووسە یان یەکێک لە دوگمە خێراکان هەڵبژێرە.';
+      if (t.includes('مساعد') || t.includes('یاریدە') || t.includes('help') || t.includes('چی')) return 'من لە ناو Staff ـدا یارمەتیدەرم بۆ بارەکان، کۆگا، گومرک، Tasks، Exceptions و ڕێڕەوی Operations. پرسیارێک بنووسە یان یەکێک لە دوگمە خێراکان هەڵبژێرە.';
       return 'ئەم پرسیارە پێویستی بە زانیارییەکی وردتر هەیە. ناوی shipment، کۆگا، task یان جۆری workflow ـەکە بنووسە تا ڕێنمایی دروستتر بدەم.';
     };
 
-    const add = (text, own = false) => {
+    const add = (text, own = false, suggestion = false) => {
       const el = document.createElement('div');
       el.className = `gc-ai-msg${own ? ' user' : ''}`;
       const small = document.createElement('small');
       small.textContent = own ? 'تۆ' : 'GC INTELLIGENCE';
       el.appendChild(small);
       const body = document.createElement('div');
-      body.innerHTML = text;
+      if (own) {
+        if (!suggestion) { body.translate = false; body.dir = 'auto'; }
+        body.textContent = text;
+      } else body.innerHTML = text;
       el.appendChild(body);
       messages.appendChild(el);
       messages.scrollTop = messages.scrollHeight;
     };
 
-    const ask = (q) => {
+    const ask = (q, suggestion = false) => {
       if (!q) return;
-      add(q.replace(/[<>&]/g, ''), true);
+      add(q, true, suggestion);
       add(answer(q));
     };
 
@@ -82,7 +84,7 @@
       if (panel.classList.contains('is-open')) setTimeout(() => input.focus(), 80);
     });
     panel.querySelector('.gc-ai-close').addEventListener('click', () => panel.classList.remove('is-open'));
-    panel.querySelectorAll('[data-prompt]').forEach((el) => el.addEventListener('click', () => ask(el.dataset.prompt)));
+    panel.querySelectorAll('[data-prompt]').forEach((el) => el.addEventListener('click', () => ask(el.dataset.prompt, true)));
     panel.querySelector('.gc-ai-compose').addEventListener('submit', (e) => { e.preventDefault(); const q = input.value.trim(); input.value = ''; ask(q); });
     panel.addEventListener('click', (e) => {
       const routeButton = e.target.closest('[data-route]');

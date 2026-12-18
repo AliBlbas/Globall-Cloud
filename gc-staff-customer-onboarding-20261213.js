@@ -12,6 +12,7 @@
  */
 (() => {
   'use strict';
+  const uiText = value => window.GCLocale?.text(value) ?? value;
   if (window.__gcStaffCustomerOnboarding20261213) return;
   window.__gcStaffCustomerOnboarding20261213 = true;
 
@@ -83,7 +84,7 @@
     if (!shell) return;
     if (!force && closeGuard) {
       const warning = closeGuard();
-      if (warning && !window.confirm(warning)) return;
+      if (warning && !window.confirm(uiText(warning))) return;
     }
     closeGuard = null;
     shell.remove();
@@ -102,7 +103,7 @@
     shell.id = 'gcoModal';
     shell.className = 'modal-backdrop gco-backdrop';
     shell.setAttribute('role', 'presentation');
-    shell.innerHTML = '<section class="modal gco-modal" role="dialog" aria-modal="true" aria-labelledby="gcoTitle" dir="rtl">' +
+    shell.innerHTML = '<section class="modal gco-modal" role="dialog" aria-modal="true" aria-labelledby="gcoTitle">' +
       '<header class="modal-head"><div><div class="eyebrow">' + esc(eyebrow) + '</div><h2 id="gcoTitle">' + esc(title) + '</h2></div>' +
       '<button type="button" class="btn gco-x" data-gco-close aria-label="داخستن">×</button></header>' +
       '<div class="gco-body">' + html + '</div></section>';
@@ -402,7 +403,7 @@
       if (!rows.length) { toast('هیچ دێڕێک نییە؛ فایل هەڵبژێرە یان لیستەکە بنووسە.', 'bad'); return; }
       if (rows.length > MAX_ROWS) { toast('زۆرترین ' + num(MAX_ROWS) + ' دێڕ لە یەک جاردا؛ لیستەکە بەش بکە.', 'bad'); return; }
       const overwrite = apply && sent ? sent.overwrite : $('[data-gco-overwrite]').checked;
-      if (apply && !window.confirm('ژمارەکان لەسەر تۆماری کڕیاران پاشەکەوت بکرێن؟')) return;
+      if (apply && !window.confirm(uiText('ژمارەکان لەسەر تۆماری کڕیاران پاشەکەوت بکرێن؟'))) return;
       P.busy = true;
       const btn = $(apply ? '[data-gco-apply]' : '[data-gco-preview]');
       const label = btn?.textContent;
@@ -463,7 +464,7 @@
   function inviteMessage(x) {
     const date = new Date(x.expires_at).toLocaleDateString('en-GB', { timeZone: 'Asia/Baghdad' });
     return [
-      'سڵاو ' + (x.name ? x.name : 'بەڕێز') + ' 🌿',
+      uiText('سڵاو {0} 🌿').replace('{0}', () => x.name || uiText('بەڕێز')),
       'بەخێربێیت بۆ پۆرتاڵی کڕیارانی Globall Cloud.',
       'کۆدی کڕیاری تۆ:',
       x.gc_code,
@@ -476,7 +477,7 @@
       'لە پۆرتاڵەکەدا بارەکانت و شوێنیان، کارتۆنەکانت، پسوولە و حسابەکەت دەبینیت، و دەتوانیت پێشوەختە ئاگادارمان بکەیتەوە لە بارە نوێیەکانت.',
       'دواتر بە کۆدی GC و وشەی نهێنییەکەت دەچیتە ژوورەوە:',
       PORTAL_URL,
-    ].join('\n');
+    ].map(line => line === x.link || line === x.gc_code || line === PORTAL_URL ? line : uiText(line)).join('\n');
   }
   const waUrl = (x) => 'https://wa.me/' + String(x.phone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(inviteMessage(x));
 
@@ -669,7 +670,7 @@
       const already = ids.filter((id) => { const c = I.customers.find((x) => x.id === id); return c && ['invited', 'account'].includes(stateOf(c)); }).length;
       const question = 'بەستەری چالاککردن بۆ ' + num(ids.length) + ' کڕیار دروست بکرێت؟' +
         (already ? '\n' + num(already) + ' لەوانە پێشتر بەستەریان هەبووە یان هەژماریان هەیە؛ بەستەرە کۆنەکانیان هەڵدەوەشێتەوە.' : '');
-      if (!window.confirm(question)) return;
+      if (!window.confirm(uiText(question))) return;
       I.busy = true;
       I.errors = [];
       const progress = $('[data-gco-progress]');

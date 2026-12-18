@@ -25,8 +25,11 @@
   <link rel="preload" href="/vendor/fonts/vazirmatn-variable-33.0.3.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/app/portal.css?v=20261217-accounts-1">
   <link rel="stylesheet" href="/app/portal-polish-20261216.css?v=1">
+  <link rel="stylesheet" href="/app/languages.css?v=20261218-locale-1">
+  <script src="/app/site-locale.js?v=20261218-locale-1" defer></script>
+  <script src="/app/messages-portal.js?v=20261218-locale-1" defer></script>
   <script src="/vendor/supabase-2.120.0.js" defer></script>
-  <script src="/app/portal.js?v=20261217-accounts-1" defer></script>
+  <script src="/app/portal.js?v=20261218-locale-1" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -107,6 +110,7 @@
 
     <div class="auth-panel" role="main" aria-labelledby="authTitle">
       <div class="auth-card">
+        <span data-language-slot></span>
         <div class="auth-card-head">
           <img class="auth-mobile-logo" src="/brand-logo-192.png" alt="" width="56" height="56">
           <div class="auth-kicker"><svg aria-hidden="true"><use href="#i-shield"/></svg><span>پۆرتاڵی پارێزراوی کڕیار</span><i aria-hidden="true"></i></div>
@@ -228,6 +232,7 @@
           <p id="viewSubtitle" class="muted"></p>
         </div>
         <div class="topbar-actions">
+          <span data-language-slot></span>
           <span id="liveStatus" class="live-status is-connecting" role="status" title="پەیوەندی دەکرێت بۆ ئاگادارکردنەوەی ڕاستەوخۆ"><i></i><span>پەیوەندی دەکرێت…</span></span>
           <button type="button" class="icon-btn" data-reload aria-label="نوێکردنەوەی داتا"><svg><use href="#i-refresh"/></svg></button>
           <button type="button" class="icon-btn" data-theme-toggle aria-label="گۆڕینی ڕووکار"><svg class="if-light"><use href="#i-moon"/></svg><svg class="if-dark"><use href="#i-sun"/></svg></button>
@@ -502,7 +507,7 @@
                 <label class="field"><span>ناوی تەواو</span><input id="profName" type="text" maxlength="160" autocomplete="name" required></label>
                 <label class="field"><span>ژمارەی مۆبایل</span><input id="profPhone" type="tel" maxlength="40" autocomplete="tel" dir="ltr"></label>
                 <label class="field"><span>ئیمەیڵ</span><input id="profEmail" type="email" maxlength="180" autocomplete="email" dir="ltr"></label>
-                <label class="field"><span>زمانی پەیوەندی</span><select id="profLang"><option value="ckb">کوردی</option><option value="ar">عەرەبی</option><option value="en">English</option></select></label>
+                <label class="field"><span>زمانی پەیوەندی</span><select id="profLang"><option value="ckb">کوردی</option><option value="ar">العربية</option><option value="en">English</option></select></label>
                 <button class="btn primary" type="submit">پاشەکەوتکردن</button>
                 <p id="profileMsg" class="form-msg" role="status" aria-live="polite"></p>
               </form>

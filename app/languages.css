@@ -1,0 +1,145 @@
+/* Shared native language picker. The select owns the whole touch target. */
+html body [data-language-slot] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 0;
+  /* Keep the entire 44px box clickable, including the visible outline. */
+  box-shadow: inset 0 0 0 1px var(--line, #8a99ac66);
+  color: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  background: transparent;
+  vertical-align: middle;
+  cursor: pointer;
+}
+html body [data-language-slot]:empty { display: none; }
+html body [data-language-slot]:hover { background: #148aaa12; }
+html body [data-language-slot]:focus-within { outline: 3px solid #128db4; outline-offset: 2px; }
+html body [data-language-slot] > svg { display: block; flex: none; pointer-events: none; }
+html body :is(#app, #appView, #authView, .nf-card) [data-language-slot] > select[data-site-lang] {
+  position: absolute !important;
+  inset: 0 !important;
+  display: block !important;
+  opacity: 0 !important;
+  z-index: 1 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  font-size: 16px !important;
+  cursor: pointer !important;
+  pointer-events: auto !important;
+}
+html body :is(.login-card, .auth-card, .nf-card) > [data-language-slot] {
+  display: flex;
+  width: fit-content;
+  margin-inline-start: auto;
+  margin-block-end: 12px;
+}
+html body .topbar [data-language-slot] { min-width: 44px; width: 44px; height: 44px; padding: 0; }
+html body .topbar [data-language-slot] > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (max-width: 540px) {
+  html body .auth-card > [data-language-slot] { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; }
+  #appView .topbar { gap: 8px; }
+  #appView .topbar-actions { gap: 4px; }
+  #appView .topbar-title h1 { line-height: 1.3; font-size: 17px; overflow-wrap: anywhere; }
+}
+@media (max-width: 375px) {
+  #appView .topbar { gap: 4px; padding-inline: 8px; }
+  #appView .topbar-actions { gap: 1px; }
+  #appView .topbar-title h1 { font-size: 15px; }
+}
+@media (max-width: 1024px) {
+  html[dir="ltr"] #appView .sidebar:not(.is-open) { transform: translateX(-100%); }
+}
+html[dir="ltr"] :is(.auth-hero .eyebrow,.table-row bdi,.invoice-ref strong,.receipt-head strong,[data-view="finance"] .kpi strong) { text-align: left; }
+html[dir="ltr"] .ship-goods .ship-id { direction: ltr; }
+html[dir="ltr"] body:not(.gc-staff-os-shell) .toast { transform: translateX(-50%); animation: none; }
+html[dir="ltr"] body.gc-staff-os-shell :is(#app, #app .gc-shell, #app .gc-side, #app .gc-main, #app .topbar, #app .nav, #app .view, #app .login, #app .login-card, .modal, .modal-card, #gcStaffMobileDock) { direction: ltr !important; }
+html[dir="ltr"] body.gc-staff-os-shell #app :is(.top-title, .nav-btn, .section-head, .login-title, .login-card label, .card-head h3, .form-field label, .table :is(th, td)) { text-align: start !important; }
+@media print {
+  html body [data-language-slot] { display: none !important; }
+}
+html[dir="ltr"] .input-affix .icon-btn { inset-inline-start: auto; inset-inline-end: 1px; }
+html[dir="ltr"] body.gc-staff-os-shell.gc-staff-page #app > .login .login-hint { direction: ltr !important; text-align: start !important; }
+html body.gc-staff-os-shell.gc-staff-page #app > .login .login-security-note { margin-top: 12px; color: #45627b; font-size: 12px; }
+html[dir="ltr"] body.gc-staff-os-shell #app #view,
+html[dir="ltr"] body.gc-staff-os-shell #app .tower-hero-meta .tower-meta-date,
+html[dir="ltr"] body.gc-staff-os-shell #app .tower-hero-meta .tower-meta-date bdi { direction: ltr !important; }
+html[dir="ltr"] body.gc-staff-os-shell #app #view :is(.section-head,.card-head,.form-grid,.card,.table,form,.form-field,.toolbar,h1,h2,h3,p,label,.field:not([dir])):not([dir="auto"]) { direction: ltr !important; }
+html[dir="ltr"] body.gc-staff-os-shell #app #view :is(.section-head,.card-head,h1,h2,h3,p,label,.table th,.table td,.form-field,.field:not([dir])):not([dir="auto"]) { text-align: start !important; }
+html[dir="ltr"] .ship-route svg:has([href="#i-arrow"]) { transform: scaleX(-1); }
+html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > [data-language-slot] {
+  order: 2 !important;
+  width: 44px !important;
+  height: 44px !important;
+  color: #d8eff9;
+  background: #143248;
+  border-color: #39586d;
+  border-radius: 12px;
+}
+html[data-gc-theme="light"] body.gc-staff-os-shell #app .gc-main .topbar .top-actions > [data-language-slot] {
+  color: #164962;
+  border-color: #9bc4d8;
+  background: #f5fbfe;
+}
+@media (max-width: 760px) {
+  html body.gc-staff-os-shell.gc-staff-page #app .gc-main .topbar .top-actions {
+    grid-template-columns: 44px 44px minmax(44px, 1fr) 44px 44px !important;
+    gap: 6px !important;
+  }
+  html body.gc-staff-os-shell.gc-staff-page #app .gc-main .topbar .top-actions > :is(.gc-chain-top-btn, #gcScanOpen) {
+    order: 8 !important;
+    grid-column: 1 / -1 !important;
+  }
+}
+
+/* Leave the full card width for amounts on smaller phones. */
+@media (max-width: 430px) {
+  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi {
+    grid-template-columns: 30px minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    gap: 7px;
+    padding: 11px;
+  }
+  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi-icon {
+    grid-row: auto;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi-icon svg { width: 17px; height: 17px; }
+  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi-label {
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi strong {
+    grid-column: 1 / -1;
+    font-size: clamp(18px, 5.3vw, 22px);
+    justify-self: start;
+  }
+}
+@media (max-width: 359px) {
+  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi { gap: 5px; padding: 9px; }
+  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi-label { font-size: 12px; }
+}
+html[dir="ltr"] body .gc-rl-panel { direction: ltr; text-align: start; }
+html[dir="ltr"] body .gc-rl-panel .gc-rl-record { text-align: start; }

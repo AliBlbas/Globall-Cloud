@@ -224,7 +224,7 @@ const surfaceChecks = [
       && staffController.includes("const receipts = allReceipts.filter(item => (!presetLocation || warehouseLocationKey(item) === presetLocation)")
       && staffController.includes('(!presetSource || sourceKey(item) === presetSource)') && staffController.includes('if (!isCurrent()) return;')
       && sections.includes('data-erbil-history') && sections.includes('data-warehouse-history=')
-      && staff.includes('/gc-cargo-sections-20261213.js?v=20261217-shipment-1') && staff.includes('/gc-cargo-sections-20261213.css?v=20261217-cargo-1')
+      && staff.includes('/gc-cargo-sections-20261213.js?v=20261218-locale-1') && staff.includes('/gc-cargo-sections-20261213.css?v=20261217-cargo-1')
   })()],
   ['the Loads tab lists every cargo load of every route (land included) and keeps the old shipment list one tap away', (() => {
     const sections = read('gc-cargo-sections-20261213.js')
@@ -351,7 +351,8 @@ const surfaceChecks = [
     return index.includes('id="cargoAccount"') && portal.includes('const renderCargoAccount = ') && portal.includes('cargo-cartons')
       && self.includes('export async function customerCargoAccount') && self.includes('cargo_account') && !/delivery_driver\s*:/.test(self.slice(self.indexOf('function customerCargoLines')))
   })()],
-  ['customer portal keeps a small script surface, with one base stylesheet plus one polish layer and on-demand media optimization', (index.match(/rel="stylesheet"/g) || []).length === 2 && index.includes('href="/app/portal.css?v=') && index.includes('href="/app/portal-polish-20261216.css?v=1"') && (index.match(/<script\b/g) || []).length === 2
+  ['customer portal pins the core, polish and language styles with local language scripts and on-demand media optimization', (index.match(/rel="stylesheet"/g) || []).length === 3 && index.includes('href="/app/languages.css?v=20261218-locale-1"') && index.includes('href="/app/portal.css?v=') && index.includes('href="/app/portal-polish-20261216.css?v=1"') && (index.match(/<script\b/g) || []).length === 4
+    && index.includes('src="/app/site-locale.js?v=20261218-locale-1"') && index.includes('src="/app/messages-portal.js?v=20261218-locale-1"')
     && !index.includes('src="/gc-media-20261214.js?v=') && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1")],
   ['general cargo labelled "(No Battery/Screen)" needs no MSDS, while real battery and liquid cargo still does (portal and server)', (() => {
     const self = read('supabase/functions/customer-self/index.ts')
@@ -389,25 +390,25 @@ const surfaceChecks = [
   ['Staff login clears stale mobile overlays while preserving the five mobile dock controls', read('staff-os-v5-20261017.js').includes('function clearStaffLoginOverlays()') && read('staff-os-v5-20261017.js').includes('gcStaffMobileBackdrop') && read('staff-os-v5-20261017.js').includes('mobileDock.hidden = true') && !read('staff-os-v5-20261017.js').includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") && read('staff-os-v5-20261017.js').includes("document.body?.classList.remove('gc-staff-login-active')") && read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active') && read('gc-staff-login-keyboard-20261127.css').includes('body.gc-staff-login-active > :not(#app)') && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff floating UI runtimes are absent until a verified staff shell is rendered', [
     '/gc-staff-navigation-groups-20261019.js?v=5',
-    '/gc-staff-excel-review.js?v=20261217-finance-view-1',
+    '/gc-staff-excel-review.js?v=20261218-locale-1',
     '/gc-staff-traffic-intelligence.js?v=20261217-finance-view-1',
-    '/gc-staff-customer-bridge-20261019.js?v=20261214-clarity-1',
-    '/gc-staff-land-manifest-20261018.js?v=20261214-clarity-1',
-    '/staff-ai-workspace-20260915.js?v=20260915-1',
-    '/staff-console-hardening-20260916.js?v=20260916-1',
+    '/gc-staff-customer-bridge-20261019.js?v=20261218-locale-1',
+    '/gc-staff-land-manifest-20261018.js?v=20261218-locale-1',
+    '/staff-ai-workspace-20260915.js?v=20261218-locale-1',
+    '/staff-console-hardening-20260916.js?v=20261218-locale-1',
     '/gc-staff-final-20260922.js?v=20261214-clarity-1',
-    '/gc-staff-admin-warehouse-finance-20260929.js?v=20261217-trilingual-1',
+    '/gc-staff-admin-warehouse-finance-20260929.js?v=20261218-locale-1',
     '/gc-realtime-notifications-20261003.js?v=7',
-    '/gc-staff-preferences-20261003.js?v=4',
+    '/gc-staff-preferences-20261003.js?v=20261218-locale-1',
     '/staff-os-final-visibility-guard.js?v=20261004-1',
-    '/gc-staff-carton-tools-20261017.js?v=2',
+    '/gc-staff-carton-tools-20261017.js?v=20261218-locale-1',
     '/gc-staff-invoice-system-20261116.js?v=20261217-trilingual-1',
     '/gc-staff-tracking-intake.js?v=20261216-console-polish-1',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261217-accounts-1') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff warehouse view shows four locations and Erbil inbound routes', staff.includes('gc-staff-admin-warehouse-finance-20260929.css?v=2') && read('staff-os-v5-20261017.js').includes('data-wh-location="China"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Dubai"') && read('staff-os-v5-20261017.js').includes('data-wh-location="USA"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Erbil"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="china"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="usa"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="dubai"') && read('gc-staff-admin-warehouse-finance-20260929.css').includes('.gc-live-wh-location-grid')],
-  ['Staff Finance includes branch cash balances and a protected ledger entry form', staff.includes('gc-staff-branch-cash-20261211.js?v=20261217-trilingual-1') && branchCashModule.includes('finance-control') && branchCashModule.includes('ledger_cash_entries') && branchCashModule.includes('fx_rate_to_usd')],
-  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261217-backup-status-1" async') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261217-backup-status-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=20261214-clarity-1" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('optionalIsolatedFromLogin') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
+  ['Staff Finance includes branch cash balances and a protected ledger entry form', staff.includes('gc-staff-branch-cash-20261211.js?v=20261218-locale-1') && branchCashModule.includes('finance-control') && branchCashModule.includes('ledger_cash_entries') && branchCashModule.includes('fx_rate_to_usd')],
+  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261218-locale-1" async') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261218-locale-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=20261218-locale-1" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('optionalIsolatedFromLogin') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
   ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('<link rel="preload" as="script" href="/vendor/supabase-2.120.0.js">') && !/<script[^>]+src=["'][^"']*supabase/i.test(staff) && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
   ['old tracking URLs open the portal tracking tab with their query string', middleware.includes("'/track'") && middleware.includes("'/tracking'") && middleware.includes("destination.hash = 'track'") && middleware.includes('destination.search = url.search') && !/^\/track/m.test(routes)],
@@ -516,7 +517,7 @@ try { execFileSync(process.execPath, [join(ROOT, 'tests/staff-theme-observer.mjs
 catch { fail('tests/staff-theme-observer.mjs failed') }
 
 console.log('Production contract suites')
-for (const script of ['scripts/production-contracts.mjs', 'tests/public-release-smoke.mjs', 'tests/public-track-access.behavior.mjs', 'tests/staff-functions.behavior.mjs', 'tests/finance-reports.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs', 'tests/backup-setup.behavior.mjs']) {
+for (const script of ['scripts/production-contracts.mjs', 'tests/site-locale.behavior.mjs', 'tests/public-release-smoke.mjs', 'tests/public-track-access.behavior.mjs', 'tests/staff-functions.behavior.mjs', 'tests/finance-reports.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs', 'tests/backup-setup.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }
   catch { fail(`${script} failed`) }
 }

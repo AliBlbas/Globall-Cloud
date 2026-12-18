@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const uiText = value => window.GCLocale?.text(value) ?? value;
 
   /*
    * Staff Console — کارگۆ: باری وشکانی، ئاسمانی و دەریایی بۆ هەولێر.
@@ -238,9 +239,10 @@
 
   const waLink = (phone, text) => {
     const digits = String(phone || '').replace(/[^\d]/g, '');
-    return 'https://wa.me/' + (digits.length >= 8 ? digits : '') + '?text=' + encodeURIComponent(text || '');
+    return 'https://wa.me/' + (digits.length >= 8 ? digits : '') + '?text=' + encodeURIComponent(uiText(text || ''));
   };
   async function shareFiles(files, text) {
+    text = uiText(text);
     try {
       if (files.length && navigator.canShare?.({ files })) { await navigator.share({ files, text }); return true; }
       if (navigator.share && !files.length) { await navigator.share({ text }); return true; }
@@ -261,7 +263,7 @@
     window.open(waLink(phone, text), '_blank', 'noopener');
   }
   async function copy(text) {
-    try { await navigator.clipboard.writeText(text); toast('کۆپی کرا'); } catch { toast('کۆپی نەکرا', 'bad'); }
+    try { await navigator.clipboard.writeText(uiText(text)); toast('کۆپی کرا'); } catch { toast('کۆپی نەکرا', 'bad'); }
   }
 
   // ---------- modal ----------
@@ -657,7 +659,7 @@
       + (money ? '<th data-extra>$/' + unitName(R.unit) + '</th><th data-extra>$</th><th data-extra>IQD</th><th data-extra>تێچوی بار</th><th data-extra>قازانج</th><th data-extra>پارە</th>' : '') + '<th>هەولێر</th><th data-extra>گەیاندن</th><th></th></tr></thead><tbody>'
       + rows.map((i) => '<tr data-item="' + esc(i.id) + '">'
         + (selectable ? '<td>' + (i.erbil_arrived_at && !i.delivered_at ? '<input type="checkbox" data-pick="' + esc(i.id) + '" aria-label="هەڵبژاردنی ' + esc(i.gc_code || i.customer_label) + '"' + (S.selected.has(i.id) ? ' checked' : '') + '>' : '') + '</td>' : '')
-        + '<td><b>' + (i.gc_code ? ltr(i.gc_code) : '') + '</b><span class="gl-name">' + esc(i.customer_label) + '</span></td>'
+        + '<td><b>' + (i.gc_code ? ltr(i.gc_code) : '') + '</b><span class="gl-name" translate="no" dir="auto">' + esc(i.customer_label) + '</span></td>'
         + '<td>' + esc(i.item_type) + '</td><td>' + num(i.boxes, 0) + '</td><td>' + num(i.pieces, 0) + '</td>'
         + '<td><span class="gl-dates">' + (i.dubai_received_dates || []).map(day).join('، ') + '</span>' + (i.dubai_photo_count ? ' <span class="pill">📷 ' + i.dubai_photo_count + '</span>' : '') + '</td>'
         + (byCbm ? '<td>' + (i.cbm == null ? '<span class="pill warn">بێ CBM</span>' : '<b dir="ltr">' + num(i.cbm, 3) + ' CBM</b>') + '</td>' : '')
@@ -698,7 +700,7 @@
 
   async function setStatus(status, btn) {
     const ask = { shipped: 'وەرگرتنی بارەکە دابخرێت و بنێردرێت بۆ هەولێر؟ دوای ئەمە کاڵای نوێ وەرناگیرێت و بارەکە دەچێتە مانیفێست.', closed: 'بارەکە دابخرێت؟ دوای داخستن کێش و نرخ ناگۆڕدرێن.', receiving: 'بارەکە بگەڕێتەوە بۆ وەرگرتن؟', arrived: 'بارەکە وەک گەیشتوو بە هەولێر تۆمار بکرێت؟' }[status];
-    if (ask && !confirm(ask)) return;
+    if (ask && !confirm(uiText(ask))) return;
     btn.disabled = true;
     try { await post('set_load_status', { id: S.load.id, status }); toast(status === 'shipped' ? 'بار نێردرا بۆ هەولێر و چووە مانیفێست' : 'دۆخی بار گۆڕدرا'); await openLoad(S.load.id); } catch (err) { btn.disabled = false; toast(kuError(err.message), 'bad'); }
   }
@@ -812,7 +814,7 @@
     const showCustomer = (c, note = '') => {
       customer = c || null;
       who.innerHTML = customer
-        ? '<b>' + esc(customer.name || '') + '</b> ' + ltr(customer.gc_code) + (customer.whatsapp_group_name ? '<span class="muted"> · گروپ: ' + esc(customer.whatsapp_group_name) + '</span>' : '')
+        ? '<b translate="no" dir="auto">' + esc(customer.name || '') + '</b> ' + ltr(customer.gc_code) + (customer.whatsapp_group_name ? '<span class="muted"> · گروپ: ' + esc(customer.whatsapp_group_name) + '</span>' : '')
           + (customer.has_account ? ' <span class="pill mint">ئاگادارکردنەوە دەچێت بۆ پۆرتاڵ</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە</span>') + note
         : '<span class="pill red">ئەم کۆدە نەدۆزرایەوە</span>' + note;
       if (prealert) renderTrackNote();
@@ -927,7 +929,7 @@
       const btn = form.querySelector('.gl-submit');
       if (duplicate) { toast('ئەم پارسێلە پێشتر وەرگیراوە.', 'bad'); track.focus(); return; }
       if (prealert && !nocode.checked && customer && String(customer.id) !== String(prealert.customer?.id)
-        && !window.confirm('ئەم تراکینگە پێشوەختە بۆ ' + (prealert.customer?.gc_code || '') + ' تۆمارکراوە. بۆ ' + (customer.gc_code || '') + ' تۆماری بکەم؟')) return;
+        && !window.confirm(uiText('ئەم تراکینگە پێشوەختە بۆ ' + (prealert.customer?.gc_code || '') + ' تۆمارکراوە. بۆ ' + (customer.gc_code || '') + ' تۆماری بکەم؟'))) return;
       const fd = new FormData();
       fd.append('action', 'receive');
       fd.append('load_id', load.id);
@@ -1031,7 +1033,7 @@
     if (can.rates && open) editRows.push(['rate_usd_per_kg', 'نرخی ' + (byCbm ? 'CBM' : 'کیلۆ') + ' ($)', i.rate_usd_per_kg ?? '', 'decimal']);
     if (can.deliver || can.rates) editRows.push(['delivery_driver', 'شۆفێر', i.delivery_driver ?? '', 'text']);
     editRows.push(['notes', 'تێبینی', i.notes ?? '', 'text']);
-    const m = modal((i.gc_code ? ltr(i.gc_code) + ' · ' : '') + esc(i.customer_label),
+    const m = modal((i.gc_code ? ltr(i.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(i.customer_label) + '</bdi>',
       '<div class="gl-item-head"><span class="pill">' + esc(i.item_type) + '</span> <span>بار ' + ltr(L.load_code) + '</span> ' + statusPill(L.status, R.origin) + ' ' + routeBadge(L)
       + (c?.whatsapp_group_name ? ' <span class="muted">· گروپ: ' + esc(c.whatsapp_group_name) + '</span>' : '')
       + (c ? (c.has_account ? ' <span class="pill mint">پۆرتاڵ</span>' : ' <span class="pill warn">بێ پۆرتاڵ</span>') : '') + '</div>'
@@ -1113,7 +1115,7 @@
       catch (err) { toast(kuError(err.message), 'bad'); }
     });
     edit.querySelector('[data-delete]')?.addEventListener('click', async () => {
-      if (!confirm('ئەم ڕیزە و وێنەکانی بسڕدرێنەوە؟')) return;
+      if (!confirm(uiText('ئەم ڕیزە و وێنەکانی بسڕدرێنەوە؟'))) return;
       try { await post('delete_item', { id: i.id }); closeModal(); toast('سڕایەوە'); await openLoad(L.id); } catch (err) { toast(kuError(err.message), 'bad'); }
     });
   }
@@ -1207,7 +1209,7 @@
     const tabs = mine.length > 1 ? '<div class="gl-rate-routes" role="group" aria-label="شوێن">' + mine.map((o) => '<button type="button" class="btn' + (o === origin ? ' primary' : '') + '" data-pre-origin="' + esc(o) + '">' + esc(oName(o)) + '</button>').join('') + '</div>' : '';
     const row = (p) => '<tr data-pre-row data-search="' + esc([p.tracking_number, p.customer?.gc_code, p.customer?.name, p.description].filter(Boolean).join(' ').toUpperCase()) + '">'
       + '<td>' + ltr(p.tracking_number) + '</td>'
-      + '<td>' + ltr(p.customer?.gc_code || '—') + ' ' + esc(p.customer?.name || '') + '</td>'
+      + '<td>' + ltr(p.customer?.gc_code || '—') + ' ' + '<bdi translate="no">' + esc(p.customer?.name || '') + '</bdi></td>'
       + '<td>' + esc(p.description || '—') + (p.expected_boxes ? ' · ' + num(p.expected_boxes, 0) + ' کارتۆن' : '') + '</td>'
       + '<td>' + day(p.created_at) + ' <span class="muted">' + (p.added_by === 'staff' ? 'ستاف' : 'کڕیار') + '</span></td>'
       + '<td>' + (p.received_for_other ? '<span class="pill red">بۆ ' + ltr(p.received_for_other.gc_code || '—') + ' وەرگیرا · بار ' + ltr(p.received_for_other.load_code || '—') + '</span>' : '<span class="pill warn">چاوەڕوان</span>') + '</td>'
@@ -1242,7 +1244,7 @@
         try {
           const c = (await api('?view=customer&code=' + encodeURIComponent(code))).customer;
           if (mySeq !== seq) return;
-          whoEl.innerHTML = c ? '<b>' + esc(c.name || '') + '</b> ' + ltr(c.gc_code) + (c.has_account ? ' <span class="pill mint">لە پۆرتاڵ دەیبینێت</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە</span>') : '<span class="pill red">ئەم کۆدە نەدۆزرایەوە</span>';
+          whoEl.innerHTML = c ? '<b translate="no" dir="auto">' + esc(c.name || '') + '</b> ' + ltr(c.gc_code) + (c.has_account ? ' <span class="pill mint">لە پۆرتاڵ دەیبینێت</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە</span>') : '<span class="pill red">ئەم کۆدە نەدۆزرایەوە</span>';
         } catch (err) { if (mySeq === seq) whoEl.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; }
       }, 450);
     });
@@ -1266,7 +1268,7 @@
       m.querySelectorAll('[data-pre-row]').forEach((tr) => { tr.hidden = Boolean(q) && !tr.dataset.search.replace(/\s+/g, '').includes(q); });
     });
     m.querySelectorAll('[data-pre-cancel]').forEach((b) => b.addEventListener('click', async () => {
-      if (!window.confirm('ژمارەی ' + b.dataset.preNumber + ' هەڵبوەشێنرێتەوە؟')) return;
+      if (!window.confirm(uiText('ژمارەی ' + b.dataset.preNumber + ' هەڵبوەشێنرێتەوە؟'))) return;
       b.disabled = true;
       try { await post('prealert_cancel', { id: b.dataset.preCancel }); toast('هەڵوەشێنرایەوە'); b.closest('tr').remove(); }
       catch (err) { b.disabled = false; toast(kuError(err.message), 'bad'); }

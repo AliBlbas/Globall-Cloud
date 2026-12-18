@@ -46,7 +46,7 @@
     shell.className = 'modal-backdrop gc-customer-bind-backdrop';
     shell.setAttribute('role', 'presentation');
     shell.innerHTML =
-      '<section class="modal gc-customer-bind-modal" role="dialog" aria-modal="true" aria-labelledby="gcCustomerBindTitle" dir="rtl">' +
+      '<section class="modal gc-customer-bind-modal" role="dialog" aria-modal="true" aria-labelledby="gcCustomerBindTitle">' +
         '<header class="modal-head"><div><div class="eyebrow">کڕیاران · هەژماری هاوبەش</div><h2 id="gcCustomerBindTitle">' + esc(title) + '</h2></div>' +
         '<button type="button" class="btn gc-bind-close" data-gc-bind-close aria-label="داخستن">×</button></header>' +
         '<div class="modal-body gc-customer-bind-body">' + bodyHTML + '</div>' +
@@ -67,7 +67,7 @@
     const codeCell = $('[data-label="GC"]', row);
     const name = $('.customer-name b', row);
     const email = $('.customer-name small', row);
-    const phoneCell = $('[data-label="پەیوەندی"]', row);
+    const phoneCell = $('[data-customer-phone]', row);
     return {
       id: button.getAttribute('data-customer-bind') || '',
       code: (codeCell && codeCell.textContent || '').trim(),

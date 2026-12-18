@@ -50,6 +50,7 @@
         if (svg) { try { window.JsBarcode(svg, row.code, { format: 'CODE128', displayValue: false, height: 44, margin: 2, lineColor: '#142b3d' }); } catch (_) {} }
       });
     }
+    window.GCLocale?.apply(doc);
     popup.focus();
     setTimeout(() => popup.print(), 300);
   }

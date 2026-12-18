@@ -1,4 +1,5 @@
 (() => {
+  const uiText = value => window.GCLocale?.text(value) ?? value;
   const SUPABASE_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
   const ENDPOINT = `${SUPABASE_URL}/functions/v1/excel-import-control`;
@@ -174,14 +175,14 @@
   };
   const upload = async (event) => {
     const file = event.target.files?.[0]; if (!file) return;
-    if (file.size > 25 * 1024 * 1024) return alert('Excel فایلەکە نابێت لە 25MB زیاتر بێت.');
+    if (file.size > 25 * 1024 * 1024) return alert(uiText('Excel فایلەکە نابێت لە 25MB زیاتر بێت.'));
     const button = document.querySelector('.gc-excel-upload'); if (button) button.classList.add('is-loading');
     let parsed;
     try { parsed = rowsFromWorkbook(await excelLibrary(), await file.arrayBuffer()); }
-    catch (error) { if (button) button.classList.remove('is-loading'); return alert(error.message || 'Excel فایلەکە نەخوێندرایەوە.'); }
-    if (!parsed.rows.length) { if (button) button.classList.remove('is-loading'); return alert('هیچ row ـێکی بەکارهێنراو نەدۆزرایەوە.'); }
+    catch (error) { if (button) button.classList.remove('is-loading'); return alert(uiText(error.message || 'Excel فایلەکە نەخوێندرایەوە.')); }
+    if (!parsed.rows.length) { if (button) button.classList.remove('is-loading'); return alert(uiText('هیچ row ـێکی بەکارهێنراو نەدۆزرایەوە.')); }
     try { const batch = await post('upload_batch', { source_filename: file.name, source_size_bytes: file.size, source_sha256: await hash(file), rows: parsed.rows, workbook_profile: parsed.profile }); if (!event.target.isConnected) return; window.gcExcelActiveBatch = batch.batch.id; window.gcExcelLastBatch = batch.batch.id; window.gcExcelRowOffset = 0; await render(); }
-    catch (error) { alert(error.message); if (button) button.classList.remove('is-loading'); }
+    catch (error) { alert(uiText(error.message)); if (button) button.classList.remove('is-loading'); }
   };
   const renderRows = async (batchId) => {
     const host = document.getElementById('gcExcelRows'); if (!host) return;
@@ -232,7 +233,7 @@
       catch (error) {
         if (!host.isConnected) return;
         window.gcExcelRowOffset = offset;
-        alert(error.message);
+        alert(uiText(error.message));
       } finally { host.removeAttribute('aria-busy'); }
     };
     const previous = document.getElementById('gcExcelPrev');
@@ -246,19 +247,19 @@
         await post('review_row', { id: button.dataset.rowId, review_status: button.dataset.rowStatus });
         if (host.isConnected) await render();
       } catch (error) {
-        alert(error.message);
+        alert(uiText(error.message));
         button.disabled = false;
       }
     });
     document.getElementById('gcExcelApprove').onclick = async () => {
-      if (!confirm('ئەم batch ـە پەسەند بکرێت؟')) return;
+      if (!confirm(uiText('ئەم batch ـە پەسەند بکرێت؟'))) return;
       try { await post('approve_batch', { batch_id: batchId }); if (host.isConnected) await render(); }
-      catch (error) { alert(error.message); }
+      catch (error) { alert(uiText(error.message)); }
     };
     document.getElementById('gcExcelReject').onclick = async () => {
-      if (!confirm('ئەم batch ـە ڕەت بکرێتەوە؟')) return;
+      if (!confirm(uiText('ئەم batch ـە ڕەت بکرێتەوە؟'))) return;
       try { await post('reject_batch', { batch_id: batchId }); if (host.isConnected) await render(); }
-      catch (error) { alert(error.message); }
+      catch (error) { alert(uiText(error.message)); }
     };
   };
   window.gcStaffExcelRender = render;

@@ -3,9 +3,6 @@
   if (window.__gcReceiptLabelStudio20261203) return;
   window.__gcReceiptLabelStudio20261203 = true;
 
-  const SUPABASE_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
-  const API = SUPABASE_URL + '/functions/v1/warehouse-receiving';
   const $ = (selector, root = document) => root.querySelector(selector);
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
@@ -54,28 +51,7 @@
   let selectedId = '';
   let modal = null;
 
-  async function getSession() {
-    const client = window.gcSupabase || window.sb;
-    if (!client?.auth?.getSession) throw new Error('پەیوەندیی Staff OS بەردەست نییە؛ دووبارە بچۆ ژوورەوە.');
-    const result = await client.auth.getSession();
-    const session = result?.data?.session;
-    if (!session?.access_token) throw new Error('Session ـی Staff OS بەسەرچووە؛ دووبارە بچۆ ژوورەوە.');
-    return session;
-  }
-
-  async function loadReceipts() {
-    const session = await getSession();
-    const response = await fetch(API + '/', {
-      method:'GET',
-      headers:{ apikey:SUPABASE_KEY, Authorization:'Bearer ' + session.access_token },
-      cache:'no-store'
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error || ('Warehouse receipts HTTP ' + response.status));
-    records = Array.isArray(payload.items) ? payload.items : [];
-    records.sort((a,b) => new Date(b.received_at || b.created_at || 0) - new Date(a.received_at || a.created_at || 0));
-    return records;
-  }
+  let opener = null;
 
   function notify(message, kind) {
     const toast = $('#gcToast');
@@ -88,8 +64,12 @@
     if (status) status.textContent = message;
   }
 
-  function openStudio() {
-    if (modal) modal.remove();
+  function openStudio(rows, button) {
+    if (!button?.isConnected || !rows?.length) return;
+    if (modal) closeStudio();
+    opener = button;
+    records = rows;
+    selectedId = '';
     modal = document.createElement('div');
     modal.id = 'gcReceiptLabelStudio';
     modal.className = 'gc-rl-backdrop';
@@ -105,33 +85,31 @@
     });
     document.addEventListener('keydown', onEscape, { once:false });
     $('#gcRlSearch', modal).addEventListener('input', renderRecordList);
-    void refreshList();
-    setTimeout(() => $('#gcRlSearch', modal)?.focus(), 80);
+    $('#gcRlCount', modal).textContent = records.length + ' وەسڵ';
+    selectRecord(records[0].id);
+    $('#gcRlSearch', modal).focus({ preventScroll: true });
   }
 
   function onEscape(event) {
-    if (event.key === 'Escape' && modal) closeStudio();
+    if (!modal) return;
+    if (event.key === 'Escape') closeStudio();
+    if (event.key === 'Tab') {
+      const items = modal.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)');
+      const from = event.shiftKey ? items[0] : items[items.length - 1];
+      if (document.activeElement !== from) return;
+      event.preventDefault();
+      (event.shiftKey ? items[items.length - 1] : items[0])?.focus();
+    }
   }
 
   function closeStudio() {
     if (modal) modal.remove();
     modal = null;
+    records = [];
+    selectedId = '';
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
     document.removeEventListener('keydown', onEscape);
-  }
-
-  async function refreshList() {
-    const list = $('#gcRlRecords', modal);
-    if (!list) return;
-    list.innerHTML = '<div class="gc-rl-empty">وەسڵەکان لە Supabase وەردەگیرێن…</div>';
-    try {
-      await loadReceipts();
-      $('#gcRlCount', modal).textContent = records.length + ' وەسڵ';
-      renderRecordList();
-      if (selectedId && records.some(row => String(row.id) === selectedId)) selectRecord(selectedId);
-      else if (records[0]) selectRecord(String(records[0].id));
-    } catch (error) {
-      list.innerHTML = '<div class="gc-rl-empty is-error">' + esc(error.message || 'وەرگرتنی وەسڵەکان سەرکەوتوو نەبوو.') + '</div>';
-    }
   }
 
   function renderRecordList() {
@@ -169,7 +147,7 @@
     const count = packageCount(row);
     const detail = $('#gcRlSelected', modal);
     detail.innerHTML =
-      '<div class="gc-rl-detail-head"><div><span class="gc-rl-kicker">پسوولەی کۆگای هەڵبژێردراو</span><h3>' + esc(gcCode(row)) + '</h3><p>' + esc(customerName(row)) + ' · ' + esc(warehouse(row)) + '</p></div><span class="gc-rl-verified">' + esc(row.verification_status || 'received') + '</span></div>' +
+      '<div class="gc-rl-detail-head"><div><span class="gc-rl-kicker">پسوولەی کۆگای هەڵبژێردراو</span><h3>' + esc(gcCode(row)) + '</h3><p><bdi translate="no">' + esc(customerName(row)) + '</bdi> · ' + esc(warehouse(row)) + '</p></div><span class="gc-rl-verified">' + esc(row.verification_status || 'received') + '</span></div>' +
       '<div class="gc-rl-facts">' +
         fact('Batch Code', row.batch_code) + fact('Tracking Number', tracking(row)) +
         fact('Cartons', count) + fact('Weight', weight(row) == null ? '—' : num(weight(row)).toLocaleString('en-US') + ' KG') +
@@ -178,7 +156,7 @@
         fact('Carrier', carrier(row)) + fact('Invoice No.', invoiceNo(row)) +
         fact('Declared Value', declared(row)) + fact('Received By', row.created_by_name || '—') +
       '</div>' +
-      '<div class="gc-rl-items"><b>کاڵا / تێبینی</b><p>' + esc(itemSummary(row) || row.notes || 'وردەکاریی کاڵا تۆمار نەکراوە.') + '</p></div>' +
+      '<div class="gc-rl-items"><b>کاڵا / تێبینی</b><p dir="auto"' + (itemSummary(row) || row.notes ? ' translate="no"' : '') + '>' + esc(itemSummary(row) || row.notes || 'وردەکاریی کاڵا تۆمار نەکراوە.') + '</p></div>' +
       '<div class="gc-rl-print-options">' +
         '<label>قەبارەی وەسڵ<select id="gcRlReceiptPaper"><option value="a4">A4 ـی ئاسایی</option><option value="thermal">Thermal Receipt · 80mm</option></select></label>' +
         '<label>قەبارەی ستیکەر<select id="gcRlLabelPaper"><option value="a4">A4 ـی ئاسایی</option><option value="thermal">Thermal Label · 100 × 150mm</option></select></label>' +
@@ -196,7 +174,8 @@
   }
 
   function fact(label, value) {
-    return '<div><small>' + esc(label) + '</small><b>' + esc(fmt(value)) + '</b></div>';
+    const localize = ['Origin', 'Destination', 'Received', 'کۆگا', 'شوێنی سەرچاوە', 'شوێنی گەیاندن', 'بەرواری وەرگرتن'].includes(label);
+    return '<div><small>' + esc(label) + '</small><b' + (localize ? '' : ' translate="no"') + ' dir="auto">' + esc(fmt(value)) + '</b></div>';
   }
 
   async function qrData(value) {
@@ -223,7 +202,7 @@
         '<header><img src="https://globallcloud.com/logo-icon.png" alt="GC"><div><b>GLOBALL CLOUD</b><small>WAREHOUSE RECEIPT</small></div></header>' +
         '<div class="receipt-code">' + esc(gcCode(row)) + '</div>' +
         '<div class="receipt-row"><span>Batch</span><b>' + esc(fmt(row.batch_code)) + '</b></div>' +
-        '<div class="receipt-row"><span>Customer</span><b>' + esc(customerName(row)) + '</b></div>' +
+        '<div class="receipt-row"><span>Customer</span><b translate="no" dir="auto">' + esc(customerName(row)) + '</b></div>' +
         '<div class="receipt-row"><span>Phone</span><b>' + esc(phone(row)) + '</b></div>' +
         '<div class="receipt-row"><span>Warehouse</span><b>' + esc(warehouse(row)) + '</b></div>' +
         '<div class="receipt-row"><span>Tracking</span><b>' + esc(tracking(row) || '—') + '</b></div>' +
@@ -231,17 +210,17 @@
         '<div class="receipt-row"><span>Weight</span><b>' + esc(weight(row) == null ? '—' : num(weight(row)).toLocaleString('en-US') + ' KG') + '</b></div>' +
         '<div class="receipt-row"><span>Carrier</span><b>' + esc(carrier(row) || '—') + '</b></div>' +
         '<div class="receipt-row"><span>Received</span><b>' + esc(date(row.received_at || row.created_at)) + '</b></div>' +
-        '<p class="receipt-items">' + esc(itemSummary(row) || row.notes || '—') + '</p>' +
+        '<p class="receipt-items" translate="no" dir="auto">' + esc(itemSummary(row) || row.notes || '—') + '</p>' +
         '<svg class="barcode" data-barcode="' + esc(trackingCode) + '"></svg>' +
         '<div class="receipt-qr">' + qrPayload + '</div><footer>globallcloud.com · Erbil, Iraq</footer>' +
       '</article>';
     }
     return '<article class="receipt receipt-a4">' +
       '<header><div class="receipt-brand"><img src="https://globallcloud.com/logo-icon.png" alt="GC"><div><b>GLOBALL CLOUD</b><small>GLOBAL LOGISTICS · WAREHOUSE RECEIPT</small><small>China · UAE · USA · Erbil</small></div></div><div class="receipt-number"><span>WAREHOUSE RECEIPT</span><b>' + esc(fmt(row.batch_code)) + '</b><small>' + esc(date(row.received_at || row.created_at)) + '</small></div></header>' +
-      '<div class="receipt-accent"></div><div class="receipt-customer"><div><small>CUSTOMER / کڕیار</small><h2>' + esc(customerName(row)) + '</h2><b class="gc-code">' + esc(gcCode(row)) + '</b><p>' + esc(phone(row)) + '</p></div><div class="receipt-qr">' + qrPayload + '</div></div>' +
-      '<div class="receipt-grid">' + details.map(([label,value]) => '<div><small>' + esc(label) + '</small><b>' + esc(fmt(value)) + '</b></div>').join('') + '</div>' +
-      '<section class="receipt-description"><small>ITEMS / NOTES</small><p>' + esc(itemSummary(row) || row.notes || 'وردەکاریی کاڵا تۆمار نەکراوە.') + '</p></section>' +
-      '<div class="receipt-scan"><div><small>TRACKING BARCODE</small><b>' + esc(trackingCode) + '</b><svg class="barcode" data-barcode="' + esc(trackingCode) + '"></svg></div><div class="receipt-status"><small>VERIFICATION</small><b>' + esc(fmt(row.verification_status, 'received')) + '</b><small>Prepared by ' + esc(fmt(row.created_by_name)) + '</small></div></div>' +
+      '<div class="receipt-accent"></div><div class="receipt-customer"><div><small>CUSTOMER / کڕیار</small><h2 translate="no" dir="auto">' + esc(customerName(row)) + '</h2><b class="gc-code">' + esc(gcCode(row)) + '</b><p>' + esc(phone(row)) + '</p></div><div class="receipt-qr">' + qrPayload + '</div></div>' +
+      '<div class="receipt-grid">' + details.map(([label,value]) => fact(label,value)).join('') + '</div>' +
+      '<section class="receipt-description"><small>ITEMS / NOTES</small><p dir="auto"' + (itemSummary(row) || row.notes ? ' translate="no"' : '') + '>' + esc(itemSummary(row) || row.notes || 'وردەکاریی کاڵا تۆمار نەکراوە.') + '</p></section>' +
+      '<div class="receipt-scan"><div><small>TRACKING BARCODE</small><b>' + esc(trackingCode) + '</b><svg class="barcode" data-barcode="' + esc(trackingCode) + '"></svg></div><div class="receipt-status"><small>VERIFICATION</small><b>' + esc(fmt(row.verification_status, 'received')) + '</b><small>Prepared by <bdi translate="no">' + esc(fmt(row.created_by_name)) + '</bdi></small></div></div>' +
       '<div class="receipt-sign"><span>Received / Authorized by</span><span>Customer signature</span></div><footer>GLOBALL CLOUD · ERBIL, IRAQ · Thank you for choosing us.</footer>' +
     '</article>';
   }
@@ -253,7 +232,7 @@
     return '<article class="shipping-label">' +
       '<header><img src="https://globallcloud.com/logo-icon.png" alt="GC"><div><b>GLOBALL CLOUD</b><small>INTERNATIONAL LOGISTICS</small></div><span>WAREHOUSE</span></header>' +
       '<div class="label-route"><small>SHIP TO / DESTINATION</small><strong>' + esc(destination(row) || warehouse(row)) + '</strong><span>' + esc(route || warehouse(row)) + '</span></div>' +
-      '<div class="label-customer"><div><small>CONSIGNEE / کڕیار</small><b>' + esc(customerName(row)) + '</b><span>' + esc(phone(row)) + '</span></div><strong class="label-gc">' + esc(gcCode(row)) + '</strong></div>' +
+      '<div class="label-customer"><div><small>CONSIGNEE / کڕیار</small><b translate="no" dir="auto">' + esc(customerName(row)) + '</b><span>' + esc(phone(row)) + '</span></div><strong class="label-gc">' + esc(gcCode(row)) + '</strong></div>' +
       '<div class="label-meta"><div><small>BATCH</small><b>' + esc(fmt(row.batch_code)) + '</b></div><div><small>CARTON</small><b>' + index + ' / ' + total + '</b></div><div><small>WEIGHT</small><b>' + esc(weight(row) == null ? '—' : num(weight(row)).toLocaleString('en-US') + ' KG') + '</b></div><div><small>WAREHOUSE</small><b>' + esc(warehouse(row)) + '</b></div></div>' +
       '<div class="label-code"><svg class="barcode" data-barcode="' + esc(code) + '"></svg><b>' + esc(code) + '</b></div>' +
       '<div class="label-bottom"><div>' + qr + '</div><div><b>' + esc(tracking(row) || code) + '</b><small>TRACKING / CARTON REFERENCE</small><small>' + esc(carrier(row)) + '</small></div></div>' +
@@ -287,6 +266,7 @@
       popup.document.open();
       popup.document.write(html);
       popup.document.close();
+      window.GCLocale?.apply(popup.document);
       const barcodeNodes = popup.document.querySelectorAll('[data-barcode]');
       barcodeNodes.forEach(node => {
         const value = node.getAttribute('data-barcode') || '';
@@ -330,19 +310,12 @@
     );
   }
 
+  window.gcStaffReceiptLabels = openStudio;
   function attach() {
     enhanceReceiptForm();
-    const view = $('#view');
-    const actions = view?.querySelector('.section-head .actions');
-    if (!view || !actions || !$('#newReceipt', actions) || $('#gcReceiptLabelStudioBtn', actions)) return;
-    const button = document.createElement('button');
-    button.id = 'gcReceiptLabelStudioBtn';
-    button.type = 'button';
-    button.className = 'btn';
-    button.textContent = '▤ وەسڵ و ستیکەر';
-    button.setAttribute('aria-label', 'کردنەوەی سیستەمی وەسڵ و ستیکەر');
-    button.addEventListener('click', openStudio);
-    actions.appendChild(button);
+    if (opener && !opener.isConnected) closeStudio();
+    const button = $('#view #gcReceiptLabelStudioBtn');
+    if (button?.hidden) button.hidden = false;
   }
 
   const observer = new MutationObserver(attach);
