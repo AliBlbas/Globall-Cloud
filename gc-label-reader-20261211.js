@@ -1051,7 +1051,7 @@
     return new Error('camera_unavailable');
   }
 
-  async function live({ onCode, onClose, parcels = false, capture = false, customerOnly = false, onManual, onOther, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
+  async function live({ onCode, onClose, host, parcels = false, capture = false, customerOnly = false, onManual, onOther, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
     if (liveOpen) throw new Error('camera_busy');
     if (!root.navigator || !root.navigator.mediaDevices || typeof root.navigator.mediaDevices.getUserMedia !== 'function') throw new Error('camera_unavailable');
     const el = doc.createElement('div');
@@ -1074,7 +1074,14 @@
       manual.addEventListener('click', () => { stop(); onManual(); });
       torchBtn.before(manual);
     }
-    doc.body.appendChild(el);
+    const inDialog=host?.matches?.('dialog[open]') && host.isConnected;
+    const local=text=>root.GCLocale?.text(text)||text;
+    if (inDialog) {
+      el.querySelector('.gc-lr-done').textContent=local('کۆتایی سکان');
+      hintEl.textContent=local(hintEl.textContent);
+      host.appendChild(el);
+      host.addEventListener('close',stop,{once:true});
+    } else doc.body.appendChild(el);
 
     let stopped = false, timer = 0, stream = null, track = null, torchOn = false, frameNo = 0;
     let detector = null, decoder = null, zx = null, zxLib = null, resumeAt = 0;
@@ -1101,7 +1108,7 @@
       frame.classList.add(tone);
     }
     const setHint = text => {
-      if (hintEl.textContent !== (root.GCLocale?.text(text) || text)) hintEl.textContent = text;
+      if (hintEl.textContent !== local(text)) hintEl.textContent = local(text);
     };
     async function take(symbol) {
       const { code, format } = symbol;
@@ -1123,6 +1130,7 @@
         firstRead = { code, at: now };
         return;
       }
+      const identifiedAt = firstRead?.code === code ? firstRead.at : now;
       firstRead = null;
       const info = { ...symbol, anchor: el };
       let exposure = canvas;
@@ -1138,6 +1146,7 @@
       if (stopped || doc.hidden || !el.isConnected) return;
       // A caller needing evidence can copy this exact frame before returning.
       if (capture) info.image = exposure;
+      info.processingMs = Math.max(0, Date.now()-identifiedAt);
       let wanted;
       try { wanted = onCode ? await onCode(code, info) : true; }
       catch { wanted = 'retry'; }
@@ -1312,6 +1321,7 @@
       video.pause();
       video.srcObject = null;
       el.remove();
+      if(inDialog) host.removeEventListener('close',stop);
       doc.removeEventListener('keydown', onKey, true);
       doc.removeEventListener('visibilitychange', onVisible);
       root.removeEventListener('pagehide', stop);

@@ -1,3 +1,4 @@
+import { attach,preview,PhotoError } from './evidence.ts'
 import { scheduled } from './safety.ts'
 // The browser supplies a business action, never a table, an actor or a role.
 type Row = Record<string, any>
@@ -40,7 +41,7 @@ export function result(r:Row) {
   if (r.error.code==='23505' || m==='gc_conflict') throw new Fault(409,'conflict')
   if (m==='gc_rate_limit') throw new Fault(429,'rate_limit')
   if (m==='gc_forbidden') throw new Fault(403,'forbidden')
-  if (['gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid','gc_period_locked','gc_missing_checks'].includes(m)) throw new Fault(409,m.slice(3))
+  if (['gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid','gc_period_locked','gc_missing_checks','gc_not_in_stock','gc_count_closed'].includes(m)) throw new Fault(409,m.slice(3))
   if (['23514','23503','22003','22P02'].includes(r.error.code)) reject()
   throw new Fault(503,'unavailable')
 }
@@ -327,6 +328,54 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
         p_load:input.kind==='load'?key:null,p_shipment:input.kind==='shipment'?key:null,
         p_day:input.day?day(input.day):null,p_reason:input.reason?text(input.reason,20):null}))}
     }
+    case 'stock': {
+      guard(warehouses.has(who.role))
+      const p_page=number(input.page??0),p_days=number(input.days??30,true)
+      if (!Number.isInteger(p_page)||p_page>100000||!Number.isInteger(p_days)||p_days>3650) reject()
+      return result(await db.rpc('gc_stock_board',{p_actor:who.id,p_depot:input.depot?text(input.depot,10):null,
+        p_kind:text(input.kind||'carrier',10),p_tab:text(input.tab||'stock',15),p_page,p_days,
+        p_bin:text(input.bin||'',30),p_match:text(input.match||'',60),
+        p_session:input.session?id(input.session):null,p_unit:input.parcel?id(input.parcel):null}))
+    }
+    case 'stock_event': {
+      guard(warehouses.has(who.role))
+      const p_id=id(input.key),p_parcel=id(input.parcel),p_kind=text(input.kind,12),p_depot=text(input.depot,10)
+      const p_reason=text(input.reason||'',300),p_bin=text(input.bin||'',30)
+      if(!['damage','move','hold','resolved'].includes(p_kind)||p_kind!=='move'&&p_reason.length<3||
+        p_kind==='move'&&!/^[A-Z0-9][A-Z0-9./_-]{0,29}$/i.test(p_bin))reject()
+      const p_move=input.move?id(input.move):null,p_condition=input.condition?id(input.condition):null
+      let p_photo=null
+      if(p_kind==='damage'){
+        const authorized=result(await db.rpc('gc_stock_board',{p_actor:who.id,p_depot,p_kind:'carrier',p_tab:'unit',
+          p_match:'',p_bin:'',p_days:30,p_session:null,p_unit:p_parcel,p_page:0}))
+        guard(authorized?.meta?.parcel_id===p_parcel&&authorized.meta.depot===p_depot)
+        if(authorized.meta.condition_id!==p_id&&(authorized.meta.movement_id!==p_move||authorized.meta.condition_id!==p_condition))
+          throw new Fault(409,'conflict')
+        p_photo=await attach(db,who.id,p_id,p_parcel,'damage',input.photo)
+      } else if (input.photo) reject()
+      return {saved:result(await db.rpc('gc_stock_write',{p_actor:who.id,p_id,p_parcel,p_kind,p_depot,p_move,p_condition,p_bin,p_reason,p_photo}))}
+    }
+    case 'stock_photo': {
+      guard(warehouses.has(who.role))
+      const depots=result(await db.rpc('gc_depots',{p_actor:who.id}))
+      const row=result(await db.from('gc_stock_events').select('id,parcel_id,photo,depot')
+        .eq('id',id(input.event)).in('depot',depots).eq('kind','damage').maybeSingle())
+      guard(row?.photo&&row.photo===row.id&&depots.includes(row.depot))
+      return preview(db,row.photo,row.parcel_id,'damage')
+    }
+    case 'stocktake': {
+      guard(warehouses.has(who.role))
+      const event=text(input.event,10),key=id(input.key)
+      if(!['begin','scan','finish'].includes(event))reject()
+      const code=event==='scan'?text(input.tracking,60).toUpperCase():null
+      if(event==='scan'&&!/^[A-Z0-9][A-Z0-9./_-]{3,59}$/.test(code||''))reject()
+      const total=event==='finish'?number(input.total):null
+      if(total!=null&&(!Number.isInteger(total)||total>2147483647))reject()
+      return result(await db.rpc('gc_stocktake_action',{p_actor:who.id,p_key:key,p_action:event,
+        p_depot:text(input.depot,10),p_id:event==='begin'?key:id(input.session),
+        p_kind:event==='begin'?text(input.kind,10):null,p_bin:event==='begin'?text(input.bin||'',30):null,
+        p_tracking:code,p_reason:event==='finish'?text(input.reason||'',300):null,p_total:total}))
+    }
     case 'finance_review': {
       guard(money.has(who.role))
       const tab=text(input.tab||'pending',16),page=number(input.page??0)
@@ -435,16 +484,19 @@ export async function handle(req:Request,createDb:()=>Db) {
       return response({ok:true,...await dispatch(db,who,action,{})})
     }
     if (req.method!=='POST') throw new Fault(405,'method')
-    if (!/^application\/json\b/i.test(req.headers.get('content-type')||'') || Number(req.headers.get('content-length'))>12000) reject()
+    if (!/^application\/json\b/i.test(req.headers.get('content-type')||'') || Number(req.headers.get('content-length'))>1412000) reject()
     const raw=await req.text()
-    if (raw.length>12000) reject()
+    if (raw.length>1412000) reject()
     let payload
     try { payload=JSON.parse(raw) } catch { reject() }
     const {action,data={}}=payload||{}
+    if (raw.length>12000 && !(action==='stock_event'&&data?.kind==='damage'&&typeof data?.photo==='string'&&
+      data.photo.length<=1400000&&raw.length-data.photo.length<=12000)) reject()
     if (!action || typeof action!=='string' || typeof data!=='object' || !data || Array.isArray(data)) reject()
     const db=createDb(), who=await verify(db,req,action)
     return response({ok:true,...await dispatch(db,who,action,data)})
   } catch (e) {
+    if(e instanceof PhotoError)return response({error:e.message},e.message==='conflict'?409:e.message==='invalid_photo'?400:503)
     return e instanceof Fault?response({error:e.message},e.status):response({error:'unavailable'},503)
   }
 }

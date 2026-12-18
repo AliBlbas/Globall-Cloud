@@ -1,0 +1,266 @@
+(() => {
+  'use strict';
+  const {register,word,esc,bdi,amount,instant,tools,title,info,table,grid,card,field,select,btn,save}=window.GCTools;
+  const t=word({
+    name:['کۆگا و جەرد','المخزون والجرد','Inventory and counts'],
+    carrier:['پارسێل بە کۆدی گواستنەوە','طرود برمز الناقل','Carrier parcels'],
+    sticker:['کارتۆن بە ستیکەری ناوخۆ','كراتين بملصق داخلي','Internal carton labels'],
+    kind:['جۆری بارکۆد','نوع الرمز','Identifier type'],
+    unit:['وردەکاریی پارسێل','تفاصيل الطرد','Parcel details'],
+    stock:['کۆی بەردەست','الموجود','On hand'],
+    old:['ماوەتەوە','طويل التخزين','Long stored'],
+    no_bin:['بێ شوێن','بلا رف','No bin assigned'],
+    unclaimed:['بێ کۆدی کڕیار','بلا رمز عميل','No customer code'],
+    issues:['پێویستی بە پشکنینە','بحاجة للفحص','Needs attention'],
+    sessions:['جەردەکان','عمليات الجرد','Stocktakes'],
+    warehouse:['کۆگا','المستودع','Warehouse'],tracking:['ژمارەی پارسێل','رقم الطرد','Parcel number'],
+    bin:['ڕەف و خانە','الرف والخانة','Rack and bin'],
+    permitBin:['ڕەف و خانە · بەتاڵ بۆ هەموو','الرف والخانة · اتركه فارغاً للكل','Rack and bin · blank for all'],
+    days:['ماوە بە ڕۆژ','المدة بالأيام','Days in stock'],since:['لانیکەم چەند ڕۆژ','الحد الأدنى للأيام','Long stored after days'],
+    load:['بار','الشحنة','Load'],received:['وەرگرتن','الاستلام','Received'],
+    view:['بینین','عرض','View'],details:['وردەکاری','التفاصيل','Details'],
+    searchBy:['بارکۆد، کۆدی GC یان ژمارەی بار','الباركود أو رمز GC أو رقم الشحنة','Barcode, GC or load number'],
+    note:['ژمارەی پارسێل و ستیکەری کارتۆن بە جیا دەژمێردرێن. پارسێلی لە ڕێگا و گەیەندراو لێرە هەژمار ناکرێن.','تُعد أرقام الطرود وملصقات الكراتين منفصلة. تُستبعد البضاعة في الطريق أو المسلّمة.','Count carrier labels separately from internal carton labels. In-transit and delivered parcels are excluded.'],
+    move:['دیاریکردن یان گۆڕینی شوێن','تعيين الخانة أو تغييرها','Assign or change bin'],
+    damage:['زیان و وێنە','تلف مع صورة','Damage with photo'],
+    hold:['نیشانکردن بۆ پشکنین','تمييز للفحص','Flag for inspection'],
+    resolved:['چارەسەر کرا','تمت المعالجة','Resolved'],
+    movement:['جووڵە و پشکنین','الحركات والفحص','Movement and inspection'],
+    flagNote:['نیشانەی کۆگا خۆی دۆخی گواستنەوە ناگۆڕێت.','علامة الفحص لا تغير حالة النقل تلقائياً.','An inspection flag leaves the shipment status unchanged.'],
+    clear:['ئاسایی','عادي','Clear'],
+    photo:['وێنەی زیان','صورة التلف','Damage photo'],
+    proof:['بینینی وێنە','عرض الصورة','View photo'],
+    privacy:['تەنها شوێنی زیانەکە پیشان بدە. وێنە بە شێوەی تایبەت دەپارێزرێت.','صوّر موضع الضرر فقط. تُحفظ الصورة بشكل خاص.','Photograph only the damage. Images are stored privately.'],
+    oldBin:['شوێنی پێشوو','الخانة السابقة','Previous bin'],
+    missing:['کەم','ناقص','Missing'],extra:['زیادە','زائد','Extra'],matched:['یەکسان','مطابق','Matched'],
+    expected:['پێویست','المتوقع','Expected'],counted:['ژمێردراو','المعدود','Counted'],
+    duplicate:['پێشتر ژمێردراوە','عُدّ مسبقاً','Already counted'],
+    started:['دەستپێک','البدء','Started'],begin:['دەستپێکردنی جەرد','بدء الجرد','Start stocktake'],
+    finish:['پشتڕاستکردنەوە و کۆتایی جەرد','تأكيد وإنهاء الجرد','Confirm and finish count'],
+    countNote:['لە دەستپێک لیستێکی جێگیر دروست دەبێت. جیاوازییەکان پێویستیان بە هۆکار هەیە. جەرد شوێن، خاوەن یان دۆخی پارسێل ناگۆڕێت.','تثبت القائمة عند البدء. وضّح سبب الفروقات. لا يغير الجرد مكان الطرد أو مالكه أو حالته.','The expected list is frozen at the start. Explain any differences. Counting leaves the bin, owner and delivery status unchanged.'],
+    open:['کراوە','مفتوح','Open'],closed:['تەواو','مغلق','Closed'],sheets:['بینینی جەردەکان','عرض الجرد','View counts'],
+    scan:['ژماردنی بارکۆد','عدّ الرمز','Count code'],
+    camera:['کامێرا','الكاميرا','Camera'],continuous:['کامێرای بەردەوام','الكاميرا المستمرة','Continuous camera'],
+    journal:['دوایین سکانەکان','آخر عمليات المسح','Recent scans'],
+    position:['بۆ نموونە A-02-04','مثلاً A-02-04','For example A-02-04'],
+    not_in_stock:['پارسێلەکە لەم کۆگایەدا بەردەست نییە.','الطرد غير متاح في هذا المستودع.','Parcel unavailable at this depot.'],
+    count_closed:['جەردەکە تەواو بووە','اكتمل الجرد','This count has closed'],
+    reason_required:['هۆکاری جیاوازی بنووسە','اكتب سبب الاختلاف','Explain the variance'],
+    test:['تاقیکردنەوەی سکان','اختبار المسح','Test scanner'],
+    testHint:['تەنها تاقیکردنەوەیە. لیبڵە جیاوازەکان یەک بە یەک بگرە بەرامبەر کامێرا. وێنە و ئەنجامەکان تۆمار ناکرێن.','اختبار فقط. اعرض ملصقات مختلفة واحداً تلو الآخر. لا يتم حفظ الصور أو النتائج.','Test only. Show distinct labels one at a time. Photos and results stay off the server.'],
+    hint:['بارکۆد و کۆدی GC بەیەکەوە پیشان بدە','أظهر الباركود ورمز GC معاً','Show the barcode and GC code together'],
+    aim:['بارکۆدی پارسێل پیشان بدە','أظهر رمز الطرد','Show the parcel barcode'],
+    testStart:['دەستپێکردنی تاقیکردنەوە','بدء الاختبار','Start test'],
+    testInfo:['تا ١٠٠ لیبڵی جیاواز. کات لە دۆزینەوەی یەکەم بارکۆدەوە تا خوێندنەوەی GC دەپێورێت.','حتى ١٠٠ ملصق مختلف. يُقاس الوقت من العثور على الباركود حتى قراءة GC.','Up to 100 distinct labels. Time runs from first barcode detection through the GC check.'],
+    chosen:['کۆدی کڕیار','رمز العميل','Customer code'],
+    testMissing:['کۆد نەخوێندرایەوە','لم يُقرأ الرمز','Code unread'],
+    testOther:['کۆدی جیاواز','رمز مختلف','Different code'],
+    testReview:['پێویستی بە پشکنینە','بحاجة للمراجعة','Needs review'],
+    showCode:['کۆدی خوێندراوە','الرمز المقروء','Read code'],
+    format:['جۆر','النوع','Format'],time:['کات بە میلی‌چرکە','الوقت بالملّي ثانية','Time in ms'],
+    median:['ناوەڕاست بە میلی‌چرکە','الوسيط بالملّي ثانية','Median in ms'],
+    sheet:['ئەنجامی تاقیکردنەوە','نتيجة الاختبار','Test result']
+  });
+  const allow=a=>['super_admin','admin','warehouse','operations','warehouse_uae','warehouse_china','warehouse_erbil'].includes(a.role);
+  const tabs=['alerts','warehouses',...['loads-','wh-'].flatMap(k=>['dubai','china','usa','erbil'].map(p=>k+p))];
+  const target=root=>root.querySelector('.gc-live-wh-hero-actions,.section-head .actions,.gl-ops,[data-head-actions]');
+  const tag=(k,v)=>k+'="'+esc(v)+'"';
+  const choices=keys=>keys.map(k=>[k,t(k)]);
+  const sheet=s=>'<section class="gb-sheet">'+s+'</section>';
+  const showError=code=>window.GCProof.error(code)||(['not_in_stock','count_closed','reason_required'].includes(code)?t(code):'');
+  const errorMessage=e=>showError(e.body?.error||e.message)||t('error');
+  const bin=(label,value='',required='')=>field(label,'bin','text',value,
+    'dir="ltr" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9._\\/\\-]{0,29}" autocapitalize="characters" placeholder="'+esc(t('position'))+'" '+required);
+  const reason=required=>field(t('reason'),'reason','text','','dir="auto" minlength="3" maxlength="300" '+(required?'required':''));
+  const modes=['stock','old','no_bin','issues','unclaimed'];
+  const countModes=['count','matched','missing','extra'];
+  const menu=r=>tools(select(t('warehouse'),'depot',choices(r.depots),r.depot,'data-depot'),select(t('kind'),'kind',choices(['carrier','sticker']),r.kind,'data-category'));
+  const summaryRow=(k,v,go)=>card(t(k),amount(v),btn(t('view'),tag('data-list',go||k)),v&&['old','issues','extra','missing','unclaimed'].includes(k)?'gb-warn':'');
+  function list(c,r) {
+    const m=r.meta;
+    return menu(r)+info(t('note'))+tools(btn(t('sheets'),'data-list="sessions"',true),btn(t('movement'),'data-list="log"'),btn(t('test'),'data-test'))+
+      '<form class="gb-form" data-find>'+field(t('searchBy'),'match','search',c.params.match||'','dir="ltr" maxlength="60" autocapitalize="characters"')+
+      bin(t('permitBin'),c.params.bin)+field(t('since'),'days','number',r.days,'required min="1" max="3650"')+save(t('search'))+btn(t('camera'),'data-open-camera')+'</form>'+
+      grid(...modes.map(k=>summaryRow(k,k==='stock'?m.total:m[k])))+
+      title(t(r.tab))+table(['tracking','bin','chosen','load','days','status','details'].map(t),r.rows.map(x=>[
+        bdi(x.tracking,'ltr'),bdi(x.bin,'ltr'),bdi(x.gc_code,'ltr'),bdi(x.load_code),amount(x.days),t(x.condition||'clear'),
+        btn(t('view'),tag('data-unit',x.parcel_id))
+      ]));
+  }
+  function unit(c,r){
+    const x=r.meta;
+    return tools(btn(t('back'),'data-back'))+title(bdi(x.tracking,'ltr'))+
+      grid(card(t('bin'),bdi(x.bin)),card(t('chosen'),bdi(x.gc_code)),card(t('received'),bdi(x.received)),card(t('status'),t(x.condition||'clear')))+
+      '<div class="gb-duo">'+sheet(title(t('move'))+'<form class="gb-form" data-move>'+bin(t('bin'),x.bin||'','required')+reason(false)+save()+'</form>')+
+      sheet(title(t('issues'))+info(t('flagNote'))+'<form class="gb-form" data-issue>'+
+        select(t('status'),'kind',[['',t('choose')],...choices(['damage',...(x.condition==='damage'?[]:['hold']),...(x.condition?['resolved']:[])])],'','required')+
+        reason(true)+'<div class="gb-wide" data-picture hidden>'+field(t('photo'),'photo','file','','accept="image/jpeg,image/png,image/webp,image/heic,image/heif"')+
+        info(t('privacy'))+'</div>'+save()+'</form>')+'</div>'+
+      title(t('movement'))+table(['date','staff','status','oldBin','bin','reason','photo'].map(t),r.rows.map(x=>[
+        instant(x.created_at),bdi(x.full_name),t(x.kind),bdi(x.prev_bin),bdi(x.bin),bdi(x.reason),
+        x.has_photo?btn(t('proof'),tag('data-photo',x.id)):'—']));
+  }
+  function log(c,r){
+    return tools(btn(t('stock'),'data-list="stock"'))+title(t('movement')+' · '+t(r.depot))+
+      '<form class="gb-form" data-log>'+field(t('tracking'),'tracking','search',c.params.match||'','dir="ltr" maxlength="60"')+save(t('search'))+'</form>'+
+      table(['date','tracking','staff','status','oldBin','bin','reason','photo'].map(t),r.rows.map(x=>[
+        instant(x.created_at),bdi(x.tracking),bdi(x.full_name),t(x.kind),bdi(x.prev_bin),bdi(x.bin),bdi(x.reason),
+        x.has_photo?btn(t('proof'),tag('data-photo',x.id)):'—']));
+  }
+  function sessions(c,r) {
+    return tools(btn(t('stock'),'data-list="stock"'))+menu(r)+info(t('countNote'))+
+      sheet('<form class="gb-form" data-start>'+bin(t('permitBin'))+save(t('begin'))+'</form>')+
+      title(t('sessions'))+table(['started','staff','bin','status','view'].map(t),r.rows.map(x=>[
+        instant(x.created_at),bdi(x.full_name),x.bin?bdi(x.bin):t('all'),t(x.closed_at?'closed':'open'),btn(t('view'),tag('data-run',x.id))]));
+  }
+  function countPage(c,r){
+    const m=r.meta;
+    return tools(btn(t('sessions'),'data-list="sessions"'))+title(t(r.depot)+' · '+t(m.kind)+' · '+(m.bin?bdi(m.bin):t('all')))+
+      info(t('started')+' '+instant(m.started)+(m.closed?' · '+t('closed')+' '+instant(m.closed):'')+(m.note?'<br>'+bdi(m.note):''))+
+      grid(card(t('expected'),amount(m.expected)),summaryRow('counted',m.total,'count'),...['missing','extra','matched'].map(k=>summaryRow(k,m[k])))+
+      (m.closed?'':sheet('<form class="gb-form" data-scan>'+field(t('tracking'),'tracking','text','','maxlength="60" minlength="4" required dir="ltr" autocapitalize="characters" autocomplete="off"')+
+        save(t('scan'))+btn(t('continuous'),'data-open-camera',true)+'</form><div role="status" data-last></div>'))+
+      title(t(r.tab==='count'?'journal':r.tab))+table(['tracking','status','chosen','bin','staff'].map(t),r.rows.map(x=>[
+        bdi(x.tracking,'ltr'),t(r.tab==='missing'?'missing':x.matched?'matched':'extra'),bdi(x.gc_code),bdi(x.bin),bdi(x.full_name)]))+
+      (!m.can_finish?'':'<details><summary>'+t('finish')+'</summary>'+info(t('countNote'))+
+      '<form class="gb-form" data-finish>'+reason(m.extra+m.missing>0)+save(t('finish'))+'</form></details>');
+  }
+  async function camera(c,opts,done,warn){
+    if(c.camera||!c.current()||c.busy)return;
+    const ticket=c.ticket;
+    let closing=false;
+    const current=()=>c.current()&&ticket===c.ticket&&!closing;
+    const cleanup=()=>{closing=true;c.camera?.stop?.();c.camera=null};
+    c.cleanup=cleanup;c.camera={};
+    let cam;
+    try{
+      cam=await window.gcLabelReader.live({
+        host:c.dialog,title:opts.title,hint:opts.hint||t('aim'),parcels:!!opts.parcels,
+        onCode:async(code,meta)=>{
+          if(!current()||!cam)return 'retry';
+          try{return await opts.code(code,meta,cam)}
+          catch(e){cam.setStatus(esc(errorMessage(e)),'bad');return 'retry'}
+        },
+        onClose:()=>{if(!current())return;c.camera=null;c.cleanup=null;if(cam)done?.()},
+      });
+      if(current()){c.camera=cam;cam.el.querySelector('.gc-lr-done')?.focus({preventScroll:true})}
+      else cam.stop();
+    } catch{c.camera=null;if(current())warn?.(window.GCProof.error('camera'))}
+  }
+  function bind(c,r){
+    const q=s=>c.box.querySelector(s),each=(s,fn)=>c.box.querySelectorAll(s).forEach(fn);
+    const m=r.meta,base={depot:r.depot,kind:r.kind},params={...c.params,...base},go=(tab,opt)=>c.go({...params,tab,page:0,...opt});
+    const post=async(event,data,key=crypto.randomUUID())=>{
+      const v=await c.call('stocktake',{...base,session:c.params.session,key,event,...data});
+      if(v.saved!==key)throw Error('conflict');
+      return v;
+    };
+    const write=async(d,key)=>{
+      const v=await c.call('stock_event',{...d,depot:r.depot,parcel:m.parcel_id,move:m.movement_id,condition:m.condition_id,key});
+      if(v.saved!==key)throw Error('conflict');
+      return v;
+    };
+    each('[data-depot],[data-category]',f=>f.onchange=()=>c.go({depot:q('[data-depot]').value,kind:q('[data-category]').value,tab:r.tab==='sessions'?'sessions':'stock'}));
+    each('[data-list]',b=>b.onclick=()=>{
+      const k=b.dataset.list;
+      if(['log','sessions'].includes(k)||['log','sessions'].includes(r.tab))c.go({...base,tab:k});
+      else go(k);
+    });
+    each('[data-unit]',b=>b.onclick=()=>go('unit',{parcel:b.dataset.unit,back:params}));
+    each('[data-back]',b=>b.onclick=()=>c.go(c.params.back||base));
+    each('[data-page]',b=>b.onclick=()=>c.go({...params,page:r.page+Number(b.dataset.page)}));
+    each('[data-run]',b=>b.onclick=()=>go('count',{session:b.dataset.run}));
+    each('[data-test]',b=>b.onclick=()=>window.GCTools.open('scan-test'));
+    const logForm=q('[data-log]');
+    if(logForm)logForm.onsubmit=e=>{e.preventDefault();go('log',{match:logForm.elements.tracking.value})};
+    const find=q('[data-find]');
+    if(find)find.onsubmit=e=>{e.preventDefault();if(find.reportValidity())c.go({...base,tab:'stock',...Object.fromEntries(new FormData(find))})};
+    c.form(q('[data-move]'),(d,k)=>write({...d,kind:'move'},k));
+    const issue=q('[data-issue]');
+    if(issue){
+      issue.oninput=()=>{
+        const need=issue.elements.kind.value==='damage';
+        issue.querySelector('[data-picture]').hidden=!need;issue.elements.photo.required=need;
+      };
+      c.form(issue,async(d,k)=>{
+        const photo=d.kind==='damage'?await window.GCProof.photo(d.photo):null;
+        return write({kind:d.kind,reason:d.reason,photo},k);
+      });
+    }
+    each('[data-photo]',b=>window.GCProof.show(c,b,'stock_photo',{event:b.dataset.photo}));
+    c.form(q('[data-start]'),(d,k)=>post('begin',d,k),v=>go('count',{session:v.run}));
+    const note=v=>bdi(v.tracking,'ltr')+' · '+t(v.duplicate?'duplicate':v.match?'matched':'extra');
+    const scan=q('[data-scan]');
+    c.form(scan,(d,k)=>post('scan',d,k),async v=>{
+      await c.go({...params,tab:'count',page:0});
+      const box=q('[data-last]');
+      if(!c.current()||!box)return;
+      box.innerHTML=info(note(v),v.match&&!v.duplicate?'gb-good':'gb-warn');
+      const field=q('[data-scan] input');field?.focus({preventScroll:true});box.scrollIntoView({block:'nearest'});
+    });
+    c.form(q('[data-finish]'),(d,k)=>post('finish',{...d,total:m.total},k),()=>c.go({...params,tab:'count',page:0},true));
+    each('[data-open-camera]',b=>b.onclick=()=>{
+      let search='',count=Number(m.total)||0;
+      let flight=Promise.resolve();
+      const ticket=c.ticket;
+      camera(c,{title:t(find?'search':'counted'),code:async(code,meta,cam)=>{
+        if(find){search=code;cam.stop();return true}
+        flight=post('scan',{tracking:code});
+        const result=await flight;
+        if(!result.duplicate)count++;
+        cam.setCount(String(count));cam.setStatus(note(result),result.match&&!result.duplicate?'ok':'bad');
+        return true;
+      }},async()=>{
+        await flight.catch(()=>{});
+        if(!c.current()||c.ticket!==ticket)return;
+        if(find){if(search)c.go({...base,tab:'stock',match:search})}
+        else c.go({...params,page:0,tab:'count'});
+      },msg=>{(scan||find).querySelector('[data-form-result]').textContent=msg});
+    });
+  }
+  register('inventory',{
+    tabs,allow,target,name:()=>t('name'),error:showError,
+    load:(c,p)=>c.call('stock',{...p,back:undefined}),
+    draw(c,r){
+      return (modes.includes(r.tab)?list(c,r):r.tab==='unit'?unit(c,r):r.tab==='sessions'?sessions(c,r):r.tab==='log'?log(c,r):countPage(c,r))+
+        tools(r.page?btn(t('prev'),'data-page="-1"'):'',r.more?btn(t('next'),'data-page="1"'):'');
+    },bind
+  });
+  // A local camera trial uses the same decoder and decision rules. It has no
+  // path to the receipts API, offline queue, file storage or customer lookup.
+  register('scan-test',{
+    tabs:['settings','loads-dubai','loads-usa','loads-china','loads-erbil'],allow,target,name:()=>t('test'),
+    load:c=>({history:c.trial||[],expected:c.expected||''}),
+    draw(c,r){
+      const times=r.history.map(x=>x.ms).sort((a,b)=>a-b),n=times.length;
+      const median=n?Math.round((times[Math.floor((n-1)/2)]+times[Math.floor(n/2)])/2):null;
+      return info(t('testHint'),'gb-warn')+info(t('testInfo'))+
+        '<form data-trial class="gb-form">'+field(t('chosen'),'gc','text',r.expected,'dir="ltr" maxlength="34" required autocapitalize="characters" placeholder="GC-…"')+
+        save(t('testStart'))+'</form>'+
+        (!n?'':title(t('sheet')+' '+bdi(r.expected))+grid(card(t('count'),amount(n)),card(t('median'),amount(median)),
+          ...['matched','testOther','testMissing','testReview'].map(k=>card(t(k),amount(r.history.filter(x=>x.status===k).length))))+
+        table(['tracking','format','showCode','status','time'].map(t),r.history.slice().reverse().map(x=>[bdi(x.tracking),bdi(x.format),bdi(x.read),t(x.status),amount(x.ms)])));
+    },
+    bind(c){
+      const form=c.box.querySelector('[data-trial]');
+      form.onsubmit=e=>{
+        e.preventDefault();
+        if(!form.reportValidity()||!c.current()||c.camera)return;
+        const gc=window.gcLabelReader.customerCode(form.elements.gc.value);
+        const warn=msg=>{form.querySelector('[data-form-result]').textContent=msg};
+        if(!gc||!/^gc/i.test(form.elements.gc.value.trim()))return warn(t('invalid'));
+        const rows=[];
+        camera(c,{title:t('test'),hint:t('hint'),parcels:true,code:(tracking,meta,cam)=>{
+          if(rows.some(x=>x.tracking===tracking))return true;
+          const decision=window.gcLabelReader.customerCheck(gc,meta);
+          const status=decision.reason?({missing:'testMissing',other:'testOther'}[decision.reason]||'testReview'):'matched';
+          const read=decision.codes.join(' / ')||'—';
+          rows.push({tracking,status,read,format:meta.format,ms:meta.processingMs});
+          cam.setCount(rows.length+' / 100');cam.setStatus(t(status)+' · '+bdi(read)+' · '+bdi(tracking),decision.reason?'bad':'ok');
+          if(rows.length>=100)cam.stop();
+          return true;
+        }},()=>{c.trial=rows;c.expected=gc;c.go({})},warn);
+      };
+    }
+  });
+})();

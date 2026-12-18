@@ -140,6 +140,10 @@ try {
   await page.locator('#glModal [data-live]').click();
   await page.waitForSelector('.gc-lr-live video');
 
+  if(process.env.GC_PARCEL_RUN==='100') {
+    const {runLabels}=await import('./harness/parcel-run.mjs');
+    await runLabels({page,posts,dialog,button,label,longLabel,errors});
+  } else {
   await label('49000000000027', 'GC-240', { turn: 2 });
   await waitWarning('other', '49000000000027');
   assert.equal(await dialog.locator('.gc-lr-pair div:first-child bdi').textContent(), 'GC-240');
@@ -387,6 +391,7 @@ try {
   assert.equal(posts.length, 8);
   assert.deepEqual(errors, []);
   console.log('✓ Customer lookup reads the GC separately from the tracking and page exit releases the camera');
+  }
 } catch (error) {
   await shot('failure');
   console.error({ posts, errors, status: await page.locator('#gcScanModal.open .gcs-status, .toast').allInnerTexts(), screen: await page.locator('.gc-lr-live, .gc-lr-review').allInnerTexts() });
