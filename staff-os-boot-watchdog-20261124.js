@@ -13,6 +13,7 @@
     app.innerHTML = `
       <main class="gc-boot-watchdog">
         <section class="gc-boot-watchdog-card">
+          <span data-language-slot></span>
           <div class="gc-rescue-mark">GC</div>
           <div class="gc-rescue-eyebrow">کۆنسۆڵی ستاف</div>
           <h1>پەڕەی ستاف بە تەواوی بار نەبوو</h1>

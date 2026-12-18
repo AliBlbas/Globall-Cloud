@@ -25,9 +25,12 @@
     const url = new URL(link.href);
     if (url.origin !== location.origin || url.searchParams.has('gc_asset_retry')) return;
     if (!failed && link.sheet) {
-      // Chromium may attach an empty CSSStyleSheet even for an HTTP 5xx.
+      // WebKit can attach an empty sheet to HTTP 5xx responses without exposing
+      // responseStatus. Our same-origin production stylesheets all have rules.
+      let empty = false;
+      try { empty = link.sheet.cssRules.length === 0; } catch { /* inaccessible stylesheet */ }
       const entries = window.performance?.getEntriesByName?.(link.href, 'resource') || [];
-      if (!(entries[entries.length - 1]?.responseStatus >= 400)) return;
+      if (!empty && !(entries[entries.length - 1]?.responseStatus >= 400)) return;
     }
     url.searchParams.set('gc_asset_retry', '1');
     link.href = url.href;
@@ -63,7 +66,7 @@
       if (message) { const step = root.querySelector('.gc-entry-step'); if (step) step.textContent = String(message).slice(0, 160); }
       return;
     }
-    root.innerHTML = '<main class="gc-entry-state"><section class="gc-entry-card"><div class="gc-entry-mark">GC</div><div class="gc-entry-eyebrow">کۆنسۆڵی ستاف · گەڕاندنەوە</div><h1>کۆنسۆڵی ستاف نەیتوانی باربکرێت</h1><p>پەیوەندیی چوونەژوورەوە یان فایلێکی سەرەکی وەڵامی نەدا. دەتوانیت دووبارە هەوڵ بدەیتەوە.</p><p class="gc-entry-detail" role="alert"></p><div class="gc-entry-actions"><button type="button" id="gcStaffEntryRetry">دووبارە هەوڵدانەوە</button><a href="/">پۆرتاڵی کڕیار</a></div></section></main>';
+    root.innerHTML = '<main class="gc-entry-state"><section class="gc-entry-card"><span data-language-slot></span><div class="gc-entry-mark">GC</div><div class="gc-entry-eyebrow">کۆنسۆڵی ستاف · گەڕاندنەوە</div><h1>کۆنسۆڵی ستاف نەیتوانی باربکرێت</h1><p>پەیوەندیی چوونەژوورەوە یان فایلێکی سەرەکی وەڵامی نەدا. دەتوانیت دووبارە هەوڵ بدەیتەوە.</p><p class="gc-entry-detail" role="alert"></p><div class="gc-entry-actions"><button type="button" id="gcStaffEntryRetry">دووبارە هەوڵدانەوە</button><a href="/">پۆرتاڵی کڕیار</a></div></section></main>';
     const detail = root.querySelector('.gc-entry-detail');
     if (detail) detail.textContent = String(message || 'هەڵەیەک لە بارکردنی سیستەمی ستاف ڕوویدا.').slice(0, 260);
     root.querySelector('#gcStaffEntryRetry')?.addEventListener('click', () => {

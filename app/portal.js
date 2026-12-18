@@ -332,6 +332,7 @@
     byId('loginPanel').hidden = tab !== 'login';
     byId('trackPanel').hidden = tab !== 'track';
     byId('authTitle').textContent = tab === 'login' ? 'بەخێربێیت' : 'بەدواداچوونی بار';
+    document.title = (tab === 'login' ? 'چوونەژوورەوە' : 'بەدواداچوونی بار') + ' — Globall Cloud';
     if (focus === 'field') (tab === 'login' ? byId('loginId') : byId('trackId')).focus();
   };
 
@@ -2588,7 +2589,7 @@
   /* ------------------------------------------------------------------ */
   /* Boot                                                                */
   /* ------------------------------------------------------------------ */
-  window.addEventListener('gc:languagechange', () => {
+  const refreshSiteLanguage = () => {
     if (!state.workspace) return;
     if (state.data && !state.accountBlocked) {
       renderRecentNotifications();
@@ -2598,7 +2599,16 @@
     else renderFinance();
     if (state.view && VIEWS[state.view]) setFinHeading();
     renderCargoAccount();
-  });
+  };
+  window.addEventListener('gc:languagechange', refreshSiteLanguage);
+  window.addEventListener('gc:localerestored', () => {
+    if (!state.workspace) return;
+    // Refresh notices composed before the dictionary arrived. No account
+    // request or form submission is needed to restore their translated text.
+    const before = window.GCLocale.lang;
+    const next = window.GCLocale.useProfile(financeChoice, data().profile?.preferred_language);
+    if (before === next) refreshSiteLanguage();
+  }, { once: true });
 
   const enterApp = async (knownSession) => {
     const session = knownSession || (await sb.auth.getSession()).data.session;

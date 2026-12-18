@@ -6,6 +6,7 @@ const browser = await launchStaffBrowser();
 const sdk = '/vendor/supabase-2.120.0.js';
 const controller = '/staff-os-v5-20261017.js';
 const css = '/gc-staff-console-polish-20261216.css';
+const messages = '/app/messages-staff.js';
 const optional = '/staff-os-data-health-panel.js';
 const permanent = '/gc-staff-admin-warehouse-finance-20260929.js';
 try {
@@ -14,7 +15,7 @@ try {
     tab: 'pricing',
     beforeNavigate: async p => {
       const origin = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
-      await p.route(url => url.origin === origin && [sdk, controller, css, optional, permanent].includes(url.pathname),
+      await p.route(url => url.origin === origin && [sdk, controller, css, messages, optional, permanent].includes(url.pathname),
         async route => {
           const url = new URL(route.request().url());
           const attempts = requests.get(url.pathname) || [];
@@ -29,7 +30,10 @@ try {
   await page.locator('#pricingWorkspace').waitFor();
   const failures = await page.evaluate(() => window.__gcStaffEnhancementFailures);
   assert.deepEqual(failures.map(f => [new URL(f.src, page.url()).pathname, f.state]), [[permanent, 'failed']]);
-  for (const path of [sdk,controller,css,optional,permanent]) {
+  await page.waitForFunction(() => window.GCLocale?.hasMessages);
+  await page.locator('[data-site-lang]:visible').selectOption('en');
+  assert.doesNotMatch(await page.innerText('#pageTitle'), /[ء-ۓ]/);
+  for (const path of [sdk,controller,css,messages,optional,permanent]) {
     const attempts = requests.get(path);
     assert.equal(attempts?.length, 2, 'Only one recovery request for ' + path);
     assert.equal(attempts[0].get('v'), attempts[1].get('v'));

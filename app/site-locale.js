@@ -220,6 +220,7 @@
   window.GCLocale = Object.freeze({
     get lang() { return lang; }, get dir() { return direction(); },
     get hasChoice() { return Boolean(choice); },
+    get hasMessages() { return messages.size > 0; },
     text, register, set, useProfile, apply,
   });
 

@@ -116,7 +116,7 @@ const portalPolish = read('app/portal-polish-20261216.css')
 const executableInlineScript = /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i
 const portalScripts = [...portalHtml.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1])
 const portalChecks = [
-  ['portal pins the local language runtime, messages, SDK and controller, with media optimization on demand and no inline script', portalScripts.length === 4 && portalScripts[0] === '/app/site-locale.js?v=20261218-locale-1' && portalScripts[1] === '/app/messages-portal.js?v=20261218-locale-1' && portalScripts[2] === '/vendor/supabase-2.120.0.js' && portalScripts[3] === '/app/portal.js?v=20261218-locale-1' && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1") && !executableInlineScript.test(portalHtml)],
+  ['portal pins the local language runtime, messages, SDK and controller, with media optimization on demand and no inline script', portalScripts.length === 5 && portalScripts[0] === '/app/site-locale.js?v=20261218-locale-2' && portalScripts[1] === '/app/messages-portal.js?v=20261218-locale-1' && portalScripts[2] === '/app/locale-recovery.js?v=20261218-locale-2' && portalScripts[3] === '/vendor/supabase-2.120.0.js' && portalScripts[4] === '/app/portal.js?v=20261218-locale-2' && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1") && !executableInlineScript.test(portalHtml)],
   ['portal HTML has no inline event handlers', !/\son(?:click|change|submit|input|load|error|keydown|keyup|focus|blur)\s*=/i.test(portalHtml)],
   ['portal styles and fonts are same-origin', !/https?:\/\/(?!globallcloud\.com|wa\.me|www\.w3\.org)/.test(portalHtml.replace(/<meta[^>]+>/g, '').replace(/<a\b[^>]*>/g, '').replace(/<link\b[^>]+rel="(?:preconnect|dns-prefetch)"[^>]*>/g, '')) && /url\(["']\/vendor\/fonts\/vazirmatn-variable-33\.0\.3\.woff2["']\)/.test(portalCss)],
   ['portal full-surface polish layer is loaded for overview, shipments, cargo, requests, finance, messages and settings', portalHtml.includes('/app/portal-polish-20261216.css?v=1') && portalPolish.includes('.view[data-view]') && portalPolish.includes('[data-view="shipments"]') && portalPolish.includes('[data-view="cargo"]') && portalPolish.includes('[data-view="requests"]') && portalPolish.includes('[data-view="finance"]') && portalPolish.includes('[data-view="messages"]') && portalPolish.includes('[data-view="settings"]')],
@@ -227,7 +227,7 @@ if (!shopAuthMigration.includes('private.is_real_authenticated_session()') ||
 
 const staffV5Entry = read('staff-os-v5.html')
 const staffV5Loader = read('staff-os-entry-loader-20261124.js')
-if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261218-locale-1') ||
+if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261218-locale-2') ||
     !staffV5Loader.includes('staff-os-v5-20261017.js') ||
     !productionMiddleware.includes("new URL('/staff-os-v5', url)") ||
     !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)")) {
@@ -371,7 +371,7 @@ else ok('Staff OS loads the short-viewport accessibility repair');
 if (!staffV5Script.includes('Globall Cloud Staff') || !staffV5Script.includes('document.title') || !read('gc-staff-land-manifest-20261018.js').includes("document.title='مانيفێستی دوبەی — Globall Cloud Staff'")) fail('Staff console document title must track the active view');
 else ok('Staff document title follows the active panel and land manifest');
 
-if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-locale-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-locale-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261218-locale-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
+if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-locale-2') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-locale-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261218-locale-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
 else ok('Staff OS loads the scoped command-system design layer')
 
 if (!staff.includes('<script src="/vendor/qrcode-1.5.1.js" defer data-gc-qrcode="1"></script>') || !staff.includes('<script src="/vendor/JsBarcode-3.11.6.all.min.js" defer data-gc-jsbarcode="1"></script>')) fail('Staff QRCode and barcode libraries must be same-origin pinned vendor bundles with deterministic deferred loading')
@@ -392,7 +392,7 @@ if (!staffLoader.includes("'/gc-staff-tracking-intake.js?v=20261216-console-poli
     !trackingReceiptBackend.includes(".eq('barcode',tracking)")) fail('Staff tracking barcode intake must scan, search active existing customers through the protected Staff API, prevent duplicate receipts, and link the warehouse receipt');
 else ok('Staff tracking barcode intake is loaded with protected customer-first lookup and duplicate-safe receipt linking');
 const staffVisualQuality = read('gc-visual-quality-20261124.css');
-if (!staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=20261218-locale-1" data-gc-staff-boot-watchdog="1"></script>') ||
+if (!staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=20261218-locale-2" data-gc-staff-boot-watchdog="1"></script>') ||
     !staffVisualQuality.includes('.gc-boot-watchdog-actions') ||
     !staffBootWatchdog.includes('window.setTimeout(renderRecovery, 45000)') ||
     !staffBootWatchdog.includes('gc-boot-watchdog-actions')) fail('Staff OS boot watchdog must load independently, be styled and preserve existing recovery UI')
@@ -511,7 +511,7 @@ else ok('Repository validation guards the retired public registration endpoint')
 if (!branchCashAuditMigration.includes('branch is null') || !branchCashAuditMigration.includes('recorded_by is not null') || !branchCashAuditMigration.includes('source_ref is not null') || !branchCashAuditMigration.includes('recorded_by = (select auth.uid())')) fail('Branch cash ledger must enforce FX/audit completeness and self-attributed writes');
 if (!branchCashModule.includes('recorded_by: user.id') || !branchCashModule.includes("source: 'staff_console'") || !branchCashModule.includes('fx_rate_to_usd: fxRate') || branchCashModule.includes(".from('ledger_cash_entries').update(") || branchCashModule.includes(".from('ledger_cash_entries').delete(")) fail('Branch cash UI must make audited append-only ledger writes');
 if (!staff.includes('gc-staff-branch-cash-20261211.js?v=20261218-locale-1') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
-if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-locale-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-locale-1" async')) fail('Staff structured cargo editor controller is not loaded through the deterministic independent async entry loader')
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261218-locale-1'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261218-locale-2" async')) fail('Staff structured cargo editor controller is not loaded through the deterministic independent async entry loader')
 
 const mobileLoader = read('staff-os-v5-enhancement-loader-20261017.js')
 if (!mobileLoader.includes("'/gc-staff-mobile-dock-20261016.js?v=20261218-locale-1'")) fail('Staff V5 must load the single mobile dock from its authenticated-shell enhancement loader')

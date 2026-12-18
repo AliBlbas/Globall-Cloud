@@ -106,6 +106,7 @@ async function publicPages() {
   await choose(page, 'en');
   assert.equal(await page.inputValue('#trackId'), 'GC-2026-4F7A21C9');
   assert.equal(await page.textContent('#authTitle'), 'Track shipment');
+  assert.equal(await page.title(), 'Track shipment — Globall Cloud');
   await page.click('#trackSubmit');
   await page.locator('#trackResult').getByText('GC-2026-4F7A21C9').first().waitFor();
   assert.doesNotMatch(await page.innerText('#trackResult'), /[ء-ۓ]/);
@@ -144,6 +145,46 @@ async function publicPages() {
   assert.equal(await denied.page.textContent('#authTitle'), 'Welcome');
   assert.deepEqual(denied.errors, []);
   await denied.context.close();
+}
+
+async function recoverLanguage() {
+  // A missing script or stylesheet should only retry local language assets.
+  // Keep the retry pending until after the customer has started typing.
+  const { page, context, errors } = await isolated();
+  const attempts = new Map();
+  let resume;
+  const waiting = new Promise(resolve => { resume = resolve; });
+  const assets = ['/app/site-locale.js', '/app/messages-portal.js', '/app/languages.css'];
+  await page.route(url => url.origin === baseURL && assets.includes(url.pathname), async route => {
+    const url = new URL(route.request().url());
+    const list = attempts.get(url.pathname) || [];
+    attempts.set(url.pathname, [...list, url.searchParams]);
+    if (!list.length) return route.fulfill({ status: 503, contentType: 'text/plain', body: 'Unavailable' });
+    await waiting;
+    return route.fallback();
+  });
+  await page.addInitScript(key => localStorage.setItem(key, 'ar'), choice);
+  try {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.fill('#loginId', 'GC-1054');
+  } finally {
+    resume();
+  }
+  await page.waitForLoadState('load');
+  await page.waitForFunction(() => window.GCLocale?.hasMessages && document.querySelector('#authTitle')?.textContent === 'أهلاً بك' &&
+    getComputedStyle(document.querySelector('#authView [data-site-lang]')).position === 'absolute');
+  await expectLanguage(page, 'ar');
+  await choose(page, 'en');
+  assert.equal(await page.inputValue('#loginId'), 'GC-1054');
+  assert.equal(await page.textContent('#authTitle'), 'Welcome');
+  for (const path of assets) {
+    const requests = attempts.get(path);
+    assert.equal(requests?.length, 2, 'One retry for ' + path);
+    assert.equal(requests[0].get('v'), requests[1].get('v'));
+    assert.equal(requests[1].get('gc_asset_retry'), '1');
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
 }
 
 async function secondFactor() {
@@ -371,6 +412,7 @@ async function recordsAndPrint() {
 
 try {
   await publicPages();
+  await recoverLanguage();
   await secondFactor();
   console.log('Public language, tracking, two-factor challenge and cross-tab preference checks passed.');
   await customer();
