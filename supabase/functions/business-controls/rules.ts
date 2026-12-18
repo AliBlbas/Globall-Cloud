@@ -13,7 +13,7 @@ const warehouses = new Set([...managers,'operations','warehouse','warehouse_uae'
 const locations = ['dubai','china','usa']
 const catalogColumns = 'id,origin_key,destination_key,transport_mode,product_type,unit,amount,currency,transit_min_days,transit_max_days,effective_from,effective_to,is_active,updated_at'
 const transitColumns = 'kind,id,code,origin,mode,status,eta_day,reason,estimated,days_left'
-const customerActions = new Set(['catalog','quote','wa_status','wa_consent','financial_document','arrivals','cases','case_count','case_thread','new_case','case_reply'])
+const customerActions = new Set(['catalog','quote','wa_status','wa_consent','financial_document','my_activity','give_rating','arrivals','cases','case_count','case_thread','new_case','case_reply'])
 class Fault extends Error { constructor(public status:number, message:string) { super(message) } }
 function guard(allowed:unknown) { if (!allowed) throw new Fault(403,'forbidden') }
 function reject():never { throw new Fault(400,'invalid') }
@@ -249,6 +249,34 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
       }))
       if(!settings||!Array.isArray(settings.history))throw new Fault(503,'unavailable')
       return {ready:channel.ready,settings}
+    }
+    case 'my_activity': {
+      guard(customer(who))
+      const tab=input.tab??'all',page=number(input.page??0)
+      if (!['all','money','cases','parcels','ratings'].includes(tab)||!Number.isInteger(page)||page>10000) reject()
+      if ((input.source!=null)!==(input.item!=null)||(input.source!=null&&
+          (!['shipment','cargo','prealert'].includes(input.source)||tab==='money'))) reject()
+      return result(await db.rpc('gc_customer_activity',{p_actor:who.id,p_customer:who.directory,p_tab:tab,
+        p_page:page,p_source:input.source??null,p_item:input.item==null?null:id(input.item)}))
+    }
+    case 'give_rating': {
+      guard(customer(who))
+      const score=number(input.score,true)
+      if (!Number.isInteger(score)||score>5||!['shipment','cargo'].includes(input.source)) reject()
+      return {saved:result(await db.rpc('gc_give_rating',{p_actor:who.id,p_customer:who.directory,p_key:id(input.key),
+        p_source:input.source,p_item:id(input.item),p_score:score,p_comment:text(input.comment??'',600)}))}
+    }
+    case 'rating_queue':
+    case 'review_rating': {
+      guard(managers.has(who.role)||['support','customer_service'].includes(who.role))
+      if(action==='review_rating'){
+        const note=text(input.note,300)
+        if(note.length<3)reject()
+        return {saved:result(await db.rpc('gc_review_rating',{p_actor:who.id,p_key:id(input.key),p_rating:id(input.rating),p_note:note}))}
+      }
+      const page=number(input.page??0),view=input.view??'open'
+      if (!['all','low','open'].includes(view)||!Number.isInteger(page)||page>10000) reject()
+      return result(await db.rpc('gc_rating_queue',{p_actor:who.id,p_view:view,p_page:page}))
     }
     case 'financial_document': {
       guard(customer(who))

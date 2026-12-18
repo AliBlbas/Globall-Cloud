@@ -2094,6 +2094,7 @@
     ...prealerts().filter(x=>['waiting','received'].includes(x.status)).map(x=>({source:'prealert',id:x.id,text:x.tracking_number})),
   ].map(x=>({...x,key:x.source+'/'+x.id}));
   const serviceActions = (source,id) => `<div class="care-actions" data-care-actions translate="no"${care?'':' hidden'}>
+    <button type="button" class="btn ghost" data-open-care="activity" data-source="${esc(source)}" data-item="${esc(id)}">${window.GCCare?.t(source?'parcelHistory':'activity')||''}</button>
     <button type="button" class="btn ghost" data-open-care="new" data-target="${esc(source+'/'+id)}">${window.GCCare?.t('report')||''}</button>
     <button type="button" class="btn ghost" data-open-care="list">${window.GCCare?.t('reports')||''}</button></div>`;
   const mountCare = async () => {
@@ -2108,7 +2109,7 @@
           style.onerror=()=>{style.remove();reject(new Error('styles unavailable'));};
         });
         document.head.append(style);
-        careLoading=Promise.all([styles,import('/gc-case-ui.js?v=20261218-care-1')]);
+        careLoading=Promise.all([styles,import('/gc-case-ui.js?v=20261218-activity-1')]);
       }
       await careLoading;
       const active=()=>currentWorkspace(workspace) && !state.accountBlocked && !state.resetting;

@@ -178,3 +178,18 @@ Deno.test('Financial review binds the verified actor, rejects spoofed decisions 
   const expense=await call('add_expense','accountant',{key:rate,load_id:user,description:'Storage',currency:'USD',amount:20,rate:1})
   check(expense.body.pending===true&&expense.calls[0].name==='gc_add_load_expense')
 })
+Deno.test('Private timeline and post-delivery ratings require the correct session and scope',async()=>{
+  const payload={key:rate,item:rate,source:'cargo',score:4,comment:'Sample',p_actor:rate,customer:rate}
+  for (const role of ['admin','super_admin','driver','accountant','disabled']){
+    for (const action of ['give_rating','my_activity'])check((await call(action,role,payload)).status===403)
+  }
+  for (const role of ['customer','driver','warehouse_uae','finance']){
+    for(const action of ['review_rating','rating_queue'])check((await call(action,role,{rating:rate,key:user,note:'ok!'})).status===403)
+  }
+  for(const score of [0,1.5,6,'bad'])check((await call('give_rating','customer',{...payload,score})).status===400)
+  for(const key of [{item:user},{source:'shipment'},{tab:'money',item:user,source:'cargo'},{page:.5},{tab:'secret'}])
+    check((await call('my_activity','customer',key)).status===400)
+  const out=await call('give_rating','customer',payload)
+  check(out.status===200&&out.calls[0].args.p_actor===user&&out.calls[0].args.p_customer===user)
+  check((await call('rating_queue','admin',{view:'low'})).calls[0].args.p_view==='low')
+})
