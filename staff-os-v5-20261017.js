@@ -3098,6 +3098,9 @@
     backupCancel: ['هەڵوەشایەوە', 'أُلغي', 'Cancelled'],
     backupUnknown: ['نادیارە', 'غير معروف', 'Unknown'],
     backupVerified: ['پاشەکەوت و گەڕاندنەوە سەرکەوتوو بوون', 'نجح النسخ واختبار الاستعادة', 'Backup and restore test passed'],
+    backupRestoreFailed: ['پاشەکەوت سەرکەوتوو بوو. تاقیکردنەوەی گەڕاندنەوە شکستی هێنا.', 'نجح النسخ الاحتياطي وفشل اختبار الاستعادة.', 'Backup saved. Restore test failed.'],
+    backupReportFailed: ['پاشەکەوت و گەڕاندنەوە سەرکەوتوو بوون. تۆمارکردنی ئەنجام شکستی هێنا.', 'نجح النسخ واختبار الاستعادة وفشل تسجيل النتيجة.', 'Backup and restore passed. Recording the result failed.'],
+    backupReport: ['تۆمارکردنی ئەنجام', 'تسجيل النتيجة', 'Result report'],
     backupFailed: ['دوایین هەوڵ سەرکەوتوو نەبوو', 'لم تنجح المحاولة الأخيرة', 'Last run failed'],
     backupStale: ['زیاتر لە ٣٦ کاتژمێر بەسەر دوایین پاشەکەوتدا تێپەڕیوە', 'مضت أكثر من ٣٦ ساعة على آخر نسخة', 'Last backup is over 36 hours old'],
     backupPartial: ['هەموو پشکنینەکان پشتڕاست نەکراونەتەوە', 'لم تتأكد نتيجة جميع الفحوص', 'Some checks are unconfirmed'],
@@ -3607,13 +3610,18 @@
             (['verified','stale'].includes(data.state) && (data.setup_failed ||
               ![data.backup,data.restore,data.report].every(value => value === 'success')))) throw new Error('status');
         const tone = data.state === 'verified' && data.enabled ? 'good' : data.state === 'running' ? 'wait' : 'warn';
-        body.innerHTML = `<div class="gc-backup-result" data-tone="${tone}"><strong>${ft(labels[data.state])}</strong>
+        const headline = data.state === 'failed' && data.backup === 'success' && !data.setup_failed
+          ? data.restore === 'failure' ? 'backupRestoreFailed'
+            : data.restore === 'success' && data.report === 'failure' ? 'backupReportFailed' : 'backupPartial'
+          : labels[data.state];
+        body.innerHTML = `<div class="gc-backup-result" data-tone="${tone}"><strong>${ft(headline)}</strong>
           ${data.setup_failed === true ? `<p>${ft('backupSetup')}</p>` : ''}</div>
           <dl>
             ${item('backupSchedule',data.enabled ? '<bdi dir="ltr">03:23</bdi>' : ft('backupOff'))}
             ${item('backupLatest',data.started_at ? `<bdi>${esc(finDate(data.started_at))}</bdi>` : '—')}
             ${item('backupCopy',job(data.backup))}
             ${item('backupRestore',job(data.restore))}
+            ${item('backupReport',job(data.report))}
           </dl>
           ${links(data.run_id)}
           <small>${ft('backupCache')}</small>`;

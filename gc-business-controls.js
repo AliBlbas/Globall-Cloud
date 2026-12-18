@@ -43,6 +43,8 @@
     verified:['پشتڕاست کرایەوە','تم التحقق','Verified'],unverified:['پشتڕاست نەکراوەتەوە','غير مؤكد','Unverified'],
     failed:['سەرکەوتوو نەبوو','فشل','Failed'],running:['لە جێبەجێکردندایە','قيد التنفيذ','Running'],
     stale:['کۆنە','قديم','Out of date'],never:['هێشتا جێبەجێ نەکراوە','لم ينفذ بعد','No run yet'],
+    restoreFailed:['پاشەکەوت کرا. گەڕاندنەوە شکستی هێنا.','نجح النسخ وفشل اختبار الاستعادة.','Backup saved. Restore test failed.'],
+    reportFailed:['پاشەکەوت و گەڕاندنەوە سەرکەوتوو بوون. ڕاپۆرت شکستی هێنا.','نجح النسخ والاستعادة وفشل التقرير.','Backup and restore passed. Report failed.'],
     setup:['ڕێکخستن پێویستە','يتطلب الإعداد','Setup required'],
     settings:['ڕێکخستنی پاشەکەوت','إعداد النسخ الاحتياطي','Backup setup'],
     service:['خزمەتگوزاری و بنکەدراوە','الخدمة وقاعدة البيانات','Service and database'],
@@ -447,6 +449,11 @@
     const needs=channel.fresh?[['provider','sender'],['template','template'],['webhook','webhook'],['enabled','waEnable'],['healthy','waWorker']]
       .filter(([k])=>!channel[k]).map(([,key])=>t(key)).join(' · '):t('waWorker');
     const tone=status.state==='verified'?'gb-good':'gb-warn';
+    const runPath=Number.isSafeInteger(status.run_id)&&status.run_id>0?'/actions/runs/'+status.run_id:'/actions/workflows/backup.yml';
+    const backupLabel=status.setup_failed?'setup':
+      status.state==='failed'&&status.backup==='success'?
+        status.restore==='failure'?'restoreFailed':status.restore==='success'&&status.report==='failure'?'reportFailed':'unverified':
+      status.state;
     const url='https://github.com/AliBlbas/Globall-Cloud';
     return info(t('dashboardNote'))+
       grid([['received',n(out.received)],['inbound',n(out.inbound)],['late_load',n(out.alerts.late_load||0)],
@@ -461,9 +468,9 @@
       title('health')+grid([['service',t(out.ready?'verified':'unverified'),instant(out.checked_at),out.ready?'gb-good':'gb-warn'],
         ['wa',t(channel.ready?'waReady':channel.fresh?'setup':'unverified'),
           [instant(channel.checked_at),needs].filter(Boolean).join(' · '),channel.ready?'gb-good':'gb-warn'],
-        ['backup',t(status.setup_failed?'setup':status.state),instant(status.started_at),tone],
+        ['backup',t(backupLabel),instant(status.started_at),tone],
         ['outbox',n((out.outbox.pending||0)+(out.outbox.processing||0)),t('failed')+' '+n(out.outbox.failed||0),out.outbox.failed?'gb-warn':'']])+
-      '<div class="gb-tools"><a class="gb-button" target="_blank" rel="noopener noreferrer" href="'+url+'/actions/workflows/backup.yml">'+t('backup')+'</a>'+
+      '<div class="gb-tools"><a class="gb-button" target="_blank" rel="noopener noreferrer" href="'+url+runPath+'">'+t('backup')+'</a>'+
       '<a class="gb-button" target="_blank" rel="noopener noreferrer" href="'+url+'/blob/Product/docs/WHATSAPP-STAGES.md">'+t('waGuide')+'</a>'+
       (status.setup_failed?'<a class="gb-button" target="_blank" rel="noopener noreferrer" href="'+url+'/settings/secrets/actions">'+t('settings')+'</a>':'')+'</div>';
   }

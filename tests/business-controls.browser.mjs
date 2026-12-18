@@ -17,6 +17,7 @@ const accounts=[['hawler','IQD'],['hawler','USD'],['dubai','AED'],['dubai','USD'
 const result={id:code,load_code:'DOUBLE-WIDE-TEST',origin:'china',mode:'sea',billed:180,carrier:100,expenses:30,net:50,status:'arrived'};
 const written=[];
 let emptyCatalog=false;
+let backupResult={kind:'backup_status',enabled:true,state:'failed',setup_failed:true,started_at:when};
 const service=(url,req)=>{
   if(req.method()==='GET' && url.search==='?case_count=1')return {ok:true,count:0};
   if(req.method()==='GET' && url.search==='?warehouse_count=1')return {ok:true,count:2};
@@ -41,7 +42,7 @@ const service=(url,req)=>{
   }
 };
 const overrides={'fn:business-controls':service,
-  'fn:finance-control/':url=>url.searchParams.has('backup_status')?{kind:'backup_status',enabled:true,state:'failed',setup_failed:true,started_at:when}:
+  'fn:finance-control/':url=>url.searchParams.has('backup_status')?backupResult:
     {kind:'finance',transactions:[],summary:{},company_costs:[],customers:[],cash_entries:[],cash_balances:[]},
   'fn:operations-v4/':url=>url.searchParams.get('kind')==='pricing'?{items:[],rates:[{id:code,rate_key:'test',product_type:'Laptop',origin_key:'dubai',destination_key:'erbil',transport_mode:'air',is_active:true,currency:'USD',amount:10.5,unit:'kg'}],exchange_rates:[]}:{items:[]}};
 const shot=async (p,key)=>{if(process.env.GC_SHOTS)await p.screenshot({path:process.env.GC_SHOTS+'/'+key+'.png'});};
@@ -77,11 +78,18 @@ try{
  await dialog.locator('a[href*="secrets/actions"]').waitFor();
  assert.equal(await dialog.locator('x').count(),0);
  assert.match(await dialog.innerText(),/999,649,999\.9 IQD/);
+ await close();
+ backupResult={...backupResult,run_id:1234,setup_failed:false,backup:'success',restore:'failure',report:'success'};
+ await page.locator('[data-biz=owner]').click();
+ await dialog.locator('a[href="https://github.com/AliBlbas/Globall-Cloud/actions/runs/1234"]').waitFor();
+ assert.equal(await dialog.locator('a[href*="secrets/actions"]').count(),0);
  for (const [lang,width] of [['en',320],['ar',390],['ckb',768],['en',1366]]){
    await page.setViewportSize({width,height:800});
    await page.evaluate(l=>window.GCLocale.set(l),lang);
    await dialog.locator('.gb-body:not([aria-busy]) .gb-grid').first().waitFor();
    assert.equal(await dialog.getAttribute('dir'),lang==='en'?'ltr':'rtl');
+   const headline={en:'Backup saved. Restore test failed.',ar:'نجح النسخ وفشل اختبار الاستعادة.',ckb:'پاشەکەوت کرا. گەڕاندنەوە شکستی هێنا.'};
+   assert.ok((await dialog.innerText()).includes(headline[lang]));
    const navHeight=await dialog.locator('nav').evaluate(el=>el.offsetHeight);
    assert.ok(navHeight>40 && navHeight<85,'Navigation fits on one row at '+width+'px. Height '+navHeight);
    assert.equal(await dialog.locator('[data-go]').isVisible(),width<=1100);

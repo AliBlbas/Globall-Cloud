@@ -59,6 +59,14 @@ try {
     }
     assert.equal(await body.locator('input,textarea').count(),0);
     await fit(p);
+    await refresh({...good,state:'failed',restore:'failure'});
+    assert.ok((await body.innerText()).includes(['Backup saved. Restore test failed.','نجح النسخ الاحتياطي وفشل اختبار الاستعادة.','پاشەکەوت سەرکەوتوو بوو. تاقیکردنەوەی گەڕاندنەوە شکستی هێنا.'][i]));
+    assert.equal(await body.locator('[data-tone=good]').count(),0);
+    await fit(p);
+    await refresh({...good,state:'failed',report:'failure'});
+    assert.ok((await body.innerText()).includes(['Recording the result failed.','فشل تسجيل النتيجة.','تۆمارکردنی ئەنجام شکستی هێنا.'][i]));
+    assert.equal(await body.locator('[data-tone=good]').count(),0);
+    await fit(p);
     await refresh(good);
     assert.ok((await body.innerText()).includes(ok));
     assert.equal(await body.locator('[data-tone=good]').count(),1);
