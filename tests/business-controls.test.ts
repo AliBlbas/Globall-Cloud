@@ -147,3 +147,34 @@ Deno.test('Financial exports are customer-only and the request cannot select a d
       args.p_customer===user && args.p_id===id && !('amount' in args) && r.body.document.type===kind)
   }
 })
+
+Deno.test('Financial review binds the verified actor, rejects spoofed decisions and checks the exact cutoff month',async()=>{
+  const version='a'.repeat(32)
+  const sample={cash_id:rate,key:rate,currency:'IQD',amount:12000,branch:'hawler',units:1500,
+    evidence:'Invoice 123',version,p_actor:rate,approve:true,role:'super_admin'}
+  for(const action of ['finance_review','propose_cash','propose_company','decide_finance','cash_period']){
+    for(const role of ['customer','warehouse','driver','disabled']){
+      const bad=await call(action,role,sample)
+      check(bad.status===403&&!bad.calls.length)
+    }
+  }
+  const r=await call('propose_cash','accountant',sample)
+  check(r.status===200&&r.calls[0].args.p_actor===user&&r.calls[0].args.p_kind==='reconcile'&&!r.calls[0].args.p_approve)
+  for(const patch of [{version:'changed'},{evidence:'   '},{units:0},{amount:'34.1'},{amount:99999999999999},{branch:'china'}]){
+    const bad=await call('propose_cash','accountant',{...sample,...patch})
+    check(bad.status===400&&!bad.calls.length)
+  }
+  const dec={key:rate,request_id:user,approve:false,reason:'Missing invoice',confirm:true}
+  check((await call('decide_finance','admin',dec)).calls[0].args.p_approve===false)
+  check((await call('decide_finance','finance',dec)).status===403)
+  check((await call('decide_finance','admin',{...dec,approve:'true'})).status===400)
+  check((await call('decide_finance','admin',{...dec,confirm:false})).status===400)
+  const close={key:rate,day:'2026-11-30',version,reason:'Month complete',month:'2026-11',confirm:true,change:'lock'}
+  check((await call('cash_period','super_admin',close)).calls[0].args.p_reopens===null)
+  check((await call('cash_period','admin',close)).status===403)
+  check((await call('cash_period','super_admin',{...close,month:'2026-12'})).status===400)
+  check((await call('cash_period','super_admin',{...close,change:'reopen'})).status===400)
+  check((await call('finance_review','finance',{page:0.1})).status===400)
+  const expense=await call('add_expense','accountant',{key:rate,load_id:user,description:'Storage',currency:'USD',amount:20,rate:1})
+  check(expense.body.pending===true&&expense.calls[0].name==='gc_add_load_expense')
+})

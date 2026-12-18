@@ -40,7 +40,7 @@ export function result(r:Row) {
   if (r.error.code==='23505' || m==='gc_conflict') throw new Fault(409,'conflict')
   if (m==='gc_rate_limit') throw new Fault(429,'rate_limit')
   if (m==='gc_forbidden') throw new Fault(403,'forbidden')
-  if (['gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid'].includes(m)) throw new Fault(409,m.slice(3))
+  if (['gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid','gc_period_locked','gc_missing_checks'].includes(m)) throw new Fault(409,m.slice(3))
   if (['23514','23503','22003','22P02'].includes(r.error.code)) reject()
   throw new Fault(503,'unavailable')
 }
@@ -115,26 +115,31 @@ async function pageOf(query:any,input:Row,size=50) {
   return {rows:data.slice(0,size),more:data.length>size,page}
 }
 async function cash(db:Db,d:string) {
-  const [rows,unassigned,history]=await Promise.all([
+  const [rows,unassigned,history,cutoff]=await Promise.all([
     db.rpc('gc_cash_snapshot',{p_day:d}),
     db.from('ledger_cash_entries').select('id',{head:true,count:'exact'}).is('branch',null),
     db.from('gc_cash_counts').select('id,branch,currency,counted,expected,difference,revision,note,created_at,staff:staff(full_name)')
       .eq('business_day',d).order('created_at',{ascending:false}).limit(100),
+    db.rpc('gc_cash_lock_day'),
   ])
   result(unassigned)
-  return {day:d,rows:result(rows),unassigned:unassigned.count,history:result(history)}
+  return {day:d,cutoff:result(cutoff),rows:result(rows),unassigned:unassigned.count,history:result(history)}
 }
 async function loadCosts(db:Db,loadId:string,write:boolean) {
-  const [load,extra,company]=await Promise.all([
+  const [load,extra,company,waiting]=await Promise.all([
     db.from('gc_load_results').select('*').eq('id',loadId).maybeSingle(),
     db.from('gc_load_expenses').select('id,company_cost_id,description,amount,currency,units_per_usd,usd,created_at')
       .eq('load_id',loadId).order('created_at',{ascending:false}).limit(200),
     write ? db.from('company_cost_entries').select('id,category,description,amount,currency,occurred_at,gc_load_expenses(id)')
       .is('gc_load_expenses',null).gt('amount',0).order('occurred_at',{ascending:false}).limit(100) : {data:[]},
+    db.from('gc_finance_requests').select('id,cost_id,amount,currency,description,created_at,gc_finance_decisions(id)')
+      .eq('load_id',loadId).is('gc_finance_decisions',null).order('created_at',{ascending:false}).limit(200),
   ])
   const row=result(load)
   if (!row) throw new Fault(404,'not_found')
-  return {load:row,expenses:result(extra),available:result(company).map(({gc_load_expenses:_,...x}:Row)=>x),write:write&&row.status!=='closed'}
+  const pending=result(waiting).map(({gc_finance_decisions:_,...x}:Row)=>x)
+  const linked=new Set(pending.map((x:Row)=>x.cost_id))
+  return {load:row,pending,expenses:result(extra),available:result(company).filter((x:Row)=>!linked.has(x.id)).map(({gc_load_expenses:_,...x}:Row)=>x),write:write&&row.status!=='closed'}
 }
 async function warehouse(db:Db,who:User,input:Row) {
   guard(warehouses.has(who.role))
@@ -322,6 +327,45 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
         p_load:input.kind==='load'?key:null,p_shipment:input.kind==='shipment'?key:null,
         p_day:input.day?day(input.day):null,p_reason:input.reason?text(input.reason,20):null}))}
     }
+    case 'finance_review': {
+      guard(money.has(who.role))
+      const tab=text(input.tab||'pending',16),page=number(input.page??0)
+      if (!['pending','history','reconcile','gaps','month','margins','loans','company'].includes(tab) ||
+          !Number.isInteger(page) || page>10000) reject()
+      return result(await db.rpc('gc_finance_review',{p_actor:who.id,p_tab:tab,p_page:page,
+        p_day:tab==='month'||tab==='margins'?day(input.day):null}))
+    }
+    case 'propose_cash':
+    case 'propose_company': {
+      guard(money.has(who.role))
+      const cash=action==='propose_cash'
+      const currency=text(input.currency,3), amount=number(input.amount,true)
+      const evidence=text(input.evidence,300),branch=text(input.branch,10)
+      if (evidence.length<4 || !['USD','IQD','AED','CNY'].includes(currency) ||
+          !(cash?['hawler','dubai']:['hawler','dubai','china','usa']).includes(branch) ||
+          Number(amount.toFixed(currency==='IQD'?0:2))!==amount || !Number.isSafeInteger(Math.round(amount*100))) reject()
+      const fingerprint=cash?text(input.version,32):null
+      if (cash&&!/^[0-9a-f]{32}$/.test(fingerprint||'')) reject()
+      return {saved:result(await db.rpc('gc_submit_review',{p_actor:who.id,p_key:id(input.key),
+        p_kind:cash?'reconcile':'company',p_cash:cash?id(input.cash_id):null,p_load:null,p_cost:null,
+        p_day:cash?null:day(input.day),p_branch:branch,p_description:cash?null:text(input.description,180),p_amount:amount,
+        p_currency:currency,p_units:cash?number(input.units,true):null,p_evidence:evidence,p_version:fingerprint}))}
+    }
+    case 'decide_finance': {
+      guard(managers.has(who.role))
+      const reason=text(input.reason,300)
+      if (typeof input.approve!=='boolean'||reason.length<4||input.confirm!==true) reject()
+      return {saved:result(await db.rpc('gc_decide_review',{p_actor:who.id,p_key:id(input.key),p_request:id(input.request_id),
+        p_approve:input.approve,p_reason:reason}))}
+    }
+    case 'cash_period': {
+      guard(who.role==='super_admin')
+      const d=day(input.day),reason=text(input.reason,300),version=text(input.version,32)
+      if (input.confirm!==true||input.month!==d.slice(0,7)||reason.length<4||!/^[0-9a-f]{32}$/.test(version)||
+          !['lock','reopen'].includes(input.change)) reject()
+      return {saved:result(await db.rpc('gc_change_cash_lock',{p_actor:who.id,p_key:id(input.key),p_day:d,
+        p_reopens:input.change==='reopen'?id(input.reopens):null,p_version:version,p_reason:reason}))}
+    }
     case 'cash': guard(money.has(who.role)); return cash(db,input.day?day(input.day):today())
     case 'close_cash': {
       guard(money.has(who.role))
@@ -360,10 +404,13 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
     }
     case 'add_expense': {
       guard(expenseWriters.has(who.role))
+      const n=number(input.amount,true),currency=text(input.currency,3)
+      if (!['USD','IQD','AED','CNY'].includes(currency)||Number(n.toFixed(currency==='IQD'?0:2))!==n||
+          !Number.isSafeInteger(Math.round(n*100))) reject()
       const key=result(await db.rpc('gc_add_load_expense',{p_actor:who.id,p_id:id(input.key),p_load:id(input.load_id),
         p_cost:input.cost_id?id(input.cost_id):null,p_description:text(input.description,180),
-        p_amount:number(input.amount,true),p_currency:text(input.currency,3),p_rate:number(input.rate,true)}))
-      return {saved:key}
+        p_amount:n,p_currency:currency,p_rate:number(input.rate,true)}))
+      return {saved:key,pending:true}
     }
     default: return reject()
   }

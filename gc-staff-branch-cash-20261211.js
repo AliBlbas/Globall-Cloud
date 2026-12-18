@@ -15,6 +15,8 @@
   }) + ' ' + currency;
   const count = (value) => Number(value || 0).toLocaleString('en-US');
   const words = {
+    lockedPeriod: ['ئەم ماوەیە داخراوە. بۆ ڕاستکردنەوە پەیوەندی بە خاوەنکار بکە.','هذه الفترة مقفلة. راجع المالك للتصحيح.','Cash is locked for that date. Contact the owner for corrections.'],
+    submitted: ['ئەم داواکارییە پێشتر تۆمار کراوە. باڵانس نوێ بکەرەوە.','سُجل هذا الطلب سابقاً. حدّث الرصيد.','This entry was already submitted. Refresh balances.'],
     opening: ['باڵانسی دەستپێک', 'الرصيد الافتتاحي', 'Opening balance'],
     in: ['پارەی هاتوو', 'قبض', 'Cash in'],
     out: ['پارەی چوو', 'صرف', 'Cash out'],
@@ -303,6 +305,7 @@
       status.append(' ',retry);
     };
     const prior = snapshots.get(previous);
+    if (prior?.owner===owner && prior.request) snapshot.request=prior.request;
     if (prior?.stale) savedStale();
     else if (prior?.errorKey) fail(prior.errorKey);
     form.oninput = event => { event.target.removeAttribute('aria-invalid'); snapshot.errorKey = ''; status.textContent = ''; };
@@ -331,8 +334,12 @@
           branch:values.branch, currency:values.currency, direction:values.direction, amount,
           fx_rate_to_usd: fxRate, kind:values.kind.trim() || null, entry_date:values.entry_date,
           note:values.note.trim() || null, recorded_by: user.id, source: 'staff_console',
-          source_ref:'gc-cash-'+crypto.randomUUID(),
         };
+        // An interrupted reply may follow a successful insert. Reuse the unique
+        // source reference only for the same person and the same draft.
+        const identityKey=JSON.stringify(row);
+        if(snapshot.request?.identityKey!==identityKey) snapshot.request={identityKey,ref:'gc-cash-'+crypto.randomUUID()};
+        row.source_ref=snapshot.request.ref;
         const result = await client.from('ledger_cash_entries').insert(row);
         if (result.error) throw result.error;
         committed = true;
@@ -347,11 +354,11 @@
         message.setAttribute('role','status');
         message.textContent = t('saved');
         section.prepend(message);
-      } catch {
+      } catch (issue) {
         if (!current()) return;
         if (committed) return savedStale();
         busy(false);
-        fail('saveFailed');
+        fail(issue?.message==='gc_period_locked'?'lockedPeriod':issue?.code==='23505'?'submitted':'saveFailed');
       } finally {
         if (snapshot.relabel && current()) {
           section.remove();

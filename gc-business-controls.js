@@ -78,7 +78,9 @@
     local:['خەرجیی نوێی تەنها ئەم بارە','مصروف جديد لهذه الشحنة فقط','New expense for this load only'],
     linked:['لە دفتەری کۆمپانیا','من سجل الشركة','From company expenses'],
     fx:['نرخی یەک دۆلار بە دراوی هەڵبژێردراو','قيمة دولار واحد بالعملة المحددة','Selected currency per USD'],
-    add:['زیادکردنی خەرجی','إضافة مصروف','Add expense'],
+    add:['ناردنی خەرجی بۆ پەسەندکردن','إرسال المصروف للموافقة','Submit expense for approval'],
+    awaiting:['تا بەڕێوەبەرێکی تر لە «پێداچوونەوەی دارایی» پەسەندی نەکات، کاریگەری لە قازانج نییە.','لن يتغير الربح حتى يوافق مدير آخر في «مراجعة الحسابات».','Profit changes after another manager approves in Financial review.'],
+    period_locked:['سندوقی ئەم ماوەیە داخراوە.','الصندوق مقفل لهذه الفترة.','Cash for this period is locked.'],
     costNote:['ئەگەر پێشتر خەرجییەکەت تۆمار کردووە، لە لیستەکە هەڵیبژێرە. خەرجیی نوێ لێرە تەنها لە قازانجی ئەم بارە کەم دەکرێتەوە.',
       'اختر المصروف المسجل مسبقاً من القائمة. يُخصم المصروف الجديد هنا من ربح هذه الشحنة فقط.',
       'Select an existing company expense to allocate it once. New expenses entered here reduce only this load’s profit.'],
@@ -189,7 +191,7 @@
     box.scrollTop=draft.scroll;
   }
   const active=ticket=>version===ticket && panel?.isConnected && panel.open && owner===actor() && allowed(section);
-  const note=e=>t(['invalid','rate_changed','conflict','forbidden','load_closed','already_closed','reason_required'].includes(e.body?.error)?e.body.error:'unavailable');
+  const note=e=>t(['invalid','rate_changed','conflict','forbidden','load_closed','already_closed','period_locked','reason_required'].includes(e.body?.error)?e.body.error:'unavailable');
   const content=()=>panel.querySelector('.gb-body');
   function nav(mode,data={},draft) {
     if(!allowed(mode)||writing) return;
@@ -240,7 +242,7 @@
       model=out;
       const paging=Number.isInteger(out.page) ? '<div class="gb-tools gb-pages">'+
         (out.page?btn('prev','data-page="'+(out.page-1)+'"'):'')+(out.more?btn('next','data-page="'+(out.page+1)+'"'):'')+'</div>':'';
-      box.innerHTML=(success?'<p role="status" class="gb-success">'+t('saved')+'</p>':'')+
+      box.innerHTML=(success?'<p role="status" class="gb-success">'+t(mode==='expenses'?'awaiting':'saved')+'</p>':'')+
         (mode==='quote'?'':'<div class="gb-tools gb-top">'+(mode==='expenses'?btn('back','data-back'):'')+btn('refresh','data-reload')+'</div>')+
         details+paging;
       box.scrollTop=0;
@@ -325,18 +327,20 @@
   }
   const cashRow=x=>t(x.branch)+' · '+esc(x.currency);
   function cashPage(out){
+    const locked=!!out.cutoff&&out.day<=out.cutoff;
     return dateField('date','day',out.day,'data-day required max="'+today()+'"')+info(t('countNote'))+
+      (locked?info(t('period_locked')+' '+ltr(out.cutoff),'gb-warn'):'')+
       (out.unassigned?info(n(out.unassigned)+' '+t('unassigned'),'gb-warn'):'')+
       '<div class="gb-duo">'+out.rows.map((r,i)=>`<section class="gb-sheet">
         <h3>${cashRow(r)} ${r.revision?badge(t(r.stale?'ledgerChange':'closed'),r.stale?'gb-warn':'gb-good'):''}</h3>
         ${grid(['opening','receipts','disbursements','expected'].map(k=>[k,n(r[k],r.currency)]))}
         ${r.revision?'<p>'+t('counted')+' '+n(r.counted,r.currency)+' · '+t('difference')+' '+n(r.difference,r.currency)+'</p>'+
           '<small>'+clean(r.closed_by)+' · '+instant(r.closed_at)+'</small>':''}
-        <details ${!r.revision||r.stale?'open':''}><summary>${t(r.revision?'recount':'cash')}</summary>
+        ${locked?'':`<details ${!r.revision||r.stale?'open':''}><summary>${t(r.revision?'recount':'cash')}</summary>
           <form class="gb-form" data-count-cash="${i}">
           ${amountField('counted','counted',r.currency==='IQD'?'1':'0.01','0')}
           <label>${t('note')}<input name="note" dir="auto" maxlength="400" ${r.revision?'required':''}></label>
-          <output aria-live="polite">${t('difference')} —</output>${save()}</form></details>
+          <output aria-live="polite">${t('difference')} —</output>${save()}</form></details>`}
       </section>`).join('')+'</div>'+title('history')+
       table(['branch','revision','expected','counted','difference','staff','note','time'],out.history.map(x=>[
         cashRow(x),n(x.revision),n(x.expected,x.currency),n(x.counted,x.currency),n(x.difference,x.currency),clean(x.staff?.full_name),clean(x.note),instant(x.created_at)]));
@@ -369,7 +373,9 @@
         ['net',usd(x.net),x.net==null?t('incomplete'):t(x.status==='closed'?'closed':'provisional'),x.net==null?'gb-warn':'gb-good']])+
       info(t('costNote'))+table(['description','source','value','fx','extraCost','date'],out.expenses.map(r=>[
         clean(r.description),t(r.company_cost_id?'linked':'local'),n(r.amount,r.currency),ltr(r.units_per_usd),usd(r.usd),instant(r.created_at)]))+
-      (!out.write?'':`<section class="gb-sheet"><h3>${t('add')}</h3><form class="gb-form" data-expense>
+      (out.pending?.length?title('pending')+table(['description','value','date'],out.pending.map(r=>[
+        clean(r.description),n(r.amount,r.currency),instant(r.created_at)])):'')+
+      (!out.write?'':`<section class="gb-sheet"><h3>${t('add')}</h3>${info(t('awaiting'))}<form class="gb-form" data-expense>
         <label class="gb-wide">${t('source')}<select name="cost_id">
         ${option('',t('local'))}${out.available.map(c=>option(c.id,(c.description||c.category)+' · '+c.amount+' '+c.currency+' · '+String(c.occurred_at).slice(0,10))).join('')}</select></label>
         <label class="gb-wide">${t('description')}<input name="description" required minlength="2" maxlength="180" dir="auto"></label>

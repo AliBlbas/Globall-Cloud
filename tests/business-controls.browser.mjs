@@ -30,7 +30,7 @@ const service=(url,req)=>{
     case 'cash':return {ok,day:'2026-12-17',rows:accounts,unassigned:6,history:[]};
     case 'aging':return {ok,rows:[{source:'cargo',gc_code:'GC-340',label:'Example',currency:'USD',total:90,under30:15,current_due:5,days30:30,days60:10,days90:20,undated:10}],page:0,more:false};
     case 'loads':return {ok,rows:[result,{...result,net:null}],page:0};
-    case 'expenses':return {ok,load:result,expenses:[],available:[{id:code,description:'Storage',amount:7500,currency:'IQD',occurred_at:when}],write:true};
+    case 'expenses':return {ok,load:result,expenses:[],pending:[{description:'Awaiting review',amount:6,currency:'USD',created_at:when}],available:[{id:code,description:'Storage',amount:7500,currency:'IQD',occurred_at:when}],write:true};
     case 'warehouse':return {ok,rows:[{kind:'missing',origin:'china',expected:3,actual:2,code:'CN',gc_code:'GC-340'}],page:0};
     case 'reviews':return {ok,rows:[{staff:'A',reason:'other',tracking:'TEST-123',selected:'GC-340',codes:['GC-240'],assigned:'GC-340',at:when}],page:0};
     case 'transit':return {ok,rows:[{id:code,kind:'load',code:'CN-001',origin:'china',mode:'sea',eta_day:'2026-12-13',days_left:-2,reason:'weather'}],page:0};
@@ -138,6 +138,8 @@ try{
  await fit(page,'expenses');
  await expense.locator('button[type=submit]').click();
  await dialog.locator('.gb-success').waitFor();
+ assert.match(await dialog.innerText(),/Awaiting review/);
+ assert.match(await dialog.locator('.gb-success').innerText(),/another manager/);
  assert.equal(written[1].data.cost_id,code);
  assert.equal(written[1].data.currency,'IQD');
  await next('reviews');assert.match(await dialog.innerText(),/GC-240/);
