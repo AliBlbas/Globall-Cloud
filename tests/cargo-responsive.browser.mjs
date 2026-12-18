@@ -31,6 +31,13 @@ try {
   const route = mode => page.locator('[data-route-mode="' + mode + '"]').click();
   const land = row('53');
   await land.waitFor();
+  const more = page.locator('.ws-more-tools');
+  const reports = page.locator('#ws-cargo-extra');
+  const lang = code => page.locator('[data-site-lang]:visible').selectOption(code);
+  await page.locator('.ws-region-photo.ws-city-dubai').waitFor();
+  assert.equal(await page.locator('.gl-region-route-icon .ws-icon').count(),3);
+  assert.equal(await page.locator('.ws-cargo > .ws-photo-source').count(),1);
+  assert.equal(await page.locator('.gl-region-mode[aria-pressed=true] em').innerText(),'1');
   assert.equal(await row('54').locator('time').count(), 0);
   assert.equal(await land.locator('.gl-dispatched').innerText(), '05/12/2026 · 09:00');
   assert.equal(await land.locator('[data-heading="کڕیار"]').innerText(), '5');
@@ -41,9 +48,34 @@ try {
     assert.equal(await land.locator('.gl-expand').isVisible(), width <= 1365);
     assert.equal(await land.locator('[data-heading="کرایەوە"]').isVisible(), width > 1365);
     assert.ok(await land.locator('.gl-dispatched').isVisible());
+    assert.equal(await more.isVisible(),width<=900);
+    assert.equal(await reports.locator('[data-op=accounts]').isVisible(),width>900);
+    for (const key of ['[data-op=pending]','[data-biz=warehouse]','[data-tool=inventory]','[data-tool=scan-test]','[data-new-load]']) {
+      assert.ok(await page.locator('#view '+key).isVisible(),key+' at '+width);
+    }
+    if (width<=900) {
+      const rows=await page.locator('.gl-region-mode').evaluateAll(nodes=>nodes.map(n=>n.offsetTop));
+      assert.equal(new Set(rows).size,1,'One row for all modes');
+    }
     await noOverflow('Dubai at ' + width);
   }
   await at(320);
+  const countReads=()=>seen.filter(line=>line.startsWith('GET ') && line.includes('cargo-loads')).length;
+  const initialReads=countReads();
+  await more.press('Enter');
+  assert.equal(await more.getAttribute('aria-expanded'),'true');
+  assert.equal(await more.getAttribute('aria-controls'),'ws-cargo-extra');
+  for (const [code,title] of [['en','Reports & tools'],['ar','التقارير والأدوات'],['ckb','ڕاپۆرت و ئامرازەکان']]) {
+    await lang(code);
+    assert.equal((await more.innerText()).trim(),title);
+    assert.ok(await reports.locator('[data-op=accounts]').isVisible());
+    assert.equal(await reports.locator('button:visible').count(),5);
+    await noOverflow('Expanded reports '+code);
+  }
+  await more.press('Space');
+  assert.equal(await more.getAttribute('aria-expanded'),'false');
+  assert.ok(await reports.isHidden());
+  assert.equal(countReads(),initialReads,'Changing the label and opening tools does not re-fetch loads');
   await land.locator('.gl-expand').press('Enter');
   assert.equal(await land.locator('.gl-expand').getAttribute('aria-expanded'), 'true');
   assert.ok(await land.locator('[data-heading="کرایەوە"]').isVisible());
@@ -67,7 +99,11 @@ try {
   await page.locator('[data-q]').fill('');
   await page.locator('[data-filter=ready]').click();
   assert.equal(await page.locator('[data-filter=ready]').getAttribute('aria-pressed'), 'true');
-  await page.locator('[data-pick]').first().check();
+  const target=page.locator('.gl-pick-area').first();
+  assert.ok(await target.evaluate(el=>el.clientHeight>=44 && el.clientWidth>=44));
+  await target.click({position:{x:4,y:4}});
+  assert.ok(await page.locator('[data-pick]').first().isChecked());
+  assert.equal(await page.locator('#glModal').count(),0);
   assert.ok(await page.locator('[data-bulk]').isVisible());
   await page.locator('[data-pick]').first().uncheck();
   assert.ok(await page.locator('[data-bulk]').isHidden());
@@ -95,6 +131,9 @@ try {
   await noOverflow('China sea');
   await tab('loads-erbil');
   await row('DXB-AIR-1').waitFor();
+  for (const key of ['erbilScan','delivery','pending']) assert.ok(await page.locator('#view [data-op="'+key+'"]').isVisible());
+  await page.locator('.ws-arrival-title .ws-region-photo.ws-city-erbil').waitFor();
+  assert.equal(await page.locator('.ws-cargo > .ws-photo-source').count(),1);
   await noOverflow('Erbil inbound');
   await tab('manifest');
   await page.locator('[data-mm=land]').click();
@@ -103,6 +142,9 @@ try {
   assert.equal(await page.locator('.section-head time').innerText(), '05/12/2026 · 09:00');
   await noOverflow('Manifest goods');
   await tab('wh-erbil');
+  await page.locator('.gcs-origin-places .ws-city-dubai').waitFor();
+  assert.equal(await page.locator('.gcs-origin-places .ws-branch-graphic').count(),3);
+  await noOverflow('Erbil origins');
   await page.locator('[data-warehouse-origin=dubai]').click();
   await page.locator('.gcs-onway [data-open-load]').waitFor();
   assert.match(await page.locator('.gcs-onway').innerText(), /DXB-AIR-1/);
@@ -117,7 +159,7 @@ try {
   await land.waitFor();
   await land.locator('.gl-expand').click();
   assert.doesNotMatch(await page.locator('table').innerText(), /\$|IQD/);
-  assert.equal(await page.locator('[data-rates]').count(), 0);
+  assert.equal(await page.locator('[data-rates],[data-op=accounts]').count(), 0);
   await land.locator('.gl-view-load').click();
   await page.locator('.gl-lines').waitFor();
   assert.doesNotMatch(await page.locator('#view').innerText(), /\$|IQD/);

@@ -28,6 +28,29 @@
     app.querySelector('#gcBootRetry')?.addEventListener('click', () => location.reload(), { once: true });
   };
 
+  // The entry loader can retry its dependencies, but cannot retry itself.
+  // An async script can fail before this watchdog has attached its listener.
+  // Window load covers that case without racing an entry script still loading.
+  const entry = document.querySelector('script[data-gc-staff-entry-loader="1"][src]');
+  if (entry && !window.__gcStaffEntryLoaderV1) {
+    let attempted = false;
+    const retryEntry = () => {
+      if (attempted || window.__gcStaffEntryLoaderV1 || hasRealStaffApp() || hasRecovery()) return;
+      const url = new URL(entry.src);
+      if (url.origin !== location.origin || url.pathname !== '/staff-os-entry-loader-20261124.js' ||
+          url.searchParams.has('gc_asset_retry')) return;
+      attempted = true;
+      url.searchParams.set('gc_asset_retry', '1');
+      const script = document.createElement('script');
+      script.src = url.href;
+      script.async = true;
+      script.onerror = renderRecovery;
+      document.head.appendChild(script);
+    };
+    entry.addEventListener('error', retryEntry, { once: true });
+    window.addEventListener('load', retryEntry, { once: true });
+  }
+
   let timer = window.setTimeout(renderRecovery, 45000);
   const observer = new MutationObserver(() => {
     if (hasRealStaffApp() || hasRecovery()) {

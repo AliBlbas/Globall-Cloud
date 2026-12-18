@@ -254,12 +254,21 @@
     });
     await sync(); await refresh();
   }
+  // Relabel from the visible count without waiting for IndexedDB on each
+  // language change. Only a successful queue read may change that count.
+  function labelPending(count) {
+    for (const b of document.querySelectorAll('[data-op="pending"]')) {
+      if (count !== undefined) b.dataset.pendingCount = String(count);
+      const total = Number(b.dataset.pendingCount);
+      b.textContent = heading() + (total > 0 ? ' · ' + total : '');
+    }
+  }
   async function refresh() {
     const owner = actor();
     if (!owner || !kit()) return;
     const rows = (await read(owner)).filter(r => !active.has(r.session));
     if (owner !== actor()) return;
-    for (const b of document.querySelectorAll('[data-op="pending"]')) b.textContent = heading() + (rows.length ? ' · '+rows.length : '');
+    labelPending(rows.length);
     const box = currentModal?.isConnected && currentModal.querySelector('[data-gc-pending]');
     if (box && currentModal.dataset.actor === owner) {
       const {esc,ltr} = kit();
@@ -295,7 +304,16 @@
   window.addEventListener('gc:staff-verified',wake);
   window.addEventListener('pageshow',wake);
   document.addEventListener('visibilitychange',() => { if (!document.hidden) wake(); });
-  window.addEventListener('gc:languagechange',() => refresh().catch(() => {}));
+  window.addEventListener('gc:languagechange', () => {
+    const owner = actor();
+    if (!owner) return;
+    labelPending();
+    if (currentModal?.isConnected && currentModal.dataset.actor === owner) {
+      currentModal.querySelector('#glModalTitle').textContent = heading();
+      currentModal.querySelector('[data-retry-pending]').textContent = resend();
+      void refresh().catch(() => {});
+    }
+  });
   window.gcScanJournal = Object.freeze({ start,show,heading,offline,unsafe,changed,refresh:() => refresh().catch(() => {}) });
   if (actor()) wake();
 })();

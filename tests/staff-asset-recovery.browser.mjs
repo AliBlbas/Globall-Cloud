@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
 
 const browser = await launchStaffBrowser();
+const entry = '/staff-os-entry-loader-20261124.js';
 const sdk = '/vendor/supabase-2.120.0.js';
 const controller = '/staff-os-v5-20261017.js';
 const css = '/gc-staff-console-polish-20261216.css';
@@ -17,7 +18,7 @@ try {
     tab: 'pricing',
     beforeNavigate: async p => {
       const origin = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
-      await p.route(url => url.origin === origin && [sdk, controller, css, messages, optional, permanent, desk, deskCSS].includes(url.pathname),
+      await p.route(url => url.origin === origin && [entry, sdk, controller, css, messages, optional, permanent, desk, deskCSS].includes(url.pathname),
         async route => {
           const url = new URL(route.request().url());
           const attempts = requests.get(url.pathname) || [];
@@ -35,13 +36,14 @@ try {
   await page.waitForFunction(() => window.GCLocale?.hasMessages);
   await page.locator('[data-site-lang]:visible').selectOption('en');
   assert.doesNotMatch(await page.innerText('#pageTitle'), /[ء-ۓ]/);
-  for (const path of [sdk,controller,css,messages,optional,permanent,desk,deskCSS]) {
+  for (const path of [entry,sdk,controller,css,messages,optional,permanent,desk,deskCSS]) {
     const attempts = requests.get(path);
     assert.equal(attempts?.length, 2, 'Only one recovery request for ' + path);
     assert.equal(attempts[0].get('v'), attempts[1].get('v'));
     assert.equal(attempts[1].get('gc_asset_retry'), '1');
   }
   assert.equal(await page.locator('#app .gc-shell').count(), 1);
+  assert.equal(seen.filter(s => s.includes('/staff-auth-verify')).length, 1, 'Single staff identity check');
   await page.locator('.ws-search').waitFor();
   assert.equal(await page.locator('.ws-search').count(),1);
   assert.equal(await page.locator('#pricingWorkspace').evaluate(el => getComputedStyle(el).display), 'grid');
@@ -50,6 +52,42 @@ try {
   assert.deepEqual(errors, []);
   await context.close();
   console.log('One retry per failed static dependency, one boot, no repeated data requests and persistent errors remain visible.');
+
+  // A slow successful entry must run exactly once. Two failures must show
+  // the independent retry control instead of waiting for the boot timeout.
+  for (const slow of [true,false]) {
+    const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
+    const isolated = await browser.newContext({baseURL,viewport:{width:375,height:812},serviceWorkers:'block'});
+    await isolated.route('**/*', route => {
+      const req = route.request();
+      return req.method()==='GET' && new URL(req.url()).origin===baseURL ? route.continue() : route.abort();
+    });
+    await isolated.routeWebSocket('**/*',()=>{});
+    const login = await isolated.newPage();
+    const attempts = [], pageErrors = [];
+    login.on('pageerror', error=>pageErrors.push(error.message));
+    let release;
+    const hold=new Promise(resolve=>{ release=resolve; });
+    await login.route(url => url.origin===baseURL && url.pathname===entry, async route => {
+      attempts.push(new URL(route.request().url()).searchParams.get('gc_asset_retry'));
+      if (!slow) return route.fulfill({status:500,contentType:'text/plain',body:''});
+      await hold;
+      return route.fallback();
+    });
+    try {
+      await login.goto('/staff-os-v5.html',{waitUntil:'domcontentloaded'});
+      release();
+      await login.waitForLoadState('load');
+      await login.locator(slow ? '#loginPassword' : '#gcBootRetry').waitFor({timeout:12000});
+      assert.deepEqual(attempts,slow ? [null] : [null,'1']);
+      assert.equal(await login.locator('#loginEmail').count(),slow ? 1 : 0);
+      assert.deepEqual(pageErrors,[]);
+    } finally {
+      release();
+      await isolated.close();
+    }
+  }
+  console.log('Slow login boots once and a failed retry presents recovery without an automatic reload loop.');
 
   // A prolonged workspace outage must leave the original controller usable.
   for (const asset of [desk,deskCSS]) {

@@ -8,7 +8,7 @@ const browser = await launchStaffBrowser();
 const stats = '.ws-stat .ws-value bdi';
 const codes = '.ws-list .ws-code';
 const overflow = async (page,more='') => page.evaluate(extra=>{
-  const selectors = 'html, #view, .topbar, #pageTitle, .ws-board, .ws-row, .ws-focus, .ws-panel, .ws-stat, .ws-legend button, .ws-hub, .ws-hub .gcs-places button, .ws-hub .ws-routes, .ws-finder, .ws-results button, #gcStaffMobileDock, .ws-welcome h1';
+  const selectors = 'html, #view, .topbar, .ws-search > span, #pageTitle, .ws-board, .ws-row, .ws-focus, .ws-panel, .ws-stat, .ws-legend button, .ws-hub, .ws-hub .gcs-places button, .ws-hub .ws-routes, .ws-finder, .ws-results button, #gcStaffMobileDock, .ws-welcome h1';
   return [...document.querySelectorAll(selectors+extra)].filter(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth+1)
     .map(x=>[x.id||x.className,x.scrollWidth,x.clientWidth]);
 },more);
@@ -111,6 +111,16 @@ try {
   for(const [key,name] of Object.entries({dubai:'dubai',china:'shanghai',usa:'manhattan',erbil:'erbil'})){
     await checkPhoto(page.locator('.ws-city-'+key),name);
   }
+  const originalSize=page.viewportSize();
+  for (const width of [320,390,600,760,900,1366,1440]) {
+    await page.setViewportSize({width,height:originalSize.height});
+    const clipped=await page.locator('.ws-hub [data-place]').evaluateAll(cards=>cards
+      .filter(el=>el.getClientRects().length && el.scrollHeight>el.clientHeight+2)
+      .map(el=>el.dataset.place));
+    assert.deepEqual(clipped,[],'Branch labels clipped after resizing to '+width);
+    assert.deepEqual(await overflow(page),[]);
+  }
+  await page.setViewportSize(originalSize);
   const creditLink=page.locator('#view .ws-photo-source');
   assert.equal(await creditLink.getAttribute('rel'),'noopener noreferrer');
   const sources=await context.newPage();

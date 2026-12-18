@@ -5,7 +5,8 @@
   const labels = {
     find: ['گەڕان بەدوای بەش یان کۆدی بار', 'ابحث عن قسم أو رمز شحنة', 'Search sections or load codes'],
     search: ['گەڕان', 'بحث', 'Search'],
-    findShort: ['گەڕان بەدوای بەش و بار','ابحث عن قسم أو شحنة','Search sections or loads'],
+    findShort: ['گەڕان بەدوای بەش و بار','ابحث عن قسم أو شحنة','Find loads or tabs'],
+    moreTools: ['ڕاپۆرت و ئامرازەکان','التقارير والأدوات','Reports & tools'],
     tools: ['ئامرازەکان', 'الأدوات', 'Tools'],
     sections: ['بەشەکان', 'الأقسام', 'Sections'],
     close: ['داخستن', 'إغلاق', 'Close'],
@@ -408,21 +409,81 @@
       heading.setAttribute('translate','no');
       heading.textContent=t('choose');
     }
-    for (const btn of hub.querySelectorAll('[data-place],[data-warehouse-place]')) {
-      const key = btn.dataset.place || btn.dataset.warehousePlace;
+    for (const btn of hub.querySelectorAll('[data-place],[data-warehouse-place],[data-warehouse-origin]')) {
+      const key = btn.dataset.place || btn.dataset.warehousePlace || btn.dataset.warehouseOrigin;
       if (!places.includes(key)) continue;
       const routesByOrigin = window.gcCargoKit?.ROUTES || {};
       const available = key==='erbil' ? [...new Set(Object.values(routesByOrigin).flat())] : routesByOrigin[key] || [];
       const routes = available.filter(mode=>modes.includes(mode));
       const loads = rows?.filter(row=>key==='erbil' ? ['shipped','arrived'].includes(row.status) : row.origin===key && row.status!=='closed');
       const snippet = warehouse ? '' : `<span class="ws-branch-tally">${rows && rows.length<200 ? `<bdi>${count(loads.length)}</bdi> ${unitText('active',loads.length)}` : ''}</span>`;
-      const desc = warehouse ? `<small>${key==='erbil'?t('arrived'):t('receiving')}</small>` : '';
+      const desc = btn.dataset.warehouseOrigin ? `<small>${route({origin:key})}</small>` : warehouse ? `<small>${key==='erbil'?t('arrived'):t('receiving')}</small>` : '';
       btn.setAttribute('translate','no');
       btn.innerHTML=`<span class="ws-branch-graphic ws-city-${key}" aria-hidden="true"></span>
         <strong>${t(key)}${icon('arrow')}</strong>
         ${snippet}<span class="ws-routes">${routes.map(mode=>`<span>${icon(mode)}${t(mode)}</span>`).join('')}</span>`;
       if (desc) btn.insertAdjacentHTML('beforeend',desc);
     }
+  }
+
+  function cargoLabels(root) {
+    if (root.querySelector('.ws-region-photo')) photoCredits(root);
+    const more = root.querySelector('.ws-more-tools');
+    if (more) more.innerHTML = `${t('moreTools')}${icon('next')}`;
+  }
+
+  // Work only with the controls the cargo controller has already authorized.
+  // Move the original nodes so their event handlers and live counts survive.
+  function enhanceCargo(root) {
+    root.classList.add('ws-cargo');
+    // Erbil groups loads by arrival status, so it has no mode selector.
+    if (root.querySelector(':scope > .gcs-seg [data-eb]')) {
+      const title=root.querySelector(':scope > .section-head > div:first-child');
+      if (title) {
+        title.classList.add('ws-arrival-title');
+        title.insertAdjacentHTML('afterbegin','<span class="ws-region-photo ws-city-erbil" aria-hidden="true"></span>');
+      }
+    }
+    for (const card of root.querySelectorAll('.gl-region-card')) {
+      const origin=card.querySelector('[data-route-origin]')?.dataset.routeOrigin;
+      const flag=card.querySelector('.gl-region-flag');
+      if (flag && places.includes(origin)) {
+        flag.textContent='';
+        flag.classList.add('ws-region-photo','ws-city-'+origin);
+      }
+      for (const button of card.querySelectorAll('[data-route-mode]')) {
+        const mode=button.dataset.routeMode;
+        const slot=button.querySelector('.gl-region-route-icon');
+        if (slot && modes.includes(mode)) slot.innerHTML=icon(mode);
+      }
+    }
+    for (const badge of root.querySelectorAll('.gl-route')) {
+      const mode=modes.find(key=>badge.classList.contains('gl-route-'+key));
+      if (mode) badge.insertAdjacentHTML('afterbegin',icon(mode));
+    }
+    for (const button of root.querySelectorAll('[data-sec-reload][aria-label],[data-reload][aria-label]')) {
+      button.innerHTML=icon('refresh');
+    }
+    for (const button of root.querySelectorAll('.gl-open-btn')) button.insertAdjacentHTML('beforeend',icon('next'));
+    const bar=root.querySelector(':scope > .gl-ops');
+    const extra=bar ? [...bar.querySelectorAll(':scope > :is([data-op="dashboard"],[data-op="accounts"],[data-biz="transit"],[data-biz="reviews"],[data-biz="loads"])')] : [];
+    if (extra.length>=3) {
+      const more=document.createElement('button');
+      more.type='button';
+      more.className='btn ws-more-tools';
+      more.setAttribute('translate','no');
+      more.setAttribute('aria-expanded','false');
+      const group=document.createElement('div');
+      group.className='ws-extra';
+      group.id='ws-cargo-extra';
+      more.setAttribute('aria-controls',group.id);
+      more.addEventListener('click',()=>{
+        more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
+      });
+      group.append(...extra);
+      bar.append(more,group);
+    }
+    cargoLabels(root);
   }
 
   // A new session or a tab refresh receives a new reader. An in-flight request
@@ -534,6 +595,8 @@
         if (label) label.textContent=t('individual');
       }
       if (branch?.isConnected) branchCards(branch,branchRows);
+      const cargo=view.querySelector(':scope > .ws-cargo');
+      if (cargo) cargoLabels(cargo);
       shell.querySelector('.ws-finder')?.close();
     };
     function sync() {
@@ -542,6 +605,8 @@
       const hub=view.querySelector(':scope > .gcs > .gcs-places')?.parentElement;
       if (!board?.isConnected) { board=null;renderBoard=null;read=null; }
       if (!branch?.isConnected) { branch=null;branchRows=null; }
+      const cargo=view.querySelector(':scope > .gl:not(.ws-cargo)');
+      if (cargo) enhanceCargo(cargo);
       if (hero) arrangeTools();
       if (hero && !board) {
         stamp=Date.now();

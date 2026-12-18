@@ -36,9 +36,12 @@
     link.href = url.href;
   };
   window.addEventListener('error', event => recoverStyle(event.target, true), true);
-  window.addEventListener('load', () => {
+  const recoverStyles = () => {
     document.querySelectorAll('link[rel="stylesheet"]').forEach(link => recoverStyle(link));
-  }, { once: true });
+  };
+  // A failed entry script may itself have been retried by the watchdog after load.
+  if (document.readyState === 'complete') recoverStyles();
+  else window.addEventListener('load', recoverStyles, { once: true });
 
   const style = document.createElement('style');
   style.textContent = [
