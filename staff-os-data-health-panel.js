@@ -48,6 +48,7 @@
         cache: 'no-store'
       });
       const data = await response.json().catch(() => ({}));
+      if (!view.isConnected || view.dataset.gcView!=='overview' || (await window.gcSupabase?.auth?.getSession?.())?.data?.session?.user?.id!==session.user?.id)return;
       if (!response.ok || !data.quality || !data.workflow) {
         throw new Error(data.error || 'نەتوانرا دۆخی سیستەم بخوێندرێتەوە.');
       }
@@ -76,8 +77,8 @@
           '<button type="button" class="gc-action-center-refresh" data-gc-action-refresh>نوێکردنەوە ↻</button>' +
         '</div>' +
         '<div class="gc-action-center-grid">' +
-          metric('ڕیزی Excel بۆ پشکنین', pending, 'چاوەڕێی پشکنین یان ڕێکخستنی ستوون', pending ? 'warning' : 'normal') +
-          metric('ئاگادارکردنەوەی سەرنەکەوتوو', failed, [channelCount('ئیمەیل', failedByChannel.email), channelCount('WhatsApp', failedByChannel.whatsapp), channelCount('SMS', failedByChannel.sms)].join(' · '), failed ? 'danger' : 'normal') +
+          (w.can_review===false?'':metric('ڕیزی Excel بۆ پشکنین', pending, 'چاوەڕێی پشکنین یان ڕێکخستنی ستوون', pending ? 'warning' : 'normal')) +
+          (w.can_monitor===false?'':metric('ئاگادارکردنەوەی سەرنەکەوتوو', failed, [channelCount('ئیمەیل', failedByChannel.email), channelCount('WhatsApp', failedByChannel.whatsapp), channelCount('SMS', failedByChannel.sms)].join(' · '), failed ? 'danger' : 'normal')) +
           metric('بار لەسەر ڕاگرتن', held, 'ڕاگیراوە · چاوەڕێی پێداچوونەوەی ستاف', held ? 'warning' : 'normal') +
           metric('بارە کۆنەکان', q.stale_72h, 'بێ نوێکردنەوە زیاتر لە 72 کاتژمێر', q.stale_72h ? 'warning' : 'normal') +
           metric('بێ کۆدی GC', q.missing_gc, 'پێویستە بە کڕیارەوە ببەسترێنەوە', q.missing_gc ? 'warning' : 'normal') +

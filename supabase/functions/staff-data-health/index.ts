@@ -54,83 +54,13 @@ Deno.serve(async (req) => {
       return out(req, { error: 'Staff permission required' }, 403)
     }
 
-    // Return only aggregate workflow counters. No customer names, recipients,
-    // message bodies, shipment IDs, or notification payloads leave this endpoint.
-    const [
-      shipmentsResult, eventsResult, warehouseResult, financeResult, alertsResult,
-      tasksResult, excelPendingResult, failedAllResult, failedEmailResult,
-      failedWhatsAppResult, failedSmsResult
-    ] = await Promise.all([
-      db.from('shipments').select(
-        'id,tracking_id,customer_gc_code,status,transport_mode,operational_status,current_location_label,tracking_updated_at,created_at'
-      ).limit(5000),
-      db.from('shipment_tracking_events').select('shipment_id').limit(10000),
-      db.from('warehouse_receipts').select('id,shipment_id,received_at').limit(5000),
-      db.from('finance_transactions').select('id,created_at').limit(5000),
-      db.from('staff_alerts').select('id,created_at').limit(1000),
-      db.from('staff_tasks').select('id,status').limit(2000),
-      db.from('excel_import_rows').select('id', { count: 'exact', head: true })
-        .in('review_status', ['unreviewed', 'needs_mapping']),
-      db.from('notification_outbox').select('id', { count: 'exact', head: true }).eq('status', 'failed'),
-      db.from('notification_outbox').select('id', { count: 'exact', head: true })
-        .eq('status', 'failed').eq('channel', 'email'),
-      db.from('notification_outbox').select('id', { count: 'exact', head: true })
-        .eq('status', 'failed').eq('channel', 'whatsapp'),
-      db.from('notification_outbox').select('id', { count: 'exact', head: true })
-        .eq('status', 'failed').eq('channel', 'sms')
-    ])
-
-    const results = [
-      shipmentsResult, eventsResult, warehouseResult, financeResult, alertsResult,
-      tasksResult, excelPendingResult, failedAllResult, failedEmailResult,
-      failedWhatsAppResult, failedSmsResult
-    ]
-    for (const result of results) if (result.error) throw result.error
-
-    const shipments = shipmentsResult.data || []
-    const eventIds = new Set((eventsResult.data || []).map((row: any) => String(row.shipment_id)))
-    const now = Date.now()
-    const stale = shipments.filter((shipment: any) =>
-      !shipment.tracking_updated_at ||
-      now - new Date(shipment.tracking_updated_at).getTime() > 72 * 3600 * 1000
-    )
-    const onHold = shipments.filter((shipment: any) =>
-      ['on_hold', 'hold'].includes(String(
-        shipment.operational_status || shipment.status || ''
-      ).toLowerCase())
-    ).length
-
-    return out(req, {
-      ok: true,
-      generated_at: new Date().toISOString(),
-      staff: staffResult.data,
-      quality: {
-        shipments: shipments.length,
-        missing_gc: shipments.filter((s: any) => !s.customer_gc_code).length,
-        missing_mode: shipments.filter((s: any) => !s.transport_mode).length,
-        missing_operational_status: shipments.filter((s: any) => !s.operational_status).length,
-        missing_timeline: shipments.filter((s: any) => !eventIds.has(String(s.id))).length,
-        stale_72h: stale.length,
-        warehouse_receipts: (warehouseResult.data || []).length,
-        finance_transactions: (financeResult.data || []).length,
-        alerts: (alertsResult.data || []).length,
-        tasks_open: (tasksResult.data || []).filter((task: any) =>
-          !['done', 'cancelled'].includes(String(task.status))
-        ).length
-      },
-      workflow: {
-        excel_review_pending: excelPendingResult.count || 0,
-        notifications_failed: failedAllResult.count || 0,
-        notifications_failed_by_channel: {
-          email: failedEmailResult.count || 0,
-          whatsapp: failedWhatsAppResult.count || 0,
-          sms: failedSmsResult.count || 0
-        },
-        shipments_on_hold: onHold
-      }
-    })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    return out(req, { error: message }, /Unauthorized/i.test(message) ? 401 : 500)
+    // Database aggregation respects the caller's branch, the active batch
+    // state and the shipment lifecycle, including datasets above REST limits.
+    const counts = await db.rpc('gc_operational_counts',{p_actor:user.data.user.id})
+    if (counts.error || !counts.data?.quality || !counts.data?.workflow) throw Error('status')
+    return out(req, {ok:true, generated_at:new Date().toISOString(), staff:staffResult.data,
+      quality:counts.data.quality, workflow:counts.data.workflow})
+  } catch {
+    return out(req, { error: 'Data health unavailable' }, 503)
   }
 })

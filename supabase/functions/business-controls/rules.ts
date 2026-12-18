@@ -1,3 +1,4 @@
+import { scheduled } from './safety.ts'
 // The browser supplies a business action, never a table, an actor or a role.
 type Row = Record<string, any>
 type Db = any
@@ -281,6 +282,13 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
       }))}
     }
     case 'quote': return quote(db,input)
+    case 'assurance': {
+      guard(who.role==='super_admin')
+      const summary=result(await db.rpc('gc_staff_assurance',{p_actor:who.id}))
+      if(!Array.isArray(summary?.staff)) throw new Fault(503,'unavailable')
+      const [domain,backup]=await Promise.all([scheduled('production-domain-watch.yml'),scheduled('backup.yml')])
+      return {...summary,domain,backup}
+    }
     case 'owner': {
       guard(who.role==='super_admin')
       const [snapshot,channel]=await Promise.all([db.rpc('gc_owner_snapshot',{p_actor:who.id}),channelHealth(db)])

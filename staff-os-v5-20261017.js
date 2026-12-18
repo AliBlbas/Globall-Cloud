@@ -595,6 +595,10 @@
             else if (/too many requests|rate limit/i.test(raw)) msg.textContent = 'هەوڵی زۆر دراوە؛ چەند خولەک چاوەڕێ بکە و دووبارە هەوڵ بدە.';
             else if (/failed to fetch|network|load failed/i.test(raw)) msg.textContent = 'پەیوەندی ئینتەرنێت یان Supabase کێشەی هەیە. ئینتەرنێتەکەت بپشکنە و دووبارە هەوڵ بدە.';
             else msg.textContent = raw || 'چوونەژوورەوە سەرکەوتوو نەبوو.';
+            if (/invalid login credentials|too many requests|rate limit/i.test(raw)) {
+              const warning=window.gcRejectedSignIn?.();
+              if(warning)msg.textContent=warning;
+            }
           }
         } finally {
           btn.disabled = false;
@@ -626,6 +630,10 @@
       } catch (err) {
         const local = ['کۆدی 6 ژمارەیی بنووسە','2FA factor نەدۆزرایەوە'].includes(err?.message);
         msg.textContent = uiText(local ? err.message : 'پشتڕاستکردنەوەی 2FA سەرکەوتوو نەبوو.');
+        if (!local && (err?.status===400 || err?.status===422 || err?.status===429)) {
+          const warning=window.gcRejectedSignIn?.();
+          if(warning)msg.textContent=warning;
+        }
         document.getElementById('mfaCode')?.focus();
       } finally { btn.disabled = false; }
     };

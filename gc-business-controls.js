@@ -534,6 +534,7 @@
       const target=root.querySelector('#financeTop .actions');
       if(target && !target.querySelector('[data-biz]')) target.insertAdjacentHTML('beforeend',controls(['cash','aging','loads']));
     }
+    window.GCTools?.mount(root,tab);
     if(tab==='overview'||tab==='alerts')mountSupport(root.querySelector('[data-biz-tools],.gc-live-wh-hero-actions'));
     if(root.querySelector('[data-biz="warehouse"]')) updateFlags();
   }
