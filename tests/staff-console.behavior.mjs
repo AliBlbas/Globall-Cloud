@@ -178,16 +178,25 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
 // Exercise the real Staff overview renderer with unavailable and available feeds.
 {
   const source = read('staff-os-v5-20261017.js')
-  const renderer = source.slice(source.indexOf('  async function loadOverview()'), source.indexOf('  async function renderShipments(')).trim()
-  const view = { innerHTML: '' }
+  const renderer = source.slice(source.indexOf('  function loadOverview()'), source.indexOf('  async function renderShipments('))
+    .replace(/  function updateOverviewSections\([\s\S]+?(?=  function renderOverview)/,
+      'function updateOverviewSections(view, sections, html) { view.innerHTML = html }\n')
+  const retry = { onclick: null }
+  const view = {
+    innerHTML: '', isConnected: true, replaceChildren() { this.innerHTML = '' },
+    querySelectorAll: () => [],
+    querySelector: selector => selector === '[data-overview-retry]' && view.innerHTML.includes('data-overview-retry') ? retry : null
+  }
   const retries = []
   let unavailable = true
   let finance = true
   let financeCalls = 0
   let ledger = []
   let notices = []
+  let holdLog = null
   const api = async kind => {
     if (kind === 'finance') financeCalls++
+    if (kind === 'log' && holdLog) await holdLog
     if (unavailable) throw Error('Load failed <network>')
     if (kind === 'finance') return {transactions: ledger}
     if (kind === 'alerts') return {items: notices}
@@ -197,26 +206,35 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   const context = {
     activeTabLoadId: 1, state: { tab: 'overview', staff: { id: 'fixture', role: 'operations' }, data: {} },
     canViewFinance: () => finance, ops: api, account: api,
-    document: {
-      getElementById: () => view, querySelectorAll: () => [],
-      querySelector: selector => selector === '[data-overview-retry]' ? { addEventListener: (_, fn) => retries.push(fn) } : null
-    },
+    document: { getElementById: () => view },
+    updateBadges() {}, requestAnimationFrame: callback => setImmediate(callback),
+
     loadTab: (...args) => retries.push(args), number: String, money: n => '$' + n,
     errorText: err => err.message, esc: v => String(v).replaceAll('<', '&lt;'),
     date: () => '16.12.2026', MODES: [], modeLabel: String,
   }
-  const render = vm.runInNewContext(`(${renderer})`, context)
-  await render()
+  const render = vm.runInNewContext(`${renderer}\nloadOverview`, context)
+  const flush = () => new Promise(resolve=>setImmediate(()=>setImmediate(resolve)))
+  render()
+  check('overview paints immediately without presenting pending data as errors', view.innerHTML.includes('کۆی بارەکان</span><strong>—</strong>') && !view.innerHTML.includes('gc-dashboard-health'))
+  await flush()
   check('missing feeds show diagnostics with escaped details and no invented shipment or health numbers',
     view.innerHTML.includes('gc-dashboard-health') && view.innerHTML.includes('&lt;network>') &&
     view.innerHTML.includes('کۆی بارەکان</span><strong>—</strong>') && !view.innerHTML.includes('60%</strong>'))
-  check('overview retry reloads only the dashboard', retries.length === 1)
-  retries[0]()
-  check('the retry action refreshes overview', retries[1]?.[0] === 'overview' && retries[1]?.[1] === true)
+  check('overview retry reloads only the dashboard', typeof retry.onclick === 'function')
+  retry.onclick?.()
+  check('the retry action refreshes overview', retries[0]?.[0] === 'overview' && retries[0]?.[1] === true)
   unavailable = false
   finance = false
   financeCalls = 0
-  await render()
+  let releaseLog
+  holdLog = new Promise(resolve=>{ releaseLog=resolve })
+  render()
+  await flush()
+  check('shipments render before a delayed audit feed', view.innerHTML.includes('کۆی بارەکان</span><strong>1</strong>') && view.innerHTML.includes('لە بارکردندایە…'))
+  releaseLog()
+  await flush()
+  holdLog = null
   check('the priority card is ahead of metrics and administrative panels',
     view.innerHTML.indexOf('gc-dashboard-priority') < view.innerHTML.indexOf('tower-kpis') &&
     view.innerHTML.indexOf('tower-kpis') < view.innerHTML.indexOf('gc-customer-bridge-panel'))
@@ -232,7 +250,8 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     { type:'customer_payment', amount_usd:12, created_at:'2026-10-16' },
   ]
   notices = Array.from({length:23},() => ({title:'Unread staff notice',read_by:[]}))
-  await render()
+  render()
+  await flush()
   check('only the confirmed fixture rows are excluded, and receipts are not called revenue or profit',
     view.innerHTML.includes('داهاتی تۆمارکراو · نەک قازانج') && view.innerHTML.includes('$737</bdi>') &&
     view.innerHTML.includes('پارەدانی تۆمارکراو') && view.innerHTML.includes('$12</bdi>') &&
