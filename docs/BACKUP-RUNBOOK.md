@@ -120,9 +120,10 @@ issue ـەکە لینکی run ـەکەی تێدایە. یەکەم هەنگاوی
 | Encrypt and upload / Back up every Storage file | token ـی R2 بەسەرچووە یان دەسەڵاتی نییە (`403`) | token ـی نوێ دروست بکە (Setup، هەنگاوی 1) و secret ـەکان نوێ بکەرەوە |
 | Back up every Storage file | `SUPABASE_SERVICE_ROLE_KEY` گۆڕاوە | key ـی نوێ دابنێ |
 | Read the backup back and check it | فایلێک لە R2 تێکچووە | جێی مەترسییە: run ـێکی تر بە دەست بکە (Run workflow)، ئەگەر دووبارە بووەوە بە Cloudflare ڕابگەیەنە |
+| Start a throwaway Supabase | پۆرتی ناوخۆیی گیرابوو (`address already in use`) | ژینگەی تاقیکردنەوە تا سێ جووت پۆرت هەوڵ دەدات. ئەگەر هەموویان گیرابوون و پاشەکەوت سەرکەوتبوو، **Re-run failed jobs** هەڵبژێرە تا هەمان کۆپی لەسەر ئامێرێکی تازە بپشکنرێت. |
 | Restore drill | وەشانی Supabase گۆڕاوە یان خشتەیەکی نوێی managed هاتووە | log ـی `restore-db` ناوی خشتەکە دەڵێت (هیچ داتایەکی تێدا نییە)؛ ئامرازەکە نوێ بکەرەوە |
 
-کە هۆکارەکە چاک کرا، **Run workflow** بکە. دوای سەرکەوتن issue ـەکە خۆی دادەخرێت.
+ئەگەر گۆڕانی کۆد پێویست بوو، دوای بڵاوکردنەوەی وەشانی نوێ **Run workflow** بکە. ئەگەر کێشەکە کاتی بوو، **Re-run failed jobs** لە هەمان وەشان هەوڵ دەداتەوە. دوای سەرکەوتن issue ـەکە خۆی دادەخرێت.
 
 ## Restore · گەڕاندنەوە
 

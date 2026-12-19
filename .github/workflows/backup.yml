@@ -147,16 +147,20 @@ jobs:
           node scripts/backup/cli.mjs preflight --for drill
 
       - name: Start a throwaway Supabase on this runner
-        run: scripts/backup/local-supabase.sh start "$RUNNER_TEMP/drill"
+        run: scripts/backup/local-supabase.sh start-ci "$RUNNER_TEMP/drill"
 
       - name: Download and decrypt the new backup
         run: node scripts/backup/cli.mjs fetch-db --set "$DB_SET" --out "$RUNNER_TEMP/restore"
 
       - name: Restore the database into the throwaway copy
-        run: node scripts/backup/cli.mjs restore-db --dir "$RUNNER_TEMP/restore" --db-url postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          . "$RUNNER_TEMP/drill/drill.env"
+          node scripts/backup/cli.mjs restore-db --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB_URL"
 
       - name: Compare the restored copy with the backup
-        run: node scripts/backup/cli.mjs check-restore --dir "$RUNNER_TEMP/restore" --db-url postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          . "$RUNNER_TEMP/drill/drill.env"
+          node scripts/backup/cli.mjs check-restore --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB_URL"
 
       - name: Restore every file into the throwaway copy
         run: |

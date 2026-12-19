@@ -36,7 +36,6 @@ env:
   R2_SECRET_ACCESS_KEY: selftest-stand-in-value
   BACKUP_PASSPHRASE: selftest-stand-in-passphrase
   SUPABASE_PROJECT_REF: selftest
-  DRILL_DB: postgresql://postgres:postgres@127.0.0.1:54322/postgres
 
 jobs:
   selftest:
@@ -72,7 +71,7 @@ jobs:
           for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:9000/ && break; sleep 0.5; done
 
       - name: Start a local Supabase that plays production
-        run: scripts/backup/local-supabase.sh start "$RUNNER_TEMP/prod"
+        run: scripts/backup/local-supabase.sh start-ci "$RUNNER_TEMP/prod"
 
       - name: Give it data, files, a login, policies, triggers and a cron job
         run: |
@@ -98,20 +97,21 @@ jobs:
       - name: Stop "production" and start an empty Supabase
         run: |
           scripts/backup/local-supabase.sh stop "$RUNNER_TEMP/prod"
-          scripts/backup/local-supabase.sh start "$RUNNER_TEMP/drill"
+          scripts/backup/local-supabase.sh start-ci "$RUNNER_TEMP/drill"
 
       - name: Restore with the daily workflow's commands
         run: |
           set -a; . "$RUNNER_TEMP/drill/drill.env"; set +a
           node scripts/backup/cli.mjs fetch-db --set latest --out "$RUNNER_TEMP/restore"
-          node scripts/backup/cli.mjs restore-db --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB"
-          node scripts/backup/cli.mjs check-restore --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB"
+          node scripts/backup/cli.mjs restore-db --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB_URL"
+          node scripts/backup/cli.mjs check-restore --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB_URL"
           RESTORE_SUPABASE_KEY="$DRILL_SERVICE_KEY" node scripts/backup/cli.mjs restore-storage --set latest --to-url "$DRILL_API_URL" --apply --after-db-restore
 
       - name: The restored copy works like the original
         run: |
+          . "$RUNNER_TEMP/drill/drill.env"
           node tests/support/backup-selftest.mjs check "$RUNNER_TEMP/drill/drill.env"
-          psql "$DRILL_DB" -X -q -At -f tests/support/backup-selftest-check.sql
+          psql "$DRILL_DB_URL" -X -q -At -f tests/support/backup-selftest-check.sql
 
       - name: Production stays out of reach
         run: |

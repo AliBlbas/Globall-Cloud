@@ -757,6 +757,79 @@ function startFakeGitHub(issues) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) })))
 }
 
+// A fresh runner can already have outbound connections using Docker's
+// default Supabase ports. Simulate the CLI contract, without using Docker.
+{
+  const work = mkdtempSync(join(tmpdir(), 'gc-drill-runner-'))
+  try {
+    writeFileSync(join(work, 'npx'), `#!/usr/bin/env bash
+set -eu
+echo "$3 \${SUPABASE_API_PORT:-default} \${SUPABASE_DB_PORT:-default}" >> attempts
+case "$3" in
+  init) mkdir supabase ;;
+  start)
+    echo "private-local-output"
+    case "$CASE" in
+      other) echo "container failed health check" >&2; exit 1 ;;
+      busy-api) if [ "$SUPABASE_API_PORT" = 15421 ]; then echo "Bind for 0.0.0.0:$SUPABASE_API_PORT failed: port is already allocated" >&2; exit 1; fi ;;
+      busy-db|busy-all)
+        if [ "$SUPABASE_DB_PORT" != 17422 ] || [ "$CASE" = busy-all ]; then
+          echo "failed to bind host port for 0.0.0.0:$SUPABASE_DB_PORT:172.18.0.2:5432/tcp: address already in use" >&2
+          exit 1
+        fi ;;
+    esac ;;
+  stop) [ "$4" = --no-backup ] ;;
+  status)
+    db="127.0.0.1:\${SUPABASE_DB_PORT:-54322}"
+    api="127.0.0.1:\${SUPABASE_API_PORT:-54321}"
+    if [ "$CASE" = wrong-db ]; then db="remote.example:5432"; fi
+    if [ "$CASE" = wrong-api ]; then api="127.0.0.1:54321"; fi
+    echo "DRILL_API_URL=\\"http://$api\\""
+    echo "DRILL_DB_URL=\\"postgresql://postgres:postgres@$db/postgres\\""
+    echo 'DRILL_SERVICE_KEY="local.mock-service"'
+    if [ "$CASE" != missing ]; then echo 'DRILL_ANON_KEY="local.mock-anon"'; fi
+    if [ "$CASE" = duplicate ]; then echo 'DRILL_API_URL=http://remote.example'; fi
+    if [ "$CASE" = unsafe ]; then echo 'DRILL_ANON_KEY=$(false)'; fi ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o700 })
+    const run = (mode, action = 'start-ci') => {
+      const dir = join(work, mode, 'drill')
+      const result = spawnSync('bash', [join(ROOT, 'scripts/backup/local-supabase.sh'), action, dir], {
+        encoding: 'utf8', timeout: 10000, env: { PATH: `${work}:${process.env.PATH}`, CASE: mode, RUNNER_TEMP: join(work, mode) },
+      })
+      const file = join(dir, 'drill.env')
+      return { status: result.status, output: result.stdout + result.stderr,
+        calls: readFileSync(join(dir, 'attempts'), 'utf8').trim().split('\n'),
+        env: existsSync(file) ? readFileSync(file, 'utf8') : '', mode: existsSync(file) ? statSync(file).mode & 0o777 : 0 }
+    }
+    const clean = run('free')
+    check('the drill uses a matched pair outside the common ephemeral range', clean.status === 0 &&
+      clean.env.includes('@127.0.0.1:15422/postgres') && clean.env.includes('DRILL_API_URL=http://127.0.0.1:15421'))
+    check('runner keys stay out of the log and status file is private', clean.mode === 0o600 && !/private-local-output|local\.mock/.test(clean.output))
+    check('a second runner start refuses to replace an existing project', run('free').status === 1)
+    const dbBusy = run('busy-db')
+    check('database bind failures restart only the empty stack, then use the last pair', dbBusy.status === 0 &&
+      dbBusy.env.includes('@127.0.0.1:17422/postgres') && dbBusy.env.includes('DRILL_API_URL=http://127.0.0.1:17421') &&
+      same(dbBusy.calls.map(s => s.split(' ')[0]), ['init','start','stop','start','stop','start','status']))
+    const apiBusy = run('busy-api')
+    check('API bind failures also move the database and its check to the same pair', apiBusy.status === 0 &&
+      apiBusy.env.includes('127.0.0.1:16421') && apiBusy.env.includes('127.0.0.1:16422'))
+    const full = run('busy-all')
+    check('bounded attempts leave no drill URL on failure', full.status === 1 && !full.env && full.calls.filter(s => s.startsWith('start ')).length === 3)
+    const other = run('other')
+    check('an unrelated startup error is not retried', other.status === 1 && !other.env && other.calls.length === 2)
+    for (const mode of ['wrong-db','wrong-api','missing','duplicate','unsafe']) {
+      const bad = run(mode)
+      check(`invalid or mismatched CLI status is refused (${mode})`, bad.status === 1 && !bad.env && !bad.output.includes('local.mock'))
+    }
+    const manual = run('manual', 'start')
+    check('manually started stacks keep their configured ports', manual.status === 0 && manual.env.includes('127.0.0.1:54322'))
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
 // ------------------------------------------------------------------ workflow wiring
 
 const wf = existsSync(join(ROOT, '.github/workflows/backup.yml')) ? read('.github/workflows/backup.yml') : ''
@@ -773,7 +846,12 @@ check('only the backup job holds production credentials; the drill can only read
 check('no workflow step puts event text straight into a shell command', ![...(wf + selftest).matchAll(/run: [^\n]*\$\{\{/g)].length && !/\$\{\{ *github\.event\.(issue|pull_request|comment|head_commit)/.test(wf + selftest))
 check('the workflow never echoes commands (set -x)', !/set -[a-z]*x/.test(wf + selftest))
 check('both drills fill in the file rows that restore-db brought back (--after-db-restore)', /restore-storage[^\n]*--after-db-restore/.test(wf) && /restore-storage[^\n]*--after-db-restore/.test(selftest))
-check('the restore drill restores only into the local database on the runner', wf.includes('postgresql://postgres:postgres@127.0.0.1:54322/postgres') && !/restore-db[^\n]*SUPABASE_DB_URL/.test(wf))
+check('both drills restore and compare only on the confirmed runner database', [wf, selftest].every(text => {
+  const target = text.slice(text.indexOf('local-supabase.sh start-ci "$RUNNER_TEMP/drill"'))
+  return target.includes('. "$RUNNER_TEMP/drill/drill.env"') && !text.includes(':54322/') &&
+    ['restore-db', 'check-restore'].every(cmd => target.includes(`cli.mjs ${cmd} --dir "$RUNNER_TEMP/restore" --db-url "$DRILL_DB_URL"`)) &&
+    !/restore-db[^\n]*SUPABASE_DB_URL/.test(text)
+}))
 check('failures open a GitHub issue and every run is recorded', /alert --result/.test(wf) && /record --stamp/.test(wf) && /issues: write/.test(wf))
 check('the self-test runs on backup changes without any secrets', /pull_request:/.test(selftest) && selftest.includes('scripts/backup/**') && !/secrets\./.test(selftest))
 const ls = readdirSync(join(ROOT, 'scripts/backup')).sort()
