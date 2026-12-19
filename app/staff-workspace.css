@@ -640,10 +640,10 @@
     .ws-staff .ws-hub .gcs-places > button { container-type:inline-size!important }
     .ws-staff .ws-hub .ws-branch-graphic { height:62.5cqi!important; aspect-ratio:auto!important }
   }
-  .ws-staff .ws-city-dubai { --ws-photo:url("/app/staff-photos/dubai.jpg?v=20261218-photos-1") }
-  .ws-staff .ws-city-china { --ws-photo:url("/app/staff-photos/shanghai.jpg?v=20261218-photos-1") }
-  .ws-staff .ws-city-usa { --ws-photo:url("/app/staff-photos/manhattan.jpg?v=20261218-photos-1") }
-  .ws-staff .ws-city-erbil { --ws-photo:url("/app/staff-photos/erbil.jpg?v=20261218-photos-1") }
+  .ws-staff .ws-city-dubai { --ws-photo:url("/app/staff-photos/dubai.webp?v=20261219-branch-images-1") }
+  .ws-staff .ws-city-china { --ws-photo:url("/app/staff-photos/shanghai.webp?v=20261219-branch-images-1") }
+  .ws-staff .ws-city-usa { --ws-photo:url("/app/staff-photos/manhattan.webp?v=20261219-branch-images-1") }
+  .ws-staff .ws-city-erbil { --ws-photo:url("/app/staff-photos/erbil.webp?v=20261219-branch-images-1") }
   .ws-staff #view .ws-photo-source {
     display:flex!important; min-height:44px!important; justify-content:center!important; align-items:center!important;
     width:fit-content!important; margin:5px auto 0!important; font-size:12px!important; font-weight:500!important;
