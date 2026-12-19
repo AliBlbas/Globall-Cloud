@@ -39,6 +39,26 @@ try{
    if(process.env.GC_PROOF)await panel.screenshot({path:process.env.GC_PROOF+'-assurance-'+lang+'.png'});
  }
  assert.equal(requests,1);
+ assert.match(await panel.innerText(),/Admins without 2FA/);
+ assert.match(await panel.innerText(),/Super admin/);
+ // A verified manual backup cannot fill a missed daily slot. Erbil is UTC+3.
+ const run=at=>({last:{at:'2026-12-'+at+'Z',id:101,state:'passed'}});
+ const prev=run('18T00:25:00');
+ for(const [checked,backup,label] of [
+   ['19T00:22:00',prev,'Passed'],['19T00:23:00',prev,'Awaiting scheduled run'],
+   ['19T02:22:59',prev,'Awaiting scheduled run'],['19T02:23:00',prev,'Overdue'],
+   ['19T02:35:00',run('19T00:26:00'),'Passed'],['19T06:00:00',run('19T05:23:44'),'Passed after delay'],
+   ['19T07:00:00',{last:{...run('19T05:23:00').last,state:'running'}},'In progress'],
+   ['19T07:30:00',{last:{...run('19T05:23:00').last,state:'running'}},'Overdue'],
+   ['19T02:30:00',null,'Unknown'],['19T03:00:00',{},'Overdue'],['19T03:00:00',run('19T16:00:00'),'Unknown']
+ ]){
+    snapshot.checked_at='2026-12-'+checked+'Z';snapshot.backup=backup;
+    await panel.locator('[data-work-refresh]').click();
+    const cell=panel.locator('article').filter({hasText:'Last scheduled backup'}).locator('strong');
+    await cell.getByText(label,{exact:true}).waitFor({timeout:5000});
+    assert.ok((await panel.innerText()).includes('Restore verified'));
+ }
+
  const notices=await p.evaluate(()=>Array.from({length:5},()=>window.gcRejectedSignIn()));
  assert.equal(notices[3],'');assert.match(notices[4],/sign-in failures/);
  assert.ok(await p.evaluate(()=>JSON.parse(localStorage.getItem('gc-staff-rejected-v1')).every(x=>typeof x==='number')));

@@ -25,7 +25,12 @@
     notes:['کات بە کاتی هەولێرە. پشکنینی خۆکاری سایت هەر ١٥ خولەک و پاشەکەوتی خۆکار ٠٣:٢٣ دیاری کراون. هەوڵی دەستی بە جیا دەژمێردرێت. دۆخی GitHub دەکرێت تا ٥ خولەک دواکەوێت.',
       'بتوقيت أربيل. الفحص المجدول كل ١٥ دقيقة والنسخ اليومي ٠٣:٢٣. تُعرض المحاولة اليدوية بشكل منفصل. قد تتأخر بيانات GitHub خمس دقائق.',
       'Erbil time. Site checks are scheduled every 15 minutes and backups at 03:23. Manual attempts are separate. GitHub data can lag by five minutes.'],
-    super_admin:['خاوەنکار','المالك','Owner'],admin:['بەڕێوەبەر','مدير','Administrator'],accountant:['ژمێریار','محاسب','Accountant'],
+    due:['پاشەکەوتی ئەم نۆرەیە چاوەڕێ دەکرێت','بانتظار النسخ المجدول','Awaiting scheduled run'],
+    delayed:['سەرکەوتوو بوو بە دواکەوتن','نجح بعد تأخير','Passed after delay'],
+    pendingMfa:['هەژماری بێ 2FA','حسابات بلا تحقق بخطوتين','Accounts without 2FA'],
+    urgent:['بەڕێوەبەری بێ 2FA','مسؤولون بلا تحقق بخطوتين','Admins without 2FA'],
+    timing:['پاش دوو کاتژمێر دواکەوتن دیاری دەکرێت.','يظهر التأخير بعد ساعتين من الموعد.','Delays are flagged two hours after the scheduled time.'],
+    super_admin:['سوپەر ئەدمین','المشرف العام','Super admin'],admin:['بەڕێوەبەر','مدير','Administrator'],accountant:['ژمێریار','محاسب','Accountant'],
     finance:['دارایی','المالية','Finance'],warehouse:['کۆگا','المخزن','Warehouse'],operations:['کارگێڕی','العمليات','Operations'],driver:['شۆفێر','سائق','Driver'],
     delivery:['گەیاندن','التوصيل','Delivery'],checkDetails:['وردەکاریی پشکنین','تفاصيل الفحص','View check']
   });
@@ -51,6 +56,24 @@
     return card(t(label),t(['running','failed','passed','stale'].includes(state)?state:'unknown'),
       instant(last?.at)+' '+historyLink(last?.id),state==='passed'?'gb-good':state==='running'?'':'gb-warn');
   }
+  // Match the last expected UTC slot in backup.yml. Use the server's
+  // timestamp so an incorrect device clock cannot hide a missed schedule.
+  function daily(r){
+    const ms=60000,day=1440*ms,grace=120*ms;
+    const now=Date.parse(r.checked_at),last=r.backup?.last,when=Date.parse(last?.at);
+    const slot=Math.floor((now-23*ms)/day)*day+23*ms;
+    let state='unknown';
+    if(Number.isFinite(now)&&r.backup&&(!last||(Number.isFinite(when)&&when<=now+5*ms))){
+      if(last?.state==='failed')state='failed';
+      else if(!last||when<slot)state=now>=slot+grace||when<slot-day?'stale':'due';
+      else if(last.state==='running')state=now-when>=grace?'stale':'running';
+      else if(last.state==='passed')state=when>=slot+grace?'delayed':'passed';
+    }
+    const detail=instant(last?.at)+' '+historyLink(last?.id);
+    return card(t('scheduled'),t(state),detail,state==='passed'?'gb-good':['due','running'].includes(state)?'':'gb-warn');
+  }
+  const isAdmin=x=>['super_admin','admin'].includes(x.role);
+  const priority=x=>(x.protected===true?2:0)+(isAdmin(x)?0:1);
   const kind=role=>String(role||'').startsWith('warehouse')?t('warehouse'):t(role);
   const place=k=>t(k==='uae'?'dubai':k==='erbil'?'hawler':k||'all');
   async function ping(){
@@ -91,19 +114,21 @@
     },
     draw(c,r){
       const good=r.staff.filter(x=>x.protected===true).length;
+      const staff=r.staff.slice().sort((a,b)=>priority(a)-priority(b));
       const copy=r.copy,verified=copy?.enabled===true&&copy.state==='verified'&&!copy.setup_failed&&
         [copy.backup,copy.restore,copy.report].every(x=>x==='success');
       const counted=(key,v)=>card(t(key),amount(v),'',v===0?'':'gb-warn');
       return grid(card(t('health'),t(r.ready?'working':'down'),instant(r.checked_at),r.ready?'gb-good':'gb-warn'),
         card(t('enrolled'),bdi(good+' / '+r.staff.length,'ltr'),'',good===r.staff.length?'gb-good':'gb-warn'),
         card(t('manual'),t(verified?'verified':copy?.state==='running'?'running':'warn'),instant(copy?.started_at)+' '+historyLink(copy?.run_id),verified?'gb-good':'gb-warn'),
-        history('scheduled',r.backup,36*60),history('schedule',r.domain,45),
+        daily(r),history('schedule',r.domain,45),
         card(t('worker'),instant(r.worker),'',stale(r.worker,10)?'gb-warn':''),
         counted('payments',r.stalled_payments),counted('outbox',r.failed_notifications+r.stalled_notifications),
         card(t('device'),amount(failures().length),'',failures().length>=5?'gb-warn':''),counted('inactive',r.inactive_grants))+
-        info(t('notes'))+title(t('access'))+
+        info(t('notes')+' '+t('timing'))+title(t('access'))+
+        grid(counted('urgent',staff.filter(x=>isAdmin(x)&&x.protected!==true).length),counted('pendingMfa',staff.length-good))+
         (r.staff.some(x=>x.self&&!x.protected)?tools(btn(t('enrollment'),'data-mfa-own',true)):'')+
-        table([t('staff'),t('role'),t('branch'),'2FA',t('signIn'),t('countRole'),t('grants')],r.staff.map(x=>[
+        table([t('staff'),t('role'),t('branch'),'2FA',t('signIn'),t('countRole'),t('grants')],staff.map(x=>[
           bdi(x.name),kind(x.role),place(x.branch),'<span class="gb-badge '+(x.protected?'gb-good':'gb-warn')+'">'+t(x.protected?'yes':'no')+'</span>',
           instant(x.last_login),amount(x.permissions),amount(x.grants)]));
     },
@@ -119,6 +144,99 @@
         observer.observe(document.getElementById('app'),{childList:true,subtree:true});
         setTimeout(()=>observer.disconnect(),4000);if(jump())observer.disconnect();
       };
+    }
+  });
+})();
+
+// Staff can inspect only their own sign-ins. A browser profile can have more
+// than one session. These are Auth records, not a list of devices online.
+(() => {
+  'use strict';
+  const {register,word,btn,title,card,grid,table,bdi,amount,instant,info,tools}=window.GCTools;
+  const t=word({
+    sessions:['ئامێرەکانم','أجهزتي','My devices'],
+    current:['ئەم چوونەژوورەوەیە','الجلسة الحالية','This session'],
+    more:['چوونەژوورەوەکانی تر','الجلسات الأخرى','Other sessions'],
+    started:['چوونەژوورەوە','بدء الجلسة','Signed in'],
+    checked:['دوا نوێبوونەوە','آخر تحديث','Last refresh'],
+    browser:['وێبگەڕ و ئامێر','المتصفح والجهاز','Browser and device'],
+    generic:['نادیار','غير معروف','Unknown'],
+    only:['چوونەژوورەوەیەکی تری کراوە نییە.','لا توجد جلسات أخرى مفتوحة.','You have no other open sessions.'],
+    about:['کات بە کاتی هەولێرە. یەک ئامێر دەکرێت چەند چوونەژوورەوەی هەبێت. دوا نوێبوونەوە بە مانای بەکارهێنانی ئێستا نییە.',
+      'الأوقات بتوقيت أربيل. قد تظهر عدة جلسات للجهاز نفسه. لا يعني التحديث الأخير أن الجهاز متصل الآن.',
+      'Erbil time. One device can have several sessions. The refresh time does not mean the device is online.'],
+    limit:['تەنها ٢٠ چوونەژوورەوەی نوێ پیشان دەدرێن.','تظهر أحدث ٢٠ جلسة فقط.','Showing the current session and up to 19 others.'],
+    revoke:['چوونەدەرەوە لە ئامێرەکانی تر','تسجيل الخروج من الأجهزة الأخرى','Sign out other devices'],
+    confirm:['بەڵێ، لەوانی تر بچۆ دەرەوە','تأكيد الخروج من الأجهزة الأخرى','Confirm sign out of others'],
+    verify:['تەنها ئەم چوونەژوورەوەیە دەمێنێتەوە. هەندێک داواکاریی پێشوو تا کۆتایی کاتی مۆڵەتەکە کار دەکات. ئەگەر ئامێرێکت نەناسییەوە، وشەی نهێنی بگۆڕە.',
+      'ستبقى هذه الجلسة وحدها. قد تبقى بعض الطلبات صالحة إلى أن تنتهي صلاحية رموز الدخول. غيّر كلمة المرور إذا لم تتعرف على جهاز.',
+      'Only this session will remain. Previously issued access tokens can still work until they expire. Change your password if a device looks unfamiliar.'],
+    success:['چوونەژوورەوەکانی تر کۆتاییان پێهات. تۆ هەر لە ژوورەوەیت.','انتهت الجلسات الأخرى وبقيت هذه الجلسة.','Other sessions ended. You are still signed in.'],
+    recheck:['ئەنجام پشتڕاست نەکرایەوە. لیستەکە نوێ بکەرەوە.','تعذر تأكيد النتيجة. حدّث القائمة.','Could not confirm the result. Refresh this list.'],
+    cancelAction:['پاشگەزبوونەوە','إلغاء','Cancel']
+  });
+  const platforms={iphone:'iPhone',ipad:'iPad',android:'Android',windows:'Windows',mac:'Mac',linux:'Linux'};
+  const browsers={edge:'Edge',chrome:'Chrome',safari:'Safari',firefox:'Firefox'};
+  const label=(map,k)=>Object.hasOwn(map,k)?map[k]:t('generic');
+  const display=row=>bdi(label(browsers,row.browser))+' · '+bdi(label(platforms,row.device));
+  async function fetchList(c) {
+    const client=window.gcSupabase;
+    if(!c.current()||document.hidden)throw Error('expired');
+    const {data:session,error:failed}=await client.auth.getSession();
+    if(failed||session?.session?.user?.id!==c.owner.id||!c.current())throw Error('expired');
+    const {data:d,error}=await client.rpc('gc_my_staff_sessions').abortSignal(AbortSignal.timeout(12000));
+    if(error||!c.current()||client!==window.gcSupabase||document.hidden||
+       !Number.isSafeInteger(d?.total)||d.total<1||!Array.isArray(d.sessions)||
+       d.sessions.length!==Math.min(20,d.total)||!d.sessions.every((row,i)=>row?.current_session===(i===0)&&Number.isFinite(Date.parse(row.signed_in))))throw Error('expired');
+    return d;
+  }
+  register('devices',{
+    name:()=>t('sessions'),tabs:['settings'],allow:actor=>!!actor?.id,
+    target:view=>view.querySelector('#manageMfa')?.parentElement,
+    async load(c){
+      c.dialog.dataset.private='';
+      if(!c.watch){
+        const ctrl=new AbortController();
+        c.watch=ctrl;
+        const clear=()=>{c.model=null;c.box.replaceChildren();c.dialog.close()};
+        document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()},{signal:ctrl.signal});
+        window.addEventListener('pagehide',clear,{signal:ctrl.signal});
+        c.dialog.addEventListener('close',()=>ctrl.abort(),{once:true});
+      }
+      c.confirming=false;
+      return fetchList(c);
+    },
+    error:()=>t('recheck'),
+    draw(c,d){
+      const [me,...others]=d.sessions;
+      return (c.ended&&d.total===1?info(t('success'),'gb-good'):'')+
+        grid(card(t('current'),display(me),t('started')+' · '+instant(me.signed_in),'gb-good'),
+             card(t('more'),amount(d.total-1),t('checked')+' · '+instant(d.checked_at)))+
+        info(t('about'))+(others.length?title(t('more'))+(d.total>20?info(t('limit')):'')+
+          (c.confirming?'<form data-end-others>'+info(t('verify'),'gb-warn')+tools(btn(t('cancelAction'),'data-stop'),
+            '<button type="submit" class="gb-button gb-main">'+t('confirm')+'</button>')+
+            '<span class="gb-wide" role="status" data-form-result></span></form>':tools(btn(t('revoke'),'data-confirm-others')))+
+          table([t('browser'),t('started'),t('checked')],others.map(r=>[display(r),instant(r.signed_in),instant(r.refreshed)])):
+          info(t('only'),'gb-good'));
+    },
+    bind(c,d){
+      const set=value=>{if(c.busy||!c.current())return;c.confirming=value;c.draw();
+        c.box.querySelector(value?'[data-stop]':'[data-confirm-others]')?.focus()};
+      const ask=c.box.querySelector('[data-confirm-others]'),stop=c.box.querySelector('[data-stop]');
+      if(ask)ask.onclick=()=>set(true);
+      if(stop)stop.onclick=()=>set(false);
+      c.form(c.box.querySelector('[data-end-others]'),async()=>{
+        const client=window.gcSupabase;
+        const live=await fetchList(c);
+        if(!c.current()||document.hidden||!c.confirming||client!==window.gcSupabase||
+           live.total!==d.total||live.sessions.some((row,i)=>row.signed_in!==d.sessions[i].signed_in||
+             row.browser!==d.sessions[i].browser||row.device!==d.sessions[i].device))throw Error('conflict');
+        const {error}=await client.auth.signOut({scope:'others'});
+        if(error||!c.current())throw Error('unverified');
+        const updated=await fetchList(c);
+        if(updated.total!==1||live.sessions[0].signed_in!==updated.sessions[0].signed_in)throw Error('unverified');
+        return updated;
+      },updated=>{c.confirming=false;c.ended=true;c.model=updated;c.draw()});
     }
   });
 })();
