@@ -2,7 +2,8 @@
  * Behavioural tests for Staff Console browser code that has no other test:
  * - the Analytics tab asks the server once per open and never paints over another tab;
  * - modal save buttons run once until their request finishes (no double create);
- * - no script declares the same function twice in one scope (the later one silently wins).
+ * - no script declares the same function twice in one scope (the later one silently wins);
+ * - the QR / Barcode button in a customer's details opens that customer's code.
  * Plain Node with small DOM stand-ins, so no browser is needed. Run through `npm test`.
  */
 import fs from 'node:fs'
@@ -259,6 +260,36 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   check('unread notices are distinct from the unlinked-customer warning and data completeness',
     view.innerHTML.includes('ئاگاداریی نەخوێندراوەی ستاف</span><strong>23</strong>') &&
     view.innerHTML.includes('سەرچاوەی داتا') && !view.innerHTML.includes('100%</strong>'))
+}
+
+// ---- Customer details: the QR / Barcode button (staff-os-v5-20261017.js)
+{
+  const lines = read('staff-os-v5-20261017.js').split('\n')
+  const detail = lines.find((l) => l.startsWith('  async function customerDetail(id) {'))
+  const qr = lines.find((l) => l.startsWith('  async function customerCode(id) {'))
+  check('customerDetail and customerCode are each declared on one line the test can load', Boolean(detail && qr))
+  if (detail && qr) {
+    const modals = []
+    const elements = {}
+    const element = (id) => (elements[id] ||= { id, onclick: null })
+    const context = vm.createContext({
+      state: { data: { customers: [{ id: 7, gc_code: 'GC-007', name: 'Test Customer', phone: '0750 000 0000', is_active: true }], shipments: [] } },
+      canViewFinance: () => false,
+      openModal: (title) => modals.push(title),
+      closeModal: () => {},
+      esc: String, number: String, money: String, date: String, modeLabel: String, statusLabel: String,
+      toast: () => {},
+      document: { getElementById: element },
+      window: {},
+      location: { origin: 'https://globallcloud.com' },
+    })
+    vm.runInContext(`${detail}\n${qr}`, context, { filename: 'staff-os-v5-20261017.js' })
+    await context.customerDetail(7)
+    let clickError = null
+    try { element('customerQRBtn').onclick() } catch (error) { clickError = error }
+    check('the QR / Barcode button in customer details opens that customer\'s code',
+      !clickError && modals.at(-1) === 'GC Identity · GC-007', clickError ? clickError.message : `modals: ${modals.join(' | ')}`)
+  }
 }
 
 if (failures.length) {

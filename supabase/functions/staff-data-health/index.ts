@@ -16,6 +16,7 @@ const headers = (req: Request) => ({
     : 'https://globall-cloud.pages.dev',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
   'Access-Control-Allow-Methods': 'GET,OPTIONS',
+  'Access-Control-Max-Age': '86400',
   'Cache-Control': 'no-store',
   'Vary': 'Origin'
 })
