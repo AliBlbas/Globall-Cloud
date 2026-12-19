@@ -1641,6 +1641,26 @@ fixtures.staff = savedStaff
   fixtures.__writes = []; fixtures.__authAdmin = []; delete fixtures.__authAdminError; delete fixtures.__signInError
 }
 
+// Directory listings have no sign-in, role or account mutation routes.
+{
+  const directory = await load('staff-directory')
+  const saved = { ...fixtures }
+  fixtures.staff = [staff('super_admin'),staff('admin'),{...staff('super_admin'),id:'paused',active:false}]
+  fixtures.__authAdmin = []
+  fixtures.__writes = []
+  for (const who of ['admin','super_admin']) {
+    for (const action of ['reset_password','create_staff','update_staff','set_active']) {
+      const res=await call(directory,who,'staff-directory',{method:'POST',
+        headers:{'content-type':'application/json'},body:JSON.stringify({action,data:{staff_id:'admin'}})})
+      ok('read-only directory refuses '+action+' for '+who,res.status===405,'HTTP '+res.status)
+    }
+  }
+  const paused=await call(directory,'paused','staff-directory')
+  ok('inactive directory caller refused',paused.status===403)
+  ok('staff directory refusals precede writes and privileged Auth calls',!fixtures.__authAdmin.length&&!fixtures.__writes.length)
+  Object.assign(fixtures,saved)
+}
+
 // ---- retired stubs
 for (const n of ['rapid-responder','staff-v5-data']) { h = await load(n); const res = await h(new Request('https://x.test/f',{headers:{Authorization:'Bearer x'}})); const b = await res.json(); ok(`${n} returns 410`, res.status===410 && b.code==='endpoint_retired') }
 fs.rmSync(OUT, { recursive: true, force: true })

@@ -12,7 +12,10 @@ additional_redirect_urls = [
 verify_jwt = true
 
 [functions.staff-directory]
-verify_jwt = false
+verify_jwt = true
+
+[functions.staff-production-api]
+verify_jwt = true
 
 [functions.lg-track-shipment]
 verify_jwt = true

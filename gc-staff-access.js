@@ -1,0 +1,496 @@
+// Staff settings only. The server decides who can open each review. Never put
+// the appointment, audit data, login details or a second factor in storage.
+const messages = {
+  staff:['ستاف و دەسەڵاتەکان','الموظفون والصلاحيات','Staff and access'],
+  directory:['بەڕێوەبردنی ستاف','إدارة الموظفين','Manage staff'],
+  policy:['لیستەکە ڕۆڵی کاریی ئەندامانی ستاف پیشان دەدات. پێداچوونەوەی خاوەن‌سیستەم پێویستی بە پشتڕاستکردنەوەی دوو هەنگاوی هەیە و گۆڕانکارییەکانی تۆمار دەکرێن.','يعرض الدليل أدوار الموظفين التشغيلية. تتطلب مراجعة مالك النظام تحققاً بخطوتين وتُسجّل التغييرات التي يجريها.','The directory shows staff roles. The system owner’s access review requires two-factor authentication and records each change.'],
+  owner:['خاوەن‌سیستەم','مالك النظام','System owner'],
+  ownerInfo:['بەڕێوەبردنی دەسەڵاتی سوپەر ئەدمین و پێداچوونەوە بە مێژووی گۆڕانکارییەکان.','إدارة صلاحيات المشرفين العامين ومراجعة سجل التغييرات.','Manage Super Admin access and review the change history.'],
+  review:['پێداچوونەوە بە دەسەڵاتەکان','مراجعة الصلاحيات','Review access'],
+  accept:['وەرگرتنی بەرپرسیارێتی','قبول المسؤولية','Accept appointment'],
+  acceptInfo:['بۆ خاوەن‌سیستەم دیاری کراویت. دوای وەرگرتنی بەرپرسیارێتییەکە، ئەتوانیت دەسەڵاتی سوپەر ئەدمینەکان بەڕێوە ببەیت. گۆڕانکارییەکانت بە ناوی خۆت تۆمار دەکرێن.','تم تعيينك مالكاً للنظام. بعد القبول يمكنك إدارة صلاحيات المشرفين العامين. تُسجّل تغييراتك باسمك.','You have been appointed system owner. Accept to manage Super Admin access. Your changes will be recorded under your own name.'],
+  verify:['پشتڕاستکردنەوەی ناسنامە','التحقق من الهوية','Verify identity'],
+  verifyInfo:['کۆدی ئەپی پشتڕاستکردنەوەی خۆت بنووسە. پاش پشتڕاستکردنەوە، بۆ ١٥ خولەک دەتوانیت دەسەڵاتەکان بپشکنیت.','أدخل رمز تطبيق المصادقة الخاص بك. يمكنك مراجعة الصلاحيات لمدة ١٥ دقيقة بعد التحقق.','Enter the code from your authenticator. You can review access for 15 minutes after verification.'],
+  code:['کۆدی ٦ ژمارەیی','رمز من ٦ أرقام','Six-digit code'],
+  factor:['ئەپی پشتڕاستکردنەوە','تطبيق المصادقة','Authenticator'],
+  badCode:['کۆدەکە پشتڕاست نەکرایەوە. دڵنیابە ئەپی دیاریکراو بەکاردەهێنیت و بە کۆدێکی نوێ هەوڵ بدەرەوە.','تعذر التحقق من الرمز. تأكد من اختيار التطبيق المعتمد وحاول برمز جديد.','Could not verify that code. Check the approved authenticator and try a new code.'],
+  recovery:['دەستڕاگەیشتن ڕاگیراوە. بۆ پشکنینی دیاریکردنەکە و ئەپی پشتڕاستکردنەوە پەیوەندی بە بەرپرسی پڕۆژەکە بکە.','أُوقفت المراجعة مؤقتاً. تواصل مع مسؤول المشروع لمراجعة التعيين وتطبيق المصادقة.','Access review is locked. Contact the project administrator to check the appointment and authenticator.'],
+  loading:['پشکنین…','جارٍ التحقق…','Checking…'],
+  failed:['پشکنینی دەسەڵات سەرکەوتوو نەبوو.','تعذر التحقق من الصلاحيات.','Could not check access.'],
+  retry:['دووبارە هەوڵ بدەرەوە','إعادة المحاولة','Try again'],
+  refresh:['نوێکردنەوە','تحديث','Refresh'],
+  close:['داخستن','إغلاق','Close'],
+  cancel:['پاشگەزبوونەوە','إلغاء','Cancel'],
+  team:['بەڕێوەبەران','المسؤولون','Administrators'],
+  history:['مێژووی گۆڕانکارییەکان','سجل التغييرات','Change history'],
+  teamNote:['هەژماری خۆت لەم لیستەدا نییە. بۆ بەرزکردنەوە، هەژمارەکە دەبێت چالاک بێت، هەموو لقەکانی پێ بدرێت و ئیمەیڵ و ئەپی پشتڕاستکردنەوەی چالاک بێت.','لا يظهر حسابك في هذه القائمة. تتطلب الترقية حساباً نشطاً لجميع الفروع مع بريد مؤكّد وتطبيق مصادقة مفعّل.','Your own account is excluded. Promotion requires an active all-branch account with verified email and an authenticator.'],
+  historyNote:['دوایین ٥٠ گۆڕانکاری بە کاتی هەولێر','آخر ٥٠ تغييراً بتوقيت أربيل','Last 50 changes in Erbil time'],
+  empty:['هیچ تۆمارێک نییە.','لا توجد سجلات.','No records found.'],
+  active:['چالاک','نشط','Active'],
+  inactive:['ناچالاک','غير نشط','Inactive'],
+  protected:['پارێزراو','محمي','Protected'],
+  ineligible:['مەرجەکانی بەرزکردنەوە تەواو نین','شروط الترقية غير مكتملة','Not eligible for promotion'],
+  promote:['بەرزکردنەوە بۆ سوپەر ئەدمین','ترقية إلى مشرف عام','Promote to Super Admin'],
+  demote:['گۆڕین بۆ ئەدمین','تغيير إلى مشرف','Change to Admin'],
+  suspend:['ڕاگرتنی دەستڕاگەیشتن','تعليق الوصول','Suspend access'],
+  resume:['چالاککردنەوە','إعادة التفعيل','Restore access'],
+  appointed:['دیاریکردنی خاوەن‌سیستەم','تعيين مالك النظام','Owner appointed'],
+  accepted:['وەرگرتنی بەرپرسیارێتی','قبول التعيين','Appointment accepted'],
+  withdrawn:['هەڵوەشاندنەوەی دیاریکردن','إلغاء التعيين','Appointment withdrawn'],
+  verified:['ناسنامە بە دوو هەنگاو پشتڕاست کرایەوە.','تم التحقق من الهوية بخطوتين.','Identity verified with a second factor.'],
+  operator:['بەرپرسی پڕۆژە','مسؤول المشروع','Project administrator'],
+  actor:['ئەنجامدەر','المنفّذ','Changed by'],
+  subject:['هەژمار','الحساب','Account'],
+  reason:['هۆکاری گۆڕانکاری','سبب التغيير','Reason for the change'],
+  limit:['٥ تا ٢٤٠ پیت. هیچ وشەی نهێنی یان کۆدێک مەنووسە.','من ٥ إلى ٢٤٠ حرفاً. لا تكتب أي كلمة مرور أو رمز.','5–240 characters. Leave out passwords and codes.'],
+  confirm:['پشتڕاستکردنەوەی گۆڕانکاری','تأكيد التغيير','Confirm change'],
+  saved:['گۆڕانکارییەکە تۆمار کرا.','تم تسجيل التغيير.','Change recorded.'],
+  expired:['کاتی پشتڕاستکردنەوە تەواو بوو. بۆ بەردەوامبوون دووبارە ناسنامەت پشتڕاست بکەرەوە.','انتهت فترة التحقق. تحقّق من هويتك مجدداً للمتابعة.','Verification expired. Verify your identity again to continue.'],
+  changed:['دۆخی هەژمارەکە گۆڕاوە. لیستەکە نوێ بکەرەوە.','تغيّرت حالة الحساب. حدّث القائمة.','Account access has changed. Refresh the list.'],
+  uncertain:['ئەنجامەکە پشتڕاست نەکرایەوە. پێش هەوڵدانەوە لیستەکە نوێ بکەرەوە.','تعذر تأكيد النتيجة. حدّث القائمة قبل المحاولة مجدداً.','Could not confirm the result. Refresh the list before trying again.'],
+  newStaff:['زیادکردنی ستاف','إضافة موظف','Add staff'],
+  edit:['دەستکاری','تعديل','Edit'],
+  save:['پاشەکەوتکردن','حفظ','Save changes'],
+  search:['گەڕان بە ناو، ڕۆڵ یان لق','البحث بالاسم أو الدور أو الفرع','Search by name, role or branch'],
+  fullName:['ناوی تەواو','الاسم الكامل','Full name'],
+  email:['ئیمەیڵی چوونەژوورەوە','بريد تسجيل الدخول','Sign-in email'],
+  role:['ڕۆڵ','الدور','Role'],
+  branch:['لق','الفرع','Branch'],
+  status:['دۆخ','الحالة','Status'],
+  method:['شێوازی دروستکردن','طريقة إنشاء الحساب','Setup method'],
+  invite:['ناردنی بانگهێشت بە ئیمەیڵ','إرسال دعوة بالبريد','Send email invitation'],
+  immediate:['دروستکردن بە وشەی نهێنی','إنشاء بكلمة مرور','Create with password'],
+  password:['وشەی نهێنی، لانیکەم ١٢ پیت','كلمة المرور، ١٢ حرفاً على الأقل','Password, at least 12 characters'],
+  super_admin:['سوپەر ئەدمین','مشرف عام','Super Admin'],
+  admin:['ئەدمین','مشرف','Admin'],
+  operations:['کارپێکردن','العمليات','Operations'],
+  accountant:['ژمێریار','محاسب','Accountant'],
+  finance:['دارایی','المالية','Finance'],
+  warehouse:['کۆگا','المستودع','Warehouse'],
+  warehouse_china:['کۆگای چین','مستودع الصين','China warehouse'],
+  warehouse_uae:['کۆگای ئیمارات','مستودع الإمارات','UAE warehouse'],
+  warehouse_erbil:['کۆگای هەولێر','مستودع أربيل','Erbil warehouse'],
+  driver:['شۆفێر','سائق','Driver'],
+  delivery:['گەیاندن','التوصيل','Delivery'],
+  all:['هەموو لقەکان','جميع الفروع','All branches'],
+  erbil:['هەولێر','أربيل','Erbil'],
+  china:['چین','الصين','China'],
+  dubai:['دوبەی','دبي','Dubai'],
+  uae:['ئیمارات','الإمارات','UAE'],
+}
+const lang = () => ['ckb','ar','en'].includes(window.GCLocale?.lang) ? window.GCLocale.lang : 'ckb'
+const t = key => Object.hasOwn(messages,key) ? messages[key][{ckb:0,ar:1,en:2}[lang()]] : '—'
+const esc = s => String(s ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))
+const bdi = s => `<bdi dir="auto">${esc(s || '—')}</bdi>`
+const action = (id,title,style='') => `<button type="button" class="ga-btn ${style}" data-ga="${esc(id)}">${t(title)}</button>`
+const digits = s => s.trim().replace(/[٠-٩۰-۹]/g,x => String(x.codePointAt(0)&15))
+const locale = el => {
+  el.lang = lang()
+  el.dir = el.lang === 'en' ? 'ltr' : 'rtl'
+  el.setAttribute('translate','no')
+}
+const options = (list,value) => list.map(key=>`<option value="${esc(key)}"${key===value?' selected':''}>${t(key)}</option>`).join('')
+const roles = ['operations','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','delivery','driver','accountant','finance','admin']
+const branches = ['all','erbil','dubai','china','uae']
+
+export function mountStaffAccess({anchor,client,staffId,account,current}) {
+  if (!staffId || !current()) return
+  const events = new AbortController()
+  let closed = false, revision = 0, dialog, returnTo, sub, authority = 'standard'
+  let details = null, lease, directory = [], pending, busy = false
+  const alive = () => !closed && current() && anchor.isConnected
+  const valid = version => alive() && version === revision
+  const listen = (node,name,fn) => node.addEventListener(name,fn,{signal:events.signal})
+  const resetReview = () => {
+    revision++
+    clearTimeout(lease)
+    pending?.abort()
+    pending = null
+    directory = []
+    details = null
+    busy = false
+  }
+  function dismiss() {
+    resetReview()
+    if (!dialog) return
+    const old = dialog
+    dialog = null
+    old.close()
+    old.replaceChildren()
+    old.remove()
+    if (returnTo?.isConnected) returnTo.focus({preventScroll:true})
+    returnTo = null
+  }
+  function dispose() {
+    closed = true
+    dismiss()
+    observer.disconnect()
+    sub?.unsubscribe()
+    events.abort()
+    anchor.replaceChildren()
+    anchor.hidden = true
+  }
+  const observer = new MutationObserver(()=>{ if (!alive()) dispose() })
+  observer.observe(anchor.parentElement,{childList:true})
+  sub = client.auth.onAuthStateChange?.((event,session)=>{
+    if (event==='SIGNED_OUT' || (session?.user?.id && session.user.id!==staffId)) dispose()
+  })?.data?.subscription
+  listen(window,'pagehide',dispose)
+  listen(window,'gc:languagechange',()=>{ if (alive()) { dismiss(); renderEntry() } })
+  listen(document,'visibilitychange',()=>{
+    // A staff member can switch apps to read a code. Do not leave a staff
+    // roster, reason, or history on screen while the app is in the background.
+    if (document.hidden && dialog && dialog.dataset.view!=='verify') dismiss()
+  })
+
+  async function checkIdentity(version) {
+    if (!valid(version)) throw Error('stale')
+    const {data,error} = await client.auth.getSession()
+    if (error || data?.session?.user?.id!==staffId) {
+      if (valid(version)) dispose()
+      throw Error('stale')
+    }
+    if (!valid(version)) throw Error('stale')
+  }
+  async function command(version,name,fields={}) {
+    await checkIdentity(version)
+    const controller = new AbortController()
+    pending = controller
+    const timer = setTimeout(()=>controller.abort(),12000)
+    try {
+      const {data,error} = await client.rpc('gc_owner_control',{p_command:name,...fields}).abortSignal(controller.signal)
+      await checkIdentity(version)
+      if (error || !data?.state) throw Error(error?.message || 'unavailable')
+      return data
+    } finally {
+      clearTimeout(timer)
+      if (pending===controller) pending = null
+    }
+  }
+  function renderEntry() {
+    if (!alive()) return
+    locale(anchor)
+    const personal = ['active','verify','accept','recovery'].includes(authority)
+    const label = authority==='active' ? 'review' : authority
+    anchor.hidden = false
+    anchor.innerHTML = `<div class="ga-callout">
+      <div><h3>${t('staff')}</h3><p>${t('policy')}</p></div>
+      <button class="ga-btn" type="button" id="openStaffManager">${t('directory')}</button>
+    </div>${personal ? `<div class="ga-callout ga-personal" id="gcOwnerAccess">
+      <div><h3>${t('owner')}</h3><p>${t(authority==='recovery'?'recovery':'ownerInfo')}</p></div>
+      ${authority==='recovery'?'':action('open-review',label,'ga-primary')}</div>` : ''}
+      ${authority==='error' ? `<div class="ga-callout"><p role="status">${t('failed')}</p>${action('retry','retry')}</div>` : ''}`
+    anchor.querySelector('#openStaffManager').onclick = () => showDirectory()
+    const access = anchor.querySelector('[data-ga=open-review]')
+    if (access) access.onclick = () => startReview()
+    const retry = anchor.querySelector('[data-ga=retry]')
+    if (retry) retry.onclick = () => probe()
+  }
+  async function probe() {
+    resetReview()
+    const version = revision
+    try {
+      const result = await command(version,'status')
+      if (!valid(version)) return
+      authority = result.state
+    } catch {
+      if (!valid(version)) return
+      authority = 'error'
+    }
+    renderEntry()
+  }
+
+  function screen(view,title,content,footer='') {
+    if (!alive()) return
+    if (!dialog) {
+      returnTo = document.activeElement
+      dialog = document.createElement('dialog')
+      dialog.className = 'gc-access'
+      dialog.id = 'gcAccessDialog'
+      dialog.setAttribute('aria-labelledby','gcAccessTitle')
+      dialog.oncancel = event => { event.preventDefault(); dismiss() }
+      document.body.appendChild(dialog)
+      locale(dialog)
+    }
+    dialog.setAttribute('aria-busy','false')
+    dialog.dataset.view = view
+    dialog.innerHTML = `<div class="ga-layout">
+      <header><h2 id="gcAccessTitle" tabindex="-1">${t(title)}</h2>
+        <button class="ga-btn ga-close" type="button" data-ga="close" aria-label="${t('close')}">×</button></header>
+      <div class="ga-body">${content}<p class="ga-alert" role="alert" hidden></p></div>
+      ${footer ? `<footer>${footer}</footer>` : ''}</div>`
+    dialog.querySelector('[data-ga=close]').onclick = dismiss
+    if (!dialog.open) dialog.showModal()
+    dialog.querySelector('h2').focus({preventScroll:true})
+  }
+  function note(key) {
+    const el = dialog.querySelector('.ga-alert')
+    el.hidden = !key
+    el.textContent = key ? t(key) : ''
+    if (key) el.scrollIntoView({block:'nearest'})
+  }
+  function on(id,fn) { dialog.querySelector(`[data-ga="${id}"]`).onclick = fn }
+  function loading(title) { screen('loading',title,`<p role="status">${t('loading')}</p>`) }
+  function submit(formId,key) {
+    return `<button type="submit" form="${formId}" class="ga-btn ga-primary">${t(key)}</button>`
+  }
+  function lock(state) {
+    busy = state
+    if (!dialog) return
+    dialog.setAttribute('aria-busy',String(state))
+    dialog.querySelectorAll('button:not(.ga-close), input, select, textarea').forEach(el=>{el.disabled=state})
+  }
+  function problem(key,retry) {
+    resetReview()
+    screen('problem','staff',`<p role="alert">${t(key)}</p>`,action('refresh','refresh'))
+    on('refresh',retry)
+  }
+  async function showDirectory(message='') {
+    if (!alive()) return
+    resetReview()
+    const version = revision
+    loading('directory')
+    try {
+      await checkIdentity(version)
+      const data = await account('staff')
+      await checkIdentity(version)
+      if (!Array.isArray(data.items)) throw Error('directory')
+      directory = data.items
+      directoryView(message)
+    } catch { if (valid(version)) problem('failed',()=>showDirectory()) }
+  }
+  function staffRow(person,controls) {
+    const label = person.full_name || person.name
+    const shortId = String(person.id || '').slice(-8)
+    const active = (person.is_active ?? person.active)===true && person.active!==false
+    return `<article class="ga-row"><div class="ga-summary">
+      <div><strong>${bdi(label || person.id)}</strong>
+        ${label && shortId ? `<small class="ga-id"><bdi dir="ltr">#${esc(shortId)}</bdi></small>` : ''}
+        <p>${t(person.role)} · ${t(person.branch || 'all')}</p></div>
+      <span class="ga-status${active?'':' ga-off'}">${t(active?'active':'inactive')}</span></div>
+      <div class="ga-actions">${controls}</div></article>`
+  }
+  function directoryView(message='') {
+    screen('directory','directory',`${message?`<p class="ga-good" role="status">${t(message)}</p>`:''}
+      <input id="staffQ" type="search" aria-label="${t('search')}" placeholder="${t('search')}" autocomplete="off">
+      <div id="staffRows" class="ga-rows"></div>`,
+      `<button class="ga-btn ga-primary" type="button" id="newStaffBtn">${t('newStaff')}</button>`)
+    const search = dialog.querySelector('#staffQ')
+    const list = dialog.querySelector('#staffRows')
+    const draw = () => {
+      const q = search.value.trim().toLowerCase()
+      list.innerHTML = directory.map((person,i)=>{
+        if (q && ![person.full_name,person.role,person.branch,t(person.role),t(person.branch)].join(' ').toLowerCase().includes(q)) return ''
+        const allowed = person.id!==staffId && roles.includes(person.role)
+        return staffRow(person, allowed ? action('edit-'+i,'edit') : `<small>${t('protected')}</small>`)
+      }).join('') || `<p>${t('empty')}</p>`
+    }
+    search.oninput = draw
+    list.onclick = e => {
+      const id = e.target.closest('button')?.dataset.ga
+      if (id?.startsWith('edit-')) staffForm(directory[Number(id.slice(5))])
+    }
+    draw()
+    dialog.querySelector('#newStaffBtn').onclick = () => staffForm(null)
+  }
+  function staffForm(person) {
+    const editing = Boolean(person)
+    if (editing && (person.id===staffId || !roles.includes(person.role))) return
+    const version = revision
+    const formId = editing ? 'editStaff' : 'staffForm'
+    screen('staff-form',editing?'edit':'newStaff',`<form id="${formId}" class="ga-form" autocomplete="off">
+      <label>${t('fullName')}<input name="full_name" dir="auto" maxlength="160" required value="${esc(person?.full_name)}"></label>
+      ${editing?'':`<label>${t('email')}<input type="email" dir="ltr" name="email" required></label>`}
+      <div class="ga-pair">
+        <label>${t('role')}<select name="role">${options(roles,person?.role)}</select></label>
+        <label>${t('branch')}<select name="branch">${options(branches,person?.branch || 'all')}</select></label>
+      </div>
+      ${editing ? `<label>${t('status')}<select name="is_active">${options(['active','inactive'],person.is_active && person.active!==false?'active':'inactive')}</select></label>` :
+      `<label>${t('method')}<select name="send_invite">${options(['immediate','invite'],'immediate')}</select></label>
+       <label>${t('password')}<input type="password" name="password" autocomplete="new-password" minlength="12" required></label>`}
+      </form>`,action('cancel','cancel')+submit(formId,editing?'save':'newStaff'))
+    on('cancel',()=>directoryView())
+    const form = dialog.querySelector('form')
+    const pass = form.elements.password
+    if (pass) form.elements.send_invite.onchange = () => {
+      const invite = form.elements.send_invite.value==='invite'
+      pass.value = ''
+      pass.disabled = pass.parentElement.hidden = invite
+    }
+    form.onsubmit = async e => {
+      e.preventDefault()
+      if (busy || !valid(version) || !form.isConnected) return
+      const data = Object.fromEntries(new FormData(form))
+      if (editing) {
+        data.id = person.id
+        data.expected_updated_at = person.updated_at
+        data.is_active = data.is_active==='active'
+      } else {
+        data.send_invite = data.send_invite==='invite'
+        if (data.send_invite) delete data.password
+        pass.value = ''
+      }
+      lock(true)
+      try {
+        await checkIdentity(version)
+        await account('staff',editing?'update':'create',data)
+        await checkIdentity(version)
+        await showDirectory('saved')
+      } catch { if (valid(version)) problem('uncertain',()=>showDirectory()) }
+      finally { delete data.password }
+    }
+  }
+
+  async function startReview(message='') {
+    if (!alive()) return
+    resetReview()
+    const version = revision
+    loading('review')
+    try {
+      const status = await command(version,'status')
+      if (!valid(version)) return
+      authority = status.state
+      renderEntry()
+      returnTo = anchor.querySelector('[data-ga=open-review]') || anchor.querySelector('#openStaffManager')
+      if (authority==='verify') return await verifyView(version,message)
+      if (authority==='accept') return acceptView(version)
+      if (authority!=='active') return dismiss()
+      const requestedAt = performance.now()
+      const result = await command(version,'overview')
+      if (!valid(version)) return
+      if (result.state!=='active' || !Array.isArray(result.team) || !Array.isArray(result.history) || result.team.some(person=>person.id===staffId)) throw Error('unavailable')
+      const ms = Math.min(900,Number(result.remaining_seconds))*1000 - (performance.now()-requestedAt)
+      if (!Number.isFinite(ms) || ms<=0) return problem('expired',()=>startReview())
+      details = result
+      lease = setTimeout(()=>{ if (valid(version)) problem('expired',()=>startReview()) },ms)
+      showReview('team',message)
+    } catch(error) {
+      if (valid(version)) problem(error.message==='gc_verify_again'?'expired':'failed',()=>startReview())
+    }
+  }
+  async function verifyView(version,message) {
+    const result = await client.auth.mfa.listFactors()
+    await checkIdentity(version)
+    const factors = result.data?.totp?.filter(f=>f.status==='verified' && f.id)
+    if (result.error || !factors?.length) return problem('recovery',()=>startReview())
+    screen('verify','verify',`<p>${t(message==='expired'?'expired':'verifyInfo')}</p>
+      <form id="gcAccessVerify" class="ga-form" autocomplete="off">
+        ${factors.length<2 ? '' : `<label>${t('factor')}<select name="method">${factors.map((f,i)=>
+          `<option value="${i}">${esc(f.friendly_name || t('factor')+' '+(i+1))}</option>`).join('')}</select></label>`}
+        <label>${t('code')}<input name="code" type="text" inputmode="numeric" dir="ltr"
+          autocomplete="one-time-code" maxlength="6" minlength="6" required></label>
+      </form>`,submit('gcAccessVerify','verify'))
+    const form = dialog.querySelector('form')
+    const field = form.elements.code
+    form.onsubmit = async e => {
+      e.preventDefault()
+      if (busy || !valid(version) || !form.isConnected) return
+      const code = digits(field.value)
+      field.value = ''
+      if (!/^\d{6}$/.test(code)) { note('badCode'); field.focus(); return }
+      const factorId = factors[Number(form.elements.method?.value || 0)]?.id
+      if (!factorId) return
+      lock(true)
+      note('')
+      try {
+        await checkIdentity(version)
+        const challenge = await client.auth.mfa.challenge({factorId})
+        await checkIdentity(version)
+        if (challenge.error || !challenge.data?.id) throw Error('challenge')
+        const proof = await client.auth.mfa.verify({factorId,challengeId:challenge.data.id,code})
+        await checkIdentity(version)
+        if (proof.error) throw Error('proof')
+        // Never infer a role from a successful MFA callback. Only a fresh
+        // server check on the same subject can open the next screen.
+        await startReview('badCode')
+      } catch {
+        if (!valid(version)) return
+        lock(false)
+        note('badCode')
+        field.focus()
+      }
+    }
+    if (message==='badCode') note(message)
+  }
+  function acceptView(version) {
+    screen('accept','owner',`<p>${t('acceptInfo')}</p>`,action('cancel','cancel')+action('accept','accept','ga-primary'))
+    on('cancel',dismiss)
+    on('accept',()=>apply(version,'accept',{}))
+  }
+  const when = s => {
+    const date = new Date(s)
+    return Number.isFinite(+date) ? date.toLocaleString(lang()==='ckb'?'ckb-IQ':lang()==='ar'?'ar-IQ':'en-GB',
+      {timeZone:'Asia/Baghdad',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '—'
+  }
+  function showReview(tab,message='') {
+    if (!details || !alive()) return
+    const team = tab==='team'
+    const entries = team ? details.team.map((person,i)=>{
+      let buttons = ''
+      if (person.role==='super_admin') {
+        const key = person.active ? 'suspend' : 'resume'
+        buttons = action(key+'-'+i,key,person.active?'ga-warn':'')+action('demote-'+i,'demote')
+      } else if (person.role==='admin') {
+        buttons = person.eligible ? action('promote-'+i,'promote') : `<small>${t('ineligible')}</small>`
+      }
+      return staffRow(person,buttons)
+    }) : details.history.map(item=>`<article class="ga-row">
+      <div class="ga-summary"><strong>${t(item.event)}</strong><time>${bdi(when(item.at))}</time></div>
+      <p>${t('subject')} · ${bdi(item.subject)}</p><p>${t('actor')} · ${bdi(item.actor || t('operator'))}</p>
+      <p class="ga-reason">${item.event==='accepted'?t('verified'):bdi(item.reason)}</p></article>`)
+    screen('review','owner',`<div class="ga-switch">
+      ${action('team','team',team?'ga-selected':'')}${action('history','history',team?'':'ga-selected')}</div>
+      ${message==='saved'?`<p role="status" class="ga-good">${t('saved')}</p>`:''}
+      <p>${t(team?'teamNote':'historyNote')}</p>
+      <div class="ga-rows">${entries.join('') || `<p>${t('empty')}</p>`}</div>`,action('refresh','refresh'))
+    dialog.querySelector(`[data-ga=${tab}]`).setAttribute('aria-pressed','true')
+    on('team',()=>showReview('team'))
+    on('history',()=>showReview('history'))
+    on('refresh',()=>startReview())
+    if (!team) return
+    dialog.querySelector('.ga-rows').onclick = e => {
+      const match = /^(promote|suspend|demote|resume)-(\d+)$/.exec(e.target.closest('button')?.dataset.ga || '')
+      if (!match || !details) return
+      const person = details.team[Number(match[2])]
+      if (!person?.id || person.id===staffId || !person.updated_at) return
+      confirmView(person,match[1])
+    }
+  }
+  function confirmView(person,verb) {
+    const version = revision
+    screen('confirm',verb,`${staffRow(person,'')}
+      <form id="gcAccessChange" class="ga-form" autocomplete="off">
+        <label>${t('reason')}<input type="text" name="reason" dir="auto" minlength="5" maxlength="240"
+          aria-describedby="gcReasonLimit" required></label>
+        <small id="gcReasonLimit">${t('limit')}</small>
+      </form>`,action('cancel','cancel')+submit('gcAccessChange','confirm'))
+    on('cancel',()=>showReview('team'))
+    const form = dialog.querySelector('form')
+    form.onsubmit = e => {
+      e.preventDefault()
+      if (!valid(version) || !form.isConnected || busy) return
+      const reason = form.elements.reason.value.trim()
+      if (Array.from(reason).length<5 || /[\u0000-\u001f\u007f]/.test(reason)) return note('limit')
+      void apply(version,verb,{p_target:person.id,p_expected:person.updated_at,p_reason:reason})
+    }
+  }
+  async function apply(version,verb,fields) {
+    if (busy || !valid(version)) return
+    lock(true)
+    try {
+      const result = await command(version,verb,fields)
+      if (!valid(version)) return
+      if (result.state!=='active' || (verb!=='accept' && (result.event!==verb || !result.review_id))) throw Error('response')
+      await startReview('saved')
+    } catch(error) {
+      if (!valid(version)) return
+      const msg = error.message==='gc_verify_again' ? 'expired'
+        : ['gc_ineligible_account','gc_access_changed','gc_invalid_target'].includes(error.message) ? 'changed' : 'uncertain'
+      // Never retry a write after a lost response.
+      problem(msg,()=>startReview())
+    }
+  }
+  renderEntry()
+  void probe()
+  return dispose
+}

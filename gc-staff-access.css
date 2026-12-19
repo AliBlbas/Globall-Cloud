@@ -1,0 +1,171 @@
+/* Access review stays inside the staff console palette. Native dialogs keep
+   keyboard focus, Safari safe areas and the surrounding page separate. */
+:is(#gcAccessDialog, #gcStaffControls) {
+  --ga-bg:#0e2234;
+  --ga-pane:#152f43;
+  --ga-line:#365267;
+  --ga-ink:#f4f9fd;
+  --ga-hint:#b8cedd;
+  --ga-aqua:#6de6da;
+  --ga-strong:#0b3031;
+  --ga-warning:#ffbe9a;
+  --ga-wash:#143944;
+  color:var(--ga-ink);
+  font:inherit;
+  font-size:15px;
+  line-height:1.75;
+  text-align:start;
+  overflow-wrap:anywhere;
+  color-scheme:dark;
+}
+html[data-gc-theme="light"] :is(#gcAccessDialog, #gcStaffControls) {
+  --ga-bg:#fff;
+  --ga-pane:#f5f9fb;
+  --ga-line:#cad9e3;
+  --ga-ink:#102b40;
+  --ga-hint:#415f75;
+  --ga-aqua:#006d67;
+  --ga-strong:#fff;
+  --ga-warning:#a43d17;
+  --ga-wash:#e1f3f2;
+  color-scheme:light;
+}
+body:has(#gcAccessDialog[open]) { overflow:hidden }
+#gcStaffControls[hidden], #gcAccessDialog [hidden] { display:none !important }
+#gcStaffControls {
+  margin-block:14px;
+  padding:clamp(14px,2vw,24px);
+  border:1px solid var(--ga-line);
+  border-radius:18px;
+  background:var(--ga-bg);
+}
+#gcAccessDialog {
+  position:fixed;
+  inset:0;
+  padding:0;
+  box-sizing:border-box;
+  width:min(610px,calc(100vw - 24px));
+  max-width:100vw;
+  max-height:calc(100vh - 40px);
+  max-height:calc(100dvh - max(32px,env(safe-area-inset-top)) - max(20px,env(safe-area-inset-bottom)));
+  margin:auto;
+  border:1px solid var(--ga-line);
+  border-radius:21px;
+  background:var(--ga-bg);
+  box-shadow:0 24px 90px #020c1980;
+  overscroll-behavior:contain;
+}
+#gcAccessDialog::backdrop { background:#041323bc; backdrop-filter:blur(6px) }
+#gcAccessDialog .ga-layout {
+  display:flex;
+  flex-direction:column;
+  max-height:inherit;
+}
+#gcAccessDialog :is(header,footer),#gcStaffControls .ga-callout {
+  display:flex;
+  gap:14px;
+  align-items:center;
+  justify-content:space-between;
+}
+#gcAccessDialog :is(header,footer) {
+  padding:14px 20px;
+  flex-shrink:0;
+  margin:0;
+}
+#gcAccessDialog header { border-bottom:1px solid var(--ga-line) }
+#gcAccessDialog footer { border-top:1px solid var(--ga-line); justify-content:flex-end; flex-wrap:wrap; gap:10px }
+#gcAccessDialog .ga-body {
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding:18px 20px 22px;
+  min-height:0;
+  display:grid;
+  gap:15px;
+  grid-template-columns:minmax(0,1fr);
+}
+:is(#gcStaffControls,#gcAccessDialog) :is(h2,h3,p) {
+  margin:0;
+  padding:0;
+  color:var(--ga-ink);
+  line-height:1.65;
+  text-align:start;
+}
+#gcAccessDialog h2, #gcStaffControls h3 { font-size:1.22em; font-weight:750 }
+#gcAccessDialog h2:focus { outline:0 }
+:is(#gcStaffControls,#gcAccessDialog) :is(p,small,time) { font-size:14px; color:var(--ga-hint); font-weight:450 }
+#gcStaffControls p { max-width:68ch; margin-top:4px }
+#gcStaffControls .ga-personal { margin-top:18px; border-top:1px solid var(--ga-line); padding-top:16px }
+#gcStaffControls .ga-personal h3,#gcAccessDialog .ga-good { color:var(--ga-aqua) }
+:is(#gcStaffControls,#gcAccessDialog) .ga-btn {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:44px;
+  padding:9px 16px;
+  border-radius:12px;
+  background:var(--ga-pane);
+  border:1px solid var(--ga-line);
+  color:var(--ga-ink);
+  font:inherit;
+  font-size:14px;
+  font-weight:680;
+  line-height:1.65;
+  white-space:normal;
+  cursor:pointer;
+  touch-action:manipulation;
+  flex:0 0 auto;
+  max-width:100%;
+}
+:is(#gcStaffControls,#gcAccessDialog) .ga-primary {
+  color:var(--ga-strong);
+  background:var(--ga-aqua);
+  border-color:var(--ga-aqua);
+}
+:is(#gcStaffControls,#gcAccessDialog) .ga-btn:hover { border-color:var(--ga-aqua) }
+:is(#gcStaffControls,#gcAccessDialog) :is(button,input,select):focus-visible { outline:3px solid var(--ga-aqua); outline-offset:2px }
+#gcAccessDialog .ga-btn:disabled { opacity:.65; cursor:progress }
+#gcAccessDialog .ga-close { width:44px; height:44px; padding:0; font:500 25px/1 system-ui; background:transparent }
+#gcAccessDialog :is(.ga-rows,.ga-form,.ga-pair) { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) }
+#gcAccessDialog :is(.ga-switch,.ga-pair) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px }
+#gcAccessDialog .ga-selected { border-color:var(--ga-aqua); background:var(--ga-wash); color:var(--ga-aqua) }
+#gcAccessDialog .ga-summary { display:flex; align-items:flex-start; gap:8px; justify-content:space-between; flex-wrap:wrap }
+#gcAccessDialog .ga-summary strong { font-size:16px; font-weight:700 }
+#gcAccessDialog .ga-id { display:inline-block; margin-inline-start:6px; font:500 12px/1.7 ui-monospace, monospace }
+#gcAccessDialog .ga-summary p { margin-top:2px }
+#gcAccessDialog .ga-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px }
+#gcAccessDialog .ga-actions:empty { display:none }
+#gcAccessDialog .ga-actions button { flex:1; background:var(--ga-bg); padding-inline:10px }
+#gcAccessDialog .ga-row { border-radius:15px; padding:14px; background:var(--ga-pane); border:1px solid var(--ga-line) }
+#gcAccessDialog .ga-reason { border-top:1px solid var(--ga-line); padding-top:8px; margin-top:8px; color:var(--ga-ink) }
+#gcAccessDialog .ga-status { color:var(--ga-aqua); font-size:13px; font-weight:700; padding-block:2px }
+#gcAccessDialog :is(.ga-off,.ga-warn,.ga-alert) { color:var(--ga-warning) }
+#gcAccessDialog label { display:grid; gap:5px; font-size:14px; font-weight:630; color:var(--ga-ink); min-width:0 }
+#gcAccessDialog :is(input,select) {
+  box-sizing:border-box;
+  font:inherit;
+  font-weight:480;
+  font-size:16px;
+  height:auto;
+  min-height:48px;
+  width:100%;
+  min-width:0;
+  border:1px solid var(--ga-line);
+  border-radius:11px;
+  padding:10px 12px;
+  background:var(--ga-pane);
+  color:var(--ga-ink);
+}
+#gcAccessDialog input::placeholder { color:var(--ga-hint) }
+#gcAccessDialog input[name=code] { font-size:22px; font-variant-numeric:tabular-nums; letter-spacing:.35em; text-align:center }
+@media(max-width:620px) {
+  #gcStaffControls .ga-callout { flex-direction:column; align-items:stretch; gap:12px }
+  #gcAccessDialog :is(header,footer) { padding:11px 14px }
+  #gcAccessDialog .ga-body { padding:15px 14px 17px; gap:12px }
+  #gcAccessDialog footer .ga-btn { flex:auto; padding-inline:10px }
+  #gcAccessDialog .ga-switch .ga-btn { padding-inline:6px }
+}
+@media(max-width:405px) {
+  #gcAccessDialog .ga-pair { grid-template-columns:minmax(0,1fr) }
+}
+
+@media print { #gcAccessDialog, #gcStaffControls { display:none !important } }

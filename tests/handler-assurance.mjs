@@ -7,6 +7,8 @@ import {join} from 'node:path'
 import ts from 'typescript'
 const root = 'supabase/functions'
 const methods = {
+  'account-admin':['GET','POST'],
+  'staff-directory':['GET','POST'],
   'customer-debt-assistant':['POST'],
   'customer-receipt-evidence':['GET'],
 }
