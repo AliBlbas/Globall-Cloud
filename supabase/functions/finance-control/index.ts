@@ -2,7 +2,7 @@ import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 const ORIGINS=new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const ROLES=new Set(['super_admin','admin','accountant','finance'])
-const headers=(req:Request)=>({'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':ORIGINS.has(req.headers.get('origin')||'')?req.headers.get('origin')!:'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info,x-supabase-auth-token','Access-Control-Allow-Methods':'GET,OPTIONS','Cache-Control':'no-store','Vary':'Origin'})
+const headers=(req:Request)=>({'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':ORIGINS.has(req.headers.get('origin')||'')?req.headers.get('origin')!:'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info,x-supabase-auth-token','Access-Control-Allow-Methods':'GET,OPTIONS','Access-Control-Max-Age':'86400','Cache-Control':'no-store','Vary':'Origin'})
 const json=(req:Request,b:unknown,status=200)=>new Response(JSON.stringify(b),{status,headers:headers(req)})
 async function auth(req:Request){
   const url=Deno.env.get('SUPABASE_URL')||'',anon=Deno.env.get('SUPABASE_ANON_KEY')||Deno.env.get('SUPABASE_PUBLISHABLE_KEY')||'',service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||Deno.env.get('SUPABASE_SECRET_KEY')||'',authorization=req.headers.get('Authorization')||''

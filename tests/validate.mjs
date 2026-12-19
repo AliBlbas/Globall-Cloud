@@ -546,7 +546,7 @@ try { execFileSync(process.execPath, [join(ROOT, 'tests/staff-theme-observer.mjs
 catch { fail('tests/staff-theme-observer.mjs failed') }
 
 console.log('Production contract suites')
-for (const script of ['scripts/production-contracts.mjs', 'tests/site-locale.behavior.mjs', 'tests/public-release-smoke.mjs', 'tests/public-track-access.behavior.mjs', 'tests/staff-functions.behavior.mjs', 'tests/finance-reports.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs', 'tests/backup-setup.behavior.mjs', 'tests/page-check.mjs', 'tests/notification-worker.mjs', 'tests/assured-user.mjs', 'tests/handler-assurance.mjs', 'tests/logistics-permissions.mjs']) {
+for (const script of ['scripts/production-contracts.mjs', 'tests/site-locale.behavior.mjs', 'tests/public-release-smoke.mjs', 'tests/public-track-access.behavior.mjs', 'tests/staff-functions.behavior.mjs', 'tests/finance-reports.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs', 'tests/backup-setup.behavior.mjs', 'tests/page-check.mjs', 'tests/notification-worker.mjs', 'tests/assured-user.mjs', 'tests/handler-assurance.mjs', 'tests/logistics-permissions.mjs', 'tests/preflight-cache.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }
   catch { fail(`${script} failed`) }
 }

@@ -28,6 +28,7 @@ function headers(req: Request) {
     ...(ORIGINS.has(origin) ? { 'Access-Control-Allow-Origin': origin } : {}),
     'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-supabase-auth-token',
     'Access-Control-Allow-Methods': 'GET,OPTIONS',
+    'Access-Control-Max-Age': '86400',
     'Vary': 'Origin',
   }
 }
