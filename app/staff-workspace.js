@@ -378,7 +378,7 @@
     if (!link) {
       link=document.createElement('a');
       link.className='ws-photo-source';
-      link.href='/app/staff-photos/credits.html?v=20261218-photos-1';
+      link.href='/app/staff-photos/credits.html?v=20261219-branch-images-1';
       link.target='_blank';
       link.rel='noopener noreferrer';
       link.setAttribute('translate','no');

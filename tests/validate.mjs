@@ -392,8 +392,8 @@ const surfaceChecks = [
   ['Super Admin unlinked-customer export is an active conditional button', staffController.includes('id="exportUnlinkedCustomers"') && !staffController.includes('\\${state.staff?.role') && /\$\{state\.staff\?\.role===\x27super_admin\x27/.test(staffController)],
   ['Staff workspace is versioned, session-scoped and covered by responsive browser tests', (() => {
     const desk=read('app/staff-workspace.js');
-    return staff.includes('/app/staff-workspace.css?v=20261219-logistics-2')
-      && !staff.includes('/app/staff-workspace.js') && loader.includes('/app/staff-workspace.js?v=20261218-cargo-desk-1')
+    return staff.includes('/app/staff-workspace.css?v=20261219-branch-images-1')
+      && !staff.includes('/app/staff-workspace.js') && loader.includes('/app/staff-workspace.js?v=20261219-branch-images-1')
       && [['logistics-banner',90000],['logistics-banner-small',35000]].every(([name,budget])=>{
         const photo='app/staff-photos/'+name+'.webp';
         const bytes=readFileSync(join(ROOT,photo));
@@ -401,12 +401,12 @@ const surfaceChecks = [
           && bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP' && bytes.length<budget;
       })
       && ['erbil','dubai','shanghai','manhattan'].every(name=>{
-        const photo='app/staff-photos/'+name+'.jpg';
+        const photo='app/staff-photos/'+name+'.webp';
         const bytes=readFileSync(join(ROOT,photo));
-        return read('app/staff-workspace.css').includes('/'+photo+'?v=20261218-photos-1')
-          && bytes.readUInt16BE(0)===0xffd8 && bytes.length<60000;
+        return read('app/staff-workspace.css').includes('/'+photo+'?v=20261219-branch-images-1')
+          && bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP' && bytes.length<45000;
       })
-      && desk.includes('/app/staff-photos/credits.html?v=20261218-photos-1')
+      && desk.includes('/app/staff-photos/credits.html?v=20261219-branch-images-1')
       && (read('app/staff-photos/credits.html').match(/https:\/\/commons\.wikimedia\.org\/wiki\/File:/g)||[]).length===5
       && (read('app/staff-photos/credits.html').match(/https:\/\/creativecommons\.org\/licenses\//g)||[]).length===5
       && desk.includes("window.addEventListener('gc:staff-verified',attach)") && desk.includes('actor === window.gcStaffIdentity')
