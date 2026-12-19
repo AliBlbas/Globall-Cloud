@@ -416,14 +416,16 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
 .gc-lr-panel p{margin:0;color:inherit}
 .gc-lr-panel p[hidden],.gc-lr-choices button[hidden]{display:none}
 .gc-lr-number{display:flex;align-items:baseline;gap:10px;justify-content:space-between;flex-wrap:wrap;font-size:14px}
-.gc-lr-number span,.gc-lr-pair span{color:#c4d9ea;font-size:13px}
+.gc-lr-number span,.gc-lr-pair>div>span{color:#c4d9ea;font-size:13px}
 .gc-lr-number bdi{font-weight:700;letter-spacing:.3px}
 .gc-lr-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
 .gc-lr-pair>div{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:6px;background:#362a20;border:1px solid #735938;border-radius:13px;text-align:center;padding:12px 7px;min-width:0}
 .gc-lr-pair>div+div{background:#0b3344;border-color:#256079}
 .gc-lr-pair bdi{color:#ffce85;font-size:clamp(18px,5.8vw,25px);max-width:100%;font-weight:850;font-variant-numeric:tabular-nums}
 .gc-lr-pair>div+div bdi{color:#86e8fa}
-.gc-lr-panel #gcLrQuestion{font-size:16px;font-weight:700}
+.gc-lr-pair.gc-lr-wide{grid-template-columns:minmax(0,1fr)}
+.gc-lr-pair bdi span,.gc-lr-panel .gc-lr-code{display:inline-block;white-space:nowrap;direction:ltr}
+.gc-lr-panel #gcLrQuestion{font-size:16px;font-weight:700;text-wrap:balance}
 .gc-lr-panel #gcLrGuidance{font-size:14px;color:#d6edf8}
 .gc-lr-panel .gc-lr-unknown{color:#ffd48b;font-size:14px}
 .gc-lr-choices{display:flex;flex-wrap:wrap;gap:10px}

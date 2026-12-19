@@ -1122,8 +1122,18 @@
       $('.gc-lr-number').hidden = !tracking;
       $('.gc-lr-number bdi').textContent = tracking || '';
       $('.gc-lr-source').textContent = prealert ? 'تۆماری پێشوەختە' : 'کۆدی سەر لیبڵ';
-      $('.gc-lr-pair div:first-child bdi').textContent = check.codes.join(' / ') || prealert?.name || '—';
+      // Keep each identifier together, even when several are printed or
+      // the rest of a right-to-left sentence wraps on a narrow screen.
+      const printed = $('.gc-lr-pair div:first-child bdi');
+      if (!check.codes.length) printed.textContent = prealert?.name || '—';
+      check.codes.forEach((code, i) => {
+        const token = doc.createElement('span');
+        token.textContent = code;
+        if (i) printed.append(' / ');
+        printed.append(token);
+      });
       $('.gc-lr-pair div:last-child bdi').textContent = chosen;
+      if ([...check.codes, check.expected].some(code => code.length > 7)) $('.gc-lr-pair').classList.add('gc-lr-wide');
       $('.gc-lr-unknown').hidden = !unknown;
       if (retry && (reason === 'missing' || reason === 'uncertain')) {
         const tip = $('#gcLrGuidance');
@@ -1132,14 +1142,29 @@
           : info?.ocrIssue ? 'خوێنەری نووسین بەردەست نییە. پێش تۆمارکردن کۆدی GC لەسەر لیبڵ بپشکنە.'
           : 'با کۆدی GC لە تەنیشت ناوی وەرگر و بارکۆدەکە پێکەوە بە ڕوونی دیار بن. پاشان دووبارە سکان بکە.';
       }
-      $('#gcLrQuestion').textContent = 'دڵنیایت دەتەوێت ئەم پارسێلە بۆ ' + chosen + ' تۆمار بکەیت؟';
+      // Translate the whole sentence first. A customer name must stay
+      // literal and a GC code must not split at its hyphen.
+      function withCustomer(node, template) {
+        const [before, after] = (root.GCLocale?.text(template) || template).split('{0}');
+        const value = doc.createElement('bdi');
+        value.textContent = chosen;
+        if (check.expected) value.className = 'gc-lr-code';
+        node.translate = false;
+        node.replaceChildren(before, value, after || '');
+      }
+      function renderChoice() {
+        withCustomer($('#gcLrQuestion'), 'دڵنیایت دەتەوێت ئەم پارسێلە بۆ {0} تۆمار بکەیت؟');
+        withCustomer($('[data-decision="accept"]'), 'بەڵێ، بۆ {0}');
+      }
+      renderChoice();
+      root.addEventListener('gc:languagechange', renderChoice);
       $('[data-decision="skip"]').textContent = prealert ? 'دواتر بڕیار دەدەم' : 'تێپەڕاندن';
       $('[data-decision="retry"]').hidden = !retry || Boolean(prealert);
-      $('[data-decision="accept"]').textContent = 'بەڵێ، بۆ ' + chosen;
       const previous = doc.activeElement;
       function finish(answer) {
         if (reviewing !== dialog) return;
         reviewing = null;
+        root.removeEventListener('gc:languagechange', renderChoice);
         observer.disconnect();
         doc.removeEventListener('keydown', escape, true);
         dialog.close?.();

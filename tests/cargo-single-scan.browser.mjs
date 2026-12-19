@@ -203,6 +203,22 @@ try {
   assert.deepEqual(await dialog.locator('.gc-lr-pair bdi').allTextContents(), ['GC-370', 'GC-244']);
   assert.equal(posts.length, 3);
   await shot('single-mismatch');
+  // Arabic used to split GC-244 at the hyphen at iPhone width.
+  // Switching languages during review must keep the same owner and decision.
+  for (const [lang, start] of [['ar', 'هل أنت'], ['en', 'Are you sure'], ['ckb', 'دڵنیایت']]) {
+    await page.evaluate(code => window.GCLocale.set(code), lang);
+    const question = dialog.locator('#gcLrQuestion');
+    assert.ok((await question.innerText()).startsWith(start));
+    const codes = await dialog.locator('#gcLrQuestion bdi, [data-decision=accept] bdi').evaluateAll(nodes =>
+      nodes.map(node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const lines = new Set(Array.from(range.getClientRects(), r => Math.round(r.top)));
+        return [node.textContent, lines.size];
+      }));
+    assert.deepEqual(codes, [['GC-244', 1], ['GC-244', 1]], lang);
+    assert.equal(posts.length, 3);
+  }
   await q('[data-decision="skip"]').click();
   await close();
   await open('GC-370');
