@@ -84,7 +84,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   reply = () => Promise.reject(new Error('offline'))
   const before = calls.length
   await within(render(true))
-  check('an Analytics error is shown with a retry, after one request', view.innerHTML.includes('Analytics service error') && calls.length === before + 1)
+  check('an Analytics error is shown with a retry, after one request', view.innerHTML.includes('شیکارییەکان بار نەکران') && view.innerHTML.includes('gcIntelRetry') && calls.length === before + 1)
 }
 
 // ---- Modal save buttons (staff-os-v5-20261017.js guardModalActions)

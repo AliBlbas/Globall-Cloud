@@ -37,24 +37,24 @@ function makeModal(){
  const m=document.createElement('div');m.id='gcScanModal';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');
  m.innerHTML=[
  '<div class="gcs-panel">',
- '<header class="gcs-head"><div><div class="gcs-kicker">Globall Cloud · تۆمارکردنی تراکینگ</div><h2>دۆزینەوەی کڕیار و سکانکردنی تراکینگ</h2><p>یەکەم کڕیاری هەبوو بە GC Code / ناو / مۆبایل بدۆزەرەوە؛ دوای پشتڕاستکردنەوە، بارکۆدی تراکینگ سکان بکە و وەسڵەکە بەو کڕیارەوە ببەستە.</p></div><button class="gcs-close" id="gcScanClose" type="button">×</button></header>',
+ '<header class="gcs-head"><div><div class="gcs-kicker">Globall Cloud · تۆمارکردنی تراکینگ</div><h2>دۆزینەوەی کڕیار و سکانکردنی تراکینگ</h2><p>یەکەم کڕیاری هەبوو بە کۆدی GC / ناو / مۆبایل بدۆزەرەوە؛ دوای پشتڕاستکردنەوە، بارکۆدی تراکینگ سکان بکە و وەسڵەکە بەو کڕیارەوە ببەستە.</p></div><button class="gcs-close" id="gcScanClose" type="button">×</button></header>',
  '<div class="gcs-grid">',
- '<section class="gcs-card"><h3>1. گەڕان بۆ کڕیاری هەبوو</h3><label class="gcs-label" for="gcScanQuery">GC Code / ناو / ژمارەی مۆبایل</label><input class="gcs-field" id="gcScanQuery" placeholder="GC-338 یان 0770... یان ناوی کڕیار" autocomplete="off">',
+ '<section class="gcs-card"><h3>1. گەڕان بۆ کڕیاری هەبوو</h3><label class="gcs-label" for="gcScanQuery">کۆدی GC / ناو / ژمارەی مۆبایل</label><input class="gcs-field" id="gcScanQuery" placeholder="GC-338 یان 0770... یان ناوی کڕیار" autocomplete="off">',
  '<div class="gcs-actions"><button class="gcs-btn primary" id="gcScanSearch" type="button">گەڕان لە کڕیارە هەبووەکان</button></div><div class="gcs-list" id="gcScanCustomers"></div><div class="gcs-selected gcs-hidden" id="gcScanSelected"></div><div class="gcs-alert gcs-hidden" id="gcScanShipment"></div></section>',
  '<section class="gcs-card"><h3>2. سکانکردنی تراکینگ</h3><div class="gcs-video"><video id="gcScanVideo" autoplay muted playsinline></video><div class="gcs-frame"></div></div>',
  '<div class="gcs-actions"><button class="gcs-btn primary" id="gcScanStart" type="button" disabled>کامێرا بکەرەوە و سکان بکە</button><button class="gcs-btn" id="gcScanStop" type="button" disabled>وەستاندن</button></div>',
  '<div class="gcs-status" id="gcScanStatus" role="status" aria-live="polite">سەرەتا کڕیاری هەبوو هەڵبژێرە؛ پاشان کامێرا چالاک دەبێت.</div>',
- '<label class="gcs-label" for="gcScanTracking">Tracking Number</label><input class="gcs-field" id="gcScanTracking" dir="ltr" placeholder="JTE30053866832" autocomplete="off" disabled>',
+ '<label class="gcs-label" for="gcScanTracking">ژمارەی تراکینگ</label><input class="gcs-field" id="gcScanTracking" dir="ltr" placeholder="JTE30053866832" autocomplete="off" disabled>',
  '<label class="gcs-label" for="gcScanPhoto">وێنەی پاکەت / لیبڵ (ئەگەر وێنەی کامێرا نەگیرا)</label><input class="gcs-field" id="gcScanPhoto" type="file" accept="image/*" capture="environment" disabled><div class="gcs-note" id="gcScanPhotoNote">وێنەی کامێرا دوای سکان وەک بەڵگە هەڵدەگیرێت.</div>',
  '<div id="gcScanDuplicate" class="gcs-alert gcs-hidden"></div></section>',
  '</div>',
  '<section class="gcs-card" style="margin-top:11px"><h3>3. دروستکردنی وەسڵی کۆگا</h3><div class="gcs-fields">',
- '<label><span class="gcs-label">شوێنی وەرگرتن</span><select class="gcs-field" id="gcScanLocation"><option value="Dubai">Dubai / UAE</option><option value="China">China</option><option value="Erbil">Erbil</option></select></label>',
+ '<label><span class="gcs-label">شوێنی وەرگرتن</span><select class="gcs-field" id="gcScanLocation"><option value="Dubai">دوبەی / ئیمارات</option><option value="China">چین</option><option value="Erbil">هەولێر</option></select></label>',
  '<label><span class="gcs-label">کۆمپانیای گواستنەوە</span><input class="gcs-field" id="gcScanCarrier" value="TAG Express"></label>',
  '<label><span class="gcs-label">کێش (KG)</span><input class="gcs-field" id="gcScanWeight" type="number" min="0" step="0.001" placeholder="1.910"></label>',
  '<label><span class="gcs-label">ژمارەی پاکێج</span><input class="gcs-field" id="gcScanPackages" type="number" min="1" max="999" value="1"></label>',
- '<label><span class="gcs-label">Invoice No.</span><input class="gcs-field" id="gcScanInvoice" placeholder="ژمارەی فاتورە"></label>',
- '<label><span class="gcs-label">ناوی کاڵا</span><input class="gcs-field" id="gcScanItem" placeholder="Clothes / Accessories"></label></div>',
+ '<label><span class="gcs-label">ژمارەی فاتورە</span><input class="gcs-field" id="gcScanInvoice" placeholder="ئەگەر هەیە"></label>',
+ '<label><span class="gcs-label">ناوی کاڵا</span><input class="gcs-field" id="gcScanItem" placeholder="جل / ئێکسسوار"></label></div>',
  '<div class="gcs-actions"><button class="gcs-btn primary" id="gcScanSave" type="button" disabled>دروستکردنی وەسڵ و بەستن بە کڕیار</button><button class="gcs-btn" id="gcScanReset" type="button">پاککردنەوە</button></div>',
  '<div class="gcs-status" id="gcScanSaveStatus">سەرەتا کڕیاری هەبوو بدۆزەوە و هەڵیبژێرە.</div><div class="gcs-success gcs-hidden" id="gcScanSuccess"></div></section>',
  '</div>'
@@ -65,9 +65,9 @@ function makeModal(){
 async function getClient(){
  state.db=window.gcSupabase||window.sb||null;
  if(!state.db&&window.supabase?.createClient)state.db=window.supabase.createClient(URL,KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
- if(!state.db?.auth)throw new Error('Supabase ئامادە نییە؛ دووبارە login بکە.');
+ if(!state.db?.auth)throw new Error('پەیوەندی بە سێرڤەرەوە ئامادە نییە؛ دووبارە بچۆ ژوورەوە.');
  const s=await state.db.auth.getSession();if(s.error)throw s.error;state.session=s.data?.session||null;
- if(!state.session?.access_token||!state.session.user?.id)throw new Error('Session ـی ستاف بەردەست نییە.');
+ if(!state.session?.access_token||!state.session.user?.id)throw new Error('چوونەژوورەوەی ستاف بەردەست نییە؛ دووبارە بچۆ ژوورەوە.');
  const r=await state.db.from('staff').select('id,full_name,role,branch,is_active').eq('id',state.session.user.id).maybeSingle();
  if(r.error)throw r.error;if(!r.data||r.data.is_active!==true||!ROLES.includes(String(r.data.role||'')))throw new Error('ئەم هەژمارە ڕێگەی سکانکردنی بارەکانی کۆگا نییە.');
  state.staff=r.data;
@@ -76,13 +76,13 @@ function stopCamera(){if(state.controls){try{state.controls.stop();}catch{}state
 function photoFromVideo(){return new Promise(resolve=>{const v=$('#gcScanVideo');if(!v?.videoWidth)return resolve(null);const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;const ctx=c.getContext('2d');if(!ctx)return resolve(null);ctx.drawImage(v,0,0,c.width,c.height);c.toBlob(b=>resolve(b||null),'image/jpeg',.88);});}
 async function loadZXing(){
  if(window.ZXingBrowser?.BrowserMultiFormatReader)return window.ZXingBrowser;
- return new Promise((resolve,reject)=>{let s=$('script[data-gc-zxing]');if(s){s.addEventListener('load',()=>window.ZXingBrowser?resolve(window.ZXingBrowser):reject(new Error('Barcode reader بارنەکرا.')),{once:true});s.addEventListener('error',()=>reject(new Error('کتێبخانەی سکانکردن بارنەکرا.')),{once:true});return;}
- s=document.createElement('script');s.src='/vendor/zxing-browser-0.2.1.min.js';s.async=true;s.dataset.gcZxing='1';s.onload=()=>window.ZXingBrowser?resolve(window.ZXingBrowser):reject(new Error('Barcode reader ئامادە نەبوو.'));s.onerror=()=>reject(new Error('کتێبخانەی سکانکردن بارنەکرا؛ ژمارەکە بە دەست بنووسە.'));document.head.appendChild(s);});
+ return new Promise((resolve,reject)=>{let s=$('script[data-gc-zxing]');if(s){s.addEventListener('load',()=>window.ZXingBrowser?resolve(window.ZXingBrowser):reject(new Error('خوێنەری بارکۆد بار نەکرا.')),{once:true});s.addEventListener('error',()=>reject(new Error('کتێبخانەی سکانکردن بارنەکرا.')),{once:true});return;}
+ s=document.createElement('script');s.src='/vendor/zxing-browser-0.2.1.min.js';s.async=true;s.dataset.gcZxing='1';s.onload=()=>window.ZXingBrowser?resolve(window.ZXingBrowser):reject(new Error('خوێنەری بارکۆد ئامادە نەبوو.'));s.onerror=()=>reject(new Error('کتێبخانەی سکانکردن بارنەکرا؛ ژمارەکە بە دەست بنووسە.'));document.head.appendChild(s);});
 }
 async function startCamera(){
  if(!state.selected){setMsg('gcScanStatus','سەرەتا کڕیاری هەبوو بدۆزەوە و هەڵیبژێرە.','bad');return;}
  stopCamera();setMsg('gcScanStatus','کامێرا دەکرێتەوە…');
- try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('کامێرا بەردەست نییە؛ لە Safari ڕێگەپێدانی کامێرا بدە.');
+ try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('کامێرا بەردەست نییە؛ لە ڕێکخستنەکانی وێبگەڕ ڕێگە بە کامێرا بدە.');
  const lib=await loadZXing();state.reader=new lib.BrowserMultiFormatReader();state.scanning=true;$('#gcScanStop').disabled=false;setMsg('gcScanStatus','کامێرا کراوەتەوە؛ بارکۆدی سەر پاکەت لە ناو چوارچێوەکە دابنێ.');
  state.controls=await state.reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}},$('#gcScanVideo'),async(result)=>{
   if(!state.scanning||!result)return;state.scanning=false;const raw=result.getText?result.getText():String(result.text||'');
@@ -114,12 +114,12 @@ async function verifyTracking(){
  if(!/^[A-Z0-9._/-]{5,160}$/.test(tracking)){
   state.duplicate=[];renderShipmentChoices('');saveReady();return;
  }
- setMsg('gcScanStatus','پشکنینی تراکینگ لە وەسڵە هەبووەکان و Shipment ـی هەمان کڕیار…');
+ setMsg('gcScanStatus','پشکنینی تراکینگ لە وەسڵە هەبووەکان و بارەکانی هەمان کڕیار…');
  try{
   await Promise.all([findDuplicate(tracking),findShipment(tracking)]);
-  if(state.duplicate.length)setMsg('gcScanStatus','ئەم Tracking Number ـە پێشتر وەسڵی هەیە؛ دووبارە تۆمار ناکرێت.','bad');
-  else setMsg('gcScanStatus','Tracking Number پشکنین کرا؛ Shipment ـی گونجاو دیاری کرا.','good');
- }catch(error){setMsg('gcScanStatus',error.message||'پشکنینی Tracking سەرکەوتوو نەبوو.','bad');}
+  if(state.duplicate.length)setMsg('gcScanStatus','ئەم ژمارەی تراکینگە پێشتر وەسڵی هەیە؛ دووبارە تۆمار ناکرێت.','bad');
+  else setMsg('gcScanStatus','ژمارەی تراکینگ پشکنرا؛ باری گونجاو دیاری کرا.','good');
+ }catch(error){setMsg('gcScanStatus',error.message||'پشکنینی تراکینگ سەرکەوتوو نەبوو.','bad');}
  saveReady();
 }
 
@@ -168,8 +168,8 @@ async function selectCustomer(candidate){
   $('#gcScanQuery').value=code;
   $('#gcScanStart').disabled=false;$('#gcScanTracking').disabled=false;$('#gcScanPhoto').disabled=false;
   renderShipmentChoices('');
-  message('gcScanCustomerStatus','✓ کڕیار هەڵبژێردرا. '+state.customerShipments.length+' Shipment ـی چالاک دۆزرایەوە.');
-  setMsg('gcScanStatus','کڕیار پشتڕاست کرا؛ ئێستا Tracking Number سکان بکە.','good');
+  message('gcScanCustomerStatus','✓ کڕیار هەڵبژێردرا. '+state.customerShipments.length+' باری چالاک دۆزرایەوە.');
+  setMsg('gcScanStatus','کڕیار پشتڕاست کرا؛ ئێستا ژمارەی تراکینگ سکان بکە.','good');
   saveReady();
  }catch(error){
   state.selected=null;state.customerShipments=[];state.shipment=null;state.shipmentMismatch=true;
@@ -186,18 +186,18 @@ function renderShipmentChoices(tracking){
  state.shipment=null;state.shipmentMismatch=false;
  if(choices.length===1){
   state.shipment=choices[0];box.classList.remove('gcs-hidden');
-  const label=exact.length?'Tracking ـەکە لەگەڵ Shipment ـی ئەم کڕیارە گونجا':'یەک Shipment ـی چالاک بۆ ئەم کڕیارە هەیە';
+  const label=exact.length?'تراکینگەکە لەگەڵ باری ئەم کڕیارە گونجا':'یەک باری چالاک بۆ ئەم کڕیارە هەیە';
   box.innerHTML='<strong>✓ '+label+'</strong><br><span dir="ltr">'+esc(state.shipment.tracking_id||state.shipment.tracking_number||state.shipment.id)+'</span> · '+esc(state.shipment.origin_key||'')+' → '+esc(state.shipment.dest_key||'');
   return;
  }
  if(choices.length>1){
   box.classList.remove('gcs-hidden');
-  box.innerHTML='<strong>چەند Shipment ـی چالاک بۆ ئەم کڕیارە هەیە؛ ئەوەی پەیوەندی بە ئەم پاکەتەوە هەیە هەڵبژێرە</strong><select id="gcScanShipmentChoice" class="gcs-field" style="margin-top:8px"><option value="">Shipment ـی دروست هەڵبژێرە...</option>'+choices.map(row=>'<option value="'+esc(row.id)+'">'+esc(row.tracking_id||row.tracking_number||row.id)+' · '+esc(row.origin_key||'')+' → '+esc(row.dest_key||'')+'</option>').join('')+'</select>';
+  box.innerHTML='<strong>چەند باری چالاک بۆ ئەم کڕیارە هەیە؛ ئەوەی پەیوەندی بەم پاکەتەوە هەیە هەڵبژێرە</strong><select id="gcScanShipmentChoice" class="gcs-field" style="margin-top:8px"><option value="">باری دروست هەڵبژێرە…</option>'+choices.map(row=>'<option value="'+esc(row.id)+'">'+esc(row.tracking_id||row.tracking_number||row.id)+' · '+esc(row.origin_key||'')+' → '+esc(row.dest_key||'')+'</option>').join('')+'</select>';
   $('#gcScanShipmentChoice').addEventListener('change',event=>{state.shipment=choices.find(row=>String(row.id)===String(event.target.value))||null;saveReady();});
   return;
  }
  box.classList.remove('gcs-hidden');
- box.textContent=rows.length?'Tracking ـەکە لە Shipment ـە چالاکەکانی ئەم کڕیارەدا نەدۆزرایەوە؛ باری دروست لە لیستەکە هەڵبژێرە.':'هیچ Shipment ـی چالاکی پێشوو بۆ ئەم کڕیارە نییە؛ وەسڵەکە بە ناسنامەی کڕیارەوە تۆمار دەکرێت.';
+ box.textContent=rows.length?'تراکینگەکە لە بارە چالاکەکانی ئەم کڕیارەدا نەدۆزرایەوە؛ باری دروست لە لیستەکە هەڵبژێرە.':'هیچ باری چالاکی پێشوو بۆ ئەم کڕیارە نییە؛ وەسڵەکە بە ناسنامەی کڕیارەوە تۆمار دەکرێت.';
 }
 
 function saveReady(){
@@ -207,8 +207,8 @@ function saveReady(){
  const valid=Boolean(state.selected)&&/^[A-Z0-9._/-]{5,160}$/.test(tr)&&/^GC-[A-Z0-9-]{2,30}$/.test(code)&&Number.isInteger(count)&&count>=1&&count<=999&&(!w||(Number.isFinite(Number(w))&&Number(w)>=0));
  const photo=Boolean(state.photo||$('#gcScanPhoto')?.files?.[0]);
  if($('#gcScanSave'))$('#gcScanSave').disabled=!(valid&&photo&&!state.duplicate.length&&!mismatch&&!ambiguous);
- if(state.selected&&!/^GC-[A-Z0-9-]{2,30}$/.test(code))message('gcScanSaveStatus','ئەم کڕیارە GC Code ـی دروستی نییە؛ ناتوانرێت وەسڵی warehouse پێوە ببەسترێت.','bad');
- else if(ambiguous)message('gcScanSaveStatus','چەند Shipment ـی چالاک هەیە؛ یەکێک هەڵبژێرە تا وەسڵ بە باری دروستەوە ببەسترێت.','bad');
+ if(state.selected&&!/^GC-[A-Z0-9-]{2,30}$/.test(code))message('gcScanSaveStatus','ئەم کڕیارە کۆدی GC ی دروستی نییە؛ ناتوانرێت وەسڵی کۆگا پێوە ببەسترێت.','bad');
+ else if(ambiguous)message('gcScanSaveStatus','چەند باری چالاک هەیە؛ یەکێک هەڵبژێرە تا وەسڵ بە باری دروستەوە ببەسترێت.','bad');
 }
 
 async function saveReceipt(){
@@ -226,8 +226,8 @@ async function saveReceipt(){
   const res=await fetch(API,{method:'POST',headers:{Authorization:'Bearer '+state.session.access_token,apikey:KEY},body:form,cache:'no-store'}),data=await res.json().catch(()=>({}));
   if(!res.ok)throw new Error(data.error||'وەسڵ تۆمار نەکرا.');
   const receipt=data.receipt||{},chain=data.chain||{};
-  const chainText=chain.linked?'<br><strong>✓ Shipment پەیوەست کرا:</strong> <span dir="ltr">'+esc(chain.shipment_id)+'</span>':'<br>وەسڵ بە کڕیارەوە بەسترا؛ Shipment بە خۆکارانە نەبەسترا ('+esc(chain.reason||'no shipment match')+').';
-  $('#gcScanSuccess').classList.remove('gcs-hidden');$('#gcScanSuccess').innerHTML='<strong>✓ وەسڵ بە سەرکەوتوویی دروست کرا</strong><br>کڕیار: '+esc(c.name)+' · <b dir="ltr">'+esc(code)+'</b><br>Tracking: <b dir="ltr">'+esc(tr)+'</b><br>Receipt: <b dir="ltr">'+esc(receipt.batch_code||receipt.id||'Saved')+'</b>'+chainText;
+  const chainText=chain.linked?'<br><strong>✓ بار پەیوەست کرا:</strong> <span dir="ltr">'+esc(chain.shipment_id)+'</span>':'<br>وەسڵ بە کڕیارەوە بەسترا؛ بار بە خۆکاری نەبەسترا ('+esc(chain.reason||'هیچ بارێکی گونجاو نەدۆزرایەوە')+').';
+  $('#gcScanSuccess').classList.remove('gcs-hidden');$('#gcScanSuccess').innerHTML='<strong>✓ وەسڵ بە سەرکەوتوویی دروست کرا</strong><br>کڕیار: '+esc(c.name)+' · <b dir="ltr">'+esc(code)+'</b><br>تراکینگ: <b dir="ltr">'+esc(tr)+'</b><br>وەسڵ: <b dir="ltr">'+esc(receipt.batch_code||receipt.id||'تۆمارکرا')+'</b>'+chainText;
   message('gcScanSaveStatus','وەسڵ تۆمار کرا و بە ناسنامەی کڕیارەوە بەسترا.','good');state.duplicate=[{id:receipt.id,batch_code:receipt.batch_code,gc_code:code}];btn.textContent='وەسڵ تۆمار کرا';$('#gcScanSuccess').scrollIntoView({behavior:'smooth',block:'nearest'});
  }catch(e){message('gcScanSaveStatus',e.message||'هەڵەیەک لە تۆمارکردنی وەسڵ ڕوویدا.','bad');btn.textContent='دروستکردنی وەسڵ و بەستن بە کڕیار';saveReady();}
 }

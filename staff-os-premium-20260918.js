@@ -9,7 +9,7 @@
   const sessionHeaders = async () => {
     const sb = window.gcSupabase || window.sb;
     const { data } = await sb?.auth?.getSession?.() || { data: {} };
-    if (!data?.session?.access_token) throw new Error('Session نەدۆزرایەوە');
+    if (!data?.session?.access_token) throw new Error('چوونەژوورەوە نەدۆزرایەوە');
     return { Authorization: `Bearer ${data.session.access_token}`, apikey: SUPABASE_KEY };
   };
   const getOps = async (kind) => {
@@ -27,7 +27,7 @@
       card.id = 'gcFinanceBalances';
       card.className = 'card';
       card.style.marginTop = '10px';
-      card.innerHTML = `<div class="card-head"><h3>قەرزی کڕیاران</h3><span class="pill warn">${rows.length} کڕیار</span></div>${rows.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>GC</th><th>کڕیار</th><th>بار</th><th>قەرز</th></tr></thead><tbody>${rows.slice(0,100).map((x) => `<tr><td class="mono"><b>${escapeHtml(x.code)}</b></td><td>${escapeHtml(x.name)}</td><td>${x.shipments}</td><td class="mono"><b>${x.outstanding.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} USD</b></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">هیچ قەرزی کراوەیەک نەدۆزرایەوە.</div>'}<div class="muted" style="margin-top:8px;font-size:9px">Ledger: ${(finance.transactions || []).length} transaction · balance لە shipment totals/paid ـەوە دێت.</div>`;
+      card.innerHTML = `<div class="card-head"><h3>قەرزی کڕیاران</h3><span class="pill warn">${rows.length} کڕیار</span></div>${rows.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>GC</th><th>کڕیار</th><th>بار</th><th>قەرز</th></tr></thead><tbody>${rows.slice(0,100).map((x) => `<tr><td class="mono"><b>${escapeHtml(x.code)}</b></td><td>${escapeHtml(x.name)}</td><td>${x.shipments}</td><td class="mono"><b>${x.outstanding.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} USD</b></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">هیچ قەرزی کراوەیەک نەدۆزرایەوە.</div>'}<div class="muted" style="margin-top:8px;font-size:9px">تۆماری دارایی: ${(finance.transactions || []).length} مامەڵە · قەرز لە کۆی نرخ و پارەی دراوی بارەکانەوە دەژمێردرێت.</div>`;
       document.getElementById('view')?.appendChild(card);
     } catch (error) {
       console.warn('[GC premium finance]', error);

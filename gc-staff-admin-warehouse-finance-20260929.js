@@ -13,7 +13,7 @@
     const box = document.createElement('section'); box.className = 'gc-admin-shortcuts';
     box.innerHTML = `<div><span class="eyebrow">کۆنترۆڵی بەڕێوەبەر</span><strong>بەڕێوەبەرایەتی بە یەک کلیک</strong><small>کارە گرنگەکان لە یەک شوێنەوە بەڕێوە ببە.</small></div><div class="gc-admin-shortcut-actions"></div>`;
     const actions = $('.gc-admin-shortcut-actions', box);
-    [['warehouse','کۆگا','وەرگرتن و بەڵگە'],['finance','دارایی','ledger و balance'],['staff','ستاف','role و دەستگەیشتن']].forEach(([tab, label, note]) => { const b = button(label, () => { const n = $(`[data-tab="${tab}"]`); n?.click(); }); b.title = note; actions.appendChild(b); });
+    [['warehouse','کۆگا','وەرگرتن و بەڵگە'],['finance','دارایی','تۆماری دارایی و باڵانس'],['staff','ستاف','ڕۆڵ و دەستگەیشتن']].forEach(([tab, label, note]) => { const b = button(label, () => { const n = $(`[data-tab="${tab}"]`); n?.click(); }); b.title = note; actions.appendChild(b); });
     const head = $('.section-head', view); head?.after(box);
   }
 
@@ -22,11 +22,11 @@
     const search = $('#warehouseSearch', view); const table = $('.table', view); if (!search || !table) return;
     const toolbar = $('.toolbar', view); if (!toolbar) return;
     const tools = document.createElement('div'); tools.className = 'gc-ops-tools';
-    tools.innerHTML = `<label>شوێن<select id="gcWarehouseLocation"><option value="">هەموو کۆگاکان</option><option>China</option><option>Dubai</option><option>Erbil</option><option>USA</option></select></label><span class="gc-tool-count" id="gcWarehouseCount"></span>`;
-    const exportBtn = button('↓ Export CSV', () => { const rows = $$('tbody tr', table).filter(r => r.style.display !== 'none').map(r => $$('td', r).map(c => c.textContent.trim())); download('globall-warehouse-receipts.csv', csv([$$('th', table).map(x => x.textContent.trim()), ...rows])); });
+    tools.innerHTML = `<label>شوێن<select id="gcWarehouseLocation"><option value="">هەموو کۆگاکان</option><option value="China">چین</option><option value="Dubai">دوبەی</option><option value="Erbil">هەولێر</option><option value="USA">ئەمریکا</option></select></label><span class="gc-tool-count" id="gcWarehouseCount"></span>`;
+    const exportBtn = button('↓ داگرتنی CSV', () => { const rows = $$('tbody tr', table).filter(r => r.style.display !== 'none').map(r => $$('td', r).map(c => c.textContent.trim())); download('globall-warehouse-receipts.csv', csv([$$('th', table).map(x => x.textContent.trim()), ...rows])); });
     tools.appendChild(exportBtn); toolbar.after(tools);
     const location = $('#gcWarehouseLocation');
-    const apply = () => { const q = String(search.value || '').toLowerCase(); const loc = String(location.value || '').toLowerCase(); const rows = $$('tbody tr', table); let visible = 0; rows.forEach(row => { const text = row.textContent.toLowerCase(); const show = (!q || text.includes(q)) && (!loc || text.includes(loc)); row.style.display = show ? '' : 'none'; if (show) visible++; }); const count = $('#gcWarehouseCount'); if (count) count.textContent = `${visible} receipt · filtered view`; };
+    const apply = () => { const q = String(search.value || '').toLowerCase(); const loc = String(location.value || '').toLowerCase(); const rows = $$('tbody tr', table); let visible = 0; rows.forEach(row => { const text = row.textContent.toLowerCase(); const show = (!q || text.includes(q)) && (!loc || text.includes(loc)); row.style.display = show ? '' : 'none'; if (show) visible++; }); const count = $('#gcWarehouseCount'); if (count) count.textContent = `${visible} وەسڵ پیشان دراوە`; };
     search.addEventListener('input', apply); location.addEventListener('change', apply); apply();
   }
 
@@ -35,11 +35,11 @@
     const search = $('#financeSearch', view); const table = $('.table', view); if (!search || !table) return;
     const toolbar = $('.toolbar', view); if (!toolbar) return;
     const tools = document.createElement('div'); tools.className = 'gc-ledger-tools';
-    tools.innerHTML = `<label>جۆر<select id="gcLedgerType"><option value="">هەموو مامەڵەکان</option><option value="income">Income</option><option value="payment">Payment</option><option value="charge">Charge</option><option value="expense">Expense</option><option value="refund">Refund</option></select></label><label>بینین<select id="gcLedgerLimit"><option value="100">100 دانە</option><option value="300" selected>300 دانە</option><option value="all">هەموو</option></select></label><span class="gc-tool-count" id="gcLedgerCount"></span>`;
-    const exportBtn = button('↓ Export ledger', () => { const rows = $$('tbody tr', table).filter(r => r.style.display !== 'none').map(r => $$('td', r).map(c => c.textContent.trim())); download('globall-finance-ledger.csv', csv([$$('th', table).map(x => x.textContent.trim()), ...rows])); });
+    tools.innerHTML = `<label>جۆر<select id="gcLedgerType"><option value="">هەموو مامەڵەکان</option><option value="income">داهات</option><option value="payment">پارەدان</option><option value="charge">پارەی داواکراو</option><option value="expense">خەرجی</option><option value="refund">گەڕاندنەوەی پارە</option></select></label><label>بینین<select id="gcLedgerLimit"><option value="100">100 دانە</option><option value="300" selected>300 دانە</option><option value="all">هەموو</option></select></label><span class="gc-tool-count" id="gcLedgerCount"></span>`;
+    const exportBtn = button('↓ داگرتنی CSV', () => { const rows = $$('tbody tr', table).filter(r => r.style.display !== 'none').map(r => $$('td', r).map(c => c.textContent.trim())); download('globall-finance-ledger.csv', csv([$$('th', table).map(x => x.textContent.trim()), ...rows])); });
     tools.appendChild(exportBtn); toolbar.after(tools);
     const type = $('#gcLedgerType'); const limit = $('#gcLedgerLimit');
-    const apply = () => { const q = String(search.value || '').toLowerCase(); const kind = String(type.value || '').toLowerCase(); const max = limit.value === 'all' ? Infinity : Number(limit.value); let seen = 0, visible = 0; $$('tbody tr', table).forEach(row => { const text = row.textContent.toLowerCase(); const match = (!q || text.includes(q)) && (!kind || text.includes(kind)); const show = match && seen < max; if (match) seen++; row.style.display = show ? '' : 'none'; if (show) visible++; }); const count = $('#gcLedgerCount'); if (count) count.textContent = `${visible} transaction · filtered view`; };
+    const apply = () => { const q = String(search.value || '').toLowerCase(); const kind = String(type.value || '').toLowerCase(); const max = limit.value === 'all' ? Infinity : Number(limit.value); let seen = 0, visible = 0; $$('tbody tr', table).forEach(row => { const finType = row.dataset.finType; const text = (row.textContent + ' ' + (finType || '')).toLowerCase(); const match = (!q || text.includes(q)) && (!kind || (finType !== undefined ? finType.includes(kind) : text.includes(kind))); const show = match && seen < max; if (match) seen++; row.style.display = show ? '' : 'none'; if (show) visible++; }); const count = $('#gcLedgerCount'); if (count) count.textContent = `${visible} مامەڵە پیشان دراوە`; };
     search.addEventListener('input', apply); type.addEventListener('change', apply); limit.addEventListener('change', apply); apply();
   }
 

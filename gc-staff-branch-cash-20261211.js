@@ -71,7 +71,7 @@
 
   async function getFinanceData() {
     const client = window.gcSupabase;
-    if (!client) throw new Error('پەیوەندی Supabase ئامادە نییە.');
+    if (!client) throw new Error('پەیوەندی بە سێرڤەرەوە ئامادە نییە.');
     const sessionResult = await client.auth.getSession();
     const session = sessionResult && sessionResult.data && sessionResult.data.session;
     if (!session || !session.access_token) return null;
@@ -104,7 +104,7 @@
       const row = balances.find((x) => x.branch === item.branch && x.currency === item.currency);
       const rows = Number(row && row.entry_count || 0);
       const balance = rows ? money(row.balance, item.currency) : '—';
-      const sub = rows ? count(rows) + ' مامەڵە · دوا تۆمار: ' + dateLabel(row.last_entry_date) : 'هێشتا مامەڵەی branch ـدار نییە';
+      const sub = rows ? count(rows) + ' مامەڵە · دوا تۆمار: ' + dateLabel(row.last_entry_date) : 'هێشتا هیچ مامەڵەیەکی لق نییە';
       return '<article class="gc-cash-balance"><span>' + esc(item.title) + '</span><strong>' + esc(balance) + '</strong><small>' + esc(sub) + '</small></article>';
     }).join('');
     const entryRows = entries.slice(0, 15).map((row) => {
@@ -207,7 +207,7 @@
       event.preventDefault();
       const client = window.gcSupabase;
       if (!client) {
-        status.textContent = 'پەیوەندی Supabase بەردەست نییە.';
+        status.textContent = 'پەیوەندی بە سێرڤەرەوە بەردەست نییە.';
         return;
       }
       const formData = new FormData(form);
@@ -240,7 +240,7 @@
       try {
         const userResult = await client.auth.getUser();
         const user = userResult && userResult.data && userResult.data.user;
-        if (userResult.error || !user) throw new Error('Session ـی ستاف پشتڕاست نەکرایەوە.');
+        if (userResult.error || !user) throw new Error('چوونەژوورەوەی ستاف پشتڕاست نەکرایەوە.');
         const fxRate = selectedCurrency === 'USD' ? 1 : 1 / usdToLocal;
         const row = {
           branch: selectedBranch,
@@ -261,12 +261,12 @@
         status.textContent = 'مامەڵەکە تۆمار کرا. باڵانسەکان نوێ دەکرێنەوە...';
         try {
           const refreshed = await getFinanceData();
-          if (!refreshed) throw new Error('Session ـی ستاف پاش تۆمارکردن نەخوێندرایەوە.');
+          if (!refreshed) throw new Error('چوونەژوورەوەی ستاف پاش تۆمارکردن نەخوێندرایەوە.');
           if (document.getElementById('view') !== view) return;
           section.innerHTML = makeMarkup(refreshed);
           bindModule(section, view, refreshed);
         } catch (refreshError) {
-          status.textContent = 'مامەڵەکە بە سەرکەوتوویی پاشەکەوت کرا؛ بەڵام نوێکردنەوەی پیشاندان سەرکەوتوو نەبوو. تکایە پەڕەکە reload بکە. هۆکار: ' + (refreshError && refreshError.message ? refreshError.message : String(refreshError));
+          status.textContent = 'مامەڵەکە بە سەرکەوتوویی پاشەکەوت کرا؛ بەڵام نوێکردنەوەی پیشاندان سەرکەوتوو نەبوو. تکایە پەڕەکە نوێ بکەرەوە. هۆکار: ' + (refreshError && refreshError.message ? refreshError.message : String(refreshError));
         }
       } catch (error) {
         status.textContent = (committed ? 'مامەڵەکە پاشەکەوت کرا، بەڵام نوێکردنەوەی داتا هەڵەی تێدا بوو: ' : 'تۆمارکردن سەرکەوتوو نەبوو: ') + (error && error.message ? error.message : String(error));

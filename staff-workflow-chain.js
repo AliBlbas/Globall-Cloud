@@ -54,8 +54,8 @@
     const m = document.createElement('div'); m.id='gcWorkflowChainModal'; m.className='gc-chain-modal';
     m.innerHTML=`<section class="gc-chain-card" role="dialog" aria-modal="true" aria-labelledby="gcChainTitle">
       <div class="gc-chain-head"><div><div class="gc-chain-title" id="gcChainTitle">زنجیرەی تەواوی بار</div><div class="gc-chain-sub">بار → کۆگا → کارەکان → پسوولە و دارایی → ئەرک و تۆماری کردار</div></div><button class="gc-chain-close" id="gcChainClose">داخستن</button></div>
-      <form class="gc-chain-search" id="gcChainForm"><input id="gcChainInput" placeholder="Tracking ID بنووسە" autocomplete="off" required><button class="primary" type="submit">پشکنین</button></form>
-      <div id="gcChainResult"><div class="gc-chain-empty">Tracking ID ـەکە بنووسە بۆ بینینی زنجیرەی production.</div></div>
+      <form class="gc-chain-search" id="gcChainForm"><input id="gcChainInput" placeholder="ژمارەی تراکینگ بنووسە" autocomplete="off" required><button class="primary" type="submit">پشکنین</button></form>
+      <div id="gcChainResult"><div class="gc-chain-empty">ژمارەی تراکینگ بنووسە بۆ بینینی زنجیرەی کارەکانی بار.</div></div>
     </section>`;
     document.body.appendChild(m);
     m.addEventListener('click', e => { if(e.target===m) m.classList.remove('open'); });
@@ -81,17 +81,17 @@
     e.preventDefault();
     const input=document.getElementById('gcChainInput'), result=document.getElementById('gcChainResult');
     const key=input.value.trim(); if(!key) return;
-    result.innerHTML='<div class="gc-chain-empty">زنجیرەکە لە Supabase ـەوە دەهێنرێت…</div>';
+    result.innerHTML='<div class="gc-chain-empty">زنجیرەکە لە سێرڤەرەوە دەهێنرێت…</div>';
     try {
       const sb=await wait();
       const {data:shipment,error:se}=await sb.from('shipments').select('id,tracking_id,route,type,status,directory_customer_id,created_at').eq('tracking_id',key).maybeSingle();
       if(se) throw se;
-      if(!shipment) { result.innerHTML='<div class="gc-chain-empty">هیچ بارێک بەو Tracking ID ـە نەدۆزرایەوە.</div>'; return; }
+      if(!shipment) { result.innerHTML='<div class="gc-chain-empty">هیچ بارێک بەو ژمارەی تراکینگە نەدۆزرایەوە.</div>'; return; }
       const {data:chain,error}=await sb.rpc('get_staff_workflow_chain',{p_shipment_id:String(shipment.id)});
       if(error) throw error;
       const items=Array.isArray(chain)?chain:[];
-      const html=`<div class="gc-chain-meta"><span class="gc-chain-pill">Tracking: ${esc(shipment.tracking_id)}</span><span class="gc-chain-pill">Route: ${esc(shipment.route)}</span><span class="gc-chain-pill">Status: ${esc(shipment.status||'—')}</span><span class="gc-chain-pill">ژمارەی هەنگاو: ${items.length}</span></div>
-        ${items.length?`<div class="gc-chain">${items.map(x=>`<article class="gc-chain-item"><i class="gc-chain-dot"></i><div class="gc-chain-box"><div class="gc-chain-row"><div><div class="gc-chain-event">${esc(labels[x.event_type]||x.event_type)}</div><div class="gc-chain-source">${esc(sourceLabels[x.source_table]||x.source_table)} · ${esc(x.source_id)}</div></div><time class="gc-chain-time">${esc(fmtDate(x.occurred_at))}</time></div><div class="gc-chain-detail">${summarize(x.payload)||'ڕووداوێکی تۆمارکراوی بەڵگەدار.'}</div></div></article>`).join('')}</div>`:'<div class="gc-chain-empty">هێشتا هیچ event ـێکی chain بۆ ئەم بارە تۆمار نەکراوە.</div>'}`;
+      const html=`<div class="gc-chain-meta"><span class="gc-chain-pill">تراکینگ: <bdi dir="ltr">${esc(shipment.tracking_id)}</bdi></span><span class="gc-chain-pill">ڕێڕەو: ${esc(shipment.route)}</span><span class="gc-chain-pill">دۆخ: ${esc(shipment.status||'—')}</span><span class="gc-chain-pill">ژمارەی هەنگاو: ${items.length}</span></div>
+        ${items.length?`<div class="gc-chain">${items.map(x=>`<article class="gc-chain-item"><i class="gc-chain-dot"></i><div class="gc-chain-box"><div class="gc-chain-row"><div><div class="gc-chain-event">${esc(labels[x.event_type]||x.event_type)}</div><div class="gc-chain-source">${esc(sourceLabels[x.source_table]||x.source_table)} · ${esc(x.source_id)}</div></div><time class="gc-chain-time">${esc(fmtDate(x.occurred_at))}</time></div><div class="gc-chain-detail">${summarize(x.payload)||'ڕووداوێکی تۆمارکراوی بەڵگەدار.'}</div></div></article>`).join('')}</div>`:'<div class="gc-chain-empty">هێشتا هیچ هەنگاوێکی زنجیرە بۆ ئەم بارە تۆمار نەکراوە.</div>'}`;
       result.innerHTML=html;
     } catch(err) {
       result.innerHTML=`<div class="gc-chain-error">نەتوانرا زنجیرەکە بخوێندرێتەوە: ${esc(err?.message||'هەڵەی نادیار')}</div>`;

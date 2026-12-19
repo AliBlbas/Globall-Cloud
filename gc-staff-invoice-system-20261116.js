@@ -137,18 +137,18 @@
   `;
 
   // title is HTML: callers escape what they put in it.
-  const openModal = (body, footer, title = 'دروستکردنی Invoice') => {
+  const openModal = (body, footer, title = 'دروستکردنی فاتورە') => {
     document.getElementById('gcInvoiceModal')?.remove();
     const modal = document.createElement('div');
     modal.id = 'gcInvoiceModal';
     modal.className = 'gc-invoice-modal';
-    modal.innerHTML = `<div class="gc-invoice-modal-card"><div class="gc-invoice-modal-head"><div><span>GLOBALL CLOUD · FINANCE</span><h2>${title}</h2></div><button type="button" data-invoice-close>×</button></div>${body}<div class="gc-invoice-modal-foot">${footer}</div></div>`;
+    modal.innerHTML = `<div class="gc-invoice-modal-card"><div class="gc-invoice-modal-head"><div><span>Globall Cloud · دارایی</span><h2>${title}</h2></div><button type="button" data-invoice-close>×</button></div>${body}<div class="gc-invoice-modal-foot">${footer}</div></div>`;
     document.body.appendChild(modal);
     modal.addEventListener('click', (event) => { if (event.target === modal || event.target.closest('[data-invoice-close]')) modal.remove(); });
     return modal;
   };
 
-  const line = (item = {}) => `<div class="gc-invoice-line" data-invoice-line><input name="description" placeholder="Item / Description" aria-label="Item / Description" value="${esc(item.description ?? '')}"><input name="quantity" type="number" min="0" step="0.01" value="${esc(item.quantity ?? 1)}" placeholder="Qty"><input name="basis" placeholder="Basis" aria-label="Basis" value="${esc(item.basis ?? '')}"><input name="unit_price" type="number" min="0" step="0.01" value="${esc(item.unit_price ?? 0)}" placeholder="Unit price"><output data-line-amount>0.00</output><button type="button" data-remove-line aria-label="Remove">×</button></div>`;
+  const line = (item = {}) => `<div class="gc-invoice-line" data-invoice-line><input name="description" placeholder="کاڵا / وەسف" aria-label="کاڵا / وەسف" value="${esc(item.description ?? '')}"><input name="quantity" type="number" min="0" step="0.01" value="${esc(item.quantity ?? 1)}" placeholder="بڕ" aria-label="بڕ"><input name="basis" placeholder="بنەما" aria-label="بنەما" value="${esc(item.basis ?? '')}"><input name="unit_price" type="number" min="0" step="0.01" value="${esc(item.unit_price ?? 0)}" placeholder="نرخی یەکە" aria-label="نرخی یەکە"><output data-line-amount>0.00</output><button type="button" data-remove-line aria-label="سڕینەوەی ئەم دێڕە">×</button></div>`;
   const role = () => String(window.gcStaffIdentity?.role || '');
   const FINANCE_EDITORS = ['admin', 'super_admin', 'accountant'];
   const dateOnly = (value) => { const raw = String(value || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : ''; };
@@ -358,47 +358,47 @@
     const v = (key) => esc(existing?.[key] ?? '');
     const paidBefore = n(existing?.paid_total);
     const shipmentField = editing
-      ? `<label>Shipment / GC code<input type="hidden" name="shipment_id" value="${v('shipment_id')}"><input value="${esc(existing.shipment_label || existing.bill_to_name || existing.shipment_id || '')}" readonly title="${v('shipment_id')}"></label>`
-      : '<label>Shipment / GC code<select name="shipment_id" required><option value="">بارەکان بارکردنە…</option></select></label>';
+      ? `<label>بار / کۆدی GC<input type="hidden" name="shipment_id" value="${v('shipment_id')}"><input value="${esc(existing.shipment_label || existing.bill_to_name || existing.shipment_id || '')}" readonly title="${v('shipment_id')}"></label>`
+      : '<label>بار / کۆدی GC<select name="shipment_id" required><option value="">بارەکان بارکردنە…</option></select></label>';
     const paidField = !editing
-      ? '<label>Amount paid<input name="amount_paid" type="number" min="0" step="0.01" value="0"></label>'
+      ? '<label>پارەی دراو<input name="amount_paid" type="number" min="0" step="0.01" value="0"></label>'
       : superAdmin
         ? `<label>کۆی پارەی دراو · ڕاستکردنەوە<input name="paid_correct" type="number" min="0" step="0.01" value="${paidBefore.toFixed(2)}"></label>`
         : `<label>پارەی نوێی وەرگیراو (پێشتر ${money(paidBefore, existing.currency || 'USD')})<input name="amount_paid" type="number" min="0" step="0.01" value="0"></label>`;
     const modal = openModal(`<form id="gcInvoiceForm" class="gc-invoice-form">
       ${editing ? `<p class="gc-invoice-msg" role="note">دەستکاریی فاتورەی <b dir="ltr">${v('invoice_number')}</b>: هەڵەکان ڕاست بکەرەوە و پاشەکەوت بکە؛ هەموو گۆڕانکارییەک لە تۆماری چالاکیدا دەنووسرێت.</p>` : ''}
       <div class="gc-invoice-grid">
-        <label>Invoice number<input name="invoice_number" required value="${editing ? v('invoice_number') : `INVOICE-${new Date().getFullYear()}-`}" ${editing ? 'readonly' : ''}></label>
+        <label>ژمارەی فاتورە<input name="invoice_number" required value="${editing ? v('invoice_number') : `INVOICE-${new Date().getFullYear()}-`}" ${editing ? 'readonly' : ''}></label>
         ${shipmentField}
-        <label>Invoice date<input name="invoice_date" type="date" value="${editing ? (dateOnly(existing.invoice_date) || today()) : today()}"></label>
-        <label>Shipment date<input name="shipment_date" type="date" value="${editing ? dateOnly(existing.shipment_date) : ''}" ${editing ? '' : 'readonly'}></label>
-        <label>Due date<input name="due_at" type="date" value="${editing ? dateOnly(existing.due_at) : ''}"></label>
-        <label>Receipt No.<input name="receipt_no" placeholder="Receipt reference" value="${v('receipt_no')}"></label>
+        <label>بەرواری فاتورە<input name="invoice_date" type="date" value="${editing ? (dateOnly(existing.invoice_date) || today()) : today()}"></label>
+        <label>بەرواری بار<input name="shipment_date" type="date" value="${editing ? dateOnly(existing.shipment_date) : ''}" ${editing ? '' : 'readonly'}></label>
+        <label>دواین ڕۆژی پارەدان<input name="due_at" type="date" value="${editing ? dateOnly(existing.due_at) : ''}"></label>
+        <label>ژمارەی وەسڵ<input name="receipt_no" placeholder="ئەگەر هەیە" value="${v('receipt_no')}"></label>
         <input type="hidden" name="currency" value="USD">
-        <label>Bill to / Customer<input name="bill_to_name" placeholder="Customer name" value="${v('bill_to_name')}"></label>
-        <label>Location / شوێن<input name="bill_to_address" placeholder="HAWLER" value="${v('bill_to_address')}"></label>
-        <label>Customer mobile / مۆبایلی کڕیار<input name="customer_mobile" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xx xxx xxxx" value="${v('customer_mobile')}"></label>
-        <label>Phone / تەلەفۆن<input name="customer_mobile2" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xx xxx xxxx" value="${v('customer_mobile2')}"></label>
-        <label>Shipment description / جۆری بار<input name="shipment_description" placeholder="بەتاڵی بهێڵە بۆ ناوی کاڵاکان (E.L.C • SHEIN)" value="${v('shipment_description')}"></label>
-        <label>Box count / ژمارەی کارتۆن<input name="box_count" type="number" min="0" step="1" inputmode="numeric" placeholder="1" value="${v('box_count')}"></label>
-        <label>PCS / ژمارەی پارچە<input name="pcs_count" type="number" min="0" step="1" inputmode="numeric" placeholder="2" value="${v('pcs_count')}"></label>
+        <label>ناوی کڕیار<input name="bill_to_name" placeholder="ناوی تەواوی کڕیار" value="${v('bill_to_name')}"></label>
+        <label>شوێن<input name="bill_to_address" placeholder="بۆ نموونە: هەولێر" value="${v('bill_to_address')}"></label>
+        <label>مۆبایلی کڕیار<input name="customer_mobile" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xx xxx xxxx" value="${v('customer_mobile')}"></label>
+        <label>تەلەفۆن<input name="customer_mobile2" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xx xxx xxxx" value="${v('customer_mobile2')}"></label>
+        <label>جۆری بار<input name="shipment_description" placeholder="بەتاڵی بهێڵە بۆ ناوی کاڵاکان (E.L.C • SHEIN)" value="${v('shipment_description')}"></label>
+        <label>ژمارەی کارتۆن<input name="box_count" type="number" min="0" step="1" inputmode="numeric" placeholder="1" value="${v('box_count')}"></label>
+        <label>ژمارەی پارچە<input name="pcs_count" type="number" min="0" step="1" inputmode="numeric" placeholder="2" value="${v('pcs_count')}"></label>
         <input type="hidden" name="shipment_label" value="${v('shipment_label')}">
-        <label>USD → IQD rate<input name="iqd_exchange_rate" type="number" min="0.0001" step="0.01" required placeholder="نرخی ڕۆژی فاتورە" value="${v('iqd_exchange_rate')}"></label>
-        <label>Invoice design<select name="theme"><option value="classic" selected>Globall Classic • شێوازی وەسڵ</option><option value="modern">Modern Formal</option><option value="light">Light Simple</option><option value="dark">Dark Vivid</option><option value="sky">Sky &amp; Mint</option><option value="gold">Classic Black &amp; Gold</option></select></label>
+        <label>نرخی دۆلار بە دینار (USD → IQD)<input name="iqd_exchange_rate" type="number" min="0.0001" step="0.01" required placeholder="نرخی ڕۆژی فاتورە" value="${v('iqd_exchange_rate')}"></label>
+        <label>شێوازی فاتورە<select name="theme"><option value="classic" selected>Globall Classic · شێوازی وەسڵ</option><option value="modern">فەرمی و نوێ</option><option value="light">ڕووناک و سادە</option><option value="dark">تاریک و زیندوو</option><option value="sky">ئاسمانی و سەوزی کاڵ</option><option value="gold">ڕەش و ئاڵتوونی</option></select></label>
       </div>
-      <div class="gc-invoice-lines-head"><strong>ITEM / DESCRIPTION</strong><strong>QTY</strong><strong>BASIS</strong><strong>UNIT PRICE</strong><strong>AMOUNT</strong><span></span></div>
+      <div class="gc-invoice-lines-head"><strong>کاڵا / وەسف</strong><strong>بڕ</strong><strong>بنەما</strong><strong>نرخی یەکە</strong><strong>کۆ</strong><span></span></div>
       <div id="gcInvoiceLines">${editing && Array.isArray(existing.line_items) && existing.line_items.length ? existing.line_items.map(line).join('') : line()}</div>
-      <button type="button" class="btn" id="gcAddInvoiceLine">+ زیادکردنی item</button>
+      <button type="button" class="btn" id="gcAddInvoiceLine">+ زیادکردنی کاڵا</button>
       <div class="gc-invoice-totals">
-        <label>Subtotal<input name="subtotal" type="number" step="0.01" value="0" readonly></label>
-        <label>Previous debt<input name="previous_debt" type="number" min="0" step="0.01" value="${editing ? n(existing.previous_debt) : 0}"></label>
-        <label>Additional charges<input name="additional_charges" type="number" min="0" step="0.01" value="${editing ? n(existing.additional_charges) : 0}"></label>
+        <label>کۆی کاڵاکان<input name="subtotal" type="number" step="0.01" value="0" readonly></label>
+        <label>قەرزی پێشوو<input name="previous_debt" type="number" min="0" step="0.01" value="${editing ? n(existing.previous_debt) : 0}"></label>
+        <label>خەرجی زیادە<input name="additional_charges" type="number" min="0" step="0.01" value="${editing ? n(existing.additional_charges) : 0}"></label>
         ${paidField}
-        <strong>Total USD <output id="gcInvoiceTotal">0.00</output></strong>
-        <strong>Total IQD <output id="gcInvoiceTotalIQD">—</output></strong>
+        <strong>کۆی گشتی (USD) <output id="gcInvoiceTotal">0.00</output></strong>
+        <strong>کۆی گشتی (IQD) <output id="gcInvoiceTotalIQD">—</output></strong>
       </div>
       <div class="gc-invoice-grid">
-        <label>Internal notes<textarea name="notes" rows="2" placeholder="تێبینیی ناوخۆیی">${v('notes')}</textarea></label>
+        <label>تێبینیی ناوخۆیی<textarea name="notes" rows="2" placeholder="تێبینیی ناوخۆیی">${v('notes')}</textarea></label>
       </div>
       <p id="gcInvoiceMsg" class="gc-invoice-msg" role="status"></p>
     </form>`, `<button type="button" class="btn" data-invoice-close>هەڵوەشاندنەوە</button><button type="button" class="btn primary" id="gcSaveInvoice">${editing ? 'پاشەکەوتکردنی گۆڕانکاری و چاپ' : 'پاشەکەوتکردن و چاپکردن'}</button>`, editing ? `دەستکاری فاتورە · <bdi dir="ltr">${v('invoice_number')}</bdi>` : 'دروستکردنی Invoice');
@@ -653,23 +653,25 @@
   window.gcInvoicePrint = printInvoice;
   let historyItems = [];
   const historyStatus = (item) => { const total = n(item.total); const paid = n(item.paid_total); if (/cancel|void/i.test(String(item.status || ''))) return 'cancelled'; if (total > 0 && paid >= total) return 'paid'; if (paid > 0) return 'partially_paid'; if (item.due_at && new Date(item.due_at).getTime() < Date.now()) return 'overdue'; return String(item.status || 'issued').toLowerCase().replace(/\s+/g, '_'); };
+  // Kurdish label for a history status; the status code used by the filter stays as it is.
+  const historyStatusLabel = (code) => ({ issued: 'دەرچووە', draft: 'ڕەشنووس', sent: 'نێردراوە', partially_paid: 'بەشێکی دراوە', paid: 'دراوە', overdue: 'دواکەوتووە', cancelled: 'هەڵوەشاوە' }[code] || code);
   const historyRender = (panel) => {
     const query = String(panel.querySelector('[data-gc-invoice-search]')?.value || '').trim().toLowerCase();
     const wanted = panel.querySelector('[data-gc-invoice-status]')?.value || 'all';
     const rows = historyItems.filter((item) => { const hay = [item.invoice_number, item.bill_to_name, item.shipment_id, item.receipt_no, item.shipment_description].map((value) => String(value || '').toLowerCase()).join(' '); return (!query || hay.includes(query)) && (wanted === 'all' || historyStatus(item) === wanted); });
     panel.querySelector('[data-gc-invoice-count]').textContent = `${rows.length} / ${historyItems.length}`;
-    panel.querySelector('tbody').innerHTML = rows.length ? rows.map((item) => { const total = n(item.total); const paid = n(item.paid_total); const balance = Math.max(0, total - paid); const status = historyStatus(item); return `<tr><td class="mono">${esc(item.invoice_number)}</td><td>${esc(item.bill_to_name || '—')}</td><td class="mono">${esc(item.shipment_id || '—')}</td><td>${money(total, item.currency || 'USD')}</td><td><span class="pill ${status === 'paid' ? 'mint' : balance > 0 ? 'warn' : ''}">${esc(status)}</span></td><td>${esc(item.due_at || '—')}</td><td><div class="actions"><button class="btn" type="button" data-gc-invoice-view="${esc(item.id)}">بینین</button><button class="btn" type="button" data-gc-invoice-reprint="${esc(item.id)}">چاپ</button>${FINANCE_EDITORS.includes(role()) ? `<button class="btn" type="button" data-gc-invoice-edit="${esc(item.id)}">دەستکاری</button>` : ''}${role() === 'super_admin' ? `<button class="btn danger" type="button" data-gc-invoice-fix="${esc(item.id)}" title="ژمارە، بار، هەڵوەشاندنەوە یان سڕینەوە">چاککردن</button>` : ''}</div></td></tr>`; }).join('') : '<tr><td colspan="7"><div class="empty">هیچ فاتورەیەک نەدۆزرایەوە.</div></td></tr>';
+    panel.querySelector('tbody').innerHTML = rows.length ? rows.map((item) => { const total = n(item.total); const paid = n(item.paid_total); const balance = Math.max(0, total - paid); const status = historyStatus(item); return `<tr><td class="mono">${esc(item.invoice_number)}</td><td>${esc(item.bill_to_name || '—')}</td><td class="mono">${esc(item.shipment_id || '—')}</td><td>${money(total, item.currency || 'USD')}</td><td><span class="pill ${status === 'paid' ? 'mint' : balance > 0 ? 'warn' : ''}">${esc(historyStatusLabel(status))}</span></td><td>${esc(item.due_at || '—')}</td><td><div class="actions"><button class="btn" type="button" data-gc-invoice-view="${esc(item.id)}">بینین</button><button class="btn" type="button" data-gc-invoice-reprint="${esc(item.id)}">چاپ</button>${FINANCE_EDITORS.includes(role()) ? `<button class="btn" type="button" data-gc-invoice-edit="${esc(item.id)}">دەستکاری</button>` : ''}${role() === 'super_admin' ? `<button class="btn danger" type="button" data-gc-invoice-fix="${esc(item.id)}" title="ژمارە، بار، هەڵوەشاندنەوە یان سڕینەوە">چاککردن</button>` : ''}</div></td></tr>`; }).join('') : '<tr><td colspan="7"><div class="empty">هیچ فاتورەیەک نەدۆزرایەوە.</div></td></tr>';
   };
   const historyReprint = (item) => { const printWindow = window.open('', '_blank'); if (!printWindow) { alert('پەنجەرەی چاپ نەکرایەوە؛ پاپ-ئەپ چالاک بکە.'); return; } printInvoice(item, printWindow); };
-  const historyView = (item) => { const total = n(item.total); const paid = n(item.paid_total); const modal = openModal(`<div class="two-col"><section class="card"><p>Status: <b>${esc(historyStatus(item))}</b></p><p>Total: <b>${money(total, item.currency || 'USD')}</b></p><p>Paid: <b>${money(paid, item.currency || 'USD')}</b></p><p>Balance: <b>${money(Math.max(0, total - paid), item.currency || 'USD')}</b></p></section><section class="card"><p>Shipment: <b class="mono">${esc(item.shipment_id || '—')}</b></p><p>Receipt: <b>${esc(item.receipt_no || '—')}</b></p><p>Date: <b>${esc(item.invoice_date || '—')}</b></p><p>Address: <b>${esc(item.bill_to_address || '—')}</b></p></section><section class="card" style="grid-column:1/-1"><p>Items</p><p>${esc(Array.isArray(item.line_items) ? item.line_items.map((lineItem) => `${lineItem.description || '—'} × ${lineItem.quantity || 0}`).join(' · ') : '—')}</p></section></div>`, '<button class="btn" data-invoice-close>داخستن</button><button class="btn primary" id="gcInvoiceHistoryReprint">دووبارە چاپکردن</button>', `<bdi dir="ltr">${esc(item.invoice_number || 'Invoice')}</bdi> · ${esc(item.bill_to_name || '—')}`); modal.querySelector('#gcInvoiceHistoryReprint').onclick = () => historyReprint(item); };
-  const loadHistory = async (panel) => { try { const result = await get(`${API}?kind=invoices&limit=200`); historyItems = Array.isArray(result.items) ? result.items : []; historyRender(panel); } catch (error) { panel.querySelector('tbody').innerHTML = `<tr><td colspan="7"><div class="empty">${esc(error.message || 'Invoice history بار نەکرا.')}</div></td></tr>`; } };
+  const historyView = (item) => { const total = n(item.total); const paid = n(item.paid_total); const modal = openModal(`<div class="two-col"><section class="card"><p>دۆخ: <b>${esc(historyStatusLabel(historyStatus(item)))}</b></p><p>کۆ: <b>${money(total, item.currency || 'USD')}</b></p><p>دراوە: <b>${money(paid, item.currency || 'USD')}</b></p><p>ماوە: <b>${money(Math.max(0, total - paid), item.currency || 'USD')}</b></p></section><section class="card"><p>بار: <b class="mono">${esc(item.shipment_id || '—')}</b></p><p>وەسڵ: <b>${esc(item.receipt_no || '—')}</b></p><p>بەروار: <b>${esc(item.invoice_date || '—')}</b></p><p>ناونیشان: <b>${esc(item.bill_to_address || '—')}</b></p></section><section class="card" style="grid-column:1/-1"><p>کاڵاکان</p><p>${esc(Array.isArray(item.line_items) ? item.line_items.map((lineItem) => `${lineItem.description || '—'} × ${lineItem.quantity || 0}`).join(' · ') : '—')}</p></section></div>`, '<button class="btn" data-invoice-close>داخستن</button><button class="btn primary" id="gcInvoiceHistoryReprint">دووبارە چاپکردن</button>', `<bdi dir="ltr">${esc(item.invoice_number || 'فاتورە')}</bdi> · ${esc(item.bill_to_name || '—')}`); modal.querySelector('#gcInvoiceHistoryReprint').onclick = () => historyReprint(item); };
+  const loadHistory = async (panel) => { try { const result = await get(`${API}?kind=invoices&limit=200`); historyItems = Array.isArray(result.items) ? result.items : []; historyRender(panel); } catch (error) { panel.querySelector('tbody').innerHTML = `<tr><td colspan="7"><div class="empty">${esc(error.message || 'مێژووی فاتورە بار نەکرا.')}</div></td></tr>`; } };
   const mount = () => {
     const view = document.getElementById('view');
-    if (!view || !/FINANCE CONTROL|دارایی/.test(view.textContent)) return;
+    if (!view || !(view.querySelector('#financeRows') || /FINANCE CONTROL/.test(view.textContent))) return;
     const actions = view.querySelector('.section-head .actions');
-    if (actions && !document.getElementById('gcInvoiceTemplateBtn')) { const button = document.createElement('button'); button.id = 'gcInvoiceTemplateBtn'; button.className = 'btn primary'; button.textContent = '+ Invoice ـی نوێ'; button.onclick = () => open(); actions.prepend(button); }
+    if (actions && !document.getElementById('gcInvoiceTemplateBtn')) { const button = document.createElement('button'); button.id = 'gcInvoiceTemplateBtn'; button.className = 'btn primary'; button.textContent = '+ فاتورەی نوێ'; button.onclick = () => open(); actions.prepend(button); }
     if (document.getElementById('gcInvoiceHistoryPanel')) return;
-    const panel = document.createElement('section'); panel.id = 'gcInvoiceHistoryPanel'; panel.className = 'card gc-invoice-history-wrap'; panel.innerHTML = `<div class="card-head"><div><div class="eyebrow">پسوولەکان · تۆمارە پاشەکەوتکراوەکان</div><h3>مێژووی فاتورە</h3><p class="muted">گەڕان، فلتەری دۆخ، بینین و دووبارە چاپکردنی فاتورە پاشەکەوتکراوەکان.</p></div><span class="pill" data-gc-invoice-count>—</span></div><div class="toolbar"><input class="field" type="search" data-gc-invoice-search placeholder="Invoice / customer / shipment / receipt"><select class="field" data-gc-invoice-status><option value="all">هەموو دۆخەکان</option><option value="issued">Issued</option><option value="partially_paid">Partially paid</option><option value="paid">Paid</option><option value="overdue">Overdue</option><option value="cancelled">Cancelled</option></select><button class="btn" type="button" data-gc-invoice-refresh>نوێکردنەوە</button></div><div class="table-wrap"><table class="table"><thead><tr><th>Invoice</th><th>Customer</th><th>Shipment</th><th>Total</th><th>Status</th><th>Due</th><th></th></tr></thead><tbody><tr><td colspan="7"><div class="empty">فاتورەکان بار دەکرێن…</div></td></tr></tbody></table></div>`;
+    const panel = document.createElement('section'); panel.id = 'gcInvoiceHistoryPanel'; panel.className = 'card gc-invoice-history-wrap'; panel.innerHTML = `<div class="card-head"><div><div class="eyebrow">پسوولەکان · تۆمارە پاشەکەوتکراوەکان</div><h3>مێژووی فاتورە</h3><p class="muted">گەڕان، فلتەری دۆخ، بینین و دووبارە چاپکردنی فاتورە پاشەکەوتکراوەکان.</p></div><span class="pill" data-gc-invoice-count>—</span></div><div class="toolbar"><input class="field" type="search" data-gc-invoice-search placeholder="فاتورە / کڕیار / بار / وەسڵ"><select class="field" data-gc-invoice-status><option value="all">هەموو دۆخەکان</option><option value="issued">دەرچووە</option><option value="partially_paid">بەشێکی دراوە</option><option value="paid">دراوە</option><option value="overdue">دواکەوتووە</option><option value="cancelled">هەڵوەشاوە</option></select><button class="btn" type="button" data-gc-invoice-refresh>نوێکردنەوە</button></div><div class="table-wrap"><table class="table"><thead><tr><th>فاتورە</th><th>کڕیار</th><th>بار</th><th>کۆ</th><th>دۆخ</th><th>بەرواری دانەوە</th><th></th></tr></thead><tbody><tr><td colspan="7"><div class="empty">فاتورەکان بار دەکرێن…</div></td></tr></tbody></table></div>`;
     view.appendChild(panel);
     panel.querySelector('[data-gc-invoice-search]').oninput = () => historyRender(panel);
     panel.querySelector('[data-gc-invoice-status]').onchange = () => historyRender(panel);

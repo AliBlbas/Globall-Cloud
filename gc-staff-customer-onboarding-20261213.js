@@ -269,7 +269,7 @@
           '<span class="gco-file-name muted" data-gco-file-name>هیچ فایلێک هەڵنەبژێردراوە</span>' +
         '</div>' +
         '<div class="gco-columns" data-gco-columns hidden></div>' +
-        '<label class="gco-label" for="gcoPaste">یان لیستەکە لێرە paste بکە</label>' +
+        '<label class="gco-label" for="gcoPaste">یان لیستەکە لێرە دابنێ (کۆپی و پەیست)</label>' +
         '<textarea id="gcoPaste" class="field gco-paste" data-gco-paste data-gco-autofocus rows="6" dir="ltr" spellcheck="false" placeholder="GC-370   0750 123 4567&#10;GC-371, +971 50 123 4567&#10;372	07701234567"></textarea>' +
         '<label class="gco-check"><input type="checkbox" data-gco-overwrite> ئەگەر کڕیار ژمارەیەکی تری هەبوو، بە ژمارەی نوێ بیگۆڕە</label>' +
         '<div class="gco-actions"><button type="button" class="btn primary" data-gco-preview>پشکنینی لیست</button><span class="muted gco-count" data-gco-count></span></div>' +
@@ -739,7 +739,7 @@
     const b = e.target?.closest?.('[data-gco-open]');
     if (!b) return;
     e.preventDefault();
-    if (!isSuperAdmin()) { toast('تەنها Super Admin دەتوانێت کڕیاران بانگهێشت بکات.', 'bad'); return; }
+    if (!isSuperAdmin()) { toast('تەنها بەڕێوەبەری باڵا دەتوانێت کڕیاران بانگهێشت بکات.', 'bad'); return; }
     if (b.dataset.gcoOpen === 'phones') openPhones(); else openInvites();
   });
 

@@ -20,10 +20,10 @@
   };
   const api = async (path = '', options = {}) => {
     const session = (await window.gcSupabase?.auth.getSession())?.data?.session;
-    if (!session?.access_token) throw new Error('Session ـی ستاف نەدۆزرایەوە');
+    if (!session?.access_token) throw new Error('چوونەژوورەوەی ستاف نەدۆزرایەوە');
     const response = await fetch(`${ENDPOINT}${path}`, { ...options, headers: { Authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_KEY, 'Content-Type': 'application/json', ...(options.headers || {}) } });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || `Excel service ${response.status}`);
+    if (!response.ok) throw new Error(body.error || `پشکنینی Excel: هەڵەی ${response.status}`);
     return body;
   };
   const post = (action, data) => api('', { method: 'POST', body: JSON.stringify({ action, data }) });
@@ -145,32 +145,41 @@
       }
     };
   };
-  const statusLabel = (status) => ({ unreviewed: 'پشکنین نەکراوە', accepted: 'پەسەندکراو', needs_mapping: 'پێویستی بە mapping ـە', rejected: 'ڕەتکراوە' }[status] || status);
+  const statusLabel = (status) => ({ unreviewed: 'پشکنین نەکراوە', accepted: 'پەسەندکراو', needs_mapping: 'پێویستی بە ڕێکخستنە', rejected: 'ڕەتکراوە' }[status] || status);
+  // Display labels only: the codes sent to and stored by the server stay as they are.
+  const categoryLabel = (value) => ({ shipment_intake: 'وەرگرتنی بار', expenses: 'خەرجی', cash_ledger: 'قاسە', receivables: 'قەرز', mixed_finance: 'دارایی تێکەڵ', reporting: 'ڕاپۆرت', unclassified: 'پۆلێن نەکراو' }[value] || value);
+  const batchStatusLabel = (value) => ({ prepared: 'ئامادەکراو', uploaded: 'بارکراو', reviewing: 'لە پشکنیندا', approved: 'پەسەندکراو', rejected: 'ڕەتکراوە', committed: 'تۆمارکراو' }[value] || value);
+  const warningLabel = (value) => {
+    const code = String(value ?? '');
+    if (code.startsWith('formula_error:')) return 'هەڵەی فۆرموولا: ' + code.slice('formula_error:'.length);
+    return ({ no_gc_code_candidate: 'کۆدی GC نییە', derived_report_do_not_import: 'ڕاپۆرتە؛ تۆمار ناکرێت', mixed_finance_requires_manual_mapping: 'دارایی تێکەڵە؛ بە دەست ڕێکی بخە', sheet_requires_manual_mapping: 'پەڕەکە ڕێکخستنی دەستی دەوێت', wide_legacy_matrix_requires_manual_mapping: 'خشتەی کۆن و پانە؛ ڕێکخستنی دەستی دەوێت' }[code] || code);
+  };
+  const workbookTitle = (value) => !value || /operations workbook|workbook profile/i.test(String(value)) ? 'پوختەی فایلەکە' : value;
   const statusClass = (status) => ({ unreviewed: 'warn', accepted: 'good', needs_mapping: 'danger', rejected: 'muted' }[status] || 'muted');
   const render = async () => {
     const view = document.getElementById('view'); if (!view) return;
-    view.innerHTML = '<div class="empty">Excel data لە بارکردندایە…</div>';
+    view.innerHTML = '<div class="empty">داتای Excel بار دەکرێت…</div>';
     try {
       const { batches } = await api('?kind=batches');
       const active = window.gcExcelActiveBatch || batches[0]?.id || '';
       if (window.gcExcelLastBatch !== active) { window.gcExcelLastBatch = active; window.gcExcelRowOffset = 0; }
       window.gcExcelActiveBatch = active;
       const profile = active ? (batches.find((b) => b.id === active)?.notes ? (() => { try { return JSON.parse(batches.find((b) => b.id === active).notes).workbook_profile || null; } catch (_) { return null; } })() : null) : null;
-      view.innerHTML = `<div class="section-head"><div><div class="eyebrow">پشکنینی Excel</div><h1>بەڕێوەبردنی Excel</h1><p>داتا سەرەتا لە staging ـدا پشکنین دەکرێت؛ هیچ row ـێک بەخۆکارانە ناچێتە shipment یان finance.</p></div><div class="actions"><label class="btn primary gc-excel-upload">+ بارکردنی Excel<input id="gcExcelFile" type="file" accept=".xlsx,.xls,.csv" hidden></label><button class="btn" id="gcExcelRefresh">نوێکردنەوە</button></div></div><div class="grid-kpi gc-excel-kpis"><div class="kpi"><span>Batch ـەکان</span><strong>${batches.length}</strong></div><div class="kpi"><span>Rows</span><strong>${batches.reduce((n, x) => n + (x.review?.rows || 0), 0)}</strong></div><div class="kpi"><span>پێویستی بە پشکنین</span><strong>${batches.reduce((n, x) => n + (x.review?.unreviewed || 0) + (x.review?.needs_mapping || 0), 0)}</strong></div><div class="kpi"><span>Approved</span><strong>${batches.filter((x) => x.import_status === 'approved').length}</strong></div></div>${profile ? `<section class="card gc-excel-profile"><div class="card-head"><div><h3>${esc(profile.workbook_type || 'Workbook profile')}</h3><small class="muted">${profile.sheet_count || 0} sheets · ${profile.total_rows || 0} parsed rows · ${profile.total_formulas || 0} formulas · ${profile.total_formula_errors || 0} formula errors</small></div></div><div class="gc-excel-sheet-grid">${(profile.sheets || []).map((sheet) => `<div class="gc-excel-sheet"><b>${esc(sheet.name)}</b><span>${esc(sheet.category)} · ${sheet.rows || 0} rows</span><small>${sheet.formulas || 0} formulas · ${sheet.formula_errors || 0} formula errors</small><small>${esc((sheet.header || []).slice(0, 4).join(' · '))}</small></div>`).join('')}</div></section>` : ''}<section class="card gc-excel-workspace"><div class="card-head"><div><h3>Batch ـەکان</h3><small class="muted">هەر batch ـێک source hash و audit trail ـی خۆی هەیە.</small></div></div><div class="table-wrap"><table class="table"><thead><tr><th>File</th><th>Status</th><th>Rows</th><th>Review</th><th>Created</th><th></th></tr></thead><tbody>${batches.map((b) => `<tr class="${b.id === active ? 'gc-excel-active' : ''}"><td><b>${esc(b.source_filename)}</b><small class="mono">${esc(String(b.source_sha256).slice(0, 16))}…</small></td><td><span class="pill ${b.import_status === 'approved' ? 'mint' : b.import_status === 'rejected' ? 'red' : 'warn'}">${esc(b.import_status)}</span></td><td class="mono">${b.review?.rows || 0}</td><td>${b.review?.accepted || 0} accepted · ${b.review?.unreviewed || 0} pending · ${b.review?.needs_mapping || 0} mapping</td><td>${esc(window.GCDate ? window.GCDate.dateTime(b.created_at) : new Date(b.created_at).toLocaleString('en-GB'))}</td><td><button class="btn tiny" data-excel-batch="${esc(b.id)}">بینین</button></td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">هێشتا هیچ Excel batch ـێک نییە.</div></td></tr>'}</tbody></table></div></section><div id="gcExcelRows"></div>`;
+      view.innerHTML = `<div class="section-head"><div><div class="eyebrow">پشکنینی Excel</div><h1>بەڕێوەبردنی Excel</h1><p>داتا سەرەتا لە شوێنی پشکنیندا دەمێنێتەوە؛ هیچ ڕیزێک بەخۆکاری ناچێتە ناو بار یان دارایی.</p></div><div class="actions"><label class="btn primary gc-excel-upload">+ بارکردنی Excel<input id="gcExcelFile" type="file" accept=".xlsx,.xls,.csv" hidden></label><button class="btn" id="gcExcelRefresh">نوێکردنەوە</button></div></div><div class="grid-kpi gc-excel-kpis"><div class="kpi"><span>فایلەکان</span><strong>${batches.length}</strong></div><div class="kpi"><span>ڕیزەکان</span><strong>${batches.reduce((n, x) => n + (x.review?.rows || 0), 0)}</strong></div><div class="kpi"><span>پێویستی بە پشکنین</span><strong>${batches.reduce((n, x) => n + (x.review?.unreviewed || 0) + (x.review?.needs_mapping || 0), 0)}</strong></div><div class="kpi"><span>پەسەندکراو</span><strong>${batches.filter((x) => x.import_status === 'approved').length}</strong></div></div>${profile ? `<section class="card gc-excel-profile"><div class="card-head"><div><h3>${esc(workbookTitle(profile.workbook_type))}</h3><small class="muted">${profile.sheet_count || 0} پەڕە · ${profile.total_rows || 0} ڕیزی خوێندراو · ${profile.total_formulas || 0} فۆرموولا · ${profile.total_formula_errors || 0} هەڵەی فۆرموولا</small></div></div><div class="gc-excel-sheet-grid">${(profile.sheets || []).map((sheet) => `<div class="gc-excel-sheet"><b>${esc(sheet.name)}</b><span>${esc(categoryLabel(sheet.category))} · ${sheet.rows || 0} ڕیز</span><small>${sheet.formulas || 0} فۆرموولا · ${sheet.formula_errors || 0} هەڵەی فۆرموولا</small><small>${esc((sheet.header || []).slice(0, 4).join(' · '))}</small></div>`).join('')}</div></section>` : ''}<section class="card gc-excel-workspace"><div class="card-head"><div><h3>فایلە بارکراوەکان</h3><small class="muted">هەر فایلێک واژووی ناوەڕۆک و مێژووی کرداری خۆی هەیە.</small></div></div><div class="table-wrap"><table class="table"><thead><tr><th>فایل</th><th>دۆخ</th><th>ڕیز</th><th>پشکنین</th><th>بەروار</th><th></th></tr></thead><tbody>${batches.map((b) => `<tr class="${b.id === active ? 'gc-excel-active' : ''}"><td><b>${esc(b.source_filename)}</b><small class="mono">${esc(String(b.source_sha256).slice(0, 16))}…</small></td><td><span class="pill ${b.import_status === 'approved' ? 'mint' : b.import_status === 'rejected' ? 'red' : 'warn'}">${esc(batchStatusLabel(b.import_status))}</span></td><td class="mono">${b.review?.rows || 0}</td><td>${b.review?.accepted || 0} پەسەند · ${b.review?.unreviewed || 0} چاوەڕێ · ${b.review?.needs_mapping || 0} ڕێکخستن</td><td>${esc(window.GCDate ? window.GCDate.dateTime(b.created_at) : new Date(b.created_at).toLocaleString('en-GB'))}</td><td><button class="btn tiny" data-excel-batch="${esc(b.id)}">بینین</button></td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">هێشتا هیچ فایلێکی Excel بار نەکراوە.</div></td></tr>'}</tbody></table></div></section><div id="gcExcelRows"></div>`;
       document.getElementById('gcExcelRefresh').onclick = render;
       document.querySelectorAll('[data-excel-batch]').forEach((button) => button.onclick = () => { window.gcExcelActiveBatch = button.dataset.excelBatch; window.gcExcelLastBatch = button.dataset.excelBatch; window.gcExcelRowOffset = 0; render(); });
       document.getElementById('gcExcelFile').onchange = upload;
       if (active) await renderRows(active);
-    } catch (error) { view.innerHTML = `<div class="empty"><strong style="color:var(--red)">Excel service error</strong><div>${esc(error.message)}</div><button class="btn" id="gcExcelRetry">دووبارە هەوڵدان</button></div>`; document.getElementById('gcExcelRetry').onclick = render; }
+    } catch (error) { view.innerHTML = `<div class="empty"><strong style="color:var(--red)">پشکنینی Excel بار نەبوو</strong><div>${esc(error.message)}</div><button class="btn" id="gcExcelRetry">دووبارە هەوڵدان</button></div>`; document.getElementById('gcExcelRetry').onclick = render; }
   };
   const upload = async (event) => {
     const file = event.target.files?.[0]; if (!file) return;
-    if (file.size > 25 * 1024 * 1024) return alert('Excel فایلەکە نابێت لە 25MB زیاتر بێت.');
+    if (file.size > 25 * 1024 * 1024) return alert('فایلی Excel نابێت لە 25MB زیاتر بێت.');
     const button = document.querySelector('.gc-excel-upload'); if (button) button.classList.add('is-loading');
     let parsed;
     try { parsed = rowsFromWorkbook(await excelLibrary(), await file.arrayBuffer()); }
-    catch (error) { if (button) button.classList.remove('is-loading'); return alert(error.message || 'Excel فایلەکە نەخوێندرایەوە.'); }
-    if (!parsed.rows.length) { if (button) button.classList.remove('is-loading'); return alert('هیچ row ـێکی بەکارهێنراو نەدۆزرایەوە.'); }
+    catch (error) { if (button) button.classList.remove('is-loading'); return alert(error.message || 'فایلی Excel نەخوێندرایەوە.'); }
+    if (!parsed.rows.length) { if (button) button.classList.remove('is-loading'); return alert('هیچ ڕیزێکی بەکارهاتوو نەدۆزرایەوە.'); }
     try { const batch = await post('upload_batch', { source_filename: file.name, source_size_bytes: file.size, source_sha256: await hash(file), rows: parsed.rows, workbook_profile: parsed.profile }); window.gcExcelActiveBatch = batch.batch.id; window.gcExcelLastBatch = batch.batch.id; window.gcExcelRowOffset = 0; await render(); }
     catch (error) { alert(error.message); if (button) button.classList.remove('is-loading'); }
   };
@@ -196,22 +205,22 @@
     };
 
     host.innerHTML = '<section class="card gc-excel-rows">' +
-      '<div class="card-head"><div><h3>Row review</h3><small class="muted">' +
-        total + ' rows · ' + accepted + ' accepted · ' + pending + ' pending · ' + Number(summary.rejected || 0) + ' rejected</small></div>' +
-      '<div class="actions"><button class="btn" id="gcExcelReject">ڕەتکردنەوەی batch</button>' +
-      '<button class="btn primary" id="gcExcelApprove" ' + (pending ? 'disabled title="هەموو row ـەکان پشکنین بکە"' : '') + '>پەسەندکردنی batch</button></div></div>' +
+      '<div class="card-head"><div><h3>پشکنینی ڕیزەکان</h3><small class="muted">' +
+        total + ' ڕیز · ' + accepted + ' پەسەند · ' + pending + ' چاوەڕێ · ' + Number(summary.rejected || 0) + ' ڕەتکراوە</small></div>' +
+      '<div class="actions"><button class="btn" id="gcExcelReject">ڕەتکردنەوەی فایل</button>' +
+      '<button class="btn primary" id="gcExcelApprove" ' + (pending ? 'disabled title="سەرەتا هەموو ڕیزەکان بپشکنە"' : '') + '>پەسەندکردنی فایل</button></div></div>' +
       '<div class="toolbar"><span class="toolbar-note">پەڕە ' + pageNumber + ' / ' + pageCount + ' · ' + pageFrom + '-' + pageTo + ' لە ' + total + '</span>' +
       '<div class="actions"><button class="btn tiny" id="gcExcelPrev" ' + (offset <= 0 ? 'disabled' : '') + '>پێشوو</button>' +
       '<button class="btn tiny" id="gcExcelNext" ' + (offset + pageSize >= total ? 'disabled' : '') + '>دواتر</button></div></div>' +
-      '<div class="table-wrap"><table class="table"><thead><tr><th>Source</th><th>Category</th><th>Raw preview</th><th>Warnings</th><th>Status</th><th>Decision</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>سەرچاوە</th><th>پۆل</th><th>پێشبینین</th><th>ئاگادارییەکان</th><th>دۆخ</th><th>بڕیار</th></tr></thead><tbody>' +
       (rows.map((row) => '<tr><td class="mono">' + esc(row.source_sheet) + ':' + row.source_row + '</td>' +
-        '<td>' + esc(row.source_category) + '</td><td class="gc-excel-preview">' + esc(preview(row.raw_values)) + '</td>' +
-        '<td>' + ((row.warnings || []).map((w) => '<span class="pill red">' + esc(w) + '</span>').join(' ') || '<span class="muted">—</span>') + '</td>' +
+        '<td>' + esc(categoryLabel(row.source_category)) + '</td><td class="gc-excel-preview">' + esc(preview(row.raw_values)) + '</td>' +
+        '<td>' + ((row.warnings || []).map((w) => '<span class="pill red">' + esc(warningLabel(w)) + '</span>').join(' ') || '<span class="muted">—</span>') + '</td>' +
         '<td><span class="pill ' + statusClass(row.review_status) + '">' + esc(statusLabel(row.review_status)) + '</span></td>' +
         '<td class="gc-excel-decisions"><button class="btn tiny" data-row-status="accepted" data-row-id="' + row.id + '">پەسەند</button>' +
-        '<button class="btn tiny" data-row-status="needs_mapping" data-row-id="' + row.id + '">Mapping</button>' +
+        '<button class="btn tiny" data-row-status="needs_mapping" data-row-id="' + row.id + '">ڕێکخستن</button>' +
         '<button class="btn tiny" data-row-status="rejected" data-row-id="' + row.id + '">ڕەت</button></td></tr>').join('')) +
-      (rows.length ? '' : '<tr><td colspan="6"><div class="empty">row ـێک نییە.</div></td></tr>') +
+      (rows.length ? '' : '<tr><td colspan="6"><div class="empty">هیچ ڕیزێک نییە.</div></td></tr>') +
       '</tbody></table></div></section>';
 
     const previous = document.getElementById('gcExcelPrev');
@@ -236,12 +245,12 @@
       }
     });
     document.getElementById('gcExcelApprove').onclick = async () => {
-      if (!confirm('ئەم batch ـە پەسەند بکرێت؟')) return;
+      if (!confirm('ئەم فایلە پەسەند بکرێت؟')) return;
       try { await post('approve_batch', { batch_id: batchId }); await render(); }
       catch (error) { alert(error.message); }
     };
     document.getElementById('gcExcelReject').onclick = async () => {
-      if (!confirm('ئەم batch ـە ڕەت بکرێتەوە؟')) return;
+      if (!confirm('ئەم فایلە ڕەت بکرێتەوە؟')) return;
       try { await post('reject_batch', { batch_id: batchId }); await render(); }
       catch (error) { alert(error.message); }
     };
