@@ -72,6 +72,10 @@
   const EASTERN_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/g;
   const westernDigits = (s) => String(s == null ? '' : s).replace(EASTERN_DIGITS, (c) => String(c.charCodeAt(0) & 0xF));
 
+  // Mobile keyboards and print engines use several different hyphens.
+  const gcText = value => westernDigits(value).normalize('NFKC')
+    .replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, '').replace(/[‐‑‒–—−]/g, '-');
+
   // OCR misreads we accept around a GC code: G→6 or S (a real J&T label read as
   // "[SC-225"), C→( or €; up to two separators of any kind (GC--370, GC #370);
   // O/I/l/S/Z/B inside the number when the rest of it is digits.
@@ -95,7 +99,7 @@
     new RegExp('(?:^|[^A-Z0-9])(\\d{3,4})[ \\t]{0,2}' + SEP + 'GC(?![A-Z0-9])', 'gi'),                  // number first
   ];
   function parseLabel(text) {
-    const src = westernDigits(String(text || '').normalize('NFKC'));
+    const src = gcText(text);
     const seen = new Set(), gc = [], loose = [];
     let m;
     GC_RE.lastIndex = 0;
@@ -172,28 +176,66 @@
   // Keep optical recognition (which may contain guesses) separate from an
   // exact GC number. A guessed digit must never approve a parcel by itself.
   function customerCode(value) {
-    const m = /^(?:GC[\s_–—−-]*)?0*([1-9]\d{0,7})$/i.exec(westernDigits(value).normalize('NFKC').trim());
+    const m = /^(?:GC[\s_-]*)?0*([1-9]\d{0,7})$/i.exec(gcText(value).trim());
     return m ? 'GC-' + m[1] : '';
   }
   function gcEvidence(text, parsed = parseLabel(text)) {
-    const raw = westernDigits(text).normalize('NFKC');
-    const exact = [...raw.matchAll(/(?:^|[^A-Z0-9])GC[ \t]*[-–—−_]?[ \t]*([1-9]\d{1,7})(?![A-Z0-9])/gi)]
+    const raw = gcText(text);
+    const exact = [...raw.matchAll(/(?:^|[^A-Z0-9])GC[ \t]*[-_]?[ \t]*([1-9]\d{1,7})(?![A-Z0-9])/gi)]
       .map(m => 'GC-' + m[1]);
     const codes = [...new Set([...exact, ...parsed.gc, ...parsed.loose])];
     return { codes, certain: codes.length === 1 && exact.includes(codes[0]) };
   }
-  // Word confidence is checked on the GC itself. A clear address or brand
-  // elsewhere on the parcel must never increase confidence in this number.
-  function clearCustomerWord(data, code, area) {
-    function complete(word) {
-      if (!word.bbox || !(word.confidence >= 65) || !/^GC/i.test(word.text) || customerCode(word.text) !== code) return false;
-      // Reject print cut off by a crop (GC-3401 must not become GC-340).
-      const { x0, y0, x1, y1 } = word.bbox;
-      const margin = Math.max(2, (y1 - y0) * 0.12);
-      return x0 > margin && y0 > 1 && x1 < area.width - margin && y1 < area.height - 1;
+  // OCR may return "[GC-244]," as one word, or "GC", "-", "244" as
+  // separate words. Only literal letters and digits on one line can verify
+  // the code. A name, a guessed digit or a number from another column cannot.
+  function printConfidence(data, code, area) {
+    let best = 0;
+    const lines = (data?.blocks || []).flatMap(b => (b.paragraphs || []).flatMap(p => p.lines || []));
+    for (const { words = [] } of lines) {
+      const tokens = words.map(word => gcText(word.text).trim());
+      for (let i = 0; i < words.length; i++) {
+        if (!/GC/i.test(tokens[i])) continue;
+        for (let j = i; j < words.length && j < i + 3; j++) {
+          const text = tokens.slice(i, j + 1).join(' ');
+          const exact = /^[([{<"'“‘«#]*GC[ \t]*[-_]?[ \t]*([1-9]\d{1,7})[)\]}>"'”’».,:;،؛]*$/i.exec(text);
+          if (!exact || 'GC-' + exact[1] !== code) continue;
+          const first = words[i].bbox, last = words[j].bbox;
+          if (!first || !last) continue;
+          const height = Math.max(first.y1 - first.y0, last.y1 - last.y0);
+          const margin = Math.max(2, height * 0.12);
+          // GC-2441 must not turn into GC-244 at a crop or word boundary.
+          if (height <= 0 || first.x0 <= margin || last.x1 >= area.width - margin
+              || Math.min(first.y0, last.y0) <= 1 || Math.max(first.y1, last.y1) >= area.height - 1) continue;
+          if (i !== j && (last.x0 <= first.x0 || last.x0 - first.x1 > height * 2
+              || first.y1 <= last.y0 || first.y0 >= last.y1)) continue;
+          const next = words[j + 1];
+          if (next && /^\d/.test(tokens[j + 1]) && (!next.bbox || next.bbox.x0 - last.x1 < height * 0.7)) continue;
+          const score = Math.min(words[i].confidence, words[j].confidence);
+          if (Number.isFinite(score)) best = Math.max(best, score);
+        }
+      }
     }
-    return (data?.blocks || []).some(b => b.paragraphs?.some(p => p.lines?.some(l => l.words?.some(complete))));
+    return best;
   }
+
+  // Keep the evidence within a single parcel. A clear code needs one pass.
+  // For less distinct print require two complete, consistent readings from
+  // different crops or exposures. A repeat of a fuzzy guess is never enough.
+  function printEvidence() {
+    const seen = new Map(), clear = new Set();
+    function observe(data, area, evidence) {
+      if (!evidence.certain) return;
+      const code = evidence.codes[0];
+      const score = printConfidence(data, code, area);
+      if (score < 50) return;
+      const size = area.width + 'x' + area.height;
+      if (score >= 65 || (seen.has(code) && seen.get(code) !== size)) clear.add(code);
+      seen.set(code, size);
+    }
+    return { observe, clear, seen };
+  }
+
   function customerCheck(selected, info = {}) {
     const expected = customerCode(selected);
     const codes = [...new Set([...(info.gcCodes || []), info.gc].map(customerCode).filter(Boolean))];
@@ -305,7 +347,7 @@
     customerCode, customerCheck, gcEvidence, selectBarcode, payload, retailFormat };
 
   // Node (unit tests) stops here: everything below needs a browser.
-  if (typeof module === 'object' && module.exports) { module.exports = api; return; }
+  if (typeof module === 'object' && module.exports) { module.exports = { ...api, printEvidence }; return; }
   if (!root || !root.document) return;
   const doc = root.document;
 
@@ -481,6 +523,67 @@
     }
     return decoder.ready;
   }
+
+  // A sideways or sloping long barcode may have no scan line that
+  // crosses every bar. Estimate the direction only after a missed read.
+  // Project the strongest Sobel edges onto a 90-degree period, so both
+  // the label's horizontal rules and its vertical bars agree on the tilt.
+  function labelAngle(image) {
+    const small = canvasOf(image, { maxSide: 800 });
+    const { width, height } = small, stride = width * 4;
+    const px = small.getContext('2d').getImageData(0, 0, width, height).data;
+    small.width = 0;
+    let cos = 0, sin = 0, total = 0;
+    for (let y = 1; y < height - 1; y += 3) {
+      for (let i = y * stride + 5; i < (y + 1) * stride - 4; i += 12) {
+        const top = i - stride, bottom = i + stride;
+        const a = px[bottom + 4] - px[top - 4], b = px[top + 4] - px[bottom - 4];
+        const dx = a + b + 2 * (px[i + 4] - px[i - 4]);
+        const dy = a - b + 2 * (px[bottom] - px[top]);
+        const mag = dx * dx + dy * dy;
+        if (mag < 16000) continue;
+        const x = dx * dx - dy * dy, z = 2 * dx * dy;
+        cos += (x * x - z * z) / mag;
+        sin += 2 * x * z / mag;
+        total += mag;
+      }
+    }
+    // Ignore blank, mixed-direction and nearly level frames (< 3.5°).
+    const angle = Math.atan2(sin, cos) / 4;
+    return total > 1e7 && Math.hypot(cos, sin) > total * 0.35 && Math.abs(angle) > 0.06 ? angle : 0;
+  }
+  async function scanSymbols(decoder, image, parcels, thorough = true) {
+    const original = await decoder.decode(image, thorough);
+    if (!thorough || (original.length && (!parcels || selectBarcode(original, true).rank >= 5))) return original;
+    const angle = labelAngle(image);
+    if (!angle) return original;
+    const { width: w, height: h } = image;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const w2 = w * c + h * Math.abs(s), h2 = h * c + w * Math.abs(s);
+    const scale = Math.min(1, MAX_SIDE / Math.max(w2, h2));
+    const level = doc.createElement('canvas');
+    level.width = Math.ceil(scale * w2); level.height = Math.ceil(scale * h2);
+    const ctx = level.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, level.width, level.height);
+    ctx.translate(level.width / 2, level.height / 2);
+    ctx.rotate(-angle);
+    ctx.scale(scale, scale);
+    ctx.drawImage(image, -w / 2, -h / 2);
+    try {
+      const extra = await decoder.decode(level, false);
+      // Keep every code and map its corners back to the *same* exposure.
+      // OCR, evidence photos and checks for two waybills share one frame.
+      for (const b of extra) {
+        const corners = b.corners?.map(([x, y]) => {
+          const dx = (x - 0.5) * level.width / scale, dy = (y - 0.5) * level.height / scale;
+          return [0.5 + (dx * c - dy * s) / w, 0.5 + (dx * s + dy * c) / h];
+        });
+        original.push({ ...b, corners });
+      }
+    } catch { /* retain the original symbols if the retry failed */ }
+    finally { level.width = 0; }
+    return original;
+  }
   function decoded(raw, parcels) {
     const b = selectBarcode(raw, parcels);
     if (!b.code && !b.gcCodes.length) return null;
@@ -492,7 +595,7 @@
     try {
       const decoder = await getDecoder();
       const image = canvasOf(bmp);
-      candidate = decoded(await decoder.decode(image), parcels);
+      candidate = decoded(await scanSymbols(decoder, image, parcels), parcels);
       if (candidate && candidate.rank >= 5) return candidate;
       // The smaller version smooths scratches on the bars.
       if (Math.max(image.width, image.height) > 1200) {
@@ -548,9 +651,12 @@
   async function readGc(bmp, barcode, verify, report) {
     const { rotate } = barcode;
     const worker = await getWorker();
-    const rows = hasRecipientRow(barcode) ? customerView(bmp, barcode).rows : [];
-    const passes = [...rows, ...OCR_PASSES];
-    const checked = new Map(), strict = [], loose = [], clear = new Set(), codes = new Set();
+    // Give photos the same levelled recipient crop as the continuous camera.
+    const prepared = hasRecipientRow(barcode) || (barcode.corners?.length === 4 &&
+      (carrierOf(barcode.code) === 'IMILE' || barcode.numericWaybill)) ? customerView(bmp, barcode) : null;
+    const passes = prepared ? [...prepared.passes, ...OCR_PASSES] : OCR_PASSES;
+    const checked = new Map(), strict = [], loose = [], codes = new Set();
+    const { observe, clear } = printEvidence();
     let allText = '';
     async function pass(p, turn, stage, step, of) {
       report(stage, step, of);
@@ -565,10 +671,8 @@
       const found = parseLabel(data?.text);
       const evidence = gcEvidence(data?.text, found);
       evidence.codes.forEach(code => codes.add(code));
-      for (const code of found.gc) {
-        if (!strict.includes(code)) strict.push(code);
-        if (evidence.certain && clearCustomerWord(data, code, area)) clear.add(code);
-      }
+      observe(data, area, evidence);
+      for (const code of found.gc) if (!strict.includes(code)) strict.push(code);
       for (const code of found.loose) if (!strict.includes(code) && !loose.includes(code)) loose.push(code);
       if (!verify) return;
       // Every new code is checked in one round, the clean and the loose ones together.
@@ -594,10 +698,13 @@
     }
     try {
       for (let i = 0; i < passes.length; i++) {
+        if (passes[i].confirmOnly && (codes.size !== 1 || clear.size)) continue;
         await pass(passes[i], rotate, 'ocr', i + 1, passes.length);
         if (!verify) { if (clear.size) break; continue; }
         const hit = decide(false);
-        if (hit?.gcCertain || hit?.nameMatch) return hit;
+        // A name match alone cannot certify the number. Let the next crop
+        // confirm the print before interrupting the operator.
+        if (hit?.gcCertain || (hit && codes.size > 1)) return hit;
       }
       // Nothing that looks like a code: the parcel may lie upside down. The
       // barcode already told which axis the label lies on.
@@ -606,7 +713,10 @@
       }
       const hit = verify ? decide(true) : null;
       if (hit) return hit;
-    } finally { releaseWorkerLater(); }
+    } finally {
+      if (prepared) prepared.view.width = 0;
+      releaseWorkerLater();
+    }
     const guess = strict[0] || (!verify && loose[0]) || '';
     return { gc: guess, gcCodes: [...codes], gcCertain: clear.has(guess), gcVerified: false, customer: null, gcMethod: !guess ? '' : strict[0] ? 'ocr' : 'ocr-loose', nameMatch: false, text: allText };
   }
@@ -647,7 +757,9 @@
     // Straighten just the recipient row at a constant print size. Exclude
     // the rule and the address below it without touching the evidence photo.
     const line = doc.createElement('canvas');
-    line.width = 680; line.height = 109;
+    // The recipient can repeat GC after their name. Read the full row:
+    // ending halfway through a second GC-370 produces a false GC-37.
+    line.width = 1240; line.height = 109;
     const ctx = line.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, line.width, line.height);
     ctx.translate(620 - slope * 667, -8);
@@ -659,7 +771,8 @@
     // columns extending through most of the row, well beyond letter height.
     const d = ctx.getImageData(0, 0, line.width, line.height).data;
     let edge = -1;
-    for (let x = 0; x < line.width / 4; x++) {
+    // Only search the left margin for the table border.
+    for (let x = 0; x < 170; x++) {
       let count = 0;
       for (let y = 0; y < line.height; y += 2) if (d[(y * line.width + x) * 4 + 1] < 140) count++;
       if (count > 37) edge = x;
@@ -694,8 +807,8 @@
     const x = w / 2 + (cx - w / 2) * Math.cos(tilt) + (cy - h / 2) * Math.sin(tilt);
     const y = h / 2 + (cy - h / 2) * Math.cos(tilt) - (cx - w / 2) * Math.sin(tilt);
     if (y > span * 0.618) {
-      const crop = [(x - span * 0.61) / w, (y - span * 0.714) / h, span * 0.70 / w, span * 0.31 / h];
-      passes.push({ image: view, crop, psm: '11', maxSide: 675, enlarge: 3 });
+      const crop = [(x - span * 0.61) / w, (y - span * 0.714) / h, span * 1.22 / w, span * 0.31 / h];
+      passes.push({ image: view, crop, psm: '11', maxSide: 1200, enlarge: 3 });
     }
     return { rows: passes, tilt };
   }
@@ -707,24 +820,37 @@
     const turn = symbol.rotate || 0;
     const view = canvasOf(image, { rotate: turn });
     const ctx = view.getContext('2d');
+    // canvasOf already applied the quarter turn to the pixels. Draw the
+    // masks and fine rotation in the resulting canvas coordinates once.
+    ctx.resetTransform();
     const upright = ([x, y]) => {
       const [u, v] = [[x, y], [1 - y, x], [1 - x, 1 - y], [y, 1 - x]][turn];
       return [u * view.width, v * view.height];
     };
     const corners = symbol.corners?.map(upright);
     const longLabel = hasRecipientRow(symbol);
-    let tilt = 0;
-    if (corners?.length === 4) {
-      const [a, b, c, d] = corners;
+    const regions = (symbol.regions || []).map(region => region.map(upright));
+    const numeric = carrierOf(symbol.code) === 'IMILE' || symbol.numericWaybill;
+    // ZXing may only return a narrow slice across the waybill. On numeric
+    // labels a taller symbol (often the adjacent QR) gives a steadier angle.
+    // Only use its geometry. Its content is never used to infer a GC here.
+    let tilt = 0, guideHeight = longLabel ? 12 : 48;
+    const guides = numeric && !longLabel ? [corners, ...regions] : [corners];
+    for (const points of guides) {
+      if (points?.length !== 4) continue;
+      const [a, b, c, d] = points;
       const dx = a[0] + b[0] - c[0] - d[0], dy = c[1] + d[1] - a[1] - b[1];
-      if (dy > (longLabel ? 12 : 48) && Math.abs(dx / dy) < 0.38) tilt = Math.atan2(dx, dy);
+      if (Math.abs(dy) > guideHeight && Math.abs(dx / dy) < 0.38) {
+        guideHeight = Math.abs(dy);
+        tilt = Math.atan(dx / dy);
+      }
     }
     // Hide the bars in the OCR copy only. Large groups of bars can cause
     // the text engine to overlook the much smaller printed GC.
     ctx.fillStyle = '#fff';
-    for (const region of symbol.regions || []) {
+    for (const region of regions) {
       ctx.beginPath();
-      for (const point of region) ctx.lineTo(...upright(point));
+      for (const point of region) ctx.lineTo(...point);
       ctx.fill();
     }
     if (Math.abs(tilt) < 0.024) tilt = 0;
@@ -743,9 +869,13 @@
     let crop = portrait ? [0.04, 0.29, 0.84, 0.17] : [0.04, 0.20, 0.9, 0.22];
     if (corners?.length === 4 && /^(?:code_|itf|codabar)/.test(symbol.format)) {
       const [a, b, c] = corners;
-      const y = (a[1] + c[1]) / (2 * view.height);
-      const width = Math.abs(b[0] - a[0]) / view.height;
-      if ((carrierOf(symbol.code) === 'IMILE' || symbol.numericWaybill) && width > 0.09) {
+      // The barcode is usually off-centre. Locate it on the same levelled
+      // canvas used for OCR so a tilted waybill cannot clip its GC row.
+      const xOffset = (a[0] + c[0] - view.width) / 2;
+      const yOffset = (a[1] + c[1] - view.height) / 2;
+      const y = 0.5 + (yOffset * Math.cos(tilt) - xOffset * Math.sin(tilt)) / view.height;
+      const width = Math.hypot(b[0] - a[0], b[1] - a[1]) / view.height;
+      if (numeric && width > 0.09) {
         const mid = y + (y < 0.5 ? 0.74 : -2.22) * width;
         const delta = Math.min(0.16, Math.max(0.05, width * 0.31));
         if (mid > delta && mid < 1 - delta) crop = [0.04, mid - delta, 0.68, delta * 2];
@@ -753,7 +883,17 @@
         crop = [0.04, a[1] / view.height - 0.18, 0.86, 0.18];
       }
     }
-    return { view, crop, rows };
+    const passes = [...rows, { image: view, crop, maxSide: 1450, psm: '11' }];
+    // Only reached if the first read could not settle the number. A second
+    // scale helps small type. The final pass uses the whole levelled label.
+    if (corners?.length === 4 && !longLabel && view.width * crop[2] < 1100) {
+      passes.push({ image: view, crop, maxSide: 1450, enlarge: 2.4, psm: '11' });
+      // Confirm marginal digits without another full image pass. Skip this
+      // step when the enlarged strip was blank or already conclusive.
+      passes.push({ image: view, crop, maxSide: 1200, enlarge: 1.85, psm: '11', confirmOnly: true });
+    }
+    passes.push({ image: view, maxSide: 1750, psm: '11' });
+    return { view, passes };
   }
 
   // Called only after a stable tracking read, on the exact canvas used for
@@ -761,19 +901,21 @@
   async function readLiveCustomer(image, symbol) {
     const embedded = symbol.gcCodes || [];
     const found = new Set(embedded);
+    const { observe, clear, seen } = printEvidence();
     let certain = Boolean(embedded.length), ocrIssue = '', view;
     try {
       const worker = await deadline(getWorker(), 9000, 'ocr_starting');
       const prepared = customerView(image, symbol);
-      const { crop, rows } = prepared;
       view = prepared.view;
-      for (const pass of [...rows, { crop, maxSide: 1450 }, { maxSide: 1750 }]) {
-        const area = ocrImage(pass.image || view, pass);
+      for (const pass of prepared.passes) {
+        if (pass.confirmOnly && (found.size !== 1 || certain)) continue;
+        const area = ocrImage(pass.image, pass);
         const { data } = await deadline(worker.recognize(area.bytes,
           { tessedit_pageseg_mode: pass.psm || '11', debug_file: '/dev/null' }, { text: true, blocks: true }), 4000, 'ocr_timeout');
         const printed = gcEvidence(data?.text);
         printed.codes.forEach(code => found.add(code));
-        if (printed.certain) certain ||= clearCustomerWord(data, printed.codes[0], area);
+        observe(data, area, printed);
+        certain ||= clear.size > 0;
         if (found.size > 1 || (printed.codes.length && certain)) break;
       }
     } catch (e) {
@@ -785,7 +927,8 @@
       releaseWorkerLater();
     }
     const gcCodes = [...found];
-    return { gcCodes, gc: gcCodes.length === 1 ? gcCodes[0] : '', gcCertain: gcCodes.length === 1 && certain, ocrIssue };
+    const gc = gcCodes.length === 1 ? gcCodes[0] : '';
+    return { gcCodes, gc, gcCertain: !!gc && certain, gcLiteral: !!gc && seen.has(gc), ocrIssue };
   }
 
   // The parcel number printed under a barcode that could not be decoded; it
@@ -865,7 +1008,7 @@
         gc: gc.gc, gcCodes,
         gcCertain: gcCodes.length === 1 && (Boolean(barcode.gcCodes?.length) || gc.gcCertain === true),
         format: barcode.format, sscc: barcode.sscc, numericWaybill: barcode.numericWaybill,
-        gcMethod: gc.gcMethod || '',     // 'ocr', or 'ocr-loose' when the customer wrote the code loosely
+        gcMethod: barcode.gcCodes?.includes(gc.gc) ? 'barcode' : gc.gcMethod || '',
         gcVerified: gc.gcVerified,
         nameMatch: Boolean(gc.nameMatch), // the customer's name is on the label too
         customer: gc.customer,
@@ -1095,6 +1238,10 @@
     const declined = new Map();      // skipped while visible, eligible again after leaving the frame
     const lastSeen = new Map();      // code → when it was last in view
     let firstRead = null;            // linear codes need two matching exposures
+    // A sorting sticker or shop reference may outlast the courier barcode
+    // in the frame. Keep only the companions of the most recent waybill.
+    const companions = new Set();
+    let waybill = '', seenAt = 0;
     const canvas = doc.createElement('canvas');
     const g = canvas.getContext('2d', { willReadFrequently: true });
 
@@ -1119,6 +1266,16 @@
     async function take(symbol) {
       const { code, format } = symbol;
       const now = Date.now();
+      if (parcels && symbol.rank >= 5) {
+        if (waybill !== code) { waybill = code; companions.clear(); }
+        for (const other of symbol.other) companions.add(other.code);
+        seenAt = now;
+      } else if (parcels && companions.has(code) && now - seenAt < 1500) {
+        // Already listed by onOther. A real waybill, even of the same
+        // spelling, is always handled by the higher-ranked branch above.
+        seenAt = now;
+        return;
+      }
       if (declined.has(code)) {
         const last = declined.get(code);
         declined.set(code, now);
@@ -1132,10 +1289,14 @@
         return;
       }
       const strong = STICKER_RE.test(code) || /^(?:qr_code|data_matrix|aztec|pdf417|microqr|rmqr)/.test(format);
-      if (!strong && (firstRead?.code !== code || now - firstRead.at > 1500)) {
+      // A plain, unidentified QR often comes into focus first on a J&T
+      // carton. Look for its main barcode at full resolution before asking.
+      const unmarkedQr = parcels && symbol.rank === 3 && format === 'qr_code';
+      if ((!strong || unmarkedQr) && (firstRead?.code !== code || now - firstRead.at > 1500)) {
         firstRead = { code, at: now };
         return;
       }
+      if (unmarkedQr && now - firstRead.at < 400) return;
       const identifiedAt = firstRead?.code === code ? firstRead.at : now;
       firstRead = null;
       const info = { ...symbol, anchor: el };
@@ -1157,6 +1318,7 @@
       try { wanted = onCode ? await onCode(code, info) : true; }
       catch { wanted = 'retry'; }
       if (stopped) return;
+      if (parcels && symbol.rank >= 5) seenAt = Date.now();
       if (wanted === 'retry') {
         resumeAt = Date.now() + 600;
         setHint('هەموو لیبڵەکە لە چوارچێوەکەدا دابنێ و دووبارە سکان بکە.');
@@ -1185,7 +1347,7 @@
       if (decoder) {
         try {
           const scan = !thorough && Math.max(w, h) > 1440 ? canvasOf(snapshot, { maxSide: 1440 }) : snapshot;
-          results = await decoder.decode(scan, thorough);
+          results = await scanSymbols(decoder, scan, parcels, thorough);
         } catch { decoder = null; await jsFallback().catch(() => {}); }
       }
       if (detector && (!results.length || (parcels && !results.some(b => carrierOf(b.rawValue))))) {
@@ -1227,6 +1389,8 @@
         Object.assign(info, { gc: '', gcCodes: codes, gcCertain: false });
         return;
       }
+      // Both frames were decoded independently with the same waybill.
+      if (info.gcLiteral && result.gcLiteral && info.gc === result.gc && !result.ocrIssue) result.gcCertain = true;
       Object.assign(info, symbol, result);
       return fresh;
     }

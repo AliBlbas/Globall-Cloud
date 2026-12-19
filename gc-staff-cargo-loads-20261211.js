@@ -787,7 +787,7 @@
     const m = modal('وەرگرتنی کاڵا لە ' + esc(place) + ' · بار ' + ltr(load.load_code),
       '<form class="gl-form" data-form novalidate>'
       + '<div class="gl-scan">'
-      + (scanner ? '<button type="button" class="btn primary gl-scan-btn" data-scan>📷 سکانی لیبڵ<small>بارکۆد و کۆدی GC بە یەک وێنە</small></button>' : '')
+      + (scanner ? '<button type="button" class="btn primary gl-scan-btn" data-scan>📷 سکانی لیبڵ<small>ئەگەر GC بگونجێت خۆکار تۆمار دەبێت</small></button>' : '')
       + (typeof ops()?.bulkReceive === 'function' ? '<button type="button" class="btn gl-scan-btn gl-bulk-btn" data-bulk-scan>📦 زۆر پارسێل<small>یەک کڕیار · کامێرای بەردەوام</small></button>' : '')
       + '<div class="form-field"><label for="glTrack">ژمارەی تراکینگی پارسێل (بارکۆد)</label><input id="glTrack" class="field gl-big" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585" maxlength="2048"></div>'
       + '<div class="gl-track-note" data-track-note aria-live="polite"></div></div>'
@@ -940,15 +940,24 @@
       }).catch((err) => toast(kuError(err?.message), 'bad'));
     });
 
+    // The label button can finish a single receipt. Reuse the normal
+    // submit path only after both the customer and waybill lookups resolve.
+    // Never silently submit a changed form or an earlier parcel's photo.
+    let edits = 0;
+    form.addEventListener('input', () => { edits++; });
+    const save = form.querySelector('.gl-submit');
     m.querySelector('[data-scan]')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
+      if (save.disabled || form.hidden) return;
+      const btn = e.currentTarget, revision = edits;
+      const previous = track.value.trim(), hadPhotos = photos.files.length > 0;
+      let submitting = false;
+      btn.disabled = save.disabled = true;
       try {
         const out = await window.gcLabelReader.scan({
           // The reader asks which GC codes it read really exist, and picks the one whose name is on the label.
           verify: async (code) => { try { return (await api('?view=customer&code=' + encodeURIComponent(code))).customer || null; } catch { return null; } },
         });
-        if (!out || !m.isConnected) return;
+        if (!out || !form.isConnected || form.hidden || revision !== edits) return;
         const lr = window.gcLabelReader;
         const picked = selectedOwner();
         const selected = picked || (!nocode.checked ? out.gc : '');
@@ -956,19 +965,20 @@
         const unknown = Boolean(out.tracking && (lr.retailFormat(out.format) || lr.isShopOrder(out.tracking)
           || (!lr.carrierOf(out.tracking) && !out.sscc && !out.numericWaybill && !out.sticker)));
         if (selected && await lr.confirmCustomer({ selected, info, anchor: m, tracking: out.tracking, unknown, retry: false }) !== 'accept') return;
-        if (!m.isConnected || picked !== selectedOwner()) return;
+        if (!form.isConnected || revision !== edits || picked !== selectedOwner()) return;
         scannedLabel = { tracking: out.tracking, info, approved: selected };
         // Label photos reach the customer. Never attach one with another
         // customer's code, even when staff intentionally accept the tracking.
-        const conflict = ['other', 'multiple'].includes(lr.customerCheck(selected, info).reason);
+        const reason = lr.customerCheck(selected, info).reason;
+        const conflict = ['other', 'multiple'].includes(reason);
         if (out.photo && !conflict) {
           const file = await shrink(out.photo);
-          if (!m.isConnected || picked !== selectedOwner()) return;
+          if (!form.isConnected || revision !== edits || picked !== selectedOwner()) return;
           if (photos.add(file) && selected) labelOwners.set(file, selected);
         }
         let checking = null;
         if (out.tracking) { clearTimeout(trackTimer); track.value = out.tracking; readMethod = out.trackingMethod || 'barcode'; carrier = out.carrier || ''; syncStickers(); checking = checkTracking(); }
-        if (out.gc && !picked && !nocode.checked) {
+        if (out.gc && (!picked || (!reason && out.gcVerified)) && !nocode.checked) {
           gc.value = out.gc;
           // How sure the scan is: the name on the label matches, or the code was written loosely
           // (HaiderGC370, GC-0370, CG-370…) and staff should glance at the name.
@@ -980,18 +990,42 @@
         }
         // No GC code on the label: a number registered in advance still names the customer.
         if (checking) await checking;
+        if (!form.isConnected || form.hidden || revision !== edits) return;
+        const boxes = Number(m.querySelector('#glBoxes').value), pieces = Number(m.querySelector('#glPieces').value);
+        const confirmedCustomer = !nocode.checked && selected && selectedOwner() === selected
+          && !reason && out.gcCertain === true && out.gcVerified
+          && customer && customer.is_active !== false && lr.customerCode(customer.gc_code) === selected;
+        const confirmedParcel = !unknown && !out.sticker && out.trackingMethod === 'barcode'
+          && checkedTracking && checkedTracking === out.tracking && checkedTracking === cleanTracking(track.value)
+          && (!previous || cleanTracking(previous) === checkedTracking) && !duplicate;
+        const consistentAlert = !prealert || (prealert.customer?.gc_code === selected
+          && (!prealert.origin || prealert.origin === R.origin)
+          && (!prealert.expected_boxes || Number(prealert.expected_boxes) === boxes));
+        const complete = Number.isInteger(boxes) && Number.isInteger(pieces) && boxes + pieces > 0
+          && m.querySelector('#glType').value.trim()
+          && m.querySelector('#glDate').value && form.checkValidity();
+        if (confirmedCustomer && confirmedParcel && consistentAlert && complete && !hadPhotos
+            && photos.files.length === 1 && labelOwners.get(photos.files[0]) === selected) {
+          submitting = true;
+          save.disabled = false;
+          save.click();
+          return;
+        }
         if (conflict) toast('وێنەی لیبڵی کڕیارێکی تر هاوپێچ نەکرا.', 'bad');
         const missing = [!out.tracking && 'بارکۆد', !out.gc && !gc.value.trim() && 'کۆدی GC'].filter(Boolean);
         if (!conflict) toast(missing.length ? missing.join(' و ') + ' نەخوێندرایەوە؛ بە دەست بینووسە.' : 'لیبڵ خوێندرایەوە ✓', missing.length ? 'bad' : '');
         (missing.length ? (!out.tracking ? track : gc) : m.querySelector('#glBoxes')).focus();
       } catch (err) { toast(kuError(err?.message || 'سکان سەرنەکەوت'), 'bad'); }
-      finally { btn.disabled = false; }
+      finally {
+        btn.disabled = false;
+        if (!submitting) save.disabled = false;
+      }
     });
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = form.querySelector('.gl-submit');
-      if (btn.disabled) return;
+      if (btn.disabled || form.hidden || !form.isConnected) return;
       // Enter can be followed by a submit before the debounce or lookup
       // finishes. Never book a received parcel ahead of its ownership check.
       if (cleanTracking(track.value) !== checkedTracking) {
@@ -1078,7 +1112,7 @@
         + (r.sticker_set ? '<div class="gl-stickers" data-stickers-out></div>' : '')
         + (r.stickers_failed ? '<div class="gl-dup" role="alert">⚠️ کاڵاکە تۆمارکرا، بەڵام ستیکەرەکان دروست نەبوون. لە ڕیزی ئەم کڕیارەدا «ستیکەری نوێ» دابگرە.</div>' : '')
         + '<div class="modal-foot"><button class="btn primary" data-share>ناردن بۆ واتسەپ' + (sent.length ? ' (لەگەڵ ' + sent.length + ' وێنە)' : '') + '</button>'
-        + (m.querySelector('[data-scan]') ? '<button class="btn primary" data-next-scan>📷 سکانی لیبڵی دواتر</button>' : '')
+        + (m.querySelector('[data-scan]') ? '<button class="btn primary" data-next-scan>📷 سکان و تۆمارکردنی دواتر</button>' : '')
         + '<button class="btn" data-copy>کۆپی نووسین</button><button class="btn" data-next>+ کاڵای دیکە</button><button class="btn" data-close>داخستن</button></div></div>';
       result.querySelector('[data-share]').addEventListener('click', async () => {
         if (!(await shareFiles(sent, r.whatsapp_text))) window.open(waLink(c?.whatsapp_phone, r.whatsapp_text), '_blank', 'noopener');

@@ -134,6 +134,40 @@ check('no prefix matching or leading digit confusion', reason({gc:'GC-3401'}) ==
 check('a lowercase recipient code stays separate from an adjacent order suffix across reads',
   same(reader.gcEvidence('gc-340 TEST-712\ngc-340 TEST-712'), { codes: ['GC-340'], certain: true })
   && !reader.gcEvidence('9c-340 TEST-712').certain && !reader.gcEvidence('6c-340 TEST-712').certain)
+// Build the word boxes Tesseract supplies alongside the plain text. A
+// confidence value on the rest of the address cannot stand in for the GC.
+function observePrint(tokens, { scores = [], width = 500, height = 100, gap = 4, split = false } = {}, state = reader.printEvidence()) {
+  let x = 16
+  const words = tokens.map((text, i) => {
+    const x0 = x, x1 = x0 + 10 * text.length
+    x = x1 + gap
+    return { text, confidence: scores[i] ?? 90, bbox: { x0, x1, y0: 12, y1: 32 } }
+  })
+  const lines = split ? words.map(w => ({ words: [w] })) : [{ words }]
+  const text = tokens.join(' ')
+  state.observe({ text, blocks: [{ paragraphs: [{ lines }] }] }, { width, height }, reader.gcEvidence(text))
+  return state
+}
+const clears244 = (tokens, opts) => observePrint(tokens, opts).clear.has('GC-244')
+check('complete literal recipient codes with adjacent punctuation pass once', [
+  ['GC-244,'], ['[GC-244]'], ['gc‑٢٤٤'], ['GC−۲۴۴'], ['GC', '-', '244'], ['GC-', '244'], ['GC', '244'], ['\u200fGC-244،', 'TEST'],
+].every(t => clears244(t)))
+check('partial, fuzzy and conflicting prints cannot confirm GC-244', [
+  ['GC-2441'], ['GC-244', '1'], ['GC-24', '4'], ['GC-24A'], ['6C-244'], ['GC-244', 'GC-245'], ['GC-2441', 'GC-244'],
+].every(t => !clears244(t)))
+check('the full code must be on one line, in one column, inside the crop',
+  !clears244(['GC', '244'], { split: true }) && !clears244(['GC', '244'], { gap: 120 })
+  && !clears244(['GC-244'], { width: 77 }) && !clears244(['GC-244'], { height: 33 }))
+check('clear customer name or adjacent text alone cannot confirm the print',
+  !clears244(['GC-', '244', 'TEST'], { scores: [90, 37, 99] }) && !clears244(['GC', '244'], { scores: [21, 99] }))
+const medium = observePrint(['GC-244'], { scores: [55] })
+observePrint(['GC-244'], { scores: [55] }, medium)
+check('the same crop repeated is not independent confirmation', !medium.clear.size)
+observePrint(['GC-244'], { scores: [59], width: 720 }, medium)
+check('two complete consistent reads from separate crops confirm GC-244', medium.clear.has('GC-244'))
+const faint = observePrint(['GC-244'], { scores: [39] })
+observePrint(['GC-244'], { scores: [39], width: 720 }, faint)
+check('two very weak readings still require review', !faint.clear.size)
 check('a printed 50-series number requires its shipping caption',
   tr('Invoice Number: 50000000000001') === '50000000000001'
   && tr('Order Number 50000000000001') === '' && tr('Tel 50000000000001') === '')
@@ -141,6 +175,19 @@ check('iMile accepts labelled invoice text only', tr('Invoice Number: 4900000000
   && tr('Tel 49000000000027') === '' && tr('RefNo C26000000000000') === '')
 const waybill = { rawValue:'49000000000027', format:'Code128' }
 const order = { rawValue:'C26000000000000', format:'QRCode' }
+const jt = { rawValue: 'JTE300000000154', format: 'Code128', orientation: -90 }
+const sortTag = { rawValue: '177000000000828', format: 'QRCode' }
+const clientOrder = { rawValue: 'M26000000000123', format: 'Code128' }
+const routeTag = { rawValue: 'DX-AE-JT02CVM26000000000123', format: 'Code128' }
+check('sideways J&T waybill wins over sorting QR, route tag and shop barcode regardless of scan order',
+  [[sortTag, routeTag, clientOrder, jt], [jt, clientOrder, sortTag], [clientOrder, jt, routeTag, sortTag]].every(symbols => {
+    const picked = reader.selectBarcode(symbols, true)
+    return !picked.multiple && picked.code === jt.rawValue && picked.rotate === 1 && reader.carrierOf(picked.code) === 'J&T'
+  }))
+check('repeated GC on a J&T recipient line is one customer and the route cannot supply the tracking',
+  same(reader.gcEvidence('TEST GC-370 GC-370'), {codes:['GC-370'],certain:true})
+  && !tr(routeTag.rawValue + '\nClient Order No. ' + clientOrder.rawValue)
+  && tr(routeTag.rawValue + '\n' + jt.rawValue + '\nClient Order No. ' + clientOrder.rawValue) === jt.rawValue)
 const numericLabel = { rawValue: '50000000000001', format: 'Code128' }
 const numericRead = reader.selectBarcode([order, numericLabel], true)
 check('50-series Code 128 waybills are distinct from retail codes, order QR and the GC',

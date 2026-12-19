@@ -21,6 +21,7 @@ const overrides = {
     if (req.method() === 'POST' && req.headers()['content-type']?.startsWith('multipart/')) {
       const body = req.postData() || '';
       posts.push({ code: field(body, 'tracking_number'), owner: field(body, 'gc_code'), force: field(body, 'prealert_ok'),
+        reason: field(body, 'scan_reason'), observed: field(body, 'label_gc'), decision: field(body, 'scan_decision'),
         carrier: field(body, 'carrier'), sentImage: body.includes('filename=') });
     }
     return cargoLoadsMock(url, req);
@@ -135,15 +136,17 @@ try {
     Object.defineProperty(navigator, 'mediaDevices', { value: media, configurable: true });
   });
   await page.locator('[data-receive]').first().click();
-  await page.locator('#glGc').fill('GC-340');
-  await page.waitForFunction(() => document.querySelector('.gl-customer')?.textContent.includes('GC-340'));
+  const trial = process.env.GC_PARCEL_RUN === '100';
+  const selected = trial && process.env.GC_TRIAL_OWNER || 'GC-340';
+  await page.locator('#glGc').fill(selected);
+  await page.waitForFunction(code => document.querySelector('.gl-customer')?.textContent.includes(code), selected);
   await page.locator('#glModal [data-bulk-scan]').click();
   await page.locator('#glModal [data-live]').click();
   await page.waitForSelector('.gc-lr-live video');
 
-  if(process.env.GC_PARCEL_RUN==='100') {
+  if (trial) {
     const {runLabels}=await import('./harness/parcel-run.mjs');
-    await runLabels({page,posts,dialog,button,label,longLabel,errors});
+    await runLabels({page,posts,dialog,button,label,longLabel,errors,selected});
   } else {
   await label('49000000000027', 'GC-240', { turn: 2 });
   await waitWarning('other', '49000000000027');
@@ -358,6 +361,118 @@ try {
   await page.locator('#glModal [data-close]').first().click();
   console.log('✓ Explicit approval overrides a server pre-alert exactly once');
 
+  // The first label may choose the customer or confirm an existing choice.
+  // Neither a split print nor punctuation should cause a second confirmation.
+  await page.evaluate(() => window.GCLocale.set('ckb'));
+  for (const [preset, tracking, print] of [[false, '49900000000143', '[GC-244]'], [true, '49900000000144', 'GC - 244']]) {
+    await page.locator('[data-receive]').first().click();
+    if (preset) {
+      await page.locator('#glGc').fill('GC-244');
+      await page.waitForFunction(() => document.querySelector('.gl-customer')?.textContent.includes('GC-244'));
+    }
+    await page.locator('#glModal [data-bulk-scan]').click();
+    assert.equal(await page.locator('#gcbGc').inputValue(), preset ? 'GC-244' : '');
+    await label(tracking, print);
+    await upload('#glModal [data-label-photo]');
+    await received(1);
+    assert.equal(await dialog.count(), 0);
+    assert.equal(await page.locator('#gcbGc').inputValue(), 'GC-244');
+    assert.equal(posts.at(-1).code, tracking);
+    if (!preset) await page.locator('#glModal [data-close]').first().click();
+  }
+  await label('49900000000145', 'GC-244,');
+  await page.locator('#glModal [data-live]').click();
+  await received(2);
+  await page.waitForTimeout(600);
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await page.locator('.gc-lr-matched bdi').innerText(), 'GC-244');
+  assert.deepEqual(posts.slice(8).map(p => p.code), ['49900000000143', '49900000000144', '49900000000145']);
+  assert.ok(posts.slice(8).every(p => p.owner === 'GC-244' && p.observed === 'GC-244' && p.reason === 'match'
+    && p.decision === 'accepted' && !p.force && !p.sentImage));
+  await shot('gc244-matched');
+  // Level the recipient row once, even when the phone first reads the
+  // bottom barcode and needs both a half turn and a small correction.
+  for (const [tracking, turn, count] of [['49900000000153', 173, 3], ['49900000000154', -12, 4]]) {
+    await label(tracking, 'GC-244', { turn });
+    await received(count);
+    assert.equal(posts.at(-1).code, tracking);
+    assert.equal(posts.at(-1).reason, 'match');
+    assert.equal(posts.at(-1).observed, 'GC-244');
+    assert.equal(await dialog.count(), 0);
+  }
+  await label('49900000000146', 'GC-2441');
+  await dialog.waitFor();
+  assert.equal(await dialog.getAttribute('data-reason'), 'other');
+  assert.deepEqual(await dialog.locator('.gc-lr-pair bdi').allTextContents(), ['GC-2441', 'GC-244']);
+  assert.equal(posts.length, 13);
+  await shot('gc244-other');
+  await button('skip').click();
+  await page.locator('.gc-lr-done').click();
+  await page.locator('#glModal [data-close]').first().click();
+  await page.evaluate(() => window.GCLocale.set('en'));
+  console.log('✓ First-photo lookup, selected photo and live GC-244 matches post once with no prompt. GC-2441 stops before posting');
+
+  // An unreadable first photo can wait while staff fill in the goods
+  // type. A fresh scan of the same waybill can settle missing evidence,
+  // but must retain a different code observed in the original photograph.
+  for (const [tracking, original, freshPhoto, freshTracking = tracking] of [
+    ['49900000000147', 'GC-245', false], ['49900000000148', 'GC-245', true],
+    ['49900000000149', '', false], ['49900000000151', 'GC-245', true, '49900000000152'],
+  ]) {
+    const before = posts.length;
+    await page.locator('[data-receive]').first().click();
+    await page.locator('#glGc').fill('GC-244');
+    await page.waitForFunction(() => document.querySelector('.gl-customer')?.textContent.includes('GC-244'));
+    await page.locator('#glModal [data-bulk-scan]').click();
+    await page.locator('#gcbType').fill('');
+    await label(tracking, original);
+    await upload('#glModal [data-label-photo]');
+    await page.locator('[data-photo-add]').waitFor();
+    assert.equal(posts.length, before);
+    await page.locator('#gcbType').fill('GENERAL');
+    await label(freshTracking, 'GC-244');
+    if (freshPhoto) await upload('#glModal [data-label-photo]');
+    else await page.locator('#glModal [data-live]').click();
+    if (original && freshTracking === tracking) {
+      await dialog.waitFor();
+      assert.equal(await dialog.getAttribute('data-reason'), 'multiple');
+      assert.match(await dialog.locator('.gc-lr-pair div:first-child bdi').textContent(), /GC-245.*GC-244/);
+      await button('skip').click();
+      assert.equal(posts.length, before);
+    } else {
+      await received(1);
+      assert.equal(posts.length, before + 1);
+      assert.equal(posts.at(-1).code, freshTracking);
+      assert.equal(posts.at(-1).reason, 'match');
+      assert.equal(await dialog.count(), 0);
+      if (freshTracking !== tracking) {
+        await page.locator('[data-photo-add]').click();
+        await dialog.waitFor();
+        assert.equal(await dialog.getAttribute('data-reason'), 'other');
+        assert.equal(await dialog.locator('.gc-lr-number bdi').textContent(), tracking);
+        await button('skip').click();
+        assert.equal(posts.length, before + 1);
+      }
+    }
+    if (!freshPhoto) await page.locator('.gc-lr-done').click();
+    await page.locator('#glModal [data-close]').first().click();
+  }
+  console.log('✓ A fresh match settles a missing read, preserves conflicting evidence and never approves a waiting neighbour');
+
+  // The same GC as the selected customer on a 49-series waybill
+  // completes a normal single receipt with its photo, without a dialog.
+  await page.locator('[data-receive]').first().click();
+  await page.locator('#glGc').fill('GC-244');
+  await page.waitForFunction(() => document.querySelector('.gl-customer')?.textContent.includes('GC-244'));
+  await label('49900000000155', 'GC - 244', { turn: -7 });
+  await upload('#glModal [data-scan]');
+  await page.locator('#glModal .gl-done').waitFor();
+  assert.equal(await dialog.count(), 0);
+  assert.deepEqual(posts.at(-1), { code: '49900000000155', owner: 'GC-244', observed: 'GC-244', reason: 'match',
+    force: undefined, decision: 'accepted', carrier: 'IMILE', sentImage: true });
+  await page.locator('#glModal [data-close]:visible').first().click();
+  console.log('✓ Single iMile photograph with a split, tilted GC-244 matches and posts once');
+
   await page.evaluate(() => window.gcOpenTrackingIntake());
   await page.locator('#gcScanQuery').fill('GC-340');
   await page.locator('#gcScanSearch').click();
@@ -399,7 +514,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await page.waitForFunction(() => window.fakeTrack.readyState === 'ended');
   assert.equal(await page.locator('.gc-lr-live').count(), 0);
-  assert.equal(posts.length, 8);
+  assert.equal(posts.length, 16);
   assert.deepEqual(errors, []);
   console.log('✓ Customer lookup reads the GC separately from the tracking and page exit releases the camera');
   }

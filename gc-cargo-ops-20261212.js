@@ -806,6 +806,14 @@
     }
 
     // ---- inputs: barcode scanner, typing, the first label's photo, the live camera ----
+    // Keep any disagreement from a pending photo, but let a fresh, clear
+    // read of this waybill settle an earlier uncertain or missing code.
+    function withPhotoEvidence(code, info) {
+      const original = photo.get(code);
+      if (!original || original === info) return info;
+      const codes = [original.gc, ...(original.gcCodes || []), info.gc, ...(info.gcCodes || [])].filter(Boolean);
+      return { ...info, gcCodes: [...new Set(codes)] };
+    }
     // Automatic intake compares GC before touching the queue. Neither a
     // warning nor a retry changes the customer for the rest of the batch.
     async function checkedScan(code, info, method, anchor, retry = false, manualOverride = false) {
@@ -814,11 +822,7 @@
       const item = parcelCode(code, info.format, false);
       if (!item.code) return false;
       if (item.skip && item.skip !== 'unknown' && !manualOverride) return enqueue(code, { format: info.format, method });
-      if (photo.has(code)) {
-        const original = photo.get(code);
-        const gcCodes = [original.gc, ...(original.gcCodes || []), info.gc, ...(info.gcCodes || [])].filter(Boolean);
-        info = { ...info, gcCodes, gcCertain: original.gcCertain !== false && info.gcCertain !== false };
-      }
+      info = withPhotoEvidence(item.code, info);
       if (saved.has(code) || dup.has(code) || held.has(code) || queue.some(q => q.code === code)) {
         return enqueue(code, { typed: true, method });
       }
@@ -829,10 +833,9 @@
       if (decision !== 'accept') return decision;
       const current = owner();
       if (!anchor.isConnected || closed || finished || !current || current.gc_code !== chosen.gc_code || current.name !== chosen.name) return false;
-      const labelGc = method === 'camera' && info.gcCertain === true && !reader().customerCheck(chosen.gc_code, info).reason
-        ? info.gc : '';
-      const evidence = reader().customerCheck(chosen.gc_code,info);
+      const evidence = reader().customerCheck(chosen.gc_code, info);
       if (!evidence.reason && (manualOverride || item.skip === 'unknown' && !info.sscc && !info.numericWaybill)) evidence.reason = 'unknown';
+      const labelGc = method === 'camera' && info.gcCertain === true && !evidence.reason ? info.gc : '';
       return enqueue(code, { format: info.format, method, typed: true, labelGc, evidence });
     }
     async function addPhoto(code = photo.keys().next().value) {
@@ -870,10 +873,16 @@
           const note = out.nameMatch ? ' <span class="pill mint">✓ ناوی سەر لیبڵ دەگونجێت</span>' : (out.gcMethod === 'ocr-loose' ? ' <span class="pill warn">کۆدەکە تێکەڵ نووسرابوو؛ ناوەکە بپشکنە</span>' : '');
           if (out.gcVerified && out.customer) { ++lookupSeq; clearTimeout(timer); showCustomer(out.customer, note); } else await lookup(note);
         }
+        let scanned = '';
         if (out.tracking && !started) {
           const c = parcelCode(out.tracking, out.format, true);
-          if (c.code && !c.skip) photo.set(c.code, { gc: out.gc, gcCodes: out.gcCodes, gcCertain: out.gcCertain,
-            gcMethod: out.gcMethod, format: out.format, sscc: out.sscc, numericWaybill: out.numericWaybill, method: out.trackingMethod === 'ocr' ? 'ocr' : 'barcode' });
+          if (c.code && !c.skip) {
+            scanned = c.code;
+            photo.set(scanned, withPhotoEvidence(scanned, {
+              gc: out.gc, gcCodes: out.gcCodes, gcCertain: out.gcCertain, gcMethod: out.gcMethod,
+              format: out.format, sscc: out.sscc, numericWaybill: out.numericWaybill, method: out.trackingMethod === 'ocr' ? 'ocr' : 'barcode',
+            }));
+          }
         }
         if (!ready()) {
           // The parcel number waits on screen; it is received once the customer is chosen.
@@ -883,7 +892,8 @@
           (owner() ? typeIn : gc).focus();
           return;
         }
-        if (photo.size && !await addPhoto()) return;
+        // Never book a different, older photo just because this scan resolved a customer.
+        if (scanned && !await addPhoto(scanned)) return;
         kit.toast('کڕیار هەڵبژێردرا ✓ ئێستا «کامێرای بەردەوام» بکەرەوە.');
         ($('[data-live]') || input).focus();
       } catch (x) { bad(x); }
