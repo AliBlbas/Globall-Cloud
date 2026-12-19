@@ -24,7 +24,7 @@ const checkPhoto=async (locator,name,pseudo=null)=>{
   },pseudo);
   const hero=name.startsWith('logistics-banner');
   const width=name==='logistics-banner-small'?640:hero?1280:500;
-  assert.deepEqual(result,['/app/staff-photos/'+name+(hero?'.webp':'.jpg'),width,'none']);
+  assert.deepEqual(result,['/app/staff-photos/'+name+'.webp',width,'none']);
 };
 const choose = (page,code) => page.locator('.top-actions [data-site-lang]').selectOption(code);
 const card = (page,key) => page.locator('[data-ws-filter="'+key+'"]');
