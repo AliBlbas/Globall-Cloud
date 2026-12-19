@@ -3968,7 +3968,7 @@
       const current=()=>security.isConnected && state.staff?.id===owner && state.tab==='settings';
       security.disabled=true;
       try {
-        const {staffSecurity}=await import('/gc-staff-mfa.js?v=20261218-secure-1');
+        const {staffSecurity}=await import('/gc-staff-mfa.js?v=20261219-mfa-2');
         if(current())staffSecurity({anchor:security,owner,auth:state.client.auth,current,refresh:async()=>{
           const {data}=await getSessionSafely();
           if(current()&&data.session?.user.id===owner)await identify(data.session);
