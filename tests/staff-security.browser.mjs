@@ -118,12 +118,13 @@ try {
   await act('again').click()
   await dialog.locator('img').waitFor()
   await act('reveal').click()
-  await page.evaluate(()=>{
+  const switchApps=()=>page.evaluate(()=>{
     Object.defineProperty(document,'hidden',{configurable:true,value:true})
     document.dispatchEvent(new Event('visibilitychange'))
     delete document.hidden
     document.dispatchEvent(new Event('visibilitychange'))
   })
+  await switchApps()
   assert.equal(await code.inputValue(),'')
   assert.equal(await dialog.locator('code,img').count(),0,'no setup secret after a phone app switch')
   await act('cancel').click()
@@ -165,6 +166,9 @@ try {
   await page.click('#loginBtn')
   await challenge.waitFor()
   assert.equal(staffReads,readBefore)
+  await challenge.fill('123')
+  await switchApps()
+  assert.equal(await challenge.inputValue(),'','clear partial login codes on app switches')
   await challenge.fill('000000')
   await page.click('#loginBtn')
   await page.locator('#loginBtn:enabled').waitFor()

@@ -3996,7 +3996,7 @@
         staffId===state.staff?.id && isSuperAdmin() && anchor.isConnected
       const mount = async () => {
         try {
-          const {mountStaffAccess} = await import('/gc-staff-access.js?v=20261219-access-1')
+          const {mountStaffAccess} = await import('/gc-staff-access.js?v=20261219-access-3')
           if (current()) mountStaffAccess({anchor,client:state.client,staffId,account,current})
         } catch {
           if (!current()) return
@@ -4132,6 +4132,14 @@
     state.scanCamera = null;
   }
 
+  function clearLoginCode() {
+    const field = document.getElementById('mfaCode');
+    if (field) field.value = '';
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearLoginCode();
+  });
+  window.addEventListener('pagehide', clearLoginCode);
   window.addEventListener('beforeunload',stopScanner);
 
   async function boot(){

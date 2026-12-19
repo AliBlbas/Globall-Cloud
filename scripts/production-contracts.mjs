@@ -243,7 +243,7 @@ if (!shopAuthMigration.includes('private.is_real_authenticated_session()') ||
 
 const staffV5Entry = read('staff-os-v5.html')
 const staffV5Loader = read('staff-os-entry-loader-20261124.js')
-if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261219-mfa-2') ||
+if (!staffV5Entry.includes('staff-os-entry-loader-20261124.js?v=20261219-access-3') ||
     !staffV5Loader.includes('staff-os-v5-20261017.js') ||
     !productionMiddleware.includes("new URL('/staff-os-v5', url)") ||
     !read('supabase/functions/staff-auth-verify/index.ts').includes(".eq('id', user.id)")) {
@@ -271,6 +271,20 @@ if (!staffV5Loader.includes("const SDK_SOURCES = ['/vendor/supabase-2.120.0.js']
   else ok('Staff barcode scanner loads ZXing from /vendor')
 }
 const staffV5Script = read('staff-os-v5-20261017.js')
+{
+  const access = read('gc-staff-access.js')
+  const setup = read('gc-staff-mfa.js')
+  if (!staffV5Script.includes("import('/gc-staff-access.js?v=20261219-access-3')") ||
+      !staffV5Script.includes("import('/gc-staff-mfa.js?v=20261219-mfa-2')") ||
+      !staffV5Entry.includes('/gc-staff-access.css?v=20261219-access-1') ||
+      !staffV5Entry.includes('/gc-operations.css?v=20261219-mfa-2') ||
+      !access.includes("client.rpc('gc_owner_control'") || !setup.includes('auth.mfa.verify(')) {
+    fail('Staff settings must load the current server-verified access and authenticator modules')
+  } else ok('Staff settings load the current access and authenticator modules')
+  if ([access, setup].some(source => /\b(?:localStorage|sessionStorage|indexedDB|sendBeacon)\b|document\.cookie/.test(source))) {
+    fail('Keep setup material and private reviews out of browser storage and analytics')
+  }
+}
 if (!staffV5Script.includes('function clearStaffLoginOverlays()') || !staffV5Script.includes('gcStaffMobileBackdrop') || !staffV5Script.includes('mobileDock.hidden = true') || staffV5Script.includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") || !read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active')) fail('Staff login must close stale mobile backdrops while preserving the authenticated mobile dock');
 else ok('Staff login closes stale mobile backdrops and preserves the five authenticated dock controls');
 if (!staffV5Script.includes('login-hint') || !staffV5Script.includes('هەژماری چالاکی ستاف') || !staffV5Script.includes('invalid login credentials') || !staffV5Script.includes('if (!email)')) fail('Staff login must explain example email and show actionable authentication errors');
@@ -390,7 +404,7 @@ else ok('Staff OS loads the short-viewport accessibility repair');
 if (!staffV5Script.includes('Globall Cloud Staff') || !staffV5Script.includes('document.title') || !read('gc-staff-land-manifest-20261018.js').includes("document.title='مانيفێستی دوبەی — Globall Cloud Staff'")) fail('Staff console document title must track the active view');
 else ok('Staff document title follows the active panel and land manifest');
 
-if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261219-mfa-2') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261219-mfa-2'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261218-cargo-desk-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
+if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261219-access-3') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261219-access-3'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261218-cargo-desk-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
 else ok('Staff OS loads the scoped command-system design layer')
 
 if (!staff.includes('<script src="/vendor/qrcode-1.5.1.js" defer data-gc-qrcode="1"></script>') || !staff.includes('<script src="/vendor/JsBarcode-3.11.6.all.min.js" defer data-gc-jsbarcode="1"></script>')) fail('Staff QRCode and barcode libraries must be same-origin pinned vendor bundles with deterministic deferred loading')
@@ -531,7 +545,7 @@ else ok('Repository validation guards the retired public registration endpoint')
 if (!branchCashAuditMigration.includes('branch is null') || !branchCashAuditMigration.includes('recorded_by is not null') || !branchCashAuditMigration.includes('source_ref is not null') || !branchCashAuditMigration.includes('recorded_by = (select auth.uid())')) fail('Branch cash ledger must enforce FX/audit completeness and self-attributed writes');
 if (!branchCashModule.includes('recorded_by: user.id') || !branchCashModule.includes("source: 'staff_console'") || !branchCashModule.includes('fx_rate_to_usd: fxRate') || branchCashModule.includes(".from('ledger_cash_entries').update(") || branchCashModule.includes(".from('ledger_cash_entries').delete(")) fail('Branch cash UI must make audited append-only ledger writes');
 if (!staff.includes('gc-staff-branch-cash-20261211.js?v=20261218-fin-2') || !branchCashModule.includes('ledger_cash_entries') || !branchCashModule.includes('finance-control')) fail('Branch cash ledger module is not wired to the protected Finance API');
-if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261219-mfa-2'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261219-mfa-2" async')) fail('Staff structured cargo editor controller is not loaded through the deterministic independent async entry loader')
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261219-access-3'") || !staffEntryLoader.includes('await loadSdk()') || !staffEntryLoader.includes('await loadScript(CONTROLLER, 10000, null)') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261219-access-3" async')) fail('Staff structured cargo editor controller is not loaded through the deterministic independent async entry loader')
 
 // Staff dialog modules must register after the shared helpers and before
 // mounting. Keep those dependencies in order on a clean production build.
@@ -656,7 +670,7 @@ if (!staffV5Script.includes('data-dubai-alert-open-warehouse') || !staffV5Script
 else ok('Warehouse notification center provides safe empty and warehouse handoff states')
 if (!staffV5Script.includes('notification_status') || !staffV5Script.includes('result.notification?.not_applicable') || !staffV5Script.includes('isDubaiLocation')) fail('Warehouse notification status must remain Dubai-scoped and idempotent')
 else ok('Warehouse notification status remains Dubai-scoped and retry-safe')
-if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261219-mfa-2'") || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2')) fail('Staff notification center release must use immutable-cache asset URLs')
+if (!staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261219-access-3'") || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2')) fail('Staff notification center release must use immutable-cache asset URLs')
 else ok('Staff notification center assets use cache-busted URLs')
 console.log('Invoice finance contract')
 const invoiceSystem = read('gc-staff-invoice-system-20261116.js')

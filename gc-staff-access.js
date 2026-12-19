@@ -122,6 +122,7 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
     returnTo = null
   }
   function dispose() {
+    if (closed) return
     closed = true
     dismiss()
     observer.disconnect()
@@ -131,16 +132,40 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
     anchor.hidden = true
   }
   const observer = new MutationObserver(()=>{ if (!alive()) dispose() })
-  observer.observe(anchor.parentElement,{childList:true})
+  // A new route can replace the entire Settings container. A dialog lives on
+  // the body, so watching only the direct parent can leave the dialog behind.
+  for (let parent=anchor.parentElement; parent; parent=parent.parentElement) {
+    observer.observe(parent,{childList:true})
+  }
+  anchor.setAttribute('data-private','')
   sub = client.auth.onAuthStateChange?.((event,session)=>{
     if (event==='SIGNED_OUT' || (session?.user?.id && session.user.id!==staffId)) dispose()
   })?.data?.subscription
-  listen(window,'pagehide',dispose)
+  // Do not let a cached history entry restore a roster or a previous
+  // decision. A return must check the same session and ask the server again.
+  let suspended = false
+  listen(window,'pagehide',event=>{
+    if (!event.persisted || !alive()) return dispose()
+    suspended = true
+    dismiss()
+    authority = 'standard'
+    anchor.replaceChildren()
+    anchor.hidden = true
+  })
+  listen(window,'pageshow',event=>{
+    if (!suspended || !event.persisted) return
+    suspended = false
+    if (!alive()) return dispose()
+    void probe()
+  })
   listen(window,'gc:languagechange',()=>{ if (alive()) { dismiss(); renderEntry() } })
   listen(document,'visibilitychange',()=>{
     // A staff member can switch apps to read a code. Do not leave a staff
     // roster, reason, or history on screen while the app is in the background.
-    if (document.hidden && dialog && dialog.dataset.view!=='verify') dismiss()
+    if (!document.hidden || !dialog) return
+    if (dialog.dataset.view!=='verify' || busy) return dismiss()
+    const field = dialog.querySelector('input[name=code]')
+    if (field) field.value = ''
   })
 
   async function checkIdentity(version) {
@@ -168,7 +193,7 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
     }
   }
   function renderEntry() {
-    if (!alive()) return
+    if (!alive() || suspended) return
     locale(anchor)
     const personal = ['active','verify','accept','recovery'].includes(authority)
     const label = authority==='active' ? 'review' : authority
@@ -207,6 +232,7 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
       dialog = document.createElement('dialog')
       dialog.className = 'gc-access'
       dialog.id = 'gcAccessDialog'
+      dialog.setAttribute('data-private','')
       dialog.setAttribute('aria-labelledby','gcAccessTitle')
       dialog.oncancel = event => { event.preventDefault(); dismiss() }
       document.body.appendChild(dialog)
