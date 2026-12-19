@@ -11,6 +11,13 @@ begin
       or dbdev.gc_selftest() is distinct from 'local-test' then
     raise exception 'the installed pg_tle package did not survive the round trip';
   end if;
+  if exists (select 1 from private.gc_organization_owner)
+      or has_function_privilege('anon','public.gc_owner_control(text,uuid,timestamptz,text)','execute')
+      or has_function_privilege('service_role','public.gc_owner_control(text,uuid,timestamptz,text)','execute')
+      or not has_function_privilege('authenticated','public.gc_owner_control(text,uuid,timestamptz,text)','execute')
+      or public.gc_owner_control() is distinct from '{"state":"standard"}'::jsonb then
+    raise exception 'restored review permissions do not match the empty fixture';
+  end if;
   select count(*) into n from public.shipments;
   if n <> 250 then raise exception 'shipments: expected 250 rows, got %', n; end if;
 

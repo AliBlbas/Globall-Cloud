@@ -89,6 +89,45 @@ insert into auth.mfa_factors select fixture.id(n+20),fixture.id(n),'verified','t
 
 \ir ../supabase/migrations/20261219010339_owner_access_review.sql
 
+-- Also test the metadata-only check used by the restore drill. Each
+-- simulated difference is confined to this rollback-only fixture.
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(:'gc_private_access_ok'::boolean,'a fresh access schema passes the restore check');
+savepoint drift;
+grant select (subject_id) on private.gc_access_history to authenticated;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'column grants fail the restore check');
+rollback to drift;
+grant execute on function private.gc_appoint_owner(uuid,text,text) to service_role;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'exposed appointments fail the restore check');
+rollback to drift;
+alter table private.gc_organization_owner disable row level security;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'missing row security fails the restore check');
+rollback to drift;
+grant execute on function public.gc_owner_control(text,uuid,timestamptz,text) to public;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'anonymous execution fails the restore check');
+rollback to drift;
+revoke execute on function private.gc_owner_control(text,uuid,timestamptz,text) from authenticated;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'an unusable authenticated wrapper fails the restore check');
+rollback to drift;
+alter function public.gc_owner_control(text,uuid,timestamptz,text) security definer;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'a changed wrapper execution context fails the restore check');
+rollback to drift;
+grant usage on sequence private.gc_access_history_id_seq to anon;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'exposed audit sequence fails the restore check');
+rollback to drift;
+grant truncate on private.gc_organization_owner to authenticated;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'table privileges fail the restore check');
+rollback to drift;
+release savepoint drift;
+
 -- Only the database operator can appoint. No default grant, first-login claim,
 -- client-side role setting, access via service API or grant via address alone.
 set local role anon;

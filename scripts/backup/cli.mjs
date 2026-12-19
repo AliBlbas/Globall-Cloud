@@ -19,12 +19,13 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { appendFile, chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createS3Client } from './s3.mjs'
 import { dbdevMeta, supplyLegacyDbdev } from './dbdev.mjs'
 import { createStorageClient } from './storage.mjs'
 import {
   BACKUP_KEYS, PRODUCTION_REF, validateProductionSetting,
-  DB_FILES, DEFAULT_BUCKET, MANAGED_SCHEMAS, QUIET_OUTBOUND_SQL, assertRestoreTarget, createGpg, CRON_JOB_LINE,
+  DB_FILES, DEFAULT_BUCKET, MANAGED_SCHEMAS, QUIET_OUTBOUND_SQL, REVIEW_TABLES, assertRestoreTarget, createGpg, CRON_JOB_LINE,
   formatBytes, isStamp, keys, mapLimit, planDataRestore, projectRefFromUrl, qualified, requireEnv, rowCounts,
   sample, sanitizePsqlOutput, sha256Hex, shrinkingTables, stampOf,
 } from './lib.mjs'
@@ -530,6 +531,8 @@ async function targetManagedColumns(dbUrl) {
   return map
 }
 
+const reviewCheck = fileURLToPath(new URL('./restored-access.sql', import.meta.url))
+
 async function restoreDb(args) {
   const dir = args.dir
   const dbUrl = args['db-url'] || env.RESTORE_DB_URL
@@ -567,7 +570,33 @@ async function restoreDb(args) {
   }
   const planned = join(dir, 'data.planned.sql')
   await writeFile(planned, plan.sql, { mode: 0o600 })
-  const argv = ['-q', '--single-transaction', '-v', 'ON_ERROR_STOP=1', '-f', join(dir, 'roles.sql'), '-f', schemaPath, '-c', 'SET session_replication_role = replica', '-f', planned]
+  const argv = ['-q', '--single-transaction', '-v', 'ON_ERROR_STOP=1']
+  if (plan.hasReview) {
+    // The dump uses CREATE OR REPLACE. A restore may only set the permissions
+    // of a NEW review, never replace a review already installed on the target.
+    argv.push('-c', `do $gc_fresh$ begin
+      if pg_catalog.to_regprocedure('public.gc_owner_control(text,uuid,timestamptz,text)') is not null
+         or pg_catalog.to_regprocedure('private.gc_owner_control(text,uuid,timestamptz,text)') is not null
+         or pg_catalog.to_regprocedure('private.gc_appoint_owner(uuid,text,text)') is not null
+         or pg_catalog.to_regprocedure('private.gc_withdraw_owner(uuid,text)') is not null
+         or pg_catalog.to_regprocedure('private.gc_owner_state()') is not null
+         or pg_catalog.to_regclass('private.gc_access_history_id_seq') is not null
+         or pg_catalog.to_regclass('private.gc_organization_owner') is not null
+         or pg_catalog.to_regclass('private.gc_access_history') is not null then
+        raise exception 'Private review already installed. Restore to a fresh database.';
+      end if;
+    end $gc_fresh$;`)
+  }
+  argv.push('-f', join(dir, 'roles.sql'), '-f', schemaPath)
+  if (plan.hasReview) {
+    // pg_dump omits revocations for roles without a source grant. Supabase
+    // templates may grant EXECUTE directly to anon and service_role on new
+    // public functions. Preserve the review migration's authenticated-only
+    // wrapper, and check the whole boundary before copying any private rows.
+    argv.push('-c', 'REVOKE EXECUTE ON FUNCTION public.gc_owner_control(text,uuid,timestamptz,text) FROM PUBLIC, anon, service_role',
+      '-v', 'gc_applying_restore=1', '-f', reviewCheck)
+  }
+  argv.push('-c', 'SET session_replication_role = replica', '-f', planned)
   if (!args['keep-outbound']) argv.push('-c', QUIET_OUTBOUND_SQL)
   const started = Date.now()
   const res = await psql(dbUrl, argv)
@@ -628,8 +657,28 @@ async function checkRestore(args) {
     (select case when to_regclass('cron.job') is null then 0 else (select count(*) from cron.job) end)`
   const m = await psql(dbUrl, ['-At', '-F', '\t', '-v', 'ON_ERROR_STOP=1', '-c', managedQ])
   if (m.code !== 0) throw new Error(`managed-schema check failed: ${sanitizePsqlOutput(m.stderr)}`)
-  const [policies, triggers, activeCron, cronJobs] = m.stdout.trim().split('\t').map(Number)
+  const counters = m.stdout.trimEnd().split('\t')
+  if (counters.length !== 4 || counters.some(n => !/^\d+$/.test(n) || !Number.isSafeInteger(Number(n)))) {
+    throw new Error('The restored database returned incomplete policy, trigger or scheduler counts')
+  }
+  const [policies, triggers, activeCron, cronJobs] = counters.map(Number)
   const problems = []
+  if (report.extras_failed || report.extras_errors > 0) problems.push('Restore reported errors applying policies, triggers or jobs')
+  // A row count cannot show whether the restored permissions still protect
+  // private reviews. Earlier sets predate both tables and can still be checked.
+  let privateAccess = null
+  if (REVIEW_TABLES.some(t => Object.hasOwn(manifest.row_counts, t))) {
+    privateAccess = false
+    if (REVIEW_TABLES.every(t => tables.includes(t) && actual.has(t))) {
+      // Use only the reviewed query beside this CLI, never SQL in the backup.
+      // Keep all raw output private, including errors from a changed destination.
+      const check = await psql(dbUrl, ['-qAt', '-v', 'ON_ERROR_STOP=1',
+        '-c', 'BEGIN READ ONLY; SET LOCAL search_path=pg_catalog',
+        '-f', reviewCheck, '-c', 'ROLLBACK'])
+      privateAccess = check.code === 0 && check.stdout.trim() === 't'
+    }
+    if (!privateAccess) problems.push('Private access controls could not be verified in the restored copy')
+  }
   const dbdev = manifest.managed?.dbdev || report.dbdev
   if (dbdev) {
     const installed = await psql(dbUrl, ['-At', '-F', '\t', '-v', 'ON_ERROR_STOP=1', '-c', `select e.extversion,
@@ -647,7 +696,7 @@ async function checkRestore(args) {
   if (triggers < (manifest.managed?.triggers || 0)) problems.push(`only ${triggers} of ${manifest.managed.triggers} auth/storage triggers were restored`)
   if (cronJobs < (manifest.managed?.cron_jobs || 0)) problems.push(`only ${cronJobs} of ${manifest.managed.cron_jobs} pg_cron jobs were restored`)
   if (report.outbound_quieted !== false && activeCron > 0) problems.push(`${activeCron} cron job(s) are still active in the restored database`)
-  const result = { dbdev, tables: tables.length, matched: tables.length - mismatched.length, skipped: skipped.size, not_restored: [...notRestored], policies, triggers, cron_jobs: cronJobs, active_cron: activeCron, problems }
+  const result = { dbdev, private_access: privateAccess, tables: tables.length, matched: tables.length - mismatched.length, skipped: skipped.size, not_restored: [...notRestored], policies, triggers, cron_jobs: cronJobs, active_cron: activeCron, problems }
   await writeFile(join(dir, 'check-report.json'), JSON.stringify(result, null, 1))
   const ok = !problems.length
   await summary([
@@ -655,11 +704,13 @@ async function checkRestore(args) {
     `- Tables compared: ${tables.length} · Row counts identical: ${tables.length - mismatched.length}`,
     `- auth/storage policies: ${policies} · triggers: ${triggers} · pg_cron jobs: ${cronJobs} (switched on: ${activeCron})`,
     dbdev ? '- supabase-dbdev package version and checksum checked' : '',
+    privateAccess ? '- Private review tables, row security and function privileges checked' : '',
     skipped.size ? `- Empty Supabase-internal tables this Supabase version lacks (skipped): ${skipped.size}` : '',
     notRestored.size ? `- Not loaded on purpose (history only, kept in the backup): ${[...notRestored].join(', ')}` : '',
     ...problems.map((p) => `- ❌ ${p}`),
   ].filter(Boolean).join('\n'))
   if (!ok) { for (const p of problems) console.error(`- ${p}`); process.exitCode = 1; return }
+  if (privateAccess) log('restored private access controls verified')
   log(`restore check ok: ${tables.length} tables identical, ${policies} policies, ${triggers} triggers, ${cronJobs} pg_cron job(s), ${activeCron} switched on`)
 }
 

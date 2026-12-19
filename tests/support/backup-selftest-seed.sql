@@ -56,3 +56,13 @@ create policy "selftest owners read photos" on storage.objects for select to aut
 -- A scheduled job: the restored copy must keep it but switched off.
 create extension if not exists pg_cron;
 select cron.schedule('selftest-nightly', '0 3 * * *', 'select 1');
+
+-- Exercise the actual access schema on a disposable Supabase. The row type
+-- is required by the migration. No staff or owner is created in this drill.
+create table public.staff (
+  id uuid primary key, full_name text, role text, branch text, email text,
+  is_active boolean, active boolean, updated_at timestamptz
+);
+alter table public.staff enable row level security;
+grant usage on schema private to authenticated;
+\ir ../../supabase/migrations/20261219010339_owner_access_review.sql

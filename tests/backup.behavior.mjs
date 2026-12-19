@@ -176,6 +176,12 @@ check('a COPY block without its end marker is an error', throwsLike(() => scanCo
 
 const target = new Map([['auth.users', new Set(['id', 'email'])]])
 const plan = planDataRestore(dump, target)
+const emptyTable = name => `COPY "private"."${name}" ("id") FROM stdin;\n\\.\n`
+const reviews = emptyTable('gc_organization_owner') + emptyTable('gc_access_history')
+check('empty review tables still require checking privileges', planDataRestore(reviews, new Map()).hasReview === true)
+check('ordinary dumps do not trigger changes to access permissions', plan.hasReview === false)
+check('an incomplete private review cannot be loaded', !planDataRestore(emptyTable('gc_organization_owner'), new Map()).ok
+  && !planDataRestore(emptyTable('gc_access_history'), new Map()).ok)
 check('restore plan drops a managed column the target lacks and skips an empty managed table it lacks', plan.ok && same(plan.skipped, ['storage.vector_indexes']) && same(plan.droppedColumns, [{ table: 'auth.users', columns: ['new_col'], rows: 2 }]))
 check('restore plan rewrites only that COPY and keeps app rows unchanged', plan.sql.includes('COPY "auth"."users" ("id", "email") FROM stdin;\nu1\ta@example.invalid\nu2\tb@example.invalid\n\\.') && plan.sql.includes('COPY "public"."Globall Cloud" ("id", "note, with comma") FROM stdin;\n1\tSECRET-ROW-VALUE\n\\.') && !plan.sql.includes('vector_indexes') && plan.sql.startsWith('SET session_replication_role = replica;') && plan.sql.endsWith('RESET ALL;'))
 const lossy = planDataRestore(dump, new Map())
@@ -254,6 +260,11 @@ check('the dump reads only extension catalogs and the self-test checks the resto
   read('scripts/backup/dump-db.sh').includes('"$here/dbdev.mjs"') &&
   read('tests/support/backup-selftest-check.sql').includes('dbdev.gc_selftest()'))
 
+const reviewMetadata = read('scripts/backup/restored-access.sql')
+check('restore authorization checks inspect metadata only and emit a single boolean',
+  reviewMetadata.includes('pg_catalog.pg_class') && reviewMetadata.includes('pg_catalog.pg_proc') &&
+  !/\b(?:from|join)\s+(?:auth|private|public|storage)\./i.test(reviewMetadata) &&
+  reviewMetadata.match(/^\\echo .*$/gm)?.join('') === '\\echo :gc_private_access_ok')
 const extrasSql = read('scripts/backup/managed-extras.sql')
 const outboundSql = read('scripts/backup/outbound.sql')
 check('extras.sql generator reads only catalogs (policies, triggers), never rows', /from pg_policy/.test(extrasSql) && /from pg_trigger/.test(extrasSql) && !/from\s+(auth|storage|public)\./i.test(extrasSql))
@@ -427,6 +438,15 @@ async function runCliChecks() {
     writeFileSync(join(fakeBin, 'psql'), [
       '#!/bin/sh',
       'case "$*" in',
+      `  *--single-transaction*restored-access.sql*)`,
+      `    case "$*" in *'Private review already installed'*'schema.sql'*'REVOKE EXECUTE ON FUNCTION public.gc_owner_control'*'gc_applying_restore=1'*'/scripts/backup/restored-access.sql'*'data.planned.sql'*) exit 0 ;; *) exit 98 ;; esac ;;`,
+      `  *--single-transaction*) if [ "$FAKE_REQUIRE_REVIEW" = 1 ]; then exit 97; fi ;;`,
+      `  *restored-access.sql*)`,
+      `    case "$*" in *'BEGIN READ ONLY; SET LOCAL search_path=pg_catalog'*'/scripts/backup/restored-access.sql'*'ROLLBACK'*) ;; *) exit 99 ;; esac`,
+      `    if [ "$FAKE_ACCESS" = failed ]; then echo 'ERROR: INTERNAL-COPY-DETAIL' >&2; exit 1; fi`,
+      `    echo "$FAKE_ACCESS" ;;`,
+      `  *pg_policy*) if [ "$FAKE_SHORT" = 1 ]; then echo 0; else printf '0\\t0\\t0\\t0\\n'; fi ;;`,
+      `  *'count(*) from'*) printf 'public.shipments\\t1\\nprivate.gc_organization_owner\\t0\\nprivate.gc_access_history\\t1\\n' ;;`,
       `  *information_schema.columns*) printf 'auth.users\\tid\\nauth.users\\temail\\n' ;;`,
       `  *extras.sql*) if [ "$FAKE_EXTRAS_FAIL" = 1 ]; then echo 'psql: error: connection to server at "127.0.0.1", port 54322 failed: FATAL:  the database system is shutting down' >&2; exit 2; fi ;;`,
       'esac',
@@ -440,8 +460,44 @@ async function runCliChecks() {
     r = await cli(['restore-db', '--dir', restoreDir, '--db-url', localDb], { PATH: `${fakeBin}:${process.env.PATH}` })
     check('restore-db succeeds when every psql step succeeds (stand-in psql)', r.code === 0 && restoreReport().extras_failed === false)
     r = await cli(['restore-db', '--dir', restoreDir, '--db-url', localDb], { PATH: `${fakeBin}:${process.env.PATH}`, FAKE_EXTRAS_FAIL: '1' })
-    check('restore-db fails when extras.sql could not run to the end, even without an ERROR line', r.code !== 0 && restoreReport().extras_failed === true
+    check('restore-db fails when extras.sql could not run to the end, even without an ERROR line', r.code !== 0 && existsSync(join(restoreDir,'restore-report.json')) && restoreReport().extras_failed === true
       && r.stderr.includes('extras.sql could not run to the end (psql exit 2)') && !r.stderr.includes('127.0.0.1'))
+
+    const controlsDir = join(work, 'review-fixture')
+    cpSync(fetched, controlsDir, { recursive:true })
+    writeFileSync(join(controlsDir,'data.sql'),reviews)
+    r = await cli(['restore-db','--dir',controlsDir,'--db-url',localDb], { FAKE_REQUIRE_REVIEW:'1', PATH: `${fakeBin}:${process.env.PATH}` })
+    check('new review permissions are checked before importing rows in the same transaction',r.code === 0)
+    const compareDir = join(work, 'check-copy')
+    mkdirSync(compareDir)
+    const compare = async (row_counts, access, report = {}, options = {}) => {
+      writeFileSync(join(compareDir,'manifest.json'),JSON.stringify({set:'fixture',row_counts}))
+      writeFileSync(join(compareDir,'restore-report.json'),JSON.stringify(report))
+      return cli(['check-restore','--dir',compareDir,'--db-url',localDb],
+        { PATH: `${fakeBin}:${process.env.PATH}`, FAKE_ACCESS: access, ...options })
+    }
+    const comparison = () => JSON.parse(readFileSync(join(compareDir,'check-report.json'),'utf8'))
+    const both = {'private.gc_organization_owner':0,'private.gc_access_history':1}
+    const earlier = {'public.shipments':1}
+    r = await compare(earlier,'failed')
+    check('old backups without the review tables remain verifiable', r.code === 0 && comparison().private_access === null)
+    r = await compare(both,'t')
+    check('check-restore validates privileges even with an empty appointment table', r.code === 0
+      && comparison().private_access === true && r.stdout.includes('restored private access controls verified'))
+    for (const state of ['f','failed','','t extra']) {
+      r = await compare(both,state)
+      check('closed restore result for an invalid access check ('+state+')',r.code !== 0 && comparison().private_access === false
+        && r.stderr.includes('Private access controls') && !r.stdout.includes('restore check ok')
+        && ![r.stdout,r.stderr,readFileSync(summaryFile,'utf8'),JSON.stringify(comparison())].join('').includes('INTERNAL-COPY-DETAIL'))
+    }
+    r = await compare({'private.gc_access_history':1},'t')
+    check('a partial review schema cannot be counted as a legacy backup', r.code !== 0 && comparison().private_access === false)
+    r = await compare(both,'t',{skipped:['private.gc_organization_owner']})
+    check('skipped private tables cannot pass the review', r.code !== 0 && comparison().private_access === false)
+    r = await compare(earlier,'t',{extras_failed:true})
+    check('a previous failure to load extras prevents a successful comparison', r.code !== 0 && r.stderr.includes('applying policies'))
+    r = await compare(earlier,'t',{},{FAKE_SHORT:'1'})
+    check('incomplete managed-schema output cannot pass silently', r.code !== 0 && r.stderr.includes('incomplete policy'))
 
     const toTarget = ['restore-storage', '--set', 'latest', '--to-url', restoreTarget.url]
     r = await cli(toTarget, { RESTORE_SUPABASE_KEY: 'sb_secret_TARGET' })
@@ -721,7 +777,7 @@ check('the restore drill restores only into the local database on the runner', w
 check('failures open a GitHub issue and every run is recorded', /alert --result/.test(wf) && /record --stamp/.test(wf) && /issues: write/.test(wf))
 check('the self-test runs on backup changes without any secrets', /pull_request:/.test(selftest) && selftest.includes('scripts/backup/**') && !/secrets\./.test(selftest))
 const ls = readdirSync(join(ROOT, 'scripts/backup')).sort()
-check('the backup scripts are all in place', same(ls, ['cli.mjs', 'dbdev.mjs', 'dbdev.sql', 'dump-db.sh', 'lib.mjs', 'local-supabase.sh', 'managed-extras.sql', 'outbound.sql', 's3.mjs', 'setup.mjs', 'storage.mjs']))
+check('the backup scripts are all in place', same(ls, ['cli.mjs', 'dbdev.mjs', 'dbdev.sql', 'dump-db.sh', 'lib.mjs', 'local-supabase.sh', 'managed-extras.sql', 'outbound.sql', 'restored-access.sql', 's3.mjs', 'setup.mjs', 'storage.mjs']))
 check('the dump uses the official Supabase CLI and checks its output', /db dump --remote="\$SUPABASE_DB_URL" --role-only/.test(read('scripts/backup/dump-db.sh')) && /--data-only --use-copy/.test(read('scripts/backup/dump-db.sh')) && /set -euo pipefail/.test(read('scripts/backup/dump-db.sh')) && /umask 077/.test(read('scripts/backup/dump-db.sh')))
 check('the runbook explains setup, restore and failures', existsSync(join(ROOT, 'docs/BACKUP-RUNBOOK.md')) && ['## Setup', '## Restore', 'When a backup fails'].every((h) => read('docs/BACKUP-RUNBOOK.md').includes(h)))
 
