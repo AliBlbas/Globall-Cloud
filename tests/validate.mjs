@@ -392,13 +392,19 @@ const surfaceChecks = [
   ['Super Admin unlinked-customer export is an active conditional button', staffController.includes('id="exportUnlinkedCustomers"') && !staffController.includes('\\${state.staff?.role') && /\$\{state\.staff\?\.role===\x27super_admin\x27/.test(staffController)],
   ['Staff workspace is versioned, session-scoped and covered by responsive browser tests', (() => {
     const desk=read('app/staff-workspace.js');
-    return staff.includes('/app/staff-workspace.css?v=20261218-branch-frames-1')
+    return staff.includes('/app/staff-workspace.css?v=20261219-logistics-2')
       && !staff.includes('/app/staff-workspace.js') && loader.includes('/app/staff-workspace.js?v=20261219-overview-1')
-      && ['port','port-small','erbil','dubai','shanghai','manhattan'].every(name=>{
+      && [['logistics-banner',90000],['logistics-banner-small',35000]].every(([name,budget])=>{
+        const photo='app/staff-photos/'+name+'.webp';
+        const bytes=readFileSync(join(ROOT,photo));
+        return read('app/staff-workspace.css').includes('/'+photo+'?v=20261219-logistics-2')
+          && bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP' && bytes.length<budget;
+      })
+      && ['erbil','dubai','shanghai','manhattan'].every(name=>{
         const photo='app/staff-photos/'+name+'.jpg';
         const bytes=readFileSync(join(ROOT,photo));
         return read('app/staff-workspace.css').includes('/'+photo+'?v=20261218-photos-1')
-          && bytes.readUInt16BE(0)===0xffd8 && bytes.length<(name==='port'?160000:60000);
+          && bytes.readUInt16BE(0)===0xffd8 && bytes.length<60000;
       })
       && desk.includes('/app/staff-photos/credits.html?v=20261218-photos-1')
       && (read('app/staff-photos/credits.html').match(/https:\/\/commons\.wikimedia\.org\/wiki\/File:/g)||[]).length===5

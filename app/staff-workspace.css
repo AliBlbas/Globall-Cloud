@@ -239,7 +239,7 @@
     position:relative!important; isolation:isolate!important; min-height:188px!important; border:0!important;
     padding:23px clamp(20px,2vw,36px)!important; display:flex!important; justify-content:flex-start!important;
     align-items:center!important; overflow:hidden!important; border-radius:var(--ws-radius)!important;
-    --ws-fade:to right; --ws-port:url("/app/staff-photos/port.jpg?v=20261218-photos-1");
+    --ws-fade:to right; --ws-port:url("/app/staff-photos/logistics-banner.webp?v=20261219-logistics-2");
     background:#0b2942!important; box-shadow:none!important;
     color:white!important; text-align:start!important;
   }
@@ -247,10 +247,10 @@
   .ws-staff .gc-main .tower-hero::after { content:none!important }
   .ws-staff .gc-main .tower-hero::before {
     content:""!important; position:absolute!important; inset:auto!important; inset-block:0!important;
-    inset-inline-end:0!important; z-index:-1!important; width:min(64%,508px)!important;
+    inset-inline-end:0!important; z-index:-1!important; width:min(64%,430px)!important;
     height:100%!important; transform:none!important; opacity:1!important;
-    background:linear-gradient(var(--ws-fade),#0b2942 0%,rgba(11,41,66,.95) 16%,rgba(11,41,66,.14) 46%,transparent 64%),
-      var(--ws-port) center 49% / cover no-repeat!important;
+    background:linear-gradient(var(--ws-fade),#0b2942 0%,rgba(11,41,66,.95) 9%,rgba(11,41,66,.14) 30%,transparent 48%),
+      var(--ws-port) 10% center / cover no-repeat!important;
     border:0!important; border-radius:0!important; pointer-events:none!important;
   }
   .ws-staff .tower-hero .ws-welcome { width:62%!important; min-width:0!important; padding:0!important; margin:0!important }
@@ -506,9 +506,9 @@
     .ws-staff .gc-main .tower-hero { padding:16px!important; min-height:140px!important; align-items:flex-start!important }
     .ws-staff .tower-hero .ws-welcome { width:100%!important }
     .ws-staff .gc-main .tower-hero::before {
-      width:70%!important; inset-inline-end:-10%!important;
-      background:linear-gradient(var(--ws-fade),#0b2942 0%,rgba(11,41,66,.94) 29%,rgba(11,41,66,.11) 53%,transparent 71%),
-        var(--ws-port) center 47% / cover no-repeat!important;
+      width:72%!important; inset-inline-end:0!important;
+      background:linear-gradient(var(--ws-fade),#0b2942 0%,rgba(11,41,66,.94) 19%,rgba(11,41,66,.11) 41%,transparent 58%),
+        var(--ws-port) 10% center / cover no-repeat!important;
     }
     .ws-staff .tower-hero .ws-welcome h1 { font-size:23px!important; margin:7px 0 13px!important; max-width:60%!important }
     .ws-staff .ws-welcome .ws-stamp {
@@ -545,7 +545,7 @@
     .ws-staff .ws-legend button { gap:8px!important; padding:0 5px!important; font-size:13px!important }
   }
   @media(max-width:520px) {
-    .ws-staff .gc-main .tower-hero { --ws-port:url("/app/staff-photos/port-small.jpg?v=20261218-photos-1") }
+    .ws-staff .gc-main .tower-hero { --ws-port:url("/app/staff-photos/logistics-banner-small.webp?v=20261219-logistics-2") }
     .ws-staff .ws-start button:nth-child(2) .ws-icon { display:none!important }
     .ws-staff .ws-start button { padding:6px 9px!important }
     .ws-staff .ws-start button:nth-child(2) { background:#173d59!important }
