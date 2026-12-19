@@ -22,7 +22,9 @@ const checkPhoto=async (locator,name,pseudo=null)=>{
     await img.decode();
     return [new URL(img.src).pathname,img.naturalWidth,style.transform];
   },pseudo);
-  assert.deepEqual(result,['/app/staff-photos/'+name+'.jpg',name==='port'?960:500,'none']);
+  const hero=name.startsWith('logistics-banner');
+  const width=name==='logistics-banner-small'?640:hero?1280:500;
+  assert.deepEqual(result,['/app/staff-photos/'+name+(hero?'.webp':'.jpg'),width,'none']);
 };
 const choose = (page,code) => page.locator('.top-actions [data-site-lang]').selectOption(code);
 const card = (page,key) => page.locator('[data-ws-filter="'+key+'"]');
@@ -65,7 +67,7 @@ try {
   assert.deepEqual(await page.locator(stats).allTextContents(),['2','1','2','4']);
   assert.deepEqual(await page.locator('.ws-legend bdi').allTextContents(),['2','2','1']);
   assert.equal(await page.locator('.ws-donut bdi').textContent(),'5');
-  await checkPhoto(page.locator('.tower-hero'),'port-small','::before');
+  await checkPhoto(page.locator('.tower-hero'),'logistics-banner-small','::before');
   const initialReads=()=>seen.filter(s=>s.startsWith('GET ') && s.includes('cargo-loads?view=loads')).length;
   assert.equal(initialReads(),1);
   await card(page,'shipped').click();
@@ -88,7 +90,7 @@ try {
       await checkControls(page);
     }
   }
-  await checkPhoto(page.locator('.tower-hero'),'port','::before');
+  await checkPhoto(page.locator('.tower-hero'),'logistics-banner','::before');
   assert.equal(initialReads(),1,'Changing language or filter fetched cargo again');
   console.log('75 language and width combinations passed');
   await page.setViewportSize({width:390,height:844});
@@ -134,7 +136,7 @@ try {
   await sources.setViewportSize({width:320,height:640});
   assert.deepEqual(await overflow(sources),[]);
   await sources.close();
-  console.log('Both port sizes, all four branch photographs and attribution links passed');
+  console.log('Both dashboard banner sizes, all four branch photographs and attribution links passed');
   assert.equal(await page.locator('[data-place=dubai] .ws-icon-sea').count(),1);
   assert.equal(await page.locator('[data-place=usa] .ws-icon-sea').count(),0);
   await page.locator('[data-place=china]').click();
