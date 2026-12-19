@@ -7,7 +7,8 @@
  *      for requests served by Pages Functions),
  *   3. sends old /track URLs to the portal's tracking tab (query string kept),
  *   4. serves the Staff Console for every staff alias without changing the URL,
- *   5. applies security headers to every response, including Function responses.
+ *   5. applies security headers to every response, including Function responses,
+ *   6. sends www.globallcloud.com to the same page on globallcloud.com.
  * Keep CONTENT_SECURITY_POLICY identical to the one in _headers (tests check this).
  */
 export const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://ahslifnthiwfkmaswjno.supabase.co wss://ahslifnthiwfkmaswjno.supabase.co https://cloudflareinsights.com; frame-src https://www.openstreetmap.org; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
@@ -17,6 +18,11 @@ export const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' ht
 export const BARCODE_WORKER_PATH = '/gc-barcode-worker-20261218.js';
 export const OCR_WORKER_PATH = '/vendor/tesseract-7.0.0/';
 export const OCR_WORKER_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'";
+
+// Visitors who type www land on the one canonical address, so sign-in,
+// browser storage and saved links all use a single origin.
+const CANONICAL_ORIGIN = 'https://globallcloud.com';
+const ALTERNATE_HOSTS = new Set(['www.globallcloud.com']);
 
 const SECURITY_HEADERS = {
   'content-security-policy': CONTENT_SECURITY_POLICY,
@@ -103,6 +109,18 @@ const permanentRedirect = (url, pathname, hash = '') => {
 export async function onRequest(context) {
   const url = new URL(context.request.url);
   const path = url.pathname;
+
+  if (ALTERNATE_HOSTS.has(url.hostname)) {
+    // Set the path on a URL that already has the host, so a path such as
+    // //other.example stays a path and never becomes another site.
+    const destination = new URL(CANONICAL_ORIGIN);
+    destination.pathname = path;
+    destination.search = url.search;
+    return withSecurityHeaders(new Response(null, {
+      status: 301,
+      headers: { location: destination.href, 'cache-control': 'public, max-age=3600' },
+    }));
+  }
 
   if (path === '/health' || path === '/api/health') {
     return withSecurityHeaders(json({ ok: true, service: 'globall-cloud', edge: 'ok', timestamp: new Date().toISOString() }));
