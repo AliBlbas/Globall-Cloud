@@ -843,40 +843,112 @@
     await window.gcCargoSections.render(tab, { force, shipments: renderShipments, warehouses: renderWarehouses });
   }
 
-  async function loadOverview() {
+  function loadOverview() {
     const renderId = activeTabLoadId;
-    const canProcessInAppOutbox = ['admin','super_admin'].includes(state.staff?.role) && state.staff?.branch === 'all';
+    const actor = state.staff;
+    const view = document.getElementById('view');
+    const canProcessInAppOutbox = ['admin','super_admin'].includes(actor?.role) && actor?.branch === 'all';
     const financeAccess = canViewFinance();
-    const dashboardFeeds = [ops('shipments'), ops('customers'), financeAccess ? ops('finance') : Promise.resolve({transactions:[],summary:[]}), ops('alerts'), account('notification'), account('quote_requests'), account('task'), account('log'), ops('pricing')];
-    const outboxTask = canProcessInAppOutbox ? request(FN.controlPlane, '/?kind=outbox&limit=200') : null;
-    const settledFeeds = await Promise.allSettled(canProcessInAppOutbox ? [...dashboardFeeds, outboxTask] : dashboardFeeds);
-    if (renderId !== activeTabLoadId || state.tab !== 'overview') return;
-    const results = settledFeeds.slice(0, dashboardFeeds.length);
-    const outboxProbe = canProcessInAppOutbox ? settledFeeds[dashboardFeeds.length] : {status:'fulfilled',value:null};
-    const outboxItems = outboxProbe.status === 'fulfilled' && Array.isArray(outboxProbe.value?.items) ? outboxProbe.value.items : [];
-    const outboxLoadFailed = canProcessInAppOutbox && outboxProbe.status === 'rejected';
+    const feeds = [
+      ['shipments','بارەکان',()=>ops('shipments')],
+      ['alerts','ئاگاداری',()=>ops('alerts')],
+      ['customers','کڕیاران',()=>ops('customers')],
+      ...(financeAccess ? [['finance','دارایی',()=>ops('finance')]] : []),
+      ['quoteRequests','داواکاری نرخ',()=>account('quote_requests')],
+      ['tasks','ڕیزی کار',()=>account('task')],
+      ['logs','Audit Log',()=>account('log')],
+      ...(canProcessInAppOutbox ? [['outbox','ڕیزی ئاگادارکردنەوە',()=>request(FN.controlPlane, '/?kind=outbox&limit=200')]] : [])
+    ];
+    const results = Object.fromEntries(feeds.map(([key])=>[key,{status:'pending'}]));
+    const sections = new Map();
+    let frame = null;
+    const current = () => renderId === activeTabLoadId && state.staff === actor && state.tab === 'overview' && view.isConnected;
+    const paint = () => {
+      if (current()) renderOverview(view, sections, feeds, results, financeAccess, canProcessInAppOutbox);
+    };
+    const finish = (key, result) => {
+      if (!current()) return;
+      results[key] = result;
+      // Preserve unrelated sidebar data while requests are pending.
+      if (key === 'alerts' || key === 'quoteRequests') {
+        state.data[key] = result.value?.items || [];
+        updateBadges();
+      }
+      if (frame === null) frame = requestAnimationFrame(()=>{ frame = null; paint(); });
+    };
+    view.replaceChildren();
+    paint();
+    // No optional feed can block the initial UI or a card with data already available.
+    for (const [key,,read] of feeds) Promise.resolve().then(read).then(
+      value=>finish(key,{status:'fulfilled',value}),
+      reason=>finish(key,{status:'rejected',reason})
+    );
+  }
+
+  // Patch only changed cards. The workspace enhancement owns its welcome banner
+  // and cargo board, so never destroy those between feed responses.
+  function updateOverviewSections(view, sections, html) {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const keys = ['tower-hero','gc-dashboard-health','gc-dashboard-priority','gc-dashboard-quick',
+      'tower-kpis','tower-grid','gc-customer-bridge-panel','gc-notification-outbox-panel'];
+    const seen = new Set();
+    let previous = null;
+    for (const next of [...template.content.children]) {
+      const key = keys.find(name=>next.classList.contains(name));
+      if (!key) continue;
+      seen.add(key);
+      const before = sections.get(key);
+      const source = next.outerHTML;
+      if (!before) {
+        if (previous) previous.after(next);
+        else view.prepend(next);
+        sections.set(key,{node:next,source});
+      } else if (before.source !== source && !before.node.querySelector('.ws-welcome')) {
+        const focus = document.activeElement;
+        const selector = 'button:not(:disabled), a[href], summary';
+        const controls = [...before.node.querySelectorAll(selector)];
+        const index = controls.indexOf(focus);
+        const open = before.node.querySelector('details')?.open;
+        before.node.replaceWith(next);
+        if (open) next.querySelector('details')?.setAttribute('open','');
+        const corresponding = [...next.querySelectorAll(selector)][index];
+        if (corresponding && corresponding.tagName === focus.tagName
+          && JSON.stringify(corresponding.dataset) === JSON.stringify(focus.dataset)) corresponding.focus({preventScroll:true});
+        sections.set(key,{node:next,source});
+      }
+      previous = sections.get(key).node;
+    }
+    for (const [key,{node}] of sections) if (!seen.has(key)) {
+      node.remove();
+      sections.delete(key);
+    }
+  }
+
+  function renderOverview(view, sections, feeds, results, financeAccess, canProcessInAppOutbox) {
+    const ready = key => results[key]?.status === 'fulfilled';
+    const pending = key => results[key]?.status === 'pending';
+    const waiting = feeds.some(([key])=>pending(key));
+    const priorityWaiting = ['shipments','alerts','customers'].some(pending);
+    const val = key => ready(key) ? results[key].value : null;
+    const items = key => val(key)?.items || [];
+    const outboxReady = ready('outbox') && Array.isArray(val('outbox')?.items);
+    const outboxItems = outboxReady ? items('outbox') : [];
+    const outboxLoadFailed = canProcessInAppOutbox && !pending('outbox') && !outboxReady;
     const pendingInAppJobs = outboxItems.filter(item => item.channel === 'in_app' && item.status === 'pending').length;
     const staleInAppJobs = outboxItems.filter(item => item.channel === 'in_app' && item.status === 'pending' && Date.now() - new Date(item.created_at || Date.now()).getTime() > 24 * 60 * 60 * 1000).length;
-    const feedLabels = ['بارەکان','کڕیاران','دارایی','ئاگاداری','ئاگاداریی کڕیار','داواکاری نرخ','ڕیزی کار','Audit Log','نرخەکان'];
-    const failedFeeds = results.flatMap((result, index) => result.status === 'rejected'
-      ? [{ label: feedLabels[index], reason: errorText(result.reason, 'داتاکە بار نەبوو').slice(0, 180) }]
+    const failedFeeds = feeds.flatMap(([key,label]) => results[key].status === 'rejected'
+      ? [{ label, reason: errorText(results[key].reason, 'داتاکە بار نەبوو').slice(0, 180) }]
       : []);
-    const val = (i, fallback) => results[i].status === 'fulfilled' ? results[i].value : fallback;
-    state.data.shipments = val(0,{items:[]}).items || [];
-    state.data.customers = val(1,{items:[]}).items || [];
-    state.data.finance = val(2,{transactions:[],summary:[]});
-    state.data.alerts = val(3,{items:[]}).items || [];
-    state.data.notifications = val(4,{items:[]}).items || [];
-    state.data.quoteRequests = val(5,{items:[]}).items || [];
-    state.data.tasks = val(6,{items:[]}).items || [];
-    state.data.logs = val(7,{items:[]}).items || [];
-    state.data.pricing = val(8,{rates:[],exchange_rates:[],rules:[]});
-
-    const shipments = state.data.shipments;
+    const shipments = items('shipments');
+    const alerts = items('alerts');
+    const tasks = items('tasks');
+    const quoteRequests = items('quoteRequests');
+    const logs = items('logs');
     // Known fixture identifiers, not a test-like note or a substring match.
     // Keep ledger entries intact; omit only this confirmed seeded set from the overview.
     const fixtureReferences = new Set(['TEST-FIN-INC-001','TEST-FIN-PAY-001','TEST-FIN-EXP-001']);
-    const tx = (state.data.finance.transactions || []).filter(x => !(x.gc_code === 'GC-TEST-001' && fixtureReferences.has(x.reference)));
+    const tx = (val('finance')?.transactions || []).filter(x => !(x.gc_code === 'GC-TEST-001' && fixtureReferences.has(x.reference)));
     const amountFor = types => tx.filter(x => types.includes(String(x.type))).reduce((sum,x)=>sum+Number(x.amount_usd||0),0);
     const income = amountFor(['income']);
     const receipts = amountFor(['payment','customer_payment']);
@@ -885,13 +957,13 @@
     const ledgerRange = ledgerDates.length ? ledgerDates[0] + ' – ' + ledgerDates.at(-1) : '';
     const active = shipments.filter(x=>!['delivered','completed','cancelled'].includes(String(x.status||x.operational_status||'').toLowerCase()));
     const delivered = shipments.filter(x=>['delivered','completed'].includes(String(x.status||x.operational_status||'').toLowerCase()));
-    const openAlerts = state.data.alerts.filter(x => Array.isArray(x.read_by) ? !x.read_by.includes(state.staff.id) : !x.read_at).length;
-    const tasksOpen = state.data.tasks.filter(t=>!['done','cancelled'].includes(t.status)).length;
+    const openAlerts = alerts.filter(x => Array.isArray(x.read_by) ? !x.read_by.includes(state.staff.id) : !x.read_at).length;
+    const tasksOpen = tasks.filter(t=>!['done','cancelled'].includes(t.status)).length;
     const now = Date.now();
     const stale = active.filter(x => now - new Date(x.tracking_updated_at||x.updated_at||x.created_at||now).getTime() > 72*3600*1000);
     const overdue = active.filter(x => x.eta && new Date(x.eta).getTime() < now);
     const paymentRisk = financeAccess ? shipments.filter(x => Number(x.total_amount||0) > Number(x.paid_amount||0) + 0.01) : [];
-    const customerLinkExceptions = results[1].status === 'fulfilled' ? state.data.customers.filter(x => x.is_active !== false && !x.auth_user_id).length : 0;
+    const customerLinkExceptions = ready('customers') ? items('customers').filter(x => x.is_active !== false && !x.auth_user_id).length : 0;
     const hasFollowup = Boolean(openAlerts || stale.length || overdue.length || failedFeeds.length || customerLinkExceptions || paymentRisk.length);
     const routes = new Map();
     for (const s of shipments) {
@@ -908,46 +980,45 @@
       ...(customerLinkExceptions ? [{tone:'red',label:'پەیوەستکردنی هەژماری کڕیار',detail:`${number(customerLinkExceptions)} کڕیاری چالاک هەژماری چوونەژوورەوەیان پەیوەست نییە`,action:'customers'}] : []),
       ...overdue.slice(0,4).map(x=>({tone:'red',label:'ETA تێپەڕیوە',detail:x.tracking_id||x.customer_gc_code||'Shipment',action:'shipments'})),
       ...stale.slice(0,4).map(x=>({tone:'warn',label:'72 کاتژمێر بێ update',detail:x.tracking_id||x.customer_gc_code||'Shipment',action:'shipments'})),
-      ...(openAlerts?state.data.alerts.filter(x=>Array.isArray(x.read_by)?!x.read_by.includes(state.staff.id):!x.read_at).slice(0,3).map(x=>({tone:'cyan',label:x.title||'Alert',detail:x.body||'',action:'alerts'})):[]),
+      ...(openAlerts?alerts.filter(x=>Array.isArray(x.read_by)?!x.read_by.includes(state.staff.id):!x.read_at).slice(0,3).map(x=>({tone:'cyan',label:x.title||'Alert',detail:x.body||'',action:'alerts'})):[]),
       ...(paymentRisk.length?[{tone:'gold',label:'پارەی ماوە',detail:`${paymentRisk.length} shipment پێویستی بە follow-up هەیە`,action:'finance'}]:[])
     ].slice(0,7);
-    const ready = index => results[index].status === 'fulfilled';
-    const feedNumber = (index, count) => ready(index) ? number(count) : '—';
-    const feedStatus = `${number(results.length-failedFeeds.length)}/${number(results.length)}`;
+    const feedNumber = (key, count) => ready(key) ? number(count) : '—';
+    const feedStatus = `${number(feeds.filter(([key])=>ready(key)).length)}/${number(feeds.length)}`;
     const serviceHealthPanel = failedFeeds.length ? `<section class="card gc-dashboard-health" aria-labelledby="gcDashboardHealthTitle">
-      <div class="gc-dashboard-health-head"><div><h2 id="gcDashboardHealthTitle">هەندێ داتا بار نەبوو</h2><p>${number(failedFeeds.length)} لە ${number(results.length)} سەرچاوە بەردەست نییە. ـ نیشانەی داتای بەردەست نەبووە، نەک سفر.</p></div>
+      <div class="gc-dashboard-health-head"><div><h2 id="gcDashboardHealthTitle">هەندێ داتا بار نەبوو</h2><p>${number(failedFeeds.length)} لە ${number(feeds.length)} سەرچاوە بەردەست نییە. ـ نیشانەی داتای بەردەست نەبووە، نەک سفر.</p></div>
       <button class="btn" type="button" data-overview-retry>↻ دووبارە هەوڵ بدە</button></div>
       <details><summary>وردەکاریی سەرچاوەکان</summary><ul>${failedFeeds.map(feed=>`<li><b>${esc(feed.label)}</b><small>${esc(feed.reason)}</small></li>`).join('')}</ul></details>
     </section>` : '';
-    const customerRecords = state.data.customers || [];
-    const customerFeedReady = results[1].status === 'fulfilled';
+    const customerRecords = items('customers');
+    const customerFeedReady = ready('customers');
     const linkedCustomerAccounts = customerRecords.filter(x => Boolean(x.auth_user_id)).length;
     const activeCustomerAccounts = customerRecords.filter(x => x.is_active !== false).length;
     const activeUnlinkedCustomerAccounts = customerRecords.filter(x => x.is_active !== false && !x.auth_user_id).length;
     const customerBridgePanel = `<section class="card gc-customer-bridge-panel" aria-label="دۆخی پەیوەندی بە پۆرتاڵی کڕیارەوە">
       <div class="gc-customer-bridge-head">
         <div class="gc-customer-bridge-heading"><span class="gc-customer-bridge-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M17 14a5 5 0 0 1 4 6"/></svg></span><div><div class="eyebrow">کڕیاران · داتای هاوبەش</div><h3>پەیوەندی کۆنسۆڵی کڕیار</h3><p>داتای کڕیار و بارەکان لە یەک سێرڤەرەوە بەڕێوەدەبرێن؛ هەر کڕیار تەنها داتای خۆی دەبینێت.</p></div></div>
-        <span class="pill ${!customerFeedReady?'red':activeUnlinkedCustomerAccounts===0?'mint':'red'}">${!customerFeedReady?'کێشە لە داتای کڕیاران':activeUnlinkedCustomerAccounts===0?'بەستنەوەکان دروستن':'هەژمار پێویستی بە بەستنەوەیە'}</span>
+        <span class="pill ${pending('customers')?'cyan':!customerFeedReady?'red':activeUnlinkedCustomerAccounts===0?'mint':'red'}">${pending('customers')?'لە بارکردندایە':!customerFeedReady?'کێشە لە داتای کڕیاران':activeUnlinkedCustomerAccounts===0?'بەستنەوەکان دروستن':'هەژمار پێویستی بە بەستنەوەیە'}</span>
       </div>
       <div class="gc-customer-bridge-metrics">
-        <div><span>هەموو کڕیار</span><strong>${feedNumber(1,customerRecords.length)}</strong></div>
-        <div><span>هەژماری بەستراو</span><strong>${feedNumber(1,linkedCustomerAccounts)}</strong></div>
-        <div><span>کڕیاری چالاکی بێ هەژمار</span><strong>${feedNumber(1,activeUnlinkedCustomerAccounts)}</strong></div>
+        <div><span>هەموو کڕیار</span><strong>${feedNumber('customers',customerRecords.length)}</strong></div>
+        <div><span>هەژماری بەستراو</span><strong>${feedNumber('customers',linkedCustomerAccounts)}</strong></div>
+        <div><span>کڕیاری چالاکی بێ هەژمار</span><strong>${feedNumber('customers',activeUnlinkedCustomerAccounts)}</strong></div>
       </div>
-      <div class="gc-customer-bridge-actions"><button class="btn" data-jump="customers" data-customer-status-filter="unlinked">بینینی هەژمارە بێ بەستنەوە (${number(activeUnlinkedCustomerAccounts)})</button><a class="btn primary gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8M12 16v4"/><circle cx="12" cy="10" r="2.5"/></svg>کردنەوەی پۆرتاڵی کڕیار ↗</a></div>
-      ${customerFeedReady?'<small class="gc-customer-bridge-foot">چالاک: '+number(activeCustomerAccounts)+' · هەژماری بەستراو: '+number(linkedCustomerAccounts)+' · بێ بەستنەوە: '+number(activeUnlinkedCustomerAccounts)+'</small>':'<small class="gc-customer-bridge-foot is-error">داتای کڕیار لە کورتەکەدا بار نەبوو؛ بەشی کڕیاران بکەرەوە و دۆخی سێرڤەر بپشکنە.</small>'}
+      <div class="gc-customer-bridge-actions"><button class="btn" data-jump="customers" data-customer-status-filter="unlinked">بینینی هەژمارە بێ بەستنەوە (${feedNumber('customers',activeUnlinkedCustomerAccounts)})</button><a class="btn primary gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H4zM8 20h8M12 16v4"/><circle cx="12" cy="10" r="2.5"/></svg>کردنەوەی پۆرتاڵی کڕیار ↗</a></div>
+      ${pending('customers')?'<small class="gc-customer-bridge-foot">لە بارکردندایە…</small>':customerFeedReady?'<small class="gc-customer-bridge-foot">چالاک: '+number(activeCustomerAccounts)+' · هەژماری بەستراو: '+number(linkedCustomerAccounts)+' · بێ بەستنەوە: '+number(activeUnlinkedCustomerAccounts)+'</small>':'<small class="gc-customer-bridge-foot is-error">داتای کڕیار لە کورتەکەدا بار نەبوو؛ بەشی کڕیاران بکەرەوە و دۆخی سێرڤەر بپشکنە.</small>'}
     </section>`;
     const notificationOutboxPanel = canProcessInAppOutbox ? `<section class="card gc-notification-outbox-panel" aria-label="کۆنترۆڵی ناردنی ئاگادارکردنەوە">
       <div class="gc-notification-outbox-head">
         <div><div class="eyebrow">ئاگادارکردنەوەی کڕیاران · ڕیزی ناردن</div><h3>ڕیزی ئاگادارکردنەوەی ناوخۆیی</h3><p>تەنها ئاگادارکردنەوەکانی ناو Portal لێرە بەڕێوە دەبرێن؛ ڕیزی WhatsApp و Email بە ڕەزامەندی و ڕێکخستنەکانی کڕیار پارێزراوە.</p></div>
-        <span class="pill ${outboxLoadFailed?'red':pendingInAppJobs?'warn':'mint'}">${outboxLoadFailed?'کێشە لە ڕیزی ناردن':pendingInAppJobs?'چاوەڕێی ناردن':'ڕیزی ناردن دروستە'}</span>
+        <span class="pill ${pending('outbox')?'cyan':outboxLoadFailed?'red':pendingInAppJobs?'warn':'mint'}">${pending('outbox')?'لە بارکردندایە':outboxLoadFailed?'کێشە لە ڕیزی ناردن':pendingInAppJobs?'چاوەڕێی ناردن':'ڕیزی ناردن دروستە'}</span>
       </div>
-      <div class="gc-notification-outbox-metrics"><div><span>چاوەڕوانی ناردن</span><strong>${outboxLoadFailed?'—':number(pendingInAppJobs)}</strong></div><div><span>کۆنتر لە 24 کاتژمێر</span><strong>${outboxLoadFailed?'—':number(staleInAppJobs)}</strong></div></div>
-      <div class="gc-notification-outbox-actions"><small>${outboxLoadFailed?'ناتوانرێت ڕیزی ئاگادارکردنەوە بخوێندرێتەوە؛ دۆخی API و دەسەڵات بپشکنە.':'کارەکان تەنها بە کلیکی ئەدمین دەستیان پێ دەکرێت؛ هیچ ناردنێکی خۆکار لەم پانێڵەوە ناکرێت.'}</small><button type="button" class="btn primary" data-process-in-app-outbox ${outboxLoadFailed || pendingInAppJobs===0?'disabled':''}>بەڕێوەبردنی ئاگادارکردنەوەکان</button></div>
+      <div class="gc-notification-outbox-metrics"><div><span>چاوەڕوانی ناردن</span><strong>${!outboxReady?'—':number(pendingInAppJobs)}</strong></div><div><span>کۆنتر لە 24 کاتژمێر</span><strong>${!outboxReady?'—':number(staleInAppJobs)}</strong></div></div>
+      <div class="gc-notification-outbox-actions"><small>${outboxLoadFailed?'ناتوانرێت ڕیزی ئاگادارکردنەوە بخوێندرێتەوە؛ دۆخی API و دەسەڵات بپشکنە.':'کارەکان تەنها بە کلیکی ئەدمین دەستیان پێ دەکرێت؛ هیچ ناردنێکی خۆکار لەم پانێڵەوە ناکرێت.'}</small><button type="button" class="btn primary" data-process-in-app-outbox ${!outboxReady || pendingInAppJobs===0?'disabled':''}>بەڕێوەبردنی ئاگادارکردنەوەکان</button></div>
     </section>` : '';
-    const priorityPanel = `<section class="card tower-exception-card gc-dashboard-priority" aria-labelledby="gcDashboardPriorityTitle"><div class="card-head"><div><div class="eyebrow">ئاگاداریی پێویست</div><h3 id="gcDashboardPriorityTitle">ئەو شتانەی پێویستیان بە کارە</h3></div><button class="btn" type="button" data-jump="alerts">ناوەندی ئاگاداری</button><span class="pill ${hasFollowup?'red':'mint'}">${hasFollowup?'پێویستی بە کارە':'هیچ کاری فۆری نییە'}</span></div><div class="gc-followup-list">${exceptionRows.length?exceptionRows.map(x=>`<button type="button" class="gc-followup-action" data-tone="${x.tone}" data-jump="${x.action}"${x.action==='shipments'?' data-individual data-tracking="'+esc(x.detail)+'"':''}><span class="gc-followup-copy"><b>${esc(x.label)}</b><small>${esc(x.detail)}</small></span><span class="gc-followup-arrow" aria-hidden="true">←</span></button>`).join(''):failedFeeds.length?'<div class="empty">داتا تەواو نییە؛ هێشتا ناتوانرێت دۆخی کارەکان دیاری بکرێت.</div>':'<div class="tower-clear"><b>✓</b><span>لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.</span></div>'}</div></section>`;
-    document.getElementById('view').innerHTML = `<div class="tower-hero"><div><div class="eyebrow">Globall Cloud · ناوەندی کارەکان</div><h1>کۆنترۆڵی ناوەندی کارەکان</h1><p>دۆخی بارەکان، ئاگادارییە گرنگەکان و ئەو کارانەی پێویستیان بە کردارە.</p><div class="tower-hero-meta"><span class="tower-live"><i></i> ${failedFeeds.length ? 'داتا تەواو نییە' : 'داتای ئەم بارکردنەوەیە'}</span><span><bdi dir="ltr">${feedNumber(0,active.length)}</bdi> باری چالاک</span><span class="tower-meta-date"><bdi>${esc(date(new Date()))}</bdi></span></div></div></div>${serviceHealthPanel}${priorityPanel}<section class="card gc-dashboard-quick" aria-labelledby="gcDashboardQuickTitle"><h2 id="gcDashboardQuickTitle">هەڵبژاردەی خێرا</h2><div class="tower-hero-actions"><button class="btn primary" data-jump="shipments" data-individual>بەدواداچوونی بارە تاکەکانی کڕیاران</button><button class="btn" data-jump="warehouses">کۆگا و وەرگرتن</button><button class="btn" data-jump="requests">داواکاریی پێویست <b>${feedNumber(5,state.data.quoteRequests.length)}</b></button></div></section><div class="grid-kpi tower-kpis"><div class="kpi tower-kpi-accent"><span>کۆی بارەکان</span><strong>${feedNumber(0,shipments.length)}</strong><small><bdi dir="ltr">${feedNumber(0,active.length)}</bdi> چالاک · <bdi dir="ltr">${feedNumber(0,delivered.length)}</bdi> گەیەنراو</small></div><div class="kpi"><span>سەرچاوەی داتا</span><strong class="${failedFeeds.length?'tower-number-alert':''}"><bdi dir="ltr">${feedStatus}</bdi></strong><small>سەرچاوەی بارکراو، نەک دۆخی بار</small></div>${financeAccess ? `<div class="kpi"><span>داهاتی تۆمارکراو · نەک قازانج</span><strong><bdi dir="ltr">${ready(2)?money(income):'—'}</bdi></strong><small>${ready(2)&&ledgerRange?`<bdi dir="ltr">${esc(ledgerRange)}</bdi>`:'—'}<br>تێچوی بار: <bdi dir="ltr">${ready(2)?money(expense):'—'}</bdi></small></div><div class="kpi"><span>پارەدانی تۆمارکراو</span><strong><bdi dir="ltr">${ready(2)?money(receipts):'—'}</bdi></strong><small>جیاواز لە داهات؛ قەرزی ماوە لێرە نیشان نادرێت.</small></div>` : `<div class="kpi"><span>دارایی</span><strong>—</strong><small>زانیاریی دارایی بەپێی ڕۆڵ پارێزراوە</small></div>`}<div class="kpi"><span>ئاگاداریی نەخوێندراوەی ستاف</span><strong>${feedNumber(3,openAlerts)}</strong><small><bdi dir="ltr">${feedNumber(0,overdue.length)}</bdi> باری دواخراو · <bdi dir="ltr">${feedNumber(0,stale.length)}</bdi> بار بێ نوێکردنەوە</small></div><div class="kpi"><span>ڕیزی کار</span><strong>${ready(6)&&ready(5)?number(tasksOpen+state.data.quoteRequests.length):'—'}</strong><small><bdi dir="ltr">${feedNumber(6,tasksOpen)}</bdi> کار · <bdi dir="ltr">${feedNumber(5,state.data.quoteRequests.length)}</bdi> داواکاری</small></div></div><div class="tower-grid"><section class="card tower-flow-card"><div class="card-head"><div><div class="eyebrow">قۆناغەکانی بار</div><h3>لە کوێیە هەر بارێک؟</h3></div><button class="btn" data-jump="shipments" data-individual>بینینی بارەکان</button></div><div class="tower-flow">${flow.map((x,i)=>`<button class="tower-flow-step ${x.count?'has-data':''}" data-flow-status="${x.key}" data-jump="shipments" data-individual><span class="tower-flow-icon">${i+1}</span><b>${feedNumber(0,x.count)}</b><small>${x.label}</small>${i<flow.length-1?'<i class="tower-flow-connector"></i>':''}</button>`).join('')}</div><div class="tower-mode-strip">${modes.map(x=>`<div><span class="mode-dot ${x.mode}"></span><b>${modeLabel(x.mode)}</b><strong>${feedNumber(0,x.count)}</strong></div>`).join('')}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">ڕێگاکان</div><h3>ڕێڕەوە چالاکەکان</h3></div><button class="btn" data-jump="pricing">نرخەکان</button></div><div class="tower-route-list">${topRoutes.length?topRoutes.map((x,i)=>`<div class="tower-route"><span class="tower-route-rank">0${i+1}</span><div><b><bdi dir="auto">${esc(x.route)}</bdi></b><small><bdi dir="ltr">${number(x.count)} shipment</bdi>${financeAccess ? ` · <bdi dir="ltr">${money(x.outstanding)}</bdi> ماوە` : ''}</small><i><em style="width:${Math.max(8,Math.min(100,(financeAccess ? x.revenue/(topRoutes[0].revenue||1) : x.count/(topRoutes[0].count||1))*100))}%"></em></i></div>${financeAccess ? `<strong><bdi dir="ltr">${money(x.revenue)}</bdi></strong>` : ''}</div>`).join(''):'<div class="empty">هێشتا زانیاری ڕێگا نییە.</div>'}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">دوایین کردارەکان</div><h3>دوایین ڕووداوەکان</h3></div><button class="btn" data-jump="activity">تۆماری کردارەکان</button></div><div class="tower-stream">${state.data.logs.slice(0,6).map(l=>`<div class="tower-stream-row"><span class="tower-stream-dot"></span><div><b><bdi dir="auto">${esc(l.action||'Activity')}</bdi></b><small><bdi dir="auto">${esc(l.staff_name||'ستاف')}</bdi> · <bdi dir="ltr">${esc(shortDate(l.created_at))}</bdi></small></div><span class="mono" dir="ltr"><bdi dir="ltr">${esc(l.target_id||'—')}</bdi></span></div>`).join('')||'<div class="empty">هێشتا هیچ کردارێک نییە.</div>'}</div></section></div>${customerBridgePanel}${notificationOutboxPanel}`;
-    document.querySelectorAll('[data-jump]').forEach(button=>button.addEventListener('click',async()=>{
+    const priorityPanel = `<section class="card tower-exception-card gc-dashboard-priority" aria-labelledby="gcDashboardPriorityTitle"><div class="card-head"><div><div class="eyebrow">ئاگاداریی پێویست</div><h3 id="gcDashboardPriorityTitle">ئەو شتانەی پێویستیان بە کارە</h3></div><button class="btn" type="button" data-jump="alerts">ناوەندی ئاگاداری</button><span class="pill ${hasFollowup?'red':priorityWaiting?'cyan':'mint'}">${hasFollowup?'پێویستی بە کارە':priorityWaiting?'لە بارکردندایە':'هیچ کاری فۆری نییە'}</span></div><div class="gc-followup-list">${exceptionRows.length?exceptionRows.map(x=>`<button type="button" class="gc-followup-action" data-tone="${x.tone}" data-jump="${x.action}"${x.action==='shipments'?' data-individual data-tracking="'+esc(x.detail)+'"':''}><span class="gc-followup-copy"><b>${esc(x.label)}</b><small>${esc(x.detail)}</small></span><span class="gc-followup-arrow" aria-hidden="true">←</span></button>`).join(''):priorityWaiting?'<div class="empty" role="status">داتای ماوە لە بارکردندایە…</div>':failedFeeds.length?'<div class="empty">داتا تەواو نییە؛ هێشتا ناتوانرێت دۆخی کارەکان دیاری بکرێت.</div>':'<div class="tower-clear"><b>✓</b><span>لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.</span></div>'}</div></section>`;
+    updateOverviewSections(view, sections, `<div class="tower-hero"><div><div class="eyebrow">Globall Cloud · ناوەندی کارەکان</div><h1>کۆنترۆڵی ناوەندی کارەکان</h1><p>دۆخی بارەکان، ئاگادارییە گرنگەکان و ئەو کارانەی پێویستیان بە کردارە.</p><div class="tower-hero-meta"><span class="tower-live"><i></i> ${failedFeeds.length ? 'داتا تەواو نییە' : waiting ? 'لە بارکردندایە' : 'داتای ئەم بارکردنەوەیە'}</span><span><bdi dir="ltr">${feedNumber('shipments',active.length)}</bdi> باری چالاک</span><span class="tower-meta-date"><bdi>${esc(date(new Date()))}</bdi></span></div></div></div>${serviceHealthPanel}${priorityPanel}<section class="card gc-dashboard-quick" aria-labelledby="gcDashboardQuickTitle"><h2 id="gcDashboardQuickTitle">هەڵبژاردەی خێرا</h2><div class="tower-hero-actions"><button class="btn primary" data-jump="shipments" data-individual>بەدواداچوونی بارە تاکەکانی کڕیاران</button><button class="btn" data-jump="warehouses">کۆگا و وەرگرتن</button><button class="btn" data-jump="requests">داواکاریی پێویست <b>${feedNumber('quoteRequests',quoteRequests.length)}</b></button></div></section><div class="grid-kpi tower-kpis"><div class="kpi tower-kpi-accent"><span>کۆی بارەکان</span><strong>${feedNumber('shipments',shipments.length)}</strong><small><bdi dir="ltr">${feedNumber('shipments',active.length)}</bdi> چالاک · <bdi dir="ltr">${feedNumber('shipments',delivered.length)}</bdi> گەیەنراو</small></div><div class="kpi"><span>سەرچاوەی داتا</span><strong class="${failedFeeds.length?'tower-number-alert':''}"><bdi dir="ltr">${feedStatus}</bdi></strong><small>سەرچاوەی بارکراو، نەک دۆخی بار</small></div>${financeAccess ? `<div class="kpi"><span>داهاتی تۆمارکراو · نەک قازانج</span><strong><bdi dir="ltr">${ready('finance')?money(income):'—'}</bdi></strong><small>${ready('finance')&&ledgerRange?`<bdi dir="ltr">${esc(ledgerRange)}</bdi>`:'—'}<br>تێچوی بار: <bdi dir="ltr">${ready('finance')?money(expense):'—'}</bdi></small></div><div class="kpi"><span>پارەدانی تۆمارکراو</span><strong><bdi dir="ltr">${ready('finance')?money(receipts):'—'}</bdi></strong><small>جیاواز لە داهات؛ قەرزی ماوە لێرە نیشان نادرێت.</small></div>` : `<div class="kpi"><span>دارایی</span><strong>—</strong><small>زانیاریی دارایی بەپێی ڕۆڵ پارێزراوە</small></div>`}<div class="kpi"><span>ئاگاداریی نەخوێندراوەی ستاف</span><strong>${feedNumber('alerts',openAlerts)}</strong><small><bdi dir="ltr">${feedNumber('shipments',overdue.length)}</bdi> باری دواخراو · <bdi dir="ltr">${feedNumber('shipments',stale.length)}</bdi> بار بێ نوێکردنەوە</small></div><div class="kpi"><span>ڕیزی کار</span><strong>${ready('tasks')&&ready('quoteRequests')?number(tasksOpen+quoteRequests.length):'—'}</strong><small><bdi dir="ltr">${feedNumber('tasks',tasksOpen)}</bdi> کار · <bdi dir="ltr">${feedNumber('quoteRequests',quoteRequests.length)}</bdi> داواکاری</small></div></div><div class="tower-grid"><section class="card tower-flow-card"><div class="card-head"><div><div class="eyebrow">قۆناغەکانی بار</div><h3>لە کوێیە هەر بارێک؟</h3></div><button class="btn" data-jump="shipments" data-individual>بینینی بارەکان</button></div><div class="tower-flow">${flow.map((x,i)=>`<button class="tower-flow-step ${x.count?'has-data':''}" data-flow-status="${x.key}" data-jump="shipments" data-individual><span class="tower-flow-icon">${i+1}</span><b>${feedNumber('shipments',x.count)}</b><small>${x.label}</small>${i<flow.length-1?'<i class="tower-flow-connector"></i>':''}</button>`).join('')}</div><div class="tower-mode-strip">${modes.map(x=>`<div><span class="mode-dot ${x.mode}"></span><b>${modeLabel(x.mode)}</b><strong>${feedNumber('shipments',x.count)}</strong></div>`).join('')}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">ڕێگاکان</div><h3>ڕێڕەوە چالاکەکان</h3></div><button class="btn" data-jump="pricing">نرخەکان</button></div><div class="tower-route-list">${topRoutes.length?topRoutes.map((x,i)=>`<div class="tower-route"><span class="tower-route-rank">0${i+1}</span><div><b><bdi dir="auto">${esc(x.route)}</bdi></b><small><bdi dir="ltr">${number(x.count)} shipment</bdi>${financeAccess ? ` · <bdi dir="ltr">${money(x.outstanding)}</bdi> ماوە` : ''}</small><i><em style="width:${Math.max(8,Math.min(100,(financeAccess ? x.revenue/(topRoutes[0].revenue||1) : x.count/(topRoutes[0].count||1))*100))}%"></em></i></div>${financeAccess ? `<strong><bdi dir="ltr">${money(x.revenue)}</bdi></strong>` : ''}</div>`).join(''):'<div class="empty">'+(ready('shipments')?'هێشتا زانیاری ڕێگا نییە.':pending('shipments')?'لە بارکردندایە…':'داتاکە بار نەبوو.')+'</div>'}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">دوایین کردارەکان</div><h3>دوایین ڕووداوەکان</h3></div><button class="btn" data-jump="activity">تۆماری کردارەکان</button></div><div class="tower-stream">${(ready('logs') ? logs.slice(0,6).map(l=>`<div class="tower-stream-row"><span class="tower-stream-dot"></span><div><b><bdi dir="auto">${esc(l.action||'Activity')}</bdi></b><small><bdi dir="auto">${esc(l.staff_name||'ستاف')}</bdi> · <bdi dir="ltr">${esc(shortDate(l.created_at))}</bdi></small></div><span class="mono" dir="ltr"><bdi dir="ltr">${esc(l.target_id||'—')}</bdi></span></div>`).join('')||'<div class="empty">هێشتا هیچ کردارێک نییە.</div>' : '<div class="empty">'+(pending('logs')?'لە بارکردندایە…':'داتاکە بار نەبوو.')+'</div>')}</div></section></div>${customerBridgePanel}${notificationOutboxPanel}`);
+    view.querySelectorAll('[data-jump]').forEach(button=>{ button.onclick=async()=>{
       const target=button.dataset.jump;
       const next=activeTabLoadId + 1;
       await loadTab(target);
@@ -966,8 +1037,8 @@
         const status=document.getElementById('customerStatusFilter');
         if (status) { status.value=filter; status.dispatchEvent(new Event('change',{bubbles:true})); }
       }
-    }));
-    const processInAppButton = document.querySelector('[data-process-in-app-outbox]');
+    }; });
+    const processInAppButton = view.querySelector('[data-process-in-app-outbox]');
     const openOutboxReview = () => {
       if (processInAppButton?.disabled && outboxLoadFailed) return toast('ڕیزی ئاگادارکردنەوە بەردەست نییە؛ API و دەسەڵات بپشکنە.', 'bad');
       const now = Date.now();
@@ -1037,8 +1108,9 @@
         });
       });
     };
-    processInAppButton?.addEventListener('click', openOutboxReview);
-    document.querySelector('[data-overview-retry]')?.addEventListener('click', () => loadTab('overview', true));
+    if (processInAppButton) processInAppButton.onclick = openOutboxReview;
+    const retry = view.querySelector('[data-overview-retry]');
+    if (retry) retry.onclick = () => loadTab('overview', true);
   }
 
   async function renderShipments({ back, query = '', mode = 'all', status = 'dispatched', limit = 100, expanded } = {}) {

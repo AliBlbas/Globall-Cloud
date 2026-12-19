@@ -615,8 +615,18 @@
         board.className='ws-board';
         board.setAttribute('translate','no');
         (view.querySelector('.gc-dashboard-health') || hero).after(board);
-        const priority = view.querySelector('.gc-dashboard-priority');
-        if (priority?.querySelector('.gc-followup-action')) {
+        if (canRead) {
+          read=makeReader(actor,board);
+          renderBoard=cargoBoard(board,actor,read);
+        } else board.hidden=true;
+        const old=view.querySelector('.tower-kpis');
+        if (old) old.insertAdjacentHTML('beforebegin',`<h2 class="ws-individual" translate="no">${t('individual')}</h2>`);
+      }
+      if (hero && board?.isConnected) {
+        const hasAction = view.querySelector('.gc-dashboard-priority .gc-followup-action');
+        const existing = view.querySelector('.ws-notice');
+        if (!hasAction) existing?.remove();
+        else if (!existing) {
           const warning=document.createElement('button');
           warning.type='button';
           warning.className='ws-notice';
@@ -624,17 +634,12 @@
           warning.setAttribute('aria-controls','gcDashboardPriorityTitle');
           warning.innerHTML=`${icon('bell')}<span>${t('action')}</span>${t('review')}${icon('arrow')}`;
           warning.addEventListener('click',()=>{
-            priority.scrollIntoView({block:'start'});
-            priority.querySelector('[data-jump]')?.focus({preventScroll:true});
+            const priority=view.querySelector('.gc-dashboard-priority');
+            priority?.scrollIntoView({block:'start'});
+            priority?.querySelector('[data-jump]')?.focus({preventScroll:true});
           });
           board.before(warning);
         }
-        if (canRead) {
-          read=makeReader(actor,board);
-          renderBoard=cargoBoard(board,actor,read);
-        } else board.hidden=true;
-        const old=view.querySelector('.tower-kpis');
-        if (old) old.insertAdjacentHTML('beforebegin',`<h2 class="ws-individual" translate="no">${t('individual')}</h2>`);
       }
       if (hub && branch!==hub) {
         branch=hub;
