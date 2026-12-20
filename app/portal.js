@@ -67,7 +67,11 @@
   const text = (value) => esc(value).replace(CODE_IN_TEXT, (code) => `<bdi class="ltr">${code}</bdi>`);
   const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
   const safeUrl = (value) => (typeof value === 'string' && /^https:\/\//i.test(value) ? value : '');
-  const num = (value, digits = 2) => Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: digits });
+  const numberFormats = new Map();
+  const num = (value, digits = 2) => {
+    if (!numberFormats.has(digits)) numberFormats.set(digits, new Intl.NumberFormat('en-US', { maximumFractionDigits: digits }));
+    return numberFormats.get(digits).format(Number(value || 0));
+  };
   const money = (amount, currency = 'USD') => `${num(amount)} ${String(currency || 'USD').toUpperCase()}`;
   // Dates in Sorani with Erbil time and a 24-hour clock, e.g. "14 کانوونی یەکەم 2026 · 12:30".
   // Built by hand: Chrome ships without Sorani (ckb) locale data, so Intl would
@@ -291,6 +295,7 @@
   };
   const showView = (view, { focus = true } = {}) => {
     state.view = view;
+    renderPendingList(view);
     $$('.view').forEach((section) => { section.hidden = section.dataset.view !== view; });
     $$('[data-nav]').forEach((link) => {
       const active = link.dataset.nav === view;
@@ -301,9 +306,11 @@
     setFinHeading();
     closeSidebar();
     if (focus) byId('main').focus({ preventScroll: true });
-    window.scrollTo({ top: 0 });
+    // A smooth jump from deep in the previous view can run through the
+    // new list's sentinel and request pages before the customer sees it.
+    window.scrollTo({ top: 0, behavior: 'instant' });
     if (view === 'messages') openThreadFromState();
-    if(['messages','notifications','shipments','cargo'].includes(view) && state.data)mountCare();
+    if(hasCare(view) && state.data)mountCare();
     if (view === 'requests' && state.workspace) loadRates();
     if (view === 'settings') { void readWa();void readDevices(); }
   };
@@ -559,6 +566,7 @@
     state.loading = null;
     state.session = null;
     state.data = null;
+    clearAccountLists();
     window.clearTimeout(state.reloadTimer);
     stopPayPolling();
     cancelTracking();
@@ -745,14 +753,16 @@
     }
     // Shipments and the goods in the loads count together: both are "بارەکانم".
     const all = entries();
+    const moving = all.filter(entry => entry.active).length;
+    const unread = unreadNotifications().length;
     const invoices = data().invoices || [];
     const { due } = invoiceTotals(invoices);
     byId('kpiShipments').textContent = String(all.length);
-    byId('kpiMoving').textContent = String(all.filter((entry) => entry.active).length);
+    byId('kpiMoving').textContent = String(moving);
     byId('kpiDue').textContent = formatBuckets(due);
-    byId('kpiUnread').textContent = String(unreadNotifications().length);
-    setCount('notifications', unreadNotifications().length);
-    setCount('shipments', all.filter((entry) => entry.active).length);
+    byId('kpiUnread').textContent = String(unread);
+    setCount('notifications', unread);
+    setCount('shipments', moving);
     setCount('cargo', cargoLines().filter((line) => line.stage !== 'delivered').length);
   };
 
@@ -834,23 +844,34 @@
     const index = stepIndex(shipment);
     return index >= 4 ? 'erbil' : index >= 1 ? 'shipped' : 'dubai';
   };
+  // The snapshot belongs to one customer response. KPIs, the overview and
+  // the search tab use the same order without indexing hidden rows at login.
+  let entryCache = null;
   const entries = () => {
+    if (entryCache) return entryCache;
     const cargo = cargoByShipment();
-    const goods = cargoLines().map((line) => {
-      const where = cargoWhere(line);
-      return {
-        kind: 'cargo', line, bucket: line.stage, active: line.stage !== 'delivered', consolidated: false, at: stamp(cargoLastAt(line)),
-        text: [line.load_code, `بار ${line.load_code || ''}`, line.item_type, line.gc_code, line.origin, cargoOrigin(line), line.mode, (CARGO_MODE[line.mode] || CARGO_MODE.land)[1],
-          'هەولێر', where.place, plain(where.note), stageLabel(cargoStage(line), line)].join(' ').toLowerCase(),
-      };
-    });
+    const goods = cargoLines().map((line) => ({
+      kind: 'cargo', line, bucket: line.stage, active: line.stage !== 'delivered', consolidated: false, at: stamp(cargoLastAt(line)),
+    }));
     const shipments = (data().shipments || []).map((shipment) => ({
       kind: 'shipment', shipment, cargo: cargo.get(String(shipment.id)) || [], bucket: shipmentWhere(shipment), active: isActive(shipment),
       consolidated: Boolean(shipment.is_consolidated), at: stamp(shipment.tracking_updated_at || shipment.updated_at || shipment.created_at),
-      text: [shipment.tracking_id, shipment.id, shipment.origin_key, shipment.dest_key, place(shipment.origin_key), place(shipment.dest_key), shipment.current_location_label,
-        shipment.cargo_description, ...(cargo.get(String(shipment.id)) || []).map((row) => row.item_name)].join(' ').toLowerCase(),
     }));
-    return [...goods, ...shipments].sort((a, b) => (Number(b.active) - Number(a.active)) || (b.at - a.at));
+    entryCache = [...goods, ...shipments].sort((a, b) => (Number(b.active) - Number(a.active)) || (b.at - a.at));
+    return entryCache;
+  };
+  const entrySearchText = (entry) => {
+    if (entry.text !== undefined) return entry.text;
+    const { line, shipment, cargo } = entry;
+    if (entry.kind === 'cargo') {
+      const where = cargoWhere(line);
+      entry.text = [line.load_code, `بار ${line.load_code || ''}`, line.item_type, line.gc_code, line.origin, cargoOrigin(line), line.mode, (CARGO_MODE[line.mode] || CARGO_MODE.land)[1],
+        'هەولێر', where.place, plain(where.note), stageLabel(cargoStage(line), line)].join(' ').toLowerCase();
+    } else {
+      entry.text = [shipment.tracking_id, shipment.id, shipment.origin_key, shipment.dest_key, place(shipment.origin_key), place(shipment.dest_key), shipment.current_location_label,
+        shipment.cargo_description, ...cargo.map((row) => row.item_name)].join(' ').toLowerCase();
+    }
+    return entry.text;
   };
   // Where the customer's things are: tap a tile to see only those.
   const WHERE_TILES = [
@@ -862,7 +883,67 @@
   const entryMatches = (entry, filter) => filter === 'all' || (filter === 'active' ? entry.active
     : filter === 'consolidated' ? entry.consolidated : entry.bucket === filter);
 
+  // Search, filters, group totals and counts use the entire response. Only
+  // mount the next batch of cards near the viewport. The controls also work
+  // without IntersectionObserver and allow printing the whole current list.
+  const listPages = new Map();
+  const listDepth = new Map();
+  function releaseList(id) {
+    const page = listPages.get(id);
+    page?.observer?.disconnect();
+    page?.footer.remove();
+    listPages.delete(id);
+  }
+  function pageList(id, key, total, size, append) {
+    releaseList(id);
+    const list = byId(id);
+    list.replaceChildren();
+    const last = listDepth.get(id);
+    let shown = Math.min(total, last?.key === key ? Math.max(last.shown, size) : size);
+    listDepth.set(id, { key, shown });
+    append(list, 0, shown);
+    if (shown >= total) return;
+    const footer = document.createElement('div');
+    footer.className = 'list-more';
+    footer.innerHTML = `<button class="btn ghost" type="button" data-next aria-controls="${id}">زیاتر پیشان بدە</button>
+      <bdi dir="ltr" class="muted" aria-live="polite">${shown} / ${total}</bdi>
+      <button class="btn ghost" type="button" data-all aria-controls="${id}">هەمووی</button>`;
+    list.after(footer);
+    const page = { footer, observer:null, more };
+    listPages.set(id, page);
+    function more(all = false, focus = false) {
+      if (listPages.get(id) !== page || !state.data || state.accountBlocked) return;
+      const end = all ? total : Math.min(total, shown + size);
+      const previous = shown;
+      append(list, previous, end);
+      shown = end;
+      listDepth.set(id, { key, shown });
+      footer.querySelector('bdi').textContent = `${shown} / ${total}`;
+      if (shown === total) releaseList(id);
+      if (focus) {
+        const first = list.querySelectorAll('.ship, .cargo-line')[previous];
+        if (first) {
+          if (!first.matches('button')) first.tabIndex = -1;
+          first.focus();
+          first.scrollIntoView({ block: 'start' });
+        }
+      }
+    }
+    footer.querySelector('[data-next]').onclick = () => more(false, true);
+    footer.querySelector('[data-all]').onclick = () => more(true, true);
+    if ('IntersectionObserver' in window) {
+      page.observer = new IntersectionObserver(records => {
+        if (records.some(r => r.isIntersecting) && !footer.closest('[hidden]') && !footer.contains(document.activeElement)) more();
+      }, { rootMargin:'0px 0px 600px' });
+      page.observer.observe(footer);
+    }
+  }
+  window.addEventListener('beforeprint', () => {
+    for (const {footer, more} of listPages.values()) if (!footer.closest('[hidden]')) more(true);
+  });
+
   const renderShipments = () => {
+    pendingLists.delete('shipments');
     const all = entries();
     const filter = state.shipmentFilter;
     const query = state.search.trim().toLowerCase();
@@ -877,10 +958,13 @@
       // "کۆکراوە" only means something when the customer has a consolidated shipment.
       if (chip.dataset.shipmentFilter === 'consolidated') chip.hidden = filter !== 'consolidated' && !all.some((entry) => entry.consolidated);
     });
-    const rows = all.filter((entry) => entryMatches(entry, filter) && (!query || entry.text.includes(query)));
-    byId('shipmentList').innerHTML = rows.length
-      ? rows.map((entry) => (entry.kind === 'cargo' ? cargoCard(entry.line) : shipmentCard(entry.shipment, entry.cargo))).join('')
-      : empty('box', all.length ? 'هیچ بارێک لەگەڵ ئەم گەڕانە ناگونجێت' : 'هێشتا هیچ بارێک نییە', all.length ? 'پاڵاوتنەکە بگۆڕە یان وشەیەکی تر تاقی بکەرەوە.' : 'کاتێک کاڵاکەت لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت، یان ستاف بارێک بۆ هەژمارەکەت تۆمار دەکات، لێرە دەردەکەوێت و دەزانیت ئێستا لە کوێیە.');
+    const rows = all.filter((entry) => entryMatches(entry, filter) && (!query || entrySearchText(entry).includes(query)));
+    pageList('shipmentList', filter + '/' + query, rows.length, 24, (list, start, end) => {
+      const cards = rows.slice(start, end).map((entry) =>
+        (entry.kind === 'cargo' ? cargoCard(entry.line) : shipmentCard(entry.shipment, entry.cargo))).join('');
+      list.insertAdjacentHTML('beforeend', cards);
+    });
+    if (!rows.length) byId('shipmentList').innerHTML = empty('box', all.length ? 'هیچ بارێک لەگەڵ ئەم گەڕانە ناگونجێت' : 'هێشتا هیچ بارێک نییە', all.length ? 'پاڵاوتنەکە بگۆڕە یان وشەیەکی تر تاقی بکەرەوە.' : 'کاتێک کاڵاکەت لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت، یان ستاف بارێک بۆ هەژمارەکەت تۆمار دەکات، لێرە دەردەکەوێت و دەزانیت ئێستا لە کوێیە.');
   };
 
   const receiptHtml = (receipt) => {
@@ -1007,7 +1091,6 @@
     }
   };
   const renderCargo = () => {
-    renderCargoAccount();
     const lines = cargoLines();
     const count = (key) => lines.filter((line) => line.stage === key).length;
     byId('cargoKpis').innerHTML = [
@@ -1018,6 +1101,8 @@
     ].map(([name, tone, label, value]) => `<div class="kpi"><span class="kpi-icon ${tone}">${icon(name)}</span><span class="kpi-label">${esc(label)}</span><strong>${ltrText(num(value, 0))}</strong></div>`).join('');
     const shown = lines.filter((line) => state.cargoFilter === 'all' || line.stage === state.cargoFilter);
     if (!shown.length) {
+      releaseList('cargoList');
+      listDepth.delete('cargoList');
       byId('cargoList').innerHTML = lines.length
         ? empty('box', 'هیچ کاڵایەک لەم قۆناغەدا نییە', 'پاڵاوتنێکی تر هەڵبژێرە.')
         : empty('truck', 'هێشتا هیچ کاڵایەک لە بار نییە', 'کاتێک کاڵاکەت لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت، وێنە و زانیارییەکانی لێرە دەردەکەون.');
@@ -1030,7 +1115,7 @@
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(line);
     });
-    byId('cargoList').innerHTML = [...groups.values()].map((group) => {
+    const groupCard = (group, html) => {
       const first = group[0];
       const [statusText, tone] = first.load_status === 'receiving' ? [`وەرگرتن لە ${cargoOrigin(first)}`, 'info'] : LOAD_STATUS[first.load_status] || [statusLabel(first.load_status), ''];
       const priced = group.filter((line) => isNum(line.amount_usd));
@@ -1042,9 +1127,25 @@
           <div><h3>بار ${ltrText(first.load_code || '—')}</h3><small class="cargo-route">${esc(cargoRoute(first))}</small><small class="muted">${ltrText(num(group.length, 0))} جۆر · ${ltrText(num(boxes, 0))} کارتۆن${priced.length ? ` · کۆی نرخ ${ltrText(usd(totalUsd))} · ${ltrText(iqd(totalIqd))}` : ''}</small></div>
           <span class="pill ${tone}">${esc(statusText)}</span>
         </header>
-        <div class="receipt-list">${group.map(cargoLineHtml).join('')}</div>
+        <div class="receipt-list">${html}</div>
       </section>`;
-    }).join('');
+    };
+    pageList('cargoList', state.cargoFilter, shown.length, 12, (list, start, end) => {
+      let offset = 0;
+      for (const group of groups.values()) {
+        if (offset >= end) break;
+        const next = offset + group.length;
+        if (start < next) {
+          const rows = group.slice(Math.max(start - offset, 0), end - offset);
+          const html = rows.map(cargoLineHtml).join('');
+          // A load may cross a page boundary. Keep one header with its full totals.
+          if (offset < start) list.lastElementChild.querySelector('.receipt-list').insertAdjacentHTML('beforeend', html);
+          else list.insertAdjacentHTML('beforeend', groupCard(group, html));
+        }
+        offset = next;
+      }
+      care?.labels();
+    });
   };
 
   /* Pre-alerts: tracking numbers the customer registers before the parcel reaches the
@@ -1752,26 +1853,54 @@
     </button>`).join('') : '<p class="fine">هێشتا گفتوگۆیەک نییە. یەکەم پەیامت بنێرە.</p>';
   };
 
+  // Discard the previous response immediately, including signed photo URLs.
+  // A hash change builds only the requested list from the current response.
+  // Keep shared controls, counts, balances and open payment dialogs current.
+  const accountLists = new Map([
+    ['shipments', { ids: ['whereStrip', 'shipmentList'], draw: renderShipments }],
+    ['cargo', { ids: ['cargoKpis', 'cargoList'], draw: renderCargo }],
+    ['warehouse', { ids: ['receiptList'], draw: renderReceipts }],
+    ['requests', { ids: ['quoteList'], draw: renderQuotes }],
+    ['documents', { ids: ['documentList', 'podList'], draw: renderDocuments }],
+  ]);
+  const pendingLists = new Set();
+  const clearAccountLists = () => {
+    entryCache = null;
+    pendingLists.clear();
+    for (const id of listPages.keys()) releaseList(id);
+    if (!state.data || state.accountBlocked) listDepth.clear();
+    for (const [view, { ids }] of accountLists) {
+      for (const id of ids) byId(id).replaceChildren();
+      if (state.data) pendingLists.add(view);
+    }
+  };
+  const renderPendingList = (view) => {
+    if (!state.data || !pendingLists.has(view)) return;
+    accountLists.get(view).draw();
+    pendingLists.delete(view);
+  };
+  const hasCare = view => ['messages','notifications','shipments','cargo'].includes(view);
   const renderAll = () => {
+    clearAccountLists();
     window.GCLocale?.useProfile(data().profile?.preferred_language, legacyFinanceLanguage);
     renderIdentity();
     renderKpis();
     renderOverview();
-    renderShipments();
-    renderReceipts();
+    renderPendingList(state.view);
     renderFinance();
-    renderCargo();
+    renderCargoAccount();
     renderPrealerts();
-    renderQuotes();
     renderNotifications();
-    renderDocuments();
     renderSettings();
     renderThreads();
     if(state.accountBlocked){
       ++arrivalVersion;clearTimeout(arrivalTimer);plans.clear();drawArrivals();care?.close();
+      closeDrawer();
+      for (const id of ['drawerBody','drawerTitle','drawerEyebrow','prealertList']) byId(id).replaceChildren();
       for(const row of $$('[data-care-actions]'))row.hidden=true;
     }else{
-      mountCare();readArrivals();
+      if (hasCare(state.view) || !byId('drawer').hidden) mountCare();
+      readArrivals();
     }
   };
 
@@ -1940,6 +2069,7 @@
   const showDrawer = () => {
     drawerReturnFocus = document.activeElement;
     byId('drawer').hidden = false;
+    mountCare();
     document.body.style.overflow = 'hidden';
     document.querySelector('.drawer-head .icon-btn').focus();
   };
@@ -3072,6 +3202,7 @@
   /* ------------------------------------------------------------------ */
   const refreshSiteLanguage = () => {
     if (!state.workspace) return;
+    entryCache = null;
     if (state.data && !state.accountBlocked) {
       renderRecentNotifications();
       renderNotifications();

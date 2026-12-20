@@ -79,6 +79,7 @@ window.GCLocale?.register([
   ["هەموو بارەکان", "جميع الشحنات", "All shipments"],
   ["دوایین ئاگادارکردنەوەکان", "آخر الإشعارات", "Latest notifications"],
   ["هەمووی", "عرض الكل", "View all"],
+  ["زیاتر پیشان بدە", "عرض المزيد", "Show more"],
   ["داواکاری باری نوێ", "طلب شحنة جديدة", "Request a shipment"],
   ["نرخ وەربگرە یان بار تۆمار بکە", "احصل على عرض سعر أو سجّل شحنة", "Get a quote or register a shipment"],
   ["وێنەی دوبەی و هەولێر، کێش و نرخ", "صور دبي وأربيل والوزن والسعر", "Dubai and Erbil photos, weight and cost"],

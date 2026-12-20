@@ -424,6 +424,10 @@ a.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
 
 /* ---------- Shipments ---------- */
 .shipment-list { display: grid; gap: 12px; }
+.list-more { display: flex; gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap; margin-block-start: 16px; }
+.list-more .btn { min-height: 44px; }
+.list-more bdi { font-variant-numeric: tabular-nums; }
+@media print { .list-more { display: none; } }
 .ship {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center;
   padding: 16px 18px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line);
@@ -543,6 +547,18 @@ button.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
 
 /* ---------- Goods in loads (Dubai, China, USA → Erbil) ---------- */
 .cargo-list { display: grid; gap: 22px; }
+/* Lay out the first viewport immediately. Later cards remain in the document
+   for search, keyboard navigation and assistive technology. */
+@media screen {
+  #shipmentList > .ship:nth-child(n+8) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 165px;
+  }
+  #cargoList .cargo-line {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 530px;
+  }
+}
 .cargo-load { display: grid; gap: 12px; }
 .cargo-load-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cargo-load-head h3 { margin: 0; font-size: 18px; font-weight: 900; }
@@ -738,6 +754,7 @@ button.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
   .toast { bottom: calc(var(--tabbar-h) + 16px); }
 }
 @media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; }
   .route-dot { display: none; }
 }
