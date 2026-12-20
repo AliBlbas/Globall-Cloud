@@ -119,6 +119,14 @@ check('the vendored OCR files are listed in vendor/README.md', ['tesseract.min.j
 
 const barcodeHeaders = headers.split('/gc-barcode-worker-20261218.js\n')[1]?.split('\n\n')[0] || ''
 const scanWorker = read('gc-barcode-worker-20261218.js')
+const printPath = 'vendor/tesseract-7.0.0/gc-ocr-worker-20261220.js'
+const printWorker = read(printPath)
+check('the OCR entry point runs in the existing worker-only directory and has a fingerprinted local URL',
+  headerWorkerBlock.includes(`Content-Security-Policy: ${workerCsp}`) &&
+  src.includes(`open('/${printPath}?v=`) && src.includes("open(TESS_DIR + 'worker.min.js')"))
+check('the print helper loads only the pinned model and local Tesseract worker',
+  printWorker.includes("const base = '/vendor/tesseract-7.0.0/'") && printWorker.includes("model = new URL(base + 'eng.traineddata.gz'") &&
+  printWorker.includes("importScripts(base + 'worker.min.js')") && !/https?:\/\//.test(printWorker))
 check('worker receives its own CSP without giving WASM compilation to pages', barcodeHeaders.includes('! Content-Security-Policy') && barcodeHeaders.includes(workerCsp))
 check('worker uses only local files and requests every readable format', scanWorker.includes("const base = '/vendor/zxing-wasm-3.1.9/'")
   && scanWorker.includes("locateFile: () => base + 'zxing_reader.wasm'") && scanWorker.includes('formats: []') && !/https?:\/\//.test(scanWorker))

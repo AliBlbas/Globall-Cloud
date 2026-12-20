@@ -387,17 +387,41 @@
     const p = workerPromise; workerPromise = null;
     if (p) p.then((w) => w.terminate()).catch(() => {});
   }
+  let hasModel = false;
+  const modelFlag = 'gc-ocr-eng-7-ready';
+  function canPrepare() {
+    const connection = root.navigator?.connection;
+    return !doc.hidden && root.navigator?.onLine !== false && !connection?.saveData &&
+      !/^(slow-)?2g$/.test(connection?.effectiveType || '');
+  }
+  function firstModelLoad() {
+    if (hasModel || !canPrepare()) return false;
+    // A public model version hint only. Storage restrictions or a stale
+    // hint just select Tesseract's regular, offline-capable loader.
+    try { return root.localStorage.getItem(modelFlag) !== '1'; } catch { return false; }
+  }
   function getWorker() {
     clearTimeout(idleTimer);
     if (!workerPromise) {
-      const starting = loadTesseract().then((T) => T.createWorker('eng', 1, {
-        workerPath: TESS_DIR + 'worker.min.js',
-        corePath: TESS_DIR + (simdSupported() ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'),
-        langPath: TESS_DIR.replace(/\/$/, ''),
-        workerBlobURL: false,
-        gzip: true,
-        errorHandler: () => {},
-      }));
+      const starting = loadTesseract().then(async T => {
+        const open = workerPath => T.createWorker('eng', 1, {
+          workerPath,
+          corePath: TESS_DIR + (simdSupported() ? 'tesseract-core-simd-lstm.wasm.js' : 'tesseract-core-lstm.wasm.js'),
+          langPath: TESS_DIR.replace(/\/$/, ''),
+          workerBlobURL: false,
+          gzip: true,
+          errorHandler: () => {},
+        });
+        if (firstModelLoad()) {
+          try { return await open('/vendor/tesseract-7.0.0/gc-ocr-worker-20261220.js?v=20261220-model-1'); }
+          catch { /* An older deployment may not have the startup worker yet. */ }
+        }
+        return open(TESS_DIR + 'worker.min.js');
+      });
+      starting.then(() => {
+        hasModel = true;
+        try { root.localStorage.setItem(modelFlag, '1'); } catch { /* private browsing */ }
+      }, () => {});
       workerPromise = starting;
       deadline(starting, WORKER_START_MS, 'ocr_timeout').catch(() => { if (workerPromise === starting) dropWorker(); });
     }
@@ -537,9 +561,7 @@
   // a scan. No camera permission, frames or receipt data are involved.
   // Avoid speculative requests on metered/saver or very slow networks.
   function prepare({ print = false } = {}) {
-    const connection = root.navigator?.connection;
-    if (doc.hidden || root.navigator?.onLine === false || connection?.saveData ||
-        /^(slow-)?2g$/.test(connection?.effectiveType || '')) return;
+    if (!canPrepare()) return;
     try { getDecoder().catch(() => {}); } catch { /* the normal scanner has fallbacks */ }
     if (print) getWorker().then(releaseWorkerLater, () => {});
   }
@@ -1587,6 +1609,14 @@
       lastExposure = null;
       video.muted = true;
       video.playsInline = true;
+      // Yield to the preview's first layout before binding a fast stream.
+      // WebKit can otherwise leave the new video at HAVE_NOTHING until a
+      // second play attempt. The timeout covers suspended frame callbacks.
+      await new Promise(resolve => {
+        const timeout = setTimeout(resolve, 80);
+        root.requestAnimationFrame?.(() => { clearTimeout(timeout); resolve(); });
+      });
+      if (stopped) return;
       // A live track can start without the video receiving its first
       // frame, particularly on WebKit when reopening the camera. Rebind
       // the same track without requesting permission or a new stream.
@@ -1695,17 +1725,23 @@
     try {
       const warming = Promise.resolve().then(getDecoder).then(engine => { decoder = engine; }, () => {});
       if (parcels || customerOnly) getWorker().then(releaseWorkerLater, () => {});
-      const [native] = await Promise.all([deadline(nativeDetector(), 1500, 'detector_timeout').catch(() => null), start()]);
-      detector = native;
-      if (!detector) {
-        // On a slow connection a small JS fallback may be ready first.
-        await deadline(warming, 2000, 'warming').catch(() => {});
-        if (!decoder) await jsFallback().catch(async err => {
+      // A native format query can stall even with the local reader ready.
+      // Use the first available decoder, and keep supplementary formats
+      // when the other one finishes. A failed probe isn't a usable decoder.
+      const probing = deadline(nativeDetector(), 1500, 'detector_timeout')
+        .then(found => { if (!stopped) detector = found; }, () => {});
+      await start();
+      if (!stopped && !decoder && !detector) await Promise.race([warming, probing]);
+      if (!stopped && !decoder && !detector) {
+        await deadline(Promise.all([warming, probing]), 2000, 'warming').catch(() => {});
+      }
+      if (!stopped && !detector && !decoder) {
+        await jsFallback().catch(async err => {
           await warming;
-          if (!decoder) throw err;
+          if (!decoder && !detector && !stopped) throw err;
         });
-      } else {
-        warming.then(() => { if (!decoder) jsFallback().catch(() => {}); });
+      } else if (!stopped && detector && !decoder) {
+        warming.then(() => { if (!stopped && !decoder) jsFallback().catch(() => {}); });
       }
     } catch (e) {
       stop();

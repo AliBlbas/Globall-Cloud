@@ -122,12 +122,24 @@ try {
       if (window.scanMode === 'frozen') return {totalVideoFrames: 1, droppedVideoFrames: 0};
       return quality?.call(this);
     };
+    window.nativeFinished = false;
+    Object.defineProperty(window, 'BarcodeDetector', {configurable:true, value:class {
+      static getSupportedFormats() {
+        return new Promise(resolve => {
+          window.resumeDetector = () => { window.nativeFinished = true; resolve([]); };
+          setTimeout(window.resumeDetector, 1300);
+        });
+      }
+    }});
     window.scanMode = 'frozen';
     window.scanControl = await window.gcLabelReader.live({parcels:true,onCode: (code,info) => {
       window.scanStats.calls.push({code,reason:window.gcLabelReader.customerCheck('GC-340',info).reason});
       return true;
     }});
   });
+  assert.equal(await page.evaluate(() => window.nativeFinished),false, 'a ready reader can start before the native format query finishes');
+  await page.evaluate(() => window.resumeDetector());
+  console.log('✓ A slow native capability check does not delay a ready local reader');
   await page.waitForFunction(() => window.scanStats.probes > 0);
   await page.waitForTimeout(550);
   assert.deepEqual((await metrics()).calls, [], 'a frozen frame is not a second exposure');

@@ -2,11 +2,18 @@
 // Only the local reader is loaded. Pixel buffers stay on this device.
 'use strict';
 const base = '/vendor/zxing-wasm-3.1.9/';
-importScripts(base + 'reader.js');
-const ready = ZXingWASM.prepareZXingModule({
-  overrides: { locateFile: () => base + 'zxing_reader.wasm' },
-  fireImmediately: true,
-});
+// Start both same-origin requests together. On a transient fetch failure
+// the library can still load the WASM normally using its own streaming path.
+const ready = (async () => {
+  const binary = fetch(base + 'zxing_reader.wasm')
+    .then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+  importScripts(base + 'reader.js');
+  const wasmBinary = await binary;
+  return ZXingWASM.prepareZXingModule({
+    overrides: { locateFile: () => base + 'zxing_reader.wasm', ...(wasmBinary ? { wasmBinary } : {}) },
+    fireImmediately: true,
+  });
+})();
 ready.then(() => postMessage({ ready: true }), () => postMessage({ ready: false }));
 self.onmessage = async ({ data: { id, pixels, width, height, thorough, probe = false } }) => {
   try {
