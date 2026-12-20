@@ -168,12 +168,16 @@ function build(environment = {}) {
   execFileSync(process.execPath, [path.join(ROOT, 'scripts/cloudflare-build.mjs')], { cwd: work, stdio: 'pipe', env: { ...process.env, ...environment } });
   return work;
 }
+// One default build serves the checks that read it; it is removed when the run ends.
+let defaultBuild;
+const builtSite = () => (defaultBuild ??= build());
+process.on('exit', () => { if (defaultBuild) fs.rmSync(defaultBuild, { recursive: true, force: true }); });
 const stylesheets = (html) => html.replace(/\s*<link rel="stylesheet"[^>]*>/g, '');
 const versionless = (html) => html.replace(/\?v=[A-Za-z0-9._-]+/g, '?v=');
 
 await check('the real Staff page loads the messages of one language from fingerprinted files', () => {
-  const work = build();
-  try {
+  const work = builtSite();
+  {
     const out = path.join(work, 'public');
     const source = read('staff-os-v5.html');
     const built = fs.readFileSync(path.join(out, 'staff-os-v5.html'), 'utf8');
@@ -199,9 +203,24 @@ await check('the real Staff page loads the messages of one language from fingerp
     const sizes = Object.fromEntries(LANGUAGES.map((code) => [code, fs.statSync(path.join(out, FILES[code].slice(1))).size]));
     const whole = fs.statSync(path.join(out, 'app/messages-staff.js')).size;
     assert.ok(sizes.ckb < whole / 5 && sizes.ar < whole * 0.75 && sizes.en < whole * 0.7, `bytes: ${JSON.stringify(sizes)} of ${whole}`);
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true });
   }
+});
+
+// The loader stops the page from being read until it arrives, so it must not wait behind
+// the big script preloads or the stylesheets: it is the first file the head asks for,
+// after the language runtime.
+await check('the Staff page asks for its messages loader before the preloads and the stylesheets', () => {
+  const built = fs.readFileSync(path.join(builtSite(), 'public', 'staff-os-v5.html'), 'utf8');
+  const head = built.slice(0, built.indexOf('</head>'));
+  const at = (pattern) => head.search(pattern);
+  const runtime = at(/<script src="\/app\/site-locale\.js\?v=[^"]+" defer><\/script>/);
+  const loader = at(/<script src="\/app\/messages-loader\.js\?v=/);
+  assert.ok(runtime > 0 && loader > runtime, 'the language runtime comes first, then its loader');
+  assert.equal(head.slice(0, runtime).search(/<script|<link rel="(?:preload|stylesheet|modulepreload)"/), -1, 'nothing is requested before the language runtime');
+  const preload = at(/<link rel="(?:preload|modulepreload)"/);
+  const stylesheet = at(/<link rel="stylesheet"/);
+  assert.ok(preload > loader, 'the preloads come after the loader');
+  assert.ok(stylesheet > loader, 'the stylesheets come after the loader');
 });
 
 await check('GC_LOCALE_SPLIT=off builds the page with the whole catalogue', () => {
