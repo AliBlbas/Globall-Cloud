@@ -72,7 +72,11 @@ try {
   const loc = s => p.locator(s).first();
   const txt = s => loc(s).innerText();
   const click = s => loc(s).click();
-  const lang = v => loc('[data-site-lang]:visible').selectOption(v);
+  // A language may load its messages first (scripts/locale-split.mjs).
+  const lang = async v => {
+    await loc('[data-site-lang]:visible').selectOption(v);
+    await p.waitForFunction(value => window.GCLocale.lang === value, v);
+  };
   const fit = async selector => {
     const clipped = await p.locator(selector).evaluateAll(nodes=>nodes.filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+2).map(el=>[el.id || el.className,el.clientWidth,el.scrollWidth]));
     assert.deepEqual(clipped,[],JSON.stringify(clipped));
@@ -311,13 +315,13 @@ try {
   });
   await loc('#gcCashSave').evaluate(button=>{button.click();button.click()});
   await writeStarted;
-  await loc('[data-site-lang]:visible').selectOption('ar');
+  await lang('ar');
   assert.ok(await loc('#gcCashSave').isDisabled(), 'Language changes must not interrupt a pending cash entry');
   assert.equal(await loc('#gcCashForm [name=amount]').inputValue(), '150');
   releaseWrite();
   await loc('#gcCashStatus button').waitFor();
   assert.match(await txt('#gcCashStatus'), /[ء-ي]/);
-  await loc('[data-site-lang]:visible').selectOption('en');
+  await lang('en');
   assert.equal(await txt('#gcCashStatus button'), 'Refresh balances');
   assert.ok(await loc('#gcCashSave').isDisabled(), 'A recorded entry stays locked after a language switch');
   assert.equal(cash.length,1);

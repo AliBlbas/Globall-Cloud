@@ -161,13 +161,15 @@ try {
   await storage(1);
   await page.waitForFunction(()=>document.querySelector('[data-op="pending"]')?.textContent.includes('·'),null,{polling:120});
   assert.equal(posts.length,4); assert.equal(summaries.length,3);
-  const labels = await page.evaluate(() => {
+  // set() resolves once the language is shown; it may load its messages first.
+  const labels = await page.evaluate(async () => {
     const original=window.GCLocale.lang;
-    const results=['en','ar','ckb'].map(code => {
-      window.GCLocale.set(code);
-      return document.querySelector('[data-op="pending"]').textContent;
-    });
-    window.GCLocale.set(original);
+    const results=[];
+    for (const code of ['en','ar','ckb']) {
+      await window.GCLocale.set(code);
+      results.push(document.querySelector('[data-op="pending"]').textContent);
+    }
+    await window.GCLocale.set(original);
     return results;
   });
   assert.deepEqual(labels,['Pending scans · 1','المسحات المعلّقة · 1','سکانە چاوەڕوانەکان · 1']);

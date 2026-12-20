@@ -40,8 +40,14 @@
   const recover = async () => {
     if (!window.GCLocale) await retryScript('/app/site-locale.js');
     if (!window.GCLocale || window.GCLocale.hasMessages) return;
-    const staff = document.querySelector('script[src^="/app/messages-staff.js?"]');
-    await retryScript(staff ? '/app/messages-staff.js' : '/app/messages-portal.js');
+    if (document.querySelector('script[data-gc-messages-ckb]')) {
+      // A messages file per language (scripts/locale-split.mjs): the runtime asks
+      // once more for the file of the language it shows, even if the loader failed.
+      await window.GCLocale.restore?.();
+    } else {
+      const staff = document.querySelector('script[src^="/app/messages-staff.js?"]');
+      await retryScript(staff ? '/app/messages-staff.js' : '/app/messages-portal.js');
+    }
     if (window.GCLocale.hasMessages) window.dispatchEvent(new Event('gc:localerestored'));
   };
   void recover();
