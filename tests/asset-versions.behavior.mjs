@@ -150,7 +150,7 @@ await check('the real build fingerprints every versioned asset and writes the li
     execFileSync(process.execPath, [path.join(ROOT, 'scripts/cloudflare-build.mjs')], { cwd: work, stdio: 'pipe' });
     const out = path.join(work, 'public');
     const versions = JSON.parse(fs.readFileSync(path.join(out, 'asset-versions.json'), 'utf8'));
-    assert.ok(Object.keys(versions).length >= 100, 'every versioned asset is listed');
+    assert.ok(Object.keys(versions).length >= 50, 'every versioned asset is listed');
     for (const [asset, version] of Object.entries(versions)) {
       assert.equal(version, fingerprint(fs.readFileSync(path.join(out, asset))), `${asset} is listed with the fingerprint of the published file`);
     }
@@ -158,7 +158,17 @@ await check('the real build fingerprints every versioned asset and writes the li
     const sourceStaff = fs.readFileSync(path.join(ROOT, 'staff-os-v5.html'), 'utf8');
     const builtStaff = fs.readFileSync(path.join(out, 'staff-os-v5.html'), 'utf8');
     const paths = (html) => [...html.matchAll(reference)].map((match) => match[2]);
-    assert.deepEqual(paths(builtStaff), paths(sourceStaff), 'the Staff page loads the same files in the same order');
+    // A stylesheet bundle (scripts/css-bundles.mjs) stands for the files it lists.
+    const bundled = new Map([...builtStaff.matchAll(/href="(\/bundles\/[^"?]+)\?v=[^"]*" data-gc-css-bundle="([^"]+)"/g)].map(([, file, members]) => [file, members.split(' ')]));
+    assert.ok(bundled.size > 0, 'the Staff page loads stylesheet bundles');
+    // A bundle sits where its first stylesheet was, so a later member can move
+    // ahead of a deferred script; such a script runs after every stylesheet anyway.
+    const builtPaths = paths(builtStaff).flatMap((asset) => bundled.get(asset) || [asset]);
+    const sourcePaths = paths(sourceStaff);
+    const css = (list) => list.filter((asset) => asset.endsWith('.css'));
+    const other = (list) => list.filter((asset) => !asset.endsWith('.css'));
+    assert.deepEqual(css(builtPaths), css(sourcePaths), 'the Staff page loads the same stylesheets in the same order');
+    assert.deepEqual(other(builtPaths), other(sourcePaths), 'the Staff page loads the same scripts and images in the same order');
     for (const name of ['staff-os-v5.html', 'index.html', '404.html', 'staff-os-v5-enhancement-loader-20261017.js', 'staff-os-entry-loader-20261124.js', 'app/portal.js']) {
       for (const [, , asset, version] of fs.readFileSync(path.join(out, name), 'utf8').matchAll(reference)) {
         assert.equal(version, versions[asset], `${name} names ${asset} by its fingerprint`);

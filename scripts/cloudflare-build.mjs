@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { versionAssets } from './asset-versions.mjs';
+import { bundleStylesheets, minifyStylesheet } from './css-bundles.mjs';
 
 const root = process.cwd();
 const out = path.join(root, 'public');
@@ -56,6 +57,31 @@ for (const name of fs.readdirSync(root)) {
   if (ROOT_ASSET.test(name) && fs.statSync(path.join(root, name)).isFile()) copyFile(name);
 }
 for (const directory of DIRECTORIES) copyTree(directory);
+
+// Join each run of adjacent Staff stylesheets into one file, in the same order
+// (scripts/css-bundles.mjs). A stylesheet that any published script, or a script
+// in the page, names keeps its own link, because that script may look for it.
+// The separate files stay published. GC_CSS_BUNDLES=off builds the page with its
+// separate stylesheets.
+if (process.env.GC_CSS_BUNDLES !== 'off') {
+  const scripts = published.filter((relative) => relative.endsWith('.js')).map((relative) => fs.readFileSync(path.join(out, relative), 'utf8')).join('\n');
+  const readPublished = (file) => {
+    const target = path.join(out, file.slice(1));
+    return fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : undefined;
+  };
+  for (const [page, name] of [['staff-os-v5.html', 'staff']]) {
+    const { html, bundles } = bundleStylesheets(fs.readFileSync(path.join(out, page), 'utf8'), {
+      page: name, read: readPublished, scripts, minify: minifyStylesheet,
+    });
+    fs.writeFileSync(path.join(out, page), html, 'utf8');
+    for (const bundle of bundles) {
+      const relative = bundle.path.slice(1);
+      fs.mkdirSync(path.dirname(path.join(out, relative)), { recursive: true });
+      fs.writeFileSync(path.join(out, relative), bundle.content, 'utf8');
+      published.push(relative);
+    }
+  }
+}
 
 // Name every asset a page loads by a fingerprint of its content (see
 // scripts/asset-versions.mjs). functions/_middleware.js reads asset-versions.json
