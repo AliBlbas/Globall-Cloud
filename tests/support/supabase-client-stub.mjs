@@ -19,7 +19,7 @@ export function createClient(url, key) {
       },
     },
     // Echo the RPC arguments so tests can assert what was sent; a replayed idempotency key is not simulated here.
-    rpc: async (name, args) => { (fixtures.__rpc ??= []).push({ name, args }); if (fixtures.__rpcError) return { data: null, error: { message: fixtures.__rpcError } }; if (fixtures.__rpcResults && name in fixtures.__rpcResults) { const v = fixtures.__rpcResults[name]; return { data: typeof v === 'function' ? v(args) : v, error: null } } return { data: { id: 'tx1', invoice_id: args?.p_invoice_id ?? null, amount: args?.p_amount ?? null }, error: null } },
+    rpc: async (name, args) => { (fixtures.__rpc ??= []).push({ name, args }); if (fixtures.__rpcError) return { data: null, error: { message: fixtures.__rpcError } }; if (fixtures.__rpcErrors?.[name]) return { data: null, error: fixtures.__rpcErrors[name] }; if (fixtures.__rpcResults && name in fixtures.__rpcResults) { const v = fixtures.__rpcResults[name]; return { data: typeof v === 'function' ? v(args) : v, error: null } } return { data: { id: 'tx1', invoice_id: args?.p_invoice_id ?? null, amount: args?.p_amount ?? null }, error: null } },
     // Private bucket stand-in: uploads and removals are recorded, signed URLs are fake.
     storage: { from(bucket) { return {
       upload: async (path) => { if (fixtures.__uploadError) return { data: null, error: { message: fixtures.__uploadError } }; (fixtures.__uploads ??= []).push({ bucket, path }); return { data: { path }, error: null } },
@@ -58,11 +58,22 @@ export function createClient(url, key) {
         }, ilike(col, val) { (fixtures.__ilikes ??= []).push({ table, col, val }); return q },
         eq(col, val) { (fixtures.__eqs ??= []).push({ table, col, val }); rows = rows.filter(r => String(r[col]) === String(val)); return q },
         neq(col, val) { rows = rows.filter(r => String(r[col]) !== String(val)); return q },
-        maybeSingle: async () => fixtures.__dbError === table ? { data:null, error:{ message:'relation "secret_table" does not exist' } } : ({ data: shaped()[0] ?? null, error: null }),
+        maybeSingle: async () => {
+          if (fixtures.__waitRead) await fixtures.__waitRead(table)
+          return fixtures.__dbError === table ? { data:null, error:{ message:'relation "secret_table" does not exist' } } : { data: shaped()[0] ?? null, error: null }
+        },
         single: async () => { if (insertError) return { data: null, error: insertError }; const row = shaped()[0]; return { data: row ?? null, error: row ? null : { message: 'none' } } },
         insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); if (v && !Array.isArray(v)) inserted = v; insertError = fixtures.__insertErrors?.[table]?.shift() ?? null; return q }, update(v) { (fixtures.__writes ??= []).push({ table, op:'update', v }); patch = v; return q }, upsert(v) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); return q },
         delete() { (fixtures.__writes ??= []).push({ table, op:'delete' }); return q },
-        then(res) { if (insertError) return res({ data: null, error: insertError }); if (fixtures.__dbError === table) return res({ data: null, error: { message: 'relation "secret_table" does not exist' } }); return res({ data: slice(), error: null }) },
+        then(res, reject) {
+          const finish = () => {
+            if (insertError) return res({ data: null, error: insertError })
+            if (fixtures.__dbError === table) return res({ data: null, error: { message: 'relation "secret_table" does not exist' } })
+            return res({ data: slice(), error: null })
+          }
+          if (fixtures.__waitRead && !inserted && !patch) return fixtures.__waitRead(table).then(finish, reject)
+          return finish()
+        },
       }
       return q
     },

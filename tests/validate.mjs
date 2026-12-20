@@ -313,7 +313,10 @@ const surfaceChecks = [
   })()],
   ['each Erbil scan is answered in one round of database reads', (() => {
     const fn = read('supabase/functions/cargo-loads/index.ts')
-    return fn.includes("parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),")
+    return fn.includes('const [item, load, progress] = await Promise.all([')
+      && fn.includes("admin.rpc('gc_scan_load_progress', { p_load_id: scan.load_id, p_item_id: scan.item_id })")
+      && fn.includes('validScanProgress(cartons, loadProgress)') && existsSync(join(ROOT, 'tests/scan-progress.sql'))
+      && fn.includes("parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),")
       && fn.includes("const [items, parcels] = await Promise.all([loadItemBoxes(admin, loadId), parcelsWhere(admin, 'load_id', loadId)])")
   })()],
   ['payments, debts and carton scans live in server-only tables and functions', (() => {
@@ -333,7 +336,7 @@ const surfaceChecks = [
       && add.includes('p_user_id: user.id, p_staff_id: null') && add.includes("['added', 'exists', 'received'].includes(result)") && !/holder/.test(add)
       && cancel.includes(".eq('directory_customer_id', customer.id).eq('status', 'waiting')")
       && /added_by: row\.created_by_staff \? 'staff' : 'customer',/.test(self) && (self.match(/created_by_staff/g) || []).length === 2
-      && fn.includes('prealert = await findPrealert(admin, tracking)') && fn.includes('p_user_id: null, p_staff_id: staff.id,')
+      && fn.includes('tracking ? findPrealert(admin, tracking) : null') && fn.includes('const prealert = readResult(announced)') && fn.includes('p_user_id: null, p_staff_id: staff.id,')
       && ['staffPrealertAdd', 'staffPrealertCancel', 'prealertList'].every((f) => new RegExp('async function ' + f + '\\([^)]*\\)[^{]*\\{\\s*if \\(!can\\.manage\\) throw forbidden\\(\\)').test(fn))
       && cargoLoadsModule.includes('function prealertsModal(') && cargoLoadsModule.includes('window.confirm(') && cargoLoadsStyles.includes('.gl-pre')
       && index.includes('id="prealertCard"') && index.includes('id="prealertForm"') && portal.includes("customerApi('prealert_add'") && portal.includes("customerApi('prealert_cancel'")

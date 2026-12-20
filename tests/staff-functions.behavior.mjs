@@ -707,6 +707,68 @@ ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_
 
   // camera scan of one customer's many parcels (bulk): no notice per parcel, numbers pre-registered for someone else are held
   const SESSION = 'bbbbbbbb-2222-4222-8222-000000000001'
+  // Reads that wait on the same event loop turn form one group. There
+  // are no wall-clock thresholds on these branch and pricing checks.
+  const timedReceive = { action:'receive', gc_code:'GC-1001', boxes:1, tracking_number:'JTE900000000808', bulk:'1', session:SESSION }
+  for (const [role, load_id, item_type, expected] of [['warehouse_uae',L1,'SHEIN',1.25],['wh-china',L4,'GENERAL',180]]) {
+    preset()
+    const reads = ['cargo_parcels','cargo_prealerts','customer_directory','cargo_customer_rates','cargo_rate_card']
+    const rounds = []
+    let current
+    fixtures.__waitRead = async table => {
+      if (!reads.includes(table)) return
+      if (!current) {
+        const work = []
+        rounds.push(work)
+        current = {work, pending:new Promise(resolve => setImmediate(() => { current=null; resolve() }))}
+      }
+      current.work.push(table)
+      await current.pending
+    }
+    try {
+      r = await multipart(role,{...timedReceive,load_id,item_type})
+    } finally { delete fixtures.__waitRead }
+    const row = fixtures.__rpc.find(x=>x.name==='cargo_receive_reviewed_v1')?.args
+    ok(`cargo ${role} validates ownership then prices in two independent read groups`,
+      r.status===200 && row?.p_rate_usd_per_kg===expected && rounds.length===2 &&
+      rounds[0].sort().join()===reads.slice(0,3).sort().join() && rounds[1].sort().join()===reads.slice(3).sort().join(), JSON.stringify([rounds,r.status,row?.p_rate_usd_per_kg]))
+  }
+  preset(); fixtures.__dbError='cargo_prealerts'
+  r = await multipart('warehouse_uae',{...timedReceive,load_id:L1,item_type:'SHEIN',tracking_number:'JTE111222333'})
+  ok('duplicate wins over unavailable pre-alert lookup',r.status===409 && r.body.code==='duplicate_parcel' && !fixtures.__rpc.length && !fixtures.__uploads.length, JSON.stringify(r))
+  r = await get('warehouse_uae','view=parcel&tracking=JTE111222333')
+  ok('duplicate lookup does not expose a pre-alert or fail if it is down',r.status===200 && r.body.parcel?.tracking_number==='JTE111222333' && !r.body.prealert, JSON.stringify(r))
+  delete fixtures.__dbError
+  for (const table of ['cargo_prealerts','cargo_parcels','customer_directory','cargo_customer_rates']) {
+    preset(); fixtures.__dbError = table
+    r = await multipart('warehouse_uae',{...timedReceive,load_id:L1,item_type:'SHEIN'},[photo()])
+    delete fixtures.__dbError
+    ok(`cargo ${table} failure holds intake before uploading or writing`,
+      r.status===500 && !fixtures.__rpc.length && !fixtures.__uploads.length && !fixtures.__writes.length, JSON.stringify(r))
+  }
+  preset(); fixtures.__dbError='cargo_rate_card'
+  fixtures.cargo_customer_rates[0].sell_usd_per_kg=0
+  r = await multipart('warehouse_uae',{...timedReceive,load_id:L1,item_type:'SHEIN'})
+  ok('a specific zero price still wins when the default is unavailable',r.status===200 &&
+    fixtures.__rpc.find(x=>x.name==='cargo_receive_reviewed_v1')?.args.p_rate_usd_per_kg===0,JSON.stringify(r))
+  preset(); r = await multipart('wh-china',{...timedReceive,load_id:L4,item_type:'GENERAL'})
+  delete fixtures.__dbError
+  ok('an unavailable default without a specific price blocks receipt',r.status===500 && !fixtures.__rpc.length,JSON.stringify(r))
+  preset(); fixtures.__dbError='cargo_customer_rates'
+  r = await get('super_admin','view=rates&origin=dubai&mode=land&names_only=1')
+  ok('type list loads on its own without customer rates, amounts or names',
+    r.status===200 && !r.body.customer_rates && r.body.types?.[0]?.item_type==='SHEIN' && r.body.types.every(t=>Object.keys(t).length===1),JSON.stringify(r))
+  r = await get('super_admin','view=customer&code=GC-1001&intake=1')
+  delete fixtures.__dbError
+  ok('intake lookup omits private rate history for managers too',r.status===200 && r.body.customer?.gc_code==='GC-1001' && !r.body.customer.rates,JSON.stringify(r))
+  for (const origin of ['https://globallcloud.com','https://globall-cloud.pages.dev','https://other.invalid']) {
+    const options=await h(new Request('https://x.test/functions/v1/cargo-loads',{method:'OPTIONS',headers:{origin}}))
+    ok(`only an approved preflight may reuse CORS checks for ${origin}`,
+      options.headers.get('access-control-max-age')===(origin.endsWith('.invalid')?null:'600') &&
+      options.headers.get('cache-control')==='no-store' && options.headers.get('vary')==='Origin' &&
+      (options.headers.get('access-control-allow-origin')===origin)===!origin.endsWith('.invalid'))
+  }
+
   const notices = () => fixtures.__writes.filter(w => w.table==='customer_notifications')
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:0, pieces:1, tracking_number:'JTE900000000101', carrier:'J&T', read_method:'barcode', bulk:'1', session:SESSION })
   { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_reviewed_v1')?.args
@@ -931,6 +993,56 @@ for (const who of ['warehouse_uae', 'driver', 'finance', 'wh-china']) {
   reset(); addStickers(); r = await post(who, { action:'erbil_scan', data:{ tracking:STK1 } })
   ok(`cargo erbil scan by ${who} is refused`, r.status===403 && !fixtures.__rpc.length, JSON.stringify(r))
 }
+{
+  const scan = () => post('warehouse_erbil', {action:'erbil_scan',data:{tracking:STK1,load_id:L1}})
+  const fast = () => {
+    reset(); addStickers()
+    const item = fixtures.cargo_load_items.find(row => row.id===IT1)
+    const parcels = fixtures.cargo_parcels.filter(row => row.item_id===IT1)
+    fixtures.__rpcResults.gc_scan_load_progress = () => ({
+      cartons:lastModule.cartonProgress(item,parcels),
+      load_cartons:{lines:2,lines_complete:0,expected:4,in_erbil:1,missing:3},
+    })
+  }
+  fast()
+  const readTables = []
+  fixtures.__waitRead = async table => { readTables.push(table) }
+  try { r = await scan() } finally { delete fixtures.__waitRead }
+  const progress = fixtures.__rpc.find(x=>x.name==='gc_scan_load_progress')
+  ok('Erbil totals use the actual scanned item and load even if another load is on screen',
+    r.status===200 && r.body.other_load && progress?.args.p_load_id===L2 && progress.args.p_item_id===IT1 &&
+    r.body.cartons.in_erbil===1 && r.body.load_cartons.expected===4 && r.body.cartons.not_scanned.length===2,JSON.stringify(r))
+  ok('a scan returns progress without downloading the load or item parcel lists',
+    !readTables.includes('cargo_parcels') && readTables.filter(t=>t==='cargo_load_items').length===1,JSON.stringify(readTables))
+  const fastResponse = r.body
+  for (const code of ['PGRST202','42883']) {
+    reset(); addStickers()
+    fixtures.__rpcErrors = {gc_scan_load_progress:{code,message:'missing function'}}
+    try { r = await scan() } finally { delete fixtures.__rpcErrors }
+    ok('old schema keeps exactly the same progress and warning for '+code,
+      r.status===200 && JSON.stringify(r.body.cartons)===JSON.stringify(fastResponse.cartons) &&
+      JSON.stringify(r.body.load_cartons)===JSON.stringify(fastResponse.load_cartons) && r.body.other_load, JSON.stringify(r))
+  }
+  for (const reason of ['denied','bad totals','missing list']) {
+    fast()
+    if (reason==='denied') fixtures.__rpcErrors={gc_scan_load_progress:{code:'42501',message:'permission denied'}}
+    else {
+      const progress = fixtures.__rpcResults.gc_scan_load_progress
+      fixtures.__rpcResults.gc_scan_load_progress = () => {
+        const data = progress()
+        if (reason==='bad totals') data.cartons.complete = true
+        else data.cartons.not_scanned = []
+        return data
+      }
+    }
+    try { r = await scan() } finally { delete fixtures.__rpcErrors }
+    ok(`invalid progress (${reason}) never sends a premature completion notice or repeats the scan`,
+      r.status===500 && !fixtures.__writes.some(w=>w.table==='customer_notifications') &&
+      fixtures.__rpc.filter(x=>x.name==='cargo_erbil_scan_v1').length===1, JSON.stringify(r))
+  }
+}
+// Also run the existing multi-carton suite through the rolling-deploy path.
+fixtures.__rpcErrors={gc_scan_load_progress:{code:'PGRST202',message:'schema cache updating'}}
 reset(); addStickers(); r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK1.toLowerCase(), load_id:L2 } })
 { const a = fixtures.__rpc.find(x => x.name==='cargo_erbil_scan_v1')?.args
   ok('cargo erbil scan sends the cleaned code and who scanned', r.status===200 && a?.p_tracking===STK1 && a.p_actor==='warehouse_erbil', JSON.stringify([r, a]))
@@ -946,6 +1058,7 @@ r = await post('wh-erbil', { action:'erbil_scan', data:{ tracking:'JTE111222333'
 { const n = fixtures.__writes.find(w => w.table==='customer_notifications')?.v
   ok('cargo the last carton completes the line and tells the customer once', r.status===200 && r.body.cartons.complete===true && r.body.cartons.missing===0 && n?.event_key===`cargo:${IT1}:erbil-cartons` && n.kind==='cargo_erbil_cartons' && n.body.includes('⁦3/3⁩'), JSON.stringify([r.body.cartons, n]))
   ok('cargo a carton of another load than the one open on screen is flagged', r.body.other_load===true, JSON.stringify(r.body)) }
+delete fixtures.__rpcErrors
 r = await get('warehouse_erbil', `view=load&id=${L2}`)
 { const it = r.body.items?.find(i => i.id===IT1)
   ok('cargo load detail counts cartons in Erbil per line and per load', it?.cartons_expected===3 && it.cartons_in_erbil===3 && it.cartons_registered===3 && r.body.load.cartons_expected===4 && r.body.load.cartons_in_erbil===3, JSON.stringify([it, r.body.load])) }

@@ -100,6 +100,8 @@ const cors = (req: Request) => ({
   'Access-Control-Allow-Origin': ORIGINS.has(req.headers.get('origin') || '') ? (req.headers.get('origin') || '') : 'https://globall-cloud.pages.dev',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-supabase-auth-token',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+  // Browsers may reuse the approved preflight, never an authenticated reply.
+  ...(req.method === 'OPTIONS' && ORIGINS.has(req.headers.get('origin') || '') ? { 'Access-Control-Max-Age': '600' } : {}),
   'Cache-Control': 'no-store',
   'Vary': 'Origin',
 })
@@ -434,8 +436,8 @@ async function getItem(admin: any, id: string) {
   if (!data) throw new Fail(404, 'Line not found')
   return data
 }
-async function rateCard(admin: any, origin: string, mode: string) {
-  const { data, error } = await admin.from('cargo_rate_card').select('*').eq('origin', origin).eq('mode', mode).order('sort_order').order('item_type')
+async function rateCard(admin: any, origin: string, mode: string, namesOnly = false) {
+  const { data, error } = await admin.from('cargo_rate_card').select(namesOnly ? 'item_type,is_active' : '*').eq('origin', origin).eq('mode', mode).order('sort_order').order('item_type')
   if (error) throw error
   return data ?? []
 }
@@ -582,11 +584,11 @@ async function itemDetail(admin: any, can: Caps, id: string) {
   }
 }
 
-async function rates(admin: any, can: Caps, origin = 'dubai', mode = 'land') {
+async function rates(admin: any, can: Caps, origin = 'dubai', mode = 'land', namesOnly = false) {
   const r0 = route(origin, mode)
-  const card = await rateCard(admin, r0.origin, r0.mode)
+  const card = await rateCard(admin, r0.origin, r0.mode, namesOnly || !can.money)
   const head = { origin: r0.origin, mode: r0.mode, billing_unit: r0.billing_unit }
-  if (!can.money) return { ...head, types: card.filter((r: any) => r.is_active !== false).map((r: any) => ({ item_type: r.item_type })) }
+  if (namesOnly || !can.money) return { ...head, types: card.filter((r: any) => can.money || r.is_active !== false).map((r: any) => ({ item_type: r.item_type })) }
   const { data, error } = await admin.from('cargo_customer_rates').select('directory_customer_id,item_type,sell_usd_per_kg,updated_at').eq('origin', r0.origin).eq('mode', r0.mode).order('item_type')
   if (error) throw error
   const custRates = data ?? []
@@ -610,7 +612,7 @@ async function customerLookup(admin: any, can: Caps, url: URL) {
   const c = await findCustomer(admin, gc)
   if (!c) return { customer: null }
   const out: Record<string, unknown> = { id: c.id, gc_code: c.gc_code || gc, name: c.name, whatsapp_phone: c.whatsapp_phone || c.phone || null, whatsapp_group_name: c.whatsapp_group_name || null, has_account: Boolean(c.auth_user_id), is_active: c.is_active !== false }
-  if (can.money) {
+  if (can.money && url.searchParams.get('intake') !== '1') {
     const r = await admin.from('cargo_customer_rates').select('origin,mode,item_type,sell_usd_per_kg').eq('directory_customer_id', c.id)
     if (r.error) throw r.error
     out.rates = r.data ?? []
@@ -640,12 +642,19 @@ async function findParcel(admin: any, tracking: string, session: string | null =
     kind: p.kind === 'sticker' ? 'sticker' : 'carrier', carton_no: p.carton_no ?? null, carton_total: p.carton_total ?? null,
     ...(session ? { this_scan: p.receive_session === session } : {}) }
 }
+// Overlap independent reads, then check them in the same priority order
+// as before. A duplicate must still win over an unrelated lookup error.
+function readResult<T>(result: PromiseSettledResult<T>): T {
+  if (result.status === 'rejected') throw result.reason
+  return result.value
+}
 async function parcelLookup(admin: any, can: Caps, url: URL) {
   if (!can.origins.length && !can.erbil && !can.rates) throw forbidden()
   const tracking = cleanTracking(url.searchParams.get('tracking'))
   if (!tracking) throw bad('Tracking number is required')
-  const parcel = await findParcel(admin, tracking)
-  return { parcel, prealert: parcel ? null : await findPrealert(admin, tracking) }
+  const [seen, alert] = await Promise.allSettled([findParcel(admin, tracking), findPrealert(admin, tracking)])
+  const parcel = readResult(seen)
+  return { parcel, prealert: parcel ? null : readResult(alert) }
 }
 
 // ---------- pre-alerts ----------
@@ -952,19 +961,22 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const wantStickers = !bulk && YES.has(text(form.get('stickers')).toLowerCase())
   const stickerCount = boxes > 0 ? boxes : 1
   if (wantStickers && stickerCount > MAX_STICKERS) throw bad(`At most ${MAX_STICKERS} stickers can be printed at once`)
-  let prealert: Awaited<ReturnType<typeof findPrealert>> = null
-  if (tracking) {
-    const seen = await findParcel(admin, tracking, session)
-    if (seen) throw new Fail(409, 'This parcel was already received.', { code: 'duplicate_parcel', parcel: seen })
-    prealert = await findPrealert(admin, tracking)
-  }
   const rawGc = text(form.get('gc_code'))
+  let gc = rawGc ? cleanGc(rawGc) : null
+  // Start only after checking the actor, branch, state and local fields.
+  // Nothing is uploaded or written until every required check succeeds.
+  const [prior, announced, recipient] = await Promise.allSettled([
+    tracking ? findParcel(admin, tracking, session) : null,
+    tracking ? findPrealert(admin, tracking) : null,
+    gc ? findCustomer(admin, gc) : null,
+  ])
+  const seen = readResult(prior)
+  if (seen) throw new Fail(409, 'This parcel was already received.', { code: 'duplicate_parcel', parcel: seen })
+  const prealert = readResult(announced)
   let customer: any = null
-  let gc: string | null = null
   if (rawGc) {
-    gc = cleanGc(rawGc)
     if (!gc) throw bad('GC customer code is not valid')
-    customer = await findCustomer(admin, gc)
+    customer = readResult(recipient)
     if (!customer) throw new Fail(404, `Customer ${gc} was not found`)
     gc = customer.gc_code || gc
   } else if (prealert && !text(form.get('customer_label'))) {
@@ -983,17 +995,18 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     })
   }
 
-  let rate: number | null = null
-  if (customer) {
-    const r = await admin.from('cargo_customer_rates').select('sell_usd_per_kg').eq('directory_customer_id', customer.id).eq('origin', origin).eq('mode', mode).eq('item_type', type).maybeSingle()
-    if (r.error) throw r.error
-    if (r.data) rate = Number(r.data.sell_usd_per_kg)
-  }
-  if (rate === null) {
-    const r = await admin.from('cargo_rate_card').select('sell_usd_per_kg,is_active').eq('origin', origin).eq('mode', mode).eq('item_type', type).maybeSingle()
-    if (r.error) throw r.error
-    if (r.data) rate = Number(r.data.sell_usd_per_kg)
-  }
+  // Read both prices for the same route. Only consult the default when
+  // there is no customer-specific row. A zero price is also an override.
+  const [specific, standard] = await Promise.allSettled([
+    customer ? admin.from('cargo_customer_rates').select('sell_usd_per_kg').eq('directory_customer_id', customer.id)
+      .eq('origin', origin).eq('mode', mode).eq('item_type', type).maybeSingle() : null,
+    admin.from('cargo_rate_card').select('sell_usd_per_kg').eq('origin', origin).eq('mode', mode).eq('item_type', type).maybeSingle(),
+  ])
+  const override = readResult(specific)
+  if (override?.error) throw override.error
+  const price = override?.data ? override : readResult(standard)
+  if (price.error) throw price.error
+  const rate = price.data ? Number(price.data.sell_usd_per_kg) : null
 
   const review = tracking ? scanEvidence(form,gc,readMethod) : null
   const up = await uploadPhotos(admin, form, `cargo/${loadId}/${origin}/${receivedOn}`, false)
@@ -1344,6 +1357,19 @@ async function loadCartons(admin: any, loadId: string) {
   return { lines: items.length, lines_complete: complete, expected, in_erbil: inErbil, missing: Math.max(0, expected - inErbil) }
 }
 
+function validScanProgress(c: ReturnType<typeof cartonProgress>, l: Awaited<ReturnType<typeof loadCartons>>) {
+  if (!c || !l || !Array.isArray(c.not_scanned) || c.not_scanned.length > 60) return false
+  const counts = [c.expected, c.registered, c.in_erbil, c.delivered, c.missing, c.unlabelled,
+    l.lines, l.lines_complete, l.expected, l.in_erbil, l.missing]
+  return counts.every(n => Number.isSafeInteger(n) && n >= 0)
+    && c.in_erbil <= c.registered && c.delivered <= c.registered
+    && c.missing === c.expected - c.in_erbil && c.unlabelled === Math.max(0, c.expected - c.registered)
+    && c.complete === (c.expected > 0 && c.missing === 0)
+    && c.not_scanned.length === Math.min(60, c.registered - c.in_erbil)
+    && l.lines > 0 && l.lines_complete <= l.lines && l.missing === l.expected - l.in_erbil
+    && l.expected >= c.expected && l.in_erbil >= c.in_erbil && l.missing >= c.missing
+}
+
 // Scan a carton in at Erbil: "GC-244 · SHEIN · 4 of 5 cartons".
 async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
   if (!can.erbil) throw forbidden('Only Erbil warehouse staff can scan goods in')
@@ -1354,13 +1380,26 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
   if (error) throw error
   const scan = Array.isArray(data) ? data[0] : data
   if (!scan?.item_id) throw new Error('cargo_erbil_scan_v1 returned no row')
-  // Every read after the scan runs at once, so a carton is answered in one round trip
-  // (a customer with 150 cartons is scanned one after another).
-  const [item, load, itemParcels, loadProgress] = await Promise.all([
+  // Only the scan's own trusted IDs may choose a load. The on-screen
+  // filter is checked separately for a different-load warning.
+  const [item, load, progress] = await Promise.all([
     getItem(admin, scan.item_id), getLoad(admin, scan.load_id),
-    parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),
+    admin.rpc('gc_scan_load_progress', { p_load_id: scan.load_id, p_item_id: scan.item_id }),
   ])
-  const cartons = cartonProgress(item, itemParcels)
+  let cartons: ReturnType<typeof cartonProgress>, loadProgress: Awaited<ReturnType<typeof loadCartons>>
+  if (progress.error?.code === 'PGRST202' || progress.error?.code === '42883') {
+    // Older installations or a PostgREST schema cache refresh only.
+    const [itemParcels, totals] = await Promise.all([
+      parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),
+    ])
+    cartons = cartonProgress(item, itemParcels)
+    loadProgress = totals
+  } else {
+    if (progress.error) throw progress.error
+    cartons = progress.data?.cartons
+    loadProgress = progress.data?.load_cartons
+    if (!validScanProgress(cartons, loadProgress)) throw new Error('Invalid scan progress')
+  }
   let notification = null
   if (scan.first_scan && cartons.complete) {
     notification = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil-cartons`, 'cargo_erbil_cartons', 'کارتۆنەکانت گەیشتنە هەولێر',
@@ -1713,7 +1752,7 @@ Deno.serve(async (req) => {
       if (view === 'loads') return json(req, { ok: true, can, ...(await listLoads(admin, can, url)) })
       if (view === 'load') return json(req, { ok: true, can, ...(await loadDetail(admin, can, uuid(url.searchParams.get('id'), 'Load id'))) })
       if (view === 'item') return json(req, { ok: true, can, ...(await itemDetail(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
-      if (view === 'rates') return json(req, { ok: true, can, ...(await rates(admin, can, url.searchParams.get('origin') || 'dubai', url.searchParams.get('mode') || 'land')) })
+      if (view === 'rates') return json(req, { ok: true, can, ...(await rates(admin, can, url.searchParams.get('origin') || 'dubai', url.searchParams.get('mode') || 'land', url.searchParams.get('names_only') === '1')) })
       if (view === 'customer') return json(req, { ok: true, ...(await customerLookup(admin, can, url)) })
       if (view === 'parcel') return json(req, { ok: true, ...(await parcelLookup(admin, can, url)) })
       if (view === 'delivery') return json(req, { ok: true, can, ...(await deliveryLookup(admin, can, url)) })
