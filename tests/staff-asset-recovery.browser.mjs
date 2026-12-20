@@ -6,7 +6,13 @@ const browser = await launchStaffBrowser();
 const entry = '/staff-os-entry-loader-20261124.js';
 const sdk = '/vendor/supabase-2.120.0.js';
 const controller = '/staff-os-v5-20261017.js';
-const css = '/gc-staff-console-polish-20261216.css';
+// The build may load this stylesheet inside a bundle (scripts/css-bundles.mjs);
+// the failure is then simulated on the bundle that carries it.
+const polish = '/gc-staff-console-polish-20261216.css';
+const servedStaff = await (await fetch(new URL('/staff-os-v5.html', process.env.GC_SITE_URL || 'http://127.0.0.1:8788'))).text();
+const css = [...servedStaff.matchAll(/href="(\/bundles\/[^"?]+)\?v=[^"]*" data-gc-css-bundle="([^"]+)"/g)]
+  .find(([, , members]) => members.split(' ').includes(polish))?.[1] || polish;
+assert.ok(servedStaff.includes(`href="${css}?v=`), `the Staff page loads ${css}`);
 const desk = '/app/staff-workspace.js';
 const deskCSS = '/app/staff-workspace.css';
 const messages = '/app/messages-staff.js';
