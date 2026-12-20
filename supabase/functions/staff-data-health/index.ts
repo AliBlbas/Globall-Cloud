@@ -46,18 +46,25 @@ Deno.serve(async (req) => {
     const db = createClient(url, service, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
     })
-    const staffResult = await db.from('staff')
+    // Auth has accepted the caller, so the staff row and the counts are read
+    // together. The counts are sent only after the staff check below passes,
+    // and the database function refuses anyone but active staff by itself.
+    const staffRead = Promise.resolve(db.from('staff')
       .select('id,full_name,role,branch,is_active')
       .eq('id', user.data.user.id)
-      .maybeSingle()
+      .maybeSingle())
+    // Database aggregation respects the caller's branch, the active batch
+    // state and the shipment lifecycle, including datasets above REST limits.
+    const countsRead = Promise.resolve(db.rpc('gc_operational_counts',{p_actor:user.data.user.id}))
+    countsRead.catch(() => {}) // a 403 or a failed staff read leaves it unawaited
+
+    const staffResult = await staffRead
     if (staffResult.error) throw staffResult.error
     if (!staffResult.data?.is_active || !ROLES.has(String(staffResult.data.role))) {
       return out(req, { error: 'Staff permission required' }, 403)
     }
 
-    // Database aggregation respects the caller's branch, the active batch
-    // state and the shipment lifecycle, including datasets above REST limits.
-    const counts = await db.rpc('gc_operational_counts',{p_actor:user.data.user.id})
+    const counts = await countsRead
     if (counts.error || !counts.data?.quality || !counts.data?.workflow) throw Error('status')
     return out(req, {ok:true, generated_at:new Date().toISOString(), staff:staffResult.data,
       quality:counts.data.quality, workflow:counts.data.workflow})
