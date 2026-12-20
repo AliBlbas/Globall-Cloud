@@ -28,6 +28,7 @@ window.GCLocale?.register([
   ["دڵنیابە ئەمە ژمارەی گەیاندنە، ژمارەی داواکاری یان کاڵا نییە.", "تأكّد أن هذا رقم الشحنة وليس رقم الطلب أو المنتج.", "Check that this is the tracking number, not an order number or product code."],
   ["کڕیاری هەڵبژێردراو", "العميل المحدد", "Selected customer"],
   ["تۆماری پێشوەختە", "التسجيل المسبق", "Pre-registered for"],
+  ["چاوەڕێی پشتڕاستکردنەوەی سێرڤەر", "بانتظار تأكيد الخادم", "Awaiting server confirmation"],
   ["کۆدی سەر لیبڵ", "الرمز على الملصق", "Code on label"],
   ["دڵنیایت دەتەوێت ئەم پارسێلە بۆ {0} تۆمار بکەیت؟", "هل أنت متأكد من تسجيل هذا الطرد للعميل {0}؟", "Are you sure you want to register this parcel for {0}?"],
   ["دواتر بڕیار دەدەم", "أقرّر لاحقاً", "Decide later"],

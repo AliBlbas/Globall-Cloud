@@ -63,3 +63,91 @@ export async function runLabels({page,posts,dialog,button,label,longLabel,errors
   assert.equal(totals.automatic,totals.same,'Clear matching synthetic labels must pass without a second question');
   assert.equal(totals.correctlyRead,totals.printed,'All printed fixture codes should be read in full');
 }
+
+// GC_PARCEL_RUN=burst node tests/cargo-customer-check.browser.mjs
+// The first receipt cannot finish while the other parcels are scanned.
+// The only inputs are generated labels and the staffPage network mocks.
+export async function runBurst({page,posts,dialog,button,label,longLabel,errors,selected}) {
+  assert.ok(['GC-244','GC-340'].includes(selected));
+  const expected = [], timings = [], requests = [];
+  const path = '**/functions/v1/cargo-loads**';
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const block = async route => {
+    const req = route.request();
+    if (req.method() === 'POST' && req.headers()['content-type']?.startsWith('multipart/')) {
+      requests.push((req.postData() || '').match(/name="tracking_number"\r\n\r\n([^\r]*)/)?.[1]);
+      await gate;
+    }
+    return route.fallback();
+  };
+  await page.route(path,block);
+  const pending = page.locator('.gc-lr-pending bdi');
+  const began = Date.now();
+  try {
+    for (let i=0; i<12; i++) {
+      const code = (i % 2 ? 'JTE300000000' : '49000000000') + (810 + i);
+      const start = Date.now();
+      const turn = [0,2,-3,1,-2,3][i%6];
+      if (i % 2) await longLabel(code, selected.toLowerCase(), turn);
+      else await label(code, selected, {turn});
+      await page.waitForFunction(value => document.querySelector('.gc-lr-pending bdi')?.textContent === value ||
+        document.querySelector('.gc-lr-review[open]') != null,code,{timeout:12000});
+      timings.push(Date.now()-start);
+      assert.equal(await dialog.count(),0);
+      assert.equal(await pending.innerText(),code);
+      assert.equal(await page.locator('.gc-lr-live-status.ok,.gc-lr-matched').count(),0);
+      expected.push(code);
+      if (i === 3 || i === 9) {
+        await label(expected[0],selected);
+        await page.waitForTimeout(380);
+        assert.equal(await pending.innerText(),code,'a repeat must not replace a waiting receipt');
+      }
+      if (i === 6) {
+        const other = 'GC-240';
+        await label('49000000000899', other);
+        await dialog.waitFor({timeout:10000});
+        assert.equal(await dialog.getAttribute('data-reason'),'other');
+        assert.deepEqual(await dialog.locator('.gc-lr-pair bdi').allTextContents(),[other,selected]);
+        await button('skip').click();
+        await dialog.waitFor({state:'detached'});
+      }
+    }
+    const queuedMs = Date.now()-began;
+    assert.equal((await page.locator('#glModal [data-count]').textContent()).trim(),'0');
+    assert.deepEqual(requests,[expected[0]],'the network queue is ordered');
+    assert.equal(posts.length,0);
+    assert.match(await page.locator('.gc-lr-live-count').innerText(),/⏳\s*12/);
+    await page.waitForFunction(async ({n,selected}) => {
+      const db = await new Promise((resolve,reject) => {
+        const req = indexedDB.open('gc-receive-v1');
+        req.onsuccess = () => resolve(req.result); req.onerror = reject;
+      });
+      try {
+        const all = await new Promise((resolve,reject) => {
+          const req = db.transaction('jobs').objectStore('jobs').getAll();
+          req.onsuccess = () => resolve(req.result); req.onerror = reject;
+        });
+        return all.length === n && all.every(r => r.cipher instanceof ArrayBuffer && !r.form &&
+          !JSON.stringify(r).includes(selected));
+      } finally { db.close(); }
+    },{n:expected.length,selected},{timeout:5500,polling:120});
+    release();
+    await page.waitForFunction(n => Number(document.querySelector('#glModal [data-count]')?.textContent)===n,
+      expected.length,{timeout:12000});
+    await pending.waitFor({state:'detached'});
+    assert.deepEqual(requests,expected);
+    assert.deepEqual(posts.map(p=>p.code),expected);
+    assert.ok(posts.every(p=>p.owner===selected && p.observed===selected && p.reason==='match'
+      && p.decision==='accepted' && !p.force && !p.sentImage));
+    assert.ok((await page.locator('.gc-lr-live-status.ok').innerText()).includes(expected.at(-1)));
+    await page.locator('.gc-lr-done').click();
+    await page.waitForFunction(() => window.fakeTrack.readyState === 'ended');
+    assert.deepEqual(errors,[]);
+    console.log('✓ 12 receipts queued before the first reply. Two repeats and one mismatch excluded. All 12 confirmed once in order',
+      {selected,queuedMs,medianMs:timings.sort((a,b)=>a-b)[5]});
+  } finally {
+    release();
+    await page.unroute(path,block);
+  }
+}

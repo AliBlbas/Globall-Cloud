@@ -136,7 +136,7 @@ try {
     Object.defineProperty(navigator, 'mediaDevices', { value: media, configurable: true });
   });
   await page.locator('[data-receive]').first().click();
-  const trial = process.env.GC_PARCEL_RUN === '100';
+  const trial = ['100','burst'].includes(process.env.GC_PARCEL_RUN);
   const selected = trial && process.env.GC_TRIAL_OWNER || 'GC-340';
   await page.locator('#glGc').fill(selected);
   await page.waitForFunction(code => document.querySelector('.gl-customer')?.textContent.includes(code), selected);
@@ -145,8 +145,9 @@ try {
   await page.waitForSelector('.gc-lr-live video');
 
   if (trial) {
-    const {runLabels}=await import('./harness/parcel-run.mjs');
-    await runLabels({page,posts,dialog,button,label,longLabel,errors,selected});
+    const {runLabels,runBurst}=await import('./harness/parcel-run.mjs');
+    const exercise = process.env.GC_PARCEL_RUN === 'burst' ? runBurst : runLabels;
+    await exercise({page,posts,dialog,button,label,longLabel,errors,selected});
   } else {
   await label('49000000000027', 'GC-240', { turn: 2 });
   await waitWarning('other', '49000000000027');
@@ -392,13 +393,59 @@ try {
   await shot('gc244-matched');
   // Level the recipient row once, even when the phone first reads the
   // bottom barcode and needs both a half turn and a small correction.
-  for (const [tracking, turn, count] of [['49900000000153', 173, 3], ['49900000000154', -12, 4]]) {
-    await label(tracking, 'GC-244', { turn });
-    await received(count);
-    assert.equal(posts.at(-1).code, tracking);
-    assert.equal(posts.at(-1).reason, 'match');
-    assert.equal(posts.at(-1).observed, 'GC-244');
-    assert.equal(await dialog.count(), 0);
+  // Hold two real scan requests in order. The live preview should show
+  // the freshest waybill even while an earlier reply is still outstanding.
+  const first = '49900000000153', second = '49900000000154';
+  const gates = new Map([first, second].map(code => {
+    let release;
+    const until = new Promise(resolve => { release = resolve; });
+    return [code, {until, release}];
+  }));
+  const endpoint = '**/functions/v1/cargo-loads**';
+  const holdReply = async route => {
+    const r = route.request();
+    const gate = r.method() === 'POST' && gates.get(field(r.postData() || '', 'tracking_number'));
+    if (gate) await gate.until;
+    return route.fallback();
+  };
+  const pending = page.locator('.gc-lr-pending');
+  const waitingFor = code => page.waitForFunction(code =>
+    document.querySelector('.gc-lr-pending bdi')?.textContent === code, code, {timeout:12000});
+  await page.route(endpoint, holdReply);
+  try {
+    await label(first, 'GC-244', {turn:173});
+    await waitingFor(first);
+    assert.equal(await page.locator('.gc-lr-matched,.gc-lr-live-status.ok,.gc-lr-live-frame.hit').count(),0);
+    assert.equal(await dialog.count(),0);
+    await label(second, 'GC-244', {turn:-12});
+    await waitingFor(second);
+    for (const [lang, text] of [['ckb','چاوەڕێی پشتڕاستکردنەوەی سێرڤەر'],['ar','بانتظار تأكيد الخادم'],['en','Awaiting server confirmation']]) {
+      await page.evaluate(lang => window.GCLocale.set(lang), lang);
+      await pending.getByText(text, {exact:true}).waitFor({timeout:3500});
+      assert.equal(await pending.locator('bdi').innerText(), second);
+      assert.ok(await pending.evaluate(e => e.scrollWidth <= e.clientWidth + 1));
+      await shot('pending-' + lang);
+    }
+    await shot('pending');
+    await page.evaluate(() => window.GCLocale.set('ckb'));
+    await received(2);
+    assert.equal(posts.length,11,'no receipt before confirmation');
+    gates.get(first).release();
+    await received(3);
+    await waitingFor(second);
+    assert.equal(await page.locator('.gc-lr-matched,.gc-lr-live-status.ok,.gc-lr-live-frame.hit').count(),0,'no stale green result');
+    assert.equal(posts.at(-1).code,first);
+    gates.get(second).release();
+    await received(4);
+    await pending.waitFor({state:'detached'});
+    assert.ok((await page.locator('.gc-lr-live-status.ok').innerText()).includes(second));
+    assert.deepEqual(posts.slice(-2).map(p => p.code),[first,second]);
+    assert.ok(posts.slice(-2).every(p => p.reason==='match' && p.observed==='GC-244'));
+    assert.equal(await dialog.count(),0);
+    console.log('✓ A slow server never hides the newest tracking number or confirms a pending parcel in any language');
+  } finally {
+    for (const gate of gates.values()) gate.release();
+    await page.unroute(endpoint, holdReply);
   }
   await label('49900000000146', 'GC-2441');
   await dialog.waitFor();
@@ -411,6 +458,107 @@ try {
   await page.locator('#glModal [data-close]').first().click();
   await page.evaluate(() => window.GCLocale.set('en'));
   console.log('✓ First-photo lookup, selected photo and live GC-244 matches post once with no prompt. GC-2441 stops before posting');
+
+  // Check-in in Erbil uses the same preview but a different request
+  // format. A refused carton must remain visible next to a queued carton.
+  const refused = '49900000000172', accepted = '49900000000173';
+  const arrivals = [];
+  let releaseFirst, releaseNext;
+  const waitFirst = new Promise(resolve => { releaseFirst = resolve; });
+  const waitNext = new Promise(resolve => { releaseNext = resolve; });
+  const delayedArrival = async route => {
+    const req = route.request();
+    if (req.method() !== 'POST' || !req.headers()['content-type']?.includes('application/json')) return route.fallback();
+    const {action,data} = req.postDataJSON();
+    if (action !== 'erbil_scan') return route.fallback();
+    arrivals.push(data.tracking);
+    const headers = {'access-control-allow-origin':'*'};
+    if (data.tracking === refused) {
+      await waitFirst;
+      return route.fulfill({status:400,headers,json:{error:'Not registered on any load'}});
+    }
+    await waitNext;
+    return route.fulfill({headers,json:{
+      ok:true, load:{id:'mock-load',load_code:'TEST'}, item:{id:'mock-item',gc_code:'GC-244',item_type:'sample'},
+      scan:{first_scan:true,kind:'courier',tracking_number:data.tracking},
+      cartons:{expected:2,in_erbil:1,missing:1}, load_cartons:{expected:2,in_erbil:1,lines:1,lines_complete:0},
+    }});
+  };
+  await page.route(endpoint, delayedArrival);
+  try {
+    await page.evaluate(() => window.gcCargoOps.erbilScan());
+
+    // Simulate a delayed camera permission request just after a full
+    // scanner insertion. An idle timer cannot submit through an overlay.
+    const leftover='GC-244-123456789ABC-C001';
+    await page.evaluate(code=>{
+      const media=navigator.mediaDevices;
+      const original=media.getUserMedia;
+      const waiting=new Promise((resolve,reject)=>{
+        window.denyCamera=()=>{
+          Object.defineProperty(media,'getUserMedia',{value:original, configurable:true});
+          reject(new DOMException('Denied','NotAllowedError'));
+        };
+      });
+      Object.defineProperty(media,'getUserMedia',{value:()=>waiting,configurable:true});
+      const el=document.getElementById('gcoScanCode');
+      el.value=code;
+      el.dispatchEvent(new InputEvent('input',{inputType:'insertText',data:code,bubbles:true}));
+      document.querySelector('#glModal [data-live]').click();
+    },leftover);
+    const background = page.locator('#glModal');
+    await page.locator('.gc-lr-live video').waitFor();
+    await page.waitForTimeout(350);
+    assert.equal(await background.evaluate(el=>el.inert),true);
+    assert.deepEqual(arrivals,[]);
+    assert.equal(await page.locator('#gcoScanCode').inputValue(),leftover);
+    await page.evaluate(()=>window.denyCamera());
+    await page.locator('.gc-lr-live').waitFor({state:'detached'});
+    assert.equal(await background.evaluate(el=>el.inert),false);
+    await page.locator('#gcoScanCode').fill('');
+    assert.deepEqual(arrivals,[]);
+    console.log('✓ Camera permission suspends unfinished hardware input and a denial unlocks the Erbil dialog');
+    await label(refused,'GC-244',{qrValue:''});
+    await page.locator('#glModal [data-live]').click();
+    await waitingFor(refused);
+    await label(accepted,'GC-244',{qrValue:''});
+    await waitingFor(accepted);
+    releaseFirst();
+    const refusal = page.locator('.gc-lr-live-status.bad');
+    await refusal.waitFor({timeout:5000});
+    assert.ok((await refusal.innerText()).includes(refused));
+    assert.equal(await pending.locator('bdi').innerText(),accepted);
+    for (const [lang, reason] of [['en','This code isn’t registered on any load.'], ['ckb','ئەم کۆدە لەسەر هیچ بارێک تۆمار نەکراوە.'], ['ar','هذا الرمز غير مسجّل في أي حمولة.']]) {
+      await page.evaluate(lang => window.GCLocale.set(lang), lang);
+      await refusal.getByText(reason, {exact:true}).waitFor({timeout:3500});
+      assert.equal(await pending.locator('bdi').innerText(),accepted);
+      await shot('refusal-' + lang);
+    }
+    await page.evaluate(() => window.GCLocale.set('en'));
+    releaseNext();
+    await page.locator('.gc-lr-live-status.ok').waitFor({timeout:5000});
+    await pending.waitFor({state:'detached'});
+    assert.ok((await page.locator('.gc-lr-live-status.ok').innerText()).includes(accepted));
+    assert.deepEqual(arrivals,[refused,accepted]);
+    await page.locator('.gc-lr-done').click();
+    // Another look at the last carton after reopening must stay a
+    // warning. Do not replay the success flash or restage a receipt.
+    await page.locator('#glModal [data-live]').click();
+    await page.locator('.gc-lr-live-status.warn').waitFor({timeout:7000});
+    assert.equal(await page.locator('#glModal').evaluate(e=>e.inert),true);
+    assert.equal(await page.locator('.gc-lr-live-frame.again').count(),1);
+    assert.equal(await page.locator('.gc-lr-live-frame.hit').count(),0,'a warning is not a successful scan');
+    assert.deepEqual(arrivals,[refused,accepted]);
+    await page.locator('.gc-lr-done').click();
+    assert.equal(await page.locator('#glModal').evaluate(e=>e.inert),false);
+    assert.equal(await page.evaluate(() => window.fakeTrack.readyState), 'ended');
+    console.log('✓ Reopening the camera on an already scanned carton gives a warning with no success flash or new receipt');
+    await page.locator('#glModal [data-close]').first().click();
+    console.log('✓ An earlier Erbil refusal and the latest pending carton are distinct until the next response');
+  } finally {
+    releaseFirst(); releaseNext();
+    await page.unroute(endpoint, delayedArrival);
+  }
 
   // An unreadable first photo can wait while staff fill in the goods
   // type. A fresh scan of the same waybill can settle missing evidence,

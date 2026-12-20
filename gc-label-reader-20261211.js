@@ -23,7 +23,7 @@
  *                       once for every new carton code it sees (format: "code_128", "qr_code"…);
  *                       parcels adds same-frame gcCodes and gcCertain. False or 'skip' declines a code,
  *                       'retry' resamples it, and true accepts it once. Resolves to
- *                       { setStatus(html, tone), setCount(text), forget(code), stop() };
+ *                       { setStatus(html, tone), setCount(text, pendingCode), forget(code), stop() };
  *                       rejects with camera_denied / camera_busy / camera_unavailable.
  *   parseLabel(text)  → { gc: [...clean codes], loose: [...loosely written codes], carrier }   (pure, unit-tested)
  *   cleanTracking(v)  → normalised tracking number or ''   (pure, unit-tested)
@@ -343,11 +343,57 @@
       other: sorted.slice(1).filter(x => x.rank < 5) };
   }
 
+  // Fixed sampling grid for the separator above a J&T recipient. Only
+  // geometry is reused between frames, never camera data or recognized text.
+  const RULE = { width: 320, height: 206, stride: 8, samples: 39, rise: 48, range: 54 };
+  let ruleOffsets;
+  function recipientRule(px) {
+    const { width, height, stride, samples, rise: limit, range } = RULE;
+    if (!ruleOffsets) {
+      ruleOffsets = new Int16Array((limit * 2 + 1) * samples);
+      let i = 0;
+      for (let rise = -limit; rise <= limit; rise++) {
+        for (let x = stride; x < width; x += stride) {
+          ruleOffsets[i++] = Math.round(rise * (2 * x / width - 1)) * samples + x / stride - 1;
+        }
+      }
+    }
+    // Only the sampled columns contribute to a score. Calculate contrast
+    // and its three-row maximum once, instead of for every possible tilt.
+    const peaks = new Uint8Array(height * samples);
+    const gap = 6 * width * 4;
+    for (let y = 6; y < height - 6; y++) {
+      let index = y * samples;
+      for (let x = stride; x < width; x += stride, index++) {
+        const p = (y * width + x) * 4 + 1;
+        const d = Math.min(px[p - gap], px[p + gap]) - px[p];
+        if (d <= 25) continue;
+        const contrast = Math.min(d, 120);
+        peaks[index - samples] = Math.max(peaks[index - samples], contrast);
+        peaks[index] = Math.max(peaks[index], contrast);
+        peaks[index + samples] = contrast;
+      }
+    }
+    // Preserve the scan order so tied scores choose the same row and angle.
+    let score = 0, row = height / 2, rise = 0;
+    for (let y = height / 2 - range; y <= height / 2 + range; y++) {
+      const base = y * samples;
+      let i = 0;
+      for (let r = -limit; r <= limit; r++) {
+        let sum = 0;
+        const end = i + samples;
+        while (i < end) sum += peaks[base + ruleOffsets[i++]];
+        if (sum > score) { score = sum; row = y; rise = r; }
+      }
+    }
+    return { score, row, rise };
+  }
+
   const api = { parseLabel, cleanTracking, carrierOf, parseSticker, trackingFromText, isShopOrder,
     customerCode, customerCheck, gcEvidence, selectBarcode, payload, retailFormat };
 
   // Node (unit tests) stops here: everything below needs a browser.
-  if (typeof module === 'object' && module.exports) { module.exports = { ...api, printEvidence }; return; }
+  if (typeof module === 'object' && module.exports) { module.exports = { ...api, printEvidence, recipientRule }; return; }
   if (!root || !root.document) return;
   const doc = root.document;
 
@@ -794,7 +840,7 @@
   // heading's horizontal rule in a small band, in units of barcode width.
   // This works at different zoom levels even when the camera is tilted.
   function recipientLine(view, cx, guide, span) {
-    const w = 320, h = 206, mid = h / 2, scale = 480 / span;
+    const { width: w, height: h } = RULE, mid = h / 2, scale = 480 / span;
     const scan = doc.createElement('canvas');
     scan.width = w; scan.height = h;
     const g = scan.getContext('2d', { willReadFrequently: true });
@@ -802,27 +848,9 @@
     g.drawImage(view, w / 2 - cx * scale, mid - guide * scale, view.width * scale, view.height * scale);
     const px = g.getImageData(0, 0, w, h).data;
     scan.width = 0;
-    // Compare each pixel with its neighbours above and below. Cap the
-    // contrast so a few dark letters cannot beat a long thin line.
-    const contrast = new Uint8Array(w * h), gap = 6 * w;
-    for (let i = gap; i < contrast.length - gap; i++) {
-      const p = i * 4 + 1;
-      const d = Math.min(px[p - gap * 4], px[p + gap * 4]) - px[p];
-      if (d > 25) contrast[i] = Math.min(d, 120);
-    }
-    let best = 0, slope = 0, shift = 0;
-    const stride = 8;
-    for (let y = mid - 54; y <= mid + 54; y++) {
-      for (let rise = -48; rise <= 48; rise++) {
-        let score = 0;
-        for (let x = stride; x < w; x += stride) {
-          const p = (y + Math.round(rise * (2 * x / w - 1))) * w + x;
-          score += Math.max(contrast[p - w], contrast[p], contrast[p + w]);
-        }
-        if (score > best) { best = score; slope = rise * 2 / w; shift = (y - mid) / scale; }
-      }
-    }
-    if (best < (w / stride - 1) * 47) return null;
+    const { score, rise, row } = recipientRule(px);
+    if (score < RULE.samples * 47) return null;
+    const slope = rise * 2 / w, shift = (row - mid) / scale;
     // Straighten just the recipient row at a constant print size. Exclude
     // the rule and the address below it without touching the evidence photo.
     const line = doc.createElement('canvas');
@@ -847,7 +875,7 @@
       if (count > 37) edge = x;
     }
     if (edge >= 0) ctx.fillRect(0, 0, edge + 5, line.height);
-    return { image: line, tilt: Math.atan(slope), strong: best >= (w / stride - 1) * 53 };
+    return { image: line, tilt: Math.atan(slope), strong: score >= RULE.samples * 53 };
   }
 
   function hasRecipientRow(symbol) {
@@ -1369,6 +1397,28 @@
       } catch { /* camera quality metrics are optional */ }
       return null;
     }
+    // On some live streams both quality counters stay at zero. In that
+    // case a watchdog tick or a timer alone cannot count a frozen image
+    // as a second linear read. Keep only a small change indicator in
+    // memory for this camera. It never supplies barcode or GC evidence.
+    let sample, lastSample = null;
+    function changedPixels(source) {
+      if (!sample) {
+        const tiny = doc.createElement('canvas');
+        tiny.width = 32; tiny.height = 24;
+        sample = tiny.getContext('2d', { willReadFrequently: true });
+      }
+      sample.drawImage(source, 0, 0, 32, 24);
+      const px = sample.getImageData(0, 0, 32, 24).data;
+      sample.clearRect(0, 0, 32, 24);
+      let mark = 2166136261;
+      for (let i = 0; i < px.length; i += 4) {
+        mark = Math.imul(mark ^ (px[i] << 16 | px[i + 1] << 8 | px[i + 2]), 16777619);
+      }
+      const changed = mark !== lastSample;
+      lastSample = mark;
+      return changed;
+    }
     function canCapture() {
       return video.readyState >= 2 && video.videoWidth && !video.paused &&
         !track?.muted && track?.readyState !== 'ended';
@@ -1381,18 +1431,44 @@
     const canvas = doc.createElement('canvas');
     const g = canvas.getContext('2d', { willReadFrequently: true });
 
+    // The camera can be ahead of the network. Keep the most recent
+    // unsaved number visible even when an earlier request completes.
+    const pendingEl = doc.createElement('div'), replyEl = doc.createElement('div');
+    pendingEl.className = 'gc-lr-pending';
+    replyEl.className = 'gc-lr-reply';
+    pendingEl.innerHTML = '<bdi dir="ltr" translate="no"></bdi><span>چاوەڕێی پشتڕاستکردنەوەی سێرڤەر</span>';
+    let pendingCode = '', replyTone = '';
+    function paintStatus() {
+      // Keep failures and holds alongside the new scan. A green result
+      // from the previous parcel must never look like this one succeeded.
+      const showReply = !pendingCode || replyTone !== 'ok';
+      statusEl.className = 'gc-lr-live-status' + (showReply && replyTone ? ' ' + replyTone : '');
+      if (pendingCode) {
+        pendingEl.firstElementChild.textContent = pendingCode;
+        statusEl.replaceChildren(pendingEl, ...(showReply ? [replyEl] : []));
+      } else statusEl.replaceChildren(replyEl);
+    }
     const ctl = {
       el,
       // html is built by the caller from escaped values.
-      setStatus(html, tone) { statusEl.className = 'gc-lr-live-status' + (tone ? ' ' + tone : ''); statusEl.innerHTML = html; },
-      setCount(textValue) { countEl.textContent = textValue || ''; },
+      setStatus(html, tone) { replyEl.innerHTML = html; replyTone = tone; paintStatus(); },
+      setCount(textValue, awaiting = '') {
+        countEl.textContent = textValue || '';
+        if (awaiting === pendingCode) return;
+        pendingCode = awaiting;
+        paintStatus();
+        if (!pendingCode) {
+          if (replyTone) flash(replyTone === 'ok' ? 'hit' : 'again');
+          else frame.classList.remove('queued');
+        }
+      },
       // Let a code be read again (its upload failed, so the carton must be scanned again).
       forget(code) { sent.delete(code); declined.delete(code); lastSeen.delete(code); },
       stop,
     };
 
     function flash(tone) {
-      frame.classList.remove('hit', 'again');
+      frame.classList.remove('hit', 'again', 'queued');
       void frame.offsetWidth;            // restart the animation
       frame.classList.add(tone);
     }
@@ -1476,9 +1552,14 @@
         return;
       }
       sent.add(code); lastSeen.set(code, Date.now());
-      flash('hit');
+      // A reopened camera starts with a fresh set of codes. A carton
+      // already received in this session is still a warning, not a save.
+      const warned = replyTone === 'warn' || replyTone === 'bad';
+      flash(pendingCode ? 'queued' : warned ? 'again' : 'hit');
       setHint(hint);
-      try { root.navigator.vibrate?.(35); } catch { /* no vibration */ }
+      if (pendingCode || !warned) {
+        try { root.navigator.vibrate?.(35); } catch { /* no vibration */ }
+      }
     }
     async function jsFallback() {
       if (zx || stopped) return;
@@ -1535,23 +1616,29 @@
       const fresh = doc.createElement('canvas');
       fresh.width = canvas.width; fresh.height = canvas.height;
       fresh.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0, fresh.width, fresh.height);
-      const symbol = await readFrame(fresh, true);
-      if (!current(id) || reviewing || symbol.multiple || symbol.code !== info.code || symbol.format !== info.format) return;
-      const result = await readLiveCustomer(fresh, symbol, !info.gcCodes.length);
-      if (!result.gcCodes.length) return;
-      const codes = [...new Set([...info.gcCodes, ...result.gcCodes])];
-      if (codes.length > 1) {
-        Object.assign(info, { gc: '', gcCodes: codes, gcCertain: false });
-        return;
+      let used = false;
+      try {
+        const symbol = await readFrame(fresh, true);
+        if (!current(id) || reviewing || symbol.multiple || symbol.code !== info.code || symbol.format !== info.format) return;
+        const result = await readLiveCustomer(fresh, symbol, !info.gcCodes.length);
+        if (!result.gcCodes.length) return;
+        const codes = [...new Set([...info.gcCodes, ...result.gcCodes])];
+        if (codes.length > 1) {
+          Object.assign(info, { gc: '', gcCodes: codes, gcCertain: false });
+          return;
+        }
+        // Both frames were decoded independently with the same waybill.
+        if (next !== null && lastExposure !== null && info.gcLiteral && result.gcLiteral &&
+            info.gc === result.gc && !result.ocrIssue) result.gcCertain = true;
+        Object.assign(info, symbol, result);
+        used = capture;
+        if (used) return fresh;
+      } finally {
+        if (!used) fresh.width = 0;
       }
-      // Both frames were decoded independently with the same waybill.
-      if (next !== null && lastExposure !== null && info.gcLiteral && result.gcLiteral &&
-          info.gc === result.gc && !result.ocrIssue) result.gcCertain = true;
-      Object.assign(info, symbol, result);
-      return fresh;
     }
 
-    async function decodeFrame(id) {
+    async function decodeFrame(id, presented) {
       // Freeze before *any* async detector. A bag can be replaced while a
       // detector or OCR is busy. Do not take the GC from a subsequent frame.
       const stamp = exposure();
@@ -1562,6 +1649,11 @@
       if (!w || !h) return;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       g.drawImage(video, 0, 0, w, h);
+      // A timer can complete a missed probe on the same image (e.g. a
+      // QR-only label), but cannot confirm a prior linear sighting. If a
+      // counter appears or disappears mid-stream, start a new pair.
+      if (!presented && (stamp === null) !== (lastExposure === null)) firstRead = null;
+      if (stamp === null && !changedPixels(canvas) && !presented && (!requireFull || firstRead)) return;
       lastExposure = stamp;
       frameNo++;
       const thorough = frameNo - checkedFrame >= 3 || Boolean(firstRead) || requireFull;
@@ -1602,13 +1694,15 @@
       }
       await take(symbol, id);
     }
-    async function tick() {
+    async function tick(presented = false) {
       if (stopped) return;
       const t0 = Date.now();
       if (!reviewing && !doc.hidden && t0 >= resumeAt && canCapture()) {
-        try { await decodeFrame(revision); } catch { /* skip an unreadable exposure */ }
+        try { await decodeFrame(revision, presented); } catch { /* skip an unreadable exposure */ }
       }
       if (stopped) return;
+      // When a candidate needs confirmation, take the next proven frame
+      // immediately. Keep idle polling bounded, including in stalled tabs.
       // Work on the latest frame immediately when a new one was presented
       // during decoding. Otherwise wait for the camera, with a watchdog on
       // players where the frame callback occasionally stops firing.
@@ -1617,11 +1711,12 @@
       const latest = exposure();
       const fresh = latest !== null && latest !== lastExposure;
       if (!doc.hidden && !reviewing && !fresh && video.requestVideoFrameCallback) {
+        const id = revision;
         const ticket = video.requestVideoFrameCallback(() => {
           if (stopped || ticket !== frameCallback) return;
           frameCallback = 0;
           clearTimeout(timer);
-          timer = setTimeout(tick, remaining());
+          timer = setTimeout(() => tick(id === revision), firstRead ? 0 : remaining());
         });
         frameCallback = ticket;
         timer = setTimeout(() => {
@@ -1630,7 +1725,7 @@
           frameCallback = 0;
           tick();
         }, 145);
-      } else timer = setTimeout(tick, Math.max(fresh ? 0 : 8, remaining()));
+      } else timer = setTimeout(tick, fresh && firstRead ? 0 : Math.max(fresh ? 0 : 8, remaining()));
     }
     let opening = null;
     function start() {
@@ -1742,6 +1837,7 @@
       if (stream) stream.getTracks().forEach((t) => t.stop());
       video.pause();
       video.srcObject = null;
+      if (sample) sample.canvas.width = 0;
       el.remove();
       if(inDialog) host.removeEventListener('close',stop);
       doc.removeEventListener('keydown', onKey, true);

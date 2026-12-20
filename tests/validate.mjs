@@ -258,7 +258,8 @@ const surfaceChecks = [
   })()],
   ['barcode scanners work with the Kurdish or Arabic keyboard layout and without an Enter key', (() => {
     const ops = read('gc-cargo-ops-20261212.js')
-    return ops.includes('function scannerInput(input, submit)') && ops.includes("let m = /^Key([A-Z])$/.exec(c);") && ops.includes('(?:Digit|Numpad)(\\d)')
+    return existsSync(join(ROOT, 'tests/hardware-scanner.browser.mjs'))
+      && ops.includes('data-carton-scanner') && ops.includes('function scannerInput(input, submit)') && ops.includes("let m = /^Key([A-Z])$/.exec(c);") && ops.includes('(?:Digit|Numpad)(\\d)')
       && ops.includes('const STICKER_CODE = /^(?:GC-[1-9]\\d{1,5}|GCN)-[0-9A-F]{8,12}-C\\d{3}$/;') && (ops.match(/scannerInput\(input, /g) || []).length >= 2
   })()],
   ['the live camera keeps reading cartons, sends each code once and stops the camera when closed', (() => {
@@ -277,7 +278,10 @@ const surfaceChecks = [
       && ops.includes("fd.append('bulk', '1');") && ops.includes("fd.append('session', session);") && ops.includes("kit.post('receive_summary', { item_id: id, session, trackings:")
       && ops.includes("onCode: (code, info) => checkedScan(code, info, 'camera', info.anchor, true)") && ops.includes('await reader().confirmCustomer(')
       && lr.includes('await readLiveCustomer(canvas, symbol, false, hold)') && lr.includes('if (!current(id)) return;')
-      && lr.includes('id === revision && !stopped && !doc.hidden && el.isConnected') && lr.includes('await decodeFrame(revision)')
+      && lr.includes('id === revision && !stopped && !doc.hidden && el.isConnected') && lr.includes('await decodeFrame(revision, presented)')
+      && lr.includes('stamp === null && !changedPixels(canvas) && !presented') && lr.includes('tick(id === revision)')
+      && lr.includes("flash(pendingCode ? 'queued' : warned ? 'again' : 'hit')") && lr.includes("!pendingCode || replyTone !== 'ok'")
+      && read('tests/harness/parcel-run.mjs').includes('function runBurst(')
       && lr.includes('await decoder.decode(canvas, false, true)') && lr.includes('const symbol = await readFrame(canvas, thorough || requireFull)')
       && existsSync(join(ROOT, 'tests/scanner-lifecycle.browser.mjs'))
       && existsSync(join(ROOT, 'tests/cargo-customer-check.browser.mjs')) && ops.includes("if (LR.isShopOrder?.(code)) return { code, skip: 'order' };")

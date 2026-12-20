@@ -23,12 +23,16 @@ try {
           const reply = codes => this.onmessage({data: {id, codes}});
           if (probe) {
             stats.probes++;
+            if (window.scanMode === 'matrix') return reply([]);
             return reply([courier('49000000000041')]);
           }
           if (thorough) stats.full++;
+          if (window.scanMode === 'matrix') return reply([
+            {rawValue:'49000000000045',format:'QRCode'}, {rawValue:'GC-340',format:'QRCode'}
+          ]);
           // A quick linear pass sees only a single waybill. The full scan
           // can still find a second, a different bag, or an extra QR.
-          if (window.scanMode === 'frozen') return reply([courier('49000000000041'), {rawValue:'GC-340',format:'QRCode'}]);
+          if (['frozen','legacy'].includes(window.scanMode)) return reply([courier('49000000000041'), {rawValue:'GC-340',format:'QRCode'}]);
           if (window.scanMode === 'blocked') return reply([courier('49000000000041'), courier('49000000000042')]);
           if (window.scanMode === 'other') return reply([courier('49000000000042'), {rawValue:'GC-240',format:'QRCode'}]);
           if (window.scanMode === 'paused') return reply([courier('49000000000043'), {rawValue:'GC-340',format:'QRCode'}]);
@@ -51,12 +55,17 @@ try {
         stats.cameras++;
         const sensor = document.createElement('canvas'), ctx = sensor.getContext('2d');
         sensor.width = 620; sensor.height = 440;
+        const staticCamera = ['legacy', 'matrix'].includes(window.scanMode);
+        if (staticCamera) {
+          ctx.fillStyle = window.testShade;
+          ctx.fillRect(0, 0, 620, 440);
+        }
         const stream = sensor.captureStream(15);
         const track = window.testTrack = stream.getVideoTracks()[0];
         let i = 0;
         const timer = setInterval(() => {
           if (track.readyState === 'ended') { clearInterval(timer); return; }
-          ctx.fillStyle = ++i % 2 ? '#fff' : '#fefefe';
+          ctx.fillStyle = staticCamera ? window.testShade : (++i % 2 ? '#fff' : '#fefefe');
           ctx.fillRect(0, 0, 620, 440);
         }, 70);
         return stream;
@@ -178,4 +187,54 @@ try {
   assert.equal(await page.evaluate(() => window.testTrack.readyState), 'ended');
   assert.deepEqual(errors, []);
   console.log('✓ A hidden and reopened tab ignores the outstanding OCR result and reads the current parcel exactly once');
+  // Some live streams report zero counters for the entire session.
+  // A timer firing, or a stalled frame callback, cannot be the second
+  // sighting of a linear code. Verify recovery on a genuine pixel change.
+  for(const stalled of [false,true]){
+    await page.evaluate(async stalled=>{
+      const proto=HTMLVideoElement.prototype;
+      proto.getVideoPlaybackQuality=()=>({totalVideoFrames:0,droppedVideoFrames:0});
+      Object.defineProperty(proto,'webkitDecodedFrameCount',{value:0,configurable:true});
+      Object.defineProperty(proto,'requestVideoFrameCallback',{value:stalled?()=>470:undefined,configurable:true});
+      Object.defineProperty(proto,'cancelVideoFrameCallback',{value:()=>{},configurable:true});
+      window.scanMode='legacy';
+      window.testShade='#fff';
+      window.scanStats.calls.length=0;
+      window.scanStats.probes=0;
+      window.scanControl=await window.gcLabelReader.live({parcels:true,onCode(code){
+        window.scanStats.calls.push(code);return true;
+      }});
+    },stalled);
+    await page.waitForFunction(()=>window.scanStats.probes>0);
+    await page.waitForTimeout(550);
+    assert.deepEqual((await metrics()).calls,[]);
+    assert.equal((await metrics()).probes,1);
+    await page.evaluate(()=>{window.testShade='#222'});
+    await page.waitForFunction(()=>window.scanStats.calls.length>0);
+    assert.deepEqual((await metrics()).calls,['49000000000041']);
+    await page.evaluate(()=>window.scanControl.stop());
+    assert.equal(await page.evaluate(()=>window.testTrack.readyState),'ended');
+    assert.deepEqual(errors,[]);
+    console.log('✓ Zero frame counters and '+(stalled?'a stalled callback':'no callback')+' cannot confirm a frozen camera. Changed pixels resume scanning');
+  }
+  // A linear-only probe cannot read a QR. Give the complete reader
+  // one pass even if a legacy sensor reports no subsequent exposure.
+  await page.evaluate(async () => {
+    window.scanMode = 'matrix';
+    window.testShade = '#fff';
+    window.scanStats.calls.length = 0;
+    window.scanStats.probes = 0;
+    window.scanStats.full = 0;
+    window.scanControl = await window.gcLabelReader.live({parcels:true,onCode(code) {
+      window.scanStats.calls.push(code);
+      return true;
+    }});
+  });
+  await page.waitForFunction(() => window.scanStats.calls.length > 0, null, {timeout:4500});
+  assert.deepEqual((await metrics()).calls,['49000000000045']);
+  assert.equal((await metrics()).probes,1);
+  assert.equal((await metrics()).full,1);
+  await page.evaluate(() => window.scanControl.stop());
+  assert.deepEqual(errors,[]);
+  console.log('✓ A legacy, static QR still reaches the full reader once after an empty linear probe');
 } finally { await browser.close(); }

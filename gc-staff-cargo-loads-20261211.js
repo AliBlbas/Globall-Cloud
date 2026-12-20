@@ -894,6 +894,7 @@
     // A parcel can be received once: check the number as soon as it is scanned or typed.
     const findParcel = (tracking, actorId) => api('?view=parcel&tracking=' + encodeURIComponent(tracking), { actorId });
     const checkTracking = async (pending = null) => {
+      const staff = window.gcStaffIdentity?.id;
       const seq = ++trackSeq;
       const emptyAt = !gc.value.trim() && !nocode.checked ? lookupSeq : null;
       checkedTracking = '';
@@ -907,7 +908,7 @@
         const selected = picked || (!nocode.checked ? data.gc : '');
         const answer = selected ? await lr.confirmCustomer({ selected, info: data, tracking: data.code,
           anchor: m, unknown: !lr.carrierOf(data.code) && !data.sscc, retry: false }) : 'accept';
-        if (!m.isConnected || seq !== trackSeq || track.value !== raw || picked !== selectedOwner()) return;
+        if (!m.isConnected || staff !== window.gcStaffIdentity?.id || seq !== trackSeq || track.value !== raw || picked !== selectedOwner()) return;
         if (answer !== 'accept') {
           track.value = ''; trackNote.innerHTML = ''; syncStickers();
           track.focus();
@@ -936,8 +937,8 @@
         // edits and manual reviews always use a fresh lookup.
         const result = pending?.tracking === t ? await pending.request : null;
         if (result?.error) throw result.error;
-        const r = result ? result.data : await findParcel(t);
-        if (seq !== trackSeq || t !== cleanTracking(track.value) || !m.isConnected) return;
+        const r = result ? result.data : await findParcel(t, staff);
+        if (seq !== trackSeq || staff !== window.gcStaffIdentity?.id || t !== cleanTracking(track.value) || !m.isConnected) return;
         if (r?.ok !== true || !('parcel' in r || 'prealert' in r)) throw new Error('سکان سەرنەکەوت');
         checkedTracking = t;
         duplicate = r.parcel || null;
@@ -952,9 +953,25 @@
           if (prealert.expected_boxes && boxes.value === '1') { boxes.value = String(prealert.expected_boxes); syncStickers(); }
         }
         renderTrackNote();
-      } catch (err) { if (seq === trackSeq) trackNote.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; }
+      } catch (err) { if (m.isConnected && staff === window.gcStaffIdentity?.id && seq === trackSeq) trackNote.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; }
     };
-    let trackTimer;
+    let trackTimer, keyLookup, edits = 0;
+    // A scanner's terminator can arrive after the debounce. Only join
+    // an outstanding keyboard lookup for the same untouched form and
+    // staff member. Never reuse a reply or a photo's pending verification.
+    const checkTyped = () => {
+      if (!m.isConnected || form.hidden) return Promise.resolve();
+      const staff = window.gcStaffIdentity?.id;
+      if (staff && keyLookup?.staff === staff && keyLookup.seq === trackSeq &&
+          keyLookup.edits === edits && keyLookup.owner === selectedOwner() &&
+          keyLookup.value === track.value) return keyLookup.promise;
+      const promise = checkTracking();
+      const request = {staff, seq:trackSeq, edits, owner:selectedOwner(), value:track.value, promise};
+      keyLookup = request;
+      const clear = () => { if (keyLookup === request) keyLookup = null; };
+      promise.then(clear,clear);
+      return promise;
+    };
     track.addEventListener('input', () => {
       ++trackSeq; checkedTracking = ''; duplicate = null; prealert = null; readMethod = 'manual'; carrier = '';
       syncStickers();
@@ -962,13 +979,25 @@
       trackNote.innerHTML = '';
       track.classList.remove('gl-bad');
       const code = cleanTracking(track.value);
-      if (code) trackTimer = setTimeout(checkTracking, window.gcLabelReader?.carrierOf?.(code) ? 160 : 500);
+      if (code) trackTimer = setTimeout(checkTyped, window.gcLabelReader?.carrierOf?.(code) ? 160 : 500);
     });
     // Hand-held barcode scanners type the number and press Enter: check it and go on to the GC code.
     track.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      // A keyboard-wedge scanner emits Latin courier prefixes even when
+      // the phone's selected keyboard presents Arabic or Kurdish keys.
+      if (/^[\u0600-\u06ff]+$/.test(e.key)) {
+        const ch = ops()?.scannerCharacter?.(e);
+        if (ch) {
+          e.preventDefault();
+          track.setRangeText(ch, track.selectionStart ?? track.value.length, track.selectionEnd ?? track.value.length, 'end');
+          track.dispatchEvent(new Event('input', { bubbles:true }));
+        }
+        return;
+      }
+      if (e.key !== 'Enter' && e.code !== 'NumpadEnter') return;
       e.preventDefault(); readMethod = 'barcode'; clearTimeout(trackTimer);
-      checkTracking().then(() => {
+      checkTyped().then(() => {
         if (m.isConnected && checkedTracking && document.activeElement === track) (nocode.checked ? m.querySelector('#glLabel') : gc).focus();
       });
     });
@@ -987,7 +1016,6 @@
     // The label button can finish a single receipt. Reuse the normal
     // submit path only after both the customer and waybill lookups resolve.
     // Never silently submit a changed form or an earlier parcel's photo.
-    let edits = 0;
     form.addEventListener('input', () => { edits++; });
     const save = form.querySelector('.gl-submit');
     m.querySelector('[data-scan]')?.addEventListener('click', async (e) => {

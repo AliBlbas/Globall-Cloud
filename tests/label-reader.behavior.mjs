@@ -18,6 +18,45 @@ const check = (name, ok) => { if (ok) passed += 1; else failures.push(name) }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const gcOf = (text) => reader.parseLabel(text).gc
 
+// Check the fast recipient-row geometry against a direct scan of the
+// same columns. Keep the original rounding and first-best tie breaking.
+function directRule(px) {
+  const contrast = new Uint8Array(320 * 206);
+  for (let i = 6 * 320; i < contrast.length - 6 * 320; i++) {
+    const p = 4 * i + 1, gap = 4 * 6 * 320;
+    const d = Math.min(px[p - gap], px[p + gap]) - px[p];
+    if (d > 25) contrast[i] = Math.min(d, 120);
+  }
+  let best = { score: 0, row: 103, rise: 0 };
+  for (let row = 49; row <= 157; row++) {
+    for (let rise = -48; rise <= 48; rise++) {
+      let score = 0;
+      for (let x = 8; x < 320; x += 8) {
+        const p = (row + Math.round(rise * (2 * x / 320 - 1))) * 320 + x;
+        score += Math.max(contrast[p - 320], contrast[p], contrast[p + 320]);
+      }
+      if (score > best.score) best = { score, row, rise };
+    }
+  }
+  return best;
+}
+{
+  const px = new Uint8ClampedArray(320 * 206 * 4);
+  for (const [row, rise] of [[49,-48],[157,48],[153,-25],[83,7],[115,0],[57,38],[95,-1]]) {
+    px.fill(255);
+    for (let x = 0; x < 320; x++) {
+      const y = row + Math.round(rise * (2 * x / 320 - 1));
+      px[(y * 320 + x) * 4 + 1] = (x * 91) % 150;
+      if (x % 5 === 0) px[((y + 1) * 320 + x) * 4 + 1] = 0;
+    }
+    check('J&T separator retains row, tilt and strength at ' + row + '/' + rise,
+      same(reader.recipientRule(px), directRule(px)));
+  }
+  px.fill(255);
+  check('row detection carries no pixels over to a blank label',
+    same(reader.recipientRule(px), { score: 0, row: 103, rise: 0 }));
+}
+
 // GC codes as OCR returns them from real labels.
 check('reads a clean GC code with the name after it', same(gcOf('GC-225 Kwestan'), ['GC-225']))
 check('reads 6C as GC (OCR confuses G and 6)', same(gcOf('6C-225 Kwestan'), ['GC-225']))
