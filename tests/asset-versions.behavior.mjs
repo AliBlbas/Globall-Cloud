@@ -163,7 +163,12 @@ await check('the real build fingerprints every versioned asset and writes the li
     assert.ok(bundled.size > 0, 'the Staff page loads stylesheet bundles');
     // A bundle sits where its first stylesheet was, so a later member can move
     // ahead of a deferred script; such a script runs after every stylesheet anyway.
-    const builtPaths = paths(builtStaff).flatMap((asset) => bundled.get(asset) || [asset]);
+    // The messages loader stands for the catalogue it splits (scripts/locale-split.mjs);
+    // the page loads one of the language files it names.
+    const languageFiles = ['/app/messages-staff-ckb.js', '/app/messages-staff-ar.js', '/app/messages-staff-en.js'];
+    const stands = (asset) => (asset === '/app/messages-loader.js' ? ['/app/messages-staff.js'] : languageFiles.includes(asset) ? [] : [asset]);
+    assert.deepEqual(paths(builtStaff).filter((asset) => languageFiles.includes(asset)), languageFiles, 'the loader names a file per language');
+    const builtPaths = paths(builtStaff).flatMap((asset) => bundled.get(asset) || stands(asset));
     const sourcePaths = paths(sourceStaff);
     const css = (list) => list.filter((asset) => asset.endsWith('.css'));
     const other = (list) => list.filter((asset) => !asset.endsWith('.css'));

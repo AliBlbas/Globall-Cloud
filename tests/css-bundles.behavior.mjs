@@ -190,7 +190,10 @@ await check('the real Staff page loads the same stylesheets in the same order fr
       assert.ok(built.includes(`${file}?v=${versions[file]}`), `${file} is named by its fingerprint`);
     }
     for (const { file } of sheets(source)) assert.ok(fs.existsSync(path.join(out, file)), `${file} is still published`);
-    const rest = (html) => html.replace(/\s*<link rel="stylesheet"[^>]*>/g, '').replace(/\?v=[A-Za-z0-9._-]+/g, '?v=');
+    // The messages loader stands for the catalogue it splits (scripts/locale-split.mjs).
+    const loader = /<script src="\/app\/messages-loader\.js\?v=[^"]+"(?: data-gc-messages-(?:ckb|ar|en)="[^"]+")+><\/script>/;
+    const rest = (html) => html.replace(loader, '<script src="/app/messages-staff.js?v=" defer></script>')
+      .replace(/\s*<link rel="stylesheet"[^>]*>/g, '').replace(/\?v=[A-Za-z0-9._-]+/g, '?v=');
     assert.equal(rest(built), rest(source), 'nothing else on the page changes');
     assert.equal(fs.readFileSync(path.join(work, 'Build', 'staff-os-v5.html'), 'utf8'), built, 'the legacy Build copy matches public');
   } finally {

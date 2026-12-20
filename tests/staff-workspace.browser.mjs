@@ -26,7 +26,11 @@ const checkPhoto=async (locator,name,pseudo=null)=>{
   const width=name==='logistics-banner-small'?640:hero?1280:500;
   assert.deepEqual(result,['/app/staff-photos/'+name+'.webp',width,'none']);
 };
-const choose = (page,code) => page.locator('.top-actions [data-site-lang]').selectOption(code);
+// A language may load its messages first (scripts/locale-split.mjs).
+const choose = async (page,code) => {
+  await page.locator('.top-actions [data-site-lang]').selectOption(code);
+  await page.waitForFunction(value => window.GCLocale.lang === value, code);
+};
 const card = (page,key) => page.locator('[data-ws-filter="'+key+'"]');
 const tab = (page,key) => page.evaluate(t=>window.gcStaffLoadTab(t),key);
 const checkControls = async page=>{

@@ -39,7 +39,11 @@ try {
   await land.waitFor();
   const more = page.locator('.ws-more-tools');
   const reports = page.locator('#ws-cargo-extra');
-  const lang = code => page.locator('[data-site-lang]:visible').selectOption(code);
+  // A language may load its messages first (scripts/locale-split.mjs).
+  const lang = async code => {
+    await page.locator('[data-site-lang]:visible').selectOption(code);
+    await page.waitForFunction(value => window.GCLocale.lang === value, code);
+  };
   await page.locator('.ws-region-photo.ws-city-dubai').waitFor();
   assert.equal(await page.locator('.gl-region-route-icon .ws-icon').count(),3);
   assert.equal(await page.locator('.ws-cargo > .ws-photo-source').count(),1);

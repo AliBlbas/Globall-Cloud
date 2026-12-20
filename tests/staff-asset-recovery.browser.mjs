@@ -15,7 +15,10 @@ const css = [...servedStaff.matchAll(/href="(\/bundles\/[^"?]+)\?v=[^"]*" data-g
 assert.ok(servedStaff.includes(`href="${css}?v=`), `the Staff page loads ${css}`);
 const desk = '/app/staff-workspace.js';
 const deskCSS = '/app/staff-workspace.css';
-const messages = '/app/messages-staff.js';
+// The build may split the messages into one file per language (scripts/locale-split.mjs);
+// with no language chosen, the page then loads the Sorani file.
+const messages = servedStaff.match(/data-gc-messages-ckb="(\/app\/[^"?]+)\?v=/)?.[1] || '/app/messages-staff.js';
+assert.ok(servedStaff.includes(`"${messages}?v=`), `the Staff page loads ${messages}`);
 const optional = '/staff-os-data-health-panel.js';
 const permanent = '/gc-staff-admin-warehouse-finance-20260929.js';
 try {
@@ -41,6 +44,8 @@ try {
   assert.deepEqual(failures.map(f => [new URL(f.src, page.url()).pathname, f.state]), [[permanent, 'failed']]);
   await page.waitForFunction(() => window.GCLocale?.hasMessages);
   await page.locator('[data-site-lang]:visible').selectOption('en');
+  // English may load its own file first (scripts/locale-split.mjs).
+  await page.waitForFunction(() => window.GCLocale.lang === 'en');
   assert.doesNotMatch(await page.innerText('#pageTitle'), /[ء-ۓ]/);
   for (const path of [entry,sdk,controller,css,messages,optional,permanent,desk,deskCSS]) {
     const attempts = requests.get(path);

@@ -11,7 +11,7 @@ let count = 0;
 for (const surface of ['portal', 'staff']) {
   const store = new Map();
   const sandbox = {
-    document: { documentElement: {}, nodeType: 9, addEventListener() {}, querySelectorAll() { return []; } },
+    document: { documentElement: {}, nodeType: 9, addEventListener() {}, querySelectorAll() { return []; }, querySelector() { return null; } },
     localStorage: { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) },
     MutationObserver: class { observe() {} }, Event: class {}, CustomEvent: class {},
     addEventListener() {}, dispatchEvent() {},

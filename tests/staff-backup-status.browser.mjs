@@ -42,6 +42,8 @@ try {
     const width = [320,390,768][i];
     await p.setViewportSize({width,height:width===320?568:844});
     await p.locator('[data-site-lang]:visible').selectOption(lang);
+    // A language may load its messages first (scripts/locale-split.mjs).
+    await p.waitForFunction(value => window.GCLocale.lang === value, lang);
     assert.equal(await p.locator('#finBackupBtn').innerText(),title);
     response = failed;
     await click('#finBackupBtn');
@@ -90,6 +92,7 @@ try {
   }
   await p.setViewportSize({width:1440,height:900});
   await p.locator('[data-site-lang]:visible').selectOption('en');
+  await p.waitForFunction(() => window.GCLocale.lang === 'en');
   response = {...good,state:'stale'};
   await click('#finBackupBtn');
   await ready();

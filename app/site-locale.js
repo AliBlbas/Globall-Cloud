@@ -18,6 +18,8 @@
     if (valid(saved)) choice = saved;
   } catch { /* storage unavailable, keep the choice in memory */ }
   let lang = choice || 'ckb';
+  // A language chosen while its messages are still loading (see switchTo).
+  let pending = '';
   const direction = () => lang === 'en' ? 'ltr' : 'rtl';
   const setRoot = root => {
     if (root.lang !== lang) root.lang = lang;
@@ -25,8 +27,10 @@
   };
   setRoot(document.documentElement);
 
-  const messages = new Map();
-  const formats = [];
+  // One catalogue per language: whole messages, and messages with {0} variables.
+  const catalogues = {};
+  for (const code of languages) catalogues[code] = { messages: new Map(), formats: [] };
+  const ready = new Set();
   const normalize = value => value.replace(/[\s\u200b\u200e\u200f]+/g, ' ').trim();
   const placeholder = /\{(\d+)\}/g;
   const badge = /^((?:\p{Extended_Pictographic}\uFE0F?|\p{Regional_Indicator}{2})\s+)(.+)$/u;
@@ -37,27 +41,45 @@
   };
   const datePattern = new RegExp('(\\d{1,2}) (' + months.join('|') + ') (\\d{4})', 'g');
 
-  function register(rows, { multilingual = false } = {}) {
-    for (const [source, ar, en, ckb = source] of rows) {
-      const variants = { ckb, ar, en };
-      // The server can store automatic notices in a previous account language.
-      const sources = multilingual ? new Set([ckb, ar, en]) : [source];
-      for (const original of sources) {
-        const key = normalize(original);
-        if (!key.includes('{0}')) {
-          messages.set(key, variants);
-          continue;
+  function add(code, original, value, native) {
+    const { messages, formats } = catalogues[code];
+    const key = normalize(original);
+    if (!key.includes('{0}')) {
+      messages.set(key, value);
+      return;
+    }
+    const parts = key.split(/\{\d+\}/g);
+    // Match only complete messages with at least one literal anchor.
+    const anchor = parts.reduce((a, b) => a.length > b.length ? a : b, '');
+    if (!anchor.trim() || parts.length > 6) return;
+    // A Sorani source already reads correctly in Sorani.
+    if (code === 'ckb' && native) return;
+    formats.push({ anchor, parts, value, weight: parts.join('').length, compound: key.includes(' · ') });
+  }
+
+  // Rows give a source with its Arabic, English and, when the source is not Sorani,
+  // Sorani text. With { lang } they give one language: [source, translation = source].
+  function register(rows, { multilingual = false, lang: only } = {}) {
+    if (only !== undefined && !valid(only)) return;
+    if (only !== undefined) {
+      for (const [source, value = source] of rows) add(only, source, value, value === source);
+    } else {
+      for (const [source, ar, en, ckb = source] of rows) {
+        const variants = { ckb, ar, en };
+        // The server can store automatic notices in a previous account language.
+        const sources = multilingual ? new Set([ckb, ar, en]) : [source];
+        for (const original of sources) {
+          const native = ckb === original && !multilingual;
+          for (const code of languages) add(code, original, variants[code], native);
         }
-        const parts = key.split(/\{\d+\}/g);
-        // Match only complete messages with at least one literal anchor.
-        const anchor = parts.reduce((a, b) => a.length > b.length ? a : b, '');
-        if (!anchor.trim() || parts.length > 6) continue;
-        formats.push({ anchor, parts, variants, native: ckb === original && !multilingual,
-          weight: parts.join('').length, compound: key.includes(' · ') });
       }
     }
-    formats.sort((a, b) => b.weight - a.weight);
-    apply(document);
+    const changed = only === undefined ? languages : [only];
+    for (const code of changed) {
+      catalogues[code].formats.sort((a, b) => b.weight - a.weight);
+      if (rows.length) ready.add(code);
+    }
+    if (changed.includes(lang)) apply(document);
   }
 
   // Use literal delimiters between variables. A run of placeholders must not
@@ -80,8 +102,9 @@
   }
 
   function translate(key, code, depth) {
+    const { messages, formats } = catalogues[code];
     const exact = messages.get(key);
-    if (exact) return exact[code];
+    if (exact !== undefined) return exact;
     if (!key || depth > 6 || key.length > 1200) return key;
     const formatPart = part => translate(part.trim(), code, depth + 1);
     for (const suffix of [' — Globall Cloud Staff', ' — Globall Cloud']) {
@@ -100,9 +123,8 @@
     if (key.length > 1) {
       for (const item of formats) {
         if (compound !== item.compound || !key.includes(item.anchor)) continue;
-        if (code === 'ckb' && item.native) continue;
         const values = parameters(key, item.parts);
-        if (values) return item.variants[code].replace(placeholder, (_, id) => formatPart(values[id]));
+        if (values) return item.value.replace(placeholder, (_, id) => formatPart(values[id]));
       }
     }
     if (compound) return key.split(' · ').map(formatPart).join(' · ');
@@ -161,11 +183,13 @@
     sync(slot.querySelector('select'));
   }
 
+  // A picker shows the chosen language, also while its messages load.
   function sync(select) {
-    if (select.value !== lang) select.value = lang;
+    const chosen = pending || lang;
+    if (select.value !== chosen) select.value = chosen;
     if (select.hasAttribute('data-site-lang')) {
       const shown = select.previousElementSibling;
-      if (shown.textContent !== names[lang]) shown.textContent = names[lang];
+      if (shown.textContent !== names[chosen]) shown.textContent = names[chosen];
       if (select.getAttribute('aria-label') !== labels[lang]) select.setAttribute('aria-label', labels[lang]);
       if (select.title !== labels[lang]) select.title = labels[lang];
     }
@@ -192,8 +216,43 @@
     } else if (!scope.parentElement?.closest(excluded + ',textarea')) visit(scope);
   }
 
-  function switchTo(next) {
-    if (!valid(next)) return;
+  // A page can name one messages file per language (scripts/locale-split.mjs) and
+  // load only the chosen one. Another language loads when it is chosen.
+  const files = document.querySelector('script[data-gc-messages-ckb][data-gc-messages-ar][data-gc-messages-en]');
+  const loading = new Map();
+  function fetchMessages(code, retry) {
+    return new Promise(resolve => {
+      const url = new URL(files.getAttribute('data-gc-messages-' + code), location.href);
+      if (url.origin !== location.origin) { resolve(false); return; }
+      if (retry) url.searchParams.set('gc_asset_retry', '1');
+      const script = document.createElement('script');
+      script.src = url.href;
+      script.setAttribute('data-gc-messages', code);
+      script.onload = () => resolve(ready.has(code));
+      script.onerror = () => {
+        script.remove();
+        resolve(false);
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  // Resolves to whether the language's messages are loaded. A file that fails is
+  // asked for once more, as other static files are; a later choice tries again.
+  function load(code, retry = false) {
+    if (!files || ready.has(code)) return Promise.resolve(ready.has(code));
+    if (!loading.has(code)) {
+      const request = retry ? fetchMessages(code, true)
+        : fetchMessages(code, false).then(loaded => loaded || fetchMessages(code, true));
+      loading.set(code, request.then(loaded => {
+        loading.delete(code);
+        return loaded;
+      }));
+    }
+    return loading.get(code);
+  }
+
+  function show(next) {
     const changed = lang !== next;
     lang = next;
     setRoot(document.documentElement);
@@ -203,25 +262,50 @@
     apply(document);
   }
 
+  // Resolves to the language in effect. A language is shown only with its messages:
+  // until its file has loaded, the page keeps the language it has.
+  function switchTo(next) {
+    if (!valid(next)) return Promise.resolve(lang);
+    if (!files || ready.has(next)) {
+      pending = '';
+      show(next);
+      return Promise.resolve(lang);
+    }
+    pending = next;
+    document.querySelectorAll(selectors).forEach(sync);
+    return load(next).then(loaded => {
+      if (pending !== next) return lang;
+      pending = '';
+      if (loaded) show(next);
+      else document.querySelectorAll(selectors).forEach(sync);
+      return lang;
+    });
+  }
+
   function set(next) {
-    if (!valid(next)) return;
+    if (!valid(next)) return Promise.resolve(lang);
     choice = next;
     try { localStorage.setItem(storageKey, next); } catch { /* session only */ }
-    switchTo(next);
+    return switchTo(next);
   }
 
   // Migrate a previous preference only if the visitor has not made a site-wide
   // choice. A profile read arriving later must never undo a language change.
   function useProfile(...preferences) {
-    if (!choice) switchTo(preferences.find(valid) || 'ckb');
+    if (!choice) void switchTo(preferences.find(valid) || 'ckb');
     return lang;
+  }
+
+  // For locale-recovery.js: ask once more for the messages of the shown language.
+  function restore() {
+    return files ? load(lang, true) : Promise.resolve(ready.has(lang));
   }
 
   window.GCLocale = Object.freeze({
     get lang() { return lang; }, get dir() { return direction(); },
     get hasChoice() { return Boolean(choice); },
-    get hasMessages() { return messages.size > 0; },
-    text, register, set, useProfile, apply,
+    get hasMessages() { return ready.has(lang); },
+    text, register, set, useProfile, apply, restore,
   });
 
   document.addEventListener('change', event => {
@@ -230,7 +314,7 @@
   window.addEventListener('storage', event => {
     if (event.key !== storageKey || !valid(event.newValue)) return;
     choice = event.newValue;
-    switchTo(choice);
+    void switchTo(choice);
   });
 
   // Only process new nodes and changed UI attributes. New staff tabs, validation
@@ -250,6 +334,10 @@
   observer.observe(document.documentElement, {
     childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: attributes,
   });
+  // A messages file that ran before this script left its rows here.
+  const queued = window.GCLocaleRows;
+  window.GCLocaleRows = undefined;
+  if (Array.isArray(queued)) for (const [rows, options] of queued) register(rows, options);
   apply(document);
   window.dispatchEvent(new Event('gc:localeready'));
 })();

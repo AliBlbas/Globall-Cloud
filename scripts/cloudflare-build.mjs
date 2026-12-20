@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { versionAssets } from './asset-versions.mjs';
 import { bundleStylesheets, minifyStylesheet } from './css-bundles.mjs';
+import { LANGUAGES, messagesScript, readCatalogue, splitCatalogue, useLanguageFiles } from './locale-split.mjs';
 
 const root = process.cwd();
 const out = path.join(root, 'public');
@@ -80,6 +81,26 @@ if (process.env.GC_CSS_BUNDLES !== 'off') {
       fs.writeFileSync(path.join(out, relative), bundle.content, 'utf8');
       published.push(relative);
     }
+  }
+}
+
+// Load the Staff messages of one language at a time (scripts/locale-split.mjs).
+// The build writes a file per language from the one catalogue people edit, and
+// the page loads the chosen language through app/messages-loader.js. The whole
+// catalogue stays published. GC_LOCALE_SPLIT=off builds the page with it.
+if (process.env.GC_LOCALE_SPLIT !== 'off') {
+  for (const [page, catalogue] of [['staff-os-v5.html', 'app/messages-staff.js']]) {
+    const rows = readCatalogue(fs.readFileSync(path.join(out, catalogue), 'utf8'), `/${catalogue}`);
+    const parts = splitCatalogue(rows);
+    const files = {};
+    for (const code of LANGUAGES) {
+      const relative = catalogue.replace(/\.js$/, `-${code}.js`);
+      fs.writeFileSync(path.join(out, relative), messagesScript(parts[code], code, `/${catalogue}`), 'utf8');
+      published.push(relative);
+      files[code] = `/${relative}`;
+    }
+    const html = fs.readFileSync(path.join(out, page), 'utf8');
+    fs.writeFileSync(path.join(out, page), useLanguageFiles(html, { catalogue: `/${catalogue}`, files }), 'utf8');
   }
 }
 

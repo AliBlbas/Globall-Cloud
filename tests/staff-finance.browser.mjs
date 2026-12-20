@@ -163,6 +163,8 @@ try {
   assert.equal(await financeRetry.innerText(),'إعادة المحاولة');
   assert.equal(await failure.page.locator('#view :is(.gc-fin-languages,[data-fin-lang],[data-site-lang])').count(),0);
   await failure.page.locator('[data-site-lang]:visible').selectOption('en');
+  // English may load its messages first (scripts/locale-split.mjs).
+  await failure.page.waitForFunction(() => window.GCLocale.lang === 'en');
   assert.equal(await financeRetry.innerText(),'Retry');
   unavailable=false;
   await financeRetry.click();
