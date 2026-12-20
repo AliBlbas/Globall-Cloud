@@ -402,7 +402,8 @@ const receiptKey=`${code}/${new Date().toISOString().slice(0,10)}/${crypto.rando
 try{
  for(let index=0;index<files.length;index++){
   const file=files[index],contentType=photoTypes[index]!;
-  const objectPath=`${receiptKey}/${safeName(file.name)}`;
+  // Camera compression and filename sanitization can give different photos the same name.
+  const objectPath=`${receiptKey}/photo-${index+1}-${safeName(file.name)}`;
   const{error}=await admin.storage.from(BUCKET).upload(objectPath,file,{contentType,upsert:false});
   if(error)throw error;
   photoPaths.push(objectPath);
