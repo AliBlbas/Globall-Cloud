@@ -1,12 +1,17 @@
 // In-memory Supabase stand-in for Edge Function tests that care about order.
-// Every Auth check and table read writes "start <name>" and "end <name>" to
-// world.log, and can be slowed with world.delays[<auth|table>] (ms), so a test
-// can tell reads that wait for each other from reads that run together.
-// world.errors[table] makes a read return { error }; world.failures[table]
-// makes it reject, as a dropped connection would.
+// Every Auth check, table read and database function call writes
+// "start <name>" and "end <name>" to world.log, and can be slowed with
+// world.delays[<auth|table|rpc:function>] (ms), so a test can tell reads that
+// wait for each other from reads that run together.
+// world.errors[<table|rpc:function>] makes a read return { error };
+// world.failures[<table|rpc:function>] makes it reject, as a dropped
+// connection would. world.rpcs[function](args) answers a database function
+// call with { data, error }.
+// world.users maps a token to the user Auth returns: an id, or a user object
+// (for example one with MFA factors).
 // Like supabase-js, a query runs each time it is awaited (then() is called).
 // Nothing here reaches the network.
-export const world = { tables: {}, users: {}, delays: {}, errors: {}, failures: {}, log: [] }
+export const world = { tables: {}, users: {}, rpcs: {}, delays: {}, errors: {}, failures: {}, log: [] }
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -22,9 +27,20 @@ export function createClient(_url, _key, options = {}) {
   return {
     auth: {
       getUser: () => timed('auth', world.delays.auth, () => {
-        const id = world.users[authorization.replace(/^Bearer\s+/i, '')]
-        return id ? { data: { user: { id } }, error: null } : { data: { user: null }, error: { message: 'invalid JWT' } }
+        const known = world.users[authorization.replace(/^Bearer\s+/i, '')]
+        const user = typeof known === 'string' ? { id: known } : known
+        return user?.id ? { data: { user }, error: null } : { data: { user: null }, error: { message: 'invalid JWT' } }
       }),
+    },
+    rpc(fn, args = {}) {
+      const name = `rpc:${fn}`
+      const labels = Object.entries(args).map(([key, value]) => `${key}=${value}`)
+      const run = () => timed([name, ...labels].join(' '), world.delays[name], () => {
+        if (world.failures[name]) throw new Error(`${fn} connection dropped`)
+        if (world.errors[name]) return { data: null, error: { message: world.errors[name] } }
+        return world.rpcs[fn] ? world.rpcs[fn](args) : { data: null, error: { message: `no database function ${fn}` } }
+      })
+      return { then(resolve, reject) { return run().then(resolve, reject) } }
     },
     from(table) {
       const tests = []
