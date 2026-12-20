@@ -8,7 +8,8 @@
  *   3. sends old /track URLs to the portal's tracking tab (query string kept),
  *   4. serves the Staff Console for every staff alias without changing the URL,
  *   5. applies security headers to every response, including Function responses,
- *   6. sends www.globallcloud.com to the same page on globallcloud.com.
+ *   6. sends www.globallcloud.com to the same page on globallcloud.com,
+ *   7. lets browsers keep an asset for a year when its ?v= fingerprint matches.
  * Keep CONTENT_SECURITY_POLICY identical to the one in _headers (tests check this).
  */
 export const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://ahslifnthiwfkmaswjno.supabase.co wss://ahslifnthiwfkmaswjno.supabase.co https://cloudflareinsights.com; frame-src https://www.openstreetmap.org; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
@@ -88,6 +89,37 @@ export const withSecurityHeaders = (response, extra = {}) => {
   }
   if (!headers.has('x-request-id')) headers.set('x-request-id', crypto.randomUUID());
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+};
+
+// The build names every asset a page loads with ?v=<fingerprint of its content>
+// and lists the fingerprints in /asset-versions.json (scripts/asset-versions.mjs).
+// An asset may be cached for a year only when the fingerprint in its URL is the
+// one this deployment serves. Anything else keeps the normal cache lifetime, so
+// a browser can never be left with an old file.
+export const ASSET_VERSIONS_PATH = '/asset-versions.json';
+export const LONG_CACHE = 'public, max-age=31536000, immutable';
+let assetVersions = null;
+const readAssetVersions = (env, url) => {
+  if (!env?.ASSETS?.fetch) return Promise.resolve({});
+  if (!assetVersions) {
+    assetVersions = (async () => {
+      const response = await env.ASSETS.fetch(new URL(ASSET_VERSIONS_PATH, url).href);
+      if (!response.ok) throw new Error(`asset versions: HTTP ${response.status}`);
+      const versions = await response.json();
+      return versions && typeof versions === 'object' ? versions : {};
+    })().catch(() => {
+      assetVersions = null; // read the list again on the next request
+      return {};
+    });
+  }
+  return assetVersions;
+};
+const longCache = async (context, url, response) => {
+  const version = url.searchParams.get('v');
+  const method = context.request.method;
+  if (!version || (method !== 'GET' && method !== 'HEAD') || (response.status !== 200 && response.status !== 304)) return {};
+  const versions = await readAssetVersions(context.env, url);
+  return versions[url.pathname] === version ? { 'cache-control': LONG_CACHE } : {};
 };
 
 const matchesPrefix = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));
@@ -176,5 +208,6 @@ export async function onRequest(context) {
       'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'none'; object-src 'none'"
     });
   }
-  return withSecurityHeaders(await context.next());
+  const response = await context.next();
+  return withSecurityHeaders(response, await longCache(context, url, response));
 }

@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { versionAssets } from './asset-versions.mjs';
 
 const root = process.cwd();
 const out = path.join(root, 'public');
@@ -56,6 +57,14 @@ for (const name of fs.readdirSync(root)) {
 }
 for (const directory of DIRECTORIES) copyTree(directory);
 
+// Name every asset a page loads by a fingerprint of its content (see
+// scripts/asset-versions.mjs). functions/_middleware.js reads asset-versions.json
+// and allows a one-year browser cache only when the fingerprint matches.
+const assets = new Map(published.map((relative) => [relative, fs.readFileSync(path.join(out, relative))]));
+const { changed, versions } = versionAssets(assets);
+for (const [relative, content] of changed) fs.writeFileSync(path.join(out, relative), content);
+fs.writeFileSync(path.join(out, 'asset-versions.json'), `${JSON.stringify(versions)}\n`, 'utf8');
+
 // Pages Functions must stay at the deploy root.
 fs.cpSync(path.join(root, 'functions'), path.join(out, 'functions'), { recursive: true });
 
@@ -71,7 +80,7 @@ fs.cpSync(out, legacyOut, { recursive: true });
 const failures = [];
 for (const required of ['index.html', '404.html', 'staff-os-v5.html', '_headers', '_redirects', 'app/portal.js', 'app/portal.css',
   'gc-staff-mfa.js', 'gc-staff-access.js', 'gc-staff-access.css', 'gc-barcode-worker-20261218.js', 'vendor/zxing-wasm-3.1.9/reader.js', 'vendor/zxing-wasm-3.1.9/zxing_reader.wasm',
-  'vendor/supabase-2.120.0.js', 'functions/_middleware.js', 'functions/api/health.js', 'functions/api/ready.js']) {
+  'vendor/supabase-2.120.0.js', 'asset-versions.json', 'functions/_middleware.js', 'functions/api/health.js', 'functions/api/ready.js']) {
   if (!fs.existsSync(path.join(out, required))) failures.push(`missing required file ${required}`);
 }
 

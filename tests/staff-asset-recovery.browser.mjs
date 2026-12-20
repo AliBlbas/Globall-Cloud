@@ -119,7 +119,7 @@ try {
   const blocked=new Set();
   const offline=await staffPage(browser,{
     tab:'overview', width:375, beforeNavigate:async p=>{
-      await p.route('**/app/staff-photos/*.jpg*',async route=>{
+      await p.route('**/app/staff-photos/*.webp*',async route=>{
         blocked.add(new URL(route.request().url()).pathname);
         await route.fulfill({status:503,contentType:'text/plain',body:'Image unavailable'});
       });

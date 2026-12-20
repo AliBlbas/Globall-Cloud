@@ -109,6 +109,10 @@ Cloudflare Pages is the production frontend host for this repository. The reposi
 
 Use `gh run list --repo AliBlbas/Globall-Cloud --branch Product` to inspect release workflow runs. Treat `/release.json` exact-commit verification and `/api/ready` as the live deployment evidence; do not infer deployment status from a branch name or Actions history alone.
 
+### Asset versions and browser cache
+
+Asset versions are automatic. `npm run build` rewrites every `"/file.css?v=…"` or `'/file.js?v=…'` reference in a published page, stylesheet or script to `?v=<fingerprint>`, the first 16 hex digits of the SHA-256 of the published file (`scripts/asset-versions.mjs`). It also writes the fingerprints to `public/asset-versions.json`. A file that loads other files gets its fingerprint after them, so a change anywhere in a loader chain gives every URL that leads to it a new version. `functions/_middleware.js` sends `Cache-Control: public, max-age=31536000, immutable` only when the `?v=` in the request is the fingerprint of the file that deployment serves; any other request keeps the normal cache lifetime. The `?v=` values written in the source are placeholders: an edited file always gets a new URL, whether or not they change.
+
 ## Reliability and recovery runbook
 
 The production release must run the notification-dispatch worker from a protected scheduler or Heartbeat with `NOTIFICATION_WORKER_SECRET`; it must never be exposed as an unauthenticated public job. Payment callbacks and integration events are replay-safe through provider event identifiers and idempotency keys, while outbox deliveries are claimed and completed through retry-aware server-side RPCs.
