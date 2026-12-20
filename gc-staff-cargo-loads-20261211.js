@@ -891,8 +891,10 @@
     };
 
     // A parcel can be received once: check the number as soon as it is scanned or typed.
-    const checkTracking = async () => {
+    const findParcel = (tracking, actorId) => api('?view=parcel&tracking=' + encodeURIComponent(tracking), { actorId });
+    const checkTracking = async (pending = null) => {
       const seq = ++trackSeq;
+      const emptyAt = !gc.value.trim() && !nocode.checked ? lookupSeq : null;
       checkedTracking = '';
       const lr = window.gcLabelReader;
       const raw = track.value;
@@ -929,14 +931,19 @@
       if (!/^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(t)) { trackNote.innerHTML = '<span class="pill red">ژمارەی تراکینگ دروست نییە</span>'; return; }
       trackNote.innerHTML = '<span class="muted">پشکنین…</span>';
       try {
-        const r = await api('?view=parcel&tracking=' + encodeURIComponent(t));
+        // A pending read belongs to this photo only. Keyboard input,
+        // edits and manual reviews always use a fresh lookup.
+        const result = pending?.tracking === t ? await pending.request : null;
+        if (result?.error) throw result.error;
+        const r = result ? result.data : await findParcel(t);
         if (seq !== trackSeq || t !== cleanTracking(track.value) || !m.isConnected) return;
+        if (r?.ok !== true || !('parcel' in r || 'prealert' in r)) throw new Error('سکان سەرنەکەوت');
         checkedTracking = t;
         duplicate = r.parcel || null;
         prealert = duplicate ? null : (r.prealert || null);
         track.classList.toggle('gl-bad', Boolean(duplicate));
         // Registered in advance: its owner goes into an empty GC field (and the cartons they announced).
-        if (prealert && !gc.value.trim() && !nocode.checked && prealert.customer?.gc_code) {
+        if (prealert && emptyAt === lookupSeq && !gc.value.trim() && !nocode.checked && prealert.customer?.gc_code) {
           gc.value = prealert.customer.gc_code;
           ++lookupSeq; clearTimeout(timer);
           showCustomer(prealert.customer, ' <span class="pill mint">✓ لە تراکینگی پێشوەختەوە</span>');
@@ -986,14 +993,27 @@
       if (save.disabled || form.hidden) return;
       const btn = e.currentTarget, revision = edits;
       const previous = track.value.trim(), hadPhotos = photos.files.length > 0;
-      let submitting = false;
+      const actorId = window.gcStaffIdentity?.id;
+      const current = () => form.isConnected && !form.hidden && revision === edits && actorId === window.gcStaffIdentity?.id;
+      let submitting = false, pending = null;
       btn.disabled = save.disabled = true;
       try {
         const out = await window.gcLabelReader.scan({
-          // The reader asks which GC codes it read really exist, and picks the one whose name is on the label.
-          verify: async (code) => { try { return (await api('?view=customer&code=' + encodeURIComponent(code) + '&intake=1')).customer || null; } catch { return null; } },
+          verify: async (code, tracking) => {
+            if (!current()) return null;
+            const chosen = selectedOwner();
+            if (tracking && !pending && !nocode.checked && (!chosen || chosen === code) &&
+                (!previous || cleanTracking(previous) === tracking)) {
+              // Read-only until the GC, parcel, pre-alert and form pass
+              // the usual checks. No lookup survives a different scan.
+              const request = findParcel(tracking, actorId).then(data => ({ data }), error => ({ error }));
+              pending = { tracking, code, request, at: Date.now() };
+            }
+            try { return (await api('?view=customer&code=' + encodeURIComponent(code) + '&intake=1', { actorId })).customer || null; }
+            catch { return null; }
+          },
         });
-        if (!out || !form.isConnected || form.hidden || revision !== edits) return;
+        if (!out || !current()) return;
         const lr = window.gcLabelReader;
         const picked = selectedOwner();
         const selected = picked || (!nocode.checked ? out.gc : '');
@@ -1001,7 +1021,7 @@
         const unknown = Boolean(out.tracking && (lr.retailFormat(out.format) || lr.isShopOrder(out.tracking)
           || (!lr.carrierOf(out.tracking) && !out.sscc && !out.numericWaybill && !out.sticker)));
         if (selected && await lr.confirmCustomer({ selected, info, anchor: m, tracking: out.tracking, unknown, retry: false }) !== 'accept') return;
-        if (!form.isConnected || revision !== edits || picked !== selectedOwner()) return;
+        if (!current() || picked !== selectedOwner()) return;
         scannedLabel = { tracking: out.tracking, info, approved: selected };
         // Label photos reach the customer. Never attach one with another
         // customer's code, even when staff intentionally accept the tracking.
@@ -1011,7 +1031,16 @@
         // attach only to this unchanged form and the approved recipient.
         const photo = out.photo && !conflict ? shrink(out.photo) : null;
         let checking = null, resolving = null;
-        if (out.tracking) { clearTimeout(trackTimer); track.value = out.tracking; readMethod = out.trackingMethod || 'barcode'; carrier = out.carrier || ''; syncStickers(); checking = checkTracking(); }
+        if (out.tracking) {
+          clearTimeout(trackTimer);
+          track.value = out.tracking;
+          readMethod = out.trackingMethod || 'barcode';
+          carrier = out.carrier || '';
+          syncStickers();
+          const reuse = pending && !reason && !unknown && out.gcCertain && out.gcVerified &&
+            pending.code === selected && pending.tracking === out.tracking && Date.now() - pending.at < 5000;
+          checking = checkTracking(reuse ? pending : null);
+        }
         if (out.gc && (!picked || (!reason && out.gcVerified)) && !nocode.checked) {
           gc.value = out.gc;
           // How sure the scan is: the name on the label matches, or the code was written loosely
@@ -1024,7 +1053,7 @@
         }
         // No GC code on the label: a number registered in advance still names the customer.
         const [file] = await Promise.all([photo, checking, resolving, typeIn.value.trim() ? null : typesReady]);
-        if (!form.isConnected || form.hidden || revision !== edits) return;
+        if (!current()) return;
         if (file && (!selected || selectedOwner() === selected)) {
           if (photos.add(file) && selected) labelOwners.set(file, selected);
         }

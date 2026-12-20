@@ -5,12 +5,14 @@ import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
 
 const browser = await launchStaffBrowser();
-const posts = [];
+const posts = [], lookups = [];
 const customer = gc => ({ id: gc, gc_code: gc, name: 'TEST', is_active: true });
 const overrides = {
   'rest:staff': [{ id: 'c0000000-0000-4000-8000-000000000244', role: 'admin', branch: 'all', is_active: true }],
   'fn:cargo-loads': (url, req) => {
     const view = url.searchParams.get('view'), t = url.searchParams.get('tracking');
+    if (view === 'parcel') lookups.push(t);
+    if (view === 'parcel' && t === 'JTE300000000169') return {ok:true};
     if (view === 'customer') return { ok: true, customer: customer(url.searchParams.get('code')) };
     if (view === 'parcel' && t === 'JTE300000000162') return { ok: true, prealert: { expected_boxes: 3, customer: customer('GC-244') } };
     if (view === 'parcel' && t === 'JTE300000000163') return { ok: true, prealert: { origin: 'china', customer: customer('GC-244') } };
@@ -184,6 +186,7 @@ try {
     await upload(tracking, gc, layout);
     await q('#glModal [data-result] .gl-done').waitFor();
     assert.equal(posts.length, before + 1);
+    assert.equal(lookups.filter(t => t === tracking).length,1,'one waybill lookup per automatic receipt');
     assert.equal(await dialog.count(), 0);
     assert.deepEqual(posts.at(-1), { code: tracking, owner: gc, label: gc, reason: 'match', carrier: 'J&T',
       boxes: preset ? '2' : '1', photo: true, bulk: false });
@@ -233,6 +236,7 @@ try {
     ['JTE300000000156', 'prealert'], ['JTE300000000157', 'duplicate'], ['JTE300000000159', 'empty'],
     ['JTE300000000162', 'carton mismatch'], ['JTE300000000163', 'origin mismatch'],
     ['JTE300000000164', 'fraction'], ['JTE300000000165', 'previous tracking'],
+    ['JTE300000000169', 'incomplete response'],
   ]) {
     await open('GC-244');
     if (kind === 'empty') await q('#glBoxes').fill('0');
@@ -248,12 +252,30 @@ try {
       await q('[data-decision="skip"]').click();
     }
     if (kind === 'duplicate') await q('.gl-dup').waitFor();
+    if (kind === 'incomplete response') await q('[data-track-note] .red').waitFor();
     assert.equal(await q('#glModal [data-form]').isVisible(), true);
     assert.equal(posts.length, 3, kind + ' must not auto-submit');
     await close();
   }
   assert.deepEqual(errors, []);
   console.log('✓ A different customer, competing pre-alert, duplicate, previous tracking and invalid quantity stop automatic receipt');
+
+  // A pre-alert may fill an untouched empty field, never one a person
+  // has intentionally cleared while this lookup was in flight.
+  await open('GC-244');
+  let finishAlert;
+  const alertGate = new Promise(resolve => { finishAlert = resolve; });
+  const alertRequest = page.waitForRequest(req => req.url().includes('tracking=JTE300000000156'));
+  await page.route('**/*tracking=JTE300000000156*', async route => { await alertGate; await route.fallback(); }, { times: 1 });
+  await q('#glTrack').fill('JTE300000000156');
+  await alertRequest;
+  await q('#glGc').fill('');
+  finishAlert();
+  await q('[data-track-note] .mint').waitFor();
+  assert.equal(await q('#glGc').inputValue(),'');
+  assert.equal(posts.length,3);
+  await close();
+  console.log('✓ A delayed pre-alert never restores a cleared customer');
 
   // A customer can change after OCR while the server is checking the number.
   // The old response must not submit the operator's newly edited form.
@@ -270,10 +292,17 @@ try {
   const gate = new Promise(resolve => { unblock = resolve; });
   const waiting = page.waitForRequest(req => req.url().includes('tracking=JTE300000000166'));
   await page.route('**/*tracking=JTE300000000166*', async route => { await gate; await route.fallback(); }, { times: 1 });
+  let lookupDone;
+  const holdCustomer = new Promise(resolve => { lookupDone = resolve; });
+  const scannedOwner = page.waitForRequest(req => req.url().includes('view=customer&code=GC-244'));
+  await page.route('**/*view=customer&code=GC-244*', async route => { await holdCustomer; await route.fallback(); }, { times: 1 });
   await upload('JTE300000000166', 'GC-244', 'plain');
-  await waiting;
-  assert.equal(await page.evaluate(() => typeof window.finishCompression), 'function',
-    'The ownership request must start before image compression finishes');
+  // No reply is released until both reads have started.
+  await Promise.all([waiting, scannedOwner]);
+  assert.equal(posts.length, 3);
+  lookupDone();
+  await page.waitForFunction(() => typeof window.finishCompression === 'function');
+  console.log('✓ The GC and waybill requests overlap, then the photo is compressed while the waybill is still pending');
   assert.equal(await q('.gl-submit').isDisabled(), true);
   await q('#glGc').fill('GC-370');
   unblock();

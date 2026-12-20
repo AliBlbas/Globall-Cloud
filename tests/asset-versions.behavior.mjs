@@ -98,6 +98,32 @@ const serve = (edge, address, { env, status = 200, method = 'GET' } = {}) => edg
   next: async () => new Response(status === 304 ? null : 'asset', { status, headers: { 'cache-control': 'public, max-age=14400' } }),
 });
 
+await check('the barcode worker keeps its isolated policy and only its current URL can be cached for a year', async () => {
+  const edge = await freshMiddleware();
+  const file = edge.BARCODE_WORKER_PATH;
+  const log = [], env = { ASSETS: assetsServing({ [file]: '1111111111111111' }, log) };
+  const base = 'https://globallcloud.com' + file;
+  const current = base + '?v=1111111111111111';
+  const results = await Promise.all([
+    serve(edge, current, { env }),
+    serve(edge, current, { env, method: 'HEAD' }),
+    serve(edge, current, { env, status: 304 }),
+    serve(edge, base, { env }),
+    serve(edge, base + '?v=0000000000000000', { env }),
+    serve(edge, current, { env, method: 'POST' }),
+    serve(edge, current, { env, status: 503 }),
+  ]);
+  results.forEach((r, i) => {
+    assert.equal(r.headers.get('content-security-policy'), edge.OCR_WORKER_CSP);
+    assert.equal(r.headers.get('cache-control') === LONG, i < 3);
+  });
+  assert.match(results.at(-1).headers.get('cache-control'), /no-store/);
+  assert.deepEqual(log, ['/asset-versions.json']);
+  const page = await serve(edge, 'https://globallcloud.com/staff', { env });
+  assert.doesNotMatch(page.headers.get('content-security-policy'), /unsafe-eval/);
+  assert.match(page.headers.get('cache-control'), /no-store/);
+});
+
 await check('the edge allows a one-year cache only for the exact fingerprint it is serving', async () => {
   const edge = await freshMiddleware();
   const log = [];

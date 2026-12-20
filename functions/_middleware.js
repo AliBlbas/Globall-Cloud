@@ -198,7 +198,13 @@ export async function onRequest(context) {
   }
 
   if (path.startsWith(OCR_WORKER_PATH) || path === BARCODE_WORKER_PATH) {
-    return withSecurityHeaders(await context.next(), { 'content-security-policy': OCR_WORKER_CSP });
+    const response = await context.next();
+    // A scanner worker has its own CSP but follows the same exact-version
+    // cache rule as the page's other fingerprinted scripts.
+    return withSecurityHeaders(response, {
+      ...await longCache(context, url, response),
+      'content-security-policy': OCR_WORKER_CSP,
+    });
   }
 
   if (new URL(context.request.url).pathname === '/app/alerts/worker.js') {

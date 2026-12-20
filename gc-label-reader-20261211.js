@@ -633,20 +633,38 @@
   }
   async function readBarcode(bmp, report, parcels) {
     report('barcode');
-    let candidate = null;
+    let candidate = null, image;
+    // A different scale can reveal a tracking number while losing the
+    // customer QR. Preserve every GC decoded from this photograph.
+    const owners = new Set();
+    function seen(raw) {
+      const next = decoded(raw, parcels);
+      for (const code of next?.gcCodes || []) owners.add(code);
+      if (next) next.gcCodes = [...owners];
+      if (candidate) candidate.gcCodes = [...owners];
+      return next;
+    }
     try {
       const decoder = await getDecoder();
-      const image = canvasOf(bmp);
-      candidate = decoded(await scanSymbols(decoder, image, parcels), parcels);
+      image = canvasOf(bmp);
+      candidate = seen(await scanSymbols(decoder, image, parcels));
       if (candidate && candidate.rank >= 5) return candidate;
       // The smaller version smooths scratches on the bars.
       if (Math.max(image.width, image.height) > 1200) {
-        const small = decoded(await decoder.decode(canvasOf(image, { maxSide: 1000 })), parcels);
-        if (small && (!candidate || small.rank > (candidate.rank || 0))) candidate = small;
+        const scaled = canvasOf(image, { maxSide: 1000 });
+        try {
+          const small = seen(await decoder.decode(scaled));
+          if (small && (!candidate || small.rank > (candidate.rank || 0))) candidate = small;
+        } finally { scaled.width = 0; }
       }
       if (candidate?.tracking) return candidate;
     } catch { /* JS fallback */ }
-    const lib = await loadZXing();
+    finally { if (image) image.width = 0; }
+    const lib = await loadZXing().catch(err => {
+      if (candidate) return null;
+      throw err;
+    });
+    if (!lib) return candidate;
     const formats = liveFormats(lib);
     const hints = new Map([[3, true]]);
     if (formats.length) hints.set(2, formats);
@@ -660,10 +678,12 @@
     ];
     let orderNo = null;
     for (const t of tries) {
+      let scaled;
       try {
-        const r = reader.decodeFromCanvas(canvasOf(bmp, { ...t }));
+        scaled = canvasOf(bmp, t);
+        const r = reader.decodeFromCanvas(scaled);
         const v = r.getBarcodeFormat ? r.getBarcodeFormat() : r.format;
-        const b = decoded([{ rawValue: r.getText ? r.getText() : r.text, format: lib.BarcodeFormat?.[v] || v }], parcels);
+        const b = seen([{ rawValue: r.getText ? r.getText() : r.text, format: lib.BarcodeFormat?.[v] || v }]);
         const text = b?.tracking;
         if (!text) continue;
         b.rotate = t.rotate || 0;
@@ -671,6 +691,7 @@
         if (b.rank >= 5) return b;
         if (!candidate || b.rank > (candidate.rank || 0)) candidate = b;
       } catch { /* not found at this size or angle: try the next */ }
+      finally { if (scaled) scaled.width = 0; }
     }
     return candidate || orderNo || { tracking: '', rotate: 0 };
   }
@@ -719,7 +740,12 @@
       if (!verify) return;
       // Every new code is checked in one round, the clean and the loose ones together.
       const fresh = [...found.gc, ...found.loose].filter((code) => !checked.has(code));
-      const results = await Promise.all(fresh.map((code) => Promise.resolve(verify(code)).catch(() => null)));
+      // An unambiguous courier number and a clear, single GC can be
+      // checked together. Both still need independent server responses.
+      const tracking = barcode.rank >= 5 && codes.size === 1 && clear.size === 1 &&
+        !barcode.gcCodes?.some(c => !clear.has(c)) ? barcode.tracking : '';
+      const results = await Promise.all(fresh.map(code => Promise.resolve(verify(code,
+        clear.has(code) ? tracking : '')).catch(() => null)));
       fresh.forEach((code, k) => checked.set(code, results[k] || null));
     }
     function best(candidates, method) {
@@ -756,7 +782,7 @@
       const hit = verify ? decide(true) : null;
       if (hit) return hit;
     } finally {
-      if (prepared) prepared.view.width = 0;
+      releaseCrops(prepared);
       releaseWorkerLater();
     }
     const guess = strict[0] || (!verify && loose[0]) || '';
@@ -775,6 +801,7 @@
     g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
     g.drawImage(view, w / 2 - cx * scale, mid - guide * scale, view.width * scale, view.height * scale);
     const px = g.getImageData(0, 0, w, h).data;
+    scan.width = 0;
     // Compare each pixel with its neighbours above and below. Cap the
     // contrast so a few dark letters cannot beat a long thin line.
     const contrast = new Uint8Array(w * h), gap = 6 * w;
@@ -944,17 +971,24 @@
     return { view, passes };
   }
 
+  // Several passes can share a recipient row. Release both the row and
+  // the full working copy when done, never the caller's evidence frame.
+  function releaseCrops(prepared) {
+    if (!prepared) return;
+    for (const pass of prepared.passes) if (pass.image.width) pass.image.width = 0;
+  }
+
   // Called only after a stable tracking read, on the exact canvas used for
   // decoding it. Never carry text from a previous label into the next one.
   async function readLiveCustomer(image, symbol, retryBlank = false, onWidePass) {
     const embedded = symbol.gcCodes || [];
     const found = new Set(embedded);
     const { observe, clear, seen } = printEvidence();
-    let certain = Boolean(embedded.length), ocrIssue = '', view;
+    let certain = Boolean(embedded.length), ocrIssue = '', prepared;
     try {
       const worker = await deadline(getWorker(), 9000, 'ocr_starting');
-      const prepared = customerView(image, symbol);
-      view = prepared.view;
+      prepared = customerView(image, symbol);
+      const { view } = prepared;
       for (const pass of prepared.passes) {
         // The first exposure has already had a complete sweep. On a blank
         // label refocus on the recipient regions, including both scales.
@@ -978,7 +1012,7 @@
       if (e?.message === 'ocr_timeout') dropWorker();
       // A failed worker or missing text must lead to manual verification.
     } finally {
-      if (view) view.width = 0;
+      releaseCrops(prepared);
       releaseWorkerLater();
     }
     const gcCodes = [...found];
@@ -1020,8 +1054,8 @@
         if (sticker.gc && verify) { try { customer = (await verify(sticker.gc)) || null; } catch { customer = null; } }
         return {
           tracking: sticker.code, trackingMethod: 'barcode', carrier: 'GLOBALL CLOUD',
-          gc: sticker.gc, gcMethod: sticker.gc ? 'sticker' : '', gcVerified: Boolean(customer), customer,
-          sticker, photo: file, text: '',
+          gc: sticker.gc, gcCodes: barcode.gcCodes || [], gcMethod: sticker.gc ? 'sticker' : '',
+          gcVerified: Boolean(customer), customer, sticker, photo: file, text: '',
         };
       }
       if (codeOnly && barcode.tracking) {
@@ -1132,7 +1166,10 @@
     let cancelled = false;
     const cancel = new Promise((resolve) => ui.el.querySelector('.gc-lr-cancel').addEventListener('click', () => { cancelled = true; resolve(null); }));
     try {
-      const out = await Promise.race([read(file, { verify, codeOnly, onProgress: (s, a, b) => ui.set(s, a, b) }), cancel]);
+      const out = await Promise.race([read(file, {
+        verify: verify && ((...args) => cancelled ? null : verify(...args)),
+        codeOnly, onProgress: (s, a, b) => ui.set(s, a, b),
+      }), cancel]);
       return cancelled ? null : out;
     } finally { ui.close(); }
   }
@@ -1473,7 +1510,10 @@
       if (!decoder && zx && !results.some(b => carrierOf(b.rawValue))) {
         try {
           const crop = frameNo % 2 ? [0.08, 0.19, 0.84, 0.62] : [0, 0, 1, 1];
-          const r = zx.decodeFromCanvas(canvasOf(snapshot, { crop, maxSide: 1280 }));
+          const scaled = canvasOf(snapshot, { crop, maxSide: 1280 });
+          let r;
+          try { r = zx.decodeFromCanvas(scaled); }
+          finally { scaled.width = 0; }
           if (r) {
             const format = r.getBarcodeFormat ? r.getBarcodeFormat() : r.format;
             results.push({ rawValue: r.getText ? r.getText() : r.text, format: zxLib.BarcodeFormat?.[format] || format });
