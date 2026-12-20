@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
 // Erbil time in Sorani with English digits, e.g. "14 کانوونی یەکەم 2026 · 12:30".
 // Built by hand: the ku-IQ locale prints Kurmanji ("2026 M12 14 12:22 PM").
@@ -41,9 +41,23 @@ function timestampIso(value:string|null,fallback:string){
  const parsed=new Date(value)
  return Number.isFinite(parsed.getTime())?parsed.toISOString():fallback
 }
-function cors(req:Request){const origin=req.headers.get('origin')||'';return{'Access-Control-Allow-Origin':ALLOWED_ORIGINS.has(origin)?origin:'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-supabase-auth-token, x-idempotency-key','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Cache-Control':'no-store','Vary':'Origin'}}
+function cors(req:Request){const origin=req.headers.get('origin')||'';return{'Access-Control-Allow-Origin':ALLOWED_ORIGINS.has(origin)?origin:'https://globall-cloud.pages.dev','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-supabase-auth-token, x-idempotency-key','Access-Control-Allow-Methods':'GET,POST,OPTIONS',...(req.method==='OPTIONS'&&ALLOWED_ORIGINS.has(origin)?{'Access-Control-Max-Age':'600'}:{}),'Cache-Control':'no-store','Vary':'Origin'}}
 function json(req:Request,body:unknown,status=200){return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8',...cors(req)}})}
 function text(v:FormDataEntryValue|null){if(typeof v!=='string')return null;const s=v.trim();return s||null}
+const WAYBILL=/^[A-Z0-9._/-]{5,160}$/;
+function normalizeWaybill(value:string|null){
+ if(!value)return null;
+ const normalized=value.normalize('NFKC').toUpperCase().replace(/\s+/g,'');
+ // Preserve any non-standard references submitted through legacy forms.
+ return WAYBILL.test(normalized)?normalized:value;
+}
+class TrackingConflict extends Error {
+ constructor(){super('Tracking number already received.')}
+}
+function captureMethod(value:string|null,barcode:boolean){
+ if(value==='camera_barcode')return 'barcode';
+ return value&&['barcode','ocr','manual','import'].includes(value)?value:barcode?'barcode':'manual';
+}
 function num(v:FormDataEntryValue|null){const s=text(v);if(!s)return null;const n=Number(s);return Number.isFinite(n)&&n>=0?n:null}
 function gcCode(v:string|null){if(!v)return null;const n=v.normalize('NFKC').toUpperCase().replace(/[–—−]/g,'-').replace(/\s+/g,'');return/^GC-[A-Z0-9-]{2,30}$/.test(n)?n:null}
 function stageForLocation(location:string|null){const v=String(location||'').toLowerCase();if(v==='china')return'china_received';if(v==='dubai'||v==='uae')return'uae_arrived';if(v==='erbil')return'erbil_arrived';return'received'}
@@ -62,7 +76,7 @@ function locationAllowed(staff:Record<string,any>,location:string){
  return true;
 }
 function safeName(name:string){return name.normalize('NFKC').replace(/[^A-Za-z0-9._-]+/g,'_').slice(-120)||'package.jpg'}
-async function ensureReceiptCartons(admin:ReturnType<typeof createClient>,staff:Record<string,any>,receipt:Record<string,any>,code:string,location:string,cartonCount:number){
+async function ensureReceiptCartons(admin:SupabaseClient,staff:Record<string,any>,receipt:Record<string,any>,code:string,location:string,cartonCount:number){
  if(!receipt?.id||!receipt?.directory_customer_id)throw new Error('Receipt is missing its customer link');
  if(!Number.isInteger(cartonCount)||cartonCount<1||cartonCount>999)throw new Error('Carton count must be between 1 and 999');
  const normalized=gcCode(code);
@@ -101,7 +115,7 @@ async function ensureReceiptCartons(admin:ReturnType<typeof createClient>,staff:
  return cartons;
 }
 function storagePath(value:unknown){const raw=String(value||'').trim();if(!raw)return null;if(!raw.startsWith('http'))return raw.replace(/^\/+/, '');const markers=[`/storage/v1/object/public/${BUCKET}/`,`/storage/v1/object/sign/${BUCKET}/`,`/storage/v1/object/authenticated/${BUCKET}/`];for(const marker of markers){const index=raw.indexOf(marker);if(index>=0)return decodeURIComponent(raw.slice(index+marker.length).split('?')[0])}return null}
-async function signedPhotos(admin:ReturnType<typeof createClient>,photos:unknown){const values=Array.isArray(photos)?photos:[];const paths=values.map(storagePath).filter((v):v is string=>Boolean(v));if(!paths.length)return[];const{data,error}=await admin.storage.from(BUCKET).createSignedUrls(paths,SIGNED_URL_TTL);if(error)throw error;return(data||[]).map(item=>item.signedUrl).filter((v):v is string=>Boolean(v))}
+async function signedPhotos(admin:SupabaseClient,photos:unknown){const values=Array.isArray(photos)?photos:[];const paths=values.map(storagePath).filter((v):v is string=>Boolean(v));if(!paths.length)return[];const{data,error}=await admin.storage.from(BUCKET).createSignedUrls(paths,SIGNED_URL_TTL);if(error)throw error;return(data||[]).map(item=>item.signedUrl).filter((v):v is string=>Boolean(v))}
 function nextDeliveryTimeOutsideQuietHours(quietStart:unknown,quietEnd:unknown,now=new Date()){
  const parse=(value:unknown)=>{const match=String(value||'').match(/^(\\d{1,2}):(\\d{2})/);if(!match)return null;const h=Number(match[1]),m=Number(match[2]);return h>=0&&h<24&&m>=0&&m<60?h*60+m:null};
  const start=parse(quietStart),end=parse(quietEnd);
@@ -113,7 +127,7 @@ function nextDeliveryTimeOutsideQuietHours(quietStart:unknown,quietEnd:unknown,n
  let delay=(end-current+1440)%1440;if(delay===0)delay=1440;
  return new Date(now.getTime()+delay*60000+1000).toISOString();
 }
-async function cancelQueuedReceiptChannel(admin:ReturnType<typeof createClient>,eventKey:string,channel:'email'|'whatsapp',reason:string){
+async function cancelQueuedReceiptChannel(admin:SupabaseClient,eventKey:string,channel:'email'|'whatsapp',reason:string){
  const {data,error}=await admin.from('notification_outbox')
   .update({status:'cancelled',last_error:reason,updated_at:new Date().toISOString()})
   .eq('event_key',eventKey).eq('channel',channel).in('status',['pending','processing','retry','queued'])
@@ -121,7 +135,7 @@ async function cancelQueuedReceiptChannel(admin:ReturnType<typeof createClient>,
  if(error)throw error;
  return (data||[]).length;
 }
-async function queueReceiptNotifications(admin:ReturnType<typeof createClient>,receipt:Record<string,any>,knownCustomer?:Record<string,any>,signedPhotoUrls?:string[]){
+async function queueReceiptNotifications(admin:SupabaseClient,receipt:Record<string,any>,knownCustomer?:Record<string,any>,signedPhotoUrls?:string[]){
  const errors:string[]=[];
  let customer=knownCustomer||null;
  if(!customer&&receipt.directory_customer_id){
@@ -216,7 +230,7 @@ async function queueReceiptNotifications(admin:ReturnType<typeof createClient>,r
 
 async function actor(req:Request){const url=Deno.env.get('SUPABASE_URL')!;const anon=Deno.env.get('SUPABASE_ANON_KEY')||Deno.env.get('SUPABASE_PUBLISHABLE_KEY')!;const service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;const auth=req.headers.get('Authorization')||'';if(!auth.toLowerCase().startsWith('bearer '))throw new Error('Unauthorized');const authClient=createClient(url,anon,{global:{headers:{Authorization:auth}},auth:{persistSession:false}});const{data,error}=await authClient.auth.getUser();if(error||!data.user)throw new Error('Unauthorized');const admin=createClient(url,service,{auth:{persistSession:false}});const{data:staff,error:staffError}=await admin.from('staff').select('id,full_name,role,branch,is_active').eq('id',data.user.id).maybeSingle();if(staffError)throw staffError;if(!staff?.is_active||!ALLOWED_ROLES.has(String(staff.role)))throw new Error('Warehouse permission required');return{admin,staff}}
 async function linkShipmentChain(
- admin:ReturnType<typeof createClient>,
+ admin:SupabaseClient,
  staff:Record<string,any>,
  receiptId:string,
  customerAuthUserId:string|null,
@@ -365,10 +379,29 @@ async function linkShipmentChain(
   carton_codes:cartons.map((x:any)=>x.carton_code),transition
  };
 }
-async function retryExistingChain(admin:ReturnType<typeof createClient>,staff:Record<string,unknown>,existing:Record<string,any>){const directoryId=existing.directory_customer_id?String(existing.directory_customer_id):null;let customerAuthUserId:string|null=null;if(directoryId){const{data,error}=await admin.from('customer_directory').select('auth_user_id').eq('id',directoryId).maybeSingle();if(error)throw error;customerAuthUserId=data?.auth_user_id||null}const metadata=existing.label_metadata&&typeof existing.label_metadata==='object'?{...existing.label_metadata,gross_weight_kg:existing.weight_actual??existing.label_metadata.gross_weight_kg,tracking_number:existing.barcode??existing.label_metadata.tracking_number,carrier_tracking_number:existing.barcode??existing.label_metadata.carrier_tracking_number}: {gross_weight_kg:existing.weight_actual??null,tracking_number:existing.barcode??null,carrier_tracking_number:existing.barcode??null};const location=String(existing.location||existing.warehouse||'Dubai');return linkShipmentChain(admin,staff,String(existing.id),customerAuthUserId,String(existing.gc_code||''),String(existing.batch_code||''),location,String(existing.stage||stageForLocation(location)),metadata,existing.shipment_id?String(existing.shipment_id):null,String(existing.idempotency_key||'retry'))}
-async function createReceipt(req:Request){const{admin,staff}=await actor(req);const form=await req.formData();const code=gcCode(text(form.get('customer_code')));const location=text(form.get('location'))||'Dubai';if(!['china','dubai','uae','erbil','usa'].includes(location.toLowerCase()))throw new Error('Unsupported warehouse location');const submittedBatchCode=text(form.get('batch_code'));const batchCode=submittedBatchCode||`${code}-${new Date().toISOString().replace(/[^0-9]/g,'').slice(0,14)}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;if(!code)throw new Error('Valid GC customer code is required');if(!batchCode)throw new Error('Batch code is required');if(!locationAllowed(staff,location))throw new Error('Warehouse branch is not authorized for this location');const{data:customer,error:customerError}=await admin.from('customer_directory').select('id,code,gc_code,normalized_gc_code,name,phone,phone2,whatsapp_phone,email,auth_user_id,preferred_language').or(`gc_code.eq.${code},normalized_gc_code.eq.${code},code.eq.${code}`).maybeSingle();if(customerError)throw customerError;if(!customer)throw new Error(`Customer ${code} was not found`);const tracking=text(form.get('tracking_number'));const grossWeight=num(form.get('gross_weight_kg'));const declaredValue=num(form.get('declared_value'));const totalPackages=num(form.get('total_packages'));if(totalPackages!==null&&(!Number.isInteger(totalPackages)||totalPackages<1||totalPackages>999))throw new Error('Carton count must be between 1 and 999');const itemSummary=text(form.get('item_summary'));const notes=text(form.get('notes'));const cargoText=[itemSummary||'',notes||'',String((form.get('label_metadata')||''))].join(' ');const hasBattery=text(form.get('has_battery'))==='true'||/(battery|batteries|lithium|power\s?bank|باتری|پاتری)/i.test(cargoText);const hasLiquid=text(form.get('has_liquid'))==='true'||/(liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتری|پەرفیوم)/i.test(cargoText);const medicalDevice=text(form.get('medical_device'))==='true'||/(medical|medicine|medication|surgical|clinic|hospital|پزیشک|دەرمان|نەشتەرگەری)/i.test(cargoText);const msdsCandidate=form.get('msds_document');const msdsFile=msdsCandidate instanceof File&&msdsCandidate.size>0?msdsCandidate:null;let msdsExtension='';let msdsContentType='';if(text(form.get('latitude'))&&coordinate(form.get('latitude'),-90,90)===null)throw new Error('Latitude must be between -90 and 90');if(text(form.get('longitude'))&&coordinate(form.get('longitude'),-180,180)===null)throw new Error('Longitude must be between -180 and 180');const receivedAt=new Date().toISOString();const labelMetadata={invoice_number:text(form.get('invoice_number')),quantity:num(form.get('quantity')),gross_weight_kg:grossWeight,declared_value:declaredValue,declared_currency:text(form.get('declared_currency'))||'USD',total_packages:totalPackages,carrier:text(form.get('carrier')),service_level:text(form.get('service_level')),tracking_number:tracking,carrier_tracking_number:tracking,shipper:text(form.get('shipper')),origin:text(form.get('origin')),destination:text(form.get('destination')),item_summary:itemSummary,location_captured_at:text(form.get('location_captured_at'))?timestampIso(text(form.get('location_captured_at')),receivedAt):null,source:'warehouse_receiving'};const idempotency=text(form.get('idempotency_key'))||req.headers.get('x-idempotency-key')||crypto.randomUUID();const{data:existing}=await admin.from('warehouse_receipts').select('*').eq('idempotency_key',idempotency).maybeSingle();if(existing){
- const existingCode=gcCode(String(existing.gc_code_detected||existing.gc_code||code));
- if(!existingCode||existingCode!==code)throw new Error('Idempotency key was already used for another GC code');
+async function retryExistingChain(admin:SupabaseClient,staff:Record<string,unknown>,existing:Record<string,any>){const directoryId=existing.directory_customer_id?String(existing.directory_customer_id):null;let customerAuthUserId:string|null=null;if(directoryId){const{data,error}=await admin.from('customer_directory').select('auth_user_id').eq('id',directoryId).maybeSingle();if(error)throw error;customerAuthUserId=data?.auth_user_id||null}const metadata=existing.label_metadata&&typeof existing.label_metadata==='object'?{...existing.label_metadata,gross_weight_kg:existing.weight_actual??existing.label_metadata.gross_weight_kg,tracking_number:existing.barcode??existing.label_metadata.tracking_number,carrier_tracking_number:existing.barcode??existing.label_metadata.carrier_tracking_number}: {gross_weight_kg:existing.weight_actual??null,tracking_number:existing.barcode??null,carrier_tracking_number:existing.barcode??null};const location=String(existing.location||existing.warehouse||'Dubai');return linkShipmentChain(admin,staff,String(existing.id),customerAuthUserId,String(existing.gc_code||''),String(existing.batch_code||''),location,String(existing.stage||stageForLocation(location)),metadata,existing.shipment_id?String(existing.shipment_id):null,String(existing.idempotency_key||'retry'))}
+async function createReceipt(req:Request){const{admin,staff}=await actor(req);const form=await req.formData();const code=gcCode(text(form.get('customer_code')));const location=text(form.get('location'))||'Dubai';if(!['china','dubai','uae','erbil','usa'].includes(location.toLowerCase()))throw new Error('Unsupported warehouse location');const submittedBatchCode=text(form.get('batch_code'));const batchCode=submittedBatchCode||`${code}-${new Date().toISOString().replace(/[^0-9]/g,'').slice(0,14)}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;if(!code)throw new Error('Valid GC customer code is required');if(!batchCode)throw new Error('Batch code is required');if(!locationAllowed(staff,location))throw new Error('Warehouse branch is not authorized for this location');
+ const tracking=normalizeWaybill(text(form.get('tracking_number')));const grossWeight=num(form.get('gross_weight_kg'));const declaredValue=num(form.get('declared_value'));const totalPackages=num(form.get('total_packages'));if(totalPackages!==null&&(!Number.isInteger(totalPackages)||totalPackages<1||totalPackages>999))throw new Error('Carton count must be between 1 and 999');const itemSummary=text(form.get('item_summary'));const notes=text(form.get('notes'));const cargoText=[itemSummary||'',notes||'',String((form.get('label_metadata')||''))].join(' ');const hasBattery=text(form.get('has_battery'))==='true'||/(battery|batteries|lithium|power\s?bank|باتری|پاتری)/i.test(cargoText);const hasLiquid=text(form.get('has_liquid'))==='true'||/(liquid|perfume|fragrance|shampoo|\bgel\b|\boil\b|شلە|شلەمەنی|عەتری|پەرفیوم)/i.test(cargoText);const medicalDevice=text(form.get('medical_device'))==='true'||/(medical|medicine|medication|surgical|clinic|hospital|پزیشک|دەرمان|نەشتەرگەری)/i.test(cargoText);const msdsCandidate=form.get('msds_document');const msdsFile=msdsCandidate instanceof File&&msdsCandidate.size>0?msdsCandidate:null;let msdsExtension='';let msdsContentType='';if(text(form.get('latitude'))&&coordinate(form.get('latitude'),-90,90)===null)throw new Error('Latitude must be between -90 and 90');if(text(form.get('longitude'))&&coordinate(form.get('longitude'),-180,180)===null)throw new Error('Longitude must be between -180 and 180');const receivedAt=new Date().toISOString();const labelMetadata={invoice_number:text(form.get('invoice_number')),quantity:num(form.get('quantity')),gross_weight_kg:grossWeight,declared_value:declaredValue,declared_currency:text(form.get('declared_currency'))||'USD',total_packages:totalPackages,carrier:text(form.get('carrier')),service_level:text(form.get('service_level')),tracking_number:tracking,carrier_tracking_number:tracking,shipper:text(form.get('shipper')),origin:text(form.get('origin')),destination:text(form.get('destination')),item_summary:itemSummary,location_captured_at:text(form.get('location_captured_at'))?timestampIso(text(form.get('location_captured_at')),receivedAt):null,source:'warehouse_receiving'};const idempotency=text(form.get('idempotency_key'))||req.headers.get('x-idempotency-key')||crypto.randomUUID();
+ // Independent reads begin only after the actor and branch checks.
+ // Complete them before sending photos or performing any mutation.
+ const [directory,replay,duplicateTracking]=await Promise.all([
+  admin.from('customer_directory').select('id,code,gc_code,normalized_gc_code,name,phone,phone2,whatsapp_phone,email,auth_user_id,preferred_language').or(`gc_code.eq.${code},normalized_gc_code.eq.${code},code.eq.${code}`).maybeSingle(),
+  admin.from('warehouse_receipts').select('*').eq('idempotency_key',idempotency).maybeSingle(),
+  tracking?admin.from('warehouse_receipts').select('id').eq('barcode',tracking).limit(1).maybeSingle():null,
+ ]);
+ if(directory.error)throw directory.error;
+ const customer=directory.data;
+ if(!customer)throw new Error(`Customer ${code} was not found`);
+ if(replay.error)throw replay.error;
+ const existing=replay.data;
+ if(existing){
+ const priorLocation=String(existing.location||existing.source_warehouse||existing.warehouse||'');
+ if(!priorLocation||!locationAllowed(staff,priorLocation)||hubForLocation(priorLocation)!==hubForLocation(location))
+  throw new Error('Warehouse branch mismatch on retry');
+ if(normalizeWaybill(existing.barcode||null)!==tracking)throw new Error('Tracking number must be the same as on the original receipt');
+ const existingCode=gcCode(String(existing.gc_code_detected||existing.gc_code||''));
+ if(existingCode!==code||(existing.directory_customer_id&&existing.directory_customer_id!==customer.id))
+  throw new Error('Customer must be the same as on the original receipt');
  const existingCartonCount=Math.max(1,Number(existing.carton_count??existing.label_metadata?.total_packages??1)||1);
  const cartons=await ensureReceiptCartons(admin,staff,existing,existingCode,String(existing.location||existing.source_warehouse||existing.warehouse||location),existingCartonCount);
  let chain;try{chain=await retryExistingChain(admin,staff,existing)}catch(error){const message=error instanceof Error?error.message:String(error);console.error('[warehouse-receiving] retry existing chain failed',message);chain={linked:false,reason:'retry_failed',error:message}}
@@ -383,13 +416,9 @@ async function createReceipt(req:Request){const{admin,staff}=await actor(req);co
  if(photoSigningWarning)notification={...notification,ok:false,errors:[...(Array.isArray(notification.errors)?notification.errors:[]),photoSigningWarning]};
  return{receipt:{...receiptWithCartons,photos:signed},duplicate:true,chain,notification,photo_signing_warning:Boolean(photoSigningWarning)}
 }
-if(tracking){
-  const duplicateTracking=await admin.from('warehouse_receipts')
-   .select('id,batch_code,gc_code_detected,directory_customer_id')
-   .eq('barcode',tracking).limit(1).maybeSingle();
-  if(duplicateTracking.error)throw duplicateTracking.error;
-  if(duplicateTracking.data)throw new Error('TRACKING_ALREADY_RECEIVED: '+tracking+' already exists on receipt '+String(duplicateTracking.data.batch_code||duplicateTracking.data.id));
- }if(medicalDevice)throw new Error('MEDICAL_EQUIPMENT_PROHIBITED: Medical equipment is not accepted');if((hasBattery||hasLiquid)&&!msdsFile)throw new Error('MSDS_REQUIRED: Battery or liquid cargo requires an MSDS document');if(msdsFile){const extension=String(msdsFile.name||'').split('.').pop()?.toLowerCase()||'';const allowed=MSDS_MIME_BY_EXTENSION[extension];const supplied=String(msdsFile.type||'').split(';')[0].trim().toLowerCase();if(!allowed||msdsFile.size>MAX_MSDS_BYTES||msdsFile.size<1||(supplied&&!allowed.includes(supplied)))throw new Error('Invalid MSDS document. Use PDF/JPG/PNG/WebP up to 10 MB');msdsExtension=extension;msdsContentType=supplied==='image/jpg'||supplied==='image/pjpeg'?'image/jpeg':(supplied||allowed[0])}
+ if(duplicateTracking?.error)throw duplicateTracking.error;
+ if(duplicateTracking?.data)throw new TrackingConflict();
+ if(medicalDevice)throw new Error('MEDICAL_EQUIPMENT_PROHIBITED: Medical equipment is not accepted');if((hasBattery||hasLiquid)&&!msdsFile)throw new Error('MSDS_REQUIRED: Battery or liquid cargo requires an MSDS document');if(msdsFile){const extension=String(msdsFile.name||'').split('.').pop()?.toLowerCase()||'';const allowed=MSDS_MIME_BY_EXTENSION[extension];const supplied=String(msdsFile.type||'').split(';')[0].trim().toLowerCase();if(!allowed||msdsFile.size>MAX_MSDS_BYTES||msdsFile.size<1||(supplied&&!allowed.includes(supplied)))throw new Error('Invalid MSDS document. Use PDF/JPG/PNG/WebP up to 10 MB');msdsExtension=extension;msdsContentType=supplied==='image/jpg'||supplied==='image/pjpeg'?'image/jpeg':(supplied||allowed[0])}
 const files=form.getAll('photos').filter((x):x is File=>x instanceof File&&x.size>0);
 if(!files.length)throw new Error('At least one package photo is required');
 if(files.length>MAX_RECEIPT_PHOTOS)throw new Error(`A receipt may contain at most ${MAX_RECEIPT_PHOTOS} photos`);
@@ -423,8 +452,14 @@ if(msdsFile){
  if(msdsUploadError){const cleanup=await admin.storage.from(BUCKET).remove(photoPaths);if(cleanup.error)console.error('[warehouse-receiving] photo cleanup after MSDS upload failure failed',cleanup.error.message);throw new Error('MSDS upload failed; no receipt was recorded.');}
  msdsDocumentPath=msdsObjectPath;
 }
-const stage=stageForLocation(location);const cartonCount=totalPackages!=null?totalPackages:1;const whatsappMessage=[`Globall Cloud | ${code}`,`وەرگیرا: ${location} · ${stage}`,`Batch: ${batchCode}`,labelMetadata.invoice_number?`Invoice: ${labelMetadata.invoice_number}`:null,labelMetadata.carrier?`Carrier: ${labelMetadata.carrier}`:null,tracking?`Tracking: ${tracking}`:null,grossWeight!=null?`Weight: ${grossWeight} kg`:null,declaredValue!=null?`Declared: ${declaredValue} ${labelMetadata.declared_currency}`:null,`Packages: ${cartonCount}`,`${photoPaths.length} وێنەی بەڵگەی وەرگرتن`].filter(Boolean).join('\n');const payload={gc_code:code,batch_code:batchCode,warehouse:location,carton_count:cartonCount,weight_actual:grossWeight,received_at:receivedAt,photos:photoPaths,product_type:itemSummary,description:notes,has_battery:hasBattery,has_liquid:hasLiquid,medical_device:medicalDevice,msds_provided:Boolean(msdsDocumentPath),msds_document_path:msdsDocumentPath,compliance_status:'pending',barcode:tracking,source_warehouse:location,customer_name:customer.name,notes,idempotency_key:idempotency,location,created_by:staff.id,created_by_name:staff.full_name,directory_customer_id:customer.id,directory_phone:customer.phone||customer.phone2||text(form.get('customer_phone')),scan_code:code,scan_type:text(form.get('scan_type'))==='barcode'?'barcode':'qr',scanned_at:receivedAt,verified_at:receivedAt,verification_status:'verified',stage,photo_taken_at:timestampIso(text(form.get('photo_taken_at')),receivedAt),latitude:coordinate(form.get('latitude'),-90,90),longitude:coordinate(form.get('longitude'),-180,180),gc_code_detected:code,ocr_text:text(form.get('ocr_text')),ocr_confidence:num(form.get('ocr_confidence')),ai_detected_items:itemSummary?[{summary:itemSummary}]:[],auto_assigned:true,label_metadata:labelMetadata,label_captured_at:receivedAt,label_capture_method:text(form.get('label_capture_method'))||(text(form.get('scan_type'))==='barcode'?'barcode':'manual'),whatsapp_message:whatsappMessage,evidence_version:1,shipment_id:text(form.get('shipment_id')),consolidated:false};const{data:receipt,error}=await admin.from('warehouse_receipts').insert(payload).select('*').single();
- if(error){await admin.storage.from(BUCKET).remove(photoPaths);if(msdsDocumentPath)await admin.storage.from(MSDS_BUCKET).remove([msdsDocumentPath]);throw error}
+const stage=stageForLocation(location);const cartonCount=totalPackages!=null?totalPackages:1;const whatsappMessage=[`Globall Cloud | ${code}`,`وەرگیرا: ${location} · ${stage}`,`Batch: ${batchCode}`,labelMetadata.invoice_number?`Invoice: ${labelMetadata.invoice_number}`:null,labelMetadata.carrier?`Carrier: ${labelMetadata.carrier}`:null,tracking?`Tracking: ${tracking}`:null,grossWeight!=null?`Weight: ${grossWeight} kg`:null,declaredValue!=null?`Declared: ${declaredValue} ${labelMetadata.declared_currency}`:null,`Packages: ${cartonCount}`,`${photoPaths.length} وێنەی بەڵگەی وەرگرتن`].filter(Boolean).join('\n');const payload={gc_code:code,batch_code:batchCode,warehouse:location,carton_count:cartonCount,weight_actual:grossWeight,received_at:receivedAt,photos:photoPaths,product_type:itemSummary,description:notes,has_battery:hasBattery,has_liquid:hasLiquid,medical_device:medicalDevice,msds_provided:Boolean(msdsDocumentPath),msds_document_path:msdsDocumentPath,compliance_status:'pending',barcode:tracking,source_warehouse:location,customer_name:customer.name,notes,idempotency_key:idempotency,location,created_by:staff.id,created_by_name:staff.full_name,directory_customer_id:customer.id,directory_phone:customer.phone||customer.phone2||text(form.get('customer_phone')),scan_code:code,scan_type:text(form.get('scan_type'))==='barcode'?'barcode':'qr',scanned_at:receivedAt,verified_at:receivedAt,verification_status:'verified',stage,photo_taken_at:timestampIso(text(form.get('photo_taken_at')),receivedAt),latitude:coordinate(form.get('latitude'),-90,90),longitude:coordinate(form.get('longitude'),-180,180),gc_code_detected:code,ocr_text:text(form.get('ocr_text')),ocr_confidence:num(form.get('ocr_confidence')),ai_detected_items:itemSummary?[{summary:itemSummary}]:[],auto_assigned:true,label_metadata:labelMetadata,label_captured_at:receivedAt,label_capture_method:captureMethod(text(form.get('label_capture_method')),text(form.get('scan_type'))==='barcode'),whatsapp_message:whatsappMessage,evidence_version:1,shipment_id:text(form.get('shipment_id')),consolidated:false};const{data:receipt,error}=await admin.from('warehouse_receipts').insert(payload).select('*').single();
+ if(error){
+  // Only this attempt's private, randomly named uploads are eligible for cleanup.
+  await admin.storage.from(BUCKET).remove(photoPaths);
+  if(msdsDocumentPath)await admin.storage.from(MSDS_BUCKET).remove([msdsDocumentPath]);
+  if(error.code==='23505'&&error.message?.includes('warehouse_receipts_waybill_uidx'))throw new TrackingConflict();
+  throw error;
+ }
  let cartonManifest:Array<Record<string,any>>;
  try{
   cartonManifest=await ensureReceiptCartons(admin,staff,receipt,code,location,cartonCount);
@@ -458,8 +493,8 @@ const stage=stageForLocation(location);const cartonCount=totalPackages!=null?tot
 
 async function findReceiptByTracking(req:Request){
  const{admin,staff}=await actor(req);
- const tracking=String(new URL(req.url).searchParams.get('tracking_number')||'').normalize('NFKC').toUpperCase().replace(/\\s+/g,'').trim();
- if(!/^[A-Z0-9._\\/-]{5,160}$/.test(tracking))throw new Error('Valid tracking number is required');
+ const tracking=normalizeWaybill(new URL(req.url).searchParams.get('tracking_number'));
+ if(!tracking||!WAYBILL.test(tracking))throw new Error('Valid tracking number is required');
  const [byBarcode,byTracking,byCarrierTracking]=await Promise.all([
   admin.from('warehouse_receipts').select('id,batch_code,directory_customer_id,gc_code,barcode,location,received_at,label_metadata,shipment_id').eq('barcode',tracking).order('received_at',{ascending:false}).limit(10),
   admin.from('warehouse_receipts').select('id,batch_code,directory_customer_id,gc_code,barcode,location,received_at,label_metadata,shipment_id').contains('label_metadata',{tracking_number:tracking}).order('received_at',{ascending:false}).limit(10),
@@ -575,6 +610,7 @@ Deno.serve(async(req)=>{
   return json(req,await listReceipts(req));
  }catch(error){
   const message=error instanceof Error?error.message:String(error);
+  if(error instanceof TrackingConflict)return json(req,{code:'TRACKING_ALREADY_RECEIVED',error:message},409);
   const status=/Unauthorized/i.test(message)?401:/MEDICAL_EQUIPMENT_PROHIBITED/.test(message)?422:/Forbidden|permission|branch/i.test(message)?403:/MSDS_REQUIRED|not found|required|must be|belong|unsupported photo|unsupported warehouse|Invalid MSDS|12 MB|at most/i.test(message)?400:500;
   console.error('[warehouse-receiving] request failed',JSON.stringify({
    request_id:req.headers.get('x-request-id'),

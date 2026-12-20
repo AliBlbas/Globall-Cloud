@@ -14,7 +14,7 @@ try {
     const get = window.fetch.bind(window);
     const customer = gc_code => ({ id: 'demo-' + gc_code, gc_code, name: 'Fixture', is_active: true });
     const demo = window.intakeDemo = {
-      lookups: [], checks: [], posts: [], preparing: 0, compressions: 0, held: {}, holds: new Set(),
+      lookups: [], checks: [], posts: [], methods: [], attempts: [], preparing: 0, compressions: 0, held: {}, holds: new Set(),
       gc: 'GC-244', tracking: 'JTE300500000001', duplicate: false, unavailable: false,
     };
     const hold = async key => {
@@ -41,7 +41,18 @@ try {
           const form = options.body;
           demo.posts.push([form.get('tracking_number'), form.get('customer_code'), form.get('shipment_id'),
             form.get('photos').name, form.get('location'), form.get('total_packages')]);
+          demo.methods.push(form.get('label_capture_method'));
+          demo.attempts.push(form.get('idempotency_key'));
           await hold('post');
+          if (demo.outcome === 'collision') {
+            return new Response(JSON.stringify({code:'TRACKING_ALREADY_RECEIVED', error:'PRIVATE-SHOULD-NOT-RENDER'}), {status:409});
+          }
+          if (demo.outcome === 'retry') throw new TypeError('connection interrupted');
+          if (demo.outcome === 'committed') {
+            demo.duplicate = true;
+            if (demo.delayReview) demo.holds.add('check:' + form.get('tracking_number'));
+            return new Response('Failed response', {status:502});
+          }
           return json({ receipt: { id: 'receipt-123' }, chain: { linked: true, shipment_id: form.get('shipment_id') } });
         }
         const code = url.searchParams.get('tracking_number');
@@ -56,7 +67,7 @@ try {
     // are exercised separately with real pixels by cargo-customer-check.
     window.gcLabelReader.prepare = () => { ++demo.preparing; };
     window.gcLabelReader.read = async () => {
-      const result = { gc:demo.gc, tracking:demo.tracking, gcCertain:true, format:'Code128' };
+      const result = { gc:demo.gc, tracking:demo.tracking, trackingMethod:demo.method, gcCertain:true, format:'Code128' };
       await hold('read');
       return result;
     };
@@ -84,6 +95,13 @@ try {
   const upload = name => box('Photo').setInputFiles({ name, mimeType: 'image/jpeg', buffer: Buffer.from('demo') });
   const ready = () => page.waitForFunction(() => !document.querySelector('#gcScanSave').disabled);
   const trigger = () => box('Tracking').dispatchEvent('change');
+  const localized = async messages => {
+    for (const [lang, phrase] of Object.entries(messages)) {
+      await page.evaluate(code => window.GCLocale.set(code), lang);
+      await page.waitForFunction(text => document.querySelector('#gcScanSaveStatus').textContent.includes(text), phrase);
+      assert.ok(await box('Modal').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    }
+  };
   const tr = 'JTE300500000001', other = 'JTE300500000002';
 
   assert.equal(await demo('preparing'), 0);
@@ -194,7 +212,71 @@ try {
   assert.match(await box('Success').innerText(), /receipt-123/);
   assert.deepEqual(await demo('posts'), [[other,'GC-244','parcel-demo-GC-244','final.jpg','China','1']]);
   assert.equal(await box('Save').isEnabled(), false);
-  await settings({gc:'GC-2441'});
+  assert.deepEqual(await demo('methods'), ['barcode']);
+
+  // A second device can win after both preflight checks have completed.
+  const lost = 'JTE300500000012', replay = 'JTE300500000013', late = 'JTE300500000014';
+  await settings({tracking:tr, method:'ocr', outcome:'collision'});
+  await upload('simultaneous.jpg');
+  await ready();
+  await box('Save').click();
+  await box('Duplicate').waitFor();
+  assert.equal(await box('Save').isEnabled(), false);
+  assert.equal(await box('Success').isVisible(), false);
+  assert.doesNotMatch(await box('Modal').innerText(), /PRIVATE-SHOULD-NOT-RENDER|undefined|ALREADY-HERE/);
+  await localized({ en:'No duplicate was created', ar:'لم يُنشأ إيصال مكرر', ckb:'وەسڵی دووبارە دروست نەکرا' });
+  const priorChecks = (await demo('checks')).length;
+  await trigger();
+  assert.equal((await demo('checks')).length, priorChecks, 'blur cannot erase a confirmed conflict');
+  assert.equal(await box('Save').isEnabled(), false);
+  assert.deepEqual(await demo('methods'), ['barcode','ocr']);
+
+  await settings({tracking:lost, method:'barcode', outcome:'committed'});
+  await upload('dropped.jpg');
+  await ready();
+  await box('Save').click();
+  await box('Duplicate').waitFor();
+  assert.match(await box('Duplicate').innerText(), /ALREADY-HERE/);
+  assert.equal(await box('Save').isEnabled(), false);
+  assert.equal((await demo('posts')).length, 3, 'lost response is reconciled with one GET, never an automatic POST');
+  assert.equal((await demo('checks')).filter(x => x === lost).length, 3);
+  console.log('✓ Two phones racing to save and a lost response after commit cannot issue another receipt');
+
+  await settings({tracking:replay, outcome:'retry', duplicate:false});
+  await upload('retry.jpg');
+  await ready();
+  await box('Save').click();
+  await ready();
+  assert.equal((await demo('posts')).length, 4);
+  assert.ok(await box('SaveStatus').evaluate(el => el.classList.contains('bad')));
+  await localized({ en:'whether the receipt was saved', ar:'تأكيد حفظ الإيصال', ckb:'تۆماربوونی وەسڵەکە' });
+  await box('Recheck').click();
+  await ready();
+  await settings({outcome:''});
+  await box('Save').click();
+  await box('Success').waitFor();
+  const keys = await demo('attempts');
+  assert.equal(keys.length, 5);
+  assert.equal(new Set(keys.slice(0,4)).size, 4);
+  assert.ok(keys.at(-1) && keys.at(-1) === keys.at(-2), 'a manual retry keeps the original key');
+  assert.equal((await demo('checks')).filter(x => x === replay).length, 5);
+
+  await settings({tracking:late, outcome:'committed', delayReview:true});
+  await upload('late.jpg');
+  await ready();
+  await box('Save').click();
+  await held('check:' + late);
+  await box('Close').click();
+  await open();
+  await search('GC-244');
+  await choose('GC-244');
+  await release('check:' + late);
+  assert.equal(await box('Duplicate').isVisible(), false);
+  assert.equal(await box('SaveStatus').textContent(), '');
+  assert.equal(await box('Tracking').inputValue(), '');
+  console.log('✓ A manual retry preserves the idempotency key. A delayed conflict cannot follow the operator into another receipt');
+
+  await settings({gc:'GC-2441',duplicate:false,outcome:''});
   await upload('other-customer.jpg');
   await page.locator('.gc-lr-review[data-reason="other"]').waitFor();
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));

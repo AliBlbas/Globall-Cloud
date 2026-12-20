@@ -10,8 +10,8 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const norm=v=>String(v??'').normalize('NFKC').toUpperCase().replace(/\s+/g,'').trim();
 const state = {
  db:null, session:null, staff:null, subscription:null, opening:0, controls:null, reviewAnchor:null, reading:0, busy:false,
- photo:null, photoCode:'', selected:null, shipment:null, shipmentMismatch:false, customerShipments:[],
- lookup:null, checking:null, checked:'', duplicate:[], saving:null, retryKey:null,
+ photo:null, photoCode:'', captureMethod:'manual', selected:null, shipment:null, shipmentMismatch:false, customerShipments:[],
+ lookup:null, checking:null, checked:'', received:false, saving:null, retryKey:null,
 };
 
 function message(id,text,type=''){const n=$('#'+id);if(!n)return;n.textContent=text;n.classList.toggle('bad',type==='bad');n.classList.toggle('good',type==='good');}
@@ -61,7 +61,7 @@ function makeModal(){
  '<label><span class="gcs-label">Invoice No.</span><input class="gcs-field" id="gcScanInvoice" placeholder="ژمارەی فاتورە"></label>',
  '<label><span class="gcs-label">ناوی کاڵا</span><input class="gcs-field" id="gcScanItem" placeholder="Clothes / Accessories"></label></div>',
  '<div class="gcs-actions"><button class="gcs-btn primary" id="gcScanSave" type="button" disabled>دروستکردنی وەسڵ و بەستن بە کڕیار</button><button class="gcs-btn" id="gcScanReset" type="button">پاککردنەوە</button></div>',
- '<div class="gcs-status" id="gcScanSaveStatus">سەرەتا کڕیاری هەبوو بدۆزەوە و هەڵیبژێرە.</div><div class="gcs-success gcs-hidden" id="gcScanSuccess"></div></section>',
+ '<div class="gcs-status" id="gcScanSaveStatus" role="status" aria-live="polite">سەرەتا کڕیاری هەبوو بدۆزەوە و هەڵیبژێرە.</div><div class="gcs-success gcs-hidden" id="gcScanSuccess"></div></section>',
  '</div>'
  ].join('');
  document.body.appendChild(m);
@@ -125,6 +125,7 @@ async function applyScan(customer, id, code, info, anchor, file) {
  invalidateTracking();
  state.photo = evidence;
  state.photoCode = norm(code);
+ state.captureMethod = !code ? 'manual' : info.trackingMethod === 'ocr' ? 'ocr' : 'barcode';
  const carrier = reader.carrierOf(code);
  const carrierField = $('#gcScanCarrier');
  // A numeric waybill alone does not identify the courier. Clear an old
@@ -199,17 +200,22 @@ async function findDuplicate(tracking,signal){
  if(!r.ok||!Array.isArray(d.items))throw new Error(d.error||'پشکنینی تراکینگ سەرکەوتوو نەبوو.');
  return d.items;
 }
-function showDuplicates(items){
- state.duplicate=items;
+const duplicateMessage='ئەم تراکینگ ژمارەیە پێشتر وەسڵی هەیە؛ وەسڵی دووبارە دروست نەکرا.';
+function showDuplicates(items,confirmed=false){
+ state.received=confirmed||items.length>0;
  const box=$('#gcScanDuplicate');
- if(state.duplicate.length){box.classList.remove('gcs-hidden');box.innerHTML='<strong>⚠ ئەم تراکینگ ژمارەیە پێشتر وەسڵی هەیە</strong><br>'+state.duplicate.map(x=>'وەسڵ: '+esc(x.batch_code||x.id)+' · '+esc(x.customer?.name||x.gc_code||'کڕیار')+' · '+esc(x.location||'—')).join('<br>')+'<br>وەسڵی دووبارە دروست ناکرێت.';}
- else{box.classList.add('gcs-hidden');box.textContent='';}
+ box.classList.toggle('gcs-hidden',!state.received);
+ if(!state.received){box.textContent='';return;}
+ // A concurrent receipt can belong to a different branch. Only the
+ // authorized lookup can supply details. A conflict alone carries none.
+ const details=items.map(x=>'وەسڵ: '+esc(x.batch_code||x.id)+' · '+esc(x.customer?.name||x.gc_code||'کڕیار')+' · '+esc(x.location||'—'));
+ box.innerHTML=['<strong>⚠ ئەم تراکینگ ژمارەیە پێشتر وەسڵی هەیە</strong>',...details,'وەسڵی دووبارە دروست ناکرێت.'].join('<br>');
 }
-function invalidateTracking(){
+function invalidateTracking(keepKey=false){
  state.checking?.abort();
  state.checking=null;
  state.checked='';
- state.retryKey=null;
+ if(!keepKey)state.retryKey=null;
  state.shipment=null;
  showDuplicates([]);
  $('#gcScanRecheck').classList.add('gcs-hidden');
@@ -224,8 +230,10 @@ async function verifyTracking(){
  const tracking=norm($('#gcScanTracking').value);
  $('#gcScanTracking').value=tracking;
  // Keyboard scanners send Enter then blur. Only coalesce the same in-flight read.
- if(state.checking?.tracking===tracking)return;
- invalidateTracking();
+ if(state.checking?.tracking===tracking||(state.received&&state.checked===tracking))return;
+ // Edits and new photos already clear the retry key. A read-only recheck
+ // on the same input must keep it after a lost response.
+ invalidateTracking(true);
  renderShipmentChoices(tracking);
  if(!/^[A-Z0-9._/-]{5,160}$/.test(tracking)){saveReady();return;}
  const check=new AbortController();
@@ -348,7 +356,7 @@ function saveReady(){
  const valid=Boolean(state.selected)&&/^[A-Z0-9._/-]{5,160}$/.test(tr)&&/^GC-[A-Z0-9-]{2,30}$/.test(code)&&Number.isInteger(count)&&count>=1&&count<=999&&(!w||(Number.isFinite(Number(w))&&Number(w)>=0));
  const photo=Boolean(state.photo) && !state.busy && (!state.photoCode||state.photoCode===tr);
  const checked=!state.checking&&state.checked===tr;
- if($('#gcScanSave'))$('#gcScanSave').disabled=!(valid&&photo&&checked&&!state.duplicate.length&&!mismatch&&!ambiguous&&!state.saving);
+ if($('#gcScanSave'))$('#gcScanSave').disabled=!(valid&&photo&&checked&&!state.received&&!mismatch&&!ambiguous&&!state.saving);
  if(state.saving)return;
  if(state.photo&&state.photoCode&&tr!==state.photoCode)message('gcScanSaveStatus','ژمارەکە لەگەڵ بارکۆدی وێنەکە ناگونجێت. لیبڵی دروست سکان بکە.','bad');
  else if(state.selected&&!/^GC-[A-Z0-9-]{2,30}$/.test(code))message('gcScanSaveStatus','ئەم کڕیارە GC Code ـی دروستی نییە؛ ناتوانرێت وەسڵی warehouse پێوە ببەسترێت.','bad');
@@ -388,25 +396,55 @@ async function saveReceipt(){
    return;
   }
   showDuplicates(duplicates);
-  if(duplicates.length)throw new Error('ئەم تراکینگ ژمارەیە پێشتر وەسڵی هەیە؛ وەسڵی دووبارە دروست نەکرا.');
+  if(duplicates.length)throw new Error(duplicateMessage);
   const form=new FormData();form.append('customer_code',code);form.append('customer_phone',c.phone||c.phone2||c.whatsapp_phone||'');form.append('location',$('#gcScanLocation').value);
   form.append('tracking_number',tr);form.append('carrier',$('#gcScanCarrier').value.trim()||'Unknown carrier');form.append('invoice_number',$('#gcScanInvoice').value.trim());form.append('gross_weight_kg',$('#gcScanWeight').value.trim());
-  form.append('total_packages',String(Number($('#gcScanPackages').value||1)));form.append('item_summary',$('#gcScanItem').value.trim());form.append('scan_type','barcode');form.append('label_capture_method','camera_barcode');form.append('ocr_text','Tracking barcode: '+tr);state.retryKey ||= crypto.randomUUID();form.append('idempotency_key',state.retryKey);
+  form.append('total_packages',String(Number($('#gcScanPackages').value||1)));form.append('item_summary',$('#gcScanItem').value.trim());form.append('scan_type','barcode');
+  form.append('label_capture_method',state.captureMethod);
+  if(state.captureMethod!=='manual')form.append('ocr_text',state.captureMethod==='ocr'?'Tracking OCR: '+tr:'Tracking barcode: '+tr);
+  state.retryKey ||= crypto.randomUUID();form.append('idempotency_key',state.retryKey);
   if(shipment?.id)form.append('shipment_id',String(shipment.id));
   form.append('photos',evidence,evidence.name||'tracking-label.jpg');
   save.sending=true;
+  save.uncertain=true;
   lockSubmission(true);
   const res=await fetch(API,{method:'POST',headers:{Authorization:'Bearer '+active.data.session.access_token,apikey:KEY},body:form,cache:'no-store'}),data=await res.json().catch(()=>({}));
   if(!current())return;
-  if(!res.ok)throw new Error(data.error||'وەسڵ تۆمار نەکرا.');
-  if(!data.receipt?.id&&!data.receipt?.batch_code)throw new Error('وەسڵ تۆمار نەکرا.');
+  if(res.status===409&&data?.code==='TRACKING_ALREADY_RECEIVED'){
+   save.uncertain=false;
+   showDuplicates([],true);
+   throw new Error(duplicateMessage);
+  }
+  if(!res.ok){
+   save.uncertain=res.status>=500||res.status===408;
+   throw new Error(data?.error||'وەسڵ تۆمار نەکرا.');
+  }
+  if(!data?.receipt?.id&&!data?.receipt?.batch_code)throw new Error('وەسڵ تۆمار نەکرا.');
+  save.uncertain=false;
   const receipt=data.receipt,chain=data.chain||{};
   const chainText=chain.linked?'<br><strong>✓ Shipment پەیوەست کرا:</strong> <span dir="ltr">'+esc(chain.shipment_id)+'</span>':'<br>وەسڵ بە کڕیارەوە بەسترا؛ Shipment بە خۆکارانە نەبەسترا ('+esc(chain.reason||'no shipment match')+').';
   $('#gcScanSuccess').classList.remove('gcs-hidden');$('#gcScanSuccess').innerHTML='<strong>✓ وەسڵ بە سەرکەوتوویی دروست کرا</strong><br>کڕیار: '+esc(c.name)+' · <b dir="ltr">'+esc(code)+'</b><br>Tracking: <b dir="ltr">'+esc(tr)+'</b><br>Receipt: <b dir="ltr">'+esc(receipt.batch_code||receipt.id||'Saved')+'</b>'+chainText;
-  message('gcScanSaveStatus','وەسڵ تۆمار کرا و بە ناسنامەی کڕیارەوە بەسترا.','good');state.duplicate=[{id:receipt.id,batch_code:receipt.batch_code,gc_code:code}];btn.textContent='وەسڵ تۆمار کرا';$('#gcScanSuccess').scrollIntoView({behavior:'smooth',block:'nearest'});
+  message('gcScanSaveStatus','وەسڵ تۆمار کرا و بە ناسنامەی کڕیارەوە بەسترا.','good');state.received=true;btn.textContent='وەسڵ تۆمار کرا';$('#gcScanSuccess').scrollIntoView({behavior:'smooth',block:'nearest'});
  }catch(e){
+  let reason=e.message||'هەڵەیەک لە تۆمارکردنی وەسڵ ڕوویدا.';
+  if(current()&&save.uncertain){
+   // A lost response can mean a successful commit. Read once, never post
+   // again automatically. The same idempotency key survives a manual retry.
+   reason='نەمانتوانی تۆماربوونی وەسڵەکە پشتڕاست بکەینەوە. دووبارە تراکینگەکە بپشکنەوە.';
+   const timer=setTimeout(()=>save.controller.abort(),6500);
+   try{
+    const matches=await findDuplicate(tr,save.controller.signal);
+    if(current()&&matches.length){
+     showDuplicates(matches);
+     reason=duplicateMessage;
+    }
+   }catch{ /* Preserve the original tracking and photo for a safe retry. */ }
+   finally{clearTimeout(timer);}
+  }
   if(current()){
-   message('gcScanSaveStatus',e.message||'هەڵەیەک لە تۆمارکردنی وەسڵ ڕوویدا.','bad');
+   if(state.received)message('gcScanStatus',duplicateMessage,'bad');
+   else if(save.uncertain)$('#gcScanRecheck').classList.remove('gcs-hidden');
+   message('gcScanSaveStatus',reason,'bad');
    btn.textContent='دروستکردنی وەسڵ و بەستن بە کڕیار';
   }
  }finally{
@@ -425,6 +463,7 @@ function clearCustomer(){
  stopCamera();
  state.photo=null;
  state.photoCode='';
+ state.captureMethod='manual';
  state.selected=null;
  state.shipmentMismatch=false;
  state.customerShipments=[];

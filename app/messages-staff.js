@@ -2483,6 +2483,7 @@ window.GCLocale?.register([
   ["چەند Shipment ـی چالاک هەیە؛ یەکێک هەڵبژێرە تا وەسڵ بە باری دروستەوە ببەسترێت.", "توجد عدة شحنات نشطة. اختر واحدة لربط الإيصال بها.", "Multiple active shipments. Choose one to link the receipt.", "چەند باری چالاک هەیە. یەکێک هەڵبژێرە تا وەسڵەکە بە باری دروستەوە ببەسترێتەوە."],
   ["وەسڵ تۆمار دەکرێت…", "جارٍ تسجيل الإيصال…", "Saving receipt…"],
   ["دووبارە پشکنینی تراکینگ و ناسنامەی کڕیار…", "جارٍ التحقق مجدداً من التتبع وهوية العميل…", "Rechecking tracking and customer identity…"],
+  ["نەمانتوانی تۆماربوونی وەسڵەکە پشتڕاست بکەینەوە. دووبارە تراکینگەکە بپشکنەوە.", "تعذّر تأكيد حفظ الإيصال. تحقّق من رقم التتبع مرة أخرى.", "Couldn’t confirm whether the receipt was saved. Check the tracking number again."],
   ["ئەم تراکینگ ژمارەیە پێشتر وەسڵی هەیە؛ وەسڵی دووبارە دروست نەکرا.", "يوجد إيصال لهذا الرقم. لم يُنشأ إيصال مكرر.", "Receipt already exists for this tracking number. No duplicate was created."],
   ["Unknown carrier", "ناقل غير معروف", "Unknown carrier", "گواستنەوەی نەناسراو"],
   ["Tracking barcode:", "باركود التتبع", "Tracking barcode", "بارکۆدی تراکینگ"],
