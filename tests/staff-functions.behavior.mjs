@@ -387,6 +387,12 @@ const L4='77777777-7777-4777-8777-777777777777', IT3='88888888-8888-4888-8888-88
 const savedDir = fixtures.customer_directory
 const savedStaff = fixtures.staff
 fixtures.staff = [...savedStaff, { ...staff('warehouse_china', 'china'), id:'wh-china' }, { ...staff('warehouse'), id:'wh-usa', branch:'usa' }]
+const barcodeId = '99999999-9999-4999-8999-999999999999'
+const onLine = item => fixtures.cargo_parcels.filter(p => p.item_id===item.id && p.load_id===item.load_id)
+Object.defineProperty(fixtures,'gc_erbil_receipt_lines',{configurable:true,get:() => fixtures.cargo_load_items.map(item => {
+  const c = lastModule.cartonProgress(item,onLine(item))
+  return {...item,expected:c.expected,registered:c.registered,scanned:c.in_erbil,delivered:c.delivered}
+})})
 const reset = () => {
   fixtures.cargo_loads = [
     { id:L1, load_code:'54', status:'receiving', origin:'dubai', mode:'land', billing_unit:'kg', fx_iqd_per_usd:1680, carrier_name:'DARGUL', carrier_rates:{ SHEIN:1.25 }, opened_at:'2026-12-10' },
@@ -400,7 +406,7 @@ const reset = () => {
     { id:IT3, load_id:L4, directory_customer_id:C1, gc_code:'GC-1001', customer_label:'Ahmad', item_type:'GENERAL', boxes:20, pieces:0, weight_kg:500, cbm:2, billing_unit:'cbm', rate_usd_per_kg:180, amount_usd:360, dubai_photos:[], erbil_photos:[], erbil_arrived_at:'2026-12-10T00:00:00Z', payment_status:'unpaid', delivered_at:null },
   ]
   fixtures.cargo_parcels = [{ tracking_number:'JTE111222333', carrier:'J&T', load_id:L2, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-01', read_method:'barcode', created_at:'2026-12-01T09:00:00Z' }]
-  fixtures.cargo_load_totals = [{ load_id:L2, lines:2, customers:2, boxes:4, pieces:15, weight_kg:12, amount_usd:35, arrived_lines:1, delivered_lines:0, paid_lines:0 }]
+  fixtures.gc_erbil_load_totals = [{ load_id:L2, cartons_expected:4,cartons_registered:1,cartons_in_erbil:0,cartons_delivered:0,carton_lines_complete:0,carton_lines_unknown:0, lines:2, customers:2, boxes:4, pieces:15, weight_kg:12, amount_usd:35, arrived_lines:1, delivered_lines:0, paid_lines:0 }]
   fixtures.cargo_rate_card = [
     { origin:'dubai', mode:'land', item_type:'SHEIN', sell_usd_per_kg:1.5, carrier_usd_per_kg:1.25, sort_order:10, is_active:true },
     { origin:'dubai', mode:'land', item_type:'IHERB', sell_usd_per_kg:10, carrier_usd_per_kg:8, sort_order:40, is_active:true },
@@ -423,8 +429,22 @@ const reset = () => {
     cargo_receive_reviewed_v1: (a) => fixtures.__rpcResults.cargo_receive_line_v2(a),
     cargo_receive_line_v2: (a) => [{ id:'new-line', load_id:a.p_load_id, directory_customer_id:a.p_customer_id, gc_code:a.p_gc_code, customer_label:a.p_label, item_type:a.p_item_type, boxes:a.p_boxes, pieces:a.p_pieces, cbm:a.p_cbm, rate_usd_per_kg:a.p_rate_usd_per_kg, amount_usd:0, weight_kg:null, dubai_photos:a.p_photos, erbil_photos:[], payment_status:'unpaid' }],
     cargo_erbil_arrival_v2: (a) => { const it = fixtures.cargo_load_items.find(i => i.id === a.p_item_id); const cbm = a.p_cbm ?? it.cbm ?? null; const unit = it.billing_unit || 'kg'; const w = a.p_weight_kg ?? it.weight_kg; return [{ ...it, weight_kg:w, cbm, amount_usd:Math.round((unit === 'cbm' ? cbm : w) * Number(it.rate_usd_per_kg) * 100) / 100, erbil_arrived_at:'2026-12-11T00:00:00Z' }] },
-    cargo_erbil_scan_v1: (a) => { const p = fixtures.cargo_parcels.find(x => x.tracking_number === a.p_tracking); const first = !p.erbil_scanned_at; if (first) p.erbil_scanned_at = '2026-12-12T10:00:00Z'
-      return { parcel_id:'p1', tracking_number:p.tracking_number, kind:p.kind ?? 'carrier', carton_no:p.carton_no ?? null, carton_total:p.carton_total ?? null, load_id:p.load_id, item_id:p.item_id, erbil_scanned_at:p.erbil_scanned_at, first_scan:first, load_arrived:false } },
+    cargo_erbil_scan_v2: a => {
+      const p = fixtures.cargo_parcels.find(x => x.tracking_number === a.p_tracking)
+      const load = fixtures.cargo_loads.find(l=>l.id===p.load_id), item = fixtures.cargo_load_items.find(i=>i.id===p.item_id)
+      const pair = ({id,load_code})=>({id,load_code})
+      if (a.p_expected_load && a.p_expected_load!==p.load_id && a.p_confirmed_load!==p.load_id)
+        return {confirmation_required:true,tracking_number:p.tracking_number,parcel_id:barcodeId,
+          expected_load:pair(fixtures.cargo_loads.find(l=>l.id===a.p_expected_load)),actual_load:pair(load)}
+      const first = !p.erbil_scanned_at
+      if (first) p.erbil_scanned_at = '2026-12-12T10:00:00Z'
+      const cartons = lastModule.cartonProgress(item,onLine(item))
+      const lines = fixtures.gc_erbil_receipt_lines.filter(r=>r.load_id===p.load_id)
+      const expected = lines.reduce((v,r)=>v+r.expected,0), in_erbil = lines.reduce((v,r)=>v+r.scanned,0)
+      return {parcel_id:barcodeId,tracking_number:p.tracking_number,kind:p.kind ?? 'carrier',carton_no:p.carton_no ?? null,carton_total:p.carton_total ?? null,
+        erbil_scanned_at:p.erbil_scanned_at,first_scan:first,transport_arrived:false,item,load,cartons,
+        load_cartons:{lines:lines.length,lines_unknown:lines.filter(r=>r.expected===0).length,lines_complete:lines.filter(r=>r.expected>0 && r.expected===r.scanned).length,expected,in_erbil,missing:expected-in_erbil}}
+    },
     cargo_deliver_v1: (a) => fixtures.cargo_load_items.filter(i => a.p_item_ids.includes(i.id)).map(i => ({ ...i, delivered_at:'2026-12-12T11:00:00Z', delivery_receiver:a.p_receiver, delivery_driver:a.p_driver, delivery_photos:a.p_photos })),
     cargo_record_payment_v1: (a) => { const p = { id:'aaaaaaaa-0000-4000-8000-00000000000' + (fixtures.cargo_payments.length + 1), customer_key:a.p_customer_key, directory_customer_id:a.p_directory_customer_id, gc_code:a.p_gc_code, customer_label:a.p_customer_label,
       load_id:a.p_load_id, currency:a.p_currency, amount:a.p_amount, fx_iqd_per_usd:a.p_fx, amount_usd:a.p_currency === 'IQD' ? Math.round(a.p_amount / a.p_fx * 100) / 100 : a.p_amount, method:a.p_method, note:a.p_note,
@@ -517,6 +537,7 @@ reset(); r = await multipart('warehouse_erbil', { action:'erbil_arrive', item_id
   const n = fixtures.__writes.find(w => w.table==='customer_notifications')?.v
   ok('cargo erbil arrival records the weight (comma decimal accepted) and photos', r.status===200 && a?.p_weight_kg===12.5 && a.p_photos.length===1 && fixtures.__uploads[0].path.startsWith(`cargo/${L2}/erbil/`), JSON.stringify([r, a]))
   ok('cargo erbil arrival notifies the customer once per line with kg and amount', n?.event_key===`cargo:${IT1}:erbil` && n.kind==='cargo_erbil_arrived' && /12\.5 kg/.test(n.body) && /IQD/.test(n.body), JSON.stringify(n))
+  ok('weighing alone does not claim all cartons arrived', n?.title==='وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە' && r.body.whatsapp_text.includes(n.title), JSON.stringify(n))
   ok('cargo erbil arrival WhatsApp text for Erbil staff carries no price', !/\$|IQD/.test(r.body.whatsapp_text) && /12\.5 kg/.test(r.body.whatsapp_text), r.body.whatsapp_text) }
 reset(); fixtures.cargo_load_items[1].weight_kg = null; r = await multipart('warehouse_erbil', { action:'erbil_arrive', item_id:IT2 })
 ok('cargo erbil arrival needs a weight or a photo', r.status===400 && !fixtures.__rpc.length, JSON.stringify(r))
@@ -994,57 +1015,78 @@ for (const who of ['warehouse_uae', 'driver', 'finance', 'wh-china']) {
   ok(`cargo erbil scan by ${who} is refused`, r.status===403 && !fixtures.__rpc.length, JSON.stringify(r))
 }
 {
-  const scan = () => post('warehouse_erbil', {action:'erbil_scan',data:{tracking:STK1,load_id:L1}})
-  const fast = () => {
-    reset(); addStickers()
-    const item = fixtures.cargo_load_items.find(row => row.id===IT1)
-    const parcels = fixtures.cargo_parcels.filter(row => row.item_id===IT1)
-    fixtures.__rpcResults.gc_scan_load_progress = () => ({
-      cartons:lastModule.cartonProgress(item,parcels),
-      load_cartons:{lines:2,lines_complete:0,expected:4,in_erbil:1,missing:3},
-    })
-  }
-  fast()
+  const scan = (data={}) => post('warehouse_erbil', {action:'erbil_scan',data:{tracking:STK1,load_id:L1,...data}})
+  reset(); addStickers()
   const readTables = []
   fixtures.__waitRead = async table => { readTables.push(table) }
   try { r = await scan() } finally { delete fixtures.__waitRead }
-  const progress = fixtures.__rpc.find(x=>x.name==='gc_scan_load_progress')
-  ok('Erbil totals use the actual scanned item and load even if another load is on screen',
-    r.status===200 && r.body.other_load && progress?.args.p_load_id===L2 && progress.args.p_item_id===IT1 &&
-    r.body.cartons.in_erbil===1 && r.body.load_cartons.expected===4 && r.body.cartons.not_scanned.length===2,JSON.stringify(r))
-  ok('a scan returns progress without downloading the load or item parcel lists',
-    !readTables.includes('cargo_parcels') && readTables.filter(t=>t==='cargo_load_items').length===1,JSON.stringify(readTables))
-  const fastResponse = r.body
-  for (const code of ['PGRST202','42883']) {
-    reset(); addStickers()
-    fixtures.__rpcErrors = {gc_scan_load_progress:{code,message:'missing function'}}
-    try { r = await scan() } finally { delete fixtures.__rpcErrors }
-    ok('old schema keeps exactly the same progress and warning for '+code,
-      r.status===200 && JSON.stringify(r.body.cartons)===JSON.stringify(fastResponse.cartons) &&
-      JSON.stringify(r.body.load_cartons)===JSON.stringify(fastResponse.load_cartons) && r.body.other_load, JSON.stringify(r))
+  ok('different load requests a decision with no mutation or customer details',
+    r.status===409 && r.body.code==='load_confirmation_required' && r.body.tracking_number===STK1 &&
+    r.body.expected_load?.id===L1 && r.body.actual_load?.id===L2 && r.body.parcel_id===barcodeId &&
+    !r.body.item && !r.body.scan && !r.body.actual_load?.fx_iqd_per_usd && !fixtures.__writes.length &&
+    fixtures.cargo_parcels.every(p=>!p.erbil_scanned_at), JSON.stringify(r))
+  ok('no separate unguarded database scan or read',
+    fixtures.__rpc.length===1 && fixtures.__rpc[0].name==='cargo_erbil_scan_v2' && fixtures.__rpc[0].args.p_expected_load===L1 &&
+    !readTables.some(t=>t.startsWith('cargo_')),JSON.stringify(readTables))
+  const approved = {confirmed_load_id:r.body.actual_load?.id,confirmed_parcel_id:r.body.parcel_id}
+  r = await scan(approved)
+  ok('approval receives only on the actual load and audits the selection',
+    r.status===200 && r.body.other_load && r.body.confirmed_other_load && r.body.load.id===L2 &&
+    r.body.load_cartons.receipt_status==='partial' && !r.body.scan.load_arrived && r.body.cartons.in_erbil===1 &&
+    r.body.load_cartons.expected===4 && r.body.cartons.not_scanned.length===2 &&
+    lastAudit('erbil_scanned')?.selected_load_id===L1 && lastAudit('erbil_scanned')?.confirmed_load_id===L2 &&
+    fixtures.__rpc.at(-1).args.p_confirmed_parcel===barcodeId,JSON.stringify(r))
+  r = await scan(approved)
+  ok('lost response after approval cannot increment twice', r.status===200 && !r.body.scan.first_scan && r.body.cartons.in_erbil===1 &&
+    fixtures.__writes.filter(w=>w.table==='staff_activity_log').length===1,JSON.stringify(r))
+  for (const bad of [{load_id:'oops'},{load_id:''},{confirmed_load_id:L2},{confirmed_parcel_id:barcodeId},
+    {...approved,load_id:null},{...approved,confirmed_load_id:L1}]) {
+    reset();addStickers();r=await scan(bad)
+    ok('invalid selection or incomplete approval cannot become a free scan',r.status===400 && !fixtures.__rpc.length,JSON.stringify(r))
   }
-  for (const reason of ['denied','bad totals','missing list']) {
-    fast()
-    if (reason==='denied') fixtures.__rpcErrors={gc_scan_load_progress:{code:'42501',message:'permission denied'}}
-    else {
-      const progress = fixtures.__rpcResults.gc_scan_load_progress
-      fixtures.__rpcResults.gc_scan_load_progress = () => {
-        const data = progress()
-        if (reason==='bad totals') data.cartons.complete = true
-        else data.cartons.not_scanned = []
-        return data
-      }
+  for (const code of ['PGRST202','42883','42501']) {
+    reset();addStickers()
+    fixtures.__rpcErrors={cargo_erbil_scan_v2:{code,message:'missing function'}}
+    try { r=await scan() } finally {delete fixtures.__rpcErrors}
+    ok('unavailable guarded RPC never falls back to a write for '+code,
+      r.status===500 && fixtures.__rpc.length===1 && !fixtures.__writes.length,JSON.stringify(r))
+  }
+  for (const reason of ['bad totals','missing list','wrong load','wrong parcel']) {
+    reset();addStickers()
+    const perform=fixtures.__rpcResults.cargo_erbil_scan_v2
+    fixtures.__rpcResults.cargo_erbil_scan_v2=args=>{
+      const res=perform(args)
+      if(reason==='bad totals') res.cartons.complete=true
+      if(reason==='missing list') res.cartons.not_scanned=[]
+      if(reason==='wrong load') res.load={...res.load,id:L3}
+      if(reason==='wrong parcel') res.parcel_id=L4
+      return res
     }
-    try { r = await scan() } finally { delete fixtures.__rpcErrors }
-    ok(`invalid progress (${reason}) never sends a premature completion notice or repeats the scan`,
-      r.status===500 && !fixtures.__writes.some(w=>w.table==='customer_notifications') &&
-      fixtures.__rpc.filter(x=>x.name==='cargo_erbil_scan_v1').length===1, JSON.stringify(r))
+    r=await scan(approved)
+    ok('invalid response cannot announce completion or retry a scan: '+reason,
+      r.status===500 && !fixtures.__writes.length && fixtures.__rpc.length===1,JSON.stringify(r))
+  }
+  reset();addStickers()
+  fixtures.__rpcError='cargo_confirmation_changed'
+  try { r=await scan(approved) } finally { delete fixtures.__rpcError }
+  ok('stale confirmation requires a fresh decision',r.status===409 && r.body.code==='load_confirmation_changed' && !fixtures.__writes.length,JSON.stringify(r))
+  reset();addStickers()
+  fixtures.cargo_load_items[0].boxes=1
+  r=await scan({load_id:L2})
+  ok('additional registered stickers cannot prematurely finish at the smaller box count',
+    r.status===200 && r.body.cartons.expected===3 && r.body.cartons.missing===2 && !r.body.cartons.complete &&
+    !fixtures.__writes.some(w=>w.table==='customer_notifications'),JSON.stringify(r))
+  const totals = fixtures.gc_erbil_load_totals[0]
+  for(const [scanned,complete,unknown,want] of [[0,0,0,'pending'],[98,1,0,'partial'],[100,1,1,'partial'],[100,2,0,'complete']]) {
+    Object.assign(totals,{cartons_expected:100,cartons_in_erbil:scanned,carton_lines_complete:complete,carton_lines_unknown:unknown})
+    r=await get('warehouse_erbil','view=loads')
+    const load=r.body.loads.find(l=>l.id===L2)
+    ok('transport arrival is independent of receipt '+want+' '+scanned+'/'+unknown,
+      load.status==='arrived' && load.receipt_status===want && load.cartons_missing===100-scanned && load.carton_lines_unknown===unknown,JSON.stringify(load))
   }
 }
-// Also run the existing multi-carton suite through the rolling-deploy path.
-fixtures.__rpcErrors={gc_scan_load_progress:{code:'PGRST202',message:'schema cache updating'}}
 reset(); addStickers(); r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK1.toLowerCase(), load_id:L2 } })
-{ const a = fixtures.__rpc.find(x => x.name==='cargo_erbil_scan_v1')?.args
+{ const a = fixtures.__rpc.find(x => x.name==='cargo_erbil_scan_v2')?.args
   ok('cargo erbil scan sends the cleaned code and who scanned', r.status===200 && a?.p_tracking===STK1 && a.p_actor==='warehouse_erbil', JSON.stringify([r, a]))
   ok('cargo erbil scan shows n of N cartons and which are not scanned', r.body.cartons?.expected===3 && r.body.cartons.in_erbil===1 && r.body.cartons.missing===2 && r.body.cartons.registered===3 && r.body.cartons.complete===false
     && r.body.cartons.not_scanned.map(x => x.code).sort().join()===['JTE111222333', STK2].sort().join() && r.body.scan.first_scan===true && r.body.scan.carton_no===1, JSON.stringify(r.body))
@@ -1054,11 +1096,10 @@ reset(); addStickers(); r = await post('warehouse_erbil', { action:'erbil_scan',
 r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK1 } })
 ok('cargo scanning the same carton twice changes nothing', r.status===200 && r.body.scan.first_scan===false && r.body.cartons.in_erbil===1 && fixtures.__writes.filter(w => w.table==='staff_activity_log').length===1, JSON.stringify(r.body))
 r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK2 } })
-r = await post('wh-erbil', { action:'erbil_scan', data:{ tracking:'JTE111222333', load_id:L1 } })
+r = await post('wh-erbil', { action:'erbil_scan', data:{ tracking:'JTE111222333', load_id:L2 } })
 { const n = fixtures.__writes.find(w => w.table==='customer_notifications')?.v
   ok('cargo the last carton completes the line and tells the customer once', r.status===200 && r.body.cartons.complete===true && r.body.cartons.missing===0 && n?.event_key===`cargo:${IT1}:erbil-cartons` && n.kind==='cargo_erbil_cartons' && n.body.includes('⁦3/3⁩'), JSON.stringify([r.body.cartons, n]))
-  ok('cargo a carton of another load than the one open on screen is flagged', r.body.other_load===true, JSON.stringify(r.body)) }
-delete fixtures.__rpcErrors
+  ok('one completed line does not complete the rest of the load', !r.body.other_load && r.body.load_cartons.receipt_status==='partial' && !r.body.scan.load_arrived, JSON.stringify(r.body)) }
 r = await get('warehouse_erbil', `view=load&id=${L2}`)
 { const it = r.body.items?.find(i => i.id===IT1)
   ok('cargo load detail counts cartons in Erbil per line and per load', it?.cartons_expected===3 && it.cartons_in_erbil===3 && it.cartons_registered===3 && r.body.load.cartons_expected===4 && r.body.load.cartons_in_erbil===3, JSON.stringify([it, r.body.load])) }
@@ -1152,6 +1193,7 @@ r = await get('admin', 'view=load&id=not-a-uuid'); ok('cargo malformed id -> 400
 r = await post('admin', { action:'nope' }); ok('cargo unknown action -> 400', r.status===400)
 { const res = await h(new Request('https://x.test/cargo-loads',{ method:'OPTIONS', headers:{ origin:'https://evil.test' } })); ok('cargo CORS does not echo foreign origins', res.headers.get('access-control-allow-origin')==='https://globall-cloud.pages.dev') }
 delete fixtures.__rpcResults
+delete fixtures.gc_erbil_receipt_lines
 fixtures.customer_directory = savedDir
 fixtures.staff = savedStaff
 }
@@ -1217,20 +1259,25 @@ fixtures.staff = savedStaff
     { id:'k2', load_id:'L1', directory_customer_id:'c1', item_type:'IHERB', boxes:1, dubai_photos:[], erbil_photos:[], erbil_arrived_at:'2026-12-09T00:00:00Z', delivered_at:'2026-12-10T00:00:00Z', delivery_receiver:'Ali', delivery_driver:'Driver X', delivery_photos:shots('delivery', 2), created_at:'2026-12-01' },
     { id:'k3', load_id:'L1', directory_customer_id:'c1', item_type:'LAPTOP', boxes:2, dubai_photos:[], erbil_photos:[], created_at:'2026-12-01' },
   ]
-  const savedParcels = fixtures.cargo_parcels
-  fixtures.cargo_parcels = [
-    { item_id:'k1', erbil_scanned_at:'2026-12-09T00:00:00Z', delivered_at:null }, { item_id:'k1', erbil_scanned_at:'2026-12-09T00:00:00Z', delivered_at:null }, { item_id:'k1', erbil_scanned_at:null, delivered_at:null },
-    { item_id:'k2', erbil_scanned_at:'x', delivered_at:'y' }, { item_id:'other', erbil_scanned_at:'x', delivered_at:null },
+  fixtures.gc_erbil_receipt_lines = [
+    {id:'k1',load_id:'L1',directory_customer_id:'c1',expected:3,registered:3,scanned:2,delivered:0},
+    {id:'k2',load_id:'L1',directory_customer_id:'c1',expected:1,registered:1,scanned:1,delivered:1},
+    {id:'k3',load_id:'L1',directory_customer_id:'other',expected:2,registered:2,scanned:2,delivered:2},
   ]
   lines = await customerCargoLines(svc, 'c1')
   { const k1 = lines.find(l => l.id==='k1'), k2 = lines.find(l => l.id==='k2'), k3 = lines.find(l => l.id==='k3')
     ok('cargo portal shows n of N cartons in Erbil and calls a partly scanned line "in Erbil"', k1?.cartons.expected===3 && k1.cartons.in_erbil===2 && k1.cartons.labelled===3 && k1.stage==='erbil' && k3?.cartons.in_erbil===0 && k3.stage==='shipped', JSON.stringify([k1, k3]))
     ok('cargo portal shows the delivery photo and who received the goods, never the driver', k2?.delivery_photos.length===2 && k2.delivery_photo_count===2 && k2.delivery_receiver==='Ali' && k2.cartons.delivered===1 && !JSON.stringify(lines).includes('Driver X'), JSON.stringify(k2)) }
-  fixtures.__dbError = 'cargo_parcels'
+  fixtures.gc_erbil_receipt_lines[0]={...fixtures.gc_erbil_receipt_lines[0],expected:20001,registered:20001,scanned:20000}
+  lines = await customerCargoLines(svc, 'c1')
+  ok('single customer uses full Erbil counters even beyond parcel pagination and ignores a mismatched owner',
+    lines.find(l=>l.id==='k1')?.cartons.in_erbil===20000 && lines.find(l=>l.id==='k1')?.cartons.expected===20001 &&
+    lines.find(l=>l.id==='k3')?.cartons.available===false,JSON.stringify(lines.map(l=>l.cartons)))
+  fixtures.__dbError = 'gc_erbil_receipt_lines'
   lines = await customerCargoLines(svc, 'c1')
   ok('cargo portal lines still load when cartons cannot be read', lines.length===3 && lines.every(l => l.cartons.in_erbil===0), JSON.stringify(lines.map(l => l.cartons)))
   delete fixtures.__dbError
-  fixtures.cargo_parcels = savedParcels
+  delete fixtures.gc_erbil_receipt_lines
   warnings.length = 0
   // the customer's own balance and payments
   fixtures.cargo_customer_balances = [{ customer_key:'c1', lines:3, unpriced_lines:1, billed_usd:'120.50', paid_usd:'100', payments:1, due_usd:'20.50', last_payment_on:'2026-12-11' }, { customer_key:'c2', lines:1, billed_usd:'999', paid_usd:'0', due_usd:'999' }]

@@ -106,21 +106,16 @@ export async function customerCargoLines(service: any, customerId: string) {
       .in('id', loadIds)
     if (loadError) throw loadError
     const loadById = new Map<string, Record<string, any>>((loads || []).map((load: Record<string, any>) => [String(load.id), load]))
-    // Each carton's code (courier label or GC sticker) is scanned in at Erbil
-    // and again at delivery: "2 of 3 cartons in Erbil". Optional: without it
-    // the lines still show.
-    const parcelsByItem = new Map<string, Record<string, any>[]>()
+    // Same snapshot and target as Erbil receiving. Read only this customer's
+    // counts, never another customer's cargo, barcodes or operator details.
+    const receipts = new Map<string, Record<string, any>>()
     try {
-      const {data: parcels, error: parcelError} = await service.from('cargo_parcels')
-        .select('item_id,erbil_scanned_at,delivered_at')
-        .in('item_id', items.map((item) => String(item.id)))
-        .limit(5000)
+      const {data: totals, error: parcelError} = await service.from('gc_erbil_receipt_lines')
+        .select('id,load_id,expected,registered,scanned,delivered')
+        .eq('directory_customer_id', customerId)
+        .in('id', items.map((item) => String(item.id)))
       if (parcelError) throw parcelError
-      for (const parcel of parcels || []) {
-        const key = String(parcel.item_id)
-        if (!parcelsByItem.has(key)) parcelsByItem.set(key, [])
-        parcelsByItem.get(key)!.push(parcel)
-      }
+      for (const row of totals || []) receipts.set(String(row.id),row)
     } catch (parcelFailure) {
       console.warn('[customer-self] cargo cartons unavailable', String((parcelFailure as any)?.message ?? parcelFailure))
     }
@@ -159,9 +154,10 @@ export async function customerCargoLines(service: any, customerId: string) {
       const priced = quantity !== null && quantity > 0 && rate !== null && rate > 0
       const amount = priced ? (moneyOrNull(item.amount_usd) ?? Math.round(quantity * rate * 100) / 100) : null
       const fx = moneyOrNull(load.fx_iqd_per_usd) ?? 1680
-      const parcels = parcelsByItem.get(String(item.id)) || []
-      const inErbil = parcels.filter((parcel) => parcel.erbil_scanned_at).length
-      const expected = Math.max(Number(item.boxes || 0), inErbil) || parcels.length
+      const summary = receipts.get(String(item.id))
+      const receipt = summary && summary.load_id === item.load_id ? summary : null
+      const inErbil = Number(receipt?.scanned || 0)
+      const expected = Number(receipt?.expected ?? item.boxes ?? 0)
       const stage = item.delivered_at ? 'delivered'
         : item.erbil_arrived_at || inErbil > 0 ? 'erbil'
         : ['shipped', 'arrived', 'closed'].includes(String(load.status)) ? 'shipped'
@@ -199,7 +195,8 @@ export async function customerCargoLines(service: any, customerId: string) {
         delivery_photos: urls(picked[index].delivery.chosen),
         delivery_photo_count: picked[index].delivery.total,
         delivery_receiver: item.delivered_at ? (item.delivery_receiver || null) : null,
-        cartons: {expected, labelled: parcels.length, in_erbil: Math.min(inErbil, expected), delivered: parcels.filter((parcel) => parcel.delivered_at).length},
+        cartons: {expected, labelled: Number(receipt?.registered || 0), in_erbil: Math.min(inErbil, expected),
+          delivered: Number(receipt?.delivered || 0), available: Boolean(receipt)},
         created_at: item.created_at || null,
         updated_at: item.updated_at || null,
       }]

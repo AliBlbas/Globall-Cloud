@@ -463,6 +463,11 @@ try {
   // format. A refused carton must remain visible next to a queued carton.
   const refused = '49900000000172', accepted = '49900000000173';
   const arrivals = [];
+  const otherLoadCode = '49900000000174', afterLoadCode = '49900000000175';
+  const loadA={id:'11111111-1111-4111-8111-111111111111',load_code:'53'};
+  const loadB={id:'22222222-2222-4222-8222-222222222222',load_code:'CN-SEA-1'};
+  const cartonId='33333333-3333-4333-8333-333333333333';
+  const decisions = [];
   let releaseFirst, releaseNext;
   const waitFirst = new Promise(resolve => { releaseFirst = resolve; });
   const waitNext = new Promise(resolve => { releaseNext = resolve; });
@@ -473,6 +478,20 @@ try {
     if (action !== 'erbil_scan') return route.fallback();
     arrivals.push(data.tracking);
     const headers = {'access-control-allow-origin':'*'};
+    if (data.tracking===otherLoadCode || data.tracking===afterLoadCode) {
+      decisions.push(data);
+      if (data.tracking===otherLoadCode && !data.confirmed_load_id) {
+        return route.fulfill({status:409,headers,json:{code:'load_confirmation_required',
+          expected_load:loadA,actual_load:loadB,tracking_number:data.tracking,parcel_id:cartonId}});
+      }
+      const approved=data.tracking===otherLoadCode;
+      return route.fulfill({headers,json:{
+        ok:true,load:approved ? loadB : loadA,item:{id:'mock-line',gc_code:'GC-244',item_type:'fixture'},
+        other_load:approved,confirmed_other_load:approved,
+        scan:{first_scan:true,kind:'carrier',tracking_number:data.tracking},
+        cartons:{expected:2,in_erbil:1,missing:1},load_cartons:{expected:2,in_erbil:1,lines:1,lines_complete:0,receipt_status:'partial'},
+      }});
+    }
     if (data.tracking === refused) {
       await waitFirst;
       return route.fulfill({status:400,headers,json:{error:'Not registered on any load'}});
@@ -555,6 +574,24 @@ try {
     console.log('✓ Reopening the camera on an already scanned carton gives a warning with no success flash or new receipt');
     await page.locator('#glModal [data-close]').first().click();
     console.log('✓ An earlier Erbil refusal and the latest pending carton are distinct until the next response');
+    await page.evaluate(load => window.gcCargoOps.erbilScan(load), loadA);
+    await label(otherLoadCode,'GC-244',{qrValue:''});
+    await page.locator('#glModal [data-live]').click();
+    await dialog.waitFor({timeout:10000});
+    assert.equal(await dialog.getAttribute('data-reason'),'load');
+    await label(afterLoadCode,'GC-244',{qrValue:''});
+    await page.waitForTimeout(850);
+    assert.deepEqual(decisions,[{tracking:otherLoadCode,load_id:loadA.id}]);
+    assert.equal(await page.locator('.gc-lr-live-status.ok').count(),0);
+    await button('accept').click();
+    await page.waitForFunction(code=>document.querySelector('.gc-lr-live-status.ok')?.textContent.includes(code),afterLoadCode,{timeout:12000});
+    assert.deepEqual(decisions.slice(1),[
+      {tracking:otherLoadCode,load_id:loadA.id,confirmed_load_id:loadB.id,confirmed_parcel_id:cartonId},
+      {tracking:afterLoadCode,load_id:loadA.id},
+    ]);
+    await page.locator('.gc-lr-done').click();
+    await page.locator('#glModal [data-close]').first().click();
+    console.log('✓ Erbil live camera pauses on a different load, confirms just that carton and resumes on the original load');
   } finally {
     releaseFirst(); releaseNext();
     await page.unroute(endpoint, delayedArrival);

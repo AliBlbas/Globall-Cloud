@@ -442,3 +442,28 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
 .gc-lr-choices button:active{filter:brightness(.86)}
 @media(max-height:500px){.gc-lr-panel{gap:7px;padding:12px}.gc-lr-pair>div{gap:1px;padding:5px}.gc-lr-pair{margin-top:6px}.gc-lr-choices button{min-height:44px;padding:7px}.gc-lr-live-top,.gc-lr-live-status{padding-block:5px;min-height:44px}}
 @media(max-width:520px){.gc-lr-live-top{flex-wrap:wrap;gap:7px}.gc-lr-live-count:not(:empty){order:5;flex-basis:100%;text-align:center;font-size:14px}.gc-lr-live-status{min-height:66px}.gc-lr-live-title{font-size:14px}}
+
+/* Erbil receipt progress is independent from dispatch, weighing and billing. */
+.gl-receipt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 20px;border:1px solid var(--line2);border-radius:16px;padding:15px 17px;margin:0 0 14px;background:rgba(64,170,206,.055);text-align:start;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.gl-receipt-title,.gl-receipt-count{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;min-width:0}
+.gl-receipt-title{font-size:14px;grid-column:1}
+.gl-receipt-count{font-size:13px;grid-column:1}
+.gl-receipt-count strong{font-size:19px;font-weight:800}
+.gl-receipt-count>bdi{margin-inline-start:auto;font-weight:700}
+.gl-receipt progress{grid-column:1;width:100%;height:7px;border:0;border-radius:99px;background:rgba(120,150,168,.2);overflow:hidden;accent-color:#158ab6;appearance:none}
+.gl-receipt progress::-webkit-progress-bar{background:transparent}
+.gl-receipt progress::-webkit-progress-value{background:#158ab6;border-radius:99px}
+.gl-receipt progress::-moz-progress-bar{background:#158ab6;border-radius:99px}
+.gl-receipt[data-receipt=complete] progress::-webkit-progress-value{background:#159773}
+.gl-receipt[data-receipt=complete] progress::-moz-progress-bar{background:#159773}
+.gl-receipt-note{grid-column:1;font-size:13px}
+.gl-receipt [data-show-missing]{grid-area:1/2/4/3;min-height:44px;white-space:normal}
+.gl-receipt-short{display:block;white-space:normal;font-size:12px;margin-block-start:4px;line-height:1.55;font-weight:600}
+.gl-receipt-short bdi,.gl-receipt-count strong bdi{white-space:nowrap}
+.gl-missing .pill,.gl-missing bdi,.gc-lr-review[data-reason=load] bdi{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.gl-missing summary{cursor:pointer;min-height:44px;padding-block:10px}
+.gco-scan .gl-receipt{margin-top:12px;grid-template-columns:minmax(0,1fr)}
+@media(max-width:700px){
+  .gl-receipt{grid-template-columns:minmax(0,1fr);padding:12px;gap:9px}
+  .gl-receipt [data-show-missing]{grid-area:auto;margin-top:4px}
+}

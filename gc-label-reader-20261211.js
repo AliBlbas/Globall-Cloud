@@ -1280,38 +1280,81 @@
       root.addEventListener('gc:languagechange', renderChoice);
       $('[data-decision="skip"]').textContent = prealert ? 'دواتر بڕیار دەدەم' : 'تێپەڕاندن';
       $('[data-decision="retry"]').hidden = !retry || Boolean(prealert);
-      const previous = doc.activeElement;
-      function finish(answer) {
-        if (reviewing !== dialog) return;
-        reviewing = null;
-        root.removeEventListener('gc:languagechange', renderChoice);
-        observer.disconnect();
-        doc.removeEventListener('keydown', escape, true);
-        dialog.close?.();
-        dialog.remove();
-        if (previous?.isConnected) previous.focus({ preventScroll: true });
-        resolve(answer);
+      showReview(dialog, anchor, renderChoice, resolve, onWarn);
+    }));
+    reviewTail = next.catch(() => 'skip');
+    return next;
+  }
+
+  function showReview(dialog, anchor, renderChoice, resolve, onWarn) {
+    const $ = s => dialog.querySelector(s);
+    const previous = doc.activeElement;
+    function finish(answer) {
+      if (reviewing !== dialog) return;
+      reviewing = null;
+      if (renderChoice) root.removeEventListener('gc:languagechange', renderChoice);
+      observer.disconnect();
+      doc.removeEventListener('keydown', escape, true);
+      dialog.close?.();
+      dialog.remove();
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      resolve(answer);
+    }
+    let scannerUntil = 0;
+    function escape(event) {
+      // A keyboard scanner may append Enter or Tab while the warning is
+      // opening. Its suffix must never press a decision button.
+      if (dialog.dataset.reason === 'load') {
+        if (event.key.length === 1 && event.key !== ' ') scannerUntil = Date.now() + 250;
+        if (Date.now() < scannerUntil && ['Enter', 'Tab', ' '].includes(event.key)) {
+          event.preventDefault(); event.stopImmediatePropagation(); return;
+        }
       }
-      function escape(event) {
-        if (event.key !== 'Escape') return;
-        event.preventDefault(); event.stopImmediatePropagation(); finish('skip');
-      }
-      const observer = new MutationObserver(() => {
-        if (!dialog.isConnected || !anchor.isConnected) finish('skip');
-      });
-      dialog.addEventListener('click', event => {
-        const button = event.target.closest('button[data-decision]');
-        if (button && !button.hidden) finish(button.dataset.decision);
-      });
-      dialog.addEventListener('cancel', event => { event.preventDefault(); finish('skip'); });
-      dialog.addEventListener('close', () => finish('skip'));
-      reviewing = dialog;
-      doc.body.appendChild(dialog);
-      observer.observe(doc.body, { childList: true, subtree: true });
-      doc.addEventListener('keydown', escape, true);
-      if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
-      $('[data-decision="skip"]').focus({ preventScroll: true });
-      onWarn?.();
+      if (event.key !== 'Escape') return;
+      event.preventDefault(); event.stopImmediatePropagation(); finish('skip');
+    }
+    const observer = new MutationObserver(() => {
+      if (!dialog.isConnected || !anchor.isConnected) finish('skip');
+    });
+    dialog.addEventListener('click', event => {
+      const button = event.target.closest('button[data-decision]');
+      if (button && !button.hidden) finish(button.dataset.decision);
+    });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); finish('skip'); });
+    dialog.addEventListener('close', () => finish('skip'));
+    reviewing = dialog;
+    doc.body.appendChild(dialog);
+    observer.observe(doc.body, { childList: true, subtree: true });
+    doc.addEventListener('keydown', escape, true);
+    if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
+    $('[data-decision="skip"]').focus({ preventScroll: true });
+    onWarn?.();
+  }
+
+  // A load warning shares the reader's review lock so the live camera waits
+  // and the controls remain above both the camera and the pending-scan view.
+  function confirmLoad({ conflict, anchor, onWarn }) {
+    const next = reviewTail.then(() => new Promise(resolve => {
+      if (!anchor?.isConnected) return resolve('skip');
+      const actual = conflict.actual_load.load_code, selected = conflict.expected_load.load_code;
+      const dialog = doc.createElement('dialog');
+      dialog.className = 'gc-lr-review';
+      dialog.dataset.reason = 'load';
+      dialog.setAttribute('role','alertdialog');
+      dialog.setAttribute('aria-modal','true');
+      dialog.setAttribute('aria-labelledby','gcLrWarning');
+      dialog.setAttribute('aria-describedby','gcLrDetails gcLrQuestion');
+      dialog.innerHTML = '<div class="gc-lr-panel"><h2 id="gcLrWarning">ئەم کارتۆنە هی بارێکی ترە</h2>'
+        + '<div id="gcLrDetails"><p class="gc-lr-number"><span>کۆدی کارتۆن</span><bdi translate="no" dir="ltr"></bdi></p>'
+        + '<div class="gc-lr-pair"><div><span>باری کارتۆنەکە</span><bdi translate="no" dir="ltr"></bdi></div>'
+        + '<div><span>باری هەڵبژێردراو</span><bdi translate="no" dir="ltr"></bdi></div></div></div>'
+        + '<p id="gcLrQuestion">ئەم سکانە ڕاگیراوە. کارتۆنەکە لە باری خۆیدا وەربگرم؟</p>'
+        + '<div class="gc-lr-choices"><button type="button" data-decision="skip" autofocus>تێپەڕاندن</button>'
+        + '<button type="button" data-decision="accept"><span>وەرگرتن لە باری</span> <bdi translate="no" dir="ltr"></bdi></button></div></div>';
+      const codes = [conflict.tracking_number, actual, selected, actual];
+      dialog.querySelectorAll('bdi').forEach((el, index) => { el.textContent = codes[index]; });
+      if (Math.max(actual.length,selected.length)>10) dialog.querySelector('.gc-lr-pair').classList.add('gc-lr-wide');
+      showReview(dialog, anchor, null, resolve, onWarn);
     }));
     reviewTail = next.catch(() => 'skip');
     return next;
@@ -1889,6 +1932,7 @@
 
   api.prepare = prepare;
   api.confirmCustomer = confirmCustomer;
+  api.confirmLoad = confirmLoad;
   api.read = read;
   api.scan = scan;
   api.live = live;

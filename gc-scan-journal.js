@@ -126,6 +126,13 @@
       records.set(code,next);
       return save(() => write(next));
     }
+    function holdLoad(code,conflict) {
+      const row = records.get(code);
+      if (!row) return Promise.resolve(false);
+      const next = { ...row, state:'load_review', conflict };
+      records.set(code,next);
+      return save(() => write(next));
+    }
     async function summarized(item) {
       return Promise.all([...records.values()].filter(row => row.state === 'received' && String(row.item) === String(item))
         .map(row => mark(row.form.tracking_number,'remove')));
@@ -138,7 +145,7 @@
       if (records.size) schedule();
       refresh().catch(() => warn(owner));
     }
-    return { owner,stage,mark,summarized,close, schedule, get durable() {return durable;} };
+    return { owner,stage,mark,holdLoad,summarized,close, schedule, get durable() {return durable;} };
   }
   const toForm = fields => {
     const form = new FormData();
@@ -151,9 +158,11 @@
     if (actor() !== owner || navigator.onLine === false) return false;
     try {
       if (form.action === 'erbil_scan') {
-        const r = await kit().post('erbil_scan',{tracking:form.tracking_number,load_id:form.load_id || null},owner);
-        if (!r?.scan?.tracking_number) return false;
-        if (r.other_load) {
+        const r = await kit().postCarton(form,owner);
+        if (r?.scan?.tracking_number !== form.tracking_number) return false;
+        // Older servers returned a post-receipt warning. Those rows can
+        // only be acknowledged, never approved a second time.
+        if (r.other_load && !r.confirmed_other_load) {
           row.state = 'review'; row.reason = 'other_load'; row.other = r.load?.load_code;
           await write(row);
         } else { row.state = 'complete'; await remove(row.id); }
@@ -165,6 +174,12 @@
       row.item = data.item.id;
     } catch (e) {
       if (retryable(e)) return false;
+      const conflict = form.action === 'erbil_scan' && kit().loadConflict(e, form);
+      if (conflict) {
+        row.state = 'load_review'; row.conflict = conflict;
+        await write(row);
+        return true;
+      }
       const p = e.body?.parcel;
       const ours = form.gc_code ? p?.gc_code === form.gc_code :
         String(p?.customer_label || '').toUpperCase() === String(form.customer_label || '').toUpperCase();
@@ -238,6 +253,14 @@
           'Remove from this device queue only? Server records stay unchanged.'))) return;
         await remove(id);
       } else {
+        if (fresh.state === 'load_review') {
+          const anchor = currentModal;
+          if (!fresh.conflict || !anchor?.isConnected || !window.gcLabelReader?.confirmLoad) return;
+          const choice = await window.gcLabelReader.confirmLoad({conflict:fresh.conflict,anchor});
+          if (choice !== 'accept' || !anchor.isConnected || actor() !== owner) return;
+          fresh.form = kit().approvedCarton(form,fresh.conflict);
+          delete fresh.conflict;
+        }
         if (fresh.state === 'held') {
           if (!fresh.other || !currentModal?.isConnected) return;
           const choice = await window.gcLabelReader.confirmCustomer({
@@ -274,13 +297,16 @@
       const {esc,ltr} = kit();
       box.innerHTML = (rows.length ? '' : '<p>'+done()+'</p>') + rows.map((r,index) => {
         const waiting = r.state === 'received';
-        const state = r.reason === 'other_load' ? tr('گەیشت بۆ بارێکی تر','وصل لشحنة أخرى','Received on a different load')
+        const deciding = r.state === 'load_review' && r.conflict;
+        const state = deciding ? tr('بارەکە جیاوازە، هێشتا تۆمار نەکراوە','شحنة مختلفة، لم يُسجل الاستلام بعد','Different load, receipt on hold')
+          : r.reason === 'load_confirmation_changed' ? tr('بارەکە گۆڕاوە، دووبارە سکان بکە','تغيّرت الشحنة، أعد المسح','Load changed, scan again')
+          : r.reason === 'other_load' ? tr('گەیشت بۆ بارێکی تر','وصل لشحنة أخرى','Received on a different load')
           : waiting ? tr('چاوەڕێی ناردنی کورتە','بانتظار إرسال الملخص','Summary pending')
           : r.state === 'queued' ? offline() : r.reason === 'duplicate_parcel' ? tr('پێشتر وەرگیراوە','مستلم سابقاً','Already received')
           : r.reason === 'load_not_receiving' ? tr('وەرگرتن داخراوە','الاستلام مغلق','Load closed') : changed();
-        return '<section class="gc-journal-row"><b>'+ltr(r.form.tracking_number)+' · '+esc(r.form.gc_code || r.form.customer_label || '—')+'</b>'
-          +'<span>'+esc(state)+(r.other ? ' · '+ltr(r.other) : '')+'</span>'
-          + (waiting ? '' : '<div class="actions"><button type="button" class="btn" '+(r.reason === 'other_load' ? 'hidden' : '')+' data-send="'+index+'">'+(r.state === 'held' ? changed() : resend())+'</button>'
+        return '<section class="gc-journal-row"><b>'+ltr(r.form.tracking_number)+' · '+esc(deciding ? deciding.expected_load.load_code : r.form.gc_code || r.form.customer_label || '—')+'</b>'
+          +'<span>'+esc(state)+(deciding ? ' · '+ltr(deciding.actual_load.load_code) : r.other ? ' · '+ltr(r.other) : '')+'</span>'
+          + (waiting ? '' : '<div class="actions"><button type="button" class="btn" '+(['other_load','load_confirmation_changed'].includes(r.reason) ? 'hidden' : '')+' data-send="'+index+'">'+(deciding ? tr('پشکنینی بار','مراجعة الشحنة','Review load') : r.state === 'held' ? changed() : resend())+'</button>'
             +'<button type="button" class="btn ghost" data-drop="'+index+'">'+tr('لە ڕیز لایببە','إزالة من القائمة','Remove from queue')+'</button></div>')+'</section>';
       }).join('');
       box.querySelectorAll('[data-send],[data-drop]').forEach(b => b.onclick = () => {

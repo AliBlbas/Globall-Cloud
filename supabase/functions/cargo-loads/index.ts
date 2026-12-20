@@ -33,7 +33,7 @@ import { assuredUser } from '../_shared/assured-user.ts'
  * Field roles never receive prices, amounts or profit.
  *
  * After the origin: Erbil scans each carton in (n of N cartons per line, the
- * first scan marks a shipped load arrived), the driver scans any carton of a
+ * first scan records transport arrival, carton completion is separate), the driver scans any carton of a
  * customer to see what is ready and photographs the hand-over, and finance
  * records payments: each line's payment status follows the customer's
  * payments oldest load first, cash goes into the Erbil cash book, a voided
@@ -245,6 +245,7 @@ function failure(req: Request, e: unknown) {
   if (/cargo_prealert_changed/.test(m)) return json(req, { error: 'The pre-alert changed. Review the parcel again.', code: 'prealert_changed' }, 409)
   if (/cargo_load_not_receiving/.test(m)) return json(req, { error: 'This load is no longer receiving goods. Open a new load.', code: 'load_not_receiving' }, 409)
   if (/cargo_parcel_duplicate/.test(m)) return json(req, { error: 'This parcel was already received.', code: 'duplicate_parcel' }, 409)
+  if (/cargo_confirmation_changed|cargo_invalid_confirmation/.test(m)) return json(req, { error: 'The load or carton changed. Scan it again.', code: 'load_confirmation_changed' }, 409)
   if (/cargo_load_closed/.test(m)) return json(req, { error: 'This load is closed.', code: 'load_closed' }, 409)
   if (/cargo_parcel_not_found/.test(m)) return json(req, { error: 'This code is not registered on any load.', code: 'parcel_not_found' }, 404)
   if (/cargo_load_not_shipped/.test(m)) return json(req, { error: 'This load has not left the origin yet.', code: 'load_not_shipped' }, 409)
@@ -304,6 +305,13 @@ export function itemOut(row: any, can: Caps) {
   }
   return out
 }
+// The transport timestamp and the per-line weigh-in are not proof that all
+// cartons arrived. Unknown lines keep a 0/0 (or 98/98 plus unknowns) open.
+function receiptState(expected: number, scanned: number, lines: number, complete: number) {
+  if (expected > 0 && scanned === expected && lines > 0 && complete === lines) return 'complete'
+  return scanned > 0 ? 'partial' : 'pending'
+}
+
 export function loadOut(row: any, can: Caps, totals?: any) {
   const out: Record<string, unknown> = {
     id: row.id, load_code: row.load_code, status: row.status, carrier_name: row.carrier_name,
@@ -319,6 +327,11 @@ export function loadOut(row: any, can: Caps, totals?: any) {
     out.cartons_expected = totals.cartons_expected
     out.cartons_in_erbil = totals.cartons_in_erbil
     out.cartons_delivered = totals.cartons_delivered
+    out.cartons_registered = totals.cartons_registered
+    out.cartons_missing = Math.max(0, totals.cartons_expected - totals.cartons_in_erbil)
+    out.carton_lines_complete = totals.carton_lines_complete
+    out.carton_lines_unknown = totals.carton_lines_unknown
+    out.receipt_status = receiptState(totals.cartons_expected, totals.cartons_in_erbil, totals.lines, totals.carton_lines_complete)
   }
   if (can.money) {
     out.fx_iqd_per_usd = Number(row.fx_iqd_per_usd ?? 1680)
@@ -413,7 +426,7 @@ export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, 
     const qty = cbm ? item.cbm : item.weight_kg
     const u = cbm ? 'CBM' : 'kg'
     const priced = qty !== null && qty !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
-    return [head, `📦 کاڵاکانت گەیشتنە هەولێر · بار ${iso(load.load_code)}`, `جۆر: ${iso(item.item_type)} · کارتۆن: ${item.boxes}`,
+    return [head, `📦 وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە · بار ${iso(load.load_code)}`, `جۆر: ${iso(item.item_type)} · کارتۆن: ${item.boxes}`,
       item.weight_kg !== null && item.weight_kg !== undefined ? `کێش: ${iso(fmt(item.weight_kg) + ' kg')}` : null,
       cbm && item.cbm !== null && item.cbm !== undefined ? `قەبارە: ${iso(fmt3(item.cbm) + ' CBM')}` : null,
       priced ? `نرخ: ${iso(`${cbm ? fmt3(qty) : fmt(qty)} ${u} × ${fmt(item.rate_usd_per_kg)}$ = ${fmt(amount)}$`)}` : null,
@@ -525,7 +538,7 @@ async function listLoads(admin: any, can: Caps, url: URL) {
   const loads = data ?? []
   const totals = new Map<string, any>()
   if (loads.length) {
-    const t = await admin.from('cargo_load_totals').select('*').in('load_id', loads.map((l: any) => l.id))
+    const t = await admin.from('gc_erbil_load_totals').select('*').in('load_id', loads.map((l: any) => l.id))
     if (t.error) throw t.error
     for (const r of t.data ?? []) totals.set(String(r.load_id), r)
   }
@@ -535,28 +548,32 @@ async function listLoads(admin: any, can: Caps, url: URL) {
 async function loadDetail(admin: any, can: Caps, id: string) {
   const load = await getLoad(admin, id)
   const rows: any[] = []
-  for (let from = 0; from < 20000; from += 1000) {
-    const r = await admin.from('cargo_load_items').select('*').eq('load_id', id).order('customer_label').order('item_type').range(from, from + 999)
+  // One row per line including counts, never download every barcode for this view.
+  for (let from = 0; ; from += 1000) {
+    const r = await admin.from('gc_erbil_receipt_lines').select('*').eq('load_id', id).order('customer_label').order('item_type').order('id').range(from, from + 999)
     if (r.error) throw r.error
     rows.push(...(r.data ?? []))
     if ((r.data ?? []).length < 1000) break
   }
   const card = can.money ? await rateCard(admin, originOf(load), modeOf(load)) : []
   const summary = loadSummary(load, rows, card, can)
-  const byItem = groupParcels(await parcelsWhere(admin, 'load_id', id))
-  const cartons = new Map(rows.map((r) => [String(r.id), cartonProgress(r, byItem.get(String(r.id)) ?? [])]))
-  const sum = (k: 'expected' | 'in_erbil' | 'delivered') => [...cartons.values()].reduce((s, c) => s + c[k], 0)
-  const totals = { cartons_expected: sum('expected'), cartons_in_erbil: sum('in_erbil'), cartons_delivered: sum('delivered'), lines: summary.total.lines, customers: summary.total.customers, boxes: summary.total.boxes, pieces: summary.total.pieces,
+  const sum = (key: string) => rows.reduce((n, r) => n + Number(r[key]), 0)
+  const totals = { cartons_expected: sum('expected'), cartons_registered: sum('registered'), cartons_in_erbil: sum('scanned'), cartons_delivered: sum('delivered'),
+    carton_lines_complete: rows.filter(r => r.expected > 0 && r.expected === r.scanned).length,
+    carton_lines_unknown: rows.filter(r => r.expected === 0).length,
+    lines: summary.total.lines, customers: summary.total.customers, boxes: summary.total.boxes, pieces: summary.total.pieces,
     weight_kg: summary.total.weight_kg, cbm: summary.total.cbm, amount_usd: (summary.total as any).amount_usd ?? 0,
     arrived_lines: rows.filter((r) => r.erbil_arrived_at).length, delivered_lines: rows.filter((r) => r.delivered_at).length,
     paid_lines: rows.filter((r) => r.payment_status === 'paid').length,
     dubai_weight_kg: round2(rows.reduce((s, r) => s + Number(r.dubai_weight_kg || 0), 0)) }
-  return { load: loadOut(load, can, totals), items: rows.map((r) => ({ ...itemOut(r, can), ...cartonCounts(cartons.get(String(r.id))!) })), summary }
+  return { load: loadOut(load, can, totals), items: rows.map((r) => ({ ...itemOut(r, can), cartons_expected: r.expected, cartons_registered: r.registered, cartons_in_erbil: r.scanned, cartons_delivered: r.delivered })), summary }
 }
 
 async function itemDetail(admin: any, can: Caps, id: string) {
   const item = await getItem(admin, id)
-  const load = await getLoad(admin, item.load_id)
+  const [load, totals] = await Promise.all([getLoad(admin, item.load_id),
+    admin.from('gc_erbil_load_totals').select('*').eq('load_id', item.load_id).maybeSingle()])
+  if (totals.error) throw totals.error
   const dubai = photoPaths(item.dubai_photos), erbil = photoPaths(item.erbil_photos), handover = photoPaths(item.delivery_photos)
   const signed = await signPaths(admin, [...dubai, ...erbil, ...handover])
   let customer = null
@@ -568,12 +585,10 @@ async function itemDetail(admin: any, can: Caps, id: string) {
   const stage = item.delivered_at ? 'delivered' : item.erbil_arrived_at ? 'erbil' : 'dubai'
   // The WhatsApp text quotes the customer's own amount, which only money roles may read.
   const shareItem = can.money ? item : { ...item, rate_usd_per_kg: null }
-  const pr = await admin.from('cargo_parcels').select('tracking_number,carrier,kind,carton_no,carton_total,received_on,read_method,created_at,erbil_scanned_at,delivered_at').eq('item_id', id).order('created_at')
-  if (pr.error) throw pr.error
-  const all: any[] = pr.data ?? []
+  const all = await parcelsWhere(admin, 'item_id', id, 'tracking_number,carrier,kind,carton_no,carton_total,received_on,read_method,created_at,erbil_scanned_at,delivered_at')
   const stickers = all.filter((p) => p.kind === 'sticker')
   return {
-    load: loadOut(load, can), item: itemOut(item, can), customer,
+    load: loadOut(load, can, totals.data), item: itemOut(item, can), customer,
     parcels: all.filter((p) => p.kind !== 'sticker'),
     sticker_set: stickers.length ? stickerSet(load, item, stickers) : null,
     dubai_photos: dubai.map((p) => signed.get(p)).filter(Boolean),
@@ -1113,7 +1128,7 @@ async function erbilArrive(admin: any, staff: any, can: Caps, form: FormData) {
   const byCbm = unitOf(item.billing_unit ? item : load) === 'cbm'
   const qty = byCbm ? item.cbm : item.weight_kg
   const priced = qty !== null && qty !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
-  const note = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil`, 'cargo_erbil_arrived', 'کاڵاکانت گەیشتنە هەولێر',
+  const note = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil`, 'cargo_erbil_arrived', 'وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە',
     [`بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${item.boxes} کارتۆن`, item.weight_kg !== null && item.weight_kg !== undefined ? iso(`${fmt(item.weight_kg)} kg`) : null,
       byCbm && item.cbm !== null && item.cbm !== undefined ? iso(`${fmt3(item.cbm)} CBM`) : null,
       priced ? iso(`${fmt(item.amount_usd)}$ (${fmt(Math.round(Number(item.amount_usd) * fx))} IQD)`) : null].filter(Boolean).join(' · '))
@@ -1299,12 +1314,12 @@ async function applyRates(admin: any, staff: any, can: Caps, body: any) {
 // expects as many cartons as were counted at the origin; cartons that came
 // without any code cannot be scanned and are shown as "unlabelled".
 const PARCEL_COLUMNS = 'tracking_number,kind,carton_no,carton_total,item_id,load_id,erbil_scanned_at,delivered_at'
-async function parcelsWhere(admin: any, column: 'load_id' | 'item_id', value: string | string[]) {
+async function parcelsWhere(admin: any, column: 'load_id' | 'item_id', value: string | string[], columns = PARCEL_COLUMNS) {
   const out: any[] = []
-  for (let from = 0; from < 20000; from += 1000) {
-    let q = admin.from('cargo_parcels').select(PARCEL_COLUMNS)
+  for (let from = 0; ; from += 1000) {
+    let q = admin.from('cargo_parcels').select(columns)
     q = Array.isArray(value) ? q.in(column, value) : q.eq(column, value)
-    const r = await q.order('created_at').range(from, from + 999)
+    const r = await q.order('created_at').order('id').range(from, from + 999)
     if (r.error) throw r.error
     out.push(...(r.data ?? []))
     if ((r.data ?? []).length < 1000) break
@@ -1319,7 +1334,7 @@ function groupParcels(rows: any[]) {
 export function cartonProgress(item: any, parcels: any[]) {
   const scanned = parcels.filter((p) => p.erbil_scanned_at).length
   // Counted at the origin as cartons, or (pieces only) one per registered parcel.
-  const expected = Math.max(Number(item?.boxes || 0) || parcels.length, scanned)
+  const expected = Math.max(Number(item?.boxes || 0), parcels.length)
   return {
     expected, registered: parcels.length,
     in_erbil: Math.min(scanned, expected),
@@ -1335,38 +1350,19 @@ export function cartonProgress(item: any, parcels: any[]) {
 const cartonCounts = (c: ReturnType<typeof cartonProgress>) => ({
   cartons_expected: c.expected, cartons_registered: c.registered, cartons_in_erbil: c.in_erbil, cartons_delivered: c.delivered,
 })
-async function loadItemBoxes(admin: any, loadId: string) {
-  const items: any[] = []
-  for (let from = 0; from < 20000; from += 1000) {
-    const r = await admin.from('cargo_load_items').select('id,boxes').eq('load_id', loadId).range(from, from + 999)
-    if (r.error) throw r.error
-    items.push(...(r.data ?? []))
-    if ((r.data ?? []).length < 1000) break
-  }
-  return items
-}
-async function loadCartons(admin: any, loadId: string) {
-  // The lines and the cartons of the load are read at the same time.
-  const [items, parcels] = await Promise.all([loadItemBoxes(admin, loadId), parcelsWhere(admin, 'load_id', loadId)])
-  const byItem = groupParcels(parcels)
-  let expected = 0, inErbil = 0, complete = 0
-  for (const i of items) {
-    const c = cartonProgress(i, byItem.get(String(i.id)) ?? [])
-    expected += c.expected; inErbil += c.in_erbil; if (c.complete) complete++
-  }
-  return { lines: items.length, lines_complete: complete, expected, in_erbil: inErbil, missing: Math.max(0, expected - inErbil) }
-}
-
-function validScanProgress(c: ReturnType<typeof cartonProgress>, l: Awaited<ReturnType<typeof loadCartons>>) {
+type LoadProgress = { lines: number, lines_complete: number, lines_unknown: number, expected: number, in_erbil: number, missing: number }
+function validScanProgress(c: ReturnType<typeof cartonProgress>, l: LoadProgress) {
   if (!c || !l || !Array.isArray(c.not_scanned) || c.not_scanned.length > 60) return false
   const counts = [c.expected, c.registered, c.in_erbil, c.delivered, c.missing, c.unlabelled,
-    l.lines, l.lines_complete, l.expected, l.in_erbil, l.missing]
+    l.lines, l.lines_complete, l.lines_unknown, l.expected, l.in_erbil, l.missing]
   return counts.every(n => Number.isSafeInteger(n) && n >= 0)
-    && c.in_erbil <= c.registered && c.delivered <= c.registered
+    && c.in_erbil > 0 && c.in_erbil <= c.registered && c.registered <= c.expected && c.delivered <= c.registered
     && c.missing === c.expected - c.in_erbil && c.unlabelled === Math.max(0, c.expected - c.registered)
     && c.complete === (c.expected > 0 && c.missing === 0)
     && c.not_scanned.length === Math.min(60, c.registered - c.in_erbil)
-    && l.lines > 0 && l.lines_complete <= l.lines && l.missing === l.expected - l.in_erbil
+    && l.lines > 0 && l.lines_unknown < l.lines && l.lines_complete + l.lines_unknown <= l.lines && l.missing === l.expected - l.in_erbil
+    && (c.complete ? l.lines_complete > 0 : l.lines_complete < l.lines)
+    && (l.lines_complete + l.lines_unknown === l.lines) === (l.missing === 0)
     && l.expected >= c.expected && l.in_erbil >= c.in_erbil && l.missing >= c.missing
 }
 
@@ -1375,42 +1371,49 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
   if (!can.erbil) throw forbidden('Only Erbil warehouse staff can scan goods in')
   const tracking = cleanTracking(body.tracking)
   if (!tracking) throw bad('Tracking number is required')
-  const expectLoad = text(body.load_id)
-  const { data, error } = await admin.rpc('cargo_erbil_scan_v1', { p_tracking: tracking, p_actor: staff.id })
+  const expected = body.load_id == null ? null : uuid(body.load_id, 'Load id')
+  const confirmed = body.confirmed_load_id == null ? null : uuid(body.confirmed_load_id, 'Confirmed load')
+  const parcel = body.confirmed_parcel_id == null ? null : uuid(body.confirmed_parcel_id, 'Confirmed carton')
+  if (!!confirmed !== !!parcel || (confirmed && (!expected || expected === confirmed))) throw bad('Invalid load confirmation')
+  // No unguarded fallback, even during a schema cache refresh. The database
+  // locks, checks, records and calculates the receipt in one transaction.
+  const { data, error } = await admin.rpc('cargo_erbil_scan_v2', {
+    p_tracking: tracking, p_actor: staff.id, p_expected_load: expected,
+    p_confirmed_load: confirmed, p_confirmed_parcel: parcel,
+  })
   if (error) throw error
   const scan = Array.isArray(data) ? data[0] : data
-  if (!scan?.item_id) throw new Error('cargo_erbil_scan_v1 returned no row')
-  // Only the scan's own trusted IDs may choose a load. The on-screen
-  // filter is checked separately for a different-load warning.
-  const [item, load, progress] = await Promise.all([
-    getItem(admin, scan.item_id), getLoad(admin, scan.load_id),
-    admin.rpc('gc_scan_load_progress', { p_load_id: scan.load_id, p_item_id: scan.item_id }),
-  ])
-  let cartons: ReturnType<typeof cartonProgress>, loadProgress: Awaited<ReturnType<typeof loadCartons>>
-  if (progress.error?.code === 'PGRST202' || progress.error?.code === '42883') {
-    // Older installations or a PostgREST schema cache refresh only.
-    const [itemParcels, totals] = await Promise.all([
-      parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),
-    ])
-    cartons = cartonProgress(item, itemParcels)
-    loadProgress = totals
-  } else {
-    if (progress.error) throw progress.error
-    cartons = progress.data?.cartons
-    loadProgress = progress.data?.load_cartons
-    if (!validScanProgress(cartons, loadProgress)) throw new Error('Invalid scan progress')
+  if (scan?.confirmation_required === true) {
+    if (!expected || confirmed || scan.expected_load?.id !== expected || scan.tracking_number !== tracking ||
+      !UUID.test(scan.parcel_id) || !UUID.test(scan.actual_load?.id) || scan.actual_load.id === expected) {
+      throw new Error('Invalid receipt confirmation')
+    }
+    throw new Fail(409, 'This carton belongs to another load. Confirm before receiving.', {
+      code: 'load_confirmation_required', tracking_number: tracking, parcel_id: scan.parcel_id,
+      expected_load: { id: expected, load_code: scan.expected_load.load_code },
+      actual_load: { id: scan.actual_load.id, load_code: scan.actual_load.load_code },
+    })
   }
+  const { item, load, cartons, load_cartons: loadProgress } = scan ?? {}
+  if (!item?.id || !load?.id || item.load_id !== load.id || scan.tracking_number !== tracking ||
+      ((confirmed || expected) && load.id !== (confirmed || expected)) || (parcel && parcel !== scan.parcel_id) ||
+      typeof scan.first_scan !== 'boolean' || !scan.erbil_scanned_at || !validScanProgress(cartons, loadProgress)) {
+    throw new Error('Invalid scan progress')
+  }
+  const receipt = receiptState(loadProgress.expected, loadProgress.in_erbil, loadProgress.lines, loadProgress.lines_complete)
   let notification = null
   if (scan.first_scan && cartons.complete) {
     notification = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil-cartons`, 'cargo_erbil_cartons', 'کارتۆنەکانت گەیشتنە هەولێر',
       `بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${iso(`${cartons.in_erbil}/${cartons.expected}`)} کارتۆن`)
   }
-  if (scan.first_scan) await audit(admin, staff, 'erbil_scanned', item.id, { tracking, load_id: load.id, in_erbil: cartons.in_erbil, expected: cartons.expected })
+  if (scan.first_scan) await audit(admin, staff, 'erbil_scanned', item.id, { tracking, load_id: load.id, in_erbil: cartons.in_erbil, expected: cartons.expected,
+    ...(confirmed ? { selected_load_id: expected, confirmed_load_id: confirmed, parcel_id: parcel } : {}) })
   return {
     scan: { tracking_number: scan.tracking_number, kind: scan.kind === 'sticker' ? 'sticker' : 'carrier', carton_no: scan.carton_no ?? null,
-      carton_total: scan.carton_total ?? null, first_scan: Boolean(scan.first_scan), scanned_at: scan.erbil_scanned_at ?? null, load_arrived: Boolean(scan.load_arrived) },
-    item: itemOut(item, can), load: loadOut(load, can), cartons, load_cartons: loadProgress,
-    other_load: Boolean(expectLoad && UUID.test(expectLoad) && expectLoad.toLowerCase() !== String(load.id).toLowerCase()),
+      carton_total: scan.carton_total ?? null, first_scan: Boolean(scan.first_scan), scanned_at: scan.erbil_scanned_at ?? null, load_arrived: scan.first_scan && receipt === 'complete', transport_arrived: Boolean(scan.transport_arrived) },
+    item: itemOut(item, can), load: { ...loadOut(load, can), receipt_status: receipt }, cartons,
+    load_cartons: { ...loadProgress, receipt_status: receipt },
+    other_load: Boolean(confirmed), confirmed_other_load: Boolean(confirmed),
     weigh_needed: !item.erbil_arrived_at, notification,
   }
 }
@@ -1672,7 +1675,7 @@ async function dashboard(admin: any, can: Caps) {
   const loads: any[] = lr.data ?? []
   const totals = new Map<string, any>()
   if (loads.length) {
-    const t = await admin.from('cargo_load_totals').select('*').in('load_id', loads.map((l) => l.id))
+    const t = await admin.from('gc_erbil_load_totals').select('*').in('load_id', loads.map((l) => l.id))
     if (t.error) throw t.error
     for (const r of t.data ?? []) totals.set(String(r.load_id), r)
   }

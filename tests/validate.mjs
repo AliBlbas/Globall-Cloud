@@ -224,7 +224,7 @@ const surfaceChecks = [
       && staffController.includes("const receipts = allReceipts.filter(item => (!presetLocation || warehouseLocationKey(item) === presetLocation)")
       && staffController.includes('(!presetSource || sourceKey(item) === presetSource)') && staffController.includes('if (!isCurrent()) return;')
       && sections.includes('data-erbil-history') && sections.includes('data-warehouse-history=')
-      && staff.includes('/gc-cargo-sections-20261213.js?v=20261218-cargo-desk-1') && staff.includes('/gc-cargo-sections-20261213.css?v=20261217-cargo-1')
+      && staff.includes('/gc-cargo-sections-20261213.js?v=20261220-erbil-1') && staff.includes('/gc-cargo-sections-20261213.css?v=20261217-cargo-1')
   })()],
   ['the Loads tab lists every cargo load of every route (land included) and keeps the old shipment list one tap away', (() => {
     const sections = read('gc-cargo-sections-20261213.js')
@@ -252,8 +252,8 @@ const surfaceChecks = [
   })()],
   ['Erbil carton scans are queued in order, retried after a failed upload and never dropped while the server answers', (() => {
     const ops = read('gc-cargo-ops-20261212.js')
-    return ops.includes('const queue = [];') && ops.includes('while (queue.length) {') && ops.includes("try { await sendOne(code); }") && ops.includes("await staged.get(code);") && ops.includes("const code = queue[0];")
-      && ops.includes('const retry = !e?.status || e.status >= 500 || e.status === 429 || e.status === 401;') && ops.includes('data-retry')
+    return ops.includes('const queue = [];') && ops.includes('while (queue.length) {') && ops.includes("try { held = await sendOne(code) === 'held'; }") && ops.includes("await staged.get(code);") && ops.includes("const code = queue[0];")
+      && ops.includes('const retry = !e?.status || e.status >= 500 || [401,408,425,429].includes(e.status);') && ops.includes('data-retry')
       && !/if \(!code \|\| busy\) return/.test(ops) && ops.includes("missingHtml(c, 12)")
   })()],
   ['barcode scanners work with the Kurdish or Arabic keyboard layout and without an Enter key', (() => {
@@ -264,9 +264,9 @@ const surfaceChecks = [
   })()],
   ['the live camera keeps reading cartons, sends each code once and stops the camera when closed', (() => {
     const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), css = read('gc-staff-cargo-loads-20261211.css')
-    return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20261219-gc-review-2')
-      && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20261219-gc-match-1') && staff.includes('/app/messages-staff.js?v=20261219-gc-match-1')
-      && staff.includes('/gc-label-reader-20261211.js?v=20261219-gc-review-2') && staff.includes('/gc-cargo-ops-20261212.js?v=20261219-gc-match-1')
+    return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20261220-erbil-1')
+      && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20261220-erbil-1') && staff.includes('/app/messages-staff.js?v=20261220-erbil-1')
+      && staff.includes('/gc-label-reader-20261211.js?v=20261220-erbil-1') && staff.includes('/gc-cargo-ops-20261212.js?v=20261220-erbil-1')
       && lr.includes('async function live({ onCode, onClose') && lr.includes('api.live = live;') && lr.includes('if (sent.has(code)) {')
       && lr.includes("stream.getTracks().forEach((t) => t.stop())") && lr.includes("doc.addEventListener('visibilitychange', onVisible)")
       && lr.includes("facingMode: { ideal: 'environment' }") && ops.includes("onCode: (code) => enqueue(code, 'camera')") && ops.includes('function liveOnce(title)')
@@ -312,16 +312,20 @@ const surfaceChecks = [
       && lr.includes('declined.set(code, Date.now())') && lr.includes('await onCode(code, info)') && lr.includes("wanted === false || wanted === 'skip'")
       && loads.includes('typeof ops()?.bulkReceive === \'function\'') && loads.includes('typesFor: (origin, mode) => typesFor(origin, mode),')
       && fn.includes("if (action === 'receive_summary')") && fn.includes("code: 'prealert_other_customer'") && fn.includes('const wantStickers = !bulk &&')
-      && fn.includes('`cargo:${item.id}:${origin}:scan:${session}`') && fn.includes('const expected = Math.max(Number(item?.boxes || 0) || parcels.length, scanned)')
+      && fn.includes('`cargo:${item.id}:${origin}:scan:${session}`') && fn.includes('const expected = Math.max(Number(item?.boxes || 0), parcels.length)')
       && staff.includes('/gc-cargo-ops-20261212.css?v=20261217-accounts-1') && read('gc-cargo-ops-20261212.css').includes('.gcb-board{')
   })()],
-  ['each Erbil scan is answered in one round of database reads', (() => {
-    const fn = read('supabase/functions/cargo-loads/index.ts')
-    return fn.includes('const [item, load, progress] = await Promise.all([')
-      && fn.includes("admin.rpc('gc_scan_load_progress', { p_load_id: scan.load_id, p_item_id: scan.item_id })")
-      && fn.includes('validScanProgress(cartons, loadProgress)') && existsSync(join(ROOT, 'tests/scan-progress.sql'))
-      && fn.includes("parcelsWhere(admin, 'item_id', scan.item_id), loadCartons(admin, scan.load_id),")
-      && fn.includes("const [items, parcels] = await Promise.all([loadItemBoxes(admin, loadId), parcelsWhere(admin, 'load_id', loadId)])")
+  ['each Erbil scan checks its load and returns a bounded receipt in the same transaction', (() => {
+    const fn = read('supabase/functions/cargo-loads/index.ts'), migration = read('supabase/migrations/20261220233430_erbil_receipt_control.sql')
+    const ops = read('gc-cargo-ops-20261212.js'), journal = read('gc-scan-journal.js')
+    return fn.includes("admin.rpc('cargo_erbil_scan_v2'") && !fn.includes("admin.rpc('cargo_erbil_scan_v1'")
+      && fn.includes('validScanProgress(cartons, loadProgress)') && fn.includes("code: 'load_confirmation_required'")
+      && migration.includes('public.gc_scan_load_progress(shipment.id, line.id)') && migration.includes('limit 60')
+      && migration.includes('p_confirmed_parcel') && migration.includes('for update')
+      && migration.indexOf("'confirmation_required', true") < migration.indexOf('update public.cargo_parcels')
+      && migration.includes('revoke all on function public.cargo_erbil_scan_v2')
+      && ops.includes('await journal?.holdLoad(code,conflict)') && journal.includes("fresh.state === 'load_review'")
+      && existsSync(join(ROOT, 'tests/scan-progress.sql')) && existsSync(join(ROOT, 'tests/erbil-receipt.sql'))
   })()],
   ['payments, debts and carton scans live in server-only tables and functions', (() => {
     const mig = read('supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql'), view = read('supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql')
@@ -368,7 +372,7 @@ const surfaceChecks = [
       && self.includes('export async function customerCargoAccount') && self.includes('cargo_account') && !/delivery_driver\s*:/.test(self.slice(self.indexOf('function customerCargoLines')))
   })()],
   ['customer portal pins the core, polish and language styles with local language scripts and on-demand media optimization', (index.match(/rel="stylesheet"/g) || []).length === 3 && index.includes('href="/app/languages.css?v=20261218-locale-1"') && index.includes('href="/app/portal.css?v=') && index.includes('href="/app/portal-polish-20261216.css?v=1"') && (index.match(/<script\b/g) || []).length === 5
-    && index.includes('src="/app/site-locale.js?v=20261218-fin-settings-2"') && index.includes('src="/app/messages-portal.js?v=20261218-locale-1"')
+    && index.includes('src="/app/site-locale.js?v=20261218-fin-settings-2"') && index.includes('src="/app/messages-portal.js?v=20261220-erbil-1"')
     && [index,staff,read('404.html')].every(html => html.includes('src="/app/locale-recovery.js?v=20261218-fin-settings-2"'))
     && !index.includes('src="/gc-media-20261214.js?v=') && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1")],
   ['general cargo labelled "(No Battery/Screen)" needs no MSDS, while real battery and liquid cargo still does (portal and server)', (() => {

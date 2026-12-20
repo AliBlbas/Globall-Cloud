@@ -134,15 +134,15 @@
     const count = (s) => all.filter((l) => l.status === s).length;
     if (!['shipped', 'arrived', 'closed'].includes(F.erbil)) F.erbil = count('shipped') ? 'shipped' : count('arrived') ? 'arrived' : 'shipped';
     const shown = all.filter((l) => l.status === F.erbil).sort((a, b) => stamp(b).localeCompare(stamp(a)));
-    const rows = shown.map((l) => '<tr data-load="' + esc(l.id) + '" tabindex="0"><td><b class="gl-code">' + kit.ltr(l.load_code) + '</b></td><td>' + kit.routeBadge(l) + '</td>'
-      + '<td>' + kit.statusPill(l.status) + '</td><td>' + kit.dispatchTime(l.shipped_at) + '</td><td>' + kit.day(l.arrived_at) + '</td><td>' + n0(l.customers) + '</td><td>' + n0(l.boxes) + '</td><td>' + measure(l) + '</td>'
+    const rows = shown.map((l) => '<tr data-load="' + esc(l.id) + '" tabindex="0"><td><b class="gl-code">' + kit.ltr(l.load_code) + '</b>' + kit.receiptShort(l) + '</td><td>' + kit.routeBadge(l) + '</td>'
+      + '<td>' + kit.statusPill(l.status, null, l) + '</td><td>' + kit.dispatchTime(l.shipped_at) + '</td><td>' + kit.day(l.arrived_at) + '</td><td>' + n0(l.customers) + '</td><td>' + n0(l.boxes) + '</td><td>' + measure(l) + '</td>'
       + (money ? '<td>' + kit.U(kit.usd(l.amount_usd)) + '</td><td>' + n0(l.paid_lines) + '/' + n0(l.lines) + '</td>' : '')
       + '<td>' + kit.U(n0(l.arrived_lines) + '/' + n0(l.lines) + ' · ' + n0(l.delivered_lines)) + '</td>'
       + '<td><button type="button" class="btn primary gl-view-load" aria-label="کردنەوەی بار ' + esc(l.load_code) + '">کردنەوەی بار</button></td></tr>').join('');
     view().innerHTML = '<div class="gl gcs">'
       + head('هەولێر · ناوەندی کارگۆ', 'بارەکانی هەولێر', 'ئەو بارانەی لە چین، دوبەی و ئەمریکاوە بۆ هەولێر نێردراون. لێرەوە کارتۆن سکان دەکرێت، کاڵا بە وێنە دەگەیەنرێت و حساب وەردەگیرێت.')
       + kit.opsBar('')
-      + seg('eb', [['shipped', 'لە ڕێگادا', count('shipped')], ['arrived', 'گەیشتوونەتە هەولێر', count('arrived')], ['closed', 'داخراو', count('closed')]], F.erbil, 'دۆخی بار')
+      + seg('eb', [['shipped', 'لە ڕێگادا', count('shipped')], ['arrived', 'لە هەولێر', count('arrived')], ['closed', 'داخراو', count('closed')]], F.erbil, 'دۆخی بار')
       + (shown.length ? '<div class="table-wrap"><table class="table gl-table"><thead><tr><th>بار</th><th>ڕێگا</th><th data-wide>دۆخ</th><th data-wide>نێردرا</th><th data-extra>گەیشت</th><th>کڕیار</th><th>کارتۆن</th><th data-extra>کێش / قەبارە</th>'
         + (money ? '<th data-extra>کۆی $</th><th data-extra>پارەدراو</th>' : '') + '<th data-extra>گەیشتوو · گەیەندراو</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
         : empty({ shipped: 'هیچ بارێک لە ڕێگادا نییە', arrived: 'هیچ بارێک لە هەولێر چاوەڕێی کار نییە', closed: 'هێشتا هیچ بارێک دانەخراوە' }[F.erbil],
@@ -263,7 +263,7 @@
       if (!rows.length) return '';
       const acts = ['<button class="btn" data-open-load="' + esc(L.id) + '">کردنەوەی بار</button>'];
       if (!erbil && (can.origins || []).includes(place) && L.status === 'receiving') acts.unshift('<button class="btn primary" data-receive-load="' + esc(L.id) + '">+ وەرگرتنی کاڵا</button>');
-      return '<section class="card gcs-wh-load"><div class="card-head"><div><h3>بار ' + kit.ltr(L.load_code) + ' ' + kit.routeBadge(L) + ' ' + kit.statusPill(L.status, R.origin) + '</h3>'
+      return '<section class="card gcs-wh-load"><div class="card-head"><div><h3>بار ' + kit.ltr(L.load_code) + ' ' + kit.routeBadge(L) + ' ' + kit.statusPill(L.status, R.origin, L) + '</h3>'
         + '<span class="muted">' + (erbil ? 'گەیشت ' + kit.day(L.arrived_at) : 'کرایەوە ' + kit.day(L.opened_at)) + ' · ' + n0(rows.length) + ' ڕیز</span></div><div class="actions">' + acts.join('') + '</div></div>'
         + '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>GC</th><th>کڕیار</th><th>جۆر</th><th>' + (erbil ? 'کارتۆن لە هەولێر' : 'کارتۆن') + '</th><th>دانە</th><th>' + (cbmMode ? 'قەبارە' : 'کێش') + '</th>'
         + '<th>' + (erbil ? 'گەیشت' : 'وەرگیرا') + '</th>' + (erbil && money ? '<th>پارەدان</th>' : '<th>وێنە</th>') + '</tr></thead><tbody>'
@@ -337,7 +337,7 @@
     const mine = shipped.filter((l) => kit.routeOf(l).origin === origin);
     const shown = mine.filter((l) => F.manifestMode === 'all' || kit.routeOf(l).mode === F.manifestMode).sort((a, b) => stamp(b).localeCompare(stamp(a)));
     const money = kit.state.can.money;
-    const rows = shown.map((l) => '<tr data-manifest="' + esc(l.id) + '" tabindex="0"><td><b class="gl-code">' + kit.ltr(l.load_code) + '</b></td><td>' + kit.routeBadge(l) + '</td><td>' + kit.statusPill(l.status) + '</td>'
+    const rows = shown.map((l) => '<tr data-manifest="' + esc(l.id) + '" tabindex="0"><td><b class="gl-code">' + kit.ltr(l.load_code) + '</b>' + kit.receiptShort(l) + '</td><td>' + kit.routeBadge(l) + '</td><td>' + kit.statusPill(l.status, null, l) + '</td>'
       + '<td>' + kit.dispatchTime(l.shipped_at) + '</td><td>' + kit.day(l.arrived_at) + '</td><td>' + n0(l.customers) + '</td><td>' + n0(l.lines) + '</td><td>' + n0(l.boxes) + '</td><td>' + measure(l) + '</td>'
       + (money ? '<td>' + kit.U(kit.usd(l.amount_usd)) + '</td>' : '') + '<td><button type="button" class="btn primary gcs-sheet-btn" data-manifest-open="' + esc(l.id) + '">مانیفێست</button></td></tr>').join('');
     const old = typeof window.gcLandManifestOpen === 'function' ? '<button class="btn ghost" data-old-manifest>مانیفێستی Excel (کۆن)</button>' : '';
@@ -385,7 +385,7 @@
     own('manifest', manifest, 'مانیفێست');
     view().innerHTML = '<div class="gl gcs">'
       + '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ مانیفێستی ' + esc(PLACE[R.origin]?.[0] || '') + '</button><div class="eyebrow">مانیفێستی کارگۆ · ' + esc(PLACE[R.origin]?.[0] || '') + ' ← هەولێر</div>'
-      + '<h1>مانیفێستی بار ' + kit.ltr(L.load_code) + ' ' + kit.statusPill(L.status) + ' ' + kit.routeBadge(L) + '</h1>'
+      + '<h1>مانیفێستی بار ' + kit.ltr(L.load_code) + ' ' + kit.statusPill(L.status, null, L) + ' ' + kit.routeBadge(L) + '</h1>'
       + '<p>کرایەوە ' + kit.day(L.opened_at) + (L.shipped_at ? ' · نێردرا ' + kit.dispatchTime(L.shipped_at) : '') + (L.arrived_at ? ' · گەیشت ' + kit.day(L.arrived_at) : '') + ' · ' + esc(carrier) + '</p></div>'
       + '<div class="actions"><button class="btn primary" data-print>چاپکردن</button><button class="btn" data-xlsx>داگرتنی Excel</button><button class="btn" data-open-load>کردنەوەی بار</button></div></div>'
       + kpis(totals)

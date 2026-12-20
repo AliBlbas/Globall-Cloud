@@ -1,6 +1,13 @@
 // UI messages in source, Arabic and English order. An optional fourth field
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
+  ["وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە", "تم تحديث بيانات بضاعتك في مستودع أربيل", "Your shipment details were updated at the Erbil warehouse"],
+  ["بەشێکی کاڵاکەت گەیشتووە", "وصل جزء من بضاعتك", "Part of your shipment has arrived"],
+  ["چاوەڕێی پشکنین لە هەولێر", "بانتظار الفحص في أربيل", "Awaiting checks in Erbil"],
+  ["چاوەڕێی پشکنین", "بانتظار الفحص", "awaiting verification"],
+  ["چاوەڕێی پشکنینی کارتۆنەکان", "بانتظار فحص الكراتين", "Awaiting carton checks"],
+  ["چاوەڕێی تەواوکردنی پشکنینی کۆگا", "بانتظار إكمال فحص المستودع", "Warehouse checks in progress"],
+  ["کارتۆن گەیشتووەتە هەولێر", "كرتون وصل إلى أربيل", "cartons arrived in Erbil"],
   ["Globall Cloud — پۆرتاڵی کڕیار", "Globall Cloud — بوابة العملاء", "Globall Cloud — Customer portal"],
   ["پۆرتاڵی کڕیارانی Globall Cloud: بەدواداچوونی بار، پسوولەی کۆگا، دارایی، داواکاری و پەیوەندی ڕاستەوخۆ لەگەڵ ستاف.", "بوابة عملاء Globall Cloud لتتبع الشحنات ومراجعة إيصالات المستودع والحسابات والطلبات والتواصل مع الفريق.", "Track shipments, check warehouse receipts, manage finances and requests, and contact the team in the Globall Cloud customer portal."],
   ["بارەکانت لە چین و ئیمارات و ئەمریکاوە بۆ عێراق، پسوولەی کۆگا، دارایی و پەیوەندی ڕاستەوخۆ لەگەڵ ستاف، لە یەک شوێن.", "شحناتك من الصين والإمارات والولايات المتحدة إلى العراق، وإيصالات المستودع وحساباتك والتواصل مع الفريق في مكان واحد.", "Track shipments to Iraq from China, the UAE and the US. View warehouse receipts, check your account and contact the team in one place."],

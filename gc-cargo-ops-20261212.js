@@ -35,6 +35,8 @@
   // One GC code written in different ways: GC-1005, gc 1005, GC1005.
   const gcKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const KU = [
+    [/load or carton changed/i, 'بار یان کارتۆنەکە گۆڕاوە. دووبارە سکان بکە.'],
+    [/carton belongs to another load/i, 'ئەم کارتۆنە هی بارێکی ترە'],
     [/not registered on any load/i, 'ئەم کۆدە لەسەر هیچ بارێک تۆمار نەکراوە.'],
     [/has not left the origin/i, 'ئەم بارە هێشتا لە شوێنی وەرگرتن نەنێردراوە.'],
     [/one customer at a time/i, 'لە یەک جاردا تەنها کاڵای یەک کڕیار بگەیەنە.'],
@@ -79,12 +81,15 @@
       if (audio.state === 'suspended') audio.resume().catch(() => {});
     } catch { /* no audio */ }
   }
-  function beep(ok) {
-    try { navigator.vibrate?.(ok ? 40 : [80, 60, 80]); } catch { /* no vibration */ }
+  function beep(ok, reason = '') {
+    const duplicate = reason === 'duplicate', conflict = reason === 'conflict';
+    try { navigator.vibrate?.(ok ? 40 : duplicate ? [30,40,30] : conflict ? [120,70,120,70,120] : [80, 60, 80]); } catch { /* no vibration */ }
     try {
       primeAudio();
       const o = audio.createOscillator(), g = audio.createGain();
-      o.frequency.value = ok ? 1320 : 260; o.type = ok ? 'sine' : 'square';
+      o.frequency.value = ok ? 1320 : duplicate ? 680 : conflict ? 520 : 260;
+      o.type = ok || duplicate ? 'sine' : 'square';
+      if (conflict) o.frequency.setValueAtTime(240, audio.currentTime + 0.15);
       g.gain.setValueAtTime(0.08, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + (ok ? 0.12 : 0.35));
       o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + (ok ? 0.13 : 0.36));
     } catch { /* no audio */ }
@@ -108,7 +113,7 @@
       .concat(list.filter((p) => !(p.kind === 'sticker' && p.carton_no)).map((p) => p.code));
     const notScanned = Math.max(list.length, Number(c.registered || 0) - Number(c.in_erbil || 0));
     const more = parts.length > limit || notScanned > list.length;
-    return '<p class="gco-left"><span class="muted">ماوە:</span> ' + parts.slice(0, limit).map((p) => '<span class="pill">' + ltr(p) + '</span>').join(' ') + (more ? ' <span class="muted">…</span>' : '') + '</p>';
+    return '<p class="gco-left"><span class="muted">کۆدی سکان نەکراو</span> ' + parts.slice(0, limit).map((p) => '<span class="pill">' + ltr(p) + '</span>').join(' ') + (more ? ' <span class="muted">…</span>' : '') + '</p>';
   }
 
   // A USB or Bluetooth scanner types like a keyboard. With the Kurdish or Arabic
@@ -240,6 +245,7 @@
     if (liveReady() || photoReady()) reader()?.prepare?.();
     const m = kit.modal('📥 سکانی کارتۆن لە هەولێر' + (load ? ' · بار ' + ltr(load.load_code) : ''),
       '<div class="gco-scan">'
+      + (load ? '' : '<p class="muted gco-hint">بۆ پشکنینی ژمارەی بار، سکان لە ناو بارەکەوە بکەرەوە. لێرە هەموو بارەکان وەردەگیرێن.</p>')
       + '<form class="gco-scan-row" data-scan-form novalidate><label class="sr-only" for="gcoScanCode">کۆدی کارتۆن</label>'
       + '<input id="gcoScanCode" class="field gl-big" data-code data-carton-scanner dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="بارکۆدی کارتۆن سکان بکە…">'
       + '<button class="btn primary" type="submit">تۆمار</button>' + cameraButtons('📷 کامێرای بەردەوام') + '</form>'
@@ -258,7 +264,8 @@
     const refused = new Map();    // code → reason: the server said no (not registered, load closed…)
     const lines = new Map();      // line id → { it, c, loadCode, at }: per-customer progress
     const touched = new Set();
-    const session = newSession(), staged = new Map();
+    const session = newSession(), staged = new Map(), forms = new Map();
+    const activeOperator = () => !journal?.owner || journal.owner === window.gcStaffIdentity?.id;
     const journal = window.gcScanJournal?.start(session, () => {
       if (!running && m.isConnected) [...failed.keys()].forEach(k => enqueue(k,source));
     });
@@ -309,13 +316,14 @@
       const seen = done.get(code);
       if (seen) {
         // Already checked in during this session: say so at once, without asking the server again.
-        beep(false);
+        beep(false, 'duplicate');
         const html = '<div class="gco-who"><b>' + who(seen.it) + '</b><span class="pill">' + esc(seen.it.item_type) + '</span></div><p class="gco-warn">⚠️ ئەم کارتۆنە ئێستا سکان کرا. ' + ltr(code) + '</p>';
         show(html, 'warn'); camStatus(html, 'warn');
         return;
       }
       failed.delete(code); refused.delete(code);
-      staged.set(code,journal?.stage([['action','erbil_scan'],['tracking_number',code],['load_id',load?.id || ''],['session',session]]));
+      if (!forms.has(code)) forms.set(code,{action:'erbil_scan',tracking_number:code,load_id:load?.id || '',session});
+      staged.set(code,journal?.stage(Object.entries(forms.get(code))));
       queue.push(code);
       drawQueue();
       pump();
@@ -328,24 +336,62 @@
           const code = queue[0];
           await staged.get(code);
           staged.delete(code);
-          try { await sendOne(code); }
+          let held = false;
+          try { held = await sendOne(code) === 'held'; }
           catch (e) { failed.set(code, err(e)); camStatus(ltr(code) + ' ' + esc(err(e)), 'bad'); }
           if (failed.has(code)) journal?.schedule();
-          else await journal?.mark(code,refused.has(code) && !m.isConnected ? 'review' : 'remove');
+          else {
+            forms.delete(code);
+            if (!held) await journal?.mark(code,refused.has(code) && !m.isConnected ? 'review' : 'remove');
+          }
           queue.shift();
           drawQueue();
         }
-      } finally { running = false; if (!m.isConnected) journal?.close(); keepFocus(); }
+      } finally {
+        running = false;
+        if (!m.isConnected) {
+          journal?.close();
+          if (activeOperator() && touched.has(kit.state.loadId)) refreshLoad(kit.state.loadId);
+        }
+        keepFocus();
+      }
+    }
+    async function checkIn(code) {
+      const form = forms.get(code);
+      try { return await kit.postCarton(form,journal?.owner); }
+      catch (e) {
+        const conflict = kit.loadConflict(e,form);
+        if (!conflict) throw e;
+        // Save the hold before waiting. Closing the page or switching staff
+        // cannot implicitly authorize the carton when the queue resumes.
+        await journal?.holdLoad(code,conflict);
+        if (!m.isConnected || !activeOperator() || !reader()?.confirmLoad) return 'held';
+        const answer = await reader().confirmLoad({conflict,anchor:m,onWarn:()=>beep(false,'conflict')});
+        if (!m.isConnected || !activeOperator()) return 'held';
+        if (answer !== 'accept') {
+          const skipped = '<b>کارتۆنەکە تۆمار نەکرا.</b> ' + ltr(code);
+          show(skipped, 'warn'); camStatus(skipped,'warn');
+          addLog('<li class="bad">' + skipped + '</li>');
+          return 'skipped';
+        }
+        const approved = kit.approvedCarton(form,conflict);
+        forms.set(code,approved);
+        await journal?.stage(Object.entries(approved));
+        if (!activeOperator() || navigator.onLine === false) throw new Error('Offline');
+        return kit.postCarton(approved,journal?.owner);
+      }
     }
     async function sendOne(code) {
       let r;
       try {
         if (navigator.onLine === false) { failed.set(code,localState(journal)); camStatus(retryNote(journal),'warn'); return; }
-        r = await kit.post('erbil_scan', { tracking: code, load_id: load?.id || null },journal?.owner);
+        r = await checkIn(code);
+        if (r === 'held' || r === 'skipped') return r;
+        if (r?.scan?.tracking_number !== code || !r.item?.id || !r.load?.id || !r.cartons || !r.load_cartons) throw new Error('Incomplete receipt');
       } catch (e) {
         // No answer, a server error or a lost login: keep the code to send again.
         // A clear "no" (not registered, load closed…) is listed instead.
-        const retry = !e?.status || e.status >= 500 || e.status === 429 || e.status === 401;
+        const retry = !e?.status || e.status >= 500 || [401,408,425,429].includes(e.status);
         const why = err(e);
         (retry ? failed : refused).set(code, why);
         if (retry) { try { cam?.forget(code); } catch { /* camera closed */ } }
@@ -360,19 +406,20 @@
       touched.add(r.load.id);
       done.set(code, { it, c });
       lines.set(String(it.id), { it, c, loadCode: r.load.load_code, at: Date.now() });
-      const ok = sc.first_scan && !r.other_load;
-      beep(ok);
+      const ok = sc.first_scan && (!r.other_load || r.confirmed_other_load);
+      beep(ok, sc.first_scan ? '' : 'duplicate');
       const warn = [];
       if (!sc.first_scan) warn.push('ئەم کارتۆنە پێشتر سکان کراوە (' + day(sc.scanned_at) + ').');
-      if (r.other_load) warn.push('ئەم کارتۆنە سەر بە باری ' + ltr(r.load.load_code) + ' ـە، نەک ئەم بارە.');
+      if (r.other_load && !r.confirmed_other_load) warn.push('ئەم کارتۆنە سەر بە باری ' + ltr(r.load.load_code) + ' ـە، نەک ئەم بارە.');
       const carton = sc.kind === 'sticker' && sc.carton_no ? '<span class="pill">کارتۆنی ' + U(sc.carton_no + ' / ' + (sc.carton_total || '?')) + '</span>' : '<span class="pill">' + ltr(sc.tracking_number) + '</span>';
-      const head = '<div class="gco-who"><b>' + who(it) + '</b><span class="pill">' + esc(it.item_type) + '</span>' + carton + '</div>'
-        + '<div class="gco-count"><strong>' + counter(c) + '</strong> کارتۆن گەیشتووە' + (c.complete ? ' · <b class="gco-ok">✓ هەمووی گەیشت</b>' : ' · <b class="gco-miss">' + U(num(c.missing, 0)) + ' ماوە</b>') + '</div>'
+      const head = (r.confirmed_other_load ? '<p class="gco-ok"><span>وەرگرتن لە باری</span> ' + ltr(r.load.load_code) + '</p>' : '')
+        + '<div class="gco-who"><b>' + who(it) + '</b><span class="pill">' + esc(it.item_type) + '</span>' + carton + '</div>'
+        + '<div class="gco-count"><strong>' + counter(c) + '</strong> کارتۆن گەیشتووە' + (c.complete ? ' · <b class="gco-ok">✓ هەمووی گەیشت</b>' : ' · <b class="gco-miss">' + U(num(c.missing, 0)) + ' <span>کارتۆن ماوە</span></b>') + '</div>'
         + bar(c.in_erbil, c.expected)
         + (warn.length ? '<p class="gco-warn">⚠️ ' + warn.join(' ') + '</p>' : '');
       show(head + '<span class="muted">بار ' + ltr(r.load.load_code) + '</span>'
         + missingHtml(c, 12)
-        + (c.unlabelled ? '<p class="muted">' + U(num(c.unlabelled, 0)) + ' کارتۆن بێ کۆد هاتووە؛ بە چاو بیانژمێرە.</p>' : '')
+        + (c.unlabelled ? '<p class="muted">' + U(num(c.unlabelled, 0)) + ' کارتۆن بێ کۆدە، بە دەست بیانپشکنە.</p>' : '')
         + (r.notification?.queued ? '<p class="gco-ok">کڕیار ئاگادار کرایەوە کە هەموو کارتۆنەکانی گەیشتوون.</p>' : '')
         + '<div class="actions">' + (r.weigh_needed ? '<button type="button" class="btn primary" data-weigh="' + esc(it.id) + '">⚖️ کێش و وێنە</button>' : '<span class="pill mint">کێشراوە</span>') + '</div>',
         ok ? 'ok' : 'warn');
@@ -382,8 +429,9 @@
         const id = e.currentTarget.dataset.weigh; kit.closeModal(); kit.openItem(id).catch(bad);
       });
       const lc = r.load_cartons;
-      progress.innerHTML = '<div class="gco-loadbar"><span>بار ' + ltr(r.load.load_code) + ': <b>' + U(num(lc.in_erbil, 0) + ' / ' + num(lc.expected, 0)) + '</b> کارتۆن · ' + U(num(lc.lines_complete, 0) + ' / ' + num(lc.lines, 0)) + ' کڕیار تەواو</span>' + bar(lc.in_erbil, lc.expected) + '</div>'
-        + (sc.load_arrived ? '<p class="gco-ok">بار ' + ltr(r.load.load_code) + ' وەک «گەیشتە هەولێر» تۆمار کرا.</p>' : '');
+      progress.innerHTML = kit.receiptPanel({ ...r.load, receipt_status:lc.receipt_status,
+        cartons_in_erbil:lc.in_erbil, cartons_expected:lc.expected,
+        carton_lines_unknown:lc.lines_unknown ?? (lc.in_erbil===lc.expected && lc.lines_complete<lc.lines ? 1 : 0) });
       drawCusts();
       if (sc.first_scan) {
         count++;
@@ -424,7 +472,7 @@
       else if (failed.size) kit.toast(localState(journal), 'bad');
       if (!running) journal?.close();
       const S = kit.state;
-      if (S.loadId && touched.has(S.loadId)) refreshLoad(S.loadId);
+      if (!running && S.loadId && touched.has(S.loadId) && activeOperator()) refreshLoad(S.loadId);
     });
     observer.observe(document.body, { childList: true });
     input.focus();
@@ -901,7 +949,7 @@
       }
       const decision = await reader().confirmCustomer({
         selected: chosen.gc_code, name: chosen.name, tracking: code, info, anchor,
-        unknown: manualOverride || (item.skip === 'unknown' && !info.sscc && !info.numericWaybill), retry, onWarn: () => beep(false),
+        unknown: manualOverride || (item.skip === 'unknown' && !info.sscc && !info.numericWaybill), retry, onWarn: () => beep(false,'conflict'),
       });
       if (decision !== 'accept') return decision;
       const current = owner();
@@ -1441,7 +1489,7 @@
       + '</div>'
       + '<div class="two-col gl-two">'
       + '<div class="card"><div class="card-head"><h3>📍 لە هەولێر</h3>' + (can.erbil ? '<button class="btn small-btn" data-op-scan>📥 سکان</button>' : '') + '</div>' + (r.arrived.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>گەیشت</th><th>چاوەڕێی کێشان</th><th>ئامادەی گەیاندن</th><th>گەیەندراو</th></tr></thead><tbody>'
-        + r.arrived.map((l) => loadRow(l, '<td>' + day(l.arrived_at) + '</td><td>' + (l.awaiting_weigh ? '<span class="pill warn">' + l.awaiting_weigh + '</span>' : '0') + '</td><td>' + (l.awaiting_delivery ? '<span class="pill">' + l.awaiting_delivery + '</span>' : '0') + '</td><td>' + num(l.delivered_lines, 0) + '/' + num(l.lines, 0) + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە هەولێر چاوەڕێ ناکات</div>') + '</div>'
+        + r.arrived.map((l) => loadRow(l, '<td>' + kit.statusPill(l.status, null, l) + kit.receiptShort(l) + day(l.arrived_at) + '</td><td>' + (l.awaiting_weigh ? '<span class="pill warn">' + l.awaiting_weigh + '</span>' : '0') + '</td><td>' + (l.awaiting_delivery ? '<span class="pill">' + l.awaiting_delivery + '</span>' : '0') + '</td><td>' + num(l.delivered_lines, 0) + '/' + num(l.lines, 0) + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە هەولێر چاوەڕێ ناکات</div>') + '</div>'
       + '<div class="card"><div class="card-head"><h3>📦 لە وەرگرتندا</h3></div>' + (r.receiving.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>کرایەوە</th><th>کڕیار</th><th>کارتۆن</th></tr></thead><tbody>'
         + r.receiving.map((l) => loadRow(l, '<td>' + day(l.opened_at) + '</td><td>' + num(l.customers, 0) + '</td><td>' + num(l.boxes, 0) + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە وەرگرتندا نییە</div>') + '</div>'
       + '</div>'
