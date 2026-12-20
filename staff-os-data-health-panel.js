@@ -37,12 +37,13 @@
     if (!view || !title || view.dataset.gcView !== 'overview') return;
     if (loading || (!force && view.querySelector('[data-gc-action-center]'))) return;
     if (!force && Date.now() < retryAt) return;
-
-    const session = (await window.gcSupabase?.auth?.getSession?.())?.data?.session;
-    if (!session?.access_token) return;
+    // Claim the read before the first await. The overview paints in several
+    // steps and each step calls render() again; they must share this read.
     loading = true;
 
     try {
+      const session = (await window.gcSupabase?.auth?.getSession?.())?.data?.session;
+      if (!session?.access_token) return;
       const response = await fetch(ENDPOINT, {
         headers: { Authorization: 'Bearer ' + session.access_token, apikey: KEY },
         cache: 'no-store'

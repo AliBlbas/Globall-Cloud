@@ -12,13 +12,31 @@ const cors=(req:Request)=>({
 const json=(req:Request,b:unknown,status=200)=>new Response(JSON.stringify(b),{status,headers:{'Content-Type':'application/json; charset=utf-8',...cors(req)}})
 const text=(v:unknown)=>v==null?'':String(v).trim()
 const gc=(v:unknown)=>{const s=text(v).normalize('NFKC').toUpperCase().replace(/[–—−]/g,'-').replace(/\s+/g,'');return /^GC-[A-Z0-9-]{2,30}$/.test(s)?s:null}
+const STAFF_FIELDS='id,full_name,role,branch,is_active,email'
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// The user id a JWT says it belongs to, read without checking the signature.
+// It only lets actor() start the staff read while Auth checks the token.
+function claimedUserId(auth:string):string|null{
+ try{
+  const part=auth.replace(/^Bearer\s+/i,'').split('.')[1];if(!part)return null;
+  const b64=part.replace(/-/g,'+').replace(/_/g,'/');
+  const sub=JSON.parse(atob(b64+'='.repeat((4-b64.length%4)%4)))?.sub;
+  return typeof sub==='string'&&UUID.test(sub)?sub:null;
+ }catch(_){return null}
+}
 async function actor(req:Request){
  const url=Deno.env.get('SUPABASE_URL')!, anon=Deno.env.get('SUPABASE_ANON_KEY')||Deno.env.get('SUPABASE_PUBLISHABLE_KEY')!, service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
  const auth=req.headers.get('Authorization')||''; if(!/^Bearer\s+/i.test(auth)) throw new Error('Unauthorized')
  const authClient=createClient(url,anon,{global:{headers:{Authorization:auth}},auth:{persistSession:false,autoRefreshToken:false}})
- const {data,error}=await authClient.auth.getUser(); if(error||!data.user) throw new Error('Unauthorized')
  const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}})
- const {data:staff}=await admin.from('staff').select('id,full_name,role,branch,is_active,email').eq('id',data.user.id).maybeSingle()
+ const staffRow=(id:string)=>admin.from('staff').select(STAFF_FIELDS).eq('id',id).maybeSingle()
+ // Read the staff row while Auth checks the token, not after it. The row is used
+ // only when Auth returns the same user id; otherwise it is read again by Auth's id.
+ const claimed=claimedUserId(auth)
+ const early=claimed?Promise.resolve(staffRow(claimed)):null
+ early?.catch(()=>{}) // a refused token leaves this read unawaited
+ const {data,error}=await authClient.auth.getUser(); if(error||!data.user) throw new Error('Unauthorized')
+ const {data:staff}=early&&data.user.id===claimed?await early:await staffRow(data.user.id)
  return {admin,user:data.user,staff}
 }
 async function requireStaff(req:Request,write=false){const a=await actor(req);if(!a.staff?.is_active||!STAFF_ROLES.has(String(a.staff.role)))throw new Error('Staff permission required');if(write&&!WRITE_ROLES.has(String(a.staff.role)))throw new Error('Admin permission required');return a}
@@ -48,16 +66,12 @@ async function listShipments(admin:any, gcCode?:string, page=1, pageSize=500,sta
  if(!rows.length)return {items:[],page:safePage,page_size:safePageSize,total:count??0,has_more:offset<(count??0)};
 
  const ids=rows.map((x:any)=>x.id).filter(Boolean);
- let packages:any[]=[];
- let cargoItems:any[]=[];
- try{
-  const r=await admin.from('shipment_packages').select('shipment_id,package_code,package_type,description,weight_kg,metadata').in('shipment_id',ids);
-  if(!r.error)packages=r.data||[];
- }catch(_){}
- try{
-  const r=await admin.from('shipment_cargo_items').select('shipment_id,customer_gc_code,item_name,quantity_pc,box_count,weight_kg,notes').in('shipment_id',ids);
-  if(!r.error)cargoItems=r.data||[];
- }catch(_){}
+ // Packages and cargo items are read together; a failed read leaves only its own list empty.
+ const rowsOrEmpty=async(read:()=>any):Promise<any[]>=>{try{const r=await read();return r.error?[]:r.data||[]}catch(_){return []}};
+ const [packages,cargoItems]=await Promise.all([
+  rowsOrEmpty(()=>admin.from('shipment_packages').select('shipment_id,package_code,package_type,description,weight_kg,metadata').in('shipment_id',ids)),
+  rowsOrEmpty(()=>admin.from('shipment_cargo_items').select('shipment_id,customer_gc_code,item_name,quantity_pc,box_count,weight_kg,notes').in('shipment_id',ids))
+ ]);
 
  const packagesByShipment=new Map<string,any[]>();
  const cargoByShipment=new Map<string,any[]>();
@@ -131,7 +145,18 @@ async function shipmentDetail(admin:any,id:string,staff:any=null){
  return {shipment:operationalShipment,packages:packages.data||[],cargo_items:cargoItems.data||[],events:events.data||[],receipts:receipts.data||[],insurance:[],ledger:[]};
 }
 async function customers(admin:any,staff:any=null){
- const {data,error}=await admin.from('customer_directory').select('*').order('created_at',{ascending:false}).limit(2000);
+ const pageSize=1000;
+ const shipmentPage=(start:number)=>applyShipmentBranch(admin.from('shipments')
+   .select('id,directory_customer_id,customer_gc_code,total_amount,paid_amount,operational_status,status,archived_at,created_at')
+   .is('archived_at',null)
+   .order('created_at',{ascending:true})
+   .order('id',{ascending:true})
+   .range(start,start+pageSize-1),staff);
+ // The directory and the first shipments page do not depend on each other: read them together.
+ const [{data,error},firstPage]=await Promise.all([
+  admin.from('customer_directory').select('*').order('created_at',{ascending:false}).limit(2000),
+  shipmentPage(0)
+ ]);
  if(error)throw error;
  const rows:any[]=data||[];
  const byId=new Map<string,any>();
@@ -147,18 +172,10 @@ async function customers(admin:any,staff:any=null){
    if(key&&!byCode.has(key))byCode.set(key,row);
   }
  }
- const pageSize=1000;
  const branch=staffShipmentBranch(staff);
  const visibleCustomerIds=new Set<string>(),visibleCustomerCodes=new Set<string>();
  for(let start=0;start<100000;start+=pageSize){
-  let shipmentQuery=admin.from('shipments')
-   .select('id,directory_customer_id,customer_gc_code,total_amount,paid_amount,operational_status,status,archived_at,created_at')
-   .is('archived_at',null)
-   .order('created_at',{ascending:true})
-   .order('id',{ascending:true})
-   .range(start,start+pageSize-1);
-  shipmentQuery=applyShipmentBranch(shipmentQuery,staff);
-  const page=await shipmentQuery;
+  const page=start===0?firstPage:await shipmentPage(start);
   if(page.error)throw page.error;
   const shipmentRows:any[]=page.data||[];
   for(const shipment of shipmentRows){
@@ -180,7 +197,7 @@ async function customers(admin:any,staff:any=null){
  }
  throw new Error('Customer summary reached the shipment safety limit; use a paginated report for more than 100,000 shipments');
 }
-async function alerts(admin:any,staffId:string){const {data,error}=await admin.from('staff_alerts').select('*').order('created_at',{ascending:false}).limit(200);if(error)throw error;const staffRow=await admin.from('staff').select('role').eq('id',staffId).maybeSingle();const role=String(staffRow.data?.role||'');return (data||[]).filter((x:any)=>!x.audience_role||x.audience_role===role)}
+async function alerts(admin:any,staff:any){const {data,error}=await admin.from('staff_alerts').select('*').order('created_at',{ascending:false}).limit(200);if(error)throw error;const role=String(staff?.role||'');return (data||[]).filter((x:any)=>!x.audience_role||x.audience_role===role)}
 async function pricing(admin:any){const [rates,fx,rules]=await Promise.all([admin.from('pricing_rates').select('*').order('origin_key').order('transport_mode').order('product_type'),admin.from('exchange_rates').select('*').order('created_at',{ascending:false}).limit(20),admin.from('pricing_rules').select('*').order('created_at',{ascending:false})]);if(rates.error)throw rates.error;if(fx.error)throw fx.error;if(rules.error)throw rules.error;return {rates:rates.data||[],exchange_rates:fx.data||[],rules:rules.data||[]}}
 async function finance(admin:any){
  const [tx,summary]=await Promise.all([admin.from('finance_transactions').select('*').order('created_at',{ascending:false}).limit(1000),admin.from('v_financial_summary').select('*').limit(1000)]);if(tx.error)throw tx.error;return {transactions:tx.data||[],summary:summary.data||[]}
@@ -243,4 +260,4 @@ async function post(req:Request,a:any){
  }
  throw new Error('Unsupported action')
 }
-Deno.serve(async(req)=>{if(req.method==='OPTIONS')return new Response(null,{headers:cors(req)});try{const a=await actor(req);if(req.method==='POST')return json(req,await post(req,a));const u=new URL(req.url);const kind=text(u.searchParams.get('kind'))||'overview';const staffOnly=['shipments','shipment','customers','alerts','pricing','finance','chat'];if(staffOnly.includes(kind)&&(!a.staff?.is_active||!STAFF_ROLES.has(String(a.staff.role))))throw new Error('Staff permission required');if(kind==='shipments'){const pageRaw=Number(u.searchParams.get('page'));const pageSizeRaw=Number(u.searchParams.get('page_size'));const page=Number.isInteger(pageRaw)&&pageRaw>0?Math.min(10000,pageRaw):1;const pageSize=Number.isInteger(pageSizeRaw)&&pageSizeRaw>0?Math.min(500,pageSizeRaw):500;return json(req,await listShipments(a.admin,gc(u.searchParams.get('gc'))||undefined,page,pageSize,a.staff))}if(kind==='shipment')return json(req,await shipmentDetail(a.admin,text(u.searchParams.get('id')),a.staff));if(kind==='customers')return json(req,{items:await customers(a.admin,a.staff)});if(kind==='alerts')return json(req,{items:await alerts(a.admin,a.staff.id)});if(kind==='pricing')return json(req,await pricing(a.admin));if(kind==='finance'){if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required');return json(req,await finance(a.admin))}if(kind==='chat')return json(req,await chat(req,a));return json(req,{ok:true,service:'operations-v4',time:new Date().toISOString()})}catch(e){const m=e instanceof Error?e.message:String(e);const s=/Unauthorized/i.test(m)?401:/permission|Forbidden/i.test(m)?403:/not found|required|Invalid|Unsupported action/i.test(m)?400:500;return json(req,{error:m},s)}})
+Deno.serve(async(req)=>{if(req.method==='OPTIONS')return new Response(null,{headers:cors(req)});try{const a=await actor(req);if(req.method==='POST')return json(req,await post(req,a));const u=new URL(req.url);const kind=text(u.searchParams.get('kind'))||'overview';const staffOnly=['shipments','shipment','customers','alerts','pricing','finance','chat'];if(staffOnly.includes(kind)&&(!a.staff?.is_active||!STAFF_ROLES.has(String(a.staff.role))))throw new Error('Staff permission required');if(kind==='shipments'){const pageRaw=Number(u.searchParams.get('page'));const pageSizeRaw=Number(u.searchParams.get('page_size'));const page=Number.isInteger(pageRaw)&&pageRaw>0?Math.min(10000,pageRaw):1;const pageSize=Number.isInteger(pageSizeRaw)&&pageSizeRaw>0?Math.min(500,pageSizeRaw):500;return json(req,await listShipments(a.admin,gc(u.searchParams.get('gc'))||undefined,page,pageSize,a.staff))}if(kind==='shipment')return json(req,await shipmentDetail(a.admin,text(u.searchParams.get('id')),a.staff));if(kind==='customers')return json(req,{items:await customers(a.admin,a.staff)});if(kind==='alerts')return json(req,{items:await alerts(a.admin,a.staff)});if(kind==='pricing')return json(req,await pricing(a.admin));if(kind==='finance'){if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required');return json(req,await finance(a.admin))}if(kind==='chat')return json(req,await chat(req,a));return json(req,{ok:true,service:'operations-v4',time:new Date().toISOString()})}catch(e){const m=e instanceof Error?e.message:String(e);const s=/Unauthorized/i.test(m)?401:/permission|Forbidden/i.test(m)?403:/not found|required|Invalid|Unsupported action/i.test(m)?400:500;return json(req,{error:m},s)}})
