@@ -163,7 +163,6 @@ try {
   console.log(`✓ ${bundles.length} bundles hold exactly the ${rules} rules of their files`);
 
   // 2. Every element looks the same, signed out and in, on phone and desktop, in both themes.
-  const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-css-shots-'));
   let screens = 0;
   for (const width of [390, 1280]) {
     for (const theme of ['dark', 'light']) {
@@ -187,6 +186,7 @@ try {
           ];
           if (!shotA.equals(shotB)) {
             const name = label.replace(/[^a-z0-9]+/gi, '-');
+            const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-css-shots-'));
             fs.writeFileSync(path.join(shots, `${name}-separate.png`), shotA);
             fs.writeFileSync(path.join(shots, `${name}-bundled.png`), shotB);
             assert.fail(`${label}: the screen differs (screenshots in ${shots})`);
@@ -201,7 +201,6 @@ try {
       }
     }
   }
-  fs.rmSync(shots, { recursive: true, force: true });
   console.log(`✓ ${screens} screens look exactly the same with stylesheet bundles.`);
 } finally {
   await browser.close();
