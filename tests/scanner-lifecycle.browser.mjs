@@ -28,6 +28,7 @@ try {
           if (thorough) stats.full++;
           // A quick linear pass sees only a single waybill. The full scan
           // can still find a second, a different bag, or an extra QR.
+          if (window.scanMode === 'frozen') return reply([courier('49000000000041'), {rawValue:'GC-340',format:'QRCode'}]);
           if (window.scanMode === 'blocked') return reply([courier('49000000000041'), courier('49000000000042')]);
           if (window.scanMode === 'other') return reply([courier('49000000000042'), {rawValue:'GC-240',format:'QRCode'}]);
           if (window.scanMode === 'paused') return reply([courier('49000000000043'), {rawValue:'GC-340',format:'QRCode'}]);
@@ -113,11 +114,26 @@ try {
   console.log('✓ Single and continuous intake open before type names arrive and keep edits while sharing a single lookup');
   console.log('✓ No camera or OCR on initial load. Data saver, slow networks, hidden and offline tabs skip preparation');
   await page.evaluate(async () => {
+    // A phone can keep advancing currentTime while the camera has delivered
+    // only one exposure. The watchdog must never count that image twice.
+    const proto = HTMLVideoElement.prototype;
+    const quality = proto.getVideoPlaybackQuality;
+    proto.getVideoPlaybackQuality = function () {
+      if (window.scanMode === 'frozen') return {totalVideoFrames: 1, droppedVideoFrames: 0};
+      return quality?.call(this);
+    };
+    window.scanMode = 'frozen';
     window.scanControl = await window.gcLabelReader.live({parcels:true,onCode: (code,info) => {
       window.scanStats.calls.push({code,reason:window.gcLabelReader.customerCheck('GC-340',info).reason});
       return true;
     }});
   });
+  await page.waitForFunction(() => window.scanStats.probes > 0);
+  await page.waitForTimeout(550);
+  assert.deepEqual((await metrics()).calls, [], 'a frozen frame is not a second exposure');
+  assert.equal((await metrics()).probes, 1, 'the watchdog must not decode frozen pixels repeatedly');
+  await page.evaluate(() => { window.scanMode = 'blocked'; });
+  console.log('✓ A single stalled linear barcode is not accepted as two exposures');
   await page.waitForFunction(() => window.scanStats.probes >= 2 && window.scanStats.full >= 2);
   assert.deepEqual((await metrics()).calls, []);
   await page.evaluate(() => { window.scanMode = 'other'; });
@@ -128,11 +144,19 @@ try {
   await page.waitForFunction(() => typeof window.releaseRead === 'function');
   await page.evaluate(() => {
     window.toggleVisibility(true);
+    const preview = document.querySelector('.gc-lr-live video');
+    const original = preview.play.bind(preview);
+    window.resumeCalls = 0;
+    // First playback request resolves without actually resuming the preview.
+    preview.play = () => ++window.resumeCalls === 1 ? Promise.resolve() : original();
+    preview.pause();
     window.toggleVisibility(false);
     window.scanMode = 'done';
     window.releaseRead();
   });
   await page.waitForFunction(() => window.scanStats.calls.some(row => row.code === '49000000000044'));
+  assert.equal(await page.locator('.gc-lr-live video').evaluate(v => v.paused), false);
+  assert.equal(await page.evaluate(() => window.resumeCalls), 2, 'rebind once if the first resume stalls');
   await page.evaluate(() => window.scanControl.stop());
   const result = await metrics();
   assert.equal(result.ocr,1);

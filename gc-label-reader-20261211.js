@@ -1298,7 +1298,22 @@
     let firstRead = null;            // linear codes need two matching exposures
     let requireFull = false;         // after a quick search, always confirm independently
     let checkedFrame = 0;
-    let revision = 0, frameCallback = 0;
+    let revision = 0, frameCallback = 0, lastExposure = null, resumeTimer = 0;
+    // MediaStream.currentTime advances even when a camera is frozen. Count
+    // presented frames, not timer callbacks. Older players may have no
+    // counters at all, or may return zero for every live stream.
+    function exposure() {
+      try {
+        const q = video.getVideoPlaybackQuality?.();
+        const total = q?.totalVideoFrames || video.webkitDecodedFrameCount;
+        if (total > 0) return total - (q?.droppedVideoFrames || 0);
+      } catch { /* camera quality metrics are optional */ }
+      return null;
+    }
+    function canCapture() {
+      return video.readyState >= 2 && video.videoWidth && !video.paused &&
+        !track?.muted && track?.readyState !== 'ended';
+    }
     const current = id => id === revision && !stopped && !doc.hidden && el.isConnected;
     // A sorting sticker or shop reference may outlast the courier barcode
     // in the frame. Keep only the companions of the most recent waybill.
@@ -1452,7 +1467,9 @@
     async function refocus(info, holdUntil, id) {
       const wait = Math.min(340, holdUntil - Date.now());
       if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
-      if (!current(id) || reviewing || video.readyState < 2) return;
+      if (!current(id) || reviewing || !canCapture()) return;
+      const next = exposure();
+      if (next !== null && next === lastExposure) return;
       const fresh = doc.createElement('canvas');
       fresh.width = canvas.width; fresh.height = canvas.height;
       fresh.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0, fresh.width, fresh.height);
@@ -1466,7 +1483,8 @@
         return;
       }
       // Both frames were decoded independently with the same waybill.
-      if (info.gcLiteral && result.gcLiteral && info.gc === result.gc && !result.ocrIssue) result.gcCertain = true;
+      if (next !== null && lastExposure !== null && info.gcLiteral && result.gcLiteral &&
+          info.gc === result.gc && !result.ocrIssue) result.gcCertain = true;
       Object.assign(info, symbol, result);
       return fresh;
     }
@@ -1474,12 +1492,15 @@
     async function decodeFrame(id) {
       // Freeze before *any* async detector. A bag can be replaced while a
       // detector or OCR is busy. Do not take the GC from a subsequent frame.
+      const stamp = exposure();
+      if (stamp !== null && stamp === lastExposure) return;
       const W = video.videoWidth, H = video.videoHeight;
       const scale = Math.min(1, (parcels || customerOnly || capture ? 1920 : 1440) / Math.max(W, H));
       const w = Math.round(W * scale), h = Math.round(H * scale);
       if (!w || !h) return;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       g.drawImage(video, 0, 0, w, h);
+      lastExposure = stamp;
       frameNo++;
       const thorough = frameNo - checkedFrame >= 3 || Boolean(firstRead) || requireFull;
       requireFull = false;
@@ -1522,27 +1543,32 @@
     async function tick() {
       if (stopped) return;
       const t0 = Date.now();
-      if (!reviewing && !doc.hidden && t0 >= resumeAt && video.readyState >= 2 && video.videoWidth) {
+      if (!reviewing && !doc.hidden && t0 >= resumeAt && canCapture()) {
         try { await decodeFrame(revision); } catch { /* skip an unreadable exposure */ }
       }
       if (stopped) return;
-      // Wait for a new camera exposure when available. Slow cameras no
-      // longer decode the same preview repeatedly between video frames.
-      // Keep a watchdog for WebKit streams with suspended callbacks.
+      // Work on the latest frame immediately when a new one was presented
+      // during decoding. Otherwise wait for the camera, with a watchdog on
+      // players where the frame callback occasionally stops firing.
       const waiting = firstRead || requireFull;
-      const delay = Math.max(waiting ? 5 : 14, (waiting ? 36 : 74) - (Date.now() - t0));
-      if (!doc.hidden && !reviewing && video.requestVideoFrameCallback && delay > 10) {
-        frameCallback = video.requestVideoFrameCallback(() => {
+      const remaining = () => Math.max(0, (waiting ? 32 : 66) - (Date.now() - t0));
+      const latest = exposure();
+      const fresh = latest !== null && latest !== lastExposure;
+      if (!doc.hidden && !reviewing && !fresh && video.requestVideoFrameCallback) {
+        const ticket = video.requestVideoFrameCallback(() => {
+          if (stopped || ticket !== frameCallback) return;
           frameCallback = 0;
           clearTimeout(timer);
-          if (!stopped) timer = setTimeout(tick, Math.max(0, (waiting ? 32 : 66) - (Date.now() - t0)));
+          timer = setTimeout(tick, remaining());
         });
+        frameCallback = ticket;
         timer = setTimeout(() => {
-          video.cancelVideoFrameCallback?.(frameCallback);
+          if (stopped || ticket !== frameCallback) return;
+          video.cancelVideoFrameCallback?.(ticket);
           frameCallback = 0;
           tick();
         }, 145);
-      } else timer = setTimeout(tick, delay);
+      } else timer = setTimeout(tick, Math.max(fresh ? 0 : 8, remaining()));
     }
     let opening = null;
     function start() {
@@ -1558,6 +1584,7 @@
       } catch (e) { throw cameraError(e); }
       if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
       track = stream.getVideoTracks()[0] || null;
+      lastExposure = null;
       video.muted = true;
       video.playsInline = true;
       // A live track can start without the video receiving its first
@@ -1581,6 +1608,7 @@
       if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
       torchBtn.hidden = !caps.torch;
       if (caps.torch && torchOn) track.applyConstraints({ advanced: [{ torch: true }] }).catch(() => {});
+      track?.addEventListener('unmute', resumePreview);
       track && track.addEventListener('ended', () => { if (!stopped) hintEl.textContent = 'کامێرا وەستا. «تەواو» دابگرە و دووبارە بیکەرەوە.'; });
       hintEl.textContent = hint;
     }
@@ -1589,26 +1617,58 @@
       e.preventDefault(); e.stopPropagation();   // close the camera only, not the dialog under it
       stop();
     }
+    function resumePreview() {
+      // A live WebKit stream can dispatch "playing" with a moving clock
+      // but never present a new frame after returning from another app.
+      if (stopped || doc.hidden || opening || video.srcObject !== stream || track?.readyState !== 'live') return;
+      clearTimeout(resumeTimer);
+      const id = revision, source = stream, before = exposure(), count = frameNo;
+      const active = () => current(id) && source === stream && track?.readyState === 'live';
+      if (video.paused) video.play().catch(() => {});
+      resumeTimer = setTimeout(async () => {
+        if (!active() || reviewing || frameNo !== count) return;
+        if (canCapture() && (before === null || exposure() !== before)) return;
+        // Rebind once, using the same permission and track. Discard any old
+        // candidate rather than matching the same barcode across a restart.
+        firstRead = null;
+        requireFull = false;
+        lastExposure = null;
+        video.pause();
+        video.srcObject = null;
+        video.load();
+        video.srcObject = source;
+        try { await deadline(video.play(), 2200, 'no_frame'); }
+        catch {
+          if (active() && !reviewing) setHint('کامێرا وەستا. «تەواو» دابگرە و دووبارە بیکەرەوە.');
+        }
+      }, 1100);
+    }
     function onVisible() {
       // Phones stop the camera in the background; start it again on return.
       if (stopped) return;
       // A background/foreground round trip can finish before a worker
       // returns. Discard its previous read even if the page is visible now.
       revision++;
+      clearTimeout(resumeTimer);
       firstRead = null;
       requireFull = false;
+      // Do not process the last frame presented before leaving the tab.
+      lastExposure = exposure();
       if (doc.visibilityState !== 'visible') return;
       if (!reviewing) setHint(hint);
       if (!track || track.readyState === 'ended') {
+        track?.removeEventListener('unmute', resumePreview);
         if (stream) stream.getTracks().forEach((t) => t.stop());
         start().catch(() => { hintEl.textContent = 'کامێرا نەکرایەوە. «تەواو» دابگرە و دووبارە هەوڵ بدە.'; });
-      }
+      } else if (!opening) resumePreview();
     }
     function stop() {
       if (stopped) return;
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(resumeTimer);
       if (frameCallback) video.cancelVideoFrameCallback?.(frameCallback);
+      track?.removeEventListener('unmute', resumePreview);
       if (stream) stream.getTracks().forEach((t) => t.stop());
       video.pause();
       video.srcObject = null;
