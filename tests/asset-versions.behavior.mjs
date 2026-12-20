@@ -92,10 +92,10 @@ const assetsServing = (versions, log = []) => ({
     return url.pathname === '/asset-versions.json' ? Response.json(versions) : new Response('missing', { status: 404 });
   },
 });
-const serve = (edge, address, { env, status = 200, method = 'GET' } = {}) => edge.onRequest({
+const serve = (edge, address, { env, status = 200, method = 'GET', cache = 'public, max-age=14400' } = {}) => edge.onRequest({
   request: new Request(address, { method }),
   env,
-  next: async () => new Response(status === 304 ? null : 'asset', { status, headers: { 'cache-control': 'public, max-age=14400' } }),
+  next: async () => new Response(status === 304 ? null : 'asset', { status, headers: { 'cache-control': cache } }),
 });
 
 await check('the barcode worker keeps its isolated policy and only its current URL can be cached for a year', async () => {
@@ -122,6 +122,23 @@ await check('the barcode worker keeps its isolated policy and only its current U
   const page = await serve(edge, 'https://globallcloud.com/staff', { env });
   assert.doesNotMatch(page.headers.get('content-security-policy'), /unsafe-eval/);
   assert.match(page.headers.get('cache-control'), /no-store/);
+});
+
+await check('the OCR bootstrap overrides the vendor cache while keeping the pinned library immutable', async () => {
+  const edge = await freshMiddleware();
+  const prefix = 'https://globallcloud.com' + edge.OCR_WORKER_PATH;
+  const file = 'gc-ocr-worker-20261220.js';
+  const options = { cache: LONG, env: { ASSETS: assetsServing({ [edge.OCR_WORKER_PATH + file]: '2222222222222222' }, []) } };
+  for (const [asset, immutable] of [
+    [file, false], [file + '?v=1111111111111111', false], [file + '?v=2222222222222222', true],
+    ['worker.min.js', true], ['eng.traineddata.gz', true], ['tesseract-core-lstm.wasm.js', true],
+  ]) {
+    const r = await serve(edge, prefix + asset, options);
+    assert.equal(r.headers.get('content-security-policy'), edge.OCR_WORKER_CSP);
+    assert.equal(r.headers.get('cache-control'), immutable ? LONG : 'public, max-age=0, must-revalidate');
+  }
+  const missing = await serve(edge, prefix + file, { ...options, status: 404 });
+  assert.match(missing.headers.get('cache-control'), /no-store/);
 });
 
 await check('the edge allows a one-year cache only for the exact fingerprint it is serving', async () => {

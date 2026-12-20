@@ -179,4 +179,26 @@
   new MutationObserver(()=>{if(session&&!session.current())session.dialog.close()})
     .observe(document.getElementById('app')||document.body,{childList:true,subtree:true});
   window.GCTools=Object.freeze({register,open,mount,lang,pick,word,t,esc,bdi,amount,instant,day,card,grid,title,info,tools,btn,option,field,select,save,table,actor});
+  // Only the button is added during navigation. Neither the review
+  // module nor a database read is needed until a staff member opens it.
+  let review;
+  register('work-queue',{
+    name:()=>pick('کارە ماوەکان','المهام المتبقية','Open work'),
+    allow:user=>['super_admin','admin','accountant','finance','warehouse_uae','warehouse_china',
+      'warehouse_erbil','warehouse','operations'].includes(user?.role),
+    tabs:['overview','alerts','loads','loads-dubai','loads-china','loads-usa','loads-erbil'],
+    target:root=>root.querySelector('[data-work-load]'),
+    mounted(el){
+      const load_id=el.closest('[data-work-load]')?.dataset.workLoad;
+      if(load_id)el.onclick=()=>open('work-queue',{load_id});
+    },
+    async load(c,p){
+      review=await import('/app/staff-work-queue.js?v=20261220-work-1');
+      if(!c.current())throw Error('expired');
+      return review.load(c,p);
+    },
+    draw:(c,r)=>review.draw(c,r),
+    bind:(c,r)=>review.bind(c,r),
+    error:key=>review.error(key),
+  });
 })();

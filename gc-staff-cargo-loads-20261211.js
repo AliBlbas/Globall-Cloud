@@ -599,7 +599,7 @@
       + '<h1>بار ' + ltr(L.load_code) + ' ' + statusPill(st, R.origin) + ' ' + routeBadge(L) + '</h1>'
       + '<p>کرایەوە ' + day(L.opened_at) + (L.shipped_at ? ' · نێردرا ' + dispatchTime(L.shipped_at) : '') + (L.arrived_at ? ' · گەیشت ' + day(L.arrived_at) : '') + (L.closed_at ? ' · داخرا ' + day(L.closed_at) : '')
       + ' · ' + esc(carrier) + ' · نرخ بە ' + u + (money ? ' · ' + U('1$ = ' + num(L.fx_iqd_per_usd, 0) + ' IQD') : '') + (L.notes ? ' · ' + esc(L.notes) : '') + '</p></div>'
-      + '<div class="actions">' + acts.join('') + '</div></div>'
+      + '<div class="actions" data-work-load="' + esc(L.id) + '">' + acts.join('') + '</div></div>'
       + '<div class="grid-kpi gl-kpi">' + kpis.map(([k, v, sub]) => '<div class="kpi"><span>' + esc(k) + '</span><strong dir="ltr">' + esc(v) + '</strong>' + (sub ? '<small dir="auto">' + esc(sub) + '</small>' : '') + '</div>').join('') + '</div>'
       + (types ? '<details class="card gl-types"' + (matchMedia('(min-width: 1366px)').matches ? ' open' : '') + '>'
         + '<summary>کورتەی جۆرەکان (' + num(S.summary.types.length, 0) + ')</summary>'
@@ -617,6 +617,7 @@
     root.querySelector('[data-settings]')?.addEventListener('click', () => loadSettings().catch((e) => toast(kuError(e.message), 'bad')));
     root.querySelector('[data-export]').addEventListener('click', (e) => exportLoad(e.currentTarget).catch((err) => toast(kuError(err?.message), 'bad')));
     bindOps(root);
+    window.GCTools?.mount(root, 'loads');
     root.querySelector('[data-apply]')?.addEventListener('click', async (e) => {
       e.currentTarget.disabled = true;
       try { const r = await post('apply_rates', { id: S.load.id }); toast(r.updated + ' ڕیز نرخیان بۆ دانرا'); await openLoad(S.load.id); } catch (err) { e.currentTarget.disabled = false; toast(kuError(err.message), 'bad'); }

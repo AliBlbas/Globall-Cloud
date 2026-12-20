@@ -2,8 +2,16 @@
 -- events and do not call a restored function. Return just one boolean.
 with api(role_name) as (
   values ('anon'::name), ('authenticated'::name), ('service_role'::name)
+), work(history, enabled) as (
+  -- Older backups predate the additional work register. When any part
+  -- is present require the entire protected surface before loading data.
+  select oid, oid is not null
+    or to_regprocedure('public.gc_work_queue(jsonb)') is not null
+    or to_regprocedure('private.gc_work_queue(jsonb)') is not null
+  from (select to_regclass('private.gc_work_events') as oid) candidate
 ), protected(relation_id) as (
   values ('private.gc_organization_owner'::regclass), ('private.gc_access_history'::regclass)
+  union all select history from work where enabled
 ), routines(function_id, allow_authenticated, definer) as (
   values
     ('private.gc_appoint_owner(uuid,text,text)'::regprocedure, false, false),
@@ -11,11 +19,23 @@ with api(role_name) as (
     ('private.gc_owner_state()'::regprocedure, false, false),
     ('private.gc_owner_control(text,uuid,timestamptz,text)'::regprocedure, true, true),
     ('public.gc_owner_control(text,uuid,timestamptz,text)'::regprocedure, true, false)
+  union all
+  select to_regprocedure(signature), allow_authenticated, definer
+  from work cross join (values
+    ('private.gc_work_permitted(public.staff,text,text)', false, false),
+    ('private.gc_work_assignable(text,text)', false, false),
+    ('private.gc_work_code(text)', false, false),
+    ('private.gc_work_recipients(uuid,uuid)', false, false),
+    ('private.gc_work_sources(uuid,uuid,text)', false, false),
+    ('private.gc_work_rows(public.staff,uuid,uuid,text)', false, false),
+    ('private.gc_work_queue(jsonb)', true, true),
+    ('public.gc_work_queue(jsonb)', true, false)
+  ) x(signature,allow_authenticated,definer) where enabled
 )
 select (
   has_schema_privilege('authenticated','private','USAGE')
   and has_schema_privilege('authenticated','public','USAGE')
-  and (select count(*)=2 and bool_and(c.relrowsecurity)
+  and (select count(*)=(select count(*) from protected) and bool_and(c.relrowsecurity)
        from protected t join pg_catalog.pg_class c on c.oid=t.relation_id)
   and not exists (
     select 1 from api cross join protected
@@ -26,7 +46,7 @@ select (
     select 1 from api
     where has_sequence_privilege(role_name,'private.gc_access_history_id_seq','USAGE,SELECT,UPDATE')
   )
-  and (select count(*)=5 and bool_and(p.prosecdef = r.definer)
+  and (select count(*)=(select count(*) from routines) and bool_and(p.prosecdef = r.definer)
        from routines r join pg_catalog.pg_proc p on p.oid=r.function_id)
   and not exists (
     select 1 from api cross join routines

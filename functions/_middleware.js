@@ -199,9 +199,12 @@ export async function onRequest(context) {
 
   if (path.startsWith(OCR_WORKER_PATH) || path === BARCODE_WORKER_PATH) {
     const response = await context.next();
-    // A scanner worker has its own CSP but follows the same exact-version
-    // cache rule as the page's other fingerprinted scripts.
+    // Our OCR bootstrap lives next to Tesseract for importScripts().
+    // Override /vendor/*'s immutable default for stale or missing versions
+    // of our own worker. Leave the version-pinned library assets untouched.
+    const bootstrap = path.startsWith(OCR_WORKER_PATH + 'gc-');
     return withSecurityHeaders(response, {
+      ...(bootstrap ? { 'cache-control': 'public, max-age=0, must-revalidate' } : {}),
       ...await longCache(context, url, response),
       'content-security-policy': OCR_WORKER_CSP,
     });
