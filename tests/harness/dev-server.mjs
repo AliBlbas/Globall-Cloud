@@ -26,9 +26,12 @@ const nextHandler = (fallback) => async (incoming) => {
   const request = incoming || fallback;
   const handlerModule = apiRoutes.get(new URL(request.url).pathname);
   const handler = handlerModule && ((request.method === 'GET' && handlerModule.onRequestGet) || handlerModule.onRequest);
-  if (handler) return handler({ request, env: {}, next: () => serveAsset(request) });
+  if (handler) return handler({ request, env, next: () => serveAsset(request) });
   return serveAsset(request);
 };
+// Pages binds the deployment's static files as env.ASSETS; the middleware reads
+// asset-versions.json through it to decide which assets may be cached for a year.
+const env = { ASSETS: { fetch: async (input) => serveAsset(new Request(input instanceof Request ? input.url : String(input))) } };
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.mjs': 'application/javascript; charset=utf-8',
@@ -81,12 +84,12 @@ const server = http.createServer(async (req, res) => {
     let response;
     if (redirect && redirect.status === 200) {
       const target = new URL(redirect.to, url);
-      response = await onRequest({ request: new Request(target, { headers: req.headers }), next: nextHandler(new Request(target)), env: {} });
+      response = await onRequest({ request: new Request(target, { headers: req.headers }), next: nextHandler(new Request(target)), env });
     } else if (redirect) {
       response = new Response(null, { status: redirect.status, headers: { location: redirect.to } });
     } else {
       const request = new Request(url, { method: req.method, headers: req.headers });
-      response = await onRequest({ request, next: nextHandler(request), env: {} });
+      response = await onRequest({ request, next: nextHandler(request), env });
     }
     const headers = {};
     response.headers.forEach((value, key) => { headers[key] = value; });

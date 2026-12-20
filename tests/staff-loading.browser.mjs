@@ -5,10 +5,14 @@ import { readFileSync } from 'node:fs';
 import { installMocks } from './harness/mock-supabase.mjs';
 import assert from 'node:assert/strict';
 const browser=await launchStaffBrowser();
-const src=readFileSync('staff-os-v5-enhancement-loader-20261017.js','utf8');
-const list=src.split('const enhancementScripts = [')[1].split('];')[0];
-const assets=[...list.matchAll(/'(\/[^']+\.js\?v=[^']+)'/g)].map(m=>m[1]);
+// The preview server serves the build, where every ?v= is the file's content
+// fingerprint. Read the loader that is served; it must list the same files, in
+// the same order, as the source.
+const scriptsOf=text=>[...text.split('const enhancementScripts = [')[1].split('];')[0].matchAll(/'(\/[^']+\.js\?v=[^']+)'/g)].map(m=>m[1]);
+const src=readFileSync('public/staff-os-v5-enhancement-loader-20261017.js','utf8');
+const assets=scriptsOf(src);
 assert.ok(assets.length>20);
+assert.deepEqual(assets.map(a=>a.split('?')[0]),scriptsOf(readFileSync('staff-os-v5-enhancement-loader-20261017.js','utf8')).map(a=>a.split('?')[0]));
 const origin=new URL(process.env.GC_SITE_URL||'http://127.0.0.1:8788').origin;
 assert.ok(['http://127.0.0.1:8788','http://127.0.0.1:8798','https://globall-local.test'].includes(origin));
 const delay=Number(process.env.GC_STAFF_LATENCY||100);
