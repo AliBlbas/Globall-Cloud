@@ -70,18 +70,20 @@ try {
     }
     assert.fail('Unable to confirm '+n+' encrypted queue entries');
   };
+  const batch = Array.from({length:10}, (_,i) => (i % 2 ? '49000000000' : 'JTE300000000') + (200+i));
   await start(); await setOnline(false);
-  await scan('JTE300000000123'); await scan('JTE300000000124');
-  await storage(2);
+  for (const code of batch) await scan(code);
+  await scan(batch[0]); await scan(batch.at(-1));
+  await storage(batch.length);
   assert.equal(posts.length,0);
   await setOnline(true);
-  await page.waitForFunction(() => Number(document.querySelector('#glModal [data-count]')?.textContent) === 2);
-  assert.deepEqual(posts.map(p => p.code),['JTE300000000123','JTE300000000124']);
+  await page.waitForFunction(n => Number(document.querySelector('#glModal [data-count]')?.textContent) === n, batch.length);
+  assert.deepEqual(posts.map(p => p.code),batch);
   assert.ok(posts.every(p => p.session && p.session === posts[0].session && p.gc === 'GC-340'));
   await page.locator('#glModal [data-finish]').click();
   await storage(0);
   assert.deepEqual(summaries[0].trackings,posts.map(p => p.code));
-  console.log('✓ Approved scans persist encrypted and reconnect in order with one summary');
+  console.log('✓ Ten mixed offline waybills persist encrypted. Two repeat scans are ignored. Reconnection sends one ordered batch and one summary');
   await page.evaluate(() => window.gcCargoKit.closeModal());
   await start(); await setOnline(false);
   await scan('JTE300000000125'); await storage(1);
@@ -92,14 +94,14 @@ try {
     window.gcStaffIdentity = {...window.savedStaff,id:'22222222-3333-4444-8555-666666666666'};
   });
   await setOnline(true); await page.waitForTimeout(500);
-  assert.equal(posts.length,2);
+  assert.equal(posts.length,batch.length);
   await page.evaluate(() => window.gcScanJournal.show());
   assert.doesNotMatch(await page.locator('[data-gc-pending]').innerText(),/JTE|GC-340/);
   await page.evaluate(() => { window.gcStaffIdentity=window.savedStaff; window.gcCargoKit.closeModal(); });
   await page.reload();
   await page.waitForSelector('[data-receive]');
   await storage(0);
-  assert.equal(posts.length,3); assert.equal(summaries.length,2);
+  assert.equal(posts.length,batch.length+1); assert.equal(summaries.length,2);
   assert.equal(posts.at(-1).code,'JTE300000000125');
   console.log('✓ A different staff login cannot view or send a queue. Reload sends the original receipt once');
   await start(); await setOnline(false); await scan(hold); await storage(1);
@@ -110,14 +112,14 @@ try {
   const held = page.locator('[data-gc-pending] .gc-journal-row')
     .filter({hasText:hold}).filter({hasText:'GC-240'}).filter({hasText:'GC-340'});
   await held.waitFor({state:'visible',timeout:25000});
-  assert.equal(retries,1); assert.equal(posts.length,3);
+  assert.equal(retries,1); assert.equal(posts.length,batch.length+1);
   assert.equal(summaries.length,2);
   await held.locator('[data-send]').click();
   await page.waitForSelector('.gc-lr-review[open][data-reason=prealert]');
-  assert.equal(posts.length,3);
+  assert.equal(posts.length,batch.length+1);
   await page.locator('.gc-lr-review [data-decision=accept]').click();
   await storage(0);
-  assert.equal(posts.length,4); assert.equal(posts.at(-1).approved,'GC-240'); assert.equal(posts.at(-1).force,'1');
+  assert.equal(posts.length,batch.length+2); assert.equal(posts.at(-1).approved,'GC-240'); assert.equal(posts.at(-1).force,'1');
   assert.equal(summaries.length,3); assert.equal(retries,1);
   console.log('✓ A conflicting pre-alert after reload waits for explicit staff confirmation');
   await page.evaluate(() => window.gcCargoKit.closeModal());
@@ -160,7 +162,7 @@ try {
   await page.waitForFunction(()=>window.observedBusy===true,null,{polling:120});
   await storage(1);
   await page.waitForFunction(()=>document.querySelector('[data-op="pending"]')?.textContent.includes('·'),null,{polling:120});
-  assert.equal(posts.length,4); assert.equal(summaries.length,3);
+  assert.equal(posts.length,batch.length+2); assert.equal(summaries.length,3);
   // set() resolves once the language is shown; it may load its messages first.
   const labels = await page.evaluate(async () => {
     const original=window.GCLocale.lang;
@@ -178,7 +180,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('[data-op="pending"]') &&
     !document.querySelector('[data-op="pending"]').textContent.includes('·'),null,{polling:120,timeout:25000});
   await storage(0);
-  assert.equal(posts.length,5); assert.equal(summaries.length,4);
+  assert.equal(posts.length,batch.length+3); assert.equal(summaries.length,4);
   assert.equal(posts.at(-1).code,'JTE300000000128');
   assert.deepEqual(summaries.at(-1).trackings,['JTE300000000128']);
   await peer.close();

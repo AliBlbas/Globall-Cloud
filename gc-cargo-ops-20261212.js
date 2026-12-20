@@ -196,6 +196,7 @@
   async function erbilScan(load) {
     const kit = K();
     if (!kit.state.can?.erbil) { kit.toast('سکانی هەولێر تەنها بۆ کارمەندانی کۆگای هەولێرە.', 'bad'); return; }
+    if (liveReady() || photoReady()) reader()?.prepare?.();
     const m = kit.modal('📥 سکانی کارتۆن لە هەولێر' + (load ? ' · بار ' + ltr(load.load_code) : ''),
       '<div class="gco-scan">'
       + '<form class="gco-scan-row" data-scan-form novalidate><label class="sr-only" for="gcoScanCode">کۆدی کارتۆن</label>'
@@ -237,7 +238,7 @@
       qEl.hidden = !parts.length;
       qEl.innerHTML = parts.join(' ');
       qEl.querySelector('details')?.addEventListener('toggle', (e) => { refusedOpen = e.currentTarget.open; });
-      qEl.querySelector('[data-retry]')?.addEventListener('click', () => { const codes = [...failed.keys()]; failed.clear(); codes.forEach((k) => enqueue(k, source)); });
+      qEl.querySelector('[data-retry]')?.addEventListener('click', () => { if (navigator.onLine === false) return; const codes = [...failed.keys()]; failed.clear(); codes.forEach((k) => enqueue(k, source)); });
       try { cam?.setCount(count + ' کارتۆن' + (queue.length ? ' · ⏳' + queue.length : '') + (failed.size ? ' · ⚠️' + failed.size : '')); } catch { /* camera closed */ }
     }
     function drawCusts() {
@@ -259,6 +260,10 @@
       if (!code) return;
       source = from;
       if (queue.includes(code)) return;
+      if (navigator.onLine === false && journal?.durable && failed.has(code)) {
+        show(retryNote(journal), 'warn'); camStatus(retryNote(journal), 'warn');
+        return;
+      }
       const seen = done.get(code);
       if (seen) {
         // Already checked in during this session: say so at once, without asking the server again.
@@ -410,11 +415,11 @@
     const R = kit.routeOf(load), place = kit.oName(R.origin);
     if (!(kit.state.can?.origins || []).includes(R.origin)) { kit.toast('وەرگرتنی کاڵا لە ' + place + ' تەنها بۆ کارمەندانی کۆگای ' + place + 'یە.', 'bad'); return; }
     if (load.status !== 'receiving') { kit.toast('ئەم بارە ئێستا کاڵا وەرناگرێت؛ بارێکی نوێ بکەرەوە.', 'bad'); return; }
-    const types = typeof kit.typesFor === 'function' ? await kit.typesFor(R.origin, R.mode) : [];
+    if (liveReady() || photoReady()) reader()?.prepare?.({ print: true });
+    const types = typeof kit.typesFor === 'function' ? kit.typesFor(R.origin, R.mode) : Promise.resolve([]);
     let unit = 'piece';
     try { if (localStorage.getItem(UNIT_KEY) === 'box') unit = 'box'; } catch { /* private mode */ }
     if (preset.unit === 'box' || preset.unit === 'piece') unit = preset.unit;
-    const type0 = preset.type || types[0] || (R.mode === 'land' ? 'SHEIN' : 'GENERAL');
     const m = kit.modal('📦 سکانی بەردەوام · بار ' + ltr(load.load_code) + ' · ' + esc(place),
       '<div class="gcb" data-gcb>'
       + '<section class="gcb-setup" aria-label="کڕیار و جۆر">'
@@ -425,7 +430,7 @@
       + '<label class="gl-check"><input type="checkbox" data-nocode' + (preset.nocode ? ' checked' : '') + '> کڕیاری بێ کۆد (کۆمپانیا یان ناوی دیکە)</label>'
       + '<div class="form-field" data-label-wrap' + (preset.nocode ? '' : ' hidden') + '><label for="gcbLabel">ناوی کڕیار</label><input id="gcbLabel" class="field" maxlength="120" value="' + esc(preset.label || '') + '"></div>'
       + '<div class="gcb-grid">'
-      + '<div class="form-field"><label for="gcbType">جۆری کاڵا</label><input id="gcbType" class="field" list="gcbTypes" dir="ltr" maxlength="40" value="' + esc(type0) + '"><datalist id="gcbTypes">' + types.map((t) => '<option value="' + esc(t) + '">').join('') + '</datalist></div>'
+      + '<div class="form-field"><label for="gcbType">جۆری کاڵا</label><input id="gcbType" class="field" list="gcbTypes" dir="ltr" maxlength="40" value="' + esc(preset.type || '') + '" aria-busy="true"><datalist id="gcbTypes"></datalist></div>'
       + '<fieldset class="gcb-unit"><legend>هەر پارسێلێک دەژمێردرێت بە</legend>'
       + '<label><input type="radio" name="gcbUnit" value="piece"' + (unit === 'piece' ? ' checked' : '') + '> 1 دانە</label>'
       + '<label><input type="radio" name="gcbUnit" value="box"' + (unit === 'box' ? ' checked' : '') + '> 1 کارتۆن</label></fieldset>'
@@ -497,7 +502,7 @@
       const seq = ++lookupSeq;
       who.innerHTML = '<span class="muted">گەڕان…</span>';
       try {
-        const r = await kit.api('?view=customer&code=' + encodeURIComponent(code));
+        const r = await kit.api('?view=customer&code=' + encodeURIComponent(code) + '&intake=1');
         if (seq !== lookupSeq || started) return null;
         return showCustomer(r.customer, note);
       } catch (e) { if (seq === lookupSeq) who.innerHTML = '<span class="pill red">' + esc(err(e)) + '</span>'; return null; }
@@ -508,7 +513,7 @@
       if (started) return;
       ++lookupSeq; customer = null; sync();
       who.innerHTML = '<span class="muted">' + (gc.value.trim() ? 'گەڕان…' : 'کۆدی کڕیار بنووسە، یان وێنەی لیبڵی یەکەم پارسێل بگرە.') + '</span>';
-      timer = setTimeout(lookup, 450);
+      if (gc.value.trim()) timer = setTimeout(lookup, /^GC-\d{3,}$/.test(reader()?.customerCode?.(gc.value)) ? 165 : 450);
     });
     gc.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); lookup().then(() => { if (ready()) input.focus(); }); } });
     nocodeBox.addEventListener('change', () => {
@@ -516,7 +521,15 @@
       sync(); (nocode() ? labelIn : gc).focus();
     });
     labelIn.addEventListener('input', sync);
-    typeIn.addEventListener('input', sync);
+    let typeEdited = false;
+    typeIn.addEventListener('input', () => { typeEdited = true; sync(); });
+    const typesReady = types.then(names => {
+      if (closed || !m.isConnected || finished) return;
+      $('#gcbTypes').innerHTML = names.map(t => '<option value="' + esc(t) + '">').join('');
+      if (!started && !typeEdited && !typeIn.value) typeIn.value = names[0] || (R.mode === 'land' ? 'SHEIN' : 'GENERAL');
+      typeIn.removeAttribute('aria-busy');
+      sync();
+    });
     m.querySelectorAll('input[name="gcbUnit"]').forEach((r) => r.addEventListener('change', () => {
       unit = r.value === 'box' ? 'box' : 'piece';
       try { localStorage.setItem(UNIT_KEY, unit); } catch { /* private mode */ }
@@ -560,6 +573,7 @@
       try { cam?.setCount(count + ' پارسێل' + (queue.length ? ' · ⏳' + queue.length : '') + (held.size ? ' · ⚠️' + held.size : '') + (failed.size ? ' · ✕' + failed.size : '')); } catch { /* camera closed */ }
     }
     function drawQueue() {
+      if (cam?.el?.isConnected && m.inert) { drawStats(); return; }
       const parts = [];
       if (photo.size) parts.push('<div class="gcb-photo" role="status">📷 ' + [...photo.keys()].map(ltr).join(' ')
         + ' <span>لە وێنەی لیبڵ خوێندرایەوە و هێشتا تۆمار نەکراوە' + (ready() ? '' : '؛ سەرەتا کۆدی کڕیار بنووسە') + '.</span> '
@@ -571,7 +585,7 @@
       qEl.hidden = !parts.length;
       qEl.innerHTML = parts.join(' ');
       qEl.querySelector('[data-retry]')?.addEventListener('click', () => {
-        if (finished) return;
+        if (finished || navigator.onLine === false) return;
         const jobs = [...failed.values()].map((f) => f.job);
         failed.clear();
         jobs.forEach((j) => push({ ...j, retry: true }));
@@ -581,17 +595,20 @@
       drawStats();
     }
     const details = (key, title, rows, cls = '') => rows.length
-      ? '<details class="gcb-list ' + cls + '" data-list="' + key + '"' + (opened[key] ? ' open' : '') + '><summary>' + title + '</summary>' + rows.slice(-60).reverse().join('') + '</details>' : '';
+      ? '<details class="gcb-list ' + cls + '" data-list="' + key + '"' + (opened[key] ? ' open' : '') + '><summary>' + title + '</summary>' + rows.reverse().join('') + '</details>' : '';
     function drawLists() {
+      // Only the camera and its live count are interactive during a run.
+      // Rebuild the underlying details once when the operator returns.
+      if (cam?.el?.isConnected && m.inert) { drawStats(); return; }
       const chosen = owner();
       const heldRows = [...held].map(([code, h]) => '<div class="gcb-row"><span>' + ltr(code) + '</span><small>پێشوەختە بۆ ' + whoHtml(h.owner) + '</small><span class="gcb-acts">'
         + '<button type="button" class="btn small-btn" data-held-mine="' + esc(code) + '"' + off() + '>بۆ ' + (chosen?.gc_code ? ltr(chosen.gc_code) : esc(chosen?.name || 'ئەم کڕیارە')) + '</button>'
         + (h.owner?.gc_code ? '<button type="button" class="btn small-btn" data-held-owner="' + esc(code) + '"' + off() + '>بۆ ' + ltr(h.owner.gc_code) + '</button>' : '')
         + '<button type="button" class="btn ghost small-btn" data-held-drop="' + esc(code) + '" aria-label="لابردن"' + off() + '>✕</button></span></div>');
-      const dupRows = [...dup].map(([code, d]) => '<div class="gcb-row"><span>' + ltr(code) + '</span><small>' + (d.ours ? '✓ پێشتر لەسەر هەمان کڕیار تۆمارکراوە' : '')
+      const dupRows = [...dup].slice(-60).map(([code, d]) => '<div class="gcb-row"><span>' + ltr(code) + '</span><small>' + (d.ours ? '✓ پێشتر لەسەر هەمان کڕیار تۆمارکراوە' : '')
         + (d.parcel ? (d.ours ? ' · ' : '') + 'بار ' + ltr(d.parcel.load_code || '—') + (d.parcel.gc_code ? ' · ' + ltr(d.parcel.gc_code) : '') + (d.parcel.customer_label ? ' ' + esc(d.parcel.customer_label) : '') + (d.parcel.received_on ? ' · ' + day(d.parcel.received_on) : '') : '') + '</small></div>');
-      const refusedRows = [...refused].map(([code, why]) => '<div class="gcb-row"><span>' + ltr(code) + '</span><small>' + esc(why) + '</small></div>');
-      const skipRows = [...skipped].map(([code, kind]) => '<div class="gcb-row"><span>' + ltr(code)
+      const refusedRows = [...refused].slice(-60).map(([code, why]) => '<div class="gcb-row"><span>' + ltr(code) + '</span><small>' + esc(why) + '</small></div>');
+      const skipRows = [...skipped].slice(-60).map(([code, kind]) => '<div class="gcb-row"><span>' + ltr(code)
         + '</span><small>' + esc(SKIP[kind] || '') + '</small>'
         + (kind === 'sticker' ? '' : '<span class="gcb-acts"><button type="button" class="btn small-btn" data-skip-add="' + esc(code) + '"' + off() + '>وەک پارسێل تۆماری بکە</button></span>') + '</div>');
       lists.innerHTML = (heldRows.length ? '<div class="gcb-held"><b>⚠️ ' + U(held.size) + ' پارسێل پێشوەختە بۆ کڕیارێکی دیکە تۆمارکراون؛ بڕیار بدە بۆ کێ تۆمار بکرێن:</b>' + heldRows.join('') + '</div>' : '')
@@ -636,6 +653,12 @@
       }
       const code = c.code;
       if (queue.some((q) => q.code === code)) return true;
+      // Re-reading a locally queued waybill while offline must not
+      // move it behind newer parcels or rewrite its original evidence.
+      if (navigator.onLine === false && journal?.durable && failed.has(code)) {
+        show(retryNote(journal), 'warn'); camStatus(retryNote(journal), 'warn');
+        return true;
+      }
       if (saved.has(code) || dup.has(code)) {
         beep(false);
         const html = '<b>↺ ئەم پارسێلە پێشتر سکان کرا.</b> ' + ltr(code);
@@ -681,7 +704,8 @@
           } else if (saved.has(job.code)) await journal?.mark(job.code,'received',saved.get(job.code).item);
           else if (!queue.slice(1).some(next => next.code === job.code)) await journal?.mark(job.code,closed ? 'review' : 'remove');
           queue.shift();
-          drawQueue(); drawLists();
+          drawQueue();
+          if (!cam?.el?.isConnected || !m.inert) drawLists();
         }
       } finally {
         running = false;
@@ -865,7 +889,7 @@
       primeAudio();
       btn.disabled = true;
       try {
-        const out = await reader().scan({ verify: async (code) => { try { return (await kit.api('?view=customer&code=' + encodeURIComponent(code))).customer || null; } catch { return null; } } });
+        const out = await reader().scan({ verify: async (code) => { try { return (await kit.api('?view=customer&code=' + encodeURIComponent(code) + '&intake=1')).customer || null; } catch { return null; } } });
         if (!out || started || closed || finished || !m.isConnected) return;
         // A first photo can select an empty field but never replace a choice.
         if (out.gc && !nocode() && !gc.value.trim() && !(out.gcCodes?.length > 1)) {
@@ -916,7 +940,7 @@
             }
           },
           onCode: (code, info) => checkedScan(code, info, 'camera', info.anchor, true),
-          onClose: () => { cam = null; m.inert = false; drawQueue(); keepFocus(); },
+          onClose: () => { cam = null; m.inert = false; drawQueue(); drawLists(); keepFocus(); },
         });
         if (closed || finished || !m.isConnected) { ctl.stop(); return; }
         cam = ctl.el.isConnected ? ctl : null;
@@ -1034,6 +1058,9 @@
     if (preset.customer && !preset.nocode && gcKey(preset.customer.gc_code) === gcKey(gc.value)) { ++lookupSeq; showCustomer(preset.customer); }
     else if (gc.value.trim() && !preset.nocode) await lookup();
     if (preset.nocode) { gc.disabled = true; who.hidden = true; }
+    if (!typeIn.value) await typesReady;
+    if (closed || !m.isConnected || finished || started || cam) return;
+    if (m.contains(document.activeElement) && (document.activeElement !== gc || gc.value !== (preset.gc || ''))) return;
     // Ready: a phone goes to the camera button; a computer to the parcel field, where a barcode
     // scanner types (on the camera button, the scanner's Enter would open the camera).
     const touch = Boolean(window.matchMedia?.('(pointer: coarse)').matches);

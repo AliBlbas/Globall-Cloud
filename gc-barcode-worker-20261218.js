@@ -8,7 +8,7 @@ const ready = ZXingWASM.prepareZXingModule({
   fireImmediately: true,
 });
 ready.then(() => postMessage({ ready: true }), () => postMessage({ ready: false }));
-self.onmessage = async ({ data: { id, pixels, width, height, thorough } }) => {
+self.onmessage = async ({ data: { id, pixels, width, height, thorough, probe = false } }) => {
   try {
     await ready;
     const image = { data: pixels, width, height };
@@ -19,6 +19,12 @@ self.onmessage = async ({ data: { id, pixels, width, height, thorough } }) => {
       formats: [], maxNumberOfSymbols: 10, tryRotate: true, tryDownscale: true,
       tryHarder: true, tryInvert: thorough, textMode: 'Plain',
     };
+    // Only a preliminary linear sighting. This result is never
+    // delivered directly. Confirmations retain the full reader above.
+    if (probe) {
+      options.formats = ['AllLinear'];
+      options.tryDownscale = false;
+    }
     const codes = await ZXingWASM.readBarcodes(image, options);
     // The library's tryInvert covers selected matrix formats only. On a
     // thorough pass without a linear or PDF read, also try white bars on

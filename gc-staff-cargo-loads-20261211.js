@@ -325,11 +325,18 @@
   }
 
   // Goods types of a route's price list, for the type suggestions.
+  // Single and continuous intake often open back to back. Share the
+  // in-flight request and retain only type names, never customer prices.
   async function typesFor(origin, mode) {
     const key = origin + '/' + mode;
     if (!S.typeCache[key]) {
-      try { S.typeCache[key] = ((await api('?view=rates&origin=' + origin + '&mode=' + mode)).types || []).map((t) => t.item_type); }
-      catch { return []; }
+      const pending = api('?view=rates&origin=' + origin + '&mode=' + mode + '&names_only=1')
+        .then(r => (r.types || []).map(t => t.item_type))
+        .catch(() => {
+          if (S.typeCache[key] === pending) delete S.typeCache[key];
+          return [];
+        });
+      S.typeCache[key] = pending;
     }
     return S.typeCache[key];
   }
@@ -780,9 +787,11 @@
 
   async function receiveModal(load) {
     if (!load) return;
+    // A staff member explicitly opened a receipt. Warm local decoding
+    // alongside the rate lookup, without opening the camera.
+    window.gcLabelReader?.prepare?.({ print: true });
     const R = routeOf(load), byCbm = R.unit === 'cbm', place = oName(R.origin);
-    const types = await typesFor(R.origin, R.mode);
-    const typeOptions = types.map((t) => '<option value="' + esc(t) + '">').join('');
+    const types = typesFor(R.origin, R.mode);
     const scanner = typeof window.gcLabelReader?.scan === 'function';
     const m = modal('وەرگرتنی کاڵا لە ' + esc(place) + ' · بار ' + ltr(load.load_code),
       '<form class="gl-form" data-form novalidate>'
@@ -796,7 +805,7 @@
       + '<label class="gl-check"><input type="checkbox" data-nocode> کڕیاری بێ کۆد (کۆمپانیا یان ناوی دیکە)</label>'
       + '<div class="form-field" data-label-wrap hidden><label for="glLabel">ناوی کڕیار</label><input id="glLabel" class="field" maxlength="120"></div></div>'
       + '<div class="form-grid gl-grid4">'
-      + '<div class="form-field"><label for="glType">جۆری کاڵا</label><input id="glType" class="field" list="glTypes" dir="ltr" value="' + esc(types[0] || (R.mode === 'land' ? 'SHEIN' : 'GENERAL')) + '" maxlength="40"><datalist id="glTypes">' + typeOptions + '</datalist></div>'
+      + '<div class="form-field"><label for="glType">جۆری کاڵا</label><input id="glType" class="field" list="glTypes" dir="ltr" maxlength="40" required aria-busy="true"><datalist id="glTypes"></datalist></div>'
       + '<div class="form-field"><label for="glBoxes">کارتۆن</label><input id="glBoxes" class="field gl-big" type="number" inputmode="numeric" min="0" max="9999" value="1"></div>'
       + '<div class="form-field"><label for="glPieces">دانە</label><input id="glPieces" class="field gl-big" type="number" inputmode="numeric" min="0" max="99999" value="0"></div>'
       + '<div class="form-field"><label for="glDate">بەرواری وەرگرتن</label><input id="glDate" class="field" type="date" value="' + today() + '"></div>'
@@ -808,6 +817,17 @@
       + '<div class="modal-foot"><button class="btn primary gl-submit" type="submit">تۆمارکردن</button><button class="btn" type="button" data-close>داخستن</button></div>'
       + '</form><div data-result hidden></div>', { wide: true });
     const form = m.querySelector('[data-form]'), result = m.querySelector('[data-result]');
+    // Let staff enter a GC or start the reader while the list loads.
+    // A late default must never replace a type the operator chose or cleared.
+    const typeIn = m.querySelector('#glType');
+    let typeEdited = false;
+    typeIn.addEventListener('input', () => { typeEdited = true; });
+    const typesReady = types.then(names => {
+      if (!form.isConnected) return;
+      m.querySelector('#glTypes').innerHTML = names.map(t => '<option value="' + esc(t) + '">').join('');
+      if (!typeEdited && !typeIn.value) typeIn.value = names[0] || (R.mode === 'land' ? 'SHEIN' : 'GENERAL');
+      typeIn.removeAttribute('aria-busy');
+    });
     const photos = bindPhotos(m, 'glPhotoIn');
     const gc = m.querySelector('#glGc'), who = m.querySelector('[data-customer]');
     const track = m.querySelector('#glTrack'), trackNote = m.querySelector('[data-track-note]');
@@ -843,13 +863,21 @@
       const seq = ++lookupSeq;
       who.innerHTML = '<span class="muted">گەڕان…</span>';
       try {
-        const r = await api('?view=customer&code=' + encodeURIComponent(code));
+        const r = await api('?view=customer&code=' + encodeURIComponent(code) + '&intake=1');
         if (seq !== lookupSeq) return null;
         return showCustomer(r.customer, note);
       } catch (err) { if (seq === lookupSeq) who.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; return null; }
     };
     let timer;
-    gc.addEventListener('input', () => { clearTimeout(timer); ++lookupSeq; customer = null; timer = setTimeout(lookup, 450); });
+    gc.addEventListener('input', () => {
+      clearTimeout(timer);
+      ++lookupSeq; customer = null;
+      const code = gc.value.trim();
+      if (!code) { void lookup(); return; }
+      who.innerHTML = '<span class="muted">گەڕان…</span>';
+      if (prealert) renderTrackNote();
+      timer = setTimeout(lookup, /^GC-\d{3,}$/.test(window.gcLabelReader?.customerCode?.(code)) ? 165 : 450);
+    });
     const nocode = m.querySelector('[data-nocode]'), labelWrap = m.querySelector('[data-label-wrap]');
     nocode.addEventListener('change', () => { labelWrap.hidden = !nocode.checked; gc.disabled = nocode.checked; who.hidden = nocode.checked; if (prealert) renderTrackNote(); (nocode.checked ? m.querySelector('#glLabel') : gc).focus(); });
     // What the number says: already received, new, or registered in advance for someone.
@@ -919,7 +947,15 @@
       } catch (err) { if (seq === trackSeq) trackNote.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; }
     };
     let trackTimer;
-    track.addEventListener('input', () => { ++trackSeq; checkedTracking = ''; duplicate = null; prealert = null; readMethod = 'manual'; carrier = ''; syncStickers(); clearTimeout(trackTimer); trackTimer = setTimeout(checkTracking, 500); });
+    track.addEventListener('input', () => {
+      ++trackSeq; checkedTracking = ''; duplicate = null; prealert = null; readMethod = 'manual'; carrier = '';
+      syncStickers();
+      clearTimeout(trackTimer);
+      trackNote.innerHTML = '';
+      track.classList.remove('gl-bad');
+      const code = cleanTracking(track.value);
+      if (code) trackTimer = setTimeout(checkTracking, window.gcLabelReader?.carrierOf?.(code) ? 160 : 500);
+    });
     // Hand-held barcode scanners type the number and press Enter: check it and go on to the GC code.
     track.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
@@ -955,7 +991,7 @@
       try {
         const out = await window.gcLabelReader.scan({
           // The reader asks which GC codes it read really exist, and picks the one whose name is on the label.
-          verify: async (code) => { try { return (await api('?view=customer&code=' + encodeURIComponent(code))).customer || null; } catch { return null; } },
+          verify: async (code) => { try { return (await api('?view=customer&code=' + encodeURIComponent(code) + '&intake=1')).customer || null; } catch { return null; } },
         });
         if (!out || !form.isConnected || form.hidden || revision !== edits) return;
         const lr = window.gcLabelReader;
@@ -971,12 +1007,10 @@
         // customer's code, even when staff intentionally accept the tracking.
         const reason = lr.customerCheck(selected, info).reason;
         const conflict = ['other', 'multiple'].includes(reason);
-        if (out.photo && !conflict) {
-          const file = await shrink(out.photo);
-          if (!form.isConnected || revision !== edits || picked !== selectedOwner()) return;
-          if (photos.add(file) && selected) labelOwners.set(file, selected);
-        }
-        let checking = null;
+        // Compression is local. Overlap it with server validation, then
+        // attach only to this unchanged form and the approved recipient.
+        const photo = out.photo && !conflict ? shrink(out.photo) : null;
+        let checking = null, resolving = null;
         if (out.tracking) { clearTimeout(trackTimer); track.value = out.tracking; readMethod = out.trackingMethod || 'barcode'; carrier = out.carrier || ''; syncStickers(); checking = checkTracking(); }
         if (out.gc && (!picked || (!reason && out.gcVerified)) && !nocode.checked) {
           gc.value = out.gc;
@@ -986,11 +1020,14 @@
             + (out.gcMethod === 'ocr-loose' ? '<div class="gl-loose" role="status">⚠️ کڕیار کۆدەکەی تێکەڵ نووسیبوو؛ سیستەم ' + ltr(out.gc) + ' ـی دۆزییەوە. ناوەکە بپشکنە.</div>' : '');
           // The scan already asked the server who owns the code: no second lookup.
           if (out.gcVerified && out.customer) { ++lookupSeq; clearTimeout(timer); showCustomer(out.customer, note); }
-          else await lookup(note);
+          else resolving = lookup(note);
         }
         // No GC code on the label: a number registered in advance still names the customer.
-        if (checking) await checking;
+        const [file] = await Promise.all([photo, checking, resolving, typeIn.value.trim() ? null : typesReady]);
         if (!form.isConnected || form.hidden || revision !== edits) return;
+        if (file && (!selected || selectedOwner() === selected)) {
+          if (photos.add(file) && selected) labelOwners.set(file, selected);
+        }
         const boxes = Number(m.querySelector('#glBoxes').value), pieces = Number(m.querySelector('#glPieces').value);
         const confirmedCustomer = !nocode.checked && selected && selectedOwner() === selected
           && !reason && out.gcCertain === true && out.gcVerified
@@ -1026,6 +1063,7 @@
       e.preventDefault();
       const btn = form.querySelector('.gl-submit');
       if (btn.disabled || form.hidden || !form.isConnected) return;
+      if (!typeIn.value.trim()) { typeIn.focus(); typeIn.reportValidity(); return; }
       // Enter can be followed by a submit before the debounce or lookup
       // finishes. Never book a received parcel ahead of its ownership check.
       if (cleanTracking(track.value) !== checkedTracking) {

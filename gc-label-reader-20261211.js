@@ -456,7 +456,12 @@
     // fast crop only, preserving original pixels for the full-label retry.
     const width = (options.rotate || 0) % 2 ? image.height : image.width;
     const enlarge = options.crop && width < 840 ? Math.min(2.3, 1200 / width) : 1;
-    const c = canvasOf(image, { enlarge, ...options });
+    // The first pass for an isolated recipient line is already a canvas
+    // at the requested size. Keep it intact for a possible larger retry.
+    const direct = !options.crop && !options.rotate && (options.enlarge || enlarge) === 1
+      && image.getContext && Math.max(image.width,image.height) <= (options.maxSide || MAX_SIDE);
+    options.level?.();
+    const c = direct ? image : canvasOf(image, { enlarge, ...options });
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     const header = new TextEncoder().encode('P5\n' + c.width + ' ' + c.height + '\n255\n');
     const bytes = new Uint8Array(header.length + c.width * c.height);
@@ -471,7 +476,7 @@
     const span = Math.max(1, hi - lo);
     for (let i = header.length; i < bytes.length; i++) bytes[i] = ((bytes[i] - lo) * 255 / span) | 0;
     const { width: pixelsWide, height } = c;
-    c.width = 0; // Release the backing store promptly on phones during long batches.
+    if (!direct) c.width = 0; // Release the backing store promptly on phones during long batches.
     return { bytes, width: pixelsWide, height };
   }
 
@@ -483,14 +488,16 @@
     clearTimeout(barcodeIdle);
     barcodeIdle = setTimeout(() => barcodeWorker?.close(), WORKER_IDLE_MS);
     if (barcodeWorker) return barcodeWorker.ready;
-    const worker = new Worker('/gc-barcode-worker-20261218.js');
+    const worker = new Worker('/gc-barcode-worker-20261218.js?v=20261220-quick-1');
     const jobs = new Map();
-    const decoder = { ready: null, decode, close };
+    const decoder = { ready: null, decode, close, closed: false };
     barcodeWorker = decoder;
     let started, fail;
     decoder.ready = new Promise((resolve, reject) => { started = resolve; fail = reject; });
     const timer = setTimeout(close, 12000);
     function close() {
+      if (decoder.closed) return;
+      decoder.closed = true;
       clearTimeout(timer);
       if (barcodeWorker === decoder) barcodeWorker = null;
       worker.terminate();
@@ -505,7 +512,9 @@
       if (data.ready) { clearTimeout(timer); started(decoder); return; }
       jobs.get(data.id)?.(data.codes);
     };
-    function decode(canvas, thorough = true) {
+    function decode(canvas, thorough = true, probe = false) {
+      // A phone can leave the camera open beyond the worker idle timer.
+      if (decoder.closed) return getDecoder().then(engine => engine.decode(canvas, thorough, probe));
       const { width, height } = canvas;
       const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
       const id = ++sequence;
@@ -518,10 +527,21 @@
           jobs.delete(id);
           if (codes) resolve(codes); else reject(new Error('barcode_failed'));
         });
-        worker.postMessage({ id, pixels, width, height, thorough }, [pixels.buffer]);
+        worker.postMessage({ id, pixels, width, height, thorough, probe }, [pixels.buffer]);
       });
     }
     return decoder.ready;
+  }
+
+  // Start the same two local workers while a staff member is setting up
+  // a scan. No camera permission, frames or receipt data are involved.
+  // Avoid speculative requests on metered/saver or very slow networks.
+  function prepare({ print = false } = {}) {
+    const connection = root.navigator?.connection;
+    if (doc.hidden || root.navigator?.onLine === false || connection?.saveData ||
+        /^(slow-)?2g$/.test(connection?.effectiveType || '')) return;
+    try { getDecoder().catch(() => {}); } catch { /* the normal scanner has fallbacks */ }
+    if (print) getWorker().then(releaseWorkerLater, () => {});
   }
 
   // A sideways or sloping long barcode may have no scan line that
@@ -856,7 +876,12 @@
     if (Math.abs(tilt) < 0.024) tilt = 0;
     let rows = [];
     if (longLabel) ({ rows, tilt } = recipientPasses(view, corners, tilt));
-    if (tilt) {
+    // The extracted J&T line is already level. Defer the full canvas
+    // rotation until the first OCR pass that actually needs it.
+    let levelled = false;
+    function level() {
+      if (levelled || !tilt) return;
+      levelled = true;
       const copy = canvasOf(view);
       ctx.fillRect(0, 0, view.width, view.height);
       ctx.translate(view.width / 2, view.height / 2);
@@ -893,12 +918,13 @@
       passes.push({ image: view, crop, maxSide: 1200, enlarge: 1.85, psm: '11', confirmOnly: true });
     }
     passes.push({ image: view, maxSide: 1750, psm: '11' });
+    for (const pass of passes) if (pass.image === view) pass.level = level;
     return { view, passes };
   }
 
   // Called only after a stable tracking read, on the exact canvas used for
   // decoding it. Never carry text from a previous label into the next one.
-  async function readLiveCustomer(image, symbol) {
+  async function readLiveCustomer(image, symbol, retryBlank = false, onWidePass) {
     const embedded = symbol.gcCodes || [];
     const found = new Set(embedded);
     const { observe, clear, seen } = printEvidence();
@@ -908,6 +934,13 @@
       const prepared = customerView(image, symbol);
       view = prepared.view;
       for (const pass of prepared.passes) {
+        // The first exposure has already had a complete sweep. On a blank
+        // label refocus on the recipient regions, including both scales.
+        // If any code appears, keep the normal confidence and conflict checks.
+        if (!pass.crop && pass.image === view) {
+          if (retryBlank && !found.size) break;
+          onWidePass?.();
+        }
         if (pass.confirmOnly && (found.size !== 1 || certain)) continue;
         const area = ocrImage(pass.image, pass);
         const { data } = await deadline(worker.recognize(area.bytes,
@@ -1069,7 +1102,7 @@
   async function scan({ verify, codeOnly = false } = {}) {
     const picked = pickPhoto();          // must open inside the click that called scan()
     try { getDecoder().catch(() => loadZXing().catch(() => {})); } catch { /* no worker support */ }
-    getWorker().then(releaseWorkerLater, () => {});
+    if (!codeOnly) getWorker().then(releaseWorkerLater, () => {});
     const file = await picked;
     if (!file) return null;
     if (!/^image\//.test(file.type || 'image/')) throw new Error('label_not_image');
@@ -1263,6 +1296,10 @@
     const declined = new Map();      // skipped while visible, eligible again after leaving the frame
     const lastSeen = new Map();      // code → when it was last in view
     let firstRead = null;            // linear codes need two matching exposures
+    let requireFull = false;         // after a quick search, always confirm independently
+    let checkedFrame = 0;
+    let revision = 0, frameCallback = 0;
+    const current = id => id === revision && !stopped && !doc.hidden && el.isConnected;
     // A sorting sticker or shop reference may outlast the courier barcode
     // in the frame. Keep only the companions of the most recent waybill.
     const companions = new Set();
@@ -1288,7 +1325,7 @@
     const setHint = text => {
       if (hintEl.textContent !== local(text)) hintEl.textContent = local(text);
     };
-    async function take(symbol) {
+    async function take(symbol, id) {
       const { code, format } = symbol;
       const now = Date.now();
       if (parcels && symbol.rank >= 5) {
@@ -1329,13 +1366,23 @@
       const secondary = symbol.rank <= 2;
       if ((parcels && !secondary) || (customerOnly && !symbol.gcCodes.length && !parseSticker(code))) {
         setHint('کۆدی GC لەسەر لیبڵ دەخوێنرێتەوە…');
-        Object.assign(info, await readLiveCustomer(canvas, symbol));
-        if (!info.gcCertain && info.gcCodes.length <= 1 && !info.ocrIssue && !stopped && !reviewing && !doc.hidden) {
-          exposure = await refocus(info).catch(() => null) || canvas;
+        let holdUntil = 0;
+        const hold = () => {
+          if (!holdUntil && current(id) && !reviewing) {
+            setHint('هەمان پارسێل ڕابگرە و کۆدی GC و بارکۆدەکە پێکەوە پیشان بدە.');
+            holdUntil = Date.now() + 340;
+          }
+        };
+        // Let the camera focus while the text worker reads the wide
+        // fallback. Capture a fresh exposure only if that also fails.
+        Object.assign(info, await readLiveCustomer(canvas, symbol, false, hold));
+        if (!info.gcCertain && info.gcCodes.length <= 1 && !info.ocrIssue && current(id) && !reviewing) {
+          hold();
+          exposure = await refocus(info, holdUntil, id).catch(() => null) || canvas;
         }
         await reviewTail;
       }
-      if (stopped || doc.hidden || !el.isConnected) return;
+      if (!current(id)) return;
       // A caller needing evidence can copy this exact frame before returning.
       if (capture) info.image = exposure;
       info.processingMs = Math.max(0, Date.now()-identifiedAt);
@@ -1371,8 +1418,12 @@
       let results = [];
       if (decoder) {
         try {
-          const scan = !thorough && Math.max(w, h) > 1440 ? canvasOf(snapshot, { maxSide: 1440 }) : snapshot;
-          results = await scanSymbols(decoder, scan, parcels, thorough);
+          // Most phone previews are near 1440px already. Always confirm
+          // on full pixels. Repainting a second canvas costs more than
+          // scanning the modest extra area on these devices.
+          const scan = !thorough && Math.max(w, h) > 1680 ? canvasOf(snapshot, { maxSide: 1440 }) : snapshot;
+          try { results = await scanSymbols(decoder, scan, parcels, thorough); }
+          finally { if (scan !== snapshot) scan.width = 0; }
         } catch { decoder = null; await jsFallback().catch(() => {}); }
       }
       if (detector && (!results.length || (parcels && !results.some(b => carrierOf(b.rawValue))))) {
@@ -1398,16 +1449,16 @@
     // If the camera locks onto the bars before the print is in focus,
     // give it one more exposure. Decode that entire frame independently.
     // Never reuse a GC from the previous or next parcel, even on a retry.
-    async function refocus(info) {
-      setHint('هەمان پارسێل ڕابگرە و کۆدی GC و بارکۆدەکە پێکەوە پیشان بدە.');
-      await new Promise(resolve => setTimeout(resolve, 450));
-      if (stopped || reviewing || doc.hidden || !el.isConnected || video.readyState < 2) return;
+    async function refocus(info, holdUntil, id) {
+      const wait = Math.min(340, holdUntil - Date.now());
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+      if (!current(id) || reviewing || video.readyState < 2) return;
       const fresh = doc.createElement('canvas');
       fresh.width = canvas.width; fresh.height = canvas.height;
       fresh.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0, fresh.width, fresh.height);
       const symbol = await readFrame(fresh, true);
-      if (stopped || reviewing || doc.hidden || symbol.multiple || symbol.code !== info.code || symbol.format !== info.format) return;
-      const result = await readLiveCustomer(fresh, symbol);
+      if (!current(id) || reviewing || symbol.multiple || symbol.code !== info.code || symbol.format !== info.format) return;
+      const result = await readLiveCustomer(fresh, symbol, !info.gcCodes.length);
       if (!result.gcCodes.length) return;
       const codes = [...new Set([...info.gcCodes, ...result.gcCodes])];
       if (codes.length > 1) {
@@ -1420,7 +1471,7 @@
       return fresh;
     }
 
-    async function decodeFrame() {
+    async function decodeFrame(id) {
       // Freeze before *any* async detector. A bag can be replaced while a
       // detector or OCR is busy. Do not take the GC from a subsequent frame.
       const W = video.videoWidth, H = video.videoHeight;
@@ -1429,9 +1480,30 @@
       if (!w || !h) return;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       g.drawImage(video, 0, 0, w, h);
-      const thorough = ++frameNo % 3 === 0 || Boolean(firstRead);
-      const symbol = await readFrame(canvas, thorough);
-      if (stopped || reviewing || doc.hidden) return;
+      frameNo++;
+      const thorough = frameNo - checkedFrame >= 3 || Boolean(firstRead) || requireFull;
+      requireFull = false;
+      // A cheap first pass may only identify a candidate linear waybill.
+      // It cannot post, suppress a conflicting GC, pick a QR, or supply
+      // evidence. The next exposure uses every format at full accuracy.
+      if (!thorough && parcels && decoder) {
+        requireFull = true;
+        try {
+          const hint = selectBarcode(await decoder.decode(canvas, false, true), true);
+          if (!current(id) || reviewing) return;
+          if (hint.multiple) {
+            setHint('زیاتر لە یەک ژمارەی گەیاندن هەیە. تەنها یەک پارسێل پیشان بدە.');
+          } else if (sent.has(hint.code) || declined.has(hint.code)) {
+            requireFull = false;
+          } else if (hint.rank >= 5 && /^(?:code_|itf|codabar)/.test(hint.format)) {
+            firstRead = { code: hint.code, at: Date.now() };
+          }
+          return;
+        } catch { /* run the regular detector with full fallback below */ }
+      }
+      if (thorough || requireFull) checkedFrame = frameNo;
+      const symbol = await readFrame(canvas, thorough || requireFull);
+      if (!current(id) || reviewing) return;
       if (symbol.multiple) {
         firstRead = null;
         setHint('زیاتر لە یەک ژمارەی گەیاندن هەیە. تەنها یەک پارسێل پیشان بدە.');
@@ -1441,19 +1513,36 @@
       if (!symbol.code) {
         if (firstRead && Date.now() - firstRead.at > 1500) firstRead = null;
         if (symbol.gcCodes.length === 1 && !parcels) {
-          await take({ code: symbol.gcCodes[0], format: 'qr_code', gcCodes: symbol.gcCodes });
+          await take({ code: symbol.gcCodes[0], format: 'qr_code', gcCodes: symbol.gcCodes }, id);
         } else if (symbol.gcCodes.length) setHint('بارکۆد و کۆدی GC پێکەوە پیشان بدە.');
         return;
       }
-      await take(symbol);
+      await take(symbol, id);
     }
     async function tick() {
       if (stopped) return;
       const t0 = Date.now();
       if (!reviewing && !doc.hidden && t0 >= resumeAt && video.readyState >= 2 && video.videoWidth) {
-        try { await decodeFrame(); } catch { /* skip an unreadable exposure */ }
+        try { await decodeFrame(revision); } catch { /* skip an unreadable exposure */ }
       }
-      if (!stopped) timer = setTimeout(tick, Math.max(20, 95 - (Date.now() - t0)));
+      if (stopped) return;
+      // Wait for a new camera exposure when available. Slow cameras no
+      // longer decode the same preview repeatedly between video frames.
+      // Keep a watchdog for WebKit streams with suspended callbacks.
+      const waiting = firstRead || requireFull;
+      const delay = Math.max(waiting ? 5 : 14, (waiting ? 36 : 74) - (Date.now() - t0));
+      if (!doc.hidden && !reviewing && video.requestVideoFrameCallback && delay > 10) {
+        frameCallback = video.requestVideoFrameCallback(() => {
+          frameCallback = 0;
+          clearTimeout(timer);
+          if (!stopped) timer = setTimeout(tick, Math.max(0, (waiting ? 32 : 66) - (Date.now() - t0)));
+        });
+        timer = setTimeout(() => {
+          video.cancelVideoFrameCallback?.(frameCallback);
+          frameCallback = 0;
+          tick();
+        }, 145);
+      } else timer = setTimeout(tick, delay);
     }
     let opening = null;
     function start() {
@@ -1502,7 +1591,14 @@
     }
     function onVisible() {
       // Phones stop the camera in the background; start it again on return.
-      if (stopped || doc.visibilityState !== 'visible') return;
+      if (stopped) return;
+      // A background/foreground round trip can finish before a worker
+      // returns. Discard its previous read even if the page is visible now.
+      revision++;
+      firstRead = null;
+      requireFull = false;
+      if (doc.visibilityState !== 'visible') return;
+      if (!reviewing) setHint(hint);
       if (!track || track.readyState === 'ended') {
         if (stream) stream.getTracks().forEach((t) => t.stop());
         start().catch(() => { hintEl.textContent = 'کامێرا نەکرایەوە. «تەواو» دابگرە و دووبارە هەوڵ بدە.'; });
@@ -1512,6 +1608,7 @@
       if (stopped) return;
       stopped = true;
       clearTimeout(timer);
+      if (frameCallback) video.cancelVideoFrameCallback?.(frameCallback);
       if (stream) stream.getTracks().forEach((t) => t.stop());
       video.pause();
       video.srcObject = null;
@@ -1558,6 +1655,7 @@
     return ctl;
   }
 
+  api.prepare = prepare;
   api.confirmCustomer = confirmCustomer;
   api.read = read;
   api.scan = scan;

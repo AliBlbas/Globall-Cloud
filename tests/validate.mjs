@@ -276,7 +276,10 @@ const surfaceChecks = [
     return ops.includes('async function bulkReceive(load, preset = {})') && ops.includes('window.gcCargoOps = Object.freeze({ erbilScan, bulkReceive,')
       && ops.includes("fd.append('bulk', '1');") && ops.includes("fd.append('session', session);") && ops.includes("kit.post('receive_summary', { item_id: id, session, trackings:")
       && ops.includes("onCode: (code, info) => checkedScan(code, info, 'camera', info.anchor, true)") && ops.includes('await reader().confirmCustomer(')
-      && lr.includes('await readLiveCustomer(canvas, symbol)') && lr.includes("if (stopped || doc.hidden || !el.isConnected) return;")
+      && lr.includes('await readLiveCustomer(canvas, symbol, false, hold)') && lr.includes('if (!current(id)) return;')
+      && lr.includes('id === revision && !stopped && !doc.hidden && el.isConnected') && lr.includes('await decodeFrame(revision)')
+      && lr.includes('await decoder.decode(canvas, false, true)') && lr.includes('const symbol = await readFrame(canvas, thorough || requireFull)')
+      && existsSync(join(ROOT, 'tests/scanner-lifecycle.browser.mjs'))
       && existsSync(join(ROOT, 'tests/cargo-customer-check.browser.mjs')) && ops.includes("if (LR.isShopOrder?.(code)) return { code, skip: 'order' };")
       && ops.includes("kind === 'prealert_other_customer'") && ops.includes("kind === 'duplicate_parcel'") && (ops.match(/scannerInput\(input, /g) || []).length >= 3
       && ops.includes('push(before ? { ...before, retry: true } :') && existsSync(join(ROOT, 'tests/cargo-bulk-scan.browser.mjs'))

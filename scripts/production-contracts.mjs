@@ -265,7 +265,7 @@ if (!staffV5Loader.includes("const SDK_SOURCES = ['/vendor/supabase-2.120.0.js']
     || [staff, media].some((text) => text.includes('xlsx@0.18.5'))) fail('Staff Excel tools must load the patched same-origin SheetJS 0.20.3 on demand through gc-media')
   else ok('Staff Excel tools load the patched same-origin SheetJS 0.20.3 on demand through gc-media')
   const reader = read('gc-label-reader-20261211.js')
-  if (!reader.includes('/vendor/zxing-browser-0.2.1.min.js') || !reader.includes("new Worker('/gc-barcode-worker-20261218.js')")
+  if (!reader.includes('/vendor/zxing-browser-0.2.1.min.js') || !/new Worker\('\/gc-barcode-worker-20261218\.js\?v=[A-Za-z0-9._-]+'\)/.test(reader)
     || !read('gc-barcode-worker-20261218.js').includes('/vendor/zxing-wasm-3.1.9/')
     || [reader, read('gc-staff-tracking-intake.js')].some(text => text.includes('unpkg.com'))) fail('Staff barcode scanner must load ZXing from /vendor')
   else ok('Staff barcode scanner loads ZXing from /vendor')

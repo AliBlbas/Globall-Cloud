@@ -1,0 +1,145 @@
+// Exercise preparation, frame boundaries and cancellation independently of the
+// actual OCR/decoder suite. No identity, parcel or remote camera is used here.
+import assert from 'node:assert/strict';
+import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+
+const browser = await launchStaffBrowser();
+try {
+  const { page, errors } = await staffPage(browser, {
+    tab: 'loads',
+    beforeNavigate: async page => page.addInitScript(() => {
+      const WorkerClass = window.Worker;
+      const stats = window.scanStats = { starts: 0, cameras: 0, ocr: 0, probes: 0, full: 0, calls: [] };
+      const courier = rawValue => ({rawValue, format:'Code128'});
+      window.scanMode = 'blocked';
+      window.Worker = class {
+        constructor(url, options) {
+          if (!String(url).includes('/gc-barcode-worker-')) return new WorkerClass(url, options);
+          stats.starts++;
+          queueMicrotask(() => this.onmessage({data: {ready: true}}));
+        }
+        terminate() {}
+        postMessage({id, probe, thorough}) {
+          const reply = codes => this.onmessage({data: {id, codes}});
+          if (probe) {
+            stats.probes++;
+            return reply([courier('49000000000041')]);
+          }
+          if (thorough) stats.full++;
+          // A quick linear pass sees only a single waybill. The full scan
+          // can still find a second, a different bag, or an extra QR.
+          if (window.scanMode === 'blocked') return reply([courier('49000000000041'), courier('49000000000042')]);
+          if (window.scanMode === 'other') return reply([courier('49000000000042'), {rawValue:'GC-240',format:'QRCode'}]);
+          if (window.scanMode === 'paused') return reply([courier('49000000000043'), {rawValue:'GC-340',format:'QRCode'}]);
+          if (window.scanMode === 'done') return reply([courier('49000000000044'), {rawValue:'GC-340',format:'QRCode'}]);
+          reply([]);
+        }
+      };
+      window.Tesseract = { createWorker: async () => {
+        stats.ocr++;
+        return {
+          recognize: async () => {
+            if (window.scanMode === 'paused') await new Promise(resolve => { window.releaseRead = resolve; });
+            return {data: {text: 'GC-340'}};
+          },
+          terminate() {},
+        };
+      }};
+      Object.defineProperty(window,'BarcodeDetector',{configurable:true,value:undefined});
+      Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async () => {
+        stats.cameras++;
+        const sensor = document.createElement('canvas'), ctx = sensor.getContext('2d');
+        sensor.width = 620; sensor.height = 440;
+        const stream = sensor.captureStream(15);
+        const track = window.testTrack = stream.getVideoTracks()[0];
+        let i = 0;
+        const timer = setInterval(() => {
+          if (track.readyState === 'ended') { clearInterval(timer); return; }
+          ctx.fillStyle = ++i % 2 ? '#fff' : '#fefefe';
+          ctx.fillRect(0, 0, 620, 440);
+        }, 70);
+        return stream;
+      }}});
+      window.toggleVisibility = hidden => {
+        Object.defineProperty(document, 'hidden', {configurable:true,value:hidden});
+        Object.defineProperty(document, 'visibilityState', {configurable:true,value:hidden ? 'hidden' : 'visible'});
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+    }),
+  });
+  const metrics = () => page.evaluate(() => window.scanStats);
+  await page.waitForFunction(() => typeof window.gcLabelReader?.prepare === 'function');
+  const untouched = { starts: 0, cameras: 0, ocr: 0, probes: 0, full: 0, calls: [] };
+  assert.deepEqual(await metrics(), untouched);
+  await page.evaluate(() => {
+    const prepare = () => window.gcLabelReader.prepare({print:true});
+    const network = {};
+    Object.defineProperty(navigator,'connection',{configurable:true,value:network});
+    network.saveData = true; prepare();
+    network.saveData = false; network.effectiveType = 'slow-2g'; prepare();
+    network.effectiveType = '2g'; prepare();
+    network.effectiveType = '4g'; window.toggleVisibility(true); prepare(); window.toggleVisibility(false);
+    Object.defineProperty(navigator,'onLine',{configurable:true,value:false}); prepare();
+    Object.defineProperty(navigator,'onLine',{configurable:true,value:true});
+  });
+  assert.deepEqual(await metrics(), untouched);
+  await page.evaluate(() => { window.gcLabelReader.prepare(); window.gcLabelReader.prepare(); });
+  assert.deepEqual(await metrics(), {...untouched,starts:1});
+  let releaseRates, rateCalls = 0;
+  const delayed = new Promise(resolve => { releaseRates = resolve; });
+  await page.route('**/functions/v1/cargo-loads**', async route => {
+    const req = route.request(), query = new URL(req.url()).searchParams;
+    if (req.method() !== 'GET' || query.get('view') !== 'rates') return route.fallback();
+    rateCalls++;
+    assert.equal(query.get('names_only'), '1');
+    await delayed;
+    return route.fulfill({json:{ok:true,types:[{item_type:'DELAYED'}]},headers:{'access-control-allow-origin':'*'}});
+  });
+  await page.locator('[data-receive]').first().click();
+  await page.waitForFunction(() => window.scanStats.ocr === 1);
+  assert.deepEqual(await metrics(), {...untouched,starts:1,ocr:1});
+  await page.locator('#glType').fill('CHOSEN');
+  await page.locator('#glModal [data-bulk-scan]').click();
+  const bulkType = page.locator('#gcbType');
+  await bulkType.waitFor();
+  assert.equal(await bulkType.inputValue(),'CHOSEN');
+  await bulkType.fill('STAFF CHOICE');
+  releaseRates();
+  await page.waitForFunction(() => document.querySelector('#gcbTypes option')?.value === 'DELAYED');
+  assert.equal(await bulkType.inputValue(),'STAFF CHOICE');
+  assert.equal(rateCalls,1);
+  assert.deepEqual(await metrics(), {...untouched,starts:1,ocr:1});
+  await page.evaluate(() => window.gcCargoKit.closeModal());
+  console.log('✓ Single and continuous intake open before type names arrive and keep edits while sharing a single lookup');
+  console.log('✓ No camera or OCR on initial load. Data saver, slow networks, hidden and offline tabs skip preparation');
+  await page.evaluate(async () => {
+    window.scanControl = await window.gcLabelReader.live({parcels:true,onCode: (code,info) => {
+      window.scanStats.calls.push({code,reason:window.gcLabelReader.customerCheck('GC-340',info).reason});
+      return true;
+    }});
+  });
+  await page.waitForFunction(() => window.scanStats.probes >= 2 && window.scanStats.full >= 2);
+  assert.deepEqual((await metrics()).calls, []);
+  await page.evaluate(() => { window.scanMode = 'other'; });
+  await page.waitForFunction(() => window.scanStats.calls.length > 0);
+  assert.deepEqual((await metrics()).calls,[{code:'49000000000042',reason:'multiple'}]);
+  console.log('✓ A quick reading cannot submit two waybills or hide a conflicting GC in the full exposure');
+  await page.evaluate(() => { window.scanMode = 'paused'; });
+  await page.waitForFunction(() => typeof window.releaseRead === 'function');
+  await page.evaluate(() => {
+    window.toggleVisibility(true);
+    window.toggleVisibility(false);
+    window.scanMode = 'done';
+    window.releaseRead();
+  });
+  await page.waitForFunction(() => window.scanStats.calls.some(row => row.code === '49000000000044'));
+  await page.evaluate(() => window.scanControl.stop());
+  const result = await metrics();
+  assert.equal(result.ocr,1);
+  assert.equal(result.starts,1);
+  assert.equal(result.cameras,1);
+  assert.deepEqual(result.calls,[{code:'49000000000042',reason:'multiple'},{code:'49000000000044',reason:''}]);
+  assert.equal(await page.evaluate(() => window.testTrack.readyState), 'ended');
+  assert.deepEqual(errors, []);
+  console.log('✓ A hidden and reopened tab ignores the outstanding OCR result and reads the current parcel exactly once');
+} finally { await browser.close(); }

@@ -258,17 +258,29 @@ try {
   // A customer can change after OCR while the server is checking the number.
   // The old response must not submit the operator's newly edited form.
   await open('GC-244');
+  await page.evaluate(() => {
+    const media = window.gcMedia;
+    window.gcMedia = { ...media, shrinkImage: async file => {
+      await new Promise(resolve => { window.finishCompression = resolve; });
+      window.gcMedia = media;
+      return media.shrinkImage(file);
+    }};
+  });
   let unblock;
   const gate = new Promise(resolve => { unblock = resolve; });
   const waiting = page.waitForRequest(req => req.url().includes('tracking=JTE300000000166'));
   await page.route('**/*tracking=JTE300000000166*', async route => { await gate; await route.fallback(); }, { times: 1 });
   await upload('JTE300000000166', 'GC-244', 'plain');
   await waiting;
+  assert.equal(await page.evaluate(() => typeof window.finishCompression), 'function',
+    'The ownership request must start before image compression finishes');
   assert.equal(await q('.gl-submit').isDisabled(), true);
   await q('#glGc').fill('GC-370');
   unblock();
+  await page.evaluate(() => window.finishCompression());
   await page.waitForFunction(() => !document.querySelector('#glModal [data-scan]')?.disabled);
   assert.equal(await q('#glGc').inputValue(), 'GC-370');
+  assert.equal(await page.locator('#glModal .gl-photos [data-rm]').count(),0,'Old photo discarded after customer change');
   assert.equal(posts.length, 3);
   await close();
   console.log('✓ Editing a customer during the ownership check cancels automatic receipt');
