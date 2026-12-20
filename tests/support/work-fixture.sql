@@ -2,19 +2,7 @@
 \ir staff-fixture.sql
 \ir ../../supabase/migrations/20261219085958_my_staff_sessions.sql
 alter table public.customer_directory add column id uuid primary key,add column gc_code text,add column code text;
-create table public.cargo_loads(id uuid primary key,load_code text,origin text,status text);
-create table public.cargo_load_items(id uuid primary key,load_id uuid references public.cargo_loads,
-  directory_customer_id uuid,gc_code text,customer_label text,boxes int,pieces int,item_type text,
-  delivered_at timestamptz,delivery_receiver text,delivery_photos jsonb default '[]'::jsonb);
-create table public.cargo_parcels(id uuid primary key,tracking_number text,kind text,item_id uuid,load_id uuid,
-  directory_customer_id uuid,gc_code text,carton_no int,carton_total int);
-create table public.gc_cost_gaps(id uuid,load_id uuid,load_code text,origin text,mode text,status text,
-  gc_code text,customer_label text,item_type text,billing_unit text,quantity_missing bool,price_missing bool,carrier_missing bool);
-create table public.ledger_cash_entries(id uuid primary key,entry_date date,amount numeric,currency text,
-  source_ref text,direction text,branch text);
-create table public.gc_stocktakes(id uuid primary key,bin text,depot text,kind text,created_at timestamptz default now());
-create table public.gc_stocktake_results(id uuid primary key,stocktake_id uuid,expected int,matched int,extra int);
-create table public.gc_live_stops(id uuid primary key,trip_id uuid,reference text,position int,updated_at timestamptz,revision int,state text);
+\ir work-relations.sql
 insert into public.cargo_loads values (fixture.id(100),'DU-T1','dubai','receiving'),(fixture.id(101),'CN-T1','china','receiving'),
  (fixture.id(102),'DU-T2','dubai','arrived');
 insert into public.customer_directory(id,gc_code) values (fixture.id(80),'GC-244');

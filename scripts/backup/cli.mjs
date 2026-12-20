@@ -25,7 +25,7 @@ import { dbdevMeta, supplyLegacyDbdev } from './dbdev.mjs'
 import { createStorageClient } from './storage.mjs'
 import {
   BACKUP_KEYS, PRODUCTION_REF, validateProductionSetting,
-  DB_FILES, DEFAULT_BUCKET, MANAGED_SCHEMAS, QUIET_OUTBOUND_SQL, REVIEW_TABLES, assertRestoreTarget, createGpg, CRON_JOB_LINE,
+  DB_FILES, DEFAULT_BUCKET, MANAGED_SCHEMAS, QUIET_OUTBOUND_SQL, REVIEW_TABLES, WORK_EVENTS, assertRestoreTarget, createGpg, CRON_JOB_LINE,
   formatBytes, isStamp, keys, mapLimit, planDataRestore, projectRefFromUrl, qualified, requireEnv, rowCounts,
   sample, sanitizePsqlOutput, sha256Hex, shrinkingTables, stampOf,
 } from './lib.mjs'
@@ -582,7 +582,12 @@ async function restoreDb(args) {
          or pg_catalog.to_regprocedure('private.gc_owner_state()') is not null
          or pg_catalog.to_regclass('private.gc_access_history_id_seq') is not null
          or pg_catalog.to_regclass('private.gc_organization_owner') is not null
-         or pg_catalog.to_regclass('private.gc_access_history') is not null then
+         or pg_catalog.to_regclass('private.gc_access_history') is not null
+         or pg_catalog.to_regclass('private.gc_work_events') is not null
+         or pg_catalog.to_regprocedure('public.gc_work_queue(jsonb)') is not null
+         or exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
+              where n.nspname='private' and p.proname in ('gc_work_queue','gc_work_permitted','gc_work_assignable',
+                'gc_work_code','gc_work_recipients','gc_work_sources','gc_work_rows')) then
         raise exception 'Private review already installed. Restore to a fresh database.';
       end if;
     end $gc_fresh$;`)
@@ -592,8 +597,11 @@ async function restoreDb(args) {
     // pg_dump omits revocations for roles without a source grant. Supabase
     // templates may grant EXECUTE directly to anon and service_role on new
     // public functions. Preserve the review migration's authenticated-only
-    // wrapper, and check the whole boundary before copying any private rows.
-    argv.push('-c', 'REVOKE EXECUTE ON FUNCTION public.gc_owner_control(text,uuid,timestamptz,text) FROM PUBLIC, anon, service_role',
+    // wrappers. Older backups have no work register. Use only these fixed
+    // signatures, then check the whole boundary before copying private rows.
+    const wrappers = ['public.gc_owner_control(text,uuid,timestamptz,text)']
+    if (plan.hasWork) wrappers.push('public.gc_work_queue(jsonb)')
+    argv.push('-c', `REVOKE EXECUTE ON FUNCTION ${wrappers.join(', ')} FROM PUBLIC, anon, service_role`,
       '-v', 'gc_applying_restore=1', '-f', reviewCheck)
   }
   argv.push('-c', 'SET session_replication_role = replica', '-f', planned)
@@ -667,9 +675,11 @@ async function checkRestore(args) {
   // A row count cannot show whether the restored permissions still protect
   // private reviews. Earlier sets predate both tables and can still be checked.
   let privateAccess = null
-  if (REVIEW_TABLES.some(t => Object.hasOwn(manifest.row_counts, t))) {
+  const protectedTables = Object.hasOwn(manifest.row_counts, WORK_EVENTS)
+    ? [...REVIEW_TABLES, WORK_EVENTS] : REVIEW_TABLES
+  if (protectedTables.some(t => Object.hasOwn(manifest.row_counts, t))) {
     privateAccess = false
-    if (REVIEW_TABLES.every(t => tables.includes(t) && actual.has(t))) {
+    if (protectedTables.every(t => tables.includes(t) && actual.has(t))) {
       // Use only the reviewed query beside this CLI, never SQL in the backup.
       // Keep all raw output private, including errors from a changed destination.
       const check = await psql(dbUrl, ['-qAt', '-v', 'ON_ERROR_STOP=1',

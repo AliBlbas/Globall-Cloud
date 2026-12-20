@@ -18,6 +18,13 @@ begin
       or public.gc_owner_control() is distinct from '{"state":"standard"}'::jsonb then
     raise exception 'restored review permissions do not match the empty fixture';
   end if;
+  if exists (select 1 from private.gc_work_events)
+      or has_function_privilege('anon','public.gc_work_queue(jsonb)','execute')
+      or has_function_privilege('service_role','public.gc_work_queue(jsonb)','execute')
+      or not has_function_privilege('authenticated','public.gc_work_queue(jsonb)','execute')
+      or has_table_privilege('authenticated','private.gc_work_events','select,insert,update,delete') then
+    raise exception 'restored work history or permissions differ from the empty fixture';
+  end if;
   select count(*) into n from public.shipments;
   if n <> 250 then raise exception 'shipments: expected 250 rows, got %', n; end if;
 
@@ -44,8 +51,8 @@ begin
   if t is distinct from 'selftest-nightly:false' then raise exception 'cron jobs: expected selftest-nightly kept but switched off, got %', t; end if;
 
   -- The next id is past the ones the backup already used (sequences restored).
-  n := nextval(pg_get_serial_sequence('public.customer_directory', 'id'));
-  if n <= (select max(id) from public.customer_directory) then raise exception 'sequences were not restored (next id %)', n; end if;
+  n := nextval(pg_get_serial_sequence('public.customer_directory', 'serial_no'));
+  if n <= (select max(serial_no) from public.customer_directory) then raise exception 'sequences were not restored (next id %)', n; end if;
 end
 $check$;
 

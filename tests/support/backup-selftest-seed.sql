@@ -17,7 +17,9 @@ create extension "supabase-dbdev" with schema "public" version '0.0.5';
 create schema if not exists private;
 
 create table public.customer_directory (
-  id bigserial primary key,
+  id uuid primary key default gen_random_uuid(),
+  serial_no bigserial unique,
+  auth_user_id uuid, gc_code text, code text,
   user_id uuid unique,
   created_at timestamptz not null default now()
 );
@@ -66,3 +68,10 @@ create table public.staff (
 alter table public.staff enable row level security;
 grant usage on schema private to authenticated;
 \ir ../../supabase/migrations/20261219010339_owner_access_review.sql
+
+-- Include an empty work history. A Supabase template grants EXECUTE on
+-- new public functions to multiple API roles. An ordinary pg_dump may not
+-- remove the extra grants for either of the two public review wrappers.
+\ir work-relations.sql
+\ir ../../supabase/migrations/20261219085958_my_staff_sessions.sql
+\ir ../../supabase/migrations/20261220215353_operational_review_queue.sql

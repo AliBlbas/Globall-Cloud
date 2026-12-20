@@ -260,6 +260,7 @@ export const CRON_JOB_LINE = /^SELECT cron\.alter_job\(cron\.schedule\(/gm
 
 const SETVAL_RE = /^SELECT pg_catalog\.setval\('((?:[^']|'')+)', -?\d+, (?:true|false)\);$/
 
+export const WORK_EVENTS = 'private.gc_work_events'
 export const REVIEW_TABLES = ['private.gc_organization_owner', 'private.gc_access_history']
 
 // Adapt data.sql to the database it is restored into.
@@ -282,7 +283,8 @@ export function planDataRestore(text, target, { managed = MANAGED_SCHEMAS } = {}
   const replace = new Map()
   const reviewBlocks = REVIEW_TABLES.map(t => blocks.some(b => `${b.schema}.${b.table}` === t))
   const hasReview = reviewBlocks.every(Boolean)
-  if (!hasReview && reviewBlocks.some(Boolean)) errors.push('Incomplete private review tables in the backup')
+  const hasWork = blocks.some(b => `${b.schema}.${b.table}` === WORK_EVENTS)
+  if (!hasReview && (hasWork || reviewBlocks.some(Boolean))) errors.push('Incomplete private review tables in the backup')
   for (const b of blocks) {
     if (!managed.has(b.schema)) continue
     const id = `${b.schema}.${b.table}`
@@ -326,7 +328,7 @@ export function planDataRestore(text, target, { managed = MANAGED_SCHEMAS } = {}
     out.push('\\.')
     i = block.end
   }
-  return { ok: true, hasReview, errors, skipped, droppedColumns, notRestored, sql: out.join('\n') }
+  return { ok: true, hasReview, hasWork, errors, skipped, droppedColumns, notRestored, sql: out.join('\n') }
 }
 
 // Statements run inside the restore transaction, after the data load. A drill

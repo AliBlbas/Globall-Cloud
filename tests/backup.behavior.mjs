@@ -179,7 +179,11 @@ const plan = planDataRestore(dump, target)
 const emptyTable = name => `COPY "private"."${name}" ("id") FROM stdin;\n\\.\n`
 const reviews = emptyTable('gc_organization_owner') + emptyTable('gc_access_history')
 check('empty review tables still require checking privileges', planDataRestore(reviews, new Map()).hasReview === true)
-check('ordinary dumps do not trigger changes to access permissions', plan.hasReview === false)
+const withWork = reviews + emptyTable('gc_work_events')
+check('work reviews are additive, including empty history, and require both private review tables',
+  planDataRestore(withWork, new Map()).hasWork && !planDataRestore(reviews, new Map()).hasWork &&
+  !planDataRestore(emptyTable('gc_work_events'), new Map()).ok)
+check('ordinary dumps do not trigger changes to access permissions', plan.hasReview === false && !plan.hasWork)
 check('an incomplete private review cannot be loaded', !planDataRestore(emptyTable('gc_organization_owner'), new Map()).ok
   && !planDataRestore(emptyTable('gc_access_history'), new Map()).ok)
 check('restore plan drops a managed column the target lacks and skips an empty managed table it lacks', plan.ok && same(plan.skipped, ['storage.vector_indexes']) && same(plan.droppedColumns, [{ table: 'auth.users', columns: ['new_col'], rows: 2 }]))
@@ -439,6 +443,10 @@ async function runCliChecks() {
       '#!/bin/sh',
       'case "$*" in',
       `  *--single-transaction*restored-access.sql*)`,
+      `    case "$FAKE_WORK:$*" in`,
+      `      1:*'private.gc_work_events'*'Private review already installed'*'schema.sql'*'REVOKE EXECUTE ON FUNCTION public.gc_owner_control(text,uuid,timestamptz,text), public.gc_work_queue(jsonb) FROM PUBLIC, anon, service_role'*) ;;`,
+      `      1:*|*'schema.sql'*'public.gc_work_queue(jsonb)'*) exit 96 ;;`,
+      `    esac`,
       `    case "$*" in *'Private review already installed'*'schema.sql'*'REVOKE EXECUTE ON FUNCTION public.gc_owner_control'*'gc_applying_restore=1'*'/scripts/backup/restored-access.sql'*'data.planned.sql'*) exit 0 ;; *) exit 98 ;; esac ;;`,
       `  *--single-transaction*) if [ "$FAKE_REQUIRE_REVIEW" = 1 ]; then exit 97; fi ;;`,
       `  *restored-access.sql*)`,
@@ -468,6 +476,9 @@ async function runCliChecks() {
     writeFileSync(join(controlsDir,'data.sql'),reviews)
     r = await cli(['restore-db','--dir',controlsDir,'--db-url',localDb], { FAKE_REQUIRE_REVIEW:'1', PATH: `${fakeBin}:${process.env.PATH}` })
     check('new review permissions are checked before importing rows in the same transaction',r.code === 0)
+    writeFileSync(join(controlsDir,'data.sql'),withWork)
+    r = await cli(['restore-db','--dir',controlsDir,'--db-url',localDb], { FAKE_WORK:'1', FAKE_REQUIRE_REVIEW:'1', PATH: `${fakeBin}:${process.env.PATH}` })
+    check('only a work backup also strips template grants from the new queue wrapper before checking and copying',r.code === 0)
     const compareDir = join(work, 'check-copy')
     mkdirSync(compareDir)
     const compare = async (row_counts, access, report = {}, options = {}) => {
@@ -478,6 +489,8 @@ async function runCliChecks() {
     }
     const comparison = () => JSON.parse(readFileSync(join(compareDir,'check-report.json'),'utf8'))
     const both = {'private.gc_organization_owner':0,'private.gc_access_history':1}
+    r = await compare({...both,'private.gc_work_events':0}, 't', {skipped:['private.gc_work_events']})
+    check('a missing or skipped work register cannot pass the private comparison', r.code !== 0 && comparison().private_access === false)
     const earlier = {'public.shipments':1}
     r = await compare(earlier,'failed')
     check('old backups without the review tables remain verifiable', r.code === 0 && comparison().private_access === null)

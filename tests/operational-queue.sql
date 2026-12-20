@@ -174,6 +174,15 @@ select fixture.check_ok(not exists(select 1 from public.cargo_load_items where i
 \ir ../scripts/backup/restored-access.sql
 select fixture.check_ok(:'gc_private_access_ok'::boolean,'combined private history and review access after restore');
 savepoint drift;
+-- A new Supabase template can grant EXECUTE directly on both public
+-- wrappers. A schema-only dump does not override these extra grants.
+grant execute on function public.gc_work_queue(jsonb) to anon,service_role;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'restore rejects unexpected template grants on the queue');
+revoke execute on function public.gc_owner_control(text,uuid,timestamptz,text), public.gc_work_queue(jsonb) from public,anon,service_role;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(:'gc_private_access_ok'::boolean,'stripping the template grants preserves authenticated access and private history');
+rollback to drift;
 grant select (note) on private.gc_work_events to authenticated;
 \ir ../scripts/backup/restored-access.sql
 select fixture.check_ok(not :'gc_private_access_ok'::boolean,'restore rejects exposed review notes');
