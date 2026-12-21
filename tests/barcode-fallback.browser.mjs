@@ -1,7 +1,7 @@
 // Camera failures, missing local workers and partial native support. No
 // physical camera, customer account, backend or production writes involved.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 
 const browser = await launchStaffBrowser();
 try {
@@ -85,13 +85,17 @@ try {
       return decision;
     }});
   });
-  await page.waitForSelector('.gc-lr-review[open][data-reason="missing"]', { timeout: 13000 });
-  await page.evaluate(() => window.GCLocale.set('en'));
+  const review = page.locator('.gc-lr-review[open][data-reason="missing"]');
+  await review.waitFor({ timeout: 13000 });
+  for (const lang of ['ar', 'ckb', 'en']) {
+    await setSiteLanguage(page, lang);
+    assert.ok(await review.isVisible(), 'Missing GC still requires a decision in ' + lang);
+    assert.deepEqual(await page.evaluate(() => window.calls), []);
+  }
   assert.match(await page.locator('#gcLrGuidance').innerText(), /text reader is unavailable/i);
   assert.deepEqual(await page.evaluate(() => [window.requests, window.attempts >= 2]), [1, true]);
   console.log('✓ A stalled first frame recovers on the same camera stream');
   assert.deepEqual(await page.evaluate(() => window.requestedFormats), ['aztec','pdf417','upc_e']);
-  assert.deepEqual(await page.evaluate(() => window.calls), []);
   await page.evaluate(() => window.ctl.stop());
   await page.waitForFunction(() => window.calls.length > 0);
   assert.deepEqual(await page.evaluate(() => window.calls), [{ decision: 'skip', code:'49000000000072', gc:'', format:'aztec' }]);
