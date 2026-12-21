@@ -243,6 +243,10 @@ function failure(req: Request, e: unknown) {
   const m = e && typeof e === 'object' ? String((e as any).message || '') : ''
   const code = e && typeof e === 'object' ? String((e as any).code || '') : ''
   if (/gc_forbidden/.test(m)) return json(req, { error: 'Forbidden' }, 403)
+  if (/gc_receipt_required/.test(m)) return json(req,{error:'This line needs the customer receipt code.',code:'receipt_required'},409)
+  if (/gc_loading_incomplete/.test(m)) return json(req, { error: 'Verify all cartons before dispatch.', code:'loading_incomplete' }, 409)
+  if (/gc_loading_changed/.test(m)) return json(req, { error: 'The load changed. Refresh the loading list.', code:'loading_changed' }, 409)
+  if (/gc_loading_invalid/.test(m)) return json(req, { error: 'Invalid loading scan', code:'loading_invalid' }, 400)
   if (/cargo_pack_changed/.test(m)) return json(req, { error: packingChanged().message, code: 'pack_changed' }, 409)
   if (/cargo_pack_invalid/.test(m)) return json(req, { error: 'Check the selected waybills.', code: 'pack_invalid' }, 400)
   if (/cargo_pack_customer/.test(m)) return json(req, { error: 'Check the customer code and status.', code: 'pack_customer' }, 409)
@@ -1027,6 +1031,59 @@ async function updateLoad(admin: any, staff: any, can: Caps, body: any) {
   return { load: loadOut(data, can) }
 }
 
+async function loadingBoard(admin: any, staff: any, can: Caps, url: URL) {
+  if (!can.origins.length) throw forbidden()
+  const id = uuid(url.searchParams.get('id'), 'Load')
+  const tab = url.searchParams.get('tab') || 'missing'
+  const skip = wholeNumber(url.searchParams.get('skip'), 'Offset', 10000000)
+  if (!['missing','checked','issues'].includes(tab)) throw bad('Unknown loading list')
+  const {data, error} = await admin.rpc('gc_loading_board_v1', {
+    p_load:id, p_actor:staff.id, p_tab:tab, p_skip:skip
+  })
+  if (error) throw error
+  if (!data || data.tab !== tab || !Array.isArray(data.rows) || !Number.isInteger(data.pass) ||
+      typeof data.ready !== 'boolean') throw new Error('Incomplete loading list')
+  return data
+}
+async function checkLoading(admin: any, staff: any, can: Caps, body: any, undo: boolean) {
+  if (!can.origins.length) throw forbidden()
+  const code = typeof body.tracking === 'string' && cleanTracking(body.tracking)
+  if (!code || !Number.isSafeInteger(body.pass) || body.pass < 1) throw bad('Invalid loading scan')
+  const {data, error} = await admin.rpc('gc_check_loading_v1', {
+    p_load:uuid(body.load_id, 'Load'), p_actor:staff.id, p_pass:body.pass, p_tracking:code,
+    p_undo:undo ? uuid(body.mark, 'Check') : null
+  })
+  if (error) throw error
+  return loadingResult(data,code,body.pass,undo)
+}
+function loadingResult(data:any,code:string,pass:number,undo:boolean) {
+  const result = data?.result
+  if (['inner','other','unknown','held'].includes(result)) {
+    return {result, ...(result === 'inner' ? {outer:data.outer} : {})}
+  }
+  if (!(undo ? result==='unloaded' : result==='loaded' || result==='duplicate') || data.code!==code ||
+    data.pass!==pass || !Number.isSafeInteger(data.checked) || data.checked < 0 || !data.mark) {
+    throw new Error('Loading scan was not confirmed')
+  }
+  return data
+}
+
+async function loadingBatch(admin:any,staff:any,can:Caps,body:any) {
+  if (!can.origins.length) throw forbidden()
+  if (!Array.isArray(body.codes)||body.codes.length<2||body.codes.length>16||!Number.isSafeInteger(body.pass)||body.pass<1) throw bad('Invalid loading scan')
+  const codes:string[]=body.codes.map((s:unknown)=>typeof s==='string'?cleanTracking(s):'')
+  if(codes.some(code=>!code)||new Set(codes).size!==codes.length) throw bad('Invalid loading scan')
+  const {data,error}=await admin.rpc('gc_check_loading_batch_v1',{
+    p_load:uuid(body.load_id,'Load'),p_actor:staff.id,p_pass:body.pass,p_codes:codes
+  })
+  if(error) throw error
+  if(!Array.isArray(data)||data.length!==codes.length)throw new Error('Incomplete scan results')
+  return codes.map((code,i)=>{
+    if(data[i]?.code!==code)throw new Error('Incomplete scan results')
+    return {code,scan:loadingResult(data[i].scan,code,body.pass,false)}
+  })
+}
+
 async function setLoadStatus(admin: any, staff: any, can: Caps, body: any) {
   const id = uuid(body.id, 'Load id')
   const to = text(body.status)
@@ -1043,7 +1100,14 @@ async function setLoadStatus(admin: any, staff: any, can: Caps, body: any) {
   if (to === 'arrived') patch.arrived_at = load.arrived_at || now
   if (to === 'closed') patch.closed_at = now
   if (load.status === 'closed') patch.closed_at = null
-  const { data, error } = await admin.from('cargo_loads').update(patch).eq('id', id).eq('status', load.status).select('*').maybeSingle()
+  const dispatching = load.status==='receiving' && to==='shipped' && ['china','dubai'].includes(originOf(load))
+  // Revalidate the pass in the same write. The database checks the actual live units under lock.
+  if (dispatching && (!atOrigin(can, load) || !Number.isInteger(load.loading_pass) || body.pass!==load.loading_pass)) {
+    throw new Fail(409,'Verify all cartons before dispatch.',{ code:'loading_incomplete' })
+  }
+  let change = admin.from('cargo_loads').update(patch).eq('id', id).eq('status', load.status)
+  if (dispatching) change=change.eq('loading_pass',body.pass)
+  const { data, error } = await change.select('*').maybeSingle()
   if (error) throw error
   if (!data) throw new Fail(409, 'The load changed meanwhile. Reload and try again.')
   await audit(admin, staff, 'load_status', id, { from: load.status, to })
@@ -1616,10 +1680,16 @@ async function deliveryLookup(admin: any, can: Caps, url: URL) {
     key = String(c.id); label = c.name ?? null
   }
   const rows = await openLinesOf(admin, key)
-  const loads = await loadsById(admin, rows.map((r: any) => String(r.load_id)))
+  const [loads,guarded] = await Promise.all([
+    loadsById(admin, rows.map((r: any) => String(r.load_id))),
+    UUID.test(key) && rows.length ? admin.from('gc_receipt_codes').select('item_id').eq('customer_id',key)
+      .is('cancelled_at',null).is('verified_at',null).in('item_id',rows.map((r:any)=>r.id)) : {data:[]},
+  ])
+  if (guarded.error) throw guarded.error
+  const protectedIds = new Set((guarded.data??[]).map((g:any)=>g.item_id))
   // Reuse the same physical counts as Erbil without loading every parcel on every open line.
   const shaped = rows.filter((r: any) => loads.get(String(r.load_id))?.status !== 'closed')
-    .map((r: any) => ({ ready: Boolean(r.erbil_arrived_at && !r.pending_packed), out: lineWithLoad(r, loads.get(String(r.load_id)), can) }))
+    .map((r: any) => ({ ready: Boolean(r.erbil_arrived_at && !r.pending_packed), out: {...lineWithLoad(r, loads.get(String(r.load_id)), can),receipt_required:protectedIds.has(r.id)} }))
   const first = rows[0]
   return {
     customer: (await directoryCustomer(admin, UUID.test(key) ? key : null)) ?? { id: null, gc_code: first?.gc_code ?? null, name: first?.customer_label ?? label },
@@ -1644,6 +1714,8 @@ async function deliver(admin: any, staff: any, can: Caps, form: FormData) {
   const raw = form.getAll('item_ids').flatMap((v) => String(v).split(',')).map((v) => v.trim()).filter(Boolean)
   const ids = [...new Set(raw.map((v) => uuid(v, 'Line')))]
   if (!ids.length || ids.length > 200) throw bad('Choose 1 to 200 lines')
+  const pin = String(form.get('receipt_code') ?? '').trim()
+  if (pin && (!/^[0-9]{8}$/.test(pin) || ids.length !== 1)) throw new Fail(400,'Use one line with its 8-digit receipt code.',{ code:'receipt_one' })
   const receiver = shortText(form.get('receiver'), 'Receiver', 120)
   const fieldDriver = ['driver', 'delivery'].includes(String(staff.role)) ? (text(staff.full_name).slice(0, 80) || null) : null
   const driver = shortText(form.get('delivery_driver'), 'Driver', 80) ?? fieldDriver
@@ -1656,9 +1728,19 @@ async function deliver(admin: any, staff: any, can: Caps, form: FormData) {
   if ((rows ?? []).some((r: any) => !r.erbil_arrived_at)) throw new Fail(409, 'Goods must arrive in Erbil before delivery', { code: 'not_arrived' })
   if ((rows ?? []).some((r: any) => r.delivered_at)) throw new Fail(409, 'These goods were already delivered.', { code: 'already_delivered' })
   const up = await uploadPhotos(admin, form, `cargo/delivery/${new Date().toISOString().slice(0, 10)}`, true)
-  const r = await admin.rpc('cargo_deliver_v1', { p_item_ids: ids, p_actor: staff.id, p_driver: driver, p_receiver: receiver, p_photos: up.photos })
-  if (r.error) { await admin.storage.from(BUCKET).remove(up.paths); throw r.error }
-  const updated: any[] = (Array.isArray(r.data) ? r.data : (r.data ? [r.data] : [])).map(shape)
+  const proof = {p_actor:staff.id,p_driver:driver,p_receiver:receiver,p_photos:up.photos}
+  const r = pin
+    ? await admin.rpc('gc_receipt_deliver_v1',{...proof,p_pin:pin,p_item:ids[0],
+        p_trip:null,p_key:null,p_stop:null,p_revision:null,p_fields:null})
+    : await admin.rpc('cargo_deliver_v1', { p_item_ids: ids, ...proof })
+  if (r.error || (pin && r.data?.mismatch)) {
+    await admin.storage.from(BUCKET).remove(up.paths)
+    if (r.error) throw r.error
+    throw new Fail(409,'Invalid or expired receipt code.',{code:'receipt_mismatch'})
+  }
+  const delivered = pin ? r.data?.items : r.data
+  if (pin && (!Array.isArray(delivered) || delivered.length!==1 || delivered[0].id!==ids[0])) throw new Fail(503,'Check the recorded handover.')
+  const updated: any[] = (Array.isArray(delivered) ? delivered : (delivered ? [delivered] : [])).map(shape)
   const loads = await loadsById(admin, updated.map((i) => String(i.load_id)))
   for (const item of updated) {
     await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:delivered`, 'cargo_delivered', 'کاڵاکانت گەیەندران',
@@ -1900,6 +1982,7 @@ Deno.serve(async (req) => {
       const view = text(url.searchParams.get('view')) || 'loads'
       if (view === 'loads') return json(req, { ok: true, can, ...(await listLoads(admin, can, url)) })
       if (view === 'load') return json(req, { ok: true, can, ...(await loadDetail(admin, can, uuid(url.searchParams.get('id'), 'Load id'))) })
+      if (view === 'loading') return json(req, {ok:true, board:await loadingBoard(admin,staff,can,url)})
       if (view === 'packing') return json(req, { ok: true, ...(await packingView(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
       if (view === 'item') return json(req, { ok: true, can, ...(await itemDetail(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
       if (view === 'rates') return json(req, { ok: true, can, ...(await rates(admin, can, url.searchParams.get('origin') || 'dubai', url.searchParams.get('mode') || 'land', url.searchParams.get('names_only') === '1')) })
@@ -1929,6 +2012,10 @@ Deno.serve(async (req) => {
     const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data : body
     if (action === 'create_load') return json(req, { ok: true, ...(await createLoad(admin, staff, can, data)) })
     if (action === 'update_load') return json(req, { ok: true, ...(await updateLoad(admin, staff, can, data)) })
+    if (action === 'check_loading_batch') return json(req,{ok:true,results:await loadingBatch(admin,staff,can,data)})
+    if (action === 'check_loading' || action === 'undo_loading') {
+      return json(req, {ok:true, scan:await checkLoading(admin,staff,can,data,action==='undo_loading')})
+    }
     if (action === 'set_load_status') return json(req, { ok: true, ...(await setLoadStatus(admin, staff, can, data)) })
     if (action === 'update_item') return json(req, { ok: true, ...(await updateItem(admin, staff, can, data)) })
     if (action === 'mark_delivered') return json(req, { ok: true, ...(await markDelivered(admin, staff, can, data)) })

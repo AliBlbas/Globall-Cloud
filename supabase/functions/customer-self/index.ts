@@ -391,6 +391,27 @@ Deno.serve(async (req) => {
     if (req.method === 'POST') {
       // The request body was parsed once above; reusing it avoids consuming the stream twice.
 
+      if (['parcel_journey','receipt_code','receipt_cancel'].includes(action)) {
+        const item = typeof data.item === 'string' ? data.item : ''
+        const skip = data.skip ?? 0
+        if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(item) ||
+            typeof skip !== 'number' || !Number.isSafeInteger(skip) || skip < 0 || skip > 1000000)
+          return json(req,{error:'Invalid line.'},400)
+        // Never accept an account ID, GC code, phone or user ID from this request.
+        const scope = { p_user:user.id, p_customer:customer.id, p_item:item }
+        const reading = action === 'parcel_journey'
+        const {data: value,error} = reading
+          ? await service.rpc('gc_customer_journey_v1', {...scope,p_skip:skip})
+          : await service.rpc('gc_receipt_request_v1', {...scope,p_issue:action === 'receipt_code'})
+        if (error) return json(req,{error:'Temporarily unavailable.'},503)
+        if (!value) return json(req,{error:'Unavailable line.',code:'line_unavailable'},409)
+        if (value.limited) return json(req,{error:'Try again later.',code:'receipt_limit'},429)
+        if (reading) return json(req,{ok:true,journey:value})
+        if (action === 'receipt_cancel') return json(req,{ok:true,cancelled:true})
+        if (typeof value.pin !== 'string'||!/^[0-9]{8}$/.test(value.pin)) return json(req,{error:'Temporarily unavailable.'},503)
+        return json(req,{ok:true,pin:value.pin,expires_at:value.expires_at,lifetime:value.lifetime})
+      }
+
       if (action === 'update_profile') {
         const name = text(data.full_name, 160)
         const phone = text(data.phone, 40)

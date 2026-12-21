@@ -640,7 +640,10 @@
     const acts = ['<button type="button" class="btn gl-skip-items" data-show-items>ناوەڕۆکی بار</button>'];
     if (st === 'receiving' && here) acts.push('<button class="btn primary" data-receive>+ وەرگرتنی کاڵا</button>');
     if (st === 'receiving' && here && typeof ops()?.bulkReceive === 'function') acts.push('<button class="btn primary" data-bulk-scan>زۆر پارسێل · کامێرای بەردەوام</button>');
-    if (st === 'receiving' && (here || can.rates)) acts.push('<button class="btn" data-status="shipped">داخستن و ناردن بۆ هەولێر</button>');
+    if (['dubai','china'].includes(R.origin)) {
+      if (here && ops()?.loading) acts.push('<button class="btn '+(st==='receiving'?'primary':'ghost')+'" data-loading-open>'
+        +(st==='receiving'?'پشکنینی بارکردن':'تۆماری بارکردن')+'</button>');
+    } else if (st==='receiving' && (here || can.rates)) acts.push('<button class="btn" data-status="shipped">داخستن و ناردن بۆ هەولێر</button>');
     if (st === 'shipped' && (here || can.rates)) acts.push('<button class="btn ghost" data-status="receiving">گەڕانەوە بۆ وەرگرتن</button>');
     if (st === 'shipped' && (can.erbil || here || can.rates)) acts.push('<button class="btn" data-status="arrived">تۆمارکردنی گەیشتنی بار</button>');
     if (st === 'arrived' && can.rates) acts.push('<button class="btn" data-status="closed">داخستنی بار</button>');
@@ -690,6 +693,7 @@
       e.currentTarget.disabled = true;
       try { const r = await post('apply_rates', { id: S.load.id }); toast(r.updated + ' ڕیز نرخیان بۆ دانرا'); await openLoad(S.load.id); } catch (err) { e.currentTarget.disabled = false; toast(kuError(err.message), 'bad'); }
     });
+    root.querySelector('[data-loading-open]')?.addEventListener('click',()=>ops().loading(L).catch(e=>toast(kuError(e.message),'bad')));
     root.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => setStatus(b.dataset.status, b)));
     const q = root.querySelector('[data-q]');
     root.querySelector('[data-show-items]').addEventListener('click', () => {

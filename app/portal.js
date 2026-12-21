@@ -294,6 +294,7 @@
     document.querySelector('.scrim').hidden = false;
   };
   const showView = (view, { focus = true } = {}) => {
+    closeJourney();
     state.view = view;
     renderPendingList(view);
     $$('.view').forEach((section) => { section.hidden = section.dataset.view !== view; });
@@ -558,6 +559,7 @@
   const resetSessionDocument = (signedOut) => {
     if (state.resetting) return;
     state.resetting = true;
+    closeJourney();
     care?.close();
     ++waSequence;waState=null;waForm().replaceChildren();devicePanel?.reset();devicePanel=null;
     clearTimeout(arrivalTimer);
@@ -1020,6 +1022,53 @@
     return step.key === 'dubai' ? `لە ${cargoOrigin(line)} وەرگیرا` : step.label;
   };
   const LOAD_STATUS = { receiving: ['لە وەرگرتندایە', 'info'], shipped: ['لە ڕێگایە', 'brand'], arrived: ['گەیشتە هەولێر', 'warn'], closed: ['تەواو', 'ok'] };
+  let openJourney;
+  function closeJourney(){
+    const current=openJourney;
+    openJourney=null;
+    if(!current)return;
+    current.controller.abort();
+    current.panel?.close();
+    current.body.hidden=true;
+    current.body.replaceChildren();
+    current.button.setAttribute('aria-expanded','false');
+  }
+  async function parcelDetail(button){
+    const same=button===openJourney?.button;
+    closeJourney();
+    if(same)return;
+    const w=state.workspace,item=button.dataset.journey;
+    if(!currentWorkspace(w)||!cargoLines().some(line=>line.id===item))return;
+    const body=button.closest('[data-parcel-detail]').querySelector('[data-journey-body]');
+    const instance={button,body,controller:new AbortController()};
+    openJourney=instance;
+    const active=()=>openJourney===instance&&body.isConnected&&currentWorkspace(w)&&
+      !state.resetting&&!state.signingOut&&!state.accountBlocked;
+    const call=async(action,data)=>{
+      if(!active())throw Error('account changed');
+      const value=await callFn('customer-self',{method:'POST',auth:'required',body:{action,data},expectedUser:w.userId,signal:instance.controller.signal});
+      if(!active()||value?.ok!==true)throw Error('unavailable');
+      return value;
+    };
+    button.setAttribute('aria-expanded','true');
+    body.hidden=false;
+    body.textContent=ct('وردەکارییەکان دەهێنرێن…','جارٍ تحميل التفاصيل…','Loading details…');
+    try{
+      await import('/app/parcel-journey.js?v=20261221-load-1');
+      if(active())instance.panel=window.GCParcelJourney.mount({host:body,item,call,active,esc,lang:window.GCLocale?.lang||'ckb'});
+    }catch{
+      if(active()){
+        body.textContent=ct('وردەکارییەکان بەردەست نین. دایبخە و دووبارە بیکەرەوە.','التفاصيل غير متاحة. أغلقها وأعد المحاولة.','Details unavailable. Close and reopen to retry.');
+      }
+    }
+  }
+  const journeyActions=(id)=>'<div data-parcel-detail><div class="gcj-buttons">'+
+    '<button type="button" class="btn" data-journey="'+esc(id)+'" aria-expanded="false">'+
+      uiText('ڕێڕەوی پارسێل و کۆدی وەرگرتن')+'</button>'+
+    '<a class="btn ghost" href="#settings" data-stage-alerts>'+uiText('ئاگاداریی واتسەپ و مۆبایل')+'</a></div>'+
+    '<div class="gcj-body" data-journey-body translate="no" hidden></div></div>';
+  window.addEventListener('pagehide',closeJourney);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)openJourney?.panel?.clear()});
   const cargoLines = () => (Array.isArray(data().cargo_lines) ? data().cargo_lines : []);
   const cargoStage = (line) => CARGO_STAGES.find((stage) => stage.key === line.stage) || CARGO_STAGES[0];
   const isNum = (value) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
@@ -1079,6 +1128,7 @@
       ${cargoPhotos(line.dubai_photos, line.dubai_photo_count, `وێنەکانی ${place}`)}
       ${cargoPhotos(line.erbil_photos, line.erbil_photo_count, 'وێنەکانی هەولێر')}
       ${cargoPhotos(line.delivery_photos, line.delivery_photo_count, 'وێنەی گەیاندن')}
+      ${journeyActions(line.id)}
       ${serviceActions('cargo',line.id)}
     </article>`;
   };
@@ -3140,6 +3190,15 @@
       if (d.closeDrawer !== undefined) return closeDrawer();
       if (d.openSidebar !== undefined) return openSidebar();
       if (d.closeSidebar !== undefined) return closeSidebar();
+      if (d.journey) return parcelDetail(target);
+      if (d.stageAlerts !== undefined) {
+        window.addEventListener('hashchange',()=>{
+          if(state.view==='settings')requestAnimationFrame(()=>{
+            byId('prefsForm')?.scrollIntoView({block:'start'});
+            byId('prefWhatsapp')?.focus({preventScroll:true});
+          });
+        },{once:true});
+      }
       if (d.logout !== undefined) return signOut();
       if (d.themeToggle !== undefined) return toggleTheme();
       if (d.reload !== undefined) {
@@ -3239,6 +3298,7 @@
     if(!waForm().hidden)drawWa('',true);
     if(state.view==='settings')devicePanel?.redraw();
   };
+  window.addEventListener('gc:languagechange', closeJourney);
   window.addEventListener('gc:languagechange', refreshSiteLanguage);
   window.addEventListener('gc:localerestored', () => {
     if (!state.workspace) return;

@@ -1,7 +1,7 @@
 // Customer receipt status uses only the customer's own lines, never the truck's
 // first scan or warehouse weighing as a substitute for all carton scans.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser} from './harness/staff-page.mjs';
+import {launchStaffBrowser,onlySiteGet} from './harness/staff-page.mjs';
 import {customerPayload, seedSession, installMocks} from './harness/mock-supabase.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
@@ -11,10 +11,7 @@ try {
     baseURL, viewport:{width:390,height:844}, isMobile:true, hasTouch:true,
     reducedMotion:'reduce', serviceWorkers:'block', timezoneId:'Asia/Baghdad',
   });
-  await context.route('**/*',route=>{
-    const req=route.request();
-    return req.method()==='GET' && new URL(req.url()).origin===baseURL ? route.continue() : route.abort();
-  });
+  await context.route('**/*',onlySiteGet(baseURL));
   await context.routeWebSocket('**/*',()=>{});
   await seedSession(context,'customer');
   const page=await context.newPage();

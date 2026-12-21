@@ -398,10 +398,10 @@ Object.defineProperty(fixtures,'gc_erbil_receipt_lines',{configurable:true,get:(
 })})
 const reset = () => {
   fixtures.cargo_loads = [
-    { id:L1, load_code:'54', status:'receiving', origin:'dubai', mode:'land', billing_unit:'kg', fx_iqd_per_usd:1680, carrier_name:'DARGUL', carrier_rates:{ SHEIN:1.25 }, opened_at:'2026-12-10' },
+    { id:L1, load_code:'54', loading_pass:1, status:'receiving', origin:'dubai', mode:'land', billing_unit:'kg', fx_iqd_per_usd:1680, carrier_name:'DARGUL', carrier_rates:{ SHEIN:1.25 }, opened_at:'2026-12-10' },
     { id:L2, load_code:'53', status:'arrived', origin:'dubai', mode:'land', billing_unit:'kg', fx_iqd_per_usd:1680, carrier_name:'DARGUL', carrier_rates:{ SHEIN:1.25 }, opened_at:'2026-12-01' },
     { id:L3, load_code:'48-52', status:'closed', origin:'dubai', mode:'land', billing_unit:'kg', fx_iqd_per_usd:1650, carrier_name:'DARGUL', carrier_rates:{}, opened_at:'2026-11-01' },
-    { id:L4, load_code:'CN-SEA-1', status:'receiving', origin:'china', mode:'sea', billing_unit:'cbm', fx_iqd_per_usd:1680, carrier_name:'SEA FREIGHT', carrier_rates:{}, opened_at:'2026-12-08' },
+    { id:L4, load_code:'CN-SEA-1', loading_pass:1, status:'receiving', origin:'china', mode:'sea', billing_unit:'cbm', fx_iqd_per_usd:1680, carrier_name:'SEA FREIGHT', carrier_rates:{}, opened_at:'2026-12-08' },
   ]
   fixtures.cargo_load_items = [
     { id:IT1, load_id:L2, directory_customer_id:C1, gc_code:'GC-1001', customer_label:'Ahmad', item_type:'SHEIN', boxes:3, pieces:15, weight_kg:10, rate_usd_per_kg:1.5, amount_usd:15, dubai_photos:[{ path:'cargo/l2/a.jpg' }], erbil_photos:[{ path:'cargo/l2/e.jpg' }], erbil_arrived_at:'2026-12-09T10:00:00Z', payment_status:'unpaid', delivered_at:null },
@@ -448,6 +448,7 @@ const reset = () => {
         erbil_scanned_at:p.erbil_scanned_at,first_scan:first,transport_arrived:false,item,load,cartons,
         load_cartons:{lines:lines.length,lines_unknown:lines.filter(r=>r.expected===0).length,lines_complete:lines.filter(r=>r.expected>0 && r.expected===r.scanned).length,expected,in_erbil,missing:expected-in_erbil}}
     },
+    gc_receipt_deliver_v1: a=>a.p_pin==='01234567'?{items:fixtures.cargo_load_items.filter(i=>a.p_item===i.id).map(i=>({...i,delivered_at:'2026-12-12T11:00:00Z',delivery_photos:a.p_photos}))}:{mismatch:true},
     cargo_deliver_v1: (a) => fixtures.cargo_load_items.filter(i => a.p_item_ids.includes(i.id)).map(i => ({ ...i, delivered_at:'2026-12-12T11:00:00Z', delivery_receiver:a.p_receiver, delivery_driver:a.p_driver, delivery_photos:a.p_photos })),
     cargo_record_payment_v1: (a) => { const p = { id:'aaaaaaaa-0000-4000-8000-00000000000' + (fixtures.cargo_payments.length + 1), customer_key:a.p_customer_key, directory_customer_id:a.p_directory_customer_id, gc_code:a.p_gc_code, customer_label:a.p_customer_label,
       load_id:a.p_load_id, currency:a.p_currency, amount:a.p_amount, fx_iqd_per_usd:a.p_fx, amount_usd:a.p_currency === 'IQD' ? Math.round(a.p_amount / a.p_fx * 100) / 100 : a.p_amount, method:a.p_method, note:a.p_note,
@@ -573,6 +574,43 @@ ok('cargo lines of an arrived load cannot be removed by Dubai staff', r.status==
 reset(); r = await post('admin', { action:'delete_item', data:{ id:IT1 } })
 ok('cargo line removal by a manager also removes its photos', r.status===200 && fixtures.__removed.length===2 && fixtures.__writes.some(w => w.table==='cargo_load_items' && w.op==='delete'), JSON.stringify([r, fixtures.__removed]))
 
+// No client can send a previously opened loading pass or supply a different operator.
+{
+  const warehouse='warehouse_uae', code='JTE30000000014'
+  for(const pass of [undefined,0,2,'1']) {
+    reset();r=await post(warehouse,{action:'set_load_status',data:{id:L1,status:'shipped',pass}})
+    ok('wrong or absent pass stopped '+pass,r.status===409&&!fixtures.__writes.some(x=>x.table==='cargo_loads'),JSON.stringify(r))
+  }
+  reset()
+  fixtures.__rpcResults.gc_loading_board_v1=()=>({pass:1,tab:'missing',rows:[],ready:false})
+  r=await get(warehouse,'view=loading&id='+L1)
+  ok('branch loading overview',r.status===200 && !r.body.board.ready,JSON.stringify(r))
+  const scan={action:'check_loading',data:{load_id:L1,tracking:code,pass:1,p_actor:L3}}
+  fixtures.__rpcResults.gc_check_loading_v1=()=>({result:'loaded',mark:L2,code,pass:1,checked:1})
+  r=await post(warehouse,scan)
+  ok('operator from signed session',r.status===200&&r.body.scan.checked===1&&fixtures.__rpc.at(-1).args.p_actor!==L3&&fixtures.__rpc.at(-1).args.p_actor,JSON.stringify(r))
+  r=await post('warehouse_erbil',scan)
+  ok('Erbil may not load at origin',r.status===403,JSON.stringify(r))
+  r=await post('driver',scan)
+  ok('driver cannot check loading',r.status===403,JSON.stringify(r))
+  r=await post(warehouse,{...scan,action:'undo_loading'})
+  ok('unload requires the exact mark',r.status===400,JSON.stringify(r))
+  const batch={action:'check_loading_batch',data:{load_id:L1,codes:[code,'JTE98765432100'],pass:1,p_actor:L3}}
+  fixtures.__rpcResults.gc_check_loading_batch_v1=a=>a.p_codes.map((s,i)=>({code:s,scan:i?{result:'other',gc:'private'}:{code:s,result:'loaded',pass:1,checked:2,mark:L2}}))
+  r=await post(warehouse,batch)
+  ok('ordered batch verifies staff identity and strips mismatched customer detail',r.status===200&&r.body.results[1].scan.result==='other'&&!r.body.results[1].scan.gc&&fixtures.__rpc.at(-1).args.p_actor!==L3)
+  for(const codes of [[code,code],[code],Array(17).fill(code),[code,null]]){
+    r=await post(warehouse,{...batch,data:{...batch.data,codes}})
+    ok('malformed queue rejected',r.status===400)
+  }
+  r=await post('driver',batch);ok('non-warehouse cannot submit queued loading scans',r.status===403)
+  fixtures.__rpcResults.gc_check_loading_v1=()=>({result:'other',gc:'do not return',tracking:'private'})
+  r=await post(warehouse,scan)
+  ok('other load does not identify the other customer',r.status===200&&r.body.scan.result==='other'&&!r.body.scan.gc&&!r.body.scan.tracking,JSON.stringify(r))
+  fixtures.__rpcResults.gc_check_loading_v1=()=>({result:'loaded',mark:L2,code:'XXX',pass:1,checked:1})
+  r=await post(warehouse,scan)
+  ok('wrong barcode in response is never a success',r.status>=400,JSON.stringify(r))
+}
 // loads
 reset(); r = await post('warehouse_uae', { action:'create_load', data:{} })
 { const w = fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v
@@ -585,7 +623,7 @@ for (const [who, id, to, want] of [
   ['warehouse_uae', L1, 'shipped', 200], ['warehouse_erbil', L1, 'shipped', 403], ['warehouse_uae', L1, 'closed', 409],
   ['warehouse_uae', L2, 'closed', 403], ['accountant', L2, 'closed', 200], ['warehouse_erbil', L2, 'shipped', 403],
   ['admin', L3, 'arrived', 200], ['warehouse_uae', L3, 'arrived', 403],
-]) { reset(); if (id===L1 && to==='shipped' && who==='warehouse_erbil') fixtures.cargo_loads[0].status='receiving'; r = await post(who, { action:'set_load_status', data:{ id, status:to } }); ok(`cargo load ${to} by ${who} -> ${want}`, r.status===want, JSON.stringify(r)) }
+]) { reset(); if (id===L1 && to==='shipped' && who==='warehouse_erbil') fixtures.cargo_loads[0].status='receiving'; r = await post(who, { action:'set_load_status', data:{ id, status:to,pass:1 } }); ok(`cargo load ${to} by ${who} -> ${want}`, r.status===want, JSON.stringify(r)) }
 reset(); r = await post('accountant', { action:'set_load_status', data:{ id:L2, status:'closed' } })
 ok('cargo closing a load stamps closed_at', fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='update')?.v.closed_at, JSON.stringify(fixtures.__writes))
 reset(); r = await post('warehouse_uae', { action:'update_load', data:{ id:L1, fx_iqd_per_usd:1500 } }); ok('cargo exchange rate change by Dubai staff is refused', r.status===403, JSON.stringify(r))
@@ -630,7 +668,7 @@ for (const [who, o, m, want] of [['warehouse_uae','china','air',403],['wh-china'
   reset(); r = await post(who, { action:'create_load', data:{ origin:o, mode:m } }); ok(`cargo open ${o}/${m} load by ${who} -> ${want}`, r.status===want, JSON.stringify(r))
 }
 reset(); r = await post('wh-china', { action:'set_load_status', data:{ id:L1, status:'shipped' } }); ok('cargo China staff cannot ship a Dubai load', r.status===403, JSON.stringify(r))
-reset(); r = await post('wh-china', { action:'set_load_status', data:{ id:L4, status:'shipped' } }); ok('cargo China staff ship their own load', r.status===200, JSON.stringify(r))
+reset(); r = await post('wh-china', { action:'set_load_status', data:{ id:L4, status:'shipped',pass:1 } }); ok('cargo China staff ship their own load', r.status===200, JSON.stringify(r))
 
 // receiving into a China sea load: by CBM, China photos, China price list
 reset(); r = await multipart('wh-china', { action:'receive', load_id:L4, gc_code:'GC-1001', item_type:'general', boxes:20, cbm:'1,255', received_on:'2026-12-11' }, [photo()])
@@ -1240,6 +1278,14 @@ ok('cargo delivery of goods not yet weighed in Erbil is refused before any uploa
 reset(); fixtures.cargo_load_items[0].delivered_at = '2026-12-10T00:00:00Z'; r = await multipart('driver', { action:'deliver', item_ids:IT1 }, [photo()])
 ok('cargo goods delivered already cannot be delivered again', r.status===409 && r.body.code==='already_delivered' && !fixtures.__uploads.length, JSON.stringify(r))
 reset(); r = await multipart('warehouse_uae', { action:'deliver', item_ids:IT1 }, [photo()]); ok('cargo delivery by Dubai staff -> 403', r.status===403, JSON.stringify(r))
+reset(); r = await multipart('driver',{action:'deliver',item_ids:IT1,receipt_code:'123456'},[photo()])
+ok('reject short receipt code before upload',r.status===400&&!fixtures.__uploads.length)
+reset(); r = await multipart('driver',{action:'deliver',item_ids:IT1+','+IT2,receipt_code:'01234567'},[photo()])
+ok('reject expanding a customer code to more lines',r.status===400&&!fixtures.__uploads.length)
+reset(); r = await multipart('driver',{action:'deliver',item_ids:IT1,receipt_code:'99999999'},[photo()])
+ok('receipt failure never falls back to ordinary delivery',r.status===409&&r.body.code==='receipt_mismatch'&&!fixtures.__rpc.some(x=>x.name==='cargo_deliver_v1')&&!fixtures.__writes.some(x=>x.table==='customer_notifications'))
+reset(); r = await multipart('driver',{action:'deliver',item_ids:IT1,receipt_code:'01234567'},[photo()])
+ok('one secret, one line and no code in notifications or logs',r.status===200&&r.body.delivered===1&&fixtures.__rpc.some(x=>x.name==='gc_receipt_deliver_v1'&&x.args.p_item===IT1&&!x.args.p_trip)&&!JSON.stringify([fixtures.__writes,r.body]).includes('01234567'))
 reset(); r = await multipart('driver', { action:'deliver', item_ids:IT1, receiver:' Ali (brother) ' }, [photo('handover.jpg')])
 { const a = fixtures.__rpc.find(x => x.name==='cargo_deliver_v1')?.args
   const n = fixtures.__writes.find(w => w.table==='customer_notifications')?.v
@@ -1459,6 +1505,24 @@ fixtures.staff = savedStaff
   ok('pre-alert list: a database failure gives an empty list and a message-only log', Array.isArray(list) && list.length === 0 && warnings.some(w => w.includes('pre-alerts unavailable') && !w.includes('[object Object]')), JSON.stringify(warnings))
   delete fixtures.__dbError
 
+  {
+    const IT1='44444444-4444-4444-8444-444444444444'
+    const line=(action,data)=>call(cs,'cust1','customer-self',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,data})})
+    const input={item:IT1,customer:'c2',p_user:'cust2',skip:40}
+    fixtures.__rpc=[]
+    fixtures.__rpcResults={gc_customer_journey_v1:a=>({rows:[],item:a.p_item}),gc_receipt_request_v1:a=>a.p_issue?
+      {pin:'01010101',lifetime:600,expires_at:'2026-12-20T22:00:00Z',digest:'never'}:{cancelled:true}}
+    let result=await line('parcel_journey',input)
+    ok('journey uses session, directory and page only',result.body.journey?.item===IT1&&fixtures.__rpc.at(-1)?.args.p_user==='cust1'&&fixtures.__rpc.at(-1).args.p_customer==='c1'&&fixtures.__rpc.at(-1).args.p_skip===40,JSON.stringify(result))
+    result=await line('receipt_code',input)
+    ok('only customer can issue a scoped receipt code',result.body.pin==='01010101'&&!result.body.digest&&fixtures.__rpc.at(-1).args.p_user==='cust1'&&fixtures.__rpc.at(-1).args.p_issue)
+    result=await line('receipt_cancel',input)
+    ok('cancellation has no secret',result.body.cancelled&&!result.body.pin&&fixtures.__rpc.at(-1).args.p_issue===false)
+    result=await line('parcel_journey',{...input,skip:-1})
+    ok('invalid journey pages rejected',result.status===400)
+    result=await line('receipt_code',{item:'guess'})
+    ok('invalid line cannot create codes',result.status===400)
+  }
   const add = (who, data) => call(cs, who, 'customer-self', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ action:'prealert_add', data }) })
   const cancel = (who, id) => call(cs, who, 'customer-self', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ action:'prealert_cancel', data:{ id } }) })
   fixtures.__rpc = []

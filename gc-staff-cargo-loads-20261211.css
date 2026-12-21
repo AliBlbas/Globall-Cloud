@@ -567,3 +567,30 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
   .gcp-row small{display:none}
   .gcp-search{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Loading a vehicle. The count only advances on a confirmed scan. */
+.gcld{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);font-size:14px}
+.gcld-state{display:grid;gap:6px;padding:11px 14px;border-radius:14px;border:1px solid var(--line2);background:rgba(21,190,211,.065)}
+.gcld-state>div,.gcld-list article,.gcld-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.gcld-state>div bdi{font-size:22px;color:var(--cyan2);font-weight:850;font-variant-numeric:tabular-nums}
+.gcld-state small,.gcld-list small{display:block;font-size:13px;color:var(--muted);line-height:1.65}
+.gcld .gcp-status{padding:10px;border-radius:10px;font-weight:750;overflow-wrap:anywhere}
+.gcld .gcld-tabs[hidden],.gcld .gcp-status[hidden],.gcld .btn[hidden]{display:none!important}
+.gcld-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.gcld-tabs .btn{min-width:0;padding:6px 4px!important;min-height:44px;white-space:normal!important;font-size:13px!important}
+.gcld-tabs [aria-pressed=true]{color:var(--cyan2)!important;border-color:var(--cyan)!important;background:rgba(25,190,207,.11)!important}
+.gcld-list{max-height:min(35dvh,335px);overflow:auto;overscroll-behavior:contain}
+.gcld-list article{border-bottom:1px solid var(--line2);padding:11px 2px;line-height:1.5;overflow-wrap:anywhere}
+.gcld-list article>div{flex:1;min-width:130px}
+.gcld-list strong{font-size:15px;letter-spacing:.02em}
+.gcld-list .gcld-warn{color:var(--amber)}
+.gcld .gcld-tools{justify-content:center}
+.gcld [data-ld-ship]{min-height:46px}
+.gcld [data-ld-ship]:disabled{opacity:.58;cursor:not-allowed}
+.gcld [data-ld-form]{display:flex;gap:8px;flex-wrap:nowrap}
+.gcld [data-ld-form] input{flex:1;min-width:0;font-size:16px}
+.gcld [data-ld-form] .btn{flex:0 0 auto}
+
+.gcld .gcp-status bdi{white-space:nowrap}
+.gcld [data-ld-alerts] summary{cursor:pointer;padding:6px 0}
+.gcld [data-ld-alerts] ul{max-height:120px;overflow:auto;padding-inline-start:22px;overflow-wrap:anywhere;margin:0}

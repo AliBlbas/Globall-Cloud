@@ -593,6 +593,18 @@ async function restoreDb(args) {
     end $gc_fresh$;`)
   }
   argv.push('-f', join(dir, 'roles.sql'), '-f', schemaPath)
+  // dbdev is an extension-owned installer outside the application's schemas.
+  // Do not rely on the target cluster's function defaults, even for an old backup.
+  argv.push('-c', `do $gc_restrict_installer$
+begin
+  if to_regprocedure('dbdev.install(text,text,text)') is not null then
+    revoke execute on function dbdev.install(text,text,text) from public,anon,authenticated,service_role;
+    if exists (select from pg_catalog.pg_roles r where r.rolname in ('anon','authenticated','service_role')
+        and has_function_privilege(r.oid,'dbdev.install(text,text,text)','EXECUTE'))
+      then raise exception 'Installer permission still granted'; end if;
+  end if;
+end
+$gc_restrict_installer$;`)
   if (plan.hasReview) {
     // pg_dump omits revocations for roles without a source grant. Supabase
     // templates may grant EXECUTE directly to anon and service_role on new
@@ -602,7 +614,11 @@ async function restoreDb(args) {
     const wrappers = ['public.gc_owner_control(text,uuid,timestamptz,text)']
     if (plan.hasWork) wrappers.push('public.gc_work_queue(jsonb)')
     argv.push('-c', `REVOKE EXECUTE ON FUNCTION ${wrappers.join(', ')} FROM PUBLIC, anon, service_role`,
-      '-v', 'gc_applying_restore=1', '-f', reviewCheck)
+      '-c', `do $gc_day_acl$ begin
+        if to_regprocedure('public.gc_owner_day_v1()') is not null then
+          revoke execute on function public.gc_owner_day_v1() from public,anon,service_role;
+        end if;
+      end $gc_day_acl$;`, '-v', 'gc_applying_restore=1', '-f', reviewCheck)
   }
   argv.push('-c', 'SET session_replication_role = replica', '-f', planned)
   if (!args['keep-outbound']) argv.push('-c', QUIET_OUTBOUND_SQL)

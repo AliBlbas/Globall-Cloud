@@ -56,6 +56,8 @@ export async function tripAction(db:any,who:{role:string;id:string},action:strin
   if(['cost','cancelled'].includes(kind))guard(boss)
   if(['delivered','position','out'].includes(kind))guard(!boss)
   const leg=!['cost','position'].includes(kind)
+  const pin = typeof input.receipt_code==='string'?input.receipt_code.trim():''
+  if ((input.receipt_code!=null&&typeof input.receipt_code!=='string')||(pin&&(kind!=='delivered'||!/^[0-9]{8}$/.test(pin))))reject()
   const fields:Row={},args={p_trip:trip,p_key:key,p_actor:actor,p_kind:kind,p_fields:fields,
     p_stop:leg?id(input.stop):null,p_revision:leg?integer(input.revision,100000):null}
   if(kind==='position'){
@@ -92,6 +94,16 @@ export async function tripAction(db:any,who:{role:string;id:string},action:strin
     result(await db.rpc('gc_trip_check',args))
     if(fields.photo)await attach(db,actor,key,args.p_stop!,kind==='returned'?'returned':'delivery',input.photo)
     if(fields.signature)await attach(db,actor,fields.signature,args.p_stop!,'signature',input.signature)
+  }
+  if(pin){
+    // Keep the code out of trip fields, photos, idempotency fingerprints and audit details.
+    const response=result(await db.rpc('gc_receipt_deliver_v1',{
+      p_actor:actor,p_pin:pin,p_item:null,p_driver:null,p_receiver:null,p_photos:null,
+      p_trip:trip,p_key:key,p_stop:args.p_stop,p_revision:args.p_revision,p_fields:fields,
+    }))
+    if(response?.mismatch)result({error:{message:'gc_receipt_mismatch'}})
+    if(response?.saved!==key)reject()
+    return {saved:key}
   }
   return {saved:result(await db.rpc('gc_trip_update',args))}
 }

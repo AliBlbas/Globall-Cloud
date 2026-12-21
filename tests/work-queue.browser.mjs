@@ -11,9 +11,9 @@ const label='GCN-7F3A09C2-C003';
 const prior={revision:1,action:'assign',author:'Fixture staff',owner_name:'Fixture staff',deadline:'2026-06-02T15:00:00Z',
   note:'<b id="injection">Plain text</b>',recorded_at:'2026-06-02T11:00:00Z'};
 const user={name:'Fixture staff',id:owner.id};
-const rows=['recipient','mismatch','cost','cash','inventory','stock','delay','proof'].map((kind,i)=>({
+const rows=['recipient','mismatch','cost','cash','inventory','stock','delay','proof','shortage','overage'].map((kind,i)=>({
   kind,subject:id(i),revision:0,version:'v'+i,label:'<b>LOAD</b> '+i,scope:i===3?'unassigned':i<3?'dubai':'hawler',
-  facts:{stickers:4,carriers:2,quantity:true,price:true,day:'2026-06-02',amount:11500,currency:'IQD',
+  facts:{expected:100,actual:99,gc:'GC-340',stickers:4,carriers:2,quantity:true,price:true,day:'2026-06-02',amount:11500,currency:'IQD',
     missing:1,extra:3,started:'2026-06-02T10:00:00Z',receiver:true,since:'2026-06-02T10:00:00Z'},
   state:i===7?'pending':'new',responsible:i===7?id(31):null,owner_name:i===7?'Other staff':null,
 }));
@@ -77,7 +77,15 @@ try {
     await fit(lang+width);await shot(lang+width);
   }
   assert.equal(calls.length,1);
-  assert.equal(await q('[data-work-row]').count(),8);
+  assert.equal(await q('[data-work-row]').count(),10);
+  for(const n of [8,9]){
+    await go('[data-work-row="'+n+'"]');
+    assert((await dialog.innerText()).includes('99 / 100'));
+    assert.equal(await q('[data-view-line]').count(),1);
+    assert.equal(await q('[data-work-action="propose"]').count(),0);
+    await fit('carton review');
+    await go('[data-work-back]');
+  }
   assert.equal(await q('td bdi b').count(),0);
   await q('[data-queue-branch]').selectOption('china');
   await ready();

@@ -9,6 +9,9 @@
     aging:['تەمەنی قەرز','أعمار الديون','Debt aging'],
     loads:['قازانجی پاکی بارەکان','صافي ربح الشحنات','Net profit by load'],
     expenses:['خەرجی و قازانجی بار','مصاريف الشحنة وربحها','Load costs and net profit'],
+    compareLine:['پشکنینی کاڵا','مراجعة البند','Check line'],
+    followCount:['سپاردن و بەدواداچوون','إسناد ومتابعة','Assign & follow up'],
+    countHelp:['جیاوازییەکان لە تۆمار و سکانەوە دێن. پێش گۆڕینی ژمارە، کارتۆنەکان و لیبڵەکان بژمێرە.','هذه الفروقات بين السجلات والمسح. عُدّ الكراتين والملصقات قبل تغيير الكمية.','These are differences between records and scans. Count the cartons and labels before editing quantities.'],
     warehouse:['ئاگاداریی کۆگا','تنبيهات المستودع','Warehouse alerts'],
     transit:['کاتی گەیشتن و دواخستن','الوصول والتأخير','Arrival dates and delays'],
     reviews:['پێداچوونەوەی سکان','مراجعات المسح','Scan decisions'],
@@ -112,6 +115,39 @@
     calculate:['حیسابکردن','حساب','Calculate'],search:['گەڕان','بحث','Search'],all:['هەموو','الكل','All'],
     empty:['هیچ تۆمارێک نییە','لا توجد سجلات','No records'],
     saved:['تۆمار کرا','تم الحفظ','Saved'],working:['چاوەڕوان بە…','يرجى الانتظار…','Working…'],
+    dueWatch:["بەدواداچوونی قەرز","متابعة المستحقات","Collection reminders"],
+    watchHint:["بەپێی کۆنترین قەرزی ماوەی هەر هەژمار و دراو. تەنها لێرە پیشان دەدرێت و هیچ پەیامێک نانێردرێت.","حسب أقدم استحقاق متبقٍ لكل حساب وعملة. العرض داخلي ولا تُرسل رسائل.","Based on the oldest unpaid amount per account, source and currency. Internal reminders only. No messages are sent."],
+    watch7:["٧–١٤ ڕۆژ","٧–١٤ يومًا","7–14 days"],
+    watch15:["١٥–٢٩ ڕۆژ","١٥–٢٩ يومًا","15–29 days"],
+    watch30:["٣٠ ڕۆژ و زیاتر","٣٠ يومًا فأكثر","30+ days"],
+    watchAmount:["بڕی ٧ ڕۆژ و زیاتر","مبلغ متأخر ٧ أيام فأكثر","Due for 7+ days"],
+    watchAll:["هەموو هەژمارەکان","جميع الحسابات","All accounts"],
+    areaReport:["ئەنجامی مانگانەی لقەکان","نتائج الفروع الشهرية","Monthly branch results"],
+    closedOrigin:["باری داخراو بەپێی لقی نێرەر","الشحنات المغلقة حسب فرع الإرسال","Closed loads by origin"],
+    cashOnly:["پارەی وەرگیراو و دەرکراو لە لقی سندوق پیشان دەدرێت. پارەی وەرگیراو دووبارە وەک داهات حیساب ناکرێت.","تظهر المقبوضات والمدفوعات في فرع الصندوق. لا تُضاف المقبوضات إلى الإيرادات مرة أخرى.","Receipts and payments belong to the drawer branch. Receipts are counted separately from sales."],
+    branchCost:["خەرجیی دەرەوەی بار","تكاليف خارج الشحنات","Other operating costs"],
+    directNet:["سافیی بارەکان","صافي الشحنات","Load net"],
+    monthNet:["سافی دوای خەرجیی لق","الصافي بعد مصاريف الفرع","Net after branch costs"],
+    netHint:["بارە داخراوەکانی ئەم مانگە لە کاتی هەولێر. ئەگەر نرخ، لق یان خەرجی تەواو نەبێت، یان پێویست بە گۆڕینی دراو بێت، سافیی کۆتایی دیاری ناکرێت.","الشحنات المغلقة خلال الشهر بتوقيت أربيل. يُحجب الصافي النهائي إذا نقص السعر أو الفرع أو المصروف أو لزم تحويل عملة.","Closed loads use Erbil time. Final net is withheld for incomplete costs, missing branch assignments or missing currency conversions."],
+    notAssigned:["لق دیاری نەکراوە","دون فرع","Unassigned"],
+    netReady:["سافی دوای خەرجیی تۆمارکراو","الصافي بعد التكاليف المسجلة","Net after recorded costs"],
+    netEstimate:["تێچووی گواستنەوە خەمڵێنراوە","تكلفة النقل تقديرية","Estimated carrier cost"],
+    netWaiting:["خەرجی چاوەڕێی پەسەندکردنە","مصروف بانتظار الاعتماد","Expense awaiting approval"],
+    openCost:["باری کراوە","شحنة مفتوحة","Open load"],
+    needsData:["چاوەڕێی تەواوکردن","بانتظار الاستكمال","Needs review"],
+    daySheet:["پشکنینی کۆتایی ڕۆژ","مراجعة نهاية اليوم","End-of-day review"],
+    usedDrawers:["سندوقی بەکارهاتوو","الصناديق المستخدمة","Active drawers"],
+    neededCounts:["پێویستی بە ژماردنە","بحاجة إلى جرد","Counts required"],
+    diffDrawers:["سندوقی جیاواز","صناديق بفروقات","Drawers with differences"],
+    unmapped:["مامەڵەی دیارینەکراو","حركات غير مصنّفة","Unassigned entries"],
+    reviewDay:["پەسەندکردنی ژماردنی ڕۆژ","اعتماد جرد اليوم","Sign off daily counts"],
+    reviewAgreed:["ژماردن و باڵانسی هەموو سندوقە بەکارهاتووەکانم پشکنین.","راجعت الجرد والرصيد لكل صندوق مستخدم.","I checked the counts and balances of every active drawer."],
+    dayDone:["ژماردنی ڕۆژ پەسەند کرا","تم اعتماد جرد اليوم","Daily counts signed off"],
+    dayNew:["دوای پەسەندکردن گۆڕانکاری کراوە. دووبارە بیپشکنەوە.","تغيّرت السجلات بعد الاعتماد. راجعها مجددًا.","Records changed after sign-off. Review again."],
+    dayHint:["پەسەندکردن باڵانس ناگۆڕێت. داخستنی مانگ هەر بە جیا دەمێنێت.","الاعتماد لا يغيّر الرصيد. يبقى إقفال الشهر إجراءً منفصلًا.","Sign-off leaves balances unchanged. Month-end locking is separate."],
+    missing_checks:["ژماردن یان پشکنین هێشتا تەواو نەبووە.","الجرد أو المراجعة غير مكتملين.","Counts or checks are incomplete."],
+    receipt_required:['کۆدی وەرگرتنی کڕیار پێویستە.','يلزم رمز الاستلام من العميل.','Enter the customer’s receipt code.'],
+    receipt_mismatch:['کۆدەکە هەڵەیە یان کاتەکەی بەسەرچووە. لە کڕیار کۆدی نوێ بخوازە.','الرمز غير صحيح أو منتهي الصلاحية. اطلب رمزًا جديدًا من العميل.','Incorrect or expired code. Ask the customer for a new one.'],
     invalid:['زانیارییەکان بپشکنە.','تحقق من البيانات.','Check the values.'],
     conflict:['تۆمارەکە گۆڕاوە. نوێی بکەرەوە و بیپشکنە.','تغيّر السجل. حدّث البيانات وراجعها.','The record changed. Refresh and review it.'],
     unavailable:['زانیارییەکان بەردەست نین. دووبارە هەوڵ بدەوە.','تعذر تحميل البيانات. حاول مجدداً.','Data unavailable. Please retry.'],
@@ -191,7 +227,7 @@
     box.scrollTop=draft.scroll;
   }
   const active=ticket=>version===ticket && panel?.isConnected && panel.open && owner===actor() && allowed(section);
-  const note=e=>t(['invalid','rate_changed','conflict','forbidden','load_closed','already_closed','period_locked','reason_required'].includes(e.body?.error)?e.body.error:'unavailable');
+  const note=e=>t(['invalid','rate_changed','conflict','forbidden','load_closed','already_closed','period_locked','reason_required','missing_checks','receipt_mismatch','receipt_required'].includes(e.body?.error)?e.body.error:'unavailable');
   const content=()=>panel.querySelector('.gb-body');
   function nav(mode,data={},draft) {
     if(!allowed(mode)||writing) return;
@@ -251,10 +287,25 @@
       box.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>nav(mode,{...filter,page:Number(b.dataset.page)}));
       box.querySelectorAll('[data-expenses]').forEach(b=>b.onclick=()=>nav('expenses',{load_id:b.dataset.expenses}));
       box.querySelector('[data-search]')?.addEventListener('submit',e=>{
-        e.preventDefault(); nav(mode,Object.fromEntries(new FormData(e.currentTarget)));
+        e.preventDefault(); nav(mode,{...filter,page:0,...Object.fromEntries(new FormData(e.currentTarget))});
       });
       box.querySelector('[data-day]')?.addEventListener('change',e=>{ if(e.target.value) nav(mode,{day:e.target.value}); });
       if(mode==='cash') bindCash(box,out);
+      if(mode==='aging') box.querySelectorAll('[data-watch]').forEach(b=>b.onclick=()=>{
+        const watch=Number(b.dataset.watch);
+        nav('aging',watch?{reminder:watch}:{});
+      });
+      if(mode==='loads')box.querySelector('[data-report-month]')?.addEventListener('change',e=>{
+        if(e.target.validity.valid&&/^\d{4}-\d{2}$/.test(e.target.value))nav('loads',{...filter,day:e.target.value+'-01'});
+      });
+      if(mode==='warehouse')box.querySelectorAll('[data-count-row]').forEach(b=>b.onclick=()=>{
+        const item=out.rows[Number(b.dataset.countRow)];
+        if(!active(ticket)||!item?.item_id)return;
+        panel.close();
+        if(b.dataset.reviewCount)window.GCTools.open('work-queue',{action:'detail',
+          subject:item.item_id,kind:item.kind==='missing'?'shortage':'overage'});
+        else window.gcCargoKit.openItem(item.item_id).catch(()=>window.gcCargoKit.toast(t('unavailable'),'bad'));
+      });
       if(mode==='expenses') bindExpenses(box,out);
       if(mode==='transit') bindTransit(box,out);
       if(mode==='quote') bindQuote(box,out);
@@ -307,18 +358,67 @@
     ${section==='aging'?'<label>'+t('days')+'<select name="period">'+option('',t('all'),filter.period)+bands.map(k=>option(k,t(k),filter.period)).join('')+'</select></label>':''}
     <button type="submit" class="gb-button">${t('search')}</button></form>`;
   function agingPage(out){
-    return info(t('ageNote'))+search()+table(['account','source','total',...bands],out.rows.map(x=>[
-      clean(x.gc_code)+' '+clean(x.label),t(x.source),n(x.total,x.currency),...bands.map(k=>Number(x[k])?n(x[k],x.currency):'—')]));
+    const reminders=Array.isArray(out.reminders)?out.reminders:[];
+    const watch=reminders.length?'<section class="gb-sheet" data-reminders>'+title('dueWatch')+info(t('watchHint'))+
+      '<div class="gb-tools">'+[30,15,7].map(days=>{
+        const due=reminders.filter(r=>Number(r.reminder)===days);
+        if(!due.length)return '';
+        return '<button type="button" class="gb-button" data-watch="'+days+'" aria-pressed="'+(filter.reminder===days)+'">'+
+          t('watch'+days)+' · '+n(due.reduce((a,r)=>a+Number(r.accounts),0))+'<br>'+due.map(r=>n(r.overdue,r.currency)).join(' · ')+'</button>';
+      }).join('')+btn('watchAll','data-watch="0"')+'</div></section>':'';
+    return watch+info(t('ageNote'))+search()+table(['account','source','total','watchAmount',...bands],out.rows.map(x=>[
+      clean(x.gc_code)+' '+clean(x.label),t(x.source),n(x.total,x.currency),
+      x.reminder?badge(t('watch'+x.reminder),'gb-warn')+' '+n(Number(x.due7)+Number(x.due15)+Number(x.due30),x.currency):'—',
+      ...bands.map(k=>Number(x[k])?n(x[k],x.currency):'—')]));
+  }
+  function netLabel(x){
+    if(x.net==null)return t('incomplete');
+    if(x.confidence==='pending')return t('netWaiting')+' · '+usd(x.awaiting_usd);
+    if(x.confidence==='estimate')return t('netEstimate');
+    return t(x.confidence==='settled'?'netReady':'openCost');
+  }
+  function monthly(report){
+    if(!report?.branches)return '';
+    const name=r=>t(r.branch==='unknown'?'notAssigned':r.branch);
+    const values=(rows,k)=>rows.map(v=>n(v[k],v.currency)).join('<br>')||'—';
+    return '<section class="gb-sheet" data-area-report><div class="gb-tools"><h3>'+t('areaReport')+'</h3>'+
+      '<label>'+t('date')+'<input data-report-month dir="ltr" type="month" min="1900-01" max="'+today().slice(0,7)+'" value="'+esc(report.month.slice(0,7))+'"></label></div>'+
+      info(t('netHint'))+
+      table(['branch','closedOrigin','sales','carrier','extraCost','directNet','branchCost','monthNet'],report.branches.map(x=>[
+        name(x),n(x.loads)+(x.incomplete?'<br>'+badge(t('needsData')+' · '+n(x.incomplete),'gb-warn'):''),
+        usd(x.billed),usd(x.carrier),usd(x.expenses),usd(x.direct_net),values(x.overhead,'amount'),
+        x.after_overhead==null&&x.loads?badge(t('needsData'),'gb-warn'):usd(x.after_overhead)]))+
+      '<details><summary>'+t('receipts')+' · '+t('disbursements')+'</summary>'+info(t('cashOnly'))+
+        table(['branch','receipts','disbursements'],report.branches.map(x=>[name(x),values(x.cash,'received'),values(x.cash,'spent')]))+
+      '</details></section>';
   }
   function loadsPage(out){
-    return search()+info(t('costNote'))+table(['load','sales','carrier','extraCost','net','expenses'],out.rows.map(x=>[
+    return monthly(out.report)+title('loads')+search()+info(t('costNote'))+table(['load','sales','carrier','extraCost','net','expenses'],out.rows.map(x=>[
       clean(x.load_code)+' · '+unitName(x),usd(x.billed),usd(x.carrier),usd(x.expenses),
-      x.net==null?badge(t('incomplete'),'gb-warn'):usd(x.net)+'<small>'+t(x.status==='closed'?'closed':'provisional')+'</small>',
+      x.net==null?badge(t('incomplete'),'gb-warn'):usd(x.net)+'<small>'+netLabel(x)+'</small>',
       btn('expenses','data-expenses="'+esc(x.id)+'"')]));
   }
+  function reviewSheet(x,locked){
+    if(!x)return '';
+    return '<section class="gb-sheet" data-day-review>'+title('daySheet')+
+      grid([['usedDrawers',n(x.used)],['neededCounts',n(x.recount),'',x.recount?'gb-warn':''],
+        ['diffDrawers',n(x.mismatch),'',x.mismatch?'gb-warn':''],['unmapped',n(x.unmatched),'',x.unmatched?'gb-warn':''],
+        ['pending',n(x.pending),'',x.pending?'gb-warn':'']])+
+      (x.signed_at?info(t(x.changed?'dayNew':'dayDone')+' · '+clean(x.signed_by)+' · '+instant(x.signed_at),x.changed?'gb-warn':'gb-good'):'')+
+      (x.ready&&(!x.signed_at||x.changed)&&!locked&&manager()?
+        '<form class="gb-form" data-sign-day><label class="gb-wide">'+t('reviewAgreed')+
+        '<select name="confirm" required><option value="">—</option><option value="yes">'+t('reviewDay')+'</option></select></label>'+
+        save('reviewDay')+'</form>':'')+info(t('dayHint'))+'</section>';
+  }
   function warehousePage(out){
-    return info(t('check'))+table(['reason','load','account','tracking','expected','actual','days'],out.rows.map(r=>[
-      badge(t(r.kind),'gb-warn'),clean(r.code)+' · '+t(r.origin),clean(r.gc_code),clean(r.tracking),n(r.expected),n(r.actual),n(r.days)]));
+    const canReview=r=>window.GCTools && (manager() || (r.kind==='missing'
+      ? actor()?.role==='warehouse_erbil' || ['hawler','erbil','all'].includes(actor()?.branch)
+      : actor()?.role==='warehouse_'+(r.origin==='dubai'?'uae':r.origin) || [r.origin,'all'].includes(actor()?.branch)));
+    return info(t('check'))+info(t('countHelp'))+table(['reason','load','account','tracking','expected','actual','days','compareLine'],out.rows.map((r,i)=>[
+      badge(t(r.kind),'gb-warn'),clean(r.code)+' · '+t(r.origin),clean(r.gc_code),clean(r.tracking),n(r.expected),n(r.actual),n(r.days),
+      r.item_id && ['missing','extra'].includes(r.kind) && window.gcCargoKit?
+        '<div class="gb-tools">'+btn('compareLine','data-count-row="'+i+'"')
+        +(canReview(r)?btn('followCount','data-count-row="'+i+'" data-review-count="1"'):'')+'</div>':'—']));
   }
   function reviewsPage(out){
     return table(['time','staff','tracking','reason','printed','chosen','registered','assigned'],out.rows.map(r=>[
@@ -330,7 +430,8 @@
     const locked=!!out.cutoff&&out.day<=out.cutoff;
     return dateField('date','day',out.day,'data-day required max="'+today()+'"')+info(t('countNote'))+
       (locked?info(t('period_locked')+' '+ltr(out.cutoff),'gb-warn'):'')+
-      (out.unassigned?info(n(out.unassigned)+' '+t('unassigned'),'gb-warn'):'')+
+      reviewSheet(out.review,locked)+
+      (out.unassigned&&!out.review?info(n(out.unassigned)+' '+t('unassigned'),'gb-warn'):'')+
       '<div class="gb-duo">'+out.rows.map((r,i)=>`<section class="gb-sheet">
         <h3>${cashRow(r)} ${r.revision?badge(t(r.stale?'ledgerChange':'closed'),r.stale?'gb-warn':'gb-good'):''}</h3>
         ${grid(['opening','receipts','disbursements','expected'].map(k=>[k,n(r[k],r.currency)]))}
@@ -346,6 +447,8 @@
         cashRow(x),n(x.revision),n(x.expected,x.currency),n(x.counted,x.currency),n(x.difference,x.currency),clean(x.staff?.full_name),clean(x.note),instant(x.created_at)]));
   }
   function bindCash(box,out){
+    const sheet=box.querySelector('[data-sign-day]');
+    if(sheet)submit(sheet,'sign_day',data=>data.confirm==='yes'?{day:out.day,version:out.review.version,confirm:true}:null);
     box.querySelectorAll('[data-count-cash]').forEach(form=>{
       const row=out.rows[Number(form.dataset.countCash)];
       const update=()=>{
@@ -370,7 +473,7 @@
     const x=out.load;
     return '<h3>'+t('load')+' '+clean(x.load_code)+' · '+unitName(x)+'</h3>'+
       grid([['sales',usd(x.billed)],['carrier',usd(x.carrier)],['extraCost',usd(x.expenses)],
-        ['net',usd(x.net),x.net==null?t('incomplete'):t(x.status==='closed'?'closed':'provisional'),x.net==null?'gb-warn':'gb-good']])+
+        ['net',usd(x.net),netLabel(x),x.confidence==='settled'&&Number(x.net)>=0?'gb-good':'gb-warn']])+
       info(t('costNote'))+table(['description','source','value','fx','extraCost','date'],out.expenses.map(r=>[
         clean(r.description),t(r.company_cost_id?'linked':'local'),n(r.amount,r.currency),ltr(r.units_per_usd),usd(r.usd),instant(r.created_at)]))+
       (out.pending?.length?title('pending')+table(['description','value','date'],out.pending.map(r=>[

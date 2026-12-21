@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { launchStaffBrowser,staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser,staffPage,onlySiteGet } from './harness/staff-page.mjs';
 import { installMocks,seedSession,staffProfile } from './harness/mock-supabase.mjs';
 
 const browser=await launchStaffBrowser();
@@ -16,7 +16,9 @@ const accounts=[['hawler','IQD'],['hawler','USD'],['dubai','AED'],['dubai','USD'
   ({branch,currency,opening:5000,receipts:350,disbursements:50,expected:5300,ledger_version:'test',revision:i===1?1:0,stale:i===1}));
 const result={id:code,load_code:'DOUBLE-WIDE-TEST',origin:'china',mode:'sea',billed:180,carrier:100,expenses:30,net:50,status:'arrived'};
 const written=[];
-let emptyCatalog=false;
+let emptyCatalog=false,readyToSign=false;
+const reviewActions=[];
+const watches=[];
 let backupResult={kind:'backup_status',enabled:true,state:'failed',setup_failed:true,started_at:when};
 const service=(url,req)=>{
   if(req.method()==='GET' && url.search==='?case_count=1')return {ok:true,count:0};
@@ -27,9 +29,18 @@ const service=(url,req)=>{
     case 'arrivals':return {ok,rows:[],page:0,more:false};
     case 'owner':return {ok,day:book,month:book,cash:accounts,received:31,inbound:15,unassigned:6,debts:[{source:'cargo',currency:'IQD',total:100000,overdue:5000}],
       alerts:{missing:2,late_load:5},outbox:{pending:2,failed:1},staff:[{name:'<x> Example',actions:53,reviews:1,last_at:when}],checked_at:when};
-    case 'cash':return {ok,day:'2026-12-17',rows:accounts,unassigned:6,history:[]};
-    case 'aging':return {ok,rows:[{source:'cargo',gc_code:'GC-340',label:'Example',currency:'USD',total:90,under30:15,current_due:5,days30:30,days60:10,days90:20,undated:10}],page:0,more:false};
-    case 'loads':return {ok,rows:[result,{...result,net:null}],page:0};
+    case 'cash':return {ok,day:'2026-12-17',rows:accounts,unassigned:readyToSign?0:6,history:[],
+      review:{used:3,recount:readyToSign?0:2,mismatch:0,unmatched:readyToSign?0:6,pending:0,ready:readyToSign,version:'1'.repeat(64),
+        signed_at:reviewActions.length?when:null,signed_by:'Tester',changed:false}};
+    case 'sign_day':reviewActions.push(data);return {ok,saved:data.key};
+    case 'aging':watches.push(data.reminder);return {ok,reminders:[{reminder:7,currency:'USD',accounts:2,overdue:55},
+      {reminder:15,currency:'IQD',accounts:2,overdue:500},{reminder:30,currency:'USD',accounts:1,overdue:75}],
+      rows:[{reminder:30,due7:15,due15:0,due30:60,source:'cargo',gc_code:'GC-340',label:'Example',currency:'USD',total:90,under30:15,current_due:5,days30:30,days60:10,days90:20,undated:10}],page:0,more:false};
+    case 'loads':return {ok,rows:[{...result,confidence:'pending',awaiting_usd:6},{...result,net:null}],page:0,
+      report:{month:data.day||'2026-12-01',branches:[{branch:'dubai',loads:1,incomplete:1,overhead:[],cash:[]},
+        {branch:'china',loads:1,expenses:30,carrier:100,billed:180,direct_net:50,after_overhead:43,overhead:[{amount:7,currency:'USD'}],cash:[]},
+        {branch:'hawler',loads:0,overhead:[],cash:[{currency:'IQD',received:5200,spent:400}]},
+        {branch:'unknown',loads:0,overhead:[{amount:100,currency:'IQD'}],cash:[]} ]}};
     case 'expenses':return {ok,load:result,expenses:[],pending:[{description:'Awaiting review',amount:6,currency:'USD',created_at:when}],available:[{id:code,description:'Storage',amount:7500,currency:'IQD',occurred_at:when}],write:true};
     case 'warehouse':return {ok,rows:[{kind:'missing',origin:'china',expected:3,actual:2,code:'CN',gc_code:'GC-340'}],page:0};
     case 'reviews':return {ok,rows:[{staff:'A',reason:'other',tracking:'TEST-123',selected:'GC-340',codes:['GC-240'],assigned:'GC-340',at:when}],page:0};
@@ -126,10 +137,35 @@ try{
  await cash.locator('button[type=submit]').click();
  await dialog.locator('.gb-success').waitFor();
  assert.ok(written[0].data.key && written[0].data.branch==='hawler' && written[0].data.currency==='IQD' && written[0].data.counted==='5250');
+ assert.equal(await dialog.locator('[data-sign-day]').count(),0);
+ readyToSign=true;
+ await dialog.locator('[data-reload]').click();
+ const sign=dialog.locator('form[data-sign-day]');
+ await sign.waitFor();
+ await sign.locator('button[type=submit]').click();
+ assert.equal(reviewActions.length,0);
+ await sign.locator('select').selectOption('yes');
+ await sign.locator('button[type=submit]').click();
+ await dialog.locator('[data-day-review]').filter({hasText:'Tester'}).waitFor();
+ assert.equal(reviewActions[0].confirm,true);assert.equal(reviewActions[0].version.length,64);
  await next('aging');await fit(page,'aging');
+ for(const threshold of [7,15,30]){
+   await dialog.locator('[data-watch="'+threshold+'"]').click();
+   await dialog.locator('[data-watch="'+threshold+'"][aria-pressed=true]').waitFor();
+   assert.equal(watches.at(-1),threshold);
+ }
  assert.match(await dialog.innerText(),/GC-340/);
  await next('loads');
  assert.match(await dialog.innerText(),/incomplete/);
+ assert.match(await dialog.innerText(),/Expense awaiting approval/);
+ assert.match(await dialog.innerText(),/43 USD/);
+ await dialog.locator('[data-area-report] summary').click();
+ assert.match(await dialog.innerText(),/5,200 IQD/);
+ for(const [lang,width] of [['ckb',390],['ar',320],['en',375]]){
+   await page.setViewportSize({width,height:844});
+   await page.evaluate(l=>window.GCLocale.set(l),lang);
+   await fit(page,'branches-'+lang);await shot(page,'branch-'+lang);
+ }
  await dialog.locator('[data-expenses]').first().click();
  const expense=dialog.locator('[data-expense]');
  await expense.locator('[name=cost_id]').selectOption(code);
@@ -163,7 +199,7 @@ try{
  assert.equal(await worker.page.locator('[data-biz=owner],[data-biz=cash],[data-biz=reviews],[data-biz=loads]').count(),0);
  await worker.context.close();
  const customer=await browser.newContext({baseURL,viewport:{width:375,height:812},isMobile:true,hasTouch:true,serviceWorkers:'block'});
- await customer.route('**/*',route=>route.request().method()==='GET'&&new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+ await customer.route('**/*',onlySiteGet(baseURL));
  await customer.routeWebSocket('**/*',()=>{});
  await seedSession(customer,'customer');
  const p=await customer.newPage();p.setDefaultTimeout(15000);

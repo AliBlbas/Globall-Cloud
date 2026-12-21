@@ -37,6 +37,15 @@ async function open({role='super_admin',stage='standard',width=375}={}) {
     },
     beforeNavigate:async p=>{
       p.setDefaultTimeout(11000)
+      await p.route(PROJECT_URL+'/rest/v1/rpc/gc_owner_day_v1**',async r=>{
+        if(r.request().method()==='OPTIONS')return r.fallback()
+        assert.equal(policy.stage,'active')
+        assert.deepEqual(r.request().postDataJSON(),{})
+        const totals={labels:7,loaded:1,sent:1,received:1,delivered:2,reviews:0,actions:12}
+        return response(r,{state:'active',checked_at:when,totals,alerts:{missing:6,extra:1},reminders:3,unassigned:2,
+          origin:[{origin:'dubai',incoming:7}],cash:[{branch:'hawler',currency:'IQD',receipts:5100,out:100,expected:5000,counted:4900,difference:-100}],
+          staff:[{...totals,name:'Staff <img src=x>',latest:when}]})
+      })
       await p.route(PROJECT_URL+'/rest/v1/rpc/gc_owner_control**',async r=>{
         const req=r.request()
         if(req.method()==='OPTIONS')return r.fallback()
@@ -183,6 +192,18 @@ try {
     assert.ok((await box.innerText()).includes('Sara <script>'))
     assert.ok((await box.innerText()).includes('#aaaaaaaa'))
     await shot('review-'+lang)
+    await act('today').click()
+    await view('daily')
+    assert.equal(await box.locator('.ga-day-totals dd').first().innerText(),'7')
+    assert.equal(await box.locator('.ga-day-totals dd').nth(1).innerText(),'1')
+    assert.ok((await box.innerText()).includes('5,100'))
+    assert.equal(await box.locator('img').count(),0)
+    await shot('daily-'+lang)
+    await box.locator('.ga-stats summary').click()
+    await act('refresh').click()
+    await view('daily')
+    await act('team').click()
+    await view('review')
     await act('history').click()
     assert.equal(await box.locator('script,img').count(),0)
     assert.ok((await box.innerText()).includes(reason))

@@ -16,6 +16,7 @@ function testClient(role:string,allowed=true) {
       from:(id:string)=>({upload:(path:string)=>{assert(id===(path.startsWith('cargo/')?'warehouse-receipts':'gc-operations-evidence'));return {data:{path}}}})
     },
     rpc:(name:string,args:Row)=>{
+      if(name==='gc_receipt_deliver_v1'){calls.push({name,args});return {data:args.p_pin==='00112233'?{saved:key}:{mismatch:true}}}
       calls.push({name,args});return allowed?{data:name==='gc_trip_board'?{rows:[]}:key}:{error:{message:'gc_forbidden'}}
     },
   }
@@ -55,6 +56,12 @@ Deno.test('Proof checked before upload, private signature, delivery photo path, 
   assert(await m.call('trip_event',{...data,signature:'wrong'})===400&&m.uploads.length===0)
   assert(await m.call('trip_event',data)===200)
   assert(m.calls.map(r=>r.name).join(',')==='gc_trip_check,gc_trip_update')
+  const locked=testClient('driver')
+  assert(await locked.call('trip_event',{...data,receipt_code:'1234'})===400&&!locked.uploads.length)
+  assert(await locked.call('trip_event',{...data,receipt_code:'12345678'})===409)
+  assert(await locked.call('trip_event',{...data,receipt_code:'00112233'})===200)
+  assert(locked.calls.every(c=>!JSON.stringify(c.args.p_fields).includes('00112233')&&c.name!=='gc_trip_update'))
+  assert(locked.calls.at(-1)?.args.p_stop===stop&&locked.calls.at(-1)?.args.p_pin==='00112233')
   assert(m.uploads.length===2&&m.uploads[0].path.startsWith('cargo/delivery/'+key+'/')&&m.uploads[1].path.startsWith('signature/'+signature_key+'/'))
   const fields=m.calls[1].args.p_fields
   assert(!fields.path&&fields.photo===key&&fields.signature===signature_key)

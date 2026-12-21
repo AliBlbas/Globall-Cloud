@@ -1,6 +1,29 @@
 // Staff settings only. The server decides who can open each review. Never put
 // the appointment, audit data, login details or a second factor in storage.
 const messages = {
+    dailyOps:["کاری ئەمڕۆ","عمليات اليوم","Today’s operations"],
+    dailyTime:["بە کاتی هەولێر","بتوقيت أربيل","Erbil time"],
+    dayLabels:["پارسێلی وەرگیراو","طرود مستلمة","Parcels received"],
+    dayLoaded:["کارتۆنی بارکراو","كراتين محمّلة","Cartons loaded"],
+    daySent:["باری نێردراو","شحنات مرسلة","Loads dispatched"],
+    dayArrived:["کارتۆن لە هەولێر","كراتين وصلت أربيل","Cartons in Erbil"],
+    dayDelivered:["ڕیزی گەیەندراو","بنود مسلّمة","Lines delivered"],
+    dayReviews:["سکانی پێداچووەوە","مسح خضع للمراجعة","Scan reviews"],
+    dayCash:["سندوقی ئەمڕۆ","صندوق اليوم","Today’s cash"],
+    dayStaff:["چالاکیی ستاف","نشاط الموظفين","Staff activity"],
+    dayActions:["تۆماری چالاکی","سجلات النشاط","Activity entries"],
+    dayOpen:["پێویستی بە بەدواداچوونە","بحاجة إلى متابعة","Open follow-ups"],
+    dayShort:["ڕیزی کەمی","بنود ناقصة","Short lines"],
+    dayExtra:["ڕیزی زیادە","بنود زائدة","Extra lines"],
+    dayDebts:["قەرز لە ٧ ڕۆژەوە","مستحقات من ٧ أيام","Debts aged 7+ days"],
+    dayUnassigned:["تۆماری سندوق بێ لق یان بەروار","قيود بلا فرع أو تاريخ","Cash entries missing branch or date"],
+    dayNotes:["پێداچوونەوەی سکان بە مانای هەڵە نییە. کەمی و زیادەکان هەموو حاڵەتە کراوەکانن.","المراجعة لا تعني خطأً. يشمل النقص والزيادة جميع الحالات المفتوحة.","Scan reviews can be valid. Shortages and extras include all open cases."],
+    dayIn:["هاتوو","المقبوض","In"],
+    dayOut:["دەرچوو","المدفوع","Out"],
+    dayExpected:["باڵانس","الرصيد","Balance"],
+    dayDiff:["جیاوازی","الفرق","Difference"],
+    dayCount:["ژماردن پێویستە","يلزم الجرد","Count required"],
+    dayAgain:["ژماردنەوە پێویستە","تلزم إعادة الجرد","Recount required"],
   staff:['ستاف و دەسەڵاتەکان','الموظفون والصلاحيات','Staff and access'],
   directory:['بەڕێوەبردنی ستاف','إدارة الموظفين','Manage staff'],
   policy:['لیستەکە ڕۆڵی کاریی ئەندامانی ستاف پیشان دەدات. پێداچوونەوەی خاوەن‌سیستەم پێویستی بە پشتڕاستکردنەوەی دوو هەنگاوی هەیە و گۆڕانکارییەکانی تۆمار دەکرێن.','يعرض الدليل أدوار الموظفين التشغيلية. تتطلب مراجعة مالك النظام تحققاً بخطوتين وتُسجّل التغييرات التي يجريها.','The directory shows staff roles. The system owner’s access review requires two-factor authentication and records each change.'],
@@ -75,6 +98,7 @@ const messages = {
   all:['هەموو لقەکان','جميع الفروع','All branches'],
   erbil:['هەولێر','أربيل','Erbil'],
   china:['چین','الصين','China'],
+  usa:['ئەمریکا','أمريكا','USA'],
   dubai:['دوبەی','دبي','Dubai'],
   uae:['ئیمارات','الإمارات','UAE'],
 }
@@ -183,7 +207,8 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
     pending = controller
     const timer = setTimeout(()=>controller.abort(),12000)
     try {
-      const {data,error} = await client.rpc('gc_owner_control',{p_command:name,...fields}).abortSignal(controller.signal)
+      const query=name==='today'?client.rpc('gc_owner_day_v1',{}):client.rpc('gc_owner_control',{p_command:name,...fields})
+      const {data,error} = await query.abortSignal(controller.signal)
       await checkIdentity(version)
       if (error || !data?.state) throw Error(error?.message || 'unavailable')
       return data
@@ -446,7 +471,40 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
   const when = s => {
     const date = new Date(s)
     return Number.isFinite(+date) ? date.toLocaleString(lang()==='ckb'?'ckb-IQ':lang()==='ar'?'ar-IQ':'en-GB',
-      {timeZone:'Asia/Baghdad',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '—'
+      {timeZone:'Asia/Baghdad',day:'2-digit',month:lang()==='ckb'?'2-digit':'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}) : '—'
+  }
+  async function showDay() {
+    if (!details || !alive() || authority!=='active') return
+    const version=revision
+    loading('dailyOps')
+    try {
+      const r=await command(version,'today')
+      if(!valid(version)||!details)return
+      if(r.state!=='active'||!r.totals||!r.alerts||!Array.isArray(r.cash)||!Array.isArray(r.staff)||!Array.isArray(r.origin))
+        throw Error('unavailable')
+      const metric=(label,value)=>'<div><dt>'+t(label)+'</dt><dd><bdi dir="ltr">'+
+        (value!=null&&Number.isFinite(Number(value))?Number(value).toLocaleString('en-US',{maximumFractionDigits:2}):'—')+'</bdi></dd></div>'
+      const counts=v=>'<dl class="ga-metrics">'+metric('dayLabels',v.labels)+metric('dayLoaded',v.loaded)+
+        metric('daySent',v.sent)+metric('dayArrived',v.received)+metric('dayDelivered',v.delivered)+metric('dayReviews',v.reviews)+'</dl>'
+      const ledger=r.cash.map(x=>'<article class="ga-row"><div class="ga-summary"><strong>'+t(x.branch==='hawler'?'erbil':x.branch)+
+        ' · '+bdi(x.currency)+'</strong>'+(x.stale||x.counted==null?'<span>'+t(x.stale?'dayAgain':'dayCount')+'</span>':'')+
+        '</div><dl class="ga-metrics ga-cash">'+metric('dayIn',x.receipts)+metric('dayOut',x.out)+metric('dayExpected',x.expected)+
+        metric('dayDiff',x.stale?null:x.difference)+'</dl></article>').join('')
+      const agents=r.staff.map(x=>'<details class="ga-row"><summary>'+bdi(x.name)+' · '+t('dayActions')+' '+
+        bdi(String(x.actions))+'</summary>'+counts(x)+(x.latest?'<small>'+bdi(when(x.latest))+'</small>':'')+'</details>').join('')
+      screen('daily','dailyOps','<p>'+t('dailyTime')+' · '+bdi(when(r.checked_at))+'</p>'+
+        '<section class="ga-day-totals">'+counts(r.totals)+'</section>'+
+        (r.origin.length?'<p>'+r.origin.map(x=>t(x.origin)+' '+bdi(String(x.incoming))).join(' · ')+'</p>':'')+
+        '<h3>'+t('dayOpen')+'</h3><dl class="ga-metrics ga-cash">'+metric('dayShort',r.alerts.missing??0)+metric('dayExtra',r.alerts.extra??0)+
+        metric('dayDebts',r.reminders)+metric('dayUnassigned',r.unassigned)+'</dl><p>'+t('dayNotes')+'</p>'+
+        '<h3>'+t('dayCash')+'</h3><div class="ga-rows">'+ledger+'</div>'+
+        '<h3>'+t('dayStaff')+'</h3><div class="ga-rows ga-stats">'+agents+'</div>',
+        action('team','team')+action('refresh','refresh','ga-primary'))
+      on('refresh',()=>showDay())
+      on('team',()=>showReview('team'))
+    } catch(error) {
+      if(valid(version))problem(error.message==='gc_verify_again'?'expired':'failed',()=>startReview())
+    }
   }
   function showReview(tab,message='') {
     if (!details || !alive()) return
@@ -468,7 +526,8 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
       ${action('team','team',team?'ga-selected':'')}${action('history','history',team?'':'ga-selected')}</div>
       ${message==='saved'?`<p role="status" class="ga-good">${t('saved')}</p>`:''}
       <p>${t(team?'teamNote':'historyNote')}</p>
-      <div class="ga-rows">${entries.join('') || `<p>${t('empty')}</p>`}</div>`,action('refresh','refresh'))
+      <div class="ga-rows">${entries.join('') || `<p>${t('empty')}</p>`}</div>`,action('today','dailyOps','ga-primary')+action('refresh','refresh'))
+    on('today',()=>showDay())
     dialog.querySelector(`[data-ga=${tab}]`).setAttribute('aria-pressed','true')
     on('team',()=>showReview('team'))
     on('history',()=>showReview('history'))

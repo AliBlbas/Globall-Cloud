@@ -264,9 +264,9 @@ const surfaceChecks = [
   })()],
   ['the live camera keeps reading cartons, sends each code once and stops the camera when closed', (() => {
     const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), css = read('gc-staff-cargo-loads-20261211.css')
-    return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20261221-pack-1')
-      && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20261221-pack-1') && staff.includes('/app/messages-staff.js?v=20261221-pack-1')
-      && staff.includes('/gc-label-reader-20261211.js?v=20261220-erbil-1') && staff.includes('/gc-cargo-ops-20261212.js?v=20261221-pack-1')
+    return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20261221-load-1')
+      && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20261221-load-1') && staff.includes('/app/messages-staff.js?v=20261221-load-1')
+      && staff.includes('/gc-label-reader-20261211.js?v=20261220-erbil-1') && staff.includes('/gc-cargo-ops-20261212.js?v=20261221-load-1')
       && lr.includes('async function live({ onCode, onClose') && lr.includes('api.live = live;') && lr.includes('if (sent.has(code)) {')
       && lr.includes("stream.getTracks().forEach((t) => t.stop())") && lr.includes("doc.addEventListener('visibilitychange', onVisible)")
       && lr.includes("facingMode: { ideal: 'environment' }") && ops.includes("onCode: (code) => enqueue(code, 'camera')") && ops.includes('function liveOnce(title)')
@@ -274,7 +274,7 @@ const surfaceChecks = [
   })()],
   ['origin staff scan one customer\'s many parcels with the camera kept open: courier numbers only, one queue, one summary notice', (() => {
     const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), loads = read('gc-staff-cargo-loads-20261211.js'), fn = read('supabase/functions/cargo-loads/index.ts')
-    return ops.includes('async function bulkReceive(load, preset = {})') && ops.includes('window.gcCargoOps = Object.freeze({ erbilScan, bulkReceive,')
+    return ops.includes('async function bulkReceive(load, preset = {})') && ops.includes('window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive,')
       && ops.includes("fd.append('bulk', '1');") && ops.includes("fd.append('session', session);") && ops.includes("kit.post('receive_summary', { item_id: id, session, trackings:")
       && ops.includes("onCode: (code, info) => checkedScan(code, info, 'camera', info.anchor, true)") && ops.includes('await reader().confirmCustomer(')
       && lr.includes('await readLiveCustomer(canvas, symbol, false, hold)') && lr.includes('if (!current(id)) return;')
@@ -383,7 +383,7 @@ const surfaceChecks = [
       && self.includes('export async function customerCargoAccount') && self.includes('cargo_account') && !/delivery_driver\s*:/.test(self.slice(self.indexOf('function customerCargoLines')))
   })()],
   ['customer portal pins the core, polish and language styles with local language scripts and on-demand media optimization', (index.match(/rel="stylesheet"/g) || []).length === 3 && index.includes('href="/app/languages.css?v=20261218-locale-1"') && index.includes('href="/app/portal.css?v=') && index.includes('href="/app/portal-polish-20261216.css?v=1"') && (index.match(/<script\b/g) || []).length === 5
-    && index.includes('src="/app/site-locale.js?v=20261218-fin-settings-2"') && index.includes('src="/app/messages-portal.js?v=20261221-pack-1"')
+    && index.includes('src="/app/site-locale.js?v=20261218-fin-settings-2"') && index.includes('src="/app/messages-portal.js?v=20261221-load-1"')
     && [index,staff,read('404.html')].every(html => html.includes('src="/app/locale-recovery.js?v=20261218-fin-settings-2"'))
     && !index.includes('src="/gc-media-20261214.js?v=') && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1")],
   ['general cargo labelled "(No Battery/Screen)" needs no MSDS, while real battery and liquid cargo still does (portal and server)', (() => {
@@ -457,12 +457,12 @@ const surfaceChecks = [
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=20261218-locale-1',
     '/gc-staff-invoice-system-20261116.js?v=20261217-trilingual-1',
-    '/gc-staff-tracking-intake.js?v=20261221-pack-1',
+    '/gc-staff-tracking-intake.js?v=20261221-load-1',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261217-accounts-1') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff warehouse view shows four locations and Erbil inbound routes', staff.includes('gc-staff-admin-warehouse-finance-20260929.css?v=2') && read('staff-os-v5-20261017.js').includes('data-wh-location="China"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Dubai"') && read('staff-os-v5-20261017.js').includes('data-wh-location="USA"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Erbil"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="china"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="usa"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="dubai"') && read('gc-staff-admin-warehouse-finance-20260929.css').includes('.gc-live-wh-location-grid')],
   ['Staff Finance includes branch cash balances and a protected ledger entry form', staff.includes('gc-staff-branch-cash-20261211.js?v=20261218-fin-2') && branchCashModule.includes('finance-control') && branchCashModule.includes('ledger_cash_entries') && branchCashModule.includes('fx_rate_to_usd')],
-  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261219-qr-1" async') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261219-qr-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=20261218-entry-retry-1" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('optionalIsolatedFromLogin') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
+  ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261221-workspace-1" async') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261221-workspace-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=20261218-entry-retry-1" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('optionalIsolatedFromLogin') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
   ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('<link rel="preload" as="script" href="/vendor/supabase-2.120.0.js">') && !/<script[^>]+src=["'][^"']*supabase/i.test(staff) && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
   ['old tracking URLs open the portal tracking tab with their query string', middleware.includes("'/track'") && middleware.includes("'/tracking'") && middleware.includes("destination.hash = 'track'") && middleware.includes('destination.search = url.search') && !/^\/track/m.test(routes)],

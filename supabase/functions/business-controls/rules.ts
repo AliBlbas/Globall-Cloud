@@ -42,7 +42,7 @@ export function result(r:Row) {
   if (r.error.code==='23505' || m==='gc_conflict') throw new Fault(409,'conflict')
   if (m==='gc_rate_limit') throw new Fault(429,'rate_limit')
   if (m==='gc_forbidden') throw new Fault(403,'forbidden')
-  if (['gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid','gc_period_locked','gc_missing_checks','gc_not_in_stock','gc_count_closed','gc_blocked'].includes(m)) throw new Fault(409,m.slice(3))
+  if (['gc_receipt_required','gc_receipt_mismatch','gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid','gc_period_locked','gc_missing_checks','gc_not_in_stock','gc_count_closed','gc_blocked'].includes(m)) throw new Fault(409,m.slice(3))
   if (['23514','23503','22003','22P02'].includes(r.error.code)) reject()
   throw new Fault(503,'unavailable')
 }
@@ -116,20 +116,21 @@ async function pageOf(query:any,input:Row,size=50) {
   const data=result(await query.range(page*size,page*size+size))
   return {rows:data.slice(0,size),more:data.length>size,page}
 }
-async function cash(db:Db,d:string) {
-  const [rows,unassigned,history,cutoff]=await Promise.all([
+async function cash(db:Db,d:string,actor:string) {
+  const [rows,unassigned,history,cutoff,dayReview]=await Promise.all([
     db.rpc('gc_cash_snapshot',{p_day:d}),
     db.from('ledger_cash_entries').select('id',{head:true,count:'exact'}).is('branch',null),
     db.from('gc_cash_counts').select('id,branch,currency,counted,expected,difference,revision,note,created_at,staff:staff(full_name)')
       .eq('business_day',d).order('created_at',{ascending:false}).limit(100),
     db.rpc('gc_cash_lock_day'),
+    db.rpc('gc_day_review_v1',{p_actor:actor,p_day:d,p_key:null,p_version:null}),
   ])
   result(unassigned)
-  return {day:d,cutoff:result(cutoff),rows:result(rows),unassigned:unassigned.count,history:result(history)}
+  return {day:d,review:result(dayReview),cutoff:result(cutoff),rows:result(rows),unassigned:unassigned.count,history:result(history)}
 }
 async function loadCosts(db:Db,loadId:string,write:boolean) {
   const [load,extra,company,waiting]=await Promise.all([
-    db.from('gc_load_results').select('*').eq('id',loadId).maybeSingle(),
+    db.from('gc_cargo_margins').select('*').eq('id',loadId).maybeSingle(),
     db.from('gc_load_expenses').select('id,company_cost_id,description,amount,currency,units_per_usd,usd,created_at')
       .eq('load_id',loadId).order('created_at',{ascending:false}).limit(200),
     write ? db.from('company_cost_entries').select('id,category,description,amount,currency,occurred_at,gc_load_expenses(id)')
@@ -472,7 +473,13 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
       return {saved:result(await db.rpc('gc_change_cash_lock',{p_actor:who.id,p_key:id(input.key),p_day:d,
         p_reopens:input.change==='reopen'?id(input.reopens):null,p_version:version,p_reason:reason}))}
     }
-    case 'cash': guard(money.has(who.role)); return cash(db,input.day?day(input.day):today())
+    case 'cash': guard(money.has(who.role)); return cash(db,input.day?day(input.day):today(),who.id)
+    case 'sign_day': {
+      guard(managers.has(who.role))
+      const stamp=text(input.version,64)
+      if(input.confirm!==true || !/^[0-9a-f]{64}$/.test(stamp))reject()
+      return result(await db.rpc('gc_day_review_v1',{p_actor:who.id,p_day:day(input.day),p_key:id(input.key),p_version:stamp}))
+    }
     case 'close_cash': {
       guard(money.has(who.role))
       const d=day(input.day)
@@ -483,7 +490,11 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
     }
     case 'aging': {
       guard(money.has(who.role))
-      let q=db.from('gc_debt_aging').select('source,account,label,gc_code,currency,total,current_due,under30,days30,days60,days90,undated')
+      let q=db.from('gc_debt_aging').select('source,account,label,gc_code,currency,total,current_due,under30,days30,days60,days90,undated,due7,due15,due30,reminder,oldest_days')
+      if(input.reminder!=null){
+        if(![7,15,30].includes(input.reminder))reject()
+        q=q.eq('reminder',input.reminder)
+      }
       if (input.period) {
         if (!['current_due','under30','days30','days60','days90','undated'].includes(input.period)) reject()
         q=q.gt(input.period,0)
@@ -493,16 +504,22 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
         if (!term) reject()
         q=q.or('label.ilike.*'+term+'*,gc_code.ilike.*'+term+'*')
       }
-      const out=await pageOf(q.order('days90',{ascending:false}).order('days60',{ascending:false})
-        .order('account').order('source').order('currency'),input)
-      out.rows=out.rows.map(({account:_,...row}:Row)=>row)
-      return out
+      const [out,tallies]=await Promise.all([
+        pageOf(q.order('oldest_days',{ascending:false,nullsFirst:false}).order('total',{ascending:false})
+          .order('account').order('source').order('currency'),input),
+        db.from('gc_due_reminders').select('reminder,currency,accounts,overdue').order('reminder',{ascending:false}).order('currency'),
+      ])
+      return {...out,reminders:result(tallies),rows:out.rows.map(({account:_,...row}:Row)=>row)}
     }
     case 'loads': {
       guard(money.has(who.role))
-      let q=db.from('gc_load_results').select('*')
+      let q=db.from('gc_cargo_margins').select('*')
       if (input.search) q=q.ilike('load_code','%'+text(input.search,40).replace(/[%_\\]/g,'')+'%')
-      return pageOf(q.order('closed_at',{ascending:false,nullsFirst:true}).order('load_code').order('id'),input)
+      const [list,month]=await Promise.all([
+        pageOf(q.order('closed_at',{ascending:false,nullsFirst:true}).order('load_code').order('id'),input),
+        db.rpc('gc_branch_month_v1',{p_actor:who.id,p_day:input.day?day(input.day):today()}),
+      ])
+      return {...list,report:result(month)}
     }
     case 'expenses': {
       guard(money.has(who.role))

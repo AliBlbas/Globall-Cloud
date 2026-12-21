@@ -33,7 +33,7 @@ Deno.test('Owner dashboard and writes use the verified principal only',async()=>
   }
   const ok=await call('owner','super_admin',{p_actor:rate})
   check(ok.status===200 && ok.calls[0].args.p_actor===user)
-  for (const action of ['aging','loads','cash','close_cash','add_expense','reviews','set_transit']) {
+  for (const action of ['aging','loads','cash','close_cash','sign_day','add_expense','reviews','set_transit']) {
     check((await call(action,'warehouse_uae')).status===403)
     check((await call(action,'customer')).status===403)
   }
@@ -220,4 +220,13 @@ Deno.test('Period trends require a verified owner and a valid Erbil date',async(
     const r=await call('management_report','super_admin',{...input,period})
     check(r.status===200 && r.body.report.period===period && r.calls[0].args.p_actor===user)
   }
+})
+
+Deno.test('Day sign-off requires a manager, a complete version and an explicit confirmation',async()=>{
+  const args={version:'b'.repeat(64),day:'2026-12-17',key:user,confirm:true}
+  for(const who of ['accountant','finance','driver'])check((await call('sign_day',who,args)).status===403)
+  check((await call('sign_day','admin',{...args,confirm:false})).status===400)
+  check((await call('sign_day','admin',{...args,version:'stale'})).status===400)
+  const yes=await call('sign_day','admin',{...args,actor:'someone else'})
+  check(yes.calls[0]?.args.p_actor===user&&yes.calls[0]?.args.p_version===args.version)
 })

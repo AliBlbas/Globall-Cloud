@@ -52,7 +52,7 @@
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=20261218-locale-1',
     '/gc-staff-invoice-system-20261116.js?v=20261217-trilingual-1',
-    '/gc-staff-tracking-intake.js?v=20261221-pack-1'
+    '/gc-staff-tracking-intake.js?v=20261221-load-1'
   ];
 
   const loadStyle = (href) => {

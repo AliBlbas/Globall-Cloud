@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Test the exact static build without accounts, production access or any deployment credentials.
+set -euo pipefail
+export GC_SITE_URL='https://globall-local.test'
+node tests/harness/dev-server.mjs 8788 &
+server=$!
+trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
+for n in {1..60}; do
+  kill -0 "$server"
+  if curl -fs -o /dev/null http://127.0.0.1:8788/staff-os-v5.html; then break; fi
+  sleep 0.25
+done
+kill -0 "$server"
+curl -fsS -o /dev/null http://127.0.0.1:8788/staff-os-v5.html
+
+for engine in chromium webkit; do
+  export GC_BROWSER_ENGINE="$engine" GC_BROWSER_ENGINES="$engine"
+  for suite in hardware-scanner carton-packing outbound-loading loading-network erbil-receipt portal-erbil-receipt customer-journey; do
+    echo "Checking $suite on $engine"
+    timeout 180 node "tests/$suite.browser.mjs"
+  done
+done

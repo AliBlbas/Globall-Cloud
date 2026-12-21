@@ -35,6 +35,9 @@
   // One GC code written in different ways: GC-1005, gc 1005, GC1005.
   const gcKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const KU = [
+    [/Invalid or expired receipt code/i, 'کۆدەکە هەڵەیە یان کاتەکەی بەسەرچووە. لە کڕیار کۆدی نوێ بخوازە.'],
+    [/needs the customer receipt code/i, 'کۆدی وەرگرتنی کڕیار پێویستە. تەنها ئەو ڕیزە هەڵبژێرە.'],
+    [/Use one line with its 8-digit/i, 'تەنها یەک ڕیز هەڵبژێرە و ٨ ژمارەی کۆدی وەرگرتن بنووسە.'],
     [/load or carton changed/i, 'بار یان کارتۆنەکە گۆڕاوە. دووبارە سکان بکە.'],
     [/carton belongs to another load/i, 'ئەم کارتۆنە هی بارێکی ترە'],
     [/not registered on any load/i, 'ئەم کۆدە لەسەر هیچ بارێک تۆمار نەکراوە.'],
@@ -292,6 +295,266 @@
   // Built for big customers (150+ cartons): every scan goes into a queue and is
   // sent in order, so a fast scanner never loses a carton; one that does not
   // reach the server stays listed with a "send again" button.
+  // The loading list is always tied to one origin, load, operator and pass.
+  // Dispatch and scanner replies are checked against the server, never local counters.
+  async function loading(load) {
+    const kit=K(), actor=window.gcStaffIdentity?.id;
+    if (!actor || !load?.id || !['dubai','china'].includes(load.origin)) return;
+    const edit=load.status==='receiving';
+    const btn=(label,attr,cls='ghost')=>'<button type="button" class="btn '+cls+'" '+attr+'>'+label+'</button>';
+    const m=kit.modal('پشکنینی بارکردن · '+ltr(load.load_code),'<div class="gcld" data-loading>'
+      +'<div class="gcld-state" data-ld-state aria-live="polite"></div>'
+      +(edit?'<form data-ld-form class="gco-scan-row"><label for="gcLdCode" class="sr-only">بارکۆدی دەرەوەی کارتۆن</label>'
+        +'<input class="field" dir="ltr" id="gcLdCode" data-carton-scanner disabled autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="بارکۆدی دەرەوەی کارتۆن">'
+        +'<button class="btn primary" type="submit">تۆمار</button></form>'
+        +'<div class="gcp-cams">'+cameraButtons('📷 کامێرای بەردەوام')+testSound+'</div>':'')
+      +'<div role="status" aria-live="polite" data-ld-status hidden></div>'
+      +'<details class="gcld-warn" data-ld-alerts hidden><summary><span>سکانە پێویست بە پشکنینەکان</span> · <bdi></bdi></summary><ul></ul></details>'
+      +'<div class="gcld-tabs">'+btn('ماوە','data-ld-tab="missing"')+btn('بارکراو','data-ld-tab="checked"')
+      +btn('پێویستی بە چارەسەرە','data-ld-tab="issues"')+'</div>'
+      +'<div data-ld-list class="gcld-list"></div>'
+      +'<div class="gcld-tools">'+btn('پێشوو','data-ld-prev hidden')+btn('نوێکردنەوە','data-ld-refresh')
+      +btn('دواتر','data-ld-next hidden')+'</div>'
+      +(edit?btn('داخستن و ناردن بۆ هەولێر','data-ld-ship disabled','primary'):'')+'</div>');
+    bindSound(m);
+    m.querySelector('.gl-modal').classList.add('gcp-dialog');
+    const $=s=>m.querySelector(s), input=$('#gcLdCode'), ship=$('[data-ld-ship]');
+    const focus=()=>{if(!m.inert && input && !input.disabled) input.focus({preventScroll:true});};
+    const active=()=>m.isConnected && window.gcStaffIdentity?.id===actor;
+    const queue=[];
+    let cam, board, tab=edit?'missing':'checked', skip=0, stamp=0, sending=false, posting=false, timer=0, fresh=false;
+    const words={
+      other:'ئەم کارتۆنە هی بارێکی ترە. باری مەکە.',
+      inner:'بارکۆدی دەرەوەی ئەم کارتۆنە سکان بکە.',
+      unknown:'ئەم بارکۆدە لە لیستی بارکردندا نییە.',
+      duplicate:'ئەم کارتۆنە پێشتر بارکراوە.',
+      held:'کارتۆن ڕاگیراوە یان زیانی پێگەیشتووە.',
+      unloaded:'کارتۆن لە لیستی بارکراوەکان دەرهێنرا.',
+      loaded:'کارتۆن بارکرا',
+      extra:'ژمارەی بارکۆدەکان زیاترە لە کارتۆنی تۆمارکراو.',
+      unlabelled:'ستیکەر بۆ کارتۆنە بێ بارکۆدەکان چاپ بکە.',
+      moved:'ئەم کاڵایە گەیشتووە یان گەیەنراوە.',
+      missing:'هەموو بارکۆدە تۆمارکراوەکان سکان کراون.',
+      issues:'ژمارەی کارتۆن و بارکۆدەکان یەکسانە.',
+      checked:'هێشتا هیچ کارتۆنێک بار نەکراوە.',
+      retry:'سکان پشتڕاست نەکرایەوە. لیستەکە نوێ بکەرەوە و کارتۆنەکە بپشکنە.',
+      changed:'دۆخی بارەکە گۆڕاوە. لیستەکە نوێ بکەرەوە.',
+    };
+    const tell=(label,good=false,code='',more='')=>{
+      const el=$('[data-ld-status]');
+      el.className='gcp-status '+(good?'good':'bad');
+      el.hidden=false;
+      el.innerHTML='<span>'+esc(label)+'</span>'+(code?' '+ltr(code):'')+(more?' · '+ltr(more):'');
+      cam?.setStatus(el.innerHTML,good?'ok':'bad');
+    };
+    function progress(){
+      if(!active())return;
+      const b=board, working=posting||sending||queue.length>0, accept=edit && b?.status==='receiving' && !posting;
+      if(input)input.disabled=!accept;
+      m.querySelectorAll('[data-live],[data-camera],[data-ld-form] button').forEach(el=>el.disabled=!accept);
+      m.querySelectorAll('[data-ld-undo],[data-ld-tab],[data-ld-prev],[data-ld-next],[data-ld-refresh],[data-ld-item]').forEach(el=>el.disabled=working);
+      if(ship)ship.disabled=!accept || !fresh || !b.ready || working;
+      if(!b){$('[data-ld-state]').innerHTML='<span>لیستی بارکردن</span>';return;}
+      const ratio=b.checked+' / '+b.expected;
+      const history=b.status!=='receiving';
+      $('.gcld-tabs').hidden=history;
+      if(history){
+        $('[data-ld-state]').innerHTML=b.departure?'<div><strong>تۆماری بارکردن</strong><bdi dir="ltr">'+ratio+'</bdi></div>'
+          +'<small><bdi translate="no">'+esc(b.dispatcher||'—')+'</bdi> · '+kit.dispatchTime(b.departure)+'</small>'
+          :'<strong>تۆماری بارکردن</strong>';
+        return;
+      }
+      const label=b.ready&&fresh?'ئامادەی ناردن':b.held?'کارتۆنی ڕاگیراو':b.problems?'پێویستی بە چارەسەرە':'کارتۆنی بارکراو';
+      $('[data-ld-state]').innerHTML='<div><strong>'+label+'</strong><bdi dir="ltr">'+ratio+'</bdi></div>'
+        +bar(b.checked,b.expected)+'<small><span>بارکۆدی ماوە</span> '+Math.max(0,b.registered-b.checked)
+        +' · <span>ڕاگیراو</span> '+b.held+' · <span>ڕیزی ناتەواو</span> '+b.problems+(queue.length?' · ⏳ '+queue.length:'')+'</small>';
+      cam?.setCount(ratio+(queue.length?' · ⏳ '+queue.length:''),queue[0]?.code||'');
+      m.querySelectorAll('[data-ld-tab]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.ldTab===tab)));
+    }
+    function rows(){
+      const b=board, list=$('[data-ld-list]');
+      const historical=b.status!=='receiving';
+      list.innerHTML=b.rows.map((x,n)=>{
+        const code=x.tracking?ltr(x.tracking):'<bdi translate="no">'+esc(x.item_type)+'</bdi>';
+        const warn=x.issue==='unknown'?words.unlabelled:x.issue?words[x.issue]:x.blocked?words.held:'';
+        return '<article><div><strong>'+code+'</strong><small>'+who(x)
+          +(x.member_count>1?' · '+x.member_count+' <span>پارسێل لە ناو کارتۆن</span>':'')+'</small>'
+          +(warn?'<small class="gcld-warn"><span>'+esc(warn)+'</span>'+(x.issue?' '+ltr(x.registered+' / '+(x.boxes||x.expected)):'')+'</small>':'')
+          +(x.scanned_at?'<small><bdi translate="no">'+esc(x.operator||'—')+'</bdi> · '+kit.dispatchTime(x.scanned_at)+'</small>':'')
+          +'</div>'+(!historical && edit && x.mark?btn('داگرتنەوە','data-ld-undo="'+n+'"','small-btn ghost')
+            :x.issue?btn('پشکنین','data-ld-item="'+n+'"','small-btn ghost'):'')+'</article>';
+      }).join('') || '<p class="muted">'+(historical?'بۆ ئەم بارە تۆماری سکانی پێش ناردن نییە.':!b.registered&&!b.problems?'هیچ کاڵایەک لەم بارەدا نییە.':words[tab])+'</p>';
+      $('[data-ld-prev]').hidden=!skip;
+      $('[data-ld-next]').hidden=!b.more;
+    }
+    async function refresh(auto=false){
+      if(!active() || sending || posting || queue.length)return;
+      clearTimeout(timer);
+      const token=++stamp;
+      fresh=false;progress();
+      try {
+        const r=await kit.api('?view=loading&id='+encodeURIComponent(load.id)+'&tab='+tab+'&skip='+skip,{actorId:actor});
+        if(!active()||token!==stamp)return;
+        const b=r?.board;
+        if(!r.ok || !b || b.tab!==tab || b.skip!==skip || !Array.isArray(b.rows) || !Number.isInteger(b.pass)
+          || ![b.registered,b.checked,b.expected,b.held,b.problems].every(x=>Number.isSafeInteger(x)&&x>=0))throw new Error();
+        const changed=board && (board.pass!==b.pass || board.status!==b.status);
+        board=b; fresh=true;
+        if(b.status!=='receiving' && tab!=='checked'){tab='checked';skip=0;return refresh(auto);}
+        if(changed || (edit && b.status!=='receiving'))tell(words.changed);
+        else if(!auto)$('[data-ld-status]').hidden=true;
+        if(skip && !board.rows.length){skip=Math.max(0,skip-50);return refresh(auto);}
+        if(!auto)$('[data-ld-list]').scrollTop=0;
+        rows();progress();
+        if(!auto)focus();
+      }catch(e){if(active()&&token===stamp){tell(e?.message?err(e):words.retry);progress();}}
+    }
+    // Post the first scan immediately. Only combine scans that actually waited on the network.
+    // A separate "undo" request always targets one saved mark. Do not replay ambiguous writes.
+    const warnings=new Map();
+    const warningList=()=>{
+      const control=$('[data-ld-alerts]');
+      control.hidden=!warnings.size;
+      control.querySelector('bdi').textContent=String(warnings.size);
+      control.querySelector('ul').innerHTML=[...warnings].map(([code,label])=>'<li>'+ltr(code)+' · <span>'+esc(label)+'</span></li>').join('');
+    };
+    function remember(code,label){
+      warnings.set(code,label);
+      if(warnings.size>100)warnings.delete(warnings.keys().next().value);
+    }
+    async function drain(){
+      if(sending)return;
+      sending=true;
+      while(queue.length && active()){
+        const {code,mark,pass}=queue[0];
+        const group=[queue[0]];
+        if(!mark)for(let i=1;i<Math.min(queue.length,16);i++){
+          if(queue[i].mark||queue[i].pass!==pass)break;
+          group.push(queue[i]);
+        }
+        progress();
+        const ok=new Set();
+        try{
+          if(navigator.onLine===false)throw new Error('offline');
+          const batch=group.length>1;
+          const response=batch?
+            await kit.post('check_loading_batch',{load_id:load.id,codes:group.map(t=>t.code),pass},actor):
+            await kit.post(mark?'undo_loading':'check_loading',{load_id:load.id,tracking:code,pass,mark},actor);
+          if(!active())break;
+          const results=batch?response?.results:[{code,scan:response?.scan}];
+          if(!response?.ok || !Array.isArray(results) || results.length!==group.length)throw new Error();
+          for(const [i,task] of group.entries()){
+            const s=results[i]?.scan;
+            if(results[i]?.code!==task.code||!['loaded','unloaded','duplicate','other','unknown','inner','held'].includes(s?.result))throw new Error();
+            if(['loaded','unloaded','duplicate'].includes(s.result)){
+              if(s.code!==task.code || s.pass!==pass || !Number.isSafeInteger(s.checked) || s.checked<0 || !s.mark ||
+                (mark?s.result!=='unloaded':s.result==='unloaded'))throw new Error();
+            }
+          }
+          let failed;
+          for(const [i,task] of group.entries()){
+            const s=results[i].scan;
+            if(['loaded','unloaded','duplicate'].includes(s.result))board.checked=s.checked;
+            if(s.result===(mark?'unloaded':'loaded')){
+              ok.add(task);warnings.delete(task.code);
+            }else{
+              failed??=results[i];
+              if(s.result!=='duplicate'){
+                remember(task.code,words[s.result]);
+                cam?.forget?.(task.code);
+              }
+            }
+          }
+          const last=failed||results.at(-1), s=last.scan;
+          tell(words[s.result],!failed,s.outer||last.code,s.gc);
+          beep(!failed,s.result==='duplicate'?'duplicate':'conflict');
+        }catch(e){
+          if(active()){
+            const label=e?.body?.code==='loading_changed'?words.changed:words.retry;
+            for(const task of group){remember(task.code,label);cam?.forget?.(task.code);}
+            tell(label,false,code);beep(false);
+          }
+        }finally{
+          queue.splice(0,group.length);
+          for(const task of group)task.resolve(ok.has(task));
+          if(active())warningList();
+        }
+      }
+      sending=false;
+      progress();
+      if(active()){
+        timer=setTimeout(()=>refresh(true),board?.checked>=board?.registered?0:380);
+        if(!queue.length)focus();
+      }
+    }
+    function enqueue(raw,mark){
+      const code=cleanCode(raw).replace(/[\u0660-\u0669\u06f0-\u06f9]/g,c=>String(c.charCodeAt(0)&15));
+      if(!active() || !edit || !board || board.status!=='receiving' || posting || !code)return false;
+      input.value='';
+      if(queue.some(t=>t.code===code))return false;
+      if(navigator.onLine===false || queue.length>=100){remember(code,words.retry);warningList();tell(words.retry,false,code);beep(false);return false;}
+      clearTimeout(timer);stamp++;fresh=false;board.ready=false;
+      return new Promise(resolve=>{ queue.push({code,mark,pass:board.pass,resolve});drain();progress(); });
+    }
+    input?.form.addEventListener('submit',e=>{e.preventDefault();enqueue(input.value);});
+    if(input)scannerInput(input,code=>enqueue(code));
+    $('[data-live]')?.addEventListener('click',async()=>{
+      if(cam || m.inert || input.disabled)return;
+      try{
+        m.inert=true;
+        const ctl=await reader().live({
+          title:uiText('پشکنینی بارکردن')+' · '+load.load_code,hint:uiText('تەنها بارکۆدی دەرەوەی کارتۆن سکان بکە.'),
+          // A pending label is amber, never a successful scan. Keep reading while the server checks it.
+          onCode:code=>enqueue(code)!==false,
+          onClose:()=>{cam=null;m.inert=false;focus();refresh(true);},
+        });
+        if(!active()){ctl.stop();return;}
+        cam=ctl.el.isConnected?ctl:null;
+        if(!cam)m.inert=false;
+        progress();
+      }catch(e){m.inert=false;cam=null;if(active())bad(e);}
+    });
+    $('[data-camera]')?.addEventListener('click',async()=>{
+      try{const code=await cameraCode();if(code)enqueue(code);}catch(e){if(active()){beep(false);bad(e);}}
+    });
+    m.addEventListener('click',async e=>{
+      const b=e.target.closest('button');
+      if(!b || b.disabled || !active() || posting || sending)return;
+      const d=b.dataset;
+      if('ldTab' in d){tab=d.ldTab;skip=0;return refresh();}
+      if('ldPrev' in d || 'ldNext' in d){skip=Math.max(0,skip+('ldNext' in d?50:-50));return refresh();}
+      if('ldRefresh' in d)return refresh();
+      if('ldItem' in d && board?.rows[d.ldItem])return kit.openItem(board.rows[d.ldItem].item_id).catch(bad);
+      if('ldUndo' in d){
+        const row=board.rows[d.ldUndo];
+        if(row?.mark && confirm(uiText('ئەم کارتۆنە لە بارەکە دابەزێنرایەوە؟')+'\n'+row.tracking)){
+          await enqueue(row.tracking,row.mark);refresh(true);
+        }
+      }
+      if('ldShip' in d && edit && fresh && board.ready && !queue.length &&
+        confirm(uiText('هەموو کارتۆنەکان بارکران. بارەکە بنێردرێت بۆ هەولێر؟')+'\n'+load.load_code+' · '+board.checked+'/'+board.expected)){
+        posting=true;progress();
+        try{
+          const r=await kit.post('set_load_status',{id:load.id,status:'shipped',pass:board.pass},actor);
+          if(!r?.ok || r.load?.status!=='shipped'||r.load?.id!==load.id)throw new Error();
+          if(!active())return;
+          kit.closeModal();kit.toast('بار نێردرا بۆ هەولێر و چووە مانیفێست');
+          await refreshLoad(load.id).catch(bad);
+        }catch(e){
+          if(active()){beep(false);tell(words.changed);posting=false;await refresh(true);}
+        }
+      }
+    });
+    const cleanup=new MutationObserver(()=>{
+      if(m.isConnected)return;
+      cleanup.disconnect();clearTimeout(timer);cam?.stop();
+      if(queue.length && window.gcStaffIdentity?.id===actor)kit.toast(words.retry,'bad');
+      queue.forEach(task=>task.resolve(false)); queue.length=0;
+    });
+    cleanup.observe(document.body,{childList:true});
+    await refresh();
+  }
+
   async function erbilScan(load) {
     const kit = K();
     if (!kit.state.can?.erbil) { kit.toast('سکانی هەولێر تەنها بۆ کارمەندانی کۆگای هەولێرە.', 'bad'); return; }
@@ -1544,10 +1807,14 @@
         pick.clear();
         const ids = new Set(r.scanned.item_ids || []);
         ready.filter(i => ids.has(i.id)).forEach(i => pick.add(i.id));
-      } else if (!pick.size) ready.forEach((i) => pick.add(i.id));
+      } else if (!pick.size) {
+        if (ready.length===1) pick.add(ready[0].id);
+        else ready.filter(i=>!i.receipt_required).forEach(i=>pick.add(i.id));
+      }
       else for (const id of [...pick]) if (!ready.some((i) => i.id === id)) pick.delete(id);
       const line = (i, on) => '<label class="gco-line' + (on ? '' : ' off') + '">' + (on ? '<input type="checkbox" data-line="' + esc(i.id) + '"' + (pick.has(i.id) ? ' checked' : '') + '>' : '<span class="gco-dot">⏳</span>')
         + '<span class="gco-line-main"><b>' + esc(i.item_type) + '</b><small>بار ' + ltr(i.load_code || '—') + ' · ' + U(num(i.boxes, 0)) + ' کارتۆن'
+        + (i.receipt_required ? ' · <strong>کۆدی وەرگرتن پێویستە</strong>' : '')
         + (Number(i.cartons_registered) ? ' · 📦 ' + U(num(i.cartons_in_erbil, 0) + '/' + num(i.cartons_expected, 0)) + ' لە هەولێر' : '')
         + (i.weight_kg != null ? ' · ' + U(num(i.weight_kg) + ' kg') : '') + '</small></span>'
         + (on ? '' : '<span class="pill warn">' + (i.load_status === 'receiving' ? 'هێشتا نەنێردراوە' : i.load_status === 'shipped' ? 'لە ڕێگادایە' : 'نەکێشراوە') + '</span>') + '</label>';
@@ -1561,12 +1828,15 @@
         + (ready.length ? '<form class="gco-del-form" data-send novalidate><div class="form-grid">'
           + '<div class="form-field"><label for="gcoReceiver">وەرگر (ناوی ئەو کەسەی وەریگرت)</label><input id="gcoReceiver" class="field" maxlength="120" placeholder="' + esc(c.name || '') + '"></div>'
           + (can.rates || can.erbil ? '<div class="form-field"><label for="gcoDriver">شۆفێر</label><input id="gcoDriver" class="field" maxlength="80" placeholder="REBIN KIA"></div>' : '')
+          + '<div class="form-field"><label for="gcoReceiptCode">کۆدی وەرگرتن، ئەگەر کڕیار داوای کردووە</label>'
+          + '<input id="gcoReceiptCode" class="field" type="password" inputmode="numeric" autocomplete="off" maxlength="8" dir="ltr" placeholder="••••••••"></div>'
           + '</div><div class="form-field"><label>وێنەی گەیاندن (پێویستە)</label>' + kit.photoPicker('gcoDelPh') + '</div>'
           + '<button class="btn primary gl-big" type="submit" data-go>گەیاندن ✓</button></form>' : '');
       host.querySelector('[data-other]').addEventListener('click', () => { pick.clear(); askCode(); });
       host.querySelectorAll('[data-line]').forEach((x) => x.addEventListener('change', () => { x.checked ? pick.add(x.dataset.line) : pick.delete(x.dataset.line); sync(); }));
       const form = host.querySelector('[data-send]');
       if (!form) return;
+      host.querySelectorAll('[data-line]').forEach(x=>x.addEventListener('change',()=>{form.querySelector('#gcoReceiptCode').value=''}));
       const photos = kit.bindPhotos(form, 'gcoDelPh');
       const go = form.querySelector('[data-go]');
       const sync = () => { go.textContent = 'گەیاندنی ' + pick.size + ' جۆر ✓'; go.disabled = !pick.size; };
@@ -1575,7 +1845,15 @@
         e.preventDefault();
         if (!pick.size) { kit.toast('لانیکەم یەک ڕیز هەڵبژێرە.', 'bad'); return; }
         if (!photos.files.length) { kit.toast('وێنەیەکی گەیاندن پێویستە.', 'bad'); form.querySelector('.gl-photos')?.scrollIntoView({ block: 'center' }); return; }
+        const codeInput = form.querySelector('#gcoReceiptCode');
+        const pin = codeInput.value.trim().replace(/[۰-۹٠-٩]/g,ch=>String(ch.charCodeAt(0)&15));
+        if ((pin||ready.some(i=>i.receipt_required&&pick.has(i.id))) && (pick.size!==1 || !/^[0-9]{8}$/.test(pin))) {
+          beep(false); kit.toast('تەنها یەک ڕیز هەڵبژێرە و ٨ ژمارەی کۆدی وەرگرتن بنووسە.', 'bad');
+          codeInput.focus(); return;
+        }
         const fd = new FormData();
+        if(pin) fd.append('receipt_code',pin);
+        codeInput.value='';
         fd.append('action', 'deliver');
         fd.append('item_ids', [...pick].join(','));
         fd.append('receiver', form.querySelector('#gcoReceiver').value.trim());
@@ -1860,5 +2138,5 @@
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
-  window.gcCargoOps = Object.freeze({ erbilScan, bulkReceive, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerCharacter: KEY_CHAR });
+  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerCharacter: KEY_CHAR });
 })();

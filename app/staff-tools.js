@@ -193,7 +193,7 @@
       if(load_id)el.onclick=()=>open('work-queue',{load_id});
     },
     async load(c,p){
-      review=await import('/app/staff-work-queue.js?v=20261220-work-1');
+      review=await import('/app/staff-work-queue.js?v=20261221-load-1');
       if(!c.current())throw Error('expired');
       return review.load(c,p);
     },

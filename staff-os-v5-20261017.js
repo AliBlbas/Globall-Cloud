@@ -4068,7 +4068,7 @@
         staffId===state.staff?.id && isSuperAdmin() && anchor.isConnected
       const mount = async () => {
         try {
-          const {mountStaffAccess} = await import('/gc-staff-access.js?v=20261219-access-3')
+          const {mountStaffAccess} = await import('/gc-staff-access.js?v=20261221-access-1')
           if (current()) mountStaffAccess({anchor,client:state.client,staffId,account,current})
         } catch {
           if (!current()) return

@@ -26,6 +26,7 @@
     completed_elsewhere:['لە بەشێکی تر گەیەنراوە','تم التسليم في قسم آخر','Delivered in another section'],
     stale:['تۆمارە سەرەکییەکە گۆڕاوە. بەڕێوەبەر پێداچوونەوەی بۆ بکات.','تغيّر السجل الأصلي. يجب أن يراجعه المدير.','Source record changed. Ask a manager to review it.'],
     blocked:['پارسێل لە کۆگا چاوەڕوانی پشکنینە.','الطرد بانتظار الفحص في المستودع.','A parcel is awaiting warehouse inspection.'],
+    receiptCode:['کۆدی وەرگرتن، ئەگەر کڕیار داوای کردووە','رمز الاستلام إذا طلبه العميل','Receipt code if requested by the customer'],
     boxes:['کارتۆن','كراتين','Cartons'],history:['مێژوو','السجل','History'],receiver:['ناوی وەرگر','اسم المستلم','Receiver name'],
     photo:['وێنەی کاڵا','صورة البضاعة','Photo of goods'],optional:['دڵخواز','اختياري','Optional'],
     sign:['واژووی وەرگر','توقيع المستلم','Receiver signature'],clear:['واژوو بسڕەوە','مسح التوقيع','Clear signature'],
@@ -121,6 +122,7 @@
       controls=title(t(label[act]||'start'))+form('event',
         (delivery?field(t('receiver'),'receiver','text','','required minlength="2" maxlength="100" autocomplete="off"'):
           act==='out'?'':field(t('reason'),'reason','text','','required minlength="3" maxlength="300"'))+
+        (required?field(t('receiptCode'),'receipt_code','password','','dir="ltr" autocomplete="off" inputmode="numeric" maxlength="8"'):'')+
         (pic?field(t('photo')+(required?'':' · '+t('optional')),'photo','file','','accept="image/jpeg,image/png,image/webp,image/heic,image/heif" '+(required?'required':'')):'')+
         (delivery?'<div class="gb-wide">'+info(t('notice'))+(required?'':info(t('proof')))+
           '<label>'+t('sign')+' · '+t('optional')+'<canvas data-sign width="900" height="320" aria-label="'+esc(t('sign'))+'" style="background:white;width:100%;height:auto;touch-action:none;display:block;border:1px solid #637689;border-radius:8px"></canvas></label>'+
@@ -244,6 +246,10 @@
       if(data.photo?.size)p.photo=await window.GCProof.photo(data.photo);
       if(p.kind==='delivered'){
         p.confirmed=data.confirmed==='yes';p.receiver=data.receiver;
+        if(data.receipt_code){
+          p.receipt_code=data.receipt_code.trim().replace(/[۰-۹٠-٩]/g,k=>String(k.charCodeAt(0)&15));
+          q('[name="receipt_code"]').value='';
+        }
         if(c.ink?.some(points=>points.some(([x,y])=>Math.hypot(x-points[0][0],y-points[0][1])>8))){
           p.signature=window.GCProof.encode(canvas);p.signature_key=c.signatureKey;
         }

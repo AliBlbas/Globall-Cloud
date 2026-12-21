@@ -31,9 +31,14 @@ with api(role_name) as (
     ('private.gc_work_queue(jsonb)', true, true),
     ('public.gc_work_queue(jsonb)', true, false)
   ) x(signature,allow_authenticated,definer) where enabled
+  union all
+  select to_regprocedure(signature),true,definer
+  from (values ('public.gc_owner_day_v1()',false),('private.gc_owner_day_v1()',true)) y(signature,definer)
+    where to_regprocedure('public.gc_owner_day_v1()') is not null or to_regprocedure('private.gc_owner_day_v1()') is not null
 )
 select (
-  has_schema_privilege('authenticated','private','USAGE')
+  not exists(select from api where has_function_privilege(role_name,to_regprocedure('dbdev.install(text,text,text)'),'EXECUTE'))
+  and has_schema_privilege('authenticated','private','USAGE')
   and has_schema_privilege('authenticated','public','USAGE')
   and (select count(*)=(select count(*) from protected) and bool_and(c.relrowsecurity)
        from protected t join pg_catalog.pg_class c on c.oid=t.relation_id)

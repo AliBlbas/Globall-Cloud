@@ -93,8 +93,11 @@ async function check(role,tab){
    const bytes=await p.evaluate(()=>document.createElement('canvas').toDataURL('image/png').split(',')[1]);
    await q('[type=file]').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:Buffer.from(bytes,'base64')});
    const before=writes.length;await q('form[data-event] button[type=submit]').click();assert.equal(writes.length,before);
+   assert.equal(rows[0].kind,'cargo');
+   await fill('receipt_code','٠١٢٣٤٥٦٧');
    await q('[name=confirmed]').selectOption('yes');await post('form[data-event]');
    const w=writes.at(-1);
+   assert.equal(w.receipt_code,'01234567');
    assert.equal(w.revision,2);assert.ok(w.confirmed);assert.match(w.photo,/^\/9j/);assert.match(w.signature,/^\/9j/);
    assert.notEqual(w.signature_key,w.key);assert.equal(await q('[data-action]').count(),0);
    await q('[data-file=signature]').click();await q('img[data-proof]').waitFor();await mode('ar',320);

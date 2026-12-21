@@ -169,3 +169,14 @@ body:has(#gcAccessDialog[open]) { overflow:hidden }
 }
 
 @media print { #gcAccessDialog, #gcStaffControls { display:none !important } }
+
+#gcAccessDialog .ga-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 13px}
+#gcAccessDialog .ga-metrics.ga-cash{grid-template-columns:repeat(2,minmax(0,1fr))}
+#gcAccessDialog .ga-metrics>div{padding:9px 10px;background:var(--ga-bg);border:1px solid var(--ga-line);border-radius:10px;display:flex;flex-direction:column;justify-content:space-between}
+#gcAccessDialog .ga-metrics dt{color:var(--ga-hint);font-size:13px}
+#gcAccessDialog .ga-metrics dd{font-variant-numeric:tabular-nums;margin:0;color:var(--ga-ink);font-size:17px;font-weight:700}
+#gcAccessDialog .ga-day-totals dd{color:var(--ga-aqua);font-size:23px}
+#gcAccessDialog .ga-stats summary{cursor:pointer;padding-block:6px;font-weight:600}
+#gcAccessDialog[data-view=daily] .ga-body h3{margin-top:19px}
+@media(max-width:540px){#gcAccessDialog .ga-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:360px){#gcAccessDialog .ga-metrics.ga-cash{grid-template-columns:1fr}}

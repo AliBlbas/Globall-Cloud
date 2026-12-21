@@ -9,17 +9,28 @@ export function launchStaffBrowser() {
     : playwright.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || process.env.GC_CHROMIUM_EXECUTABLE });
 }
 
+// Exercise the real Pages headers under HTTPS in WebKit, without a remote server or TLS exceptions.
+// Only an explicitly selected synthetic origin is mapped to the local, read-only fixture.
+export function onlySiteGet(baseURL) {
+  return async route => {
+    const request=route.request(), url=new URL(request.url());
+    if(request.method()!=='GET'||url.origin!==baseURL) return route.abort();
+    if(url.protocol==='blob:'||baseURL!=='https://globall-local.test') return route.continue();
+    const r=await fetch('http://127.0.0.1:8788'+url.pathname+url.search,{redirect:'manual'});
+    const headers=Object.fromEntries(r.headers);
+    delete headers['transfer-encoding'];
+    delete headers.connection;
+    return route.fulfill({status:r.status,headers,body:Buffer.from(await r.arrayBuffer())});
+  };
+}
+
 export async function staffPage(browser, { tab, overrides, width = 390, timezoneId = 'Asia/Baghdad', beforeNavigate }) {
   const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
   const context = await browser.newContext({
     baseURL, viewport: { width, height: 844 }, hasTouch: true, isMobile: width <= 600,
     reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId,
   });
-  await context.route('**/*', route => {
-    const request = route.request();
-    return request.method() === 'GET' && new URL(request.url()).origin === baseURL
-      ? route.continue() : route.abort();
-  });
+  await context.route('**/*',onlySiteGet(baseURL));
   await context.routeWebSocket('**/*', () => {});
   await seedSession(context, 'staff');
   const page = await context.newPage();

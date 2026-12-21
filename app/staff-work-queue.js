@@ -2,6 +2,11 @@
 // scope. Nothing is persisted on the device or written just by opening it.
 const {actor,word,bdi,instant,card,amount,grid,tools,btn,info,title,field,select,save,table}=window.GCTools;
 const t=word({
+  shortage:['کارتۆنی وەرنەگیراو','كراتين غير مستلمة','Outstanding cartons'],
+  overage:['بارکۆدی زیادە','باركودات زائدة','Surplus labels'],
+  compareLine:['پشکنینی کاڵا','مراجعة البند','Check line'],
+  compareShort:['ستیکەری دەرەوە و ژمارەی بار بپشکنە. تەنها کارتۆنی بەڕاستی گەیشتوو سکان بکە.','طابق الملصق الخارجي ورقم الشحنة. امسح فقط الكراتين التي وصلت بالفعل.','Match the outside label and load number. Scan only the cartons physically received.'],
+  compareExtra:['ژمارەی بارکۆدەکان بە ژمارەی کارتۆنەکان بەراورد بکە. پێش ڕاستکردنەوە بەڵگەی وەرگرتن بپشکنە.','قارن عدد الباركودات بعدد الكراتين. تحقق من مستند الاستلام قبل التصحيح.','Compare labels with physical cartons. Verify the original receipt before correcting quantities.'],
   active:['کارە کراوەکان','المهام المفتوحة','All open items'], mine:['کارەکانم','مهامي','My work'],
   category:['جۆری کار','نوع المهمة','Work type'], history:['مێژووی گۆڕانکاری','سجل التغييرات','Review history'],
   unassigned:['بێ بەرپرس','بلا مسؤول','Unassigned'], unknownPlace:['لق دیاری نەکراوە','الفرع غير محدد','No branch recorded'],
@@ -65,7 +70,7 @@ const t=word({
 });
 const manage=a=>['super_admin','admin'].includes(a?.role);
 const allow=a=>manage(a)||['accountant','finance','warehouse','warehouse_uae','warehouse_china','warehouse_erbil','operations'].includes(a?.role);
-const bySource=['recipient','mismatch','stock','inventory','delay','proof','cash','cost'];
+const bySource=['recipient','mismatch','stock','inventory','delay','proof','cash','cost','shortage','overage'];
 const reviewable=k=>['recipient','stock','proof'].includes(k);
 const place=b=>t(b==='unassigned'?'unknownPlace':b);
 const keyPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -101,6 +106,7 @@ const summary=r=>{
     case 'cost':return flags(['quantity','price','carrier']);
     case 'inventory':return instant(f.started);
     case 'stock':return t('missing')+' '+amount(f.missing)+' · '+t('extra')+' '+amount(f.extra);
+    case 'shortage':case 'overage':return bdi(f.actual+' / '+f.expected,'ltr')+' · '+bdi(f.gc||'—','ltr');
     case 'proof':return bdi(f.day,'ltr')+' · '+flags(['photo','receiver']);
     case 'delay':return instant(f.since);
   }
@@ -187,6 +193,8 @@ function detail(r){
   return title(t(x.kind)+' · '+label(x))+
     grid(card(t('branch'),place(x.scope),status(x)),card(t('owner'),x.owner_name?bdi(x.owner_name):t('unassigned'),instant(x.deadline)))+
     info(summary(x)+(x.facts.item?' · '+bdi(x.facts.item):''))+
+    (['shortage','overage'].includes(x.kind)?info(t(x.kind==='shortage'?'compareShort':'compareExtra'),'gb-warn'):'')+
+    (window.gcCargoKit && ['shortage','overage','recipient','mismatch'].includes(x.kind)?tools(btn(t('compareLine'),'data-view-line',true)):'')+
     units(r)+(r.events.length?title(t('history'))+events(r.events):'')+actions(r)+
     info(t('subject')+' · '+bdi(x.subject,'ltr'));
 }
@@ -333,6 +341,11 @@ export function bind(c,r){
     list.querySelector('[data-unit-step]')?.focus({preventScroll:true});
   };
   click('[data-compare]',button=>compare(c,r,button));
+  click('[data-view-line]',()=>{
+    if(!c.current()||c.busy||c.camera)return;
+    c.dialog.close();
+    window.gcCargoKit.openItem(r.row.subject).catch(()=>window.gcCargoKit.toast(t('error'),'bad'));
+  });
   click('[data-source]',()=>window.GCTools.open(...sourceOf(r.row)));
   each('[data-work-action]',f=>c.form(f,async(data,key)=>{
     if(c.camera)throw Error('invalid');
