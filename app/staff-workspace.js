@@ -45,7 +45,7 @@
     people: ['کڕیار', 'عملاء', 'Customers'],
     active: ['باری چالاک', 'شحنات نشطة', 'Active loads'],
     activeList: ['بارە چالاکەکان', 'الشحنات النشطة', 'Active loads'],
-    inScope: ['لە نێو نوێترین ٢٠٠ باردا', 'ضمن آخر ٢٠٠ شحنة', 'Within the latest 200 loads'],
+    inScope: ['لە نێو نوێترین 200 باردا', 'ضمن آخر 200 شحنة', 'Within the latest 200 loads'],
     seeMore: ['زیاتر پیشان بدە', 'عرض المزيد', 'Show more'],
     seeLess: ['کەمتر پیشان بدە', 'عرض أقل', 'Show less'],
     none: ['ئێستا هیچ بارێکی چالاک نییە.', 'لا توجد شحنات نشطة حاليًا.', 'No active loads right now.'],

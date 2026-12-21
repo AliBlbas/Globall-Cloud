@@ -39,7 +39,7 @@
     [/Receipt selection changed/i, 'زانیاریی بار گۆڕاوە، لیستەکە دووبارە بکەرەوە.'],
     [/Invalid or expired receipt code/i, 'کۆدەکە هەڵەیە یان کاتەکەی بەسەرچووە. لە کڕیار کۆدی نوێ بخوازە.'],
     [/needs the customer receipt code/i, 'کۆدی وەرگرتنی کڕیار پێویستە. تەنها ئەو ڕیزە هەڵبژێرە.'],
-    [/Use one line with its 8-digit/i, 'تەنها یەک ڕیز هەڵبژێرە و ٨ ژمارەی کۆدی وەرگرتن بنووسە.'],
+    [/Use one line with its 8-digit/i, 'تەنها یەک ڕیز هەڵبژێرە و 8 ژمارەی کۆدی وەرگرتن بنووسە.'],
     [/load or carton changed/i, 'بار یان کارتۆنەکە گۆڕاوە. دووبارە سکان بکە.'],
     [/carton belongs to another load/i, 'ئەم کارتۆنە هی بارێکی ترە'],
     [/not registered on any load/i, 'ئەم کۆدە لەسەر هیچ بارێک تۆمار نەکراوە.'],
@@ -1098,7 +1098,7 @@
       const code = normalize(raw), customer = gcKey(r.customer.gc_code);
       const different = [info?.gc, ...(info?.gcCodes || [])].some(g => g && gcKey(g) !== customer);
       const why = !code ? 'بارکۆد نەخوێندرایەوە. دووبارە سکان بکە.' : different ? 'کۆدی GC لەگەڵ کڕیارەکە ناگونجێت.' : packed.has(code) ? 'ئەم پارسێلە لە ناو کارتۆنێکدایە.'
-        : !available.has(code) ? 'ئەم تراکینگە لە لیستی ئەم کڕیارە و ئەم بارەدا نییە.' : chosen.has(code) ? 'ئەم پارسێلە پێشتر هەڵبژێردراوە.' : chosen.size >= 5000 ? 'بۆ هەر کارتۆنێک لە ١ تا ٥٠٠٠ پارسێل هەڵبژێرە.' : '';
+        : !available.has(code) ? 'ئەم تراکینگە لە لیستی ئەم کڕیارە و ئەم بارەدا نییە.' : chosen.has(code) ? 'ئەم پارسێلە پێشتر هەڵبژێردراوە.' : chosen.size >= 5000 ? 'بۆ هەر کارتۆنێک لە 1 تا 5000 پارسێل هەڵبژێرە.' : '';
       const input = $('[data-pack-code]');
       input.value = '';
       if (!why) { intent = null; chosen.add(code); }
@@ -1184,7 +1184,7 @@
     root.addEventListener('change',e => {
       const c = e.target;
       if (!active() || busy || !c.matches('[data-pack-check]') || !available.has(c.value)) return;
-      if (c.checked && chosen.size >= 5000) { c.checked = false; msg('بۆ هەر کارتۆنێک لە ١ تا ٥٠٠٠ پارسێل هەڵبژێرە.'); return; }
+      if (c.checked && chosen.size >= 5000) { c.checked = false; msg('بۆ هەر کارتۆنێک لە 1 تا 5000 پارسێل هەڵبژێرە.'); return; }
       intent = null; clearNotice();
       if (c.checked) chosen.add(c.value); else chosen.delete(c.value);
       if (selectedOnly) { if (!chosen.size) selectedOnly = false; list(); } else count();
@@ -1201,7 +1201,7 @@
       if ('packSeal' in d) return seal();
       if ('packAll' in d) {
         const next = new Set([...chosen,...matches()]);
-        if (next.size > 5000) { msg('بۆ هەر کارتۆنێک لە ١ تا ٥٠٠٠ پارسێل هەڵبژێرە.'); return; }
+        if (next.size > 5000) { msg('بۆ هەر کارتۆنێک لە 1 تا 5000 پارسێل هەڵبژێرە.'); return; }
         next.forEach(t=>chosen.add(t)); intent = null; clearNotice();
       } else if ('packClear' in d) { chosen.clear(); intent = null; selectedOnly = false; clearNotice(); }
       else if ('packMore' in d) shown += 60;
@@ -2027,7 +2027,7 @@
         const codeInput = form.querySelector('#gcoReceiptCode');
         const pin = codeInput.value.trim().replace(/[۰-۹٠-٩]/g,ch=>String(ch.charCodeAt(0)&15));
         if ((pin||ready.some(i=>i.receipt_required&&pick.has(i.id))) && (pick.size!==1 || !/^[0-9]{8}$/.test(pin))) {
-          beep(false); kit.toast('تەنها یەک ڕیز هەڵبژێرە و ٨ ژمارەی کۆدی وەرگرتن بنووسە.', 'bad');
+          beep(false); kit.toast('تەنها یەک ڕیز هەڵبژێرە و 8 ژمارەی کۆدی وەرگرتن بنووسە.', 'bad');
           codeInput.focus(); return;
         }
         const fd = new FormData();

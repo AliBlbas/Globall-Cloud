@@ -51,7 +51,7 @@
     hint:['بارکۆد و کۆدی GC بەیەکەوە پیشان بدە','أظهر الباركود ورمز GC معاً','Show the barcode and GC code together'],
     aim:['بارکۆدی پارسێل پیشان بدە','أظهر رمز الطرد','Show the parcel barcode'],
     testStart:['دەستپێکردنی تاقیکردنەوە','بدء الاختبار','Start test'],
-    testInfo:['تا ١٠٠ لیبڵی جیاواز. کات لە دۆزینەوەی یەکەم بارکۆدەوە تا خوێندنەوەی GC دەپێورێت.','حتى ١٠٠ ملصق مختلف. يُقاس الوقت من العثور على الباركود حتى قراءة GC.','Up to 100 distinct labels. Time runs from first barcode detection through the GC check.'],
+    testInfo:['تا 100 لیبڵی جیاواز. کات لە دۆزینەوەی یەکەم بارکۆدەوە تا خوێندنەوەی GC دەپێورێت.','حتى 100 ملصق مختلف. يُقاس الوقت من العثور على الباركود حتى قراءة GC.','Up to 100 distinct labels. Time runs from first barcode detection through the GC check.'],
     chosen:['کۆدی کڕیار','رمز العميل','Customer code'],
     testMissing:['کۆد نەخوێندرایەوە','لم يُقرأ الرمز','Code unread'],
     testOther:['کۆدی جیاواز','رمز مختلف','Different code'],

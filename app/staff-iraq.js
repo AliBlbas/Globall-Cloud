@@ -23,7 +23,7 @@ const t=word({
   all:['هەموو ڕیزەکانی خوارەوە','كل البنود أدناه','All lines below'],
   chooseOne:['هەر ڕیزێکی پارێزراو بە کۆدی خۆی پشتڕاست بکەرەوە.','أكّد كل بند محمي برمزه الخاص.','Confirm one protected line at a time with its own code.'],
   selected:['ڕیزی پارێزراو','البند المحمي','Protected line'],
-  pin:['کۆدی وەرگرتنی ٨ ژمارەیی','رمز الاستلام من ٨ أرقام','8-digit receipt code'],
+  pin:['کۆدی وەرگرتنی 8 ژمارەیی','رمز الاستلام من 8 أرقام','8-digit receipt code'],
   confirmSend:['هەموو ئەم کاڵایانەم بە کۆمپانیا سپارد. هێشتا نەگەیشتوونەتە دەستی کڕیار.','سلّمت كل هذه البضاعة لشركة النقل. لم يستلمها الزبون بعد.','I handed these goods to the carrier. The customer has yet to receive them.'],
   confirmDone:['پشتڕاستم کردەوە کە وەرگر کاڵاکەی وەرگرتووە.','تحققت من أن المستلم استلم البضاعة.','I verified that the recipient received the goods.'],
   confirmReturn:['هەموو کاڵا ماوەکانم لە کۆگای هەولێر وەرگرتەوە.','استلمت كل البضاعة المتبقية في مستودع أربيل.','I received all outstanding goods back in the Erbil warehouse.'],
@@ -32,7 +32,7 @@ const t=word({
   conflict:['تراک یان داواکارییەکە پێشتر تۆمار کراوە. مێژوو بپشکنە.','رقم التتبع أو الطلب مسجّل. راجع السجل.','Tracking or request already recorded. Check the history.'],
   mismatch:['کۆد هەڵەیە یان بەسەرچووە.','الرمز خاطئ أو منتهي الصلاحية.','Invalid or expired code.'],
   blocked:['کاڵاکە ڕاگیراوە یان زیانی پێگەیشتووە.','البضاعة موقوفة أو متضررة.','Goods on hold or damaged.'],
-  checkTracking:['٣ تا ٦٤ پیت و ژمارەی ئینگلیزی بەکاربهێنە.','استخدم من ٣ إلى ٦٤ حرفاً لاتينياً أو رقماً.','Use 3 to 64 Latin letters or digits.'],
+  checkTracking:['3 تا 64 پیت و ژمارەی ئینگلیزی بەکاربهێنە.','استخدم من 3 إلى 64 حرفاً لاتينياً أو رقماً.','Use 3 to 64 Latin letters or digits.'],
   post:['تۆمارکردن','تسجيل','Record'],
 });
 const action=(name,key,primary=false)=>`<button type="button" class="gce-btn${primary?' gce-main':''}" ${key}>${name}</button>`;

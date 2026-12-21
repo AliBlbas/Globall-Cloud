@@ -3,8 +3,8 @@
   const {register,word,esc,bdi,amount,instant,tools,title,info,grid,card,field,btn,save}=window.GCTools;
   const t=word({
     name:['هەڵسەنگاندنی گەیاندن','تقييمات التوصيل','Delivery feedback'],
-    open:['چاوەڕوانی پشکنین','بانتظار المراجعة','To review'],average:['تێکڕا لە ٥','المتوسط من ٥','Average out of 5'],
-    low:['١ یان ٢ · پشکنین پێویستە','١ أو ٢ · للمراجعة','1 or 2 · needs review'],
+    open:['چاوەڕوانی پشکنین','بانتظار المراجعة','To review'],average:['تێکڕا لە 5','المتوسط من 5','Average out of 5'],
+    low:['1 یان 2 · پشکنین پێویستە','1 أو 2 · للمراجعة','1 or 2 · needs review'],
     cargo:['کاڵای کۆگا','بضاعة المستودع','Warehouse goods'],shipment:['بارنامە','شحنة','Shipment'],
     note:['ئەنجامی پێداچوونەوە بۆ ستاف','نتيجة المراجعة للموظفين','Internal review outcome'],
     privacy:['پێداچوونەوە هیچ نامەیەک بۆ کڕیار نانێرێت.','لا ترسل المراجعة رسالة للعميل.','Review notes stay with the team.'],
