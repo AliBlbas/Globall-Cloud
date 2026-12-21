@@ -73,6 +73,9 @@ try {
   await at(320);
   const countReads=()=>seen.filter(line=>line.startsWith('GET ') && line.includes('cargo-loads')).length;
   const initialReads=countReads();
+  // WebKit can finish resizing before the mobile button is visible. A key
+  // press on the still-hidden control would send Enter to the document.
+  await more.waitFor({state:'visible'});
   await more.press('Enter');
   assert.equal(await more.getAttribute('aria-expanded'),'true');
   assert.equal(await more.getAttribute('aria-controls'),'ws-cargo-extra');
