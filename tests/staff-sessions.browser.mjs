@@ -1,5 +1,5 @@
 // All session reads and sign-outs are synthetic and blocked from the network.
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs'
+import {launchStaffBrowser,setSiteLanguage,staffPage} from './harness/staff-page.mjs'
 import {PROJECT_URL,staffProfile} from './harness/mock-supabase.mjs'
 import assert from 'node:assert/strict'
 const browser=await launchStaffBrowser()
@@ -38,7 +38,7 @@ try{
  assert.doesNotMatch(await panel.innerText(),/PRIVATE_VALUE|onerror/)
  for(const [lang,width,txt] of [['ckb',320,'ئامێرەکانم'],['ar',375,'أجهزتي'],['en',1170,'My devices']]){
    await p.setViewportSize({width,height:820})
-   await p.evaluate(x=>window.GCLocale.set(x),lang)
+   await setSiteLanguage(p,lang)
    await panel.locator('h2').filter({hasText:txt}).waitFor()
    assert.equal(await panel.getAttribute('dir'),lang==='en'?'ltr':'rtl')
    assert.deepEqual(await panel.locator('.gb-body,.gb-cell,.gb-tools,button').evaluateAll(items=>items.filter(x=>x.scrollWidth>x.clientWidth+2).map(x=>x.className)),[])

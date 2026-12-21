@@ -382,7 +382,8 @@ const surfaceChecks = [
     return index.includes('id="cargoAccount"') && portal.includes('const renderCargoAccount = ') && portal.includes('cargo-cartons')
       && self.includes('export async function customerCargoAccount') && self.includes('cargo_account') && !/delivery_driver\s*:/.test(self.slice(self.indexOf('function customerCargoLines')))
   })()],
-  ['customer portal pins the core, polish and language styles with local language scripts and on-demand media optimization', (index.match(/rel="stylesheet"/g) || []).length === 3 && index.includes('href="/app/languages.css?v=20261218-locale-1"') && index.includes('href="/app/portal.css?v=') && index.includes('href="/app/portal-polish-20261216.css?v=1"') && (index.match(/<script\b/g) || []).length === 5
+  ['customer portal pins the core, polish and language styles with local language scripts and on-demand media optimization', (index.match(/rel="stylesheet"/g) || []).length === 3 && index.includes('href="/app/languages.css?v=20261218-locale-1"') && index.includes('href="/app/portal.css?v=') && index.includes('href="/app/portal-polish-20261216.css?v=1"') && (index.match(/<script\b/g) || []).length === 6
+    && [index,staff].every(html => html.includes('src="/app/account-navigation.js?v=20261221-nav-1" defer'))
     && index.includes('src="/app/site-locale.js?v=20261218-fin-settings-2"') && index.includes('src="/app/messages-portal.js?v=20261221-load-1"')
     && [index,staff,read('404.html')].every(html => html.includes('src="/app/locale-recovery.js?v=20261218-fin-settings-2"'))
     && !index.includes('src="/gc-media-20261214.js?v=') && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1")],

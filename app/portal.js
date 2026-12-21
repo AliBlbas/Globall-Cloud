@@ -331,6 +331,10 @@
     hideBoot();
     byId('authView').hidden = true;
     byId('appView').hidden = false;
+    window.gcAccountNavigation?.(async () => {
+      const { data, error } = await sb.auth.getSession();
+      return !error && !state.resetting && !!state.workspace && data?.session?.user?.id === state.workspace.userId;
+    });
     showView(currentView(), { focus: false });
   };
   const setAuthTab = (tab, { focus = 'field' } = {}) => {
@@ -544,7 +548,11 @@
       if (state.resetting) return;
       byId('loginPassword').value = '';
       setMsg(msg, '');
-      if (!VIEWS[currentView()] || window.location.hash === '' || window.location.hash === '#auth') {
+      // A public tracking link takes precedence at boot. Retire it after a
+      // successful sign-in so reloading or returning opens the account.
+      if (trackingFromUrl() || window.location.hash === '#track') {
+        history.replaceState(null, '', '/#overview');
+      } else if (window.location.hash === '' || window.location.hash === '#auth') {
         history.replaceState(null, '', '#overview');
       }
       await enterApp();

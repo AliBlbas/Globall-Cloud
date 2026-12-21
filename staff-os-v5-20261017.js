@@ -39,9 +39,9 @@
     loginAttempted: false,
   };
   const requestedStaffTab = () => {
-    const requested = new URLSearchParams(location.search).get('tab');
-    const allowed = new Set(['overview','shipments','loads','alerts','customers','pricing','warehouses','finance','analytics','excel-review','staff-chat','customer-chat','requests','activity','settings','manifest','loads-china','loads-dubai','loads-usa','loads-erbil','wh-china','wh-dubai','wh-usa','wh-erbil']);
-    return allowed.has(requested) ? resolveTab(requested) : 'overview';
+    const fragment = location.hash.slice(1);
+    const requested = STAFF_NAV_TABS.has(fragment) ? fragment : new URLSearchParams(location.search).get('tab');
+    return STAFF_NAV_TABS.has(requested) ? resolveTab(requested) : 'overview';
   };
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -232,6 +232,11 @@
   const superAdminError = (error) => { const message = errorText(error); const hit = SUPER_ADMIN_ERRORS.find(([pattern]) => pattern.test(message)); return hit ? hit[1] : message; };
 
   const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;
+  function verificationUnavailable(retry = false) {
+    return Object.assign(new Error('پشکنینی هەژمار کاتێکی تر دەوێت. پەیوەندیی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.'), {
+      code: 'VERIFY_TEMPORARY', retry
+    });
+  }
 
   async function identify(session) {
     if (!session?.access_token || !session?.user?.id) {
@@ -249,8 +254,17 @@
         },
         cache: 'no-store',
         signal: controller.signal,
+      }).catch(error => {
+        if (error?.name === 'AbortError' || error instanceof TypeError) throw verificationUnavailable(!controller.signal.aborted);
+        throw error;
       });
-      const payload = await response.json().catch(() => ({}));
+      if (response.status === 408 || response.status === 429 || response.status >= 500) {
+        throw verificationUnavailable(response.status !== 429 && !response.headers.has('Retry-After'));
+      }
+      const payload = await response.json().catch(() => {
+        if (response.ok) throw verificationUnavailable(!controller.signal.aborted);
+        return {};
+      });
       if (!response.ok || payload?.authorized !== true || !payload?.staff?.id) {
         if (response.status === 401) throw new Error('Session ـی هەژمار پشتڕاست نەکراوەتەوە. تکایە دووبارە بچۆ ژوورەوە.');
         if (response.status === 403 && payload.code === 'mfa_required') {
@@ -263,23 +277,36 @@
       if (String(me.id) !== String(session.user.id) || me.is_active !== true) {
         throw new Error('هەژماری Staff پشتڕاست نەکرایەوە. تکایە پەیوەندی بە بەڕێوەبەرەوە بکە.');
       }
-      state.session = session;
-      state.staff = me;
-      window.gcStaffIdentity = {
-        id: me.id,
-        email: session.user.email || me.email || '',
-        role: me.role,
-        branch: me.branch || 'all',
-        fullName: me.full_name || '',
-      };
-    } catch (error) {
-      if (error?.name === 'AbortError') {
-        throw new Error('پشکنینی دەستگەیشتنی Staff لە کاتی دیاریکراودا تەواو نەبوو. تکایە دووبارە هەوڵ بدە.');
-      }
-      throw error;
+      return me;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async function useStaffSession(session) {
+    const restoring = !state.loginAttempted && !state.staff;
+    const me = await identify(session);
+    // A delayed restore must never replace an account the user just chose.
+    if (restoring && state.loginAttempted) return;
+    state.session = session;
+    state.staff = me;
+    window.gcStaffIdentity = {
+      id: me.id,
+      email: session.user.email || me.email || '',
+      role: me.role,
+      branch: me.branch || 'all',
+      fullName: me.full_name || '',
+    };
+  }
+
+  async function canResumeStaff() {
+    const actor = state.staff;
+    const { data, error } = await getSessionSafely();
+    const session = data?.session;
+    if (error || !actor || session?.user?.id !== actor.id || session.access_token !== state.session?.access_token) return false;
+    // Recheck with the server without replacing the actor held by open views.
+    const current = await identify(session);
+    return state.staff === actor && current.role === actor.role && current.branch === actor.branch;
   }
 
   async function handleLogin(email, password) {
@@ -287,7 +314,7 @@
     if (error) throw error;
     state.session = data.session;
     try {
-      await identify(state.session);
+      await useStaffSession(state.session);
     } catch (error) {
       if (error?.code === 'MFA_REQUIRED') {
         state.staff = null;
@@ -310,13 +337,64 @@
     await loadTab(requestedStaffTab());
   }
 
+  function showVerificationRetry() {
+    const msg = document.getElementById('loginMsg');
+    const form = msg?.closest('form');
+    if (!form || state.loginAttempted) return;
+    const card = form.closest('.login-card');
+    const typing = form.querySelector('input:focus') || [...form.querySelectorAll('input')].some(field => field.value);
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.id = 'retryStaffSession';
+    retry.textContent = uiText('↻ دووبارە هەوڵدان');
+    const alternate = document.createElement('button');
+    alternate.type = 'button';
+    alternate.id = 'useStaffLogin';
+    alternate.textContent = uiText('چوونەژوورەوە بە هەژمارێکی تر');
+    alternate.onclick = () => renderLogin(false);
+    // Retry in this document, even when the connection cannot reload the site.
+    retry.onclick = async () => {
+      if (retry.disabled || state.loginAttempted) return;
+      retry.disabled = alternate.disabled = true;
+      retry.setAttribute('aria-busy', 'true');
+      try {
+        const handled = await verifyStoredSession();
+        if (!handled && !state.loginAttempted) renderLogin(false);
+      } catch {
+        if (msg.isConnected) showVerificationRetry();
+      } finally {
+        retry.disabled = alternate.disabled = false;
+        retry.removeAttribute('aria-busy');
+      }
+    };
+    // Do not cover an account switch already in progress on a slow connection.
+    card.classList.toggle('gc-session-retry', !typing);
+    msg.setAttribute('role', 'status');
+    msg.replaceChildren(uiText('زانیاریی چوونەژوورەوەت پارێزراوە. پەیوەندیی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.'), retry);
+    if (!typing) msg.append(alternate);
+  }
+
   async function verifyStoredSession() {
     const { data, error } = await getBootSession();
     if (error) throw error;
     if (state.loginAttempted || !data?.session) return false;
     try {
-      await identify(data.session);
+      // A brief network interruption during a Back navigation is not a revocation.
+      // Retry only the read-only verification, never credentials or MFA codes.
+      try {
+        await useStaffSession(data.session);
+      } catch (check) {
+        if (check?.code !== 'VERIFY_TEMPORARY' || !check.retry || navigator.onLine === false || state.loginAttempted) throw check;
+        await new Promise(resolve => setTimeout(resolve, 400));
+        if (state.loginAttempted) return false;
+        await useStaffSession(data.session);
+      }
     } catch (error) {
+      if (error?.code === 'VERIFY_TEMPORARY' && !state.loginAttempted) {
+        // Keep the stored session but leave the console locked until verified.
+        showVerificationRetry();
+        return true;
+      }
       if (error?.code === 'MFA_REQUIRED' && !state.loginAttempted) {
         state.session = data.session;
         state.staff = null;
@@ -512,6 +590,7 @@
     document.title = 'Globall Cloud — Staff OS V5';
     renderSurface(shellHTML());
     bindShell();
+    window.gcAccountNavigation?.(canResumeStaff);
     window.dispatchEvent?.(new CustomEvent('gc:staff-verified'));
     void refreshRuntimeHealth();
   }
@@ -622,7 +701,7 @@
         if (verified.error) throw verified.error;
         const { data } = await getSessionSafely();
         state.session = data.session;
-        await identify(state.session);
+        await useStaffSession(state.session);
         renderApp();
         await loadTab(requestedStaffTab());
       } catch (err) {
@@ -689,8 +768,10 @@
     }
     document.getElementById('logoutBtn')?.addEventListener('click', async () => {
       try {
-        await state.client.auth.signOut();
+        const { error } = await state.client.auth.signOut();
+        if (error) throw error;
         state.session=null; state.staff=null; window.gcStaffIdentity=null; state.loginAttempted=false;
+        renderSurface('');
         // Clear the V5 handoff URL after logout so the edge middleware routes
         // the next visit back through the isolated secure login page.
         location.replace('/staff');
@@ -731,7 +812,13 @@
       if (view) view.innerHTML = '<div class="empty" role="alert"><strong>ڕێگەپێدراو نییە</strong><div style="margin-top:6px">ئەم بەشە و داتای دارایی تەنها بۆ بەڕێوەبەر و تیمی دارایی کراوەتەوە.</div></div>';
       return;
     }
-    if (state.tab !== tab) window.scrollTo?.(0,0);
+    if (state.tab !== tab) {
+      // Native fragments work with mobile Back/Forward and do not send
+      // section names to the server. Deep links and history traversal already
+      // identify the requested tab, so neither creates a duplicate entry.
+      if (state.staff && STAFF_NAV_TABS.has(tab) && tab !== requestedStaffTab()) location.hash = tab;
+      window.scrollTo?.(0,0);
+    }
     state.tab = tab;
     document.querySelectorAll('.gc-side [data-tab]').forEach(x => {
       const selected=x.dataset.tab===tab;
@@ -809,6 +896,12 @@
     'analytics','excel-review','staff-chat','customer-chat','requests','activity','settings',
     ...CARGO_SECTION_TABS
   ]);
+  window.addEventListener('hashchange', () => {
+    if (!state.staff || !document.getElementById('logoutBtn')) return;
+    const tab = requestedStaffTab();
+    if (tab !== state.tab) void loadTab(tab);
+  });
+
   window.gcStaffLoadTab = (tab, force=false) => {
     const target = String(tab || '');
     if (!STAFF_NAV_TABS.has(target)) return Promise.resolve(false);
@@ -4043,7 +4136,7 @@
         const {staffSecurity}=await import('/gc-staff-mfa.js?v=20261219-mfa-2');
         if(current())staffSecurity({anchor:security,owner,auth:state.client.auth,current,refresh:async()=>{
           const {data}=await getSessionSafely();
-          if(current()&&data.session?.user.id===owner)await identify(data.session);
+          if(current()&&data.session?.user.id===owner)await useStaffSession(data.session);
         }});
       } catch { if(current())toast(uiText('پشتڕاستکردنەوەی 2FA سەرکەوتوو نەبوو.'),'bad'); }
       finally { security.disabled=false; }

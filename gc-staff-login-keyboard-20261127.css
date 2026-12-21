@@ -89,7 +89,25 @@ html body.gc-staff-os-shell.gc-staff-page #app > .login .login-hint{
 }
 html body.gc-staff-os-shell.gc-staff-page #app > .login .login-msg{
   min-height:24px!important;line-height:1.9!important;overflow-wrap:anywhere!important;
+  color:#922d2a; -webkit-text-fill-color:currentColor;
 }
+/* A saved session waiting for verification needs a retry, not a password. */
+#app > .login .gc-session-retry > :is(p,.login-hint),
+#app > .login .gc-session-retry :is(#loginFields,#loginBtn) { display:none!important; }
+#app > .login .login-card #loginMsg:has(#retryStaffSession) {
+  display:grid; gap:10px; margin-block:12px; color:#27465c;
+  font-size:14px; line-height:1.7!important;
+}
+#app > .login #loginMsg :is(#retryStaffSession,#useStaffLogin) {
+  width:100%; min-height:46px; padding:9px 12px; border-radius:12px;
+  font:inherit; font-weight:700; cursor:pointer; -webkit-text-fill-color:currentColor;
+  border:1px solid #a9c5ce; color:#154359; background:#fff;
+}
+#app > .login #loginMsg #retryStaffSession {
+  color:#fff; background:#056c7d; border-color:#056c7d;
+}
+#app > .login #loginMsg button:disabled { cursor:progress; opacity:.75; }
+#app > .login #loginMsg button:focus-visible { outline:3px solid #0c8599; outline-offset:2px; }
 html body.gc-staff-os-shell.gc-staff-page #app > .login #loginBtn:disabled{opacity:.7!important;cursor:wait!important}
 
 
