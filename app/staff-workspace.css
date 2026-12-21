@@ -981,3 +981,127 @@
     }
   }
 }
+
+/* Light theme for the older Staff modules: cargo workspace, analytics, the
+   old Excel manifest and receive history. Their stylesheets were drawn for the
+   dark theme, and a later polish layer gave some of them dark surfaces in both
+   themes, so in the light theme their text became dark on dark. These rules
+   only match html[data-gc-theme="light"] and only change colours and
+   surfaces, never sizes, so the dark theme and every layout stay as they are.
+   Hero banners stay dark, like the warehouse banner; every card, filter, list
+   and empty state uses the light workspace surfaces. */
+@layer staff-workspace {
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero,.gc-intel-hero,.gc-land-hero) {
+    background:linear-gradient(125deg,#103555,#0c535e)!important; border-color:transparent!important;
+    border-radius:var(--ws-radius)!important; box-shadow:none!important; color:#f6feff!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero,.gc-intel-hero,.gc-land-hero) h1 { color:#f6feff!important; text-shadow:none!important }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero,.gc-intel-hero,.gc-land-hero) p { color:#e2f5fa!important }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero .gc-cargo-kicker,.gc-intel-hero .eyebrow,.gc-land-hero .gc-land-eyebrow) {
+    color:#f6feff!important; opacity:1!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero-actions .gc-cargo-btn-primary,.gc-intel-hero-actions .btn.primary) {
+    color:#073138!important; background:#60ecda!important; border-color:transparent!important; box-shadow:none!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero-actions .gc-cargo-btn-quiet,.gc-intel-hero-actions .btn:not(.primary)) {
+    color:#fff!important; background:#194865!important; border-color:#61839b!important; box-shadow:none!important;
+  }
+
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-kpis > div,.gc-cargo-filterbar,.gc-cargo-shipment-card,.gc-intel-kpi),
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-metric,.gc-live-wh-toolbar,.gc-live-wh-card) {
+    background:var(--ws-panel)!important; border-color:var(--ws-line)!important; box-shadow:var(--ws-card-shadow)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-route,.gc-cargo-metrics > div),
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-facts > div,.gc-live-wh-details > span,.gc-live-wh-linkstate) {
+    background:var(--ws-surface)!important; border-color:var(--ws-line)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-empty,.gc-cargo-error),
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-empty {
+    background:var(--ws-panel)!important; border-color:#c9d6e2!important; color:var(--ws-muted)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-card.needs-attention { border-inline-start-color:var(--ws-amber)!important }
+
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-page,
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-page :is(.gc-cargo-kpis b,.gc-cargo-card-top h3,.gc-cargo-route,.gc-cargo-metrics b,.gc-cargo-content b,.gc-cargo-card-bottom b,.gc-cargo-empty strong,.gc-cargo-error b),
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-shell :is(.gc-intel-kpi strong,.gc-intel-rank b,.gc-intel-excel h3),
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-metric strong,.gc-live-wh-facts strong,.gc-live-wh-details b,.gc-live-wh-empty h3) {
+    color:var(--ws-text)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-page :is(.gc-cargo-kpis span,.gc-cargo-kpis small,.gc-cargo-filterbar label,.gc-cargo-tracking,.gc-cargo-route small,.gc-cargo-metrics span,.gc-cargo-content span,.gc-cargo-card-bottom,.gc-cargo-footnote),
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-shell :is(.gc-intel-kpi-top,.gc-intel-kpi small,.gc-intel-score small,.gc-intel-rank small,.gc-intel-cost,.gc-intel-empty,.gc-intel-excel p,.table th),
+  html[data-gc-theme="light"] .ws-staff #view .gc-land-kpi > :is(span,small),
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-metric span,.gc-live-wh-metric small,.gc-live-wh-toolbar > label > span,.gc-live-wh-count,.gc-live-wh-id > span,.gc-live-wh-id > small,.gc-live-wh-facts span,.gc-live-wh-details > span,.gc-live-wh-empty p) {
+    color:var(--ws-muted)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-page :is(.gc-cargo-result-count,.gc-cargo-route b),
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-id > strong,.gc-live-wh-empty > span) {
+    color:var(--ws-brand)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-code { color:var(--ws-brand)!important; background:var(--ws-wash)!important }
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-error span { color:#a3263a!important }
+
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-status { color:var(--ws-text)!important; background:var(--ws-track)!important; border-color:var(--ws-line)!important }
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-status:is(.gc-cargo-status-in_transit,.gc-cargo-status-at_transit_hub,.gc-cargo-status-customs,.gc-cargo-status-out_for_delivery) {
+    color:var(--ws-brand)!important; background:var(--ws-wash)!important; border-color:#b5e6df!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-status.gc-cargo-status-delivered { color:#0f6e45!important; background:#e2f5eb!important; border-color:#b9dfcd!important }
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-status:is(.gc-cargo-status-cancelled,.gc-cargo-status-on_hold) {
+    color:#a3263a!important; background:#fdecee!important; border-color:#f0c6cd!important;
+  }
+
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-filterbar :is(input,select),
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-toolbar .field {
+    color:var(--ws-text)!important; background:var(--ws-surface)!important; border-color:var(--ws-line)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-filterbar input,[data-warehouse-history] .gc-live-wh-toolbar .field)::placeholder {
+    color:var(--ws-muted)!important; opacity:1!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-filterbar :is(input,select):focus,
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-toolbar .field:focus {
+    border-color:var(--ws-brand)!important; box-shadow:0 0 0 2px var(--ws-wash)!important;
+  }
+
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-list .gc-cargo-btn-primary,
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-actions,.gc-live-wh-empty) .btn.primary,
+  html[data-gc-theme="light"] .ws-staff #view .gc-land-btn.primary {
+    color:#fff!important; background:#00777a!important; border-color:#00777a!important; box-shadow:none!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view .gc-land-btn.primary:hover { background:#005f62!important; border-color:#005f62!important }
+  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-list .gc-cargo-btn-quiet,
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-actions .btn:not(.primary) {
+    color:var(--ws-text)!important; background:var(--ws-panel)!important; border-color:var(--ws-line)!important;
+  }
+
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-kpi.cyan { color:#00777a!important }
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-kpi.violet { color:#6f4fc9!important }
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-kpi.mint { color:#138a5e!important }
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-kpi.amber { color:#a35f0f!important }
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-bar { background:var(--ws-track)!important }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-intel-rank,.gc-intel-cost) { border-bottom-color:var(--ws-line)!important }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-intel-avatar,.gc-intel-rank > strong) { color:#00606a!important }
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-cost b { color:#8a5a0c!important }
+
+  /* Eyebrows on the light page and cards: #087f8c was 4.4:1 on the page. */
+  html[data-gc-theme="light"] .ws-staff #view :is(.section-head,.card-head) .eyebrow,
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-land-eyebrow,.gc-land-dashboard-note strong span) { color:var(--ws-brand)!important }
+
+  html[data-gc-theme="light"] .ws-staff #view .customer-link-guidance {
+    background:#fff7e6!important; border-color:#efdaa7!important; color:var(--ws-text)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #view .customer-link-guidance strong { color:#7c480c!important }
+  html[data-gc-theme="light"] .ws-staff #view .customer-link-guidance span { color:var(--ws-muted)!important }
+}
+
+/* Receive history cards, both themes: the badges had no padding or border and
+   stretched to the height of the card header, so they showed as tall boxes,
+   and the detail rows had their text against the edges. */
+@layer staff-workspace {
+  .ws-staff #view [data-warehouse-history] .gc-live-wh-status { align-items:flex-start!important; align-self:flex-start!important }
+  .ws-staff #view [data-warehouse-history] .gc-live-wh-details > span { padding:6px 10px!important }
+  .ws-staff #view [data-warehouse-history] .gc-live-wh-linkstate { padding:8px 10px!important }
+  .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-badge,.gc-live-wh-link) {
+    display:inline-flex!important; align-items:center!important; width:fit-content!important; max-width:100%!important;
+    padding:4px 9px!important; border-width:1px!important; border-style:solid!important; border-radius:7px!important;
+    font-size:12px!important; font-weight:700!important; line-height:1.45!important; letter-spacing:0!important;
+  }
+}
