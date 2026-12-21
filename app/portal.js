@@ -160,8 +160,9 @@
   const empty = (iconName, title, text) => `<div class="empty">${icon(iconName)}<strong>${esc(title)}</strong><span>${esc(text)}</span></div>`;
 
   let toastTimer;
-  const toast = (message, kind = '') => {
+  const toast = (message, kind = '', source = '') => {
     const node = byId('toast');
+    node.dataset.source = source;
     node.textContent = message;
     node.className = `toast ${kind ? `is-${kind}` : ''}`;
     node.hidden = false;
@@ -199,22 +200,29 @@
       if (token) finalHeaders.Authorization = `Bearer ${token}`;
       else if (auth === 'required') throw Object.assign(new Error('تکایە سەرەتا بچۆ ژوورەوە.'), { status: 401 });
     }
+    if (signal?.aborted) throw new DOMException('Request cancelled','AbortError');
     const response = await fetch(url, { method, headers: finalHeaders, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', signal });
     const payload = await response.json().catch((error) => {
       if (signal?.aborted) throw error;
       return {};
     });
     if (!response.ok) {
-      const error = new Error(payload.error || `هەڵەی سێرڤەر (${response.status})`);
+      const error = new Error(payload?.error || `هەڵەی سێرڤەر (${response.status})`);
       error.status = response.status;
+      error.retryAfter = response.headers.has('Retry-After');
       error.payload = payload;
       throw error;
+    }
+    // A broken success response says nothing about whether the server wrote
+    // the request. Retain the draft and attachments. Never repeat a write here.
+    if (name === 'customer-self' && method === 'POST' && payload?.ok !== true) {
+      throw new Error('وەڵامەکە تەواو نەبوو. پێش دووبارە ناردن، دۆخەکە بپشکنە.');
     }
     return payload;
   };
   const customerApi = (action, data = {}, signal) => (action
-    ? callFn('customer-self', { method: 'POST', body: { action, data }, auth: 'required' })
-    : callFn('customer-self', { auth: 'required', signal }));
+    ? callFn('customer-self', { method: 'POST', body: { action, data }, auth: 'required', expectedUser:state.workspace?.userId })
+    : callFn('customer-self', { auth: 'required', signal, expectedUser:state.workspace?.userId }));
 
   /* ------------------------------------------------------------------ */
   /* State                                                               */
@@ -1212,7 +1220,7 @@
         changed(enabled){
           if(!active())return;
           if(!enabled){data().erbil_notice=null;renderErbilQuick();}
-          else if(inApp())void load();
+          else if(inApp())void load({fresh:true});
         }
       });
     }catch{if(active())host.textContent=ct('دایبخە و دووبارە بیکەرەوە.','أغلق اللوحة وأعد فتحها.','Close and reopen to try again.');}
@@ -1622,7 +1630,7 @@
     } catch (error) {
       busy(button, false);
       toast(error.message, 'error');
-      if (error.status === 409) load().catch(() => {});
+      if (error.status === 409) load({fresh:true}).catch(() => {});
     }
   };
 
@@ -1789,6 +1797,7 @@
     notPayable: ['ئەم پسووڵەیە بۆ پارەدان بەردەست نییە.', 'هذه الفاتورة غير متاحة للدفع.', 'This invoice is unavailable for payment.'],
     payLinkExpired: ['کاتی ئەم کۆدە بەسەرچووە. پێش هەوڵدانەوە دۆخی پارەدانەکە نوێ بکەرەوە.', 'انتهت صلاحية الرمز. حدّث حالة الدفع قبل إعادة المحاولة.', 'This code expired. Refresh the payment status before trying again.'],
     payOffline: ['پارەدانی ئۆنلاین ئێستا بەردەست نییە.', 'الدفع الإلكتروني غير متاح حالياً.', 'Online payment is currently unavailable.'],
+    recheckInvoice: ['دووبارە پسووڵەکە بپشکنە', 'أعد التحقق من الفاتورة', 'Check invoice again'],
     support: ['پەیوەندی بە ستاف بکە', 'تواصل مع فريقنا', 'Contact our team'],
     payError: ['پارەدان پشتڕاست نەکرایەوە. پێش هەوڵدانەوە دۆخی پارەدانەکە بپشکنە.', 'تعذّر تأكيد الدفع. تحقق من حالة الدفع قبل المحاولة مجدداً.', 'Payment could not be confirmed. Check the payment status before retrying.'],
     statusError: ['دۆخی پارەدان نوێ نەبووەوە. دووبارە دۆخەکە بپشکنە.', 'تعذّر تحديث حالة الدفع. تحقق منها مجدداً.', 'Payment status could not be updated. Check again.'],
@@ -2167,6 +2176,7 @@
     const profile = data().profile || {};
     const prefs = data().notification_preferences || {};
     const form = byId('profileForm');
+    if (state.accountBlocked) delete form.dataset.dirty;
     if (!form.dataset.dirty) {
       byId('profName').value = profile.name || '';
       byId('profPhone').value = profile.phone || '';
@@ -2174,6 +2184,7 @@
       byId('profLang').value = window.GCLocale?.lang || financeLang;
     }
     const prefsForm = byId('prefsForm');
+    if (state.accountBlocked) delete prefsForm.dataset.dirty;
     if (!prefsForm.dataset.dirty) {
       byId('prefInApp').checked = prefs.in_app_enabled !== false;
       byId('prefWhatsapp').checked = prefs.whatsapp_enabled === true;
@@ -2243,6 +2254,10 @@
     if(state.accountBlocked){
       ++arrivalVersion;clearTimeout(arrivalTimer);plans.clear();drawArrivals();care?.close();
       closeDrawer();
+      state.thread=null;
+      state.newThread=false;
+      byId('chatSubjectInput').value=byId('chatInput').value='';
+      for (const id of ['chatMessages','chatSubject','chatMeta','finDetailBody','payBody']) byId(id).replaceChildren();
       for (const id of ['drawerBody','drawerTitle','drawerEyebrow','prealertList']) byId(id).replaceChildren();
       for(const row of $$('[data-care-actions]'))row.hidden=true;
     }else{
@@ -2261,20 +2276,63 @@
   /* ------------------------------------------------------------------ */
   const showAccountAlert = (html) => {
     const node = byId('accountAlert');
+    node.setAttribute('role','status');
     node.innerHTML = html;
     node.hidden = !html;
   };
 
   const currentWorkspace = (workspace) => Boolean(workspace && state.workspace === workspace && state.session?.user?.id === workspace.userId);
-  const load = async () => {
+  // Bound the session lookup as well as the network request. A timeout
+  // releases the UI. It never indicates that a payment failed or succeeded.
+  const withDeadline = async (workspace, controller, ms, send) => {
+    if (!currentWorkspace(workspace) || workspace.controller.signal.aborted) throw new DOMException('Account changed','AbortError');
+    const stop = () => controller.abort();
+    workspace.controller.signal.addEventListener('abort',stop,{once:true});
+    const timer = window.setTimeout(stop,ms);
+    try {
+      const interrupted = new Promise((_,reject) => controller.signal.addEventListener('abort',
+        () => reject(new DOMException('Request interrupted','AbortError')), {once:true}));
+      return await Promise.race([send(controller.signal),interrupted]);
+    } finally {
+      window.clearTimeout(timer);
+      workspace.controller.signal.removeEventListener('abort',stop);
+    }
+  };
+  // Never turn an incomplete HTTP 200 response into a zero balance.
+  const readAccount = async (workspace, read) => {
+    const incoming = await withDeadline(workspace,read,15000,signal=>customerApi(null,{},signal));
+    if (!incoming?.profile?.id || incoming.ok === false ||
+        !['shipments','cargo_lines','invoices','payments','notifications'].every(key=>Array.isArray(incoming[key]))) {
+      throw new Error('Incomplete account');
+    }
+    return incoming;
+  };
+  const showReadFailure = () => {
+    if (state.accountBlocked) return;
+    if (byId('toast').dataset.source === 'refresh') byId('toast').hidden = true;
+    const status = navigator.onLine === false
+      ? 'ئینتەرنێت پچڕاوە. کە پەیوەندی گەڕایەوە داتاکان نوێ دەبنەوە.'
+      : 'داتاکان بار نەبوون.';
+    const stale = state.data ? '<span>دوایین زانیاریی پشتڕاستکراوە پیشان دەدرێت.</span>' : '';
+    showAccountAlert(`${icon('alert')}<div class="account-retry"><span>${status}</span>${stale}<button type="button" class="btn sm" data-reload>دووبارە هەوڵ بدەوە</button></div>`);
+  };
+  const load = async ({fresh = false} = {}) => {
     const workspace = state.workspace;
     if (!currentWorkspace(workspace)) return false;
-    if (state.loading) return state.loading;
+    if (state.loading && !fresh) return state.loading;
+    // A snapshot requested before a successful save can no longer confirm it.
+    // Cancel only that GET. Automatic recovery never replays a submitted form.
+    window.clearTimeout(state.reloadTimer);
+    workspace.read?.abort();
+    const read = workspace.read = new AbortController();
+    const current = () => currentWorkspace(workspace) && workspace.read === read;
     state.loading = (async () => {
       try {
         const inApp=data().notification_preferences?.in_app_enabled!==false;
-        const incoming = await customerApi(null, {}, workspace.controller.signal);
-        if (!currentWorkspace(workspace)) return false;
+        const incoming = await readAccount(workspace,read);
+        if (!current() || read.signal.aborted) return false;
+        workspace.retries = 0;
+        workspace.stale = false;
         state.data = incoming;
         state.accountBlocked = false;
         showAccountAlert('');
@@ -2283,9 +2341,10 @@
         if (state.view === 'messages') openThreadFromState();
         return true;
       } catch (error) {
-        if (!currentWorkspace(workspace)) return false;
+        if (!current()) return false;
         if (error.status === 401) { await signOut(); return false; }
         if (error.status === 403) {
+          workspace.stale = false;
           state.accountBlocked = true;
           state.data = { profile: { name: state.session?.user?.user_metadata?.full_name || state.session?.user?.email || 'کڕیار' } };
           renderAll();
@@ -2293,17 +2352,29 @@
           return false;
         }
         if (!state.data) renderFinance();
-        showAccountAlert(`${icon('alert')}<span>داتاکان بار نەبوون. <button type="button" class="btn sm" data-reload>دووبارە هەوڵ بدەوە</button></span>`);
-        throw error;
+        if (state.accountBlocked) return false;
+        workspace.stale = true;
+        showReadFailure();
+        if (navigator.onLine !== false && !document.hidden && !error.retryAfter && workspace.retries < 2 &&
+            (!error.status || error.status === 408 || error.status >= 500)) {
+          scheduleReload([2500,8000][workspace.retries++]);
+        }
+        return false;
       } finally {
-        if (currentWorkspace(workspace)) state.loading = null;
+        if (current()) {
+          state.loading = null;
+          workspace.read = null;
+        }
       }
     })();
     return state.loading;
   };
   const scheduleReload = (delay = 900) => {
     window.clearTimeout(state.reloadTimer);
-    state.reloadTimer = window.setTimeout(() => load().catch(() => {}), delay);
+    const workspace = state.workspace;
+    state.reloadTimer = window.setTimeout(() => {
+      if (currentWorkspace(workspace) && navigator.onLine !== false) load().catch(() => {});
+    }, delay);
   };
 
   /* ------------------------------------------------------------------ */
@@ -2998,7 +3069,7 @@
       }).catch((error) => { responseStatus = error.status || null; throw error; });
       setMsg(msg, `داواکارییەکەت نێردرا (ژمارە ${String(result.request?.id || '').slice(0, 8).toUpperCase()}). ستاف بەم زووانە وەڵامت دەداتەوە.`, 'success');
       resetRequestForm();
-      load().catch(() => {});
+      load({fresh:true}).catch(() => {});
     } catch (error) {
       // Remove private uploads when the request was never accepted by the server.
       const cleanup = !submitted || (responseStatus !== null && responseStatus >= 400 && responseStatus < 500);
@@ -3016,7 +3087,7 @@
     try {
       await customerApi('accept_quote', { id: button.dataset.acceptQuote });
       toast('نرخەکە پەسەندکرا.', 'success');
-      await load();
+      await load({fresh:true});
     } catch (error) {
       toast(error.message, 'error');
     } finally {
@@ -3134,7 +3205,7 @@
       if (state.newThread || !state.thread) {
         state.newThread = false;
         state.thread = result.thread_id;
-        await load();
+        await load({fresh:true});
         selectThread(result.thread_id);
       }
     } catch (error) {
@@ -3162,7 +3233,7 @@
       });
       delete form.dataset.dirty;
       setMsg(msg, result.email_confirmation_required ? 'پاشەکەوت کرا. بۆ گۆڕینی ئیمەیڵ، بەستەری پشتڕاستکردنەوە بۆ ئیمەیڵە نوێیەکەت نێردرا.' : 'پڕۆفایل پاشەکەوت کرا.', 'success');
-      await load();
+      await load({fresh:true});
     } catch (error) {
       setMsg(msg, error.message, 'error');
     } finally {
@@ -3218,7 +3289,7 @@
       if(!byId('prefInApp').checked){devicePanel?.reset();await stopDeviceAlerts();}
       if(!byId('prefWhatsapp').checked){waState=null;waForm().replaceChildren();}
       setMsg(byId('prefsMsg'), 'ڕێکخستنەکان پاشەکەوت کران.', 'success');
-      await load();
+      await load({fresh:true});
     } catch (error) {
       setMsg(byId('prefsMsg'), error.message, 'error');
     } finally {
@@ -3240,7 +3311,12 @@
     window.clearTimeout(state.pay.expiryTimer);
     state.pay.expiryTimer = null;
   };
-  const payApi = (body, query, headers) => callFn('payment-checkout', { method: body ? 'POST' : 'GET', body, query, headers, auth: 'required' });
+  const payApi = (body, query, headers) => {
+    const workspace = state.pay.workspace;
+    return withDeadline(workspace,new AbortController(),body ? 30000 : 15000,signal=>
+      callFn('payment-checkout', { method:body ? 'POST' : 'GET', body, query, headers,
+        auth:'required', expectedUser:workspace.userId, signal }));
+  };
   const renderPayForm = () => {
     const invoice = state.pay.invoice;
     const balance = invoiceDue(invoice);
@@ -3294,7 +3370,7 @@
     if (PAY_FINAL.includes(status)) {
       stopPayPolling();
       try { if (sessionStorage.getItem(pay.storageKey) === pay.key) sessionStorage.removeItem(pay.storageKey); } catch { /* session only */ }
-      if (status === 'succeeded') { toast(ft('success'), 'success'); load().catch(() => {}); }
+      if (status === 'succeeded') { toast(ft('success'), 'success'); load({fresh:true}).catch(() => {}); }
     }
   };
   const openPay = async (invoiceId) => {
@@ -3305,7 +3381,9 @@
     const pay = { invoice: null, session: null, provider: 'qicard', poller: null, key: null, invoiceId, workspace: state.workspace };
     state.pay = pay;
     byId('payBody').innerHTML = '<div class="skeleton"></div>';
-    if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
+    if (!dialog.open) {
+      if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
+    }
     try {
       const result = await payApi(undefined, { invoice_id: invoiceId });
       if (!currentPayment(pay)) return;
@@ -3321,7 +3399,14 @@
       renderPayForm();
     } catch {
       if (!currentPayment(pay)) return;
-      byId('payBody').innerHTML = `<div class="banner warn">${icon('alert')}<span><strong>${ft('payOffline')}</strong> <a href="${SUPPORT_WHATSAPP}" target="_blank" rel="noopener noreferrer">${ft('support')}</a></span></div>`;
+      byId('payBody').innerHTML = `<div class="banner warn" role="status">${icon('alert')}<span><strong>${ft('payOffline')}</strong> <a href="${SUPPORT_WHATSAPP}" target="_blank" rel="noopener noreferrer">${ft('support')}</a></span></div>
+        <button type="button" class="btn block" data-recheck-invoice>${icon('refresh')}${ft('recheckInvoice')}</button>`;
+      byId('payBody').querySelector('[data-recheck-invoice]').onclick = () => {
+        if (!currentPayment(pay)) return;
+        const latest = data().invoices?.find(item=>item.id===invoiceId);
+        if (!latest || !payableOnline(latest)) { dialog.close(); return; }
+        void openPay(invoiceId);
+      };
     }
   };
   const payKey = (pay, amount) => {
@@ -3501,7 +3586,7 @@
       if (d.themeToggle !== undefined) return toggleTheme();
       if (d.reload !== undefined) {
         busy(target, true);
-        return load().then((ok) => { if (ok) toast('داتاکان نوێ کرانەوە.'); }).catch(() => {}).finally(() => busy(target, false));
+        return load().then((ok) => { if (ok && !state.workspace?.stale) toast('داتاکان نوێ کرانەوە.','','refresh'); }).catch(() => {}).finally(() => busy(target, false));
       }
       if (d.copy !== undefined) return copyText(d.copy);
       if (d.shipmentFilter) {
@@ -3570,6 +3655,20 @@
       showView(currentView());
     });
 
+    window.addEventListener('offline', () => {
+      const workspace = state.workspace;
+      if (!currentWorkspace(workspace) || state.accountBlocked) return;
+      workspace.stale = true;
+      window.clearTimeout(state.reloadTimer);
+      workspace.read?.abort();
+      showReadFailure();
+    });
+    window.addEventListener('online', () => {
+      const workspace = state.workspace;
+      if (!currentWorkspace(workspace) || !workspace.stale || document.hidden || state.accountBlocked) return;
+      workspace.retries = 0;
+      scheduleReload(250);
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && state.session) {
         scheduleReload(300);
@@ -3624,7 +3723,7 @@
     if (state.resetting) return;
     state.session = session;
     if (!state.session) { showAuth(); return; }
-    state.workspace = { userId: session.user.id, controller: new AbortController() };
+    state.workspace = { userId: session.user.id, controller: new AbortController(), retries:0, stale:false };
     try { legacyFinanceLanguage = localStorage.getItem(legacyFinancePref()) || ''; } catch { legacyFinanceLanguage = ''; }
     if (!FIN_LANGS.includes(legacyFinanceLanguage)) legacyFinanceLanguage = '';
     window.GCLocale?.useProfile(legacyFinanceLanguage);

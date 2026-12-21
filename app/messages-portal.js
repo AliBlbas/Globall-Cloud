@@ -1,6 +1,7 @@
 // UI messages in source, Arabic and English order. An optional fourth field
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
+  ["وەڵامەکە تەواو نەبوو. پێش دووبارە ناردن، دۆخەکە بپشکنە.", "لم يصل الرد كاملًا. تحقّق من الحالة قبل الإرسال مرة أخرى.", "The response was incomplete. Check the status before submitting again."],
   ["ڕێڕەوی پارسێل و کۆدی وەرگرتن","مسار الطرد ورمز الاستلام","Parcel history and receipt code"],
   ["ئاگاداریی واتسەپ و مۆبایل","تنبيهات واتساب والهاتف","WhatsApp and phone alerts"],
   ["پارسێلی ئەم جۆرە لە ناو کارتۆن","طرود هذا الصنف المعبّأة","Packed parcels of this type"],
@@ -466,6 +467,8 @@ window.GCLocale?.register([
   ["چوونەژوورەوە سەرکەوتوو بوو، بەڵام ئەم هەژمارە هێشتا بە کۆدی GC ـەوە نەبەستراوەتەوە یان چالاک نییە.", "تم تسجيل الدخول، لكن الحساب غير مرتبط برمز GC بعد أو غير نشط.", "You’re signed in, but your account isn’t linked to a GC code yet or is inactive."],
   ["پەیوەندی بە پشتیوانی بکە", "تواصل مع الدعم", "Contact support"],
   ["داتاکان بار نەبوون.", "تعذّر تحميل البيانات.", "Couldn’t load data."],
+  ["ئینتەرنێت پچڕاوە. کە پەیوەندی گەڕایەوە داتاکان نوێ دەبنەوە.", "انقطع الاتصال. سنحدّث البيانات عند عودة الإنترنت.", "Offline. Your account will refresh when you reconnect."],
+  ["دوایین زانیاریی پشتڕاستکراوە پیشان دەدرێت.", "تُعرض آخر بيانات مؤكدة.", "Showing the last confirmed data."],
   ["ڕاستەوخۆ", "مباشر", "Live"],
   ["ئاگادارکردنەوەی ڕاستەوخۆ چالاکە", "الإشعارات الفورية مفعّلة", "Live notifications enabled"],
   ["پەیوەندی پچڕاوە", "غير متصل", "Disconnected"],

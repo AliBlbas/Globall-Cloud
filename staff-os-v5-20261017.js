@@ -333,7 +333,7 @@
       renderLogin(true);
       throw Object.assign(new Error('MFA_REQUIRED'), { code:'MFA_REQUIRED' });
     }
-    renderApp();
+    renderApp(aal.data);
     await loadTab(requestedStaffTab());
   }
 
@@ -413,7 +413,7 @@
     const aal = await state.client.auth.mfa.getAuthenticatorAssuranceLevel().catch(() => ({ data:null }));
     if (state.loginAttempted) return false;
     if (aal.data?.nextLevel === 'aal2' && aal.data.currentLevel !== 'aal2') { renderLogin(true); return true; }
-    renderApp();
+    renderApp(aal.data);
     try {
       await loadTab(requestedStaffTab());
     } catch (loadError) {
@@ -582,7 +582,7 @@
     (document.head || document.documentElement).appendChild(guard);
   }
 
-  function renderApp() {
+  function renderApp(assurance) {
     // Only request a saved locale after any required second factor.
     readFinanceLanguage();
     document.documentElement?.classList.remove('gc-staff-login-active');
@@ -590,6 +590,17 @@
     document.title = 'Globall Cloud — Staff OS V5';
     renderSurface(shellHTML());
     bindShell();
+    // A personal shortcut only. Never infer missing protection from a failed
+    // lookup, require enrollment for access, or fetch another person's status.
+    if (assurance?.currentLevel === 'aal1' && assurance.nextLevel === 'aal1') {
+      const offer = document.createElement('aside');
+      offer.id = 'staffSecurityOffer';
+      offer.hidden = true;
+      offer.innerHTML = '<button type="button" id="setupOwnMfa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5c0 4.6 3 8 7.5 10 4.5-2 7.5-5.4 7.5-10V6L12 3Z"/><path d="m9 12 2 2 4-5"/></svg><span>چالاککردنی 2FA بۆ هەژمارەکەم</span></button><button type="button" data-skip-mfa>ئێستا نا</button>';
+      document.getElementById('view').before(offer);
+      bindAccountSecurity(offer.querySelector('#setupOwnMfa'),'overview');
+      offer.querySelector('[data-skip-mfa]').onclick = () => offer.remove();
+    }
     window.gcAccountNavigation?.(canResumeStaff);
     window.dispatchEvent?.(new CustomEvent('gc:staff-verified'));
     void refreshRuntimeHealth();
@@ -820,6 +831,8 @@
       window.scrollTo?.(0,0);
     }
     state.tab = tab;
+    const offer = document.getElementById('staffSecurityOffer');
+    if (offer) offer.hidden = tab !== 'overview' || offer.hasAttribute('data-enrolled');
     document.querySelectorAll('.gc-side [data-tab]').forEach(x => {
       const selected=x.dataset.tab===tab;
       x.classList.toggle('active',selected);
@@ -4109,6 +4122,32 @@
     if (renderId !== activeTabLoadId || state.tab !== 'activity') return;
     state.data.logs=r.items||[];document.getElementById('view').innerHTML=`<div class="section-head"><div><div class="eyebrow">مێژووی گۆڕانکارییەکان</div><h1>تۆماری کردارەکان</h1><p>کێ چی کرد و لە کام entity ـەدا.</p></div></div><div class="toolbar"><input class="field" id="auditSearch" placeholder="گەڕان بە actor / action / target"></div><div class="table-wrap" tabindex="0" role="region" aria-label="مێژووی چالاکی"><table class="table"><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody id="auditRows"></tbody></table></div>`;const draw=()=>{const q=text(document.getElementById('auditSearch').value).toLowerCase();const rows=state.data.logs.filter(x=>!q||JSON.stringify(x).toLowerCase().includes(q));document.getElementById('auditRows').innerHTML=rows.map(x=>`<tr><td>${esc(date(x.created_at))}</td><td>${esc(x.staff_name||'—')}</td><td><span class="pill">${esc(x.action)}</span></td><td class="mono">${esc(x.target_id||'—')}</td><td>${esc(typeof x.details==='string'?x.details:JSON.stringify(x.details||''))}</td></tr>`).join('')||'<tr><td colspan="5"><div class="empty">هیچ audit record ـێک نییە.</div></td></tr>'};document.getElementById('auditSearch').oninput=draw;draw();}
 
+  function bindAccountSecurity(security, tab) {
+    const owner = state.staff?.id;
+    const current = () => security.isConnected && state.staff?.id === owner &&
+      window.gcStaffIdentity?.id === owner && state.tab === tab;
+    security.onclick = async () => {
+      if (security.disabled || !owner || !current()) return;
+      security.disabled = true;
+      try {
+        const {staffSecurity} = await import('/gc-staff-mfa.js?v=20261219-mfa-2');
+        if (current()) staffSecurity({anchor:security,owner,auth:state.client.auth,current,
+          onVerified:()=>{
+            const offer = document.getElementById('staffSecurityOffer');
+            if (!offer || !current()) return;
+            offer.setAttribute('data-enrolled','');
+            offer.hidden = true;
+          },
+          refresh:async()=>{
+            const {data} = await getSessionSafely();
+            if (current() && data.session?.user.id === owner) await useStaffSession(data.session);
+          },
+        });
+      } catch { if (current()) toast(uiText('پشتڕاستکردنەوەی 2FA سەرکەوتوو نەبوو.'),'bad'); }
+      finally { security.disabled = false; }
+    };
+  }
+
   async function renderSettings() {
     const renderId = activeTabLoadId;
     const r = await request(FN.hub,'/?kind=profile');
@@ -4126,21 +4165,7 @@
       box.querySelector('button').onclick = renderBackupStatus;
       document.getElementById('view').append(box);
     }
-    const security = document.getElementById('manageMfa');
-    security.onclick = async () => {
-      if (security.disabled) return;
-      const owner=state.staff?.id;
-      const current=()=>security.isConnected && state.staff?.id===owner && state.tab==='settings';
-      security.disabled=true;
-      try {
-        const {staffSecurity}=await import('/gc-staff-mfa.js?v=20261219-mfa-2');
-        if(current())staffSecurity({anchor:security,owner,auth:state.client.auth,current,refresh:async()=>{
-          const {data}=await getSessionSafely();
-          if(current()&&data.session?.user.id===owner)await useStaffSession(data.session);
-        }});
-      } catch { if(current())toast(uiText('پشتڕاستکردنەوەی 2FA سەرکەوتوو نەبوو.'),'bad'); }
-      finally { security.disabled=false; }
-    };
+    bindAccountSecurity(document.getElementById('manageMfa'),'settings');
     void window.gcStaffAvatarMount?.();
     document.getElementById('saveProfile').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('profileForm')).entries());try{await hubPost('profile_update',d);state.staff.full_name=d.full_name;toast('Profile نوێکرایەوە')}catch(e){toast(e.message,'bad')}};document.getElementById('savePassword').onclick=async function(){
       const form = document.getElementById('passwordForm');

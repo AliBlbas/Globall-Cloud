@@ -1597,6 +1597,45 @@ async function receiptManifest(admin: any, staff: any, can: Caps, body: any) {
   return data
 }
 
+// Amortize the phone's round trip when scans pile up behind a slow response.
+// Each label still has its own transaction, audit and customer notification.
+// Stop at the first problem. A different load always needs a separate decision.
+const RECEIPT_BATCH = 6
+async function erbilBatch(req: Request, admin: any, staff: any, can: Caps, body: any) {
+  if (!can.erbil) throw forbidden('Only Erbil warehouse staff can scan goods in')
+  const { codes, scope, load_id } = body
+  if (!Array.isArray(codes) || codes.length < 2 || codes.length > RECEIPT_BATCH ||
+      codes.some(code => typeof code !== 'string' || !TRACKING.test(code)) ||
+      new Set(codes).size !== codes.length) throw bad('Invalid receipt codes')
+  const scoped = scope === 'line'
+  if (!['all', 'load', 'line'].includes(scope) ||
+      (scope === 'all' ? load_id !== null : typeof load_id !== 'string' || !UUID.test(load_id)) ||
+      (scoped && (typeof body.item_id !== 'string' || !UUID.test(body.item_id) ||
+        typeof body.version !== 'string' || !/^[0-9a-f]{64}$/.test(body.version))) ||
+      Object.keys(body).some(key => !['codes', 'scope', 'load_id', ...(scoped ? ['item_id', 'version'] : [])].includes(key))) {
+    throw bad('Invalid receipt selection')
+  }
+  const selection = scoped ? { load_id, item_id:body.item_id, version:body.version } : { load_id }
+  const results = []
+  const start = performance.now()
+  for (const code of codes) {
+    try {
+      const receipt = await erbilScan(admin, staff, can, { ...selection, tracking:code }, scoped)
+      results.push({ code, receipt })
+    } catch (e) {
+      // Use the single-scan public error mapping, including the exact carton
+      // and load in a confirmation request. Never expose raw database errors.
+      const response = failure(req, e)
+      results.push({ code, status:response.status, error:await response.json() })
+      break
+    }
+    // Return confirmed progress promptly even on a busy database. The client
+    // keeps the untouched suffix in its durable queue, in the same order.
+    if (performance.now() - start >= 2500) break
+  }
+  return results
+}
+
 // Scan a carton in at Erbil: "GC-244 · SHEIN · 4 of 5 cartons".
 async function erbilScan(admin: any, staff: any, can: Caps, body: any, scoped = false) {
   if (!can.erbil) throw forbidden('Only Erbil warehouse staff can scan goods in')
@@ -2119,8 +2158,9 @@ Deno.serve(async (req) => {
     }
     if (action === 'stickers') return json(req, { ok: true, ...(await makeStickers(admin, staff, can, data)) })
     if (action === 'receipt_manifest') return json(req, {ok:true, board:await receiptManifest(admin,staff,can,data)})
-    if (action === 'erbil_scan_line') return json(req, { ok: true, ...(await erbilScan(admin, staff, can, data, true)) })
-    if (action === 'erbil_scan') return json(req, { ok: true, ...(await erbilScan(admin, staff, can, data)) })
+    if (action === 'erbil_scan_batch') return json(req, { ok: true, results:await erbilBatch(req, admin, staff, can, data) })
+    if (action === 'erbil_scan_line') return json(req, { ok: true, receipt_batch:RECEIPT_BATCH, ...(await erbilScan(admin, staff, can, data, true)) })
+    if (action === 'erbil_scan') return json(req, { ok: true, receipt_batch:RECEIPT_BATCH, ...(await erbilScan(admin, staff, can, data)) })
     if (action === 'receive_summary') return json(req, { ok: true, ...(await receiveSummary(admin, staff, can, data)) })
     if (action === 'record_payment') return json(req, { ok: true, ...(await recordPayment(admin, staff, can, data)) })
     if (action === 'void_payment') return json(req, { ok: true, ...(await voidPayment(admin, staff, can, data)) })

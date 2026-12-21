@@ -1,22 +1,17 @@
 // Uses the production bundle with synthetic customers. All payment requests
 // are answered in memory. The network guard allows only site assets over GET.
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { launchStaffBrowser, onlySiteGet } from './harness/staff-page.mjs';
 import { customerPayload, installMocks, seedSession } from './harness/mock-supabase.mjs';
 
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+const browser = await launchStaffBrowser();
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 try {
   const context = await browser.newContext({
     baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     serviceWorkers: 'block', reducedMotion: 'reduce', timezoneId: 'Asia/Baghdad',
   });
-  await context.route('**/*', route => {
-    const request = route.request();
-    return request.method() === 'GET' && new URL(request.url()).origin === baseURL
-      ? route.continue() : route.abort();
-  });
+  await context.route('**/*', onlySiteGet(baseURL));
   await context.routeWebSocket('**/*', () => {});
   await seedSession(context, 'customer');
   const page = await context.newPage();
@@ -39,6 +34,7 @@ try {
   payload.customer_transactions = [{ type: 'customer_payment', amount_usd: 12, reference: 'REF-' + '9'.repeat(70) }];
   await installMocks(page, { role: 'customer', overrides: { 'fn:customer-self': () => payload } });
   const calls = [];
+  let lose = '';
   let hold, mismatch = false, providers = { qicard: true, fib: true };
   const waitFor = action => page.waitForResponse(response => {
     const request = response.request();
@@ -60,6 +56,10 @@ try {
     const body = request.method() === 'POST' ? request.postDataJSON() : null;
     const action = body?.action || id;
     if (body) calls.push({ ...body, key: request.headers()['x-idempotency-key'] });
+    if (action === lose) {
+      lose = '';
+      return route.fulfill({status:503,headers:{'access-control-allow-origin':'*'},json:{error:'Temporary failure'}});
+    }
     if (hold?.action === action) {
       const held = hold;
       hold = null;
@@ -179,8 +179,16 @@ try {
   assert.equal(await page.locator('[data-provider=fib]').getAttribute('aria-pressed'), 'true');
   await close();
   providers = { qicard: true, fib: true };
+  lose = iqPartial.id;
   await clickInvoice(iqPartial.id);
+  const recheck=page.locator('[data-recheck-invoice]');
+  await recheck.waitFor();
+  assert.equal((await recheck.innerText()).trim(),'أعد التحقق من الفاتورة');
+  assert.equal(await page.locator('#paySubmit').count(),0);
+  if(process.env.GC_SHOTS)await page.screenshot({path:process.env.GC_SHOTS+'/check-invoice.png'});
+  await recheck.click();
   await page.locator('#payForm').waitFor();
+  assert.equal(calls.length,0,'checking an invoice cannot start a payment');
   assert.equal(await page.locator('#payDialog').getAttribute('lang'), 'ar');
   assert.equal(await page.locator('#payTitle').textContent(), 'دفع الفاتورة');
   await page.locator('#payAmount').fill('0.009');
@@ -193,6 +201,13 @@ try {
   assert.equal(calls.length, 0);
   await page.locator('[data-provider=fib]').click();
   await page.locator('#payAmount').fill('100');
+  lose='create';
+  await page.locator('#paySubmit').click();
+  await page.locator('#payMsg.is-error').waitFor();
+  await page.locator('#paySubmit:enabled').waitFor();
+  assert.equal(calls.length,1);
+  assert.equal(await page.locator('[data-pay-refresh]').count(),0,'uncertain is not a confirmed session');
+  const first=calls.shift();
   const creating = pause('create');
   await page.locator('#paySubmit').click();
   await creating.started;
@@ -202,6 +217,7 @@ try {
   assert.equal(calls[0].data.invoice_id, iqPartial.id);
   assert.equal(calls[0].data.provider, 'fib');
   assert.ok(calls[0].key && calls[0].data.idempotency_key === calls[0].key);
+  assert.deepEqual(calls[0],first,'manual recovery after an uncertain response keeps the original payment key');
   creating.resume();
   await page.locator('[data-pay-refresh]').waitFor();
   assert.equal(await page.locator('#payBody a').count(), 0);

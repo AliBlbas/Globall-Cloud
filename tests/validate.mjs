@@ -252,7 +252,12 @@ const surfaceChecks = [
   })()],
   ['Erbil carton scans are queued in order, retried after a failed upload and never dropped while the server answers', (() => {
     const ops = read('gc-cargo-ops-20261212.js')
-    return ops.includes('const queue = [];') && ops.includes('while (queue.length) {') && ops.includes("try { held = await sendOne(code) === 'held'; }") && ops.includes("await staged.get(code);") && ops.includes("const code = queue[0];")
+    const receipts = read('gc-staff-cargo-loads-20261211.js')
+    return /while \(queue\.length\) \{\s*const code = queue\[0\];\s*await staged\.get\(code\);\s*if \(!replies\.length\) replies = await sendWaiting\(\);/.test(ops)
+      && ops.includes("try { held = await sendOne(code,replies.shift()) === 'held'; }") && ops.includes('queue.shift();')
+      && ops.includes('reply.code !== code || reply.unanswered') && ops.includes('waiting.map(form => staged.get(form.tracking_number))')
+      && receipts.includes('row?.code !== codes[i]') && receipts.includes('checkedCarton(forms[i], row.receipt)')
+      && existsSync(join(ROOT, 'tests/erbil-network.browser.mjs'))
       && ops.includes('const retry = !e?.status || e.status >= 500 || [401,408,425,429].includes(e.status);') && ops.includes('data-retry')
       && !/if \(!code \|\| busy\) return/.test(ops) && ops.includes("missingHtml(c, 12)")
   })()],

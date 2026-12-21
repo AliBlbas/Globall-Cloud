@@ -39,6 +39,24 @@
     align-self:stretch!important; gap:0!important; margin:0!important;
   }
   .ws-staff .gc-main { display:block!important; max-width:none!important }
+  .ws-staff #staffSecurityOffer[hidden] { display:none!important }
+  .ws-staff #staffSecurityOffer:not([hidden]) {
+    display:flex; align-items:center; gap:6px; margin:12px auto 0; max-width:1630px;
+    padding-inline:var(--ws-pad); box-sizing:border-box;
+  }
+  .ws-staff #staffSecurityOffer button {
+    display:flex; align-items:center; justify-content:center; gap:9px; min-height:44px; padding:6px 10px;
+    cursor:pointer; font-size:13px!important; line-height:1.6!important; font-weight:600!important; white-space:normal;
+    border:1px solid transparent; border-radius:12px!important; background:transparent; color:var(--ws-muted)!important;
+  }
+  .ws-staff #staffSecurityOffer #setupOwnMfa {
+    background:var(--ws-wash); color:var(--ws-brand)!important; border-color:var(--ws-line); text-align:start;
+  }
+  .ws-staff #setupOwnMfa svg {
+    flex:0 0 19px; width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round;
+  }
+  .ws-staff #staffSecurityOffer [data-skip-mfa] { flex-shrink:0 }
+  .ws-staff #staffSecurityOffer button:hover { border-color:var(--ws-brand) }
   .ws-staff .gc-main > #view {
     max-width:1630px!important; margin-inline:auto!important;
     padding:clamp(16px,1.6vw,26px) var(--ws-pad) 44px!important;

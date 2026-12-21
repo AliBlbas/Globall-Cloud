@@ -1,6 +1,6 @@
 // Auth endpoints are served only by local fixtures. Never use a real factor.
 import assert from 'node:assert/strict'
-import {launchStaffBrowser} from './harness/staff-page.mjs'
+import {launchStaffBrowser,onlySiteGet,setSiteLanguage} from './harness/staff-page.mjs'
 import {installMocks,seedSession,sessionFor,userFor,staffProfile,PROJECT_URL} from './harness/mock-supabase.mjs'
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8798').origin
 const browser = await launchStaffBrowser()
@@ -12,9 +12,12 @@ try {
   let user = userFor('staff'), next=0, elevated=false, required=false, staffReads=0, failProvider=false
   const context=await browser.newContext({baseURL,viewport:{width:390,height:844},isMobile:true,
     hasTouch:true,serviceWorkers:'block',timezoneId:'Asia/Baghdad',reducedMotion:'reduce'})
-  await context.route('**/*',r=>r.request().method()==='GET'&&new URL(r.request().url()).origin===baseURL?r.continue():r.abort())
+  await context.route('**/*',onlySiteGet(baseURL))
   await context.routeWebSocket('**/*',()=>{})
-  await seedSession(context,'staff')
+  const initial=sessionFor('staff'),segments=initial.access_token.split('.')
+  const claims=JSON.parse(Buffer.from(segments[1],'base64url'))
+  segments[1]=Buffer.from(JSON.stringify({...claims,aal:'aal1'})).toString('base64url')
+  await seedSession(context,'staff',{...initial,access_token:segments.join('.')})
   const page=await context.newPage()
   page.setDefaultTimeout(13500)
   page.on('pageerror',e=>errors.push(e.message))
@@ -73,7 +76,25 @@ try {
     await dialog.locator('[name=ready]').check()
     await act('begin').click()
   }
+  await page.goto('/staff?tab=overview')
+  const offer=page.locator('#setupOwnMfa')
+  await offer.waitFor()
+  for(const [lang,label,width] of [['en','Set up 2FA for my account',320],['ar','تفعيل التحقق بخطوتين لحسابي',375],['ckb','چالاککردنی 2FA بۆ هەژمارەکەم',390]]){
+    await page.setViewportSize({width,height:844})
+    await setSiteLanguage(page,lang)
+    await page.getByRole('button',{name:label,exact:true}).waitFor()
+    assert.ok(await offer.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.closest('aside').scrollWidth<=innerWidth))
+    if(process.env.GC_SHOTS)await page.screenshot({path:process.env.GC_SHOTS+'/offer-'+lang+'.png'})
+  }
+  await offer.click()
+  await phase('start')
+  assert.equal(next,0,'opening account security never creates a factor')
+  await act('close').click()
+  await page.locator('[data-skip-mfa]').click()
+  assert.equal(await offer.count(),0)
   await page.goto('/staff?tab=settings')
+  await entry.waitFor()
+  assert.equal(await offer.isVisible(),false)
   qrSvg=await page.evaluate(uri=>window.QRCode.toString(uri,{type:'svg',width:256}),testUri)
   await page.addScriptTag({url:'/vendor/zxing-browser-0.2.1.min.js'})
   await open()
@@ -98,7 +119,7 @@ try {
   await code.fill('۱۲۳')
   for(const [language,width] of [['en',320],['ar',375],['ckb',430]]){
     await page.setViewportSize({width,height:800})
-    await page.evaluate(x=>window.GCLocale.set(x),language)
+    await setSiteLanguage(page,language)
     await page.locator('#staffSecurity[lang="'+language+'"]').waitFor()
     assert.equal(await dialog.getAttribute('dir'),language==='en'?'ltr':'rtl')
     assert.equal(await code.inputValue(),'۱۲۳')
@@ -144,6 +165,7 @@ try {
   assert.equal(await code.inputValue(),'')
   await code.fill('١٢٣٤٥٦');await act('verify').click()
   await phase('active')
+  assert.ok(await page.locator('#staffSecurityOffer[data-enrolled]').count())
   assert.equal(await dialog.locator('img,code,input').count(),0)
   assert.deepEqual(sent,['000000','123456'])
   await act('close').click()
@@ -178,6 +200,7 @@ try {
   await page.click('#loginBtn')
   await entry.waitFor()
   assert.deepEqual(sent,['000000','123456','000000','123456'])
+  assert.equal(await offer.count(),0,'verified sessions have no enrollment prompt')
   assert.deepEqual(deletes,['unverified'])
   assert.deepEqual(errors,[])
   await context.close()
