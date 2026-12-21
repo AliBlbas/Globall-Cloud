@@ -554,7 +554,10 @@ button.kpi:hover { transform: translateY(-2px); border-color: var(--brand); }
     content-visibility: auto;
     contain-intrinsic-block-size: auto 165px;
   }
-  #cargoList .cargo-line {
+  /* Measure nearby loads before a tap. Replacing a 530px estimate while
+     scrolling can otherwise move the next Erbil action under the pointer. */
+  #cargoList .cargo-load:nth-child(n+8) .cargo-line,
+  #cargoList .cargo-line:nth-child(n+8) {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 530px;
   }
@@ -1035,6 +1038,47 @@ main { padding: 24px 24px 52px; }
 
 /* One private parcel history is expanded at a time. */
 /* Single entry per received load. The full editor loads only when opened. */
+/* Direct, account-scoped shortcuts and search before the cargo history. */
+.erbil-quick{padding:8px 16px 14px}
+.erbil-quick header,.cargo-result{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.erbil-quick h3{font-size:16px}
+.erbil-quick a,.cargo-result button{display:inline-flex;gap:4px;align-items:center;font-size:14px;min-height:44px;
+  border:none;background:none;color:var(--brand-strong);padding:0 3px;cursor:pointer;font-weight:750}
+.erbil-rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:8px}
+.erbil-rows button{display:flex;align-items:center;gap:10px;min-width:0;text-align:start;padding:11px;
+  border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--text);cursor:pointer}
+.erbil-rows button:is(:hover,:focus-visible){border-color:var(--brand)}
+.erbil-caption{flex:1;display:grid;gap:2px;min-width:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.erbil-caption strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.erbil-caption>span{color:var(--brand-strong);font-weight:650;font-size:13px}
+.erbil-icon{display:grid;place-items:center;height:36px;width:36px;flex:none;background:var(--brand-soft);
+  border-radius:10px;color:var(--brand-strong)}
+.erbil-rows button>svg{color:var(--brand-strong);width:17px}
+[dir=ltr] .erbil-rows button>svg{transform:rotate(180deg)}
+/* Long supplier or product codes must not widen the mobile viewport. */
+.mini-ship,.ship-goods,.cargo-load,.cargo-line,.drawer-panel{min-width:0;overflow-wrap:anywhere}
+.mini-ship .row,.cargo-line .receipt-head{flex-wrap:wrap}
+.mini-ship .row strong,.cargo-line .receipt-head>div{min-width:0}
+.drawer-head>div{min-width:0;overflow-wrap:anywhere}
+.drawer-head>button{flex:none}
+#cargoOverview:not([hidden]){display:contents}
+#cargoTools{min-width:0;gap:10px}
+#cargoTools .search{min-width:0;max-width:530px}
+#cargoSearch{min-height:46px;font-size:16px}
+#cargoTools .chip{min-height:44px}
+.cargo-result{flex-basis:100%;font-size:14px;color:var(--text-2);font-weight:650}
+@media(max-width:540px){
+  .erbil-quick{padding:5px 10px 10px}
+  .erbil-quick h3{font-size:15px}
+  .erbil-rows button{padding:10px 8px;gap:8px}
+  #cargoTools .chip{padding:6px 12px}
+  #cargoTools .chips{gap:5px}
+}
+@media(max-width:355px){
+  .erbil-icon{display:none}
+}
+@media print{.erbil-quick{display:none}}
+
 .gce-entry{--e-rule:var(--line-strong);--e-bg:var(--surface-2);--e-link:var(--brand);
   --e-tint:color-mix(in srgb,var(--brand) 7%,var(--surface));min-width:0;overflow-wrap:anywhere}
 .gce-entry [hidden]{display:none!important}

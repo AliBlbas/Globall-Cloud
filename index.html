@@ -258,6 +258,7 @@
               <small class="muted">ئەم ناوە لەسەر هەموو داواکارییەکانت بنووسە بۆ ئەوەی کۆگا بە هەژمارەکەتەوە بیبەستێتەوە.</small>
             </div>
           </div>
+          <article class="card erbil-quick" id="erbilQuick" translate="no" hidden></article>
           <div class="kpis">
             <a class="kpi" href="#shipments"><span class="kpi-icon"><svg><use href="#i-box"/></svg></span><span class="kpi-label">کۆی بارەکان</span><strong id="kpiShipments">—</strong></a>
             <a class="kpi" href="#shipments" data-filter-link="active"><span class="kpi-icon teal"><svg><use href="#i-truck"/></svg></span><span class="kpi-label">چالاک · نەگەیەنراو</span><strong id="kpiMoving">—</strong></a>
@@ -301,39 +302,47 @@
 
         <!-- Goods in the Dubai → Erbil loads -->
         <section class="view" data-view="cargo" hidden>
-          <div data-care-slot translate="no"></div>
-          <div class="info-strip"><svg><use href="#i-camera"/></svg><p>هەر کاڵایەکت کە لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت و دەگاتە هەولێر وێنەی دەگیرێت و لێرە دەبینرێت. نرخ دوای کێشان (یان پێوانی CBM بۆ باری دەریایی) لە هەولێر دیاری دەکرێت.</p></div>
-          <article class="card prealert-card" id="prealertCard" hidden>
-            <header class="card-head">
-              <div><h3>📦 تراکینگی پێشوەختە</h3><small class="muted">ژمارەی تراکینگی کڕینەکانت (SHEIN، Amazon، J&amp;T…) پێش گەیشتن تۆمار بکە. کاتێک کۆگا بارکۆدەکە سکان دەکات، کاڵاکە ڕاستەوخۆ بە ناوی تۆوە تۆمار دەبێت، تەنانەت ئەگەر کۆدی GC لەسەر لیبڵ نەبێت.</small></div>
-              <span class="pill info" id="prealertCount" hidden></span>
-            </header>
-            <details class="prealert-add" id="prealertAdd">
-              <summary class="btn primary sm"><svg><use href="#i-plus"/></svg><span>زیادکردنی ژمارەی تراکینگ</span></summary>
-              <form id="prealertForm" class="form" novalidate>
-                <div class="form-grid">
-                  <label class="field span-2"><span>ژمارەکانی تراکینگ <small class="muted" id="preNumsCount">(هەر دێڕێک یەک ژمارە، تا 50)</small></span><textarea id="preNums" rows="4" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585&#10;SH1234567890"></textarea></label>
-                  <label class="field"><span>لە کۆگای</span><select id="preOrigin"><option value="dubai">دوبەی</option><option value="china">چین</option><option value="usa">ئەمریکا</option></select></label>
-                  <label class="field"><span>ژمارەی کارتۆن (ئارەزوومەندانە)</span><input id="preBoxes" type="number" min="1" max="9999" step="1" inputmode="numeric" dir="ltr"></label>
-                  <label class="field span-2"><span>کاڵا (ئارەزوومەندانە)</span><input id="preDesc" maxlength="200" autocomplete="off" placeholder="بۆ نموونە: SHEIN، جلوبەرگ"></label>
-                </div>
-                <p class="form-msg" id="preMsg" role="status" aria-live="polite"></p>
-                <div class="prealert-result" id="preResult" hidden></div>
-                <button class="btn primary" type="submit" id="preSubmit">تۆمارکردن</button>
-              </form>
-            </details>
-            <div id="prealertList" class="prealert-list"></div>
-          </article>
-          <div class="kpis" id="cargoKpis"></div>
-          <div class="card cargo-account" id="cargoAccount" hidden></div>
-          <div class="toolbar">
+          <div class="toolbar" id="cargoTools" hidden>
+            <label class="search" translate="no"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="cargoSearch" type="search" autocomplete="off" maxlength="80" enterkeyhint="search" aria-controls="cargoList" aria-label="گەڕان بە ژمارەی بار یان جۆری کاڵا"></label>
             <div class="chips" role="group" aria-label="پاڵاوتنی کاڵاکان">
               <button type="button" class="chip is-active" data-cargo-filter="all">هەموو</button>
               <button type="button" class="chip" data-cargo-filter="dubai">وەرگیراو</button>
               <button type="button" class="chip" data-cargo-filter="shipped">لە ڕێگا</button>
               <button type="button" class="chip" data-cargo-filter="erbil">لە هەولێر</button>
               <button type="button" class="chip" data-cargo-filter="delivered">گەیەنرا</button>
+              <button type="button" class="chip" data-cargo-filter="hold" translate="no" hidden></button>
             </div>
+            <div class="cargo-result" id="cargoResult" translate="no" hidden>
+              <span role="status" aria-live="polite"></span>
+              <button class="link" type="button" data-cargo-reset></button>
+            </div>
+          </div>
+          <div id="cargoOverview">
+            <div data-care-slot translate="no"></div>
+            <div class="info-strip"><svg><use href="#i-camera"/></svg><p>هەر کاڵایەکت کە لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت و دەگاتە هەولێر وێنەی دەگیرێت و لێرە دەبینرێت. نرخ دوای کێشان (یان پێوانی CBM بۆ باری دەریایی) لە هەولێر دیاری دەکرێت.</p></div>
+            <article class="card prealert-card" id="prealertCard" hidden>
+              <header class="card-head">
+                <div><h3>📦 تراکینگی پێشوەختە</h3><small class="muted">ژمارەی تراکینگی کڕینەکانت (SHEIN، Amazon، J&amp;T…) پێش گەیشتن تۆمار بکە. کاتێک کۆگا بارکۆدەکە سکان دەکات، کاڵاکە ڕاستەوخۆ بە ناوی تۆوە تۆمار دەبێت، تەنانەت ئەگەر کۆدی GC لەسەر لیبڵ نەبێت.</small></div>
+                <span class="pill info" id="prealertCount" hidden></span>
+              </header>
+              <details class="prealert-add" id="prealertAdd">
+                <summary class="btn primary sm"><svg><use href="#i-plus"/></svg><span>زیادکردنی ژمارەی تراکینگ</span></summary>
+                <form id="prealertForm" class="form" novalidate>
+                  <div class="form-grid">
+                    <label class="field span-2"><span>ژمارەکانی تراکینگ <small class="muted" id="preNumsCount">(هەر دێڕێک یەک ژمارە، تا 50)</small></span><textarea id="preNums" rows="4" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585&#10;SH1234567890"></textarea></label>
+                    <label class="field"><span>لە کۆگای</span><select id="preOrigin"><option value="dubai">دوبەی</option><option value="china">چین</option><option value="usa">ئەمریکا</option></select></label>
+                    <label class="field"><span>ژمارەی کارتۆن (ئارەزوومەندانە)</span><input id="preBoxes" type="number" min="1" max="9999" step="1" inputmode="numeric" dir="ltr"></label>
+                    <label class="field span-2"><span>کاڵا (ئارەزوومەندانە)</span><input id="preDesc" maxlength="200" autocomplete="off" placeholder="بۆ نموونە: SHEIN، جلوبەرگ"></label>
+                  </div>
+                  <p class="form-msg" id="preMsg" role="status" aria-live="polite"></p>
+                  <div class="prealert-result" id="preResult" hidden></div>
+                  <button class="btn primary" type="submit" id="preSubmit">تۆمارکردن</button>
+                </form>
+              </details>
+              <div id="prealertList" class="prealert-list"></div>
+            </article>
+            <div class="kpis" id="cargoKpis"></div>
+            <div class="card cargo-account" id="cargoAccount" hidden></div>
           </div>
           <div id="cargoList" class="cargo-list"></div>
         </section>

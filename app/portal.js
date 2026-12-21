@@ -817,6 +817,7 @@
   };
 
   const renderOverview = () => {
+    renderErbilQuick();
     // Goods in the loads and shipments that are not delivered yet, newest first.
     const active = entries().filter((entry) => entry.active).slice(0, 4);
     byId('activeShipments').innerHTML = active.length
@@ -862,6 +863,13 @@
     entryCache = [...goods, ...shipments].sort((a, b) => (Number(b.active) - Number(a.active)) || (b.at - a.at));
     return entryCache;
   };
+  // Accept Arabic, Kurdish and Latin digits, common keyboard letter variants
+  // and pasted tracking numbers with extra spaces or different hyphens.
+  const searchText = value => String(value ?? '').normalize('NFKC').toLowerCase()
+    .replace(/[٠-٩۰-۹]/g, d=>String(d.charCodeAt(0)&15)).replace(/ك/g,'ک').replace(/[يى]/g,'ی')
+    .replace(/[\u0640\u064b-\u065f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,'')
+    .replace(/[\s‐‑‒–—−-]+/g,' ').trim();
+  const searchCode = value => searchText(value).replace(/ /g,'');
   const entrySearchText = (entry) => {
     if (entry.text !== undefined) return entry.text;
     const { line, shipment, cargo } = entry;
@@ -870,9 +878,11 @@
       entry.text = [line.load_code, `بار ${line.load_code || ''}`, line.item_type, line.gc_code, line.origin, cargoOrigin(line), line.mode, (CARGO_MODE[line.mode] || CARGO_MODE.land)[1],
         'هەولێر', where.place, plain(where.note), stageLabel(cargoStage(line), line)].join(' ').toLowerCase();
     } else {
-      entry.text = [shipment.tracking_id, shipment.id, shipment.origin_key, shipment.dest_key, place(shipment.origin_key), place(shipment.dest_key), shipment.current_location_label,
+      entry.text = [shipment.tracking_id, shipment.tracking_number, shipment.id, shipment.origin_key, shipment.dest_key, place(shipment.origin_key), place(shipment.dest_key), shipment.current_location_label,
         shipment.cargo_description, ...cargo.map((row) => row.item_name)].join(' ').toLowerCase();
     }
+    entry.text = searchText(entry.text);
+    entry.codes = (line ? [line.load_code,line.gc_code] : [shipment.tracking_id,shipment.tracking_number]).map(searchCode);
     return entry.text;
   };
   // Where the customer's things are: tap a tile to see only those.
@@ -948,7 +958,8 @@
     pendingLists.delete('shipments');
     const all = entries();
     const filter = state.shipmentFilter;
-    const query = state.search.trim().toLowerCase();
+    const query = searchText(state.search);
+    const compact = searchCode(query);
     const strip = byId('whereStrip');
     strip.hidden = !all.length;
     strip.innerHTML = WHERE_TILES.map((tile) => {
@@ -960,7 +971,8 @@
       // "کۆکراوە" only means something when the customer has a consolidated shipment.
       if (chip.dataset.shipmentFilter === 'consolidated') chip.hidden = filter !== 'consolidated' && !all.some((entry) => entry.consolidated);
     });
-    const rows = all.filter((entry) => entryMatches(entry, filter) && (!query || entrySearchText(entry).includes(query)));
+    const rows = all.filter((entry) => entryMatches(entry, filter) && (!query || entrySearchText(entry).includes(query)
+      || entry.codes.some(code=>code.includes(compact))));
     pageList('shipmentList', filter + '/' + query, rows.length, 24, (list, start, end) => {
       const cards = rows.slice(start, end).map((entry) =>
         (entry.kind === 'cargo' ? cargoCard(entry.line) : shipmentCard(entry.shipment, entry.cargo))).join('');
@@ -1042,16 +1054,47 @@
     current.body.replaceChildren();
     current.button.setAttribute('aria-expanded','false');
   }
+  // Returning from another app refreshes the account. Keep the live form and
+  // its retry key only while its customer, load and item still match. Never
+  // cache a recipient or address in a URL or browser storage.
+  function retainChoice() {
+    const view=openJourney;
+    if (!view) return;
+    const drawer=byId('drawerBody').contains(view.button);
+    const id=view.button.dataset.onward;
+    const line=cargoLines().find(row=>row.id===id);
+    if (state.accountBlocked || !view.customer || view.customer!==data().profile?.id ||
+        (id && (!line || line.load_id!==view.load || !canChoose(line)))) {
+      closeJourney();
+      if (drawer) closeDrawer();
+      return;
+    }
+    if (drawer) return;
+    if (!id) { closeJourney(); return; }
+    const focus=view.body.contains(document.activeElement) ? document.activeElement : null;
+    const top=view.body.getBoundingClientRect().top;
+    return () => {
+      if (openJourney!==view) return;
+      const button=$$('#cargoList [data-onward]').find(b=>b.dataset.onward===id);
+      if (!button) { closeJourney(); return; }
+      button.nextElementSibling.replaceWith(view.body);
+      button.setAttribute('aria-expanded','true');
+      view.button=button;
+      focus?.focus({preventScroll:true});
+      window.scrollBy({top:view.body.getBoundingClientRect().top-top,behavior:'instant'});
+    };
+  }
   async function parcelDetail(button){
     const same=button===openJourney?.button;
     closeJourney();
-    if(same)return;
+    if(same){renderPendingList(state.view);return;}
     const w=state.workspace,item=button.dataset.journey||button.dataset.onward;
-    if(!currentWorkspace(w)||!cargoLines().some(line=>line.id===item))return;
+    const line=cargoLines().find(row=>row.id===item);
+    if(!currentWorkspace(w)||!line||(button.dataset.onward&&!canChoose(line)))return;
     const body=button.closest('[data-parcel-detail]').querySelector('[data-journey-body]');
-    const instance={button,body,controller:new AbortController()};
+    const instance={button,body,controller:new AbortController(),customer:data().profile?.id,load:line.load_id};
     openJourney=instance;
-    const active=()=>openJourney===instance&&body.isConnected&&currentWorkspace(w)&&
+    const active=()=>openJourney===instance&&body.isConnected&&currentWorkspace(w)&&data().profile?.id===instance.customer&&
       !state.resetting&&!state.signingOut&&!state.accountBlocked;
     const call=async(action,data)=>{
       if(!active())throw Error('account changed');
@@ -1065,10 +1108,12 @@
     try{
       if (button.dataset.onward) {
         const [module]=await Promise.all([import('/app/erbil-choices.js?v=20261221-1'),loadChoiceStyles()]);
-        if(active())instance.panel=module.mount({host:body,item,call,active,changed(ids,mode){
+        if(active())instance.panel=module.mount({host:body,item,call,active,profile:data().profile,addressSource,changed(ids,mode){
           if(!active())return;
           const affected=new Set(ids);
           for(const line of cargoLines())if(affected.has(line.id))line.erbil_choice=mode;
+          renderErbilQuick();
+          pendingLists.add('cargo');
           for(const b of document.querySelectorAll('[data-onward]'))if(affected.has(b.dataset.onward)){
             b.dataset.choice=mode;
             b.querySelector('strong').textContent=onwardLabel(mode);
@@ -1089,8 +1134,49 @@
     pickup:ct('وەرگرتن لە ئۆفیسی هەولێر','استلام من مكتب أربيل','Erbil office pickup'),
     forward:ct('داوای ناردن کراوە','تم طلب الإرسال','Forwarding requested'),
   })[mode]||ct('ناردن، وەرگرتن یان هێشتنەوە','إرسال أو استلام أو حفظ','Delivery, pickup or storage');
+  const canChoose = line => line.load_status==='arrived' && line.stage==='erbil' && !line.delivered_at;
+  // Only offer a load the customer can already open. Its address is fetched
+  // through the normal protected detail call, only after an explicit tap.
+  function addressSource(item) {
+    const lines = cargoLines();
+    const target = lines.find(row=>row.id===item);
+    const source = target && lines.find(row=>canChoose(row) && row.load_id!==target.load_id &&
+      row.load_code && row.erbil_choice==='forward');
+    return source && {item:source.id, code:source.load_code};
+  }
+  function byLoad(lines) {
+    const groups = new Map();
+    for (const line of lines) {
+      const key = String(line.load_id || line.load_code);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(line);
+    }
+    return Array.from(groups.values());
+  }
+  // Group by load, not product. Opening a shortcut still reads the live, account-scoped request.
+  function renderErbilQuick() {
+    const box = byId('erbilQuick');
+    const groups = byLoad(cargoLines().filter(canChoose));
+    box.hidden = !groups.length;
+    if (box.hidden) { box.replaceChildren(); return; }
+    const priority = ([line]) => !line.erbil_choice ? 0 : line.erbil_choice==='hold' ? 1 : 2;
+    groups.sort((a,b) => priority(a)-priority(b));
+    const load = ct('بار','الشحنة','Load');
+    const title = ct('کاڵاکانت لە هەولێر','بضاعتك في أربيل','Your goods in Erbil');
+    const choose = ct('شێوازی وەرگرتن هەڵبژێرە','اختر طريقة الاستلام','Choose how to receive your goods');
+    box.innerHTML = `<header><h3>${title}</h3>
+      <a href="#cargo" data-erbil-all>${ct('هەمووی','عرض الكل','View all')} (${ltrText(groups.length)})</a></header>
+      <div class="erbil-rows">${groups.slice(0,2).map(group => {
+        const line = group[0], mode = line.erbil_choice;
+        const goods = [...new Set(group.map(row=>row.item_type).filter(Boolean))].join(' · ');
+        return `<button type="button" data-erbil-open="${esc(line.id)}" aria-haspopup="dialog">
+          <span class="erbil-icon">${icon(({hold:'warehouse',forward:'truck',pickup:'pin'})[mode] || 'box')}</span>
+          <span class="erbil-caption"><strong>${load} ${ltrText(line.load_code || '—')}${goods?' · <bdi>'+esc(goods)+'</bdi>':''}</strong>
+            <span>${mode ? onwardLabel(mode) : choose}</span></span>${icon('arrow')}</button>`;
+      }).join('')}</div>`;
+  }
   function onwardAction(group){
-    const item=group.find(line=>line.load_status==='arrived' && line.stage==='erbil' && !line.delivered_at);
+    const item=group.find(canChoose);
     if(!item)return '';
     return '<div class="gce-entry" data-parcel-detail translate="no">'+
       '<button type="button" data-onward="'+esc(item.id)+'" data-choice="'+esc(item.erbil_choice||'')+'" aria-expanded="false">'+
@@ -1191,7 +1277,37 @@
       ${payments.length ? `<details class="cargo-payments" ${opened ? 'open' : ''}><summary>${ft('payments')} (${ltrText(num(payments.length, 0))})</summary><ul>${payments.map(payment => `<li><span>${esc(finDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(ft(payment.method) || ft('other'))}${payment.load_code ? ` · ${ft('load')} ${ltrText(payment.load_code)}` : ''}</small>${payment.id&&Number(payment.amount)>0?pdfControl('cargo_receipt',payment.id):''}</li>`).join('')}</ul></details>` : ''}`;
     }
   };
+  function cargoTools(lines, total) {
+    const filter = state.cargoFilter;
+    const search = byId('cargoSearch');
+    const active = lines.length > 0 && (filter !== 'all' || Boolean(search.value.trim()));
+    byId('cargoTools').hidden = !lines.length;
+    byId('cargoOverview').hidden = active;
+    search.placeholder = ct('ژمارەی بار یان جۆری کاڵا','رقم الشحنة أو نوع البضاعة','Load number or product');
+    search.setAttribute('aria-label',search.placeholder);
+    for (const chip of $$('[data-cargo-filter]')) {
+      const selected = chip.dataset.cargoFilter === filter;
+      chip.classList.toggle('is-active',selected);
+      chip.setAttribute('aria-pressed',String(selected));
+      if (chip.dataset.cargoFilter === 'hold') {
+        chip.hidden = !selected && !lines.some(row=>canChoose(row) && row.erbil_choice==='hold');
+        chip.textContent = ct('هێڵدراو لە کۆگا','محفوظة في المستودع','On hold');
+      }
+    }
+    const result = byId('cargoResult');
+    result.hidden = !active;
+    result.querySelector('span').textContent = active ? ct('بارە دۆزراوەکان','الشحنات المطابقة','Matching loads')+' · '+total : '';
+    result.querySelector('button').textContent = ct('پیشاندانی هەمووی','عرض الكل','Show all');
+  }
+  function selectCargo(filter, clear=false) {
+    closeJourney();
+    state.cargoFilter = filter;
+    if (clear) byId('cargoSearch').value = '';
+    if (state.view==='cargo') renderCargo();
+    else pendingLists.add('cargo');
+  }
   const renderCargo = () => {
+    pendingLists.delete('cargo');
     const lines = cargoLines();
     const count = (key) => lines.filter((line) => line.stage === key).length;
     byId('cargoKpis').innerHTML = [
@@ -1200,22 +1316,33 @@
       ['pin', 'amber', 'لە هەولێر', count('erbil')],
       ['check', 'blue', 'گەیەنرا', count('delivered')],
     ].map(([name, tone, label, value]) => `<div class="kpi"><span class="kpi-icon ${tone}">${icon(name)}</span><span class="kpi-label">${esc(label)}</span><strong>${ltrText(num(value, 0))}</strong></div>`).join('');
-    const shown = lines.filter((line) => state.cargoFilter === 'all' || line.stage === state.cargoFilter);
-    if (!shown.length) {
+    const filter = state.cargoFilter;
+    const query = searchCode(byId('cargoSearch').value);
+    const shown = lines.filter(line=>filter==='all' || line.stage===filter ||
+      (filter==='hold' && canChoose(line) && line.erbil_choice==='hold'));
+    // Match the entire load before paging. Keep totals and the scope of a
+    // delivery request intact, even when only one product matched.
+    const groups = byLoad(shown).filter(group=>{
+      if (!query) return true;
+      const code = searchCode(group[0].load_code);
+      if (code.includes(query) || ['بار','الشحنة','load'].some(prefix=>query.startsWith(prefix) && (prefix+code).startsWith(query))) return true;
+      const matches = row=>searchCode(row.item_type).includes(query);
+      if (!group.some(matches)) return false;
+      group.sort((a,b)=>Number(matches(b))-Number(matches(a)));
+      return true;
+    });
+    cargoTools(lines, groups.length);
+    if (!groups.length) {
       releaseList('cargoList');
       listDepth.delete('cargoList');
-      byId('cargoList').innerHTML = lines.length
+      byId('cargoList').innerHTML = query && lines.length
+        ? empty('search',ct('هیچ بارێک نەدۆزرایەوە','لم نعثر على شحنات','No matching loads'),
+          ct('ژمارە یان جۆری کاڵاکە بپشکنە، یان هەموو بارەکان پیشان بدە.','تحقق من الرقم أو نوع البضاعة أو اعرض كل الشحنات.','Check the number or product, or show all loads.'))
+        : lines.length
         ? empty('box', 'هیچ کاڵایەک لەم قۆناغەدا نییە', 'پاڵاوتنێکی تر هەڵبژێرە.')
         : empty('truck', 'هێشتا هیچ کاڵایەک لە بار نییە', 'کاتێک کاڵاکەت لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت، وێنە و زانیارییەکانی لێرە دەردەکەون.');
       return;
     }
-    // One group per load, newest first, as customer-self returns them.
-    const groups = new Map();
-    shown.forEach((line) => {
-      const key = String(line.load_id || line.load_code);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(line);
-    });
     const groupCard = (group, html) => {
       const first = group[0];
       const receipts = group.map(cargoReceipt);
@@ -1235,9 +1362,10 @@
         <div class="receipt-list">${html}</div>
       </section>`;
     };
-    pageList('cargoList', state.cargoFilter, shown.length, 12, (list, start, end) => {
+    const total = groups.reduce((sum,group)=>sum+group.length,0);
+    pageList('cargoList', filter+'/'+query, total, 12, (list, start, end) => {
       let offset = 0;
-      for (const group of groups.values()) {
+      for (const group of groups) {
         if (offset >= end) break;
         const next = offset + group.length;
         if (start < next) {
@@ -1977,7 +2105,12 @@
     entryCache = null;
     pendingLists.clear();
     for (const id of listPages.keys()) releaseList(id);
-    if (!state.data || state.accountBlocked) listDepth.clear();
+    if (!state.data || state.accountBlocked) {
+      listDepth.clear();
+      byId('erbilQuick').replaceChildren();
+      byId('cargoSearch').value = byId('shipmentSearch').value = state.search = '';
+      state.cargoFilter = state.shipmentFilter = 'all';
+    }
     for (const [view, { ids }] of accountLists) {
       for (const id of ids) byId(id).replaceChildren();
       if (state.data) pendingLists.add(view);
@@ -1990,6 +2123,7 @@
   };
   const hasCare = view => ['messages','notifications','shipments','cargo'].includes(view);
   const renderAll = () => {
+    const resume = retainChoice();
     clearAccountLists();
     window.GCLocale?.useProfile(data().profile?.preferred_language, legacyFinanceLanguage);
     renderIdentity();
@@ -2002,6 +2136,7 @@
     renderNotifications();
     renderSettings();
     renderThreads();
+    resume?.();
     if(state.accountBlocked){
       ++arrivalVersion;clearTimeout(arrivalTimer);plans.clear();drawArrivals();care?.close();
       closeDrawer();
@@ -2175,22 +2310,24 @@
     `;
     showDrawer();
   };
-  const showDrawer = () => {
-    drawerReturnFocus = document.activeElement;
+  const showDrawer = (trigger = document.activeElement) => {
+    drawerReturnFocus = trigger;
+    byId('appView').inert = true;
     byId('drawer').hidden = false;
     mountCare();
     document.body.style.overflow = 'hidden';
     document.querySelector('.drawer-head .icon-btn').focus();
   };
   // A goods line from "بارەکانم": where it is now, its stages, photos, weight and price.
-  const openCargo = (id) => {
+  const openCargo = (id, trigger) => {
     const line = cargoLines().find((item) => String(item.id) === String(id));
-    if (!line) return;
+    if (!line || state.accountBlocked || state.resetting || state.signingOut) return;
     const where = cargoWhere(line);
     byId('drawerEyebrow').textContent = cargoRoute(line);
     byId('drawerTitle').removeAttribute('dir');
     byId('drawerTitle').innerHTML = `بار ${ltrText(line.load_code || '—')} · ${ltrText(line.item_type || '—')}`;
     byId('drawerBody').innerHTML = `
+      ${onwardAction([line])}
       <section class="card where-now tone-${where.tone}">
         <span class="where-icon">${icon(where.icon)}</span>
         <div><p class="eyebrow">ئێستا لە کوێیە؟</p><strong>${esc(where.place)}</strong>${where.note ? `<small>${where.note}</small>` : ''}</div>
@@ -2198,13 +2335,23 @@
       ${cargoLineHtml(line)}
       <a class="btn ghost" href="#cargo">${icon('truck')}هەموو کاڵاکانم لە بار</a>
     `;
-    showDrawer();
+    showDrawer(trigger);
+    byId('drawerBody').scrollTop=0;
+    const request = byId('drawerBody').querySelector('[data-onward]');
+    if (trigger?.dataset.erbilOpen && request) void parcelDetail(request);
   };
   const closeDrawer = () => {
     if (byId('drawer').hidden) return;
+    const body = byId('drawerBody');
+    if (openJourney && body.contains(openJourney.button)) closeJourney();
     byId('drawer').hidden = true;
+    byId('appView').inert = false;
+    body.replaceChildren();
     document.body.style.overflow = '';
-    drawerReturnFocus?.focus?.();
+    const back = drawerReturnFocus?.isConnected ? drawerReturnFocus :
+      $$('[data-erbil-open]').find(b=>b.dataset.erbilOpen===drawerReturnFocus?.dataset?.erbilOpen) || byId('erbilQuick').querySelector('a');
+    back?.focus();
+    drawerReturnFocus = null;
   };
 
   /* ------------------------------------------------------------------ */
@@ -3190,6 +3337,10 @@
     byId('rateRoute').addEventListener('change', fillRateKinds);
     byId('rateKind').addEventListener('change', computeRate);
     byId('rateQty').addEventListener('input', computeRate);
+    byId('cargoSearch').addEventListener('input', () => selectCargo(state.cargoFilter));
+    byId('cargoSearch').addEventListener('keydown', e => {
+      if (e.key==='Enter' && !e.isComposing) e.target.blur();
+    });
     byId('shipmentSearch').addEventListener('input', (e) => { state.search = e.target.value; renderShipments(); });
     byId('chatInput').addEventListener('input', (e) => { e.target.style.height = ''; e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`; });
     byId('chatInput').addEventListener('keydown', (e) => {
@@ -3221,7 +3372,10 @@
         return undefined;
       }
       if (d.shipment) return openShipment(d.shipment);
+      if (d.erbilOpen) return openCargo(d.erbilOpen,target);
       if (d.cargoOpen) return openCargo(d.cargoOpen);
+      if (d.erbilAll !== undefined) return selectCargo('erbil',true);
+      if (target.id==='prealertStrip' || d.prealertOpen !== undefined) selectCargo('all',true);
       if (d.prealertCancel) return cancelPrealert(target);
       if (d.prealertOpen !== undefined) return openPrealertForm();
       if (d.closeDrawer !== undefined) return closeDrawer();
@@ -3248,12 +3402,14 @@
         $$('[data-shipment-filter]').forEach((chip) => chip.classList.toggle('is-active', chip === target));
         return renderShipments();
       }
-      if (d.cargoFilter) {
-        state.cargoFilter = d.cargoFilter;
-        $$('[data-cargo-filter]').forEach((chip) => chip.classList.toggle('is-active', chip === target));
-        return renderCargo();
+      if (d.cargoFilter && d.cargoFilter!==state.cargoFilter) return selectCargo(d.cargoFilter);
+      if (d.cargoReset !== undefined) {
+        selectCargo('all',true);
+        document.querySelector('[data-cargo-filter="all"]').focus({preventScroll:true});
+        return;
       }
       if (d.filterLink) {
+        byId('shipmentSearch').value = state.search = '';
         state.shipmentFilter = d.filterLink;
         $$('[data-shipment-filter]').forEach((chip) => chip.classList.toggle('is-active', chip.dataset.shipmentFilter === d.filterLink));
         renderShipments();
@@ -3324,6 +3480,16 @@
     if (state.data && !state.accountBlocked) {
       renderRecentNotifications();
       renderNotifications();
+      renderErbilQuick();
+      if (openJourney && !openJourney.button.dataset.onward) closeJourney();
+      const resume=retainChoice();
+      if (state.view==='cargo') renderCargo();
+      else pendingLists.add('cargo');
+      resume?.();
+      openJourney?.panel?.relabel?.();
+      for (const button of byId('drawerBody').querySelectorAll('[data-onward]')) {
+        button.querySelector('strong').textContent = onwardLabel(button.dataset.choice);
+      }
     }
     if (!state.data && state.loading) localizeFinance();
     else renderFinance();
@@ -3335,7 +3501,6 @@
     if(!waForm().hidden)drawWa('',true);
     if(state.view==='settings')devicePanel?.redraw();
   };
-  window.addEventListener('gc:languagechange', closeJourney);
   window.addEventListener('gc:languagechange', refreshSiteLanguage);
   window.addEventListener('gc:localerestored', () => {
     if (!state.workspace) return;

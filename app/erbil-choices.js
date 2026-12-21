@@ -30,6 +30,10 @@ const labels = {
   other: ["شار یان شارۆچکەی دیکە","مدينة أو بلدة أخرى","Other city or town"],
   writeCity: ["ناوی شار یان شارۆچکە","اسم المدينة أو البلدة","Enter city or town"],
   address: ["گەڕەک، شەقام و نزیکترین نیشانە","الحي والشارع وأقرب نقطة دالة","District, street and nearest landmark"],
+  useAddress: ["بەکارهێنانی ناونیشانی باری","استخدم عنوان الشحنة","Use address from load"],
+  noAddress: ["ناونیشانەکە بەردەست نییە. تکایە خۆت بینووسە.","العنوان غير متاح. يرجى إدخاله يدويًا.","Address unavailable. Enter the address manually."],
+  myContact: ["ناو و ژمارەی خۆم بەکاربهێنە","استخدم اسمي ورقمي","Use my name and number"],
+  undo: ["گەڕاندنەوەی زانیاریی پێشوو","استعادة البيانات السابقة","Undo contact change"],
   recipient: ["ناوی وەرگر","اسم المستلم","Recipient name"],
   phone: ["مۆبایلی وەرگر لە عێراق","موبايل المستلم في العراق","Recipient’s Iraqi mobile"],
   payAccept: ["ڕازیم کرێی گەیاندن لە ئۆفیسی هەولێرەوە تا ناونیشانەکەم خۆم بدەم.","أوافق على دفع أجرة التوصيل من مكتب أربيل إلى عنواني.","I agree to pay the delivery fee from the Erbil office to my address."],
@@ -137,6 +141,13 @@ const formatMobile = phone => {
   const m = /^(?:(?:\+|00)?964)?0?(7\d{9})$/.exec(s);
   return m ? '+964'+m[1] : '';
 };
+// A shortcut is available only for a usable name and Iraqi mobile on this account.
+function myContact(profile) {
+  const name = String(profile?.name || '').trim();
+  const phone = formatMobile(String(profile?.phone || profile?.whatsapp_phone || ''));
+  if (!phone || name.length<2 || name.length>100 || /@|^GC-\d+$|^Customer$/i.test(name)) return null;
+  return {name,phone};
+}
 const paths = {
   forward:'M2 17V5h12v12H8m6-9h4l4 5v4h-2m-6 0h2M2 17h2M4 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0m12 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 9h4',
   hold:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10M7.5 5l9 4v4',
@@ -182,7 +193,7 @@ function details(r, staff){
 const history = rows => !rows?.length ? '' : `<details class="gce-history"><summary>${t('history')}</summary>${rows.map(h=>
   `<div><span>${modeLabel(h.mode,true)} · ${source(h.source)}${h.operator?' · '+bdi(h.operator):''}</span>${stamp(h.at)}</div>`
 ).join('')}</details>`;
-function editor(r, staff){
+function editor(r, staff, contact, from){
   const active = r.current || {};
   const other = !!active.city && !cities.some(c=>c[1]===active.city);
   const mode = active.mode || (r.is_held ? 'hold' : '');
@@ -194,11 +205,13 @@ function editor(r, staff){
       </label>`).join('')}
     </fieldset>
     <div class="gce-grid" data-gce-address hidden>
+      ${from ? button(t('useAddress')+' '+bdi(from.code,'ltr'),'data-gce-reuse','gce-wide') : ''}
       <label>${t('city')}<select name="city" required>${option('',t('choose'))}
         ${cities.map(c=>option(c[1],local(c),active.city)).join('')}
         ${option('other',t('other'),other?'other':'')}</select></label>
       <label data-gce-other hidden>${t('writeCity')}<input name="other" dir="auto" maxlength="42" value="${esc(other?active.city:'')}" required></label>
       <label class="gce-wide">${t('address')}<input name="address" dir="auto" maxlength="200" value="${esc(active.address)}" required></label>
+      ${contact ? button(t('myContact')+' · '+bdi('••• '+contact.phone.slice(-4),'ltr'),'data-gce-self','gce-wide') : ''}
       <label>${t('recipient')}<input name="recipient" dir="auto" maxlength="100" value="${esc(active.recipient)}" required></label>
       <label>${t('phone')}<input name="phone" dir="ltr" type="tel" inputmode="tel" maxlength="24" placeholder="07XX XXX XXXX" value="${esc(active.phone)}" required></label>
     </div>
@@ -254,10 +267,12 @@ function formData(f, r, staff) {
 }
 
 // One open customer panel or staff dialog owns the response and the retry key.
-export function mount({host,item,call,active,initial,staff=false,changed,busy,release,session={}}) {
+export function mount({host,item,call,active,initial,staff=false,profile,addressSource,changed,busy,release,session={}}) {
   let live = true, serial = 0, saving = false;
+  let localize, pendingLanguage = false;
   const current = () => live && active() && host.isConnected;
   const original = item;
+  const contact = !staff && myContact(profile);
   host.classList.add('gc-erbil');
   host.setAttribute('translate','no');
   function show(html){
@@ -265,34 +280,99 @@ export function mount({host,item,call,active,initial,staff=false,changed,busy,re
     host.lang = lang();
     host.dir = lang()==='en'?'ltr':'rtl';
   }
-  function bindForm(f,r) {
+  function bindForm(f,r,from,draft) {
     const q = sel => f.querySelector(sel);
+    // A language switch replaces only the rendering. Copy live controls by
+    // name, including temporarily hidden fields, without persisting a draft.
+    if (draft) for (const field of f.querySelectorAll('input,select')) {
+      const prior = draft.form.elements.namedItem(field.name);
+      if (field.type==='radio') field.checked = prior.value===field.value;
+      else if (field.type==='checkbox') field.checked = prior.checked;
+      else field.value = prior.value;
+    }
+    const reuse = q('[data-gce-reuse]');
+    const {city,other,address} = f.elements;
+    const hasPlace = () => Boolean(city.value || other.value || address.value);
     const sync = () => {
       const mode = f.elements.namedItem('mode').value;
       q('[data-gce-address]').hidden = mode!=='forward';
-      q('[data-gce-other]').hidden = f.elements.namedItem('city').value!=='other';
+      q('[data-gce-other]').hidden = city.value!=='other';
+      if (reuse) reuse.hidden = hasPlace();
       q('[data-gce-pay]').hidden = mode!=='forward';
       const combine = q('[data-gce-combine]');
       if (combine) combine.hidden = !mode || mode==='hold';
       for (const el of f.querySelectorAll('input,select')) el.disabled = !!el.closest('[hidden]');
     };
     const msg = q('[data-gce-message]');
-    const warn = key => {
-      msg.textContent=t(key);
+    const warn = reason => {
+      if (reason==='noAddress' && reuse) reuse.after(msg);
+      else q('.gce-actions').before(msg);
+      msg.dataset.reason=reason;
+      msg.textContent=t(reason);
       msg.hidden=false;
+      if (reason==='conflict') {
+        msg.insertAdjacentHTML('beforeend',button(t('again'),'data-choice-retry'));
+        q('[data-choice-retry]').onclick=()=>read(r.item);
+        q('[type=submit]').disabled=true;
+      }
+    };
+    if (reuse) reuse.onclick = async () => {
+      if (!current() || saving || reuse.disabled || hasPlace() || f.elements.mode.value!=='forward') return;
+      const label = [...reuse.childNodes];
+      reuse.disabled = true;
+      reuse.textContent = t('loading');
+      try {
+        const result = await call('erbil_choice',{item:from.item});
+        const dest = result.current;
+        if (!current() || !f.isConnected || saving || reuse.hidden || hasPlace() || f.elements.mode.value!=='forward') return;
+        if (result.item!==from.item || !result.available || dest?.mode!=='forward' ||
+            !dest.city || !dest.address || dest.address.length>200 || dest.city.length>42) throw Error('noAddress');
+        city.value=cityValue(dest.city);
+        if (!city.value || city.value==='other') { city.value='other'; other.value=dest.city; }
+        address.value=dest.address;
+        address.dispatchEvent(new Event('input',{bubbles:true}));
+        address.focus();
+      } catch {
+        if (current() && f.isConnected && !saving && !hasPlace() && f.elements.mode.value==='forward') warn('noAddress');
+      } finally {
+        reuse.replaceChildren(...label);
+        reuse.disabled = false;
+      }
+    };
+    const self = q('[data-gce-self]');
+    let {previous,last,key} = draft || {};
+    const selfLabel = self && [...self.childNodes];
+    if (previous && self) self.textContent=t('undo');
+    if (self) self.onclick = () => {
+      if (!current() || saving || f.elements.mode.value!=='forward') return;
+      const {recipient,phone} = f.elements;
+      const prior = {name:recipient.value,phone:phone.value};
+      const insert = previous || contact;
+      recipient.value = insert.name;
+      phone.value = insert.phone;
+      previous = previous ? null : prior;
+      if (previous) self.textContent = t('undo');
+      else self.replaceChildren(...selfLabel);
+      f.oninput({target:self});
     };
     f.oninput = e => {
       sync();
       if (!e) return;
-      msg.hidden = true;
+      if (!q('[data-choice-retry]')) msg.hidden = true;
       for (const el of f.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
       const name = e.target.name;
+      if (previous && (name==='recipient'||name==='phone')) {
+        previous = null;
+        self.replaceChildren(...selfLabel);
+      }
       if (!['pays','confirmed','source'].includes(name)) f.elements.namedItem('pays').checked=false;
       if (staff && name!=='confirmed') f.elements.namedItem('confirmed').checked=false;
     };
     f.onchange = sync;
     sync();
-    let last,key;
+    const priorWarning = draft?.form.querySelector('[data-gce-message]:not([hidden])');
+    if (priorWarning) warn(priorWarning.dataset.reason);
+    if (!staff) localize = () => render(r,session.edit,false,{form:f,previous,last,key});
     f.onsubmit = async e => {
       e.preventDefault();
       if (!current() || saving) return;
@@ -318,10 +398,6 @@ export function mount({host,item,call,active,initial,staff=false,changed,busy,re
         if (!current()) return;
         stale=err.status===409 || err.status===403;
         warn(stale?'conflict':err.status===400?'check':err.status===429?'limited':'error');
-        if(stale) {
-          msg.insertAdjacentHTML('beforeend',button(t('again'),'data-choice-retry'));
-          q('[data-choice-retry]').onclick=()=>read(r.item);
-        }
       } finally {
         saving=false;
         busy?.(false);
@@ -332,20 +408,23 @@ export function mount({host,item,call,active,initial,staff=false,changed,busy,re
           submit.textContent=t('submit');
         }
       }
+      if (pendingLanguage && !saved && current()) localize?.();
+      pendingLanguage=false;
       if (!saved || !current()) return;
       changed?.(Array.isArray(saved.items)?saved.items:[r.item],value.mode);
       await read(r.item,true);
     };
   }
-  function render(r, edit=false, success=false) {
+  function render(r, edit=false, success=false, draft=null) {
     if (!current()) return;
     session.data=r;
     session.edit=edit;
+    const from = !staff && !r.assigned && !r.current?.city && addressSource?.(r.item);
     const content = !r.available ? `<p>${t(r.delivered?'delivered':'missing')}</p>` :
       overview(r,staff)+
       (r.next && !r.assigned && !edit ? `<div class="gce-note"><strong>${t('newer')} · ${loadName(r.next.code)}</strong>
         ${button(t('reviewNext'),'data-choice-next')}</div>`:'')+
-      (r.current && !edit ? details(r,staff) : r.assigned ? '' : editor(r,staff))+
+      (r.current && !edit ? details(r,staff) : r.assigned ? '' : editor(r,staff,contact,from))+
       (edit ? '' : history(r.history));
     show((r.item && r.item!==original?button(t('back'),'data-choice-return'):'')+
       (success?`<div class="gce-saved" role="status">${t('done')}</div>`:'')+content);
@@ -356,13 +435,14 @@ export function mount({host,item,call,active,initial,staff=false,changed,busy,re
     on('[data-choice-edit]',()=>render(r,true));
     on('[data-choice-cancel]',()=>render(r));
     const form=host.querySelector('form');
-    if (form) bindForm(form,r);
+    localize = () => render(r,edit,success);
+    if (form) bindForm(form,r,from,draft);
     if (success) host.querySelector('[role=status]')?.scrollIntoView({block:'nearest'});
   }
   async function read(id,success=false) {
     if (!current() || saving) return;
     const seq=++serial;
-    session.data=null;session.edit=false;
+    session.data=null;session.edit=false;localize=null;
     show(`<span role="status">${t('loading')}</span>`);
     try {
       const response=await call('erbil_choice',{item:id});
@@ -378,7 +458,8 @@ export function mount({host,item,call,active,initial,staff=false,changed,busy,re
   if (initial) render(initial,!!session.edit);
   else void read(item);
   return {
-    close(){live=false;serial++;host.replaceChildren();host.classList.remove('gc-erbil')},
+    close(){live=false;serial++;localize=null;host.replaceChildren();host.classList.remove('gc-erbil')},
+    relabel(){if (saving) pendingLanguage=true; else if (current()) localize?.()},
     clear(){if (!current())return;host.querySelectorAll('[aria-invalid]').forEach(el=>el.removeAttribute('aria-invalid'))},
   };
 }
