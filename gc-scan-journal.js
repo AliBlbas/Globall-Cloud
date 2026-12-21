@@ -157,9 +157,10 @@
     const { form,owner } = row;
     if (actor() !== owner || navigator.onLine === false) return false;
     try {
-      if (form.action === 'erbil_scan') {
+      if (form.action === 'erbil_scan' || form.action === 'erbil_scan_line') {
         const r = await kit().postCarton(form,owner);
-        if (r?.scan?.tracking_number !== form.tracking_number) return false;
+        if (r?.scan?.tracking_number !== form.tracking_number ||
+            (form.action==='erbil_scan_line' && (r.item?.id!==form.item_id || r.load?.id!==form.load_id))) return false;
         // Older servers returned a post-receipt warning. Those rows can
         // only be acknowledged, never approved a second time.
         if (r.other_load && !r.confirmed_other_load) {
@@ -300,13 +301,15 @@
         const deciding = r.state === 'load_review' && r.conflict;
         const state = deciding ? tr('بارەکە جیاوازە، هێشتا تۆمار نەکراوە','شحنة مختلفة، لم يُسجل الاستلام بعد','Different load, receipt on hold')
           : r.reason === 'load_confirmation_changed' ? tr('بارەکە گۆڕاوە، دووبارە سکان بکە','تغيّرت الشحنة، أعد المسح','Load changed, scan again')
+          : r.reason === 'wrong_receipt_line' ? tr('هی ڕیزە هەڵبژێردراوەکە نییە','لا يخص الصف المحدد','Outside the selected line')
+          : r.reason === 'receipt_changed' ? tr('ڕیزەکە گۆڕاوە، دووبارە سکان بکە','تغيّر الصف، أعد المسح','Line changed, scan again')
           : r.reason === 'other_load' ? tr('گەیشت بۆ بارێکی تر','وصل لشحنة أخرى','Received on a different load')
           : waiting ? tr('چاوەڕێی ناردنی کورتە','بانتظار إرسال الملخص','Summary pending')
           : r.state === 'queued' ? offline() : r.reason === 'duplicate_parcel' ? tr('پێشتر وەرگیراوە','مستلم سابقاً','Already received')
           : r.reason === 'load_not_receiving' ? tr('وەرگرتن داخراوە','الاستلام مغلق','Load closed') : changed();
         return '<section class="gc-journal-row"><b>'+ltr(r.form.tracking_number)+' · '+esc(deciding ? deciding.expected_load.load_code : r.form.gc_code || r.form.customer_label || '—')+'</b>'
           +'<span>'+esc(state)+(deciding ? ' · '+ltr(deciding.actual_load.load_code) : r.other ? ' · '+ltr(r.other) : '')+'</span>'
-          + (waiting ? '' : '<div class="actions"><button type="button" class="btn" '+(['other_load','load_confirmation_changed'].includes(r.reason) ? 'hidden' : '')+' data-send="'+index+'">'+(deciding ? tr('پشکنینی بار','مراجعة الشحنة','Review load') : r.state === 'held' ? changed() : resend())+'</button>'
+          + (waiting ? '' : '<div class="actions"><button type="button" class="btn" '+(['other_load','load_confirmation_changed','wrong_receipt_line','receipt_changed'].includes(r.reason) ? 'hidden' : '')+' data-send="'+index+'">'+(deciding ? tr('پشکنینی بار','مراجعة الشحنة','Review load') : r.state === 'held' ? changed() : resend())+'</button>'
             +'<button type="button" class="btn ghost" data-drop="'+index+'">'+tr('لە ڕیز لایببە','إزالة من القائمة','Remove from queue')+'</button></div>')+'</section>';
       }).join('');
       box.querySelectorAll('[data-send],[data-drop]').forEach(b => b.onclick = () => {

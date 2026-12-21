@@ -1152,6 +1152,47 @@ ok('cargo a Dubai land receipt uses the land customer price, not the air one', f
   reset()
 }
 
+// A search reads a list. Only the separate line scan can receive a unit.
+{
+  reset()
+  const who='warehouse_erbil',version='7'.repeat(64),tracking='JTE111222333', seen=[]
+  const board={action:'receipt_manifest',load_id:L2,tab:'find',find:tracking,p_actor:C1}
+  const scan={action:'erbil_scan_line',load_id:L2,item_id:IT1,tracking,version}
+  fixtures.__rpcResults.gc_receipt_manifest_v1=a=>{
+    seen.push(a)
+    return {load_id:a.p_load,item_id:a.p_item,tab:a.p_tab,skip:a.p_skip,total:1,issues:1,unknown:0,
+      expected:3,registered:1,unlabelled:2,scanned:0,units:{carriers:1,cartons:0,stickers:0,inside:0},
+      rows:[{item_id:IT1,tracking,version}]}
+  }
+  fixtures.__rpcResults.gc_scan_receipt_line_v1=a=>{
+    seen.push(a)
+    return fixtures.__rpcResults.cargo_erbil_scan_v2({p_expected_load:a.p_load,p_tracking:a.p_tracking})
+  }
+  let r=await post('warehouse_uae',board)
+  ok('origin staff cannot inspect the Erbil manifest',r.status===403)
+  r=await post('driver',scan)
+  ok('driver cannot choose an Erbil line',r.status===403)
+  for(const patch of [{skip:-1},{skip:1.2},{find:''},{tab:'other'},{tab:'missing'},{find:'X'.repeat(101)}]){
+    r=await post(who,{...board,...patch})
+    ok('reject malformed receipt search',r.status===400)
+  }
+  for(const patch of [{version:'bad'},{item_id:null},{load_id:null},{confirmed_load_id:L1,confirmed_parcel_id:C1},{action:'erbil_scan'}]){
+    r=await post(who,{...scan,...patch})
+    ok('no ambiguous receipt or silent downgrade',r.status===400)
+  }
+  ok('rejections do not call the database',!seen.length)
+  r=await post(who,board)
+  ok('staff receipt query is read-only and uses server identity',r.status===200&&seen.length===1&&seen[0].p_actor!==C1&&seen[0].p_find===tracking&&
+    !fixtures.cargo_parcels[0].erbil_scanned_at&&r.body.board.rows[0].tracking===tracking,JSON.stringify(r))
+  r=await post(who,scan)
+  ok('line check binds the selected load, item, snapshot and barcode',r.status===200&&seen[1].p_load===L2&&seen[1].p_item===IT1&&
+    seen[1].p_actor===seen[0].p_actor&&seen[1].p_version===version&&r.body.scan.first_scan&&r.body.item.id===IT1,JSON.stringify(r))
+  fixtures.__rpcResults.gc_scan_receipt_line_v1=()=>{throw new Error('gc_wrong_receipt_line')}
+  r=await post(who,scan)
+  ok('wrong customer gets a hard stop without exposing the other customer',r.status===409&&r.body.code==='wrong_receipt_line'&&!r.body.item)
+  reset()
+}
+
 // Erbil check-in: scan each carton, n of N per line, the last carton tells the customer
 const STK1 = 'GC-1001-0A1B2C3D-C001', STK2 = 'GC-1001-0A1B2C3D-C002'
 const addStickers = () => fixtures.cargo_parcels.push(

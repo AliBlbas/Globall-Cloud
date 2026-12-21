@@ -35,6 +35,8 @@
   // One GC code written in different ways: GC-1005, gc 1005, GC1005.
   const gcKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const KU = [
+    [/Not on the selected receipt line/i, 'ئەم بارکۆدە هی ڕیزە هەڵبژێردراوەکە نییە. تۆمار نەکرا.'],
+    [/Receipt selection changed/i, 'زانیاریی بار گۆڕاوە، لیستەکە دووبارە بکەرەوە.'],
     [/Invalid or expired receipt code/i, 'کۆدەکە هەڵەیە یان کاتەکەی بەسەرچووە. لە کڕیار کۆدی نوێ بخوازە.'],
     [/needs the customer receipt code/i, 'کۆدی وەرگرتنی کڕیار پێویستە. تەنها ئەو ڕیزە هەڵبژێرە.'],
     [/Use one line with its 8-digit/i, 'تەنها یەک ڕیز هەڵبژێرە و ٨ ژمارەی کۆدی وەرگرتن بنووسە.'],
@@ -555,12 +557,131 @@
     await refresh();
   }
 
-  async function erbilScan(load) {
+  // A read-only checklist. Looking up a waybill (including one inside a
+  // sealed carton) never calls the receiving endpoint. Scanning is explicit.
+  async function receiptList(load, itemId = null) {
+    const kit=K(), owner=window.gcStaffIdentity?.id;
+    if (!owner || !load?.id) return;
+    const button=(label,attr,style='ghost')=>'<button type="button" class="btn '+style+'" '+attr+'>'+label+'</button>';
+    const m=kit.modal('لیستی وەرگرتنی هەولێر · '+ltr(load.load_code),'<section class="gcrx" data-receipt-list>'
+      +'<div data-rx-summary></div>'
+      +'<form class="gcrx-search" data-rx-search><label class="sr-only" for="gcrxFind">بارکۆد یان کۆدی GC</label>'
+      +'<input class="field" id="gcrxFind" type="search" dir="ltr" placeholder="بارکۆد یان کۆدی GC" autocomplete="off" maxlength="100" autocapitalize="characters" enterkeyhint="search">'
+      +'<button class="btn" type="submit">گەڕان</button></form>'
+      +'<div class="gcrx-tabs" data-rx-tabs></div>'
+      +'<p class="muted" role="status" data-rx-status></p>'
+      +'<div data-rx-rows></div><div class="gcrx-foot" data-rx-pager></div></section>',{wide:true});
+    const q=s=>m.querySelector(s), area=q('[data-receipt-list]'), summary=q('[data-rx-summary]'),
+      field=q('#gcrxFind'), tabs=q('[data-rx-tabs]'), msg=q('[data-rx-status]'), list=q('[data-rx-rows]'), nav=q('[data-rx-pager]');
+    let tab='missing', term='', skip=0, ticket=0, data=null;
+    const selected=()=>m.isConnected && window.gcStaffIdentity?.id===owner;
+    const integer=n=>U(num(n,0));
+    const name=r=>who(r)+' · <bdi translate="no">'+esc(r.item_type||'—')+'</bdi>';
+    const tag=(key,v)=>'<span><span>'+key+'</span> <b>'+integer(v)+'</b></span>';
+    const time=s=>ltr(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Baghdad',day:'2-digit',month:'2-digit',
+      year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(s)));
+    const issueText={unknown:'ژمارەی کارتۆن دیاری نەکراوە.',extra:'بارکۆد لە ژمارەی کارتۆنی تۆمارکراو زیاترە.',
+      unlabelled:'کارتۆن بەبێ بارکۆد ماوەتەوە.',handed_over:'گەیەنراوە، بەڵام سکان تەواو نییە.'};
+    function row(r,index) {
+      const kind=r.kind==='packed'?'ستیکەری دەرەوە':r.kind==='sticker'?'ستیکەری ناوخۆیی':'ژمارەی گەیاندن';
+      const what=r.tracking?'<div class="gcrx-code"><strong>'+ltr(r.tracking)+'</strong><span>'+kind+'</span>'
+        +(r.kind==='packed'?tag('پارسێلی ناو کارتۆن',r.members):'')+'</div>':'';
+      const status=r.stamp?'<div class="gcrx-done"><span>وەرگیرا لە هەولێر</span> · '+time(r.stamp)
+        +' · <bdi translate="no">'+esc(r.operator||'—')+'</bdi></div>':r.tracking?'<span class="gcrx-pending">هێشتا سکان نەکراوە</span>':'';
+      const extra=r.issue && (tab==='issues'||tab==='find')?'<div class="gcrx-note"><span>'+issueText[r.issue]+'</span><div>'
+        +tag('کارتۆنی تۆمارکراو',r.boxes)+tag('دانە',r.pieces)+tag('بارکۆد',r.registered)
+        +(r.unlabelled?tag('بێ بارکۆد',r.unlabelled):'')+'</div></div>':'';
+      return '<article class="gcrx-row" data-rx-row="'+index+'"><div>'+what+'<div class="gcrx-name">'+name(r)+'</div>'
+        +(r.loaded_at?'<div class="muted"><span>سکانی بارکردن</span> · '+time(r.loaded_at)+'</div>':'')
+        +status+extra+'</div><div class="gcrx-links">'
+        +(!itemId && r.tracking?button('بینینی ئەم ڕیزە','data-rx-open="'+index+'"'):'')
+        +(!itemId && !r.stamp && r.scannable && r.registered>r.scanned?button('سکانی تەنها ئەم ڕیزە','data-rx-start="'+index+'"','primary'):'')
+        +(tab==='issues'?button('پشکنینی کاڵا','data-rx-item="'+index+'"'):'')+'</div></article>';
+    }
+    function draw(b) {
+      const left=b.registered-b.scanned, f=b.focus;
+      summary.innerHTML=(f?'<div class="gcrx-selected"><b>'+name(f)+'</b>'+button('هەموو بارەکە','data-rx-all')+'</div>':'')
+        +'<div class="gcrx-head"><b><span>سکانی وەرگرتن</span> '+ltr(b.scanned+' / '+b.expected)+'</b>'
+        +button('نوێکردنەوە','data-rx-refresh')+'</div>'
+        +(b.expected?'<progress max="'+b.expected+'" value="'+b.scanned+'" aria-label="سکانی وەرگرتن"></progress>':'')
+        +'<div class="gcrx-types">'+tag('ژمارەی گەیاندن',b.units.carriers)+tag('ستیکەری ناوخۆیی',b.units.stickers)
+        +tag('کارتۆنی داخراو',b.units.cartons)+(b.units.inside?tag('پارسێلی ناو کارتۆن',b.units.inside):'')+'</div>'
+        +(b.units.inside?'<p class="muted">بە ژمارەی ناوەوە بگەڕێ، تەنها ستیکەری دەرەوە سکان بکە.</p>':'')
+        +(b.unlabelled||b.unknown?'<div class="gcrx-note">'+tag('بێ بارکۆد',b.unlabelled)+tag('ڕیزی بێ ژمارە',b.unknown)+'</div>':'')
+        +(f?.scannable&&left?button('سکانی تەنها ئەم ڕیزە','data-rx-start="focus"','primary'):'');
+      const labels={missing:'سکانی ماوە',received:'وەرگیراو',issues:'پێویستی بە پشکنینە'};
+      tabs.innerHTML=Object.entries({missing:left,received:b.scanned,issues:b.issues}).map(([key,n])=>
+        button('<span>'+labels[key]+'</span> '+integer(n),'data-rx-tab="'+key+'" aria-pressed="'+(key===tab)+'"')).join('');
+      msg.innerHTML=tab==='find'?'<span>ئەنجامی گەڕان</span> · '+ltr(term)+' · '+integer(b.total)
+        :tab==='issues'?'<span>ژمارەی کارتۆن و بارکۆد بە بەڵگەی بارەکە بپشکنە.</span>':'';
+      list.innerHTML=b.rows.length?b.rows.map(row).join(''):'<p class="gcrx-empty">'
+        +(tab==='find'?'هیچ بارکۆد یان کۆدێکی هاوتا نەدۆزرایەوە.':tab==='issues'?'هیچ جیاوازییەک نییە.':
+          tab==='received'?'هێشتا هیچ سکانێک تۆمار نەکراوە.':b.unlabelled||b.unknown?'بارکۆدی ماوە نییە. ڕیزە ناتەواوەکان بپشکنە.':
+          b.registered?'هەموو بارکۆدەکان سکان کران.':'هیچ بارکۆدێک تۆمار نەکراوە.')+'</p>';
+      nav.innerHTML=(skip?button('پێشوو','data-rx-page="-1"'):'')
+        +(b.total>25?ltr((skip+1)+'–'+(skip+b.rows.length)+' / '+b.total):'')
+        +(skip+b.rows.length<b.total?button('دواتر','data-rx-page="1"'):'');
+    }
+    async function refresh(next=tab, query=term, offset=skip) {
+      if(!selected())return;
+      const seq=++ticket;
+      tab=next;term=query;skip=offset;data=null;
+      area.setAttribute('aria-busy','true');
+      msg.textContent=uiText('لیستی وەرگرتن بار دەکرێت…');
+      list.replaceChildren();nav.replaceChildren();
+      try {
+        const {board:b}=await kit.post('receipt_manifest',{load_id:load.id,item_id:itemId,tab,find:term,skip},owner);
+        if(seq!==ticket||!selected())return;
+        if(!b||!Array.isArray(b.rows)||b.tab!==tab||b.load_id!==load.id||b.item_id!==itemId||b.skip!==skip
+          ||(itemId && b.focus?.item_id!==itemId))throw Error('Incomplete receipt list');
+        if(skip && !b.rows.length)return refresh(tab,term,0);
+        draw(b); data=b;
+      } catch(e) {
+        if(seq!==ticket||!selected())return;
+        summary.replaceChildren();tabs.replaceChildren();
+        msg.innerHTML='<span>'+(e?.body?.code==='receipt_changed'?uiText('زانیاریی بار گۆڕاوە، لیستەکە دووبارە بکەرەوە.'):
+          uiText('لیستی وەرگرتن بار نەبوو.'))+'</span> '+button('نوێکردنەوە','data-rx-refresh');
+      } finally {
+        if(seq===ticket&&selected())area.removeAttribute('aria-busy');
+      }
+    }
+    area.addEventListener('click',e=>{
+      const b=e.target.closest('button[type=button]');
+      if(!b||!selected())return;
+      const d=b.dataset;
+      if('rxRefresh' in d)return refresh();
+      if('rxTab' in d){field.value='';return refresh(d.rxTab,'',0);}
+      if(!data)return;
+      if('rxPage' in d){m.querySelector('.gl-modal').scrollTop=0;return refresh(tab,term,skip+25*Number(d.rxPage));}
+      if('rxAll' in d)return receiptList(load).catch(bad);
+      const r=d.rxStart==='focus'?data.focus:data.rows[Number(d.rxOpen??d.rxStart??d.rxItem)];
+      if(!r)return;
+      if('rxOpen' in d)return receiptList(load,r.item_id).catch(bad);
+      if('rxItem' in d)return kit.openItem(r.item_id).catch(bad);
+      if('rxStart' in d&&r.scannable&&!r.stamp)erbilScan(load,r).catch(bad);
+    });
+    q('[data-rx-search]').onsubmit=e=>{
+      e.preventDefault();
+      const code=field.value.trim();
+      refresh(code?'find':'missing',code,0);
+    };
+    area.tabIndex=-1;
+    area.focus({preventScroll:true});
+    await refresh();
+  }
+
+  async function erbilScan(load, selectedLine = null) {
     const kit = K();
-    if (!kit.state.can?.erbil) { kit.toast('سکانی هەولێر تەنها بۆ کارمەندانی کۆگای هەولێرە.', 'bad'); return; }
+    // The checklist may open directly from Alerts before a load tab mounts.
+    // Server checks access separately for the list and each scan.
+    const strict=selectedLine && load?.id && selectedLine.item_id && /^[a-f0-9]{64}$/.test(selectedLine.version);
+    if (selectedLine && !strict) throw new Error('Receipt selection changed.');
+    if (!strict && !kit.state.can?.erbil) { kit.toast('سکانی هەولێر تەنها بۆ کارمەندانی کۆگای هەولێرە.', 'bad'); return; }
     if (liveReady() || photoReady()) reader()?.prepare?.();
     const m = kit.modal('📥 سکانی کارتۆن لە هەولێر' + (load ? ' · بار ' + ltr(load.load_code) : ''),
       '<div class="gco-scan">'
+      + (strict?'<div class="gcrx-selected" data-rx-locked><span>سکانی تەنها ئەم ڕیزە</span> <b>'+who(selectedLine)+' · <bdi translate="no">'+esc(selectedLine.item_type)+'</bdi></b></div>':'')
+      + (load?.id?'<button type="button" class="btn ghost gcrx-back" data-rx-back>لیستی وەرگرتنی هەولێر</button>':'')
       + (load ? '' : '<p class="muted gco-hint">بۆ پشکنینی ژمارەی بار، سکان لە ناو بارەکەوە بکەرەوە. لێرە هەموو بارەکان وەردەگیرێن.</p>')
       + '<form class="gco-scan-row" data-scan-form novalidate><label class="sr-only" for="gcoScanCode">کۆدی کارتۆن</label>'
       + '<input id="gcoScanCode" class="field gl-big" data-code data-carton-scanner dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="بارکۆدی کارتۆن سکان بکە…">'
@@ -588,6 +709,11 @@
       if (!running && m.isConnected) [...failed.keys()].forEach(k => enqueue(k,source));
     });
     let running = false, count = 0, source = 'keys', cam = null, refusedOpen = false;
+    const back=m.querySelector('[data-rx-back]');
+    back?.addEventListener('click',()=>{
+      if(queue.length||failed.size||cam||running||!activeOperator())return;
+      receiptList(load,selectedLine?.item_id||null).catch(bad);
+    });
 
     const show = (html, cls) => { result.innerHTML = '<div class="gco-result ' + cls + '">' + html + '</div>'; };
     const counter = (c) => U(num(c.in_erbil, 0) + ' / ' + num(c.expected, 0));
@@ -595,6 +721,7 @@
     const keepFocus = () => { if (m.isConnected && !cam && source === 'keys') input.focus(); };
 
     function drawQueue() {
+      if(back)back.disabled=!!(queue.length||failed.size||cam);
       const parts = [];
       if (queue.length) parts.push('<span class="pill">⏳ ' + U(queue.length) + ' سکان دەنێردرێت…</span>');
       if (failed.size) parts.push('<span class="gco-miss">⚠️ ' + U(failed.size) + ' سکان نەگەیشتە سێرڤەر</span> <button type="button" class="btn small-btn" data-retry>دووبارە ناردن</button>');
@@ -640,7 +767,8 @@
         return;
       }
       failed.delete(code); refused.delete(code);
-      if (!forms.has(code)) forms.set(code,{action:'erbil_scan',tracking_number:code,load_id:load?.id || '',session});
+      if (!forms.has(code)) forms.set(code,{tracking_number:code,load_id:load?.id || '',session,
+        ...(strict?{action:'erbil_scan_line',item_id:selectedLine.item_id,version:selectedLine.version}:{action:'erbil_scan'})});
       staged.set(code,journal?.stage(Object.entries(forms.get(code))));
       queue.push(code);
       drawQueue();
@@ -705,7 +833,8 @@
         if (navigator.onLine === false) { beep(false); failed.set(code,localState(journal)); camStatus(retryNote(journal),'warn'); return; }
         r = await checkIn(code);
         if (r === 'held' || r === 'skipped') return r;
-        if (r?.scan?.tracking_number !== code || !r.item?.id || !r.load?.id || !r.cartons || !r.load_cartons) throw new Error('Incomplete receipt');
+        if (r?.scan?.tracking_number !== code || !r.item?.id || !r.load?.id || !r.cartons || !r.load_cartons
+            || (strict && (r.item.id!==selectedLine.item_id||r.load.id!==load.id))) throw new Error('Incomplete receipt');
       } catch (e) {
         // No answer, a server error or a lost login: keep the code to send again.
         // A clear "no" (not registered, load closed…) is listed instead.
@@ -773,7 +902,8 @@
         // background form while the camera is starting or running.
         m.inert = true;
         const ctl = await reader().live({
-          title: '📥 سکانی هەولێر' + (load ? ' · ' + load.load_code : ''),
+          title: '📥 سکانی هەولێر' + (load ? ' · ' + load.load_code : '')
+            + (strict?' · '+(selectedLine.gc_code||selectedLine.customer_label||'')+' · '+selectedLine.item_type:''),
           hint: 'کامێرا بگرە سەر ستیکەری کارتۆن؛ هەر کارتۆنێک خۆکار دەخوێندرێتەوە.',
           onCode: (code) => enqueue(code, 'camera'),
           onClose: () => { cam = null; m.inert = false; drawQueue(); keepFocus(); },
@@ -2138,5 +2268,5 @@
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
-  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerCharacter: KEY_CHAR });
+  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, receiptList, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerCharacter: KEY_CHAR });
 })();

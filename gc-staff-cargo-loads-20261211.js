@@ -173,6 +173,8 @@
         + (percent == null ? '' : '<bdi dir="ltr">'+percent+'%</bdi>')+'</div>' : '')
       + (percent == null ? '' : '<progress aria-label="وەرگرتنی بار" max="'+c.expected+'" value="'+c.scanned+'"></progress>')
       + (c.unknown || (!c.missing && !c.done) ? '<span class="gl-receipt-note">ژمارەی کارتۆنی هەندێک ڕیز دیاری نەکراوە.</span>' : '')
+      + (action && ops()?.receiptList && S.can?.erbil && ['shipped','arrived'].includes(l.status) ?
+        '<button type="button" class="btn" data-open-receipts>لیستی وەرگرتنی هەولێر</button>' : '')
       + (action && !c.done && l.lines > 0 ? '<button type="button" class="btn" data-show-missing>پیشاندانی ڕیزە ناتەواوەکان</button>' : '')
       + '</section>';
   }
@@ -271,6 +273,13 @@
   // selection. Never change the selection to silence a load warning.
   function postCarton(form, owner) {
     const data = {tracking:form.tracking_number, load_id:form.load_id || null};
+    if (form.action === 'erbil_scan_line' || form.item_id || form.version) {
+      // The strict selection must survive offline replay and mixed client versions.
+      if (!data.load_id || !form.item_id || !form.version || form.confirmed_load_id || form.confirmed_parcel_id) {
+        throw Object.assign(new Error('Receipt selection changed.'),{status:409,body:{code:'receipt_changed'}});
+      }
+      return post('erbil_scan_line',{ ...data,item_id:form.item_id,version:form.version },owner);
+    }
     if (form.confirmed_load_id || form.confirmed_parcel_id) {
       data.confirmed_load_id = form.confirmed_load_id;
       data.confirmed_parcel_id = form.confirmed_parcel_id;
@@ -279,7 +288,7 @@
   }
   function loadConflict(error, form) {
     const d = error?.body;
-    if (error?.status !== 409 || d?.code !== 'load_confirmation_required' ||
+    if (form.action === 'erbil_scan_line' || form.item_id || error?.status !== 409 || d?.code !== 'load_confirmation_required' ||
       !form.load_id || form.confirmed_load_id || d.tracking_number !== form.tracking_number ||
       !d.parcel_id || d.expected_load?.id !== form.load_id || !d.actual_load?.id ||
       d.actual_load.id === form.load_id || !d.expected_load.load_code || !d.actual_load.load_code) return null;
@@ -693,6 +702,7 @@
       e.currentTarget.disabled = true;
       try { const r = await post('apply_rates', { id: S.load.id }); toast(r.updated + ' ڕیز نرخیان بۆ دانرا'); await openLoad(S.load.id); } catch (err) { e.currentTarget.disabled = false; toast(kuError(err.message), 'bad'); }
     });
+    root.querySelector('[data-open-receipts]')?.addEventListener('click',()=>ops().receiptList(L).catch(e=>toast(kuError(e.message),'bad')));
     root.querySelector('[data-loading-open]')?.addEventListener('click',()=>ops().loading(L).catch(e=>toast(kuError(e.message),'bad')));
     root.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => setStatus(b.dataset.status, b)));
     const q = root.querySelector('[data-q]');
@@ -1360,6 +1370,7 @@
       + (c ? (c.has_account ? ' <span class="pill mint">پۆرتاڵ</span>' : ' <span class="pill warn">بێ پۆرتاڵ</span>') : '') + '</div>'
       + itemOpsBar(r, i, L, can, open)
       + cartonCard(r, L)
+      + (canErbil && ops()?.receiptList ? '<button type="button" class="btn" data-line-receipts>لیستی وەرگرتنی ئەم ڕیزە</button>' : '')
       + packingCard(r, i, L, here)
       + stickerCard(r, i, L, can, here, open)
       + '<div class="grid-kpi gl-kpi small">'
@@ -1398,6 +1409,7 @@
     m.querySelector('[data-wa-text]').addEventListener('click', () => window.open(waLink(c?.whatsapp_phone, text()), '_blank', 'noopener'));
     m.querySelector('[data-copy]').addEventListener('click', () => copy(text()));
 
+    m.querySelector('[data-line-receipts]')?.addEventListener('click',()=>ops().receiptList(L,i.id).catch(e=>toast(kuError(e.message),'bad')));
     const erbil = m.querySelector('[data-erbil]');
     if (erbil) {
       const photos = bindPhotos(erbil, 'glErbilIn');

@@ -244,6 +244,9 @@ function failure(req: Request, e: unknown) {
   const code = e && typeof e === 'object' ? String((e as any).code || '') : ''
   if (/gc_forbidden/.test(m)) return json(req, { error: 'Forbidden' }, 403)
   if (/gc_receipt_required/.test(m)) return json(req,{error:'This line needs the customer receipt code.',code:'receipt_required'},409)
+  if (/gc_manifest_invalid/.test(m)) return json(req, { error: 'Invalid receipt search', code:'manifest_invalid' }, 400)
+  if (/gc_wrong_receipt_line/.test(m)) return json(req, { error: 'Not on the selected receipt line.', code:'wrong_receipt_line' }, 409)
+  if (/gc_receipt_changed/.test(m)) return json(req, { error: 'Receipt selection changed.', code:'receipt_changed' }, 409)
   if (/gc_loading_incomplete/.test(m)) return json(req, { error: 'Verify all cartons before dispatch.', code:'loading_incomplete' }, 409)
   if (/gc_loading_changed/.test(m)) return json(req, { error: 'The load changed. Refresh the loading list.', code:'loading_changed' }, 409)
   if (/gc_loading_invalid/.test(m)) return json(req, { error: 'Invalid loading scan', code:'loading_invalid' }, 400)
@@ -1561,8 +1564,38 @@ function validScanProgress(c: ReturnType<typeof cartonProgress>, l: LoadProgress
     && l.expected >= c.expected && l.in_erbil >= c.in_erbil && l.missing >= c.missing
 }
 
+// Manifest searches are submitted in the body so tracking and customer
+// identifiers never enter the URL. Only the authenticated Erbil team can read it.
+async function receiptManifest(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.erbil) throw forbidden()
+  const load = uuid(body.load_id, 'Load id')
+  const item = body.item_id == null ? null : uuid(body.item_id, 'Item id')
+  const tab = body.tab ?? 'missing', find = body.find ?? '', skip = body.skip ?? 0
+  if (!['missing','received','issues','find'].includes(tab) || !Number.isSafeInteger(skip) || skip < 0 || skip > 10000000 ||
+      typeof find !== 'string' || find.length > 100 || /[\x00-\x1f\x7f]/.test(find) || (tab === 'find') !== !!find.trim()) {
+    throw bad('Invalid receipt search')
+  }
+  const {data, error} = await admin.rpc('gc_receipt_manifest_v1', {
+    p_actor:staff.id, p_load:load, p_item:item, p_tab:tab, p_find:find.trim(), p_skip:skip
+  })
+  if (error) throw error
+  if (data?.load_id !== load || data.item_id !== item || data.tab !== tab || data.skip !== skip ||
+      (item && (data.focus?.item_id !== item || !/^[a-f0-9]{64}$/.test(data.focus.version))) ||
+      !Array.isArray(data.rows) || data.rows.length > 25 || !data.units ||
+      ![data.expected,data.registered,data.scanned,data.unlabelled,data.issues,data.unknown,data.total,
+        data.units.carriers,data.units.stickers,data.units.cartons,data.units.inside].every(n => Number.isSafeInteger(n) && n >= 0)
+      || data.scanned > data.registered || data.registered + data.unlabelled !== data.expected
+      || data.units.carriers + data.units.stickers + data.units.cartons !== data.registered
+      || data.rows.length !== Math.max(0,Math.min(25,data.total-skip))
+      || data.rows.some((r:any) => !UUID.test(r?.item_id) || (item && r.item_id !== item) ||
+        !/^[a-f0-9]{64}$/.test(r.version) || (tab === 'issues' ? !r.issue : !r.tracking))) {
+    throw new Error('Incomplete receipt manifest')
+  }
+  return data
+}
+
 // Scan a carton in at Erbil: "GC-244 · SHEIN · 4 of 5 cartons".
-async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
+async function erbilScan(admin: any, staff: any, can: Caps, body: any, scoped = false) {
   if (!can.erbil) throw forbidden('Only Erbil warehouse staff can scan goods in')
   const tracking = cleanTracking(body.tracking)
   if (!tracking) throw bad('Tracking number is required')
@@ -1570,9 +1603,14 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
   const confirmed = body.confirmed_load_id == null ? null : uuid(body.confirmed_load_id, 'Confirmed load')
   const parcel = body.confirmed_parcel_id == null ? null : uuid(body.confirmed_parcel_id, 'Confirmed carton')
   if (!!confirmed !== !!parcel || (confirmed && (!expected || expected === confirmed))) throw bad('Invalid load confirmation')
+  const target = scoped ? uuid(body.item_id,'Item id') : null
+  if (scoped ? !expected || confirmed || typeof body.version !== 'string' || !/^[0-9a-f]{64}$/.test(body.version)
+             : has(body,'version') || has(body,'item_id')) throw bad('Invalid receipt selection')
   // No unguarded fallback, even during a schema cache refresh. The database
   // locks, checks, records and calculates the receipt in one transaction.
-  const { data, error } = await admin.rpc('cargo_erbil_scan_v2', {
+  const { data, error } = scoped ? await admin.rpc('gc_scan_receipt_line_v1', {
+    p_actor:staff.id,p_tracking:tracking,p_load:expected,p_item:target,p_version:body.version,
+  }) : await admin.rpc('cargo_erbil_scan_v2', {
     p_tracking: tracking, p_actor: staff.id, p_expected_load: expected,
     p_confirmed_load: confirmed, p_confirmed_parcel: parcel,
   })
@@ -1582,7 +1620,7 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
     throw new Fail(409, 'Scan the outer carton label.', { code: 'outer_required', outer_code: scan.outer_code })
   }
   if (scan?.confirmation_required === true) {
-    if (!expected || confirmed || scan.expected_load?.id !== expected || scan.tracking_number !== tracking ||
+    if (scoped || !expected || confirmed || scan.expected_load?.id !== expected || scan.tracking_number !== tracking ||
       !UUID.test(scan.parcel_id) || !UUID.test(scan.actual_load?.id) || scan.actual_load.id === expected) {
       throw new Error('Invalid receipt confirmation')
     }
@@ -1593,7 +1631,7 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
     })
   }
   const { item, load, cartons, load_cartons: loadProgress } = scan ?? {}
-  if (!item?.id || !load?.id || item.load_id !== load.id || scan.tracking_number !== tracking ||
+  if (!item?.id || (target && item.id !== target) || !load?.id || item.load_id !== load.id || scan.tracking_number !== tracking ||
       ((confirmed || expected) && load.id !== (confirmed || expected)) || (parcel && parcel !== scan.parcel_id) ||
       typeof scan.first_scan !== 'boolean' || !scan.erbil_scanned_at || !validScanProgress(cartons, loadProgress)) {
     throw new Error('Invalid scan progress')
@@ -1613,6 +1651,7 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
   }
   if (scan.first_scan) await audit(admin, staff, 'erbil_scanned', item.id, { tracking, load_id: load.id, in_erbil: cartons.in_erbil, expected: cartons.expected,
     ...(packed ? { packed_carton_id: scan.parcel_id, parcel_count: scan.packed.parcel_count } : {}),
+    ...(target ? { selected_line: target } : {}),
     ...(confirmed ? { selected_load_id: expected, confirmed_load_id: confirmed, parcel_id: parcel } : {}) })
   return {
     scan: { tracking_number: scan.tracking_number, kind: packed ? 'packed' : scan.kind === 'sticker' ? 'sticker' : 'carrier',
@@ -2027,6 +2066,8 @@ Deno.serve(async (req) => {
       return json(req, { ok: true, ...(await changePacking(admin, staff, can, data, action === 'reopen_carton')) })
     }
     if (action === 'stickers') return json(req, { ok: true, ...(await makeStickers(admin, staff, can, data)) })
+    if (action === 'receipt_manifest') return json(req, {ok:true, board:await receiptManifest(admin,staff,can,data)})
+    if (action === 'erbil_scan_line') return json(req, { ok: true, ...(await erbilScan(admin, staff, can, data, true)) })
     if (action === 'erbil_scan') return json(req, { ok: true, ...(await erbilScan(admin, staff, can, data)) })
     if (action === 'receive_summary') return json(req, { ok: true, ...(await receiveSummary(admin, staff, can, data)) })
     if (action === 'record_payment') return json(req, { ok: true, ...(await recordPayment(admin, staff, can, data)) })

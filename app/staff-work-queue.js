@@ -2,7 +2,8 @@
 // scope. Nothing is persisted on the device or written just by opening it.
 const {actor,word,bdi,instant,card,amount,grid,tools,btn,info,title,field,select,save,table}=window.GCTools;
 const t=word({
-  shortage:['کارتۆنی وەرنەگیراو','كراتين غير مستلمة','Outstanding cartons'],
+  receiptList:['لیستی وەرگرتنی هەولێر','قائمة الاستلام في أربيل','Erbil receiving list'],
+  shortage:['سکانی وەرگرتنی ماوە','مسح الاستلام المتبقي','Outstanding receipt scans'],
   overage:['بارکۆدی زیادە','باركودات زائدة','Surplus labels'],
   compareLine:['پشکنینی کاڵا','مراجعة البند','Check line'],
   compareShort:['ستیکەری دەرەوە و ژمارەی بار بپشکنە. تەنها کارتۆنی بەڕاستی گەیشتوو سکان بکە.','طابق الملصق الخارجي ورقم الشحنة. امسح فقط الكراتين التي وصلت بالفعل.','Match the outside label and load number. Scan only the cartons physically received.'],
@@ -194,7 +195,8 @@ function detail(r){
     grid(card(t('branch'),place(x.scope),status(x)),card(t('owner'),x.owner_name?bdi(x.owner_name):t('unassigned'),instant(x.deadline)))+
     info(summary(x)+(x.facts.item?' · '+bdi(x.facts.item):''))+
     (['shortage','overage'].includes(x.kind)?info(t(x.kind==='shortage'?'compareShort':'compareExtra'),'gb-warn'):'')+
-    (window.gcCargoKit && ['shortage','overage','recipient','mismatch'].includes(x.kind)?tools(btn(t('compareLine'),'data-view-line',true)):'')+
+    (window.gcCargoKit && ['shortage','overage','recipient','mismatch'].includes(x.kind)?tools(btn(t('compareLine'),'data-view-line',true),
+      x.kind==='shortage' && x.load_id && window.gcCargoOps?.receiptList?btn(t('receiptList'),'data-receive-line'):''):'')+
     units(r)+(r.events.length?title(t('history'))+events(r.events):'')+actions(r)+
     info(t('subject')+' · '+bdi(x.subject,'ltr'));
 }
@@ -341,6 +343,12 @@ export function bind(c,r){
     list.querySelector('[data-unit-step]')?.focus({preventScroll:true});
   };
   click('[data-compare]',button=>compare(c,r,button));
+  click('[data-receive-line]',()=>{
+    if(!c.current()||c.busy||c.camera)return;
+    c.dialog.close();
+    window.gcCargoOps.receiptList({id:r.row.load_id,load_code:r.row.label},r.row.subject)
+      .catch(()=>window.gcCargoKit.toast(t('error'),'bad'));
+  });
   click('[data-view-line]',()=>{
     if(!c.current()||c.busy||c.camera)return;
     c.dialog.close();

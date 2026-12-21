@@ -178,3 +178,41 @@
   #glModal .gcb-total strong{font-size:38px}
   .gcb-live{flex:1 1 100%}
 }
+
+/* Erbil receiving. Keep long courier codes legible on a narrow screen. */
+.gcrx{min-width:0;line-height:1.6;overflow-wrap:anywhere}
+.gcrx .btn,.gcrx-back{min-height:44px;white-space:normal;line-height:1.45;overflow-wrap:anywhere}
+.gcrx .btn:focus-visible,.gcrx-back:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.gcrx-head,.gcrx-types,.gcrx-selected,.gcrx-tabs,.gcrx-foot,.gcrx-code,.gcrx-links,.gcrx-note>div{display:flex;flex-wrap:wrap;gap:7px 12px;align-items:center}
+.gcrx-head,.gcrx-selected{justify-content:space-between}
+.gcrx-head bdi,.gcrx-code strong{font-size:17px;color:var(--cyan2);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.gcrx progress{accent-color:var(--mint);width:100%;height:9px;border:0;border-radius:10px;margin:6px 0}
+.gcrx-types,.gcrx-note,.gcrx-selected{background:rgba(63,198,235,.08);padding:10px 12px;border-radius:12px;margin-block:6px 10px}
+.gcrx-selected{border:1px solid var(--cyan);overflow-wrap:anywhere}
+.gcrx-selected b{min-width:0}
+.gcrx .muted,.gcrx-types,.gcrx-note,.gcrx-code span{font-size:13px}
+.gcrx-types b{color:var(--cyan2)}
+.gcrx-note,.gcrx-pending{color:var(--warn,#ffd181)}
+.gcrx-note{background:rgba(245,178,73,.1)}
+.gcrx-note>span+span{margin-inline-start:12px}
+.gcrx-done{color:var(--mint)}
+.gcrx-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:12px 0}
+.gcrx-search .field{min-width:0;width:100%;font-size:16px}
+.gcrx-tabs{gap:6px}
+.gcrx-tabs button{flex:1 1 auto;font-size:14px}
+.gcrx-tabs [aria-pressed=true]{background:rgba(63,198,235,.13);border-color:var(--cyan);color:var(--cyan2)}
+.gcrx [data-rx-status]:empty,.gcrx-foot:empty,.gcrx-links:empty{display:none}
+.gcrx[aria-busy] [data-rx-summary]{opacity:.68;pointer-events:none}
+.gcrx-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;border-block-end:1px solid var(--line,#345168);padding-block:14px}
+.gcrx-row>div,.gcrx-code>*{min-width:0;max-width:100%}
+.gcrx-row>div:first-child{flex:1 1 310px}
+.gcrx-name{font-weight:700}
+.gcrx-links{gap:6px}
+.gcrx-empty,.gcrx-foot{margin:16px auto;text-align:center;justify-content:center}
+.gcrx-back{margin-block-end:8px}
+@media(max-width:600px){
+  .gcrx-links{width:100%}
+  .gcrx-links button{flex:1 1 100px;font-size:13px}
+  .gcrx-tabs button{padding-inline:5px;font-size:13px}
+  .gcrx [data-rx-start="focus"]{width:100%}
+}
