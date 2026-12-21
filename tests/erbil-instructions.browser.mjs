@@ -155,15 +155,20 @@ async function portal(){
 function board(_,req){
   if (req.method()!=='POST')return {ok:true};
   const {action,data:d}=req.postDataJSON();
+  if(action==='erbil_attention')return {ok:true,review:3};
   if(action!=='erbil_board')return fixture(action,d,true);
   const row={item_id:first,customer_label:'Example <img src=x>',gc_code:'GC-340',goods:'SHEIN, IHERB',
     lines:2,load_code:'53',scanned:1,expected:1,present_at:at,created_at:at,ready:true,mode:'hold',next_arrived:true,source:'portal'};
   const all=[row,{...row,load_code:'54',item_id:next,mode:'forward',city:'دهوك',next_arrived:false,source:'whatsapp'},
     {...row,load_code:'55',item_id:id(70),mode:'waiting',source:null,ready:false,next_arrived:false,assigned:false},
     {...row,load_code:'56',item_id:id(71),mode:'pickup',source:'phone',next_arrived:false}];
-  const rows=all.filter(r=>((d.tab==='all'||r.mode===d.tab)||(d.tab==='next'&&r.next_arrived))
+  all.forEach((a,i)=>Object.assign(a,{age_days:[17,7,4,1][i],attention:['new_load','unsent','unfinished',null][i]}));
+  const scoped=all.filter(r=>(d.tab==='all'||r.mode===d.tab||(d.tab==='next'&&r.next_arrived)
+    ||(d.tab==='review'&&r.attention)||(d.tab==='unsent'&&r.attention==='unsent'))
     && (!d.city||r.city===d.city) && (!d.find||[r.city,r.gc_code].includes(d.find)));
-  return {ok:true,rows,tab:d.tab,skip:d.skip,counts:{all:4,hold:1,forward:1,pickup:1,next:1,waiting:1},
+  const rows=scoped.filter(a=>a.age_days>=(d.days||0));
+  const ages=Object.fromEntries([0,3,7,14].map(x=>[x,scoped.filter(a=>a.age_days>=x).length]));
+  return {ok:true,rows,tab:d.tab,skip:d.skip,ages,days:d.days,counts:{all:4,hold:1,forward:1,pickup:1,next:1,waiting:1,review:3,unsent:1},
     total:rows.length,cities:['دهوك','السليمانية']};
 }
 async function staff(){
@@ -195,6 +200,7 @@ async function staff(){
     await mode(p,lang,width);
     await wait();
     assert.ok((await tab('next').innerText()).includes(label));
+    assert.ok((await open.first().textContent()).includes('(3)'),'follow-up count retained after switching language');
     assert.equal(await p.locator('html').getAttribute('data-gc-theme'),theme);
     assert.equal(await host.getAttribute('dir'),lang==='en'?'ltr':'rtl');
     await fits(p,host);
@@ -211,6 +217,15 @@ async function staff(){
     assert.ok(contrasts.every(r=>r>=4.5),'readable order details on light and dark surfaces');
   }
   await mode(p,'en',390);
+  for(const [days,count] of [[3,3],[7,2],[14,1],[0,4]]){
+    await q('[data-gce-days="'+days+'"]').click();await wait();
+    await q('[data-gce-days="'+days+'"][aria-pressed=true]').waitFor();
+    assert.equal(await q('.gce-row').count(),count);
+  }
+  await tab('review').click();await wait();assert.equal(await q('.gce-row').count(),3);
+  await tab('unsent').click();await wait();assert.equal(await q('.gce-row').count(),1);
+  await tab('all').click();await wait();
+  await q('.gce-more-filters summary').click();
   await field('city').selectOption('دهوك');
   await wait();
   await q('[data-state=forward]').waitFor();
@@ -249,6 +264,7 @@ async function staff(){
   await q('[data-gce-back]').click();await wait();
   assert.ok(!(await host.innerText()).includes('Synthetic district'));
   await tab('all').click();await wait();
+  await q('.gce-more-filters summary').click();
   await field('find').fill('Duhok');
   await q('[data-gce-filter] [type=submit]').click();await wait();
   assert.equal(await q('.gce-row').count(),1);

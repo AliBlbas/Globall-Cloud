@@ -28,7 +28,7 @@ const call=async (action:string, role='super_admin',data:Row={},meta:Row={})=>{
 }
 Deno.test('Erbil instruction handlers bind staff identity to the session and restrict the queue',async()=>{
   const payload={key:rate,item:rate,value:{source:'phone',confirmed:true,mode:'hold'},p_actor:rate,p_customer:rate}
-  for(const action of ['erbil_board','erbil_choice','erbil_request']){
+  for(const action of ['erbil_board','erbil_choice','erbil_request','erbil_attention']){
     for(const role of ['customer','warehouse_china','warehouse_uae','finance','driver','accountant','disabled']){
       const r=await call(action,role,payload)
       check(r.status===403 && r.calls.length===0)
@@ -36,13 +36,18 @@ Deno.test('Erbil instruction handlers bind staff identity to the session and res
     for(const role of ['super_admin','admin','warehouse_erbil','operations']){
       const r=await call(action,role,payload),rpc=r.calls[0]
       check(r.status===200 && rpc.args.p_actor===user)
-      if(action==='erbil_board')check(rpc.name==='gc_erbil_board_v1' && rpc.args.p_tab==='all')
-      else check(rpc.name==='gc_erbil_choice_v1' && rpc.args.p_user===null && rpc.args.p_customer===null &&
+      if(action==='erbil_board')check(rpc.name==='gc_erbil_board_v2' && rpc.args.p_tab==='all' && rpc.args.p_days===0)
+      else if(action==='erbil_attention')check(rpc.name==='gc_erbil_attention_v1')
+      else check(rpc.name==='gc_erbil_choice_v2' && rpc.args.p_user===null && rpc.args.p_customer===null &&
         rpc.args.p_item===rate && rpc.args.p_key===(action==='erbil_request'?rate:null))
     }
   }
-  for(const data of [{tab:'invalid'},{skip:0.1},{skip:-1},{city:'a'.repeat(43)},{find:123}]){
+  for(const data of [{tab:'invalid'},{days:-1},{days:4},{days:'3'},{skip:0.1},{skip:-1},{city:'a'.repeat(43)},{find:123}]){
     check((await call('erbil_board','warehouse_erbil',data)).status===400)
+  }
+  for(const tab of ['review','unsent']){
+    const r=await call('erbil_board','warehouse_erbil',{tab,days:14})
+    check(r.status===200&&r.calls[0].args.p_days===14&&r.calls[0].args.p_tab===tab)
   }
   const res=await call('erbil_board','warehouse_erbil',{tab:'next',skip:20,find:' GC-340 ',city:'دهوك'})
   check(res.calls[0].args.p_find==='GC-340' && res.calls[0].args.p_city==='دهوك' && res.calls[0].args.p_skip===20)

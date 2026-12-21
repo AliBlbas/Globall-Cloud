@@ -1,7 +1,7 @@
 // Run the deployed UI with every Auth, roster, RPC and storage call served
 // by synthetic local fixtures. No credentials or live writes are needed.
 import assert from 'node:assert/strict'
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs'
+import {launchStaffBrowser,setSiteLanguage,staffPage} from './harness/staff-page.mjs'
 import {PROJECT_URL,staffProfile,userFor,sessionFor} from './harness/mock-supabase.mjs'
 const browser=await launchStaffBrowser()
 const shots=process.env.GC_SCAN_SHOTS
@@ -43,6 +43,9 @@ async function open({role='super_admin',stage='standard',width=375}={}) {
         assert.deepEqual(r.request().postDataJSON(),{})
         const totals={labels:7,loaded:1,sent:1,received:1,delivered:2,reviews:0,actions:12}
         return response(r,{state:'active',checked_at:when,totals,alerts:{missing:6,extra:1},reminders:3,unassigned:2,
+          operations:{routes:[{origin:'dubai',received:7,sent:7,arrived:7,delivered:0,flags:1},
+            {origin:'china',received:3,sent:3,arrived:3,delivered:3,flags:0}],
+            erbil:{received:10,delivered:3,dispatch:{sent:2,returned:0,moving:1},queue:{review:4,unsent:2,held:3,newer:1}}},
           origin:[{origin:'dubai',incoming:7}],cash:[{branch:'hawler',currency:'IQD',receipts:5100,out:100,expected:5000,counted:4900,difference:-100}],
           staff:[{...totals,name:'Staff <img src=x>',latest:when}]})
       })
@@ -181,7 +184,7 @@ try {
   for (const [lang,width] of [['ckb',375],['ar',320],['en',1280]]) {
     const {page,box,act,view,calls,policy,shot,finish}=await open({stage:'active',width})
     await act('open-review').waitFor()
-    await page.evaluate(code=>window.GCLocale.set(code),lang)
+    await setSiteLanguage(page,lang)
     if (lang==='en') await page.evaluate(()=>document.documentElement.setAttribute('data-gc-theme','light'))
     await page.locator('#gcOwnerAccess').scrollIntoViewIfNeeded()
     await shot('settings-'+lang)
@@ -198,7 +201,14 @@ try {
     assert.equal(await box.locator('.ga-day-totals dd').nth(1).innerText(),'1')
     assert.ok((await box.innerText()).includes('5,100'))
     assert.equal(await box.locator('img').count(),0)
+    assert.deepEqual(await box.locator('.ga-routes .ga-row dd').allInnerTexts(),['7','7','7','0','3','3','3','3'])
+    assert.deepEqual(await box.locator('.ga-legs dd').allInnerTexts(),['2','0','1'])
+    const routes=box.locator('.ga-routes')
+    assert.match(await routes.innerText(),({ckb:/هەولێر/,ar:/أربيل/,en:/Erbil/})[lang])
+    assert.equal(await routes.evaluate(el=>el.scrollWidth<=el.clientWidth+2),true)
     await shot('daily-'+lang)
+    await routes.locator('h3').last().evaluate(el=>el.scrollIntoView({block:'center'}))
+    await shot('operations-'+lang)
     await box.locator('.ga-stats summary').click()
     await act('refresh').click()
     await view('daily')
@@ -290,7 +300,7 @@ try {
     await requested
     await act('close').click()
     release()
-    await page.evaluate(()=>window.GCLocale.set('en'))
+    await setSiteLanguage(page,'en')
     assert.equal(await box.count(),0)
     assert.ok(!(await page.locator('body').innerText()).includes(super2.name))
     await finish()

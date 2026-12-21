@@ -84,6 +84,7 @@
       if(!current())throw Error('expired');
       const r=await window.gcCargoKit.controls(action,data,owner.id);
       if(!current()||!r?.ok)throw Error('expired');
+      if(key==='erbil-requests'&&['iraq_event','erbil_request'].includes(action))refreshErbil(owner);
       return r;
     }
     function draw(success=false,retain=false){
@@ -172,7 +173,11 @@
   }
   addEventListener('gc:staff-verified',()=>{if(session&&!session.current())session.dialog.close()});
   addEventListener('gc:languagechange',()=>{
-    for(const b of document.querySelectorAll('button[data-tool]')){const x=registry.get(b.dataset.tool);if(x)b.textContent=x.name()}
+    for(const b of document.querySelectorAll('button[data-tool]')){
+      const x=registry.get(b.dataset.tool);
+      if(b.dataset.tool==='erbil-requests' && b.dataset.erbilReview!=null)erbilCount(b,Number(b.dataset.erbilReview));
+      else if(x)b.textContent=x.name();
+    }
     if(session?.current()){
       if(session.busy)session.pendingLang=true;
       else if(session.model)session.draw(false,true);
@@ -182,9 +187,26 @@
   new MutationObserver(()=>{if(session&&!session.current())session.dialog.close()})
     .observe(document.getElementById('app')||document.body,{childList:true,subtree:true});
   window.GCTools=Object.freeze({register,open,mount,lang,pick,word,t,esc,bdi,amount,instant,day,card,grid,title,info,tools,btn,option,field,select,save,table,actor});
-  // Only the button is added during navigation. Neither the review
-  // module nor a database read is needed until a staff member opens it.
-  let requests;
+  // Prefetch a count only in Erbil and Alerts. The full queue loads on demand.
+  const erbilCount=(el,n)=>{
+    if(!Number.isInteger(n)||n<0)return;
+    el.dataset.erbilReview=String(n);
+    const label=registry.get('erbil-requests').name();
+    el.textContent=label+(n?' · '+pick('بەدواداچوون','متابعة','Follow up')+' ('+n+')':'');
+  };
+  const badges=()=>[...document.querySelectorAll('button[data-tool="erbil-requests"]')];
+  const pendingCounts=new WeakMap();
+  async function refreshErbil(owner,buttons=badges()){
+    if(!buttons.length||!window.gcCargoKit?.controls)return;
+    const ticket={};
+    for(const el of buttons)pendingCounts.set(el,ticket);
+    try{
+      const data=await window.gcCargoKit.controls('erbil_attention',{},owner.id);
+      if(actor()?.id!==owner.id)return;
+      for(const el of buttons)if(el.isConnected&&pendingCounts.get(el)===ticket)erbilCount(el,data?.review);
+    }catch{} // The board remains usable when only the count is unavailable.
+  }
+  let requests,iraq;
   register('erbil-requests',{
     name:()=>pick('داواکارییەکانی هەولێر','طلبات أربيل','Erbil requests'),
     allow:user=>['super_admin','admin'].includes(user?.role) ||
@@ -192,13 +214,26 @@
         ['all','hawler','erbil'].includes(String(user.branch||'all').toLowerCase())),
     tabs:['overview','alerts','loads','loads-erbil'],
     target:root=>root.querySelector('[data-work-load]'),
-    async load(c,p){
-      requests=await import('/app/erbil-choices.js?v=20261221-1');
-      if(!c.current())throw Error('expired');
-      return requests.load(c,p);
+    mounted(el,owner,tab){
+      if(['alerts','loads-erbil'].includes(tab)&&!el.closest('[data-work-load]'))void refreshErbil(owner,[el]);
     },
-    draw:(c,r)=>requests.draw(c,r),
-    bind:(c,r)=>requests.bind(c,r),
+    async load(c,p){
+      requests=await import('/app/erbil-choices.js?v=20261221-delivery-1');
+      if(!c.current())throw Error('expired');
+      if(p.iraq){
+        iraq=await import('/app/staff-iraq.js?v=20261221-delivery-1');
+        if(!c.current())throw Error('expired');
+        return iraq.load(c,p);
+      }
+      const board=await requests.load(c,p);
+      if(c.current()&&board.counts)for(const el of badges()){
+        pendingCounts.delete(el);erbilCount(el,board.counts.review);
+      }
+      return board;
+    },
+    draw:(c,r)=>(r.iraq?iraq:requests).draw(c,r),
+    bind:(c,r)=>(r.iraq?iraq:requests).bind(c,r),
+    error:key=>iraq?.error(key),
   });
   let review;
   register('work-queue',{

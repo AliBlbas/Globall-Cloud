@@ -1427,7 +1427,7 @@ fixtures.staff = savedStaff
   const src = fs.readFileSync(path.join(ROOT, 'supabase/functions/customer-self/index.ts'), 'utf8')
   const js = ts.transpileModule(src, { compilerOptions:{ target:'ES2022', module:'ES2022' } }).outputText.replace(/from 'npm:@supabase\/supabase-js@2'/, `from '${STUB_URL}'`)
   const file = path.join(OUT, 'customer-self-cargo.mjs'); fs.writeFileSync(file, js)
-  const { customerCargoLines, customerCargoAccount } = await import(`${pathToFileURL(file).href}?${Date.now()}`)
+  const { customerCargoLines, customerCargoAccount, customerErbilNotice } = await import(`${pathToFileURL(file).href}?${Date.now()}`)
   const { createClient } = await import(STUB_URL)
   const svc = createClient('http://x', 'service-key')
   const shots = (stage, n) => Array.from({ length:n }, (_, i) => ({ path:`cargo/L1/${stage}/2026-12-01/p${i}.jpg`, at:'x' }))
@@ -1440,6 +1440,19 @@ fixtures.staff = savedStaff
     { id:'i5', load_id:'L-gone', directory_customer_id:'c1', item_type:'SHEIN', boxes:1, created_at:'2026-12-01' },
   ]
   fixtures.__eqs = []; fixtures.__signed = []
+  const scope = [{id:'old',stage:'erbil',erbil_choice:'hold'},{id:'new',stage:'erbil'}]
+  let called=0
+  const combined={rpc:async (fn,a)=>{
+    called++
+    if(fn!=='gc_erbil_notice_v1'||a.p_user!=='u'||a.p_customer!=='c1')throw Error('scope')
+    return {data:{item:'new',held:3,new:4,unit:'parcels',token:'a'.repeat(64),address:'private'}}
+  }}
+  ok('in-app preference and held + fresh goods gate the query', !(await customerErbilNotice(combined,'u','c1',scope,false)) &&
+    !(await customerErbilNotice(combined,'u','c1',scope.slice(0,1),true)) && called===0)
+  const n=await customerErbilNotice(combined,'u','c1',scope,true)
+  ok('invitation includes only visible customer goods and counts',n?.held+n?.new===7&&!n?.address&&called===1)
+  ok('a stale or failed notice never blocks the portal',!(await customerErbilNotice(combined,'u','c1',[scope[0],{stage:'erbil',id:'other'}],true)) &&
+    !(await customerErbilNotice({},'u','c1',scope,true)))
   let lines = await customerCargoLines(svc, 'c1')
   ok('cargo lines are read by the customer directory id', fixtures.__eqs.some(e => e.table === 'cargo_load_items' && e.col === 'directory_customer_id' && e.val === 'c1'))
   ok('only the customer\'s own lines are returned', lines.map(l => l.id).join() === 'i1,i2,i4', JSON.stringify(lines.map(l => l.id)))
@@ -1589,7 +1602,17 @@ fixtures.staff = savedStaff
     ok('invalid journey pages rejected',result.status===400)
     result=await line('receipt_code',{item:'guess'})
     ok('invalid line cannot create codes',result.status===400)
-    fixtures.__rpcResults.gc_erbil_choice_v1=a=>a.p_key?{saved:a.p_key}:{available:true,item:a.p_item}
+    fixtures.__rpcResults.gc_delivery_preferences_v1=a=>({version:'new',addresses:{},enabled:!!a.p_value?.enabled})
+    result=await line('delivery_preferences',{customer:'c2',value:null})
+    ok('stale profile cannot retrieve addresses',result.status===409)
+    result=await line('delivery_preferences',{customer:'c1',value:null,p_user:'cust2'})
+    ok('address requests reject scope injection',result.status===400)
+    result=await line('delivery_preferences',{customer:'c1',value:{op:'notice',version:'new',enabled:true}})
+    ok('delivery preferences require the linked directory and session',result.body.preferences?.enabled===true&&
+      fixtures.__rpc.at(-1)?.args.p_user==='cust1'&&fixtures.__rpc.at(-1).args.p_customer==='c1')
+    result=await line('delivery_preferences',{customer:'c1',value:null})
+    ok('reading the book cannot create a setting',result.status===200&&fixtures.__rpc.at(-1).args.p_value===null)
+    fixtures.__rpcResults.gc_erbil_choice_v2=a=>a.p_key?{saved:a.p_key}:{available:true,item:a.p_item}
     result=await line('erbil_choice',{...input,p_actor:IT1,key:IT1,value:{mode:'hold'}})
     const read=fixtures.__rpc.at(-1).args
     ok('Erbil requests cannot spoof the logged-in customer or turn a read into a write',result.status===200&&read.p_user==='cust1'&&

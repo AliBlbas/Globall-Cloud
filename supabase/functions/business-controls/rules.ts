@@ -228,22 +228,63 @@ async function channelHealth(db:Db){
 }
 export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<Row> {
   switch (action) {
+    case 'iraq_log':
+    case 'iraq_proof':
+    case 'iraq_event':
+    case 'erbil_attention':
     case 'erbil_board':
     case 'erbil_choice':
     case 'erbil_request': {
       guard(managers.has(who.role)||(['warehouse_erbil','operations','warehouse'].includes(who.role)
         && ['all','hawler','erbil'].includes(who.branch)))
+      if(action==='iraq_log'){
+        const skip=input.skip??0
+        if(!Number.isSafeInteger(skip)||skip<0||skip>1000000)reject()
+        return result(await db.rpc('gc_iraq_log_v1',{p_actor:who.id,p_find:text(input.find??'',100),p_skip:skip}))
+      }
+      if(action==='iraq_proof'){
+        const key=id(input.key),request=id(input.request)
+        const link=result(await db.rpc('gc_iraq_proof_v1',{p_actor:who.id,p_key:key,p_request:request}))
+        if(!['delivery','returned'].includes(link?.purpose))throw new Fault(403,'forbidden')
+        return preview(db,key,request,link.purpose)
+      }
+      if(action==='iraq_event'){
+        const kind=input.kind, send=kind==='send',key=id(input.key),request=id(input.request)
+        if(!['send','delivered','returned'].includes(kind)||input.confirmed!==true||
+          typeof input.photo!=='string'||!input.photo.length||input.photo.length>1400000||
+          typeof input.version!=='string'||!/^[a-f0-9]{64}$/.test(input.version))reject()
+        const code=input.pin==null?null:text(input.pin,8)
+        if(code!==null&&(kind!=='delivered'||!/^\d{8}$/.test(code)))reject()
+        const tracking=send?text(input.tracking,64).toUpperCase():null
+        const carrier=send?text(input.carrier,80):null
+        const note=send?null:text(input.note,120)
+        if(send?(!tracking||!/^[A-Z0-9][A-Z0-9._/-]{2,63}$/.test(tracking)||!carrier||carrier.length<2)
+          :(!note||note.length<2))reject()
+        if(/[\u0000-\u001F\u007F]/.test(carrier||note||''))reject()
+        const args={p_actor:who.id,p_key:key,p_request:request,p_shipment:send?null:id(input.shipment),p_action:kind,
+          p_version:input.version,p_carrier:carrier,p_tracking:tracking,p_note:note,
+          p_pin_item:code?id(input.item):null,p_pin:code}
+        const first=result(await db.rpc('gc_iraq_event_v1',{...args,p_commit:false}))
+        if(first?.replayed&&first.saved===key)return first
+        if(!first?.ready)throw new Fault(409,'choice_changed')
+        await attach(db,who.id,key,request,kind==='returned'?'returned':'delivery',input.photo)
+        const saved=result(await db.rpc('gc_iraq_event_v1',{...args,p_commit:true}))
+        if(saved?.mismatch)throw new Fault(409,'receipt_mismatch')
+        if(saved?.saved!==key)throw new Fault(503,'unavailable')
+        return saved
+      }
+      if(action==='erbil_attention')return result(await db.rpc('gc_erbil_attention_v1',{p_actor:who.id}))
       if(action==='erbil_board'){
-        const tab=input.tab??'all',skip=input.skip??0
-        if(!['all','waiting','pickup','forward','hold','next'].includes(tab)||
+        const tab=input.tab??'all',skip=input.skip??0,days=input.days??0
+        if(!['all','waiting','pickup','forward','hold','next','review','unsent','carrier','returned'].includes(tab)||![0,3,7,14].includes(days)||
           !Number.isSafeInteger(skip)||skip<0||skip>1000000)reject()
-        return result(await db.rpc('gc_erbil_board_v1',{p_actor:who.id,p_tab:tab,p_skip:skip,
+        return result(await db.rpc('gc_erbil_board_v2',{p_actor:who.id,p_tab:tab,p_skip:skip,p_days:days,
           p_find:text(input.find??'',100),p_city:text(input.city??'',42)}))
       }
       const save=action==='erbil_request'
       if(save&&(!input.value||typeof input.value!=='object'||Array.isArray(input.value)||
         !['office','phone','whatsapp'].includes(input.value.source)||input.value.confirmed!==true))reject()
-      return result(await db.rpc('gc_erbil_choice_v1',{p_user:null,p_customer:null,p_actor:who.id,
+      return result(await db.rpc('gc_erbil_choice_v2',{p_user:null,p_customer:null,p_actor:who.id,
         p_item:id(input.item),p_key:save?id(input.key):null,p_value:save?input.value:null}))
     }
     case 'trips':
@@ -584,7 +625,7 @@ export async function handle(req:Request,createDb:()=>Db) {
     const {action,data={}}=payload||{}
     if (raw.length>12000) {
       const trip=action==='trip_event'&&['delivered','returned'].includes(data?.kind)
-      const image=trip||(action==='stock_event'&&data?.kind==='damage')
+      const image=trip||action==='iraq_event'||(action==='stock_event'&&data?.kind==='damage')
       const photo=image&&typeof data?.photo==='string'?data.photo.length:0
       const signature=trip&&data.kind==='delivered'&&typeof data?.signature==='string'?data.signature.length:0
       if (photo>1400000||signature>1400000||raw.length-photo-signature>12000) reject()

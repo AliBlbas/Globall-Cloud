@@ -280,7 +280,7 @@
       c.edit=null;c.ink=[];
       if(p.tab!=='detail')c.focusStop=null;
       if(p.tab==='plan'||p.tab==='detail'){
-        erbil=await import('/app/erbil-choices.js?v=20261221-1');
+        erbil=await import('/app/erbil-choices.js?v=20261221-delivery-1');
         if(p.search)p={...p,search:erbil.cityValue(p.search)};
       }
       return c.call('trips',p);

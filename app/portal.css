@@ -1115,3 +1115,21 @@ main { padding: 24px 24px 52px; }
 .gcj-parcel summary span{display:inline-block;margin-inline-start:10px}
 .gcj-body [data-failure]:not(:empty){border-inline-start:3px solid var(--amber-600);padding-inline-start:12px}
 @media(max-width:560px){[data-parcel-detail] .gcj-buttons>.btn{flex:1 1 100%}.gcj-body li{font-size:13px}.gcj-body li bdi{flex-basis:100%}}
+
+.local-leg{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:4px 10px;padding:12px;
+  margin-block:10px;border-radius:12px;color:var(--text);background:var(--surface-2);font-weight:650;overflow-wrap:anywhere}
+.local-leg svg{grid-row:1/3;width:22px;height:22px;color:var(--brand)}
+.local-leg bdi{user-select:text}
+
+/* Private delivery preferences and the optional new-load reminder. */
+#deliveryToggle{appearance:none;border:0;background:transparent;display:flex;align-items:center;text-align:start;gap:10px;
+  padding:0;font:inherit;font-weight:750;color:var(--text);min-height:48px;width:100%;cursor:pointer;line-height:1.6}
+#deliveryToggle svg{color:var(--brand);width:22px;height:22px;flex:none}
+#deliveryToggle span{margin-inline-start:auto;flex:none}
+#deliveryToggle span::before{content:'+';font-size:23px;color:var(--brand)}
+#deliveryToggle[aria-expanded=true] span::before{content:'−'}
+.erbil-invite{display:grid;gap:6px;border-inline-start:4px solid var(--brand);padding:12px 14px;
+  margin-block:4px 12px;border-radius:10px;background:color-mix(in srgb,var(--brand) 8%,var(--surface));overflow-wrap:anywhere}
+.erbil-invite p{margin:0;font-size:14px;color:var(--text-2);line-height:1.7}
+.erbil-invite>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block-start:4px}
+.erbil-invite .btn{flex:1 0 auto;max-width:100%;font-size:14px;min-height:44px;padding:8px 14px}

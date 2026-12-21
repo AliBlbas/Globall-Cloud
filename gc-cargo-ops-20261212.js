@@ -1929,7 +1929,7 @@
         const qs = Object.entries(q).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
         const r = await kit.api('?view=delivery&' + qs);
         const rows = [...(r.ready||[]),...(r.waiting||[])];
-        if (rows.some(i=>i.erbil_choice?.city)) erbil=await import('/app/erbil-choices.js?v=20261221-1');
+        if (rows.some(i=>i.erbil_choice?.city)) erbil=await import('/app/erbil-choices.js?v=20261221-delivery-1');
         beep(!r.scanned || (r.ready||[]).some(i=>i.id===r.scanned.item_id));
         draw(r);
       } catch (e) { beep(false); askCode(err(e)); }

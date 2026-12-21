@@ -180,3 +180,10 @@ body:has(#gcAccessDialog[open]) { overflow:hidden }
 #gcAccessDialog[data-view=daily] .ga-body h3{margin-top:19px}
 @media(max-width:540px){#gcAccessDialog .ga-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:360px){#gcAccessDialog .ga-metrics.ga-cash{grid-template-columns:1fr}}
+
+#gcAccessDialog .ga-metrics.ga-flow{grid-template-columns:repeat(4,minmax(0,1fr))}
+#gcAccessDialog .ga-routes{min-width:0;overflow-wrap:anywhere}
+#gcAccessDialog .ga-routes .ga-row .ga-flow{margin-bottom:0}
+#gcAccessDialog .ga-routes .ga-summary span{font-size:13px;color:var(--ga-hint)}
+#gcAccessDialog .ga-routes .ga-summary strong{color:var(--ga-aqua)}
+@media(max-width:620px){#gcAccessDialog .ga-metrics.ga-flow{grid-template-columns:repeat(2,minmax(0,1fr))}}

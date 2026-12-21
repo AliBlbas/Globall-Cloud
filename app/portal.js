@@ -295,6 +295,7 @@
   };
   const showView = (view, { focus = true } = {}) => {
     closeJourney();
+    if(view!=='settings')closeDelivery();
     state.view = view;
     renderPendingList(view);
     $$('.view').forEach((section) => { section.hidden = section.dataset.view !== view; });
@@ -561,6 +562,7 @@
     state.resetting = true;
     closeJourney();
     care?.close();
+    closeDelivery();
     ++waSequence;waState=null;waForm().replaceChildren();devicePanel?.reset();devicePanel=null;
     clearTimeout(arrivalTimer);
     state.workspace?.controller.abort();
@@ -882,7 +884,7 @@
         shipment.cargo_description, ...cargo.map((row) => row.item_name)].join(' ').toLowerCase();
     }
     entry.text = searchText(entry.text);
-    entry.codes = (line ? [line.load_code,line.gc_code] : [shipment.tracking_id,shipment.tracking_number]).map(searchCode);
+    entry.codes = (line ? [line.load_code,line.gc_code,line.local_delivery?.tracking].filter(Boolean) : [shipment.tracking_id,shipment.tracking_number]).map(searchCode);
     return entry.text;
   };
   // Where the customer's things are: tap a tile to see only those.
@@ -1030,6 +1032,7 @@
   };
   const receiptLabel = state => state === 'partial' ? 'بەشێکی کاڵاکەت گەیشتووە' : 'چاوەڕێی پشکنین لە هەولێر';
   const stageLabel = (step, line) => {
+    if (step.key==='erbil' && line.stage==='erbil' && line.local_delivery) return onwardLabel(localStage(line));
     if (step.key === 'erbil' && line.stage === 'erbil' && cargoReceipt(line) !== 'complete') return receiptLabel(cargoReceipt(line));
     return step.key === 'dubai' ? `لە ${cargoOrigin(line)} وەرگیرا` : step.label;
   };
@@ -1038,7 +1041,7 @@
   const loadChoiceStyles=()=>choiceStyles??=new Promise((resolve,reject)=>{
     const style=document.createElement('link');
     style.rel='stylesheet';
-    style.href='/app/erbil-choices.css?v=20261221-1';
+    style.href='/app/erbil-choices.css?v=20261221-delivery-1';
     style.onload=()=>resolve();
     style.onerror=()=>{style.remove();choiceStyles=null;reject(Error('stylesheet'))};
     document.head.appendChild(style);
@@ -1107,11 +1110,12 @@
     body.textContent=ct('وردەکارییەکان دەهێنرێن…','جارٍ تحميل التفاصيل…','Loading details…');
     try{
       if (button.dataset.onward) {
-        const [module]=await Promise.all([import('/app/erbil-choices.js?v=20261221-1'),loadChoiceStyles()]);
+        const [module]=await Promise.all([import('/app/erbil-choices.js?v=20261221-delivery-1'),loadChoiceStyles()]);
         if(active())instance.panel=module.mount({host:body,item,call,active,profile:data().profile,addressSource,changed(ids,mode){
           if(!active())return;
           const affected=new Set(ids);
-          for(const line of cargoLines())if(affected.has(line.id))line.erbil_choice=mode;
+          data().erbil_notice=null;
+          for(const line of cargoLines())if(affected.has(line.id)){line.erbil_choice=mode;delete line.local_delivery;}
           renderErbilQuick();
           pendingLists.add('cargo');
           for(const b of document.querySelectorAll('[data-onward]'))if(affected.has(b.dataset.onward)){
@@ -1129,7 +1133,11 @@
       }
     }
   }
+  const localStage = row=>row?.local_delivery?.state||row?.erbil_choice;
   const onwardLabel=mode=>({
+    carrier:ct('لای کۆمپانیای گەیاندنە','لدى شركة التوصيل','With the local carrier'),
+    returned:ct('گەڕایەوە بۆ هەولێر','عادت إلى أربيل','Returned to Erbil'),
+    delivered:ct('گەیشتە دەستی وەرگر','تسلّمها المستلم','Received by recipient'),
     hold:ct('لە کۆگا هێڵدراوەتەوە','محفوظة في المستودع','On hold in Erbil'),
     pickup:ct('وەرگرتن لە ئۆفیسی هەولێر','استلام من مكتب أربيل','Erbil office pickup'),
     forward:ct('داوای ناردن کراوە','تم طلب الإرسال','Forwarding requested'),
@@ -1154,6 +1162,81 @@
     return Array.from(groups.values());
   }
   // Group by load, not product. Opening a shortcut still reads the live, account-scoped request.
+  let deliveryPanel=null;
+  function closeDelivery(){
+    deliveryPanel?.controller.abort();
+    deliveryPanel=null;
+    const host=byId('deliveryBook');
+    if(host){host.hidden=true;host.replaceChildren();}
+    byId('deliveryToggle')?.setAttribute('aria-expanded','false');
+  }
+  function labelDelivery(){
+    const root=byId('deliverySettings'), button=byId('deliveryToggle');
+    if(!root||!button)return;
+    root.hidden=!data().profile?.id || !!state.accountBlocked;
+    if(root.hidden || deliveryPanel && deliveryPanel.id!==data().profile?.id)closeDelivery();
+    button.innerHTML=icon('pin')+ct('ناونیشانەکانم و ئاگاداریی باری نوێ','عناويني وتنبيه الشحنة الجديدة','My addresses and new load alerts')+
+      '<span aria-hidden="true"></span>';
+  }
+  async function deliveryPreferences(value,w,id,signal){
+    if(!currentWorkspace(w)||!id||data().profile?.id!==id||state.accountBlocked)throw Error('account');
+    const result=await callFn('customer-self',{method:'POST',auth:'required',expectedUser:w.userId,signal,
+      body:{action:'delivery_preferences',data:{customer:id,value}}});
+    if(!currentWorkspace(w)||data().profile?.id!==id||state.accountBlocked||state.resetting||state.signingOut||
+        result?.ok!==true||!result.preferences)throw Error('unavailable');
+    return result.preferences;
+  }
+  async function toggleDelivery(){
+    if(deliveryPanel){closeDelivery();return;}
+    const host=byId('deliveryBook'),w=state.workspace,id=data().profile?.id;
+    if(!host||!id||!currentWorkspace(w)||state.view!=='settings'||state.accountBlocked)return;
+    const panel={controller:new AbortController(),id};
+    deliveryPanel=panel;
+    const active=()=>deliveryPanel===panel&&currentWorkspace(w)&&state.view==='settings'&&id===data().profile?.id&&
+      !state.accountBlocked&&!state.resetting&&!state.signingOut;
+    const inApp=()=>data().notification_preferences?.in_app_enabled!==false;
+    host.hidden=false;
+    byId('deliveryToggle').setAttribute('aria-expanded','true');
+    host.textContent=ct('چاوەڕێ بکە…','يرجى الانتظار…','Please wait…');
+    try{
+      const [module]=await Promise.all([import('/app/customer-delivery.js?v=20261221-delivery-1'),loadChoiceStyles()]);
+      if(active())panel.ui=module.mount({host,active,inApp,call:v=>deliveryPreferences(v,w,id,panel.controller.signal),
+        changed(enabled){
+          if(!active())return;
+          if(!enabled){data().erbil_notice=null;renderErbilQuick();}
+          else if(inApp())void load();
+        }
+      });
+    }catch{if(active())host.textContent=ct('دایبخە و دووبارە بیکەرەوە.','أغلق اللوحة وأعد فتحها.','Close and reopen to try again.');}
+  }
+  function combineNotice(n,line){
+    if(!n||!line||line.erbil_choice||!canChoose(line)||data().notification_preferences?.in_app_enabled===false||
+       ![n.held,n.new].every(v=>Number.isSafeInteger(v)&&v>0))return '';
+    const unit=n.unit==='parcels'?ct('پارسێل','طرد','parcels'):ct('بار','شحنات','loads');
+    return `<aside class="erbil-invite">
+      <strong>${ct('بارێکی نوێ گەیشتە هەولێر','وصلت شحنة جديدة إلى أربيل','A new load arrived in Erbil')} · ${ltrText(line.load_code||'—')}</strong>
+      <p>${ct('ڕاگیراو','محفوظ','On hold')} ${ltrText(n.held)} · ${ct('تازە','جديد','New')} ${ltrText(n.new)} · <strong>${ltrText(n.held+n.new)} ${unit}</strong></p>
+      <p>${ct('دەتوانیت لە داواکارییەکەدا هەڵبژێریت پێکەوە وەریان بگریت.','يمكنك اختيار استلامها معاً عند تقديم الطلب.','You can choose to receive them together when you place your request.')}</p>
+      <div><button type="button" class="btn primary" data-erbil-open="${esc(line.id)}" aria-haspopup="dialog">${ct('پێداچوونەوە و هەڵبژاردن','مراجعة واختيار','Review options')}</button>
+      <button type="button" class="btn ghost" data-erbil-dismiss>${ct('شاردنەوە','إخفاء','Dismiss')}</button></div>
+      <small role="alert" hidden></small></aside>`;
+  }
+  async function dismissNotice(btn){
+    const n=data().erbil_notice,w=state.workspace,id=data().profile?.id;
+    if(!n||btn.disabled)return;
+    btn.disabled=true;
+    try{
+      const ack=await deliveryPreferences({op:'dismiss',token:n.token},w,id,w.controller.signal);
+      if(ack.dismissed!==true)throw Error('retry');
+      if(data().erbil_notice?.token===n.token){data().erbil_notice=null;renderErbilQuick();}
+    }catch{
+      if(!btn.isConnected||!currentWorkspace(w))return;
+      const msg=btn.closest('.erbil-invite').querySelector('small');
+      msg.hidden=false;
+      msg.textContent=ct('دووبارە هەوڵ بدەوە.','حاول مجدداً.','Please try again.');
+      btn.disabled=false;
+    }
+  }
   function renderErbilQuick() {
     const box = byId('erbilQuick');
     const groups = byLoad(cargoLines().filter(canChoose));
@@ -1164,10 +1247,13 @@
     const load = ct('بار','الشحنة','Load');
     const title = ct('کاڵاکانت لە هەولێر','بضاعتك في أربيل','Your goods in Erbil');
     const choose = ct('شێوازی وەرگرتن هەڵبژێرە','اختر طريقة الاستلام','Choose how to receive your goods');
+    const notice=data().erbil_notice;
+    const invitation=combineNotice(notice,notice&&cargoLines().find(line=>line.id===notice.item));
+    const others=invitation?groups.filter(group=>!group.some(row=>row.id===notice.item)):groups;
     box.innerHTML = `<header><h3>${title}</h3>
       <a href="#cargo" data-erbil-all>${ct('هەمووی','عرض الكل','View all')} (${ltrText(groups.length)})</a></header>
-      <div class="erbil-rows">${groups.slice(0,2).map(group => {
-        const line = group[0], mode = line.erbil_choice;
+      ${invitation}<div class="erbil-rows">${others.slice(0,2).map(group => {
+        const line = group[0], mode = localStage(line);
         const goods = [...new Set(group.map(row=>row.item_type).filter(Boolean))].join(' · ');
         return `<button type="button" data-erbil-open="${esc(line.id)}" aria-haspopup="dialog">
           <span class="erbil-icon">${icon(({hold:'warehouse',forward:'truck',pickup:'pin'})[mode] || 'box')}</span>
@@ -1179,8 +1265,8 @@
     const item=group.find(canChoose);
     if(!item)return '';
     return '<div class="gce-entry" data-parcel-detail translate="no">'+
-      '<button type="button" data-onward="'+esc(item.id)+'" data-choice="'+esc(item.erbil_choice||'')+'" aria-expanded="false">'+
-      '<span>'+icon('truck')+'<strong>'+esc(onwardLabel(item.erbil_choice))+'</strong></span>'+
+      '<button type="button" data-onward="'+esc(item.id)+'" data-choice="'+esc(localStage(item)||'')+'" aria-expanded="false">'+
+      '<span>'+icon('truck')+'<strong>'+esc(onwardLabel(localStage(item)))+'</strong></span>'+
       '<span class="gce-toggle" aria-hidden="true"></span></button>'+
       '<div class="gcj-body" data-journey-body hidden></div></div>';
   }
@@ -1227,6 +1313,10 @@
         <div><p class="eyebrow">جۆری کاڵا</p><strong translate="no" dir="auto">${esc(line.item_type || '—')}</strong></div>
         <span class="pill ${stage.tone}">${esc(stageLabel(stage, line))}</span>
       </div>
+      ${line.local_delivery?`<div class="local-leg" translate="no">
+        ${icon('truck')}<span>${esc(onwardLabel(localStage(line)))} · <bdi>${esc(line.local_delivery.carrier)}</bdi></span>
+        <span>${ct('تراکی ناوخۆ','التتبع المحلي','Local tracking')} · ${ltrText(line.local_delivery.tracking)}</span>
+      </div>`:''}
       <ol class="steps cargo-steps" aria-label="قۆناغی ${index + 1} لە ${CARGO_STAGES.length}">${CARGO_STAGES.map((step, i) => {
         const cls = i < index || (i === index && step.key === 'delivered') ? 'done' : i === index ? 'now' : '';
         return `<li class="${cls}"><span>${icon(cls === 'done' ? 'check' : step.icon)}</span>${esc(stageLabel(step, line))}</li>`;
@@ -1326,7 +1416,7 @@
       if (!query) return true;
       const code = searchCode(group[0].load_code);
       if (code.includes(query) || ['بار','الشحنة','load'].some(prefix=>query.startsWith(prefix) && (prefix+code).startsWith(query))) return true;
-      const matches = row=>searchCode(row.item_type).includes(query);
+      const matches = row=>[row.item_type,row.local_delivery?.tracking,row.local_delivery?.carrier].some(x=>x&&searchCode(x).includes(query));
       if (!group.some(matches)) return false;
       group.sort((a,b)=>Number(matches(b))-Number(matches(a)));
       return true;
@@ -1535,6 +1625,10 @@
   // place is plain text; note is HTML whose numbers read as on the rest of the card.
   const cargoWhere = (line) => {
     const origin = cargoOrigin(line);
+    if (line.local_delivery&&line.stage==='erbil')return {
+      icon:'truck',tone:localStage(line)==='returned'?'warn':'brand',place:onwardLabel(localStage(line)),
+      note:esc(line.local_delivery.carrier)+' · '+ltrText(line.local_delivery.tracking)
+    };
     const n = (value) => ltrText(num(value, 0));
     if (line.stage === 'delivered') {
       return { icon: 'check', tone: 'ok', place: 'گەیەنرا',
@@ -2080,6 +2174,7 @@
       byId('prefQuietStart').value = String(prefs.quiet_hours_start || '').slice(0, 5);
       byId('prefQuietEnd').value = String(prefs.quiet_hours_end || '').slice(0, 5);
     }
+    labelDelivery();
     void readWa();void readDevices();
   };
 
@@ -2169,12 +2264,14 @@
     if (state.loading) return state.loading;
     state.loading = (async () => {
       try {
+        const inApp=data().notification_preferences?.in_app_enabled!==false;
         const incoming = await customerApi(null, {}, workspace.controller.signal);
         if (!currentWorkspace(workspace)) return false;
         state.data = incoming;
         state.accountBlocked = false;
         showAccountAlert('');
         renderAll();
+        if(inApp!==(incoming.notification_preferences?.in_app_enabled!==false))deliveryPanel?.ui?.redraw();
         if (state.view === 'messages') openThreadFromState();
         return true;
       } catch (error) {
@@ -3325,6 +3422,7 @@
     byId('profileForm').addEventListener('submit', onProfile);
     byId('passwordForm').addEventListener('submit', onPassword);
     byId('prefsForm').addEventListener('submit', onPrefs);
+    byId('deliveryToggle')?.addEventListener('click',toggleDelivery);
     waForm().addEventListener('submit',saveWa);
     byId('prealertForm').addEventListener('submit', onPrealertAdd);
     byId('preNums').addEventListener('input', countPrealertInput);
@@ -3372,6 +3470,7 @@
         return undefined;
       }
       if (d.shipment) return openShipment(d.shipment);
+      if (d.erbilDismiss !== undefined) return dismissNotice(target);
       if (d.erbilOpen) return openCargo(d.erbilOpen,target);
       if (d.cargoOpen) return openCargo(d.cargoOpen);
       if (d.erbilAll !== undefined) return selectCargo('erbil',true);
@@ -3499,7 +3598,8 @@
     byId('refreshRates').textContent=ct('نوێکردنەوەی نرخ','تحديث الأسعار','Refresh prices');
     if (state.view==='requests' && !byId('refreshRates').disabled) drawRateRoutes();
     if(!waForm().hidden)drawWa('',true);
-    if(state.view==='settings')devicePanel?.redraw();
+    labelDelivery();
+    if(state.view==='settings'){devicePanel?.redraw();deliveryPanel?.ui?.redraw();}
   };
   window.addEventListener('gc:languagechange', refreshSiteLanguage);
   window.addEventListener('gc:localerestored', () => {

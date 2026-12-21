@@ -88,3 +88,57 @@
   .gc-erbil .gce-actions .gce-btn{flex:1 1 auto}
   .gc-erbil .gce-tabs .gce-btn{flex:1 1 43%;font-size:14px;padding-inline:6px}
 }
+
+.gc-erbil .gce-ages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding-block:4px 8px}
+.gc-erbil .gce-ages small{grid-column:1/-1;font-weight:600}
+.gc-erbil .gce-ages .gce-btn{display:flex;flex-wrap:wrap;gap:4px 9px;background:var(--e-tint);padding:7px;font-size:14px}
+.gc-erbil .gce-ages .gce-btn[aria-pressed=true]{background:#075987;color:white}
+.gc-erbil .gce-ages b{font-size:16px;font-variant-numeric:tabular-nums}
+.gc-erbil .gce-action,.gc-erbil .gce-age{font-weight:650;font-size:13px;line-height:1.65;justify-self:start}
+.gc-erbil .gce-action{color:var(--e-link)}
+.gc-erbil .gce-age{color:var(--e-sub)}
+.gc-erbil .gce-age:not([data-age="0"]){border-radius:6px;padding:1px 7px;color:#64400c;background:#fff2d0}
+.gc-erbil .gce-age[data-age="7"]{color:#77360c;background:#ffe4c7}
+.gc-erbil .gce-age[data-age="14"]{color:#8b1b29;background:#ffe0e5}
+.gc-erbil .gce-more-filters{border-block:1px solid var(--e-rule);margin-block:6px 10px}
+.gc-erbil .gce-more-filters summary{padding-block:11px;min-height:44px;font-weight:650;color:var(--e-link);cursor:pointer}
+@container (max-width:490px){
+  .gc-erbil .gce-ages .gce-btn{flex-direction:column;font-size:12.5px;line-height:1.4;padding:5px 1px}
+  .gc-erbil .gce-ages .gce-btn b{font-size:15px}
+  .gc-erbil .gce-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:3px}
+  .gc-erbil .gce-tabs .gce-btn{padding:6px 5px;justify-content:space-between;text-align:start;gap:4px}
+}
+
+.gc-erbil .gce-leg{display:grid;min-width:0;gap:5px;padding:12px;border:1px solid var(--e-rule);border-radius:10px;background:var(--e-tint)}
+.gc-erbil .gce-leg strong{color:var(--e-link)}
+.gc-erbil .gce-leg img,.gc-erbil .gce-photo img{max-width:100%;height:auto}
+.gc-erbil .gce-items{margin:0;padding-inline-start:20px;max-height:190px;overflow:auto}
+.gc-erbil [data-local-event] input[type=file]{padding:9px;font-size:14px}
+.gc-erbil [data-local-event] input[type=password]{letter-spacing:.11em}
+.gc-erbil .gce-subtools{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:8px 0 12px}
+.gc-erbil .gce-subtools>.gce-btn{flex:1 1 38%;font-size:14px;padding:6px}
+.gc-erbil .gce-subtools .gce-more-filters{flex:1 1 55%;margin:0;min-width:0;border:none;font-size:14px}
+.gc-erbil .gce-subtools .gce-more-filters[open]{flex-basis:100%}
+.gc-erbil .gce-subtools:has(details[open])>.gce-btn{display:none}
+.gc-erbil .gce-row[data-state="carrier"]{border-inline-start:4px solid #2589c0}
+.gc-erbil .gce-row[data-state="returned"]{border-inline-start:4px solid #d65652}
+@container(min-width:520px){.gc-erbil .gce-log-find{grid-template-columns:1fr auto;align-items:end}}
+
+.gc-erbil .gce-slots{display:grid;gap:6px}
+#deliveryBook{margin-block-start:12px}
+#deliveryBook>section,#deliveryBook form{display:grid;gap:10px;min-width:0}
+#deliveryBook .gce-place-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#deliveryBook .gce-place-list button{flex-direction:column;gap:2px;padding:10px 4px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+#deliveryBook h4{margin:0;font-size:16px}
+#deliveryBook .gce-place-list button[aria-pressed=true] :is(strong,span,bdi){color:#fff}
+#deliveryBook .gce-place-list span{font-size:13px;font-weight:500;max-width:100%}
+#deliveryBook .gce-check{margin-block-start:16px}
+#deliveryBook [data-address-remove]{border-color:currentColor;color:var(--danger,#b83131)}
+#deliveryBook [data-address-remove][aria-pressed=true]{background:#952638;color:#fff}
+#deliveryBook .gce-settings-msg{font-size:14px;padding-block-start:8px}
+#deliveryBook [role=alert]{color:var(--danger,#b83131)}
+@container (max-width:245px){#deliveryBook .gce-place-list{grid-template-columns:1fr}}
+
+.gc-erbil .gce-file{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.gc-erbil .gce-file input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.gc-erbil .gce-file:focus-within{outline:2px solid var(--e-link);outline-offset:3px}

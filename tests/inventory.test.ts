@@ -82,3 +82,38 @@ Deno.test('Damage image privacy, server only paths, correct actor, duplicate, ch
  m.db.storage.getBucket=()=>({data:{id:'gc-operations-evidence',public:true}})
  await fails(()=>attach(m.db,actor,key,parcel,'damage',frame()),'photo_unavailable')
 })
+
+Deno.test('Domestic carrier requires verified Erbil access before proof upload and checks the same request at commit',async()=>{
+ const event={kind:'send',key,request:parcel,actor:parcel,version:'a'.repeat(64),carrier:'Courier',
+   tracking:'local-234',photo:frame(),confirmed:true}
+ for(const role of ['warehouse_china','warehouse_uae','driver','accountant','finance','viewer']){
+   const x=mock(role)
+   for(const action of ['iraq_log','iraq_proof','iraq_event'])check((await x.call(action,event)).status===403)
+   check(!x.files.size&&!x.log.length)
+ }
+ const x=mock('warehouse_erbil')
+ for(const patch of [{confirmed:false},{tracking:'%'},{version:'old'},{kind:'invalid'},{kind:'send',pin:'01234567'}]){
+   check((await x.call('iraq_event',{...event,...patch})).status===400)
+ }
+ check(!x.log.length&&!x.files.size)
+ const db=x.db as unknown as Row
+ db.storage.getBucket=()=>({data:{id:'warehouse-receipts',public:false}})
+ db.rpc=()=>({error:{message:'gc_choice_changed'}})
+ check((await x.call('iraq_event',event)).status===409&&!x.files.size)
+ const calls:Row[]=[]
+ db.rpc=(name:string,a:Row)=>{
+   check(name==='gc_iraq_event_v1');calls.push(a)
+   check(a.p_actor===actor&&a.p_tracking==='LOCAL-234'&&a.p_request===parcel&&!a.p_note&&!a.photo)
+   if(!a.p_commit)return {data:{ready:true}}
+   check(x.files.size===1&&x.intents.get(key)?.subject===parcel)
+   return {data:{saved:key,remaining:1}}
+ }
+ check((await x.call('iraq_event',event)).body.saved===key&&calls.length===2)
+ db.rpc=(name:string,a:Row)=>{
+   check(name==='gc_iraq_proof_v1'&&a.p_actor===actor&&a.p_request===parcel)
+   return {data:{purpose:'delivery'}}
+ }
+ check((await x.call('iraq_proof',{request:parcel,key})).body.image==='data:image/jpeg;base64,'+event.photo)
+ db.rpc=()=>({data:{replayed:true,saved:key}})
+ check((await x.call('iraq_event',event)).body.replayed&&x.files.size===1)
+})

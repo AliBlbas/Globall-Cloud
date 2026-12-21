@@ -105,12 +105,17 @@ export async function customerCargoLines(service: any, customerId: string) {
       service.from('cargo_loads')
         .select('id,load_code,status,origin,mode,billing_unit,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at')
         .in('id', loadIds),
-      service.from('gc_erbil_current_v1').select('item_id,mode').eq('customer_id',customerId)
+      service.from('gc_erbil_portal_v1').select('item_id,mode,carrier,tracking,transit,sent_at,finished_at').eq('customer_id',customerId)
         .in('item_id',items.map(item=>item.id)),
     ])
     const selected = new Map<string,string>()
+    const local = new Map<string,Record<string,unknown>>()
     if (!instructions.error) for (const entry of instructions.data || []) {
       if (['forward','pickup','hold'].includes(entry.mode)) selected.set(entry.item_id,entry.mode)
+      if (['carrier','returned','delivered'].includes(entry.transit)) {
+        local.set(entry.item_id,{state:entry.transit,carrier:entry.carrier,tracking:entry.tracking,
+          sent:entry.sent_at,finished:entry.finished_at})
+      }
     }
     if (loadError) throw loadError
     const loadById = new Map<string, Record<string, any>>((loads || []).map((load: Record<string, any>) => [String(load.id), load]))
@@ -180,6 +185,7 @@ export async function customerCargoLines(service: any, customerId: string) {
         mode: ['land', 'air', 'sea'].includes(String(load.mode)) ? String(load.mode) : 'land',
         billing_unit: unit,
         stage,
+        ...(local.has(item.id) ? {local_delivery:local.get(item.id)} : {}),
         ...(stage==='erbil' && selected.has(item.id) ? { erbil_choice: selected.get(item.id) } : {}),
         gc_code: item.gc_code || null,
         item_type: item.item_type,
@@ -216,6 +222,20 @@ export async function customerCargoLines(service: any, customerId: string) {
     console.warn('[customer-self] cargo lines unavailable', String((failure as any)?.message ?? failure))
     return []
   }
+}
+// Optional, private and derived from current receipts. An unavailable notice
+// must never prevent a customer seeing their goods or starting a request.
+export async function customerErbilNotice(service: any, user: string, customer: string,
+  lines: Record<string, any>[], inApp: boolean) {
+  if (!inApp || !lines.some(row=>row.stage==='erbil' && row.erbil_choice==='hold') ||
+    !lines.some(row=>row.stage==='erbil' && !row.erbil_choice)) return null
+  try {
+    const {data:n,error}=await service.rpc('gc_erbil_notice_v1',{p_user:user,p_customer:customer})
+    if (error || !n || !['loads','parcels'].includes(n.unit) || !/^[a-f0-9]{64}$/.test(n.token) ||
+      !Number.isSafeInteger(n.held) || n.held<1 || !Number.isSafeInteger(n.new) || n.new<1 ||
+      !lines.some(row=>row.id===n.item && row.stage==='erbil' && !row.erbil_choice)) return null
+    return {item:n.item,unit:n.unit,held:n.held,new:n.new,token:n.token}
+  } catch { return null }
 }
 // What the customer owes for cargo and the payments they made (voided
 // payments are left out). Their own balance row only; null when they have no
@@ -400,6 +420,26 @@ Deno.serve(async (req) => {
     if (req.method === 'POST') {
       // The request body was parsed once above; reusing it avoids consuming the stream twice.
 
+      if (action === 'delivery_preferences') {
+        // Treat customer as a navigation guard only. The directory and session
+        // supply both identities, including on stale or relinked devices.
+        if (data.customer !== customer.id) return json(req,{error:'conflict'},409)
+        const value=data.value
+        if (Object.keys(data).some(k=>!['customer','value'].includes(k)) || (value!==null &&
+          (!value || typeof value!=='object' || Array.isArray(value) || JSON.stringify(value).length>1800)))
+          return json(req,{error:'invalid'},400)
+        const {data:preferences,error}=await service.rpc('gc_delivery_preferences_v1',{
+          p_customer:customer.id,p_user:user.id,p_value:value
+        })
+        if (error || !preferences) {
+          if (error?.message==='gc_invalid') return json(req,{error:'invalid'},400)
+          if (error?.message==='gc_forbidden') return json(req,{error:'forbidden'},403)
+          if (error?.message==='gc_conflict') return json(req,{error:'conflict'},409)
+          return json(req,{error:'unavailable'},503)
+        }
+        return json(req,{ok:true,preferences})
+      }
+
       if (action === 'erbil_choice' || action === 'erbil_request') {
         const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
         const save = action === 'erbil_request'
@@ -408,7 +448,7 @@ Deno.serve(async (req) => {
             typeof data.value !== 'object' || Array.isArray(data.value) ||
             (data.value as Record<string,unknown>).confirmed !== true || JSON.stringify(data.value).length > 4000)))
           return json(req,{error:'invalid'},400)
-        const {data: choice,error} = await service.rpc('gc_erbil_choice_v1',{
+        const {data: choice,error} = await service.rpc('gc_erbil_choice_v2',{
           p_user:user.id,p_customer:customer.id,p_actor:null,p_item:data.item,p_key:save?data.key:null,
           p_value:save ? {...(data.value as Record<string,unknown>),source:'portal'} : null,
         })
@@ -923,6 +963,7 @@ Deno.serve(async (req) => {
     const secondFailure=secondResults.find((result:any)=>result?.error)
     if(secondFailure?.error)throw secondFailure.error
     const cargoLines=await cargoLinesPromise
+    const erbilNotice=await customerErbilNotice(service,user.id,customer.id,cargoLines,preferences.data?.in_app_enabled!==false)
     const cargoAccount=await cargoAccountPromise
     const prealerts=await prealertsPromise
     return json(req,{
@@ -941,7 +982,7 @@ Deno.serve(async (req) => {
       shipments:safeShipments,cargo_items:ownCargoRows,notifications:customerNotifications,
       quotes:quotes.data||[],documents,pods:pods.data||[],invoices,
       payments:payments.data||[],customer_transactions:customerTransactions.data||[],events:events.data||[],ledger:ledger.data||[],receipts:customerReceipts,
-      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,cargo_account:cargoAccount,prealerts,
+      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,erbil_notice:erbilNotice,cargo_account:cargoAccount,prealerts,
       notification_preferences:preferences.data||{email_enabled:false,whatsapp_enabled:false,sms_enabled:false,in_app_enabled:true}
     })
   } catch (error) {

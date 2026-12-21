@@ -1,6 +1,8 @@
 // Loaded on demand in the customer portal and the Erbil operations dialog.
 // Shared requests never use local storage, location parameters, or a customer ID from the browser.
 const labels = {
+  myPlaces:['ناونیشانە پاشەکەوتکراوەکانم','عناويني المحفوظة','My saved addresses'],
+  holdAlert:['لە ڕێکخستنەکان دەتوانیت ئاگاداریی گەیشتنی باری نوێ چالاک بکەیت.','يمكنك تفعيل تنبيه وصول شحنة جديدة من الإعدادات.','You can turn on new load alerts in Settings.'],
   heading: ["داواکارییەکانی هەولێر","طلبات أربيل","Erbil requests"],
   lead: ["بۆ کاڵاکەت لە هەولێر چی هەڵدەبژێریت؟","ماذا تختار لبضاعتك في أربيل؟","How would you like to receive your goods?"],
   staffLead: ["داواکاریی کڕیار تۆمار بکە","سجّل طلب الزبون","Record the customer’s request"],
@@ -70,6 +72,30 @@ const labels = {
   pickupTab: ["وەرگرتن لە ئۆفیس","استلام من المكتب","Office pickup"],
   holdTab: ["هێڵدراو لە کۆگا","محفوظة في المستودع","On hold"],
   next: ["باری نوێ گەیشت","وصلت شحنة جديدة","New load arrived"],
+  sendLocal: ["ڕادەستکردن بە کۆمپانیا","تسليم لشركة النقل","Hand to carrier"],
+  actualDelivery:["کڕیار وەریگرت","استلم الزبون","Recipient received goods"],
+  bringBack:["گەڕایەوە بۆ کۆگا","عادت إلى المستودع","Returned to warehouse"],
+  transitTab:["لای کۆمپانیا","لدى الناقل","With carrier"],
+  returnTab:["گەڕاوە","مرتجعة","Returned"],
+  localLog:["مێژوو و پسوڵەکان","السجل والإيصالات","History and receipts"],
+  outside:["کاڵاکەت لای کۆمپانیای گەیاندنە.","بضاعتك لدى شركة التوصيل.","Your goods are with the carrier."],
+  backAgain:["کاڵاکە گەڕاوەتەوە هەولێر. تکایە شێوازی وەرگرتن دووبارە دیاری بکە.","عادت البضاعة إلى أربيل. اختر طريقة الاستلام مجدداً.","Back in Erbil. Please choose how you want to receive your goods again."],
+  receiptPhoto:["وێنەی پسوڵە","صورة الإيصال","Carrier receipt"],
+  returnPhoto:["بەڵگەی گەڕاندنەوە","إثبات الإرجاع","Return proof"],
+  trackingHere:["تراک نەمبەری ناوخۆ","رقم التتبع المحلي","Local tracking number"],
+  finalOnly:["تەنها کاتێک کڕیار خۆی کاڵاکەی وەرگرت، گەیاندن پشتڕاست بکەرەوە.","أكّد التوصيل فقط عند استلام الزبون البضاعة.","Confirm delivery only when the recipient has the goods."],
+  reviewTab: ["پێویستی بە بەدواداچوونە","بحاجة إلى متابعة","Needs follow-up"],
+  unsent: ["ئامادەیە بۆ ناردن","جاهزة للإرسال","Ready to send"],
+  undecided: ["شێوازی وەرگرتن دیاری نەکراوە","لم تحدد طريقة الاستلام","No choice yet"],
+  unfinished: ["وەرگرتن تەواو بکە","أكمل الاستلام","Finish receiving"],
+  uncollected: ["کڕیار وەری نەگرتووە","لم يستلمها الزبون","Awaiting collection"],
+  age: ["ماوە لە هەولێر","المدة في أربيل","Time in Erbil"],
+  today: ["کەمتر لە ٢٤ کاتژمێر","أقل من ٢٤ ساعة","Under 24 hours"],
+  days: ["ڕۆژ","يوم","days"],
+  oneDay: ["یەک ڕۆژ","يوم واحد","1 day"],
+  ages: ["ماوە لە یەکەم وەرگرتنەوە لە هەولێر","من أول استلام في أربيل","Since first receipt in Erbil"],
+  filters:["گەڕان و فلتەری زیاتر","بحث وفلاتر إضافية","Search and more filters"],
+  oldest: ["یەکەم جار کۆنترین باری پێویست بە بەدواداچوون دەبینیت.","تظهر أقدم الشحنات التي تحتاج إلى متابعة أولاً.","Oldest follow-ups appear first."],
   allCities: ["هەموو شارەکان","كل المدن","All cities"],
   search: ["گەڕان","بحث","Search"],
   query: ["کۆدی GC، ناو، بار یان شار","رمز GC أو الاسم أو الشحنة أو المدينة","GC code, name, load or city"],
@@ -170,8 +196,20 @@ function overview(r, staff){
     <div><strong>${loadName(r.code)}</strong>${identity?' · '+identity:''}</div>
     <div>${bdi(r.goods)} · ${quantity(r)}</div>
     <small>${t('scope')}</small>
-    ${r.assigned ? `<p class="gce-alert">${t('inRoute')}</p>` :
+    ${r.local_delivery ? '' : r.assigned ? `<p class="gce-alert">${t('inRoute')}</p>` :
       !r.ready ? `<p class="gce-note">${t('checking')}</p>` : ''}
+  </div>`;
+}
+function deliveryNote(r,staff){
+  const leg=r.local_delivery;
+  if(!leg)return '';
+  return `<div class="gce-leg">
+    <strong>${t(leg.state==='returned'?'backAgain':'outside')}</strong>
+    <span>${bdi(leg.carrier)} · ${stamp(leg.sent)}</span>
+    <span>${t('trackingHere')} · ${bdi(leg.tracking,'ltr')}</span>
+    ${leg.finished?`<small>${stamp(leg.finished)} ${bdi(leg.return_note||'')}</small>`:''}
+    ${staff?button(t('receiptPhoto'),'data-gce-slip'):''}
+    ${staff&&leg.outcome?button(t('returnPhoto'),'data-gce-return-proof'):''}
   </div>`;
 }
 function details(r, staff){
@@ -183,9 +221,14 @@ function details(r, staff){
     <strong>${icon(req.mode)}${modeLabel(req.mode,staff)}</strong>
     ${req.mode==='forward' ? contact(req) : `<span>${t(req.mode+'Hint')}</span>`}
     ${req.combined ? `<span>${t('joined')}</span>` : ''}
-    ${canRelease?'<small>'+t('proofHint')+'</small>':''}
+    ${deliveryNote(r,staff)}
+    ${!staff&&req.mode==='hold'?`<small>${t('holdAlert')}</small>`:''}
+    ${canRelease?'<small>'+t(req.mode==='forward'?'finalOnly':'proofHint')+'</small>':''}
     <div class="gce-actions">
-      ${canRelease?button(t('handover'),'data-gce-handover','gce-main'):''}
+      ${staff&&req.mode==='forward'&&r.manifest?.ready&&!r.assigned&&!r.local_delivery?button(t('sendLocal'),'data-iraq="send"','gce-main'):''}
+      ${staff&&r.local_delivery?.state==='carrier'&&r.manifest?.ready?
+        button(t('actualDelivery'),'data-iraq="delivered"','gce-main')+button(t('bringBack'),'data-iraq="returned"'):''}
+      ${canRelease?button(t(req.mode==='forward'?'actualDelivery':'handover'),'data-gce-handover',req.mode==='forward'?'':'gce-main'):''}
       ${r.assigned?'':button(t('edit'),'data-choice-edit')}
     </div>
   </section>`;
@@ -193,9 +236,28 @@ function details(r, staff){
 const history = rows => !rows?.length ? '' : `<details class="gce-history"><summary>${t('history')}</summary>${rows.map(h=>
   `<div><span>${modeLabel(h.mode,true)} · ${source(h.source)}${h.operator?' · '+bdi(h.operator):''}</span>${stamp(h.at)}</div>`
 ).join('')}</details>`;
+
+export const savedSlots = ['home','shop','office'];
+export const slotLabel = key => local({
+  home:['ماڵ','المنزل','Home'],shop:['دوکان','المتجر','Shop'],office:['ئۆفیس','المكتب','Office']
+}[key]);
+export function addressFields(active={}){
+  const other = !!active.city && !cities.some(c=>c[1]===active.city);
+  return `<label>${t('city')}<select name="city" required>${option('',t('choose'))}
+        ${cities.map(c=>option(c[1],local(c),active.city)).join('')}
+        ${option('other',t('other'),other?'other':'')}</select></label>
+      <label data-gce-other hidden>${t('writeCity')}<input name="other" dir="auto" maxlength="42" value="${esc(other?active.city:'')}" required></label>
+      <label class="gce-wide">${t('address')}<input name="address" dir="auto" maxlength="200" value="${esc(active.address)}" required></label>`;
+}
+function shortcuts(r){
+  const available=savedSlots.filter(key=>r.saved_slots?.includes(key));
+  return available.length?`<div class="gce-wide gce-slots" data-gce-slots>
+    <small>${t('myPlaces')}</small>
+    <div class="gce-actions">${available.map(key=>button(slotLabel(key),`data-gce-pick="${key}"`)).join('')}</div>
+  </div>`:'';
+}
 function editor(r, staff, contact, from){
   const active = r.current || {};
-  const other = !!active.city && !cities.some(c=>c[1]===active.city);
   const mode = active.mode || (r.is_held ? 'hold' : '');
   return `<form data-gce-form autocomplete="off" novalidate>
     <fieldset class="gce-modes"><legend>${t(staff?'staffLead':'lead')}</legend>
@@ -206,11 +268,8 @@ function editor(r, staff, contact, from){
     </fieldset>
     <div class="gce-grid" data-gce-address hidden>
       ${from ? button(t('useAddress')+' '+bdi(from.code,'ltr'),'data-gce-reuse','gce-wide') : ''}
-      <label>${t('city')}<select name="city" required>${option('',t('choose'))}
-        ${cities.map(c=>option(c[1],local(c),active.city)).join('')}
-        ${option('other',t('other'),other?'other':'')}</select></label>
-      <label data-gce-other hidden>${t('writeCity')}<input name="other" dir="auto" maxlength="42" value="${esc(other?active.city:'')}" required></label>
-      <label class="gce-wide">${t('address')}<input name="address" dir="auto" maxlength="200" value="${esc(active.address)}" required></label>
+      ${!staff?shortcuts(r):''}
+      ${addressFields(active)}
       ${contact ? button(t('myContact')+' · '+bdi('••• '+contact.phone.slice(-4),'ltr'),'data-gce-self','gce-wide') : ''}
       <label>${t('recipient')}<input name="recipient" dir="auto" maxlength="100" value="${esc(active.recipient)}" required></label>
       <label>${t('phone')}<input name="phone" dir="ltr" type="tel" inputmode="tel" maxlength="24" placeholder="07XX XXX XXXX" value="${esc(active.phone)}" required></label>
@@ -267,7 +326,7 @@ function formData(f, r, staff) {
 }
 
 // One open customer panel or staff dialog owns the response and the retry key.
-export function mount({host,item,call,active,initial,staff=false,profile,addressSource,changed,busy,release,session={}}) {
+export function mount({host,item,call,active,initial,staff=false,profile,addressSource,changed,busy,release,staffBind,session={}}) {
   let live = true, serial = 0, saving = false;
   let localize, pendingLanguage = false;
   const current = () => live && active() && host.isConnected;
@@ -291,6 +350,7 @@ export function mount({host,item,call,active,initial,staff=false,profile,address
       else field.value = prior.value;
     }
     const reuse = q('[data-gce-reuse]');
+    const slots=q('[data-gce-slots]');
     const {city,other,address} = f.elements;
     const hasPlace = () => Boolean(city.value || other.value || address.value);
     const sync = () => {
@@ -298,6 +358,7 @@ export function mount({host,item,call,active,initial,staff=false,profile,address
       q('[data-gce-address]').hidden = mode!=='forward';
       q('[data-gce-other]').hidden = city.value!=='other';
       if (reuse) reuse.hidden = hasPlace();
+      if (slots) slots.hidden = hasPlace();
       q('[data-gce-pay]').hidden = mode!=='forward';
       const combine = q('[data-gce-combine]');
       if (combine) combine.hidden = !mode || mode==='hold';
@@ -316,24 +377,42 @@ export function mount({host,item,call,active,initial,staff=false,profile,address
         q('[type=submit]').disabled=true;
       }
     };
+    const applyPlace=dest=>{
+      if (!dest?.city || !dest?.address || dest.address.length>200 || dest.city.length>42) throw Error('noAddress');
+      city.value=cityValue(dest.city);
+      other.value='';
+      if (!city.value || city.value==='other') {city.value='other';other.value=dest.city;}
+      address.value=dest.address;
+      address.dispatchEvent(new Event('input',{bubbles:true}));
+      address.focus();
+    };
+    let picking=0;
+    for (const pick of f.querySelectorAll('[data-gce-pick]')) pick.onclick=async()=>{
+      if (!current() || saving || hasPlace() || f.elements.mode.value!=='forward') return;
+      const seq=++picking;
+      const valid=()=>seq===picking && current() && f.isConnected && !saving && !hasPlace() && f.elements.mode.value==='forward';
+      const slot=pick.dataset.gcePick;
+      pick.textContent=t('loading');
+      try {
+        const out=await call('delivery_preferences',{customer:profile.id,value:{op:'pick',slot}});
+        if (valid()) applyPlace(out.preferences?.place);
+      } catch {if(valid())warn('noAddress')}
+      finally {pick.textContent=slotLabel(slot)}
+    };
     if (reuse) reuse.onclick = async () => {
       if (!current() || saving || reuse.disabled || hasPlace() || f.elements.mode.value!=='forward') return;
+      const seq=++picking;
       const label = [...reuse.childNodes];
       reuse.disabled = true;
       reuse.textContent = t('loading');
       try {
         const result = await call('erbil_choice',{item:from.item});
         const dest = result.current;
-        if (!current() || !f.isConnected || saving || reuse.hidden || hasPlace() || f.elements.mode.value!=='forward') return;
-        if (result.item!==from.item || !result.available || dest?.mode!=='forward' ||
-            !dest.city || !dest.address || dest.address.length>200 || dest.city.length>42) throw Error('noAddress');
-        city.value=cityValue(dest.city);
-        if (!city.value || city.value==='other') { city.value='other'; other.value=dest.city; }
-        address.value=dest.address;
-        address.dispatchEvent(new Event('input',{bubbles:true}));
-        address.focus();
+        if (seq!==picking || !current() || !f.isConnected || saving || reuse.hidden || hasPlace() || f.elements.mode.value!=='forward') return;
+        if (result.item!==from.item || !result.available || dest?.mode!=='forward') throw Error('noAddress');
+        applyPlace(dest);
       } catch {
-        if (current() && f.isConnected && !saving && !hasPlace() && f.elements.mode.value==='forward') warn('noAddress');
+        if (seq===picking && current() && f.isConnected && !saving && !hasPlace() && f.elements.mode.value==='forward') warn('noAddress');
       } finally {
         reuse.replaceChildren(...label);
         reuse.disabled = false;
@@ -356,6 +435,7 @@ export function mount({host,item,call,active,initial,staff=false,profile,address
       f.oninput({target:self});
     };
     f.oninput = e => {
+      if ([city,other,address].includes(e?.target) || e?.target?.name==='mode') ++picking;
       sync();
       if (!e) return;
       if (!q('[data-choice-retry]')) msg.hidden = true;
@@ -429,6 +509,7 @@ export function mount({host,item,call,active,initial,staff=false,profile,address
     show((r.item && r.item!==original?button(t('back'),'data-choice-return'):'')+
       (success?`<div class="gce-saved" role="status">${t('done')}</div>`:'')+content);
     const on = (sel, fn) => {const el=host.querySelector(sel);if(el)el.onclick=()=>{if(current()&&!saving)fn()}};
+    if(staff)staffBind?.(host,r);
     on('[data-gce-handover]',()=>release?.(r));
     on('[data-choice-return]',()=>read(original));
     on('[data-choice-next]',()=>read(r.next.item));
@@ -471,23 +552,38 @@ export async function load(c,p) {
     if(typeof data.available!=='boolean'||(data.available&&(data.item!==p.item||!data.version)))throw Error('unavailable');
     return {detail:true,data:{...data,item:p.item}};
   }
-  const data = await c.call('erbil_board',{tab:p.tab||'all',find:cityValue(p.find)||'',city:p.city||'',skip:p.skip||0});
+  const data = await c.call('erbil_board',{tab:p.tab||'all',find:cityValue(p.find)||'',city:p.city||'',skip:p.skip||0,days:p.days||0});
   if (!Array.isArray(data.rows)||!data.counts||!Array.isArray(data.cities)) throw Error('unavailable');
   return data;
 }
-const tabs = {all:'all',waiting:'waiting',forward:'forwardTab',pickup:'pickupTab',hold:'holdTab',next:'next'};
+const tabs = {all:'all',review:'reviewTab',waiting:'waiting',forward:'forwardTab',unsent:'unsent',carrier:'transitTab',returned:'returnTab',pickup:'pickupTab',hold:'holdTab',next:'next'};
+function ageLabel(n){
+  if(n===0)return t('today');
+  if(n===1)return t('oneDay');
+  if(lang()==='ar'&&n===2)return 'يومان';
+  return bdi(n,'ltr')+' '+(lang()==='ar'&&n<=10?'أيام':t('days'));
+}
+function ageFilter(r){
+  if(!r.ages)return '';
+  return `<div class="gce-ages" role="group" aria-label="${t('ages')}"><small>${t('ages')}</small>
+    ${[0,3,7,14].map(day=>button(`<span>${day?bdi(day+'+','ltr')+' '+(lang()==='ar'&&day<=10?'أيام':t('days')):t('all')}</span>
+      <b>${bdi(r.ages[day]||0,'ltr')}</b>`,`data-gce-days="${day}" aria-pressed="${r.days===day}"`)).join('')}</div>`;
+}
 function row(b,index) {
-  return `<article class="gce-row" data-state="${esc(b.mode)}">
+  return `<article class="gce-row" data-state="${esc(b.transit||b.mode)}">
     <div class="gce-summary">
       <div><strong>${b.gc_code?bdi(b.gc_code,'ltr')+' · ':''}${bdi(b.customer_label||'—')}</strong> · ${loadName(b.load_code)}</div>
       <small>${bdi(b.goods)} · ${quantity(b)}</small>
+      ${Number.isInteger(b.age_days)?`<span class="gce-age" data-age="${b.age_days>=14?14:b.age_days>=7?7:b.age_days>=3?3:0}">${t('age')} · ${ageLabel(b.age_days)}</span>`:''}
       <small>${[source(b.source),stamp(b.created_at||b.present_at)].filter(Boolean).join(' · ')}</small>
     </div>
     <div class="gce-status">
-      <strong>${t(tabs[b.mode])}${b.city?' · '+bdi(cityText(b.city)):''}</strong>
+      <strong>${t(tabs[b.transit||b.mode])}${b.city?' · '+bdi(cityText(b.city)):''}</strong>
+      ${b.tracking?`<small>${bdi(b.carrier)} · ${bdi(b.tracking,'ltr')}</small>`:''}
       ${b.next_arrived ? `<span class="gce-fresh">${t('newer')}</span>` : ''}
       ${b.combined?`<small>${t('joined')}</small>`:''}
-      ${b.assigned || !b.ready || b.mode!=='hold' ? `<small>${t(b.assigned?'route':b.ready?'ready':'partial')}</small>` : ''}
+      ${b.transit ? stamp(b.finished_at||b.sent_at) : b.attention && b.attention!=='new_load' ? `<span class="gce-action">${t(b.attention)}</span>`:
+       b.assigned || !b.ready || b.mode!=='hold' ? `<small>${t(b.assigned?'route':b.ready?'ready':'partial')}</small>` : ''}
     </div>
     ${button(t('open'),`data-gce-open="${index}" aria-label="${esc(t('open')+' '+(b.gc_code||b.customer_label||'')+' '+b.load_code)}"`)}
   </article>`;
@@ -495,16 +591,26 @@ function row(b,index) {
 export function draw(c,r) {
   if (r.detail) return `<div class="gc-erbil">${button(t('review'),'data-gce-back')}<div data-gce-detail></div></div>`;
   const p=c.params;
+  const primary=['all','review','unsent','next','carrier','returned'];
+  const choices=main=>Object.entries(tabs).filter(([key])=>primary.includes(key)===main).map(([tab,label])=>button(
+    `${t(label)}<span>${bdi(r.counts[tab]||0)}</span>`,`data-gce-tab="${tab}" aria-pressed="${r.tab===tab}"`)).join('');
+  const active=[!primary.includes(r.tab)&&t(tabs[r.tab]),p.city&&cityText(p.city),p.find].filter(Boolean);
   return `<div class="gc-erbil">
-    <div class="gce-tabs">${Object.entries(tabs).map(([tab,label])=>button(
-      `${t(label)}<span>${bdi(r.counts[tab]||0)}</span>`,`data-gce-tab="${tab}" aria-pressed="${tab===r.tab}"`)).join('')}</div>
+    <div class="gce-tabs">${choices(true)}</div>
+    ${ageFilter(r)}
+    <div class="gce-subtools">${button(t('localLog'),'data-gce-log')}
+    <details class="gce-more-filters">
+    <summary>${t('filters')}${active.length?' · '+bdi(active.join(' · ')):''}</summary>
+    <div class="gce-tabs">${choices(false)}</div>
     <form class="gce-search" data-gce-filter>
       <label>${t('query')}<input name="find" type="search" dir="auto" maxlength="100" value="${esc(p.find)}"></label>
       <label>${t('city')}<select name="city">${option('',t('allCities'))}
         ${r.cities.map(city=>option(city,cityText(city),p.city)).join('')}</select></label>
       <button class="gce-btn gce-main" type="submit">${t('search')}</button>
     </form>
-    ${r.tab==='forward'?`<div class="gce-note">${t('fee')}</div>`:''}
+    </details></div>
+    ${r.tab==='review'&&r.rows.length?`<small role="status">${t('oldest')}</small>`:''}
+    ${['forward','unsent'].includes(r.tab)?`<div class="gce-note">${t('fee')}</div>`:''}
     ${r.rows.length ? r.rows.map(row).join('') : `<p role="status">${t('empty')}</p>`}
     <div class="gce-actions">
       ${r.skip>0 ? button(t('prev'),'data-gce-prev'):''}
@@ -517,7 +623,14 @@ export function bind(c,r) {
   const box=c.box;
   if (r.detail) {
     const panel=mount({host:box.querySelector('[data-gce-detail]'),item:c.params.item,call:c.call,
-      active:c.current,staff:true,initial:r.data,session:r,release:detail=>{
+      active:c.current,staff:true,initial:r.data,session:r,staffBind:(host,detail)=>{
+        for(const b of host.querySelectorAll('[data-iraq]')) b.onclick=()=>c.go({iraq:b.dataset.iraq,item:detail.item,
+          ticket:detail.current.request,list:c.params.list||{}});
+        for(const [sel,key] of [['[data-gce-slip]',detail.local_delivery?.id],['[data-gce-return-proof]',detail.local_delivery?.outcome]]){
+          const btn=host.querySelector(sel);
+          if(btn&&key)window.GCProof.show(c,btn,'iraq_proof',{key,request:detail.current.request});
+        }
+      },release:detail=>{
         if(!c.current()||c.busy)return;
         c.dialog.close();
         window.gcCargoOps.delivery({items:[{id:detail.item,customer_label:detail.name}],code:detail.gc,
@@ -536,12 +649,14 @@ export function bind(c,r) {
     box.querySelector('[data-gce-back]').onclick=()=>c.go(c.params.list||{});
     return;
   }
+  box.querySelector('[data-gce-log]').onclick=()=>c.go({iraq:'log',list:c.params});
   const form=box.querySelector('[data-gce-filter]');
-  const filter=(tab=r.tab)=>c.go({tab,find:form.elements.namedItem('find').value.trim(),
-    city:['all','forward'].includes(tab)?form.elements.namedItem('city').value:'',skip:0});
+  const filter=(tab=r.tab,days=tab===r.tab?r.days||0:0,clear=false)=>c.go({tab,days,find:clear?'':form.elements.namedItem('find').value.trim(),
+    city:!clear&&['all','forward','unsent','carrier','returned'].includes(tab)?form.elements.namedItem('city').value:'',skip:0});
+  for(const el of box.querySelectorAll('[data-gce-days]')) el.onclick=()=>filter(r.tab,Number(el.dataset.gceDays));
   form.onsubmit=e=>{e.preventDefault();filter()};
-  form.elements.namedItem('city').onchange=e=>filter(e.target.value?'forward':r.tab);
-  for(const el of box.querySelectorAll('[data-gce-tab]')) el.onclick=()=>filter(el.dataset.gceTab);
+  form.elements.namedItem('city').onchange=e=>filter(e.target.value&&!['unsent','carrier','returned'].includes(r.tab)?'forward':r.tab,r.days||0);
+  for(const el of box.querySelectorAll('[data-gce-tab]')) el.onclick=()=>filter(el.dataset.gceTab,0,el.dataset.gceTab==='all');
   for(const el of box.querySelectorAll('[data-gce-open]')) el.onclick=()=>c.go({item:r.rows[+el.dataset.gceOpen].item_id,list:c.params});
   const prev=box.querySelector('[data-gce-prev]'),next=box.querySelector('[data-gce-more]');
   if (prev) prev.onclick=()=>c.go({...c.params,skip:Math.max(0,r.skip-20)});

@@ -14,6 +14,33 @@ begin
     grant select,insert on public.gc_loading_checks,public.gc_loading_departures to service_role;
     grant update(voided_at,reason,voided_by) on public.gc_loading_checks to service_role;
   end if;
+  if to_regclass('public.gc_iraq_shipments') is not null then
+    revoke execute on function public.gc_erbil_staff_v1(uuid),
+      public.gc_erbil_board_v2(uuid,text,text,text,int,int),
+      public.gc_erbil_attention_v1(uuid)
+      from public,anon,authenticated;
+    revoke all on public.gc_iraq_shipments,public.gc_iraq_results,public.gc_iraq_members,
+      public.gc_erbil_portal_v1,public.gc_erbil_followup_v1 from public,anon,authenticated,service_role;
+    grant select,insert on public.gc_iraq_shipments,public.gc_iraq_results,public.gc_iraq_members to service_role;
+    grant update(result_id) on public.gc_iraq_members to service_role;
+    grant select on public.gc_erbil_portal_v1,public.gc_erbil_followup_v1 to service_role;
+  end if;
+  if to_regprocedure('public.gc_iraq_manifest_v1(uuid,uuid)') is not null then
+    revoke execute on function public.gc_iraq_manifest_v1(uuid,uuid),
+      public.gc_iraq_event_v1(uuid,uuid,uuid,uuid,text,text,text,text,text,uuid,text,boolean),
+      public.gc_iraq_log_v1(uuid,text,int),
+      public.gc_iraq_proof_v1(uuid,uuid,uuid)
+      from public,anon,authenticated;
+  end if;
+  if to_regclass('public.gc_delivery_preferences') is not null then
+    revoke execute on function public.gc_erbil_choice_v2(uuid,uuid,uuid,uuid,uuid,jsonb),
+      public.gc_erbil_notice_v1(uuid,uuid),
+      public.gc_delivery_preferences_v1(uuid,uuid,jsonb)
+      from public,anon,authenticated;
+    revoke all on public.gc_delivery_preferences from public,anon,authenticated,service_role;
+    grant select,insert on public.gc_delivery_preferences to service_role;
+    grant update(addresses,combine_notice,dismissed,version,updated_at) on public.gc_delivery_preferences to service_role;
+  end if;
   if to_regclass('public.gc_erbil_requests') is not null then
     revoke execute on function public.gc_erbil_choice_v1(uuid,uuid,uuid,uuid,uuid,jsonb),
       public.gc_erbil_board_v1(uuid,text,text,text,int),
@@ -52,6 +79,16 @@ end $gc_restore_server$;
 -- Any part of a group requires every object in that group. An older backup with
 -- none of the new groups still uses its original validation path.
 with calls(area,signature) as (values
+  ('regional','public.gc_erbil_staff_v1(uuid)'),
+  ('regional','public.gc_erbil_board_v2(uuid,text,text,text,int,int)'),
+  ('regional','public.gc_erbil_attention_v1(uuid)'),
+  ('courier','public.gc_iraq_manifest_v1(uuid,uuid)'),
+  ('courier','public.gc_iraq_event_v1(uuid,uuid,uuid,uuid,text,text,text,text,text,uuid,text,boolean)'),
+  ('courier','public.gc_iraq_log_v1(uuid,text,int)'),
+  ('courier','public.gc_iraq_proof_v1(uuid,uuid,uuid)'),
+  ('book','public.gc_erbil_choice_v2(uuid,uuid,uuid,uuid,uuid,jsonb)'),
+  ('book','public.gc_erbil_notice_v1(uuid,uuid)'),
+  ('book','public.gc_delivery_preferences_v1(uuid,uuid,jsonb)'),
   ('onward','public.gc_erbil_choice_v1(uuid,uuid,uuid,uuid,uuid,jsonb)'),
   ('onward','public.gc_erbil_board_v1(uuid,text,text,text,int)'),
   ('onward','public.gc_erbil_handover_v1(uuid[],uuid,text,text,jsonb,text,jsonb)'),
@@ -67,6 +104,12 @@ with calls(area,signature) as (values
   ('finance','public.gc_day_review_v1(uuid,date,uuid,text)'),
   ('finance','public.gc_branch_month_v1(uuid,date)')
 ), objects(area,relation,kind,edits) as (values
+  ('regional','public.gc_iraq_shipments','r','{}'::text[]),
+  ('regional','public.gc_iraq_members','r',array['result_id']),
+  ('regional','public.gc_iraq_results','r','{}'::text[]),
+  ('regional','public.gc_erbil_portal_v1','v','{}'::text[]),
+  ('regional','public.gc_erbil_followup_v1','v','{}'::text[]),
+  ('book','public.gc_delivery_preferences','r',array['addresses','combine_notice','dismissed','version','updated_at']),
   ('onward','public.gc_erbil_requests','r','{}'::text[]),
   ('onward','public.gc_erbil_request_items','r','{}'::text[]),
   ('onward','public.gc_erbil_current_v1','v','{}'::text[]),

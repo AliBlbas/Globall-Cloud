@@ -1,6 +1,23 @@
 // Staff settings only. The server decides who can open each review. Never put
 // the appointment, audit data, login details or a second factor in storage.
 const messages = {
+    dailyRoutes:['پارسێلەکانی ئەمڕۆ بەپێی ڕێگا','طرود اليوم حسب المسار','Today’s parcels by route'],
+    routeHelp:['هەر پارسێلێک بە ژمارەی تراکی خۆی دەژمێردرێت، تەنانەت لە ناو کارتۆنی هاوبەش.','يُحتسب كل طرد برقم تتبعه حتى داخل كرتون مشترك.','Each carrier tracking number counts once, including parcels packed together.'],
+    routeIn:['وەرگیراو لە سەرچاوە','استلام المنشأ','Received at origin'],
+    routeOut:['بەرەو هەولێر','إلى أربيل','Sent to Erbil'],
+    routeHub:['گەیشتە هەولێر','وصل أربيل','Received in Erbil'],
+    routeEnd:['کڕیار وەریگرت','استلمه العميل','Received by customer'],
+    routeFlags:['ئاگاداریی کراوە','تنبيهات مفتوحة','Open alerts'],
+    localDay:['هەولێر · گەیاندنی ناوخۆ','أربيل · التوصيل المحلي','Erbil · Local delivery'],
+    localUnits:['ژمارەی پسوڵەکانی کۆمپانیای گەیاندن','عدد بوالص شركات التوصيل','Local carrier waybills'],
+    localSent:['ئەمڕۆ نێردرا','أُرسلت اليوم','Sent today'],
+    localBack:['ئەمڕۆ گەڕایەوە','أُعيدت اليوم','Returned today'],
+    localMoving:['ئێستا لای کۆمپانیایە','لدى الناقل حالياً','With carrier now'],
+    localQueue:['داواکارییەکانی هەولێر لە ئێستادا','طلبات أربيل حالياً','Erbil requests now'],
+    localReview:['بەدواداچوون','للمتابعة','Need follow-up'],
+    localWait:['ئامادەی ناردن','جاهزة للإرسال','Ready to send'],
+    localHeld:['ڕاگیراو','محفوظة','On hold'],
+    localNew:['ڕاگیراو و باری نوێ گەیشتووە','محفوظة مع وصول شحنة جديدة','On hold with a new arrival'],
     dailyOps:["کاری ئەمڕۆ","عمليات اليوم","Today’s operations"],
     dailyTime:["بە کاتی هەولێر","بتوقيت أربيل","Erbil time"],
     dayLabels:["پارسێلی وەرگیراو","طرود مستلمة","Parcels received"],
@@ -486,6 +503,21 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
         (value!=null&&Number.isFinite(Number(value))?Number(value).toLocaleString('en-US',{maximumFractionDigits:2}):'—')+'</bdi></dd></div>'
       const counts=v=>'<dl class="ga-metrics">'+metric('dayLabels',v.labels)+metric('dayLoaded',v.loaded)+
         metric('daySent',v.sent)+metric('dayArrived',v.received)+metric('dayDelivered',v.delivered)+metric('dayReviews',v.reviews)+'</dl>'
+      const ops=r.operations,hub=ops?.erbil,local=hub?.dispatch,queue=hub?.queue
+      const routes=Array.isArray(ops?.routes)&&local&&queue?
+        '<section class="ga-routes"><h3>'+t('dailyRoutes')+'</h3><p>'+t('routeHelp')+'</p>'+
+        '<div class="ga-rows">'+ops.routes.map(x=>
+          '<article class="ga-row"><div class="ga-summary"><strong>'+esc(t(x.origin)==='—'?x.origin:t(x.origin))+'</strong>'+
+          '<span>'+t('routeFlags')+' · '+bdi(String(x.flags))+'</span></div>'+
+          '<dl class="ga-metrics ga-flow">'+metric('routeIn',x.received)+metric('routeOut',x.sent)+
+          metric('routeHub',x.arrived)+metric('routeEnd',x.delivered)+'</dl></article>').join('')+'</div>'+
+        '<h3>'+t('localDay')+'</h3><dl class="ga-metrics ga-cash">'+metric('routeHub',hub.received)+
+        metric('routeEnd',hub.delivered)+'</dl><small>'+t('localUnits')+'</small>'+
+        '<dl class="ga-metrics ga-legs">'+metric('localSent',local.sent)+metric('localBack',local.returned)+
+        metric('localMoving',local.moving)+'</dl><small>'+t('localQueue')+'</small>'+
+        '<dl class="ga-metrics ga-flow">'+metric('localReview',queue.review)+metric('localWait',queue.unsent)+
+        metric('localHeld',queue.held)+metric('localNew',queue.newer)+'</dl></section>':
+        (r.origin.length?'<p>'+r.origin.map(x=>t(x.origin)+' '+bdi(String(x.incoming))).join(' · ')+'</p>':'')
       const ledger=r.cash.map(x=>'<article class="ga-row"><div class="ga-summary"><strong>'+t(x.branch==='hawler'?'erbil':x.branch)+
         ' · '+bdi(x.currency)+'</strong>'+(x.stale||x.counted==null?'<span>'+t(x.stale?'dayAgain':'dayCount')+'</span>':'')+
         '</div><dl class="ga-metrics ga-cash">'+metric('dayIn',x.receipts)+metric('dayOut',x.out)+metric('dayExpected',x.expected)+
@@ -494,7 +526,7 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
         bdi(String(x.actions))+'</summary>'+counts(x)+(x.latest?'<small>'+bdi(when(x.latest))+'</small>':'')+'</details>').join('')
       screen('daily','dailyOps','<p>'+t('dailyTime')+' · '+bdi(when(r.checked_at))+'</p>'+
         '<section class="ga-day-totals">'+counts(r.totals)+'</section>'+
-        (r.origin.length?'<p>'+r.origin.map(x=>t(x.origin)+' '+bdi(String(x.incoming))).join(' · ')+'</p>':'')+
+        routes+
         '<h3>'+t('dayOpen')+'</h3><dl class="ga-metrics ga-cash">'+metric('dayShort',r.alerts.missing??0)+metric('dayExtra',r.alerts.extra??0)+
         metric('dayDebts',r.reminders)+metric('dayUnassigned',r.unassigned)+'</dl><p>'+t('dayNotes')+'</p>'+
         '<h3>'+t('dayCash')+'</h3><div class="ga-rows">'+ledger+'</div>'+
