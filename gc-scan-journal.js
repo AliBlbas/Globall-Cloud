@@ -202,6 +202,9 @@
     for (const row of rows) {
       if (actor() !== owner) return;
       if (row.state === 'queued' && !await replay(row)) { schedule(); return; }
+      // Reloading or closing a confirmation must not advance this scan queue.
+      // Unrelated sessions can still drain while the operator decides.
+      if (row.state === 'load_review') return;
       if (row.state !== 'received' || !row.item) continue;
       if (!groups.has(row.item)) groups.set(row.item,[]);
       groups.get(row.item).push(row);
@@ -296,14 +299,18 @@
     const box = currentModal?.isConnected && currentModal.querySelector('[data-gc-pending]');
     if (box && currentModal.dataset.actor === owner) {
       const {esc,ltr} = kit();
+      const paused = new Set();
       box.innerHTML = (rows.length ? '' : '<p>'+done()+'</p>') + rows.map((r,index) => {
-        const waiting = r.state === 'received';
+        const behind = paused.has(r.session) && r.state === 'queued';
+        const waiting = r.state === 'received' || behind;
         const deciding = r.state === 'load_review' && r.conflict;
+        if (deciding) paused.add(r.session);
         const state = deciding ? tr('بارەکە جیاوازە، هێشتا تۆمار نەکراوە','شحنة مختلفة، لم يُسجل الاستلام بعد','Different load, receipt on hold')
           : r.reason === 'load_confirmation_changed' ? tr('بارەکە گۆڕاوە، دووبارە سکان بکە','تغيّرت الشحنة، أعد المسح','Load changed, scan again')
           : r.reason === 'wrong_receipt_line' ? tr('هی ڕیزە هەڵبژێردراوەکە نییە','لا يخص الصف المحدد','Outside the selected line')
           : r.reason === 'receipt_changed' ? tr('ڕیزەکە گۆڕاوە، دووبارە سکان بکە','تغيّر الصف، أعد المسح','Line changed, scan again')
           : r.reason === 'other_load' ? tr('گەیشت بۆ بارێکی تر','وصل لشحنة أخرى','Received on a different load')
+          : behind ? tr('چاوەڕێی بڕیاری سکانی پێشووە','بانتظار قرار المسح السابق','Waiting for the previous scan decision')
           : waiting ? tr('چاوەڕێی ناردنی کورتە','بانتظار إرسال الملخص','Summary pending')
           : r.state === 'queued' ? offline() : r.reason === 'duplicate_parcel' ? tr('پێشتر وەرگیراوە','مستلم سابقاً','Already received')
           : r.reason === 'load_not_receiving' ? tr('وەرگرتن داخراوە','الاستلام مغلق','Load closed') : changed();
@@ -328,7 +335,10 @@
     currentModal.querySelector('[data-retry-pending]').onclick = sync;
     await refresh().catch(() => warn(owner));
   }
-  const wake = () => { clearTimeout(timer); timer = 0; delay = 12000; sync(); };
+  const wake = () => {
+    if (currentModal?.isConnected && currentModal.dataset.actor !== actor()) kit().closeModal();
+    clearTimeout(timer); timer = 0; delay = 12000; sync();
+  };
   window.addEventListener('online',wake);
   window.addEventListener('gc:staff-verified',wake);
   window.addEventListener('pageshow',wake);

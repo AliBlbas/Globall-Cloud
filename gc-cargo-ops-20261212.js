@@ -35,6 +35,7 @@
   // One GC code written in different ways: GC-1005, gc 1005, GC1005.
   const gcKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const KU = [
+    [/Incomplete receipt/i, 'وەرگرتن پشتڕاست نەکرایەوە. دووبارە هەوڵ بدەرەوە.'],
     [/Not on the selected receipt line/i, 'ئەم بارکۆدە هی ڕیزە هەڵبژێردراوەکە نییە. تۆمار نەکرا.'],
     [/Receipt selection changed/i, 'زانیاریی بار گۆڕاوە، لیستەکە دووبارە بکەرەوە.'],
     [/Invalid or expired receipt code/i, 'کۆدەکە هەڵەیە یان کاتەکەی بەسەرچووە. لە کڕیار کۆدی نوێ بخوازە.'],
@@ -704,11 +705,16 @@
     const lines = new Map();      // line id → { it, c, loadCode, at }: per-customer progress
     const touched = new Set();
     const session = newSession(), staged = new Map(), forms = new Map();
-    const activeOperator = () => !journal?.owner || journal.owner === window.gcStaffIdentity?.id;
+    const operator = window.gcStaffIdentity?.id;
+    const activeOperator = () => !operator || operator === window.gcStaffIdentity?.id;
+    const checkOperator = () => {
+      if (m.isConnected && !activeOperator()) kit.closeModal();
+    };
     const journal = window.gcScanJournal?.start(session, () => {
       if (!running && m.isConnected) [...failed.keys()].forEach(k => enqueue(k,source));
     });
     let running = false, count = 0, source = 'keys', cam = null, refusedOpen = false;
+    let batchSize = 1;
     const back=m.querySelector('[data-rx-back]');
     back?.addEventListener('click',()=>{
       if(queue.length||failed.size||cam||running||!activeOperator())return;
@@ -724,7 +730,7 @@
       if(back)back.disabled=!!(queue.length||failed.size||cam);
       const parts = [];
       if (queue.length) parts.push('<span class="pill">⏳ ' + U(queue.length) + ' سکان دەنێردرێت…</span>');
-      if (failed.size) parts.push('<span class="gco-miss">⚠️ ' + U(failed.size) + ' سکان نەگەیشتە سێرڤەر</span> <button type="button" class="btn small-btn" data-retry>دووبارە ناردن</button>');
+      if (failed.size) parts.push('<span class="gco-miss">⚠️ <span>سکانی پشتڕاستنەکراوە</span> · ' + U(failed.size) + '</span> <button type="button" class="btn small-btn" data-retry>دووبارە ناردن</button>');
       if (failed.size) parts.push(retryNote(journal));
       if (refused.size) parts.push('<details class="gco-refused"' + (refusedOpen ? ' open' : '') + '><summary>✕ ' + U(refused.size) + ' کۆد وەرنەگیرا</summary>'
         + [...refused].slice(-40).reverse().map(([k, why]) => '<div>' + ltr(k) + ' <small class="muted">' + esc(why) + '</small></div>').join('') + '</details>');
@@ -749,6 +755,7 @@
     }
 
     function enqueue(raw, from) {
+      checkOperator();
       if (!m.isConnected) return;
       const code = cleanCode(raw);
       if (!code) return;
@@ -774,16 +781,41 @@
       drawQueue();
       pump();
     }
+    // Never delay a single scan to fill a batch. A successful single receipt
+    // negotiates support, so older servers and offline replay still work.
+    async function sendWaiting() {
+      if (batchSize < 2 || queue.length < 2 || navigator.onLine === false || !activeOperator()) return [];
+      const waiting = [];
+      for (const code of queue.slice(0,batchSize)) {
+        const form = forms.get(code);
+        if (!form || form.confirmed_load_id || form.confirmed_parcel_id || !/^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(code)) break;
+        waiting.push(form);
+      }
+      if (waiting.length < 2) return [];
+      await Promise.all(waiting.map(form => staged.get(form.tracking_number)));
+      if (navigator.onLine === false || !activeOperator()) return [];
+      try {
+        return await kit.postCartons(waiting,journal?.owner);
+      } catch (e) {
+        // Some labels may already have committed. Keep all unverified scans
+        // for the same operator instead of treating a batch error as a refusal.
+        batchSize = 1;
+        if (e?.status === 400 && e.body?.error === 'Unknown action') return [];
+        return waiting.map(form => ({code:form.tracking_number, unanswered:true}));
+      }
+    }
     async function pump() {
       if (running) return;
       running = true;
+      let replies = [];
       try {
         while (queue.length) {
           const code = queue[0];
           await staged.get(code);
+          if (!replies.length) replies = await sendWaiting();
           staged.delete(code);
           let held = false;
-          try { held = await sendOne(code) === 'held'; }
+          try { held = await sendOne(code,replies.shift()) === 'held'; }
           catch (e) { failed.set(code, err(e)); camStatus(ltr(code) + ' ' + esc(err(e)), 'bad'); }
           if (failed.has(code)) journal?.schedule();
           else {
@@ -792,6 +824,12 @@
           }
           queue.shift();
           drawQueue();
+          if (held) {
+            // The journal owns this decision and the rest of this queue.
+            // Never leave an earlier operator's results open for a new one.
+            if (m.isConnected) kit.closeModal();
+            break;
+          }
         }
       } finally {
         running = false;
@@ -802,9 +840,18 @@
         keepFocus();
       }
     }
-    async function checkIn(code) {
+    async function checkIn(code, reply) {
       const form = forms.get(code);
-      try { return await kit.postCarton(form,journal?.owner); }
+      try {
+        if (reply) {
+          if (reply.code !== code || reply.unanswered) throw new Error('Incomplete receipt');
+          if (reply.error) throw Object.assign(new Error(reply.error.error), {status:reply.status,body:reply.error});
+          return reply.receipt;
+        }
+        const receipt = await kit.postCarton(form,journal?.owner);
+        batchSize = kit.postCartons && Number.isInteger(receipt.receipt_batch) ? Math.min(6,receipt.receipt_batch) : 1;
+        return receipt;
+      }
       catch (e) {
         const conflict = kit.loadConflict(e,form);
         if (!conflict) throw e;
@@ -827,17 +874,20 @@
         return kit.postCarton(approved,journal?.owner);
       }
     }
-    async function sendOne(code) {
+    async function sendOne(code, reply) {
       let r;
       try {
-        if (navigator.onLine === false) { beep(false); failed.set(code,localState(journal)); camStatus(retryNote(journal),'warn'); return; }
-        r = await checkIn(code);
+        if (!activeOperator()) return 'held';
+        if (!reply && navigator.onLine === false) { beep(false); failed.set(code,localState(journal)); camStatus(retryNote(journal),'warn'); return; }
+        r = await checkIn(code,reply);
+        if (!activeOperator()) return 'held';
         if (r === 'held' || r === 'skipped') return r;
         if (r?.scan?.tracking_number !== code || !r.item?.id || !r.load?.id || !r.cartons || !r.load_cartons
             || (strict && (r.item.id!==selectedLine.item_id||r.load.id!==load.id))) throw new Error('Incomplete receipt');
       } catch (e) {
         // No answer, a server error or a lost login: keep the code to send again.
         // A clear "no" (not registered, load closed…) is listed instead.
+        if (!activeOperator()) return 'held';
         const retry = !e?.status || e.status >= 500 || [401,408,425,429].includes(e.status);
         const why = err(e);
         const outer = e?.body?.code === 'outer_required' && e.body.outer_code ? '<div class="gcp-outer">' + ltr(e.body.outer_code) + '</div>' : '';
@@ -917,14 +967,18 @@
     const observer = new MutationObserver(() => {
       if (document.getElementById('glModal') === m) return;
       observer.disconnect();
+      window.removeEventListener('gc:staff-verified',checkOperator);
       try { cam?.stop(); } catch { /* already closed */ }
-      if (queue.length) kit.toast(queue.length + ' سکان هێشتا دەنێردرێن…');
-      else if (failed.size) kit.toast(localState(journal), 'bad');
+      if (activeOperator()) {
+        if (queue.length) kit.toast(queue.length + ' سکان هێشتا دەنێردرێن…');
+        else if (failed.size) kit.toast(localState(journal), 'bad');
+      }
       if (!running) journal?.close();
       const S = kit.state;
       if (!running && S.loadId && touched.has(S.loadId) && activeOperator()) refreshLoad(S.loadId);
     });
     observer.observe(document.body, { childList: true });
+    window.addEventListener('gc:staff-verified',checkOperator);
     input.focus();
   }
 

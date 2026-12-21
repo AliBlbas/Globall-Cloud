@@ -44,7 +44,7 @@ function imageSource(value) {
   if(!/^<svg[\s>]/i.test(text)||!/<\/svg>\s*$/i.test(text))return ''
   return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(text)
 }
-export function staffSecurity({auth,owner,anchor,current,refresh}) {
+export function staffSecurity({auth,owner,anchor,current,refresh,onVerified}) {
   if(!current()||!owner||document.querySelector('#staffSecurity'))return
   const dialog=document.createElement('dialog')
   dialog.id='staffSecurity'
@@ -99,6 +99,7 @@ export function staffSecurity({auth,owner,anchor,current,refresh}) {
   }
   function draw(){
     if(!usable())return done()
+    if(phase==='active')onVerified?.()
     const code=dialog.querySelector('input[name=code]')?.value||''
     const checked=dialog.querySelector('input[name=ready]')?.checked
     dialog.dir=lang()===2?'ltr':'rtl'

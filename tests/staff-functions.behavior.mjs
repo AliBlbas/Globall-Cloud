@@ -1273,7 +1273,59 @@ for (const who of ['warehouse_uae', 'driver', 'finance', 'wh-china']) {
       load.status==='arrived' && load.receipt_status===want && load.cartons_missing===100-scanned && load.carton_lines_unknown===unknown,JSON.stringify(load))
   }
 }
+{
+  const who = 'warehouse_erbil', codes = [STK1,STK2,'JTE111222333']
+  const batch = (patch={},role=who) => post(role,{action:'erbil_scan_batch',data:{scope:'load',load_id:L2,codes,...patch}})
+  reset(); addStickers()
+  for (const role of ['driver','warehouse_uae','wh-china','finance']) {
+    const res = await batch({},role)
+    ok('batch enforces Erbil role for '+role,res.status===403 && !fixtures.__rpc.length)
+  }
+  for (const patch of [{codes:[]},{codes:[STK1]},{codes:[STK1,STK1]},{codes:[STK1,'bad label']},
+      {codes:Array.from({length:7},(_,i)=>STK1+i)}, {codes:[STK1,null]}, {scope:'line'}, {scope:'any'},
+      {scope:'all'}, {load_id:null}, {item_id:IT1}, {confirmed_load_id:L1,confirmed_parcel_id:C1},
+      {scope:'line',item_id:IT1,version:'invalid'}]) {
+    const res = await batch(patch)
+    ok('invalid receipt group rejected before the first write '+JSON.stringify(patch),res.status===400 && !fixtures.__rpc.length)
+  }
+  let res = await batch()
+  ok('one guarded transaction per carton in order with correct running totals',res.status===200 &&
+    res.body.results?.length===3 && res.body.results.every(({code,receipt},i)=>code===codes[i] &&
+      receipt.scan.first_scan && receipt.cartons.in_erbil===i+1 && receipt.load.id===L2) &&
+    fixtures.__rpc.length===3 && fixtures.__rpc.every(({name,args},i)=>name==='cargo_erbil_scan_v2' &&
+      args.p_tracking===codes[i] && args.p_expected_load===L2 && args.p_actor===who && !args.p_confirmed_load), JSON.stringify(res.body))
+  res = await batch()
+  ok('a lost batch reply cannot duplicate counts, audit entries or customer notices',res.status===200 &&
+    res.body.results.every(({receipt})=>!receipt.scan.first_scan && receipt.cartons.in_erbil===3) &&
+    fixtures.__writes.filter(w=>w.table==='staff_activity_log').length===3 &&
+    fixtures.__writes.filter(w=>w.table==='customer_notifications').length===1)
+  reset(); addStickers()
+  fixtures.cargo_parcels.find(p=>p.tracking_number===STK2).load_id=L1
+  res = await batch()
+  const stop = res.body.results?.[1]
+  ok('another load stops this group before any later carton, preserving the exact decision',res.status===200 &&
+    res.body.results?.length===2 && res.body.results[0].receipt.scan.first_scan &&
+    stop?.status===409 && stop.code===STK2 && stop.error.code==='load_confirmation_required' &&
+    stop.error.expected_load.id===L2 && stop.error.actual_load.id===L1 && stop.error.parcel_id===barcodeId &&
+    fixtures.__rpc.length===2 && fixtures.cargo_parcels.filter(p=>p.erbil_scanned_at).length===1, JSON.stringify(res.body))
+  reset(); addStickers()
+  const version = '7'.repeat(64)
+  fixtures.__rpcResults.gc_scan_receipt_line_v1=a=>{
+    if (a.p_tracking===STK2) throw new Error('gc_wrong_receipt_line')
+    return fixtures.__rpcResults.cargo_erbil_scan_v2({p_expected_load:a.p_load,p_tracking:a.p_tracking})
+  }
+  res = await batch({scope:'line',item_id:IT1,version})
+  ok('every selected-line transaction keeps its actor, load, line and version, with no fallback',res.status===200 &&
+    res.body.results?.length===2 && res.body.results[1].error.code==='wrong_receipt_line' &&
+    fixtures.__rpc.length===2 && fixtures.__rpc.every(({name,args})=>name==='gc_scan_receipt_line_v1' &&
+      args.p_actor===who && args.p_load===L2 && args.p_item===IT1 && args.p_version===version))
+  reset(); addStickers()
+  res = await batch({scope:'all',load_id:null})
+  ok('explicit all-load scans retain the original unrestricted selection',res.status===200 &&
+    res.body.results?.length===3 && fixtures.__rpc.every(({args})=>args.p_expected_load===null))
+}
 reset(); addStickers(); r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK1.toLowerCase(), load_id:L2 } })
+ok('an individual receipt advertises the supported queue size',r.body.receipt_batch===6)
 { const a = fixtures.__rpc.find(x => x.name==='cargo_erbil_scan_v2')?.args
   ok('cargo erbil scan sends the cleaned code and who scanned', r.status===200 && a?.p_tracking===STK1 && a.p_actor==='warehouse_erbil', JSON.stringify([r, a]))
   ok('cargo erbil scan shows n of N cartons and which are not scanned', r.body.cartons?.expected===3 && r.body.cartons.in_erbil===1 && r.body.cartons.missing===2 && r.body.cartons.registered===3 && r.body.cartons.complete===false

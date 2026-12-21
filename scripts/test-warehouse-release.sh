@@ -15,7 +15,10 @@ curl -fsS -o /dev/null http://127.0.0.1:8788/staff-os-v5.html
 
 for engine in chromium webkit; do
   export GC_BROWSER_ENGINE="$engine" GC_BROWSER_ENGINES="$engine"
-  for suite in hardware-scanner barcode-fallback carton-packing outbound-loading loading-network cargo-responsive erbil-receipt erbil-receipt-manifest portal-erbil-receipt portal-large-account customer-journey erbil-instructions iraq-delivery customer-shortcuts customer-delivery staff-dispatch; do
+  for suite in account-navigation staff-security hardware-scanner barcode-fallback carton-packing warehouse-offline \
+    outbound-loading loading-network cargo-responsive erbil-receipt erbil-receipt-manifest erbil-network \
+    portal-erbil-receipt portal-large-account portal-network portal-finance customer-journey erbil-instructions \
+    iraq-delivery customer-shortcuts customer-delivery staff-dispatch; do
     echo "Checking $suite on $engine"
     timeout 180 node "tests/$suite.browser.mjs"
   done

@@ -361,6 +361,8 @@ em[data-count]:empty { display: none; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 7px transparent; } }
 :root[data-theme="light"] .if-dark, :root[data-theme="dark"] .if-light { display: none; }
 #accountAlert { margin: 18px 28px 0; }
+#accountAlert .account-retry { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; min-width:0; flex:1; }
+#accountAlert .account-retry button { min-height:44px; margin-inline-start:auto; }
 main { padding: 24px 28px 48px; display: block; outline: none; }
 .view { display: grid; gap: 20px; animation: viewIn .25s var(--ease); max-width: 1320px; }
 @keyframes viewIn { from { opacity: 0; transform: translateY(6px); } }

@@ -18,7 +18,13 @@ const overrides = {
       } else {
         const {action,data} = req.postDataJSON();
         if (action === 'receive_summary') { summaries.push(data); return {ok:true,parcels:data.trackings.length}; }
-        if (action === 'erbil_scan') { inbound.push(data.tracking); return {ok:true,scan:{tracking_number:data.tracking}}; }
+        if (action === 'erbil_scan') {
+          inbound.push(data.tracking);
+          const scan = {tracking_number:data.tracking,first_scan:inbound.length === 1};
+          if (inbound.length === 1) return {ok:true,scan};
+          const counts = {expected:1,in_erbil:1};
+          return {ok:true,scan,load:{id:'fixture-load'},item:{id:'fixture-item'},cartons:counts,load_cartons:counts};
+        }
       }
     }
     return cargoLoadsMock(url,req);
@@ -125,9 +131,15 @@ try {
   await page.evaluate(() => window.gcCargoKit.closeModal());
   await page.evaluate(() => window.gcCargoOps.erbilScan());
   await setOnline(false); await scan('JTE300000000127'); await storage(1);
-  await page.reload(); await page.waitForSelector('[data-receive]'); await storage(0);
-  assert.deepEqual(inbound,['JTE300000000127']);
-  console.log('✓ Inbound scans survive a reload and never enter the outbound receipt flow');
+  await page.reload(); await page.waitForSelector('[data-receive]');
+  await page.waitForFunction(()=>document.querySelector('[data-op=pending]')?.dataset.pendingCount==='1');
+  await storage(1);
+  await page.locator('[data-op=pending]').first().click();
+  await page.locator('[data-retry-pending]').click();
+  await storage(0);
+  assert.deepEqual(inbound,['JTE300000000127','JTE300000000127']);
+  await page.locator('#glModal [data-close]').first().click();
+  console.log('✓ An inbound scan survives a reload and a truncated reply until a complete receipt is verified');
 
   // A second tab can retain the session lock during reconnection.
   // The observer forwards real Web Locks without changing their outcome.

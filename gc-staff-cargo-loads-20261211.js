@@ -259,11 +259,16 @@
   });
   const backup = actorId => authorized(SUPABASE_URL + '/functions/v1/finance-control/?backup_status=1',{actorId});
   async function authorized(url, { method = 'GET', json, form, actorId, timeout = 25000 } = {}) {
-    const session = (await window.gcSupabase?.auth.getSession())?.data?.session;
-    if (!session?.access_token || (actorId && (session.user?.id !== actorId || window.gcStaffIdentity?.id !== actorId))) throw new Error('Unauthorized');
+    const owner = actorId || window.gcStaffIdentity?.id;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeout);
     try {
+      // Session renewal can itself wait on the network or another browser tab.
+      // Once the deadline wins, a late session must never start the request.
+      const expired = new Promise((_,reject) => ctrl.signal.addEventListener('abort',
+        () => reject(new DOMException('Request expired','AbortError')), {once:true}));
+      const session = (await Promise.race([window.gcSupabase?.auth.getSession(),expired]))?.data?.session;
+      if (!session?.access_token || (owner && (session.user?.id !== owner || window.gcStaffIdentity?.id !== owner))) throw new Error('Unauthorized');
       const headers = { Authorization: 'Bearer ' + session.access_token, apikey: SUPABASE_KEY };
       if (json) headers['Content-Type'] = 'application/json';
       const res = await fetch(url, { method, headers, cache:'no-store', body: json ? JSON.stringify(json) : form, signal: ctrl.signal });
@@ -277,20 +282,63 @@
   }
   // The same request shape must survive a reload, including the original
   // selection. Never change the selection to silence a load warning.
-  function postCarton(form, owner) {
+  function checkedCarton(form, receipt) {
+    const expected = form.confirmed_load_id || form.load_id;
+    const valid = counts => Number.isSafeInteger(counts?.in_erbil) && counts.in_erbil > 0 &&
+      Number.isSafeInteger(counts.expected) && counts.expected >= counts.in_erbil;
+    if (!receipt?.load?.id || !receipt.item?.id || receipt.scan?.tracking_number !== form.tracking_number ||
+        typeof receipt.scan.first_scan !== 'boolean' || !valid(receipt.cartons) || !valid(receipt.load_cartons) ||
+        receipt.cartons.in_erbil > receipt.load_cartons.in_erbil ||
+        (form.item_id && receipt.item.id !== form.item_id) ||
+        (expected && receipt.load.id !== expected && !(receipt.other_load && !receipt.confirmed_other_load && !form.item_id && !form.confirmed_load_id)) ||
+        Boolean(form.confirmed_load_id) !== Boolean(receipt.confirmed_other_load)) {
+      throw new Error('Incomplete receipt');
+    }
+    return receipt;
+  }
+  async function postCarton(form, owner) {
     const data = {tracking:form.tracking_number, load_id:form.load_id || null};
     if (form.action === 'erbil_scan_line' || form.item_id || form.version) {
       // The strict selection must survive offline replay and mixed client versions.
       if (!data.load_id || !form.item_id || !form.version || form.confirmed_load_id || form.confirmed_parcel_id) {
         throw Object.assign(new Error('Receipt selection changed.'),{status:409,body:{code:'receipt_changed'}});
       }
-      return post('erbil_scan_line',{ ...data,item_id:form.item_id,version:form.version },owner);
+      return checkedCarton(form, await post('erbil_scan_line',{ ...data,item_id:form.item_id,version:form.version },owner));
     }
     if (form.confirmed_load_id || form.confirmed_parcel_id) {
       data.confirmed_load_id = form.confirmed_load_id;
       data.confirmed_parcel_id = form.confirmed_parcel_id;
     }
-    return post('erbil_scan', data, owner);
+    return checkedCarton(form, await post('erbil_scan', data, owner));
+  }
+  async function postCartons(forms, owner) {
+    const first = forms[0];
+    const strict = first.action === 'erbil_scan_line';
+    const codes = forms.map(row => row.tracking_number);
+    if (forms.length < 2 || forms.length > 6 || new Set(codes).size !== forms.length ||
+        (strict ? !first.item_id || !first.version || !first.load_id : first.action !== 'erbil_scan' || first.item_id || first.version) ||
+        forms.some(row => row.action !== first.action || row.load_id !== first.load_id || row.item_id !== first.item_id ||
+          row.version !== first.version || row.session !== first.session || row.confirmed_load_id || row.confirmed_parcel_id)) {
+      throw new Error('Receipt selection changed.');
+    }
+    const data = { codes, scope:strict ? 'line' : first.load_id ? 'load' : 'all', load_id:first.load_id || null,
+      ...(strict ? {item_id:first.item_id, version:first.version} : {}) };
+    const reply = await post('erbil_scan_batch', data, owner);
+    const results = reply?.results;
+    if (!reply?.ok || !Array.isArray(results) || !results.length || results.length > codes.length) throw new Error('Incomplete receipt');
+    // Only a consecutive prefix can have been processed. Reject a mismatched
+    // or partial record before removing anything from the on-device journal.
+    for (const [i, row] of results.entries()) {
+      if (row?.code !== codes[i]) throw new Error('Incomplete receipt');
+      if (row.error) {
+        if (row.receipt || i !== results.length - 1 || typeof row.error.error !== 'string' ||
+            !Number.isInteger(row.status) || row.status < 400 || row.status > 599) throw new Error('Incomplete receipt');
+      } else {
+        if (row.status || row.receipt?.other_load) throw new Error('Incomplete receipt');
+        checkedCarton(forms[i], row.receipt);
+      }
+    }
+    return results;
   }
   function loadConflict(error, form) {
     const d = error?.body;
@@ -1829,7 +1877,7 @@
   }
   // Shared with gc-cargo-ops-20261212.js (Erbil scan, delivery, accounts, dashboard).
   window.gcCargoKit = Object.freeze({
-    api, requestView, post, postCarton, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
+    api, requestView, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
     photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, receiptPanel, receiptShort, payPill, PAY, state: S, view, fail,
     openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,
