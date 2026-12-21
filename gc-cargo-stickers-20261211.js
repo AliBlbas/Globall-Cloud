@@ -85,11 +85,14 @@
 
   // One sticker. Text is set with textContent; the QR markup comes from the QR library.
   async function label(set, s) {
-    const a = el('article', 'gcs-label');
+    const a = el('article', 'gcs-label', null, { translate: 'no' });
     const top = el('header', 'gcs-top');
     top.append(el('span', 'gcs-brand', 'GLOBALL CLOUD · WAREHOUSE'));
     const count = el('span', 'gcs-count', null, { dir: 'ltr' });
-    count.append(el('b', '', s.carton), document.createTextNode(' / ' + s.total));
+    if (s.parcel_count) {
+      count.classList.add('gcs-packed');
+      count.append(el('b','',s.parcel_count),document.createTextNode(s.parcel_count === 1 ? ' PARCEL' : ' PARCELS'));
+    } else count.append(el('b', '', s.carton), document.createTextNode(' / ' + s.total));
     top.append(count);
     a.append(top);
 
@@ -125,6 +128,9 @@
 .gcs-brand{font-weight:800;letter-spacing:.06em;font-size:8pt}
 .gcs-count{font-size:12pt;font-weight:700;white-space:nowrap;border:.4mm solid #000;border-radius:1.5mm;padding:.3mm 2mm}
 .gcs-count b{font-size:17pt}
+.gcs-count.gcs-packed{font-size:9pt}
+.gcs-count.gcs-packed b{font-size:13pt}
+.gcs-s-a4 .gcs-count.gcs-packed{font-size:8pt}
 .gcs-who{display:flex;gap:3mm;align-items:center;justify-content:space-between;margin-top:2mm;min-height:0}
 .gcs-id{min-width:0;flex:1}
 .gcs-gc{font-weight:900;font-size:30pt;line-height:1.05;letter-spacing:.01em;overflow-wrap:anywhere}
@@ -276,8 +282,8 @@
     const sel = el('select', 'field', null, { 'data-sticker-size': '' });
     for (const [k, v] of Object.entries(SIZES)) { const o = el('option', '', v.label, { value: k }); if (k === size()) o.selected = true; sel.append(o); }
     lab.append(sel);
-    const btn = el('button', 'btn primary', '🖨️ چاپکردنی ' + n + ' ستیکەر', { type: 'button', 'data-sticker-print': '' });
-    side.append(lab, btn, el('small', 'muted', 'هەر کارتۆنێک ستیکەرێکی خۆی هەیە (' + n + ' کارتۆن). بە سکانکردنی بارکۆد یان QR، ناوی کڕیار و بار و ژمارەی کارتۆن دەردەکەوێت.'));
+    const btn = el('button', 'btn primary', set.stickers[0]?.parcel_count ? 'چاپی ستیکەری کارتۆن' : '🖨️ چاپکردنی ' + n + ' ستیکەر', { type: 'button', 'data-sticker-print': '' });
+    side.append(lab, btn, el('small', 'muted', set.stickers[0]?.parcel_count ? 'ئەم ستیکەرە لە دەرەوەی کارتۆنەکە بلکێنە. لە هەولێر تەنها ئەمە سکان بکە.' : 'هەر کارتۆنێک ستیکەرێکی خۆی هەیە (' + n + ' کارتۆن). بە سکانکردنی بارکۆد یان QR، ناوی کڕیار و بار و ژمارەی کارتۆن دەردەکەوێت.'));
     box.append(pv, side);
     root.append(box);
     preview(pv, set, size()).catch(() => {});

@@ -1061,7 +1061,9 @@
         return `<li class="${cls}"><span>${icon(cls === 'done' ? 'check' : step.icon)}</span>${esc(stageLabel(step, line))}</li>`;
       }).join('')}</ol>
       <dl class="facts">
-        <div><dt>کارتۆن</dt><dd>${ltrText(num(line.boxes, 0))}</dd></div>
+        <div><dt>کارتۆن</dt><dd>${ltrText(num(Number(line.boxes || 0) + Number(line.shared_cartons || 0), 0))}</dd></div>
+        ${line.packed_parcels ? `<div data-packed-count><dt>پارسێلی ئەم جۆرە لە ناو کارتۆن</dt><dd>${ltrText(num(line.packed_parcels, 0))}</dd></div>
+          <div><dt>کارتۆنی داخراو</dt><dd>${ltrText(num(line.packed_cartons, 0))}${line.shared_cartons ? ' <small class="muted">هاوبەش لەگەڵ جۆرێکی تر</small>' : ''}</dd></div>` : ''}
         <div><dt>دانە</dt><dd>${Number(line.pieces) > 0 ? ltrText(num(line.pieces, 0)) : '—'}</dd></div>
         ${byCbm ? `<div><dt>قەبارە</dt><dd>${cbmHtml}</dd></div>` : ''}
         <div><dt>کێش</dt><dd>${weightHtml}</dd></div>

@@ -1,6 +1,9 @@
 // UI messages in source, Arabic and English order. An optional fourth field
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
+  ["پارسێلی ئەم جۆرە لە ناو کارتۆن","طرود هذا الصنف المعبّأة","Packed parcels of this type"],
+  ["کارتۆنی داخراو","كرتون مغلق","Sealed carton"],
+  ["هاوبەش لەگەڵ جۆرێکی تر","مشترك مع صنف آخر","Shared with another item type"],
   ["وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە", "تم تحديث بيانات بضاعتك في مستودع أربيل", "Your shipment details were updated at the Erbil warehouse"],
   ["بەشێکی کاڵاکەت گەیشتووە", "وصل جزء من بضاعتك", "Part of your shipment has arrived"],
   ["چاوەڕێی پشکنین لە هەولێر", "بانتظار الفحص في أربيل", "Awaiting checks in Erbil"],

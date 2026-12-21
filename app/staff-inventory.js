@@ -133,13 +133,14 @@
     const cleanup=()=>{closing=true;c.camera?.stop?.();c.camera=null};
     c.cleanup=cleanup;c.camera={};
     let cam;
+    window.gcScanFeedback?.primeAudio();
     try{
       cam=await window.gcLabelReader.live({
         host:c.dialog,title:opts.title,hint:opts.hint||t('aim'),parcels:!!opts.parcels,
         onCode:async(code,meta)=>{
           if(!current()||!cam)return 'retry';
           try{return await opts.code(code,meta,cam)}
-          catch(e){cam.setStatus(esc(errorMessage(e)),'bad');return 'retry'}
+          catch(e){window.gcScanFeedback?.beep(false);cam.setStatus(esc(errorMessage(e)),'bad');return 'retry'}
         },
         onClose:()=>{if(!current())return;c.camera=null;c.cleanup=null;if(cam)done?.()},
       });
@@ -191,7 +192,16 @@
     c.form(q('[data-start]'),(d,k)=>post('begin',d,k),v=>go('count',{session:v.run}));
     const note=v=>bdi(v.tracking,'ltr')+' · '+t(v.duplicate?'duplicate':v.match?'matched':'extra');
     const scan=q('[data-scan]');
-    c.form(scan,(d,k)=>post('scan',d,k),async v=>{
+    scan?.addEventListener('keydown',()=>window.gcScanFeedback?.primeAudio());
+    const record = async (data,key) => {
+      window.gcScanFeedback?.primeAudio();
+      let v;
+      try { v=await post('scan',data,key); }
+      catch(e){ window.gcScanFeedback?.beep(false); throw e; }
+      window.gcScanFeedback?.beep(!!v.match&&!v.duplicate, v.duplicate?'duplicate':'');
+      return v;
+    };
+    c.form(scan,record,async v=>{
       await c.go({...params,tab:'count',page:0});
       const box=q('[data-last]');
       if(!c.current()||!box)return;
@@ -207,6 +217,7 @@
         if(find){search=code;cam.stop();return true}
         flight=post('scan',{tracking:code});
         const result=await flight;
+        window.gcScanFeedback?.beep(!!result.match&&!result.duplicate,result.duplicate?'duplicate':'');
         if(!result.duplicate)count++;
         cam.setCount(String(count));cam.setStatus(note(result),result.match&&!result.duplicate?'ok':'bad');
         return true;
@@ -251,11 +262,12 @@
         if(!gc||!/^gc/i.test(form.elements.gc.value.trim()))return warn(t('invalid'));
         const rows=[];
         camera(c,{title:t('test'),hint:t('hint'),parcels:true,code:(tracking,meta,cam)=>{
-          if(rows.some(x=>x.tracking===tracking))return true;
+          if(rows.some(x=>x.tracking===tracking)){window.gcScanFeedback?.beep(false,'duplicate');return true;}
           const decision=window.gcLabelReader.customerCheck(gc,meta);
           const status=decision.reason?({missing:'testMissing',other:'testOther'}[decision.reason]||'testReview'):'matched';
           const read=decision.codes.join(' / ')||'—';
           rows.push({tracking,status,read,format:meta.format,ms:meta.processingMs});
+          window.gcScanFeedback?.beep(!decision.reason,'conflict');
           cam.setCount(rows.length+' / 100');cam.setStatus(t(status)+' · '+bdi(read)+' · '+bdi(tracking),decision.reason?'bad':'ok');
           if(rows.length>=100)cam.stop();
           return true;

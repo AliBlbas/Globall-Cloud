@@ -93,6 +93,7 @@ function scanError(e) {
  const text = e.message === 'label_multiple_parcels' ? 'زیاتر لە یەک ژمارەی گەیاندن هەیە. تەنها یەک پارسێل پیشان بدە.'
   : /^camera_/.test(e.message) ? 'کامێرا بەردەست نییە؛ لە Safari ڕێگەپێدانی کامێرا بدە.'
   : 'بارکۆد نەخوێندرایەوە؛ نزیکتر وێنە بگرە یان بە دەست بینووسە.';
+ window.gcScanFeedback?.beep(false);
  message('gcScanStatus',text,'bad');
 }
 async function applyScan(customer, id, code, info, anchor, file) {
@@ -101,7 +102,7 @@ async function applyScan(customer, id, code, info, anchor, file) {
  const selected = norm(customer.gc_code || customer.code);
  const unknown = Boolean(code && (reader.retailFormat(info.format) || reader.isShopOrder(code)
    || (!reader.carrierOf(code) && !info.sscc && !info.numericWaybill && !reader.parseSticker(code))));
- const decision = await reader.confirmCustomer({ selected, info, tracking: code, anchor, unknown, retry: !file });
+ const decision = await reader.confirmCustomer({ selected, info, tracking: code, anchor, unknown, retry: !file, onWarn: () => window.gcScanFeedback?.beep(false,'conflict') });
  if (decision !== 'accept') return decision;
  if (!scanningFor(customer,id) || !anchor.isConnected) return false;
  const conflict = ['multiple','other'].includes(reader.customerCheck(selected,info).reason);
@@ -143,6 +144,7 @@ async function applyScan(customer, id, code, info, anchor, file) {
  return true;
 }
 async function startCamera() {
+ window.gcScanFeedback?.primeAudio();
  const customer = state.selected;
  if (!customer || state.busy || state.saving) return;
  stopCamera();
@@ -246,10 +248,12 @@ async function verifyTracking(){
   if(!current())return;
   state.checked=tracking;
   showDuplicates(duplicates);
+  if(duplicates.length)window.gcScanFeedback?.beep(false,'duplicate');
   if(duplicates.length)message('gcScanStatus','ئەم Tracking Number ـە پێشتر وەسڵی هەیە؛ دووبارە تۆمار ناکرێت.','bad');
   else message('gcScanStatus','Tracking Number پشکنین کرا؛ Shipment ـی گونجاو دیاری کرا.','good');
  }catch(error){
   if(current()){
+   window.gcScanFeedback?.beep(false);
    message('gcScanStatus',error.message||'پشکنینی Tracking سەرکەوتوو نەبوو.','bad');
    $('#gcScanRecheck').classList.remove('gcs-hidden');
   }
@@ -376,6 +380,7 @@ function lockSubmission(value){
  $('#gcScanModal').querySelectorAll('.gcs-card').forEach(el=>{el.inert=value;});
 }
 async function saveReceipt(){
+ window.gcScanFeedback?.primeAudio();
  saveReady();if($('#gcScanSave').disabled)return;
  const tr=norm($('#gcScanTracking').value),c=state.selected,code=norm(c.gc_code||c.code),photo=state.photo,btn=$('#gcScanSave');
  const session=state.session,shipment=state.shipment;
@@ -421,6 +426,7 @@ async function saveReceipt(){
   }
   if(!data?.receipt?.id&&!data?.receipt?.batch_code)throw new Error('وەسڵ تۆمار نەکرا.');
   save.uncertain=false;
+  window.gcScanFeedback?.beep(true);
   const receipt=data.receipt,chain=data.chain||{};
   const chainText=chain.linked?'<br><strong>✓ Shipment پەیوەست کرا:</strong> <span dir="ltr">'+esc(chain.shipment_id)+'</span>':'<br>وەسڵ بە کڕیارەوە بەسترا؛ Shipment بە خۆکارانە نەبەسترا ('+esc(chain.reason||'no shipment match')+').';
   $('#gcScanSuccess').classList.remove('gcs-hidden');$('#gcScanSuccess').innerHTML='<strong>✓ وەسڵ بە سەرکەوتوویی دروست کرا</strong><br>کڕیار: '+esc(c.name)+' · <b dir="ltr">'+esc(code)+'</b><br>Tracking: <b dir="ltr">'+esc(tr)+'</b><br>Receipt: <b dir="ltr">'+esc(receipt.batch_code||receipt.id||'Saved')+'</b>'+chainText;
@@ -444,6 +450,7 @@ async function saveReceipt(){
   if(current()){
    if(state.received)message('gcScanStatus',duplicateMessage,'bad');
    else if(save.uncertain)$('#gcScanRecheck').classList.remove('gcs-hidden');
+   window.gcScanFeedback?.beep(false);
    message('gcScanSaveStatus',reason,'bad');
    btn.textContent='دروستکردنی وەسڵ و بەستن بە کڕیار';
   }
@@ -563,7 +570,7 @@ function bind(){
   message('gcScanStatus','');
  });
  $('#gcScanTracking')?.addEventListener('change',verifyTracking);
- $('#gcScanTracking')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#gcScanTracking').dispatchEvent(new Event('change'));}});
+ $('#gcScanTracking')?.addEventListener('keydown',e=>{window.gcScanFeedback?.primeAudio();if(e.key==='Enter'){e.preventDefault();$('#gcScanTracking').dispatchEvent(new Event('change'));}});
  $('#gcScanPhoto')?.addEventListener('change',e=>{
   const file=e.target.files?.[0];
   e.target.value='';

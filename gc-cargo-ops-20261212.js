@@ -72,28 +72,81 @@
   };
   const bad = (e) => K().toast(err(e), 'bad');
 
-  // A short beep and a buzz on each scan, so the warehouse hears it without looking.
-  let audio = null;
-  // iPhone keeps sound off until a tap: every scan button calls this first.
+  // Unlock during the operator's gesture, including on iOS. A sound
+  // delayed by a suspended context might be mistaken for the next parcel.
+  let audio = null, unlocking = null, nextTone = 0;
   function primeAudio() {
     try {
-      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      if (audio.state === 'suspended') audio.resume().catch(() => {});
-    } catch { /* no audio */ }
+      if (!audio || audio.state === 'closed') {
+        audio = new (window.AudioContext || window.webkitAudioContext)();
+        unlocking = null;
+        nextTone = 0;
+      }
+      if (audio.state !== 'running' && !unlocking) {
+        const ctx = audio;
+        const unlock = ctx.createBufferSource();
+        unlock.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+        unlock.connect(ctx.destination); unlock.start();
+        unlocking = ctx.resume().catch(() => {}).finally(() => { if (ctx === audio) unlocking = null; });
+      }
+      return audio;
+    } catch { return null; }
+  }
+  function sound(ok, reason = '') {
+    const ctx = primeAudio();
+    if (!ctx) return false;
+    const started = Date.now();
+    const play = () => {
+      if (ctx !== audio || ctx.state !== 'running' || Date.now() - started > 300) return false;
+      try {
+        const at = Math.max(ctx.currentTime, Math.min(nextTone, ctx.currentTime + 0.18));
+        const pulse = (hz, begin, length, type) => {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = type;
+          o.frequency.value = hz;
+          g.gain.setValueAtTime(0.0001, begin);
+          g.gain.linearRampToValueAtTime(0.22, begin + 0.008);
+          g.gain.setValueAtTime(0.20, begin + length * 0.70);
+          g.gain.exponentialRampToValueAtTime(0.0001, begin + length);
+          o.connect(g).connect(ctx.destination);
+          o.start(begin); o.stop(begin + length + 0.005);
+        };
+        if (ok) pulse(1320, at, 0.135, 'sine');
+        else {
+          const low = reason === 'duplicate' ? 580 : reason === 'conflict' ? 430 : 340;
+          pulse(low, at, 0.115, 'triangle');
+          pulse(low * 0.75, at + 0.175, 0.145, 'triangle');
+        }
+        nextTone = at + (ok ? 0.155 : 0.345);
+        return true;
+      } catch { return false; }
+    };
+    return ctx.state === 'running' ? play() : unlocking?.then(play) ?? false;
   }
   function beep(ok, reason = '') {
-    const duplicate = reason === 'duplicate', conflict = reason === 'conflict';
-    try { navigator.vibrate?.(ok ? 40 : duplicate ? [30,40,30] : conflict ? [120,70,120,70,120] : [80, 60, 80]); } catch { /* no vibration */ }
-    try {
-      primeAudio();
-      const o = audio.createOscillator(), g = audio.createGain();
-      o.frequency.value = ok ? 1320 : duplicate ? 680 : conflict ? 520 : 260;
-      o.type = ok || duplicate ? 'sine' : 'square';
-      if (conflict) o.frequency.setValueAtTime(240, audio.currentTime + 0.15);
-      g.gain.setValueAtTime(0.08, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + (ok ? 0.12 : 0.35));
-      o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + (ok ? 0.13 : 0.36));
-    } catch { /* no audio */ }
+    try { navigator.vibrate?.(ok ? 40 : [90,65,115]); } catch { /* no vibration */ }
+    sound(ok, reason);
   }
+  const testSound = '<button type="button" class="btn ghost gcp-test" data-test-sound>'
+    + '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">'
+    + '<path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></svg><span>تاقیکردنەوەی دەنگ</span></button>';
+  function bindSound(m) {
+    m.addEventListener('keydown', primeAudio, { capture:true });
+    m.addEventListener('click', primeAudio, { capture:true });
+    m.addEventListener('click', async e => {
+      const btn = e.target.closest('[data-test-sound]');
+      if (!btn || btn.disabled) return;
+      btn.disabled = true;
+      const played = await Promise.race([sound(true), new Promise(resolve => setTimeout(() => resolve(false), 600))]);
+      if (!m.isConnected) return;
+      K().toast(played ? 'دەنگێکی بەرز بۆ سەرکەوتن، دوو دەنگی نزم بۆ هەڵە.' : 'دەنگ بەردەست نییە. دەنگ و ڕێگەپێدانی مۆبایلەکەت بپشکنە.', played ? '' : 'bad');
+      setTimeout(() => {
+        if (played && btn.isConnected) sound(false);
+        btn.disabled = false;
+      }, 500);
+    });
+  }
+  window.gcScanFeedback = Object.freeze({ primeAudio, beep });
   const cleanCode = (v) => String(v || '').normalize('NFKC').toUpperCase().replace(/\s+/g, '');
   // "244", "gc244" or "GC-244" is a customer; anything else is a carton code.
   const asGc = (v) => { const m = cleanCode(v).match(/^(?:GC-?)?(\d{1,6})$/); return m ? 'GC-' + m[1] : null; };
@@ -215,7 +268,7 @@
   async function cameraCode() {
     const out = await reader().scan({ codeOnly: true });
     if (!out) return null;
-    if (!out.tracking) { K().toast('بارکۆد نەخوێندرایەوە؛ نزیکتر وێنە بگرە یان بە دەست بینووسە.', 'bad'); return null; }
+    if (!out.tracking) { beep(false); K().toast('بارکۆد نەخوێندرایەوە؛ نزیکتر وێنە بگرە یان بە دەست بینووسە.', 'bad'); return null; }
     return out.tracking;
   }
   // One code from the live camera, then the camera closes (delivery).
@@ -250,10 +303,12 @@
       + '<input id="gcoScanCode" class="field gl-big" data-code data-carton-scanner dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="بارکۆدی کارتۆن سکان بکە…">'
       + '<button class="btn primary" type="submit">تۆمار</button>' + cameraButtons('📷 کامێرای بەردەوام') + '</form>'
       + '<p class="muted gco-hint">سکانەری بارکۆد (USB یان Bluetooth) ڕاستەوخۆ دەنووسێت؛ دەتوانیت خێرا یەک لە دوای یەک سکان بکەیت، هیچ کارتۆنێک ون نابێت. بە مۆبایل «کامێرای بەردەوام» بەکاربهێنە: کامێرا کراوە دەمێنێتەوە و هەر ستیکەرێک خۆکار دەخوێنێتەوە. هەر کارتۆنێک یەک جار سکان بکە: ستیکەری GC یان بارکۆدی کۆمپانیای گەیاندن (J&amp;T، Aramex…).</p>'
+      + testSound
       + '<div class="gco-queue" data-queue hidden></div>'
       + '<div data-result aria-live="polite"></div><div data-progress></div>'
       + '<div class="gco-custs" data-custs hidden><h4>کڕیارەکانی ئەم سکانە</h4><div data-cust-list></div></div>'
       + '<div class="gco-log-wrap" hidden data-log-wrap><h4>سکانەکانی ئێستا <span class="muted" data-log-count></span></h4><ol class="gco-log" data-log></ol></div></div>', { wide: true });
+    bindSound(m);
     const input = m.querySelector('[data-code]'), result = m.querySelector('[data-result]'), progress = m.querySelector('[data-progress]');
     const log = m.querySelector('[data-log]'), logWrap = m.querySelector('[data-log-wrap]'), qEl = m.querySelector('[data-queue]');
     const custs = m.querySelector('[data-custs]'), custList = m.querySelector('[data-cust-list]');
@@ -384,7 +439,7 @@
     async function sendOne(code) {
       let r;
       try {
-        if (navigator.onLine === false) { failed.set(code,localState(journal)); camStatus(retryNote(journal),'warn'); return; }
+        if (navigator.onLine === false) { beep(false); failed.set(code,localState(journal)); camStatus(retryNote(journal),'warn'); return; }
         r = await checkIn(code);
         if (r === 'held' || r === 'skipped') return r;
         if (r?.scan?.tracking_number !== code || !r.item?.id || !r.load?.id || !r.cartons || !r.load_cartons) throw new Error('Incomplete receipt');
@@ -393,10 +448,11 @@
         // A clear "no" (not registered, load closed…) is listed instead.
         const retry = !e?.status || e.status >= 500 || [401,408,425,429].includes(e.status);
         const why = err(e);
+        const outer = e?.body?.code === 'outer_required' && e.body.outer_code ? '<div class="gcp-outer">' + ltr(e.body.outer_code) + '</div>' : '';
         (retry ? failed : refused).set(code, why);
         if (retry) { try { cam?.forget(code); } catch { /* camera closed */ } }
         beep(false);
-        const html = '<b><span aria-hidden="true">✕</span> <span>' + esc(why) + '</span></b><div class="muted" dir="ltr">' + esc(code) + '</div>' + (retry ? '<p class="muted">لە لیستی «دووبارە ناردن» ماوەتەوە.</p>' : '');
+        const html = '<b><span aria-hidden="true">✕</span> <span>' + esc(why) + '</span></b>' + outer + '<div class="muted" dir="ltr">' + esc(code) + '</div>' + (retry ? '<p class="muted">لە لیستی «دووبارە ناردن» ماوەتەوە.</p>' : '');
         show(html, 'bad'); camStatus(html, 'bad');
         addLog('<li class="bad"><span>' + ltr(code) + '</span><span class="muted">' + esc(why) + '</span><b>✕</b></li>');
         if (!m.isConnected) kit.toast('سکانی ' + code + ' تۆمار نەکرا: ' + why, 'bad');
@@ -414,6 +470,7 @@
       const carton = sc.kind === 'sticker' && sc.carton_no ? '<span class="pill">کارتۆنی ' + U(sc.carton_no + ' / ' + (sc.carton_total || '?')) + '</span>' : '<span class="pill">' + ltr(sc.tracking_number) + '</span>';
       const head = (r.confirmed_other_load ? '<p class="gco-ok"><span>وەرگرتن لە باری</span> ' + ltr(r.load.load_code) + '</p>' : '')
         + '<div class="gco-who"><b>' + who(it) + '</b><span class="pill">' + esc(it.item_type) + '</span>' + carton + '</div>'
+        + (sc.kind === 'packed' ? '<div class="gcp-received"><span>یەک کارتۆن</span> · ' + U(sc.parcel_count) + ' <span>پارسێل لە ناو کارتۆن</span></div>' : '')
         + '<div class="gco-count"><strong>' + counter(c) + '</strong> کارتۆن گەیشتووە' + (c.complete ? ' · <b class="gco-ok">✓ هەمووی گەیشت</b>' : ' · <b class="gco-miss">' + U(num(c.missing, 0)) + ' <span>کارتۆن ماوە</span></b>') + '</div>'
         + bar(c.in_erbil, c.expected)
         + (warn.length ? '<p class="gco-warn">⚠️ ' + warn.join(' ') + '</p>' : '');
@@ -489,6 +546,281 @@
   const SKIP = { order: 'ژمارەی داواکاری فرۆشگا', sticker: 'ستیکەری کارتۆنی خۆمان', product: 'بارکۆدی کاڵا', unknown: 'کۆدی نەناسراو' };
   const newSession = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID()
     : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
+  // Pack previously received carrier labels. An add here only selects a
+  // waybill. The only write is a deliberate seal with a stable request id.
+  async function openPacking(itemId, initial = []) {
+    const kit = K(), operator = window.gcStaffIdentity?.id;
+    const m = kit.modal('کارتۆنی کڕیار', '<div class="gcp" data-packing><p role="status">لیستی پارسێلەکان بار دەکرێت…</p></div>');
+    m.querySelector('.gl-modal').classList.add('gcp-dialog');
+    bindSound(m);
+    const root = m.querySelector('[data-packing]'), $ = sel => root.querySelector(sel);
+    const active = () => m.isConnected && window.gcStaffIdentity?.id === operator;
+    const path = '?view=packing&id=' + encodeURIComponent(itemId);
+    const chosen = new Set(), available = new Map(), packed = new Map();
+    let r, cam, busy = false, changed = false, intent = null, selectedOnly = false, shown = 36;
+    const observer = new MutationObserver(() => {
+      if (m.isConnected) return;
+      observer.disconnect();
+      cam?.stop();
+      if (changed && r && window.gcStaffIdentity?.id === operator) kit.refreshLoad(r.load.id).catch(() => {});
+    });
+    observer.observe(document.body, { childList:true });
+    const button = (label,attr,style='') => '<button type="button" class="btn ' + style + '" ' + attr + '>' + label + '</button>';
+    const wrapCode = code => '<bdi class="mono" translate="no" dir="ltr">' + esc(code) + '</bdi>';
+    const msg = (label,good=false,code='') => {
+      const box = $('[data-pack-status]');
+      if (!box) return;
+      box.className = 'gcp-status ' + (good ? 'good' : 'bad');
+      box.innerHTML = '<span>' + esc(label) + '</span>' + (code ? ' ' + wrapCode(code) : '');
+      cam?.setStatus(box.innerHTML,good ? 'ok' : 'bad');
+    };
+    const top = () => '<div class="gcp-who"><div>' + wrapCode(r.customer.gc_code)
+      + '<span translate="no" dir="auto">' + esc(r.customer.name || '') + '</span></div>'
+      + '<div class="gcp-route"><span>بار</span> ' + wrapCode(r.load.load_code) + '</div></div>';
+    function status() { return '<div data-pack-status role="status" aria-live="polite"></div>'; }
+    function busyState(on) {
+      busy = on;
+      root.setAttribute('aria-busy', String(on));
+      for (const ctrl of root.querySelectorAll('input,button')) {
+        if (on && !ctrl.disabled) { ctrl.dataset.packWait = ''; ctrl.disabled = true; }
+        if (!on && ctrl.hasAttribute('data-pack-wait')) { delete ctrl.dataset.packWait; ctrl.disabled = false; }
+      }
+    }
+    const title = (name, n) => '<span>' + name + '</span> ' + U(n);
+    function report(e) {
+      if (!active()) return;
+      const connection = !e?.status || e.status >= 500 || [408,425,429].includes(e.status);
+      if (!$('[data-pack-status]')) root.innerHTML = status();
+      msg(connection && r ? 'پەیوەندی وەستا. لیستەکە ماوەتەوە. هەمان داواکاری دووبارە بنێرە.' : err(e));
+      if (!$('[data-pack-refresh]')) $('[data-pack-status]').insertAdjacentHTML('afterend',button('نوێکردنەوەی لیستی پارسێلەکان','data-pack-refresh','ghost'));
+      $('[data-pack-status]').scrollIntoView({ block:'nearest' });
+    }
+    async function load(codes, focusBox = '', reopened = false) {
+      if (!active() || busy) return;
+      busyState(true);
+      try {
+        const data = await kit.api(path,{ actorId:operator });
+        if (!active()) return;
+        if (!data?.ok || !data.load?.id || !data.customer?.id || !data.customer.gc_code || !Array.isArray(data.available) || !Array.isArray(data.cartons)) {
+          throw new Error('لیستی پارسێلەکان گۆڕاوە. پێش داخستن دووبارە بیپشکنە.');
+        }
+        if (r && (r.customer.id !== data.customer.id || r.customer.gc_code !== data.customer.gc_code || r.load.id !== data.load.id)) {
+          root.innerHTML = status();
+          msg('لیستی پارسێلەکان گۆڕاوە. پێش داخستن دووبارە بیپشکنە.');
+          return;
+        }
+        r = data;
+        available.clear(); packed.clear(); chosen.clear();
+        for (const b of r.cartons) for (const t of b.trackings) packed.set(t,b.code);
+        for (const p of r.available) if (!packed.has(p.tracking_number)) available.set(p.tracking_number,p);
+        const requested = new Set(codes);
+        const matched = [...requested].filter(v => available.has(v));
+        // Never preselect a partial remainder after a concurrent pack.
+        if (matched.length === requested.size && requested.size <= 5000) matched.forEach(v => chosen.add(v));
+        intent = null;
+        const saved = focusBox && r.cartons.find(b => b.id === focusBox);
+        if (saved) return preview(saved, false);
+        draw();
+        if (reopened) msg('کارتۆن کرایەوە. ستیکەرە کۆنەکە فڕێ بدە.',true);
+        else if (focusBox || requested.size !== chosen.size) msg('لیستی پارسێلەکان گۆڕاوە. پێش داخستن دووبارە بیپشکنە.');
+      } catch(e) { report(e); }
+      finally { busyState(false); }
+    }
+    function history() {
+      return r.cartons.length ? '<section class="gcp-history"><h3>' + title('کارتۆنە داخراوەکان',r.cartons.length) + '</h3>'
+        + r.cartons.map(b => '<div class="gcp-box"><div>' + wrapCode(b.code)
+          + '<small>' + title('پارسێل لە ناو کارتۆن', b.parcel_count) + '</small></div>'
+          + button('بینین و چاپکردنەوە','data-packed-id="' + esc(b.id) + '"','small') + '</div>').join('') + '</section>' : '';
+    }
+    function draw() {
+      selectedOnly = false; shown = 36;
+      const canPack = r.verified && r.editable && available.size;
+      root.innerHTML = top() + status() + (canPack ?
+        '<p class="gcp-hint">تراکینگ سکان بکە یان پارسێلەکان لە لیستەکە هەڵبژێرە.</p>'
+        + '<form class="gcp-search" data-pack-form><input data-pack-code class="field" dir="ltr" maxlength="80" autocomplete="off" autocapitalize="characters"'
+        + ' spellcheck="false" placeholder="تراکینگ یان بەشێک لە ژمارەکە" aria-label="تراکینگ یان بەشێک لە ژمارەکە">'
+        + '<button class="btn" type="submit">زیادکردنی تراکینگ</button></form>'
+        + '<div class="gcp-cams">' + cameraButtons('📷 کامێرای بەردەوام') + testSound + '</div>'
+        + '<div class="gcp-tools"><strong data-pack-total></strong>' + button('هەمووی هەڵبژێرە','data-pack-all','ghost')
+        + button('هەڵبژاردن لاببە','data-pack-clear','ghost') + '</div>'
+        + '<div class="gcp-list" data-pack-list></div>'
+        + '<div class="gcp-foot"><div><button type="button" data-pack-picked><strong dir="ltr" data-pack-count></strong>'
+        + '<span>پارسێلی هەڵبژێردراو</span></button></div>' + button('داخستنی کارتۆن','data-pack-seal','primary') + '</div>'
+        : '<p class="gcp-empty"><span>' + (!r.editable ? 'بارەکە نێردراوە. تەنها دەتوانیت ستیکەرەکە چاپ بکەیتەوە.' : !r.verified ? 'کۆدی کڕیار و چالاکبوونی ئەکاونتەکە بپشکنە.' : 'هیچ پارسێلێکی بەردەست نەماوە.') + '</span></p>')
+        + history();
+      root.closest('.gl-modal').scrollTop = 0;
+      const input = $('[data-pack-code]');
+      if (!input) return;
+      scannerInput(input,v => add(v));
+      input.addEventListener('input',() => { shown=36; list(); });
+      $('[data-pack-form]').addEventListener('submit',e => { e.preventDefault(); add(input.value); });
+      $('[data-live]')?.addEventListener('click',camera);
+      $('[data-camera]')?.addEventListener('click',async () => {
+        if (busy) return;
+        try {
+          const out = await reader().scan({codeOnly:true});
+          if (out && input.isConnected) add(out.tracking,out);
+        } catch(e) { beep(false); if (active()) msg(err(e)); }
+      });
+      list();
+    }
+    const normalize = v => cleanCode(v).replace(/[\u0660-\u0669\u06f0-\u06f9]/g,c=>String(c.charCodeAt(0) & 15));
+    const query = () => normalize($('[data-pack-code]')?.value);
+    function clearNotice() {
+      const note = $('[data-pack-status]');
+      if (note) note.textContent = '';
+      $('[data-pack-refresh]')?.remove();
+    }
+    function matches() {
+      const q = query();
+      return [...(selectedOnly ? chosen : available.keys())].filter(code => code.includes(q));
+    }
+    function count() {
+      $('[data-pack-count]').textContent = chosen.size + ' / ' + available.size;
+      $('[data-pack-seal]').disabled = !chosen.size || chosen.size > 5000;
+      $('[data-pack-clear]').disabled = !chosen.size;
+      const picked = $('[data-pack-picked]');
+      picked.setAttribute('aria-pressed',String(selectedOnly));
+      picked.querySelector('span').textContent = selectedOnly ? 'هەموو پارسێلەکان ببینە' : chosen.size ? 'هەڵبژێردراوەکان ببینە' : 'پارسێلی هەڵبژێردراو';
+      picked.disabled = !chosen.size && !selectedOnly;
+      cam?.setCount(String(chosen.size));
+    }
+    function list() {
+      const rows = matches(), all = $('[data-pack-all]');
+      $('[data-pack-total]').innerHTML = title(selectedOnly ? 'پارسێلی هەڵبژێردراو' : 'پارسێلی بەردەست',rows.length);
+      all.textContent = query() ? 'هەڵبژاردنی ئەنجامەکان' : 'هەمووی هەڵبژێرە';
+      all.hidden = selectedOnly;
+      all.disabled = !rows.length;
+      $('[data-pack-list]').innerHTML = rows.slice(0,shown).map(code => {
+        const p = available.get(code);
+        return '<label class="gcp-row"><input type="checkbox" data-pack-check value="' + esc(code) + '"'
+          + (chosen.has(code) ? ' checked' : '') + '>' + wrapCode(code)
+          + '<small translate="no" dir="auto">' + esc(p.item_type || p.carrier || '') + '</small></label>';
+      }).join('') + (rows.length > shown ? button('پارسێلی زیاتر پیشان بدە','data-pack-more','ghost') : '')
+        + (!rows.length ? '<p class="gcp-empty">' + (query() ? 'ئەم تراکینگە لە لیستی ئەم کڕیارە و ئەم بارەدا نییە.' : 'هیچ پارسێلێکی بەردەست نەماوە.') + '</p>' : '');
+      count();
+    }
+    function add(raw, info = {}) {
+      if (!active() || busy || !$('[data-pack-code]')) return false;
+      const code = normalize(raw), customer = gcKey(r.customer.gc_code);
+      const different = [info?.gc, ...(info?.gcCodes || [])].some(g => g && gcKey(g) !== customer);
+      const why = !code ? 'بارکۆد نەخوێندرایەوە. دووبارە سکان بکە.' : different ? 'کۆدی GC لەگەڵ کڕیارەکە ناگونجێت.' : packed.has(code) ? 'ئەم پارسێلە لە ناو کارتۆنێکدایە.'
+        : !available.has(code) ? 'ئەم تراکینگە لە لیستی ئەم کڕیارە و ئەم بارەدا نییە.' : chosen.has(code) ? 'ئەم پارسێلە پێشتر هەڵبژێردراوە.' : chosen.size >= 5000 ? 'بۆ هەر کارتۆنێک لە ١ تا ٥٠٠٠ پارسێل هەڵبژێرە.' : '';
+      const input = $('[data-pack-code]');
+      input.value = '';
+      if (!why) { intent = null; chosen.add(code); }
+      beep(!why, different ? 'conflict' : chosen.has(code) && why ? 'duplicate' : '');
+      msg(why || 'پارسێل زیاد کرا', !why, packed.get(code) || code);
+      list();
+      if (!m.inert && !cam) input.focus({preventScroll:true});
+      return !why;
+    }
+    async function camera() {
+      if (cam || busy || !active()) return;
+      try {
+        m.inert = true;
+        const ctl = await reader().live({
+          parcels:true, title:r.customer.gc_code + ' · ' + r.load.load_code,
+          hint:uiText('تراکینگ سکان بکە یان پارسێلەکان لە لیستەکە هەڵبژێرە.'),
+          onCode:add,
+          onClose:() => { cam=null; m.inert=false; },
+        });
+        if (!active()) { ctl.stop(); return; }
+        cam = ctl.el.isConnected ? ctl : null;
+        if (cam) cam.setCount(String(chosen.size)); else m.inert = false;
+      } catch(e) { m.inert = false; cam = null; if (active()) msg(err(e)); }
+    }
+    function preview(b, fresh) {
+      const set = { gc_code:r.customer.gc_code, name:r.customer.name, load_code:r.load.load_code,
+        origin:r.load.origin, mode:r.load.mode, item_type:'SEALED CARTON',
+        stickers:[{code:b.code, carton:1, total:1, parcel_count:b.parcel_count, created_at:b.sealed_at}] };
+      root.innerHTML = top() + status()
+        + '<div class="gcp-sealed"><div><span>' + (fresh ? 'کارتۆن داخرا' : 'کارتۆنی داخراو') + '</span>'
+        + '<strong>' + U(b.parcel_count) + ' <span>پارسێل لە ناو کارتۆن</span></strong></div>' + wrapCode(b.code) + '</div>'
+        + '<div data-pack-label></div><details class="gcp-contents"><summary>ناوەڕۆکی کارتۆن</summary><ol>'
+        + b.trackings.map(t => '<li>' + wrapCode(t) + '</li>').join('') + '</ol></details>'
+        + '<div class="gcp-actions">' + button(r.editable && r.verified && available.size ? 'کارتۆنێکی تر' : 'کارتۆنە داخراوەکان','data-pack-new')
+        + button('تەواوکردنی بەستەبەندی','data-close','primary') + '</div>'
+        + (r.editable && !b.received ? '<details class="gcp-reopen"><summary>کردنەوەی کارتۆن</summary>'
+          + '<p>بارکۆدە کۆنەکە هەڵدەوەشێتەوە و پارسێلەکان دەگەڕێنەوە بۆ لیستەکە.</p><div class="gcp-actions">' + button('داخراو بمێنێتەوە','data-pack-keep')
+          + button('بەڵێ، بیکەرەوە','data-pack-reopen="' + esc(b.id) + '"','danger') + '</div></details>' : '');
+      root.closest('.gl-modal').scrollTop = 0;
+      if (!window.gcCargoStickers?.mount) { msg('چاپکەر ئامادە نییە. پەڕەکە نوێ بکەرەوە و هەمان ستیکەر چاپ بکەرەوە.'); return; }
+      window.gcCargoStickers.mount($('[data-pack-label]'), set,{title:'چاپی ستیکەری کارتۆن'});
+    }
+    async function seal() {
+      if (!active() || busy || !chosen.size || !r.editable || !r.verified) return;
+      // Keep the same payload and id if the server commits but its reply is lost.
+      intent ||= { load_id:r.load.id, customer_id:r.customer.id, gc_code:r.customer.gc_code,
+        item_id:available.get(chosen.values().next().value).item_id, trackings:[...chosen], request_id:newSession() };
+      busyState(true);
+      const btn = $('[data-pack-seal]');
+      btn.textContent = '…';
+      try {
+        const res = await kit.post('seal_carton',intent,operator);
+        if (!res?.ok || !res.carton?.id || !res.carton.code || res.carton.parcel_count !== chosen.size ||
+            res.carton.trackings?.length !== chosen.size || !res.carton.trackings.every(t => chosen.has(t))) throw new Error('لیستی پارسێلەکان گۆڕاوە. پێش داخستن دووبارە بیپشکنە.');
+        changed = true;
+        if (!active()) { if (!m.isConnected && window.gcStaffIdentity?.id === operator) kit.refreshLoad(r.load.id).catch(() => {}); return; }
+        const b = res.carton;
+        for (const t of b.trackings) { available.delete(t); packed.set(t,b.code); }
+        chosen.clear(); intent = null;
+        r.cartons.unshift(b);
+        beep(true);
+        preview(b,true);
+      } catch(e) {
+        if (active()) { beep(false); report(e); }
+      } finally { btn.textContent='داخستنی کارتۆن'; busyState(false); }
+    }
+    async function reopen(id) {
+      const box = r.cartons.find(b => b.id === id);
+      if (busy || !active() || !box || !r.editable || box.received) return;
+      busyState(true);
+      try {
+        const res = await kit.post('reopen_carton',{load_id:r.load.id,carton_id:id,code:box.code},operator);
+        if (!res?.ok || typeof res.reopened !== 'boolean') throw new Error('لیستی پارسێلەکان گۆڕاوە. پێش داخستن دووبارە بیپشکنە.');
+        changed = true;
+        if (!active()) { if (!m.isConnected && window.gcStaffIdentity?.id === operator) kit.refreshLoad(r.load.id).catch(() => {}); return; }
+        // Even if the refresh fails, never leave a retired print button on screen.
+        root.innerHTML = status();
+        busyState(false);
+        await load([], '', true);
+      } catch(e) { report(e); }
+      finally { busyState(false); }
+    }
+    root.addEventListener('change',e => {
+      const c = e.target;
+      if (!active() || busy || !c.matches('[data-pack-check]') || !available.has(c.value)) return;
+      if (c.checked && chosen.size >= 5000) { c.checked = false; msg('بۆ هەر کارتۆنێک لە ١ تا ٥٠٠٠ پارسێل هەڵبژێرە.'); return; }
+      intent = null; clearNotice();
+      if (c.checked) chosen.add(c.value); else chosen.delete(c.value);
+      if (selectedOnly) { if (!chosen.size) selectedOnly = false; list(); } else count();
+    });
+    root.addEventListener('click', e => {
+      const btn = e.target.closest('button');
+      if (!active() || !btn || busy || btn.disabled) return;
+      const d = btn.dataset;
+      if ('packRefresh' in d) return load(r ? [...chosen] : initial);
+      if ('packedId' in d) return load([...chosen],d.packedId);
+      if ('packReopen' in d) return reopen(d.packReopen);
+      if ('packNew' in d) return load([...chosen]);
+      if ('packKeep' in d) { btn.closest('details').open = false; return; }
+      if ('packSeal' in d) return seal();
+      if ('packAll' in d) {
+        const next = new Set([...chosen,...matches()]);
+        if (next.size > 5000) { msg('بۆ هەر کارتۆنێک لە ١ تا ٥٠٠٠ پارسێل هەڵبژێرە.'); return; }
+        next.forEach(t=>chosen.add(t)); intent = null; clearNotice();
+      } else if ('packClear' in d) { chosen.clear(); intent = null; selectedOnly = false; clearNotice(); }
+      else if ('packMore' in d) shown += 60;
+      else if ('packPicked' in d) {
+        selectedOnly = !selectedOnly;
+        $('[data-pack-code]').value = ''; shown = 36; $('[data-pack-list]').scrollTop = 0;
+      } else return;
+      list();
+    });
+    await load(initial);
+  }
+
   // What a read code is: a courier parcel number (with its carrier), or another barcode to skip.
   function parcelCode(raw, format, typed) {
     const LR = reader();
@@ -537,6 +869,7 @@
       + (liveReady() ? '<button type="button" class="btn primary gco-cam gcb-live" data-live>📷 کامێرای بەردەوام</button>' : '') + '</form>'
       + '<p class="muted gco-hint">بارکۆد و کۆدی GC لە هەمان کاتدا پیشان بدە. ئەگەر کۆدەکە جیاواز بێت یان نەخوێندرێتەوە، پێش تۆمارکردن داوای پشتڕاستکردنەوە دەکرێت.</p>'
       + '<div class="gcb-board" data-board><div class="gcb-total"><strong data-count>0</strong><span>پارسێل تۆمارکرا</span></div><div class="gcb-stats" data-stats></div></div>'
+      + testSound
       + '<div class="gco-queue" data-queue hidden></div>'
       + '<div data-result aria-live="polite"></div>'
       + '<div class="gcb-lists" data-lists></div>'
@@ -545,6 +878,7 @@
       + '</div><div data-summary hidden></div>', { wide: true });
 
     const $ = (s) => m.querySelector(s);
+    bindSound(m);
     const gc = $('#gcbGc'), who = $('[data-customer]'), nocodeBox = $('[data-nocode]'), labelIn = $('#gcbLabel'), typeIn = $('#gcbType'), dateIn = $('#gcbDate');
     const input = $('[data-code]'), result = $('[data-result]'), qEl = $('[data-queue]'), lists = $('[data-lists]');
     const log = $('[data-log]'), logWrap = $('[data-log-wrap]'), countEl = $('[data-count]'), stats = $('[data-stats]');
@@ -738,6 +1072,7 @@
       if (!c.code) return false;
       if (c.skip) {
         // Another barcode on the same label: listed, so it can still be added by hand.
+        if (method !== 'secondary') beep(false);
         if (!skipped.has(c.code)) { skipped.set(c.code, c.skip); drawLists(); }
         if (method === 'camera') {
           camStatus(ltr(c.code) + ' <b>' + esc(SKIP[c.skip]) + '</b> · <span>تۆمار نەکرا</span>', 'warn');
@@ -755,7 +1090,7 @@
         return true;
       }
       if (saved.has(code) || dup.has(code)) {
-        beep(false);
+        beep(false,'duplicate');
         const html = '<b>↺ ئەم پارسێلە پێشتر سکان کرا.</b> ' + ltr(code);
         show(html, 'warn'); camStatus(html, 'warn');
         return true;
@@ -840,6 +1175,7 @@
     async function sendOne(job) {
       const fd = job.form, o = fixed.owner;
       if (navigator.onLine === false) {
+        beep(false);
         failed.set(job.code,{why:localState(journal),job});
         show(retryNote(journal),'warn'); camStatus(retryNote(journal),'warn');
         return;
@@ -847,6 +1183,7 @@
       let r;
       try {
         r = await kit.api('', { method: 'POST', form: fd, actorId:journal?.owner, timeout: 30000 });
+        if (r?.ok !== true || !r.item?.id || (r.item.load_id && r.item.load_id !== load.id)) throw new Error('سکان سەرنەکەوت');
       } catch (e) {
         const kind = e?.body?.code;
         if (kind === 'duplicate_parcel') {
@@ -860,12 +1197,13 @@
             saved.set(job.code, { at: Date.now(), item:p.item_id, prealert: null });
             if (p.item_id) { keep(p.item_id, job.code); if (!lines.has(String(p.item_id))) lines.set(String(p.item_id), { id: p.item_id }); }
             count++;
+            beep(true);
             camStatus('<div class="gco-who"><b>✓ ' + U(count) + '</b>' + ltr(job.code) + '</div>', 'ok');
             addLog('<li><span>' + ltr(job.code) + '</span><span class="muted">' + esc(job.carrier || '') + '</span><b>#' + count + '</b></li>');
             return;
           }
           dup.set(job.code, { parcel: p, ours });
-          beep(false);
+          beep(false, ours ? 'duplicate' : 'conflict');
           const html = '<b>↺ ' + (ours ? 'ئەم پارسێلە پێشتر لەسەر هەمان کڕیار تۆمارکراوە.' : 'ئەم پارسێلە پێشتر وەرگیراوە') + '</b> ' + ltr(job.code)
             + (p && !ours ? ' <span class="muted">· بار ' + ltr(p.load_code || '—') + (p.gc_code ? ' · ' + ltr(p.gc_code) : '') + '</span>' : '');
           show(html, 'warn'); camStatus(html, 'warn');
@@ -1115,6 +1453,7 @@
         return '<div class="gl-done gcb-done"><div class="gl-done-head">✅ ' + U(num(x.parcels, 0)) + ' پارسێل تۆمارکرا · ' + (c ? whoHtml(c) : esc(it.customer_label || '')) + '</div>'
           + '<div class="muted">' + esc(it.item_type || '') + ' · کۆی ئەم کڕیارە لەم بارەدا: ' + U(num(it.boxes, 0)) + ' کارتۆن · ' + U(num(it.pieces, 0)) + ' دانە'
           + (x.notification?.queued ? ' · کڕیار بە یەک ئاگاداری لە پۆرتاڵ ئاگادار کرایەوە' : (c && !c.has_account ? ' · هەژماری پۆرتاڵی نییە' : '')) + '</div>'
+          + (it.gc_code && it.directory_customer_id && x.parcels ? '<button type="button" class="btn gcp-shortcut" data-pack-line="' + esc(id) + '"><span>خستنە ناو کارتۆن</span> ' + U(x.parcels) + '</button>' : '')
           + (x.prealerts_waiting ? '<div class="gl-pre">📦 ' + U(x.prealerts_waiting) + ' تراکینگی پێشوەختەی ئەم کڕیارە هێشتا نەگەیشتوون.</div>' : '')
           + (x.whatsapp_text ? '<div class="gl-wa">' + kit.waHtml(x.whatsapp_text) + '</div>'
             + '<div class="actions"><button type="button" class="btn primary" data-share="' + esc(id) + '">ناردن بۆ واتسەپ</button><button type="button" class="btn" data-copy="' + esc(id) + '">کۆپی نووسین</button></div>' : '')
@@ -1124,6 +1463,10 @@
         refused.size && '✕ ' + U(refused.size) + ' پارسێل وەرنەگیران.', dup.size && '↺ ' + U(dup.size) + ' پارسێل پێشتر وەرگیرابوون.'].filter(Boolean);
       summaryEl.innerHTML = blocks.join('') + (notes.length ? '<div class="gco-warn">' + notes.join('<br>') + '</div>' : '')
         + '<div class="modal-foot"><button type="button" class="btn primary" data-again>📦 کڕیارێکی تر</button><button type="button" class="btn" data-close>داخستن</button></div>';
+      summaryEl.querySelectorAll('[data-pack-line]').forEach(b => b.addEventListener('click',() => {
+        const id = b.dataset.packLine;
+        openPacking(id,[...perLine.get(id)]).catch(bad);
+      }));
       summaryEl.querySelectorAll('[data-resend]').forEach((b) => b.addEventListener('click', async () => {
         b.disabled = true; b.textContent = 'ناردن…';
         await sendSummaries([b.dataset.resend]);
@@ -1197,7 +1540,11 @@
     }
     function draw(r) {
       const ready = r.ready || [], waiting = r.waiting || [], c = r.customer || {};
-      if (!pick.size) ready.forEach((i) => pick.add(i.id));
+      if (r.scanned?.kind === 'packed') {
+        pick.clear();
+        const ids = new Set(r.scanned.item_ids || []);
+        ready.filter(i => ids.has(i.id)).forEach(i => pick.add(i.id));
+      } else if (!pick.size) ready.forEach((i) => pick.add(i.id));
       else for (const id of [...pick]) if (!ready.some((i) => i.id === id)) pick.delete(id);
       const line = (i, on) => '<label class="gco-line' + (on ? '' : ' off') + '">' + (on ? '<input type="checkbox" data-line="' + esc(i.id) + '"' + (pick.has(i.id) ? ' checked' : '') + '>' : '<span class="gco-dot">⏳</span>')
         + '<span class="gco-line-main"><b>' + esc(i.item_type) + '</b><small>بار ' + ltr(i.load_code || '—') + ' · ' + U(num(i.boxes, 0)) + ' کارتۆن'
@@ -1206,6 +1553,7 @@
         + (on ? '' : '<span class="pill warn">' + (i.load_status === 'receiving' ? 'هێشتا نەنێردراوە' : i.load_status === 'shipped' ? 'لە ڕێگادایە' : 'نەکێشراوە') + '</span>') + '</label>';
       host.innerHTML = '<div class="gco-cust"><div><b>' + (c.gc_code ? ltr(c.gc_code) + ' · ' : '') + esc(c.name || r.customer_key) + '</b>'
         + (c.whatsapp_phone ? '<span class="muted" dir="ltr">' + esc(c.whatsapp_phone) + '</span>' : '') + '</div><button type="button" class="btn ghost" data-other>کڕیارێکی تر</button></div>'
+        + (r.scanned?.kind === 'packed' ? '<div class="gcp-received">' + ltr(r.scanned.tracking_number) + ' · ' + U(r.scanned.parcel_count) + ' <span>پارسێل لە ناو کارتۆن</span></div>' : '')
         + (r.scanned?.delivered_at ? '<p class="gco-warn">⚠️ ئەم کارتۆنە پێشتر گەیەندراوە (' + day(r.scanned.delivered_at) + ').</p>' : '')
         + (ready.length ? '<h4>ئامادەی گەیاندن (' + ready.length + ')</h4><div class="gco-lines">' + ready.map((i) => line(i, true)).join('') + '</div>'
           : '<div class="empty">هیچ کاڵایەکی ئەم کڕیارە ئامادەی گەیاندن نییە.</div>')
@@ -1512,5 +1860,5 @@
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
-  window.gcCargoOps = Object.freeze({ erbilScan, bulkReceive, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerCharacter: KEY_CHAR });
+  window.gcCargoOps = Object.freeze({ erbilScan, bulkReceive, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerCharacter: KEY_CHAR });
 })();

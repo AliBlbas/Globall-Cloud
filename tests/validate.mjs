@@ -264,9 +264,9 @@ const surfaceChecks = [
   })()],
   ['the live camera keeps reading cartons, sends each code once and stops the camera when closed', (() => {
     const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), css = read('gc-staff-cargo-loads-20261211.css')
-    return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20261220-erbil-1')
-      && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20261220-erbil-1') && staff.includes('/app/messages-staff.js?v=20261220-erbil-1')
-      && staff.includes('/gc-label-reader-20261211.js?v=20261220-erbil-1') && staff.includes('/gc-cargo-ops-20261212.js?v=20261220-erbil-1')
+    return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20261221-pack-1')
+      && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20261221-pack-1') && staff.includes('/app/messages-staff.js?v=20261221-pack-1')
+      && staff.includes('/gc-label-reader-20261211.js?v=20261220-erbil-1') && staff.includes('/gc-cargo-ops-20261212.js?v=20261221-pack-1')
       && lr.includes('async function live({ onCode, onClose') && lr.includes('api.live = live;') && lr.includes('if (sent.has(code)) {')
       && lr.includes("stream.getTracks().forEach((t) => t.stop())") && lr.includes("doc.addEventListener('visibilitychange', onVisible)")
       && lr.includes("facingMode: { ideal: 'environment' }") && ops.includes("onCode: (code) => enqueue(code, 'camera')") && ops.includes('function liveOnce(title)')
@@ -312,8 +312,19 @@ const surfaceChecks = [
       && lr.includes('declined.set(code, Date.now())') && lr.includes('await onCode(code, info)') && lr.includes("wanted === false || wanted === 'skip'")
       && loads.includes('typeof ops()?.bulkReceive === \'function\'') && loads.includes('typesFor: (origin, mode) => typesFor(origin, mode),')
       && fn.includes("if (action === 'receive_summary')") && fn.includes("code: 'prealert_other_customer'") && fn.includes('const wantStickers = !bulk &&')
-      && fn.includes('`cargo:${item.id}:${origin}:scan:${session}`') && fn.includes('const expected = Math.max(Number(item?.boxes || 0), parcels.length)')
+      && fn.includes('`cargo:${item.id}:${origin}:scan:${session}`') && fn.includes('const expected = Math.max(Number(item?.boxes || 0) - packed + boxes.size, labels.length)')
       && staff.includes('/gc-cargo-ops-20261212.css?v=20261217-accounts-1') && read('gc-cargo-ops-20261212.css').includes('.gcb-board{')
+  })()],
+  ['sealed cartons preserve original parcels, use one outer code and play sounds after the result', (() => {
+    const ops = read('gc-cargo-ops-20261212.js'), fn = read('supabase/functions/cargo-loads/index.ts')
+    const migration = read('supabase/migrations/20261221001421_customer_carton_packing.sql')
+    return ops.includes("kit.post('seal_carton',intent,operator)") && ops.includes("kit.post('reopen_carton'") &&
+      fn.includes("admin.rpc('cargo_seal_carton_v1'") && fn.includes("admin.rpc('cargo_reopen_carton_v1'") &&
+      fn.includes("code: 'outer_required'") && migration.includes("create trigger gc_protect_carton_member") &&
+      migration.includes('enable row level security') && migration.includes('p.directory_customer_id is not distinct from p_customer_id') &&
+      migration.includes('cargo_pack_departed') && migration.includes('cargo_pack_retired') &&
+      ops.includes('window.gcScanFeedback') && ops.includes('data-test-sound') &&
+      existsSync(join(ROOT,'tests/carton-packing.sql')) && existsSync(join(ROOT,'tests/carton-packing.browser.mjs'))
   })()],
   ['each Erbil scan checks its load and returns a bounded receipt in the same transaction', (() => {
     const fn = read('supabase/functions/cargo-loads/index.ts'), migration = read('supabase/migrations/20261220233430_erbil_receipt_control.sql')
@@ -372,7 +383,7 @@ const surfaceChecks = [
       && self.includes('export async function customerCargoAccount') && self.includes('cargo_account') && !/delivery_driver\s*:/.test(self.slice(self.indexOf('function customerCargoLines')))
   })()],
   ['customer portal pins the core, polish and language styles with local language scripts and on-demand media optimization', (index.match(/rel="stylesheet"/g) || []).length === 3 && index.includes('href="/app/languages.css?v=20261218-locale-1"') && index.includes('href="/app/portal.css?v=') && index.includes('href="/app/portal-polish-20261216.css?v=1"') && (index.match(/<script\b/g) || []).length === 5
-    && index.includes('src="/app/site-locale.js?v=20261218-fin-settings-2"') && index.includes('src="/app/messages-portal.js?v=20261220-erbil-1"')
+    && index.includes('src="/app/site-locale.js?v=20261218-fin-settings-2"') && index.includes('src="/app/messages-portal.js?v=20261221-pack-1"')
     && [index,staff,read('404.html')].every(html => html.includes('src="/app/locale-recovery.js?v=20261218-fin-settings-2"'))
     && !index.includes('src="/gc-media-20261214.js?v=') && portal.includes('loadMediaHelper') && portal.includes("/gc-media-20261214.js?v=1")],
   ['general cargo labelled "(No Battery/Screen)" needs no MSDS, while real battery and liquid cargo still does (portal and server)', (() => {
@@ -446,7 +457,7 @@ const surfaceChecks = [
     '/staff-os-final-visibility-guard.js?v=20261004-1',
     '/gc-staff-carton-tools-20261017.js?v=20261218-locale-1',
     '/gc-staff-invoice-system-20261116.js?v=20261217-trilingual-1',
-    '/gc-staff-tracking-intake.js?v=20261218-scan-2',
+    '/gc-staff-tracking-intake.js?v=20261221-pack-1',
   ].every((src) => loader.includes(`'${src}'`) && !staff.includes(src))],
   ['Staff login exposes native iOS keyboard input semantics and an explicit runtime editability guard', staff.includes('gc-staff-login-keyboard-20261127.css?v=20261217-accounts-1') && read('staff-os-v5-20261017.js').includes('name="email" type="email" inputmode="email"') && read('staff-os-v5-20261017.js').includes('name="password" type="password"') && read('gc-staff-login-keyboard-20261127.css').includes('touch-action:auto!important') && /-webkit-text-fill-color:\s*#102d40\s*!important/.test(read('gc-staff-login-keyboard-20261127.css')) && !read('gc-staff-login-keyboard-20261127.css').includes('-webkit-user-modify:read-write-plaintext-only!important') && read('staff-os-v5-20261017.js').includes("input.style.setProperty('user-select', 'text', 'important')") && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff warehouse view shows four locations and Erbil inbound routes', staff.includes('gc-staff-admin-warehouse-finance-20260929.css?v=2') && read('staff-os-v5-20261017.js').includes('data-wh-location="China"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Dubai"') && read('staff-os-v5-20261017.js').includes('data-wh-location="USA"') && read('staff-os-v5-20261017.js').includes('data-wh-location="Erbil"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="china"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="usa"') && read('staff-os-v5-20261017.js').includes('data-erbil-source="dubai"') && read('gc-staff-admin-warehouse-finance-20260929.css').includes('.gc-live-wh-location-grid')],

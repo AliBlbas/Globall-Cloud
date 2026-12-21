@@ -242,6 +242,15 @@ function failure(req: Request, e: unknown) {
   if (e instanceof Fail) return json(req, { error: e.message, ...e.extra }, e.status)
   const m = e && typeof e === 'object' ? String((e as any).message || '') : ''
   const code = e && typeof e === 'object' ? String((e as any).code || '') : ''
+  if (/gc_forbidden/.test(m)) return json(req, { error: 'Forbidden' }, 403)
+  if (/cargo_pack_changed/.test(m)) return json(req, { error: packingChanged().message, code: 'pack_changed' }, 409)
+  if (/cargo_pack_invalid/.test(m)) return json(req, { error: 'Check the selected waybills.', code: 'pack_invalid' }, 400)
+  if (/cargo_pack_customer/.test(m)) return json(req, { error: 'Check the customer code and status.', code: 'pack_customer' }, 409)
+  if (/cargo_pack_departed/.test(m)) return json(req, { error: 'The load has left the warehouse.', code: 'pack_departed' }, 409)
+  if (/cargo_pack_blocked|gc_blocked/.test(m)) return json(req, { error: 'Resolve the hold or damage report first.', code: 'pack_blocked' }, 409)
+  if (/cargo_pack_retired/.test(m)) return json(req, { error: 'This label was cancelled when its carton was reopened.', code: 'pack_retired' }, 409)
+  if (/cargo_packed_member/.test(m)) return json(req, { error: 'Reopen the carton before changing these parcels.', code: 'packed_member' }, 409)
+  if (/cargo_scan_outer_label|cargo_packed_not_received/.test(m)) return json(req, { error: 'Scan the outer carton label in Erbil first.', code: 'outer_required' }, 409)
   if (/cargo_prealert_changed/.test(m)) return json(req, { error: 'The pre-alert changed. Review the parcel again.', code: 'prealert_changed' }, 409)
   if (/cargo_load_not_receiving/.test(m)) return json(req, { error: 'This load is no longer receiving goods. Open a new load.', code: 'load_not_receiving' }, 409)
   if (/cargo_parcel_duplicate/.test(m)) return json(req, { error: 'This parcel was already received.', code: 'duplicate_parcel' }, 409)
@@ -284,12 +293,28 @@ async function actor(req: Request) {
 }
 
 // ---------- shaping ----------
+const physical = (r: any) => Number(r.physical_boxes ?? r.boxes ?? 0)
+const lineQuantity = (r: any) => r.packed_parcels ? `${r.packed_parcels} پارسێل · ${physical(r) + Number(r.shared || 0)} کارتۆن` : `${r.boxes} کارتۆن`
+// Writes return the original columns. Keep the read-side packaging counts
+// when shaping notifications and responses, without editing the intake values.
+function withPacking(item: any, line: any) {
+  return line?.packed_parcels ? { ...item, packed_parcels: line.packed_parcels, packed_cartons: line.packed_cartons,
+    physical_boxes: line.physical_boxes, shared: line.shared } : item
+}
+const HANDOVER_FIELDS = 'id,load_id,delivered_at,erbil_arrived_at,packed_parcels,packed_cartons,physical_boxes,shared,pending_packed'
+function handoverLines(rows: any[]) {
+  if (rows.some(r => r.pending_packed > 0)) throw new Fail(409, 'Scan the outer carton label in Erbil first.', { code: 'outer_required' })
+  const byId = new Map(rows.map(r => [r.id,r]))
+  return (i: any) => withPacking(i, byId.get(i.id))
+}
 const photoCount = (v: unknown) => Array.isArray(v) ? v.length : 0
 export function itemOut(row: any, can: Caps) {
   const out: Record<string, unknown> = {
     id: row.id, load_id: row.load_id, directory_customer_id: row.directory_customer_id ?? null,
     gc_code: row.gc_code ?? null, customer_label: row.customer_label, item_type: row.item_type,
-    boxes: row.boxes ?? 0, pieces: row.pieces ?? 0,
+    ...(row.packed_parcels ? { packed_parcels: row.packed_parcels, packed_cartons: row.packed_cartons,
+      shared_cartons: row.shared ?? 0, declared_boxes: row.boxes ?? 0 } : {}),
+    boxes: physical(row), pieces: row.pieces ?? 0,
     dubai_weight_kg: row.dubai_weight_kg ?? null, weight_kg: row.weight_kg ?? null,
     cbm: row.cbm ?? null, billing_unit: unitOf(row),
     dubai_received_dates: row.dubai_received_dates ?? [],
@@ -318,7 +343,8 @@ export function loadOut(row: any, can: Caps, totals?: any) {
     origin: originOf(row), mode: modeOf(row), billing_unit: unitOf(row),
     notes: row.notes ?? null, opened_at: row.opened_at, shipped_at: row.shipped_at ?? null,
     arrived_at: row.arrived_at ?? null, closed_at: row.closed_at ?? null,
-    lines: totals?.lines ?? 0, customers: totals?.customers ?? 0, boxes: totals?.boxes ?? 0, pieces: totals?.pieces ?? 0,
+    lines: totals?.lines ?? 0, customers: totals?.customers ?? 0, boxes: totals?.physical_boxes ?? totals?.boxes ?? 0, pieces: totals?.pieces ?? 0,
+    ...(totals?.packed_cartons ? { packed_cartons: totals.packed_cartons, packed_parcels: totals.packed_parcels } : {}),
     dubai_weight_kg: Number(totals?.dubai_weight_kg ?? 0), weight_kg: Number(totals?.weight_kg ?? 0),
     cbm: Number(totals?.cbm ?? 0),
     arrived_lines: totals?.arrived_lines ?? 0, delivered_lines: totals?.delivered_lines ?? 0,
@@ -356,7 +382,7 @@ export function loadSummary(load: any, items: any[], rateCard: any[], can: Caps)
   const byType = new Map<string, any>()
   for (const i of items) {
     const t = byType.get(i.item_type) ?? { item_type: i.item_type, lines: 0, boxes: 0, pieces: 0, weight_kg: 0, cbm: 0, amount_usd: 0, unweighed: 0, unpriced: 0 }
-    t.lines++; t.boxes += Number(i.boxes || 0); t.pieces += Number(i.pieces || 0)
+    t.lines++; t.boxes += Number(i.physical_boxes ?? i.boxes ?? 0); t.pieces += Number(i.pieces || 0)
     if (i.weight_kg !== null && i.weight_kg !== undefined) t.weight_kg = round2(t.weight_kg + Number(i.weight_kg))
     if (i.cbm !== null && i.cbm !== undefined) t.cbm = Math.round((t.cbm + Number(i.cbm)) * 1000) / 1000
     const measure = unit === 'cbm' ? i.cbm : i.weight_kg
@@ -444,7 +470,7 @@ async function getLoad(admin: any, id: string) {
   return data
 }
 async function getItem(admin: any, id: string) {
-  const { data, error } = await admin.from('cargo_load_items').select('*').eq('id', id).maybeSingle()
+  const { data, error } = await admin.from('gc_erbil_receipt_lines').select('*').eq('id', id).maybeSingle()
   if (error) throw error
   if (!data) throw new Fail(404, 'Line not found')
   return data
@@ -557,8 +583,10 @@ async function loadDetail(admin: any, can: Caps, id: string) {
   }
   const card = can.money ? await rateCard(admin, originOf(load), modeOf(load)) : []
   const summary = loadSummary(load, rows, card, can)
-  const sum = (key: string) => rows.reduce((n, r) => n + Number(r[key]), 0)
-  const totals = { cartons_expected: sum('expected'), cartons_registered: sum('registered'), cartons_in_erbil: sum('scanned'), cartons_delivered: sum('delivered'),
+  const sum = (key: string) => rows.reduce((n, r) => n + Number(r[key] ?? 0), 0)
+  const totals = { cartons_expected: sum('expected') - sum('shared'), cartons_registered: sum('registered') - sum('shared'),
+    cartons_in_erbil: sum('scanned') - sum('shared_scanned'), cartons_delivered: sum('delivered') - sum('shared_delivered'),
+    packed_parcels: sum('packed_parcels'), packed_cartons: sum('packed_cartons') - sum('shared'),
     carton_lines_complete: rows.filter(r => r.expected > 0 && r.expected === r.scanned).length,
     carton_lines_unknown: rows.filter(r => r.expected === 0).length,
     lines: summary.total.lines, customers: summary.total.customers, boxes: summary.total.boxes, pieces: summary.total.pieces,
@@ -584,17 +612,19 @@ async function itemDetail(admin: any, can: Caps, id: string) {
   }
   const stage = item.delivered_at ? 'delivered' : item.erbil_arrived_at ? 'erbil' : 'dubai'
   // The WhatsApp text quotes the customer's own amount, which only money roles may read.
-  const shareItem = can.money ? item : { ...item, rate_usd_per_kg: null }
-  const all = await parcelsWhere(admin, 'item_id', id, 'tracking_number,carrier,kind,carton_no,carton_total,received_on,read_method,created_at,erbil_scanned_at,delivered_at')
+  const all = await parcelsWhere(admin, 'item_id', id, PARCEL_COLUMNS + ',carrier,received_on,read_method,created_at')
+  const cartons = cartonProgress(item, all)
+  const line = { ...item, ...cartons }
+  const shareItem = { ...item, boxes: physical(line) + Number(line.shared || 0), rate_usd_per_kg: can.money ? item.rate_usd_per_kg : null }
   const stickers = all.filter((p) => p.kind === 'sticker')
   return {
-    load: loadOut(load, can, totals.data), item: itemOut(item, can), customer,
+    load: loadOut(load, can, totals.data), item: itemOut(line, can), customer,
     parcels: all.filter((p) => p.kind !== 'sticker'),
     sticker_set: stickers.length ? stickerSet(load, item, stickers) : null,
     dubai_photos: dubai.map((p) => signed.get(p)).filter(Boolean),
     erbil_photos: erbil.map((p) => signed.get(p)).filter(Boolean),
     delivery_photos: handover.map((p) => signed.get(p)).filter(Boolean),
-    cartons: cartonProgress(item, all),
+    cartons,
     whatsapp_text: whatsappText(stage as any, load, shareItem),
   }
 }
@@ -640,10 +670,101 @@ async function customerLookup(admin: any, can: Caps, url: URL) {
 // Given a camera scan's id, also says whether the parcel was received in that scan: its first
 // answer was lost, so the phone sent it again. A parcel received before (in another scan, or one
 // by one) is never counted as one of this scan.
+// Sealed cartons link existing waybills. Inventory, receipts and scans use
+// the outer code, while origin staff can always reprint and inspect contents.
+const PACK_CODE = /^(?:GC-[1-9]\d{1,5}|GCN)-[0-9A-F]{12}-C001$/
+const packingChanged = () => new Fail(409, 'The carton or its contents changed. Refresh the list.', { code: 'pack_changed' })
+async function outerLabel(admin: any, code: string) {
+  if (!PACK_CODE.test(code)) return null
+  const r = await admin.from('cargo_packed_cartons')
+    .select('id,code,load_id,item_id,item_ids,gc_code,parcel_count,sealed_at,reopened_at,erbil_scanned_at')
+    .eq('code', code).maybeSingle()
+  if (r.error) throw r.error
+  if (r.data?.reopened_at) throw new Fail(409, 'This label was cancelled when its carton was reopened.', { code: 'pack_retired' })
+  return r.data ? { ...r.data, tracking_number: code, kind: 'packed', received_on: r.data.sealed_at?.slice(0,10) } : null
+}
+function packedOut(b: any) {
+  return { id: b.id, code: b.code, item_id: b.item_id, sealed_at: b.sealed_at, parcel_count: b.parcel_count,
+    trackings: b.tracking_numbers, received: Boolean(b.erbil_scanned_at) }
+}
+async function packingView(admin: any, can: Caps, id: string) {
+  if (!can.origins.length) throw forbidden()
+  const item = await getItem(admin, id)
+  const load = await getLoad(admin, item.load_id)
+  if (!atOrigin(can, load)) throw forbidden()
+  const cid = item.directory_customer_id, gc = item.gc_code
+  if (!cid || !gc) throw new Fail(409, 'Choose a registered customer first.', { code: 'pack_customer' })
+  const editable = load.status === 'receiving' && !load.shipped_at
+  // Only this customer on this load. A single carton can contain more than one product type.
+  async function pages(table: string, columns: string) {
+    const rows = []
+    for (let from = 0; ; from += 1000) {
+      let q = admin.from(table).select(columns).eq('load_id', load.id).eq('directory_customer_id', cid).eq('gc_code', gc)
+      if (table === 'cargo_packed_cartons') q = q.is('reopened_at', null).order('sealed_at', { ascending: false })
+      if (table === 'cargo_parcels') q = q.eq('kind','carrier').is('packed_carton_id', null)
+        .is('erbil_scanned_at',null).is('delivered_at',null).order('created_at', { ascending: false })
+      const r = await q.order('id').range(from, from + 999)
+      if (r.error) throw r.error
+      rows.push(...(r.data || []))
+      if ((r.data || []).length < 1000) return rows
+    }
+  }
+  const [boxes, lines, loose, directory] = await Promise.all([
+    pages('cargo_packed_cartons', 'id,code,item_id,sealed_at,parcel_count,tracking_numbers,erbil_scanned_at'),
+    editable ? pages('cargo_load_items', 'id,item_type,erbil_arrived_at,delivered_at') : [],
+    editable ? pages('cargo_parcels', 'tracking_number,item_id,carrier') : [],
+    customerById(admin, cid),
+  ])
+  const types = new Map(lines.filter(i => !i.erbil_arrived_at && !i.delivered_at).map(i => [i.id, i.item_type]))
+  const current = Boolean(directory && directory.gc_code === gc && directory.is_active !== false)
+  const boxed = new Set(boxes.flatMap(b => b.tracking_numbers))
+  const available = current ? loose.filter(p => types.has(p.item_id) && !boxed.has(p.tracking_number))
+    .map(p => ({ tracking_number: p.tracking_number, item_id: p.item_id, item_type: types.get(p.item_id), carrier: p.carrier })) : []
+  return { load: loadOut(load, can), customer: { id: cid, gc_code: gc, name: current ? directory.name : item.customer_label },
+    editable, verified: current, available, cartons: boxes.map(packedOut) }
+}
+async function changePacking(admin: any, staff: any, can: Caps, body: any, reopen: boolean) {
+  if (!can.origins.length) throw forbidden()
+  const load = await getLoad(admin, uuid(body.load_id, 'Load'))
+  if (!atOrigin(can, load)) throw forbidden()
+  if (reopen) {
+    const id = uuid(body.carton_id, 'Carton')
+    const code = cleanTracking(body.code)
+    if (!code || !PACK_CODE.test(code)) throw bad('Invalid carton label')
+    const { data, error } = await admin.rpc('cargo_reopen_carton_v1', {
+      p_load_id: load.id, p_carton_id: id, p_code: code, p_actor: staff.id,
+    })
+    if (error) throw error
+    if (typeof data?.reopened !== 'boolean') throw new Error('Invalid reopen response')
+    if (data.reopened) await audit(admin, staff, 'carton_reopened', id, { load_id: load.id, code, count: data.parcel_count })
+    return { reopened: data.reopened }
+  }
+  const line = uuid(body.item_id, 'Line'), customer = uuid(body.customer_id, 'Customer')
+  const request = uuid(body.request_id, 'Request'), gc = cleanGc(body.gc_code)
+  if (!gc || !Array.isArray(body.trackings) || !body.trackings.length || body.trackings.length > 5000) {
+    throw new Fail(400, 'Choose 1 to 5000 waybills for one customer.', { code: 'pack_invalid' })
+  }
+  const keys = body.trackings.map((v: unknown) => typeof v === 'string' ? cleanTracking(v) : null)
+  const distinct = new Set(keys)
+  if (distinct.size !== keys.length || distinct.has(null)) throw new Fail(400, 'Check the selected waybills.', { code: 'pack_invalid' })
+  const { data, error } = await admin.rpc('cargo_seal_carton_v1', {
+    p_load_id: load.id, p_item_id: line, p_customer_id: customer, p_gc: gc, p_trackings: keys, p_request: request, p_actor: staff.id,
+  })
+  if (error) throw error
+  const b = data?.carton
+  if (!b?.id || !PACK_CODE.test(b.code) || b.request_id !== request || b.load_id !== load.id || b.item_id !== line ||
+    b.directory_customer_id !== customer || b.gc_code !== gc || b.reopened_at || b.parcel_count !== keys.length ||
+    !Array.isArray(b.tracking_numbers) || b.tracking_numbers.length !== keys.length || b.tracking_numbers.some((k: string) => !distinct.delete(k))) {
+    throw packingChanged()
+  }
+  if (data.created) await audit(admin, staff, 'carton_sealed', b.id, { load_id: load.id, code: b.code, count: b.parcel_count, item_id: line })
+  return { created: Boolean(data.created), carton: packedOut(b) }
+}
+
 async function findParcel(admin: any, tracking: string, session: string | null = null) {
   const { data, error } = await admin.from('cargo_parcels').select('tracking_number,carrier,kind,carton_no,carton_total,load_id,item_id,gc_code,received_on,created_at,receive_session').eq('tracking_number', tracking).limit(1)
   if (error) throw error
-  const p = (data ?? [])[0]
+  const p = (data ?? [])[0] ?? await outerLabel(admin, tracking)
   if (!p) return null
   const [l, i] = await Promise.all([
     admin.from('cargo_loads').select('load_code,origin,mode').eq('id', p.load_id).maybeSingle(),
@@ -654,7 +775,8 @@ async function findParcel(admin: any, tracking: string, session: string | null =
   return { tracking_number: p.tracking_number, carrier: p.carrier ?? null, load_id: p.load_id, load_code: l.data?.load_code ?? null,
     origin: originOf(l.data), mode: modeOf(l.data), item_id: p.item_id, gc_code: p.gc_code ?? null,
     customer_label: i.data?.customer_label ?? null, item_type: i.data?.item_type ?? null, received_on: p.received_on,
-    kind: p.kind === 'sticker' ? 'sticker' : 'carrier', carton_no: p.carton_no ?? null, carton_total: p.carton_total ?? null,
+    kind: p.kind === 'packed' || p.kind === 'sticker' ? p.kind : 'carrier', carton_no: p.carton_no ?? null, carton_total: p.carton_total ?? null,
+    ...(p.kind === 'packed' ? { parcel_count: p.parcel_count } : {}),
     ...(session ? { this_scan: p.receive_session === session } : {}) }
 }
 // Overlap independent reads, then check them in the same priority order
@@ -1121,19 +1243,20 @@ async function erbilArrive(admin: any, staff: any, can: Caps, form: FormData) {
   const up = await uploadPhotos(admin, form, `cargo/${before.load_id}/erbil/${new Date().toISOString().slice(0, 10)}`, false)
   const { data, error } = await admin.rpc('cargo_erbil_arrival_v2', { p_item_id: id, p_weight_kg: weight, p_cbm: cbm, p_photos: up.photos, p_actor: staff.id })
   if (error) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw error }
-  const item = Array.isArray(data) ? data[0] : data
-  if (!item?.id) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw new Error('cargo_erbil_arrival_v2 returned no row') }
+  const stored = Array.isArray(data) ? data[0] : data
+  if (!stored?.id) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw new Error('cargo_erbil_arrival_v2 returned no row') }
+  const item = withPacking(stored,before)
   const load = await getLoad(admin, item.load_id)
   const fx = Number(load.fx_iqd_per_usd ?? 1680)
   const byCbm = unitOf(item.billing_unit ? item : load) === 'cbm'
   const qty = byCbm ? item.cbm : item.weight_kg
   const priced = qty !== null && qty !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
   const note = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil`, 'cargo_erbil_arrived', 'وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە',
-    [`بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${item.boxes} کارتۆن`, item.weight_kg !== null && item.weight_kg !== undefined ? iso(`${fmt(item.weight_kg)} kg`) : null,
+    [`بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${lineQuantity(item)}`, item.weight_kg !== null && item.weight_kg !== undefined ? iso(`${fmt(item.weight_kg)} kg`) : null,
       byCbm && item.cbm !== null && item.cbm !== undefined ? iso(`${fmt3(item.cbm)} CBM`) : null,
       priced ? iso(`${fmt(item.amount_usd)}$ (${fmt(Math.round(Number(item.amount_usd) * fx))} IQD)`) : null].filter(Boolean).join(' · '))
   await audit(admin, staff, 'erbil_arrived', id, { weight_kg: weight, cbm, photos: up.paths.length })
-  const shareItem = can.money ? item : { ...item, rate_usd_per_kg: null }
+  const shareItem = { ...item, boxes:physical(item) + Number(item.shared || 0), rate_usd_per_kg:can.money ? item.rate_usd_per_kg : null }
   return { item: itemOut(item, can), load: loadOut(load, can), notification: note, whatsapp_text: whatsappText('erbil', load, shareItem) }
 }
 
@@ -1204,23 +1327,24 @@ async function markDelivered(admin: any, staff: any, can: Caps, body: any) {
   const ids = Array.isArray(body.item_ids) ? [...new Set(body.item_ids.map((v: unknown) => uuid(v, 'Line')))] : []
   if (!ids.length || ids.length > 200) throw bad('Choose 1 to 200 lines')
   const driver = shortText(body.delivery_driver, 'Driver', 80)
-  const { data: rows, error } = await admin.from('cargo_load_items').select('id,load_id,delivered_at,erbil_arrived_at').in('id', ids)
+  const { data: rows, error } = await admin.from('gc_erbil_receipt_lines').select(HANDOVER_FIELDS).in('id', ids)
   if (error) throw error
   if ((rows ?? []).length !== ids.length) throw new Fail(404, 'Line not found')
+  const shape = handoverLines(rows)
   if ((rows ?? []).some((r: any) => !r.erbil_arrived_at)) throw new Fail(409, 'Goods must arrive in Erbil before delivery')
   const at = new Date().toISOString()
   const patch: Record<string, unknown> = { delivered_at: at, delivered_by: staff.id, updated_by: staff.id }
   if (driver) patch.delivery_driver = driver
   const r = await admin.from('cargo_load_items').update(patch).in('id', ids).is('delivered_at', null).select('*')
   if (r.error) throw r.error
-  const updated = r.data ?? []
+  const updated = (r.data ?? []).map(shape)
   if (updated.length) {
     const pr = await admin.from('cargo_parcels').update({ delivered_at: at, delivered_by: staff.id }).in('item_id', updated.map((i: any) => i.id)).is('delivered_at', null)
     if (pr?.error) throw pr.error
   }
   for (const item of updated) {
     await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:delivered`, 'cargo_delivered', 'کاڵاکانت گەیەندران',
-      `${iso(item.item_type)} · ${item.boxes} کارتۆن${item.delivery_driver ? ` · ${iso(item.delivery_driver)}` : ''}`)
+      `${iso(item.item_type)} · ${lineQuantity(item)}${item.delivery_driver ? ` · ${iso(item.delivery_driver)}` : ''}`)
   }
   await audit(admin, staff, 'delivered', ids[0] as string, { count: updated.length, driver })
   return { delivered: updated.length, items: updated.map((i: any) => itemOut(i, can)) }
@@ -1313,11 +1437,11 @@ async function applyRates(admin: any, staff: any, can: Caps, body: any) {
 // One registered code per carton (a courier label or a GC sticker). A line
 // expects as many cartons as were counted at the origin; cartons that came
 // without any code cannot be scanned and are shown as "unlabelled".
-const PARCEL_COLUMNS = 'tracking_number,kind,carton_no,carton_total,item_id,load_id,erbil_scanned_at,delivered_at'
+const PARCEL_COLUMNS = 'tracking_number,kind,carton_no,carton_total,item_id,load_id,erbil_scanned_at,delivered_at,packed_carton_id,packed_code,packed_count,packed_anchor,sealed_at'
 async function parcelsWhere(admin: any, column: 'load_id' | 'item_id', value: string | string[], columns = PARCEL_COLUMNS) {
   const out: any[] = []
   for (let from = 0; ; from += 1000) {
-    let q = admin.from('cargo_parcels').select(columns)
+    let q = admin.from('gc_cargo_packing_rows').select(columns)
     q = Array.isArray(value) ? q.in(column, value) : q.eq(column, value)
     const r = await q.order('created_at').order('id').range(from, from + 999)
     if (r.error) throw r.error
@@ -1326,30 +1450,37 @@ async function parcelsWhere(admin: any, column: 'load_id' | 'item_id', value: st
   }
   return out
 }
-function groupParcels(rows: any[]) {
-  const m = new Map<string, any[]>()
-  for (const p of rows) { const k = String(p.item_id); if (!m.has(k)) m.set(k, []); m.get(k)!.push(p) }
-  return m
-}
 export function cartonProgress(item: any, parcels: any[]) {
-  const scanned = parcels.filter((p) => p.erbil_scanned_at).length
-  // Counted at the origin as cartons, or (pieces only) one per registered parcel.
-  const expected = Math.max(Number(item?.boxes || 0), parcels.length)
+  const boxes = new Map<string, any>()
+  const loose = []
+  let packed = 0
+  for (const p of parcels) {
+    if (!p.packed_carton_id) { loose.push(p); continue }
+    packed++
+    if (!p.packed_code) throw packingChanged()
+    boxes.set(p.packed_carton_id, { ...p, kind: 'packed', tracking_number: p.packed_code, carton_no: null, carton_total: null })
+  }
+  // A carton shared by two product lines is required on both lines but
+  // contributes only once to the combined load/customer totals.
+  const shared = [...boxes.values()].filter(p => p.packed_anchor !== item.id).length
+  const labels = loose.concat([...boxes.values()])
+  const scanned = labels.filter((p) => p.erbil_scanned_at).length
+  const expected = Math.max(Number(item?.boxes || 0) - packed + boxes.size, labels.length)
   return {
-    expected, registered: parcels.length,
+    ...(packed ? { packed_parcels: packed, packed_cartons: boxes.size, shared,
+      physical_boxes: Math.max(loose.filter(p => p.kind === 'sticker').length, Number(item?.boxes || 0) - packed) + boxes.size - shared } : {}),
+    expected, registered: labels.length,
     in_erbil: Math.min(scanned, expected),
-    delivered: parcels.filter((p) => p.delivered_at).length,
+    delivered: labels.filter((p) => p.delivered_at).length,
     missing: Math.max(0, expected - scanned),
-    unlabelled: Math.max(0, expected - parcels.length),
+    unlabelled: Math.max(0, expected - labels.length),
     complete: expected > 0 && scanned >= expected,
-    not_scanned: parcels.filter((p) => !p.erbil_scanned_at).slice(0, 60).map((p) => ({
-      code: p.tracking_number, kind: p.kind === 'sticker' ? 'sticker' : 'carrier', carton_no: p.carton_no ?? null, carton_total: p.carton_total ?? null,
+    not_scanned: labels.filter((p) => !p.erbil_scanned_at).slice(0, 60).map((p) => ({
+      code: p.tracking_number, kind: p.kind === 'packed' || p.kind === 'sticker' ? p.kind : 'carrier',
+      carton_no: p.carton_no ?? null, carton_total: p.carton_total ?? null,
     })),
   }
 }
-const cartonCounts = (c: ReturnType<typeof cartonProgress>) => ({
-  cartons_expected: c.expected, cartons_registered: c.registered, cartons_in_erbil: c.in_erbil, cartons_delivered: c.delivered,
-})
 type LoadProgress = { lines: number, lines_complete: number, lines_unknown: number, expected: number, in_erbil: number, missing: number }
 function validScanProgress(c: ReturnType<typeof cartonProgress>, l: LoadProgress) {
   if (!c || !l || !Array.isArray(c.not_scanned) || c.not_scanned.length > 60) return false
@@ -1383,6 +1514,9 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
   })
   if (error) throw error
   const scan = Array.isArray(data) ? data[0] : data
+  if (scan?.outer_required && PACK_CODE.test(scan.outer_code)) {
+    throw new Fail(409, 'Scan the outer carton label.', { code: 'outer_required', outer_code: scan.outer_code })
+  }
   if (scan?.confirmation_required === true) {
     if (!expected || confirmed || scan.expected_load?.id !== expected || scan.tracking_number !== tracking ||
       !UUID.test(scan.parcel_id) || !UUID.test(scan.actual_load?.id) || scan.actual_load.id === expected) {
@@ -1402,16 +1536,25 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
   }
   const receipt = receiptState(loadProgress.expected, loadProgress.in_erbil, loadProgress.lines, loadProgress.lines_complete)
   let notification = null
-  if (scan.first_scan && cartons.complete) {
+  const packed = scan.kind === 'packed'
+  if (packed && (!PACK_CODE.test(tracking) || !Number.isSafeInteger(scan.packed?.parcel_count) || scan.packed.parcel_count < 1)) {
+    throw new Error('Invalid packed carton')
+  }
+  if (scan.first_scan && packed) {
+    notification = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${scan.parcel_id}:packed`, 'cargo_erbil_cartons', 'کارتۆنەکەت گەیشتە هەولێر',
+      `بار ${iso(load.load_code)} · ١ کارتۆن · ${iso(scan.packed.parcel_count)} پارسێل`)
+  } else if (scan.first_scan && cartons.complete) {
     notification = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil-cartons`, 'cargo_erbil_cartons', 'کارتۆنەکانت گەیشتنە هەولێر',
       `بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${iso(`${cartons.in_erbil}/${cartons.expected}`)} کارتۆن`)
   }
   if (scan.first_scan) await audit(admin, staff, 'erbil_scanned', item.id, { tracking, load_id: load.id, in_erbil: cartons.in_erbil, expected: cartons.expected,
+    ...(packed ? { packed_carton_id: scan.parcel_id, parcel_count: scan.packed.parcel_count } : {}),
     ...(confirmed ? { selected_load_id: expected, confirmed_load_id: confirmed, parcel_id: parcel } : {}) })
   return {
-    scan: { tracking_number: scan.tracking_number, kind: scan.kind === 'sticker' ? 'sticker' : 'carrier', carton_no: scan.carton_no ?? null,
+    scan: { tracking_number: scan.tracking_number, kind: packed ? 'packed' : scan.kind === 'sticker' ? 'sticker' : 'carrier',
+      ...(packed ? { parcel_count: scan.packed.parcel_count } : {}), carton_no: scan.carton_no ?? null,
       carton_total: scan.carton_total ?? null, first_scan: Boolean(scan.first_scan), scanned_at: scan.erbil_scanned_at ?? null, load_arrived: scan.first_scan && receipt === 'complete', transport_arrived: Boolean(scan.transport_arrived) },
-    item: itemOut(item, can), load: { ...loadOut(load, can), receipt_status: receipt }, cartons,
+    item: itemOut(withPacking(item,cartons), can), load: { ...loadOut(load, can), receipt_status: receipt }, cartons,
     load_cartons: { ...loadProgress, receipt_status: receipt },
     other_load: Boolean(confirmed), confirmed_other_load: Boolean(confirmed),
     weigh_needed: !item.erbil_arrived_at, notification,
@@ -1421,7 +1564,7 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any) {
 // ---------- delivery with proof ----------
 const keyOf = (row: any) => row?.directory_customer_id ? String(row.directory_customer_id) : String(row?.customer_label ?? '').trim().toUpperCase()
 async function openLinesOf(admin: any, key: string) {
-  const { data, error } = await admin.from('cargo_load_items').select('*').eq('customer_key', key).is('delivered_at', null).order('created_at').limit(300)
+  const { data, error } = await admin.from('gc_erbil_receipt_lines').select('*').eq('customer_key', key).is('delivered_at', null).order('created_at').limit(300)
   if (error) throw error
   return data ?? []
 }
@@ -1439,9 +1582,10 @@ async function directoryCustomer(admin: any, id: string | null) {
   if (r.error) throw r.error
   return r.data ? { id: r.data.id, gc_code: r.data.gc_code ?? null, name: r.data.name ?? null, whatsapp_phone: r.data.whatsapp_phone || r.data.phone || null, has_account: Boolean(r.data.auth_user_id) } : null
 }
-function lineWithLoad(row: any, load: any, can: Caps, cartons?: ReturnType<typeof cartonProgress>) {
+function lineWithLoad(row: any, load: any, can: Caps) {
   return { ...itemOut(row, can), load_code: load?.load_code ?? null, load_status: load?.status ?? null, origin: originOf(load), mode: modeOf(load),
-    opened_at: load?.opened_at ?? null, ...(cartons ? cartonCounts(cartons) : {}) }
+    opened_at: load?.opened_at ?? null, cartons_expected: row.expected, cartons_registered: row.registered,
+    cartons_in_erbil: row.scanned, cartons_delivered: row.delivered }
 }
 
 // Scan any carton of the customer (or type the GC code): everything of theirs
@@ -1451,13 +1595,14 @@ async function deliveryLookup(admin: any, can: Caps, url: URL) {
   const tracking = cleanTracking(url.searchParams.get('tracking'))
   let key: string, scanned = null, label: string | null = null
   if (tracking) {
-    const { data, error } = await admin.from('cargo_parcels').select(PARCEL_COLUMNS).eq('tracking_number', tracking).limit(1)
+    const { data, error } = await admin.from('gc_cargo_packing_rows').select(PARCEL_COLUMNS).eq('tracking_number', tracking).limit(1)
     if (error) throw error
-    const p = (data ?? [])[0]
+    const p = (data ?? [])[0] ?? await outerLabel(admin, tracking)
     if (!p) throw new Fail(404, 'This code is not registered on any load.', { code: 'parcel_not_found' })
     const it = await getItem(admin, p.item_id)
     key = keyOf(it); label = it.customer_label ?? null
-    scanned = { tracking_number: p.tracking_number, item_id: p.item_id, kind: p.kind === 'sticker' ? 'sticker' : 'carrier', carton_no: p.carton_no ?? null, carton_total: p.carton_total ?? null, delivered_at: p.delivered_at ?? null }
+    scanned = { tracking_number: p.tracking_number, item_id: p.item_id, kind: p.kind === 'packed' || p.kind === 'sticker' ? p.kind : 'carrier',
+      ...(p.kind === 'packed' ? { parcel_count: p.parcel_count, item_ids: p.item_ids } : {}), carton_no: p.carton_no ?? null, carton_total: p.carton_total ?? null, delivered_at: p.delivered_at ?? null }
   } else if (text(url.searchParams.get('key'))) {
     // From a line on screen: the customer's key (directory id, or a walk-in sender's name).
     const raw = text(url.searchParams.get('key')).normalize('NFKC')
@@ -1472,15 +1617,15 @@ async function deliveryLookup(admin: any, can: Caps, url: URL) {
   }
   const rows = await openLinesOf(admin, key)
   const loads = await loadsById(admin, rows.map((r: any) => String(r.load_id)))
-  const byItem = groupParcels(rows.length ? await parcelsWhere(admin, 'item_id', rows.map((r: any) => String(r.id))) : [])
+  // Reuse the same physical counts as Erbil without loading every parcel on every open line.
   const shaped = rows.filter((r: any) => loads.get(String(r.load_id))?.status !== 'closed')
-    .map((r: any) => ({ row: r, out: lineWithLoad(r, loads.get(String(r.load_id)), can, cartonProgress(r, byItem.get(String(r.id)) ?? [])) }))
+    .map((r: any) => ({ ready: Boolean(r.erbil_arrived_at && !r.pending_packed), out: lineWithLoad(r, loads.get(String(r.load_id)), can) }))
   const first = rows[0]
   return {
     customer: (await directoryCustomer(admin, UUID.test(key) ? key : null)) ?? { id: null, gc_code: first?.gc_code ?? null, name: first?.customer_label ?? label },
     customer_key: key, scanned,
-    ready: shaped.filter((x: any) => x.row.erbil_arrived_at).map((x: any) => x.out),
-    waiting: shaped.filter((x: any) => !x.row.erbil_arrived_at).map((x: any) => x.out),
+    ready: shaped.filter((x: any) => x.ready).map((x: any) => x.out),
+    waiting: shaped.filter((x: any) => !x.ready).map((x: any) => x.out),
   }
 }
 
@@ -1488,7 +1633,7 @@ export function deliveryText(lines: any[], loads: Map<string, any>, receiver: st
   const first = lines[0] ?? {}
   const who = [first.gc_code, first.customer_label && first.customer_label !== first.gc_code ? first.customer_label : null].filter(Boolean).join(' · ')
   return [`Globall Cloud | ${who}`, '🚚 کاڵاکانت گەیەندران',
-    ...lines.map((i) => `• بار ${iso(loads.get(String(i.load_id))?.load_code ?? '')} · ${iso(i.item_type)} · ${i.boxes} کارتۆن`),
+    ...lines.map((i) => `• بار ${iso(loads.get(String(i.load_id))?.load_code ?? '')} · ${iso(i.item_type)} · ${lineQuantity(i)}`),
     receiver ? `وەرگر: ${receiver}` : null,
     first.delivery_driver ? `شۆفێر: ${first.delivery_driver}` : null].filter(Boolean).join('\n')
 }
@@ -1503,20 +1648,21 @@ async function deliver(admin: any, staff: any, can: Caps, form: FormData) {
   const fieldDriver = ['driver', 'delivery'].includes(String(staff.role)) ? (text(staff.full_name).slice(0, 80) || null) : null
   const driver = shortText(form.get('delivery_driver'), 'Driver', 80) ?? fieldDriver
   // Checked before the photos go up; the database checks again under lock.
-  const { data: rows, error } = await admin.from('cargo_load_items').select('id,load_id,directory_customer_id,customer_label,delivered_at,erbil_arrived_at').in('id', ids)
+  const { data: rows, error } = await admin.from('gc_erbil_receipt_lines').select(HANDOVER_FIELDS + ',directory_customer_id,customer_label').in('id', ids)
   if (error) throw error
   if ((rows ?? []).length !== ids.length) throw new Fail(404, 'Line not found')
+  const shape = handoverLines(rows)
   if (new Set((rows ?? []).map(keyOf)).size > 1) throw new Fail(400, 'Deliver one customer at a time', { code: 'mixed_customers' })
   if ((rows ?? []).some((r: any) => !r.erbil_arrived_at)) throw new Fail(409, 'Goods must arrive in Erbil before delivery', { code: 'not_arrived' })
   if ((rows ?? []).some((r: any) => r.delivered_at)) throw new Fail(409, 'These goods were already delivered.', { code: 'already_delivered' })
   const up = await uploadPhotos(admin, form, `cargo/delivery/${new Date().toISOString().slice(0, 10)}`, true)
   const r = await admin.rpc('cargo_deliver_v1', { p_item_ids: ids, p_actor: staff.id, p_driver: driver, p_receiver: receiver, p_photos: up.photos })
   if (r.error) { await admin.storage.from(BUCKET).remove(up.paths); throw r.error }
-  const updated: any[] = Array.isArray(r.data) ? r.data : (r.data ? [r.data] : [])
+  const updated: any[] = (Array.isArray(r.data) ? r.data : (r.data ? [r.data] : [])).map(shape)
   const loads = await loadsById(admin, updated.map((i) => String(i.load_id)))
   for (const item of updated) {
     await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:delivered`, 'cargo_delivered', 'کاڵاکانت گەیەندران',
-      [`بار ${iso(loads.get(String(item.load_id))?.load_code ?? '')}`, iso(item.item_type), `${item.boxes} کارتۆن`, receiver ? `وەرگر: ${receiver}` : null].filter(Boolean).join(' · '))
+      [`بار ${iso(loads.get(String(item.load_id))?.load_code ?? '')}`, iso(item.item_type), lineQuantity(item), receiver ? `وەرگر: ${receiver}` : null].filter(Boolean).join(' · '))
   }
   await audit(admin, staff, 'delivered_with_photo', ids[0], { count: updated.length, item_ids: ids, receiver, driver, photos: up.paths.length })
   return { delivered: updated.length, items: updated.map((i) => itemOut(i, can)), whatsapp_text: deliveryText(updated, loads, receiver) }
@@ -1576,7 +1722,7 @@ export function balanceOut(row: any, lines: any[], payments: any[]) {
 }
 async function accountData(admin: any, can: Caps, acc: { key: string, customer: any }) {
   const [li, pa, ba] = await Promise.all([
-    admin.from('cargo_load_items').select('*').eq('customer_key', acc.key).order('created_at').limit(2000),
+    admin.from('gc_erbil_receipt_lines').select('*').eq('customer_key', acc.key).order('created_at').limit(2000),
     admin.from('cargo_payments').select('*').eq('customer_key', acc.key).order('received_on', { ascending: false }).order('created_at', { ascending: false }).limit(500),
     admin.from('cargo_customer_balances').select('*').eq('customer_key', acc.key).maybeSingle(),
   ])
@@ -1754,6 +1900,7 @@ Deno.serve(async (req) => {
       const view = text(url.searchParams.get('view')) || 'loads'
       if (view === 'loads') return json(req, { ok: true, can, ...(await listLoads(admin, can, url)) })
       if (view === 'load') return json(req, { ok: true, can, ...(await loadDetail(admin, can, uuid(url.searchParams.get('id'), 'Load id'))) })
+      if (view === 'packing') return json(req, { ok: true, ...(await packingView(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
       if (view === 'item') return json(req, { ok: true, can, ...(await itemDetail(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
       if (view === 'rates') return json(req, { ok: true, can, ...(await rates(admin, can, url.searchParams.get('origin') || 'dubai', url.searchParams.get('mode') || 'land', url.searchParams.get('names_only') === '1')) })
       if (view === 'customer') return json(req, { ok: true, ...(await customerLookup(admin, can, url)) })
@@ -1789,6 +1936,9 @@ Deno.serve(async (req) => {
     if (action === 'save_rate') return json(req, { ok: true, ...(await saveRate(admin, staff, can, data)) })
     if (action === 'save_customer_rate') return json(req, { ok: true, ...(await saveCustomerRate(admin, staff, can, data)) })
     if (action === 'apply_rates') return json(req, { ok: true, ...(await applyRates(admin, staff, can, data)) })
+    if (action === 'seal_carton' || action === 'reopen_carton') {
+      return json(req, { ok: true, ...(await changePacking(admin, staff, can, data, action === 'reopen_carton')) })
+    }
     if (action === 'stickers') return json(req, { ok: true, ...(await makeStickers(admin, staff, can, data)) })
     if (action === 'erbil_scan') return json(req, { ok: true, ...(await erbilScan(admin, staff, can, data)) })
     if (action === 'receive_summary') return json(req, { ok: true, ...(await receiveSummary(admin, staff, can, data)) })

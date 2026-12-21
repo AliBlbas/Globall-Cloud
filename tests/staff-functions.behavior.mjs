@@ -389,9 +389,12 @@ const savedStaff = fixtures.staff
 fixtures.staff = [...savedStaff, { ...staff('warehouse_china', 'china'), id:'wh-china' }, { ...staff('warehouse'), id:'wh-usa', branch:'usa' }]
 const barcodeId = '99999999-9999-4999-8999-999999999999'
 const onLine = item => fixtures.cargo_parcels.filter(p => p.item_id===item.id && p.load_id===item.load_id)
+Object.defineProperty(fixtures,'gc_cargo_packing_rows',{configurable:true,get:() => fixtures.cargo_parcels})
 Object.defineProperty(fixtures,'gc_erbil_receipt_lines',{configurable:true,get:() => fixtures.cargo_load_items.map(item => {
   const c = lastModule.cartonProgress(item,onLine(item))
-  return {...item,expected:c.expected,registered:c.registered,scanned:c.in_erbil,delivered:c.delivered}
+  return {...item,expected:c.expected,registered:c.registered,scanned:c.in_erbil,delivered:c.delivered,
+    physical_boxes:c.physical_boxes??item.boxes,packed_parcels:c.packed_parcels||0,packed_cartons:c.packed_cartons||0,
+    shared:c.shared||0,pending_packed:c.not_scanned.filter(p=>p.kind==='packed').length}
 })})
 const reset = () => {
   fixtures.cargo_loads = [
@@ -1005,6 +1008,112 @@ ok('cargo customer price is saved for its route', fixtures.__writes.some(w => w.
 reset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 })
 ok('cargo a Dubai land receipt uses the land customer price, not the air one', fixtures.__rpc.find(x => x.name==='cargo_receive_line_v2')?.args.p_rate_usd_per_kg===1.25, JSON.stringify(fixtures.__rpc))
 
+// Origin scans stay distinct while the outer sticker is the physical unit.
+{
+  reset()
+  const who = 'warehouse_uae', code = 'GC-1001-0A1B2C3D4E5F-C001'
+  const keys = Array.from({length:7}, (_,i) => 'JTE300000000' + (10+i))
+  const origin = fixtures.cargo_load_items[0]
+  Object.assign(origin, { load_id:L1, boxes:7, erbil_arrived_at:null, delivered_at:null })
+  fixtures.cargo_parcels = keys.map(tracking_number => ({ tracking_number, item_id:IT1, load_id:L1,
+    directory_customer_id:C1, gc_code:'GC-1001', kind:'carrier', erbil_scanned_at:null, delivered_at:null }))
+  const b = { id:barcodeId, request_id:L3, load_id:L1, item_id:IT1, item_ids:[IT1], code, sealed_by:'private',
+    member_ids:['hidden'], gc_code:'GC-1001', directory_customer_id:C1, tracking_numbers:keys, parcel_count:7,
+    sealed_at:'2026-12-19T12:00:00Z', reopened_at:null }
+  fixtures.cargo_packed_cartons = []
+  const seal = {action:'seal_carton', item_id:IT1, load_id:L1, customer_id:C1, gc_code:'gc-1001', request_id:L3, trackings:keys}
+  const reopen = {action:'reopen_carton', load_id:L1, carton_id:barcodeId, code }
+  const view = 'view=packing&id=' + IT1
+  for (const role of ['wh-china','warehouse_erbil','driver','finance']) {
+    const [v,s,o] = await Promise.all([get(role,view),post(role,seal),post(role,reopen)])
+    ok('origin packing excludes '+role,[v,s,o].every(res=>res.status===403) && !fixtures.__rpc.length)
+  }
+  const stray = {...fixtures.cargo_parcels[0],tracking_number:'OTHER'}
+  fixtures.cargo_parcels.push({...stray,load_id:L4},{...stray,gc_code:'GC-1002'}, {...stray,directory_customer_id:L4},
+    {...stray,kind:'sticker'}, {...stray,delivered_at:'2026-12-10'}, {...stray,packed_carton_id:barcodeId,packed_code:code,packed_anchor:IT1})
+  r=await get(who,view)
+  ok('packing offers only same load, GC, customer id and eligible courier labels', r.status===200 && r.body.editable && r.body.verified &&
+    r.body.available.length===7 && !JSON.stringify(r.body).includes('OTHER') && !r.body.customer.whatsapp_phone,JSON.stringify(r))
+  fixtures.cargo_parcels.length=7
+  for (const trackings of [[], [keys[0],keys[0].toLowerCase()], [''], [null], [...keys,'#'], Array(5001).fill(keys[0])]) {
+    r=await post(who,{...seal,trackings})
+    ok('invalid, duplicate or oversized packing rejected before RPC ('+trackings.length+')',r.status===400&&!fixtures.__rpc.length,JSON.stringify(r))
+  }
+  for (const [why,msg] of [['cargo_pack_invalid','pack_invalid'],['cargo_pack_customer','pack_customer'],['cargo_pack_changed','pack_changed'],
+    ['cargo_pack_blocked','pack_blocked'],['cargo_pack_departed','pack_departed'],['cargo_packed_member','packed_member'],
+    ['cargo_packed_not_received','outer_required'],['cargo_pack_retired','pack_retired']]) {
+    fixtures.__rpcError = why
+    r=await post(who,seal)
+    ok('packing returns actionable conflict for '+why,r.status===(msg==='pack_invalid'?400:409) && r.body.code===msg && !fixtures.__writes.length,JSON.stringify(r))
+  }
+  delete fixtures.__rpcError
+  let created=true
+  fixtures.__rpcResults.cargo_seal_carton_v1=()=>({created,carton:b})
+  r=await post(who,seal)
+  const args=fixtures.__rpc.at(-1).args
+  ok('seal binds the seven waybills to the actor, request, line, customer and load',r.status===200 && r.body.created &&
+    r.body.carton.code===code && r.body.carton.trackings.length===7 && !r.body.carton.sealed_by && !r.body.carton.member_ids &&
+    args.p_item_id===IT1 && args.p_gc==='GC-1001' && args.p_customer_id===C1 && args.p_load_id===L1 &&
+    args.p_request===L3 && args.p_actor && args.p_trackings.join()===keys.join(),JSON.stringify(r))
+  created=false
+  const writes=fixtures.__writes.length
+  r=await post(who,seal)
+  ok('a repeated seal does not double-log or replace the label', r.status===200 && !r.body.created &&
+    r.body.carton.code===code && writes===1 && fixtures.__writes.length===writes)
+  fixtures.__rpcResults.cargo_seal_carton_v1=()=>({created,carton:{...b,tracking_numbers:[...keys.slice(1),keys[1]]}})
+  r=await post(who,seal)
+  ok('inconsistent server response cannot cause an incorrect print', r.status===409 && !r.body.carton)
+  fixtures.cargo_packed_cartons.push(b)
+  for (const p of fixtures.cargo_parcels) Object.assign(p,{packed_carton_id:b.id,packed_code:b.code,packed_count:7,packed_anchor:IT1})
+  r=await get(who,view)
+  ok('reprint offers one saved label with all seven numbers and no staff or request metadata',
+    r.body.available.length===0 && r.body.cartons.length===1 && r.body.cartons[0].trackings.length===7 && !r.body.cartons[0].request_id && !r.body.cartons[0].sealed_by)
+  r=await get(who,'view=item&id='+IT1)
+  ok('line preserves editable quantities, presents one box and expects only its outer code',r.status===200 && r.body.item.declared_boxes===7 &&
+    r.body.item.boxes===1 && r.body.cartons.expected===1 && r.body.cartons.not_scanned[0]?.code===code && r.body.parcels.length===7 && !r.body.sticker_set,JSON.stringify(r))
+  r=await get(who,'view=parcel&tracking='+code)
+  ok('origin scanner recognises the outer label as an existing packing',r.status===200 && r.body.parcel?.kind==='packed' && r.body.parcel?.parcel_count===7,JSON.stringify(r))
+  r=await get('warehouse_erbil','view=delivery&tracking='+code)
+  ok('outer code also looks up the matching delivery lines',r.status===200 && r.body.scanned.item_ids.join()===IT1 && r.body.scanned.parcel_count===7,JSON.stringify(r))
+  origin.erbil_arrived_at='2026-12-19T14:00:00Z'
+  r=await get('warehouse_erbil','view=delivery&tracking='+code)
+  ok('a weighed packed line stays in waiting until receipt of its physical carton',r.body.ready.length===1 && r.body.ready[0].id===IT3 &&
+    r.body.waiting[0].id===IT1 && r.body.waiting[0].packed_parcels===7 && r.body.waiting[0].boxes===1,JSON.stringify(r))
+  r=await post('admin',{action:'mark_delivered',item_ids:[IT1]})
+  ok('unreceived carton cannot leave via a manager correction',r.status===409 && r.body.code==='outer_required' && !origin.delivered_at)
+  origin.erbil_arrived_at=null
+  fixtures.__rpcResults.cargo_reopen_carton_v1=()=>({reopened:true,parcel_count:7})
+  r=await post(who,reopen)
+  ok('reopen binds the physical code to the origin load and carton',r.status===200 && r.body.reopened &&
+    fixtures.__rpc.at(-1).args.p_carton_id===barcodeId && fixtures.__rpc.at(-1).args.p_code===code)
+  b.reopened_at='2026-12-19T12:01:00Z'
+  r=await get(who,'view=parcel&tracking='+code)
+  ok('an invalidated label cannot be checked in as a new waybill',r.status===409 && r.body.code==='pack_retired')
+  b.reopened_at=null
+  const trip=fixtures.cargo_loads[0]
+  trip.status='shipped'
+  r=await get(who,view)
+  ok('a dispatched load still allows reprinting, with packing disabled',r.status===200 && !r.body.editable && r.body.cartons.length===1)
+  const scan=tracking=>post('warehouse_erbil',{action:'erbil_scan',tracking,load_id:L1})
+  fixtures.__rpcResults.cargo_erbil_scan_v2=()=>({outer_required:true,outer_code:code})
+  r=await scan(keys[0])
+  ok('an inner scan tells Erbil which outer label to find',r.status===409 && r.body.code==='outer_required' && r.body.outer_code===code)
+  const at='2026-12-19T13:00:00Z'
+  for (const p of fixtures.cargo_parcels) p.erbil_scanned_at=at
+  fixtures.__rpcResults.cargo_erbil_scan_v2=()=>({tracking_number:code,kind:'packed',parcel_id:b.id,item:origin,load:trip,first_scan:true,
+    erbil_scanned_at:at,packed:{parcel_count:7,item_ids:[IT1]},cartons:lastModule.cartonProgress(origin,fixtures.cargo_parcels),
+    load_cartons:{lines:1,lines_complete:1,lines_unknown:0,expected:1,in_erbil:1,missing:0}})
+  r=await scan(code)
+  ok('Erbil gets one scan and seven received parcels with no internal ids',r.status===200 && r.body.scan.kind==='packed' &&
+    r.body.scan.parcel_count===7 && !r.body.scan.item_ids && r.body.load_cartons.in_erbil===1 && r.body.cartons.complete,JSON.stringify(r))
+  origin.erbil_arrived_at=at
+  r=await get('warehouse_erbil','view=delivery&tracking='+code)
+  ok('all seven received in one carton become ready for one handover',r.status===200 && r.body.ready[0]?.boxes===1 &&
+    r.body.ready[0]?.cartons_in_erbil===1 && r.body.ready[0]?.packed_parcels===7,JSON.stringify(r))
+  delete fixtures.cargo_packed_cartons
+  reset()
+}
+
 // Erbil check-in: scan each carton, n of N per line, the last carton tells the customer
 const STK1 = 'GC-1001-0A1B2C3D-C001', STK2 = 'GC-1001-0A1B2C3D-C002'
 const addStickers = () => fixtures.cargo_parcels.push(
@@ -1194,6 +1303,7 @@ r = await post('admin', { action:'nope' }); ok('cargo unknown action -> 400', r.
 { const res = await h(new Request('https://x.test/cargo-loads',{ method:'OPTIONS', headers:{ origin:'https://evil.test' } })); ok('cargo CORS does not echo foreign origins', res.headers.get('access-control-allow-origin')==='https://globall-cloud.pages.dev') }
 delete fixtures.__rpcResults
 delete fixtures.gc_erbil_receipt_lines
+delete fixtures.gc_cargo_packing_rows
 fixtures.customer_directory = savedDir
 fixtures.staff = savedStaff
 }
@@ -1268,6 +1378,11 @@ fixtures.staff = savedStaff
   { const k1 = lines.find(l => l.id==='k1'), k2 = lines.find(l => l.id==='k2'), k3 = lines.find(l => l.id==='k3')
     ok('cargo portal shows n of N cartons in Erbil and calls a partly scanned line "in Erbil"', k1?.cartons.expected===3 && k1.cartons.in_erbil===2 && k1.cartons.labelled===3 && k1.stage==='erbil' && k3?.cartons.in_erbil===0 && k3.stage==='shipped', JSON.stringify([k1, k3]))
     ok('cargo portal shows the delivery photo and who received the goods, never the driver', k2?.delivery_photos.length===2 && k2.delivery_photo_count===2 && k2.delivery_receiver==='Ali' && k2.cartons.delivered===1 && !JSON.stringify(lines).includes('Driver X'), JSON.stringify(k2)) }
+  fixtures.gc_erbil_receipt_lines[0]={...fixtures.gc_erbil_receipt_lines[0],physical_boxes:1,packed_parcels:7,packed_cartons:1,shared:0,
+    tracking_numbers:['hidden'],sealed_by:'hidden'}
+  const packedLine = (await customerCargoLines(svc,'c1')).find(l=>l.id==='k1')
+  ok('customer sees one physical carton and seven parcels without staff or tracking metadata',packedLine.boxes===1 &&
+    packedLine.packed_parcels===7 && packedLine.packed_cartons===1 && !packedLine.tracking_numbers && !packedLine.sealed_by)
   fixtures.gc_erbil_receipt_lines[0]={...fixtures.gc_erbil_receipt_lines[0],expected:20001,registered:20001,scanned:20000}
   lines = await customerCargoLines(svc, 'c1')
   ok('single customer uses full Erbil counters even beyond parcel pagination and ignores a mismatched owner',

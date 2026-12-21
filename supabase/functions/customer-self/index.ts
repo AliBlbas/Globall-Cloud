@@ -111,7 +111,7 @@ export async function customerCargoLines(service: any, customerId: string) {
     const receipts = new Map<string, Record<string, any>>()
     try {
       const {data: totals, error: parcelError} = await service.from('gc_erbil_receipt_lines')
-        .select('id,load_id,expected,registered,scanned,delivered')
+        .select('id,load_id,expected,registered,scanned,delivered,physical_boxes,packed_parcels,packed_cartons,shared,shared_scanned,shared_delivered')
         .eq('directory_customer_id', customerId)
         .in('id', items.map((item) => String(item.id)))
       if (parcelError) throw parcelError
@@ -174,7 +174,9 @@ export async function customerCargoLines(service: any, customerId: string) {
         stage,
         gc_code: item.gc_code || null,
         item_type: item.item_type,
-        boxes: Number(item.boxes || 0),
+        boxes: Number(receipt?.physical_boxes ?? item.boxes ?? 0),
+        ...(receipt?.packed_parcels ? { packed_parcels: Number(receipt.packed_parcels), packed_cartons: Number(receipt.packed_cartons),
+          shared_cartons: Number(receipt.shared || 0), shared_scanned: Number(receipt.shared_scanned || 0), shared_delivered: Number(receipt.shared_delivered || 0) } : {}),
         pieces: Number(item.pieces || 0),
         dubai_weight_kg: moneyOrNull(item.dubai_weight_kg),
         weight_kg: weight,

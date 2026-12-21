@@ -32,6 +32,8 @@ try {
     line('E',1,1),line('F',1,0,{stage:'shipped',load_id:'E',erbil_arrived_at:null}),
     line('G',2,2,{billing_unit:'cbm',cbm:null}),
     line('H',1000,999,{boxes:0,erbil_arrived_at:null}),
+    line('I',1,1,{packed_parcels:7,packed_cartons:1,shared_cartons:0}),
+    line('J',1,0,{boxes:0,packed_parcels:2,packed_cartons:1,shared_cartons:1,load_id:'I'}),
   ];
   data.shipments=[];
   await installMocks(page,{role:'customer',overrides:{'fn:customer-self':()=>data}});
@@ -65,6 +67,10 @@ try {
     assert.equal(await card('H').locator('.cargo-cartons i').evaluate(el=>el.style.getPropertyValue('--done')),'99%');
     assert.equal(await card('C').locator('.cargo-cartons.is-complete').count(),1);
     assert.equal(await card('D').locator('.cargo-cartons').count(),0);
+    const packed=card('I').locator('[data-packed-count]');
+    assert.equal((await packed.locator('dd').textContent()).trim(),'7');
+    assert.equal((await packed.locator('dt').textContent()).trim(),({ckb:'پارسێلی ئەم جۆرە لە ناو کارتۆن',ar:'طرود هذا الصنف المعبّأة',en:'Packed parcels of this type'})[lang]);
+    assert.equal((await card('J').locator('.facts small').first().textContent()).trim(),({ckb:'هاوبەش لەگەڵ جۆرێکی تر',ar:'مشترك مع صنف آخر',en:'Shared with another item type'})[lang]);
     for (const width of [320,390,1280]) {
       await page.setViewportSize({width,height:844});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),lang+' cargo overflows at '+width);

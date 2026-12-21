@@ -189,6 +189,14 @@
   };
 
   const KU_ERRORS = [
+    [/The carton or its contents changed/i, 'لیستی پارسێلەکان گۆڕاوە. پێش داخستن دووبارە بیپشکنە.'],
+    [/Check the selected waybills|Choose 1 to 5000 waybills/i, 'بۆ هەر کارتۆنێک لە ١ تا ٥٠٠٠ پارسێل هەڵبژێرە.'],
+    [/Check the customer code and status|Choose a registered customer/i, 'کۆدی کڕیار و چالاکبوونی ئەکاونتەکە بپشکنە.'],
+    [/The load has left the warehouse/i, 'بارەکە نێردراوە. تەنها دەتوانیت ستیکەرەکە چاپ بکەیتەوە.'],
+    [/Resolve the hold or damage report/i, 'سەرەتا کێشەی ڕاگرتن یان زیانی کاڵاکە چارەسەر بکە.'],
+    [/This label was cancelled/i, 'ئەم ستیکەرە بە کردنەوەی کارتۆنەکە هەڵوەشاوەتەوە.'],
+    [/Reopen the carton before/i, 'پێش گۆڕینی ئەم پارسێلانە کارتۆنەکە بکەرەوە.'],
+    [/Scan the outer carton label/i, 'لە هەولێر ستیکەری دەرەوەی کارتۆنەکە سکان بکە.'],
     [/label_multiple_parcels/, 'زیاتر لە یەک ژمارەی گەیاندن هەیە. تەنها یەک پارسێل پیشان بدە.'],
     [/no longer receiving/i, 'ئەم بارە ئیتر کاڵا وەرناگرێت. بارێکی نوێ بکەرەوە.'],
     [/load is closed/i, 'ئەم بارە داخراوە. سەرەتا بیکەرەوە.'],
@@ -1011,6 +1019,7 @@
         if (r?.ok !== true || !('parcel' in r || 'prealert' in r)) throw new Error('سکان سەرنەکەوت');
         checkedTracking = t;
         duplicate = r.parcel || null;
+        if (duplicate) window.gcScanFeedback?.beep(false, 'duplicate');
         prealert = duplicate ? null : (r.prealert || null);
         track.classList.toggle('gl-bad', Boolean(duplicate));
         // Registered in advance: its owner goes into an empty GC field (and the cartons they announced).
@@ -1065,7 +1074,7 @@
         return;
       }
       if (e.key !== 'Enter' && e.code !== 'NumpadEnter') return;
-      e.preventDefault(); readMethod = 'barcode'; clearTimeout(trackTimer);
+      e.preventDefault(); window.gcScanFeedback?.primeAudio(); readMethod = 'barcode'; clearTimeout(trackTimer);
       checkTyped().then(() => {
         if (m.isConnected && checkedTracking && document.activeElement === track) (nocode.checked ? m.querySelector('#glLabel') : gc).focus();
       });
@@ -1089,6 +1098,7 @@
     const save = form.querySelector('.gl-submit');
     m.querySelector('[data-scan]')?.addEventListener('click', async (e) => {
       if (save.disabled || form.hidden) return;
+      window.gcScanFeedback?.primeAudio();
       const btn = e.currentTarget, revision = edits;
       const previous = track.value.trim(), hadPhotos = photos.files.length > 0;
       const actorId = window.gcStaffIdentity?.id;
@@ -1118,7 +1128,7 @@
         const info = { gc: out.gc, gcCodes: out.gcCodes, gcCertain: out.gcCertain, gcMethod: out.gcMethod };
         const unknown = Boolean(out.tracking && (lr.retailFormat(out.format) || lr.isShopOrder(out.tracking)
           || (!lr.carrierOf(out.tracking) && !out.sscc && !out.numericWaybill && !out.sticker)));
-        if (selected && await lr.confirmCustomer({ selected, info, anchor: m, tracking: out.tracking, unknown, retry: false }) !== 'accept') return;
+        if (selected && await lr.confirmCustomer({ selected, info, anchor: m, tracking: out.tracking, unknown, retry: false, onWarn: () => window.gcScanFeedback?.beep(false, 'conflict') }) !== 'accept') return;
         if (!current() || picked !== selectedOwner()) return;
         scannedLabel = { tracking: out.tracking, info, approved: selected };
         // Label photos reach the customer. Never attach one with another
@@ -1177,9 +1187,10 @@
         }
         if (conflict) toast('وێنەی لیبڵی کڕیارێکی تر هاوپێچ نەکرا.', 'bad');
         const missing = [!out.tracking && 'بارکۆد', !out.gc && !gc.value.trim() && 'کۆدی GC'].filter(Boolean);
+        if (!out.tracking && !conflict) window.gcScanFeedback?.beep(false);
         if (!conflict) toast(missing.length ? missing.join(' و ') + ' نەخوێندرایەوە؛ بە دەست بینووسە.' : 'لیبڵ خوێندرایەوە ✓', missing.length ? 'bad' : '');
         (missing.length ? (!out.tracking ? track : gc) : m.querySelector('#glBoxes')).focus();
-      } catch (err) { toast(kuError(err?.message || 'سکان سەرنەکەوت'), 'bad'); }
+      } catch (err) { window.gcScanFeedback?.beep(false); toast(kuError(err?.message || 'سکان سەرنەکەوت'), 'bad'); }
       finally {
         btn.disabled = false;
         if (!submitting) save.disabled = false;
@@ -1199,11 +1210,11 @@
         try { await checkTracking(); } finally { btn.disabled = false; }
         if (!m.isConnected || !checkedTracking || checkedTracking !== cleanTracking(track.value)) return;
       }
-      if (duplicate) { toast('ئەم پارسێلە پێشتر وەرگیراوە.', 'bad'); track.focus(); return; }
+      if (duplicate) { window.gcScanFeedback?.beep(false, 'duplicate'); toast('ئەم پارسێلە پێشتر وەرگیراوە.', 'bad'); track.focus(); return; }
       if (scannedLabel && scannedLabel.tracking === cleanTracking(track.value) && selectedOwner() && selectedOwner() !== scannedLabel.approved) {
         const selected = selectedOwner();
         const decision = await window.gcLabelReader.confirmCustomer({ selected, info: scannedLabel.info,
-          tracking: scannedLabel.tracking, anchor: m, retry: false });
+          tracking: scannedLabel.tracking, anchor: m, retry: false, onWarn: () => window.gcScanFeedback?.beep(false, 'conflict') });
         if (decision !== 'accept' || !m.isConnected || selectedOwner() !== selected) return;
         scannedLabel.approved = selected;
       }
@@ -1211,7 +1222,7 @@
         const selected = selectedOwner(), registered = prealert.customer || {};
         if (window.gcLabelReader?.confirmCustomer) {
           const decision = await window.gcLabelReader.confirmCustomer({ selected, tracking: checkedTracking,
-            info: { gc: registered.gc_code }, prealert: registered, anchor: m, retry: false });
+            info: { gc: registered.gc_code }, prealert: registered, anchor: m, retry: false, onWarn: () => window.gcScanFeedback?.beep(false, 'conflict') });
           if (decision !== 'accept' || !m.isConnected || selectedOwner() !== selected || checkedTracking !== cleanTracking(track.value)) return;
         } else if (!window.confirm(uiText('ئەم تراکینگە پێشوەختە بۆ ' + (registered.gc_code || '') + ' تۆمارکراوە. بۆ ' + selected + ' تۆماری بکەم؟'))) return;
       }
@@ -1225,6 +1236,7 @@
       fd.append('pieces', m.querySelector('#glPieces').value || '0');
       fd.append('received_on', m.querySelector('#glDate').value);
       const t = cleanTracking(track.value);
+      if (t) window.gcScanFeedback?.primeAudio();
       if (t) { fd.append('tracking_number', t); fd.append('read_method', readMethod); if (carrier) fd.append('carrier', carrier); }
       if (t) {
         const info = scannedLabel?.tracking === t ? scannedLabel.info : null;
@@ -1248,10 +1260,13 @@
       btn.disabled = true; btn.textContent = sent.length ? 'ناردنی ' + sent.length + ' وێنە…' : 'تۆمارکردن…';
       try {
         const r = await api('', { method: 'POST', form: fd, timeout: 120000 });
+        if (r?.ok !== true || !r.item?.id) throw new Error('سکان سەرنەکەوت');
+        if (t) window.gcScanFeedback?.beep(true);
         showReceipt(r, sent);
         form.hidden = true;
         refreshLoad(load.id).catch(() => {});
       } catch (err) {
+        if (t) window.gcScanFeedback?.beep(false, err.body?.code === 'duplicate_parcel' ? 'duplicate' : '');
         if (err.body?.code === 'duplicate_parcel') {
           duplicate = err.body.parcel || { load_code: '' };
           track.classList.add('gl-bad');
@@ -1274,6 +1289,7 @@
           : '<div class="gl-dup" role="alert">⚠️ ئەم تراکینگە بۆ ' + ltr(r.prealert.owner?.gc_code || '—') + ' ' + esc(r.prealert.owner?.name || '') + ' تۆمارکرابوو؛ لە لیستی تراکینگی پێشوەختە دەمێنێتەوە بۆ پشکنین.</div>') : '')
         + '<div class="gl-wa">' + waHtml(r.whatsapp_text) + '</div>'
         + (c?.whatsapp_group_name ? '<div class="muted">گروپی واتسەپ: <b>' + esc(c.whatsapp_group_name) + '</b></div>' : '')
+        + (c?.id && r.item?.gc_code && track.value.trim() && ops()?.openPacking ? '<button type="button" class="btn gcp-shortcut" data-pack-one>خستنە ناو کارتۆن</button>' : '')
         + (r.sticker_set ? '<div class="gl-stickers" data-stickers-out></div>' : '')
         + (r.stickers_failed ? '<div class="gl-dup" role="alert">⚠️ کاڵاکە تۆمارکرا، بەڵام ستیکەرەکان دروست نەبوون. لە ڕیزی ئەم کڕیارەدا «ستیکەری نوێ» دابگرە.</div>' : '')
         + '<div class="modal-foot"><button class="btn primary" data-share>ناردن بۆ واتسەپ' + (sent.length ? ' (لەگەڵ ' + sent.length + ' وێنە)' : '') + '</button>'
@@ -1283,6 +1299,7 @@
         if (!(await shareFiles(sent, r.whatsapp_text))) window.open(waLink(c?.whatsapp_phone, r.whatsapp_text), '_blank', 'noopener');
       });
       result.querySelector('[data-copy]').addEventListener('click', () => copy(r.whatsapp_text));
+      result.querySelector('[data-pack-one]')?.addEventListener('click', () => ops().openPacking(r.item.id,[cleanTracking(track.value)]).catch(fail));
       const out = result.querySelector('[data-stickers-out]');
       if (out && stickersReady()) {
         window.gcCargoStickers.mount(out, r.sticker_set);
@@ -1325,7 +1342,7 @@
     const lineProfit = (lineCarrierCost != null && Number.isFinite(Number(i.amount_usd))) ? Number((Number(i.amount_usd) - lineCarrierCost).toFixed(2)) : null;
     const editRows = [];
     if ((here && L.status === 'receiving') || (can.rates && open)) {
-      editRows.push(['boxes', 'کارتۆن', i.boxes, 'numeric'], ['pieces', 'دانە', i.pieces, 'numeric'], ['item_type', 'جۆر', i.item_type, 'text']);
+      editRows.push(['boxes', i.packed_parcels ? 'ژمارەی کارتۆن پێش بەستەبەندی' : 'کارتۆن', i.declared_boxes ?? i.boxes, 'numeric'], ['pieces', 'دانە', i.pieces, 'numeric'], ['item_type', 'جۆر', i.item_type, 'text']);
       if (!i.directory_customer_id) editRows.push(['customer_label', 'ناوی کڕیار', i.customer_label, 'text']);
     }
     if ((can.erbil || can.rates) && open && !canErbil) editRows.push(['weight_kg', 'کێش (kg)', i.weight_kg ?? '', 'decimal']);
@@ -1339,8 +1356,8 @@
       + (c ? (c.has_account ? ' <span class="pill mint">پۆرتاڵ</span>' : ' <span class="pill warn">بێ پۆرتاڵ</span>') : '') + '</div>'
       + itemOpsBar(r, i, L, can, open)
       + cartonCard(r, L)
+      + packingCard(r, i, L, here)
       + stickerCard(r, i, L, can, here, open)
-      + ((r.parcels || []).length ? '<div class="gl-parcels"><span class="muted">پارسێلەکان:</span> ' + r.parcels.map((p) => '<span class="pill" title="' + esc((p.carrier ? p.carrier + ' · ' : '') + (p.received_on || '')) + '">📦 ' + ltr(p.tracking_number) + '</span>').join(' ') + '</div>' : '')
       + '<div class="grid-kpi gl-kpi small">'
       + '<div class="kpi"><span>کارتۆن · دانە</span><strong dir="ltr">' + num(i.boxes, 0) + ' · ' + num(i.pieces, 0) + '</strong></div>'
       + (byCbm ? '<div class="kpi"><span>قەبارە</span><strong dir="ltr">' + (i.cbm == null ? '—' : num(i.cbm, 3) + ' CBM') + '</strong></div>' : '')
@@ -1369,6 +1386,7 @@
       + (((here && L.status === 'receiving') || (can.rates && open)) ? '<button class="btn danger" type="button" data-delete>سڕینەوەی ئەم ڕیزە</button>' : '') + '</div></form></details>', { wide: true });
 
     bindStickers(m, r, i, L);
+    m.querySelector('[data-pack-item]')?.addEventListener('click', () => ops().openPacking(i.id).catch(fail));
     m.querySelector('[data-item-deliver]')?.addEventListener('click', () => ops().delivery({ items: [i] }).catch((err) => toast(kuError(err?.message), 'bad')));
     m.querySelector('[data-item-account]')?.addEventListener('click', () => { closeModal(); ops().account(i.directory_customer_id || i.customer_label).catch((err) => toast(kuError(err?.message), 'bad')); });
     const text = () => r.whatsapp_text || '';
@@ -1429,6 +1447,29 @@
     return b.length ? '<div class="actions gl-item-ops">' + b.join('') + '</div>' : '';
   }
   // Cartons of the line scanned in at Erbil, and the codes still missing.
+  function packingCard(r, i, L, here) {
+    const groups = new Map(), loose = [];
+    for (const p of r.parcels || []) {
+      if (!p.packed_code) { loose.push(p); continue; }
+      if (!groups.has(p.packed_code)) groups.set(p.packed_code, { count:p.packed_count, rows:[] });
+      groups.get(p.packed_code).rows.push(p);
+    }
+    const list = rows => rows.map(p => '<span class="pill" title="' + esc([p.carrier,p.received_on].filter(Boolean).join(' · '))
+      + '">' + ltr(p.tracking_number) + '</span>').join(' ');
+    const pack = here && i.gc_code && i.directory_customer_id && ops()?.openPacking;
+    const allow = pack && L.status === 'receiving' && !L.shipped_at && loose.length;
+    const cta = allow || (pack && groups.size) ? '<button type="button" class="btn ' + (allow ? 'primary' : '')
+      + '" data-pack-item>' + (allow ? 'خستنە ناو کارتۆن' : 'کارتۆنە داخراوەکان') + '</button>' : '';
+    const sealed = [...groups].map(([code,g]) => '<details class="gcp-members"><summary>' + ltr(code)
+      + '<span>' + U(g.count) + ' <span>پارسێل لە ناو کارتۆن</span></span></summary>'
+      + (g.rows.length !== g.count ? '<p class="muted"><span>پارسێلی ئەم جۆرە لە ناو کارتۆن</span> ' + U(g.rows.length) + '</p>' : '')
+      + list(g.rows) + '</details>').join('');
+    return (cta || sealed ? '<section class="gcp-card"><div class="gcp-card-top">'
+      + (sealed ? '<b><span>کارتۆنە داخراوەکان</span> ' + U(groups.size) + '</b>' : '')
+      + cta + '</div>' + sealed + '</section>' : '')
+      + (loose.length ? '<div class="gl-parcels"><span class="muted">پارسێلەکان:</span> ' + list(loose) + '</div>' : '');
+  }
+
   function cartonCard(r, L) {
     const c = r.cartons;
     if (!c || L.status === 'receiving') return '';
@@ -1437,8 +1478,8 @@
     // The live response is bounded. This view already has every code, so
     // expose all missing batches here without shortening ambiguous stickers.
     const outstanding = [...(r.parcels || []), ...(r.sticker_set?.stickers || [])]
-      .filter(p=>!p.erbil_scanned_at).map(p=>p.tracking_number || p.code).filter(Boolean);
-    const codes = outstanding.length ? outstanding : (c.not_scanned || []).map(p=>p.code);
+      .filter(p=>!p.erbil_scanned_at).map(p=>p.packed_code || p.tracking_number || p.code).filter(Boolean);
+    const codes = outstanding.length ? [...new Set(outstanding)] : (c.not_scanned || []).map(p=>p.code);
     const badges = list => list.map(code=>'<span class="pill">'+ltr(code)+'</span>').join(' ');
     return '<div class="gl-cartons ' + (done ? 'done' : '') + '"><b>📦 ' + U(num(c.in_erbil, 0) + ' / ' + num(c.expected, 0)) + ' کارتۆن لە هەولێر</b>'
       + (c.delivered ? ' <span class="pill mint">' + U(num(c.delivered, 0)) + ' گەیەندراو</span>' : '')
@@ -1457,12 +1498,12 @@
   }
   function stickerCard(r, i, L, can, here, open) {
     if (!stickersReady()) return '';
-    const make = open && (here || can.rates);
+    const make = open && (here || can.rates) && (!i.packed_parcels || r.cartons?.unlabelled > 0);
     const batches = stickerBatches(r.sticker_set);
     if (!batches.length && !make) return '';
     const have = (r.sticker_set?.stickers || []).length;
     // Cartons still without a sticker, else one more for a new carton.
-    const suggest = Math.max(1, Math.min(300, have ? Number(i.boxes || 0) - have : Number(i.boxes || 0) || 1));
+    const suggest = Math.max(1, Math.min(300, i.packed_parcels ? r.cartons.unlabelled : have ? Number(i.boxes || 0) - have : Number(i.boxes || 0) || 1));
     return '<div class="card gl-stickers"><div class="card-head"><h3>🏷️ ستیکەری کارتۆن</h3><span class="muted">' + (have ? U(have) + ' ستیکەر' : 'هێشتا ستیکەری نییە') + '</span></div>'
       + (batches.length ? '<div data-stk-latest></div>' : '')
       + (batches.length > 1 ? '<div class="gl-stk-old"><span class="muted">چاپی پێشوو:</span> ' + batches.slice(0, -1).map((b, n) => '<button type="button" class="btn small" data-stk-batch="' + n + '">🖨️ ' + U(b.length) + ' ستیکەر · ' + U(window.gcCargoStickers.when(b[0].created_at, routeOf(L).origin)) + '</button>').join(' ') + '</div>' : '')

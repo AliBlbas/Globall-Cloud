@@ -467,3 +467,103 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
   .gl-receipt{grid-template-columns:minmax(0,1fr);padding:12px;gap:9px}
   .gl-receipt [data-show-missing]{grid-area:auto;margin-top:4px}
 }
+
+/* Packing a customer's parcels into one physical carton. */
+.gl-modal.gcp-dialog{width:min(690px,100%);min-width:0;max-height:94dvh}
+.gcp,.gcp *{box-sizing:border-box}
+.gcp{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);font-size:14px;text-align:start}
+.gcp [hidden]{display:none!important}
+.gcp :is(p,h3){margin:0}
+.gcp .btn,.gl-modal .gcp-shortcut{min-height:43px;white-space:normal;line-height:1.5}
+.gcp bdi,.gcp-card bdi,.gcp-outer bdi,.gcp-received bdi{overflow-wrap:anywhere;white-space:normal}
+.gcp :focus-visible,.gl-modal .gcp-test:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.gcp-who,.gcp-box,.gcp-actions,.gcp-card-top,.gcp-tools,.gcp-cams,.gcp-foot,.gcp-members summary,.gcp-sealed>div{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px
+}
+.gcp-who,.gcp-card,.gcp-sealed{background:rgba(24,201,232,.065);border:1px solid rgba(24,201,232,.32);border-radius:14px;padding:12px 14px}
+.gcp-who>div:first-child{display:grid;gap:3px;min-width:0}
+.gcp-who>div:first-child bdi,.gcp-sealed>bdi{color:var(--cyan2);font-size:20px;font-weight:800;line-height:1.35}
+.gcp-who span,.gcp-box small,.gcp-row small,.gcp-hint,.gcp-empty{color:var(--muted);overflow-wrap:anywhere}
+.gcp-route{border-inline-start:2px solid var(--line);padding-inline-start:12px}
+.gcp-hint,.gcp-empty{font-size:13px}
+.gcp-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:0}
+.gcp-search .field{min-height:45px;min-width:0;width:100%;font-size:16px}
+.gcp-search .field::placeholder{font-size:12px}
+.gcp-cams{justify-content:flex-start}
+.gcp-cams .gco-cam{flex:auto;min-width:0}
+.gl-modal .gcp-test{display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--cyan2);font-size:12px;padding:6px 9px;min-height:38px}
+.gcp-cams .gcp-test{margin-inline-start:auto}
+.gcp-tools{gap:4px}
+.gcp-tools strong{margin-inline-end:auto;font-size:13px}
+.gcp-tools .btn{padding:5px 8px;font-size:12px;color:var(--cyan2)}
+.gcp-list{border:1px solid var(--line);border-radius:14px;max-height:min(320px,34dvh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.gcp-list .gcp-empty{padding:15px}
+.gcp-row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:49px;margin:0;padding:9px 12px;cursor:pointer}
+.gcp-row+.gcp-row{border-top:1px solid var(--line2)}
+.gcp-row:has(:checked){background:rgba(99,232,182,.09)}
+.gcp-row:has(:checked) bdi,.gcp-sealed>bdi{color:var(--mint)}
+.gcp-row:focus-within{box-shadow:inset 0 0 0 2px var(--cyan)}
+.gcp-row bdi{justify-self:start;font-size:14px;font-weight:700}
+.gcp-row small{max-width:110px;font-size:11px}
+.gcp-row input{accent-color:var(--mint);margin:0;width:20px;height:20px}
+.gcp-foot{position:sticky;bottom:-2px;z-index:2;border-block-start:1px solid var(--line);padding:12px 0;background:var(--panel);box-shadow:0 -4px 9px var(--panel)}
+.gcp-foot>div{flex:1;min-width:0}
+.gcp-foot [data-pack-picked]{background:none;border:0;display:grid;gap:1px;text-align:start;color:var(--cyan2);font:inherit;padding:0 3px;cursor:pointer}
+.gcp-foot [data-pack-picked]:disabled{cursor:default;color:var(--muted)}
+.gcp-foot [data-pack-picked] strong{font-size:19px;line-height:1.35;color:var(--text);text-align:start;justify-self:start;font-variant-numeric:tabular-nums}
+.gcp-foot [data-pack-picked] span{font-size:12px}
+.gcp-foot .btn{flex:1;min-height:49px;font-size:15px}
+.gcp-history h3{font-size:15px;padding:6px 0}
+.gcp-box{border-top:1px solid var(--line2);padding:12px 0}
+.gcp-box small,.gcp-sealed>bdi{display:block;margin-top:4px}
+.gcp-box bdi{font-weight:700}
+.gcp .gcp-status,.gcp-outer,.gcp-received{font-weight:700;overflow-wrap:anywhere}
+.gcp .gcp-status{padding:10px 12px;border-radius:12px;line-height:1.55}
+.gcp-status:empty{display:none}
+.gcp-status.bad{color:var(--amber);background:rgba(236,167,67,.13)}
+.gcp-status.good{color:var(--mint);background:rgba(99,232,182,.08)}
+.gcp-outer{color:var(--amber);font-size:17px}
+.gcp-received{color:var(--mint);margin-block:5px;font-size:15px}
+.gcp-sealed{background:rgba(99,232,182,.08);border-color:rgba(99,232,182,.35)}
+.gcp-sealed>bdi{font-size:17px}
+.gcp .gcs-preview-wrap{display:grid;place-items:center;max-width:100%;min-width:0}
+.gcp .gcs-box{justify-content:center}
+@media(max-width:640px){.gcp .gcs-box{align-items:center}}
+.gcp .gcs-side{min-width:min(200px,100%)}
+.gcp .gcs-side .field{min-width:0}
+.gcp .gcs-side .gcs-title{font-size:15px}
+.gcp .gcs-side small{font-size:13px}
+.gcp :is(.gcp-contents,.gcp-reopen),.gcp-members{border-top:1px solid var(--line);padding-block:5px}
+.gcp summary,.gcp-members summary{font-weight:700;cursor:pointer;padding:9px 1px}
+.gcp-contents ol{display:grid;gap:6px;list-style:decimal;max-height:200px;overflow:auto;padding-inline-start:32px}
+.gcp-reopen summary{color:var(--amber)}
+.gcp-reopen p{margin:4px 0 12px}
+.gcp-actions .btn{flex:1 1 125px}
+.gcp-card{margin-block:12px;display:grid;gap:8px}
+.gcp-card .btn:only-child{width:100%}
+.gcp-members .pill{margin:2px;max-width:100%}
+.gcp-members summary{justify-content:flex-start}
+.gcp-members summary::before{content:"+";color:var(--cyan2)}
+.gcp-members[open] summary::before{content:"−"}
+.gcp-members summary span{font-size:12px;color:var(--muted)}
+.gl-modal .btn.gcp-shortcut{width:100%;font-size:15px;margin-block:10px;background:rgba(99,232,182,.14);border-color:rgba(99,232,182,.5);color:var(--mint)}
+@media(max-width:520px){
+  .gcp{gap:9px}
+  .gcp-who{padding:10px}
+  .gcp-who>div:first-child bdi{font-size:18px}
+  .gcp-cams,.gcp-search,.gcp-row{gap:6px}
+  .gcp-cams .btn,.gcp-search .btn{font-size:12px;padding:7px 9px}
+  .gcp-row{min-height:44px;padding:7px 9px}
+  .gcp-list{max-height:min(316px,38dvh)}
+  .gcp-row bdi{font-size:13px}
+  .gcp-row small{max-width:70px}
+  .gcp-box .btn{width:100%}
+  .gcp-tools strong{flex-basis:100%}
+  .gcp-tools .btn{flex:1;min-height:38px}
+  .gcp-foot{bottom:-12px;padding-block:9px}
+  .gcp-foot .btn{font-size:14px}
+}
+@media(max-width:370px){
+  .gcp-row small{display:none}
+  .gcp-search{grid-template-columns:minmax(0,1fr)}
+}
