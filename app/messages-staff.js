@@ -1896,7 +1896,6 @@ window.GCLocale?.register([
   ["سەرچاوەکانی هەولێر", "مصادر أربيل", "Erbil origins"],
   ["ئەم بەشە نەکرایەوە", "تعذّر فتح هذا القسم", "Couldn’t open this section"],
   ["هەڵە", "خطأ", "Error"],
-  ["بەدواداچوونی بارە تاکەکانی کڕیاران", "تتبع شحنات العملاء الفردية", "Track individual customer shipments"],
   ["هەولێر · ناوەندی کارگۆ", "أربيل · مركز الشحن", "Erbil · Cargo centre"],
   ["ئەو بارانەی لە چین، دوبەی و ئەمریکاوە بۆ هەولێر نێردراون. لێرەوە کارتۆن سکان دەکرێت، کاڵا بە وێنە دەگەیەنرێت و حساب وەردەگیرێت.", "الحمولات المرسلة إلى أربيل من الصين ودبي وأمريكا. امسح الكراتين وسلّم البضائع مع الصور واستلم الدفعات هنا.", "Loads sent to Erbil from China, Dubai and the US. Scan cartons, confirm delivery with photos and collect payments here."],
   ["🚚 لە ڕێگان", "🚚 في الطريق", "🚚 In transit"],

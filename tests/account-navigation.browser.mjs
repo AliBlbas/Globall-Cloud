@@ -15,8 +15,9 @@ const portal = (page, name) => page.locator('#appView:visible [data-view="' + na
 
 async function checkLoadNavigation(page) {
   await page.waitForFunction(() => window.__gcStaffEnhancementsLoaded === true);
-  await page.locator('#view [data-old-shipments]').waitFor();
+  await page.locator('#view [data-place=erbil]').waitFor();
   assert.equal(await page.locator('#view [data-place]').count(),4);
+  assert.equal(await page.locator('[data-old-shipments],.ws-photo-source,a[href*="/staff-photos/credits"]').count(),0);
   assert.equal(await page.locator('[data-cargo-cmd-nav],[data-tab="cargo-workspace"],.gc-cargo-page').count(),0);
   assert.equal(await page.locator('script[src*="gc-cargo-control-v1"],link[href*="gc-cargo-control-v1"]').count(),0);
 }
@@ -106,6 +107,8 @@ try {
     await edge(page,'#authView',false);
     await page.locator('a[href="/staff"]').first().tap();
     await tab(page,'overview');
+    await page.locator('.gc-dashboard-quick button').first().waitFor();
+    assert.equal(await page.locator('.gc-dashboard-quick [data-individual],.ws-individual,.ws-photo-source').count(),0);
     await edge(page,'#view',true);
     const steps = () => page.evaluate(() => history.length);
     const before = await steps();

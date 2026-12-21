@@ -17,8 +17,6 @@
     review: ['پشکنین','مراجعة','Review'],
     office: ['ئامرازەکانی ستاف','أدوات الموظفين','Staff tools'],
     cargo: ['بارەکانی کارگۆ', 'شحنات البضائع', 'Cargo loads'],
-    individual: ['بارە تاکەکانی کڕیاران', 'شحنات العملاء الفردية', 'Individual customer shipments'],
-    credits: ['سەرچاوەی وێنەکان', 'مصادر الصور', 'Photo credits'],
     hello: ['بەخێربێیت', 'أهلًا', 'Welcome'],
     loads: ['بینینی بارەکان', 'عرض الشحنات', 'View loads'],
     depot: ['کۆگاکان', 'المستودعات', 'Warehouses'],
@@ -373,22 +371,7 @@
     input.focus();
   }
 
-  function photoCredits(section) {
-    let link=section.querySelector(':scope > .ws-photo-source');
-    if (!link) {
-      link=document.createElement('a');
-      link.className='ws-photo-source';
-      link.href='/app/staff-photos/credits.html?v=20261219-branch-images-1';
-      link.target='_blank';
-      link.rel='noopener noreferrer';
-      link.setAttribute('translate','no');
-      section.append(link);
-    }
-    link.textContent=t('credits');
-  }
-
   function banner(hero,actor,stamp) {
-    photoCredits(hero.parentElement);
     const name=(actor.fullName||'').trim().split(/\s+/)[0];
     hero.setAttribute('translate','no');
     hero.innerHTML = `<div class="ws-welcome">
@@ -402,7 +385,6 @@
   }
 
   function branchCards(hub,rows) {
-    photoCredits(hub);
     const warehouse = hub.classList.contains('gcs-warehouse-hub');
     const heading = hub.querySelector('h1');
     if (!warehouse && heading) {
@@ -427,7 +409,6 @@
   }
 
   function cargoLabels(root) {
-    if (root.querySelector('.ws-region-photo')) photoCredits(root);
     const more = root.querySelector('.ws-more-tools');
     if (more) more.innerHTML = `${t('moreTools')}${icon('next')}`;
   }
@@ -591,8 +572,6 @@
         arrangeTools();
         const warning=view.querySelector('.ws-notice');
         if (warning) warning.innerHTML=`${icon('bell')}<span>${t('action')}</span>${t('review')}${icon('arrow')}`;
-        const label=view.querySelector('.ws-individual');
-        if (label) label.textContent=t('individual');
       }
       if (branch?.isConnected) branchCards(branch,branchRows);
       const cargo=view.querySelector(':scope > .ws-cargo');
@@ -619,8 +598,6 @@
           read=makeReader(actor,board);
           renderBoard=cargoBoard(board,actor,read);
         } else board.hidden=true;
-        const old=view.querySelector('.tower-kpis');
-        if (old) old.insertAdjacentHTML('beforebegin',`<h2 class="ws-individual" translate="no">${t('individual')}</h2>`);
       }
       if (hero && board?.isConnected) {
         const hasAction = view.querySelector('.gc-dashboard-priority .gc-followup-action');

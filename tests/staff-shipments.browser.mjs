@@ -77,11 +77,20 @@ try {
       .map(el => [el.className, el.clientWidth, el.scrollWidth]));
     assert.deepEqual(clipped, [], label);
   };
-  await p.locator('[data-old-shipments]').click();
+  // Existing status reports still open their records. The branch chooser and
+  // dashboard quick actions no longer expose a separate tracking shortcut.
+  const openStatusReport = async page => {
+    await page.locator('#view [data-place=erbil]').waitFor();
+    assert.equal(await page.locator('[data-old-shipments]').count(),0);
+    await page.evaluate(() => window.gcStaffLoadTab('overview'));
+    await page.locator('.tower-flow-card .card-head [data-jump=shipments]').click();
+  };
+  await openStatusReport(p);
   await p.locator('.shipment-browser [role="alert"]').waitFor();
   failed = false;
   await p.locator('.shipment-browser [data-retry]').click();
   await list.waitFor();
+  await p.locator('#shipmentStatus').selectOption('dispatched');
   assert.equal(await p.locator('[data-view-ship]').count(), 3);
   assert.equal(await p.locator('.shipment-summary-customers strong').textContent(), '4');
   assert.equal(await p.locator('.shipment-summary-pieces strong').textContent(), '58');
@@ -185,22 +194,23 @@ try {
   assert.equal(creates[0].status, 'received_origin');
   await p.locator('[data-places-back]').click();
   paged = true;
-  await p.locator('[data-old-shipments]').click();
+  await openStatusReport(p);
   await p.locator('#loadMoreShipments').click();
   await p.locator('[data-view-ship="b"]').waitFor();
   assert.equal(await list.locator('.shipment-card').count(), 2, 'no duplicate on paging');
   await p.locator('[data-places-back]').click();
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  await p.route('**/operations-v4/?kind=shipments&*', async route => {
+  const isList = url => url.pathname.endsWith('/operations-v4/') && url.searchParams.get('kind') === 'shipments' && url.searchParams.has('page');
+  await p.route(isList, async route => {
     await gate;
     await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { items: shipments } });
   });
-  const started = p.waitForRequest(req => req.url().includes('?kind=shipments&'));
-  await p.locator('[data-old-shipments]').click();
+  const started = p.waitForRequest(req => isList(new URL(req.url())));
+  await openStatusReport(p);
   await started;
   await p.evaluate(() => window.gcStaffLoadTab('alerts'));
-  const finished = p.waitForResponse(res => res.url().includes('?kind=shipments&'));
+  const finished = p.waitForResponse(res => isList(new URL(res.url())));
   release();
   await finished;
   await p.locator('.gc-staff-dubai-alert-center').waitFor();
@@ -211,7 +221,7 @@ try {
   const limited = await staffPage(browser, { tab: 'shipments', overrides: {
     ...overrides, 'fn:staff-auth-verify': { authorized: true, staff: { ...staffProfile(), role: 'accountant' } }
   } });
-  await limited.page.locator('[data-old-shipments]').click();
+  await openStatusReport(limited.page);
   await limited.page.locator('[data-view-ship]').first().click();
   await limited.page.locator('.shipment-command').waitFor();
   assert.equal(await limited.page.locator('#newShipmentBtn,[data-edit-ship],#advanceShipment,#holdShipment,#editFromDetail').count(), 0);
