@@ -614,13 +614,16 @@ async function warehouseStock(admin: any, can: Caps, url: URL) {
     // has already been handed over. Per-line progress counts it on each line.
     const [lines, counts] = await Promise.all([
       rows.order('id').range(0, lineSize),
-      erbil ? admin.from('gc_erbil_load_totals')
-        .select('load_id,lines,cartons_expected,cartons_in_erbil,cartons_delivered,carton_lines_complete,carton_lines_unknown')
+      erbil ? admin.from('gc_erbil_stock_totals')
+        .select('load_id,lines,cartons_expected,cartons_in_erbil,stock_cartons,carton_lines_complete,carton_lines_unknown')
         .in('load_id', ids) : { data: [] },
     ])
     if (lines.error || counts.error) throw lines.error || counts.error
     if (!Array.isArray(lines.data) || !Array.isArray(counts.data)) throw new Error('Missing warehouse stock')
-    for (const t of counts.data) totals.set(t.load_id, t)
+    for (const t of counts.data) {
+      if (!Number.isSafeInteger(t.stock_cartons) || t.stock_cartons < 0) throw new Error('Missing warehouse counts')
+      totals.set(t.load_id, t)
+    }
     if (lines.data.length > lineSize) next = { after, line: lines.data[lineSize - 1].id }
     for (const r of lines.data.slice(0, lineSize)) {
       if (erbil && (r.delivered_at || Number(r.scanned) <= Number(r.delivered))) continue
@@ -649,7 +652,7 @@ async function warehouseStock(admin: any, can: Caps, url: URL) {
       id: l.id, load_code: l.load_code, status: l.status, origin: l.origin, mode: modeOf(l), billing_unit: unitOf(l),
       opened_at: l.opened_at, shipped_at: l.shipped_at, arrived_at: l.arrived_at,
       ...(t ? {
-        stock_cartons: Math.max(0, Number(t.cartons_in_erbil) - Number(t.cartons_delivered)),
+        stock_cartons: t.stock_cartons,
         cartons_expected: t.cartons_expected, cartons_in_erbil: t.cartons_in_erbil, carton_lines_unknown: t.carton_lines_unknown,
         receipt_status: receiptState(t.cartons_expected, t.cartons_in_erbil, t.lines, t.carton_lines_complete),
       } : {}),

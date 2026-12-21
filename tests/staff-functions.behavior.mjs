@@ -493,6 +493,8 @@ reset()
   fixtures.cargo_load_items[0].erbil_photos=['private']
   fixtures.cargo_parcels[0].erbil_scanned_at='2026-12-15'
   Object.assign(fixtures.gc_erbil_load_totals[0],{cartons_in_erbil:1,arrived_lines:0})
+  // The older handover had no scan. It must not offset today's first scan.
+  fixtures.gc_erbil_stock_totals=[{ ...fixtures.gc_erbil_load_totals[0], cartons_delivered:1, stock_cartons:1 }]
   r = await stock('place=erbil&origin=dubai','warehouse_erbil')
   ok('Erbil includes the first physical scan without a line weigh-in and leaves unscanned lines out',
     r.status===200 && r.body.loads.length===1 && r.body.loads[0].receipt_status==='partial' && r.body.loads[0].stock_cartons===1 &&
@@ -504,9 +506,14 @@ reset()
     r.body.items[0]?.payment_status==='paid' && !/amount_usd|rate_usd|photos|private/.test(JSON.stringify(r.body)))
   fixtures.cargo_parcels[0].delivered_at='2026-12-16'
   fixtures.gc_erbil_load_totals[0].cartons_delivered=1
+  fixtures.gc_erbil_stock_totals[0].stock_cartons=0
   r = await stock('place=erbil&origin=dubai','warehouse_erbil')
   ok('a fully handed-over line never reappears just because the load is still active',
     r.body.items.length===0 && r.body.loads[0].stock_cartons===0)
+  fixtures.gc_erbil_stock_totals[0].stock_cartons=null
+  r = await stock('place=erbil&origin=dubai','warehouse_erbil')
+  ok('an incomplete physical count is never presented as zero', r.status>=500 && !r.body.loads)
+  delete fixtures.gc_erbil_stock_totals
   fixtures.__dbError='gc_erbil_receipt_lines'
   r = await stock('place=dubai')
   delete fixtures.__dbError
