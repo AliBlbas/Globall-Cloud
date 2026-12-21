@@ -1270,35 +1270,6 @@
   html[data-gc-theme="light"] .ws-staff #gcModal .gc-rl-extra-fields { background:var(--gcd-surface-alt)!important; border-color:var(--gcd-line)!important }
   html[data-gc-theme="light"] .ws-staff #gcModal .gc-rl-extra-title { color:#006675!important }
 
-  /* New cargo record and cargo details (#gcCargoModal). */
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-modal { background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:var(--ws-line)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-modal > header { border-bottom-color:var(--ws-line)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-modal > header small { color:var(--ws-brand)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-modal > footer { background:var(--ws-surface)!important; border-top-color:var(--ws-line)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-close { background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-close:hover { background:var(--ws-wash)!important; border-color:var(--ws-brand)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-section-title { border-bottom-color:var(--ws-line)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal :is(.gc-cargo-section-title span,.gc-cargo-form label,.gc-cargo-form-note,.gc-cargo-totals span,.gc-cargo-detail-grid span) {
-    color:var(--ws-muted)!important;
-  }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-form label small { color:var(--ws-brand)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-form :is(input,select,textarea) { background:var(--ws-surface)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-form :is(input,textarea)::placeholder { color:var(--ws-muted)!important; opacity:1!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-form :is(input,select,textarea):focus { border-color:var(--ws-brand)!important; box-shadow:0 0 0 2px var(--ws-wash)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal :is(.gc-cargo-line,.gc-cargo-detail-grid > div) { background:var(--ws-surface)!important; border-color:var(--ws-line)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-line-head { color:var(--ws-text)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-remove { background:#fdecee!important; color:#a3263a!important; border-color:#f0c6cd!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-totals { background:#f0faf9!important; border-color:#b5e6df!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-totals b { color:#075968!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-detail-table-wrap { border-color:var(--ws-line)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-detail-table :is(th,td) { border-bottom-color:var(--ws-line)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-detail-table th { background:var(--ws-surface)!important; color:var(--ws-muted)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-detail-table td { color:var(--ws-text)!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-btn-primary { background:#00777a!important; color:#fff!important; border-color:#00777a!important; box-shadow:none!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-btn-primary:hover { background:#005f62!important; border-color:#005f62!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-btn-quiet { background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important }
-  html[data-gc-theme="light"] .ws-staff #gcCargoModal .gc-cargo-btn-quiet:hover { background:var(--ws-wash)!important; border-color:var(--ws-brand)!important }
-
   /* Load chain (#gcWorkflowChainModal). Its styles come with its script. */
   html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal .gc-chain-card { background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:var(--ws-line)!important }
   html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal :is(.gc-chain-sub,.gc-chain-pill,.gc-chain-source,.gc-chain-time,.gc-chain-detail) { color:var(--ws-muted)!important }
@@ -1318,13 +1289,13 @@
   html[data-gc-theme="light"] .ws-staff #gcInvoiceModal .btn.primary { background:#006976!important; color:#fff!important; border-color:#0a838d!important }
 }
 
-/* Kurdish words in three dialogs were set in a fixed-width font with extra
+/* Kurdish words in two dialogs were set in a fixed-width font with extra
    letter spacing, so their joined letters fell apart. They now use the
    interface font, size and spacing of the other section labels
    (gc-staff-clarity-20261214.css). Colours stay as they are, so this applies
    to both themes. */
 @layer staff-workspace {
-  html .ws-staff :is(#gcCargoModal .gc-cargo-modal > header small, #gcInvoiceModal .gc-invoice-modal-head > div > span) {
+  html .ws-staff #gcInvoiceModal .gc-invoice-modal-head > div > span {
     font-family:var(--font,'Vazirmatn',system-ui,sans-serif)!important; font-size:12px!important; font-weight:800!important;
     line-height:1.6!important; letter-spacing:0!important; text-transform:none!important;
   }
