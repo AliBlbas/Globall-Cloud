@@ -192,7 +192,7 @@
 
   const KU_ERRORS = [
     [/The carton or its contents changed/i, 'لیستی پارسێلەکان گۆڕاوە. پێش داخستن دووبارە بیپشکنە.'],
-    [/Check the selected waybills|Choose 1 to 5000 waybills/i, 'بۆ هەر کارتۆنێک لە ١ تا ٥٠٠٠ پارسێل هەڵبژێرە.'],
+    [/Check the selected waybills|Choose 1 to 5000 waybills/i, 'بۆ هەر کارتۆنێک لە 1 تا 5000 پارسێل هەڵبژێرە.'],
     [/Check the customer code and status|Choose a registered customer/i, 'کۆدی کڕیار و چالاکبوونی ئەکاونتەکە بپشکنە.'],
     [/The load has left the warehouse/i, 'بارەکە نێردراوە. تەنها دەتوانیت ستیکەرەکە چاپ بکەیتەوە.'],
     [/Resolve the hold or damage report/i, 'سەرەتا کێشەی ڕاگرتن یان زیانی کاڵاکە چارەسەر بکە.'],

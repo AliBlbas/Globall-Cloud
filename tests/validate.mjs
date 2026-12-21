@@ -562,6 +562,29 @@ const storageFallback = noStorage.state.dataset.gcTheme === 'dark'
 if (darkRestored && darkToggle && lightToggle && storageFallback) ok('Dark/light themes restore, toggle both CSS selectors, persist, and fall back when storage is blocked')
 else fail('Staff dark/light theme state failed restore, toggle, persistence, or blocked-storage behavior')
 
+console.log('English digits in the interface')
+// Numbers show as 0-9 in every language (49, not ٤٩ or ۴۹). Arabic-Indic and
+// Persian digits belong only in the regex classes of the input normalizers,
+// such as /[٠-٩۰-۹]/g, and in the comments that explain them.
+{
+  const otherDigit = /[\u0660-\u0669\u06F0-\u06F9]/
+  const ignored = [
+    /\[(?:[\u0660-\u0669\u06F0-\u06F9]-[\u0660-\u0669\u06F0-\u06F9])+\]/g,
+    /^\s*\/\/.*$/,
+    /\/\*.*?(?:\*\/|$)/g,
+  ]
+  const skipped = /^(?:vendor|tests|scripts|supabase|docs|public|Build|imported-content|untitled)\//
+  const files = walk(ROOT, ['.js', '.css', '.html']).map((file) => relative(ROOT, file)).filter((file) => !skipped.test(file))
+  const found = []
+  for (const file of files) {
+    read(file).split('\n').forEach((line, index) => {
+      if (otherDigit.test(ignored.reduce((text, pattern) => text.replace(pattern, ''), line))) found.push(`${file}:${index + 1}`)
+    })
+  }
+  if (found.length) fail(`${found.length} interface line(s) use Arabic-Indic or Persian digits instead of 0-9: ${found.join(', ')}`)
+  else ok(`${files.length} interface files write numbers with English digits`)
+}
+
 console.log('Invoice print rendering')
 try { execFileSync(process.execPath, [join(ROOT, 'tests/invoice-classic-render.mjs')], { stdio: 'inherit' }) }
 catch { fail('tests/invoice-classic-render.mjs failed') }

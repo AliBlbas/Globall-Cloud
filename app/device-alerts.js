@@ -7,7 +7,7 @@
   const labels={
     heading:['ئاگاداریی ئامێر','إشعارات الجهاز','Device alerts'],
     notice:['بۆ نوێکاریی نەخوێندراوەی بار، ئاگادارییەکی گشتی لەسەر شاشە دەردەکەوێت. ناوی کڕیار یان ژمارەی بار لەخۆ ناگرێت.','يظهر تنبيه عام على الشاشة لتحديثات الشحن غير المقروءة دون اسم العميل أو رقم الشحنة.','A general alert appears on your screen for unread shipment updates. It omits customer names and shipment references.'],
-    consent:['ڕازیم لەم ئامێرەدا بۆ ٩٠ ڕۆژ ئاگاداری وەربگرم. کاتی بێدەنگی بە کاتی هەولێرە.','أوافق على تلقي الإشعارات على هذا الجهاز لمدة ٩٠ يومًا. ساعات الهدوء بتوقيت أربيل.','I agree to receive alerts on this device for 90 days. Quiet hours use Erbil time.'],
+    consent:['ڕازیم لەم ئامێرەدا بۆ 90 ڕۆژ ئاگاداری وەربگرم. کاتی بێدەنگی بە کاتی هەولێرە.','أوافق على تلقي الإشعارات على هذا الجهاز لمدة 90 يومًا. ساعات الهدوء بتوقيت أربيل.','I agree to receive alerts on this device for 90 days. Quiet hours use Erbil time.'],
     enable:['چالاککردن لەم ئامێرە','التفعيل على هذا الجهاز','Enable on this device'],
     active:['چالاکە','مفعّل','On'],off:['ناچالاکە','متوقف','Off'],
     local:['ئەم ئامێرە','هذا الجهاز','This device'],other:['ئامێرێکی تر','جهاز آخر','Another device'],

@@ -2659,7 +2659,7 @@
     const label=ct('گەیشتنی پێشبینیکراو','الوصول المتوقع','Expected arrival');
     const days=p?.days_left;
     const when=days===0?ct('ئەمڕۆ','اليوم','Today'):days===1?ct('سبەی','غداً','Tomorrow'):
-      days===-1?ct('١ ڕۆژ دواکەوتووە','تأخر يوماً واحداً','1 day late'):
+      days===-1?ct('1 ڕۆژ دواکەوتووە','تأخر يوماً واحداً','1 day late'):
       days>1?ct(days+' ڕۆژ ماوە',days===2?'متبقي يومان':'متبقي '+days+(days<=10?' أيام':' يوماً'),days+' days left'):
       days<0?ct(-days+' ڕۆژ دواکەوتووە',days===-2?'تأخر يومين':'تأخر '+(-days)+(days>=-10?' أيام':' يوماً'),-days+' days late'):'';
     const reason=p?.reason?ct('هۆکار','السبب','Reason')+' · '+delayReason(p.reason):'';

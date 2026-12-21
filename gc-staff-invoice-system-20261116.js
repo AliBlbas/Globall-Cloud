@@ -170,7 +170,7 @@
     trade: ['بۆ بازرگانیی گشتی و هاوردە و هەناردە', 'للتجارة العامة والاستيراد والتصدير', 'General trading, import and export'],
     office: ['هەولێر - هەولێری نوێ، تەنیشت پەیمانگای گەشە', 'أربيل - هوليري نوي، بجوار معهد گەشە', 'Erbil, Hawleri Nwe, next to Gasha Institute'],
     thanks: ['سوپاس بۆ مامەڵەکردنت لەگەڵ گڵۆباڵ کڵاود.', 'شكراً لتعاملكم مع غلوبال كلاود.', 'Thank you for your business with Globall Cloud.'],
-    rateLabel: ['نرخی ١ دۆلار', 'سعر الدولار', 'Rate per USD'],
+    rateLabel: ['نرخی 1 دۆلار', 'سعر الدولار', 'Rate per USD'],
     qtyBoxes: ['کارتۆن', 'صناديق', 'Boxes'],
     qtyPieces: ['پارچە', 'قطع', 'Pieces'],
     needNumber: ['ژمارەی پسووڵەکە تەواو بنووسە.', 'أكمل رقم الفاتورة.', 'Complete the invoice number.'],
