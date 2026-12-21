@@ -106,7 +106,10 @@
         for(const [name,value,checked] of old.values){
           const el=f.elements.namedItem(name);
           if(!el||!name||['file','password','hidden'].includes(el.type))continue;
-          if(['checkbox','radio'].includes(el.type))el.checked=checked;
+          if (el instanceof RadioNodeList) {
+            const option=Array.from(el).find(field=>field.type==='radio'&&field.value===value);
+            if (option) option.checked=checked;
+          } else if(['checkbox','radio'].includes(el.type))el.checked=checked;
           else el.value=value;
         }
         f.oninput?.();
@@ -181,6 +184,22 @@
   window.GCTools=Object.freeze({register,open,mount,lang,pick,word,t,esc,bdi,amount,instant,day,card,grid,title,info,tools,btn,option,field,select,save,table,actor});
   // Only the button is added during navigation. Neither the review
   // module nor a database read is needed until a staff member opens it.
+  let requests;
+  register('erbil-requests',{
+    name:()=>pick('داواکارییەکانی هەولێر','طلبات أربيل','Erbil requests'),
+    allow:user=>['super_admin','admin'].includes(user?.role) ||
+      (['operations','warehouse','warehouse_erbil'].includes(user?.role) &&
+        ['all','hawler','erbil'].includes(String(user.branch||'all').toLowerCase())),
+    tabs:['overview','alerts','loads','loads-erbil'],
+    target:root=>root.querySelector('[data-work-load]'),
+    async load(c,p){
+      requests=await import('/app/erbil-choices.js?v=20261221-1');
+      if(!c.current())throw Error('expired');
+      return requests.load(c,p);
+    },
+    draw:(c,r)=>requests.draw(c,r),
+    bind:(c,r)=>requests.bind(c,r),
+  });
   let review;
   register('work-queue',{
     name:()=>pick('کارە ماوەکان','المهام المتبقية','Open work'),

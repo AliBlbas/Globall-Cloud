@@ -101,9 +101,17 @@ export async function customerCargoLines(service: any, customerId: string) {
     const items: Record<string, any>[] = rows || []
     if (!items.length) return []
     const loadIds = [...new Set(items.map((item) => String(item.load_id)))]
-    const {data: loads, error: loadError} = await service.from('cargo_loads')
-      .select('id,load_code,status,origin,mode,billing_unit,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at')
-      .in('id', loadIds)
+    const [{data: loads, error: loadError}, instructions] = await Promise.all([
+      service.from('cargo_loads')
+        .select('id,load_code,status,origin,mode,billing_unit,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at')
+        .in('id', loadIds),
+      service.from('gc_erbil_current_v1').select('item_id,mode').eq('customer_id',customerId)
+        .in('item_id',items.map(item=>item.id)),
+    ])
+    const selected = new Map<string,string>()
+    if (!instructions.error) for (const entry of instructions.data || []) {
+      if (['forward','pickup','hold'].includes(entry.mode)) selected.set(entry.item_id,entry.mode)
+    }
     if (loadError) throw loadError
     const loadById = new Map<string, Record<string, any>>((loads || []).map((load: Record<string, any>) => [String(load.id), load]))
     // Same snapshot and target as Erbil receiving. Read only this customer's
@@ -172,6 +180,7 @@ export async function customerCargoLines(service: any, customerId: string) {
         mode: ['land', 'air', 'sea'].includes(String(load.mode)) ? String(load.mode) : 'land',
         billing_unit: unit,
         stage,
+        ...(stage==='erbil' && selected.has(item.id) ? { erbil_choice: selected.get(item.id) } : {}),
         gc_code: item.gc_code || null,
         item_type: item.item_type,
         boxes: Number(receipt?.physical_boxes ?? item.boxes ?? 0),
@@ -390,6 +399,29 @@ Deno.serve(async (req) => {
 
     if (req.method === 'POST') {
       // The request body was parsed once above; reusing it avoids consuming the stream twice.
+
+      if (action === 'erbil_choice' || action === 'erbil_request') {
+        const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
+        const save = action === 'erbil_request'
+        if (typeof data.item !== 'string' || !uuid.test(data.item) ||
+          (save && (typeof data.key !== 'string' || !uuid.test(data.key) || !data.value ||
+            typeof data.value !== 'object' || Array.isArray(data.value) ||
+            (data.value as Record<string,unknown>).confirmed !== true || JSON.stringify(data.value).length > 4000)))
+          return json(req,{error:'invalid'},400)
+        const {data: choice,error} = await service.rpc('gc_erbil_choice_v1',{
+          p_user:user.id,p_customer:customer.id,p_actor:null,p_item:data.item,p_key:save?data.key:null,
+          p_value:save ? {...(data.value as Record<string,unknown>),source:'portal'} : null,
+        })
+        if (error) {
+          if (error.message==='gc_invalid') return json(req,{error:'invalid'},400)
+          if (error.message==='gc_rate_limit') return json(req,{error:'rate_limit'},429)
+          if (error.message==='gc_forbidden') return json(req,{error:'forbidden'},403)
+          if (error.message==='gc_conflict'||error.code==='23505') return json(req,{error:'conflict'},409)
+          return json(req,{error:'unavailable'},503)
+        }
+        if (!choice) return json(req,{error:'unavailable'},503)
+        return json(req,{ok:true,...choice})
+      }
 
       if (['parcel_journey','receipt_code','receipt_cancel'].includes(action)) {
         const item = typeof data.item === 'string' ? data.item : ''

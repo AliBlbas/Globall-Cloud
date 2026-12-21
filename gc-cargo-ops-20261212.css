@@ -216,3 +216,8 @@
   .gcrx-tabs button{padding-inline:5px;font-size:13px}
   .gcrx [data-rx-start="focus"]{width:100%}
 }
+
+.gco-request-info{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.gco-request-info p{flex-basis:100%;margin:0}
+.gco-request-info .btn,.gco-lines .pill{white-space:normal;overflow-wrap:anywhere}
+.gco-del [hidden]{display:none!important}

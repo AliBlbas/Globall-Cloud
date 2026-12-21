@@ -1300,6 +1300,32 @@ for (const [err, status, code] of [['cargo_parcel_not_found', 404, 'parcel_not_f
 delete fixtures.__rpcError
 reset(); r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:'<x>' } }); ok('cargo erbil scan of an invalid code -> 400', r.status===400 && !fixtures.__rpc.length, JSON.stringify(r))
 
+// Forwarding protects both the scanner result and the proof transaction.
+{
+  const ticket=IT2,form={action:'deliver',item_ids:IT1,receiver:'Example',delivery_driver:'Carrier',
+    instructions:JSON.stringify({[IT1]:ticket})}
+  reset()
+  fixtures.gc_erbil_release_v1=[{item_id:IT1,request_id:ticket,mode:'hold',assigned:false,ready:true}]
+  r=await get('warehouse_erbil','view=delivery&code=1001')
+  ok('held label leaves ready list',!r.body.ready.some(x=>x.id===IT1)&&r.body.waiting.some(x=>x.id===IT1&&x.erbil_choice.mode==='hold'))
+  r=await multipart('warehouse_erbil',form,[photo()])
+  ok('no proof upload on hold',r.status===409&&r.body.code==='on_hold'&&!fixtures.__uploads.length)
+  fixtures.gc_erbil_release_v1=[{item_id:IT1,request_id:ticket,mode:'forward',city:'Duhok',assigned:false,ready:true}]
+  r=await get('driver','view=delivery&code=1001')
+  ok('a generic driver scan cannot read city or ticket',r.body.waiting.some(x=>x.id===IT1&&x.erbil_choice.mode==='restricted')&&!JSON.stringify(r.body).includes('Duhok'))
+  r=await multipart('driver',form,[photo()])
+  ok('forwarding requires Erbil staff or authorized driver route',r.status===403&&!fixtures.__uploads.length)
+  r=await multipart('warehouse_erbil',{...form,instructions:JSON.stringify({[IT1]:C1})},[photo()])
+  ok('stale customer decision rejected before uploads',r.status===409&&r.body.code==='choice_changed'&&!fixtures.__uploads.length)
+  r=await multipart('warehouse_erbil',{...form,delivery_driver:''},[photo()])
+  ok('carrier required before uploads',r.status===400&&!fixtures.__uploads.length)
+  fixtures.__rpcResults.gc_erbil_handover_v1=a=>({items:fixtures.__rpcResults.cargo_deliver_v1(a)})
+  r=await multipart('warehouse_erbil',form,[photo()])
+  const rpc=fixtures.__rpc.find(entry=>entry.name==='gc_erbil_handover_v1')
+  ok('photo proof bound to the exact approved instruction',r.status===200&&r.body.delivered===1&&rpc.args.p_requests[IT1]===ticket&&rpc.args.p_pin===null)
+  delete fixtures.gc_erbil_release_v1
+}
+
 // delivery: scan any carton, see what is ready, photograph the hand-over
 reset(); r = await get('driver', 'view=delivery&tracking=jte111222333')
 ok('cargo delivery lookup by a carton names the customer and lists what is ready', r.status===200 && r.body.customer?.gc_code==='GC-1001' && r.body.customer_key===C1 && r.body.scanned?.tracking_number==='JTE111222333' && r.body.ready.some(i => i.id===IT1 && i.load_code==='53') && r.body.ready.every(i => !('amount_usd' in i)), JSON.stringify(r.body))
@@ -1563,6 +1589,16 @@ fixtures.staff = savedStaff
     ok('invalid journey pages rejected',result.status===400)
     result=await line('receipt_code',{item:'guess'})
     ok('invalid line cannot create codes',result.status===400)
+    fixtures.__rpcResults.gc_erbil_choice_v1=a=>a.p_key?{saved:a.p_key}:{available:true,item:a.p_item}
+    result=await line('erbil_choice',{...input,p_actor:IT1,key:IT1,value:{mode:'hold'}})
+    const read=fixtures.__rpc.at(-1).args
+    ok('Erbil requests cannot spoof the logged-in customer or turn a read into a write',result.status===200&&read.p_user==='cust1'&&
+      read.p_customer==='c1'&&read.p_key===null&&read.p_actor===null&&read.p_value===null)
+    result=await line('erbil_request',{...input,key:IT1,value:{source:'office',confirmed:true,mode:'hold'}})
+    const write=fixtures.__rpc.at(-1).args
+    ok('Erbil requests bind portal origin',result.body.saved===IT1&&write.p_actor===null&&write.p_value.source==='portal')
+    result=await line('erbil_request',{...input,key:IT1,value:{confirmed:false}})
+    ok('Erbil requests require a confirmed instruction',result.status===400)
   }
   const add = (who, data) => call(cs, who, 'customer-self', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ action:'prealert_add', data }) })
   const cancel = (who, id) => call(cs, who, 'customer-self', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ action:'prealert_cancel', data:{ id } }) })

@@ -39,7 +39,7 @@ export async function tripAction(db:any,who:{role:string;id:string},action:strin
       if(seen.has(s.kind+value))reject()
       seen.add(s.kind+value)
       return {kind:s.kind,id:value,code:s.code==null?null:text(s.code,80),reference:phrase(s.reference,140,1),
-        destination:s.destination?text(s.destination,120):null}
+        destination:s.destination?text(s.destination,120):null,...(s.instruction?{instruction:id(s.instruction)}:{})}
     })
     return {saved:result(await db.rpc('gc_plan_trip',{p_actor:actor,p_key:id(input.key),p_day:day(input.day),
       p_driver:id(input.driver),p_route:phrase(input.route,100),p_stops:stops}))}

@@ -1,0 +1,90 @@
+/* The same choices appear inside the customer load and in the staff dialog. */
+.gc-erbil{
+  --e-bg:var(--gb-bg,var(--surface-2));--e-card:var(--gb-card,var(--surface));
+  --e-ink:var(--gb-ink,var(--text));--e-sub:var(--gb-sub,var(--text-2));
+  --e-rule:var(--gb-border,var(--line-strong));--e-link:var(--gb-blue,var(--brand));
+  --e-tint:color-mix(in srgb,var(--e-link) 7%,var(--e-card));
+  min-width:0;overflow-wrap:anywhere;color:var(--e-ink);font-size:15px;line-height:1.65;text-align:start
+}
+.gc-erbil [hidden]{display:none!important}
+.gc-erbil .gce-current>strong{display:flex;gap:10px;align-items:center;min-width:0;white-space:normal;line-height:1.6}
+.gc-erbil svg{display:block;flex:none;width:23px;height:23px}
+.gc-erbil{container-type:inline-size}
+.gc-erbil *{box-sizing:border-box;min-width:0}
+.gc-erbil .gce-meta,.gc-erbil .gce-current,.gc-erbil form,.gc-erbil .gce-contact,.gc-erbil .gce-summary,.gc-erbil .gce-status{
+  display:grid;gap:8px;align-content:start}
+.gc-erbil .gce-meta,.gc-erbil .gce-current,.gc-erbil .gce-combine,.gc-erbil .gce-row{
+  background:var(--e-card);padding:14px;border:1px solid var(--e-rule);border-radius:14px;margin-block:12px}
+.gc-erbil .gce-meta{gap:3px}
+.gc-erbil .gce-current{border-inline-start:4px solid var(--e-link)}
+.gc-erbil [data-state=hold]{border-inline-start:4px solid #d99531}
+.gc-erbil [data-state=forward]{border-inline-start:4px solid #069189}
+.gc-erbil .gce-current>strong{font-weight:800;font-size:17px}
+.gc-erbil .gce-current>.gce-btn{justify-self:start}
+.gc-erbil bdi{unicode-bidi:isolate;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
+.gc-erbil small{font-size:13px;line-height:1.7;color:var(--e-sub);display:block}
+.gc-erbil strong,.gc-erbil legend{font-weight:750;color:var(--e-ink)}
+.gc-erbil .gce-contact a{color:var(--e-link);text-decoration:underline;text-underline-offset:3px}
+.gc-erbil .gce-actions,.gc-erbil .gce-tabs,.gc-erbil .gce-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.gc-erbil .gce-btn{appearance:none;display:inline-flex;justify-content:center;align-items:center;
+  min-height:44px;padding:9px 14px;font:inherit;font-weight:700;text-align:center;line-height:1.5;
+  background:var(--e-card);color:var(--e-link);border:1px solid var(--e-rule);border-radius:11px;cursor:pointer;
+  max-width:100%;white-space:normal;gap:8px}
+.gc-erbil .gce-btn.gce-main,.gc-erbil .gce-btn[aria-pressed=true]{background:#075987;color:#fff;border-color:#075987}
+.gc-erbil .gce-btn:disabled{cursor:default;opacity:.66}
+.gc-erbil .gce-btn:not(:disabled):hover,.gc-erbil .gce-modes label:hover{border-color:var(--e-link)}
+.gc-erbil :focus-visible{outline:3px solid #279cca;outline-offset:2px}
+.gc-erbil .gce-tabs{margin-block-end:12px}
+.gc-erbil .gce-tabs .gce-btn{flex:1 1 auto}
+.gce-tabs .gce-btn span{font-size:14px;padding:1px 7px;border-radius:8px;background:color-mix(in srgb,currentColor 10%,transparent)}
+.gc-erbil form{margin:10px auto;gap:14px}
+.gc-erbil .gce-modes{border:0;padding:0;margin:0;display:grid;grid-template-columns:1fr;gap:9px}
+.gc-erbil .gce-modes legend{padding:0 0 10px;font-size:17px;max-width:100%;white-space:normal}
+.gc-erbil label{display:grid;gap:5px;text-align:start;color:var(--e-ink);font:inherit;font-weight:600}
+.gc-erbil .gce-modes label,.gc-erbil .gce-check{cursor:pointer;display:flex;gap:10px;align-items:flex-start;
+  padding:12px;min-height:48px;border:1px solid var(--e-rule);border-radius:13px;background:var(--e-card)}
+.gc-erbil .gce-modes label>span,.gc-erbil .gce-check>span{flex:1}
+.gc-erbil .gce-modes label svg{color:var(--e-link)}
+.gc-erbil .gce-modes label:has(:checked){background:var(--e-tint);border-color:var(--e-link);box-shadow:0 0 0 1px var(--e-link)}
+.gc-erbil .gce-modes label small{font-weight:500;margin-top:4px}
+.gc-erbil .gce-check{font-weight:600}
+.gc-erbil .gce-consent{border-inline-start:4px solid #d99531}
+.gc-erbil .gce-combine{margin:0;display:grid;gap:6px}
+.gc-erbil :is(select,input:not([type=checkbox],[type=radio])){
+  font:inherit;font-size:16px;font-weight:500;line-height:1.6;color:var(--e-ink);background:var(--e-card);
+  width:100%;min-height:46px;max-width:100%;margin:0;border:1px solid var(--e-rule);border-radius:10px;
+  padding:9px 11px;text-align:start;box-sizing:border-box}
+.gc-erbil input:is([type=checkbox],[type=radio]){
+  appearance:auto;width:20px!important;height:20px!important;min-height:0!important;flex:none;
+  accent-color:#0a7291;margin:2px 0 0!important;padding:0}
+.gc-erbil .gce-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.gc-erbil .gce-wide{grid-column:1/-1}
+.gc-erbil .gce-alert,.gc-erbil .gce-note,.gc-erbil .gce-saved,.gc-erbil [role=alert]{
+  padding:10px 14px;border-radius:10px;margin-block:8px;font-size:14px;font-weight:600}
+.gc-erbil .gce-note{background:var(--e-tint);justify-content:space-between}
+.gc-erbil .gce-saved,.gc-erbil .gce-fresh{background:#d9f6eb;color:#064d3c}
+.gc-erbil .gce-fresh{border-radius:8px;padding:3px 8px;justify-self:start;font-weight:650}
+.gc-erbil [role=alert],.gc-erbil .gce-alert{color:#813607;background:#fff0da}
+.gc-erbil [role=alert] button{margin-inline-start:10px}
+.gc-erbil [aria-invalid=true]{outline:2px solid #c34a19}
+.gc-erbil .gce-history{margin-top:15px}
+.gc-erbil .gce-history summary{cursor:pointer;min-height:44px;color:var(--e-link);font-weight:700;padding-block:9px}
+.gc-erbil .gce-history div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:14px;padding-block:9px;border-top:1px solid var(--e-rule)}
+.gc-erbil .gce-row{display:grid;gap:12px;align-items:center;grid-template-columns:1fr}
+.gc-erbil .gce-summary,.gc-erbil .gce-status{gap:2px}
+@container (min-width:570px){
+  .gc-erbil .gce-row{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto}
+  .gc-erbil .gce-search{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;align-items:end}
+}
+@container (min-width:720px){
+  .gc-erbil .gce-modes{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .gc-erbil .gce-modes label{display:grid;grid-template-columns:1fr auto;align-content:start}
+  .gc-erbil .gce-modes label span{grid-column:1/-1;grid-row:2}
+}
+@container (max-width:420px){
+  .gc-erbil .gce-meta,.gc-erbil .gce-current,.gc-erbil .gce-combine,.gc-erbil .gce-row{padding:10px}
+  .gc-erbil .gce-modes label{gap:8px;padding:10px}
+  .gc-erbil .gce-modes svg{display:none}
+  .gc-erbil .gce-actions .gce-btn{flex:1 1 auto}
+  .gc-erbil .gce-tabs .gce-btn{flex:1 1 43%;font-size:14px;padding-inline:6px}
+}

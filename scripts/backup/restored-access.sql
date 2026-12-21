@@ -14,6 +14,15 @@ begin
     grant select,insert on public.gc_loading_checks,public.gc_loading_departures to service_role;
     grant update(voided_at,reason,voided_by) on public.gc_loading_checks to service_role;
   end if;
+  if to_regclass('public.gc_erbil_requests') is not null then
+    revoke execute on function public.gc_erbil_choice_v1(uuid,uuid,uuid,uuid,uuid,jsonb),
+      public.gc_erbil_board_v1(uuid,text,text,text,int),
+      public.gc_erbil_handover_v1(uuid[],uuid,text,text,jsonb,text,jsonb) from public,anon,authenticated;
+    revoke all on public.gc_erbil_requests,public.gc_erbil_request_items,public.gc_erbil_current_v1,
+      public.gc_erbil_batches_v1,public.gc_erbil_release_v1 from public,anon,authenticated,service_role;
+    grant select,insert on public.gc_erbil_requests,public.gc_erbil_request_items to service_role;
+    grant select on public.gc_erbil_current_v1,public.gc_erbil_batches_v1,public.gc_erbil_release_v1 to service_role;
+  end if;
   if to_regclass('public.gc_receipt_targets_v1') is not null then
     revoke execute on function public.gc_receipt_manifest_v1(uuid,uuid,uuid,text,text,int),
       public.gc_scan_receipt_line_v1(uuid,uuid,uuid,text,text) from public,anon,authenticated;
@@ -43,6 +52,9 @@ end $gc_restore_server$;
 -- Any part of a group requires every object in that group. An older backup with
 -- none of the new groups still uses its original validation path.
 with calls(area,signature) as (values
+  ('onward','public.gc_erbil_choice_v1(uuid,uuid,uuid,uuid,uuid,jsonb)'),
+  ('onward','public.gc_erbil_board_v1(uuid,text,text,text,int)'),
+  ('onward','public.gc_erbil_handover_v1(uuid[],uuid,text,text,jsonb,text,jsonb)'),
   ('receiving','public.gc_receipt_manifest_v1(uuid,uuid,uuid,text,text,int)'),
   ('receiving','public.gc_scan_receipt_line_v1(uuid,uuid,uuid,text,text)'),
   ('loading','public.gc_loading_balance_v1(uuid)'),
@@ -55,6 +67,11 @@ with calls(area,signature) as (values
   ('finance','public.gc_day_review_v1(uuid,date,uuid,text)'),
   ('finance','public.gc_branch_month_v1(uuid,date)')
 ), objects(area,relation,kind,edits) as (values
+  ('onward','public.gc_erbil_requests','r','{}'::text[]),
+  ('onward','public.gc_erbil_request_items','r','{}'::text[]),
+  ('onward','public.gc_erbil_current_v1','v','{}'::text[]),
+  ('onward','public.gc_erbil_batches_v1','v','{}'::text[]),
+  ('onward','public.gc_erbil_release_v1','v','{}'::text[]),
   ('receiving','public.gc_receipt_targets_v1','v','{}'::text[]),
   ('loading','public.gc_loading_checks','r',array['voided_at','reason','voided_by']),
   ('loading','public.gc_loading_departures','r','{}'::text[]),

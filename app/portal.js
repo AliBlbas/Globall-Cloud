@@ -1022,6 +1022,15 @@
     return step.key === 'dubai' ? `لە ${cargoOrigin(line)} وەرگیرا` : step.label;
   };
   const LOAD_STATUS = { receiving: ['لە وەرگرتندایە', 'info'], shipped: ['لە ڕێگایە', 'brand'], arrived: ['گەیشتە هەولێر', 'warn'], closed: ['تەواو', 'ok'] };
+  let choiceStyles;
+  const loadChoiceStyles=()=>choiceStyles??=new Promise((resolve,reject)=>{
+    const style=document.createElement('link');
+    style.rel='stylesheet';
+    style.href='/app/erbil-choices.css?v=20261221-1';
+    style.onload=()=>resolve();
+    style.onerror=()=>{style.remove();choiceStyles=null;reject(Error('stylesheet'))};
+    document.head.appendChild(style);
+  });
   let openJourney;
   function closeJourney(){
     const current=openJourney;
@@ -1037,7 +1046,7 @@
     const same=button===openJourney?.button;
     closeJourney();
     if(same)return;
-    const w=state.workspace,item=button.dataset.journey;
+    const w=state.workspace,item=button.dataset.journey||button.dataset.onward;
     if(!currentWorkspace(w)||!cargoLines().some(line=>line.id===item))return;
     const body=button.closest('[data-parcel-detail]').querySelector('[data-journey-body]');
     const instance={button,body,controller:new AbortController()};
@@ -1054,6 +1063,19 @@
     body.hidden=false;
     body.textContent=ct('وردەکارییەکان دەهێنرێن…','جارٍ تحميل التفاصيل…','Loading details…');
     try{
+      if (button.dataset.onward) {
+        const [module]=await Promise.all([import('/app/erbil-choices.js?v=20261221-1'),loadChoiceStyles()]);
+        if(active())instance.panel=module.mount({host:body,item,call,active,changed(ids,mode){
+          if(!active())return;
+          const affected=new Set(ids);
+          for(const line of cargoLines())if(affected.has(line.id))line.erbil_choice=mode;
+          for(const b of document.querySelectorAll('[data-onward]'))if(affected.has(b.dataset.onward)){
+            b.dataset.choice=mode;
+            b.querySelector('strong').textContent=onwardLabel(mode);
+          }
+        }});
+        return;
+      }
       await import('/app/parcel-journey.js?v=20261221-load-1');
       if(active())instance.panel=window.GCParcelJourney.mount({host:body,item,call,active,esc,lang:window.GCLocale?.lang||'ckb'});
     }catch{
@@ -1061,6 +1083,20 @@
         body.textContent=ct('وردەکارییەکان بەردەست نین. دایبخە و دووبارە بیکەرەوە.','التفاصيل غير متاحة. أغلقها وأعد المحاولة.','Details unavailable. Close and reopen to retry.');
       }
     }
+  }
+  const onwardLabel=mode=>({
+    hold:ct('لە کۆگا هێڵدراوەتەوە','محفوظة في المستودع','On hold in Erbil'),
+    pickup:ct('وەرگرتن لە ئۆفیسی هەولێر','استلام من مكتب أربيل','Erbil office pickup'),
+    forward:ct('داوای ناردن کراوە','تم طلب الإرسال','Forwarding requested'),
+  })[mode]||ct('ناردن، وەرگرتن یان هێشتنەوە','إرسال أو استلام أو حفظ','Delivery, pickup or storage');
+  function onwardAction(group){
+    const item=group.find(line=>line.load_status==='arrived' && line.stage==='erbil' && !line.delivered_at);
+    if(!item)return '';
+    return '<div class="gce-entry" data-parcel-detail translate="no">'+
+      '<button type="button" data-onward="'+esc(item.id)+'" data-choice="'+esc(item.erbil_choice||'')+'" aria-expanded="false">'+
+      '<span>'+icon('truck')+'<strong>'+esc(onwardLabel(item.erbil_choice))+'</strong></span>'+
+      '<span class="gce-toggle" aria-hidden="true"></span></button>'+
+      '<div class="gcj-body" data-journey-body hidden></div></div>';
   }
   const journeyActions=(id)=>'<div data-parcel-detail><div class="gcj-buttons">'+
     '<button type="button" class="btn" data-journey="'+esc(id)+'" aria-expanded="false">'+
@@ -1195,6 +1231,7 @@
           <div><h3>بار ${ltrText(first.load_code || '—')}</h3><small class="cargo-route">${esc(cargoRoute(first))}</small><small class="muted">${ltrText(num(group.length, 0))} جۆر · ${ltrText(num(boxes, 0))} کارتۆن${priced.length ? ` · کۆی نرخ ${ltrText(usd(totalUsd))} · ${ltrText(iqd(totalIqd))}` : ''}</small></div>
           <span class="pill ${tone}">${esc(statusText)}</span>
         </header>
+        ${onwardAction(group)}
         <div class="receipt-list">${html}</div>
       </section>`;
     };
@@ -3190,7 +3227,7 @@
       if (d.closeDrawer !== undefined) return closeDrawer();
       if (d.openSidebar !== undefined) return openSidebar();
       if (d.closeSidebar !== undefined) return closeSidebar();
-      if (d.journey) return parcelDetail(target);
+      if (d.journey || d.onward) return parcelDetail(target);
       if (d.stageAlerts !== undefined) {
         window.addEventListener('hashchange',()=>{
           if(state.view==='settings')requestAnimationFrame(()=>{

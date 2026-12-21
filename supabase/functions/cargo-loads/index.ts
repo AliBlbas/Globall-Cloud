@@ -216,7 +216,7 @@ function branchOf(staff: any): string | null {
   if (FIXED_BRANCH[role]) return FIXED_BRANCH[role]
   const b = String(staff?.branch || 'all').normalize('NFKC').trim().toLowerCase()
   if (!b || b === 'all') return null
-  return b === 'uae' ? 'dubai' : b
+  return b === 'uae' ? 'dubai' : b === 'hawler' ? 'erbil' : b
 }
 export function caps(staff: any) {
   const role = String(staff?.role || '')
@@ -243,6 +243,9 @@ function failure(req: Request, e: unknown) {
   const m = e && typeof e === 'object' ? String((e as any).message || '') : ''
   const code = e && typeof e === 'object' ? String((e as any).code || '') : ''
   if (/gc_forbidden/.test(m)) return json(req, { error: 'Forbidden' }, 403)
+  if (/gc_on_hold/.test(m)) return json(req,{error:'The customer requested storage in Erbil.',code:'on_hold'},409)
+  if (/gc_pickup_only/.test(m)) return json(req,{error:'Erbil office pickup only.',code:'pickup_only'},409)
+  if (/gc_choice_changed/.test(m)) return json(req,{error:'Check the current Erbil request before continuing.',code:'choice_changed'},409)
   if (/gc_receipt_required/.test(m)) return json(req,{error:'This line needs the customer receipt code.',code:'receipt_required'},409)
   if (/gc_manifest_invalid/.test(m)) return json(req, { error: 'Invalid receipt search', code:'manifest_invalid' }, 400)
   if (/gc_wrong_receipt_line/.test(m)) return json(req, { error: 'Not on the selected receipt line.', code:'wrong_receipt_line' }, 409)
@@ -1691,6 +1694,20 @@ function lineWithLoad(row: any, load: any, can: Caps) {
     cartons_in_erbil: row.scanned, cartons_delivered: row.delivered }
 }
 
+// No address or phone on a generic barcode search. Large customers are
+// chunked so the PostgREST query stays within URL limits.
+async function erbilInstructions(admin: any, ids: string[]) {
+  const result = new Map<string, any>()
+  const chunks = Array.from({length: Math.ceil(ids.length / 80)}, (_,i) => ids.slice(i*80,i*80+80))
+  await Promise.all(chunks.map(async group => {
+    const {data,error} = await admin.from('gc_erbil_release_v1')
+      .select('item_id,request_id,mode,city,ready,assigned').in('item_id',group)
+    if (error) throw error
+    for (const row of data || []) result.set(row.item_id,row)
+  }))
+  return result
+}
+
 // Scan any carton of the customer (or type the GC code): everything of theirs
 // that is in Erbil and not yet handed over, and what is still on the way.
 async function deliveryLookup(admin: any, can: Caps, url: URL) {
@@ -1719,16 +1736,26 @@ async function deliveryLookup(admin: any, can: Caps, url: URL) {
     key = String(c.id); label = c.name ?? null
   }
   const rows = await openLinesOf(admin, key)
-  const [loads,guarded] = await Promise.all([
+  const [loads,guarded,orders] = await Promise.all([
     loadsById(admin, rows.map((r: any) => String(r.load_id))),
     UUID.test(key) && rows.length ? admin.from('gc_receipt_codes').select('item_id').eq('customer_id',key)
       .is('cancelled_at',null).is('verified_at',null).in('item_id',rows.map((r:any)=>r.id)) : {data:[]},
+    erbilInstructions(admin,rows.map((r:any)=>r.id)),
   ])
   if (guarded.error) throw guarded.error
   const protectedIds = new Set((guarded.data??[]).map((g:any)=>g.item_id))
   // Reuse the same physical counts as Erbil without loading every parcel on every open line.
   const shaped = rows.filter((r: any) => loads.get(String(r.load_id))?.status !== 'closed')
-    .map((r: any) => ({ ready: Boolean(r.erbil_arrived_at && !r.pending_packed), out: {...lineWithLoad(r, loads.get(String(r.load_id)), can),receipt_required:protectedIds.has(r.id)} }))
+    .map((r: any) => {
+      const order = orders.get(r.id)
+      const allowed = !order || (can.erbil && order.mode!=='hold' && order.ready===true && order.assigned===false)
+      const choice = order && (can.erbil
+        ? { mode:order.mode, request:order.request_id, city:order.city, assigned:order.assigned, ready:order.ready }
+        : { mode:'restricted' })
+      return { ready:Boolean(allowed && r.erbil_arrived_at && !r.pending_packed),
+        out:{...lineWithLoad(r, loads.get(String(r.load_id)), can),receipt_required:protectedIds.has(r.id),
+          ...(choice ? {erbil_choice:choice} : {})} }
+    })
   const first = rows[0]
   return {
     customer: (await directoryCustomer(admin, UUID.test(key) ? key : null)) ?? { id: null, gc_code: first?.gc_code ?? null, name: first?.customer_label ?? label },
@@ -1766,9 +1793,34 @@ async function deliver(admin: any, staff: any, can: Caps, form: FormData) {
   if (new Set((rows ?? []).map(keyOf)).size > 1) throw new Fail(400, 'Deliver one customer at a time', { code: 'mixed_customers' })
   if ((rows ?? []).some((r: any) => !r.erbil_arrived_at)) throw new Fail(409, 'Goods must arrive in Erbil before delivery', { code: 'not_arrived' })
   if ((rows ?? []).some((r: any) => r.delivered_at)) throw new Fail(409, 'These goods were already delivered.', { code: 'already_delivered' })
+  let requests: Record<string,string> | null = null
+  if (form.has('instructions')) {
+    if (!can.erbil) throw forbidden()
+    const raw = String(form.get('instructions'))
+    if (raw.length > 18000) throw bad('Invalid instructions')
+    let selected
+    try { selected = JSON.parse(raw) } catch { throw bad('Invalid instructions') }
+    if (!selected || typeof selected !== 'object' || Array.isArray(selected) ||
+      Object.keys(selected).length!==ids.length || ids.some(id=>typeof selected[id]!=='string'||!UUID.test(selected[id])))
+      throw bad('Invalid instructions')
+    const orders = await erbilInstructions(admin,ids)
+    const first = orders.get(ids[0])
+    if (ids.some(id=>orders.get(id)?.mode==='hold')) throw new Fail(409,'On hold in Erbil.',{code:'on_hold'})
+    if (!first || !['forward','pickup'].includes(first.mode) || ids.some(id=>{
+      const order=orders.get(id)
+      return !order || order.request_id!==first.request_id || order.request_id!==selected[id] ||
+        order.ready!==true || order.assigned!==false
+    })) throw new Fail(409,'Refresh the Erbil request.',{code:'choice_changed'})
+    if (first.mode==='pickup' && driver) throw new Fail(409,'Office pickup only.',{code:'pickup_only'})
+    if (!receiver || receiver.length<2 || (first.mode==='forward' && (!driver || driver.length<2)))
+      throw new Fail(400,'Check the recipient and carrier.',{code:'choice_details'})
+    requests = selected
+  }
   const up = await uploadPhotos(admin, form, `cargo/delivery/${new Date().toISOString().slice(0, 10)}`, true)
   const proof = {p_actor:staff.id,p_driver:driver,p_receiver:receiver,p_photos:up.photos}
-  const r = pin
+  const r = requests
+    ? await admin.rpc('gc_erbil_handover_v1',{...proof,p_item_ids:ids,p_pin:pin||null,p_requests:requests})
+    : pin
     ? await admin.rpc('gc_receipt_deliver_v1',{...proof,p_pin:pin,p_item:ids[0],
         p_trip:null,p_key:null,p_stop:null,p_revision:null,p_fields:null})
     : await admin.rpc('cargo_deliver_v1', { p_item_ids: ids, ...proof })
@@ -1777,8 +1829,8 @@ async function deliver(admin: any, staff: any, can: Caps, form: FormData) {
     if (r.error) throw r.error
     throw new Fail(409,'Invalid or expired receipt code.',{code:'receipt_mismatch'})
   }
-  const delivered = pin ? r.data?.items : r.data
-  if (pin && (!Array.isArray(delivered) || delivered.length!==1 || delivered[0].id!==ids[0])) throw new Fail(503,'Check the recorded handover.')
+  const delivered = (pin || requests) ? r.data?.items : r.data
+  if ((pin || requests) && (!Array.isArray(delivered) || delivered.length!==ids.length || ids.some(id=>!delivered.some((line:any)=>line.id===id)))) throw new Fail(503,'Check the recorded handover.')
   const updated: any[] = (Array.isArray(delivered) ? delivered : (delivered ? [delivered] : [])).map(shape)
   const loads = await loadsById(admin, updated.map((i) => String(i.load_id)))
   for (const item of updated) {

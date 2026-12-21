@@ -1,0 +1,468 @@
+// Loaded on demand in the customer portal and the Erbil operations dialog.
+// Shared requests never use local storage, location parameters, or a customer ID from the browser.
+const labels = {
+  heading: ["داواکارییەکانی هەولێر","طلبات أربيل","Erbil requests"],
+  lead: ["بۆ کاڵاکەت لە هەولێر چی هەڵدەبژێریت؟","ماذا تختار لبضاعتك في أربيل؟","How would you like to receive your goods?"],
+  staffLead: ["داواکاریی کڕیار تۆمار بکە","سجّل طلب الزبون","Record the customer’s request"],
+  forward: ["ناردن بۆ شارەکەم","إرسال إلى مدينتي","Send to my city"],
+  staffForward: ["ناردن بۆ شار","إرسال إلى المدينة","Forward to city"],
+  forwardHint: ["بۆ هەر شار و شارۆچکەیەکی عێراق. کرێی گەیاندن لە ئۆفیسی هەولێرەوە لەسەر کڕیارە.","إلى أي مدينة أو بلدة في العراق. يتحمّل الزبون أجرة التوصيل من مكتب أربيل.","To any city or town in Iraq. The customer pays for delivery from our Erbil office."],
+  hold: ["هێشتنەوە تا باری داهاتوو","حفظ حتى الشحنة القادمة","Hold for next shipment"],
+  holdHint: ["کاڵاکە لە کۆگای هەولێر دەمێنێتەوە تا کڕیار داوای ناردن یان وەرگرتن بکات.","تبقى البضاعة في مستودع أربيل حتى يطلب الزبون إرسالها أو استلامها.","Goods stay at the Erbil warehouse until the customer requests delivery or pickup."],
+  pickup: ["وەرگرتن لە ئۆفیسی هەولێر","استلام من مكتب أربيل","Pick up at Erbil office"],
+  pickupHint: ["دوای ئامادەبوونی کاڵا، کڕیار خۆی وەریدەگرێت.","يستلم الزبون البضاعة بنفسه عندما تصبح جاهزة.","The customer collects the goods in person once ready."],
+  scope: ["هەڵبژاردنەکە بۆ هەموو کاڵا ڕادەستنەکراوەکانی ئەم کڕیارەیە لەم بارەدا.","يشمل الاختيار كل البضائع غير المسلّمة لهذا الزبون في هذه الشحنة.","This applies to all undelivered goods for this customer on this load."],
+  load: ["بار","الشحنة","Load"],
+  items: ["جۆری کاڵا","أصناف","product types"],
+  handover: ["پشتڕاستکردنەوەی ڕادەستکردن بە وێنە","تأكيد التسليم بصورة","Confirm handover with photo"],
+  proofHint: ["تەنها دوای وەرگرتنی کاڵا لەلایەن وەرگرەوە گەیاندن تۆمار بکە.","سجّل التسليم فقط بعد أن يستلم المستلم البضاعة.","Record delivery only after the recipient receives the goods."],
+  cartons: ["کارتۆنی وەرگیراو","طرود مستلَمة","Cartons received"],
+  ready: ["ئامادەی ڕادەستکردن","جاهز للتسليم","Ready for handover"],
+  checking: ["وەرگرتن یان پێوانەکردن تەواو نەبووە. داواکاری تۆمار دەکرێت و ڕادەستکردن چاوەڕێ دەکات.","لم يكتمل الاستلام أو القياس. يمكن تسجيل الطلب الآن والتسليم عند الجاهزية.","Receiving or measuring is in progress. You can record the request now. Handover waits until it is ready."],
+  already: ["داواکاریی ئێستا","الطلب الحالي","Current request"],
+  done: ["داواکارییەکە تۆمار کرا.","تم تسجيل الطلب.","Request saved."],
+  edit: ["گۆڕینی داواکاری","تعديل الطلب","Change request"],
+  cancel: ["پاشگەزبوونەوە","إلغاء","Cancel"],
+  submit: ["تۆمارکردنی داواکاری","تسجيل الطلب","Save request"],
+  inRoute: ["بۆ گەیاندن دیاری کراوە. بۆ گۆڕانکاری پەیوەندی بە ئۆفیس بکە.","تم تخصيص البضاعة لرحلة توصيل. للتعديل تواصل مع المكتب.","Assigned to a delivery route. Contact the office for changes."],
+  city: ["شار یان شارۆچکە","المدينة أو البلدة","City or town"],
+  choose: ["هەڵبژێرە","اختر","Choose"],
+  other: ["شار یان شارۆچکەی دیکە","مدينة أو بلدة أخرى","Other city or town"],
+  writeCity: ["ناوی شار یان شارۆچکە","اسم المدينة أو البلدة","Enter city or town"],
+  address: ["گەڕەک، شەقام و نزیکترین نیشانە","الحي والشارع وأقرب نقطة دالة","District, street and nearest landmark"],
+  recipient: ["ناوی وەرگر","اسم المستلم","Recipient name"],
+  phone: ["مۆبایلی وەرگر لە عێراق","موبايل المستلم في العراق","Recipient’s Iraqi mobile"],
+  payAccept: ["ڕازیم کرێی گەیاندن لە ئۆفیسی هەولێرەوە تا ناونیشانەکەم خۆم بدەم.","أوافق على دفع أجرة التوصيل من مكتب أربيل إلى عنواني.","I agree to pay the delivery fee from the Erbil office to my address."],
+  staffPay: ["کڕیار ڕازییە کرێی گەیاندن لە ئۆفیسی هەولێرەوە خۆی بدات.","وافق الزبون على تحمّل أجرة التوصيل من مكتب أربيل.","The customer agreed to pay the delivery fee from the Erbil office."],
+  fee: ["کرێی گەیاندن لە ئۆفیسی هەولێرەوە لەسەر کڕیارە. لێرە هیچ پارەیەک لە حساب کەم ناکرێتەوە.","أجرة التوصيل من مكتب أربيل على الزبون. لا يُخصم أي مبلغ من الحساب هنا.","The customer pays for delivery from the Erbil office. This request does not charge the account."],
+  otherLoads: ["بارە هێڵدراوەکانی تر","شحنات أخرى محفوظة","Other loads on hold"],
+  join: ["ئەم بارانەش لەگەڵی بخەرە یەک داواکاری","ضمّ هذه الشحنات إلى نفس الطلب","Include these held loads in this request"],
+  joinHint: ["ئەگەر هەڵنەیبژێریت، بارەکانی تر لە کۆگا دەمێننەوە.","إن لم تحدده ستبقى الشحنات الأخرى في المستودع.","Leave unchecked to keep these other loads in storage."],
+  joined: ["داواکاریی هاوبەشی چەند بار","طلب واحد لعدة شحنات","Combined request for several loads"],
+  newer: ["بارێکی نوێ گەیشتووە","وصلت شحنة جديدة","A later load has arrived"],
+  reviewNext: ["بینینی باری تازە و کۆکردنەوە","مراجعة الشحنة الجديدة وضمّ الشحنات","Review new load and combine"],
+  back: ["گەڕانەوە","رجوع","Back"],
+  requestSource: ["داواکارییەکە چۆن گەیشت؟","كيف وصل الطلب؟","How was the request received?"],
+  office: ["لە ئۆفیس","في المكتب","In person"],
+  phoneCall: ["تەلەفۆن","مكالمة هاتفية","Phone call"],
+  whatsapp: ["واتساپ","واتساب","WhatsApp"],
+  portal: ["ئەکاونتی کڕیار","حساب الزبون","Customer account"],
+  confirmed: ["ئەمە داواکاریی کڕیارە و وردەکارییەکانم لەگەڵی پشتڕاست کردووەتەوە.","هذا طلب الزبون وقد أكدت التفاصيل معه.","I confirmed this request and the details with the customer."],
+  history: ["دوایین گۆڕانکارییەکان","آخر التعديلات","Recent changes"],
+  loading: ["چاوەڕێ بکە…","انتظر قليلاً…","Please wait…"],
+  missing: ["کاڵایەک بۆ ئەم داواکارییە بەردەست نییە. وەرگرتن لە هەولێر بپشکنە.","لا تتوفر بضائع لهذا الطلب. تحقّق من الاستلام في أربيل.","No goods are available for this request. Check the Erbil receipt."],
+  delivered: ["کاڵاکە ڕادەست کراوە.","تم تسليم البضاعة.","These goods have been handed over."],
+  conflict: ["بار یان داواکارییەکە گۆڕاوە. نوێی بکەرەوە و پێداچوونەوە بکە.","تغيّرت الشحنة أو الطلب. حدّث الصفحة وراجع التفاصيل.","The load or request changed. Refresh and review the details."],
+  again: ["نوێکردنەوە","تحديث","Refresh"],
+  error: ["داواکارییەکە پشتڕاست نەکرایەوە. پەیوەندییەکەت بپشکنە و نوێی بکەرەوە.","تعذّر تأكيد الطلب. تحقّق من الاتصال وحدّث البيانات.","Unable to verify this request. Check the connection and refresh."],
+  limited: ["تکایە کەمێک چاوەڕێ بکە و دووبارە هەوڵ بدە.","انتظر قليلاً ثم أعد المحاولة.","Please wait a moment before trying again."],
+  badPhone: ["ژمارەی مۆبایل بە 07 و ٩ ژمارەی تر بنووسە.","اكتب رقم الموبايل بدءاً بـ 07 ثم 9 أرقام.","Enter 07 followed by nine digits."],
+  check: ["تکایە زانیارییە پێویستەکان تەواو بکە.","أكمل الحقول المطلوبة.","Complete the required fields."],
+  consent: ["پێویستە ڕەزامەندی بۆ کرێی گەیاندن پشتڕاست بکرێتەوە.","يجب تأكيد الموافقة على أجرة التوصيل.","Confirm acceptance of the delivery fee."],
+  staffCheck: ["داواکاریی کڕیار پشتڕاست بکەرەوە.","أكّد طلب الزبون.","Confirm the customer’s request."],
+  all: ["هەموو","الكل","All"],
+  waiting: ["بێ داواکاری","بانتظار الطلب","Awaiting choice"],
+  forwardTab: ["بۆ ناردن","للإرسال","To send"],
+  pickupTab: ["وەرگرتن لە ئۆفیس","استلام من المكتب","Office pickup"],
+  holdTab: ["هێڵدراو لە کۆگا","محفوظة في المستودع","On hold"],
+  next: ["باری نوێ گەیشت","وصلت شحنة جديدة","New load arrived"],
+  allCities: ["هەموو شارەکان","كل المدن","All cities"],
+  search: ["گەڕان","بحث","Search"],
+  query: ["کۆدی GC، ناو، بار یان شار","رمز GC أو الاسم أو الشحنة أو المدينة","GC code, name, load or city"],
+  empty: ["هیچ بارێک بەم هەڵبژاردنە نییە.","لا توجد شحنات بهذا الاختيار.","No loads match this selection."],
+  open: ["وردەکاری","التفاصيل","Details"],
+  more: ["دواتر","التالي","Next"],
+  prev: ["پێشتر","السابق","Previous"],
+  route: ["لە گەشتی گەیاندندایە","مخصّصة لرحلة","On a route"],
+  partial: ["وەرگرتن تەواو نەبووە","قيد الاستلام","Being received"],
+  pending: ["بە بڕیاری کڕیار لە کۆگا دەمێنێتەوە.","تبقى البضاعة محفوظة بطلب الزبون.","Held at the customer’s request."],
+  review: ["پێداچوونەوەی داواکارییەکان","مراجعة الطلبات","Review requests"],
+};
+// The middle entry is the stable city value used for sorting and filtering.
+const cities = [
+  ["سلێمانی","السليمانية","Sulaymaniyah"],
+  ["دهۆک","دهوك","Duhok"],
+  ["هەولێر","أربيل","Erbil"],
+  ["هەڵەبجە","حلبجة","Halabja"],
+  ["زاخۆ","زاخو","Zakho"],
+  ["سۆران","سوران","Soran"],
+  ["ڕانیە","رانية","Ranya"],
+  ["کۆیە","كويسنجق","Koya"],
+  ["کەلار","كلار","Kalar"],
+  ["چەمچەماڵ","جمجمال","Chamchamal"],
+  ["ئاکرێ","عقرة","Akre"],
+  ["ئامێدی","العمادية","Amedi"],
+  ["سێمێل","سميل","Semel"],
+  ["دەر‌بەندیخان","دربنديخان","Darbandikhan"],
+  ["کفری","كفري","Kifri"],
+  ["دوکان","دوكان","Dukan"],
+  ["قەڵادزێ","قلعة دزة","Qaladiza"],
+  ["شەقڵاوە","شقلاوة","Shaqlawa"],
+  ["کەرکووک","كركوك","Kirkuk"],
+  ["موسڵ","الموصل","Mosul"],
+  ["بەغدا","بغداد","Baghdad"],
+  ["بەسرە","البصرة","Basra"],
+  ["نەجەف","النجف","Najaf"],
+  ["کەربەلا","كربلاء","Karbala"],
+  ["حیللە","الحلة","Hillah"],
+  ["بەعقووبە","بعقوبة","Baqubah"],
+  ["تکریت","تكريت","Tikrit"],
+  ["ڕومادی","الرمادي","Ramadi"],
+  ["فەللوجە","الفلوجة","Fallujah"],
+  ["کوت","الكوت","Kut"],
+  ["ناسیریە","الناصرية","Nasiriyah"],
+  ["دیوانیە","الديوانية","Diwaniyah"],
+  ["سەماوە","السماوة","Samawah"],
+  ["عەمارە","العمارة","Amarah"],
+];
+
+const lang = () => window.GCLocale?.lang || 'ckb';
+const local = words => words?.[({ckb:0,ar:1,en:2})[lang()] ?? 0] || '';
+const t = key => local(labels[key]);
+const modeLabel = (mode, staff) => t(staff && mode==='forward' ? 'staffForward' : mode);
+const source = key => t(key==='phone' ? 'phoneCall' : key);
+export const cityText = city => local(cities.find(c=>c[1]===city)) || city || '';
+const esc = value => String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const bdi = (value,dir='auto') => `<bdi dir="${dir}">${esc(value)}</bdi>`;
+const stamp = at => !at || !Number.isFinite(Date.parse(at)) ? '' :
+  bdi(new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Baghdad'}).format(new Date(at)),'ltr');
+const button = (label,attr,kind='') => `<button type="button" class="gce-btn ${kind}" ${attr}>${label}</button>`;
+const option = (key,name,active) => `<option value="${esc(key)}"${key===active?' selected':''}>${esc(name)}</option>`;
+export const cityValue = text => {
+  const query = String(text||'').trim().toLowerCase();
+  return cities.find(c=>c.some(name=>name.toLowerCase()===query))?.[1] || text;
+};
+const formatMobile = phone => {
+  const s = phone.normalize('NFKC').replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)).replace(/[\s()\-]/g,'');
+  const m = /^(?:(?:\+|00)?964)?0?(7\d{9})$/.exec(s);
+  return m ? '+964'+m[1] : '';
+};
+const paths = {
+  forward:'M2 17V5h12v12H8m6-9h4l4 5v4h-2m-6 0h2M2 17h2M4 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0m12 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 9h4',
+  hold:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10M7.5 5l9 4v4',
+  pickup:'M3 10l9-7 9 7v11H3zM8 21v-8h8v8M8 17h8',
+};
+const icon = key => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
+const quantity = r => `${bdi(r.lines,'ltr')} ${t('items')} · ${t('cartons')} ${bdi(r.scanned+'/'+r.expected,'ltr')}`;
+const loadName = code => t('load')+' '+bdi(code,'ltr');
+const linked = (text,href) => `<a dir="ltr" href="tel:${esc(href)}">${esc(text)}</a>`;
+function contact(current){
+  return `<div class="gce-contact">
+    <strong>${bdi(cityText(current.city))}</strong>
+    <span>${bdi(current.address)}</span><span>${bdi(current.recipient)} · ${linked(current.phone,current.phone)}</span>
+    <small>${t('fee')}</small>
+  </div>`;
+}
+function overview(r, staff){
+  const identity = staff ? [r.gc && bdi(r.gc,'ltr'),r.name && bdi(r.name)].filter(Boolean).join(' · ') : '';
+  return `<div class="gce-meta">
+    <div><strong>${loadName(r.code)}</strong>${identity?' · '+identity:''}</div>
+    <div>${bdi(r.goods)} · ${quantity(r)}</div>
+    <small>${t('scope')}</small>
+    ${r.assigned ? `<p class="gce-alert">${t('inRoute')}</p>` :
+      !r.ready ? `<p class="gce-note">${t('checking')}</p>` : ''}
+  </div>`;
+}
+function details(r, staff){
+  const req = r.current;
+  const canRelease = staff && r.ready && !r.assigned && req.request && req.mode!=='hold' &&
+    (r.gc || r.name) && window.gcCargoOps?.delivery && window.gcCargoKit?.state?.can?.erbil;
+  return `<section class="gce-current" data-state="${esc(req.mode)}">
+    <small>${t('already')} · ${source(req.source)} · ${stamp(req.at)}</small>
+    <strong>${icon(req.mode)}${modeLabel(req.mode,staff)}</strong>
+    ${req.mode==='forward' ? contact(req) : `<span>${t(req.mode+'Hint')}</span>`}
+    ${req.combined ? `<span>${t('joined')}</span>` : ''}
+    ${canRelease?'<small>'+t('proofHint')+'</small>':''}
+    <div class="gce-actions">
+      ${canRelease?button(t('handover'),'data-gce-handover','gce-main'):''}
+      ${r.assigned?'':button(t('edit'),'data-choice-edit')}
+    </div>
+  </section>`;
+}
+const history = rows => !rows?.length ? '' : `<details class="gce-history"><summary>${t('history')}</summary>${rows.map(h=>
+  `<div><span>${modeLabel(h.mode,true)} · ${source(h.source)}${h.operator?' · '+bdi(h.operator):''}</span>${stamp(h.at)}</div>`
+).join('')}</details>`;
+function editor(r, staff){
+  const active = r.current || {};
+  const other = !!active.city && !cities.some(c=>c[1]===active.city);
+  const mode = active.mode || (r.is_held ? 'hold' : '');
+  return `<form data-gce-form autocomplete="off" novalidate>
+    <fieldset class="gce-modes"><legend>${t(staff?'staffLead':'lead')}</legend>
+      ${['forward','hold','pickup'].map(key=>`<label>
+        <input type="radio" name="mode" value="${key}" ${key===mode?'checked':''} required>
+        <span><strong>${modeLabel(key,staff)}</strong><small>${t(key+'Hint')}</small></span>${icon(key)}
+      </label>`).join('')}
+    </fieldset>
+    <div class="gce-grid" data-gce-address hidden>
+      <label>${t('city')}<select name="city" required>${option('',t('choose'))}
+        ${cities.map(c=>option(c[1],local(c),active.city)).join('')}
+        ${option('other',t('other'),other?'other':'')}</select></label>
+      <label data-gce-other hidden>${t('writeCity')}<input name="other" dir="auto" maxlength="42" value="${esc(other?active.city:'')}" required></label>
+      <label class="gce-wide">${t('address')}<input name="address" dir="auto" maxlength="200" value="${esc(active.address)}" required></label>
+      <label>${t('recipient')}<input name="recipient" dir="auto" maxlength="100" value="${esc(active.recipient)}" required></label>
+      <label>${t('phone')}<input name="phone" dir="ltr" type="tel" inputmode="tel" maxlength="24" placeholder="07XX XXX XXXX" value="${esc(active.phone)}" required></label>
+    </div>
+    ${r.held?.length ? `<section class="gce-combine" data-gce-combine hidden>
+      <strong>${t('otherLoads')}</strong>
+      ${r.held.map(row=>`<div>${loadName(row.code)} · ${bdi(row.goods)} (${bdi(row.lines,'ltr')})</div>`).join('')}
+      <label class="gce-check"><input type="checkbox" name="combine"><span>${t('join')}</span></label>
+      <small>${t('joinHint')}</small></section>` : ''}
+    ${staff?`<label>${t('requestSource')}<select name="source" required>${option('',t('choose'))}
+      ${['phone','whatsapp','office'].map(v=>option(v,source(v))).join('')}</select></label>`:''}
+    <label class="gce-check gce-consent" data-gce-pay hidden>
+      <input type="checkbox" name="pays"><span>${t(staff?'staffPay':'payAccept')}</span>
+    </label>
+    ${staff?`<label class="gce-check"><input type="checkbox" name="confirmed" required><span>${t('confirmed')}</span></label>`:''}
+    <div role="alert" data-gce-message hidden></div>
+    <div class="gce-actions"><button class="gce-btn gce-main" type="submit">${t('submit')}</button>
+      ${r.current ? button(t('cancel'),'data-choice-cancel') : ''}</div>
+  </form>`;
+}
+
+function formData(f, r, staff) {
+  const get = name => f.elements.namedItem(name);
+  const fail = (name, key='check') => {
+    const field = name==='mode' ? f.querySelector('input[name=mode]') : get(name);
+    field.setAttribute('aria-invalid','true');
+    field.focus();
+    throw Error(key);
+  };
+  const mode = get('mode').value;
+  if (!mode) fail('mode');
+  const value = {mode,version:r.version,confirmed:true,customer_pays:false,
+    combine:mode!=='hold' && !!get('combine')?.checked};
+  if (mode==='forward') {
+    const city = get('city').value;
+    if (!city) fail('city');
+    value.city = city==='other' ? get('other').value.trim() : city;
+    if (value.city.length<2) fail('other');
+    value.address = get('address').value.trim();
+    if (value.address.length<4) fail('address');
+    value.recipient = get('recipient').value.trim();
+    if (value.recipient.length<2) fail('recipient');
+    value.phone = formatMobile(get('phone').value);
+    if (!value.phone) fail('phone','badPhone');
+    if (!get('pays').checked) fail('pays','consent');
+    value.customer_pays = true;
+  }
+  if (staff) {
+    value.source = get('source').value;
+    if (!value.source) fail('source');
+    if (!get('confirmed').checked) fail('confirmed','staffCheck');
+  }
+  return value;
+}
+
+// One open customer panel or staff dialog owns the response and the retry key.
+export function mount({host,item,call,active,initial,staff=false,changed,busy,release,session={}}) {
+  let live = true, serial = 0, saving = false;
+  const current = () => live && active() && host.isConnected;
+  const original = item;
+  host.classList.add('gc-erbil');
+  host.setAttribute('translate','no');
+  function show(html){
+    host.innerHTML = html;
+    host.lang = lang();
+    host.dir = lang()==='en'?'ltr':'rtl';
+  }
+  function bindForm(f,r) {
+    const q = sel => f.querySelector(sel);
+    const sync = () => {
+      const mode = f.elements.namedItem('mode').value;
+      q('[data-gce-address]').hidden = mode!=='forward';
+      q('[data-gce-other]').hidden = f.elements.namedItem('city').value!=='other';
+      q('[data-gce-pay]').hidden = mode!=='forward';
+      const combine = q('[data-gce-combine]');
+      if (combine) combine.hidden = !mode || mode==='hold';
+      for (const el of f.querySelectorAll('input,select')) el.disabled = !!el.closest('[hidden]');
+    };
+    const msg = q('[data-gce-message]');
+    const warn = key => {
+      msg.textContent=t(key);
+      msg.hidden=false;
+    };
+    f.oninput = e => {
+      sync();
+      if (!e) return;
+      msg.hidden = true;
+      for (const el of f.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
+      const name = e.target.name;
+      if (!['pays','confirmed','source'].includes(name)) f.elements.namedItem('pays').checked=false;
+      if (staff && name!=='confirmed') f.elements.namedItem('confirmed').checked=false;
+    };
+    f.onchange = sync;
+    sync();
+    let last,key;
+    f.onsubmit = async e => {
+      e.preventDefault();
+      if (!current() || saving) return;
+      let value;
+      try { value = formData(f,r,staff); }
+      catch (err) { warn(labels[err.message]?err.message:'check');return; }
+      // A retry after a lost response reuses the same intent. A change gets a fresh key.
+      const signature=JSON.stringify(value);
+      if (signature!==last) {key=crypto.randomUUID();last=signature}
+      saving=true;
+      busy?.(true);
+      const submit=q('[type=submit]');
+      const fields=[...host.querySelectorAll('input,button,select')];
+      for(const el of fields) el.disabled=true;
+      submit.textContent=t('loading');
+      msg.hidden=true;
+      let saved,stale=false;
+      try {
+        saved = await call('erbil_request',{item:r.item,key,value});
+        if (saved?.saved!==key) throw Error('unavailable');
+      } catch (err) {
+        saved=null;
+        if (!current()) return;
+        stale=err.status===409 || err.status===403;
+        warn(stale?'conflict':err.status===400?'check':err.status===429?'limited':'error');
+        if(stale) {
+          msg.insertAdjacentHTML('beforeend',button(t('again'),'data-choice-retry'));
+          q('[data-choice-retry]').onclick=()=>read(r.item);
+        }
+      } finally {
+        saving=false;
+        busy?.(false);
+        if(current()&&f.isConnected) {
+          for(const el of fields) el.disabled=false;
+          sync();
+          submit.disabled=stale;
+          submit.textContent=t('submit');
+        }
+      }
+      if (!saved || !current()) return;
+      changed?.(Array.isArray(saved.items)?saved.items:[r.item],value.mode);
+      await read(r.item,true);
+    };
+  }
+  function render(r, edit=false, success=false) {
+    if (!current()) return;
+    session.data=r;
+    session.edit=edit;
+    const content = !r.available ? `<p>${t(r.delivered?'delivered':'missing')}</p>` :
+      overview(r,staff)+
+      (r.next && !r.assigned && !edit ? `<div class="gce-note"><strong>${t('newer')} · ${loadName(r.next.code)}</strong>
+        ${button(t('reviewNext'),'data-choice-next')}</div>`:'')+
+      (r.current && !edit ? details(r,staff) : r.assigned ? '' : editor(r,staff))+
+      (edit ? '' : history(r.history));
+    show((r.item && r.item!==original?button(t('back'),'data-choice-return'):'')+
+      (success?`<div class="gce-saved" role="status">${t('done')}</div>`:'')+content);
+    const on = (sel, fn) => {const el=host.querySelector(sel);if(el)el.onclick=()=>{if(current()&&!saving)fn()}};
+    on('[data-gce-handover]',()=>release?.(r));
+    on('[data-choice-return]',()=>read(original));
+    on('[data-choice-next]',()=>read(r.next.item));
+    on('[data-choice-edit]',()=>render(r,true));
+    on('[data-choice-cancel]',()=>render(r));
+    const form=host.querySelector('form');
+    if (form) bindForm(form,r);
+    if (success) host.querySelector('[role=status]')?.scrollIntoView({block:'nearest'});
+  }
+  async function read(id,success=false) {
+    if (!current() || saving) return;
+    const seq=++serial;
+    session.data=null;session.edit=false;
+    show(`<span role="status">${t('loading')}</span>`);
+    try {
+      const response=await call('erbil_choice',{item:id});
+      if (!current() || seq!==serial) return;
+      if (typeof response?.available!=='boolean' || (response.available && (response.item!==id || !response.version))) throw Error('unavailable');
+      render({...response,item:id},false,success);
+    } catch {
+      if (!current() || seq!==serial) return;
+      show(`<span role="alert">${success?t('done')+' ':''}${t('error')}</span>${button(t('again'),'data-choice-retry')}`);
+      host.querySelector('[data-choice-retry]').onclick=()=>read(id);
+    }
+  }
+  if (initial) render(initial,!!session.edit);
+  else void read(item);
+  return {
+    close(){live=false;serial++;host.replaceChildren();host.classList.remove('gc-erbil')},
+    clear(){if (!current())return;host.querySelectorAll('[aria-invalid]').forEach(el=>el.removeAttribute('aria-invalid'))},
+  };
+}
+
+// Staff entry points. No new data is fetched when simply navigating between tabs.
+export async function load(c,p) {
+  if (p.item) {
+    const data = await c.call('erbil_choice',{item:p.item});
+    if(typeof data.available!=='boolean'||(data.available&&(data.item!==p.item||!data.version)))throw Error('unavailable');
+    return {detail:true,data:{...data,item:p.item}};
+  }
+  const data = await c.call('erbil_board',{tab:p.tab||'all',find:cityValue(p.find)||'',city:p.city||'',skip:p.skip||0});
+  if (!Array.isArray(data.rows)||!data.counts||!Array.isArray(data.cities)) throw Error('unavailable');
+  return data;
+}
+const tabs = {all:'all',waiting:'waiting',forward:'forwardTab',pickup:'pickupTab',hold:'holdTab',next:'next'};
+function row(b,index) {
+  return `<article class="gce-row" data-state="${esc(b.mode)}">
+    <div class="gce-summary">
+      <div><strong>${b.gc_code?bdi(b.gc_code,'ltr')+' · ':''}${bdi(b.customer_label||'—')}</strong> · ${loadName(b.load_code)}</div>
+      <small>${bdi(b.goods)} · ${quantity(b)}</small>
+      <small>${[source(b.source),stamp(b.created_at||b.present_at)].filter(Boolean).join(' · ')}</small>
+    </div>
+    <div class="gce-status">
+      <strong>${t(tabs[b.mode])}${b.city?' · '+bdi(cityText(b.city)):''}</strong>
+      ${b.next_arrived ? `<span class="gce-fresh">${t('newer')}</span>` : ''}
+      ${b.combined?`<small>${t('joined')}</small>`:''}
+      ${b.assigned || !b.ready || b.mode!=='hold' ? `<small>${t(b.assigned?'route':b.ready?'ready':'partial')}</small>` : ''}
+    </div>
+    ${button(t('open'),`data-gce-open="${index}" aria-label="${esc(t('open')+' '+(b.gc_code||b.customer_label||'')+' '+b.load_code)}"`)}
+  </article>`;
+}
+export function draw(c,r) {
+  if (r.detail) return `<div class="gc-erbil">${button(t('review'),'data-gce-back')}<div data-gce-detail></div></div>`;
+  const p=c.params;
+  return `<div class="gc-erbil">
+    <div class="gce-tabs">${Object.entries(tabs).map(([tab,label])=>button(
+      `${t(label)}<span>${bdi(r.counts[tab]||0)}</span>`,`data-gce-tab="${tab}" aria-pressed="${tab===r.tab}"`)).join('')}</div>
+    <form class="gce-search" data-gce-filter>
+      <label>${t('query')}<input name="find" type="search" dir="auto" maxlength="100" value="${esc(p.find)}"></label>
+      <label>${t('city')}<select name="city">${option('',t('allCities'))}
+        ${r.cities.map(city=>option(city,cityText(city),p.city)).join('')}</select></label>
+      <button class="gce-btn gce-main" type="submit">${t('search')}</button>
+    </form>
+    ${r.tab==='forward'?`<div class="gce-note">${t('fee')}</div>`:''}
+    ${r.rows.length ? r.rows.map(row).join('') : `<p role="status">${t('empty')}</p>`}
+    <div class="gce-actions">
+      ${r.skip>0 ? button(t('prev'),'data-gce-prev'):''}
+      ${r.total?bdi((r.skip+1)+'–'+(r.skip+r.rows.length)+' / '+r.total,'ltr'):''}
+      ${r.skip+r.rows.length<r.total ? button(t('more'),'data-gce-more'):''}
+    </div>
+  </div>`;
+}
+export function bind(c,r) {
+  const box=c.box;
+  if (r.detail) {
+    const panel=mount({host:box.querySelector('[data-gce-detail]'),item:c.params.item,call:c.call,
+      active:c.current,staff:true,initial:r.data,session:r,release:detail=>{
+        if(!c.current()||c.busy)return;
+        c.dialog.close();
+        window.gcCargoOps.delivery({items:[{id:detail.item,customer_label:detail.name}],code:detail.gc,
+          request:detail.current.request}).catch(()=>window.gcCargoKit?.toast(t('error'),'bad'));
+      },busy:on=>{
+        c.busy=on;
+        box.querySelector('[data-work-refresh]').disabled=on;
+        box.querySelector('[data-gce-back]').disabled=on;
+        if (!on && c.pendingLang && c.current()) {
+          c.pendingLang=false;
+          // Avoid retaining the old form over a newly committed decision.
+          queueMicrotask(()=>{if(c.current())c.refresh()});
+        }
+      }});
+    c.cleanup=()=>panel.close();
+    box.querySelector('[data-gce-back]').onclick=()=>c.go(c.params.list||{});
+    return;
+  }
+  const form=box.querySelector('[data-gce-filter]');
+  const filter=(tab=r.tab)=>c.go({tab,find:form.elements.namedItem('find').value.trim(),
+    city:['all','forward'].includes(tab)?form.elements.namedItem('city').value:'',skip:0});
+  form.onsubmit=e=>{e.preventDefault();filter()};
+  form.elements.namedItem('city').onchange=e=>filter(e.target.value?'forward':r.tab);
+  for(const el of box.querySelectorAll('[data-gce-tab]')) el.onclick=()=>filter(el.dataset.gceTab);
+  for(const el of box.querySelectorAll('[data-gce-open]')) el.onclick=()=>c.go({item:r.rows[+el.dataset.gceOpen].item_id,list:c.params});
+  const prev=box.querySelector('[data-gce-prev]'),next=box.querySelector('[data-gce-more]');
+  if (prev) prev.onclick=()=>c.go({...c.params,skip:Math.max(0,r.skip-20)});
+  if (next) next.onclick=()=>c.go({...c.params,skip:r.skip+20});
+}

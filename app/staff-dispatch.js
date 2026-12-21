@@ -11,7 +11,11 @@
     none:['هێشتا هەژماری چالاکی شۆفێر نییە.','لا يوجد حساب سائق نشط بعد.','No active driver accounts yet.'],
     chooseReady:['بارە ئامادەکان بە ڕیز هەڵبژێرە. بۆ هەر وەستانێک ناوی ناوچەکە بنووسە.','اختر الشحنات الجاهزة بالترتيب واكتب المنطقة لكل محطة.','Choose ready items in order and enter the area for each stop.'],
     onlyReady:['تەنها کاڵای گەیشتوو بە هەولێر و بارنامەی ئامادەی گەیاندن کە هێشتا نەسپێردراون.','تظهر فقط البضائع الواصلة إلى أربيل والشحنات الجاهزة للتوصيل التي لم تُسند بعد.','Only unassigned goods received in Erbil and shipments ready for delivery appear here.'],
-    searchHint:['کۆدی GC یان ژمارەی بار','رمز GC أو رقم الشحنة','GC code or shipment reference'],
+    searchHint:['کۆدی GC، شار یان ژمارەی بار','رمز GC أو المدينة أو رقم الشحنة','GC code, city or shipment reference'],
+    forwardCost:['کرێی گەیاندن لە ئۆفیسی هەولێرەوە لەسەر کڕیارە.','أجرة التوصيل من مكتب أربيل على الزبون.','The customer pays for delivery from the Erbil office.'],
+    choice_changed:['داواکاریی کڕیار گۆڕاوە. بارەکە لە پلانەکە دەربکە و نوێی بکەرەوە.','تغيّر طلب الزبون. أزل الشحنة من الخطة وحدّثها.','The customer’s request changed. Remove the stop and refresh the plan.'],
+    on_hold:['بە داوای کڕیار لە کۆگا هێڵدراوەتەوە.','محفوظة في المستودع بطلب الزبون.','Held at the customer’s request.'],
+    pickup_only:['تەنها لە ئۆفیسی هەولێر وەردەگیرێت.','للاستلام من مكتب أربيل فقط.','Erbil office pickup only.'],
     add:['زیادکردن','إضافة','Add'],remove:['لە پلانەکە دەریبکە','إزالة من الخطة','Remove from plan'],
     up:['بەرەو سەرەوە','لأعلى','Move up'],down:['بەرەو خوارەوە','لأسفل','Move down'],
     destination:['ناوچەی گەیاندن','منطقة التسليم','Delivery area'],create:['سپاردن بە شۆفێر','إسناد للسائق','Assign to driver'],
@@ -69,9 +73,12 @@
   const times=(c,r)=>nav(r)+form('filter',field(t('month'),'day','date',c.params.day)+save(t('search')))+info(t('timeNote'))+
     table(['origin','mode','total','arrived','travelling','dates','days'].map(t),r.rows.map(x=>[t(x.origin),t(x.mode),amount(x.total),amount(x.arrived),amount(x.in_transit),amount(x.invalid),amount(x.days)]))+pager(r);
 
+  let erbil;
+  const locationName=x=>x.instruction||x.forward ? erbil?.cityText(x.destination)||x.destination : x.destination;
   function chosen(c){
     return c.draft.stops.map((x,i)=>sheet(title(amount(i+1)+' · '+reference(x))+
-      field(t('destination'),'location-'+i,'text',x.destination,'maxlength="120" required '+tag('dest',i))+
+      (x.instruction ? info(bdi(locationName(x))+' · '+t('forwardCost'),'gb-good') :
+        field(t('destination'),'location-'+i,'text',x.destination,'maxlength="120" required '+tag('dest',i)))+
       tools(i?btn(t('up'),tag('up',i)):'',i<c.draft.stops.length-1?btn(t('down'),tag('down',i)):'',btn(t('remove'),tag('remove',i))))).join('');
   }
   function plan(c,r){
@@ -80,6 +87,7 @@
     return nav(r)+info(t('onlyReady'))+(!r.drivers.length?info(t('none'),'gb-warn'):'')+
       form('filter',field(t('searchHint'),'search','search',c.params.search,'maxlength="100"')+save(t('search')))+
       (r.rows.length?r.rows.map((x,i)=>sheet(reference(x)+info(instant(x.ready_at))+
+        (x.instruction?info(bdi(locationName(x))+' · '+t('forwardCost'),'gb-good'):'')+
         (r.drivers.length?btn(t('add'),tag('add',i)) :''))).join(''):info(t('empty')))+pager(r)+
       (r.drivers.length?sheet(title(t('stops'))+info(t('chooseReady'))+form('plan',
         field(t('route'),'route','text',d.route,'required minlength="2" maxlength="100"')+
@@ -109,7 +117,7 @@
     (e.reason?info(bdi(e.reason)):'')+(e.receiver?info(t('receiver')+' · '+bdi(e.receiver)):'')+
     ['photo','signature'].filter(k=>e[k]).map(k=>'<div>'+btn(t(k==='signature'?'sign':'photo'),tag('proof',e.id)+' '+tag('file',k))+'</div>').join(''))).join(''):'';
   function line(s){
-    return title(t('stop')+' '+amount(s.position)+' · '+bdi(s.destination))+
+    return title(t('stop')+' '+amount(s.position)+' · '+bdi(locationName(s)))+
       info(reference(s))+info(t(s.status),s.status==='delayed'?'gb-warn':s.status==='delivered'?'gb-good':'');
   }
   const label={cancelled:'cancel',returned:'return',delayed:'delay',delivered:'handover'};
@@ -137,7 +145,11 @@
         s.status==='out'?action('delayed','delay'):'',hasStarted?action('returned','return'):'');
       if(r.boss)controls+=tools(action('cancelled','cancel'));
     }
-    return tools(btn(t('stops'),'data-stops'))+sheet(line(s)+controls)+history(s);
+    const contact=s.forward&&s.eligible&&active(s) ?
+      info(bdi(s.forward.recipient)+' · '+bdi(s.forward.phone,'ltr'))+
+      info(bdi(erbil?.cityText(s.forward.city)||s.forward.city)+' · '+bdi(s.forward.address))+
+      info(t('forwardCost'),'gb-good') : '';
+    return tools(btn(t('stops'),'data-stops'))+sheet(line(s)+contact+controls)+history(s);
   }
   function detail(c,r){
     const m=r.meta,s=r.rows.find(row=>row.id===c.focusStop);
@@ -160,7 +172,7 @@
       for(const b of box.querySelectorAll('button[data-add]')){
         const item=r.rows[+b.dataset.add];
         b.disabled=draft.stops.length>=40||draft.stops.some(x=>x.id===item.id&&x.kind===item.kind);
-        b.onclick=()=>{if(!c.busy&&!b.disabled){draft.stops.push({...item,destination:''});paint()}};
+        b.onclick=()=>{if(!c.busy&&!b.disabled){draft.stops.push({...item,destination:item.destination||''});paint()}};
       }
       for(const key of ['remove','up','down'])for(const b of chosenRows.querySelectorAll('[data-'+key+']')){
         b.onclick=()=>{
@@ -173,7 +185,8 @@
     }
     paint();
     c.form(f,data=>c.call('trip_plan',{key:draft.key,driver:data.driver,day:data.day,route:data.route,
-      stops:draft.stops.map(s=>({id:s.id,kind:s.kind,code:s.gc_code,reference:s.reference,destination:s.destination}))}),
+      stops:draft.stops.map(s=>({id:s.id,kind:s.kind,code:s.gc_code,reference:s.reference,destination:s.destination,
+        ...(s.instruction?{instruction:s.instruction}:{})}))}),
     response=>{c.draft=null;c.home={};c.go({tab:'detail',trip:response.saved},true)});
   }
   function signature(c,canvas){
@@ -262,10 +275,14 @@
     tabs:['overview','loads-erbil','alerts','shipments'],name:()=>t('name'),
     allow:a=>['admin','super_admin','driver','delivery'].includes(a.role),
     target:root=>root.querySelector('.gc-live-wh-hero-actions,.section-head .actions,.gl-ops,[data-head-actions]'),
-    error:code=>['geo','blocked','proof','period_locked','rate_limit'].includes(code)?t(code):window.GCProof.error(code),
-    load(c,p){
+    error:code=>['geo','blocked','proof','period_locked','rate_limit','choice_changed','on_hold','pickup_only'].includes(code)?t(code):window.GCProof.error(code),
+    async load(c,p){
       c.edit=null;c.ink=[];
       if(p.tab!=='detail')c.focusStop=null;
+      if(p.tab==='plan'||p.tab==='detail'){
+        erbil=await import('/app/erbil-choices.js?v=20261221-1');
+        if(p.search)p={...p,search:erbil.cityValue(p.search)};
+      }
       return c.call('trips',p);
     },
     draw:(c,r)=>r.tab==='detail'?detail(c,r):r.tab==='times'?times(c,r):r.tab==='plan'?plan(c,r):list(c,r),

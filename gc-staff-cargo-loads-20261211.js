@@ -230,6 +230,12 @@
     [/parcel numbers of this scan/i, 'هیچ پارسێلێک لەم سکانەدا تۆمار نەکرابوو.'],
     [/unique sticker codes/i, 'ستیکەرەکان دروست نەبوون؛ دووبارە هەوڵ بدە.'],
   ];
+  KU_ERRORS.unshift(
+    [/customer requested storage|On hold in Erbil/i,'بە داوای کڕیار لە کۆگای هەولێر هێڵدراوەتەوە.'],
+    [/office pickup only/i,'تەنها لە ئۆفیسی هەولێر وەردەگیرێت.'],
+    [/Erbil request/i,'داواکاریی هەولێر بپشکنە و لیستەکە نوێ بکەرەوە.'],
+    [/Check the recipient and carrier/i,'ناوی وەرگر و گەیەنەر بپشکنە.'],
+  );
   const kuError = (msg) => {
     const m = String(msg || '');
     for (const [re, out] of KU_ERRORS) { const hit = m.match(re); if (hit) return typeof out === 'function' ? out(hit) : out; }
@@ -1402,6 +1408,10 @@
 
     bindStickers(m, r, i, L);
     m.querySelector('[data-pack-item]')?.addEventListener('click', () => ops().openPacking(i.id).catch(fail));
+    m.querySelector('[data-item-instruction]')?.addEventListener('click', () => {
+      closeModal();
+      window.GCTools?.open('erbil-requests',{item:i.id});
+    });
     m.querySelector('[data-item-deliver]')?.addEventListener('click', () => ops().delivery({ items: [i] }).catch((err) => toast(kuError(err?.message), 'bad')));
     m.querySelector('[data-item-account]')?.addEventListener('click', () => { closeModal(); ops().account(i.directory_customer_id || i.customer_label).catch((err) => toast(kuError(err?.message), 'bad')); });
     const text = () => r.whatsapp_text || '';
@@ -1458,6 +1468,8 @@
   function itemOpsBar(r, i, L, can, open) {
     if (!ops()) return '';
     const b = [];
+    if (open && can.erbil && L.status==='arrived' && !i.delivered_at && window.GCTools)
+      b.push('<button class="btn" data-item-instruction>داواکاریی کڕیار لە هەولێر</button>');
     if ((can.deliver || can.rates) && open && i.erbil_arrived_at && !i.delivered_at) b.push('<button class="btn primary" data-item-deliver>🚚 گەیاندن بە وێنە</button>');
     if (can.money) b.push('<button class="btn" data-item-account>💵 حسابی کڕیار</button>');
     return b.length ? '<div class="actions gl-item-ops">' + b.join('') + '</div>' : '';

@@ -1908,6 +1908,7 @@
     const m = kit.modal('🚚 گەیاندن بە کڕیار', '<div class="gco-del" data-del></div>', { wide: true });
     const host = m.querySelector('[data-del]');
     const pick = new Set((opts.items || []).map((i) => i.id));
+    let erbil;
     function askCode(message) {
       host.innerHTML = '<form class="gco-scan-row" data-find novalidate><label class="sr-only" for="gcoDelCode">کارتۆن یان کۆدی GC</label>'
         + '<input id="gcoDelCode" class="field gl-big" data-code dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" placeholder="کارتۆنێک سکان بکە یان کۆدی GC (244)">'
@@ -1927,27 +1928,50 @@
       try {
         const qs = Object.entries(q).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
         const r = await kit.api('?view=delivery&' + qs);
-        beep(true);
+        const rows = [...(r.ready||[]),...(r.waiting||[])];
+        if (rows.some(i=>i.erbil_choice?.city)) erbil=await import('/app/erbil-choices.js?v=20261221-1');
+        beep(!r.scanned || (r.ready||[]).some(i=>i.id===r.scanned.item_id));
         draw(r);
       } catch (e) { beep(false); askCode(err(e)); }
     }
     function draw(r) {
       const ready = r.ready || [], waiting = r.waiting || [], c = r.customer || {};
-      if (r.scanned?.kind === 'packed') {
+      const selected = () => ready.filter(i=>pick.has(i.id));
+      const mixed = rows => new Set(rows.map(i=>i.erbil_choice?.request||'')).size>1;
+      // Scanning a held or already delivered label must not select other loads.
+      if (opts.request) {
+        const requested=opts.request;
+        delete opts.request;
+        const lines=ready.filter(i=>i.erbil_choice?.request===requested);
+        if (!lines.some(i=>pick.has(i.id))) {
+          pick.clear();
+          kit.toast('داواکاریی هەولێر بپشکنە و لیستەکە نوێ بکەرەوە.','bad');
+        } else if (!lines.some(i=>i.receipt_required)) {
+          lines.forEach(i=>pick.add(i.id));
+        }
+      } else if (r.scanned?.item_id || r.scanned?.kind==='packed') {
         pick.clear();
-        const ids = new Set(r.scanned.item_ids || []);
-        ready.filter(i => ids.has(i.id)).forEach(i => pick.add(i.id));
+        const ids = new Set(r.scanned.item_ids || [r.scanned.item_id]);
+        ready.filter(i=>ids.has(i.id)).forEach(i=>pick.add(i.id));
       } else if (!pick.size) {
         if (ready.length===1) pick.add(ready[0].id);
-        else ready.filter(i=>!i.receipt_required).forEach(i=>pick.add(i.id));
-      }
-      else for (const id of [...pick]) if (!ready.some((i) => i.id === id)) pick.delete(id);
+        else if(!mixed(ready)) ready.filter(i=>!i.receipt_required).forEach(i=>pick.add(i.id));
+      } else for (const id of [...pick]) if (!ready.some((i) => i.id === id)) pick.delete(id);
+      if (mixed(selected())) pick.clear();
+      const status = choice => !choice ? '' :
+        choice.mode==='restricted' ? 'پەیوەندی بە ئۆفیسی هەولێر بکە' :
+        choice.assigned ? 'لە گەشتی گەیاندندایە' :
+        choice.mode==='hold' ? 'هێڵدراو لە کۆگا' : 'چاوەڕێی تەواوبوونی وەرگرتن';
+      const summary = choice => choice?.mode==='forward'
+        ? '<span>ناردن بۆ</span> <bdi translate="no">'+esc(erbil?.cityText(choice.city)||choice.city)+'</bdi> · <span>کرێ لەسەر کڕیارە</span>'
+        : choice?.mode==='pickup' ? '<span>وەرگرتن لە ئۆفیسی هەولێر</span>' : '';
       const line = (i, on) => '<label class="gco-line' + (on ? '' : ' off') + '">' + (on ? '<input type="checkbox" data-line="' + esc(i.id) + '"' + (pick.has(i.id) ? ' checked' : '') + '>' : '<span class="gco-dot">⏳</span>')
         + '<span class="gco-line-main"><b>' + esc(i.item_type) + '</b><small>بار ' + ltr(i.load_code || '—') + ' · ' + U(num(i.boxes, 0)) + ' کارتۆن'
         + (i.receipt_required ? ' · <strong>کۆدی وەرگرتن پێویستە</strong>' : '')
+        + (summary(i.erbil_choice) ? '<br><strong>'+summary(i.erbil_choice)+'</strong>' : '')
         + (Number(i.cartons_registered) ? ' · 📦 ' + U(num(i.cartons_in_erbil, 0) + '/' + num(i.cartons_expected, 0)) + ' لە هەولێر' : '')
         + (i.weight_kg != null ? ' · ' + U(num(i.weight_kg) + ' kg') : '') + '</small></span>'
-        + (on ? '' : '<span class="pill warn">' + (i.load_status === 'receiving' ? 'هێشتا نەنێردراوە' : i.load_status === 'shipped' ? 'لە ڕێگادایە' : 'نەکێشراوە') + '</span>') + '</label>';
+        + (on ? '' : '<span class="pill warn">' + (status(i.erbil_choice) || (i.load_status === 'receiving' ? 'هێشتا نەنێردراوە' : i.load_status === 'shipped' ? 'لە ڕێگادایە' : 'نەکێشراوە')) + '</span>') + '</label>';
       host.innerHTML = '<div class="gco-cust"><div><b>' + (c.gc_code ? ltr(c.gc_code) + ' · ' : '') + esc(c.name || r.customer_key) + '</b>'
         + (c.whatsapp_phone ? '<span class="muted" dir="ltr">' + esc(c.whatsapp_phone) + '</span>' : '') + '</div><button type="button" class="btn ghost" data-other>کڕیارێکی تر</button></div>'
         + (r.scanned?.kind === 'packed' ? '<div class="gcp-received">' + ltr(r.scanned.tracking_number) + ' · ' + U(r.scanned.parcel_count) + ' <span>پارسێل لە ناو کارتۆن</span></div>' : '')
@@ -1955,7 +1979,11 @@
         + (ready.length ? '<h4>ئامادەی گەیاندن (' + ready.length + ')</h4><div class="gco-lines">' + ready.map((i) => line(i, true)).join('') + '</div>'
           : '<div class="empty">هیچ کاڵایەکی ئەم کڕیارە ئامادەی گەیاندن نییە.</div>')
         + (waiting.length ? '<h4 class="muted">هێشتا ئامادە نییە (' + waiting.length + ')</h4><div class="gco-lines">' + waiting.map((i) => line(i, false)).join('') + '</div>' : '')
-        + (ready.length ? '<form class="gco-del-form" data-send novalidate><div class="form-grid">'
+        + (can.erbil && [...ready,...waiting].some(i=>i.erbil_choice) ?
+          '<div class="gco-request-info"><p>پێش ڕادەستکردن، وردەکاریی داواکاریی کڕیار بپشکنە.</p>'+
+          [...new Map([...ready,...waiting].filter(i=>i.erbil_choice).map(i=>[i.load_id,i])).values()].map(i=>
+            '<button type="button" class="btn" data-gco-order="'+esc(i.id)+'"><span>داواکاریی کڕیار لە هەولێر</span> · '+ltr(i.load_code)+'</button>').join('')+'</div>' : '')
+        + (ready.length ? '<form class="gco-del-form" data-send novalidate><p class="gco-warn" data-choice-note hidden></p><div class="form-grid">'
           + '<div class="form-field"><label for="gcoReceiver">وەرگر (ناوی ئەو کەسەی وەریگرت)</label><input id="gcoReceiver" class="field" maxlength="120" placeholder="' + esc(c.name || '') + '"></div>'
           + (can.rates || can.erbil ? '<div class="form-field"><label for="gcoDriver">شۆفێر</label><input id="gcoDriver" class="field" maxlength="80" placeholder="REBIN KIA"></div>' : '')
           + '<div class="form-field"><label for="gcoReceiptCode">کۆدی وەرگرتن، ئەگەر کڕیار داوای کردووە</label>'
@@ -1963,13 +1991,34 @@
           + '</div><div class="form-field"><label>وێنەی گەیاندن (پێویستە)</label>' + kit.photoPicker('gcoDelPh') + '</div>'
           + '<button class="btn primary gl-big" type="submit" data-go>گەیاندن ✓</button></form>' : '');
       host.querySelector('[data-other]').addEventListener('click', () => { pick.clear(); askCode(); });
-      host.querySelectorAll('[data-line]').forEach((x) => x.addEventListener('change', () => { x.checked ? pick.add(x.dataset.line) : pick.delete(x.dataset.line); sync(); }));
+      host.querySelectorAll('[data-gco-order]').forEach(b=>b.onclick=()=>window.GCTools?.open('erbil-requests',{item:b.dataset.gcoOrder}));
+      host.querySelectorAll('[data-line]').forEach((x) => x.addEventListener('change', () => {
+        if(x.checked) pick.add(x.dataset.line); else pick.delete(x.dataset.line);
+        if(mixed(selected())){
+          pick.delete(x.dataset.line);x.checked=false;
+          beep(false);kit.toast('تەنها کاڵاکانی یەک داواکاری هەڵبژێرە.','bad');
+        }
+        sync();
+      }));
       const form = host.querySelector('[data-send]');
       if (!form) return;
       host.querySelectorAll('[data-line]').forEach(x=>x.addEventListener('change',()=>{form.querySelector('#gcoReceiptCode').value=''}));
       const photos = kit.bindPhotos(form, 'gcoDelPh');
       const go = form.querySelector('[data-go]');
-      const sync = () => { go.textContent = 'گەیاندنی ' + pick.size + ' جۆر ✓'; go.disabled = !pick.size; };
+      const sync = () => {
+        const choice=selected()[0]?.erbil_choice;
+        const note=form.querySelector('[data-choice-note]'),driver=form.querySelector('#gcoDriver');
+        note.hidden=!choice;
+        note.innerHTML=summary(choice);
+        if(driver){
+          driver.closest('.form-field').hidden=choice?.mode==='pickup';
+          driver.disabled=choice?.mode==='pickup';
+          if(driver.disabled) driver.value='';
+          driver.previousElementSibling.textContent=choice?.mode==='forward' ? 'ناوی کۆمپانیای گەیاندن یان شۆفێر' : 'شۆفێر';
+        }
+        go.textContent = 'گەیاندنی ' + pick.size + ' جۆر ✓';
+        go.disabled = !pick.size || mixed(selected());
+      };
       sync();
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1982,6 +2031,15 @@
           codeInput.focus(); return;
         }
         const fd = new FormData();
+        const chosen=selected(),choice=chosen[0]?.erbil_choice;
+        if(choice){
+          const receiver=form.querySelector('#gcoReceiver'),driver=form.querySelector('#gcoDriver');
+          if(receiver.value.trim().length<2){kit.toast('ناوی وەرگر بنووسە.','bad');receiver.focus();return}
+          if(choice.mode==='forward' && (!driver || driver.value.trim().length<2)){
+            kit.toast('ناوی کۆمپانیای گەیاندن یان شۆفێر بنووسە.','bad');driver?.focus();return;
+          }
+          fd.set('instructions',JSON.stringify(Object.fromEntries(chosen.map(i=>[i.id,i.erbil_choice.request]))));
+        }
         if(pin) fd.append('receipt_code',pin);
         codeInput.value='';
         fd.append('action', 'deliver');
@@ -2008,7 +2066,8 @@
       host.querySelector('[data-next]').addEventListener('click', () => { pick.clear(); askCode(); });
     }
     const first = (opts.items || [])[0];
-    if (first) find({ key: first.directory_customer_id || first.customer_label });
+    if (opts.request && opts.code) find({ code:opts.code });
+    else if (first) find({ key: first.directory_customer_id || first.customer_label });
     else if (opts.code) find({ code: opts.code });
     else askCode();
   }

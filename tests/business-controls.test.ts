@@ -26,6 +26,34 @@ const call=async (action:string, role='super_admin',data:Row={},meta:Row={})=>{
   const res=await handle(req,()=>db)
   return {status:res.status,body:await res.json(),calls}
 }
+Deno.test('Erbil instruction handlers bind staff identity to the session and restrict the queue',async()=>{
+  const payload={key:rate,item:rate,value:{source:'phone',confirmed:true,mode:'hold'},p_actor:rate,p_customer:rate}
+  for(const action of ['erbil_board','erbil_choice','erbil_request']){
+    for(const role of ['customer','warehouse_china','warehouse_uae','finance','driver','accountant','disabled']){
+      const r=await call(action,role,payload)
+      check(r.status===403 && r.calls.length===0)
+    }
+    for(const role of ['super_admin','admin','warehouse_erbil','operations']){
+      const r=await call(action,role,payload),rpc=r.calls[0]
+      check(r.status===200 && rpc.args.p_actor===user)
+      if(action==='erbil_board')check(rpc.name==='gc_erbil_board_v1' && rpc.args.p_tab==='all')
+      else check(rpc.name==='gc_erbil_choice_v1' && rpc.args.p_user===null && rpc.args.p_customer===null &&
+        rpc.args.p_item===rate && rpc.args.p_key===(action==='erbil_request'?rate:null))
+    }
+  }
+  for(const data of [{tab:'invalid'},{skip:0.1},{skip:-1},{city:'a'.repeat(43)},{find:123}]){
+    check((await call('erbil_board','warehouse_erbil',data)).status===400)
+  }
+  const res=await call('erbil_board','warehouse_erbil',{tab:'next',skip:20,find:' GC-340 ',city:'دهوك'})
+  check(res.calls[0].args.p_find==='GC-340' && res.calls[0].args.p_city==='دهوك' && res.calls[0].args.p_skip===20)
+  for(const value of [{source:'portal',confirmed:true},{source:'phone',confirmed:false},null]){
+    check((await call('erbil_request','warehouse_erbil',{...payload,value})).status===400)
+  }
+  const route={day:'2026-12-21',driver:user,key:rate,route:'Test',stops:[
+    {kind:'cargo',id:rate,reference:'A',code:'GC-340',destination:'دهوك',instruction:user}]}
+  const trip=await call('trip_plan','admin',route)
+  check(trip.status===200 && trip.calls[0].args.p_stops[0].instruction===user)
+})
 Deno.test('Owner dashboard and writes use the verified principal only',async()=>{
   for (const role of ['customer','admin','accountant','warehouse_uae','disabled','driver']) {
     const r=await call('owner',role,{role:'super_admin',id:user})

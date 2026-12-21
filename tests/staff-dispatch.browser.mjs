@@ -4,7 +4,8 @@ import {staffProfile} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser(),id=i=>'11111111-2222-4333-8444-55555555555'+i;
 const ready=[
  {kind:'shipment',id:id(1),gc_code:'GC-240',reference:'TEST-240',boxes:5},
- {kind:'cargo',id:id(2),gc_code:'GC-340',reference:'TEST-340',boxes:3,goods:'<b>ITEM</b>'}];
+ {kind:'cargo',id:id(2),gc_code:'GC-340',reference:'TEST-340',boxes:3,goods:'<b>ITEM</b>'},
+ {kind:'cargo',id:id(4),gc_code:'GC-338',reference:'TEST-338',boxes:1,instruction:id(5),destination:'دهوك'}];
 const now=new Date().toISOString(),today=new Date(Date.now()+10800000).toISOString().slice(0,10);
 const writes=[],rows=[],costs=[];
 let position=null,route;
@@ -18,8 +19,9 @@ const service=boss=>(_,req)=>{
     route?[route]:[]};
  }
  if(action==='trip_plan'){
-   writes.push(d);route={day:d.day,id:d.key,route:d.route,driver:'Example driver',total:2,pending:2};
-   rows.push(...d.stops.map((x,i)=>({...x,id:id(6+i),gc_code:x.code,position:i+1,status:'assigned',events:[],revision:0,eligible:true})));
+   writes.push(d);route={day:d.day,id:d.key,route:d.route,driver:'Example driver',total:d.stops.length,pending:d.stops.length};
+   rows.push(...d.stops.map((x,i)=>({...x,id:id(6+i),gc_code:x.code,position:i+1,status:'assigned',events:[],revision:0,eligible:true,
+     ...(x.instruction?{forward:{recipient:'Example recipient',phone:'+9647510000000',address:'Example Street <img>',city:x.destination,customer_pays:true}}:{})})));
    return {ok:true,saved:d.key};
  }
  if(action==='trip_event'){
@@ -68,9 +70,15 @@ async function check(role,tab){
    await go('[data-tab="plan"]');await mode('ckb',320);
    await go('[data-add="0"]');await go('[data-add="1"]');await go('[data-up="1"]');
    await q('[data-dest="0"]').fill('Area A');await q('[data-dest="1"]').fill('Area B');
+   await go('[data-add="2"]');
+   assert.equal(await q('[data-dest="2"]').count(),0,'requested city cannot be changed by the planner');
+   assert.ok((await dlg.innerText()).includes('دهۆک'));
+   assert.ok(!(await dlg.innerText()).includes('Example Street'));
    await q('form[data-plan] [name="driver"]').selectOption(id(3));await fill('route','Test route');
    await mode('ar',390);await post('form[data-plan]');
    assert.equal(writes[0].stops[0].id,id(2));assert.equal(writes[0].stops[0].destination,'Area A');
+   assert.equal(writes[0].stops[2].destination,'دهوك');
+   assert.equal(writes[0].stops[2].instruction,id(5));
    await mode('en',320);await go('summary');await fill('description','Fuel');await fill('amount','12500');await fill('evidence','TEST-8300');
    await post('form[data-cost]');assert.equal(writes.at(-1).kind,'cost');await go('summary');assert.match(await dlg.innerText(),/Awaiting approval/);
    await go('[data-stop]');assert.equal(await q('[data-action=out]').count(),0);
@@ -78,6 +86,14 @@ async function check(role,tab){
  }else{
    assert.equal(await q('[data-tab=plan]').count(),0);
    await go('[data-trip]');assert.equal(await q('form[data-cost]').count(),0);assert.equal(await q('form[data-gps]').count(),0);
+   assert.ok(!(await dlg.innerText()).includes('Example Street'));
+   await go('[data-stop="'+id(8)+'"]');
+   await mode('en',320);
+   assert.match(await dlg.innerText(),/Example Street <img>/);
+   assert.match(await dlg.innerText(),/Duhok/);
+   assert.match(await dlg.innerText(),/The customer pays/);
+   assert.equal(await q('img').count(),0);
+   await go('[data-stops]');
    await go('[data-stop]');await go('[data-action=out]');await post('form[data-event]');assert.equal(writes.at(-1).kind,'out');
    await go('[data-stops]');await mode('ckb',320);assert.equal(await p.evaluate(()=>window.locations),0);
    await post('form[data-gps]');assert.equal(await p.evaluate(()=>window.locations),1);assert.ok(writes.at(-1).share);

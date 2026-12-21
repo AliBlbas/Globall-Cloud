@@ -42,7 +42,7 @@ export function result(r:Row) {
   if (r.error.code==='23505' || m==='gc_conflict') throw new Fault(409,'conflict')
   if (m==='gc_rate_limit') throw new Fault(429,'rate_limit')
   if (m==='gc_forbidden') throw new Fault(403,'forbidden')
-  if (['gc_receipt_required','gc_receipt_mismatch','gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid','gc_period_locked','gc_missing_checks','gc_not_in_stock','gc_count_closed','gc_blocked'].includes(m)) throw new Fault(409,m.slice(3))
+  if (['gc_on_hold','gc_pickup_only','gc_choice_changed','gc_receipt_required','gc_receipt_mismatch','gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid','gc_period_locked','gc_missing_checks','gc_not_in_stock','gc_count_closed','gc_blocked'].includes(m)) throw new Fault(409,m.slice(3))
   if (['23514','23503','22003','22P02'].includes(r.error.code)) reject()
   throw new Fault(503,'unavailable')
 }
@@ -228,6 +228,24 @@ async function channelHealth(db:Db){
 }
 export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<Row> {
   switch (action) {
+    case 'erbil_board':
+    case 'erbil_choice':
+    case 'erbil_request': {
+      guard(managers.has(who.role)||(['warehouse_erbil','operations','warehouse'].includes(who.role)
+        && ['all','hawler','erbil'].includes(who.branch)))
+      if(action==='erbil_board'){
+        const tab=input.tab??'all',skip=input.skip??0
+        if(!['all','waiting','pickup','forward','hold','next'].includes(tab)||
+          !Number.isSafeInteger(skip)||skip<0||skip>1000000)reject()
+        return result(await db.rpc('gc_erbil_board_v1',{p_actor:who.id,p_tab:tab,p_skip:skip,
+          p_find:text(input.find??'',100),p_city:text(input.city??'',42)}))
+      }
+      const save=action==='erbil_request'
+      if(save&&(!input.value||typeof input.value!=='object'||Array.isArray(input.value)||
+        !['office','phone','whatsapp'].includes(input.value.source)||input.value.confirmed!==true))reject()
+      return result(await db.rpc('gc_erbil_choice_v1',{p_user:null,p_customer:null,p_actor:who.id,
+        p_item:id(input.item),p_key:save?id(input.key):null,p_value:save?input.value:null}))
+    }
     case 'trips':
     case 'trip_plan':
     case 'trip_event':
