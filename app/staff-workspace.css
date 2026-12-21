@@ -1029,7 +1029,7 @@
   }
   html[data-gc-theme="light"] .ws-staff #view .gc-cargo-page :is(.gc-cargo-kpis span,.gc-cargo-kpis small,.gc-cargo-filterbar label,.gc-cargo-tracking,.gc-cargo-route small,.gc-cargo-metrics span,.gc-cargo-content span,.gc-cargo-card-bottom,.gc-cargo-footnote),
   html[data-gc-theme="light"] .ws-staff #view .gc-intel-shell :is(.gc-intel-kpi-top,.gc-intel-kpi small,.gc-intel-score small,.gc-intel-rank small,.gc-intel-cost,.gc-intel-empty,.gc-intel-excel p,.table th),
-  html[data-gc-theme="light"] .ws-staff #view .gc-land-kpi > :is(span,small),
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-land-kpi > span,.gc-land-kpi > small,.gc-land-lines-head),
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-metric span,.gc-live-wh-metric small,.gc-live-wh-toolbar > label > span,.gc-live-wh-count,.gc-live-wh-id > span,.gc-live-wh-id > small,.gc-live-wh-facts span,.gc-live-wh-details > span,.gc-live-wh-empty p) {
     color:var(--ws-muted)!important;
   }
