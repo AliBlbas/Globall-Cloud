@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
+import {launchStaffBrowser,setSiteLanguage,staffPage} from './harness/staff-page.mjs';
 import {staffProfile} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser(),id=i=>'11111111-2222-4333-8444-55555555555'+i;
 const ready=[
@@ -59,7 +59,8 @@ async function check(role,tab){
  };
  const fill=(name,val)=>q('[name="'+name+'"]').first().fill(val);
  const mode=async(l,width)=>{
-   await p.setViewportSize({width,height:812});await p.evaluate(lang=>window.GCLocale.set(lang),l);
+   await p.setViewportSize({width,height:812});
+   await setSiteLanguage(p, l);
    assert.equal(await dlg.getAttribute('dir'),l==='en'?'ltr':'rtl');
    const wide=await q('.gb-body,.gb-sheet,.gb-form,.gb-tools,.gb-grid,button').evaluateAll(list=>list.filter(x=>x.clientWidth&&x.scrollWidth>x.clientWidth+3).map(x=>[x.className,x.scrollWidth,x.clientWidth]));
    assert.deepEqual(wide,[],l+role);

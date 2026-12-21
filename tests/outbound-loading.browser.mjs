@@ -1,6 +1,6 @@
 // Exercise the compiled app against isolated API and camera fixtures. Never writes to a real load.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
+import {launchStaffBrowser,setSiteLanguage,staffPage} from './harness/staff-page.mjs';
 import {cargoLoadsMock} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser();
 const id='7a1f0000-0000-4000-8000-000000000054',code='GC-340-BBAA55667788-C001',other='JTE30000000010';
@@ -74,7 +74,7 @@ try{
   assert.equal(seen.size,1);assert(await ship.isDisabled());
   for(const [lang,width] of [['ar',320],['en',390],['ckb',390]]){
     await page.setViewportSize({width,height:780});
-    await page.evaluate(lang=>window.GCLocale.set(lang),lang);
+    await setSiteLanguage(page, lang);
     await page.waitForFunction(lang=>document.documentElement.lang===lang,lang);
     await page.waitForTimeout(150);
     assert(await el('[data-loading]').evaluate(e=>e.scrollWidth<=e.clientWidth+2),'no sideways scroll '+lang);

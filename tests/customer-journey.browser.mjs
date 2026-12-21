@@ -1,6 +1,6 @@
 // Private customer journeys. All sessions, API responses and codes are synthetic.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,onlySiteGet} from './harness/staff-page.mjs';
+import {launchStaffBrowser,setSiteLanguage,onlySiteGet} from './harness/staff-page.mjs';
 import {customerPayload, seedSession, installMocks} from './harness/mock-supabase.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
@@ -49,7 +49,7 @@ try {
   const b=key=>host.locator('[data-jump="'+key+'"]');
   for(const [lang,w,label] of [['ckb',390,'سکانی بارکردن'],['ar',320,'مسح التحميل'],['en',390,'Loading scan']]){
     await page.setViewportSize({width:w,height:844});
-    await page.evaluate(l=>window.GCLocale.set(l),lang);
+    await setSiteLanguage(page, lang);
     await open.click();
     await b('issue').waitFor();
     assert.equal(await host.locator('details').count(),40);

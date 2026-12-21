@@ -1,7 +1,7 @@
 // Use the Pages build with the real staff scripts and an isolated Edge fixture.
 // No production account, network writes, camera frames or customer data.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
 
 const browser = await launchStaffBrowser();
@@ -101,7 +101,7 @@ try {
   }
   const close = () => page.locator('#glModal [data-close]').first().click();
   const lang = async code => {
-    await page.evaluate(code=>window.GCLocale.set(code),code);
+    await setSiteLanguage(page, code);
     await page.waitForFunction(code=>window.GCLocale.lang===code,code);
   };
   await page.locator('[data-eb="arrived"]').click();

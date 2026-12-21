@@ -1,6 +1,6 @@
 // Synthetic sessions and fixtures only. Every live API request is intercepted.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,staffPage,onlySiteGet} from './harness/staff-page.mjs';
+import {launchStaffBrowser,setSiteLanguage,staffPage,onlySiteGet} from './harness/staff-page.mjs';
 import {customerPayload,seedSession,installMocks,staffProfile,cargoLoadsMock} from './harness/mock-supabase.mjs';
 
 const browser=await launchStaffBrowser();
@@ -34,7 +34,7 @@ function fixture(action,d,staff){
 }
 const mode=async(page,lang,width)=>{
   await page.setViewportSize({width,height:844});
-  await page.evaluate(l=>window.GCLocale.set(l),lang);
+  await setSiteLanguage(page, lang);
 };
 const photo=async(page,name,locator)=>{
   if(!process.env.GC_SHOTS)return;

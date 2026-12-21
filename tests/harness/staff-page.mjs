@@ -9,6 +9,17 @@ export function launchStaffBrowser() {
     : playwright.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || process.env.GC_CHROMIUM_EXECUTABLE });
 }
 
+// Chromium 141 can collect a Promise returned across CDP while it is loading
+// a message bundle. Start the switch in the page and verify the rendered locale.
+export async function setSiteLanguage(page, lang) {
+  await page.evaluate(code => { void window.GCLocale.set(code); }, lang);
+  await page.waitForFunction(code => {
+    const root = document.documentElement;
+    return window.GCLocale?.lang === code && window.GCLocale.hasMessages &&
+      root.lang === code && root.dir === (code === 'en' ? 'ltr' : 'rtl');
+  }, lang, { timeout: 9500 });
+}
+
 // Exercise the real Pages headers under HTTPS in WebKit, without a remote server or TLS exceptions.
 // Only an explicitly selected synthetic origin is mapped to the local, read-only fixture.
 export function onlySiteGet(baseURL) {

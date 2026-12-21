@@ -1,6 +1,6 @@
 // Shipped UI with synthetic waybills. No customer records, printer jobs or network writes.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
 
 const browser=await launchStaffBrowser();
@@ -68,7 +68,7 @@ try{
   const success=async()=>{const t=await tones();assert.deepEqual(t.map(x=>x.hz),[1320]);};
   const failure=async()=>{const t=await tones();assert.equal(t.length,2);assert(t[0].hz<700&&t[1].hz<t[0].hz&&t[1].at-t[0].at>0.15);};
   const lang=async code=>{
-    await page.evaluate(c=>window.GCLocale.set(c),code);
+    await setSiteLanguage(page, code);
     await page.waitForFunction(c=>document.documentElement.lang===c,code);
   };
   const fits=async()=>{

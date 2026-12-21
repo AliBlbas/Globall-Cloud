@@ -1,6 +1,6 @@
 // The staff harness blocks writes to the live system. Everything below is synthetic.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
+import {launchStaffBrowser,setSiteLanguage,staffPage} from './harness/staff-page.mjs';
 import {cargoLoadsMock} from './harness/mock-supabase.mjs';
 
 const browser=await launchStaffBrowser();
@@ -53,7 +53,7 @@ try{
   assert.equal(await row.count(),25);
   const shot=async name=>{if(process.env.GC_RECEIPT_SHOTS)await p.screenshot({path:process.env.GC_RECEIPT_SHOTS+'/'+name+'.png'})};
   for(const [lang,width] of [['ckb',390],['ar',320],['en',1280],['en',320]]){
-    await p.evaluate(l=>window.GCLocale.set(l),lang);
+    await setSiteLanguage(p, lang);
     await p.setViewportSize({width,height:844});
     await p.waitForTimeout(120);
     const content=await list.innerText();
