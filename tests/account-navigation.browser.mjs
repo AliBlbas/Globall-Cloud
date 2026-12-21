@@ -13,6 +13,15 @@ const stored = (page, key) => page.evaluate(k => !!localStorage.getItem(k), key)
 const tab = (page, name) => page.locator('#view[data-gc-view="' + name + '"]').waitFor();
 const portal = (page, name) => page.locator('#appView:visible [data-view="' + name + '"]:visible').waitFor();
 
+async function checkLoadNavigation(page) {
+  await page.waitForFunction(() => window.__gcStaffEnhancementsLoaded === true);
+  await page.locator('#view [data-place=erbil]').waitFor();
+  assert.equal(await page.locator('#view [data-place]').count(),4);
+  assert.equal(await page.locator('[data-old-shipments],.ws-photo-source,a[href*="/staff-photos/credits"]').count(),0);
+  assert.equal(await page.locator('[data-cargo-cmd-nav],[data-tab="cargo-workspace"],.gc-cargo-page').count(),0);
+  assert.equal(await page.locator('script[src*="gc-cargo-control-v1"],link[href*="gc-cargo-control-v1"]').count(),0);
+}
+
 async function run(role, width, scenario, initialPath = '/') {
   const context = await browser.newContext({
     baseURL, viewport:{width,height:844}, isMobile:width < 700, hasTouch:true,
@@ -98,6 +107,8 @@ try {
     await edge(page,'#authView',false);
     await page.locator('a[href="/staff"]').first().tap();
     await tab(page,'overview');
+    await page.locator('.gc-dashboard-quick button').first().waitFor();
+    assert.equal(await page.locator('.gc-dashboard-quick [data-individual],.ws-individual,.ws-photo-source').count(),0);
     await edge(page,'#view',true);
     const steps = () => page.evaluate(() => history.length);
     const before = await steps();
@@ -114,7 +125,7 @@ try {
     await tab(page,'overview');
     await page.goForward();
     await tab(page,'shipments');
-    await page.locator('#view [data-place]').first().waitFor();
+    await checkLoadNavigation(page);
     assert.equal(await steps(),before+2);
     assert.equal(await stored(page,staffKey),true);
     assert.equal(logoutCount(seen),0);
@@ -160,6 +171,7 @@ try {
     assert.equal(attempts(),2);
     await page.locator('.gc-side [data-tab="shipments"]').first().click();
     await tab(page,'shipments');
+    await checkLoadNavigation(page);
     assert.equal(new URL(page.url()).searchParams.get('staff_login'),'success');
     await page.goBack();
     await tab(page,'wh-erbil');

@@ -346,7 +346,7 @@
     display:flex!important; align-items:center!important; justify-content:space-between!important; min-height:63px!important;
     width:100%!important; gap:6px!important; padding:5px 0!important;
   }
-  .ws-staff .ws-panel h2,.ws-staff .ws-individual {
+  .ws-staff .ws-panel h2 {
     text-align:start!important; font-size:17px!important; font-weight:700!important; line-height:1.4!important;
     display:flex!important; align-items:center!important; gap:8px!important; flex-wrap:wrap!important;
     color:var(--ws-text)!important; padding:0!important; margin:0!important;
@@ -662,12 +662,6 @@
   .ws-staff .ws-city-china { --ws-photo:url("/app/staff-photos/shanghai.webp?v=20261219-branch-images-1") }
   .ws-staff .ws-city-usa { --ws-photo:url("/app/staff-photos/manhattan.webp?v=20261219-branch-images-1") }
   .ws-staff .ws-city-erbil { --ws-photo:url("/app/staff-photos/erbil.webp?v=20261219-branch-images-1") }
-  .ws-staff #view .ws-photo-source {
-    display:flex!important; min-height:44px!important; justify-content:center!important; align-items:center!important;
-    width:fit-content!important; margin:5px auto 0!important; font-size:12px!important; font-weight:500!important;
-    text-decoration:underline!important; text-underline-offset:3px!important; color:var(--ws-muted)!important;
-  }
-  .ws-staff #view .ws-photo-source:is(:focus-visible,:hover) { color:var(--ws-brand)!important }
   .ws-staff .ws-hub .gcs-places button strong {
     display:flex!important; align-items:center!important; justify-content:space-between!important;
     font-size:20px!important; font-weight:720!important; color:var(--ws-text)!important; line-height:1.4!important;
@@ -688,10 +682,6 @@
     font-weight:500!important; color:var(--ws-muted)!important;
   }
   .ws-staff .ws-hub .ws-routes .ws-icon { width:16px!important; height:16px!important; color:var(--ws-brand)!important }
-  .ws-staff .ws-hub [data-old-shipments] {
-    height:auto!important; min-height:45px!important; padding:10px 17px!important; background:var(--ws-wash)!important; color:var(--ws-brand)!important;
-    font-size:14px!important; border:0!important; box-shadow:none!important; border-radius:12px!important;
-  }
   @media(max-width:1130px){
     .ws-staff .ws-hub .gcs-places { grid-template-columns:repeat(2,minmax(0,1fr))!important }
   }
@@ -705,7 +695,6 @@
     .ws-staff .ws-hub .ws-routes { margin:8px 11px 0!important; padding-top:9px!important; gap:7px 9px!important }
     .ws-staff .ws-hub .ws-routes > span { font-size:11px!important; gap:4px!important }
     .ws-staff .ws-hub .ws-routes .ws-icon { width:14px!important; height:14px!important }
-    .ws-staff .ws-hub [data-old-shipments] { width:100%!important; font-size:13px!important }
   }
   /* Use the card width because the number of columns changes with the sidebar. */
   @container (max-width:288px) {
@@ -941,7 +930,6 @@
   .ws-staff #view :is(.gc-dashboard-quick .tower-hero-actions,[data-biz-tools]) button:is(:hover,.primary,.gb-attention) {
     color:var(--ws-brand)!important; background:var(--ws-wash)!important; border-color:var(--ws-brand)!important;
   }
-  .ws-staff .ws-individual { margin-top:8px!important; padding-top:11px!important }
   .ws-staff #view :is(.section-head,.card-head) { border-color:var(--ws-line)!important }
   .ws-staff #view :is(.section-head,.customer-control-hero) h1 {
     color:var(--ws-text)!important; font-size:clamp(21px,1.65vw,26px)!important; line-height:1.5!important; text-align:start!important;
@@ -982,7 +970,6 @@
       grid-template-columns:repeat(2,minmax(0,1fr))!important; gap:8px!important;
     }
     .ws-staff #view .gc-dashboard-quick h2,.ws-staff #view .gc-dashboard-priority h3,.ws-staff #view [data-biz-tools]::before { font-size:15px!important }
-    .ws-staff #view .gc-dashboard-quick .tower-hero-actions > button:first-child { grid-column:1/-1!important }
     .ws-staff #view :is(.gc-dashboard-quick .tower-hero-actions,[data-biz-tools]) button {
       min-height:45px!important; padding:8px 6px!important; font-size:12.5px!important;
     }

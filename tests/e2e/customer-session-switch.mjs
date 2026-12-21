@@ -4,8 +4,10 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { onlySiteGet } from '../harness/staff-page.mjs';
 
 const site = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
+const getStatic = onlySiteGet(site);
 const pkg = process.env.PLAYWRIGHT_PACKAGE;
 if (!pkg) throw new Error('PLAYWRIGHT_PACKAGE is required');
 const { chromium, webkit } = await import(pathToFileURL(resolve(pkg, 'index.mjs')).href);
@@ -40,11 +42,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const canFinishFirst = new Promise((resolve) => { heldResponse = resolve; });
   const firstRequest = new Promise((resolve) => { sawFirst = resolve; });
   try {
-    const context = await browser.newContext({ serviceWorkers: 'block' });
+    const context = await browser.newContext({
+      serviceWorkers: 'block', viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true,
+    });
+    await context.routeWebSocket('**/*', () => {});
     await context.route('**/*', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      if (url.origin !== site) return route.abort();
+      if (url.origin !== site || request.method() !== 'GET') return route.abort();
       if (localHttp && request.resourceType() === 'document') {
         const response = await route.fetch();
         const headers = { ...response.headers() };
@@ -53,12 +58,18 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         return route.fulfill({ response, headers });
       }
       if (url.pathname === '/vendor/supabase-2.120.0.js') return route.fulfill({ contentType: 'application/javascript', body: fixture });
-      if (url.pathname !== '/__portal-fixture/customer') return route.continue();
+      if (url.pathname !== '/__portal-fixture/customer') return getStatic(route);
       const authorization = request.headers().authorization;
       if (authorization === 'Bearer fixture-A') { sawFirst(); await canFinishFirst; }
       if (!['Bearer fixture-A', 'Bearer fixture-B'].includes(authorization)) return route.abort();
-      const customer = authorization.endsWith('-A') ? 'SYNTHETIC CUSTOMER A' : 'SYNTHETIC CUSTOMER B';
-      try { await route.fulfill({ status: 200, json: { profile: { name: customer, code: 'GC-0000' } } }); }
+      const id = authorization.endsWith('-A') ? 'A' : 'B';
+      // A profile alone is a partial read. Both accounts must have valid, distinct
+      // snapshots so this tests session isolation even if the old response arrives late.
+      const account = {
+        ok: true, profile: { id: 'customer-' + id, name: 'SYNTHETIC CUSTOMER ' + id, code: id === 'A' ? 'GC-0001' : 'GC-0002' },
+        shipments: [], cargo_lines: [], invoices: [], payments: [], notifications: [],
+      };
+      try { await route.fulfill({ status: 200, json: account }); }
       catch { /* A may already have been aborted by the new session. */ }
     });
     const control = await context.newPage();

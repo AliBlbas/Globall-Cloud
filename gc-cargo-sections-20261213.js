@@ -4,7 +4,7 @@
 
   /*
    * Staff Console — the cargo sections built on the Loads module (gc-staff-cargo-loads-20261211.js):
-   *   بارەکان              every load of every route in one list (the old per-shipment list stays one tap away)
+   *   بارەکان              choose a branch to see its loads
    *   کارگۆی چین/دوبەی/ئەمریکا  one tab per origin, locked to that region
    *   بارەکانی هەولێر          loads on the way to and arrived in Erbil, with scan, delivery and accounts
    *   کۆگای چین/دوبەی/ئەمریکا   goods received at that warehouse and not shipped yet
@@ -24,7 +24,7 @@
   const SHIPPED = ['shipped', 'arrived', 'closed'];
   const STATUS_TABS = [['receiving', 'لە کۆگا'], ['shipped', 'لە ڕێگا'], ['arrived', 'گەیشتووە'], ['closed', 'داخراو']];
   const F = { erbil: '', manifest: '', manifestMode: 'all', whQ: '' };
-  let legacy = {};
+  let renderReceiptHistory;
 
   const mem = {
     get: (k, d) => { try { return sessionStorage.getItem('gcSections:' + k) || d; } catch { return d; } },
@@ -108,12 +108,11 @@
     const root = view();
     root.innerHTML = '<div class="gcs"><h1>بارەکان</h1><div class="gcs-places">'
       + ['dubai', 'china', 'usa', 'erbil'].map(place => '<button type="button" class="btn" data-place="' + place + '">' + PLACE[place][2] + ' ' + PLACE[place][0] + '</button>').join('')
-      + '</div><button type="button" class="btn" data-old-shipments>بەدواداچوونی بارە تاکەکانی کڕیاران</button></div>';
+      + '</div></div>';
     root.querySelectorAll('[data-place]').forEach(button => button.onclick = () => {
       const open = () => window.gcStaffLoadTab('loads-' + button.dataset.place);
       open().catch(error => fail(error, open));
     });
-    root.querySelector('[data-old-shipments]').onclick = () => legacy.shipments({ back: allLoads });
   }
   function bindSwitch(root, name, key, again) {
     root?.querySelectorAll('[data-' + name + ']').forEach((b) => b.addEventListener('click', () => {
@@ -224,8 +223,8 @@
       const sources = root.querySelector('[data-erbil-sources-back]');
       if (sources) sources.onclick = erbilSources;
     };
-    if (mem.get('wh:' + place, 'stock') === 'receipts' && typeof legacy.warehouses === 'function') {
-      await legacy.warehouses(PLACE[place][3], origin, current).catch(error => { if (current()) fail(error, again); });
+    if (mem.get('wh:' + place, 'stock') === 'receipts' && typeof renderReceiptHistory === 'function') {
+      await renderReceiptHistory(PLACE[place][3], origin, current).catch(error => { if (current()) fail(error, again); });
       if (!active() || !root.querySelector('[data-warehouse-history="' + place + '"]')) return;
       root.insertAdjacentHTML('afterbegin', back + '<div class="gcs-legacy-bar">' + seg('wv', [['stock', 'کاڵای ناو کۆگا'], ['receipts', 'مێژووی وەرگرتن']], 'receipts', 'جۆری لیست') + '</div>');
       bindBack();
@@ -444,9 +443,9 @@
   const WAREHOUSE_TABS = { 'wh-china': 'china', 'wh-dubai': 'dubai', 'wh-usa': 'usa', 'wh-erbil': 'erbil' };
   const TABS = ['shipments', 'warehouses', 'loads-china', 'loads-dubai', 'loads-usa', 'loads-erbil', 'wh-china', 'wh-dubai', 'wh-usa', 'wh-erbil', 'manifest'];
 
-  async function render(tab, { force = false, shipments, warehouses } = {}) {
+  async function render(tab, { force = false, warehouses } = {}) {
     if (!K()) throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
-    legacy = { shipments, warehouses };
+    renderReceiptHistory = warehouses;
     const kit = K(), S = kit.state;
     // A refresh keeps the load or Erbil page this tab had open.
     if (force && S.ctx === tab && (S.loadId || S.page) && !REGION_TABS[tab]) return kit.rerender();

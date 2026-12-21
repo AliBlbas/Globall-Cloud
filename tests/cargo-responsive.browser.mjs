@@ -46,7 +46,7 @@ try {
   };
   await page.locator('.ws-region-photo.ws-city-dubai').waitFor();
   assert.equal(await page.locator('.gl-region-route-icon .ws-icon').count(),3);
-  assert.equal(await page.locator('.ws-cargo > .ws-photo-source').count(),1);
+  assert.equal(await page.locator('.ws-photo-source,a[href*="/staff-photos/credits"]').count(),0);
   assert.equal(await page.locator('.gl-region-mode[aria-pressed=true] em').innerText(),'1');
   assert.equal(await row('54').locator('time').count(), 0);
   assert.equal(await land.locator('.gl-dispatched').innerText(), '05/12/2026 · 09:00');
@@ -151,7 +151,7 @@ try {
   assert.equal(seen.filter(call=>call===erbilBadge).length,1,'Fetch only the count once when opening Erbil');
   for (const key of ['erbilScan','delivery','pending']) assert.ok(await page.locator('#view [data-op="'+key+'"]').isVisible());
   await page.locator('.ws-arrival-title .ws-region-photo.ws-city-erbil').waitFor();
-  assert.equal(await page.locator('.ws-cargo > .ws-photo-source').count(),1);
+  assert.equal(await page.locator('.ws-photo-source,a[href*="/staff-photos/credits"]').count(),0);
   await checkFrames(1);
   await noOverflow('Erbil inbound');
   await tab('manifest');

@@ -226,10 +226,12 @@ const surfaceChecks = [
       && sections.includes('data-erbil-history') && sections.includes('data-warehouse-history=')
       && staff.includes('/gc-cargo-sections-20261213.js?v=20261220-erbil-1') && staff.includes('/gc-cargo-sections-20261213.css?v=20261217-cargo-1')
   })()],
-  ['the Loads tab lists every cargo load of every route (land included) and keeps the old shipment list one tap away', (() => {
+  ['Loads opens the branch chooser without the old tracking shortcut and warehouse receipt history stays available', (() => {
     const sections = read('gc-cargo-sections-20261213.js')
     const body = sections.slice(sections.indexOf('async function allLoads()'), sections.indexOf('function bindSwitch('))
-    return body.includes("window.gcStaffLoadTab('loads-' + button.dataset.place)") && body.includes('legacy.shipments')
+    return body.includes("window.gcStaffLoadTab('loads-' + button.dataset.place)") && !sections.includes('data-old-shipments')
+      && !staffController.includes('بەدواداچوونی بارە تاکەکانی کڕیاران')
+      && sections.includes('renderReceiptHistory(PLACE[place][3], origin, current)')
       && sections.includes('kit.renderRegion(REGION_TABS[tab], { force, tab })')
       && !sections.includes('data-warehouse-shipments')
       && !read('gc-staff-navigation-groups-20261019.js').includes("title: 'کارگۆ'")
@@ -437,7 +439,7 @@ const surfaceChecks = [
         return read('app/staff-workspace.css').includes('/'+photo+'?v=20261219-branch-images-1')
           && bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP' && bytes.length<45000;
       })
-      && desk.includes('/app/staff-photos/credits.html?v=20261219-branch-images-1')
+      && !desk.includes('/app/staff-photos/credits.html') && !desk.includes('ws-photo-source')
       && (read('app/staff-photos/credits.html').match(/https:\/\/commons\.wikimedia\.org\/wiki\/File:/g)||[]).length===5
       && (read('app/staff-photos/credits.html').match(/https:\/\/creativecommons\.org\/licenses\//g)||[]).length===5
       && desk.includes("window.addEventListener('gc:staff-verified',attach)") && desk.includes('actor === window.gcStaffIdentity')

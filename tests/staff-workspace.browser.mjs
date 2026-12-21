@@ -86,7 +86,7 @@ try {
     assert.equal(await page.locator('[data-ws-mode=sea]').getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('#view .ws-code').innerText(),'CN-SEA-1');
     assert.equal(await page.locator('.tower-meta-date bdi').getAttribute('dir'),lang==='en'?'ltr':'rtl');
-    assert.equal(await page.locator('#view .ws-photo-source').textContent(),{ar:'مصادر الصور',en:'Photo credits',ckb:'سەرچاوەی وێنەکان'}[lang]);
+    assert.equal(await page.locator('.ws-photo-source,.ws-individual,.gc-dashboard-quick [data-individual],a[href*="/staff-photos/credits"]').count(),0);
     if (lang==='ckb') assert.doesNotMatch(await page.locator('.ws-stamp').innerText(),/[a-z]/i);
     for (const width of sizes) {
       await page.setViewportSize({width,height:844});
@@ -130,17 +130,17 @@ try {
     assert.deepEqual(await overflow(page),[]);
   }
   await page.setViewportSize(originalSize);
-  const creditLink=page.locator('#view .ws-photo-source');
-  assert.equal(await creditLink.getAttribute('rel'),'noopener noreferrer');
+  assert.equal(await page.locator('.ws-photo-source,[data-old-shipments],a[href*="/staff-photos/credits"]').count(),0);
+  // The previous artwork and its attribution archive stay intact outside the workspace.
   const sources=await context.newPage();
-  await sources.goto(await creditLink.getAttribute('href'));
+  await sources.goto('/app/staff-photos/credits.html');
   assert.equal(await sources.locator('li a[href^="https://commons.wikimedia.org/"]').count(),5);
   assert.equal(await sources.locator('li a[href^="https://creativecommons.org/licenses/"]').count(),5);
   assert.ok(await sources.evaluate(()=>[...document.images].every(img=>img.naturalWidth>0)));
   await sources.setViewportSize({width:320,height:640});
   assert.deepEqual(await overflow(sources),[]);
   await sources.close();
-  console.log('Both dashboard banner sizes, all four branch photographs and attribution links passed');
+  console.log('Both dashboard banner sizes, four branch photos and separate attribution archive passed');
   assert.equal(await page.locator('[data-place=dubai] .ws-icon-sea').count(),1);
   assert.equal(await page.locator('[data-place=usa] .ws-icon-sea').count(),0);
   await page.locator('[data-place=china]').click();
@@ -167,6 +167,7 @@ try {
   await search.fill('warehouse');
   await page.locator('.ws-results').getByRole('button',{name:'Warehouse',exact:true}).click();
   await page.locator('[data-warehouse-place=erbil]').waitFor();
+  assert.equal(await page.locator('.ws-photo-source,[data-old-shipments],a[href*="/staff-photos/credits"]').count(),0);
   await page.locator('[data-warehouse-place=erbil]').click();
   await page.waitForFunction(()=>document.getElementById('view').dataset.gcView==='wh-erbil');
   await page.locator('.ws-alert').click();
