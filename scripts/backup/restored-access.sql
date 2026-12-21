@@ -1,3 +1,90 @@
+-- An empty Supabase target may give the API roles
+-- direct privileges by default. A source dump revoking only PUBLIC cannot remove them.
+-- Change the new objects only inside the restore transaction, before any rows are copied.
+\if :{?gc_applying_restore}
+do $gc_restore_server$
+begin
+  if to_regclass('public.gc_loading_checks') is not null then
+    revoke execute on function public.gc_loading_balance_v1(uuid),public.gc_loading_board_v1(uuid,uuid,text,int),
+      public.gc_check_loading_v1(uuid,uuid,int,text,uuid),public.gc_check_loading_batch_v1(uuid,uuid,int,text[])
+      from public,anon,authenticated;
+    revoke all on public.gc_loading_checks,public.gc_loading_departures,public.gc_outbound_units,
+      public.gc_loading_units,public.gc_loading_lines from public,anon,authenticated,service_role;
+    grant select on public.gc_outbound_units,public.gc_loading_units,public.gc_loading_lines to service_role;
+    grant select,insert on public.gc_loading_checks,public.gc_loading_departures to service_role;
+    grant update(voided_at,reason,voided_by) on public.gc_loading_checks to service_role;
+  end if;
+  if to_regclass('public.gc_receipt_codes') is not null then
+    revoke execute on function public.gc_customer_journey_v1(uuid,uuid,uuid,int),
+      public.gc_receipt_request_v1(uuid,uuid,uuid,boolean),
+      public.gc_receipt_deliver_v1(uuid,text,uuid,text,text,jsonb,uuid,uuid,uuid,int,jsonb)
+      from public,anon,authenticated;
+    revoke all on public.gc_receipt_codes from public,anon,authenticated,service_role;
+    grant select,insert on public.gc_receipt_codes to service_role;
+    grant update(attempts,digest,cancelled_at,verified_at,verified_by) on public.gc_receipt_codes to service_role;
+  end if;
+  if to_regclass('public.gc_cash_day_reviews') is not null then
+    revoke execute on function public.gc_day_review_v1(uuid,date,uuid,text),public.gc_branch_month_v1(uuid,date)
+      from public,anon,authenticated;
+    revoke all on public.gc_cash_day_reviews,public.gc_debt_aging,public.gc_due_reminders,public.gc_cargo_margins
+      from public,anon,authenticated,service_role;
+    grant select,insert on public.gc_cash_day_reviews to service_role;
+    grant select on public.gc_debt_aging,public.gc_due_reminders,public.gc_cargo_margins to service_role;
+  end if;
+end $gc_restore_server$;
+\endif
+
+-- Any part of a group requires every object in that group. An older backup with
+-- none of the new groups still uses its original validation path.
+with calls(area,signature) as (values
+  ('loading','public.gc_loading_balance_v1(uuid)'),
+  ('loading','public.gc_loading_board_v1(uuid,uuid,text,int)'),
+  ('loading','public.gc_check_loading_v1(uuid,uuid,int,text,uuid)'),
+  ('loading','public.gc_check_loading_batch_v1(uuid,uuid,int,text[])'),
+  ('handover','public.gc_customer_journey_v1(uuid,uuid,uuid,int)'),
+  ('handover','public.gc_receipt_request_v1(uuid,uuid,uuid,boolean)'),
+  ('handover','public.gc_receipt_deliver_v1(uuid,text,uuid,text,text,jsonb,uuid,uuid,uuid,int,jsonb)'),
+  ('finance','public.gc_day_review_v1(uuid,date,uuid,text)'),
+  ('finance','public.gc_branch_month_v1(uuid,date)')
+), objects(area,relation,kind,edits) as (values
+  ('loading','public.gc_loading_checks','r',array['voided_at','reason','voided_by']),
+  ('loading','public.gc_loading_departures','r','{}'::text[]),
+  ('loading','public.gc_outbound_units','v','{}'::text[]),
+  ('loading','public.gc_loading_units','v','{}'::text[]),
+  ('loading','public.gc_loading_lines','v','{}'::text[]),
+  ('handover','public.gc_receipt_codes','r',array['attempts','digest','cancelled_at','verified_at','verified_by']),
+  ('finance','public.gc_cash_day_reviews','r','{}'::text[]),
+  ('finance','public.gc_due_reminders','v','{}'::text[]),
+  ('finance','public.gc_cargo_margins','v','{}'::text[]),
+  ('finance','public.gc_debt_aging','v','{}'::text[])
+), present(area) as (
+  select area from calls where to_regprocedure(signature) is not null
+  union select area from objects where relation<>'public.gc_debt_aging' and to_regclass(relation) is not null
+)
+select (
+  not exists (
+    select 1 from present join calls using(area)
+    left join pg_proc f on f.oid=to_regprocedure(signature)
+    where f.oid is null or f.prosecdef or has_function_privilege('anon',f.oid,'EXECUTE')
+      or has_function_privilege('authenticated',f.oid,'EXECUTE')
+      or not has_function_privilege('service_role',f.oid,'EXECUTE')
+  ) and not exists (
+    select 1 from present join objects using(area)
+    left join pg_class c on c.oid=to_regclass(relation)
+    where c.oid is null or c.relkind::text<>kind or (kind='r' and not c.relrowsecurity)
+      or (kind='v' and not coalesce(c.reloptions @> array['security_invoker=true'],false))
+      or exists (select 1 from (values ('anon'::name),('authenticated'::name)) a(who)
+        where has_table_privilege(who,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+          or has_any_column_privilege(who,c.oid,'SELECT,INSERT,UPDATE,REFERENCES'))
+      or not has_table_privilege('service_role',c.oid,'SELECT')
+      or has_table_privilege('service_role',c.oid,'INSERT')<>(kind='r')
+      or has_table_privilege('service_role',c.oid,'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+      or exists (select 1 from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped
+        and has_column_privilege('service_role',c.oid,a.attnum,'UPDATE')<>(a.attname::text=any(edits)))
+  )
+) as gc_operations_access_ok
+\gset
+
 -- Catalog metadata only. Do not query any users, factors, appointments or audit
 -- events and do not call a restored function. Return just one boolean.
 with api(role_name) as (
@@ -37,7 +124,8 @@ with api(role_name) as (
     where to_regprocedure('public.gc_owner_day_v1()') is not null or to_regprocedure('private.gc_owner_day_v1()') is not null
 )
 select (
-  not exists(select from api where has_function_privilege(role_name,to_regprocedure('dbdev.install(text,text,text)'),'EXECUTE'))
+  :'gc_operations_access_ok'::boolean
+  and not exists(select from api where has_function_privilege(role_name,to_regprocedure('dbdev.install(text,text,text)'),'EXECUTE'))
   and has_schema_privilege('authenticated','private','USAGE')
   and has_schema_privilege('authenticated','public','USAGE')
   and (select count(*)=(select count(*) from protected) and bool_and(c.relrowsecurity)

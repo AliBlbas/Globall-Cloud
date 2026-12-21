@@ -584,6 +584,11 @@ async function restoreDb(args) {
          or pg_catalog.to_regclass('private.gc_organization_owner') is not null
          or pg_catalog.to_regclass('private.gc_access_history') is not null
          or pg_catalog.to_regclass('private.gc_work_events') is not null
+         or pg_catalog.to_regprocedure('public.gc_owner_day_v1()') is not null
+         or pg_catalog.to_regprocedure('private.gc_owner_day_v1()') is not null
+         or pg_catalog.to_regclass('public.gc_loading_checks') is not null
+         or pg_catalog.to_regclass('public.gc_receipt_codes') is not null
+         or pg_catalog.to_regclass('public.gc_cash_day_reviews') is not null
          or pg_catalog.to_regprocedure('public.gc_work_queue(jsonb)') is not null
          or exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
               where n.nspname='private' and p.proname in ('gc_work_queue','gc_work_permitted','gc_work_assignable',

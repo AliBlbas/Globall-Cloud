@@ -1,5 +1,7 @@
 -- Full native business views plus fixture accounting entries, local socket only.
 \ir support/finance-fixture.sql
+\ir ../supabase/migrations/20261221012818_dispatch_verification.sql
+\ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
 set local role anon;
 select fixture.denied('select * from public.gc_due_reminders','42501','reminders private');
 select fixture.denied('select fixture.margin()','42501','margins private');
@@ -36,6 +38,16 @@ insert into public.ledger_cash_entries values(fixture.id(502),null,'USD',20,fixt
 select fixture.check_ok(fixture.day_review() @> '{"unmatched":1,"ready":false}', 'unassigned payment never vanishes');
 select fixture.check_ok(fixture.margin() @> '{"branches":[{"branch":"hawler","cash":[{"currency":"IQD","spent":10,"received":500}]},{"branch":"unknown","cash":[{"spent":20}]}]}','branch cash shown separately, no revenue assumed for Erbil');
 
+-- Exercise the finance report with the warehouse rules installed in the same database.
+set local role service_role;
+select fixture.denied($close$update public.cargo_loads set status='closed' where id=fixture.id(51)$close$,
+  'gc_loading_incomplete','financial close cannot skip dispatch verification');
+select fixture.check_ok(count(*)=7 and bool_and(public.gc_check_loading_v1(load_id,fixture.id(3),1,tracking_number,null)->>'result'='loaded'),
+  'each outbound label verified before settlement') from public.cargo_parcels where load_id=fixture.id(51);
+update public.cargo_loads set updated_by=fixture.id(3),status='shipped' where id=fixture.id(51);
+update public.cargo_loads set updated_by=fixture.id(8),status='arrived',arrived_at=now() where id=fixture.id(51);
+update public.cargo_parcels set erbil_scanned_at=now(),erbil_scanned_by=fixture.id(8) where load_id=fixture.id(51);
+reset role;
 -- One oldest load is partially paid. A void cannot clear arrears.
 update public.cargo_load_items set erbil_arrived_at=now()-interval '30 days',amount_usd=100,rate_usd_per_kg=40 where id=fixture.id(61);
 update public.cargo_loads set opened_at=now()-interval '32 days',status='closed',closed_at=now(),final_cost_usd=40 where id=fixture.id(51);

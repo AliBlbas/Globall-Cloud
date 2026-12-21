@@ -1,7 +1,7 @@
 -- Synthetic transactions in a private, disposable, local database.
 \ir support/packing-fixture.sql
 \ir ../supabase/migrations/20261221012818_dispatch_verification.sql
-\ir support/verified-departures.sql
+\ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
 create function fixture.scan(n integer,x integer,w integer default 3,v integer default 1)
 returns jsonb language sql as $$
  select public.gc_check_loading_v1(fixture.id(n),fixture.id(w),v,'JTE3000000'||lpad(x::text,4,'0'),null)

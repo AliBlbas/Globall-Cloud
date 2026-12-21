@@ -26,10 +26,40 @@ revoke all on function public.super_admin_set_staff_role(uuid,text,text),public.
 grant execute on function public.super_admin_set_staff_role(uuid,text,text),public.super_admin_set_staff_status(uuid,boolean) to authenticated;
 \ir ../supabase/migrations/20261219010339_owner_access_review.sql
 \ir ../supabase/migrations/20261221012818_dispatch_verification.sql
-\ir support/verified-departures.sql
+\ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
 \ir ../supabase/migrations/20261221012835_owner_daily_activity.sql
 \ir ../scripts/backup/restored-access.sql
 select fixture.check_ok(:'gc_private_access_ok'::boolean,'day grants survive a safe restore');
+savepoint receipt_access;
+\ir ../supabase/migrations/20261221012826_customer_parcel_journey.sql
+savepoint receipt_defaults;
+grant all on public.gc_receipt_codes to anon,authenticated,service_role;
+grant execute on function public.gc_receipt_request_v1(uuid,uuid,uuid,boolean) to authenticated,anon;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_operations_access_ok'::boolean,'overbroad handover grants rejected before compare');
+\set gc_applying_restore 1
+\ir ../scripts/backup/restored-access.sql
+\unset gc_applying_restore
+select fixture.check_ok(:'gc_operations_access_ok'::boolean,'restored token table and issue API restricted');
+select fixture.check_ok(has_column_privilege('service_role','public.gc_receipt_codes','verified_at','update')
+ and not has_column_privilege('service_role','public.gc_receipt_codes','issued_to','update'),'restore preserves only necessary token updates');
+rollback to receipt_defaults;
+rollback to receipt_access;
+savepoint broad_target_defaults;
+grant execute on function public.gc_check_loading_v1(uuid,uuid,int,text,uuid),public.gc_day_review_v1(uuid,date,uuid,text) to anon,authenticated;
+grant all on public.gc_loading_departures,public.gc_loading_checks,public.gc_cargo_margins,public.gc_cash_day_reviews to anon,authenticated,service_role;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'read-only check rejects target API defaults');
+\set gc_applying_restore 1
+\ir ../scripts/backup/restored-access.sql
+\unset gc_applying_restore
+select fixture.check_ok(:'gc_private_access_ok'::boolean,'restore resets direct API privileges on operations');
+select fixture.check_ok(not has_table_privilege('service_role','public.gc_loading_checks','UPDATE,DELETE')
+  and has_column_privilege('service_role','public.gc_loading_checks','voided_at','UPDATE'),'only scan invalidation fields can be corrected');
+grant update(fingerprint) on public.gc_cash_day_reviews to authenticated;
+\ir ../scripts/backup/restored-access.sql
+select fixture.check_ok(not :'gc_private_access_ok'::boolean,'even an unexpected field privilege fails comparison');
+rollback to broad_target_defaults;
 savepoint unsafe;
 grant execute on function public.gc_owner_day_v1() to service_role;
 \ir ../scripts/backup/restored-access.sql
