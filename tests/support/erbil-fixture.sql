@@ -17,10 +17,10 @@ create table public.gc_finance_decisions(request_id uuid,approved boolean);
 \ir ../../supabase/migrations/20261221012826_customer_parcel_journey.sql
 \ir ../../supabase/migrations/20261221020944_erbil_receipt_manifest.sql
 \ir ../../supabase/migrations/20261221024120_erbil_customer_instructions.sql
-\ir ../../supabase/migrations/20261221084349_erbil_followup.sql
-\ir ../../supabase/migrations/20261221084705_iraq_delivery.sql
+\ir ../../supabase/migrations/20261221094109_erbil_followup.sql
+\ir ../../supabase/migrations/20261221094132_iraq_delivery.sql
 alter table public.customer_directory add primary key(id);
-\ir ../../supabase/migrations/20261221085832_customer_delivery_preferences.sql
+\ir ../../supabase/migrations/20261221094152_customer_delivery_preferences.sql
 
 create function fixture.see(line int,actor int default null) returns jsonb language sql as $$
   select public.gc_erbil_choice_v1(case when actor is null then fixture.id(771) end,

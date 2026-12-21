@@ -10,7 +10,7 @@ create function public.gc_cash_snapshot(date) returns table(branch text,currency
 \ir owner-fixture.sql
 select private.gc_appoint_owner(fixture.id(1),'staff1@example.invalid','Verified synthetic account');
 \ir ../../supabase/migrations/20261221012835_owner_daily_activity.sql
-\ir ../../supabase/migrations/20261221090618_owner_branch_day.sql
+\ir ../../supabase/migrations/20261221094208_owner_branch_day.sql
 -- Move unrelated fixture labels outside the pilot day.
 update public.cargo_parcels set created_at=now()-interval '2 days' where load_id not in (fixture.id(201),fixture.id(202));
 set local role authenticated;
