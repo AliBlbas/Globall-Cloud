@@ -161,8 +161,8 @@
           <p id="activateState" class="activate-state" role="status" aria-live="polite"></p>
           <div id="activateWho" class="activate-who" hidden>
             <span class="activate-who-label">هەژماری</span>
-            <strong id="activateCode" class="mono" dir="ltr"></strong>
-            <span id="activateName" class="activate-who-name"></span>
+            <strong id="activateCode" class="mono" dir="ltr" translate="no"></strong>
+            <span id="activateName" class="activate-who-name" dir="auto" translate="no"></span>
           </div>
           <div id="activateFields" class="activate-fields" hidden>
             <label class="field">
@@ -183,6 +183,7 @@
             <button id="activateSubmit" class="btn primary block" type="submit">دانانی وشەی نهێنی و چوونەژوورەوە</button>
           </div>
           <p id="activateMsg" class="form-msg" role="alert" aria-live="assertive"></p>
+          <button type="button" id="activateRetry" class="btn primary block" hidden>دووبارە پشکنینەوەی لینک</button>
           <button type="button" id="activateToLogin" class="btn block" data-activate-login hidden>چوونەژوورەوە بە کۆدی GC</button>
           <p class="auth-note">دوای ئەمە هەموو جارێک بە کۆدی GC و ئەم وشەی نهێنییە دەچیتە ژوورەوە. وشەی نهێنی بە کەس مەڵێ، ستافی Globall Cloud هەرگیز داوای ناکات.</p>
         </form>

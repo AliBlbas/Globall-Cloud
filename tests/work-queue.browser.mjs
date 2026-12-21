@@ -1,7 +1,7 @@
 // The review register is isolated from production, including all writes.
 // Test the UI and actual scanner integration with synthetic identities.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 import { staffProfile } from './harness/mock-supabase.mjs';
 
 const browser=await launchStaffBrowser();
@@ -72,7 +72,7 @@ try {
   await q('[data-work-row]').first().waitFor();
   for(const [lang,width] of [['ar',320],['ckb',390],['en',1280],['en',375]]){
     await p.setViewportSize({width,height:844});
-    await p.evaluate(value=>window.GCLocale.set(value),lang);
+    await setSiteLanguage(p,lang);
     await p.waitForFunction(l=>document.querySelector('dialog[data-work="work-queue"]')?.lang===l,lang);
     await fit(lang+width);await shot(lang+width);
   }
@@ -155,10 +155,10 @@ try {
   assert.equal(n,calls.length,'unit pagination is local');
   assert.equal(await assign.locator('[name=note]').inputValue(),'Checking labels');
   console.log('✓ The last of 153 barcodes is checked locally and only 20 rows are drawn. A repeated code counts once');
-  await p.evaluate(()=>window.GCLocale.set('ar'));
+  await setSiteLanguage(p,'ar');
   assert.equal(await assign.locator('[name=note]').inputValue(),'Checking labels');
   await fit('Arabic detail');await shot('detail-ar');
-  await p.evaluate(()=>window.GCLocale.set('en'));
+  await setSiteLanguage(p,'en');
   assert.equal(messages.length,0);
   const commit=async action=>{
     const form=q('[data-work-action="'+action+'"]');
@@ -204,7 +204,9 @@ try {
   await q('[data-gb-close]').click();
   assert.equal(hits.length,0);
   const load='7a1f0000-0000-4000-8000-000000000053'; // cargoLoadsMock returns load 53
-  await p.evaluate(id=>window.gcCargoKit.openLoad(id),load);
+  // Wait for the loaded controls below, without holding a pending Promise
+  // across Chromium's execution context while a lazy module loads.
+  await p.evaluate(id=>{ void window.gcCargoKit.openLoad(id); },load);
   await p.locator('[data-work-load] [data-tool="work-queue"]').click();
   await ready();
   assert.equal(calls.at(-1).load_id,load);

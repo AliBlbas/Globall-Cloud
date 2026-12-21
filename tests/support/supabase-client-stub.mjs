@@ -47,7 +47,11 @@ export function createClient(url, key) {
         lt(col, value) {
           if (fixtures.__timeRanges) rows = rows.filter(r => String(r[col]) < value)
           return q
-        }, gt() { return q },
+        },
+        gt(col, value) {
+          if (col === 'id' || col === 'scanned') rows = rows.filter(r => r[col] > value)
+          return q
+        },
         not(col, op, val) { if (op === 'is' && val === null) rows = rows.filter(r => r[col] !== null && r[col] !== undefined); return q },
         or(expr) {
           (fixtures.__ors ??= []).push({ table, expr })

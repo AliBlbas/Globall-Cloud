@@ -1,6 +1,6 @@
 // Run against the local fixture server with GC_SITE_URL.
 import {installMocks,seedSession} from './harness/mock-supabase.mjs';
-import {launchStaffBrowser} from './harness/staff-page.mjs';
+import {launchStaffBrowser,onlySiteGet} from './harness/staff-page.mjs';
 import assert from 'node:assert/strict';
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const b=await launchStaffBrowser();
@@ -8,7 +8,7 @@ try {
 for(const width of [375,1280]){
  const c=await b.newContext({baseURL,serviceWorkers:'block',viewport:{width,height:812}});
  await c.routeWebSocket('**/*',()=>{});
- await c.route('**/*', route=>route.request().method()==='GET' && new URL(route.request().url()).origin===baseURL ? route.continue() : route.abort());
+ await c.route('**/*',onlySiteGet(baseURL));
  await seedSession(c,'staff');
  const page=await c.newPage();await installMocks(page,{role:'staff'});await page.goto('/staff-os-v5.html?tab=shipments');
  await page.waitForFunction(()=>typeof window.gcStaffLoadTab==='function' && window.__gcStaffEnhancementsLoaded && document.getElementById('logoutBtn'));

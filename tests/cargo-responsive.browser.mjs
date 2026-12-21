@@ -10,9 +10,8 @@ let incomplete = false;
 const fixture = (url, request) => {
   const data = cargoLoadsMock(url, request);
   if (incomplete && data.loads) return { ok: true };
-  if (data.loads) {
-    data.loads.find(l => l.load_code === 'DXB-AIR-1').shipped_at = '2026-12-05T20:30:00Z';
-  }
+  const air = data.loads?.find(l => l.load_code === 'DXB-AIR-1');
+  if (air) air.shipped_at = '2026-12-05T20:30:00Z';
   if (restricted && data.can) data.can = { ...data.can, money: false, rates: false, manage: false, deliver: false };
   return data;
 };

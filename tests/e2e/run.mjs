@@ -66,7 +66,7 @@ async function assertHttp(name, url, expected, options = {}, shape = null) {
     const parsed = await readResponse(response)
     const statuses = Array.isArray(expected) ? expected : [expected]
     const statusOk = statuses.includes(parsed.status)
-    const shapeOk = !shape || !statusOk || shape(parsed.body)
+    const shapeOk = !shape || !statusOk || shape(parsed.body, parsed.headers)
     const detail = `HTTP ${parsed.status}${statusOk && shapeOk ? '' : `; body=${JSON.stringify(parsed.body).slice(0, 180)}`}`
     record(name, statusOk && shapeOk, detail)
     return parsed
@@ -78,6 +78,21 @@ async function assertHttp(name, url, expected, options = {}, shape = null) {
 
 async function publicSuite() {
   requireEnv(['SUPABASE_ANON_KEY'])
+  // These Edge Functions are deployed separately from Pages. A valid HTML
+  // release can still reject a WhatsApp activation link on the real host.
+  // Reproduce the browser's preflight without an invite, account or password.
+  const portalOrigin = new URL(SITE).origin
+  for (const slug of ['customer-activate', 'customer-gc-login']) {
+    await assertHttp(`${slug} permits the customer portal origin`, `${SUPABASE}/functions/v1/${slug}`, [200, 204], {
+      method: 'OPTIONS', redirect: 'error', headers: {
+        origin: portalOrigin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'apikey,content-type',
+      },
+    }, (_, headers) => {
+      const allowed = field => (headers.get('access-control-allow-' + field) || '').toLowerCase().split(',').map(v => v.trim())
+      return headers.get('access-control-allow-origin') === portalOrigin && allowed('methods').includes('post')
+        && ['apikey', 'content-type'].every(v => allowed('headers').includes(v))
+    })
+  }
   async function assertPage(name, path, expected, shape) {
     try {
       const { ok, detail } = await checkPage(SITE, path, expected, shape, request)

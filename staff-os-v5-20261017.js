@@ -167,7 +167,10 @@
     return getSessionSafely();
   }
 
-  async function request(base, path='/', options={}) {
+  async function request(base, path='/', options={}, owner=null) {
+    const checkOwner = session => {
+      if (owner && (window.gcStaffIdentity !== owner || session?.user?.id !== owner.id)) throw new Error('Unauthorized');
+    };
     const currentSession = state.session;
     const sessionFresh = Boolean(
       currentSession?.access_token &&
@@ -175,8 +178,10 @@
     );
     if (!sessionFresh) {
       const { data } = await getSessionSafely();
+      checkOwner(data?.session);
       state.session = data?.session || state.session;
     }
+    checkOwner(state.session);
     if (!state.session?.access_token) throw new Error('Session ـی کارپێکردن نییە');
 
     const headers = { Authorization: `Bearer ${state.session.access_token}`, apikey: SUPABASE_KEY, ...(options.headers || {}) };
@@ -2632,7 +2637,8 @@
   async function renderWarehouses(presetLocation = '', presetSource = '', isCurrent = () => true) {
     const response = await request(FN.warehouse, '/');
     if (!isCurrent()) return;
-    const allReceipts = Array.isArray(response.items) ? response.items : [];
+    if (!Array.isArray(response?.items)) throw new Error('وەڵامی بارەکان تەواو نییە؛ دووبارە هەوڵ بدە.');
+    const allReceipts = response.items;
     const view = document.getElementById('view');
     if (!view) return;
 
@@ -2731,17 +2737,17 @@
     const normalizeGC = value => String(value || '').normalize('NFKC').toUpperCase().replace(/[–—−]/g, '-').replace(/\s+/g, '');
     const receiptCode = item => item.gc_code_detected || item.gc_code || item.label_metadata?.customer_gc_code || item.label_metadata?.gc_code || '';
     const locationKey = item => warehouseLocationKey(item) || 'شوێن تۆمارنەکراوە';
-    const customerForReceipt = item => {
-      const customers = Array.isArray(state.data.customers) ? state.data.customers : [];
-      if (item.directory_customer_id) {
-        const exactOwner = customers.find(customer => String(customer.id) === String(item.directory_customer_id));
-        if (exactOwner) return exactOwner;
-      }
-      const code = normalizeGC(receiptCode(item));
-      if (!code) return null;
-      const matches = customers.filter(customer => normalizeGC(customer.gc_code || customer.code) === code);
-      return matches.length === 1 ? matches[0] : null;
-    };
+    // Use a single directory snapshot for both search and cards. Do not
+    // guess an owner for an ambiguous GC or a missing linked record.
+    const ownersById = new Map(), ownersByCode = new Map();
+    for (const customer of Array.isArray(state.data.customers) ? state.data.customers : []) {
+      if (customer.id) ownersById.set(String(customer.id), customer);
+      const code = normalizeGC(customer.gc_code || customer.code);
+      if (code) ownersByCode.set(code, ownersByCode.has(code) ? null : customer);
+    }
+    const customerForReceipt = item => item.directory_customer_id
+      ? ownersById.get(String(item.directory_customer_id))
+      : ownersByCode.get(normalizeGC(receiptCode(item)));
     const noticeLabel = value => ({
       notified: 'ئاگاداری نێردراوە',
       pending: 'چاوەڕوانی ئاگاداری',
@@ -2783,12 +2789,25 @@
         '</div></article>';
     };
 
+    // Use the code shown on the receipt for an exact GC search. Searching
+    // serialized metadata (including signed file URLs and other GC codes)
+    // could silently add a different customer's labels to the print set.
+    const warehouseSearch = window.gcCargoSections.warehouseSearch;
+    const receiptIndex = new Map(receipts.map(item => {
+      const md = item.label_metadata || {};
+      return [item, warehouseSearch.index(receiptCode(item), [
+        customerForReceipt(item)?.name, item.customer_name, item.customer_label, md.customer_name,
+        item.batch_code, item.barcode, item.scan_code, item.tracking_number, md.tracking_number, md.carrier_tracking_number,
+        item.product_type, item.item_type, receiptLocation(item), locationKey(item), sourceKey(item),
+        ...(item.cartons || []).map(carton => carton.carton_code),
+      ])];
+    }));
     const draw = () => {
-      const query = String(search?.value || '').trim().toLowerCase();
+      const matches = warehouseSearch.matcher(search?.value);
       const selectedLocation = String(locationFilter?.value || 'all');
       const selectedNotice = String(noticeFilter?.value || 'all');
       const filtered = receipts.filter(item => {
-        if (query && !JSON.stringify(item).toLowerCase().includes(query)) return false;
+        if (!matches(receiptIndex.get(item))) return false;
         if (selectedLocation !== 'all' && locationKey(item) !== selectedLocation) return false;
         const notice = String(item.notification_status || 'unknown').toLowerCase();
         if (selectedNotice === 'pending' && !['pending','failed','retry'].includes(notice)) return false;
@@ -2988,6 +3007,8 @@
   }
   function newReceiptModal(prefill={}){
     const idempotencyKey=crypto.randomUUID();
+    const actor=window.gcStaffIdentity;
+    const history=document.querySelector('#view [data-warehouse-history]');
     const roleLocation={warehouse_china:'China',warehouse_uae:'Dubai',warehouse_erbil:'Erbil'};
     const branchLocation={china:'China',dubai:'Dubai',uae:'Dubai',erbil:'Erbil',usa:'USA'};
     const allLocations=['China','Dubai','Erbil','USA'];
@@ -3078,12 +3099,16 @@
     document.getElementById('saveReceipt').onclick=async()=>{
       const form=document.getElementById('receiptForm');
       const button=document.getElementById('saveReceipt');
-      if(!form||!button||button.disabled)return;
+      if(!form||!button||button.disabled||!actor||actor!==window.gcStaffIdentity)return;
       if(!form.reportValidity())return;
       const files=form.querySelector('input[name="photos"]')?.files;
       if(!files?.length){toast('لانیکەم یەک وێنەی بەڵگە باربکە','bad');return}
       if(files.length>8){toast('زۆرترین ژمارەی وێنە 8 دانەیە','bad');return}
       const fd=new FormData(form);
+      const submittedCode=String(fd.get('customer_code')).normalize('NFKC').toUpperCase()
+        .replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)&15)).replace(/[‐‑‒–—−]/g,'-').replace(/\s+/g,'').replace(/^GC(?=\d+$)/,'GC-');
+      fd.set('customer_code',submittedCode);
+      form.elements.customer_code.value=submittedCode;
       fd.set('idempotency_key',idempotencyKey);
       fd.set('scan_type',prefill.scanType||'qr');
       button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='لە تۆمارکردن و ناردنی ئاگادارکردنەوەدایە…';
@@ -3094,8 +3119,18 @@
           fd.delete('photos');
           smaller.forEach(file=>fd.append('photos',file,file.name));
         }
-        const result=await request(FN.warehouse,'/',{method:'POST',body:fd});
-        closeModal();
+        // A photo conversion or session refresh can outlive the original
+        // form. Never submit a previous staff member's files after a switch.
+        if(!form.isConnected||actor!==window.gcStaffIdentity)return;
+        const result=await request(FN.warehouse,'/',{method:'POST',body:fd},actor);
+        if(actor!==window.gcStaffIdentity)return;
+        const saved=result?.receipt;
+        if(!saved?.id||saved.idempotency_key!==idempotencyKey||saved.gc_code!==submittedCode||
+          saved.location!==fd.get('location')||Number(saved.carton_count)!==Number(fd.get('total_packages'))){
+          toast('وەرگرتن پشتڕاست نەکرایەوە. زانیارییەکان بپشکنە و لە هەمان فۆرم دووبارە هەوڵ بدە.','bad');
+          return;
+        }
+        if(form.isConnected)closeModal();
         const code=result.customer?.code||result.receipt?.gc_code_detected||result.receipt?.gc_code||prefill.code||'GC';
         const batch=result.receipt?.batch_code||'';
         const channels=[];
@@ -3124,12 +3159,13 @@
         }else{
           toast(summary+'؛ تۆمار کرا، بەڵام ئاگادارکردنەوەی ناو ئەکاونت پشتڕاست نەکراوەتەوە','bad');
         }
-        void renderWarehouses().catch(refreshError=>toast('وەرگرتن تۆمار کرا، بەڵام لیستی کۆگا نوێ نەبووە: '+errorText(refreshError,'هەڵەی نوێکردنەوە'),'bad'));
+        // Refresh through the router so the branch, Erbil source and the
+        // stock/history controls all survive a save.
+        if(history?.isConnected) void loadTab(state.tab,true).catch(refreshError=>toast('وەرگرتن تۆمار کرا، بەڵام لیستی کۆگا نوێ نەبووە: '+errorText(refreshError,'هەڵەی نوێکردنەوە'),'bad'));
       }catch(error){
-        toast('تۆمارکردن: '+errorText(error,'هەڵەی نەناسراو'),'bad');
+        if(actor===window.gcStaffIdentity)toast('تۆمارکردن: '+errorText(error,'هەڵەی نەناسراو'),'bad');
       }finally{
-        const currentButton=document.getElementById('saveReceipt');
-        if(currentButton){currentButton.disabled=false;currentButton.removeAttribute('aria-busy');currentButton.textContent='دووبارە هەوڵبدە'}
+        if(button.isConnected){button.disabled=false;button.removeAttribute('aria-busy');button.textContent='دووبارە هەوڵبدە'}
       }
     };
   }

@@ -468,6 +468,71 @@ const multipart = (role, fields, photos=[]) => {
 }
 reset()
 
+// Warehouse inventory is an independent, paged, read-only projection.
+{
+  const stock = (params, role='warehouse_uae') => get(role, 'view=warehouse&'+params)
+  for (const invalid of ['place=erbil','place=erbil&origin=toString','place=__proto__','place=dubai&origin=china','place=china&after=x','place=usa&line=x']) {
+    r = await stock(invalid)
+    ok('warehouse rejects invalid scope/cursor '+invalid, r.status===400)
+  }
+  r = await stock('place=dubai','nobody')
+  ok('warehouse still requires an active staff identity', r.status===403)
+  r = await stock('place=dubai')
+  ok('warehouse distinguishes a branch with only empty intake loads from a branch with no history',
+    r.status===200 && r.body.loads.length===1 && r.body.loads[0].id===L1 && !r.body.items.length && r.body.has_dispatched===true)
+  fixtures.cargo_load_items[2].dubai_photos=['private-one','private-two']
+  fixtures.cargo_load_items[2].dubai_received_dates=['2026-11-01','2026-12-03']
+  fixtures.cargo_load_items[2].notes='private notes'
+  r = await stock('place=china','wh-china')
+  ok('warehouse reads only open loads for its source and sends a photo count, last receipt and volume',
+    r.status===200 && r.body.loads.length===1 && r.body.loads[0].id===L4 && r.body.items.length===1 &&
+    r.body.items[0].load_id===L4 && r.body.items[0].received_at==='2026-12-03' && r.body.items[0].dubai_photo_count===2 && r.body.items[0].cbm===2)
+  ok('warehouse table never sends photos, notes, addresses or prices', !/private|photos|notes|receiver|amount_usd|carrier_rates|rate_usd|phone|payment_status/.test(JSON.stringify(r.body)))
+  fixtures.cargo_loads[1].status='shipped'
+  fixtures.cargo_load_items[0].erbil_arrived_at=null
+  fixtures.cargo_load_items[0].erbil_photos=['private']
+  fixtures.cargo_parcels[0].erbil_scanned_at='2026-12-15'
+  Object.assign(fixtures.gc_erbil_load_totals[0],{cartons_in_erbil:1,arrived_lines:0})
+  r = await stock('place=erbil&origin=dubai','warehouse_erbil')
+  ok('Erbil includes the first physical scan without a line weigh-in and leaves unscanned lines out',
+    r.status===200 && r.body.loads.length===1 && r.body.loads[0].receipt_status==='partial' && r.body.loads[0].stock_cartons===1 &&
+    r.body.items.length===1 && r.body.items[0].id===IT1 && r.body.items[0].cartons_in_erbil===1 &&
+    r.body.items[0].erbil_photo_count===1 && !/private|payment_status|amount_usd/.test(JSON.stringify(r.body)))
+  fixtures.cargo_load_items[0].payment_status='paid'
+  r = await stock('place=erbil&origin=dubai','admin')
+  ok('money staff see only payment status in the Erbil stock overview',
+    r.body.items[0]?.payment_status==='paid' && !/amount_usd|rate_usd|photos|private/.test(JSON.stringify(r.body)))
+  fixtures.cargo_parcels[0].delivered_at='2026-12-16'
+  fixtures.gc_erbil_load_totals[0].cartons_delivered=1
+  r = await stock('place=erbil&origin=dubai','warehouse_erbil')
+  ok('a fully handed-over line never reappears just because the load is still active',
+    r.body.items.length===0 && r.body.loads[0].stock_cartons===0)
+  fixtures.__dbError='gc_erbil_receipt_lines'
+  r = await stock('place=dubai')
+  delete fixtures.__dbError
+  ok('warehouse database failure cannot be mistaken for empty stock or leak SQL', r.status>=500 && !/secret_table|items/.test(JSON.stringify(r.body)))
+  ok('no inventory lookup creates an operational record', !fixtures.__writes.length && !fixtures.__rpc.length)
+
+  // More than the recent-load limit, more than one batch of active loads
+  // and more than the PostgREST page limit inside the first load.
+  const guid = n => 'aaaaaaaa-1111-4111-8111-'+String(n).padStart(12,'0')
+  fixtures.cargo_loads = Array.from({length:253}, (_,i)=>({...fixtures.cargo_loads[0], id:guid(i),
+    load_code:String(i), status:i<211?'closed':'receiving'}))
+  fixtures.cargo_load_items = Array.from({length:1002}, (_,i)=>({...fixtures.cargo_load_items[0],id:guid(i+1000),load_id:guid(i===1001?252:211)}))
+  const allItems=[], allLoads=new Set()
+  let query='place=dubai', pages=0
+  while (++pages<=6) {
+    const {body} = await stock(query)
+    allItems.push(...body.items.map(i=>i.id))
+    for (const l of body.loads) allLoads.add(l.id)
+    if (!body.next) break
+    query='place=dubai'+(body.next.line?'&line='+body.next.line:'')+(body.next.after?'&after='+body.next.after:'')
+  }
+  ok('warehouse finds older active loads and traverses both cursors with no omissions or double counts',
+    pages===4 && allLoads.size===42 && allItems.length===1002 && new Set(allItems).size===1002 && allItems.at(-1)===guid(2001))
+  reset()
+}
+
 // list and detail: money fields only for money roles
 for (const role of ['super_admin','admin','accountant','finance','operations','warehouse','warehouse_uae','warehouse_erbil','delivery','driver']) {
   r = await get(role, 'view=loads'); ok(`cargo ${role} can list loads`, r.status===200 && r.body.loads.length===4, JSON.stringify(r).slice(0,300))
@@ -2071,6 +2136,18 @@ fixtures.staff = savedStaff
   const { createHash } = await import('node:crypto')
   const sha = (v) => createHash('sha256').update(v).digest('hex')
   const ca = await load('customer-activate')
+  // Check the preflight that a real browser sends before a JSON POST.
+  for (const origin of ['https://globallcloud.com', 'https://globall-cloud.pages.dev', 'https://unrelated.example']) {
+    const response = await ca(new Request('https://x.test/functions/v1/customer-activate', {
+      method: 'OPTIONS', headers: { origin, 'access-control-request-method':'POST', 'access-control-request-headers':'apikey,content-type' },
+    }))
+    const allow = response.headers.get('access-control-allow-origin')
+    ok('customer activation CORS '+origin, origin.endsWith('.example')
+      ? response.status===403 && !allow
+      : response.status===204 && allow===origin && response.headers.get('vary')==='Origin' &&
+        response.headers.get('access-control-allow-methods')?.includes('POST') &&
+        ['apikey','content-type'].every(header=>response.headers.get('access-control-allow-headers')?.includes(header)))
+  }
   const saved = { dir: fixtures.customer_directory, links: fixtures.customer_activation_links, rpc: fixtures.__rpcResults, users: fixtures.__authUsers }
   const T = (c) => c.repeat(43)
   const post = (body, origin = 'https://globall-cloud.pages.dev') => call(ca, '', 'customer-activate', { method:'POST', headers:{ 'content-type':'application/json', origin }, body: JSON.stringify(body) })
@@ -2091,6 +2168,9 @@ fixtures.staff = savedStaff
   reset()
   let r = await post({ action:'peek', token:T('a') }, 'https://evil.example')
   ok('customer-activate refuses other origins', r.status === 403)
+  r = await post({ action:'peek', token:T('a') }, 'https://globallcloud.com')
+  ok('activation opens on the canonical invite host without consuming the link',
+    r.status===200 && r.body.gc_code==='GC-700' && !fixtures.__writes.length && !fixtures.__authAdmin.length)
   r = await post({ action:'peek', token:T('a') })
   ok('peek shows the GC code and name of a valid link', r.status === 200 && r.body.gc_code === 'GC-700' && r.body.name === 'Hemin' && !('auth_user_id' in r.body), JSON.stringify(r))
   for (const [t, code, status] of [['b','link_used',410], ['c','link_replaced',410], ['d','link_expired',410], ['e','link_invalid',404], ['f','link_invalid',404], ['z','link_invalid',404]]) {

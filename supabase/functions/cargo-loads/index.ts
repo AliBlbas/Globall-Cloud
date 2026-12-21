@@ -581,6 +581,82 @@ async function listLoads(admin: any, can: Caps, url: URL) {
   return { loads: loads.map((l: any) => loadOut(l, can, totals.get(String(l.id)))), routes: ROUTES }
 }
 
+// The stock screen reads active loads for one origin, independent of the
+// recent-load list. Bound both the IN clause and each response. Finish the
+// current batch of lines before advancing to the next batch of loads.
+async function warehouseStock(admin: any, can: Caps, url: URL) {
+  const p = url.searchParams
+  const place = text(p.get('place')), erbil = place === 'erbil'
+  const origin = erbil ? text(p.get('origin')) : place
+  if (!has(ROUTES, origin) || (!erbil && p.has('origin') && p.get('origin') !== place)) throw bad('Invalid warehouse or origin')
+  const after = p.has('after') ? uuid(p.get('after'), 'Load cursor') : ''
+  const line = p.has('line') ? uuid(p.get('line'), 'Line cursor') : ''
+  const loadSize = 40, lineSize = 500
+  let query = admin.from('cargo_loads').select('id,load_code,status,origin,mode,billing_unit,opened_at,shipped_at,arrived_at')
+    .eq('origin', origin).in('status', erbil ? ['shipped','arrived'] : ['receiving'])
+  if (after) query = query.gt('id', after)
+  const batch = await query.order('id').range(0, loadSize)
+  if (batch.error) throw batch.error
+  if (!Array.isArray(batch.data)) throw new Error('Missing warehouse loads')
+  const loads = batch.data.slice(0, loadSize)
+  const ids = loads.map((l: any) => l.id)
+  const totals = new Map<string, any>()
+  const items: any[] = []
+  let next = batch.data.length > loadSize ? { after: ids[ids.length - 1], line: '' } : null
+  if (loads.length) {
+    const fields = 'id,load_id,directory_customer_id,gc_code,customer_label,item_type,physical_boxes,pieces,weight_kg,dubai_weight_kg,cbm,shared'
+      + (erbil ? ',scanned,delivered,expected,erbil_arrived_at,delivered_at,' + (can.money ? 'payment_status' : 'erbil_photos')
+        : ',dubai_received_dates,created_at,dubai_photos')
+    let rows = admin.from('gc_erbil_receipt_lines').select(fields).in('load_id', ids)
+    if (erbil) rows = rows.gt('scanned', 0).is('delivered_at', null)
+    if (line) rows = rows.gt('id', line)
+    // The totals view counts a mixed carton once, even if its anchor line
+    // has already been handed over. Per-line progress counts it on each line.
+    const [lines, counts] = await Promise.all([
+      rows.order('id').range(0, lineSize),
+      erbil ? admin.from('gc_erbil_load_totals')
+        .select('load_id,lines,cartons_expected,cartons_in_erbil,cartons_delivered,carton_lines_complete,carton_lines_unknown')
+        .in('load_id', ids) : { data: [] },
+    ])
+    if (lines.error || counts.error) throw lines.error || counts.error
+    if (!Array.isArray(lines.data) || !Array.isArray(counts.data)) throw new Error('Missing warehouse stock')
+    for (const t of counts.data) totals.set(t.load_id, t)
+    if (lines.data.length > lineSize) next = { after, line: lines.data[lineSize - 1].id }
+    for (const r of lines.data.slice(0, lineSize)) {
+      if (erbil && (r.delivered_at || Number(r.scanned) <= Number(r.delivered))) continue
+      if (erbil && !totals.has(r.load_id)) throw new Error('Missing warehouse counts')
+      items.push({
+        id: r.id, load_id: r.load_id, directory_customer_id: r.directory_customer_id, gc_code: r.gc_code,
+        customer_label: r.customer_label, item_type: r.item_type, boxes: physical(r), pieces: r.pieces,
+        weight_kg: r.weight_kg, dubai_weight_kg: r.dubai_weight_kg, cbm: r.cbm, shared_cartons: r.shared,
+        ...(erbil ? {
+          cartons_expected: r.expected, cartons_in_erbil: r.scanned, cartons_delivered: r.delivered,
+          erbil_arrived_at: r.erbil_arrived_at,
+          ...(can.money ? { payment_status: r.payment_status } : { erbil_photo_count: photoCount(r.erbil_photos) }),
+        } : { received_at: r.dubai_received_dates?.at(-1) || r.created_at, dubai_photo_count: photoCount(r.dubai_photos) }),
+      })
+    }
+  }
+  let hasDispatched = false
+  if (!erbil && !items.length && !next && !after && !line) {
+    const past = await admin.from('cargo_loads').select('id').eq('origin', origin).in('status', ['shipped','arrived','closed']).limit(1)
+    if (past.error) throw past.error
+    hasDispatched = !!past.data?.length
+  }
+  return { place, origin, next, has_dispatched: hasDispatched, items, loads: loads.map((l: any) => {
+    const t = totals.get(l.id)
+    return {
+      id: l.id, load_code: l.load_code, status: l.status, origin: l.origin, mode: modeOf(l), billing_unit: unitOf(l),
+      opened_at: l.opened_at, shipped_at: l.shipped_at, arrived_at: l.arrived_at,
+      ...(t ? {
+        stock_cartons: Math.max(0, Number(t.cartons_in_erbil) - Number(t.cartons_delivered)),
+        cartons_expected: t.cartons_expected, cartons_in_erbil: t.cartons_in_erbil, carton_lines_unknown: t.carton_lines_unknown,
+        receipt_status: receiptState(t.cartons_expected, t.cartons_in_erbil, t.lines, t.carton_lines_complete),
+      } : {}),
+    }
+  }) }
+}
+
 async function loadDetail(admin: any, can: Caps, id: string) {
   const load = await getLoad(admin, id)
   const rows: any[] = []
@@ -2111,6 +2187,7 @@ Deno.serve(async (req) => {
     if (req.method === 'GET') {
       const view = text(url.searchParams.get('view')) || 'loads'
       if (view === 'loads') return json(req, { ok: true, can, ...(await listLoads(admin, can, url)) })
+      if (view === 'warehouse') return json(req, { ok: true, can, ...(await warehouseStock(admin, can, url)) })
       if (view === 'load') return json(req, { ok: true, can, ...(await loadDetail(admin, can, uuid(url.searchParams.get('id'), 'Load id'))) })
       if (view === 'loading') return json(req, {ok:true, board:await loadingBoard(admin,staff,can,url)})
       if (view === 'packing') return json(req, { ok: true, ...(await packingView(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
