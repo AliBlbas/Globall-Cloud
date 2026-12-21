@@ -140,8 +140,12 @@ try {
   assert.match(await page.locator('.gl-lines').innerText(), /FURNITURE/);
   assert.match(await page.locator('.gl-lines').innerText(), /CBM/);
   await noOverflow('China sea');
+  const erbilBadge = 'GET /functions/v1/business-controls?erbil_attention=1';
+  assert.ok(!seen.includes(erbilBadge), 'No Erbil badge request while browsing origin branches');
   await tab('loads-erbil');
   await row('DXB-AIR-1').waitFor();
+  await page.locator('[data-tool="erbil-requests"][data-erbil-review="0"]').first().waitFor({state:'attached'});
+  assert.equal(seen.filter(call=>call===erbilBadge).length,1,'Fetch only the count once when opening Erbil');
   for (const key of ['erbilScan','delivery','pending']) assert.ok(await page.locator('#view [data-op="'+key+'"]').isVisible());
   await page.locator('.ws-arrival-title .ws-region-photo.ws-city-erbil').waitFor();
   assert.equal(await page.locator('.ws-cargo > .ws-photo-source').count(),1);

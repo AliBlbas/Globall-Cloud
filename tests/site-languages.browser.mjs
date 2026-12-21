@@ -2,7 +2,7 @@
 // browser. Accounts, tracking data, messages and all backend calls are fixtures.
 import assert from 'node:assert/strict';
 import { customerPayload, installMocks, seedSession, sessionFor } from './harness/mock-supabase.mjs';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, onlySiteGet, staffPage } from './harness/staff-page.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const browser = await launchStaffBrowser();
@@ -19,11 +19,7 @@ async function isolated(role = 'anon', overrides = {}, fixture) {
     baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     serviceWorkers: 'block', reducedMotion: 'reduce', timezoneId: 'Asia/Baghdad',
   });
-  await context.route('**/*', route => {
-    const request = route.request();
-    return request.method() === 'GET' && new URL(request.url()).origin === baseURL
-      ? route.continue() : route.abort();
-  });
+  await context.route('**/*', onlySiteGet(baseURL));
   await context.routeWebSocket('**/*', () => {});
   await seedSession(context, role, fixture);
   const errors = [];

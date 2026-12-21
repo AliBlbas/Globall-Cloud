@@ -193,6 +193,8 @@ export async function installMocks(page, { role = 'anon', overrides = {} } = {})
     if (url.pathname.startsWith('/auth/v1/logout')) return route.fulfill({ status: 204 });
     if (key === 'fn:business-controls' && request.method()==='GET' && url.search==='?warehouse_count=1')
       return role==='staff' ? json(route,{ok:true,count:0}) : json(route,{error:'Forbidden'},403);
+    if (key === 'fn:business-controls' && request.method()==='GET' && url.search==='?erbil_attention=1')
+      return role==='staff' ? json(route,{ok:true,review:0}) : json(route,{error:'Forbidden'},403);
     if(key==='fn:business-controls' && role!=='anon' && request.method()==='GET' && url.search==='?case_count=1')
       return json(route,{ok:true,count:0});
     if(key==='fn:business-controls' && role==='customer' && request.method()==='POST' && request.postDataJSON()?.action==='arrivals')

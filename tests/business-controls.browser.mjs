@@ -23,6 +23,7 @@ let backupResult={kind:'backup_status',enabled:true,state:'failed',setup_failed:
 const service=(url,req)=>{
   if(req.method()==='GET' && url.search==='?case_count=1')return {ok:true,count:0};
   if(req.method()==='GET' && url.search==='?warehouse_count=1')return {ok:true,count:2};
+  if(req.method()==='GET' && url.search==='?erbil_attention=1')return {ok:true,review:0};
   const {action,data}=req.postDataJSON();
   const ok=true;
   switch(action){

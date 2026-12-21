@@ -7,10 +7,10 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const item=id(101),ticket=id(213),at='2026-12-19T01:02:03Z';
 let leg=null,proof=null,request=ticket,pin=false;
 const events=[];
-function api(_,req){
+function api(url,req){
+  if(req.method()==='GET'&&url.search==='?erbil_attention=1')return {ok:true,review:leg&&leg.state!=='returned'?0:1};
   if(req.method()!=='POST')return {ok:true};
   const {action,data:d}=req.postDataJSON();
-  if(action==='erbil_attention')return {ok:true,review:leg&&leg.state!=='returned'?0:1};
   if(action==='erbil_board'){
     const row={item_id:item,load_code:'51',customer_label:'Sample',gc_code:'GC-907',goods:'Items',mode:'forward',
       expected:1,scanned:1,lines:1,age_days:1,ready:!leg,transit:leg?.state,carrier:leg?.carrier,tracking:leg?.tracking,

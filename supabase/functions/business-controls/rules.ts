@@ -611,7 +611,7 @@ export async function handle(req:Request,createDb:()=>Db) {
     if (req.method==='OPTIONS') return new Response(null,{status:204,headers})
     if (req.method==='GET') {
       const search=new URL(req.url).search
-      const action=search==='?warehouse_count=1'?'warehouse_count':search==='?case_count=1'?'case_count':''
+      const action=['warehouse_count','case_count','erbil_attention'].find(key=>search==='?'+key+'=1')
       if (!action) throw new Fault(405,'method')
       const db=createDb(),who=await verify(db,req,action)
       return response({ok:true,...await dispatch(db,who,action,{})})

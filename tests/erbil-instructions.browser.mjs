@@ -152,10 +152,10 @@ async function portal(){
   console.log('Customer portal passed for three languages, holds, combining, costs, numerals, retry and route lock.');
 }
 
-function board(_,req){
+function board(url,req){
+  if(req.method()==='GET'&&url.search==='?erbil_attention=1')return {ok:true,review:3};
   if (req.method()!=='POST')return {ok:true};
   const {action,data:d}=req.postDataJSON();
-  if(action==='erbil_attention')return {ok:true,review:3};
   if(action!=='erbil_board')return fixture(action,d,true);
   const row={item_id:first,customer_label:'Example <img src=x>',gc_code:'GC-340',goods:'SHEIN, IHERB',
     lines:2,load_code:'53',scanned:1,expected:1,present_at:at,created_at:at,ready:true,mode:'hold',next_arrived:true,source:'portal'};

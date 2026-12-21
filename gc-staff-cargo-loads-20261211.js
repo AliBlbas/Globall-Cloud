@@ -252,7 +252,7 @@
   }
 
   const api = (path, options) => authorized(ENDPOINT + path,options);
-  const controls = (action,data,actorId) => ['warehouse_count','case_count'].includes(action)
+  const controls = (action,data,actorId) => ['warehouse_count','case_count','erbil_attention'].includes(action)
     ? authorized(SUPABASE_URL+'/functions/v1/business-controls?'+action+'=1',{actorId})
     : authorized(SUPABASE_URL + '/functions/v1/business-controls', {
     method:'POST',json:{action,data},actorId,

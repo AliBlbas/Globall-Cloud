@@ -1,7 +1,7 @@
 // A returning customer with the full response size. No production accounts,
 // keys, analytics, messages, payments or API mutations are used.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser} from './harness/staff-page.mjs';
+import {launchStaffBrowser,onlySiteGet,setSiteLanguage} from './harness/staff-page.mjs';
 import {customerPayload, seedSession, installMocks} from './harness/mock-supabase.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
@@ -11,10 +11,7 @@ try {
     baseURL, viewport:{width:390,height:844}, isMobile:true, hasTouch:true,
     reducedMotion:'reduce', serviceWorkers:'block', timezoneId:'Asia/Baghdad',
   });
-  await context.route('**/*',route=>{
-    const req=route.request();
-    return req.method()==='GET' && new URL(req.url()).origin===baseURL ? route.continue() : route.abort();
-  });
+  await context.route('**/*',onlySiteGet(baseURL));
   await context.routeWebSocket('**/*',()=>{});
   await seedSession(context,'customer');
   const page=await context.newPage();
@@ -68,11 +65,11 @@ try {
   await page.locator('#drawer button[data-close-drawer]').first().click();
   await view('shipments');
   await count(ships,24);
-  await page.evaluate(()=>window.GCLocale.set('en'));
+  await setSiteLanguage(page,'en');
   assert.equal(await page.locator(next).textContent(),'Show more');
-  await page.evaluate(()=>window.GCLocale.set('ar'));
+  await setSiteLanguage(page,'ar');
   assert.equal(await page.locator(next).textContent(),'عرض المزيد');
-  await page.evaluate(()=>window.GCLocale.set('ckb'));
+  await setSiteLanguage(page,'ckb');
   assert.equal(await page.locator(next).textContent(),'زیاتر پیشان بدە');
   for(const [term,id,name] of [['demo-7099','data-shipment','test-99'],['item-3119','data-cargo-open','item-119']]){
     await search.fill(term);

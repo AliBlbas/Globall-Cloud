@@ -124,6 +124,33 @@ Deno.test('Warehouse badge requests send a branch-filtered count only',async()=>
   check((await get('finance')).status===403)
   check((await get('warehouse_uae','?owner=1')).status===405)
 })
+Deno.test('Erbil follow-up count is a read-only GET scoped to verified Erbil staff',async()=>{
+  const calls:Row[]=[]
+  const get=(role:string,branch='hawler',path='?erbil_attention=1',authenticated=true)=>{
+    const headers=new Headers({origin:'https://globallcloud.com'})
+    if(authenticated)headers.set('authorization','Bearer synthetic')
+    return handle(new Request('https://example.org/'+path,{headers}),()=>({
+      auth:{getUser:()=>({data:{user:{id:user}}})},
+      from:(table:string)=>{
+        check(table==='staff')
+        return {select:()=>({eq:()=>({maybeSingle:()=>({data:role==='customer'?null:
+          {id:user,is_active:role!=='disabled',role,branch}})})})}
+      },
+      rpc:(name:string,args:Row)=>{calls.push({name,args});return {data:{review:3}}},
+    }))
+  }
+  const out=await get('warehouse_erbil')
+  check(out.status===200 && out.headers.get('Cache-Control')==='no-store' && (await out.text())==='{"ok":true,"review":3}')
+  check(calls.length===1 && calls[0].name==='gc_erbil_attention_v1' && JSON.stringify(calls[0].args)===JSON.stringify({p_actor:user}))
+  for(const role of ['customer','disabled','driver','finance','warehouse_china','warehouse_uae'])
+    check((await get(role)).status===403)
+  check((await get('operations','dubai')).status===403)
+  check((await get('warehouse_erbil','china')).status===403)
+  check((await get('warehouse_erbil','hawler',undefined,false)).status===401)
+  for(const path of ['?erbil_board=1','?erbil_request=1','?iraq_event=1','?erbil_attention=0','?erbil_attention=1&actor='+rate])
+    check((await get('warehouse_erbil','hawler',path)).status===405)
+  check(calls.length===1)
+})
 Deno.test('Customers can only read and file their own reports and cannot send staff status changes',async()=>{
   const tracks=['arrivals','cases','case_thread','new_case','case_reply']
   const valid={key:rate,kind:'short',source:'shipment',item_id:rate,message:'Missing one box',customer_id:rate}
