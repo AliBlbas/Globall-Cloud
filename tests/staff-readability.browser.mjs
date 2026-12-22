@@ -67,13 +67,16 @@ function unreadableIn(rootsSelector) {
     }
     return colours;
   };
+  const visible = el => el.checkVisibility
+    ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    : el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
   const roots = [...document.querySelectorAll(rootsSelector)];
   if (!roots.length) return ['nothing matches ' + rootsSelector];
   const problems = [];
   for (const root of roots) {
     for (const el of [root, ...root.querySelectorAll('*')]) {
       const text = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue.trim()).join(' ').trim();
-      if (!text || el.closest('svg') || el.disabled || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      if (!text || el.closest('svg') || el.disabled || !visible(el)) continue;
       const cs = getComputedStyle(el);
       const size = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700;
       const need = size >= 24 || (size >= 18.66 && bold) ? 3 : 4.5;

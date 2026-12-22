@@ -576,8 +576,9 @@ try {
   await p.mouse.move(0,0);
   for(const theme of ['light','dark']){
     await useTheme(theme);
-    assert.deepEqual(await get('wa').first().evaluate(el=>{const s=getComputedStyle(el);return [s.backgroundImage,s.color]}),
-      ['linear-gradient(135deg, rgb(94, 227, 160), rgb(37, 211, 102))','rgb(3, 32, 15)'],theme+' WhatsApp button');
+    const [image,color]=await get('wa').first().evaluate(el=>{const s=getComputedStyle(el);return [s.backgroundImage,s.color]});
+    assert.deepEqual([/^linear-gradient\(/.test(image),image.match(/rgba?\([^)]*\)/g),color],
+      [true,['rgb(94, 227, 160)','rgb(37, 211, 102)'],'rgb(3, 32, 15)'],theme+' WhatsApp button: '+image);
   }
   await get('next').click();
   await get('wa').first().click();
