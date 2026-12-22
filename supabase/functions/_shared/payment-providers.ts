@@ -15,7 +15,7 @@ export type ProviderPayment = {
 
 // Provider codes that send a payment to staff review as a refund, and close its checkout link.
 // Keep in step with the review list of public.gc_gateway_result
-// (supabase/migrations/20261222133059_fib_refund_requested_review.sql).
+// (migration fib_refund_requested_review).
 export const refundReviewCodes = ['REFUNDED','REFUND_REQUESTED','PARTIALLY_REFUNDED','REVERSED','CHARGEBACK']
 
 const jsonHeaders = { Accept: 'application/json', 'Content-Type': 'application/json' }
