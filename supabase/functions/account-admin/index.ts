@@ -1131,10 +1131,10 @@ const customerKey = (row: Record<string, unknown>) => importGc(row.gc_code) ?? i
 
 async function onboardingCustomers(client: SupabaseClient) {
   const rows: any[] = []
-  for (let from = 0; from < 20000; from += 1000) {
+  for (let from = 0; ; from += 1000) {
     const { data, error } = await client.from('customer_directory')
       .select('id,code,gc_code,normalized_gc_code,name,phone,whatsapp_phone,auth_user_id,is_active,created_at')
-      .order('created_at', { ascending: true }).range(from, from + 999)
+      .order('created_at', { ascending: true }).order('id').range(from, from + 999)
     if (error) throw error
     rows.push(...(data ?? []))
     if ((data ?? []).length < 1000) break
@@ -1217,14 +1217,29 @@ async function importCustomerPhones(client: SupabaseClient, payload: JsonRecord,
 }
 
 // Customers for the onboarding screen, with their activation-link history.
-async function listInvites(client: SupabaseClient) {
-  const customers = await onboardingCustomers(client)
+// A single customer may have the same number twice. Only distinct owners count.
+// Include inactive records, since their old phone numbers may still be on file.
+function sharedInviteNumbers(customers: any[]) {
+  const owners = new Map<string, string>()
+  const shared = new Set<string>()
+  for (const c of customers) {
+    for (const phone of [importPhone(c.whatsapp_phone), importPhone(c.phone)]) {
+      if (!phone) continue
+      if (owners.has(phone) && owners.get(phone) !== c.id) shared.add(phone)
+      else owners.set(phone, c.id)
+    }
+  }
+  return shared
+}
+
+async function invitationHistory(client: SupabaseClient, ids?: string[]) {
   const links = new Map<string, any>()
   const now = Date.now()
-  for (let from = 0; from < 50000; from += 1000) {
-    const { data, error } = await client.from('customer_activation_links')
+  for (let from = 0; ; from += 1000) {
+    let query = client.from('customer_activation_links')
       .select('directory_customer_id,created_at,expires_at,used_at,revoked_at')
-      .order('created_at', { ascending: false }).range(from, from + 999)
+    if (ids) query = query.in('directory_customer_id', ids)
+    const { data, error } = await query.order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + 999)
     if (error) throw error
     for (const r of data ?? []) {
       const k = String(r.directory_customer_id)
@@ -1236,11 +1251,20 @@ async function listInvites(client: SupabaseClient) {
     }
     if ((data ?? []).length < 1000) break
   }
+  return links
+}
+
+async function listInvites(client: SupabaseClient) {
+  const customers = await onboardingCustomers(client)
+  const links = await invitationHistory(client)
+  const shared = sharedInviteNumbers(customers)
   return {
     ok: true, expires_in_days: ACTIVATION_DAYS,
     customers: customers.map((c) => ({
-      id: c.id, gc_code: customerKey(c) ?? normalizeGcCode(c.gc_code ?? c.code), name: c.name ?? null,
+      // Use the exact login code, including leading zeros, as in bindCustomerAuth.
+      id: c.id, gc_code: normalizeGcCode(c.gc_code ?? c.code), name: c.name ?? null,
       phone: importPhone(c.whatsapp_phone) ?? importPhone(c.phone), raw_phone: txt(c.phone),
+      shared_phone: shared.has(importPhone(c.whatsapp_phone) ?? importPhone(c.phone) ?? ''),
       has_account: Boolean(c.auth_user_id), is_active: c.is_active === true,
       invite: links.get(String(c.id)) ?? null,
     })),
@@ -1297,11 +1321,36 @@ async function inviteCustomers(client: SupabaseClient, payload: JsonRecord, acto
   const ids = Array.isArray(payload.ids) ? [...new Set(payload.ids.map((v) => String(v ?? '').trim().toLowerCase()).filter((v) => UUID_RE.test(v)))] : []
   if (!ids.length) throw responseError('Choose at least one customer.', 400)
   if (ids.length > MAX_INVITES_PER_CALL) throw responseError(`At most ${MAX_INVITES_PER_CALL} customers per request.`, 400)
-  const { data, error } = await client.from('customer_directory').select('id,code,gc_code,name,phone,whatsapp_phone,auth_user_id,is_active').in('id', ids)
-  if (error) throw error
-  const byId = new Map((data ?? []).map((r: any) => [String(r.id).toLowerCase(), r]))
+  // Recheck before binding an account or replacing an outstanding link.
+  // Older consoles may omit the preview for unambiguous destinations only.
+  const review = new Map<string, JsonRecord>()
+  if (payload.review !== undefined) {
+    if (!Array.isArray(payload.review) || payload.review.length !== ids.length) throw responseError('Review the selected customers again.', 400)
+    for (const entry of payload.review) {
+      if (!entry || !ids.includes(entry.id) || review.has(entry.id)) throw responseError('Invalid recipient review.', 400)
+      review.set(entry.id, entry)
+    }
+  }
+  const customers = await onboardingCustomers(client)
+  const shared = sharedInviteNumbers(customers)
+  const byId = new Map(customers.map(c => [String(c.id).toLowerCase(), c]))
+  const history = await invitationHistory(client, ids)
   const results = []
-  for (const id of ids) results.push(await inviteOne(client, byId.get(id) ?? null, id, actor))
+  for (const id of ids) {
+    const c = byId.get(id)
+    const current = history.get(id)
+    const expected = review.get(id)
+    const gc = c ? normalizeGcCode(c.gc_code ?? c.code) : null
+    const phone = importPhone(c?.whatsapp_phone) ?? importPhone(c?.phone)
+    const skip = (reason: string) => ({ id, gc_code: gc, status: 'skipped', reason })
+    if (current?.activated_at) results.push(skip('already_activated'))
+    else if (expected && (!c || expected.gc_code !== gc || expected.phone !== phone ||
+      expected.has_account !== Boolean(c.auth_user_id) || expected.last_link_at !== (current?.last_sent_at ?? null))) {
+      results.push(skip('recipient_changed'))
+    } else if (phone && shared.has(phone) && !(ids.length === 1 && expected && payload.confirm_shared === true)) {
+      results.push(skip('shared_phone'))
+    } else results.push(await inviteOne(client, c ?? null, id, actor))
+  }
   const summary: Record<string, number> = {}
   for (const r of results) summary[r.status] = (summary[r.status] ?? 0) + 1
   return { ok: true, results, summary, expires_in_days: ACTIVATION_DAYS }
