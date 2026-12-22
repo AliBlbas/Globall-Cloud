@@ -572,6 +572,13 @@ try {
     await shot('handoff-'+lang);
     await fit('handoff '+lang);
   }
+  // WhatsApp buttons keep the WhatsApp green of this dialog's own stylesheet in both themes.
+  await p.mouse.move(0,0);
+  for(const theme of ['light','dark']){
+    await useTheme(theme);
+    assert.deepEqual(await get('wa').first().evaluate(el=>{const s=getComputedStyle(el);return [s.backgroundImage,s.color]}),
+      ['linear-gradient(135deg, rgb(94, 227, 160), rgb(37, 211, 102))','rgb(3, 32, 15)'],theme+' WhatsApp button');
+  }
   await get('next').click();
   await get('wa').first().click();
   await get('copy').first().click();
