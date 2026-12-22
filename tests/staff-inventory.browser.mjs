@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
+import {launchStaffBrowser,setSiteLanguage,staffPage} from './harness/staff-page.mjs';
 import {staffProfile} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser();
 const parcel='12345678-2222-4333-8444-555555555555',day='2026-12-07',when=day+'T11:23:00Z',tracking='49000000000101';
@@ -48,7 +48,7 @@ try{
     els.filter(x=>x.clientWidth>0&&x.scrollWidth>x.clientWidth+2).map(x=>[x.className,x.scrollWidth,x.clientWidth])),[],label);
  };
  const setLang=async(lang,width)=>{
-   await p.setViewportSize({width,height:820});await p.evaluate(l=>window.GCLocale.set(l),lang);
+   await p.setViewportSize({width,height:820});await setSiteLanguage(p,lang);
    assert.equal(await dialog.getAttribute('dir'),lang==='en'?'ltr':'rtl');
  };
  await ready();

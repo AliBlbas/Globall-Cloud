@@ -1,4 +1,4 @@
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
+import {launchStaffBrowser,setSiteLanguage,staffPage} from './harness/staff-page.mjs';
 import {staffProfile} from './harness/mock-supabase.mjs';
 import assert from 'node:assert/strict';
 const browser=await launchStaffBrowser();
@@ -30,7 +30,7 @@ try{
  for(const [lang,w,labels] of [['ckb',320,['دواکەوتووە','سەرکەوتوو نەبوو','گەڕاندنەوە پشتڕاست کرایەوە']],
   ['ar',390,['متأخر','فشل','تم التحقق من الاستعادة']],['en',1280,['Overdue','Failed','Restore verified']]]){
    await p.setViewportSize({width:w,height:800});
-   await p.evaluate(lang=>window.GCLocale.set(lang),lang);
+   await setSiteLanguage(p,lang);
    const body=await panel.innerText();
    for(const l of labels)assert.ok(body.includes(l),body);
    assert.equal(await panel.getAttribute('dir'),lang==='en'?'ltr':'rtl');

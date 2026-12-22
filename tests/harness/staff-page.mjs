@@ -22,12 +22,17 @@ export async function setSiteLanguage(page, lang) {
 
 // Exercise the real Pages headers under HTTPS in WebKit, without a remote server or TLS exceptions.
 // Only an explicitly selected synthetic origin is mapped to the local, read-only fixture.
+export function assetOrigin(baseURL) {
+  return baseURL === 'https://globall-local.test' ? 'http://127.0.0.1:8788' : baseURL;
+}
+
 export function onlySiteGet(baseURL) {
+  const origin=assetOrigin(baseURL);
   return async route => {
     const request=route.request(), url=new URL(request.url());
     if(request.method()!=='GET'||url.origin!==baseURL) return route.abort();
-    if(url.protocol==='blob:'||baseURL!=='https://globall-local.test') return route.continue();
-    const r=await fetch('http://127.0.0.1:8788'+url.pathname+url.search,{redirect:'manual'});
+    if(url.protocol==='blob:'||origin===baseURL) return route.continue();
+    const r=await fetch(origin+url.pathname+url.search,{redirect:'manual'});
     const headers=Object.fromEntries(r.headers);
     delete headers['transfer-encoding'];
     delete headers.connection;
