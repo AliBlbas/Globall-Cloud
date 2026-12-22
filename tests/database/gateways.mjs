@@ -68,7 +68,9 @@ export default async({exec,db,read,assert,uid,uid2,c1,sid,staff2})=>{
       if(input.notificationUrl!=='https://project.invalid/functions/v1/payment-webhook/qicard'||input.finishPaymentUrl!=='https://globallcloud.com/#finance')unexpected.push('bad link');
       return json({requestId:input.requestId,paymentId:'q-'+(++qiSeq),formUrl:'https://qi.invalid/open',...issue});
     }
-    if(input.statusCallbackUrl!=='https://project.invalid/functions/v1/payment-webhook/fib'||input.monetaryValue.currency!=='IQD')unexpected.push('bad FIB call');
+    // FIB takes the amount as a number: MonetaryValue {amount:number,currency:'IQD'} in @first-iraqi-bank/sdk 1.5.0.
+    if(input.statusCallbackUrl!=='https://project.invalid/functions/v1/payment-webhook/fib'||input.monetaryValue.currency!=='IQD'||
+      input.monetaryValue.amount!==1000)unexpected.push('bad FIB call');
     return json({paymentId:'f-'+(++fibSeq),qrCode:'data:image/png;base64,AQID',validUntil:new Date(Date.now()+60000).toISOString(),...issue});
   };
   const code=name=>ts.transpileModule(read('supabase/functions/'+name+'.ts').replace(/^import[^\n]*\n/gm,''),{
@@ -138,15 +140,32 @@ export default async({exec,db,read,assert,uid,uid2,c1,sid,staff2})=>{
   bank={status:'UNPAID'};await callback('f-1');assert.equal(await paid(),1000);
   bank={status:'PAID',monetaryValue:{amount:'1000.00',currency:'IQD'}};
   await callback('f-1');await callback('f-1');assert.equal(await paid(),2000);assert.ok(loginCount>=4);
-  const cancel=await newPay('fib','trial-fib-3');bank={status:'CANCELLED'};
+  // A refund FIB reports as asked for goes to staff review, like a finished refund. What was paid stays paid.
+  bank={status:'REFUND_REQUESTED',amount:{amount:1000,currency:'IQD'}};
+  await callback('f-1');await callback('f-1');assert.equal(await paid(),2000);
+  assert.equal(await sqlValue(`select count(*)::int v from payment_webhook_events where payment_session_id='${fib.session.id}' and processing_error='review_refund'`),1);
+  // FIB reports a cancelled payment as DECLINED with the reason PAYMENT_CANCELLATION, never as CANCELLED.
+  const cancel=await newPay('fib','trial-fib-3');
+  bank={status:'DECLINED',decliningReason:'PAYMENT_CANCELLATION',declinedAt:new Date().toISOString(),amount:{amount:1000,currency:'IQD'}};
   assert.equal((await ask(cancel.session.id,'cancel')).session.status,'cancelled');
   const race=await newPay('fib','trial-fib-4');bank={status:'PAID',amount:{amount:1000,currency:'IQD'}};
   assert.equal((await ask(race.session.id,'cancel')).session.status,'succeeded');
   await newPay('fib','trial-fib-5');bank={down:true};
   assert.equal((await worker(503)).summary.errors,1);
   bank={status:'DECLINED'};assert.equal((await worker()).summary.failed,1);
+  // A FIB payment left unpaid until it ends is DECLINED with the reason PAYMENT_EXPIRATION: it expired, it did not fail.
+  await newPay('fib','trial-fib-expired');
+  bank={status:'DECLINED',decliningReason:'PAYMENT_EXPIRATION',declinedAt:new Date().toISOString(),amount:{amount:1000,currency:'IQD'}};
+  assert.equal((await worker()).summary.expired,1);
   await newPay('fib','trial-fib-6');bank={status:'PAID',amount:'1000',currency:'IQD'};
   assert.equal((await worker()).summary.succeeded,1);
+  assert.equal(await paid(),4000);assert.equal(await count(),4);
+  // A payment still open here that FIB already reports as paid and asked back: staff review, and no QR to pay it again.
+  const askedBack=await newPay('fib','trial-fib-asked');bank={status:'REFUND_REQUESTED',amount:{amount:1000,currency:'IQD'}};
+  assert.equal((await worker()).summary.review,1);
+  const view=(await ask(askedBack.session.id)).session;
+  assert.equal(view.status,'pending');assert.equal(view.qr_code,null);
+  assert.equal(await sqlValue(`select count(*)::int v from payment_webhook_events where payment_session_id='${askedBack.session.id}' and processing_error='review_refund'`),1);
   assert.equal(await paid(),4000);assert.equal(await count(),4);
   assert.deepEqual(unexpected,[]);assert.ok(sqlCalls.includes('gc_gateway_result'));
   await exec('reset role');
