@@ -778,6 +778,10 @@
     byId('copyPurchase').dataset.copy = purchase;
     byId('setCode').textContent = code;
     byId('setGroup').textContent = profile.whatsapp_group_name || '—';
+    byId('openWhatsappGroup').hidden=true;
+    byId('openWhatsappGroup').removeAttribute('href');
+    byId('whatsappGroupMsg').textContent='';
+    byId('checkWhatsappGroup').hidden=state.accountBlocked===true;
     byId('setWhatsapp').textContent = profile.whatsapp_phone || '—';
     byId('pwUser').value = profile.email || code;
   };
@@ -3559,6 +3563,19 @@
     byId('rateRoute').addEventListener('change', fillRateKinds);
     byId('rateKind').addEventListener('change', computeRate);
     byId('rateQty').addEventListener('input', computeRate);
+    byId('checkWhatsappGroup').addEventListener('click', async () => {
+      const workspace=state.workspace, code=data().profile?.code, button=byId('checkWhatsappGroup'), link=byId('openWhatsappGroup'), msg=byId('whatsappGroupMsg');
+      if(!currentWorkspace(workspace)||state.accountBlocked||!code||button.disabled)return;
+      button.disabled=true;link.hidden=true;link.removeAttribute('href');msg.textContent='';
+      try {
+        const r=await customerApi('whatsapp_group_link');
+        if(!currentWorkspace(workspace)||state.accountBlocked||data().profile?.code!==code||r.gc_code!==code.toUpperCase())return;
+        if(typeof r.invite_url==='string' && /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{16,64}$/.test(r.invite_url)){
+          link.href=r.invite_url;link.hidden=false;
+        }else msg.textContent='هێشتا بەستەری گروپەکەت تۆمار نەکراوە.';
+      } catch {if(currentWorkspace(workspace))msg.textContent='پەیوەندیی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.';}
+      finally {button.disabled=false;}
+    });
     byId('cargoSearch').addEventListener('input', () => selectCargo(state.cargoFilter));
     byId('cargoSearch').addEventListener('keydown', e => {
       if (e.key==='Enter' && !e.isComposing) e.target.blur();

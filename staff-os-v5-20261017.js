@@ -2121,12 +2121,58 @@
       const sort=document.getElementById('customerSort').value;
       const rows=state.data.customers.filter(x=>{const hay=`${x.gc_code||x.code} ${x.name||''} ${x.phone||''} ${x.city||''}`.toLowerCase(); const status=filter==='active'?x.is_active!==false:filter==='inactive'?x.is_active===false:filter==='linked'?Boolean(x.auth_user_id):filter==='unlinked'?x.is_active!==false&&!x.auth_user_id:filter==='inactive-unlinked'?x.is_active===false&&!x.auth_user_id:true; return status&&(!q||hay.includes(q));}).sort((a,b)=>sort==='name'?String(a.name||'').localeCompare(String(b.name||'')):sort==='balance'?Number(b.outstanding_amount||0)-Number(a.outstanding_amount||0):String(b.created_at||'').localeCompare(String(a.created_at||'')));
       document.getElementById('customerResultCount').textContent=`${number(rows.length)} لە ${number(state.data.customers.length)} کڕیار`;
-      document.getElementById('customerRows').innerHTML=rows.map(x=>`<tr><td data-label="GC" class="mono"><b>${esc(x.gc_code||x.code||'—')}</b></td><td data-label="ناو"><span class="customer-name" translate="no" dir="auto"><b>${esc(x.name||'—')}</b><small>${esc(x.email||'')}</small></span></td><td data-label="پەیوەندی"><span data-customer-phone translate="no" dir="ltr">${esc(x.phone||'—')}</span><small class="muted">${x.whatsapp_phone?'WhatsApp phone linked':'WhatsApp phone missing'} · ${x.whatsapp_group_id?'Group linked':'Group ID missing'}</small></td><td data-label="shipment">${number(x.shipment_count)}</td>${financeAccess ? `<td data-label="ماوە"><b>${money(x.outstanding_amount||0)}</b></td>` : ''}<td data-label="manager">${esc(x.manager_staff_id||'—')}</td><td data-label="حالت"><span class="pill customer-status ${x.is_active===false?'red':'mint'}">${x.is_active===false?'ناچالاک':'چالاک'}</span><span class="pill">${x.auth_user_id?'هەژمار بەستراوە':'هەژمار پەیوەست نییە'}</span></td><td data-label="کۆنترۆڵ"><div class="customer-actions"><button class="btn" data-customer="${esc(x.id)}">بینین</button><button class="btn" data-customer-edit="${esc(x.id)}">دەستکاری</button><button class="btn" data-customer-code="${esc(x.id)}">QR</button>${state.staff?.role==='super_admin' && x.is_active!==false && !x.auth_user_id ? `<button class="btn primary" data-customer-bind="${esc(x.id)}" title="دروستکردنی هەژماری چوونەژوورەوە">هەژمار</button>` : ''}${state.staff?.role==='super_admin' ? `<button class="btn danger" data-customer-delete="${esc(x.id)}" title="سڕینەوەی هەمیشەیی کڕیار">سڕینەوە</button>` : ''} </div></td></tr>`).join('')||`<tr><td colspan="${financeAccess?8:7}"><div class="empty">هیچ کڕیارێک بەو فلتەرە نەدۆزرایەوە.</div></td></tr>`;
-      document.querySelectorAll('[data-customer]').forEach(b=>b.onclick=()=>customerDetail(b.dataset.customer)); document.querySelectorAll('[data-customer-edit]').forEach(b=>b.onclick=()=>editCustomer(b.dataset.customerEdit)); document.querySelectorAll('[data-customer-code]').forEach(b=>b.onclick=()=>customerCode(b.dataset.customerCode)); document.querySelectorAll('[data-customer-bind]').forEach(b=>b.onclick=()=>bindCustomerLogin(b.dataset.customerBind)); document.querySelectorAll('[data-customer-delete]').forEach(b=>b.onclick=()=>deleteCustomerFlow(b.dataset.customerDelete));
+      document.getElementById('customerRows').innerHTML=rows.map(x=>`<tr><td data-label="GC" class="mono"><b>${esc(x.gc_code||x.code||'—')}</b></td><td data-label="ناو"><span class="customer-name" translate="no" dir="auto"><b>${esc(x.name||'—')}</b><small>${esc(x.email||'')}</small></span></td><td data-label="پەیوەندی"><span data-customer-phone translate="no" dir="ltr">${esc(x.phone||'—')}</span><small class="muted">${x.whatsapp_phone?'WhatsApp phone linked':'WhatsApp phone missing'} · ${x.whatsapp_group_id?'Group linked':'Group ID missing'}</small></td><td data-label="shipment">${number(x.shipment_count)}</td>${financeAccess ? `<td data-label="ماوە"><b>${money(x.outstanding_amount||0)}</b></td>` : ''}<td data-label="manager">${esc(x.manager_staff_id||'—')}</td><td data-label="حالت"><span class="pill customer-status ${x.is_active===false?'red':'mint'}">${x.is_active===false?'ناچالاک':'چالاک'}</span><span class="pill">${x.auth_user_id?'هەژمار بەستراوە':'هەژمار پەیوەست نییە'}</span></td><td data-label="کۆنترۆڵ"><div class="customer-actions"><button class="btn" data-customer="${esc(x.id)}">بینین</button><button class="btn" data-customer-edit="${esc(x.id)}">دەستکاری</button><button class="btn" data-customer-code="${esc(x.id)}">QR</button> ${isSuperAdmin() ? `<button class="btn" data-customer-group="${esc(x.id)}">گروپی واتسئاپ</button>` : ''}${state.staff?.role==='super_admin' && x.is_active!==false && !x.auth_user_id ? `<button class="btn primary" data-customer-bind="${esc(x.id)}" title="دروستکردنی هەژماری چوونەژوورەوە">هەژمار</button>` : ''}${state.staff?.role==='super_admin' ? `<button class="btn danger" data-customer-delete="${esc(x.id)}" title="سڕینەوەی هەمیشەیی کڕیار">سڕینەوە</button>` : ''} </div></td></tr>`).join('')||`<tr><td colspan="${financeAccess?8:7}"><div class="empty">هیچ کڕیارێک بەو فلتەرە نەدۆزرایەوە.</div></td></tr>`;
+      document.querySelectorAll('[data-customer]').forEach(b=>b.onclick=()=>customerDetail(b.dataset.customer)); document.querySelectorAll('[data-customer-edit]').forEach(b=>b.onclick=()=>editCustomer(b.dataset.customerEdit)); document.querySelectorAll('[data-customer-code]').forEach(b=>b.onclick=()=>customerCode(b.dataset.customerCode)); document.querySelectorAll('[data-customer-group]').forEach(b=>b.onclick=()=>customerGroupModal(b.dataset.customerGroup)); document.querySelectorAll('[data-customer-bind]').forEach(b=>b.onclick=()=>bindCustomerLogin(b.dataset.customerBind)); document.querySelectorAll('[data-customer-delete]').forEach(b=>b.onclick=()=>deleteCustomerFlow(b.dataset.customerDelete));
     };
     ['customerSearch','customerStatusFilter','customerSort'].forEach(id=>document.getElementById(id).addEventListener(id==='customerSearch'?'input':'change',draw)); draw();
     const newCustomerButton=document.getElementById('newCustomer');if(newCustomerButton)newCustomerButton.onclick=newCustomerModal; document.getElementById('customerScanner').onclick=()=>scannerModal('customer'); document.getElementById('exportUnlinkedCustomers')?.addEventListener('click',downloadUnlinkedCustomerReport);
   }
+  const groupInviteValid = value => typeof value === 'string' && /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{16,64}$/.test(value);
+  async function groupLinkRequest(action, data, owner) {
+    if (!owner || owner !== window.gcStaffIdentity || owner.role !== 'super_admin') throw new Error('Unauthorized');
+    const r = await request(FN.account, '/', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'customer',action,data})}, owner);
+    if (owner !== window.gcStaffIdentity || r.gc_code !== data.gc_code || r.ok !== true) throw new Error('Group identity changed');
+    return r;
+  }
+  // Used only by a user-initiated cargo action; never cache or enumerate invite URLs.
+  window.gcStaffGroupLink = async (id, gc) => {
+    const owner = window.gcStaffIdentity;
+    const r = await groupLinkRequest('group_link_get',{id,gc_code:gc},owner);
+    return groupInviteValid(r.invite_url) ? r.invite_url : null;
+  };
+  async function customerGroupModal(id) {
+    const c = state.data.customers.find(x=>String(x.id)===String(id));
+    const owner = window.gcStaffIdentity, gc=String(c?.gc_code||c?.code||'').toUpperCase();
+    if (!c || !isSuperAdmin() || !/^GC-[0-9]+$/.test(gc)) return;
+    const modal = openModal('گروپی واتسئاپ · '+gc,
+      '<p class="muted">بەستەری گروپی هەمان کۆد لە WhatsApp کۆپی بکە. ئەم کارە هەژمار چالاک ناکات و نامە نانێرێت.</p>'+
+      '<p role="status" data-group-status>بارکردن…</p><form class="form-grid" data-group-form hidden>'+
+      '<div class="form-field full"><label>بەستەری بانگهێشتن</label><input class="field" name="invite" dir="ltr" autocomplete="off" type="url" placeholder="https://chat.whatsapp.com/…"></div>'+
+      '<div class="form-field full"><label>کۆدی GC بۆ پشتڕاستکردنەوە</label><input class="field" name="confirm" dir="ltr" autocomplete="off" required></div>'+
+      '<p class="muted">بەتاڵکردنەوەی بەستەر و پاشەکەوتکردن پەیوەندی لە سایت لادەبات؛ گروپەکە ناسڕێتەوە.</p>'+
+      '<button class="btn primary" type="submit">پاشەکەوتی بەستەر</button><a class="btn" data-group-open target="_blank" rel="noopener noreferrer" hidden>کردنەوەی گروپ</a></form>');
+    const form=modal.querySelector('[data-group-form]'), status=modal.querySelector('[data-group-status]'), link=modal.querySelector('[data-group-open]');
+    let expected=null, pending=false;
+    const valid=()=>modal.isConnected && owner===window.gcStaffIdentity;
+    const show=r=>{
+      expected=groupInviteValid(r.invite_url)?r.invite_url:null;
+      form.elements.invite.value=expected||''; form.elements.confirm.value='';
+      link.hidden=!expected; if(expected)link.href=expected;else link.removeAttribute('href');
+      status.textContent=expected?'بەستەر پاشەکەوت کراوە؛ لە واتسئاپ ناوی گروپ بپشکنە.':'هیچ بەستەرێک تۆمار نەکراوە.';
+      form.hidden=false;
+    };
+    try {const r=await groupLinkRequest('group_link_get',{id,gc_code:gc},owner);if(valid())show(r);}
+    catch {if(valid())status.textContent='بەستەر بار نەبوو. دووبارە ئەم پەنجەرەیە بکەرەوە.';return;}
+    form.onsubmit=async e=>{
+      e.preventDefault();if(pending||!valid())return;
+      if(form.elements.confirm.value.trim().toUpperCase()!==gc){status.textContent='کۆدی GC یەکسان نییە.';return;}
+      pending=true;const btn=form.querySelector('button');btn.disabled=true;
+      try {const r=await groupLinkRequest('group_link_set',{id,gc_code:gc,confirm_code:form.elements.confirm.value,expected,invite_url:form.elements.invite.value.trim()||null},owner);if(valid())show(r);}
+      catch {if(valid()){status.textContent='پاشەکەوت پشتڕاست نەکرایەوە؛ پەنجەرەکە داخە و دووبارە بیپشکنە.';form.hidden=true;}}
+      finally {pending=false;btn.disabled=false;}
+    };
+  }
+
   async function bindCustomerLogin(id) {
     const customer = state.data.customers.find((item) => String(item.id) === String(id));
     if (!customer || customer.is_active === false || customer.auth_user_id) return;

@@ -1445,7 +1445,8 @@
       + '</div></div>'
       + ((r.delivery_photos || []).length || i.delivered_at ? '<div class="card gl-proof"><div class="card-head"><h3>🚚 گەیاندن</h3><span class="muted">' + (i.delivered_at ? day(i.delivered_at) : '') + (i.delivery_receiver ? ' · وەرگر: ' + esc(i.delivery_receiver) : '') + (i.delivery_driver ? ' · ' + esc(i.delivery_driver) : '') + '</span></div>' + gallery(r.delivery_photos || [], 'وێنەی گەیاندن') + '</div>' : '')
       + '<div class="card gl-share"><div class="card-head"><h3>ناردن بۆ کڕیار</h3>' + (c?.whatsapp_phone ? '<span class="muted" dir="ltr">' + esc(c.whatsapp_phone) + '</span>' : '') + '</div>'
-      + '<div class="gl-wa">' + waHtml(r.whatsapp_text) + '</div><div class="actions"><button class="btn primary" data-share>واتسەپ لەگەڵ وێنە</button><button class="btn" data-wa-text>واتسەپ (تەنها نووسین)</button><button class="btn" data-copy>کۆپی</button></div></div>'
+      + '<div class="gl-wa">' + waHtml(r.whatsapp_text) + '</div><div class="actions"><button class="btn primary" data-share>واتسەپ لەگەڵ وێنە</button><button class="btn" data-wa-text>واتسەپ (تەنها نووسین)</button><button class="btn" data-copy>کۆپی</button></div>'
+      + (window.gcStaffIdentity?.role === 'super_admin' && c?.id && c.gc_code === i.gc_code ? '<div class="actions"><button type="button" class="btn" data-group-check>گروپی '+esc(c.gc_code)+'</button><a class="btn" data-group-open target="_blank" rel="noopener noreferrer" hidden>کردنەوەی گروپ</a><small class="muted" data-group-msg role="status"></small></div>' : '') + '</div>'
       + '<details class="card gl-edit"><summary>گۆڕینی زانیاری</summary><form data-edit class="form-grid" novalidate>'
       + editRows.map(([k, label, v, mode]) => '<div class="form-field"><label for="glE_' + k + '">' + label + '</label><input id="glE_' + k + '" class="field" name="' + k + '" value="' + esc(v) + '"' + (mode === 'text' ? '' : ' inputmode="' + mode + '" dir="ltr"') + (k === 'item_type' ? ' list="glTypes2" dir="ltr"' : '') + '></div>').join('')
       + '<datalist id="glTypes2">' + types.map((t) => '<option value="' + esc(t) + '">').join('') + '</datalist>'
@@ -1466,6 +1467,20 @@
     m.querySelector('[data-share]').addEventListener('click', (e) => { e.currentTarget.disabled = true; shareRemote([...(r.erbil_photos || []), ...(r.dubai_photos || [])].slice(-8), text(), c?.whatsapp_phone).finally(() => { e.currentTarget.disabled = false; }); });
     m.querySelector('[data-wa-text]').addEventListener('click', () => window.open(waLink(c?.whatsapp_phone, text()), '_blank', 'noopener'));
     m.querySelector('[data-copy]').addEventListener('click', () => copy(text()));
+    m.querySelector('[data-group-check]')?.addEventListener('click', async e => {
+      const btn=e.currentTarget, actor=window.gcStaffIdentity, link=m.querySelector('[data-group-open]'), msg=m.querySelector('[data-group-msg]');
+      if(btn.disabled||!actor||!window.gcStaffGroupLink)return;
+      btn.disabled=true;link.hidden=true;link.removeAttribute('href');msg.textContent='';
+      try {
+        const invite=await window.gcStaffGroupLink(c.id,c.gc_code);
+        if(!m.isConnected||actor!==window.gcStaffIdentity)return;
+        if(typeof invite==='string' && /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{16,64}$/.test(invite)){
+          link.href=invite;link.hidden=false;
+          msg.textContent='نووسینەکە کۆپی بکە، ناوی گروپ بپشکنە و خۆت لە واتسئاپ بینێرە.';
+        }else msg.textContent='بەستەری گروپ تۆمار نەکراوە.';
+      } catch {if(m.isConnected&&actor===window.gcStaffIdentity)msg.textContent='بەستەر بار نەبوو؛ دووبارە هەوڵ بدە.';}
+      finally {btn.disabled=false;}
+    });
 
     m.querySelector('[data-line-receipts]')?.addEventListener('click',()=>ops().receiptList(L,i.id).catch(e=>toast(kuError(e.message),'bad')));
     const erbil = m.querySelector('[data-erbil]');

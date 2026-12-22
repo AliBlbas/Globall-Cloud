@@ -1,6 +1,17 @@
 // UI messages in source, Arabic and English order. An optional fourth field
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
+  ["گروپی واتسئاپ", "مجموعة واتساب", "WhatsApp group"],
+  ["کردنەوەی گروپ", "فتح المجموعة", "Open group"],
+  ["گروپی تایبەت", "المجموعة الخاصة", "Private group"],
+  ["گروپی واتسئاپی من", "مجموعتي على واتساب", "My WhatsApp group"],
+  ["هێشتا بەستەری گروپەکەت تۆمار نەکراوە.", "لم يُسجّل رابط مجموعتك بعد.", "Your group link has not been registered yet."],
+  ["بەستەری بانگهێشتن", "رابط الدعوة", "Invitation link"],
+  ["کۆدی GC بۆ پشتڕاستکردنەوە", "رمز GC للتأكيد", "GC code to confirm"],
+  ["پاشەکەوتی بەستەر", "حفظ الرابط", "Save link"],
+  ["هیچ بەستەرێک تۆمار نەکراوە.", "لم يتم تسجيل رابط.", "No link is registered."],
+  ["بەستەر پاشەکەوت کراوە؛ لە واتسئاپ ناوی گروپ بپشکنە.", "تم حفظ الرابط؛ تحقّق من اسم المجموعة في واتساب.", "Link saved; verify the group name in WhatsApp."],
+  ["نووسینەکە کۆپی بکە، ناوی گروپ بپشکنە و خۆت لە واتسئاپ بینێرە.", "انسخ النص وتحقق من اسم المجموعة ثم أرسله بنفسك في واتساب.", "Copy the text, verify the group name and send it yourself in WhatsApp."],
   ["داواکاریی کڕیار لە هەولێر","طلب الزبون في أربيل","Customer request in Erbil"],
   ["بە داوای کڕیار لە کۆگای هەولێر هێڵدراوەتەوە.","محفوظة في مستودع أربيل بطلب الزبون.","Held at the Erbil warehouse at the customer’s request."],
   ["تەنها لە ئۆفیسی هەولێر وەردەگیرێت.","للاستلام من مكتب أربيل فقط.","Erbil office pickup only."],

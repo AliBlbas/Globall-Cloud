@@ -121,6 +121,13 @@ function decimal(value: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+// Normalize only genuine WhatsApp invitations; discard share-app query strings.
+export function canonicalGroupInvite(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 512) return null
+  const match = value.trim().match(/^https:\/\/chat\.whatsapp\.com\/([A-Za-z0-9]{16,64})(?:\?[^#\s]*)?$/)
+  return match ? 'https://chat.whatsapp.com/' + match[1] : null
+}
+
 function normalizeKind(value: unknown): Kind {
   const kind = String(value || 'customer').toLowerCase()
   if (kind === 'customer_match' || kind === 'staff' || kind === 'receipt' || kind === 'log' || kind === 'shipment' || kind === 'task' || kind === 'finance' || kind === 'pricing' || kind === 'quote' || kind === 'quote_requests' || kind === 'notification' || kind === 'notification_delivery' || kind === 'chat') return kind
@@ -1729,6 +1736,35 @@ Deno.serve(async (req) => {
     // The admin frontend submits list requests as POST (kind/action/data), so
     // support that contract explicitly instead of returning "Unsupported action"
     // after a successful create/update when the UI refreshes.
+    // Private group links are fetched one at a time. Never include invite URLs in directory lists or audit details.
+    if (kind === 'customer' && (body.action === 'group_link_get' || body.action === 'group_link_set')) {
+      const reply = (value: unknown, status = 200) => json(value, { status, headers: { 'Cache-Control': 'no-store' } }, req)
+      if (!isSuperAdmin) return reply({ error: 'Only Super Admin can manage group links' }, 403)
+      const id = txt(data.id)
+      const requestedCode = normalizeGcCode(data.gc_code)
+      if (!id || !requestedCode || !/^GC-[0-9]+$/.test(requestedCode)) return reply({ error: 'Invalid GC code' }, 400)
+      const { data: customer, error: customerError } = await serviceClient.from('customer_directory').select('id,gc_code,code').eq('id', id).maybeSingle()
+      if (customerError || !customer || normalizeGcCode(customer.gc_code || customer.code) !== requestedCode)
+        return reply({ error: 'Customer identity changed or is unavailable' }, 409)
+      const { data: old, error: oldError } = await serviceClient.from('customer_whatsapp_group_links').select('gc_code,invite_url').eq('customer_id', id).maybeSingle()
+      if (oldError) return reply({ error: 'Group link unavailable' }, 503)
+      if (old && old.gc_code !== requestedCode) return reply({ error: 'Group identity changed; review is required' }, 409)
+      if (body.action === 'group_link_get') return reply({ ok: true, gc_code: requestedCode, invite_url: old?.invite_url || null })
+      if (data.expected !== (old?.invite_url || null) || normalizeGcCode(data.confirm_code) !== requestedCode)
+        return reply({ error: 'Confirm exact GC code and refresh the group link' }, 409)
+      const value = data.invite_url === null ? null : canonicalGroupInvite(data.invite_url)
+      if (data.invite_url !== null && !value) return reply({ error: 'Use a valid https://chat.whatsapp.com/ invitation link' }, 400)
+      if (value === (old?.invite_url || null)) return reply({ ok: true, gc_code: requestedCode, invite_url: value })
+      const table = serviceClient.from('customer_whatsapp_group_links')
+      const change = old
+        ? (value ? table.update({ invite_url: value, updated_at: new Date().toISOString() }) : table.delete())
+            .eq('customer_id', id).eq('gc_code', requestedCode).eq('invite_url', old.invite_url)
+        : table.insert({ customer_id: id, gc_code: requestedCode, invite_url: value })
+      const { data: saved, error: saveError } = await change.select('customer_id')
+      if (saveError || saved?.length !== 1) return reply({ error: 'Group link conflicts with another record or changed; recheck before saving' }, 409)
+      await logActivity(serviceClient, staffRow.id, staffRow.full_name, 'customer_whatsapp_group_link', id, { gc_code: requestedCode, linked: Boolean(value) })
+      return reply({ ok: true, gc_code: requestedCode, invite_url: value })
+    }
     if (action === 'list') {
       if (kind === 'staff') {
         if (!canRead) return json({ error: 'Forbidden' }, { status: 403 }, req);

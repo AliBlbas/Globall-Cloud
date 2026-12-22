@@ -1,0 +1,30 @@
+# Existing customer WhatsApp groups (pilot)
+
+This is not a group messaging API. The existing GC group name/ID stays unchanged.
+A Super Admin opens Customers, chooses the exact GC record, pastes a verified
+WhatsApp invitation URL and confirms the same code. An existing link can be
+changed or cleared separately; no customer/profile/contact/password/activation
+change occurs. URLs are private bearer invitations, not evidence of membership.
+Use WhatsApp's group-admin joining approval to prevent forwarded invitations
+from admitting unintended people. Keep one link per GC. Never publish invite
+URLs in Git, CSV downloads or screenshots; no automatic lookup by group name.
+
+The signed-in active customer can request only their linked directory record's
+invitation in Settings. Link reads are on demand, no-store, no external API or
+automated send. The Staff cargo detail can open the exact GC invitation separately
+from the existing Copy/Share text/photo functions; staff verifies the group
+title and sends manually in WhatsApp. Opening an invitation does not prove delivery.
+The existing individual opt-in notification runbook remains separate and disabled
+unless configured and authorized. Do not use a global group ID as a destination.
+
+Pilot first with fictional links for two accounts (one inactive). Verify access
+is scoped, links are unique, revocation works, exact GC confirmation is required,
+and no notifications or account activation occur. Next use two operator-verified
+real links only after release approval and identity review. Do not migrate real
+records, enable an API, open invitations or send messages during tests.
+
+For a later bulk-link import, prepare a private mapping of exact GC code and
+verified invite URL. Preview only initially: reject missing/duplicate codes,
+duplicate invites and mismatches; no overwrite by default. Do not infer group
+count from the highest code or build links from GC codes. Existing WhatsApp app
+groups are not discovered by the Meta Cloud API.

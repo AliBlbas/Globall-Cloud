@@ -2281,6 +2281,55 @@ fixtures.staff = savedStaff
   Object.assign(fixtures,saved)
 }
 
+// ---- private WhatsApp group links (fictional values, no network or sends)
+{
+  const save = {...fixtures}
+  const dir = [{id:'cwa1',gc_code:'GC-1150',code:'GC-1150',auth_user_id:'wa1',is_active:true},
+    {id:'cwa2',gc_code:'GC-1151',code:'GC-1151',auth_user_id:'wa2',is_active:true},
+    {id:'cwa3',gc_code:'GC-1152',code:'GC-1152',auth_user_id:'wa3',is_active:false}]
+  const first='https://chat.whatsapp.com/FictionalTestGroupA1234', second='https://chat.whatsapp.com/FictionalTestGroupB1234'
+  fixtures.customer_directory=dir
+  fixtures.customer_whatsapp_group_links=[{customer_id:'cwa1',gc_code:'GC-1150',invite_url:first},{customer_id:'cwa2',gc_code:'GC-1151',invite_url:second}]
+  fixtures.__writes=[]
+  const aa=await load('account-admin')
+  const post=(who,action,data)=>call(aa,who,'account-admin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'customer',action,data})})
+  const ref={id:'cwa1',gc_code:'GC-1150'}
+  for(const role of ['admin','warehouse','accountant','operations']) {
+    const a=await post(role,'group_link_get',ref)
+    const b=await post(role,'group_link_set',{...ref,expected:first,confirm_code:'GC-1150',invite_url:second})
+    ok('group link access blocked for '+role,a.status===403&&b.status===403)
+  }
+  let r=await post('super_admin','group_link_get',ref)
+  ok('owner gets only selected GC group',r.status===200&&r.body.invite_url===first)
+  r=await post('super_admin','group_link_get',{...ref,gc_code:'GC-1151'})
+  ok('wrong exact GC refused',r.status===409&&!r.body.invite_url)
+  for(const invite_url of ['https://chat.whatsapp.com.evil.test/FictionalTestGroupA1234','javascript:alert(1)','https://chat.whatsapp.com/short']){
+    r=await post('super_admin','group_link_set',{...ref,expected:first,confirm_code:'GC-1150',invite_url})
+    ok('invalid invite rejected',r.status===400)
+  }
+  r=await post('super_admin','group_link_set',{...ref,expected:second,confirm_code:'GC-1150',invite_url:null})
+  ok('stale link save rejected',r.status===409)
+  r=await post('super_admin','group_link_set',{...ref,expected:first,confirm_code:'GC-1151',invite_url:null})
+  ok('wrong confirmation rejected',r.status===409)
+  ok('refusals did not write anything',fixtures.__writes.length===0)
+  r=await post('super_admin','group_link_set',{...ref,expected:first,confirm_code:'GC-1150',invite_url:'https://chat.whatsapp.com/FictionalThirdGroup1234?mode=share'})
+  ok('canonical invite saved to link table only',r.status===200&&r.body.invite_url==='https://chat.whatsapp.com/FictionalThirdGroup1234'&&fixtures.__writes.filter(w=>w.table==='customer_whatsapp_group_links').length===1&&!fixtures.__writes.some(w=>w.table==='customer_directory'||w.table==='notification_outbox'))
+  ok('raw link not audited',!JSON.stringify(fixtures.__writes.filter(w=>w.table!=='customer_whatsapp_group_links')).includes('Fictional'))
+  const cs=await load('customer-self')
+  const get=(who,data)=>call(cs,who,'customer-self',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'whatsapp_group_link',data})})
+  r=await get('wa1',{id:'cwa2',gc_code:'GC-1151'})
+  ok('customer cannot select another group',r.status===200&&r.body.invite_url===first)
+  r=await get('wa2',{id:'cwa1',gc_code:'GC-1150'})
+  ok('second customer sees own group',r.status===200&&r.body.invite_url===second)
+  r=await get('wa3',{})
+  ok('inactive customer cannot access links',r.status===403&&!r.body.invite_url&&dir[2].is_active===false)
+  dir[0].gc_code=dir[0].code='GC-1153'
+  r=await get('wa1',{})
+  ok('old link not returned after GC changes',r.status===200&&r.body.invite_url===null)
+  for(const k of Object.keys(fixtures))delete fixtures[k]
+  Object.assign(fixtures,save)
+}
+
 // ---- retired stubs
 for (const n of ['rapid-responder','staff-v5-data']) { h = await load(n); const res = await h(new Request('https://x.test/f',{headers:{Authorization:'Bearer x'}})); const b = await res.json(); ok(`${n} returns 410`, res.status===410 && b.code==='endpoint_retired') }
 fs.rmSync(OUT, { recursive: true, force: true })

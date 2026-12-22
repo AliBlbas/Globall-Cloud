@@ -420,6 +420,15 @@ Deno.serve(async (req) => {
     if (req.method === 'POST') {
       // The request body was parsed once above; reusing it avoids consuming the stream twice.
 
+      // Ignore all caller-supplied identities. The verified active account above supplies the only allowed directory row.
+      if (action === 'whatsapp_group_link') {
+        const code = String(customer.gc_code || customer.code || '').trim().toUpperCase()
+        const { data: link, error } = await service.from('customer_whatsapp_group_links').select('gc_code,invite_url').eq('customer_id', customer.id).eq('gc_code', code).maybeSingle()
+        if (error) return json(req, { error: 'Group link unavailable' }, 503)
+        const invite = link?.invite_url
+        return json(req, { ok: true, gc_code: code, invite_url: typeof invite === 'string' && /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{16,64}$/.test(invite) ? invite : null })
+      }
+
       if (action === 'delivery_preferences') {
         // Treat customer as a navigation guard only. The directory and session
         // supply both identities, including on stale or relinked devices.
