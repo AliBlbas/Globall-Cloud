@@ -1218,9 +1218,12 @@
   /* Customer import and invites (#gcoModal). */
   html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-card,.gco-row) { background:var(--ws-surface)!important; border-color:var(--ws-line)!important }
   html[data-gc-theme="light"] .ws-staff #gcoModal .gco-row.has-link { background:#f1faf5!important; border-color:#b9dfcd!important }
+  /* A customer ticked for new links stands out, as in the dark theme. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-row:has([data-gco-pick]:checked) { background:var(--ws-wash)!important; border-color:var(--ws-brand)!important }
   html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-label,.gco-columns label,.gco-line) { color:var(--ws-muted)!important }
   html[data-gc-theme="light"] .ws-staff #gcoModal .gco-columns { border-color:#c9d6e2!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-note,.gco-shared,.gco-sendbar small) { color:#7c480c!important }
+  /* Warnings stay amber; small.gco-shared outranks the dialog's plain small text. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-note,small.gco-shared) { color:#7c480c!important }
   html[data-gc-theme="light"] .ws-staff #gcoModal .muted.gco-note { color:var(--ws-muted)!important }
   html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-warn,.gco-errors) { background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important }
   html[data-gc-theme="light"] .ws-staff #gcoModal .gco-chip { background:var(--ws-panel)!important; border-color:#c9d6e2!important; color:var(--ws-text)!important }
@@ -1231,9 +1234,10 @@
   html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-wa,.gco-wa:hover) {
     background:linear-gradient(135deg,#5ee3a0,#25d366)!important; color:#03200f!important; border-color:transparent!important;
   }
-  html[data-gc-theme="light"] .ws-staff #gcoModal .btn.is-sent { color:#0f6e45!important; border-color:#9fd5bd!important }
   html[data-gc-theme="light"] .ws-staff #gcoModal .gco-bar { background:var(--ws-track)!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-sendbar { background:#f1faf5!important; border-color:#b9dfcd!important }
+  /* The sending guide and a "sent" mark (a pressed button) use the calm chosen
+     look of the dark theme; the guide text is plain, not a warning. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-sendbar { background:var(--ws-wash)!important; border-color:#c9d6e2!important; color:var(--ws-text)!important }
 
   /* Parcel receipt (#gcScanModal). Its styles come with its script. */
   html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-panel {

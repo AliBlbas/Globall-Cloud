@@ -392,6 +392,18 @@ try {
   await filter('ready');
   const choose=async number=>q('[data-gco-pick="'+id(number)+'"]').check();
   for(const i of [100,101,102,103])await choose(i);
+  // A ticked customer stands out from the rest of the list in both themes.
+  const look=row=>row.evaluate(async el=>{
+    await Promise.all(el.getAnimations().map(a=>a.finished));
+    const s=getComputedStyle(el);return s.backgroundColor+' / '+s.borderTopColor;
+  });
+  for(const theme of ['light','dark']){
+    await p.evaluate(t=>{if(document.documentElement.dataset.gcTheme!==t)document.querySelector('button[data-staff-theme]').click()},theme);
+    await p.waitForFunction(t=>document.documentElement.dataset.gcTheme===t,theme);
+    const ticked=await look(q('.gco-row:has([data-gco-pick]:checked)').first());
+    const plain=await look(q('.gco-row:has([data-gco-pick]:not(:checked))').first());
+    assert.notEqual(ticked,plain,theme+' ticked row looks like the others');
+  }
   await get('q').fill('GC-١٠٤');
   await choose(104);
   await get('create').click();
