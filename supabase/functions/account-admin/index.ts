@@ -138,6 +138,50 @@ export function groupTitleCode(value: string): string | null {
   return 'GC-' + match[1]
 }
 
+// The bulk invite workflow never replaces existing links or creates an account.
+async function reviewGroupInvites(client: SupabaseClient, rows: any[]) {
+  const parsed=rows.map((r,line)=>{
+    const raw=String(r?.gc_code||'').trim().normalize('NFKC').toUpperCase()
+    return {line:line+1,code:/^GC-[0-9]{1,12}$/.test(raw)?raw:null,
+      invite:canonicalGroupInvite(r?.invite_url),missing:!String(r?.invite_url||'').trim()}
+  })
+  const codeCounts=new Map<string,number>(), inviteCounts=new Map<string,number>()
+  for(const r of parsed){
+    if(r.code)codeCounts.set(r.code,(codeCounts.get(r.code)||0)+1)
+    if(r.invite)inviteCounts.set(r.invite,(inviteCounts.get(r.invite)||0)+1)
+  }
+  const codes=[...codeCounts.keys()], byCode=new Map<string,Map<string,any>>()
+  for(let i=0;i<codes.length;i+=100){
+    const batch=codes.slice(i,i+100)
+    const results=await Promise.all(['normalized_gc_code','gc_code','code'].map(field=>client.from('customer_directory').select('id,normalized_gc_code,gc_code,code,is_active,auth_user_id').in(field,batch).limit(1000)))
+    if(results.some(r=>r.error||(r.data||[]).length===1000))throw new Error('Directory review incomplete')
+    for(const result of results)for(const c of result.data||[])for(const field of [c.normalized_gc_code,c.gc_code,c.code]){
+      const code=String(field||'').trim().toUpperCase()
+      if(!codeCounts.has(code))continue
+      if(!byCode.has(code))byCode.set(code,new Map())
+      byCode.get(code)!.set(String(c.id),c)
+    }
+  }
+  // Read only the private mapping table inside this privileged server. Do not
+  // put bearer invitations into query URLs, audit logs or the review response.
+  const byId=new Map<string,any>(), byInvite=new Map<string,string>()
+  for(let from=0;;from+=1000){
+    const r=await client.from('customer_whatsapp_group_links').select('customer_id,gc_code,invite_url').order('customer_id').range(from,from+999)
+    if(r.error)throw new Error('Group review unavailable')
+    for(const l of r.data||[]){byId.set(String(l.customer_id),l);byInvite.set(String(l.invite_url),String(l.customer_id))}
+    if((r.data||[]).length<1000)break
+    if(from>=20000)throw new Error('Group review incomplete')
+  }
+  return parsed.map(r=>{
+    const matches=r.code?[...(byCode.get(r.code)?.values()||[])]:[]
+    const clash=matches.some(c=>[c.normalized_gc_code,c.gc_code,c.code].filter(Boolean).some(v=>String(v).trim().toUpperCase()!==r.code))
+    const customer=matches.length===1&&!clash?matches[0]:null
+    const old=customer?byId.get(String(customer.id)):null, claimed=r.invite?byInvite.get(r.invite):null
+    const status=!r.code?'invalid_code':(codeCounts.get(r.code)||0)>1?'duplicate_code':r.missing?'missing_link':!r.invite?'invalid_link':(inviteCounts.get(r.invite)||0)>1?'duplicate_link':matches.length>1||clash?'ambiguous':!customer?'missing_customer':old&&old.gc_code!==r.code?'ambiguous':claimed&&claimed!==String(customer.id)?'link_used':old?(old.invite_url===r.invite?'same':'existing'):'ready'
+    return {...r,status,customerId:customer?.id||null,active:customer?.is_active===true,auth:customer?.auth_user_id||null,old:old?.invite_url||null}
+  })
+}
+
 function normalizeKind(value: unknown): Kind {
   const kind = String(value || 'customer').toLowerCase()
   if (kind === 'customer_match' || kind === 'staff' || kind === 'receipt' || kind === 'log' || kind === 'shipment' || kind === 'task' || kind === 'finance' || kind === 'pricing' || kind === 'quote' || kind === 'quote_requests' || kind === 'notification' || kind === 'notification_delivery' || kind === 'chat') return kind
@@ -1746,6 +1790,31 @@ Deno.serve(async (req) => {
     // The admin frontend submits list requests as POST (kind/action/data), so
     // support that contract explicitly instead of returning "Unsupported action"
     // after a successful create/update when the UI refreshes.
+    // A separate two-step bulk assignment. Only new, operator-verified links
+    // can be written; no overwrite, invitation dispatch, contact or Auth update.
+    if(kind==='customer'&&(body.action==='group_link_import_preview'||body.action==='group_link_import_apply')){
+      const reply=(value:unknown,status=200)=>json(value,{status,headers:{'Cache-Control':'no-store'}},req)
+      if(!isSuperAdmin)return reply({error:'Only Super Admin can manage group links'},403)
+      if(!Array.isArray(data.rows)||!data.rows.length||data.rows.length>2000||JSON.stringify(data.rows).length>1200000)return reply({error:'Invalid group link list'},400)
+      try{
+        const rows=await reviewGroupInvites(serviceClient,data.rows)
+        const review_id=await sha256Hex(JSON.stringify([staffRow.id,rows]))
+        const summary:Record<string,number>={}
+        for(const r of rows)summary[r.status]=(summary[r.status]||0)+1
+        const view=rows.map(r=>({line:r.line,gc_code:r.code,status:r.status,active:r.active,has_account:Boolean(r.auth)}))
+        if(body.action==='group_link_import_preview')return reply({ok:true,review_id,summary,rows:view})
+        if(data.review_id!==review_id||data.confirmed!==true||!Array.isArray(data.selection)||!data.selection.length||data.selection.length>25)return reply({error:'Refresh review and confirm up to 25 verified groups'},409)
+        const chosen=new Set(data.selection)
+        const selected=rows.filter(r=>chosen.has(r.line))
+        if(chosen.size!==data.selection.length||selected.length!==chosen.size||selected.some(r=>r.status!=='ready'||!r.customerId||!r.invite))return reply({error:'Only verified ready rows can be saved'},409)
+        const values=selected.map(r=>({customer_id:r.customerId,gc_code:r.code,invite_url:r.invite}))
+        // One insert, no upsert: unique constraints reject collisions atomically.
+        const {data:saved,error}=await serviceClient.from('customer_whatsapp_group_links').insert(values).select('customer_id')
+        if(error||saved?.length!==values.length)return reply({error:'Save not confirmed. Refresh and review; do not retry blindly.'},409)
+        await logActivity(serviceClient,staffRow.id,staffRow.full_name,'import_customer_whatsapp_group_links',null,{count:values.length,codes:selected.map(r=>r.code)})
+        return reply({ok:true,saved:values.length})
+      }catch{return reply({error:'Group review unavailable. Refresh before trying again.'},503)}
+    }
     // Review-only roster for existing WhatsApp group titles. No customer or link writes.
     if (kind === 'customer' && body.action === 'group_link_preview') {
       const reply = (value: unknown, status = 200) => json(value, { status, headers: { 'Cache-Control': 'no-store' } }, req)

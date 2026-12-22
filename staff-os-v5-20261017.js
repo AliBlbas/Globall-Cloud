@@ -2114,7 +2114,7 @@
     const unlinked=state.data.customers.filter(x=>x.is_active!==false&&!x.auth_user_id).length;
     const inactiveUnlinked=state.data.customers.filter(x=>x.is_active===false&&!x.auth_user_id).length;
     const outstanding=financeAccess?state.data.customers.reduce((sum,x)=>sum+Number(x.outstanding_amount||0),0):0;
-    document.getElementById('view').innerHTML=`<div class="customer-control-hero"><div><div class="eyebrow">کڕیاران · هەژمار و زانیاری</div><h1>کۆنترۆڵی هەژمارەکانی کڕیار</h1><p>لە یەک شوێنەوە GC identity، پەیوەندی، shipment، balance، activation و login account ـەکان بە شێوەی audit ـکراو بەڕێوە ببە.</p></div><div class="actions">${state.staff?.role==='super_admin' ? '<button class="btn primary" id="newCustomer">+ کڕیاری نوێ</button>' : ''}<button class="btn" id="customerScanner">⌁ Scan GC</button>${state.staff?.role==='super_admin' ? '<button class="btn" id="exportUnlinkedCustomers">دابەزاندنی لیستی بێ هەژمار</button><button class="btn" id="reviewWhatsappGroups">پشکنینی لیستی گروپەکان</button>' : ''}</div></div><div class="customer-control-kpis"><div class="customer-control-kpi is-blue"><span>هەموو کڕیار</span><strong>${number(state.data.customers.length)}</strong></div><div class="customer-control-kpi is-green"><span>چالاک</span><strong>${number(active)}</strong></div><div class="customer-control-kpi is-red"><span>ناچالاک</span><strong>${number(inactive)}</strong></div><div class="customer-control-kpi"><span>هەژماری بەستراو / بێ هەژمار</span><strong>${number(linked)} / ${number(unlinked)}</strong><small>ناچالاک و بێ هەژمار: ${number(inactiveUnlinked)}${financeAccess ? ` · Outstanding: ${money(outstanding)}` : ''}</small></div></div><div class="customer-link-guidance" role="status"><strong>پەیوەستکردنی هەژماری چوونەژوورەوە</strong><span>${number(unlinked)} کڕیاری چالاک هێشتا هەژماری پەیوەستکراویان نییە. پێش Bind، ناسنامەی کڕیار پشتڕاست بکەرەوە؛ تەنها Super Admin دەتوانێت هەژمار بەستێتەوە.</span><span>${number(inactiveUnlinked)} کڕیاری ناچالاک هێشتا هەژماریان نییە؛ پێش هەر کردارێک سەرەتا دۆخیان بپشکنە.</span></div><div class="customer-control-toolbar"><input class="field" id="customerSearch" placeholder="گەڕان بە GC / ناو / ژمارە / شار" aria-label="گەڕان بە کڕیار"><select class="field" id="customerStatusFilter" aria-label="فلتەری دۆخی کڕیار"><option value="all">هەموو دۆخەکان</option><option value="active">تەنها چالاک</option><option value="inactive">تەنها ناچالاک</option><option value="linked">Auth linked</option><option value="unlinked">بێ هەژمار (چالاک)</option><option value="inactive-unlinked">ناچالاک و بێ هەژمار</option></select><select class="field" id="customerSort" aria-label="ڕیزکردنی کڕیار"><option value="recent">نوێترین</option><option value="name">ناو</option>${financeAccess ? '<option value="balance">ماوەی زۆرتر</option>' : ''}</select><span class="toolbar-note" id="customerResultCount"></span></div><div class="table-wrap" tabindex="0" role="region" aria-label="کڕیارەکان"><table class="table customer-control-table"><thead><tr><th>GC</th><th>ناو</th><th>پەیوەندی</th><th>shipment</th>${financeAccess ? '<th>ماوە</th>' : ''}<th>manager</th><th>حالت</th><th>کۆنترۆڵ</th></tr></thead><tbody id="customerRows"></tbody></table></div>`;
+    document.getElementById('view').innerHTML=`<div class="customer-control-hero"><div><div class="eyebrow">کڕیاران · هەژمار و زانیاری</div><h1>کۆنترۆڵی هەژمارەکانی کڕیار</h1><p>لە یەک شوێنەوە GC identity، پەیوەندی، shipment، balance، activation و login account ـەکان بە شێوەی audit ـکراو بەڕێوە ببە.</p></div><div class="actions">${state.staff?.role==='super_admin' ? '<button class="btn primary" id="newCustomer">+ کڕیاری نوێ</button>' : ''}<button class="btn" id="customerScanner">⌁ Scan GC</button>${state.staff?.role==='super_admin' ? '<button class="btn" id="exportUnlinkedCustomers">دابەزاندنی لیستی بێ هەژمار</button><button class="btn" id="reviewWhatsappGroups">پشکنینی لیستی گروپەکان</button><button class="btn" id="reviewWhatsappInvites">پشکنینی بەستەری گروپەکان</button>' : ''}</div></div><div class="customer-control-kpis"><div class="customer-control-kpi is-blue"><span>هەموو کڕیار</span><strong>${number(state.data.customers.length)}</strong></div><div class="customer-control-kpi is-green"><span>چالاک</span><strong>${number(active)}</strong></div><div class="customer-control-kpi is-red"><span>ناچالاک</span><strong>${number(inactive)}</strong></div><div class="customer-control-kpi"><span>هەژماری بەستراو / بێ هەژمار</span><strong>${number(linked)} / ${number(unlinked)}</strong><small>ناچالاک و بێ هەژمار: ${number(inactiveUnlinked)}${financeAccess ? ` · Outstanding: ${money(outstanding)}` : ''}</small></div></div><div class="customer-link-guidance" role="status"><strong>پەیوەستکردنی هەژماری چوونەژوورەوە</strong><span>${number(unlinked)} کڕیاری چالاک هێشتا هەژماری پەیوەستکراویان نییە. پێش Bind، ناسنامەی کڕیار پشتڕاست بکەرەوە؛ تەنها Super Admin دەتوانێت هەژمار بەستێتەوە.</span><span>${number(inactiveUnlinked)} کڕیاری ناچالاک هێشتا هەژماریان نییە؛ پێش هەر کردارێک سەرەتا دۆخیان بپشکنە.</span></div><div class="customer-control-toolbar"><input class="field" id="customerSearch" placeholder="گەڕان بە GC / ناو / ژمارە / شار" aria-label="گەڕان بە کڕیار"><select class="field" id="customerStatusFilter" aria-label="فلتەری دۆخی کڕیار"><option value="all">هەموو دۆخەکان</option><option value="active">تەنها چالاک</option><option value="inactive">تەنها ناچالاک</option><option value="linked">Auth linked</option><option value="unlinked">بێ هەژمار (چالاک)</option><option value="inactive-unlinked">ناچالاک و بێ هەژمار</option></select><select class="field" id="customerSort" aria-label="ڕیزکردنی کڕیار"><option value="recent">نوێترین</option><option value="name">ناو</option>${financeAccess ? '<option value="balance">ماوەی زۆرتر</option>' : ''}</select><span class="toolbar-note" id="customerResultCount"></span></div><div class="table-wrap" tabindex="0" role="region" aria-label="کڕیارەکان"><table class="table customer-control-table"><thead><tr><th>GC</th><th>ناو</th><th>پەیوەندی</th><th>shipment</th>${financeAccess ? '<th>ماوە</th>' : ''}<th>manager</th><th>حالت</th><th>کۆنترۆڵ</th></tr></thead><tbody id="customerRows"></tbody></table></div>`;
     const draw=()=>{
       const q=text(document.getElementById('customerSearch').value).toLowerCase();
       const filter=document.getElementById('customerStatusFilter').value;
@@ -2125,14 +2125,14 @@
       document.querySelectorAll('[data-customer]').forEach(b=>b.onclick=()=>customerDetail(b.dataset.customer)); document.querySelectorAll('[data-customer-edit]').forEach(b=>b.onclick=()=>editCustomer(b.dataset.customerEdit)); document.querySelectorAll('[data-customer-code]').forEach(b=>b.onclick=()=>customerCode(b.dataset.customerCode)); document.querySelectorAll('[data-customer-group]').forEach(b=>b.onclick=()=>customerGroupModal(b.dataset.customerGroup)); document.querySelectorAll('[data-customer-bind]').forEach(b=>b.onclick=()=>bindCustomerLogin(b.dataset.customerBind)); document.querySelectorAll('[data-customer-delete]').forEach(b=>b.onclick=()=>deleteCustomerFlow(b.dataset.customerDelete));
     };
     ['customerSearch','customerStatusFilter','customerSort'].forEach(id=>document.getElementById(id).addEventListener(id==='customerSearch'?'input':'change',draw)); draw();
-    const newCustomerButton=document.getElementById('newCustomer');if(newCustomerButton)newCustomerButton.onclick=newCustomerModal; document.getElementById('customerScanner').onclick=()=>scannerModal('customer'); document.getElementById('exportUnlinkedCustomers')?.addEventListener('click',downloadUnlinkedCustomerReport); document.getElementById('reviewWhatsappGroups')?.addEventListener('click',reviewWhatsappGroups);
+    const newCustomerButton=document.getElementById('newCustomer');if(newCustomerButton)newCustomerButton.onclick=newCustomerModal; document.getElementById('customerScanner').onclick=()=>scannerModal('customer'); document.getElementById('exportUnlinkedCustomers')?.addEventListener('click',downloadUnlinkedCustomerReport); document.getElementById('reviewWhatsappGroups')?.addEventListener('click',reviewWhatsappGroups); document.getElementById('reviewWhatsappInvites')?.addEventListener('click',reviewWhatsappInvites);
   }
   function reviewWhatsappGroups() {
     if(!isSuperAdmin())return;
     const owner=window.gcStaffIdentity;
     const modal=openModal('پشکنینی لیستی گروپەکانی واتسئاپ',
       '<p class="muted">تەنها ناوی گروپەکان، هەر گروپێک لە دێڕێک. ئەمە پشکنینە، هیچ زانیارییەک پاشەکەوت ناکرێت.</p>'+
-      '<form data-wa-roster class="form-grid"><div class="form-field full"><label>ناوی گروپەکان (تا ٢٠٠٠)</label>'+
+      '<form data-wa-roster class="form-grid"><div class="form-field full"><label>ناوی گروپەکان (تا 2000)</label>'+
       '<textarea rows="7" class="field" name="titles" dir="ltr" placeholder="GC-1001&#10;GC-1002 Sample"></textarea></div>'+
       '<button class="btn primary" type="submit">پشکنین</button></form><p role="status" data-roster-status></p>'+
       '<div data-roster-result hidden><div class="actions"><label>فلتەر <select class="field" data-roster-filter><option value="all">هەموو</option><option value="matched">هەبوو</option><option value="missing">ونبوو</option><option value="duplicate">دووبارە</option><option value="ambiguous">ناڕوون</option><option value="invalid">هەڵە</option></select></label></div>'+
@@ -2163,7 +2163,7 @@
     form.onsubmit=async e=>{
       e.preventDefault();if(!valid())return;
       const input=form.elements.titles.value;
-      if(!input.trim()||input.length>200000||input.split(/\r?\n/).length>2000){status.textContent='تا ٢٠٠٠ ناوی گروپ بنووسە.';return;}
+      if(!input.trim()||input.length>200000||input.split(/\r?\n/).length>2000){status.textContent='تا 2000 ناوی گروپ بنووسە.';return;}
       const token=++version,btn=form.querySelector('button');btn.disabled=true;result.hidden=true;status.textContent='بارکردن…';
       try{
         const r=await request(FN.account,'/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'customer',action:'group_link_preview',data:{titles:input}})},owner);
@@ -2174,6 +2174,97 @@
         result.hidden=false;draw();
       }catch{if(valid()&&version===token)status.textContent='پشکنین تەواو نەبوو. دووبارە هەوڵ بدە.';}
       finally{if(valid())btn.disabled=false;}
+    };
+  }
+
+  // CSV from the roster download or two-column GC + invite pairs. No names,
+  // phone numbers, chat text or other columns are sent to the server.
+  function groupInviteRows(input) {
+    const lines=input.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim());
+    const fields=line=>{
+      if(!/[,\t]/.test(line))return line.trim().split(/\s+/,3);
+      const delimiter=line.includes('\t')?'\t':',';let values=[],value='',quoted=false;
+      for(let i=0;i<line.length;i++){
+        const ch=line[i];
+        if(ch==='"'){if(quoted&&line[i+1]==='"'){value+='"';i++;}else quoted=!quoted;}
+        else if(ch===delimiter&&!quoted){values.push(value.trim());value='';}
+        else value+=ch;
+      }
+      if(quoted)return [];
+      values.push(value.trim());return values;
+    };
+    const first=fields(lines[0]||'').map(x=>x.toLowerCase());
+    const gc=first.indexOf('gc_code'), link=first.indexOf('whatsapp_invite_link')>=0?first.indexOf('whatsapp_invite_link'):first.indexOf('invite_url');
+    const header=gc>=0&&link>=0;
+    return lines.slice(header?1:0).map(line=>{
+      const v=fields(line);
+      if(!header&&v.length>2)return {gc_code:'',invite_url:''};
+      return {gc_code:v[header?gc:0]||'',invite_url:v[header?link:1]||''};
+    });
+  }
+  function reviewWhatsappInvites() {
+    if(!isSuperAdmin())return;
+    const owner=window.gcStaffIdentity;
+    const modal=openModal('پشکنینی بەستەری گروپەکان',
+      '<p class="muted">GC و بەستەری گروپ، یان ناوەڕۆکی CSV ـی پشکنین دابنێ. پێش هەڵبژاردنی هەر ڕیزێک، ناوی گروپ لە واتسئاپ پشتڕاست بکەرەوە.</p>'+
+      '<form data-invite-review class="form-grid"><div class="form-field full"><label>لیستی بەستەرەکان</label><textarea rows="7" class="field" name="pairs" dir="ltr" autocomplete="off" placeholder="GC-1001, https://chat.whatsapp.com/…"></textarea></div><button type="submit" class="btn primary">پشکنین</button></form>'+
+      '<p role="status" data-invite-status></p><div data-invite-result hidden><p class="muted">تەنها بەستەری نوێ؛ بەستەرە کۆنەکان ناگۆڕدرێن. زۆرترین 25 گروپی پشتڕاستکراو لە یەک جاردا.</p>'+
+      '<label>فلتەر <select class="field" data-invite-filter><option value="all">هەموو</option><option value="ready">ئامادە</option><option value="issues">هەڵە و بەستەری هەبوو</option></select></label>'+
+      '<div class="table-wrap"><table class="table"><thead><tr><th>GC</th><th>دۆخ</th><th>پشکنین</th></tr></thead><tbody data-invite-rows></tbody></table></div>'+
+      '<button type="button" class="btn" data-invite-more hidden>زیاتر</button><button type="button" class="btn primary" data-invite-apply disabled>پاشەکەوتی هەڵبژاردەکان</button><span data-invite-count></span></div>');
+    const form=modal.querySelector('[data-invite-review]'),status=modal.querySelector('[data-invite-status]'),result=modal.querySelector('[data-invite-result]'),
+      list=modal.querySelector('[data-invite-rows]'),filter=modal.querySelector('[data-invite-filter]'),more=modal.querySelector('[data-invite-more]'),apply=modal.querySelector('[data-invite-apply]'),count=modal.querySelector('[data-invite-count]');
+    const labels={ready:'ئامادە',invalid_code:'کۆدی هەڵە',missing_link:'بەستەر نییە',invalid_link:'بەستەری هەڵە',duplicate_code:'کۆدی دووبارە',duplicate_link:'بەستەری دووبارە',ambiguous:'ناڕوون',missing_customer:'کڕیار نەدۆزرایەوە',link_used:'بەستەر بۆ کڕیارێکی ترە',same:'هەمان بەستەر',existing:'بەستەر پێشتر هەیە'};
+    const valid=()=>modal.isConnected&&owner===window.gcStaffIdentity;
+    let rows=[],input=[],review=null,version=0,limit=50,busy=false;
+    const picked=new Set();
+    function selection(){apply.disabled=busy||!picked.size;count.textContent=number(picked.size)+' / 25';}
+    function draw(){
+      const visible=rows.filter(r=>filter.value==='all'||(filter.value==='ready'?r.status==='ready':r.status!=='ready'));
+      list.innerHTML=visible.slice(0,limit).map(r=>{
+        const url=input[r.line-1]?.invite_url?.trim().match(/^https:\/\/chat\.whatsapp\.com\/([A-Za-z0-9]{16,64})(?:\?[^#\s]*)?$/);
+        const link=r.status==='ready'&&url?' <a class="btn" target="_blank" rel="noopener noreferrer" href="https://chat.whatsapp.com/'+esc(url[1])+'">کردنەوەی گروپ</a>':'';
+        return '<tr><td dir="ltr">'+esc(r.gc_code||'—')+'</td><td>'+esc(uiText(labels[r.status]||'هەڵە'))+
+          (r.status==='ready'?' · '+esc(uiText(r.active?'چالاک':'ناچالاک')):'')+'</td><td>'+link+(r.status==='ready'?'<button type="button" class="btn" data-pick="'+Number(r.line)+'" aria-pressed="'+picked.has(r.line)+'">'+esc(uiText(picked.has(r.line)?'✓ پشتڕاستکراوە':'پشتڕاستکردنەوە'))+'</button>':'—')+'</td></tr>';
+      }).join('');
+      list.querySelectorAll('[data-pick]').forEach(el=>el.onclick=()=>{
+        if(busy)return;
+        const line=Number(el.dataset.pick);
+        if(picked.has(line))picked.delete(line);else if(picked.size<25)picked.add(line);else return;
+        el.setAttribute('aria-pressed',String(picked.has(line)));
+        el.textContent=uiText(picked.has(line)?'✓ پشتڕاستکراوە':'پشتڕاستکردنەوە');selection();
+      });
+      more.hidden=visible.length<=limit;selection();
+    }
+    function clear(){version++;review=null;rows=[];picked.clear();result.hidden=true;list.replaceChildren();status.textContent='';}
+    form.elements.pairs.oninput=clear;
+    filter.onchange=()=>{limit=50;draw();};more.onclick=()=>{limit+=50;draw();};
+    async function run(action,data){return request(FN.account,'/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'customer',action,data})},owner);}
+    form.onsubmit=async e=>{
+      e.preventDefault();if(busy||!valid())return;
+      if(form.elements.pairs.value.length>1200000){status.textContent='لیستەکە زۆر گەورەیە.';return;}
+      const values=groupInviteRows(form.elements.pairs.value);
+      if(!values.length||values.length>2000){status.textContent='تا 2000 کۆد و بەستەر بنووسە.';return;}
+      clear();input=values;const token=version;busy=true;const button=form.querySelector('button');button.disabled=true;status.textContent='بارکردن…';
+      try{
+        const r=await run('group_link_import_preview',{rows:values});
+        if(!valid()||version!==token)return;
+        if(!r.ok||typeof r.review_id!=='string'||!Array.isArray(r.rows))throw Error('Review unavailable');
+        review=r.review_id;rows=r.rows;limit=50;filter.value='all';status.textContent=uiText('ئامادە')+': '+number(rows.filter(x=>x.status==='ready').length)+' / '+number(rows.length);result.hidden=false;draw();
+      }catch{if(valid()&&version===token)status.textContent='پشکنین تەواو نەبوو. دووبارە هەوڵ بدە.';}
+      finally{busy=false;if(valid()){button.disabled=false;selection();}}
+    };
+    apply.onclick=async()=>{
+      if(busy||!valid()||!review||!picked.size)return;
+      if(!window.confirm(uiText('ناوی هەموو گروپە هەڵبژێردراوەکانت لە واتسئاپ پشتڕاست کردەوە؟ تەنها بەستەرە نوێیەکان پاشەکەوت دەکرێن.')))return;
+      const selected=[...picked];busy=true;selection();form.elements.pairs.disabled=true;form.querySelector('button').disabled=true;list.querySelectorAll('[data-pick]').forEach(x=>x.disabled=true);
+      try{
+        const r=await run('group_link_import_apply',{rows:input,review_id:review,confirmed:true,selection:selected});
+        if(!valid())return;
+        clear();if(r.ok&&r.saved===selected.length)status.textContent=number(r.saved)+' '+uiText('بەستەر پاشەکەوت کرا؛ لیستەکە دووبارە بپشکنە.');
+        else status.textContent='پاشەکەوت پشتڕاست نەکرایەوە؛ دووبارە پشکنین بکە.';
+      }catch{if(valid()){clear();status.textContent='پاشەکەوت پشتڕاست نەکرایەوە؛ دووبارە پشکنین بکە.';}}
+      finally{busy=false;if(valid()){form.elements.pairs.disabled=false;form.querySelector('button').disabled=false;selection();}}
     };
   }
 

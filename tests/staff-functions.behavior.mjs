@@ -2359,6 +2359,40 @@ fixtures.staff = savedStaff
   Object.assign(fixtures,saved)
 }
 
+// ---- Bulk group invite preview and explicit selected-only insert.
+{
+  const saved={...fixtures}
+  const aa=await load('account-admin')
+  const post=(who,action,data)=>call(aa,who,'account-admin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'customer',action,data})})
+  const fixtureLink=n=>'https://chat.whatsapp.com/FictionalTestLink'+String(n).padStart(8,'0')
+  fixtures.customer_directory=Array.from({length:12},(_,i)=>({id:'fixture-link-'+i,gc_code:'GC-'+(880001+i),code:'GC-'+(880001+i),normalized_gc_code:'GC-'+(880001+i),is_active:i!==0,auth_user_id:null}))
+  fixtures.customer_whatsapp_group_links=[{customer_id:'fixture-link-4',gc_code:'GC-880005',invite_url:fixtureLink(5)},{customer_id:'fixture-link-6',gc_code:'GC-880007',invite_url:fixtureLink(7)}]
+  fixtures.__writes=[]
+  const rows=[1,2,3,4,5,6,7,8,9,10].map(n=>({gc_code:'GC-'+(880000+n),invite_url:fixtureLink(n)}))
+  rows[1].invite_url=fixtureLink(3);rows[3].invite_url='';rows[4].invite_url=fixtureLink(5);rows[5].invite_url=fixtureLink(7);rows[6].invite_url=fixtureLink(11);rows[7].invite_url='https://fake.test/'+fixtureLink(8);rows[8].gc_code='GC-999999';rows[9].gc_code='bogus'
+  const preview=await post('super_admin','group_link_import_preview',{rows})
+  const statuses=['ready','duplicate_link','duplicate_link','missing_link','same','link_used','existing','invalid_link','missing_customer','invalid_code']
+  ok('bulk invite categories precise',preview.status===200&&preview.body.rows.map(x=>x.status).join(',')===statuses.join(','))
+  ok('preview contains no raw link or account identifiers',!JSON.stringify(preview.body).includes('FictionalTestLink')&&!JSON.stringify(preview.body).includes('fixture-link'))
+  ok('preview no writes',fixtures.__writes.length===0)
+  const payload={rows,review_id:preview.body.review_id,confirmed:true,selection:[1]}
+  let r=await post('admin','group_link_import_apply',payload)
+  ok('non-owner bulk apply denied',r.status===403)
+  r=await post('super_admin','group_link_import_apply',{...payload,confirmed:false})
+  ok('bulk apply without explicit confirmation denied',r.status===409)
+  r=await post('super_admin','group_link_import_apply',{...payload,selection:[1,2]})
+  ok('ready plus duplicate selection is entirely denied',r.status===409&&fixtures.__writes.length===0)
+  r=await post('super_admin','group_link_import_apply',{...payload,review_id:'bad'})
+  ok('stale review denied',r.status===409&&fixtures.__writes.length===0)
+  r=await post('super_admin','group_link_import_apply',payload)
+  ok('selected inactive customer link saved without activation',r.status===200&&r.body.saved===1&&!fixtures.customer_directory[0].is_active&&fixtures.__writes.filter(x=>x.table==='customer_whatsapp_group_links').length===1)
+  ok('only private link insert and masked audit made',fixtures.__writes.every(x=>['customer_whatsapp_group_links','staff_activity_log'].includes(x.table))&&!JSON.stringify(fixtures.__writes.filter(x=>x.table==='staff_activity_log')).includes('FictionalTestLink'))
+  const assigned=fixtures.__writes.find(x=>x.table==='customer_whatsapp_group_links')?.v
+  ok('only confirmed row inserted',assigned?.length===1&&assigned[0].customer_id==='fixture-link-0')
+  for(const k of Object.keys(fixtures))delete fixtures[k]
+  Object.assign(fixtures,saved)
+}
+
 // ---- retired stubs
 for (const n of ['rapid-responder','staff-v5-data']) { h = await load(n); const res = await h(new Request('https://x.test/f',{headers:{Authorization:'Bearer x'}})); const b = await res.json(); ok(`${n} returns 410`, res.status===410 && b.code==='endpoint_retired') }
 fs.rmSync(OUT, { recursive: true, force: true })

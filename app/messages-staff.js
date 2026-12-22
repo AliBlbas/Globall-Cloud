@@ -1,11 +1,20 @@
 // UI messages in source, Arabic and English order. An optional fourth field
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
+  ["پشکنینی بەستەری گروپەکان", "مراجعة روابط المجموعات", "Review group links"],
+  ["لیستی بەستەرەکان", "قائمة الروابط", "Link list"],
+  ["پاشەکەوتی هەڵبژاردەکان", "حفظ العناصر المحددة", "Save selected"],
+  ["بەستەر نییە", "الرابط مفقود", "Missing link"],
+  ["بەستەری هەڵە", "رابط غير صالح", "Invalid link"],
+  ["بەستەری دووبارە", "رابط مكرر", "Duplicate link"],
+  ["بەستەر بۆ کڕیارێکی ترە", "الرابط لعميل آخر", "Link belongs to another customer"],
+  ["هەمان بەستەر", "نفس الرابط", "Same link"],
+  ["بەستەر پێشتر هەیە", "هناك رابط موجود", "Existing link"],
   ["دابەزاندنی لیستی پشکنین","تنزيل قائمة المراجعة","Download review list"],
   ["پشکنینی لیستی گروپەکان", "مراجعة قائمة المجموعات", "Review group list"],
   ["پشکنینی لیستی گروپەکانی واتسئاپ", "مراجعة قائمة مجموعات واتساب", "Review WhatsApp group list"],
   ["تەنها ناوی گروپەکان، هەر گروپێک لە دێڕێک. ئەمە پشکنینە، هیچ زانیارییەک پاشەکەوت ناکرێت.", "أسماء المجموعات فقط، كل مجموعة في سطر. هذه مراجعة دون حفظ أي بيانات.", "Group titles only, one per line. Review only; nothing is saved."],
-  ["ناوی گروپەکان (تا ٢٠٠٠)", "أسماء المجموعات (حتى ٢٠٠٠)", "Group titles (up to 2000)"],
+  ["ناوی گروپەکان (تا 2000)", "أسماء المجموعات (حتى 2000)", "Group titles (up to 2000)"],
   ["هەبوو", "موجود", "Found"],
   ["ونبوو", "مفقود", "Missing"],
   ["ناڕوون", "غير واضح", "Ambiguous"],

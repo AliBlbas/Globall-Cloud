@@ -45,6 +45,11 @@ try{
         const lines=body.data.titles.split('\n');
         return {ok:true,rows:lines.map((title,i)=>({line:i+1,gc_code:title.slice(0,9),status:i===1?'missing':'matched',active:i===1?null:false,has_account:i===1?null:false})),summary:{matched:lines.length-1,missing:1}};
       }
+      if(body?.action==='group_link_import_preview'){
+        calls.push(body);
+        return {ok:true,review_id:'fixture-preview',rows:[{line:1,gc_code:'GC-800001',status:'ready',active:false},{line:2,gc_code:'GC-800002',status:'duplicate_link',active:true}],summary:{ready:1,duplicate_link:1}};
+      }
+      if(body?.action==='group_link_import_apply'){calls.push(body);return {ok:true,saved:body.data.selection.length};}
       if(body?.action?.startsWith('group_link_')){
         calls.push(body);return {ok:true,gc_code:'GC-1150',invite_url:body.action==='group_link_get'?null:invite};
       }
@@ -84,7 +89,28 @@ try{
   await rf.locator('[name=titles]').fill('GC-800005');
   assert.equal(await sp.locator('[data-roster-result]').isVisible(),false);
   assert.deepEqual(staff.errors,[]);
+  await sp.locator('#gcModal [data-close]').first().click();
+  await sp.locator('#reviewWhatsappInvites').click();
+  const importForm=sp.locator('[data-invite-review]');await importForm.waitFor();
+  await importForm.locator('[name=pairs]').fill('gc_code,whatsapp_invite_link,ignored\nGC-800001,'+invite+',not exported\nGC-800002,'+other+',not exported');
+  await importForm.locator('button[type=submit]').click();
+  await sp.locator('[data-invite-result]').waitFor();
+  assert.equal(await sp.locator('[data-invite-rows] [data-pick]').count(),1);
+  assert.equal(await sp.locator('[data-invite-apply]').isDisabled(),true);
+  assert.equal(JSON.stringify(calls.at(-1)).includes('not exported'),false);
+  await sp.locator('[data-invite-rows] [data-pick]').click();
+  assert.equal(await sp.locator('[data-invite-rows] [data-pick]').getAttribute('aria-pressed'),'true');
+  const decline=sp.waitForEvent('dialog').then(d=>d.dismiss());
+  await Promise.all([decline,sp.locator('[data-invite-apply]').click()]);
+  assert.equal(calls.filter(x=>x.action==='group_link_import_apply').length,0);
+  const accept=sp.waitForEvent('dialog').then(d=>d.accept());
+  await Promise.all([accept,sp.locator('[data-invite-apply]').click()]);
+  await sp.locator('[data-invite-result]').waitFor({state:'hidden'});
+  assert.deepEqual(calls.at(-1).data.selection,[1]);
+  assert.equal(calls.at(-1).data.confirmed,true);
+  assert.deepEqual(staff.errors,[]);
   await staff.context.close();
+
 
   console.log('Staff mobile group link: exact GC confirmation, inactive status untouched, no group opened or message sent.');
 
