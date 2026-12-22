@@ -78,3 +78,95 @@
   #gcoModal .gco-row>.gco-acts .btn{flex:1 1 auto;justify-content:center}
   #gcoModal .gco-toolbar .btn{flex:1 1 auto}
 }
+
+/* Keep the selected count and the review action within reach on long lists. */
+#gcoModal .gco-invites{
+  --invite-surface:#10263a;--invite-border:#38546b;--invite-ink:#ecf6ff;
+  --invite-text:#c3d6e8;--invite-accent:#8beaf6;--invite-active:#123f52;
+  min-width:0;grid-template-columns:minmax(0,1fr);align-content:start
+}
+html[data-gc-theme="light"] #gcoModal .gco-invites{
+  --invite-surface:#fff;--invite-border:#cad8e7;--invite-ink:#132b43;
+  --invite-text:#375774;--invite-accent:#005770;--invite-active:#e0f4fa
+}
+#gcoModal .gco-invites [hidden]{display:none!important}
+#gcoModal.gco-onboarding .gco-modal{background:#081827!important;color:#f1f8ff}
+#gcoModal.gco-onboarding #gcoTitle{color:#f1f8ff!important}
+html[data-gc-theme="light"] #gcoModal.gco-onboarding .gco-modal{background:#f5f8fc!important;color:#102740}
+html[data-gc-theme="light"] #gcoModal.gco-onboarding #gcoTitle{color:#102740!important}
+#gcoModal .gco-invites .gco-status{display:none}
+#gcoModal .gco-invites input[data-gco-q]:placeholder-shown{direction:inherit}
+#gcoModal .gco-invites :is(.gco-row,.gco-toolbar,.gco-pages,.gco-review,.gco-sendbar) > *{min-width:0}
+#gcoModal .gco-invites :is(.gco-chip,.btn){min-height:42px;white-space:normal;line-height:1.5;overflow-wrap:anywhere}
+#gcoModal .gco-invites .gco-chip{color:var(--invite-ink);border-color:var(--invite-border);font-size:13px}
+#gcoModal .gco-invites .gco-chip b{font-size:13px;color:var(--invite-accent)}
+#gcoModal .gco-invites .gco-chip.is-on{background:var(--invite-active);border-color:var(--invite-accent)}
+#gcoModal .gco-invites .gco-row{border-color:var(--invite-border);color:var(--invite-ink);overflow-wrap:anywhere}
+#gcoModal .gco-invites :is(.gco-who b,.gco-phone){font-size:14px}
+#gcoModal .gco-invites :is(.gco-lead,.gco-sendbar small,.gco-row small){color:var(--invite-text);font-size:13px;line-height:1.65}
+#gcoModal .gco-invites .gco-sendbar{border-color:var(--invite-border);background:var(--invite-active);color:var(--invite-ink)}
+#gcoModal .gco-invites .gco-acts button{font-size:13px}
+#gcoModal .gco-invites .gco-pick{display:grid;place-content:center}
+#gcoModal .gco-invites .gco-pick:has(input){cursor:pointer;min-height:44px;margin:0}
+#gcoModal .gco-invites .gco-who{display:grid;gap:2px}
+#gcoModal .gco-invites .gco-who bdi{font-size:16px!important;font-weight:750}
+#gcoModal .gco-invites .gco-phone bdi{font-size:14px!important;letter-spacing:0}
+#gcoModal .gco-invites .gco-state .pill{font-size:12px;line-height:1.4}
+#gcoModal .gco-invites .gco-acts .btn.is-sent{background:var(--invite-active);color:var(--invite-accent)}
+#gcoModal .gco-invites .gco-sendbar bdi{font-size:14px}
+#gcoModal .gco-invites .gco-pick input{cursor:pointer;accent-color:#0877ad}
+#gcoModal .gco-invites .gco-row:has([data-gco-pick]:checked){border-color:var(--invite-accent);background:var(--invite-active)}
+#gcoModal .gco-pages,#gcoModal .gco-review{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#gcoModal .gco-pages{padding-block:8px}
+#gcoModal .gco-review{position:sticky;top:0;z-index:2;padding:8px;background:var(--invite-surface);border:1px solid var(--invite-border);border-radius:14px}
+#gcoModal .gco-review .btn{flex:1 1 0%;font-size:14px}
+#gcoModal .gco-review .btn.primary{flex-grow:1.6}
+@media(max-width:880px){
+  #gcoModal .gco-invites .gco-chips{display:none}
+  #gcoModal .gco-invites .gco-status{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13px;color:var(--invite-text)}
+  #gcoModal .gco-invites .gco-status select{flex:1 1 172px;min-width:0;max-width:100%;height:44px;appearance:auto!important;-webkit-appearance:menulist!important;background:var(--invite-surface);color:var(--invite-ink);font-size:16px}
+  #gcoModal .gco-invites .gco-row{grid-template-columns:30px minmax(0,1fr) minmax(76px,40%);gap:4px 8px;align-items:center}
+  #gcoModal .gco-invites .gco-row>.gco-pick{grid-row:1/span 2;align-self:stretch}
+  #gcoModal .gco-invites .gco-phone{grid-column:2}
+  #gcoModal .gco-invites .gco-state{grid-column:3;grid-row:1/span 2}
+  #gcoModal .gco-invites .gco-row:has(.gco-pick:empty){grid-template-columns:minmax(0,1fr) minmax(76px,42%)}
+  #gcoModal .gco-invites .gco-pick:empty{display:none}
+  #gcoModal .gco-invites .gco-row:has(.gco-pick:empty) .gco-phone{grid-column:1}
+  #gcoModal .gco-invites .gco-row:has(.gco-pick:empty) .gco-state{grid-column:2}
+  #gcoModal .gco-invites .gco-state .pill{white-space:normal;max-width:100%}
+  #gcoModal .gco-invites .gco-acts{grid-column:1/-1;justify-content:stretch}
+  #gcoModal .gco-invites .gco-acts:empty{display:none}
+  #gcoModal .gco-invites .gco-acts .btn{flex:1 1 auto;justify-content:center}
+  #gcoModal .gco-invites .gco-toolbar input{font-size:16px}
+}
+
+/* A file review can cover up to 2,000 rows. Keep each page and its controls
+   readable in both directions, even for long names and shared numbers. */
+#gcoModal.gco-phones .gco-body{grid-template-columns:minmax(0,1fr)}
+#gcoModal.gco-phones :is(.gco-card,.gco-columns,.gco-list,.gco-row)>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#gcoModal.gco-phones .gco-columns{grid-template-columns:repeat(auto-fit,minmax(min(100%,244px),1fr))}
+#gcoModal.gco-phones .gco-columns label{grid-template-columns:minmax(0,1fr)}
+#gcoModal.gco-phones [data-gco-example]{font-variant-numeric:tabular-nums;font-size:14px;color:inherit;justify-self:start}
+#gcoModal.gco-phones .gco-columns label:not(.gco-check){min-width:0;overflow-wrap:anywhere}
+#gcoModal.gco-phones .gco-columns label.gco-check{display:flex;align-items:center;min-height:44px}
+#gcoModal.gco-phones .gco-columns select{min-width:0!important;max-width:100%;width:100%;min-height:44px;font-size:14px;appearance:auto!important}
+#gcoModal.gco-phones .gco-shared bdi{display:inline-block;overflow-wrap:anywhere}
+#gcoModal.gco-phones [hidden]{display:none!important}
+#gcoModal.gco-phones :is(.gco-chip,.btn){min-height:42px;max-width:100%;white-space:normal;line-height:1.45}
+#gcoModal.gco-phones :is(.gco-columns label,.gco-chip,.gco-count,.gco-note,.gco-row small){font-size:12px;line-height:1.6}
+#gcoModal.gco-phones .gco-pages{border-block-end:1px solid var(--line2,#42566a)}
+#gcoModal.gco-phones .gco-pages bdi{font-size:13px;font-variant-numeric:tabular-nums}
+#gcoModal.gco-phones .gco-row :is(.pill,bdi){max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#gcoModal.gco-phones .gco-result{scroll-margin-top:4px}
+html[data-gc-theme="light"] #gcoModal.gco-phones :is(.gco-columns label,.gco-row,.gco-chip,.gco-chip b,.gco-note,.gco-line,.gco-check){color:#173b54}
+html[data-gc-theme="light"] #gcoModal.gco-phones :is(.gco-row small,.gco-file-name){color:#38536a}
+html[data-gc-theme="light"] #gcoModal.gco-phones .gco-shared{color:#7c3b00!important}
+html[data-gc-theme="light"] #gcoModal.gco-phones .gco-chip.is-on{background:#d6eff7;border-color:#08779a}
+@media(max-width:780px){
+  #gcoModal.gco-phones .gco-columns{grid-template-columns:minmax(0,1fr)}
+  #gcoModal.gco-phones .gco-row{grid-template-columns:28px minmax(0,1fr);gap:4px 8px}
+  #gcoModal.gco-phones .gco-row .gco-who{grid-column:2;grid-row:1}
+  #gcoModal.gco-phones .gco-row .gco-state{grid-column:2;grid-row:auto}
+  #gcoModal.gco-phones .gco-result-head .btn{width:100%}
+  #gcoModal.gco-phones .gco-pages .btn{flex:1 0 auto;padding-inline:8px}
+}

@@ -23,7 +23,7 @@
   };
   const SHIPPED = ['shipped', 'arrived', 'closed'];
   const STATUS_TABS = [['receiving', 'لە کۆگا'], ['shipped', 'لە ڕێگا'], ['arrived', 'گەیشتووە'], ['closed', 'داخراو']];
-  const F = { erbil: '', manifest: '', manifestMode: 'all', whQ: '' };
+  const F = { erbil: '', manifest: '', manifestMode: 'all' };
   let renderReceiptHistory;
 
   const mem = {
@@ -58,17 +58,82 @@
     });
     return current() ? loads : null;
   }
-  // Full lines of a few loads at once (a warehouse holds the open loads of one place).
-  async function details(loads, isCurrent = () => true) {
-    const kit = K(), out = [];
-    for (let i = 0; i < loads.length; i += 4) {
-      if (!isCurrent()) return [];
-      const part = await Promise.all(loads.slice(i, i + 4).map((l) => kit.api('?view=load&id=' + encodeURIComponent(l.id))));
-      out.push(...part);
+  // Commit the result only when the last page for this actor and source
+  // has arrived. An incomplete or mixed reply must never look like empty stock.
+  async function fetchStock(place, origin, current) {
+    const kit = K(), erbil = place === 'erbil';
+    const groups = new Map(), seen = new Set();
+    const base = '?view=warehouse&place=' + place + (erbil ? '&origin=' + origin : '');
+    const incomplete = () => { throw new Error('وەڵامی بارەکان تەواو نییە؛ دووبارە هەوڵ بدە.'); };
+    const validLoad = l => l?.id && ORIGINS.includes(l.origin) && (erbil
+      ? ['shipped', 'arrived'].includes(l.status) && kit.routeOf(l).origin === origin
+      : l.status === 'receiving' && kit.routeOf(l).origin === place);
+    let after = '', line = '', batch, can, hasDispatched = false;
+    while (current()) {
+      const page = await kit.api(base + (after ? '&after=' + encodeURIComponent(after) : '') + (line ? '&line=' + encodeURIComponent(line) : ''));
+      if (!current()) return;
+      if (!page?.ok || page.place !== place || page.origin !== (erbil ? origin : place) ||
+          !Array.isArray(page.loads) || !Array.isArray(page.items) || !Array.isArray(page.can?.origins) ||
+          typeof page.can.money !== 'boolean' || (can && JSON.stringify(can) !== JSON.stringify(page.can))) incomplete();
+      can = page.can;
+      hasDispatched ||= page.has_dispatched === true;
+      // A continuation must refer to the same set of loads, in the same
+      // states. If a truck has left in the meantime, offer a fresh read.
+      if (line && batch !== JSON.stringify(page.loads)) incomplete();
+      if (!line) {
+        batch = JSON.stringify(page.loads);
+        for (const load of page.loads) {
+          if (!validLoad(load) || groups.has(load.id)) incomplete();
+          groups.set(load.id, { load, items: [] });
+        }
+      }
+      const ids = new Set(page.loads.map(l => l.id));
+      for (const item of page.items) {
+        if (!item?.id || !ids.has(item.load_id) || seen.has(item.id)) incomplete();
+        const group = groups.get(item.load_id);
+        if (erbil && ![item.cartons_in_erbil, item.cartons_delivered, group.load.stock_cartons]
+          .every(n => Number.isSafeInteger(n) && n >= 0)) incomplete();
+        seen.add(item.id);
+        group.items.push(item);
+      }
+      const next = page.next;
+      if (next === null) return { groups: Array.from(groups.values()), can, hasDispatched };
+      if (typeof next?.after !== 'string' || typeof next.line !== 'string' ||
+          !(next.line ? next.after === after && next.line > line : next.after > after && next.after === page.loads.at(-1)?.id)) incomplete();
+      ({ after, line } = next);
     }
-    if (isCurrent() && out[0]?.can) kit.state.can = out[0].can;
-    return out;
   }
+
+  // Normalize only for matching. Keep the customer's spelling and all
+  // identifiers unchanged for display, labels, and operations.
+  const fold = value => String(value ?? '').normalize('NFKC').toLowerCase()
+    .replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) & 15))
+    .replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\u0640\u064b-\u065f]/g, '')
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[‐‑‒–—−]/g, '-').trim().replace(/\s+/g, ' ');
+  function gcKey(text) {
+    const m = /^(?:g[._-]?c|cg)[._-]?([a-z0-9][a-z0-9-]*)$/.exec(text.replace(/\s/g, ''));
+    return m ? m[1].replace(/^0+(?=\d+$)/, '') : '';
+  }
+  const warehouseSearch = Object.freeze({
+    index(code, values, load = '') {
+      const label = fold(code);
+      return { gc: gcKey(label), label, load: fold(load), text: values.map(fold).join('\n') };
+    },
+    matcher(value) {
+      const query = fold(value), gc = gcKey(query);
+      if (!query) return () => true;
+      if (gc) return row => row.gc === gc;
+      if (/^\d+$/.test(query)) {
+        const digits = query.replace(/^0+(?=\d)/, '');
+        // Digits alone identify a GC or a load number in stock. In receipt
+        // history (no load) they can also be the courier's tracking number.
+        return row => row.gc === digits || (row.load ? row.load.split(/[-/ ]/).includes(query) : row.text.includes(query));
+      }
+      return row => row.label.includes(query) || row.load.includes(query) || row.text.includes(query);
+    },
+  });
+  // Keep navigation memory within a single login, including on shared devices.
+  const stockQueries = new WeakMap();
 
   const head = (eyebrow, title, text, actions) => '<div class="section-head"><div><div class="eyebrow">' + esc(eyebrow) + '</div><h1>' + title + '</h1>'
     + (text ? '<p>' + esc(text) + '</p>' : '') + '</div><div class="actions">' + (actions || '') + '<button class="btn" data-sec-reload aria-label="نوێکردنەوە">↻</button></div></div>';
@@ -159,10 +224,7 @@
   const whTab = (place) => 'wh-' + place;
   const WAREHOUSE_ORDER = ['dubai', 'china', 'usa', 'erbil'];
   let warehouseRenderId = 0;
-  const warehouseNav = (place) => {
-    F.whQ = '';
-    return window.gcStaffLoadTab(whTab(place));
-  };
+  const warehouseNav = place => window.gcStaffLoadTab(whTab(place));
   function warehousePlaces() {
     warehouseRenderId++;
     own('warehouses', warehousePlaces, 'کۆگاکان');
@@ -190,7 +252,6 @@
       + '</div><button type="button" class="btn ghost" data-erbil-history>مێژووی گشتی وەرگرتنی هەولێر</button></div>';
     root.querySelector('[data-warehouses-back]').onclick = () => window.gcStaffLoadTab('warehouses');
     root.querySelectorAll('[data-warehouse-origin]').forEach(button => button.onclick = () => {
-      F.whQ = '';
       mem.set('wh:erbil:origin', button.dataset.warehouseOrigin);
       mem.set('wh:erbil', 'stock');
       const open = () => warehouse('erbil', button.dataset.warehouseOrigin);
@@ -214,7 +275,8 @@
     const root = view();
     root.innerHTML = '<div class="empty" data-warehouse-loading role="status">زانیاریی ' + esc(label) + ' بار دەکرێت…</div>';
     const pending = root.querySelector('[data-warehouse-loading]');
-    const active = () => renderId === warehouseRenderId && K().state.ctx === whTab(place);
+    const actor = window.gcStaffIdentity;
+    const active = () => renderId === warehouseRenderId && K().state.ctx === whTab(place) && actor === window.gcStaffIdentity;
     const current = () => active() && pending.isConnected;
     const back = '<div class="gcs-warehouse-back"><button type="button" class="btn" data-warehouses-back>کۆگاکان</button>'
       + (erbil ? '<button type="button" class="btn" data-erbil-sources-back>سەرچاوەکانی هەولێر</button>' : '') + '</div>';
@@ -232,48 +294,49 @@
       return;
     }
     const kit = K();
-    // The API classifies pre-route records as Dubai; malformed client payloads must not inherit that display fallback.
-    const all = await fetchLoads(current).catch(error => { if (current()) fail(error, again); return []; });
-    const related = all.filter(l => ORIGINS.includes(l.origin) && kit.routeOf(l).origin === (erbil ? origin : place));
-    const loads = all.filter((l) => erbil
-      ? ['shipped', 'arrived'].includes(l.status) && kit.routeOf(l).origin === origin && ORIGINS.includes(l.origin)
-      : l.status === 'receiving' && kit.routeOf(l).origin === place && ORIGINS.includes(l.origin));
-    if (!current()) return;
-    const opened = await details(erbil ? loads.filter((l) => l.status === 'arrived' || Number(l.arrived_lines) > 0) : loads, current)
-      .catch(error => { if (current()) fail(error, again); return []; });
-    if (!current()) return;
-    const can = kit.state.can, money = can.money;
+    const stock = await fetchStock(place, origin, current).catch(error => { if (current()) fail(error, again); });
+    if (!current() || !stock) return;
+    const { can, groups: opened } = stock, money = can.money;
+    kit.state.can = can;
+    const loads = opened.map(g => g.load);
     const remaining = (i) => Math.max(0, Number(i.cartons_in_erbil || 0) - Number(i.cartons_delivered || 0));
     const here = (i) => erbil ? (i.erbil_arrived_at || Number(i.cartons_in_erbil) > 0) && !i.delivered_at && remaining(i) > 0 : true;
     const groups = opened.map((d) => ({ load: d.load, items: (d.items || []).filter(here) })).filter((g) => g.items.length)
       .sort((a, b) => String(b.load.opened_at || '').localeCompare(String(a.load.opened_at || '')));
     const searchKey = 'wh:query:' + place + ':' + origin;
-    const query = mem.get(searchKey, '');
-    const q = query.toLowerCase();
-    const match = (i) => !q || String(i.gc_code || '').toLowerCase().includes(q) || String(i.customer_label || '').toLowerCase().includes(q) || String(i.item_type || '').toLowerCase().includes(q);
+    // Discard any previous version's unscoped search, without reading it.
+    try { sessionStorage.removeItem('gcSections:' + searchKey); } catch { /* private mode */ }
+    const owner = actor || kit;
+    if (!stockQueries.has(owner)) stockQueries.set(owner, new Map());
+    const queries = stockQueries.get(owner);
+    const sort = new Intl.Collator(undefined, { numeric: true });
+    const index = new Map();
+    for (const { load, items } of groups) {
+      items.sort((a, b) => sort.compare(a.customer_label, b.customer_label) || sort.compare(a.item_type, b.item_type));
+      for (const i of items) index.set(i.id, warehouseSearch.index(i.gc_code, [i.customer_label, i.item_type], load.load_code));
+    }
     const lines = groups.flatMap((g) => g.items);
     const customers = new Set(lines.map((i) => i.directory_customer_id || i.gc_code || i.customer_label)).size;
-    const cartons = lines.reduce((s, i) => s + (erbil ? remaining(i) : Number(i.boxes || 0)), 0);
-    const weight = lines.reduce((s, i) => s + Number((erbil ? i.weight_kg : i.weight_kg ?? i.dubai_weight_kg) || 0), 0);
+    const cartons = erbil ? groups.reduce((sum, g) => sum + g.load.stock_cartons, 0)
+      : lines.reduce((sum, i) => sum + Number(i.boxes || 0), 0);
+    const weights = lines.map(i => erbil ? i.weight_kg : i.weight_kg ?? i.dubai_weight_kg).filter(w => w != null);
     const volume = lines.reduce((s, i) => s + Number(i.cbm || 0), 0);
-    const received = (i) => { const d = (i.dubai_received_dates || []).slice(-1)[0] || i.created_at; return d ? kit.day(d) : '—'; };
-    const card = (g) => {
-      const L = g.load, R = kit.routeOf(L), cbmMode = R.unit === 'cbm', rows = g.items.filter(match);
-      if (!rows.length) return '';
+    const card = (L, rows, count) => {
+      const R = kit.routeOf(L), cbmMode = R.unit === 'cbm';
       const acts = ['<button class="btn" data-open-load="' + esc(L.id) + '">کردنەوەی بار</button>'];
       if (!erbil && (can.origins || []).includes(place) && L.status === 'receiving') acts.unshift('<button class="btn primary" data-receive-load="' + esc(L.id) + '">+ وەرگرتنی کاڵا</button>');
-      return '<section class="card gcs-wh-load"><div class="card-head"><div><h3>بار ' + kit.ltr(L.load_code) + ' ' + kit.routeBadge(L) + ' ' + kit.statusPill(L.status, R.origin, L) + '</h3>'
-        + '<span class="muted">' + (erbil ? 'گەیشت ' + kit.day(L.arrived_at) : 'کرایەوە ' + kit.day(L.opened_at)) + ' · ' + n0(rows.length) + ' ڕیز</span></div><div class="actions">' + acts.join('') + '</div></div>'
+      return '<section class="card gcs-wh-load" data-wh-load="' + esc(L.id) + '"><div class="card-head"><div><h3>بار ' + kit.ltr(L.load_code) + ' ' + kit.routeBadge(L) + ' ' + kit.statusPill(L.status, R.origin, L) + '</h3>'
+        + '<span class="muted">' + (erbil ? L.arrived_at ? 'گەیشت ' + kit.day(L.arrived_at) : 'بەشێکی گەیشتووە' : 'کرایەوە ' + kit.day(L.opened_at)) + ' · ' + n0(count) + ' ڕیز</span></div><div class="actions">' + acts.join('') + '</div></div>'
         + '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>GC</th><th>کڕیار</th><th>جۆر</th><th>' + (erbil ? 'کارتۆن لە هەولێر' : 'کارتۆن') + '</th><th>دانە</th><th>' + (cbmMode ? 'قەبارە' : 'کێش') + '</th>'
         + '<th>' + (erbil ? 'گەیشت' : 'وەرگیرا') + '</th>' + (erbil && money ? '<th>پارەدان</th>' : '<th>وێنە</th>') + '</tr></thead><tbody>'
         + rows.map((i) => '<tr data-item="' + esc(i.id) + '" tabindex="0"><td>' + (i.gc_code ? kit.ltr(i.gc_code) : '—') + '</td><td><bdi translate="no">' + esc(i.customer_label || '') + '</bdi></td><td dir="auto">' + esc(i.item_type || '') + '</td>'
-          + '<td>' + (erbil ? n0(remaining(i)) + ' / ' + n0(i.cartons_expected || i.boxes) : n0(i.boxes)) + '</td><td>' + n0(i.pieces) + '</td>'
+          + '<td><bdi dir="ltr">' + (erbil ? n0(remaining(i)) + ' / ' + n0(i.cartons_expected || i.boxes) : n0(Number(i.boxes) + Number(i.shared_cartons || 0))) + '</bdi>'
+          + (i.shared_cartons ? ' <small class="gcs-shared">کارتۆنی هاوبەش</small>' : '') + '</td><td>' + n0(i.pieces) + '</td>'
           + '<td>' + (cbmMode ? (i.cbm == null ? '—' : kit.cbm(i.cbm)) : (i.weight_kg ?? i.dubai_weight_kg) == null ? '—' : kit.kg(i.weight_kg ?? i.dubai_weight_kg)) + '</td>'
-          + '<td>' + (erbil ? kit.day(i.erbil_arrived_at) : received(i)) + '</td>'
+          + '<td>' + kit.day(erbil ? i.erbil_arrived_at : i.received_at) + '</td>'
           + (erbil && money ? '<td>' + kit.payPill(i.payment_status) + '</td>' : '<td>' + n0(erbil ? i.erbil_photo_count : i.dubai_photo_count) + '</td>') + '</tr>').join('')
         + '</tbody></table></div></section>';
     };
-    const cards = groups.map(card).join('');
     // The inbound list is origin-scoped and independent of stock. Only
     // cartons actually present and still undelivered contribute to the KPIs.
     const onWay = erbil ? loads.filter(l => l.status === 'shipped')
@@ -287,16 +350,21 @@
         + '</section>' : '';
     const about = erbil ? 'ئەو کاڵایانەی گەیشتوونەتە کۆگای هەولێر و هێشتا نەگەیەندراون، بە پێی بار. دوای گەیاندن لێرە دەردەچن.'
       : 'ئەو کاڵایانەی ئێستا لە کۆگای ' + PLACE[place][0] + 'ن و هێشتا نەنێردراون. کاتێک بار دەنێردرێت، لێرە دەردەچێت و دەچێتە مانیفێست.';
-    const k = [['بار', n0(groups.length)], ['کڕیار', n0(customers)], ['ڕیز', n0(lines.length)], ['کارتۆن', n0(cartons)], ['کێش', kit.num(weight) + ' kg']];
+    const k = [['بار', n0(groups.length)], ['کڕیار', n0(customers)], ['ڕیز', n0(lines.length)], ['کارتۆن', n0(cartons)], ['کێشی تۆمارکراو', weights.length ? kit.num(weights.reduce((s, w) => s + Number(w), 0)) + ' kg' : '—']];
     if (volume > 0) k.push(['قەبارە', kit.num(volume, 3) + ' CBM']);
-    root.innerHTML = '<div class="gl gcs">' + back
-      + '<div class="gcs-legacy-bar">' + seg('wv', [['stock', 'کاڵای ناو کۆگا', lines.length], ['receipts', 'مێژووی وەرگرتن']], 'stock', 'جۆری لیست') + '</div>'
+    root.innerHTML = '<div class="gl gcs gcs-stock"><div class="gcs-stock-nav">' + back
+      + '<div class="gcs-legacy-bar">' + seg('wv', [['stock', 'کاڵای ناو کۆگا', lines.length], ['receipts', 'مێژووی وەرگرتن']], 'stock', 'جۆری لیست') + '</div></div>'
       + head('کۆگا · ' + PLACE[place][0], esc(label), about)
       + (erbil ? seg('warehouse-origin', ['dubai', 'china', 'usa'].map(o => [o, PLACE[o][0]]), origin, 'سەرچاوەی بار لە هەولێر') : '')
       + kpis(k) + inbound
-      + (lines.length ? '<div class="toolbar gcs-toolbar"><input class="field" type="search" data-wh-q placeholder="گەڕان: GC، ناو، جۆر" value="' + esc(query) + '" aria-label="گەڕان لە کۆگا"></div>' : '')
-      + (cards || (lines.length ? empty('هیچ ڕیزێک بەم گەڕانە نییە', '') : erbil ? empty('هیچ کاڵایەکی ' + PLACE[origin][0] + ' چاوەڕێی گەیاندن نییە', 'تەنها کاڵا گەیشتووەکانی ئەم سەرچاوەیە لێرە دەردەکەون.')
-        : empty('هیچ کاڵایەکی نەنێردراو لە کۆگای ' + PLACE[place][0] + ' نییە', related.some(l => SHIPPED.includes(l.status)) ? 'بارە نێردراو یان گەیشتووەکان هەن؛ لە «بارەکانی ' + PLACE[place][0] + '» بیانبینە. ئەمە بە مانای نەبوونی بار نییە.' : 'ئەمە تەنها کاڵای ناو کۆگا پیشان دەدات، نەک هەموو بارەکان.')))
+      + (lines.length ? '<div class="gcs-stock-find"><div class="gcs-stock-field">'
+        + '<input class="field" type="search" dir="auto" data-wh-q autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" maxlength="120" placeholder="گەڕان بە GC، ناو، جۆر یان ژمارەی بار" aria-label="گەڕان لە کۆگا" aria-controls="whResults">'
+        + '<button type="button" class="btn" data-wh-clear aria-label="پاککردنەوەی گەڕان" hidden>×</button></div>'
+        + '<div class="gcs-stock-count" role="status" aria-live="polite" aria-atomic="true"><span>ڕیزی دۆزراوە</span> <bdi dir="ltr" data-wh-count></bdi>'
+        + '<span data-wh-shown hidden><span>پیشاندراوە</span> <bdi dir="ltr"></bdi></span></div></div>'
+        + '<div id="whResults"></div><button class="btn" type="button" data-wh-more aria-controls="whResults" hidden>پیشاندانی ڕیزی زیاتر</button>'
+        : erbil ? empty('هیچ کاڵایەکی ' + PLACE[origin][0] + ' چاوەڕێی گەیاندن نییە', 'تەنها کاڵا گەیشتووەکانی ئەم سەرچاوەیە لێرە دەردەکەون.')
+        : empty('هیچ کاڵایەکی نەنێردراو لە کۆگای ' + PLACE[place][0] + ' نییە', stock.hasDispatched ? 'بارە نێردراو یان گەیشتووەکان هەن؛ لە «بارەکانی ' + PLACE[place][0] + '» بیانبینە. ئەمە بە مانای نەبوونی بار نییە.' : 'ئەمە تەنها کاڵای ناو کۆگا پیشان دەدات، نەک هەموو بارەکان.'))
       + '</div>';
     kit.fitTables(root);
     bindBack();
@@ -307,18 +375,74 @@
     });
     bindSwitch(root, 'wv', 'wh:' + place, again);
     root.querySelector('[data-sec-reload]')?.addEventListener('click', () => again().catch((e) => fail(e, again)));
-    const input = root.querySelector('[data-wh-q]');
-    input?.addEventListener('change', () => { mem.set(searchKey, input.value.trim()); again().catch((e) => fail(e, again)); });
-    root.querySelectorAll('[data-open-load]').forEach((b) => b.addEventListener('click', () => kit.openLoadFrom(b.dataset.openLoad, again, 'کۆگای ' + PLACE[place][0]).catch((e) => kit.fail(e))));
-    root.querySelectorAll('[data-receive-load]').forEach((b) => b.addEventListener('click', () => {
-      const L = loads.find((l) => l.id === b.dataset.receiveLoad);
-      if (L) Promise.resolve(kit.receive(L)).catch((e) => kit.toast(kit.kuError(e?.message), 'bad'));
-    }));
-    root.querySelectorAll('tr[data-item]').forEach((tr) => {
-      const go = () => Promise.resolve(kit.openItem(tr.dataset.item)).catch((e) => kit.toast(kit.kuError(e?.message), 'bad'));
-      tr.addEventListener('click', go);
-      tr.addEventListener('keydown', (e) => { if (e.target === tr && e.key === 'Enter') go(); });
+    const section = root.querySelector('.gcs');
+    const showItem = id => Promise.resolve(kit.openItem(id)).catch(e => kit.toast(kit.kuError(e?.message), 'bad'));
+    section.addEventListener('click', e => {
+      if (!active()) return;
+      const button = e.target.closest('[data-open-load],[data-receive-load],tr[data-item]');
+      if (!button) return;
+      const { item, openLoad, receiveLoad } = button.dataset;
+      if (item) return showItem(item);
+      if (openLoad) return kit.openLoadFrom(openLoad, again, 'کۆگای ' + PLACE[place][0]).catch(e => kit.fail(e));
+      const load = loads.find(l => l.id === receiveLoad);
+      if (load && !erbil && can.origins.includes(place)) Promise.resolve(kit.receive(load)).catch(e => kit.toast(kit.kuError(e?.message), 'bad'));
     });
+    section.addEventListener('keydown', e => {
+      if (active() && e.key === 'Enter' && e.target.matches('tr[data-item]')) showItem(e.target.dataset.item);
+    });
+    const input = section.querySelector('[data-wh-q]');
+    if (!input) return;
+    const results = section.querySelector('#whResults'), more = section.querySelector('[data-wh-more]');
+    const clear = section.querySelector('[data-wh-clear]'), shown = section.querySelector('[data-wh-shown]');
+    let lastQuery, filtered, total, visible, groupIndex, rowIndex;
+    // Format the next screenful only. All rows, including those not yet in the
+    // DOM, take part in the search. A long load keeps a single table header.
+    const append = () => {
+      let budget = 50, html = '';
+      while (budget > 0 && groupIndex < filtered.length) {
+        const { load, items } = filtered[groupIndex];
+        const part = items.slice(rowIndex, rowIndex + budget);
+        html += card(load, part, items.length);
+        visible += part.length;
+        budget -= part.length;
+        rowIndex += part.length;
+        if (rowIndex === items.length) { groupIndex++; rowIndex = 0; }
+      }
+      const fragment = document.createElement('template');
+      fragment.innerHTML = html;
+      kit.fitTables(fragment.content);
+      const first = fragment.content.firstElementChild;
+      const nextRow = first?.querySelector('tr[data-item]');
+      const previous = results.lastElementChild;
+      if (first && previous?.dataset.whLoad === first.dataset.whLoad) {
+        previous.querySelector('tbody').append(...first.querySelectorAll('tbody tr'));
+        first.remove();
+      }
+      results.append(fragment.content);
+      more.hidden = visible >= total;
+      shown.hidden = more.hidden;
+      shown.querySelector('bdi').textContent = n0(visible);
+      return nextRow;
+    };
+    const filter = () => {
+      if (!active() || input.value === lastQuery) return;
+      lastQuery = input.value;
+      queries.set(searchKey, lastQuery);
+      clear.hidden = !lastQuery;
+      const match = warehouseSearch.matcher(lastQuery);
+      filtered = groups.map(g => ({ load: g.load, items: g.items.filter(i => match(index.get(i.id))) })).filter(g => g.items.length);
+      total = filtered.reduce((sum, g) => sum + g.items.length, 0);
+      section.querySelector('[data-wh-count]').textContent = n0(total) + ' / ' + n0(lines.length);
+      visible = groupIndex = rowIndex = 0;
+      results.innerHTML = total ? '' : empty('هیچ ڕیزێک بەم گەڕانە نییە', '');
+      append();
+    };
+    more.onclick = () => { if (active()) append()?.focus(); };
+    clear.onclick = () => { input.value = ''; filter(); input.focus(); };
+    input.addEventListener('input', filter);
+    input.addEventListener('change', filter);
+    input.value = queries.get(searchKey) || '';
+    filter();
   }
 
   // ---------- مانیفێست: shipped loads by origin ----------
@@ -456,5 +580,5 @@
     return run();
   }
 
-  window.gcCargoSections = Object.freeze({ render, tabs: TABS, places: PLACE });
+  window.gcCargoSections = Object.freeze({ render, tabs: TABS, places: PLACE, warehouseSearch });
 })();

@@ -425,24 +425,51 @@
   };
   const activation = { token: '', gc: '' };
   const activateCall = async (body) => {
-    const response = await fetch(fnUrl('customer-activate'), {
-      method: 'POST',
-      headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      cache: 'no-store',
-      referrerPolicy: 'no-referrer',
-    });
-    const payload = await response.json().catch(() => ({}));
-    return { ok: response.ok, payload };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), body.action === 'peek' ? 15000 : 35000);
+    try {
+      const response = await fetch(fnUrl('customer-activate'), {
+        method: 'POST',
+        headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+        signal: controller.signal,
+      });
+      const payload = await response.json().catch(() => null);
+      const confirmed = response.ok && payload?.ok === true && typeof payload.gc_code === 'string' && !!payload.gc_code.trim();
+      return { confirmed, payload, status: response.status };
+    } finally { clearTimeout(timeout); }
   };
-  const activateProblem = (payload, fallback) => ACTIVATE_ERRORS[payload?.code] || fallback;
-  // A link that cannot be used: say why and offer the normal sign-in.
-  const activateStop = (message) => {
+  const activateTemporary = 'ئێستا نەتوانرا لینکەکە بپشکنرێت. لێرە دووبارە هەوڵ بدەوە یان لینکی ئەسڵی لە WhatsApp بکەرەوە.';
+  const activateUnconfirmed = 'دانانی وشەی نهێنی پشتڕاست نەکرایەوە. پێش هەوڵێکی تر لینکەکە بپشکنەوە. ئەگەر بەکارهاتبوو، بە کۆدی GC و وشەی نهێنییە نوێیەکەت بچۆ ژوورەوە.';
+  const clearActivationPassword = () => {
+    byId('activatePassword').value = '';
+    byId('activateConfirm').value = '';
+  };
+  // Only a read-only link check can be retried. A lost response to a
+  // password change does not tell us whether the change was committed.
+  const activateStop = (message, retry = false) => {
+    clearActivationPassword();
+    if (!retry) activation.token = '';
     byId('activateFields').hidden = true;
     byId('activateWho').hidden = !activation.gc;
     setMsg(byId('activateState'), '');
     setMsg(byId('activateMsg'), message, 'error');
+    byId('activateRetry').hidden = !retry || !activation.token;
     byId('activateToLogin').hidden = false;
+  };
+  const activationProblem = (status, code, submitting = false) => {
+    if (status === 429) return activateStop(ACTIVATE_ERRORS.rate_limited, true);
+    if ((status === 404 || status === 410) && ['link_used','link_invalid','link_replaced','link_expired'].includes(code)) {
+      return activateStop(ACTIVATE_ERRORS[code]);
+    }
+    if (submitting && status === 400 && ['short_password','long_password','weak_password'].includes(code)) {
+      setMsg(byId('activateMsg'), ACTIVATE_ERRORS[code], 'error');
+      byId('activatePassword').focus();
+      return;
+    }
+    activateStop(submitting ? activateUnconfirmed : activateTemporary, true);
   };
   const activateHint = () => {
     const length = byId('activatePassword').value.length;
@@ -454,8 +481,8 @@
   };
   const showActivation = async (token) => {
     showAuth();
+    if (activation.token !== token) activation.gc = '';
     activation.token = token;
-    activation.gc = '';
     byId('authTabs').hidden = true;
     byId('loginPanel').hidden = true;
     byId('trackPanel').hidden = true;
@@ -463,6 +490,7 @@
     byId('activateFields').hidden = true;
     byId('activateWho').hidden = true;
     byId('activateToLogin').hidden = true;
+    byId('activateRetry').hidden = true;
     byId('authTitle').textContent = 'چالاککردنی هەژمار';
     byId('authLead').textContent = 'وشەی نهێنیی خۆت دابنێ بۆ چوونەژوورەوە بۆ پۆرتاڵ.';
     document.title = 'چالاککردنی هەژمار — Globall Cloud';
@@ -470,9 +498,10 @@
     if (!token) { activateStop(ACTIVATE_ERRORS.link_missing); return; }
     setMsg(byId('activateState'), 'لینکەکە دەپشکنرێت…');
     try {
-      const { ok, payload } = await activateCall({ action: 'peek', token });
-      if (!ok || !payload.gc_code) { activateStop(activateProblem(payload, ACTIVATE_ERRORS.link_invalid)); return; }
-      activation.gc = String(payload.gc_code);
+      const { confirmed, payload, status } = await activateCall({ action: 'peek', token });
+      if (activation.token !== token || byId('activateForm').hidden) return;
+      if (!confirmed) return activationProblem(status, payload?.code);
+      activation.gc = payload.gc_code;
       byId('activateCode').textContent = activation.gc;
       byId('activateName').textContent = payload.name || '';
       byId('activateWho').hidden = false;
@@ -481,13 +510,13 @@
       activateHint();
       byId('activatePassword').focus();
     } catch {
-      activateStop('پەیوەندی ئینتەرنێت یان سێرڤەر کێشەی هەیە؛ دواتر لینکەکە دووبارە بکەرەوە.');
+      if (activation.token === token) activateStop(activateTemporary, true);
     }
   };
   const onActivate = async (event) => {
     event.preventDefault();
     const button = byId('activateSubmit');
-    if (button.disabled || byId('activateFields').hidden) return;
+    if (button.disabled || !activation.token || byId('activateForm').hidden || byId('activateFields').hidden) return;
     const msg = byId('activateMsg');
     const password = byId('activatePassword').value;
     if (password.length < ACTIVATE_MIN) { setMsg(msg, ACTIVATE_ERRORS.short_password, 'error'); byId('activatePassword').focus(); return; }
@@ -497,21 +526,19 @@
     busy(button, true);
     setMsg(msg, '');
     try {
-      const { ok, payload } = await activateCall({ action: 'set', token: activation.token, password });
-      if (!ok) {
-        if (/^link_/.test(String(payload?.code || ''))) { activateStop(activateProblem(payload, ACTIVATE_ERRORS.link_invalid)); return; }
-        setMsg(msg, activateProblem(payload, 'دانانی وشەی نهێنی سەرکەوتوو نەبوو؛ دووبارە هەوڵ بدەوە.'), 'error');
-        return;
-      }
-      byId('activatePassword').value = '';
-      byId('activateConfirm').value = '';
+      const token = activation.token;
+      const { confirmed, payload, status } = await activateCall({ action: 'set', token, password });
+      if (activation.token !== token || byId('activateForm').hidden) return;
+      if (!confirmed || payload.gc_code !== activation.gc) return activationProblem(status, payload?.code, true);
+      clearActivationPassword();
       activation.token = '';
+      history.replaceState(null, '', '/');
       const session = payload.session;
       if (session?.access_token && session?.refresh_token) {
-        const { error } = await sb.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
-        if (!error) {
+        const result = await sb.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token }).catch(() => null);
+        if (result?.data?.session && !result.error) {
           history.replaceState(null, '', '#overview');
-          await enterApp();
+          await enterApp(result.data.session);
           toast('بەخێربێیت! هەژمارەکەت چالاک کرا.');
           return;
         }
@@ -522,12 +549,13 @@
       setMsg(byId('loginMsg'), 'وشەی نهێنی دانرا. ئێستا بە کۆدی GC و وشەی نهێنییەکەت بچۆ ژوورەوە.', 'success');
       byId('loginPassword').focus();
     } catch {
-      setMsg(msg, 'پەیوەندی ئینتەرنێت یان سێرڤەر کێشەی هەیە؛ دووبارە هەوڵ بدەوە.', 'error');
+      if (activation.token) activateStop(activateUnconfirmed, true);
     } finally {
       busy(button, false);
     }
   };
   const leaveActivation = () => {
+    clearActivationPassword();
     activation.token = '';
     history.replaceState(null, '', '/');
     setAuthTab('login');
@@ -3509,6 +3537,9 @@
       else if (!byId('loginSubmit').disabled) setMsg(byId('loginMsg'), '');
     }));
     byId('activateForm').addEventListener('submit', onActivate);
+    byId('activateRetry').addEventListener('click', (event) => {
+      if (!event.currentTarget.hidden && activation.token) void showActivation(activation.token);
+    });
     byId('activatePassword').addEventListener('input', activateHint);
     byId('requestForm').addEventListener('submit', onRequest);
     byId('chatForm').addEventListener('submit', onChatSend);
@@ -3760,7 +3791,9 @@
     });
 
     if (ACTIVATION) {
-      await showActivation(ACTIVATION.token);
+      const token = ACTIVATION.token;
+      ACTIVATION.token = '';
+      await showActivation(token);
       return;
     }
     const tracking = trackingFromUrl();

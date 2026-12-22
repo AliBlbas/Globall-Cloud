@@ -176,3 +176,56 @@ dialog[data-work=management] td bdi[dir=auto]{white-space:normal}
   #gc-management-print bdi[dir=ltr]{unicode-bidi:isolate;font-variant-numeric:tabular-nums}
 }
 }
+
+/* The register uses one compact action row on a phone, with the branch
+   and filter always visible above the matching tasks. */
+dialog[data-work="work-queue"] .gw-find,
+dialog[data-work="work-queue"] .gw-controls {
+  display:grid;align-items:end;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:8px 0 12px
+}
+dialog[data-work="work-queue"] .gw-controls{grid-template-columns:1.15fr 1fr}
+dialog[data-work="work-queue"] .gw-find input{border-radius:12px;min-height:46px}
+dialog[data-work="work-queue"] .gw-find .gb-button{min-height:46px}
+dialog[data-work="work-queue"] .gw-find input:placeholder-shown{direction:inherit}
+dialog[data-work="work-queue"] .gw-find input::placeholder{color:var(--gb-sub);opacity:1}
+dialog[data-work="work-queue"] :is([data-find-scan],[data-compare]){gap:7px}
+dialog[data-work="work-queue"] .gw-stats,
+dialog[data-work="work-queue"] .gw-checks{
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-block:8px
+}
+dialog[data-work="work-queue"] :is(.gw-stats,.gw-checks) button{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  padding:8px 4px;min-height:48px;cursor:pointer;
+  font:650 13px/1.4 var(--font,system-ui,sans-serif);border:1px solid var(--gb-border);
+  background:var(--gb-card);color:var(--gb-sub);border-radius:12px
+}
+dialog[data-work="work-queue"] [data-work-filter] span{text-align:center}
+dialog[data-work="work-queue"] [data-work-filter] strong{color:var(--gb-ink);font-weight:800;font-size:18px}
+dialog[data-work="work-queue"] .gw-checks button{background:var(--gb-alert);color:var(--gb-amber);border-color:transparent}
+dialog[data-work="work-queue"] .gw-checks strong{color:inherit}
+dialog[data-work="work-queue"] :is(.gw-stats,.gw-checks) button:is(:hover,[aria-pressed=true]){
+  color:var(--gb-blue);border-color:currentColor;background:var(--gb-card);box-shadow:inset 0 0 0 1px currentColor
+}
+dialog[data-work="work-queue"] [data-unit-list] td:has([data-located]){color:var(--gb-blue);font-weight:750}
+dialog[data-work="work-queue"] [data-unit-list] [data-located]{color:inherit}
+dialog[data-work="work-queue"] [data-unit-list] [data-checked]{color:var(--gb-green);font-weight:700}
+dialog[data-work="work-queue"] [data-unit-list] tr:focus{outline:2px solid var(--gb-blue);outline-offset:-2px}
+dialog[data-work="work-queue"] [data-tally]{align-self:center;font-weight:700}
+dialog[data-work="work-queue"] .gw-gap{color:var(--gb-amber);font-weight:700}
+dialog[data-work="work-queue"] .gw-total{color:var(--gb-sub);font-size:14px}
+dialog[data-work="work-queue"] :is([data-unit-list],.gb-info,.gb-tools) bdi[dir=ltr]{white-space:normal;overflow-wrap:anywhere}
+dialog[data-work="work-queue"] [data-unit-list] table{table-layout:fixed}
+@media(max-width:760px){
+  dialog[data-work="work-queue"] .gb-body>.gb-tools:first-child{gap:6px;align-items:stretch;margin-block:10px}
+  dialog[data-work="work-queue"] .gb-body>.gb-tools:first-child .gb-button{flex:1 1 auto;padding-inline:7px;font-size:14px}
+  dialog[data-work="work-queue"] .gw-rows td{padding-block:4px;min-height:28px}
+  dialog[data-work="work-queue"] .gw-rows td:last-child::before{content:none}
+  dialog[data-work="work-queue"] [data-work-row]{width:100%}
+  dialog[data-work="work-queue"] .gw-find .gb-button{padding-inline:10px;font-size:14px}
+  dialog[data-work="work-queue"] .gw-controls select{padding-inline:6px}
+}
+@media(max-width:375px){
+  dialog[data-work="work-queue"] .gw-stats{gap:4px}
+  dialog[data-work="work-queue"] .gw-stats button{font-size:12px}
+  dialog[data-work="work-queue"] .gw-find input::placeholder{font-size:13px}
+}

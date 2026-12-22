@@ -21,6 +21,10 @@ try {
   const page=await context.newPage()
   page.setDefaultTimeout(13500)
   page.on('pageerror',e=>errors.push(e.message))
+  // Match the staff navigation fixtures. A live health probe can finish during
+  // the move to Settings and start a WebKit request in the unloading document.
+  // The release workflow verifies real readiness separately.
+  await page.route('**/api/ready*', route => route.fulfill({json:{status:'ready',ok:true}}))
   const seen=await installMocks(page,{role:'staff',overrides:{
     '/auth/v1/user':()=>next>1?{...user,factors:(user.factors||[]).filter(x=>x.status==='verified')}:user,
     'fn:staff-ops-hub/':()=>{staffReads++;return {profile:{settings:{locale:'ckb'}}}}

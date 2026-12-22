@@ -20,6 +20,37 @@
 .gcs-wh-load .card-head h3{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0}
 .gcs-wh-load .card-head .muted{display:block;margin-top:4px;font-size:11px}
 .gcs-wh-load .actions{display:flex;gap:6px;flex-wrap:wrap}
+.gcs-stock-nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-bottom:12px}
+.gcs-stock-nav .gcs-warehouse-back,.gcs-stock-nav .gcs-legacy-bar{margin:0}
+.gcs-stock-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-block:12px}
+.gcs-stock-field{flex:1 1 340px;min-width:0;display:flex;gap:6px}
+html body.gc-staff-os-shell #app .gc-main #view .gcs-stock-field .field{min-width:0;flex:1 1 auto;min-height:46px!important;font-size:16px!important}
+.gcs-stock-field input::-webkit-search-cancel-button{display:none}
+html body.gc-staff-os-shell #app .gc-main #view .gcs-stock-field [data-wh-clear]{flex:0 0 46px;min-width:46px;min-height:46px!important;padding:0!important;font-size:23px!important;line-height:1}
+.gcs-stock-count{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 8px;font-size:13px;color:var(--muted);font-weight:600}
+.gcs-stock-count bdi{font-variant-numeric:tabular-nums;color:var(--text);font-weight:800}
+.gcs-stock-count [data-wh-shown]{border-inline-start:1px solid var(--line2);padding-inline-start:8px}
+#view .gcs [data-wh-more]{width:100%;min-height:46px;margin-bottom:12px}
+#view .gcs [data-wh-more][hidden],#view .gcs [data-wh-clear][hidden],.gcs-stock-count [hidden]{display:none!important}
+.gcs-wh-load .gcs-shared{display:inline-block;padding:2px 6px;border:1px solid var(--line2);border-radius:6px;font-size:11px;white-space:normal}
+#whResults tr[data-item]:focus-visible{outline:2px solid var(--cyan2);outline-offset:-2px}
+html body.gc-staff-os-shell #app .gc-main #view .gcs-stock :is(.gcs-wh-load .actions .btn,[data-wh-more],.gcs-chip){min-height:44px!important}
+@media screen and (max-width:1365px){
+  html[dir=ltr] body.gc-staff-os-shell #app #view .gcs-stock .gl-record-table tbody td[data-heading],
+  html[dir=ltr] body.gc-staff-os-shell #app #view .gcs-stock .gl-record-table tbody td[data-heading]::before{text-align:left!important;direction:ltr}
+}
+@media(max-width:760px){
+  .gcs-stock-nav>*{flex:1 1 100%}
+  .gcs-stock .section-head .eyebrow,.gcs-stock .section-head p{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  html body.gc-staff-os-shell #app #view .gcs-stock .grid-kpi.gl-kpi.gcs-kpi{grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:6px!important}
+  html body.gc-staff-os-shell #app #view .gcs-stock .grid-kpi.gl-kpi .kpi{grid-column:span 2;align-content:center;gap:2px!important;padding:7px 10px!important;line-height:1.4}
+  .gcs-stock .gcs-kpi .kpi strong{text-align:match-parent}
+  html body.gc-staff-os-shell #app #view .gcs-stock .grid-kpi.gl-kpi:has(.kpi:nth-child(5):last-child) .kpi:nth-child(n+4){grid-column:span 3}
+  html body.gc-staff-os-shell #app #view .gcs-stock .grid-kpi.gl-kpi .kpi strong{font-size:16px!important}
+  #view .gcs-wh-load .card-head .actions{flex:1 1 100%}
+  #view .gcs-wh-load .actions .btn{flex:1;white-space:normal}
+  #view .gcs-stock-field .field::placeholder{font-size:13px}
+}
 .gcs-onway{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;border:1px dashed var(--line2);border-radius:14px;color:var(--muted);font-size:12px}
 .gcs-chip{min-height:32px;padding:4px 11px;border:1px solid var(--line2);border-radius:999px;background:rgba(255,255,255,.03);color:var(--text);font:700 11px/1.4 var(--font);cursor:pointer}
 .gcs-chip:hover,.gcs-chip:focus-visible{border-color:var(--cyan);outline:none}

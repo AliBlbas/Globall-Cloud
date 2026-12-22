@@ -86,8 +86,9 @@ const gcOf = (c: any) => String(c?.gc_code || c?.code || '').toUpperCase()
 async function peek(req: Request, hash: string) {
   const { data: link, error } = await service.from('customer_activation_links').select(LINK_COLUMNS).eq('token_hash', hash).maybeSingle()
   if (error) throw error
+  if (!link) return json(req, { error: 'This link cannot be used.', code: 'link_invalid' }, 404)
   const bad = linkState(link)
-  if (bad) return json(req, { error: 'This link cannot be used.', code: bad }, bad === 'link_invalid' ? 404 : 410)
+  if (bad) return json(req, { error: 'This link cannot be used.', code: bad }, 410)
   const customer = await customerOf(link)
   if (!customer) return json(req, { error: 'This link cannot be used.', code: 'link_invalid' }, 404)
   return json(req, { ok: true, gc_code: gcOf(customer), name: customer.name ?? null, expires_at: link.expires_at })

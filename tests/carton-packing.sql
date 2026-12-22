@@ -1,9 +1,12 @@
 -- Run with psql -Xq -d gc_work_test -f tests/carton-packing.sql on a disposable local cluster.
 \ir support/packing-fixture.sql
+\ir ../supabase/migrations/20261221185218_erbil_stock_totals.sql
 set local role anon;
+select fixture.denied($q$select * from public.gc_erbil_stock_totals$q$,'42501','no public stock counts');
 select fixture.denied($q$select * from public.cargo_packed_cartons$q$,'42501','no anonymous carton data');
 select fixture.denied($q$select * from public.gc_cargo_packing_rows$q$,'42501','anonymous cannot read parcel links');
 set local role authenticated;
+select fixture.denied($q$select * from public.gc_erbil_stock_totals$q$,'42501','staff must use the authorized stock endpoint');
 select fixture.denied($q$select public.cargo_seal_carton_v1(null,null,null,null,null,null,null)$q$,'42501','only backend can seal');
 select fixture.denied($q$select public.cargo_reopen_carton_v1(null,null,null,null)$q$,'42501','only backend can reopen');
 set local role service_role;
@@ -136,17 +139,26 @@ begin
     and (select count(*)=2 from public.gc_erbil_receipt_lines where id=any(b.item_ids) and scanned=1 and expected=1)
     and (select erbil_scanned_at is null from public.cargo_parcels where id=fixture.id(122)),
     'one scan reaches both lines but not other customers');
+  -- An old handover may have no scan. It must never offset another
+  -- customer's new arrival or mark an unscanned parcel as received.
+  update public.cargo_parcels set delivered_at=now() where id=fixture.id(122);
+  perform fixture.check_ok((select stock_cartons=1 and cartons_in_erbil=1 from public.gc_erbil_stock_totals where load_id=b.load_id),
+    'an unscanned delivery cannot subtract a different carton');
+  update public.cargo_parcels set delivered_at=null where id=fixture.id(122);
   r:=public.cargo_erbil_scan_v2('JTE30000000022',fixture.id(8),b.load_id,null,null);
   perform fixture.check_ok(r @> '{"kind":"carrier","first_scan":true,"load_cartons":{"expected":2,"in_erbil":2,"missing":0,"lines_complete":3}}',
     'ordinary waybill still works on a shared load');
   update public.cargo_load_items set delivered_at=now(), delivered_by=fixture.id(8) where id=b.item_id;
   perform fixture.check_ok((select cartons_delivered=0 from public.gc_erbil_load_totals where load_id=b.load_id)
+    and (select stock_cartons=2 from public.gc_erbil_stock_totals where load_id=b.load_id)
     and exists(select 1 from public.gc_current_inventory where parcel_id=b.id),'an incomplete shared handover keeps the physical carton in inventory');
   update public.cargo_load_items set delivered_at=now(), delivered_by=fixture.id(8) where id=any(b.item_ids) and id<>b.item_id;
   perform fixture.check_ok((select cartons_delivered=1 from public.gc_erbil_load_totals where load_id=b.load_id)
+    and (select stock_cartons=1 from public.gc_erbil_stock_totals where load_id=b.load_id)
     and not exists(select 1 from public.gc_current_inventory where parcel_id=b.id),'completed shared delivery counts once');
   update public.cargo_load_items set delivered_at=null, delivered_by=null where id=any(b.item_ids);
   perform fixture.check_ok((select count(delivered_at)=0 from public.cargo_parcels where packed_carton_id=b.id)
+    and (select stock_cartons=2 from public.gc_erbil_stock_totals where load_id=b.load_id)
     and (select count(*)=1 from public.gc_current_inventory where parcel_id=b.id),'manager correction restores the sealed carton once');
   r:=public.cargo_erbil_scan_v2('JTE30000000023',fixture.id(8),fixture.id(54),null,null);
   perform fixture.check_ok(r @> '{"cartons":{"expected":2,"in_erbil":1,"unlabelled":1,"missing":1,"complete":false}}','unlabelled cartons remain outstanding');

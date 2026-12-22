@@ -1,7 +1,31 @@
 // One list for unresolved work. Only verified staff can read their server
 // scope. Nothing is persisted on the device or written just by opening it.
-const {actor,word,bdi,instant,card,amount,grid,tools,btn,info,title,field,select,save,table}=window.GCTools;
+const {actor,word,bdi,instant,card,amount,grid,tools,btn,info,title,field,select,save,table,esc}=window.GCTools;
 const t=word({
+  findLabel:['ژمارەی گەیاندن یان ستیکەر','رقم التتبع أو الملصق','Waybill or sticker number'],
+  scanLabel:['سکانی لیبڵ','مسح الملصق','Scan label'],
+  lookupHint:['تەنها یەک بارکۆد پیشان بدە. گەڕان هیچ کاڵایەک تۆمار ناکات.','وجّه الكاميرا إلى باركود واحد. البحث لا يسجّل استلام البضاعة.','Show one barcode. Searching does not receive goods.'],
+  labelRequired:['ژمارەی تەواوی بارکۆدەکە بنووسە. کۆدی کڕیار بە تەنها بەس نییە.','أدخل رقم الباركود كاملاً. رمز العميل وحده لا يكفي.','Enter the full barcode number. A customer code alone is not enough.'],
+  clearLookup:['لابردنی ژمارە','إزالة الرقم','Clear number'],
+  notListed:['لە ئەنجامە هەڵبژێردراوەکاندا هیچ کارێک بۆ ئەم بارکۆدە نییە. ژمارە، لق و جۆری کار بپشکنە.',
+    'لا توجد مهمة مطابقة لهذا الباركود ضمن الخيارات الحالية. تحقق من الرقم والفرع ونوع المهمة.',
+    'No matching task in this selection. Check the number, branch and work type.'],
+  matchedLabel:['لیبڵی دۆزراوە','الملصق المطابق','Matching label'],
+  showLabel:['پیشاندانی لیبڵ','عرض الملصق','Show label'],
+  openCount:['کراوە','مفتوحة','Open'], shortMine:['هی من','لي','Mine'],
+  needIdentity:['پارسێلی پێویست بە پشکنینی وەرگر','طرود لمراجعة المستلم','Labels needing recipient checks'],
+  needScan:['سکانی ماوە','مسح متبقٍّ','Scans left'],
+  extraLabel:['لیبڵی زیادە','ملصقات زائدة','Surplus labels'],
+  byHand:['بەراوردکردن','مطابقة','Compare'],
+  progress:['بەراوردکراو','تمت المطابقة','Compared'],
+  remaining:['تەنها ماوەکان','المتبقي فقط','Still to check'],
+  checkAgain:['پەیوەندیی لیبڵ و ئەم ڕیزە پشتڕاست نەکرایەوە. بگەڕێوە و لیبڵەکە دووبارە بپشکنە.',
+    'تعذر تأكيد ارتباط الملصق بهذا البند. ارجع وتحقق من الملصق مجدداً.',
+    'Could not confirm this label still belongs to this line. Go back and check it again.'],
+  showAll:['هەموو ژمارەکان','كل الأرقام','All numbers'],
+  checkedAll:['هەموو ژمارەکان بەراورد کران. پێش پێشکەشکردنی بەڵگە، وەرگر بپشکنە.',
+    'تمت مطابقة كل الأرقام. تحقق من المستلم قبل تقديم الدليل.',
+    'All numbers compared. Verify the recipient before submitting evidence.'],
   receiptList:['لیستی وەرگرتنی هەولێر','قائمة الاستلام في أربيل','Erbil receiving list'],
   shortage:['سکانی وەرگرتنی ماوە','مسح الاستلام المتبقي','Outstanding receipt scans'],
   overage:['بارکۆدی زیادە','باركودات زائدة','Surplus labels'],
@@ -107,7 +131,8 @@ const summary=r=>{
     case 'cost':return flags(['quantity','price','carrier']);
     case 'inventory':return instant(f.started);
     case 'stock':return t('missing')+' '+amount(f.missing)+' · '+t('extra')+' '+amount(f.extra);
-    case 'shortage':case 'overage':return bdi(f.actual+' / '+f.expected,'ltr')+' · '+bdi(f.gc||'—','ltr');
+    case 'shortage':case 'overage':return bdi(f.actual+' / '+f.expected,'ltr')+' · '+bdi(f.gc||'—','ltr')+
+      '<small class="gw-gap">'+amount(Math.abs(f.expected-f.actual))+' '+t(r.kind==='shortage'?'needScan':'extraLabel')+'</small>';
     case 'proof':return bdi(f.day,'ltr')+' · '+flags(['photo','receiver']);
     case 'delay':return instant(f.since);
   }
@@ -119,42 +144,92 @@ const events=rows=>table([t('action'),t('auditBy'),t('summary'),t('reference'),t
   t(e.action)+(e.applicable===false?'<small>'+t('historic')+'</small>':'')+(e.kind?'<small>'+t(e.kind)+' · '+place(e.scope)+' · '+bdi(e.subject.slice(0,8))+'</small>':''),
   bdi(e.author)+'<small>'+instant(e.recorded_at)+'</small>',bdi(e.owner_name)+'<small>'+instant(e.deadline)+'</small>',
   bdi(e.document_ref),bdi(e.note)]));
+const labelKinds=['recipient','mismatch','shortage','overage'];
+const labelFilter=user=>!['finance','accountant'].includes(user.role);
+const labelNumber=value=>{
+  const normalized=window.gcLabelReader?.cleanTracking?.(value)||'';
+  return /^GC-?[0-9]+$/.test(normalized)?'':normalized;
+};
+const searchForm=(compare=false,value='')=>'<form class="gw-find" method="dialog" role="search" '+(compare?'data-match-form':'data-find-form')+'>'+
+  '<input type="search" name="tracking" inputmode="text" enterkeyhint="search" maxlength="120" dir="auto" spellcheck="false" '+
+  'autocapitalize="characters" autocomplete="off" aria-label="'+t('findLabel')+'" placeholder="'+t('findLabel')+'" value="'+esc(value)+'">'+
+  '<button type="submit" class="gb-button'+(compare?'':' gb-main')+'">'+t(compare?'byHand':'search')+'</button></form>';
+const scanIcon='<svg width="21" height="21" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+
+  '<path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M7 8v8m3-8v8m4-8v8m3-8v8"/></svg>';
+function shortcuts(r,filter){
+  const metric=(key,caption,n)=>'<button type="button" data-work-filter="'+key+'" aria-pressed="'+(filter===key)+'">'+
+    '<strong>'+amount(n)+'</strong><span>'+t(caption)+'</span></button>';
+  const counts=r.counts;
+  const actions=[['recipients','needIdentity',counts.recipient_labels],['shortage','needScan',counts.missing_scans],
+    ['overage','extraLabel',counts.surplus_labels]].filter(([, ,n])=>n>0);
+  return '<div class="gw-stats">'+[['active','openCount'],['mine','shortMine'],['late','late'],['unassigned','unassigned']]
+    .map(([k,caption])=>metric(k,caption,counts[k])).join('')+'</div>'+
+    (actions.length?'<div class="gw-checks">'+actions.map(row=>metric(...row)).join('')+'</div>':'');
+}
 function list(c,r){
   const f=c.params.filter||'active',scope=c.params.branch||'all';
-  const filters=['active','mine','late','pending','unassigned','recipients','finance','warehouse','delivery','reviewed'];
-  const stats=k=>card(t(k),amount(r.counts[k]),'',r.counts[k]&&['late','unassigned'].includes(k)?'gb-warn':'');
-  return (c.params.load_id?tools(btn(t('release'),'data-all-loads'))+info(t('scope')):'')+
-    grid(...['active','mine','late','unassigned'].map(stats))+
-    '<div class="gb-form">'+select(t('category'),'filter',filters.map(x=>[x,t(x)]),f,'data-queue-filter')+
-    select(t('branch'),'branch',['all','dubai','hawler','china','usa','unassigned'].map(x=>[x,place(x)]),scope,'data-queue-branch')+'</div>'+
-    tools(manage(c.owner)?btn(t('history'),'data-history'):'',t('total')+' '+amount(r.total)+' · '+instant(r.checked_at))+
-    table([t('category'),t('branch'),t('owner'),t('status'),t('open')],r.rows.map((x,i)=>[
+  const tracking=c.params.tracking;
+  const filters=['active','mine','late','pending','unassigned','recipients','shortage','overage','finance','warehouse','delivery','reviewed'];
+  const finder=labelFilter(c.owner)?searchForm(false,tracking)+'<div data-find-message role="status"></div>':'';
+  const scopeBar=c.params.load_id?tools(t('scope'),btn(t('release'),'data-all-loads')):'';
+  const controls='<div class="gb-form gw-controls">'+select(t('category'),'filter',filters.map(x=>[x,t(x)]),f,'data-queue-filter')+
+    select(t('branch'),'branch',['all','dubai','hawler','china','usa','unassigned'].map(x=>[x,place(x)]),scope,'data-queue-branch')+'</div>';
+  const reset=tracking?tools(btn(t('clearLookup'),'data-clear-lookup'),bdi(tracking,'ltr')):'';
+  if(r.failed)return finder+scopeBar+reset+info(t('error'),'gb-warn');
+  const results=tracking&&!r.total?info(t('notListed'),'gb-warn'):
+    '<div class="gw-rows">'+table([t('category'),t('branch'),t('owner'),t('status'),t('open')],r.rows.map((x,i)=>[
       '<strong>'+t(x.kind)+'</strong><small>'+summary(x)+'</small>',place(x.scope)+'<small>'+label(x)+'</small>',
       (x.owner_name?bdi(x.owner_name):t('unassigned'))+'<small>'+instant(x.deadline)+'</small>',status(x),
-      btn(t('open'),'data-work-row="'+i+'"',true)]))+
-    pages(r,(r.page+1)*12<r.total);
+      btn(t('open'),'data-work-row="'+i+'"',true)]))+'</div>';
+  return finder+scopeBar+reset+'<div data-queue-results>'+
+    (tracking?'':shortcuts(r,f))+controls+
+    '<div class="gw-total" role="status">'+t('total')+' '+amount(r.total)+' · '+instant(r.checked_at)+'</div>'+
+    results+pages(r,(r.page+1)*12<r.total)+'</div>';
 }
 
 // The camera compares the whole line. Keep the phone's document small
 // and replace just this portion when changing pages so form drafts survive.
 const unitPageSize=20;
+const visibleUnits=r=>r.details.units.map((_,i)=>i).filter(i=>!r.pendingOnly||!r.compared.has(i));
 function unitTable(r){
-  const all=r.details.units;
+  const all=visibleUnits(r);
+  if(!all.length)return info(t('checkedAll'),'gb-good');
+  r.unitStart=Math.min(r.unitStart||0,Math.floor((all.length-1)/unitPageSize)*unitPageSize);
   const start=r.unitStart||0, end=Math.min(all.length,start+unitPageSize);
   const nav=all.length<=unitPageSize?'':tools(
     start?btn(t('prev'),'data-unit-step="-1"'):'',
     bdi((start+1)+'–'+end+' / '+all.length,'ltr'),
     end<all.length?btn(t('next'),'data-unit-step="1"'):'');
-  return nav+table([t('category'),t('code'),'GC'],all.slice(start,end).map((x,i)=>[
-    t(x.kind==='sticker'?'labels':'parcels'),bdi(x.tracking_number,'ltr')+
-      '<small data-unit="'+(start+i)+'">'+(r.compared.has(start+i)?'✓ '+t('compared'):'')+'</small>',bdi(x.gc_code,'ltr')]));
+  return nav+table([t('category'),t('code'),'GC'],all.slice(start,end).map(i=>{
+    const x=r.details.units[i];
+    return [t(x.kind==='sticker'?'labels':'parcels'),bdi(x.tracking_number,'ltr')+
+      '<small data-unit="'+i+'"'+(i===r.located?' data-located':'')+(r.compared.has(i)?' data-checked':'')+'>'+
+      (r.compared.has(i)?'✓ '+t('compared'):i===r.located?t('matchedLabel'):'')+'</small>',bdi(x.gc_code,'ltr')];
+  }));
 }
+const tally=r=>r.compared.size+' / '+r.details.units.length;
 function units(r){
-  if(!r.details)return '';
+  if(!r.details||!r.details.units.length)return r.details?tools(bdi(r.details.name),bdi(r.details.code,'ltr')):'';
   r.compared||=new Set();
+  if(!r.known){
+    r.known=new Map();
+    for(const [i,unit] of r.details.units.entries()){
+      const code=labelNumber(unit.tracking_number);
+      // Ambiguous source values can never count as a successful comparison.
+      if(code)r.known.set(code,r.known.has(code)?null:i);
+    }
+    // A search points to the label but never counts it as evidence.
+    const focus=r.known.get(r.tracking);
+    if(Number.isInteger(focus)){
+      r.located=focus;
+      r.unitStart=Math.floor(focus/unitPageSize)*unitPageSize;
+    }
+  }
   return title(t('units'))+tools(bdi(r.details.name),bdi(r.details.code,'ltr'))+
-    (r.details.units.length?info(t('local'))+tools(btn(t('match'),'data-compare',true))+
-      '<div role="status" data-comparison></div>':'')+
+    info(t('local'))+tools(btn(scanIcon+t('match'),'data-compare',true),
+      '<span data-tally role="status">'+t('progress')+' '+bdi(tally(r),'ltr')+'</span>',
+      btn(t(r.pendingOnly?'showAll':'remaining'),'data-pending-units aria-pressed="'+!!r.pendingOnly+'"'))+
+    searchForm(true)+'<div role="status" data-comparison></div>'+
     '<div data-unit-list>'+unitTable(r)+'</div>';
 }
 const form=(op,body,caption=t(op))=>'<form class="gb-form" data-work-action="'+op+'">'+body+save(caption)+'</form>';
@@ -191,13 +266,17 @@ function actions(r){
 }
 function detail(r){
   const x=r.row;
+  const unitSection=units(r);
+  const match=r.tracking?bdi(r.tracking,'ltr'):'';
   return title(t(x.kind)+' · '+label(x))+
+    (Number.isInteger(r.located)?tools(btn(t('showLabel'),'data-show-label'),match):
+      match?info(t('matchedLabel')+' · '+match):'')+
     grid(card(t('branch'),place(x.scope),status(x)),card(t('owner'),x.owner_name?bdi(x.owner_name):t('unassigned'),instant(x.deadline)))+
     info(summary(x)+(x.facts.item?' · '+bdi(x.facts.item):''))+
     (['shortage','overage'].includes(x.kind)?info(t(x.kind==='shortage'?'compareShort':'compareExtra'),'gb-warn'):'')+
     (window.gcCargoKit && ['shortage','overage','recipient','mismatch'].includes(x.kind)?tools(btn(t('compareLine'),'data-view-line',true),
       x.kind==='shortage' && x.load_id && window.gcCargoOps?.receiptList?btn(t('receiptList'),'data-receive-line'):''):'')+
-    units(r)+(r.events.length?title(t('history'))+events(r.events):'')+actions(r)+
+    unitSection+(r.events.length?title(t('history'))+events(r.events):'')+actions(r)+
     info(t('subject')+' · '+bdi(x.subject,'ltr'));
 }
 function sourceOf(r){
@@ -215,37 +294,65 @@ export async function load(c,p){
   if(!['list','history','detail'].includes(action))throw Error('invalid');
   const data=action==='detail'?{kind:p.kind,subject:p.subject}:action==='history'?{page:p.page||0}:
     {filter:p.filter||'active',branch:p.branch||'all',load_id:p.load_id||null,page:p.page||0};
-  const r=await request(c.owner,{action,...data});
+  if(p.tracking&&action!=='history'){
+    if(!labelFilter(c.owner)||labelNumber(p.tracking)!==p.tracking)throw Error('invalid');
+    Object.assign(data,{tracking:p.tracking,load_id:p.load_id||null,branch:p.branch||'all'});
+  }
+  let r;
+  try{
+    r=await request(c.owner,{action,...data});
+    if(data.tracking&&r.tracking!==data.tracking)throw Error('invalid');
+    if(data.tracking){
+      const rows=action==='detail'?[r.row]:r.rows;
+      if(!Array.isArray(rows)||!rows.every(x=>valid(x)&&labelKinds.includes(x.kind)&&
+        (data.branch==='all'||data.branch===x.scope)&&(!data.load_id||data.load_id===x.load_id)))throw Error('invalid');
+    }
+  }catch(e){
+    if(data.tracking&&e.message!=='forbidden')return {action,failed:true};
+    throw e;
+  }
   const safe=action==='detail'?valid(r.row)&&Array.isArray(r.choices)&&Array.isArray(r.events)&&
     r.row.kind===p.kind&&r.row.subject===p.subject&&Number.isFinite(Date.parse(r.now))&&(!r.details||Array.isArray(r.details.units)):
     action==='history'?Array.isArray(r.events)&&r.page===data.page:
     Array.isArray(r.rows)&&r.rows.every(valid)&&r.page===data.page&&r.counts&&Number.isInteger(r.total);
-  if(!safe)throw Error('invalid');
+  if(!safe){
+    if(data.tracking)return {action,failed:true};
+    throw Error('invalid');
+  }
   return {...r,action};
 }
 export function draw(c,r){
-  if(r.action==='detail')return detail(r);
+  if(r.action==='detail')return r.failed?info(t('checkAgain'),'gb-warn'):detail(r);
   if(r.action==='history')return title(t('history'))+events(r.events.slice(0,12))+pages(r,r.events.length>12);
   return list(c,r);
 }
 
-async function compare(c,r,button){
-  if(!c.current()||c.camera||c.busy)return;
-  // This session can only compare numbers from the currently open row.
-  // The acceptance path for goods and its offline journal are never called.
-  const lr=window.gcLabelReader, message=c.box.querySelector('[data-comparison]');
-  if(!lr?.live||!lr?.cleanTracking){message.textContent=t('cameraFail');return}
-  const known=new Map();
-  // Mark exact numbers only. Duplicate values in a bad source record
-  // cannot be used to check off several stickers in one scan.
-  for(const [i,unit] of r.details.units.entries()){
-    const code=lr.cleanTracking(unit.tracking_number);
-    if(code)known.set(code,known.has(code)?null:i);
+// Only a search on the main list reaches the server. Within a task all
+// comparisons, by keyboard or camera, stay local to the open dialog.
+function matchNumber(c,r,code){
+  const index=r.known.get(code),matches=Number.isInteger(index);
+  const text=code?t(matches?'found':index===null?'ambiguous':'absent')+' · '+bdi(code,'ltr'):t('labelRequired');
+  if(matches){
+    r.compared.add(index);
+    if(!r.pendingOnly)r.unitStart=Math.floor(index/unitPageSize)*unitPageSize;
+    const cell=c.box.querySelector('[data-unit="'+index+'"]');
+    if(cell){
+      cell.setAttribute('data-checked','');
+      cell.textContent='✓ '+t('compared');
+    }
+    c.box.querySelector('[data-tally]').innerHTML=t('progress')+' '+bdi(tally(r),'ltr');
   }
-  if(!known.size){message.textContent=t('cameraFail');return}
+  c.box.querySelector('[data-comparison]').innerHTML=info(text,matches?'gb-good':'gb-warn');
+  return {matches,text};
+}
+const lookup=(c,tracking)=>c.go({...c.params,tracking,page:0});
+async function scan(c,r,button){
+  if(!c.current()||c.camera||c.busy)return;
+  const searching=r.action==='list', lr=window.gcLabelReader;
+  const message=c.box.querySelector(searching?'[data-find-message]':'[data-comparison]');
+  if(!lr?.live||!lr.cleanTracking){message.textContent=t('cameraFail');return}
   const ticket=c.ticket;
-  let active=true,controller,last='',lastMatch;
-  const progress=()=>controller.setCount(r.compared.size+' / '+r.details.units.length);
+  let active=true,controller,last='';
   const current=()=>active&&c.current()&&ticket===c.ticket;
   const clear=()=>{
     active=false;
@@ -259,34 +366,29 @@ async function compare(c,r,button){
   message.textContent='';
   try{
     controller=await lr.live({
-      host:c.dialog, title:t('match'), hint:t('finder'),
+      host:c.dialog,title:t(searching?'scanLabel':'match'),hint:t(searching?'lookupHint':'finder'),
       onCode(code){
         if(!current()||!controller)return 'retry';
-        const value=lr.cleanTracking(code);
-        const index=known.get(value),matches=Number.isInteger(index);
+        const value=labelNumber(code);
+        if(searching){
+          if(!value){controller.setStatus(t('labelRequired'),'bad');return 'skip'}
+          controller.stop();
+          if(c.current()&&ticket===c.ticket)lookup(c,value);
+          return true;
+        }
         // Returning to the same sticker after a different one should
-        // immediately replace the warning, without increasing the count.
+        // replace the warning without increasing the count.
         if(last&&last!==code)controller.forget(last);
         last=code;
-        if(matches){
-          lastMatch=index;
-          r.compared.add(index);
-          const cell=c.box.querySelector('[data-unit="'+index+'"]');
-          if(cell)cell.textContent='✓ '+t('compared');
-          progress();
-        }
-        const text=t(matches?'found':index===null?'ambiguous':'absent')+' · '+bdi(value,'ltr');
+        const {matches,text}=matchNumber(c,r,value);
+        controller.setCount(tally(r));
         controller.setStatus(text,matches?'ok':'bad');
-        message.innerHTML=info(text,matches?'gb-good':'gb-warn');
         return matches || 'skip';
       },
       onClose(){
         if(!current())return;
         clear();
-        if(lastMatch!==undefined){
-          r.unitStart=Math.floor(lastMatch/unitPageSize)*unitPageSize;
-          c.box.querySelector('[data-unit-list]').innerHTML=unitTable(r);
-        }
+        if(!searching)c.box.querySelector('[data-unit-list]').innerHTML=unitTable(r);
         button.focus({preventScroll:true});
       },
     });
@@ -294,11 +396,36 @@ async function compare(c,r,button){
     c.camera=controller;
     const counter=controller.el?.querySelector('.gc-lr-live-count');
     if(counter)counter.dir='ltr';
-    progress();
+    if(!searching)controller.setCount(tally(r));
     controller.el?.querySelector('.gc-lr-done')?.focus({preventScroll:true});
   }catch{
-    if(current()){clear();controller?.stop();message.textContent=t('cameraFail')}
+    // The real reader also invokes onClose on permission or startup failure.
+    if(current()){clear();controller?.stop()}
+    if(c.current()&&ticket===c.ticket&&message.isConnected)message.textContent=t('cameraFail');
   }
+}
+function bindFinder(c,r,form){
+  const input=form.elements.tracking;
+  const searching=r.action==='list';
+  const message=c.box.querySelector(searching?'[data-find-message]':'[data-comparison]');
+  const results=c.box.querySelector('[data-queue-results]');
+  form.oninput=()=>{
+    message.textContent='';
+    // A newly typed code must not leave an old match actionable.
+    const value=labelNumber(input.value);
+    if(results)results.hidden=value!==(c.params.tracking||'')||!!input.value&&!value;
+  };
+  form.onsubmit=event=>{
+    event.preventDefault();
+    if(!c.current()||c.camera||c.busy||!form.isConnected)return;
+    const value=labelNumber(input.value);
+    if(!value){message.innerHTML=info(t('labelRequired'),'gb-warn');input.select();return}
+    if(searching)return lookup(c,value);
+    const {matches}=matchNumber(c,r,value);
+    if(matches)c.box.querySelector('[data-unit-list]').innerHTML=unitTable(r);
+    input.focus({preventScroll:true});
+    input.select();
+  };
 }
 function payload(c,x,op,data,key){
   const p={action:op,kind:x.kind,subject:x.subject,revision:x.revision,version:x.version,
@@ -317,32 +444,63 @@ function payload(c,x,op,data,key){
 export function bind(c,r){
   const q=s=>c.box.querySelector(s),each=(s,fn)=>c.box.querySelectorAll(s).forEach(fn);
   const click=(s,handler)=>{const el=q(s);if(el)el.onclick=()=>{if(c.current()&&!c.busy&&!c.camera)handler(el)}};
-  if(r.action!=='list'){
-    const bar=q('[data-work-refresh]').parentElement;
+  const bar=q('[data-work-refresh]').parentElement;
+  if(r.action==='list'){
+    if(labelFilter(c.owner))bar.insertAdjacentHTML('afterbegin',btn(scanIcon+t('scanLabel'),'data-find-scan',true));
+    if(manage(c.owner))bar.insertAdjacentHTML('beforeend',btn(t('history'),'data-history'));
+    click('[data-find-scan]',button=>scan(c,r,button));
+    click('[data-clear-lookup]',()=>lookup(c,undefined));
+    each('[data-work-filter]',el=>el.onclick=()=>{
+      if(c.current()&&!c.camera&&!c.busy)c.go({...c.params,filter:el.dataset.workFilter,page:0});
+    });
+  }else{
     bar.insertAdjacentHTML('afterbegin',back());
     if(r.row)bar.insertAdjacentHTML('beforeend',sourceLink(r.row));
     click('[data-work-back]',()=>c.go(c.params.back||{}));
   }
+  each('[data-find-form],[data-match-form]',form=>bindFinder(c,r,form));
   click('[data-history]',()=>c.go({action:'history',back:c.params}));
-  click('[data-all-loads]',()=>c.go({}));
+  click('[data-all-loads]',()=>c.go({...c.params,load_id:null,page:0}));
   each('[data-page]',el=>el.onclick=()=>c.go({...c.params,page:r.page+Number(el.dataset.page)}));
   each('[data-queue-filter],[data-queue-branch]',el=>el.onchange=()=>c.go({...c.params,[el.name]:el.value,page:0}));
   each('[data-work-row]',el=>el.onclick=()=>{
+    if(!c.current()||c.camera||c.busy||el.closest('[hidden]'))return;
     const {kind,subject}=r.rows[Number(el.dataset.workRow)];
-    c.go({action:'detail',kind,subject,back:c.params});
+    const {tracking,load_id,branch}=c.params;
+    c.go({action:'detail',kind,subject,tracking,load_id,branch,back:c.params});
   });
-  if(r.action!=='detail')return;
+  if(r.action!=='detail'||r.failed)return;
   const list=q('[data-unit-list]');
   if(list)list.onclick=e=>{
     const step=e.target.closest('[data-unit-step]');
     if(!step||!c.current()||c.camera||c.busy)return;
     const start=(r.unitStart||0)+unitPageSize*Number(step.dataset.unitStep);
-    if(!Number.isInteger(start)||start<0||start>=r.details.units.length)return;
+    if(!Number.isInteger(start)||start<0||start>=visibleUnits(r).length)return;
     r.unitStart=start;
     list.innerHTML=unitTable(r);
     list.querySelector('[data-unit-step]')?.focus({preventScroll:true});
   };
-  click('[data-compare]',button=>compare(c,r,button));
+  click('[data-compare]',button=>scan(c,r,button));
+  const showUnits=(pending,start)=>{
+    r.pendingOnly=pending;
+    r.unitStart=start;
+    const button=q('[data-pending-units]');
+    button.setAttribute('aria-pressed',String(r.pendingOnly));
+    button.textContent=t(r.pendingOnly?'showAll':'remaining');
+    list.innerHTML=unitTable(r);
+  };
+  click('[data-pending-units]',()=>showUnits(!r.pendingOnly,0));
+  click('[data-show-label]',()=>{
+    showUnits(false,Math.floor(r.located/unitPageSize)*unitPageSize);
+    const row=list.querySelector('[data-located]')?.closest('tr');
+    if(!row)return;
+    row.tabIndex=-1;
+    row.focus({preventScroll:true});
+    // Scrolling the native dialog itself can move its close button offscreen.
+    const body=row.closest('.gb-body');
+    const pane=body.getBoundingClientRect(),target=row.getBoundingClientRect();
+    body.scrollTop+=target.top-pane.top-Math.max(0,(pane.height-target.height)/2);
+  });
   click('[data-receive-line]',()=>{
     if(!c.current()||c.busy||c.camera)return;
     c.dialog.close();

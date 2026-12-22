@@ -1131,10 +1131,10 @@ const customerKey = (row: Record<string, unknown>) => importGc(row.gc_code) ?? i
 
 async function onboardingCustomers(client: SupabaseClient) {
   const rows: any[] = []
-  for (let from = 0; from < 20000; from += 1000) {
+  for (let from = 0; ; from += 1000) {
     const { data, error } = await client.from('customer_directory')
       .select('id,code,gc_code,normalized_gc_code,name,phone,whatsapp_phone,auth_user_id,is_active,created_at')
-      .order('created_at', { ascending: true }).range(from, from + 999)
+      .order('created_at', { ascending: true }).order('id').range(from, from + 999)
     if (error) throw error
     rows.push(...(data ?? []))
     if ((data ?? []).length < 1000) break
@@ -1144,10 +1144,10 @@ async function onboardingCustomers(client: SupabaseClient) {
 
 // Preview (apply: false) or save (apply: true) a list of GC code + phone rows.
 // A phone already on file is only replaced with overwrite: true.
-async function importCustomerPhones(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null }) {
+async function importCustomerPhones(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null }, req: Request) {
   const input = Array.isArray(payload.rows) ? payload.rows : null
-  if (!input || !input.length) throw responseError('Add at least one row (GC code and phone).', 400)
-  if (input.length > MAX_PHONE_ROWS) throw responseError(`At most ${MAX_PHONE_ROWS} rows at a time.`, 400)
+  if (!input || !input.length) throw responseError('Add at least one row (GC code and phone).', 400, req)
+  if (input.length > MAX_PHONE_ROWS) throw responseError(`At most ${MAX_PHONE_ROWS} rows at a time.`, 400, req)
   const apply = payload.apply === true
   const overwrite = payload.overwrite === true
   const customers = await onboardingCustomers(client)
@@ -1157,13 +1157,21 @@ async function importCustomerPhones(client: SupabaseClient, payload: JsonRecord,
   for (const c of customers) {
     const k = customerKey(c)
     if (!k) continue
-    if (!byGc.has(k)) byGc.set(k, c)
+    // Two directory records can normalize to the same code (e.g. leading zeros).
+    // Do not pick the first one when that happens.
+    byGc.set(k, byGc.has(k) ? null : c)
     own(importPhone(c.phone), k); own(importPhone(c.whatsapp_phone), k)
   }
   const parsed = input.map((r: any, i: number) => {
-    const rawGc = String(r?.gc_code ?? r?.code ?? '').trim().slice(0, 40)
-    const rawPhone = String(r?.phone ?? '').trim().slice(0, 40)
-    return { line: Number.isInteger(r?.line) ? r.line : i + 1, rawGc, rawPhone, gc: importGc(rawGc), phone: importPhone(rawPhone) }
+    // Validate the entire cell before limiting what is echoed in an error row.
+    // Keep legitimate local formatting, but never join two values or a formula.
+    const rawGc = String(r?.gc_code ?? r?.code ?? '').trim()
+    const rawPhone = String(r?.phone ?? '').trim()
+    const multiple = r?.multiple_values === true
+    const gc = !multiple && rawGc.length <= 40 && !/[\r\n=]/.test(rawGc) ? importGc(rawGc) : null
+    const validCell = !multiple && rawPhone.length <= 60 && /^[0-9+(). \u200e\u200f\u061c\u2010-\u2015-]+$/.test(asciiDigits(rawPhone.normalize('NFKC')))
+    return { line: Number.isInteger(r?.line) ? r.line : i + 1, rawGc: rawGc.slice(0, 40), rawPhone: rawPhone.slice(0, 60),
+      gc, phone: validCell ? importPhone(rawPhone) : null, multiple }
   })
   const filePhones = new Map<string, Set<string>>()
   for (const p of parsed) {
@@ -1176,11 +1184,12 @@ async function importCustomerPhones(client: SupabaseClient, payload: JsonRecord,
   const rows = parsed.map((p) => {
     const customer = p.gc ? byGc.get(p.gc) ?? null : null
     let status: string
-    if (!p.gc) status = 'invalid_gc'
+    if (p.multiple) status = 'multiple_values'
+    else if (!p.gc) status = 'invalid_gc'
     else if (!p.phone) status = 'invalid_phone'
     else if ((filePhones.get(p.gc)?.size ?? 0) > 1) status = 'conflict'
     else if (seen.has(p.gc)) status = 'duplicate'
-    else if (!customer) status = 'not_found'
+    else if (!customer) status = byGc.has(p.gc) ? 'ambiguous_gc' : 'not_found'
     else {
       seen.add(p.gc)
       const current = importPhone(customer.phone)
@@ -1189,42 +1198,74 @@ async function importCustomerPhones(client: SupabaseClient, payload: JsonRecord,
       else status = overwrite ? 'change' : 'different'
     }
     const shared = p.phone ? [...(owners.get(p.phone) ?? [])].filter((g) => g !== p.gc) : []
+    const whatsapp = importPhone(customer?.whatsapp_phone)
     return {
-      line: p.line, gc_code: p.gc ?? p.rawGc, phone: p.phone ?? p.rawPhone, status,
+      line: p.line, gc_code: normalizeGcCode(customer?.gc_code ?? customer?.code) ?? p.gc ?? p.rawGc,
+      phone: p.phone ?? p.rawPhone, status,
       customer_id: customer?.id ?? null, name: customer?.name ?? null, current_phone: customer?.phone ?? null,
       inactive: customer ? customer.is_active !== true : false, shared_with: shared.slice(0, 5),
-      _prev: customer?.phone ?? null,
+      separate_whatsapp: Boolean(whatsapp && whatsapp !== p.phone),
+      _before: customer ? {
+        phone: customer.phone ?? null, whatsapp_phone: customer.whatsapp_phone ?? null,
+        gc_code: customer.gc_code ?? null, code: customer.code ?? null, normalized_gc_code: customer.normalized_gc_code ?? null,
+        is_active: customer.is_active ?? null, auth_user_id: customer.auth_user_id ?? null,
+      } : null,
     }
   })
+  // Bind the preview to the operator, inputs, overwrite setting and the directory
+  // values that produced it. Reject a stale batch before starting any updates.
+  // The digest is a revision check only. Authorization remains Super Admin only.
+  const reviewId = await sha256Hex(JSON.stringify([actor.id, overwrite, parsed, rows]))
+  if (apply && payload.review_id !== reviewId) {
+    throw responseError('The contact list changed or the review is missing. Refresh and review again.', 409, req)
+  }
   if (apply) {
     const todo = rows.filter((r) => r.status === 'new' || r.status === 'change')
     for (let i = 0; i < todo.length; i += 20) {
       await Promise.all(todo.slice(i, i + 20).map(async (r) => {
-        // Only if the phone on file is still what the preview saw.
-        let q = client.from('customer_directory').update({ phone: r.phone }).eq('id', String(r.customer_id))
-        q = r._prev === null || r._prev === undefined ? q.is('phone', null) : q.eq('phone', String(r._prev))
+        // Also protect the interval between checking the batch and writing this row.
+        if (!r._before || !r.customer_id) { r.status = 'changed_meanwhile'; return }
+        let q = client.from('customer_directory').update({ phone: r.phone }).eq('id', r.customer_id)
+        for (const [column, value] of Object.entries(r._before)) {
+          q = value === null ? q.is(column, null) : q.eq(column, value)
+        }
         const { data, error } = await q.select('id')
         if (error) { r.status = 'failed'; console.error('phone import row failed', toErrorMessage(error)); return }
         r.status = (data ?? []).length ? (r.status === 'new' ? 'set' : 'changed') : 'changed_meanwhile'
       }))
     }
   }
-  const out = rows.map(({ _prev, ...r }) => r)
+  const out = rows.map(({ _before, ...r }) => r)
   const summary: Record<string, number> = {}
   for (const r of out) summary[r.status] = (summary[r.status] ?? 0) + 1
   if (apply) await logActivity(client, actor.id, actor.name, 'import_customer_phones', null, { rows: out.length, overwrite, ...summary })
-  return { ok: true, applied: apply, overwrite, summary, rows: out }
+  return { ok: true, applied: apply, overwrite, review_id: reviewId, summary, rows: out }
 }
 
 // Customers for the onboarding screen, with their activation-link history.
-async function listInvites(client: SupabaseClient) {
-  const customers = await onboardingCustomers(client)
+// A single customer may have the same number twice. Only distinct owners count.
+// Include inactive records, since their old phone numbers may still be on file.
+function sharedInviteNumbers(customers: any[]) {
+  const owners = new Map<string, string>()
+  const shared = new Set<string>()
+  for (const c of customers) {
+    for (const phone of [importPhone(c.whatsapp_phone), importPhone(c.phone)]) {
+      if (!phone) continue
+      if (owners.has(phone) && owners.get(phone) !== c.id) shared.add(phone)
+      else owners.set(phone, c.id)
+    }
+  }
+  return shared
+}
+
+async function invitationHistory(client: SupabaseClient, ids?: string[]) {
   const links = new Map<string, any>()
   const now = Date.now()
-  for (let from = 0; from < 50000; from += 1000) {
-    const { data, error } = await client.from('customer_activation_links')
+  for (let from = 0; ; from += 1000) {
+    let query = client.from('customer_activation_links')
       .select('directory_customer_id,created_at,expires_at,used_at,revoked_at')
-      .order('created_at', { ascending: false }).range(from, from + 999)
+    if (ids) query = query.in('directory_customer_id', ids)
+    const { data, error } = await query.order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + 999)
     if (error) throw error
     for (const r of data ?? []) {
       const k = String(r.directory_customer_id)
@@ -1236,11 +1277,20 @@ async function listInvites(client: SupabaseClient) {
     }
     if ((data ?? []).length < 1000) break
   }
+  return links
+}
+
+async function listInvites(client: SupabaseClient) {
+  const customers = await onboardingCustomers(client)
+  const links = await invitationHistory(client)
+  const shared = sharedInviteNumbers(customers)
   return {
     ok: true, expires_in_days: ACTIVATION_DAYS,
     customers: customers.map((c) => ({
-      id: c.id, gc_code: customerKey(c) ?? normalizeGcCode(c.gc_code ?? c.code), name: c.name ?? null,
+      // Use the exact login code, including leading zeros, as in bindCustomerAuth.
+      id: c.id, gc_code: normalizeGcCode(c.gc_code ?? c.code), name: c.name ?? null,
       phone: importPhone(c.whatsapp_phone) ?? importPhone(c.phone), raw_phone: txt(c.phone),
+      shared_phone: shared.has(importPhone(c.whatsapp_phone) ?? importPhone(c.phone) ?? ''),
       has_account: Boolean(c.auth_user_id), is_active: c.is_active === true,
       invite: links.get(String(c.id)) ?? null,
     })),
@@ -1297,11 +1347,36 @@ async function inviteCustomers(client: SupabaseClient, payload: JsonRecord, acto
   const ids = Array.isArray(payload.ids) ? [...new Set(payload.ids.map((v) => String(v ?? '').trim().toLowerCase()).filter((v) => UUID_RE.test(v)))] : []
   if (!ids.length) throw responseError('Choose at least one customer.', 400)
   if (ids.length > MAX_INVITES_PER_CALL) throw responseError(`At most ${MAX_INVITES_PER_CALL} customers per request.`, 400)
-  const { data, error } = await client.from('customer_directory').select('id,code,gc_code,name,phone,whatsapp_phone,auth_user_id,is_active').in('id', ids)
-  if (error) throw error
-  const byId = new Map((data ?? []).map((r: any) => [String(r.id).toLowerCase(), r]))
+  // Recheck before binding an account or replacing an outstanding link.
+  // Older consoles may omit the preview for unambiguous destinations only.
+  const review = new Map<string, JsonRecord>()
+  if (payload.review !== undefined) {
+    if (!Array.isArray(payload.review) || payload.review.length !== ids.length) throw responseError('Review the selected customers again.', 400)
+    for (const entry of payload.review) {
+      if (!entry || !ids.includes(entry.id) || review.has(entry.id)) throw responseError('Invalid recipient review.', 400)
+      review.set(entry.id, entry)
+    }
+  }
+  const customers = await onboardingCustomers(client)
+  const shared = sharedInviteNumbers(customers)
+  const byId = new Map(customers.map(c => [String(c.id).toLowerCase(), c]))
+  const history = await invitationHistory(client, ids)
   const results = []
-  for (const id of ids) results.push(await inviteOne(client, byId.get(id) ?? null, id, actor))
+  for (const id of ids) {
+    const c = byId.get(id)
+    const current = history.get(id)
+    const expected = review.get(id)
+    const gc = c ? normalizeGcCode(c.gc_code ?? c.code) : null
+    const phone = importPhone(c?.whatsapp_phone) ?? importPhone(c?.phone)
+    const skip = (reason: string) => ({ id, gc_code: gc, status: 'skipped', reason })
+    if (current?.activated_at) results.push(skip('already_activated'))
+    else if (expected && (!c || expected.gc_code !== gc || expected.phone !== phone ||
+      expected.has_account !== Boolean(c.auth_user_id) || expected.last_link_at !== (current?.last_sent_at ?? null))) {
+      results.push(skip('recipient_changed'))
+    } else if (phone && shared.has(phone) && !(ids.length === 1 && expected && payload.confirm_shared === true)) {
+      results.push(skip('shared_phone'))
+    } else results.push(await inviteOne(client, c ?? null, id, actor))
+  }
   const summary: Record<string, number> = {}
   for (const r of results) summary[r.status] = (summary[r.status] ?? 0) + 1
   return { ok: true, results, summary, expires_in_days: ACTIVATION_DAYS }
@@ -1695,7 +1770,7 @@ Deno.serve(async (req) => {
       if (!isSuperAdmin) return json({ error: 'Only Super Admin can onboard customers' }, { status: 403 }, req)
       const onboardingActor = { id: staffRow.id, name: staffRow.full_name }
       if (action === 'invites') return json(await listInvites(serviceClient), {}, req)
-      if (action === 'import_phones') return json(await importCustomerPhones(serviceClient, data, onboardingActor), {}, req)
+      if (action === 'import_phones') return json(await importCustomerPhones(serviceClient, data, onboardingActor, req), {}, req)
       return json(await inviteCustomers(serviceClient, data, onboardingActor), {}, req)
     }
     if ((kind === 'customer' || kind === 'staff') && action === 'create' && !isSuperAdmin) return json({ error: 'Only Super Admin can create accounts' }, { status: 403 }, req)

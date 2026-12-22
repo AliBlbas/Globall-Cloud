@@ -1,13 +1,13 @@
 // The review register is isolated from production, including all writes.
 // Test the UI and actual scanner integration with synthetic identities.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 import { staffProfile } from './harness/mock-supabase.mjs';
 
 const browser=await launchStaffBrowser();
 const owner=staffProfile(), id=i=>'50000000-0000-4000-8000-'+String(i).padStart(12,'0');
 const messages=[], reads=[], calls=[], hits=[];
-const label='GCN-7F3A09C2-C003';
+const label='GCN-7F3A09C2-C003', lastLabel='49000000000071';
 const prior={revision:1,action:'assign',author:'Fixture staff',owner_name:'Fixture staff',deadline:'2026-06-02T15:00:00Z',
   note:'<b id="injection">Plain text</b>',recorded_at:'2026-06-02T11:00:00Z'};
 const user={name:'Fixture staff',id:owner.id};
@@ -19,19 +19,29 @@ const rows=['recipient','mismatch','cost','cash','inventory','stock','delay','pr
 }));
 const trialUnits=[{tracking_number:label,kind:'sticker'},
   ...Array.from({length:151},(_,i)=>({tracking_number:'PREVIEW-'+(i+7000),kind:'sticker'})),
-  {tracking_number:'49000000000071',kind:'carrier'}];
+  {tracking_number:lastLabel,kind:'carrier'}];
 const reply=(_,req)=>{
   const p=req.postDataJSON().p_request;
   calls.push(p);
   if(p.action==='list'){
-    const items=p.branch==='china'?[]:p.filter==='recipients'?rows.slice(0,2):rows;
-    return {checked_at:new Date().toISOString(),page:p.page,counts:{active:items.length,mine:0,late:0,unassigned:Math.max(0,items.length-1)},rows:items,total:items.length};
+    let items=p.tracking===label?[rows[0],rows[8]]:p.tracking===lastLabel?[rows[0]]:p.tracking?[]:rows;
+    if(p.tracking==='STALE-READ')return {rows,counts:{},page:0,total:rows.length};
+    if(p.tracking==='WRONG-SCOPE')items=[rows[2]];
+    if(p.tracking==='MOVED-ITEM')items=[rows[0]];
+    if(p.branch!=='all')items=items.filter(x=>x.scope===p.branch);
+    const counts={active:items.length,mine:0,late:0,unassigned:Math.max(0,items.length-1),
+      recipient_labels:items.filter(x=>['recipient','mismatch'].includes(x.kind)).length*6,
+      missing_scans:Number(items.includes(rows[8])),surplus_labels:Number(items.includes(rows[9]))};
+    if(p.filter==='recipients')items=items.filter(x=>['recipient','mismatch'].includes(x.kind));
+    if(['shortage','overage'].includes(p.filter))items=items.filter(x=>x.kind===p.filter);
+    return {tracking:p.tracking,checked_at:new Date().toISOString(),page:p.page,counts,rows:items,total:items.length};
   }
   if(p.action==='history')return {page:p.page,events:[{...prior,kind:'recipient',subject:id(1),scope:'dubai'}]};
   const row=rows.find(x=>x.subject===p.subject);
   if(!row)return {};
+  if(p.action==='detail'&&p.tracking==='MOVED-ITEM')return {};
   if(p.action==='detail')return {
-    row,manage:true,mine:row.responsible===owner.id,can_review:row.responsible!==owner.id,can_reopen:true,
+    row,tracking:p.tracking,manage:true,mine:row.responsible===owner.id,can_review:row.responsible!==owner.id,can_reopen:true,
     choices:[user],now:new Date().toISOString(),events:[prior],details:row.kind==='recipient'?
       {name:'<em>Sample</em>',units:trialUnits}:null,
   };
@@ -72,12 +82,81 @@ try {
   await q('[data-work-row]').first().waitFor();
   for(const [lang,width] of [['ar',320],['ckb',390],['en',1280],['en',375]]){
     await p.setViewportSize({width,height:844});
-    await p.evaluate(value=>window.GCLocale.set(value),lang);
+    await setSiteLanguage(p,lang);
     await p.waitForFunction(l=>document.querySelector('dialog[data-work="work-queue"]')?.lang===l,lang);
     await fit(lang+width);await shot(lang+width);
   }
   assert.equal(calls.length,1);
   assert.equal(await q('[data-work-row]').count(),10);
+  assert.equal(await q('[data-work-filter="recipients"] strong').innerText(),'12');
+  for(const kind of ['shortage','overage']){
+    await go('[data-work-filter="'+kind+'"]');
+    assert.equal(calls.at(-1).filter,kind);
+    assert.equal(await q('[data-work-row]').count(),1);
+  }
+  await go('[data-work-filter="active"]');
+  const search=q('[data-find-form] input');
+  const submit=async value=>{
+    const old=await search.elementHandle();
+    await search.fill(value);
+    await search.press('Enter');
+    await p.waitForFunction(el=>!el.isConnected,old);
+    await ready();
+  };
+  const before=calls.length;
+  await p.evaluate(()=>{
+    const media={getUserMedia:async()=>{throw new DOMException('Camera disabled','NotAllowedError')}};
+    Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:media});
+  });
+  await q('[data-find-scan]').click();
+  await q('[data-find-message]').filter({hasText:'Camera unavailable'}).waitFor();
+  assert(await q('[data-find-scan]').isEnabled());
+  assert.equal(await q('.gc-lr-live').count(),0);
+  await search.fill('GC-244');
+  await search.press('Enter');
+  assert.equal(calls.length,before);
+  assert.equal(await q('[data-work-row]').first().isVisible(),false);
+  assert.match(await q('[data-find-message]').innerText(),/barcode number/i);
+  for(const invalid of ['STALE-READ','WRONG-SCOPE']){
+    await submit(invalid);
+    assert.equal(await q('[data-work-row]').count(),0);
+    assert.match(await dialog.innerText(),/Unable to verify/);
+    await go('[data-clear-lookup]');
+  }
+  await submit('MOVED-ITEM');
+  await go('[data-work-row]');
+  assert.match(await dialog.innerText(),/Could not confirm/);
+  assert.equal(await q('[data-work-action],[data-view-line],[data-receive-line]').count(),0);
+  await go('[data-work-back]');
+  await go('[data-clear-lookup]');
+  assert.equal(messages.length,0);
+  await submit(lastLabel+'0');
+  assert.match(await dialog.innerText(),/No matching task/);
+  await submit('٤٩٠٠٠٠٠٠٠٠٠۰۷۱');
+  assert.equal(calls.at(-1).tracking,lastLabel);
+  assert.equal(await q('[data-work-row]').count(),1);
+  await go('[data-work-row]');
+  assert.equal(calls.at(-1).tracking,lastLabel);
+  assert.equal(await q('[data-located]').getAttribute('data-unit'),'152');
+  const beforeJump=calls.length;
+  await q('[data-pending-units]').click();
+  assert.equal(await q('[data-located]').count(),0);
+  await q('[data-show-label]').click();
+  assert.equal(await q('[data-pending-units]').getAttribute('aria-pressed'),'false');
+  assert.equal(await q('tr:focus [data-located]').getAttribute('data-unit'),'152');
+  assert(await q('[data-located]').evaluate(el=>{
+    const a=el.getBoundingClientRect(),b=el.closest('.gb-body').getBoundingClientRect();
+    return a.top>=Math.max(0,b.top)&&a.bottom<=Math.min(innerHeight,b.bottom);
+  }));
+  assert(await q('[data-gb-close]').evaluate(el=>el.getBoundingClientRect().top>=el.closest('dialog').getBoundingClientRect().top));
+  assert.equal(calls.length,beforeJump);
+  assert.match(await q('[data-tally]').innerText(),/0 \/ 153/);
+  assert.equal(await q('[data-work-action] input:checked').count(),0);
+  assert.equal(await p.evaluate(value=>[location.href,JSON.stringify(localStorage),JSON.stringify(sessionStorage)].some(v=>v.includes(value)),lastLabel),false);
+  await go('[data-work-back]');
+  assert.equal(await search.inputValue(),lastLabel);
+  await go('[data-clear-lookup]');
+  console.log('✓ Quick filters, exact regional digits, stale results, page focus and read-only keyboard searches');
   for(const n of [8,9]){
     await go('[data-work-row="'+n+'"]');
     assert((await dialog.innerText()).includes('99 / 100'));
@@ -140,6 +219,21 @@ try {
   assert.match(await q('[data-unit="152"]').textContent(),/Compared/);
   assert.equal(await q('[data-unit]').count(),13);
   assert.equal(n,calls.length,'local comparison cannot send a scan or create a case');
+  await q('[data-pending-units]').click();
+  assert.equal(await q('[data-unit="0"],[data-unit="152"]').count(),0);
+  const compare=q('[data-match-form] input');
+  for(const code of ['PREVIEW-7000','preview-7000','OTHER-999']){
+    await compare.fill(code);
+    await compare.press('Enter');
+  }
+  assert.match(await q('[data-comparison]').innerText(),/Not on this line/);
+  assert.match(await q('[data-tally]').innerText(),/3 \/ 153/);
+  assert.equal(await q('[data-unit="1"]').count(),0);
+  assert.equal(calls.length,n);
+  await q('[data-pending-units]').click();
+  await q('[data-unit-step="1"]').first().click();
+  await compare.fill(lastLabel);await compare.press('Enter');
+  assert.equal(await q('[data-unit="152"]').count(),1);
   assert.equal(hits.length,0);
   assert.equal(await q('[data-work-action] input:checked').count(),0);
   console.log('✓ Local barcode evidence compares the right and wrong sticker without writing or closing the case');
@@ -155,10 +249,10 @@ try {
   assert.equal(n,calls.length,'unit pagination is local');
   assert.equal(await assign.locator('[name=note]').inputValue(),'Checking labels');
   console.log('✓ The last of 153 barcodes is checked locally and only 20 rows are drawn. A repeated code counts once');
-  await p.evaluate(()=>window.GCLocale.set('ar'));
+  await setSiteLanguage(p,'ar');
   assert.equal(await assign.locator('[name=note]').inputValue(),'Checking labels');
   await fit('Arabic detail');await shot('detail-ar');
-  await p.evaluate(()=>window.GCLocale.set('en'));
+  await setSiteLanguage(p,'en');
   assert.equal(messages.length,0);
   const commit=async action=>{
     const form=q('[data-work-action="'+action+'"]');
@@ -201,13 +295,35 @@ try {
   await go('[data-work-back]');
   await go('[data-work-row="2"]');
   assert.equal(await q('[data-work-action=propose]').count(),0);
+  await go('[data-work-back]');
+  await p.evaluate(code=>window.drawTrial(code),label);
+  const seenBefore=calls.length;
+  await q('[data-find-scan]').click();
+  await q('[data-clear-lookup]').waitFor();
+  await p.waitForFunction(()=>window.compareTrack.readyState==='ended');
+  assert.equal(calls.length,seenBefore+1);
+  assert.deepEqual(calls.at(-1),{action:'list',filter:'active',branch:'all',load_id:null,page:0,tracking:label});
+  assert.equal(await q('[data-work-row]').count(),2);
+  await shot('lookup');
+  await q('[data-queue-branch]').selectOption('hawler');
+  await ready();
+  assert.equal(calls.at(-1).tracking,label);
+  assert.equal(await q('[data-work-row]').count(),1);
+  assert.equal(await q('.gc-lr-live').count(),0);
+  assert.equal(messages.length,4);
+  console.log('✓ The camera finds both tasks with one read, releases the track and respects the branch');
   await q('[data-gb-close]').click();
   assert.equal(hits.length,0);
   const load='7a1f0000-0000-4000-8000-000000000053'; // cargoLoadsMock returns load 53
-  await p.evaluate(id=>window.gcCargoKit.openLoad(id),load);
+  // Wait for the loaded controls below, without holding a pending Promise
+  // across Chromium's execution context while a lazy module loads.
+  await p.evaluate(id=>{ void window.gcCargoKit.openLoad(id); },load);
   await p.locator('[data-work-load] [data-tool="work-queue"]').click();
   await ready();
   assert.equal(calls.at(-1).load_id,load);
+  await submit('not-here');
+  assert.equal(calls.at(-1).load_id,load);
+  await go('[data-clear-lookup]');
   await go('[data-all-loads]');
   assert.equal(calls.at(-1).load_id,null);
   await p.evaluate(()=>{window.gcStaffIdentity=null;window.dispatchEvent(new Event('gc:staff-verified'))});
@@ -218,6 +334,11 @@ try {
   const count=calls.length;
   assert.equal(await driver.page.evaluate(()=>{window.GCTools.open('work-queue');return document.querySelectorAll('[data-tool="work-queue"],dialog[data-work="work-queue"]').length}),0);
   assert.equal(calls.length,count);
+  const finance=await staffPage(browser,{tab:'alerts',overrides:{'fn:staff-auth-verify':{authorized:true,staff:{...owner,role:'finance'}},'rest:rpc/gc_work_queue':reply}});
+  await finance.page.locator('[data-tool="work-queue"]').first().click();
+  await finance.page.locator('dialog[data-work="work-queue"] [data-queue-branch]').waitFor();
+  assert.equal(await finance.page.locator('[data-find-form],[data-find-scan]').count(),0);
+  await finance.context.close();
   assert.deepEqual(driver.errors,[]);
   console.log('✓ Drivers have no work register entry point');
   console.log('✓ Reference and confirmation required. Independent review, re-opening and history keep source data unchanged');

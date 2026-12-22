@@ -179,9 +179,13 @@ async function makePage(browser, width = 390) {
       api: async (request) => {
         const url = new URL(request, 'https://isolated.test')
         const view = url.searchParams.get('view')
-        const id = url.searchParams.get('id')
-        calls.push({ type: 'api', view, id })
-        if (held && held === (id || view)) await new Promise(resolve => { resume = resolve })
+        const place = url.searchParams.get('place')
+        const origin = url.searchParams.get('origin') || place
+        const active = loads.filter(l => l.origin === origin &&
+          (place === 'erbil' ? ['shipped','arrived'].includes(l.status) : l.status === 'receiving'))
+        const id = active[0]?.id
+        calls.push({ type: 'api', view, id, place, origin })
+        if (held && (held === id || held === view)) await new Promise(resolve => { resume = resolve })
         if (failures[view] > 0) {
           failures[view]--
           throw new Error(`mock ${view} failure`)
@@ -190,10 +194,10 @@ async function makePage(browser, width = 390) {
           failuresById[id]--
           throw new Error(`mock ${id} failure`)
         }
-        if (view === 'loads') return { can: clone(state.can), loads: clone(loads) }
-        if (view === 'load') {
-          const load = loads.find((item) => item.id === id)
-          return { can: clone(state.can), load: clone(load), items: clone(details[id] || []) }
+        if (view === 'warehouse') {
+          const items = active.flatMap(l => (details[l.id] || []).map(i => ({...i,load_id:l.id})))
+          return clone({ok:true, place, origin, items, next:null, can:state.can,
+            loads:active.map(l => ({...l,stock_cartons:l.id==='load-erbil-dubai-arrived'?2:l.boxes}))})
         }
         throw new Error(`unexpected mock request: ${request}`)
       },
@@ -330,7 +334,7 @@ async function contractChecks(browserName, browser) {
     const afterRace = await codes(page)
     check('stale Dubai response cannot replace the chosen China view', afterRace.includes('GC-CHN-KEEP') && !afterRace.includes('GC-DXB-KEEP') && !afterRace.includes('Dubai stock'))
 
-    // The same race with a rejected stale detail request: the rejection must be suppressed once
+    // The same race with a rejected stock request: the rejection must be suppressed once
     // staff has selected another warehouse, rather than painting an error over China.
     await renderHub(page)
     await page.evaluate(() => {
@@ -381,6 +385,34 @@ async function contractChecks(browserName, browser) {
     await page.waitForSelector('[data-wh-q]', { timeout: 4000 })
     check('returning to an Erbil source restores only its own query', await page.locator('[data-wh-q]').inputValue() === 'GC-ERB-DXB-PARTIAL')
 
+    // Search must not destroy the row being tapped, or migrate to another
+    // staff login on a shared warehouse device.
+    await page.evaluate(() => { window.gcStaffIdentity = {id:'alpha'}; window.__warehouseMock.reset() })
+    await renderHub(page)
+    await page.locator('[data-warehouse-place=dubai]').click()
+    const field = page.locator('[data-wh-q]')
+    await field.fill('FABRIC')
+    const result = page.locator('tr[data-item="item-dubai-stock"]')
+    await result.click()
+    await result.press('Enter')
+    await page.locator('[data-receive-load]').click()
+    await page.locator('[data-open-load]').click()
+    const actions = await page.evaluate(() => window.__warehouseMock.calls)
+    check('one branch request covers stock, search and blur', actions.filter(a => a.type === 'api').length === 1)
+    check('tap and keyboard activate the correct result exactly once each',
+      actions.filter(a => a.type === 'open-item' && a.id === 'item-dubai-stock').length === 2)
+    check('open and receive target the load of the filtered row',
+      ['open-load','receive'].every(type => actions.filter(a => a.type === type && a.id === 'load-dubai-receiving').length === 1))
+    await page.evaluate(() => window.__warehouseMock.hold('warehouse'))
+    await page.locator('[data-sec-reload]').click()
+    await page.waitForFunction(() => window.__warehouseMock.pending, null, {timeout:4000})
+    await page.evaluate(() => { window.gcStaffIdentity = {id:'beta'}; return window.__warehouseMock.release() })
+    check('a previous login cannot populate the new login with a late reply', await page.locator('tr[data-item]').count() === 0)
+    await renderHub(page)
+    await page.locator('[data-warehouse-place=dubai]').click()
+    await field.waitFor()
+    check('the same warehouse starts clean for another staff member', await field.inputValue() === '')
+
     // Existing stock/receipt toggles remain available, and the legacy receipt handler is called
     // only after the receipt tab is selected.
     await renderHub(page)
@@ -413,8 +445,8 @@ async function failureAndResponsiveChecks(browserName, browser) {
   const { context, page } = await makePage(browser, 390)
   try {
     await renderHub(page)
-    await page.evaluate(() => window.__warehouseMock.hold('loads'))
-    await page.evaluate(() => window.__warehouseMock.failNext('loads'))
+    await page.evaluate(() => window.__warehouseMock.hold('warehouse'))
+    await page.evaluate(() => window.__warehouseMock.failNext('warehouse'))
     await page.locator('[data-warehouse-place="dubai"]').click()
     await page.waitForFunction(() => window.__warehouseMock.pending, null, { timeout: 4000 })
     await page.waitForSelector('[data-warehouse-loading]', { timeout: 1000 })
@@ -438,7 +470,7 @@ async function failureAndResponsiveChecks(browserName, browser) {
       const original = window.gcCargoKit.api
       window.gcCargoKit.api = async (request) => {
         const url = new URL(request, 'https://isolated.test')
-        if (url.searchParams.get('view') === 'loads') return { can: { money: false, origins: ['dubai', 'china', 'usa'] }, loads: [] }
+        if (url.searchParams.get('view') === 'warehouse') return { ...(await original(request)), items: [], loads: [] }
         return original(request)
       }
     })

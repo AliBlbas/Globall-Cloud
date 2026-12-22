@@ -133,6 +133,20 @@ export function cargoLoadsMock(url, request) {
     if (type.startsWith('multipart/')) return { ok: true, item: { ...items[0], load_id: CARGO_L1, boxes: 2, pieces: 12 }, load: cargoLoad(CARGO_L1, '54', 'receiving'), customer: { id: items[0].directory_customer_id, gc_code: 'GC-1005', name: 'شیلان ئەحمەد', whatsapp_phone: '+9647500000000', whatsapp_group_name: 'GC-1005 شیلان', has_account: true }, notification: { linked: true, queued: true }, whatsapp_text: 'Globall Cloud | GC-1005 · شیلان ئەحمەد\n✅ کاڵاکانت لە دوبەی وەرگیران · بار \u206654\u2069\nجۆر: \u2066SHEIN\u2069\nکارتۆن: 2 · دانە: 12\n2 وێنە' };
     return { ok: true, load: cargoLoad(CARGO_L1, '54', 'receiving'), item: items[0], updated: 0, delivered: 0 };
   }
+  if (view === 'warehouse') {
+    const place = url.searchParams.get('place'), erbil = place === 'erbil';
+    const origin = erbil ? url.searchParams.get('origin') : place;
+    const body = { ok:true, can:cargoCan, place, origin, has_dispatched:false, next:null, loads:[], items:[] };
+    if (origin !== 'dubai') return body;
+    const load = erbil ? cargoLoad(CARGO_L0, '53', 'arrived', {stock_cartons:11}) : cargoLoad(CARGO_L1, '54', 'receiving');
+    const loads = erbil ? [load, cargoLoad(CARGO_AIR, 'DXB-AIR-1', 'shipped', {mode:'air', stock_cartons:0})] : [load];
+    return { ...body, loads, items:items.filter(i => !erbil || !i.delivered_at).map(i => ({
+      id:i.id, load_id:load.id, directory_customer_id:i.directory_customer_id, gc_code:i.gc_code,
+      customer_label:i.customer_label, item_type:i.item_type, boxes:i.boxes, pieces:i.pieces, weight_kg:i.weight_kg,
+      ...(erbil ? {cartons_in_erbil:i.boxes, cartons_expected:i.boxes, cartons_delivered:0, payment_status:i.payment_status,
+        erbil_arrived_at:i.erbil_arrived_at} : {received_at:i.dubai_received_dates.at(-1), dubai_photo_count:i.dubai_photo_count}),
+    })) };
+  }
   if (view === 'prealerts') return { ok: true, origins: [url.searchParams.get('origin') || 'dubai'], prealerts: CARGO_PREALERTS };
   if (view === 'parcel') {
     const t = String(url.searchParams.get('tracking') || '').toUpperCase();
