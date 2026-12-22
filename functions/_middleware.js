@@ -124,6 +124,10 @@ const longCache = async (context, url, response) => {
 
 const matchesPrefix = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));
 
+const PUBLIC_SEO_PATHS = new Set([
+  '/services/', '/china-to-erbil/', '/dubai-to-iraq/', '/usa-to-erbil/', '/tracking/', '/pricing/',
+]);
+
 const permanentRedirect = (url, pathname, hash = '') => {
   const destination = new URL(pathname, url);
   destination.search = url.search;
@@ -164,6 +168,10 @@ export async function onRequest(context) {
       commit: context.env?.CF_PAGES_COMMIT_SHA || null,
       generated_at: new Date().toISOString(),
     }));
+  }
+
+  if (PUBLIC_SEO_PATHS.has(path)) {
+    return withSecurityHeaders(await context.next());
   }
 
   if (TRACK_ALIASES.has(path) || path.startsWith('/tracking-integration')) {

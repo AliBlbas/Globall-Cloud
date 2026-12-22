@@ -25,7 +25,7 @@ const ROOT_FILES = [
 // Root-level staff runtime assets (stylesheets and scripts) and root images are published by pattern.
 const ROOT_ASSET = /^(?:(?:gc-|staff-|browser-compat|safari-compat|logo-fix)[\w.-]*\.(?:css|js)|[\w.-]+\.(?:png|jpe?g|svg|webp|ico))$/;
 // Directories published whole.
-const DIRECTORIES = ['app', 'vendor', '.well-known'];
+const DIRECTORIES = ['app', 'vendor', '.well-known', 'services', 'china-to-erbil', 'dubai-to-iraq', 'usa-to-erbil', 'tracking', 'pricing'];
 // Never published, even if a pattern above matches.
 const DENY = /(?:^|\/)(?:\.env|.*\.map$|.*\.md$|.*\.txt$|package(?:-lock)?\.json$|trufflehog-results\.json$|.*-failure-.*\.png$)/;
 const DENY_ALLOW = new Set(['robots.txt', 'vendor/fonts/Vazirmatn-OFL.txt']);
