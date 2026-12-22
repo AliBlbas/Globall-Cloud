@@ -1125,58 +1125,59 @@
     --mint:#0f6e45; --amber:#7c480c; --red:#a3263a; --warn:#7c480c;
   }
 
-  /* Parts shared by the dialogs built on .modal: loads and cargo (#glModal),
-     customer import and invites (#gcoModal), invoice reading (#gcV5IntModal). */
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .modal {
+  /* Parts shared by the dialogs built on .modal: loads and cargo (#glModal)
+     and invoice reading (#gcV5IntModal). Customer import and invites
+     (#gcoModal) has its own light design; its few fixes are further down. */
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .modal {
     background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:var(--ws-line)!important;
   }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) :is(h2,h3) { color:var(--ws-text)!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) :is(.eyebrow,.kpi strong) { color:var(--ws-brand)!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) :is(.form-field label,.muted,small,.kpi span,.kpi small,.mini-row span,.table th) {
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(h2,h3) { color:var(--ws-text)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(.eyebrow,.kpi strong) { color:var(--ws-brand)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(.form-field label,.muted,small,.kpi span,.kpi small,.mini-row span,.table th) {
     color:var(--ws-muted)!important;
   }
   /* Same weight as the rule above, so it has to come after it. */
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .btn small { color:inherit!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) :is(.card,.kpi,.mini-row,.table th) {
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn small { color:inherit!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(.card,.kpi,.mini-row,.table th) {
     background:var(--ws-surface)!important; border-color:var(--ws-line)!important;
   }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) :is(.card,.table td) { color:var(--ws-text)!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) :is(.table td,.table-wrap) { border-color:var(--ws-line)!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .table-wrap { background:var(--ws-panel)!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .empty { border-color:#c9d6e2!important; color:var(--ws-muted)!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .photo { background:var(--ws-track)!important; border-color:var(--ws-line)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(.card,.table td) { color:var(--ws-text)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(.table td,.table-wrap) { border-color:var(--ws-line)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .table-wrap { background:var(--ws-panel)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .empty { border-color:#c9d6e2!important; color:var(--ws-muted)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .photo { background:var(--ws-track)!important; border-color:var(--ws-line)!important }
 
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .field {
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .field {
     background:var(--ws-surface)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important;
   }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .field::placeholder { color:var(--ws-muted)!important; opacity:1!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .field:focus { border-color:var(--ws-brand)!important; box-shadow:0 0 0 2px var(--ws-wash)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .field::placeholder { color:var(--ws-muted)!important; opacity:1!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .field:focus { border-color:var(--ws-brand)!important; box-shadow:0 0 0 2px var(--ws-wash)!important }
 
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .btn {
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn {
     background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important; box-shadow:none!important;
   }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .btn:hover { background:var(--ws-wash)!important; border-color:var(--ws-brand)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn:hover { background:var(--ws-wash)!important; border-color:var(--ws-brand)!important }
   /* The chosen tab, as in the loading check and the Erbil receipt list. */
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .btn[aria-pressed="true"] {
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn[aria-pressed="true"] {
     background:var(--ws-wash)!important; color:#075968!important; border-color:var(--ws-brand)!important;
   }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .btn.primary { background:#00777a!important; color:#fff!important; border-color:#00777a!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .btn.primary:hover { background:#005f62!important; border-color:#005f62!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn.primary { background:#00777a!important; color:#fff!important; border-color:#00777a!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn.primary:hover { background:#005f62!important; border-color:#005f62!important }
   /* Delete, reject and cancel buttons have one look in the light theme, in the
      lists and in the dialogs: the light red of the shipment details and the
      invoice history. The red of the lists (#d84c5c) was too faint on white. */
-  html[data-gc-theme="light"] .ws-staff :is(#view,#glModal,#gcoModal,#gcV5IntModal) .btn.danger { background:#ffeaed!important; color:#89162c!important; border-color:#e7aaba!important }
-  html[data-gc-theme="light"] .ws-staff :is(#view,#glModal,#gcoModal,#gcV5IntModal) .btn.danger:hover { background:#ffdde3!important; border-color:#c43d52!important }
+  html[data-gc-theme="light"] .ws-staff :is(#view,#glModal,#gcV5IntModal) .btn.danger { background:#ffeaed!important; color:#89162c!important; border-color:#e7aaba!important }
+  html[data-gc-theme="light"] .ws-staff :is(#view,#glModal,#gcV5IntModal) .btn.danger:hover { background:#ffdde3!important; border-color:#c43d52!important }
 
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .pill { background:var(--ws-wash)!important; color:var(--ws-brand)!important }
-  /* A status keeps its colour in every dialog, the general one (#gcModal) included,
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .pill { background:var(--ws-wash)!important; color:var(--ws-brand)!important }
+  /* A status keeps its colour in these dialogs and in the general one (#gcModal),
      as in the lists behind it: green, amber or red. */
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal,#gcModal) .pill.mint { background:#e2f5eb!important; color:#0f6e45!important; border-color:#b9dfcd!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal,#gcModal) .pill.warn { background:#fff3dc!important; color:#7c480c!important; border-color:#efdaa7!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal,#gcModal) .pill.red { background:#fdecee!important; color:#a3263a!important; border-color:#f0c6cd!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .status { background:#e9f7f0!important; border-color:#b9dfcd!important; color:#0f6e45!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .status.warn { background:#fff7e6!important; border-color:#efdaa7!important; color:#7c480c!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .status.bad { background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal) .pill.mint { background:#e2f5eb!important; color:#0f6e45!important; border-color:#b9dfcd!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal) .pill.warn { background:#fff3dc!important; color:#7c480c!important; border-color:#efdaa7!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal) .pill.red { background:#fdecee!important; color:#a3263a!important; border-color:#f0c6cd!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .status { background:#e9f7f0!important; border-color:#b9dfcd!important; color:#0f6e45!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .status.warn { background:#fff7e6!important; border-color:#efdaa7!important; color:#7c480c!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .status.bad { background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important }
 
   /* Loads and cargo (#glModal). Its dark rules made every label, summary and
      bold word near white; in the light theme they take their box's colour. */
@@ -1215,29 +1216,32 @@
   html[data-gc-theme="light"] .ws-staff #glModal :is(.gl-pre,.gl-pre-form,.gcb-setup) { background:#f0faf9!important; border-color:#b5e6df!important }
   html[data-gc-theme="light"] .ws-staff #glModal .gl-pre { color:#075968!important }
 
-  /* Customer import and invites (#gcoModal). */
-  html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-card,.gco-row) { background:var(--ws-surface)!important; border-color:var(--ws-line)!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-row.has-link { background:#f1faf5!important; border-color:#b9dfcd!important }
-  /* A customer ticked for new links stands out, as in the dark theme. */
-  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-row:has([data-gco-pick]:checked) { background:var(--ws-wash)!important; border-color:var(--ws-brand)!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-label,.gco-columns label,.gco-line) { color:var(--ws-muted)!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-columns { border-color:#c9d6e2!important }
-  /* Warnings stay amber; small.gco-shared outranks the dialog's plain small text. */
-  html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-note,small.gco-shared) { color:#7c480c!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal .muted.gco-note { color:var(--ws-muted)!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-warn,.gco-errors) { background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-chip { background:var(--ws-panel)!important; border-color:#c9d6e2!important; color:var(--ws-text)!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-chip.is-on { background:var(--ws-wash)!important; border-color:var(--ws-brand)!important; color:#075968!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-chip.is-mint b { color:#0f6e45!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-chip.is-warn b { color:#7c480c!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-chip.is-red b { color:#a3263a!important }
-  html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-wa,.gco-wa:hover) {
-    background:linear-gradient(135deg,#5ee3a0,#25d366)!important; color:#03200f!important; border-color:transparent!important;
+  /* Customer import and invites (#gcoModal). This dialog has its own light
+     design in gc-staff-customer-onboarding-20261213.css, so the shared dialog
+     rules above leave it out. These rules fix only what that design still
+     leaves dark or unreadable in the light theme; the colour variables at the
+     top of this block also give its import form readable text. */
+  /* The paste box, the column and status lists and the search box. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal .field {
+    background:var(--ws-surface)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important;
   }
+  /* In the invite list they take that list's own colours, as its status list asks. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-invites .field {
+    background:var(--invite-surface,var(--ws-panel))!important; color:var(--invite-ink,var(--ws-text))!important;
+    border-color:var(--invite-border,#c9d6e2)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #gcoModal .field::placeholder { color:var(--ws-muted)!important; opacity:1!important }
+  html[data-gc-theme="light"] .ws-staff #gcoModal .field:focus { border-color:var(--ws-brand)!important; box-shadow:0 0 0 2px var(--ws-wash)!important }
+  /* The paste label, in the colour of the column labels beside it. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-label { color:#173b54!important }
+  /* Import rows keep an outline, as in the dark theme and in the invite list. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal.gco-phones .gco-row { border-color:#cad8e7!important }
+  /* Warnings and errors: dark red on light red. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-warn,.gco-errors) {
+    background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important;
+  }
+  /* The empty part of the progress bar. */
   html[data-gc-theme="light"] .ws-staff #gcoModal .gco-bar { background:var(--ws-track)!important }
-  /* The sending guide and a "sent" mark (a pressed button) use the calm chosen
-     look of the dark theme; the guide text is plain, not a warning. */
-  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-sendbar { background:var(--ws-wash)!important; border-color:#c9d6e2!important; color:var(--ws-text)!important }
 
   /* Parcel receipt (#gcScanModal). Its styles come with its script. */
   html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-panel {
