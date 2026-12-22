@@ -139,3 +139,34 @@ html[data-gc-theme="light"] #gcoModal.gco-onboarding #gcoTitle{color:#102740!imp
   #gcoModal .gco-invites .gco-acts .btn{flex:1 1 auto;justify-content:center}
   #gcoModal .gco-invites .gco-toolbar input{font-size:16px}
 }
+
+/* A file review can cover up to 2,000 rows. Keep each page and its controls
+   readable in both directions, even for long names and shared numbers. */
+#gcoModal.gco-phones .gco-body{grid-template-columns:minmax(0,1fr)}
+#gcoModal.gco-phones :is(.gco-card,.gco-columns,.gco-list,.gco-row)>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#gcoModal.gco-phones .gco-columns{grid-template-columns:repeat(auto-fit,minmax(min(100%,244px),1fr))}
+#gcoModal.gco-phones .gco-columns label{grid-template-columns:minmax(0,1fr)}
+#gcoModal.gco-phones [data-gco-example]{font-variant-numeric:tabular-nums;font-size:14px;color:inherit;justify-self:start}
+#gcoModal.gco-phones .gco-columns label:not(.gco-check){min-width:0;overflow-wrap:anywhere}
+#gcoModal.gco-phones .gco-columns label.gco-check{display:flex;align-items:center;min-height:44px}
+#gcoModal.gco-phones .gco-columns select{min-width:0!important;max-width:100%;width:100%;min-height:44px;font-size:14px;appearance:auto!important}
+#gcoModal.gco-phones .gco-shared bdi{display:inline-block;overflow-wrap:anywhere}
+#gcoModal.gco-phones [hidden]{display:none!important}
+#gcoModal.gco-phones :is(.gco-chip,.btn){min-height:42px;max-width:100%;white-space:normal;line-height:1.45}
+#gcoModal.gco-phones :is(.gco-columns label,.gco-chip,.gco-count,.gco-note,.gco-row small){font-size:12px;line-height:1.6}
+#gcoModal.gco-phones .gco-pages{border-block-end:1px solid var(--line2,#42566a)}
+#gcoModal.gco-phones .gco-pages bdi{font-size:13px;font-variant-numeric:tabular-nums}
+#gcoModal.gco-phones .gco-row :is(.pill,bdi){max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#gcoModal.gco-phones .gco-result{scroll-margin-top:4px}
+html[data-gc-theme="light"] #gcoModal.gco-phones :is(.gco-columns label,.gco-row,.gco-chip,.gco-chip b,.gco-note,.gco-line,.gco-check){color:#173b54}
+html[data-gc-theme="light"] #gcoModal.gco-phones :is(.gco-row small,.gco-file-name){color:#38536a}
+html[data-gc-theme="light"] #gcoModal.gco-phones .gco-shared{color:#7c3b00!important}
+html[data-gc-theme="light"] #gcoModal.gco-phones .gco-chip.is-on{background:#d6eff7;border-color:#08779a}
+@media(max-width:780px){
+  #gcoModal.gco-phones .gco-columns{grid-template-columns:minmax(0,1fr)}
+  #gcoModal.gco-phones .gco-row{grid-template-columns:28px minmax(0,1fr);gap:4px 8px}
+  #gcoModal.gco-phones .gco-row .gco-who{grid-column:2;grid-row:1}
+  #gcoModal.gco-phones .gco-row .gco-state{grid-column:2;grid-row:auto}
+  #gcoModal.gco-phones .gco-result-head .btn{width:100%}
+  #gcoModal.gco-phones .gco-pages .btn{flex:1 0 auto;padding-inline:8px}
+}

@@ -2086,8 +2086,50 @@ fixtures.staff = savedStaff
   r = await post('super_admin', 'import_phones', { rows: Array.from({ length: 2001 }, () => ({ gc_code:'GC-1', phone:'07501112233' })) })
   ok('phone import refuses more than 2000 rows', r.status === 400, JSON.stringify(r).slice(0, 200))
 
-  // Apply with overwrite: the new and the different number are saved, guarded by the value the preview saw.
-  r = await post('super_admin', 'import_phones', { rows, apply:true, overwrite:true })
+  const messy = await post('super_admin','import_phones',{rows:[
+    {gc_code:'GC-501',phone:'+12025/550161'},
+    {gc_code:'GC-501',phone:'=07501112233'},
+    {gc_code:'GC-501',phone:'07501112233' + ' '.repeat(70) + '07502223344'},
+    {gc_code:'GC-501' + ' '.repeat(40) + 'GC-502',phone:'07501112233'},
+    {gc_code:'GC-501',phone:'07501112233',multiple_values:true},
+    {gc_code:'GC-501',phone:'\u200f+971 (50) 123-4567'},
+  ]})
+  ok('phone import never joins fragments, accepts a formula, or classifies only the start of a cell',
+    messy.body.rows.map(x=>x.status).join() === 'invalid_phone,invalid_phone,invalid_phone,invalid_gc,multiple_values,new'
+    && messy.body.rows[5].phone === '+971501234567' && !fixtures.__writes.length)
+
+  // Save only the exact preview the operator inspected, including the contact on file.
+  const phones = (data) => post('super_admin', 'import_phones', data)
+  const preview = await phones({ rows, overwrite:true })
+  const savePhones = { rows, apply:true, overwrite:true, review_id:preview.body.review_id }
+  ok('phone review returns a revision without internal directory state', /^[a-f0-9]{64}$/.test(savePhones.review_id)
+    && preview.body.rows.every(row => !('_before' in row) && !('auth_user_id' in row)))
+  for (const [name, edit] of [
+    ['missing review', {review_id:null}], ['overwrite changed', {overwrite:false}],
+    ['row order', {rows:[...rows].reverse()}], ['edited input', {rows:[{...rows[0],phone:'07501112244'},...rows.slice(1)]}],
+  ]) {
+    const result = await phones({...savePhones,...edit})
+    ok('phone import blocks ' + name + ' before any writes', result.status === 409 && !fixtures.__writes.length)
+  }
+  const first = fixtures.customer_directory[0]
+  for (const [field,value] of Object.entries({phone:'+12025550101',whatsapp_phone:'+12025550102',auth_user_id:'new-user',
+    id:U(599),gc_code:'GC-0501',is_active:false})) {
+    const previous = first[field]
+    first[field] = value
+    const result = await phones(savePhones)
+    first[field] = previous
+    ok('phone import stops when ' + field + ' changes after review', result.status === 409 && !fixtures.__writes.length)
+  }
+  fixtures.customer_directory.push(cust(599,{gc_code:'GC-0501'}))
+  const collision = await phones({rows})
+  ok('phone import refuses to guess the owner of a normalized code',
+    collision.body.rows[0].status === 'ambiguous_gc' && !collision.body.rows[0].customer_id && !fixtures.__writes.length)
+  fixtures.customer_directory.pop()
+  first.gc_code='GC-0501'
+  const padded = await phones({rows})
+  ok('phone preview shows the login code including leading zeros', padded.body.rows[0].gc_code==='GC-0501')
+  first.gc_code='GC-501'
+  r = await phones(savePhones)
   const saves = (fixtures.__writes || []).filter((w) => w.table === 'customer_directory' && w.op === 'update')
   ok('phone import apply saves new and changed numbers only', r.status === 200 && r.body.summary.set === 1 && r.body.summary.changed === 1 && saves.length === 2
     && saves.map((w) => w.v.phone).sort().join() === '+9647501112233,+9647710000000', JSON.stringify({ s:r.body?.summary, saves }))

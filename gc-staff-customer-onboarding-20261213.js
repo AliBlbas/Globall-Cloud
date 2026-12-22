@@ -23,7 +23,7 @@
   const XLSX_SRC = '/vendor/xlsx-0.20.3.full.min.js';
   const MAX_ROWS = 2000;      // account-admin import_phones limit
   const INVITE_CHUNK = 25;    // account-admin invite limit
-  const SHOW_ROWS = 400;
+  const PHONE_PAGE = 50;
 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ltr = (v) => '<bdi dir="ltr" class="mono">' + esc(v) + '</bdi>';
@@ -70,7 +70,7 @@
       });
       const body = await res.json().catch(() => ({}));
       if (!authorised()) throw new Error('کاتی چوونەژوورەوەی ستاف بەسەرچووە؛ دووبارە بچۆ ژوورەوە.');
-      if (!res.ok || body.ok === false) throw new Error(body.error || ('هەڵەی سێرڤەر · HTTP ' + res.status));
+      if (!res.ok || body.ok === false) throw Object.assign(new Error(body.error || ('هەڵەی سێرڤەر · HTTP ' + res.status)), { status: res.status });
       return body;
     } catch (e) {
       if (e?.name === 'AbortError') throw new Error('وەڵامی سێرڤەر درەنگ بوو؛ دووبارە هەوڵ بدە.');
@@ -164,14 +164,16 @@
       let gc = '';
       let rest = line;
       const m = GC_TOKEN.exec(line);
+      const otherCode = m && GC_TOKEN.test(line.slice(m.index + m[0].length));
       if (m) { gc = m[0]; rest = line.slice(0, m.index) + ' ' + line.slice(m.index + m[0].length); }
       else {
         const lead = /^\s*(\d{1,6})(?:\s*[,;|\t:]\s*|\s+)(.+)$/.exec(line);
         if (lead && digitCount(lead[2]) >= 9) { gc = lead[1]; rest = lead[2]; }
       }
       const runs = rest.match(PHONE_RUN) || [];
-      const phone = runs.sort((a, b) => digitCount(b) - digitCount(a))[0] || '';
-      rows.push({ line: i + 1, gc_code: gc.trim(), phone: phone.trim() });
+      if (otherCode || runs.length > 1) {
+        rows.push({ line: i + 1, gc_code: otherCode ? '' : gc.trim(), phone: '', multiple_values: true });
+      } else rows.push({ line: i + 1, gc_code: gc.trim(), phone: (runs[0] || '').trim() });
     });
     return rows;
   }
@@ -181,7 +183,7 @@
     const width = Math.min(40, grid.reduce((w, r) => Math.max(w, r.length), 0));
     const sample = grid.slice(0, 400);
     const head = (grid[0] || []).map(cellText);
-    const hasHeader = head.some((h) => HEAD_GC.test(h) || HEAD_PHONE.test(h)) && !head.some(looksPhone);
+    const hasHeader = head.some((h) => HEAD_GC.test(h) || HEAD_PHONE.test(h)) && !head.some(looksPhone) && !head.some(looksGc);
     const body = hasHeader ? sample.slice(1) : sample;
     const score = [];
     for (let j = 0; j < width; j++) {
@@ -197,10 +199,17 @@
       if (hasHeader && HEAD_PHONE.test(head[j] || '')) phone += body.length;
       score.push({ j, gc, code, phone });
     }
-    const byGc = [...score].sort((a, b) => (b.gc - a.gc) || (b.code - a.code));
-    const gcCol = byGc[0] && (byGc[0].gc || byGc[0].code) ? byGc[0].j : -1;
-    const byPhone = score.filter((s) => s.j !== gcCol).sort((a, b) => b.phone - a.phone);
-    const phoneCol = byPhone[0] && byPhone[0].phone ? byPhone[0].j : -1;
+    // A header beats a guess from cell values. Ambiguous columns stay
+    // unselected until an operator maps them explicitly.
+    const pick = (field, heading, except = -1) => {
+      const columns = score.filter(s => s.j !== except);
+      let matches = hasHeader ? columns.filter(s => heading.test(head[s.j] || '')) : [];
+      if (!matches.length) matches = columns.filter(s => s[field]);
+      if (!matches.length && field === 'gc') matches = columns.filter(s => s.code);
+      return matches.length === 1 ? matches[0].j : -1;
+    };
+    const gcCol = pick('gc', HEAD_GC);
+    const phoneCol = pick('phone', HEAD_PHONE, gcCol);
     const fit = gcCol >= 0 && phoneCol >= 0 ? (score[gcCol].gc + score[gcCol].code + score[phoneCol].phone) : 0;
     return { width, hasHeader, gcCol, phoneCol, fit, head };
   }
@@ -212,7 +221,7 @@
       const gc = cellText(r[cols.gcCol]);
       const phone = cellText(r[cols.phoneCol]);
       if (!gc && !phone) return;
-      rows.push({ line: i + 1, gc_code: gc, phone });
+      rows.push({ line: r.lineNumber || i + 1, gc_code: gc, phone });
     });
     return rows;
   }
@@ -231,10 +240,49 @@
     });
   }
 
-  function splitDelimited(text) {
-    const lines = ascii(text).split(/\r?\n/).filter((l) => l.trim());
-    const delim = lines.some((l) => l.includes('\t')) ? '\t' : (lines.some((l) => l.includes(';')) ? ';' : ',');
-    return lines.map((l) => l.split(delim).map((c) => c.replace(/^\s*"|"\s*$/g, '').trim()));
+  // Quoted CSV fields can contain commas, doubled quotes and line breaks.
+  // Never shift a contact into the phone column on a malformed record.
+  function splitDelimited(text, delim = '') {
+    const input = ascii(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    const grid = [];
+    let row = [], cell = '', quoted = false, closed = false;
+    let line = 1, start = 1;
+    const invalid = () => { throw new Error(invitationText('csvError').replace('{line}', String(start))); };
+    for (let i = 0; i <= input.length; i++) {
+      const c = input[i] ?? '\n';
+      if (quoted) {
+        if (c === '"') {
+          if (input[i + 1] === '"') { cell += '"'; i++; }
+          else { quoted = false; closed = true; }
+        } else {
+          if (c === '\n') line++;
+          cell += c;
+        }
+        continue;
+      }
+      if (!delim && /[,\t;]/.test(c)) delim = c;
+      if (c === '\n' || c === delim) {
+        row.push(cell.trim());
+        cell = '';
+        closed = false;
+        if (c === '\n') {
+          if (row.some(Boolean)) {
+            if (grid.length && row.length !== grid[0].length) invalid();
+            row.lineNumber = start;
+            grid.push(row);
+          }
+          start = ++line;
+          row = [];
+        }
+      } else if (c === '"') {
+        if (closed || cell.trim()) invalid();
+        quoted = true;
+      } else if (closed) {
+        if (!/\s/.test(c)) invalid();
+      } else cell += c;
+    }
+    if (quoted) invalid();
+    return grid;
   }
 
   async function readFile(file) {
@@ -242,16 +290,26 @@
     if (/\.(xlsx|xlsm|xls|ods)$/i.test(file.name)) {
       const XLSX = await loadXlsx();
       const book = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false, cellStyles: false });
-      return book.SheetNames.map((name) => ({
-        name,
-        grid: XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: true, defval: '', blankrows: false }),
-      }));
+      return book.SheetNames.map((name) => {
+        const sheet = book.Sheets[name];
+        if (!sheet?.['!ref']) return { name, grid: [] };
+        const range = XLSX.utils.decode_range(sheet['!ref']);
+        range.e.c = Math.min(range.e.c, range.s.c + 39);
+        const header = Array.from({ length: range.e.c - range.s.c + 1 }, (_, i) => String(i));
+        // Named columns keep the original row number even after blank rows
+        // are skipped. Staff can go straight back to the cell in Excel.
+        const rows = XLSX.utils.sheet_to_json(sheet, { header, range, raw: true, defval: '', blankrows: false });
+        const grid = rows.map(row => Object.assign(header.map(key => row[key]), { lineNumber: row.__rowNum__ + 1 }));
+        return { name, grid, offset: range.s.c };
+      });
     }
     return [{ name: file.name, grid: splitDelimited(await file.text()) }];
   }
 
   // ---------- ☎ phone import ----------
   const IMPORT_STATUS = {
+    get multiple_values() { return [invitationText('multiple'), 'red']; },
+    get ambiguous_gc() { return [invitationText('ambiguous'), 'red']; },
     new: ['نوێ — زیاد دەکرێت', 'mint'],
     change: ['ژمارەی کۆن دەگۆڕدرێت', 'warn'],
     different: ['ژمارەیەکی تری هەیە — ناگۆڕدرێت', 'warn'],
@@ -266,10 +324,66 @@
     changed_meanwhile: ['لەم ماوەیەدا لە شوێنێکی تر گۆڕدرا', 'warn'],
     failed: ['سەرکەوتوو نەبوو', 'red'],
   };
-  const STATUS_ORDER = ['new', 'change', 'set', 'changed', 'different', 'same', 'not_found', 'invalid_gc', 'invalid_phone', 'conflict', 'duplicate', 'changed_meanwhile', 'failed'];
+  const STATUS_ORDER = ['new', 'change', 'set', 'changed', 'different', 'same', 'not_found', 'ambiguous_gc', 'multiple_values', 'invalid_gc', 'invalid_phone', 'conflict', 'duplicate', 'changed_meanwhile', 'failed'];
+
+  // Both tools contain private contact information. An old modal cannot outlive
+  // its operator or accept the result of an earlier signed-in session.
+  function watchOperator(m, localize, dispose) {
+    const actor = window.gcStaffIdentity?.id;
+    const client = window.gcSupabase || window.sb;
+    const current = () => m.isConnected && isSuperAdmin() && actor && actor === window.gcStaffIdentity?.id &&
+      client === (window.gcSupabase || window.sb) && !!document.getElementById('logoutBtn');
+    const verify = () => { if (m.isConnected && !current()) closeModal(true); };
+    const observer = new MutationObserver(verify);
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    window.addEventListener('gc:staff-verified', verify);
+    window.addEventListener('gc:languagechange', localize);
+    onDispose = () => {
+      observer.disconnect();
+      window.removeEventListener('gc:staff-verified', verify);
+      window.removeEventListener('gc:languagechange', localize);
+      dispose();
+    };
+    return current;
+  }
+
+  function renderPager(pager, page, total, size) {
+    const start = page * size;
+    pager.hidden = total <= size;
+    pager.innerHTML = '<button type="button" class="btn" data-gco-page="-1"' + (!page ? ' disabled' : '') + '>' + invitationText('prev') + '</button>' +
+      '<bdi dir="ltr" role="status">' + num(start + 1) + '–' + num(Math.min(start + size, total)) + ' / ' + num(total) + '</bdi>' +
+      '<button type="button" class="btn" data-gco-page="1"' + (start + size >= total ? ' disabled' : '') + '>' + invitationText('next') + '</button>';
+  }
+
+  async function phoneRequest(rows, overwrite, current, preview = null) {
+    const apply = !!preview;
+    const result = await call('import_phones', { rows, overwrite, apply, review_id: preview?.review_id }, 90000, current);
+    if (result?.ok !== true || result.applied !== apply || result.overwrite !== overwrite ||
+        !/^[0-9a-f]{64}$/.test(result.review_id) || (apply && result.review_id !== preview.review_id) ||
+        !result.summary || !Array.isArray(result.rows) || result.rows.length !== rows.length) throw new Error();
+    const totals = new Map();
+    const saved = new Map([['new', 'set'], ['change', 'changed']]);
+    for (const [index, row] of result.rows.entries()) {
+      const before = preview?.rows[index];
+      if (!row || row.line !== rows[index].line || !Object.hasOwn(IMPORT_STATUS, row.status) ||
+          (apply && (row.customer_id !== before.customer_id || row.gc_code !== before.gc_code || row.phone !== before.phone))) {
+        throw new Error();
+      }
+      if (apply) {
+        const target = saved.get(before.status);
+        if (target ? ![target, 'failed', 'changed_meanwhile'].includes(row.status) : row.status !== before.status) throw new Error();
+      } else if (['failed', 'changed_meanwhile', 'set', 'changed'].includes(row.status)) throw new Error();
+      totals.set(row.status, (totals.get(row.status) || 0) + 1);
+    }
+    if (Object.keys(result.summary).length !== totals.size ||
+        [...totals].some(([status, count]) => result.summary[status] !== count)) throw new Error();
+    return result;
+  }
 
   function openPhones() {
-    const P = { sheets: [], sheet: 0, cols: null, source: 'paste', result: null, filter: 'all', busy: false };
+    if (!window.gcStaffIdentity?.id || !isSuperAdmin()) return;
+    const P = { sheets: [], sheet: 0, cols: null, source: 'paste', result: null, filter: 'all',
+      page: 0, revision: 0, reading: false, busy: false, saving: false };
     const m = openModal('هاوردەی ژمارەی مۆبایلی کڕیاران', 'کڕیاران · هاوردەی ژمارە',
       '<section class="gco-card">' +
         '<p class="gco-lead">فایلی Excel یان CSV هەڵبژێرە، یان لیستەکە لێرە بنووسە. هەر دێڕێک: <b>کۆدی GC</b> و <b>ژمارەی مۆبایل</b>. ژمارەی عێراقی بە 07… یان 7… دەخوێندرێتەوە؛ ژمارەی وڵاتی تر بە کۆدی وڵاتەوە بنووسە (+971…).</p>' +
@@ -287,20 +401,49 @@
 
     const $ = (s) => m.querySelector(s);
     const paste = $('[data-gco-paste]');
+    m.classList.add('gco-onboarding', 'gco-phones');
+    let sent = null;
+    let fileVersion = 0;
+    const current = watchOperator(m, () => {
+      if (current() && !P.saving) drawResult();
+    }, () => {
+      fileVersion++;
+      P.revision++;
+      sent = P.result = P.cols = null;
+      P.sheets = [];
+      paste.value = '';
+    });
+    closeGuard = () => P.saving ? invitationText('phoneBusy') : '';
+    const invalidate = () => {
+      P.revision++;
+      P.result = sent = null;
+      $('[data-gco-result]').replaceChildren();
+    };
+    const setLocked = (lock) => {
+      $('.gco-card').querySelectorAll('input,textarea,select,button').forEach(el => { el.disabled = lock; });
+    };
+    const reading = flag => {
+      P.reading = flag;
+      $('[data-gco-preview]').disabled = flag || P.busy;
+    };
 
     const currentRows = () => {
       if (P.source === 'file' && P.sheets.length && P.cols) return gridToRows(P.sheets[P.sheet].grid, P.cols);
       const text = paste.value;
       if (!text.trim()) return [];
-      if (text.includes('\t')) {
-        const grid = splitDelimited(text);
+      // Mixed delimiters are common when typing a list. Only treat it as
+      // a table when every nonempty line is tabular or quoted.
+      if (text.includes('\t') && (text.includes('"') || text.split(/\r?\n/).every(l => !l.trim() || l.includes('\t')))) {
+        const grid = splitDelimited(text, '\t');
         const cols = guessColumns(grid);
         if (cols.gcCol >= 0 && cols.phoneCol >= 0) return gridToRows(grid, cols);
       }
       return linesToRows(text);
     };
     const updateCount = () => {
-      const n = currentRows().length;
+      let n;
+      try { n = currentRows().length; }
+      catch (err) { $('[data-gco-count]').textContent = err.message; return; }
       $('[data-gco-count]').textContent = n ? num(n) + ' دێڕ ئامادەیە' + (n > MAX_ROWS ? ' — زۆرترین ' + num(MAX_ROWS) + ' دێڕ لە یەک جاردا' : '') : '';
     };
 
@@ -309,10 +452,22 @@
       if (P.source !== 'file' || !P.sheets.length) { box.hidden = true; box.innerHTML = ''; return; }
       const sheet = P.sheets[P.sheet];
       const cols = P.cols;
+      const short = text => text.length > 12 ? text.slice(0, 11) + '…' : text;
       const label = (j) => {
-        const head = cols.hasHeader ? cellText(cols.head[j]) : '';
-        const sample = cellText((sheet.grid[cols.hasHeader ? 1 : 0] || [])[j]);
-        return 'ستوونی ' + (j + 1) + (head ? ' · ' + head : '') + (sample ? ' — ' + sample.slice(0, 24) : '');
+        const head = cols.hasHeader ? cellText(cols.head[j]).replace(/[\u202a-\u202e\u2066-\u2069]/g, '') : '';
+        return 'ستوونی ' + (j + 1 + (sheet.offset || 0)) + (head ? ' · ' + short(head) : '');
+      };
+      const showExamples = () => {
+        const sample = sheet.grid[cols.hasHeader ? 1 : 0] || [];
+        for (const select of box.querySelectorAll('[data-gco-col]')) {
+          const el = select.parentElement.querySelector('[data-gco-example]') || document.createElement('bdi');
+          el.dataset.gcoExample = select.dataset.gcoCol;
+          el.dir = 'ltr';
+          el.translate = false;
+          el.textContent = cellText(sample[Number(select.value)]).slice(0, 40).replace(/[\u202a-\u202e\u2066-\u2069]/g, '');
+          el.hidden = !el.textContent;
+          if (!el.isConnected) select.after(el);
+        }
       };
       const opts = (sel) => Array.from({ length: cols.width }, (_, j) => '<option value="' + j + '"' + (j === sel ? ' selected' : '') + '>' + esc(label(j)) + '</option>').join('');
       box.hidden = false;
@@ -322,25 +477,34 @@
         '<label><span>ستوونی مۆبایل</span><select class="field" data-gco-col="phone"><option value="-1">—</option>' + opts(cols.phoneCol) + '</select></label>' +
         '<label class="gco-check"><input type="checkbox" data-gco-header' + (cols.hasHeader ? ' checked' : '') + '> دێڕی یەکەم ناونیشانە</label>' +
         (cols.gcCol < 0 || cols.phoneCol < 0 ? '<p class="gco-warn" role="alert">ستوونی GC یان مۆبایل نەدۆزرایەوە؛ بە دەست هەڵیبژێرە.</p>' : '');
+      showExamples();
       box.querySelector('[data-gco-sheet]')?.addEventListener('change', (e) => {
+        invalidate();
         P.sheet = Number(e.target.value);
         P.cols = guessColumns(P.sheets[P.sheet].grid);
         drawColumns(); updateCount();
       });
       box.querySelectorAll('[data-gco-col]').forEach((sel) => sel.addEventListener('change', () => {
+        invalidate();
         P.cols[sel.dataset.gcoCol === 'gc' ? 'gcCol' : 'phoneCol'] = Number(sel.value);
-        updateCount();
+        showExamples(); updateCount();
       }));
-      box.querySelector('[data-gco-header]').addEventListener('change', (e) => { P.cols.hasHeader = e.target.checked; updateCount(); });
+      box.querySelector('[data-gco-header]').addEventListener('change', (e) => { invalidate(); P.cols.hasHeader = e.target.checked; drawColumns(); updateCount(); });
     };
 
     $('[data-gco-file]').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       e.target.value = '';
-      if (!file) return;
+      if (!file || !current() || P.saving) return;
+      invalidate();
+      const version = ++fileVersion;
+      reading(true);
+      P.sheets = []; P.source = 'paste'; P.cols = null;
+      drawColumns(); updateCount();
       $('[data-gco-file-name]').textContent = 'خوێندنەوەی ' + file.name + '…';
       try {
         const sheets = (await readFile(file)).filter((s) => s.grid.length);
+        if (!current() || fileVersion !== version) return;
         if (!sheets.length) throw new Error('هیچ دێڕێک لە فایلەکەدا نییە.');
         const ranked = sheets.map((s, i) => ({ i, cols: guessColumns(s.grid) })).sort((a, b) => b.cols.fit - a.cols.fit);
         P.sheets = sheets;
@@ -352,14 +516,21 @@
         drawColumns(); updateCount();
         if (!ranked[0].cols.fit) toast('لەم فایلەدا ژمارەی مۆبایل نەدۆزرایەوە؛ ستوونەکان بپشکنە.', 'bad');
       } catch (err) {
+        if (!current() || fileVersion !== version) return;
         P.sheets = []; P.source = 'paste';
         $('[data-gco-file-name]').textContent = 'هیچ فایلێک هەڵنەبژێردراوە';
         drawColumns(); updateCount();
         toast(err?.message || 'فایلەکە نەخوێندرایەوە.', 'bad');
+      } finally {
+        if (current() && fileVersion === version) reading(false);
       }
     });
     paste.addEventListener('input', () => {
-      if (paste.value.trim() && P.source === 'file') {
+      if (!current() || P.saving) return;
+      invalidate();
+      fileVersion++;
+      if (P.reading || (paste.value.trim() && P.source === 'file')) {
+        reading(false);
         P.source = 'paste'; P.sheets = [];
         $('[data-gco-file-name]').textContent = 'هیچ فایلێک هەڵنەبژێردراوە';
         drawColumns();
@@ -367,13 +538,17 @@
       updateCount();
     });
 
-    const drawResult = () => {
+    const drawResult = (scroll = false) => {
       const box = $('[data-gco-result]');
       const r = P.result;
       if (!r) { box.innerHTML = ''; return; }
       const sum = r.summary || {};
       const todo = (sum.new || 0) + (sum.change || 0);
-      const rows = P.filter === 'all' ? r.rows : r.rows.filter((x) => x.status === P.filter);
+      const shared = r.rows.filter(x => x.shared_with?.length);
+      const rows = P.filter === 'all' ? r.rows : P.filter === 'shared' ? shared : r.rows.filter(x => x.status === P.filter);
+      const start = P.page * PHONE_PAGE;
+      const sharedChip = shared.length ? '<button type="button" class="gco-chip is-warn' + (P.filter === 'shared' ? ' is-on' : '') +
+        '" data-gco-filter="shared" aria-pressed="' + (P.filter === 'shared') + '">' + invitationText('shared') + ' <b>' + num(shared.length) + '</b></button>' : '';
       const chips = STATUS_ORDER.filter((s) => sum[s]).map((s) =>
         '<button type="button" class="gco-chip is-' + (IMPORT_STATUS[s][1] || 'plain') + (P.filter === s ? ' is-on' : '') + '" data-gco-filter="' + s + '" aria-pressed="' + (P.filter === s) + '">' + esc(IMPORT_STATUS[s][0]) + ' <b>' + num(sum[s]) + '</b></button>').join('');
       box.innerHTML =
@@ -383,58 +558,95 @@
             ? '<button type="button" class="btn primary" data-gco-to-invites>✉ بڕۆ بۆ بانگهێشتی کڕیاران</button>'
             : '<button type="button" class="btn primary" data-gco-apply' + (todo ? '' : ' disabled') + '>پاشەکەوتکردنی ' + num(todo) + ' ژمارە</button>') +
           '</div>' +
-          '<div class="gco-chips"><button type="button" class="gco-chip' + (P.filter === 'all' ? ' is-on' : '') + '" data-gco-filter="all" aria-pressed="' + (P.filter === 'all') + '">هەموو <b>' + num(r.rows.length) + '</b></button>' + chips + '</div>' +
+          '<div class="gco-chips"><button type="button" class="gco-chip' + (P.filter === 'all' ? ' is-on' : '') + '" data-gco-filter="all" aria-pressed="' + (P.filter === 'all') + '">هەموو <b>' + num(r.rows.length) + '</b></button>' + sharedChip + chips + '</div>' +
           (!r.applied && sum.different && !r.overwrite ? '<p class="gco-note">' + num(sum.different) + ' کڕیار ژمارەیەکی تریان هەیە؛ بۆ گۆڕینیان، خانەی «بە ژمارەی نوێ بیگۆڕە» نیشان بکە و دووبارە پشکنین بکە.</p>' : '') +
+          '<div class="gco-pages" data-gco-pages></div>' +
           '<div class="gco-list" role="list">' +
-            rows.slice(0, SHOW_ROWS).map((x) => {
+            rows.slice(start, start + PHONE_PAGE).map((x) => {
               const st = IMPORT_STATUS[x.status] || [x.status, ''];
               return '<div class="gco-row" role="listitem">' +
                 '<span class="gco-line mono">' + esc(x.line) + '</span>' +
-                '<span class="gco-who"><b>' + ltr(x.gc_code || '—') + '</b><small>' + esc(x.name || '') + (x.inactive ? ' · ناچالاک' : '') + '</small></span>' +
-                '<span class="gco-phone">' + ltr(x.phone || '—') + (x.current_phone && x.current_phone !== x.phone ? '<small>ئێستا: ' + ltr(x.current_phone) + '</small>' : '') + '</span>' +
+                '<span class="gco-who"><b>' + ltr(x.gc_code || '—') + '</b><small><span translate="no">' + esc(x.name || '') + '</span>' + (x.inactive ? ' · ناچالاک' : '') + '</small></span>' +
+                '<span class="gco-phone">' + ltr(x.phone || '—') + (!r.applied && x.current_phone && x.current_phone !== x.phone ? '<small>ئێستا: ' + ltr(x.current_phone) + '</small>' : '') + '</span>' +
                 '<span class="gco-state"><span class="pill ' + st[1] + '">' + esc(st[0]) + '</span>' +
+                (x.separate_whatsapp ? '<small class="gco-shared">' + invitationText('preferred') + '</small>' : '') +
                 (x.shared_with?.length ? '<small class="gco-shared">هەمان ژمارە لای: ' + x.shared_with.map((g) => ltr(g)).join('، ') + '</small>' : '') + '</span>' +
               '</div>';
             }).join('') +
           '</div>' +
-          (rows.length > SHOW_ROWS ? '<p class="muted gco-note">' + num(SHOW_ROWS) + ' دێڕی یەکەم پیشان دراون لە ' + num(rows.length) + '.</p>' : '') +
-        '</div>';
-      box.querySelectorAll('[data-gco-filter]').forEach((b) => b.addEventListener('click', () => { P.filter = b.dataset.gcoFilter; drawResult(); }));
+          '</div>';
+      const pager = box.querySelector('[data-gco-pages]');
+      renderPager(pager, P.page, rows.length, PHONE_PAGE);
+      pager.querySelectorAll('[data-gco-page]').forEach(b => b.addEventListener('click', () => {
+        if (P.busy || !current()) return;
+        P.page += Number(b.dataset.gcoPage);
+        drawResult(true);
+      }));
+      if (scroll) box.scrollIntoView({ block: 'start', behavior: 'instant' });
+      box.querySelectorAll('[data-gco-filter]').forEach((b) => b.addEventListener('click', () => {
+        if (P.busy || !current()) return;
+        P.page = 0; P.filter = b.dataset.gcoFilter; drawResult(true);
+      }));
       box.querySelector('[data-gco-apply]')?.addEventListener('click', () => run(true));
       box.querySelector('[data-gco-to-invites]')?.addEventListener('click', () => { closeModal(true); openInvites(); });
     };
 
-    let sent = null;
     async function run(apply) {
-      if (P.busy) return;
-      const rows = apply && sent ? sent.rows : currentRows();
+      if (P.busy || P.reading || !current()) return;
+      let rows;
+      try { rows = currentRows(); }
+      catch (err) { invalidate(); toast(err.message, 'bad'); return; }
+      const overwrite = $('[data-gco-overwrite]').checked;
+      if (apply && (!sent || sent.overwrite !== overwrite || sent.source !== JSON.stringify(rows))) {
+        invalidate();
+        toast(invitationText('phoneAgain'), 'bad');
+        return;
+      }
       if (!rows.length) { toast('هیچ دێڕێک نییە؛ فایل هەڵبژێرە یان لیستەکە بنووسە.', 'bad'); return; }
       if (rows.length > MAX_ROWS) { toast('زۆرترین ' + num(MAX_ROWS) + ' دێڕ لە یەک جاردا؛ لیستەکە بەش بکە.', 'bad'); return; }
-      const overwrite = apply && sent ? sent.overwrite : $('[data-gco-overwrite]').checked;
-      if (apply && !window.confirm(uiText('ژمارەکان لەسەر تۆماری کڕیاران پاشەکەوت بکرێن؟'))) return;
+      const check = sent?.preview;
+      if (apply) {
+        const shared = check.rows.filter(x => x.shared_with?.length && ['new', 'change'].includes(x.status)).length;
+        const totals = invitationText('phoneTotals').replace('{add}', num(check.summary.new))
+          .replace('{replace}', num(check.summary.change)).replace('{shared}', num(shared));
+        if (!window.confirm(invitationText('phoneConfirm') + '\n\n' + totals) || !current()) return;
+      }
+      const revision = P.revision;
+      const valid = () => current() && revision === P.revision;
       P.busy = true;
+      P.saving = apply;
+      sent = null;
       const btn = $(apply ? '[data-gco-apply]' : '[data-gco-preview]');
       const label = btn?.textContent;
-      if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = apply ? 'پاشەکەوتکردن…' : 'پشکنین…'; }
+      if (apply) setLocked(true);
+      else { P.result = null; drawResult(); }
+      if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = uiText(apply ? 'پاشەکەوتکردن…' : 'پشکنین…'); }
       try {
-        const result = await call('import_phones', { rows, apply, overwrite }, 90000);
-        sent = apply ? null : { rows, overwrite };
+        const result = await phoneRequest(rows, overwrite, valid, apply ? check : null);
+        if (!valid()) return;
+        if (!apply) sent = { source: JSON.stringify(rows), overwrite, preview: result };
         P.result = result;
         P.filter = 'all';
-        drawResult();
+        P.page = 0;
+        drawResult(true);
         if (apply) {
-          const s = result.summary || {};
-          toast(num((s.set || 0) + (s.changed || 0)) + ' ژمارە پاشەکەوت کرا' + (s.failed ? ' · ' + num(s.failed) + ' سەرکەوتوو نەبوو' : ''), s.failed ? 'bad' : 'ok');
+          const s = result.summary;
+          const issue = s.failed || s.changed_meanwhile;
+          toast(issue ? invitationText('phoneIssue') : num((s.set || 0) + (s.changed || 0)) + ' ژمارە پاشەکەوت کرا', issue ? 'bad' : 'ok');
         }
       } catch (err) {
-        toast(err?.message || 'هەڵەیەک ڕوویدا.', 'bad');
+        if (!valid()) return;
+        invalidate();
+        toast(invitationText(err?.status === 409 ? 'phoneAgain' : apply ? 'phoneUnconfirmed' : 'phoneRead'), 'bad');
       } finally {
-        P.busy = false;
+        P.busy = P.saving = false;
+        if (apply) setLocked(false);
         if (btn?.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = label; }
+        $('[data-gco-preview]').disabled = P.reading;
       }
     }
     $('[data-gco-preview]').addEventListener('click', () => run(false));
-    $('[data-gco-overwrite]').addEventListener('change', () => { if (P.result && !P.result.applied) { sent = null; P.result = null; drawResult(); } });
+    $('[data-gco-overwrite]').addEventListener('change', invalidate);
   }
 
   // ---------- ✉ invites ----------
@@ -492,6 +704,17 @@
   const waUrl = (x) => 'https://wa.me/' + String(x.phone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(inviteMessage(x));
 
   const inviteWords = {
+    phoneAgain: ['لیست یان زانیاریی کڕیار گۆڕاوە. دووبارە پشکنینی لیست بکە.', 'تغيّرت القائمة أو بيانات العميل. راجع القائمة مرة أخرى.', 'The list or customer details changed. Review the list again.'],
+    phoneRead: ['پشکنین تەواو نەبوو. پەڕەکە نوێ بکەرەوە و لیستەکە دووبارە بپشکنە.', 'لم تكتمل المراجعة. حدّث الصفحة وراجع القائمة مرة أخرى.', 'Review incomplete. Refresh the page and review the list again.'],
+    phoneUnconfirmed: ['پاشەکەوتکردن پشتڕاست نەکرایەوە. پێش هەوڵدانەوە ژمارەکان بپشکنە.', 'تعذر تأكيد الحفظ. راجع الأرقام قبل المحاولة مجددًا.', 'Save unconfirmed. Review the numbers before trying again.'],
+    phoneBusy: ['پاشەکەوتکردن بەردەوامە. بە داخستن ئەنجامەکە نابینیت. دایبخەیت؟', 'الحفظ جارٍ. لن ترى النتيجة عند الإغلاق. هل تريد الإغلاق؟', 'Saving is in progress. Closing hides the result. Close anyway?'],
+    csvError: ['لە دێڕی {line} ژمارەی ستوونەکان و نیشانەکانی دەق ("…") بپشکنە.', 'راجع علامات الاقتباس وعدد الأعمدة في السطر {line}.', 'Check the quotation marks and number of columns on line {line}.'],
+    multiple: ['یەک کۆد و یەک ژمارە لە هەر دێڕێک بنووسە', 'اكتب رمزًا واحدًا ورقمًا واحدًا في كل سطر', 'Use one code and one number per line'],
+    ambiguous: ['کۆد بۆ زیاتر لە کڕیارێکە', 'الرمز يطابق أكثر من عميل', 'Code matches multiple customers'],
+    preferred: ['ژمارەی واتساپ جیاوازە و ناگۆڕێت.', 'رقم واتساب مختلف وسيبقى كما هو.', 'The separate WhatsApp number stays unchanged.'],
+    phoneConfirm: ['هەموو ژمارە پشکنراوە گونجاوەکان پاشەکەوت بکرێن؟', 'حفظ كل الأرقام الصالحة في القائمة المراجَعة؟', 'Save all eligible numbers in the reviewed list?'],
+    phoneTotals: ['نوێ {add}، گۆڕین {replace}، ڕیز بە ژمارەی هاوبەش {shared}', 'جديد {add}، استبدال {replace}، صفوف برقم مشترك {shared}', 'New {add}, replacements {replace}, rows with shared numbers {shared}'],
+    phoneIssue: ['هەندێک ژمارە پاشەکەوت نەکران. ئەنجامەکان بپشکنە.', 'لم تُحفظ بعض الأرقام. راجع النتائج.', 'Some numbers were not saved. Check the results.'],
     status: ['دۆخی بانگهێشت', 'حالة الدعوة', 'Invitation status'],
     check: ['پێویستی بە پشکنینە', 'بحاجة إلى مراجعة', 'Needs review'],
     shared: ['ژمارەی هاوبەش', 'رقم مشترك', 'Shared number'],
@@ -563,22 +786,13 @@
       '<div class="gco-loading" data-gco-body><span class="gco-spinner" aria-hidden="true"></span> بارکردنی لیستی کڕیاران…</div>');
     const body = m.querySelector('[data-gco-body]');
     m.classList.add('gco-onboarding');
-    const current = () => m.isConnected && isSuperAdmin() && actorId === window.gcStaffIdentity?.id &&
-      !!document.getElementById('logoutBtn');
-    const verify = () => { if (m.isConnected && !current()) closeModal(true); };
-    const localize = () => { if (current() && body.querySelector('[data-gco-list]')) drawAll(); };
-    const observer = new MutationObserver(verify);
-    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('gc:staff-verified', verify);
-    window.addEventListener('gc:languagechange', localize);
-    onDispose = () => {
-      observer.disconnect();
-      window.removeEventListener('gc:staff-verified', verify);
-      window.removeEventListener('gc:languagechange', localize);
+    const current = watchOperator(m, () => {
+      if (current() && body.querySelector('[data-gco-list]')) drawAll();
+    }, () => {
       I.links.clear();
       I.selected.clear();
       I.customers = [];
-    };
+    });
     closeGuard = () => I.busy ? say('busy') : I.sent.size < I.links.size ? say('close') : '';
 
     try {
@@ -715,11 +929,7 @@
       $('[data-gco-hint]').hidden = !I.reviewing && I.filter === 'session';
       $('[data-gco-list]').innerHTML = page.map(rowHtml).join('') ||
         '<div class="empty">هیچ کڕیارێک لەم بەشەدا نییە.</div>';
-      const pager = $('[data-gco-pages]');
-      pager.hidden = pageCount < 2;
-      pager.innerHTML = '<button type="button" class="btn" data-gco-page="-1"' + (!I.page ? ' disabled' : '') + '>' + say('prev') + '</button>' +
-        '<bdi dir="ltr" role="status">' + num(start + 1) + '–' + num(start + page.length) + ' / ' + num(rows.length) + '</bdi>' +
-        '<button type="button" class="btn" data-gco-page="1"' + (I.page + 1 >= pageCount ? ' disabled' : '') + '>' + say('next') + '</button>';
+      renderPager($('[data-gco-pages]'), I.page, rows.length, INVITE_CHUNK);
       drawButtons();
       drawSendbar();
     };
@@ -836,11 +1046,28 @@
       const btn = form.querySelector('button');
       const value = input.value.trim();
       if (!c || !value) { input.focus(); return; }
-      btn.disabled = true;
+      btn.disabled = input.disabled = true;
+      let applying = false;
       try {
-        const res = await call('import_phones', { rows: [{ line: 1, gc_code: c.gc_code, phone: value }], apply: true, overwrite: true }, 30000, current);
+        const rows = [{ line: 1, gc_code: c.gc_code, phone: value }];
+        const fresh = () => current() && form.isConnected && !I.busy && !I.reviewing;
+        const preview = await phoneRequest(rows, true, fresh);
+        if (!fresh()) return;
+        const match = preview.rows[0];
+        if (match.status === 'invalid_phone') {
+          toast(uiText(IMPORT_STATUS.invalid_phone[0]), 'bad');
+          return;
+        }
+        if (match.customer_id !== c.id || match.inactive || match.gc_code !== c.gc_code ||
+            match.separate_whatsapp || (match.current_phone ?? '').trim() !== (c.raw_phone ?? '').trim() ||
+            !['new', 'change', 'same'].includes(match.status)) {
+          toast(say('changed'), 'bad');
+          return;
+        }
+        applying = match.status !== 'same';
+        const res = applying ? await phoneRequest(rows, true, fresh, preview) : preview;
         if (!current()) return;
-        const row = res.rows?.[0] || {};
+        const row = res.rows[0];
         if (['set', 'changed', 'same'].includes(row.status)) {
           c.phone = row.phone; c.raw_phone = row.phone;
           c.shared_phone = !!row.shared_with?.length;
@@ -849,14 +1076,12 @@
           toast('ژمارەی ' + c.gc_code + ' پاشەکەوت کرا' + (row.shared_with?.length ? ' · هەمان ژمارە لای ' + row.shared_with.join('، ') + ' یش هەیە' : ''));
           drawAll();
         } else {
-          toast((IMPORT_STATUS[row.status] || ['پاشەکەوت نەکرا'])[0] + (row.status === 'invalid_phone' ? ' — بۆ ژمارەی دەرەوە کۆدی وڵات بنووسە (+…)' : ''), 'bad');
-          btn.disabled = false;
-          input.focus();
+          toast(say(row.status === 'changed_meanwhile' ? 'changed' : 'phoneIssue'), 'bad');
         }
       } catch (err) {
-        if (!current()) return;
-        toast(err?.message || 'پاشەکەوت نەکرا.', 'bad');
-        btn.disabled = false;
+        if (current()) toast(say(err?.status === 409 ? 'changed' : applying ? 'phoneUnconfirmed' : 'phoneRead'), 'bad');
+      } finally {
+        if (form.isConnected) btn.disabled = input.disabled = false;
       }
     });
     $('[data-gco-q]').addEventListener('input', e => {
