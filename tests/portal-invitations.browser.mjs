@@ -367,6 +367,11 @@ async function checkPendingLinks(){
       await p.setViewportSize({width,height:838});
       await setSiteLanguage(p,lang);
       await p.evaluate(t=>{if(document.documentElement.dataset.gcTheme!==t)document.querySelector('button[data-staff-theme]').click()},theme);
+      // A link that ends within a day stands out from the other expiry dates.
+      const tone=s=>q('.gco-state '+s).first().evaluate(async el=>{
+        await Promise.all(el.getAnimations().map(a=>a.finished));return getComputedStyle(el).color;
+      });
+      assert.notEqual(await tone('.gco-soon'),await tone('.gco-expiry'),lang+width+' '+theme+' expiry warning looks like a plain date');
       const spill=await q('.gco-invites').evaluate(el=>[el,...el.querySelectorAll('.gco-row,.gco-toolbar,.gco-link-status,button,.gco-state')]
         .filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+3).map(e=>e.className));
       assert.deepEqual(spill,[],lang+width);
@@ -471,6 +476,21 @@ try {
   await get('small').click();
   const choose=async number=>q('[data-gco-pick="'+id(number)+'"]').check();
   for(const i of [100,101,102,103])await choose(i);
+  // A ticked customer stands out from the rest of the list in both themes.
+  const look=row=>row.evaluate(async el=>{
+    await Promise.all(el.getAnimations().map(a=>a.finished));
+    const s=getComputedStyle(el);return s.backgroundColor+' / '+s.borderTopColor;
+  });
+  const useTheme=async theme=>{
+    await p.evaluate(t=>{if(document.documentElement.dataset.gcTheme!==t)document.querySelector('button[data-staff-theme]').click()},theme);
+    await p.waitForFunction(t=>document.documentElement.dataset.gcTheme===t,theme);
+  };
+  for(const theme of ['light','dark']){
+    await useTheme(theme);
+    const ticked=await look(q('.gco-row:has([data-gco-pick]:checked)').first());
+    const plain=await look(q('.gco-row:has([data-gco-pick]:not(:checked))').first());
+    assert.notEqual(ticked,plain,theme+' ticked row looks like the others');
+  }
   await get('q').fill('GC-١٠٤');
   await choose(104);
   await get('q').fill('GC-105');
@@ -501,9 +521,25 @@ try {
     await shot('review-'+width);
     await fit(lang+width);
   }
+  // In both themes a confirmed customer stands out from one still to confirm,
+  // and Create does not look ready until the whole group is confirmed.
+  await p.mouse.move(0,0);
+  const waiting={};
+  for(const theme of ['light','dark']){
+    await useTheme(theme);
+    const confirmed=await look(q('.gco-row:has([data-gco-confirm]:checked)').first());
+    const open=await look(q('.gco-row:has([data-gco-confirm]:not(:checked))').first());
+    assert.notEqual(confirmed,open,theme+' confirmed row looks like the others');
+    waiting[theme]=await look(get('create'));
+  }
   assert.equal(fixtures.__writes.length,0);
   await get('confirm').last().check();
   assert.equal(await get('create').isEnabled(),true);
+  await p.mouse.move(0,0);
+  for(const theme of ['light','dark']){
+    await useTheme(theme);
+    assert.notEqual(await look(get('create')),waiting[theme],theme+' Create looks the same before and after the group is confirmed');
+  }
   await confirm(false);
   assert.equal(batches.length,0);
   await get('confirm').first().uncheck();

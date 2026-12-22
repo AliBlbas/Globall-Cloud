@@ -1034,7 +1034,7 @@
   }
   html[data-gc-theme="light"] .ws-staff #view .gc-cargo-page :is(.gc-cargo-kpis span,.gc-cargo-kpis small,.gc-cargo-filterbar label,.gc-cargo-tracking,.gc-cargo-route small,.gc-cargo-metrics span,.gc-cargo-content span,.gc-cargo-card-bottom,.gc-cargo-footnote),
   html[data-gc-theme="light"] .ws-staff #view .gc-intel-shell :is(.gc-intel-kpi-top,.gc-intel-kpi small,.gc-intel-score small,.gc-intel-rank small,.gc-intel-cost,.gc-intel-empty,.gc-intel-excel p,.table th),
-  html[data-gc-theme="light"] .ws-staff #view .gc-land-kpi > :is(span,small),
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-land-kpi > span,.gc-land-kpi > small,.gc-land-lines-head),
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-metric span,.gc-live-wh-metric small,.gc-live-wh-toolbar > label > span,.gc-live-wh-count,.gc-live-wh-id > span,.gc-live-wh-id > small,.gc-live-wh-facts span,.gc-live-wh-details > span,.gc-live-wh-empty p) {
     color:var(--ws-muted)!important;
   }
@@ -1109,4 +1109,203 @@
     padding:4px 9px!important; border-width:1px!important; border-style:solid!important; border-radius:7px!important;
     font-size:12px!important; font-weight:700!important; line-height:1.45!important; letter-spacing:0!important;
   }
+}
+
+/* Dialogs in the light theme. Several dialogs were drawn for the dark theme
+   only, so with the light theme on they opened as dark panels over a light
+   page. With the light theme on they now open on a light panel. These rules
+   only match html[data-gc-theme="light"] and only change colours: sizes,
+   layout, border widths and styles, and the dark theme stay as they are.
+   The camera view is not inside these dialogs and stays dark. */
+@layer staff-workspace {
+  /* The older rules inside these dialogs read these variables. */
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal,#gcScanModal,#gcModal) {
+    --text:var(--ws-text); --muted:var(--ws-muted); --line:var(--ws-line); --line2:var(--ws-line);
+    --cyan:#007987; --cyan2:var(--ws-brand); --panel:var(--ws-panel);
+    --mint:#0f6e45; --amber:#7c480c; --red:#a3263a; --warn:#7c480c;
+  }
+
+  /* Parts shared by the dialogs built on .modal: loads and cargo (#glModal)
+     and invoice reading (#gcV5IntModal). Customer import and invites
+     (#gcoModal) has its own light design; its few fixes are further down. */
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .modal {
+    background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:var(--ws-line)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(h2,h3) { color:var(--ws-text)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(.eyebrow,.kpi strong) { color:var(--ws-brand)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(.form-field label,.muted,small,.kpi span,.kpi small,.mini-row span,.table th) {
+    color:var(--ws-muted)!important;
+  }
+  /* Same weight as the rule above, so it has to come after it. */
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn small { color:inherit!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(.card,.kpi,.mini-row,.table th) {
+    background:var(--ws-surface)!important; border-color:var(--ws-line)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(.card,.table td) { color:var(--ws-text)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) :is(.table td,.table-wrap) { border-color:var(--ws-line)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .table-wrap { background:var(--ws-panel)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .empty { border-color:#c9d6e2!important; color:var(--ws-muted)!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .photo { background:var(--ws-track)!important; border-color:var(--ws-line)!important }
+
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .field {
+    background:var(--ws-surface)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important;
+  }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .field::placeholder { color:var(--ws-muted)!important; opacity:1!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .field:focus { border-color:var(--ws-brand)!important; box-shadow:0 0 0 2px var(--ws-wash)!important }
+
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn {
+    background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important; box-shadow:none!important;
+  }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn:hover { background:var(--ws-wash)!important; border-color:var(--ws-brand)!important }
+  /* The chosen tab, as in the loading check and the Erbil receipt list. */
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn[aria-pressed="true"] {
+    background:var(--ws-wash)!important; color:#075968!important; border-color:var(--ws-brand)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn.primary { background:#00777a!important; color:#fff!important; border-color:#00777a!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .btn.primary:hover { background:#005f62!important; border-color:#005f62!important }
+  /* Delete, reject and cancel buttons have one look in the light theme, in the
+     lists and in the dialogs: the light red of the shipment details and the
+     invoice history. The red of the lists (#d84c5c) was too faint on white. */
+  html[data-gc-theme="light"] .ws-staff :is(#view,#glModal,#gcV5IntModal) .btn.danger { background:#ffeaed!important; color:#89162c!important; border-color:#e7aaba!important }
+  html[data-gc-theme="light"] .ws-staff :is(#view,#glModal,#gcV5IntModal) .btn.danger:hover { background:#ffdde3!important; border-color:#c43d52!important }
+
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .pill { background:var(--ws-wash)!important; color:var(--ws-brand)!important }
+  /* A status keeps its colour in these dialogs and in the general one (#gcModal),
+     as in the lists behind it: green, amber or red. */
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal) .pill.mint { background:#e2f5eb!important; color:#0f6e45!important; border-color:#b9dfcd!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal) .pill.warn { background:#fff3dc!important; color:#7c480c!important; border-color:#efdaa7!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal) .pill.red { background:#fdecee!important; color:#a3263a!important; border-color:#f0c6cd!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .status { background:#e9f7f0!important; border-color:#b9dfcd!important; color:#0f6e45!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .status.warn { background:#fff7e6!important; border-color:#efdaa7!important; color:#7c480c!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .status.bad { background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important }
+
+  /* Loads and cargo (#glModal). Its dark rules made every label, summary and
+     bold word near white; in the light theme they take their box's colour. */
+  html[data-gc-theme="light"] .ws-staff #glModal :is(label,summary,b) { color:inherit!important }
+  html[data-gc-theme="light"] .ws-staff #glModal :is(.form-field label,.gcb-unit legend) { color:var(--ws-muted)!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gl-who { background:var(--ws-surface)!important; border-color:var(--ws-line)!important; color:var(--ws-text)!important }
+  html[data-gc-theme="light"] .ws-staff #glModal :is(.gl-stk-new,.gcb-row,.gco-del-form) { border-top-color:var(--ws-line)!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .field.gl-bad { border-color:#c43d52!important; box-shadow:0 0 0 3px #fdecee!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .btn.gcp-shortcut { background:#e9f7f0!important; color:#0f6e45!important; border-color:#9fd5bd!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gl-bulk-btn { background:#fff7e6!important; color:#7c480c!important; border-color:#e5c27c!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gl-route { background:var(--ws-wash)!important; color:#075968!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gl-route-air { background:#efeafc!important; color:#503583!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gl-route-sea { background:#e6f0fc!important; color:#135695!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gl-route-land { background:#fdf1dc!important; color:#744308!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gl-paytext.paid { color:#0f6e45!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gl-paytext.partial { color:#8a5a0c!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gl-paytext.unpaid { color:#a3263a!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gcb-total strong { color:#0f6e45!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gcb-chip.ok { color:#0f6e45!important; border-color:#9fd5bd!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gcb-chip.warn { color:#7c480c!important; border-color:#e5c27c!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gcb-chip.bad { color:#a3263a!important; border-color:#ec9eab!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gco-log li { background:var(--ws-surface)!important }
+  /* Status boxes: green for done, amber for check, red for stop, teal for information. */
+  html[data-gc-theme="light"] .ws-staff #glModal :is(.gl-wa,.gl-scan,.gl-stickers,.gl-cartons.done,.gcb-board,.gcb-done) {
+    background:#f1faf5!important; border-color:#b9dfcd!important; color:var(--ws-text)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #glModal :is(.gl-loose,.gl-cartons:not(.done),.gcb-held,.gcb-photo) {
+    background:#fff7e6!important; border-color:#efdaa7!important; color:var(--ws-text)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #glModal :is(.gl-loose,.gcb-held > b) { color:#7c480c!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gco-warn { background:#fff7e6!important; border-color:#efdaa7!important; color:#7c480c!important }
+  html[data-gc-theme="light"] .ws-staff #glModal :is(.gl-dup,.gco-result.bad,.gco-log li.bad) {
+    background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #glModal :is(.gcb-list.bad summary,.gco-refused summary) { color:#a3263a!important }
+  html[data-gc-theme="light"] .ws-staff #glModal :is(.gl-pre,.gl-pre-form,.gcb-setup) { background:#f0faf9!important; border-color:#b5e6df!important }
+  html[data-gc-theme="light"] .ws-staff #glModal .gl-pre { color:#075968!important }
+
+  /* Customer import and invites (#gcoModal). This dialog has its own light
+     design in gc-staff-customer-onboarding-20261213.css, so the shared dialog
+     rules above leave it out. These rules fix only what that design still
+     leaves dark or unreadable in the light theme; the colour variables at the
+     top of this block also give its import form readable text. */
+  /* The paste box, the column and status lists and the search box. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal .field {
+    background:var(--ws-surface)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important;
+  }
+  /* In the invite list they take that list's own colours, as its status list asks. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-invites .field {
+    background:var(--invite-surface,var(--ws-panel))!important; color:var(--invite-ink,var(--ws-text))!important;
+    border-color:var(--invite-border,#c9d6e2)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #gcoModal .field::placeholder { color:var(--ws-muted)!important; opacity:1!important }
+  html[data-gc-theme="light"] .ws-staff #gcoModal .field:focus { border-color:var(--ws-brand)!important; box-shadow:0 0 0 2px var(--ws-wash)!important }
+  /* The paste label, in the colour of the column labels beside it. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-label { color:#173b54!important }
+  /* Import rows keep an outline, as in the dark theme and in the invite list. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal.gco-phones .gco-row { border-color:#cad8e7!important }
+  /* Warnings and errors: dark red on light red. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal :is(.gco-warn,.gco-errors) {
+    background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important;
+  }
+  /* The empty part of the progress bar. */
+  html[data-gc-theme="light"] .ws-staff #gcoModal .gco-bar { background:var(--ws-track)!important }
+
+  /* Parcel receipt (#gcScanModal). Its styles come with its script. */
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-panel {
+    background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:var(--ws-line)!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-head { border-bottom-color:var(--ws-line)!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-kicker { color:var(--ws-brand)!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal :is(.gcs-head p,.gcs-label,.gcs-note,.gcs-customer span) { color:var(--ws-muted)!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-card { background:var(--ws-surface)!important; border-color:var(--ws-line)!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal :is(.gcs-close,.gcs-btn,.gcs-customer) {
+    background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal :is(.gcs-close,.gcs-btn,.gcs-customer):hover { background:var(--ws-wash)!important; border-color:var(--ws-brand)!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-btn.primary { background:#00777a!important; color:#fff!important; border-color:#00777a!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-btn.primary:hover { background:#005f62!important; border-color:#005f62!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-field { background:var(--ws-surface)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-field::placeholder { color:var(--ws-muted)!important; opacity:1!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-field:focus { border-color:var(--ws-brand)!important; box-shadow:0 0 0 2px var(--ws-wash)!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-status { background:#f0faf9!important; border-color:#b5e6df!important; color:#075968!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal :is(.gcs-status.good,.gcs-selected,.gcs-success) {
+    background:#f1faf5!important; border-color:#b9dfcd!important; color:#0f6e45!important;
+  }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-status.bad { background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important }
+  html[data-gc-theme="light"] .ws-staff #gcScanModal .gcs-alert { background:#fff7e6!important; border-color:#efdaa7!important; color:#7c480c!important }
+
+  /* The general staff dialog (#gcModal) already has a light panel, but the
+     cards in a customer's details kept the dark theme's background. The
+     shipment details have light cards of their own and stay as they are. */
+  html[data-gc-theme="light"] .ws-staff #gcModal .card:not(.shipment-command .card) {
+    background:var(--gcd-surface-alt)!important; border-color:var(--gcd-line)!important; color:var(--gcd-ink)!important;
+  }
+  /* The optional receipt and sticker fields of the warehouse receive form sat
+     on the dark theme's see-through panel, which turns grey on a light dialog. */
+  html[data-gc-theme="light"] .ws-staff #gcModal .gc-rl-extra-fields { background:var(--gcd-surface-alt)!important; border-color:var(--gcd-line)!important }
+  html[data-gc-theme="light"] .ws-staff #gcModal .gc-rl-extra-title { color:#006675!important }
+
+  /* Load chain (#gcWorkflowChainModal). Its styles come with its script. */
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal .gc-chain-card { background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:var(--ws-line)!important }
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal :is(.gc-chain-sub,.gc-chain-pill,.gc-chain-source,.gc-chain-time,.gc-chain-detail) { color:var(--ws-muted)!important }
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal .gc-chain-search input { background:var(--ws-surface)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important }
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal .gc-chain-search input::placeholder { color:var(--ws-muted)!important; opacity:1!important }
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal :is(.gc-chain-search button,.gc-chain-close) { background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:#c9d6e2!important }
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal .gc-chain-search button.primary { background:#00777a!important; color:#fff!important; border-color:#00777a!important }
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal .gc-chain-pill { border-color:var(--ws-line)!important }
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal .gc-chain-box { background:var(--ws-surface)!important; border-color:var(--ws-line)!important }
+  /* The ring around each step's dot is the panel's colour. */
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal .gc-chain-dot { border-color:var(--ws-panel)!important }
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal .gc-chain-empty { border-color:#c9d6e2!important; color:var(--ws-muted)!important }
+  html[data-gc-theme="light"] .ws-staff #gcWorkflowChainModal .gc-chain-error { background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important }
+
+  /* Invoice dialog (#gcInvoiceModal): its own teal main button, which an
+     older dark rule covered with a cyan gradient. */
+  html[data-gc-theme="light"] .ws-staff #gcInvoiceModal .btn.primary { background:#006976!important; color:#fff!important; border-color:#0a838d!important }
+}
+
+/* Kurdish words in two dialogs were set in a fixed-width font with extra
+   letter spacing, so their joined letters fell apart. They now use the
+   interface font, size and spacing of the other section labels
+   (gc-staff-clarity-20261214.css). Colours stay as they are, so this applies
+   to both themes. */
+@layer staff-workspace {
+  html .ws-staff #gcInvoiceModal .gc-invoice-modal-head > div > span {
+    font-family:var(--font,'Vazirmatn',system-ui,sans-serif)!important; font-size:12px!important; font-weight:800!important;
+    line-height:1.6!important; letter-spacing:0!important; text-transform:none!important;
+  }
+  html .ws-staff #gcWorkflowChainModal #gcChainInput::placeholder { font-family:var(--font,'Vazirmatn',system-ui,sans-serif)!important }
 }
