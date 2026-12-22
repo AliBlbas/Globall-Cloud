@@ -1,6 +1,6 @@
 // A temporary failure to download a Staff asset must not retry data requests or execute a bundle twice.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { assetOrigin, launchStaffBrowser, onlySiteGet, staffPage } from './harness/staff-page.mjs';
 
 const browser = await launchStaffBrowser();
 const entry = '/staff-os-entry-loader-20261124.js';
@@ -9,7 +9,8 @@ const controller = '/staff-os-v5-20261017.js';
 // The build may load this stylesheet inside a bundle (scripts/css-bundles.mjs);
 // the failure is then simulated on the bundle that carries it.
 const polish = '/gc-staff-console-polish-20261216.css';
-const servedStaff = await (await fetch(new URL('/staff-os-v5.html', process.env.GC_SITE_URL || 'http://127.0.0.1:8788'))).text();
+const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
+const servedStaff = await (await fetch(new URL('/staff-os-v5.html', assetOrigin(baseURL)))).text();
 const css = [...servedStaff.matchAll(/href="(\/bundles\/[^"?]+)\?v=[^"]*" data-gc-css-bundle="([^"]+)"/g)]
   .find(([, , members]) => members.split(' ').includes(polish))?.[1] || polish;
 assert.ok(servedStaff.includes(`href="${css}?v=`), `the Staff page loads ${css}`);
@@ -26,8 +27,7 @@ try {
   const { page, context, errors, seen } = await staffPage(browser, {
     tab: 'pricing',
     beforeNavigate: async p => {
-      const origin = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
-      await p.route(url => url.origin === origin && [entry, sdk, controller, css, messages, optional, permanent, desk, deskCSS].includes(url.pathname),
+      await p.route(url => url.origin === baseURL && [entry, sdk, controller, css, messages, optional, permanent, desk, deskCSS].includes(url.pathname),
         async route => {
           const url = new URL(route.request().url());
           const attempts = requests.get(url.pathname) || [];
@@ -67,12 +67,8 @@ try {
   // A slow successful entry must run exactly once. Two failures must show
   // the independent retry control instead of waiting for the boot timeout.
   for (const slow of [true,false]) {
-    const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
     const isolated = await browser.newContext({baseURL,viewport:{width:375,height:812},serviceWorkers:'block'});
-    await isolated.route('**/*', route => {
-      const req = route.request();
-      return req.method()==='GET' && new URL(req.url()).origin===baseURL ? route.continue() : route.abort();
-    });
+    await isolated.route('**/*', onlySiteGet(baseURL));
     await isolated.routeWebSocket('**/*',()=>{});
     const login = await isolated.newPage();
     const attempts = [], pageErrors = [];

@@ -229,3 +229,52 @@ dialog[data-work="work-queue"] [data-unit-list] table{table-layout:fixed}
   dialog[data-work="work-queue"] .gw-stats button{font-size:12px}
   dialog[data-work="work-queue"] .gw-find input::placeholder{font-size:13px}
 }
+
+/* Each cargo line is a group of separate, branch-specific actions. */
+dialog[data-work="work-queue"] :is(.gw-line-switch,.gw-line-action){
+  display:grid;align-items:center;gap:12px;width:100%;min-height:48px;padding:12px 14px;
+  background:var(--gb-card);color:var(--gb-ink);border:1px solid var(--gb-border);
+  border-radius:12px;cursor:pointer;font:inherit;line-height:1.5
+}
+dialog[data-work="work-queue"] .gw-line-switch{
+  grid-template-columns:minmax(0,1fr) auto;margin-block:10px;color:var(--gb-blue)
+}
+dialog[data-work="work-queue"] :is(.gw-line-switch,.gw-line-action) small{
+  display:block;color:var(--gb-sub);font-size:13px;line-height:1.6;margin-top:3px
+}
+dialog[data-work="work-queue"] .gw-chevron{
+  width:9px;height:9px;margin-inline:3px;border-inline-end:2px solid currentColor;
+  border-block-end:2px solid currentColor;transform:rotate(-45deg);color:var(--gb-blue)
+}
+dialog[data-work="work-queue"][dir="rtl"] .gw-chevron{transform:rotate(45deg)}
+dialog[data-work="work-queue"] .gw-line-list{display:grid;gap:14px;margin:12px 0}
+dialog[data-work="work-queue"] .gw-line{
+  min-width:0;overflow-wrap:anywhere;
+  border:1px solid var(--gb-border);border-radius:14px;background:var(--gb-card);overflow:hidden
+}
+dialog[data-work="work-queue"] .gw-line h3{
+  display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;
+  font-size:15px;padding:10px 12px;margin:0;background:var(--gb-bg)
+}
+dialog[data-work="work-queue"] .gw-line h3 span{font-size:13px;color:var(--gb-sub)}
+dialog[data-work="work-queue"] .gw-line h3>bdi{margin-inline-start:auto;color:var(--gb-blue)}
+dialog[data-work="work-queue"] .gw-line-actions{display:flex;flex-wrap:wrap}
+dialog[data-work="work-queue"] .gw-line-action{
+  flex:1 1 270px;min-width:0;grid-template-columns:auto minmax(0,1fr) auto;border:none;border-top:1px solid var(--gb-border);
+  border-radius:0;gap:10px;padding:12px
+}
+dialog[data-work="work-queue"] :is(.gw-line-switch,.gw-line-action):is(:hover,:focus-visible){
+  box-shadow:inset 0 0 0 2px var(--gb-blue)
+}
+dialog[data-work="work-queue"] .gw-line-qty{
+  min-width:38px;text-align:center;padding:6px;border-radius:10px;
+  font-size:17px;font-weight:800;background:var(--gb-bg);color:var(--gb-blue)
+}
+dialog[data-work="work-queue"] .gw-line p{
+  color:var(--gb-amber);background:var(--gb-alert);
+  margin:0;padding:10px 12px;font-size:14px;line-height:1.65
+}
+@media(max-width:375px){
+  dialog[data-work="work-queue"] .gw-line-action{gap:6px;padding:10px 8px;font-size:14px}
+  dialog[data-work="work-queue"] .gw-line-qty{min-width:33px;padding:4px;font-size:16px}
+}

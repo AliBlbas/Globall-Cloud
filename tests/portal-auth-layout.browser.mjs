@@ -1,13 +1,13 @@
 // Run after npm run build with tests/harness/dev-server.mjs on port 8788.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser } from './harness/staff-page.mjs';
+import { launchStaffBrowser, onlySiteGet } from './harness/staff-page.mjs';
 import { installMocks, seedSession } from './harness/mock-supabase.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const browser = await launchStaffBrowser();
 try {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block' });
-  await context.route('**/*', route=>route.request().method()==='GET' && new URL(route.request().url()).origin===baseURL ? route.continue() : route.abort());
+  await context.route('**/*', onlySiteGet(baseURL));
   await context.routeWebSocket('**/*', () => {});
   const page = await context.newPage();
   await installMocks(page);

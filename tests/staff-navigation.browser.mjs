@@ -1,6 +1,6 @@
 // Run on the local Pages preview (tests/harness/dev-server.mjs).
 import assert from 'node:assert/strict';
-import { launchStaffBrowser } from './harness/staff-page.mjs';
+import { launchStaffBrowser, onlySiteGet } from './harness/staff-page.mjs';
 import { installMocks, seedSession } from './harness/mock-supabase.mjs';
 
 const browser = await launchStaffBrowser();
@@ -9,7 +9,7 @@ try {
   const context = await browser.newContext({
     baseURL, serviceWorkers: 'block', viewport: { width: 768, height: 1024 }, hasTouch: true, reducedMotion: 'reduce',
   });
-  await context.route('**/*', route=>route.request().method()==='GET' && new URL(route.request().url()).origin===baseURL ? route.continue() : route.abort());
+  await context.route('**/*', onlySiteGet(baseURL));
   await context.routeWebSocket('**/*', () => {});
   await seedSession(context, 'staff');
   const page = await context.newPage();
