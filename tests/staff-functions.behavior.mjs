@@ -2337,8 +2337,20 @@ fixtures.staff = savedStaff
   const post=(who,titles)=>call(aa,who,'account-admin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'customer',action:'group_link_preview',data:{titles}})})
   fixtures.customer_directory=Array.from({length:1150},(_,i)=>({id:'fixture-wa-'+i,code:'GC-'+(800001+i),gc_code:'GC-'+(800001+i),normalized_gc_code:'GC-'+(800001+i),is_active:i%2===0,auth_user_id:i===0?'fictional-owner':null,name:'not returned',phone:'not returned'}))
   fixtures.__writes=[]
+  fixtures.__ors=[];
   let r=await post('super_admin',fixtures.customer_directory.map(c=>c.gc_code).join('\n'))
   ok('1150 exact titles reviewed together',r.status===200&&r.body.summary.matched===1150&&r.body.rows.length===1150)
+  ok('1150 group codes use 12 exact directory requests',fixtures.__ors.filter(q=>q.table==='customer_directory').length===12)
+  let active=0,peak=0
+  fixtures.__waitRead=async table=>{if(table!=='customer_directory')return;active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,15));active--}
+  r=await post('super_admin',fixtures.customer_directory.map(c=>c.gc_code).join('\n'))
+  delete fixtures.__waitRead
+  ok('directory lookup stays bounded with four simultaneous reads',r.status===200&&peak===4)
+  fixtures.__ors=[]
+  r=await post('super_admin','GC-800001\nGCN-800001 China\nGCN-800002\nGC-800003 GCN-800002')
+  ok('GCN China group kept separate, same digits do not match GC',r.status===200&&r.body.rows.map(x=>x.status).join(',')==='matched,china_unmapped,china_unmapped,invalid'&&r.body.rows[1].gc_code==='GCN-800001'&&r.body.rows[1].has_account===null)
+  ok('GCN is not sent to directory lookup',!JSON.stringify(fixtures.__ors).includes('GCN-'))
+
   ok('review omits PII and raw account IDs',!JSON.stringify(r.body).includes('fictional-owner')&&!JSON.stringify(r.body).includes('not returned'))
   r=await post('super_admin','GC-800001 Nj\nGC-800002\nGC-800003\nGC-800003 duplicate\nGC-900000\nGC-800001GC-800002\nGC-800004 GC-800005\nGC-800006 7\nGC-٨٠٠٠٠٧')
   const expect=['matched','matched','duplicate','duplicate','missing','invalid','invalid','invalid','matched']
@@ -2375,6 +2387,11 @@ fixtures.staff = savedStaff
   ok('bulk invite categories precise',preview.status===200&&preview.body.rows.map(x=>x.status).join(',')===statuses.join(','))
   ok('preview contains no raw link or account identifiers',!JSON.stringify(preview.body).includes('FictionalTestLink')&&!JSON.stringify(preview.body).includes('fixture-link'))
   ok('preview no writes',fixtures.__writes.length===0)
+  const chinaRows=[{gc_code:'GCN-880001',invite_url:fixtureLink(20)},{gc_code:'GC-880001',invite_url:fixtureLink(21)}]
+  const china=await post('super_admin','group_link_import_preview',{rows:chinaRows})
+  ok('China code is held even with a valid link and same GC digits',china.status===200&&china.body.rows[0].status==='china_unmapped'&&china.body.rows[1].status==='ready')
+  const chinaAttempt=await post('super_admin','group_link_import_apply',{rows:chinaRows,review_id:china.body.review_id,confirmed:true,selection:[1]})
+  ok('China row cannot be saved by selecting it manually',chinaAttempt.status===409&&fixtures.__writes.length===0)
   const payload={rows,review_id:preview.body.review_id,confirmed:true,selection:[1]}
   let r=await post('admin','group_link_import_apply',payload)
   ok('non-owner bulk apply denied',r.status===403)

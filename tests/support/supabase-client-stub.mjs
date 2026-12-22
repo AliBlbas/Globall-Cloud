@@ -55,7 +55,12 @@ export function createClient(url, key) {
         not(col, op, val) { if (op === 'is' && val === null) rows = rows.filter(r => r[col] !== null && r[col] !== undefined); return q },
         or(expr) {
           (fixtures.__ors ??= []).push({ table, expr })
-          // Only plain "col.eq.value" alternatives are evaluated; ilike/is.null alternatives are recorded but not applied.
+          // Only plain equality and validated list alternatives are evaluated.
+          const lists=[...String(expr).matchAll(/^(\w+)\.in\.\(([^()]+)\)(?=,|$)|,(\w+)\.in\.\(([^()]+)\)(?=,|$)/g)]
+          if(lists.length&&lists.map(m=>m[0]).join('')===String(expr)){
+            rows=rows.filter(r=>lists.some(m=>(m[2]||m[4]).split(',').includes(String(r[m[1]||m[3]]))))
+            return q
+          }
           const parts = String(expr).split(',').map(p => p.match(/^(\w+)\.eq\.(.+)$/))
           if (parts.length && parts.every(Boolean)) rows = rows.filter(r => parts.some(m => String(r[m[1]]) === m[2]))
           return q

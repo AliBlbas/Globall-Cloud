@@ -2135,11 +2135,11 @@
       '<form data-wa-roster class="form-grid"><div class="form-field full"><label>ناوی گروپەکان (تا 2000)</label>'+
       '<textarea rows="7" class="field" name="titles" dir="ltr" placeholder="GC-1001&#10;GC-1002 Sample"></textarea></div>'+
       '<button class="btn primary" type="submit">پشکنین</button></form><p role="status" data-roster-status></p>'+
-      '<div data-roster-result hidden><div class="actions"><label>فلتەر <select class="field" data-roster-filter><option value="all">هەموو</option><option value="matched">هەبوو</option><option value="missing">ونبوو</option><option value="duplicate">دووبارە</option><option value="ambiguous">ناڕوون</option><option value="invalid">هەڵە</option></select></label></div>'+
+      '<div data-roster-result hidden><div class="actions"><label>فلتەر <select class="field" data-roster-filter><option value="all">هەموو</option><option value="matched">هەبوو</option><option value="missing">ونبوو</option><option value="duplicate">دووبارە</option><option value="ambiguous">ناڕوون</option><option value="china_unmapped">GCN · چین، پێویستی بە پشتڕاستکردنەوەی جیاواز هەیە</option><option value="invalid">هەڵە</option></select></label></div>'+
       '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>GC</th><th>دۆخ</th><th>هەژمار</th></tr></thead><tbody data-roster-rows></tbody></table></div><button class="btn" type="button" data-roster-more hidden>زیاتر</button><button class="btn" type="button" data-roster-export>دابەزاندنی لیستی پشکنین</button></div>');
     const form=modal.querySelector('[data-wa-roster]'), status=modal.querySelector('[data-roster-status]'), result=modal.querySelector('[data-roster-result]'),
       rowsNode=modal.querySelector('[data-roster-rows]'), filter=modal.querySelector('[data-roster-filter]'), more=modal.querySelector('[data-roster-more]');
-    const labels={matched:'هەبوو',missing:'ونبوو',duplicate:'دووبارە',ambiguous:'ناڕوون',invalid:'هەڵە'};
+    const labels={matched:'هەبوو',missing:'ونبوو',duplicate:'دووبارە',ambiguous:'ناڕوون',china_unmapped:'GCN · چین، پێویستی بە پشتڕاستکردنەوەی جیاواز هەیە',invalid:'هەڵە'};
     let rows=[],limit=50,version=0;
     const valid=()=>modal.isConnected&&owner===window.gcStaffIdentity;
     function draw() {
@@ -2152,7 +2152,7 @@
       if(!valid()||result.hidden||!rows.length)return;
       // Only reviewed codes and status leave the screen; no titles, account IDs, names, phone numbers or invite links.
       const csv=['source_line,gc_code,status,active,has_account,whatsapp_invite_link',...rows.map(r=>[
-        Number(r.line)||0,/^GC-[0-9]+$/.test(r.gc_code||'')?r.gc_code:'',Object.prototype.hasOwnProperty.call(labels,r.status)?r.status:'invalid',
+        Number(r.line)||0,/^GCN?-[0-9]+$/.test(r.gc_code||'')?r.gc_code:'',Object.prototype.hasOwnProperty.call(labels,r.status)?r.status:'invalid',
         r.active===null?'':r.active===true?'true':'false',r.has_account===null?'':r.has_account===true?'true':'false',''
       ].join(','))].join('\r\n');
       const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');
@@ -2181,9 +2181,11 @@
   // phone numbers, chat text or other columns are sent to the server.
   function groupInviteRows(input) {
     const lines=input.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim());
+    const firstLine=lines[0]||'';
+    const delimiter=firstLine.includes('\t')?'\t':/^(?:\s*"?[A-Za-z_0-9-]+"?\s*);/.test(firstLine)?';':/^(?:\s*"?[A-Za-z_0-9-]+"?\s*),/.test(firstLine)?',':null;
     const fields=line=>{
-      if(!/[,\t]/.test(line))return line.trim().split(/\s+/,3);
-      const delimiter=line.includes('\t')?'\t':',';let values=[],value='',quoted=false;
+      if(!delimiter)return line.trim().split(/\s+/,3);
+      let values=[],value='',quoted=false;
       for(let i=0;i<line.length;i++){
         const ch=line[i];
         if(ch==='"'){if(quoted&&line[i+1]==='"'){value+='"';i++;}else quoted=!quoted;}
@@ -2214,7 +2216,7 @@
       '<button type="button" class="btn" data-invite-more hidden>زیاتر</button><button type="button" class="btn primary" data-invite-apply disabled>پاشەکەوتی هەڵبژاردەکان</button><span data-invite-count></span></div>');
     const form=modal.querySelector('[data-invite-review]'),status=modal.querySelector('[data-invite-status]'),result=modal.querySelector('[data-invite-result]'),
       list=modal.querySelector('[data-invite-rows]'),filter=modal.querySelector('[data-invite-filter]'),more=modal.querySelector('[data-invite-more]'),apply=modal.querySelector('[data-invite-apply]'),count=modal.querySelector('[data-invite-count]');
-    const labels={ready:'ئامادە',invalid_code:'کۆدی هەڵە',missing_link:'بەستەر نییە',invalid_link:'بەستەری هەڵە',duplicate_code:'کۆدی دووبارە',duplicate_link:'بەستەری دووبارە',ambiguous:'ناڕوون',missing_customer:'کڕیار نەدۆزرایەوە',link_used:'بەستەر بۆ کڕیارێکی ترە',same:'هەمان بەستەر',existing:'بەستەر پێشتر هەیە'};
+    const labels={ready:'ئامادە',invalid_code:'کۆدی هەڵە',missing_link:'بەستەر نییە',invalid_link:'بەستەری هەڵە',duplicate_code:'کۆدی دووبارە',duplicate_link:'بەستەری دووبارە',ambiguous:'ناڕوون',missing_customer:'کڕیار نەدۆزرایەوە',link_used:'بەستەر بۆ کڕیارێکی ترە',china_unmapped:'GCN · چین، پێویستی بە پشتڕاستکردنەوەی جیاواز هەیە',same:'هەمان بەستەر',existing:'بەستەر پێشتر هەیە'};
     const valid=()=>modal.isConnected&&owner===window.gcStaffIdentity;
     let rows=[],input=[],review=null,version=0,limit=50,busy=false;
     const picked=new Set();

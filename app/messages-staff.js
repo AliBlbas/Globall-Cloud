@@ -1,6 +1,7 @@
 // UI messages in source, Arabic and English order. An optional fourth field
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
+  ["GCN · چین، پێویستی بە پشتڕاستکردنەوەی جیاواز هەیە","GCN · الصين، يحتاج تحققًا منفصلًا","GCN · China, requires separate verification"],
   ["پشکنینی بەستەری گروپەکان", "مراجعة روابط المجموعات", "Review group links"],
   ["لیستی بەستەرەکان", "قائمة الروابط", "Link list"],
   ["پاشەکەوتی هەڵبژاردەکان", "حفظ العناصر المحددة", "Save selected"],

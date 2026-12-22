@@ -43,11 +43,11 @@ try{
       if(body?.action==='group_link_preview'){
         calls.push(body);
         const lines=body.data.titles.split('\n');
-        return {ok:true,rows:lines.map((title,i)=>({line:i+1,gc_code:title.slice(0,9),status:i===1?'missing':'matched',active:i===1?null:false,has_account:i===1?null:false})),summary:{matched:lines.length-1,missing:1}};
+        return {ok:true,rows:lines.map((title,i)=>({line:i+1,gc_code:title.match(/^GCN?-[0-9]+/)[0],status:title.startsWith('GCN-')?'china_unmapped':i===1?'missing':'matched',active:i===0?false:null,has_account:i===0?false:null})),summary:{matched:lines.length-1,missing:1}};
       }
       if(body?.action==='group_link_import_preview'){
         calls.push(body);
-        return {ok:true,review_id:'fixture-preview',rows:[{line:1,gc_code:'GC-800001',status:'ready',active:false},{line:2,gc_code:'GC-800002',status:'duplicate_link',active:true}],summary:{ready:1,duplicate_link:1}};
+        return {ok:true,review_id:'fixture-preview',rows:body.data.rows.map((r,i)=>({line:i+1,gc_code:r.gc_code,status:r.gc_code.startsWith('GCN-')?'china_unmapped':!r.invite_url?'missing_link':i===0?'ready':'duplicate_link',active:false})),summary:{}};
       }
       if(body?.action==='group_link_import_apply'){calls.push(body);return {ok:true,saved:body.data.selection.length};}
       if(body?.action?.startsWith('group_link_')){
@@ -73,10 +73,13 @@ try{
   await sp.locator('#gcModal [data-close]').first().click();
   await sp.locator('#reviewWhatsappGroups').click();
   const rf=sp.locator('[data-wa-roster]');await rf.waitFor();
-  await rf.locator('[name=titles]').fill('GC-800001 Nj\nGC-800002');
+  await rf.locator('[name=titles]').fill('GC-800001 Nj\nGC-800002\nGCN-800001 China');
   await rf.locator('button[type=submit]').click();
   await sp.locator('[data-roster-result]').waitFor();
-  assert.equal(await sp.locator('[data-roster-rows] tr').count(),2);
+  assert.equal(await sp.locator('[data-roster-rows] tr').count(),3);
+  await sp.locator('[data-roster-filter]').selectOption('china_unmapped');
+  assert.equal(await sp.locator('[data-roster-rows] tr').count(),1);
+  assert.match(await sp.locator('[data-roster-rows]').innerText(),/GCN-800001/);
   await sp.locator('[data-roster-filter]').selectOption('missing');
   assert.equal(await sp.locator('[data-roster-rows] tr').count(),1);
   assert.equal(await calls.filter(x=>x.action==='group_link_preview').length,1);
@@ -85,6 +88,7 @@ try{
   const file=await download;assert.equal(file.suggestedFilename(),'globall-whatsapp-group-review.csv');
   const csv=await fs.readFile(await file.path(),'utf8');
   assert.match(csv,/1,GC-800001,matched,false,false,\r?\n2,GC-800002,missing,,,/);
+  assert.match(csv,/3,GCN-800001,china_unmapped,,,/);
   assert.doesNotMatch(csv,/Nj|https:\/\/|fixture-wa|Test customer/);
   await rf.locator('[name=titles]').fill('GC-800005');
   assert.equal(await sp.locator('[data-roster-result]').isVisible(),false);
@@ -92,7 +96,15 @@ try{
   await sp.locator('#gcModal [data-close]').first().click();
   await sp.locator('#reviewWhatsappInvites').click();
   const importForm=sp.locator('[data-invite-review]');await importForm.waitFor();
-  await importForm.locator('[name=pairs]').fill('gc_code,whatsapp_invite_link,ignored\nGC-800001,'+invite+',not exported\nGC-800002,'+other+',not exported');
+  for(const sep of [',','\t',';']){
+    const pairs=[['source_line','gc_code','whatsapp_invite_link'],['81','GC-0800001',invite],['29','GCN-0800001','']].map(v=>v.join(sep)).join('\n');
+    await importForm.locator('[name=pairs]').fill(pairs);
+    await importForm.locator('button[type=submit]').click();
+    await sp.locator('[data-invite-result]').waitFor();
+    assert.deepEqual(calls.at(-1).data.rows,[{gc_code:'GC-0800001',invite_url:invite},{gc_code:'GCN-0800001',invite_url:''}]);
+    assert.equal(await sp.locator('[data-invite-rows] [data-pick]').count(),1);
+  }
+  await importForm.locator('[name=pairs]').fill('gc_code,whatsapp_invite_link,ignored\nGC-800001,'+invite+',not exported\nGCN-800001,'+other+',not exported');
   await importForm.locator('button[type=submit]').click();
   await sp.locator('[data-invite-result]').waitFor();
   assert.equal(await sp.locator('[data-invite-rows] [data-pick]').count(),1);

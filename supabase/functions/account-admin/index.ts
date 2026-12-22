@@ -133,16 +133,40 @@ export function canonicalGroupInvite(value: unknown): string | null {
 export function groupTitleCode(value: string): string | null {
   const text = value.normalize('NFKC').trim().replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) - (c.charCodeAt(0) <= 0x669 ? 0x660 : 0x6f0))).replace(/[–—−]/g, '-')
   if (text.length > 160 || /https?:|chat\.whatsapp\.com/i.test(text)) return null
-  const match = text.match(/^GC-([0-9]{1,12})(?:\s+([^0-9\s].*))?$/i)
-  if (!match || /\bGC\s*-/i.test(match[2] || '')) return null
-  return 'GC-' + match[1]
+  const match = text.match(/^(GCN?)-([0-9]{1,12})(?:\s+([^0-9\s].*))?$/i)
+  if (!match || /\bGCN?\s*-/i.test(match[3] || '')) return null
+  return match[1].toUpperCase() + '-' + match[2]
+}
+
+// Bounded exact directory lookup. Three identity columns in one request
+// per 100 codes, no more than four requests in flight. GCN is never a lookup key.
+async function groupDirectoryMatches(client: SupabaseClient, codes: string[]) {
+  const wanted=new Set(codes), found=new Map<string,Map<string,any>>()
+  const batches:string[][]=[]
+  for(let i=0;i<codes.length;i+=100)batches.push(codes.slice(i,i+100))
+  for(let i=0;i<batches.length;i+=4){
+    const results=await Promise.all(batches.slice(i,i+4).map(batch=>{
+      if(batch.some(code=>!/^GC-[0-9]{1,12}$/.test(code)))throw new Error('Invalid group code')
+      const list=batch.join(',')
+      return client.from('customer_directory').select('id,normalized_gc_code,gc_code,code,is_active,auth_user_id')
+        .or(['normalized_gc_code','gc_code','code'].map(field=>field+'.in.('+list+')').join(',')).limit(1000)
+    }))
+    if(results.some(r=>r.error||(r.data||[]).length===1000))throw new Error('Directory review incomplete')
+    for(const result of results)for(const row of result.data||[])for(const value of [row.normalized_gc_code,row.gc_code,row.code]){
+      const code=String(value||'').trim().toUpperCase()
+      if(!wanted.has(code))continue
+      if(!found.has(code))found.set(code,new Map())
+      found.get(code)!.set(String(row.id),row)
+    }
+  }
+  return found
 }
 
 // The bulk invite workflow never replaces existing links or creates an account.
 async function reviewGroupInvites(client: SupabaseClient, rows: any[]) {
   const parsed=rows.map((r,line)=>{
     const raw=String(r?.gc_code||'').trim().normalize('NFKC').toUpperCase()
-    return {line:line+1,code:/^GC-[0-9]{1,12}$/.test(raw)?raw:null,
+    return {line:line+1,code:/^GCN?-[0-9]{1,12}$/.test(raw)?raw:null,
       invite:canonicalGroupInvite(r?.invite_url),missing:!String(r?.invite_url||'').trim()}
   })
   const codeCounts=new Map<string,number>(), inviteCounts=new Map<string,number>()
@@ -150,18 +174,7 @@ async function reviewGroupInvites(client: SupabaseClient, rows: any[]) {
     if(r.code)codeCounts.set(r.code,(codeCounts.get(r.code)||0)+1)
     if(r.invite)inviteCounts.set(r.invite,(inviteCounts.get(r.invite)||0)+1)
   }
-  const codes=[...codeCounts.keys()], byCode=new Map<string,Map<string,any>>()
-  for(let i=0;i<codes.length;i+=100){
-    const batch=codes.slice(i,i+100)
-    const results=await Promise.all(['normalized_gc_code','gc_code','code'].map(field=>client.from('customer_directory').select('id,normalized_gc_code,gc_code,code,is_active,auth_user_id').in(field,batch).limit(1000)))
-    if(results.some(r=>r.error||(r.data||[]).length===1000))throw new Error('Directory review incomplete')
-    for(const result of results)for(const c of result.data||[])for(const field of [c.normalized_gc_code,c.gc_code,c.code]){
-      const code=String(field||'').trim().toUpperCase()
-      if(!codeCounts.has(code))continue
-      if(!byCode.has(code))byCode.set(code,new Map())
-      byCode.get(code)!.set(String(c.id),c)
-    }
-  }
+  const byCode=await groupDirectoryMatches(client,[...codeCounts.keys()].filter(code=>code.startsWith('GC-')))
   // Read only the private mapping table inside this privileged server. Do not
   // put bearer invitations into query URLs, audit logs or the review response.
   const byId=new Map<string,any>(), byInvite=new Map<string,string>()
@@ -177,7 +190,7 @@ async function reviewGroupInvites(client: SupabaseClient, rows: any[]) {
     const clash=matches.some(c=>[c.normalized_gc_code,c.gc_code,c.code].filter(Boolean).some(v=>String(v).trim().toUpperCase()!==r.code))
     const customer=matches.length===1&&!clash?matches[0]:null
     const old=customer?byId.get(String(customer.id)):null, claimed=r.invite?byInvite.get(r.invite):null
-    const status=!r.code?'invalid_code':(codeCounts.get(r.code)||0)>1?'duplicate_code':r.missing?'missing_link':!r.invite?'invalid_link':(inviteCounts.get(r.invite)||0)>1?'duplicate_link':matches.length>1||clash?'ambiguous':!customer?'missing_customer':old&&old.gc_code!==r.code?'ambiguous':claimed&&claimed!==String(customer.id)?'link_used':old?(old.invite_url===r.invite?'same':'existing'):'ready'
+    const status=!r.code?'invalid_code':(codeCounts.get(r.code)||0)>1?'duplicate_code':r.code.startsWith('GCN-')?'china_unmapped':r.missing?'missing_link':!r.invite?'invalid_link':(inviteCounts.get(r.invite)||0)>1?'duplicate_link':matches.length>1||clash?'ambiguous':!customer?'missing_customer':old&&old.gc_code!==r.code?'ambiguous':claimed&&claimed!==String(customer.id)?'link_used':old?(old.invite_url===r.invite?'same':'existing'):'ready'
     return {...r,status,customerId:customer?.id||null,active:customer?.is_active===true,auth:customer?.auth_user_id||null,old:old?.invite_url||null}
   })
 }
@@ -1823,27 +1836,14 @@ Deno.serve(async (req) => {
       const rows = data.titles.split(/\r?\n/).map((title,line)=>({line:line+1, title:title.trim(), code:groupTitleCode(title)})).filter(r=>r.title)
       const counts = new Map<string, number>()
       for (const row of rows) if (row.code) counts.set(row.code,(counts.get(row.code)||0)+1)
-      const codes = [...counts.keys()]
-      const found = new Map<string, Map<string,any>>()
-      // Query canonical and legacy fields, bounded and deduplicated by customer ID.
-      // No phone, name, balance, invite URL or account ID appears in the response.
-      for(let start=0;start<codes.length;start+=100) {
-        const batch=codes.slice(start,start+100)
-        const results=await Promise.all(['normalized_gc_code','gc_code','code'].map(field=>
-          serviceClient.from('customer_directory').select('id,normalized_gc_code,gc_code,code,is_active,auth_user_id').in(field,batch).limit(1000)))
-        if(results.some(r=>r.error || (r.data||[]).length===1000)) return reply({error:'Directory review incomplete; try a smaller batch'},503)
-        for(const result of results) for(const c of result.data||[]) for(const value of [c.normalized_gc_code,c.gc_code,c.code]) {
-          const code=String(value||'').trim().toUpperCase()
-          if(!counts.has(code))continue
-          if(!found.has(code))found.set(code,new Map())
-          found.get(code)!.set(String(c.id),c)
-        }
-      }
+      let found:Map<string,Map<string,any>>
+      try{found=await groupDirectoryMatches(serviceClient,[...counts.keys()].filter(code=>code.startsWith('GC-')))}
+      catch{return reply({error:'Directory review incomplete; try a smaller batch'},503)}
       const summary: Record<string,number> = {}
       const output=rows.map(r=>{
         const matches=r.code?Array.from(found.get(r.code)?.values()||[]):[]
         const conflicted=matches.some(c=>[c.normalized_gc_code,c.gc_code,c.code].filter(Boolean).some(v=>String(v).trim().toUpperCase()!==r.code))
-        const status=!r.code?'invalid':(counts.get(r.code)||0)>1?'duplicate':matches.length>1||conflicted?'ambiguous':matches.length===0?'missing':'matched'
+        const status=!r.code?'invalid':(counts.get(r.code)||0)>1?'duplicate':r.code.startsWith('GCN-')?'china_unmapped':matches.length>1||conflicted?'ambiguous':matches.length===0?'missing':'matched'
         summary[status]=(summary[status]||0)+1
         const customer=status==='matched'?matches[0]:null
         return {line:r.line,gc_code:r.code,status,active:customer?customer.is_active===true:null,has_account:customer?Boolean(customer.auth_user_id):null}
