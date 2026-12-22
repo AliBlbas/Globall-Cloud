@@ -59,7 +59,84 @@ const setup=page=>{page.on('request',req=>{
   if(req.url().includes('/app/staff-work-queue.js'))reads.push(req.url());
   if(req.method()==='POST'&&req.url().includes('/functions/v1/cargo-loads'))hits.push(req.url());
 });};
+// One search can point to several checks on one line. Only a complete
+// response for the current branch may produce actionable task buttons.
+async function checkLineGrouping(){
+  const requests=[];
+  const cases=[rows[0],rows[9],rows[8]].map((row,i)=>({...row,
+    scope:i===2?'hawler':'dubai',load_id:id(700),subject:id(110),label:'<b>FIXTURE</b> D-1',
+    facts:[{carriers:25,stickers:0},{expected:1,actual:25},{expected:25,actual:0}][i],
+  }));
+  let malformed=false;
+  const handler=(_,req)=>{
+    const a=req.postDataJSON().p_request;
+    requests.push(a);
+    if(a.action==='detail')return {row:cases.find(x=>x.kind===a.kind),tracking:a.tracking,
+      choices:[],events:[],now:new Date().toISOString(),manage:true,can_review:true};
+    const grouped=a.filter==='lines';
+    const selected=cases.filter(x=>a.branch==='all'||a.branch===x.scope);
+    const items=selected.map(x=>({...x,line_tasks:malformed?3:selected.length}));
+    return {rows:items,total:grouped?1:items.length,page:a.page,tracking:a.tracking,by_line:grouped,
+      checked_at:new Date().toISOString(),counts:{active:items.length,line_checks:items.length,line_loads:1,line_count:1}};
+  };
+  const {page:p,errors,context}=await staffPage(browser,{tab:'alerts',width:390,
+    overrides:{'rest:rpc/gc_work_queue':handler}});
+  p.setDefaultTimeout(11000);
+  const d=p.locator('dialog[data-work="work-queue"][open]'),q=s=>d.locator(s);
+  const settle=()=>q('.gb-body:not([aria-busy]) [data-work-refresh]').waitFor();
+  const tap=async selector=>{await q(selector).click();await settle()};
+  try{
+    await p.locator('[data-tool="work-queue"]').first().click();
+    await settle();
+    await tap('[data-by-line]');
+    const input=q('[data-find-form] input'), handle=await input.elementHandle();
+    await input.fill('LINE-CHECK-14');
+    await input.press('Enter');
+    await p.waitForFunction(e=>!e.isConnected,handle);
+    await settle();
+    assert.equal(await q('[data-cargo-line]').count(),1);
+    assert.equal(await q('[data-cargo-line] h3 b').count(),0);
+    assert.equal(await q('[data-cargo-line] p').count(),1);
+    assert.deepEqual(await q('.gw-line-qty').allInnerTexts(),['25','24','25']);
+    for(const [w,lang] of [[320,'ckb'],[375,'ar'],[390,'en'],[768,'ar'],[1366,'en']]){
+      await p.setViewportSize({width:w,height:818});
+      await setSiteLanguage(p,lang);
+      await p.waitForFunction(l=>document.querySelector('dialog[data-work="work-queue"]').lang===l,lang);
+      const spill=await d.evaluate(el=>[el,...el.querySelectorAll('h3,button,.gb-form,.gw-line,.gb-body')]
+        .filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+3).map(e=>e.className));
+      assert.deepEqual(spill,[],lang+w);
+      assert.equal(await q('.gw-line-action').count(),3);
+    }
+    for(const [i,x] of cases.entries()){
+      await tap('[data-work-row="'+i+'"]');
+      assert.equal(requests.at(-1).kind,x.kind);
+      assert.equal(requests.at(-1).subject,x.subject);
+      assert.equal(requests.at(-1).tracking,'LINE-CHECK-14');
+      await tap('[data-work-back]');
+      assert.equal(requests.at(-1).filter,'lines');
+      await p.waitForFunction(n=>document.activeElement?.dataset.workRow===String(n),i);
+    }
+    await q('[data-queue-branch]').selectOption('hawler');await settle();
+    assert.equal(await q('.gw-line-action').count(),1);
+    assert.equal(await q('.gw-line p').count(),0);
+    await tap('[data-by-line]');
+    assert.equal(requests.at(-1).filter,'active');
+    assert.equal(requests.at(-1).branch,'hawler');
+    assert.equal(await q('[data-cargo-line]').count(),0);
+    malformed=true;
+    await tap('[data-by-line]');
+    assert.equal(await q('[data-work-row]').count(),0);
+    assert.equal(await q('.gb-warn').count(),1);
+    malformed=false;
+    await tap('[data-work-refresh]');
+    assert.equal(await q('.gw-line-action').count(),1);
+    assert.ok(requests.every(x=>['list','detail'].includes(x.action)));
+    assert.deepEqual(errors,[]);
+    console.log('✓ A carton with 25 labels stays on one line. Checks, focus and branch scope survive navigation. Partial groups cannot be opened');
+  }finally{await context.close()}
+}
 try {
+  await checkLineGrouping();
   const {page:p,errors}=await staffPage(browser,{tab:'loads-dubai',width:390,beforeNavigate:setup,overrides:{'rest:rpc/gc_work_queue':reply}});
   p.setDefaultTimeout(11000);
   const dialog=p.locator('dialog[data-work="work-queue"][open]'), q=s=>dialog.locator(s);

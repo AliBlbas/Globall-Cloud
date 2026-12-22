@@ -79,6 +79,46 @@
   #gcoModal .gco-toolbar .btn{flex:1 1 auto}
 }
 
+/* First-time portal invitations and activation checks */
+#gcoModal .gco-invites :is([data-gco-small],[data-gco-link-refresh]){
+  color:var(--invite-accent)!important;background:var(--invite-active)!important;border:1px solid var(--invite-border)!important
+}
+#gcoModal .gco-invites :is(.gco-toolbar button,.gco-review button,.gco-consent):focus-visible,
+#gcoModal .gco-invites .gco-consent:has(input:focus-visible){
+  outline:2px solid var(--invite-accent);outline-offset:2px
+}
+#gcoModal .gco-invites .gco-consent{
+  display:flex;align-items:center;gap:10px;cursor:pointer;width:100%;padding:6px 2px;min-height:44px;
+  border-top:1px solid var(--invite-border);font-size:14px;color:var(--invite-ink);line-height:1.55
+}
+#gcoModal .gco-invites .gco-consent input{
+  flex:0 0 22px;width:22px;height:22px;cursor:pointer;accent-color:#0877ad;margin:0
+}
+#gcoModal .gco-invites .gco-consent input:checked+span{color:var(--invite-accent)}
+#gcoModal .gco-invites .gco-row:has([data-gco-confirm]:checked){border-color:var(--invite-accent);background:var(--invite-active)}
+#gcoModal .gco-invites .gco-review button[data-gco-create]:disabled{
+  color:var(--invite-text)!important;background:var(--invite-surface)!important;
+  border:1px dashed var(--invite-border)!important;box-shadow:none!important;cursor:not-allowed
+}
+#gcoModal .gco-invites :is(.gco-toolbar,.gco-review) button.btn{min-height:44px!important}
+#gcoModal .gco-invites :is(.gco-link-status,.gco-expiry) bdi{font:inherit!important;letter-spacing:0}
+#gcoModal .gco-invites .gco-link-status{
+  padding:9px 12px;border-radius:12px;background:var(--invite-active);color:var(--invite-ink);
+  font-size:14px;line-height:1.65;overflow-wrap:anywhere
+}
+#gcoModal .gco-invites .gco-soon{color:#ffcd82!important;font-weight:700}
+html[data-gc-theme="light"] #gcoModal .gco-invites .gco-soon{color:#8b3d02!important}
+@media(min-width:881px){
+  #gcoModal .gco-invites .gco-row:has(.gco-consent){grid-template-columns:1.1fr .9fr 1fr 1.6fr}
+  #gcoModal .gco-invites .gco-row:has(.gco-consent) .gco-pick{display:none}
+  #gcoModal .gco-invites .gco-consent{border-top:0}
+}
+@media(max-width:880px){
+  #gcoModal .gco-invites .gco-toolbar{align-items:stretch}
+  #gcoModal .gco-invites .gco-toolbar input[data-gco-q]{flex-basis:100%}
+  #gcoModal .gco-invites .gco-toolbar .btn{flex:1 1 0;padding:8px;font-size:14px}
+  #gcoModal .gco-invites .gco-toolbar [data-gco-select]{flex-grow:1.6}
+}
 /* Keep the selected count and the review action within reach on long lists. */
 #gcoModal .gco-invites{
   --invite-surface:#10263a;--invite-border:#38546b;--invite-ink:#ecf6ff;

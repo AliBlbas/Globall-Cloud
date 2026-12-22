@@ -18,6 +18,7 @@ update public.cargo_parcels set packed_carton_id=fixture.id(707) where id in (fi
 update public.cargo_parcels set packed_carton_id=fixture.id(708) where id=fixture.id(303);
 \ir ../supabase/migrations/20261221012822_carton_discrepancies.sql
 \ir ../supabase/migrations/20261222092114_work_label_lookup.sql
+\ir ../supabase/migrations/20261222113953_work_by_cargo_line.sql
 create function fixture.lookup(tracking text,params jsonb default '{}') returns jsonb language sql volatile as $$
   select public.gc_work_queue(jsonb_build_object('action','list','tracking',tracking)||params)
 $$;
@@ -36,6 +37,39 @@ select fixture.check_ok(public.gc_work_queue('{}')#>>'{counts,recipient_labels}'
   and public.gc_work_queue('{}')#>>'{counts,surplus_labels}'='1','count labels and actual differences, not issue rows');
 select fixture.check_ok(public.gc_work_queue('{"filter":"shortage"}')->>'total'='2'
   and public.gc_work_queue('{"filter":"overage"}')->>'total'='1','separate carton filters');
+-- Group checks before the page boundary. Keep the three source quantities
+-- independent even when the same line has a task in two branches.
+select fixture.check_ok((select x->>'by_line'='true' and x->>'total'='4' and jsonb_array_length(x->'rows')=6
+  and x#>>'{counts,line_count}'='4' and x#>>'{counts,line_loads}'='2' and x#>>'{counts,line_checks}'='6'
+  and x#>>'{counts,recipient_labels}'='11' and x#>>'{counts,missing_scans}'='5' and x#>>'{counts,surplus_labels}'='1'
+  from (select public.gc_work_queue('{"filter":"lines"}') x) b),'six visible checks, four cargo lines, two loads');
+select fixture.check_ok((select x->>'total'='2' and jsonb_array_length(x->'rows')=3
+  and x#>>'{rows,0,kind}'='recipient' and x#>>'{rows,1,kind}'='shortage'
+  and x#>>'{rows,0,line_tasks}'='2' and x#>>'{rows,1,line_tasks}'='2' and x#>>'{rows,2,line_tasks}'='1'
+  and x#>>'{rows,0,subject}'=x#>>'{rows,1,subject}' and x#>>'{rows,2,subject}'<>x#>>'{rows,1,subject}'
+  from (select fixture.lookup('GC-244-AABBCCDD0022-C001','{"filter":"lines"}') x) b),
+  'one mixed carton gives both lines, including both tasks on one line');
+select fixture.check_ok((select x->>'total'='1' and x#>>'{rows,0,kind}'='shortage'
+  and x::text !~ 'TEST-STICKER|"kind": "cost"|private|tracking_number'
+  from (select fixture.lookup('JTE-USR-TEST','{"filter":"lines"}') x) b),'grouped search discloses no unrelated labels, names or costs');
+select fixture.check_ok(public.gc_work_queue(jsonb_build_object('filter','lines','load_id',fixture.id(101)))->>'total'='1'
+  and public.gc_work_queue('{"filter":"lines","branch":"hawler"}')#>>'{counts,line_checks}'='2',
+  'line totals follow the selected load and branch');
+select fixture.login(3);
+select fixture.check_ok((select x->>'total'='2' and x#>>'{counts,line_checks}'='2'
+  and not exists(select from jsonb_array_elements(x->'rows') t where t->>'scope'<>'dubai')
+  and x#>>'{rows,0,line_tasks}'='1' and x#>>'{rows,1,line_tasks}'='1'
+  and x#>>'{counts,missing_scans}'='0' from (select public.gc_work_queue('{"filter":"lines"}') x) b),
+  'Dubai sees no Erbil checks even on the same line');
+select fixture.login(8);
+select fixture.check_ok((select x->>'total'='2' and x#>>'{counts,line_checks}'='2'
+  and not exists(select from jsonb_array_elements(x->'rows') t where t->>'scope'<>'hawler')
+  and x#>>'{counts,recipient_labels}'='0' from (select public.gc_work_queue('{"filter":"lines"}') x) b),
+  'Erbil sees no origin checks even on the same line');
+select fixture.login(4);
+select fixture.check_ok((select x->>'total'='0' and x->'rows'='[]'::jsonb and x#>>'{counts,line_checks}'='0'
+  from (select public.gc_work_queue('{"filter":"lines"}') x) b),'finance gains no label access');
+select fixture.login(1);
 select fixture.check_ok(fixture.lookup('STK-TEST-1')->>'total'='2' and
   fixture.lookup('STK-TEST-1')#>>'{rows,0,subject}'=fixture.id(200)::text and
   fixture.lookup('STK-TEST-10')#>>'{rows,0,subject}'=fixture.id(201)::text,'prefix collisions never resolve to another line');
@@ -86,5 +120,26 @@ select fixture.move('approve','recipient',200,903);
 select fixture.check_ok(fixture.lookup('STK-REPRINTED','{"filter":"recipients"}')->>'total'='0'
   and fixture.lookup('STK-REPRINTED','{"filter":"reviewed"}')->>'total'='1'
   and public.gc_work_queue('{}')#>>'{counts,recipient_labels}'='7','independent review moves the task without counting its labels twice');
+select fixture.check_ok((select x->>'total'='1' and jsonb_array_length(x->'rows')=1 and x#>>'{rows,0,kind}'='shortage'
+  from (select fixture.lookup('STK-REPRINTED','{"filter":"lines"}') x) b),'one independent review leaves the other check visible');
 reset role;
+insert into public.cargo_load_items(id,load_id,customer_label,boxes,pieces,item_type)
+select fixture.id(2000+n),fixture.id(100),'Synthetic '||n,1,1,'general' from generate_series(1,21) n;
+insert into public.gc_warehouse_flags
+select 'missing',fixture.id(100),'DU-T1','dubai',fixture.id(2000+n),null,null,25,0,null::int from generate_series(1,21) n
+union all
+select 'extra',fixture.id(100),'DU-T1','dubai',fixture.id(2000+n),null,null,1,25,null from generate_series(1,21) n;
+set local role authenticated;
+select fixture.check_ok((with pages as materialized (
+    select i,public.gc_work_queue(jsonb_build_object('filter','lines','page',i)) x from generate_series(0,3) i
+  ), flat as (
+    select i,t->>'subject' as item from pages cross join lateral jsonb_array_elements(x->'rows') t
+  )
+  select (select bool_and(x->>'total'='25') from pages) and count(*)=68 and count(distinct item)=25
+    and count(distinct (i,item))=25 and count(distinct item) filter(where i=0)=12
+    and count(distinct item) filter(where i=1)=12 and count(*) filter(where i=2)=1 and count(*) filter(where i=3)=0
+  from flat),'25 lines stay intact across three pages, 68 tasks exactly once');
+reset role;
+select fixture.check_ok((select count(*)=3 from private.gc_work_events)
+  and (select count(*)=13 from public.cargo_parcels),'grouping recorded no new receipts or events');
 rollback;

@@ -2,6 +2,21 @@
 // scope. Nothing is persisted on the device or written just by opening it.
 const {actor,word,bdi,instant,card,amount,grid,tools,btn,info,title,field,select,save,table,esc}=window.GCTools;
 const t=word({
+  lines:['پشکنین بە پێی ڕیزی بار','مراجعة بنود الشحنات','Review by cargo line'],
+  backToOpen:['گەڕانەوە بۆ کارە کراوەکان','العودة إلى المهام المفتوحة','Back to open items'],
+  lineRef:['ناسنامەی ڕیز','معرّف البند','Line ID'],
+  lineCount:['ڕیز','البنود','Lines'], loadCount:['بار','الشحنات','Loads'], checkCount:['کار','المهام','Tasks'],
+  lineHint:['هەر ڕیزێک یەک جار پیشان دەدرێت. ژمارەکانی کارەکان مەکە بە یەکەوە، چونکە هەمان لیبڵ دەکرێت زیاتر لە پشکنینێکی پێویست بێت.',
+    'يظهر كل بند مرة واحدة. لا تجمع الأعداد، فقد يحتاج الملصق نفسه إلى أكثر من فحص.',
+    'Each line appears once. Keep the counts separate. One label can need several checks.'],
+  cartonHint:['یەک کارتۆن دەکرێت چەند لیبڵێکی هەبێت. پێش گۆڕینی ژمارەی کارتۆنەکان ناوەڕۆک و پسوولەکە بپشکنە.',
+    'قد يضم الصندوق عدة ملصقات. طابق المحتويات مع الوصل قبل تعديل عدد الصناديق.',
+    'One carton can hold several labelled parcels. Check its contents against the receipt before changing the carton count.'],
+  recordedBoxes:['کارتۆنی تۆمارکراو','الصناديق المسجلة','Declared cartons'],
+  recordedLabels:['لیبڵی تۆمارکراو','الملصقات المسجلة','Recorded labels'],
+  requiredScans:['سکانی پێویست','المسح المطلوب','Required scans'],
+  doneScans:['سکانکراو','تم مسحها','Scanned'],
+  noLines:['هیچ ڕیزێکی بار بۆ پشکنین نەماوە.','لا توجد بنود شحن بحاجة إلى مراجعة.','No cargo lines need checking.'],
   findLabel:['ژمارەی گەیاندن یان ستیکەر','رقم التتبع أو الملصق','Waybill or sticker number'],
   scanLabel:['سکانی لیبڵ','مسح الملصق','Scan label'],
   lookupHint:['تەنها یەک بارکۆد پیشان بدە. گەڕان هیچ کاڵایەک تۆمار ناکات.','وجّه الكاميرا إلى باركود واحد. البحث لا يسجّل استلام البضاعة.','Show one barcode. Searching does not receive goods.'],
@@ -166,24 +181,89 @@ function shortcuts(r,filter){
     .map(([k,caption])=>metric(k,caption,counts[k])).join('')+'</div>'+
     (actions.length?'<div class="gw-checks">'+actions.map(row=>metric(...row)).join('')+'</div>':'');
 }
+// A server page contains whole lines, not fragments of a task page. Retain
+// the original row index so a click opens exactly that branch's task.
+function groupLines(data,r){
+  const counts=r.counts;
+  if(r.by_line!==true||r.total!==counts.line_count||!Number.isSafeInteger(r.total)||r.total<0||
+     ![counts.line_checks,counts.line_loads].every(v=>Number.isSafeInteger(v)&&v>=0)||
+     (r.total>0&&!counts.line_loads)||counts.line_loads>r.total||counts.line_checks<r.total||counts.line_checks>3*r.total)throw Error('invalid');
+  const groups=new Map();
+  for(const [i,row] of r.rows.entries()){
+    const {kind,subject,load_id,scope,state,facts}=row;
+    const gap=kind==='shortage'||kind==='overage';
+    const values=gap?[facts.expected,facts.actual]:[facts.carriers,facts.stickers];
+    if(!labelKinds.includes(kind)||!keyPattern.test(load_id)||
+      !['new','changed','assigned','returned','pending'].includes(state)||
+      !['dubai','hawler','china','usa','unassigned'].includes(scope)||
+      !values.every(v=>Number.isSafeInteger(v)&&v>=0)||
+      (gap&&facts.actual===facts.expected)||(kind==='shortage'&&facts.actual>facts.expected)||
+      (kind==='overage'&&facts.actual<facts.expected)||
+      (data.branch!=='all'&&data.branch!==scope)||(data.load_id&&load_id!==data.load_id))throw Error('invalid');
+    const key=load_id+'/'+subject, group=groups.get(key)||[];
+    if(group.some(entry=>entry.row.kind===kind||!gap&&['recipient','mismatch'].includes(entry.row.kind)))throw Error('invalid');
+    group.push({i,row});
+    groups.set(key,group);
+  }
+  if(groups.size!==Math.min(12,Math.max(0,r.total-12*r.page))||r.rows.length>counts.line_checks||
+    (!r.page&&r.total<=12&&r.rows.length!==counts.line_checks))throw Error('invalid');
+  const lines=[...groups.values()];
+  if(lines.some(group=>group.some(({row})=>row.line_tasks!==group.length)))throw Error('invalid');
+  return lines;
+}
+const pair=(key,value)=>t(key)+' '+amount(value);
+function lineSwitch(r){
+  const n=r.counts;
+  if(!r.groups&&!n.line_count)return '';
+  const totals=pair('lineCount',n.line_count)+' · '+pair('loadCount',n.line_loads)+' · '+pair('checkCount',n.line_checks);
+  return '<button type="button" class="gw-line-switch" data-by-line><span><strong>'+t(r.groups?'backToOpen':'lines')+'</strong>'+
+    '<small>'+totals+'</small></span><span class="gw-chevron" aria-hidden="true"></span></button>';
+}
+function lineAction({i,row:x}){
+  const f=x.facts;
+  const receipt=x.kind==='shortage', surplus=x.kind==='overage';
+  const n=receipt?f.expected-f.actual:surplus?f.actual-f.expected:f.stickers+f.carriers;
+  const breakdown=receipt?[pair('requiredScans',f.expected),pair('doneScans',f.actual)]:
+    surplus?[pair('recordedBoxes',f.expected),pair('recordedLabels',f.actual)]:
+    [pair('parcels',f.carriers),pair('labels',f.stickers)];
+  const owner=x.owner_name?' · '+bdi(x.owner_name):'';
+  return '<button class="gw-line-action" type="button" data-work-row="'+i+'"><span class="gw-line-qty">'+amount(n)+'</span>'+
+    '<span><strong>'+t(x.kind)+'</strong><small>'+breakdown.join(' · ')+'</small>'+
+    '<small>'+place(x.scope)+' · '+status(x)+owner+(x.deadline?' · '+instant(x.deadline):'')+'</small></span>'+
+    '<span class="gw-chevron" aria-hidden="true"></span></button>';
+}
+function groupedList(r){
+  if(!r.groups.length)return info(t('noLines'));
+  return info(t('lineHint'))+'<div class="gw-line-list">'+r.groups.map((items,index)=>{
+    const x=items[0].row;
+    const gap=items.find(e=>e.row.kind==='overage');
+    const gc=items.find(e=>e.row.facts.gc)?.row.facts.gc;
+    const code=gc&&!items.some(e=>e.row.kind==='mismatch')?bdi(gc,'ltr'):'';
+    return '<article class="gw-line" data-cargo-line><h3><span>'+amount(r.page*12+index+1)+'</span>'+
+      '<strong>'+label(x)+'</strong>'+(x.label?'<span>'+t('lineRef')+' '+bdi(x.subject.slice(0,8).toUpperCase(),'ltr')+'</span>':'')+code+'</h3>'+
+      '<div class="gw-line-actions">'+items.map(lineAction).join('')+'</div>'+
+      (gap?'<p>'+t('cartonHint')+'</p>':'')+'</article>';
+  }).join('')+'</div>';
+}
 function list(c,r){
   const f=c.params.filter||'active',scope=c.params.branch||'all';
   const tracking=c.params.tracking;
   const filters=['active','mine','late','pending','unassigned','recipients','shortage','overage','finance','warehouse','delivery','reviewed'];
+  if(labelFilter(c.owner)&&Number.isSafeInteger(r.counts?.line_count))filters.splice(1,0,'lines');
   const finder=labelFilter(c.owner)?searchForm(false,tracking)+'<div data-find-message role="status"></div>':'';
   const scopeBar=c.params.load_id?tools(t('scope'),btn(t('release'),'data-all-loads')):'';
   const controls='<div class="gb-form gw-controls">'+select(t('category'),'filter',filters.map(x=>[x,t(x)]),f,'data-queue-filter')+
     select(t('branch'),'branch',['all','dubai','hawler','china','usa','unassigned'].map(x=>[x,place(x)]),scope,'data-queue-branch')+'</div>';
   const reset=tracking?tools(btn(t('clearLookup'),'data-clear-lookup'),bdi(tracking,'ltr')):'';
   if(r.failed)return finder+scopeBar+reset+info(t('error'),'gb-warn');
-  const results=tracking&&!r.total?info(t('notListed'),'gb-warn'):
+  const results=tracking&&!r.total?info(t('notListed'),'gb-warn'):r.groups?groupedList(r):
     '<div class="gw-rows">'+table([t('category'),t('branch'),t('owner'),t('status'),t('open')],r.rows.map((x,i)=>[
       '<strong>'+t(x.kind)+'</strong><small>'+summary(x)+'</small>',place(x.scope)+'<small>'+label(x)+'</small>',
       (x.owner_name?bdi(x.owner_name):t('unassigned'))+'<small>'+instant(x.deadline)+'</small>',status(x),
       btn(t('open'),'data-work-row="'+i+'"',true)]))+'</div>';
   return finder+scopeBar+reset+'<div data-queue-results>'+
-    (tracking?'':shortcuts(r,f))+controls+
-    '<div class="gw-total" role="status">'+t('total')+' '+amount(r.total)+' · '+instant(r.checked_at)+'</div>'+
+    (tracking||r.groups?'':shortcuts(r,f))+(labelFilter(c.owner)?lineSwitch(r):'')+controls+
+    '<div class="gw-total" role="status">'+t(r.groups?'lineCount':'total')+' '+amount(r.total)+' · '+instant(r.checked_at)+'</div>'+
     results+pages(r,(r.page+1)*12<r.total)+'</div>';
 }
 
@@ -319,6 +399,10 @@ export async function load(c,p){
     if(data.tracking)return {action,failed:true};
     throw Error('invalid');
   }
+  if(action==='list'&&data.filter==='lines'){
+    if(!labelFilter(c.owner))throw Error('forbidden');
+    return {...r,action,groups:groupLines(data,r)};
+  }
   return {...r,action};
 }
 export function draw(c,r){
@@ -446,17 +530,35 @@ export function bind(c,r){
   const click=(s,handler)=>{const el=q(s);if(el)el.onclick=()=>{if(c.current()&&!c.busy&&!c.camera)handler(el)}};
   const bar=q('[data-work-refresh]').parentElement;
   if(r.action==='list'){
+    // Resolve the same task after the server refresh. Its index may have changed.
+    const anchor=c.lineAnchor;
+    c.lineAnchor=null;
+    if(r.groups&&anchor){
+      const i=r.rows.findIndex(x=>x.kind===anchor.kind&&x.subject===anchor.subject);
+      const button=q('[data-work-row="'+i+'"]');
+      if(button)requestAnimationFrame(()=>{
+        if(!button.isConnected||!c.current()||c.camera||c.model!==r)return;
+        button.focus({preventScroll:true});
+        button.scrollIntoView({block:'nearest'});
+      });
+    }
     if(labelFilter(c.owner))bar.insertAdjacentHTML('afterbegin',btn(scanIcon+t('scanLabel'),'data-find-scan',true));
     if(manage(c.owner))bar.insertAdjacentHTML('beforeend',btn(t('history'),'data-history'));
     click('[data-find-scan]',button=>scan(c,r,button));
     click('[data-clear-lookup]',()=>lookup(c,undefined));
+    click('[data-by-line]',el=>{
+      if(!el.closest('[hidden]'))c.go({...c.params,filter:r.groups?'active':'lines',page:0});
+    });
     each('[data-work-filter]',el=>el.onclick=()=>{
       if(c.current()&&!c.camera&&!c.busy)c.go({...c.params,filter:el.dataset.workFilter,page:0});
     });
   }else{
     bar.insertAdjacentHTML('afterbegin',back());
     if(r.row)bar.insertAdjacentHTML('beforeend',sourceLink(r.row));
-    click('[data-work-back]',()=>c.go(c.params.back||{}));
+    click('[data-work-back]',()=>{
+      if(c.params.back?.filter==='lines'&&r.action==='detail')c.lineAnchor={kind:c.params.kind,subject:c.params.subject};
+      c.go(c.params.back||{});
+    });
   }
   each('[data-find-form],[data-match-form]',form=>bindFinder(c,r,form));
   click('[data-history]',()=>c.go({action:'history',back:c.params}));

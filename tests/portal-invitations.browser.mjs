@@ -102,6 +102,8 @@ async function prepare(page) {
     if(req.method()!=='POST')return route.fallback();
     const arg=req.postDataJSON();
     if(arg?.kind!=='customer'||!['invite','invites'].includes(arg.action))return route.fallback();
+    if(arg.action==='invites'&&mode==='read-error')return route.fulfill({json:{ok:false},status:503,
+      headers:{'access-control-allow-origin':new URL(page.url()).origin}});
     if(arg.action==='invite'){
       batches.push(arg.data);
       if(mode==='offline')return route.abort();
@@ -332,7 +334,71 @@ async function checkPhoneReview() {
   setup();
   console.log('Quoted CSV, mixed input and ambiguous contacts checked. 451 rows, three languages, concurrent edits, uncertain saves, inline entry and account loss passed.');
 }
+async function checkPendingLinks(){
+  setup();
+  const now=Date.now(), stamp=hours=>new Date(now+hours*3600000).toISOString();
+  const pending=[38,6,55,50,72].map((h,i)=>{
+    dir(100+i).auth_user_id='existing-'+i;
+    return {id:id(510+i),directory_customer_id:id(100+i),created_at:stamp(h-168),
+      expires_at:stamp(h),used_at:null,revoked_at:null};
+  });
+  fixtures.customer_activation_links.push(...pending);
+  const {page:p,errors,context}=await staffPage(browser,{tab:'customers',width:390,
+    timezoneId:'America/Los_Angeles',beforeNavigate:prepare});
+  p.setDefaultTimeout(10000);
+  const q=s=>p.locator('#gcoModal '+s),get=id=>q('[data-gco-'+id+']');
+  try{
+    await setSiteLanguage(p,'en');
+    await p.locator('[data-gco-open=invites]').first().click();
+    await get('small').click();
+    await get('q').fill('GC-100');
+    assert.equal(await get('pick').count(),0,'no previous or pending invites in a first-time group');
+    await get('q').fill('');
+    await get('small').click();
+    await get('categories').selectOption('invited');
+    const codes=()=>q('.gco-who b').allInnerTexts();
+    assert.deepEqual(await codes(),['GC-101','GC-100','GC-103','GC-102','GC-104']);
+    assert.equal(await q('.gco-row .gco-soon').count(),1);
+    const date=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit',
+      hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(pending[1].expires_at));
+    assert.equal((await q('.gco-state small bdi').first().innerText()).replace(',',''),date.replace(',',''));
+    assert.equal(await get('wa').count()+await get('copy').count(),0);
+    for(const [lang,width,theme] of [['ckb',320,'dark'],['ar',375,'light'],['en',390,'dark'],['en',1120,'light']]){
+      await p.setViewportSize({width,height:838});
+      await setSiteLanguage(p,lang);
+      await p.evaluate(t=>{if(document.documentElement.dataset.gcTheme!==t)document.querySelector('button[data-staff-theme]').click()},theme);
+      const spill=await q('.gco-invites').evaluate(el=>[el,...el.querySelectorAll('.gco-row,.gco-toolbar,.gco-link-status,button,.gco-state')]
+        .filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+3).map(e=>e.className));
+      assert.deepEqual(spill,[],lang+width);
+      if(process.env.GC_WORK_SHOTS)await p.screenshot({path:process.env.GC_WORK_SHOTS+'/pending-'+width+'.png'});
+    }
+    const refresh=get('link-refresh'),status=get('link-status');
+    await get('pick').first().check();
+    assert.equal(await refresh.isVisible(),false);
+    await get('clear').click();
+    mode='read-error';
+    await refresh.click();
+    await status.filter({hasText:'Refresh failed'}).waitFor();
+    assert.equal(await get('pick').first().isDisabled(),true);
+    assert.equal((await codes()).length,5);
+    mode='ok';
+    pending[0].used_at=stamp(-0.5);
+    pending[1].revoked_at=stamp(-0.5);
+    await refresh.click();
+    await status.filter({hasText:'New activations 1'}).waitFor();
+    assert.match(await status.innerText(),/Pending activation 3/);
+    assert.equal(await q('[data-gco-filter=closed] b').innerText(),'1');
+    assert.equal(await q('[data-gco-filter=expired] b').innerText(),'0');
+    assert.deepEqual(await codes(),['GC-103','GC-102','GC-104']);
+    assert.equal(await get('pick').first().isEnabled(),true);
+    assert.equal(fixtures.__writes.length+fixtures.__authAdmin.length+batches.length,0);
+    assert.deepEqual(await p.evaluate(()=>window.handoffs),[]);
+    assert.deepEqual(errors,[]);
+    console.log('Pending invitations sort by Baghdad expiry. Read-only refresh distinguishes activation, revocation and a failed check');
+  }finally{mode='ok';await context.close();setup()}
+}
 try {
+  await checkPendingLinks();
   await checkPhoneReview();
   const {page:p,errors}=await staffPage(browser,{tab:'customers',width:390,beforeNavigate:prepare});
   p.setDefaultTimeout(11000);
@@ -390,22 +456,59 @@ try {
   await get('clear').click();
   assert.equal(batches.length,0);
   await filter('ready');
+  await get('small').click();
+  assert.equal(await get('categories').isVisible(),false);
+  assert.equal(await get('select').isVisible(),false);
+  await get('select').evaluate(el=>el.click());
+  assert.equal(await q('[data-gco-pick]:checked').count(),0);
+  for(const n of [201,204,205,206,207]){
+    await get('q').fill('GC-'+n);
+    assert.equal(await get('pick').count(),0);
+  }
+  await get('q').fill('');
+  await get('small').click();
+  assert.equal(await get('select').isVisible(),true);
+  await get('small').click();
   const choose=async number=>q('[data-gco-pick="'+id(number)+'"]').check();
   for(const i of [100,101,102,103])await choose(i);
   await get('q').fill('GC-١٠٤');
   await choose(104);
+  await get('q').fill('GC-105');
+  assert.equal(await get('pick').isDisabled(),true);
+  await get('q').fill('');
+  await q('[data-gco-pick="'+id(103)+'"]').uncheck();
+  assert.equal(await q('[data-gco-pick="'+id(105)+'"]').isEnabled(),true);
+  await choose(103);
   await get('create').click();
-  assert.equal(await get('pick').count(),5);
+  assert.equal(await get('pick').count(),0,'only consent checkboxes remain in review');
+  assert.equal(await get('confirm').count(),5);
+  const approvals=q('[data-gco-confirm]:checked');
+  assert.equal(await approvals.count(),0);
+  assert.equal(await get('create').isDisabled(),true);
+  await get('confirm').first().check();
+  await get('clear').click();
+  await get('create').click();
+  assert.equal(await approvals.count(),0,'editing the group resets its checks');
+  for(let i=0;i<4;i++)await get('confirm').nth(i).check();
+  assert.equal(await get('create').isDisabled(),true);
   for(const [lang,width,theme] of [['ckb',320,'dark'],['ar',375,'light'],['en',1366,'light'],['en',390,'dark']]){
     await p.setViewportSize({width,height:824});
     await setSiteLanguage(p,lang);
     await p.evaluate(t=>{if(document.documentElement.dataset.gcTheme!==t)document.querySelector('button[data-staff-theme]').click()},theme);
     await get('create').filter({hasText:'5'}).waitFor();
-    assert.equal(await q('[data-gco-pick]:checked').count(),5);
+    assert.equal(await get('confirm').count(),5);
+    assert.equal(await approvals.count(),4);
     await shot('review-'+width);
     await fit(lang+width);
   }
   assert.equal(fixtures.__writes.length,0);
+  await get('confirm').last().check();
+  assert.equal(await get('create').isEnabled(),true);
+  await confirm(false);
+  assert.equal(batches.length,0);
+  await get('confirm').first().uncheck();
+  assert.equal(await get('create').isDisabled(),true);
+  await get('confirm').first().check();
   await confirm();
   await get('next').waitFor();
   assert.equal(batches.length,1);
