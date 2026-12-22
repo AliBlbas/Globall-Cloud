@@ -1,6 +1,16 @@
 // UI messages in source, Arabic and English order. An optional fourth field
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
+  ["دابەزاندنی لیستی پشکنین","تنزيل قائمة المراجعة","Download review list"],
+  ["پشکنینی لیستی گروپەکان", "مراجعة قائمة المجموعات", "Review group list"],
+  ["پشکنینی لیستی گروپەکانی واتسئاپ", "مراجعة قائمة مجموعات واتساب", "Review WhatsApp group list"],
+  ["تەنها ناوی گروپەکان، هەر گروپێک لە دێڕێک. ئەمە پشکنینە، هیچ زانیارییەک پاشەکەوت ناکرێت.", "أسماء المجموعات فقط، كل مجموعة في سطر. هذه مراجعة دون حفظ أي بيانات.", "Group titles only, one per line. Review only; nothing is saved."],
+  ["ناوی گروپەکان (تا ٢٠٠٠)", "أسماء المجموعات (حتى ٢٠٠٠)", "Group titles (up to 2000)"],
+  ["هەبوو", "موجود", "Found"],
+  ["ونبوو", "مفقود", "Missing"],
+  ["ناڕوون", "غير واضح", "Ambiguous"],
+  ["چالاک · هەژمار بەستراوە", "نشط · حساب مرتبط", "Active · linked account"],
+  ["چالاک · بێ هەژمار", "نشط · دون حساب", "Active · no account"],
   ["گروپی واتسئاپ", "مجموعة واتساب", "WhatsApp group"],
   ["کردنەوەی گروپ", "فتح المجموعة", "Open group"],
   ["گروپی تایبەت", "المجموعة الخاصة", "Private group"],

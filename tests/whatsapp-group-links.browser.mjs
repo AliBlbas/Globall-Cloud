@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import {launchStaffBrowser, staffPage, onlySiteGet} from './harness/staff-page.mjs';
 import {customerPayload, installMocks, seedSession} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser(),baseURL=new URL(process.env.GC_SITE_URL||'http://127.0.0.1:8798').origin;
@@ -39,6 +40,11 @@ try{
     'fn:operations-v4/':(url)=>({ok:true,items:url.searchParams.get('kind')==='customers'?[c]:[],rows:[]}),
     'fn:account-admin/':(url,req)=>{
       const body=req.method()==='POST'?req.postDataJSON():null;
+      if(body?.action==='group_link_preview'){
+        calls.push(body);
+        const lines=body.data.titles.split('\n');
+        return {ok:true,rows:lines.map((title,i)=>({line:i+1,gc_code:title.slice(0,9),status:i===1?'missing':'matched',active:i===1?null:false,has_account:i===1?null:false})),summary:{matched:lines.length-1,missing:1}};
+      }
       if(body?.action?.startsWith('group_link_')){
         calls.push(body);return {ok:true,gc_code:'GC-1150',invite_url:body.action==='group_link_get'?null:invite};
       }
@@ -59,7 +65,27 @@ try{
   assert.equal(calls.at(-1).data.id,c.id);assert.equal(calls.at(-1).data.gc_code,'GC-1150');
   assert.equal('is_active' in calls.at(-1).data,false);
   assert.deepEqual(staff.errors,[]);
+  await sp.locator('#gcModal [data-close]').first().click();
+  await sp.locator('#reviewWhatsappGroups').click();
+  const rf=sp.locator('[data-wa-roster]');await rf.waitFor();
+  await rf.locator('[name=titles]').fill('GC-800001 Nj\nGC-800002');
+  await rf.locator('button[type=submit]').click();
+  await sp.locator('[data-roster-result]').waitFor();
+  assert.equal(await sp.locator('[data-roster-rows] tr').count(),2);
+  await sp.locator('[data-roster-filter]').selectOption('missing');
+  assert.equal(await sp.locator('[data-roster-rows] tr').count(),1);
+  assert.equal(await calls.filter(x=>x.action==='group_link_preview').length,1);
+  const download=sp.waitForEvent('download');
+  await sp.locator('[data-roster-export]').click();
+  const file=await download;assert.equal(file.suggestedFilename(),'globall-whatsapp-group-review.csv');
+  const csv=await fs.readFile(await file.path(),'utf8');
+  assert.match(csv,/1,GC-800001,matched,false,false,\r?\n2,GC-800002,missing,,,/);
+  assert.doesNotMatch(csv,/Nj|https:\/\/|fixture-wa|Test customer/);
+  await rf.locator('[name=titles]').fill('GC-800005');
+  assert.equal(await sp.locator('[data-roster-result]').isVisible(),false);
+  assert.deepEqual(staff.errors,[]);
   await staff.context.close();
+
   console.log('Staff mobile group link: exact GC confirmation, inactive status untouched, no group opened or message sent.');
 
 }finally{await browser.close();}

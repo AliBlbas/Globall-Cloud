@@ -2330,6 +2330,35 @@ fixtures.staff = savedStaff
   Object.assign(fixtures,save)
 }
 
+// ---- Group-title roster preview: read-only, exact matching, never account creation.
+{
+  const saved={...fixtures}
+  const aa=await load('account-admin')
+  const post=(who,titles)=>call(aa,who,'account-admin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'customer',action:'group_link_preview',data:{titles}})})
+  fixtures.customer_directory=Array.from({length:1150},(_,i)=>({id:'fixture-wa-'+i,code:'GC-'+(800001+i),gc_code:'GC-'+(800001+i),normalized_gc_code:'GC-'+(800001+i),is_active:i%2===0,auth_user_id:i===0?'fictional-owner':null,name:'not returned',phone:'not returned'}))
+  fixtures.__writes=[]
+  let r=await post('super_admin',fixtures.customer_directory.map(c=>c.gc_code).join('\n'))
+  ok('1150 exact titles reviewed together',r.status===200&&r.body.summary.matched===1150&&r.body.rows.length===1150)
+  ok('review omits PII and raw account IDs',!JSON.stringify(r.body).includes('fictional-owner')&&!JSON.stringify(r.body).includes('not returned'))
+  r=await post('super_admin','GC-800001 Nj\nGC-800002\nGC-800003\nGC-800003 duplicate\nGC-900000\nGC-800001GC-800002\nGC-800004 GC-800005\nGC-800006 7\nGC-٨٠٠٠٠٧')
+  const expect=['matched','matched','duplicate','duplicate','missing','invalid','invalid','invalid','matched']
+  ok('suffix, duplicates, missing, ambiguous input and mixed digits distinguished',r.status===200&&r.body.rows.map(x=>x.status).join(',')===expect.join(','))
+  ok('active and unlinked status separate',r.body.rows[0].active===true&&r.body.rows[0].has_account===true&&r.body.rows[1].active===false&&r.body.rows[1].has_account===false)
+  fixtures.customer_directory.push({...fixtures.customer_directory[0],id:'duplicate-fixture'})
+  r=await post('super_admin','GC-800001')
+  ok('ambiguous directory codes cannot be selected',r.status===200&&r.body.rows[0].status==='ambiguous')
+  fixtures.customer_directory[1].code='GC-955555'
+  r=await post('super_admin','GC-800002\nGC-955555')
+  ok('conflicting canonical and legacy codes are not matches',r.status===200&&r.body.rows.every(x=>x.status==='ambiguous'))
+  r=await post('admin','GC-800001')
+  ok('non owner cannot review group codes',r.status===403)
+  r=await post('super_admin','GC-800001\n'.repeat(2001))
+  ok('large lists bounded',r.status===400)
+  ok('all previews read-only',fixtures.__writes.length===0)
+  for(const k of Object.keys(fixtures))delete fixtures[k]
+  Object.assign(fixtures,saved)
+}
+
 // ---- retired stubs
 for (const n of ['rapid-responder','staff-v5-data']) { h = await load(n); const res = await h(new Request('https://x.test/f',{headers:{Authorization:'Bearer x'}})); const b = await res.json(); ok(`${n} returns 410`, res.status===410 && b.code==='endpoint_retired') }
 fs.rmSync(OUT, { recursive: true, force: true })

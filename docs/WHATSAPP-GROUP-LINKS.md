@@ -28,3 +28,6 @@ verified invite URL. Preview only initially: reject missing/duplicate codes,
 duplicate invites and mismatches; no overwrite by default. Do not infer group
 count from the highest code or build links from GC codes. Existing WhatsApp app
 groups are not discovered by the Meta Cloud API.
+
+The Super Admin roster review accepts up to 2000 group titles, one per line, even with a separated suffix. It checks exact matching directory codes without storing titles, exposing contacts, or creating or activating accounts. Duplicate, ambiguous, malformed and missing codes remain separate from the matched rows. This helps reconcile a WhatsApp roster before collecting invitations; it cannot enumerate WhatsApp groups.
+The optional CSV download contains only source row, GC code, review status, account flags and a blank invitation column for private preparation. It does not export real links or customer details.

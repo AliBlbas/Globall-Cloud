@@ -128,6 +128,16 @@ export function canonicalGroupInvite(value: unknown): string | null {
   return match ? 'https://chat.whatsapp.com/' + match[1] : null
 }
 
+// Import a title, not a chat transcript or invite. A separate suffix (e.g. GC-368 Nj)
+// is allowed, but a second GC code, joined digits, or a partial code is not.
+export function groupTitleCode(value: string): string | null {
+  const text = value.normalize('NFKC').trim().replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) - (c.charCodeAt(0) <= 0x669 ? 0x660 : 0x6f0))).replace(/[–—−]/g, '-')
+  if (text.length > 160 || /https?:|chat\.whatsapp\.com/i.test(text)) return null
+  const match = text.match(/^GC-([0-9]{1,12})(?:\s+([^0-9\s].*))?$/i)
+  if (!match || /\bGC\s*-/i.test(match[2] || '')) return null
+  return 'GC-' + match[1]
+}
+
 function normalizeKind(value: unknown): Kind {
   const kind = String(value || 'customer').toLowerCase()
   if (kind === 'customer_match' || kind === 'staff' || kind === 'receipt' || kind === 'log' || kind === 'shipment' || kind === 'task' || kind === 'finance' || kind === 'pricing' || kind === 'quote' || kind === 'quote_requests' || kind === 'notification' || kind === 'notification_delivery' || kind === 'chat') return kind
@@ -1736,6 +1746,41 @@ Deno.serve(async (req) => {
     // The admin frontend submits list requests as POST (kind/action/data), so
     // support that contract explicitly instead of returning "Unsupported action"
     // after a successful create/update when the UI refreshes.
+    // Review-only roster for existing WhatsApp group titles. No customer or link writes.
+    if (kind === 'customer' && body.action === 'group_link_preview') {
+      const reply = (value: unknown, status = 200) => json(value, { status, headers: { 'Cache-Control': 'no-store' } }, req)
+      if (!isSuperAdmin) return reply({error:'Only Super Admin can review group titles'},403)
+      if (typeof data.titles !== 'string' || data.titles.length > 200000 || data.titles.split(/\r?\n/).length > 2000) return reply({error:'Use up to 2000 group titles'},400)
+      const rows = data.titles.split(/\r?\n/).map((title,line)=>({line:line+1, title:title.trim(), code:groupTitleCode(title)})).filter(r=>r.title)
+      const counts = new Map<string, number>()
+      for (const row of rows) if (row.code) counts.set(row.code,(counts.get(row.code)||0)+1)
+      const codes = [...counts.keys()]
+      const found = new Map<string, Map<string,any>>()
+      // Query canonical and legacy fields, bounded and deduplicated by customer ID.
+      // No phone, name, balance, invite URL or account ID appears in the response.
+      for(let start=0;start<codes.length;start+=100) {
+        const batch=codes.slice(start,start+100)
+        const results=await Promise.all(['normalized_gc_code','gc_code','code'].map(field=>
+          serviceClient.from('customer_directory').select('id,normalized_gc_code,gc_code,code,is_active,auth_user_id').in(field,batch).limit(1000)))
+        if(results.some(r=>r.error || (r.data||[]).length===1000)) return reply({error:'Directory review incomplete; try a smaller batch'},503)
+        for(const result of results) for(const c of result.data||[]) for(const value of [c.normalized_gc_code,c.gc_code,c.code]) {
+          const code=String(value||'').trim().toUpperCase()
+          if(!counts.has(code))continue
+          if(!found.has(code))found.set(code,new Map())
+          found.get(code)!.set(String(c.id),c)
+        }
+      }
+      const summary: Record<string,number> = {}
+      const output=rows.map(r=>{
+        const matches=r.code?Array.from(found.get(r.code)?.values()||[]):[]
+        const conflicted=matches.some(c=>[c.normalized_gc_code,c.gc_code,c.code].filter(Boolean).some(v=>String(v).trim().toUpperCase()!==r.code))
+        const status=!r.code?'invalid':(counts.get(r.code)||0)>1?'duplicate':matches.length>1||conflicted?'ambiguous':matches.length===0?'missing':'matched'
+        summary[status]=(summary[status]||0)+1
+        const customer=status==='matched'?matches[0]:null
+        return {line:r.line,gc_code:r.code,status,active:customer?customer.is_active===true:null,has_account:customer?Boolean(customer.auth_user_id):null}
+      })
+      return reply({ok:true,summary,rows:output})
+    }
     // Private group links are fetched one at a time. Never include invite URLs in directory lists or audit details.
     if (kind === 'customer' && (body.action === 'group_link_get' || body.action === 'group_link_set')) {
       const reply = (value: unknown, status = 200) => json(value, { status, headers: { 'Cache-Control': 'no-store' } }, req)
