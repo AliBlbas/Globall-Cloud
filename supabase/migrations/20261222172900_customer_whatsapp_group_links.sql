@@ -1,3 +1,63 @@
+-- Preserve existing GC allocation and validation; add only numeric independent GCN.
+create or replace function public.assign_customer_gc_identity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  requested_code text;
+begin
+  if nullif(trim(new.code), '') is null and nullif(trim(new.gc_code), '') is null then
+    requested_code := 'GC-' || nextval('public.customer_gc_number_seq')::text;
+  elsif nullif(trim(new.code), '') is not null then
+    requested_code := upper(trim(new.code));
+  else
+    requested_code := upper(trim(new.gc_code));
+  end if;
+
+  if requested_code !~ '^GC-[A-Z0-9-]{2,30}$' and requested_code !~ '^GCN-[0-9]{1,12}$' then
+    raise exception 'Customer code must match GC-* format';
+  end if;
+
+  if new.code is not null and new.gc_code is not null and upper(trim(new.code)) <> upper(trim(new.gc_code)) then
+    raise exception 'Customer code and GC code must match';
+  end if;
+
+  new.code := requested_code;
+  new.gc_code := requested_code;
+  return new;
+end;
+$$;
+
+-- Production also has a legacy identity trigger not present in every historical
+-- bootstrap. Preserve its exact implementation/privileges, widening ONLY its
+-- two known format checks. Abort on unexpected drift rather than replacing it
+-- with a guessed body. Fresh schemas without this legacy trigger need no patch.
+DO $legacy$
+DECLARE
+  v_oid regprocedure := to_regprocedure('public.set_customer_gc_code()');
+  v_definition text;
+  v_old text := quote_literal('^GC-[A-Z0-9-]{2,30}$');
+  v_new text := quote_literal('^(GC-[A-Z0-9-]{2,30}|GCN-[0-9]{1,12})$');
+BEGIN
+  IF v_oid IS NOT NULL THEN
+    v_definition := pg_get_functiondef(v_oid);
+    IF (length(v_definition)-length(replace(v_definition,v_old,'')))/length(v_old) <> 2 THEN
+      RAISE EXCEPTION 'Legacy customer identity contract drifted; review before GCN release';
+    END IF;
+    EXECUTE replace(v_definition,v_old,v_new);
+  ELSIF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.customer_directory'::regclass AND tgname='trg_customer_gc_code' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'Unexpected legacy identity trigger';
+  END IF;
+END;
+$legacy$;
+
+-- Keep the production GC check's existing numeric allowance, and add GCN.
+ALTER TABLE public.customer_directory DROP CONSTRAINT IF EXISTS customer_directory_gc_format_chk;
+ALTER TABLE public.customer_directory ADD CONSTRAINT customer_directory_gc_format_chk
+CHECK (normalized_gc_code IS NULL OR normalized_gc_code ~ '^GC-[0-9]+$' OR normalized_gc_code ~ '^GCN-[0-9]{1,12}$');
+
 CREATE OR REPLACE FUNCTION public.normalize_customer_identity()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -34,7 +94,7 @@ ALTER TABLE public.customer_directory ADD CONSTRAINT customer_directory_gcn_inac
 CHECK (
   NOT (coalesce(code,'') ~* '^GCN-' OR coalesce(gc_code,'') ~* '^GCN-' OR coalesce(normalized_gc_code,'') ~* '^GCN-')
   OR (coalesce(code,'') ~ '^GCN-[0-9]{1,12}$' AND gc_code IS NOT DISTINCT FROM code
-      AND normalized_gc_code IS NOT DISTINCT FROM code AND is_active IS FALSE AND auth_user_id IS NULL)
+      AND normalized_gc_code IS NOT DISTINCT FROM code AND is_active IS FALSE AND auth_user_id IS NULL AND customer_status IS NOT DISTINCT FROM 'inactive')
 );
 
 -- A direct authenticated/anonymous client must not reserve a China identity.
