@@ -128,25 +128,35 @@ export function canonicalGroupInvite(value: unknown): string | null {
   return match ? 'https://chat.whatsapp.com/' + match[1] : null
 }
 
+function exactGroupCode(value: unknown): string | null {
+  const code = String(value ?? '').trim().toUpperCase()
+  return /^GCN?-[0-9]{1,12}$/.test(code) ? code : null
+}
+function isChinaCustomer(row: any): boolean {
+  return [row?.code,row?.gc_code,row?.normalized_gc_code].some(v=>/^GCN-/i.test(String(v||'').trim()))
+}
+
 // Import a title, not a chat transcript or invite. A separate suffix (e.g. GC-368 Nj)
 // is allowed, but a second GC code, joined digits, or a partial code is not.
-export function groupTitleCode(value: string): string | null {
+export function groupTitleReview(value: string): {code:string|null; issue:string|null} {
   const text = value.normalize('NFKC').trim().replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) - (c.charCodeAt(0) <= 0x669 ? 0x660 : 0x6f0))).replace(/[–—−]/g, '-')
-  if (text.length > 160 || /https?:|chat\.whatsapp\.com/i.test(text)) return null
+  if (text.length > 160 || /https?:|chat\.whatsapp\.com/i.test(text)) return {code:null,issue:'invalid'}
+  const markers = [...text.matchAll(/GCN?\s*-/gi)]
+  if (markers.length > 1) return {code:null,issue:'multiple_codes'}
   const match = text.match(/^(GCN?)-([0-9]{1,12})(?:\s+([^0-9\s].*))?$/i)
-  if (!match || /\bGCN?\s*-/i.test(match[3] || '')) return null
-  return match[1].toUpperCase() + '-' + match[2]
+  if (!match || markers.length !== 1) return {code:null,issue:markers.length?'check_title':'invalid'}
+  return {code:match[1].toUpperCase() + '-' + match[2],issue:null}
 }
 
 // Bounded exact directory lookup. Three identity columns in one request
-// per 100 codes, no more than four requests in flight. GCN is never a lookup key.
+// per 100 codes, no more than four requests in flight. Prefix is never discarded.
 async function groupDirectoryMatches(client: SupabaseClient, codes: string[]) {
   const wanted=new Set(codes), found=new Map<string,Map<string,any>>()
   const batches:string[][]=[]
   for(let i=0;i<codes.length;i+=100)batches.push(codes.slice(i,i+100))
   for(let i=0;i<batches.length;i+=4){
     const results=await Promise.all(batches.slice(i,i+4).map(batch=>{
-      if(batch.some(code=>!/^GC-[0-9]{1,12}$/.test(code)))throw new Error('Invalid group code')
+      if(batch.some(code=>!/^GCN?-[0-9]{1,12}$/.test(code)))throw new Error('Invalid group code')
       const list=batch.join(',')
       return client.from('customer_directory').select('id,normalized_gc_code,gc_code,code,is_active,auth_user_id')
         .or(['normalized_gc_code','gc_code','code'].map(field=>field+'.in.('+list+')').join(',')).limit(1000)
@@ -174,7 +184,7 @@ async function reviewGroupInvites(client: SupabaseClient, rows: any[]) {
     if(r.code)codeCounts.set(r.code,(codeCounts.get(r.code)||0)+1)
     if(r.invite)inviteCounts.set(r.invite,(inviteCounts.get(r.invite)||0)+1)
   }
-  const byCode=await groupDirectoryMatches(client,[...codeCounts.keys()].filter(code=>code.startsWith('GC-')))
+  const byCode=await groupDirectoryMatches(client,[...codeCounts.keys()])
   // Read only the private mapping table inside this privileged server. Do not
   // put bearer invitations into query URLs, audit logs or the review response.
   const byId=new Map<string,any>(), byInvite=new Map<string,string>()
@@ -190,7 +200,7 @@ async function reviewGroupInvites(client: SupabaseClient, rows: any[]) {
     const clash=matches.some(c=>[c.normalized_gc_code,c.gc_code,c.code].filter(Boolean).some(v=>String(v).trim().toUpperCase()!==r.code))
     const customer=matches.length===1&&!clash?matches[0]:null
     const old=customer?byId.get(String(customer.id)):null, claimed=r.invite?byInvite.get(r.invite):null
-    const status=!r.code?'invalid_code':(codeCounts.get(r.code)||0)>1?'duplicate_code':r.code.startsWith('GCN-')?'china_unmapped':r.missing?'missing_link':!r.invite?'invalid_link':(inviteCounts.get(r.invite)||0)>1?'duplicate_link':matches.length>1||clash?'ambiguous':!customer?'missing_customer':old&&old.gc_code!==r.code?'ambiguous':claimed&&claimed!==String(customer.id)?'link_used':old?(old.invite_url===r.invite?'same':'existing'):'ready'
+    const status=!r.code?'invalid_code':(codeCounts.get(r.code)||0)>1?'duplicate_code':r.code.startsWith('GCN-')&&!matches.length?'china_unmapped':r.code.startsWith('GCN-')&&customer&&(customer.is_active!==false||customer.auth_user_id)?'ambiguous':r.missing?'missing_link':!r.invite?'invalid_link':(inviteCounts.get(r.invite)||0)>1?'duplicate_link':matches.length>1||clash?'ambiguous':!customer?'missing_customer':old&&old.gc_code!==r.code?'ambiguous':claimed&&claimed!==String(customer.id)?'link_used':old?(old.invite_url===r.invite?'same':'existing'):'ready'
     return {...r,status,customerId:customer?.id||null,active:customer?.is_active===true,auth:customer?.auth_user_id||null,old:old?.invite_url||null}
   })
 }
@@ -833,6 +843,7 @@ async function upsertCustomer(client: SupabaseClient, payload: JsonRecord, actor
   const note = txt(payload.note)
   const managerStaffId = txt(payload.manager_staff_id)
   const existing = await findCustomerRow(client, payload)
+  if (isChinaCustomer(existing)) throw responseError('China customer is staged inactive; use its dedicated registration workflow', 409)
   const requestedCode = payload.gc_code !== undefined || payload.code !== undefined ? normalizeGcCode(payload.gc_code ?? payload.code) : null
   if ((payload.gc_code !== undefined || payload.code !== undefined) && !requestedCode) throw responseError('GC code must match GC-### or GC-* format', 400)
   if (existing?.id && requestedCode) {
@@ -1485,6 +1496,7 @@ async function updateCustomer(client: SupabaseClient, payload: JsonRecord, actor
   const { data: current, error: currentErr } = await client.from('customer_directory').select('id,auth_user_id,code,gc_code').eq('id', id).maybeSingle()
   if (currentErr) throw currentErr
   if (!current) throw responseError('Customer not found', 404)
+  if (isChinaCustomer(current) && (payload.is_active === true || txt(payload.password) || requestedCode)) throw responseError('China customer activation is not yet available', 409)
   if (requestedCode) {
     const currentCode = normalizeGcCode(current.code ?? current.gc_code)
     if (currentCode && currentCode !== requestedCode) throw responseError('GC code is immutable after customer creation', 409)
@@ -1828,22 +1840,43 @@ Deno.serve(async (req) => {
         return reply({ok:true,saved:values.length})
       }catch{return reply({error:'Group review unavailable. Refresh before trying again.'},503)}
     }
+    // Register one verified China customer without any Auth creation, contact or invite.
+    if (kind === 'customer' && body.action === 'china_customer_register') {
+      const reply=(value:unknown,status=200)=>json(value,{status,headers:{'Cache-Control':'no-store'}},req)
+      if(!isSuperAdmin)return reply({error:'Only Super Admin can register China customers'},403)
+      const code=exactGroupCode(data.gc_code)
+      if(!code||!code.startsWith('GCN-')||exactGroupCode(data.confirm_code)!==code||data.identity_verified!==true||data.is_active!==false)
+        return reply({error:'Confirm the exact GCN code and inactive registration'},400)
+      const name=txt(data.name)
+      if(!name||name.length>160)return reply({error:'Enter the verified customer name'},400)
+      try {
+        const matches=await groupDirectoryMatches(serviceClient,[code])
+        if(matches.get(code)?.size)return reply({error:'GCN customer already exists; review it instead'},409)
+        const {data:saved,error}=await serviceClient.from('customer_directory').insert({
+          code,gc_code:code,normalized_gc_code:code,name,is_active:false,auth_user_id:null,customer_status:'inactive'
+        }).select('id,code,gc_code,is_active,auth_user_id').single()
+        if(error||!saved||saved.gc_code!==code||saved.is_active!==false||saved.auth_user_id)
+          return reply({error:'Registration not confirmed; refresh before retrying'},409)
+        await logActivity(serviceClient,staffRow.id,staffRow.full_name,'register_inactive_china_customer',String(saved.id),{gc_code:code})
+        return reply({ok:true,gc_code:code,is_active:false})
+      }catch{return reply({error:'China directory review unavailable'},503)}
+    }
     // Review-only roster for existing WhatsApp group titles. No customer or link writes.
     if (kind === 'customer' && body.action === 'group_link_preview') {
       const reply = (value: unknown, status = 200) => json(value, { status, headers: { 'Cache-Control': 'no-store' } }, req)
       if (!isSuperAdmin) return reply({error:'Only Super Admin can review group titles'},403)
       if (typeof data.titles !== 'string' || data.titles.length > 200000 || data.titles.split(/\r?\n/).length > 2000) return reply({error:'Use up to 2000 group titles'},400)
-      const rows = data.titles.split(/\r?\n/).map((title,line)=>({line:line+1, title:title.trim(), code:groupTitleCode(title)})).filter(r=>r.title)
+      const rows = data.titles.split(/\r?\n/).map((title,line)=>({line:line+1, title:title.trim(), ...groupTitleReview(title)})).filter(r=>r.title)
       const counts = new Map<string, number>()
       for (const row of rows) if (row.code) counts.set(row.code,(counts.get(row.code)||0)+1)
       let found:Map<string,Map<string,any>>
-      try{found=await groupDirectoryMatches(serviceClient,[...counts.keys()].filter(code=>code.startsWith('GC-')))}
+      try{found=await groupDirectoryMatches(serviceClient,[...counts.keys()])}
       catch{return reply({error:'Directory review incomplete; try a smaller batch'},503)}
       const summary: Record<string,number> = {}
       const output=rows.map(r=>{
         const matches=r.code?Array.from(found.get(r.code)?.values()||[]):[]
         const conflicted=matches.some(c=>[c.normalized_gc_code,c.gc_code,c.code].filter(Boolean).some(v=>String(v).trim().toUpperCase()!==r.code))
-        const status=!r.code?'invalid':(counts.get(r.code)||0)>1?'duplicate':r.code.startsWith('GCN-')?'china_unmapped':matches.length>1||conflicted?'ambiguous':matches.length===0?'missing':'matched'
+        const status=!r.code?(r.issue||'invalid'):(counts.get(r.code)||0)>1?'duplicate':matches.length>1||conflicted?'ambiguous':matches.length===0?(r.code.startsWith('GCN-')?'china_unmapped':'missing'):r.code.startsWith('GCN-')&&(matches[0].is_active!==false||matches[0].auth_user_id)?'ambiguous':'matched'
         summary[status]=(summary[status]||0)+1
         const customer=status==='matched'?matches[0]:null
         return {line:r.line,gc_code:r.code,status,active:customer?customer.is_active===true:null,has_account:customer?Boolean(customer.auth_user_id):null}
@@ -1855,16 +1888,16 @@ Deno.serve(async (req) => {
       const reply = (value: unknown, status = 200) => json(value, { status, headers: { 'Cache-Control': 'no-store' } }, req)
       if (!isSuperAdmin) return reply({ error: 'Only Super Admin can manage group links' }, 403)
       const id = txt(data.id)
-      const requestedCode = normalizeGcCode(data.gc_code)
-      if (!id || !requestedCode || !/^GC-[0-9]+$/.test(requestedCode)) return reply({ error: 'Invalid GC code' }, 400)
-      const { data: customer, error: customerError } = await serviceClient.from('customer_directory').select('id,gc_code,code').eq('id', id).maybeSingle()
-      if (customerError || !customer || normalizeGcCode(customer.gc_code || customer.code) !== requestedCode)
+      const requestedCode = exactGroupCode(data.gc_code)
+      if (!id || !requestedCode) return reply({ error: 'Invalid GC code' }, 400)
+      const { data: customer, error: customerError } = await serviceClient.from('customer_directory').select('id,gc_code,code,normalized_gc_code,is_active,auth_user_id').eq('id', id).maybeSingle()
+      if (customerError || !customer || exactGroupCode(customer.gc_code || customer.code) !== requestedCode || [customer.gc_code,customer.code,customer.normalized_gc_code].filter(Boolean).some(v=>exactGroupCode(v)!==requestedCode) || (requestedCode.startsWith('GCN-')&&(customer.is_active!==false||customer.auth_user_id)))
         return reply({ error: 'Customer identity changed or is unavailable' }, 409)
       const { data: old, error: oldError } = await serviceClient.from('customer_whatsapp_group_links').select('gc_code,invite_url').eq('customer_id', id).maybeSingle()
       if (oldError) return reply({ error: 'Group link unavailable' }, 503)
       if (old && old.gc_code !== requestedCode) return reply({ error: 'Group identity changed; review is required' }, 409)
       if (body.action === 'group_link_get') return reply({ ok: true, gc_code: requestedCode, invite_url: old?.invite_url || null })
-      if (data.expected !== (old?.invite_url || null) || normalizeGcCode(data.confirm_code) !== requestedCode)
+      if (data.expected !== (old?.invite_url || null) || exactGroupCode(data.confirm_code) !== requestedCode)
         return reply({ error: 'Confirm exact GC code and refresh the group link' }, 409)
       const value = data.invite_url === null ? null : canonicalGroupInvite(data.invite_url)
       if (data.invite_url !== null && !value) return reply({ error: 'Use a valid https://chat.whatsapp.com/ invitation link' }, 400)

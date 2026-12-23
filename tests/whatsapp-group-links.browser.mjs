@@ -40,6 +40,7 @@ try{
     'fn:operations-v4/':(url)=>({ok:true,items:url.searchParams.get('kind')==='customers'?[c]:[],rows:[]}),
     'fn:account-admin/':(url,req)=>{
       const body=req.method()==='POST'?req.postDataJSON():null;
+      if(body?.action==='china_customer_register'){calls.push(body);return {ok:true,gc_code:body.data.gc_code,is_active:false};}
       if(body?.action==='group_link_preview'){
         calls.push(body);
         const lines=body.data.titles.split('\n');
@@ -70,6 +71,19 @@ try{
   assert.equal(calls.at(-1).data.id,c.id);assert.equal(calls.at(-1).data.gc_code,'GC-1150');
   assert.equal('is_active' in calls.at(-1).data,false);
   assert.deepEqual(staff.errors,[]);
+  await sp.locator('#gcModal [data-close]').first().click();
+  await sp.locator('#registerChinaCustomer').click();
+  const cf=sp.locator('[data-china-register]');await cf.waitFor();
+  await cf.locator('[name=gc_code]').fill('GCN-1150');
+  await cf.locator('[name=name]').fill('Fictional China customer');
+  await cf.locator('[name=confirm_code]').fill('GC-1150');
+  await cf.locator('[name=verified]').selectOption('yes');
+  await cf.locator('button[type=submit]').click();
+  assert.equal(calls.filter(x=>x.action==='china_customer_register').length,0);
+  await cf.locator('[name=confirm_code]').fill('GCN-1150');
+  await cf.locator('button[type=submit]').click();
+  await cf.waitFor({state:'hidden'});
+  assert.deepEqual(calls.find(x=>x.action==='china_customer_register').data,{gc_code:'GCN-1150',confirm_code:'GCN-1150',name:'Fictional China customer',identity_verified:true,is_active:false});
   await sp.locator('#gcModal [data-close]').first().click();
   await sp.locator('#reviewWhatsappGroups').click();
   const rf=sp.locator('[data-wa-roster]');await rf.waitFor();

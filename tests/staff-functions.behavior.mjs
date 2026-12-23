@@ -2348,12 +2348,14 @@ fixtures.staff = savedStaff
   ok('directory lookup stays bounded with four simultaneous reads',r.status===200&&peak===4)
   fixtures.__ors=[]
   r=await post('super_admin','GC-800001\nGCN-800001 China\nGCN-800002\nGC-800003 GCN-800002')
-  ok('GCN China group kept separate, same digits do not match GC',r.status===200&&r.body.rows.map(x=>x.status).join(',')==='matched,china_unmapped,china_unmapped,invalid'&&r.body.rows[1].gc_code==='GCN-800001'&&r.body.rows[1].has_account===null)
-  ok('GCN is not sent to directory lookup',!JSON.stringify(fixtures.__ors).includes('GCN-'))
+  ok('GCN China group kept separate, same digits do not match GC',r.status===200&&r.body.rows.map(x=>x.status).join(',')==='matched,china_unmapped,china_unmapped,multiple_codes'&&r.body.rows[1].gc_code==='GCN-800001'&&r.body.rows[1].has_account===null)
+  ok('GCN lookup preserves the full prefix',JSON.stringify(fixtures.__ors).includes('GCN-800001'))
+  r=await post('super_admin','Example GC-800001\nExampleGC-800001\nExample-GC-800001\nGC-800001 ExampleGC-800002\nOperations')
+  ok('joined and name-first group codes review only',r.status===200&&r.body.rows.map(x=>x.status).join(',')==='check_title,check_title,check_title,multiple_codes,invalid'&&r.body.rows.every(x=>x.gc_code===null))
 
   ok('review omits PII and raw account IDs',!JSON.stringify(r.body).includes('fictional-owner')&&!JSON.stringify(r.body).includes('not returned'))
   r=await post('super_admin','GC-800001 Nj\nGC-800002\nGC-800003\nGC-800003 duplicate\nGC-900000\nGC-800001GC-800002\nGC-800004 GC-800005\nGC-800006 7\nGC-٨٠٠٠٠٧')
-  const expect=['matched','matched','duplicate','duplicate','missing','invalid','invalid','invalid','matched']
+  const expect=['matched','matched','duplicate','duplicate','missing','multiple_codes','multiple_codes','check_title','matched']
   ok('suffix, duplicates, missing, ambiguous input and mixed digits distinguished',r.status===200&&r.body.rows.map(x=>x.status).join(',')===expect.join(','))
   ok('active and unlinked status separate',r.body.rows[0].active===true&&r.body.rows[0].has_account===true&&r.body.rows[1].active===false&&r.body.rows[1].has_account===false)
   fixtures.customer_directory.push({...fixtures.customer_directory[0],id:'duplicate-fixture'})
@@ -2387,6 +2389,14 @@ fixtures.staff = savedStaff
   ok('bulk invite categories precise',preview.status===200&&preview.body.rows.map(x=>x.status).join(',')===statuses.join(','))
   ok('preview contains no raw link or account identifiers',!JSON.stringify(preview.body).includes('FictionalTestLink')&&!JSON.stringify(preview.body).includes('fixture-link'))
   ok('preview no writes',fixtures.__writes.length===0)
+  const reg={gc_code:'GCN-880001',confirm_code:'GCN-880001',name:'Fictional China customer',identity_verified:true,is_active:false}
+  let regResult=await post('admin','china_customer_register',reg)
+  ok('non-super-admin China registration denied',regResult.status===403)
+  regResult=await post('super_admin','china_customer_register',{...reg,confirm_code:'GC-880001'})
+  ok('GC cannot confirm a GCN registration',regResult.status===400)
+  regResult=await post('super_admin','china_customer_register',{...reg,is_active:true})
+  ok('active China registration denied',regResult.status===400)
+  ok('denied registrations did not write',fixtures.__writes.length===0)
   const chinaRows=[{gc_code:'GCN-880001',invite_url:fixtureLink(20)},{gc_code:'GC-880001',invite_url:fixtureLink(21)}]
   const china=await post('super_admin','group_link_import_preview',{rows:chinaRows})
   ok('China code is held even with a valid link and same GC digits',china.status===200&&china.body.rows[0].status==='china_unmapped'&&china.body.rows[1].status==='ready')
@@ -2406,6 +2416,21 @@ fixtures.staff = savedStaff
   ok('only private link insert and masked audit made',fixtures.__writes.every(x=>['customer_whatsapp_group_links','staff_activity_log'].includes(x.table))&&!JSON.stringify(fixtures.__writes.filter(x=>x.table==='staff_activity_log')).includes('FictionalTestLink'))
   const assigned=fixtures.__writes.find(x=>x.table==='customer_whatsapp_group_links')?.v
   ok('only confirmed row inserted',assigned?.length===1&&assigned[0].customer_id==='fixture-link-0')
+  fixtures.__writes=[]
+  regResult=await post('super_admin','china_customer_register',reg)
+  ok('GCN registration separate and inactive',regResult.status===200&&regResult.body.gc_code==='GCN-880001'&&regResult.body.is_active===false,JSON.stringify(regResult.body))
+  const registrationWrite=fixtures.__writes.find(x=>x.table==='customer_directory'&&x.op==='insert')?.v
+  const registered={id:'new-customer_directory',...registrationWrite}
+  fixtures.customer_directory.push(registered)
+  fixtures.customer_whatsapp_group_links.push(assigned[0]) // stub does not persist writes
+  ok('China registration writes directory and audit only',registered?.is_active===false&&registered.auth_user_id===null&&fixtures.__writes.every(x=>['customer_directory','staff_activity_log'].includes(x.table)))
+  regResult=await post('super_admin','china_customer_register',reg)
+  ok('duplicate China registration denied',regResult.status===409)
+  const after=await post('super_admin','group_link_import_preview',{rows:chinaRows})
+  ok('GCN exact customer has independent ready link',after.status===200&&after.body.rows[0].status==='ready'&&after.body.rows[1].status==='existing',JSON.stringify(after.body))
+  const applied=await post('super_admin','group_link_import_apply',{rows:chinaRows,review_id:after.body.review_id,confirmed:true,selection:[1]})
+  ok('China group link saves to GCN customer only',applied.status===200&&fixtures.__writes.some(x=>x.table==='customer_whatsapp_group_links'&&Array.isArray(x.v)&&x.v.some(v=>v.gc_code==='GCN-880001'&&v.customer_id===registered.id))&&registered.is_active===false,JSON.stringify(applied.body))
+
   for(const k of Object.keys(fixtures))delete fixtures[k]
   Object.assign(fixtures,saved)
 }
