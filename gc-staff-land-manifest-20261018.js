@@ -160,7 +160,7 @@
       '<label><span>ژمارەی مانیفێست</span><input id="gc-land-number" value="'+esc(numberDefault)+'" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._/-]{1,79}"></label>'+
       '<label><span>بەرواری مانيفێست</span><input id="gc-land-date" type="date" value="'+today()+'" required></label>'+
       '<label><span>دراو</span><select id="gc-land-currency"><option value="USD">USD · دۆلار</option><option value="IQD">IQD · دینار</option><option value="AED">AED · درهەم</option></select></label>'+
-      '<label class="gc-land-notes-field"><span>تێبینیی ناردن</span><input id="gc-land-notes" maxlength="2000" placeholder="بۆ نموونە: دوبەی → هەولێر، بارە وشکەکان"></label>'+
+      '<label class="gc-land-notes-field"><span>تێبینیی ناردن</span><input id="gc-land-notes" maxlength="2000" placeholder="بۆ نموونە: دوبەی ← هەولێر، بارە وشکەکان"></label>'+
       '</div>'+
       '<div class="gc-land-import-row"><div><strong>لیستی Excel ـی دوبەی</strong><small>فایلی .xlsx یان .xls بخوێنەوە؛ پێش تۆمارکردن دەتوانیت هەر ڕیزێک دەستکاری بکەیت.</small></div>'+
       '<div class="gc-land-import-actions"><input id="gc-land-import-file" type="file" accept=".xlsx,.xls,.csv" hidden>'+button('هێنانی Excel','import','primary')+button('＋ زیادکردنی ڕیز','add-draft-row','')+'</div></div>'+
@@ -216,7 +216,7 @@
   const goDashboard=()=>{state.editId='';state.editRow=null;void renderDashboard()};
   const renderDashboard=async() => {
     state.active=true;state.current=null;state.editId='';state.editRow=null;
-    base('مانيفێستی بارە وشکەکان','کۆنترۆڵی ناردنەکانی دوبەی → هەولێر، وەک فۆڕمی Excel بە زانیاریی ڕاستەقینەی سیستەم.',
+    base('مانيفێستی بارە وشکەکان','کۆنترۆڵی ناردنەکانی دوبەی ← هەولێر، وەک فۆڕمی Excel بە زانیاریی ڕاستەقینەی سیستەم.',
       '<div class="gc-land-loading"><span class="gc-land-spinner"></span> بارکردنی مانيفێستەکان…</div>');
     try{
       const result=await request('?kind=list');
@@ -237,9 +237,9 @@
           '<div class="gc-land-card-actions">'+button('بینینی وردەکاری','open-detail','primary','data-id="'+esc(m.id)+'"')+button('Excel','export-list','','data-id="'+esc(m.id)+'"')+'</div></div>'+
           '<div class="gc-land-link-note '+(Number(m.unlinked_rows)>0?'warn':'ok')+'">'+
           (Number(m.unlinked_rows)>0?num(m.unlinked_rows)+' ڕیز پێویستی بە پشکنینی GC هەیە':'✓ هەموو ڕیزەکان بە کۆدی کڕیار بەستراون')+'</div></article>';
-      }).join(''):'<div class="gc-land-empty"><div class="gc-land-empty-mark">DXB → EBL</div><h3>هێشتا مانيفێست تۆمار نەکراوە</h3><p>فایلی Excel ـی دوبەی هێنە ژوورەوە و ژمارەی بۆکس، دانە، کیلۆ و نرخی فرۆشتن بە یەکجار تۆمار بکە.</p>'+button('＋ دروستکردنی مانيفێستی یەکەم','new-manifest','primary')+'</div>';
+      }).join(''):'<div class="gc-land-empty"><div class="gc-land-empty-mark" translate="no">DXB → EBL</div><h3>هێشتا مانيفێست تۆمار نەکراوە</h3><p>فایلی Excel ـی دوبەی هێنە ژوورەوە و ژمارەی بۆکس، دانە، کیلۆ و نرخی فرۆشتن بە یەکجار تۆمار بکە.</p>'+button('＋ دروستکردنی مانيفێستی یەکەم','new-manifest','primary')+'</div>';
       const content='<div class="gc-land-dashboard-actions">'+
-        '<div class="gc-land-dashboard-note"><span class="gc-land-route-pip"></span><div><strong>Dubai Warehouse <span>→</span> Erbil Warehouse</strong><small>باری وشک · ناردنی ڕۆژانە · مانيفێست و لیستی کڕیاران</small></div></div>'+
+        '<div class="gc-land-dashboard-note"><span class="gc-land-route-pip"></span><div><strong>کۆگای دوبەی ← کۆگای هەولێر</strong><small>باری وشک · ناردنی ڕۆژانە · مانيفێست و لیستی کڕیاران</small></div></div>'+
         '<div class="gc-land-form-actions">'+button('نوێکردنەوە','reload','')+button('＋ مانيفێستی نوێ','new-manifest','primary')+'</div></div>'+
         '<div class="gc-land-kpis">'+summaryCard('مانيفێستەکان',num(state.manifests.length),'Manifests','')+
         summaryCard('ڕیزی کڕیاران',num(all.rows),'Customer lines','')+
@@ -249,7 +249,7 @@
         '<div class="gc-land-list-head"><div><span class="gc-land-eyebrow">تۆماری مانیفێست</span><h2>تۆمارەکانی ناردن</h2><p>مانيفێستێک هەڵبژێرە بۆ بینینی ناوی کڕیار، جۆری کاڵا و وردەکاریی بەڵگەکان.</p></div>'+
         '<label class="gc-land-search"><span>گەڕان</span><input id="gc-land-search" placeholder="ژمارەی shipment، GC، ناوی کڕیار"></label></div>'+
         '<div class="gc-land-manifest-list" id="gc-land-manifest-list">'+cards+'</div>';
-      base('مانيفێستی بارە وشکەکان','کۆنترۆڵی ناردنەکانی دوبەی → هەولێر، وەک فۆڕمی Excel بە زانیاریی ڕاستەقینەی سیستەم.',content);
+      base('مانيفێستی بارە وشکەکان','کۆنترۆڵی ناردنەکانی دوبەی ← هەولێر، وەک فۆڕمی Excel بە زانیاریی ڕاستەقینەی سیستەم.',content);
       $('#gc-land-search')?.addEventListener('input',filterManifestCards);
     }catch(error){
       base('مانيفێستی بارە وشکەکان','پەیوەندی بە داتابەیسی کۆنسۆلی ستاف',

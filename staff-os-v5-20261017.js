@@ -2711,9 +2711,9 @@
             '<article class="gc-live-wh-location-card is-erbil-hub">' +
               '<button class="gc-live-wh-location-button" type="button" data-wh-location="Erbil" aria-pressed="false"><span class="gc-live-wh-location-icon">📍</span><span class="gc-live-wh-location-copy"><b>هەولێر</b><small>کۆگای ناوەندی · وەرگرتن و گەیاندن</small></span><strong>' + number(locationTotals.Erbil) + '</strong></button>' +
               '<div class="gc-live-wh-inbound"><span>ڕێڕەوی بار بۆ هەولێر</span><div>' +
-                '<button type="button" data-erbil-source="china">چین → هەولێر</button>' +
-                '<button type="button" data-erbil-source="usa">ئەمریکا → هەولێر</button>' +
-                '<button type="button" data-erbil-source="dubai">دوبەی → هەولێر</button>' +
+                '<button type="button" data-erbil-source="china">چین ← هەولێر</button>' +
+                '<button type="button" data-erbil-source="usa">ئەمریکا ← هەولێر</button>' +
+                '<button type="button" data-erbil-source="dubai">دوبەی ← هەولێر</button>' +
               '</div></div>' +
             '</article>' +
           '</div>' +
