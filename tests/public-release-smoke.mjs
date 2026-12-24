@@ -86,7 +86,10 @@ const [wwwHome, wwwDeep, wwwSlashes, apexHome, pagesHome] = await Promise.all([
   visit('https://globall-cloud.pages.dev/'),
 ]);
 const servicePages = await Promise.all(['/services', '/services?ref=ad', '/services-old', '/tracking'].map((address) => visit('https://globallcloud.com' + address)));
+const seoPages = [...read('functions/_middleware.js').match(/PUBLIC_SEO_PATHS = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
 const checks = [
+  ['the home page links to every public service page, and each page exists', seoPages.length === 6 &&
+    seoPages.every((page) => index.includes(`<a href="${page}">`) && read(page.slice(1) + 'index.html').includes('<h1'))],
   ['/services opens the services page, while retired service pages and /tracking keep their redirects', servicePages.every((r) => r.status === 301) &&
     servicePages.map((r) => r.headers.get('location')).join(' ') === '/services/ /services/?ref=ad / /#track'],
   ['www.globallcloud.com sends visitors to the same page on globallcloud.com', [wwwHome, wwwDeep].every((r) => r.status === 301 && r.headers.get('cache-control') === 'public, max-age=3600') &&

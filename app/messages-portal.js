@@ -67,7 +67,7 @@ window.GCLocale?.register([
   ["کاتژمێری کارکردن", "ساعات العمل", "Working hours"],
   ["لە 9ی بەیانی تا 5ی ئێوارە، جگە لە ڕۆژانی هەینی.", "من 9 صباحًا حتى 5 مساءً، ما عدا يوم الجمعة.", "9 am to 5 pm, every day except Friday."],
   ["پارەدان", "الدفع", "Payment"],
-  ["QiCard و FIB؛ پسوولە دوای پشتڕاستکردنەوە لە پۆرتاڵدا دەبینرێت.", "QiCard وFIB؛ يظهر الإيصال في البوابة بعد التأكيد.", "QiCard and FIB; the receipt appears in the portal after confirmation."],
+  ["پارەدانی ئۆنلاین بە QiCard و FIB بەم زووانە دەست پێ دەکات. پسوولەکانت لە پۆرتاڵدا دەبینیت.", "الدفع الإلكتروني عبر QiCard وFIB سيتوفر قريبًا. تجد إيصالاتك في البوابة.", "Online payment with QiCard and FIB is coming soon. Your receipts are in the portal."],
   ["کاتی گەیاندن", "مدة التوصيل", "Delivery time"],
   ["کاتەکە بەپێی ڕێگای گواستنەوە، جۆری بار و پەسەندکردنی کۆگا جیاوازە؛ ژمارەیەکی ساختە بەڵێن نادرێت.", "تختلف المدة حسب طريق النقل ونوع البضاعة وموافقة المستودع؛ ولا نعد بمدة غير واقعية.", "The time depends on the route, cargo type and warehouse approval; we do not promise an unrealistic date."],
   ["کاڵای قەدەغەکراو و مەرجدار", "البضائع المحظورة والمشروطة", "Prohibited and restricted goods"],

@@ -93,14 +93,27 @@ async function publicPages() {
   await page.goto('/');
   await picker(page).waitFor();
   await expectLanguage(page, 'ckb');
+  // The service pages are in Sorani only, so only Sorani visitors see their links.
+  const links = page.locator('.public-links a');
+  assert.equal(await links.count(), 6);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const link of await links.all()) {
+      const box = await link.boundingBox();
+      assert.ok(box?.height >= 44 && box.x >= 0 && box.x + box.width <= width, width + ' · ' + await link.textContent() + ' ' + JSON.stringify(box));
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1, 'home page overflow at ' + width);
+  }
   await page.fill('#loginId', 'GC-120');
   await choose(page, 'ar');
+  assert.equal(await page.locator('.public-links').isVisible(), false);
   assert.equal(await page.textContent('#authTitle'), 'أهلاً بك');
   assert.equal(await page.inputValue('#loginId'), 'GC-120');
   await page.click('#tabTrack');
   await page.fill('#trackId', 'GC-2026-4F7A21C9');
   await choose(page, 'en');
   assert.equal(await page.inputValue('#trackId'), 'GC-2026-4F7A21C9');
+  assert.equal(await page.locator('.public-links').isVisible(), false);
   assert.equal(await page.textContent('#authTitle'), 'Track shipment');
   assert.equal(await page.title(), 'Track shipment — Globall Cloud');
   await page.click('#trackSubmit');
