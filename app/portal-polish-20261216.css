@@ -195,6 +195,18 @@
   background: color-mix(in srgb, var(--brand-soft) 50%, var(--surface));
 }
 
+/* The menu and the GC code card are dark in both themes. */
+#appView :is(.sidebar, .purchase-card) .icon-btn {
+  border-color: rgba(255, 255, 255, .24);
+  background: rgba(255, 255, 255, .1);
+  color: #eaf5ff;
+}
+
+#appView :is(.sidebar, .purchase-card) .icon-btn:hover {
+  border-color: var(--cyan-300);
+  background: rgba(255, 255, 255, .18);
+}
+
 #appView .field input,
 #appView .field select,
 #appView .field textarea,
@@ -232,6 +244,27 @@
 
   #appView .hero-card {
     border-radius: 16px;
+  }
+
+  /* Comfortable touch targets. */
+  #appView :is(.btn, .chip, .prealert-received > summary) {
+    min-height: 44px;
+  }
+
+  #appView .btn.icon-only {
+    min-width: 44px;
+  }
+
+  #appView .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  #appView .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-block: -11px;
   }
 
   #appView [data-view="messages"] .chat {
