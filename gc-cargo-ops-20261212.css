@@ -217,6 +217,40 @@
   .gcrx [data-rx-start="focus"]{width:100%}
 }
 
+.gcwg{min-width:0;line-height:1.6;overflow-wrap:anywhere}
+.gcwg [hidden]{display:none!important}
+.gcwg .btn{min-height:44px;white-space:normal;line-height:1.45}
+.gcwg-tabs{display:flex;margin-block-end:8px}
+.gcwg>.field{width:100%;font-size:16px;margin-block:6px}
+.gcwg-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;border-block-end:1px solid var(--line,#345168);padding-block:14px}
+.gcwg-row>*{min-width:0}
+.gcwg-who b{font-size:16px}
+.gcwg-who .muted,.gcwg-sum,.gcwg-note{font-size:14px}
+.gcwg-in,.gcwg-done,.gcwg-acts{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.gcwg-done{justify-content:flex-end}
+.gcwg-done b{font-size:18px}
+.gcwg-field{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.gcwg-field .field::selection{background:#8beaf6;color:#02161c}
+.gcwg-field .field{width:110px;min-width:0;text-align:center}
+/* Safari counts the hidden file input's own text ("no file selected") as width, so the button clips it. */
+.gcwg-photo{cursor:pointer;position:relative;overflow:hidden}
+.gcwg-photo input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.gcwg-photo:focus-within{outline:2px solid var(--cyan);outline-offset:2px}
+.gcwg-thumbs{display:flex;flex-wrap:wrap;gap:8px}
+.gcwg-thumbs .gl-thumb{width:76px}
+.gcwg-sum,.gcwg-note,.gcwg-thumbs{grid-column:1/-1}
+.gcwg-sum:empty,.gcwg-note:empty,.gcwg [data-wg-result]:empty{display:none}
+.gcwg-warn,.gcwg-note.warn{color:var(--warn,#ffd181)}
+.gcwg-note.bad{color:var(--red)}
+@media(max-width:700px){
+  .gcwg-row{grid-template-columns:minmax(0,1fr)}
+  .gcwg-done{display:grid;gap:4px;justify-content:stretch}
+  .gcwg-acts{margin-block-start:6px}
+  .gcwg-field{flex:1 1 120px}
+  .gcwg-field .field{width:100%}
+  .gcwg-in [type=submit]{flex:1 1 130px}
+}
+
 .gco-request-info{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .gco-request-info p{flex-basis:100%;margin:0}
 .gco-request-info .btn,.gco-lines .pill{white-space:normal;overflow-wrap:anywhere}

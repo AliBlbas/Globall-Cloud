@@ -396,6 +396,8 @@ Object.defineProperty(fixtures,'gc_erbil_receipt_lines',{configurable:true,get:(
     physical_boxes:c.physical_boxes??item.boxes,packed_parcels:c.packed_parcels||0,packed_cartons:c.packed_cartons||0,
     shared:c.shared||0,pending_packed:c.not_scanned.filter(p=>p.kind==='packed').length}
 })})
+// Changes already sent to the line, as the database would see them.
+const lineWrites = () => Object.assign({}, ...fixtures.__writes.filter(w => w.table==='cargo_load_items' && w.op==='update').map(w => w.v))
 const reset = () => {
   fixtures.cargo_loads = [
     { id:L1, load_code:'54', loading_pass:1, status:'receiving', origin:'dubai', mode:'land', billing_unit:'kg', fx_iqd_per_usd:1680, carrier_name:'DARGUL', carrier_rates:{ SHEIN:1.25 }, opened_at:'2026-12-10' },
@@ -431,7 +433,7 @@ const reset = () => {
   fixtures.__rpcResults = {
     cargo_receive_reviewed_v1: (a) => fixtures.__rpcResults.cargo_receive_line_v2(a),
     cargo_receive_line_v2: (a) => [{ id:'new-line', load_id:a.p_load_id, directory_customer_id:a.p_customer_id, gc_code:a.p_gc_code, customer_label:a.p_label, item_type:a.p_item_type, boxes:a.p_boxes, pieces:a.p_pieces, cbm:a.p_cbm, rate_usd_per_kg:a.p_rate_usd_per_kg, amount_usd:0, weight_kg:null, dubai_photos:a.p_photos, erbil_photos:[], payment_status:'unpaid' }],
-    cargo_erbil_arrival_v2: (a) => { const it = fixtures.cargo_load_items.find(i => i.id === a.p_item_id); const cbm = a.p_cbm ?? it.cbm ?? null; const unit = it.billing_unit || 'kg'; const w = a.p_weight_kg ?? it.weight_kg; return [{ ...it, weight_kg:w, cbm, amount_usd:Math.round((unit === 'cbm' ? cbm : w) * Number(it.rate_usd_per_kg) * 100) / 100, erbil_arrived_at:'2026-12-11T00:00:00Z' }] },
+    cargo_erbil_arrival_v2: (a) => { const it = { ...fixtures.cargo_load_items.find(i => i.id === a.p_item_id), ...lineWrites() }; const cbm = a.p_cbm ?? it.cbm ?? null; const unit = it.billing_unit || 'kg'; const w = a.p_weight_kg ?? it.weight_kg; return [{ ...it, weight_kg:w, cbm, amount_usd:Math.round((unit === 'cbm' ? cbm : w) * Number(it.rate_usd_per_kg) * 100) / 100, erbil_arrived_at:'2026-12-11T00:00:00Z' }] },
     cargo_erbil_scan_v2: a => {
       const p = fixtures.cargo_parcels.find(x => x.tracking_number === a.p_tracking)
       const load = fixtures.cargo_loads.find(l=>l.id===p.load_id), item = fixtures.cargo_load_items.find(i=>i.id===p.item_id)
@@ -612,13 +614,67 @@ reset(); r = await multipart('warehouse_erbil', { action:'erbil_arrive', item_id
 { const a = fixtures.__rpc.find(x => x.name==='cargo_erbil_arrival_v2')?.args
   const n = fixtures.__writes.find(w => w.table==='customer_notifications')?.v
   ok('cargo erbil arrival records the weight (comma decimal accepted) and photos', r.status===200 && a?.p_weight_kg===12.5 && a.p_photos.length===1 && fixtures.__uploads[0].path.startsWith(`cargo/${L2}/erbil/`), JSON.stringify([r, a]))
-  ok('cargo erbil arrival notifies the customer once per line with kg and amount', n?.event_key===`cargo:${IT1}:erbil` && n.kind==='cargo_erbil_arrived' && /12\.5 kg/.test(n.body) && /IQD/.test(n.body), JSON.stringify(n))
+  ok('cargo erbil arrival notifies the customer with kg and amount', n?.event_key?.startsWith(`cargo:${IT1}:erbil`) && n.kind==='cargo_erbil_arrived' && /12\.5 kg/.test(n.body) && /IQD/.test(n.body), JSON.stringify(n))
   ok('weighing alone does not claim all cartons arrived', n?.title==='وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە' && r.body.whatsapp_text.includes(n.title), JSON.stringify(n))
   ok('cargo erbil arrival WhatsApp text for Erbil staff carries no price', !/\$|IQD/.test(r.body.whatsapp_text) && /12\.5 kg/.test(r.body.whatsapp_text), r.body.whatsapp_text) }
 reset(); fixtures.cargo_load_items[1].weight_kg = null; r = await multipart('warehouse_erbil', { action:'erbil_arrive', item_id:IT2 })
 ok('cargo erbil arrival needs a weight or a photo', r.status===400 && !fixtures.__rpc.length, JSON.stringify(r))
 reset(); r = await multipart('warehouse_erbil', { action:'erbil_arrive', item_id:IT2 })
 ok('cargo erbil arrival of an already weighed line may add nothing but a confirmation', r.status===200, JSON.stringify(r))
+
+// Weighing in one step: the price, the notice and what staff need to reach the customer.
+const arrive = (role, fields, photos) => multipart(role, { action:'erbil_arrive', ...fields }, photos)
+const notices = () => fixtures.__writes.filter(w => w.table==='customer_notifications').map(w => w.v)
+for (const [name, fields] of [['weight', { item_id:IT1, weight_kg:0 }], ['CBM', { item_id:IT3, cbm:'0' }]]) {
+  reset(); r = await arrive('warehouse_erbil', fields)
+  ok(`cargo a ${name} of 0 is refused and nothing is recorded`, r.status===400 && !fixtures.__rpc.length && !notices().length, JSON.stringify(r))
+}
+{
+  const own = [], price = (id) => ({ ...fixtures.cargo_load_items.find(i => i.id===id), ...lineWrites() }).rate_usd_per_kg
+  for (const [who, id, want] of [['customer', IT1, 1.25], ['price list', IT2, 10]]) {
+    reset(); fixtures.cargo_load_items.find(i => i.id===id).rate_usd_per_kg = null
+    r = await arrive('admin', { item_id:id, weight_kg:4 })
+    own.push([who, r.status, price(id), r.body.item?.amount_usd, want*4])
+    ok(`cargo weighing a line without a price uses the ${who} price`, r.status===200 && price(id)===want && r.body.item.rate_usd_per_kg===want && r.body.item.amount_usd===want*4, JSON.stringify(own.at(-1)))
+  }
+  reset(); r = await arrive('admin', { item_id:IT1, weight_kg:4 })
+  ok('cargo weighing never replaces a price that was already set', price(IT1)===1.5 && r.body.item.amount_usd===6, JSON.stringify(r.body.item))
+  reset(); Object.assign(fixtures.cargo_load_items[1], { rate_usd_per_kg:null, item_type:'UNKNOWN TYPE' })
+  r = await arrive('admin', { item_id:IT2, weight_kg:4 })
+  ok('cargo weighing without any price still records the weight', r.status===200 && price(IT2)===null && r.body.item.weight_kg===4 && !r.body.item.rate_usd_per_kg, JSON.stringify(r))
+  // A manager may give the price together with the weight: one save, one notice with the amount.
+  reset(); Object.assign(fixtures.cargo_load_items[0], { rate_usd_per_kg:null, weight_kg:null, erbil_arrived_at:null })
+  r = await arrive('admin', { item_id:IT1, weight_kg:4, rate_usd_per_kg:'2,5' })
+  ok('cargo a price typed with the weight is in the first notice', r.status===200 && price(IT1)===2.5 && r.body.item.amount_usd===10
+    && notices().length===1 && notices()[0].event_key===`cargo:${IT1}:erbil` && /10\$/.test(notices()[0].body), JSON.stringify([r.body, notices()]))
+  reset(); fixtures.cargo_load_items[0].rate_usd_per_kg = null
+  r = await arrive('admin', { item_id:IT1, weight_kg:10, rate_usd_per_kg:2 })
+  ok('cargo a price typed after the weight tells the customer the amount', r.status===200 && notices().length===1
+    && notices()[0].event_key.startsWith(`cargo:${IT1}:erbil:`) && /20\$/.test(notices()[0].body), JSON.stringify([r.body, notices()]))
+  reset(); r = await arrive('admin', { item_id:IT1, weight_kg:10, rate_usd_per_kg:1.5 })
+  ok('cargo the same weight and price sent again keep the first notice key', notices()[0]?.event_key===`cargo:${IT1}:erbil`, JSON.stringify(notices()))
+  for (const [role, typed, want] of [['warehouse_erbil', 2, 403], ['warehouse', 2, 403], ['admin', 'abc', 400], ['admin', -1, 400]]) {
+    reset(); fixtures.cargo_load_items[0].rate_usd_per_kg = null
+    r = await arrive(role, { item_id:IT1, weight_kg:4, rate_usd_per_kg:typed }, [photo()])
+    ok(`cargo ${role} typing the price "${typed}" while weighing gets ${want} and nothing is stored`, r.status===want && price(IT1)===null
+      && !fixtures.__rpc.length && !fixtures.__uploads.length && !notices().length, JSON.stringify(r))
+  }
+  reset(); fixtures.cargo_load_items[0].rate_usd_per_kg = null; fixtures.cargo_loads[1].status = 'closed'
+  r = await arrive('admin', { item_id:IT1, weight_kg:4 })
+  ok('cargo a closed load takes neither weight nor price', r.status===409 && price(IT1)===null && !fixtures.__rpc.length && !fixtures.__uploads.length, JSON.stringify(r))
+}
+reset(); fixtures.cargo_load_items[0].weight_kg = null; r = await arrive('warehouse_erbil', { item_id:IT1, weight_kg:12 })
+{ const n = notices()
+  ok('cargo a weight entered after the photos still reaches the customer', n.length===1 && n[0].event_key.startsWith(`cargo:${IT1}:erbil:`) && /12 kg/.test(n[0].body) && /18\$/.test(n[0].body), JSON.stringify(n)) }
+reset(); r = await arrive('warehouse_erbil', { item_id:IT1, weight_kg:12.5 }); const corrected = notices()[0]?.event_key
+ok('cargo a corrected weight sends a new notice', corrected?.startsWith(`cargo:${IT1}:erbil:`), JSON.stringify(notices()))
+reset(); r = await arrive('warehouse_erbil', { item_id:IT1, weight_kg:10 }, [photo()])
+ok('cargo the same weight sent again keeps the first notice key', notices()[0]?.event_key===`cargo:${IT1}:erbil`, JSON.stringify(notices()))
+reset(); fixtures.cargo_load_items[0].erbil_arrived_at = null; r = await arrive('warehouse_erbil', { item_id:IT1, weight_kg:12 })
+ok('cargo the first arrival uses the first notice key', notices()[0]?.event_key===`cargo:${IT1}:erbil`, JSON.stringify(notices()))
+ok('cargo weighing tells Erbil staff how to reach the customer, without prices', r.body.customer?.whatsapp_phone==='+9647500000000' && r.body.customer.has_account===true && !('amount_usd' in r.body.item) && !('rate_usd_per_kg' in r.body.item) && !/\$|IQD/.test(JSON.stringify(r.body)), JSON.stringify(r.body))
+reset(); r = await arrive('warehouse_erbil', { item_id:IT2, weight_kg:3 })
+ok('cargo weighing goods of an unregistered sender has no customer contact', r.status===200 && r.body.customer===null && r.body.notification.linked===false, JSON.stringify(r.body))
 
 // line edits: field-level permissions
 for (const [who, body, want] of [
@@ -1434,6 +1490,10 @@ ok('an individual receipt advertises the supported queue size',r.body.receipt_ba
   ok('cargo erbil scan reports the load progress and the line', r.body.load_cartons?.expected===4 && r.body.load_cartons.in_erbil===1 && r.body.item?.gc_code==='GC-1001' && r.body.other_load===false && r.body.weigh_needed===false, JSON.stringify(r.body))
   ok('cargo erbil scan of field staff carries no money', !('amount_usd' in r.body.item) && !('rate_usd_per_kg' in r.body.item), JSON.stringify(r.body.item))
   ok('cargo first scan of a carton is audited, no notification before the last carton', lastAudit('erbil_scanned')?.in_erbil===1 && !fixtures.__writes.some(w => w.table==='customer_notifications'), JSON.stringify(fixtures.__writes)) }
+reset(); addStickers(); fixtures.cargo_load_items[0].weight_kg = null
+r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK1, load_id:L2 } })
+ok('cargo a line with photos but no weight still needs weighing', r.status===200 && r.body.item.erbil_arrived_at && r.body.weigh_needed===true, JSON.stringify(r.body))
+reset(); addStickers(); await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK1, load_id:L2 } })
 r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK1 } })
 ok('cargo scanning the same carton twice changes nothing', r.status===200 && r.body.scan.first_scan===false && r.body.cartons.in_erbil===1 && fixtures.__writes.filter(w => w.table==='staff_activity_log').length===1, JSON.stringify(r.body))
 r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK2 } })

@@ -693,6 +693,213 @@
     await refresh();
   }
 
+  // ---------- weighing in Erbil ----------
+  // One row per line of the load. One save records the arrival and the weight (CBM for sea loads); the server
+  // prices the line and tells the customer. Rows are never drawn again, so a typed weight cannot get lost.
+  const typedNumber = (v, places = 2) => {
+    const t = String(v ?? '').normalize('NFKC').replace(/[\u0660-\u0669\u06F0-\u06F9]/g, c => String(c.charCodeAt(0) & 0xF))
+      .replace(/[,\u060C\u066B]/g, '.').replace(/\s/g, '');
+    const n = /^\d{0,5}(\.\d{0,3})?$/.test(t) ? Number(Number(t).toFixed(places)) : NaN;
+    return !t ? null : n > 0 ? n : NaN;
+  };
+  const byVolume = i => i.billing_unit === 'cbm';
+  const weighLeft = i => !i.erbil_arrived_at || (byVolume(i) ? i.cbm : i.weight_kg) == null;
+  async function weigh(load, itemId = null, back = null) {
+    const kit = K(), owner = window.gcStaffIdentity?.id;
+    if (!owner || !load?.id) return;
+    const btn = (label, attr, style = '') => '<button type="button" class="btn ' + style + '" ' + attr + '>' + label + '</button>';
+    const m = kit.modal('<span>کێشانی کاڵا</span> · <span>بار</span> ' + ltr(load.load_code),
+      '<section class="gcwg" data-weigh-list aria-busy="true"><p class="muted" role="status">زانیاریی بارەکان بار دەکرێت…</p></section>', { wide: true });
+    const area = m.querySelector('[data-weigh-list]');
+    const active = () => window.gcStaffIdentity?.id === owner;
+    const shown = () => m.isConnected && active();
+    let sending = 0, changed = false, tab = 'left', find = '';
+    const finish = () => { if (!m.isConnected && !sending && changed && active()) kit.refreshLoad(load.id).catch(() => {}); };
+    const personChanged = () => { if (m.isConnected && !active()) kit.closeModal(); };
+    window.addEventListener('gc:staff-verified', personChanged);
+    const observer = new MutationObserver(() => {
+      if (m.isConnected) return;
+      observer.disconnect(); window.removeEventListener('gc:staff-verified', personChanged); finish();
+    });
+    observer.observe(document.body, { childList: true });
+
+    let data;
+    try {
+      data = await kit.api('?view=load&id=' + encodeURIComponent(load.id), { actorId: owner });
+      if (!data?.load?.id || !Array.isArray(data.items)) throw new Error('وردەکاریی بارەکە بە تەواوی نەگەیشت.');
+    } catch (e) {
+      if (!shown()) return;
+      area.removeAttribute('aria-busy');
+      area.innerHTML = '<p class="gcwg-note bad" role="alert">' + esc(err(e)) + '</p>' + btn('نوێکردنەوە', 'data-wg-again');
+      area.querySelector('button').onclick = () => weigh(load, itemId, back).catch(bad);
+      return;
+    }
+    if (!shown()) return;
+    const can = data.can || {}, L = data.load, money = Boolean(can.money), fx = Number(L.fx_iqd_per_usd || 1680);
+    const rows = data.items.map(item => ({ item, open: weighLeft(item), here: weighLeft(item), sure: '', busy: false }));
+    const unit = i => byVolume(i) ? 'CBM' : 'kg';
+    const box = (kind, label, after, value = '', need = false) => '<label class="gcwg-field"><span class="sr-only">' + label + '</span>'
+      + '<input class="field gl-big" data-wg-' + kind + ' inputmode="decimal" autocomplete="off" dir="ltr" maxlength="12" enterkeyhint="next" value="' + esc(value) + '"' + (need ? ' required' : '') + '>'
+      + U(after) + '</label>';
+    const amount = i => usd(i.amount_usd) + ' · ' + iqd(Number(i.amount_usd || 0) * fx);
+
+    area.removeAttribute('aria-busy');
+    area.innerHTML = (back ? btn('سکانی کارتۆن', 'data-wg-back', 'ghost') : '') + '<div class="gcrx-tabs gcwg-tabs"><button type="button" class="btn" data-wg-tab="left"><span>نەکێشراو</span> <b></b></button>'
+      + '<button type="button" class="btn" data-wg-tab="done"><span>کێشراو</span> <b></b></button></div>'
+      + (rows.length > 8 ? '<label class="sr-only" for="gcwgFind">کۆدی GC یان ناو</label><input class="field" id="gcwgFind" type="search" placeholder="کۆدی GC یان ناو" autocomplete="off">' : '')
+      + rows.map(({ item: i }, n) => {
+        const some = Number(i.cartons_in_erbil) > 0 && Number(i.cartons_in_erbil) < Number(i.cartons_expected);
+        return '<form class="gcwg-row" data-wg-row="' + esc(i.id) + '" novalidate><div class="gcwg-who"><b>' + who(i) + '</b><div class="muted"><bdi translate="no">' + esc(i.item_type) + '</bdi> · '
+          + (Number(i.boxes) || !Number(i.pieces) ? U(num(i.boxes, 0)) + ' <span>کارتۆن</span>' : U(num(i.pieces, 0)) + ' <span>دانە</span>')
+          + (some ? ' · <span class="gcwg-warn"><span>گەیشتوو</span> ' + U(num(i.cartons_in_erbil, 0) + ' / ' + num(i.cartons_expected, 0)) + '</span>' : '')
+          + (i.dubai_weight_kg != null ? ' · <span>' + esc(kit.oName(kit.routeOf(L).origin)) + '</span> ' + kit.kg(i.dubai_weight_kg) : '') + '</div></div>'
+          + '<div class="gcwg-in">' + (byVolume(i) ? box('cbm', 'قەبارە (CBM)', 'CBM', i.cbm ?? '', true) : '') + box('kg', 'کێش (kg)', 'kg', i.weight_kg ?? '', !byVolume(i))
+          + (can.rates && i.rate_usd_per_kg == null ? box('rate', 'نرخ', '$/' + unit(i)) : '')
+          + '<label class="btn gcwg-photo"><input type="file" id="gcwgPhoto' + n + '" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" capture="environment" multiple><span>وێنە</span></label>'
+          + '<button type="submit" class="btn primary">پاشەکەوتکردن</button></div>'
+          + '<div class="gl-thumbs gcwg-thumbs" data-thumbs></div><small data-photo-note hidden></small>'
+          + (money ? '<div class="gcwg-sum" data-wg-sum></div>' : '')
+          + '<div data-wg-result></div><div class="gcwg-note" data-wg-note role="status"></div></form>';
+      }).join('') + '<p class="gcrx-empty" data-wg-empty hidden></p>';
+    const forms = [...area.querySelectorAll('[data-wg-row]')];
+    rows.forEach((row, n) => { row.el = forms[n]; row.$ = s => forms[n].querySelector(s); row.photos = kit.bindPhotos(forms[n], 'gcwgPhoto' + n); });
+
+    const kgIn = row => row.$('[data-wg-kg]'), cbmIn = row => row.$('[data-wg-cbm]'), rateIn = row => row.$('[data-wg-rate]');
+    const first = row => cbmIn(row) || kgIn(row);
+    const measured = row => typedNumber(first(row).value, byVolume(row.item) ? 3 : 2);
+    const typedRate = row => rateIn(row) ? typedNumber(rateIn(row).value) : null;
+    function note(row, text = '', tone = '') {
+      const el = row.$('[data-wg-note]');
+      el.className = 'gcwg-note ' + tone; el.textContent = uiText(text);
+    }
+    function sum(row) {
+      const el = row.$('[data-wg-sum]'), i = row.item, qty = measured(row), rate = typedRate(row) || i.rate_usd_per_kg;
+      if (!el) return;
+      el.innerHTML = !row.open ? '' : rate == null
+        ? (!rateIn(row) ? '' : row.reply ? '<span class="gcwg-warn">نرخی ئەم جۆرە دیاری نەکراوە.</span>' : '<span class="muted">ئەگەر نرخ نەنووسیت، لە لیستی نرخەکان وەردەگیرێت.</span>')
+        : !(qty > 0) ? '' : U(num(qty, 3) + ' ' + unit(i) + ' × ' + num(rate) + '$ = ' + usd(qty * Number(rate)));
+    }
+    // What the customer owes and whether they know. Contact details come only with a save.
+    function result(row) {
+      const i = row.item, r = row.reply, c = r?.customer, unpriced = money && i.rate_usd_per_kg == null;
+      row.$('.gcwg-in').hidden = !row.open;
+      row.$('[data-wg-result]').innerHTML = row.open ? '' : '<div class="gcwg-done"' + (r ? ' data-wg-saved' : '') + '><span><b>'
+        + (byVolume(i) ? U(num(i.cbm, 3) + ' CBM') + (i.weight_kg != null ? ' · ' : '') : '') + (i.weight_kg != null ? kit.kg(i.weight_kg) : '') + '</b>'
+        + (money && !unpriced ? ' · ' + U(amount(i)) : '') + '</span>'
+        + (unpriced ? '<span class="gcwg-warn">نرخی ئەم جۆرە دیاری نەکراوە.</span>' : '')
+        + (r?.notification?.queued ? '<span class="gco-ok">کڕیار ئاگادار کرایەوە</span>'
+          : r && !c?.whatsapp_phone ? '<span class="gcwg-warn">ژمارەی مۆبایلی کڕیار تۆمار نەکراوە.</span>' : '')
+        + '<div class="gcwg-acts">' + (unpriced && rateIn(row) ? btn('دانانی نرخ', 'data-wg-price', 'primary') : '')
+        + (c?.whatsapp_phone ? btn('ناردن بە واتسەپ', 'data-wg-wa', r.notification?.queued ? '' : 'primary') : '')
+        + btn('گۆڕین', 'data-wg-edit', 'ghost') + '</div></div>';
+      sum(row);
+    }
+    function filter() {
+      const left = rows.filter(r => weighLeft(r.item)).length, key = gcKey(find), text = find.toLowerCase();
+      for (const b of area.querySelectorAll('[data-wg-tab]')) {
+        b.setAttribute('aria-pressed', String(b.dataset.wgTab === tab));
+        b.querySelector('b').innerHTML = U(b.dataset.wgTab === 'left' ? left : rows.length - left);
+      }
+      let any = false;
+      for (const r of rows) {
+        // A line saved a moment ago stays where it is until staff change the list.
+        const mine = tab === 'left' ? r.here : !weighLeft(r.item);
+        const hit = !text || (key && gcKey(r.item.gc_code).includes(key)) || String(r.item.customer_label || '').toLowerCase().includes(text);
+        r.el.hidden = !(mine && hit);
+        any ||= !r.el.hidden;
+      }
+      const empty = area.querySelector('[data-wg-empty]');
+      empty.hidden = any;
+      empty.textContent = uiText(find ? 'هیچ ڕیزێک نەدۆزرایەوە.' : tab === 'left' && rows.length ? 'هەموو کاڵاکان کێشراون.' : 'هیچ ڕیزێک نییە.');
+    }
+    function select(next) {
+      tab = next;
+      rows.forEach(r => { r.here = weighLeft(r.item); });
+      filter();
+    }
+    const focusRow = (row, f = first(row)) => { f.focus({ preventScroll: true }); f.select(); row.el.scrollIntoView({ block: 'center' }); };
+    function focusNext(row) {
+      const at = rows.indexOf(row);
+      const next = rows.slice(at + 1).concat(rows.slice(0, at)).find(r => r.open && !r.busy && !r.el.hidden && weighLeft(r.item));
+      if (next) focusRow(next);
+    }
+
+    async function save(row) {
+      if (row.busy || !shown()) return;
+      const i = row.item, need = measured(row), other = cbmIn(row) ? typedNumber(kgIn(row).value) : null, rate = typedRate(row);
+      note(row);
+      if (!(need > 0) || Number.isNaN(other) || Number.isNaN(rate)) {
+        row.sure = '';
+        note(row, need === null ? (byVolume(i) ? 'قەبارە بنووسە.' : 'کێش بنووسە.') : 'ژمارەیەکی دروست بنووسە.', 'bad');
+        (!(need > 0) ? first(row) : Number.isNaN(other) ? kgIn(row) : rateIn(row)).focus();
+        return;
+      }
+      // The customer hears the amount at once, so an unusual number needs a second press.
+      const origin = byVolume(i) ? 0 : Number(i.dubai_weight_kg || 0), typed = [need, other, rate].join('/');
+      const odd = need / Math.max(1, Number(i.boxes) || 1) > (byVolume(i) ? 5 : 100) || (origin > 0 && (need > origin * 2 || need < origin / 2))
+        || rate > (byVolume(i) ? 1000 : 50);
+      if (odd && row.sure !== typed) {
+        row.sure = typed;
+        note(row, 'ئەم ژمارەیە ئاسایی دیار نییە. ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.', 'warn');
+        return;
+      }
+      const form = new FormData(), weight = byVolume(i) ? other : need;
+      form.append('action', 'erbil_arrive'); form.append('item_id', i.id);
+      if (weight !== null) form.append('weight_kg', String(weight));
+      if (byVolume(i)) form.append('cbm', String(need));
+      if (rate !== null) form.append('rate_usd_per_kg', String(rate));
+      const controls = [...row.el.querySelectorAll('.gcwg-in input,.gcwg-in button')];
+      row.busy = true; sending++;
+      controls.forEach(x => { x.disabled = true; });
+      note(row, 'دەنێردرێت…');
+      focusNext(row);
+      try {
+        await row.photos.ready();
+        const files = [...row.photos.files];
+        files.forEach(f => form.append('photos', f, f.name));
+        const reply = await kit.api('', { method: 'POST', form, timeout: 120000, actorId: owner });
+        if (reply?.item?.id !== i.id || weighLeft({ ...i, ...reply.item })) throw new Error('وەرگرتن پشتڕاست نەکرایەوە. دووبارە هەوڵ بدەرەوە.');
+        row.item = { ...i, ...reply.item }; row.reply = reply; row.sent = files;
+        row.photos.reset(); row.open = false; row.sure = ''; changed = true;
+        if (row.item.rate_usd_per_kg != null) rateIn(row)?.closest('label').remove();
+        if (m.isConnected) { note(row); result(row); filter(); }
+      } catch (e) {
+        // Staff are already typing the next weight, so the message also names the line.
+        note(row, err(e), 'bad');
+        if (active()) kit.toast((i.gc_code || i.customer_label) + ' · ' + err(e), 'bad');
+      } finally {
+        row.busy = false; sending--;
+        controls.forEach(x => { x.disabled = false; });
+        finish();
+      }
+    }
+
+    rows.forEach(row => {
+      row.el.addEventListener('submit', e => { e.preventDefault(); save(row); });
+      row.el.addEventListener('input', e => { if (e.target.type !== 'file') { row.sure = ''; note(row); sum(row); } });
+      row.el.addEventListener('click', async e => {
+        const d = e.target.closest('button[type=button]')?.dataset;
+        if (!d || !shown()) return;
+        if ('wgEdit' in d) { row.open = true; result(row); focusRow(row); }
+        if ('wgPrice' in d) { row.open = true; result(row); focusRow(row, rateIn(row)); }
+        if ('wgWa' in d) {
+          const text = row.reply.whatsapp_text || '';
+          if (row.sent.length && await kit.shareFiles(row.sent, text)) return;
+          window.open(kit.waLink(row.reply.customer.whatsapp_phone, text), '_blank', 'noopener');
+        }
+      });
+      result(row);
+    });
+    area.querySelector('[data-wg-back]')?.addEventListener('click', () => back());
+    area.querySelectorAll('[data-wg-tab]').forEach(b => b.addEventListener('click', () => select(b.dataset.wgTab)));
+    area.querySelector('#gcwgFind')?.addEventListener('input', e => { find = e.target.value.trim(); filter(); });
+    const wanted = rows.find(r => r.item.id === itemId);
+    if (wanted && !weighLeft(wanted.item)) { tab = 'done'; wanted.open = true; result(wanted); }
+    filter();
+    const start = wanted || rows.find(r => r.open);
+    if (start) focusRow(start);
+  }
+
   async function erbilScan(load, selectedLine = null) {
     const kit = K();
     // The checklist may open directly from Alerts before a load tab mounts.
@@ -942,12 +1149,12 @@
         + missingHtml(c, 12)
         + (c.unlabelled ? '<p class="muted">' + U(num(c.unlabelled, 0)) + ' کارتۆن بێ کۆدە، بە دەست بیانپشکنە.</p>' : '')
         + (r.notification?.queued ? '<p class="gco-ok">کڕیار ئاگادار کرایەوە کە هەموو کارتۆنەکانی گەیشتوون.</p>' : '')
-        + '<div class="actions">' + (r.weigh_needed ? '<button type="button" class="btn primary" data-weigh="' + esc(it.id) + '">⚖️ کێش و وێنە</button>' : '<span class="pill mint">کێشراوە</span>') + '</div>',
+        + '<div class="actions">' + (r.weigh_needed ? '<button type="button" class="btn primary" data-weigh="' + esc(it.id) + '">کێش و وێنە</button>' : '<span class="pill mint">کێشراوە</span>') + '</div>',
         ok ? 'ok' : 'warn');
       camStatus(head, ok ? 'ok' : 'warn');
       result.querySelector('[data-weigh]')?.addEventListener('click', (e) => {
         if (queue.length) { kit.toast('چاوەڕێ بکە تا ' + queue.length + ' سکانی ماوە دەنێردرێن.', 'bad'); return; }
-        const id = e.currentTarget.dataset.weigh; kit.closeModal(); kit.openItem(id).catch(bad);
+        weigh(r.load, e.currentTarget.dataset.weigh, () => strict ? receiptList(load).catch(bad) : erbilScan(load)).catch(bad);
       });
       const lc = r.load_cartons;
       progress.innerHTML = kit.receiptPanel({ ...r.load, receipt_status:lc.receipt_status,
@@ -2430,5 +2637,5 @@
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
-  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, receiptList, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerCharacter: KEY_CHAR });
+  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, receiptList, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerCharacter: KEY_CHAR, weigh, weighLeft });
 })();

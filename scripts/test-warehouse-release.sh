@@ -18,7 +18,7 @@ for engine in chromium webkit; do
   echo "Checking customer session switching on $engine"
   timeout 90 node tests/e2e/customer-session-switch.mjs
   for suite in account-navigation staff-start-steady staff-security hardware-scanner barcode-fallback carton-packing warehouse-stock warehouse-offline work-queue \
-    outbound-loading loading-network cargo-responsive erbil-receipt erbil-receipt-manifest erbil-network \
+    outbound-loading loading-network cargo-responsive erbil-receipt erbil-receipt-manifest erbil-weigh erbil-network \
     portal-invitations portal-activation portal-erbil-receipt portal-large-account portal-network portal-finance customer-journey erbil-instructions \
     iraq-delivery customer-shortcuts customer-delivery staff-dispatch staff-readability portal-readability public-readability; do
     echo "Checking $suite on $engine"

@@ -211,6 +211,7 @@
     [/boxes or pieces/i, 'ژمارەی کارتۆن یان دانە بنووسە.'],
     [/arrive in Erbil before delivery/i, 'کاڵا دەبێت سەرەتا بگاتە هەولێر.'],
     [/weight or add photos/i, 'کێش بنووسە یان وێنە زیاد بکە.'],
+    [/must be more than 0|must be a number/i, 'ژمارەیەکی دروست بنووسە.'],
     [/parcel was already received/i, 'ئەم پارسێلە پێشتر وەرگیراوە.'],
     [/Tracking number must be/i, 'ژمارەی تراکینگ دروست نییە (4 تا 60 پیت یان ژمارە).'],
     [/loads go by|Origin must be/i, 'ئەم جۆرە بارە بۆ ئەو شوێنە نییە.'],
@@ -409,7 +410,7 @@
     back.className = 'modal-backdrop gl-backdrop';
     back.id = 'glModal';
     back.innerHTML = '<div class="modal gl-modal' + (wide ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="glModalTitle">'
-      + '<div class="modal-head"><div><div class="eyebrow">کارگۆ</div><h2 id="glModalTitle">' + title + '</h2></div>'
+      + '<div class="modal-head"><div><div class="eyebrow">بار</div><h2 id="glModalTitle">' + title + '</h2></div>'
       + '<button class="btn ghost" data-close aria-label="داخستن">✕</button></div><div class="gl-modal-body">' + bodyHtml + '</div></div>';
     document.body.appendChild(back);
     back.addEventListener('click', (e) => { if (e.target === back || e.target.closest('[data-close]')) closeModal(); });
@@ -700,6 +701,7 @@
     const L = S.load, can = S.can, money = can.money, t = S.summary?.total || {};
     const st = L.status, R = routeOf(L), here = receivesAt(R.origin), byCbm = R.unit === 'cbm', u = unitName(R.unit);
     const carrier = carrierName(L.carrier_name);
+    const daily = []; // the everyday Erbil work comes first
     const acts = ['<button type="button" class="btn gl-skip-items" data-show-items>ناوەڕۆکی بار</button>'];
     if (st === 'receiving' && here) acts.push('<button class="btn primary" data-receive>+ وەرگرتنی کاڵا</button>');
     if (st === 'receiving' && here && typeof ops()?.bulkReceive === 'function') acts.push('<button class="btn primary" data-bulk-scan>زۆر پارسێل · کامێرای بەردەوام</button>');
@@ -711,8 +713,12 @@
     if (st === 'shipped' && (can.erbil || here || can.rates)) acts.push('<button class="btn" data-status="arrived">تۆمارکردنی گەیشتنی بار</button>');
     if (st === 'arrived' && can.rates) acts.push('<button class="btn" data-status="closed">داخستنی بار</button>');
     if (st === 'closed' && can.rates) acts.push('<button class="btn ghost" data-status="arrived">کردنەوەی دووبارە</button>');
-    if (ops() && can.erbil && (st === 'shipped' || st === 'arrived')) acts.push('<button class="btn primary" data-op="erbilScan">سکانی کارتۆن</button>');
-    if (ops() && (can.deliver || can.rates) && st === 'arrived') acts.push('<button class="btn" data-op="delivery">گەیاندن</button>');
+    if (ops() && can.erbil && (st === 'shipped' || st === 'arrived')) {
+      const left = S.items.filter(ops().weighLeft).length;
+      daily.push('<button class="btn' + (left ? ' primary' : '') + '" data-weigh-open><span>کێشانی کاڵا</span>' + (left ? ' ' + U(num(left, 0)) : '') + '</button>',
+        '<button class="btn' + (left ? '' : ' primary') + '" data-op="erbilScan">سکانی کارتۆن</button>');
+    }
+    if (ops() && (can.deliver || can.rates) && st === 'arrived') daily.push('<button class="btn" data-op="delivery">گەیاندن</button>');
     if (money && window.gcBusiness) acts.push(window.gcBusiness.button('expenses',L.id));
     if (window.gcBusiness && ['receiving','shipped'].includes(st)) acts.push(window.gcBusiness.button('transit',L.id));
     if (can.rates && st !== 'closed') acts.push('<button class="btn" data-settings>تێچوی بار و دۆلار</button>');
@@ -732,7 +738,7 @@
       + '<h1>بار ' + ltr(L.load_code) + ' ' + statusPill(st, R.origin, L) + ' ' + routeBadge(L) + '</h1>'
       + '<p>کرایەوە ' + day(L.opened_at) + (L.shipped_at ? ' · نێردرا ' + dispatchTime(L.shipped_at) : '') + (L.arrived_at ? ' · گەیشت ' + day(L.arrived_at) : '') + (L.closed_at ? ' · داخرا ' + day(L.closed_at) : '')
       + ' · ' + esc(carrier) + ' · نرخ بە ' + u + (money ? ' · ' + U('1$ = ' + num(L.fx_iqd_per_usd, 0) + ' IQD') : '') + (L.notes ? ' · ' + esc(L.notes) : '') + '</p></div>'
-      + '<div class="actions" data-work-load="' + esc(L.id) + '">' + acts.join('') + '</div></div>'
+      + '<div class="actions" data-work-load="' + esc(L.id) + '">' + daily.concat(acts).join('') + '</div></div>'
       + receiptPanel(L, true)
       + '<div class="grid-kpi gl-kpi">' + kpis.map(([k, v, sub]) => '<div class="kpi"><span>' + esc(k) + '</span><strong dir="ltr">' + esc(v) + '</strong>' + (sub ? '<small dir="auto">' + esc(sub) + '</small>' : '') + '</div>').join('') + '</div>'
       + (types ? '<details class="card gl-types"' + (matchMedia('(min-width: 1366px)').matches ? ' open' : '') + '>'
@@ -757,6 +763,7 @@
       try { const r = await post('apply_rates', { id: S.load.id }); toast(r.updated + ' ڕیز نرخیان بۆ دانرا'); await openLoad(S.load.id); } catch (err) { e.currentTarget.disabled = false; toast(kuError(err.message), 'bad'); }
     });
     root.querySelector('[data-open-receipts]')?.addEventListener('click',()=>ops().receiptList(L).catch(e=>toast(kuError(e.message),'bad')));
+    root.querySelector('[data-weigh-open]')?.addEventListener('click',()=>ops().weigh(L).catch(e=>toast(kuError(e.message),'bad')));
     root.querySelector('[data-loading-open]')?.addEventListener('click',()=>ops().loading(L).catch(e=>toast(kuError(e.message),'bad')));
     root.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => setStatus(b.dataset.status, b)));
     const q = root.querySelector('[data-q]');
@@ -812,6 +819,7 @@
       return Number((amount - carrierCost).toFixed(2));
     };
     const selectable = (can.deliver || can.rates) && S.load.status === 'arrived';
+    const weighs = (i) => can.erbil && ops() && ['shipped', 'arrived'].includes(S.load.status) && ops().weighLeft(i);
     const cartonPill = (i) => S.load.status === 'receiving' || i.cartons_expected == null ? ''
       : !Number(i.cartons_expected) ? ' <span class="pill warn">ژمارە دیاری نەکراوە</span>'
       : ' <span class="pill ' + (Number(i.cartons_in_erbil) >= Number(i.cartons_expected) ? 'mint' : 'warn') + '" title="کارتۆنی سکانکراو لە هەولێر"><span>کارتۆن</span> ' + U(num(i.cartons_in_erbil, 0) + '/' + num(i.cartons_expected, 0)) + '</span>';
@@ -838,10 +846,12 @@
           : '')
         + '<td>' + (i.erbil_arrived_at ? '<span class="pill mint">✓ ' + day(i.erbil_arrived_at) + '</span>' + (i.erbil_photo_count ? ' <span class="pill">' + num(i.erbil_photo_count, 0) + ' وێنە</span>' : '') : '<span class="muted">—</span>') + cartonPill(i) + '</td>'
         + '<td>' + (i.delivered_at ? '<span class="pill mint">' + day(i.delivered_at) + '</span>' + (i.delivery_photo_count ? ' <span class="pill" title="وێنەی گەیاندن">' + num(i.delivery_photo_count, 0) + ' وێنە</span>' : '') : '') + (i.delivery_receiver ? '<span class="gl-name">وەرگر: ' + esc(i.delivery_receiver) + '</span>' : '') + (i.delivery_driver ? '<span class="gl-name">' + esc(i.delivery_driver) + '</span>' : '') + '</td>'
-        + '<td><button class="btn primary small-btn" data-open="' + esc(i.id) + '">' + (can.erbil && !i.erbil_arrived_at && S.load.status !== 'receiving' && S.load.status !== 'closed' ? 'کێش و وێنە' : 'بینین') + '</button></td></tr>').join('')
+        + '<td>' + (weighs(i) ? '<button class="btn primary small-btn" data-weigh-line="' + esc(i.id) + '">کێش و وێنە</button>'
+          : '<button class="btn primary small-btn" data-open="' + esc(i.id) + '">بینین</button>') + '</td></tr>').join('')
       + '</tbody></table></div>';
     fitTables(host);
     host.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); itemModal(b.dataset.open).catch(fail); }));
+    host.querySelectorAll('[data-weigh-line]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); ops().weigh(S.load, b.dataset.weighLine).catch(fail); }));
     host.querySelectorAll('tr[data-item]').forEach((tr) => tr.addEventListener('click', (e) => { if (e.target.closest('input,button,.gl-pick-area')) return; itemModal(tr.dataset.item).catch(fail); }));
     const bulk = host.querySelector('[data-bulk]');
     const sync = () => { if (!bulk) return; bulk.hidden = !S.selected.size; bulk.querySelector('[data-count]').textContent = S.selected.size + ' ڕیز هەڵبژێردرا'; };
@@ -887,17 +897,22 @@
       thumbs.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { files.splice(Number(b.dataset.rm), 1); draw(); }));
       note.textContent = files.length ? files.length + ' / ' + MAX_PHOTOS + ' وێنە' : 'زۆرترین ' + MAX_PHOTOS + ' وێنە.';
     };
-    input.addEventListener('change', async () => {
+    // Photos are made smaller first; a save waits for ready(), or a photo taken a moment ago would be left out.
+    let reading = Promise.resolve();
+    input.addEventListener('change', () => {
       const picked = [...input.files];
       input.value = '';
-      for (const f of picked) {
-        if (files.length >= MAX_PHOTOS) { toast('زۆرترین ' + MAX_PHOTOS + ' وێنە', 'bad'); break; }
-        files.push(await shrink(f));
-      }
-      draw();
+      reading = reading.then(async () => {
+        for (const f of picked) {
+          if (files.length >= MAX_PHOTOS) { toast('زۆرترین ' + MAX_PHOTOS + ' وێنە', 'bad'); break; }
+          files.push(await shrink(f));
+        }
+        draw();
+      });
     });
     return {
       files,
+      ready: () => reading,
       reset: () => { files.splice(0); draw(); },
       add: (file) => { if (files.length >= MAX_PHOTOS) return false; files.push(file); draw(); return true; },
     };
@@ -1474,12 +1489,13 @@
       erbil.addEventListener('submit', async (e) => {
         e.preventDefault();
         const btn = erbil.querySelector('button[type=submit]');
+        btn.disabled = true;
+        await photos.ready();
         const fd = new FormData();
         fd.append('action', 'erbil_arrive'); fd.append('item_id', i.id);
         const kgIn = erbil.querySelector('#glKg').value.trim(); if (kgIn) fd.append('weight_kg', kgIn);
         const cbmIn = erbil.querySelector('#glCbmE')?.value.trim(); if (cbmIn) fd.append('cbm', cbmIn);
         const sent = [...photos.files]; sent.forEach((f) => fd.append('photos', f, f.name));
-        btn.disabled = true;
         try {
           const res = await api('', { method: 'POST', form: fd, timeout: 120000 });
           toast('گەیشتن تۆمارکرا' + (res.notification?.queued ? ' · کڕیار ئاگادار کرایەوە' : ''));

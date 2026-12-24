@@ -80,6 +80,7 @@
 #glModal .field{background:#03101d!important;color:#f5fbff!important;border:1px solid #1b456b!important}
 #glModal .field::placeholder{color:#6f8da8!important}
 #glModal .btn{background:rgba(255,255,255,.05)!important;color:#eef8fc!important;border:1px solid rgba(126,195,232,.26)!important;box-shadow:none!important}
+#glModal .btn[aria-pressed=true]{background:rgba(139,234,246,.17)!important;border-color:#8beaf6!important;color:#8beaf6!important}
 #glModal .btn:hover{border-color:rgba(139,234,246,.5)!important}
 #glModal .btn.primary{background:linear-gradient(135deg,#8beaf6,#18c9e8)!important;color:#02161c!important;border:0!important}
 #glModal .btn.danger{color:#ffd9de!important;border-color:rgba(255,113,128,.45)!important}
