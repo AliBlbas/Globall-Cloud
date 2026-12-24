@@ -304,6 +304,7 @@
     const kit=K(), actor=window.gcStaffIdentity?.id;
     if (!actor || !load?.id || !['dubai','china'].includes(load.origin)) return;
     const edit=load.status==='receiving';
+    const manager=['super_admin','admin'].includes(kit.state.can?.role);
     const btn=(label,attr,cls='ghost')=>'<button type="button" class="btn '+cls+'" '+attr+'>'+label+'</button>';
     const m=kit.modal('پشکنینی بارکردن · '+ltr(load.load_code),'<div class="gcld" data-loading>'
       +'<div class="gcld-state" data-ld-state aria-live="polite"></div>'
@@ -318,10 +319,15 @@
       +'<div data-ld-list class="gcld-list"></div>'
       +'<div class="gcld-tools">'+btn('پێشوو','data-ld-prev hidden')+btn('نوێکردنەوە','data-ld-refresh')
       +btn('دواتر','data-ld-next hidden')+'</div>'
-      +(edit?btn('داخستن و ناردن بۆ هەولێر','data-ld-ship disabled','primary'):'')+'</div>');
+      +(edit?btn('داخستن و ناردن بۆ هەولێر','data-ld-ship disabled','primary'):'')
+      +(edit&&manager?'<details class="gcld-why" data-ld-why hidden><summary>ناردن بە نووسینی هۆکار</summary><form novalidate>'
+        +'<p>هێشتا هەموو بارکۆدەکان سکان نەکراون. بەڕێوەبەر دەتوانێت هۆکارەکە بنووسێت و بارەکە بنێرێت.</p>'
+        +'<label for="gcLdWhy">هۆکار</label><textarea id="gcLdWhy" class="field" rows="3" maxlength="500" dir="auto"></textarea>'
+        +'<small>ناوت، کات و هۆکارەکە لە تۆماری بارەکەدا دەمێننەوە.</small>'
+        +'<button type="submit" class="btn">ناردنی بار بۆ هەولێر</button></form></details>':'')+'</div>');
     bindSound(m);
     m.querySelector('.gl-modal').classList.add('gcp-dialog');
-    const $=s=>m.querySelector(s), input=$('#gcLdCode'), ship=$('[data-ld-ship]');
+    const $=s=>m.querySelector(s), input=$('#gcLdCode'), ship=$('[data-ld-ship]'), why=$('[data-ld-why]');
     const focus=()=>{if(!m.inert && input && !input.disabled) input.focus({preventScroll:true});};
     const active=()=>m.isConnected && window.gcStaffIdentity?.id===actor;
     const queue=[];
@@ -342,6 +348,7 @@
       checked:'هێشتا هیچ کارتۆنێک بار نەکراوە.',
       retry:'سکان پشتڕاست نەکرایەوە. لیستەکە نوێ بکەرەوە و کارتۆنەکە بپشکنە.',
       changed:'دۆخی بارەکە گۆڕاوە. لیستەکە نوێ بکەرەوە.',
+      reason:'هۆکارەکە بنووسە (لانیکەم 5 پیت).',
     };
     const tell=(label,good=false,code='',more='')=>{
       const el=$('[data-ld-status]');
@@ -357,6 +364,10 @@
       m.querySelectorAll('[data-live],[data-camera],[data-ld-form] button').forEach(el=>el.disabled=!accept);
       m.querySelectorAll('[data-ld-undo],[data-ld-tab],[data-ld-prev],[data-ld-next],[data-ld-refresh],[data-ld-item]').forEach(el=>el.disabled=working);
       if(ship)ship.disabled=!accept || !fresh || !b.ready || working;
+      if(why){
+        why.hidden=!b || b.status!=='receiving' || b.ready || !(b.expected || b.problems);
+        why.querySelector('button').disabled=!accept || !fresh || working;
+      }
       if(!b){$('[data-ld-state]').innerHTML='<span>لیستی بارکردن</span>';return;}
       const ratio=b.checked+' / '+b.expected;
       const history=b.status!=='receiving';
@@ -364,6 +375,7 @@
       if(history){
         $('[data-ld-state]').innerHTML=b.departure?'<div><strong>تۆماری بارکردن</strong><bdi dir="ltr">'+ratio+'</bdi></div>'
           +'<small><bdi translate="no">'+esc(b.dispatcher||'—')+'</bdi> · '+kit.dispatchTime(b.departure)+'</small>'
+          +(b.reason?'<small data-ld-reason><span>سکان نەکراو</span> '+Math.max(0,b.expected-b.checked)+' · <span>هۆکار</span>: <bdi translate="no">'+esc(b.reason)+'</bdi></small>':'')
           :'<strong>تۆماری بارکردن</strong>';
         return;
       }
@@ -536,17 +548,27 @@
       }
       if('ldShip' in d && edit && fresh && board.ready && !queue.length &&
         confirm(uiText('هەموو کارتۆنەکان بارکران. بارەکە بنێردرێت بۆ هەولێر؟')+'\n'+load.load_code+' · '+board.checked+'/'+board.expected)){
-        posting=true;progress();
-        try{
-          const r=await kit.post('set_load_status',{id:load.id,status:'shipped',pass:board.pass},actor);
-          if(!r?.ok || r.load?.status!=='shipped'||r.load?.id!==load.id)throw new Error();
-          if(!active())return;
-          kit.closeModal();kit.toast('بار نێردرا بۆ هەولێر و چووە مانیفێست');
-          await refreshLoad(load.id).catch(bad);
-        }catch(e){
-          if(active()){beep(false);tell(words.changed);posting=false;await refresh(true);}
-        }
+        await send();
       }
+    });
+    async function send(extra={}){
+      posting=true;progress();
+      try{
+        const r=await kit.post('set_load_status',{id:load.id,status:'shipped',pass:board.pass,...extra},actor);
+        if(!r?.ok || r.load?.status!=='shipped'||r.load?.id!==load.id)throw new Error();
+        if(!active())return;
+        kit.closeModal();kit.toast('بار نێردرا بۆ هەولێر و چووە مانیفێست');
+        await refreshLoad(load.id).catch(bad);
+      }catch(e){
+        if(active()){beep(false);tell(e?.body?.code==='reason_required'?words.reason:words.changed);posting=false;await refresh(true);}
+      }
+    }
+    why?.querySelector('form').addEventListener('submit',e=>{
+      e.preventDefault();
+      if(!active() || posting || sending || queue.length || !fresh || board.status!=='receiving' || board.ready)return;
+      const field=why.querySelector('textarea'), reason=field.value.replace(/\s+/g,' ').trim();
+      if(reason.length<5){tell(words.reason);field.focus();return;}
+      send({reason});
     });
     const cleanup=new MutationObserver(()=>{
       if(m.isConnected)return;
