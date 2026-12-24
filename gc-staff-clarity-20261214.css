@@ -21,8 +21,8 @@ html body.gc-staff-os-shell #app .eyebrow,
 html body.gc-staff-os-shell #app #view .eyebrow,
 html body.gc-staff-os-shell #app #view .tower-hero .eyebrow,
 html body.gc-staff-os-shell #app > .login .eyebrow,
-html body.gc-staff-os-shell :is(.gc-action-center-kicker, .gc-cargo-kicker, .gc-rl-kicker, .gc-land-eyebrow, .gcs-kicker, .gc-cash-eyebrow, .gc-live-wh-eyebrow),
-html body.gc-staff-os-shell #app :is(.gc-action-center-kicker, .gc-cargo-kicker, .gc-rl-kicker, .gc-land-eyebrow, .gcs-kicker, .gc-cash-eyebrow, .gc-live-wh-eyebrow) {
+html body.gc-staff-os-shell :is(.gc-action-center-kicker, .gc-rl-kicker, .gc-land-eyebrow, .gcs-kicker, .gc-cash-eyebrow, .gc-live-wh-eyebrow),
+html body.gc-staff-os-shell #app :is(.gc-action-center-kicker, .gc-rl-kicker, .gc-land-eyebrow, .gcs-kicker, .gc-cash-eyebrow, .gc-live-wh-eyebrow) {
   font-family: var(--font, 'Vazirmatn', system-ui, sans-serif) !important;
   font-size: 12px !important;
   font-weight: 800 !important;
