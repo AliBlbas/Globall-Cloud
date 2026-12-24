@@ -77,7 +77,7 @@
   --ok-soft: rgba(60, 207, 140, .12);
   --warn: #f0b545;
   --warn-soft: rgba(240, 181, 69, .12);
-  --danger: #f07171;
+  --danger: #f07171; --badge: #c62f3e;
   --danger-soft: rgba(240, 113, 113, .12);
   --info: #79a6ff;
   --info-soft: rgba(121, 166, 255, .12);
@@ -175,7 +175,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .has-badge em, .side-nav em, .tabbar em {
   font-style: normal; font-size: 11px; font-weight: 800; line-height: 18px;
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
-  background: var(--danger); color: #fff; text-align: center;
+  background: var(--badge, var(--danger)); color: #fff; text-align: center;
 }
 .has-badge em { position: absolute; top: -5px; inset-inline-start: -5px; }
 em[data-count]:empty { display: none; }
@@ -394,10 +394,10 @@ main { padding: 24px 28px 48px; display: block; outline: none; }
 }
 .hero-card .eyebrow { color: var(--cyan-300); }
 .hero-card h2 { font-size: clamp(22px, 2.6vw, 30px); font-weight: 900; margin: 4px 0 6px; }
-.hero-card .muted { color: #a9bfd6; }
+.hero-card .muted { color: #d6e5f3; }
 .purchase-card { padding: 16px; border-radius: 16px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .1); display: grid; gap: 6px; }
-.purchase-card .label { font-size: 12.5px; color: #a9bfd6; font-weight: 700; }
-.purchase-card .muted { color: #8fa9c4; font-size: 12px; }
+.purchase-card .label { font-size: 12.5px; color: #e3eef8; font-weight: 700; }
+.purchase-card .muted { color: #e3eef8; font-size: 12px; }
 .purchase-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .purchase-name strong { font-size: 19px; font-weight: 800; color: #fff; letter-spacing: .01em; }
 .purchase-card .icon-btn { color: var(--cyan-300); }

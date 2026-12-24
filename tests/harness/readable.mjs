@@ -1,0 +1,94 @@
+// Runs inside the page: pass it to page.evaluate() with a selector.
+// Every visible text inside the matched elements whose contrast with what is behind it is
+// below WCAG AA: 4.5:1, or 3:1 for large text. A semi-transparent background is composited
+// over the one beneath it, and a gradient counts as each of its colour stops.
+// Buttons and links that show only an icon count too, at 3:1 for the icon.
+export function unreadableIn(rootsSelector) {
+  // Computed colours come as rgb()/rgba(), or as color(srgb …) where a colour was mixed.
+  // Any other form is reported, never guessed.
+  const parse = c => {
+    const s = String(c);
+    let m = s.match(/^rgba?\(([^)]+)\)$/);
+    if (m) {
+      const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+      return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    }
+    m = s.match(/^color\(srgb ([^)]+)\)$/);
+    if (m) {
+      const p = m[1].split(/[\s/]+/).filter(Boolean).map(Number);
+      return { r: p[0] * 255, g: p[1] * 255, b: p[2] * 255, a: p.length > 3 ? p[3] : 1 };
+    }
+    throw new Error('colour not understood: ' + s);
+  };
+  const over = (top, bottom) => {
+    const a = top.a + bottom.a * (1 - top.a);
+    const mix = k => (top[k] * top.a + bottom[k] * bottom.a * (1 - top.a)) / a;
+    return { r: mix('r'), g: mix('g'), b: mix('b'), a };
+  };
+  const lum = c => {
+    const f = v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
+    return .2126 * f(c.r) + .7152 * f(c.g) + .0722 * f(c.b);
+  };
+  const ratio = (x, y) => (Math.max(lum(x), lum(y)) + .05) / (Math.min(lum(x), lum(y)) + .05);
+  const layers = img => {
+    const out = []; let depth = 0, cur = '';
+    for (const ch of img) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
+    }
+    out.push(cur);
+    return out.map(l => (l.match(/(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^)]+\)/g) || []).map(parse)).filter(stops => stops.length);
+  };
+  const behind = el => {
+    const stack = [];
+    for (let e = el; e; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      const base = parse(cs.backgroundColor);
+      const images = cs.backgroundImage !== 'none' && !/url\(/.test(cs.backgroundImage) ? layers(cs.backgroundImage) : [];
+      if (images.length || (base && base.a > 0)) stack.push({ base: base && base.a > 0 ? base : null, images });
+      if ((base && base.a >= .999) || images.some(stops => stops.every(s => s.a >= .999))) break;
+    }
+    let colours = [parse(getComputedStyle(document.body).backgroundColor) || { r: 255, g: 255, b: 255, a: 1 }];
+    if (colours[0].a < .999) colours = [{ r: 255, g: 255, b: 255, a: 1 }];
+    for (let i = stack.length - 1; i >= 0; i--) {
+      let next = colours.map(c => (stack[i].base ? over(stack[i].base, c) : c));
+      for (let j = stack[i].images.length - 1; j >= 0; j--) next = next.flatMap(c => stack[i].images[j].map(s => over(s, c)));
+      colours = next;
+    }
+    return colours;
+  };
+  const visible = el => el.checkVisibility
+    ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    : el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const roots = [...document.querySelectorAll(rootsSelector)];
+  if (!roots.length) return ['nothing matches ' + rootsSelector];
+  const problems = [];
+  for (const root of roots) {
+    for (const el of [root, ...root.querySelectorAll('*')]) {
+      if (el.matches('button,a[href]') && !el.disabled && !el.innerText.trim() && visible(el)) {
+        const icon = [...el.querySelectorAll('svg')].find(visible);
+        if (icon) {
+          const name = `icon ${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''} (${el.getAttribute('aria-label') || 'no label'})`;
+          try {
+            const ink = parse(getComputedStyle(icon).color);
+            const worst = Math.min(...behind(el).map(bg => ratio(ink.a < 1 ? over(ink, bg) : ink, bg)));
+            if (worst < 3) problems.push(`${name} ${worst.toFixed(2)}:1`);
+          } catch (error) { problems.push(`${name} ${error.message}`); }
+        }
+      }
+      const text = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue.trim()).join(' ').trim();
+      if (!text || el.closest('svg') || el.disabled || !visible(el)) continue;
+      const cs = getComputedStyle(el);
+      const size = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700;
+      const need = size >= 24 || (size >= 18.66 && bold) ? 3 : 4.5;
+      const name = `«${text.slice(0, 40)}» ${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')}`;
+      try {
+        const ink = parse(cs.color);
+        const worst = Math.min(...behind(el).map(bg => ratio(ink.a < 1 ? over(ink, bg) : ink, bg)));
+        if (worst < need) problems.push(`${name} ${worst.toFixed(2)}:1`);
+      } catch (error) { problems.push(`${name} ${error.message}`); }
+    }
+  }
+  return problems;
+}
