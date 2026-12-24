@@ -44,6 +44,27 @@ for (const surface of ['portal', 'staff']) {
     }
     count++;
   }
+  if (surface === 'portal') {
+    // Text added to these pages stays Sorani for Arabic and English visitors
+    // until messages-portal.js has a row for it. This only warns: pages are
+    // edited directly on Product, and a missing translation must not stop a deploy.
+    for (const page of ['index.html', '404.html']) {
+      const html = readFileSync(new URL('../' + page, import.meta.url), 'utf8');
+      const blank = part => part.replace(/[^\n]/g, ' ');
+      const visible = html.replace(/<!--[\s\S]*?-->/g, blank)
+        .replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/g, blank)
+        .replace(/<([a-z]+)\b[^>]*translate="no"[^>]*>[\s\S]*?<\/\1>/g, blank);
+      for (const match of visible.matchAll(/>([^<]+)<|\b(?:aria-label|placeholder|title|alt|data-label|data-heading)="([^"]+)"/g)) {
+        const source = (match[1] ?? match[2]).replaceAll('&amp;', '&').trim();
+        // Language names stay in their own language.
+        if (!/[\u0600-\u06ff]/.test(source) || ['کوردی', 'العربية'].includes(source)) continue;
+        if (api.text(source, 'ar') !== source && !/[\u0600-\u06ff]/.test(api.text(source, 'en'))) continue;
+        const line = visible.slice(0, match.index + match[0].indexOf(match[1] ?? match[2])).split('\n').length;
+        const notice = 'No Arabic/English version in app/messages-portal.js: ' + source;
+        console.log(process.env.GITHUB_ACTIONS ? `::warning file=${page},line=${line}::${notice}` : `  ! ${page}:${line} ${notice}`);
+      }
+    }
+  }
   if (surface === 'staff') {
     // The boot loader fetches static dependencies. These are never uploads.
     const asset = '/staff-os-v5-20261017.js?v=1';

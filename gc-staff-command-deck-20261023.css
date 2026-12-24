@@ -1151,7 +1151,8 @@ body.gc-staff-os-shell #app #view .tower-grid > .card {
   background: var(--gcd-surface) !important;
   color: var(--gcd-ink) !important;
 }
-body.gc-staff-os-shell #app #view .tower-grid > .tower-flow-card {
+body.gc-staff-os-shell #app #view .tower-grid > .tower-flow-card,
+body.gc-staff-os-shell #app #view .tower-grid > .card:nth-child(2):last-child {
   grid-column: 1 / -1 !important;
 }
 body.gc-staff-os-shell #app #view .card-head {

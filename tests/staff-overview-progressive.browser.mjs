@@ -74,10 +74,14 @@ try {
   });
   await signedIn.page.locator('.tower-kpis').waitFor();
   assert.equal(await signedIn.page.locator('[data-process-in-app-outbox]').count(),0);
-  assert.ok(!signedIn.seen.some(x=>x.includes('?kind=finance') || x.includes('?kind=outbox')));
+  assert.ok(!signedIn.seen.some(x=>x.includes('?kind=finance') || x.includes('?kind=outbox') || x.includes('?kind=log')));
+  assert.equal(await signedIn.page.locator('.nav [data-tab="activity"], [data-jump="activity"]').count(),0,'Warehouse staff cannot open the audit log, so nothing may lead to it');
+  await signedIn.page.setViewportSize({width:1280,height:900});
+  const [routesCard,grid] = await signedIn.page.evaluate(()=>['.tower-grid>.card:last-child','.tower-grid'].map(s=>Math.round(document.querySelector(s).getBoundingClientRect().width)));
+  assert.equal(routesCard,grid,'Without the recent actions card the routes card fills its row');
   assert.deepEqual(signedIn.errors,[]);
   await signedIn.context.close();
-  console.log('PASS independent shipments/alerts, pending vs failure, cargo board, late response, and finance/outbox permissions at 390px');
+  console.log('PASS independent shipments/alerts, pending vs failure, cargo board, late response, and finance/outbox/audit permissions at 390px');
 } finally {
   await browser.close();
 }

@@ -85,7 +85,10 @@ const [wwwHome, wwwDeep, wwwSlashes, apexHome, pagesHome] = await Promise.all([
   visit('https://globallcloud.com/'),
   visit('https://globall-cloud.pages.dev/'),
 ]);
+const servicePages = await Promise.all(['/services', '/services?ref=ad', '/services-old', '/tracking'].map((address) => visit('https://globallcloud.com' + address)));
 const checks = [
+  ['/services opens the services page, while retired service pages and /tracking keep their redirects', servicePages.every((r) => r.status === 301) &&
+    servicePages.map((r) => r.headers.get('location')).join(' ') === '/services/ /services/?ref=ad / /#track'],
   ['www.globallcloud.com sends visitors to the same page on globallcloud.com', [wwwHome, wwwDeep].every((r) => r.status === 301 && r.headers.get('cache-control') === 'public, max-age=3600') &&
     wwwHome.headers.get('location') === 'https://globallcloud.com/' && wwwDeep.headers.get('location') === 'https://globallcloud.com/staff?tab=loads'],
   ['the www redirect never leaves globallcloud.com', wwwSlashes.status === 301 && wwwSlashes.headers.get('location') === 'https://globallcloud.com//evil.test/path'],
