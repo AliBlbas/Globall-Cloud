@@ -5,7 +5,7 @@ import { cargoLoadsMock } from './harness/mock-supabase.mjs';
 const browser = await launchStaffBrowser();
 const posts = [], summaries = [], inbound = [];
 const hold = 'JTE300000000777';
-let retries = 0;
+let retries = 0, inboundReady = false, inboundReceipts = 0;
 const field = (body, name) => body.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([^\\r]*)\\r\\n'))?.[1];
 const overrides = {
   'fn:cargo-loads': (url,req) => {
@@ -21,7 +21,9 @@ const overrides = {
         if (action === 'erbil_scan') {
           inbound.push(data.tracking);
           const scan = {tracking_number:data.tracking,first_scan:inbound.length === 1};
-          if (inbound.length === 1) return {ok:true,scan};
+          // Truncated until staff press Retry. A reload may resend on its own more than once.
+          if (!inboundReady) return {ok:true,scan};
+          inboundReceipts++;
           const counts = {expected:1,in_erbil:1};
           return {ok:true,scan,load:{id:'fixture-load'},item:{id:'fixture-item'},cartons:counts,load_cartons:counts};
         }
@@ -135,9 +137,12 @@ try {
   await page.waitForFunction(()=>document.querySelector('[data-op=pending]')?.dataset.pendingCount==='1');
   await storage(1);
   await page.locator('[data-op=pending]').first().click();
+  assert.ok(inbound.length >= 1); assert.equal(inboundReceipts,0);
+  inboundReady = true;
   await page.locator('[data-retry-pending]').click();
   await storage(0);
-  assert.deepEqual(inbound,['JTE300000000127','JTE300000000127']);
+  assert.ok(inbound.length >= 2 && inbound.every(code => code === 'JTE300000000127'));
+  assert.equal(inboundReceipts,1);
   await page.locator('#glModal [data-close]').first().click();
   console.log('✓ An inbound scan survives a reload and a truncated reply until a complete receipt is verified');
 
