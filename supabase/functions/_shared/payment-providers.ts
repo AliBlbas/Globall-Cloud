@@ -13,6 +13,11 @@ export type ProviderPayment = {
   currency?: string
 }
 
+// Provider codes that send a payment to staff review as a refund, and close its checkout link.
+// Keep in step with the review list of public.gc_gateway_result
+// (migration fib_refund_requested_review).
+export const refundReviewCodes = ['REFUNDED','REFUND_REQUESTED','PARTIALLY_REFUNDED','REVERSED','CHARGEBACK']
+
 const jsonHeaders = { Accept: 'application/json', 'Content-Type': 'application/json' }
 const timeoutSignal = (ms = 15000) => AbortSignal.timeout(ms)
 
@@ -202,7 +207,8 @@ export const fibCreate = async (input: {
     headers: await fibHeaders(),
     signal: timeoutSignal(), redirect: 'error',
     body: JSON.stringify({
-      monetaryValue: { amount: input.amount.toFixed(2), currency: input.currency },
+      // FIB reads the amount as a number (MonetaryValue in @first-iraqi-bank/sdk 1.5.0), not as text.
+      monetaryValue: { amount: Number(input.amount.toFixed(2)), currency: input.currency },
       statusCallbackUrl: input.callbackUrl,
       description: (input.description || 'Globall Cloud payment').slice(0, 50),
     }),
@@ -220,6 +226,17 @@ export const fibCreate = async (input: {
   }
 }
 
+// FIB reports a payment that was cancelled, or that ran out of time unpaid, as DECLINED and gives
+// the reason apart: PAYMENT_CANCELLATION or PAYMENT_EXPIRATION (@first-iraqi-bank/sdk 1.5.0).
+// Those two are a cancellation and an expiry, not a failed payment. Any other DECLINED stays DECLINED.
+const fibStatusCode = (body:Record<string, unknown>) => {
+  const status = providerCode(body.status)
+  const reason = typeof body.decliningReason === 'string' ? body.decliningReason.trim().toUpperCase() : ''
+  if (status === 'DECLINED' && reason === 'PAYMENT_CANCELLATION') return 'CANCELLED'
+  if (status === 'DECLINED' && reason === 'PAYMENT_EXPIRATION') return 'EXPIRED'
+  return status
+}
+
 export const fibStatus = async (paymentId: string): Promise<ProviderPayment> => {
   const response = await fetch(`${fibBase()}/protected/v1/payments/${encodeURIComponent(paymentId)}/status`, {
     method: 'GET',
@@ -231,7 +248,7 @@ export const fibStatus = async (paymentId: string): Promise<ProviderPayment> => 
   return {
     provider: 'fib',
     providerPaymentId: paymentId,
-    providerStatus: providerCode(body.status),
+    providerStatus: fibStatusCode(body),
     ...fibAmount(body),
     validUntil: typeof body.validUntil === 'string' ? body.validUntil : undefined,
   }

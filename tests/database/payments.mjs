@@ -1,6 +1,7 @@
 export default async ({read,exec,query,migr,fail,sid,staff,staff2,c1,c2,uid,uid2,assert})=>{
   await exec(read('tests/database/payments.sql'));
   await migr('verified_gateway_settlement');
+  await migr('fib_refund_requested_review');
   const inv=sid(1101),second=sid(1102),shipment=sid(1103),other=sid(1104),key='trial-payment-1';
   await exec(`insert into shipments(id,directory_customer_id,customer_user_id,paid_amount) values
     ('${shipment}','${c1}','${uid}',0),('${other}','${c2}','${uid2}',0);
@@ -76,6 +77,13 @@ export default async ({read,exec,query,migr,fail,sid,staff,staff2,c1,c2,uid,uid2
     assert.equal(await call(r),state);
     assert.equal(await call(r),state);
   }
+  // FIB reports a refund asked for on a paid payment as REFUND_REQUESTED (@first-iraqi-bank/sdk 1.5.0).
+  // Like a finished refund it goes to staff review once, and the payment stays paid.
+  const paidFib=await call("select id v from payment_sessions where provider_payment_id='fib-PAID'");
+  const asked=result(paidFib,{id:'fib-PAID',provider:'fib',code:'REFUND_REQUESTED',src:'reconcile',amount:1000,signed:false});
+  assert.equal(await call(asked),'succeeded');
+  assert.equal(await call(asked),'succeeded');
+  assert.equal(await call(`select count(*)::int v from payment_webhook_events where payment_session_id='${paidFib}' and processing_error='review_refund'`),1);
   assert.equal(await call(`select status v from shipment_invoices where id='${inv}'`),'paid');
   assert.equal(await call(`select count(*)::int v from payment_transactions where invoice_id='${inv}'`),2);
   assert.equal(await call(`select status v from shopping_orders where shipment_id='${shipment}'`),'paid');
