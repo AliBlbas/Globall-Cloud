@@ -40,6 +40,7 @@ Approved by the owner on 2026-12-24 ("yes, start in this order"), step 1 of 5.
 **Dubai scan**
 - One answer covers every missing or faint GC code for the rest of that scan session (one customer).
 - Always ask for: another customer's code, several codes, an unknown number, a pre-alert of someone else.
+- A label seen before the text reader has loaded is also asked about, because nothing has checked it yet.
 - Each parcel received without a readable code keeps an amber note on the camera, a count, and a list the
   operator can open before and after finishing. The server log keeps the reason for each one, as today.
 

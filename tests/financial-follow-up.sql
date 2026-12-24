@@ -2,6 +2,7 @@
 \ir support/finance-fixture.sql
 \ir ../supabase/migrations/20261221012818_dispatch_verification.sql
 \ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
+\ir ../supabase/migrations/20261224193000_departure_with_reason.sql
 set local role anon;
 select fixture.denied('select * from public.gc_due_reminders','42501','reminders private');
 select fixture.denied('select fixture.margin()','42501','margins private');

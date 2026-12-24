@@ -200,6 +200,7 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
 .gc-lr-live-status p{margin:4px 0 0}
 .gc-lr-live-status .gc-lr-matched{display:flex;align-items:center;gap:7px;font-size:14px;color:#76ebc3}
 .gc-lr-matched bdi{font-size:17px;font-weight:800}
+.gc-lr-live-status .gc-lr-unread{color:#ffda85;font-size:14px}
 @media (prefers-reduced-motion:reduce){.gc-lr-live-frame.hit,.gc-lr-live-frame.again{animation:none}}
 
 /* carton stickers */
@@ -433,7 +434,7 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
 .gc-lr-pair.gc-lr-wide{grid-template-columns:minmax(0,1fr)}
 .gc-lr-pair bdi span,.gc-lr-panel .gc-lr-code{display:inline-block;white-space:nowrap;direction:ltr}
 .gc-lr-panel #gcLrQuestion{font-size:16px;font-weight:700;text-wrap:balance}
-.gc-lr-panel #gcLrGuidance{font-size:14px;color:#d6edf8}
+.gc-lr-panel :is(#gcLrGuidance,#gcLrCovers){font-size:14px;color:#d6edf8}
 .gc-lr-panel .gc-lr-unknown{color:#ffd48b;font-size:14px}
 .gc-lr-choices{display:flex;flex-wrap:wrap;gap:10px}
 .gc-lr-choices button{display:block;flex:1 1 100px;min-height:49px;padding:10px 12px;border:1px solid #516579;border-radius:12px;background:#1b3447;color:#eff8ff;font:inherit;font-size:15px;font-weight:750;cursor:pointer;touch-action:manipulation}

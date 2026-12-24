@@ -1012,6 +1012,7 @@
   // order number and other barcodes on the same label are skipped. The customer
   // gets one portal notice at the end (receive_summary), not one per parcel.
   const UNIT_KEY = 'gcBulkUnit';
+  const UNREAD = { missing: 'کۆدی GC نەخوێندرایەوە', uncertain: 'کۆدی GC بە ڕوونی نەخوێندرایەوە' };
   const SKIP = { order: 'ژمارەی داواکاری فرۆشگا', sticker: 'ستیکەری کارتۆنی خۆمان', product: 'بارکۆدی کاڵا', unknown: 'کۆدی نەناسراو' };
   const newSession = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID()
     : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
@@ -1336,7 +1337,7 @@
       + '<input id="gcbCode" class="field gl-big" data-code dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="بارکۆدی پارسێل سکان بکە…">'
       + '<button class="btn" type="submit">تۆمار</button>'
       + (liveReady() ? '<button type="button" class="btn primary gco-cam gcb-live" data-live>📷 کامێرای بەردەوام</button>' : '') + '</form>'
-      + '<p class="muted gco-hint">بارکۆد و کۆدی GC لە هەمان کاتدا پیشان بدە. ئەگەر کۆدەکە جیاواز بێت یان نەخوێندرێتەوە، پێش تۆمارکردن داوای پشتڕاستکردنەوە دەکرێت.</p>'
+      + '<p class="muted gco-hint">بارکۆد و کۆدی GC لە هەمان کاتدا پیشان بدە. ئەگەر کۆدی کڕیارێکی تر دیار بێت، پێش تۆمارکردن دەپرسێت. بۆ لیبڵی نەخوێندراو تەنها یەک جار دەپرسێت.</p>'
       + '<div class="gcb-board" data-board><div class="gcb-total"><strong data-count>0</strong><span>پارسێل تۆمارکرا</span></div><div class="gcb-stats" data-stats></div></div>'
       + testSound
       + '<div class="gco-queue" data-queue hidden></div>'
@@ -1364,6 +1365,8 @@
     const queue = [];            // { code, carrier, method, force, gc, retry } waiting for the server, in scan order
     const saved = new Map();     // code → { at, prealert }: received in this scan
     const dup = new Map();       // code → { parcel, ours }: received before
+    const unread = new Map();    // code → why: received here without a readable GC on the label
+    let covered = false;         // staff said yes once for the unreadable labels of this scan
     const held = new Map();      // code → { owner, job }: registered in advance for someone else, waiting for staff
     const failed = new Map();    // code → { why, job }: did not reach the server, can be sent again
     const photo = new Map();     // Only the tracking and GC evidence. Never queue it implicitly.
@@ -1465,6 +1468,7 @@
       if (dup.size) parts.push('<span class="gcb-chip warn">↺ ' + U(dup.size) + ' پێشتر وەرگیراوە</span>');
       if (failed.size + refused.size) parts.push('<span class="gcb-chip bad">✕ ' + U(failed.size + refused.size) + ' تۆمار نەکرا</span>');
       if (skipped.size) parts.push('<span class="gcb-chip">⏭ ' + U(skipped.size) + ' بارکۆدی تر</span>');
+      if (unread.size) parts.push('<span class="gcb-chip warn">' + U(unread.size) + ' کۆدی نەخوێندراو</span>');
       const line = [...lines.values()].pop();
       if (line) parts.push('<span class="gcb-chip ok">کۆی ڕیز: ' + U(num(line.boxes, 0)) + ' کارتۆن · ' + U(num(line.pieces, 0)) + ' دانە</span>');
       stats.innerHTML = parts.join('');
@@ -1494,6 +1498,9 @@
     }
     const details = (key, title, rows, cls = '') => rows.length
       ? '<details class="gcb-list ' + cls + '" data-list="' + key + '"' + (opened[key] ? ' open' : '') + '><summary>' + title + '</summary>' + rows.reverse().join('') + '</details>' : '';
+    // Received without a readable GC on the label: listed, so staff can look at those parcels again.
+    const unreadList = () => details('unread', U(unread.size) + ' پارسێل تۆمارکران، بەڵام کۆدی سەر لیبڵەکەیان نەخوێندرایەوە',
+      [...unread].map(([code, why]) => '<div class="gcb-row"><span>' + ltr(code) + '</span><small>' + esc(UNREAD[why]) + '</small></div>'));
     function drawLists() {
       // Only the camera and its live count are interactive during a run.
       // Rebuild the underlying details once when the operator returns.
@@ -1510,6 +1517,7 @@
         + '</span><small>' + esc(SKIP[kind] || '') + '</small>'
         + (kind === 'sticker' ? '' : '<span class="gcb-acts"><button type="button" class="btn small-btn" data-skip-add="' + esc(code) + '"' + off() + '>وەک پارسێل تۆماری بکە</button></span>') + '</div>');
       lists.innerHTML = (heldRows.length ? '<div class="gcb-held"><b>⚠️ ' + U(held.size) + ' پارسێل پێشوەختە بۆ کڕیارێکی دیکە تۆمارکراون؛ بڕیار بدە بۆ کێ تۆمار بکرێن:</b>' + heldRows.join('') + '</div>' : '')
+        + unreadList()
         + details('refused', '✕ ' + U(refused.size) + ' پارسێل وەرنەگیرا', refusedRows, 'bad')
         + details('dup', '↺ ' + U(dup.size) + ' پارسێل پێشتر وەرگیرابوو', dupRows)
         + details('skipped', '⏭ ' + U(skipped.size) + ' بارکۆدی تری سەر لیبڵ پشتگوێ خران', skipRows, 'muted');
@@ -1641,6 +1649,13 @@
       }
       return fd;
     }
+    // A decision or a pre-alert for this customer already settles whose parcel it is.
+    function noteUnread(job, prealert) {
+      const why = job.evidence?.reason;
+      if (!UNREAD[why] || job.force || job.gc || prealert?.matched) return '';
+      unread.set(job.code, why);
+      return why;
+    }
     async function sendOne(job) {
       const fd = job.form, o = fixed.owner;
       if (navigator.onLine === false) {
@@ -1665,6 +1680,7 @@
             // parcel was received in this scan, so it is counted once. One received before is not.
             saved.set(job.code, { at: Date.now(), item:p.item_id, prealert: null });
             if (p.item_id) { keep(p.item_id, job.code); if (!lines.has(String(p.item_id))) lines.set(String(p.item_id), { id: p.item_id }); }
+            noteUnread(job);
             count++;
             beep(true);
             camStatus('<div class="gco-who"><b>✓ ' + U(count) + '</b>' + ltr(job.code) + '</div>', 'ok');
@@ -1720,6 +1736,7 @@
       }
       saved.set(job.code, { at: Date.now(), item:r.item?.id, prealert: r.prealert || null });
       if (r.item?.id) { lines.delete(String(r.item.id)); lines.set(String(r.item.id), r.item); keep(r.item.id, job.code); }
+      const unclear = noteUnread(job, r.prealert);
       count++;
       beep(true);
       const pre = r.prealert ? (r.prealert.matched ? ' <span class="pill mint">📦 پێشوەختە</span>' : ' <span class="pill warn">پێشوەختە بۆ ' + ltr(r.prealert.owner?.gc_code || '—') + '</span>') : '';
@@ -1729,7 +1746,8 @@
       // A staff override or reassignment must not look like a label match.
       const match = job.labelGc && job.labelGc === (job.gc || o.gc_code) && !job.force
         ? '<p class="gc-lr-matched"><span>کۆدی سەر لیبڵ</span> <bdi dir="ltr" translate="no">' + esc(job.labelGc) + '</bdi> ✓</p>' : '';
-      show(html, 'ok'); camStatus(html + match, 'ok');
+      const note = unclear ? '<p class="gc-lr-unread">' + esc(UNREAD[unclear]) + '</p>' : '';
+      show(html + note, 'ok'); camStatus(html + match + note, 'ok');
       addLog('<li><span>' + ltr(job.code) + '</span><span class="muted">' + esc(job.carrier || '') + (job.gc ? ' · ' + esc(job.gc) : '') + '</span><b>#' + U(count) + '</b></li>');
     }
 
@@ -1754,15 +1772,23 @@
       if (saved.has(code) || dup.has(code) || held.has(code) || queue.some(q => q.code === code)) {
         return enqueue(code, { typed: true, method });
       }
-      const decision = await reader().confirmCustomer({
-        selected: chosen.gc_code, name: chosen.name, tracking: code, info, anchor,
-        unknown: manualOverride || (item.skip === 'unknown' && !info.sscc && !info.numericWaybill), retry, onWarn: () => beep(false,'conflict'),
-      });
-      if (decision !== 'accept') return decision;
+      // One yes covers every label of this scan whose code cannot be read. A
+      // different or second GC, a doubtful number and a pre-alert always ask,
+      // and so does a label seen before the text reader has loaded.
+      const unknown = manualOverride || (item.skip === 'unknown' && !info.sscc && !info.numericWaybill);
+      const covers = !unknown && Boolean(UNREAD[reader().customerCheck(chosen.gc_code, info).reason]) && info.ocrIssue !== 'starting';
+      if (!(covers && covered)) {
+        const decision = await reader().confirmCustomer({
+          selected: chosen.gc_code, name: chosen.name, tracking: code, info, anchor,
+          unknown, retry, covers, onWarn: () => beep(false,'conflict'),
+        });
+        if (decision !== 'accept') return decision;
+        if (covers) covered = true;
+      }
       const current = owner();
       if (!anchor.isConnected || closed || finished || !current || current.gc_code !== chosen.gc_code || current.name !== chosen.name) return false;
       const evidence = reader().customerCheck(chosen.gc_code, info);
-      if (!evidence.reason && (manualOverride || item.skip === 'unknown' && !info.sscc && !info.numericWaybill)) evidence.reason = 'unknown';
+      if (!evidence.reason && unknown) evidence.reason = 'unknown';
       const labelGc = method === 'camera' && info.gcCertain === true && !evidence.reason ? info.gc : '';
       return enqueue(code, { format: info.format, method, typed: true, labelGc, evidence });
     }
@@ -1931,6 +1957,7 @@
       const notes = [held.size && '⚠️ ' + U(held.size) + ' پارسێل بێ بڕیار مانەوە و تۆمار نەکران.', failed.size && '✕ ' + U(failed.size) + ' پارسێل نەگەیشتنە سێرڤەر؛ دووبارە سکانیان بکە.',
         refused.size && '✕ ' + U(refused.size) + ' پارسێل وەرنەگیران.', dup.size && '↺ ' + U(dup.size) + ' پارسێل پێشتر وەرگیرابوون.'].filter(Boolean);
       summaryEl.innerHTML = blocks.join('') + (notes.length ? '<div class="gco-warn">' + notes.join('<br>') + '</div>' : '')
+        + unreadList()
         + '<div class="modal-foot"><button type="button" class="btn primary" data-again>📦 کڕیارێکی تر</button><button type="button" class="btn" data-close>داخستن</button></div>';
       summaryEl.querySelectorAll('[data-pack-line]').forEach(b => b.addEventListener('click',() => {
         const id = b.dataset.packLine;
