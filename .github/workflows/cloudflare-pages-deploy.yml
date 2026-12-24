@@ -44,13 +44,18 @@ jobs:
         run: bash scripts/validate-production.sh
 
       - name: Asset integrity validation
-        run: python3 scripts/validate-assets.py
+        run: |
+          python3 tests/validate-assets.behavior.py
+          python3 scripts/validate-assets.py
 
       - name: Build Cloudflare Pages output
         env:
           CF_PAGES_COMMIT_SHA: ${{ github.sha }}
           CF_PAGES_BRANCH: ${{ github.ref_name }}
         run: npm run build
+
+      - name: Check generated Pages HTML and private dependency exclusion
+        run: python3 scripts/validate-assets.py
 
       - name: Install Playwright Chromium and WebKit for Staff OS browser smoke
         if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
