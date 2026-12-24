@@ -142,23 +142,19 @@ try {
   });
   console.log('Staff mobile history, refresh, edge gestures and deliberate logout passed');
 
-  // The main staff script loads async and the shared navigation file is deferred, so on a slow
-  // connection sign-in can be verified first. Both protections must still switch on.
+  // The main staff script loads async and the shared navigation file is deferred. Chromium can
+  // verify sign-in while the file is still on its way. WebKit does not start async scripts until
+  // the pending deferred ones have run. Both protections must switch on in either order.
   await run('staff',390,async (page, seen) => {
     let release;
     const held = new Promise(resolve => { release = resolve; });
     await page.route('**/app/account-navigation.js*', async route => { await held; await route.fallback(); });
     await page.goto('/staff', { waitUntil:'commit' });
-    const verified = () => page.waitForFunction(() => window.gcStaffIdentity?.id && document.getElementById('logoutBtn'),null,{polling:100});
-    await verified().catch(async error => {
-      const state = await page.evaluate(() => ({
-        ready:document.readyState, controller:!!window.__gcStaffEntryLoaderV1, sdk:!!window.supabase,
-        identity:!!window.gcStaffIdentity?.id, shell:!!document.getElementById('logoutBtn'),
-        painted:performance.getEntriesByType('paint').map(entry => entry.name),
-        scripts:performance.getEntriesByType('resource').filter(entry => entry.initiatorType === 'script').length,
-      }));
-      throw new Error('Sign-in was not verified while the file was held: ' + JSON.stringify(state),{cause:error});
-    });
+    const first = await page.waitForFunction(() => {
+      if (window.gcStaffIdentity?.id && document.getElementById('logoutBtn')) return 'sign-in';
+      return !window.__gcStaffEntryLoaderV1 && performance.now() > 5000 && 'file';
+    },null,{polling:100});
+    if (process.env.GC_BROWSER_ENGINE !== 'webkit') assert.equal(await first.jsonValue(),'sign-in');
     assert.equal(await page.evaluate(() => typeof window.gcAccountNavigation),'undefined');
     release();
     await page.waitForLoadState('domcontentloaded');
