@@ -80,6 +80,7 @@ export function unreadableIn(rootsSelector) {
       const text = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue.trim()).join(' ').trim();
       if (!text || el.closest('svg') || el.disabled || !visible(el)) continue;
       const cs = getComputedStyle(el);
+      if (cs.webkitBackgroundClip === 'text') continue; // gradient text has no single ink colour
       const size = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700;
       const need = size >= 24 || (size >= 18.66 && bold) ? 3 : 4.5;
       const name = `«${text.slice(0, 40)}» ${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')}`;
@@ -88,6 +89,22 @@ export function unreadableIn(rootsSelector) {
         const worst = Math.min(...behind(el).map(bg => ratio(ink.a < 1 ? over(ink, bg) : ink, bg)));
         if (worst < need) problems.push(`${name} ${worst.toFixed(2)}:1`);
       } catch (error) { problems.push(`${name} ${error.message}`); }
+    }
+  }
+  return problems;
+}
+
+// Kurdish and Arabic letters join, so extra spacing or a code font pulls words apart.
+export function brokenKurdishType(rootsSelector) {
+  const problems = [];
+  for (const root of document.querySelectorAll(rootsSelector)) {
+    for (const el of [root, ...root.querySelectorAll('*')]) {
+      const text = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue.trim()).join(' ').trim();
+      if (!/[\u0600-\u06FF]{2}/.test(text) || !el.checkVisibility({ checkOpacity:true, checkVisibilityCSS:true })) continue;
+      const cs = getComputedStyle(el);
+      const spacing = parseFloat(cs.letterSpacing) || 0;
+      const codeFont = /^"?(JetBrains Mono|ui-monospace|SFMono|Menlo|Consolas|Courier|monospace)/i.test(cs.fontFamily);
+      if (Math.abs(spacing) > .1 || codeFont) problems.push(`«${text.slice(0,40)}» letter-spacing ${cs.letterSpacing}${codeFont ? ', code font' : ''}`);
     }
   }
   return problems;

@@ -17,7 +17,7 @@
   box-shadow: 0 8px 26px -22px rgba(8, 24, 40, .9);
 }
 
-#appView .topbar-title h1 {
+html[lang="en"] #appView .topbar-title h1 {
   letter-spacing: -.02em;
 }
 
@@ -292,3 +292,6 @@
 .public-links a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;text-align:center;color:var(--text-2);font-size:13px;font-weight:700;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:.3em}
 .public-links a:hover{color:var(--brand-strong);text-decoration-color:currentColor}
 html:not([lang="ckb"]) .public-links{display:none}
+/* Comfortable touch targets before sign-in. */
+.public-about-grid a{display:inline-flex;align-items:center;min-height:44px}
+@media(max-width:760px){#authView .text-link{display:inline-flex;align-items:center;min-height:44px;margin-block:-9px}}

@@ -18,4 +18,4 @@ html body.gc-staff-os-shell.gc-staff-page:before{content:"";position:fixed;inset
 html body.gc-staff-os-shell.gc-staff-page{background:var(--gc-bg)!important;background-image:none!important}
 html body.gc-staff-os-shell.gc-staff-page #app .login-card{background:var(--gc-surface)!important;background-image:none!important}
 html body.gc-staff-os-shell.gc-staff-page #app .login-card .field{background:#fbfeff!important;color:var(--gc-ink)!important}
-html body.gc-staff-os-shell.gc-staff-page #app .login-card .btn.primary{background:linear-gradient(135deg,#12afbd,#087f95)!important;color:#fff!important}
+html body.gc-staff-os-shell.gc-staff-page #app .login-card .btn.primary{background:#006e71!important;color:#fff!important}
