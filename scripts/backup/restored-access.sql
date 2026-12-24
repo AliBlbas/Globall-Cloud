@@ -14,6 +14,9 @@ begin
     grant select,insert on public.gc_loading_checks,public.gc_loading_departures to service_role;
     grant update(voided_at,reason,voided_by) on public.gc_loading_checks to service_role;
   end if;
+  if to_regprocedure('public.gc_dispatch_with_reason_v1(uuid,uuid,int,text)') is not null then
+    revoke execute on function public.gc_dispatch_with_reason_v1(uuid,uuid,int,text) from public,anon,authenticated;
+  end if;
   if to_regclass('public.gc_iraq_shipments') is not null then
     revoke execute on function public.gc_erbil_staff_v1(uuid),
       public.gc_erbil_board_v2(uuid,text,text,text,int,int),
@@ -98,6 +101,7 @@ with calls(area,signature) as (values
   ('loading','public.gc_loading_board_v1(uuid,uuid,text,int)'),
   ('loading','public.gc_check_loading_v1(uuid,uuid,int,text,uuid)'),
   ('loading','public.gc_check_loading_batch_v1(uuid,uuid,int,text[])'),
+  ('departure','public.gc_dispatch_with_reason_v1(uuid,uuid,int,text)'),
   ('handover','public.gc_customer_journey_v1(uuid,uuid,uuid,int)'),
   ('handover','public.gc_receipt_request_v1(uuid,uuid,uuid,boolean)'),
   ('handover','public.gc_receipt_deliver_v1(uuid,text,uuid,text,text,jsonb,uuid,uuid,uuid,int,jsonb)'),
