@@ -240,8 +240,53 @@ async function secondFactor() {
   await context.close();
 }
 
+// Every notice the server writes in Kurdish, in the exact shape it is stored, isolates included.
+// A new or changed notice needs a row in app/messages-portal.js, or it stays Kurdish for Arabic and English customers.
+const i = value => `\u2066${value}\u2069`;
+const serverNotices = [
+  // cargo-loads
+  ['کاڵاکانت لە دوبەی وەرگیران', `بار ${i('DXB-66')} · 🚛 وشکانی · ${i('SHEIN')} · 2 کارتۆن · 12 دانە · 3 وێنە · ${i('JT5894')}`],
+  ['کاڵاکانت لە چین وەرگیران', `بار ${i('CN-SEA-1')} · 🚢 دەریایی · ${i('GENERAL')} · 2 کارتۆن · 0 دانە`],
+  ['کاڵاکانت لە ئەمریکا وەرگیران', `بار ${i('US-AIR-2')} · ✈️ ئاسمانی · ${i('GENERAL')} · 1 کارتۆن · 4 دانە`],
+  ['5 پارسێلت لە دوبەی وەرگیران', `بار ${i('DXB-66')} · 🚛 وشکانی · ${i('SHEIN')} · 5 پارسێل · کۆی ئەم بارە: 7 کارتۆن · 12 دانە`],
+  ['وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە', `بار ${i('DXB-66')} · ${i('SHEIN')} · 12 پارسێل · 2 کارتۆن · ${i('14.2 kg')} · ${i('60$ (100,800 IQD)')}`],
+  ['کارتۆنەکەت گەیشتە هەولێر', `بار ${i('DXB-66')} · 1 کارتۆن · ${i(12)} پارسێل`],
+  ['کارتۆنەکانت گەیشتنە هەولێر', `بار ${i('DXB-66')} · ${i('SHEIN')} · ${i('3/3')} کارتۆن`],
+  ['کاڵاکانت گەیەندران', `${i('SHEIN')} · 12 پارسێل · 2 کارتۆن`],
+  ['کاڵاکانت گەیەندران', `بار ${i('DXB-66')} · ${i('SHEIN')} · 2 کارتۆن · وەرگر: Test Receiver`],
+  ['پارەکەت وەرگیرا', `${i('137.25 USD')} · ${i('2026-12-16')}`],
+  // account-admin, customer-self, warehouse-receiving, warehouse-notify
+  ['کاڵاکەت لە کۆگای دوبەی وەرگیرا', 'وردەکاری، وێنە و ژمارەی کارتۆن لە بەشی بارەکان ببینە.'],
+  ['کاڵاکەت لە کۆگا وەرگیرا', 'وردەکاری و بەڵگەی کاڵاکەت لە بەشی بارەکان ببینە.'],
+  // customer-requests
+  ['داواکارییەکەت قبوڵکرا', 'ستافی Globall Cloud داواکارییەکەتی قبوڵکرد؛ بەم زووانە پەیوەندیت پێوە دەکەین.'],
+  ['داواکارییەکەت ڕەتکرایەوە', 'هۆکار: Test reason'],
+  ['نرخی داواکارییەکەت ئامادەیە', 'نرخ: 940 USD. لە بەشی داواکاری و نرخ پەسەندی بکە.'],
+  // staff-ops-hub
+  ['قەرزی نوێ تۆمار کرا', 'بڕێکی نوێ لەسەر هەژماری کڕیاری تۆ تۆمار کرا. · 137.25 USD'],
+  ['پارەدان تۆمار کرا', 'پارەدانێک لە هەژماری کڕیاری تۆ تۆمار کرا. · 137.25 USD'],
+  ['گەڕاندنەوەی پارە تۆمار کرا', 'گەڕاندنەوەیەک لە هەژماری کڕیاری تۆ تۆمار کرا. · 137.25 USD'],
+  ['باڵانسی هەژمار نوێکرایەوە', 'ڕێکخستنێک لە باڵانسی هەژماری تۆ تۆمار کرا. · 137.25 USD'],
+  // staff-shipment-control and staff-shipment-v5
+  ['بارەکەت نوێکرایەوە', 'دۆخی بارەکەت لە Globall Cloud نوێکرایەوە.'],
+  ['دۆخی بارەکەت نوێکرایەوە', 'دۆخی گشتی باری GC-2026-TEST نوێکرایەوە بۆ delivered · شوێن: Erbil.'],
+  ['Status گۆڕدرا بۆ delivered', 'Status لەلایەن Test Staff نوێکرایەوە.'],
+  ['ناوەڕۆکی بار نوێکرایەوە', 'وردەکاریی ناوەڕۆکی بار لەلایەن Test Staff نوێکرایەوە.'],
+  ['نوێکردنەوەی عملیات', 'دۆخی بار لەلایەن Test Staff نوێکرایەوە.'],
+  ['ناوەڕۆکی باری کڕیار نوێکرایەوە', 'وردەکاریی کاڵاکانی باری GC-2026-TEST نوێکرانەوە.'],
+  ['نوێکردنەوەی بار', 'نوێکردنەوەیەکی گشتی بۆ باری GC-2026-TEST هەیە.'],
+  // Database functions
+  ['ئەکاونتی Globall Cloud ـت دروستکرا', 'کۆدی ناسینەوەی تۆ GC-5894 ـە. لە ئێستاوە دەتوانیت Tracking و زانیارییەکانی بارەکانت لە Customer Portal ببینیت.'],
+  ['بارەکەت لە ڕێگادایە', 'دۆخی بار نوێکرایەوە.'],
+  ['بارەکەت وەرگیرا', 'دۆخی بار نوێکرایەوە.'],
+  ['بار لە دوبەی نێردرا', 'مانيفێستی LM-12 لە دوبەی بۆ هەولێر نێردرا.'],
+  ['بار گەیشتە هەولێر', 'مانيفێستی LM-12 گەیشتە کۆگای هەولێر.'],
+  ['ناردنی مانيفێست هەڵوەشێنرایەوە', 'مانيفێستی LM-12 هەڵوەشێنرایەوە.'],
+];
+
 async function customer() {
   const payload = customerPayload();
+  payload.notifications.push(...serverNotices.map(([title, body], n) => ({ id: `s${n}`, title, body, created_at: payload.notifications[0].created_at })));
   payload.profile.preferred_language = 'ar';
   payload.notifications.unshift(
     { id: 'n4', title: 'GC-5894', body: '<img src=x onerror=alert(1)> INV-2026-0157' },
@@ -280,6 +325,7 @@ async function customer() {
         const copy = await page.innerText('#notificationList');
         assert.match(copy, /137\.25 USD/);
         assert.match(copy, /GC-2026-TEST/);
+        if (code === 'en') assert.ok(copy.includes('Air') && !/(?<![\d/.,])1 cartons/.test(copy), 'one carton reads "1 carton"');
         const codes = await page.locator('#notificationList bdi.ltr').allTextContents();
         for (const id of ['GC-5894', 'INV-2026-0157', 'GC-2026-TEST']) assert.ok(codes.includes(id), id);
         assert.equal(await page.locator('#notificationList img[src="x"]').count(), 0);
