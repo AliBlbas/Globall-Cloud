@@ -1410,15 +1410,18 @@ async function erbilArrive(admin: any, staff: any, can: Caps, form: FormData) {
   const before = await getItem(admin, id)
   const weight = decimal(form.get('weight_kg'), 'Weight', 100000)
   const cbm = cbmValue(form.get('cbm'))
+  const typed = decimal(form.get('rate_usd_per_kg'), 'Price', 10000)
+  if (typed !== null && !can.rates) throw forbidden()
   if (weight === null && cbm === null && !before.weight_kg && !before.cbm && !form.getAll('photos').some((x) => x instanceof File && x.size > 0)) throw bad('Enter the weight or add photos')
   if (weight === 0 || cbm === 0) throw bad('Weight and CBM must be more than 0')
   const current = await getLoad(admin, before.load_id)
   if (current.status === 'closed') throw new Fail(409, 'This load is closed. Reopen it first.', { code: 'load_closed' })
-  const listed = before.rate_usd_per_kg == null
-    ? await listedPrice(admin, before.directory_customer_id ?? null, originOf(current), modeOf(current), before.item_type) : null
+  const price = typed ?? (before.rate_usd_per_kg != null ? null
+    : await listedPrice(admin, before.directory_customer_id ?? null, originOf(current), modeOf(current), before.item_type))
   const up = await uploadPhotos(admin, form, `cargo/${before.load_id}/erbil/${new Date().toISOString().slice(0, 10)}`, false)
-  if (listed !== null) {
-    const r = await admin.from('cargo_load_items').update({ rate_usd_per_kg: listed, updated_by: staff.id }).eq('id', id).is('rate_usd_per_kg', null)
+  if (price !== null) {
+    const set = admin.from('cargo_load_items').update({ rate_usd_per_kg: price, updated_by: staff.id }).eq('id', id)
+    const r = await (typed === null ? set.is('rate_usd_per_kg', null) : set)
     if (r.error) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw r.error }
   }
   const { data, error } = await admin.rpc('cargo_erbil_arrival_v2', { p_item_id: id, p_weight_kg: weight, p_cbm: cbm, p_photos: up.photos, p_actor: staff.id })
@@ -1431,17 +1434,18 @@ async function erbilArrive(admin: any, staff: any, can: Caps, form: FormData) {
   const byCbm = unitOf(item.billing_unit ? item : load) === 'cbm'
   const qty = byCbm ? item.cbm : item.weight_kg
   const priced = qty !== null && qty !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
-  // One notice per line. Goods that had already arrived get another only when their weight or CBM really changed,
-  // so a repeated save stays quiet and a corrected amount never does.
+  // One notice per line. Goods that had already arrived get another only when their weight, CBM or price really
+  // changed, so a repeated save stays quiet and a corrected amount never does.
   const was = byCbm ? before.cbm : before.weight_kg
-  const changed = Boolean(before.erbil_arrived_at) && qty != null && (was == null || Number(was) !== Number(qty))
+  const changed = Boolean(before.erbil_arrived_at) && qty != null && (was == null || Number(was) !== Number(qty)
+    || (price !== null && Number(before.rate_usd_per_kg ?? NaN) !== price))
   const key = `cargo:${item.id}:erbil` + (changed ? `:${crypto.randomUUID()}` : '')
   const note = await notifyCustomer(admin, item.directory_customer_id ?? null, key, 'cargo_erbil_arrived', 'وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە',
     [`بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${lineQuantity(item)}`, item.weight_kg !== null && item.weight_kg !== undefined ? iso(`${fmt(item.weight_kg)} kg`) : null,
       byCbm && item.cbm !== null && item.cbm !== undefined ? iso(`${fmt3(item.cbm)} CBM`) : null,
       priced ? iso(`${fmt(item.amount_usd)}$ (${fmt(Math.round(Number(item.amount_usd) * fx))} IQD)`) : null].filter(Boolean).join(' · '))
   await audit(admin, staff, 'erbil_arrived', id, { weight_kg: weight, cbm, photos: up.paths.length,
-    ...(changed ? { previous: was ?? null } : {}), ...(listed !== null ? { price_from_list: true } : {}) })
+    ...(changed ? { previous: was ?? null } : {}), ...(price !== null ? { price: typed === null ? 'list' : 'typed' } : {}) })
   const shareItem = { ...item, boxes:physical(item) + Number(item.shared || 0), rate_usd_per_kg:can.money ? item.rate_usd_per_kg : null }
   return { item: itemOut(item, can), load: loadOut(load, can), notification: note, whatsapp_text: whatsappText('erbil', load, shareItem),
     customer: contact && { whatsapp_phone: contact.whatsapp_phone, has_account: contact.has_account } }
@@ -1819,7 +1823,8 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any, scoped = 
     item: itemOut(withPacking(item,cartons), can), load: { ...loadOut(load, can), receipt_status: receipt }, cartons,
     load_cartons: { ...loadProgress, receipt_status: receipt },
     other_load: Boolean(confirmed), confirmed_other_load: Boolean(confirmed),
-    weigh_needed: !item.erbil_arrived_at, notification,
+    weigh_needed: !item.erbil_arrived_at || (unitOf(item.billing_unit ? item : load) === 'cbm' ? item.cbm : item.weight_kg) == null,
+    notification,
   }
 }
 

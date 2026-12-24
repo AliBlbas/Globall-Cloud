@@ -30,13 +30,17 @@ tells the customer. If the customer has no account, a WhatsApp message is ready.
 - Enter saves and moves to the next line. Kurdish and Arabic digits and a decimal comma are accepted.
 - A weight must be more than 0. More than 100 kg per carton, or more than twice or less than half of the origin's
   weight, needs a second press, because the customer is told at once.
-- If the line has no price yet, the server takes the customer's own price, then the price list. It never replaces a
-  price. If neither exists, the amount stays empty and managers get a link to the line.
-- The customer gets one notice per line, and another only when the weight or CBM really changed.
+- If the line has no price yet, managers see a price box in the same row. Left empty, the server takes the customer's
+  own price, then the price list; it never replaces a price by itself. If there is none, the amount stays empty and
+  the row offers "set the price". More than 50$ per kilo (1000$ per CBM) also needs a second press.
+- The customer gets one notice per line, and another only when the weight, CBM or price really changed.
 - After saving, the row shows the weight, the amount (money roles only), whether the customer was told, and WhatsApp
-  when there is a phone number. Photos can be added in the same step.
-- Nothing is lost on an error: the typed weight stays and can be sent again.
+  when there is a phone number. Photos can be added in the same step and removed before saving; a save waits for them.
+- From a scan, "weigh" opens this list on that line, with a button straight back to scanning. A line that arrived with
+  photos only still counts as not weighed.
+- Nothing is lost on an error: the typed weight stays and can be sent again, and the message names the line.
 
 ## Not included
 
-Database changes; who may see prices; the scan and receipt windows; delivery.
+Database changes; who may see prices; the scanning itself, the receipt list and delivery; the same photo wait in the
+Dubai receive form.

@@ -17,15 +17,16 @@
 
 ### Task 1: server function
 Files: `supabase/functions/cargo-loads/index.ts`, `tests/staff-functions.behavior.mjs`.
-`erbil_arrive` fills an empty price, refuses 0, gives a new notice key when the measure changed, and returns
-`customer: { whatsapp_phone, has_account } | null`.
-- [ ] Failing tests, code, run, commit.
+`erbil_arrive` takes a manager's `rate_usd_per_kg` or fills an empty price, refuses 0, gives a new notice key when the
+measure or price changed, and returns `customer: { whatsapp_phone, has_account } | null`. `erbil_scan` reports
+`weigh_needed` until the line has its measure.
+- [x] Failing tests, code, run, commit.
 
 ### Task 2: the list
 Files: `gc-cargo-ops-20261212.js`, `gc-cargo-ops-20261212.css`, `gc-staff-cargo-loads-20261211.js`,
 `app/messages-staff.js`, `tests/erbil-weigh.browser.mjs`, `scripts/test-warehouse-release.sh`.
-`gcCargoOps.weigh(load, itemId = null)`; opened by `[data-weigh-open]` on the load, the line button and the scan result.
-- [ ] Failing browser test, code, run in Chromium and WebKit, commit.
+`gcCargoOps.weigh(load, itemId = null, back = null)`; opened by `[data-weigh-open]` on the load, the line button and the scan result.
+- [x] Failing browser test, code, run in Chromium and WebKit, commit.
 
 ### Task 3: whole check
 - [ ] `npm test`, build, related suites in both engines, pictures in both themes, draft PR, owner's yes, then live:

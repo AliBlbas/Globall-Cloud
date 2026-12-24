@@ -642,6 +642,23 @@ for (const [name, fields] of [['weight', { item_id:IT1, weight_kg:0 }], ['CBM', 
   reset(); Object.assign(fixtures.cargo_load_items[1], { rate_usd_per_kg:null, item_type:'UNKNOWN TYPE' })
   r = await arrive('admin', { item_id:IT2, weight_kg:4 })
   ok('cargo weighing without any price still records the weight', r.status===200 && price(IT2)===null && r.body.item.weight_kg===4 && !r.body.item.rate_usd_per_kg, JSON.stringify(r))
+  // A manager may give the price together with the weight: one save, one notice with the amount.
+  reset(); Object.assign(fixtures.cargo_load_items[0], { rate_usd_per_kg:null, weight_kg:null, erbil_arrived_at:null })
+  r = await arrive('admin', { item_id:IT1, weight_kg:4, rate_usd_per_kg:'2,5' })
+  ok('cargo a price typed with the weight is in the first notice', r.status===200 && price(IT1)===2.5 && r.body.item.amount_usd===10
+    && notices().length===1 && notices()[0].event_key===`cargo:${IT1}:erbil` && /10\$/.test(notices()[0].body), JSON.stringify([r.body, notices()]))
+  reset(); fixtures.cargo_load_items[0].rate_usd_per_kg = null
+  r = await arrive('admin', { item_id:IT1, weight_kg:10, rate_usd_per_kg:2 })
+  ok('cargo a price typed after the weight tells the customer the amount', r.status===200 && notices().length===1
+    && notices()[0].event_key.startsWith(`cargo:${IT1}:erbil:`) && /20\$/.test(notices()[0].body), JSON.stringify([r.body, notices()]))
+  reset(); r = await arrive('admin', { item_id:IT1, weight_kg:10, rate_usd_per_kg:1.5 })
+  ok('cargo the same weight and price sent again keep the first notice key', notices()[0]?.event_key===`cargo:${IT1}:erbil`, JSON.stringify(notices()))
+  for (const [role, typed, want] of [['warehouse_erbil', 2, 403], ['warehouse', 2, 403], ['admin', 'abc', 400], ['admin', -1, 400]]) {
+    reset(); fixtures.cargo_load_items[0].rate_usd_per_kg = null
+    r = await arrive(role, { item_id:IT1, weight_kg:4, rate_usd_per_kg:typed }, [photo()])
+    ok(`cargo ${role} typing the price "${typed}" while weighing gets ${want} and nothing is stored`, r.status===want && price(IT1)===null
+      && !fixtures.__rpc.length && !fixtures.__uploads.length && !notices().length, JSON.stringify(r))
+  }
   reset(); fixtures.cargo_load_items[0].rate_usd_per_kg = null; fixtures.cargo_loads[1].status = 'closed'
   r = await arrive('admin', { item_id:IT1, weight_kg:4 })
   ok('cargo a closed load takes neither weight nor price', r.status===409 && price(IT1)===null && !fixtures.__rpc.length && !fixtures.__uploads.length, JSON.stringify(r))
@@ -1473,6 +1490,10 @@ ok('an individual receipt advertises the supported queue size',r.body.receipt_ba
   ok('cargo erbil scan reports the load progress and the line', r.body.load_cartons?.expected===4 && r.body.load_cartons.in_erbil===1 && r.body.item?.gc_code==='GC-1001' && r.body.other_load===false && r.body.weigh_needed===false, JSON.stringify(r.body))
   ok('cargo erbil scan of field staff carries no money', !('amount_usd' in r.body.item) && !('rate_usd_per_kg' in r.body.item), JSON.stringify(r.body.item))
   ok('cargo first scan of a carton is audited, no notification before the last carton', lastAudit('erbil_scanned')?.in_erbil===1 && !fixtures.__writes.some(w => w.table==='customer_notifications'), JSON.stringify(fixtures.__writes)) }
+reset(); addStickers(); fixtures.cargo_load_items[0].weight_kg = null
+r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK1, load_id:L2 } })
+ok('cargo a line with photos but no weight still needs weighing', r.status===200 && r.body.item.erbil_arrived_at && r.body.weigh_needed===true, JSON.stringify(r.body))
+reset(); addStickers(); await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK1, load_id:L2 } })
 r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK1 } })
 ok('cargo scanning the same carton twice changes nothing', r.status===200 && r.body.scan.first_scan===false && r.body.cartons.in_erbil===1 && fixtures.__writes.filter(w => w.table==='staff_activity_log').length===1, JSON.stringify(r.body))
 r = await post('warehouse_erbil', { action:'erbil_scan', data:{ tracking:STK2 } })
