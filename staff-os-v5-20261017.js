@@ -609,7 +609,10 @@
       bindAccountSecurity(offer.querySelector('#setupOwnMfa'),'overview');
       offer.querySelector('[data-skip-mfa]').onclick = () => offer.remove();
     }
-    window.gcAccountNavigation?.(canResumeStaff);
+    // This script loads async and account-navigation.js is deferred, so sign-in can finish first.
+    // Deferred files have all run by DOMContentLoaded.
+    if (window.gcAccountNavigation) window.gcAccountNavigation(canResumeStaff);
+    else document.addEventListener('DOMContentLoaded', () => window.gcAccountNavigation?.(canResumeStaff), { once:true });
     window.dispatchEvent?.(new CustomEvent('gc:staff-verified'));
     void refreshRuntimeHealth();
   }

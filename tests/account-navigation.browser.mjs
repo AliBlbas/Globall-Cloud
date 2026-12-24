@@ -142,6 +142,26 @@ try {
   });
   console.log('Staff mobile history, refresh, edge gestures and deliberate logout passed');
 
+  // The main staff script loads async and the shared navigation file is deferred, so on a slow
+  // connection sign-in can be verified first. Both protections must still switch on.
+  await run('staff',390,async (page, seen) => {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/app/account-navigation.js*', async route => { await held; await route.fallback(); });
+    await page.goto('/staff', { waitUntil:'commit' });
+    await page.waitForFunction(() => window.gcStaffIdentity?.id && document.getElementById('logoutBtn'));
+    assert.equal(await page.evaluate(() => typeof window.gcAccountNavigation),'undefined');
+    release();
+    await page.waitForLoadState('domcontentloaded');
+    await tab(page,'overview');
+    await edge(page,'#view',true);
+    const checks = () => seen.filter(req => req.startsWith('GET /functions/v1/staff-auth-verify')).length;
+    const before = checks();
+    await resumeFrozenPage(page);
+    assert.equal(checks(),before+1);
+  });
+  console.log('Staff edge guard and frozen page check also work when their file arrives after sign-in');
+
   await run('staff',375,async (page, seen) => {
     // Leaving the document and returning must go through the usual checks.
     // Simulate a session ending elsewhere while the console is off screen.
