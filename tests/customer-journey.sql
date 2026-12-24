@@ -2,6 +2,7 @@
 \ir support/journey-fixture.sql
 \ir ../supabase/migrations/20261221012818_dispatch_verification.sql
 \ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
+\ir ../supabase/migrations/20261224193959_departure_with_reason.sql
 \ir ../supabase/migrations/20261221012826_customer_parcel_journey.sql
 create function fixture.issue(ok boolean default true,person int default 771,account int default 71,line int default 61)
 returns jsonb language sql as $$

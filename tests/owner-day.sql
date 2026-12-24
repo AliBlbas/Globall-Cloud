@@ -6,6 +6,7 @@ update public.cargo_parcels set created_at=now(),created_by=fixture.id(3) where 
 \ir support/owner-fixture.sql
 \ir ../supabase/migrations/20261221012818_dispatch_verification.sql
 \ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
+\ir ../supabase/migrations/20261224193959_departure_with_reason.sql
 \ir ../supabase/migrations/20261221012835_owner_daily_activity.sql
 \ir ../supabase/migrations/20261221094208_owner_branch_day.sql
 \ir ../scripts/backup/restored-access.sql

@@ -252,6 +252,7 @@ function failure(req: Request, e: unknown) {
   if (/gc_receipt_changed/.test(m)) return json(req, { error: 'Receipt selection changed.', code:'receipt_changed' }, 409)
   if (/gc_loading_incomplete/.test(m)) return json(req, { error: 'Verify all cartons before dispatch.', code:'loading_incomplete' }, 409)
   if (/gc_loading_changed/.test(m)) return json(req, { error: 'The load changed. Refresh the loading list.', code:'loading_changed' }, 409)
+  if (/gc_loading_reason/.test(m)) return json(req, { error: 'Write the reason (5 to 500 characters).', code:'reason_required' }, 400)
   if (/gc_loading_invalid/.test(m)) return json(req, { error: 'Invalid loading scan', code:'loading_invalid' }, 400)
   if (/cargo_pack_changed/.test(m)) return json(req, { error: packingChanged().message, code: 'pack_changed' }, 409)
   if (/cargo_pack_invalid/.test(m)) return json(req, { error: 'Check the selected waybills.', code: 'pack_invalid' }, 400)
@@ -1186,9 +1187,24 @@ async function setLoadStatus(admin: any, staff: any, can: Caps, body: any) {
   if (to === 'closed') patch.closed_at = now
   if (load.status === 'closed') patch.closed_at = null
   const dispatching = load.status==='receiving' && to==='shipped' && ['china','dubai'].includes(originOf(load))
+  // A manager may send an unfinished load. The reason, the counts and the status are saved together.
+  const explained = dispatching && has(body, 'reason')
+  if (explained && can.role !== 'super_admin' && can.role !== 'admin') throw forbidden('Only managers can send a load with a reason')
   // Revalidate the pass in the same write. The database checks the actual live units under lock.
   if (dispatching && (!atOrigin(can, load) || !Number.isInteger(load.loading_pass) || body.pass!==load.loading_pass)) {
     throw new Fail(409,'Verify all cartons before dispatch.',{ code:'loading_incomplete' })
+  }
+  if (explained) {
+    const reason = typeof body.reason === 'string' ? body.reason.replace(/\s+/g, ' ').trim() : ''
+    if (reason.length < 5 || reason.length > 500) throw new Fail(400, 'Write the reason (5 to 500 characters).', { code:'reason_required' })
+    const { data, error } = await admin.rpc('gc_dispatch_with_reason_v1', {
+      p_load:id, p_actor:staff.id, p_pass:body.pass, p_reason:reason
+    })
+    if (error) throw error
+    const sent = Array.isArray(data) ? data[0] : data
+    if (sent?.id !== id || sent.status !== 'shipped') throw new Error('The departure was not confirmed')
+    await audit(admin, staff, 'load_status', id, { from: load.status, to, reason })
+    return { load: loadOut(sent, can) }
   }
   let change = admin.from('cargo_loads').update(patch).eq('id', id).eq('status', load.status)
   if (dispatching) change=change.eq('loading_pass',body.pass)

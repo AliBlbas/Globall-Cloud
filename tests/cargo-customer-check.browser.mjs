@@ -459,6 +459,91 @@ try {
   await page.evaluate(() => window.GCLocale.set('en'));
   console.log('✓ First-photo lookup, selected photo and live GC-244 matches post once with no prompt. GC-2441 stops before posting');
 
+  // One answer covers every unreadable label of this scan. A readable code of
+  // another customer, two codes or a doubtful number always asks again.
+  const openRun = async () => {
+    await page.locator('[data-receive]').first().click();
+    await page.locator('#glGc').fill('GC-340');
+    await page.waitForFunction(() => document.querySelector('.gl-customer')?.textContent.includes('GC-340'));
+    await page.locator('#glModal [data-bulk-scan]').click();
+    await page.locator('#glModal [data-live]').click();
+    await page.waitForSelector('.gc-lr-live video');
+  };
+  const from = posts.length, covers = dialog.locator('#gcLrCovers');
+  await label('', '');
+  await openRun();
+  await label('49000000000060', 'GC-240');
+  await waitWarning('other', '49000000000060');
+  assert.equal(await covers.isVisible(), false, 'an answer about another customer never covers later labels');
+  await button('accept').click();
+  await received(1);
+  await label('49000000000061', '');
+  await waitWarning('missing', '49000000000061');
+  for (const [lang, width, text] of [['ckb', 320, 'هەموو لیبڵە نەخوێندراوەکانی'], ['ar', 390, 'كل الملصقات'], ['en', 390, 'every unreadable label']]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.evaluate(lang => window.GCLocale.set(lang), lang);
+    assert.ok((await covers.innerText()).includes(text), await covers.innerText());
+    if (lang !== 'ckb') assert.ok(!/[ەێۆڕڵ]/.test(await dialog.innerText()), await dialog.innerText());
+    assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().bottom <= innerHeight));
+    await shot('covers-' + lang);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button('accept').click();
+  await received(2);
+  for (const [i, code] of ['49000000000062', '49000000000063'].entries()) {
+    await label(code, '');
+    await received(3 + i);
+    assert.equal(await dialog.count(), 0, 'the same question is not asked twice in one scan');
+    assert.equal(await page.locator('.gc-lr-matched').count(), 0);
+    assert.match(await page.locator('.gc-lr-live-status .gc-lr-unread').innerText(), /Could not read the GC code/);
+  }
+  await shot('unread');
+  await label('49000000000064', 'GC-240');
+  await waitWarning('other', '49000000000064');
+  await button('skip').click();
+  await label('49000000000065', 'GC-340', { qrValue: 'GC-240' });
+  await waitWarning('multiple', '49000000000065');
+  await button('skip').click();
+  await label('50000000000005', '');
+  await waitWarning('missing', '50000000000005');
+  assert.equal(await covers.isVisible(), false, 'a doubtful number is decided one at a time');
+  await button('skip').click();
+  await label('49000000000066', 'GC-340');
+  await received(5);
+  assert.equal(await page.locator('.gc-lr-live-status .gc-lr-unread').count(), 0);
+  assert.deepEqual(posts.slice(from).map(p => [p.code.slice(-2), p.reason, p.decision, p.owner].join()),
+    ['60,other,accepted,GC-340', '61,missing,accepted,GC-340', '62,missing,accepted,GC-340', '63,missing,accepted,GC-340', '66,match,accepted,GC-340']);
+  await page.locator('.gc-lr-done').click();
+  const unread = page.locator('#glModal [data-list="unread"]');
+  await unread.locator('summary').click();
+  for (const [lang, text] of [['ckb', 'نەخوێندرایەوە'], ['ar', 'رمز'], ['en', 'code could not be read']]) {
+    await page.evaluate(lang => window.GCLocale.set(lang), lang);
+    const seen = await unread.innerText();
+    assert.ok(seen.includes(text) && seen.includes('3') && /4900000000006[123]/.test(seen), seen);
+    if (lang !== 'ckb') assert.ok(!/[ەێۆڕڵ]/.test(seen), seen);
+    assert.match(await page.locator('#glModal [data-stats]').innerText(), /3/);
+    await shot('unread-list-' + lang);
+  }
+  assert.equal(await unread.locator('.gcb-row').count(), 3);
+  await page.locator('#glModal [data-finish]').click();
+  const kept = page.locator('#glModal [data-summary] [data-list="unread"]');
+  await kept.waitFor();
+  assert.equal(await kept.locator('.gcb-row').count(), 3, 'the list is still there after the scan');
+  assert.match(await page.locator('#glModal .gcb-done .muted').innerText(), /Customer total on this load/);
+  await shot('unread-summary');
+  await page.locator('#glModal [data-close]').first().click();
+
+  // A new scan starts with its own question.
+  await label('49000000000067', '');
+  await openRun();
+  await waitWarning('missing', '49000000000067');
+  assert.equal(posts.length, from + 5);
+  await button('skip').click();
+  await page.locator('.gc-lr-done').click();
+  await page.locator('#glModal [data-close]').first().click();
+  posts.length = from;   // the checks below count their own receipts
+  console.log('✓ One yes covers the unreadable labels of one scan, and they stay in a list. Another customer’s code still stops it');
+
   // Check-in in Erbil uses the same preview but a different request
   // format. A refused carton must remain visible next to a queued carton.
   const refused = '49900000000172', accepted = '49900000000173';

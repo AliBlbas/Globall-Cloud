@@ -2,6 +2,7 @@
 \ir support/packing-fixture.sql
 \ir ../supabase/migrations/20261221012818_dispatch_verification.sql
 \ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
+\ir ../supabase/migrations/20261224193959_departure_with_reason.sql
 create function fixture.scan(n integer,x integer,w integer default 3,v integer default 1)
 returns jsonb language sql as $$
  select public.gc_check_loading_v1(fixture.id(n),fixture.id(w),v,'JTE3000000'||lpad(x::text,4,'0'),null)
@@ -114,5 +115,69 @@ insert into public.cargo_loads(id,load_code,origin,status) values(fixture.id(76)
 set local role service_role;
 select fixture.check_ok(public.gc_loading_board_v1(fixture.id(76),fixture.id(3),'checked',0) @>
  '{"checked":0,"expected":0,"held":0,"problems":0,"rows":[]}', 'legacy arrival has no departure scan to report');
+reset role;
+
+-- Every parcel is counted once, as a box or as a piece. One line may hold both.
+insert into auth.users(id) values(fixture.id(30)),(fixture.id(31)),(fixture.id(32)) on conflict do nothing;
+insert into public.staff(id,full_name,role,branch,is_active) values(fixture.id(30),'Manager 30','admin','all',true),
+ (fixture.id(31),'Manager 31','super_admin',null,true),(fixture.id(32),'Accountant 32','accountant','all',true);
+insert into public.cargo_loads(id,load_code,origin,status) values(fixture.id(90),'2027','dubai','receiving'),
+ (fixture.id(91),'empty','dubai','receiving'),(fixture.id(92),'paper','china','receiving'),(fixture.id(93),'usa','usa','receiving');
+insert into public.cargo_load_items(id,load_id,boxes,pieces,directory_customer_id,gc_code,item_type) values
+ (fixture.id(94),fixture.id(90),1,4,fixture.id(71),'GC-340','mixed'),
+ (fixture.id(95),fixture.id(92),0,6,fixture.id(72),'GC-370','no labels'),
+ (fixture.id(96),fixture.id(93),1,0,fixture.id(72),'GC-370','other route');
+insert into public.cargo_parcels(id,tracking_number,load_id,item_id,directory_customer_id,gc_code)
+ select fixture.id(700+n),'JTE3000000'||lpad((n+700)::text,4,'0'),fixture.id(90),fixture.id(94),fixture.id(71),'GC-340' from generate_series(1,5)n;
+create function fixture.send(n int,w int,why text,v int default 1) returns public.cargo_loads language sql as $$
+ select public.gc_dispatch_with_reason_v1(fixture.id(n),fixture.id(w),v,why)
+$$;
+set local role anon;
+select fixture.denied($x$select fixture.send(90,30,'the truck already left')$x$,'42501','a reason goes through the server only');
+set local role authenticated;
+select fixture.denied($x$select fixture.send(90,30,'the truck already left')$x$,'42501','no direct departure for a signed-in account');
+set local role service_role;
+select fixture.check_ok(public.gc_loading_balance_v1(fixture.id(90)) @> '{"problems":0,"expected":5}','1 box and 4 pieces are exactly 5 labels, not extra ones');
+select fixture.check_ok(fixture.scan(90,701)->>'result'='loaded' and fixture.scan(90,702)->>'result'='loaded','two units scanned');
+select fixture.denied('select fixture.ship(90,30)','gc_loading_incomplete','a manager without a reason still needs every scan');
+select fixture.denied($x$select fixture.send(90,3,'the truck already left')$x$,'gc_forbidden','a warehouse account cannot send with a reason');
+select fixture.denied($x$select fixture.send(90,32,'the truck already left')$x$,'gc_forbidden','an accountant cannot send with a reason');
+select fixture.denied($x$select fixture.send(90,30,'   no   ')$x$,'gc_loading_reason','a reason needs real words');
+select fixture.denied($x$select fixture.send(90,30,null)$x$,'gc_loading_reason','a reason is required');
+select fixture.denied(format('select fixture.send(90,30,%L)',repeat('a',501)),'gc_loading_reason','a reason has a limit');
+select fixture.denied($x$select fixture.send(90,30,'the truck already left',2)$x$,'gc_loading_changed','a stale page cannot send');
+select fixture.denied($x$select fixture.send(91,30,'the truck already left')$x$,'gc_loading_incomplete','an empty load cannot leave');
+select fixture.denied($x$select fixture.send(93,30,'the truck already left')$x$,'gc_loading_invalid','a route without the scan rule has no exception');
+select fixture.denied($x$insert into public.gc_loading_departures(load_id,pass,actor,dispatched_at,units) values(fixture.id(90),1,fixture.id(30),now(),0)$x$,'23514','a full departure still needs units');
+select fixture.check_ok((select status='receiving' from public.cargo_loads where id=fixture.id(90)) and
+ not exists(select 1 from public.gc_loading_departures where load_id=fixture.id(90)),'a refused request leaves no trace');
+reset role;
+insert into public.gc_stock_events(id,parcel_id,tracking,depot,kind,reason,actor)
+ values(fixture.id(503),fixture.id(705),'JTE30000000705','dubai','hold','test',fixture.id(3));
+set local role service_role;
+select fixture.check_ok((select r.status='shipped' and r.shipped_at is not null and r.updated_by=fixture.id(30) from fixture.send(90,30,E'  The truck\n already   left ') r),'a manager sends with a reason');
+select fixture.check_ok((select d.actor=fixture.id(30) and d.units=2 and d.expected=5 and d.held=1 and d.problems=0 and d.reason='The truck already left'
+  and d.dispatched_at=l.shipped_at from public.gc_loading_departures d join public.cargo_loads l on l.id=d.load_id where d.load_id=fixture.id(90)),'who, when, why and the real counts are kept');
+select fixture.check_ok(public.gc_loading_board_v1(fixture.id(90),fixture.id(3),'checked',0) @>
+ '{"checked":2,"expected":5,"held":1,"problems":0,"ready":false,"dispatcher":"Manager 30","reason":"The truck already left"}','the record shows what was not scanned');
+select fixture.check_ok(jsonb_array_length(public.gc_loading_board_v1(fixture.id(90),fixture.id(3),'checked',0)->'rows')=2,'the scanned units stay listed');
+select fixture.denied($x$select fixture.send(90,31,'second click')$x$,'gc_loading_changed','a second manager cannot send it again');
+select fixture.denied($x$update public.gc_loading_departures set reason='changed later' where load_id=fixture.id(90)$x$,'42501','the reason cannot be edited');
+select fixture.denied($x$delete from public.gc_loading_departures where load_id=fixture.id(90)$x$,'42501','the reason cannot be removed');
+update public.cargo_load_items set pieces=5 where id=fixture.id(94);
+select fixture.check_ok((select pieces=5 from public.cargo_load_items where id=fixture.id(94)),'counts that were never verified can still be corrected');
+update public.cargo_loads set status='receiving',updated_by=fixture.id(30) where id=fixture.id(90);
+select fixture.denied('select fixture.ship(90,30)','gc_loading_incomplete','an old reason does not cover a reopened load');
+select fixture.check_ok((select shipped_at is null and loading_pass=2 from public.cargo_loads where id=fixture.id(90)),'a reopened load starts again');
+select fixture.send(90,31,'sent again by hand count',2);
+select fixture.check_ok((select count(*)=2 from public.gc_loading_departures where load_id=fixture.id(90)),'both departures stay in the record');
+select fixture.send(92,30,'papers only, no labels');
+select fixture.check_ok((select units=0 and expected=0 and problems=1 from public.gc_loading_departures where load_id=fixture.id(92)),'goods without labels can leave with a reason');
+-- A complete load is an ordinary departure, even when the page sent a reason.
+select fixture.check_ok(fixture.scan(53,n)->>'result'='loaded','last load unit '||n) from generate_series(15,22)n;
+select fixture.check_ok((public.gc_loading_balance_v1(fixture.id(53))->>'ready')::boolean,'nothing left to scan');
+select fixture.send(53,30,'not needed any more');
+select fixture.check_ok((select units=8 and reason is null and expected is null from public.gc_loading_departures where load_id=fixture.id(53)),'a complete load keeps no reason');
+select fixture.denied('update public.cargo_load_items set boxes=9 where id=fixture.id(65)','gc_loading_changed','a verified departure stays locked');
 reset role;
 rollback;

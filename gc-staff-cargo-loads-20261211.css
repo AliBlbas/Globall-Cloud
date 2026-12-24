@@ -200,6 +200,7 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
 .gc-lr-live-status p{margin:4px 0 0}
 .gc-lr-live-status .gc-lr-matched{display:flex;align-items:center;gap:7px;font-size:14px;color:#76ebc3}
 .gc-lr-matched bdi{font-size:17px;font-weight:800}
+.gc-lr-live-status .gc-lr-unread{color:#ffda85;font-size:14px}
 @media (prefers-reduced-motion:reduce){.gc-lr-live-frame.hit,.gc-lr-live-frame.again{animation:none}}
 
 /* carton stickers */
@@ -433,7 +434,7 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
 .gc-lr-pair.gc-lr-wide{grid-template-columns:minmax(0,1fr)}
 .gc-lr-pair bdi span,.gc-lr-panel .gc-lr-code{display:inline-block;white-space:nowrap;direction:ltr}
 .gc-lr-panel #gcLrQuestion{font-size:16px;font-weight:700;text-wrap:balance}
-.gc-lr-panel #gcLrGuidance{font-size:14px;color:#d6edf8}
+.gc-lr-panel :is(#gcLrGuidance,#gcLrCovers){font-size:14px;color:#d6edf8}
 .gc-lr-panel .gc-lr-unknown{color:#ffd48b;font-size:14px}
 .gc-lr-choices{display:flex;flex-wrap:wrap;gap:10px}
 .gc-lr-choices button{display:block;flex:1 1 100px;min-height:49px;padding:10px 12px;border:1px solid #516579;border-radius:12px;background:#1b3447;color:#eff8ff;font:inherit;font-size:15px;font-weight:750;cursor:pointer;touch-action:manipulation}
@@ -587,6 +588,15 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
 .gcld .gcld-tools{justify-content:center}
 .gcld [data-ld-ship]{min-height:46px}
 .gcld [data-ld-ship]:disabled{opacity:.58;cursor:not-allowed}
+.gcld-why[hidden]{display:none}
+.gcld-why summary{display:flex;align-items:center;justify-content:center;min-height:44px;cursor:pointer;color:var(--muted);font-weight:700;list-style:none;text-decoration:underline;text-underline-offset:5px}
+.gcld-why summary::-webkit-details-marker{display:none}
+.gcld-why form{display:grid;gap:8px;padding:14px;border:1px solid var(--line2);border-radius:14px}
+.gcld-why p,.gcld-why small{margin:0;line-height:1.75;color:var(--muted)}
+.gcld-why label{font-weight:750}
+.gcld-why textarea{width:100%;min-height:84px;font-size:16px;resize:vertical}
+.gcld-why .btn{min-height:46px}
+.gcld-state [data-ld-reason]{overflow-wrap:anywhere}
 .gcld [data-ld-form]{display:flex;gap:8px;flex-wrap:nowrap}
 .gcld [data-ld-form] input{flex:1;min-width:0;font-size:16px}
 .gcld [data-ld-form] .btn{flex:0 0 auto}

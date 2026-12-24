@@ -1213,7 +1213,7 @@
     prealert: 'پارسێلەکە پێشوەختە بۆ کڕیارێکی تر تۆمارکراوە',
     unknown: 'ژمارەی گەیاندن بپشکنە',
   };
-  function confirmCustomer({ selected, name, tracking, info, anchor, onWarn, prealert, unknown, retry = true }) {
+  function confirmCustomer({ selected, name, tracking, info, anchor, onWarn, prealert, unknown, retry = true, covers = false }) {
     const check = customerCheck(selected, info);
     const reason = prealert ? 'prealert' : check.reason || (unknown ? 'unknown' : '');
     if (!reason) return Promise.resolve('accept');
@@ -1226,12 +1226,13 @@
       dialog.setAttribute('role', 'alertdialog');
       dialog.setAttribute('aria-modal', 'true');
       dialog.setAttribute('aria-labelledby', 'gcLrWarning');
-      dialog.setAttribute('aria-describedby', 'gcLrDetails gcLrGuidance gcLrQuestion');
+      dialog.setAttribute('aria-describedby', 'gcLrDetails gcLrGuidance gcLrCovers gcLrQuestion');
       dialog.innerHTML = '<div class="gc-lr-panel"><h2 id="gcLrWarning"></h2>'
         + '<div id="gcLrDetails"><p class="gc-lr-number"><span>ژمارەی پارسێل</span><bdi dir="ltr" translate="no"></bdi></p>'
         + '<div class="gc-lr-pair"><div><span class="gc-lr-source"></span><bdi translate="no"></bdi></div>'
         + '<div><span>کڕیاری هەڵبژێردراو</span><bdi translate="no"></bdi></div></div></div>'
         + '<p id="gcLrGuidance" hidden></p>'
+        + '<p id="gcLrCovers" hidden><span>وەڵامی «بەڵێ» بۆ هەموو لیبڵە نەخوێندراوەکانی ئەم سکانەیە.</span> <span>ئەگەر کۆدی کڕیارێکی تر دیار بێت، دیسان دەپرسێت.</span></p>'
         + '<p class="gc-lr-unknown">دڵنیابە ئەمە ژمارەی گەیاندنە، ژمارەی داواکاری یان کاڵا نییە.</p>'
         + '<p id="gcLrQuestion"></p><div class="gc-lr-choices">'
         + '<button type="button" data-decision="skip" autofocus></button>'
@@ -1255,6 +1256,9 @@
       $('.gc-lr-pair div:last-child bdi').textContent = chosen;
       if ([...check.codes, check.expected].some(code => code.length > 7)) $('.gc-lr-pair').classList.add('gc-lr-wide');
       $('.gc-lr-unknown').hidden = !unknown;
+      $('#gcLrCovers').hidden = !covers;
+      // Without the text reader nothing can notice another customer's code.
+      $('#gcLrCovers span:last-child').hidden = Boolean(info?.ocrIssue);
       if (retry && (reason === 'missing' || reason === 'uncertain')) {
         const tip = $('#gcLrGuidance');
         tip.hidden = false;

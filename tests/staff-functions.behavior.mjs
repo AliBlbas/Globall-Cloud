@@ -683,6 +683,35 @@ ok('cargo line removal by a manager also removes its photos', r.status===200 && 
   r=await post(warehouse,scan)
   ok('wrong barcode in response is never a success',r.status>=400,JSON.stringify(r))
 }
+// A manager can send an unfinished load, but only with a written reason and through the locked database action.
+{
+  const send=(who,data)=>post(who,{action:'set_load_status',data:{id:L1,status:'shipped',pass:1,...data}})
+  const asked=()=>(fixtures.__rpc||[]).filter(x=>x.name==='gc_dispatch_with_reason_v1')
+  const direct=()=>fixtures.__writes.some(x=>x.table==='cargo_loads')
+  const reply=()=>{fixtures.__rpcResults.gc_dispatch_with_reason_v1=()=>({...fixtures.cargo_loads.find(l=>l.id===L1),status:'shipped',shipped_at:'2026-12-24T19:30:00Z'})}
+  for(const who of ['admin','super_admin']) {
+    reset();reply();r=await send(who,{reason:'  The truck already left  ',p_actor:L3})
+    ok(who+' sends with a reason',r.status===200&&r.body.load.status==='shipped'&&asked().length===1&&!direct(),JSON.stringify(r))
+    const a=asked()[0]?.args||{}
+    ok(who+' reason carries the load, the pass and the signed-in manager',a.p_load===L1&&a.p_pass===1&&a.p_reason==='The truck already left'&&a.p_actor&&a.p_actor!==L3,JSON.stringify(a))
+    ok(who+' reason is written to the activity log',fixtures.__writes.some(w=>w.table==='staff_activity_log'&&JSON.stringify(w.v).includes('The truck already left')),JSON.stringify(fixtures.__writes))
+  }
+  for(const who of ['warehouse_uae','accountant','warehouse_erbil','ops-dubai']) {
+    reset();reply();r=await send(who,{reason:'The truck already left'})
+    ok(who+' cannot use a reason',r.status===403&&!asked().length&&!direct(),JSON.stringify(r))
+  }
+  for(const reason of ['','  no ','x'.repeat(501),42,null]) {
+    reset();reply();r=await send('admin',{reason})
+    ok('reason is checked: '+String(reason).slice(0,6),r.status===400&&r.body.code==='reason_required'&&!asked().length&&!direct(),JSON.stringify(r))
+  }
+  for(const pass of [undefined,2,'1']) {
+    reset();reply();r=await send('admin',{reason:'The truck already left',pass})
+    ok('a reason does not excuse a stale page '+pass,r.status===409&&!asked().length,JSON.stringify(r))
+  }
+  reset();fixtures.__rpcErrors={gc_dispatch_with_reason_v1:{code:'P0001',message:'gc_loading_changed'}}
+  r=await send('admin',{reason:'The truck already left'});delete fixtures.__rpcErrors
+  ok('two managers at once: the second is told that the load changed',r.status===409&&r.body.code==='loading_changed',JSON.stringify(r))
+}
 // loads
 reset(); r = await post('warehouse_uae', { action:'create_load', data:{} })
 { const w = fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v
