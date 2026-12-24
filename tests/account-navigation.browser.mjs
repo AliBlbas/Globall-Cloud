@@ -149,7 +149,16 @@ try {
     const held = new Promise(resolve => { release = resolve; });
     await page.route('**/app/account-navigation.js*', async route => { await held; await route.fallback(); });
     await page.goto('/staff', { waitUntil:'commit' });
-    await page.waitForFunction(() => window.gcStaffIdentity?.id && document.getElementById('logoutBtn'));
+    const verified = () => page.waitForFunction(() => window.gcStaffIdentity?.id && document.getElementById('logoutBtn'),null,{polling:100});
+    await verified().catch(async error => {
+      const state = await page.evaluate(() => ({
+        ready:document.readyState, controller:!!window.__gcStaffEntryLoaderV1, sdk:!!window.supabase,
+        identity:!!window.gcStaffIdentity?.id, shell:!!document.getElementById('logoutBtn'),
+        painted:performance.getEntriesByType('paint').map(entry => entry.name),
+        scripts:performance.getEntriesByType('resource').filter(entry => entry.initiatorType === 'script').length,
+      }));
+      throw new Error('Sign-in was not verified while the file was held: ' + JSON.stringify(state),{cause:error});
+    });
     assert.equal(await page.evaluate(() => typeof window.gcAccountNavigation),'undefined');
     release();
     await page.waitForLoadState('domcontentloaded');
