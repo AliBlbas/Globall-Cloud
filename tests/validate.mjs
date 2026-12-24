@@ -585,15 +585,19 @@ console.log('English digits in the interface')
     /\/\*.*?(?:\*\/|$)/g,
   ]
   const skipped = /^(?:vendor|tests|scripts|supabase|docs|public|Build|imported-content|untitled)\//
-  const files = walk(ROOT, ['.js', '.css', '.html']).map((file) => relative(ROOT, file)).filter((file) => !skipped.test(file))
+  const files = [
+    ...walk(ROOT, ['.js', '.css', '.html']).map((file) => relative(ROOT, file)).filter((file) => !skipped.test(file)),
+    // Edge Functions write notifications and error messages that people read.
+    ...walk(join(ROOT, 'supabase/functions'), ['.ts']).map((file) => relative(ROOT, file)),
+  ]
   const found = []
   for (const file of files) {
     read(file).split('\n').forEach((line, index) => {
       if (otherDigit.test(ignored.reduce((text, pattern) => text.replace(pattern, ''), line))) found.push(`${file}:${index + 1}`)
     })
   }
-  if (found.length) fail(`${found.length} interface line(s) use Arabic-Indic or Persian digits instead of 0-9: ${found.join(', ')}`)
-  else ok(`${files.length} interface files write numbers with English digits`)
+  if (found.length) fail(`${found.length} interface or server message line(s) use Arabic-Indic or Persian digits instead of 0-9: ${found.join(', ')}`)
+  else ok(`${files.length} interface and server files write numbers with English digits`)
 
   // Kurdish and Arabic read right to left, so "from, arrow, to" needs ←. With → the route points back to its start.
   const reversed = files.flatMap((file) => read(file).split('\n')

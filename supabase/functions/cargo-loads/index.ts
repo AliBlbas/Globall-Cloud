@@ -1765,7 +1765,7 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any, scoped = 
   }
   if (scan.first_scan && packed) {
     notification = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${scan.parcel_id}:packed`, 'cargo_erbil_cartons', 'کارتۆنەکەت گەیشتە هەولێر',
-      `بار ${iso(load.load_code)} · ١ کارتۆن · ${iso(scan.packed.parcel_count)} پارسێل`)
+      `بار ${iso(load.load_code)} · 1 کارتۆن · ${iso(scan.packed.parcel_count)} پارسێل`)
   } else if (scan.first_scan && cartons.complete) {
     notification = await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil-cartons`, 'cargo_erbil_cartons', 'کارتۆنەکانت گەیشتنە هەولێر',
       `بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${iso(`${cartons.in_erbil}/${cartons.expected}`)} کارتۆن`)
