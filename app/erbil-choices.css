@@ -4,6 +4,7 @@
   --e-ink:var(--gb-ink,var(--text));--e-sub:var(--gb-sub,var(--text-2));
   --e-rule:var(--gb-border,var(--line-strong));--e-link:var(--gb-blue,var(--brand));
   --e-tint:color-mix(in srgb,var(--e-link) 7%,var(--e-card));
+  --e-main:var(--gce-main,#075987);--e-main-ink:var(--gce-main-ink,#fff);--e-focus:var(--gce-focus,#279cca);
   min-width:0;overflow-wrap:anywhere;color:var(--e-ink);font-size:15px;line-height:1.65;text-align:start
 }
 .gc-erbil [hidden]{display:none!important}
@@ -18,7 +19,7 @@
 .gc-erbil .gce-meta{gap:3px}
 .gc-erbil .gce-current{border-inline-start:4px solid var(--e-link)}
 .gc-erbil [data-state=hold]{border-inline-start:4px solid #d99531}
-.gc-erbil [data-state=forward]{border-inline-start:4px solid #069189}
+.gc-erbil [data-state=forward]{border-inline-start:4px solid var(--gce-sent,#069189)}
 .gc-erbil .gce-current>strong{font-weight:800;font-size:17px}
 .gc-erbil .gce-current>.gce-btn{justify-self:start}
 .gc-erbil bdi{unicode-bidi:isolate;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
@@ -30,10 +31,10 @@
   min-height:44px;padding:9px 14px;font:inherit;font-weight:700;text-align:center;line-height:1.5;
   background:var(--e-card);color:var(--e-link);border:1px solid var(--e-rule);border-radius:11px;cursor:pointer;
   max-width:100%;white-space:normal;gap:8px}
-.gc-erbil .gce-btn.gce-main,.gc-erbil .gce-btn[aria-pressed=true]{background:#075987;color:#fff;border-color:#075987}
+.gc-erbil .gce-btn.gce-main,.gc-erbil .gce-btn[aria-pressed=true]{background:var(--e-main);color:var(--e-main-ink);border-color:var(--e-main)}
 .gc-erbil .gce-btn:disabled{cursor:default;opacity:.66}
 .gc-erbil .gce-btn:not(:disabled):hover,.gc-erbil .gce-modes label:hover{border-color:var(--e-link)}
-.gc-erbil :focus-visible{outline:3px solid #279cca;outline-offset:2px}
+.gc-erbil :focus-visible{outline:3px solid var(--e-focus);outline-offset:2px}
 .gc-erbil .gce-tabs{margin-block-end:12px}
 .gc-erbil .gce-tabs .gce-btn{flex:1 1 auto}
 .gce-tabs .gce-btn span{font-size:14px;padding:1px 7px;border-radius:8px;background:color-mix(in srgb,currentColor 10%,transparent)}
@@ -56,15 +57,15 @@
   padding:9px 11px;text-align:start;box-sizing:border-box}
 .gc-erbil input:is([type=checkbox],[type=radio]){
   appearance:auto;width:20px!important;height:20px!important;min-height:0!important;flex:none;
-  accent-color:#0a7291;margin:2px 0 0!important;padding:0}
+  accent-color:var(--gce-tick,#0a7291);margin:2px 0 0!important;padding:0}
 .gc-erbil .gce-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
 .gc-erbil .gce-wide{grid-column:1/-1}
 .gc-erbil .gce-alert,.gc-erbil .gce-note,.gc-erbil .gce-saved,.gc-erbil [role=alert]{
   padding:10px 14px;border-radius:10px;margin-block:8px;font-size:14px;font-weight:600}
 .gc-erbil .gce-note{background:var(--e-tint);justify-content:space-between}
-.gc-erbil .gce-saved,.gc-erbil .gce-fresh{background:#d9f6eb;color:#064d3c}
+.gc-erbil .gce-saved,.gc-erbil .gce-fresh{background:var(--gce-good,#d9f6eb);color:var(--gce-good-ink,#064d3c)}
 .gc-erbil .gce-fresh{border-radius:8px;padding:3px 8px;justify-self:start;font-weight:650}
-.gc-erbil [role=alert],.gc-erbil .gce-alert{color:#813607;background:#fff0da}
+.gc-erbil [role=alert],.gc-erbil .gce-alert{color:var(--gce-alert-ink,#813607);background:var(--gce-alert,#fff0da)}
 .gc-erbil [role=alert] button{margin-inline-start:10px}
 .gc-erbil [aria-invalid=true]{outline:2px solid #c34a19}
 .gc-erbil .gce-history{margin-top:15px}
@@ -92,7 +93,7 @@
 .gc-erbil .gce-ages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding-block:4px 8px}
 .gc-erbil .gce-ages small{grid-column:1/-1;font-weight:600}
 .gc-erbil .gce-ages .gce-btn{display:flex;flex-wrap:wrap;gap:4px 9px;background:var(--e-tint);padding:7px;font-size:14px}
-.gc-erbil .gce-ages .gce-btn[aria-pressed=true]{background:#075987;color:white}
+.gc-erbil .gce-ages .gce-btn[aria-pressed=true]{background:var(--e-main);color:var(--e-main-ink)}
 .gc-erbil .gce-ages b{font-size:16px;font-variant-numeric:tabular-nums}
 .gc-erbil .gce-action,.gc-erbil .gce-age{font-weight:650;font-size:13px;line-height:1.65;justify-self:start}
 .gc-erbil .gce-action{color:var(--e-link)}
@@ -130,7 +131,7 @@
 #deliveryBook .gce-place-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #deliveryBook .gce-place-list button{flex-direction:column;gap:2px;padding:10px 4px;min-width:0;white-space:normal;overflow-wrap:anywhere}
 #deliveryBook h4{margin:0;font-size:16px}
-#deliveryBook .gce-place-list button[aria-pressed=true] :is(strong,span,bdi){color:#fff}
+#deliveryBook .gce-place-list button[aria-pressed=true] :is(strong,span,bdi){color:var(--e-main-ink)}
 #deliveryBook .gce-place-list span{font-size:13px;font-weight:500;max-width:100%}
 #deliveryBook .gce-check{margin-block-start:16px}
 #deliveryBook [data-address-remove]{border-color:currentColor;color:var(--danger,#b83131)}

@@ -109,3 +109,91 @@ export function brokenKurdishType(rootsSelector) {
   }
   return problems;
 }
+
+// Every visible place that still shows the daytime teal, for a page whose night colours are
+// navy and gold: text, icons, surfaces, lines, shadows, and what CSS draws before and after.
+export function tealIn(rootsSelector) {
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const read = colour => {
+    pen.clearRect(0, 0, 1, 1);
+    pen.fillStyle = '#000';
+    pen.fillStyle = colour;
+    pen.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
+    return [r, g, b, a / 255];
+  };
+  const isTeal = colour => {
+    const [r, g, b, a] = read(colour), top = Math.max(r, g, b), low = Math.min(r, g, b), spread = top - low;
+    if (a < .1 || top < 90 || spread / top < .3) return false;
+    const hue = top === r ? ((g - b) / spread + 6) % 6 : top === g ? (b - r) / spread + 2 : (r - g) / spread + 4;
+    return hue * 60 >= 165 && hue * 60 <= 200;
+  };
+  const colours = text => text.match(/(?:rgba?|color|oklab|oklch|lab|lch)\([^()]+\)/g) || [];
+  const problems = [];
+  for (const root of document.querySelectorAll(rootsSelector)) {
+    for (const el of [root, ...root.querySelectorAll('*')]) {
+      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      for (const part of ['', '::before', '::after']) {
+        const cs = getComputedStyle(el, part || null);
+        if (part && (cs.content === 'none' || cs.content === 'normal' || cs.display === 'none')) continue;
+        const own = part || el.closest('svg') || [...el.childNodes].some(n => n.nodeType === 3 && n.nodeValue.trim());
+        const found = {
+          text: own && !el.closest('svg') ? [cs.color] : [],
+          icon: el instanceof SVGGeometryElement || el instanceof SVGTextElement || el.localName === 'use' ? [cs.fill, cs.stroke] : [],
+          surface: [cs.backgroundColor, ...colours(cs.backgroundImage)],
+          line: ['Top', 'Right', 'Bottom', 'Left'].filter(side => parseFloat(cs[`border${side}Width`]) > 0 && cs[`border${side}Style`] !== 'none')
+            .map(side => cs[`border${side}Color`]),
+          shadow: colours(cs.boxShadow),
+          tick: el.matches('input[type=checkbox],input[type=radio]') && cs.accentColor !== 'auto' ? [cs.accentColor] : [],
+        };
+        for (const [what, list] of Object.entries(found)) {
+          const teal = list.find(colour => colour && colour !== 'none' && !colour.startsWith('url(') && isTeal(colour));
+          if (teal) problems.push(`${what} of ${el.localName}${el.id ? '#' + el.id : ''}${typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).join('.') : ''}${part} ${teal}`);
+        }
+      }
+    }
+  }
+  return [...new Set(problems)];
+}
+
+// The page's own ink colours against its own paper colours, below 7:1 (WCAG AAA).
+export function weakInk({ inks, papers }) {
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const light = name => {
+    pen.fillStyle = '#f0f';
+    pen.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    pen.fillRect(0, 0, 1, 1);
+    const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+    return .2126 * r + .7152 * g + .0722 * b;
+  };
+  return inks.flatMap(ink => papers.map(paper => {
+    const [x, y] = [light(ink), light(paper)].sort((a, b) => b - a), ratio = (x + .05) / (y + .05);
+    return ratio < 7 ? `${ink} on ${paper} ${ratio.toFixed(2)}:1` : '';
+  })).filter(Boolean);
+}
+
+// Example text inside empty fields, below 4.5:1 against the field itself.
+export function faintPlaceholdersIn(rootsSelector) {
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const over = (colours) => {
+    pen.fillStyle = '#fff';
+    pen.fillRect(0, 0, 1, 1);
+    for (const colour of colours) { pen.fillStyle = colour; pen.fillRect(0, 0, 1, 1); }
+    const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+    return .2126 * r + .7152 * g + .0722 * b;
+  };
+  const problems = [];
+  for (const root of document.querySelectorAll(rootsSelector)) {
+    for (const el of root.querySelectorAll('input[placeholder],textarea[placeholder]')) {
+      if (el.value || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      const field = getComputedStyle(el), stops = field.backgroundImage.match(/(?:rgba?|color|oklab|oklch)\([^()]+\)/g) || [field.backgroundColor];
+      const page = getComputedStyle(document.body).backgroundColor;
+      const worst = Math.min(...stops.map(stop => {
+        const paper = over([page, stop]), ink = over([page, stop, getComputedStyle(el, '::placeholder').color]);
+        return (Math.max(ink, paper) + .05) / (Math.min(ink, paper) + .05);
+      }));
+      if (worst < 4.5) problems.push(`«${el.placeholder.slice(0, 40)}» example text ${worst.toFixed(2)}:1`);
+    }
+  }
+  return problems;
+}
