@@ -23,7 +23,7 @@ html body [data-language-slot] {
 }
 html body [data-language-slot]:empty { display: none; }
 html body [data-language-slot]:hover { background: #148aaa12; }
-html body [data-language-slot]:focus-within { outline: 3px solid #128db4; outline-offset: 2px; }
+html body [data-language-slot]:focus-within { outline: 3px solid var(--focus-line, #128db4); outline-offset: 2px; }
 html body [data-language-slot] > svg { display: block; flex: none; pointer-events: none; }
 html body :is(#app, #appView, #authView, .nf-card) [data-language-slot] > select[data-site-lang] {
   position: absolute !important;

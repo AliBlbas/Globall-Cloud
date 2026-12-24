@@ -7,6 +7,7 @@ body:has(dialog.gc-care[open]){overflow:hidden}
 dialog.gc-care{
   --c-bg:#f5f8fc;--c-surface:#fff;--c-line:#cad9e6;--c-fg:#0e2946;--c-sub:#415773;
   --c-action:#045f84;--c-tint:#dcf4fa;--c-warn:#7a3b00;--c-paper:#fff0cf;--c-success:#135445;--c-ok:#d7f4ed;
+  --c-main:#065e89;--c-main-ink:#fff;--c-focus:#369bd8;
   color-scheme:light;background:var(--c-bg);color:var(--c-fg);border:1px solid var(--c-line);border-radius:18px;
   max-width:none;width:min(630px,calc(100vw - 22px));max-height:92vh;max-height:92dvh;padding:0;position:fixed;inset:0;
   margin:auto;overflow:hidden;box-shadow:0 18px 80px #00152548;font:500 15px/1.65 var(--font,system-ui,sans-serif)}
@@ -25,9 +26,9 @@ dialog.gc-care>header{flex:none;flex-wrap:nowrap;padding:12px 18px;background:va
 dialog.gc-care .cr-content{padding:16px 18px max(env(safe-area-inset-bottom),22px);overflow:auto;overscroll-behavior:contain}
 dialog.gc-care .cr-content>*+*{margin-top:14px}
 dialog.gc-care .cr-btn,dialog.gc-care .cr-item{display:inline-flex;align-items:center;justify-content:center;font:700 15px/1.5 var(--font,system-ui);background:var(--c-surface);color:var(--c-action);cursor:pointer;min-height:44px;border:1px solid var(--c-line);border-radius:12px;padding:9px 14px;text-align:center;max-width:100%}
-dialog.gc-care .cr-main{background:#065e89;border-color:#065e89;color:white}
+dialog.gc-care .cr-main{background:var(--c-main);border-color:var(--c-main);color:var(--c-main-ink)}
 dialog.gc-care [data-close-care]{width:44px;flex:none;font-size:23px;line-height:1}
-dialog.gc-care :focus-visible{outline:3px solid #369bd8;outline-offset:2px}
+dialog.gc-care :focus-visible{outline:3px solid var(--c-focus);outline-offset:2px}
 dialog.gc-care .cr-list,dialog.gc-care form,dialog.gc-care ol{display:grid;gap:12px;list-style:none;padding:0}
 dialog.gc-care label{display:grid;gap:5px;font-weight:650}
 dialog.gc-care :is(input,select,textarea){appearance:auto!important;box-shadow:none;border:1px solid var(--c-line);border-radius:10px;padding:10px 11px;display:block;background:var(--c-surface);color:var(--c-fg);font:inherit;font-weight:500;font-size:16px;min-height:46px;width:100%;max-width:100%}
