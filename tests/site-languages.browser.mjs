@@ -88,6 +88,22 @@ async function checkView(page, role, name, code) {
   assert.ok(result.overflow <= 1, name + ' overflow ' + result.overflow);
 }
 
+async function servicePages() {
+  const { page, context, errors } = await isolated();
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['services', 'china-to-erbil', 'dubai-to-iraq', 'usa-to-erbil', 'tracking', 'pricing']) {
+    await page.goto(`/${path}/`);
+    const result = await page.evaluate(() => ({
+      small: [...document.querySelectorAll('a')].filter(node => node.getBoundingClientRect().height < 43.5).map(node => node.textContent.trim()),
+      english: [...document.body.innerText.replace(/Globall Cloud|WhatsApp|QiCard|FIB|MSDS|CBM|GC/g, '').matchAll(/[a-z]+/gi)].map(match => match[0]),
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    }));
+    assert.deepEqual(result, { small: [], english: [], overflow: 0 }, path);
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 async function publicPages() {
   const { page, tab, context, errors } = await isolated();
   await page.goto('/');
@@ -434,6 +450,7 @@ async function recordsAndPrint() {
 }
 
 try {
+  await servicePages();
   await publicPages();
   await recoverLanguage();
   await secondFactor();
