@@ -396,8 +396,8 @@ export function loadSummary(load: any, items: any[], rateCard: any[], can: Caps)
     if (i.weight_kg !== null && i.weight_kg !== undefined) t.weight_kg = round2(t.weight_kg + Number(i.weight_kg))
     if (i.cbm !== null && i.cbm !== undefined) t.cbm = Math.round((t.cbm + Number(i.cbm)) * 1000) / 1000
     const measure = unit === 'cbm' ? i.cbm : i.weight_kg
-    if (measure === null || measure === undefined) t.unweighed++
-    if (i.rate_usd_per_kg === null || i.rate_usd_per_kg === undefined) t.unpriced++
+    if (measure == null || !Number.isFinite(Number(measure)) || Number(measure) <= 0) t.unweighed++
+    if (i.rate_usd_per_kg == null || !Number.isFinite(Number(i.rate_usd_per_kg)) || Number(i.rate_usd_per_kg) <= 0) t.unpriced++
     t.amount_usd = round2(t.amount_usd + Number(i.amount_usd || 0))
     byType.set(i.item_type, t)
   }
@@ -418,15 +418,16 @@ export function loadSummary(load: any, items: any[], rateCard: any[], can: Caps)
     const rate = carrierFor(t.item_type)
     t.carrier_usd_per_kg = rate
     t.carrier_cost_usd = rate === null ? null : round2(qty(t) * rate)
-    t.profit_usd = rate === null ? null : round2(t.amount_usd - t.carrier_cost_usd)
+    t.profit_usd = rate === null || t.unweighed > 0 || t.unpriced > 0 ? null : round2(t.amount_usd - t.carrier_cost_usd)
     if (rate === null) missingCarrier++
     carrier += t.carrier_cost_usd ?? 0
     amount += t.amount_usd
   }
   if (load.final_cost_usd != null) carrier = Number(load.final_cost_usd)
+  const profitReady = items.length > 0 && types.every(t => t.unweighed === 0 && t.unpriced === 0) && (load.final_cost_usd != null || missingCarrier === 0)
   Object.assign(total, {
     amount_usd: round2(amount), amount_iqd: Math.round(amount * fx), carrier_cost_usd: round2(carrier),
-    profit_usd: round2(amount - carrier), profit_iqd: Math.round((amount - carrier) * fx),
+    profit_usd: profitReady ? round2(amount - carrier) : null, profit_iqd: profitReady ? Math.round((amount - carrier) * fx) : null,
     unpriced: types.reduce((s, t) => s + t.unpriced, 0), missing_carrier_rates: load.final_cost_usd == null ? missingCarrier : 0,
     paid_usd: round2(items.filter((i) => i.payment_status === 'paid').reduce((s, i) => s + Number(i.amount_usd || 0), 0)),
     fx_iqd_per_usd: fx,
