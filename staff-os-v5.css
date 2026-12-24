@@ -103,3 +103,6 @@
   .customer-control-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
   .customer-control-toolbar .field{width:100%;min-width:0}
 }
+/* The console is still putting its header and section styles in place, which moves everything in the
+   section. Show the section when that is done (see staff-os-v5-enhancement-loader). */
+.gc-settling #view>:not(.empty){visibility:hidden!important}

@@ -316,6 +316,29 @@ async function customer() {
   await context.close();
 }
 
+// On a slow connection the dashboard waits for the server for seconds, and a reply can fail.
+async function staffWaiting() {
+  const held = [];
+  const { page, context, errors } = await staffPage(browser, { tab: 'overview', width: 390, beforeNavigate: page =>
+    page.route(url => url.pathname.startsWith('/functions/v1/') && /^(shipments|alerts|customers|finance|quote_requests|task|log|outbox)$/.test(url.searchParams.get('kind')), route =>
+      route.request().method() === 'GET' ? new Promise(done => held.push(() => done(route.fulfill({
+        status: 503, json: { error: 'Synthetic reply unavailable' }, headers: { 'access-control-allow-origin': '*' } })))) : route.fallback()) });
+  await page.locator('.gc-customer-bridge-panel .pill.cyan').waitFor();
+  for (const code of ['ar', 'en']) {
+    await choose(page, code);
+    await checkView(page, 'staff', 'overview-waiting', code);
+  }
+  assert.ok(held.length > 5, 'the dashboard still waits for the server');
+  held.forEach(reply => reply());
+  await page.locator('.gc-dashboard-health').waitFor();
+  for (const code of ['ar', 'en']) {
+    await choose(page, code);
+    await checkView(page, 'staff', 'overview-failed', code);
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 async function staff() {
   const { page, context, errors } = await staffPage(browser, { tab: 'overview', width: 390 });
   const open = async tab => {
@@ -457,6 +480,8 @@ try {
   console.log('Public language, tracking, two-factor challenge and cross-tab preference checks passed.');
   await customer();
   console.log('Customer language, form and notification checks passed.');
+  await staffWaiting();
+  console.log('The staff dashboard is translated while it waits and when a reply fails.');
   await staff();
   await recordsAndPrint();
   console.log('Saved profile, original messages, filtered receipts, bilingual A4 and thermal print checks passed.');
