@@ -261,7 +261,7 @@ em[data-count]:empty { display: none; }
 .auth-brand > * { position: relative; }
 .auth-brand-top { display: flex; align-items: center; gap: 12px; }
 .auth-brand-top strong { display: block; font-size: 18px; letter-spacing: 0; }
-.auth-brand-top small { color: #8fb1cf; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+.auth-brand-top small { color: #c3d9ec; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .auth-hero .eyebrow { color: var(--cyan-300); direction: ltr; text-align: right; }
 .auth-hero h1 { margin-top: 10px; font-size: clamp(32px, 4vw, 50px); font-weight: 900; line-height: 1.2; }
 .auth-hero h1 span { background: linear-gradient(90deg, var(--amber-400), var(--cyan-300)); -webkit-background-clip: text; background-clip: text; color: transparent; }

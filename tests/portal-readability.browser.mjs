@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { launchStaffBrowser, onlySiteGet } from './harness/staff-page.mjs';
 import { installMocks, seedSession } from './harness/mock-supabase.mjs';
-import { unreadableIn } from './harness/readable.mjs';
+import { brokenKurdishType, unreadableIn } from './harness/readable.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const views = ['overview','shipments','cargo','warehouse','requests','finance','messages','notifications','settings'];
@@ -48,7 +48,10 @@ try {
       await page.locator(`#appView [data-view="${view}"]:visible`).waitFor();
       await page.waitForTimeout(350);
       for (const problem of await page.evaluate(unreadableIn, 'body')) problems.push(`${theme} ${view}: ${problem}`);
-      if (theme === 'light') for (const problem of await page.evaluate(smallTargets)) problems.push(`${view} too small: ${problem}`);
+      if (theme === 'light') {
+        for (const problem of await page.evaluate(smallTargets)) problems.push(`${view} too small: ${problem}`);
+        for (const problem of await page.evaluate(brokenKurdishType, 'body')) problems.push(`${view}: ${problem}`);
+      }
     }
     await context.close();
   }

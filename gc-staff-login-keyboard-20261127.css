@@ -232,3 +232,8 @@ html.gc-staff-login-active body.gc-staff-login-active #app > main.login {
   opacity:1!important;
   pointer-events:auto!important;
 }
+
+/* Kurdish and Arabic letters join: no code font and no extra spacing on the login card. */
+html body.gc-staff-os-shell.gc-staff-page #app > .login :is(h1,.eyebrow) { letter-spacing:0!important; }
+html body.gc-staff-os-shell.gc-staff-page #app > .login .eyebrow { font-family:inherit!important; font-size:12px!important; }
+html body.gc-staff-os-shell.gc-staff-page #app > .login #loginBtn { min-height:48px!important; font-size:15px!important; }

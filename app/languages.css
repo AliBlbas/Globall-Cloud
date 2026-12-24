@@ -143,3 +143,6 @@ html[data-gc-theme="light"] body.gc-staff-os-shell #app .gc-main .topbar .top-ac
 }
 html[dir="ltr"] body .gc-rl-panel { direction: ltr; text-align: start; }
 html[dir="ltr"] body .gc-rl-panel .gc-rl-record { text-align: start; }
+
+/* Kurdish and Arabic letters join, so extra spacing pulls words apart and tight spacing crushes them. */
+html:is([lang="ckb"], [lang="ar"]) body :is(h1, h2, h3, .eyebrow, .auth-brand-top small) { letter-spacing: 0; }
