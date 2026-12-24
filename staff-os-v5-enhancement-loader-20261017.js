@@ -54,24 +54,35 @@
     '/gc-staff-tracking-intake.js?v=20261221-load-1'
   ];
 
-  const loadStyle = (href) => {
-    let link = document.querySelector('link[data-gc-enhancement-style="' + href + '"]');
-    if (link) {
-      // Re-append existing styles so the final command-system layer wins the cascade.
-      document.head.appendChild(link);
-      return;
-    }
-    link = document.querySelector('link[href="' + href + '"]');
-    if (link) {
-      link.dataset.gcEnhancementStyle = href;
-      document.head.appendChild(link);
-      return;
-    }
-    link = document.createElement('link');
+  // Resolves when the browser has applied the file, or has given up on it.
+  const loadStyle = (href) => new Promise((resolve) => {
+    const current = document.querySelector('link[data-gc-enhancement-style="' + href + '"]') ||
+      document.querySelector('link[href="' + href + '"]');
+    // Re-append existing styles so the final command-system layer wins the cascade.
+    // Moving a link makes Safari drop its rules until the file is read again, so the
+    // page would jump. Add a copy last and remove the first one when the copy is ready.
+    const link = current ? current.cloneNode() : document.createElement('link');
     link.rel = 'stylesheet';
     link.href = href;
     link.dataset.gcEnhancementStyle = href;
+    link.onload = () => { current?.remove(); resolve(); };
+    link.onerror = () => { if (current) link.remove(); resolve(); };
     document.head.appendChild(link);
+  });
+
+  // The header, navigation and section styles arrive just after sign-in and move everything
+  // below them. staff-os-v5.css hides the section while this class is set, so nobody taps a
+  // button that is about to move. The time limit keeps a slow file from hiding the section.
+  const LAST_HEADER_SCRIPT = '/gc-staff-mobile-dock-20261016.js';
+  let settling = 0;
+  const holdSection = () => {
+    if (settling) return;
+    document.body.classList.add('gc-settling');
+    settling = setTimeout(showSection, 1500);
+  };
+  const showSection = () => {
+    clearTimeout(settling);
+    document.body.classList.remove('gc-settling');
   };
 
   const loadOne = (src, retry = false) => new Promise((resolve) => {
@@ -116,7 +127,7 @@
   // Overlap a small window of same-origin downloads only after sign-in.
   // Preload never executes a file. loadOne retains control of dependency
   // order, its single retry, and per-script failure reporting.
-  const loadInOrder = async () => {
+  const loadInOrder = async (stylesReady) => {
     const pending = new Map();
     const preload = document.createElement('link').relList?.supports?.('preload');
     const windowSize = !preload ? 1 : navigator.connection?.saveData ? 2 : 5;
@@ -137,6 +148,7 @@
         const execution = loadOne(enhancementScripts[i]);
         if (i === 0) for (let j = 1; j < windowSize; j++) warm(j);
         await execution;
+        if (enhancementScripts[i].startsWith(LAST_HEADER_SCRIPT + '?')) void stylesReady.then(() => requestAnimationFrame(showSection));
         pending.get(i)?.remove();
         pending.delete(i);
         if (windowSize > 1) warm(i + windowSize);
@@ -151,9 +163,9 @@
     if (!document.querySelector('.gc-shell')) return;
     window.__gcStaffEnhancementsLoading = true;
     window.__gcStaffEnhancementFailures = [];
-    enhancementStyles.forEach(loadStyle);
+    const stylesReady = Promise.all(enhancementStyles.map(loadStyle));
     try {
-      await loadInOrder();
+      await loadInOrder(stylesReady);
       // The command deck is intentionally re-appended after runtime bridges.
       loadStyle('/gc-staff-command-deck-20261023.css?v=20261120-2');
       loadStyle('/gc-staff-mobile-finance-fix-20261120.css?v=1');
@@ -181,6 +193,7 @@
       }
       if (!document.querySelector('.gc-shell') || loadScheduled) return false;
 
+      holdSection();
       loadScheduled = true;
       setTimeout(async () => {
         loadScheduled = false;
@@ -191,7 +204,7 @@
         }
         if (window.__gcStaffEnhancementsLoaded) stopObserver();
         else attemptLoad();
-      }, 250);
+      }, 0);
       return true;
     };
 
