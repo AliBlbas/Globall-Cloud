@@ -2281,6 +2281,160 @@ fixtures.staff = savedStaff
   Object.assign(fixtures,saved)
 }
 
+// ---- private WhatsApp group links (fictional values, no network or sends)
+{
+  const save = {...fixtures}
+  const dir = [{id:'cwa1',gc_code:'GC-1150',code:'GC-1150',auth_user_id:'wa1',is_active:true},
+    {id:'cwa2',gc_code:'GC-1151',code:'GC-1151',auth_user_id:'wa2',is_active:true},
+    {id:'cwa3',gc_code:'GC-1152',code:'GC-1152',auth_user_id:'wa3',is_active:false}]
+  const first='https://chat.whatsapp.com/FictionalTestGroupA1234', second='https://chat.whatsapp.com/FictionalTestGroupB1234'
+  fixtures.customer_directory=dir
+  fixtures.customer_whatsapp_group_links=[{customer_id:'cwa1',gc_code:'GC-1150',invite_url:first},{customer_id:'cwa2',gc_code:'GC-1151',invite_url:second}]
+  fixtures.__writes=[]
+  const aa=await load('account-admin')
+  const post=(who,action,data)=>call(aa,who,'account-admin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'customer',action,data})})
+  const ref={id:'cwa1',gc_code:'GC-1150'}
+  for(const role of ['admin','warehouse','accountant','operations']) {
+    const a=await post(role,'group_link_get',ref)
+    const b=await post(role,'group_link_set',{...ref,expected:first,confirm_code:'GC-1150',invite_url:second})
+    ok('group link access blocked for '+role,a.status===403&&b.status===403)
+  }
+  let r=await post('super_admin','group_link_get',ref)
+  ok('owner gets only selected GC group',r.status===200&&r.body.invite_url===first)
+  r=await post('super_admin','group_link_get',{...ref,gc_code:'GC-1151'})
+  ok('wrong exact GC refused',r.status===409&&!r.body.invite_url)
+  for(const invite_url of ['https://chat.whatsapp.com.evil.test/FictionalTestGroupA1234','javascript:alert(1)','https://chat.whatsapp.com/short']){
+    r=await post('super_admin','group_link_set',{...ref,expected:first,confirm_code:'GC-1150',invite_url})
+    ok('invalid invite rejected',r.status===400)
+  }
+  r=await post('super_admin','group_link_set',{...ref,expected:second,confirm_code:'GC-1150',invite_url:null})
+  ok('stale link save rejected',r.status===409)
+  r=await post('super_admin','group_link_set',{...ref,expected:first,confirm_code:'GC-1151',invite_url:null})
+  ok('wrong confirmation rejected',r.status===409)
+  ok('refusals did not write anything',fixtures.__writes.length===0)
+  r=await post('super_admin','group_link_set',{...ref,expected:first,confirm_code:'GC-1150',invite_url:'https://chat.whatsapp.com/FictionalThirdGroup1234?mode=share'})
+  ok('canonical invite saved to link table only',r.status===200&&r.body.invite_url==='https://chat.whatsapp.com/FictionalThirdGroup1234'&&fixtures.__writes.filter(w=>w.table==='customer_whatsapp_group_links').length===1&&!fixtures.__writes.some(w=>w.table==='customer_directory'||w.table==='notification_outbox'))
+  ok('raw link not audited',!JSON.stringify(fixtures.__writes.filter(w=>w.table!=='customer_whatsapp_group_links')).includes('Fictional'))
+  const cs=await load('customer-self')
+  const get=(who,data)=>call(cs,who,'customer-self',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'whatsapp_group_link',data})})
+  r=await get('wa1',{id:'cwa2',gc_code:'GC-1151'})
+  ok('customer cannot select another group',r.status===200&&r.body.invite_url===first)
+  r=await get('wa2',{id:'cwa1',gc_code:'GC-1150'})
+  ok('second customer sees own group',r.status===200&&r.body.invite_url===second)
+  r=await get('wa3',{})
+  ok('inactive customer cannot access links',r.status===403&&!r.body.invite_url&&dir[2].is_active===false)
+  dir[0].gc_code=dir[0].code='GC-1153'
+  r=await get('wa1',{})
+  ok('old link not returned after GC changes',r.status===200&&r.body.invite_url===null)
+  for(const k of Object.keys(fixtures))delete fixtures[k]
+  Object.assign(fixtures,save)
+}
+
+// ---- Group-title roster preview: read-only, exact matching, never account creation.
+{
+  const saved={...fixtures}
+  const aa=await load('account-admin')
+  const post=(who,titles)=>call(aa,who,'account-admin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'customer',action:'group_link_preview',data:{titles}})})
+  fixtures.customer_directory=Array.from({length:1150},(_,i)=>({id:'fixture-wa-'+i,code:'GC-'+(800001+i),gc_code:'GC-'+(800001+i),normalized_gc_code:'GC-'+(800001+i),is_active:i%2===0,auth_user_id:i===0?'fictional-owner':null,name:'not returned',phone:'not returned'}))
+  fixtures.__writes=[]
+  fixtures.__ors=[];
+  let r=await post('super_admin',fixtures.customer_directory.map(c=>c.gc_code).join('\n'))
+  ok('1150 exact titles reviewed together',r.status===200&&r.body.summary.matched===1150&&r.body.rows.length===1150)
+  ok('1150 group codes use 12 exact directory requests',fixtures.__ors.filter(q=>q.table==='customer_directory').length===12)
+  let active=0,peak=0
+  fixtures.__waitRead=async table=>{if(table!=='customer_directory')return;active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,15));active--}
+  r=await post('super_admin',fixtures.customer_directory.map(c=>c.gc_code).join('\n'))
+  delete fixtures.__waitRead
+  ok('directory lookup stays bounded with four simultaneous reads',r.status===200&&peak===4)
+  fixtures.__ors=[]
+  r=await post('super_admin','GC-800001\nGCN-800001 China\nGCN-800002\nGC-800003 GCN-800002')
+  ok('GCN China group kept separate, same digits do not match GC',r.status===200&&r.body.rows.map(x=>x.status).join(',')==='matched,china_unmapped,china_unmapped,multiple_codes'&&r.body.rows[1].gc_code==='GCN-800001'&&r.body.rows[1].has_account===null)
+  ok('GCN lookup preserves the full prefix',JSON.stringify(fixtures.__ors).includes('GCN-800001'))
+  r=await post('super_admin','Example GC-800001\nExampleGC-800001\nExample-GC-800001\nGC-800001 ExampleGC-800002\nOperations')
+  ok('joined and name-first group codes review only',r.status===200&&r.body.rows.map(x=>x.status).join(',')==='check_title,check_title,check_title,multiple_codes,invalid'&&r.body.rows.every(x=>x.gc_code===null))
+
+  ok('review omits PII and raw account IDs',!JSON.stringify(r.body).includes('fictional-owner')&&!JSON.stringify(r.body).includes('not returned'))
+  r=await post('super_admin','GC-800001 Nj\nGC-800002\nGC-800003\nGC-800003 duplicate\nGC-900000\nGC-800001GC-800002\nGC-800004 GC-800005\nGC-800006 7\nGC-٨٠٠٠٠٧')
+  const expect=['matched','matched','duplicate','duplicate','missing','multiple_codes','multiple_codes','check_title','matched']
+  ok('suffix, duplicates, missing, ambiguous input and mixed digits distinguished',r.status===200&&r.body.rows.map(x=>x.status).join(',')===expect.join(','))
+  ok('active and unlinked status separate',r.body.rows[0].active===true&&r.body.rows[0].has_account===true&&r.body.rows[1].active===false&&r.body.rows[1].has_account===false)
+  fixtures.customer_directory.push({...fixtures.customer_directory[0],id:'duplicate-fixture'})
+  r=await post('super_admin','GC-800001')
+  ok('ambiguous directory codes cannot be selected',r.status===200&&r.body.rows[0].status==='ambiguous')
+  fixtures.customer_directory[1].code='GC-955555'
+  r=await post('super_admin','GC-800002\nGC-955555')
+  ok('conflicting canonical and legacy codes are not matches',r.status===200&&r.body.rows.every(x=>x.status==='ambiguous'))
+  r=await post('admin','GC-800001')
+  ok('non owner cannot review group codes',r.status===403)
+  r=await post('super_admin','GC-800001\n'.repeat(2001))
+  ok('large lists bounded',r.status===400)
+  ok('all previews read-only',fixtures.__writes.length===0)
+  for(const k of Object.keys(fixtures))delete fixtures[k]
+  Object.assign(fixtures,saved)
+}
+
+// ---- Bulk group invite preview and explicit selected-only insert.
+{
+  const saved={...fixtures}
+  const aa=await load('account-admin')
+  const post=(who,action,data)=>call(aa,who,'account-admin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'customer',action,data})})
+  const fixtureLink=n=>'https://chat.whatsapp.com/FictionalTestLink'+String(n).padStart(8,'0')
+  fixtures.customer_directory=Array.from({length:12},(_,i)=>({id:'fixture-link-'+i,gc_code:'GC-'+(880001+i),code:'GC-'+(880001+i),normalized_gc_code:'GC-'+(880001+i),is_active:i!==0,auth_user_id:null}))
+  fixtures.customer_whatsapp_group_links=[{customer_id:'fixture-link-4',gc_code:'GC-880005',invite_url:fixtureLink(5)},{customer_id:'fixture-link-6',gc_code:'GC-880007',invite_url:fixtureLink(7)}]
+  fixtures.__writes=[]
+  const rows=[1,2,3,4,5,6,7,8,9,10].map(n=>({gc_code:'GC-'+(880000+n),invite_url:fixtureLink(n)}))
+  rows[1].invite_url=fixtureLink(3);rows[3].invite_url='';rows[4].invite_url=fixtureLink(5);rows[5].invite_url=fixtureLink(7);rows[6].invite_url=fixtureLink(11);rows[7].invite_url='https://fake.test/'+fixtureLink(8);rows[8].gc_code='GC-999999';rows[9].gc_code='bogus'
+  const preview=await post('super_admin','group_link_import_preview',{rows})
+  const statuses=['ready','duplicate_link','duplicate_link','missing_link','same','link_used','existing','invalid_link','missing_customer','invalid_code']
+  ok('bulk invite categories precise',preview.status===200&&preview.body.rows.map(x=>x.status).join(',')===statuses.join(','))
+  ok('preview contains no raw link or account identifiers',!JSON.stringify(preview.body).includes('FictionalTestLink')&&!JSON.stringify(preview.body).includes('fixture-link'))
+  ok('preview no writes',fixtures.__writes.length===0)
+  const reg={gc_code:'GCN-880001',confirm_code:'GCN-880001',name:'Fictional China customer',identity_verified:true,is_active:false}
+  let regResult=await post('admin','china_customer_register',reg)
+  ok('non-super-admin China registration denied',regResult.status===403)
+  regResult=await post('super_admin','china_customer_register',{...reg,confirm_code:'GC-880001'})
+  ok('GC cannot confirm a GCN registration',regResult.status===400)
+  regResult=await post('super_admin','china_customer_register',{...reg,is_active:true})
+  ok('active China registration denied',regResult.status===400)
+  ok('denied registrations did not write',fixtures.__writes.length===0)
+  const chinaRows=[{gc_code:'GCN-880001',invite_url:fixtureLink(20)},{gc_code:'GC-880001',invite_url:fixtureLink(21)}]
+  const china=await post('super_admin','group_link_import_preview',{rows:chinaRows})
+  ok('China code is held even with a valid link and same GC digits',china.status===200&&china.body.rows[0].status==='china_unmapped'&&china.body.rows[1].status==='ready')
+  const chinaAttempt=await post('super_admin','group_link_import_apply',{rows:chinaRows,review_id:china.body.review_id,confirmed:true,selection:[1]})
+  ok('China row cannot be saved by selecting it manually',chinaAttempt.status===409&&fixtures.__writes.length===0)
+  const payload={rows,review_id:preview.body.review_id,confirmed:true,selection:[1]}
+  let r=await post('admin','group_link_import_apply',payload)
+  ok('non-owner bulk apply denied',r.status===403)
+  r=await post('super_admin','group_link_import_apply',{...payload,confirmed:false})
+  ok('bulk apply without explicit confirmation denied',r.status===409)
+  r=await post('super_admin','group_link_import_apply',{...payload,selection:[1,2]})
+  ok('ready plus duplicate selection is entirely denied',r.status===409&&fixtures.__writes.length===0)
+  r=await post('super_admin','group_link_import_apply',{...payload,review_id:'bad'})
+  ok('stale review denied',r.status===409&&fixtures.__writes.length===0)
+  r=await post('super_admin','group_link_import_apply',payload)
+  ok('selected inactive customer link saved without activation',r.status===200&&r.body.saved===1&&!fixtures.customer_directory[0].is_active&&fixtures.__writes.filter(x=>x.table==='customer_whatsapp_group_links').length===1)
+  ok('only private link insert and masked audit made',fixtures.__writes.every(x=>['customer_whatsapp_group_links','staff_activity_log'].includes(x.table))&&!JSON.stringify(fixtures.__writes.filter(x=>x.table==='staff_activity_log')).includes('FictionalTestLink'))
+  const assigned=fixtures.__writes.find(x=>x.table==='customer_whatsapp_group_links')?.v
+  ok('only confirmed row inserted',assigned?.length===1&&assigned[0].customer_id==='fixture-link-0')
+  fixtures.__writes=[]
+  regResult=await post('super_admin','china_customer_register',reg)
+  ok('GCN registration separate and inactive',regResult.status===200&&regResult.body.gc_code==='GCN-880001'&&regResult.body.is_active===false,JSON.stringify(regResult.body))
+  const registrationWrite=fixtures.__writes.find(x=>x.table==='customer_directory'&&x.op==='insert')?.v
+  const registered={id:'new-customer_directory',...registrationWrite}
+  fixtures.customer_directory.push(registered)
+  fixtures.customer_whatsapp_group_links.push(assigned[0]) // stub does not persist writes
+  ok('China registration writes directory and audit only',registered?.is_active===false&&registered.auth_user_id===null&&fixtures.__writes.every(x=>['customer_directory','staff_activity_log'].includes(x.table)))
+  regResult=await post('super_admin','china_customer_register',reg)
+  ok('duplicate China registration denied',regResult.status===409)
+  const after=await post('super_admin','group_link_import_preview',{rows:chinaRows})
+  ok('GCN exact customer has independent ready link',after.status===200&&after.body.rows[0].status==='ready'&&after.body.rows[1].status==='existing',JSON.stringify(after.body))
+  const applied=await post('super_admin','group_link_import_apply',{rows:chinaRows,review_id:after.body.review_id,confirmed:true,selection:[1]})
+  ok('China group link saves to GCN customer only',applied.status===200&&fixtures.__writes.some(x=>x.table==='customer_whatsapp_group_links'&&Array.isArray(x.v)&&x.v.some(v=>v.gc_code==='GCN-880001'&&v.customer_id===registered.id))&&registered.is_active===false,JSON.stringify(applied.body))
+
+  for(const k of Object.keys(fixtures))delete fixtures[k]
+  Object.assign(fixtures,saved)
+}
+
 // ---- retired stubs
 for (const n of ['rapid-responder','staff-v5-data']) { h = await load(n); const res = await h(new Request('https://x.test/f',{headers:{Authorization:'Bearer x'}})); const b = await res.json(); ok(`${n} returns 410`, res.status===410 && b.code==='endpoint_retired') }
 fs.rmSync(OUT, { recursive: true, force: true })

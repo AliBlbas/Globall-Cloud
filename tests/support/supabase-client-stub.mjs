@@ -33,7 +33,7 @@ export function createClient(url, key) {
       let inserted = null, patch = null
       // fixtures.__insertErrors = { table: [error, ...] } fails that many inserts into the table, in order.
       let insertError = null
-      const shaped = () => inserted ? [{ id: 'new-' + table, ...inserted }] : patch ? rows.map(r => ({ ...r, ...patch })) : rows
+      const shaped = () => inserted ? (Array.isArray(inserted) ? inserted.map((v,i)=>({id:'new-'+table+'-'+i,...v})) : [{ id: 'new-' + table, ...inserted }]) : patch ? rows.map(r => ({ ...r, ...patch })) : rows
       const slice = () => window ? shaped().slice(window[0], window[1] + 1) : shaped()
       const q = {
         select() { return q }, order(col) { (fixtures.__orders ??= []).push({ table, col }); return q }, limit() { return q },
@@ -55,7 +55,12 @@ export function createClient(url, key) {
         not(col, op, val) { if (op === 'is' && val === null) rows = rows.filter(r => r[col] !== null && r[col] !== undefined); return q },
         or(expr) {
           (fixtures.__ors ??= []).push({ table, expr })
-          // Only plain "col.eq.value" alternatives are evaluated; ilike/is.null alternatives are recorded but not applied.
+          // Only plain equality and validated list alternatives are evaluated.
+          const lists=[...String(expr).matchAll(/^(\w+)\.in\.\(([^()]+)\)(?=,|$)|,(\w+)\.in\.\(([^()]+)\)(?=,|$)/g)]
+          if(lists.length&&lists.map(m=>m[0]).join('')===String(expr)){
+            rows=rows.filter(r=>lists.some(m=>(m[2]||m[4]).split(',').includes(String(r[m[1]||m[3]]))))
+            return q
+          }
           const parts = String(expr).split(',').map(p => p.match(/^(\w+)\.eq\.(.+)$/))
           if (parts.length && parts.every(Boolean)) rows = rows.filter(r => parts.some(m => String(r[m[1]]) === m[2]))
           return q
@@ -67,7 +72,7 @@ export function createClient(url, key) {
           return fixtures.__dbError === table ? { data:null, error:{ message:'relation "secret_table" does not exist' } } : { data: shaped()[0] ?? null, error: null }
         },
         single: async () => { if (insertError) return { data: null, error: insertError }; const row = shaped()[0]; return { data: row ?? null, error: row ? null : { message: 'none' } } },
-        insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); if (v && !Array.isArray(v)) inserted = v; insertError = fixtures.__insertErrors?.[table]?.shift() ?? null; return q }, update(v) { (fixtures.__writes ??= []).push({ table, op:'update', v }); patch = v; return q }, upsert(v) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); return q },
+        insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); if (v) inserted = v; insertError = fixtures.__insertErrors?.[table]?.shift() ?? null; return q }, update(v) { (fixtures.__writes ??= []).push({ table, op:'update', v }); patch = v; return q }, upsert(v) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); return q },
         delete() { (fixtures.__writes ??= []).push({ table, op:'delete' }); return q },
         then(res, reject) {
           const finish = () => {

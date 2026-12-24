@@ -7,6 +7,7 @@
     "node": ">=20"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.3.15",
     "esbuild": "0.25.12",
     "typescript": "^5.9.3"
   },

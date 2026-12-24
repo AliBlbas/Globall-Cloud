@@ -24,12 +24,26 @@ for asset in re.findall(r'''(?:href|src)=["'](/[^?"']+)''', middleware):
     if not (root / asset.lstrip("/")).is_file():
         errors.append(f"middleware asset is missing: {asset}")
 
+# Only the root dependency installation is private tooling. Keep scanning
+# vendor files and both generated output directories, even if they contain
+# an accidentally copied node_modules subtree.
 for html_path in root.rglob("*.html"):
-    if ".git" in html_path.parts:
+    relative = html_path.relative_to(root)
+    if ".git" in relative.parts or relative.parts[0] == "node_modules":
         continue
     html = html_path.read_text(encoding="utf-8", errors="ignore")
     if re.search(r"\s+on(?:click|change|submit|keydown|keyup|input|load|error|focus|blur|mouseover|mouseout)\s*=", html, re.I):
         errors.append(f"inline event attribute found: {html_path.relative_to(root)}")
+
+# The Pages output must never include the database test runtime or its
+# dependency installation. This also catches accidental copying via app/vendor.
+for output_name in ("public", "Build"):
+    output = root / output_name
+    if not output.is_dir():
+        continue
+    for path in output.rglob("*"):
+        if path.name == "node_modules" or "pglite" in path.name.lower():
+            errors.append(f"test dependency found in Pages output: {path.relative_to(root)}")
 
 if errors:
     for error in errors:
