@@ -235,6 +235,9 @@
     signingOut: false,
     trackRequest: null,
     view: 'overview',
+    detailReturn: null,
+    detailRoute: '',
+    detailScope: '',
     shipmentFilter: 'all',
     cargoFilter: 'all',
     search: '',
@@ -287,12 +290,30 @@
     commercial: 'finance', payments: 'finance', activity: 'notifications', support: 'messages', records: 'documents',
     quotesPanel: 'requests', homeMetrics: 'overview',
   };
+  // Parse only our route names. The URL is untrusted; a detail id is resolved
+  // exclusively against the current signed-in account snapshot, never an API lookup.
+  const DETAIL_VIEWS = { load: 'cargo', shipment: 'shipments', receipt: 'warehouse' };
+  const detailAddress = () => {
+    const raw = window.location.hash.slice(1).split(/[?&]/)[0];
+    const at = raw.indexOf('/');
+    if (at < 0 || !Object.hasOwn(DETAIL_VIEWS, raw.slice(0, at))) return null;
+    const kind = raw.slice(0, at);
+    let id = '';
+    try { id = decodeURIComponent(raw.slice(at + 1)); } catch { /* invalid address */ }
+    if (id.length > 128 || /[\x00-\x1f\x7f]/.test(id)) id = '';
+    return { kind, id, view: DETAIL_VIEWS[kind], key: raw };
+  };
   const currentView = () => {
-    const hash = decodeURIComponent(window.location.hash.replace(/^#/, '')).split(/[?&]/)[0];
-    if (VIEWS[hash]) return hash;
-    if (LEGACY_HASHES[hash]) return LEGACY_HASHES[hash];
+    const route = detailAddress();
+    if (route) return route.view;
+    let hash = '';
+    try { hash = decodeURIComponent(window.location.hash.slice(1).split(/[?&]/)[0]); } catch { /* invalid old link */ }
+    if (Object.hasOwn(VIEWS, hash)) return hash;
+    if (Object.hasOwn(LEGACY_HASHES, hash)) return LEGACY_HASHES[hash];
     return 'overview';
   };
+  const detailLink = (kind, id, label) => id == null || id === '' ? '' :
+    `<a class="btn ghost sm" data-detail-link href="#${kind}/${esc(encodeURIComponent(String(id)))}">${esc(label)}</a>`;
   const closeSidebar = () => {
     byId('sidebar').classList.remove('is-open');
     document.querySelector('.scrim').hidden = true;
@@ -1027,7 +1048,7 @@
     if (!rows.length) byId('shipmentList').innerHTML = empty('box', all.length ? 'هیچ بارێک لەگەڵ ئەم گەڕانە ناگونجێت' : 'هێشتا هیچ بارێک نییە', all.length ? 'پاڵاوتنەکە بگۆڕە یان وشەیەکی تر تاقی بکەرەوە.' : 'کاتێک کاڵاکەت لە کۆگای دوبەی، چین یان ئەمریکا وەردەگیرێت، یان ستاف بارێک بۆ هەژمارەکەت تۆمار دەکات، لێرە دەردەکەوێت و دەزانیت ئێستا لە کوێیە.');
   };
 
-  const receiptHtml = (receipt) => {
+  const receiptHtml = (receipt, { detail = false } = {}) => {
     const photos = (Array.isArray(receipt.photos) ? receipt.photos : []).map(safeUrl).filter(Boolean);
     const cartons = Array.isArray(receipt.cartons) ? receipt.cartons : [];
     const count = Math.max(1, Number(receipt.carton_count || cartons.length || 1));
@@ -1046,6 +1067,7 @@
       ${cartons.length ? `<div class="cartons" aria-label="کۆدی کارتۆنەکان">${cartons.slice(0, 60).map((carton) => `<span>${esc(carton.carton_code || `${carton.carton_index || ''}/${carton.carton_total || count}`)}</span>`).join('')}${cartons.length > 60 ? `<span>+${cartons.length - 60}</span>` : ''}</div>` : ''}
       ${receipt.notes ? `<p class="muted" translate="no" dir="auto">${esc(receipt.notes)}</p>` : ''}
       ${photos.length ? photosHtml(photos, `بەڵگەی وەرگرتنی ${receipt.gc_code || ''}`) : '<p class="fine">وێنەی بەستراو بەردەست نییە.</p>'}
+      ${detail ? '' : detailLink('receipt', receipt.id, ct('وردەکاری پسوولە','تفاصيل الإيصال','Receipt details'))}
     </article>`;
   };
   const renderReceipts = () => {
@@ -1492,6 +1514,7 @@
           <div><h3>بار ${ltrText(first.load_code || '—')}</h3><small class="cargo-route">${esc(cargoRoute(first))}</small><small class="muted">${ltrText(num(group.length, 0))} جۆر · ${ltrText(num(boxes, 0))} کارتۆن${priced.length ? ` · کۆی نرخ ${ltrText(usd(totalUsd))} · ${ltrText(iqd(totalIqd))}` : ''}</small></div>
           <span class="pill ${tone}">${esc(statusText)}</span>
         </header>
+        ${detailLink('load', first.load_id, ct('وردەکاریی تەواوی بار','تفاصيل الشحنة كاملة','Full load details'))}
         ${onwardAction(group)}
         <div class="receipt-list">${html}</div>
       </section>`;
@@ -2282,6 +2305,7 @@
     if(state.accountBlocked){
       ++arrivalVersion;clearTimeout(arrivalTimer);plans.clear();drawArrivals();care?.close();
       closeDrawer();
+      state.detailRoute = ''; state.detailReturn = null;
       state.thread=null;
       state.newThread=false;
       byId('chatSubjectInput').value=byId('chatInput').value='';
@@ -2291,6 +2315,7 @@
     }else{
       if (hasCare(state.view) || !byId('drawer').hidden) mountCare();
       readArrivals();
+      openAddress();
     }
   };
 
@@ -2471,6 +2496,7 @@
     return `<iframe class="map-frame" title="شوێنی بار لەسەر نەخشە" loading="lazy" referrerpolicy="no-referrer" src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&amp;layer=mapnik&amp;marker=${la.toFixed(5)},${lo.toFixed(5)}"></iframe>`;
   };
   const openShipment = (id) => {
+    if (!state.workspace || !state.data || state.accountBlocked || state.resetting || state.signingOut) return;
     const shipment = (data().shipments || []).find((item) => String(item.id) === String(id));
     if (!shipment) return;
     const sid = String(shipment.id);
@@ -2490,7 +2516,8 @@
     byId('drawerTitle').dir = 'ltr';
     byId('drawerTitle').textContent = shipment.tracking_id || sid;
     byId('drawerBody').innerHTML = `
-      <section class="card">${stepsHtml(index)}${arrivalSlot('shipment',shipment)}${serviceActions('shipment',sid)}</section>
+      <section class="card">${stepsHtml(index)}${arrivalSlot('shipment',shipment)}${serviceActions('shipment',sid)}
+        ${detailAddress()?.kind === 'shipment' ? '' : detailLink('shipment', sid, ct('بەستەری وردەکاری بار','رابط تفاصيل الشحنة','Shipment detail link'))}</section>
       ${shipment.is_consolidated ? '<div class="banner">ئەمە بارێکی کۆکراوەیە؛ تەنها کاڵا و زانیاریی تایبەت بە هەژماری خۆت پیشان دەدرێت.</div>' : ''}
       <section class="card">
         <header class="card-head"><h3>پوختە</h3>${pill(shipment.status)}</header>
@@ -2537,6 +2564,7 @@
         <div><p class="eyebrow">ئێستا لە کوێیە؟</p><strong>${esc(where.place)}</strong>${where.note ? `<small>${where.note}</small>` : ''}</div>
       </section>
       ${cargoLineHtml(line)}
+      ${detailLink('load', line.load_id, ct('وردەکاریی تەواوی بار','تفاصيل الشحنة كاملة','Full load details'))}
       <a class="btn ghost" href="#cargo">${icon('truck')}هەموو کاڵاکانم لە بار</a>
     `;
     showDrawer(trigger);
@@ -2544,8 +2572,66 @@
     const request = byId('drawerBody').querySelector('[data-onward]');
     if (trigger?.dataset.erbilOpen && request) void parcelDetail(request);
   };
-  const closeDrawer = () => {
+  const resolveDetail = (route) => {
+    if (!route?.id || !state.data || !currentWorkspace(state.workspace) || state.accountBlocked || state.resetting || state.signingOut) return null;
+    if (route.kind === 'load') {
+      const lines = cargoLines().filter(line => line.load_id != null && String(line.load_id) === route.id);
+      return lines.length ? lines : null;
+    }
+    const list = route.kind === 'shipment' ? data().shipments : data().receipts;
+    return (list || []).find(row => String(row.id) === route.id) || null;
+  };
+  const openAddress = () => {
+    const route = detailAddress();
+    if (!route || !state.data || state.accountBlocked || state.resetting || state.signingOut) return;
+    const owned = resolveDetail(route);
+    if (!owned) {
+      // Same response for unknown, malformed, or someone else's id. Never echo it.
+      closeDrawer({ preserveAddress: true });
+      state.detailRoute = '';
+      state.detailReturn = null;
+      history.replaceState(null, '', '#' + route.view);
+      if (state.view !== route.view) showView(route.view);
+      toast(ct('ئەم بەستەرە بەردەست نییە.','هذا الرابط غير متاح.','This link is unavailable.'), 'error');
+      return;
+    }
+    const scope = JSON.stringify((route.kind === 'load' ? owned : [owned]).map(row => String(row.id)).sort());
+    if (state.detailRoute === route.key && !byId('drawer').hidden) {
+      if (state.detailScope === scope) return;
+      // A changed set of authorized lines must never leave an old line visible.
+      closeDrawer({ preserveAddress: true });
+    }
+    const trigger = state.detailReturn?.trigger;
+    state.detailRoute = route.key;
+    state.detailScope = scope;
+    if (route.kind === 'shipment') {
+      openShipment(owned.id);
+      if (trigger) drawerReturnFocus = trigger;
+    } else {
+      byId('drawerTitle').removeAttribute('dir');
+      if (route.kind === 'load') {
+        byId('drawerEyebrow').textContent = cargoRoute(owned[0]);
+        byId('drawerTitle').textContent = ct('بار','شحنة','Load') + ' ' + (owned[0].load_code || '—');
+        // Do not combine invoice and cargo balances, or equate transport arrival
+        // with an individual goods receipt. Each existing line keeps its own stages.
+        byId('drawerBody').innerHTML = onwardAction(owned) + owned.map(cargoLineHtml).join('');
+      } else {
+        byId('drawerEyebrow').textContent = ct('پسوولەی کۆگا','إيصال المستودع','Warehouse receipt');
+        byId('drawerTitle').textContent = owned.batch_code || ct('پسوولە','إيصال','Receipt');
+        byId('drawerBody').innerHTML = receiptHtml(owned, { detail: true });
+      }
+      showDrawer(trigger);
+    }
+    byId('drawerBody').scrollTop = 0;
+  };
+  const closeDrawer = ({ preserveAddress = false } = {}) => {
     if (byId('drawer').hidden) return;
+    const route = detailAddress();
+    const returning = state.detailReturn;
+    const restore = !preserveAddress && state.detailRoute && route?.key === state.detailRoute;
+    state.detailRoute = '';
+    state.detailScope = '';
+    if (!preserveAddress) state.detailReturn = null;
     const body = byId('drawerBody');
     if (openJourney && body.contains(openJourney.button)) closeJourney();
     byId('drawer').hidden = true;
@@ -2554,8 +2640,14 @@
     document.body.style.overflow = '';
     const back = drawerReturnFocus?.isConnected ? drawerReturnFocus :
       $$('[data-erbil-open]').find(b=>b.dataset.erbilOpen===drawerReturnFocus?.dataset?.erbilOpen) || byId('erbilQuick').querySelector('a');
-    back?.focus();
+    back?.focus({ preventScroll: true });
     drawerReturnFocus = null;
+    if (restore) {
+      const target = returning?.hash || '#' + route.view;
+      history.replaceState(null, '', target);
+      if (state.view !== currentView()) showView(currentView(), { focus: false });
+      if (returning) window.scrollTo({ top: returning.top, behavior: 'instant' });
+    }
   };
 
   /* ------------------------------------------------------------------ */
@@ -3579,6 +3671,11 @@
       const target = event.target.closest('button, a');
       if (!target) return;
       const d = target.dataset;
+      if (d.detailLink !== undefined && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+        const oldRoute = detailAddress();
+        if (!oldRoute) state.detailReturn = { hash: window.location.hash || '#' + state.view, view: state.view, top: window.scrollY, trigger: byId('drawer').contains(target) ? drawerReturnFocus : target };
+        return; // Native anchor changes the hash.
+      }
       if (d.authTab) return setAuthTab(d.authTab, { focus: 'tab' });
       if (d.trackLogin !== undefined) {
         const value = byId('trackId').value.trim();
@@ -3682,8 +3779,18 @@
 
     window.addEventListener('hashchange', () => {
       if (!state.session) return;
-      closeDrawer();
-      showView(currentView());
+      const route = detailAddress();
+      const previous = state.detailReturn;
+      closeDrawer({ preserveAddress: true });
+      if (route) {
+        if (!previous || previous.view !== state.view) showView(route.view);
+        openAddress();
+      } else {
+        state.detailReturn = null;
+        if (previous && previous.hash === window.location.hash && state.view === previous.view) {
+          window.scrollTo({ top: previous.top, behavior: 'instant' });
+        } else showView(currentView());
+      }
     });
 
     window.addEventListener('offline', () => {
