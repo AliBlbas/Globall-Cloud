@@ -594,6 +594,12 @@ console.log('English digits in the interface')
   }
   if (found.length) fail(`${found.length} interface line(s) use Arabic-Indic or Persian digits instead of 0-9: ${found.join(', ')}`)
   else ok(`${files.length} interface files write numbers with English digits`)
+
+  // Kurdish and Arabic read right to left, so "from, arrow, to" needs ←. With → the route points back to its start.
+  const reversed = files.flatMap((file) => read(file).split('\n')
+    .flatMap((line, index) => /[\u0600-\u06FF]\s*→\s*[\u0600-\u06FF]/.test(line) ? [`${file}:${index + 1}`] : []))
+  if (reversed.length) fail(`${reversed.length} Kurdish or Arabic line(s) use → between two places or steps instead of ←: ${reversed.join(', ')}`)
+  else ok('Kurdish and Arabic routes point the right way')
 }
 
 console.log('Invoice print rendering')

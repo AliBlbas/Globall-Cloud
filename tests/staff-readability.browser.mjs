@@ -66,6 +66,9 @@ try {
       await press(page, 'مانیفێستی Excel (کۆن)');
       await page.locator('.gc-land-manifest-card').first().waitFor();
       await expectReadable(page, '.gc-land-manifest', 'dark manifest list');
+      const kurdish = await page.locator('.gc-land-manifest').innerText();
+      assert.doesNotMatch(kurdish, /Boxes|pieces/);
+      assert.match(kurdish, /کۆگای دوبەی\s*←\s*کۆگای هەولێر/);
 
       await press(page, 'بینینی وردەکاری');
       await page.locator('.gc-land-saved-line').first().waitFor();
@@ -84,6 +87,8 @@ try {
       land = 'empty';
       await page.evaluate(() => window.gcLandManifestOpen());
       await page.locator('.gc-land-empty h3').waitFor();
+      // Latin codes read left to right inside a Kurdish page, so this arrow must not be turned.
+      assert.equal(await page.locator('.gc-land-empty-mark').innerText(), 'DXB → EBL');
       await expectReadable(page, '.gc-land-manifest', 'dark manifest page with no manifests');
 
       land = 'error';
