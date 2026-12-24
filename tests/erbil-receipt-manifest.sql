@@ -14,7 +14,7 @@ insert into public.cargo_parcels(id,tracking_number,load_id,item_id,directory_cu
 insert into public.cargo_parcels(id,tracking_number,load_id,item_id,directory_customer_id,gc_code,kind)
  values(fixture.id(231),'GC-340-000000000111-C001',fixture.id(54),fixture.id(69),fixture.id(71),'GC-340','sticker');
 \ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
-\ir ../supabase/migrations/20261224193000_departure_with_reason.sql
+\ir ../supabase/migrations/20261224193959_departure_with_reason.sql
 \ir ../supabase/migrations/20261221020944_erbil_receipt_manifest.sql
 create function fixture.board(n int default 54,section text default 'missing',item int default null,
   term text default '',off_n int default 0,staff_no int default 8)

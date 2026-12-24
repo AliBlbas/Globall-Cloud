@@ -14,7 +14,7 @@ create table public.gc_finance_decisions(request_id uuid,approved boolean);
 \ir ../../supabase/migrations/20261218164743_dispatch_and_handover.sql
 \ir ../../supabase/migrations/20261221012818_dispatch_verification.sql
 \ir ../../supabase/migrations/20261221013356_activate_verified_departures.sql
-\ir ../../supabase/migrations/20261224193000_departure_with_reason.sql
+\ir ../../supabase/migrations/20261224193959_departure_with_reason.sql
 \ir ../../supabase/migrations/20261221012826_customer_parcel_journey.sql
 \ir ../../supabase/migrations/20261221020944_erbil_receipt_manifest.sql
 \ir ../../supabase/migrations/20261221024120_erbil_customer_instructions.sql

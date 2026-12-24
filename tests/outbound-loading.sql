@@ -2,7 +2,7 @@
 \ir support/packing-fixture.sql
 \ir ../supabase/migrations/20261221012818_dispatch_verification.sql
 \ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
-\ir ../supabase/migrations/20261224193000_departure_with_reason.sql
+\ir ../supabase/migrations/20261224193959_departure_with_reason.sql
 create function fixture.scan(n integer,x integer,w integer default 3,v integer default 1)
 returns jsonb language sql as $$
  select public.gc_check_loading_v1(fixture.id(n),fixture.id(w),v,'JTE3000000'||lpad(x::text,4,'0'),null)

@@ -25,7 +25,7 @@ one flag to the scan session.
 - A backup made before this change still restores.
 
 ### Task 1: database
-Files: `supabase/migrations/20261224193000_departure_with_reason.sql`, `tests/outbound-loading.sql`,
+Files: `supabase/migrations/20261224193959_departure_with_reason.sql`, `tests/outbound-loading.sql`,
 `scripts/backup/restored-access.sql`, the suites that include the dispatch migrations.
 Produces: `public.gc_dispatch_with_reason_v1(p_load uuid,p_actor uuid,p_pass int,p_reason text) returns public.cargo_loads`;
 errors `gc_forbidden`, `gc_loading_changed`, `gc_loading_reason`, `gc_loading_incomplete` (empty load);
