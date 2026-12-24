@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
-import { getProviderPayment, gatewayResult, paymentIdText, type PaymentProvider } from '../_shared/payment-providers.ts'
+import { getProviderPayment, gatewayResult, paymentIdText, refundReviewCodes, type PaymentProvider } from '../_shared/payment-providers.ts'
 
 type Json = Record<string, unknown>
 const response = (body: Json, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
@@ -41,7 +41,7 @@ Deno.serve(async (req) => {
           const result=await service.rpc('gc_gateway_result',gatewayResult(row,checked,'reconcile'))
           if(result.error) throw result.error
           const session=Array.isArray(result.data)?result.data[0]:result.data
-          if(['REFUNDED','PARTIALLY_REFUNDED','REVERSED','CHARGEBACK'].includes(checked.providerStatus||'')) summary.review++
+          if(refundReviewCodes.includes(checked.providerStatus||'')) summary.review++
           else if (session?.status==='succeeded') summary.succeeded++
           else if (session?.status==='failed') summary.failed++
           else if (session?.status==='expired') summary.expired++

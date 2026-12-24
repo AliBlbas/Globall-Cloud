@@ -987,8 +987,8 @@
   }
 }
 
-/* Light theme for the older Staff modules: cargo workspace, analytics, the
-   old Excel manifest and receive history. Their stylesheets were drawn for the
+/* Light theme for the older Staff modules: analytics, the old Excel
+   manifest and receive history. Their stylesheets were drawn for the
    dark theme, and a later polish layer gave some of them dark surfaces in both
    themes, so in the light theme their text became dark on dark. These rules
    only match html[data-gc-theme="light"] and only change colours and
@@ -996,83 +996,62 @@
    Hero banners stay dark, like the warehouse banner; every card, filter, list
    and empty state uses the light workspace surfaces. */
 @layer staff-workspace {
-  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero,.gc-intel-hero,.gc-land-hero) {
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-intel-hero,.gc-land-hero) {
     background:linear-gradient(125deg,#103555,#0c535e)!important; border-color:transparent!important;
     border-radius:var(--ws-radius)!important; box-shadow:none!important; color:#f6feff!important;
   }
-  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero,.gc-intel-hero,.gc-land-hero) h1 { color:#f6feff!important; text-shadow:none!important }
-  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero,.gc-intel-hero,.gc-land-hero) p { color:#e2f5fa!important }
-  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero .gc-cargo-kicker,.gc-intel-hero .eyebrow,.gc-land-hero .gc-land-eyebrow) {
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-intel-hero,.gc-land-hero) h1 { color:#f6feff!important; text-shadow:none!important }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-intel-hero,.gc-land-hero) p { color:#e2f5fa!important }
+  html[data-gc-theme="light"] .ws-staff #view :is(.gc-intel-hero .eyebrow,.gc-land-hero .gc-land-eyebrow) {
     color:#f6feff!important; opacity:1!important;
   }
-  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero-actions .gc-cargo-btn-primary,.gc-intel-hero-actions .btn.primary) {
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-hero-actions .btn.primary {
     color:#073138!important; background:#60ecda!important; border-color:transparent!important; box-shadow:none!important;
   }
-  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-hero-actions .gc-cargo-btn-quiet,.gc-intel-hero-actions .btn:not(.primary)) {
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-hero-actions .btn:not(.primary) {
     color:#fff!important; background:#194865!important; border-color:#61839b!important; box-shadow:none!important;
   }
 
-  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-kpis > div,.gc-cargo-filterbar,.gc-cargo-shipment-card,.gc-intel-kpi),
+  html[data-gc-theme="light"] .ws-staff #view .gc-intel-kpi,
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-metric,.gc-live-wh-toolbar,.gc-live-wh-card) {
     background:var(--ws-panel)!important; border-color:var(--ws-line)!important; box-shadow:var(--ws-card-shadow)!important;
   }
-  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-route,.gc-cargo-metrics > div),
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-facts > div,.gc-live-wh-details > span,.gc-live-wh-linkstate) {
     background:var(--ws-surface)!important; border-color:var(--ws-line)!important;
   }
-  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-empty,.gc-cargo-error),
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-empty {
     background:var(--ws-panel)!important; border-color:#c9d6e2!important; color:var(--ws-muted)!important;
   }
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-card.needs-attention { border-inline-start-color:var(--ws-amber)!important }
 
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-page,
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-page :is(.gc-cargo-kpis b,.gc-cargo-card-top h3,.gc-cargo-route,.gc-cargo-metrics b,.gc-cargo-content b,.gc-cargo-card-bottom b,.gc-cargo-empty strong,.gc-cargo-error b),
   html[data-gc-theme="light"] .ws-staff #view .gc-intel-shell :is(.gc-intel-kpi strong,.gc-intel-rank b,.gc-intel-excel h3),
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-metric strong,.gc-live-wh-facts strong,.gc-live-wh-details b,.gc-live-wh-empty h3) {
     color:var(--ws-text)!important;
   }
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-page :is(.gc-cargo-kpis span,.gc-cargo-kpis small,.gc-cargo-filterbar label,.gc-cargo-tracking,.gc-cargo-route small,.gc-cargo-metrics span,.gc-cargo-content span,.gc-cargo-card-bottom,.gc-cargo-footnote),
   html[data-gc-theme="light"] .ws-staff #view .gc-intel-shell :is(.gc-intel-kpi-top,.gc-intel-kpi small,.gc-intel-score small,.gc-intel-rank small,.gc-intel-cost,.gc-intel-empty,.gc-intel-excel p,.table th),
   html[data-gc-theme="light"] .ws-staff #view :is(.gc-land-kpi > span,.gc-land-kpi > small,.gc-land-lines-head),
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-metric span,.gc-live-wh-metric small,.gc-live-wh-toolbar > label > span,.gc-live-wh-count,.gc-live-wh-id > span,.gc-live-wh-id > small,.gc-live-wh-facts span,.gc-live-wh-details > span,.gc-live-wh-empty p) {
     color:var(--ws-muted)!important;
   }
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-page :is(.gc-cargo-result-count,.gc-cargo-route b),
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-id > strong,.gc-live-wh-empty > span) {
     color:var(--ws-brand)!important;
   }
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-code { color:var(--ws-brand)!important; background:var(--ws-wash)!important }
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-error span { color:#a3263a!important }
 
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-status { color:var(--ws-text)!important; background:var(--ws-track)!important; border-color:var(--ws-line)!important }
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-status:is(.gc-cargo-status-in_transit,.gc-cargo-status-at_transit_hub,.gc-cargo-status-customs,.gc-cargo-status-out_for_delivery) {
-    color:var(--ws-brand)!important; background:var(--ws-wash)!important; border-color:#b5e6df!important;
-  }
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-status.gc-cargo-status-delivered { color:#0f6e45!important; background:#e2f5eb!important; border-color:#b9dfcd!important }
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-status:is(.gc-cargo-status-cancelled,.gc-cargo-status-on_hold) {
-    color:#a3263a!important; background:#fdecee!important; border-color:#f0c6cd!important;
-  }
-
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-filterbar :is(input,select),
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-toolbar .field {
     color:var(--ws-text)!important; background:var(--ws-surface)!important; border-color:var(--ws-line)!important;
   }
-  html[data-gc-theme="light"] .ws-staff #view :is(.gc-cargo-filterbar input,[data-warehouse-history] .gc-live-wh-toolbar .field)::placeholder {
+  html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-toolbar .field::placeholder {
     color:var(--ws-muted)!important; opacity:1!important;
   }
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-filterbar :is(input,select):focus,
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-toolbar .field:focus {
     border-color:var(--ws-brand)!important; box-shadow:0 0 0 2px var(--ws-wash)!important;
   }
 
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-list .gc-cargo-btn-primary,
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] :is(.gc-live-wh-actions,.gc-live-wh-empty) .btn.primary,
   html[data-gc-theme="light"] .ws-staff #view .gc-land-btn.primary {
     color:#fff!important; background:#00777a!important; border-color:#00777a!important; box-shadow:none!important;
   }
   html[data-gc-theme="light"] .ws-staff #view .gc-land-btn.primary:hover { background:#005f62!important; border-color:#005f62!important }
-  html[data-gc-theme="light"] .ws-staff #view .gc-cargo-list .gc-cargo-btn-quiet,
   html[data-gc-theme="light"] .ws-staff #view [data-warehouse-history] .gc-live-wh-actions .btn:not(.primary) {
     color:var(--ws-text)!important; background:var(--ws-panel)!important; border-color:var(--ws-line)!important;
   }
@@ -1308,4 +1287,92 @@
     line-height:1.6!important; letter-spacing:0!important; text-transform:none!important;
   }
   html .ws-staff #gcWorkflowChainModal #gcChainInput::placeholder { font-family:var(--font,'Vazirmatn',system-ui,sans-serif)!important }
+}
+
+/* Dark theme readability. A few parts were drawn for one theme only, so in the
+   dark theme their text met a surface drawn for the light theme:
+   - the old Excel manifest page (gc-staff-land-manifest-20261018.css) is a
+     light design with white panels, and the dark theme's light text on them
+     could not be read. In the dark theme its panels, buttons and texts now use
+     the dark theme's own colours and the hero keeps its own text colour. Its
+     status pills and notes keep their own light colour pairs, like the other
+     status pills of the dark theme;
+   - the retry button inside the cream finance and cash warnings had light
+     text on the cream box. It now looks as it does in the light theme;
+   - the kicker above three dialog titles, the optional-fields title of the
+     receive dialog and the card headings in the customer details were dark
+     text on the dark dialogs.
+   These rules only match html[data-gc-theme="dark"] and only change colours
+   and surfaces, never sizes, so the light theme and every layout stay as they
+   are. */
+@layer staff-workspace {
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-hero p { color:#c3d9e4!important }
+
+  html[data-gc-theme="dark"] .ws-staff #view :is(.gc-land-kpi,.gc-land-dashboard-actions,.gc-land-manifest-card,.gc-land-create-form,.gc-land-detail-header,.gc-land-saved-line) {
+    background:var(--gcd-surface)!important; border-color:var(--gcd-line)!important;
+  }
+  html[data-gc-theme="dark"] .ws-staff #view :is(.gc-land-import-row,.gc-land-line,.gc-land-mini-metrics > div,.gc-land-link-audit,.gc-land-empty,.gc-land-loading) {
+    background:var(--gcd-surface-alt)!important; border-color:var(--gcd-line)!important;
+  }
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-error {
+    background:rgba(255,113,128,.08)!important; border-color:rgba(255,113,128,.25)!important; color:#ffd0d6!important;
+  }
+  html[data-gc-theme="dark"] .ws-staff #view :is(.gc-land-manifest-card-foot,.gc-land-footer-actions,.gc-land-detail-workflow) { border-top-color:var(--gcd-line)!important }
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-route-pip { box-shadow:0 0 0 5px rgba(33,165,156,.22)!important }
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-spinner { border-color:var(--gcd-line)!important; border-top-color:var(--gcd-teal)!important }
+
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-manifest,
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-manifest :is(.gc-land-kpi > strong,.gc-land-section-head h2,.gc-land-list-head h2,.gc-land-dashboard-note strong,.gc-land-manifest-card-top h3,.gc-land-mini-metrics b,.gc-land-import-row strong,.gc-land-detail-header h2,.gc-land-link-audit strong,.gc-land-saved-line-main strong,.gc-land-saved-line-metric b,.gc-land-empty h3,.gc-land-error h3) {
+    color:var(--gcd-ink)!important;
+  }
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-manifest :is(.gc-land-kpi > span,.gc-land-kpi > small,.gc-land-section-head p,.gc-land-list-head p,.gc-land-dashboard-note small,.gc-land-manifest-card-top small,.gc-land-mini-metrics span,.gc-land-manifest-card-foot > div:first-child small,.gc-land-search span,.gc-land-header-fields label > span,.gc-land-cell > span,.gc-land-import-row small,.gc-land-import-message:is(:not([data-kind]),[data-kind="info"]),.gc-land-lines-head,.gc-land-detail-header p,.gc-land-link-audit,.gc-land-link-audit small,.gc-land-saved-line-main small,.gc-land-saved-line-metric span,.gc-land-empty,.gc-land-loading,.gc-land-empty p,.gc-land-error p) {
+    color:var(--gcd-muted)!important;
+  }
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-manifest :is(.gc-land-list-head,.gc-land-section-head,.gc-land-manifest-card-top,.gc-land-detail-header) .gc-land-eyebrow,
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-manifest :is(.gc-land-dashboard-note strong span,.gc-land-code,.gc-land-empty-mark) {
+    color:var(--gcd-teal)!important;
+  }
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-manifest :is(.gc-land-manifest-card-foot > div:first-child strong,.gc-land-saved-line-price,.gc-land-link-status.ok) { color:var(--gcd-green)!important }
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-manifest .gc-land-link-status.warn { color:var(--gcd-amber)!important }
+
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-manifest :is(.gc-land-search input,.gc-land-header-fields input,.gc-land-header-fields select,.gc-land-cell input) { border-color:var(--gcd-line)!important }
+
+  /* The page's buttons look like the dark theme's other buttons. */
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-btn { color:#f2f7ff!important; background:#121f30!important; border-color:#26374b!important; box-shadow:none!important }
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-btn:hover { color:#56e1d0!important }
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-btn.primary { color:#fff!important; background:#00777a!important; border-color:#00777a!important }
+  html[data-gc-theme="dark"] .ws-staff #view .gc-land-btn.primary:hover { color:#fff!important; background:#005f62!important; border-color:#005f62!important }
+  html[data-gc-theme="dark"] .ws-staff #view :is(.gc-land-btn.danger,.gc-land-btn.danger:hover,.gc-land-remove) {
+    color:var(--gcd-red)!important; background:rgba(255,255,255,.03)!important; border-color:rgba(138,197,225,.22)!important;
+  }
+
+  /* Retry buttons inside the cream finance and cash warnings. */
+  html[data-gc-theme="dark"] .ws-staff :is(#view,#gcModal) :is(.gc-fin-warn,.gc-cash-warning) :is(.btn,.btn:hover) {
+    color:#133c51!important; background:#fff!important; border-color:#b6cfdb!important;
+  }
+
+  html[data-gc-theme="dark"] .ws-staff :is(#glModal,#gcoModal,#gcV5IntModal) .eyebrow { color:var(--gcd-teal)!important }
+  html[data-gc-theme="dark"] .ws-staff #gcModal .gc-rl-extra-title { color:var(--gcd-teal)!important }
+  html[data-gc-theme="dark"] .ws-staff #gcModal .card-head h3 { color:var(--gcd-ink)!important }
+}
+@media (max-width:760px) {
+  @layer staff-workspace {
+    html[data-gc-theme="dark"] .ws-staff #view .gc-land-saved-line-metric { background:var(--gcd-surface-alt)!important; border-color:var(--gcd-line)!important }
+  }
+}
+
+/* Light theme: every section error is titled in the inline red of the dark
+   theme (style="color:var(--red)"), 2.5:1 on the light panels. Inside the
+   section's error box that red is the light theme's readable red, as it is in
+   the light dialogs. */
+@layer staff-workspace {
+  html[data-gc-theme="light"] .ws-staff #view .empty { --red:#a3263a }
+}
+
+/* The invite dialog's WhatsApp buttons keep the WhatsApp green that the
+   dialog's own stylesheet gives them (gc-staff-customer-onboarding-20261213.css),
+   so they read as "opens WhatsApp". The cyan of the other primary buttons
+   (gc-final-ui-20260927.css) covered it in both themes. */
+@layer staff-workspace {
+  html .ws-staff #gcoModal .gco-wa { background:linear-gradient(135deg,#5ee3a0,#25d366)!important; color:#03200f!important }
 }

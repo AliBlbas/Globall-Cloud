@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1'
-import { cancelProviderPayment, checkoutEnabled, createProviderPayment, gatewayResult, getProviderPayment, paymentIdText, securePaymentUrl, type PaymentProvider } from '../_shared/payment-providers.ts'
+import { cancelProviderPayment, checkoutEnabled, createProviderPayment, gatewayResult, getProviderPayment, paymentIdText, refundReviewCodes, securePaymentUrl, type PaymentProvider } from '../_shared/payment-providers.ts'
 
 type Json = Record<string,unknown>
 const origins = new Set(['https://globallcloud.com','https://globall-cloud.pages.dev'])
@@ -55,7 +55,7 @@ async function authenticate(req:Request,db:Db) {
 const sessionView=(row:Json)=>{
   const {id,invoice_id,provider,status,amount,currency,expires_at}=row
   const pending=status==='pending'&&(!expires_at||Date.parse(String(expires_at))>Date.now()) &&
-    !['REFUNDED','PARTIALLY_REFUNDED','REVERSED','CHARGEBACK'].includes(String(row.provider_status))
+    !refundReviewCodes.includes(String(row.provider_status))
   return {id,invoice_id,provider,status,amount,currency,expires_at,
     checkout_url:pending?row.checkout_url:null,qr_code:pending?row.qr_code:null,readable_code:pending?row.readable_code:null}
 }
