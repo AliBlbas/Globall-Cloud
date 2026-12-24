@@ -192,6 +192,11 @@ export async function onRequest(context) {
     return permanentRedirect(url, '/', 'auth');
   }
 
+  // The one public page that shares its name with a retired-page prefix.
+  if (path === '/services') {
+    return permanentRedirect(url, '/services/');
+  }
+
   if (matchesPrefix(path, CUSTOMER_REDIRECT_PREFIXES)) {
     return permanentRedirect(url, '/');
   }

@@ -192,11 +192,14 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   let unavailable = true
   let finance = true
   let financeCalls = 0
+  let audit = true
+  let auditCalls = 0
   let ledger = []
   let notices = []
   let holdLog = null
   const api = async kind => {
     if (kind === 'finance') financeCalls++
+    if (kind === 'log') auditCalls++
     if (kind === 'log' && holdLog) await holdLog
     if (unavailable) throw Error('Load failed <network>')
     if (kind === 'finance') return {transactions: ledger}
@@ -206,7 +209,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   }
   const context = {
     activeTabLoadId: 1, state: { tab: 'overview', staff: { id: 'fixture', role: 'operations' }, data: {} },
-    canViewFinance: () => finance, ops: api, account: api,
+    canViewFinance: () => finance, canViewAudit: () => audit, ops: api, account: api,
     document: { getElementById: () => view },
     updateBadges() {}, requestAnimationFrame: callback => setImmediate(callback),
 
@@ -242,6 +245,17 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   check('healthy overview shows real counts without calling finance for a non-finance role',
     !view.innerHTML.includes('gc-dashboard-health') && view.innerHTML.includes('کۆی بارەکان</span><strong>1</strong>') &&
     financeCalls === 0 && !view.innerHTML.includes('داهاتی تۆمارکراو'))
+  check('a role that may read the audit log sees the recent actions card', auditCalls > 0 && view.innerHTML.includes('دوایین ڕووداوەکان'))
+  // account-admin refuses ?kind=log for warehouse roles; asking anyway showed
+  // them "some data did not load" on every visit.
+  audit = false
+  auditCalls = 0
+  render()
+  await flush()
+  check('a role without audit access never asks for the log and sees no failed source',
+    auditCalls === 0 && !view.innerHTML.includes('دوایین ڕووداوەکان') && !view.innerHTML.includes('gc-dashboard-health') &&
+    view.innerHTML.includes('کۆی بارەکان</span><strong>1</strong>'))
+  audit = true
   finance = true
   const fixture = (type, reference, amount_usd) => ({ type, reference, amount_usd, gc_code: 'GC-TEST-001', created_at: '2026-10-02' })
   ledger = [
@@ -260,6 +274,14 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   check('unread notices are distinct from the unlinked-customer warning and data completeness',
     view.innerHTML.includes('ئاگاداریی نەخوێندراوەی ستاف</span><strong>23</strong>') &&
     view.innerHTML.includes('سەرچاوەی داتا') && !view.innerHTML.includes('100%</strong>'))
+}
+
+// ---- The console offers the audit log to exactly the roles account-admin answers
+{
+  const list = (source, pattern) => (source.match(pattern)?.[1].match(/'[a-z_]+'/g) || []).sort().join()
+  const shown = list(read('staff-os-v5-20261017.js'), /const AUDIT_ROLES = new Set\(\[([^\]]+)\]\)/)
+  const allowed = list(read('supabase/functions/account-admin/index.ts'), /const canRead = \[([^\]]+)\]\.includes\(role\)/)
+  check('the audit log is offered to exactly the roles the server lets read it', shown !== '' && shown === allowed, `console: ${shown} | server: ${allowed}`)
 }
 
 // ---- Customer details: the QR / Barcode button (staff-os-v5-20261017.js)
