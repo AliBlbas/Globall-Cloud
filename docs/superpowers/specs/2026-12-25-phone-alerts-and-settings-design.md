@@ -11,7 +11,7 @@ A customer wants to hear one thing from us: where is my load. Today:
 - **Cartons that reached Erbil never woke a phone**, because that kind of notice was missing from the list.
 - **The settings page offers channels that do not work.** E-mail and SMS never delivered a message, WhatsApp
   has no connection to Meta. Four switches, three of them without effect.
-- **The page is eight cards long**, 2,641 pixels on a phone. The phone alerts stand at the very end.
+- **The page is seven cards long**, 2,641 pixels on a phone. The phone alerts stand at the very end.
 
 ## Approaches
 
