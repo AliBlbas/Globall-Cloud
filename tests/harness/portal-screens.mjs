@@ -131,6 +131,13 @@ export async function eachCustomerScreen(page, look) {
   await page.goto('/');
   await q('#appView:visible').waitFor();
   for (const view of PORTAL_VIEWS) { await turn(view); await look(view); }
+  // A form to fill in, a text for a seller, a place to ask for, and the office.
+  for (const place of ['dubai', 'china-air', 'usa', 'erbil']) {
+    await turn('address/' + place, 'address');
+    await q(`#addressBook [data-address="${place}"]`).waitFor();
+    if (place === 'dubai') { await q('#addressBook [data-line="first"]').click(); await q('#addressBook .fold > summary').click(); }
+    await look('address ' + place);
+  }
 
   if (await q('.menu-btn').isVisible()) {
     await q('.menu-btn').click();

@@ -440,7 +440,7 @@ try {
   // --- Words the owner does not want, on every page ------------------------------------------------------------
   {
     const run = await portal(), { page } = run;
-    const addresses = ['overview', 'shipments', 'load/L53', 'load/LCN1', 'requests', 'finance', 'messages', 'notifications', 'settings'];
+    const addresses = ['overview', 'shipments', 'load/L53', 'load/LCN1', 'address', 'requests', 'finance', 'messages', 'notifications', 'settings'];
     for (const address of addresses) {
       await go(page, address, address.split('/')[0]);
       const text = await words(page.locator('#appView'));

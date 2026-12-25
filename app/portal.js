@@ -268,6 +268,7 @@
     overview: ['سەرەکی', 'پوختەی هەژمار و بارەکانت'],
     shipments: ['بارەکانم', 'هەموو بارەکانت و ئێستا لە کوێن'],
     load: ['وردەکاری بار', 'شوێن، وێنە، نرخ و وەرگرتن'],
+    address: ['ناونیشانی کۆگاکان', 'کڕینەکانت بنێرە بۆ ئەم ناونیشانانە'],
     requests: ['باری نوێ', 'ژمارەی تراکینگ تۆمار بکە، یان داوای بار و نرخ بکە'],
     finance: ['پارە و پسووڵە', 'پسوولە، پارەدان و جووڵەی حیساب'],
     messages: ['پەیامەکان', 'گفتوگۆی ڕاستەوخۆ لەگەڵ ستافی Globall Cloud'],
@@ -308,6 +309,14 @@
   const showView = (view, { focus = true } = {}) => {
     closeJourney();
     if(view!=='settings')closeDelivery();
+    // The addresses lead back to where the customer came from, also after a look at a page they lead to.
+    if (view === 'address' && state.view !== view && !state.leftAddresses) {
+      const link = byId('addressBack'), from = state.view || 'overview';
+      link.setAttribute('href', from === 'load' ? state.hash : `#${from}`);
+      link.querySelector('span').textContent = VIEWS[from][0];
+    }
+    state.leftAddresses = state.view === 'address' && view !== 'address';
+    state.hash = window.location.hash;
     // A load opened from a list leads back to the same place in that list.
     if (view === 'load') {
       openFolds.clear();
@@ -326,7 +335,7 @@
     state.view = view;
     renderPendingList(view);
     $$('.view').forEach((section) => { section.hidden = section.dataset.view !== view; });
-    const page = view === 'load' ? 'shipments' : view;
+    const page = { load: 'shipments', address: 'requests' }[view] || view;
     $$('[data-nav]').forEach((link) => {
       const active = link.dataset.nav === page;
       link.classList.toggle('is-active', active);
@@ -344,6 +353,7 @@
     if (view === 'messages') openThreadFromState();
     if(hasCare(view) && state.data)mountCare();
     if (view === 'requests' && state.workspace) loadRates();
+    if (view === 'address') void openAddresses();
     if (view === 'settings') { void readWa();void readDevices(); }
     if (view === 'load' && state.answer) {
       const request = byId('loadBody').querySelector('[data-onward]');
@@ -1515,9 +1525,11 @@
       ${sum(shown, (row) => row.pieces) ? fact(uiText('دانە'), ltrText(count(sum(shown, (row) => row.pieces)))) : ''}
       ${volumeFact(shown)}${weightFact(shown)}${priceFact(shown)}</dl>`;
     const invoice = lines.some((row) => isNum(row.amount_usd)) ? `<a class="go-row" href="#finance">${icon('file')}<span>${ct('پسووڵە', 'الفاتورة', 'Invoice')}</span></a>` : '';
+    const collect = lines.some((row) => erbilCheck(row) === 'arrived' && !row.local_delivery && row.erbil_choice !== 'forward');
+    const office = collect ? `<a class="go-row" href="#address/erbil">${icon('pin')}<span>${ct('ناونیشانی ئۆفیسی هەولێر', 'عنوان مكتب أربيل', 'Erbil office address')}</span></a>` : '';
     return {
       html: `<div class="load-page"${one ? ` data-cargo-line="${esc(line.id)}"` : ''}>${pageCard(entry, onwardAction(lines) + totals)}${one ? lineRows(line) : ''}</div>
-        <div class="load-page">${one ? '' : '<div id="loadLines" class="load-lines"></div>'}${invoice}${problemRow('cargo', line.id)}${one ? '<div id="loadLines" class="load-lines"></div>' + historyLink('cargo', line.id) : ''}</div>`,
+        <div class="load-page">${one ? '' : '<div id="loadLines" class="load-lines"></div>'}${office}${invoice}${problemRow('cargo', line.id)}${one ? '<div id="loadLines" class="load-lines"></div>' + historyLink('cargo', line.id) : ''}</div>`,
       rows,
     };
   };
@@ -2315,6 +2327,8 @@
     renderNotifications();
     renderSettings();
     renderThreads();
+    if (addressPanel) addressPanel.redraw();
+    else void openAddresses();
     resume?.();
     if(state.accountBlocked){
       ++arrivalVersion;clearTimeout(arrivalTimer);plans.clear();drawArrivals();care?.close();
@@ -2332,7 +2346,7 @@
 
   const renderSkeletons = () => {
     const skeleton = '<div class="skeleton"></div><div class="skeleton"></div>';
-    ['invoiceList', 'paymentList', 'ledgerList', 'homeLoads', 'shipmentList', 'loadBody', 'quoteList', 'notificationList'].forEach((id) => { byId(id).innerHTML = skeleton; });
+    ['invoiceList', 'paymentList', 'ledgerList', 'homeLoads', 'shipmentList', 'loadBody', 'quoteList', 'notificationList', 'addressBook'].forEach((id) => { byId(id).innerHTML = skeleton; });
   };
 
   /* ------------------------------------------------------------------ */
@@ -3443,13 +3457,66 @@
   /* ------------------------------------------------------------------ */
   /* Events                                                              */
   /* ------------------------------------------------------------------ */
-  const copyText = async (value) => {
-    if (!value) return;
+  // Browsers inside other apps often refuse the clipboard. There a selected text can still be copied.
+  const copySelected = (value) => {
+    const from = document.activeElement, field = document.createElement('textarea');
+    field.className = 'sr-only';
+    // Fixed at the top, so that a browser which scrolls to a focused field stays where it is.
+    field.style.position = 'fixed';
+    field.style.top = '0';
+    field.readOnly = true;
+    field.value = value;
+    document.body.append(field);
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(0, value.length);
+    let copied = false;
+    try { copied = document.execCommand('copy'); } catch { /* the caller shows the text */ }
+    field.remove();
+    from?.focus({ preventScroll: true });
+    return copied;
+  };
+  // Answers whether the text was copied. When it was not, the text itself is shown.
+  const copyText = async (value, message = `کۆپی کرا: ${value}`) => {
+    if (!value) return false;
+    const copied = await Promise.resolve().then(() => navigator.clipboard.writeText(value)).then(() => true, () => copySelected(value));
+    if (copied) toast(message, 'success');
+    else toast(value);
+    return copied;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Warehouse addresses: a file of their own, read when the page opens   */
+  /* ------------------------------------------------------------------ */
+  let addressPanel = null, addressTries = 0;
+  const readAddresses = async (workspace) => {
+    const { data: rows, error } = await withDeadline(workspace, new AbortController(), 12000, (signal) =>
+      sb.from('gc_warehouse_addresses')
+        .select('id,label,fields,supplier_note,phones,map_url,pickup_hours,closed_days')
+        .eq('is_active', true).order('sort_order').abortSignal(signal));
+    if (error || !Array.isArray(rows)) throw error || new Error('Addresses are missing');
+    return rows;
+  };
+  const openAddresses = async () => {
+    const workspace = state.workspace, host = byId('addressBook');
+    const ready = () => currentWorkspace(workspace) && state.view === 'address';
+    // Every line carries the customer's code, so the account comes first. renderAll calls again.
+    if (!state.data || !ready()) return;
     try {
-      await navigator.clipboard.writeText(value);
-      toast(`کۆپی کرا: ${value}`, 'success');
+      if (!addressPanel) {
+        const { mount } = await import('/app/warehouse-addresses.js?v=20261225-address-1' + (addressTries ? `&retry=${addressTries}` : ''));
+        if (!ready()) return;
+        addressPanel ||= mount({
+          host, copy: copyText, contact: SUPPORT_WHATSAPP,
+          account: () => data().profile || {},
+          read: () => readAddresses(workspace),
+          choose: (place) => history.replaceState(null, '', `#address/${encodeURIComponent(place)}`),
+        });
+      }
+      addressPanel.open(pageAddress().id);
     } catch {
-      toast(value);
+      // A browser may remember a file that did not arrive, so the next try asks under another name.
+      addressTries += 1;
+      if (ready()) host.innerHTML = `<div class="banner warn" role="alert">${icon('alert')}<span>ناونیشانەکان بار نەبوون.</span><button type="button" class="btn sm" data-address-retry>دووبارە هەوڵ بدەوە</button></div>`;
     }
   };
 
@@ -3556,6 +3623,10 @@
         return load().then((ok) => { if (ok && !state.workspace?.stale) toast('داتاکان نوێ کرانەوە.','','refresh'); }).catch(() => {}).finally(() => busy(target, false));
       }
       if (d.copy !== undefined) return copyText(d.copy);
+      if (d.addressRetry !== undefined) {
+        byId('main').focus({ preventScroll: true });
+        return openAddresses();
+      }
       if (d.shipmentFilter) {
         state.shipmentFilter = d.shipmentFilter;
         renderShipments();
@@ -3651,6 +3722,7 @@
     if (state.view && VIEWS[state.view]) setFinHeading();
     renderCargoAccount();
     drawArrivals();
+    addressPanel?.redraw();
     byId('refreshRates').textContent=ct('نوێکردنەوەی نرخ','تحديث الأسعار','Refresh prices');
     if (state.view==='requests' && !byId('refreshRates').disabled) drawRateRoutes();
     if(!waForm().hidden)drawWa('',true);
