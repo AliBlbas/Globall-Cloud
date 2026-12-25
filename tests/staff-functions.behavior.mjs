@@ -768,6 +768,42 @@ ok('cargo line removal by a manager also removes its photos', r.status===200 && 
   r=await send('admin',{reason:'The truck already left'});delete fixtures.__rpcErrors
   ok('two managers at once: the second is told that the load changed',r.status===409&&r.body.code==='loading_changed',JSON.stringify(r))
 }
+// Customers with goods in a load are told once when it leaves the warehouse where it was filled.
+{
+  const C2='99999999-9999-4999-8999-999999999991', C3='99999999-9999-4999-8999-999999999992'
+  const fill=()=>{
+    reset()
+    const goods=(id,customer,label)=>({id,load_id:L1,directory_customer_id:customer,gc_code:customer?'GC-1':null,customer_label:label,customer_key:customer||label,item_type:'SHEIN',boxes:1,pieces:0})
+    fixtures.cargo_load_items.push(goods('a1',C1,'Ahmad'),goods('a2',C1,'Ahmad'),goods('a3',C2,'No account'),goods('a4',C3,'Left us'),goods('a5',null,'Walk-in'))
+    fixtures.customer_directory.push({id:C2,gc_code:'GC-1002',code:'GC-1002',auth_user_id:null,is_active:true},{id:C3,gc_code:'GC-1003',code:'GC-1003',auth_user_id:'cust-user-3',is_active:false})
+  }
+  const told=()=>fixtures.__writes.filter(w=>w.table==='customer_notifications')
+  const rows=()=>told().flatMap(w=>w.v)
+  const leave=(who,data)=>post(who,{action:'set_load_status',data:{id:L1,status:'shipped',pass:1,...data}})
+  fill();r=await leave('warehouse_uae')
+  ok('departure tells each customer with an account once, however many lines they have',r.status===200&&told().length===1&&told()[0].op==='upsert'&&rows().length===1&&rows()[0].customer_user_id==='cust-user-1',JSON.stringify([r,told()]))
+  ok('departure notice names the load and the city it left',rows()[0]?.kind==='cargo_shipped'&&rows()[0].title==='بارەکەت لە دوبەی بەڕێکەوت'&&rows()[0].body==='بار \u206654\u2069'&&rows()[0].action_url==='/#cargo',JSON.stringify(rows()))
+  ok('departure notice belongs to the load, so sending it again stays quiet',rows()[0]?.event_key===`cargo-load:${L1}:shipped`,JSON.stringify(rows()))
+  ok('staff see how many customers were told',r.body?.notified===1,JSON.stringify(r))
+  fill();fixtures.__rpcResults.gc_dispatch_with_reason_v1=()=>({...fixtures.cargo_loads.find(l=>l.id===L1),status:'shipped',shipped_at:'2026-12-24T19:30:00Z'})
+  r=await leave('admin',{reason:'The truck already left'})
+  ok('a departure with a reason tells them too',r.status===200&&rows().length===1&&r.body.notified===1&&!JSON.stringify(rows()).includes('truck'),JSON.stringify([r,told()]))
+  fill();fixtures.__dbError='customer_notifications';r=await leave('warehouse_uae');delete fixtures.__dbError
+  ok('a notice that cannot be saved never stops a departure',r.status===200&&r.body.load?.status==='shipped'&&r.body.notified===0,JSON.stringify(r))
+  fill();fixtures.__dbError='cargo_load_items';r=await leave('warehouse_uae');delete fixtures.__dbError
+  ok('goods that cannot be read never stop a departure',r.status===200&&r.body.notified===0&&!told().length,JSON.stringify(r))
+  fill();fixtures.cargo_loads[0].status='shipped';r=await post('admin',{action:'set_load_status',data:{id:L1,status:'arrived'}})
+  ok('arrival of the load itself sends no departure notice',r.status===200&&!told().length&&!('notified' in r.body),JSON.stringify(r))
+  fill();fixtures.cargo_loads[0].status='shipped';fixtures.__eqs=[];r=await post('admin',{action:'set_load_status',data:{id:L1,status:'receiving'}})
+  ok('taking a departure back takes only its own notice back',r.status===200&&told().length===1&&told()[0].op==='delete'
+    &&fixtures.__eqs.filter(x=>x.table==='customer_notifications').map(x=>x.col+'='+x.val).join()===`event_key=cargo-load:${L1}:shipped`,JSON.stringify([r,told()]))
+  fill();fixtures.cargo_loads[0].status='shipped';fixtures.__dbError='customer_notifications';r=await post('admin',{action:'set_load_status',data:{id:L1,status:'receiving'}});delete fixtures.__dbError
+  ok('a notice that cannot be taken back never keeps the load closed',r.status===200&&r.body.load?.status==='receiving',JSON.stringify(r))
+  fill();r=await leave('warehouse_uae',{pass:2})
+  ok('a refused departure tells nobody',r.status===409&&!told().length,JSON.stringify(r))
+  reset();r=await post('wh-china',{action:'set_load_status',data:{id:L4,status:'shipped',pass:1}})
+  ok('a load from China says China',r.status===200&&rows()[0]?.title==='بارەکەت لە چین بەڕێکەوت',JSON.stringify([r,told()]))
+}
 // loads
 reset(); r = await post('warehouse_uae', { action:'create_load', data:{} })
 { const w = fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v

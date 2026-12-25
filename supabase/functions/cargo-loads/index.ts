@@ -556,6 +556,40 @@ async function notifyCustomer(admin: any, customerId: string | null, eventKey: s
   }
 }
 
+// Everyone with goods in a load is told once when it leaves, however many lines they have. Taking the departure
+// back takes the notice back, so the real departure is told again. Neither can stop the load.
+const departureKey = (id: string) => `cargo-load:${id}:shipped`
+async function notifyDeparture(admin: any, load: any) {
+  try {
+    const customers = new Set<string>()
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await admin.from('cargo_load_items').select('id,directory_customer_id').eq('load_id', load.id)
+        .not('directory_customer_id', 'is', null).order('id').range(from, from + 999)
+      if (error) throw error
+      for (const line of data || []) customers.add(String(line.directory_customer_id))
+      if ((data || []).length < 1000) break
+    }
+    const accounts = new Set<string>()
+    const ids = [...customers]
+    for (let from = 0; from < ids.length; from += 100) {
+      const { data, error } = await admin.from('customer_directory').select('auth_user_id')
+        .in('id', ids.slice(from, from + 100)).eq('is_active', true).not('auth_user_id', 'is', null)
+      if (error) throw error
+      for (const customer of data || []) accounts.add(String(customer.auth_user_id))
+    }
+    if (!accounts.size) return 0
+    const { error } = await admin.from('customer_notifications').upsert([...accounts].map((user) => ({
+      customer_user_id: user, kind: 'cargo_shipped', event_key: departureKey(load.id), action_url: '/#cargo',
+      title: `بارەکەت لە ${ORIGIN_KU[originOf(load)]} بەڕێکەوت`, body: `بار ${iso(load.load_code)}`,
+    })), { onConflict: 'customer_user_id,event_key', ignoreDuplicates: true })
+    if (error) throw error
+    return accounts.size
+  } catch (e) {
+    console.error('cargo-loads departure notice failed', e instanceof Error ? e.message : String((e as any)?.message || e))
+    return 0
+  }
+}
+
 async function audit(admin: any, staff: any, action: string, entityId: string, details: Record<string, unknown>) {
   const r = await admin.from('staff_activity_log').insert({ staff_id: staff.id, staff_name: staff.full_name, action: `cargo.${action}`, target_id: String(entityId), details: JSON.stringify(details) })
   if (r?.error) console.error('cargo-loads audit failed', r.error.message)
@@ -1204,7 +1238,7 @@ async function setLoadStatus(admin: any, staff: any, can: Caps, body: any) {
     const sent = Array.isArray(data) ? data[0] : data
     if (sent?.id !== id || sent.status !== 'shipped') throw new Error('The departure was not confirmed')
     await audit(admin, staff, 'load_status', id, { from: load.status, to, reason })
-    return { load: loadOut(sent, can) }
+    return { load: loadOut(sent, can), notified: await notifyDeparture(admin, load) }
   }
   let change = admin.from('cargo_loads').update(patch).eq('id', id).eq('status', load.status)
   if (dispatching) change=change.eq('loading_pass',body.pass)
@@ -1212,6 +1246,11 @@ async function setLoadStatus(admin: any, staff: any, can: Caps, body: any) {
   if (error) throw error
   if (!data) throw new Fail(409, 'The load changed meanwhile. Reload and try again.')
   await audit(admin, staff, 'load_status', id, { from: load.status, to })
+  if (load.status === 'receiving' && to === 'shipped') return { load: loadOut(data, can), notified: await notifyDeparture(admin, load) }
+  if (load.status === 'shipped' && to === 'receiving') {
+    const undone = await admin.from('customer_notifications').delete().eq('event_key', departureKey(id))
+    if (undone.error) console.error('cargo-loads departure notice stays', undone.error.message)
+  }
   return { load: loadOut(data, can) }
 }
 
