@@ -335,6 +335,8 @@ async function customer() {
       await page.fill('#reqDescription', 'Dashboard · بارەکان · 1124');
       await page.selectOption('#reqCountry', 'dubai');
     }
+    // The rows of the settings are read while they stand open. The address book asks the server first and has its own suite.
+    if (name === 'settings') for (const row of await page.locator('.settings > details:not(#deliverySettings) > summary').all()) if (await row.isVisible()) await row.click();
     for (const code of ['en', 'ar']) {
       await choose(page, code);
       await checkView(page, 'customer', name, code);

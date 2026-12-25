@@ -37,19 +37,19 @@ Produces: notice `kind='cargo_shipped'`, `event_key='cargo-load:<load id>:shippe
 Files: `app/device-alerts.js`, `app/alerts/worker.js`, `tests/device-alerts.browser.mjs`.
 Produces: `GCDeviceAlerts.state(account) -> 'on'|'off'|'install'|'blocked'|'unsupported'`, answered at once from what this browser
 knows; `card(root, link)` for the settings, `offer(root, wanted, link)` for the home page and `clear()` at sign-out.
-`link` is `{ account, call(action, data), active(), changed(settings) }`.
-- [ ] Failing browser test: one tap, order of question and request, first alert, refusal, server failure, iPhone steps, blocked, unsupported, other devices, stop, three languages.
-- [ ] Module and worker, commit.
+`link` is `{ account, call(action, data), active(), changed(settings, note, kind) }`; `card` returns `{ refresh, redraw, phones, reset }`.
+- [x] Failing browser test: one tap, order of question and request, first alert, refusal, server failure, iPhone steps, blocked, unsupported, other devices, stop, three languages.
+- [x] Module and worker, commit.
 
 ### Task 3: settings page and offer
 Files: `index.html`, `app/portal.js`, `app/portal.css`, `app/messages-portal.js`, `tests/portal-settings.browser.mjs` (new),
 `tests/whatsapp-preferences.browser.mjs`, `tests/harness/portal-screens.mjs`, suites that open a form in the settings.
-- [ ] Failing browser test: order and height of the page, rows and what they show, channels that do not work are absent and keep their saved value, quiet hours, WhatsApp appears when ready, offer on the home page and closing it, notice opens the load.
-- [ ] Page, styles, texts, commit.
+- [x] Failing browser test: order and height of the page, rows and what they show, channels that do not work are absent and keep their saved value, quiet hours, WhatsApp appears when ready, offer on the home page and closing it, notice opens the load.
+- [x] Page, styles, texts, commit.
 
 ### Task 4: staff
 Files: `gc-cargo-ops-20261212.js`, `gc-staff-cargo-loads-20261211.js`, `app/messages-staff.js`, `tests/outbound-loading.browser.mjs`.
-- [ ] The message after a departure says how many customers were told.
+- [x] The message after a departure says how many customers were told.
 
 ### Task 5: whole check
 - [ ] `npm test`, contracts, build, customer and loading suites in both engines, draft PR, pictures for the owner and their yes.

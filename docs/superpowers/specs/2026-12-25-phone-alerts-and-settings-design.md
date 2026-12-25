@@ -31,8 +31,9 @@ shows a first alert at once, so that the customer sees that it works.
 the home screen. There the card shows the three steps instead of a button. If alerts are blocked, or the browser
 has none, the card says what to do.
 
-**The offer comes when it matters.** While a load is on its way and the alerts are off, the home page carries one
-line with the same button. It can be closed, and then it does not come back on that device.
+**The offer comes when it matters.** While a load is on its way and the alerts are off, the home page of a phone or
+tablet carries one line with the same button, below the loads. It can be closed, and then it does not come back on that
+device. A computer gets no offer; its settings have the same card.
 
 **What wakes the phone:** goods received, the load has left, cartons in Erbil, goods weighed, goods delivered,
 and changes to a shipment. Payments and answers to requests wait in the portal. The alert on the lock screen
@@ -44,8 +45,9 @@ were told. The notice opens the page of that load.
 
 **Settings.** After the card come rows that open in place: my details, my delivery addresses, quiet hours, password.
 Each shows what is saved. Quiet hours appear when there is something they can keep quiet. The WhatsApp card appears
-when WhatsApp works, or when the customer has agreed to it. E-mail and SMS are not shown; what was saved for them
-stays saved.
+when WhatsApp works, or when the customer has agreed to it; starting it switches the channel on by itself. E-mail and
+SMS are not shown; what was saved for them stays saved. Notices in the portal that were switched off earlier can be
+switched on again with one button; nothing on the page switches them off.
 
 **Nothing jumps.** The card has its place before the answer of the server arrives.
 
