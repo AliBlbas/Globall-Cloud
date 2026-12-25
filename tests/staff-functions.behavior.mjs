@@ -1757,8 +1757,9 @@ reset(); r = await get('nobody', 'view=dashboard'); ok('cargo dashboard for a no
   const wiped = () => fixtures.__writes.filter(w => w.table==='customer_notifications' && w.op==='delete').length
   reset(); fixtures.cargo_load_items[0].registered_in_erbil = true; r = await post('admin', { action:'delete_item', data:{ id:IT1 } }); ok('cargo removing goods registered in Erbil removes their notices', r.status===200 && wiped()===1, JSON.stringify(fixtures.__writes))
   reset(); r = await post('admin', { action:'delete_item', data:{ id:IT1 } }); ok('cargo removing goods of the origin leaves the notices', r.status===200 && wiped()===0, JSON.stringify(fixtures.__writes))
-  // Cartons entered in Erbil are not a receipt of the origin.
-  reset(); fixtures.cargo_parcels = [{ created_at:new Date().toISOString() }, { created_at:new Date().toISOString(), erbil_scanned_at:`${ago(2)}T09:00:00+00:00` }, { created_at:`${ago(1)}T09:00:00+00:00`, erbil_scanned_at:new Date().toISOString() }]
+  // Cartons entered in Erbil are not a receipt of the origin, even when the arrival is corrected to a later hour.
+  reset(); fixtures.cargo_loads[1].registered_in_erbil = true
+  fixtures.cargo_parcels = [{ created_at:new Date().toISOString() }, { load_id:L2, created_at:`${ago(1)}T08:00:00+00:00`, erbil_scanned_at:new Date().toISOString() }, { created_at:new Date().toISOString(), erbil_scanned_at:`${ago(2)}T09:00:00+00:00` }, { created_at:`${ago(1)}T09:00:00+00:00`, erbil_scanned_at:new Date().toISOString() }]
   r = await get('admin', 'view=dashboard'); ok('cargo the dashboard counts only cartons labelled in the origin', r.body.received[0].cartons===1 && r.body.received[1].cartons===1, JSON.stringify(r.body.received))
 }
 

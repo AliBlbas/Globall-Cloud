@@ -119,12 +119,12 @@ revoke all on function public.cargo_erbil_register_line_v1(uuid,uuid,jsonb,text[
 grant execute on function public.cargo_erbil_register_line_v1(uuid,uuid,jsonb,text[],uuid),public.cargo_erbil_delete_load_v1(uuid,uuid)
   to service_role;
 
--- The owner's report counts what each depot took in and sent. A sticker made after its carton arrived was made in Erbil,
--- so it is not a movement of the origin. Only these two lines change; if they are not there, nothing is applied.
+-- The owner's report counts what each depot took in and sent. Goods entered in Erbil, and a sticker made after its carton
+-- arrived, are no movement of the origin. Only these two lines change; if they are not there, nothing is applied.
 do $$
 declare
   report text:=pg_get_functiondef('public.gc_management_report(uuid,text,date)'::regprocedure);
-  own constant text:='(p.erbil_scanned_at<=p.created_at) is not true';
+  own constant text:='(i.registered_in_erbil or p.erbil_scanned_at<=p.created_at) is not true';
   taken constant text:='coalesce(p.received_on,(p.created_at at time zone ''Asia/Baghdad'')::date) as received';
   sent constant text:='case when l.status in (''shipped'',''arrived'',''closed'') then l.shipped_at end as shipped';
 begin

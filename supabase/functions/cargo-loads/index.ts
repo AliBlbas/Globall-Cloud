@@ -2355,11 +2355,16 @@ async function dashboard(admin: any, can: Caps) {
     if (r.error) throw r.error
     recent.push(...(r.data ?? []))
   }
-  const pr = await admin.from('cargo_parcels').select('created_at,erbil_scanned_at').gte('created_at', days[6] + 'T00:00:00+03:00').limit(20000)
+  const pr = await admin.from('cargo_parcels').select('load_id,created_at,erbil_scanned_at').gte('created_at', days[6] + 'T00:00:00+03:00').limit(20000)
   if (pr.error) throw pr.error
   const cartonsByDay = new Map<string, number>()
-  // A sticker made in Erbil was "received" there before it was printed; it is not a receipt of the origin.
-  for (const p of pr.data ?? []) if (!p.erbil_scanned_at || Date.parse(p.erbil_scanned_at) > Date.parse(p.created_at)) { const d = erbilDay(new Date(p.created_at)); cartonsByDay.set(d, (cartonsByDay.get(d) ?? 0) + 1) }
+  // A load entered in Erbil, and a sticker made after its carton arrived, are not a receipt of the origin.
+  const entered = new Set(loads.filter((l) => l.registered_in_erbil).map((l) => String(l.id)))
+  for (const p of pr.data ?? []) {
+    if (entered.has(String(p.load_id)) || (p.erbil_scanned_at && Date.parse(p.erbil_scanned_at) <= Date.parse(p.created_at))) continue
+    const d = erbilDay(new Date(p.created_at))
+    cartonsByDay.set(d, (cartonsByDay.get(d) ?? 0) + 1)
+  }
   const received = days.map((d) => {
     const lines = recent.filter((i) => Array.isArray(i.dubai_received_dates) && i.dubai_received_dates.includes(d))
     return { date: d, lines: lines.length, customers: new Set(lines.map((i) => i.customer_key)).size, cartons: cartonsByDay.get(d) ?? 0 }
