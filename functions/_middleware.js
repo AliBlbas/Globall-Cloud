@@ -9,7 +9,8 @@
  *   4. serves the Staff Console for every staff alias without changing the URL,
  *   5. applies security headers to every response, including Function responses,
  *   6. sends www.globallcloud.com to the same page on globallcloud.com,
- *   7. lets browsers keep an asset for a year when its ?v= fingerprint matches.
+ *   7. lets browsers keep an asset for a year when its ?v= fingerprint matches,
+ *   8. serves the public pages in Sorani, Arabic (/ar/) and English (/en/).
  * Keep CONTENT_SECURITY_POLICY identical to the one in _headers (tests check this).
  */
 export const CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://ahslifnthiwfkmaswjno.supabase.co wss://ahslifnthiwfkmaswjno.supabase.co https://cloudflareinsights.com; frame-src https://www.openstreetmap.org; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
@@ -124,9 +125,10 @@ const longCache = async (context, url, response) => {
 
 const matchesPrefix = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));
 
-const PUBLIC_SEO_PATHS = new Set([
+// The public pages, written by scripts/public-pages: Sorani, Arabic under /ar/ and English under /en/.
+const PUBLIC_SEO_PATHS = new Set(['', '/ar', '/en'].flatMap((language) => [
   '/services/', '/china-to-erbil/', '/dubai-to-iraq/', '/usa-to-erbil/', '/tracking/', '/pricing/',
-]);
+].map((page) => language + page)));
 
 const permanentRedirect = (url, pathname, hash = '') => {
   const destination = new URL(pathname, url);
@@ -195,6 +197,11 @@ export async function onRequest(context) {
   // The one public page that shares its name with a retired-page prefix.
   if (path === '/services') {
     return permanentRedirect(url, '/services/');
+  }
+
+  // A language on its own opens its overview.
+  if (/^\/(?:ar|en)\/?$/.test(path)) {
+    return permanentRedirect(url, path.slice(0, 3) + '/services/');
   }
 
   if (matchesPrefix(path, CUSTOMER_REDIRECT_PREFIXES)) {

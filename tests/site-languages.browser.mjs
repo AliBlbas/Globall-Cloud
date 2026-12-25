@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { customerPayload, installMocks, seedSession, sessionFor } from './harness/mock-supabase.mjs';
 import { launchStaffBrowser, onlySiteGet, staffPage } from './harness/staff-page.mjs';
+import { LANGS, PAGES, pageUrl } from '../scripts/public-pages/render.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const browser = await launchStaffBrowser();
@@ -91,14 +92,19 @@ async function checkView(page, role, name, code) {
 async function servicePages() {
   const { page, context, errors } = await isolated();
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ['services', 'china-to-erbil', 'dubai-to-iraq', 'usa-to-erbil', 'tracking', 'pricing']) {
-    await page.goto(`/${path}/`);
-    const result = await page.evaluate(() => ({
-      small: [...document.querySelectorAll('a')].filter(node => node.getBoundingClientRect().height < 43.5).map(node => node.textContent.trim()),
-      english: [...document.body.innerText.replace(/Globall Cloud|WhatsApp|QiCard|FIB|MSDS|CBM|GC/g, '').matchAll(/[a-z]+/gi)].map(match => match[0]),
-      overflow: document.documentElement.scrollWidth - innerWidth,
-    }));
-    assert.deepEqual(result, { small: [], english: [], overflow: 0 }, path);
+  for (const path of LANGS.flatMap(lang => PAGES.map(name => pageUrl(lang, name)))) {
+    await page.goto(path);
+    const result = await page.evaluate(() => {
+      const small = [...document.querySelectorAll('a')].filter(node => node.checkVisibility() && node.getBoundingClientRect().height < 43.5).map(node => node.textContent.trim());
+      const overflow = document.documentElement.scrollWidth - innerWidth;
+      // The names of the other languages and an address abroad stand marked with their own language.
+      const { lang } = document.documentElement;
+      document.querySelectorAll(`body [lang]:not([lang="${lang}"])`).forEach(node => node.remove());
+      const words = document.body.innerText.replace(/Globall Cloud|WhatsApp|SHEIN|iHerb|PlayStation|QiCard|FIB|MSDS|CBM|GC(?:-2026-ab12cd34)?/g, '').replaceAll('گەشە', '');
+      const other = { ckb: /[a-z]+/gi, ar: /[a-z]+|\p{Script=Arabic}*[پچڤڕڵۆێەکگژی]\p{Script=Arabic}*/giu, en: /\p{Script=Arabic}+/gu }[lang];
+      return { small, other: words.match(other) || [], overflow };
+    });
+    assert.deepEqual(result, { small: [], other: [], overflow: 0 }, path);
   }
   assert.deepEqual(errors, []);
   await context.close();

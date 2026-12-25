@@ -47,7 +47,7 @@ for (const worker of ['sw.js', 'sw-v98.js', 'staff-sw.js']) {
 }
 
 const required = [
-  'index.html','404.html','app/portal.js','app/account-navigation.js','app/portal.css','app/portal-polish-20261216.css','staff-os-v5.html','_headers','_redirects','robots.txt','sitemap.xml','manifest.json','staff-manifest.json','og-image.jpg',
+  'index.html','404.html','app/portal.js','app/account-navigation.js','app/portal.css','app/portal-polish-20261216.css','staff-os-v5.html','_headers','_redirects','robots.txt','scripts/public-pages/facts.mjs','scripts/public-pages/text.mjs','scripts/public-pages/render.mjs','app/public-pages.css','app/public-pages.js','manifest.json','staff-manifest.json','og-image.jpg',
   'functions/_middleware.js','functions/api/health.js','functions/api/ready.js','sw.js','sw-v98.js','staff-sw.js','scripts/cloudflare-build.mjs',
   'gc-media-20261214.js','vendor/README.md','vendor/supabase-2.120.0.js','vendor/qrcode-1.5.1.js','vendor/JsBarcode-3.11.6.all.min.js','vendor/xlsx-0.20.3.full.min.js','vendor/zxing-browser-0.2.1.min.js','vendor/fonts/vazirmatn.css','vendor/fonts/vazirmatn-variable-33.0.3.woff2','vendor/fonts/Vazirmatn-OFL.txt',
   'staff-os-entry-loader-20261124.js','staff-os-boot-watchdog-20261124.js','gc-staff-branch-cash-20261211.js','staff-os-v5.css','staff-os-v5-20261017.js','staff-os-v5-enhancement-loader-20261017.js','staff-os-data-health-panel.js',
