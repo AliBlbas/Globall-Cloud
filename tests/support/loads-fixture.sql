@@ -52,4 +52,7 @@ revoke usage on schema private from service_role;
 \ir ../../supabase/migrations/20261221094109_erbil_followup.sql
 \ir ../../supabase/migrations/20261221094132_iraq_delivery.sql
 \ir ../../supabase/migrations/20261224193959_departure_with_reason.sql
+-- The owner's report is only changed here; tests/database/management-report.mjs runs it.
+\set m `sed -n '/^create function public.gc_management_report/,/^end [$][$];/p' ../supabase/migrations/20261218172049_owner_period_report.sql`
+:m
 grant select on public.customer_directory,public.staff,public.gc_warehouse_flags,public.gc_transit_board to service_role;

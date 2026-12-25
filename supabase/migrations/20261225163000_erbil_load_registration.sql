@@ -119,6 +119,21 @@ revoke all on function public.cargo_erbil_register_line_v1(uuid,uuid,jsonb,text[
 grant execute on function public.cargo_erbil_register_line_v1(uuid,uuid,jsonb,text[],uuid),public.cargo_erbil_delete_load_v1(uuid,uuid)
   to service_role;
 
+-- The owner's report counts what each depot took in and sent. A sticker made after its carton arrived was made in Erbil,
+-- so it is not a movement of the origin. Only these two lines change; if they are not there, nothing is applied.
+do $$
+declare
+  report text:=pg_get_functiondef('public.gc_management_report(uuid,text,date)'::regprocedure);
+  own constant text:='(p.erbil_scanned_at<=p.created_at) is not true';
+  taken constant text:='coalesce(p.received_on,(p.created_at at time zone ''Asia/Baghdad'')::date) as received';
+  sent constant text:='case when l.status in (''shipped'',''arrived'',''closed'') then l.shipped_at end as shipped';
+begin
+  if cardinality(string_to_array(report,taken))<>2 or cardinality(string_to_array(report,sent))<>2
+    then raise exception 'gc_management_report is not the version this was written for'; end if;
+  execute replace(replace(report,taken,'case when '||own||' then '||replace(taken,' as received',' end as received')),
+    sent,replace(sent,'case when ','case when '||own||' and '));
+end $$;
+
 -- As before, plus one exception: goods registered in Erbil may change on a load whose departure was fully checked.
 create or replace function private.gc_recheck_loading() returns trigger language plpgsql security invoker set search_path='' as $$
 declare lid uuid; dest text; current_status text; current_pass integer; old_unit uuid; origin_goods boolean;

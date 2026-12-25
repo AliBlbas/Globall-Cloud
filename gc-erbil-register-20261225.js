@@ -369,7 +369,7 @@
           return say('ئەم ژمارەیە ئاسایی دیار نییە. ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.', 'warn');
         }
         const twin = lines.find(i => i.item_type === v.type && (customer ? i.directory_customer_id === customer.id : !i.directory_customer_id && nameKey(i.customer_label) === nameKey(v.label)));
-        if (twin && (addTo !== twin.id || (measured(twin) && !measure({ cbm: v.cbm, weight_kg: v.weight })))) return showTwin(twin, v);
+        if (twin && addTo !== twin.id) return showTwin(twin, v);
         if (twin && !measured(twin)) v.weight = v.cbm = null;       // weighed later, as a whole
         title = customer?.gc_code || v.label;
         held = document.activeElement; lock(true); say('دەنێردرێت…');

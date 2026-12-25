@@ -62,6 +62,21 @@ export default async({exec,query,migr,sid,fail,staff,staff2,assert})=>{
   assert.equal(compare.n,0);
   const now=await read('year',"(now() at time zone 'Asia/Baghdad')::date");
   assert.equal(now.totals.through,now.day);assert.ok(now.attention.refunds>=1);
+  // Goods that the origin did not register are entered in Erbil after they arrived. The origin never took them in or sent
+  // them, whatever day they are from; goods it did register and Erbil scanned later still count for both.
+  await exec('reset role;create schema if not exists private');
+  await migr('erbil_load_registration');
+  const [l3,i3]=[sid(1327),sid(1328)];
+  await exec(`insert into cargo_loads(id,origin,mode,status,opened_at,shipped_at,arrived_at) values
+      ('${l3}','dubai','land','arrived','2020-02-28','2020-02-28T21:00Z','2020-02-29T09:00Z');
+    insert into cargo_load_items(id,load_id,customer_label,gc_code,item_type) values ('${i3}','${l3}','PRIVATE-RP','GC-TEST-RP','GENERAL');
+    insert into cargo_parcels(load_id,item_id,kind,received_on,created_by,tracking_number,created_at,erbil_scanned_at) values
+      ('${l3}','${i3}','sticker','2020-02-29','${actor}','TEST-REPORT-04','2020-02-28T08:00Z','2020-02-29T09:00Z'),
+      ('${l3}','${i3}','sticker','2020-02-29','${actor}','TEST-REPORT-05','2020-02-29T09:00Z','2020-02-29T09:00Z'),
+      ('${l3}','${i3}','sticker','2020-02-29','${actor}','TEST-REPORT-06','2020-02-29T10:00Z','2020-02-29T09:00Z');
+    set role service_role`);
+  const late=(await read()).inventory.filter(x=>x.kind==='sticker'), flow=place=>{const x=late.find(r=>r.depot===place);return [x?.incoming,x?.outgoing];};
+  assert.deepEqual([flow('dubai'),flow('hawler')],[[1,1],[3,0]]);
   await exec('reset role');
-  console.log('✓ Owner period reports, leap month and Erbil midnight, opening balances, per-currency cash, cross-branch FIFO, split inventory and private data exclusion');
+  console.log('✓ Owner period reports, leap month and Erbil midnight, opening balances, per-currency cash, cross-branch FIFO, split inventory, goods registered in Erbil and private data exclusion');
 }
