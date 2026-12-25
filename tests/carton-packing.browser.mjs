@@ -204,7 +204,7 @@ try{
   assert.equal(await text('[data-pack-count]'),'0 / 1');
   await button('[data-packed-id]');
   await el('[data-pack-label] .gcs-code').waitFor();
-  assert.equal(await text('.gcs-code'),code);
+  assert.equal(await text('[data-pack-label] .gcs-code'),code);
   assert.equal(attempts.length,2);
   await button('.gcp-reopen summary');await button('[data-pack-keep]');
   assert.equal(opened.length,0);

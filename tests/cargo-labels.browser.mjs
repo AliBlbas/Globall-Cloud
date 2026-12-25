@@ -271,9 +271,10 @@ try {
     await p.emulateMedia({ media: 'print' });
     const who = [['GC-1', 'Al'], ['GC-1005', 'شیلان ئەحمەد'], ['GC-123456', 'کۆمپانیای بازرگانی و گواستنەوەی نێودەوڵەتیی هەولێر و سلێمانی و دهۆک'], [null, 'HIPER CO'],
       [null, 'Yasr orange erbil'], [null, 'محەمەد ئەحمەد عەبدوڵڵا، بازاڕی گەورە، دوکانی 12'], [null, 'W'.repeat(120)], ['GC-1005', 'a b '.repeat(30)]];
-    for (const size of ['100x150', '100x100', 'a4']) for (const [gc_code, name] of who) {
-      const bad = await p.evaluate(async ([size, gc_code, name]) => {
-        void window.gcCargoStickers.print({ gc_code, name, item_type: 'CAR PART GAWRA', load_code: '18-11-2026', origin: 'dubai', mode: 'land', stickers: [{ carton: 300, total: 300, created_at: '2026-12-25T18:00:00Z', place: 'erbil' }] }, { size });
+    for (const size of ['100x150', '100x100', 'a4']) for (const [gc_code, name] of who) for (const kind of ['name', 'code', 'packed']) {
+      const bad = await p.evaluate(async ([size, gc_code, name, kind]) => {
+        const code = { code: (gc_code || 'GCN') + '-7F3A09C2-C300' }, own = kind === 'name' ? {} : kind === 'code' ? code : { ...code, parcel_count: 300 };
+        void window.gcCargoStickers.print({ gc_code, name, item_type: 'CAR PART GAWRA', load_code: '18-11-2026', origin: 'dubai', mode: 'land', stickers: [{ carton: 300, total: 300, created_at: '2026-12-25T18:00:00Z', place: 'erbil', ...own }] }, { size });
         await new Promise(r => setTimeout(r, 60));
         const a = document.querySelector('#gcStickerSheet article'), box = a.getBoundingClientRect(), out = [];
         if (a.scrollHeight > a.clientHeight + 1 || a.scrollWidth > a.clientWidth + 1) out.push('label ' + a.scrollWidth + 'x' + a.scrollHeight + ' in ' + a.clientWidth + 'x' + a.clientHeight);
@@ -282,15 +283,104 @@ try {
         let last = box.top;
         for (const n of a.children) { const r = n.getBoundingClientRect(); if (r.top < last - 1) out.push(n.className + ' overlaps'); if (r.bottom > box.bottom + 1 || r.right > box.right + 1 || r.left < box.left - 1) out.push(n.className + ' outside'); last = r.bottom; }
         const big = a.querySelector('.gcs-gc'), lines = Math.round(big.getBoundingClientRect().height / parseFloat(getComputedStyle(big).lineHeight));
-        if (gc_code && lines !== 1) out.push('the code breaks into ' + lines + ' lines');
+        if (gc_code && lines !== 1 && (kind === 'name' || gc_code.length < 8)) out.push('the code breaks into ' + lines + ' lines');
         if (a.querySelector('.gcs-id').getBoundingClientRect().height > a.querySelector('.gcs-who').getBoundingClientRect().height + 1) out.push('the text is higher than its place');
         const pt = parseFloat(getComputedStyle(big).fontSize) * .75;
-        if (pt < (size === 'a4' ? 18 : 22)) out.push('small text ' + pt);
-        window.dispatchEvent(new Event('afterprint'));
+        if (kind === 'name' && pt < (size === 'a4' ? 18 : 22)) out.push('small text ' + pt);
         return out;
-      }, [size, gc_code, name]);
-      assert.deepEqual(bad, [], `${size} ${gc_code || ''} ${name.slice(0, 20)}`);
+      }, [size, gc_code, name, kind]);
+      assert.deepEqual(bad, [], `${size} ${kind} ${gc_code || ''} ${name.slice(0, 20)}`);
     }
+    await t.context.close();
+  }
+
+  // On paper every label is whole and no sheet stays empty. Safari does not know the size in @page: it lays the page out 1.25 times
+  // as wide as the paper is in points, shrinks what is wider (to half at most), and prints its own date and address above and below.
+  {
+    const t = await open({ boxes: 1, pieces: 2, courier: 3 }), { p } = t, mm = n => n / 25.4 * 72;
+    const PAPER = { // width, height, margin at the sides, margin above and below (mm)
+      '100x150': [[100, 150, 0, 0], [100, 150, 3, 3], [101.6, 152.4, 0, 0], [101.6, 152.4, 4, 4], [101.6, 152.4, 3, 9], [105, 148, 0, 0], [105, 148, 4, 4], [210, 297, 6, 6]],
+      '100x100': [[100, 100, 0, 0], [100, 100, 3, 3], [100, 100, 0, 3], [100, 150, 3, 3]],
+      a4: [[210, 297, 0, 0], [210, 297, 3, 3], [210, 297, 5, 5], [210, 297, 8, 8], [210, 297, 12.7, 12.7], [210, 297, 6, 16], [215.9, 279.4, 6, 6]] };
+    await p.emulateMedia({ media: 'print' });
+    let n = 0;
+    for (const [size, papers] of Object.entries(PAPER)) {
+      await p.evaluate(size => { void window.gcCargoStickers.print({ gc_code: 'GC-1005', name: 'شیلان ئەحمەد', item_type: 'SHEIN', load_code: '53', origin: 'dubai', mode: 'land',
+        stickers: Array.from({ length: 11 }, (_, i) => ({ code: 'GC-1005-7F3A09C2-C0' + String(i + 1).padStart(2, '0'), carton: i + 1, total: 11, created_at: '2026-12-25T18:00:00Z' })) }, { size }); }, size);
+      await t.prints(++n);
+      for (const [w, h, x, y] of papers) {
+        const wide = mm(w - 2 * x), high = mm(h - 2 * y);
+        await p.setViewportSize({ width: Math.floor(wide * 1.25), height: 800 });
+        const [pages, bad] = await p.evaluate(([wide, high]) => {
+          const root = document.documentElement, width = Math.max(root.scrollWidth, wide * 1.25), page = high * width / wide, bad = [], pages = [[]];
+          if (width > wide * 2) bad.push('too wide to shrink');
+          let used = 0;
+          for (const row of document.querySelectorAll('#gcStickerSheet > *')) {
+            const css = getComputedStyle(row), box = row.getBoundingClientRect(), all = [...row.querySelectorAll('article')];
+            if (css.breakInside !== 'avoid') bad.push('a row may be split');
+            if (box.height > page) bad.push('a row is higher than the page: ' + Math.round(box.height) + ' > ' + Math.round(page));
+            if (used && used + box.height > page) { pages.push([]); used = 0; }
+            used += box.height; pages.at(-1).push(...all.map(a => a.querySelector('.gcs-count b').textContent));
+            if (Math.abs(box.left) > 1) bad.push('a row does not start at the left edge');
+            if (css.breakAfter === 'page') { if (row.nextElementSibling) { pages.push([]); used = 0; } else bad.push('an empty page at the end'); }
+            else if (row.nextElementSibling && !document.querySelector('#gcStickerSheet.gcs-s-a4')) bad.push('two labels may share a sheet');
+            for (const a of all) {
+              const r = a.getBoundingClientRect();
+              if (r.left < -.5 || r.right > width + .5) bad.push('cut at the side: ' + Math.round(r.left) + ' to ' + Math.round(r.right) + ' of ' + Math.round(width));
+              for (let up = a.parentElement; up; up = up.parentElement) if (getComputedStyle(up).overflowX !== 'visible' || getComputedStyle(up).overflowY !== 'visible') bad.push('cut by ' + up.tagName + ' ' + up.className);
+            }
+          }
+          return [pages.map(p => p.length), [...new Set(bad)]];
+        }, [wide, high]);
+        assert.deepEqual(bad, [], `${size} on ${w}x${h}, margins ${x} and ${y}`);
+        assert.deepEqual(pages, size !== 'a4' ? Array(11).fill(1) : h === 297 ? [8, 3] : [6, 5], `${size} on ${w}x${h}, margins ${x} and ${y}`);
+      }
+      // The same sheets, printed by Chromium itself.
+      if (browser.browserType().name() === 'chromium') {
+        await p.setViewportSize({ width: 390, height: 844 });
+        const sheets = async options => (await p.pdf(options)).toString('latin1').match(/\/Type\s*\/Page\b/g).length;
+        assert.equal(await sheets({ preferCSSPageSize: true }), size === 'a4' ? 2 : 11, size + ' as the page asks');
+        if (size === '100x150') assert.equal(await sheets({ width: '101.6mm', height: '152.4mm' }), 11, 'on 4x6 inch paper');
+      }
+    }
+    await t.context.close();
+  }
+
+  // An iPhone says that printing has ended while its print window is still open, and draws the page again when the paper
+  // or the number of copies is changed there. The labels stay until the page is touched, and the screen shows nothing of them.
+  for (const theme of ['dark', 'light']) {
+    const t = await open({ boxes: 1, pieces: 24, courier: 25 }), { p } = t;
+    await p.evaluate(x => { localStorage.setItem('gc-staff-theme', x); document.documentElement.dataset.gcTheme = x; }, theme);
+    await p.waitForTimeout(60);
+    const look = () => p.evaluate(() => [document.documentElement, document.body].map(n => { const c = getComputedStyle(n); return [c.backgroundColor, c.backgroundImage, c.color, c.direction, c.overflowX].join('|'); }));
+    const paper = () => p.evaluate(() => ({ sheets: document.querySelectorAll('#gcStickerSheet').length, seen: [...document.body.children].filter(n => n.getBoundingClientRect().height).map(n => n.id),
+      white: [document.documentElement, document.body].every(n => getComputedStyle(n).backgroundColor === 'rgb(255, 255, 255)' && getComputedStyle(n).backgroundImage === 'none') }));
+    const screen = await look();
+    await t.names.click(); await t.card.locator('[data-name-print]').click();
+    assert.equal((await t.prints(1)).labels.length, 25);
+    assert.deepEqual(await look(), screen, theme + ': the screen does not change');
+    assert.equal(await p.locator('#gcStickerSheet').isVisible(), false);
+    await p.emulateMedia({ media: 'print' });
+    assert.deepEqual(await paper(), { sheets: 1, seen: ['gcStickerSheet'], white: true }, theme + ': the paper shows the labels only, on white');
+    await p.emulateMedia({ media: 'screen' });
+    await t.card.locator('[data-name-count]').fill('2'); await t.card.locator('[data-name-print]').click();
+    assert.equal((await t.prints(2)).labels.length, 2);
+    await p.waitForTimeout(700);
+    assert.equal(await p.locator('#gcStickerSheet article').count(), 2, 'the next print replaces the sheet');
+    // Two quick taps print once: the second comes while the labels are drawn, or just before the print window opens.
+    for (const [n, late] of [[3, false], [4, true]]) {
+      await p.evaluate(late => {
+        const print = n => void window.gcCargoStickers.print({ gc_code: 'GC-1005', stickers: Array.from({ length: n }, (_, i) => ({ carton: i + 1, total: n })) });
+        if (late) { const o = new MutationObserver(() => { if (document.querySelectorAll('#gcStickerSheet article').length === 5) { o.disconnect(); print(3); } }); o.observe(document.body, { childList: true }); }
+        print(5); if (!late) print(3);
+      }, late);
+      assert.equal((await t.prints(n)).labels.length, 3);
+      await p.waitForTimeout(700);
+      assert.deepEqual(await p.evaluate(() => [window.prints.length, document.querySelectorAll('#gcStickerSheet').length, document.querySelectorAll('#gcStickerPage').length]), [n, 1, 1]);
+    }
+    await t.card.locator('.gcs-preview').click();
+    await p.waitForFunction(() => !document.querySelector('#gcStickerSheet,#gcStickerPage,.gcs-printing'));
+    assert.deepEqual(await look(), screen, theme + ': all is as before');
     await t.context.close();
   }
 

@@ -59,3 +59,14 @@ and `stickers` → `sticker_set.stickers[0].code` is the courier number; `update
 
 - [x] `npm test`, contracts, every browser suite in Chromium, the affected ones in WebKit; mistakes on purpose.
 - [x] Pictures for the owner; draft PR.
+
+## Task 5: whole labels from an iPhone
+
+**Files:** `gc-cargo-stickers-20261211.js`, `tests/cargo-labels.browser.mjs`, `tests/label-reader.behavior.mjs`,
+`tests/carton-packing.browser.mjs`
+
+- [x] Print today's sheet with Safari's engine (WebKitGTK, "print to file") and look at the pages.
+- [x] Test: the sheet at the widths Safari uses, whole rows, one sheet of label paper each, eight on A4, white paper in both
+      themes, nothing to see on the screen, the sheet stays until the page is touched, two taps print once; see it fail.
+- [x] Rows of fixed width without clipping, lower labels, line heights for the text, the sheet stays until a touch.
+- [x] 61 prints on 6 papers with Safari's engine: right number of pages, every barcode and QR code read back at 203 dpi.

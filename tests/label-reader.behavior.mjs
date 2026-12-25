@@ -129,7 +129,7 @@ check('a carrier parcel number is not a sticker', reader.parseSticker('JTE300544
 const stickers = read('gc-cargo-stickers-20261211.js')
 const stickerCode = stickers.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
 check('the Staff Console loads the sticker module before the cargo screen', staff.includes('/gc-cargo-stickers-20261211.js?v=') && staff.indexOf('gc-cargo-stickers-20261211.js') < staff.indexOf('gc-staff-cargo-loads-20261211.js'))
-check('stickers are printed in the page, not in a pop-up, and tidy up after printing', !stickerCode.includes('window.open') && stickerCode.includes('window.print()') && stickerCode.includes("addEventListener('afterprint'") && stickerCode.includes('@page{size:'))
+check('stickers are printed in the page, not in a pop-up, and leave it at the next touch', !stickerCode.includes('window.open') && stickerCode.includes('window.print()') && stickerCode.includes("window.addEventListener('pointerdown', done, true)") && stickerCode.includes('@page{size:'))
 check('sticker text is set as text; the QR code is parsed as SVG, never as HTML', !stickerCode.includes('innerHTML') && !stickerCode.includes('insertAdjacentHTML') && stickerCode.includes("parseFromString(text, 'image/svg+xml')"))
 check('stickers carry a CODE128 barcode and a QR code of the carton code', stickerCode.includes("format: 'CODE128'") && stickerCode.includes("window.QRCode.toString(code, { type: 'svg'"))
 check('stickers show the time in the receiving warehouse time zone', stickerCode.includes("'Asia/Dubai'") && stickerCode.includes("'Asia/Shanghai'"))

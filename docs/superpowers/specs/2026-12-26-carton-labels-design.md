@@ -15,6 +15,10 @@ Two smaller faults were found in the same data:
   Erbil store list and from the customer's page;
 - the save button of a goods line can be pressed twice.
 
+And the owner prints from an iPhone. Safari's own print engine shows what comes out there today: on label paper
+every sticker takes two sheets, the second one empty; on A4 both columns are cut at the outer edge and the last row
+is split between two pages. On A4 a long customer name also ends up under the barcode, in every browser.
+
 ## Goals
 1. Printing never adds a carton. A new code is made only for a carton that has none.
 2. Staff can print the customer's name for boxes that have their own barcode, as many as they want,
@@ -22,9 +26,10 @@ Two smaller faults were found in the same data:
 3. Codes made by mistake can be removed with one button, by the people who may edit the line.
 4. A carton never gets a second code when it is received.
 5. A delivery taken back puts the cartons back into the store.
+6. Every label comes out whole, from an iPhone too: one sheet of label paper each, eight on one A4 page.
 
-Not included: changes to the database, to the warning rules of the reports, to the printed layout of
-stickers with a barcode, and the delivery label for other cities (a separate piece of work).
+Not included: changes to the database, to the warning rules of the reports, and the delivery label for other
+cities (a separate piece of work).
 
 ## Approaches considered
 - **Name labels without a code (chosen).** The page prints them by itself; the server is not asked,
@@ -58,6 +63,20 @@ handles goods (origin, Erbil, managers). Nothing for drivers and finance.
 Same paper sizes and the same frame as the sticker, but the customer's code (or name) is much larger,
 because there is no barcode: brand and "n / N" on top, code, name, route and load, goods type and day.
 
+### On paper
+Safari does not know the size in `@page`. It lays the page out 1.25 times as wide as the paper is in points,
+shrinks what is wider until it fits, and splits at the height of the paper; it prints its own date and address
+above and below. A millimetre in the style is therefore not a millimetre on paper. So:
+
+- the sheet has a fixed width (99.5 mm; 199 mm for the two columns of A4) and nothing around it is clipped: Safari
+  shrinks the whole sheet to the paper, other browsers print it in its true size;
+- a row of labels is never split; no box is as high as the page; there is no empty space that could need a page;
+- the heights leave room for Safari's own lines: 138 mm on 100×150, 93 mm on 100×100, 66 mm on A4 (4 rows). If a printer
+  leaves even less room, a whole row moves to the next page;
+- the labels touch each other on A4, so one cut separates two of them;
+- an iPhone reports the end of printing while its print window is still open, and draws the page again when the paper
+  or the number of copies is changed there. The sheet therefore stays in the page, unseen, until the page is touched.
+
 ### The server (`cargo-loads`)
 - `view=item` also answers `labels: { room, extra }`.
   - `room`: cartons still without a code. With cartons counted (or parcels packed) it is
@@ -83,6 +102,7 @@ Three languages, plain words, no emojis on this card, English digits.
 
 ## Tests
 Server behaviour tests for each rule and each role; a browser suite for the card and the printed sheet
-in three languages, both themes, 320 to 1280 px; `tests/carton-labels.sql` sends the same statements to the
+in three languages, both themes, 320 to 1280 px; the sheet at the widths and heights Safari uses for 19 papers and
+margins, in both engines, and as a PDF of Chromium; `tests/carton-labels.sql` sends the same statements to the
 real tables and triggers (PostgreSQL 17). A load that left after a full check keeps its numbers: the database
 refuses the removal there, and the page says why.
