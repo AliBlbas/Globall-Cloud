@@ -70,8 +70,7 @@ html body .topbar [data-language-slot] > span {
 @media (max-width: 1024px) {
   html[dir="ltr"] #appView .sidebar:not(.is-open) { transform: translateX(-100%); }
 }
-html[dir="ltr"] :is(.auth-hero .eyebrow,.table-row bdi,.invoice-ref strong,.receipt-head strong,[data-view="finance"] .kpi strong) { text-align: left; }
-html[dir="ltr"] .ship-goods .ship-id { direction: ltr; }
+html[dir="ltr"] :is(.auth-hero .eyebrow,.table-row bdi,.invoice-ref strong,[data-view="finance"] .kpi strong) { text-align: left; }
 html[dir="ltr"] body:not(.gc-staff-os-shell) .toast { transform: translateX(-50%); animation: none; }
 html[dir="ltr"] body.gc-staff-os-shell :is(#app, #app .gc-shell, #app .gc-side, #app .gc-main, #app .topbar, #app .nav, #app .view, #app .login, #app .login-card, .modal, .modal-card, #gcStaffMobileDock) { direction: ltr !important; }
 html[dir="ltr"] body.gc-staff-os-shell #app :is(.top-title, .nav-btn, .section-head, .login-title, .login-card label, .card-head h3, .form-field label, .table :is(th, td)) { text-align: start !important; }
@@ -86,7 +85,6 @@ html[dir="ltr"] body.gc-staff-os-shell #app .tower-hero-meta .tower-meta-date,
 html[dir="ltr"] body.gc-staff-os-shell #app .tower-hero-meta .tower-meta-date bdi { direction: ltr !important; }
 html[dir="ltr"] body.gc-staff-os-shell #app #view :is(.section-head,.card-head,.form-grid,.card,.table,form,.form-field,.toolbar,h1,h2,h3,p,label,.field:not([dir])):not([dir="auto"]) { direction: ltr !important; }
 html[dir="ltr"] body.gc-staff-os-shell #app #view :is(.section-head,.card-head,h1,h2,h3,p,label,.table th,.table td,.form-field,.field:not([dir])):not([dir="auto"]) { text-align: start !important; }
-html[dir="ltr"] .ship-route svg:has([href="#i-arrow"]) { transform: scaleX(-1); }
 html body.gc-staff-os-shell #app .gc-main .topbar .top-actions > [data-language-slot] {
   order: 2 !important;
   width: 44px !important;
@@ -112,35 +110,6 @@ html[data-gc-theme="light"] body.gc-staff-os-shell #app .gc-main .topbar .top-ac
   }
 }
 
-/* Leave the full card width for amounts on smaller phones. */
-@media (max-width: 430px) {
-  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi {
-    grid-template-columns: 30px minmax(0, 1fr);
-    grid-template-rows: 1fr auto;
-    gap: 7px;
-    padding: 11px;
-  }
-  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi-icon {
-    grid-row: auto;
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
-  }
-  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi-icon svg { width: 17px; height: 17px; }
-  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi-label {
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-  }
-  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi strong {
-    grid-column: 1 / -1;
-    font-size: clamp(18px, 5.3vw, 22px);
-    justify-self: start;
-  }
-}
-@media (max-width: 359px) {
-  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi { gap: 5px; padding: 9px; }
-  #appView :is([data-view="overview"], [data-view="shipments"]) .kpi-label { font-size: 12px; }
-}
 html[dir="ltr"] body .gc-rl-panel { direction: ltr; text-align: start; }
 html[dir="ltr"] body .gc-rl-panel .gc-rl-record { text-align: start; }
 

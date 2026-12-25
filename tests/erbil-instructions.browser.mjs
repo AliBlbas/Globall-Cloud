@@ -66,10 +66,14 @@ async function portal(){
   }}});
   let imports=0;
   page.on('request',r=>{if(r.url().includes('/app/erbil-choices.js'))imports++});
-  await page.goto('/#cargo');
-  const trigger=page.locator('[data-onward]');
+  await page.goto('/#shipments');
+  const ask=page.locator('#shipmentList [data-erbil-open]');
+  await ask.first().waitFor();
+  assert.equal(await ask.count(),1,'one decision per load and none for unreceived or completed goods');
+  await page.locator('#shipmentList [data-load="load/'+line.load_id+'"] .load-open').click();
+  const trigger=page.locator('#loadBody [data-onward]');
   await trigger.first().waitFor();
-  assert.equal(await trigger.count(),1,'one decision per load and none for unreceived or completed goods');
+  assert.equal(await trigger.count(),1,'also on the page of the load, whatever it holds');
   assert.equal(imports,0);
   assert.equal(await page.locator('link[href*="erbil-choices.css"]').count(),0);
   const host=page.locator('.gce-entry [data-journey-body]:visible');

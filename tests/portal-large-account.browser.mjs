@@ -51,74 +51,83 @@ try {
     await button.evaluate(el=>el.focus({preventScroll:true}));
     await page.keyboard.press('Enter');
   };
-  const ships='#shipmentList .ship', lines='#cargoList .cargo-line';
+  const cards='#shipmentList .load-card', lines='#loadLines [data-cargo-line]';
   const search=page.locator('#shipmentSearch');
   const next='#shipmentList + .list-more [data-next]';
   await page.goto('/#overview');
-  await count('#activeShipments button',4);
-  assert.equal(await page.locator('#kpiShipments').textContent(),'220');
-  assert.equal(await page.locator(ships+', '+lines+', #receiptList article').count(),0);
+  await count('#homeLoads .load-card',2);
+  // Two loads and 67 shipments are on their way. What was delivered and the receipt are not counted.
+  assert.equal(await page.locator('#kpiShipments').textContent(),'69');
+  assert.equal(await page.locator('#sidebar [data-count="shipments"]').textContent(),'69');
+  assert.equal(await page.locator(cards+', #loadBody [data-cargo-line]').count(),0);
   assert.equal(await page.locator('link[href*="gc-care.css"]').count(),0);
   assert.equal(seen.some(x=>x.includes('case_count=')),false);
-  await page.locator('#activeShipments button').first().click();
-  await page.locator('#drawer [data-open-care="new"]').waitFor();
-  await page.locator('#drawer button[data-close-drawer]').first().click();
-  await view('shipments');
-  await count(ships,24);
+  await page.locator('#homeLoads .load-open').first().click();
+  await page.locator('#loadBody [data-open-care="new"]').first().waitFor();
+  await page.goBack();
+  await page.locator('.view[data-view="overview"]:visible').waitFor();
+  await page.locator('#homeLoads .load-open').first().click();
+  await page.locator('.view[data-view="load"] .back-link').click();
+  await page.locator('.view[data-view="shipments"]:visible').waitFor();
+  await count(cards,24);
   await setSiteLanguage(page,'en');
   assert.equal(await page.locator(next).textContent(),'Show more');
   await setSiteLanguage(page,'ar');
   assert.equal(await page.locator(next).textContent(),'عرض المزيد');
   await setSiteLanguage(page,'ckb');
   assert.equal(await page.locator(next).textContent(),'زیاتر پیشان بدە');
-  for(const [term,id,name] of [['demo-7099','data-shipment','test-99'],['item-3119','data-cargo-open','item-119']]){
+  for(const [term,key] of [['demo-7099','shipment/test-99'],['item-3119','load/group-2']]){
     await search.fill(term);
-    await count(ships,1);
-    assert.equal(await page.locator(ships).getAttribute(id),name);
+    await count(cards,1);
+    assert.equal(await page.locator(cards).getAttribute('data-load'),key);
     assert.equal(await page.locator(next).count(),0);
   }
   await search.fill('no-matching-parcel');
-  await count(ships,0);
+  await count(cards,0);
   await search.fill('');
-  await count(ships,24);
+  await count(cards,24);
   await page.locator('#shipmentList + .list-more').evaluate(el=>el.scrollIntoView({block:'end',behavior:'instant'}));
-  await count(ships,48);
+  await count(cards,48);
   await press(next);
-  await count(ships,72);
+  await count(cards,72);
   await press('#shipmentList + .list-more [data-all]');
-  await count(ships,220);
-  const ids=await page.locator(ships).evaluateAll(nodes=>nodes.map(node=>node.dataset.cargoOpen||node.dataset.shipment));
-  assert.equal(new Set(ids).size,220);
-  assert.ok(ids.includes('item-119') && ids.includes('test-99'));
+  await count(cards,104);
+  const keys=await page.locator(cards).evaluateAll(nodes=>nodes.map(node=>node.dataset.load));
+  assert.equal(new Set(keys).size,104);
+  for(const key of ['load/group-0','load/group-2','shipment/test-99','receipt/private-receipt']) assert.ok(keys.includes(key),key);
   assert.equal(await page.locator(next).count(),0);
-  assert.equal(await page.locator('#shipmentList [data-shipment="test-0"] [data-arrival]:not([hidden])').count(),1);
-  console.log('✓ Overview skips hidden cards. All 220 rows are searchable immediately and reachable once by scrolling or keyboard in three languages');
+  assert.equal(await page.locator('#shipmentList [data-load="shipment/test-0"] [data-arrival]:not([hidden])').count(),1);
+  for(const [tile,n] of [['dubai',35],['road',34],['erbil',0]])
+    assert.equal(await page.locator('[data-shipment-filter="'+tile+'"] b').textContent(),String(n),tile);
+  console.log('✓ Home skips hidden cards. All 104 cards are searchable immediately and reachable once by scrolling or keyboard in three languages');
 
-  await view('cargo');
+  // The page of a load with 35 kinds of goods. The one opened before had 12 rows as well: wait for this one.
+  const opened=page.locator('.view[data-view="load"]:visible');
+  await page.locator('#shipmentList [data-load="load/group-0"] .load-open').click();
+  await opened.waitFor();
   await count(lines,12);
-  const title=page.locator('#cargoList .cargo-load-head').first();
-  const totals=await title.innerText();
+  const top=page.locator('#loadBody .load-card');
+  const totals=await top.innerText();
   assert.match(totals,/35/);
   assert.match(totals,/70/);
   assert.match(totals,/350/);
-  await press('#cargoList + .list-more [data-next]');
-  await count(lines,24);
-  assert.equal(await title.innerText(),totals);
-  await press('#cargoList + .list-more [data-all]');
-  await count(lines,120);
-  assert.deepEqual(await page.locator('#cargoList .cargo-load').evaluateAll(groups=>groups.map(g=>g.querySelectorAll('.cargo-line').length)),[35,32,53]);
-  assert.deepEqual(await page.locator(lines).evaluateAll(ns=>ns.map(n=>n.dataset.cargoLine)),data.cargo_lines.map(x=>x.id));
-  assert.equal(await title.innerText(),totals);
-  assert.equal(await page.locator('#cargoList [data-cargo-line="item-119"] [data-open-care="activity"]').count(),1);
-  await page.locator('[data-cargo-filter="delivered"]').click();
+  // These rows are short: once the reader is near their end, the others follow by themselves.
+  await press('#loadLines + .list-more [data-next]');
+  await count(lines,35);
+  assert.deepEqual(await page.locator(lines).evaluateAll(ns=>ns.map(n=>n.dataset.cargoLine)),data.cargo_lines.slice(0,35).map(x=>x.id));
+  assert.equal(await top.innerText(),totals);
+  assert.equal(await page.locator('#loadLines [data-cargo-line="item-34"] [data-open-care="activity"]').count(),1);
+  // Back in the list every card is still there.
+  await page.locator('.view[data-view="load"] .back-link').click();
+  await count(cards,104);
+  await page.locator('#shipmentList [data-load="load/group-2"] .load-open').click();
+  await opened.waitFor();
   await count(lines,12);
   await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
   await count(lines,53);
-  assert.equal(await page.locator('#cargoList .cargo-load').count(),1);
-  await view('warehouse');
-  await page.locator('#receiptList [data-receipt="private-receipt"]').waitFor();
-  assert.equal(gets,1,'tab changes must not refetch the account');
-  console.log('✓ Cargo uses complete load totals across batch boundaries, with no duplicate lines, headers or account requests');
+  await view('shipments');
+  assert.equal(gets,1,'opening pages must not refetch the account');
+  console.log('✓ One load uses complete totals across batch boundaries, with no duplicate lines or account requests');
 
   await view('overview');
   data.shipments=[{...data.shipments[0],tracking_id:'UPDATED-0001'}];
@@ -128,24 +137,21 @@ try {
   await page.setViewportSize({width:1100,height:844});
   await page.locator('[data-reload]:visible').first().click();
   await page.waitForFunction(()=>document.getElementById('kpiShipments').textContent==='1');
-  assert.equal(await page.locator(ships+', '+lines+', #receiptList article, .list-more').count(),0);
+  assert.equal(await page.locator(cards+', #loadBody [data-cargo-line], .list-more').count(),0);
   await view('shipments');
-  await count(ships,1);
-  assert.match(await page.locator(ships).innerText(),/UPDATED-0001/);
-  await search.fill('demo-7099');
-  await count(ships,0);
-  await search.fill('');
-  await page.locator(ships).click();
-  await page.locator('#drawer [data-open-care]').first().waitFor();
+  await count(cards,1);
+  assert.match(await page.locator(cards).innerText(),/UPDATED-0001/);
+  assert.equal(await search.isVisible(),false,'one card needs no search');
+  await page.locator(cards+' .load-open').click();
+  await page.locator('#loadBody [data-open-care]').first().waitFor();
   await page.route('**/functions/v1/customer-self*',route=>route.request().method()!=='GET'?route.fallback():
     route.fulfill({status:403,json:{error:'Blocked'},headers:{'Access-Control-Allow-Origin':'*'}}));
   await page.locator('[data-reload]').first().evaluate(b=>b.click());
   await page.waitForFunction(()=>document.getElementById('kpiShipments').textContent==='—');
-  assert.equal(await page.locator('#drawer').isHidden(),true);
-  assert.equal(await page.locator('#drawerBody').textContent(),'');
-  assert.equal(await page.locator(ships+', '+lines+', .list-more').count(),0);
+  assert.equal(await page.locator('#loadBody').textContent(),'');
+  assert.equal(await page.locator(cards+', #homeLoads .load-card, .list-more').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('✓ Account refresh invalidates old searches and signed-in lists. A blocked account closes the drawer and releases card content');
+  console.log('✓ Account refresh invalidates old searches and signed-in lists. A blocked account empties the open load and the lists');
 } finally {
   await browser.close();
 }

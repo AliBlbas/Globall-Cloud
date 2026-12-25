@@ -40,8 +40,10 @@ try {
   await installMocks(page,{role:'customer',overrides:{'fn:customer-self':reply}});
   let moduleRequests=0;
   page.on('request',r=>{if(r.url().includes('/app/parcel-journey'))moduleRequests++});
+  // The address in older messages opens the list. The load has the parcels of its goods.
   await page.goto('/#cargo');
-  const open=page.locator('[data-journey="'+item+'"]');
+  await page.locator('#shipmentList [data-load^="load/"] .load-open').click();
+  const open=page.locator('#loadBody [data-journey="'+item+'"]');
   await open.waitFor();
   assert.equal(moduleRequests,0);
   assert.equal(calls.length,0);
@@ -84,7 +86,8 @@ try {
   }
   failNext=true;
   await open.click();await host.locator('[data-failure] [data-jump="read"]').click();await b('issue').waitFor();
-  await page.locator('[data-stage-alerts]').first().click();
+  await page.locator('.topbar-actions a[href="#notifications"]').click();
+  await page.locator('[data-view=notifications] [data-stage-alerts]').click();
   await page.locator('[data-view=settings]:visible').waitFor();
   assert.equal(await page.locator('[data-pin]').count(),0);
   assert.ok(calls.every(({action,d})=>['parcel_journey','receipt_code','receipt_cancel'].includes(action)&&d.item===item&&!d.customer&&!d.user));

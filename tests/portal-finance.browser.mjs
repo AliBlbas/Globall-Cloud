@@ -103,7 +103,7 @@ try {
   const switchSiteLanguage = lang => page.locator('[data-site-lang]:visible').selectOption(lang);
   const finance = page.locator('[data-view=finance]');
   for (const [lang, title, partialLabel, direction] of [
-    ['en', 'Finance', 'Partially paid', 'ltr'], ['ar', 'المالية', 'مدفوعة جزئياً', 'rtl'], ['ckb', 'دارایی', 'بەشێکی دراوە', 'rtl'],
+    ['en', 'Payments and invoices', 'Partially paid', 'ltr'], ['ar', 'المدفوعات والفواتير', 'مدفوعة جزئياً', 'rtl'], ['ckb', 'پارە و پسووڵە', 'بەشێکی دراوە', 'rtl'],
   ]) {
     await switchSiteLanguage(lang);
     assert.equal(await finance.locator('[data-fin-lang],[data-site-lang],#finLanguages').count(),0);
@@ -239,10 +239,11 @@ try {
   await close();
   for (const [invoices, due] of [[[paid], '0 IQD'], [[{ ...paid, currency: 'USD' }, paid], '0 USD · 0 IQD'], [[], '—']]) {
     payload.invoices = invoices;
+    payload.cargo_account = null;
     await page.reload();
     await page.waitForFunction(expected => document.getElementById('finDue').textContent === expected &&
       document.querySelector('#invoiceList article, #invoiceList .empty'), due);
-    assert.equal(await page.locator('#kpiDue').textContent(), due);
+    assert.equal(await page.locator('#kpiDue').textContent(), 'لا شيء مستحق', 'the home page says it in words');
     assert.equal(await page.locator('#invoiceList [data-pay-invoice]').count(), 0);
   }
   assert.deepEqual(errors, []);

@@ -113,7 +113,7 @@ const checks = [
   ['robots.txt keeps Staff routes out of search', robots.includes('Disallow: /staff')],
   ['codes inside notification and message text keep ASCII digits and left-to-right order', notice.includes('<bdi class="ltr">GC-2026-4F7A21C9</bdi>') && notice.includes('<bdi class="ltr">INV-2026-0157</bdi>') && notice.includes('<bdi class="ltr">GC-1005</bdi>')],
   ['free text stays escaped when codes are isolated', notice.includes('&lt;img src=x onerror=alert(1)&gt;') && !notice.includes('<img')],
-  ['notifications, messages and the timeline render free text through the code-safe helper', ['${text(uiText(item.title', '${text(compact ?', '${text(message.body)}', '${text(event.note)}'].every((part) => portalJs.includes(part))],
+  ['notifications, messages and the timeline render free text through the code-safe helper', ['${text(uiText(item.title', '${text(body)}', '${text(message.body)}', '${text(event.note)}'].every((part) => portalJs.includes(part))],
   ['every status reads as words, never as a raw key', helpers.statusInfo('at_warehouse')[0] === 'لە کۆگایە' && helpers.statusInfo('loading_bay')[0] === 'loading bay' && helpers.statusInfo('')[0] === '—'],
   ['quote requests from China offer air and sea with every product type', chinaAir.modes.join() === 'air,sea' && chinaSea.products.length === chinaAir.products.length && chinaAir.products.includes('General Cargo (No Battery/Screen)') && chinaAir.products.includes('Other')],
   ['quote requests from the USA offer air only', usaAir.modes.join() === 'air'],

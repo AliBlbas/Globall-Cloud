@@ -34,46 +34,54 @@ try {
   ];
   data.shipments=[];
   await installMocks(page,{role:'customer',overrides:{'fn:customer-self':()=>data}});
-  await page.goto('/#cargo');
-  const view=async key=>{
-    await page.evaluate(name=>{location.hash=name;},key);
+  await page.goto('/#shipments');
+  const view=async(hash,key=hash)=>{
+    await page.evaluate(name=>{location.hash=name;},hash);
     await page.locator('.view[data-view="'+key+'"]:visible').waitFor();
   };
-  const card=id=>page.locator('#cargoList [data-cargo-line="'+id+'"]');
-  const where=id=>page.locator('#shipmentList .ship-goods[data-cargo-open="'+id+'"] .ship-where');
+  const loadOf=id=>'load/'+data.cargo_lines.find(row=>row.id===id).load_id;
+  // Opens the page of the load and the row of these goods in it.
+  const card=async id=>{
+    await view(loadOf(id),'load');
+    const row=page.locator('#loadBody [data-cargo-line="'+id+'"]');
+    await row.waitFor();
+    if(await row.evaluate(node=>node.tagName==='DETAILS'&&!node.open)) await row.locator('summary').first().click();
+    return row;
+  };
+  const place=()=>page.locator('#loadBody .load-place');
+  const where=id=>page.locator('#shipmentList [data-load="'+loadOf(id)+'"] .load-where');
   const words={
     ckb:['بەشێکی کاڵاکەت گەیشتووە','چاوەڕێی پشکنین','چاوەڕێی تەواوکردنی پشکنینی کۆگا','ئامادەیە بۆ گەیاندن'],
     ar:['وصل جزء من بضاعتك','بانتظار الفحص','بانتظار إكمال فحص المستودع','جاهز للتوصيل'],
     en:['Part of your shipment has arrived','awaiting verification','Warehouse checks in progress','Ready for delivery'],
   };
   for (const [lang,[partial,waiting,measuring,ready]] of Object.entries(words)) {
-    await view('cargo');
-    await card('A').waitFor();
     await setSiteLanguage(page, lang);
-    const header=id=>card(id).locator('xpath=ancestor::section[1]').locator('.cargo-load-head .pill');
-    assert.equal((await header('A').textContent()).trim(),partial);
-    assert.equal((await header('E').textContent()).trim(),partial);
-    assert.equal((await card('A').locator('.receipt-head .pill').textContent()).trim(),partial);
-    const bar=card('A').locator('.cargo-cartons');
+    // Goods in one load that are not all there make the load partial, even when one of them is complete.
+    await card('E');
+    assert.equal((await place().textContent()).trim(),partial);
+    const a=await card('A');
+    assert.equal((await place().textContent()).trim(),partial);
+    const bar=a.locator('.cargo-cartons');
     await bar.evaluate(el=>el.scrollIntoView({behavior:"instant",block:"center"}));
-    await bar.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(el.clientHeight)))));
     const contents=await bar.textContent();
     assert.match(contents,/98\s*\/\s*100/);
     assert.ok(contents.includes(waiting),contents);
     if(lang==='en') assert.doesNotMatch(contents,/[\u0600-\u06ff]/);
-    assert.equal(await card('H').locator('.cargo-cartons i').evaluate(el=>el.style.getPropertyValue('--done')),'99%');
-    assert.equal(await card('C').locator('.cargo-cartons.is-complete').count(),1);
-    assert.equal(await card('D').locator('.cargo-cartons').count(),0);
-    const packed=card('I').locator('[data-packed-count]');
-    assert.equal((await packed.locator('dd').textContent()).trim(),'7');
-    assert.equal((await packed.locator('dt').textContent()).trim(),({ckb:'پارسێلی ئەم جۆرە لە ناو کارتۆن',ar:'طرود هذا الصنف المعبّأة',en:'Packed parcels of this type'})[lang]);
-    assert.equal((await card('J').locator('.facts small').first().textContent()).trim(),({ckb:'هاوبەش لەگەڵ جۆرێکی تر',ar:'مشترك مع صنف آخر',en:'Shared with another item type'})[lang]);
     for (const width of [320,390,1280]) {
       await page.setViewportSize({width,height:844});
-      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),lang+' cargo overflows at '+width);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),lang+' load page overflows at '+width);
     }
     await page.setViewportSize({width:390,height:844});
-    if (process.env.GC_RECEIPT_SHOTS) await card('A').screenshot({path:process.env.GC_RECEIPT_SHOTS+'/customer-'+lang+'.png'});
+    if (process.env.GC_RECEIPT_SHOTS) await a.screenshot({path:process.env.GC_RECEIPT_SHOTS+'/customer-'+lang+'.png'});
+    assert.equal(await (await card('H')).locator('.cargo-cartons i').evaluate(el=>el.style.getPropertyValue('--done')),'99%');
+    assert.equal(await (await card('C')).locator('.cargo-cartons.is-complete').count(),1);
+    assert.equal(await (await card('D')).locator('.cargo-cartons').count(),0);
+    const packed=(await card('I')).locator('[data-packed-count]');
+    assert.equal((await packed.locator('dd').textContent()).trim(),'7');
+    assert.equal((await packed.locator('dt').textContent()).trim(),({ckb:'پارسێلی ئەم جۆرە لە ناو کارتۆن',ar:'طرود هذا الصنف المعبّأة',en:'Packed parcels of this type'})[lang]);
+    const shared=({ckb:'هاوبەش لەگەڵ جۆرێکی تر',ar:'مشترك مع صنف آخر',en:'Shared with another item type'})[lang];
+    assert.ok((await (await card('J')).locator('.load-facts small').allTextContents()).map(text=>text.trim()).includes(shared),shared);
     await view('shipments');
     await where('A').waitFor();
     await where('A').scrollIntoViewIfNeeded();
@@ -83,7 +91,7 @@ try {
     for (const id of ['A','B','D','F','G','H']) assert.ok(!(await where(id).textContent()).includes(ready),id);
     for (const id of ['B','G']) assert.ok((await where(id).textContent()).includes(measuring),id);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    console.log('✓ '+lang+' customer cargo and shipments agree on incomplete, unavailable and measured receipts');
+    console.log('✓ '+lang+' the page of a load and its card agree on incomplete, unavailable and measured receipts');
   }
   assert.deepEqual(errors,[]);
   await context.close();
