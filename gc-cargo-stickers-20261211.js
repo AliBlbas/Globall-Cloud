@@ -10,10 +10,15 @@
  * twice. The server registers the codes (cargo-loads); this file only draws
  * and prints them.
  *
+ * Every registered code counts as a carton, so parcels that already have the
+ * courier's barcode get name labels: the same paper with the customer's code
+ * or name large, and no barcode. They are not registered and never counted.
+ *
  * Printing happens in this page (no pop-up): the sheet is added to the page,
  * an @page rule sets the paper size, and print CSS hides everything else.
  *
- * window.gcCargoStickers = { SIZES, size(), setSize(id), mount(el, set), print(set, { size }) }
+ * window.gcCargoStickers = { SIZES, size(), setSize(id), mount(el, set), print(set, { size }),
+ *   names(el, set, { count, place }) }
  * A set is what cargo-loads returns as sticker_set:
  *   { gc_code, name, item_type, load_code, origin, mode,
  *     stickers: [{ code, carton, total, created_at }] }
@@ -48,7 +53,7 @@
   }
   const routeLine = (set) => `${ORIGIN[set.origin]?.[0] || String(set.origin || '').toUpperCase()} → ERBIL · ${MODE[set.mode] || String(set.mode || '').toUpperCase()} · LOAD ${set.load_code || '—'}`;
   // A sticker made after its carton arrived was made in Erbil, for goods that the origin did not register.
-  const madeAt = (set, s) => s.erbil_scanned_at && new Date(s.erbil_scanned_at) <= new Date(s.created_at) ? 'erbil' : set.origin;
+  const madeAt = (set, s) => s.place ? s.place : s.erbil_scanned_at && new Date(s.erbil_scanned_at) <= new Date(s.created_at) ? 'erbil' : set.origin;
   const placeTime = (set, s) => `${when(s.created_at, madeAt(set, s))} · ${ORIGIN[madeAt(set, s)]?.[2] || ''}`.replace(/ · $/, '');
 
   function el(tag, cls, text, attrs) {
@@ -85,9 +90,17 @@
     } catch { return null; }
   }
 
+  // A name label has no barcode, so its text fills the width of the paper (in mm; the letters are about 0.68 em wide).
+  const WIDE = { '100x150': 89.5, '100x100': 91.5, a4: 87 };
+  function bigText(text, sizeId, isCode) {
+    const n = Math.max(1, [...String(text)].length), a4 = sizeId === 'a4';
+    if (isCode) return Math.max(a4 ? 18 : 22, Math.min(a4 ? 34 : 60, WIDE[sizeId] * 72 / 25.4 / (n * .68)));
+    return (a4 ? [28, 22, 18] : [46, 32, 24])[n <= 10 ? 0 : n <= 24 ? 1 : 2];
+  }
+
   // One sticker. Text is set with textContent; the QR markup comes from the QR library.
-  async function label(set, s) {
-    const a = el('article', 'gcs-label', null, { translate: 'no' });
+  async function label(set, s, sizeId = size()) {
+    const a = el('article', s.code ? 'gcs-label' : 'gcs-label gcs-plain', null, { translate: 'no' });
     const top = el('header', 'gcs-top');
     top.append(el('span', 'gcs-brand', 'GLOBALL CLOUD · WAREHOUSE'));
     const count = el('span', 'gcs-count', null, { dir: 'ltr' });
@@ -107,13 +120,14 @@
       id.append(el('div', 'gcs-gc gcs-gc-name', set.name || '—', { dir: 'auto' }));
     }
     who.append(id);
-    const q = await qr(s.code);
-    if (q) { const box = el('div', 'gcs-qr'); box.append(q); who.append(box); }
     a.append(who);
-
-    const bars = barcode(s.code);
-    if (bars) { const box = el('div', 'gcs-bar'); box.append(bars); a.append(box); }
-    a.append(el('div', 'gcs-code', s.code, { dir: 'ltr' }));
+    if (s.code) {
+      const q = await qr(s.code);
+      if (q) { const box = el('div', 'gcs-qr'); box.append(q); who.append(box); }
+      const bars = barcode(s.code);
+      if (bars) { const box = el('div', 'gcs-bar'); box.append(bars); a.append(box); }
+      a.append(el('div', 'gcs-code', s.code, { dir: 'ltr' }));
+    } else id.firstChild.style.fontSize = bigText(set.gc_code || set.name || '—', sizeId, !!set.gc_code).toFixed(1) + 'pt';
     a.append(el('div', 'gcs-route', routeLine(set), { dir: 'ltr' }));
     const meta = el('div', 'gcs-meta', null, { dir: 'ltr' });
     meta.append(el('span', 'gcs-type', set.item_type || ''), el('span', 'gcs-when', placeTime(set, s)));
@@ -170,6 +184,15 @@
 .gcs-s-a4 .gcs-route{font-size:9pt}
 .gcs-s-a4 .gcs-meta{font-size:8.5pt}
 .gcs-s-a4 .gcs-count b{font-size:14pt}
+.gcs-plain .gcs-who{flex:1;margin:2mm 0}
+.gcs-plain .gcs-id{text-align:center}
+.gcs-plain .gcs-gc{line-height:1.1}
+.gcs-plain .gcs-gc-name{line-height:1.3;-webkit-line-clamp:6}
+.gcs-plain .gcs-name{font-size:24pt;line-height:1.35;margin-top:4mm;-webkit-line-clamp:4}
+.gcs-s-100x100 .gcs-plain .gcs-gc-name{-webkit-line-clamp:4}
+.gcs-s-100x100 .gcs-plain .gcs-name{font-size:18pt;margin-top:2mm;-webkit-line-clamp:3}
+.gcs-s-a4 .gcs-plain .gcs-gc-name{-webkit-line-clamp:4}
+.gcs-s-a4 .gcs-plain .gcs-name{font-size:14pt;margin-top:1.5mm;-webkit-line-clamp:2}
 #gcStickerSheet{display:none;direction:ltr;color:#000;background:#fff}
 .gcs-page{break-after:page;page-break-after:always;overflow:hidden}
 .gcs-label{break-inside:avoid;page-break-inside:avoid}
@@ -189,10 +212,11 @@
 .gcs-box{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
 .gcs-preview{flex:none;overflow:hidden;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,.18);background:#fff;direction:ltr}
 .gcs-preview>div{transform-origin:0 0}
-.gcs-preview .gcs-label,#gcStickerSheet .gcs-label{direction:ltr!important;text-align:left!important;background:#fff!important}
+.gcs-preview .gcs-label,#gcStickerSheet .gcs-label{margin:0!important;direction:ltr!important;text-align:left!important;background:#fff!important}
 .gcs-preview .gcs-label :not(#gcsNone),#gcStickerSheet .gcs-label :not(#gcsNone){color:#000!important;text-shadow:none!important;opacity:1!important;letter-spacing:inherit}
 .gcs-preview .gcs-label .gcs-brand,#gcStickerSheet .gcs-label .gcs-brand{letter-spacing:.06em}
-.gcs-side{flex:1;min-width:200px;display:grid;gap:8px;align-content:start}
+.gcs-side{flex:1;min-width:200px}
+.gcs-side,.gcs-names{display:grid;gap:8px;align-content:start}
 .gcs-side .gcs-title{font-weight:800}
 .gcs-side select{width:100%}
 .gcs-side small{line-height:1.6}
@@ -212,7 +236,6 @@
   async function preview(box, set, sizeId) {
     ensureCss();
     const s = set.stickers?.[0];
-    box.textContent = '';
     if (!s) return;
     const [w, h] = DIM[sizeId], k = 210 / (w * MM);
     const frame = el('div', 'gcs-preview');
@@ -220,9 +243,9 @@
     frame.style.height = Math.round(h * MM * k) + 'px';
     const inner = el('div', 'gcs-s-' + sizeId);
     inner.style.transform = 'scale(' + k.toFixed(4) + ')';
-    inner.append(await label(set, s));
+    inner.append(await label(set, s, sizeId));
     frame.append(inner);
-    box.append(frame);
+    box.replaceChildren(frame);
   }
 
   let cleanup = null;
@@ -237,7 +260,7 @@
     let page = null;
     for (let i = 0; i < stickers.length; i++) {
       if (i % per === 0) { page = el('section', 'gcs-page'); sheet.append(page); }
-      page.append(await label(set, stickers[i]));
+      page.append(await label(set, stickers[i], id));
     }
     const pageCss = el('style', '', `@page{size:${SIZES[id].page};margin:${SIZES[id].margin}}`, { id: 'gcStickerPage' });
     document.head.appendChild(pageCss);
@@ -270,31 +293,73 @@
     return true;
   }
 
-  // Preview, paper size and the print button, for the receive panel and a load line.
-  function mount(root, set, { title } = {}) {
+  // The preview beside its controls. draw(size) returns the set to show.
+  function panel(root, title, draw) {
     ensureCss();
-    const n = set?.stickers?.length || 0;
     root.textContent = '';
-    if (!n) return;
     const box = el('div', 'gcs-box');
     const pv = el('div', 'gcs-preview-wrap');
     const side = el('div', 'gcs-side');
-    side.append(el('div', 'gcs-title', title || ('🏷️ ' + n + ' ستیکەر · ' + (set.gc_code || set.name || ''))));
+    side.append(el('div', 'gcs-title', title));
     const lab = el('label', 'gcs-size-label', 'قەبارەی کاغەز');
     const sel = el('select', 'field', null, { 'data-sticker-size': '' });
     for (const [k, v] of Object.entries(SIZES)) { const o = el('option', '', v.label, { value: k }); if (k === size()) o.selected = true; sel.append(o); }
     lab.append(sel);
-    const btn = el('button', 'btn primary', set.stickers[0]?.parcel_count ? 'چاپی ستیکەری کارتۆن' : '🖨️ چاپکردنی ' + n + ' ستیکەر', { type: 'button', 'data-sticker-print': '' });
-    side.append(lab, btn, el('small', 'muted', set.stickers[0]?.parcel_count ? 'ئەم ستیکەرە لە دەرەوەی کارتۆنەکە بلکێنە. لە هەولێر تەنها ئەمە سکان بکە.' : 'هەر کارتۆنێک ستیکەرێکی خۆی هەیە (' + n + ' کارتۆن). بە سکانکردنی بارکۆد یان QR، ناوی کڕیار و بار و ژمارەی کارتۆن دەردەکەوێت.'));
     box.append(pv, side);
     root.append(box);
-    preview(pv, set, size()).catch(() => {});
-    sel.addEventListener('change', () => { setSize(sel.value); preview(pv, set, sel.value).catch(() => {}); });
-    btn.addEventListener('click', async () => {
+    const show = () => preview(pv, draw(), sel.value).catch(() => {});
+    sel.addEventListener('change', () => { setSize(sel.value); show(); });
+    const send = async (btn, set) => {
       btn.disabled = true;
       try { await print(set, { size: sel.value }); } finally { btn.disabled = false; }
-    });
+    };
+    return { side, lab, show, send };
   }
 
-  window.gcCargoStickers = { SIZES, size, setSize, mount, print, when, routeLine };
+  // Preview, paper size and the print button, for the receive panel and a load line.
+  function mount(root, set, { title } = {}) {
+    const n = set?.stickers?.length || 0;
+    root.textContent = '';
+    if (!n) return;
+    const packed = !!set.stickers[0].parcel_count;
+    const { side, lab, show, send } = panel(root, title || (n + ' ستیکەر · ' + (set.gc_code || set.name || '')), () => set);
+    const btn = el('button', 'btn primary', packed ? 'چاپی ستیکەری کارتۆن' : 'چاپکردنی ' + n + ' ستیکەر', { type: 'button', 'data-sticker-print': '' });
+    side.append(lab, btn, el('small', 'muted', packed ? 'ئەم ستیکەرە لە دەرەوەی کارتۆنەکە بلکێنە. لە هەولێر تەنها ئەمە سکان بکە.' : 'هەر کارتۆنێک ستیکەرێکی خۆی هەیە (' + n + ' کارتۆن). بە سکانکردنی بارکۆد یان QR، ناوی کڕیار و بار و ژمارەی کارتۆن دەردەکەوێت.'));
+    show();
+    btn.addEventListener('click', () => send(btn, set));
+  }
+
+  // Name labels for parcels that have their own barcode. Nothing is sent to the server.
+  const MOST = 300;
+  function names(root, set, { count = 1, place } = {}) {
+    const many = (n) => ({ ...set, stickers: Array.from({ length: n }, (_, i) => ({ carton: i + 1, total: n, created_at: new Date().toISOString(), place })) });
+    const n = el('input', 'field', null, { type: 'text', inputmode: 'numeric', maxlength: '4', autocomplete: 'off', dir: 'ltr', 'data-name-count': '' });
+    n.value = String(Math.max(1, Math.min(MOST, count)));
+    const wanted = () => {
+      const v = Number(n.value.trim().replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (c) => String(c.charCodeAt(0) & 15)) || 0);
+      return Number.isInteger(v) && v >= 1 && v <= MOST ? v : 0;
+    };
+    const { side, lab, show, send } = panel(root, 'ستیکەری ناو', () => many(wanted() || 1));
+    const form = el('form', 'gcs-names', null, { novalidate: '' });
+    const field = el('label', 'gcs-size-label', 'چەند ستیکەر؟');
+    field.append(n);
+    const bad = el('div', 'gl-dup', 'ژمارەی ستیکەر لە 1 تا 300 بێت', { role: 'alert' });
+    const btn = el('button', 'btn primary', 'چاپکردن', { type: 'submit', 'data-name-print': '' });
+    bad.hidden = true;
+    form.append(field, lab, bad, btn, el('small', 'muted', 'ژمارەی کارتۆن ناگۆڕێت. بۆ سکانکردن بارکۆدی سەر پارسێلەکە خۆی بەکاربهێنە.'));
+    side.append(form);
+    show();
+    n.addEventListener('input', () => { if (wanted()) { bad.hidden = true; show(); } });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = wanted();
+      bad.hidden = !!v;
+      if (v) send(btn, many(v)); else n.focus();
+    });
+    // The number is mostly right: on a phone the keyboard would only cover the print button.
+    if (matchMedia('(pointer: coarse)').matches) btn.focus({ preventScroll: true }); else { n.focus({ preventScroll: true }); n.select(); }
+    form.scrollIntoView({ block: 'nearest' });
+  }
+
+  window.gcCargoStickers = { SIZES, size, setSize, mount, names, print, when, routeLine };
 })();

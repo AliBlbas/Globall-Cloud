@@ -47,8 +47,8 @@ The card "Stickers" shows only what applies to the line:
 - **Cartons without a code**: "N cartons have no code", the number N filled in, one button "make and
   print". More than N is refused with a sentence that says why.
 - **Name labels**: one button. It opens a small panel with a preview, "how many labels", the paper
-  size and "print". The number starts with the parcels that have their own barcode. Nothing is sent
-  to the server.
+  size and "print". The number starts with the cartons when several were counted, otherwise with the
+  parcels that have their own barcode. Nothing is sent to the server.
 
 Who sees what: new codes as today (rate managers and the staff of the origin). Removing: managers until
 the load is closed, staff of the origin only while the load is receiving. Name labels: everyone who

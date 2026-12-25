@@ -214,7 +214,12 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
 .gl-stk-old{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px;font-size:12px}
 .gl-stk-new{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.14);font-size:12px}
 .gl-stk-new input{width:96px}
-@media (max-width:640px){.gcs-box{flex-direction:column}.gcs-side{width:100%}}
+.gl-stickers .btn,.gl-stickers .field{min-height:44px}
+.gl-stickers [data-lb-extra] p{margin:0 0 8px;line-height:1.7}
+.gl-stk-names:not(:first-child){margin-top:12px}
+.gl-stickers .card-head + .gl-stk-new{margin-top:0;padding-top:0;border-top:0}
+/* On a phone the number and the print button come before the picture. */
+@media (max-width:640px){.gcs-box{flex-direction:column-reverse}.gcs-side{width:100%}}
 /* A global input reset (appearance:none, no border) hid every checkbox of this screen. */
 #glModal input[type=checkbox],#view .gl-check input[type=checkbox],#view [data-lines] input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;width:18px!important;height:18px!important;min-width:18px!important;min-height:18px!important;padding:0!important;margin:0!important;border:0!important;background:none!important;box-shadow:none!important;accent-color:#2fd3b2;cursor:pointer;flex:none}
 
