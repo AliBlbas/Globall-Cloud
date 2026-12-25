@@ -40,7 +40,12 @@ for (const worker of ['sw.js', 'sw-v98.js', 'staff-sw.js']) {
   const worker=read('app/alerts/worker.js'),enrol=read('app/device-alerts.js')
   const valid=registering.length===1 && relative(ROOT,registering[0])==='app/device-alerts.js'
     && enrol.includes("const scope='/app/alerts/'") && enrol.includes("serviceWorker.register('/app/alerts/worker.js?lang='+lang,{scope,updateViaCache:'none'})")
-    && enrol.match(/serviceWorker\.register\s*\(/g)?.length===1 && enrol.includes('userVisibleOnly:true') && enrol.includes('root.elements.agree?.checked')
+    && enrol.match(/serviceWorker\.register\s*\(/g)?.length===1 && enrol.includes('userVisibleOnly:true')
+    // The browser's question comes first, inside the customer's own tap: on the settings card or on the home offer.
+    && enrol.match(/await subscribe\(/g)?.length===1 && enrol.match(/\benable\(link\)/g)?.length===2
+    && enrol.includes("if(button.dataset.alertsOn!==undefined)void run(()=>enable(link),'done')") && enrol.includes('if(!button||busy)return;')
+    && enrol.indexOf("if(await Notification.requestPermission()!=='granted')throw")>0
+    && enrol.indexOf("if(await Notification.requestPermission()!=='granted')throw")<enrol.indexOf('await subscribe(settings.publicKey,lang)')
     && worker.includes("addEventListener('push'") && worker.includes("addEventListener('notificationclick'")
     && worker.includes("new URL('/#notifications',self.location.origin)") && !/fetch|caches|importScripts|clients\.claim|event\.data/.test(worker)
   valid ? ok('Only an opt-in, notification-only worker outside app page scopes may register') : fail('Unexpected service worker registration, cache or network handler')

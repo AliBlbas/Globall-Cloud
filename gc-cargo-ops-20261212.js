@@ -557,7 +557,7 @@
         const r=await kit.post('set_load_status',{id:load.id,status:'shipped',pass:board.pass,...extra},actor);
         if(!r?.ok || r.load?.status!=='shipped'||r.load?.id!==load.id)throw new Error();
         if(!active())return;
-        kit.closeModal();kit.toast('بار نێردرا بۆ هەولێر و چووە مانیفێست');
+        kit.closeModal();kit.toast(kit.departedNote(r));
         await refreshLoad(load.id).catch(bad);
       }catch(e){
         if(active()){beep(false);tell(e?.body?.code==='reason_required'?words.reason:words.changed);posting=false;await refresh(true);}

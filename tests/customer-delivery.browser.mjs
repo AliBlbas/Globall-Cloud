@@ -95,7 +95,7 @@ try {
   await turn('settings');
   assert.equal(requests.length,0,'no automatic book fetch on login or entering Settings');
   assert.equal(await q('.erbil-invite').count(),0,'alerts default off');
-  await click('#deliveryToggle');
+  await click('#deliverySettings > summary');
   await q('[data-address-slot=home]').waitFor();
   assert.deepEqual(requests,[null]);
   await click('[data-address-slot=home]');
@@ -145,7 +145,7 @@ try {
   await click('[data-erbil-dismiss]');
   await waitNotice(false);
   assert.equal(orders.length,0);
-  await turn('settings');await click('#deliveryToggle');
+  await turn('settings');await click('#deliverySettings > summary');
   await click('[data-combine-notify]');
   await page.waitForFunction(()=>document.querySelector('[data-combine-notify]:not(:checked):enabled'));
   await click('[data-combine-notify]');
@@ -198,7 +198,7 @@ try {
   assert.match(await q('#loadBody .local-leg').first().innerText(),/Test Express.*TRACK-9876123/s);
   assert.equal(await q('#loadBody [data-onward]').getAttribute('data-choice'),'carrier');
   await noSpill();await safe();await shot('tracking');
-  await turn('settings');await click('#deliveryToggle');await click('[data-address-slot=home]');
+  await turn('settings');await click('#deliverySettings > summary');await click('[data-address-slot=home]');
   await q('#deliveryBook form').waitFor();
   await page.route(path,route=>route.request().method()==='GET'?route.fulfill({status:403,json:{error:'Blocked'},
     headers:{'Access-Control-Allow-Origin':'*'}}):route.fallback());

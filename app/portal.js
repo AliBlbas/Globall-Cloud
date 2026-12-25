@@ -354,7 +354,7 @@
     if(hasCare(view) && state.data)mountCare();
     if (view === 'requests' && state.workspace) loadRates();
     if (view === 'address') void openAddresses();
-    if (view === 'settings') { void readWa();void readDevices(); }
+    if (view === 'settings') openSettings();
     if (view === 'load' && state.answer) {
       const request = byId('loadBody').querySelector('[data-onward]');
       state.answer = '';
@@ -652,7 +652,7 @@
     closeJourney();
     care?.close();
     closeDelivery();
-    ++waSequence;waState=null;waForm().replaceChildren();devicePanel?.reset();devicePanel=null;
+    ++waSequence;waState=null;waForm().replaceChildren();alertCard?.reset();alertCard=null;
     clearTimeout(arrivalTimer);
     state.workspace?.controller.abort();
     state.workspace = null;
@@ -674,7 +674,7 @@
     if (state.signingOut || state.resetting) return;
     state.signingOut = true;
     try {
-      await stopDeviceAlerts();
+      await stopAlerts();
       const { error } = await sb.auth.signOut();
       if (error) throw error;
       resetSessionDocument(true);
@@ -820,8 +820,10 @@
     byId('purchaseName').textContent = code;
     byId('copyPurchase').dataset.copy = profile.code || '';
     byId('setCode').textContent = code;
-    byId('setGroup').textContent = profile.whatsapp_group_name || '—';
-    byId('setWhatsapp').textContent = profile.whatsapp_phone || '—';
+    for (const [id, value] of [['setGroup', profile.whatsapp_group_name], ['setWhatsapp', profile.whatsapp_phone]]) {
+      byId(id).textContent = value || '';
+      byId(id).parentElement.hidden = !value;
+    }
     byId('pwUser').value = profile.email || code;
   };
 
@@ -861,6 +863,7 @@
   const renderHome = () => {
     renderInvitation();
     renderDue();
+    drawOffer();
     const box = byId('homeLoads');
     byId('allLoads').hidden = state.accountBlocked || !entries().length;
     if (state.accountBlocked) { box.replaceChildren(); return; }
@@ -1333,17 +1336,13 @@
   function closeDelivery(){
     deliveryPanel?.controller.abort();
     deliveryPanel=null;
-    const host=byId('deliveryBook');
-    if(host){host.hidden=true;host.replaceChildren();}
-    byId('deliveryToggle')?.setAttribute('aria-expanded','false');
+    byId('deliverySettings').open=false;
+    byId('deliveryBook').replaceChildren();
   }
-  function labelDelivery(){
-    const root=byId('deliverySettings'), button=byId('deliveryToggle');
-    if(!root||!button)return;
-    root.hidden=!data().profile?.id || !!state.accountBlocked;
-    if(root.hidden || deliveryPanel && deliveryPanel.id!==data().profile?.id)closeDelivery();
-    button.innerHTML=icon('pin')+ct('ناونیشانەکانم و ئاگاداریی باری نوێ','عناويني وتنبيه الشحنة الجديدة','My addresses and new load alerts')+
-      '<span aria-hidden="true"></span>';
+  function showDelivery(){
+    const row=byId('deliverySettings');
+    row.hidden=!data().profile?.id || !!state.accountBlocked;
+    if(row.hidden || deliveryPanel && deliveryPanel.id!==data().profile?.id)closeDelivery();
   }
   async function deliveryPreferences(value,w,id,signal){
     if(!currentWorkspace(w)||!id||data().profile?.id!==id||state.accountBlocked)throw Error('account');
@@ -1353,17 +1352,15 @@
         result?.ok!==true||!result.preferences)throw Error('unavailable');
     return result.preferences;
   }
-  async function toggleDelivery(){
-    if(deliveryPanel){closeDelivery();return;}
+  async function openDelivery(){
+    if(deliveryPanel)return;
     const host=byId('deliveryBook'),w=state.workspace,id=data().profile?.id;
-    if(!host||!id||!currentWorkspace(w)||state.view!=='settings'||state.accountBlocked)return;
+    if(!id||!currentWorkspace(w)||state.view!=='settings'||state.accountBlocked)return closeDelivery();
     const panel={controller:new AbortController(),id};
     deliveryPanel=panel;
     const active=()=>deliveryPanel===panel&&currentWorkspace(w)&&state.view==='settings'&&id===data().profile?.id&&
       !state.accountBlocked&&!state.resetting&&!state.signingOut;
     const inApp=()=>data().notification_preferences?.in_app_enabled!==false;
-    host.hidden=false;
-    byId('deliveryToggle').setAttribute('aria-expanded','true');
     host.textContent=ct('چاوەڕێ بکە…','يرجى الانتظار…','Please wait…');
     try{
       const [module]=await Promise.all([import('/app/customer-delivery.js?v=20261221-delivery-1'),loadChoiceStyles()]);
@@ -2216,8 +2213,8 @@
     // Translate complete system messages before isolating codes with <bdi>.
     const body = uiText(String(item.body || '').replace(/\\n/g, '\n').trim());
     // A notice about goods opens the page of their load. Any other link names one of the portal's pages.
-    const goods = /^cargo:([^:]+):/.exec(String(item.event_key || ''))?.[1];
-    const entry = goods && entries().find((row) => row.lines?.some((line) => String(line.id) === goods));
+    const [, about, id] = /^(cargo|cargo-load):([^:]+):/.exec(String(item.event_key || '')) || [];
+    const entry = id && entries().find((row) => about === 'cargo' ? row.lines?.some((line) => String(line.id) === id) : row.kind === 'load' && row.id === id);
     const action = entry ? `#${entry.key}` : typeof item.action_url === 'string' && /^(\/#|#)[A-Za-z]+$/.test(item.action_url) ? item.action_url.replace(/^\//, '') : '';
     return `<article class="row-item ${unread ? 'is-unread' : ''}">
       <div class="row"><strong translate="no">${text(uiText(item.title || 'ئاگادارکردنەوە'))}</strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
@@ -2262,18 +2259,35 @@
       byId('profEmail').value = profile.email || '';
       byId('profLang').value = window.GCLocale?.lang || financeLang;
     }
-    const prefsForm = byId('prefsForm');
-    if (state.accountBlocked) delete prefsForm.dataset.dirty;
-    if (!prefsForm.dataset.dirty) {
-      byId('prefInApp').checked = prefs.in_app_enabled !== false;
-      byId('prefWhatsapp').checked = prefs.whatsapp_enabled === true;
-      byId('prefEmail').checked = prefs.email_enabled === true;
-      byId('prefSms').checked = prefs.sms_enabled === true;
-      byId('prefQuietStart').value = String(prefs.quiet_hours_start || '').slice(0, 5);
-      byId('prefQuietEnd').value = String(prefs.quiet_hours_end || '').slice(0, 5);
+    const quiet = byId('prefsForm');
+    if (state.accountBlocked) delete quiet.dataset.dirty;
+    if (!quiet.dataset.dirty) {
+      byId('prefQuietStart').value = clock(prefs.quiet_hours_start);
+      byId('prefQuietEnd').value = clock(prefs.quiet_hours_end);
     }
-    labelDelivery();
-    void readWa();void readDevices();
+    drawSettingsRows();
+    showDelivery();
+    void readWa();
+    void readAlerts();
+  };
+  const clock = (value) => String(value || '').slice(0, 5);
+  // A closed row says what is saved in it.
+  const drawSettingsRows = () => {
+    if (!state.data) return;
+    const { name, phone } = data().profile || {}, prefs = data().notification_preferences || {};
+    byId('setAbout').innerHTML = [name && `<bdi>${esc(name)}</bdi>`, phone ? ltrText(phone) : ct('ژمارەی مۆبایلت زیاد بکە', 'أضف رقم هاتفك', 'Add your phone number')].filter(Boolean).join(' · ');
+    const from = clock(prefs.quiet_hours_start), to = clock(prefs.quiet_hours_end), quiet = byId('quietHours');
+    byId('quietNow').innerHTML = from && to ? ltrText(`${from} – ${to}`) : ct('دیاری نەکراوە', 'غير محدد', 'Not set');
+    byId('quietClear').hidden = !from || !to;
+    // Hours to keep quiet mean something only for a customer who gets alerts. An open row stays.
+    quiet.hidden = !quiet.open && (state.accountBlocked || !(from && to || alertCard?.phones() || waState?.settings?.consent));
+    byId('inAppOn').hidden = state.accountBlocked || prefs.in_app_enabled !== false;
+  };
+  const openSettings = () => {
+    for (const row of $$('.settings > details')) row.open = false;
+    drawSettingsRows();
+    void readWa();
+    void readAlerts();
   };
 
   const renderThreads = () => {
@@ -2524,33 +2538,51 @@
     if (!currentWorkspace(workspace) || response?.ok !== true) throw new Error('unavailable');
     return response;
   };
-  // The saved channel preference and informed consent to future stage
-  // updates are separate. This card is private and loaded only in Settings.
-  let devicePanel=null;
-  const deviceModule=()=>import('/app/device-alerts.js?v=20261218-device-1');
-  async function stopDeviceAlerts(){
-    // A local sign-out must still work during a provider outage.
-    if(!navigator.serviceWorker?.getRegistration)return;
-    await Promise.race([
-      (async()=>{
-        const reg=await navigator.serviceWorker.getRegistration('/app/alerts/');
-        if(reg?.scope!==new URL('/app/alerts/',location.origin).href)return;
-        await deviceModule();await window.GCDeviceAlerts.clear();
-      })().catch(()=>{}),
-      new Promise(done=>setTimeout(done,1200))
-    ]);
+  /* Alerts on the customer's phone: a card in the settings, and one line on the home page. */
+  let alertCard = null;
+  const alertsModule = () => import('/app/device-alerts.js?v=20261218-device-1').then(() => window.GCDeviceAlerts);
+  const alertsLink = () => {
+    const workspace = state.workspace;
+    return {
+      account: workspace.userId,
+      call: (action, values) => business(action, values, workspace),
+      active: () => currentWorkspace(workspace) && !state.accountBlocked && !state.resetting && !state.signingOut,
+      // After each answer of the server; with a note after something the customer did on the home page.
+      changed(settings, note, kind) {
+        // Whoever switches alerts on also gets the notices in the portal again.
+        if (settings?.channel && data().notification_preferences) data().notification_preferences.in_app_enabled = true;
+        drawSettingsRows();
+        if (note === undefined) return;
+        if (note) toast(note, kind);
+        byId('main').focus({ preventScroll: true });
+      },
+    };
+  };
+  const drawOffer = () => {
+    if (!state.data || !state.workspace) return;
+    window.GCDeviceAlerts?.offer(byId('alertsOffer'), !state.accountBlocked && entries().some((entry) => entry.group === 'now'), alertsLink());
+  };
+  async function readAlerts() {
+    const root = byId('deviceAlerts');
+    if (!state.data || state.accountBlocked) { alertCard?.reset(); alertCard = null; root.hidden = true; return; }
+    if (state.view !== 'settings') return;
+    const link = alertsLink();
+    try {
+      const alerts = await alertsModule();
+      if (!link.active() || state.view !== 'settings') return;
+      alertCard ??= alerts.card(root, link);
+      root.hidden = false;
+      await alertCard.refresh();
+    } catch { if (link.active()) root.hidden = !alertCard; }
   }
-  async function readDevices(){
-    const w=state.workspace;
-    if(!state.data||state.accountBlocked){devicePanel?.reset();devicePanel=null;return}
-    if(state.view!=='settings'||!currentWorkspace(w))return;
-    const active=()=>currentWorkspace(w)&&!state.accountBlocked&&!state.resetting&&!state.signingOut;
-    try{
-      await deviceModule();if(!active()||state.view!=='settings')return;
-      devicePanel??=window.GCDeviceAlerts.init(byId('deviceAlerts'),(a,d)=>business(a,d,w),active);
-      await devicePanel.refresh();
-    }catch{if(active())byId('deviceAlerts').hidden=true}
-  }
+  // Signing out also ends the alerts of this phone. It must still work during a provider outage.
+  const stopAlerts = () => Promise.race([
+    alertsModule().then((alerts) => alerts.clear()).catch(() => {}),
+    new Promise((done) => { setTimeout(done, 1200); }),
+  ]);
+
+  /* Stages on WhatsApp. The saved channel and the consent to these messages are two things: starting
+     them here switches the channel on as well. The card appears once the company can send them. */
   let waState=null,waSequence=0,waSaving=false;
   const waForm=()=>byId('waSubscription');
   const waLabel=key=>{
@@ -2560,7 +2592,7 @@
         'استلم رسالة عند تغيّر حالة شحناتك. تسري ساعات الهدوء بتوقيت أربيل.',
         'Receive messages when a shipment changes stage. Quiet hours use Erbil time.'],
       unavailable:['ناردنی ئەم ئاگادارییانە هێشتا چالاک نییە.','إرسال هذه التحديثات غير مُفعّل حالياً.','Delivery of these updates is currently unavailable.'],
-      first:['سەرەتا واتسئاپ لە ئاگادارکردنەوەکان چالاک و پاشەکەوت بکە.','فعّل واتساب في الإشعارات واحفظ الإعدادات أولاً.','First enable WhatsApp in Notifications and save your settings.'],
+      first:['نامەکانی واتسئاپ ڕاگیراون. بیانوەستێنە و دووبارە چالاکیان بکەوە.','رسائل واتساب متوقفة. أوقفها ثم فعّلها من جديد.','WhatsApp messages are paused. Stop them, then start them again.'],
       phone:['تکایە بۆ پشتڕاستکردنەوەی ژمارەی واتسئاپەکەت پەیوەندی بە پشتیوانی بکە.',
         'تواصل مع الدعم لتأكيد رقم واتساب المسجّل في حسابك.','Contact support to confirm the WhatsApp number on your account.'],
       tail:['ژمارەی تۆمارکراو','الرقم المسجّل','Registered number'],
@@ -2594,9 +2626,11 @@
     const checked=preserve&&root.querySelector('[name=agree]')?.checked;
     const detailsOpen=root.querySelector('details')?.open;
     const subscribed=!!settings?.consent;
-    const canStart=ready&&settings?.channel&&settings.eligible&&!subscribed;
-    const problem=!settings?'retry':!ready?'unavailable':!settings.channel?'first':!settings.eligible?'phone':'';
-    root.hidden=!state.data||state.accountBlocked;
+    const canStart=ready&&settings?.eligible&&!subscribed;
+    const problem=!settings?'retry':!ready?'unavailable':!settings.eligible?'phone':subscribed&&!settings.channel?'first':'';
+    // A card the customer is looking at does not vanish when the connection fails.
+    root.hidden=!state.data||state.accountBlocked||!(ready||subscribed||note||!settings&&!root.hidden);
+    if(root.hidden){root.replaceChildren();return;}
     root.lang=window.GCLocale?.lang||'ckb';
     root.dir=root.lang==='en'?'ltr':'rtl';
     const t=waLabel;
@@ -2634,7 +2668,7 @@
       waState=out;
       drawWa('',keep);
     }catch{if(current()){waState=null;drawWa();}}
-    finally{if(current())root.removeAttribute('aria-busy');}
+    finally{if(current()){root.removeAttribute('aria-busy');drawSettingsRows();}}
   }
   async function saveWa(event){
     event.preventDefault();
@@ -2643,7 +2677,7 @@
     let values;
     if(settings.consent)values={enable:false,prior:settings.consent};
     else{
-      if(!waState.ready||!settings.eligible||!settings.channel||!root.elements.agree?.checked)return;
+      if(!waState.ready||!settings.eligible||!root.elements.agree?.checked)return;
       const digits=root.elements.digits.value.replace(/[٠-٩۰-۹]/g,s=>String(s.codePointAt(0)&15));
       if(!/^[0-9]{4}$/.test(digits))return setMsg(byId('waMessage'),waLabel('check'),'error');
       values={enable:true,consent:'stages-v1',digits,language:root.lang};
@@ -2652,6 +2686,11 @@
     root.setAttribute('aria-busy','true');
     for(const node of root.elements)node.disabled=true;
     try{
+      if(values.enable&&!settings.channel){
+        await savePreferences({whatsapp_enabled:true});
+        if(!currentWorkspace(workspace)||state.accountBlocked)return;
+        settings.channel=true;
+      }
       const out=await business('wa_consent',values,workspace);
       if(!currentWorkspace(workspace)||state.accountBlocked)return;
       if(!!out.settings?.consent!==values.enable)throw Error('status');
@@ -2666,6 +2705,7 @@
       waSaving=false;
       root.removeAttribute('aria-busy');
       for(const node of root.elements)node.disabled=false;
+      drawSettingsRows();
     }
   }
   // Resolve arrival dates by the signed-in customer's records. All date math
@@ -3251,29 +3291,45 @@
     }
   };
 
-  const onPrefs = async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const button = form.querySelector('button[type="submit"]');
+  // The server keeps the whole set of choices: a change is sent together with the others as they are.
+  const savePreferences = async (change) => {
+    const now = data().notification_preferences || {};
+    const values = { in_app_enabled: now.in_app_enabled !== false, whatsapp_enabled: now.whatsapp_enabled === true,
+      email_enabled: now.email_enabled === true, sms_enabled: now.sms_enabled === true,
+      quiet_hours_start: clock(now.quiet_hours_start) || null, quiet_hours_end: clock(now.quiet_hours_end) || null, ...change };
+    await customerApi('update_notification_preferences', values);
+    if (state.data) state.data.notification_preferences = { ...now, ...values };
+  };
+  const saveQuietHours = async (button, start, end) => {
+    const form = byId('prefsForm'), msg = byId('prefsMsg');
+    if ((start || end) && (!start || !end || start === end)) { setMsg(msg, waLabel('quiet'), 'error'); return; }
     busy(button, true);
     try {
-      const start=byId('prefQuietStart').value, end=byId('prefQuietEnd').value;
-      if((start||end)&&(!start||!end||start===end))return setMsg(byId('prefsMsg'),waLabel('quiet'),'error');
-      await customerApi('update_notification_preferences', {
-        in_app_enabled: byId('prefInApp').checked,
-        whatsapp_enabled: byId('prefWhatsapp').checked,
-        email_enabled: byId('prefEmail').checked,
-        sms_enabled: byId('prefSms').checked,
-        quiet_hours_start: byId('prefQuietStart').value || null,
-        quiet_hours_end: byId('prefQuietEnd').value || null,
-      });
+      await savePreferences({ quiet_hours_start: start || null, quiet_hours_end: end || null });
       delete form.dataset.dirty;
-      if(!byId('prefInApp').checked){devicePanel?.reset();await stopDeviceAlerts();}
-      if(!byId('prefWhatsapp').checked){waState=null;waForm().replaceChildren();}
-      setMsg(byId('prefsMsg'), 'ڕێکخستنەکان پاشەکەوت کران.', 'success');
-      await load({fresh:true});
+      setMsg(msg, 'ڕێکخستنەکان پاشەکەوت کران.', 'success');
+      await load({ fresh: true });
     } catch (error) {
-      setMsg(byId('prefsMsg'), error.message, 'error');
+      setMsg(msg, error.message, 'error');
+    } finally {
+      busy(button, false);
+    }
+  };
+  const onQuietHours = (event) => {
+    event.preventDefault();
+    return saveQuietHours(event.currentTarget.querySelector('[type="submit"]'), byId('prefQuietStart').value, byId('prefQuietEnd').value);
+  };
+  // Whoever had switched the notices in the portal off can switch them on again.
+  const onInApp = async (event) => {
+    const button = event.currentTarget;
+    busy(button, true);
+    try {
+      await savePreferences({ in_app_enabled: true });
+      toast('ڕێکخستنەکان پاشەکەوت کران.', 'success');
+      byId('main').focus({ preventScroll: true });
+      await load({ fresh: true });
+    } catch (error) {
+      toast(error.message, 'error');
     } finally {
       busy(button, false);
     }
@@ -3552,8 +3608,10 @@
     byId('chatForm').addEventListener('submit', onChatSend);
     byId('profileForm').addEventListener('submit', onProfile);
     byId('passwordForm').addEventListener('submit', onPassword);
-    byId('prefsForm').addEventListener('submit', onPrefs);
-    byId('deliveryToggle')?.addEventListener('click',toggleDelivery);
+    byId('prefsForm').addEventListener('submit', onQuietHours);
+    byId('quietClear').addEventListener('click', (e) => saveQuietHours(e.currentTarget, '', ''));
+    byId('inAppOn').querySelector('button').addEventListener('click', onInApp);
+    byId('deliverySettings').addEventListener('toggle', (e) => { if (e.currentTarget.open) void openDelivery(); else closeDelivery(); });
     waForm().addEventListener('submit',saveWa);
     byId('prealertForm').addEventListener('submit', onPrealertAdd);
     byId('preNums').addEventListener('input', countPrealertInput);
@@ -3611,14 +3669,6 @@
       if (d.openSidebar !== undefined) return openSidebar();
       if (d.closeSidebar !== undefined) return closeSidebar();
       if (d.journey || d.onward) return parcelDetail(target);
-      if (d.stageAlerts !== undefined) {
-        window.addEventListener('hashchange',()=>{
-          if(state.view==='settings')requestAnimationFrame(()=>{
-            byId('prefsForm')?.scrollIntoView({block:'start'});
-            byId('prefWhatsapp')?.focus({preventScroll:true});
-          });
-        },{once:true});
-      }
       if (d.logout !== undefined) return signOut();
       if (d.themeToggle !== undefined) return toggleTheme();
       if (d.reload !== undefined) {
@@ -3729,8 +3779,8 @@
     byId('refreshRates').textContent=ct('نوێکردنەوەی نرخ','تحديث الأسعار','Refresh prices');
     if (state.view==='requests' && !byId('refreshRates').disabled) drawRateRoutes();
     if(!waForm().hidden)drawWa('',true);
-    labelDelivery();
-    if(state.view==='settings'){devicePanel?.redraw();deliveryPanel?.ui?.redraw();}
+    drawSettingsRows();
+    if(state.view==='settings'){alertCard?.redraw();deliveryPanel?.ui?.redraw();}
   };
   window.addEventListener('gc:languagechange', refreshSiteLanguage);
   window.addEventListener('gc:localerestored', () => {
@@ -3755,6 +3805,7 @@
     showApp();
     renderSkeletons();
     startRealtime(state.session.user.id).catch(() => setLive('offline'));
+    alertsModule().then(drawOffer).catch(() => {});
     await load().catch(() => {});
   };
 

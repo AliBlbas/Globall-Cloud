@@ -88,6 +88,7 @@ try {
 
   await page.evaluate(()=>{location.hash='settings';});
   const name=page.locator('#profName');
+  await page.locator('#profileFold > summary').click();
   await name.fill('Unsaved draft');
   const before=reads;
   await online(false);
