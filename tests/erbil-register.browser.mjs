@@ -12,6 +12,7 @@ const people=Object.fromEntries([person(1005,'Shilan','+9647500000000',true),per
   person(1031,'Dilnya',null,false),person(1012,'Rebin','+9647522222222',true,[{origin:'dubai',mode:'land',item_type:'SHEIN',sell_usd_per_kg:1.25},{origin:'china',mode:'sea',item_type:'SHEIN',sell_usd_per_kg:99}])]);
 const list={SHEIN:1.5,IHERB:10,GENERAL:180};
 const round=n=>Math.round(n*100)/100;
+const plain=async x=>(await x.innerText()).replace(/[\u2066-\u2069]/g,'').replace(/\s+/g,' ').trim();
 const PNG={name:'a.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64')};
 
 function server(role){
@@ -71,7 +72,7 @@ function server(role){
     }
     const n=Math.max(1,Number(d.boxes||0));
     return[200,{ok:true,item:{...line},load:out(load),...(again?{already:true}:{}),sticker_set:{gc_code:line.gc_code,name:line.customer_label,item_type:line.item_type,load_code:load.load_code,origin:load.origin,mode:load.mode,
-      stickers:Array.from({length:n},(_,i)=>({code:(line.gc_code||'GCN')+'-'+d.request.slice(0,8).toUpperCase()+'-C00'+(i+1),carton:i+1,total:n,created_at:NOW.toISOString()}))},
+      stickers:Array.from({length:n},(_,i)=>({code:(line.gc_code||'GCN')+'-'+d.request.slice(0,8).toUpperCase()+'-C00'+(i+1),carton:i+1,total:n,created_at:NOW.toISOString(),erbil_scanned_at:load.arrived_at}))},
       customer:who?{id:who.id,gc_code:who.gc_code,name:who.name,whatsapp_phone:who.whatsapp_phone,has_account:who.has_account}:null,
       notification:{linked:!!who?.has_account,queued:!!who?.has_account},whatsapp_text:'Globall Cloud | '+(line.gc_code||line.customer_label)}];
   }
@@ -167,7 +168,7 @@ try{
     assert.match(await form.locator('[data-er-title]').innerText(),/11 \/ 2026/);
     assert.equal(await form.locator('[data-er-day]').count(),30);
     await day('2026-11-30').click();
-    assert.match((await chosen.innerText()).replace(/\s+/g,' '),/4 ڕۆژ: 30\/11 · 17\/12 · 18\/12 · 19\/12/);
+    assert.match(await plain(chosen),/4 ڕۆژ: 30\/11 · 17\/12 · 18\/12 · 19\/12/);
     await form.locator('[data-er-month="1"]').click();
     assert.equal(await day('2026-12-18').getAttribute('aria-pressed'),'true');
 
@@ -221,7 +222,7 @@ try{
 
     // The page of the load says what Erbil was told, and offers the goods first.
     const card=p.locator('[data-er-card]');
-    assert.match((await card.innerText()).replace(/\s+/g,' '),/لە هەولێر تۆمارکراوە.*30\/11.*19\/12.*0 \/ 41.*0 \/ 1,250 kg/);
+    assert.match(await plain(card),/لە هەولێر تۆمارکراوە.*30\/11.*19\/12.*0 \/ 41.*0 \/ 1,250 kg/);
     assert.equal(await p.locator('.actions .btn.primary').count(),1);
     assert.equal(await p.locator('.actions [data-er-goods-open].primary').count(),1);
     assert.equal(await p.locator('[data-loading-open]').count(),0);
@@ -284,7 +285,7 @@ try{
     await goods.waitFor();
     const gc=p.locator('#gcerGc'), who=goods.locator('[data-er-customer]'), type=p.locator('#gcerType'), boxes=p.locator('#gcerBoxes'), kg=p.locator('#gcerWeight'), rate=p.locator('#gcerRate');
     const sum=goods.locator('[data-er-sum]'), note=goods.locator('[data-er-note]'), bad=goods.locator('[data-er-note].bad'), last=goods.locator('[data-er-last] [data-er-line]'), rows=goods.locator('[data-er-line]');
-    const progress=async()=>(await goods.locator('[data-er-progress]').innerText()).replace(/\s+/g,' ').trim();
+    const progress=()=>plain(goods.locator('[data-er-progress]'));
     const submit=()=>goods.locator('[type=submit]').click();
     await focused(p,'#gcerGc');
     assert.match(await progress(),/^0 کڕیار · 0 \/ 40 کارتۆن · 0 \/ 1,250 kg$/);
@@ -310,7 +311,7 @@ try{
     await boxes.press('Enter');await focused(p,'#gcerWeight');
     await kg.fill('14,2');
     assert.equal(await rate.getAttribute('placeholder'),'1.5');
-    assert.match((await sum.innerText()).replace(/\s+/g,' '),/14\.2 kg × 1\.5\$ = 21\.30\$ · 35,784 IQD/);
+    assert.match(await plain(sum),/14\.2 kg × 1\.5\$ = 21\.30\$ · 35,784 IQD/);
     const chip=d=>goods.locator('[data-er-pick="'+d+'"]');
     assert.equal(await goods.locator('[data-er-pick]').count(),3);
     await chip('2026-12-19').click();await chip('2026-12-17').click();
@@ -319,7 +320,7 @@ try{
     const {request,...sent}=posts[0];
     assert.match(request,/^[0-9a-f-]{36}$/);
     assert.deepEqual(sent,{action:'erbil_register_line',load_id:X,gc_code:'GC-1005',item_type:'SHEIN',boxes:'4',weight_kg:'14.2',dates:'2026-12-17,2026-12-19',photos:0});
-    const saved=(await last.innerText()).replace(/\s+/g,' ');
+    const saved=await plain(last);
     assert.match(saved,/GC-1005/);assert.match(saved,/SHEIN/);assert.match(saved,/14\.2 kg/);assert.match(saved,/21\.30\$/);assert.match(saved,/کڕیار ئاگادار کرایەوە/);
     assert.match(await progress(),/^1 کڕیار · 4 \/ 40 کارتۆن · 14\.2 \/ 1,250 kg$/);
     // Ready for the next customer: the type and the days stay, the rest is empty.
@@ -343,7 +344,7 @@ try{
     await rate.fill('');
     // A failed save keeps everything. The same goods sent again are the same request, changed ones are not.
     db.failNext(503);
-    await submit();await bad.waitFor();
+    await kg.press('Enter');await bad.waitFor();await focused(p,'#gcerWeight');
     assert.deepEqual([await gc.inputValue(),await kg.inputValue()],['GC-1012','14']);
     db.loseNext();
     await submit();
@@ -366,7 +367,7 @@ try{
     await submit();
     await twin.locator('[data-er-add]').waitFor();
     assert.equal(posts.length,4);
-    assert.match((await twin.innerText()).replace(/\s+/g,' '),/4 کارتۆن · 14\.2 kg.*5 کارتۆن · 18\.2 kg/);
+    assert.match(await plain(twin),/4 کارتۆن · 14\.2 kg.*5 کارتۆن · 18\.2 kg/);
     await boxes.fill('2');
     assert.equal(await twin.innerText(),'');
     await submit();
@@ -387,7 +388,7 @@ try{
     await gc.fill('1031');await boxes.fill('1');await kg.fill('5');
     await submit();
     await twin.locator('[data-er-add]').click();
-    await last.filter({hasText:/4\s*کارتۆن/}).waitFor();
+    await last.filter({hasText:/4\u2069 کارتۆن/}).waitFor();
     assert.deepEqual([posts.at(-1).boxes,posts.at(-1).weight_kg],['1',undefined]);
 
     // A company without a code, with photos. The photos go with the goods and then leave the form.
@@ -404,7 +405,7 @@ try{
     await last.filter({hasText:'HIPER CO'}).waitFor();
     const company=posts.at(-1);
     assert.deepEqual([company.gc_code,company.customer_label,company.pieces,company.boxes,company.photos,company.rate_usd_per_kg],[undefined,'HIPER CO','7',undefined,2,'2']);
-    assert.match((await last.innerText()).replace(/\s+/g,' '),/7 دانە/);
+    assert.match(await plain(last),/7 دانە/);
     assert.equal(await goods.locator('[data-er-form] .gl-thumb').count(),0);
     assert.deepEqual([await goods.locator('[data-er-nocode]').isChecked(),await gc.isEnabled()],[false,true]);
 
@@ -419,6 +420,8 @@ try{
     // One sticker for each carton.
     await last.locator('[data-er-stickers-open]').click();
     await last.locator('[data-sticker-print]').waitFor();
+    // It names the place and the hour of Erbil, where it was made.
+    assert.match(await last.locator('.gcs-when').first().textContent(),/^2026-12-26 00:30 · Erbil$/);
 
     // A line registered by mistake is taken away, after a yes.
     p.once('dialog',d=>d.accept());
@@ -451,7 +454,7 @@ try{
     await p.locator('[data-er-goods-open]').click();
     await goods.waitFor();
     // Nothing was declared: only what is registered is counted. One goods day needs no choice.
-    assert.match((await goods.locator('[data-er-progress]').innerText()).replace(/\s+/g,' ').trim(),/^2 کڕیار · 4 کارتۆن · 20 kg$/);
+    assert.match(await plain(goods.locator('[data-er-progress]')),/^2 کڕیار · 4 کارتۆن · 20 kg$/);
     assert.equal(await goods.locator('[data-er-pick]').count(),0);
     const fill=async(gc,n,kg)=>{
       await p.locator('#gcerGc').fill(gc);await p.locator('#gcerType').fill('SHEIN');await p.locator('#gcerBoxes').fill(n);await p.locator('#gcerWeight').fill(kg);
@@ -500,7 +503,7 @@ try{
   {
     const t=await open({setup:db=>db.add({id:X,load_code:'CN-SEA-9',origin:'china',mode:'sea',billing_unit:'cbm',goods_dates:[],declared_cartons:null,declared_weight_kg:null,declared_cbm:12})}), {p,db,goods}=t;
     await openLoad(p,X);
-    assert.match((await p.locator('[data-er-card]').innerText()).replace(/\s+/g,' '),/0 \/ 12 CBM/);
+    assert.match(await plain(p.locator('[data-er-card]')),/0 \/ 12 CBM/);
     await p.locator('[data-er-goods-open]').click();
     await goods.waitFor();
     await p.locator('#gcerGc').fill('1005');await p.locator('#gcerType').fill('GENERAL');await p.locator('#gcerBoxes').fill('3');await p.locator('#gcerWeight').fill('300');
@@ -508,7 +511,7 @@ try{
     await goods.locator('[data-er-note].bad').waitFor();   // a weight alone does not price sea goods
     assert.equal(db.posts.length,0);
     await p.locator('#gcerVolume').fill('1.25');
-    assert.match((await goods.locator('[data-er-sum]').innerText()).replace(/\s+/g,' '),/1\.25 CBM × 180\$ = 225\.00\$/);
+    assert.match(await plain(goods.locator('[data-er-sum]')),/1\.25 CBM × 180\$ = 225\.00\$/);
     await goods.locator('[type=submit]').click();
     await goods.locator('[data-er-line]',{hasText:'1.25 CBM'}).waitFor();
     assert.deepEqual([db.posts[0].cbm,db.posts[0].weight_kg],['1.25','300']);
@@ -536,7 +539,7 @@ try{
       for(const [lang,width,theme] of [['ckb',390,'light'],['ar',320,'dark'],['en',1280,'light'],['en',320,'dark']]){
         await setSiteLanguage(p,lang);
         await p.setViewportSize({width,height:844});
-        await p.evaluate(x=>{document.documentElement.dataset.gcTheme=x},theme);
+        await p.evaluate(x=>{localStorage.setItem('gc-staff-theme',x);document.documentElement.dataset.gcTheme=x},theme);
         await p.waitForTimeout(120);
         const text=await p.evaluate(css=>[...document.querySelectorAll(css)].map(root=>root.innerText+[...root.querySelectorAll('[placeholder],[aria-label],[title],option')]
           .map(e=>[e.getAttribute('placeholder'),e.getAttribute('aria-label'),e.getAttribute('title'),e.tagName==='OPTION'?e.textContent:''].join(' ')).join(' ')).join(' '),area);

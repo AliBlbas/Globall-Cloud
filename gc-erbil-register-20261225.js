@@ -12,9 +12,12 @@
   const { esc, ltr, U, num, usd, iqd } = kit;
   const uiText = value => window.GCLocale?.text(value) ?? value;
   const me = () => window.gcStaffIdentity?.id;
+  const nameKey = v => String(v || '').trim().toUpperCase();
   const btn = (label, attr, style = '') => '<button type="button" class="btn ' + style + '" ' + attr + '>' + label + '</button>';
-  const box = (id, label, control) => '<div class="form-field"><label for="' + id + '">' + label + '</label>' + control + '</div>';
+  const box = (id, label, control, style = '') => '<div class="form-field ' + style + '"><label for="' + id + '">' + label + '</label>' + control + '</div>';
   const input = (id, attrs, value = '') => '<input id="' + id + '" class="field" autocomplete="off" value="' + esc(value ?? '') + '" ' + attrs + '>';
+  // "12 / 40 کارتۆن" is one text: every language puts its own form of the word, and the figures keep their order.
+  const amountOf = (figures, word) => '<span>\u2066' + figures + '\u2069 ' + word + '</span>';
   const NUMBER = 'dir="ltr" inputmode="decimal" maxlength="12" enterkeyhint="next"';
 
   // Iraq keeps one time all year. The day of Erbil counts, wherever the phone is.
@@ -35,11 +38,11 @@
     const byCbm = kit.routeOf(L).unit === 'cbm', places = byCbm ? 3 : 2;
     const sum = key => Number(items.reduce((s, i) => s + Number(i[key] || 0), 0).toFixed(3));
     const part = (have, want, digits, unit) => {
-      const text = num(have, digits) + (want ? ' / ' + num(want, digits) : '');
-      return '<span' + (want && have > Number(want) ? ' class="gcwg-warn"' : '') + '>' + unit(text) + '</span>';
+      const text = unit(num(have, digits) + (want ? ' / ' + num(want, digits) : ''));
+      return want && have > Number(want) ? '<b class="gcwg-warn">' + text + '</b>' : text;
     };
-    return U(num(new Set(items.map(i => i.directory_customer_id || String(i.customer_label).trim().toUpperCase())).size, 0)) + ' <span>کڕیار</span> · '
-      + part(sum('boxes'), L.declared_cartons, 0, t => U(t) + ' <span>کارتۆن</span>') + ' · '
+    return amountOf(num(new Set(items.map(i => i.directory_customer_id || nameKey(i.customer_label))).size, 0), 'کڕیار') + ' · '
+      + part(sum('boxes'), L.declared_cartons, 0, t => amountOf(t, 'کارتۆن')) + ' · '
       + part(sum(byCbm ? 'cbm' : 'weight_kg'), byCbm ? L.declared_cbm : L.declared_weight_kg, places, t => U(t + (byCbm ? ' CBM' : ' kg')));
   }
   const card = (L, items) => !L?.registered_in_erbil ? '' : '<section class="gcer-card" data-er-card><div><b>لە هەولێر تۆمارکراوە</b>'
@@ -106,7 +109,7 @@
     const E = existing || {}, chosen = [...(E.goods_dates || [])].sort();
     const m = kit.modal(existing ? '<span>گۆڕینی زانیاریی بار</span> ' + ltr(E.load_code) : 'تۆمارکردنی بار لە هەولێر',
       '<form class="gcwg gcer" data-er-load novalidate><div class="gcer-grid">'
-      + (existing ? '' : box('gcerRoute', 'لە کوێوە هاتووە؟', '<select id="gcerRoute" class="field">' + routes.map(r => '<option value="' + key(r) + '">' + esc(kit.routeText(r)) + '</option>').join('') + '</select>'))
+      + (existing ? '' : box('gcerRoute', 'لە کوێوە هاتووە؟', '<select id="gcerRoute" class="field">' + routes.map(r => '<option value="' + key(r) + '">' + esc(kit.routeText(r)) + '</option>').join('') + '</select>', 'gcer-wide'))
       + box('gcerCode', 'ژمارەی بار', input('gcerCode', 'dir="ltr" maxlength="40"', E.load_code))
       + box('gcerArrived', 'ڕۆژی گەیشتن بە هەولێر', input('gcerArrived', 'type="date" max="' + today + '"', E.arrived_at ? erbilDay(E.arrived_at) : today))
       + '</div><fieldset class="gcer-days" data-er-days><legend>کاڵای چەندی مانگی تێدایە؟</legend><div class="gcer-month">'
@@ -186,9 +189,8 @@
 
   // ---------- the goods, one customer and type at a time ----------
   const typeName = v => String(v || '').normalize('NFKC').toUpperCase().replace(/\s+/g, ' ').trim();
-  const nameKey = v => String(v || '').trim().toUpperCase();
   const who = i => (i.gc_code ? ltr(i.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(i.customer_label) + '</bdi>';
-  const count = (boxes, pieces) => Number(boxes) || !Number(pieces) ? U(num(boxes || 0, 0)) + ' <span>کارتۆن</span>' : U(num(pieces, 0)) + ' <span>دانە</span>';
+  const count = (boxes, pieces) => Number(boxes) || !Number(pieces) ? amountOf(num(boxes || 0, 0), 'کارتۆن') : amountOf(num(pieces, 0), 'دانە');
 
   async function goods(load) {
     const owner = me();
@@ -226,7 +228,7 @@
       + '<div class="gl-customer" data-er-customer aria-live="polite"></div>'
       + '<label class="gl-check"><input type="checkbox" data-er-nocode> کڕیاری بێ کۆد (کۆمپانیا یان ناوی دیکە)</label>'
       + '<div data-er-named hidden>' + box('gcerName', 'ناوی کڕیار', input('gcerName', 'maxlength="120" enterkeyhint="next"')) + '</div></div>'
-      + '<div class="gcer-grid">' + box('gcerType', 'جۆری کاڵا', input('gcerType', 'dir="ltr" list="gcerTypes" maxlength="40" enterkeyhint="next"') + '<datalist id="gcerTypes"></datalist>')
+      + '<div class="gcer-grid">' + box('gcerType', 'جۆری کاڵا', input('gcerType', 'dir="ltr" list="gcerTypes" maxlength="40" enterkeyhint="next"') + '<datalist id="gcerTypes"></datalist>', 'gcer-wide')
       + box('gcerBoxes', 'کارتۆن', input('gcerBoxes', NUMBER)) + box('gcerPieces', 'دانە', input('gcerPieces', NUMBER))
       + (byCbm ? box('gcerVolume', 'قەبارە (CBM)', input('gcerVolume', NUMBER)) : '') + box('gcerWeight', 'کێش (kg)', input('gcerWeight', NUMBER))
       + box('gcerRate', '<span>نرخ</span> ' + U('$/' + unit), input('gcerRate', NUMBER)) + '</div>'
@@ -323,15 +325,15 @@
       const extra = byCbm ? v.cbm : v.weight, has = measured(line);
       if (has && !extra && !line.locked && !line.delivered_at) return say('<span>کاڵای پێشووی ئەم کڕیارە کێشراوە.</span> <span>' + (byCbm ? 'قەبارە بنووسە.' : 'کێش بنووسە.') + '</span>', 'warn', first);
       const describe = (n, p, qty) => count(n, p) + (qty == null ? '' : ' · ' + U(num(qty, 3) + ' ' + unit));
-      let html = '<span>ئەم کڕیارە پێشتر ئەم جۆرەی لەم بارەدا هەیە:</span> <b>' + describe(line.boxes, line.pieces, measure(line)) + '</b><br>';
+      let html = '<div><span>ئەم کڕیارە پێشتر ئەم جۆرەی لەم بارەدا هەیە:</span> <b>' + describe(line.boxes, line.pieces, measure(line)) + '</b></div><div>';
       if (line.locked || line.delivered_at) {
         const used = lines.filter(i => i.customer_label === line.customer_label).map(i => i.item_type);
         let n = 2;
         while (used.includes(v.type + ' ' + n)) n++;
-        html += (line.locked === 'out' ? 'بۆ گەیاندن دەرچووە و ناگۆڕدرێت.' : 'گەیەندراوە و ناگۆڕدرێت.')
+        html += (line.locked === 'out' ? 'بۆ گەیاندن دەرچووە و ناگۆڕدرێت.' : 'گەیەندراوە و ناگۆڕدرێت.') + '</div>'
           + btn('<span>تۆماری بکە وەک</span> ' + U(v.type + ' ' + n), 'data-er-as="' + esc(v.type + ' ' + n) + '"', 'primary');
       } else html += (has ? '<span>دوای زیادکردن:</span> <b>' + describe(Number(line.boxes) + (v.boxes || 0), Number(line.pieces) + (v.pieces || 0), Number(measure(line)) + extra) + '</b>'
-        : 'هێشتا نەکێشراوە؛ تەنها کارتۆنەکان زیاد دەکرێن و هەمووی پێکەوە دەکێشرێت.') + btn('زیادی بکە', 'data-er-add', 'primary');
+        : 'هێشتا نەکێشراوە؛ تەنها کارتۆنەکان زیاد دەکرێن و هەمووی پێکەوە دەکێشرێت.') + '</div>' + btn('زیادی بکە', 'data-er-add', 'primary');
       twinBox.innerHTML = '<div class="gcer-twin">' + html + '</div>';
       twinBox.querySelector('[data-er-add]')?.addEventListener('click', () => { addTo = line.id; save(); });
       twinBox.querySelector('[data-er-as]')?.addEventListener('click', e => {
@@ -348,7 +350,7 @@
       const v = { label: name.value.trim(), type: typeName(type.value), boxes: figure(boxes.value, 0), pieces: figure(pieces.value, 0),
         weight: typed(weight.value), cbm: byCbm ? typed(volume.value, 3) : null, rate: typed(rate.value) };
       const code = gc.value.trim();
-      let after = null, title = v.label;
+      let after = null, title = v.label, held = null;
       busy = true;
       try {
         if (nocode.checked) customer = null;
@@ -370,7 +372,7 @@
         if (twin && (addTo !== twin.id || twin.locked || twin.delivered_at || (measured(twin) && !measure({ cbm: v.cbm, weight_kg: v.weight })))) return showTwin(twin, v);
         if (twin && !measured(twin)) v.weight = v.cbm = null;       // weighed later, as a whole
         title = customer?.gc_code || v.label;
-        lock(true); say('دەنێردرێت…');
+        held = document.activeElement; lock(true); say('دەنێردرێت…');
         await photos.ready();
         const files = [...photos.files], body = { action: 'erbil_register_line', load_id: L.id, gc_code: customer?.gc_code, customer_label: customer ? null : v.label, item_type: v.type,
           boxes: v.boxes, pieces: v.pieces, weight_kg: v.weight, cbm: v.cbm, rate_usd_per_kg: v.rate, add_to: twin?.id,
@@ -408,7 +410,9 @@
         say(failed(e), 'bad');
         if (!m.isConnected && me() === owner) kit.toast(title + ' · ' + uiText(kit.kuError(e?.message)), 'bad');
       } finally {
-        busy = false; lock(false); after?.(); finish();
+        busy = false; lock(false);
+        if (after) after(); else if (form.contains(held)) held.focus();
+        finish();
       }
     }
     // A change after an answer is a new question.

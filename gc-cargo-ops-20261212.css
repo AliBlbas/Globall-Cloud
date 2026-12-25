@@ -256,6 +256,7 @@
 .gcer>*,.gcer-grid>*{min-width:0}
 .gcer .gcer{gap:12px}
 .gcer-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;align-items:end}
+.gcer-wide{grid-column:span 2}
 .gcer .form-field label,.gcer summary,.gcer .gl-check,.gcer .gl-customer{font-size:14px;line-height:1.6}
 .gcer .field{width:100%;min-width:0;min-height:48px;font-size:16px}
 .gcer summary{cursor:pointer;font-weight:800;padding-block:8px}
@@ -272,7 +273,8 @@
 .gcer-picks .btn{min-width:64px}
 .gcer-acts [type=submit]{flex:1 1 180px}
 .gcer-progress,.gcer-twin{margin:0;font-size:14px}
-.gcer-twin{display:grid;gap:8px;justify-items:start}
+.gcer-twin{display:grid;gap:8px;justify-items:start;border:1px solid var(--line2);border-radius:15px;padding:12px;line-height:1.8}
+.gcer-progress bdi,.gcer-twin bdi{white-space:nowrap}
 .gcer-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;border-block-end:1px solid var(--line,#345168);padding-block:12px}
 .gcer-line>*{min-width:0}
 .gcer-stickers{grid-column:1/-1}

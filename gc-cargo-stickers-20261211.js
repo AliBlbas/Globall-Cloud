@@ -28,7 +28,7 @@
     a4: { label: '\u2066A4\u2069 · 8 ستیکەر لە پەڕەیەک', page: 'A4 portrait', margin: '8mm', perPage: 8 },
   };
   const KEY = 'gcStickerSize';
-  const ORIGIN = { dubai: ['DUBAI', 'Asia/Dubai', 'Dubai'], china: ['CHINA', 'Asia/Shanghai', 'China'], usa: ['USA', '', 'USA'] };
+  const ORIGIN = { dubai: ['DUBAI', 'Asia/Dubai', 'Dubai'], china: ['CHINA', 'Asia/Shanghai', 'China'], usa: ['USA', '', 'USA'], erbil: ['ERBIL', 'Asia/Baghdad', 'Erbil'] };
   const MODE = { land: 'LAND', air: 'AIR', sea: 'SEA' };
   const SVG = 'http://www.w3.org/2000/svg';
 
@@ -47,7 +47,9 @@
     return `${p.year}-${p.month}-${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
   }
   const routeLine = (set) => `${ORIGIN[set.origin]?.[0] || String(set.origin || '').toUpperCase()} → ERBIL · ${MODE[set.mode] || String(set.mode || '').toUpperCase()} · LOAD ${set.load_code || '—'}`;
-  const placeTime = (set, s) => `${when(s.created_at, set.origin)} · ${ORIGIN[set.origin]?.[2] || ''}`.replace(/ · $/, '');
+  // A sticker made after its carton arrived was made in Erbil, for goods that the origin did not register.
+  const madeAt = (set, s) => s.erbil_scanned_at && new Date(s.erbil_scanned_at) <= new Date(s.created_at) ? 'erbil' : set.origin;
+  const placeTime = (set, s) => `${when(s.created_at, madeAt(set, s))} · ${ORIGIN[madeAt(set, s)]?.[2] || ''}`.replace(/ · $/, '');
 
   function el(tag, cls, text, attrs) {
     const n = document.createElement(tag);
