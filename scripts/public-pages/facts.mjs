@@ -19,7 +19,7 @@ export const DUBAI = {
     'Street 5th, Al Qusais Industrial Area 1',
     'Dubai, United Arab Emirates',
   ],
-  map: 'https://maps.app.goo.gl/hahSgn97WpYL261d6',
+  map: 'https://maps.app.goo.gl/vbaY2AGZgQGQ3XNR9',
   phones: ['+971 50 720 6201', '+971 50 451 1341'],
   hours: '10:30–19:30',
   closed: 0,

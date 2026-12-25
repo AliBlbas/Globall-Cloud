@@ -204,7 +204,8 @@
       + '<td>' + kit.U(n0(l.arrived_lines) + '/' + n0(l.lines) + ' · ' + n0(l.delivered_lines)) + '</td>'
       + '<td><button type="button" class="btn primary gl-view-load" aria-label="کردنەوەی بار ' + esc(l.load_code) + '">کردنەوەی بار</button></td></tr>').join('');
     view().innerHTML = '<div class="gl gcs">'
-      + head('هەولێر · ناوەندی کارگۆ', 'بارەکانی هەولێر', 'ئەو بارانەی لە چین، دوبەی و ئەمریکاوە بۆ هەولێر نێردراون. لێرەوە کارتۆن سکان دەکرێت، کاڵا بە وێنە دەگەیەنرێت و حساب وەردەگیرێت.')
+      + head('هەولێر · ناوەندی کارگۆ', 'بارەکانی هەولێر', 'ئەو بارانەی لە چین، دوبەی و ئەمریکاوە بۆ هەولێر نێردراون. لێرەوە کارتۆن سکان دەکرێت، کاڵا بە وێنە دەگەیەنرێت و حساب وەردەگیرێت.',
+        can.register && window.gcErbilRegister ? '<button type="button" class="btn primary" data-er-new>+ <span>تۆمارکردنی بار لە هەولێر</span></button>' : '')
       + kit.opsBar('')
       + seg('eb', [['shipped', 'لە ڕێگادا', count('shipped')], ['arrived', 'لە هەولێر', count('arrived')], ['closed', 'داخراو', count('closed')]], F.erbil, 'دۆخی بار')
       + (shown.length ? '<div class="table-wrap"><table class="table gl-table"><thead><tr><th>بار</th><th>ڕێگا</th><th data-wide>دۆخ</th><th data-wide>نێردرا</th><th data-extra>گەیشت</th><th>کڕیار</th><th>کارتۆن</th><th data-extra>کێش / قەبارە</th>'
@@ -217,6 +218,10 @@
     kit.bindOps(root);
     root.querySelectorAll('[data-eb]').forEach((b) => b.addEventListener('click', () => { F.erbil = b.dataset.eb; erbilCargo().catch((e) => fail(e, erbilCargo)); }));
     root.querySelector('[data-sec-reload]')?.addEventListener('click', () => erbilCargo().catch((e) => fail(e, erbilCargo)));
+    root.querySelector('[data-er-new]')?.addEventListener('click', () => window.gcErbilRegister.load(null, (id) => {
+      F.erbil = 'arrived';
+      return kit.openLoadFrom(id, erbilCargo, 'بارەکانی هەولێر');
+    }));
     bindRows(root, erbilCargo, 'بارەکانی هەولێر');
   }
 

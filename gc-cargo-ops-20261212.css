@@ -251,6 +251,39 @@
   .gcwg-in [type=submit]{flex:1 1 130px}
 }
 
+/* Loads and goods registered in Erbil */
+.gcer{display:grid;gap:14px}
+.gcer>*,.gcer-grid>*{min-width:0}
+.gcer .gcer{gap:12px}
+.gcer-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;align-items:end}
+.gcer-wide{grid-column:span 2}
+.gcer .form-field label,.gcer summary,.gcer .gl-check,.gcer .gl-customer{font-size:14px;line-height:1.6}
+.gcer .field{width:100%;min-width:0;min-height:48px;font-size:16px}
+.gcer summary{cursor:pointer;font-weight:800;padding-block:8px}
+.gcer-days{min-width:0;margin:0;padding:10px 12px 12px;border:1px solid var(--line2);border-radius:15px}
+.gcer-days legend{padding-inline:6px;font-size:14px;font-weight:800}
+.gcer-days p{margin:8px 0 0;font-size:14px}
+.gcer-month,.gcer-week{max-width:430px;margin-inline:auto}
+.gcer-month{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-block-end:8px}
+.gcer-month .btn{min-width:48px;font-size:22px;line-height:1}
+.gcer-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.gcer-week .btn{min-width:0;padding:0;font-size:15px;font-variant-numeric:tabular-nums}
+.gcer-week .btn:disabled{opacity:.35}
+.gcer-picks,.gcer-acts{display:flex;flex-wrap:wrap;gap:8px}
+.gcer-picks .btn{min-width:64px}
+.gcer-acts [type=submit]{flex:1 1 180px}
+.gcer-progress,.gcer-twin{margin:0;font-size:14px}
+.gcer-twin{display:grid;gap:8px;justify-items:start;border:1px solid var(--line2);border-radius:15px;padding:12px;line-height:1.8}
+.gcer-progress bdi,.gcer-twin bdi{white-space:nowrap}
+.gcer-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;border-block-end:1px solid var(--line,#345168);padding-block:12px}
+.gcer-line>*{min-width:0}
+.gcer-stickers{grid-column:1/-1}
+.gcer-stickers:empty{display:none}
+.gcer-card{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 20px;border:1px solid var(--line2);border-radius:16px;padding:14px 17px;margin:0 0 14px;font-size:14px;line-height:1.8}
+.gcer-card>div{min-width:0;overflow-wrap:anywhere}
+.gcer-card .btn{min-height:44px}
+@media(max-width:700px){.gcer-line{grid-template-columns:minmax(0,1fr)}}
+
 .gco-request-info{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .gco-request-info p{flex-basis:100%;margin:0}
 .gco-request-info .btn,.gco-lines .pill{white-space:normal;overflow-wrap:anywhere}
