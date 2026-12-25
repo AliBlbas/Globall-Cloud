@@ -39,6 +39,8 @@ import { assuredUser } from '../_shared/assured-user.ts'
  * payments oldest load first, cash goes into the Erbil cash book, a voided
  * payment is reversed there. The dashboard shows receipts per day, loads on
  * the way, what waits in Erbil and, for money roles, profit and debts.
+ * A load or goods that the origin could not register are entered in Erbil by a
+ * super admin or an admin, already arrived (erbil_register_load, _line).
  */
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -233,6 +235,8 @@ export function caps(staff: any) {
   return {
     role, money: MONEY_ROLES.has(role), rates, origins, dubai: origins.includes('dubai'), erbil,
     deliver: erbil || role === 'delivery' || role === 'driver', manage: origins.length > 0 || rates,
+    // Goods or a whole load that the origin did not register, entered in Erbil.
+    register: admin,
   }
 }
 type Caps = ReturnType<typeof caps>
@@ -266,6 +270,12 @@ function failure(req: Request, e: unknown) {
   if (/cargo_load_not_receiving/.test(m)) return json(req, { error: 'This load is no longer receiving goods. Open a new load.', code: 'load_not_receiving' }, 409)
   if (/cargo_parcel_duplicate/.test(m)) return json(req, { error: 'This parcel was already received.', code: 'duplicate_parcel' }, 409)
   if (/cargo_confirmation_changed|cargo_invalid_confirmation/.test(m)) return json(req, { error: 'The load or carton changed. Scan it again.', code: 'load_confirmation_changed' }, 409)
+  if (/cargo_load_not_arrived/.test(m)) return json(req, { error: 'This load has not arrived in Erbil yet.', code: 'load_not_arrived' }, 409)
+  if (/cargo_load_not_empty/.test(m)) return json(req, { error: 'This load already has goods, costs or requests.', code: 'load_not_empty' }, 409)
+  if (/cargo_register_invalid/.test(m)) return json(req, { error: 'Check the cartons, weight and CBM.', code: 'register_invalid' }, 400)
+  if (/cargo_register_weight/.test(m)) return json(req, { error: 'A weighed line takes a weighed addition, and a line without a weight takes none.', code: 'register_weight' }, 409)
+  if (/cargo_register_changed/.test(m)) return json(req, { error: 'This line changed meanwhile. Reload and try again.', code: 'line_changed' }, 409)
+  if (/cargo_goods_out/.test(m)) return json(req, { error: 'These goods are already out for delivery.', code: 'goods_out' }, 409)
   if (/cargo_load_closed/.test(m)) return json(req, { error: 'This load is closed.', code: 'load_closed' }, 409)
   if (/cargo_parcel_not_found/.test(m)) return json(req, { error: 'This code is not registered on any load.', code: 'parcel_not_found' }, 404)
   if (/cargo_load_not_shipped/.test(m)) return json(req, { error: 'This load has not left the origin yet.', code: 'load_not_shipped' }, 409)
@@ -305,7 +315,8 @@ async function actor(req: Request) {
 
 // ---------- shaping ----------
 const physical = (r: any) => Number(r.physical_boxes ?? r.boxes ?? 0)
-const lineQuantity = (r: any) => r.packed_parcels ? `${r.packed_parcels} پارسێل · ${physical(r) + Number(r.shared || 0)} کارتۆن` : `${r.boxes} کارتۆن`
+const lineQuantity = (r: any) => r.packed_parcels ? `${r.packed_parcels} پارسێل · ${physical(r) + Number(r.shared || 0)} کارتۆن`
+  : Number(r.boxes) || !Number(r.pieces) ? `${r.boxes} کارتۆن` : `${r.pieces} دانە`
 // Writes return the original columns. Keep the read-side packaging counts
 // when shaping notifications and responses, without editing the intake values.
 function withPacking(item: any, line: any) {
@@ -334,6 +345,7 @@ export function itemOut(row: any, can: Caps) {
     delivered_at: row.delivered_at ?? null, delivery_receiver: row.delivery_receiver ?? null,
     delivery_photo_count: photoCount(row.delivery_photos), payment_status: row.payment_status || 'unpaid',
     notes: row.notes ?? null, created_at: row.created_at ?? null, updated_at: row.updated_at ?? null,
+    ...(row.registered_in_erbil ? { registered_in_erbil: true } : {}),
   }
   if (can.money) {
     out.rate_usd_per_kg = row.rate_usd_per_kg ?? null
@@ -359,6 +371,9 @@ export function loadOut(row: any, can: Caps, totals?: any) {
     dubai_weight_kg: Number(totals?.dubai_weight_kg ?? 0), weight_kg: Number(totals?.weight_kg ?? 0),
     cbm: Number(totals?.cbm ?? 0),
     arrived_lines: totals?.arrived_lines ?? 0, delivered_lines: totals?.delivered_lines ?? 0,
+    // What Erbil was told about a load that the origin did not register.
+    ...(row.registered_in_erbil ? { registered_in_erbil: true, goods_dates: row.goods_dates ?? [], declared_cartons: row.declared_cartons ?? null,
+      declared_weight_kg: row.declared_weight_kg ?? null, declared_cbm: row.declared_cbm ?? null } : {}),
   }
   if (totals && totals.cartons_expected !== undefined) {
     out.cartons_expected = totals.cartons_expected
@@ -446,7 +461,7 @@ const fmt3 = (n: unknown) => {
   return Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 3 }) : '-'
 }
 export const routeLabel = (load: any) => `${MODE_KU[modeOf(load)]} · ${ORIGIN_KU[originOf(load)]} ← هەولێر`
-export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null, parcels?: number } = {}) {
+export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null, parcels?: number, first?: boolean } = {}) {
   const who = [item.gc_code, item.customer_label && item.customer_label !== item.gc_code ? item.customer_label : null].filter(Boolean).join(' · ')
   const head = `Globall Cloud | ${who}`
   // A camera scan of many parcels: how many came in now, and what the line holds in all.
@@ -463,7 +478,8 @@ export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, 
     const qty = cbm ? item.cbm : item.weight_kg
     const u = cbm ? 'CBM' : 'kg'
     const priced = qty !== null && qty !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
-    return [head, `📦 وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە · بار ${iso(load.load_code)}`, `جۆر: ${iso(item.item_type)} · کارتۆن: ${item.boxes}`,
+    return [head, `${receipt.first ? 'کاڵاکانت گەیشتنە کۆگای هەولێر' : '📦 وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە'} · بار ${iso(load.load_code)}`,
+      `جۆر: ${iso(item.item_type)} · ${Number(item.boxes) || !Number(item.pieces) ? `کارتۆن: ${item.boxes}` : `دانە: ${item.pieces}`}`,
       item.weight_kg !== null && item.weight_kg !== undefined ? `کێش: ${iso(fmt(item.weight_kg) + ' kg')}` : null,
       cbm && item.cbm !== null && item.cbm !== undefined ? `قەبارە: ${iso(fmt3(item.cbm) + ' CBM')}` : null,
       priced ? `نرخ: ${iso(`${cbm ? fmt3(qty) : fmt(qty)} ${u} × ${fmt(item.rate_usd_per_kg)}$ = ${fmt(amount)}$`)}` : null,
@@ -1060,28 +1076,176 @@ export async function nextLoadCode(admin: any, origin = 'dubai', mode = 'land') 
   return `${prefix}-${max + 1}`
 }
 
-async function createLoad(admin: any, staff: any, can: Caps, body: any) {
-  const r0 = route(body.origin, body.mode)
-  if (!(can.rates || can.origins.includes(r0.origin))) throw forbidden(`Only ${r0.origin} warehouse staff or managers can open a ${r0.origin} load`)
-  const code = text(body.load_code) || await nextLoadCode(admin, r0.origin, r0.mode)
-  if (!LOAD_CODE.test(code)) throw bad('Load number may use letters, digits, space ( ) / + -')
-  const card = await rateCard(admin, r0.origin, r0.mode)
+const BAD_LOAD_CODE = 'Load number may use letters, digits, space ( ) / + -'
+// What every load starts with: its carrier, the carrier's prices and an exchange rate.
+async function loadStart(admin: any, r0: ReturnType<typeof route>, fx: number | null) {
   const carrierRates: Record<string, number> = {}
-  for (const r of card) if (r.is_active !== false) carrierRates[r.item_type] = Number(r.carrier_usd_per_kg)
-  const fx = can.rates && body.fx_iqd_per_usd !== undefined ? decimal(body.fx_iqd_per_usd, 'Exchange rate', 100000) : null
-  const carrier = (can.rates && shortText(body.carrier_name, 'Carrier', 60)) || CARRIER_DEFAULT[r0.mode]
-  const row: Record<string, unknown> = { load_code: code, status: 'receiving', origin: r0.origin, mode: r0.mode, billing_unit: r0.billing_unit, carrier_name: carrier,
-    carrier_rates: carrierRates, notes: shortText(body.notes, 'Notes', 2000), created_by: staff.id, updated_by: staff.id }
+  for (const r of await rateCard(admin, r0.origin, r0.mode)) if (r.is_active !== false) carrierRates[r.item_type] = Number(r.carrier_usd_per_kg)
+  const row: Record<string, unknown> = { origin: r0.origin, mode: r0.mode, billing_unit: r0.billing_unit, carrier_name: CARRIER_DEFAULT[r0.mode], carrier_rates: carrierRates }
   if (fx) row.fx_iqd_per_usd = fx
   // Keep the exchange rate of the previous load unless someone with rights changes it.
   if (!fx) {
     const prev = await admin.from('cargo_loads').select('fx_iqd_per_usd').order('opened_at', { ascending: false }).limit(1)
     if (!prev.error && prev.data?.[0]?.fx_iqd_per_usd) row.fx_iqd_per_usd = Number(prev.data[0].fx_iqd_per_usd)
   }
+  return row
+}
+async function createLoad(admin: any, staff: any, can: Caps, body: any) {
+  const r0 = route(body.origin, body.mode)
+  if (!(can.rates || can.origins.includes(r0.origin))) throw forbidden(`Only ${r0.origin} warehouse staff or managers can open a ${r0.origin} load`)
+  const code = text(body.load_code) || await nextLoadCode(admin, r0.origin, r0.mode)
+  if (!LOAD_CODE.test(code)) throw bad(BAD_LOAD_CODE)
+  const fx = can.rates && body.fx_iqd_per_usd !== undefined ? decimal(body.fx_iqd_per_usd, 'Exchange rate', 100000) : null
+  const row: Record<string, unknown> = { ...await loadStart(admin, r0, fx), load_code: code, status: 'receiving',
+    notes: shortText(body.notes, 'Notes', 2000), created_by: staff.id, updated_by: staff.id }
+  const carrier = can.rates && shortText(body.carrier_name, 'Carrier', 60)
+  if (carrier) row.carrier_name = carrier
   const { data, error } = await admin.from('cargo_loads').insert(row).select('*').single()
   if (error) throw error
   await audit(admin, staff, 'load_created', data.id, { load_code: code, origin: r0.origin, mode: r0.mode })
   return { load: loadOut(data, can) }
+}
+
+// ---------- loads and goods registered in Erbil ----------
+// The origin could not register them, so a super admin or an admin enters them where they arrived.
+// Nothing is made up for the origin: no receiving, no loading scan and no departure.
+function calendarDay(v: unknown, label: string) {
+  const s = text(v)
+  if (!s) return null
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + 'T00:00:00Z') : null
+  if (!at || Number.isNaN(at.getTime()) || at.toISOString().slice(0, 10) !== s) throw bad(`${label} must be YYYY-MM-DD`)
+  return s
+}
+// The days of the month the goods are from, in order.
+function goodsDates(v: unknown, until: string) {
+  const days = [...new Set((Array.isArray(v) ? v : text(v).split(',')).map((d) => calendarDay(d, 'Goods day')).filter((d): d is string => !!d))].sort()
+  if (days.length > 62) throw bad('Choose at most 62 goods days')
+  if (days.length && days[days.length - 1] > until) throw new Fail(400, 'Goods cannot be from after the departure or arrival.', { code: 'goods_day_late' })
+  return days
+}
+// What Erbil was told about the load. A total that is empty or 0 is not known.
+function erbilFacts(body: any, stored?: any) {
+  const today = erbilDay(), noon = (d: string) => d + 'T09:00:00.000Z'
+  const arrivedOn = calendarDay(body.arrived_on, 'Arrival day'), shippedOn = calendarDay(body.shipped_on, 'Departure day')
+  if (!arrivedOn || arrivedOn > today || arrivedOn < erbilDay(new Date(Date.now() - 366 * 86400_000))) throw new Fail(400, 'The arrival day must be within the last year.', { code: 'arrival_day' })
+  if (shippedOn && shippedOn > arrivedOn) throw new Fail(400, 'A load cannot leave after it arrived.', { code: 'departure_day' })
+  // A correction that leaves the day alone also leaves the hour.
+  const kept = stored?.arrived_at && erbilDay(new Date(stored.arrived_at)) === arrivedOn ? new Date(stored.arrived_at).toISOString() : null
+  const arrivedAt = kept ?? (arrivedOn === today ? new Date().toISOString() : noon(arrivedOn))
+  return {
+    ...(kept ? {} : { arrived_at: arrivedAt }),
+    shipped_at: shippedOn && (noon(shippedOn) < arrivedAt ? noon(shippedOn) : arrivedAt),
+    goods_dates: goodsDates(body.goods_dates, shippedOn ?? arrivedOn),
+    declared_cartons: wholeNumber(body.cartons, 'Cartons', 99999, null) || null,
+    declared_weight_kg: decimal(body.weight_kg, 'Weight', 1000000) || null,
+    declared_cbm: cbmValue(body.cbm) || null,
+    notes: shortText(body.notes, 'Notes', 2000),
+  }
+}
+async function usedLoadCode(admin: any, code: string) {
+  const { data } = await admin.from('cargo_loads').select('id,load_code,status,origin,mode').eq('load_code', code).maybeSingle()
+  return new Fail(409, 'This load number is already used.', { code: 'load_exists', load: data ?? null })
+}
+// The phone gives the load its id, so a form sent again after a lost answer opens the load it already saved.
+async function registerErbilLoad(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.register) throw forbidden('Only a super admin or an admin can register a load in Erbil')
+  const id = uuid(body.id, 'Load id')
+  if (!text(body.origin) || !text(body.mode)) throw bad('Choose where the load came from')
+  const r0 = route(body.origin, body.mode)
+  const typed = text(body.load_code)
+  if (typed && !LOAD_CODE.test(typed)) throw bad(BAD_LOAD_CODE)
+  const facts = erbilFacts(body)
+  const saved = async () => {
+    const { data, error } = await admin.from('cargo_loads').select('*').eq('id', id).maybeSingle()
+    if (error) throw error
+    return data && { load: loadOut(data, can), already: true }
+  }
+  const before = await saved()
+  if (before) return before
+  const start = await loadStart(admin, r0, null)
+  for (let attempt = 0; ; attempt++) {
+    const code = typed || await nextLoadCode(admin, r0.origin, r0.mode)
+    const { data, error } = await admin.from('cargo_loads').insert({ ...start, ...facts, id, load_code: code, status: 'arrived', registered_in_erbil: true,
+      created_by: staff.id, updated_by: staff.id }).select('*').single()
+    if (!error) {
+      await audit(admin, staff, 'erbil_load_registered', id, { load_code: code, origin: r0.origin, mode: r0.mode, arrived_on: text(body.arrived_on), goods_dates: facts.goods_dates })
+      return { load: loadOut(data, can) }
+    }
+    if (error.code !== '23505') throw error
+    const twin = await saved()
+    if (twin) return twin
+    // A suggested number was taken a moment ago: suggest again. A typed one belongs to another load.
+    if (typed || attempt >= 2) throw await usedLoadCode(admin, code)
+  }
+}
+async function deleteErbilLoad(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.register) throw forbidden('Only a super admin or an admin can delete a load')
+  const load = await getLoad(admin, uuid(body.id, 'Load id'))
+  const { error } = await admin.rpc('cargo_erbil_delete_load_v1', { p_load: load.id, p_actor: staff.id })
+  if (error) throw error
+  await audit(admin, staff, 'erbil_load_deleted', load.id, { load_code: load.load_code, origin: originOf(load), mode: modeOf(load) })
+  return { deleted: load.id }
+}
+// One customer's goods of one type: the line, a received sticker for every carton, weight, price, photos and the
+// customer's notice in one save. The stickers are named after the save, so sending it again finds the first one.
+async function registerErbilLine(admin: any, staff: any, can: Caps, form: FormData) {
+  if (!can.register) throw forbidden('Only a super admin or an admin can register goods in Erbil')
+  const loadId = uuid(form.get('load_id'), 'Load'), request = uuid(form.get('request'), 'Request')
+  const addTo = text(form.get('add_to')) ? uuid(form.get('add_to'), 'Line') : null
+  const type = itemType(form.get('item_type'))
+  const boxes = wholeNumber(form.get('boxes'), 'Boxes', 999)!, pieces = wholeNumber(form.get('pieces'), 'Pieces', 99999)!
+  if (boxes + pieces < 1) throw bad('Enter the number of boxes or pieces')
+  const weight = decimal(form.get('weight_kg'), 'Weight', 100000), cbm = cbmValue(form.get('cbm'))
+  if (weight === 0 || cbm === 0) throw bad('Weight and CBM must be more than 0')
+  const typed = decimal(form.get('rate_usd_per_kg'), 'Price', 10000)
+  const rawGc = text(form.get('gc_code')), code = cleanGc(rawGc)
+  if (rawGc && !code) throw bad('GC customer code is not valid')
+  const load = await getLoad(admin, loadId)
+  if (load.status === 'closed') throw new Fail(409, 'This load is closed. Reopen it first.', { code: 'load_closed' })
+  if (load.status !== 'arrived') throw new Fail(409, 'This load has not arrived in Erbil yet.', { code: 'load_not_arrived' })
+  const dates = goodsDates(form.get('dates'), erbilDay(new Date(load.arrived_at ?? Date.now())))
+  const customer = code ? await findCustomer(admin, code) : null
+  if (code && !customer) throw new Fail(404, `Customer ${code} was not found`)
+  const gc = customer ? customer.gc_code || code : null
+  const label = customer ? text(customer.name).slice(0, 120) || gc : shortText(form.get('customer_label'), 'Customer name', 120)
+  if (!label) throw bad('GC customer code or customer name is required')
+  const price = typed ?? await listedPrice(admin, customer?.id ?? null, originOf(load), modeOf(load), type)
+
+  const batch = request.slice(0, 8), codes = stickerCodes(gc, Math.max(boxes, 1), batch.toUpperCase())
+  const up = await uploadPhotos(admin, form, `cargo/${loadId}/erbil/${erbilDay()}`, false)
+  const dropPhotos = async () => { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths) }
+  const { data, error } = await admin.rpc('cargo_erbil_register_line_v1', {
+    p_load: loadId, p_actor: staff.id, p_codes: codes, p_add_to: addTo,
+    p_line: { directory_customer_id: customer?.id ?? null, gc_code: gc, customer_label: label, item_type: type, boxes, pieces, weight_kg: weight, cbm,
+      rate_usd_per_kg: price, dubai_received_dates: dates, erbil_photos: up.photos },
+  })
+  if (error) { await dropPhotos(); throw error }
+  const item = data?.item ?? data?.exists
+  if (!item?.id || item.load_id !== loadId) { await dropPhotos(); throw new Error('cargo_erbil_register_line_v1 returned no line') }
+  if (data.exists) {
+    await dropPhotos()
+    throw new Fail(409, 'This customer already has goods of this type on the load.', { code: 'line_exists',
+      line: { ...itemOut(item, can), measured: data.measured === true, locked: data.locked ?? null } })
+  }
+  const again = data.repeated === true
+  if (again) await dropPhotos()
+  const measured = (unitOf(load) === 'cbm' ? cbm : weight) !== null
+  // An addition without a weight stays quiet: the customer hears of the whole line when it is weighed.
+  const note = measured
+    ? await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil` + (addTo ? `:${batch}` : ''), 'cargo_erbil_arrived',
+      addTo ? 'وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە' : 'کاڵاکانت گەیشتنە هەولێر', arrivalBody(load, item))
+    : addTo ? { linked: Boolean(customer?.auth_user_id), queued: false }
+    : await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil-cartons`, 'cargo_erbil_cartons', 'کارتۆنەکانت گەیشتنە هەولێر',
+      `بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${lineQuantity(item)}`)
+  if (!again) await audit(admin, staff, 'erbil_line_registered', item.id, { load_id: loadId, load_code: load.load_code, gc_code: gc, item_type: type, boxes, pieces,
+    weight_kg: weight, cbm, photos: up.paths.length, price: price === null ? null : typed === null ? 'list' : 'typed', ...(addTo ? { added: true } : {}) })
+  const now = new Date().toISOString()
+  return {
+    item: itemOut(item, can), load: loadOut(load, can), ...(again ? { already: true } : {}),
+    sticker_set: stickerSet(load, item, codes.map((tracking_number, i) => ({ tracking_number, carton_no: i + 1, carton_total: codes.length, created_at: now, erbil_scanned_at: load.arrived_at ?? now }))),
+    customer: customer && { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, has_account: Boolean(customer.auth_user_id) },
+    notification: note, whatsapp_text: whatsappText('erbil', load, item, { first: !addTo }),
+  }
 }
 
 async function updateLoad(admin: any, staff: any, can: Caps, body: any) {
@@ -1090,8 +1254,18 @@ async function updateLoad(admin: any, staff: any, can: Caps, body: any) {
   const patch: Record<string, unknown> = {}
   if (has(body, 'load_code') || has(body, 'notes')) {
     if (!(can.rates || atOrigin(can, load))) throw forbidden()
-    if (has(body, 'load_code')) { const c = text(body.load_code); if (!LOAD_CODE.test(c)) throw bad('Load number may use letters, digits, space ( ) / + -'); patch.load_code = c }
+    if (has(body, 'load_code')) { const c = text(body.load_code); if (!LOAD_CODE.test(c)) throw bad(BAD_LOAD_CODE); patch.load_code = c }
     if (has(body, 'notes')) patch.notes = shortText(body.notes, 'Notes', 2000)
+  }
+  // The page always sends all of these facts together.
+  if (has(body, 'arrived_on')) {
+    if (!can.register) throw forbidden('Only a super admin or an admin can change what Erbil registered')
+    if (!load.registered_in_erbil) throw new Fail(409, 'The origin registered this load.', { code: 'not_erbil_load' })
+    const facts = erbilFacts(body, load)
+    const lines = await admin.from('cargo_load_items').select('dubai_received_dates').eq('load_id', id).limit(5000)
+    if (lines.error) throw lines.error
+    goodsDates((lines.data ?? []).flatMap((i: any) => i.dubai_received_dates ?? []).sort().slice(-1), text(body.shipped_on) || text(body.arrived_on))
+    Object.assign(patch, facts)
   }
   if (has(body, 'final_cost_usd')) {
     if (!can.rates) throw forbidden('Only managers and accountants can change costs')
@@ -1109,9 +1283,10 @@ async function updateLoad(admin: any, staff: any, can: Caps, body: any) {
     }
   }
   if (!Object.keys(patch).length) throw bad('Nothing to change')
-  if (load.status === 'closed' && (has(patch, 'load_code') || has(patch, 'carrier_rates') || has(patch, 'fx_iqd_per_usd'))) throw new Fail(409, 'This load is closed. Reopen it first.')
+  if (load.status === 'closed' && (has(patch, 'load_code') || has(patch, 'carrier_rates') || has(patch, 'fx_iqd_per_usd') || has(patch, 'goods_dates'))) throw new Fail(409, 'This load is closed. Reopen it first.')
   patch.updated_by = staff.id
   const { data, error } = await admin.from('cargo_loads').update(patch).eq('id', id).select('*').single()
+  if (error?.code === '23505' && patch.load_code) throw await usedLoadCode(admin, String(patch.load_code))
   if (error) throw error
   await audit(admin, staff, 'load_updated', id, { fields: Object.keys(patch).filter((k) => k !== 'updated_by') })
   return { load: loadOut(data, can) }
@@ -1175,6 +1350,7 @@ async function setLoadStatus(admin: any, staff: any, can: Caps, body: any) {
   const to = text(body.status)
   const load = await getLoad(admin, id)
   if (!STATUS_FLOW[load.status]?.includes(to)) throw new Fail(409, `A ${load.status} load cannot become ${to || 'that'}`)
+  if (to === 'shipped' && load.registered_in_erbil) throw new Fail(409, 'This load was registered in Erbil and cannot go back on the way.', { code: 'erbil_load' })
   const here = can.rates || atOrigin(can, load)
   const allowed = to === 'closed' || load.status === 'closed' ? can.rates
     : to === 'arrived' ? (can.erbil || here)
@@ -1402,6 +1578,16 @@ async function receiveSummary(admin: any, staff: any, can: Caps, body: any) {
   }
 }
 
+// What the customer reads once goods have a weight (or CBM) in Erbil, with the amount when there is a price.
+function arrivalBody(load: any, item: any) {
+  const byCbm = unitOf(item.billing_unit ? item : load) === 'cbm'
+  const qty = byCbm ? item.cbm : item.weight_kg
+  const priced = qty !== null && qty !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
+  return [`بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${lineQuantity(item)}`, item.weight_kg !== null && item.weight_kg !== undefined ? iso(`${fmt(item.weight_kg)} kg`) : null,
+    byCbm && item.cbm !== null && item.cbm !== undefined ? iso(`${fmt3(item.cbm)} CBM`) : null,
+    priced ? iso(`${fmt(item.amount_usd)}$ (${fmt(Math.round(Number(item.amount_usd) * Number(load.fx_iqd_per_usd ?? 1680)))} IQD)`) : null].filter(Boolean).join(' · ')
+}
+
 // Weighing in Erbil: one save records the arrival and the weight (or CBM), fills in a price that is still
 // missing and tells the customer. A price someone already set is never replaced.
 async function erbilArrive(admin: any, staff: any, can: Caps, form: FormData) {
@@ -1430,20 +1616,15 @@ async function erbilArrive(admin: any, staff: any, can: Caps, form: FormData) {
   if (!stored?.id) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw new Error('cargo_erbil_arrival_v2 returned no row') }
   const item = withPacking(stored,before)
   const [load, contact] = await Promise.all([getLoad(admin, item.load_id), directoryCustomer(admin, item.directory_customer_id ?? null)])
-  const fx = Number(load.fx_iqd_per_usd ?? 1680)
   const byCbm = unitOf(item.billing_unit ? item : load) === 'cbm'
   const qty = byCbm ? item.cbm : item.weight_kg
-  const priced = qty !== null && qty !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
   // One notice per line. Goods that had already arrived get another only when their weight, CBM or price really
   // changed, so a repeated save stays quiet and a corrected amount never does.
   const was = byCbm ? before.cbm : before.weight_kg
   const changed = Boolean(before.erbil_arrived_at) && qty != null && (was == null || Number(was) !== Number(qty)
     || (price !== null && Number(before.rate_usd_per_kg ?? NaN) !== price))
   const key = `cargo:${item.id}:erbil` + (changed ? `:${crypto.randomUUID()}` : '')
-  const note = await notifyCustomer(admin, item.directory_customer_id ?? null, key, 'cargo_erbil_arrived', 'وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە',
-    [`بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${lineQuantity(item)}`, item.weight_kg !== null && item.weight_kg !== undefined ? iso(`${fmt(item.weight_kg)} kg`) : null,
-      byCbm && item.cbm !== null && item.cbm !== undefined ? iso(`${fmt3(item.cbm)} CBM`) : null,
-      priced ? iso(`${fmt(item.amount_usd)}$ (${fmt(Math.round(Number(item.amount_usd) * fx))} IQD)`) : null].filter(Boolean).join(' · '))
+  const note = await notifyCustomer(admin, item.directory_customer_id ?? null, key, 'cargo_erbil_arrived', 'وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە', arrivalBody(load, item))
   await audit(admin, staff, 'erbil_arrived', id, { weight_kg: weight, cbm, photos: up.paths.length,
     ...(changed ? { previous: was ?? null } : {}), ...(price !== null ? { price: typed === null ? 'list' : 'typed' } : {}) })
   const shareItem = { ...item, boxes:physical(item) + Number(item.shared || 0), rate_usd_per_kg:can.money ? item.rate_usd_per_kg : null }
@@ -1546,8 +1727,13 @@ async function deleteItem(admin: any, staff: any, can: Caps, body: any) {
   const item = await getItem(admin, id)
   const load = await getLoad(admin, item.load_id)
   if (!((atOrigin(can, load) && load.status === 'receiving') || (can.rates && load.status !== 'closed'))) throw forbidden('Lines can be removed while the load is receiving, or by a manager before it is closed')
-  const { error } = await admin.from('cargo_load_items').delete().eq('id', id)
+  const { data, error } = await admin.from('cargo_load_items').delete().eq('id', id).select('id,registered_in_erbil')
   if (error) throw error
+  // Goods entered in Erbil by mistake never arrived: the customer should not keep reading that they did.
+  if (data?.[0]?.registered_in_erbil) {
+    const rm = await admin.from('customer_notifications').delete().ilike('event_key', `cargo:${id}:erbil%`)
+    if (rm?.error) console.error('cargo-loads notice cleanup failed', rm.error.message)
+  }
   const paths = [...photoPaths(item.dubai_photos), ...photoPaths(item.erbil_photos)]
   if (paths.length) { const rm = await admin.storage.from(BUCKET).remove(paths); if (rm?.error) console.error('cargo-loads photo cleanup failed', rm.error.message) }
   await audit(admin, staff, 'line_deleted', id, { load_id: item.load_id, customer_label: item.customer_label, item_type: item.item_type })
@@ -2169,10 +2355,16 @@ async function dashboard(admin: any, can: Caps) {
     if (r.error) throw r.error
     recent.push(...(r.data ?? []))
   }
-  const pr = await admin.from('cargo_parcels').select('created_at').gte('created_at', days[6] + 'T00:00:00+03:00').limit(20000)
+  const pr = await admin.from('cargo_parcels').select('load_id,created_at,erbil_scanned_at').gte('created_at', days[6] + 'T00:00:00+03:00').limit(20000)
   if (pr.error) throw pr.error
   const cartonsByDay = new Map<string, number>()
-  for (const p of pr.data ?? []) { const d = erbilDay(new Date(p.created_at)); cartonsByDay.set(d, (cartonsByDay.get(d) ?? 0) + 1) }
+  // A load entered in Erbil, and a sticker made after its carton arrived, are not a receipt of the origin.
+  const entered = new Set(loads.filter((l) => l.registered_in_erbil).map((l) => String(l.id)))
+  for (const p of pr.data ?? []) {
+    if (entered.has(String(p.load_id)) || (p.erbil_scanned_at && Date.parse(p.erbil_scanned_at) <= Date.parse(p.created_at))) continue
+    const d = erbilDay(new Date(p.created_at))
+    cartonsByDay.set(d, (cartonsByDay.get(d) ?? 0) + 1)
+  }
   const received = days.map((d) => {
     const lines = recent.filter((i) => Array.isArray(i.dubai_received_dates) && i.dubai_received_dates.includes(d))
     return { date: d, lines: lines.length, customers: new Set(lines.map((i) => i.customer_key)).size, cartons: cartonsByDay.get(d) ?? 0 }
@@ -2254,6 +2446,7 @@ Deno.serve(async (req) => {
       const form = await req.formData()
       const action = text(form.get('action'))
       if (action === 'dubai_receive' || action === 'receive') return json(req, { ok: true, ...(await originReceive(admin, staff, can, form)) })
+      if (action === 'erbil_register_line') return json(req, { ok: true, ...(await registerErbilLine(admin, staff, can, form)) })
       if (action === 'erbil_arrive') return json(req, { ok: true, ...(await erbilArrive(admin, staff, can, form)) })
       if (action === 'deliver') return json(req, { ok: true, ...(await deliver(admin, staff, can, form)) })
       throw bad('Unknown action')
@@ -2264,6 +2457,8 @@ Deno.serve(async (req) => {
     const action = text(body.action)
     const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data : body
     if (action === 'create_load') return json(req, { ok: true, ...(await createLoad(admin, staff, can, data)) })
+    if (action === 'erbil_register_load') return json(req, { ok: true, ...(await registerErbilLoad(admin, staff, can, data)) })
+    if (action === 'erbil_delete_load') return json(req, { ok: true, ...(await deleteErbilLoad(admin, staff, can, data)) })
     if (action === 'update_load') return json(req, { ok: true, ...(await updateLoad(admin, staff, can, data)) })
     if (action === 'check_loading_batch') return json(req,{ok:true,results:await loadingBatch(admin,staff,can,data)})
     if (action === 'check_loading' || action === 'undo_loading') {
