@@ -2,6 +2,7 @@
 // can look at each one. All sessions, replies and codes are invented and stay in the browser.
 import { onlySiteGet } from './staff-page.mjs';
 import { customerPayload, customerSelfPost, installMocks, seedSession } from './mock-supabase.mjs';
+import { device, fakeAlertService, fakePhone } from './phone-alerts.mjs';
 
 export const PORTAL_VIEWS = ['overview','shipments','requests','finance','messages','notifications','settings'];
 
@@ -86,6 +87,8 @@ export async function portalPage(browser, { baseURL, theme, width = 390, signedI
   page.setDefaultTimeout(13000);
   page.on('pageerror', error => errors.push(error.message));
   await installMocks(page, { role:signedIn ? 'customer' : 'anon', overrides:replies() });
+  // Alerts are off on this phone and on for another one, so that the offer and the button are there to look at.
+  if (signedIn) { await fakePhone(page); await fakeAlertService(page, { devices:[device(2)] }); }
   return { context, page, errors };
 }
 
@@ -190,6 +193,12 @@ export async function eachCustomerScreen(page, look) {
   await look('new tracking numbers');
 
   await turn('settings');
+  await q('[data-alerts-on]').click();
+  await q('[data-alerts-off]').waitFor();
+  await q('#deviceAlerts summary').click();
+  for (const row of ['quietHours', 'profileFold', 'passwordFold']) await q(`#${row} > summary`).click();
+  await q('#passwordForm [type=submit]').click();
+  await look('alerts on and every row open');
   await q('#deliverySettings > summary').click();
   await q('[data-address-slot=home]').click();
   await q('#deliveryBook [name=address]').waitFor();

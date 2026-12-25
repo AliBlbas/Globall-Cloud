@@ -872,6 +872,8 @@
     });
   }
 
+  // What staff read after a departure, with the number of customers who were told that their load left.
+  const departedNote = (r) => 'بار نێردرا بۆ هەولێر و چووە مانیفێست' + (r?.notified > 0 ? ' · کڕیاری ئاگادارکراو: ' + r.notified : '');
   async function setStatus(status, btn) {
     const ask = { shipped: 'وەرگرتنی بارەکە دابخرێت و بنێردرێت بۆ هەولێر؟ دوای ئەمە کاڵای نوێ وەرناگیرێت و بارەکە دەچێتە مانیفێست.', closed: 'بارەکە دابخرێت؟ دوای داخستن کێش و نرخ ناگۆڕدرێن.', receiving: 'بارەکە بگەڕێتەوە بۆ وەرگرتن؟', arrived: 'بارەکە وەک گەیشتوو بە هەولێر تۆمار بکرێت؟' }[status];
     const extra = status === 'closed' && receipt(S.load) && !receipt(S.load).done
@@ -879,7 +881,7 @@
       : status === 'arrived' && S.load.status === 'shipped' ? 'ئەم هەنگاوە هیچ کارتۆنێک وەک سکانکراو تۆمار ناکات.' : '';
     if (ask && !confirm([extra,ask].filter(Boolean).map(t=>uiText(t)).join('\n'))) return;
     btn.disabled = true;
-    try { await post('set_load_status', { id: S.load.id, status }); toast(status === 'shipped' ? 'بار نێردرا بۆ هەولێر و چووە مانیفێست' : 'دۆخی بار گۆڕدرا'); await openLoad(S.load.id); } catch (err) { btn.disabled = false; toast(kuError(err.message), 'bad'); }
+    try { const r = await post('set_load_status', { id: S.load.id, status }); toast(status === 'shipped' ? departedNote(r) : 'دۆخی بار گۆڕدرا'); await openLoad(S.load.id); } catch (err) { btn.disabled = false; toast(kuError(err.message), 'bad'); }
   }
 
   // ---------- receipt at the origin (Dubai, China, USA) ----------
@@ -1893,7 +1895,7 @@
   }
   // Shared with gc-cargo-ops-20261212.js (Erbil scan, delivery, accounts, dashboard).
   window.gcCargoKit = Object.freeze({
-    api, requestView, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
+    api, requestView, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, departedNote, kuError, esc, ltr, U, num, usd, iqd, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
     photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, receiptPanel, receiptShort, payPill, PAY, state: S, view, fail,
     openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,
