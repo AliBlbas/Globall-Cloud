@@ -25,7 +25,7 @@
   const SIZES = {
     '100x150': { label: '\u2066100×150 mm\u2069 · پرینتەری لیبڵ \u20664×6\u2069', page: '100mm 150mm', margin: '0', perPage: 1 },
     '100x100': { label: '\u2066100×100 mm\u2069 · لیبڵی چوارگۆشە', page: '100mm 100mm', margin: '0', perPage: 1 },
-    a4: { label: '\u2066A4\u2069 · 8 ستیکەر لە پەڕەیەک', page: 'A4 portrait', margin: '8mm', perPage: 8 },
+    a4: { label: '\u2066A4\u2069 · 6 ستیکەر لە پەڕەیەک', page: 'A4 portrait', margin: '8mm', perPage: 6 },
   };
   const KEY = 'gcStickerSize';
   const ORIGIN = { dubai: ['DUBAI', 'Asia/Dubai', 'Dubai'], china: ['CHINA', 'Asia/Shanghai', 'China'], usa: ['USA', '', 'USA'] };
@@ -64,7 +64,7 @@
     svg.setAttribute('aria-label', 'Barcode ' + code);
     if (typeof window.JsBarcode !== 'function') return null;
     try {
-      window.JsBarcode(svg, code, { format: 'CODE128', width: 2, height: 80, margin: 0, displayValue: false, background: '#ffffff', lineColor: '#000000' });
+      window.JsBarcode(svg, code, { format: 'CODE128', width: 2, height: 80, margin: 20, displayValue: false, background: '#ffffff', lineColor: '#000000' });
       svg.setAttribute('preserveAspectRatio', 'none');
       return svg;
     } catch { return null; }
@@ -73,7 +73,7 @@
   async function qr(code) {
     if (!/^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(code) || !window.QRCode || typeof window.QRCode.toString !== 'function') return null;
     try {
-      const text = await window.QRCode.toString(code, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
+      const text = await window.QRCode.toString(code, { type: 'svg', margin: 4, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
       const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
       const svg = doc.documentElement;
       if (!svg || svg.namespaceURI !== SVG || svg.localName !== 'svg' || doc.getElementsByTagName('parsererror').length) return null;
@@ -174,13 +174,18 @@
 .gcs-s-100x150 .gcs-page{height:149mm}
 .gcs-s-100x100 .gcs-page{height:99mm}
 .gcs-page{background:#fff}
-.gcs-s-a4 .gcs-page{height:280mm;align-content:start}
+.gcs-s-a4 .gcs-page{height:auto;align-content:start}
 .gcs-page:last-child{break-after:auto;page-break-after:auto}
-.gcs-s-a4 .gcs-page{display:grid;grid-template-columns:94mm 94mm;grid-auto-rows:67mm;gap:3mm 4mm;justify-content:center}
+.gcs-s-a4 .gcs-page{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:67mm;gap:3mm 4mm;justify-content:start}
 @media print{
   html.gcs-printing{color-scheme:light!important}
   html.gcs-printing,html.gcs-printing>body:not(#gcsNone){height:auto!important;min-height:0!important;overflow:visible!important;position:static!important;background:#fff none!important;margin:0!important;padding:0!important;border:0!important}
   html.gcs-printing::before,html.gcs-printing::after,html.gcs-printing>body:not(#gcsNone)::before,html.gcs-printing>body:not(#gcsNone)::after{display:none!important;content:none!important;background:none!important}
+  html.gcs-printing,html.gcs-printing>body:not(#gcsNone){width:100%!important;max-width:none!important;min-width:0!important;display:block!important;transform:none!important;direction:ltr!important}
+  html.gcs-printing #gcStickerSheet{width:100%!important;max-width:100%!important;min-width:0!important;transform:none!important}
+  html.gcs-printing #gcStickerSheet .gcs-page{width:100%!important;max-width:100%!important;min-width:0!important;margin:0!important;break-inside:avoid;page-break-inside:avoid}
+  html.gcs-printing #gcStickerSheet.gcs-s-a4 .gcs-page{display:flex!important;flex-wrap:wrap;justify-content:flex-start;align-content:flex-start;gap:0!important}
+  html.gcs-printing #gcStickerSheet.gcs-s-a4 .gcs-label{width:48%!important;min-width:0!important;max-width:48%!important;margin:0 1% 3mm!important;flex:none!important}
   html.gcs-printing body>*:not(#gcStickerSheet){display:none!important}
   html.gcs-printing #gcStickerSheet{display:block!important;position:static!important;background:#fff!important;margin:0!important;padding:0!important;direction:ltr}
 }
