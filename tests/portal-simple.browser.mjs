@@ -34,9 +34,15 @@ async function portal({ data = customerPayload(), width = 390, height = 844, has
   return opened;
 }
 const view = page => page.evaluate(() => document.querySelector('.view:not([hidden])')?.dataset.view);
+// Open an address and wait until the portal has answered it: the page before it can have the same name.
 const go = async (page, hash, name = hash) => {
-  await page.evaluate(value => { location.hash = value; }, hash);
-  await page.waitForFunction(want => document.querySelector('.view:not([hidden])')?.dataset.view === want, name);
+  await page.evaluate(value => {
+    if (location.hash === '#' + value) return;
+    window.portalAnswered = false;
+    window.addEventListener('hashchange', () => { window.portalAnswered = true; }, { once: true });
+    location.hash = value;
+  }, hash);
+  await page.waitForFunction(want => window.portalAnswered !== false && document.querySelector('.view:not([hidden])')?.dataset.view === want, name);
 };
 const words = async locator => (await locator.textContent()).replace(/[\u2066-\u2069\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim();
 // All words of a page except the customer's own name.
@@ -74,8 +80,8 @@ try {
       newRequest: 'requests', support: 'messages', activity: 'notifications', portal: 'overview', 'nothing-here': 'overview',
       constructor: 'overview', '%E0%A4%A': 'overview',
     })) {
-      await page.evaluate(value => { location.hash = value; }, old);
-      await page.waitForFunction(name => document.querySelector('.view:not([hidden])')?.dataset.view === name, now);
+      await go(page, 'settings');
+      await go(page, old, now);
     }
     for (const gone of ['cargo', 'warehouse', 'documents']) assert.equal(await page.locator(`.view[data-view="${gone}"]`).count(), 0, gone);
     assert.equal(await page.locator('#drawer').count(), 0, 'a load opens as a page, not as a drawer over one');
@@ -303,7 +309,8 @@ try {
       if (lang === 'en') assert.doesNotMatch(await english(page, 'load'), /[\u0600-\u06ff]/);
     }
     for (const address of ['load/unknown', 'load', 'load/%E0%A4%A', 'shipment/nope', 'load/__proto__']) {
-      await page.evaluate(value => { location.hash = value; }, address);
+      await go(page, 'shipments');
+      await go(page, address, 'load');
       await page.locator('#loadBody .empty').waitFor();
       assert.match(await words(page.locator('#loadBody')), /نەدۆزرایەوە/, address);
       assert.equal(await page.locator('#loadBody a[href="#shipments"]').count(), 1);

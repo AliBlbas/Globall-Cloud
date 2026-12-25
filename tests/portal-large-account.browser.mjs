@@ -101,8 +101,10 @@ try {
     assert.equal(await page.locator('[data-shipment-filter="'+tile+'"] b').textContent(),String(n),tile);
   console.log('✓ Home skips hidden cards. All 104 cards are searchable immediately and reachable once by scrolling or keyboard in three languages');
 
-  // The page of a load with 35 kinds of goods.
+  // The page of a load with 35 kinds of goods. The one opened before had 12 rows as well: wait for this one.
+  const opened=page.locator('.view[data-view="load"]:visible');
   await page.locator('#shipmentList [data-load="load/group-0"] .load-open').click();
+  await opened.waitFor();
   await count(lines,12);
   const top=page.locator('#loadBody .load-card');
   const totals=await top.innerText();
@@ -119,6 +121,7 @@ try {
   await page.locator('.view[data-view="load"] .back-link').click();
   await count(cards,104);
   await page.locator('#shipmentList [data-load="load/group-2"] .load-open').click();
+  await opened.waitFor();
   await count(lines,12);
   await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
   await count(lines,53);
