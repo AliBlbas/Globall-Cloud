@@ -100,6 +100,20 @@ begin
 exception when foreign_key_violation then
   raise exception 'cargo_load_not_empty'; -- costs, requests or transit notes point to it
 end $$;
+-- The arrival day of the load is also the day its goods were received; correcting one corrects the other.
+create function private.gc_erbil_arrival_corrected() returns trigger language plpgsql security invoker set search_path='' as $$
+begin
+  update public.cargo_parcels p set erbil_scanned_at=new.arrived_at,
+      received_on=case when cardinality(i.dubai_received_dates)=0 then (new.arrived_at at time zone 'Asia/Baghdad')::date else p.received_on end
+    from public.cargo_load_items i
+    where i.id=p.item_id and p.load_id=new.id and i.registered_in_erbil and p.erbil_scanned_at=old.arrived_at;
+  update public.cargo_load_items set erbil_arrived_at=new.arrived_at
+    where load_id=new.id and registered_in_erbil and erbil_arrived_at=old.arrived_at;
+  return null;
+end $$;
+create trigger gc_erbil_arrival_corrected after update of arrived_at on public.cargo_loads for each row
+  when (new.registered_in_erbil and new.arrived_at is not null and new.arrived_at is distinct from old.arrived_at)
+  execute function private.gc_erbil_arrival_corrected();
 revoke all on function public.cargo_erbil_register_line_v1(uuid,uuid,jsonb,text[],uuid),public.cargo_erbil_delete_load_v1(uuid,uuid)
   from public,anon,authenticated,service_role;
 grant execute on function public.cargo_erbil_register_line_v1(uuid,uuid,jsonb,text[],uuid),public.cargo_erbil_delete_load_v1(uuid,uuid)

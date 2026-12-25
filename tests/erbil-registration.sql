@@ -143,6 +143,20 @@ select fixture.check_ok(fixture.cartons(54)=3,'and removed with its cartons');
 select fixture.check_ok((select units=2 and reason is null from public.gc_loading_departures where load_id=fixture.id(54))
  and (select count(*)=2 from public.gc_loading_checks where load_id=fixture.id(54) and voided_at is null),'the checked departure is as it was');
 
+-- A wrong arrival day is corrected on the load; its goods follow, goods weighed later keep their own day.
+insert into public.cargo_loads(id,load_code,status,arrived_at,registered_in_erbil) values(fixture.id(58),'E58','arrived','2026-12-24 09:00+00',true);
+select fixture.check_ok(fixture.register(58,'A5A5A5A5','{"weight_kg":2}',2) ? 'item' and fixture.register(58,'A6A6A6A6','{"item_type":"IHERB","dubai_received_dates":["2026-12-18"]}') ? 'item'
+  and fixture.register(58,'A7A7A7A7','{"item_type":"TOYS"}') ? 'item','goods of the load');
+select public.cargo_erbil_arrival_v2((fixture.line(58,'TOYS')).id,1,null,'[]',fixture.id(8));
+update public.cargo_loads set arrived_at='2026-12-22 09:00+00' where id=fixture.id(58);
+select fixture.check_ok((fixture.line(58)).erbil_arrived_at='2026-12-22 09:00+00' and (fixture.line(58,'IHERB')).erbil_arrived_at is null
+  and (fixture.line(58,'TOYS')).erbil_arrived_at>'2026-12-24','the arrival of the goods follows the load');
+select fixture.check_ok(count(*)=4 and bool_and(p.erbil_scanned_at='2026-12-22 09:00+00')
+  and bool_and(p.received_on=case i.item_type when 'IHERB' then date '2026-12-18' else date '2026-12-22' end),'so do their cartons, a known goods day stays')
+ from public.cargo_parcels p join public.cargo_load_items i on i.id=p.item_id where p.load_id=fixture.id(58);
+update public.cargo_loads set arrived_at='2026-12-23 09:00+00' where id=fixture.id(54);
+select fixture.check_ok((fixture.line(54)).erbil_arrived_at<>'2026-12-23 09:00+00','goods of the origin keep the day they were weighed');
+
 -- An empty load registered by mistake.
 select fixture.denied('select public.cargo_erbil_delete_load_v1(fixture.id(51),fixture.id(1))','cargo_load_not_empty','a load with goods stays');
 select fixture.denied('select public.cargo_erbil_delete_load_v1(fixture.id(52),fixture.id(1))','gc_forbidden','a load of the origin stays');
