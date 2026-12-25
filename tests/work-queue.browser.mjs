@@ -1,7 +1,7 @@
 // The review register is isolated from production, including all writes.
 // Test the UI and actual scanner integration with synthetic identities.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, openLoad, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 import { staffProfile } from './harness/mock-supabase.mjs';
 
 const browser=await launchStaffBrowser();
@@ -392,9 +392,7 @@ try {
   await q('[data-gb-close]').click();
   assert.equal(hits.length,0);
   const load='7a1f0000-0000-4000-8000-000000000053'; // cargoLoadsMock returns load 53
-  // Wait for the loaded controls below, without holding a pending Promise
-  // across Chromium's execution context while a lazy module loads.
-  await p.evaluate(id=>{ void window.gcCargoKit.openLoad(id); },load);
+  await openLoad(p,load);
   await p.locator('[data-work-load] [data-tool="work-queue"]').click();
   await ready();
   assert.equal(calls.at(-1).load_id,load);

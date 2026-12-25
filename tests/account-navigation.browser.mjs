@@ -89,17 +89,23 @@ async function blockVerification(page, responses) {
   return () => attempts;
 }
 
+// A mark on the window lasts as long as its document: after a reload it is gone. performance.timeOrigin
+// cannot tell the two apart, because in WebKit it may move by 1 ms while the same page stays open.
+const markDocument = page => page.evaluate(() => { window.gcSameDocument = true; });
+const isSameDocument = page => page.evaluate(() => window.gcSameDocument === true);
+
 // Headless engines do not consistently use the back/forward cache. Drive
 // both persisted events as well as exercising real history traversal.
 async function resumeFrozenPage(page) {
-  const before = await page.evaluate(() => {
+  await markDocument(page);
+  const hidden = await page.evaluate(() => {
     window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
-    return {hidden:document.documentElement.style.display === 'none',started:performance.timeOrigin};
+    return document.documentElement.style.display === 'none';
   });
-  assert.equal(before.hidden,true);
+  assert.equal(hidden,true);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
   await page.waitForFunction(() => !document.documentElement.style.display);
-  assert.equal(await page.evaluate(() => performance.timeOrigin),before.started);
+  assert.equal(await isSameDocument(page),true);
 }
 
 try {
@@ -218,10 +224,10 @@ try {
     await page.locator('#retryStaffSession',{hasText:'إعادة المحاولة'}).waitFor();
     await setSiteLanguage(page,'en');
     await page.locator('#retryStaffSession',{hasText:'Retry'}).waitFor();
-    const started = await page.evaluate(() => performance.timeOrigin);
+    await markDocument(page);
     await retry.tap();
     await tab(page,'shipments');
-    assert.equal(await page.evaluate(() => performance.timeOrigin),started);
+    assert.equal(await isSameDocument(page),true);
     assert.equal(attempts(),3);
   });
   for (const status of [401,403,'mfa',429]) {

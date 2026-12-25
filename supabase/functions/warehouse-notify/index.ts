@@ -94,7 +94,7 @@ async function signedPhotos(admin: SupabaseClient, value: unknown): Promise<stri
 }
 function nextDeliveryTimeOutsideQuietHours(quietStart: unknown, quietEnd: unknown, now = new Date()) {
   const parse = (value: unknown) => {
-    const match = String(value || '').match(/^(\\d{1,2}):(\\d{2})/)
+    const match = String(value || '').match(/^(\d{1,2}):(\d{2})/)
     if (!match) return null
     const h = Number(match[1]), m = Number(match[2])
     return h >= 0 && h < 24 && m >= 0 && m < 60 ? h * 60 + m : null

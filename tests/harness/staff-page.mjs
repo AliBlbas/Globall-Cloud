@@ -20,6 +20,14 @@ export async function setSiteLanguage(page, lang) {
   }, lang, { timeout: 9500 });
 }
 
+// Chromium 141 loses the answer of a page promise when it cleans its memory just after the
+// promise is kept. Playwright then reports a navigation that never happened. Opening a load
+// draws a whole page, so only start it and wait for the page that staff see.
+export async function openLoad(page, id) {
+  await page.evaluate(load => { void window.gcCargoKit.openLoad(load); }, id);
+  await page.locator(`[data-work-load="${id}"]`).waitFor();
+}
+
 // Exercise the real Pages headers under HTTPS in WebKit, without a remote server or TLS exceptions.
 // Only an explicitly selected synthetic origin is mapped to the local, read-only fixture.
 export function assetOrigin(baseURL) {

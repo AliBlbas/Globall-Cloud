@@ -1,6 +1,6 @@
 // The staff harness blocks writes to the live system. Everything below is synthetic.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,setSiteLanguage,staffPage} from './harness/staff-page.mjs';
+import {launchStaffBrowser,openLoad,setSiteLanguage,staffPage} from './harness/staff-page.mjs';
 import {cargoLoadsMock} from './harness/mock-supabase.mjs';
 
 const browser=await launchStaffBrowser();
@@ -57,7 +57,7 @@ async function open({money=true,tab='loads-erbil',width=390,load=L}={}){
     return respond(200,{ok:true,item:redact(it),load:{id:L,load_code:'53',status:'arrived'},customer:who,
       notification:{linked:!!who?.has_account,queued:!!who?.has_account},whatsapp_text:'Globall Cloud | '+(it.gc_code||it.customer_label)});
   });
-  await p.evaluate(x=>window.gcCargoKit.openLoad(x),load);
+  await openLoad(p,load);
   await p.locator('[data-weigh-open]').waitFor();
   const list=p.locator('[data-weigh-list]:not([aria-busy])');
   const row=n=>list.locator('[data-wg-row="'+id(n)+'"]');

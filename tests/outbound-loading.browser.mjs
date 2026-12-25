@@ -1,6 +1,6 @@
 // Exercise the compiled app against isolated API and camera fixtures. Never writes to a real load.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,setSiteLanguage,staffPage} from './harness/staff-page.mjs';
+import {launchStaffBrowser,openLoad,setSiteLanguage,staffPage} from './harness/staff-page.mjs';
 import {cargoLoadsMock} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser();
 const id='7a1f0000-0000-4000-8000-000000000054',code='GC-340-BBAA55667788-C001',other='JTE30000000010';
@@ -56,7 +56,7 @@ try{
     if(result==='unloaded')seen.delete(t);
     return reply(200,{ok:true,scan:{result,code:t,pass:1,mark:id,checked:seen.size,gc:'GC-340',outer:result==='inner'?code:null}});
   });
-  await page.evaluate(id=>window.gcCargoKit.openLoad(id),id);
+  await openLoad(page,id);
   await click('[data-loading-open]');
   await el('[data-ld-list] article').first().waitFor();
   const ship=el('[data-ld-ship]');
@@ -107,7 +107,8 @@ try{
   // A manager can send the load with a written reason. A warehouse account never sees that choice.
   const reopen=async who=>{
     role=who;stage='receiving';record=null;seen=new Set([other]);
-    await page.evaluate(id=>{window.gcCargoKit.closeModal();return window.gcCargoKit.openLoad(id);},id);
+    await page.evaluate(()=>window.gcCargoKit.closeModal());
+    await openLoad(page,id);
     await click('[data-loading-open]');
     await el('[data-ld-list] article').first().waitFor();
   };
