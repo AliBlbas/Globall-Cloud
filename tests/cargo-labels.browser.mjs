@@ -122,6 +122,9 @@ try {
     // The paper size is remembered.
     await card.locator('[data-sticker-size]').selectOption('a4'); await print.click();
     assert.match((await t.prints(4)).size, /a4/);
+    await p.evaluate(id => { void window.gcCargoKit.openItem(id); }, ITEM);
+    await count.waitFor({ state: 'detached' }); await names.click();
+    assert.equal(await card.locator('[data-sticker-size]').inputValue(), 'a4');
     assert.deepEqual(posts, [], 'printing sends nothing');
     assert.deepEqual(t.errors, []); await t.context.close();
   }
@@ -184,9 +187,12 @@ try {
     t.refuseNext({ status: 409, json: { error: 'The stickers of this line changed.', code: 'labels_changed' }, then: s => { s.boxes = 2; } });
     await remove.click(); await t.toast('ستیکەرەکان گۆڕاون');
     await extra.locator('p', { hasText: 'ستیکەری زیادە: 24' }).waitFor();
+    // A load that left after a full check keeps its numbers; the button can be used again.
+    t.refuseNext({ status: 409, json: { error: 'The load changed. Refresh the loading list.', code: 'loading_changed' } });
+    await remove.click(); await t.toast('دوای پشکنینی تەواو نێردراوە');
     await remove.dblclick(); await t.toast('ستیکەری زیادە لابرا (24)');
     await card.locator('[data-lb-extra]').waitFor({ state: 'detached' });
-    assert.deepEqual(posts.map(x => [x.action, x.item_id, x.count]), [['remove_stickers', ITEM, 25], ['remove_stickers', ITEM, 24]]);
+    assert.deepEqual(posts.map(x => [x.action, x.item_id, x.count]), [['remove_stickers', ITEM, 25], ['remove_stickers', ITEM, 24], ['remove_stickers', ITEM, 24]]);
     assert.deepEqual(t.errors, []); await t.context.close();
   }
   // Two cartons too many beside five right ones: the right ones can still be printed.
@@ -226,6 +232,9 @@ try {
     const done = await open({ boxes: 1, pieces: 24, courier: 25, delivered: true });
     assert.equal(await done.card.count(), 0, 'nothing to print for goods that are gone');
     await done.context.close();
+    const gone = await open({ boxes: 5, delivered: true });
+    assert.equal(await gone.card.count(), 0, 'no new codes either');
+    await gone.context.close();
     const box = await open({ pieces: 25, courier: 25, packed: 5, stickers: 1 });
     assert.deepEqual([await box.extra.count(), await box.make.count(), await box.names.count()], [0, 0, 1]);
     await box.names.click();
@@ -274,6 +283,7 @@ try {
         for (const n of a.children) { const r = n.getBoundingClientRect(); if (r.top < last - 1) out.push(n.className + ' overlaps'); if (r.bottom > box.bottom + 1 || r.right > box.right + 1 || r.left < box.left - 1) out.push(n.className + ' outside'); last = r.bottom; }
         const big = a.querySelector('.gcs-gc'), lines = Math.round(big.getBoundingClientRect().height / parseFloat(getComputedStyle(big).lineHeight));
         if (gc_code && lines !== 1) out.push('the code breaks into ' + lines + ' lines');
+        if (a.querySelector('.gcs-id').getBoundingClientRect().height > a.querySelector('.gcs-who').getBoundingClientRect().height + 1) out.push('the text is higher than its place');
         const pt = parseFloat(getComputedStyle(big).fontSize) * .75;
         if (pt < (size === 'a4' ? 18 : 22)) out.push('small text ' + pt);
         window.dispatchEvent(new Event('afterprint'));
@@ -287,7 +297,8 @@ try {
   // Three languages, both themes, small and large screens.
   for (const [width, line] of [[320, { boxes: 1, pieces: 24, courier: 25, stickers: 25 }], [390, { boxes: 5, pieces: 3, courier: 2 }], [1280, { boxes: 1, pieces: 24, courier: 25, stickers: 25 }]]) {
     const t = await open({ ...line, width }), { p, card } = t;
-    if (await t.names.count()) { await t.names.click(); await card.locator('.gcs-preview').waitFor(); }
+    await t.names.click(); await card.locator('.gcs-preview').waitFor();
+    if (line.boxes === 5) assert.match(await card.locator('.card-head').innerText(), /هێشتا ستیکەری نییە/, 'two have a barcode, three do not');
     for (const lang of ['ckb', 'ar', 'en']) {
       await setSiteLanguage(p, lang);
       const text = await card.evaluate(n => { const c = n.cloneNode(true); c.querySelectorAll('[translate=no]').forEach(x => x.remove()); return c.innerText || c.textContent; });

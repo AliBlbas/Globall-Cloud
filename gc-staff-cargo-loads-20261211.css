@@ -214,7 +214,6 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
 .gl-stk-old{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px;font-size:12px}
 .gl-stk-new{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.14);font-size:12px}
 .gl-stk-new input{width:96px}
-.gl-stickers .btn,.gl-stickers .field{min-height:44px}
 .gl-stickers [data-lb-extra] p{margin:0 0 8px;line-height:1.7}
 .gl-stk-names:not(:first-child){margin-top:12px}
 .gl-stickers .card-head + .gl-stk-new{margin-top:0;padding-top:0;border-top:0}

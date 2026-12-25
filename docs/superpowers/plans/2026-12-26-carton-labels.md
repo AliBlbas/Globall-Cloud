@@ -5,7 +5,7 @@
 **Goal:** Printing labels never changes the number of cartons, and codes made by mistake can be removed.
 
 **Architecture:** The `cargo-loads` function decides how many codes a line may still get and which ones are too many,
-from the existing view `gc_erbil_receipt_lines`. The goods page shows only the part that applies; name labels are
+by the same counting rule as the view `gc_erbil_receipt_lines`. The goods page shows only the part that applies; name labels are
 drawn by the page without a request. No database change.
 
 **Tech Stack:** Supabase Edge Function (Deno), plain browser JavaScript, Playwright.
@@ -35,8 +35,8 @@ drawn by the page without a request. No database change.
 `remove_stickers { item_id, count }` → `{ removed }`, 409 `{ code: 'labels_changed' }`; `receive` with a courier number
 and `stickers` → `sticker_set.stickers[0].code` is the courier number; `update_item { delivered }` moves the loose cartons.
 
-- [ ] Write the tests of every rule in the spec's server section and for each role; see them fail.
-- [ ] Implement `labelCounts(line, parcels)`, `removeStickers`, the limit in `makeStickers`, `own` in `registerStickers`,
+- [x] Write the tests of every rule in the spec's server section and for each role; see them fail.
+- [x] Implement `lineLabels(line, parcels)`, `removeStickers`, the limit in `makeStickers`, `own` in `registerStickers`,
       and the carton update in `updateItem`; see them pass.
 
 ## Task 2: the label sheet
@@ -44,18 +44,18 @@ and `stickers` → `sticker_set.stickers[0].code` is the courier number; `update
 **Files:** `gc-cargo-stickers-20261211.js`
 
 **Produces:** `label()` without a code draws no barcode, no QR and no code line, and a large code or name;
-`gcCargoStickers.names(root, { set, count, place })` draws the panel; `mount` without emojis.
+`gcCargoStickers.names(root, set, { count, place })` draws the panel; `mount` without emojis.
 
-- [ ] Browser test: sheet with 25 name labels, "n / N", no barcode; then implement.
+- [x] Browser test: sheet with 25 name labels, "n / N", no barcode; then implement.
 
 ## Task 3: the goods page
 
 **Files:** `gc-staff-cargo-loads-20261211.js`, `gc-staff-cargo-loads-20261211.css`, `app/messages-staff.js`
 
-- [ ] Browser suite `tests/cargo-labels.browser.mjs` for the four parts of the card, the roles, the refusals, the
+- [x] Browser suite `tests/cargo-labels.browser.mjs` for the four parts of the card, the roles, the refusals, the
       double tap on "save", three languages, both themes, 320 to 1280 px; then implement.
 
 ## Task 4: checks and pictures
 
-- [ ] `npm test`, contracts, every browser suite in Chromium, the affected ones in WebKit; mistakes on purpose.
-- [ ] Pictures for the owner; draft PR.
+- [x] `npm test`, contracts, every browser suite in Chromium, the affected ones in WebKit; mistakes on purpose.
+- [x] Pictures for the owner; draft PR.

@@ -1174,6 +1174,7 @@ ok('cargo rate managers can print stickers for any route', r.status===200 && r.b
     ['three cartons, one with a courier number', 3, 15, many(1, courier), 2, 0],
     ['five cartons without any code', 5, 0, [], 5, 0],
     ['five cartons that hold ten pieces, all with a sticker', 5, 10, many(5, sticker), 0, 0],
+    ['a sticker on each carton and on each piece', 5, 10, many(15, sticker), 0, 0],
     ['25 courier parcels', 1, 24, many(25, courier), 0, 0],
     ['25 courier parcels and 25 stickers printed as name tags', 1, 24, [...many(25, courier), ...many(25, sticker)], 0, 25],
     ['loose pieces, one of three with a code', 0, 3, many(1, courier), 2, 0],
@@ -1186,7 +1187,7 @@ ok('cargo rate managers can print stickers for any route', r.status===200 && r.b
     ok(`cargo labels of a line: ${why}`, l?.room===room && l.extra===extra, JSON.stringify(l))
   }
   { const outer = { packed_carton_id:'box-1', packed_code:'GC-1001-3A5F6D70FF01-C001', packed_count:5, packed_anchor:IT1 }
-    line(0, 25, [...many(20, courier), ...many(5, n => ({ ...courier(n + 20), ...outer })), sticker(1), sticker(2)]); const l = await labels()
+    line(0, 10, [...many(9, courier), ...many(5, n => ({ ...courier(n + 20), ...outer })), sticker(1), sticker(2)]); const l = await labels()
     ok('cargo a line with a packed carton never offers a removal', l?.extra===0 && l.room===0, JSON.stringify(l)) }
 
   mixed(); r = await make('admin', 25)
@@ -1208,6 +1209,13 @@ ok('cargo rate managers can print stickers for any route', r.status===200 && r.b
   ok('cargo only the newest stickers go', r.status===200 && r.body.removed===2 && lastAudit('stickers_removed')?.codes.sort().join()===[6, 7].map(n => sticker(n).tracking_number).join(), JSON.stringify([r, lastAudit('stickers_removed')]))
   line(1, 0, [courier(1), sticker(1, { erbil_scanned_at:'2026-12-21T09:00:00Z' }), sticker(2)]); r = await drop('admin', 1)
   ok('cargo a code already scanned in Erbil is never removed', r.status===200 && lastAudit('stickers_removed')?.codes.join()===sticker(2).tracking_number, JSON.stringify([r, lastAudit('stickers_removed')]))
+  { // Someone scans the last one between the count and the removal.
+    mixed(); const before = fixtures.cargo_parcels, after = before.map((p, n) => n === before.length - 1 ? { ...p, erbil_scanned_at:'2026-12-21T09:00:00Z' } : p)
+    let reads = 0, last = Infinity; Object.defineProperty(fixtures, 'cargo_parcels', { configurable:true, enumerable:true, get:() => ++reads < last ? before : after })
+    await drop('admin', 25); last = reads; reads = 0; fixtures.__writes.length = 0      // the last read belongs to the delete
+    r = await drop('admin', 25)
+    Object.defineProperty(fixtures, 'cargo_parcels', { configurable:true, enumerable:true, writable:true, value:before })
+    ok('cargo a sticker scanned at the same moment stays, and the answer says how many went', r.status===200 && r.body.removed===24 && lastAudit('stickers_removed')?.count===24 && !lastAudit('stickers_removed').codes.includes(after.at(-1).tracking_number), JSON.stringify(r)) }
   for (const [why, setup, who, count, status, code] of [
     ['a number that is no longer right', mixed, 'admin', 24, 409, 'labels_changed'],
     ['nothing to remove', () => line(5, 0, many(5, sticker)), 'admin', 5, 409, 'labels_changed'],
@@ -1237,11 +1245,18 @@ ok('cargo rate managers can print stickers for any route', r.status===200 && r.b
 {
   const carton = () => fixtures.__writes.filter(w => w.table==='cargo_parcels' && w.op==='update').map(w => w.v)
   const at = '2026-12-20T09:00:00Z', key = `cargo:${IT1}:delivered`
+  const packed = { packed_carton_id:'box-1', packed_code:'GC-1001-3A5F6D70FF01-C001', packed_count:1, packed_anchor:IT1 }
   const given = () => { reset(); Object.assign(fixtures.cargo_load_items[0], { delivered_at:at, delivered_by:'admin' }); Object.assign(fixtures.cargo_parcels[0], { erbil_scanned_at:'2026-12-19T09:00:00Z', delivered_at:at, delivered_by:'admin' }) }
   given(); r = await post('admin', { action:'update_item', data:{ id:IT1, delivered:false } })
   ok('cargo a delivery taken back frees its cartons', r.status===200 && r.body.item?.delivered_at===null && carton().length===1 && carton()[0].delivered_at===null && carton()[0].delivered_by===null, JSON.stringify([r, carton()]))
   ok('cargo the cartons are freed before the line, so a failed save can be tried again', fixtures.__writes.filter(w => w.op==='update').map(w => w.table).join()==='cargo_parcels,cargo_load_items', JSON.stringify(fixtures.__writes))
   ok('cargo the customer no longer reads that the goods were delivered', fixtures.__writes.some(w => w.table==='customer_notifications' && w.op==='delete') && fixtures.__eqs.some(e => e.table==='customer_notifications' && e.col==='event_key' && e.val===key), JSON.stringify(fixtures.__writes))
+  given(); fixtures.cargo_parcels.push({ ...fixtures.cargo_parcels[0], tracking_number:'JTE111222334', ...packed }, { ...fixtures.cargo_parcels[0], tracking_number:'JTE111222335', delivered_at:null, delivered_by:null })
+  r = await post('admin', { action:'update_item', data:{ id:IT1, delivered:false } })
+  ok('cargo only loose cartons that were given out are freed', r.status===200 && fixtures.__writes.find(w => w.table==='cargo_parcels').rows.map(x => x.tracking_number).join()==='JTE111222333', JSON.stringify([r, fixtures.__writes]))
+  reset(); fixtures.cargo_parcels.push({ ...fixtures.cargo_parcels[0], tracking_number:'JTE111222334', ...packed }, { ...fixtures.cargo_parcels[0], tracking_number:'JTE111222335', delivered_at:at, delivered_by:'driver' })
+  r = await post('admin', { action:'update_item', data:{ id:IT1, delivered:true } })
+  ok('cargo a carton given out earlier keeps its own time', r.status===200 && fixtures.__writes.find(w => w.table==='cargo_parcels').rows.map(x => x.tracking_number).join()==='JTE111222333', JSON.stringify([r, fixtures.__writes]))
   reset(); r = await post('admin', { action:'update_item', data:{ id:IT1, delivered:true } })
   ok('cargo a delivery written by hand marks its cartons too', r.status===200 && carton().length===1 && carton()[0].delivered_at===r.body.item?.delivered_at && carton()[0].delivered_by==='admin' && !fixtures.__writes.some(w => w.table==='customer_notifications'), JSON.stringify([r, carton()]))
   reset(); r = await post('admin', { action:'update_item', data:{ id:IT1, notes:'x' } })

@@ -83,4 +83,6 @@ Three languages, plain words, no emojis on this card, English digits.
 
 ## Tests
 Server behaviour tests for each rule and each role; a browser suite for the card and the printed sheet
-in three languages, both themes, 320 to 1280 px.
+in three languages, both themes, 320 to 1280 px; `tests/carton-labels.sql` sends the same statements to the
+real tables and triggers (PostgreSQL 17). A load that left after a full check keeps its numbers: the database
+refuses the removal there, and the page says why.

@@ -257,6 +257,7 @@
     [/Only (\d+) cartons have no code yet/i,m=>'تەنها '+m[1]+' کارتۆنی بێ بارکۆد هەیە. ئەگەر زیاترن، سەرەتا ژمارەی کارتۆن بگۆڕە.'],
     [/Every carton already has a code/i,'هەموو کارتۆنەکان بارکۆدیان هەیە.'],
     [/stickers of this line changed/i,'ستیکەرەکان گۆڕاون. ژمارە نوێیەکە ببینە.'],
+    [/The load changed\. Refresh the loading list/i,'ئەم بارە دوای پشکنینی تەواو نێردراوە؛ ژمارەی کارتۆنەکانی ناگۆڕێت.'],
     [/Only managers can remove stickers/i,'دوای ڕۆیشتنی بار تەنها بەڕێوەبەر دەتوانێت ستیکەر لاببات.'],
   );
   KU_ERRORS.push([/must be a whole number from 0 to (\d+)/i,m=>'ژمارەکە دەبێت تەواو بێت و لە '+m[1]+' زیاتر نەبێت.']);
@@ -1545,7 +1546,6 @@
     const edit = m.querySelector('[data-edit]'), save = edit.querySelector('[type=submit]');
     edit.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (save.disabled) return;
       const data = { id: i.id };
       for (const [k, , v] of editRows) { const val = edit.elements[k].value.trim(); if (val !== String(v ?? '')) data[k] = val === '' ? null : val; }
       if (edit.elements.payment_status && edit.elements.payment_status.value !== i.payment_status) data.payment_status = edit.elements.payment_status.value;
@@ -1666,7 +1666,6 @@
     form?.addEventListener('submit', (e) => {
       e.preventDefault();
       const btn = form.querySelector('button'), n = Number(cleanTracking(form.querySelector('input').value)), room = r.labels?.room;
-      if (btn.disabled) return;
       if (!Number.isInteger(n) || n < 1 || n > 300) { toast('ژمارەی ستیکەر لە 1 تا 300 بێت', 'bad'); return; }
       if (n > room) { toast(kuError('Only ' + room + ' cartons have no code yet.'), 'bad'); return; }
       ask(btn, () => post('stickers', { item_id: i.id, count: n }), (res) => {

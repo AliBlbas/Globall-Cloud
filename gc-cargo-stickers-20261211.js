@@ -191,7 +191,7 @@
 .gcs-plain .gcs-name{font-size:24pt;line-height:1.35;margin-top:4mm;-webkit-line-clamp:4}
 .gcs-s-100x100 .gcs-plain .gcs-gc-name{-webkit-line-clamp:4}
 .gcs-s-100x100 .gcs-plain .gcs-name{font-size:18pt;margin-top:2mm;-webkit-line-clamp:3}
-.gcs-s-a4 .gcs-plain .gcs-gc-name{-webkit-line-clamp:4}
+.gcs-s-a4 .gcs-plain .gcs-gc-name{-webkit-line-clamp:3}
 .gcs-s-a4 .gcs-plain .gcs-name{font-size:14pt;margin-top:1.5mm;-webkit-line-clamp:2}
 #gcStickerSheet{display:none;direction:ltr;color:#000;background:#fff}
 .gcs-page{break-after:page;page-break-after:always;overflow:hidden}
@@ -353,8 +353,7 @@
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const v = wanted();
-      bad.hidden = !!v;
-      if (v) send(btn, many(v)); else n.focus();
+      if (v) send(btn, many(v)); else { bad.hidden = false; n.focus(); }
     });
     // The number is mostly right: on a phone the keyboard would only cover the print button.
     if (matchMedia('(pointer: coarse)').matches) btn.focus({ preventScroll: true }); else { n.focus({ preventScroll: true }); n.select(); }

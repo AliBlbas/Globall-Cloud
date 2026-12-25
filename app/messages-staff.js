@@ -1661,6 +1661,7 @@ window.GCLocale?.register([
   ["لابردنی ستیکەری زیادە", "إزالة الملصقات الزائدة", "Remove the extra stickers"],
   ["هەموو کارتۆنەکان بارکۆدیان هەیە.", "لكل الكراتين باركود.", "Every carton already has a barcode."],
   ["ستیکەرەکان گۆڕاون. ژمارە نوێیەکە ببینە.", "تغيّرت الملصقات. راجع العدد الجديد.", "The stickers changed. Check the new number."],
+  ["ئەم بارە دوای پشکنینی تەواو نێردراوە؛ ژمارەی کارتۆنەکانی ناگۆڕێت.", "غادرت هذه الحمولة بعد فحص كامل، ولا يتغير عدد كراتينها.", "This load left after a full check, so its carton numbers cannot change."],
   ["دوای ڕۆیشتنی بار تەنها بەڕێوەبەر دەتوانێت ستیکەر لاببات.", "بعد مغادرة الحمولة لا يزيل الملصقات إلا المدير.", "After the load has left, only a manager can remove stickers."],
   ["ستیکەر", "ملصق", "Sticker"],
   ["هێشتا ستیکەری نییە", "لا توجد ملصقات بعد", "No stickers yet"],
