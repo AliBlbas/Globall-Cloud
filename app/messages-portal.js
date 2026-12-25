@@ -4,6 +4,7 @@ window.GCLocale?.register([
   ["وەڵامەکە تەواو نەبوو. پێش دووبارە ناردن، دۆخەکە بپشکنە.", "لم يصل الرد كاملًا. تحقّق من الحالة قبل الإرسال مرة أخرى.", "The response was incomplete. Check the status before submitting again."],
   ["باری نوێ", "شحنة جديدة", "New shipment"],
   ["پارە و پسووڵە", "المدفوعات والفواتير", "Payments and invoices"],
+  ["پارە", "المدفوعات", "Payments"],
   ["کۆدەکەت لەسەر کڕینەکانت بنووسە", "اكتب رمزك على مشترياتك", "Write your code on your purchases"],
   ["بارەکانت لە کوێن؟", "أين شحناتك؟", "Where are your shipments?"],
   ["هەموو بارەکانم", "كل شحناتي", "All my shipments"],

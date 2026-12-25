@@ -80,6 +80,8 @@ try {
     assert.equal(await page.locator('#drawer').count(), 0, 'a load opens as a page, not as a drawer over one');
     await page.setViewportSize({ width: 390, height: 844 });
     assert.deepEqual(await page.locator('.tabbar span').allTextContents(), ['سەرەکی', 'بارەکانم', 'باری نوێ', 'پارە', 'زیاتر']);
+    await setSiteLanguage(page, 'en');
+    assert.deepEqual(await page.locator('.tabbar span').allTextContents(), ['Home', 'My shipments', 'New shipment', 'Payments', 'More']);
     await done(run);
     console.log('✓ six pages in the menu, five in the bottom bar, and every old address still opens the right page');
   }
@@ -237,8 +239,11 @@ try {
     const run = await portal({ hash: '#shipments' }), { page, live } = run;
     const card = page.locator('#shipmentList [data-load="load/L54"]');
     await card.waitFor();
-    await card.scrollIntoViewIfNeeded();
-    const before = await page.evaluate(() => scrollY);
+    // In the middle of the screen, so that the click itself moves nothing.
+    await card.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const before = await card.evaluate(node => node.getBoundingClientRect().top);
+    const samePlace = why => page.waitForFunction(top => Math.abs(document.querySelector('#shipmentList [data-load="load/L54"]').getBoundingClientRect().top - top) < 3, before)
+      .catch(() => assert.fail(why));
     await card.locator('.load-open').click();
     await page.locator('.view[data-view="load"]:visible').waitFor();
     assert.equal(new URL(page.url()).hash, '#load/L54');
@@ -247,11 +252,20 @@ try {
     assert.equal(await page.evaluate(() => scrollY), 0);
     await page.goBack();
     await card.waitFor();
-    assert.ok(Math.abs(await page.evaluate(() => scrollY) - before) < 3, 'back returns to the same place in the list');
+    await samePlace('back returns to the same place in the list');
+    // Another load arrives while this one is open: the list grows above the card that was left.
     await card.locator('.load-open').click();
+    await page.locator('.view[data-view="load"]:visible').waitFor();
+    const account = live.data;
+    live.data = { ...account, cargo_lines: [line('NEW', 'n1'), ...account.cargo_lines] };
+    await page.locator('[data-reload]').first().evaluate(button => button.click());
+    await page.waitForFunction(() => document.querySelector('#sidebar [data-count="shipments"]').textContent === '6');
     await page.locator('.view[data-view="load"] .back-link').click();
     await card.waitFor();
-    assert.ok(Math.abs(await page.evaluate(() => scrollY) - before) < 3, 'so does the link at the top of the page');
+    await samePlace('so does the link at the top of the page, also when the list has grown');
+    live.data = account;
+    await page.locator('[data-reload]').first().evaluate(button => button.click());
+    await page.waitForFunction(() => document.querySelector('#sidebar [data-count="shipments"]').textContent === '5');
 
     await go(page, 'load/L53', 'load');
     const body = page.locator('#loadBody');
@@ -352,6 +366,12 @@ try {
     await page.locator('#documentList:visible').waitFor();
     assert.match(await words(page.locator('#documentList')), /scan\.pdf/);
     assert.equal(await page.locator('#podList').isVisible(), false);
+    // Nothing to pay is said in words, and goods without a price are not called paid.
+    for (const [unpriced, says] of [[2, 'هێشتا نرخ دانەنراوە'], [0, 'هیچ نەماوە']]) {
+      live.data = { ...data, invoices: [], cargo_account: { lines: 2, unpriced_lines: unpriced, billed_usd: 0, paid_usd: 0, due_usd: 0, last_payment_on: null, payments: [] } };
+      await page.locator('[data-reload]').first().evaluate(button => button.click());
+      await page.waitForFunction(text => document.getElementById('kpiDue').textContent === text, says);
+    }
     await done(run);
     console.log('✓ money: two accounts side by side, documents only when there are any');
   }

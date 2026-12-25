@@ -302,6 +302,9 @@
     byId('sidebar').classList.add('is-open');
     document.querySelector('.scrim').hidden = false;
   };
+  // Where a card stands on the page, apart from the movement of a page that is just opening.
+  const topOf = (node) => node ? node.offsetTop + topOf(node.offsetParent) : 0;
+  const cardOf = (key) => $$('[data-load]').find((node) => node.dataset.load === key && !node.closest('[hidden]'));
   const showView = (view, { focus = true } = {}) => {
     closeJourney();
     if(view!=='settings')closeDelivery();
@@ -309,7 +312,8 @@
     if (view === 'load') {
       openFolds.clear();
       if (state.data) pendingLists.add('load');
-      state.returnTo = state.view === 'load' ? null : { view: state.view, top: window.scrollY, key: window.location.hash.slice(1) };
+      const key = window.location.hash.slice(1), left = cardOf(key);
+      state.returnTo = state.view === 'load' ? null : { view: state.view, key, top: window.scrollY, gap: left && topOf(left) - window.scrollY };
     }
     const back = view !== 'load' && state.view === 'load' && state.returnTo?.view === view ? state.returnTo : null;
     if (view !== 'load') state.returnTo = null;
@@ -325,13 +329,12 @@
     });
     setFinHeading();
     closeSidebar();
-    const card = back && $$('[data-load]').find((node) => node.dataset.load === back.key && !node.closest('[hidden]'));
+    const card = back?.gap === undefined ? undefined : cardOf(back.key);
     if (focus) (card?.querySelector('.load-open') || byId('main')).focus({ preventScroll: true });
     // A smooth jump from deep in the previous view can run through the
     // new list's sentinel and request pages before the customer sees it.
-    window.scrollTo({ top: back ? back.top : 0, behavior: 'instant' });
-    const spot = card?.getBoundingClientRect();
-    if (spot && (spot.bottom < 0 || spot.top > window.innerHeight)) card.scrollIntoView({ block: 'center', behavior: 'instant' });
+    // The list may have grown while a load was open: its card stays where it was on the screen.
+    window.scrollTo({ top: card ? topOf(card) - back.gap : back ? back.top : 0, behavior: 'instant' });
     if (view === 'messages') openThreadFromState();
     if(hasCare(view) && state.data)mountCare();
     if (view === 'requests' && state.workspace) loadRates();
@@ -834,6 +837,7 @@
     node.innerHTML = invoices.length && loads.length
       ? `<p><small>${ct('پسووڵەکان', 'الفواتير', 'Invoices')}</small> ${amount(invoices)}</p><p><small>${ct('بارەکان', 'الشحنات', 'Loads')}</small> ${amount(loads)}</p>`
       : invoices.length || loads.length ? amount([...invoices, ...loads])
+      : Number(data().cargo_account?.unpriced_lines) > 0 ? `<b class="is-open">${ct('هێشتا نرخ دانەنراوە', 'لم يُحدَّد السعر بعد', 'Not priced yet')}</b>`
       : `<b class="is-clear">${ct('هیچ نەماوە', 'لا شيء مستحق', 'Nothing due')}</b>`;
   };
 
