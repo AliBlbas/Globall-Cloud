@@ -64,10 +64,38 @@ export const customerPayload = () => ({
     { id: 'cl2', load_id: 'L53', load_code: '53', load_status: 'arrived', stage: 'erbil', gc_code: 'GC-1005', item_type: 'SHEIN', boxes: 4, pieces: 31, dubai_weight_kg: 13.9, weight_kg: 14.2, rate_usd_per_kg: 1.5, amount_usd: 21.3, amount_iqd: 35784, fx_iqd_per_usd: 1680, payment_status: 'unpaid', dubai_received_dates: ['2026-12-02', '2026-12-04'], shipped_at: '2026-12-05T06:00:00Z', erbil_arrived_at: '2026-12-09T08:00:00Z', delivered_at: null, dubai_photos: [SIGNED_PHOTO, SIGNED_PHOTO, SIGNED_PHOTO], erbil_photos: [SIGNED_PHOTO, SIGNED_PHOTO], dubai_photo_count: 11, erbil_photo_count: 2, created_at: day(-8) },
     { id: 'cl3', load_id: 'L53', load_code: '53', load_status: 'arrived', stage: 'delivered', gc_code: 'GC-1005', item_type: 'IHERB', boxes: 1, pieces: 6, dubai_weight_kg: null, weight_kg: 2.1, rate_usd_per_kg: 10, amount_usd: 21, amount_iqd: 35280, fx_iqd_per_usd: 1680, payment_status: 'paid', dubai_received_dates: ['2026-12-03'], shipped_at: '2026-12-05T06:00:00Z', erbil_arrived_at: '2026-12-09T08:00:00Z', delivered_at: '2026-12-10T12:00:00Z', dubai_photos: [SIGNED_PHOTO], erbil_photos: [SIGNED_PHOTO], dubai_photo_count: 1, erbil_photo_count: 1, created_at: day(-8) },
   ],
-  warehouse_addresses: [{ id: 'w1', name: 'Yiwu Warehouse', country: 'China', address: 'Yiwu, Zhejiang', phone: '+86 000 0000' }],
   // Tracking numbers registered before the parcels reached the warehouse, shaped like customer-self's prealerts.
   prealerts: customerPrealerts(),
 });
+// The rows of gc_warehouse_addresses that are in use, as the migration customer_warehouse_addresses leaves them.
+export const warehouseAddresses = () => [
+  { id: 'dubai', label: 'Dubai Main Gateway warehouse', supplier_note: null, phones: ['+971 50 720 6201', '+971 50 451 1341'],
+    map_url: 'https://maps.app.goo.gl/hahSgn97WpYL261d6', pickup_hours: '10:30–19:30', closed_days: [0], fields: [
+      { key: 'country', label: 'Location', value: 'United Arab Emirates', pick: true },
+      { key: 'first', label: 'First Name', value: '{code}' },
+      { key: 'family', label: 'Family Name', value: '{name}' },
+      { key: 'phone', label: 'Phone Number', prefix: '+971', value: '507206201' },
+      { key: 'emirate', label: 'Emirates', value: 'Dubai', alt: 'دبي', pick: true },
+      { key: 'city', label: 'City', value: 'Dubai', alt: 'دبي', pick: true },
+      { key: 'district', label: 'District', value: 'Al Qusais Industrial Area 1', alt: 'القصيص منطقة صناعية 1', pick: true },
+      { key: 'street', label: 'Street Name/Street Number/Nearby Landmark', value: 'Street 5th Al mulla warehouses-Al Qusais Ind.1' },
+      { key: 'building', label: 'Building Number/Apartment Number', value: 'Warehouse B-24' },
+      { key: 'detail', label: 'Detailed address(optional)', value: 'Global cloud company-GCX point shipping' },
+      { key: 'postcode', label: 'Postcode', value: '0000' }] },
+  { id: 'china-air', label: 'China Foshan Air warehouse', phones: ['+86 181 2874 1185'], map_url: null, pickup_hours: null, closed_days: [],
+    supplier_note: '发货时务必请备注以下信息：\n产品名称：\n数量：\n是否带内置电池或者液体或者膏体？\n\n如不清楚填写，发货前请提前联系填好入仓资料，如货物资料不清晰，会导致拒收。谢谢合作。\n如有不清楚的，请致电咨询或者直接添加微信咨询（手机微信同号）', fields: [
+      { key: 'receiver', label: '收货人', value: '{code}' },
+      { key: 'phone', label: '电话', value: '18128741185' },
+      { key: 'address', label: '地址', value: '广东省佛山市南海区里水镇草场海南州工业区32号 B区 212号-2459 ({code})' }] },
+  { id: 'china-sea', label: 'China Foshan General / Sea warehouse', supplier_note: null, phones: [], map_url: null, pickup_hours: null, closed_days: [], fields: [] },
+  { id: 'usa', label: 'USA warehouse', supplier_note: null, phones: [], map_url: null, pickup_hours: null, closed_days: [], fields: [] },
+  { id: 'erbil', label: 'Erbil pickup office', supplier_note: null, phones: ['+964 751 727 1686', '+964 750 429 1341', '+964 750 768 1884'],
+    map_url: 'https://maps.app.goo.gl/voDBiX3PwevoDjWJ8', pickup_hours: '09:00–17:00', closed_days: [5], fields: [
+      { key: 'address', label: 'Address', value: {
+        ckb: 'هەولێر، شەقامی 120 مەتری، هەولێری نوێ، تەنیشت پەیمانگای گەشە',
+        ar: 'أربيل، شارع 120 متري، هوليري نوي، بجوار معهد گەشە',
+        en: '120m Road, Hawleri Nwe, next to Gasha Institute, Erbil, Iraq' } }] },
+];
 const customerPrealerts = () => [
   { id: 'pc000000-0000-4000-8000-000000000001', tracking_number: 'SHEIN2026120077', origin: 'dubai', description: 'SHEIN · جلوبەرگ', expected_boxes: 2, status: 'waiting', received_at: null, load_code: null, load_status: null, item_id: null, added_by: 'customer', created_at: day(-1) },
   { id: 'pc000000-0000-4000-8000-000000000002', tracking_number: 'AMZ5550001112', origin: 'dubai', description: null, expected_boxes: null, status: 'waiting', received_at: null, load_code: null, load_status: null, item_id: null, added_by: 'staff', created_at: day(-2) },
@@ -245,6 +273,7 @@ export async function installMocks(page, { role = 'anon', overrides = {} } = {})
       const events = customerPayload().events.filter((e) => e.shipment_id === match.id);
       return json(route, { tracking_key: 'tracking_id', customer_code: null, matching_shipments_count: 1, shipment: { ...match, customer_name: null, total_amount: null, paid_amount: null }, events });
     }
+    if (key === 'rest:gc_warehouse_addresses' && role === 'customer') return json(route, warehouseAddresses());
     if (key.startsWith('rest:')) return json(route, [], 200, { 'content-range': '0-0/0' });
     if (key.startsWith('fn:')) return json(route, { ok: true, rows: [], items: [], data: [] });
     return json(route, {});
