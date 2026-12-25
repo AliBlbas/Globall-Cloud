@@ -361,11 +361,14 @@ try {
 
   // --- Choosing how to receive a load ------------------------------------------------------------------------
   {
-    const run = await portal(), { page, live } = run;
+    const run = await portal({ post: ({ action, data }) => action === 'erbil_choice' && { ok: true, available: true, item: data.item, code: 'L53',
+      version: '1', ready: true, assigned: false, goods: 'SHEIN', lines: 1, expected: 4, scanned: 4, current: null, held: [] } }), { page, live } = run;
     await page.locator('#homeLoads [data-load="load/L53"] [data-erbil-open]').click();
     await page.locator('.view[data-view="load"]:visible').waitFor();
     const trigger = page.locator('#loadBody [data-onward="cl2"]');
-    await page.waitForFunction(() => document.querySelector('#loadBody [data-onward]')?.getAttribute('aria-expanded') === 'true');
+    // The panel opens, its file arrives, then it asks. The form is there once the answer has come.
+    await page.locator('#loadBody [data-journey-body] form').waitFor();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#loadBody [data-onward]').count(), 1, 'one choice for the whole load');
     const asked = live.posts.filter(entry => entry.action !== 'case_count');
     assert.equal(asked.length, 1, 'one tap reads one detail');
