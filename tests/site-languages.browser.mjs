@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { customerPayload, installMocks, seedSession, sessionFor } from './harness/mock-supabase.mjs';
 import { launchStaffBrowser, onlySiteGet, staffPage } from './harness/staff-page.mjs';
+import { LANGS, PAGES, pageUrl } from '../scripts/public-pages/render.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const browser = await launchStaffBrowser();
@@ -93,14 +94,19 @@ async function checkView(page, role, name, code) {
 async function servicePages() {
   const { page, context, errors } = await isolated();
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ['services', 'china-to-erbil', 'dubai-to-iraq', 'usa-to-erbil', 'tracking', 'pricing']) {
-    await page.goto(`/${path}/`);
-    const result = await page.evaluate(() => ({
-      small: [...document.querySelectorAll('a')].filter(node => node.getBoundingClientRect().height < 43.5).map(node => node.textContent.trim()),
-      english: [...document.body.innerText.replace(/Globall Cloud|WhatsApp|QiCard|FIB|MSDS|CBM|GC/g, '').matchAll(/[a-z]+/gi)].map(match => match[0]),
-      overflow: document.documentElement.scrollWidth - innerWidth,
-    }));
-    assert.deepEqual(result, { small: [], english: [], overflow: 0 }, path);
+  for (const path of LANGS.flatMap(lang => PAGES.map(name => pageUrl(lang, name)))) {
+    await page.goto(path);
+    const result = await page.evaluate(() => {
+      const small = [...document.querySelectorAll('a')].filter(node => node.checkVisibility() && node.getBoundingClientRect().height < 43.5).map(node => node.textContent.trim());
+      const overflow = document.documentElement.scrollWidth - innerWidth;
+      // The names of the other languages and an address abroad stand marked with their own language.
+      const { lang } = document.documentElement;
+      document.querySelectorAll(`body [lang]:not([lang="${lang}"])`).forEach(node => node.remove());
+      const words = document.body.innerText.replace(/Globall Cloud|WhatsApp|SHEIN|iHerb|PlayStation|QiCard|FIB|MSDS|CBM|GC(?:-2026-ab12cd34)?/g, '').replaceAll('گەشە', '');
+      const other = { ckb: /[a-z]+/gi, ar: /[a-z]+|\p{Script=Arabic}*[پچڤڕڵۆێەکگژی]\p{Script=Arabic}*/giu, en: /\p{Script=Arabic}+/gu }[lang];
+      return { small, other: words.match(other) || [], overflow };
+    });
+    assert.deepEqual(result, { small: [], other: [], overflow: 0 }, path);
   }
   assert.deepEqual(errors, []);
   await context.close();
@@ -111,27 +117,39 @@ async function publicPages() {
   await page.goto('/');
   await picker(page).waitFor();
   await expectLanguage(page, 'ckb');
-  // The service pages are in Sorani only, so only Sorani visitors see their links.
-  const links = page.locator('.public-links a');
-  assert.equal(await links.count(), 6);
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: 844 });
-    for (const link of await links.all()) {
-      const box = await link.boundingBox();
-      assert.ok(box?.height >= 44 && box.x >= 0 && box.x + box.width <= width, width + ' · ' + await link.textContent() + ' ' + JSON.stringify(box));
+  // Each visitor sees the links to the public pages in the language of the page, and the days and addresses read in it.
+  const seesPages = async lang => {
+    const links = page.locator('.public-links a:visible');
+    assert.deepEqual((await links.evaluateAll(all => all.map(link => link.getAttribute('href')))).sort(), PAGES.map(name => pageUrl(lang, name)).sort(), lang);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const link of await links.all()) {
+        const box = await link.boundingBox();
+        assert.ok(box?.height >= 44 && box.x >= 0 && box.x + box.width <= width, width + ' · ' + await link.textContent() + ' ' + JSON.stringify(box));
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1, 'home page overflow at ' + width);
     }
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1, 'home page overflow at ' + width);
-  }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const about = page.locator('#about');
+    await about.locator('summary').click();
+    for (const part of await about.locator('dd, a, strong').all()) assert.ok(await part.isVisible(), lang + ' · ' + await part.textContent());
+    const text = await about.evaluate(node => { const copy = node.cloneNode(true); copy.querySelectorAll('[translate=no]').forEach(part => part.remove()); return copy.textContent.replaceAll('گەشە', ''); });
+    if (lang === 'ar') assert.doesNotMatch(text, /[پچڤڕڵۆێەکگژی]/);
+    if (lang === 'en') assert.doesNotMatch(text, /[ء-ۓ]/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1, 'open details overflow in ' + lang);
+    await about.locator('summary').click();
+  };
+  await seesPages('ckb');
   await page.fill('#loginId', 'GC-120');
   await choose(page, 'ar');
-  assert.equal(await page.locator('.public-links').isVisible(), false);
+  await seesPages('ar');
   assert.equal(await page.textContent('#authTitle'), 'أهلاً بك');
   assert.equal(await page.inputValue('#loginId'), 'GC-120');
   await page.click('#tabTrack');
   await page.fill('#trackId', 'GC-2026-4F7A21C9');
   await choose(page, 'en');
   assert.equal(await page.inputValue('#trackId'), 'GC-2026-4F7A21C9');
-  assert.equal(await page.locator('.public-links').isVisible(), false);
+  await seesPages('en');
   assert.equal(await page.textContent('#authTitle'), 'Track shipment');
   assert.equal(await page.title(), 'Track shipment — Globall Cloud');
   await page.click('#trackSubmit');

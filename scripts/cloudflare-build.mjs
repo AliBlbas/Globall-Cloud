@@ -11,6 +11,7 @@ import path from 'node:path';
 import { versionAssets } from './asset-versions.mjs';
 import { bundleStylesheets, minifyStylesheet } from './css-bundles.mjs';
 import { LANGUAGES, messagesScript, readCatalogue, splitCatalogue, useLanguageFiles } from './locale-split.mjs';
+import { publicFiles } from './public-pages/render.mjs';
 
 const root = process.cwd();
 const out = path.join(root, 'public');
@@ -18,14 +19,14 @@ const out = path.join(root, 'public');
 // Root files published as-is.
 const ROOT_FILES = [
   'index.html', '404.html', 'staff-os-v5.html',
-  '_headers', '_redirects', 'robots.txt', 'sitemap.xml',
+  '_headers', '_redirects', 'robots.txt',
   'manifest.json', 'staff-manifest.json',
   'sw.js', 'sw-v98.js', 'staff-sw.js',
 ];
 // Root-level staff runtime assets (stylesheets and scripts) and root images are published by pattern.
 const ROOT_ASSET = /^(?:(?:gc-|staff-|browser-compat|safari-compat|logo-fix)[\w.-]*\.(?:css|js)|[\w.-]+\.(?:png|jpe?g|svg|webp|ico))$/;
 // Directories published whole.
-const DIRECTORIES = ['app', 'vendor', '.well-known', 'services', 'china-to-erbil', 'dubai-to-iraq', 'usa-to-erbil', 'tracking', 'pricing'];
+const DIRECTORIES = ['app', 'vendor', '.well-known'];
 // Never published, even if a pattern above matches.
 const DENY = /(?:^|\/)(?:\.env|.*\.map$|.*\.md$|.*\.txt$|package(?:-lock)?\.json$|trufflehog-results\.json$|.*-failure-.*\.png$)/;
 const DENY_ALLOW = new Set(['robots.txt', 'vendor/fonts/Vazirmatn-OFL.txt']);
@@ -58,6 +59,14 @@ for (const name of fs.readdirSync(root)) {
   if (ROOT_ASSET.test(name) && fs.statSync(path.join(root, name)).isFile()) copyFile(name);
 }
 for (const directory of DIRECTORIES) copyTree(directory);
+
+// The public pages and the site map are written from one set of facts and
+// words, in three languages (scripts/public-pages).
+for (const [relative, content] of publicFiles()) {
+  fs.mkdirSync(path.dirname(path.join(out, relative)), { recursive: true });
+  fs.writeFileSync(path.join(out, relative), content, 'utf8');
+  published.push(relative);
+}
 
 // Join each run of adjacent Staff stylesheets into one file, in the same order
 // (scripts/css-bundles.mjs). A stylesheet that any published script, or a script
