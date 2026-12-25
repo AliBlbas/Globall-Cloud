@@ -70,7 +70,7 @@ export const customerPayload = () => ({
 // The rows of gc_warehouse_addresses that are in use, as the migration customer_warehouse_addresses leaves them.
 export const warehouseAddresses = () => [
   { id: 'dubai', label: 'Dubai Main Gateway warehouse', supplier_note: null, phones: ['+971 50 720 6201', '+971 50 451 1341'],
-    map_url: 'https://maps.app.goo.gl/hahSgn97WpYL261d6', pickup_hours: '10:30–19:30', closed_days: [0], fields: [
+    map_url: 'https://maps.app.goo.gl/vbaY2AGZgQGQ3XNR9', pickup_hours: '10:30–19:30', closed_days: [0], fields: [
       { key: 'country', label: 'Location', value: 'United Arab Emirates', pick: true },
       { key: 'first', label: 'First Name', value: '{code}' },
       { key: 'family', label: 'Family Name', value: '{name}' },

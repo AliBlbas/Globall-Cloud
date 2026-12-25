@@ -45,6 +45,9 @@ create policy gc_warehouse_addresses_operator_update on public.gc_warehouse_addr
 create policy gc_warehouse_addresses_operator_delete on public.gc_warehouse_addresses for delete to authenticated using (is_warehouse_operator());
 
 \ir ../supabase/migrations/20261225120400_customer_warehouse_addresses.sql
+create table fixture.before_map as select * from public.gc_warehouse_addresses;
+\ir ../supabase/migrations/20261225133000_dubai_warehouse_map.sql
+create table fixture.after_map as select * from public.gc_warehouse_addresses;
 
 create function fixture.line(place text,k text) returns jsonb language sql stable as
   $$ select l from public.gc_warehouse_addresses a,jsonb_array_elements(a.fields) l where a.id=place and l->>'key'=k $$;
@@ -74,7 +77,7 @@ select fixture.check_ok(fixture.line('dubai','street')->>'value'='Street 5th Al 
   and fixture.line('dubai','district') @> '{"value":"Al Qusais Industrial Area 1","alt":"القصيص منطقة صناعية 1","pick":true}','the values are those of the owner''s guide');
 select fixture.check_ok((select a::text !~* 'deira|khabaisi|50819' from public.gc_warehouse_addresses a where id='dubai'),'nothing of the old Dubai address is left');
 select fixture.check_ok((select closed_days=array[0]::smallint[] and pickup_hours='10:30–19:30' and cardinality(phones)=2
-  and map_url like 'https://maps.app.goo.gl/%' from public.gc_warehouse_addresses where id='dubai'),'Dubai has map, phones and opening hours');
+  and map_url='https://maps.app.goo.gl/vbaY2AGZgQGQ3XNR9' from public.gc_warehouse_addresses where id='dubai'),'Dubai has map, phones and opening hours');
 select fixture.check_ok((select count(*)=2 from public.gc_warehouse_addresses where id in ('china-sea','usa') and fields='[]' and supplier_note is null and phones='{}'),
   'places the owner has not confirmed have no lines');
 select fixture.check_ok(fixture.line('china-air','address')->>'value'='广东省佛山市南海区里水镇草场海南州工业区32号 B区 212号-2459 ({code})'
@@ -112,6 +115,10 @@ select fixture.denied($q$update public.gc_warehouse_addresses set closed_days=ar
 select fixture.denied($q$update public.gc_warehouse_addresses set closed_days=null where id='usa'$q$,'23502','closed days are never unknown');
 
 reset role;
+select fixture.check_ok((select array_agg(b.id)='{dubai}' from fixture.before_map b where not exists
+    (select 1 from fixture.after_map a where a.id=b.id and to_jsonb(a)-'updated_at'=to_jsonb(b)-'updated_at'))
+  and (select to_jsonb(a)-'map_url'-'updated_at'=to_jsonb(b)-'map_url'-'updated_at' from fixture.after_map a join fixture.before_map b using(id) where id='dubai'),
+  'the new map link changed nothing but the map of Dubai');
 select fixture.check_ok((select address_line='Al Qusais Industrial Area 1, Street 5th, Al Mulla Warehouses, Dubai' and building_number='Warehouse B-24'
   and postal_code='0000' and contact_phone='+971 507206201' from public.warehouse_locations where code='AE-DXB'),'the staff table has the new Dubai address too');
 select fixture.check_ok((select pickup_open='09:00' and pickup_close='17:00' and address_line='120m Road, Hawleri Nwe, next to Gasha Institute, Erbil, Iraq'
