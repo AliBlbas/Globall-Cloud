@@ -1,0 +1,386 @@
+// The customer's pages: six in the menu, one card per load, one page for each load.
+// The browser, the page files and the clicks are real; the account behind them is a sample.
+import assert from 'node:assert/strict';
+import { launchStaffBrowser, onlySiteGet, setSiteLanguage } from './harness/staff-page.mjs';
+import { customerPayload, installMocks, seedSession } from './harness/mock-supabase.mjs';
+
+const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
+const browser = await launchStaffBrowser();
+const pages = [];
+
+async function portal({ data = customerPayload(), width = 390, height = 844, hash = '#overview', post } = {}) {
+  const context = await browser.newContext({
+    baseURL, viewport: { width, height }, hasTouch: true, isMobile: width <= 600,
+    reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId: 'Asia/Baghdad',
+  });
+  await context.route('**/*', onlySiteGet(baseURL));
+  await context.routeWebSocket('**/*', () => {});
+  await seedSession(context, 'customer');
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const live = { data, posts: [], reads: 0 };
+  await installMocks(page, { role: 'customer', overrides: { 'fn:customer-self': (url, request) => {
+    if (request.method() !== 'POST') { live.reads += 1; return live.data; }
+    const body = request.postDataJSON();
+    live.posts.push(body);
+    return post?.(body, live) || { ok: true };
+  } } });
+  await page.goto('/' + hash);
+  await page.locator('.view:visible').waitFor();
+  const opened = { context, page, live, errors };
+  pages.push(opened);
+  return opened;
+}
+const view = page => page.evaluate(() => document.querySelector('.view:not([hidden])')?.dataset.view);
+const go = async (page, hash, name = hash) => {
+  await page.evaluate(value => { location.hash = value; }, hash);
+  await page.waitForFunction(want => document.querySelector('.view:not([hidden])')?.dataset.view === want, name);
+};
+const words = async locator => (await locator.textContent()).replace(/[\u2066-\u2069\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim();
+// All words of a page except the customer's own name.
+const english = (page, name) => page.locator(`.view[data-view="${name}"]`).evaluate(node => {
+  const copy = node.cloneNode(true);
+  copy.querySelector('#greetName')?.remove();
+  return copy.textContent.replace(/\s+/g, ' ');
+});
+const fits = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+const done = async ({ context, errors }) => { assert.deepEqual(errors, []); await context.close(); };
+
+const line = (load, id, extra = {}) => ({
+  id, load_id: load, load_code: load, load_status: 'arrived', origin: 'dubai', mode: 'land', billing_unit: 'kg', stage: 'erbil',
+  gc_code: 'GC-1005', item_type: id.toUpperCase(), boxes: 2, pieces: 0, dubai_weight_kg: null, weight_kg: 10, cbm: null,
+  rate_usd_per_kg: 1.5, amount_usd: 15, amount_iqd: 25200, fx_iqd_per_usd: 1680, payment_status: 'unpaid',
+  dubai_received_dates: ['2026-12-02'], shipped_at: '2026-12-05T06:00:00Z', erbil_arrived_at: '2026-12-09T08:00:00Z', delivered_at: null,
+  dubai_photos: [], erbil_photos: [], dubai_photo_count: 0, erbil_photo_count: 0, created_at: '2026-12-02T08:00:00Z', ...extra,
+});
+const inDubai = { stage: 'dubai', load_status: 'receiving', weight_kg: null, amount_usd: null, amount_iqd: null, rate_usd_per_kg: null, shipped_at: null, erbil_arrived_at: null };
+const onRoad = { ...inDubai, stage: 'shipped', load_status: 'shipped', shipped_at: '2026-12-05T06:00:00Z' };
+const handed = { stage: 'delivered', delivered_at: '2026-12-10T12:00:00Z' };
+const only = cargo_lines => ({ ...customerPayload(), cargo_lines, shipments: [], receipts: [], invoices: [], prealerts: [] });
+
+try {
+  // --- The menu and the addresses of the pages that went away -------------------------------------------------
+  {
+    const run = await portal({ width: 1280 }), { page } = run;
+    assert.deepEqual(await page.locator('#sidebar .side-nav a').evaluateAll(all => all.map(a => a.dataset.nav)),
+      ['overview', 'shipments', 'requests', 'finance', 'messages', 'settings']);
+    assert.deepEqual(await page.locator('#sidebar .side-nav a > span').allTextContents(),
+      ['سەرەکی', 'بارەکانم', 'باری نوێ', 'پارە و پسووڵە', 'پەیامەکان', 'ڕێکخستنەکان']);
+    assert.equal(await words(page.locator('#sidebar [data-count="shipments"]')), '5');
+    for (const [old, now] of Object.entries({
+      cargo: 'shipments', shipmentsSection: 'shipments', warehouse: 'shipments', documents: 'finance', records: 'finance', payments: 'finance',
+      newRequest: 'requests', support: 'messages', activity: 'notifications', portal: 'overview', 'nothing-here': 'overview',
+    })) {
+      await page.evaluate(value => { location.hash = value; }, old);
+      await page.waitForFunction(name => document.querySelector('.view:not([hidden])')?.dataset.view === name, now);
+    }
+    for (const gone of ['cargo', 'warehouse', 'documents']) assert.equal(await page.locator(`.view[data-view="${gone}"]`).count(), 0, gone);
+    assert.equal(await page.locator('#drawer').count(), 0, 'a load opens as a page, not as a drawer over one');
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.deepEqual(await page.locator('.tabbar span').allTextContents(), ['سەرەکی', 'بارەکانم', 'باری نوێ', 'پارە', 'زیاتر']);
+    await done(run);
+    console.log('✓ six pages in the menu, five in the bottom bar, and every old address still opens the right page');
+  }
+
+  // --- Home ---------------------------------------------------------------------------------------------------
+  {
+    const run = await portal(), { page, live } = run;
+    const cards = page.locator('#homeLoads .load-card');
+    await cards.first().waitFor();
+    assert.equal(await cards.count(), 2);
+    assert.equal(await page.locator('#copyPurchase').getAttribute('data-copy'), 'GC-1005');
+    assert.equal(await words(page.locator('#purchaseName')), 'GC-1005');
+    assert.equal(await words(page.locator('#kpiShipments')), '5');
+    assert.match(await words(page.locator('#kpiDue')), /2,790 USD/);
+    const first = cards.first();
+    assert.equal(await first.getAttribute('data-load'), 'load/L53');
+    const text = await words(first);
+    for (const part of ['SHEIN', 'بار 53', '4 کارتۆن', 'گەیشتە هەولێر', '9 کانوونی یەکەم 2026', 'چۆنی وەردەگریت؟ هەڵیبژێرە']) assert.ok(text.includes(part), part + ' in ' + text);
+    assert.ok(!text.includes('گەیەنرا'), 'goods still waiting in Erbil make the load not delivered');
+    assert.deepEqual(await first.locator('.load-steps li').allTextContents(), ['دوبەی', 'لە ڕێگا', 'هەولێر', 'لای تۆ']);
+    assert.deepEqual(await first.locator('.load-steps li').evaluateAll(all => all.map(li => li.className)), ['done', 'done', 'now', '']);
+    assert.equal(await page.locator('.home-needs').isVisible(), false, 'the bottom bar already has these on a phone');
+    assert.equal(live.posts.length, 0, 'no detail is read before a tap');
+    assert.equal(await page.locator('link[href*="erbil-choices"]').count(), 0);
+
+    await setSiteLanguage(page, 'ar');
+    assert.match(await words(first), /الشحنة 53.*4 .*وصلت إلى أربيل.*كيف تستلمها؟ اختر/);
+    assert.deepEqual(await first.locator('.load-steps li').allTextContents(), ['دبي', 'في الطريق', 'أربيل', 'عندك']);
+    await setSiteLanguage(page, 'en');
+    assert.match(await words(first), /Load 53.*4 cartons.*Arrived in Erbil.*9 December 2026.*How will you receive it\? Choose/i);
+    assert.doesNotMatch(await english(page, 'overview'), /[\u0600-\u06ff]/, 'nothing stays in Kurdish');
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await fits(page), 'home overflows at ' + width);
+    }
+    assert.equal(await page.locator('.home-needs').isVisible(), true);
+    await done(run);
+    console.log('✓ home: the code, two loads with the one that needs an answer first, and what is owed');
+  }
+  {
+    const run = await portal({ data: only([]) }), { page } = run;
+    const empty = page.locator('#homeLoads .empty');
+    await empty.waitFor();
+    assert.match(await words(empty), /هێشتا هیچ بارێکت نییە/);
+    assert.equal(await empty.locator('a').getAttribute('href'), '#requests');
+    assert.equal(await page.locator('#allLoads').isVisible(), false);
+    await go(page, 'shipments');
+    assert.equal(await page.locator('#whereStrip').isVisible(), false);
+    assert.equal(await page.locator('#shipmentList .empty a[href="#requests"]').count(), 1);
+    await done(run);
+    console.log('✓ a new customer is told the next step instead of seeing empty boxes');
+  }
+
+  // --- My loads -----------------------------------------------------------------------------------------------
+  {
+    const run = await portal({ hash: '#shipments' }), { page } = run;
+    const cards = page.locator('#shipmentList .load-card');
+    await cards.first().waitFor();
+    const keys = () => cards.evaluateAll(all => all.map(card => card.dataset.load));
+    const s = customerPayload().shipments.map(shipment => 'shipment/' + shipment.id);
+    assert.deepEqual(await keys(), ['load/L53', 'load/LCN1', 'load/L54', s[0], s[1], s[2], 'receipt/r1']);
+    assert.deepEqual(await page.locator('#shipmentList > h2').allTextContents(), ['بارەکانی پێشوو', 'پسوولەکانی کۆگا']);
+    const tile = key => page.locator(`#whereStrip [data-shipment-filter="${key}"]`);
+    for (const [key, count, name] of [['all', '5', 'هەموو'], ['dubai', '2', 'لە کۆگا'], ['road', '1', 'لە ڕێگا'], ['erbil', '2', 'لە هەولێر']]) {
+      assert.equal(await words(tile(key)), `${count} ${name}`.trim());
+      await tile(key).click();
+      assert.equal(await tile(key).getAttribute('aria-pressed'), 'true');
+      if (key !== 'all') assert.equal(await cards.count(), Number(count), key + ': the number on the tile is the number of cards');
+    }
+    assert.deepEqual(await keys(), ['load/L53', 'load/LCN1']);
+    await tile('all').click();
+    assert.equal(await page.locator('#shipmentSearch').isVisible(), false, 'seven cards need no search');
+    assert.match(await words(page.locator('#prealertStrip')), /2.*چاوەڕ/);
+    await page.locator('#prealertStrip').click();
+    await page.locator('.view[data-view="requests"] #prealertCard').waitFor();
+    assert.equal(await page.locator('.view[data-view="requests"] .card').first().getAttribute('id'), 'prealertCard', 'tracking numbers come first');
+    await go(page, 'shipments');
+    const receipt = await words(page.locator('[data-load="receipt/r1"]'));
+    assert.match(receipt, /24 کارتۆن/);
+    assert.equal(await page.locator('[data-load="receipt/r1"] .load-steps').count(), 0, 'a receipt proves a day, not a place now');
+    await done(run);
+    console.log('✓ my loads: one card per load, counters that filter, earlier loads and receipts under their own heading');
+  }
+  {
+    const many = Array.from({ length: 9 }, (_, i) => line('D-' + (100 + i), 'item' + i, i === 4 ? { local_delivery: { state: 'carrier', carrier: 'Demo', tracking: 'TRK-77' }, erbil_choice: 'forward' } : {}));
+    const run = await portal({ data: only(many), hash: '#shipments' }), { page } = run;
+    const cards = page.locator('#shipmentList .load-card'), search = page.locator('#shipmentSearch');
+    await search.waitFor();
+    for (const [query, count] of [['D-104', 1], ['d ١٠٤', 1], ['بار D-104', 1], ['ITEM7', 1], ['trk77', 1], ['هەولێر', 9], ['نییە لێرە', 0]]) {
+      await search.fill(query);
+      await page.waitForFunction(n => document.querySelectorAll('#shipmentList .load-card').length === n, count);
+    }
+    assert.match(await words(page.locator('#shipmentList .empty')), /هیچ بارێک/);
+    await search.fill('');
+    assert.equal(await cards.count(), 9);
+    await done(run);
+    console.log('✓ the search field appears from nine loads and reads every keyboard’s digits');
+  }
+
+  // --- What a card says about a load with goods in different states -------------------------------------------
+  {
+    const cartons = (expected, in_erbil) => ({ expected, labelled: expected, in_erbil, delivered: 0, available: true });
+    const data = only([
+      line('WEIGHED', 'w1', { cartons: cartons(2, 0) }),
+      line('READY', 'r1', { cartons: cartons(3, 3) }),
+      line('PHOTO', 'p1', { weight_kg: null, amount_usd: null, cartons: cartons(3, 0) }),
+      line('PART', 'a1', { cartons: cartons(100, 98) }),
+      line('MIXED', 'm1', { cartons: cartons(1, 1) }), line('MIXED', 'm2', { ...onRoad, load_status: 'arrived' }), line('MIXED', 'm3', handed),
+      line('PACKED', 'k1', { packed_parcels: 7, packed_cartons: 1, cartons: cartons(1, 0) }),
+      line('UNLOAD', 'u1', { ...onRoad, load_status: 'arrived' }),
+      line('ROAD', 'o1', { ...onRoad, origin: 'china' }), line('DUBAI', 'd1', inDubai),
+      line('GONE', 'g1', handed), line('GONE', 'g2', handed),
+      line('BACK', 'b1', { local_delivery: { state: 'returned', carrier: 'Demo', tracking: 'T9' }, erbil_choice: 'forward' }),
+      line('SENT', 's1', { erbil_choice: 'forward' }),
+    ]);
+    data.shipments = [{ ...customerPayload().shipments[0], id: 'c1', tracking_id: 'GC-2026-CUSTOMS1', status: 'customs', operational_status: 'customs', current_step_index: 3 }];
+    const run = await portal({ data, hash: '#shipments' }), { page } = run;
+    await page.locator('#shipmentList .load-card').first().waitFor();
+    const card = code => page.locator(`#shipmentList [data-load="load/${code}"]`);
+    const expect = async (code, says, never = []) => {
+      const text = await words(card(code));
+      for (const part of [says].flat()) assert.ok(text.includes(part), `${code}: "${part}" in "${text}"`);
+      for (const part of never) assert.ok(!text.includes(part), `${code}: no "${part}" in "${text}"`);
+    };
+    const ready = 'ئامادەیە بۆ گەیاندن', checks = 'چاوەڕێی پشکنین', part = 'بەشێکی کاڵاکەت گەیشتووە', measuring = 'چاوەڕێی تەواوکردنی پشکنینی کۆگا';
+    await expect('WEIGHED', ['گەیشتە هەولێر', '9 کانوونی یەکەم 2026'], [checks, ready]);
+    await expect('READY', ['گەیشتە هەولێر', ready]);
+    await expect('PHOTO', ['گەیشتە هەولێر', measuring], [ready]);
+    await expect('PART', [part, '98 / 100', '2 ' + checks], [ready]);
+    await expect('MIXED', [part, 'M1 · M2', '4 کارتۆن'], [ready, 'گەیەنرا', 'M3']);
+    await expect('PACKED', ['چاوەڕێی پشکنین لە هەولێر'], [ready]);
+    await expect('UNLOAD', ['چاوەڕێی پشکنین لە هەولێر', 'چاوەڕێی دابەزاندن و کێشانە'], [ready]);
+    await expect('ROAD', ['لە ڕێگایە بۆ هەولێر', 'لە چین بەڕێکەوت 5 کانوونی یەکەم 2026', 'چین']);
+    await expect('DUBAI', ['لە کۆگای دوبەی', 'گەیشتە کۆگا 2 کانوونی یەکەم 2026']);
+    await expect('GONE', ['گەیەنرا', '10 کانوونی یەکەم 2026', 'G1 · G2']);
+    await expect('BACK', ['گەڕایەوە بۆ هەولێر', 'هەڵیبژێرە']);
+    await expect('SENT', ['گەیشتە هەولێر', 'داوای ناردن کراوە'], ['هەڵیبژێرە']);
+    const customs = await words(page.locator('#shipmentList [data-load="shipment/c1"]'));
+    assert.ok(customs.includes('لە ڕێگایە بۆ هەولێر') && !customs.includes('گومرگ'), customs);
+    const order = await page.locator('#shipmentList .load-card').evaluateAll(all => all.map(node => !!node.querySelector('[data-erbil-open]')));
+    assert.equal(order.lastIndexOf(true) + 1, order.filter(Boolean).length, 'loads that need an answer come first');
+    assert.equal(await card('GONE').locator('.load-steps li.done').count(), 4);
+    await done(run);
+    console.log('✓ a card never says more than Erbil has recorded: weighed, scanned, partly there, still packed or not unloaded');
+  }
+
+  // --- One load -----------------------------------------------------------------------------------------------
+  {
+    const run = await portal({ hash: '#shipments' }), { page, live } = run;
+    const card = page.locator('#shipmentList [data-load="load/L54"]');
+    await card.waitFor();
+    await card.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => scrollY);
+    await card.locator('.load-open').click();
+    await page.locator('.view[data-view="load"]:visible').waitFor();
+    assert.equal(new URL(page.url()).hash, '#load/L54');
+    assert.equal(await words(page.locator('#viewTitle')), 'بار 54');
+    assert.equal(await page.locator('#sidebar [data-nav="shipments"]').getAttribute('aria-current'), 'page');
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    await page.goBack();
+    await card.waitFor();
+    assert.ok(Math.abs(await page.evaluate(() => scrollY) - before) < 3, 'back returns to the same place in the list');
+    await card.locator('.load-open').click();
+    await page.locator('.view[data-view="load"] .back-link').click();
+    await card.waitFor();
+    assert.ok(Math.abs(await page.evaluate(() => scrollY) - before) < 3, 'so does the link at the top of the page');
+
+    await go(page, 'load/L53', 'load');
+    const body = page.locator('#loadBody');
+    const text = await words(body);
+    for (const part of ['SHEIN', 'کارتۆن 4', 'دانە 31', 'کێش 14.2 kg', '$21.3', 'نەدراوە', '35,784 IQD', 'IHERB', 'کێشەیەکم هەیە']) assert.ok(text.includes(part), part + ' in ' + text);
+    assert.equal(await body.locator('[data-cargo-line]').count(), 2);
+    assert.equal(await body.locator('[data-cargo-line="cl3"]').getAttribute('open'), null, 'what is already delivered stays folded');
+    assert.equal(await body.locator('[data-cargo-line="cl2"] details[data-photos] img').first().isVisible(), false);
+    await body.locator('[data-cargo-line="cl2"] details[data-photos] summary').click();
+    assert.equal(await body.locator('[data-cargo-line="cl2"] details[data-photos] img').count(), 5);
+    assert.equal(await body.locator('a[href="#finance"]').count(), 1);
+    assert.equal(live.posts.filter(entry => entry.action !== 'case_count').length, 0);
+    await page.reload();
+    await page.locator('#loadBody [data-cargo-line="cl2"]').waitFor();
+    assert.equal(await view(page), 'load', 'the address survives a reload');
+    for (const lang of ['ar', 'en', 'ckb']) {
+      await setSiteLanguage(page, lang);
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        assert.ok(await fits(page), `${lang}: one load overflows at ${width}`);
+      }
+      if (lang === 'en') assert.doesNotMatch(await english(page, 'load'), /[\u0600-\u06ff]/);
+    }
+    for (const address of ['load/unknown', 'load', 'load/%E0%A4%A', 'shipment/nope', 'load/__proto__']) {
+      await page.evaluate(value => { location.hash = value; }, address);
+      await page.locator('#loadBody .empty').waitFor();
+      assert.match(await words(page.locator('#loadBody')), /نەدۆزرایەوە/, address);
+      assert.equal(await page.locator('#loadBody a[href="#shipments"]').count(), 1);
+    }
+    await done(run);
+    console.log('✓ one load has its own page and address; back returns to the same place; a load that is not there says so');
+  }
+  {
+    // Load codes come from staff: spaces, slashes and other letters must survive the address bar.
+    const run = await portal({ data: only([line('18/11 ب', 'x1')].map(row => ({ ...row, load_id: null }))), hash: '#shipments' }), { page } = run;
+    await page.locator('#shipmentList .load-open').click();
+    await page.locator('#loadBody [data-cargo-line="x1"]').waitFor();
+    assert.match(await words(page.locator('#viewTitle')), /18\/11 ب/);
+    await page.reload();
+    await page.locator('#loadBody [data-cargo-line="x1"]').waitFor();
+    await done(run);
+  }
+  {
+    // A shipment entered by staff and a warehouse receipt open the same kind of page.
+    const data = customerPayload();
+    data.documents = [{ id: 'doc1', shipment_id: data.shipments[0].id, document_type: 'invoice', title: 'packing-list.pdf', created_at: '2026-12-03T08:00:00Z' }];
+    const run = await portal({ data, hash: '#shipment/' + data.shipments[0].id }), { page } = run;
+    const body = page.locator('#loadBody');
+    await body.locator('.load-steps').waitFor();
+    const text = await words(body);
+    for (const part of ['GC-2026-4F7A21C9', 'Electronics accessories', 'لە ڕێگایە بۆ هەولێر', '142.5 kg', 'INV-2026-0142', 'گەیشتە دوبەی', 'packing-list.pdf']) assert.ok(text.includes(part), part + ' in ' + text);
+    assert.equal(await body.locator('.load-steps li').count(), 4);
+    assert.equal(await body.locator('[data-open-care="new"]').getAttribute('data-target'), 'shipment/' + data.shipments[0].id);
+    await go(page, 'receipt/r1', 'load');
+    assert.match(await words(body), /860 kg/);
+    await done(run);
+    console.log('✓ staff shipments and warehouse receipts open the same kind of page');
+  }
+
+  // --- Choosing how to receive a load ------------------------------------------------------------------------
+  {
+    const run = await portal(), { page, live } = run;
+    await page.locator('#homeLoads [data-load="load/L53"] [data-erbil-open]').click();
+    await page.locator('.view[data-view="load"]:visible').waitFor();
+    const trigger = page.locator('#loadBody [data-onward="cl2"]');
+    await page.waitForFunction(() => document.querySelector('#loadBody [data-onward]')?.getAttribute('aria-expanded') === 'true');
+    assert.equal(await page.locator('#loadBody [data-onward]').count(), 1, 'one choice for the whole load');
+    const asked = live.posts.filter(entry => entry.action !== 'case_count');
+    assert.equal(asked.length, 1, 'one tap reads one detail');
+    assert.equal(asked[0].data.item, 'cl2');
+    await trigger.click();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    // The load goes away while its page is open: nothing of it stays.
+    live.data = { ...live.data, cargo_lines: live.data.cargo_lines.filter(row => row.load_id !== 'L53') };
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.locator('[data-reload]').first().evaluate(button => button.click());
+    await page.locator('#loadBody .empty').waitFor();
+    assert.equal(await page.locator('#loadBody [data-cargo-line]').count(), 0);
+    await done(run);
+    console.log('✓ the button on a card opens the choice on the load’s page with one read, and a load that goes away leaves nothing behind');
+  }
+
+  // --- Money --------------------------------------------------------------------------------------------------
+  {
+    const data = customerPayload();
+    data.cargo_account = { lines: 3, unpriced_lines: 1, billed_usd: 312.3, paid_usd: 21, due_usd: 291.3, last_payment_on: null, payments: [] };
+    const run = await portal({ data }), { page, live } = run;
+    const due = await words(page.locator('#kpiDue'));
+    assert.match(due, /2,790 USD/);
+    assert.match(due, /\$291\.3/, 'the two accounts are shown one below the other, never added');
+    await go(page, 'finance');
+    assert.equal(await page.locator('#documentList').isVisible(), false);
+    assert.equal(await page.locator('#podList').isVisible(), false);
+    live.data = { ...data, documents: [{ id: 'doc1', document_type: 'invoice', title: 'scan.pdf', created_at: '2026-12-03T08:00:00Z' }] };
+    await page.locator('[data-reload]').first().evaluate(button => button.click());
+    await page.locator('#documentList:visible').waitFor();
+    assert.match(await words(page.locator('#documentList')), /scan\.pdf/);
+    assert.equal(await page.locator('#podList').isVisible(), false);
+    await done(run);
+    console.log('✓ money: two accounts side by side, documents only when there are any');
+  }
+
+  // --- Words the owner does not want, on every page ------------------------------------------------------------
+  {
+    const run = await portal(), { page } = run;
+    const addresses = ['overview', 'shipments', 'load/L53', 'load/LCN1', 'requests', 'finance', 'messages', 'notifications', 'settings'];
+    for (const address of addresses) {
+      await go(page, address, address.split('/')[0]);
+      const text = await words(page.locator('#appView'));
+      assert.doesNotMatch(text, /کارگۆ|تڕێلە|گومرگ|سنوور|سنور/, address);
+      assert.doesNotMatch(text, /[\u{1F300}-\u{1FAFF}\u{2700}-\u{27BF}]/u, address + ' has a picture letter');
+    }
+    await done(run);
+    console.log('✓ no page speaks of cargo, trailers, borders or customs, and no picture letters');
+  }
+
+  // --- A blocked account ----------------------------------------------------------------------------------------
+  {
+    const run = await portal({ hash: '#load/L53' }), { page } = run;
+    await page.locator('#loadBody [data-cargo-line]').first().waitFor();
+    await page.route('**/functions/v1/customer-self*', route => route.fulfill({ status: 403, json: { ok: false, error: 'blocked', code: 'account_blocked' } }));
+    await page.locator('[data-reload]').first().evaluate(button => button.click());
+    await page.locator('#accountAlert:visible').waitFor();
+    await page.waitForFunction(() => !document.querySelector('#loadBody [data-cargo-line]'));
+    for (const hash of ['overview', 'shipments', 'load/L53', 'finance']) {
+      await go(page, hash, hash.split('/')[0]);
+      assert.doesNotMatch(await words(page.locator('#main')), /SHEIN|IHERB|2,790|\$21/, hash);
+    }
+    await go(page, 'overview');
+    assert.equal(await words(page.locator('#kpiDue')), '—');
+    assert.equal(await page.locator('#homeLoads .load-card').count(), 0);
+    await done(run);
+    console.log('✓ a blocked account keeps no goods, amounts or counts on any page');
+  }
+} finally {
+  for (const { context } of pages) await context.close().catch(() => {});
+  await browser.close();
+}
