@@ -1,6 +1,6 @@
 -- Synthetic loads in a private, disposable, local database (PostgreSQL 17). Everything is rolled back.
 \ir support/loads-fixture.sql
-\ir ../supabase/migrations/20261225163000_erbil_load_registration.sql
+\ir ../supabase/migrations/20261225211728_erbil_load_registration.sql
 insert into public.customer_directory(id,gc_code,name) values(fixture.id(71),'GC-340','Example One'),(fixture.id(72),'GC-370','Example Two');
 create function fixture.codes(batch text,n int,head text default 'GC-340') returns text[] language sql immutable as $$
   select array_agg(head||'-'||batch||'-C'||lpad(g::text,3,'0') order by g) from generate_series(1,n) g $$;

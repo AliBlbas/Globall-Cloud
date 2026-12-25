@@ -28,7 +28,7 @@ database function (line, stickers, arrival, weight and price together). A new st
 
 ## Task 1: database
 
-**Files:** create `supabase/migrations/20261225163000_erbil_load_registration.sql`,
+**Files:** create `supabase/migrations/20261225211728_erbil_load_registration.sql`,
 `tests/support/loads-fixture.sql` (the real load migrations inside the rolled-back test transaction),
 `tests/erbil-registration.sql`.
 
