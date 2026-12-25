@@ -239,6 +239,7 @@ try {
   await close();
   for (const [invoices, due] of [[[paid], '0 IQD'], [[{ ...paid, currency: 'USD' }, paid], '0 USD · 0 IQD'], [[], '—']]) {
     payload.invoices = invoices;
+    payload.cargo_account = null;
     await page.reload();
     await page.waitForFunction(expected => document.getElementById('finDue').textContent === expected &&
       document.querySelector('#invoiceList article, #invoiceList .empty'), due);

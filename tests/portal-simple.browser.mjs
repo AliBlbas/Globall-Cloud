@@ -181,8 +181,20 @@ try {
       await page.waitForFunction(n => document.querySelectorAll('#shipmentList .load-card').length === n, count);
     }
     assert.match(await words(page.locator('#shipmentList .empty')), /هیچ بارێک/);
-    await search.fill('');
-    assert.equal(await cards.count(), 9);
+    // The search stays while a load is opened from it. "All my loads" on another page means all of them.
+    await search.fill('D-104');
+    await page.locator('[data-shipment-filter="erbil"]').click();
+    await cards.locator('.load-open').click();
+    await page.locator('.view[data-view="load"]:visible').waitFor();
+    await page.goBack();
+    await cards.first().waitFor();
+    assert.equal(await search.inputValue(), 'D-104');
+    assert.equal(await cards.count(), 1);
+    await go(page, 'overview');
+    await page.locator('#allLoads').click();
+    await page.waitForFunction(() => document.querySelectorAll('#shipmentList .load-card').length === 9).catch(() => assert.fail('all my loads shows every load again'));
+    assert.equal(await search.inputValue(), '');
+    assert.equal(await page.locator('[data-shipment-filter="all"]').getAttribute('aria-pressed'), 'true');
     await done(run);
     console.log('✓ the search field appears from nine loads and reads every keyboard’s digits');
   }
@@ -319,6 +331,20 @@ try {
     for (const part of ['GC-2026-4F7A21C9', 'Electronics accessories', 'لە ڕێگایە بۆ هەولێر', '142.5 kg', 'INV-2026-0142', 'گەیشتە دوبەی', 'packing-list.pdf']) assert.ok(text.includes(part), part + ' in ' + text);
     assert.equal(await body.locator('.load-steps li').count(), 4);
     assert.equal(await body.locator('[data-open-care="new"]').getAttribute('data-target'), 'shipment/' + data.shipments[0].id);
+    // Its invoices have a language table of their own. It must be right after a change and on a first visit.
+    const foreign = { ar: /[ێۆەڕڵڤگپچژ]/, en: /[\u0600-\u06ff]/ };
+    const whole = async lang => {
+      await page.waitForFunction(code => document.documentElement.lang === code && document.querySelector('#loadBody [data-fold="invoices"] summary'), lang);
+      const says = await words(body);
+      assert.doesNotMatch(says, foreign[lang], lang + ': ' + says);
+    };
+    for (const lang of ['ar', 'en', 'ar']) {
+      await setSiteLanguage(page, lang);
+      await whole(lang);
+      await page.reload();
+      await whole(lang);
+    }
+    await setSiteLanguage(page, 'ckb');
     await go(page, 'receipt/r1', 'load');
     assert.match(await words(body), /860 kg/);
     await done(run);

@@ -317,6 +317,12 @@
     }
     const back = view !== 'load' && state.view === 'load' && state.returnTo?.view === view ? state.returnTo : null;
     if (view !== 'load') state.returnTo = null;
+    // Coming back from a load keeps the search. From any other page "my loads" means all of them.
+    if (view === 'shipments' && !back && state.view !== view && (state.search || state.shipmentFilter !== 'all')) {
+      byId('shipmentSearch').value = state.search = '';
+      state.shipmentFilter = 'all';
+      if (state.data) pendingLists.add(view);
+    }
     state.view = view;
     renderPendingList(view);
     $$('.view').forEach((section) => { section.hidden = section.dataset.view !== view; });
@@ -2299,6 +2305,8 @@
     const resume = retainChoice();
     clearAccountLists();
     window.GCLocale?.useProfile(data().profile?.preferred_language, legacyFinanceLanguage);
+    // First of all, because the page of a shipment shows its invoices too.
+    localizeFinance();
     renderIdentity();
     renderCounts();
     renderHome();
@@ -3629,6 +3637,7 @@
     if (state.tracked && byId('trackResult').childElementCount) byId('trackResult').innerHTML = renderTrackResult(state.tracked);
     if (!state.workspace) return;
     entryCache = null;
+    localizeFinance();
     if (state.data && !state.accountBlocked) {
       renderNotifications();
       renderHome();
@@ -3640,8 +3649,7 @@
       resume?.();
       openJourney?.panel?.relabel?.();
     }
-    if (!state.data && state.loading) localizeFinance();
-    else renderFinance();
+    if (state.data || !state.loading) renderFinance();
     if (state.view && VIEWS[state.view]) setFinHeading();
     renderCargoAccount();
     drawArrivals();

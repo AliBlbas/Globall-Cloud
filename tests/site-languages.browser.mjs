@@ -9,7 +9,9 @@ const browser = await launchStaffBrowser();
 const direction = { ckb: 'rtl', ar: 'rtl', en: 'ltr' };
 const picker = page => page.locator('[data-site-lang]:visible');
 const choice = 'gc-site-language';
-const portalTabs = 'overview shipments cargo warehouse requests finance messages notifications documents settings'.split(' ');
+// A load, a shipment entered by staff and a warehouse receipt each have a page of their own.
+const portalTabs = ['overview', 'shipments', 'load/L53', 'load/LCN1', `shipment/${customerPayload().shipments[0].id}`, 'receipt/r1',
+  'requests', 'finance', 'messages', 'notifications', 'settings'];
 const staffTabs = ('overview shipments loads manifest loads-dubai loads-china loads-usa loads-erbil ' +
   'wh-dubai wh-china wh-usa wh-erbil alerts customers pricing warehouses finance analytics ' +
   'excel-review staff-chat customer-chat requests activity settings').split(' ');
@@ -302,11 +304,12 @@ async function customer() {
   // A saved profile language wins over the old per-finance setting.
   await page.addInitScript(id => localStorage.setItem('gc-portal-finance-language:'+id,'en'),sessionFor('customer').user.id);
   await page.goto('/#overview');
-  await page.waitForSelector('#activeShipments button');
+  await page.waitForSelector('#homeLoads .load-card');
   await expectLanguage(page, 'ar');
   const open = async name => {
     await page.evaluate(tab => { location.hash = tab; }, name);
-    await page.locator('.view[data-view="' + name + '"]:visible').waitFor();
+    await page.locator('.view[data-view="' + (name.includes('/') ? 'load' : name) + '"]:visible').waitFor();
+    if (name.includes('/')) await page.locator('#loadBody .load-card').first().waitFor();
   };
   for (const name of portalTabs) {
     await open(name);
@@ -350,10 +353,10 @@ async function customer() {
   await page.setViewportSize({ width: 320, height: 720 });
   await open('overview');
   await checkView(page, 'customer', 'overview-320', 'en');
-  assert.ok(await page.locator('.view[data-view="overview"] .kpi').evaluateAll(nodes =>
-    nodes.every(el => el.clientWidth + 1 >= el.scrollWidth)));
+  assert.ok(await page.locator('.view[data-view="overview"] :is(.id-card, .load-card, .money-card)').evaluateAll(nodes =>
+    nodes.length >= 3 && nodes.every(el => el.clientWidth + 1 >= el.scrollWidth)));
   await page.reload();
-  await page.waitForSelector('#activeShipments button');
+  await page.waitForSelector('#homeLoads .load-card');
   await expectLanguage(page, 'en');
   assert.equal(await page.textContent('#viewTitle'), 'Home');
   assert.equal(await page.textContent('#greetName'), payload.profile.name);
