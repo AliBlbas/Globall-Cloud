@@ -408,14 +408,14 @@
 
         <!-- Finance -->
         <section class="view" data-view="finance" lang="ckb" dir="rtl" hidden>
+          <div class="kpis three">
+            <div class="kpi is-due"><span class="kpi-label" data-fin-text="balance">ماوە</span><strong id="finDue" dir="ltr">—</strong></div>
+            <div class="kpi"><span class="kpi-label" data-fin-text="billed">کۆی پسووڵەکان</span><strong id="finBilled" dir="ltr">—</strong></div>
+            <div class="kpi"><span class="kpi-label" data-fin-text="paidTotal">دراو</span><strong id="finPaid" dir="ltr">—</strong></div>
+          </div>
           <div class="fin-bar">
             <p class="fine" data-fin-text="scope"></p>
             <div class="actions" id="finExport" translate="no"></div>
-          </div>
-          <div class="kpis three">
-            <div class="kpi"><span class="kpi-label" data-fin-text="billed">کۆی پسووڵەکان</span><strong id="finBilled" dir="ltr">—</strong></div>
-            <div class="kpi"><span class="kpi-label" data-fin-text="paidTotal">دراو</span><strong id="finPaid" dir="ltr">—</strong></div>
-            <div class="kpi is-due"><span class="kpi-label" data-fin-text="balance">ماوە</span><strong id="finDue" dir="ltr">—</strong></div>
           </div>
           <article class="card">
             <header class="card-head"><h3 data-fin-text="invoices">پسووڵەکان</h3><span class="tag" id="finCount" role="status"></span></header>

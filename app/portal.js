@@ -1038,6 +1038,8 @@
   // China by air or sea, the USA by air. One line is one kind of goods of this customer in one load.
   const CARGO_ORIGIN = { dubai: 'دوبەی', china: 'چین', usa: 'ئەمریکا' };
   const placeName = (value) => String(value || '').toLowerCase() === 'usa' ? ct('ئەمریکا', 'أمريكا', 'USA') : uiText(place(value));
+  // The name of a place as staff wrote it; the names of our own hubs are translated.
+  const placeLabel = (value) => value ? uiText(String(value)) : '';
   const count = (value) => num(value, 0);
   const dayFormats = {};
   // "9 کانوونی یەکەم 2026", in the language of the page.
@@ -1119,7 +1121,7 @@
     if (step === 3) return { icon: 'check', tone: 'ok', place: uiText('گەیەنرا'), note: esc(when) };
     if (!isActive(shipment)) return { icon: 'close', tone: 'off', place: uiText('هەڵوەشێنراوە'), note: esc(when) };
     const from = placeName(shipment.origin_key), to = placeName(shipment.dest_key || 'erbil');
-    const note = [shipment.current_location_label, when].filter(Boolean).map((part) => `<bdi>${esc(part)}</bdi>`).join(' · ');
+    const note = [placeLabel(shipment.current_location_label), when].filter(Boolean).map((part) => `<bdi>${esc(part)}</bdi>`).join(' · ');
     if (status === 'on_hold') return { icon: 'alert', tone: 'warn', place: uiText('وەستێنراوە'), note };
     if (step === 2) return { icon: 'pin', place: status === 'out_for_delivery' ? uiText('بۆ گەیاندن') : ct(`گەیشتە ${to}`, `وصلت إلى ${to}`, `Arrived in ${to}`), note };
     if (step === 1) return { icon: modeIcon(shipment.transport_mode), place: ct(`لە ڕێگایە بۆ ${to}`, `في الطريق إلى ${to}`, `On the way to ${to}`), note };
@@ -1127,7 +1129,7 @@
   };
   const entryNow = (entry) => entry.now ||= entry.kind === 'load' ? linesNow(entry.shown) : entry.kind === 'shipment' ? shipmentNow(entry.shipment)
     : { icon: 'warehouse', place: ct('وەرگیرا لە کۆگا', 'استُلمت في المستودع', 'Received at the warehouse'),
-      note: [entry.receipt.location || entry.receipt.source_warehouse || entry.receipt.warehouse, dayText(entry.receipt.received_at || entry.receipt.photo_taken_at)].filter(Boolean).map((part) => `<bdi>${esc(part)}</bdi>`).join(' · ') };
+      note: [placeLabel(entry.receipt.location || entry.receipt.source_warehouse || entry.receipt.warehouse), dayText(entry.receipt.received_at || entry.receipt.photo_taken_at)].filter(Boolean).map((part) => `<bdi>${esc(part)}</bdi>`).join(' · ') };
 
   const goodsNames = (names) => {
     const list = [...new Set(names.filter(Boolean))];
@@ -1605,7 +1607,6 @@
         <dl class="facts">
           <div><dt>${ft('total')}</dt><dd>${ltrText(usd(acc.billed_usd))}</dd></div>
           <div><dt>${ft('paidTotal')}</dt><dd>${ltrText(usd(acc.paid_usd))}</dd></div>
-          <div><dt>${ft('balance')}</dt><dd>${ltrText(usd(Math.max(0, due)))}</dd></div>
         </dl>
       </div>
       ${box.id === 'finCargo' ? `<p class="fine">${ft('cargoHint')}</p>` : ''}
@@ -2694,8 +2695,8 @@
       days===-1?ct('1 ڕۆژ دواکەوتووە','تأخر يوماً واحداً','1 day late'):
       days>1?ct(days+' ڕۆژ ماوە',days===2?'متبقي يومان':'متبقي '+days+(days<=10?' أيام':' يوماً'),days+' days left'):
       days<0?ct(-days+' ڕۆژ دواکەوتووە',days===-2?'تأخر يومين':'تأخر '+(-days)+(days>=-10?' أيام':' يوماً'),-days+' days late'):'';
-    const reason=p?.reason?ct('هۆکار','السبب','Reason')+' · '+delayReason(p.reason):'';
-    return [p?.eta_day?label+' '+p.eta_day:'',when,reason].filter(Boolean).join(' · ');
+    const reason=p?.reason?ct('هۆکار','السبب','Reason')+': '+delayReason(p.reason):'';
+    return [p?.eta_day?label+' '+dayText(p.eta_day):'',when,reason].filter(Boolean).join(' · ');
   };
   const arrivalPlan = keys => keys.split(' ').map(key => plans.get(key)).find(Boolean);
   // A load has one slot for all of its goods still on the way: the first of them with a date fills it.
@@ -3627,6 +3628,7 @@
     if (state.data && !state.accountBlocked) {
       renderNotifications();
       renderHome();
+      renderPrealertStrip();
       if (openJourney && !openJourney.button.dataset.onward) closeJourney();
       const resume=retainChoice();
       pendingLists.add('shipments').add('load');

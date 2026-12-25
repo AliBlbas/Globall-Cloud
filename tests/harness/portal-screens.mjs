@@ -3,8 +3,7 @@
 import { onlySiteGet } from './staff-page.mjs';
 import { customerPayload, customerSelfPost, installMocks, seedSession } from './mock-supabase.mjs';
 
-export const PORTAL_VIEWS = ['overview','shipments','cargo','warehouse','requests','finance',
-  'messages','notifications','documents','settings'];
+export const PORTAL_VIEWS = ['overview','shipments','requests','finance','messages','notifications','settings'];
 
 const uuid = n => '00000000-0000-4000-8000-0000000000' + n;
 const TIME = '2026-12-19T14:01:00Z';
@@ -15,7 +14,9 @@ function account() {
   const [sea, waiting, arrived, delivered] = data.cargo_lines;
   const here = { ...arrived, id:uuid('61'), erbil_arrived_at:TIME, delivered_at:null, boxes:1,
     packed_parcels:7, packed_cartons:1, cartons:{ in_erbil:1, labelled:1, expected:1, available:true } };
-  data.cargo_lines = [here, { ...sea, id:uuid('62') }, waiting, delivered];
+  // Load 54 has two kinds of goods, one of them without a weight.
+  const other = { ...waiting, id:uuid('63'), item_type:'Cosmetics', boxes:3, pieces:40, dubai_weight_kg:null, amount_usd:null, amount_iqd:null };
+  data.cargo_lines = [here, { ...sea, id:uuid('62') }, waiting, delivered, other];
   data.invoices[0].line_items = [{ description:'Phone cases', quantity:2, unit_price:620, amount:1240 }];
   // The payment window opens for dinars only.
   data.invoices.push({ ...data.invoices[1], id:'iq', invoice_number:'INV-2026-0163', currency:'IQD', total:215000 });
@@ -116,9 +117,16 @@ export async function eachGuestScreen(page, look) {
 // Every page, then every window that opens from one.
 export async function eachCustomerScreen(page, look) {
   const q = selector => page.locator(selector);
-  const turn = async view => {
-    await page.evaluate(name => { location.hash = name; }, view);
+  const turn = async (address, view = address) => {
+    await page.evaluate(value => { location.hash = value; }, address);
     await q(`#appView [data-view="${view}"]:visible`).waitFor();
+  };
+  // A card opens its own page. There every row that opens in place is opened too.
+  const open = async kind => {
+    await turn('shipments');
+    await q(`#shipmentList [data-load^="${kind}"] .load-open`).first().click();
+    await q('#loadBody .load-card').waitFor();
+    for (const row of await q('#loadBody .fold > summary').all()) if (await row.isVisible()) await row.click();
   };
   await page.goto('/');
   await q('#appView:visible').waitFor();
@@ -131,15 +139,21 @@ export async function eachCustomerScreen(page, look) {
     await q('.side-close').click();
   }
 
-  await turn('shipments');
-  await q('#shipmentList [data-shipment]').first().click();
-  await q('#drawer:visible').waitFor();
+  await open('load/L53');
+  await look('one load');
+  await open('load/L54');
+  await look('a load with several goods');
+  await open('receipt/');
+  await look('a warehouse receipt');
+  await open('shipment/');
   await look('one shipment');
-  await q('#drawer [data-open-care=new]').click();
+  await q('#loadBody [data-open-care=new]').click();
   await q('dialog.gc-care[open] select[name=target]').waitFor();
   await look('report a problem');
   await q('dialog.gc-care[open] [data-close-care]').click();
-  await q('#drawer [data-close-drawer]').last().click();
+  await turn('load/not-here', 'load');
+  await q('#loadBody .empty').waitFor();
+  await look('a load that is not there');
   await turn('messages');
   await q('[data-view=messages] [data-open-care=list]').click();
   await q('dialog.gc-care[open] [data-case]').click();
@@ -147,8 +161,8 @@ export async function eachCustomerScreen(page, look) {
   await look('one problem');
   await q('dialog.gc-care[open] [data-close-care]').click();
 
-  await turn('cargo');
-  await q('[data-onward]').first().click();
+  await turn('overview');
+  await q('#homeLoads [data-erbil-open]').first().click();
   await q('.gc-erbil form').waitFor();
   await q('.gc-erbil input[value=forward]').check();
   await look('how to receive');
@@ -160,6 +174,8 @@ export async function eachCustomerScreen(page, look) {
   await q('[data-pin] strong').waitFor();
   await q('[data-journey-body]:visible summary').first().click();
   await look('one parcel');
+
+  await turn('requests');
   await q('#prealertAdd > summary').click();
   await q('#preNums').fill('JTE111222333\nSHEIN2026120077\nJTE000111222');
   await q('#prealertForm button[type=submit]').click();

@@ -160,6 +160,12 @@ try {
     const receipt = await words(page.locator('[data-load="receipt/r1"]'));
     assert.match(receipt, /24 کارتۆن/);
     assert.equal(await page.locator('[data-load="receipt/r1"] .load-steps').count(), 0, 'a receipt proves a day, not a place now');
+    assert.match(await words(page.locator(`[data-load="${s[0]}"] .load-note`)), /ناوەندی دوبەی/, 'the names of our places are translated');
+    await setSiteLanguage(page, 'en');
+    assert.doesNotMatch(await english(page, 'shipments'), /[\u0600-\u06ff]/, 'nothing in the list stays in Kurdish');
+    await setSiteLanguage(page, 'ar');
+    assert.doesNotMatch(await english(page, 'shipments'), /[ێۆەڕڵڤگپچژ]/, 'nor in Arabic');
+    await setSiteLanguage(page, 'ckb');
     await done(run);
     console.log('✓ my loads: one card per load, counters that filter, earlier loads and receipts under their own heading');
   }
@@ -337,6 +343,8 @@ try {
     assert.match(due, /2,790 USD/);
     assert.match(due, /\$291\.3/, 'the two accounts are shown one below the other, never added');
     await go(page, 'finance');
+    assert.equal(await page.locator('.view[data-view="finance"] :is(.kpi, .card, .btn):visible').first().locator('#finDue').count(), 1, 'what is owed comes first');
+    assert.equal(await page.locator('#main').evaluate(main => { main.focus(); return getComputedStyle(main).boxShadow; }), 'none', 'no frame around a page');
     assert.equal(await page.locator('#documentList').isVisible(), false);
     assert.equal(await page.locator('#podList').isVisible(), false);
     live.data = { ...data, documents: [{ id: 'doc1', document_type: 'invoice', title: 'scan.pdf', created_at: '2026-12-03T08:00:00Z' }] };

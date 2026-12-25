@@ -191,6 +191,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 :is(input, textarea)::placeholder { color: var(--example); opacity: 1; }
 [hidden] { display: none !important; }
 :focus-visible { outline: none; box-shadow: var(--focus); border-radius: 6px; }
+/* A page gets the focus when it opens, so that a screen reader starts there. It is not a control. */
+#main:focus-visible { box-shadow: none; }
 h1, h2, h3 { margin: 0; line-height: 1.3; letter-spacing: -.01em; }
 p { margin: 0; }
 svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -992,8 +994,6 @@ main { padding: 24px 24px 52px; }
 .fin-breakdown dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .fin-breakdown div:last-child { border-block-start: 1px solid var(--line); padding-top: 12px; font-size: 18px; font-weight: 800; }
 @media (max-width: 600px) {
-  .fin-bar { justify-content: center; }
-  .fin-bar p { text-align: center; }
   #finControls { grid-template-columns: minmax(0, 1fr); }
   #finControls :is(input, select), #payAmount { font-size: 16px; }
   #finDetail .actions .btn { flex: 1 1 100%; }
@@ -1014,8 +1014,10 @@ main { padding: 24px 24px 52px; }
 #appView [data-view=finance] .kpi strong { max-width: 100%; font-size: clamp(15px, 8.9cqi, 26px); }
 #appView [data-view=finance] .kpi strong span { display: inline-block; max-width: 100%; }
 #appView [data-view=finance] .fin-separator { padding-inline: .3em; }
+/* What is owed is the largest number on the page. */
+#appView [data-view=finance] .kpi:not(.is-due) strong { font-size: clamp(15px, 7cqi, 18px); }
 @container (max-width: 375px) {
-  #appView [data-view=finance] strong.fin-multi { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; font-size: clamp(15px, 9.6cqi, 20px); }
+  #appView [data-view=finance] strong.fin-multi { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; font-size: clamp(15px, 9.6cqi, 22px); }
   #appView [data-view=finance] strong.fin-multi .fin-separator { display: none; }
 }
 @media (max-width: 375px) {
