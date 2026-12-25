@@ -46,7 +46,7 @@ create policy gc_warehouse_addresses_operator_delete on public.gc_warehouse_addr
 
 \ir ../supabase/migrations/20261225120400_customer_warehouse_addresses.sql
 create table fixture.before_map as select * from public.gc_warehouse_addresses;
-\ir ../supabase/migrations/20261225133000_dubai_warehouse_map.sql
+\ir ../supabase/migrations/20261225132003_dubai_warehouse_map.sql
 create table fixture.after_map as select * from public.gc_warehouse_addresses;
 
 create function fixture.line(place text,k text) returns jsonb language sql stable as
