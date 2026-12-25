@@ -777,7 +777,7 @@
       if (!el) return;
       el.innerHTML = !row.open ? '' : rate == null
         ? (!rateIn(row) ? '' : row.reply ? '<span class="gcwg-warn">نرخی ئەم جۆرە دیاری نەکراوە.</span>' : '<span class="muted">ئەگەر نرخ نەنووسیت، لە لیستی نرخەکان وەردەگیرێت.</span>')
-        : !(qty > 0) ? '' : U(num(qty, 3) + ' ' + unit(i) + ' × ' + num(rate) + '$ = ' + usd(qty * Number(rate)));
+        : !(qty > 0) ? '' : U(num(qty, 3) + ' ' + unit(i) + ' × ' + num(rate) + '$ = ' + usd(K().bill(qty, Number(rate))));
     }
     // What the customer owes and whether they know. Contact details come only with a save.
     function result(row) {

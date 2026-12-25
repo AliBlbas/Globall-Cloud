@@ -284,8 +284,9 @@ try{
 
   // ---------- the goods ----------
   {
-    const t=await open({setup:db=>db.add({id:X,load_code:'60'})}), {p,db,goods}=t, posts=db.posts;
+    const t=await open({setup:db=>db.add({id:X,load_code:'60'})}), {p,db,goods}=t, posts=db.posts, state=p.locator('h1 .pill').first();
     await openLoad(p,X);
+    assert.equal(await state.innerText(),'تۆمارکردن ماوە');
     await p.locator('[data-er-goods-open]').click();
     await goods.waitFor();
     const gc=p.locator('#gcerGc'), who=goods.locator('[data-er-customer]'), type=p.locator('#gcerType'), boxes=p.locator('#gcerBoxes'), kg=p.locator('#gcerWeight'), rate=p.locator('#gcerRate');
@@ -317,6 +318,9 @@ try{
     await kg.fill('0');
     await submit();await bad.waitFor();await focused(p,'#gcerWeight');
     assert.equal(posts.length,0);
+    // The bill is in whole cents and the dinars follow from it, so they do not change when it is saved.
+    await kg.fill('62.51');
+    assert.match(await plain(sum),/62\.51 kg × 1\.5\$ = 93\.77\$ · 157,534 IQD/);
     await kg.fill('14,2');
     assert.equal(await rate.getAttribute('placeholder'),'1.5');
     assert.match(await plain(sum),/14\.2 kg × 1\.5\$ = 21\.30\$ · 35,784 IQD/);
@@ -452,6 +456,8 @@ try{
     await p.locator('#glModal .modal-head [data-close]').click();
     await p.locator('[data-er-card]',{hasText:'56.7 / 1,250 kg'}).waitFor();
     assert.equal(db.reads(),before+1);
+    // All that is entered has arrived, but cartons are still to be entered: the load is not complete.
+    assert.equal(await state.innerText(),'تۆمارکردن ماوە');
     // Goods are missing and some wait to be weighed: still one main button. A load with goods is not deleted.
     assert.deepEqual([await p.locator('.actions .btn.primary').count(),await p.locator('[data-weigh-open]').count()],[1,1]);
     await p.locator('[data-er-edit]').click();
@@ -561,6 +567,9 @@ try{
     await goods.locator('[type=submit]').click();
     await goods.locator('[data-er-line]',{hasText:'1.25 CBM'}).waitFor();
     assert.deepEqual([db.posts[0].cbm,db.posts[0].weight_kg],['1.25','300']);
+    // Nobody said how many cartons there are, so what is entered is all of it.
+    await p.locator('#glModal .modal-head [data-close]').click();
+    await p.locator('h1 .pill',{hasText:'وەرگرتن تەواوە'}).waitFor();
     assert.deepEqual(t.errors,[]);
     await t.context.close();
   }
@@ -601,7 +610,7 @@ try{
     }
     await p.locator('[data-eb=arrived]').click();
     await p.locator('.gl-receipt-short',{hasText:'لە هەولێر تۆمارکراوە'}).waitFor();
-    await check('list','.section-head,.gl-receipt-short');
+    await check('list','.section-head,.gl-receipt-short,.gl-table .pill');
     await p.locator('[data-er-new]').click();
     await form.locator('details summary').click();
     for(const d of ['17','18','19'])await form.locator('[data-er-day="2026-12-'+d+'"]').click();

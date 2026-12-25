@@ -9,7 +9,7 @@
   'use strict';
   const kit = window.gcCargoKit;
   if (!kit || window.gcErbilRegister) return;
-  const { esc, ltr, U, num, usd, iqd } = kit;
+  const { esc, ltr, U, num, usd, iqd, bill } = kit;
   const uiText = value => window.GCLocale?.text(value) ?? value;
   const me = () => window.gcStaffIdentity?.id;
   const nameKey = v => String(v || '').trim().toUpperCase();
@@ -258,7 +258,7 @@
       rate.placeholder = listed() == null ? '' : num(listed());
       q('[data-er-sum]').innerHTML = !(qty > 0) || !type.value.trim() ? '' : price == null
         ? '<span class="muted">ئەگەر نرخ نەنووسیت، لە لیستی نرخەکان وەردەگیرێت.</span>'
-        : U(num(qty, 3) + ' ' + unit + ' × ' + num(price) + '$ = ' + usd(qty * price) + ' · ' + iqd(qty * price * fx));
+        : U(num(qty, 3) + ' ' + unit + ' × ' + num(price) + '$ = ' + usd(bill(qty, price)) + ' · ' + iqd(bill(qty, price) * fx));
     }
 
     // The name of the customer is seen before anything is saved.

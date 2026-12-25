@@ -53,6 +53,8 @@
   const num = (v, d = 2) => (v === null || v === undefined || v === '') ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: d });
   const usd = (v) => (v === null || v === undefined) ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '$';
   const iqd = (v) => (v === null || v === undefined) ? '—' : Math.round(Number(v)).toLocaleString('en-US') + ' IQD';
+  // What the database will bill: whole cents. A plain product is now and then a cent off, and its dinars differ.
+  const bill = (qty, rate) => Math.round(Number((qty * rate * 100).toFixed(6))) / 100;
   const ltr = (v) => '<bdi class="mono" dir="ltr">' + esc(v) + '</bdi>';
   // Numbers with a unit ("14.2 kg", "35,784 IQD") read backwards inside right-to-left text unless isolated.
   const U = (v) => '<bdi dir="ltr">' + esc(v) + '</bdi>';
@@ -181,7 +183,8 @@
   }
   const statusPill = (s, origin, load) => {
     const progress = s === 'arrived' && receipt(load);
-    const [label, cls] = progress ? [progress.label, progress.done ? 'mint' : 'warn'] : STATUS[s] || [s, ''];
+    const toEnter = s === 'arrived' && load?.registered_in_erbil && Number(load.declared_cartons || 0) > Number(load.boxes || 0);
+    const [label, cls] = toEnter ? ['تۆمارکردن ماوە', 'warn'] : progress ? [progress.label, progress.done ? 'mint' : 'warn'] : STATUS[s] || [s, ''];
     return '<span class="pill ' + cls + '">' + esc(s === 'receiving' && origin ? 'وەرگرتن لە ' + oName(origin) : label) + '</span>';
   };
   const PAY = { unpaid: ['نەدراوە', 'red'], partial: ['بەشێکی دراوە', 'warn'], paid: ['دراوە', 'mint'] };
@@ -1917,7 +1920,7 @@
   }
   // Shared with gc-cargo-ops-20261212.js (Erbil scan, delivery, accounts, dashboard).
   window.gcCargoKit = Object.freeze({
-    api, requestView, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
+    api, requestView, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, bill, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
     photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, receiptPanel, receiptShort, payPill, PAY, state: S, view, fail,
     openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,
