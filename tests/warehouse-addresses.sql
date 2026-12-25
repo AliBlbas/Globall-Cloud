@@ -44,7 +44,7 @@ create policy gc_warehouse_addresses_operator_update on public.gc_warehouse_addr
   using (is_warehouse_operator()) with check (is_warehouse_operator());
 create policy gc_warehouse_addresses_operator_delete on public.gc_warehouse_addresses for delete to authenticated using (is_warehouse_operator());
 
-\ir ../supabase/migrations/20261225060000_customer_warehouse_addresses.sql
+\ir ../supabase/migrations/20261225120400_customer_warehouse_addresses.sql
 
 create function fixture.line(place text,k text) returns jsonb language sql stable as
   $$ select l from public.gc_warehouse_addresses a,jsonb_array_elements(a.fields) l where a.id=place and l->>'key'=k $$;
