@@ -221,7 +221,7 @@
       requests=await import('/app/erbil-choices.js?v=20261221-delivery-1');
       if(!c.current())throw Error('expired');
       if(p.iraq){
-        iraq=await import('/app/staff-iraq.js?v=20261221-delivery-1');
+        iraq=await import('/app/staff-iraq.js?v=20261226-delivery-labels-1');
         if(!c.current())throw Error('expired');
         return iraq.load(c,p);
       }

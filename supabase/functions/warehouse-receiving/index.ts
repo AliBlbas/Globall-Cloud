@@ -48,6 +48,7 @@ const WAYBILL=/^[A-Z0-9._/-]{5,160}$/;
 function normalizeWaybill(value:string|null){
  if(!value)return null;
  const normalized=value.normalize('NFKC').toUpperCase().replace(/\s+/g,'');
+ if(/^LDEL-[0-9]{42}$/.test(normalized))throw new Error('Local delivery label is not a warehouse tracking number');
  // Preserve any non-standard references submitted through legacy forms.
  return WAYBILL.test(normalized)?normalized:value;
 }

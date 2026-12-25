@@ -156,6 +156,7 @@ export function trackingText(v: unknown) {
 export function cleanTracking(v: unknown) {
   const s = trackingText(v)
   if (!s) return null
+  if (/^LDEL-[0-9]{42}$/.test(s)) throw bad('Local delivery label is not a warehouse tracking number')
   if (!TRACKING.test(s)) throw bad('Tracking number must be 4 to 60 letters or digits')
   return s
 }

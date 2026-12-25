@@ -89,6 +89,7 @@ try{
    await p.locator('[data-tool=erbil-requests]').first().click();await wait();
    await q('[data-gce-open]').first().click();await wait();
    await q('[data-iraq=send]').click();await wait();await check(lang+'-send');
+   assert.equal(await q('[data-local-invoices]').count(),0,'warehouse role receives no invoice access');
    await field('carrier').fill('Example <test>');await field('confirmed').check();
    await field('tracking').fill('abc-١٢٣۴');
    assert.equal(await field('confirmed').isChecked(),false);
@@ -108,5 +109,29 @@ try{
  }
  assert.equal(events.length,6);assert.deepEqual(errors,[]);
  await context.close();
+ // Admins may open the authorized finance history from a pristine handoff;
+ // entering a carrier or photograph does not discard an unsaved handoff.
+ leg=null;request=id(300);pin=false;
+ const admin=await staffPage(browser,{tab:'loads-erbil',width:390,overrides:{
+   'fn:staff-auth-verify':{authorized:true,staff:{...staffProfile(),role:'admin',branch:'all'}},
+   'fn:business-controls':api,
+   'fn:logistics-control-plane':{items:[]},
+   'fn:finance-control':{transactions:[],summary:{},company_costs:[],customers:[]},
+   'fn:finance-control/':{transactions:[],summary:{},company_costs:[],customers:[]}
+ }});
+ const ap=admin.page;ap.setDefaultTimeout(12000);
+ const ah=ap.locator('dialog[open][data-work=erbil-requests]');
+ await ap.locator('[data-tool=erbil-requests]').first().click();
+ await ah.locator('[data-gce-open]').first().click();
+ await ah.locator('[data-iraq=send]').click();
+ await ah.locator('[name=carrier]').fill('Unsaved carrier');
+ await ah.locator('[data-local-invoices]').click();
+ assert.equal(await ah.locator('[name=carrier]').inputValue(),'Unsaved carrier');
+ await ah.locator('[name=carrier]').fill('');
+ await ah.locator('[data-local-invoices]').click();
+ await ap.locator('#gcInvoiceHistoryPanel').waitFor();
+ assert.equal(events.length,6);
+ assert.deepEqual(admin.errors,[]);
+ await admin.context.close();
  console.log('Local carrier receipts, private preview, returns, confirmed delivery and a protected line passed in three languages.');
 }finally{await browser.close()}
