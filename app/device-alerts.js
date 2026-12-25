@@ -44,6 +44,7 @@
 
   /* What this phone can do, answered at once. The server confirms it when the settings open. */
   const iPhone=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+  const inHand=()=>window.matchMedia('(pointer: coarse)').matches;
   const atHome=()=>navigator.standalone===true||window.matchMedia('(display-mode: standalone)').matches;
   const able=()=>window.isSecureContext&&!!navigator.serviceWorker?.register&&'PushManager' in window&&!!window.Notification?.requestPermission;
   function state(account){
@@ -202,9 +203,9 @@
     return {refresh,redraw:draw,phones:()=>settings?.devices.length||0,reset(){++turn;settings=null;root.onclick=null;root.replaceChildren()}};
   }
 
-  /* One line on the home page, while a load is on its way */
+  /* One line on the home page of a phone or tablet, while a load is on its way */
   function offer(root,wanted,link){
-    const here=state(link.account),show=wanted&&link.active()&&navigator.maxTouchPoints>0&&(here==='off'||here==='install')&&!read(CLOSED);
+    const here=state(link.account),show=wanted&&link.active()&&inHand()&&(here==='off'||here==='install')&&!read(CLOSED);
     root.hidden=!show;
     if(!show){root.replaceChildren();delete root.dataset.look;return}
     const look=here+' '+language();

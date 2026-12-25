@@ -8,8 +8,8 @@ import { fakeAlertService, fakePhone, IPHONE } from './harness/phone-alerts.mjs'
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const browser = await launchStaffBrowser();
 
-async function portal({ data = customerPayload(), phone = {}, server = {}, userAgent, width = 390, height = 844, hash = '#settings', post } = {}) {
-  const context = await browser.newContext({ baseURL, viewport: { width, height }, hasTouch: true, isMobile: width <= 600, reducedMotion: 'reduce',
+async function portal({ data = customerPayload(), phone = {}, server = {}, userAgent, touch = true, width = 390, height = 844, hash = '#settings', post } = {}) {
+  const context = await browser.newContext({ baseURL, viewport: { width, height }, hasTouch: touch, isMobile: width <= 600, reducedMotion: 'reduce',
     serviceWorkers: 'block', timezoneId: 'Asia/Baghdad', ...(userAgent ? { userAgent } : {}) });
   await context.route('**/*', onlySiteGet(baseURL));
   await context.routeWebSocket('**/*', () => {});
@@ -186,6 +186,7 @@ try {
     'nothing is on its way': { data: { ...customerPayload(), shipments: [], cargo_lines: customerPayload().cargo_lines.filter(line => line.stage === 'delivered') } },
     'the browser has blocked alerts': { phone: { permission: 'denied' } },
     'a browser without alerts': { phone: { push: false } },
+    'a computer': { touch: false, width: 1280 },
   })) {
     const run = await portal({ hash: '#overview', ...options });
     await run.page.locator('#homeLoads > *').first().waitFor();
