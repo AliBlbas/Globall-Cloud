@@ -57,8 +57,10 @@ try {
   // A header file that never arrives must not hide the section for long.
   const { page, context } = await open(375);
   await page.route(isHeaderFile, () => {});
-  await page.reload();
-  await page.locator('[data-receive]').first().waitFor({ timeout: 4000 });
+  // The held file can keep the page's load event from ever firing, so do not wait for that event.
+  // Without its own time limit the section would stay hidden until the loader gives up after 10 seconds.
+  await page.reload({ waitUntil: 'commit' });
+  await page.locator('[data-receive]').first().waitFor({ timeout: 8000 });
   await context.close();
   console.log('A header file that never arrives does not hide the section.');
 } finally { await browser.close(); }

@@ -117,7 +117,7 @@ async function ensureReceiptCartons(admin:SupabaseClient,staff:Record<string,any
 function storagePath(value:unknown){const raw=String(value||'').trim();if(!raw)return null;if(!raw.startsWith('http'))return raw.replace(/^\/+/, '');const markers=[`/storage/v1/object/public/${BUCKET}/`,`/storage/v1/object/sign/${BUCKET}/`,`/storage/v1/object/authenticated/${BUCKET}/`];for(const marker of markers){const index=raw.indexOf(marker);if(index>=0)return decodeURIComponent(raw.slice(index+marker.length).split('?')[0])}return null}
 async function signedPhotos(admin:SupabaseClient,photos:unknown){const values=Array.isArray(photos)?photos:[];const paths=values.map(storagePath).filter((v):v is string=>Boolean(v));if(!paths.length)return[];const{data,error}=await admin.storage.from(BUCKET).createSignedUrls(paths,SIGNED_URL_TTL);if(error)throw error;return(data||[]).map(item=>item.signedUrl).filter((v):v is string=>Boolean(v))}
 function nextDeliveryTimeOutsideQuietHours(quietStart:unknown,quietEnd:unknown,now=new Date()){
- const parse=(value:unknown)=>{const match=String(value||'').match(/^(\\d{1,2}):(\\d{2})/);if(!match)return null;const h=Number(match[1]),m=Number(match[2]);return h>=0&&h<24&&m>=0&&m<60?h*60+m:null};
+ const parse=(value:unknown)=>{const match=String(value||'').match(/^(\d{1,2}):(\d{2})/);if(!match)return null;const h=Number(match[1]),m=Number(match[2]);return h>=0&&h<24&&m>=0&&m<60?h*60+m:null};
  const start=parse(quietStart),end=parse(quietEnd);
  if(start===null||end===null||start===end)return now.toISOString();
  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Baghdad',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
