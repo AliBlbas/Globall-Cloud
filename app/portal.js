@@ -1166,6 +1166,9 @@
     : entry.kind === 'shipment' ? Number(entry.shipment.box_count || entry.shipment.carton_count) || 0
     : Math.max(1, Number(entry.receipt.carton_count || entry.receipt.cartons?.length || 1));
   const cartonText = (value) => `${ltrText(count(value))} ${ct('کارتۆن', 'كرتون', Number(value) === 1 ? 'carton' : 'cartons')}`;
+  // Some goods come in pieces, without cartons.
+  const inPieces = (line) => !lineCartons(line) && Number(line.pieces) > 0;
+  const amountText = (line) => inPieces(line) ? `${ltrText(count(line.pieces))} ${ct('دانە', 'قطعة', Number(line.pieces) === 1 ? 'piece' : 'pieces')}` : cartonText(lineCartons(line));
   const entryCode = (entry) => entry.kind === 'load' ? `${ct('بار', 'الشحنة', 'Load')} ${ltrText(entry.code)}` : entry.code ? ltrText(entry.code) : '';
   const entryHead = (entry, detail) => `<span class="load-head"><b><bdi translate="no">${esc(entryName(entry))}</bdi></b> <small>${[entryCode(entry), detail].filter(Boolean).join(' · ')}</small></span>`;
   const entrySteps = (entry, dates) => entry.group === 'receipt' ? '' : entry.kind === 'load'
@@ -1475,7 +1478,7 @@
     const days = (Array.isArray(line.dubai_received_dates) ? line.dubai_received_dates : []).filter(Boolean).sort();
     const from = placeName(line.origin || 'dubai');
     return `<dl class="load-facts">
-      ${fact(uiText('کارتۆن'), ltrText(count(lineCartons(line))))}
+      ${inPieces(line) ? '' : fact(uiText('کارتۆن'), ltrText(count(lineCartons(line))))}
       ${line.packed_parcels ? fact(uiText('پارسێلی ئەم جۆرە لە ناو کارتۆن'), ltrText(count(line.packed_parcels)), ' data-packed-count')
         + fact(uiText('کارتۆنی داخراو'), ltrText(count(line.packed_cartons)) + (line.shared_cartons ? ` ${small(esc(uiText('هاوبەش لەگەڵ جۆرێکی تر')))}` : '')) : ''}
       ${Number(line.pieces) > 0 ? fact(uiText('دانە'), ltrText(count(line.pieces))) : ''}
@@ -1504,7 +1507,7 @@
   const problemRow = (source, id) => `<div data-care-actions translate="no"${care ? '' : ' hidden'}><button type="button" class="go-row" data-own-label data-open-care="new" data-target="${esc(`${source}/${id}`)}">${icon('chat')}<span>${ct('کێشەیەکم هەیە', 'لديّ مشكلة', 'I have a problem')}</span></button></div>`;
   const historyLink = (source, id) => `<div class="history-link" data-care-actions translate="no"${care ? '' : ' hidden'}><button type="button" data-open-care="activity" data-source="${esc(source)}" data-item="${esc(id)}">${window.GCCare?.t('parcelHistory') || ''}</button></div>`;
   const lineFold = (line) => fold(`line/${line.id}`, 'box',
-    `<b><bdi translate="no">${esc(line.item_type || ct('کاڵا', 'بضاعة', 'Goods'))}</bdi></b> <small>${cartonText(lineCartons(line))} · ${esc(linesNow([line]).place)}${line.stage === 'delivered' && line.delivered_at ? ` ${esc(dayText(line.delivered_at))}` : ''}</small>`,
+    `<b><bdi translate="no">${esc(line.item_type || ct('کاڵا', 'بضاعة', 'Goods'))}</bdi></b> <small>${amountText(line)} · ${esc(linesNow([line]).place)}${line.stage === 'delivered' && line.delivered_at ? ` ${esc(dayText(line.delivered_at))}` : ''}</small>`,
     localLeg(line) + cartonBar(line) + lineFacts(line) + lineRows(line) + historyLink('cargo', line.id), ` data-cargo-line="${esc(line.id)}"`);
 
   const loadTop = (entry) => {

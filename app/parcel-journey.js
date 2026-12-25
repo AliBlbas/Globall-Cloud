@@ -45,6 +45,9 @@
     const action=(name,key,main=false)=>'<button type="button" class="btn '+(main?'primary':'ghost')+'" data-jump="'+name+'">'+t(key)+'</button>';
     const event=(key,when)=>when?'<li><span>'+t(key)+'</span>'+date(when)+'</li>':'';
     const tag=v=>'<bdi dir="ltr">'+esc(v)+'</bdi>';
+    const erbilDay=v=>new Date(+new Date(v)+10800000).toISOString().slice(0,10);
+    // Goods that Erbil had to register, without the day the origin took them in, carry the day they arrived.
+    const atOrigin=row=>row.received_on&&row.received_at&&row.received_on>=erbilDay(row.received_at)?'':row.received_on||row.registered_at;
     let snapshot, busy=false, closed=false, timer;
     const live=()=>!closed&&host.isConnected&&active();
     const clear=()=>{
@@ -58,7 +61,7 @@
         if(row.carton && row.carton!==previous)header='<div class="gcj-group">'+t('carton')+' '+tag(row.carton)+'</div>';
         previous=row.carton;
         return header+'<details class="gcj-parcel"><summary>'+tag(row.tracking)+'<span><bdi>'+esc(row.item_type)+'</bdi></span></summary>'+
-          '<ol>'+event('registered',row.received_on||row.registered_at)+event('sealed',row.sealed_at)+
+          '<ol>'+event('registered',atOrigin(row))+event('sealed',row.sealed_at)+
           event('loaded',row.loaded_at)+event('sent',s.shipped_at)+event('scanned',row.received_at)+
           (row.selected?event('arrived',s.arrived_at):'')+event('delivered',row.delivered_at)+'</ol></details>';
       }).join('');
@@ -72,7 +75,7 @@
         (s.protected?action('cancel','cancel'):'')+'</div></div>';
     };
     const render=s=>{
-      const today=new Date(Date.now()+10800000).toISOString().slice(0,10);
+      const today=erbilDay(Date.now());
       const eta=s.arrived_at||s.delivered_at?'':s.eta_day?
         '<p class="gcj-eta">'+t('eta')+' <strong>'+date(s.eta_day)+'</strong>'+
         (s.estimated?' · '+t('estimated'):'')+(today>s.eta_day?'<br>'+t('late'):'')+'</p>':'<p>'+t('none')+'</p>';
