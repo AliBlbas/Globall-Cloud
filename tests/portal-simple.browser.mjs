@@ -8,14 +8,14 @@ const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').orig
 const browser = await launchStaffBrowser();
 const pages = [];
 
-async function portal({ data = customerPayload(), width = 390, height = 844, hash = '#overview', post } = {}) {
+async function portal({ data = customerPayload(), width = 390, height = 844, hash = '#overview', post, signedIn = true } = {}) {
   const context = await browser.newContext({
     baseURL, viewport: { width, height }, hasTouch: true, isMobile: width <= 600,
     reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId: 'Asia/Baghdad',
   });
   await context.route('**/*', onlySiteGet(baseURL));
   await context.routeWebSocket('**/*', () => {});
-  await seedSession(context, 'customer');
+  if (signedIn) await seedSession(context, 'customer');
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const errors = [];
@@ -28,7 +28,7 @@ async function portal({ data = customerPayload(), width = 390, height = 844, has
     return post?.(body, live) || { ok: true };
   } } });
   await page.goto('/' + hash);
-  await page.locator('.view:visible').waitFor();
+  await page.locator(signedIn ? '.view:visible' : '#authView:visible').waitFor();
   const opened = { context, page, live, errors };
   pages.push(opened);
   return opened;
@@ -72,6 +72,7 @@ try {
     for (const [old, now] of Object.entries({
       cargo: 'shipments', shipmentsSection: 'shipments', warehouse: 'shipments', documents: 'finance', records: 'finance', payments: 'finance',
       newRequest: 'requests', support: 'messages', activity: 'notifications', portal: 'overview', 'nothing-here': 'overview',
+      constructor: 'overview', '%E0%A4%A': 'overview',
     })) {
       await page.evaluate(value => { location.hash = value; }, old);
       await page.waitForFunction(name => document.querySelector('.view:not([hidden])')?.dataset.view === name, now);
@@ -372,6 +373,33 @@ try {
     assert.equal(await page.locator('#loadBody [data-cargo-line]').count(), 0);
     await done(run);
     console.log('✓ the button on a card opens the choice on the load’s page with one read, and a load that goes away leaves nothing behind');
+  }
+
+  // One kind of goods leaves the load (staff moved it): it leaves the open page too.
+  {
+    const run = await portal({ hash: '#load/L53' }), { page, live } = run;
+    await page.locator('#loadBody [data-cargo-line="cl3"]').waitFor({ state: 'attached' });
+    live.data = { ...live.data, cargo_lines: live.data.cargo_lines.filter(row => row.id !== 'cl3') };
+    await page.locator('[data-reload]').first().evaluate(button => button.click());
+    await page.waitForFunction(() => !document.querySelector('#loadBody [data-cargo-line="cl3"]'));
+    assert.deepEqual(await page.locator('#loadBody [data-cargo-line]').evaluateAll(all => all.map(node => node.dataset.cargoLine)), ['cl2']);
+    assert.doesNotMatch(await words(page.locator('#loadBody')), /IHERB/);
+    await done(run);
+  }
+
+  // A link to a load, opened before signing in: nothing is read or shown until the customer has signed in.
+  {
+    const run = await portal({ hash: '#load/L53', signedIn: false }), { page, live } = run;
+    assert.equal(await page.locator('#appView').isVisible(), false);
+    assert.equal(await page.locator('#loadBody').textContent(), '');
+    assert.equal(live.reads + live.posts.length, 0, 'no private data is asked for');
+    await page.locator('#loginId').fill('customer@example.com');
+    await page.locator('#loginPassword').fill('a-long-test-password');
+    await page.locator('#loginForm [type="submit"]').click();
+    await page.locator('#loadBody [data-cargo-line="cl2"]').waitFor();
+    assert.equal(new URL(page.url()).hash, '#load/L53');
+    await done(run);
+    console.log('✓ a link to a load waits for sign-in and then opens that load, and goods that left a load leave its page');
   }
 
   // --- Money --------------------------------------------------------------------------------------------------

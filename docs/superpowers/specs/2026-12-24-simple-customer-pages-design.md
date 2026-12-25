@@ -37,38 +37,48 @@ load, money and "more". Addresses of the removed pages (`#cargo`, `#warehouse`,
 
 **One card per load.** Goods of one load are one card: the goods' names, the
 load number and cartons, the place, its date, and four steps: origin, on the
-way, Erbil, with you. Shipments entered by staff and warehouse receipts that
-belong to no shipment are cards of the same shape in the same list.
+way, Erbil, with you. Shipments entered by staff are cards of the same shape in
+the same list. Warehouse receipts that belong to no shipment come last, under
+their own heading; they are not counted and have no steps, because a receipt
+says only that the warehouse took the goods in.
 
-- The place of a load is the place of what the customer still waits for. It is
-  "delivered" only when everything in it is delivered.
-- Arrival of the load, scanning of the cartons and weighing stay three separate
-  facts: "part of your goods has arrived", "waiting for checking" and "ready"
-  are said as before, never guessed.
+- The place of a load is the place of what the customer still waits for. While
+  something is still to come, the card names only that. The load is "delivered"
+  only when everything in it is delivered.
+- Goods have arrived in Erbil when Erbil recorded it: by weighing them, or by
+  scanning every carton. Goods packed together in a sealed carton count once
+  that carton is scanned. Until then a load that has arrived is "waiting for
+  checking", and a load that is partly recorded says "part of your goods has
+  arrived". Nothing is guessed.
 - A card has a button only when the customer has something to choose. Those
   cards come first.
 
 **My loads.** Four counters that are also the filter: all (what is not
 delivered yet), in the warehouse, on the way, in Erbil. Delivered loads follow
 under their own heading. The search field appears from nine cards on and finds
-load numbers, goods, tracking numbers and places in any keyboard's digits.
+load numbers, goods, tracking numbers and places in any keyboard's digits. The
+filter and the search stay when the customer comes back from a load. Opened
+from any other page, the list shows every load again.
 
 **One load** is a page with its own address, so the phone's back button returns
-to the same place in the list. It shows the card, the choice, and carton,
-piece, weight and price; then rows for photos, receipt code, history, invoice
-and a problem. A load with several kinds of goods lists each kind as one row
-that opens. If the load is gone, the page says so.
+to the same card in the list, also when the list grew meanwhile. It shows the
+card, the choice, and carton, piece, weight and price; then rows for photos,
+receipt code, history, invoice and a problem. A load with several kinds of
+goods lists each kind as one row that opens. If the load is gone, the page says
+so. The address is only looked up in what the server sent for this account, and
+a link opened before signing in waits for the sign-in.
 
 **Home.** Name and GC code to copy, the loads that need a choice first (two
 cards in all), the number of all loads, and what is owed. Invoices and the
 account for loads are two accounts: they are shown as two lines, never added.
-On a computer a second column has shortcuts.
+When nothing is owed, or goods have no price yet, the card says that in words
+instead of showing a zero. On a computer a second column has shortcuts.
 
 **New load.** Tracking numbers first, then the request, the price calculator
 and the customer's requests.
 
-**Money.** Documents and proofs of delivery are at the end of the page, only
-when there are any.
+**Money.** The page starts with what is owed. Documents and proofs of delivery
+are at its end, only when there are any.
 
 **Unchanged.** What the server sends and accepts, the choice form and its
 rules, receipt codes, reports, payments, PDF files, sign-in. No detail is read

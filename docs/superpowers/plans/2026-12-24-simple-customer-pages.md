@@ -39,10 +39,10 @@
 - `entryOf(kind, id): Entry | undefined`; `entry.key` is `kind + '/' + encodeURIComponent(id)` and is also the page address.
 - `entryState(entry): { place, note, icon, tone }`, `placesHtml(entry)` (the four steps).
 
-- [ ] Write the failing test: the test customer's load 53 (one kind in Erbil, one delivered) is one card with both names and "5" cartons, step 3 of 4, never "delivered"; a load with every line delivered is under the delivered heading; a load with one partly checked line says "part of your goods has arrived".
-- [ ] Run `node tests/portal-simple.browser.mjs`; expected: fails on the missing card.
-- [ ] Implement; a line still `shipped` whose load has arrived counts as in Erbil and waiting for checking. The entry's place is the least advanced line that is not delivered.
-- [ ] Run again; expected: the card checks pass. Commit.
+- [x] Write the failing test: the test customer's load 53 (one kind in Erbil, one delivered) is one card with both names and "5" cartons, step 3 of 4, never "delivered"; a load with every line delivered is under the delivered heading; a load with one partly checked line says "part of your goods has arrived".
+- [x] Run `node tests/portal-simple.browser.mjs`; expected: fails on the missing card.
+- [x] Implement; a line still `shipped` whose load has arrived counts as in Erbil and waiting for checking. The entry's place is the least advanced line that is not delivered.
+- [x] Run again; expected: the card checks pass. Commit.
 
 ### Task 2: Six pages, home and my loads
 
@@ -50,9 +50,9 @@
 
 **Interfaces — Consumes:** `entries()`. **Produces:** `loadCard(entry)` → `<article class="load-card" data-load="KEY">` with `a.load-open[href="#KEY"]` and, only when `entry.choice`, `button[data-erbil-open="LINE"]`; `#homeLoads`, `#whereStrip [data-shipment-filter=all|dubai|road|erbil]`, `#shipmentList`, `#kpiShipments`, `#kpiDue`.
 
-- [ ] Failing tests: the menu holds exactly `overview, shipments, requests, finance, messages, settings`; every old address opens its new page; the counters equal the number of cards; loads that need a choice come first; the search field appears from nine cards; home shows two cards, and a new customer gets a next step.
-- [ ] Implement, with the values of the approved pictures.
-- [ ] Run the three suites; expected: PASS. Commit.
+- [x] Failing tests: the menu holds exactly `overview, shipments, requests, finance, messages, settings`; every old address opens its new page; the counters equal the number of cards; loads that need a choice come first; the search field appears from nine cards; home shows two cards, and a new customer gets a next step.
+- [x] Implement, with the values of the approved pictures.
+- [x] Run the three suites; expected: PASS. Commit.
 
 ### Task 3: One load page
 
@@ -60,21 +60,21 @@
 
 **Interfaces — Consumes:** `entryOf`, `placesHtml`. **Produces:** `renderLoad()`, `#loadBody`, `[data-cargo-line]`, `[data-onward]`, `[data-journey]`, `[data-open-care]`, `.back-link`.
 
-- [ ] Failing tests: the address opens the page after a reload; back returns to the same place in the list; the choice button opens the form with exactly one read; typed text survives a refresh and three languages; an unknown address says the load is not there; a blocked account empties the page.
-- [ ] Implement. A load with one kind of goods shows its facts at once; with several, each kind is a row that opens, twelve at a time, with totals over all of them.
-- [ ] Run the six suites; expected: PASS. Commit.
+- [x] Failing tests: the address opens the page after a reload; back returns to the same place in the list; the choice button opens the form with exactly one read; typed text survives a refresh and three languages; an unknown address says the load is not there; a blocked account empties the page.
+- [x] Implement. A load with one kind of goods shows its facts at once; with several, each kind is a row that opens, twelve at a time, with totals over all of them.
+- [x] Run the six suites; expected: PASS. Commit.
 
 ### Task 4: New load, money, notices
 
 **Files:** Modify `index.html`, `app/portal.js` (`FIN_WORDS`), `app/messages-portal.js`. Test: `tests/portal-simple.browser.mjs`, `tests/portal-finance.browser.mjs`, `tests/finance-documents.browser.mjs`.
 
-- [ ] Failing tests: tracking numbers are the first card of "new load"; documents and proofs of delivery are on the money page only when there are any; no text says "کارگۆ".
-- [ ] Implement, run, commit.
+- [x] Failing tests: tracking numbers are the first card of "new load"; documents and proofs of delivery are on the money page only when there are any; no text says "کارگۆ".
+- [x] Implement, run, commit.
 
 ### Task 5: Everything together
 
 **Files:** Modify `tests/validate.mjs`, `scripts/production-contracts.mjs`, `scripts/test-warehouse-release.sh`, `tests/harness/portal-screens.mjs`, `tests/harness/screens.mjs`, `tests/site-languages.browser.mjs`.
 
-- [ ] Update the pinned checks to the new names without dropping what they protect.
-- [ ] Run `npm test`, every portal suite in Chromium and WebKit, and the readability suite in both themes.
-- [ ] Look at every page at 320, 390, 768 and 1360 pixels, by day and night, in three languages. Commit, push, draft PR.
+- [x] Update the pinned checks to the new names without dropping what they protect.
+- [x] Run `npm test`, every portal suite in Chromium and WebKit, and the readability suite in both themes.
+- [x] Look at every page at 320, 390, 768 and 1360 pixels, by day and night, in three languages. Commit, push, draft PR.
