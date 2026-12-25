@@ -13,11 +13,11 @@ Dubai address in Deira; the warehouse has moved to Al Qusais.
 
 - The guide picture for the SHEIN form (Dubai), field by field.
 - The branch details of Dubai and Erbil: address, map, phones, and the opening
-  hours of Dubai.
+  hours of Dubai. Those of Erbil have stood on the front page since 22 December.
 - The text for sellers in China, by air. The owner confirmed the unit "B 212".
 
-Not given yet: which of two slips is the warehouse for China by sea, the
-address in the USA, and the opening hours in Erbil.
+Not given yet: which of two slips is the warehouse for China by sea, and the
+address in the USA.
 
 ## Approaches
 
@@ -54,8 +54,9 @@ a GC code. An address that may be wrong costs a customer their goods.
 **After buying.** Under the lines stands the next step: register the tracking
 number.
 
-**Erbil** shows the address, the map and the phones. Without confirmed opening
-hours it asks the customer to call before coming.
+**Erbil** shows the address, the hours, the map and the phones. When the hours
+are not known it asks the customer to call before coming. The front page leads
+to the same place on the map.
 
 **When reading fails** the page says so and offers to try again. An address that
 is already on the screen stays there when a later reading fails.

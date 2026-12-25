@@ -78,7 +78,7 @@ update public.gc_warehouse_addresses set
   phones = array['+86 181 2874 1185'], updated_at = now()
 where id = 'china-air';
 
--- The hours of the Erbil office are not confirmed, so customers are asked to call first.
+-- The hours are the ones the front page has shown for the Erbil branch since 22 December.
 update public.gc_warehouse_addresses set
   address = '120m Road, Hawleri Nwe, next to Gasha Institute, Erbil, Iraq',
   contact = '+964 751 727 1686 · +964 750 429 1341 · +964 750 768 1884',
@@ -88,7 +88,8 @@ update public.gc_warehouse_addresses set
     "en":"120m Road, Hawleri Nwe, next to Gasha Institute, Erbil, Iraq"}}]',
   phones = array['+964 751 727 1686','+964 750 429 1341','+964 750 768 1884'],
   map_url = 'https://maps.app.goo.gl/voDBiX3PwevoDjWJ8',
-  pickup_hours = null, is_active = true, updated_at = now()
+  pickup_hours = '09:00–17:00', closed_days = array[5]::smallint[],
+  is_active = true, updated_at = now()
 where id = 'erbil';
 
 -- The table behind the staff pages held the old address too.

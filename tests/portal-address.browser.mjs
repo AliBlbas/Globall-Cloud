@@ -209,23 +209,23 @@ try {
     await shown(page, 'erbil');
     const text = await words(book(page).locator('[data-address="erbil"]'));
     assert.match(text, /شەقامی 120 مەتری، هەولێری نوێ، تەنیشت پەیمانگای گەشە/);
-    assert.match(text, /پێش هاتن پەیوەندی بکە/);
-    assert.doesNotMatch(text, /09:00|17:00/);
+    assert.match(text, /09:00–17:00/);
+    assert.match(text, /هەینی داخراوە/);
+    assert.doesNotMatch(text, /پێش هاتن پەیوەندی بکە/);
     assert.deepEqual(await book(page).locator('[data-address="erbil"] a').evaluateAll(all => all.map(a => a.getAttribute('href'))),
       ['https://maps.app.goo.gl/voDBiX3PwevoDjWJ8', 'tel:+9647517271686', 'tel:+9647504291341', 'tel:+9647507681884']);
     assert.equal(await book(page).locator('a[href="#requests"]').count(), 0, 'purchases are not sent to Erbil');
     await done(run);
-    // Once the hours are known they are shown, and nobody is asked to call first.
+    // Without hours nobody should stand before a closed door.
     const rows = warehouseAddresses();
-    Object.assign(rows[4], { pickup_hours: '09:00–17:00', closed_days: [5] });
-    const open = await portal({ hash: '#address/erbil', rows });
-    await shown(open.page, 'erbil');
-    const later = await words(book(open.page).locator('[data-address="erbil"]'));
-    assert.match(later, /09:00–17:00/);
-    assert.match(later, /هەینی داخراوە/);
-    assert.doesNotMatch(later, /پێش هاتن پەیوەندی بکە/);
-    await done(open);
-    console.log('✓ Erbil shows where to collect, and hours only when they are confirmed');
+    Object.assign(rows[4], { pickup_hours: null, closed_days: [] });
+    const unknown = await portal({ hash: '#address/erbil', rows });
+    await shown(unknown.page, 'erbil');
+    const call = await words(book(unknown.page).locator('[data-address="erbil"]'));
+    assert.match(call, /پێش هاتن پەیوەندی بکە/);
+    assert.doesNotMatch(call, /09:00|داخراوە/);
+    await done(unknown);
+    console.log('✓ Erbil shows where and when to collect, and asks to call first when the hours are not known');
   }
 
   // --- No code, no address for purchases -----------------------------------------------------------------------

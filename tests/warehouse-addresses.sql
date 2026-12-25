@@ -82,8 +82,8 @@ select fixture.check_ok(fixture.line('china-air','address')->>'value'='广东省
   and (select supplier_note like '发货时务必请备注以下信息：%是否带内置电池或者液体或者膏体？%' from public.gc_warehouse_addresses where id='china-air'),
   'China by air has the address, the customer''s code and the request to the seller');
 select fixture.check_ok(fixture.line('erbil','address')->'value' ?& array['ckb','ar','en']
-  and (select pickup_hours is null and cardinality(phones)=3 from public.gc_warehouse_addresses where id='erbil'),
-  'Erbil has its address in three languages, three phones and no unconfirmed hours');
+  and (select pickup_hours='09:00–17:00' and closed_days='{5}' and cardinality(phones)=3 from public.gc_warehouse_addresses where id='erbil'),
+  'Erbil has its address in three languages, three phones and the hours of the front page');
 
 -- Who may change them ---------------------------------------------------------------------------------------------
 select fixture.check_ok(fixture.move('dubai')=0,'a customer changes no address');

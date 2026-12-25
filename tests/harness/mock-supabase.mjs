@@ -90,7 +90,7 @@ export const warehouseAddresses = () => [
   { id: 'china-sea', label: 'China Foshan General / Sea warehouse', supplier_note: null, phones: [], map_url: null, pickup_hours: null, closed_days: [], fields: [] },
   { id: 'usa', label: 'USA warehouse', supplier_note: null, phones: [], map_url: null, pickup_hours: null, closed_days: [], fields: [] },
   { id: 'erbil', label: 'Erbil pickup office', supplier_note: null, phones: ['+964 751 727 1686', '+964 750 429 1341', '+964 750 768 1884'],
-    map_url: 'https://maps.app.goo.gl/voDBiX3PwevoDjWJ8', pickup_hours: null, closed_days: [], fields: [
+    map_url: 'https://maps.app.goo.gl/voDBiX3PwevoDjWJ8', pickup_hours: '09:00–17:00', closed_days: [5], fields: [
       { key: 'address', label: 'Address', value: {
         ckb: 'هەولێر، شەقامی 120 مەتری، هەولێری نوێ، تەنیشت پەیمانگای گەشە',
         ar: 'أربيل، شارع 120 متري، هوليري نوي، بجوار معهد گەشە',
