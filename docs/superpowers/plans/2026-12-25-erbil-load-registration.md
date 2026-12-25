@@ -74,7 +74,7 @@ Erbil list), `gc-staff-cargo-loads-20261211.js` (button and facts on the load pa
 
 - [x] Browser suite first (phone width): who sees the buttons; the load form with days; the used number; the goods form with
   customer, price, unusual number, lost answer, existing line, photos, days; delete; three languages; light and dark.
-- [ ] Code; suite passes in Chromium and WebKit; the other load suites still pass; commit.
+- [x] Code; suite passes in Chromium and WebKit; the other load suites still pass; commit.
 
 ## Task 4: customer page
 
@@ -85,5 +85,5 @@ Erbil list), `gc-staff-cargo-loads-20261211.js` (button and facts on the load pa
 
 ## Task 5: finish
 
-- [ ] `npm test`, contracts, build, affected suites in both engines, SQL suites; draft pull request; pictures to the owner.
+- [x] `npm test`, contracts, build, affected suites in both engines, SQL suites; draft pull request; pictures to the owner.
 - [ ] After the owner's yes: migration, function, merge, live checks.
