@@ -1099,10 +1099,9 @@ main { padding: 24px 24px 52px; }
 .settings-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 16px; border-radius: 14px; background: var(--warn-soft); color: var(--text); font-size: 14px; font-weight: 600; }
 .settings-note .btn { min-height: 44px; margin-inline-start: auto; }
 #deviceAlerts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; outline: none; }
-#deviceAlerts .card-head { margin: 0; }
-/* An empty message takes no room, and stays in place for screen readers. */
-.settings .form-msg:empty { min-height: 0; margin-top: -14px; }
-#deviceAlerts .form-msg:empty { margin-top: -12px; }
+.settings #deviceAlerts .card-head { margin: 0 0 2px; }
+/* An empty message takes neither room nor a gap, and stays in place for screen readers. */
+.settings .form-msg:empty { position: absolute; min-height: 0; }
 #deviceAlerts .btn { min-height: 48px; }
 #deviceAlerts .btn.primary { min-height: 52px; border-radius: 14px; font-size: 16px; }
 #deviceAlerts .btn.sm { min-height: 44px; }
