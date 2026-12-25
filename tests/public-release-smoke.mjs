@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { LANGS, PAGES, pageUrl, renderPage } from '../scripts/public-pages/render.mjs';
 
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const index = read('index.html');
@@ -86,10 +87,10 @@ const [wwwHome, wwwDeep, wwwSlashes, apexHome, pagesHome] = await Promise.all([
   visit('https://globall-cloud.pages.dev/'),
 ]);
 const servicePages = await Promise.all(['/services', '/services?ref=ad', '/services-old', '/tracking'].map((address) => visit('https://globallcloud.com' + address)));
-const seoPages = [...read('functions/_middleware.js').match(/PUBLIC_SEO_PATHS = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+const servedPages = await Promise.all(LANGS.flatMap((lang) => PAGES.map(async (page) => (await visit('https://globallcloud.com' + pageUrl(lang, page))).status)));
 const checks = [
-  ['the home page links to every public service page, and each page exists', seoPages.length === 6 &&
-    seoPages.every((page) => index.includes(`<a href="${page}">`) && read(page.slice(1) + 'index.html').includes('<h1'))],
+  ['the home page links to every public page, and each page is written and served', servedPages.length === 18 && servedPages.every((status) => status === 200) &&
+    PAGES.every((page) => index.includes(`<a href="${pageUrl('ckb', page)}">`)) && LANGS.every((lang) => PAGES.every((page) => renderPage(lang, page).includes('<h1')))],
   ['/services opens the services page, while retired service pages and /tracking keep their redirects', servicePages.every((r) => r.status === 301) &&
     servicePages.map((r) => r.headers.get('location')).join(' ') === '/services/ /services/?ref=ad / /#track'],
   ['www.globallcloud.com sends visitors to the same page on globallcloud.com', [wwwHome, wwwDeep].every((r) => r.status === 301 && r.headers.get('cache-control') === 'public, max-age=3600') &&
@@ -113,7 +114,7 @@ const checks = [
   ['robots.txt keeps Staff routes out of search', robots.includes('Disallow: /staff')],
   ['codes inside notification and message text keep ASCII digits and left-to-right order', notice.includes('<bdi class="ltr">GC-2026-4F7A21C9</bdi>') && notice.includes('<bdi class="ltr">INV-2026-0157</bdi>') && notice.includes('<bdi class="ltr">GC-1005</bdi>')],
   ['free text stays escaped when codes are isolated', notice.includes('&lt;img src=x onerror=alert(1)&gt;') && !notice.includes('<img')],
-  ['notifications, messages and the timeline render free text through the code-safe helper', ['${text(uiText(item.title', '${text(compact ?', '${text(message.body)}', '${text(event.note)}'].every((part) => portalJs.includes(part))],
+  ['notifications, messages and the timeline render free text through the code-safe helper', ['${text(uiText(item.title', '${text(body)}', '${text(message.body)}', '${text(event.note)}'].every((part) => portalJs.includes(part))],
   ['every status reads as words, never as a raw key', helpers.statusInfo('at_warehouse')[0] === 'لە کۆگایە' && helpers.statusInfo('loading_bay')[0] === 'loading bay' && helpers.statusInfo('')[0] === '—'],
   ['quote requests from China offer air and sea with every product type', chinaAir.modes.join() === 'air,sea' && chinaSea.products.length === chinaAir.products.length && chinaAir.products.includes('General Cargo (No Battery/Screen)') && chinaAir.products.includes('Other')],
   ['quote requests from the USA offer air only', usaAir.modes.join() === 'air'],

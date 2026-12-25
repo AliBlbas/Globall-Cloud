@@ -31,7 +31,8 @@ for (const surface of ['portal', 'staff']) {
     assert.ok(!unique.has(key), 'Duplicate UI message: ' + key);
     unique.add(key);
     assert.doesNotMatch(en, /[\u0600-\u06ff]/, key);
-    assert.doesNotMatch(ar, /[پچڤڕڵۆێەکگژی]/, key);
+    // The institute next to the Erbil office keeps its own name, گەشە, as on the invoices.
+    assert.doesNotMatch(ar.replace('معهد گەشە', ''), /[پچڤڕڵۆێەکگژی]/, key);
     const ids = slots(key);
     assert.deepEqual(ids, ids.map((_, i) => i), key);
     for (const [code, target] of Object.entries({ en, ar, ckb })) {

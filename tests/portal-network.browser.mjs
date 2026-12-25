@@ -69,17 +69,17 @@ try {
   await page.goto('/#shipments');
   await retry.waitFor();
   assert.equal(reads,1);
-  await page.locator('#shipmentList .ship').first().waitFor();
+  await page.locator('#shipmentList .load-card').first().waitFor();
   await ready();
   assert.equal(reads,2,'one safe read after a transient failure');
-  const initial=await page.locator('#shipmentList .ship').count();
+  const initial=await page.locator('#shipmentList .load-card').count();
   const balance=await page.locator('#kpiDue').textContent();
   assert.ok(initial && balance);
   for(const mode of ['cut','empty']){
     next=mode;
     await refresh();
     await retry.waitFor();
-    assert.equal(await page.locator('#shipmentList .ship').count(),initial);
+    assert.equal(await page.locator('#shipmentList .load-card').count(),initial);
     assert.equal(await page.locator('#kpiDue').textContent(),balance);
     await retry.click();
     await ready();
@@ -156,7 +156,7 @@ try {
   await page.waitForTimeout(480);
   assert.equal(reads,beforeHang+4);
   assert.equal(await retry.count(),0);
-  assert.equal(await page.locator('#shipmentList .ship').count(),0);
+  assert.equal(await page.locator('#shipmentList .load-card').count(),0);
   assert.notEqual(await name.inputValue(),'Confirmed profile');
   assert.notEqual(await name.inputValue(),'Private edit');
   assert.ok(await alert.locator('a').isVisible());
