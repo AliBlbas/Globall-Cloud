@@ -238,6 +238,8 @@
     detailReturn: null,
     detailRoute: '',
     detailScope: '',
+    detailSnapshot: null,
+    detailLanguage: '',
     shipmentFilter: 'all',
     cargoFilter: 'all',
     search: '',
@@ -2495,7 +2497,46 @@
     const bbox = [lo - d, la - d / 2, lo + d, la + d / 2].map((v) => v.toFixed(4)).join(',');
     return `<iframe class="map-frame" title="شوێنی بار لەسەر نەخشە" loading="lazy" referrerpolicy="no-referrer" src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&amp;layer=mapnik&amp;marker=${la.toFixed(5)},${lo.toFixed(5)}"></iframe>`;
   };
-  const openShipment = (id) => {
+  // A refreshed account or language should update already-open details.
+  // Keep an authorized, in-progress parcel choice mounted (same retry key and
+  // typed fields), rather than reissuing it or clicking a replacement control.
+  const drawDrawerBody = (html, refresh, keepChoice = true) => {
+    const host = byId('drawerBody');
+    if (!refresh) { host.innerHTML = html; return; }
+    const top = host.scrollTop;
+    const focused = host.contains(document.activeElement) ? document.activeElement : null;
+    const journey = openJourney && host.contains(openJourney.button) ? openJourney : null;
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    if (journey) {
+      const type = journey.button.dataset.onward ? 'onward' : 'journey';
+      const next = keepChoice && [...template.content.querySelectorAll('[data-' + type + ']')]
+        .find(button => button.dataset[type] === journey.button.dataset[type]);
+      const nextBody = next && next.closest('[data-parcel-detail]')?.querySelector('[data-journey-body]');
+      if (nextBody) {
+        nextBody.replaceWith(journey.body);
+        next.setAttribute('aria-expanded','true');
+        journey.button = next;
+      } else closeJourney();
+    }
+    // Restore focus by the exact surviving control, or the equivalent action
+    // if it was outside the retained form. Never focus a different record.
+    let target = focused && template.content.contains(focused) ? focused : null;
+    if (!target && focused) {
+      const keys = ['onward','journey','openCare','target','source','item','document','finDetail','payInvoice','finPdf','detailLink']
+        .filter(key => Object.hasOwn(focused.dataset,key));
+      if (keys.length) {
+        const matches = [...template.content.querySelectorAll('button,a')]
+          .filter(el => el.tagName === focused.tagName && keys.every(key => el.dataset[key] === focused.dataset[key]) &&
+            (focused.tagName !== 'A' || el.getAttribute('href') === focused.getAttribute('href')));
+        if (matches.length === 1) target = matches[0];
+      }
+    }
+    host.replaceChildren(template.content);
+    if (focused) (target || byId('drawer').querySelector('button[data-close-drawer]'))?.focus({preventScroll:true});
+    host.scrollTop = top;
+  };
+  const openShipment = (id, { refresh = false, keepChoice = true } = {}) => {
     if (!state.workspace || !state.data || state.accountBlocked || state.resetting || state.signingOut) return;
     const shipment = (data().shipments || []).find((item) => String(item.id) === String(id));
     if (!shipment) return;
@@ -2515,7 +2556,7 @@
     byId('drawerEyebrow').textContent = `${modeLabel(shipment.transport_mode)} · ${place(shipment.origin_key)} ← ${place(shipment.dest_key)}`;
     byId('drawerTitle').dir = 'ltr';
     byId('drawerTitle').textContent = shipment.tracking_id || sid;
-    byId('drawerBody').innerHTML = `
+    drawDrawerBody(`
       <section class="card">${stepsHtml(index)}${arrivalSlot('shipment',shipment)}${serviceActions('shipment',sid)}
         ${detailAddress()?.kind === 'shipment' ? '' : detailLink('shipment', sid, ct('بەستەری وردەکاری بار','رابط تفاصيل الشحنة','Shipment detail link'))}</section>
       ${shipment.is_consolidated ? '<div class="banner">ئەمە بارێکی کۆکراوەیە؛ تەنها کاڵا و زانیاریی تایبەت بە هەژماری خۆت پیشان دەدرێت.</div>' : ''}
@@ -2538,8 +2579,8 @@
       ${invoices.length ? `<section class="card" dir="${finDir()}" lang="${financeLang}"><header class="card-head"><h3>${ft('invoices')}</h3></header><div class="stack">${invoices.map(inv => `<div class="row-item"><div class="row"><button type="button" class="fin-link" data-fin-detail="${esc(inv.id)}"><bdi>${esc(inv.invoice_number || ft('invoice'))}</bdi></button>${finPill(inv.status)}</div><div class="meta">${finMoney(inv, inv.total)}<span>${ft('balance')} ${isBillable(inv) ? finMoney(inv, invoiceDue(inv)) : '—'}</span></div>${invoiceButton(inv)}</div>`).join('')}</div></section>` : ''}
       ${docs.length ? `<section class="card"><header class="card-head"><h3>بەڵگەنامەکان</h3></header><div class="stack">${docs.map(documentHtml).join('')}</div></section>` : ''}
       ${pods.length ? `<section class="card"><header class="card-head"><h3>بەڵگەی گەیاندن</h3></header><div class="stack">${pods.map(podHtml).join('')}</div></section>` : ''}
-    `;
-    showDrawer();
+    `, refresh, keepChoice);
+    if (!refresh) showDrawer();
   };
   const showDrawer = (trigger = document.activeElement) => {
     drawerReturnFocus = trigger;
@@ -2596,17 +2637,20 @@
       return;
     }
     const scope = JSON.stringify((route.kind === 'load' ? owned : [owned]).map(row => String(row.id)).sort());
-    if (state.detailRoute === route.key && !byId('drawer').hidden) {
-      if (state.detailScope === scope) return;
-      // A changed set of authorized lines must never leave an old line visible.
-      closeDrawer({ preserveAddress: true });
-    }
+    const language = window.GCLocale?.lang || 'ckb';
+    const refresh = state.detailRoute === route.key && !byId('drawer').hidden;
+    const keepChoice = state.detailScope === scope;
+    if (refresh && keepChoice && state.detailSnapshot === state.data && state.detailLanguage === language) return;
+    // Same IDs may have new status, measurements, links or receipt evidence.
+    // A changed authorized scope must also discard any old in-progress action.
     const trigger = state.detailReturn?.trigger;
     state.detailRoute = route.key;
     state.detailScope = scope;
+    state.detailSnapshot = state.data;
+    state.detailLanguage = language;
     if (route.kind === 'shipment') {
-      openShipment(owned.id);
-      if (trigger) drawerReturnFocus = trigger;
+      openShipment(owned.id, { refresh, keepChoice });
+      if (!refresh && trigger) drawerReturnFocus = trigger;
     } else {
       byId('drawerTitle').removeAttribute('dir');
       if (route.kind === 'load') {
@@ -2614,15 +2658,16 @@
         byId('drawerTitle').textContent = ct('بار','شحنة','Load') + ' ' + (owned[0].load_code || '—');
         // Do not combine invoice and cargo balances, or equate transport arrival
         // with an individual goods receipt. Each existing line keeps its own stages.
-        byId('drawerBody').innerHTML = onwardAction(owned) + owned.map(cargoLineHtml).join('');
+        drawDrawerBody(onwardAction(owned) + owned.map(cargoLineHtml).join(''), refresh, keepChoice);
       } else {
         byId('drawerEyebrow').textContent = ct('پسوولەی کۆگا','إيصال المستودع','Warehouse receipt');
         byId('drawerTitle').textContent = owned.batch_code || ct('پسوولە','إيصال','Receipt');
-        byId('drawerBody').innerHTML = receiptHtml(owned, { detail: true });
+        drawDrawerBody(receiptHtml(owned, { detail: true }), refresh, keepChoice);
       }
-      showDrawer(trigger);
+      if (!refresh) showDrawer(trigger);
     }
-    byId('drawerBody').scrollTop = 0;
+    if (refresh) care?.labels();
+    else byId('drawerBody').scrollTop = 0;
   };
   const closeDrawer = ({ preserveAddress = false } = {}) => {
     if (byId('drawer').hidden) return;
@@ -2631,6 +2676,8 @@
     const restore = !preserveAddress && state.detailRoute && route?.key === state.detailRoute;
     state.detailRoute = '';
     state.detailScope = '';
+    state.detailSnapshot = null;
+    state.detailLanguage = '';
     if (!preserveAddress) state.detailReturn = null;
     const body = byId('drawerBody');
     if (openJourney && body.contains(openJourney.button)) closeJourney();
@@ -3834,6 +3881,7 @@
       for (const button of byId('drawerBody').querySelectorAll('[data-onward]')) {
         button.querySelector('strong').textContent = onwardLabel(button.dataset.choice);
       }
+      openAddress();
     }
     if (!state.data && state.loading) localizeFinance();
     else renderFinance();
