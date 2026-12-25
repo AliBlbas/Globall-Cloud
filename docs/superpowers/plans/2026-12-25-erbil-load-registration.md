@@ -41,9 +41,9 @@ database function (line, stickers, arrival, weight and price together). A new st
 - Errors: `gc_forbidden`, `cargo_load_not_found`, `cargo_load_closed`, `cargo_load_not_arrived`, `cargo_register_invalid`,
   `cargo_register_weight`, `cargo_register_changed`, `cargo_already_delivered`, `cargo_goods_out`, `cargo_load_not_empty`.
 
-- [ ] Fixture and tests first; run them on PostgreSQL 17 and see them fail because the function is missing.
-- [ ] Migration; the suite passes; the other SQL suites still pass.
-- [ ] Commit.
+- [x] Fixture and tests first; run them on PostgreSQL 17 and see them fail because the function is missing.
+- [x] Migration; the suite passes; the other SQL suites still pass.
+- [x] Commit.
 
 ## Task 2: server function
 
@@ -61,7 +61,7 @@ database function (line, stickers, arrival, weight and price together). A new st
 - `delete_item` of a line registered in Erbil also removes its arrival notices.
 - The dashboard's cartons per day leave out stickers made in Erbil.
 
-- [ ] Tests first for each action, role and error; then the code; `npm test` and the contracts pass; commit.
+- [x] Tests first for each action, role and error; then the code; `npm test` and the contracts pass; commit.
 
 ## Task 3: staff page
 
@@ -70,17 +70,18 @@ Erbil list), `gc-staff-cargo-loads-20261211.js` (button and facts on the load pa
 `gc-cargo-ops-20261212.css` (`gcer-*`), `app/messages-staff.js`; create `tests/erbil-register.browser.mjs`; add it to
 `scripts/test-warehouse-release.sh`.
 
-**Produces:** `window.gcErbilRegister = { load(existing), goods(load) }`.
+**Produces:** `window.gcErbilRegister = { load(existing, open), goods(load), card(load, items) }`.
 
-- [ ] Browser suite first (phone width): who sees the buttons; the load form with days; the used number; the goods form with
+- [x] Browser suite first (phone width): who sees the buttons; the load form with days; the used number; the goods form with
   customer, price, unusual number, lost answer, existing line, photos, days; delete; three languages; light and dark.
 - [ ] Code; suite passes in Chromium and WebKit; the other load suites still pass; commit.
 
 ## Task 4: customer page
 
-**Files:** `app/parcel-journey.js`, its browser test.
+**Files:** `app/parcel-journey.js`, `app/portal.js`, their browser tests.
 
-- [ ] "Received at origin" is left out when that day is not before the Erbil scan; test first; commit.
+- [x] "Received at origin" is left out when that day is not before the Erbil scan; test first; commit.
+- [x] Goods that came in pieces are counted in pieces, not as "0 cartons"; test first; commit.
 
 ## Task 5: finish
 

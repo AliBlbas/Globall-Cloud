@@ -18,7 +18,7 @@
   const input = (id, attrs, value = '') => '<input id="' + id + '" class="field" autocomplete="off" value="' + esc(value ?? '') + '" ' + attrs + '>';
   // "12 / 40 کارتۆن" is one text: every language puts its own form of the word, and the figures keep their order.
   const amountOf = (figures, word) => '<span>\u2066' + figures + '\u2069 ' + word + '</span>';
-  const NUMBER = 'dir="ltr" inputmode="decimal" maxlength="12" enterkeyhint="next"';
+  const NUMBER = 'dir="ltr" inputmode="decimal" maxlength="12"', COUNT = NUMBER.replace('decimal', 'numeric') + ' enterkeyhint="next"';
 
   // Iraq keeps one time all year. The day of Erbil counts, wherever the phone is.
   const erbilDay = v => new Date(new Date(v).getTime() + 3 * 3600_000).toISOString().slice(0, 10);
@@ -115,7 +115,7 @@
       + '</div><fieldset class="gcer-days" data-er-days><legend>کاڵای چەندی مانگی تێدایە؟</legend><div class="gcer-month">'
       + btn('‹', 'data-er-month="-1" aria-label="مانگی پێشوو"', 'ghost') + '<b data-er-title aria-live="polite"></b>' + btn('›', 'data-er-month="1" aria-label="مانگی داهاتوو"', 'ghost')
       + '</div><div class="gcer-week" data-er-grid></div><p data-er-chosen></p></fieldset><div class="gcer-grid">'
-      + box('gcerCartons', 'کۆی کارتۆن', input('gcerCartons', NUMBER, E.declared_cartons)) + box('gcerKg', 'کۆی کێش (kg)', input('gcerKg', NUMBER, E.declared_weight_kg))
+      + box('gcerCartons', 'کۆی کارتۆن', input('gcerCartons', COUNT, E.declared_cartons)) + box('gcerKg', 'کۆی کێش (kg)', input('gcerKg', NUMBER, E.declared_weight_kg))
       + '<div data-er-volume>' + box('gcerCbm', 'کۆی قەبارە (CBM)', input('gcerCbm', NUMBER, E.declared_cbm)) + '</div></div>'
       + '<details' + (E.shipped_at || E.notes ? ' open' : '') + '><summary>زیاتر</summary><div class="gcer-grid">'
       + box('gcerShipped', 'ڕۆژی بەڕێکەوتن', input('gcerShipped', 'type="date" max="' + today + '"', E.shipped_at ? erbilDay(E.shipped_at) : ''))
@@ -229,8 +229,8 @@
       + '<label class="gl-check"><input type="checkbox" data-er-nocode> کڕیاری بێ کۆد (کۆمپانیا یان ناوی دیکە)</label>'
       + '<div data-er-named hidden>' + box('gcerName', 'ناوی کڕیار', input('gcerName', 'maxlength="120" enterkeyhint="next"')) + '</div></div>'
       + '<div class="gcer-grid">' + box('gcerType', 'جۆری کاڵا', input('gcerType', 'dir="ltr" list="gcerTypes" maxlength="40" enterkeyhint="next"') + '<datalist id="gcerTypes"></datalist>', 'gcer-wide')
-      + box('gcerBoxes', 'کارتۆن', input('gcerBoxes', NUMBER)) + box('gcerPieces', 'دانە', input('gcerPieces', NUMBER))
-      + (byCbm ? box('gcerVolume', 'قەبارە (CBM)', input('gcerVolume', NUMBER)) : '') + box('gcerWeight', 'کێش (kg)', input('gcerWeight', NUMBER))
+      + box('gcerBoxes', 'کارتۆن', input('gcerBoxes', COUNT)) + box('gcerPieces', 'دانە', input('gcerPieces', COUNT))
+      + (byCbm ? box('gcerVolume', 'قەبارە (CBM)', input('gcerVolume', NUMBER + ' enterkeyhint="next"')) : '') + box('gcerWeight', 'کێش (kg)', input('gcerWeight', NUMBER))
       + box('gcerRate', '<span>نرخ</span> ' + U('$/' + unit), input('gcerRate', NUMBER)) + '</div>'
       + (days.length > 1 ? '<fieldset class="gcer-days"><legend>کاڵای چەندی مانگە؟</legend><div class="gcer-picks">'
         + days.map(d => btn(U(short(d)), 'data-er-pick="' + d + '" aria-pressed="false"')).join('') + '</div></fieldset>' : '')
@@ -244,7 +244,7 @@
     const gc = q('#gcerGc'), owns = q('[data-er-customer]'), nocode = q('[data-er-nocode]'), name = q('#gcerName'), type = q('#gcerType'), boxes = q('#gcerBoxes'), pieces = q('#gcerPieces');
     const volume = q('#gcerVolume'), weight = q('#gcerWeight'), rate = q('#gcerRate'), first = volume || weight, twinBox = q('[data-er-twin]'), photos = kit.bindPhotos(form, 'gcerPhoto');
     let customer = null, asked = '', looking = null, timer = 0;       // who the code belongs to
-    let prices = {}, sure = '', addTo = null, request = '', sent = '';
+    let prices = {}, sure = '', addTo = null, request = '', sent = '', usualType = '';
 
     kit.api('?view=rates&origin=' + R.origin + '&mode=' + R.mode, { actorId: owner }).then(r => {
       const types = r.types || [];
@@ -337,7 +337,7 @@
       twinBox.innerHTML = '<div class="gcer-twin">' + html + '</div>';
       twinBox.querySelector('[data-er-add]')?.addEventListener('click', () => { addTo = line.id; save(); });
       twinBox.querySelector('[data-er-as]')?.addEventListener('click', e => {
-        type.value = e.currentTarget.dataset.erAs;
+        usualType = v.type; type.value = e.currentTarget.dataset.erAs;
         if (!rate.value.trim() && line.rate_usd_per_kg != null) rate.value = String(line.rate_usd_per_kg);   // the new name has no price of its own
         save();
       });
@@ -369,7 +369,7 @@
           return say('ئەم ژمارەیە ئاسایی دیار نییە. ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.', 'warn');
         }
         const twin = lines.find(i => i.item_type === v.type && (customer ? i.directory_customer_id === customer.id : !i.directory_customer_id && nameKey(i.customer_label) === nameKey(v.label)));
-        if (twin && (addTo !== twin.id || twin.locked || twin.delivered_at || (measured(twin) && !measure({ cbm: v.cbm, weight_kg: v.weight })))) return showTwin(twin, v);
+        if (twin && (addTo !== twin.id || (measured(twin) && !measure({ cbm: v.cbm, weight_kg: v.weight })))) return showTwin(twin, v);
         if (twin && !measured(twin)) v.weight = v.cbm = null;       // weighed later, as a whole
         title = customer?.gc_code || v.label;
         held = document.activeElement; lock(true); say('دەنێردرێت…');
@@ -390,6 +390,7 @@
         } catch (e) {
           const { code: why, line } = e?.body || {};
           if (!line && !['goods_out', 'already_delivered', 'register_weight', 'line_changed'].includes(why)) throw e;
+          addTo = null;                // the goods are not as staff saw them, so staff are asked again
           if (line) lines = lines.filter(i => i.id !== line.id).concat(line);
           else if (why === 'goods_out' || why === 'already_delivered') twin.locked = why === 'goods_out' ? 'out' : 'delivered';
           else { lines = (await read()).items; throw e; }       // someone weighed or removed it a moment ago
@@ -403,7 +404,8 @@
         if (!shown()) return;
         // The next customer often has the same type from the same days.
         for (const field of [gc, name, boxes, pieces, volume, weight, rate]) if (field) field.value = '';
-        type.value = v.type; nocode.checked = false; photos.reset();
+        type.value = usualType || reply.item.item_type; usualType = '';
+        nocode.checked = false; photos.reset();
         say(); draw();
         after = () => { named(); lookup(); gc.focus(); };
       } catch (e) {
@@ -417,7 +419,7 @@
     }
     // A change after an answer is a new question.
     const edited = () => { addTo = null; say(); twinBox.innerHTML = ''; amount(); };
-    form.addEventListener('input', e => { if (e.target.type !== 'file') { sure = ''; edited(); } });
+    form.addEventListener('input', e => { if (e.target === type) usualType = ''; if (e.target.type !== 'file') { sure = ''; edited(); } });
     form.addEventListener('submit', e => { e.preventDefault(); save(); });
     form.addEventListener('click', e => {
       const b = e.target.closest('[data-er-pick]');
