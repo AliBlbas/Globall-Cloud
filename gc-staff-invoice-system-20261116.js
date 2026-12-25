@@ -20,7 +20,7 @@
     printLabels: ['چاپی ستیکەرەکان', 'طباعة الملصقات', 'Print labels'],
     labelCheck: ['ناو، ناونیشان و ژمارەی کارتۆنەکانم بەراورد کرد لەگەڵ باری ئامادەی ناردن.', 'تحققت من الاسم والعنوان وعدد الصناديق للشحنة المعدّة للإرسال.', 'I verified the recipient, address and actual carton count for this delivery.'],
     labelHint: ['کۆی ئینڤۆیس تەنها لە یەکەمە؛ بە مانای پارەی وەرگرتن نییە. ئەمە تۆماری ناردن یان وەرگرتن نییە.', 'إجمالي الفاتورة على الملصق الأول فقط، وليس مبلغ التحصيل. الطباعة لا تسجّل إرسالاً أو استلاماً.', 'Invoice total appears only on label 1; not cash to collect. Printing does not record dispatch or receipt.'],
-    labelInvalid: ['ستیکەر ئامادە نەبوو. ئینڤۆیسی دەرچوو، ناونیشان، ناو، بڕ و ١–٥٠٠ کارتۆنی پشتڕاستکراو پێویستن.', 'تعذّر إعداد الملصق. يلزم فاتورة صادرة واسم وعنوان ومبلغ و١–٥٠٠ صندوقاً مؤكداً.', 'Cannot prepare labels: an issued invoice, name, address, total and 1–500 confirmed cartons are required.'],
+    labelInvalid: ['ستیکەر ئامادە نەبوو. ئینڤۆیسی دەرچوو، ناونیشان، ناو، بڕ و 1–500 کارتۆنی پشتڕاستکراو پێویستن.', 'تعذّر إعداد الملصق. يلزم فاتورة صادرة واسم وعنوان ومبلغ و1–500 صندوقاً مؤكداً.', 'Cannot prepare labels: an issued invoice, name, address, total and 1–500 confirmed cartons are required.'],
 
     latest: ['گەڕان لە پسووڵە بارکراوەکان. دەتوانیت کۆنترەکانیش بهێنیت.', 'ابحث في الفواتير المحمّلة أو حمّل الأقدم.', 'Search loaded invoices or load older ones.'],
     prevPage: ['پێشوو', 'السابق', 'Previous'],
