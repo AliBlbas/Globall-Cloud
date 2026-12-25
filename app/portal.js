@@ -1608,21 +1608,19 @@
     const acc = data().cargo_account;
     const payments = Array.isArray(acc?.payments) ? acc.payments : [];
     const due = Number(acc?.due_usd) || 0;
-    for (const box of [byId('finCargo')]) {
-      const opened = box.querySelector('details')?.open;
-      box.hidden = state.accountBlocked || !acc || !(Number(acc.billed_usd) > 0 || payments.length || Number(acc.unpriced_lines) > 0);
-      if (box.hidden) { box.innerHTML = ''; continue; }
-      box.innerHTML = `<div class="cargo-account-head">
+    const box = byId('finCargo'), opened = box.querySelector('details')?.open;
+    box.hidden = state.accountBlocked || !acc || !(Number(acc.billed_usd) > 0 || payments.length || Number(acc.unpriced_lines) > 0);
+    if (box.hidden) { box.replaceChildren(); return; }
+    box.innerHTML = `<div class="cargo-account-head">
         <div><p class="eyebrow">${ft('cargo')}</p><strong class="${due > 0 ? 'is-due' : 'is-clear'}">${due ? `${ft(due > 0 ? 'balance' : 'credit')} ${ltrText(usd(Math.abs(due)))}` : ft('noDebt')}</strong></div>
         <dl class="facts">
           <div><dt>${ft('total')}</dt><dd>${ltrText(usd(acc.billed_usd))}</dd></div>
           <div><dt>${ft('paidTotal')}</dt><dd>${ltrText(usd(acc.paid_usd))}</dd></div>
         </dl>
       </div>
-      ${box.id === 'finCargo' ? `<p class="fine">${ft('cargoHint')}</p>` : ''}
+      <p class="fine">${ft('cargoHint')}</p>
       ${Number(acc.unpriced_lines) > 0 ? `<p class="fine">${ltrText(num(acc.unpriced_lines, 0))} ${ft('unpriced')}</p>` : ''}
       ${payments.length ? `<details class="cargo-payments" ${opened ? 'open' : ''}><summary>${ft('payments')} (${ltrText(num(payments.length, 0))})</summary><ul>${payments.map(payment => `<li><span>${esc(finDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(ft(payment.method) || ft('other'))}${payment.load_code ? ` · ${ft('load')} ${ltrText(payment.load_code)}` : ''}</small>${payment.id&&Number(payment.amount)>0?pdfControl('cargo_receipt',payment.id):''}</li>`).join('')}</ul></details>` : ''}`;
-    }
   };
   /* Pre-alerts: tracking numbers the customer registers before the parcel reaches the
      warehouse (customer-self prealert_add / prealert_cancel). The origin scan matches
