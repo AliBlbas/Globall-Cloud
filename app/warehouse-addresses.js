@@ -13,7 +13,7 @@ const words = {
   copyAll: ['کۆپیکردنی هەموو ناونیشانەکە', 'نسخ العنوان كاملًا', 'Copy the whole address'],
   copySeller: ['کۆپیکردن بۆ فرۆشیار', 'نسخ للبائع', 'Copy for the seller'],
   allCopied: ['هەموو ناونیشانەکە کۆپی کرا.', 'تم نسخ العنوان كاملًا.', 'The whole address is copied.'],
-  note: ['ئەم داواکارییەش لەگەڵیدا دەچێت: فرۆشیار ناو و ژمارەی کاڵاکە بنووسێت، و ئایا پاتری، شلە یان کرێمی تێدایە. ئەگەر ڕوون نەبێت، لەوانەیە کۆگا وەرینەگرێت.', 'يُرسل معه هذا الطلب: أن يكتب البائع اسم البضاعة وعددها، وهل فيها بطارية أو سائل أو كريم. إن لم يكن ذلك واضحًا قد يرفضها المستودع.', 'This request goes with it: the seller writes what the goods are, how many, and whether there is a battery, liquid or cream inside. If that is not clear the warehouse may refuse them.'],
+  note: ['ئەم داواکارییەش لەگەڵیدا دەچێت: فرۆشیار ناو و ژمارەی کاڵاکە بنووسێت، و ئایا باتری، شلە یان کرێمی تێدایە. ئەگەر ڕوون نەبێت، لەوانەیە کۆگا وەرینەگرێت.', 'يُرسل معه هذا الطلب: أن يكتب البائع اسم البضاعة وعددها، وهل فيها بطارية أو سائل أو كريم. إن لم يكن ذلك واضحًا قد يرفضها المستودع.', 'This request goes with it: the seller writes what the goods are, how many, and whether there is a battery, liquid or cream inside. If that is not clear the warehouse may refuse them.'],
   about: ['زانیاری کۆگا', 'معلومات المستودع', 'About this warehouse'],
   hours: ['کاتی کارکردن', 'ساعات العمل', 'Opening hours'],
   closed: ['{days} داخراوە', 'مغلق: {days}', 'Closed: {days}'],

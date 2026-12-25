@@ -176,7 +176,7 @@ try {
     const text = await words(book(page));
     assert.match(text, /کۆپیکردن بۆ فرۆشیار/);
     assert.match(text, /是否带内置电池或者液体或者膏体/, 'the customer sees what is sent');
-    assert.match(text, /پاتری/, 'and reads in their own language what it asks');
+    assert.match(text, /باتری/, 'and reads in their own language what it asks');
     assert.equal(await book(page).locator('a[href^="tel:"]').getAttribute('href'), 'tel:+8618128741185');
     await done(run);
     console.log('✓ China by air is one text for the seller, with the code and the question about the goods');
