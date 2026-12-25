@@ -188,32 +188,62 @@
           <p class="auth-note">دوای ئەمە هەموو جارێک بە کۆدی GC و ئەم وشەی نهێنییە دەچیتە ژوورەوە. وشەی نهێنی بە کەس مەڵێ، ستافی Globall Cloud هەرگیز داوای ناکات.</p>
         </form>
       </div>
+      <!-- Days, addresses and phones are the ones in scripts/public-pages/facts.mjs; tests/public-pages.behavior.mjs compares them. -->
       <section class="public-trust" aria-labelledby="aboutSummary">
         <details class="public-about" id="about">
-          <summary id="aboutSummary"><span>دەربارەی Globall Cloud و خزمەتگوزاری و پشتیوانی</span><span class="public-about-toggle" aria-hidden="true">＋</span></summary>
+          <summary id="aboutSummary"><span>ماوەی گەیاندن، ناونیشان و تەلەفۆن</span><span class="public-about-toggle" aria-hidden="true">＋</span></summary>
           <div class="public-about-body">
-            <p class="public-about-lead">Globall Cloud پۆرتاڵێکی لۆجستیکە بۆ بەدواداچوون و بەڕێوەبردنی بارەکان لە چین، دوبەی و ئەمریکاوە بۆ هەولێر. ئێمە زانیارییە پشتڕاستکراوەکان بە ڕوونی دەخەینەڕوو و کاتی گەیاندن بە پێی ڕێگا و جۆری بار دیاری دەکەین.</p>
-            <div class="public-about-grid">
-              <article><strong>شوێنی خزمەتگوزاری</strong><span>کۆگا و ڕێگاکان: چین، دوبەی و ئەمریکا ← هەولێر. <a href="https://maps.app.goo.gl/KRD2Ew3DHxdzEMGy6?g_st=ic" target="_blank" rel="noopener noreferrer">بینینی لقی هەولێر لە Google Maps</a></span></article>
-              <article><strong>پەیوەندی</strong><span>WhatsApp و تەلەفۆن: <a href="https://wa.me/9647507577137" target="_blank" rel="noopener noreferrer" dir="ltr">+964 750 757 7137</a></span></article>
-              <article><strong>کاتژمێری کارکردن</strong><span>لە 9ی بەیانی تا 5ی ئێوارە، جگە لە ڕۆژانی هەینی.</span></article>
-              <article><strong>پارەدان</strong><span>پارەدانی ئۆنلاین بە QiCard و FIB بەم زووانە دەست پێ دەکات. پسوولەکانت لە پۆرتاڵدا دەبینیت.</span></article>
-              <article><strong>کاتی گەیاندن</strong><span>کاتەکە بەپێی ڕێگای گواستنەوە، جۆری بار و پەسەندکردنی کۆگا جیاوازە؛ ژمارەیەکی ساختە بەڵێن نادرێت.</span></article>
-              <article><strong>کاڵای قەدەغەکراو و مەرجدار</strong><span>کەلوپەلی پزیشکی وەرناگیرێت. بۆ باتری و شلەمەنی، MSDS ـی پێویستە.</span></article>
-              <article><strong>تواناکانی پۆرتاڵ</strong><span>شوێنی بار، وێنەی کۆگا، پسوولە، دارایی، بەدواداچوون و پەیام لە یەک شوێن.</span></article>
-            </div>
-            <div class="public-about-note"><strong>زانیاریی فەرمیی بەردەست نییە:</strong><span>ئیمەیڵی فەرمی لە سەرچاوەی پشتڕاستکراو بەردەست نییە. بۆ ناونیشانی لقی هەولێر، بەستەری Google Maps ـی سەرەوە بکەرەوە؛ بۆ زانیاریی نوێ، لە WhatsApp پەیوەندی بکە.</span></div>
+            <article><strong>ماوەی گەیاندن بۆ هەولێر</strong>
+              <dl class="public-about-days">
+                <div><dt>دوبەی، وشکانی</dt><dd data-days="dubai/land">6 بۆ 10 ڕۆژ</dd></div>
+                <div><dt>دوبەی، ئاسمانی</dt><dd data-days="dubai/air">3 بۆ 5 ڕۆژ</dd></div>
+                <div><dt>چین، ئاسمانی</dt><dd data-days="china/air">7 بۆ 10 ڕۆژ</dd></div>
+                <div><dt>چین، دەریایی</dt><dd data-days="china/sea">60 ڕۆژ</dd></div>
+                <div><dt>ئەمریکا، ئاسمانی</dt><dd data-days="usa/air">10 بۆ 15 ڕۆژ</dd></div>
+              </dl>
+              <p>ماوەکە نزیکەییە و لە ڕۆژی ڕۆیشتنی بارەکەوە دەژمێردرێت.</p>
+            </article>
+            <article data-place="dubai"><strong>کۆگای دوبەی</strong>
+              <address lang="en" dir="ltr" translate="no">Global Cloud – GCX Point Cargo &amp; Shipping LLC<br>Al Mulla Warehouses, Warehouse B-24<br>Street 5th, Al Qusais Industrial Area 1<br>Dubai, United Arab Emirates</address>
+              <p>کۆدی GC ـی خۆت لەگەڵ ناونیشانەکە بنووسە.</p>
+              <p><bdi dir="ltr">10:30–19:30</bdi> · <span>یەکشەممە داخراوە</span></p>
+              <div class="public-about-reach"><a href="https://maps.app.goo.gl/hahSgn97WpYL261d6" target="_blank" rel="noopener noreferrer">نەخشەی کۆگای دوبەی</a><a href="tel:+971507206201" dir="ltr">+971 50 720 6201</a><a href="tel:+971504511341" dir="ltr">+971 50 451 1341</a></div>
+            </article>
+            <article data-place="erbil"><strong>ئۆفیسی هەولێر</strong>
+              <address>هەولێر، شەقامی 120 مەتری، هەولێری نوێ، تەنیشت پەیمانگای گەشە</address>
+              <p><bdi dir="ltr">09:00–17:00</bdi> · <span>هەینی داخراوە</span></p>
+              <div class="public-about-reach"><a href="https://maps.app.goo.gl/voDBiX3PwevoDjWJ8" target="_blank" rel="noopener noreferrer">نەخشەی ئۆفیسی هەولێر</a><a href="tel:+9647517271686" dir="ltr">+964 751 727 1686</a><a href="tel:+9647504291341" dir="ltr">+964 750 429 1341</a><a href="tel:+9647507681884" dir="ltr">+964 750 768 1884</a></div>
+            </article>
+            <article><strong>پەیوەندی</strong><p>WhatsApp و تەلەفۆن: <a href="https://wa.me/9647507577137" target="_blank" rel="noopener noreferrer" dir="ltr">+964 750 757 7137</a></p></article>
+            <article><strong>پارەدان</strong><p>پارەدانی ئۆنلاین بە QiCard و FIB بەم زووانە دەست پێ دەکات. پسوولەکانت لە پۆرتاڵدا دەبینیت.</p></article>
+            <article><strong>کاڵای قەدەغەکراو و مەرجدار</strong><p>کەلوپەلی پزیشکی وەرناگیرێت. بۆ باتری و شلەمەنی، MSDS ـی پێویستە.</p></article>
           </div>
         </details>
       </section>
-      <!-- These pages are in Sorani only, so other languages do not see the links (portal-polish CSS). -->
-      <nav class="public-links" aria-label="پەڕەکانی Globall Cloud" translate="no">
+      <!-- The public pages, in the language of the visitor: portal-polish CSS shows one of the three. -->
+      <nav class="public-links" lang="ckb" aria-label="پەڕەکانی Globall Cloud" translate="no">
         <a href="/services/">خزمەتگوزارییەکان</a>
-        <a href="/pricing/">نرخ و پارەدان</a>
-        <a href="/tracking/">بەدواداچوونی بار</a>
+        <a href="/dubai-to-iraq/">دوبەی بۆ هەولێر</a>
         <a href="/china-to-erbil/">چین بۆ هەولێر</a>
-        <a href="/dubai-to-iraq/">دوبەی بۆ عێراق</a>
         <a href="/usa-to-erbil/">ئەمریکا بۆ هەولێر</a>
+        <a href="/tracking/">بەدواداچوونی بار</a>
+        <a href="/pricing/">نرخ و پارەدان</a>
+      </nav>
+      <nav class="public-links" lang="ar" aria-label="صفحات Globall Cloud" translate="no">
+        <a href="/ar/services/">خدماتنا</a>
+        <a href="/ar/dubai-to-iraq/">دبي إلى أربيل</a>
+        <a href="/ar/china-to-erbil/">الصين إلى أربيل</a>
+        <a href="/ar/usa-to-erbil/">أمريكا إلى أربيل</a>
+        <a href="/ar/tracking/">تتبع شحنة</a>
+        <a href="/ar/pricing/">الأسعار والدفع</a>
+      </nav>
+      <nav class="public-links" lang="en" aria-label="Globall Cloud pages" translate="no">
+        <a href="/en/services/">Services</a>
+        <a href="/en/dubai-to-iraq/">Dubai to Erbil</a>
+        <a href="/en/china-to-erbil/">China to Erbil</a>
+        <a href="/en/usa-to-erbil/">USA to Erbil</a>
+        <a href="/en/tracking/">Track shipment</a>
+        <a href="/en/pricing/">Prices and payment</a>
       </nav>
       <footer class="auth-foot">
         <span>© <span data-year></span> Globall Cloud</span>

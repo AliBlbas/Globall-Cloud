@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DUBAI, ERBIL, ROUTES, WHATSAPP } from '../scripts/public-pages/facts.mjs';
 import { LANGS, PAGES, pageUrl, publicFiles } from '../scripts/public-pages/render.mjs';
+import { PAGE, PLACES, WAYS } from '../scripts/public-pages/text.mjs';
 
 const SITE = 'https://globallcloud.com';
 const files = publicFiles();
@@ -124,6 +125,44 @@ for (const lang of LANGS) {
   assert.ok(links(section(page(lang, 'usa'), 'usa')).every(link => link.href.startsWith('https://wa.me/')), lang + ': the address in the USA comes from the staff');
 }
 console.log('✓ no price, no unconfirmed address, one language on each page');
+
+// --- The front page says the same --------------------------------------------------------------------------------------
+{
+  const home = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const rows = new Map();
+  new Function('window', readFileSync(new URL('../app/messages-portal.js', import.meta.url), 'utf8'))({ GCLocale: { register: list => { for (const [key, ...row] of list) rows.set(key, row); } } });
+  const about = home.match(/<details class="public-about"[\s\S]*?<\/details>/)[0];
+  for (const lang of LANGS) {
+    const at = 'front page in ' + lang, word = row => row[LANGS.indexOf(lang)];
+    // app/site-locale.js translates each text on its own, and leaves alone what is marked translate="no".
+    const html = about.replace(/(<address [^>]*translate="no"[\s\S]*?<\/address>)|>([^<]*\p{Script=Arabic}[^<]*)</gu, (all, kept, text) => {
+      if (kept || lang === 'ckb') return all;
+      const key = decode(text).trim();
+      assert.ok(rows.has(key), `${at}: «${key}» has no translation`);
+      return `>${word(['', ...rows.get(key)])}<`;
+    });
+    const count = ([from, to]) => `${from === to ? to : from + { ckb: ' بۆ ', ar: ' إلى ', en: '–' }[lang] + to} ${{ ckb: 'ڕۆژ', ar: to > 10 ? 'يومًا' : 'أيام', en: 'days' }[lang]}`;
+    assert.deepEqual([...html.matchAll(/<dt>([^<]+)<\/dt><dd data-days="([^"]+)">([^<]+)<\/dd>/g)].map(match => match.slice(1)),
+      Object.entries(ROUTES).flatMap(([route, { days: ways }]) => Object.entries(ways).map(([way, range]) => [
+        lang === 'en' ? `${word(PLACES[route])}, ${word(WAYS[way]).toLowerCase()}` : `${word(PLACES[route])}، ${word(WAYS[way])}`, `${route}/${way}`, count(range)])), at);
+    assert.match(plain(html), { ckb: /نزیکەیی/, ar: /تقريبية/, en: /approximate/ }[lang], at + ': the days are not a promise');
+    const card = place => html.match(new RegExp(`<article data-place="${place}">[\\s\\S]*?</article>`))?.[0] || '';
+    for (const [name, facts, address] of [['dubai', DUBAI, DUBAI.address], ['erbil', ERBIL, [ERBIL.address[lang]]]]) {
+      for (const line of [...address, facts.hours, closed[facts.closed][lang]]) assert.ok(plain(card(name)).includes(line), `${at}, ${name}: ${line}`);
+      assert.deepEqual(links(card(name)).map(link => link.href), [facts.map, ...facts.phones.map(phone)], `${at}, ${name}`);
+      for (const number of facts.phones) assert.ok(plain(card(name)).includes(number), `${at}, ${name}: ${number}`);
+    }
+    assert.deepEqual(links(html).map(link => link.href).filter(href => href.startsWith('https://')), [DUBAI.map, ERBIL.map, `https://wa.me/${WHATSAPP}`], at);
+    const words = plain(html.replace(/<address [^>]*translate="no"[\s\S]*?<\/address>/g, '')).replaceAll('گەشە', '');
+    assert.doesNotMatch(words, /[$€]|دۆلار|دولار|dollar|تڕێلە|گومرگ|سنوور|کارگۆ|\{\d\}/i, at);
+    if (lang === 'en') assert.doesNotMatch(words, /\p{Script=Arabic}/u, at);
+    if (lang === 'ar') assert.doesNotMatch(words, /[ێۆەڕڵیکۊڤپچژگ]/, at);
+    // The six pages, by their own names, in the language of the visitor.
+    const menu = home.match(new RegExp(`<nav class="public-links" lang="${lang}"[^>]* translate="no">([\\s\\S]*?)</nav>`))?.[1] || '';
+    assert.deepEqual([...menu.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map(match => match.slice(1)).sort(), PAGES.map(name => [pageUrl(lang, name), word(PAGE[name].name)]).sort(), at);
+  }
+}
+console.log('✓ the front page names the same days, places and phones, and leads to the pages in three languages');
 
 // --- The way to them ----------------------------------------------------------------------------------------------------
 const edge = await import('data:text/javascript;base64,' + Buffer.from(readFileSync(new URL('../functions/_middleware.js', import.meta.url))).toString('base64'));

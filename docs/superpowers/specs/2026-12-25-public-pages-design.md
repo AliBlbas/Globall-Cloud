@@ -57,9 +57,10 @@ word for a load: "بار".
 **The language goes along.** Somebody who reads Arabic and taps "sign in" gets
 the sign-in page in Arabic.
 
-**The front page** shows the links in every language, and its "About" part gets
-the real days and the Dubai warehouse. The note that says official information
-is missing goes away, because it is no longer missing.
+**The front page** shows the links in every language. Its "About" part becomes
+what people look for: days, the Dubai warehouse, the Erbil office, WhatsApp,
+payment and restricted goods. The general sentences about the portal go away, and
+so does the note that official information is missing: it is no longer missing.
 
 ## Not included
 
