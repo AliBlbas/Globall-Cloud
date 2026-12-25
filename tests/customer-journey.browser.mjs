@@ -87,7 +87,7 @@ try {
   failNext=true;
   await open.click();await host.locator('[data-failure] [data-jump="read"]').click();await b('issue').waitFor();
   await page.locator('.topbar-actions a[href="#notifications"]').click();
-  await page.locator('[data-view=notifications] [data-stage-alerts]').click();
+  await page.locator('[data-view=notifications] a[href="#settings"]').click();
   await page.locator('[data-view=settings]:visible').waitFor();
   assert.equal(await page.locator('[data-pin]').count(),0);
   assert.ok(calls.every(({action,d})=>['parcel_journey','receipt_code','receipt_cancel'].includes(action)&&d.item===item&&!d.customer&&!d.user));

@@ -67,6 +67,7 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6Z"/><path d="m9 12 2 2 4-4"/></symbol>
     <symbol id="i-calc" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2M16 11v6"/></symbol>
     <symbol id="i-whatsapp" viewBox="0 0 24 24"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19Z"/><path d="M9 8.5c0 3 2.5 6 6 6.5l1-1.6-2-1-1 .8c-1-.5-2-1.5-2.5-2.5l.8-1-1-2Z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20.5c.8-4 4-6 8-6s7.2 2 8 6"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20Z"/><path d="M12 10v4M12 17h.01"/></symbol>
   </svg>
 
@@ -313,6 +314,7 @@
               <h2>بارەکانت لە کوێن؟</h2>
               <div id="homeLoads" class="load-list" translate="no"></div>
               <a class="more-link" id="allLoads" href="#shipments"><span>هەموو بارەکانم</span> <bdi class="ltr">(<b id="kpiShipments" data-load-count>0</b>)</bdi></a>
+              <aside id="alertsOffer" class="alerts-offer" translate="no" hidden></aside>
             </div>
             <div class="home-side">
               <div class="money-card">
@@ -518,66 +520,71 @@
 
         <!-- Notifications -->
         <section class="view" data-view="notifications" hidden>
-          <div class="toolbar"><a class="btn ghost" href="#settings" data-stage-alerts>ئاگاداریی واتسەپ و مۆبایل</a><button type="button" class="btn ghost" data-read-all>هەمووی وەک خوێندراو نیشان بدە</button></div>
+          <div class="toolbar"><a class="btn ghost" href="#settings">ئاگاداریی مۆبایل</a><button type="button" class="btn ghost" data-read-all>هەمووی وەک خوێندراو نیشان بدە</button></div>
           <div id="notificationList" class="stack"></div>
         </section>
 
-        <!-- Settings -->
+        <!-- Settings: the alerts first, then one row for each thing a customer can change -->
         <section class="view" data-view="settings" hidden>
-          <div class="grid-2">
-            <article class="card">
-              <header class="card-head"><h3>پڕۆفایل</h3></header>
-              <form id="profileForm" class="form" novalidate>
-                <label class="field"><span>ناوی تەواو</span><input id="profName" type="text" maxlength="160" autocomplete="name" required></label>
-                <label class="field"><span>ژمارەی مۆبایل</span><input id="profPhone" type="tel" maxlength="40" autocomplete="tel" dir="ltr"></label>
-                <label class="field"><span>ئیمەیڵ</span><input id="profEmail" type="email" maxlength="180" autocomplete="email" dir="ltr"></label>
-                <label class="field"><span>زمانی پەیوەندی</span><select id="profLang"><option value="ckb">کوردی</option><option value="ar">العربية</option><option value="en">English</option></select></label>
-                <button class="btn primary" type="submit">پاشەکەوتکردن</button>
-                <p id="profileMsg" class="form-msg" role="status" aria-live="polite"></p>
-              </form>
-            </article>
-            <article class="card">
-              <header class="card-head"><h3>گۆڕینی وشەی نهێنی</h3></header>
-              <form id="passwordForm" class="form" novalidate>
-                <input type="text" autocomplete="username" id="pwUser" hidden>
-                <label class="field"><span>وشەی نهێنیی ئێستا</span><input id="pwCurrent" type="password" autocomplete="current-password" dir="ltr" required></label>
-                <label class="field"><span>وشەی نهێنیی نوێ</span><input id="pwNew" type="password" autocomplete="new-password" minlength="12" maxlength="128" dir="ltr" required></label>
-                <label class="field"><span>دووبارەکردنەوەی وشەی نهێنیی نوێ</span><input id="pwConfirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" dir="ltr" required></label>
-                <p class="fine">لانیکەم 12 پیت. پێش گۆڕین، وشەی نهێنیی ئێستا پشتڕاست دەکرێتەوە.</p>
-                <button class="btn primary" type="submit">گۆڕینی وشەی نهێنی</button>
-                <p id="passwordMsg" class="form-msg" role="status" aria-live="polite"></p>
-              </form>
-            </article>
-            <article class="card">
-              <header class="card-head"><h3>ئاگادارکردنەوەکان</h3></header>
-              <form id="prefsForm" class="form" novalidate>
-                <label class="switch"><input type="checkbox" id="prefInApp"><span>ئاگادارکردنەوە لە ناو پۆرتاڵ</span></label>
-                <label class="switch"><input type="checkbox" id="prefWhatsapp"><span>WhatsApp</span></label>
-                <label class="switch"><input type="checkbox" id="prefEmail"><span>ئیمەیڵ</span></label>
-                <label class="switch"><input type="checkbox" id="prefSms"><span>SMS</span></label>
-                <div class="form-grid">
-                  <label class="field"><span>کاتی بێدەنگی لە</span><input id="prefQuietStart" type="time" dir="ltr"></label>
-                  <label class="field"><span>تا</span><input id="prefQuietEnd" type="time" dir="ltr"></label>
-                </div>
-                <button class="btn primary" type="submit">پاشەکەوتکردن</button>
-                <p id="prefsMsg" class="form-msg" role="status" aria-live="polite"></p>
-              </form>
-            </article>
-            <article class="card">
+          <div class="settings">
+            <article class="card" id="deviceAlerts" translate="no" hidden></article>
+            <p class="settings-note" id="inAppOn" hidden><span>ئاگادارییەکانی ناو پۆرتاڵ ناچالاکن.</span><button type="button" class="btn sm">چالاککردنەوە</button></p>
+            <details class="fold" id="quietHours" hidden>
+              <summary><svg aria-hidden="true"><use href="#i-clock"/></svg><span>کاتی بێدەنگی<small id="quietNow" translate="no"></small></span></summary>
+              <div class="fold-body">
+                <form id="prefsForm" class="form" novalidate>
+                  <p class="fine">لەنێوان ئەم دوو کاتەدا مۆبایلەکەت بێدەنگ دەبێت. هەواڵەکان دواتر دەگەن. بە کاتی هەولێر.</p>
+                  <div class="form-grid">
+                    <label class="field"><span>لە کاتژمێر</span><input id="prefQuietStart" type="time" dir="ltr"></label>
+                    <label class="field"><span>تا کاتژمێر</span><input id="prefQuietEnd" type="time" dir="ltr"></label>
+                  </div>
+                  <button class="btn primary" type="submit">پاشەکەوتکردن</button>
+                  <button class="btn ghost" type="button" id="quietClear" hidden>لابردنی کاتی بێدەنگی</button>
+                  <p id="prefsMsg" class="form-msg" role="status" aria-live="polite"></p>
+                </form>
+              </div>
+            </details>
+            <details class="fold" id="profileFold">
+              <summary><svg aria-hidden="true"><use href="#i-user"/></svg><span>زانیارییەکانم<small id="setAbout" translate="no"></small></span></summary>
+              <div class="fold-body">
+                <form id="profileForm" class="form" novalidate>
+                  <label class="field"><span>ناوی تەواو</span><input id="profName" type="text" maxlength="160" autocomplete="name" required></label>
+                  <label class="field"><span>ژمارەی مۆبایل</span><input id="profPhone" type="tel" maxlength="40" autocomplete="tel" dir="ltr"></label>
+                  <label class="field"><span>ئیمەیڵ</span><input id="profEmail" type="email" maxlength="180" autocomplete="email" dir="ltr"></label>
+                  <label class="field"><span>زمانی پەیوەندی</span><select id="profLang"><option value="ckb">کوردی</option><option value="ar">العربية</option><option value="en">English</option></select></label>
+                  <button class="btn primary" type="submit">پاشەکەوتکردن</button>
+                  <p id="profileMsg" class="form-msg" role="status" aria-live="polite"></p>
+                </form>
+              </div>
+            </details>
+            <details class="fold" id="deliverySettings" hidden>
+              <summary><svg aria-hidden="true"><use href="#i-pin"/></svg><span>ناونیشانی گەیاندن<small>ماڵ، دوکان و ئۆفیس</small></span></summary>
+              <div class="fold-body"><div id="deliveryBook" class="gc-erbil" translate="no"></div></div>
+            </details>
+            <details class="fold" id="passwordFold">
+              <summary><svg aria-hidden="true"><use href="#i-shield"/></svg><span>گۆڕینی وشەی نهێنی</span></summary>
+              <div class="fold-body">
+                <form id="passwordForm" class="form" novalidate>
+                  <input type="text" autocomplete="username" id="pwUser" hidden>
+                  <label class="field"><span>وشەی نهێنیی ئێستا</span><input id="pwCurrent" type="password" autocomplete="current-password" dir="ltr" required></label>
+                  <label class="field"><span>وشەی نهێنیی نوێ</span><input id="pwNew" type="password" autocomplete="new-password" minlength="12" maxlength="128" dir="ltr" required></label>
+                  <label class="field"><span>دووبارەکردنەوەی وشەی نهێنیی نوێ</span><input id="pwConfirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" dir="ltr" required></label>
+                  <p class="fine">لانیکەم 12 پیت. پێش گۆڕین، وشەی نهێنیی ئێستا پشتڕاست دەکرێتەوە.</p>
+                  <button class="btn primary" type="submit">گۆڕینی وشەی نهێنی</button>
+                  <p id="passwordMsg" class="form-msg" role="status" aria-live="polite"></p>
+                </form>
+              </div>
+            </details>
+            <form class="card form" id="waSubscription" translate="no" hidden></form>
+            <article class="card" id="accountCard">
               <header class="card-head"><h3>هەژمار</h3></header>
-              <dl class="facts">
+              <dl class="load-facts">
                 <div><dt>کۆدی GC</dt><dd id="setCode" dir="ltr">—</dd></div>
-                <div><dt>گرووپی WhatsApp</dt><dd id="setGroup" dir="ltr">—</dd></div>
-                <div><dt>ژمارەی WhatsApp</dt><dd id="setWhatsapp" dir="ltr">—</dd></div>
+                <div hidden><dt>گرووپی WhatsApp</dt><dd id="setGroup" dir="ltr"></dd></div>
+                <div hidden><dt>ژمارەی WhatsApp</dt><dd id="setWhatsapp" dir="ltr"></dd></div>
               </dl>
               <button type="button" class="btn danger-ghost" data-logout><svg><use href="#i-logout"/></svg>چوونەدەرەوە لەم ئامێرە</button>
             </article>
-            <article class="card" id="deliverySettings" translate="no" hidden>
-              <button type="button" id="deliveryToggle" aria-expanded="false" aria-controls="deliveryBook"></button>
-              <div id="deliveryBook" class="gc-erbil" hidden></div>
-            </article>
-            <form class="card form" id="deviceAlerts" translate="no" hidden></form>
-            <form class="card form" id="waSubscription" translate="no" hidden></form>
           </div>
         </section>
       </main>

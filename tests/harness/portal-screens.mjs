@@ -190,7 +190,7 @@ export async function eachCustomerScreen(page, look) {
   await look('new tracking numbers');
 
   await turn('settings');
-  await q('#deliveryToggle').click();
+  await q('#deliverySettings > summary').click();
   await q('[data-address-slot=home]').click();
   await q('#deliveryBook [name=address]').waitFor();
   await look('address book');

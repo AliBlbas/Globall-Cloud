@@ -4,14 +4,26 @@ import {launchStaffBrowser} from './harness/staff-page.mjs';
 import {customerPayload,installMocks,seedSession} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser(),baseURL=new URL(process.env.GC_SITE_URL||'http://127.0.0.1:8798').origin;
 const customer=customerPayload();
+Object.assign(customer.notification_preferences={},{in_app_enabled:true,whatsapp_enabled:false,email_enabled:true,sms_enabled:false,quiet_hours_start:null,quiet_hours_end:null});
 const prior='33333333-2222-4111-8333-000000000001';
 const settings={channel:true,eligible:true,tail:'23',consent:null,locale:null,history:[]};
-const changes=[];
-let ready=false;
+const changes=[],order=[];
+let ready=false,asked=0;
+const account=(url,req)=>{
+  if(req.method()!=='POST')return customer;
+  const {action,data}=req.postDataJSON();
+  assert.equal(action,'update_notification_preferences');
+  order.push(['channel',data]);
+  settings.channel=data.whatsapp_enabled;
+  customer.notification_preferences=data;
+  return {ok:true,preferences:data};
+};
 const service=(url,req)=>{
   if(req.method()==='GET')return {ok:true,count:0};
   const {action,data}=req.postDataJSON();
+  if(action==='wa_status')asked++;
   if(action==='wa_consent'){
+    order.push(['consent',settings.channel]);
     changes.push(data);
     settings.consent=data.enable?prior:null;
     settings.locale=data.language||null;
@@ -29,7 +41,7 @@ try{
   const page=await context.newPage(),errors=[];
   page.setDefaultTimeout(15000);
   page.on('pageerror',e=>errors.push(e.message));
-  await installMocks(page,{role:'customer',overrides:{'fn:customer-self':customer,'fn:business-controls':service}});
+  await installMocks(page,{role:'customer',overrides:{'fn:customer-self':account,'fn:business-controls':service}});
   await page.goto('/#settings');
   const card=page.locator('#waSubscription'),digits=card.locator('[name=digits]'),agree=card.locator('[name=agree]');
   const save=card.locator('[type=submit]');
@@ -47,16 +59,28 @@ try{
       await card.screenshot({path:process.env.GC_SHOTS+'/'+label+'.png'});
     }
   };
-  await status.waitFor();
-  assert.equal(await save.count(),0);
-  assert.match(await status.innerText(),/چالاک نییە/);
-  await fit('wa-off');
-  ready=true;settings.channel=false;await reload();
-  assert.match(await status.innerText(),/پاشەکەوت/);
-  settings.channel=true;settings.eligible=false;await reload();
+  const again=async()=>{
+    const before=asked;
+    await page.evaluate(()=>{location.hash='overview';});
+    await page.locator('[data-view=overview]:visible').waitFor();
+    await page.evaluate(()=>{location.hash='settings';});
+    await page.locator('#accountCard:visible').waitFor();
+    for(let i=0;asked===before&&i<100;i++)await page.waitForTimeout(50);
+    assert.ok(asked>before,'entering the settings asks for the state');
+    await page.locator('#waSubscription:not([aria-busy])').waitFor({state:'attached'});
+  };
+  await page.locator('#accountCard:visible').waitFor();
+  await again();
+  assert.equal(await card.isVisible(),false,'a service that cannot send is not offered');
+  assert.equal(await card.innerHTML(),'','and leaves nothing for a screen reader');
+  ready=true;settings.eligible=false;
+  await again();
   assert.match(await status.innerText(),/پشتیوانی/);
-  settings.eligible=true;await reload();
+  assert.equal(await save.count(),0);
+  await fit('wa-phone');
+  settings.eligible=true;settings.channel=false;await reload();
   await digits.waitFor();
+  assert.equal(await status.count(),0,'the channel needs no visit to another form');
   await save.click();
   assert.equal(changes.length,0);
   await digits.fill('٠١٢٣');
@@ -73,21 +97,35 @@ try{
   await save.click();
   await card.locator('details').waitFor();
   assert.deepEqual(changes,[{enable:true,digits:'0123',consent:'stages-v1',language:'ckb'}]);
+  assert.deepEqual(order,[['channel',{in_app_enabled:true,whatsapp_enabled:true,email_enabled:true,sms_enabled:false,quiet_hours_start:null,quiet_hours_end:null}],
+    ['consent',true]],'starting switches the channel on first and leaves the others as they were');
   await card.locator('summary').click();
   assert.equal(await card.locator('.row-item').count(),2);
   assert.match(await card.innerText(),/خوێندرایەوە/);
   await fit('wa-history');
-  ready=false;
-  await reload();
-  await save.click();
-  await page.locator('#waSubscription:not([aria-busy])').waitFor();
-  assert.equal(await save.count(),0);
-  assert.deepEqual(changes.at(-1),{enable:false,prior});
+  // Quiet hours are there for these messages too.
+  await page.locator('#quietHours > summary').click();
   await page.locator('#prefQuietStart').fill('21:00');
   await page.locator('#prefQuietEnd').fill('21:00');
   await page.locator('#prefsForm [type=submit]').click();
   await page.locator('#prefsMsg').filter({hasText:'جیاواز'}).waitFor();
+  assert.equal(order.length,2,'equal times are not saved');
+  // An earlier choice in the old form switched the channel off: the card says that the messages are paused.
+  settings.channel=false;await reload();
+  assert.match(await status.innerText(),/ڕاگیراون/);
+  assert.equal(await save.count(),1);
+  // A service that stops later never hides the way out.
+  settings.channel=true;ready=false;
+  await again();
+  assert.match(await status.innerText(),/چالاک نییە/);
+  await save.click();
+  await page.locator('#waSubscription:not([aria-busy])').waitFor();
+  assert.equal(await save.count(),0);
+  assert.match(await card.locator('#waMessage').innerText(),/پاشەکەوت/);
+  assert.deepEqual(changes.at(-1),{enable:false,prior});
+  await again();
+  assert.equal(await card.isVisible(),false);
   assert.deepEqual(errors,[]);
-  console.log('✓ Verified opt-in, unavailable/paused/changed phone states, consent preserved on translation, Arabic numerals, opt-out, quiet hours and status history');
+  console.log('✓ Hidden until it can send, verified opt-in that switches the channel on, paused and changed phone states, consent preserved on translation, Arabic numerals, opt-out, quiet hours and status history');
   await context.close();
 }finally{await browser.close()}
