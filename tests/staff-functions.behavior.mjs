@@ -1157,6 +1157,99 @@ ok('cargo stickers are not printed for a closed load', r.status===409 && !sticke
 reset(); r = await post('accountant', { action:'stickers', data:{ item_id:IT3, count:1 } })
 ok('cargo rate managers can print stickers for any route', r.status===200 && r.body.sticker_set?.origin==='china', JSON.stringify(r))
 
+// Printing never adds a carton: a new code only for a carton without one, and codes made by mistake can go.
+{
+  const sticker = (n, more={}) => ({ tracking_number:`GC-1001-0A1B2C3D-C${String(n).padStart(3,'0')}`, carrier:'GLOBALL CLOUD', kind:'sticker', carton_no:n, carton_total:25,
+    load_id:L2, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-20', read_method:'manual', created_at:`2026-12-20T09:00:${String(n).padStart(2,'0')}Z`, ...more })
+  const courier = n => ({ tracking_number:`JTE4000000000${String(n).padStart(2,'0')}`, carrier:'J&T', kind:'carrier', load_id:L2, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-01', read_method:'barcode', created_at:'2026-12-01T09:00:00Z' })
+  const many = (n, make) => Array.from({ length:n }, (_, i) => make(i + 1))
+  const line = (boxes, pieces, parcels, status='arrived') => { reset(); Object.assign(fixtures.cargo_load_items[0], { boxes, pieces }); fixtures.cargo_loads[1].status = status; fixtures.cargo_parcels = parcels }
+  const labels = async (who='admin') => (await get(who, `view=item&id=${IT1}`)).body.labels
+  const make = (who, count) => post(who, { action:'stickers', data:{ item_id:IT1, count } })
+  const drop = (who, count) => post(who, { action:'remove_stickers', data:{ item_id:IT1, count } })
+  const removed = () => fixtures.__writes.filter(w => w.table==='cargo_parcels' && w.op==='delete')
+  const mixed = () => line(1, 24, [...many(25, courier), ...many(25, sticker)])
+
+  for (const [why, boxes, pieces, parcels, room, extra] of [
+    ['three cartons, one with a courier number', 3, 15, many(1, courier), 2, 0],
+    ['five cartons without any code', 5, 0, [], 5, 0],
+    ['five cartons that hold ten pieces, all with a sticker', 5, 10, many(5, sticker), 0, 0],
+    ['25 courier parcels', 1, 24, many(25, courier), 0, 0],
+    ['25 courier parcels and 25 stickers printed as name tags', 1, 24, [...many(25, courier), ...many(25, sticker)], 0, 25],
+    ['loose pieces, one of three with a code', 0, 3, many(1, courier), 2, 0],
+    ['nothing counted yet', 0, 0, [], 1, 0],
+    ['more courier parcels than counted: nothing to remove', 0, 3, many(5, courier), 0, 0],
+    ['two stickers too many of which one was scanned in Erbil', 1, 0, [courier(1), sticker(1, { erbil_scanned_at:'2026-12-21T09:00:00Z' }), sticker(2)], 0, 1],
+    ['a delivered sticker stays', 1, 0, [courier(1), sticker(1, { delivered_at:'2026-12-21T09:00:00Z' })], 0, 0],
+  ]) {
+    line(boxes, pieces, parcels); const l = await labels()
+    ok(`cargo labels of a line: ${why}`, l?.room===room && l.extra===extra, JSON.stringify(l))
+  }
+  { const outer = { packed_carton_id:'box-1', packed_code:'GC-1001-3A5F6D70FF01-C001', packed_count:5, packed_anchor:IT1 }
+    line(0, 25, [...many(20, courier), ...many(5, n => ({ ...courier(n + 20), ...outer })), sticker(1), sticker(2)]); const l = await labels()
+    ok('cargo a line with a packed carton never offers a removal', l?.extra===0 && l.room===0, JSON.stringify(l)) }
+
+  mixed(); r = await make('admin', 25)
+  ok('cargo a second print of name tags makes no carton', r.status===409 && r.body.code==='labels_full' && r.body.room===0 && !stickerRows().length && !lastAudit('stickers_printed'), JSON.stringify(r))
+  line(3, 15, many(1, courier)); r = await make('warehouse_uae', 3)
+  ok('cargo more stickers than cartons without a code are refused', r.status===409 && r.body.code==='labels_full' && r.body.room===2 && !stickerRows().length, JSON.stringify(r))
+  line(3, 15, many(1, courier)); r = await make('warehouse_uae', 2)
+  ok('cargo the cartons without a code still get one each', r.status===200 && stickerRows()[0]?.length===2, JSON.stringify(r))
+  line(0, 3, many(1, courier)); r = await make('admin', 2)
+  ok('cargo loose pieces without a code get one each', r.status===200 && stickerRows()[0]?.length===2, JSON.stringify(r))
+  line(0, 0, []); r = await make('admin', 1)
+  ok('cargo goods that were not counted yet get one sticker', r.status===200 && stickerRows()[0]?.length===1, JSON.stringify(r))
+
+  mixed(); r = await drop('admin', 25)
+  { const gone = lastAudit('stickers_removed')
+    ok('cargo a manager removes the stickers printed as name tags', r.status===200 && r.body.removed===25 && removed().length===1, JSON.stringify([r, removed()]))
+    ok('cargo the removed codes stay in the record of changes', gone?.count===25 && gone.load_id===L2 && gone.codes?.length===25 && gone.codes.every(c => /^GC-1001-0A1B2C3D-C0\d\d$/.test(c)), JSON.stringify(gone)) }
+  line(5, 0, many(7, sticker)); r = await drop('admin', 2)
+  ok('cargo only the newest stickers go', r.status===200 && r.body.removed===2 && lastAudit('stickers_removed')?.codes.sort().join()===[6, 7].map(n => sticker(n).tracking_number).join(), JSON.stringify([r, lastAudit('stickers_removed')]))
+  line(1, 0, [courier(1), sticker(1, { erbil_scanned_at:'2026-12-21T09:00:00Z' }), sticker(2)]); r = await drop('admin', 1)
+  ok('cargo a code already scanned in Erbil is never removed', r.status===200 && lastAudit('stickers_removed')?.codes.join()===sticker(2).tracking_number, JSON.stringify([r, lastAudit('stickers_removed')]))
+  for (const [why, setup, who, count, status, code] of [
+    ['a number that is no longer right', mixed, 'admin', 24, 409, 'labels_changed'],
+    ['nothing to remove', () => line(5, 0, many(5, sticker)), 'admin', 5, 409, 'labels_changed'],
+    ['zero', mixed, 'admin', 0, 400],
+    ['a driver', mixed, 'driver', 25, 403],
+    ['Erbil warehouse staff', mixed, 'warehouse_erbil', 25, 403],
+    ['Dubai staff after the load has left', mixed, 'warehouse_uae', 25, 403],
+    ['a closed load', () => { mixed(); fixtures.cargo_loads[1].status = 'closed' }, 'admin', 25, 409],
+  ]) {
+    setup(); r = await drop(who, count)
+    ok(`cargo removing stickers is refused: ${why}`, r.status===status && (!code || r.body.code===code) && !removed().length && !lastAudit('stickers_removed'), JSON.stringify(r))
+  }
+  line(1, 24, [...many(25, courier), ...many(25, sticker)], 'receiving'); r = await drop('warehouse_uae', 25)
+  ok('cargo Dubai staff can remove them while the load is receiving', r.status===200 && r.body.removed===25, JSON.stringify(r))
+
+  // The first carton already has the courier's code: its sticker repeats it.
+  reset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:3, tracking_number:'JTE300000000777', read_method:'barcode', stickers:'1' }, [photo()])
+  { const rows = stickerRows()[0] ?? [], set = r.body.sticker_set
+    ok('cargo a parcel with a courier number gets no second code', r.status===200 && rows.length===2 && rows.map(x => `${x.carton_no}/${x.carton_total}`).join()==='2/3,3/3' && !rows.some(x => x.tracking_number.endsWith('C001')), JSON.stringify(rows))
+    ok('cargo its sticker repeats the courier number', set?.stickers.map(s => `${s.carton}/${s.total}`).join()==='1/3,2/3,3/3' && set.stickers[0].code==='JTE300000000777' && set.stickers.slice(1).map(s => s.code).join()===rows.map(x => x.tracking_number).join(), JSON.stringify(set))
+    ok('cargo the audit counts only the new codes', lastAudit('dubai_received')?.stickers===2, JSON.stringify(lastAudit('dubai_received'))) }
+  reset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:'JTE300000000778', stickers:'1' })
+  ok('cargo one parcel with a courier number prints its number and registers nothing', r.status===200 && !stickerRows().length && r.body.stickers_failed===false && r.body.sticker_set?.stickers.map(s => s.code).join()==='JTE300000000778' && lastAudit('dubai_received')?.stickers===0, JSON.stringify(r.body))
+}
+
+// A manager's correction of a delivery moves the cartons with the line.
+{
+  const carton = () => fixtures.__writes.filter(w => w.table==='cargo_parcels' && w.op==='update').map(w => w.v)
+  const at = '2026-12-20T09:00:00Z', key = `cargo:${IT1}:delivered`
+  const given = () => { reset(); Object.assign(fixtures.cargo_load_items[0], { delivered_at:at, delivered_by:'admin' }); Object.assign(fixtures.cargo_parcels[0], { erbil_scanned_at:'2026-12-19T09:00:00Z', delivered_at:at, delivered_by:'admin' }) }
+  given(); r = await post('admin', { action:'update_item', data:{ id:IT1, delivered:false } })
+  ok('cargo a delivery taken back frees its cartons', r.status===200 && r.body.item?.delivered_at===null && carton().length===1 && carton()[0].delivered_at===null && carton()[0].delivered_by===null, JSON.stringify([r, carton()]))
+  ok('cargo the cartons are freed before the line, so a failed save can be tried again', fixtures.__writes.filter(w => w.op==='update').map(w => w.table).join()==='cargo_parcels,cargo_load_items', JSON.stringify(fixtures.__writes))
+  ok('cargo the customer no longer reads that the goods were delivered', fixtures.__writes.some(w => w.table==='customer_notifications' && w.op==='delete') && fixtures.__eqs.some(e => e.table==='customer_notifications' && e.col==='event_key' && e.val===key), JSON.stringify(fixtures.__writes))
+  reset(); r = await post('admin', { action:'update_item', data:{ id:IT1, delivered:true } })
+  ok('cargo a delivery written by hand marks its cartons too', r.status===200 && carton().length===1 && carton()[0].delivered_at===r.body.item?.delivered_at && carton()[0].delivered_by==='admin' && !fixtures.__writes.some(w => w.table==='customer_notifications'), JSON.stringify([r, carton()]))
+  reset(); r = await post('admin', { action:'update_item', data:{ id:IT1, notes:'x' } })
+  ok('cargo other corrections leave the cartons alone', r.status===200 && !carton().length, JSON.stringify(carton()))
+  given(); fixtures.__dbError = 'cargo_parcels'; r = await post('admin', { action:'update_item', data:{ id:IT1, delivered:false } }); delete fixtures.__dbError
+  ok('cargo when the cartons cannot be freed the line stays delivered', r.status===500 && !fixtures.__writes.some(w => w.table==='cargo_load_items' && w.op==='update'), JSON.stringify([r, fixtures.__writes]))
+}
+
 // a printed sticker is a parcel: listed on its line, found by a scan, never received twice
 const SCODE = 'GC-1001-0A1B2C3D-C002'
 reset(); fixtures.cargo_parcels.push(

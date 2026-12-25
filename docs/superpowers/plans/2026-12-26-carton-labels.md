@@ -1,0 +1,61 @@
+# Carton labels: implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Printing labels never changes the number of cartons, and codes made by mistake can be removed.
+
+**Architecture:** The `cargo-loads` function decides how many codes a line may still get and which ones are too many,
+from the existing view `gc_erbil_receipt_lines`. The goods page shows only the part that applies; name labels are
+drawn by the page without a request. No database change.
+
+**Tech Stack:** Supabase Edge Function (Deno), plain browser JavaScript, Playwright.
+
+**Spec:** `docs/superpowers/specs/2026-12-26-carton-labels-design.md`
+
+## Global constraints
+
+- No migration. The function works with the page of today, and the page works with the function of today.
+- Kurdish, Arabic and English; English digits; no emojis on this card.
+- `rates || atOrigin` may make codes; `rates` (not closed) or `atOrigin` while receiving may remove them.
+- Live rows are not corrected by this change. Nothing goes live before the owner says yes.
+
+## Review focus
+
+- A carton is scanned in Erbil between opening the page and pressing "remove": its code stays.
+- Parcels are packed into an outer carton: no code is offered for removal, the count is not simple there.
+- The number typed is larger than the cartons without a code: refused with the reason, nothing is made.
+- 300 labels, a very long customer name, a name without a GC code, a customer code of 8 characters: still readable.
+- The answer to "make" is lost and staff press again: the second request is refused because the cartons have codes.
+
+## Task 1: the server
+
+**Files:** `supabase/functions/cargo-loads/index.ts`, `tests/staff-functions.behavior.mjs`
+
+**Produces:** `labels: { room, extra }` in `view=item`; `stickers` → 409 `{ code: 'labels_full', room }`;
+`remove_stickers { item_id, count }` → `{ removed }`, 409 `{ code: 'labels_changed' }`; `receive` with a courier number
+and `stickers` → `sticker_set.stickers[0].code` is the courier number; `update_item { delivered }` moves the loose cartons.
+
+- [ ] Write the tests of every rule in the spec's server section and for each role; see them fail.
+- [ ] Implement `labelCounts(line, parcels)`, `removeStickers`, the limit in `makeStickers`, `own` in `registerStickers`,
+      and the carton update in `updateItem`; see them pass.
+
+## Task 2: the label sheet
+
+**Files:** `gc-cargo-stickers-20261211.js`
+
+**Produces:** `label()` without a code draws no barcode, no QR and no code line, and a large code or name;
+`gcCargoStickers.names(root, { set, count, place })` draws the panel; `mount` without emojis.
+
+- [ ] Browser test: sheet with 25 name labels, "n / N", no barcode; then implement.
+
+## Task 3: the goods page
+
+**Files:** `gc-staff-cargo-loads-20261211.js`, `gc-staff-cargo-loads-20261211.css`, `app/messages-staff.js`
+
+- [ ] Browser suite `tests/cargo-labels.browser.mjs` for the four parts of the card, the roles, the refusals, the
+      double tap on "save", three languages, both themes, 320 to 1280 px; then implement.
+
+## Task 4: checks and pictures
+
+- [ ] `npm test`, contracts, every browser suite in Chromium, the affected ones in WebKit; mistakes on purpose.
+- [ ] Pictures for the owner; draft PR.
