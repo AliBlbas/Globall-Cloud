@@ -6,11 +6,13 @@ import {customerPayload, seedSession, installMocks} from './harness/mock-supabas
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const browser = await launchStaffBrowser();
 const data = customerPayload();
-const [china,,arrived] = data.cargo_lines;
+const [china,origin,arrived] = data.cargo_lines;
 const held={...china,erbil_choice:'hold'}, next={...arrived,id:'next'};
 const carrier={state:'carrier',carrier:'Test Express',tracking:'TRACK-9876123',sent:'2026-12-21T04:00:00Z'};
 const sent={...arrived,id:'sent',load_code:'222',load_id:'LE',erbil_choice:'forward',local_delivery:carrier};
-data.cargo_lines=[next,held,sent];
+// Enough loads for the search field to appear.
+const waiting=[1,2,3].map(n=>({...origin,id:'waiting'+n,load_id:'W'+n,load_code:'W-'+n}));
+data.cargo_lines=[next,held,sent,...waiting];
 data.notification_preferences={in_app_enabled:true};
 data.profile.phone='07500000001';
 const errors=[], requests=[], orders=[];
@@ -77,7 +79,7 @@ try {
     if(process.env.GC_SHOTS)await page.screenshot({path:process.env.GC_SHOTS+'/customer-'+label+'.png',animations:'disabled'});
   };
   const noSpill=async()=>{
-    const over=await page.evaluate(()=>[...document.querySelectorAll('#deliveryBook,.gce-place-list,.erbil-invite,.gc-erbil,.local-leg')]
+    const over=await page.evaluate(()=>[...document.querySelectorAll('#deliveryBook,.gce-place-list,.erbil-invite,.gc-erbil,.local-leg,.load-card')]
       .filter(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth+2).map(el=>el.className));
     assert.deepEqual(over,[]);
   };
@@ -89,7 +91,7 @@ try {
   const waitNotice=async visible=>page.waitForFunction(b=>!!document.querySelector('.erbil-invite')===b,visible);
   await installMocks(page,{role:'customer',overrides:{'fn:customer-self':respond}});
   await page.goto('/#overview');
-  await q('#erbilQuick [data-erbil-open=next]').waitFor();
+  await q('#homeLoads [data-erbil-open=next]').waitFor();
   await turn('settings');
   assert.equal(requests.length,0,'no automatic book fetch on login or entering Settings');
   assert.equal(await q('.erbil-invite').count(),0,'alerts default off');
@@ -150,8 +152,9 @@ try {
   await waitNotice(true);
   await turn('overview');
   await page.setViewportSize({width:390,height:844});
+  assert.equal(await q('[data-erbil-open=next]').count(),1,'the notice stands for the card of the same load');
   await click('.erbil-invite [data-erbil-open]');
-  await q('#drawer [value=forward]').check();
+  await q('#loadBody [value=forward]').check();
   assert.equal(await field('address').inputValue(),'');
   assert.ok(!requests.some(v=>v?.op==='pick'));
   await q('[data-gce-pick=home]').evaluate(el=>el.scrollIntoView({block:'center'}));
@@ -178,18 +181,22 @@ try {
   assert.equal(await field('combine').isChecked(),false);
   assert.equal(orders.length,0);
   await click('[data-gce-self]');await field('combine').check();await field('pays').check();
-  await click('#drawer [data-gce-form] [type=submit]');
-  await q('#drawer [data-state=forward]').waitFor();
+  await click('#loadBody [data-gce-form] [type=submit]');
+  await q('#loadBody [data-state=forward]').waitFor();
   assert.equal(orders.length,1);assert.equal(orders[0].value.combine,true);
   assert.equal(orders[0].value.address,sample);
-  assert.equal(await q('#drawer .gce-current b:text("North")').count(),0);
+  assert.equal(await q('#loadBody .gce-current b:text("North")').count(),0);
   await waitNotice(false);
-  await click('#drawer button[data-close-drawer]');
-  await turn('cargo');
-  await q('#cargoSearch').fill('TRACK9876123');
-  assert.equal(await q('#cargoList .cargo-load').count(),1);
-  assert.match(await q('#cargoList .local-leg').first().innerText(),/Test Express.*TRACK-9876123/s);
-  assert.equal(await q('#cargoList [data-onward]').getAttribute('data-choice'),'carrier');
+  await turn('shipments');
+  assert.equal(await q('[data-gce-form], .gce-current').count(),0,'the address leaves the page with the panel');
+  await q('#shipmentSearch').fill('TRACK9876123');
+  await page.waitForFunction(()=>document.querySelectorAll('#shipmentList .load-card').length===1);
+  assert.match(await q('#shipmentList .load-card').innerText(),/Test Express.*TRACK-9876123/s);
+  await noSpill();
+  await click('#shipmentList .load-open');
+  await q('[data-view=load]:visible').waitFor();
+  assert.match(await q('#loadBody .local-leg').first().innerText(),/Test Express.*TRACK-9876123/s);
+  assert.equal(await q('#loadBody [data-onward]').getAttribute('data-choice'),'carrier');
   await noSpill();await safe();await shot('tracking');
   await turn('settings');await click('#deliveryToggle');await click('[data-address-slot=home]');
   await q('#deliveryBook form').waitFor();

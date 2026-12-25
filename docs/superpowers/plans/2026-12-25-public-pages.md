@@ -33,25 +33,25 @@
 
 **Interfaces:** `LANGS`, `PAGES`, `pageUrl(lang, page)`, `renderPage(lang, page)`, `publicFiles()` returning a `Map` of published path to content, `sitemap.xml` included.
 
-- [ ] Tests: eighteen pages with their own title, description, canonical and language links; the days of every route in every language; no price, no unconfirmed address, no forbidden word, no other language; the middleware serves every page and sends `/ar` and `/en` to the overview; the site map lists each address once.
-- [ ] See them fail, write the three files, connect the build and the middleware, see them pass.
-- [ ] Commit.
+- [x] Tests: eighteen pages with their own title, description, canonical and language links; the days of every route in every language; no price, no unconfirmed address, no forbidden word, no other language; the middleware serves every page and sends `/ar` and `/en` to the overview; the site map lists each address once.
+- [x] See them fail, write the three files, connect the build and the middleware, see them pass.
+- [x] Commit.
 
 ### Task 2: The look
 
 **Files:** Rewrite `app/public-pages.css`; create `app/public-pages.js`; test `tests/public-pages.browser.mjs`; modify `tests/public-readability.browser.mjs`, `tests/site-languages.browser.mjs`, `scripts/test-warehouse-release.sh`.
 
-- [ ] Tests, in both browser engines: every page in every language at 320, 390 and 1280 px, by day and by night; the days on a phone's first screen; the language links; sign-in in the language of the page, also without storage; everything readable without JavaScript.
-- [ ] See them fail, write the styles and the script, see them pass.
-- [ ] Commit.
+- [x] Tests, in both browser engines: every page in every language at 320, 390 and 1280 px, by day and by night; the days on a phone's first screen; the language links; sign-in in the language of the page, also without storage; everything readable without JavaScript.
+- [x] See them fail, write the styles and the script, see them pass.
+- [x] Commit.
 
 ### Task 3: The front page
 
 **Files:** Modify `index.html`, `app/portal-polish-20261216.css`, `app/messages-portal.js`; test `tests/public-pages.behavior.mjs`, `tests/site-languages.browser.mjs`.
 
-- [ ] Tests: the links are visible in every language and lead to its pages; the days, phones, maps and hours equal the facts; the "not available" note is gone; the About part reads completely in three languages.
-- [ ] See them fail, change the page, see them pass.
-- [ ] Commit.
+- [x] Tests: the links are visible in every language and lead to its pages; the days, phones, maps and hours equal the facts; the "not available" note is gone; the About part reads completely in three languages.
+- [x] See them fail, change the page, see them pass.
+- [x] Commit.
 
 ### Task 4: Checks
 

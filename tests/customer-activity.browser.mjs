@@ -31,8 +31,8 @@ try{
  await seedSession(context,'customer');
  const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(12000);
  await installMocks(p,{role:'customer',overrides:{'fn:business-controls':mock}});
- await p.goto('/#shipments');
- await p.locator('[data-view="shipments"] [data-care-slot] [data-open-care="activity"]').click();
+ await p.goto('/#messages');
+ await p.locator('[data-view="messages"] [data-care-slot] [data-open-care="activity"]').click();
  const dlg=p.locator('dialog.gc-care[open]'),q=s=>dlg.locator(s);
  await q('[data-give-score]').waitFor();await p.evaluate(()=>window.GCLocale.set('en'));
  assert.match(await dlg.innerText(),/17\/12\/2026.*00:40/);
@@ -47,8 +47,9 @@ try{
  }
  await q('[data-score-editor] [type=submit]').click();await q('.cr-ok').waitFor();
  assert.equal(writes.length,1);assert.equal(writes[0].item,item);assert.equal(writes[0].score,2);assert.match(await dlg.innerText(),/2 · Poor/);
- await q('[data-close-care]').click();await p.locator('#shipmentList [data-shipment="'+item+'"]').click();
- await p.locator('#drawer [data-open-care=activity]').click();await q('[data-activity-reload]').waitFor();
+ await q('[data-close-care]').click();
+ await p.evaluate(()=>{location.hash='shipments';});await p.locator('#shipmentList [data-load="shipment/'+item+'"] .load-open').click();
+ await p.locator('#loadBody [data-open-care=activity]').click();await q('[data-activity-reload]').waitFor();
  assert.equal(await q('[data-give-score]').count(),0);assert.equal(await q('[data-activity-tab=money]').count(),0);assert.deepEqual(errors,[]);
  await context.close();
  const staff=await staffPage(browser,{tab:'alerts',width:320,overrides:{'fn:business-controls':mock}});

@@ -134,6 +134,7 @@
     function labels() {
       if(!active())return;
       for (const b of document.querySelectorAll('[data-open-care]')) {
+        if(b.hasAttribute('data-own-label'))continue;
         if(b.dataset.openCare==='activity'){b.textContent=t(b.dataset.source?'parcelHistory':'activity');continue}
         const isList=b.dataset.openCare==='list';
         b.textContent=t(isList?heading():'report')+(isList&&attention>0?' · '+attention:'');

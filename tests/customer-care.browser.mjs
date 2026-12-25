@@ -58,11 +58,12 @@ try{
  assert.match(await shipments.innerText(),/Customs/);
  assert.match(await shipments.innerText(),/Today/);
  assert.match(await shipments.innerText(),/5 days left/);
- assert.equal(await p.locator('[data-cargo-open=cl3] [data-arrival]').count(),0);
+ assert.match(await shipments.innerText(),/Expected arrival 16 December 2026/,'the same calendar day in every time zone');
+ assert.equal(await shipments.locator('[data-load="load/L53"] [data-arrival]').count(),0,'no arrival date for goods that are in Erbil or delivered');
  await p.waitForFunction(()=>document.getElementById('sidebar').getBoundingClientRect().right<=1 || document.getElementById('sidebar').getBoundingClientRect().left>=innerWidth-1);
  await shot(p,'travel');
- await shipments.locator('[data-shipment="'+sid+'"]').click();
- await p.locator('#drawer [data-open-care=new]').click();
+ await shipments.locator('[data-load="shipment/'+sid+'"] .load-open').click();
+ await p.locator('#loadBody [data-open-care=new]').click();
  await modal.locator('select[name=target]').waitFor();
  assert.equal(await modal.locator('select[name=target]').inputValue(),'shipment/'+sid);
  await modal.locator('select[name=kind]').selectOption('short');
@@ -82,7 +83,6 @@ try{
  assert.equal(await modal.locator('li p').innerText(),message);
  await fit(p);
  await modal.locator('[data-close-care]').click();
- await p.locator('#drawer [data-close-drawer]').last().click();
  await p.goto('/#messages');
  await p.locator('[data-view=messages] [data-open-care=new]').click();
  await modal.locator('[name=target]').selectOption('unlisted');

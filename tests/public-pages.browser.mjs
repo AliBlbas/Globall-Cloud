@@ -12,7 +12,7 @@ const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').orig
 const browser = await launchStaffBrowser();
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const errors = [];
-async function visitor(options = PHONE) {
+async function visitor(options = PHONE, role = 'anon') {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block', ...options });
   await context.route('**/*', onlySiteGet(baseURL));
   await context.routeWebSocket('**/*', () => {});
@@ -20,7 +20,7 @@ async function visitor(options = PHONE) {
     const page = await context.newPage();
     page.setDefaultTimeout(13000);
     page.on('pageerror', error => errors.push(error.message));
-    await installMocks(page, { role: 'anon' });
+    await installMocks(page, { role });
     return page;
   };
   return { context, tab, page: await tab() };
@@ -124,6 +124,22 @@ try {
     await context.close();
   }
   console.log('✓ the language goes along to the sign-in page, which opens without storage too');
+
+  // --- What a link names is what opens, once the customer has signed in ---------------------------------------------
+  for (const [lang, name, hash, arrived] of [['ar', 'dubai', '#address/dubai', '#addressBook [data-address="dubai"]'],
+    ['en', 'china', '#address/china-air', '#addressBook [data-address="china-air"]'], ['ckb', 'pricing', '#requests', '#rateForm']]) {
+    const { context, page } = await visitor(PHONE, 'customer');
+    await page.goto(pageUrl(lang, name));
+    await page.locator(`main a[href="/${hash}"]`).tap();
+    await arrives(page, lang);
+    await page.locator('#loginId').fill('GC-1005');
+    await page.locator('#loginPassword').fill('Synthetic-only-1');
+    await page.locator('#loginSubmit').tap();
+    await page.locator(arrived).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.lang), lang);
+    await context.close();
+  }
+  console.log('✓ the address with the own code and the price calculator open right after signing in');
 
   // --- Without JavaScript ------------------------------------------------------------------------------------------
   {

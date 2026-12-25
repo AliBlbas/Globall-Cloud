@@ -57,9 +57,13 @@ try {
     await page.evaluate(tab=>{location.hash=tab;},name);
     await q('[data-view="'+name+'"]:visible').waitFor();
   };
+  const openCard = async card=>{
+    await click(card+' .load-open');
+    await q('[data-view=load]:visible').waitFor();
+  };
   const fit = async () => {
     const bad=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll(
-      '#cargoTools, #cargoTools button, #erbilQuick, .erbil-rows button, .drawer-panel, .gc-erbil, .gc-erbil button'
+      '#whereStrip, #whereStrip button, .load-card, .load-card .btn, .load-lines, .gc-erbil, .gc-erbil button'
     )].filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+2).map(el=>[el.id||el.className,el.clientWidth,el.scrollWidth]));
     assert.deepEqual(bad,[]);
   };
@@ -67,7 +71,8 @@ try {
     const response=page.waitForResponse(r=>r.request().method()==='GET' && r.url().includes('/customer-self'));
     await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await (await response).finished();
-    await page.waitForFunction(n=>document.getElementById('kpiShipments').textContent===n,String(data.cargo_lines.length+data.shipments.length));
+    const loads=new Set(data.cargo_lines.filter(x=>x.stage!=='delivered').map(x=>x.load_id));
+    await page.waitForFunction(n=>document.getElementById('kpiShipments').textContent===n,String(loads.size+data.shipments.length));
   };
   const shot = async name=>{
     if (process.env.GC_SHOTS) await page.screenshot({path:process.env.GC_SHOTS+'/shortcuts-'+name+'.png',animations:'disabled'});
@@ -79,25 +84,27 @@ try {
   data.cargo_lines=[...older,previous,line,extra,held,delivered];
   await installMocks(page,{role:'customer',overrides:{'fn:customer-self':respond}});
   await page.goto('/#overview');
-  await q('#erbilQuick [data-erbil-open=main]').waitFor();
-  assert.equal(await q('#erbilQuick button').count(),2);
-  assert.match(await q('[data-erbil-all]').innerText(),/3/,'one count per eligible load');
-  assert.equal(await q('#erbilQuick button').first().getAttribute('data-erbil-open'),'main');
-  assert.equal(await q('#erbilQuick button').last().getAttribute('data-erbil-open'),held.id);
-  assert.equal(await q('#cargoList .cargo-line').count(),0);
+  const home='#homeLoads .load-card';
+  await q('#homeLoads [data-erbil-open=main]').waitFor();
+  assert.equal(await q(home).count(),2);
+  assert.equal(await q(home).first().getAttribute('data-load'),'load/L53','the load that needs an answer comes first');
+  assert.equal(await q('[data-erbil-open]').count(),1,'one button for a load, not one for each product');
+  assert.match(await q(home).first().innerText(),/SHEIN · IHERB/);
+  assert.equal(await q('#shipmentList .load-card').count(),0);
   assert.equal(await q('link[href*="erbil-choices"]').count(),0);
   assert.equal(reads.length,0,'no live detail fetch from the home page');
-  for (const [lang,width,title,self] of [['en',1180,'Your goods in Erbil','Use my name'],['ar',320,'بضاعتك في أربيل','استخدم اسمي'],['ckb',390,'کاڵاکانت لە هەولێر','ناو و ژمارەی خۆم']]) {
+  for (const [lang,width,ask,self] of [['en',1180,'How will you receive it? Choose','Use my name'],['ar',320,'كيف تستلمها؟ اختر','استخدم اسمي'],['ckb',390,'چۆنی وەردەگریت؟ هەڵیبژێرە','ناو و ژمارەی خۆم']]) {
     await page.setViewportSize({width,height:844});
     await setSiteLanguage(page,lang);
-    await page.waitForFunction(text=>document.querySelector('#erbilQuick h3')?.textContent===text,title);
+    await page.waitForFunction(text=>document.querySelector('#homeLoads [data-erbil-open=main]')?.textContent===text,ask);
     await fit();
     await shot(lang+'-home');
-    await click('[data-erbil-open=main]');
-    await q('#drawer [data-gce-form]').waitFor();
+    await click('#homeLoads [data-erbil-open=main]');
+    await q('#loadBody [data-gce-form]').waitFor();
+    assert.equal(new URL(page.url()).hash,'#load/L53');
     assert.deepEqual(reads.at(-1),{item:'main'});
     await shot(lang+'-choice');
-    await q('#drawer [value=forward]').check();
+    await q('#loadBody [value=forward]').check();
     await q('[data-gce-self]').evaluate(el=>el.scrollIntoView({block:'center'}));
     await shot(lang+'-fields');
     assert.equal(await field('recipient').inputValue(),'');
@@ -107,12 +114,13 @@ try {
     assert.equal(await field('pays').isChecked(),false);
     await fit();
     if (lang!=='ckb') {
-      await click('#drawer button[data-close-drawer]');
-      assert.equal(await q('#drawer [data-gce-form]').count(),0);
+      await page.goBack();
+      await q(home).first().waitFor();
+      assert.equal(await q('[data-gce-form]').count(),0);
     }
   }
   assert.equal(reads.length,3,'no address is fetched in the background');
-  console.log('Home groups products by load, prioritizes undecided and held goods and opens a scoped form in three languages.');
+  console.log('Home shows one card per load, the one that needs an answer first, and opens a scoped form in three languages.');
 
   // The other load is re-authorized at the time of the tap. Never copy a
   // third party's contact, consent or decision to combine loads.
@@ -167,78 +175,97 @@ try {
   assert.equal(await field('phone').inputValue(),'07500000002');
   await click('[data-gce-self]');
   await field('address').fill(sampleAddress+' A');
-  await click('#drawer [data-gce-form] [type=submit]');
+  await click('#loadBody [data-gce-form] [type=submit]');
   assert.equal(await field('pays').getAttribute('aria-invalid'),'true');
   assert.equal(writes.length,0);
   await field('pays').check();
-  await click('#drawer [data-gce-form] [type=submit]');
-  await q('#drawer [data-state=forward]').waitFor();
+  await click('#loadBody [data-gce-form] [type=submit]');
+  await q('#loadBody [data-state=forward]').waitFor();
   assert.equal(writes.length,1);
   assert.equal(writes[0].item,'main');
   assert.deepEqual(writes[0].value,{mode:'forward',version,confirmed:true,customer_pays:true,combine:false,
     city:'السليمانية',address:sampleAddress+' A',phone:'+9647500000001',recipient:data.profile.name});
-  await page.keyboard.press('Escape');
-  await q('#drawer').waitFor({state:'hidden'});
-  assert.equal(await q('#drawerBody').textContent(),'');
-  assert.ok((await q('#erbilQuick').innerText()).includes('داوای ناردن کراوە'));
+  assert.equal(await q('#loadBody [data-onward] strong').textContent(),'داوای ناردن کراوە');
+  await turn('overview');
+  await q(home).first().waitFor();
+  assert.equal(await q('#loadBody [data-state], #loadBody [data-gce-form]').count(),0,'the address leaves the page with the panel');
+  assert.equal(await q('[data-erbil-open]').count(),0,'an answered load asks no more');
+  assert.ok((await q('#homeLoads').innerText()).includes('داوای ناردن کراوە'));
   assert.ok(!await page.evaluate(address=>JSON.stringify([localStorage,sessionStorage,location.href,document.body.innerText]).includes(address),sampleAddress));
   console.log('Choosing an address is explicit, editable, scoped, and reversible for contact details. Fee consent stays manual.');
 
-  await click('[data-erbil-all]');
-  await q('#cargoSearch').waitFor();
-  assert.equal(await q('[data-cargo-filter=erbil]').getAttribute('aria-pressed'),'true');
-  assert.equal(await q('#cargoList .cargo-load').count(),3);
-  await click('[data-cargo-filter=hold]');
-  assert.equal(await q('#cargoList .cargo-load').count(),1);
-  assert.equal(await q('#cargoList [data-onward]').getAttribute('data-choice'),'hold');
-  await click('[data-cargo-reset]');
-  assert.equal(await q('#cargoList .cargo-line').count(),12);
-  const search=q('#cargoSearch');
+  await click('#allLoads');
+  const cards='#shipmentList .load-card';
+  const only=async key=>{
+    await page.waitForFunction(key=>{
+      const all=[...document.querySelectorAll('#shipmentList .load-card')].map(card=>card.dataset.load);
+      return all.length===1 && all[0]===key;
+    },key);
+  };
+  await click('[data-shipment-filter=erbil]');
+  assert.equal(await q('[data-shipment-filter=erbil]').getAttribute('aria-pressed'),'true');
+  assert.equal(await q('[data-shipment-filter=erbil] b').textContent(),'3','one count per load');
+  assert.deepEqual((await q(cards).evaluateAll(all=>all.map(card=>card.dataset.load))).sort(),['load/L51','load/L53','load/LCN1']);
+  await click('[data-shipment-filter=all]');
+  assert.equal(await q(cards).count(),20,'18 loads, a shipment and a warehouse receipt');
+  const search=q('#shipmentSearch');
+  await search.fill('هێڵدراوەتەوە');
+  await only('load/LCN1');
   await search.fill('D-114');
+  await only('load/origin14');
   await fit();
   for (const term of ['۵۳','٥٣','بار 53','iHerb']) {
     await search.fill(term);
-    assert.equal(await q('#cargoList .cargo-load').count(),1);
-    assert.equal(await q('#cargoList .cargo-line').count(),3,'a product match retains all rows in the load');
-    assert.equal(await q('#cargoList [data-onward]').count(),1);
-    assert.ok((await q('#cargoList .cargo-load-head').innerText()).includes('5'));
+    await only('load/L53');
+    const card=await q(cards).innerText();
+    assert.match(card,/SHEIN · IHERB/,'a product match shows the whole load');
+    assert.match(card.replace(/[\u2066-\u2069]/g,''),/4 کارتۆن/,'the cartons still to come');
   }
-  assert.equal(await q('#cargoList .cargo-line').first().getAttribute('data-cargo-line'),'extra');
+  await openCard(cards);
+  await q('#loadBody [data-cargo-line]').first().waitFor();
+  assert.deepEqual(await q('#loadBody [data-cargo-line]').evaluateAll(all=>all.map(row=>row.dataset.cargoLine)),['main','extra',delivered.id]);
+  assert.equal(await q('#loadBody [data-onward]').count(),1,'one answer for the whole load');
+  await page.goBack();
+  await only('load/L53');
   await search.fill('cn SEA۱');
-  assert.equal(await q('#cargoList [data-onward]').getAttribute('data-choice'),'hold');
+  await only('load/LCN1');
+  await openCard(cards);
+  assert.equal(await q('#loadBody [data-onward]').getAttribute('data-choice'),'hold');
   await fit();
+  await page.goBack();
   await shot('ckb-search');
   await search.fill('missing');
-  assert.equal(await q('#cargoList .cargo-line').count(),0);
+  assert.equal(await q(cards).count(),0);
   for (const [lang,width,message] of [['ar',320,'لم نعثر'],['en',1180,'No matching'],['ckb',390,'هیچ بارێک']]) {
     await page.setViewportSize({width,height:844});
     await setSiteLanguage(page,lang);
-    assert.ok((await q('#cargoList').innerText()).includes(message));
+    assert.ok((await q('#shipmentList').innerText()).includes(message));
     await fit();
   }
   await turn('overview');
-  await click('[data-prealert-open]');
+  await click('.tabbar [href="#requests"]');
+  await click('#prealertAdd > summary');
   await q('#preNums').waitFor();
-  assert.equal(await search.inputValue(),'');
   await turn('shipments');
-  await q('#shipmentSearch').fill('JTE ٣۰۰۰۰۱٢٣۴٥٦۷');
-  assert.equal(await q('#shipmentList [data-shipment]').count(),1);
-  await q('#shipmentSearch').fill('GC test ٢١');
-  assert.equal(await q('#shipmentList [data-shipment]').count(),1);
-  await q('#shipmentSearch').fill('D–١١٤');
-  assert.equal(await q('#shipmentList [data-cargo-open=item14]').count(),1);
+  assert.equal(await search.inputValue(),'');
+  await search.fill('JTE ٣۰۰۰۰۱٢٣۴٥٦۷');
+  await only('shipment/'+data.shipments[0].id);
+  await search.fill('GC test ٢١');
+  await only('shipment/'+data.shipments[0].id);
+  await search.fill('D–١١٤');
+  await only('load/origin14');
   await fit();
-  await click('#shipmentList [data-cargo-open=item14]');
-  await q('#drawer [data-cargo-line=item14]').waitFor();
+  await openCard(cards);
+  await q('#loadBody [data-cargo-line=item14]').waitFor();
   await fit();
-  await click('#drawer button[data-close-drawer]');
-  console.log('Search handles mixed digits, alternate tracking numbers, older groups, held loads, totals and pre-alert navigation.');
+  console.log('Search handles mixed digits, alternate tracking numbers, held loads, totals and the way to a new tracking number.');
 
   // A customer often switches apps to look up an address. An automatic
   // refresh should preserve that one form, but never keep it across accounts.
-  await turn('cargo');
+  await turn('shipments');
   await search.fill('53');
-  await click('#cargoList [data-onward]');
+  await openCard(cards);
+  await click('#loadBody [data-onward]');
   await click('[data-choice-edit]');
   await field('address').fill('Unsaved address');
   await field('city').selectOption('other');
@@ -248,7 +275,7 @@ try {
   await field('combine').check();
   for (const lang of ['ar','en','ckb']) {
     await setSiteLanguage(page,lang);
-    assert.equal(await q('#cargoList .gc-erbil').getAttribute('lang'),lang);
+    assert.equal(await q('#loadBody .gc-erbil').getAttribute('lang'),lang);
     assert.equal(await field('address').inputValue(),'Unsaved address');
     assert.equal(await field('city').inputValue(),'other');
     assert.equal(await field('other').inputValue(),'Town 35');
@@ -267,11 +294,13 @@ try {
   await refreshed();
   assert.equal(await q('[data-gce-form]').count(),0);
   await turn('overview');
-  assert.equal(await q('#erbilQuick button').count(),1);
-  await click('#erbilQuick button');
-  await q('#drawer [data-state=hold]').waitFor();
+  assert.equal(await q('[data-erbil-open]').count(),0);
+  await turn('shipments');
+  await openCard('#shipmentList [data-load="load/LCN1"]');
+  await click('#loadBody [data-onward]');
+  await q('#loadBody [data-state=hold]').waitFor();
   await click('[data-choice-edit]');
-  await q('#drawer [value=forward]').check();
+  await q('#loadBody [value=forward]').check();
   assert.equal(await q('[data-gce-reuse], [data-gce-self]').count(),0);
   assert.equal(await field('phone').isEditable(),true);
   await field('address').fill('Temporary address');
@@ -279,9 +308,9 @@ try {
     route.fulfill({status:403,json:{error:'Blocked'},headers:{'Access-Control-Allow-Origin':'*'}}));
   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await q('#accountAlert').waitFor();
-  assert.equal(await q('#drawer').isHidden(),true);
+  assert.equal(await q('#loadBody').textContent(),'');
   assert.equal(await q('#erbilQuick').isHidden(),true);
-  assert.equal(await q('#erbilQuick button, [data-gce-form], [data-onward]').count(),0);
+  assert.equal(await q('.load-card, [data-erbil-open], [data-gce-form], [data-onward]').count(),0);
   assert.equal(await search.inputValue(),'');
   assert.ok(!await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,location.href]).includes('Temporary address')));
   assert.equal(writes.length,1);
