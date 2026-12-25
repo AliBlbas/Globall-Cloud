@@ -1,7 +1,7 @@
 // The public pages as the build writes them, without a browser. Days, addresses, phones and hours stand once, in
 // scripts/public-pages/facts.mjs; here every page in every language has to show them and nothing that is not confirmed.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { DUBAI, ERBIL, ROUTES, WHATSAPP } from '../scripts/public-pages/facts.mjs';
 import { LANGS, PAGES, pageUrl, publicFiles } from '../scripts/public-pages/render.mjs';
 import { PAGE, PLACES, WAYS } from '../scripts/public-pages/text.mjs';
@@ -92,6 +92,13 @@ for (const lang of LANGS) {
     assert.deepEqual(links(office).map(link => link.href), [ERBIL.map, ...ERBIL.phones.map(phone)], `${lang} ${name}`);
     assert.ok(plain(office).includes('09:00–17:00') && plain(office).includes(closed[5][lang]), `${lang} ${name}`);
   }
+}
+// A customer who is signed in reads the same map links from the database.
+const folder = new URL('../supabase/migrations/', import.meta.url);
+const changes = readdirSync(folder).sort().flatMap(file => readFileSync(new URL(file, folder), 'utf8').split('update public.gc_warehouse_addresses').slice(1));
+for (const [id, place] of [['dubai', DUBAI], ['erbil', ERBIL]]) {
+  const maps = changes.filter(text => text.includes(`where id = '${id}'`)).map(text => text.split(';\n')[0].match(/map_url = '([^']+)'/)?.[1]).filter(Boolean);
+  assert.equal(place.map, maps.at(-1), id + ': one map for everybody');
 }
 console.log('✓ days, warehouse, office, phones and hours stand in every language');
 
