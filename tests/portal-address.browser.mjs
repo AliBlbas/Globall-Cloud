@@ -272,6 +272,40 @@ try {
     console.log('✓ a link to one warehouse waits for sign-in, and an unknown place opens Dubai');
   }
 
+  // Explicit known routes must never substitute another warehouse's address.
+  {
+    const rows = warehouseAddresses().filter(row => row.id !== 'china-sea' && row.id !== 'erbil');
+    const run = await portal({ hash: '#address/china-sea', rows }), { page, live } = run;
+    const omitted = async place => {
+      await shown(page, place);
+      await book(page).locator('[data-ask]').waitFor();
+      assert.equal(await book(page).locator('[data-line], [data-copy-address]').count(), 0);
+      assert.equal(await book(page).locator('[data-place][aria-pressed="true"]').getAttribute('data-place'), place);
+      assert.equal(await book(page).locator('[data-address="dubai"]').count(), 0);
+    };
+    await omitted('china-sea');
+    await setSiteLanguage(page, 'en');
+    assert.match(await words(book(page).locator('[data-ask]')), /Ask us before you buy/);
+    await page.evaluate(() => { location.hash = 'address/erbil'; });
+    await omitted('erbil');
+    await page.evaluate(() => { location.hash = 'address'; });
+    await shown(page, 'dubai');
+    assert.equal(await book(page).locator('[data-line]').count(), 11);
+    // The route is available once, then staff make it inactive: the next successful
+    // answer removes its entire address, rather than falling back to Dubai.
+    live.rows = warehouseAddresses();
+    await page.evaluate(() => { location.hash = 'address/erbil'; });
+    await book(page).locator('[data-address="erbil"] [data-line]').first().waitFor();
+    live.rows = rows;
+    await page.evaluate(() => { location.hash = 'overview'; });
+    await page.locator('.view[data-view="overview"]:visible').waitFor();
+    await page.evaluate(() => { location.hash = 'address/erbil'; });
+    await omitted('erbil');
+    assert.deepEqual(await copied(page), []);
+    await done(run);
+    console.log('✓ missing or withdrawn explicit warehouse routes cannot offer another address');
+  }
+
   // --- A weak connection ---------------------------------------------------------------------------------------
   {
     const run = await portal({ before: (page, live) => page.route('**/rest/v1/gc_warehouse_addresses*', route =>

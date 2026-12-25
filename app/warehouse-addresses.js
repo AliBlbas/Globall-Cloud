@@ -62,7 +62,14 @@ export function mount({ host, read, copy, account, choose, contact }) {
   let rows = null, chosen = '', failed = false, reading = 0, drawn = '';
   host.setAttribute('translate', 'no');
   const marks = new Set();
-  const current = () => rows?.find((row) => row.id === chosen) || rows?.[0];
+  // A specific known route can be temporarily unavailable. Never offer another
+  // warehouse's copyable address just because that route's active row is absent.
+  // Unknown/legacy fragments and the generic page retain the Dubai default.
+  const current = () => {
+    if (!rows) return;
+    return rows.find((row) => row.id === chosen)
+      || (known(PLACES, chosen) ? { id: chosen, fields: [] } : rows.find((row) => row.id === 'dubai') || rows[0]);
+  };
   // Without a name the server answers with the e-mail address or "Customer". Neither belongs on a parcel.
   const person = () => {
     const { code, name } = account(), own = String(name || '').trim();
@@ -113,7 +120,7 @@ export function mount({ host, read, copy, account, choose, contact }) {
   };
   const tileHtml = (row, place) => {
     const [name, use] = known(PLACES, row.id)?.map(say) || [row.label || row.id, ''];
-    return `<button type="button" data-place="${esc(row.id)}" aria-pressed="${row === place}"><b>${esc(name)}</b>${use ? `<small>${esc(use)}</small>` : ''}</button>`;
+    return `<button type="button" data-place="${esc(row.id)}" aria-pressed="${row.id === place?.id}"><b>${esc(name)}</b>${use ? `<small>${esc(use)}</small>` : ''}</button>`;
   };
   // A line that was copied keeps its mark, for somebody who goes back and forth between two apps.
   const paint = () => {
@@ -127,11 +134,12 @@ export function mount({ host, read, copy, account, choose, contact }) {
   // Redrawn only when something changed, so the focus stays where the customer left it.
   const draw = () => {
     const place = current(), opened = host.querySelector(`[data-address="${CSS.escape(place?.id || '')}"] details`)?.open;
+    const tiles = place && rows && !rows.some(row => row.id === place.id) ? [...rows, place] : rows;
     const html = !rows ? (failed
       ? `<div class="banner warn" role="alert">${icon('alert')}<span>${t('fail')}</span><button type="button" class="btn" data-address-retry>${t('retry')}</button></div>`
       : `<p role="status" class="sr-only">${t('wait')}</p><div class="skeleton"></div><div class="skeleton"></div>`)
       : !place ? askHtml('askPlace')
-      : `<div class="where-tiles place-tiles" role="group" aria-label="${esc(t('places'))}">${rows.map((row) => tileHtml(row, place)).join('')}</div>
+      : `<div class="where-tiles place-tiles" role="group" aria-label="${esc(t('places'))}">${tiles.map((row) => tileHtml(row, place)).join('')}</div>
         <div class="address-place" data-address="${esc(place.id)}">${placeHtml(place)}</div>`;
     if (html !== drawn) {
       host.innerHTML = drawn = html;

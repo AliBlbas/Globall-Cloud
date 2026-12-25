@@ -8,7 +8,7 @@ const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').orig
 const browser = await launchStaffBrowser();
 const pages = [];
 
-async function portal({ data = customerPayload(), width = 390, height = 844, hash = '#overview', post, signedIn = true } = {}) {
+async function portal({ data = customerPayload(), width = 390, height = 844, hash = '#overview', post, track, signedIn = true } = {}) {
   const context = await browser.newContext({
     baseURL, viewport: { width, height }, hasTouch: true, isMobile: width <= 600,
     reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId: 'Asia/Baghdad',
@@ -21,7 +21,7 @@ async function portal({ data = customerPayload(), width = 390, height = 844, has
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const live = { data, posts: [], reads: 0 };
-  await installMocks(page, { role: 'customer', overrides: { 'fn:customer-self': (url, request) => {
+  await installMocks(page, { role: 'customer', overrides: { ...(track ? {'fn:public-track': track} : {}), 'fn:customer-self': (url, request) => {
     if (request.method() !== 'POST') { live.reads += 1; return live.data; }
     const body = request.postDataJSON();
     live.posts.push(body);
@@ -332,7 +332,7 @@ try {
     // A shipment entered by staff and a warehouse receipt open the same kind of page.
     const data = customerPayload();
     data.documents = [{ id: 'doc1', shipment_id: data.shipments[0].id, document_type: 'invoice', title: 'packing-list.pdf', created_at: '2026-12-03T08:00:00Z' }];
-    const run = await portal({ data, hash: '#shipment/' + data.shipments[0].id }), { page } = run;
+    const run = await portal({ data, hash: '#shipment/' + data.shipments[0].id }), { page, live } = run;
     const body = page.locator('#loadBody');
     await body.locator('.load-steps').waitFor();
     const text = await words(body);
@@ -353,10 +353,63 @@ try {
       await whole(lang);
     }
     await setSiteLanguage(page, 'ckb');
+    live.data = { ...data, shipments: data.shipments.map((row, i) => i === 0 ? { ...row, current_location_label: 'Fictional checkpoint' } : row) };
+    await page.locator('[data-reload]').first().evaluate(button => button.click());
+    await body.getByText('Fictional checkpoint', { exact: true }).waitFor();
     await go(page, 'receipt/r1', 'load');
     assert.match(await words(body), /860 kg/);
+    live.data = { ...live.data, receipts: live.data.receipts.map(row => row.id === 'r1' ? { ...row, notes: 'Fictional refreshed receipt' } : row) };
+    await page.locator('[data-reload]').first().evaluate(button => button.click());
+    await body.getByText('Fictional refreshed receipt', { exact: true }).waitFor();
     await done(run);
     console.log('✓ staff shipments and warehouse receipts open the same kind of page');
+  }
+
+  // Status wins over a stale progress counter in both the private page and guest tracking.
+  {
+    const fixtures = ['cancelled', 'on_hold'].map((status, i) => ({
+      ...customerPayload().shipments[0], id: 'fictional-' + i, tracking_id: 'GC-2026-TEST' + i,
+      status: i ? '' : status, operational_status: status, current_step_index: 5,
+    }));
+    const data = { ...only([]), shipments: fixtures };
+    const run = await portal({ data, hash: '#shipment/fictional-0' }), { page } = run;
+    await page.locator('#loadBody .load-place').waitFor();
+    await setSiteLanguage(page, 'en');
+    for (const [i, label] of [[0, /cancel/i], [1, /hold/i]]) {
+      await go(page, 'shipment/fictional-' + i, 'load');
+      assert.match(await words(page.locator('#loadBody .load-place')), label);
+      assert.equal(await page.locator('#loadBody .load-steps .done').count(), 0);
+      assert.equal(await page.locator('#loadBody .load-steps [aria-current]').count(), 0);
+    }
+    await done(run);
+    const guest = await portal({ signedIn: false, hash: '#track', track: url => ({
+      shipment: fixtures.find(row => row.tracking_id === url.searchParams.get('id')), events: [],
+    }) });
+    await setSiteLanguage(guest.page, 'en');
+    for (const [i, label] of [[0, /cancel/i], [1, /hold/i]]) {
+      await guest.page.locator('#trackId').fill(fixtures[i].tracking_id);
+      await guest.page.locator('#trackSubmit').click();
+      await guest.page.locator('#trackResult .load-place').waitFor();
+      assert.match(await words(guest.page.locator('#trackResult .load-place')), label);
+      assert.equal(await guest.page.locator('#trackResult .load-steps .done').count(), 0);
+      assert.equal(await guest.page.locator('#trackResult .load-steps [aria-current]').count(), 0);
+      assert.equal(await guest.page.locator('#trackResult .load-steps li').count(), 4);
+    }
+    await done(guest);
+    console.log('✓ cancelled and held shipments cannot appear delivered on the portal or guest tracking');
+  }
+  // Legacy rows without a load identifier or code must retain their own detail pages.
+  {
+    const different = ['unlinked-a', 'unlinked-b'].map(id => line(null, id, { load_id: null, load_code: null }));
+    const run = await portal({ data: only(different), hash: '#shipments' }), { page } = run;
+    for (const item of different) {
+      await go(page, 'shipments');
+      await page.locator(`#shipmentList [data-load="load/${item.id}"] .load-open`).click();
+      await page.locator(`#loadBody [data-cargo-line="${item.id}"]`).waitFor();
+      assert.equal(await page.locator('#loadBody [data-cargo-line]').count(), 1);
+    }
+    await done(run);
+    console.log('✓ unlinked legacy cargo rows do not merge into one load');
   }
 
   // --- Choosing how to receive a load ------------------------------------------------------------------------
@@ -373,6 +426,22 @@ try {
     const asked = live.posts.filter(entry => entry.action !== 'case_count');
     assert.equal(asked.length, 1, 'one tap reads one detail');
     assert.equal(asked[0].data.item, 'cl2');
+    // Refresh a same-ID load while the customer has typed an unsaved choice.
+    await page.locator('#loadBody [data-journey-body] [value=forward]').check();
+    const address = page.locator('#loadBody [data-journey-body] [name=address]');
+    await address.fill('Fictional review address');
+    await address.focus();
+    live.data = { ...live.data, cargo_lines: live.data.cargo_lines.map(row => row.id === 'cl2' ? { ...row, weight_kg: 57 } : row) };
+    await page.locator('[data-reload]').first().evaluate(button => button.click());
+    await page.waitForFunction(() => document.querySelector('#loadBody')?.textContent.includes('57 kg'));
+    assert.equal(await address.inputValue(), 'Fictional review address');
+    assert.equal(await address.evaluate(node => document.activeElement === node), true);
+    await setSiteLanguage(page, 'en');
+    assert.equal(await address.inputValue(), 'Fictional review address');
+    assert.match(await words(page.locator('#loadBody .load-steps')), /On the way/);
+    assert.match(await words(page.locator('#loadBody')), /Weight/i);
+    assert.equal(live.posts.filter(entry => entry.action !== 'case_count').length, 1);
+    await setSiteLanguage(page, 'ckb');
     await trigger.click();
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
     // The load goes away while its page is open: nothing of it stays.

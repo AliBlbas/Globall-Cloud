@@ -147,8 +147,11 @@
     if (['completed'].includes(status)) return 5;
     return 0;
   };
-  const isDelivered = (shipment) => stepIndex(shipment) >= 5 || ['delivered', 'completed'].includes(String(shipment.status || '').toLowerCase());
-  const isActive = (shipment) => !isDelivered(shipment) && !['cancelled'].includes(String(shipment.status || '').toLowerCase());
+  const shipmentStatus = shipment => String(shipment.status || shipment.operational_status || '').toLowerCase();
+  // A hold or cancellation is authoritative even if an old progress index says delivered.
+  const isDelivered = (shipment) => !['cancelled', 'on_hold'].includes(shipmentStatus(shipment))
+    && (stepIndex(shipment) >= 5 || ['delivered', 'completed'].includes(shipmentStatus(shipment)));
+  const isActive = (shipment) => !isDelivered(shipment) && shipmentStatus(shipment) !== 'cancelled';
 
   const empty = (iconName, title, text, action = '') => `<div class="empty">${icon(iconName)}<strong>${esc(title)}</strong>${text ? `<span>${esc(text)}</span>` : ''}${action}</div>`;
 
@@ -895,8 +898,9 @@
   const ON_WAY = ['in_transit', 'departed', 'picked_up', 'at_transit_hub', 'arrived_hub', 'customs'];
   // 0 at the origin · 1 on the way · 2 in Erbil · 3 with the customer
   const shipmentStep = (shipment) => {
+    const status = shipmentStatus(shipment);
+    if (status === 'cancelled' || (status === 'on_hold' && stepIndex(shipment) >= 5)) return -1;
     if (isDelivered(shipment)) return 3;
-    const status = String(shipment.status || shipment.operational_status || '').toLowerCase();
     if (AT_ORIGIN.includes(status)) return 0;
     if (ON_WAY.includes(status)) return 1;
     if (['out_for_delivery', 'arrived'].includes(status)) return 2;
@@ -1135,7 +1139,7 @@
 
   // A shipment entered by staff. Hubs and paperwork on the way are "on the way"; the place staff wrote stays visible.
   const shipmentNow = (shipment) => {
-    const status = String(shipment.status || shipment.operational_status || '').toLowerCase();
+    const status = shipmentStatus(shipment);
     const step = shipmentStep(shipment);
     const when = dayText(shipment.tracking_updated_at || shipment.updated_at);
     if (step === 3) return { icon: 'check', tone: 'ok', place: uiText('گەیەنرا'), note: esc(when) };
@@ -1319,7 +1323,7 @@
   function byLoad(lines) {
     const groups = new Map();
     for (const line of lines) {
-      const key = String(line.load_id || line.load_code);
+      const key = String(line.load_id || line.load_code || line.id);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(line);
     }
@@ -3503,7 +3507,7 @@
     if (!state.data || !ready()) return;
     try {
       if (!addressPanel) {
-        const { mount } = await import('/app/warehouse-addresses.js?v=20261225-address-1' + (addressTries ? `&retry=${addressTries}` : ''));
+        const { mount } = await import('/app/warehouse-addresses.js?v=20261225-address-2' + (addressTries ? `&retry=${addressTries}` : ''));
         if (!ready()) return;
         addressPanel ||= mount({
           host, copy: copyText, contact: SUPPORT_WHATSAPP,
