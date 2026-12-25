@@ -1,6 +1,6 @@
 // Shipped UI with synthetic waybills. No customer records, printer jobs or network writes.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, openLoad, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
 
 const browser=await launchStaffBrowser();
@@ -120,7 +120,7 @@ try{
     }
     return route.fallback();
   });
-  await page.evaluate(id=>window.gcCargoKit.openLoad(id),loadId);
+  await openLoad(page,loadId);
   const open=async()=>{
     await el('[data-item="'+itemId+'"] [data-open]').first().click();
     await el('[data-pack-item]').click();

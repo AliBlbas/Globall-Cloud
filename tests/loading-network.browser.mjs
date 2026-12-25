@@ -1,6 +1,6 @@
 // Mobile scan callbacks with a simulated 450 ms response time. No credentials or live backend.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
+import {launchStaffBrowser,openLoad,staffPage} from './harness/staff-page.mjs';
 import {cargoLoadsMock} from './harness/mock-supabase.mjs';
 const id='7a1f0000-0000-4000-8000-000000000054';
 const labels=Array.from({length:34},(_,i)=>'JTE3000000'+String(1000+i));
@@ -41,15 +41,15 @@ try{
     });
     return reply(200,data.codes?{ok:true,results}:{ok:true,scan:results[0].scan});
   });
-  await page.evaluate(async id=>{
+  await page.evaluate(()=>{
     if(!navigator.mediaDevices?.getUserMedia)Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:()=>{}}});
     window.gcLabelReader={...window.gcLabelReader,live:async opts=>{
       window.fake={opts,tones:[],pending:[],forgot:[]};
       return {el:document.body,stop(){},forget:c=>fake.forgot.push(c),setStatus:(_,tone)=>fake.tones.push(tone),
         setCount:(_,code)=>fake.pending.push(code)};
     }};
-    await window.gcCargoKit.openLoad(id);
-  },id);
+  });
+  await openLoad(page,id);
   await page.locator('[data-loading-open]').click();
   await page.locator('[data-ld-list] article').first().waitFor();
   await page.locator('[data-loading] [data-live]').click();

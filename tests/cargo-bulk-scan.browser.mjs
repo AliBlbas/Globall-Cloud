@@ -15,6 +15,7 @@ import os from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cargoLoadsMock, installMocks, seedSession } from './harness/mock-supabase.mjs'
+import { openLoad } from './harness/staff-page.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium, webkit } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright')
@@ -410,7 +411,7 @@ try {
   await page.waitForSelector('#glModal', { state: 'detached', timeout: 5000 })
 
   // The load page: its own button opens the scan.
-  await page.evaluate((id) => window.gcCargoKit.openLoad(id), CARGO_L1)
+  await openLoad(page, CARGO_L1)
   await page.locator('.section-head [data-bulk-scan]').click({ timeout: 10000 })
   ok('the load page button opens the many-parcels scan', await seen('#glModal [data-gcb] #gcbGc', 5000))
   await page.evaluate(() => { window.gcLabelReader.scan = async () => ({ gc: null, tracking: 'JTE300000000654', trackingMethod: 'ocr' }) })
@@ -463,7 +464,7 @@ try {
   await page.locator('#glModal [data-close]').first().click()
   await page.waitForSelector('#glModal', { state: 'detached', timeout: 5000 })
   const redrawn = await until(() => load54Gets > gets, 8000)
-  await page.evaluate((id) => window.gcCargoKit.openLoad(id), CARGO_L0)
+  await openLoad(page, CARGO_L0)
   await page.waitForTimeout(2500)
   slowLoad54 = 0
   ok('a late answer for the load staff left does not pull the page back to it', redrawn && await page.locator('[data-pick]').count() > 0
@@ -479,7 +480,7 @@ try {
 
   // In the receive form the code is changed and the button pressed before the new code is looked
   // up: the scan is for the code in the field, not for the customer shown a moment before.
-  await page.evaluate((id) => window.gcCargoKit.openLoad(id), CARGO_L1)
+  await openLoad(page, CARGO_L1)
   await page.locator('.section-head [data-receive]').click({ timeout: 10000 })
   await page.locator('#glGc').fill('GC-1005')
   await page.waitForSelector('.gl-customer b')
