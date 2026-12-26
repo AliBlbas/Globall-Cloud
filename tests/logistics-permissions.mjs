@@ -100,6 +100,25 @@ const invoke=async (expected, action, data={}, race=false)=>{
   if(expected!==200)assert.ok(!JSON.stringify(payload).includes(foreignInvoice))
   return payload
 }
+// The label endpoint must read the selected invoice only after its parent branch
+// is authorized. No cashier/warehouse/data writes are made to print a label.
+role('accountant','erbil')
+Object.assign(seed.shipment_invoices.find(row=>row.id===invoice), {status:'issued',currency:'USD',total:201.25,total_iqd:340113,box_count:14,
+  bill_to_name:'Fictional delivery',bill_to_address:'Fictional city',customer_mobile:'0000000000'})
+Object.assign(seed.shipments.find(row=>row.id===home),{customer_gc_code:'GC-907',customer_name:'Fictional delivery'})
+const label=await invoke(200,'?kind=invoice_label&invoice_id='+invoice)
+assert.equal(label.invoice.id,invoice);assert.equal(label.invoice.total,201.25);assert.equal(label.invoice.total_iqd,340113);assert.equal(label.customer_gc_code,'GC-907')
+assert.ok(calls.every(call=>call[0]==='read'))
+const exactLabel=await invoke(200,'?kind=invoice_label&invoice_number=OUR&customer_gc_code=GC-907')
+assert.equal(exactLabel.invoice.id,invoice)
+for(const [ref,gc] of [['OUR','GCN-907'],['OUR','GC-908'],['OTHER','GC-907'],['ARCHIVED','GC-907'],['OU','GC-907'],['OUR','']])
+  await invoke(403,'?kind=invoice_label&invoice_number='+ref+'&customer_gc_code='+gc)
+await invoke(403,'?kind=invoice_label&invoice_id='+invoice+'&invoice_number=OUR&customer_gc_code=GC-907')
+
+for(const rejected of [foreignInvoice,id(8),id(99),'not-a-uuid'])await invoke(403,'?kind=invoice_label&invoice_id='+rejected)
+role('warehouse_erbil','erbil')
+await invoke(403,'?kind=invoice_label&invoice_id='+invoice)
+assert.ok(!calls.some(c=>c[1]==='shipment_invoices'))
 const actions=[...new Set([...source.matchAll(/(?<!\.)\baction === '(\w+)'/g)].map(m=>m[1]))]
 assert.equal(actions.length,16)
 const common={shipment_id:home,invoice_id:invoice,amount:5,idempotency_key:'finance-1',invoice_number:'OUR',package_code:'Box',to_hub:'erbil'}

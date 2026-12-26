@@ -89,6 +89,7 @@ try{
    await p.locator('[data-tool=erbil-requests]').first().click();await wait();
    await q('[data-gce-open]').first().click();await wait();
    await q('[data-iraq=send]').click();await wait();await check(lang+'-send');
+   assert.equal(await q('[data-local-invoices]').count(),0,'warehouse role receives no invoice access');
    await field('carrier').fill('Example <test>');await field('confirmed').check();
    await field('tracking').fill('abc-١٢٣۴');
    assert.equal(await field('confirmed').isChecked(),false);
@@ -108,5 +109,64 @@ try{
  }
  assert.equal(events.length,6);assert.deepEqual(errors,[]);
  await context.close();
+ // Admins may open the authorized finance history from a pristine handoff;
+ // entering a carrier or photograph does not discard an unsaved handoff.
+ leg=null;request=id(300);pin=false;
+ const admin=await staffPage(browser,{tab:'loads-erbil',width:390,overrides:{
+   'fn:staff-auth-verify':{authorized:true,staff:{...staffProfile(),role:'admin',branch:'all'}},
+   'fn:business-controls':api,
+   'fn:logistics-control-plane':(url,req)=>{
+     assert.equal(req.method(),'GET');
+     if(url.searchParams.get('kind')==='invoice_label'){
+       assert.equal(url.searchParams.get('customer_gc_code'),'GC-907');
+       const ref=url.searchParams.get('invoice_number');
+       assert.ok(['FICTIONAL-101','FICTIONAL-102'].includes(ref));
+       return {invoice:{id:id(ref==='FICTIONAL-101'?901:902),invoice_number:ref, status:'issued',currency:'USD',total:50,
+         box_count:1,bill_to_name:'Sample',bill_to_address:ref==='FICTIONAL-101'?'Wrong building':'Test building',
+         customer_mobile:'07500000000'},customer_gc_code:'GC-907'};
+     }
+     return {items:[]};
+   },
+   'fn:finance-control':{transactions:[],summary:{},company_costs:[],customers:[]},
+   'fn:finance-control/':{transactions:[],summary:{},company_costs:[],customers:[]}
+ }});
+ const ap=admin.page;ap.setDefaultTimeout(12000);
+ const ah=ap.locator('dialog[open][data-work=erbil-requests]');
+ await ap.locator('[data-tool=erbil-requests]').first().click();
+ await ah.locator('[data-gce-open]').first().click();
+ await ah.locator('[data-iraq=send]').click();
+ await ah.locator('[name=carrier]').fill('Unsaved carrier');
+ await ah.locator('[data-local-invoices]').click();
+ assert.equal(await ah.locator('[name=carrier]').inputValue(),'Unsaved carrier');
+ await ah.locator('[name=carrier]').fill('');
+ await ah.locator('[data-local-invoices]').click();
+ await ap.locator('#gcInvoiceHistoryPanel').waitFor();
+ const modal=ap.locator('#gcInvoiceModal');
+ await modal.locator('[data-delivery-find] input').fill('FICTIONAL-101');
+ await modal.locator('[data-delivery-find] button').click();
+ await modal.locator('[data-delivery-message]').waitFor();
+ await ap.waitForFunction(()=>document.querySelector('[data-delivery-message]')?.textContent.includes('یەک ناگرنەوە'));
+ assert.equal(await modal.locator('[data-delivery-print]').isDisabled(),true);
+ await modal.locator('[data-invoice-close]').first().click();
+ // Restart from the still-unsent handoff. No previous selection is retained.
+ await ap.evaluate(()=>window.gcStaffLoadTab('loads-erbil'));
+ await ap.locator('[data-tool=erbil-requests]').first().click();
+ await ah.locator('[data-gce-open]').first().click();
+ await ah.locator('[data-iraq=send]').click();
+ await ah.locator('[data-local-invoices]').click();
+ await modal.locator('[data-delivery-find] input').fill('FICTIONAL-102');
+ await modal.locator('[data-delivery-find] button').click();
+ await modal.locator('[data-delivery-confirm]').waitFor();
+ assert.match(await modal.locator('.gcdl-label').first().innerText(),/FICTIONAL-102/);
+ assert.match(await modal.locator('.gcdl-dest').first().innerText(),/دهۆک|دهوك|Duhok/i);
+ assert.equal(await modal.locator('[data-delivery-print]').isDisabled(),true);
+ await modal.locator('[data-delivery-confirm]').check();
+ await ap.evaluate(()=>window.print=()=>{window.printed=true});
+ await modal.locator('[data-delivery-print]').click();
+ assert.equal(await ap.evaluate(()=>window.printed),true);
+ await ap.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+ assert.equal(events.length,6);
+ assert.deepEqual(admin.errors,[]);
+ await admin.context.close();
  console.log('Local carrier receipts, private preview, returns, confirmed delivery and a protected line passed in three languages.');
 }finally{await browser.close()}

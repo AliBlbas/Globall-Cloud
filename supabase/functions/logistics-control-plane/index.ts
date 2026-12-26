@@ -629,6 +629,37 @@ const list = async (service: ReturnType<typeof serviceClient>, staff: Staff, req
     requireRole(staff, ADMIN)
     if (staff.branch !== 'all') throw new Forbidden()
   }
+  // A print preview is one saved invoice, not an inferred debt or a cross-owner
+  // search. Apply the existing finance and parent-branch gates before reading it.
+  if (kind === 'invoice_label') {
+    requireRole(staff, FINANCE)
+    let invoiceId = requestUrl.searchParams.get('invoice_id')
+    const ref = requestUrl.searchParams.get('invoice_number')
+    const gc = requestUrl.searchParams.get('customer_gc_code')
+    // A handoff can resolve an explicitly entered *full* invoice number,
+    // never a name, suffix, most recent invoice, or GC/GCN alias.
+    if (ref !== null || gc !== null) {
+      if (invoiceId !== null || !ref || ref.length > 120 || !gc || !/^GCN?-[A-Z0-9-]{1,30}$/.test(gc)) throw new Forbidden()
+      const match = await service.from('shipment_invoices').select('id').eq('invoice_number', ref).maybeSingle()
+      if (match.error) throw match.error
+      invoiceId = match.data?.id ?? null
+    }
+    if (!uuid(invoiceId)) throw new Forbidden()
+    const shipmentId = await linkedShipment(service, staff, 'shipment_invoices', invoiceId)
+    const parent = await service.from('shipments')
+      .select('id,branch,archived_at,customer_gc_code,customer_name').eq('id', shipmentId).maybeSingle()
+    if (parent.error) throw parent.error
+    if (!parent.data || parent.data.archived_at ||
+      (staff.branch !== 'all' && parent.data.branch !== staff.branch) ||
+      (ref !== null && parent.data.customer_gc_code !== gc)) throw new Forbidden()
+    const invoice = await service.from('shipment_invoices')
+      .select('id,shipment_id,invoice_number,status,currency,total,total_iqd,box_count,bill_to_name,bill_to_address,customer_mobile,customer_mobile2')
+      .eq('id', invoiceId).eq('shipment_id', shipmentId).maybeSingle()
+    if (invoice.error) throw invoice.error
+    if (!invoice.data || (ref !== null && invoice.data.invoice_number !== ref)) throw new Forbidden()
+    return { kind, invoice: invoice.data, customer_gc_code: parent.data.customer_gc_code ?? null,
+      customer_name: parent.data.customer_name ?? null }
+  }
   if (kind === 'alerts') return listOperationalAlerts(service, staff)
   if (kind === 'invoice_options') {
     requireRole(staff, ['admin', 'super_admin', 'accountant'])
