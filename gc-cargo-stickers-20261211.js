@@ -248,25 +248,28 @@
     const bodyBg = [document.body.style.getPropertyValue('background'), document.body.style.getPropertyPriority('background')];
     document.body.style.setProperty('background', '#fff', 'important');
     let done = false;
-    cleanup = () => {
+    // iOS Safari may signal afterprint while its native preview is still open.
+    // Keep the label-only document and @page alive for delayed snapshots and
+    // changes of paper size. Only interaction with the underlying page, or
+    // preparing another print, should retire this sheet.
+    const tidy = () => release();
+    const release = () => {
       if (done) return;
-      done = true; cleanup = null;
+      done = true;
+      if (cleanup === release) cleanup = null;
       document.documentElement.classList.remove('gcs-printing');
       if (bodyBg[0]) document.body.style.setProperty('background', bodyBg[0], bodyBg[1]); else document.body.style.removeProperty('background');
       sheet.remove(); pageCss.remove();
-      window.removeEventListener('afterprint', cleanup);
+      window.removeEventListener('pointerdown', tidy, true);
+      window.removeEventListener('keydown', tidy, true);
     };
-    window.addEventListener('afterprint', cleanup);
+    cleanup = release;
     // Fonts and the barcode must be laid out before the print dialog takes its picture.
     try { await document.fonts?.ready; } catch { /* no font API */ }
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    window.print();
-    // Some phones do not send afterprint: tidy up at the next touch or key after the dialog.
-    const tidy = () => { if (cleanup) cleanup(); };
-    setTimeout(() => {
-      window.addEventListener('pointerdown', tidy, { once: true, capture: true });
-      window.addEventListener('keydown', tidy, { once: true, capture: true });
-    }, 600);
+    window.addEventListener('pointerdown', tidy, true);
+    window.addEventListener('keydown', tidy, true);
+    try { window.print(); } catch (error) { release(); throw error; }
     return true;
   }
 
