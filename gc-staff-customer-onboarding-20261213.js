@@ -100,7 +100,8 @@
     onDispose = null;
     shell.remove();
     document.removeEventListener('keydown', onKey, true);
-    if (lastFocus?.isConnected) lastFocus.focus();
+    // The page under the window may have drawn its buttons again in the meantime.
+    (lastFocus?.isConnected ? lastFocus : document.querySelector('[data-gco-open="' + lastFocus?.dataset.gcoOpen + '"]'))?.focus();
   }
 
   function onKey(e) {

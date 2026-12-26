@@ -79,15 +79,15 @@ activation form and the help under the sign-in button.
       list of today; another signed-in person closes the window; no link in HTML, address or storage.
 - [x] Implement, then three languages, two themes, 320/390/1,280 px in the same suite (nothing spills, 44 px). Commit.
 
-### Task 4: Customers page and home page
+### Task 4: Buttons on the customers page, and the home page
 
 **Files:** Modify `gc-staff-customer-onboarding-20261213.js` (`inject`), `staff-os-v5-20261017.js` (`loadOverview`,
 `renderOverview`), `app/messages-staff.js`; Test `tests/customer-accounts.browser.mjs`, `tests/staff-console.behavior.mjs`.
 
-- [ ] Tests first: customers page shows "هەژمار بۆ کڕیاران" and "هاوردەی ژمارەکان"; the home page of Super Admin shows the
+- [x] Tests first: customers page shows "هەژمار بۆ کڕیاران" and "هاوردەی ژمارەکان"; the home page of Super Admin shows the
       line with the number of customers with goods and opens the list; zero → no line; a failed or old answer → no
       number and no alarm about 1,027; Admin does not see the line; the number falls after a link was made.
-- [ ] Implement. Commit.
+- [x] Implement. Commit.
 
 ### Task 5: The customer's side
 

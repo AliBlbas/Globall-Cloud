@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {edgeFunction, fixtures} from './harness/edge-function.mjs';
 import {launchStaffBrowser, setSiteLanguage, staffPage} from './harness/staff-page.mjs';
+import {staffProfile} from './harness/mock-supabase.mjs';
 import {unreadableIn} from './harness/readable.mjs';
 
 const admin = await edgeFunction('account-admin');
@@ -539,6 +540,49 @@ async function allCustomers() {
   console.log('Links made for many customers survive closing, also while they are being made, and both lists know them');
 }
 
+// The home page of the console says who still needs a link, and only to Super Admin.
+async function home() {
+  const priority = () => page.locator('.gc-dashboard-priority');
+  const line = () => priority().locator('[data-gco-open=accounts]');
+  await started({tab: 'overview'});
+  await line().waitFor();
+  // Everybody with goods and no used account, without 502: that link is still valid.
+  assert.equal(await words(line()), 'هەژمار بۆ کڕیاران 5 کڕیار کاڵایان هەیە و بەستەری هەژماریان بۆ نەنێردراوە. ←');
+  assert.deepEqual(asked('invites').map(c => c.data), [{with_goods: true}]);
+  assert.equal(await page.getByText('پەیوەستکردنی هەژماری کڕیار').count(), 0);
+  assert.equal(await page.locator('.gc-customer-bridge-panel .pill.red').count(), 0);
+  // One tap: the list opens over the page and nothing else changes.
+  await line().click();
+  await q('[data-gca]').first().waitFor();
+  assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('tab') || 'overview'), 'overview');
+  await gesture(false);
+  const before = asked('invites').length;
+  await send(501).click();
+  await whatsapp(501).waitFor();
+  await page.waitForFunction(() => /4 کڕیار/.test(document.querySelector('.gc-dashboard-priority [data-gco-open=accounts]')?.textContent));
+  assert.equal(asked('invites').length, before + 1, 'read once more, not the whole page');
+  await whatsapp(501).click();
+  await closeList();
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.gcoOpen), 'accounts', 'the cursor comes back to the line');
+  // Nobody is left: the line goes by itself.
+  await line().click();
+  await q('[data-gca]').first().waitFor();
+  fixtures.gc_erbil_receipt_lines = fixtures.gc_erbil_receipt_lines.filter(l => l.directory_customer_id === id(505));
+  await send(505).click();
+  await whatsapp(505).waitFor();
+  await priority().getByText('لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.').waitFor();
+  assert.equal(await line().count(), 0);
+  await closeList();
+  await finish();
+  // Nobody else is asked, and nobody else sees it.
+  await started({tab: 'overview', overrides: {'fn:staff-auth-verify': {authorized: true, staff: {...staffProfile(), role: 'admin'}}}});
+  await priority().getByText('لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.').waitFor();
+  assert.equal(asked('invites').length, 0);
+  assert.equal(await line().count(), 0);
+  await finish();
+  console.log('The home page says how many customers still need a link; one tap opens the list and the number follows');
+}
+
 async function looks() {
   for (const [lang, width, theme] of [['ckb', 320, 'dark'], ['ckb', 390, 'light'], ['ar', 390, 'dark'], ['ar', 1280, 'light'], ['en', 320, 'light'], ['en', 1280, 'dark'], ['en', 768, 'light']]) {
     await started({width});
@@ -587,5 +631,5 @@ async function looks() {
 
 try {
   const only = process.env.GC_ONLY;
-  for (const part of [theList, oneTap, theMessage, withoutGesture, refusals, numbers, search, edges, allCustomers, looks]) if (!only || only.split(',').includes(part.name)) await part();
+  for (const part of [theList, oneTap, theMessage, withoutGesture, refusals, numbers, search, edges, allCustomers, home, looks]) if (!only || only.split(',').includes(part.name)) await part();
 } finally { await browser.close(); }
