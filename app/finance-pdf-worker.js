@@ -220,7 +220,7 @@ function render(doc,{document:data,strings:labels,lang}){
     table('billed',summary,rec.totals.map(amounts),true);
     if(rec.cargo){
       table('cargo',summary,[amounts(rec.cargo)],true);
-      note(word('cargoHint'));
+      if(rec.totals.length)note(word('mixedScope'));
       if(rec.cargo.unpriced)note(rec.cargo.unpriced+' '+word('unpriced'));
     }
     table('invoices',[['invoice',24],['date',15,'center'],['total',21,end],['paidTotal',20,end],['balance',20,end]],
@@ -233,7 +233,7 @@ function render(doc,{document:data,strings:labels,lang}){
       rec.moves.map(r=>[day(r.day),word(r.kind),r.reference,money(r.amount,r.currency)]));
     if(!rec.cargo && !rec.totals.length && !rec.moves.length && !rec.payments.length && !rec.cargo_payments.length)
       note(word('noMoves'));
-    else note(word('doc_summary_info'));
+    else if(rec.payments.length || rec.moves.length || rec.cargo_payments.length)note(word('doc_summary_info'));
   }else throw Error('type');
 }
 

@@ -74,16 +74,17 @@ try {
   });
   await page.goto('/#finance');
   const rows = page.locator('#invoiceList article');
+  const finance = page.locator('[data-view=finance]');
   const clickInvoice = id => page.locator('#invoiceList [data-pay-invoice="' + id + '"]').click();
   const close = () => page.locator('#payDialog [value=close]').click();
   await rows.first().waitFor();
   await page.evaluate(() => document.fonts.ready);
   assert.equal(await rows.count(), 7);
   assert.deepEqual(await page.locator('#invoiceList [data-pay-invoice]').evaluateAll(nodes => nodes.map(n => n.dataset.payInvoice)), ['big']);
-  assert.equal(await page.locator('#finBilled').textContent(), '3,394 USD · 126,989,000 IQD');
-  assert.equal(await page.locator('#finPaid').textContent(), '609 USD · 1,300,000 IQD');
+  assert.equal(await page.locator('#finBilled [data-fin-bill-total] bdi').textContent(), '3,394 USD · 126,989,000 IQD');
+  assert.equal(await page.locator('#finPaid [data-fin-bill-total] bdi').textContent(), '609 USD · 1,300,000 IQD');
   assert.deepEqual(await rows.first().locator('bdi').allTextContents(), ['1,240 USD', '640 USD']);
-  assert.equal(await page.locator('#finDue').textContent(), '2,790 USD · 125,689,000 IQD');
+  assert.equal(await page.locator('#finDue [data-fin-bill-total] bdi').textContent(), '2,790 USD · 125,689,000 IQD');
   for (const theme of ['light', 'dark']) {
     if (await page.locator('html').getAttribute('data-theme') !== theme) await page.locator('[data-theme-toggle]').click();
     for (const width of [320, 375, 390, 430, 760, 761, 768, 1024, 1025, 1440]) {
@@ -97,11 +98,14 @@ try {
         return [document.documentElement.scrollWidth - innerWidth, overflow, isolated, controls];
       });
       assert.deepEqual(layout, [0, [], true, true], theme + ' ' + width);
+      assert.ok(await finance.locator('[data-fin-load-total]').evaluateAll(groups=>groups.length===3 && groups.every(group=>{
+        const label=group.querySelector('small'), amount=group.querySelector('bdi');
+        return label && amount && amount.getBoundingClientRect().top >= label.getBoundingClientRect().bottom;
+      })), 'Charge labels stay above the amount for mixed accounts');
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
   const switchSiteLanguage = lang => page.locator('[data-site-lang]:visible').selectOption(lang);
-  const finance = page.locator('[data-view=finance]');
   for (const [lang, title, partialLabel, direction] of [
     ['en', 'Payments and invoices', 'Partially paid', 'ltr'], ['ar', 'المدفوعات والفواتير', 'مدفوعة جزئياً', 'rtl'], ['ckb', 'پارە و پسووڵە', 'بەشێکی دراوە', 'rtl'],
   ]) {
@@ -128,7 +132,7 @@ try {
     await page.locator('#finSearch').fill('not-a-receipt');
     await page.locator('[data-fin-clear]').click();
     assert.equal(await rows.count(), 7);
-    assert.ok((await page.locator('#finCargo .is-clear').textContent()).includes('15'));
+    assert.ok((await page.locator('#finDue .is-clear').textContent()).includes('15'));
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await finance.evaluate(f => [...f.querySelectorAll('.kpi, .table-row, button, .row-item, .kpi strong span, .card')].every(n => n.clientWidth === 0 || n.scrollWidth <= n.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth), lang + ' ' + width);
@@ -285,6 +289,70 @@ try {
   assert.match(await recent.innerText(), /Most recent payments.*60\s*\/\s*64/);
   assert.equal(await page.locator('#finCargo .cargo-payments li').count(), 60);
   assert.equal(await cargoRetry.count(), 0);
+  // A priced load with no traditional invoices or receipts is still the
+  // customer's real balance. The first card, home, details and PDF agree.
+  payload.invoices = [];
+  payload.payments = [];
+  payload.customer_transactions = [];
+  payload.ledger = [];
+  const one = {...payload.cargo_lines[0],id:'item-pricing',load_code:'SEA-19',load_id:'load-pricing',
+    amount_usd:7.35,amount_iqd:12348,item_type:'<i>Single test item</i>',stage:'erbil'};
+  payload.cargo_lines = [one];
+  payload.cargo_account = {lines:1,unpriced_lines:0,billed_usd:7.35,paid_usd:0,due_usd:7.35,payment_count:0,payments:[]};
+  await page.reload();
+  await page.locator('#finCargo .fin-load').waitFor();
+  for (const [lang,title] of [['ckb','کۆی کرێ'],['ar','إجمالي الرسوم'],['en','Total charges']]) {
+    await switchSiteLanguage(lang);
+    assert.equal(await page.locator('.kpi:has(#finBilled) .kpi-label').innerText(),title);
+    for (const width of [320,390,768,1280]) {
+      await page.setViewportSize({width,height:844});
+      assert.deepEqual(await page.locator('#finDue,#finBilled,#finPaid').allTextContents(),['$7.35','$7.35','$0']);
+      assert.equal(await page.textContent('#kpiDue'),'$7.35');
+      assert.equal(await page.locator('#finCargo .fin-load bdi i').count(),0);
+      assert.equal(await page.locator('#invoiceList:visible,#ledgerList:visible,#paymentList:visible,#finCount:visible').count(),0);
+      assert.equal(await page.locator('#finExport [data-fin-pdf="statement"]:visible').count(),1);
+      assert.ok(await finance.evaluate(f => [...f.querySelectorAll('.kpi,.fin-load,.card,bdi')].every(n => n.clientWidth===0 || n.scrollWidth<=n.clientWidth+1)));
+    }
+  }
+  await page.locator('#finCargo .fin-load').click();
+  await page.locator('[data-view=load]:visible').waitFor();
+  assert.match(await page.locator('#loadBody').innerText(),/SEA-19/);
+  await page.goBack();
+  await page.locator('[data-view=finance]:visible').waitFor();
+  assert.equal(await page.textContent('#finDue'),'$7.35');
+  // A temporary loss of load detail cannot turn a verified account into
+  // an empty state or remove its charges. A retry opens the original details.
+  const shipmentLists = [payload.shipments,payload.warehouse_receipts];
+  payload.shipments = [];
+  payload.warehouse_receipts = [];
+  payload.cargo_lines = [];
+  payload.cargo_lines_unavailable = true;
+  await page.reload();
+  await page.locator('#finCargo [data-load-retry]').waitFor();
+  assert.equal(await page.textContent('#finDue'),'$7.35');
+  assert.equal(await page.locator('#homeLoads [data-load-retry]').count(),1);
+  await page.evaluate(()=>{location.hash='#shipments';});
+  await page.locator('#shipmentList [data-load-retry]').waitFor();
+  assert.doesNotMatch(await page.locator('#shipmentList').innerText(),/You have no shipments/);
+  payload.cargo_lines = [one];
+  payload.cargo_lines_unavailable = false;
+  await page.locator('#shipmentList [data-load-retry]').click();
+  await page.locator('#shipmentList .load-card').filter({hasText:'SEA-19'}).waitFor();
+  assert.equal(await page.locator('#shipmentList [data-load-retry]').count(),0);
+  [payload.shipments,payload.warehouse_receipts] = shipmentLists;
+  await page.evaluate(()=>{location.hash='#finance';});
+  await page.locator('[data-view=finance]:visible').waitFor();
+  payload.cargo_lines = [{...one,amount_usd:null}];
+  payload.cargo_account = {lines:1,unpriced_lines:1,billed_usd:0,paid_usd:0,due_usd:0,payments:[]};
+  await page.reload();
+  await page.locator('#finDue .fin-pending').waitFor();
+  assert.ok(!/\$0|Nothing due/.test(await page.textContent('#finDue')));
+  assert.equal(await page.locator('#finCargo .fin-unpriced:visible').count(),1);
+  payload.cargo_account = {lines:200,unpriced_lines:1,billed_usd:12,paid_usd:18,due_usd:-6,payments:[]};
+  await page.reload();
+  await page.locator('#finDue .is-clear').waitFor();
+  assert.equal(await page.textContent('#finDue'),'$6');
+  assert.ok(await page.locator('#finCargo .fin-load-list .fine').count());
   assert.deepEqual(calls.map(c => c.action), ['create', 'status', 'cancel']);
   assert.deepEqual(errors, []);
   console.log('Customer finance passed for all three languages, both themes, invoice filters, credit, voids, currency rules, print details and checkout races.');

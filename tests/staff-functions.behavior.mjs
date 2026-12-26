@@ -1737,6 +1737,43 @@ reset(); r = await get('finance', 'view=debts')
 ok('cargo debts list every customer who owes, with the total', r.status===200 && r.body.debtors.length===2 && r.body.total_due_usd===395 && r.body.debtors.some(d => d.gc_code==='GC-1001' && d.due_usd===375), JSON.stringify(r.body))
 reset(); r = await get('warehouse_erbil', 'view=debts'); ok('cargo debts for field staff -> 403', r.status===403, JSON.stringify(r))
 
+// The staff dashboard uses the same source as the load list and customer statement.
+{
+  reset()
+  const baseLoad = fixtures.cargo_loads[0]
+  fixtures.cargo_loads = Array.from({length:205}, (_,i) => ({ ...baseLoad, id:'load-'+String(i).padStart(4,'0'), load_code:'WAY-'+i }))
+  fixtures.gc_erbil_load_totals = fixtures.cargo_loads.map(l=>({load_id:l.id, boxes:2}))
+  fixtures.__page = (table,range,page,count) => ({ data:table==='gc_erbil_load_totals'?page.slice(0,17):page, count, error:null })
+  const first = await get('warehouse_erbil','view=loads'), next = await get('warehouse_erbil','view=loads&offset=200')
+  ok('dashboard list has a stable total, reads beyond row 200, and retains cargo permissions', first.status===200 &&
+    first.body.total_loads===205 && first.body.loads.length===200 && next.body.loads.length===5 &&
+    new Set([...first.body.loads,...next.body.loads].map(l=>l.id)).size===205 && !('amount_usd' in next.body.loads[0]))
+  ok('a capped totals query still reports every carton', [...first.body.loads,...next.body.loads].every(l=>l.boxes===2))
+  fixtures.__page = (table,range,page,count) => ({ data:table==='gc_erbil_load_totals'?[]:page, count, error:null })
+  const broken = await get('finance','view=loads')
+  ok('missing carton totals do not appear as empty loads', broken.status===503 && !broken.body.loads && broken.body.code==='report_incomplete')
+  delete fixtures.__page
+  reset()
+  fixtures.__page = (table,range,page,count) => ({ data:table==='cargo_loads'?page.slice(0,1):page, count, error:null })
+  const complete = await get('finance','view=account&code=GC-1001')
+  ok('each ledger line keeps its own load code under a short response limit', complete.status===200 &&
+    complete.body.lines.length===2 && complete.body.lines.every(l=>l.load_code===(l.load_id===L2?'53':'CN-SEA-1')))
+  delete fixtures.__page
+  ok('a negative load offset is invalid', (await get('admin','view=loads&offset=-1')).status===400)
+  reset()
+  fixtures.cargo_customer_balances = [
+    {customer_key:'one', billed_usd:'125.40', paid_usd:'10.20', due_usd:'115.20', unpriced_lines:2},
+    {customer_key:'two', billed_usd:'0', paid_usd:'15.70', due_usd:'-15.70', unpriced_lines:0},
+    {customer_key:'three', billed_usd:'5.08', paid_usd:'0', due_usd:'5.08', unpriced_lines:1}
+  ]
+  const summary = await get('accountant','view=account_summary')
+  ok('summary shows amounts across all accounts, never offsets customer debt with a different customer credit and omits identities',
+    summary.status===200 && JSON.stringify(summary.body.summary)===JSON.stringify({billed_usd:130.48,paid_usd:25.9,due_usd:120.28,credit_usd:15.7,debtors:2,unpriced_lines:3})
+    && !JSON.stringify(summary.body).includes('customer_key'), JSON.stringify(summary.body))
+  ok('field staff cannot see customer totals', (await get('warehouse_erbil','view=account_summary')).status===403)
+  fixtures.cargo_customer_balances[1].paid_usd=null
+  ok('unknown balance does not yield a zero summary', (await get('admin','view=account_summary')).status===503)
+}
 // dashboard: receipts per day, loads on the way, what waits in Erbil; money for money roles
 const erbilToday = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)
 reset(); fixtures.cargo_load_items[2].dubai_received_dates = [erbilToday]; r = await get('warehouse_erbil', 'view=dashboard')
@@ -1988,7 +2025,11 @@ fixtures.staff = savedStaff
   ok('invitation includes only visible customer goods and counts',n?.held+n?.new===7&&!n?.address&&called===1)
   ok('a stale or failed notice never blocks the portal',!(await customerErbilNotice(combined,'u','c1',[scope[0],{stage:'erbil',id:'other'}],true)) &&
     !(await customerErbilNotice({},'u','c1',scope,true)))
-  let lines = await customerCargoLines(svc, 'c1')
+  const progress = {}
+  fixtures.__page = (table,range,page,count) => ({data:page.slice(0,1),count,error:null})
+  let lines = await customerCargoLines(svc, 'c1', progress)
+  delete fixtures.__page
+  ok('a missing parent load flags an incomplete list and keeps the three valid lines',progress.total===4 && progress.unavailable===true && lines.length===3)
   ok('cargo lines are read by the customer directory id', fixtures.__eqs.some(e => e.table === 'cargo_load_items' && e.col === 'directory_customer_id' && e.val === 'c1'))
   ok('only the customer\'s own lines are returned', lines.map(l => l.id).join() === 'i1,i2,i4', JSON.stringify(lines.map(l => l.id)))
   const l1 = lines.find(l => l.id === 'i1'), l2 = lines.find(l => l.id === 'i2'), l4 = lines.find(l => l.id === 'i4')
@@ -2010,7 +2051,11 @@ fixtures.staff = savedStaff
   ok('a sea line without CBM shows no price yet, even when weighed', lines[0]?.amount_usd === null && lines[0].rate_usd_per_kg === null, JSON.stringify(lines[0]))
   fixtures.cargo_load_items = Array.from({ length:60 }, (_, i) => ({ id:'b' + i, load_id:'L1', directory_customer_id:'c1', item_type:'SHEIN', boxes:1, dubai_photos:shots('dubai', 8), erbil_photos:shots('erbil', 8), created_at:'2026-12-01' }))
   fixtures.__signed = []
-  lines = await customerCargoLines(svc, 'c1')
+  const allGoods = {}
+  fixtures.__page = (table,range,page,count) => ({data:page.slice(0,11),count,error:null})
+  lines = await customerCargoLines(svc, 'c1', allGoods)
+  delete fixtures.__page
+  ok('all customer lines survive a short REST cap', allGoods.total===60 && !allGoods.unavailable && new Set(lines.map(l=>l.id)).size===60)
   ok('photo signing stays within one budget even with many lines', fixtures.__signed.length === 320 && lines.length === 60 && lines.at(-1).dubai_photos.length === 0 && lines.at(-1).dubai_photo_count === 8, String(fixtures.__signed.length))
   fixtures.cargo_load_items = [{ id:'s1', load_id:'L1', directory_customer_id:'c1', item_type:'SHEIN', boxes:1, weight_kg:'1', rate_usd_per_kg:'2', dubai_photos:shots('dubai', 2), erbil_photos:[], created_at:'x' }]
   fixtures.__signError = 'storage down'
@@ -2018,7 +2063,9 @@ fixtures.staff = savedStaff
   ok('a signing failure keeps the lines, without photos', lines.length === 1 && lines[0].dubai_photos.length === 0 && lines[0].dubai_photo_count === 2 && lines[0].amount_usd === 2)
   delete fixtures.__signError
   fixtures.__dbError = 'cargo_load_items'
-  lines = await customerCargoLines(svc, 'c1')
+  const failure = {}
+  lines = await customerCargoLines(svc, 'c1', failure)
+  ok('the customer can distinguish an interrupted detail query from an empty list', failure.unavailable===true)
   ok('a cargo table failure returns an empty list instead of breaking the portal', Array.isArray(lines) && lines.length === 0)
   delete fixtures.__dbError
   fixtures.cargo_load_items = []
@@ -2079,7 +2126,13 @@ fixtures.staff = savedStaff
     fixtures.cargo_payments = Array.from({length:64}, (_, i) => ({ ...savedRows[0],id:'test-pay-'+i,load_id:null,
       amount:1680, amount_usd:1, received_on:'2026-12-10' }))
     Object.assign(summary, {payments:64, paid_usd:64, due_usd:56.5})
+    fixtures.__page = (table,range,page,count) => ({data:page.slice(0,17),count,error:null})
     const largeAccount = await customerCargoAccount(svc, 'c1')
+    fixtures.__page = (table,range,page,count) => ({
+      data:table==='cargo_payments'?(range[0]?[]:page.slice(0,17)):page, count, error:null
+    })
+    ok('a missing second receipt page never reports a complete balance', (await customerCargoAccount(svc,'c1'))===undefined)
+    delete fixtures.__page
     ok('the portal distinguishes its latest 60 receipts from the full account and keeps the total', largeAccount?.payment_count===64 &&
       largeAccount?.payments.length===60 && largeAccount.paid_usd===64 && largeAccount.due_usd===56.5)
     fixtures.cargo_payments = savedRows
@@ -2091,7 +2144,7 @@ fixtures.staff = savedStaff
   warnings.splice(0, warnings.length, ...earlierWarnings)
   const selfSrc = src
   ok('customer-self returns the cargo account in the portal payload', /cargo_account:cargoAccount/.test(selfSrc) && /customerCargoAccount\(service,String\(customer\.id\)\)/.test(selfSrc))
-  ok('customer-self returns cargo_lines in the portal payload', /cargo_lines:cargoLines/.test(selfSrc) && /customerCargoLines\(service,String\(customer\.id\)\)/.test(selfSrc))
+  ok('customer-self returns cargo_lines with completeness in the portal payload', /cargo_lines:cargoLines/.test(selfSrc) && /customerCargoLines\(service,String\(customer\.id\),cargoProgress\)/.test(selfSrc) && /cargo_lines_unavailable:!!cargoProgress.unavailable/.test(selfSrc))
   console.warn = realWarn
   ok('cargo failures are logged by message, not as [object Object]', warnings.length === 2 && warnings.every(w => !w.includes('[object Object]')) && warnings.some(w => w.includes('storage down')), JSON.stringify(warnings))
 }

@@ -398,8 +398,8 @@ if (!staffCommandDeckCss.includes('GC-STAFF-COMMAND-DECK-20261023') ||
 } else {
   ok('Staff OS final operations redesign overrides legacy CSS cascade')
 }
-if (!staffV5Script.includes(`<bdi dir="ltr">\${ready('finance')?money(income):'—'}</bdi>`) ||
-    !staffV5Script.includes('<bdi dir="ltr">${number(x.count)} shipment') ||
+if (!['billed_usd','paid_usd','due_usd'].every(field=>staffV5Script.includes(`<bdi dir="ltr">\${balances?money(balances.${field}):'—'}</bdi>`)) ||
+    !staffV5Script.includes('<bdi dir="ltr">${number(x.count)}</bdi>') ||
     !staffV5Script.includes('class="mono" dir="ltr"><bdi dir="ltr">${esc(l.target_id')) {
   fail('Staff dashboard must isolate currencies, route totals and audit IDs from RTL text')
 } else {
@@ -447,7 +447,7 @@ else ok('Staff and customer auth sessions use separate browser storage keys')
 if (!staffV5Script.includes('async function getSessionSafely') || !staffV5Script.includes('await getSessionSafely()') || !staffV5Script.includes('const deadline =') || !staffV5Script.includes('await deadline(') || !staffV5Script.includes('TAB_TIMEOUT_MS')) fail('Staff session, API, and tab reads must be time-bounded to prevent an infinite dashboard loader')
 else ok('Staff session, API, and tab reads are time-bounded and cannot leave the dashboard loading forever')
 if (!staffV5Script.includes('for (const [key,,read] of feeds) Promise.resolve().then(read)') ||
-    !staffV5Script.includes('if (current()) renderOverview') ||
+    !staffV5Script.includes('if (!current()) return;\n      renderOverview(view, sections, feeds, results, financeAccess, canProcessInAppOutbox);') ||
     !staffV5Script.includes('view.replaceChildren();\n    paint();')) fail('Staff overview must paint before independent feeds and ignore stale responses')
 else ok('Staff overview paints before independently settling feeds')
 if (!staffV5Script.includes('const customerBridgePanel =') || !staffV5Script.includes('${customerBridgePanel}') || !staffV5Script.includes('کڕیاران · داتای هاوبەش')) fail('Staff overview must expose the live customer workspace integration panel')
