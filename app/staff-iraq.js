@@ -1,5 +1,5 @@
 // Staff only, loaded when a carrier action or receipt history is opened.
-import {cityText} from '/app/erbil-choices.js?v=20261221-delivery-1';
+import {cityText,labelSlot,bindLabels} from '/app/erbil-choices.js?v=20261221-delivery-1';
 const {word,esc,bdi,instant}=window.GCTools;
 const t=word({
   log:['ناردنی ناوخۆ و پسوڵەکان','التوصيل المحلي والإيصالات','Domestic deliveries and receipts'],
@@ -86,6 +86,7 @@ function form(r,kind){
     <small>${t(pin?'chooseOne':'all')}</small>
     ${!pin?`<ul class="gce-items">${r.manifest.lines.map(x=>`<li>${bdi(title(x))}</li>`).join('')}</ul>`:''}
   </section>
+  ${send?labelSlot(r):''}
   <form data-local-event autocomplete="off">
     ${send?`<label>${t('company')}<input name="carrier" dir="auto" minlength="2" maxlength="80" required></label>
       <label>${t('tracking')}<input name="tracking" dir="ltr" minlength="3" maxlength="64" autocapitalize="characters" spellcheck="false" required></label>`:
@@ -119,6 +120,7 @@ export function bind(c,r){
   }
   if(!r.data)return;
   const f=box.querySelector('[data-local-event]'),d=r.data;
+  if(r.iraq==='send')bindLabels(c,box,d);
   f.elements.photo.onchange=()=>{
     f.querySelector('[data-file-label]').textContent=t(f.elements.photo.files.length?'attached':'attach');
     f.elements.namedItem('confirmed').checked=false;

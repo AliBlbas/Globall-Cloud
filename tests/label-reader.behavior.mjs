@@ -121,6 +121,12 @@ check('words ending in JT or |T are not parcel numbers', tr('ADJT300544829104') 
 
 // Our own carton stickers carry the GC code inside the barcode.
 check('a GC sticker barcode names its customer and carton', same(reader.parseSticker('GC-244-7F3A09C2-C003'), { code: 'GC-244-7F3A09C2-C003', gc: 'GC-244', batch: '7F3A09C2', carton: 3 }))
+check('a short delivery batch identifies the customer and the numbered carton',
+  same(reader.parseSticker('gc-907-b02-c014'), {code:'GC-907-B02-C014',gc:'GC-907',batch:'B02',carton:14}))
+check('the two Erbil label formats carry a customer in the barcode payload',
+  ['GC-907-B02-C014','GC-907-B29DAC45590-C001'].every(code=>reader.payload(code).gc==='GC-907'&&reader.payload(code).sticker))
+check('do not parse partial or unnumbered delivery labels',
+  ['GC-907-B2-C001','GC-907-B72-C000','GC-907-BXX-C001','GCN-B02-C003'].every(code=>!reader.parseSticker(code)))
 check('a sticker for a customer without a code has no GC code', reader.parseSticker('GCN-7F3A09C2-C012')?.gc === '')
 check('stickers from the warehouse receipts screen are understood too', reader.parseSticker('GC-338-73BD05256FD3-C001')?.gc === 'GC-338')
 check('a carrier parcel number is not a sticker', reader.parseSticker('JTE300544596345') === null && reader.parseSticker('GC-0-7F3A09C2-C001') === null)

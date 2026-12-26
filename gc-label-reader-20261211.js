@@ -128,8 +128,12 @@
   // Our own carton sticker: GC-244-7F3A09C2-C001 (or GCN-… for a customer
   // without a code). The barcode itself carries the GC code, so no OCR is needed.
   const STICKER_RE = /^(GC-([1-9]\d{1,5})|GCN)-([0-9A-F]{8,12})-C(\d{3})$/;
+  // The Erbil delivery label and its QR both encode this carton identifier.
+  // A short, numeric B batch is also printed on older intercity consignments.
+  const DELIVERY_STICKER_RE = /^(GC-([1-9]\d{0,7}))-(B(?:[0-9A-F]{10}|\d{2,6}))-C(?!000)(\d{3})$/;
   function parseSticker(code) {
-    const m = STICKER_RE.exec(cleanTracking(code));
+    const value = cleanTracking(code);
+    const m = STICKER_RE.exec(value) || DELIVERY_STICKER_RE.exec(value);
     if (!m) return null;
     return { code: m[0], gc: m[2] ? 'GC-' + m[2] : '', batch: m[3], carton: Number(m[4]) };
   }
