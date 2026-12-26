@@ -77,6 +77,23 @@ above and below. A millimetre in the style is therefore not a millimetre on pape
 - an iPhone reports the end of printing while its print window is still open, and draws the page again when the paper
   or the number of copies is changed there. The sheet therefore stays in the page, unseen, until the page is touched.
 
+### The other things staff print
+Safari's engine showed the same kind of faults elsewhere. The look and the address of the invoice stay as they are.
+
+- **Finance invoice.** Its window carried a script of its own, which the site's rules do not allow, so nothing was printed by
+  itself. The page that opens the window now starts the printing: once, when the logo is there, after 3 seconds at the latest.
+  A box as high as the paper (297 mm) gave an empty second sheet. Safari prints no colour behind the page, so a shadow of the
+  invoice, which takes no room, fills the sheet of the dark and gold looks.
+- **Cargo account, load list, management report.** The sheet stays until the page is touched; two quick taps print once.
+- **Customer code.** Only the codes are printed, not the page behind the window. The QR code is drawn as lines (SVG): a canvas
+  came out as a black square.
+- **Pictures.** `content-visibility:auto` lets a browser skip pictures that are off the screen. Safari skipped them on paper
+  too, so the account had no logo; on paper every picture is visible.
+- **Receipts and labels of the receiving list.** Safari knows no named pages and takes the first `@page` rule for every paper:
+  a 100×150 label was laid out with the margins of A4 and used two sheets. Each window now has one rule, that of its paper. The
+  A4 receipt fits on one sheet (it needed two in every browser). Labels beside each other stand in lines of text, because Safari
+  cuts the rows of a grid in two.
+
 ### The server (`cargo-loads`)
 - `view=item` also answers `labels: { room, extra }`.
   - `room`: cartons still without a code. With cartons counted (or parcels packed) it is
@@ -103,6 +120,6 @@ Three languages, plain words, no emojis on this card, English digits.
 ## Tests
 Server behaviour tests for each rule and each role; a browser suite for the card and the printed sheet
 in three languages, both themes, 320 to 1280 px; the sheet at the widths and heights Safari uses for 19 papers and
-margins, in both engines, and as a PDF of Chromium; `tests/carton-labels.sql` sends the same statements to the
+margins, in both engines, and as a PDF of Chromium; `tests/staff-printing.browser.mjs` for the other prints; `tests/carton-labels.sql` sends the same statements to the
 real tables and triggers (PostgreSQL 17). A load that left after a full check keeps its numbers: the database
 refuses the removal there, and the page says why.

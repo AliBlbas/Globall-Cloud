@@ -70,3 +70,13 @@ and `stickers` → `sticker_set.stickers[0].code` is the courier number; `update
       themes, nothing to see on the screen, the sheet stays until the page is touched, two taps print once; see it fail.
 - [x] Rows of fixed width without clipping, lower labels, line heights for the text, the sheet stays until a touch.
 - [x] 61 prints on 6 papers with Safari's engine: right number of pages, every barcode and QR code read back at 203 dpi.
+
+## Task 6: the other things staff print
+
+**Files:** `gc-staff-invoice-system-20261116.js`, `gc-cargo-ops-20261212.js`, `app/staff-management-report.js`, `staff-os-v5-20261017.js`,
+`gc-staff-receipt-label-studio-20261203.js`, `gc-staff-carton-tools-20261017.js`, `safari-compat-elite.css`, `app/staff-workspace.css`,
+`gc-staff-console-polish-20261216.css`, `tests/staff-printing.browser.mjs`
+
+- [x] Print each of them with Safari's engine and look at the sheets.
+- [x] Suite `staff-printing` for the faults found; see each check fail, then correct the page; add it to the release list.
+- [x] Print them again: right number of sheets, logo, codes and colours there; mistakes on purpose.
