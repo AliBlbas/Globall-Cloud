@@ -819,6 +819,9 @@
           + '<div data-wg-result></div><div class="gcwg-note" data-wg-note role="status"></div></form>';
       }).join('') + '<p class="gcrx-empty" data-wg-empty hidden></p>';
     const forms = [...area.querySelectorAll('[data-wg-row]')];
+    const end = document.createElement('div');
+    end.className = 'gcp-foot gcld-foot'; end.dataset.wgEnd = '';
+    end.innerHTML = '<p role="status">هەموو کاڵاکان کێشراون.</p>' + btn('داخستن', 'data-close');
     rows.forEach((row, n) => { row.el = forms[n]; row.$ = s => forms[n].querySelector(s); row.photos = kit.bindPhotos(forms[n], 'gcwgPhoto' + n); });
 
     const kgIn = row => row.$('[data-wg-kg]'), cbmIn = row => row.$('[data-wg-cbm]'), rateIn = row => row.$('[data-wg-rate]');
@@ -866,8 +869,17 @@
         any ||= !r.el.hidden;
       }
       const empty = area.querySelector('[data-wg-empty]');
-      empty.hidden = any;
+      empty.hidden = finished() || any;
       empty.textContent = uiText(find ? 'هیچ ڕیزێک نەدۆزرایەوە.' : tab === 'left' && rows.length ? 'هەموو کاڵاکان کێشراون.' : 'هیچ ڕیزێک نییە.');
+    }
+    // The last line is saved: say so at the foot of the window and offer the way out.
+    // While a line still offers a price or a message, that button is the coloured one.
+    function finished() {
+      const done = changed && !rows.some(r => r.open || weighLeft(r.item));
+      if (!done) { end.remove(); return false; }
+      if (!end.isConnected) area.append(end);
+      end.querySelector('button').classList.toggle('primary', !area.querySelector('.gcwg-acts .btn.primary'));
+      return true;
     }
     function select(next) {
       tab = next;
@@ -937,8 +949,8 @@
       row.el.addEventListener('click', async e => {
         const d = e.target.closest('button[type=button]')?.dataset;
         if (!d || !shown()) return;
-        if ('wgEdit' in d) { row.open = true; result(row); focusRow(row); }
-        if ('wgPrice' in d) { row.open = true; result(row); focusRow(row, rateIn(row)); }
+        if ('wgEdit' in d) { row.open = true; result(row); finished(); focusRow(row); }
+        if ('wgPrice' in d) { row.open = true; result(row); finished(); focusRow(row, rateIn(row)); }
         if ('wgWa' in d) {
           const text = row.reply.whatsapp_text || '';
           if (row.sent.length && await kit.shareFiles(row.sent, text)) return;

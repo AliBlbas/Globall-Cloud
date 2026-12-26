@@ -599,7 +599,7 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
 .gcld .gcld-tools{justify-content:center}
 /* What is left and the button that sends the load stay at the foot of the window. */
 .gcld.asking :is(.gcld-state,[data-ld-form],.gcp-cams,[data-ld-alerts],.gcld-tabs,.gcld-list,.gcld-tools){display:none!important}
-.gcld .gcld-foot{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:8px;padding:10px 0 12px}
+:is(.gcld,.gcwg) .gcld-foot{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:8px;padding:10px 0 12px}
 .gcld .gcld-foot[hidden],.gcld .gcld-why[hidden],.gcld [data-ld-own][hidden]{display:none!important}
 .gcld-foot .btn{width:100%;min-height:48px!important;font-size:15px!important}
 .gcld-foot .btn:disabled{opacity:.58;cursor:not-allowed}
