@@ -293,9 +293,11 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
 // ---- Customer details: the QR / Barcode button (staff-os-v5-20261017.js)
 {
   const lines = read('staff-os-v5-20261017.js').split('\n')
-  const detail = lines.find((l) => l.startsWith('  async function customerDetail(id) {'))
+  const from = lines.findIndex(l=>l.startsWith('  async function customerDetail(id) {'))
+  const end = lines.findIndex((l,i)=>i>from && l==='  }')
+  const detail = from>=0 && end>from ? lines.slice(from,end+1).join('\n') : null
   const qr = lines.find((l) => l.startsWith('  async function customerCode(id) {'))
-  check('customerDetail and customerCode are each declared on one line the test can load', Boolean(detail && qr))
+  check('the customer detail dialog and its QR handler are available', Boolean(detail && qr))
   if (detail && qr) {
     const modals = []
     const elements = {}
@@ -303,8 +305,14 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     const context = vm.createContext({
       state: { data: { customers: [{ id: 7, gc_code: 'GC-007', name: 'Test Customer', phone: '0750 000 0000', is_active: true }], shipments: [] } },
       canViewFinance: () => false,
-      openModal: (title) => modals.push(title),
+      openModal: (title,body,footer) => {
+        if (!modals.length) check('customer details render the real QR button and a dedicated shipment panel',
+          footer.includes('id="customerQRBtn"') && body.includes('data-profile-activity'))
+        modals.push(title)
+      },
       closeModal: () => {},
+      finPick: (ckb,ar,en)=>en, finDate:String,
+      showProfileActivity: (card,customer)=>{ check('the profile is requested for this customer ID',customer.id===7) },
       esc: String, number: String, money: String, date: String, modeLabel: String, statusLabel: String,
       toast: () => {},
       document: { getElementById: element },

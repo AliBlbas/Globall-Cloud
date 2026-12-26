@@ -2,6 +2,130 @@
    over legacy unlayered !important rules, including async theme styles. */
 @layer staff-workspace {
   :root { --gc-workspace-ready:1 }
+  .ws-staff #view[data-gc-view="customers"] .table-wrap:has(.customer-control-table) {
+    container:gc-contacts / inline-size; width:100%; max-width:100%;
+  }
+  #gcModal .gc-profile-amount {display:grid; gap:3px; line-height:1.6}
+  #gcModal .gc-profile-amount strong {margin:0; display:flex; flex-wrap:wrap; gap:3px 12px; align-items:baseline}
+  #gcModal .gc-profile-amount bdi, #gcModal .gc-profile-load bdi {font-size:16px!important; font-weight:800}
+  #gcModal .gc-customer-profile .pill {font-size:13px!important}
+  #app #view[data-gc-view="customers"] .customer-link-guidance span {
+    color:var(--ws-muted)!important; font-size:13px!important; line-height:1.75!important;
+  }
+  #app #view .customer-control-table :is(td,.customer-name,.customer-name b,.customer-actions .btn) {
+    font-size:14px!important; white-space:normal!important; overflow-wrap:anywhere;
+  }
+  #app #view .customer-control-table td :is(.pill,small) {font-size:12px!important; line-height:1.6!important; color:var(--ws-muted)}
+  #app #view .customer-control-table td small {max-width:100%; color:var(--ws-muted)!important}
+  #app #view .customer-control-table .customer-actions .btn {min-height:44px!important; height:auto!important}
+  #app #view .gc-branch-only {display:none!important}
+  #app #view #customerRows [data-shipment-ref] .btn {
+    max-width:100%!important; min-height:44px!important; height:auto!important; white-space:normal!important;
+  }
+  /* A wide table clipped names in RTL and hid balances in LTR. Use the
+     actual space beside the sidebar, including zoomed desktop layouts. */
+  @container gc-contacts (max-width:1060px) {
+    #app #view table.customer-control-table {
+      display:block!important; min-width:0!important; width:100%!important; max-width:100%!important;
+      box-sizing:border-box!important; border:none!important; background:var(--ws-bg)!important;
+    }
+    #app #view .customer-control-table thead {display:none!important}
+    #app #view #customerRows {
+      display:grid!important; grid-template-columns:repeat(auto-fit,minmax(min(100%,344px),1fr))!important;
+      min-width:0!important; width:100%!important; gap:12px!important;
+    }
+    #app #view #customerRows tr {
+      display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important;
+      gap:0!important; width:100%!important; min-width:0!important; box-sizing:border-box!important;
+      border:1px solid var(--ws-line)!important; border-radius:15px!important; padding:5px 11px!important;
+      background:var(--ws-panel)!important; color:var(--ws-text)!important;
+    }
+    #app #view #customerRows tr td {
+      display:flex!important; min-width:0!important; width:auto!important; max-width:100%!important;
+      box-sizing:border-box!important; flex-direction:column!important; align-items:flex-start!important;
+      justify-content:center!important; gap:3px!important; padding:9px 4px!important;
+      border:0!important; border-bottom:1px solid var(--ws-line)!important; text-align:start!important;
+      white-space:normal!important; overflow-wrap:anywhere!important; background:transparent!important;
+      line-height:1.55!important; color:var(--ws-text)!important;
+    }
+    #app #view #customerRows td::before {
+      content:attr(data-label); font-size:12px!important; line-height:1.55!important; color:var(--ws-muted)!important;
+    }
+    #app #view #customerRows td:first-child :is(b,bdi) {font-size:16px!important; color:var(--ws-brand)!important}
+    #app #view #customerRows td .customer-name {
+      display:grid; min-width:0!important; max-width:100%!important; color:var(--ws-text)!important;
+    }
+    #app #view #customerRows .customer-name b {color:var(--ws-text)!important}
+    #app #view #customerRows td:has([data-customer-phone]), #app #view #customerRows td:has(.customer-actions),
+    #app #view #customerRows td:has(.customer-status), #app #view #customerRows td[colspan] {grid-column:1/-1!important}
+    #app #view #customerRows td[data-unassigned] {display:none!important}
+    #app #view #customerRows [data-shipment-ref] td:nth-child(2) {grid-row:2}
+    #app #view #customerRows [data-shipment-ref] td:last-child {border:none!important}
+    #app #view #customerRows [data-shipment-ref] .btn {width:100%!important}
+    #app #view #customerRows td:has(.customer-status) {
+      flex-direction:row!important; align-items:center!important; flex-wrap:wrap!important;
+      justify-content:flex-start!important; gap:5px 9px!important;
+    }
+    #app #view #customerRows td:has(.customer-status) .pill {
+      min-width:0!important; max-width:100%!important; white-space:normal!important;
+      overflow-wrap:anywhere!important; box-sizing:border-box!important; flex-shrink:1!important;
+    }
+    #app #view #customerRows td:has(.customer-status)::before {
+      flex-shrink:0; max-width:100%; white-space:normal!important;
+    }
+    #app #view #customerRows td:has(.customer-actions) {border:none!important; margin:0!important}
+    #app #view #customerRows td:has(.customer-actions)::before {display:none!important}
+    #app #view #customerRows .customer-actions {
+      display:flex!important; min-width:0!important; flex-wrap:wrap; width:100%!important; gap:7px!important
+    }
+    #app #view #customerRows .customer-actions .btn {
+      min-width:0!important; width:auto!important; flex:1 1 78px!important; padding:7px!important; line-height:1.5!important;
+    }
+  }
+
+  /* Customer rows and the shipment links in the same customer's profile. */
+  #app #view [data-directory-activity], #gcModal .gc-profile-money,
+  :is(#app,#gcModal) [data-activity-notice] {
+    display:flex; align-items:center; justify-content:space-between; gap:10px 18px; flex-wrap:wrap;
+    color:var(--ws-text); line-height:1.65; font-size:14px;
+  }
+  #app #view [data-directory-activity], #gcModal .gc-profile-money {
+    padding:12px 15px; background:var(--ws-panel); border:1px solid var(--ws-line); border-radius:14px;
+    margin-block:0 16px;
+  }
+  #app #view [data-directory-activity] strong, #gcModal .gc-profile-money strong,
+  #gcModal [data-profile-count] {display:inline-block; margin-inline-start:4px; color:var(--ws-brand); font-size:16px}
+  #app #view [data-customer-due] bdi { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+  #app #view [data-customer-due] small, #gcModal .gc-profile-money small {
+    display:block; color:var(--ws-muted); font-size:13px
+  }
+  #gcModal .gc-customer-profile {min-width:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px}
+  #gcModal .gc-customer-profile .card {min-width:0; overflow-wrap:anywhere; margin:0}
+  #gcModal .gc-customer-profile p {line-height:1.7; font-size:14px; margin:7px 0; color:var(--ws-text)}
+  #gcModal .gc-contact-loads {grid-column:1/-1}
+  #gcModal .gc-profile-money {background:var(--ws-wash); padding:10px}
+  #gcModal .gc-contact-loads .card-head {display:flex; align-items:center; justify-content:space-between}
+  #gcModal .gc-contact-loads button.gc-profile-load {
+    display:grid!important; grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; align-items:center;
+    width:100%!important; height:auto!important; padding:12px!important; margin-block-start:8px;
+    border:1px solid var(--ws-line)!important; background:var(--ws-surface)!important;
+    color:var(--ws-text)!important; line-height:1.65; font-size:14px!important;
+    white-space:normal!important; text-align:start!important;
+  }
+  #gcModal .gc-profile-load strong {color:var(--ws-brand); font-weight:700}
+  #gcModal .gc-profile-load bdi {justify-self:start; min-width:0; white-space:normal!important; overflow-wrap:anywhere}
+  #gcModal .gc-profile-load small {grid-column:1/-1; color:var(--ws-muted); font-size:13px!important; font-weight:500}
+  #gcModal .gc-contact-loads button.gc-profile-load:is(:focus-visible,:hover) {
+    outline:2px solid var(--ws-brand)!important; outline-offset:-2px;
+  }
+  @media(max-width:700px) {
+    #gcModal .gc-customer-profile {grid-template-columns:minmax(0,1fr)!important; gap:10px}
+    #gcModal .gc-customer-profile .gc-contact-loads {grid-row:1}
+    #app #view [data-directory-activity] .btn, #gcModal .gc-profile-money .btn {
+      width:100%; min-height:44px; height:auto; white-space:normal; line-height:1.65
+    }
+  }
+
   /* Keep all four load stages and their real counts in view on a phone. */
   #app #view .tower-flow.gc-load-flow {
     display:grid!important; grid-template-columns:repeat(4,minmax(0,1fr))!important;

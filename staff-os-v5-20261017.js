@@ -11,6 +11,7 @@
     warehouseNotify: `${SUPABASE_URL}/functions/v1/warehouse-notify`,
     hub: `${SUPABASE_URL}/functions/v1/staff-ops-hub`,
     finance: `${SUPABASE_URL}/functions/v1/finance-control`,
+    cargo: `${SUPABASE_URL}/functions/v1/cargo-loads`,
     controlPlane: `${SUPABASE_URL}/functions/v1/logistics-control-plane`,
     shipmentCreate: `${SUPABASE_URL}/functions/v1/staff-shipment-v5`,
     shipmentControl: `${SUPABASE_URL}/functions/v1/staff-shipment-control`,
@@ -859,6 +860,7 @@
     repaintFinance = null;
     redrawStaffAlerts = null;
     redrawDirectory = null;
+    directoryRead = null;
     financeHead();
     view.innerHTML = tab === 'finance' ? `<div class="empty" role="status">${ft('loading')}</div>` :
       `<div class="empty">لە بارکردنی ${esc(titles[tab]?.[0] || tab)}…</div>`;
@@ -2208,12 +2210,75 @@
     toast('ڕاپۆرتی ' + rows.length + ' کڕیاری بێ هەژمار ئامادە کرا. پێش Bind ناسنامە پشتڕاست بکەرەوە.');
   }
 
+  // One request per directory view, scoped to its original staff identity.
+  // Resolve only by the directory ID. Names and historical GC strings can repeat.
+  let directoryRead = null;
+  function readActivity(actor) {
+    if (['driver','delivery'].includes(actor?.role)) return Promise.resolve(null);
+    return request(FN.cargo,'?view=customer_activity',{},actor).then(data=>{
+      if (actor!==window.gcStaffIdentity || data?.ok!==true || !Array.isArray(data.activity) || !Array.isArray(data.loads)) return null;
+      const ids = new Map(), loads = new Map();
+      for (const load of data.loads) {
+        if (!load?.id || !load.load_code || loads.has(load.id) ||
+            !['receiving','shipped','arrived','closed'].includes(load.status)) return null;
+        loads.set(load.id,load);
+      }
+      for (const row of data.activity) {
+        const key=row?.directory_customer_id;
+        if (!key || ids.has(key) || !Number.isSafeInteger(row.count) || row.count<1 ||
+            !Array.isArray(row.recent) || row.recent.length!==Math.min(12,row.count) ||
+            new Set(row.recent).size!==row.recent.length || row.recent.some(id=>!loads.has(id))) return null;
+        const code=/^GC-[A-Z0-9-]{2,30}$/.test(row.gc_code) ? row.gc_code : '';
+        ids.set(key,{code,count:row.count,recent:row.recent.map(id=>loads.get(id))});
+      }
+      const partial={ids,balances:null};
+      if (!canViewFinance() || !Array.isArray(data.balances)) return partial;
+      const balances=new Map();
+      for (const row of data.balances) {
+        const key=row?.directory_customer_id;
+        if (!key || balances.has(key) || !Number.isFinite(row.due_usd) ||
+            !Number.isSafeInteger(row.unpriced_lines) || row.unpriced_lines<0) return partial;
+        balances.set(key,{due:row.due_usd,unpriced:row.unpriced_lines});
+      }
+      for (const key of ids.keys()) if (!balances.has(key)) return partial;
+      return {ids,balances};
+    }).catch(()=>null);
+  }
+  const linkedCount = (index,c) => index ? number(index.ids.get(c.id)?.count || 0) : '—';
+  const linkedMoney = (index,c) => {
+    const row=index?.balances?.get(c.id);
+    if (!row) return '—';
+    const credit=row.due<0;
+    const amount=row.due || !row.unpriced ? `<bdi dir="ltr">${money(Math.abs(row.due))}</bdi>` : '';
+    return `${credit ? ft('credit')+' ' : ''}${amount}${row.unpriced ? `<small>${ft('pricePending')} · ${number(row.unpriced)}</small>` : ''}`;
+  };
+  const activityNotice = index => {
+    if (['driver','delivery'].includes(state.staff?.role)) return finPick('بارەکان بۆ ئەم ڕۆڵە نیشان نادرێن.','الشحنات غير متاحة لهذا الدور.','Shipment history is unavailable for this role.');
+    if (index===undefined) return finPick('بارەکان دەخوێنرێنەوە…','جارٍ تحميل الشحنات…','Loading shipments…');
+    if (index && (!canViewFinance() || index.balances)) return '';
+    const reason=index ? ft('cargoError') : finPick('بارەکان بار نەبوون.','تعذّر تحميل الشحنات.','Shipments could not be loaded.');
+    return `${reason} <button class="btn" type="button" data-activity-retry>${ft('retry')}</button>`;
+  };
+  async function openShipmentAccount(key,button) {
+    if (!key || !button || button.disabled || !canViewFinance()) return;
+    const actor=window.gcStaffIdentity, next=activeTabLoadId+1;
+    button.disabled=true;
+    try {
+      await loadTab('shipments');
+      if (activeTabLoadId!==next || state.tab!=='shipments' || actor!==window.gcStaffIdentity || !canViewFinance()) return;
+      const directory=document.querySelector('#view [data-load-directory]');
+      if (directory?.openAccounts) await directory.openAccounts(key);
+      else toast(ft('cargoError'),'bad');
+    } finally { button.disabled=false; }
+  }
   let redrawDirectory = null;
   async function renderCustomers() {
     const renderId = activeTabLoadId;
     const financeAccess=canViewFinance();
+    const actor=window.gcStaffIdentity;
+    const activity=readActivity(actor);
     const r=await ops('customers');
-    if (renderId !== activeTabLoadId || state.tab !== 'customers') return;
+    if (renderId !== activeTabLoadId || state.tab !== 'customers' || actor!==window.gcStaffIdentity) return;
     if (!Array.isArray(r?.items)) throw new Error('لیستی کڕیارەکان بە تەواوی نەگەیشت.');
     state.data.customers=r.items;
     const active=state.data.customers.filter(x=>x.is_active!==false).length;
@@ -2221,15 +2286,14 @@
     const linked=state.data.customers.filter(x=>x.auth_user_id).length;
     const unlinked=state.data.customers.filter(x=>x.is_active!==false&&!x.auth_user_id).length;
     const inactiveUnlinked=state.data.customers.filter(x=>x.is_active===false&&!x.auth_user_id).length;
-    const outstanding=financeAccess?state.data.customers.reduce((sum,x)=>sum+Number(x.outstanding_amount||0),0):0;
-    document.getElementById('view').innerHTML=`<div class="customer-control-hero"><div><div class="eyebrow">کڕیاران · هەژمار و زانیاری</div><h1>کۆنترۆڵی هەژمارەکانی کڕیار</h1><p>لە یەک شوێنەوە GC identity، پەیوەندی، shipment، balance، activation و login account ـەکان بە شێوەی audit ـکراو بەڕێوە ببە.</p></div><div class="actions">${state.staff?.role==='super_admin' ? '<button class="btn primary" id="newCustomer">+ کڕیاری نوێ</button>' : ''}<button class="btn" id="customerScanner">⌁ Scan GC</button>${state.staff?.role==='super_admin' ? '<button class="btn" id="exportUnlinkedCustomers">دابەزاندنی لیستی بێ هەژمار</button>' : ''}</div></div><div class="customer-control-kpis"><div class="customer-control-kpi is-blue"><span>هەموو کڕیار</span><strong>${number(state.data.customers.length)}</strong></div><div class="customer-control-kpi is-green"><span>چالاک</span><strong>${number(active)}</strong></div><div class="customer-control-kpi is-red"><span>ناچالاک</span><strong>${number(inactive)}</strong></div><div class="customer-control-kpi"><span>هەژماری بەستراو / بێ هەژمار</span><strong>${number(linked)} / ${number(unlinked)}</strong><small>ناچالاک و بێ هەژمار: ${number(inactiveUnlinked)}${financeAccess ? ` · Outstanding: ${money(outstanding)}` : ''}</small></div></div><div class="customer-link-guidance" role="status"><strong>پەیوەستکردنی هەژماری چوونەژوورەوە</strong><span>${number(unlinked)} کڕیاری چالاک هێشتا هەژماری پەیوەستکراویان نییە. پێش Bind، ناسنامەی کڕیار پشتڕاست بکەرەوە؛ تەنها Super Admin دەتوانێت هەژمار بەستێتەوە.</span><span>${number(inactiveUnlinked)} کڕیاری ناچالاک هێشتا هەژماریان نییە؛ پێش هەر کردارێک سەرەتا دۆخیان بپشکنە.</span></div><div class="customer-control-toolbar"><input class="field" id="customerSearch" placeholder="گەڕان بە GC / ناو / ژمارە / شار" aria-label="گەڕان بە کڕیار"><select class="field" id="customerStatusFilter" aria-label="فلتەری دۆخی کڕیار"><option value="all">هەموو دۆخەکان</option><option value="active">تەنها چالاک</option><option value="inactive">تەنها ناچالاک</option><option value="linked">Auth linked</option><option value="unlinked">بێ هەژمار (چالاک)</option><option value="inactive-unlinked">ناچالاک و بێ هەژمار</option></select><select class="field" id="customerSort" aria-label="ڕیزکردنی کڕیار"><option value="recent">نوێترین</option><option value="name">ناو</option>${financeAccess ? '<option value="balance">ماوەی زۆرتر</option>' : ''}</select><span class="toolbar-note" id="customerResultCount"></span></div><div class="table-wrap" tabindex="0" role="region" aria-label="کڕیارەکان"><table class="table customer-control-table"><thead><tr><th>GC</th><th>ناو</th><th>پەیوەندی</th><th>shipment</th>${financeAccess ? '<th>ماوە</th>' : ''}<th>manager</th><th>حالت</th><th>کۆنترۆڵ</th></tr></thead><tbody id="customerRows"></tbody></table></div>`;
+    document.getElementById('view').innerHTML=`<div class="customer-control-hero"><div><div class="eyebrow">کڕیاران · هەژمار و زانیاری</div><h1>کۆنترۆڵی هەژمارەکانی کڕیار</h1><p data-directory-hint translate="no"></p></div><div class="actions">${state.staff?.role==='super_admin' ? '<button class="btn primary" id="newCustomer">+ کڕیاری نوێ</button>' : ''}<button class="btn" id="customerScanner">⌁ Scan GC</button>${state.staff?.role==='super_admin' ? '<button class="btn" id="exportUnlinkedCustomers">دابەزاندنی لیستی بێ هەژمار</button>' : ''}</div></div><div class="customer-control-kpis"><div class="customer-control-kpi is-blue"><span>هەموو کڕیار</span><strong>${number(state.data.customers.length)}</strong></div><div class="customer-control-kpi is-green"><span>چالاک</span><strong>${number(active)}</strong></div><div class="customer-control-kpi is-red"><span>ناچالاک</span><strong>${number(inactive)}</strong></div><div class="customer-control-kpi"><span>هەژماری بەستراو / بێ هەژمار</span><strong>${number(linked)} / ${number(unlinked)}</strong><small>ناچالاک و بێ هەژمار: ${number(inactiveUnlinked)}</small></div></div><div class="customer-link-guidance" role="status"><strong>پەیوەستکردنی هەژماری چوونەژوورەوە</strong><span>${number(unlinked)} کڕیاری چالاک هێشتا هەژماری پەیوەستکراویان نییە. پێش Bind، ناسنامەی کڕیار پشتڕاست بکەرەوە؛ تەنها Super Admin دەتوانێت هەژمار بەستێتەوە.</span><span>${number(inactiveUnlinked)} کڕیاری ناچالاک هێشتا هەژماریان نییە؛ پێش هەر کردارێک سەرەتا دۆخیان بپشکنە.</span></div><div data-directory-activity role="status" translate="no"></div><div class="customer-control-toolbar"><input class="field" id="customerSearch" placeholder="گەڕان بە GC / ناو / ژمارە / شار" aria-label="گەڕان بە کڕیار"><select class="field" id="customerStatusFilter" aria-label="فلتەری دۆخی کڕیار"><option value="all">هەموو دۆخەکان</option><option value="active">تەنها چالاک</option><option value="inactive">تەنها ناچالاک</option><option value="linked">Auth linked</option><option value="unlinked">بێ هەژمار (چالاک)</option><option value="inactive-unlinked">ناچالاک و بێ هەژمار</option></select><select class="field" id="customerSort" aria-label="ڕیزکردنی کڕیار"><option value="recent">نوێترین</option><option value="name">ناو</option>${financeAccess ? '<option value="balance">ماوەی زۆرتر</option>' : ''}</select><span class="toolbar-note" id="customerResultCount"></span></div><div class="table-wrap" tabindex="0" role="region" aria-label="کڕیارەکان"><table class="table customer-control-table"><thead><tr><th>GC</th><th>ناو</th><th>پەیوەندی</th><th>بارەکان</th>${financeAccess ? '<th>ماوە</th>' : ''}<th>manager</th><th>حالت</th><th>کۆنترۆڵ</th></tr></thead><tbody id="customerRows"></tbody></table></div>`;
     // Search the whole permitted directory. Materialize at most forty table rows,
     // even for a long list of customers with a contact or activation to check.
     const pageSize = 40;
     const input = document.getElementById('customerSearch');
     const picker = document.getElementById('customerStatusFilter');
     const ordering = document.getElementById('customerSort');
-    for (const value of ['no-phone','contact-unlinked']) {
+    for (const value of ['with-loads','no-phone','contact-unlinked']) {
       const opt=document.createElement('option');
       opt.value=value;
       opt.setAttribute('translate','no');
@@ -2239,11 +2303,82 @@
       .replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)).replace(/ك/g,'ک').replace(/[يى]/g,'ی')
       .replace(/[\u0640\u064b-\u065f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,'').trim();
     const compact = value => value.replace(/[\s\u2010-\u2015+()_.-]/g,'');
-    const all = state.data.customers.map(x=>{
+    const searchable = x=>{
       const phones=[x.phone,x.phone2,x.whatsapp_phone].map(norm).filter(Boolean);
       const fields=[x.gc_code,x.code,x.name,x.city,x.email,...phones].map(norm).filter(Boolean);
       return {row:x, text:fields.join(' '), keys:fields.map(compact), phone:phones.length>0};
-    });
+    };
+    const contacts=state.data.customers.map(searchable);
+    let index, all=contacts;
+    const activityStatus=document.querySelector('[data-directory-activity]');
+    const activityOption=picker.querySelector('[value="with-loads"]');
+    const balanceOption=ordering.querySelector('[value="balance"]');
+    const activityCurrent=()=>activityStatus.isConnected && state.tab==='customers' &&
+      actor===window.gcStaffIdentity && activeTabLoadId===renderId;
+    // Branch staff may be allowed to see the goods on a load without
+    // any access to that customer's directory record. Keep those shipment
+    // references local to this view and out of every edit, export and QR action.
+    const permittedIds=new Set(contacts.map(({row})=>row.id));
+    const branchRows=new Set();
+    const completeDirectory=()=>{
+      branchRows.clear();
+      all=contacts.slice();
+      if (index && !financeAccess) {
+        for (const [id,activity] of index.ids) {
+          if (permittedIds.has(id) || !activity.code) continue;
+          const ref={id,gc_code:activity.code};
+          branchRows.add(ref);
+          all.push(searchable(ref));
+        }
+      }
+      const limited=contacts.length===0 && branchRows.size>0;
+      for (const block of document.querySelectorAll('#view .customer-control-kpis,#view .customer-link-guidance')) {
+        block.classList.toggle('gc-branch-only',limited);
+      }
+      for (const option of picker.options) {
+        if (!['all','with-loads'].includes(option.value)) option.disabled=limited;
+      }
+      if (limited && picker.selectedOptions[0]?.disabled) picker.value='all';
+      if (limited && ordering.value==='name') ordering.value='recent';
+      ordering.querySelector('[value="name"]').disabled=limited;
+    };
+    const branchRow=x=>`<tr data-shipment-ref>
+        <td data-label="GC"><bdi translate="no" dir="ltr">${esc(x.gc_code)}</bdi></td>
+        <td colspan="2" translate="no">${finPick('بەپێی تۆماری باری لق','حسب شحنات الفرع','From branch shipments')}</td>
+        <td data-label="بارەکان" data-customer-loads>${linkedCount(index,x)}</td>
+        <td colspan="3"><button class="btn" type="button" data-branch-loads="${esc(x.id)}">${finPick('بینینی بارەکان','عرض الشحنات','View shipments')}</button></td>
+      </tr>`;
+    const drawActivity=()=>{
+      activityOption.textContent=finPick('کڕیاری خاوەن بار','عملاء لديهم شحنات','With shipments');
+      activityOption.disabled=!index;
+      if (balanceOption) balanceOption.disabled=!index?.balances;
+      const notice=activityNotice(index);
+      const linked=all.filter(({row})=>index?.ids.has(row.id)).length;
+      const total=all.reduce((sum,{row})=>sum+Math.max(0,Math.round((index?.balances?.get(row.id)?.due || 0)*100)),0)/100;
+      const panel=document.querySelector('[data-directory-hint]');
+      panel.textContent=branchRows.size ? finPick('کۆدی سەر بارەکانی لقیش دەتوانیت بگەڕێیت.','يمكنك البحث أيضاً برمز GC على شحنات الفرع.','You can also search GC codes printed on branch shipments.') :
+        finPick('بە کۆدی GC، ناو یان ژمارەی تەلەفۆن بگەڕێ.','ابحث برمز GC أو الاسم أو رقم الهاتف.','Search by GC code, name or phone.');
+      activityStatus.innerHTML=`
+        ${index ? `<span>${activityOption.textContent} <strong>${number(linked)}</strong></span>` : ''}
+        ${financeAccess && index?.balances ? `<span>${finPick('قەرزی کڕیارانی کۆددار','المتبقي على العملاء برمز GC','Due from customers with a GC code')} <strong dir="ltr">${money(total)}</strong></span>` : ''}
+        ${notice ? `<span data-activity-notice>${notice}</span>` : ''}
+        ${financeAccess ? `<button type="button" class="btn" data-full-accounts>${finPick('هەموو حیسابەکان، لەگەڵ بێ کۆد','كل الحسابات، بما فيها غير المرتبطة','All accounts, including those without codes')}</button>` : ''}`;
+    };
+    const syncActivity=async pending=>{
+      directoryRead=pending;
+      index=undefined;
+      drawActivity();
+      const next=await pending;
+      if (!activityCurrent() || directoryRead!==pending) return;
+      index=next;
+      completeDirectory();
+      applyFilters(false);
+    };
+    activityStatus.onclick=event=>{
+      if (!activityCurrent()) return;
+      if (event.target.closest('[data-full-accounts]') && canViewFinance()) return loadTab('finance');
+      if (event.target.closest('[data-activity-retry]')) void syncActivity(readActivity(actor));
+    };
     const countNode=document.getElementById('customerResultCount');
     countNode.setAttribute('translate','no');
     countNode.setAttribute('role','status');
@@ -2255,6 +2390,7 @@
     let page=1, rows=[];
     const draw=()=>{
       if (!pager.isConnected || renderId!==activeTabLoadId || state.tab!=='customers') return;
+      drawActivity();
       picker.querySelector('[value="no-phone"]').textContent=finPick('بێ ژمارەی تەلەفۆن','بلا رقم هاتف','No phone number');
       picker.querySelector('[value="contact-unlinked"]').textContent=finPick('تەلەفۆنی هەیە و هەژماری نییە','برقم هاتف وبدون حساب','Phone available, no account');
       const pages=Math.max(1,Math.ceil(rows.length/pageSize));
@@ -2266,15 +2402,24 @@
       pager.innerHTML='<button type="button" class="btn" data-directory-prev '+(page===1?'disabled':'')+'>'+finPick('پێشوو','السابق','Previous')+'</button>'+
         '<span>'+finPick('لاپەڕە','صفحة','Page')+' <bdi dir="ltr">'+page+' / '+pages+'</bdi></span>'+
         '<button type="button" class="btn" data-directory-next '+(page===pages?'disabled':'')+'>'+finPick('دواتر','التالي','Next')+'</button>';
-      document.getElementById('customerRows').innerHTML=current.map(x=>`<tr><td data-label="GC" class="mono"><b>${esc(x.gc_code||x.code||'—')}</b></td><td data-label="ناو"><span class="customer-name" translate="no" dir="auto"><b>${esc(x.name||'—')}</b><small>${esc(x.email||'')}</small></span></td><td data-label="پەیوەندی"><span data-customer-phone translate="no" dir="ltr">${esc(x.phone||'—')}</span><small class="muted">${x.whatsapp_phone?'WhatsApp phone linked':'WhatsApp phone missing'} · ${x.whatsapp_group_id?'Group linked':'Group ID missing'}</small></td><td data-label="shipment">${number(x.shipment_count)}</td>${financeAccess ? `<td data-label="ماوە"><b>${money(x.outstanding_amount||0)}</b></td>` : ''}<td data-label="manager">${esc(x.manager_staff_id||'—')}</td><td data-label="حالت"><span class="pill customer-status ${x.is_active===false?'red':'mint'}">${x.is_active===false?'ناچالاک':'چالاک'}</span><span class="pill">${x.auth_user_id?'هەژمار بەستراوە':'هەژمار پەیوەست نییە'}</span></td><td data-label="کۆنترۆڵ"><div class="customer-actions"><button class="btn" data-customer="${esc(x.id)}">بینین</button><button class="btn" data-customer-edit="${esc(x.id)}">دەستکاری</button><button class="btn" data-customer-code="${esc(x.id)}">QR</button>${state.staff?.role==='super_admin' && x.is_active!==false && !x.auth_user_id ? `<button class="btn primary" data-customer-bind="${esc(x.id)}" title="دروستکردنی هەژماری چوونەژوورەوە">هەژمار</button>` : ''}${state.staff?.role==='super_admin' ? `<button class="btn danger" data-customer-delete="${esc(x.id)}" title="سڕینەوەی هەمیشەیی کڕیار">سڕینەوە</button>` : ''} </div></td></tr>`).join('')||`<tr><td colspan="${financeAccess?8:7}"><div class="empty">هیچ کڕیارێک بەو فلتەرە نەدۆزرایەوە.</div></td></tr>`;
+      document.getElementById('customerRows').innerHTML=current.map(x=>branchRows.has(x)?branchRow(x):`<tr><td data-label="GC" class="mono"><b>${esc(x.gc_code||x.code||'—')}</b></td><td data-label="ناو"><span class="customer-name" translate="no" dir="auto"><b>${esc(x.name||'—')}</b></span></td><td data-label="پەیوەندی"><span data-customer-phone translate="no" dir="ltr">${esc(x.phone||'—')}</span>${x.email?`<small dir="ltr" translate="no">${esc(x.email)}</small>`:''}<small class="muted">${x.whatsapp_phone?'WhatsApp phone linked':'WhatsApp phone missing'} · ${x.whatsapp_group_id?'Group linked':'Group ID missing'}</small></td><td data-label="بارەکان" data-customer-loads>${linkedCount(index,x)}</td>${financeAccess ? `<td data-label="ماوە" data-customer-due><b translate="no">${linkedMoney(index,x)}</b></td>` : ''}<td data-label="manager" ${x.manager_staff_id?'':'data-unassigned'}>${esc(x.manager_staff_id||'—')}</td><td data-label="حالت"><span class="pill customer-status ${x.is_active===false?'red':'mint'}">${x.is_active===false?'ناچالاک':'چالاک'}</span><span class="pill">${x.auth_user_id?'هەژمار بەستراوە':'هەژمار پەیوەست نییە'}</span></td><td data-label="کۆنترۆڵ"><div class="customer-actions"><button class="btn" data-customer="${esc(x.id)}">بینین</button><button class="btn" data-customer-edit="${esc(x.id)}">دەستکاری</button><button class="btn" data-customer-code="${esc(x.id)}">QR</button>${state.staff?.role==='super_admin' && x.is_active!==false && !x.auth_user_id ? `<button class="btn primary" data-customer-bind="${esc(x.id)}" title="دروستکردنی هەژماری چوونەژوورەوە">هەژمار</button>` : ''}${state.staff?.role==='super_admin' ? `<button class="btn danger" data-customer-delete="${esc(x.id)}" title="سڕینەوەی هەمیشەیی کڕیار">سڕینەوە</button>` : ''} </div></td></tr>`).join('')||`<tr><td colspan="${financeAccess?8:7}"><div class="empty">هیچ کڕیارێک بەو فلتەرە نەدۆزرایەوە.</div></td></tr>`;
+      document.querySelectorAll('#customerRows [data-branch-loads]').forEach(button=>button.onclick=()=>{
+        const ref=rows.find(row=>branchRows.has(row) && row.id===button.dataset.branchLoads);
+        if (!ref || !activityCurrent()) return;
+        const card=openModal(ref.gc_code,'<section class="card gc-contact-loads" translate="no" aria-live="polite" data-profile-activity></section>',
+          `<button class="btn" type="button" data-close>${ft('close')}</button>`);
+        void showProfileActivity(card,ref);
+      });
       document.querySelectorAll('[data-customer]').forEach(b=>b.onclick=()=>customerDetail(b.dataset.customer)); document.querySelectorAll('[data-customer-edit]').forEach(b=>b.onclick=()=>editCustomer(b.dataset.customerEdit)); document.querySelectorAll('[data-customer-code]').forEach(b=>b.onclick=()=>customerCode(b.dataset.customerCode)); document.querySelectorAll('[data-customer-bind]').forEach(b=>b.onclick=()=>bindCustomerLogin(b.dataset.customerBind)); document.querySelectorAll('[data-customer-delete]').forEach(b=>b.onclick=()=>deleteCustomerFlow(b.dataset.customerDelete));
     };
-    const applyFilters = () => {
+    const applyFilters = (reset=true) => {
       const q=norm(input.value), key=compact(q), filter=picker.value, sort=ordering.value;
-      page=1;
+      if (reset) page=1;
       rows=all.filter(record=>{
         const x=record.row;
-        const match=filter==='active'?x.is_active!==false:filter==='inactive'?x.is_active===false:
+        if (branchRows.has(x) && !['all','with-loads'].includes(filter)) return false;
+        const match=filter==='with-loads'?index?.ids.has(x.id):
+          filter==='active'?x.is_active!==false:filter==='inactive'?x.is_active===false:
           filter==='linked'?Boolean(x.auth_user_id):filter==='unlinked'?x.is_active!==false&&!x.auth_user_id:
           filter==='inactive-unlinked'?x.is_active===false&&!x.auth_user_id:
           filter==='no-phone'?x.is_active!==false&&!record.phone:
@@ -2282,7 +2427,7 @@
         return match && (!q || record.text.includes(q) || (key && record.keys.some(k=>k.includes(key))));
       }).map(record=>record.row);
       rows.sort((a,b)=>sort==='name'?String(a.name||'').localeCompare(String(b.name||'')):
-        sort==='balance'?Number(b.outstanding_amount||0)-Number(a.outstanding_amount||0):
+        sort==='balance'?(index?.balances?.get(b.id)?.due || 0)-(index?.balances?.get(a.id)?.due || 0):
         String(b.created_at||'').localeCompare(String(a.created_at||'')));
       draw();
     };
@@ -2298,6 +2443,7 @@
     picker.addEventListener('change',applyFilters);
     ordering.addEventListener('change',applyFilters);
     redrawDirectory=draw;
+    void syncActivity(activity);
     applyFilters();
     const newCustomerButton=document.getElementById('newCustomer');if(newCustomerButton)newCustomerButton.onclick=newCustomerModal; document.getElementById('customerScanner').onclick=()=>scannerModal('customer'); document.getElementById('exportUnlinkedCustomers')?.addEventListener('click',downloadUnlinkedCustomerReport);
   }
@@ -2377,7 +2523,89 @@
     }
   }
 
-  async function customerDetail(id) { const financeAccess=canViewFinance(); const c=state.data.customers.find(x=>String(x.id)===String(id)); if(!c)return; const customerGc=String(c.gc_code||c.code||'').trim().toUpperCase();const ship=(state.data.shipments||[]).filter(x=>[x.directory_customer_id,x.customer_id].some(id=>id!=null&&String(id)===String(c.id))||(customerGc&&String(x.customer_gc_code||'').trim().toUpperCase()===customerGc)); openModal(`${c.gc_code||c.code||''} · ${c.name||''}`,`<div class="two-col"><section class="card"><h3>Identity</h3><p>GC: <b class="mono">${esc(c.gc_code||c.code)}</b></p><p>ناو: <b translate="no" dir="auto">${esc(c.name)}</b></p><p>Phone: ${esc(c.phone||'—')}</p><p>Email: ${esc(c.email||'—')}</p><p>شار: ${esc(c.city||'—')}</p></section><section class="card"><h3>Account</h3><p>Shipments: <b>${number(c.shipment_count)}</b></p>${financeAccess ? `<p>Outstanding: <b>${money(c.outstanding_amount||0)}</b></p>` : ''}<p>Status: <span class="pill ${c.is_active?'mint':'red'}">${c.is_active?'چالاک':'ناچالاک'}</span></p><p>هەژماری کۆنسۆڵ: <span class="pill ${c.auth_user_id?'mint':'warn'}">${c.auth_user_id?'پەیوەستە':'پەیوەست نییە'}</span></p><p>Created: ${esc(date(c.created_at))}</p></section><section class="card" style="grid-column:1/-1"><div class="card-head"><h3>بارەکان</h3><span class="pill">${ship.length}</span></div><div class="list">${ship.slice(0,12).map(s=>`<div class="mini-row"><div><b>${esc(s.tracking_id||'—')}</b><span>${esc(modeLabel(s.transport_mode))} · ${esc(statusLabel(s.status))}</span></div>${financeAccess ? `<strong class="mono">${money(s.total_amount||0)}</strong>` : ''}</div>`).join('')||'<div class="empty">هێشتا shipment ـێک نییە.</div>'}</div></section></div>`,'<a class="btn gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer">کۆنسۆڵی کڕیار ↗</a><button class="btn" id="customerQRBtn">QR / Barcode</button><button class="btn" data-close>داخستن</button>'); document.getElementById('customerQRBtn').onclick=()=>{closeModal();customerCode(id)}; }
+  async function customerDetail(id) {
+    const c=state.data.customers.find(x=>String(x.id)===String(id));
+    if (!c) return;
+    const card=openModal(`${c.gc_code||c.code||''} · ${c.name||''}`,`
+      <div class="two-col gc-customer-profile">
+        <section class="card">
+          <h3>${finPick('زانیاریی کڕیار','معلومات العميل','Customer details')}</h3>
+          <p>${finPick('کۆد','الرمز','Code')} <bdi dir="ltr" translate="no">${esc(c.gc_code||c.code||'—')}</bdi></p>
+          <p>${finPick('ناو','الاسم','Name')} <b translate="no" dir="auto">${esc(c.name)}</b></p>
+          <p>${finPick('تەلەفۆن','الهاتف','Phone')} <bdi dir="ltr" translate="no">${esc(c.phone||'—')}</bdi></p>
+          <p>${finPick('ئیمەیڵ','البريد الإلكتروني','Email')} <bdi translate="no">${esc(c.email||'—')}</bdi></p>
+          <p>${finPick('شار','المدينة','City')} <bdi translate="no">${esc(c.city||'—')}</bdi></p>
+        </section>
+        <section class="card">
+          <h3>${finPick('هەژمار','الحساب','Account')}</h3>
+          <p><span class="pill ${c.is_active===false?'red':'mint'}">${c.is_active===false?'ناچالاک':'چالاک'}</span></p>
+          <p>${finPick('هەژماری کۆنسۆڵ','حساب البوابة','Portal account')} <span class="pill ${c.auth_user_id?'mint':'warn'}">${c.auth_user_id?'پەیوەستە':'پەیوەست نییە'}</span></p>
+          <p>${finPick('بەرواری تۆمارکردن','تاريخ التسجيل','Registered')} <bdi>${esc(finDate(c.created_at,false))}</bdi></p>
+        </section>
+        <section class="card gc-contact-loads" translate="no" aria-live="polite" data-profile-activity></section>
+      </div>`,
+      '<a class="btn gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer">کۆنسۆڵی کڕیار ↗</a><button class="btn" type="button" id="customerQRBtn">QR / Barcode</button><button class="btn" type="button" data-close>داخستن</button>');
+    document.getElementById('customerQRBtn').onclick=()=>{closeModal();customerCode(id)};
+    await showProfileActivity(card,c);
+  }
+
+  async function showProfileActivity(card,c,force=false) {
+    const host=card.querySelector('[data-profile-activity]');
+    const actor=window.gcStaffIdentity, generation=activeTabLoadId;
+    const current=()=>host.isConnected && actor===window.gcStaffIdentity && generation===activeTabLoadId;
+    const fromDirectory=state.tab==='customers';
+    host.textContent=activityNotice(undefined);
+    const read=fromDirectory && !force && directoryRead || readActivity(actor);
+    const index=await read;
+    if (!current()) return;
+    const notice=activityNotice(index);
+    const profile=index?.ids.get(c.id), account=canViewFinance() && index?.balances?.get(c.id);
+    const stage={
+      receiving:finPick('لە وەرگرتندا','قيد الاستلام','Receiving'),
+      shipped:finPick('لە ڕێگادا','في الطريق','In transit'),
+      arrived:finPick('گەیشتە هەولێر','وصلت إلى أربيل','Arrived in Erbil'),
+      closed:finPick('داخراو','مغلقة','Closed'),
+    };
+    const modes={land:finPick('وشکانی','برّي','Land'),air:finPick('ئاسمانی','جوّي','Air'),sea:finPick('دەریایی','بحري','Sea')};
+    const places={dubai:finPick('دوبەی','دبي','Dubai'),china:finPick('چین','الصين','China'),usa:finPick('ئەمریکا','أمريكا','USA')};
+    host.innerHTML=`
+      ${notice ? `<div data-activity-notice>${notice}</div>` : ''}
+      ${account ? `<div class="gc-profile-money">
+        <span class="gc-profile-amount"><span>${account.due<0?ft('credit'):ft('balance')}</span>
+          <strong data-profile-due>${account.due || !account.unpriced ? `<bdi dir="ltr">${money(Math.abs(account.due))}</bdi>` : ''}${account.unpriced ? `<small>${ft('pricePending')} · ${number(account.unpriced)}</small>` : ''}</strong>
+        </span>
+        <button class="btn" type="button" data-profile-balance>${ft('openAccount')}</button>
+      </div>` : ''}
+      <div class="card-head"><h3>${ft('shipments')}</h3><strong data-profile-count>${linkedCount(index,c)}</strong></div>
+      ${profile?.count>12 ? `<small>${finPick('دوایین 12 بار','آخر 12 شحنة','Latest 12 shipments')}</small>` : ''}
+      ${index && !profile ? `<p>${finPick('تا ئێستا هیچ بارێک بەم کڕیارەوە نەبەستراوەتەوە.','لا توجد شحنات مرتبطة بهذا العميل حتى الآن.','No shipments linked to this customer yet.')}</p>` : ''}
+      ${(profile?.recent||[]).map((l,i)=>`
+        <button class="btn gc-profile-load" type="button" data-profile-load="${i}">
+          <bdi class="mono" dir="ltr">${esc(l.load_code)}</bdi><strong>${esc(stage[l.status])}</strong>
+          <small>${esc(places[l.origin] || l.origin)} · ${esc(modes[l.mode] || l.mode)}${l.shipped_at ? ' · '+esc(finDate(l.shipped_at)) : ''}</small>
+        </button>`).join('')}`;
+    host.onclick=async event=>{
+      const b=event.target.closest('button');
+      if (!b || !current() || b.disabled) return;
+      if (b.hasAttribute('data-activity-retry')) return showProfileActivity(card,c,true);
+      if (b.hasAttribute('data-profile-balance') && canViewFinance() && account) {
+        closeModal(false);
+        return openShipmentAccount(c.id,b);
+      }
+      const selected=profile?.recent[Number(b.dataset.profileLoad)];
+      if (!selected) return;
+      closeModal(false);
+      await loadTab('shipments');
+      const stillHere=()=>activeTabLoadId===generation+1 && actor===window.gcStaffIdentity && state.tab==='shipments';
+      if (!stillHere()) return;
+      const kit=window.gcCargoKit;
+      if (!kit?.openLoadFrom || !document.querySelector('#view [data-load-directory]')) return toast(ft('retry'),'bad');
+      try {
+        await kit.openLoadFrom(selected.id,()=>loadTab(fromDirectory?'customers':'shipments'),
+          fromDirectory?finPick('کڕیاران','العملاء','Customers'):finPick('بارەکان','الشحنات','Shipments'));
+      } catch (e) { if (stillHere()) kit.fail(e); }
+    };
+  }
 
   function showNewCustomerAccess(result) {
     const customer = result?.customer || {};
@@ -3855,15 +4083,7 @@
     document.getElementById('financeCustomerRows').onclick=async e=>{
       const button=e.target.closest('[data-balance-open]'), selected=button && register.rows[Number(button.dataset.balanceOpen)];
       if (!selected || !current() || button.disabled) return;
-      const actor=window.gcStaffIdentity, next=activeTabLoadId+1;
-      button.disabled=true;
-      try {
-        await loadTab('shipments');
-        if (activeTabLoadId!==next || state.tab!=='shipments' || actor!==window.gcStaffIdentity || !canViewFinance()) return;
-        const directory=view.querySelector('[data-load-directory]');
-        if (directory?.openAccounts) await directory.openAccounts(selected.key);
-        else toast(ft('cargoError'),'bad');
-      } finally { button.disabled=false; }
+      await openShipmentAccount(selected.key,button);
     };
   }
   const finLabels = ['balanceTitle','transactions','company','oldBook','cashHeading','invoiceHistory'];
