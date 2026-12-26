@@ -1,3 +1,4 @@
+import { receiptCredits } from '../_shared/receipt-credits.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 // Erbil time in Sorani with English digits, e.g. "14 کانوونی یەکەم 2026 · 12:30".
@@ -273,8 +274,10 @@ export async function customerCargoAccount(service: any, customerId: string) {
     ])
     if (balance.error) throw balance.error
     const rows = payments.items
-    const b = balance.data
-    if (!b && !rows.length) return null
+    if (!balance.data && !rows.length) return null
+    // The customer ID comes from the verified session and directory lookup.
+    // A missing balance with receipts may be an advance before the first load.
+    const b = balance.data || (await receiptCredits(service,[],customerId))[0]
     const totals = [b?.billed_usd, b?.paid_usd, b?.due_usd].map(moneyOrNull)
     const [lines, unpriced, count] = [b?.lines, b?.unpriced_lines, b?.payments].map(moneyOrNull)
     if (!b || totals.includes(null) || lines === null || unpriced === null || count === null ||

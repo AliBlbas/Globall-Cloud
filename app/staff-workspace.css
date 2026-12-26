@@ -542,6 +542,33 @@
 }
 
 @layer staff-workspace {
+  .ws-staff #view .gc-fin-prior { display:block; min-width:0; margin-block:16px; }
+  .ws-staff #view .gc-fin-prior > summary { cursor:pointer; font-weight:750; line-height:1.55; padding-block:11px; min-height:46px; }
+  .ws-staff #view .gc-fin-prior > p { margin:4px 0 14px; }
+  .ws-staff #view .gc-fin-prior .gc-fin-card { padding-inline:0; border:0; box-shadow:none; }
+  .ws-staff #view [data-balance-summary] .kpi strong { letter-spacing:normal!important; }
+  .ws-staff #view #financeTop .gc-fin-warn {
+    background:#fff3d9!important; color:#663400!important; border:1px solid #e3b367!important;
+    padding:10px 14px; line-height:1.65; min-width:0; max-width:100%; border-radius:12px;
+  }
+  html[data-gc-theme="dark"] .ws-staff #view #financeTop .gc-fin-warn {
+    background:#32291e!important; color:#ffda96!important; border-color:#725a31!important;
+  }
+  .ws-staff #view #financeTop [data-price-notice] {
+    font:inherit; font-weight:650; min-height:46px; text-align:start; cursor:pointer;
+  }
+  .ws-staff #view #financeTop [data-price-notice] :is(bdi,span) { color:inherit!important; }
+  .ws-staff #view #financeTop [data-price-notice] span { float:inline-end; }
+  .ws-staff #view #financeTop [data-price-notice]:focus-visible { outline:3px solid var(--ws-brand); outline-offset:3px; }
+  .ws-staff #view #financeCustomerCard .gc-fin-account { min-height:44px; min-width:68px; max-width:100%; padding-inline:10px; font-weight:750; }
+  .ws-staff #view .gc-fin-account bdi { white-space:normal; overflow-wrap:anywhere; }
+  .ws-staff #view #financeCustomerCard .card-head p { max-width:66ch; font-size:14px; line-height:1.7; }
+  .ws-staff #view #financeCustomerCard .card-head { flex-wrap:wrap; }
+  .ws-staff #gcModal [data-month-loads] { margin-bottom:24px; }
+  .ws-staff #gcModal [data-month-loads] h3 { break-after:avoid; }
+}
+
+@layer staff-workspace {
   /* Tablet and narrow screens. Keep every top-bar action directly tappable. */
   @media(max-width:900px) {
     .ws-staff .gc-shell { align-items:stretch!important; grid-template-columns:minmax(0,1fr)!important }
@@ -984,7 +1011,7 @@
   .ws-staff #view[data-gc-view=overview] :is(.tower-kpis .kpi,.tower-grid .card),
   .ws-staff #view[data-gc-view=settings] .card,
   .ws-staff #view[data-gc-view=customers] :is(.customer-control-hero,.customer-control-kpi),
-  .ws-staff #view[data-gc-view=finance] > .gc-fin-summary .kpi,
+  .ws-staff #view[data-gc-view=finance] #financeTop .gc-fin-summary .kpi,
   .ws-staff #view .gl-region-card {
     background:var(--ws-panel)!important; color:var(--ws-text)!important;
     border:1px solid var(--ws-line)!important; box-shadow:var(--ws-card-shadow)!important; border-radius:var(--ws-radius)!important;
@@ -993,7 +1020,7 @@
     color:var(--ws-text)!important;
   }
   .ws-staff #view .tower-kpis .kpi :is(span,small),.ws-staff #view .customer-control-kpi span,
-  .ws-staff #view[data-gc-view=finance] > .gc-fin-summary .kpi > span,
+  .ws-staff #view[data-gc-view=finance] #financeTop .gc-fin-summary .kpi > span,
   .ws-staff #view[data-gc-view=settings] .form-field label {
     color:var(--ws-muted)!important; font-size:13px!important; line-height:1.6!important;
   }

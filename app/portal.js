@@ -878,6 +878,7 @@
     node.innerHTML = invoices.length && loads.length
       ? `<p><small>${ct('پسووڵەکان', 'الفواتير', 'Invoices')}</small> ${amount(invoices)}</p><p><small>${ct('بارەکان', 'الشحنات', 'Loads')}</small> ${amount(loads)}</p>`
       : invoices.length || loads.length ? amount([...invoices, ...loads])
+      : Number(data().cargo_account?.due_usd)<0 ? `<small>${ft('credit')}</small> <b class="is-clear">${ltrText(usd(Math.abs(data().cargo_account.due_usd)))}</b>`
       : Number(data().cargo_account?.unpriced_lines) > 0 ? `<b class="is-open">${ct('هێشتا نرخ دانەنراوە', 'لم يُحدَّد السعر بعد', 'Not priced yet')}</b>`
       : `<b class="is-clear">${ct('هیچ نەماوە', 'لا شيء مستحق', 'Nothing due')}</b>`;
   };
@@ -1464,7 +1465,9 @@
   const cargoLines = () => (Array.isArray(data().cargo_lines) ? data().cargo_lines : []);
   const isNum = (value) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
   const ltrText = (value) => `<bdi class="ltr" translate="no">${esc(value)}</bdi>`;
-  const usd = (value) => `$${num(value)}`;
+  // Keep whole-dollar labels compact and show both cents on fractional amounts.
+  const usdCents = new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const usd = (value) => '$' + (Number.isInteger(Number(value)) ? num(value,0) : usdCents.format(Number(value)));
   const iqd = (value) => `${num(value, 0)} IQD`;
   const sum = (rows, pick) => rows.reduce((total, row) => total + (Number(pick(row)) || 0), 0);
   const cargoPhotos = (urls, total, label) => {
@@ -2135,6 +2138,26 @@
       const snapshot=response.document;
       if(!active()||snapshot?.type!==kind||!snapshot.record||(id&&snapshot.record.id!==id))
         throw new Error('unavailable');
+      // The statement service can return the full list of verified receipts
+      // with no charge summary before the first shipment. Include credit only
+      // when both reads agree, even if the portal shows just one recent page.
+      const rec=snapshot.record;
+      if (kind==='statement' && !rec.cargo && rec.cargo_payments?.length) {
+        const account=data().cargo_account;
+        const seen=new Set();
+        let cents=0;
+        for (const receipt of rec.cargo_payments) {
+          const paid=Math.round(Number(receipt.amount_usd)*100);
+          if (!receipt.id || receipt.load_code || seen.has(receipt.id) || receipt.amount_usd==null ||
+              !Number.isSafeInteger(paid) || paid<0) throw new Error('incomplete statement');
+          cents+=paid;
+          seen.add(receipt.id);
+        }
+        if (!Number.isSafeInteger(cents) || cargoAccountUnavailable() || account?.lines!==0 ||
+            account.payment_count!==seen.size || account.billed_usd!==0 || account.paid_usd!==cents/100 ||
+            account.due_usd!==-cents/100 || !account.payments.every(p=>seen.has(p.id))) throw new Error('changed statement');
+        rec.cargo={total:0,paid:cents/100,due:0,credit:cents/100,currency:'USD',unpriced:0};
+      }
       const file=await makePdf(snapshot,lang,workspace.controller.signal);
       if(!active()||!status.isConnected||target.closest('[hidden],dialog:not([open])'))return;
       // Leave a short-lived direct link for browsers requiring a second user gesture.

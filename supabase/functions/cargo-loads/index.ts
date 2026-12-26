@@ -1,3 +1,4 @@
+import { receiptCredits } from '../_shared/receipt-credits.ts'
 import { assuredUser } from '../_shared/assured-user.ts'
 /*
  * Globall Cloud — Loads (بار) API.
@@ -2410,8 +2411,9 @@ async function accountSummary(admin: any, can: Caps) {
   if (!can.money) throw forbidden('Only finance staff can see customer accounts')
   const rows = await reportRows(() => admin.from('cargo_customer_balances')
     .select('customer_key,billed_usd,paid_usd,due_usd,unpriced_lines', { count: 'exact' }), 'customer_key')
+  const advances = await receiptCredits(admin,rows).catch(() => { throw new Fail(503,'Missing receipt totals') })
   let billed = 0, paid = 0, due = 0, credit = 0, debtors = 0, unpriced = 0
-  for (const row of rows) {
+  for (const row of rows.concat(advances)) {
     const fields = [row.billed_usd, row.paid_usd, row.due_usd, row.unpriced_lines]
     if (fields.some(v => v == null || String(v).trim() === '' || !Number.isFinite(Number(v))) ||
         !Number.isSafeInteger(Number(row.unpriced_lines)) || Number(row.unpriced_lines) < 0) {

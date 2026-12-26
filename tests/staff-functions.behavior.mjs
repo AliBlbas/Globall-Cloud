@@ -1771,6 +1771,20 @@ reset(); r = await get('warehouse_erbil', 'view=debts'); ok('cargo debts for fie
     summary.status===200 && JSON.stringify(summary.body.summary)===JSON.stringify({billed_usd:130.48,paid_usd:25.9,due_usd:120.28,credit_usd:15.7,debtors:2,unpriced_lines:3})
     && !JSON.stringify(summary.body).includes('customer_key'), JSON.stringify(summary.body))
   ok('field staff cannot see customer totals', (await get('warehouse_erbil','view=account_summary')).status===403)
+  {
+    const saved=fixtures.cargo_payments,owner='00000000-0000-4000-8000-000000000105'
+    const receipt={id:'advance',customer_key:owner,directory_customer_id:owner,customer_label:'Same',
+      amount_usd:1.5,received_on:'2026-12-15',voided_at:null,load_id:null}
+    fixtures.cargo_payments=[receipt,{...receipt,id:'from-view',customer_key:'one'},
+      {...receipt,id:'not-active',voided_at:'2026-12-16'}]
+    const withCredit=await get('accountant','view=account_summary')
+    ok('unallocated credit affects receipts once and cannot offset other debt',withCredit.status===200 &&
+      withCredit.body.summary.paid_usd===27.4 && withCredit.body.summary.credit_usd===17.2 &&
+      withCredit.body.summary.due_usd===120.28 && withCredit.body.summary.debtors===2)
+    fixtures.cargo_payments=[{...receipt,customer_key:'Unmatched'}]
+    ok('a mismatched directory ID cannot produce an apparently complete balance', (await get('accountant','view=account_summary')).status===503)
+    fixtures.cargo_payments=saved
+  }
   fixtures.cargo_customer_balances[1].paid_usd=null
   ok('unknown balance does not yield a zero summary', (await get('admin','view=account_summary')).status===503)
 }
@@ -1998,7 +2012,7 @@ fixtures.staff = savedStaff
   const warnings = []; const realWarn = console.warn; console.warn = (...args) => warnings.push(args.join(' '))
   const src = fs.readFileSync(path.join(ROOT, 'supabase/functions/customer-self/index.ts'), 'utf8')
   const js = ts.transpileModule(src, { compilerOptions:{ target:'ES2022', module:'ES2022' } }).outputText.replace(/from 'npm:@supabase\/supabase-js@2'/, `from '${STUB_URL}'`)
-  const file = path.join(OUT, 'customer-self-cargo.mjs'); fs.writeFileSync(file, js)
+  const file = path.join(OUT, 'customer-self-cargo.mjs'); fs.writeFileSync(file, linkAssurance(js))
   const { customerCargoLines, customerCargoAccount, customerErbilNotice } = await import(`${pathToFileURL(file).href}?${Date.now()}`)
   const { createClient } = await import(STUB_URL)
   const svc = createClient('http://x', 'service-key')
@@ -2112,6 +2126,29 @@ fixtures.staff = savedStaff
   { const acc = await customerCargoAccount(svc, 'c1')
     ok('cargo portal account: billed, paid and due of this customer only', acc?.billed_usd===120.5 && acc.paid_usd===100 && acc.due_usd===20.5 && acc.unpriced_lines===1, JSON.stringify(acc))
     ok('cargo portal account lists live payments with the load, without staff notes or voided ones', acc.payments.length===1 && acc.payments[0].id==='pay1' && acc.payments[0].load_code==='54' && acc.payments[0].currency==='IQD' && !JSON.stringify(acc).includes('staff note') && !JSON.stringify(acc).includes('typo'), JSON.stringify(acc)) }
+  {
+    const original=fixtures.cargo_payments
+    const owner='11111111-aaaa-4111-8111-000000000001',other='11111111-aaaa-4111-8111-000000000002'
+    const advance={...original[0],customer_key:owner,directory_customer_id:owner,amount_usd:0.25,
+      customer_label:'Same name',currency:'USD',amount:0.25,load_id:null,received_on:'2026-12-10'}
+    fixtures.cargo_payments=Array.from({length:63},(_,i)=>({...advance,id:'unassigned-'+i}))
+      .concat({...advance,id:'void',voided_at:'2026-12-12'}, {...advance,id:'unrelated',customer_key:other,directory_customer_id:other})
+    fixtures.__page=(table,range,page,count)=>({data:page.slice(0,17),count,error:null})
+    const credit=await customerCargoAccount(svc,owner)
+    ok('a payment before the first item is a private credit, including every page without any void',credit?.lines===0 &&
+      credit.due_usd===-15.75 && credit.payment_count===63 && credit.payments.length===60 &&
+      credit.payments.every(p=>!p.directory_customer_id&&!p.customer_label&&p.id.startsWith('unassigned-')))
+    fixtures.cargo_payments.push({...advance,id:'not-mine',directory_customer_id:other})
+    ok('a receipt with a mismatched directory owner is never attached by name or key alone',
+      (await customerCargoAccount(svc,owner))===undefined)
+    fixtures.cargo_payments.pop()
+    fixtures.cargo_load_items.push({id:'fresh',customer_key:owner})
+    ok('a concurrent first item requires refreshing the balance', (await customerCargoAccount(svc,owner))===undefined)
+    fixtures.cargo_load_items.pop()
+    delete fixtures.__page
+    fixtures.cargo_payments=original
+    ok('only the two inconsistent credit reads report a warning', warnings.splice(0).length===2)
+  }
   ok('cargo portal account is null for a customer without cargo', (await customerCargoAccount(svc, 'c9'))===null)
   fixtures.__dbError = 'cargo_payments'
   ok('a failed cargo account read cannot be mistaken for a customer with no cargo', (await customerCargoAccount(svc, 'c1'))===undefined && warnings.length===1 && !warnings[0].includes('[object Object]'), JSON.stringify(warnings))
@@ -2155,7 +2192,7 @@ fixtures.staff = savedStaff
   const cs = await load('customer-self')
   const src = fs.readFileSync(path.join(ROOT, 'supabase/functions/customer-self/index.ts'), 'utf8')
   const js = ts.transpileModule(src, { compilerOptions:{ target:'ES2022', module:'ES2022' } }).outputText.replace(/from 'npm:@supabase\/supabase-js@2'/, `from '${STUB_URL}'`)
-  const file = path.join(OUT, 'customer-self-prealerts.mjs'); fs.writeFileSync(file, js)
+  const file = path.join(OUT, 'customer-self-prealerts.mjs'); fs.writeFileSync(file, linkAssurance(js))
   const { prealertTracking, prealertNumbers, prealertNote, customerPrealerts } = await import(`${pathToFileURL(file).href}?${Date.now()}`)
   ok('pre-alert numbers: spaces dropped, upper case', prealertTracking(' jt 1234 5678 ') === 'JT12345678')
   ok('pre-alert numbers: Arabic-Indic and Persian digits become 0-9', prealertTracking('٣٧٠٠١٢٣٤') === '37001234' && prealertTracking('SH۱۲۳۴۵') === 'SH12345')

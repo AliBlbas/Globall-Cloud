@@ -82,7 +82,7 @@ try{
     assert.ok(file.length>7500);
     assert.equal(file.subarray(0,5).toString(),'%PDF-');
     assert.equal(file.subarray(-6).toString().trim(),'%%EOF');
-    if(process.env.GC_SHOTS)await download.saveAs(process.env.GC_SHOTS+'/'+kind+(kind==='statement'&&!records.statement.totals.length?'-loads':'')+'-'+lang+'.pdf');
+    if(process.env.GC_SHOTS)await download.saveAs(process.env.GC_SHOTS+'/'+kind+(kind==='statement'&&!records.statement.totals.length?(records.statement.cargo?'-loads':'-credit'):'')+'-'+lang+'.pdf');
     await fit();
   };
   await page.locator('[data-fin-detail="'+sid(8)+'"]').first().click();
@@ -107,6 +107,24 @@ try{
     await page.locator('[data-site-lang]:visible').selectOption(lang);
     await save('statement',lang);
   }
+  // Receipts pre-dating the first load should produce a statement with
+  // credit, with no synthetic shipment, invoice or second copy of the receipt.
+  const early={...cargo,load_code:null,amount_usd:1.5,currency:'USD',amount:1.5};
+  payload.cargo_lines=[];
+  payload.cargo_account={lines:0,unpriced_lines:0,billed_usd:0,paid_usd:1.5,due_usd:-1.5,payment_count:1,payments:[early]};
+  records.statement={totals:[],invoices:[],payments:[],moves:[],cargo:null,cargo_payments:[early]};
+  await page.reload();
+  await page.locator('#invoiceList [data-fin-detail]').first().waitFor();
+  for (const lang of ['ar','en','ckb']) {
+    await page.locator('[data-site-lang]:visible').selectOption(lang);
+    await save('statement',lang);
+  }
+  records.statement.cargo_payments=[{...early,amount_usd:2}];
+  await button('statement').click();
+  await page.locator('[data-fin-pdf]+[role=alert]').waitFor();
+  assert.equal(await page.locator('[download]').count(),0,'stale payment totals cannot be printed');
+  await page.reload();
+  await page.locator('#invoiceList [data-fin-detail]').first().waitFor();
   problem=true;
   await button('receipt').click();
   await page.locator('[data-fin-pdf]+[role=alert]').waitFor();

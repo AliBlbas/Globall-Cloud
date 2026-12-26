@@ -91,6 +91,51 @@ assert.deepEqual(unmapped.missing_rates,['CNY','IQD'])
 const credit = summarize([], [{...tx,type:'customer_payment',amount_usd:250}],[],[],[],true).customers[0]
 assert.equal(credit.account_balance,0)
 assert.equal(credit.credit_usd,250)
+// December activity uses the load opening time in Erbil and the actual day
+// of a receipt. Never assign a transfer across loads or reuse invoice totals.
+fixtures.cargo_loads = [
+  {id:'early',opened_at:'2026-11-30T20:59:59.000Z',origin:'usa',mode:'air'},
+  {id:'land',opened_at:'2026-11-30T21:00:00.000Z',origin:'dubai',mode:'land'},
+  {id:'sea',opened_at:'2026-12-31T20:59:59.999Z',origin:'china',mode:'sea'},
+  {id:'later',opened_at:'2026-12-31T21:00:00.000Z',origin:'china',mode:'sea'},
+  {id:'empty',opened_at:'2026-12-01T03:00:00.000Z',origin:'china',mode:'air'},
+]
+fixtures.gc_erbil_load_totals = [
+  {load_id:'early',amount_usd:211},
+  {load_id:'land',amount_usd:11.25,weight_kg:2.3,boxes:8,physical_boxes:2},
+  {load_id:'sea',amount_usd:7.05,cbm:0.123,boxes:5,physical_boxes:0},
+  {load_id:'later',amount_usd:91.45},
+]
+const verifiedOwner = '00000000-0000-4000-8000-000000000456'
+fixtures.cargo_payments = [
+  {id:1,received_on:'2026-12-01',amount_usd:5.55,load_id:'early'},
+  {id:2,received_on:'2026-12-31',amount_usd:1.25,load_id:null,customer_key:verifiedOwner,directory_customer_id:verifiedOwner,customer_label:'Only receipts'},
+  {id:3,received_on:'2026-12-02',amount_usd:55,voided_at:'2026-12-10'},
+  {id:4,received_on:'2027-01-01',amount_usd:2.12,customer_key:'c'},
+]
+fixtures.__page = (table,window,rows,total)=>({data:rows.slice(0,1),count:total,error:null})
+const narrow = await (await get('finance')).json()
+assert.equal(narrow.load_count,5)
+assert.equal(narrow.cargo_accounts.length,2)
+assert.equal(narrow.cargo_accounts[1].due_usd,-1.25)
+assert.equal(narrow.cargo_accounts[1].customer_key,verifiedOwner)
+assert.equal(narrow.cargo_accounts[0].due_usd,150)
+assert.equal(narrow.transactions.length,6)
+const {load_activity:loads} = await (await get('accountant','?month=2026-12')).json()
+assert.deepEqual([loads.loads,loads.receipts,loads.billed_usd,loads.paid_usd],[3,2,18.30,6.80])
+assert.equal(loads.routes.find(x=>x.route==='china → hawler').shipments,2)
+assert.equal(loads.modes.find(x=>x.mode==='land').cartons,2)
+assert.equal(loads.modes.find(x=>x.mode==='sea').cartons,0)
+assert.equal(loads.modes.find(x=>x.mode==='sea').volume_cbm,0.123)
+assert.equal(loads.modes.find(x=>x.mode==='air').revenue_usd,0)
+assert.ok(!JSON.stringify(loads).includes('GC-'))
+fixtures.__page = (table,window,rows,total)=>({data:rows,count:table==='cargo_customer_balances'?total+1:total,error:null})
+assert.equal((await (await get('finance')).json()).cargo_accounts,null)
+delete fixtures.__page
+fixtures.__dbError = 'gc_erbil_load_totals'
+assert.equal((await get('admin','?month=2026-12')).status,503)
+fixtures.__dbError = 'cargo_payments'
+assert.equal((await get('admin','?month=2026-12')).status,503)
 fixtures.__dbError = 'company_costs'
 const incomplete = await (await get('admin')).json()
 assert.equal(incomplete.costs_available,false)

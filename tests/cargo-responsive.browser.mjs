@@ -237,7 +237,8 @@ try {
   await p.waitForFunction(() => window.gcCargoKit?.state.can?.rates && window.gcCargoOps?.account);
   await p.evaluate(() => window.gcCargoOps.account('GC-1001', {
     customer: { key: 'GC-1001', gc_code: 'GC-1001', name: 'Test' },
-    balance: { billed_usd: 24, paid_usd: 8, payments: 1, due_usd: 16 }, fx_iqd_per_usd: 1500, lines: [],
+    balance: { billed_usd: 24, paid_usd: 8, payments: 1, due_usd: 16 }, fx_iqd_per_usd: 1500,
+    lines: [{load_id:'open-1',load_code:'L-1',amount_usd:24,boxes:1,weight_kg:2,rate_usd_per_kg:12,item_type:'Test'}],
     payments: [{ id: 'cash01', amount: 8, currency: 'USD', received_on: '2026-12-10', method: 'cash', in_cash_book: true }]
   }));
   for (const [open, field, value] of [['[data-pay]', '#gcoAmt', '12.80'], ['[data-void]', '#gcoReason', 'Correction']]) {
