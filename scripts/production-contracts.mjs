@@ -1,9 +1,11 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, relative } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const vendorIntegrity = name => 'sha384-' + createHash('sha384').update(readFileSync(join(ROOT, 'vendor', name))).digest('base64')
 let failures = 0
 const fail = (message) => { console.error(`  ✗ ${message}`); failures += 1 }
 const ok = (message) => console.log(`  ✓ ${message}`)
@@ -104,7 +106,7 @@ const routingChecks = [
   ['middleware never rewrites HTML or proxies a CDN', !/HTMLRewriter|\.replace\(\/<\\\/head>|cdn\.jsdelivr|unpkg\.com|addHeadAsset|addBodyAsset/.test(productionMiddleware)],
   ['every Staff alias serves the single canonical V5 console without a redirect', ['/staff', '/staff/', '/staff-os', '/staff-os.html', '/staff-portal', '/staff-portal.html', '/staff-os-v5', '/staff-os-v5.html', '/staff-login', '/staff-login.html'].every((alias) => productionMiddleware.includes(`'${alias}'`)) && productionMiddleware.includes("new URL('/staff-os-v5', url)") && productionMiddleware.includes("destination.searchParams.delete('staff_login')") && redirects.includes('/staff /staff-os-v5 200') && !redirects.includes('/staff-os-v5 /staff-os-v5.html 200')],
   ['old /track links open the portal tracking tab and keep their query string', ['/track', '/tracking', '/track.html', '/tracking.html'].every((alias) => productionMiddleware.includes(`'${alias}'`)) && productionMiddleware.includes('destination.search = url.search') && productionMiddleware.includes("destination.hash = 'track'") && !/^\/track/m.test(redirects)],
-  ['health and release endpoints are answered at the edge', productionMiddleware.includes("path === '/health' || path === '/api/health'") && productionMiddleware.includes("path === '/release.json'")],
+  ['health and release endpoints are answered at the edge', productionMiddleware.includes("path === '/health'") && productionMiddleware.includes("path === '/api/health') return withSecurityHeaders(await context.next())") && productionMiddleware.includes("path === '/release.json'")],
   ['retired customer pages redirect to the portal and retired operations pages to the Staff Console', ['/login* /#auth 301', '/register* / 301', '/customer-portal* / 301', '/customer-access* / 301', '/payment-checkout* / 301', '/dashboard* / 301', '/status* / 301', '/shop* / 301'].every((rule) => redirects.includes(rule) && productionMiddleware.includes("return permanentRedirect(url, '/', 'auth')")) && ['/management* /staff 301', '/accounts-console* /staff 301', '/control-plane* /staff 301', '/control-tower* /staff 301', '/warehouse-os* /staff 301', '/driver-* /staff 301', '/traffic-analytics* /staff 301'].every((rule) => redirects.includes(rule))],
   ['robots.txt keeps the Staff Console out of search results', read('robots.txt').includes('Disallow: /staff') && read('robots.txt').includes('Sitemap: https://globallcloud.com/sitemap.xml')],
   ['the build publishes an allowlist, never package files, and fails on a missing local reference', read('scripts/cloudflare-build.mjs').includes('const ROOT_FILES = [') && read('scripts/cloudflare-build.mjs').includes('package(?:-lock)?\\.json$') && read('scripts/cloudflare-build.mjs').includes('which is not published')],
@@ -411,7 +413,7 @@ else ok('Staff document title follows the active panel and land manifest');
 if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261221-delivery-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261221-delivery-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261221-load-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
 else ok('Staff OS loads the scoped command-system design layer')
 
-if (!staff.includes('<script src="/vendor/qrcode-1.5.1.js" defer data-gc-qrcode="1"></script>') || !staff.includes('<script src="/vendor/JsBarcode-3.11.6.all.min.js" defer data-gc-jsbarcode="1"></script>')) fail('Staff QRCode and barcode libraries must be same-origin pinned vendor bundles with deterministic deferred loading')
+if (!staff.includes(`<script src="/vendor/qrcode-1.5.1.js" integrity="${vendorIntegrity('qrcode-1.5.1.js')}" defer data-gc-qrcode="1"></script>`) || !staff.includes(`<script src="/vendor/JsBarcode-3.11.6.all.min.js" integrity="${vendorIntegrity('JsBarcode-3.11.6.all.min.js')}" defer data-gc-jsbarcode="1"></script>`)) fail('Staff QRCode and barcode libraries must be same-origin pinned vendor bundles with deterministic deferred loading')
 else ok('Staff QRCode and barcode libraries are same-origin pinned deferred bundles')
 
 const trackingIntake = read('gc-staff-tracking-intake.js');

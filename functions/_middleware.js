@@ -160,7 +160,10 @@ export async function onRequest(context) {
     }));
   }
 
-  if (path === '/health' || path === '/api/health') {
+  // Keep /health independent of route handlers. /api/health also checks that
+  // Pages routed the request into its Functions bundle.
+  if (path === '/api/health') return withSecurityHeaders(await context.next());
+  if (path === '/health') {
     return withSecurityHeaders(json({ ok: true, service: 'globall-cloud', edge: 'ok', timestamp: new Date().toISOString() }));
   }
   if (path === '/release.json') {

@@ -82,6 +82,7 @@
   const loadScript = (src, timeoutMs, checkReady, retry = true) => new Promise((resolve, reject) => {
     if (checkReady && checkReady()) return resolve(true);
     const script = document.createElement('script');
+    if (checkReady === hasSdk) script.integrity = 'sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV';
     script.src = src;
     script.async = true;
     script.dataset.gcStaffEntryDependency = '1';

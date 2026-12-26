@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
@@ -6,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join, extname, relative } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const vendorIntegrity = name => 'sha384-' + createHash('sha384').update(readFileSync(join(ROOT, 'vendor', name))).digest('base64')
 let failures = 0
 const fail = (message) => { console.error(`  ✗ ${message}`); failures++ }
 const ok = (message) => console.log(`  ✓ ${message}`)
@@ -309,7 +311,11 @@ const surfaceChecks = [
       && /p_session uuid default null/.test(read('supabase/migrations/20261214193720_cargo_parcel_receive_session.sql'))
       // nothing is added once the scan is finished; a parcel read from the first label's photo is never lost
       && ops.includes('if (finished) return false;\n      failed.delete(job.code); refused.delete(job.code);') && ops.includes("const off = () => (finished ? ' disabled' : '');")
-      && !ops.includes('for (const [code, p] of photo) {') && ops.includes('photo.delete(job.code);') && ops.includes('await checkedScan(code, info, info.method, m)') && ops.includes('data-photo-add') && ops.includes("if (photo.size && !window.confirm(")
+      && !ops.includes('for (const [code, p] of photo) {') && ops.includes('photo.delete(job.code);') && ops.includes('await checkedScan(code, info, info.method, m)') && ops.includes('data-photo-add')
+      && ops.includes('if (held.size || photo.size)') && ops.includes('await reader().confirmFinish({ held: held.size, photos: photo.size, anchor: m })')
+      && ops.includes("if (answer !== 'accept' || closed || finished || !m.isConnected) return;")
+      && ops.includes('if (queue.length || pending.some(') && lr.includes("dialog.dataset.reason = 'finish'")
+      && lr.includes('api.confirmFinish = confirmFinish;')
       // a late answer for a load staff already left never pulls the page back to it
       && loads.includes('    if (S.want !== id) return;') && loads.includes('const refreshLoad = (id) => (id && S.want === id ? openLoad(id) : Promise.resolve());')
       && !ops.includes('kit.openLoad(load.id)')
@@ -475,7 +481,7 @@ const surfaceChecks = [
   ['Staff Finance includes branch cash balances and a protected ledger entry form', staff.includes('gc-staff-branch-cash-20261211.js?v=20261218-fin-2') && branchCashModule.includes('finance-control') && branchCashModule.includes('ledger_cash_entries') && branchCashModule.includes('fx_rate_to_usd')],
   ['Staff OS watchdog and 375px Safari/Chromium smoke use the cache-busted current controller', staff.includes('staff-os-entry-loader-20261124.js?v=20261221-delivery-1" async') && read('staff-os-entry-loader-20261124.js').includes('staff-os-v5-20261017.js?v=20261221-delivery-1') && staff.includes('<script async src="/staff-os-boot-watchdog-20261124.js?v=20261218-entry-retry-1" data-gc-staff-boot-watchdog="1"></script>') && read('tests/e2e/staff-browser-boot.mjs').includes('watchdogRequested') && read('tests/e2e/staff-browser-boot.mjs').includes('optionalIsolatedFromLogin') && read('tests/e2e/staff-browser-boot.mjs').includes('horizontalOverflowPx') && read('tests/e2e/staff-browser-boot.mjs').includes('width: 375, height: 812') && read('tests/e2e/staff-browser-boot.mjs').includes('WebKit (Safari engine)')],
   ['staff command deck is the final loader layer', loader.includes("/gc-staff-command-deck-20261023.css?v=20261120-2") && loader.includes('loadStyle')],
-  ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes('<link rel="preload" as="script" href="/vendor/supabase-2.120.0.js">') && !/<script[^>]+src=["'][^"']*supabase/i.test(staff) && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
+  ['middleware never injects scripts into HTML; the Staff Console page owns its full asset list', !/addHeadAsset|addBodyAsset|HTMLRewriter|staff-auth-runtime-fix/.test(middleware) && staff.includes(`<link rel="preload" as="script" href="/vendor/supabase-2.120.0.js" integrity="${vendorIntegrity('supabase-2.120.0.js')}">`) && !/<script[^>]+src=["'][^"']*supabase/i.test(staff) && read('staff-os-entry-loader-20261124.js').includes("'/vendor/supabase-2.120.0.js'")],
   ['old tracking URLs open the portal tracking tab with their query string', middleware.includes("'/track'") && middleware.includes("'/tracking'") && middleware.includes("destination.hash = 'track'") && middleware.includes('destination.search = url.search') && !/^\/track/m.test(routes)],
   ['retired status, login and registration pages redirect to the portal auth view', routes.includes('/status* / 301') && routes.includes('/login* /#auth 301') && routes.includes('/register* / 301') && middleware.includes("return permanentRedirect(url, '/', 'auth')")],
 ]
@@ -615,7 +621,7 @@ try { execFileSync(process.execPath, [join(ROOT, 'tests/staff-theme-observer.mjs
 catch { fail('tests/staff-theme-observer.mjs failed') }
 
 console.log('Production contract suites')
-for (const script of ['scripts/production-contracts.mjs', 'tests/site-locale.behavior.mjs', 'tests/public-release-smoke.mjs', 'tests/public-track-access.behavior.mjs', 'tests/staff-functions.behavior.mjs', 'tests/operations-v4.behavior.mjs', 'tests/staff-data-health.behavior.mjs', 'tests/finance-reports.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs', 'tests/backup-setup.behavior.mjs', 'tests/page-check.mjs', 'tests/notification-worker.mjs', 'tests/assured-user.mjs', 'tests/handler-assurance.mjs', 'tests/logistics-permissions.mjs', 'tests/preflight-cache.behavior.mjs', 'tests/warehouse-receipt-photos.behavior.mjs', 'tests/asset-versions.behavior.mjs', 'tests/css-bundles.behavior.mjs', 'tests/site-locale-split.behavior.mjs', 'tests/locale-split.behavior.mjs', 'tests/public-pages.behavior.mjs', 'tests/quiet-hours.behavior.mjs']) {
+for (const script of ['scripts/production-contracts.mjs', 'tests/site-locale.behavior.mjs', 'tests/public-release-smoke.mjs', 'tests/public-track-access.behavior.mjs', 'tests/staff-functions.behavior.mjs', 'tests/operations-v4.behavior.mjs', 'tests/staff-data-health.behavior.mjs', 'tests/finance-reports.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs', 'tests/backup-setup.behavior.mjs', 'tests/page-check.mjs', 'tests/notification-worker.mjs', 'tests/assured-user.mjs', 'tests/handler-assurance.mjs', 'tests/public-health.behavior.mjs', 'tests/logistics-permissions.mjs', 'tests/preflight-cache.behavior.mjs', 'tests/warehouse-receipt-photos.behavior.mjs', 'tests/asset-versions.behavior.mjs', 'tests/css-bundles.behavior.mjs', 'tests/site-locale-split.behavior.mjs', 'tests/locale-split.behavior.mjs', 'tests/public-pages.behavior.mjs', 'tests/quiet-hours.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }
   catch { fail(`${script} failed`) }
 }

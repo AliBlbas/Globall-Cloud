@@ -43,6 +43,12 @@ for (const engine of engines) {
         hasTouch: true,
         serviceWorkers: 'block',
       });
+      // In local integration tests, keep the production HTTPS policy intact.
+      if (site === 'https://globall-local.test') {
+        const { onlySiteGet } = await import('../harness/staff-page.mjs');
+        await context.route('**/*', onlySiteGet(site));
+        await context.routeWebSocket('**/*', () => {});
+      }
       const page = await context.newPage();
       let optionalGateSeen = false;
       let shellBeforeOptionalRelease = false;
@@ -52,37 +58,29 @@ for (const engine of engines) {
         optionalGateSeen = true;
         try {
           if (target.handoff) shellBeforeOptionalRelease = await page.locator('#app > .gc-shell').isVisible();
-        } finally { await route.continue(); }
+        } finally { await route.fallback(); }
       });
       const staffVerifierRequests = [];
       const legacyDirectoryRequests = [];
       const financeEndpointRequests = [];
       if (target.handoff) {
-        // Staff OS loads the pinned SDK from the same origin (/vendor/supabase-2.120.0.js; older
-        // loaders used /vendor/supabase.js or jsDelivr). The stub answers all of them, or the
-        // real SDK loads and the handoff never happens.
-        const isSupabaseSdk = (url) => /^\/vendor\/supabase(?:-[\d.]+)?\.js$/.test(url.pathname) ||
-          (url.hostname === 'cdn.jsdelivr.net' && url.pathname.startsWith('/npm/@supabase/supabase-js@'));
-        await page.route(isSupabaseSdk, async (route) => {
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/javascript',
-            body: `window.supabase = {
-              createClient: () => ({
-                auth: {
-                  getSession: async () => ({ data: { session: {
-                    access_token: 'gc-browser-smoke-token',
-                    token_type: 'bearer',
-                    expires_in: 3600,
-                    expires_at: Math.floor(Date.now() / 1000) + 3600,
-                    user: { id: '00000000-0000-4000-8000-000000000001', email: 'staff-smoke@example.invalid' }
-                  } }, error: null }),
-                  signOut: async () => ({ error: null }),
-                  mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: 'aal1', nextLevel: 'aal1' }, error: null }) }
-                }
-              })
-            };`,
-          });
+        // Seed the handoff in the test world. Keep the real SDK and its integrity pin intact.
+        await page.addInitScript(() => {
+          window.supabase = {
+            createClient: () => ({
+              auth: {
+                getSession: async () => ({ data: { session: {
+                  access_token: 'gc-browser-smoke-token',
+                  token_type: 'bearer',
+                  expires_in: 3600,
+                  expires_at: Math.floor(Date.now() / 1000) + 3600,
+                  user: { id: '00000000-0000-4000-8000-000000000001', email: 'staff-smoke@example.invalid' }
+                } }, error: null }),
+                signOut: async () => ({ error: null }),
+                mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: 'aal1', nextLevel: 'aal1' }, error: null }) }
+              }
+            })
+          };
         });
         await page.route('https://ahslifnthiwfkmaswjno.supabase.co/functions/v1/**', async (route) => {
           const url = new URL(route.request().url());

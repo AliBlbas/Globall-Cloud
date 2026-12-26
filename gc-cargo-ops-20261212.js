@@ -2137,11 +2137,31 @@
       else if (n) kit.toast(n + ' پارسێل تۆمارکرا؛ کورتەیەک بۆ کڕیار نێردرا.');
       refreshLoad(load.id);
     }
+    let decidingFinish = false;
     finishBtn.addEventListener('click', async () => {
+      if (closed || finished || decidingFinish) return;
       if (queue.length) { kit.toast('چاوەڕێ بکە تا ' + queue.length + ' پارسێلی ماوە دەنێردرێن.', 'bad'); return; }
       if (failed.size && journal?.durable) { kit.closeModal(); return; }
-      if (held.size && !window.confirm(uiText(held.size + ' پارسێل چاوەڕێی بڕیارن و تۆمار ناکرێن. تەواوی بکەم؟'))) return;
-      if (photo.size && !window.confirm(uiText(photo.size + ' پارسێلی وێنەی لیبڵ هێشتا تۆمار نەکراوە و تۆمار ناکرێت. تەواوی بکەم؟'))) return;
+      if (held.size || photo.size) {
+        if (!reader()?.confirmFinish) {
+          kit.toast('سەرەتا پارسێلە ماوەکان بپشکنە.', 'bad');
+          return;
+        }
+        const pending = [held, photo, saved, failed].map(group => [group, new Map(group)]);
+        decidingFinish = true;
+        let answer;
+        try {
+          answer = await reader().confirmFinish({ held: held.size, photos: photo.size, anchor: m });
+        } finally { decidingFinish = false; }
+        if (answer !== 'accept' || closed || finished || !m.isConnected) return;
+        // A delayed response or background retry may have changed the list
+        // while the dialog was open. Confirm only the exact set staff saw.
+        if (queue.length || pending.some(([now, before]) => now.size !== before.size ||
+            [...before].some(([code, value]) => now.get(code) !== value))) {
+          kit.toast('لیستی پارسێلەکان گۆڕا. دووبارە بیپشکنە.', 'bad');
+          return;
+        }
+      }
       try { cam?.stop(); } catch { /* already closed */ }
       for (const code of held.keys()) journal?.mark(code,'remove');
       held.clear();

@@ -33,13 +33,19 @@ try {
           const attempts = requests.get(url.pathname) || [];
           attempts.push(url.searchParams);
           requests.set(url.pathname, attempts);
-          if (attempts.length === 1 || url.pathname === permanent) {
+          if (attempts.length === 1 && url.pathname === sdk) {
+            // A transport success with unexpected bytes must not execute.
+            await route.fulfill({ status: 200, contentType: 'application/javascript',
+              body: 'window.corruptFixtureLoaded = true' });
+          } else if (attempts.length === 1 || url.pathname === permanent) {
             await route.fulfill({ status: 503, contentType: 'text/plain', body: 'Temporary outage' });
           } else await route.fallback();
         });
     }
   });
   await page.locator('#pricingWorkspace').waitFor();
+  assert.equal(await page.evaluate(() => window.corruptFixtureLoaded), undefined);
+  assert.match(await page.locator('script[src*="supabase-"]').getAttribute('integrity'), /^sha384-/);
   const failures = await page.evaluate(() => window.__gcStaffEnhancementFailures);
   assert.deepEqual(failures.map(f => [new URL(f.src, page.url()).pathname, f.state]), [[permanent, 'failed']]);
   await page.waitForFunction(() => window.GCLocale?.hasMessages);

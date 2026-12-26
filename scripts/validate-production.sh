@@ -26,6 +26,7 @@ check "legacy customer portal URLs redirect to the portal auth view" bash -c 'gr
 check "CSP has same-origin script policy" grep -q "script-src 'self'" _headers
 check "CSP script policy excludes unsafe-inline" bash -c '! grep -qE "script-src[^;]*unsafe-inline" _headers'
 check "retired service workers clear caches and unregister" bash -c 'for f in sw.js sw-v98.js staff-sw.js; do grep -q "caches.delete(key)" "$f" && grep -q "self.registration.unregister()" "$f" && ! grep -q "addEventListener('"'"'fetch'"'"'" "$f" || exit 1; done'
+check "Integrity of browser and worker libraries" python3 scripts/verify-vendor.py
 check "JWT policy matches each Supabase function" python3 scripts/verify-function-config.py
 check "JWT gate rejects changed and missing entries" python3 tests/verify-function-config.py
 check "payment functions and public callback config exist" bash -c 'grep -q "\[functions.payment-checkout\]" supabase/config.toml && grep -q "\[functions.payment-webhook\]" supabase/config.toml && grep -q "QICARD_WEBHOOK_PUBLIC_KEY" supabase/functions/payment-webhook/index.ts'
