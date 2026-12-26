@@ -195,7 +195,6 @@
 .gcs-plain .gcs-gc{line-height:1.1}
 .gcs-plain .gcs-gc-name{-webkit-line-clamp:6}
 .gcs-plain .gcs-name{font-size:24pt;margin-top:4mm;-webkit-line-clamp:4}
-.gcs-s-100x100 .gcs-plain .gcs-gc-name{-webkit-line-clamp:4}
 .gcs-s-100x100 .gcs-plain .gcs-name{font-size:18pt;margin-top:2mm;-webkit-line-clamp:3}
 .gcs-s-a4 .gcs-plain .gcs-gc-name{-webkit-line-clamp:3}
 .gcs-s-a4 .gcs-plain .gcs-name{font-size:14pt;margin-top:1.5mm;-webkit-line-clamp:2}

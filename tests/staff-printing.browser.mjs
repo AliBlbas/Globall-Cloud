@@ -2,7 +2,7 @@
 // and the receipts and labels of the warehouse's receiving list.
 // Everything below is synthetic; nothing reaches the live system.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, onlySiteGet, staffPage } from './harness/staff-page.mjs';
+import { assetOrigin, launchStaffBrowser, onlySiteGet, staffPage } from './harness/staff-page.mjs';
 
 const browser = await launchStaffBrowser(), chromium = browser.browserType().name() === 'chromium';
 const customer = { id: 'c0000000-0000-4000-8000-000000000001', gc_code: 'GC-1005', code: 'GC-1005', name: 'شیلان ئەحمەد', phone: '+9647500000000', is_active: true };
@@ -17,6 +17,14 @@ const invoice = { invoice_number: 'INV-SYNTHETIC', receipt_no: '58', status: 'is
 const noPrinter = () => { window.printed = 0; window.print = () => { window.printed++; }; };
 const open = (tab, more = {}) => staffPage(browser, { tab, overrides: { ...more, 'fn:operations-v4/': url => url.searchParams.get('kind') === 'customers' ? { items: [customer], count: 1 } : { items: [], count: 0 } },
   beforeNavigate: p => p.context().addInitScript(noPrinter) });
+// Chromium never answers a window that a page opens while the test filters the network. A plain page of the local server opens it there.
+const site = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin, baseURL = chromium ? assetOrigin(site) : site;
+const plainPage = async () => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  if (!chromium) await context.route('**/*', onlySiteGet(baseURL));
+  await context.addInitScript(noPrinter);
+  return { context, page: await context.newPage() };
+};
 const theme = (p, x) => p.evaluate(x => { localStorage.setItem('gc-staff-theme', x); document.documentElement.dataset.gcTheme = x; }, x);
 const pages = async (p, options) => (await p.pdf(options)).toString('latin1').match(/\/Type\s*\/Page\b/g).length;
 // What stands on the paper: the parts of the page that take room, and the colour behind them.
@@ -56,13 +64,8 @@ try {
   }
 
   // The finance invoice opens in a window of its own. The site allows no script inside it, so the page must start the printing.
-  // Chromium never answers such a window while the test filters the network, so a plain page of the site opens it here.
   {
-    const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin, errors = [], asked = [];
-    const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
-    if (!chromium) await context.route('**/*', onlySiteGet(baseURL));
-    await context.addInitScript(noPrinter);
-    const p = await context.newPage();
+    const { page: p, context } = await plainPage(), errors = [], asked = [];
     p.on('pageerror', e => errors.push(e.message));
     p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     p.on('popup', w => { w.on('request', r => asked.push(r.url())); w.on('console', m => { if (m.type() === 'error') errors.push(m.text()); }); });
@@ -159,11 +162,7 @@ try {
 
   // The carton labels in the details of one receipt: two in a row, none cut in two at the end of a sheet.
   {
-    const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
-    const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
-    if (!chromium) await context.route('**/*', onlySiteGet(baseURL));
-    await context.addInitScript(noPrinter);
-    const p = await context.newPage();
+    const { page: p, context } = await plainPage();
     await p.goto('/services/');
     await p.evaluate(() => {
       const box = document.createElement('div');

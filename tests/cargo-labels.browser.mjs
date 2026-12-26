@@ -272,7 +272,7 @@ try {
     await p.evaluate(() => { window.keepSheet = true; });
     await p.emulateMedia({ media: 'print' });
     const who = [['GC-1', 'Al'], ['GC-1005', 'شیلان ئەحمەد'], ['GC-123456', 'کۆمپانیای بازرگانی و گواستنەوەی نێودەوڵەتیی هەولێر و سلێمانی و دهۆک'], [null, 'HIPER CO'],
-      [null, 'Yasr orange erbil'], [null, 'محەمەد ئەحمەد عەبدوڵڵا، بازاڕی گەورە، دوکانی 12'], [null, 'W'.repeat(120)], ['GC-1005', 'a b '.repeat(30)]];
+      [null, 'Yasr orange erbil'], [null, 'محەمەد ئەحمەد عەبدوڵڵا، بازاڕی گەورە، دوکانی 12'], [null, 'W'.repeat(120)], ['GC-1005', 'W'.repeat(120)], ['GC-1005', 'a b '.repeat(30)]];
     for (const size of ['100x150', '100x100', 'a4']) for (const [gc_code, name] of who) for (const kind of ['name', 'code', 'packed']) {
       const bad = await p.evaluate(async ([size, gc_code, name, kind]) => {
         const code = { code: (gc_code || 'GCN') + '-7F3A09C2-C300' }, own = kind === 'name' ? {} : kind === 'code' ? code : { ...code, parcel_count: 300 };
