@@ -1,37 +1,13 @@
 // Run both Edge handlers with the local Supabase stub. All directory entries,
 // links and contacts are synthetic. Browser traffic is limited to site assets.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import ts from 'typescript';
 import XLSX from '../vendor/xlsx-0.20.3.full.min.js';
-import {fixtures} from './support/supabase-client-stub.mjs';
-import {linkAssurance} from './support/assurance.mjs';
+import {edgeFunction, fixtures} from './harness/edge-function.mjs';
 import {launchStaffBrowser, setSiteLanguage, staffPage} from './harness/staff-page.mjs';
 
-const env = {SUPABASE_URL:'https://example.invalid', SUPABASE_ANON_KEY:'anon-key', SUPABASE_SERVICE_ROLE_KEY:'service-key'};
-let handle;
-globalThis.Deno = {env:{get:key=>env[key]}, serve:handler=>{handle=handler}};
-const edge = async name => {
-  const source = readFileSync(new URL('../supabase/functions/'+name+'/index.ts',import.meta.url),'utf8');
-  const {outputText} = ts.transpileModule(source,{compilerOptions:{target:'ES2022',module:'ES2022'}});
-  const stub = new URL('./support/supabase-client-stub.mjs',import.meta.url);
-  const js = linkAssurance(outputText).replace('npm:@supabase/supabase-js@2',stub.href);
-  assert(!js.includes('npm:'));
-  handle = null;
-  await import('data:text/javascript;base64,'+Buffer.from(js+'\n//# sourceURL='+name+'-fixture.mjs').toString('base64'));
-  assert(handle);
-  return handle;
-};
-const admin = await edge('account-admin'), activation = await edge('customer-activate');
-const request = async (fn, body, actor='super_admin')=>{
-  globalThis.__token=actor;
-  const res=await fn(new Request('https://example.invalid/functions/v1/'+(fn===admin?'account-admin':'customer-activate'),{
-    method:'POST',headers:{origin:'https://globallcloud.com',authorization:'Bearer '+actor,'content-type':'application/json'},
-    body:JSON.stringify(body)
-  }));
-  return {status:res.status, body:await res.json()};
-};
+const admin = await edgeFunction('account-admin'), activation = await edgeFunction('customer-activate');
+const request = (fn, body, actor) => fn(body, actor);
 const staff = (action,data={},actor)=>request(admin,{kind:'customer',action,data},actor);
 const id = i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
 const customer = (i,extra={})=>({

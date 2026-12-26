@@ -2457,7 +2457,7 @@ fixtures.staff = savedStaff
 
   // The short list: customers who have goods and never used an account.
   const day = (n) => new Date(Date.now() - n * 86400000).toISOString()
-  const L = (n, status) => ({ id:U(9000 + n), status })
+  const L = (n, status, origin = 'dubai') => ({ id:U(9000 + n), status, origin })
   const line = (n, who, load, extra) => ({ id:U(8000 + n), directory_customer_id: who === null ? null : U(who), load_id:U(9000 + load), pieces:0, physical_boxes:extra.boxes ?? 0, shared:0, expected:0, scanned:0,
     erbil_arrived_at:null, delivered_at:null, created_at:day(n), ...extra })
   const withGoods = () => {
@@ -2471,7 +2471,7 @@ fixtures.staff = savedStaff
       { directory_customer_id:U(504), created_at:day(9), expires_at:day(2), used_at:day(8), revoked_at:null },
       { directory_customer_id:U(502), created_at:day(1), expires_at:day(-6), used_at:null, revoked_at:null },
     ]
-    fixtures.cargo_loads = [L(1, 'receiving'), L(2, 'shipped'), L(3, 'arrived'), L(4, 'closed')]
+    fixtures.cargo_loads = [L(1, 'receiving'), L(2, 'shipped'), L(3, 'arrived'), L(4, 'closed'), L(5, 'receiving', 'china'), L(6, 'shipped', 'usa')]
     fixtures.gc_erbil_receipt_lines = [
       line(1, 501, 3, { expected:129, boxes:129, scanned:129, erbil_arrived_at:day(1) }), line(2, 501, 2, { expected:12, boxes:12 }), line(3, 501, 2, { pieces:7 }), line(4, 501, 1, { expected:3, boxes:3 }),
       line(5, 501, 4, { expected:5, boxes:5, scanned:5, delivered_at:day(30), erbil_arrived_at:day(31) }),
@@ -2480,6 +2480,7 @@ fixtures.staff = savedStaff
       line(9, 505, 3, { expected:1 }), line(10, null, 3, { expected:1 }),       // inactive; goods without a customer
       line(11, 506, 4, { expected:2, delivered_at:day(91) }),                   // handed over long ago
       line(12, 507, 1, { expected:6 }), line(13, 508, 4, { expected:8, delivered_at:day(3) }),
+      line(14, 502, 5, { expected:2 }), line(15, 502, 6, { expected:9 }),
     ]
     fixtures.__writes = []; fixtures.__authAdmin = []; fixtures.__timeRanges = true
   }
@@ -2488,9 +2489,9 @@ fixtures.staff = savedStaff
   const short = r.body?.customers || []
   ok('the short list has only active customers with goods and no used account; what is still with us comes first, the newest first',
     r.status === 200 && short.map((c) => c.gc_code).join() === 'GC-501,GC-502,GC-507,GC-508', JSON.stringify(short.map((c) => c.gc_code)))
-  ok('each customer has their goods by place, in cartons, and in pieces when a line has no cartons',
-    JSON.stringify(short[0]?.goods) === JSON.stringify([{ place:'erbil', cartons:129, pieces:0 }, { place:'way', cartons:12, pieces:7 }, { place:'origin', cartons:3, pieces:0 }, { place:'delivered', cartons:5, pieces:0 }])
-    && JSON.stringify(short[1]?.goods) === JSON.stringify([{ place:'erbil', cartons:4, pieces:0 }]) && JSON.stringify(short[2]?.goods) === JSON.stringify([{ place:'origin', cartons:6, pieces:0 }]), JSON.stringify(short.map((c) => c.goods)))
+  ok('each customer has their goods by exact place, in cartons, and in pieces when a line has no cartons',
+    JSON.stringify(short[0]?.goods) === JSON.stringify([{ place:'erbil', cartons:129, pieces:0 }, { place:'way', cartons:12, pieces:7 }, { place:'dubai', cartons:3, pieces:0 }, { place:'delivered', cartons:5, pieces:0 }])
+    && JSON.stringify(short[1]?.goods) === JSON.stringify([{ place:'erbil', cartons:4, pieces:0 }, { place:'way', cartons:9, pieces:0 }, { place:'china', cartons:2, pieces:0 }]) && JSON.stringify(short[2]?.goods) === JSON.stringify([{ place:'dubai', cartons:6, pieces:0 }]), JSON.stringify(short.map((c) => c.goods)))
   ok('the short list carries the state the button needs', short[1]?.has_account === true && short[1].invite?.open === true && short[2]?.phone === null && short[0]?.has_account === false && short[0].invite === null)
   ok('a number of a customer outside the short list still counts as shared', short[3]?.shared_phone === true && short[0]?.shared_phone === false, JSON.stringify(short[3]))
   ok('the short list writes nothing and gives no Auth details away', !fixtures.__writes.length && !/last_sign_in|auth_user_id|u502/.test(JSON.stringify(r.body)))

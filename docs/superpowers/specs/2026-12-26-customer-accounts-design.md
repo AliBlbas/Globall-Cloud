@@ -68,8 +68,8 @@ the 231 numbers saved today is like that. The preview says which column it read 
 ## Server (`account-admin`)
 
 - `invites {with_goods:true}` answers only active customers that have goods and no used account. Used = a link was used
-  or the account signed in before. Each has `goods: [{place, cartons, pieces}]` with place `origin`, `way`, `erbil` or
-  `delivered`, the same stages as the customer's own page. No names or numbers of others.
+  or the account signed in before. Each has `goods: [{place, cartons, pieces}]` with place `dubai`, `china`, `usa` (the
+  warehouse the load leaves from), `way`, `erbil` or `delivered`, the same stages as the customer's own page. No names or numbers of others.
 - `invite {ids:[one], renew:true}` allows a customer who already activated an account; without `renew` it is refused as today.
 - Every check of today stays: Super Admin, review of code, phone and last link, shared numbers, 25 per call, activity log.
 

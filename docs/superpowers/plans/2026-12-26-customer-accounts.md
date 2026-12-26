@@ -39,7 +39,7 @@ activation form and the help under the sign-in button.
 `invites` route); `tests/support/supabase-client-stub.mjs` (`auth.admin.listUsers`); Test `tests/staff-functions.behavior.mjs`.
 
 **Interfaces, produces:**
-- `invites {with_goods:true}` → `{ok, expires_in_days, customers:[<fields of today> + goods:[{place:'origin'|'way'|'erbil'|'delivered', cartons:number, pieces:number}]]}`,
+- `invites {with_goods:true}` → `{ok, expires_in_days, customers:[<fields of today> + goods:[{place:'dubai'|'china'|'usa'|'way'|'erbil'|'delivered', cartons:number, pieces:number}]]}`,
   goods still with us first, then the newest line first.
 - `invite {ids:[one], review:[one], renew:true, confirm_shared?}`; activity log detail `renewed:true` when an account had been activated.
 

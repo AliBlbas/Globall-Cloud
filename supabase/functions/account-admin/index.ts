@@ -1297,7 +1297,7 @@ async function everyRow(query: () => any) {
 
 // What we hold for each customer and where, with the places and counts of the
 // customer's own page (customer-self). Goods handed over long ago are left out.
-const PLACES = ['erbil', 'way', 'origin', 'delivered'] as const
+const PLACES = ['erbil', 'way', 'dubai', 'china', 'usa', 'delivered'] as const
 const DELIVERED_DAYS = 90
 async function customerGoods(client: SupabaseClient) {
   const since = new Date(Date.now() - DELIVERED_DAYS * 86400_000).toISOString()
@@ -1308,12 +1308,13 @@ async function customerGoods(client: SupabaseClient) {
     return (delivered ? all.gte('delivered_at', since) : all.is('delivered_at', null)).order('created_at', { ascending: false }).order('id')
   })
   const [open, delivered, loads] = await Promise.all([lines(false), lines(true),
-    everyRow(() => client.from('cargo_loads').select('id,status').order('id'))])
-  const left = new Set(loads.filter((l) => ['shipped', 'arrived', 'closed'].includes(String(l.status))).map((l) => String(l.id)))
+    everyRow(() => client.from('cargo_loads').select('id,status,origin').order('id'))])
+  // Until a load leaves, its goods are in the warehouse it leaves from.
+  const loadPlace = new Map(loads.map((l) => [String(l.id), ['shipped', 'arrived', 'closed'].includes(String(l.status)) ? 'way' : String(l.origin)]))
   const goods = new Map<string, { newest: string, here: boolean, places: Map<string, { place: string, cartons: number, pieces: number }> }>()
   for (const line of [...open, ...delivered]) {
     const id = String(line.directory_customer_id)
-    const place = line.delivered_at ? 'delivered' : line.erbil_arrived_at || Number(line.scanned) > 0 ? 'erbil' : left.has(String(line.load_id)) ? 'way' : 'origin'
+    const place = line.delivered_at ? 'delivered' : line.erbil_arrived_at || Number(line.scanned) > 0 ? 'erbil' : loadPlace.get(String(line.load_id)) ?? 'dubai'
     const own = goods.get(id) ?? { newest: '', here: false, places: new Map() }
     const sum = own.places.get(place) ?? { place, cartons: 0, pieces: 0 }
     const cartons = Number(line.physical_boxes || 0) + Number(line.shared || 0)
