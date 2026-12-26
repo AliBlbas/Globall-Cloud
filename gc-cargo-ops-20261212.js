@@ -2487,50 +2487,113 @@
     v.querySelectorAll('[data-void]').forEach((btn) => btn.addEventListener('click', () => voidModal(a, a.payments.find((p) => p.id === btn.dataset.void))));
   }
 
+  // Keep actionable payment errors beside the button and preserve the form.
+  function paymentError(btn, error) {
+    btn.disabled = false;
+    const code = error?.body?.code;
+    const reason = code === 'period_locked' ? 'سندوق بۆ ئەم ماوەیە داخراوە. هیچ گۆڕانکارییەک تۆمار نەکرا.'
+      : code === 'payment_request_changed' ? 'بەم فۆڕمە پێشتر پارە تۆمار کراوە. لیستی وەسڵەکان بپشکنە.'
+      : btn.form?.hasAttribute('data-pay-form') && (!error?.status || error.status >= 500)
+        ? 'تۆمارکردنی پارە پشتڕاست نەکرایەوە. هەمان فۆڕم دووبارە بنێرەوە یان وەسڵەکان بپشکنە.' : '';
+    if (!reason || !btn.isConnected) return bad(error);
+    const message = document.createElement('p');
+    message.className = 'gco-warn';
+    message.setAttribute('role', 'alert');
+    message.dataset.paymentError = code || 'unconfirmed';
+    message.textContent = reason;
+    const actions = btn.closest('.modal-foot');
+    actions.before(message);
+    // Translation can wrap the notice onto a second line before the next paint.
+    requestAnimationFrame(() => {
+      if (message.isConnected) actions.scrollIntoView({ block: 'end', behavior: 'instant' });
+    });
+  }
+
   function payModal(a) {
     const kit = K();
+    // All submits from this dialog refer to the same receipt, even when the
+    // connection drops after the database commits. A new dialog gets a new ID.
+    const requestId = newSession(), operator = window.gcStaffIdentity?.id;
     const due = Math.max(0, Number(a.balance.due_usd) || 0), fx = Number(a.fx_iqd_per_usd || 1680);
     const loads = [];
     for (const l of a.lines) if (!loads.some((x) => x.id === l.load_id)) loads.push({ id: l.load_id, code: l.load_code });
     const m = kit.modal('وەرگرتنی پارە · ' + (a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(a.customer.name) + '</bdi>',
-      '<form class="gl-form" data-pay-form novalidate><p class="gco-hint">ماوە: <b dir="ltr">' + esc(usd(due)) + '</b> · ' + U(iqd(due * fx)) + '</p><div class="form-grid">'
-      + '<div class="form-field"><label for="gcoCur">دراو</label><select id="gcoCur" class="field" name="currency"><option value="USD">دۆلار ($)</option><option value="IQD">دینار (IQD)</option></select></div>'
-      + '<div class="form-field"><label for="gcoAmt">بڕ</label><div class="gco-inline"><input id="gcoAmt" class="field gl-big" name="amount" inputmode="decimal" dir="ltr" required><button type="button" class="btn" data-all>هەمووی</button></div></div>'
+      '<form class="gl-form" data-pay-form novalidate><p class="gco-hint">ماوە: <b dir="ltr">' + esc(usd(due)) + '</b> · <bdi dir="ltr" data-due-iqd></bdi></p><div class="form-grid">'
+      + '<div class="form-field"><label for="gcoCur">جۆری دراو</label><select id="gcoCur" class="field" name="currency"><option value="USD">دۆلار ($)</option><option value="IQD">دینار (IQD)</option></select></div>'
+      + '<div class="form-field"><label for="gcoAmt">بڕ</label><div class="gco-inline"><input id="gcoAmt" class="field gl-big" name="amount" inputmode="decimal" dir="ltr" required><button type="button" class="btn" data-all>کۆی ماوە</button></div></div>'
       + '<div class="form-field" data-fx-row hidden><label for="gcoFx">نرخی دۆلار (1$ = ? IQD)</label><input id="gcoFx" class="field" name="fx_iqd_per_usd" inputmode="decimal" dir="ltr" value="' + esc(fx) + '"></div>'
       + '<div class="form-field"><label for="gcoMethod">شێواز</label><select id="gcoMethod" class="field" name="method">' + Object.entries(METHOD).map(([k, t]) => '<option value="' + k + '">' + t + '</option>').join('') + '</select></div>'
       + '<div class="form-field"><label for="gcoDate">بەروار</label><input id="gcoDate" class="field" type="date" name="received_on" value="' + esc(kit.today()) + '"></div>'
       + '<div class="form-field"><label for="gcoLoad">بۆ بار (ئارەزوومەندانە)</label><select id="gcoLoad" class="field" name="load_id"><option value="">—</option>' + loads.map((l) => '<option value="' + esc(l.id) + '">بار ' + esc(l.code) + '</option>').join('') + '</select></div>'
       + '<div class="form-field full"><label for="gcoNote">تێبینی</label><input id="gcoNote" class="field" name="note" maxlength="500"></div></div>'
       + '<p class="muted" data-usd-hint></p><p class="muted">پارەی نەختینە خۆکار لە دەفتەری نەختینەی هەولێر تۆمار دەکرێت. پارەکە لەسەر کۆنترین بارەکان دادەنرێت.</p>'
-      + '<div class="modal-foot"><button class="btn primary" type="submit">تۆمارکردن</button><button class="btn" type="button" data-close>پاشگەزبوونەوە</button></div></form>');
+      + '<div class="modal-foot"><button class="btn primary" type="submit">تۆمارکردنی پارە</button><button class="btn" type="button" data-close>پاشگەزبوونەوە</button></div></form>');
     const f = m.querySelector('[data-pay-form]');
     const cur = f.elements.currency, amt = f.elements.amount, fxIn = f.elements.fx_iqd_per_usd, hint = f.querySelector('[data-usd-hint]');
-    const val = (x) => Number(String(x || '').replace(/,/g, '.').replace(/[^\d.]/g, ''));
-    const sync = () => {
-      f.querySelector('[data-fx-row]').hidden = cur.value !== 'IQD';
-      const n = val(amt.value), r = val(fxIn.value);
-      hint.textContent = cur.value === 'IQD' && n > 0 && r > 0 ? 'بەرامبەر: ' + usd(Math.round(n / r * 100) / 100) : '';
+    // A comma is also a decimal separator. Never silently post e.g. 24,000 as 24.
+    const decimalText = (x) => {
+      const s = x.trim().replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15)).replace(/[٫,]/g, '.');
+      return /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(s) && Number.isFinite(Number(s)) ? s : '';
     };
-    cur.addEventListener('change', sync); amt.addEventListener('input', sync); fxIn.addEventListener('input', sync); sync();
-    f.querySelector('[data-all]').addEventListener('click', () => { amt.value = cur.value === 'IQD' ? String(Math.round(due * val(fxIn.value || fx))) : String(due); sync(); });
+    const fullDinars = f.querySelector('[data-due-iqd]');
+    hint.setAttribute('role', 'status');
+    let full = false;
+    const sync = () => {
+      const dinars = cur.value === 'IQD';
+      const rate = dinars ? Number(decimalText(fxIn.value)) : fx;
+      const validRate = rate > 0 && rate < 100000;
+      const amountIqd = validRate ? Math.round(Number((due * rate).toFixed(6))) : null;
+      f.querySelector('[data-fx-row]').hidden = !dinars;
+      fullDinars.textContent = iqd(amountIqd);
+      if (full) amt.value = dinars ? String(amountIqd ?? '') : String(due);
+      const amount = Number(decimalText(amt.value));
+      hint.textContent = dinars && !validRate ? 'نرخی دۆلار بە دینار بنووسە.'
+        : dinars && amount > 0 ? 'بەرامبەر: ' + usd(Math.round(amount / rate * 100) / 100) : '';
+    };
+    // Only an explicit full-balance choice can move between currencies.
+    cur.addEventListener('change', () => {
+      const manual = !full && amt.value.trim();
+      if (manual) amt.value = '';
+      sync();
+      if (manual) hint.textContent = 'جۆری دراو گۆڕا. بڕەکە دووبارە بنووسە.';
+    });
+    amt.addEventListener('input', () => { full = false; sync(); });
+    fxIn.addEventListener('input', sync);
+    f.querySelector('[data-all]').addEventListener('click', () => { full = true; sync(); });
+    sync();
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = f.querySelector('button[type=submit]');
-      const data = { customer_key: a.customer.key, currency: cur.value, amount: amt.value.trim(), method: f.elements.method.value, received_on: f.elements.received_on.value, note: f.elements.note.value.trim() };
-      if (cur.value === 'IQD') data.fx_iqd_per_usd = fxIn.value.trim();
+      if (btn.disabled) return;
+      f.querySelector('[data-payment-error]')?.remove();
+      const dinars = cur.value === 'IQD';
+      for (const field of dinars ? [fxIn, amt] : [amt]) {
+        const n = Number(decimalText(field.value));
+        if (n > 0 && (field !== fxIn || n < 100000)) continue;
+        hint.textContent = field.value.trim() && !decimalText(field.value)
+          ? 'ژمارەکە بەبێ جیاکەرەوەی هەزار بنووسە، وەک 24000 یان 12.50.'
+          : field === fxIn ? 'نرخی دۆلار بە دینار بنووسە.' : 'بڕی پارە بنووسە.';
+        field.focus();
+        return;
+      }
+      const data = { customer_key: a.customer.key, currency: cur.value, amount: decimalText(amt.value), method: f.elements.method.value, received_on: f.elements.received_on.value, note: f.elements.note.value.trim() };
+      if (dinars) data.fx_iqd_per_usd = decimalText(fxIn.value);
       if (f.elements.load_id.value) data.load_id = f.elements.load_id.value;
       btn.disabled = true;
       try {
-        const r = await kit.post('record_payment', data);
+        const r = await kit.post('record_payment', { ...data, request_id: requestId }, operator);
+        if (!f.isConnected) return;
         kit.closeModal();
-        kit.toast('پارە تۆمارکرا: ' + usd(r.payment.amount_usd) + (r.payment.in_cash_book ? ' · لە صندوقی هەولێر' : ''));
+        kit.toast(r.payment.replayed ? 'پارەکە پێشتر تۆمار کراوە. دووبارە حیساب نەکرا.'
+          : 'پارە تۆمارکرا: ' + usd(r.payment.amount_usd) + (r.payment.in_cash_book ? ' · لە صندوقی هەولێر' : ''));
         await account(r.account.customer.key, r.account);
-      } catch (x) { btn.disabled = false; bad(x); }
+      } catch (x) { paymentError(btn, x); }
     });
   }
 
   function voidModal(a, p) {
     const kit = K();
+    const operator = window.gcStaffIdentity?.id;
     if (!p) return;
     const m = kit.modal('هەڵوەشاندنەوەی پارەدان', '<form class="gl-form" data-void-form novalidate>'
       + '<p>' + day(p.received_on) + ' · <b>' + U(p.currency === 'IQD' ? iqd(p.amount) : usd(p.amount)) + '</b> · ' + esc(METHOD[p.method] || p.method) + '</p>'
@@ -2540,12 +2603,15 @@
     m.querySelector('[data-void-form]').addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = e.currentTarget.querySelector('button[type=submit]');
+      if (btn.disabled) return;
+      e.currentTarget.querySelector('[data-payment-error]')?.remove();
       btn.disabled = true;
       try {
-        const r = await kit.post('void_payment', { id: p.id, reason: m.querySelector('#gcoReason').value.trim() });
+        const r = await kit.post('void_payment', { id: p.id, reason: m.querySelector('#gcoReason').value.trim() }, operator);
+        if (!m.isConnected) return;
         kit.closeModal(); kit.toast('پارەدان هەڵوەشێنرایەوە');
         await account(r.account.customer.key, r.account);
-      } catch (x) { btn.disabled = false; bad(x); }
+      } catch (x) { paymentError(btn, x); }
     });
   }
 

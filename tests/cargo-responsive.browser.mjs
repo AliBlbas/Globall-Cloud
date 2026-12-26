@@ -2,7 +2,7 @@
 // late reply, two permission levels and dates at the Dubai / Erbil day boundary.
 import assert from 'node:assert/strict';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 
 const browser = await launchStaffBrowser();
 let restricted = false;
@@ -221,6 +221,90 @@ try {
   await dubai.page.locator('tr[data-load]').filter({ hasText: 'DXB-AIR-1' }).waitFor();
   assert.equal(await dubai.page.locator('.gl-dispatched').innerText(), '06/12/2026 · 00:30');
   assert.deepEqual(dubai.errors, []);
+  // A drawer can be closed after staff open the payment or correction form.
+  // Keep a single, readable rejection beside the action in the open form.
+  restricted = false;
+  const cash = await staffPage(browser, { tab: 'loads-dubai', width: 375, overrides });
+  const p = cash.page, attempts = [], requestIds = [];
+  await p.route('**/functions/v1/cargo-loads*', async route => {
+    const req = route.request();
+    if (req.method() !== 'POST') return route.fallback();
+    attempts.push(req.postDataJSON().action);
+    if (req.postDataJSON().action === 'record_payment') requestIds.push(req.postDataJSON().data.request_id);
+    return route.fulfill({ status: 409, json: { error: 'Closed', code: 'period_locked' },
+      headers: { 'access-control-allow-origin': '*' } });
+  });
+  await p.waitForFunction(() => window.gcCargoKit?.state.can?.rates && window.gcCargoOps?.account);
+  await p.evaluate(() => window.gcCargoOps.account('GC-1001', {
+    customer: { key: 'GC-1001', gc_code: 'GC-1001', name: 'Test' },
+    balance: { billed_usd: 24, paid_usd: 8, payments: 1, due_usd: 16 }, fx_iqd_per_usd: 1500, lines: [],
+    payments: [{ id: 'cash01', amount: 8, currency: 'USD', received_on: '2026-12-10', method: 'cash', in_cash_book: true }]
+  }));
+  for (const [open, field, value] of [['[data-pay]', '#gcoAmt', '12.80'], ['[data-void]', '#gcoReason', 'Correction']]) {
+    await p.locator(open).click();
+    const form = p.locator('#glModal form'), warning = form.locator('[role=alert][data-payment-error=period_locked]');
+    if (field === '#gcoAmt') {
+      const unit = form.locator('#gcoCur'), amount = form.locator(field), fx = form.locator('#gcoFx');
+      await unit.selectOption('IQD');
+      await form.locator('[data-all]').click();
+      assert.equal(await amount.inputValue(), '24000');
+      await unit.selectOption('USD');
+      assert.equal(await amount.inputValue(), '16');
+      await unit.selectOption('IQD');
+      await fx.fill('١٤٠٠');
+      assert.equal(await amount.inputValue(), '22400');
+      assert.equal(await form.locator('[data-due-iqd]').innerText(), '22,400 IQD');
+      await fx.fill('');
+      assert.equal(await amount.inputValue(), '');
+      await fx.fill('1500');
+      assert.equal(await amount.inputValue(), '24000');
+      await amount.fill('12000');
+      await fx.fill('1450');
+      assert.equal(await amount.inputValue(), '12000');
+      await unit.selectOption('USD');
+      assert.equal(await amount.inputValue(), '');
+      await amount.fill('4.75');
+      await unit.selectOption('IQD');
+      assert.equal(await amount.inputValue(), '');
+      await amount.fill('24,000');
+      await form.locator('button[type=submit]').click();
+      assert.equal(attempts.length, 0);
+      assert.match(await form.locator('[data-usd-hint]').innerText(), /24000/);
+      await unit.selectOption('USD');
+      assert.equal(await amount.inputValue(), '');
+    }
+    await form.locator(field).fill(value);
+    for (const [lang, message, unit, full] of [
+      ['ckb', 'سندوق بۆ ئەم ماوەیە داخراوە', 'جۆری دراو', 'کۆی ماوە'],
+      ['ar', 'الصندوق مغلق لهذه الفترة', 'العملة', 'كامل الرصيد'],
+      ['en', 'The cash book is closed', 'Currency', 'Full balance']
+    ]) {
+      await setSiteLanguage(p, lang);
+      if (field === '#gcoAmt') {
+        assert.equal(await form.locator('label[for=gcoCur]').innerText(), unit);
+        assert.equal(await form.locator('[data-all]').innerText(), full);
+      }
+      await form.locator('button[type=submit]').click();
+      await warning.filter({ hasText: message }).waitFor();
+      assert.equal(await warning.count(), 1);
+      await p.waitForFunction(() => {
+        const form = document.querySelector('#glModal form');
+        const frame = form.closest('.gl-modal').getBoundingClientRect();
+        const action = form.querySelector('button[type=submit]').getBoundingClientRect();
+        const notice = form.querySelector('[data-payment-error=period_locked]').getBoundingClientRect();
+        return action.bottom <= frame.bottom + 1 && notice.top >= frame.top - 1;
+      }, null, { timeout: 5000 });
+      assert.equal(await form.locator(field).inputValue(), value);
+      assert.ok(await form.locator('button[type=submit]').isEnabled());
+      assert.ok(await warning.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    }
+    await form.locator('[data-close]').click();
+  }
+  assert.deepEqual(attempts, [...Array(3).fill('record_payment'), ...Array(3).fill('void_payment')]);
+  assert.match(requestIds[0], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.deepEqual(requestIds, Array(3).fill(requestIds[0]));
+  assert.deepEqual(cash.errors, []);
+  console.log('Closed cash period explains both refused actions in three languages and keeps staff input.');
   console.log('Cargo layout, dispatch times, filters, role boundaries, slow navigation and warehouses passed.');
 } finally {
   await browser.close();

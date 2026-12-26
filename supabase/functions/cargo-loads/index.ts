@@ -282,6 +282,8 @@ function failure(req: Request, e: unknown) {
   if (/cargo_not_arrived/.test(m)) return json(req, { error: 'Goods must arrive in Erbil before delivery', code: 'not_arrived' }, 409)
   if (/cargo_already_delivered/.test(m)) return json(req, { error: 'These goods were already delivered.', code: 'already_delivered' }, 409)
   if (/cargo_mixed_customers/.test(m)) return json(req, { error: 'Deliver one customer at a time', code: 'mixed_customers' }, 400)
+  if (m === 'gc_period_locked') return json(req, { error: 'The cash book is closed for this period. No changes were saved.', code: 'period_locked' }, 409)
+  if (m === 'cargo_payment_request_changed') return json(req, { error: 'A different payment was already saved from this form. Review the receipts.', code: 'payment_request_changed' }, 409)
   if (/cargo_payment_rate_required/.test(m)) return json(req, { error: 'Exchange rate is required for IQD', code: 'rate_required' }, 400)
   if (/cargo_payment_too_small/.test(m)) return json(req, { error: 'Enter the amount', code: 'amount_required' }, 400)
   if (/cargo_payment_not_found/.test(m)) return json(req, { error: 'Payment not found' }, 404)
@@ -2281,10 +2283,11 @@ async function accountView(admin: any, can: Caps, url: URL) {
 
 async function recordPayment(admin: any, staff: any, can: Caps, body: any) {
   if (!can.money) throw forbidden('Only finance staff can record payments')
+  const request = has(body, 'request_id') ? uuid(body.request_id, 'Payment request') : null
   const acc = await resolveAccount(admin, body)
-  const has = await admin.from('cargo_load_items').select('id,gc_code,customer_label').eq('customer_key', acc.key).order('created_at', { ascending: false }).limit(1)
-  if (has.error) throw has.error
-  const line = (has.data ?? [])[0]
+  const latest = await admin.from('cargo_load_items').select('id,gc_code,customer_label').eq('customer_key', acc.key).order('created_at', { ascending: false }).limit(1)
+  if (latest.error) throw latest.error
+  const line = (latest.data ?? [])[0]
   if (!line) throw new Fail(404, 'This customer has no cargo yet', { code: 'no_cargo' })
   const currency = (text(body.currency) || 'USD').toUpperCase()
   if (currency !== 'USD' && currency !== 'IQD') throw bad('Currency must be USD or IQD')
@@ -2301,17 +2304,26 @@ async function recordPayment(admin: any, staff: any, can: Caps, body: any) {
   let gc: string | null = null
   try { gc = cleanGc(acc.customer?.gc_code ?? line.gc_code) } catch { gc = null }
   const label = shortText(acc.customer?.name || line.customer_label || acc.key, 'Customer name', 120) || acc.key.slice(0, 120)
-  const { data, error } = await admin.rpc('cargo_record_payment_v1', {
+  const args = {
     p_customer_key: acc.key, p_directory_customer_id: acc.customer?.id ?? null, p_gc_code: gc, p_customer_label: label, p_load_id: loadId,
     p_currency: currency, p_amount: amount, p_fx: fx, p_method: method, p_note: note, p_received_on: receivedOn, p_actor: staff.id,
-  })
+  }
+  // Allow older open forms to finish. Never retry a keyed payment without its key.
+  const { data, error } = request
+    ? await admin.rpc('cargo_record_payment_v2', { ...args, p_request_id: request })
+    : await admin.rpc('cargo_record_payment_v1', args)
   if (error) throw error
   const payment = Array.isArray(data) ? data[0] : data
-  if (!payment?.id) throw new Error('cargo_record_payment_v1 returned no row')
-  await audit(admin, staff, 'payment_recorded', payment.id, { customer_key: acc.key, currency, amount, amount_usd: payment.amount_usd, method, cash_book: Boolean(payment.cash_source_ref) })
-  const shown = currency === 'IQD' ? `${fmt(amount)} IQD` : `${fmt(amount)}$`
-  await notifyCustomer(admin, acc.customer?.id ?? null, `cargo-pay:${payment.id}`, 'cargo_payment', 'پارەکەت وەرگیرا', `${iso(shown)} · ${iso(receivedOn)}`)
-  return { payment: { id: payment.id, amount_usd: money2(payment.amount_usd), in_cash_book: Boolean(payment.cash_source_ref) }, account: await accountData(admin, can, acc) }
+  if (!payment?.id || (request && (payment.request_id !== request || typeof payment.replayed !== 'boolean'))) {
+    throw new Error('Missing payment confirmation')
+  }
+  const replayed = payment.replayed === true
+  if (!replayed) {
+    await audit(admin, staff, 'payment_recorded', payment.id, { customer_key: acc.key, currency, amount, amount_usd: payment.amount_usd, method, cash_book: Boolean(payment.cash_source_ref) })
+    const shown = currency === 'IQD' ? `${fmt(amount)} IQD` : `${fmt(amount)}$`
+    await notifyCustomer(admin, acc.customer?.id ?? null, `cargo-pay:${payment.id}`, 'cargo_payment', 'پارەکەت وەرگیرا', `${iso(shown)} · ${iso(receivedOn)}`)
+  }
+  return { payment: { id: payment.id, amount_usd: money2(payment.amount_usd), in_cash_book: Boolean(payment.cash_source_ref), replayed }, account: await accountData(admin, can, acc) }
 }
 
 async function voidPayment(admin: any, staff: any, can: Caps, body: any) {
