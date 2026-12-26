@@ -58,10 +58,10 @@ activation form and the help under the sign-in button.
 **Files:** Modify `gc-staff-customer-onboarding-20261213.js`, `app/messages-staff.js`; Test `tests/portal-invitations.browser.mjs`.
 
 **Produces:** `inviteMessage({name, gc_code, link, expires_at, renewed?})`, `handToWhatsapp(shell, link)`,
-`savePhone(customer, value, fresh) → {status:'saved'|'invalid'|'changed'|'issue', row?}`.
+`savePhone(customer, value, fresh, open) → {saved:text} | {problem:text} | null`, `takeLink`, `keptLink`, `finder`.
 
-- [ ] Test first: the exact text of the message in three languages, with and without a name, and for a renewed link; no emoji.
-- [ ] Implement; the list of all customers uses the three helpers and its suite passes unchanged otherwise. Commit.
+- [x] Test first: the exact text of the message in three languages, with and without a name, and for a renewed link; no emoji.
+- [x] Implement; the list of all customers uses the three helpers and its suite passes unchanged otherwise. Commit.
 
 ### Task 3: The short list
 
@@ -72,12 +72,12 @@ activation form and the help under the sign-in button.
 **Produces:** `openAccounts()`, exported on `window.gcCustomerOnboarding`; `[data-gco-open=accounts]`; event
 `gc:accounts-changed` on `window` after a link was made (used by Task 4).
 
-- [ ] Tests first: the rows and buttons of the table in the spec; one tap makes one link and opens WhatsApp once with the
+- [x] Tests first: the rows and buttons of the table in the spec; one tap makes one link and opens WhatsApp once with the
       right number and text; without a browser gesture the button turns green and the next tap opens it; the five points
       of Review Focus; phone saved in place, then the button; the question for a shared number names it; search finds a
       customer without goods and one who has an account, whose button renews after one question; "هەموو کڕیاران" opens the
       list of today; another signed-in person closes the window; no link in HTML, address or storage.
-- [ ] Implement, then three languages, two themes, 320/390/1,280 px in the same suite (nothing spills, 44 px). Commit.
+- [x] Implement, then three languages, two themes, 320/390/1,280 px in the same suite (nothing spills, 44 px). Commit.
 
 ### Task 4: Customers page and home page
 

@@ -32,11 +32,13 @@ button with a count on the staff home page open it. Each row: GC code, name, pho
   signs out. On 25 December 50 links were made at once and not one was opened in the 15 hours after: the list of all
   customers hides its links for good when it is closed.
 - The list holds customers with goods that are in our hands or were handed over in the last 90 days.
-- "هەموو کڕیاران" opens the list of today unchanged: filters, groups of 25, review and consent.
+- "هەموو کڕیاران" opens the list of today: filters, groups of 25, review and consent. Its links stay after closing as
+  well, also those that arrive after it was closed, and the ones nobody handed over yet come first when it is opened again.
 - A customer who forgot the password: the same list, search, "بەستەری نوێ". Only one customer at a time. The search
   looks through all customers; their list is read once, when the first letter is typed.
 - The staff home page shows today a red line "1,027 customers without an account" that can never become zero. For Super
-  Admin it counts the customers with goods instead and opens this list; nobody else sees a line they cannot act on.
+  Admin it counts the customers with goods who have no account and no open link, and opens this list; nobody else sees a
+  line they cannot act on.
 - Super Admin only, as today.
 
 ## The message

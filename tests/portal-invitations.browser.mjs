@@ -276,7 +276,7 @@ async function checkPhoneReview() {
   await check();
   const reviewed=queries.at(-1);
   await save(true);
-  await get('to-invites').waitFor();
+  await get('to-accounts').waitFor();
   assert.equal(queries.at(-1).apply,true);
   assert.match(queries.at(-1).review_id,/^[a-f0-9]{64}$/);
   assert.deepEqual(queries.at(-1).rows,reviewed.rows);
@@ -287,11 +287,11 @@ async function checkPhoneReview() {
   await save(true);
   await p.locator('#gcToast').filter({hasText:'Save unconfirmed'}).waitFor();
   assert.equal(await apply.count(),0);
-  assert.equal(await get('to-invites').count(),0);
+  assert.equal(await get('to-accounts').count(),0);
   assert.equal(writes().length,2);
   truncated=false;
   await p.keyboard.press('Escape');
-  await p.locator('[data-gco-open=invites]').first().click();
+  await openAll(p);
   await get('categories').selectOption('no_phone');
   const inline=q('[data-gco-phone="'+id(204)+'"]');
   await inline.locator('input').fill('+12025550178');
@@ -310,6 +310,11 @@ async function checkPhoneReview() {
   setup();
   console.log('Quoted CSV, mixed input and ambiguous contacts checked. 451 rows, three languages, concurrent edits, uncertain saves, inline entry and account loss passed.');
 }
+// The list of all customers opens from the list of customers with goods.
+const openAll=async p=>{
+  await p.locator('.customer-control-hero [data-gco-open=accounts]').click();
+  await p.locator('#gcoModal [data-gco-open=invites]').click();
+};
 async function checkPendingLinks(){
   setup();
   const now=Date.now(), stamp=hours=>new Date(now+hours*3600000).toISOString();
@@ -325,7 +330,7 @@ async function checkPendingLinks(){
   const q=s=>p.locator('#gcoModal '+s),get=id=>q('[data-gco-'+id+']');
   try{
     await setSiteLanguage(p,'en');
-    await p.locator('[data-gco-open=invites]').first().click();
+    await openAll(p);
     await get('small').click();
     await get('q').fill('GC-100');
     assert.equal(await get('pick').count(),0,'no previous or pending invites in a first-time group');
@@ -372,11 +377,27 @@ async function checkPendingLinks(){
     assert.equal(await q('[data-gco-filter=expired] b').innerText(),'0');
     assert.deepEqual(await codes(),['GC-103','GC-102','GC-104']);
     assert.equal(await get('pick').first().isEnabled(),true);
-    assert.equal(fixtures.__writes.length+fixtures.__authAdmin.length+batches.length,0);
+    assert.equal(fixtures.__writes.length+fixtures.__authAdmin.filter(a=>a.op!=='list').length+batches.length,0);
     assert.deepEqual(await p.evaluate(()=>window.handoffs),[]);
     assert.deepEqual(errors,[]);
     console.log('Pending invitations sort by Baghdad expiry. Read-only refresh distinguishes activation, revocation and a failed check');
   }finally{mode='ok';await context.close();setup()}
+}
+// The existing in-memory stub records writes instead of persisting them.
+// Apply its bind/insert and claim responses only to the local fixture.
+let kept=[];
+function keepWrites(){
+  const inserted=fixtures.__writes.filter(w=>w.table==='customer_activation_links'&&w.op==='insert');
+  assert.equal(inserted.length,5);
+  for(const [n,write] of inserted.entries()){
+    const row=write.v, c=fixtures.customer_directory.find(x=>x.id===row.directory_customer_id);
+    assert.equal(c.id,id(100+n));
+    const bound=fixtures.__writes.find(w=>w.table==='customer_directory'&&w.op==='update'&&w.v.auth_user_id===row.auth_user_id);
+    assert(bound);
+    c.auth_user_id=bound.v.auth_user_id;
+    fixtures.customer_activation_links.push({id:id(700+n),...row,used_at:null,revoked_at:null});
+  }
+  return inserted;
 }
 try {
   await checkPendingLinks();
@@ -384,11 +405,10 @@ try {
   const {page:p,errors}=await staffPage(browser,{tab:'customers',width:390,beforeNavigate:prepare});
   p.setDefaultTimeout(11000);
   const q=s=>p.locator('#gcoModal '+s), get=id=>q('[data-gco-'+id+']');
-  const entry=p.locator('[data-gco-open=invites]').first();
   const shot=async name=>{
     if(process.env.GC_WORK_SHOTS) await p.screenshot({path:process.env.GC_WORK_SHOTS+'/'+name+'.png'});
   };
-  const open=async()=>{await entry.click();await get('categories').waitFor()};
+  const open=async()=>{await openAll(p);await get('categories').waitFor()};
   const filter=async value=>get('categories').selectOption(value);
   const confirm=async (yes=true)=>{
     const answer=p.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'confirm');if(yes)await d.accept();else await d.dismiss()});
@@ -601,31 +621,37 @@ try {
   await filter('session');
   assert.equal((await p.evaluate(()=>window.handoffs)).length,2);
   console.log('Changed phone, wrong account response and connection loss never present a link or retry a write');
-  // Display only confirmed links for the right recipient; no resend on loss.
-  const close=p.locator('#gcoModal [data-gco-close]');
-  const cancelClose=p.waitForEvent('dialog').then(d=>d.dismiss());
-  await Promise.all([cancelClose,close.click()]);
-  assert.equal(await get('sent').count(),5);
+  // Closing asks nothing and loses no link: whatever the server still counts as open is there again.
+  await get('sent').first().click();
+  kept=keepWrites();
+  const asked=[];
+  p.on('dialog',d=>{asked.push(d.message());d.dismiss()});
+  await get('close').click();
+  await p.locator('#gcoModal').waitFor({state:'detached'});
+  await open();
+  assert.equal(await get('sent').count(),5,'the links wait at the top of the list');
+  assert.equal(await sent(),1);
+  assert.match(await get('next').innerText(),/GC-101/);
+  await get('next').click();
+  assert.equal((await p.evaluate(()=>window.handoffs)).length,3);
+  assert.equal(batches.length,4,'nothing was made again');
+  // A link the server no longer counts as open is not offered.
+  fixtures.customer_activation_links.find(l=>l.directory_customer_id===id(102)).revoked_at=new Date().toISOString();
+  await get('close').click();
+  await open();
+  await filter('session');
+  assert.equal(await get('sent').count(),4);
+  assert.deepEqual(asked,[]);
   await p.evaluate(()=>{window.gcStaffIdentity=null;window.dispatchEvent(new Event('gc:staff-verified'))});
   await p.locator('#gcoModal').waitFor({state:'detached'});
   assert.deepEqual(errors,[]);
   assert.deepEqual(unexpected,[]);
 } finally {await browser.close()}
 
-// The existing in-memory stub records writes instead of persisting them.
-// Apply its bind/insert and claim responses only to the local fixture.
-const inserted=fixtures.__writes.filter(w=>w.table==='customer_activation_links'&&w.op==='insert');
-assert.equal(inserted.length,5);
-for(const [n,write] of inserted.entries()){
-  const row=write.v, c=fixtures.customer_directory.find(x=>x.id===row.directory_customer_id);
-  assert.equal(c.id,id(100+n));
-  const bound=fixtures.__writes.find(w=>w.table==='customer_directory'&&w.op==='update'&&w.v.auth_user_id===row.auth_user_id);
-  assert(bound);
-  c.auth_user_id=bound.v.auth_user_id;
-  fixtures.customer_activation_links.push({id:id(700+n),...row,used_at:null,revoked_at:null});
-}
-assert.equal(new Set(inserted.map(w=>w.v.auth_user_id)).size,5);
-assert.equal(new Set(inserted.map(w=>w.v.token_hash)).size,5);
+// Every link opens exactly one account, once.
+fixtures.customer_activation_links.find(l=>l.directory_customer_id===id(102)).revoked_at=null;
+assert.equal(new Set(kept.map(w=>w.v.auth_user_id)).size,5);
+assert.equal(new Set(kept.map(w=>w.v.token_hash)).size,5);
 for(const [n,reply] of issued.entries()){
   const token=new URL(reply.link).hash.slice('#activate='.length);
   assert(!JSON.stringify(fixtures.__writes).includes(token));

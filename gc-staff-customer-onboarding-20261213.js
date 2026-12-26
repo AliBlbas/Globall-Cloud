@@ -1,14 +1,16 @@
-/* Globall Cloud Staff Console — bring customers onto the portal in bulk.
+/* Globall Cloud Staff Console — bring customers onto the portal.
  *
- *   ☎ Phone import: an Excel/CSV file or a pasted list of GC code + mobile is
+ *   Accounts: the customers who have goods and never used an account, one button
+ *     each. The server creates the portal account where missing and a single-use
+ *     activation link (7 days); WhatsApp opens with the message ready.
+ *   Phone import: an Excel/CSV file or a pasted list of GC code + mobile is
  *     previewed by the server, then saved to the customers that have no phone
  *     (or, when asked, replaces a different one).
- *   ✉ Invites: for the chosen customers the server creates the portal account
- *     where missing and a single-use activation link (7 days). Links are shown
- *     only in this window and sent one by one through WhatsApp.
+ *   All customers: the same links for chosen groups.
  *
  * Super Admin only. Every rule is enforced by the account-admin Edge Function;
- * this module never writes to tables and never stores a link.
+ * this module never writes to tables. A link is kept in memory only, until the
+ * page is reloaded or somebody else signs in, and never stands in the page.
  */
 (() => {
   'use strict';
@@ -556,7 +558,7 @@
         '<div class="gco-card">' +
           '<div class="gco-result-head"><h3>' + (r.applied ? 'ئەنجامی پاشەکەوتکردن' : 'پێشبینین — هێشتا هیچ شتێک پاشەکەوت نەکراوە') + '</h3>' +
           (r.applied
-            ? '<button type="button" class="btn primary" data-gco-to-invites>✉ بڕۆ بۆ بانگهێشتی کڕیاران</button>'
+            ? '<button type="button" class="btn primary" data-gco-to-accounts>هەژمار بۆ کڕیاران</button>'
             : '<button type="button" class="btn primary" data-gco-apply' + (todo ? '' : ' disabled') + '>پاشەکەوتکردنی ' + num(todo) + ' ژمارە</button>') +
           '</div>' +
           '<div class="gco-chips"><button type="button" class="gco-chip' + (P.filter === 'all' ? ' is-on' : '') + '" data-gco-filter="all" aria-pressed="' + (P.filter === 'all') + '">هەموو <b>' + num(r.rows.length) + '</b></button>' + sharedChip + chips + '</div>' +
@@ -589,7 +591,7 @@
         P.page = 0; P.filter = b.dataset.gcoFilter; drawResult(true);
       }));
       box.querySelector('[data-gco-apply]')?.addEventListener('click', () => run(true));
-      box.querySelector('[data-gco-to-invites]')?.addEventListener('click', () => { closeModal(true); openInvites(); });
+      box.querySelector('[data-gco-to-accounts]')?.addEventListener('click', openAccounts);
     };
 
     async function run(apply) {
@@ -685,24 +687,83 @@
   const canInvite = (c) => c.is_active && c.phone && c.gc_code && !c.invite?.activated_at;
 
   function inviteMessage(x) {
-    const date = new Date(x.expires_at).toLocaleDateString('en-GB', { timeZone: 'Asia/Baghdad' });
+    const day = new Date(x.expires_at).toLocaleDateString('en-GB', { timeZone: 'Asia/Baghdad' });
+    const fill = (text, value) => uiText(text).replace('{0}', () => value);
     return [
-      uiText('سڵاو {0} 🌿').replace('{0}', () => x.name || uiText('بەڕێز')),
-      'بەخێربێیت بۆ پۆرتاڵی کڕیارانی Globall Cloud.',
-      'کۆدی کڕیاری تۆ:',
-      x.gc_code,
-      '',
-      'بۆ چالاککردنی هەژمارەکەت و دانانی وشەی نهێنیی خۆت، ئەم بەستەرە بکەرەوە:',
+      x.name ? fill('سڵاو {0}،', x.name) : uiText('سڵاو،'),
+      ...(x.renewed ? [uiText('ئەم بەستەرەی Globall Cloud بکەرەوە و وشەی نهێنیی نوێ دابنێ:')] : [
+        uiText('بارەکانت لای Globall Cloud لە مۆبایلەکەتەوە ببینە: لە کوێن، چەند کارتۆنن و حسابەکەت چەندە.'),
+        '',
+        uiText('ئەم بەستەرە بکەرەوە و وشەی نهێنیی خۆت دابنێ:'),
+      ]),
       x.link,
       '',
-      '⏳ بەستەرەکە تا ' + date + ' کار دەکات و تەنها یەک جار بەکاردێت. تکایە بۆ کەسی تری مەنێرە.',
-      '',
-      'لە پۆرتاڵەکەدا بارەکانت و شوێنیان، کارتۆنەکانت، پسوولە و حسابەکەت دەبینیت، و دەتوانیت پێشوەختە ئاگادارمان بکەیتەوە لە بارە نوێیەکانت.',
-      'دواتر بە کۆدی GC و وشەی نهێنییەکەت دەچیتە ژوورەوە:',
-      PORTAL_URL,
-    ].map(line => line === x.link || line === x.gc_code || line === PORTAL_URL ? line : uiText(line)).join('\n');
+      fill('کۆدی تۆ: {0}', x.gc_code),
+      fill('بەستەرەکە تا {0} کار دەکات و تەنها بۆ تۆیە.', day),
+    ].join('\n');
   }
   const waUrl = (x) => 'https://wa.me/' + String(x.phone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(inviteMessage(x));
+
+  // Opening another application cannot prove that a message was sent. The address is
+  // built only for this click, so that the link never stands in the page.
+  function handToWhatsapp(shell, link) {
+    if (Date.parse(link.expires_at) <= Date.now()) { toast(invitationText('failure'), 'bad'); return false; }
+    const holder = document.createElement('template');
+    holder.innerHTML = '<a target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"></a>';
+    const a = holder.content.firstElementChild;
+    a.href = waUrl(link);
+    a.hidden = true;
+    shell.appendChild(a);
+    try { a.click(); } finally { a.remove(); }
+    return true;
+  }
+
+  // Links made since this page was opened. The server keeps only their hashes: a link that
+  // is lost here can only be replaced. They outlive a closed window, never another sign-in.
+  let made = { actor: undefined, links: new Map(), busy: '' };
+  function madeBy(actor) {
+    if (made.actor !== actor) made = { actor, links: new Map(), busy: '' };
+    return made;
+  }
+  const forgetOthers = () => { madeBy(window.gcStaffIdentity?.id); };
+  window.addEventListener('gc:staff-verified', forgetOthers);
+  // The link of this customer, while the server still counts it as the open one.
+  function keptLink(c) {
+    const link = made.links.get(c.id);
+    return link && c.invite?.open && Date.parse(link.expires_at) > Date.now() &&
+      Date.parse(link.expires_at) === Date.parse(c.invite.expires_at) ? link : null;
+  }
+
+  // What was on the screen when the link was asked for. The server refuses it when it changed.
+  const reviewOf = (c) => ({
+    id: c.id, gc_code: c.gc_code, phone: c.phone, has_account: c.has_account,
+    last_link_at: c.invite?.last_sent_at ?? null,
+  });
+
+  // The link in the server's answer, only when it is for exactly this customer and number.
+  function takeLink(c, results, store, renewed = false) {
+    const own = (Array.isArray(results) ? results : []).filter(r => r?.id === c.id);
+    const r = own.length === 1 ? own[0] : null;
+    if (r?.status !== 'invited') return { status: r?.status, reason: r?.reason };
+    if (r.gc_code !== c.gc_code || r.phone !== c.phone ||
+        !/^https:\/\/globallcloud\.com\/#activate=[A-Za-z0-9_-]{43}$/.test(r.link) ||
+        !(Date.parse(r.expires_at) > Date.now())) return { reason: 'recipient_changed' };
+    const link = { link: r.link, expires_at: r.expires_at, phone: r.phone, gc_code: r.gc_code, name: r.name, renewed, opened: false, sent: false };
+    store.links.set(c.id, link);
+    c.has_account = true;
+    c.invite = { links: (c.invite?.links || 0) + 1, last_sent_at: new Date().toISOString(), expires_at: r.expires_at, open: true };
+    return { link };
+  }
+
+  // One search for both lists: the exact code, or a part of the code, the name or the number.
+  function finder(text) {
+    const q = ascii(text).trim().toLowerCase();
+    const gc = /^gc[\s-]*(\d+)$/.exec(q);
+    const digits = q.replace(/\D/g, '').replace(/^(00964|964|0)(?=7)/, '');
+    return (c) => !q || (gc ? c.gc_code === 'GC-' + gc[1]
+      : String(c.gc_code || '').toLowerCase().includes(q) || String(c.name || '').toLowerCase().includes(q) ||
+        (digits.length >= 3 && String(c.phone || c.raw_phone || '').replace(/\D/g, '').includes(digits)));
+  }
 
   const inviteWords = {
     readyPage: ['هەڵبژاردنی لاپەڕە', 'تحديد الصفحة', 'Select page'],
@@ -771,17 +832,14 @@
     open: ['کردنەوەی واتساپ', 'فتح واتساب', 'Open WhatsApp'],
     mark: ['نامەکەم نارد', 'أرسلت الرسالة', 'I sent it'],
     undo: ['ناردنم پشتڕاست کردەوە · هەڵوەشاندنەوە', 'أكدت الإرسال · تراجع', 'Marked sent · Undo'],
-    confirm: ['دوای ناردنی نامەکە لە واتساپ، لێرە «نامەکەم نارد» دابگرە. ئەم نیشانەیە تەنها لەم پەنجەرەیەدا دەمێنێتەوە.',
-      'بعد الإرسال في واتساب اضغط «أرسلت الرسالة» هنا. تُحفظ العلامة في هذه النافذة فقط.',
-      'After sending in WhatsApp, choose “I sent it” here. This mark lasts only while the window is open.'],
+    confirm: ['دوای ناردنی نامەکە لە واتساپ، لێرە «نامەکەم نارد» دابگرە. بەستەرەکان و نیشانەکان تا نوێکردنەوەی پەڕەکە دەمێننەوە.',
+      'بعد الإرسال في واتساب اضغط «أرسلت الرسالة» هنا. تبقى الروابط والعلامات حتى تحديث الصفحة.',
+      'After sending in WhatsApp, choose “I sent it” here. Links and marks stay until the page is reloaded.'],
     created: ['بەستەری ئامادە', 'روابط جاهزة', 'Links ready'],
     left: ['ناردن پشتڕاست نەکراوەتەوە', 'لم تؤكد الإرسال', 'Sending unconfirmed'],
-    close: ['هێشتا ناردنی هەموو نامەکانت پشتڕاست نەکردووەتەوە. بە داخستن بەستەرەکان لەم پەنجەرەیە نامێنن. دایبخەیت؟',
-      'لم تؤكد إرسال جميع الرسائل. ستختفي الروابط عند الإغلاق. هل تريد الإغلاق؟',
-      'Some messages are still unconfirmed. Closing this window hides the links. Close it?'],
-    busy: ['دروستکردنی بەستەر بەردەوامە. بە داخستن ڕەنگە بەستەرەکان لەدەست بدەیت. دایبخەیت؟',
-      'إنشاء الروابط مستمر. قد تفقد الروابط عند الإغلاق. هل تريد الإغلاق؟',
-      'Link creation is in progress. Closing now may lose the links. Close this window?'],
+    busy: ['هێشتا بەستەر دروست دەکرێت. بە داخستن ئەوانەی ماون دروست ناکرێن. دایبخەیت؟',
+      'ما زال إنشاء الروابط مستمراً. عند الإغلاق لن تُنشأ الروابط المتبقية. هل تريد الإغلاق؟',
+      'Links are still being made. If you close now, the remaining ones will not be made. Close this window?'],
     changed: ['زانیاریی وەرگر گۆڕاوە. لیستەکە دووبارە بکەرەوە و بپشکنە.',
       'تغيرت بيانات المستلم. أعد فتح القائمة وتحقق منها.', 'Recipient details changed. Reopen the list and check again.'],
     failure: ['بەستەرەکە پشتڕاست نەکرایەوە. پێش هەوڵدانەوە لیستەکە دووبارە بکەرەوە.',
@@ -808,10 +866,40 @@
     for (const c of customers) c.shared_phone = shared.has(c.phone);
   }
 
+  // Save the number of one customer after the server's preview of it. A number that changed
+  // meanwhile is never overwritten. Null when the window has moved on.
+  async function savePhone(c, value, fresh, open) {
+    let applying = false;
+    try {
+      const rows = [{ line: 1, gc_code: c.gc_code, phone: value }];
+      const preview = await phoneRequest(rows, true, fresh);
+      if (!fresh()) return null;
+      const match = preview.rows[0];
+      if (match.status === 'invalid_phone') return { problem: uiText(IMPORT_STATUS.invalid_phone[0]) };
+      if (match.customer_id !== c.id || match.inactive || match.gc_code !== c.gc_code ||
+          match.separate_whatsapp || (match.current_phone ?? '').trim() !== (c.raw_phone ?? '').trim() ||
+          !['new', 'change', 'same'].includes(match.status)) return { problem: invitationText('changed') };
+      applying = match.status !== 'same';
+      const res = applying ? await phoneRequest(rows, true, fresh, preview) : preview;
+      if (!open()) return null;
+      const row = res.rows[0];
+      if (!['set', 'changed', 'same'].includes(row.status)) {
+        return { problem: invitationText(row.status === 'changed_meanwhile' ? 'changed' : 'phoneIssue') };
+      }
+      c.phone = c.raw_phone = row.phone;
+      c.shared_phone = !!row.shared_with?.length;
+      return { saved: 'ژمارەی ' + c.gc_code + ' پاشەکەوت کرا' +
+        (row.shared_with?.length ? ' · هەمان ژمارە لای ' + row.shared_with.join('، ') + ' یش هەیە' : '') };
+    } catch (err) {
+      return open() ? { problem: invitationText(err?.status === 409 ? 'changed' : applying ? 'phoneUnconfirmed' : 'phoneRead') } : null;
+    }
+  }
+
   async function openInvites() {
     const actorId = window.gcStaffIdentity?.id;
     if (!actorId || !isSuperAdmin()) return;
     const say = invitationText;
+    const store = madeBy(actorId);
     const I = { customers: [], links: new Map(), sent: new Set(), blocked: new Set(), selected: new Set(), filter: 'ready',
       page: 0, q: '', reviewing: false, busy: false, days: 7, errors: [],
       small: false, confirmed: new Set(), refreshing: false, stale: false, activated: null };
@@ -827,10 +915,10 @@
       I.selected.clear();
       I.customers = [];
     });
-    closeGuard = () => I.busy ? say('busy') : I.sent.size < I.links.size ? say('close') : '';
+    closeGuard = () => I.busy ? say('busy') : '';
 
-    // Refresh the customer list without requesting or replacing any links.
-    // Never discard links that only exist in the current dialog.
+    // Refresh the customer list without requesting or replacing any links. A link made
+    // since the page was opened stays here for as long as the server counts it as open.
     const readInvites = async () => {
       const res = await call('invites', {}, 60000, current);
       if (!current()) return;
@@ -838,6 +926,13 @@
           new Set(res.customers.map(c => c.id)).size !== res.customers.length) throw new Error(say('failedLinks'));
       locateSharedNumbers(res.customers);
       I.customers = res.customers;
+      I.links.clear();
+      I.sent.clear();
+      for (const c of I.customers) {
+        const link = keptLink(c);
+        if (link) I.links.set(c.id, link);
+        if (link?.sent) I.sent.add(c.id);
+      }
       I.days = res.expires_in_days || 7;
       I.checkedAt = Date.now();
     };
@@ -850,6 +945,8 @@
       return;
     }
     if (!current()) return;
+    // Links that nobody handed over yet come first.
+    if ([...I.links.values()].some(link => !link.opened && !link.sent)) I.filter = 'session';
     body.className = 'gco-invites';
     body.innerHTML =
       '<p class="gco-lead" data-gco-hint></p>' +
@@ -881,7 +978,7 @@
       (!I.small || smallCandidate(c));
     const groupConfirmed = () => !I.small || (I.selected.size <= SMALL_GROUP &&
       [...I.selected].every(id => I.confirmed.has(id) && smallCandidate(find(id))));
-    const canRefresh = () => I.filter === 'invited' && !I.links.size && !I.selected.size && !I.reviewing && !I.small;
+    const canRefresh = () => I.filter === 'invited' && !I.selected.size && !I.reviewing && !I.small;
     const baghdadClock = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Baghdad', day: '2-digit', month: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -890,17 +987,12 @@
     const expires = c => Date.parse(c.invite?.expires_at);
     const visible = () => {
       if (I.reviewing) return I.customers.filter(c => I.selected.has(c.id));
-      const q = ascii(I.q).trim().toLowerCase();
-      const gc = /^gc[\s-]*(\d+)$/.exec(q);
-      const qDigits = q.replace(/\D/g, '');
+      const found = finder(I.q);
       const rows = I.customers.filter((c) => {
         if (I.small && !smallCandidate(c)) return false;
         if (I.filter === 'session') { if (!I.links.has(c.id)) return false; }
         else if (I.filter !== 'all' && state(c) !== I.filter) return false;
-        if (!q) return true;
-        if (gc) return c.gc_code === 'GC-' + gc[1];
-        return String(c.gc_code || '').toLowerCase().includes(q) || String(c.name || '').toLowerCase().includes(q) ||
-          (qDigits.length >= 3 && String(c.phone || c.raw_phone || '').replace(/\D/g, '').includes(qDigits));
+        return found(c);
       });
       if (I.filter === 'invited') rows.sort((a, b) => expires(a) - expires(b));
       return rows;
@@ -980,7 +1072,7 @@
       const inactive = I.busy || I.refreshing || I.stale;
       for (const el of body.querySelectorAll('[data-gco-filter],[data-gco-categories]')) el.disabled = inactive;
       const small = $('[data-gco-small]');
-      small.hidden = I.reviewing || I.filter !== 'ready' || I.selected.size > 0 || I.links.size > 0;
+      small.hidden = I.reviewing || I.filter !== 'ready' || I.selected.size > 0 || I.sent.size < I.links.size;
       small.disabled = inactive;
       small.setAttribute('aria-pressed', String(I.small));
       small.textContent = say(I.small ? 'fullList' : 'smallGroup');
@@ -1071,19 +1163,9 @@
       }
     }
 
-    // Opening another application cannot prove that a message was sent.
-    // Build the destination only during a staff click. Keep links out of the list.
     function sendWhatsapp(id) {
       const link = I.links.get(id);
-      if (!current() || !link || I.busy) return;
-      if (Date.parse(link.expires_at) <= Date.now()) { toast(say('failure'), 'bad'); return; }
-      const holder = document.createElement('template');
-      holder.innerHTML = '<a target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"></a>';
-      const a = holder.content.firstElementChild;
-      a.href = waUrl(link);
-      a.hidden = true;
-      m.appendChild(a);
-      try { a.click(); } finally { a.remove(); }
+      if (current() && link && !I.busy && handToWhatsapp(m, link)) link.opened = true;
     }
 
     body.addEventListener('click', async (e) => {
@@ -1091,7 +1173,7 @@
       if (!t || !current() || I.busy || I.refreshing || t.disabled) return;
       if (t.hasAttribute('data-gco-link-refresh')) { await refreshStatus(); return; }
       if (I.stale && !t.dataset.gcoPage) return;
-      if (t.hasAttribute('data-gco-small') && !t.hidden && !I.selected.size && !I.links.size && I.filter === 'ready') {
+      if (t.hasAttribute('data-gco-small') && !t.hidden && !I.selected.size && I.filter === 'ready') {
         I.small = !I.small;
         I.confirmed.clear();
         resetPage();
@@ -1120,6 +1202,7 @@
       if (t.dataset.gcoSent && I.links.has(t.dataset.gcoSent)) {
         const id = t.dataset.gcoSent;
         if (I.sent.has(id)) I.sent.delete(id); else I.sent.add(id);
+        I.links.get(id).sent = I.sent.has(id);
         t.setAttribute('aria-pressed', String(I.sent.has(id)));
         t.classList.toggle('is-sent', I.sent.has(id));
         t.textContent = say(I.sent.has(id) ? 'undo' : 'mark');
@@ -1193,42 +1276,14 @@
       const value = input.value.trim();
       if (!c || !value) { input.focus(); return; }
       btn.disabled = input.disabled = true;
-      let applying = false;
-      try {
-        const rows = [{ line: 1, gc_code: c.gc_code, phone: value }];
-        const fresh = () => current() && form.isConnected && !I.busy && !I.reviewing;
-        const preview = await phoneRequest(rows, true, fresh);
-        if (!fresh()) return;
-        const match = preview.rows[0];
-        if (match.status === 'invalid_phone') {
-          toast(uiText(IMPORT_STATUS.invalid_phone[0]), 'bad');
-          return;
-        }
-        if (match.customer_id !== c.id || match.inactive || match.gc_code !== c.gc_code ||
-            match.separate_whatsapp || (match.current_phone ?? '').trim() !== (c.raw_phone ?? '').trim() ||
-            !['new', 'change', 'same'].includes(match.status)) {
-          toast(say('changed'), 'bad');
-          return;
-        }
-        applying = match.status !== 'same';
-        const res = applying ? await phoneRequest(rows, true, fresh, preview) : preview;
-        if (!current()) return;
-        const row = res.rows[0];
-        if (['set', 'changed', 'same'].includes(row.status)) {
-          c.phone = row.phone; c.raw_phone = row.phone;
-          c.shared_phone = !!row.shared_with?.length;
-          locateSharedNumbers(I.customers);
-          for (const id of I.selected) if (find(id)?.shared_phone) I.selected.delete(id);
-          toast('ژمارەی ' + c.gc_code + ' پاشەکەوت کرا' + (row.shared_with?.length ? ' · هەمان ژمارە لای ' + row.shared_with.join('، ') + ' یش هەیە' : ''));
-          drawAll();
-        } else {
-          toast(say(row.status === 'changed_meanwhile' ? 'changed' : 'phoneIssue'), 'bad');
-        }
-      } catch (err) {
-        if (current()) toast(say(err?.status === 409 ? 'changed' : applying ? 'phoneUnconfirmed' : 'phoneRead'), 'bad');
-      } finally {
-        if (form.isConnected) btn.disabled = input.disabled = false;
-      }
+      const result = await savePhone(c, value, () => current() && form.isConnected && !I.busy && !I.reviewing, current);
+      if (result?.saved) {
+        locateSharedNumbers(I.customers);
+        for (const id of I.selected) if (find(id)?.shared_phone) I.selected.delete(id);
+        toast(result.saved);
+        drawAll();
+      } else if (result) toast(result.problem, 'bad');
+      if (form.isConnected) btn.disabled = input.disabled = false;
     });
     $('[data-gco-q]').addEventListener('input', e => {
       if (I.reviewing || I.busy || !current()) return;
@@ -1275,35 +1330,22 @@
       try {
         for (let i = 0; i < selected.length && current(); i += INVITE_CHUNK) {
           const chunk = selected.slice(i, i + INVITE_CHUNK);
-          const review = chunk.map(c => ({
-            id: c.id, gc_code: c.gc_code, phone: c.phone, has_account: c.has_account,
-            last_link_at: c.invite?.last_sent_at ?? null,
-          }));
           let res;
           try {
-            res = await call('invite', { ids: chunk.map(c => c.id), review, confirm_shared: !!shared }, 150000, current);
+            // Not tied to this window: when it is closed meanwhile the links are still kept.
+            res = await call('invite', { ids: chunk.map(c => c.id), review: chunk.map(reviewOf), confirm_shared: !!shared }, 150000);
           } catch {
             // A lost response might already have created a link. Never retry blindly.
             chunk.forEach(c => refuse(c, 'unconfirmed'));
             break;
           }
-          if (!current()) return;
-          const results = Array.isArray(res?.results) ? res.results : [];
           for (const c of chunk) {
-            const matches = results.filter(r => r?.id === c.id);
-            const r = matches.length === 1 ? matches[0] : null;
-            if (r?.status !== 'invited') { refuse(c, r?.reason); continue; }
-            if (r.gc_code !== c.gc_code || r.phone !== c.phone ||
-                !/^https:\/\/globallcloud\.com\/#activate=[A-Za-z0-9_-]{43}$/.test(r.link) ||
-                !(Date.parse(r.expires_at) > Date.now())) {
-              refuse(c, 'recipient_changed');
-              continue;
-            }
+            const { link, reason } = takeLink(c, res?.results, store);
+            if (!link) { refuse(c, reason); continue; }
             I.selected.delete(c.id);
-            I.links.set(c.id, { link: r.link, expires_at: r.expires_at, phone: r.phone, gc_code: r.gc_code, name: r.name });
-            c.has_account = true;
-            c.invite = { links: (c.invite?.links || 0) + 1, last_sent_at: new Date().toISOString(), expires_at: r.expires_at, open: true };
+            I.links.set(c.id, link);
           }
+          window.dispatchEvent(new CustomEvent('gc:accounts-changed'));
           done += chunk.length;
           step();
           if (I.errors.length) break;
@@ -1325,14 +1367,263 @@
     drawAll();
   }
 
+  // ---------- customers who have goods: one list, one button each ----------
+  const PLACE_NAMES = { erbil: 'کۆگای هەولێر', way: 'لە ڕێگا', dubai: 'کۆگای دوبەی', china: 'کۆگای چین', usa: 'کۆگای ئەمریکا', delivered: 'گەیەندراوە' };
+  const FOUND_LIMIT = 20;
+
+  async function openAccounts() {
+    const actorId = window.gcStaffIdentity?.id;
+    if (!actorId || !isSuperAdmin()) return;
+    const store = madeBy(actorId);
+    const A = { short: [], all: null, q: '', page: 0, reading: false };
+    const loading = '<span class="gco-spinner" aria-hidden="true"></span> بارکردنی لیستی کڕیاران…';
+    const m = openModal('هەژمار بۆ کڕیاران', 'کڕیاران', '<div data-gco-body></div>');
+    m.classList.add('gco-onboarding');
+    const body = m.querySelector('[data-gco-body]');
+    const $ = (s) => body.querySelector(s);
+    const rowOf = (id) => $('[data-gca="' + id + '"]');
+    // Another window made a link or finished a request that began here before it was closed.
+    const changed = async (e) => {
+      if (e.detail?.from === m || !current()) return;
+      try { await load(); } catch { /* the rows on the screen stay */ }
+      if (current() && $('[data-gca-list]')) draw();
+    };
+    window.addEventListener('gc:accounts-changed', changed);
+    const current = watchOperator(m, () => {
+      if (!current() || !$('[data-gca-list]')) return;
+      drawn.clear();
+      $('[data-gca-list]').replaceChildren();
+      draw();
+    }, () => {
+      window.removeEventListener('gc:accounts-changed', changed);
+      A.short = [];
+      A.all = null;
+    });
+
+    const read = async (data) => {
+      const res = await call('invites', data, 60000, current);
+      const rows = res.customers;
+      if (!Array.isArray(rows) || rows.some(c => !c?.id) || new Set(rows.map(c => c.id)).size !== rows.length ||
+          (data.with_goods && rows.some(c => !Array.isArray(c.goods)))) throw new Error('لیستی کڕیاران بار نەبوو.');
+      locateSharedNumbers(rows);
+      return rows;
+    };
+    const load = async () => {
+      const [short, all] = await Promise.all([read({ with_goods: true }), A.all ? read({}) : null]);
+      A.short = short;
+      if (all) A.all = all;
+    };
+    const everyone = () => {
+      const own = new Map(A.short.map(c => [c.id, c]));
+      return (A.all || A.short).map(c => own.get(c.id) || c);
+    };
+    const find = (id) => everyone().find(c => c.id === id);
+    // An account that was used: its password is known, or the staff made it without a link.
+    const used = (c) => !!c.invite?.activated_at || (c.has_account && !c.invite && !c.goods);
+    const say = (text) => {
+      const note = $('[data-gca-note]');
+      note.textContent = text;
+      note.hidden = !text;
+    };
+
+    const amount = (g) => [g.cartons ? num(g.cartons) + ' کارتۆن' : '', g.pieces ? num(g.pieces) + ' دانە' : ''].filter(Boolean).join(' · ');
+    const rowHtml = (c) => {
+      const link = keptLink(c);
+      const day = (value) => new Date(value).toLocaleDateString('en-GB', { timeZone: 'Asia/Baghdad' });
+      const button = (name, text, look = '') => '<button type="button" class="btn' + look + '" data-gca-' + name + '>' + text + '</button>';
+      let state = '', act = '';
+      if (!c.is_active) state = 'ناچالاک';
+      else if (!c.gc_code) state = 'کۆدی GC نییە';
+      else if (!c.phone) {
+        state = c.raw_phone ? 'ژمارەی نادروست: ' + c.raw_phone : 'ژمارەی مۆبایلی نییە.';
+        act = '<form data-gca-phone><input class="field" type="tel" inputmode="tel" dir="ltr" autocomplete="off" placeholder="07xx xxx xxxx" aria-label="ژمارەی مۆبایلی ' + esc(c.gc_code) + '" value="' + esc(c.raw_phone || '') + '"><button type="submit" class="btn primary">پاشەکەوت</button></form>';
+      } else if (link) {
+        state = link.opened || link.sent ? 'لە WhatsApp کرایەوە. ئەگەر نەتناردووە، دووبارە بیکەرەوە.' : 'بەستەرەکە ئامادەیە. لە WhatsApp خۆت ناردن دابگرە.';
+        act = button('open', 'کردنەوەی WhatsApp', ' primary gco-wa') + button('copy', 'کۆپی نامە');
+      } else {
+        const waiting = store.busy === c.id;
+        const again = c.invite && !c.invite.activated_at;
+        if (used(c)) state = 'هەژماری هەیە';
+        else if (again) state = 'بەستەری ' + day(c.invite.last_sent_at) + (c.invite.open ? ' هێشتا بەکار نەهاتووە.' : ' چیتر کار ناکات.');
+        else if (c.shared_phone) state = 'ئەم ژمارەیە لای کڕیارێکی تریشە.';
+        act = button('send', waiting ? 'چاوەڕێ بە…' : used(c) ? 'بەستەری نوێ' : again ? 'ناردنەوە' : 'ناردنی بەستەر',
+          used(c) || c.invite?.open ? '' : ' primary');
+      }
+      return '<div class="gca-row' + (link ? ' has-link' : '') + '" role="listitem" data-gca="' + esc(c.id) + '">' +
+        '<div class="gca-who" translate="no"><b>' + ltr(c.gc_code || '—') + '</b><span><bdi>' + esc(c.name || '—') + '</bdi></span></div>' +
+        '<div class="gca-number">' + (c.phone ? ltr(c.phone) : '') + '</div>' +
+        '<div class="gca-goods">' + (c.goods || []).map(g => '<div><span>' + PLACE_NAMES[g.place] + '</span> <b>' + amount(g) + '</b></div>').join('') + '</div>' +
+        '<p class="gca-state" data-gca-state>' + esc(state) + '</p>' +
+        '<div class="gca-act">' + act + '</div></div>';
+    };
+
+    // A row is replaced only when it changed, so that a number typed in another one stays.
+    const drawn = new Map();
+    const drawRows = (rows) => {
+      const list = $('[data-gca-list]');
+      rows.forEach((c, i) => {
+        const html = rowHtml(c);
+        let node = drawn.get(c.id);
+        if (node?.html !== html) {
+          const holder = document.createElement('template');
+          holder.innerHTML = html;
+          node?.el.remove();
+          drawn.set(c.id, node = { html, el: holder.content.firstElementChild });
+        }
+        if (list.children[i] !== node.el) list.insertBefore(node.el, list.children[i] || null);
+      });
+      while (list.children.length > rows.length) list.lastElementChild.remove();
+      for (const el of list.querySelectorAll('button,input')) el.disabled = !!store.busy;
+    };
+    const draw = () => {
+      const searching = !!A.q.trim();
+      const code = (c) => Number(/\d+/.exec(c.gc_code || '')?.[0] ?? Infinity);
+      const found = searching ? everyone().filter(finder(A.q)).sort((a, b) => !!b.goods - !!a.goods || code(a) - code(b)) : A.short;
+      if (!searching) A.page = Math.max(0, Math.min(A.page, Math.ceil(found.length / PHONE_PAGE) - 1));
+      const rows = searching ? found.slice(0, A.reading ? 0 : FOUND_LIMIT) : found.slice(A.page * PHONE_PAGE, (A.page + 1) * PHONE_PAGE);
+      const n = A.short.length;
+      $('[data-gca-lead]').textContent = !searching
+        ? !n ? 'هەموو ئەو کڕیارانەی کاڵایان هەیە هەژماریان هەیە.'
+          : n === 1 ? '1 کڕیار کاڵای هەیە و هێشتا هەژماری نییە.' : num(n) + ' کڕیار کاڵایان هەیە و هێشتا هەژماریان نییە.'
+        : A.reading ? 'هەموو کڕیاران دەخوێندرێنەوە…'
+          : !found.length && A.all ? 'هیچ کڕیارێک نەدۆزرایەوە.'
+            : found.length > FOUND_LIMIT ? num(FOUND_LIMIT) + ' لە ' + num(found.length) + ' کڕیار پیشان دراون. گەڕانەکە وردتر بکە.' : '';
+      $('[data-gca-lead]').hidden = !$('[data-gca-lead]').textContent;
+      drawRows(rows);
+      renderPager($('[data-gco-pages]'), A.page, searching ? 0 : found.length, PHONE_PAGE);
+    };
+    // The button that was tapped is gone; the next one of the same row takes its place.
+    const focusRow = (id) => rowOf(id)?.querySelector('.gca-act button')?.focus({ preventScroll: true });
+
+    async function sendLink(id) {
+      const c = find(id);
+      if (!c || store.busy || !current()) return;
+      const renew = used(c);
+      const ask = [
+        renew ? uiText('{0} هەژماری هەیە. بە بەستەری نوێ دەتوانێت وشەی نهێنیی نوێ دابنێت. بەستەرەکە دروست بکرێت؟').replace('{0}', () => c.gc_code) : '',
+        c.shared_phone ? c.gc_code + ' · ' + c.phone + '\n' + invitationText('sharedConfirm') : '',
+      ].filter(Boolean);
+      if (ask.length && (!window.confirm(ask.join('\n\n')) || !current())) return;
+      store.busy = id;
+      say('');
+      draw();
+      let result = {}, answered = false;
+      try {
+        // Not tied to this window: when it is closed meanwhile the link is still kept.
+        const res = await call('invite', { ids: [id], review: [reviewOf(c)], confirm_shared: !!c.shared_phone, ...(renew ? { renew } : {}) });
+        answered = true;
+        result = takeLink(c, res?.results, store, renew);
+      } catch { /* the link may exist: the list is read again below */ }
+      store.busy = '';
+      window.dispatchEvent(new CustomEvent('gc:accounts-changed', { detail: { from: m } }));
+      if (!current()) return;
+      const { link, status, reason } = result;
+      if (link) {
+        draw();
+        focusRow(id);
+        // Only while the browser still counts the tap. Otherwise the green button opens it.
+        if (navigator.userActivation?.isActive) {
+          const left = () => { if (document.hidden) { link.opened = true; if (current()) draw(); } };
+          document.addEventListener('visibilitychange', left, { once: true });
+          setTimeout(() => document.removeEventListener('visibilitychange', left), 3000);
+          handToWhatsapp(m, link);
+        }
+        return;
+      }
+      let fresh = true;
+      try { await load(); } catch { fresh = false; }
+      if (!current()) return;
+      draw();
+      focusRow(id);
+      say((!answered && !fresh ? 'وەڵام نەگەیشت. ئینتەرنێتەکەت بپشکنە و دووبارە هەوڵ بدە.'
+        : !answered ? 'وەڵام نەگەیشت. ڕەنگە بەستەری {0} دروست بووبێت؛ لە خوارەوە دەردەکەوێت.'
+          : status === 'failed' ? 'بەستەری {0} دروست نەبوو. دووبارە هەوڵ بدە.'
+            : SKIP_REASON[reason] ? '{0} · ' + SKIP_REASON[reason]
+              : 'زانیاریی {0} گۆڕابوو. لیستەکە نوێ کرایەوە؛ بیپشکنە و دووبارە هەوڵ بدە.').replace('{0}', () => c.gc_code));
+    }
+
+    body.addEventListener('click', async (e) => {
+      const t = e.target.closest('button');
+      if (!t || t.disabled || !current()) return;
+      if (t.hasAttribute('data-gca-retry')) { start(); return; }
+      if (t.dataset.gcoPage) { A.page += Number(t.dataset.gcoPage); draw(); m.querySelector('.gco-body').scrollTop = 0; return; }
+      const id = t.closest('[data-gca]')?.dataset.gca;
+      if (t.hasAttribute('data-gca-send')) { sendLink(id); return; }
+      const link = id && keptLink(find(id));
+      if (!link) return;
+      if (t.hasAttribute('data-gca-open') && handToWhatsapp(m, link)) {
+        link.opened = true;
+        draw();
+        focusRow(id);
+      }
+      if (t.hasAttribute('data-gca-copy')) {
+        const copied = await copyText(inviteMessage(link));
+        if (current()) toast(uiText(copied ? 'نامەکە کۆپی کرا؛ لە WhatsApp بینێرە.' : 'کۆپیکردن سەرکەوتوو نەبوو.'), copied ? 'ok' : 'bad');
+      }
+    });
+    body.addEventListener('submit', async (e) => {
+      const form = e.target.closest('[data-gca-phone]');
+      if (!form) return;
+      e.preventDefault();
+      const id = form.closest('[data-gca]').dataset.gca;
+      const c = find(id), input = form.querySelector('input'), button = form.querySelector('button');
+      if (!c || store.busy || !current()) return;
+      if (!input.value.trim()) { input.focus(); return; }
+      input.disabled = button.disabled = true;
+      const result = await savePhone(c, input.value.trim(), () => current() && form.isConnected, current);
+      if (!result) return;
+      if (form.isConnected) input.disabled = button.disabled = false;
+      toast(result.saved || result.problem, result.saved ? 'ok' : 'bad');
+      if (!result.saved) return;
+      for (const rows of [A.short, A.all]) if (rows) locateSharedNumbers(rows);
+      draw();
+      focusRow(id);
+    });
+    body.addEventListener('input', async (e) => {
+      if (!e.target.matches('[data-gco-q]') || !current()) return;
+      A.q = e.target.value;
+      const first = A.q.trim() && !A.all && !A.reading;
+      if (first) A.reading = true;
+      draw();
+      if (!first) return;
+      say('');
+      // All customers are read once, at the first letter.
+      try { A.all = await read({}); } catch { if (current()) say('لیستی کڕیاران بار نەبوو.'); }
+      A.reading = false;
+      if (current()) draw();
+    });
+
+    async function start() {
+      body.className = 'gco-loading';
+      body.innerHTML = loading;
+      try { await load(); } catch {
+        if (!current()) return;
+        body.className = 'gco-invites gco-accounts';
+        body.innerHTML = '<p class="gca-note" role="alert">لیستی کڕیاران بار نەبوو.</p><button type="button" class="btn" data-gca-retry>دووبارە هەوڵ بدە</button>';
+        return;
+      }
+      if (!current()) return;
+      body.className = 'gco-invites gco-accounts';
+      body.innerHTML =
+        '<div class="gco-toolbar"><input class="field" type="search" data-gco-q placeholder="گەڕان بە GC / ناو / ژمارە" aria-label="گەڕان بە کڕیار" autocomplete="off" dir="auto">' +
+          '<button type="button" class="btn" data-gco-open="invites">هەموو کڕیاران</button></div>' +
+        '<p class="gca-note" data-gca-note role="alert" hidden></p>' +
+        '<p class="gca-lead" data-gca-lead></p>' +
+        '<div class="gca-list" data-gca-list role="list"></div>' +
+        '<div class="gco-pages" data-gco-pages hidden></div>';
+      draw();
+    }
+    start();
+  }
+
   // ---------- entry points in the Customers tab ----------
   function inject() {
     if (!isSuperAdmin()) return;
     const bar = document.querySelector('.customer-control-hero .actions');
     if (!bar || bar.querySelector('[data-gco-open]')) return;
     bar.insertAdjacentHTML('beforeend',
-      '<button class="btn" type="button" data-gco-open="phones" title="هاوردەی ژمارەی مۆبایل لە Excel یان لیست">☎ هاوردەی ژمارەکان</button>' +
-      '<button class="btn primary" type="button" data-gco-open="invites" title="دروستکردنی هەژمار و ناردنی بەستەری چالاککردن بە WhatsApp">✉ بانگهێشتی کڕیاران</button>');
+      '<button class="btn primary" type="button" data-gco-open="accounts">هەژمار بۆ کڕیاران</button>' +
+      '<button class="btn" type="button" data-gco-open="phones" title="هاوردەی ژمارەی مۆبایل لە Excel یان لیست">هاوردەی ژمارەکان</button>');
   }
 
   document.addEventListener('click', (e) => {
@@ -1340,16 +1631,17 @@
     if (!b) return;
     e.preventDefault();
     if (!isSuperAdmin()) { toast('تەنها Super Admin دەتوانێت کڕیاران بانگهێشت بکات.', 'bad'); return; }
-    if (b.dataset.gcoOpen === 'phones') openPhones(); else openInvites();
+    ({ accounts: openAccounts, phones: openPhones, invites: openInvites })[b.dataset.gcoOpen]?.();
   });
 
   let queued = false;
   new MutationObserver(() => {
+    forgetOthers();
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => { queued = false; inject(); });
   }).observe(document.body, { childList: true, subtree: true });
   inject();
 
-  window.gcCustomerOnboarding = Object.freeze({ openPhones, openInvites, _test: { linesToRows, guessColumns, gridToRows, splitDelimited, stateOf, inviteMessage } });
+  window.gcCustomerOnboarding = Object.freeze({ openAccounts, openPhones, openInvites, _test: { linesToRows, guessColumns, gridToRows, splitDelimited, stateOf, inviteMessage } });
 })();
