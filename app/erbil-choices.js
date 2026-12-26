@@ -72,6 +72,8 @@ const labels = {
   pickupTab: ["وەرگرتن لە ئۆفیس","استلام من المكتب","Office pickup"],
   holdTab: ["هێڵدراو لە کۆگا","محفوظة في المستودع","On hold"],
   next: ["باری نوێ گەیشت","وصلت شحنة جديدة","New load arrived"],
+  deliveryLabels:["ستیکەری گەیاندن","ملصقات التوصيل","Delivery labels"],
+  reprintLabels:["چاپکردنەوەی ستیکەر","إعادة طباعة الملصقات","Reprint labels"],
   sendLocal: ["ڕادەستکردن بە کۆمپانیا","تسليم لشركة النقل","Hand to carrier"],
   actualDelivery:["کڕیار وەریگرت","استلم الزبون","Recipient received goods"],
   bringBack:["گەڕایەوە بۆ کۆگا","عادت إلى المستودع","Returned to warehouse"],
@@ -162,7 +164,7 @@ export const cityValue = text => {
   const query = String(text||'').trim().toLowerCase();
   return cities.find(c=>c.some(name=>name.toLowerCase()===query))?.[1] || text;
 };
-const formatMobile = phone => {
+export const formatMobile = phone => {
   const s = phone.normalize('NFKC').replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)).replace(/[\s()\-]/g,'');
   const m = /^(?:(?:\+|00)?964)?0?(7\d{9})$/.exec(s);
   return m ? '+964'+m[1] : '';
@@ -212,6 +214,38 @@ function deliveryNote(r,staff){
     ${staff&&leg.outcome?button(t('returnPhoto'),'data-gce-return-proof'):''}
   </div>`;
 }
+// A label is a local printout of a ready forwarding request. Both the request
+// card and the handoff form use this same gate, independent of recording a trip.
+export function canLabel(r){
+  return r?.available && r.current?.mode==='forward' && !!r.current.request &&
+    r.manifest?.ready && !!r.manifest.version && r.manifest.lines?.length>0 &&
+    (r.local_delivery ? r.local_delivery.state==='carrier' : r.ready && !r.assigned);
+}
+export function labelSlot(r){
+  if(!canLabel(r))return '';
+  return `<div class="gce-label-slot">
+    ${button(t(r.local_delivery?'reprintLabels':'deliveryLabels'),'data-label-open aria-expanded="false"')}
+    <div data-label-panel hidden></div>
+  </div>`;
+}
+export function bindLabels(c,host,r){
+  const toggle=host.querySelector('[data-label-open]'),panel=host.querySelector('[data-label-panel]');
+  if(!toggle||!panel)return;
+  toggle.onclick=async()=>{
+    if(!c.current()||c.busy||toggle.disabled)return;
+    panel.hidden=!panel.hidden;
+    toggle.setAttribute('aria-expanded',String(!panel.hidden));
+    if(panel.hidden||panel.querySelector('[data-label-editor]'))return;
+    toggle.disabled=true;
+    panel.textContent=window.GCTools.t('wait');
+    try{
+      const labels=await import('/app/iraq-labels.js?v=20261226-1');
+      if(c.current()&&panel.isConnected)labels.mount(c,panel,r,{cityText,formatMobile,canLabel});
+    }catch{
+      if(panel.isConnected)panel.textContent=window.GCTools.t('error');
+    }finally{toggle.disabled=false}
+  };
+}
 function details(r, staff){
   const req = r.current;
   const canRelease = staff && r.ready && !r.assigned && req.request && req.mode!=='hold' &&
@@ -222,6 +256,7 @@ function details(r, staff){
     ${req.mode==='forward' ? contact(req) : `<span>${t(req.mode+'Hint')}</span>`}
     ${req.combined ? `<span>${t('joined')}</span>` : ''}
     ${deliveryNote(r,staff)}
+    ${staff?labelSlot(r):''}
     ${!staff&&req.mode==='hold'?`<small>${t('holdAlert')}</small>`:''}
     ${canRelease?'<small>'+t(req.mode==='forward'?'finalOnly':'proofHint')+'</small>':''}
     <div class="gce-actions">
@@ -624,6 +659,7 @@ export function bind(c,r) {
   if (r.detail) {
     const panel=mount({host:box.querySelector('[data-gce-detail]'),item:c.params.item,call:c.call,
       active:c.current,staff:true,initial:r.data,session:r,staffBind:(host,detail)=>{
+        bindLabels(c,host,detail);
         for(const b of host.querySelectorAll('[data-iraq]')) b.onclick=()=>c.go({iraq:b.dataset.iraq,item:detail.item,
           ticket:detail.current.request,list:c.params.list||{}});
         for(const [sel,key] of [['[data-gce-slip]',detail.local_delivery?.id],['[data-gce-return-proof]',detail.local_delivery?.outcome]]){
