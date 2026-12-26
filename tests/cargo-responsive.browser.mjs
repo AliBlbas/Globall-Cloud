@@ -359,6 +359,89 @@ try {
   await first.locator('[data-account-status]').filter({hasText:'No loads have been recorded'}).waitFor();
   assert.equal(await first.locator('[data-pay]').count(), 0);
   assert.deepEqual(initial.errors, []);
+
+  // The view can be small even when the ledger isn't. Find a customer well
+  // beyond the first page, then search a different page of each history.
+  const debtors = Array.from({length:1042}, (_, i) => ({
+    key:'ledger-' + (i+1), gc_code:'GC-' + (i+1001), name:'Fixture ' + (i+1),
+    lines:31, billed_usd:93, paid_usd:36, due_usd:57
+  }));
+  debts.push({ok:true, debtors, total_due_usd:57*debtors.length});
+  const ledger = {
+    ok:true, customer:debtors.at(-1), fx_iqd_per_usd:1500, balance:{...debtors.at(-1), payments:30},
+    lines:Array.from({length:31}, (_, i) => ({
+      load_id:'id-' + (i%2), load_code:'L-' + (i%2), amount_usd:3, boxes:1,
+      item_type:'Goods ' + (i+1), weight_kg:2, rate_usd_per_kg:1.5
+    })),
+    payments:Array.from({length:31}, (_, i) => ({
+      id:'p-' + (i+1), received_on:'2026-12-11', currency:'USD', method:'transfer', note:'Entry ' + (i+1),
+      load_id:i < 10 ? 'id-0' : null, amount:i === 30 ? 7 : 1, amount_usd:i === 30 ? 7 : 1,
+      ...(i === 15 ? {voided_at:'2026-12-12',void_reason:'Corrected'} : {})
+    }))
+  };
+  let accountGets = 0;
+  await first.route('**/functions/v1/cargo-loads?view=account&key=ledger-1042', route => {
+    accountGets++;
+    return reply(route, 200, ledger);
+  });
+  await first.setViewportSize({width:320, height:844});
+  await first.evaluate(() => window.gcCargoOps.accounts());
+  const list = first.locator('[data-history=debts]');
+  await list.locator('[data-history-next]').click();
+  assert.equal(await list.locator('tr[data-acc]').first().getAttribute('data-acc'), 'ledger-16');
+  await first.fill('[data-q]', '٢٠٤٢');
+  assert.equal(await list.locator('tr[data-acc]').count(), 1);
+  await list.locator('tr[data-acc="ledger-1042"]').press('Enter');
+  const goods = first.locator('[data-history=goods]'), receipts = first.locator('[data-history=payments]');
+  const gi = goods.locator('input'), pi = receipts.locator('input');
+  await gi.waitFor();
+  assert.equal(await goods.locator('tbody tr').count(), 15);
+  await goods.locator('[data-history-page]').selectOption('2');
+  assert.equal(await goods.locator('tbody tr').count(), 1);
+  assert.ok(await goods.locator('[data-history-next]').isDisabled());
+  assert.match(await goods.locator('tbody').innerText(), /Goods 31/);
+  await gi.fill('missing');
+  await goods.locator('[data-history-range]').filter({hasText:'No matching records.'}).waitFor();
+  await gi.fill('GOODS ۱۷');
+  assert.match(await goods.locator('tbody').innerText(), /Goods 17/);
+  await first.click('[data-jump-payments]');
+  await first.locator('[data-payments-title]:focus').waitFor();
+  await pi.fill('corrected');
+  assert.equal(await receipts.locator('tr.gco-void').count(), 1);
+  assert.equal(await receipts.locator('[data-void]').count(), 0);
+  for (const [lang, name] of [['ar','عرض الدفعات'], ['ckb','بینینی پارەدانەکان'], ['en','View payments']]) {
+    await setSiteLanguage(first, lang);
+    assert.equal(await first.locator('[data-jump-payments]').innerText(), name);
+    assert.equal(await gi.inputValue(), 'GOODS ۱۷');
+    assert.equal(await pi.inputValue(), 'corrected');
+    assert.ok(await first.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  }
+  await pi.fill('');
+  await receipts.locator('[data-history-page]').selectOption('2');
+  await receipts.locator('[data-void="p-31"]').click();
+  assert.match(await first.locator('[data-void-form] p').first().innerText(), /7\.00\$/);
+  await first.click('[data-void-form] [data-close]');
+  assert.equal(await first.locator('.gco-account-totals strong').last().textContent(), '57.00$');
+  assert.equal(await first.locator('[data-inv-load] option').count(), 3);
+  // The print path must use all matching load lines and non-void receipts
+  // regardless of both filters. Keep the print dialog out of the fixture.
+  await first.evaluate(() => {
+    window.print = () => window.dispatchEvent(new Event('afterprint'));
+  });
+  for (const [loadId, lines, payments] of [['',31,30], ['id-0',16,10]]) {
+    await first.selectOption('[data-inv-load]', loadId);
+    const sizes = await first.evaluate(() => {
+      document.querySelector('[data-print]').click();
+      const count = css => document.querySelectorAll('#gcoPrintSheet ' + css + ' tbody tr').length;
+      return [count('.gco-inv > table'),count('.gco-inv-pay table')];
+    });
+    assert.deepEqual(sizes, [lines, payments]);
+    await first.locator('#gcoPrintSheet').waitFor({state:'detached'});
+  }
+  assert.equal(accountGets, 1);
+  assert.equal(sent.length, 2);
+  assert.deepEqual(initial.errors, []);
+  console.log('Debts, independent history pages, correction, invoice and statement use one account snapshot.');
   await initial.context.close();
   console.log('Cargo layout, dispatch times, filters, role boundaries, slow navigation and warehouses passed.');
 } finally {
