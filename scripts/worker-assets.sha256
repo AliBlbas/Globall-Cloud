@@ -1,0 +1,10 @@
+8b956eba32e302e7a7c45f45bde493fe5f8b1e22ddfba7a3fe1dda1da9980768  vendor/bidi-1.1.0.min.js
+da1c1feb19dbc1c0532d09553edf960f26a937620ae23b57087a27076685dc5a  vendor/pdfkit-0.21.0.min.js
+a7d63ecbbced23d62d974dadc79b8078385a72e12b703a217a5d4cd0c719239c  vendor/tesseract-7.0.0/gc-ocr-worker-20261220.js
+eef5f8b2f8e20e150680b20adaec4a60babafee3adbe8a94583c81fee46e8680  vendor/tesseract-7.0.0/tesseract-core-lstm.wasm.js
+c58b46a4c796c0b8afccf77591d5b875b6896b45d402bbce8caa6f5362447b38  vendor/tesseract-7.0.0/tesseract-core-simd-lstm.wasm.js
+000c27d9cd0def655f77b36c72a389c0ab13793aa31cb4d7aab56d09c0afbc7e  vendor/tesseract-7.0.0/tesseract.min.js
+576b7df7e3393e137e51849357c9adb53fe7ac1bb69bfa06cf3d61520f182c6d  vendor/tesseract-7.0.0/worker.min.js
+45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91  vendor/tesseract-7.0.0/eng.traineddata.gz
+456a27a109cfc6019695f19de634e8aac9e92b0b984757036de467a3c4f31057  vendor/zxing-wasm-3.1.9/reader.js
+98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1  vendor/zxing-wasm-3.1.9/zxing_reader.wasm

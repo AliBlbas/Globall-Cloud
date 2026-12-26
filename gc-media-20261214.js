@@ -34,6 +34,7 @@
       pending.set(src, new Promise((resolve, reject) => {
         const s = document.createElement('script');
         const fail = (message) => { pending.delete(src); s.remove(); reject(new Error(message)); };
+        if (src === XLSX_SRC) s.integrity = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT';
         s.src = src;
         s.async = true;
         s.onload = () => { const value = ready(); value ? resolve(value) : fail('Script loaded but is not ready: ' + src); };

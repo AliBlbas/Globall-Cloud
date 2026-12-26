@@ -335,6 +335,17 @@ try {
   let release
   summaryGate = new Promise((r) => { release = r })
   await page.locator('#glModal [data-finish]').click()
+  const finishReview = page.locator('dialog[data-reason="finish"]')
+  await finishReview.waitFor()
+  ok('unresolved parcels default to going back, with the count visible',
+    await finishReview.locator('bdi').innerText() === '1' &&
+    await finishReview.locator('[data-decision="skip"]').evaluate(el => document.activeElement === el))
+  await finishReview.locator('[data-decision="skip"]').click()
+  await finishReview.waitFor({state:'detached'})
+  ok('returning preserves the held parcel and sends no summary',
+    summaryCalls.length === 0 && await page.locator('#glModal [data-held-mine="JTE300000000999"]').count() === 1)
+  await page.locator('#glModal [data-finish]').click()
+  await finishReview.locator('[data-decision="accept"]').click()
   await until(() => summaryCalls.length === 1, 5000)
   // The summaries are on their way: a parcel added now would never be in them.
   const heldBtn = page.locator('#glModal [data-held-mine="JTE300000000999"]')

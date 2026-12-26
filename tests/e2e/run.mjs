@@ -153,8 +153,12 @@ async function publicSuite() {
     await assertHttp(`anon REST denied ${table}`, `${SUPABASE}/rest/v1/${table}?select=*&limit=1`, [401, 403], { headers: jsonHeaders() }, (body) => body?.code === '42501' || body?.message || body?.error)
   }
 
-  const health = await assertHttp('system-health is ok', `${SUPABASE}/functions/v1/system-health?e2e=1`, 200, { headers: jsonHeaders() }, (body) => body?.status === 'ok' && Object.entries(body.checks || {}).filter(([key]) => key !== 'timestamp').every(([, value]) => value === true))
-  if (health?.body?.status === 'ok') record('system-health all checks true', true, `${health.body.total_ms}ms`)
+  // Detailed diagnostics are for an active super administrator. Public monitoring
+  // exercises the same dependency check that is used by the staff console.
+  await assertHttp('public readiness checks edge and database', SITE + '/api/ready', 200, {}, (body) =>
+    body?.ok === true && body.status === 'ready' && body.edge?.ok === true &&
+    body.supabase?.ok === true && body.supabase.status === 200 &&
+    !('checks' in body) && !('diagnostics' in body))
 }
 
 async function internationalSuite() {
