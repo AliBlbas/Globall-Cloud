@@ -1,8 +1,8 @@
 // Use the Pages build and isolated Cargo fixtures, including a deliberately
 // late reply, two permission levels and dates at the Dubai / Erbil day boundary.
 import assert from 'node:assert/strict';
-import { cargoLoadsMock } from './harness/mock-supabase.mjs';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { cargoLoadsMock, staffProfile } from './harness/mock-supabase.mjs';
+import { launchStaffBrowser, openLoad, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 
 const browser = await launchStaffBrowser();
 let restricted = false;
@@ -221,7 +221,101 @@ try {
   await dubai.page.locator('tr[data-load]').filter({ hasText: 'DXB-AIR-1' }).waitFor();
   assert.equal(await dubai.page.locator('.gl-dispatched').innerText(), '06/12/2026 · 00:30');
   assert.deepEqual(dubai.errors, []);
-  console.log('Cargo layout, dispatch times, filters, role boundaries, slow navigation and warehouses passed.');
+
+  // The page of one load: one coloured button, the work of the moment. A phone folds the tools that are not
+  // needed every day under one button; a computer hides nothing.
+  const L54 = '7a1f0000-0000-4000-8000-000000000054';
+  const KEYS = {
+    camera: '[data-bulk-scan]', receive: '[data-receive]', loading: '[data-loading-open]', goods: '[data-show-items]',
+    weigh: '[data-weigh-open]', scan: '[data-op=erbilScan]', deliver: '[data-op=delivery]', add: '[data-er-goods-open]',
+    arrive: '[data-status=arrived]', close: '[data-status=closed]', back: '[data-status=receiving]', price: '[data-apply]',
+    costs: '[data-biz=expenses]', time: '[data-biz=transit]', freight: '[data-settings]', excel: '[data-export]',
+    requests: '[data-tool=erbil-requests]', work: '[data-tool=work-queue]',
+  };
+  let stage, unpriced = 0, can = {};
+  const one = await staffPage(browser, { tab: 'loads-dubai', overrides: { 'fn:cargo-loads': (url, request) => {
+    const data = cargoLoadsMock(url, request);
+    if (url.searchParams.get('view') !== 'load') return data;
+    data.load = { ...data.load, id: L54, load_code: '54', status: stage };
+    data.summary.total = { ...data.summary.total, unpriced };
+    return { ...data, can: { ...data.can, register: true, ...can } };
+  } } });
+  const bar = one.page.locator('[data-work-load]'), fold = bar.locator('.ws-more-tools');
+  const shown = () => one.page.evaluate(keys => Object.keys(keys).filter(k =>
+    document.querySelector('[data-work-load] ' + keys[k])?.checkVisibility()).sort(), KEYS);
+  const width = async px => { await one.page.setViewportSize({ width: px, height: 844 }); await fold.waitFor({ state: px <= 900 ? 'visible' : 'hidden' }); };
+  const fits = async label => assert.deepEqual(await one.page.evaluate(() => [...document.querySelectorAll('html,#view,[data-work-load] button,.gl-load-kpi .kpi,.gl-load-kpi .kpi *')]
+    .filter(el => el.clientWidth && el.scrollWidth - el.clientWidth > 1).map(el => [el.className, el.textContent.trim().slice(0, 40), el.clientWidth, el.scrollWidth])), [], label);
+  for (const [status, main, near, far, rights = {}, count = 0] of [
+    ['receiving', 'camera', ['receive', 'loading', 'goods'], ['costs', 'time', 'freight', 'excel', 'requests', 'work']],
+    ['shipped', 'weigh', ['scan', 'arrive', 'goods'], ['loading', 'back', 'costs', 'time', 'freight', 'excel', 'requests', 'work']],
+    ['arrived', 'weigh', ['scan', 'deliver', 'add', 'close', 'price', 'goods'], ['loading', 'costs', 'freight', 'excel', 'requests', 'work'], {}, 2],
+    ['closed', null, ['goods'], ['loading', 'arrive', 'costs', 'excel', 'requests', 'work']],
+    ['receiving', 'camera', ['receive', 'loading', 'goods'], ['time', 'excel', 'requests', 'work'], { money: false, rates: false, manage: false }],
+  ]) {
+    stage = status; can = rights; unpriced = count;
+    await one.page.setViewportSize({ width: 390, height: 844 });
+    await one.page.evaluate(() => document.querySelector('[data-work-load]')?.remove());
+    await openLoad(one.page, L54);
+    const first = [main, ...near].filter(Boolean).sort(), all = [...first, ...far].sort();
+    assert.deepEqual(await bar.locator('.btn.primary').evaluateAll((nodes, own) => nodes.map(n => n.matches(own)), KEYS[main] || 'x'), main ? [true] : [], 'One coloured button: ' + status);
+    for (const px of [900, 390, 320]) {
+      await width(px);
+      assert.deepEqual(await shown(), first, status + ' at ' + px);
+      // offsetTop: the button below the mouse is lifted by a pixel.
+      const { full, boxes } = await bar.evaluate(el => ({ full: el.offsetWidth,
+        boxes: [...el.children].filter(b => b.checkVisibility()).map(b => [b.offsetTop, b.offsetWidth, b.offsetHeight]) }));
+      if (main) assert.deepEqual([await bar.locator('button').first().evaluate((b, own) => b.matches(own), KEYS[main]), boxes[0][1]], [true, full], 'The work of the moment comes first, as wide as the page');
+      for (const top of new Set(boxes.map(b => b[0]))) {
+        const row = boxes.filter(b => b[0] === top).map(b => b[1]);
+        assert.ok(row.length <= 2 && Math.abs(row.reduce((a, b) => a + b, 7 * (row.length - 1)) - full) <= 2 && Math.max(...row) - Math.min(...row) <= 1, 'Even rows ' + JSON.stringify([status, px, row, full]));
+      }
+      assert.ok(boxes.every(b => b[2] >= 44), 'Large enough for a finger');
+      await fits(status + ' folded at ' + px);
+    }
+    assert.equal(await fold.getAttribute('aria-expanded'), 'false');
+    assert.equal(await fold.getAttribute('aria-controls'), await bar.locator('.ws-extra').getAttribute('id'));
+    await fold.click();
+    assert.equal(await fold.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(await shown(), all, status + ' unfolded');
+    await fits(status + ' unfolded');
+    await fold.click();
+    assert.deepEqual(await shown(), first, status + ' folded again');
+    for (const px of [901, 1280]) { await width(px); assert.deepEqual(await shown(), all, status + ' on a computer'); await fits(status + ' at ' + px); }
+  }
+  // The four small numbers stand in one row on a phone and the money below them keeps its place.
+  stage = 'arrived'; can = {};
+  await one.page.setViewportSize({ width: 390, height: 844 });
+  await openLoad(one.page, L54);
+  for (const [code, label] of [['ckb', 'زیاتر'], ['ar', 'المزيد'], ['en', 'More']]) {
+    await setSiteLanguage(one.page, code);
+    await one.page.waitForFunction(text => document.querySelector('[data-work-load] .ws-more-tools').textContent.trim() === text, label);
+    assert.equal(await fold.locator('.ws-icon').count(), 1);
+    for (const px of [390, 320]) {
+      await width(px);
+      const tops = await one.page.locator('.gl-load-kpi .kpi').evaluateAll(nodes => nodes.map(n => n.offsetTop));
+      assert.equal(tops.length, 8);
+      assert.equal(new Set(tops.slice(0, 4)).size, 1, 'Customers, lines, cartons and pieces in one row');
+      assert.deepEqual([tops[4] > tops[0], tops[4] === tops[5], tops[6] > tops[4], tops[6] === tops[7]], [true, true, true, true], 'Two larger numbers in a row below');
+      await fits('Numbers in ' + code + ' at ' + px);
+    }
+  }
+  assert.deepEqual(one.errors, []);
+  await one.context.close();
+  // A driver has a single tool: it needs no second tap.
+  const driver = await staffPage(browser, { tab: 'loads-erbil', overrides: {
+    'fn:staff-auth-verify': { authorized: true, staff: { ...staffProfile(), role: 'driver' } },
+    'fn:cargo-loads': (url, request) => {
+      const data = cargoLoadsMock(url, request);
+      if (data.can) data.can = { role: 'driver', money: false, rates: false, origins: [], dubai: false, erbil: false, deliver: true, manage: false, register: false };
+      return data;
+    },
+  } });
+  await openLoad(driver.page, '7a1f0000-0000-4000-8000-000000000053');
+  assert.deepEqual(await driver.page.locator('[data-work-load] button').evaluateAll(nodes => nodes.filter(n => n.checkVisibility()).map(n => n.textContent.trim())),
+    ['گەیاندن', 'ناوەڕۆکی بار', 'داگرتنی Excel']);
+  assert.deepEqual(driver.errors, []);
+  console.log('Cargo layout, dispatch times, filters, role boundaries, slow navigation, the page of one load and warehouses passed.');
 } finally {
   await browser.close();
 }

@@ -842,7 +842,12 @@
       font-size:13px!important; line-height:1.48!important; border-radius:10px!important;
     }
     .ws-staff #view .ws-cargo .ws-extra,.ws-staff #view .ws-cargo .gl-ops button:last-child:nth-child(odd) { grid-column:1/-1!important }
-    .ws-staff #view .ws-cargo .gl-ops > .ws-more-tools {
+    .ws-staff #view .ws-cargo > .section-head .actions[data-work-load] { display:flex!important; flex-flow:row wrap!important; width:100%!important }
+    .ws-staff #view .ws-cargo .actions[data-work-load] button { flex:1 1 calc(50% - 7px)!important; min-width:0!important; margin:0!important; line-height:1.48!important }
+    .ws-staff #view .ws-cargo .actions[data-work-load] > .btn.primary { flex-basis:100%!important }
+    .ws-staff #view .ws-cargo .actions[data-work-load] > .ws-more-tools + .ws-extra { flex:1 0 100%!important }
+    .ws-staff #view .ws-cargo .ws-extra > button:last-child:nth-child(odd) { grid-column:1/-1!important }
+    .ws-staff #view .ws-cargo :is(.gl-ops,[data-work-load]) > .ws-more-tools {
       grid-column:1/-1!important; display:flex!important; align-items:center!important; justify-content:space-between!important;
       padding-inline:13px!important; background:transparent!important; color:var(--ws-brand)!important; border:1px solid var(--ws-line)!important;
     }
