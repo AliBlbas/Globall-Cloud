@@ -2,6 +2,7 @@ project_id = "ahslifnthiwfkmaswjno"
 
 [auth]
 enabled = true
+enable_anonymous_sign_ins = false
 site_url = "https://globallcloud.com"
 additional_redirect_urls = [
   "https://globallcloud.com/**",
@@ -164,4 +165,28 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.business-controls]
+verify_jwt = true
+
+# Explicit gateway checks matching the existing protected services.
+[functions.control-tower]
+verify_jwt = true
+
+[functions.excel-import-control]
+verify_jwt = true
+
+[functions.staff-data-health]
+verify_jwt = true
+
+[functions.staff-shipment-control]
+verify_jwt = true
+
+[functions.staff-shipment-v5]
+verify_jwt = true
+
+
+# Source-only handlers. Having a policy must not enable a legacy route.
+[functions.shipment-tracking-update]
+verify_jwt = true
+
+[functions.warehouse-receipt-proof]
 verify_jwt = true

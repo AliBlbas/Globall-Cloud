@@ -2,10 +2,10 @@
 // one file at start, one file the first time another language is chosen, none to go back,
 // and a failed download is asked for once more, as other static files are.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, staffPage, assetOrigin } from './harness/staff-page.mjs';
 
 const origin = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
-const served = await (await fetch(new URL('/staff-os-v5.html', origin))).text();
+const served = await (await fetch(new URL('/staff-os-v5.html', assetOrigin(origin)))).text();
 const tag = served.match(/<script src="\/app\/messages-loader\.js\?v=[^"]+"((?: data-gc-messages-(?:ckb|ar|en)="[^"]+")+)><\/script>/);
 assert.ok(tag, 'the Staff page loads its messages through the loader');
 const file = Object.fromEntries([...tag[1].matchAll(/data-gc-messages-(ckb|ar|en)="(\/app\/[^"?]+)\?v=/g)].map(([, code, path]) => [code, path]));
