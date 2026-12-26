@@ -371,6 +371,11 @@ fixtures.__dbError='shipments'; r = await post('operations',{id:'1'}); ok('edito
 // ---- cargo-loads (بار): roles, money fields, Dubai receipt, Erbil arrival, prices
 h = await load('cargo-loads')
 {
+  let rejected=false;
+  try { lastModule.cleanTracking('ldel-'+'1'.repeat(42)) } catch(e) { rejected=/Local delivery label/.test(e.message) }
+  ok('local delivery invoice label is not a warehouse tracking number',rejected)
+}
+{
   const { cartonProgress } = lastModule
   const parcels = (n, scanned) => Array.from({ length:n }, (_, i) => ({ tracking_number:'JTE30000000000' + i, kind:'carrier', erbil_scanned_at:i < scanned ? '2026-12-14T10:00:00Z' : null }))
   let c = cartonProgress({ boxes:0, pieces:200 }, parcels(200, 1))

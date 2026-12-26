@@ -124,6 +124,11 @@ for (const [label, names] of cases) {
 }
 console.log(`✓ ${cases.length} warehouse receipt photo checks passed: photos with the same name are all kept.`)
 
+const localLabel=await receive(['waybill.jpg'],{tracking_number:'ldel-'+'1'.repeat(42)});
+assert.ok(localLabel.response.status>=400);
+assert.deepEqual(localLabel.uploads,[]);
+assert.deepEqual(localLabel.receipts,[]);
+console.log('✓ local delivery label cannot become a warehouse receipt.');
 const one = ['waybill.jpg']
 const fields = { tracking_number: ' ｊｔｅ 300500000001 ', label_capture_method: 'camera_barcode', scan_type: 'barcode' }
 const tracking = 'JTE300500000001'

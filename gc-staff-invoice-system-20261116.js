@@ -16,6 +16,21 @@
     newInvoice: ['پسووڵەی نوێ', 'فاتورة جديدة', 'New invoice'],
     editInvoice: ['دەستکاریی پسووڵە', 'تعديل الفاتورة', 'Edit invoice'],
     history: ['مێژووی پسووڵەکان', 'سجل الفواتير', 'Invoice history'],
+    localLabels: ['ستیکەری گەیاندنی ناوخۆیی', 'ملصقات التوصيل المحلي', 'Local delivery labels'],
+    printLabels: ['چاپی ستیکەرەکان', 'طباعة الملصقات', 'Print labels'],
+    labelCheck: ['ناو، ناونیشان و ژمارەی کارتۆنەکانم بەراورد کرد لەگەڵ باری ئامادەی ناردن.', 'تحققت من الاسم والعنوان وعدد الصناديق للشحنة المعدّة للإرسال.', 'I verified the recipient, address and actual carton count for this delivery.'],
+    labelHint: ['کۆی ئینڤۆیس تەنها لە یەکەمە؛ بە مانای پارەی وەرگرتن نییە. ئەمە تۆماری ناردن یان وەرگرتن نییە.', 'إجمالي الفاتورة على الملصق الأول فقط، وليس مبلغ التحصيل. الطباعة لا تسجّل إرسالاً أو استلاماً.', 'Invoice total appears only on label 1; not cash to collect. Printing does not record dispatch or receipt.'],
+    labelFind: ['ژمارەی تەواوی ئینڤۆیس بنووسە', 'أدخل رقم الفاتورة الكامل', 'Enter the full invoice number'],
+    labelHandoff: ['داواکاری گەیاندن', 'طلب التوصيل', 'Delivery request'],
+    labelMismatch: ['ئینڤۆیس و زانیاری گەیاندن یەک ناگرنەوە یان مۆڵەت نییە. پێش چاپ پشتڕاستی بکەرەوە.', 'لا تتطابق الفاتورة وبيانات التوصيل أو لا يوجد إذن. تحقّق قبل الطباعة.', 'Invoice and delivery details do not match, or access is unavailable. Verify before printing.'],
+    labelLinkHint: ['هاوتایی کۆدی کڕیار بە تەنها بەڵگەی ئەم بارە نییە. ژمارەی ئینڤۆیس و کارتۆنەکان بەراورد بکە.', 'رمز العميل وحده لا يثبت الشحنة. قارن رقم الفاتورة والصناديق.', 'Matching the customer code alone does not prove the shipment. Compare the invoice number and physical cartons.'],
+    labelPaperRef: ['ژمارەی ئینڤۆیس لە بەڵگەی بارەکە بنووسە', 'اكتب رقم الفاتورة من مستند الشحنة', 'Enter invoice reference from the shipment paperwork'],
+    labelActualCount: ['ژمارەی کارتۆنی ڕاستەقینە', 'عدد الصناديق الفعلي', 'Actual carton count'],
+    labelExpected: ['ژمارەی کارتۆنی ئینڤۆیس', 'عدد صناديق الفاتورة', 'Invoice carton count'],
+    labelPhoneCheck: ['تەنها مۆبایلە پشتڕاستکراوەکان هەڵبژێرە', 'اختر أرقام الهاتف المؤكدة فقط', 'Select only independently verified phone numbers'],
+    labelReview: ['ژمارەی ئینڤۆیس و کارتۆن و مۆبایلی پشتڕاستکراو پێویستن.', 'يلزم تطابق رقم الفاتورة وعدد الصناديق وهاتف مؤكد.', 'Matching invoice reference, carton count and a verified phone are required.'],
+    labelInvalid: ['ستیکەر ئامادە نەبوو. ئینڤۆیسی دەرچوو، ناونیشان، ناو، بڕ و 1–500 کارتۆنی پشتڕاستکراو پێویستن.', 'تعذّر إعداد الملصق. يلزم فاتورة صادرة واسم وعنوان ومبلغ و1–500 صندوقاً مؤكداً.', 'Cannot prepare labels: an issued invoice, name, address, total and 1–500 confirmed cartons are required.'],
+
     latest: ['گەڕان لە پسووڵە بارکراوەکان. دەتوانیت کۆنترەکانیش بهێنیت.', 'ابحث في الفواتير المحمّلة أو حمّل الأقدم.', 'Search loaded invoices or load older ones.'],
     prevPage: ['پێشوو', 'السابق', 'Previous'],
     nextPage: ['دواتر', 'التالي', 'Next'],
@@ -1129,6 +1144,89 @@
     if (!printWindow) { alert(it('popup')); return; }
     printInvoice(item, printWindow);
   };
+  // This action starts from a finance-authorized saved invoice, never a
+  // guessed customer/GC match to a cargo line or an amount typed by warehouse staff.
+  const handoffDetails = h => '<section class="gc-history-detail"><h3>'+it('labelHandoff')+'</h3><p><bdi>'+esc(h.gc)+'</bdi> · <bdi>'+esc(h.loads)+'</bdi></p><p><bdi>'+esc(h.recipient)+'</bdi> · <bdi>'+esc(h.city)+'</bdi></p><p><bdi>'+esc(h.address)+'</bdi> · <bdi dir="ltr">'+esc(h.phone)+'</bdi></p><p>'+it('labelLinkHint')+'</p></section>';
+  const deliveryPhone = v=>String(v??'').normalize('NFKC').replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)).replace(/[^0-9]/g,'').replace(/^(?:00964|964)/,'0');
+  const sameDelivery = (data,h) => {
+    const norm = v=>String(v??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+    const phone = deliveryPhone;
+    return data.code===h.gc&&norm(h.city)&&norm(data.name)&&norm(data.name)===norm(h.recipient)&&
+      norm(data.destination)&&norm(data.destination)===norm(h.address)&&phone(h.phone)&&data.phones.some(p=>phone(p)===phone(h.phone));
+  };
+  const findDeliveryInvoice = h => {
+    const owner=window.gcStaffIdentity;
+    if(!FINANCE_EDITORS.includes(role())||!/^GCN?-[A-Z0-9-]{1,30}$/.test(h?.gc||''))return;
+    const modal=openModal(handoffDetails(h)+'<form data-delivery-find><label>'+it('labelFind')+'<input class="field" name="reference" dir="ltr" required maxlength="120" autocomplete="off"></label><button class="btn primary" type="submit">'+it('search')+'</button></form>',
+      '<button type="button" class="btn" data-invoice-close>'+it('close')+'</button>',it('localLabels'));
+    const form=modal.querySelector('[data-delivery-find]');
+    form.onsubmit=e=>{e.preventDefault();if(!modal.isConnected||owner!==window.gcStaffIdentity||!FINANCE_EDITORS.includes(role()))return;
+      const reference=form.elements.reference.value.trim();if(reference)void deliveryPreview(null,{...h,reference});
+    };
+  };
+  window.gcStaffFindDeliveryInvoice=findDeliveryInvoice;
+  const deliveryPreview = async (item,handoff=null) => {
+    const owner = window.gcStaffIdentity;
+    if (!FINANCE_EDITORS.includes(role())) return;
+    const modal = openModal((handoff?handoffDetails(handoff):'')+'<p role="status" data-delivery-message>'+it('loading')+'</p><div data-delivery-preview></div>',
+      '<button type="button" class="btn" data-invoice-close>'+it('close')+'</button><button class="btn primary" type="button" data-delivery-print disabled>'+it('printLabels')+'</button>',
+      it('localLabels'));
+    const active = () => modal.isConnected && owner === window.gcStaffIdentity && FINANCE_EDITORS.includes(role());
+    const msg = modal.querySelector('[data-delivery-message]'), preview = modal.querySelector('[data-delivery-preview]'), print = modal.querySelector('[data-delivery-print]');
+    try {
+      const query=handoff?'&invoice_number='+encodeURIComponent(handoff.reference)+'&customer_gc_code='+encodeURIComponent(handoff.gc):'&invoice_id='+encodeURIComponent(item.id);
+      const [payload, labels] = await Promise.all([request(API+'?kind=invoice_label'+query,{},owner),
+        import('/app/local-delivery-labels.js?v=20261226-2')]);
+      if (!active()) return;
+      const data = labels.labelData(payload,handoff?payload?.invoice?.id:item.id);
+      if(handoff){
+        if(data.reference!==handoff.reference||!sameDelivery(data,handoff))throw Error('mismatch');
+        // The forwarding request carries a city separately from its street address.
+        // It must appear on the physical label without changing the saved invoice.
+        data.destination=handoff.city+' · '+data.destination;
+      }
+      const sheet = await labels.prepare(data);
+      if (!active()) return;
+      msg.textContent = data.cartons+' · 10×15 cm. '+it('labelHint');
+      const review=document.createElement('section');review.className='gc-history-detail';
+      review.innerHTML='<p><bdi>'+esc(data.reference)+'</bdi> · '+it('labelExpected')+': '+data.cartons+'</p>'+
+        '<label>'+it('labelPaperRef')+'<input class="field" data-delivery-paper-ref dir="ltr" maxlength="120" autocomplete="off"></label>'+
+        '<label>'+it('labelActualCount')+'<input class="field" data-delivery-actual-count inputmode="numeric" dir="ltr" maxlength="3" autocomplete="off"></label>'+
+        '<p>'+it('labelPhoneCheck')+'</p><div data-delivery-contacts></div>';
+      const ref=review.querySelector('[data-delivery-paper-ref]'),count=review.querySelector('[data-delivery-actual-count]');
+      const contactReview=review.querySelector('[data-delivery-contacts]');
+      // Keep original slots for Finance. On a handoff the request's verified
+      // contact is first, regardless of which invoice slot had the match.
+      const candidates=handoff?[data.phones.find(p=>deliveryPhone(p)===deliveryPhone(handoff.phone)),
+        data.phones.find(p=>p&&deliveryPhone(p)!==deliveryPhone(handoff.phone))||'']:data.phones;
+      const selections=candidates.map((phone,index)=>{
+        const field=document.createElement('label'),input=document.createElement('input');
+        input.type='checkbox';input.dataset.deliveryContact=String(index);input.disabled=!phone;
+        input.checked=Boolean(handoff&&index===0&&phone);
+        field.append(input,document.createTextNode(' TEL '+(index+1)+': '+(phone||'—')));contactReview.append(field);return input;
+      });
+      const confirm = document.createElement('label'), check = document.createElement('input');
+      check.type='checkbox';check.dataset.deliveryConfirm='';confirm.append(check,document.createTextNode(' '+it('labelCheck')));
+      const example = document.createElement('div');example.className='gcdl-preview';
+      const hint=document.createElement('p');hint.setAttribute('role','status');
+      const match=()=>ref.value.trim()===data.reference&&/^\d{1,3}$/.test(count.value.trim().replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)))&&Number(count.value.trim().replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)))===data.cartons;
+      const confirmed=()=>selections.map((input,i)=>input.checked?candidates[i]:'');
+      const ready=()=>active()&&match()&&confirmed().some(Boolean)&&check.checked;
+      const update=()=>{
+        labels.setContacts(sheet,confirmed());example.replaceChildren(sheet.firstElementChild.cloneNode(true));
+        if(sheet.children.length>1)example.append(sheet.children[1].cloneNode(true));
+        print.disabled=!ready();hint.textContent=match()&&confirmed().some(Boolean)?'':it('labelReview');
+      };
+      review.append(confirm,hint);preview.append(review,example);
+      review.addEventListener('input',update);
+      review.addEventListener('change',update);
+      update();
+      print.onclick = () => {
+        if (!ready()) return;
+        try { labels.print(sheet); } catch {msg.textContent=it('labelInvalid')}
+      };
+    } catch { if(active()) msg.textContent=it(handoff?'labelMismatch':'labelInvalid'); }
+  };
   const historyView = item => {
     const total = n(item.total), paid = n(item.paid_total), currency = item.currency || 'USD';
     const amount = value => `<bdi dir="ltr">${esc(money(value,currency))}</bdi>`;
@@ -1154,6 +1252,13 @@
     </div>`, `<button class="btn" data-invoice-close>${it('close')}</button><button class="btn primary" id="gcInvoiceHistoryReprint">${it('reprint')}</button>`,
     `<bdi dir="ltr">${esc(item.invoice_number || it('invoice'))}</bdi> · ${esc(item.bill_to_name || '—')}`);
     modal.querySelector('#gcInvoiceHistoryReprint').onclick = () => historyReprint(item);
+    if (['issued','paid','partially_paid','overdue'].includes(status)) {
+      const button = document.createElement('button');button.type='button';button.className='btn';button.dataset.invoiceLocalLabels='';
+      button.textContent=it('localLabels');
+      const owner=window.gcStaffIdentity;
+      button.onclick=()=>{if(modal.isConnected && owner===window.gcStaffIdentity && FINANCE_EDITORS.includes(role()))void deliveryPreview(item)};
+      modal.querySelector('.gc-invoice-modal-foot').prepend(button);
+    }
   };
   const loadHistory = async (panel, append = false) => {
     if (!panel?.isConnected || !FINANCE_EDITORS.includes(role())) return;
