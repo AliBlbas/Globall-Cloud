@@ -711,6 +711,8 @@ main { padding: 24px 28px 48px; display: block; outline: none; }
 }
 #appView [data-view=finance] .kpi strong.fin-sources > span { display:grid; min-width:0; gap:3px; }
 [data-view=finance][dir=rtl] .fin-sources { text-align:right; }
+/* Labels in joined scripts must not inherit the tighter spacing of figures. */
+[data-view=finance] :is(.fin-sources small, .fin-pending) { letter-spacing:normal; }
 [data-view=finance] .fin-sources small { color:var(--text-2); font-size:13px; font-weight:620; line-height:1.5; }
 [data-view=finance] .fin-sources [data-fin-bill-total] { border-top:1px solid var(--line); padding-top:9px; }
 [data-view=finance] [data-fin-bill-total] bdi { font-size:.92em; display:block; min-width:0; white-space:normal; overflow-wrap:anywhere; }

@@ -85,6 +85,9 @@ try {
   assert.equal(await page.locator('#finPaid [data-fin-bill-total] bdi').textContent(), '609 USD · 1,300,000 IQD');
   assert.deepEqual(await rows.first().locator('bdi').allTextContents(), ['1,240 USD', '640 USD']);
   assert.equal(await page.locator('#finDue [data-fin-bill-total] bdi').textContent(), '2,790 USD · 125,689,000 IQD');
+  const normalSpacing = selector => page.locator(selector).evaluateAll(labels => labels.length > 0 &&
+    labels.every(el => (parseFloat(getComputedStyle(el).letterSpacing) || 0) === 0));
+  assert.ok(await normalSpacing('.fin-sources small'), 'Finance headings use natural spacing');
   for (const theme of ['light', 'dark']) {
     if (await page.locator('html').getAttribute('data-theme') !== theme) await page.locator('[data-theme-toggle]').click();
     for (const width of [320, 375, 390, 430, 760, 761, 768, 1024, 1025, 1440]) {
@@ -346,6 +349,7 @@ try {
   payload.cargo_account = {lines:1,unpriced_lines:1,billed_usd:0,paid_usd:0,due_usd:0,payments:[]};
   await page.reload();
   await page.locator('#finDue .fin-pending').waitFor();
+  assert.ok(await normalSpacing('.fin-pending'), 'Awaiting-price text uses natural spacing');
   assert.ok(!/\$0|Nothing due/.test(await page.textContent('#finDue')));
   assert.equal(await page.locator('#finCargo .fin-unpriced:visible').count(),1);
   payload.cargo_account = {lines:200,unpriced_lines:1,billed_usd:12,paid_usd:18,due_usd:-6,payments:[]};
