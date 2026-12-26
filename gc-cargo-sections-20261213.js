@@ -353,7 +353,7 @@
           + '<span>بار ' + kit.ltr(l.load_code) + ' · ' + esc(kit.MODE[kit.routeOf(l).mode]?.[3] || '') + '</span>'
           + (l.shipped_at ? '<span>نێردرا ' + kit.dispatchTime(l.shipped_at) + '</span>' : '') + '</button>').join('')
         + '</section>' : '';
-    const about = erbil ? 'ئەو کاڵایانەی گەیشتوونەتە کۆگای هەولێر و هێشتا نەگەیەندراون، بە پێی بار. دوای گەیاندن لێرە دەردەچن.'
+    const about = erbil ? 'کاڵای ناو کۆگای هەولێر بە پێی بار. کاڵا دوای سپاردن بە گەیەنەر لەم لیستە دەردەچێت و ئەگەر بگەڕێتەوە دووبارە دەردەکەوێت.'
       : 'ئەو کاڵایانەی ئێستا لە کۆگای ' + PLACE[place][0] + 'ن و هێشتا نەنێردراون. کاتێک بار دەنێردرێت، لێرە دەردەچێت و دەچێتە مانیفێست.';
     const k = [['بار', n0(groups.length)], ['کڕیار', n0(customers)], ['ڕیز', n0(lines.length)], ['کارتۆن', n0(cartons)], ['کێشی تۆمارکراو', weights.length ? kit.num(weights.reduce((s, w) => s + Number(w), 0)) + ' kg' : '—']];
     if (volume > 0) k.push(['قەبارە', kit.num(volume, 3) + ' CBM']);
@@ -368,7 +368,7 @@
         + '<div class="gcs-stock-count" role="status" aria-live="polite" aria-atomic="true"><span>ڕیزی دۆزراوە</span> <bdi dir="ltr" data-wh-count></bdi>'
         + '<span data-wh-shown hidden><span>پیشاندراوە</span> <bdi dir="ltr"></bdi></span></div></div>'
         + '<div id="whResults"></div><button class="btn" type="button" data-wh-more aria-controls="whResults" hidden>پیشاندانی ڕیزی زیاتر</button>'
-        : erbil ? empty('هیچ کاڵایەکی ' + PLACE[origin][0] + ' چاوەڕێی گەیاندن نییە', 'تەنها کاڵا گەیشتووەکانی ئەم سەرچاوەیە لێرە دەردەکەون.')
+        : erbil ? empty('هیچ کاڵایەکی ' + PLACE[origin][0] + ' لە کۆگای هەولێر نییە')
         : empty('هیچ کاڵایەکی نەنێردراو لە کۆگای ' + PLACE[place][0] + ' نییە', stock.hasDispatched ? 'بارە نێردراو یان گەیشتووەکان هەن؛ لە «بارەکانی ' + PLACE[place][0] + '» بیانبینە. ئەمە بە مانای نەبوونی بار نییە.' : 'ئەمە تەنها کاڵای ناو کۆگا پیشان دەدات، نەک هەموو بارەکان.'))
       + '</div>';
     kit.fitTables(root);

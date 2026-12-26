@@ -15,7 +15,7 @@ import os from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cargoLoadsMock, installMocks, seedSession } from './harness/mock-supabase.mjs'
-import { openLoad } from './harness/staff-page.mjs'
+import { openLoad, setSiteLanguage } from './harness/staff-page.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium, webkit } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright')
@@ -191,8 +191,9 @@ try {
       summaries.push(posted.data)
       const id = posted.data.item_id, n = new Set(posted.data.trackings).size
       const c = id === ITEM_B ? custB : custA, it = lines.get(id) || { pieces: 0, boxes: 0 }
+      const total = [it.boxes && it.boxes+' کارتۆن',it.pieces && it.pieces+' دانە'].filter(Boolean).join(' · ')
       return reply(200, { ok: true, parcels: n, prealerts_waiting: id === ITEM_A ? 2 : 0, notification: c.has_account ? { linked: true, queued: true } : { linked: false, queued: false },
-        whatsapp_text: `Globall Cloud | ${c.gc_code} · ${c.name}\n✅ ${n} پارسێلت لە دوبەی وەرگیران · بار ⁦54⁩\nجۆر: ⁦SHEIN⁩\nکۆی ئەم بارە: کارتۆن: ${it.boxes} · دانە: ${it.pieces}`,
+        whatsapp_text: `Globall Cloud | ${c.gc_code} · ${c.name}\n✅ ${n} پارسێلت لە دوبەی وەرگیران · بار ⁦54⁩\nجۆر: ⁦SHEIN⁩\nکۆی ئەم جۆرە لەم بارەدا · ${total}`,
         item: { id, load_id: CARGO_L1, gc_code: c.gc_code, customer_label: c.name, item_type: 'SHEIN', boxes: it.boxes, pieces: it.pieces }, load: load54, customer: c })
     }
     const body = req.postData() || ''
@@ -367,8 +368,20 @@ try {
     && summaryCalls.filter((s) => s.item_id === ITEM_B).every((s) => s.trackings.join() === sB.trackings.join()))
   ok('the summaries use the scan session', summaryCalls.every((s) => s.session === posts[0].session))
   const summaryText = await page.locator('#glModal [data-summary]').innerText()
+  ok('a pieces-only summary never reports zero cartons', summaryText.includes('کۆی ئەم جۆرە لەم بارەدا') && !/\b0\s+کارتۆن/.test(summaryText))
   ok('the summary shows 5 and 2 parcels in English digits', summaryText.includes('5 پارسێل تۆمارکرا') && summaryText.includes('2 پارسێل تۆمارکرا') && !/[٠-٩]/.test(summaryText))
   ok('each customer has a WhatsApp button', await page.locator('#glModal [data-summary] [data-share]').count() === 2)
+  for (const [lang, saved, noAccount] of [
+    ['ar', 'تم حفظ الملخص في بوابة العميل', 'لا يوجد حساب في البوابة'],
+    ['en', 'Summary saved in the customer portal', 'No portal account'],
+    ['ckb', 'پوختەکە لە پۆرتاڵی کڕیار تۆمار کرا', 'هەژماری پۆرتاڵی نییە']
+  ]) {
+    await setSiteLanguage(page, lang)
+    const notices = await page.locator('#glModal [data-summary] .gcb-done .muted').allInnerTexts()
+    ok(`both portal statuses in the open summary switch to ${lang}`,
+      notices.some(text => text.includes(saved)) && notices.some(text => text.includes(noAccount)))
+  }
+  ok('changing language never sends a second notification', summaryCalls.length === 3)
 
   // The next customer starts fresh with the same goods type.
   await page.locator('#glModal [data-again]').click()

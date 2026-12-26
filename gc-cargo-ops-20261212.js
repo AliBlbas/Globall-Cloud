@@ -2181,9 +2181,11 @@
         if (x.error) return '<div class="gl-dup gcb-unsent" role="alert">✕ کورتەی ' + esc(x.item?.gc_code || x.item?.customer_label || '') + ' نەنێردرا: ' + esc(x.error)
           + ' <button type="button" class="btn small-btn" data-resend="' + esc(id) + '">↻ دووبارە ناردن</button></div>';
         const c = x.customer, it = x.item || {};
+        const cartons = Number(it.boxes || 0) + Number(it.shared_cartons || 0);
+        const total = [cartons && num(cartons, 0) + ' کارتۆن', Number(it.pieces) && num(it.pieces, 0) + ' دانە'].filter(Boolean);
         return '<div class="gl-done gcb-done"><div class="gl-done-head">✅ ' + U(num(x.parcels, 0)) + ' پارسێل تۆمارکرا · ' + (c ? whoHtml(c) : esc(it.customer_label || '')) + '</div>'
-          + '<div class="muted">' + esc(it.item_type || '') + ' · کۆی ئەم کڕیارە لەم بارەدا: ' + U(num(it.boxes, 0)) + ' کارتۆن · ' + U(num(it.pieces, 0)) + ' دانە'
-          + (x.notification?.queued ? ' · کڕیار بە یەک ئاگاداری لە پۆرتاڵ ئاگادار کرایەوە' : (c && !c.has_account ? ' · هەژماری پۆرتاڵی نییە' : '')) + '</div>'
+          + '<div class="muted">' + esc(it.item_type || '') + (total.length ? ' · کۆی ئەم جۆرە لەم بارەدا · ' + esc(total.join(' · ')) : '')
+          + (x.notification?.queued ? ' · پوختەکە لە پۆرتاڵی کڕیار تۆمار کرا' : (c && !c.has_account ? ' · هەژماری پۆرتاڵی نییە' : '')) + '</div>'
           + (it.gc_code && it.directory_customer_id && x.parcels ? '<button type="button" class="btn gcp-shortcut" data-pack-line="' + esc(id) + '"><span>خستنە ناو کارتۆن</span> ' + U(x.parcels) + '</button>' : '')
           + (x.prealerts_waiting ? '<div class="gl-pre">📦 ' + U(x.prealerts_waiting) + ' تراکینگی پێشوەختەی ئەم کڕیارە هێشتا نەگەیشتوون.</div>' : '')
           + (x.whatsapp_text ? '<div class="gl-wa">' + kit.waHtml(x.whatsapp_text) + '</div>'

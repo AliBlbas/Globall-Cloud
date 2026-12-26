@@ -496,6 +496,9 @@ reset()
   fixtures.cargo_parcels[0].erbil_scanned_at='2026-12-15'
   Object.assign(fixtures.gc_erbil_load_totals[0],{cartons_in_erbil:1,arrived_lines:0})
   // The older handover had no scan. It must not offset today's first scan.
+  const withCarrier = new Set()
+  Object.defineProperty(fixtures,'gc_erbil_stock_lines',{configurable:true,get:() =>
+    fixtures.gc_erbil_receipt_lines.filter(i => !i.delivered_at && !withCarrier.has(i.id))})
   fixtures.gc_erbil_stock_totals=[{ ...fixtures.gc_erbil_load_totals[0], cartons_delivered:1, stock_cartons:1 }]
   r = await stock('place=erbil&origin=dubai','warehouse_erbil')
   ok('Erbil includes the first physical scan without a line weigh-in and leaves unscanned lines out',
@@ -506,6 +509,16 @@ reset()
   r = await stock('place=erbil&origin=dubai','admin')
   ok('money staff see only payment status in the Erbil stock overview',
     r.body.items[0]?.payment_status==='paid' && !/amount_usd|rate_usd|photos|private/.test(JSON.stringify(r.body)))
+  withCarrier.add(IT1)
+  fixtures.gc_erbil_stock_totals[0].stock_cartons=0
+  r = await stock('place=erbil&origin=dubai','warehouse_erbil')
+  ok('a local carrier has custody, but the historical scan still counts toward receipt',
+    r.status===200 && !r.body.items.length && r.body.loads[0].stock_cartons===0 && r.body.loads[0].cartons_in_erbil===1)
+  withCarrier.clear()
+  fixtures.gc_erbil_stock_totals[0].stock_cartons=1
+  r = await stock('place=erbil&origin=dubai','warehouse_erbil')
+  ok('returned goods reappear in Erbil without another receipt scan',
+    r.status===200 && r.body.items.length===1 && r.body.items[0].id===IT1 && r.body.loads[0].stock_cartons===1)
   fixtures.cargo_parcels[0].delivered_at='2026-12-16'
   fixtures.gc_erbil_load_totals[0].cartons_delivered=1
   fixtures.gc_erbil_stock_totals[0].stock_cartons=0
@@ -516,6 +529,7 @@ reset()
   r = await stock('place=erbil&origin=dubai','warehouse_erbil')
   ok('an incomplete physical count is never presented as zero', r.status>=500 && !r.body.loads)
   delete fixtures.gc_erbil_stock_totals
+  delete fixtures.gc_erbil_stock_lines
   fixtures.__dbError='gc_erbil_receipt_lines'
   r = await stock('place=dubai')
   delete fixtures.__dbError
@@ -1031,9 +1045,22 @@ ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_
   { const n = notices()
     ok('cargo scan summary counts the parcels this staff member put on the line', r.status===200 && r.body.parcels===3, JSON.stringify(r))
     ok('cargo scan summary sends one portal notice keyed to the scan', n.length===1 && n[0].op==='upsert' && n[0].v.customer_user_id==='cust-user-1' && n[0].v.event_key===`cargo:${IT9}:dubai:scan:${SESSION}` && n[0].v.title.startsWith('3 پارسێلت') && n[0].v.body.includes('3 پارسێل'), JSON.stringify(n))
-    ok('cargo scan summary returns one WhatsApp text with the count and the line totals', /✅ 3 پارسێلت لە دوبەی وەرگیران/.test(r.body.whatsapp_text) && r.body.whatsapp_text.includes('کۆی ئەم بارە: کارتۆن: 0 · دانە: 3') && !/\$|IQD/.test(r.body.whatsapp_text), r.body.whatsapp_text)
+    ok('cargo scan summary shows the received pieces without an empty carton count',
+      /✅ 3 پارسێلت لە دوبەی وەرگیران/.test(r.body.whatsapp_text) && r.body.whatsapp_text.includes('کۆی ئەم جۆرە لەم بارەدا · 3 دانە')
+      && !/کارتۆن|\$|IQD/.test(r.body.whatsapp_text) && n[0].v.body.endsWith('· 3 دانە') && !n[0].v.body.includes('کارتۆن'), r.body.whatsapp_text)
     ok('cargo scan summary says how many pre-registered numbers of the customer still wait', r.body.prealerts_waiting===1 && r.body.customer?.gc_code==='GC-1001', JSON.stringify([r.body.prealerts_waiting, r.body.customer]))
     ok('cargo scan summary is written to the activity log', audited('dubai_scan_summary')?.parcels===3 && audited('dubai_scan_summary').session===SESSION, JSON.stringify(audited('dubai_scan_summary'))) }
+  for (const anchor of [IT9,IT1]) {
+    scanned()
+    for (const p of fixtures.cargo_parcels.filter(p=>p.item_id===IT9)) {
+      Object.assign(p,{packed_carton_id:IT2,packed_anchor:anchor,packed_code:'GC-1001-ABCD12345678-C001'})
+    }
+    r = await post('warehouse_uae', {action:'receive_summary',item_id:IT9,session:SESSION,trackings})
+    const totals = 'کۆی ئەم جۆرە لەم بارەدا · 1 کارتۆن · 3 دانە'
+    ok('packed scan summary counts its carton once, including on a shared line '+(anchor===IT1),
+      r.status===200 && r.body.whatsapp_text.endsWith(totals) && notices()[0]?.v.body.endsWith(totals)
+      && r.body.item.declared_boxes===0 && r.body.item.boxes+r.body.item.shared_cartons===1, JSON.stringify(r.body))
+  }
   // Parcels of the same customer and line received before (in another scan, or one by one) are
   // never counted, even if the phone lists them.
   scanned(); fixtures.cargo_parcels.push(
