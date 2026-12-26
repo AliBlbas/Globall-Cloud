@@ -283,8 +283,13 @@ try {
     assert.deepEqual(await shown(), first, status + ' folded again');
     for (const px of [901, 1280]) { await width(px); assert.deepEqual(await shown(), all, status + ' on a computer'); await fits(status + ' at ' + px); }
   }
+  // The script with the continuous camera did not load: the receive form is the coloured button.
+  stage = 'receiving'; can = {};
+  await one.page.evaluate(() => { window.gcCargoOps = { ...window.gcCargoOps, bulkReceive: undefined }; document.querySelector('[data-work-load]')?.remove(); });
+  await openLoad(one.page, L54);
+  assert.deepEqual(await bar.locator('.btn.primary').evaluateAll(nodes => nodes.map(n => n.matches('[data-receive]'))), [true]);
   // The four small numbers stand in one row on a phone and the money below them keeps its place.
-  stage = 'arrived'; can = {};
+  stage = 'arrived';
   await one.page.setViewportSize({ width: 390, height: 844 });
   await openLoad(one.page, L54);
   for (const [code, label] of [['ckb', 'زیاتر'], ['ar', 'المزيد'], ['en', 'More']]) {

@@ -333,6 +333,9 @@
     m.querySelector('.gl-modal').classList.add('gcp-dialog');
     const $=s=>m.querySelector(s), input=$('#gcLdCode'), ship=$('[data-ld-ship]'), why=$('[data-ld-why]'), own=$('[data-ld-own]');
     const focus=()=>{if(!m.inert && input && !input.disabled) input.focus({preventScroll:true});};
+    // After a tap: the field is ready for a handheld scanner a moment later. An iPhone opens its keyboard
+    // only for a field that gets the cursor within the tap, and the keyboard would cover the button.
+    const ready=()=>setTimeout(focus);
     const active=()=>m.isConnected && window.gcStaffIdentity?.id===actor;
     const queue=[];
     let cam, board, tab=edit?'missing':'checked', skip=0, stamp=0, sending=false, posting=false, timer=0, fresh=false, asking=false;
@@ -432,7 +435,7 @@
       $('[data-ld-status]').hidden=true;
       progress();
       m.querySelector('.gl-modal').scrollTop=0;
-      if(on)$('#gcLdWhyTitle').focus({preventScroll:true});else focus();
+      if(on)$('#gcLdWhyTitle').focus({preventScroll:true});else ready();
     }
     function rows(){
       const b=board, list=$('[data-ld-list]');
@@ -571,7 +574,7 @@
           title:uiText('پشکنینی بارکردن')+' · '+load.load_code,hint:uiText('تەنها بارکۆدی دەرەوەی کارتۆن سکان بکە.'),
           // A pending label is amber, never a successful scan. Keep reading while the server checks it.
           onCode:code=>enqueue(code)!==false,
-          onClose:()=>{cam=null;m.inert=false;focus();refresh(true);},
+          onClose:()=>{cam=null;m.inert=false;ready();refresh(true);},
         });
         if(!active()){ctl.stop();return;}
         cam=ctl.el.isConnected?ctl:null;

@@ -83,7 +83,9 @@ try{
   await page.waitForFunction(()=>!document.querySelector('[data-ld-ship]').disabled);
   assert.equal(checked.size,34);
   assert.equal(await page.locator('[data-ld-left]').innerText(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
-  await page.evaluate(()=>fake.opts.onClose());
+  // The field is ready for a handheld scanner again, but not within the tap: an iPhone would open its keyboard over the button.
+  assert.equal(await page.evaluate(()=>{fake.opts.onClose();return document.activeElement?.id==='gcLdCode';}),false);
+  await page.waitForFunction(()=>document.activeElement?.id==='gcLdCode');
   assert.equal(await page.locator('[data-ld-alerts] li').count(),1,'other-load warning survives intact');
   assert.deepEqual(errors,[]);
   await context.close();

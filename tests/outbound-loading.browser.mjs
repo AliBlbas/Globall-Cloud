@@ -29,7 +29,8 @@ try{
   page.setDefaultTimeout(9000);
   const el=s=>page.locator(s),click=s=>el(s).first().click();
   const shot=async name=>{if(shots)await page.screenshot({path:shots+'/'+name+'.png'});};
-  page.on('dialog',dialog=>dialog.accept());
+  const asked=[];
+  page.on('dialog',dialog=>{asked.push(dialog.message());return dialog.accept();});
   await page.route('**/functions/v1/cargo-loads**',async route=>{
     const req=route.request();
     if(req.method()!=='POST')return route.fallback();
@@ -123,6 +124,9 @@ try{
   await el('[data-loading]').waitFor({state:'detached'});
   await el('[data-status="arrived"]').first().waitFor();
   assert.equal(stage,'shipped');
+  const departures=()=>asked.filter(x=>/بنێردرێت بۆ هەولێر؟/.test(x));
+  assert.equal(departures().length,2,'one question before every departure');
+  assert(departures().every(x=>x.endsWith('\n54 · 2/2')),JSON.stringify(asked));
   // After the departure the record is one of the tools under "More" on a phone.
   const openRecord=async()=>{await click('[data-work-load] > .ws-more-tools');await click('[data-loading-open]');};
   await openRecord();
@@ -150,8 +154,12 @@ try{
   assert.equal(await ship.isDisabled(),false,'the button of a manager is never a dead end');
   assert(!/بەڕێوەبەر/.test(await line.innerText()));
   assert.equal(await why.isVisible(),false);assert.equal(await submit.isVisible(),false);
+  await scan('WRONG123');await awaitText('WRONG123');
+  await page.waitForFunction(()=>!document.querySelector('[data-ld-ship]').disabled);
   await ship.click();
   await why.waitFor();
+  assert.equal(await status.isVisible(),false,'an old alert is not about the reason');
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),'gcLdWhyTitle','a screen reader starts at the title');
   assert.equal(stage,'receiving','the first press only opens the page of the reason');
   assert.equal(await why.locator('h3').innerText(),'1 کارتۆن سکان نەکراون');
   assert.deepEqual(await why.locator('label').allInnerTexts(),['بارەکە پێشتر ڕۆیشتووە','هەموو کارتۆنەکان بارکراون، بەڵام سکان نەکراون','بارکۆدی هەندێک کارتۆن ناخوێندرێتەوە','هۆکارێکی تر']);
@@ -188,13 +196,15 @@ try{
   await page.keyboard.type(code);await page.keyboard.press('Enter');await page.waitForTimeout(150);
   assert.equal(sentReason,'','a scanner does not send the load');assert.equal(stage,'receiving');
   assert(await why.locator('input').first().isChecked());
-  await back.click();
-  await el('#gcLdCode').waitFor();
+  // The field is ready for a handheld scanner, but not within the tap: an iPhone would open its keyboard over the button.
+  assert.equal(await page.evaluate(()=>{document.querySelector('[data-ld-back]').click();return document.activeElement?.id==='gcLdCode';}),false);
+  await page.waitForFunction(()=>document.activeElement?.id==='gcLdCode');
   assert.equal(await why.isVisible(),false);assert.equal(await submit.isVisible(),false);assert(await ship.isVisible());
   await page.waitForFunction(()=>!document.querySelector('#gcLdCode').disabled);
   await ship.click();
   assert.equal(await why.locator(':checked').count(),0);
-  // Own words: five letters at least, sent without the extra spaces. They stay as they were written in every language.
+  // Own words: five letters at least, sent without the extra spaces. They stay as they were written in every language,
+  // also when the page itself uses the same words.
   await pick('هۆکارێکی تر');
   await own.waitFor();
   assert.equal(await own.evaluate(n=>n===document.activeElement),true,'the field is ready for writing');
@@ -203,26 +213,26 @@ try{
   await submit.click();
   await el('.gcld-foot .gcld-miss',{hasText:'5'}).waitFor();
   assert.equal(sentReason,'','a reason without words is not sent');assert.equal(stage,'receiving');
-  await own.fill('  بەفر   ڕێگای گرتووە ');
+  await own.fill('  گەیشتە   هەولێر ');
   assert.equal(await line.innerText(),'ناوت، کات و هۆکارەکە لە تۆماری بارەکەدا دەمێننەوە.');
   // The load changed meanwhile: nothing is lost, the manager can press again.
   refuse=[409,{error:'The load changed.',code:'loading_changed'}];
   await submit.click();
   await awaitText('گۆڕاوە');
   await page.waitForFunction(()=>!document.querySelector('[data-ld-send]').disabled);
-  assert.equal(await own.inputValue(),'  بەفر   ڕێگای گرتووە ');
+  assert.equal(await own.inputValue(),'  گەیشتە   هەولێر ');
   await submit.click();
   await el('[data-loading]').waitFor({state:'detached'});
   await el('[data-status="arrived"]').first().waitFor();
-  assert.equal(sentReason,'بەفر ڕێگای گرتووە');
+  assert.equal(sentReason,'گەیشتە هەولێر');
   await openRecord();
   await el('[data-ld-reason]').waitFor();
   assert.match(await el('#glModalTitle').innerText(),/تۆماری بارکردن/);
-  assert.match(await el('[data-ld-reason]').innerText(),/بەفر ڕێگای گرتووە/);
+  assert.match(await el('[data-ld-reason]').innerText(),/گەیشتە هەولێر/);
   assert.match(await el('[data-ld-state]').innerText(),/1 \/ 2/);
   assert.equal(await el('[data-ld-why],[data-ld-foot],[data-ld-ship]').count(),0);
   await setSiteLanguage(page,'en');
-  assert.match(await el('[data-ld-reason]').innerText(),/بەفر ڕێگای گرتووە/,'own words are never translated');
+  assert.match(await el('[data-ld-reason]').innerText(),/گەیشتە هەولێر/,'own words are never translated');
   await shot('reason-record');
   await setSiteLanguage(page,'ckb');
   // A ready reason: three presses from the page of the load, and everybody reads it in their own language.
@@ -283,6 +293,7 @@ try{
   held=null;answer();
   await page.waitForFunction(()=>!document.querySelector('[data-ld-ship]').disabled);
   assert.equal(await line.innerText(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
+  assert.equal(departures().length,2,'a reason is question enough');
   // An empty load cannot leave.
   await reopen('admin',[],{expected:0,registered:0,checked:0,ready:false,rows:[]});
   assert.equal(await line.innerText(),'هیچ کاڵایەک لەم بارەدا نییە.');
