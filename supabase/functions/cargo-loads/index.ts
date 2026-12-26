@@ -460,13 +460,21 @@ const fmt3 = (n: unknown) => {
   const v = Number(n)
   return Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 3 }) : '-'
 }
+// The session count is separate from this customer's running total for this
+// item type. Stored boxes describe intake, even after packing or reopening.
+function scanTotal(item: any) {
+  const cartons = physical(item) + Number(item.shared || 0)
+  const units = [cartons && `${cartons} کارتۆن`, Number(item.pieces) && `${item.pieces} دانە`].filter(Boolean)
+  return units.length ? ['کۆی ئەم جۆرە لەم بارەدا', ...units].join(' · ') : ''
+}
+
 export const routeLabel = (load: any) => `${MODE_KU[modeOf(load)]} · ${ORIGIN_KU[originOf(load)]} ← هەولێر`
 export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null, parcels?: number, first?: boolean } = {}) {
   const who = [item.gc_code, item.customer_label && item.customer_label !== item.gc_code ? item.customer_label : null].filter(Boolean).join(' · ')
   const head = `Globall Cloud | ${who}`
   // A camera scan of many parcels: how many came in now, and what the line holds in all.
   if (stage === 'dubai' && receipt.parcels) return [head, `✅ ${receipt.parcels} پارسێلت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`, routeLabel(load), `جۆر: ${iso(item.item_type)}`,
-    `کۆی ئەم بارە: کارتۆن: ${item.boxes} · دانە: ${item.pieces}`].join('\n')
+    scanTotal(item)].filter(Boolean).join('\n')
   if (stage === 'dubai') return [head, `✅ کاڵاکانت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`, routeLabel(load), `جۆر: ${iso(item.item_type)}`,
     `کارتۆن: ${receipt.boxes ?? item.boxes} · دانە: ${receipt.pieces ?? item.pieces}`,
     receipt.tracking ? `تراکینگ: ${iso(receipt.tracking)}` : null,
@@ -624,7 +632,9 @@ async function warehouseStock(admin: any, can: Caps, url: URL) {
     const fields = 'id,load_id,directory_customer_id,gc_code,customer_label,item_type,physical_boxes,pieces,weight_kg,dubai_weight_kg,cbm,shared'
       + (erbil ? ',scanned,delivered,expected,erbil_arrived_at,delivered_at,' + (can.money ? 'payment_status' : 'erbil_photos')
         : ',dubai_received_dates,created_at,dubai_photos')
-    let rows = admin.from('gc_erbil_receipt_lines').select(fields).in('load_id', ids)
+    // A local carrier can hold a line before final delivery. Exclude it at
+    // the database, before paging, without changing receipt history.
+    let rows = admin.from(erbil ? 'gc_erbil_stock_lines' : 'gc_erbil_receipt_lines').select(fields).in('load_id', ids)
     if (erbil) rows = rows.gt('scanned', 0).is('delivered_at', null)
     if (line) rows = rows.gt('id', line)
     // The totals view counts a mixed carton once, even if its anchor line
@@ -1564,7 +1574,7 @@ async function receiveSummary(admin: any, staff: any, can: Caps, body: any) {
   const note = parcels
     ? await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:scan:${session}`, 'cargo_dubai_received',
       `${parcels} پارسێلت لە ${ORIGIN_KU[origin]} وەرگیران`,
-      [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(item.item_type), `${parcels} پارسێل`, `کۆی ئەم بارە: ${item.boxes} کارتۆن · ${item.pieces} دانە`].join(' · '))
+      [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(item.item_type), `${parcels} پارسێل`, scanTotal(item)].filter(Boolean).join(' · '))
     : { linked: Boolean(customer?.auth_user_id), queued: false }
   // The notice is what this summary is for: if it could not be saved, the phone is told so and
   // sends the summary again. The key is the scan's, so the customer still gets one notice.
