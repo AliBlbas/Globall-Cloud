@@ -85,8 +85,12 @@ try{
       assert.ok(file.byteLength>10000);
     }
     await p.emulateMedia({media:'screen'});
+    // An iPhone says that printing has ended while its print window is still open: the report stays, unseen, until the next touch.
     await p.evaluate(()=>{window.fixturePrint=false;window.dispatchEvent(new Event('afterprint'))});
-    assert.equal(await paper.count(),0);
+    assert.deepEqual([await paper.count(),await paper.isVisible()],[1,false]);
+    await p.waitForTimeout(700);
+    await dialog.locator('.gb-body').click({position:{x:2,y:2}});
+    assert.deepEqual([await paper.count(),await p.locator('.gc-report-printing').count()],[0,0]);
     if(profile)await dialog.screenshot({path:profile+'-'+language+'.png'});
   }
   assert.equal(requests.length,1);

@@ -130,6 +130,7 @@
 .gl-dup{padding:10px 12px;border-radius:12px;border:1px solid rgba(255,113,128,.5);background:rgba(255,113,128,.1);color:#ffd9de;font-weight:700;line-height:1.8}
 .field.gl-bad{border-color:rgba(255,113,128,.75)!important;box-shadow:0 0 0 3px rgba(255,113,128,.15)!important}
 .gl-parcels{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-4px 0 10px;font-size:11px}
+[data-line-receipts]+.gl-parcels{margin-top:10px}
 #glModal .gl-scan{background:rgba(99,232,182,.05)!important;border:1px solid rgba(99,232,182,.3)!important}
 #glModal .gl-dup{color:#ffd9de!important}
 .gl-loose{flex-basis:100%;margin-top:4px;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,211,125,.55);background:rgba(255,211,125,.12);color:#ffe2a3;font-weight:700;line-height:1.7}

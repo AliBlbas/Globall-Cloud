@@ -152,7 +152,7 @@ try {
     for(const [theme,currency] of [['classic','USD'],['modern','USD'],['gold','IQD']]){
       const html = await p.evaluate(data=>{
         let text = '';
-        window.gcInvoicePrint(data,{document:{open(){},write(chunk){text += chunk},close(){}}});
+        window.gcInvoicePrint(data,{closed:true,addEventListener(){},document:{open(){},write(chunk){text += chunk},close(){}}});
         return text;
       },{...inv,theme,currency,bill_to_name:'<em>Unsafe</em>',notes:'Never print these internal notes'});
       assert.ok(html.includes(`<html lang="${code}" dir="${dir}">`));

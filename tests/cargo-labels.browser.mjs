@@ -68,6 +68,8 @@ async function open({ boxes = 0, pieces = 0, courier = 0, stickers = 0, name = '
   await openLoad(p, L);
   await p.evaluate(id => { void window.gcCargoKit.openItem(id); }, ITEM);
   await p.locator('#glModal [data-edit]').waitFor({ state: 'attached' });
+  assert.deepEqual(await p.evaluate(() => [...document.querySelector('#glModal .gl-modal-body').children].filter(n => n.getClientRects().length).flatMap((n, i, all) =>
+    i && n.getBoundingClientRect().top < all[i - 1].getBoundingClientRect().bottom ? [(all[i - 1].className || all[i - 1].tagName) + ' < ' + (n.className || n.tagName)] : [])), [], 'no part lies on the one above it');
   const card = p.locator('#glModal .gl-stickers');
   return { p, s, errors, context, posts, dialogs, card, names: card.locator('[data-lb-names]'), make: card.locator('[data-stk-new]'), extra: card.locator('[data-lb-extra]'),
     prints: n => p.waitForFunction(x => window.prints.length === x, n).then(() => p.evaluate(() => window.prints.at(-1))),
