@@ -246,6 +246,46 @@ try {
     assert.equal(await page.locator('#kpiDue').textContent(), 'لا شيء مستحق', 'the home page says it in words');
     assert.equal(await page.locator('#invoiceList [data-pay-invoice]').count(), 0);
   }
+  // A confirmed empty cargo account, an unavailable one and an open invoice
+  // are independent. Do not treat a failed read as a customer with no debt.
+  payload.cargo_account_unavailable = true;
+  await page.setViewportSize({ width:320, height:844 });
+  await page.reload();
+  const cargoRetry = page.locator('#finCargo [data-cargo-retry]');
+  await cargoRetry.waitFor();
+  for (const [lang, message, retry] of [
+    ['ckb','باڵانسی بار بەردەست نییە','دووبارە هەوڵ بدەوە'],
+    ['ar','رصيد الشحن غير متاح','إعادة المحاولة'],
+    ['en','Cargo balance unavailable','Retry']
+  ]) {
+    await switchSiteLanguage(lang);
+    assert.equal(await page.textContent('#kpiDue'), message);
+    assert.equal(await page.textContent('#finCargo [role=status]'), message);
+    assert.equal(await cargoRetry.innerText(), retry);
+    assert.equal(await page.locator('#finCargo .is-clear, #kpiDue .is-clear').count(), 0);
+    assert.ok(await page.locator('#finCargo').evaluate(card => card.scrollWidth <= card.clientWidth+1));
+  }
+  payload.invoices = [iqPartial];
+  await cargoRetry.click();
+  await page.waitForFunction(() => document.querySelector('#kpiDue').textContent.includes('640'));
+  assert.match(await page.textContent('#kpiDue'), /Invoices.*640.*Cargo balance unavailable/);
+  assert.equal(await page.locator('#finCargo [data-cargo-retry]').count(), 1);
+  payload.cargo_account_unavailable = false;
+  payload.invoices = [];
+  payload.cargo_account = { billed_usd:80, paid_usd:64, due_usd:null, payments:[] };
+  await cargoRetry.click();
+  await page.waitForFunction(() => document.querySelector('#kpiDue').textContent === 'Cargo balance unavailable');
+  payload.cargo_account.due_usd = 16;
+  payload.cargo_account.payment_count = 64;
+  payload.cargo_account.payments = Array.from({length:60}, () => ({ amount:1, currency:'USD', received_on:'2026-12-05', method:'cash' }));
+  await cargoRetry.click();
+  const recent = page.locator('#finCargo .cargo-payments summary');
+  await recent.waitFor();
+  assert.match(await page.textContent('#kpiDue'), /16/);
+  assert.match(await recent.innerText(), /Most recent payments.*60\s*\/\s*64/);
+  assert.equal(await page.locator('#finCargo .cargo-payments li').count(), 60);
+  assert.equal(await cargoRetry.count(), 0);
+  assert.deepEqual(calls.map(c => c.action), ['create', 'status', 'cancel']);
   assert.deepEqual(errors, []);
   console.log('Customer finance passed for all three languages, both themes, invoice filters, credit, voids, currency rules, print details and checkout races.');
 } finally {

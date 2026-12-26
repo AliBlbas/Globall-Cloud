@@ -847,6 +847,15 @@
     }
   };
 
+  const cargoAccountUnavailable = () => {
+    const account = data().cargo_account;
+    if (data().cargo_account_unavailable === true) return true;
+    if (account == null) return false;
+    return !['billed_usd', 'paid_usd', 'due_usd'].every(key => {
+      const value = account[key];
+      return (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value));
+    });
+  };
   // Invoices and the account for loads are two accounts. They are shown one below the other, never added.
   const renderDue = () => {
     const node = byId('kpiDue');
@@ -855,6 +864,11 @@
     const invoices = Object.keys(due).filter((currency) => due[currency] > 0).map((currency) => money(due[currency], currency));
     const loads = Number(data().cargo_account?.due_usd) > 0 ? [usd(data().cargo_account.due_usd)] : [];
     const amount = (list) => list.map((value) => `<b>${ltrText(value)}</b>`).join('');
+    if (cargoAccountUnavailable()) {
+      const known = invoices.length ? `<p><small>${ct('پسووڵەکان', 'الفواتير', 'Invoices')}</small> ${amount(invoices)}</p>` : '';
+      node.innerHTML = known + `<b class="is-open">${ft('cargoUnavailable')}</b>`;
+      return;
+    }
     node.innerHTML = invoices.length && loads.length
       ? `<p><small>${ct('پسووڵەکان', 'الفواتير', 'Invoices')}</small> ${amount(invoices)}</p><p><small>${ct('بارەکان', 'الشحنات', 'Loads')}</small> ${amount(loads)}</p>`
       : invoices.length || loads.length ? amount([...invoices, ...loads])
@@ -1629,8 +1643,17 @@
     const payments = Array.isArray(acc?.payments) ? acc.payments : [];
     const due = Number(acc?.due_usd) || 0;
     const box = byId('finCargo'), opened = box.querySelector('details')?.open;
+    if (!state.accountBlocked && state.data && cargoAccountUnavailable()) {
+      box.hidden = false;
+      box.innerHTML = `<p class="eyebrow">${ft('cargo')}</p><strong role="status">${ft('cargoUnavailable')}</strong>
+        <p class="fine">${ft('cargoRetryHint')}</p>
+        <button type="button" class="btn" data-reload data-cargo-retry>${ft('retry')}</button>`;
+      return;
+    }
     box.hidden = state.accountBlocked || !acc || !(Number(acc.billed_usd) > 0 || payments.length || Number(acc.unpriced_lines) > 0);
     if (box.hidden) { box.replaceChildren(); return; }
+    const recent = Number.isSafeInteger(acc.payment_count) && acc.payment_count > payments.length;
+    const shown = num(payments.length, 0) + (recent ? ' / ' + num(acc.payment_count, 0) : '');
     box.innerHTML = `<div class="cargo-account-head">
         <div><p class="eyebrow">${ft('cargo')}</p><strong class="${due > 0 ? 'is-due' : 'is-clear'}">${due ? `${ft(due > 0 ? 'balance' : 'credit')} ${ltrText(usd(Math.abs(due)))}` : ft('noDebt')}</strong></div>
         <dl class="facts">
@@ -1640,7 +1663,7 @@
       </div>
       <p class="fine">${ft('cargoHint')}</p>
       ${Number(acc.unpriced_lines) > 0 ? `<p class="fine">${ltrText(num(acc.unpriced_lines, 0))} ${ft('unpriced')}</p>` : ''}
-      ${payments.length ? `<details class="cargo-payments" ${opened ? 'open' : ''}><summary>${ft('payments')} (${ltrText(num(payments.length, 0))})</summary><ul>${payments.map(payment => `<li><span>${esc(finDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(ft(payment.method) || ft('other'))}${payment.load_code ? ` · ${ft('load')} ${ltrText(payment.load_code)}` : ''}</small>${payment.id&&Number(payment.amount)>0?pdfControl('cargo_receipt',payment.id):''}</li>`).join('')}</ul></details>` : ''}`;
+      ${payments.length ? `<details class="cargo-payments" ${opened ? 'open' : ''}><summary>${ft(recent ? 'recentPayments' : 'payments')} (${ltrText(shown)})</summary><ul>${payments.map(payment => `<li><span>${esc(finDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(ft(payment.method) || ft('other'))}${payment.load_code ? ` · ${ft('load')} ${ltrText(payment.load_code)}` : ''}</small>${payment.id&&Number(payment.amount)>0?pdfControl('cargo_receipt',payment.id):''}</li>`).join('')}</ul></details>` : ''}`;
   };
   /* Pre-alerts: tracking numbers the customer registers before the parcel reaches the
      warehouse (customer-self prealert_add / prealert_cancel). The origin scan matches
@@ -1920,6 +1943,9 @@
     unconfirmed: ['پشتڕاست نەکراوەتەوە', 'غير مؤكدة', 'Unconfirmed'],
     loadError: ['زانیارییەکان بار نەبوون. دووبارە هەوڵ بدەوە.', 'تعذّر تحميل البيانات. حاول مجدداً.', 'Could not load the data. Try again.'],
     retry: ['دووبارە هەوڵ بدەوە', 'إعادة المحاولة', 'Retry'],
+    cargoUnavailable: ['باڵانسی بار بەردەست نییە', 'رصيد الشحن غير متاح', 'Cargo balance unavailable'],
+    cargoRetryHint: ['نەتوانرا حسابی بارەکان پشتڕاست بکرێتەوە. بۆ بینینی باڵانس و وەسڵەکان دووبارە هەوڵ بدەوە.', 'تعذّر التحقق من حساب الشحن. أعد المحاولة لعرض الرصيد والإيصالات.', 'We couldn’t verify your cargo account. Retry to see your balance and receipts.'],
+    recentPayments: ['دوایین پارەدانەکان', 'أحدث الدفعات', 'Most recent payments'],
     cargo: ['هەژماری بارەکان', 'حساب الشحن', 'Cargo account'],
     unpriced: ['جۆری کاڵا هێشتا نرخی بۆ دانەنراوە و لە کۆی گشتیدا نییە.', 'من بنود الشحن لم تُسعّر بعد وليست ضمن الإجمالي.', 'cargo items are awaiting pricing and excluded from the total.'],
     credit: ['باڵانسی زیادە', 'رصيد دائن', 'Credit balance'],
@@ -3704,7 +3730,7 @@
       if (d.themeToggle !== undefined) return toggleTheme();
       if (d.reload !== undefined) {
         busy(target, true);
-        return load().then((ok) => { if (ok && !state.workspace?.stale) toast('داتاکان نوێ کرانەوە.','','refresh'); }).catch(() => {}).finally(() => busy(target, false));
+        return load().then((ok) => { if (ok && !state.workspace?.stale && !(d.cargoRetry !== undefined && cargoAccountUnavailable())) toast('داتاکان نوێ کرانەوە.','','refresh'); }).catch(() => {}).finally(() => busy(target, false));
       }
       if (d.copy !== undefined) return copyText(d.copy);
       if (d.addressRetry !== undefined) {
