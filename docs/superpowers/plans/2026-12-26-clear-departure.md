@@ -19,21 +19,21 @@
 
 ### Task 1: the window "Check and send"
 Files: `gc-cargo-ops-20261212.js` (`loading`), `gc-staff-cargo-loads-20261211.css`, `gc-staff-cargo-loads-20261211.js` (name of the button), `app/messages-staff.js`; tests `outbound-loading`, `loading-network`.
-- [ ] Tests first: foot on the screen at 390 and 320 px, line and numbers, warehouse / manager, reason page, back, own words, three languages, record.
-- [ ] Build, run, break on purpose.
+- [x] Tests first: foot on the screen at 390 and 320 px, line and numbers, warehouse / manager, reason page, back, own words, three languages, record.
+- [x] Build, run, break on purpose.
 
 ### Task 2: the page of one load
 Files: `gc-staff-cargo-loads-20261211.js` (`drawLoad`), `app/staff-workspace.js` (`enhanceCargo`), `app/staff-workspace.css`; test `cargo-responsive`.
-- [ ] Tests first: one coloured button, folded tools at 900 and visible at 901 px, nothing lost, small numbers in one row.
-- [ ] Build, run, break on purpose.
+- [x] Tests first: one coloured button, folded tools at 900 and visible at 901 px, nothing lost, small numbers in one row.
+- [x] Build, run, break on purpose.
 
 ### Task 3: end of the weighing
 Files: `gc-cargo-ops-20261212.js` (`weigh`), css; test `erbil-weigh`.
-- [ ] Tests first, build, break on purpose.
+- [x] Tests first, build, break on purpose.
 
 ### Task 4: a used load number
 Files: `gc-staff-cargo-loads-20261211.js` (`newLoad`); test `cargo-responsive`.
-- [ ] Tests first, build, break on purpose.
+- [x] Tests first, build, break on purpose.
 
 ### Task 5: everything together
 - [ ] All Chromium suites, WebKit for the changed ones, `npm test`, contracts, pictures before and after, pull request as a draft.

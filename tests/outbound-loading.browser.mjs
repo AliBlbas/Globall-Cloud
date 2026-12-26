@@ -6,7 +6,7 @@ const browser=await launchStaffBrowser();
 const id='7a1f0000-0000-4000-8000-000000000054',code='GC-340-BBAA55667788-C001',other='JTE30000000010';
 const shots=process.env.GC_RECEIPT_SHOTS;
 // The normal way first: a warehouse account, which can send a load only when every carton is scanned.
-let page,stage='receiving',scans=[],busy=false,shipAttempts=0,seen=new Set([other]),fail=false,role='warehouse_uae',sentReason='',record=null,counts={},refuse=null;
+let page,stage='receiving',scans=[],busy=false,shipAttempts=0,seen=new Set([other]),fail=false,role='warehouse_uae',sentReason='',record=null,counts={},refuse=null,held=null;
 function fixture(url,req){
   const view=url.searchParams.get('view');
   const out=cargoLoadsMock(url,req);
@@ -53,7 +53,7 @@ try{
     busy=true;
     const t=data.tracking;
     scans.push(t);
-    await new Promise(ok=>setTimeout(ok,65));busy=false;
+    await new Promise(ok=>setTimeout(ok,65));await held;busy=false;
     if(fail){fail=false;return reply(503,{error:'Unavailable'});}
     const result=action==='undo_loading'?'unloaded':seen.has(t)?'duplicate':t==='WRONG123'?'other':t==='INSIDE123'?'inner':t==='HOLD123'?'held':'loaded';
     if(result==='loaded')seen.add(t);
@@ -123,7 +123,9 @@ try{
   await el('[data-loading]').waitFor({state:'detached'});
   await el('[data-status="arrived"]').first().waitFor();
   assert.equal(stage,'shipped');
-  await click('[data-loading-open]');
+  // After the departure the record is one of the tools under "More" on a phone.
+  const openRecord=async()=>{await click('[data-work-load] > .ws-more-tools');await click('[data-loading-open]');};
+  await openRecord();
   await el('[data-ld-list] article').first().waitFor();
   assert.equal(await el('[data-ld-list] article').count(),2);
   assert.match(await el('[data-ld-state]').innerText(),/Dispatch tester/);
@@ -213,7 +215,7 @@ try{
   await el('[data-loading]').waitFor({state:'detached'});
   await el('[data-status="arrived"]').first().waitFor();
   assert.equal(sentReason,'بەفر ڕێگای گرتووە');
-  await click('[data-loading-open]');
+  await openRecord();
   await el('[data-ld-reason]').waitFor();
   assert.match(await el('#glModalTitle').innerText(),/تۆماری بارکردن/);
   assert.match(await el('[data-ld-reason]').innerText(),/بەفر ڕێگای گرتووە/);
@@ -229,7 +231,7 @@ try{
   await el('[data-loading]').waitFor({state:'detached'});
   assert.equal(sentReason,'هەموو کارتۆنەکان بارکراون، بەڵام سکان نەکراون');
   await el('[data-status="arrived"]').first().waitFor();
-  await click('[data-loading-open]');
+  await openRecord();
   await el('[data-ld-reason]').waitFor();
   await setSiteLanguage(page,'en');
   assert.match(await el('[data-ld-reason]').innerText(),/Every carton is loaded, but not scanned/);
@@ -270,6 +272,17 @@ try{
   assert.equal(stage,'receiving');
   await page.waitForFunction(()=>!document.querySelector('[data-ld-send]').disabled);
   assert(await why.locator('input').first().isChecked());
+  // A scan is on its way: the numbers are not known yet, so the button waits for the answer.
+  await reopen('admin');
+  assert(await ship.isEnabled());
+  let answer;held=new Promise(ok=>{answer=ok;});
+  await scan(code);
+  await page.waitForFunction(()=>document.querySelector('[data-ld-ship]').disabled);
+  await page.waitForTimeout(200);
+  assert(await ship.isDisabled(),'not while a scan is on its way');
+  held=null;answer();
+  await page.waitForFunction(()=>!document.querySelector('[data-ld-ship]').disabled);
+  assert.equal(await line.innerText(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
   // An empty load cannot leave.
   await reopen('admin',[],{expected:0,registered:0,checked:0,ready:false,rows:[]});
   assert.equal(await line.innerText(),'هیچ کاڵایەک لەم بارەدا نییە.');
