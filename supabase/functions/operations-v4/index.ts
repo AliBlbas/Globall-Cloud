@@ -153,12 +153,28 @@ async function customers(admin:any,staff:any=null){
    .order('id',{ascending:true})
    .range(start,start+pageSize-1),staff);
  // The directory and the first shipments page do not depend on each other: read them together.
- const [{data,error},firstPage]=await Promise.all([
-  admin.from('customer_directory').select('*').order('created_at',{ascending:false}).limit(2000),
-  shipmentPage(0)
- ]);
- if(error)throw error;
- const rows:any[]=data||[];
+ const directory=async()=>{
+  const records:any[]=[];
+  const seen=new Set<string>();
+  // PostgREST may cap a response even if the caller asks for 2,000 rows.
+  // A deterministic order handles imports whose created_at values are equal.
+  for(let offset=0;offset<100000;){
+   const {data,error}=await admin.from('customer_directory').select('*')
+     .order('created_at',{ascending:false}).order('id',{ascending:false})
+     .range(offset,offset+pageSize-1);
+   if(error)throw error;
+   if(!Array.isArray(data))throw new Error('Customer directory unavailable');
+   for(const row of data){
+    if(!row?.id||seen.has(row.id))throw new Error('Customer directory changed, refresh the list');
+    seen.add(row.id);
+    records.push(row);
+   }
+   if(data.length<pageSize)return records;
+   offset+=data.length;
+  }
+  throw new Error('Customer directory exceeded the report size');
+ };
+ const [rows,firstPage]=await Promise.all([directory(),shipmentPage(0)]);
  const byId=new Map<string,any>();
  const byCode=new Map<string,any>();
  const normalizeCode=(value:any)=>String(value??'').normalize('NFKC').trim().toUpperCase().replace(/\s+/g,'');
@@ -196,6 +212,28 @@ async function customers(admin:any,staff:any=null){
   }
  }
  throw new Error('Customer summary reached the shipment safety limit; use a paginated report for more than 100,000 shipments');
+}
+// The caller supplies only a page anchor or an alert ID. Audience and staff
+// identity are checked again next to the row in the database.
+async function staffInbox(a:any,filter:string,before:string|null,mark:string|null=null){
+ if(!a.staff?.is_active||!STAFF_ROLES.has(String(a.staff.role)))throw new Error('Staff permission required')
+ if(!['all','unread'].includes(filter)||(before!==null&&!UUID.test(before))||
+    (mark!==null&&!UUID.test(mark)))throw new Error('Invalid alert request')
+ const {data,error}=await a.admin.rpc('gc_staff_alerts_v1',{
+   p_staff:a.staff.id,p_filter:filter,p_before:before,p_mark:mark
+ })
+ if(error?.message==='gc_forbidden')throw new Error('Staff permission required')
+ if(error?.message==='gc_alert_changed')throw new Error('Alert not found')
+ if(error?.message==='gc_invalid')throw new Error('Invalid alert request')
+ if(error||!data)throw new Error('Alert service unavailable')
+ if(mark!==null){
+  if(data.ok!==true||data.id!==mark)throw new Error('Unconfirmed alert acknowledgement')
+ }else if(!Array.isArray(data.items)||data.items.length>8||
+   !Number.isSafeInteger(data.unread)||!Number.isSafeInteger(data.total)||data.total<data.unread||
+   data.unread<0||data.filter!==filter||data.before!==before||typeof data.more!=='boolean'){
+  throw new Error('Alert service unavailable')
+ }
+ return data
 }
 async function alerts(admin:any,staff:any){const {data,error}=await admin.from('staff_alerts').select('*').order('created_at',{ascending:false}).limit(200);if(error)throw error;const role=String(staff?.role||'');return (data||[]).filter((x:any)=>!x.audience_role||x.audience_role===role)}
 async function pricing(admin:any){const [rates,fx,rules]=await Promise.all([admin.from('pricing_rates').select('*').order('origin_key').order('transport_mode').order('product_type'),admin.from('exchange_rates').select('*').order('created_at',{ascending:false}).limit(20),admin.from('pricing_rules').select('*').order('created_at',{ascending:false})]);if(rates.error)throw rates.error;if(fx.error)throw fx.error;if(rules.error)throw rules.error;return {rates:rates.data||[],exchange_rates:fx.data||[],rules:rules.data||[]}}
@@ -244,7 +282,7 @@ async function post(req:Request,a:any){
  if(action==='pricing_update'){const id=text(data.id);const patch:any={amount:Number(data.amount),transit_min_days:data.transit_min_days==null?null:Number(data.transit_min_days),transit_max_days:data.transit_max_days==null?null:Number(data.transit_max_days),is_active:data.is_active!==false,notes:text(data.notes),updated_by:a.staff.id,updated_at:new Date().toISOString()};const {data:row,error}=await a.admin.from('pricing_rates').update(patch).eq('id',id).select('*').single();if(error)throw error;await a.admin.from('staff_activity_log').insert({staff_id:a.staff.id,staff_name:a.staff.full_name,action:'pricing.update',target_id:id,details:JSON.stringify({amount:patch.amount})});return {rate:row}}
  if(action==='fx_update'){const value=Number(data.usd_to_iqd);if(!Number.isFinite(value)||value<=0)throw new Error('Invalid USD/IQD rate');const {data:row,error}=await a.admin.from('exchange_rates').insert({usd_to_iqd:value,source:text(data.source)||'manual',effective_on:new Date().toISOString().slice(0,10)}).select('*').single();if(error)throw error;await a.admin.from('staff_activity_log').insert({staff_id:a.staff.id,staff_name:a.staff.full_name,action:'exchange_rate.update',target_id:row.id,details:JSON.stringify({usd_to_iqd:value})});return {rate:row}}
  if(action==='alert_create'){const {data:row,error}=await a.admin.from('staff_alerts').insert({kind:text(data.kind)||'info',title:text(data.title)||'Alert',body:text(data.body),entity_type:text(data.entity_type),entity_id:text(data.entity_id),action_url:text(data.action_url),severity:text(data.severity)||'normal',audience_role:text(data.audience_role)||null}).select('*').single();if(error)throw error;return {alert:row}}
- if(action==='alert_read'){const {data:row,error}=await a.admin.from('staff_alerts').select('read_by').eq('id',text(data.id)).single();if(error)throw error;const readBy=Array.isArray(row.read_by)?row.read_by:[];if(!readBy.includes(a.staff.id))readBy.push(a.staff.id);const r=await a.admin.from('staff_alerts').update({read_by:readBy}).eq('id',text(data.id));if(r.error)throw r.error;return {ok:true}}
+ if(action==='alert_read')return await staffInbox(a,'unread',null,text(data.id).toLowerCase())
  if(action==='shipment_update'){const id=text(data.id);const patch:any={status:text(data.status),operational_status:text(data.operational_status||data.status),transport_mode:text(data.transport_mode),origin_warehouse:text(data.origin_warehouse),destination_warehouse:text(data.destination_warehouse),cargo_description:text(data.cargo_description),carton_count:Number(data.carton_count||0),actual_weight_kg:data.actual_weight_kg==null?null:Number(data.actual_weight_kg),length_cm:data.length_cm==null?null:Number(data.length_cm),width_cm:data.width_cm==null?null:Number(data.width_cm),height_cm:data.height_cm==null?null:Number(data.height_cm),volumetric_weight_kg:data.length_cm&&data.width_cm&&data.height_cm?Number(data.length_cm)*Number(data.width_cm)*Number(data.height_cm)/6000:null,chargeable_weight_kg:data.chargeable_weight_kg==null?null:Number(data.chargeable_weight_kg),updated_at:new Date().toISOString()};if(patch.chargeable_weight_kg==null)patch.chargeable_weight_kg=Math.max(Number(patch.actual_weight_kg||0),Number(patch.volumetric_weight_kg||0));const {data:row,error}=await a.admin.from('shipments').update(patch).eq('id',id).select('*').single();if(error)throw error;const ev=await a.admin.from('shipment_tracking_events').insert({shipment_id:id,status_key:patch.status||row.status||'received_origin',title:'Shipment نوێکرایەوە',note:text(data.note)||`دۆخی بار لەلایەن ${a.staff.full_name} نوێکرایەوە.`,location_label:row.current_location_label||row.origin_warehouse||null,created_by:a.staff.id,created_by_name:a.staff.full_name,is_public:true}).select('id').single();if(ev.error)throw ev.error;await a.admin.from('staff_activity_log').insert({staff_id:a.staff.id,staff_name:a.staff.full_name,action:'shipment.update',target_id:id,details:JSON.stringify({...patch,tracking_event_id:ev.data.id})});return {shipment:row,tracking_event_id:ev.data.id}}
  if(action==='chat_send'){
   const bodyText=text(data.body); if(!bodyText||bodyText.length>4000)throw new Error('Message must be between 1 and 4000 characters');
@@ -260,4 +298,8 @@ async function post(req:Request,a:any){
  }
  throw new Error('Unsupported action')
 }
-Deno.serve(async(req)=>{if(req.method==='OPTIONS')return new Response(null,{headers:cors(req)});try{const a=await actor(req);if(req.method==='POST')return json(req,await post(req,a));const u=new URL(req.url);const kind=text(u.searchParams.get('kind'))||'overview';const staffOnly=['shipments','shipment','customers','alerts','pricing','finance','chat'];if(staffOnly.includes(kind)&&(!a.staff?.is_active||!STAFF_ROLES.has(String(a.staff.role))))throw new Error('Staff permission required');if(kind==='shipments'){const pageRaw=Number(u.searchParams.get('page'));const pageSizeRaw=Number(u.searchParams.get('page_size'));const page=Number.isInteger(pageRaw)&&pageRaw>0?Math.min(10000,pageRaw):1;const pageSize=Number.isInteger(pageSizeRaw)&&pageSizeRaw>0?Math.min(500,pageSizeRaw):500;return json(req,await listShipments(a.admin,gc(u.searchParams.get('gc'))||undefined,page,pageSize,a.staff))}if(kind==='shipment')return json(req,await shipmentDetail(a.admin,text(u.searchParams.get('id')),a.staff));if(kind==='customers')return json(req,{items:await customers(a.admin,a.staff)});if(kind==='alerts')return json(req,{items:await alerts(a.admin,a.staff)});if(kind==='pricing')return json(req,await pricing(a.admin));if(kind==='finance'){if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required');return json(req,await finance(a.admin))}if(kind==='chat')return json(req,await chat(req,a));return json(req,{ok:true,service:'operations-v4',time:new Date().toISOString()})}catch(e){const m=e instanceof Error?e.message:String(e);const s=/Unauthorized/i.test(m)?401:/permission|Forbidden/i.test(m)?403:/not found|required|Invalid|Unsupported action/i.test(m)?400:500;return json(req,{error:m},s)}})
+Deno.serve(async(req)=>{if(req.method==='OPTIONS')return new Response(null,{headers:cors(req)});try{const a=await actor(req);if(req.method==='POST')return json(req,await post(req,a));const u=new URL(req.url);const kind=text(u.searchParams.get('kind'))||'overview';const staffOnly=['shipments','shipment','customers','alerts','pricing','finance','chat'];if(staffOnly.includes(kind)&&(!a.staff?.is_active||!STAFF_ROLES.has(String(a.staff.role))))throw new Error('Staff permission required');if(kind==='shipments'){const pageRaw=Number(u.searchParams.get('page'));const pageSizeRaw=Number(u.searchParams.get('page_size'));const page=Number.isInteger(pageRaw)&&pageRaw>0?Math.min(10000,pageRaw):1;const pageSize=Number.isInteger(pageSizeRaw)&&pageSizeRaw>0?Math.min(500,pageSizeRaw):500;return json(req,await listShipments(a.admin,gc(u.searchParams.get('gc'))||undefined,page,pageSize,a.staff))}if(kind==='shipment')return json(req,await shipmentDetail(a.admin,text(u.searchParams.get('id')),a.staff));if(kind==='customers')return json(req,{items:await customers(a.admin,a.staff)});if(kind==='alerts'&&u.searchParams.has('inbox')){
+   const before=u.searchParams.get('before');
+   return json(req,await staffInbox(a,text(u.searchParams.get('inbox')),before===null?null:text(before).toLowerCase()));
+ }
+ if(kind==='alerts')return json(req,{items:await alerts(a.admin,a.staff)});if(kind==='pricing')return json(req,await pricing(a.admin));if(kind==='finance'){if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required');return json(req,await finance(a.admin))}if(kind==='chat')return json(req,await chat(req,a));return json(req,{ok:true,service:'operations-v4',time:new Date().toISOString()})}catch(e){const m=e instanceof Error?e.message:String(e);const s=/Unauthorized/i.test(m)?401:/permission|Forbidden/i.test(m)?403:/not found|required|Invalid|Unsupported action/i.test(m)?400:500;return json(req,{error:m},s)}})

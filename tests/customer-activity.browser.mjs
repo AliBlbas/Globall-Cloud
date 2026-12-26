@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
+import {launchStaffBrowser,staffPage,setSiteLanguage} from './harness/staff-page.mjs';
 import {customerPayload,seedSession,installMocks} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser(),baseURL=new URL(process.env.GC_SITE_URL||'http://127.0.0.1:8798').origin;
 const sample=customerPayload(),item=sample.shipments[0].id,ref='TEST-4567',at='2026-12-16T21:40:00.000Z';
@@ -59,7 +59,7 @@ try{
  await review.locator('[data-ratings=low]').click();await review.locator('form[data-review]').waitFor();
  await fit(staff.page);assert.equal(await review.locator('img').count(),0);assert.match(await review.innerText(),/Check delivery <img/);
  await review.locator('[name=note]').fill('Follow up via support');
- await staff.page.evaluate(()=>window.GCLocale.set('ar'));await fit(staff.page);
+ await setSiteLanguage(staff.page,'ar');await fit(staff.page);
  await review.locator('button[type=submit]').click();await review.locator('.gb-success').waitFor();
  assert.equal(writes.length,2);assert.equal(writes[1].rating,item);assert.equal(writes[1].note,'Follow up via support');
  assert.deepEqual(staff.errors,[]);await staff.context.close();

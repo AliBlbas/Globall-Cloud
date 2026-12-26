@@ -205,6 +205,44 @@ await check('customers: a directory error is reported, then a shipments error', 
   assert.equal((await call(token.admin, '?kind=customers')).status, 500)
 })
 
+
+await check('customers: directory goes beyond 2000 rows and does not omit older customers',async()=>{
+  const saved=world.tables.customer_directory
+  try{
+    world.tables.customer_directory=Array.from({length:2053},(_,i)=>({id:'extra-'+i,gc_code:'GC-'+(10000+i),name:'Sample'}))
+    const r=await call(token.admin,'?kind=customers')
+    assert.equal(r.status,200)
+    assert.equal(r.body.items.length,2053)
+    assert.equal(count('start customer_directory'),3)
+    assert.equal(r.body.items[2052].id,'extra-2052')
+  }finally{world.tables.customer_directory=saved}
+})
+
+await check('the staff alert page and read action use only the authenticated identity',async()=>{
+  const key='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  const name='gc_staff_alerts_v1',calls=[]
+  world.rpcs[name]=args=>{
+    calls.push(args)
+    return {error:null,data:args.p_mark?{ok:true,id:args.p_mark}:{filter:'unread',before:null,total:1,unread:1,items:[{id:key,unread:true}],more:false}}
+  }
+  try{
+    const first=await call(token.ops,'?kind=alerts&inbox=unread')
+    assert.equal(first.status,200)
+    assert.equal(first.body.unread,1)
+    assert.equal((await call(token.ops,'?kind=alerts&inbox=invalid')).status,400)
+    assert.equal((await call(token.ops,'?kind=alerts&inbox=all&before=wrong')).status,400)
+    const read={action:'alert_read',data:{id:key,staff_id:ADMIN,read_by:[ADMIN]}}
+    assert.equal((await call(token.retired,'',read)).status,403)
+    const response=await call(token.ops,'',read)
+    assert.equal(response.status,200)
+    assert.equal(response.body.id,key)
+    assert.equal(calls.length,2)
+    assert.deepEqual(calls[1],{p_staff:OPS,p_mark:key,p_filter:'unread',p_before:null})
+    world.errors['rpc:'+name]='gc_forbidden'
+    assert.equal((await call(token.ops,'',read)).status,403)
+  }finally{delete world.rpcs[name]}
+})
+
 await check('customers: every page of shipments is counted', async () => {
   const extra = Array.from({ length: 1000 }, (_, i) => ({ id: `bulk-${i}`, directory_customer_id: 'c2', customer_gc_code: 'GC-1002', branch: 'dubai', status: 'in_transit', total_amount: 3, paid_amount: 1, archived_at: null }))
   world.tables.shipments = [...shipments, ...extra]
