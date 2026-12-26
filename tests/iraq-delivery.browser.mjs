@@ -120,10 +120,10 @@ try{
      if(url.searchParams.get('kind')==='invoice_label'){
        assert.equal(url.searchParams.get('customer_gc_code'),'GC-907');
        const ref=url.searchParams.get('invoice_number');
-       assert.ok(['FICTIONAL-101','FICTIONAL-102'].includes(ref));
-       return {invoice:{id:id(ref==='FICTIONAL-101'?901:902),invoice_number:ref, status:'issued',currency:'USD',total:50,
-         box_count:1,bill_to_name:'Sample',bill_to_address:ref==='FICTIONAL-101'?'Wrong building':'Test building',
-         customer_mobile:'07500000000'},customer_gc_code:'GC-907'};
+       assert.ok(['FICTIONAL-101','FICTIONAL-102','FICTIONAL-103','FICTIONAL-104'].includes(ref));
+       return {invoice:{id:id(900+Number(ref.slice(-2))),invoice_number:ref, status:'issued',currency:'USD',total:50,
+         box_count:ref==='FICTIONAL-103'?4:14,bill_to_name:'Sample',bill_to_address:ref==='FICTIONAL-101'?'Wrong building':'Test building',
+         customer_mobile:'07500000001',customer_mobile2:'07500000000'},customer_gc_code:'GC-907'};
      }
      return {items:[]};
    },
@@ -161,10 +161,37 @@ try{
  assert.match(await modal.locator('.gcdl-dest').first().innerText(),/دهۆک|دهوك|Duhok/i);
  assert.equal(await modal.locator('[data-delivery-print]').isDisabled(),true);
  await modal.locator('[data-delivery-confirm]').check();
+ const ref=modal.locator('[data-delivery-paper-ref]'),count=modal.locator('[data-delivery-actual-count]'),print=modal.locator('[data-delivery-print]');
+ // A different 14-carton invoice for the same customer is not the same batch.
+ await ref.fill('FICTIONAL-104');await count.fill('14');assert.equal(await print.isDisabled(),true);
+ await ref.fill('FICTIONAL-102');await count.fill('4');assert.equal(await print.isDisabled(),true);
+ await count.fill('14');assert.equal(await print.isDisabled(),false);
+ const phones=modal.locator('.gcdl-phones').first();
+ assert.match(await phones.innerText(),/TEL 1: 07500000000/);
+ assert.doesNotMatch(await phones.innerText(),/07500000001/,'unverified historical alternate omitted even though original slot 1');
+ await modal.locator('[data-delivery-contact="1"]').check();
+ assert.match(await phones.innerText(),/TEL 2: 07500000001/);
+ await modal.locator('[data-delivery-contact="1"]').uncheck();
+ assert.doesNotMatch(await phones.innerText(),/07500000001/);
  await ap.evaluate(()=>window.print=()=>{window.printed=true});
  await modal.locator('[data-delivery-print]').click();
  assert.equal(await ap.evaluate(()=>window.printed),true);
  await ap.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+ await modal.locator('[data-invoice-close]').first().click();
+ await ap.evaluate(()=>window.gcStaffLoadTab('loads-erbil'));
+ await ap.locator('[data-tool=erbil-requests]').first().click();
+ await ah.locator('[data-gce-open]').first().click();
+ await ah.locator('[data-iraq=send]').click();
+ await ah.locator('[data-local-invoices]').click();
+ await modal.locator('[data-delivery-find] input').fill('FICTIONAL-103');
+ await modal.locator('[data-delivery-find] button').click();
+ await modal.locator('[data-delivery-confirm]').waitFor();
+ await modal.locator('[data-delivery-confirm]').check();
+ await modal.locator('[data-delivery-paper-ref]').fill('FICTIONAL-103');
+ await modal.locator('[data-delivery-actual-count]').fill('14');
+ assert.equal(await modal.locator('[data-delivery-print]').isDisabled(),true,'wrong physical batch count');
+ await modal.locator('[data-delivery-actual-count]').fill('4');
+ assert.equal(await modal.locator('[data-delivery-print]').isDisabled(),false);
  assert.equal(events.length,6);
  assert.deepEqual(admin.errors,[]);
  await admin.context.close();

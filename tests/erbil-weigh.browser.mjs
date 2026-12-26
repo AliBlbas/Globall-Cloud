@@ -81,6 +81,9 @@ try{
     // Kurdish digits and a decimal comma are the same number; the amount is shown before saving.
     await kg(0).fill('\u0661\u0664\u066b\u0662');
     assert.match(await row(0).locator('[data-wg-sum]').innerText(),/14\.2 kg.*1\.5\$.*21\.30\$/);
+    // 0.525 is billed as 0.53, as the database rounds it.
+    await kg(0).fill('0.35');
+    assert.match(await row(0).locator('[data-wg-sum]').innerText(),/0\.53\$/);
     await kg(0).fill('14,2');
     assert.match(await row(0).locator('[data-wg-sum]').innerText(),/21\.30\$/);
     await kg(0).press('Enter');

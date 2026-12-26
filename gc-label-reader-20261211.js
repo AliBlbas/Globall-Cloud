@@ -404,6 +404,7 @@
     if (loading[src]) return loading[src];
     loading[src] = new Promise((resolve, reject) => {
       const s = doc.createElement('script');
+      if (src === ZXING_SRC) s.integrity = 'sha384-HRtzk9lZgkbSgvUyQrnfC/GxiXZgwaNyD7hC9wcXlsBpDhkS80ISl73juef2FRuf';
       s.src = src; s.async = true; s.dataset.gcLabelReader = '1';
       s.onload = () => (root[globalName] ? resolve(root[globalName]) : reject(new Error('label_reader_unavailable')));
       s.onerror = () => { delete loading[src]; s.remove(); reject(new Error('label_reader_unavailable')); };
@@ -1308,7 +1309,7 @@
     function escape(event) {
       // A keyboard scanner may append Enter or Tab while the warning is
       // opening. Its suffix must never press a decision button.
-      if (dialog.dataset.reason === 'load') {
+      if (dialog.dataset.reason === 'load' || dialog.dataset.reason === 'finish') {
         if (event.key.length === 1 && event.key !== ' ') scannerUntil = Date.now() + 250;
         if (Date.now() < scannerUntil && ['Enter', 'Tab', ' '].includes(event.key)) {
           event.preventDefault(); event.stopImmediatePropagation(); return;
@@ -1333,6 +1334,38 @@
     if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
     $('[data-decision="skip"]').focus({ preventScroll: true });
     onWarn?.();
+  }
+
+  // Share the modal and the scanner pause with customer/load decisions. An
+  // Enter suffix from a reader must never silently discard an unresolved label.
+  function confirmFinish({ held, photos, anchor }) {
+    const next = reviewTail.then(() => new Promise(resolve => {
+      if (!anchor?.isConnected) return resolve('skip');
+      const dialog = doc.createElement('dialog');
+      dialog.className = 'gc-lr-review';
+      dialog.dataset.reason = 'finish';
+      dialog.setAttribute('role', 'alertdialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('aria-labelledby', 'gcLrWarning');
+      dialog.setAttribute('aria-describedby', 'gcLrDetails gcLrQuestion');
+      dialog.innerHTML = '<div class="gc-lr-panel"><h2 id="gcLrWarning">هەندێک پارسێل تۆمار نەکراون</h2>'
+        + '<div id="gcLrDetails"></div>'
+        + '<p id="gcLrQuestion">تەنها پارسێلە تۆمارکراوەکان دەچنە ناو کورتەکە. سکان تەواو بکەیت؟</p>'
+        + '<div class="gc-lr-choices"><button type="button" data-decision="skip" autofocus>گەڕانەوە بۆ سکان</button>'
+        + '<button type="button" data-decision="accept">تەواوکردن و تێپەڕاندنی ئەمانە</button></div></div>';
+      for (const [count, label] of [[held, 'پارسێلی چاوەڕوانی بڕیار'], [photos, 'پارسێلی وێنەی تۆمارنەکراو']]) {
+        if (!count) continue;
+        const row = doc.createElement('p');
+        row.className = 'gc-lr-number';
+        row.innerHTML = '<span></span><bdi translate="no" dir="ltr"></bdi>';
+        row.firstElementChild.textContent = label;
+        row.lastElementChild.textContent = String(count);
+        dialog.querySelector('#gcLrDetails').appendChild(row);
+      }
+      showReview(dialog, anchor, null, resolve);
+    }));
+    reviewTail = next.catch(() => 'skip');
+    return reviewTail;
   }
 
   // A load warning shares the reader's review lock so the live camera waits
@@ -1937,6 +1970,7 @@
   api.prepare = prepare;
   api.confirmCustomer = confirmCustomer;
   api.confirmLoad = confirmLoad;
+  api.confirmFinish = confirmFinish;
   api.read = read;
   api.scan = scan;
   api.live = live;

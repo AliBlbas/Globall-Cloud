@@ -20,7 +20,7 @@ export function labelData(payload, invoiceId) {
   // Full 128-bit invoice ID yields the same distinct printable references on a reprint.
   const batch = BigInt('0x' + i.id.replaceAll('-', '')).toString(10).padStart(39, '0');
   const iqd = number(i.total_iqd);
-  return { name, destination, reference, code, phones: [text(i.customer_mobile), text(i.customer_mobile2)].filter(Boolean),
+  return { name, destination, reference, code, phones: [text(i.customer_mobile), text(i.customer_mobile2)],
     cartons, amounts: [fmt(total, currency), ...(currency === 'USD' && iqd !== null && iqd >= 0 && Number.isInteger(iqd) ? [fmt(iqd,'IQD')] : [])],
     labels: Array.from({length: cartons}, (_, index) => ({ number: index+1, code: 'LDEL-' + batch + String(index+1).padStart(3,'0') })) };
 }
@@ -60,7 +60,7 @@ async function label(data, entry) {
   a.append(node('div','gcdl-route','ERBIL → LOCAL DELIVERY  ·  گەیاندنی ناوخۆیی'),
     codeRow,node('div','gcdl-name',data.name),
     node('div','gcdl-dest',data.destination));
-  const phones=node('div','gcdl-phones');for(const phone of data.phones)phones.append(node('span','',phone));a.append(phones);
+  const phones=node('div','gcdl-phones');for(let index=0;index<2;index++)phones.append(node('span','', 'TEL '+(index+1)+': '+(data.phones[index]||'—')));a.append(phones);
   a.append(node('div','gcdl-ref','BOX '+data.cartons+' · INVOICE '+data.reference));
   if(entry.number===1){const amt=node('div','gcdl-amount');amt.append(node('small','','کۆی ئینڤۆیس · INVOICE TOTAL (NOT COD)'));for(const value of [...data.amounts].reverse())amt.append(node('strong','',value));a.append(amt)}
   const symbols=node('div','gcdl-symbols'), bars=document.createElementNS(SVG,'svg');
@@ -85,6 +85,13 @@ export async function prepare(data){
   finally{probe.remove()}
   return sheet;
 }
+// The caller prepares with all saved candidates for worst-case layout checking,
+ // then selects only confirmed contacts before rendering/printing.
+export function setContacts(sheet, contacts) {
+  sheet.querySelectorAll('.gcdl-phones').forEach(row=>[...row.children].forEach((slot,i)=>{
+    slot.textContent='TEL '+(i+1)+': '+(contacts[i]||'—');
+  }));
+}
 let cleanup;
 export function print(sheet) {
   cleanup?.();
@@ -94,8 +101,10 @@ export function print(sheet) {
   const backgrounds=[document.documentElement,document.body].map(el=>[el,el.style.getPropertyValue('background'),el.style.getPropertyPriority('background')]);
   for(const [el] of backgrounds)el.style.setProperty('background','#fff','important');
   let done=false;
-  const remove=()=>{if(done)return;done=true;copy.remove();rule.remove();for(const [el,value,priority] of backgrounds){if(value)el.style.setProperty('background',value,priority);else el.style.removeProperty('background')}document.documentElement.classList.remove('gcdl-printing');window.removeEventListener('afterprint',remove);window.removeEventListener('pointerdown',remove,true);window.removeEventListener('keydown',remove,true);if(cleanup===remove)cleanup=null};
-  cleanup=remove;window.addEventListener('afterprint',remove,{once:true});
+  const remove=()=>{if(done)return;done=true;copy.remove();rule.remove();for(const [el,value,priority] of backgrounds){if(value)el.style.setProperty('background',value,priority);else el.style.removeProperty('background')}document.documentElement.classList.remove('gcdl-printing');window.removeEventListener('pointerdown',remove,true);window.removeEventListener('keydown',remove,true);if(cleanup===remove)cleanup=null};
+  // iOS may fire afterprint while print options are still being changed.
+  // Keep the identical printable copy until the next page interaction or reprint.
+  cleanup=remove;
   try{window.print()}catch(e){remove();throw e}
-  setTimeout(()=>{if(!done){window.addEventListener('pointerdown',remove,{once:true,capture:true});window.addEventListener('keydown',remove,{once:true,capture:true})}},600);
+  if(!done){window.addEventListener('pointerdown',remove,{once:true,capture:true});window.addEventListener('keydown',remove,{once:true,capture:true})}
 }

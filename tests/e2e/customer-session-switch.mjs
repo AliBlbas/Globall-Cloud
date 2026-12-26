@@ -22,7 +22,7 @@ const fixture = `(() => {
   window.fetch = (input, init) => new URL(input, location.href).pathname === '/functions/v1/customer-self'
     ? fetchOriginal('/__portal-fixture/customer', init)
     : fetchOriginal(input, init);
-  window.supabase = { createClient: () => {
+  const mockSDK = { createClient: () => {
     let change;
     const auth = {
       getSession: async () => ({ data: { session: session() }, error: null }),
@@ -32,6 +32,8 @@ const fixture = `(() => {
     addEventListener('storage', (e) => { if (e.key === key) change?.(e.newValue ? 'SIGNED_IN' : 'SIGNED_OUT', session()); });
     return { auth, channel: () => ({ on() { return this; }, subscribe(fn) { fn('SUBSCRIBED'); return this; } }), removeChannel: async () => {} };
   } };
+  // Serve the pinned SDK unmodified. Only the fixture controls auth across tabs.
+  Object.defineProperty(window, 'supabase', { get: () => mockSDK, set() {} });
 })();`;
 const engines = (process.env.GC_BROWSER_ENGINES || 'chromium,webkit').toLowerCase().split(',').map((x) => x.trim());
 
@@ -45,6 +47,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     const context = await browser.newContext({
       serviceWorkers: 'block', viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true,
     });
+    await context.addInitScript({ content: fixture });
     await context.routeWebSocket('**/*', () => {});
     await context.route('**/*', async (route) => {
       const request = route.request();
@@ -57,7 +60,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         delete headers['strict-transport-security'];
         return route.fulfill({ response, headers });
       }
-      if (url.pathname === '/vendor/supabase-2.120.0.js') return route.fulfill({ contentType: 'application/javascript', body: fixture });
       if (url.pathname !== '/__portal-fixture/customer') return getStatic(route);
       const authorization = request.headers().authorization;
       if (authorization === 'Bearer fixture-A') { sawFirst(); await canFinishFirst; }

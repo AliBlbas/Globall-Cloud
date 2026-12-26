@@ -12,7 +12,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, staffPage, onlySiteGet } from './harness/staff-page.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TABS = ['overview', 'shipments', 'finance', 'loads', 'settings'];
@@ -88,18 +88,18 @@ const settled = async (page) => {
 };
 
 const open = async (browser, site, { width, theme, tab }) => {
-  process.env.GC_SITE_URL = site;
+  const baseURL = 'https://globall-local.test';
+  process.env.GC_SITE_URL = baseURL;
   const prepare = async (page) => {
     await page.clock.setFixedTime(NOW);
     await page.addInitScript((value) => { try { localStorage.setItem('gc-staff-theme', value); } catch {} }, theme);
   };
-  if (tab) return staffPage(browser, { tab, width, beforeNavigate: prepare });
+  if (tab) return staffPage(browser, { tab, width, beforeNavigate: prepare, fixture: site });
   const context = await browser.newContext({
-    baseURL: site, viewport: { width, height: 844 }, hasTouch: true, isMobile: width <= 600,
+    baseURL, viewport: { width, height: 844 }, hasTouch: true, isMobile: width <= 600,
     reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId: 'Asia/Baghdad',
   });
-  await context.route('**/*', (route) => (route.request().method() === 'GET' && new URL(route.request().url()).origin === site
-    ? route.continue() : route.abort()));
+  await context.route('**/*', onlySiteGet(baseURL, site));
   await context.routeWebSocket('**/*', () => {});
   const page = await context.newPage();
   const errors = [];

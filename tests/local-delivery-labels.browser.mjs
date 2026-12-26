@@ -31,10 +31,23 @@ try{
  assert.equal(await modal.locator('.gcdl-amount').count(),1);
  assert.match(await modal.locator('.gcdl-amount').innerText(),/340,113 IQD/);
  assert.match(await modal.locator('.gcdl-amount').innerText(),/201.25 USD/);
- assert.match(await modal.locator('.gcdl-label').first().innerText(),/00000000001/);
+ assert.doesNotMatch(await modal.locator('.gcdl-label').first().innerText(),/00000000001/);
  assert.doesNotMatch(await modal.locator('.gcdl-amount').innerText(),/102.25/);
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  await modal.locator('[data-delivery-confirm]').check();
+ await modal.locator('[data-delivery-paper-ref]').fill('FICTIONAL-101');
+ await modal.locator('[data-delivery-actual-count]').fill('14');
+ assert.equal(await modal.locator('[data-delivery-print]').isDisabled(),true,'no contacts confirmed');
+ await modal.locator('[data-delivery-contact="0"]').check();
+ assert.doesNotMatch(await modal.locator('.gcdl-phones').first().innerText(),/00000000001/);
+ await modal.locator('[data-delivery-contact="1"]').check();
+ assert.match(await modal.locator('.gcdl-label').first().innerText(),/00000000001/);
+ await modal.locator('[data-delivery-paper-ref]').fill('FICTIONAL-OTHER');
+ assert.equal(await modal.locator('[data-delivery-print]').isDisabled(),true);
+ await modal.locator('[data-delivery-paper-ref]').fill('FICTIONAL-101');
+ await modal.locator('[data-delivery-actual-count]').fill('4');
+ assert.equal(await modal.locator('[data-delivery-print]').isDisabled(),true);
+ await modal.locator('[data-delivery-actual-count]').fill('14');
  await modal.locator('[data-delivery-print]').click();
  const sheet=p.locator('#gcDeliverySheet'), labels=sheet.locator('.gcdl-label');
  assert.equal(await labels.count(),14);
@@ -49,6 +62,8 @@ try{
    await p.pdf({path:process.env.GC_LABEL_PDF,preferCSSPageSize:true,printBackground:true});
  }
  await p.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+ assert.equal(await sheet.count(),1,'early afterprint must preserve the print copy');
+ await p.evaluate(()=>window.dispatchEvent(new Event('pointerdown')));
  assert.equal(await sheet.count(),0);
  await modal.locator('[data-delivery-print]').click();
  assert.deepEqual(await labels.evaluateAll(nodes=>nodes.map(n=>n.dataset.deliveryCode)),codes,'same saved invoice reprints same IDs');

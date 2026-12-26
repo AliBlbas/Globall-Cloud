@@ -31,7 +31,7 @@ try {
     if(failNext){failNext=false;return {ok:false}}
     if(action==='parcel_journey')return {ok:true,journey:{item,rows:Array.from({length:d.skip?7:40},(_,n)=>({
       selected:true,item_type:'<img onerror="bad">',tracking:'JTE30000000'+String(101+n+d.skip),carton:'GCC-AAA-0001',
-      received_on:'2026-12-18',sealed_at:time,loaded_at:time,received_at:time})),
+      received_on:n+d.skip===1?'2026-12-19':'2026-12-18',sealed_at:time,loaded_at:time,received_at:time})),
       shipped_at:time,arrived_at:time,can_issue:true,protected:protectedLine,more:!d.skip}};
     if(action==='receipt_code'){protectedLine=true;return {ok:true,pin:'01239876',expires_at:new Date(Date.now()+600000).toISOString(),lifetime:600}}
     if(action==='receipt_cancel'){protectedLine=false;return {ok:true,cancelled:true}}
@@ -49,7 +49,7 @@ try {
   assert.equal(calls.length,0);
   const host=page.locator('[data-journey-body]:visible');
   const b=key=>host.locator('[data-jump="'+key+'"]');
-  for(const [lang,w,label] of [['ckb',390,'سکانی بارکردن'],['ar',320,'مسح التحميل'],['en',390,'Loading scan']]){
+  for(const [lang,w,label,origin] of [['ckb',390,'سکانی بارکردن','وەرگیرا لە کۆگای نێرەر'],['ar',320,'مسح التحميل','الاستلام في مستودع الإرسال'],['en',390,'Loading scan','Received at origin']]){
     await page.setViewportSize({width:w,height:844});
     await setSiteLanguage(page, lang);
     await open.click();
@@ -58,6 +58,8 @@ try {
     assert.equal(await host.locator('img').count(),0);
     await host.locator('summary').first().click();
     assert.ok((await host.locator('details[open]').innerText()).includes(label));
+    // Goods entered in Erbil without their day at the origin carry the day of arrival. Nobody received them there that day.
+    assert.deepEqual(await host.locator('details').evaluateAll((rows,word)=>rows.slice(0,3).map(row=>row.textContent.includes(word)),origin),[true,false,true]);
     await b('more').click();
     await b('more').waitFor({state:'detached'});
     assert.equal(await host.locator('details').count(),47);

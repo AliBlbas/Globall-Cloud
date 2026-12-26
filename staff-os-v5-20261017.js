@@ -810,7 +810,7 @@
     const switcher = document.createElement('nav');
     switcher.className = 'gc-request-switch';
     switcher.setAttribute('aria-label','داواکاری و ئاگاداری');
-    for (const [target,label] of [['requests','داواکارییەکان'],['alerts','ئاگادارییەکانی دوبەی']]) {
+    for (const [target,label] of [['requests','داواکارییەکان'],['alerts','ئاگادارییەکان']]) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn' + (target === tab ? ' primary' : '');
@@ -857,6 +857,8 @@
     const view = document.getElementById('view');
     view.dataset.gcView = tab;
     repaintFinance = null;
+    redrawStaffAlerts = null;
+    redrawDirectory = null;
     financeHead();
     view.innerHTML = tab === 'finance' ? `<div class="empty" role="status">${ft('loading')}</div>` :
       `<div class="empty">لە بارکردنی ${esc(titles[tab]?.[0] || tab)}…</div>`;
@@ -946,7 +948,7 @@
   }
 
   // بارەکان, مانیفێست and the Cargo/Warehouse tab of each place live in gc-cargo-sections-20261213.js.
-  // Keep the branch selector separate from dashboard shipment status details.
+  // Dashboard totals and branch navigation both open this one directory.
   async function renderCargoSection(tab, force=false) {
     const renderId = activeTabLoadId;
     const start = Date.now();
@@ -956,7 +958,9 @@
     if (typeof window.gcCargoSections?.render !== 'function') {
       throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
     }
-    await window.gcCargoSections.render(tab, { force, warehouses: renderWarehouses });
+    await window.gcCargoSections.render(tab, { force, warehouses: renderWarehouses,
+      history:()=>renderShipments({back:()=>loadTab('shipments'),status:'all'})
+    });
   }
 
   function loadOverview() {
@@ -965,11 +969,44 @@
     const view = document.getElementById('view');
     const canProcessInAppOutbox = ['admin','super_admin'].includes(actor?.role) && actor?.branch === 'all';
     const financeAccess = canViewFinance();
+    // The operations board and its filters share this exact read with the
+    // dashboard cards. The promise belongs to this tab and staff identity.
+    let loadRead;
+    const cargo = async path => {
+      const started = Date.now();
+      while (current() && !window.gcCargoKit?.api && Date.now() - started < 8000) await new Promise(r=>setTimeout(r,80));
+      if (!current() || !window.gcCargoKit?.api) throw new Error('لیستی بارەکان بار نەبوو.');
+      return window.gcCargoKit.api(path);
+    };
+    const readLoads = () => {
+      if (loadRead) return loadRead;
+      const retry = results.shipments.status === 'rejected';
+      if (retry) finish('shipments',{status:'pending'});
+      loadRead = cargo('?view=loads').then(reply => {
+        if (!Array.isArray(reply?.loads)) throw new Error('لیستی بارەکان بار نەبوو.');
+        if (retry) finish('shipments',{status:'fulfilled',value:reply});
+        return reply;
+      }).catch(reason=>{
+        loadRead=null;
+        if (retry) finish('shipments',{status:'rejected',reason});
+        throw reason;
+      });
+      return loadRead;
+    };
+    const readAccounts = async () => {
+      const {summary} = await cargo('?view=account_summary');
+      const amounts = ['billed_usd','paid_usd','due_usd','credit_usd'];
+      if (!amounts.every(k=>Number.isFinite(summary?.[k]) && summary[k]>=0) ||
+          !['debtors','unpriced_lines'].every(k=>Number.isSafeInteger(summary[k]) && summary[k]>=0)) {
+        throw new Error('هەژماری بارەکان بەردەست نییە.');
+      }
+      return summary;
+    };
     const feeds = [
-      ['shipments','بارەکان',()=>ops('shipments')],
-      ['alerts','ئاگاداری',()=>ops('alerts')],
+      ['shipments','بارەکان',readLoads],
+      ['alerts','ئاگاداری',()=>ops('alerts','inbox=unread')],
       ['customers','کڕیاران',()=>ops('customers')],
-      ...(financeAccess ? [['finance','دارایی',()=>ops('finance')]] : []),
+      ...(financeAccess ? [['finance','هەژماری بارەکان',readAccounts]] : []),
       ['quoteRequests','داواکاری نرخ',()=>account('quote_requests')],
       ['tasks','ڕیزی کار',()=>account('task')],
       ...(canViewAudit() ? [['logs','Audit Log',()=>account('log')]] : []),
@@ -980,7 +1017,11 @@
     let frame = null;
     const current = () => renderId === activeTabLoadId && state.staff === actor && state.tab === 'overview' && view.isConnected;
     const paint = () => {
-      if (current()) renderOverview(view, sections, feeds, results, financeAccess, canProcessInAppOutbox);
+      if (!current()) return;
+      renderOverview(view, sections, feeds, results, financeAccess, canProcessInAppOutbox);
+      // Optional feeds may redraw the header before the workspace attaches.
+      const hero = sections.get('tower-hero')?.node;
+      if (hero) hero.readCargo = readLoads;
     };
     const finish = (key, result) => {
       if (!current()) return;
@@ -988,6 +1029,7 @@
       // Preserve unrelated sidebar data while requests are pending.
       if (key === 'alerts' || key === 'quoteRequests') {
         state.data[key] = result.value?.items || [];
+        if (key==='alerts') state.data.alertsUnread = Number.isSafeInteger(result.value?.unread) ? result.value.unread : undefined;
         updateBadges();
       }
       if (frame === null) frame = requestAnimationFrame(()=>{ frame = null; paint(); });
@@ -1056,48 +1098,35 @@
     const failedFeeds = feeds.flatMap(([key,label]) => results[key].status === 'rejected'
       ? [{ label, reason: errorText(results[key].reason, 'داتاکە بار نەبوو').slice(0, 180) }]
       : []);
-    const shipments = items('shipments');
+    const shipments = val('shipments')?.loads || [];
     const alerts = items('alerts');
     const tasks = items('tasks');
     const quoteRequests = items('quoteRequests');
     const logs = items('logs');
-    // Known fixture identifiers, not a test-like note or a substring match.
-    // Keep ledger entries intact; omit only this confirmed seeded set from the overview.
-    const fixtureReferences = new Set(['TEST-FIN-INC-001','TEST-FIN-PAY-001','TEST-FIN-EXP-001']);
-    const tx = (val('finance')?.transactions || []).filter(x => !(x.gc_code === 'GC-TEST-001' && fixtureReferences.has(x.reference)));
-    const amountFor = types => tx.filter(x => types.includes(String(x.type))).reduce((sum,x)=>sum+Number(x.amount_usd||0),0);
-    const income = amountFor(['income']);
-    const receipts = amountFor(['payment','customer_payment']);
-    const expense = amountFor(['expense','cost']);
-    const ledgerDates = tx.map(x=>String(x.created_at||'').slice(0,10)).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
-    const ledgerRange = ledgerDates.length ? ledgerDates[0] + ' – ' + ledgerDates.at(-1) : '';
-    const active = shipments.filter(x=>!['delivered','completed','cancelled'].includes(String(x.status||x.operational_status||'').toLowerCase()));
-    const delivered = shipments.filter(x=>['delivered','completed'].includes(String(x.status||x.operational_status||'').toLowerCase()));
-    const openAlerts = alerts.filter(x => Array.isArray(x.read_by) ? !x.read_by.includes(state.staff.id) : !x.read_at).length;
+    const balances = val('finance');
+    const active = shipments.filter(x=>x.status!=='closed');
+    const closed = shipments.length-active.length;
+    const limited = shipments.length >= 200 && val('shipments').total_loads === undefined;
+    const openAlerts = Number.isSafeInteger(results.alerts?.value?.unread) ? results.alerts.value.unread : alerts.filter(x => Array.isArray(x.read_by) ? !x.read_by.includes(state.staff.id) : !x.read_at).length;
     const tasksOpen = tasks.filter(t=>!['done','cancelled'].includes(t.status)).length;
-    const now = Date.now();
-    const stale = active.filter(x => now - new Date(x.tracking_updated_at||x.updated_at||x.created_at||now).getTime() > 72*3600*1000);
-    const overdue = active.filter(x => x.eta && new Date(x.eta).getTime() < now);
-    const paymentRisk = financeAccess ? shipments.filter(x => Number(x.total_amount||0) > Number(x.paid_amount||0) + 0.01) : [];
     const customerLinkExceptions = ready('customers') ? items('customers').filter(x => x.is_active !== false && !x.auth_user_id).length : 0;
-    const hasFollowup = Boolean(openAlerts || stale.length || overdue.length || failedFeeds.length || customerLinkExceptions || paymentRisk.length);
+    const hasFollowup = Boolean(openAlerts || failedFeeds.length || customerLinkExceptions);
     const routes = new Map();
-    for (const s of shipments) {
-      const key=`${s.origin_key||s.origin||'—'} → ${s.dest_key||s.destination||'—'}`;
-      const row=routes.get(key)||{route:key,count:0,revenue:0,outstanding:0};
-      row.count++; if (financeAccess) { row.revenue+=Number(s.total_amount||0); row.outstanding+=Math.max(0,Number(s.total_amount||0)-Number(s.paid_amount||0)); } routes.set(key,row);
+    for (const load of shipments) {
+      const key = load.origin;
+      const row = routes.get(key) || { origin:key, count:0, active:0 };
+      row.count++;
+      if (load.status !== 'closed') row.active++;
+      routes.set(key,row);
     }
-    const topRoutes = [...routes.values()].sort((a,b)=>financeAccess ? b.revenue-a.revenue : b.count-a.count).slice(0,5);
-    const modes = MODES.map(mode=>({mode,count:shipments.filter(x=>String(x.transport_mode||x.mode||'').toLowerCase()===mode).length}));
+    const topRoutes = [...routes.values()].sort((a,b)=>b.count-a.count);
+    const modes = MODES.map(mode=>({mode,count:shipments.filter(x=>x.mode===mode).length}));
     const flow = [
-      ['received_origin','وەرگیراوە'],['in_transit','لە ڕێگایە'],['customs','گومرک'],['out_for_delivery','بۆ گەیاندن'],['delivered','گەیشتووە']
-    ].map(([key,label])=>({key,label,count:shipments.filter(x=>String(x.status||x.operational_status||'').toLowerCase()===key).length}));
+      ['receiving','لە وەرگرتندا'],['shipped','لە ڕێگادا'],['arrived','گەیشتە هەولێر'],['closed','داخراو']
+    ].map(([key,label])=>({key,label,count:shipments.filter(x=>x.status===key).length}));
     const exceptionRows = [
       ...(customerLinkExceptions ? [{tone:'red',label:'پەیوەستکردنی هەژماری کڕیار',detail:`${number(customerLinkExceptions)} کڕیاری چالاک هەژماری چوونەژوورەوەیان پەیوەست نییە`,action:'customers'}] : []),
-      ...overdue.slice(0,4).map(x=>({tone:'red',label:'ETA تێپەڕیوە',detail:x.tracking_id||x.customer_gc_code||'Shipment',action:'shipments'})),
-      ...stale.slice(0,4).map(x=>({tone:'warn',label:'72 کاتژمێر بێ update',detail:x.tracking_id||x.customer_gc_code||'Shipment',action:'shipments'})),
-      ...(openAlerts?alerts.filter(x=>Array.isArray(x.read_by)?!x.read_by.includes(state.staff.id):!x.read_at).slice(0,3).map(x=>({tone:'cyan',label:x.title||'Alert',detail:x.body||'',action:'alerts'})):[]),
-      ...(paymentRisk.length?[{tone:'gold',label:'پارەی ماوە',detail:`${paymentRisk.length} shipment پێویستی بە follow-up هەیە`,action:'finance'}]:[])
+      ...(openAlerts?alerts.filter(x=>Array.isArray(x.read_by)?!x.read_by.includes(state.staff.id):!x.read_at).slice(0,3).map(x=>({tone:'cyan',label:x.title||'Alert',detail:x.body||'',action:'alerts', alertId:x.id})):[]),
     ].slice(0,7);
     const feedNumber = (key, count) => ready(key) ? number(count) : '—';
     const feedStatus = `${number(feeds.filter(([key])=>ready(key)).length)}/${number(feeds.length)}`;
@@ -1132,21 +1161,47 @@
       <div class="gc-notification-outbox-metrics"><div><span>چاوەڕوانی ناردن</span><strong>${!outboxReady?'—':number(pendingInAppJobs)}</strong></div><div><span>کۆنتر لە 24 کاتژمێر</span><strong>${!outboxReady?'—':number(staleInAppJobs)}</strong></div></div>
       <div class="gc-notification-outbox-actions"><small>${outboxLoadFailed?'ناتوانرێت ڕیزی ئاگادارکردنەوە بخوێندرێتەوە؛ دۆخی API و دەسەڵات بپشکنە.':'کارەکان تەنها بە کلیکی ئەدمین دەستیان پێ دەکرێت؛ هیچ ناردنێکی خۆکار لەم پانێڵەوە ناکرێت.'}</small><button type="button" class="btn primary" data-process-in-app-outbox ${!outboxReady || pendingInAppJobs===0?'disabled':''}>بەڕێوەبردنی ئاگادارکردنەوەکان</button></div>
     </section>` : '';
-    const priorityPanel = `<section class="card tower-exception-card gc-dashboard-priority" aria-labelledby="gcDashboardPriorityTitle"><div class="card-head"><div><div class="eyebrow">ئاگاداریی پێویست</div><h3 id="gcDashboardPriorityTitle">ئەو شتانەی پێویستیان بە کارە</h3></div><button class="btn" type="button" data-jump="alerts">ناوەندی ئاگاداری</button><span class="pill ${hasFollowup?'red':priorityWaiting?'cyan':'mint'}">${hasFollowup?'پێویستی بە کارە':priorityWaiting?'لە بارکردندایە':'هیچ کاری فۆری نییە'}</span></div><div class="gc-followup-list">${exceptionRows.length?exceptionRows.map(x=>`<button type="button" class="gc-followup-action" data-tone="${x.tone}" data-jump="${x.action}"${x.action==='shipments'?' data-individual data-tracking="'+esc(x.detail)+'"':''}><span class="gc-followup-copy"><b>${esc(x.label)}</b><small>${esc(x.detail)}</small></span><span class="gc-followup-arrow" aria-hidden="true">←</span></button>`).join(''):priorityWaiting?'<div class="empty" role="status">داتای ماوە لە بارکردندایە…</div>':failedFeeds.length?'<div class="empty">داتا تەواو نییە؛ هێشتا ناتوانرێت دۆخی کارەکان دیاری بکرێت.</div>':'<div class="tower-clear"><b>✓</b><span>لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.</span></div>'}</div></section>`;
-    updateOverviewSections(view, sections, `<div class="tower-hero"><div><div class="eyebrow">Globall Cloud · ناوەندی کارەکان</div><h1>کۆنترۆڵی ناوەندی کارەکان</h1><p>دۆخی بارەکان، ئاگادارییە گرنگەکان و ئەو کارانەی پێویستیان بە کردارە.</p><div class="tower-hero-meta"><span class="tower-live"><i></i> ${failedFeeds.length ? 'داتا تەواو نییە' : waiting ? 'لە بارکردندایە' : 'داتای ئەم بارکردنەوەیە'}</span><span><bdi dir="ltr">${feedNumber('shipments',active.length)}</bdi> باری چالاک</span><span class="tower-meta-date"><bdi>${esc(date(new Date()))}</bdi></span></div></div></div>${serviceHealthPanel}${priorityPanel}<section class="card gc-dashboard-quick" aria-labelledby="gcDashboardQuickTitle"><h2 id="gcDashboardQuickTitle">هەڵبژاردەی خێرا</h2><div class="tower-hero-actions"><button class="btn" data-jump="warehouses">کۆگا و وەرگرتن</button><button class="btn" data-jump="requests">داواکاریی پێویست <b>${feedNumber('quoteRequests',quoteRequests.length)}</b></button></div></section><div class="grid-kpi tower-kpis"><div class="kpi tower-kpi-accent"><span>کۆی بارەکان</span><strong>${feedNumber('shipments',shipments.length)}</strong><small><bdi dir="ltr">${feedNumber('shipments',active.length)}</bdi> چالاک · <bdi dir="ltr">${feedNumber('shipments',delivered.length)}</bdi> گەیەنراو</small></div><div class="kpi"><span>سەرچاوەی داتا</span><strong class="${failedFeeds.length?'tower-number-alert':''}"><bdi dir="ltr">${feedStatus}</bdi></strong><small>سەرچاوەی بارکراو، نەک دۆخی بار</small></div>${financeAccess ? `<div class="kpi"><span>داهاتی تۆمارکراو · نەک قازانج</span><strong><bdi dir="ltr">${ready('finance')?money(income):'—'}</bdi></strong><small>${ready('finance')&&ledgerRange?`<bdi dir="ltr">${esc(ledgerRange)}</bdi>`:'—'}<br>تێچوی بار: <bdi dir="ltr">${ready('finance')?money(expense):'—'}</bdi></small></div><div class="kpi"><span>پارەدانی تۆمارکراو</span><strong><bdi dir="ltr">${ready('finance')?money(receipts):'—'}</bdi></strong><small>جیاواز لە داهات؛ قەرزی ماوە لێرە نیشان نادرێت.</small></div>` : `<div class="kpi"><span>دارایی</span><strong>—</strong><small>زانیاریی دارایی بەپێی ڕۆڵ پارێزراوە</small></div>`}<div class="kpi"><span>ئاگاداریی نەخوێندراوەی ستاف</span><strong>${feedNumber('alerts',openAlerts)}</strong><small><bdi dir="ltr">${feedNumber('shipments',overdue.length)}</bdi> باری دواخراو · <bdi dir="ltr">${feedNumber('shipments',stale.length)}</bdi> بار بێ نوێکردنەوە</small></div><div class="kpi"><span>ڕیزی کار</span><strong>${ready('tasks')&&ready('quoteRequests')?number(tasksOpen+quoteRequests.length):'—'}</strong><small><bdi dir="ltr">${feedNumber('tasks',tasksOpen)}</bdi> کار · <bdi dir="ltr">${feedNumber('quoteRequests',quoteRequests.length)}</bdi> داواکاری</small></div></div><div class="tower-grid"><section class="card tower-flow-card"><div class="card-head"><div><div class="eyebrow">قۆناغەکانی بار</div><h3>لە کوێیە هەر بارێک؟</h3></div><button class="btn" data-jump="shipments" data-individual>بینینی بارەکان</button></div><div class="tower-flow">${flow.map((x,i)=>`<button class="tower-flow-step ${x.count?'has-data':''}" data-flow-status="${x.key}" data-jump="shipments" data-individual><span class="tower-flow-icon">${i+1}</span><b>${feedNumber('shipments',x.count)}</b><small>${x.label}</small>${i<flow.length-1?'<i class="tower-flow-connector"></i>':''}</button>`).join('')}</div><div class="tower-mode-strip">${modes.map(x=>`<div><span class="mode-dot ${x.mode}"></span><b>${modeLabel(x.mode)}</b><strong>${feedNumber('shipments',x.count)}</strong></div>`).join('')}</div></section><section class="card"><div class="card-head"><div><div class="eyebrow">ڕێگاکان</div><h3>ڕێڕەوە چالاکەکان</h3></div><button class="btn" data-jump="pricing">نرخەکان</button></div><div class="tower-route-list">${topRoutes.length?topRoutes.map((x,i)=>`<div class="tower-route"><span class="tower-route-rank">0${i+1}</span><div><b><bdi dir="auto">${esc(x.route)}</bdi></b><small><bdi dir="ltr">${number(x.count)} shipment</bdi>${financeAccess ? ` · <bdi dir="ltr">${money(x.outstanding)}</bdi> ماوە` : ''}</small><i><em style="width:${Math.max(8,Math.min(100,(financeAccess ? x.revenue/(topRoutes[0].revenue||1) : x.count/(topRoutes[0].count||1))*100))}%"></em></i></div>${financeAccess ? `<strong><bdi dir="ltr">${money(x.revenue)}</bdi></strong>` : ''}</div>`).join(''):'<div class="empty">'+(ready('shipments')?'هێشتا زانیاری ڕێگا نییە.':pending('shipments')?'لە بارکردندایە…':'داتاکە بار نەبوو.')+'</div>'}</div></section>${feeds.some(([key])=>key==='logs') ? `<section class="card"><div class="card-head"><div><div class="eyebrow">دوایین کردارەکان</div><h3>دوایین ڕووداوەکان</h3></div><button class="btn" data-jump="activity">تۆماری کردارەکان</button></div><div class="tower-stream">${(ready('logs') ? logs.slice(0,6).map(l=>`<div class="tower-stream-row"><span class="tower-stream-dot"></span><div><b><bdi dir="auto">${esc(l.action||'Activity')}</bdi></b><small><bdi dir="auto">${esc(l.staff_name||'ستاف')}</bdi> · <bdi dir="ltr">${esc(shortDate(l.created_at))}</bdi></small></div><span class="mono" dir="ltr"><bdi dir="ltr">${esc(l.target_id||'—')}</bdi></span></div>`).join('')||'<div class="empty">هێشتا هیچ کردارێک نییە.</div>' : '<div class="empty">'+(pending('logs')?'لە بارکردندایە…':'داتاکە بار نەبوو.')+'</div>')}</div></section>` : ''}</div>${customerBridgePanel}${notificationOutboxPanel}`);
+    const priorityPanel = `<section class="card tower-exception-card gc-dashboard-priority" aria-labelledby="gcDashboardPriorityTitle"><div class="card-head"><div><div class="eyebrow">ئاگاداریی پێویست</div><h3 id="gcDashboardPriorityTitle">ئەو شتانەی پێویستیان بە کارە</h3></div><button class="btn" type="button" data-jump="alerts">ناوەندی ئاگاداری</button><span class="pill ${hasFollowup?'red':priorityWaiting?'cyan':'mint'}">${hasFollowup?'پێویستی بە کارە':priorityWaiting?'لە بارکردندایە':'هیچ کاری فۆری نییە'}</span></div><div class="gc-followup-list">${exceptionRows.length?exceptionRows.map(x=>`<button type="button" class="gc-followup-action" data-tone="${x.tone}" data-jump="${x.action}"${x.alertId ? ` data-focus-alert="${esc(x.alertId)}"` : ''}><span class="gc-followup-copy"><b>${esc(x.label)}</b><small>${esc(x.detail)}</small></span><span class="gc-followup-arrow" aria-hidden="true">←</span></button>`).join(''):priorityWaiting?'<div class="empty" role="status">داتای ماوە لە بارکردندایە…</div>':failedFeeds.length?'<div class="empty">داتا تەواو نییە؛ هێشتا ناتوانرێت دۆخی کارەکان دیاری بکرێت.</div>':'<div class="tower-clear"><b>✓</b><span>لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.</span></div>'}</div></section>`;
+    const accountCards = !financeAccess ? '' : `
+      <div class="kpi" data-load-charges>
+        <span>کۆی نرخی بارەکان</span><strong><bdi dir="ltr">${balances?money(balances.billed_usd):'—'}</bdi></strong>
+        <small><bdi>پارەی دراو</bdi> <bdi dir="ltr">${balances?money(balances.paid_usd):'—'}</bdi></small>
+        ${balances?.unpriced_lines?`<small><bdi dir="ltr">${number(balances.unpriced_lines)}</bdi> <bdi>ڕیزی کاڵا بێ نرخ</bdi></small>`:''}
+      </div>
+      <div class="kpi" data-load-balances>
+        <span>کۆی قەرزی ماوە</span><strong><bdi dir="ltr">${balances?money(balances.due_usd):'—'}</bdi></strong>
+        <small><bdi dir="ltr">${feedNumber('finance',balances?.debtors)}</bdi> <bdi>کڕیاری قەرزدار</bdi></small>
+        ${balances?.credit_usd?`<small><bdi>باڵانسی زیادە</bdi> <bdi dir="ltr">${money(balances.credit_usd)}</bdi></small>`:''}
+        <button type="button" class="btn" data-jump="shipments" data-load-accounts>حساب و قەرز</button>
+      </div>`;
+    const stages = `<section class="card tower-flow-card">
+      <div class="card-head"><div><div class="eyebrow">قۆناغەکانی بار</div><h3>لە کوێیە هەر بارێک؟</h3></div>
+        <button class="btn" type="button" data-jump="shipments" data-flow-status="">بینینی بارەکان</button></div>
+      <div class="tower-flow gc-load-flow">${flow.map((x,i)=>`<button type="button" class="tower-flow-step ${x.count?'has-data':''}" data-flow-status="${x.key}" data-jump="shipments">
+        <span class="tower-flow-icon">${i+1}</span><b>${feedNumber('shipments',x.count)}</b><small>${x.label}</small></button>`).join('')}</div>
+      <div class="tower-mode-strip">${modes.map(x=>`<button type="button" data-flow-mode="${x.mode}" data-jump="shipments">
+        <span class="mode-dot ${x.mode}"></span><b>${modeLabel(x.mode)}</b><strong>${feedNumber('shipments',x.count)}</strong></button>`).join('')}</div>
+      ${limited?'<small>تەنها نوێترین 200 بار</small>':''}
+    </section>`;
+    const routeRows = topRoutes.map((x,i)=>`<button type="button" class="tower-route" data-jump="shipments" data-flow-origin="${esc(x.origin)}">
+      <span class="tower-route-rank">0${i+1}</span><div><b><bdi>${esc(routeLabel(x.origin))}</bdi> <span class="gc-direction" aria-hidden="true">←</span> <bdi>هەولێر</bdi></b>
+      <small><bdi dir="ltr">${number(x.active)}</bdi> <span>باری چالاک</span></small>
+      <i><em style="width:${Math.max(8,Math.round(x.count/topRoutes[0].count*100))}%"></em></i></div>
+      <strong><bdi dir="ltr">${number(x.count)}</bdi></strong></button>`).join('');
+    updateOverviewSections(view, sections, `<div class="tower-hero"><div><div class="eyebrow">Globall Cloud · ناوەندی کارەکان</div><h1>کۆنترۆڵی ناوەندی کارەکان</h1><p>دۆخی بارەکان، ئاگادارییە گرنگەکان و ئەو کارانەی پێویستیان بە کردارە.</p><div class="tower-hero-meta"><span class="tower-live"><i></i> ${failedFeeds.length ? 'داتا تەواو نییە' : waiting ? 'لە بارکردندایە' : 'داتای ئەم بارکردنەوەیە'}</span><span><bdi dir="ltr">${feedNumber('shipments',active.length)}</bdi> باری چالاک</span><span class="tower-meta-date"><bdi>${esc(date(new Date()))}</bdi></span></div></div></div>${serviceHealthPanel}${priorityPanel}<section class="card gc-dashboard-quick" aria-labelledby="gcDashboardQuickTitle"><h2 id="gcDashboardQuickTitle">هەڵبژاردەی خێرا</h2><div class="tower-hero-actions"><button class="btn" data-jump="warehouses">کۆگا و وەرگرتن</button><button class="btn" data-jump="requests">داواکاریی پێویست <b>${feedNumber('quoteRequests',quoteRequests.length)}</b></button></div></section><div class="grid-kpi tower-kpis"><div class="kpi tower-kpi-accent"><span>کۆی بارەکان</span><strong>${feedNumber('shipments',shipments.length)}</strong><small><bdi dir="ltr">${feedNumber('shipments',active.length)}</bdi> چالاک · <bdi dir="ltr">${feedNumber('shipments',closed)}</bdi> <bdi>داخراو</bdi></small></div><div class="kpi"><span>سەرچاوەی داتا</span><strong class="${failedFeeds.length?'tower-number-alert':''}"><bdi dir="ltr">${feedStatus}</bdi></strong><small>سەرچاوەی بارکراو، نەک دۆخی بار</small></div>${accountCards}<div class="kpi"><span>ئاگاداریی نەخوێندراوەی ستاف</span><strong>${feedNumber('alerts',openAlerts)}</strong><button class="btn" type="button" data-jump="alerts">ناوەندی ئاگاداری</button></div><div class="kpi"><span>ڕیزی کار</span><strong>${ready('tasks')&&ready('quoteRequests')?number(tasksOpen+quoteRequests.length):'—'}</strong><small><bdi dir="ltr">${feedNumber('tasks',tasksOpen)}</bdi> کار · <bdi dir="ltr">${feedNumber('quoteRequests',quoteRequests.length)}</bdi> داواکاری</small></div></div><div class="tower-grid">${stages}<section class="card"><div class="card-head"><div><div class="eyebrow">ڕێگاکان</div><h3>بارەکان بەپێی ڕێگا</h3></div><button class="btn" data-jump="pricing">نرخەکان</button></div><div class="tower-route-list">${routeRows?routeRows:'<div class="empty">'+(ready('shipments')?'هێشتا زانیاری ڕێگا نییە.':pending('shipments')?'لە بارکردندایە…':'داتاکە بار نەبوو.')+'</div>'}</div></section>${feeds.some(([key])=>key==='logs') ? `<section class="card"><div class="card-head"><div><div class="eyebrow">دوایین کردارەکان</div><h3>دوایین ڕووداوەکان</h3></div><button class="btn" data-jump="activity">تۆماری کردارەکان</button></div><div class="tower-stream">${(ready('logs') ? logs.slice(0,6).map(l=>`<div class="tower-stream-row"><span class="tower-stream-dot"></span><div><b><bdi dir="auto">${esc(l.action||'Activity')}</bdi></b><small><bdi dir="auto">${esc(l.staff_name||'ستاف')}</bdi> · <bdi dir="ltr">${esc(shortDate(l.created_at))}</bdi></small></div><span class="mono" dir="ltr"><bdi dir="ltr">${esc(l.target_id||'—')}</bdi></span></div>`).join('')||'<div class="empty">هێشتا هیچ کردارێک نییە.</div>' : '<div class="empty">'+(pending('logs')?'لە بارکردندایە…':'داتاکە بار نەبوو.')+'</div>')}</div></section>` : ''}</div>${customerBridgePanel}${notificationOutboxPanel}`);
     view.querySelectorAll('[data-jump]').forEach(button=>{ button.onclick=async()=>{
       const target=button.dataset.jump;
+      if (target==='alerts') focusAlertId=button.dataset.focusAlert || '';
       const next=activeTabLoadId + 1;
       await loadTab(target);
       if (activeTabLoadId!==next || state.tab!==target) return;
-      if (target==='shipments' && button.hasAttribute('data-individual')) {
-        // The overview flow counts individual shipments. Open that same list
-        // with its filter, bypassing the unrelated cargo branch selector.
-        const stage=button.dataset.flowStatus;
-        return renderShipments({
-          back:()=>loadTab('shipments'), status:STATUS.includes(stage)?stage:'all',
-          query:button.dataset.tracking || ''
-        });
+      if (target==='shipments') {
+        const directory = view.querySelector('[data-load-directory]');
+        if (!directory) return;
+        const {flowStatus='',flowMode='',flowOrigin=''} = button.dataset;
+        if (button.hasAttribute('data-load-accounts')) return directory.openAccounts?.();
+        directory.applyFilters?.({status:flowStatus,mode:flowMode,origin:flowOrigin});
+        return;
       }
       const filter=button.dataset.customerStatusFilter;
       if (filter && target==='customers') {
@@ -1268,12 +1323,12 @@
     const dispatchedStatuses = new Set(['in_transit','at_transit_hub','customs','out_for_delivery','delivered']);
     panel.innerHTML = `<div class="section-head">
       <div>
-        <div class="eyebrow">بارەکان · چاودێری ڕاستەوخۆ</div>
-        <h1>بارەکان</h1>
+        <div class="eyebrow">بارەکان</div>
+        <h1>ئەرشیفی بارە کۆنەکان</h1>
         <p>بە پێی کڕیار، جۆری گواستنەوە و دۆخی بار بگەڕێ.</p>
       </div>
       <div class="actions">
-        ${canCreateShipment() ? '<button class="btn primary" id="newShipmentBtn">+ بارێکی نوێ</button>' : ''}
+        ${canCreateShipment() ? '<button class="btn primary" id="newShipmentBtn">+ زیادکردن بۆ ئەرشیف</button>' : ''}
         <a class="btn" href="/track" target="_blank" rel="noopener">بەدواداچوون ↗</a>
       </div>
     </div>
@@ -1863,7 +1918,55 @@
     };
   }
 
-  async function renderAlerts() {
+  // Keep the staff bell and Dubai receipt status independent, including on a slow connection.
+  let redrawStaffAlerts = null;
+  let focusAlertId = '';
+  function renderAlerts() {
+    const root = document.getElementById('view'), staff = state.staff, load = activeTabLoadId, focusId = focusAlertId;
+    focusAlertId = '';
+    const active = () => load===activeTabLoadId && state.tab==='alerts' && staff===state.staff && root.isConnected;
+    const loading = () => finPick('بارکردن…','جارٍ التحميل…','Loading…');
+    root.innerHTML = '<section class="card gc-staff-inbox" translate="no" id="gcStaffInbox" aria-busy="true"></section>'+
+      '<div id="gcDubaiAlertsSlot" tabindex="-1"></div>';
+    mountRequestSwitch(root, 'alerts');
+    const host = document.getElementById('gcStaffInbox');
+    const slot = document.getElementById('gcDubaiAlertsSlot');
+    const failed = (box, retry) => {
+      if (!active()) return;
+      box.setAttribute('aria-busy','false');
+      box.innerHTML = '<div class="empty" role="alert"><strong>'+finPick('ئەم لیستە بار نەبوو','تعذّر تحميل القائمة','Could not load this list')+
+        '</strong> <button class="btn" data-retry type="button">'+finPick('دووبارە هەوڵ بدەوە','إعادة المحاولة','Try again')+'</button></div>';
+      box.querySelector('button').onclick = retry;
+    };
+    const inbox = async () => {
+      host.textContent=loading();
+      try {
+        const {mount} = await import('/app/staff-alert-inbox.js?v=20261226-1');
+        if (!active()) return;
+        redrawStaffAlerts = mount({host,active,staff,ops,opsPost,account,esc,date,uiText,focusId,
+          changed:(unread,items)=>{
+            if (!active()) return;
+            state.data.alerts = items;
+            state.data.alertsUnread = unread;
+            updateBadges();
+          }});
+      } catch { failed(host,inbox); }
+    };
+    const dubai = async () => {
+      slot.textContent=loading();
+      slot.setAttribute('aria-busy','true');
+      try {
+        await renderDubaiAlerts(slot);
+        if (!active()) return;
+        slot.setAttribute('aria-busy','false');
+        window.gcBusiness?.mount(root,'alerts');
+      } catch {failed(slot,dubai)}
+    };
+    void inbox();
+    void dubai();
+  }
+
+  async function renderDubaiAlerts(view) {
     // Customer-facing alerts are driven by actual Dubai warehouse receipts.
     // The receiving Edge Function enforces staff authentication and branch scope.
     const renderId = activeTabLoadId;
@@ -1914,8 +2017,7 @@
       };
     };
 
-    const view = document.getElementById('view');
-    if (!view) return;
+    if (!view.isConnected) return;
     const registeredCount = alerts.filter((item) => statusFor(item).key === 'registered').length;
     const unlinkedCount = alerts.filter((item) => statusFor(item).key === 'unlinked').length;
     const attentionCount = alerts.length - registeredCount - unlinkedCount;
@@ -1958,7 +2060,6 @@
         '<p class="muted">دۆخی تۆمارکردنی ئاگاداری لە هەژماری کڕیار لێرە دەردەکەوێت. بۆ دڵنیابوون لە گەیشتنی پەیامی واتساپ یان پەیامێکی دەرەکی، دۆخی گەیاندن لای دابینکەری خزمەتگوزارییەکە بپشکنە.</p>' +
       '</section>';
 
-    mountRequestSwitch(view, 'alerts');
     const list = document.getElementById('gcDubaiAlertList');
     const resultCount = document.getElementById('gcDubaiAlertCount');
 
@@ -2107,6 +2208,7 @@
     toast('ڕاپۆرتی ' + rows.length + ' کڕیاری بێ هەژمار ئامادە کرا. پێش Bind ناسنامە پشتڕاست بکەرەوە.');
   }
 
+  let redrawDirectory = null;
   async function renderCustomers() {
     const renderId = activeTabLoadId;
     const financeAccess=canViewFinance();
@@ -2121,16 +2223,82 @@
     const inactiveUnlinked=state.data.customers.filter(x=>x.is_active===false&&!x.auth_user_id).length;
     const outstanding=financeAccess?state.data.customers.reduce((sum,x)=>sum+Number(x.outstanding_amount||0),0):0;
     document.getElementById('view').innerHTML=`<div class="customer-control-hero"><div><div class="eyebrow">کڕیاران · هەژمار و زانیاری</div><h1>کۆنترۆڵی هەژمارەکانی کڕیار</h1><p>لە یەک شوێنەوە GC identity، پەیوەندی، shipment، balance، activation و login account ـەکان بە شێوەی audit ـکراو بەڕێوە ببە.</p></div><div class="actions">${state.staff?.role==='super_admin' ? '<button class="btn primary" id="newCustomer">+ کڕیاری نوێ</button>' : ''}<button class="btn" id="customerScanner">⌁ Scan GC</button>${state.staff?.role==='super_admin' ? '<button class="btn" id="exportUnlinkedCustomers">دابەزاندنی لیستی بێ هەژمار</button>' : ''}</div></div><div class="customer-control-kpis"><div class="customer-control-kpi is-blue"><span>هەموو کڕیار</span><strong>${number(state.data.customers.length)}</strong></div><div class="customer-control-kpi is-green"><span>چالاک</span><strong>${number(active)}</strong></div><div class="customer-control-kpi is-red"><span>ناچالاک</span><strong>${number(inactive)}</strong></div><div class="customer-control-kpi"><span>هەژماری بەستراو / بێ هەژمار</span><strong>${number(linked)} / ${number(unlinked)}</strong><small>ناچالاک و بێ هەژمار: ${number(inactiveUnlinked)}${financeAccess ? ` · Outstanding: ${money(outstanding)}` : ''}</small></div></div><div class="customer-link-guidance" role="status"><strong>پەیوەستکردنی هەژماری چوونەژوورەوە</strong><span>${number(unlinked)} کڕیاری چالاک هێشتا هەژماری پەیوەستکراویان نییە. پێش Bind، ناسنامەی کڕیار پشتڕاست بکەرەوە؛ تەنها Super Admin دەتوانێت هەژمار بەستێتەوە.</span><span>${number(inactiveUnlinked)} کڕیاری ناچالاک هێشتا هەژماریان نییە؛ پێش هەر کردارێک سەرەتا دۆخیان بپشکنە.</span></div><div class="customer-control-toolbar"><input class="field" id="customerSearch" placeholder="گەڕان بە GC / ناو / ژمارە / شار" aria-label="گەڕان بە کڕیار"><select class="field" id="customerStatusFilter" aria-label="فلتەری دۆخی کڕیار"><option value="all">هەموو دۆخەکان</option><option value="active">تەنها چالاک</option><option value="inactive">تەنها ناچالاک</option><option value="linked">Auth linked</option><option value="unlinked">بێ هەژمار (چالاک)</option><option value="inactive-unlinked">ناچالاک و بێ هەژمار</option></select><select class="field" id="customerSort" aria-label="ڕیزکردنی کڕیار"><option value="recent">نوێترین</option><option value="name">ناو</option>${financeAccess ? '<option value="balance">ماوەی زۆرتر</option>' : ''}</select><span class="toolbar-note" id="customerResultCount"></span></div><div class="table-wrap" tabindex="0" role="region" aria-label="کڕیارەکان"><table class="table customer-control-table"><thead><tr><th>GC</th><th>ناو</th><th>پەیوەندی</th><th>shipment</th>${financeAccess ? '<th>ماوە</th>' : ''}<th>manager</th><th>حالت</th><th>کۆنترۆڵ</th></tr></thead><tbody id="customerRows"></tbody></table></div>`;
+    // Search the whole permitted directory. Materialize at most forty table rows,
+    // even for a long list of customers with a contact or activation to check.
+    const pageSize = 40;
+    const input = document.getElementById('customerSearch');
+    const picker = document.getElementById('customerStatusFilter');
+    const ordering = document.getElementById('customerSort');
+    for (const value of ['no-phone','contact-unlinked']) {
+      const opt=document.createElement('option');
+      opt.value=value;
+      opt.setAttribute('translate','no');
+      picker.append(opt);
+    }
+    const norm = value => String(value??'').normalize('NFKC').toLowerCase()
+      .replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)).replace(/ك/g,'ک').replace(/[يى]/g,'ی')
+      .replace(/[\u0640\u064b-\u065f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,'').trim();
+    const compact = value => value.replace(/[\s\u2010-\u2015+()_.-]/g,'');
+    const all = state.data.customers.map(x=>{
+      const phones=[x.phone,x.phone2,x.whatsapp_phone].map(norm).filter(Boolean);
+      const fields=[x.gc_code,x.code,x.name,x.city,x.email,...phones].map(norm).filter(Boolean);
+      return {row:x, text:fields.join(' '), keys:fields.map(compact), phone:phones.length>0};
+    });
+    const countNode=document.getElementById('customerResultCount');
+    countNode.setAttribute('translate','no');
+    countNode.setAttribute('role','status');
+    const pager=document.createElement('div');
+    pager.className='gc-directory-pages';
+    pager.setAttribute('translate','no');
+    countNode.closest('.toolbar')?.after(pager);
+    if (!pager.isConnected) document.getElementById('customerRows').closest('.table-wrap').before(pager);
+    let page=1, rows=[];
     const draw=()=>{
-      const q=text(document.getElementById('customerSearch').value).toLowerCase();
-      const filter=document.getElementById('customerStatusFilter').value;
-      const sort=document.getElementById('customerSort').value;
-      const rows=state.data.customers.filter(x=>{const hay=`${x.gc_code||x.code} ${x.name||''} ${x.phone||''} ${x.city||''}`.toLowerCase(); const status=filter==='active'?x.is_active!==false:filter==='inactive'?x.is_active===false:filter==='linked'?Boolean(x.auth_user_id):filter==='unlinked'?x.is_active!==false&&!x.auth_user_id:filter==='inactive-unlinked'?x.is_active===false&&!x.auth_user_id:true; return status&&(!q||hay.includes(q));}).sort((a,b)=>sort==='name'?String(a.name||'').localeCompare(String(b.name||'')):sort==='balance'?Number(b.outstanding_amount||0)-Number(a.outstanding_amount||0):String(b.created_at||'').localeCompare(String(a.created_at||'')));
-      document.getElementById('customerResultCount').textContent=`${number(rows.length)} لە ${number(state.data.customers.length)} کڕیار`;
-      document.getElementById('customerRows').innerHTML=rows.map(x=>`<tr><td data-label="GC" class="mono"><b>${esc(x.gc_code||x.code||'—')}</b></td><td data-label="ناو"><span class="customer-name" translate="no" dir="auto"><b>${esc(x.name||'—')}</b><small>${esc(x.email||'')}</small></span></td><td data-label="پەیوەندی"><span data-customer-phone translate="no" dir="ltr">${esc(x.phone||'—')}</span><small class="muted">${x.whatsapp_phone?'WhatsApp phone linked':'WhatsApp phone missing'} · ${x.whatsapp_group_id?'Group linked':'Group ID missing'}</small></td><td data-label="shipment">${number(x.shipment_count)}</td>${financeAccess ? `<td data-label="ماوە"><b>${money(x.outstanding_amount||0)}</b></td>` : ''}<td data-label="manager">${esc(x.manager_staff_id||'—')}</td><td data-label="حالت"><span class="pill customer-status ${x.is_active===false?'red':'mint'}">${x.is_active===false?'ناچالاک':'چالاک'}</span><span class="pill">${x.auth_user_id?'هەژمار بەستراوە':'هەژمار پەیوەست نییە'}</span></td><td data-label="کۆنترۆڵ"><div class="customer-actions"><button class="btn" data-customer="${esc(x.id)}">بینین</button><button class="btn" data-customer-edit="${esc(x.id)}">دەستکاری</button><button class="btn" data-customer-code="${esc(x.id)}">QR</button>${state.staff?.role==='super_admin' && x.is_active!==false && !x.auth_user_id ? `<button class="btn primary" data-customer-bind="${esc(x.id)}" title="دروستکردنی هەژماری چوونەژوورەوە">هەژمار</button>` : ''}${state.staff?.role==='super_admin' ? `<button class="btn danger" data-customer-delete="${esc(x.id)}" title="سڕینەوەی هەمیشەیی کڕیار">سڕینەوە</button>` : ''} </div></td></tr>`).join('')||`<tr><td colspan="${financeAccess?8:7}"><div class="empty">هیچ کڕیارێک بەو فلتەرە نەدۆزرایەوە.</div></td></tr>`;
+      if (!pager.isConnected || renderId!==activeTabLoadId || state.tab!=='customers') return;
+      picker.querySelector('[value="no-phone"]').textContent=finPick('بێ ژمارەی تەلەفۆن','بلا رقم هاتف','No phone number');
+      picker.querySelector('[value="contact-unlinked"]').textContent=finPick('تەلەفۆنی هەیە و هەژماری نییە','برقم هاتف وبدون حساب','Phone available, no account');
+      const pages=Math.max(1,Math.ceil(rows.length/pageSize));
+      page=Math.max(1,Math.min(page,pages));
+      const start=(page-1)*pageSize;
+      const current=rows.slice(start,start+pageSize);
+      countNode.textContent=number(rows.length)+finPick(' لە ',' من ',' of ')+number(all.length)+finPick(' کڕیار',' عميل',' customers');
+      pager.hidden=pages===1;
+      pager.innerHTML='<button type="button" class="btn" data-directory-prev '+(page===1?'disabled':'')+'>'+finPick('پێشوو','السابق','Previous')+'</button>'+
+        '<span>'+finPick('لاپەڕە','صفحة','Page')+' <bdi dir="ltr">'+page+' / '+pages+'</bdi></span>'+
+        '<button type="button" class="btn" data-directory-next '+(page===pages?'disabled':'')+'>'+finPick('دواتر','التالي','Next')+'</button>';
+      document.getElementById('customerRows').innerHTML=current.map(x=>`<tr><td data-label="GC" class="mono"><b>${esc(x.gc_code||x.code||'—')}</b></td><td data-label="ناو"><span class="customer-name" translate="no" dir="auto"><b>${esc(x.name||'—')}</b><small>${esc(x.email||'')}</small></span></td><td data-label="پەیوەندی"><span data-customer-phone translate="no" dir="ltr">${esc(x.phone||'—')}</span><small class="muted">${x.whatsapp_phone?'WhatsApp phone linked':'WhatsApp phone missing'} · ${x.whatsapp_group_id?'Group linked':'Group ID missing'}</small></td><td data-label="shipment">${number(x.shipment_count)}</td>${financeAccess ? `<td data-label="ماوە"><b>${money(x.outstanding_amount||0)}</b></td>` : ''}<td data-label="manager">${esc(x.manager_staff_id||'—')}</td><td data-label="حالت"><span class="pill customer-status ${x.is_active===false?'red':'mint'}">${x.is_active===false?'ناچالاک':'چالاک'}</span><span class="pill">${x.auth_user_id?'هەژمار بەستراوە':'هەژمار پەیوەست نییە'}</span></td><td data-label="کۆنترۆڵ"><div class="customer-actions"><button class="btn" data-customer="${esc(x.id)}">بینین</button><button class="btn" data-customer-edit="${esc(x.id)}">دەستکاری</button><button class="btn" data-customer-code="${esc(x.id)}">QR</button>${state.staff?.role==='super_admin' && x.is_active!==false && !x.auth_user_id ? `<button class="btn primary" data-customer-bind="${esc(x.id)}" title="دروستکردنی هەژماری چوونەژوورەوە">هەژمار</button>` : ''}${state.staff?.role==='super_admin' ? `<button class="btn danger" data-customer-delete="${esc(x.id)}" title="سڕینەوەی هەمیشەیی کڕیار">سڕینەوە</button>` : ''} </div></td></tr>`).join('')||`<tr><td colspan="${financeAccess?8:7}"><div class="empty">هیچ کڕیارێک بەو فلتەرە نەدۆزرایەوە.</div></td></tr>`;
       document.querySelectorAll('[data-customer]').forEach(b=>b.onclick=()=>customerDetail(b.dataset.customer)); document.querySelectorAll('[data-customer-edit]').forEach(b=>b.onclick=()=>editCustomer(b.dataset.customerEdit)); document.querySelectorAll('[data-customer-code]').forEach(b=>b.onclick=()=>customerCode(b.dataset.customerCode)); document.querySelectorAll('[data-customer-bind]').forEach(b=>b.onclick=()=>bindCustomerLogin(b.dataset.customerBind)); document.querySelectorAll('[data-customer-delete]').forEach(b=>b.onclick=()=>deleteCustomerFlow(b.dataset.customerDelete));
     };
-    ['customerSearch','customerStatusFilter','customerSort'].forEach(id=>document.getElementById(id).addEventListener(id==='customerSearch'?'input':'change',draw)); draw();
+    const applyFilters = () => {
+      const q=norm(input.value), key=compact(q), filter=picker.value, sort=ordering.value;
+      page=1;
+      rows=all.filter(record=>{
+        const x=record.row;
+        const match=filter==='active'?x.is_active!==false:filter==='inactive'?x.is_active===false:
+          filter==='linked'?Boolean(x.auth_user_id):filter==='unlinked'?x.is_active!==false&&!x.auth_user_id:
+          filter==='inactive-unlinked'?x.is_active===false&&!x.auth_user_id:
+          filter==='no-phone'?x.is_active!==false&&!record.phone:
+          filter==='contact-unlinked'?x.is_active!==false&&!x.auth_user_id&&record.phone:true;
+        return match && (!q || record.text.includes(q) || (key && record.keys.some(k=>k.includes(key))));
+      }).map(record=>record.row);
+      rows.sort((a,b)=>sort==='name'?String(a.name||'').localeCompare(String(b.name||'')):
+        sort==='balance'?Number(b.outstanding_amount||0)-Number(a.outstanding_amount||0):
+        String(b.created_at||'').localeCompare(String(a.created_at||'')));
+      draw();
+    };
+    pager.onclick=ev=>{
+      const button=ev.target.closest('button');
+      if(!button || button.disabled || !pager.contains(button))return;
+      page+=button.hasAttribute('data-directory-next') ? 1 : -1;
+      draw();
+      pager.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+      pager.scrollIntoView({block:'nearest'});
+    };
+    input.addEventListener('input',applyFilters);
+    picker.addEventListener('change',applyFilters);
+    ordering.addEventListener('change',applyFilters);
+    redrawDirectory=draw;
+    applyFilters();
     const newCustomerButton=document.getElementById('newCustomer');if(newCustomerButton)newCustomerButton.onclick=newCustomerModal; document.getElementById('customerScanner').onclick=()=>scannerModal('customer'); document.getElementById('exportUnlinkedCustomers')?.addEventListener('click',downloadUnlinkedCustomerReport);
   }
   async function bindCustomerLogin(id) {
@@ -3179,7 +3347,7 @@
   // Finance and dialogs mounted outside #view share the site preference.
   // Read the older per-account setting only when there is no explicit choice.
   const financeWords = {
-    lines:['جۆری کاڵا','بنود الشحن','Cargo lines'],
+    lines:['ڕیزی کاڵا','بنود الشحنات','Shipment lines'],
     cargoSearch:['گەڕان بە GC یان ناو','البحث برمز GC أو الاسم','Search GC or name'],
     finance: ['دارایی', 'المالية', 'Finance'],
     paidTotal: ['دراو', 'المبلغ المدفوع', 'Amount paid'],
@@ -3228,7 +3396,7 @@
     cancelled: ['هەڵوەشێنراوە', 'أُلغيت', 'Cancelled'],
     loadError: ['زانیارییەکان بار نەبوون. دووبارە هەوڵ بدەوە.', 'تعذّر تحميل البيانات. حاول مجدداً.', 'Could not load the data. Try again.'],
     retry: ['دووبارە هەوڵ بدەوە', 'إعادة المحاولة', 'Retry'],
-    cargo: ['هەژماری کارگۆ', 'حساب الشحن', 'Cargo account'],
+    cargo: ['کرێی بارەکان', 'رسوم الشحنات', 'Shipment charges'],
     credit: ['باڵانسی زیادە', 'رصيد دائن', 'Credit balance'],
     load: ['بار', 'شحنة', 'Load'],
     title: ['داهات، خەرجی و باڵانسی کڕیاران', 'الإيرادات والمصروفات وأرصدة العملاء', 'Revenue, expenses and customer balances'],
@@ -3280,10 +3448,20 @@
     balances: ['هەموو هەژمارەکان', 'كل الحسابات', 'All accounts'],
     owing: ['قەرزدار', 'عليه رصيد', 'Balance due'],
     settled: ['یەکلاییکراوە', 'تمت التسوية', 'Settled'],
-    cargoHint: ['هەژماری کارگۆ جیا لە باڵانسی بارەکانە.', 'حساب الشحنات المجمّعة منفصل عن رصيد الشحنات الفردية.', 'Consolidated cargo is separate from individual shipment balances.'],
-    cargoError: ['هەژماری کارگۆ بەردەست نییە.', 'حساب الشحن المجمّع غير متاح.', 'Cargo accounts are unavailable.'],
+    cargoHint: ['کرێ و پارەدانەکانی هەمان لیستی بارەکان. بۆ وردەکاری هەژمارەکە بکەرەوە.', 'رسوم الشحنات ودفعاتها من قائمة الشحنات نفسها. افتح الحساب للتفاصيل.', 'Charges and receipts come from the shipment list. Open an account for details.'],
+    cargoError: ['هەژماری بارەکان تەواو بار نەبوو.', 'لم تكتمل قراءة حسابات الشحنات.', 'Shipment balances could not be loaded in full.'],
     unpriced: ['بێ نرخ', 'غير مسعّر', 'Unpriced'],
-    billedCargo: ['کۆی کارگۆ', 'إجمالي الشحن المجمّع', 'Cargo billed'],
+    billedCargo: ['کۆی کرێی بارەکان', 'إجمالي رسوم الشحنات', 'Shipment charges'],
+    noCode: ['بێ کۆدی GC', 'بلا رمز GC', 'Missing GC code'],
+    namedHint: ['هەژماری بێ کۆدی GC بە ناو تۆمار کراوە و لە پۆرتاڵی کڕیار دەرناکەوێت.', 'تُسجّل الحسابات دون رمز GC بالاسم ولا تظهر في بوابة العميل.', 'Accounts without a GC code are recorded by name and do not appear in the customer portal.'],
+    pricePending: ['چاوەڕێی نرخ', 'بانتظار التسعير', 'Pricing pending'],
+    openAccount: ['کردنەوەی حساب','فتح الحساب','Open account'],
+    oldBook: ['تۆمارە پێشووەکان و جووڵەی دەفتەر', 'السجلات السابقة وحركة الدفتر', 'Earlier records and manual entries'],
+    oldHint: ['ئەم تۆمارانە بە نرخەکانی بارەکانی سەرەوە زیاد ناکرێن. قازانجی ئەم بەشە تەنها بۆ دەفتەری پێشووە.', 'لا تُضاف هذه السجلات إلى رسوم الشحنات أعلاه. يخص الربح في هذا القسم الدفتر السابق فقط.', 'These records are excluded from shipment charges above. The profit figure here covers only the earlier ledger.'],
+    oldCustomers: ['وردەکاریی دەفتەری پێشوو', 'تفاصيل الدفتر السابق', 'Earlier ledger details'],
+    receivedInMonth: ['پارەی وەرگیراوی مانگ', 'مقبوضات الشهر', 'Receipts this month'],
+    loadPeriod: ['کرێ بۆ ئەو بارانەیە کە ئەم مانگە کرانەوە و نرخیان دیارە. پارەدان بە ڕۆژی وەرگرتنە و دەکرێت بۆ بارێکی پێشوو بێت.', 'تخص الرسوم البنود المسعّرة للشحنات المفتوحة هذا الشهر. تُحسب الدفعات بتاريخ الاستلام وقد تخص شحنات سابقة.', 'Charges cover priced items on shipments opened this month. Payments use the receipt date and may cover earlier shipments.'],
+    loadActivity: ['بارەکانی مانگ','شحنات الشهر','Monthly shipments'],
     transactions: ['مامەڵە داراییەکان', 'الحركات المالية', 'Transactions'],
     newEntry: ['تۆمارکردنی مامەڵە', 'تسجيل حركة', 'New transaction'],
     editEntry: ['دەستکاریکردنی مامەڵە', 'تعديل حركة', 'Edit transaction'],
@@ -3466,6 +3644,8 @@
   let repaintFinance = null;
   function refreshLanguage() {
     financeLang = window.GCLocale.lang;
+    if (state.tab === 'alerts') redrawStaffAlerts?.();
+    if (state.tab === 'customers') redrawDirectory?.();
     if (!state.staff || !document.getElementById('view')) return;
     financeHead();
     if (state.tab === 'finance' && canViewFinance()) repaintFinance?.();
@@ -3594,30 +3774,117 @@
     customer:['GC','customer','shipments','billed','paidTotal','balance','credit','ledger'],
     ledger:['date','type','GC','amount','reference','note','actions'],
     costs:['date','category','description','branch','route','amount'],
-    cargo:['GC','customer','lines','unpriced','billedCargo','paidTotal','balance','credit'],
+    loads:['GC','customer','lines','unpriced','billedCargo','paidTotal','balance','credit'],
   };
-  const finFilter = id => `<select id="${id}" aria-label="${ft('balances')}" class="field">
-    ${['balances','owing','credit','settled'].map(key => `<option value="${key}">${ft(key)}</option>`).join('')}</select>`;
+  const finFilter = (id,loads=false) => `<select id="${id}" aria-label="${ft('balances')}" class="field">
+    ${['balances','owing','credit','settled',...(loads?['unpriced','noCode']:[])].map(key => `<option value="${key}">${ft(key)}</option>`).join('')}</select>`;
   const finFilterBalance = (select,due,credit) => select.value === 'balances' ||
     (select.value === 'owing' ? due > 0 : select.value === 'credit' ? credit > 0 : due === 0 && credit === 0);
-  const finLabels = ['balanceTitle','transactions','company','cargo','cashHeading','invoiceHistory'];
-  const finTargets = ['financeCustomerCard','financeCard','financeCostsCard','financeCargoCard','gc-branch-cash-module','gcInvoiceHistoryPanel'];
-  const finLinks = (data,limited) => `<nav class="gc-fin-links" aria-label="${ft('jump')}">${finTargets.map((target,i) => {
+  // Credits are individual customer balances. Never subtract one customer's
+  // advance from what another owes or add a legacy shipment a second time.
+  const loadRegister = data => {
+    if (!Array.isArray(data.cargo_accounts)) return null;
+    const seen = new Set(), rows = [];
+    let fees=0, paid=0, due=0, credit=0, pending=0, debtors=0;
+    for (const item of data.cargo_accounts) {
+      const key=item?.customer_key;
+      const values=[item?.billed_usd,item?.paid_usd,item?.due_usd,item?.lines,item?.unpriced_lines];
+      if (!key || typeof key!=='string' || !key.trim() || seen.has(key) ||
+          values.some(v=>v==null || String(v).trim()==='' || !Number.isFinite(Number(v)))) return null;
+      const [b,p,d]=values.slice(0,3).map(v=>Math.round(Number(v)*100));
+      const [lines,waiting]=values.slice(3).map(Number);
+      if (![b,p,d,lines,waiting].every(Number.isSafeInteger) || lines<0 || waiting<0 || waiting>lines || b<0 || p<0) return null;
+      seen.add(key);
+      fees+=b; paid+=p; pending+=waiting;
+      if (d>0) { debtors++; due+=d; } else credit-=d;
+      rows.push({...item, key, due:d/100, unpriced:waiting});
+    }
+    if (![fees,paid,due,credit,pending].every(Number.isSafeInteger)) return null;
+    rows.sort((a,b)=>Math.max(b.due,0)-Math.max(a.due,0) || a.due-b.due || b.unpriced-a.unpriced);
+    rows.forEach((row,i)=>row.index=i);
+    return {rows,fees:fees/100,paid:paid/100,due:due/100,credit:credit/100,pending,debtors};
+  };
+  const loadBalanceSummary = (data,r) => {
+    if (!r) return `<div class="gc-fin-warn finance-debt-card" role="alert">${ft('cargoError')} <button type="button" class="btn" data-balances-retry>${ft('retry')}</button></div>`;
+    const s=data.summary;
+    const value = n => r.pending && n===0 ? ft('pricePending') : finMoney(n);
+    return `<div class="grid-kpi gc-fin-summary" data-balance-summary>
+      ${finKpi('billedCargo',value(r.fees),ft('shipments')+' · '+finCount(data.load_count))}
+      ${finKpi('collected',finMoney(r.paid))}
+      ${finKpi('balance',value(r.due),ft('owing')+' · '+finCount(r.debtors))}
+      ${finKpi('credit',finMoney(r.credit))}
+      ${finKpi('extraIncome',finMoney(s.other_income_usd))}
+      ${finKpi('costs',finMoney(s.expense_usd))}
+    </div>
+    ${data.costs_available===false?`<p role="alert" class="gc-fin-warn">${ft('costGap')}</p>`:''}
+    ${r.pending?`<button class="gc-fin-warn" type="button" data-price-notice aria-controls="financeCustomerCard">
+      ${ft('pricePending')} · ${finCount(r.pending)} ${ft('lines')} <span aria-hidden="true">↓</span>
+    </button>`:''}
+    `;
+  };
+  const loadBalanceRows = r => !r ? '' : finList('financeCustomer','balanceTitle',finCols.loads,
+      finSearch('financeCustomerSearch','cargoSearch')+finFilter('finCustomerFilter',true),
+      ft('cargoHint')+(r.rows.some(x=>!x.gc_code)?' '+ft('namedHint'):''));
+  function bindLoadRegister(register,view,current) {
+    if (!register) {
+      const retry=view.querySelector('[data-balances-retry]');
+      if (retry) retry.onclick=()=>loadTab('finance',true);
+      return;
+    }
+    const filter=document.getElementById('finCustomerFilter');
+    view.querySelector('[data-price-notice]')?.addEventListener('click',()=>{
+      if (!current()) return;
+      document.getElementById('financeCustomerSearch').value='';
+      filter.value='unpriced';
+      filter.dispatchEvent(new Event('change',{bubbles:true}));
+      view.querySelector('[data-fin-target="financeCustomerCard"]').click();
+    });
+    const normalize = s => String(s||'').replace(/[٠-٩۰-۹]/g,ch=>String(ch.charCodeAt(0)%16)).replace(/gc[ -]*/ig,'gc');
+    bindFinanceList('financeCustomer',finCols.loads,register.rows,(x,q)=>{
+      if (!finMatch(normalize(q),normalize(x.gc_code),normalize(x.customer_label))) return false;
+      if (filter.value==='unpriced') return x.unpriced>0;
+      if (filter.value==='noCode') return !x.gc_code;
+      if (filter.value==='settled' && x.unpriced) return false;
+      return finFilterBalance(filter,Math.max(0,x.due),Math.max(0,-x.due));
+    },x=>[
+      `<button class="btn gc-fin-account" type="button" data-balance-open="${x.index}" aria-label="${ft('openAccount')} · ${esc(x.gc_code || x.customer_label)}">${finText(x.gc_code||x.customer_label)}</button>`,
+      x.gc_code ? finText(x.customer_label) : ft('noCode'),finCount(x.lines),finCount(x.unpriced),
+      x.unpriced && !Number(x.billed_usd)?ft('pricePending'):finMoney(x.billed_usd),finMoney(x.paid_usd),
+      x.unpriced && !x.due?ft('pricePending'):finMoney(Math.max(0,x.due)),finMoney(Math.max(0,-x.due)),
+    ]);
+    document.getElementById('financeCustomerRows').onclick=async e=>{
+      const button=e.target.closest('[data-balance-open]'), selected=button && register.rows[Number(button.dataset.balanceOpen)];
+      if (!selected || !current() || button.disabled) return;
+      const actor=window.gcStaffIdentity, next=activeTabLoadId+1;
+      button.disabled=true;
+      try {
+        await loadTab('shipments');
+        if (activeTabLoadId!==next || state.tab!=='shipments' || actor!==window.gcStaffIdentity || !canViewFinance()) return;
+        const directory=view.querySelector('[data-load-directory]');
+        if (directory?.openAccounts) await directory.openAccounts(selected.key);
+        else toast(ft('cargoError'),'bad');
+      } finally { button.disabled=false; }
+    };
+  }
+  const finLabels = ['balanceTitle','transactions','company','oldBook','cashHeading','invoiceHistory'];
+  const finTargets = ['financeCustomerCard','financeCard','financeCostsCard','financePrior','gc-branch-cash-module','gcInvoiceHistoryPanel'];
+  const finLinks = (register,limited) => `<nav class="gc-fin-links" aria-label="${ft('jump')}">${finTargets.map((target,i) => {
     if (limited && i < 4 && i !== 1) return '';
     if (i === 5 && !['super_admin','admin','accountant'].includes(state.staff.role)) return '';
-    if (i === 3 && !data.cargo_accounts?.length) return '';
+    if (i === 0 && !register) return '';
     return `<button type="button" class="btn" data-fin-target="${target}">${ft(finLabels[i])}</button>`;
   }).join('')}</nav>`;
   function captureFinanceView(view) {
     const values = [...view.querySelectorAll('.gc-fin-card input, .gc-fin-card select')].map(el => [el.id,el.value]);
     const pages = [...view.querySelectorAll('.gc-fin-card')].map(el => [el.id,el.dataset.page]);
-    return {values,pages,history:view.querySelector('#gcInvoiceHistoryPanel'),cash:view.querySelector('#gc-branch-cash-module')};
+    return {values,pages,showPrior:view.querySelector('#financePrior')?.open,history:view.querySelector('#gcInvoiceHistoryPanel'),cash:view.querySelector('#gc-branch-cash-module')};
   }
 
   function paintFinance(data,limited,previous) {
     const view = document.getElementById('view');
     const byId = id => document.getElementById(id);
-    const tx = data.transactions, customers = data.customers || [], costs = data.company_costs || [], cargo = data.cargo_accounts || [];
+    const tx = data.transactions, customers = data.customers || [], costs = data.company_costs || [];
+    const register = limited ? null : loadRegister(data);
     const tools = `${finSearch('financeSearch','transactionSearch')}
       <select id="gcLedgerType" aria-label="${ft('type')}" class="field"><option value="">${ft('allTypes')}</option>${finTypesHtml()}</select>
       <label>${ft('from')}<input class="field" id="finFrom" type="date"></label>
@@ -3627,17 +3894,20 @@
       <p id="finRangeError" class="gc-fin-warn" role="alert" hidden>${ft('dateInvalid')}</p>`;
     view.innerHTML = `<div class="section-head gc-fin-heading" id="financeTop">
       <div><div class="eyebrow">${ft('book')}</div><h1>${ft('finance')}</h1><p>${ft('title')}</p></div>
+      ${limited ? '' : loadBalanceSummary(data,register)}
       <div class="actions">${canCheckBackup() ? `<button type="button" class="btn" id="finBackupBtn">${ft('backupTitle')}</button>` : ''}
         <button type="button" class="btn" id="monthlyReportBtn">${ft('report')}</button>
         <button class="btn primary" type="button" id="newFinance">+ ${ft('newEntry')}</button></div>
     </div>
-    ${finLinks(data,limited)}
-    ${limited ? `<div class="gc-fin-warn" role="alert">${ft('limited')} <button type="button" class="btn" data-retry>${ft('retry')}</button></div>` : finSummary(data)}
-    ${limited ? '' : finList('financeCustomer','balanceTitle',finCols.customer,finSearch('financeCustomerSearch','customerSearch')+finFilter('finCustomerFilter'),ft('customerHint'))}
+    ${finLinks(register,limited)}
+    ${limited ? `<div class="gc-fin-warn" role="alert">${ft('limited')} <button type="button" class="btn" data-retry>${ft('retry')}</button></div>` : loadBalanceRows(register)}
     ${finList('finance','transactions',finCols.ledger,tools)}
     ${limited ? '' : finList('financeCosts','company',finCols.costs,finSearch('financeCostsSearch','companySearch'),data.costs_available === false ? ft('costGap') : '')}
-    ${limited ? '' : cargo.length ? finList('financeCargo','cargo',finCols.cargo,finSearch('financeCargoSearch','cargoSearch')+finFilter('finCargoFilter'),ft('cargoHint')) :
-      data.cargo_accounts === null ? `<p role="alert" class="gc-fin-warn">${ft('cargoError')}</p>` : ''}`;
+    ${limited?'':`<details class="card gc-fin-prior" id="financePrior" ${previous?.showPrior?'open':''}>
+      <summary>${ft('oldBook')}</summary><p class="muted">${ft('oldHint')}</p>
+      ${finSummary(data)}
+      ${finList('financeBook','oldCustomers',finCols.customer,finSearch('finPriorQ','customerSearch')+finFilter('finPriorFilter'),ft('customerHint'))}
+    </details>`}`;
     for (const [id,value] of previous?.values || []) if (id && byId(id)) byId(id).value = value;
     for (const [id,page] of previous?.pages || []) if (byId(id) && page) byId(id).dataset.page = page;
     const current = () => view.isConnected && state.tab === 'finance' && canViewFinance() && state.data.finance === data;
@@ -3646,13 +3916,15 @@
     view.querySelectorAll('[data-fin-target]').forEach(button => button.onclick = () => {
       const target = byId(button.dataset.finTarget);
       if (!target) return;
+      if (target.tagName==='DETAILS') target.open=true;
       target.tabIndex = -1;
       target.focus({preventScroll:true});
       target.scrollIntoView({block:'start'});
     });
     if (!limited) {
-      bindFinanceList('financeCustomer',finCols.customer,customers,(x,q) =>
-        finMatch(q,x.gc_code,x.name,x.phone) && finFilterBalance(byId('finCustomerFilter'),x.account_balance,x.credit_usd ?? 0),x => [
+      bindLoadRegister(register,view,current);
+      bindFinanceList('financeBook',finCols.customer,customers,(x,q) =>
+        finMatch(q,x.gc_code,x.name,x.phone) && finFilterBalance(byId('finPriorFilter'),x.account_balance,x.credit_usd ?? 0),x => [
           finText(x.gc_code), `${finText(x.name)}<small dir="ltr">${esc(x.phone || '')}</small>`, finCount(x.shipment_count),
           finMoney(x.shipment_total),finMoney(x.shipment_paid),
           `<strong class="${x.account_balance > 0 ? 'tower-number-alert' : ''}">${finMoney(x.account_balance)}</strong>`,
@@ -3661,10 +3933,6 @@
       const category = x => x.category === 'legacy_operating_cost' ? ft('legacyCost') : x.category;
       bindFinanceList('financeCosts',finCols.costs,costs,(x,q) => finMatch(q,category(x),x.description,x.branch,finPlace(x.branch),x.route_key,x.currency),
         x => [finDate(x.occurred_at || x.created_at),finText(category(x)),finText(x.description),finText(finPlace(x.branch)),finText(x.route_key),finMoney(x.amount,x.currency)]);
-      if (cargo.length) bindFinanceList('financeCargo',finCols.cargo,cargo,(x,q) =>
-        finMatch(q,x.gc_code,x.customer_label) && finFilterBalance(byId('finCargoFilter'),Math.max(0,x.due_usd),Math.max(0,-x.due_usd)),
-        x => [finText(x.gc_code),finText(x.customer_label),finCount(x.lines),finCount(x.unpriced_lines),finMoney(x.billed_usd),
-          finMoney(x.paid_usd),finMoney(Math.max(0,x.due_usd)),finMoney(Math.max(0,-x.due_usd))]);
     }
     const from = byId('finFrom'), until = byId('finTo'), type = byId('gcLedgerType');
     const ledger = bindFinanceList('finance',finCols.ledger,tx,(x,q) => {
@@ -3926,12 +4194,30 @@
         if (report?.kind !== 'monthly_report' || report.period?.month !== value || !report.summary ||
             !Array.isArray(report.routes) || !Array.isArray(report.modes)) throw new Error(ft('loadError'));
         const s = report.summary;
-        const fields = ['shipments','weight','volume','cartons','revenue'];
-        const groups = [
-          ['routes','route',report.routes,r => routeLabel(r.route)],
-          ['modes','mode',report.modes,r => ft(r.mode) || r.mode || '—'],
+        const live = report.load_activity;
+        if (!live || !Array.isArray(live.routes) || !Array.isArray(live.modes) ||
+            [live.loads,live.receipts,live.billed_usd,live.paid_usd].some(n=>!Number.isFinite(n)||n<0)) throw new Error(ft('loadError'));
+        const groupsOf = source => [
+          ['routes','route',source.routes,r => routeLabel(r.route)],
+          ['modes','mode',source.modes,r => ft(r.mode) || r.mode || '—'],
         ];
+        const groups = groupsOf(report), operations = groupsOf(live);
+        const tables = (groups,title)=>groups.map(([label,first,items,group]) =>
+          `<section class="gc-fin-report-group"><h3>${ft(label)}</h3>
+            ${finTable(label,[first,'shipments','weight','volume','cartons',title],items.map(r => [finText(group(r)),finCount(r.shipments),
+              finCount(r.weight_kg)+' kg',finCount(r.volume_cbm)+' CBM',finCount(r.cartons),finMoney(r.revenue_usd)]))}
+          </section>`).join('');
         body.innerHTML = `<h3>Globall Cloud · ${ft('report')} · <bdi dir="ltr">${esc(value)}</bdi></h3>
+          <section data-month-loads>
+            <h3>${ft('loadActivity')}</h3><p class="muted">${ft('loadPeriod')}</p>
+            <div class="grid-kpi gc-fin-summary">
+              ${finKpi('shipments',finCount(live.loads))}
+              ${finKpi('billedCargo',finMoney(live.billed_usd))}
+              ${finKpi('receivedInMonth',finMoney(live.paid_usd),ft('payments')+' · '+finCount(live.receipts))}
+            </div>
+            ${tables(operations,'billedCargo')}
+          </section>
+          <h3>${ft('oldBook')}</h3><p class="muted">${ft('oldHint')}</p>
           <p class="muted">${ft('reportTime')}</p>
           ${finSummary(report)}
           <div class="grid-kpi gc-fin-summary">
@@ -3942,14 +4228,22 @@
             ${finKpi('volume',finCount(s.volume_cbm)+' CBM')}
             ${finKpi('cartons',finCount(s.cartons))}
           </div>
-          ${groups.map(([label,first,items,group]) => `<section class="gc-fin-report-group"><h3>${ft(label)}</h3>
-             ${finTable(label,[first,...fields],items.map(r => [finText(group(r)),finCount(r.shipments),finCount(r.weight_kg)+' kg',finCount(r.volume_cbm)+' CBM',finCount(r.cartons),finMoney(r.revenue_usd)]))}
-           </section>`).join('')}`;
+          ${tables(groups,'revenue')}`;
         csv.disabled = print.disabled = false;
         print.onclick = () => { if (current()) window.print(); };
         csv.onclick = () => {
           if (!current()) return;
-          const rows = [[ft('report'),value],[ft('reportTime')],[ft('fxCaption'),report.exchange_rate_usd_iqd || '—','IQD / USD']];
+          const rows = [[ft('report'),value],[ft('loadActivity')],[ft('loadPeriod')],
+            [ft('shipments'),live.loads],[ft('billedCargo'),live.billed_usd,'USD'],
+            [ft('receivedInMonth'),live.paid_usd,'USD'],[ft('payments'),live.receipts]];
+          const appendGroups=(groups,title)=>{
+            for (const [label,first,items,group] of groups) {
+              rows.push([], [ft(label)], [ft(first),ft('shipments'),ft('weight')+' (kg)',ft('volume')+' (CBM)',ft('cartons'),ft(title)+' (USD)']);
+              for (const r of items) rows.push([group(r),r.shipments,r.weight_kg,r.volume_cbm,r.cartons,r.revenue_usd ?? '—']);
+            }
+          };
+          appendGroups(operations,'billedCargo');
+          rows.push([],[ft('oldBook')],[ft('oldHint')],[ft('reportTime')],[ft('fxCaption'),report.exchange_rate_usd_iqd || '—','IQD / USD']);
           if (report.costs_available === false) rows.push([ft('costGap')]);
           if (report.missing_rates?.length) rows.push([ft('fxGap'),...report.missing_rates]);
           for (const [key,moneyKey] of [['revenue','revenue'],['collected','collected'],['outstanding','outstanding'],['extraIncome','other_income'],
@@ -3957,10 +4251,7 @@
             ['customer_charge','customer_charges'],['customer_payment','customer_payments'],['refund','refunds']]) {
             rows.push([ft(key),s[moneyKey+'_usd'] ?? '—','USD']);
           }
-          for (const [label,first,items,group] of groups) {
-            rows.push([], [ft(label)], [ft(first),ft('shipments'),ft('weight')+' (kg)',ft('volume')+' (CBM)',ft('cartons'),ft('revenue')+' (USD)']);
-            for (const r of items) rows.push([group(r),r.shipments,r.weight_kg,r.volume_cbm,r.cartons,r.revenue_usd ?? '—']);
-          }
+          appendGroups(groups,'revenue');
           financeCsv('report-'+value,rows);
         };
       } catch {
@@ -4244,7 +4535,7 @@
     }
   }
 
-  function updateBadges(){const set=(id,n)=>{const x=document.getElementById(id);if(!x)return;x.textContent=String(n||0);x.classList.toggle('hidden',!n)};const alerts=(state.data.alerts||[]).filter(x=>Array.isArray(x.read_by)?!x.read_by.includes(state.staff?.id):!x.read_at).length;const requests=(state.data.quoteRequests||[]).filter(x=>!['closed','replied','accepted','rejected','expired'].includes(x.status)).length;const staffChat=(state.data.chatRooms||[]).reduce((s,x)=>s+Number(x.unread_count||0),0);set('alertsBadge',alerts);set('requestBadge',requests);set('staffChatBadge',staffChat);set('customerChatBadge',(state.data.customerChat?.threads||[]).filter(x=>x.status==='open').length);}
+  function updateBadges(){const set=(id,n)=>{const x=document.getElementById(id);if(!x)return;x.textContent=String(n||0);x.classList.toggle('hidden',!n)};const alerts=state.data.alertsUnread ?? (state.data.alerts||[]).filter(x=>Array.isArray(x.read_by)?!x.read_by.includes(state.staff?.id):!x.read_at).length;const requests=(state.data.quoteRequests||[]).filter(x=>!['closed','replied','accepted','rejected','expired'].includes(x.status)).length;const staffChat=(state.data.chatRooms||[]).reduce((s,x)=>s+Number(x.unread_count||0),0);set('alertsBadge',alerts);set('requestBadge',requests);set('staffChatBadge',staffChat);set('customerChatBadge',(state.data.customerChat?.threads||[]).filter(x=>x.status==='open').length);}
 
   let staffFieldId = 0;
   function associateFieldLabels(root) {

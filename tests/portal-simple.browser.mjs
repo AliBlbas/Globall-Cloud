@@ -329,6 +329,19 @@ try {
     await done(run);
   }
   {
+    // A load that Erbil had to register: nobody knows the day it left, and one kind of goods came in pieces without cartons.
+    const late = { shipped_at: null, dubai_received_dates: [] };
+    const run = await portal({ data: only([line('ERB', 'e1', { ...late, boxes: 0, pieces: 7 }), line('ERB', 'e2', late)]), hash: '#load/ERB' }), { page } = run;
+    const body = page.locator('#loadBody'), pieces = body.locator('[data-cargo-line="e1"]');
+    await pieces.waitFor();
+    assert.match(await words(pieces.locator('summary').first()), /^E1 7 دانە · گەیشتە هەولێر$/);
+    assert.doesNotMatch(await words(pieces), /کارتۆن/);
+    assert.match(await words(body.locator('[data-cargo-line="e2"] summary').first()), /^E2 2 کارتۆن · گەیشتە هەولێر$/);
+    assert.deepEqual(await body.locator('.load-steps li').evaluateAll(all => all.map(li => [li.className, li.querySelector('small')?.textContent ?? ''])),
+      [['done', ''], ['done', ''], ['now', '9/12'], ['', '']]);
+    await done(run);
+  }
+  {
     // A shipment entered by staff and a warehouse receipt open the same kind of page.
     const data = customerPayload();
     data.documents = [{ id: 'doc1', shipment_id: data.shipments[0].id, document_type: 'invoice', title: 'packing-list.pdf', created_at: '2026-12-03T08:00:00Z' }];

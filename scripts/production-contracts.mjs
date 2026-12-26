@@ -1,9 +1,11 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, relative } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const vendorIntegrity = name => 'sha384-' + createHash('sha384').update(readFileSync(join(ROOT, 'vendor', name))).digest('base64')
 let failures = 0
 const fail = (message) => { console.error(`  ✗ ${message}`); failures += 1 }
 const ok = (message) => console.log(`  ✓ ${message}`)
@@ -104,7 +106,7 @@ const routingChecks = [
   ['middleware never rewrites HTML or proxies a CDN', !/HTMLRewriter|\.replace\(\/<\\\/head>|cdn\.jsdelivr|unpkg\.com|addHeadAsset|addBodyAsset/.test(productionMiddleware)],
   ['every Staff alias serves the single canonical V5 console without a redirect', ['/staff', '/staff/', '/staff-os', '/staff-os.html', '/staff-portal', '/staff-portal.html', '/staff-os-v5', '/staff-os-v5.html', '/staff-login', '/staff-login.html'].every((alias) => productionMiddleware.includes(`'${alias}'`)) && productionMiddleware.includes("new URL('/staff-os-v5', url)") && productionMiddleware.includes("destination.searchParams.delete('staff_login')") && redirects.includes('/staff /staff-os-v5 200') && !redirects.includes('/staff-os-v5 /staff-os-v5.html 200')],
   ['old /track links open the portal tracking tab and keep their query string', ['/track', '/tracking', '/track.html', '/tracking.html'].every((alias) => productionMiddleware.includes(`'${alias}'`)) && productionMiddleware.includes('destination.search = url.search') && productionMiddleware.includes("destination.hash = 'track'") && !/^\/track/m.test(redirects)],
-  ['health and release endpoints are answered at the edge', productionMiddleware.includes("path === '/health' || path === '/api/health'") && productionMiddleware.includes("path === '/release.json'")],
+  ['health and release endpoints are answered at the edge', productionMiddleware.includes("path === '/health'") && productionMiddleware.includes("path === '/api/health') return withSecurityHeaders(await context.next())") && productionMiddleware.includes("path === '/release.json'")],
   ['retired customer pages redirect to the portal and retired operations pages to the Staff Console', ['/login* /#auth 301', '/register* / 301', '/customer-portal* / 301', '/customer-access* / 301', '/payment-checkout* / 301', '/dashboard* / 301', '/status* / 301', '/shop* / 301'].every((rule) => redirects.includes(rule) && productionMiddleware.includes("return permanentRedirect(url, '/', 'auth')")) && ['/management* /staff 301', '/accounts-console* /staff 301', '/control-plane* /staff 301', '/control-tower* /staff 301', '/warehouse-os* /staff 301', '/driver-* /staff 301', '/traffic-analytics* /staff 301'].every((rule) => redirects.includes(rule))],
   ['robots.txt keeps the Staff Console out of search results', read('robots.txt').includes('Disallow: /staff') && read('robots.txt').includes('Sitemap: https://globallcloud.com/sitemap.xml')],
   ['the build publishes an allowlist, never package files, and fails on a missing local reference', read('scripts/cloudflare-build.mjs').includes('const ROOT_FILES = [') && read('scripts/cloudflare-build.mjs').includes('package(?:-lock)?\\.json$') && read('scripts/cloudflare-build.mjs').includes('which is not published')],
@@ -187,7 +189,7 @@ const authGatedStaffScripts = [
   '/gc-staff-preferences-20261003.js?v=20261218-locale-1',
   '/staff-os-final-visibility-guard.js?v=20261004-1',
   '/gc-staff-carton-tools-20261017.js?v=20261218-locale-1',
-  '/gc-staff-invoice-system-20261116.js?v=20261226-delivery-labels-2',
+  '/gc-staff-invoice-system-20261116.js?v=20261226-delivery-labels-3',
   '/gc-staff-tracking-intake.js?v=20261221-load-1'
 ];
 if (authGatedStaffScripts.some((src) => !staffLoader.includes(`'${src}'`) && !read('staff-os-v5-enhancement-loader-20261017.js').includes(`'${src}'`)) ||
@@ -396,8 +398,8 @@ if (!staffCommandDeckCss.includes('GC-STAFF-COMMAND-DECK-20261023') ||
 } else {
   ok('Staff OS final operations redesign overrides legacy CSS cascade')
 }
-if (!staffV5Script.includes(`<bdi dir="ltr">\${ready('finance')?money(income):'—'}</bdi>`) ||
-    !staffV5Script.includes('<bdi dir="ltr">${number(x.count)} shipment') ||
+if (!['billed_usd','paid_usd','due_usd'].every(field=>staffV5Script.includes(`<bdi dir="ltr">\${balances?money(balances.${field}):'—'}</bdi>`)) ||
+    !staffV5Script.includes('<bdi dir="ltr">${number(x.count)}</bdi>') ||
     !staffV5Script.includes('class="mono" dir="ltr"><bdi dir="ltr">${esc(l.target_id')) {
   fail('Staff dashboard must isolate currencies, route totals and audit IDs from RTL text')
 } else {
@@ -411,7 +413,7 @@ else ok('Staff document title follows the active panel and land manifest');
 if (!staff.includes('gc-staff-mobile-elegance-20261106.css?v=3') || !staff.includes('gc-staff-dashboard-final-20261103.css?v=2') || !staff.includes('staff-os-entry-loader-20261124.js?v=20261221-delivery-1') || !staff.includes('data-gc-staff-entry-loader="1"></script>') || !staffEntryLoader.includes("const CONTROLLER = '/staff-os-v5-20261017.js?v=20261221-delivery-1'") || !staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261221-load-1') || !staff.includes('<body class="gc-staff-os-shell') || !staffV5EnhancementLoader.includes("'/gc-staff-command-deck-20261023.css?v=20261120-2'")) fail('Staff OS entry loader, final responsive design layer, cache-busted mobile dock, or scoped shell is missing')
 else ok('Staff OS loads the scoped command-system design layer')
 
-if (!staff.includes('<script src="/vendor/qrcode-1.5.1.js" defer data-gc-qrcode="1"></script>') || !staff.includes('<script src="/vendor/JsBarcode-3.11.6.all.min.js" defer data-gc-jsbarcode="1"></script>')) fail('Staff QRCode and barcode libraries must be same-origin pinned vendor bundles with deterministic deferred loading')
+if (!staff.includes(`<script src="/vendor/qrcode-1.5.1.js" integrity="${vendorIntegrity('qrcode-1.5.1.js')}" defer data-gc-qrcode="1"></script>`) || !staff.includes(`<script src="/vendor/JsBarcode-3.11.6.all.min.js" integrity="${vendorIntegrity('JsBarcode-3.11.6.all.min.js')}" defer data-gc-jsbarcode="1"></script>`)) fail('Staff QRCode and barcode libraries must be same-origin pinned vendor bundles with deterministic deferred loading')
 else ok('Staff QRCode and barcode libraries are same-origin pinned deferred bundles')
 
 const trackingIntake = read('gc-staff-tracking-intake.js');
@@ -445,7 +447,7 @@ else ok('Staff and customer auth sessions use separate browser storage keys')
 if (!staffV5Script.includes('async function getSessionSafely') || !staffV5Script.includes('await getSessionSafely()') || !staffV5Script.includes('const deadline =') || !staffV5Script.includes('await deadline(') || !staffV5Script.includes('TAB_TIMEOUT_MS')) fail('Staff session, API, and tab reads must be time-bounded to prevent an infinite dashboard loader')
 else ok('Staff session, API, and tab reads are time-bounded and cannot leave the dashboard loading forever')
 if (!staffV5Script.includes('for (const [key,,read] of feeds) Promise.resolve().then(read)') ||
-    !staffV5Script.includes('if (current()) renderOverview') ||
+    !staffV5Script.includes('if (!current()) return;\n      renderOverview(view, sections, feeds, results, financeAccess, canProcessInAppOutbox);') ||
     !staffV5Script.includes('view.replaceChildren();\n    paint();')) fail('Staff overview must paint before independent feeds and ignore stale responses')
 else ok('Staff overview paints before independently settling feeds')
 if (!staffV5Script.includes('const customerBridgePanel =') || !staffV5Script.includes('${customerBridgePanel}') || !staffV5Script.includes('کڕیاران · داتای هاوبەش')) fail('Staff overview must expose the live customer workspace integration panel')
@@ -700,7 +702,7 @@ const invoiceChecks = [
   ['classic invoice print uses the workbook-style customer information grid and separate IQD balance rows', invoiceSystem.includes('customer-grid') && invoiceSystem.includes('TOTAL IN IQD') && invoiceSystem.includes('c-contacts')],
   ['invoice printout shows USD and IQD together without signature or payment-method fields', invoiceSystem.includes('currency-total') && invoiceSystem.includes('TOTAL USD') && invoiceSystem.includes('TOTAL IQD') && !invoiceSystem.includes('Customer Signature') && !invoiceSystem.includes('Stamp / Signature') && !invoiceSystem.includes('name="payment_method"')],
   ['invoice printout includes due date', invoiceSystem.includes("data.due_at || '—'")],
-  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=20261226-delivery-labels-2'")],
+  ['invoice script is served with a fresh cache-busting version', staffLoader.includes("'/gc-staff-invoice-system-20261116.js?v=20261226-delivery-labels-3'")],
   ['saved invoices reopen in the same form for correction and keep their number and shipment', invoiceSystem.includes("const open = (existing = null, shipmentId = '')") && invoiceSystem.includes("if (!editing) void loadInvoiceOptions(form, shipmentId)") && invoiceSystem.includes("${editing ? 'readonly' : ''}")],
   ['lowering the amount paid refunds the difference before the corrected invoice is saved', invoiceSystem.indexOf("transaction_type: 'refund'") > -1 && invoiceSystem.indexOf("transaction_type: 'refund'") < invoiceSystem.indexOf("invoice = await post('upsert_invoice', data, owner)")],
   ['invoice repair tools (number, shipment, cancel, delete) are Super-Admin-only and need a reason', invoiceSystem.includes("role() === 'super_admin' ? `<button class=\"btn danger\" type=\"button\" data-gc-invoice-fix") && invoiceSystem.includes('why.length < 3') && invoiceSystem.includes('/functions/v1/super-admin-control')],

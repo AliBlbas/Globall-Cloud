@@ -1,3 +1,4 @@
+import { receiptCredits } from '../_shared/receipt-credits.ts'
 import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 const ORIGINS=new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
@@ -37,28 +38,34 @@ export function reportPeriod(month: string): Range {
 
 // PostgREST limits a response to the project's row cap. A single .limit(5000)
 // may silently return just 1000. Read ordered pages and fail closed on gaps.
-async function readRows(db: any, table: string, fields: string, sort: string, period?: Range, tie = 'id') {
+async function readRows(db: any, table: string, fields: string, sort: string, period?: Range, tie = 'id', refine?: (q:any)=>any) {
   const batch = 500
   const results: Row[] = []
   const seen = new Set<string>()
-  for (let start = 0; start < 50000; start += batch) {
+  let expected: number | undefined
+  while (results.length < 50000) {
+    const start = results.length
     let query = db.from(table).select(fields, { count: 'exact' }).order(sort,{ascending:false})
     if (tie !== sort) query = query.order(tie, {ascending:true})
+    if (refine) query = refine(query)
     if (period) {
       // Legacy shipment and ledger created_at fields store UTC without tz.
-      const stamp = (s: string) => sort === 'occurred_at' ? s : s.slice(0,19)
+      const stamp = (s: string) => sort === 'received_on' ? new Date(Date.parse(s)+3*3600000).toISOString().slice(0,10)
+        : sort === 'occurred_at' || sort === 'opened_at' ? s : s.slice(0,19)
       query = query.gte(sort, stamp(period.from)).lt(sort, stamp(period.until))
     }
     const {data,error,count} = await query.range(start, start + batch - 1)
-    if (error || !Array.isArray(data)) throw Error('Source unavailable')
+    if (error || !Array.isArray(data) || !Number.isSafeInteger(count) || count < 0 || count > 50000 ||
+        (expected !== undefined && count !== expected)) throw Error('Source unavailable')
+    expected = count
     for (const row of data) {
       const key = String(row[tie])
-      if (seen.has(key)) throw Error('Source changed during read')
+      if (row[tie] == null || !key.trim() || seen.has(key)) throw Error('Source changed during read')
       seen.add(key)
       results.push(row)
     }
-    if (count != null && (results.length > count || (data.length < batch && results.length !== count))) throw Error('Incomplete source')
-    if (data.length < batch || results.length === count) return results
+    if (results.length === count) return results
+    if (!data.length || results.length > count) throw Error('Incomplete source')
   }
   throw Error('Too many rows')
 }
@@ -182,8 +189,69 @@ async function cashLedger(db: any, reader: any) {
   return {cash_balances:balances.data || [],cash_entries:entries.data || [],cash_legacy_unassigned_count:legacy.count || 0,loans,transfers}
 }
 
+// The current balance is account-wide. A payment made this month can
+// cover an earlier load, so never subtract receipts from this month's fees.
+async function monthlyLoads(db: any, period: Range) {
+  const [loads, receipts] = await Promise.all([
+    readRows(db,'cargo_loads','id,origin,mode,opened_at','opened_at',period),
+    readRows(db,'cargo_payments','id,received_on,amount_usd','received_on',period,'id',q=>q.is('voided_at',null)),
+  ])
+  const numberOfCents = (value: unknown) => {
+    if (value == null || String(value).trim()==='') throw Error('Missing amount')
+    const cents = Math.round(num(value)*100)
+    if (!Number.isSafeInteger(cents) || cents < 0) throw Error('Invalid amount')
+    return cents
+  }
+  const totals = new Map<string,Row>()
+  for (let start=0;start<loads.length;start+=80) {
+    const ids = loads.slice(start,start+80).map(row=>row.id)
+    const items = await readRows(db,'gc_erbil_load_totals','load_id,amount_usd,weight_kg,cbm,physical_boxes,boxes',
+      'load_id',undefined,'load_id',q=>q.in('load_id',ids))
+    for (const row of items) totals.set(row.load_id,row)
+  }
+  const routes = new Map<string,Row>(), modes = new Map<string,Row>()
+  const groups = (map: Map<string,Row>, label: string) => {
+    if (!map.has(label)) map.set(label,{shipments:0,weight_kg:0,volume_cbm:0,cartons:0,cents:0})
+    return map.get(label)!
+  }
+  let billed = 0
+  for (const load of loads) {
+    // A load with no goods is absent from the totals view.
+    const t = totals.get(load.id)
+    const cents = t ? numberOfCents(t.amount_usd) : 0
+    billed += cents
+    for (const group of [groups(routes,(load.origin || 'dubai')+' → hawler'),groups(modes,load.mode || 'land')]) {
+      group.shipments++
+      group.weight_kg += num(t?.weight_kg)
+      group.volume_cbm += num(t?.cbm)
+      group.cartons += num(t?.physical_boxes ?? t?.boxes)
+      group.cents += cents
+    }
+  }
+  const paid = receipts.reduce((sum,p)=>sum+numberOfCents(p.amount_usd),0)
+  if (!Number.isSafeInteger(billed) || !Number.isSafeInteger(paid)) throw Error('Report overflow')
+  const list = (map:Map<string,Row>,key:string) => Array.from(map,([label,g])=>({
+    [key]:label, shipments:g.shipments, weight_kg:exact(g.weight_kg), volume_cbm:Math.round(g.volume_cbm*1000)/1000,
+    cartons:g.cartons, revenue_usd:g.cents/100,
+  }))
+  return {loads:loads.length,receipts:receipts.length,billed_usd:billed/100,paid_usd:paid/100,
+    routes:list(routes,'route'),modes:list(modes,'mode')}
+}
+
+async function loadBalances(db: any) {
+  const fields = 'customer_key,directory_customer_id,gc_code,customer_label,lines,unpriced_lines,billed_usd,paid_usd,due_usd,oldest_unpaid_at'
+  const balances = await readRows(db,'cargo_customer_balances',fields,'customer_key',undefined,'customer_key')
+  return balances.concat(await receiptCredits(db,balances))
+}
+
+async function loadCount(db: any) {
+  const {count,error}=await db.from('cargo_loads').select('id',{count:'exact',head:true})
+  if (error || !Number.isSafeInteger(count) || count<0) throw Error('Load count unavailable')
+  return count
+}
+
 async function snapshot(db: any, reader: any, range?: Range) {
-  const [tx,shipments,customers,current,legacy,fx,cash,cargo] = await Promise.all([
+  const [tx,shipments,customers,current,legacy,fx,cash,cargo,activity] = await Promise.all([
     readRows(db,'finance_transactions','id,type,gc_code,amount_usd,reference,note,created_at','created_at',range),
     readRows(db,'shipments','id,customer_gc_code,total_amount,paid_amount,currency,created_at,archived_at,origin_key,dest_key,transport_mode,weight_kg,volume_cbm,carton_count','created_at',range),
     range ? [] : readRows(db,'customer_directory','id,code,gc_code,name,phone,is_active','created_at'),
@@ -191,7 +259,8 @@ async function snapshot(db: any, reader: any, range?: Range) {
     readRows(db,'company_costs','id,description,amount_iqd,origin_key,dest_key,branch,occurred_at,created_at','occurred_at',range).catch(() => null),
     db.from('exchange_rates').select('rate,usd_to_iqd,is_active,base_currency,quote_currency,created_at').eq('is_active',true).order('created_at',{ascending:false}).limit(100),
     range ? {} : cashLedger(db,reader).catch(() => ({cash_unavailable:true})),
-    range ? [] : readRows(db,'cargo_customer_balances','customer_key,gc_code,customer_label,lines,unpriced_lines,billed_usd,paid_usd,due_usd,oldest_unpaid_at','customer_key',undefined,'customer_key').catch(() => null),
+    range ? [] : loadBalances(db).catch(() => null),
+    range ? monthlyLoads(db,range) : loadCount(db).catch(() => null),
   ])
   const costs: Row[] = [
     ...(current || []).map((x: Row) => ({...x,source:'company_cost_entries'})),
@@ -202,9 +271,9 @@ async function snapshot(db: any, reader: any, range?: Range) {
   ].sort((a: Row,b: Row) => String(b.occurred_at).localeCompare(String(a.occurred_at)))
   const {customers:accounts,...report} = summarize(shipments.filter(x => !x.archived_at),tx,customers,costs,
     fx.error ? [] : (fx.data || []),current !== null && legacy !== null)
-  if (range) return {kind:'monthly_report',period:range,...report}
+  if (range) return {kind:'monthly_report',period:range,load_activity:activity,...report}
   return {kind:'finance',period:'all_available_records',...report,customers:accounts,transactions:tx,company_costs:costs,
-    cargo_accounts:cargo,...cash}
+    cargo_accounts:cargo,load_count:activity,...cash}
 }
 
 // Public workflow metadata only. Never forward user or service credentials,

@@ -73,11 +73,11 @@ const dubaiLand = routeOptions('dubai', 'land');
 const backToChina = routeOptions('china');
 
 const edge = await import('data:text/javascript;base64,' + Buffer.from(read('functions/_middleware.js')).toString('base64'));
-const asset = status => edge.onRequest({
-  request: new Request('https://globallcloud.com/gc-cargo-ops-20261212.css?v=3'),
+const asset = (status, query = '?v=3') => edge.onRequest({
+  request: new Request('https://globallcloud.com/gc-cargo-ops-20261212.css' + query),
   next: async () => new Response('asset', { status, headers: { 'cache-control': 'public, max-age=14400' } }),
 });
-const [found, missing, outage] = await Promise.all([asset(200), asset(404), asset(503)]);
+const [plain, unverified, missing, outage] = await Promise.all([asset(200, ''), asset(200), asset(404), asset(503)]);
 const visit = (address) => edge.onRequest({ request: new Request(address), next: async () => new Response('page') });
 const [wwwHome, wwwDeep, wwwSlashes, apexHome, pagesHome] = await Promise.all([
   visit('https://www.globallcloud.com/'),
@@ -97,7 +97,10 @@ const checks = [
     wwwHome.headers.get('location') === 'https://globallcloud.com/' && wwwDeep.headers.get('location') === 'https://globallcloud.com/staff?tab=loads'],
   ['the www redirect never leaves globallcloud.com', wwwSlashes.status === 301 && wwwSlashes.headers.get('location') === 'https://globallcloud.com//evil.test/path'],
   ['globallcloud.com and pages.dev are served without a redirect', [apexHome, pagesHome].every((r) => r.status === 200 && !r.headers.has('location'))],
-  ['successful stylesheets retain their cache lifetime', found.status === 200 && found.headers.get('cache-control') === 'public, max-age=14400'],
+  ['unversioned stylesheets retain their cache lifetime', plain.status === 200 && plain.headers.get('cache-control') === 'public, max-age=14400'],
+  ['a successful stylesheet with an unverified version is served without caching', unverified.status === 200 &&
+    unverified.headers.get('cache-control').includes('no-store') && unverified.headers.get('cdn-cache-control') === 'no-store' &&
+    unverified.headers.get('cloudflare-cdn-cache-control') === 'no-store'],
   ['failed asset responses are never cached at the browser or edge', [missing, outage].every(r => r.status >= 400 &&
     r.headers.get('cache-control').includes('no-store') && r.headers.get('cdn-cache-control') === 'no-store' &&
     r.headers.get('cloudflare-cdn-cache-control') === 'no-store')],
