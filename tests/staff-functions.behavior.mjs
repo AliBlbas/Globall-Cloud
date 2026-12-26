@@ -1615,6 +1615,42 @@ reset(); r = await post('finance', { action:'record_payment', data:{ gc_code:'gc
   ok('cargo payment is recorded for the customer in IQD with its rate', r.status===200 && a?.p_customer_key===C1 && a.p_directory_customer_id===C1 && a.p_gc_code==='GC-1001' && a.p_customer_label==='Ahmad' && a.p_currency==='IQD' && a.p_amount===168000 && a.p_fx===1680 && a.p_method==='cash' && a.p_load_id===L2 && a.p_received_on==='2026-12-12' && a.p_actor==='finance', JSON.stringify([r, a]))
   ok('cargo payment comes back in the account with who took it and the cash book flag', r.body.payment?.amount_usd===100 && r.body.payment.in_cash_book===true && r.body.account?.payments[0]?.created_by==='finance' && r.body.account.payments[0].load_code==='53', JSON.stringify(r.body))
   ok('cargo payment sends the customer a receipt and is audited', n?.event_key===`cargo-pay:${r.body.payment?.id}` && n.kind==='cargo_payment' && n.body.includes('168,000 IQD') && lastAudit('payment_recorded')?.amount_usd===100, JSON.stringify([n, fixtures.__writes])) }
+{
+  const submit = request_id => post('accountant', { action:'record_payment', data:{ gc_code:'GC-1001', amount:8, request_id } })
+  reset()
+  for (const invalid of [null, '', 'invalid']) {
+    r = await submit(invalid)
+    ok('cargo rejects a malformed request ID instead of posting without one', r.status===400 && !fixtures.__rpc.length, JSON.stringify(r))
+  }
+  fixtures.__rpcResults.cargo_record_payment_v2 = a => {
+    const prior = fixtures.cargo_payments.find(p => p.request_id === a.p_request_id)
+    if (prior) return { ...prior, replayed:true }
+    const receipt = fixtures.__rpcResults.cargo_record_payment_v1(a)
+    receipt.request_id = a.p_request_id
+    return { ...receipt, replayed:false }
+  }
+  const first = await submit(IT1), again = await submit(IT1)
+  ok('cargo retries confirm the original receipt without a second posting', first.status===200 && again.status===200
+    && first.body.payment?.replayed===false && again.body.payment?.replayed===true && first.body.payment.id===again.body.payment.id
+    && fixtures.cargo_payments.length===1 && fixtures.__rpc.length===2
+    && fixtures.__rpc.every(x=>x.name==='cargo_record_payment_v2' && x.args.p_request_id===IT1), JSON.stringify([first,again]))
+  ok('cargo retries do not duplicate the receipt notification or log a second collection',
+    fixtures.__writes.filter(w=>w.table==='customer_notifications' && w.v.kind==='cargo_payment').length===1
+    && fixtures.__writes.filter(w=>w.table==='staff_activity_log' && w.v.action==='cargo.payment_recorded').length===1, JSON.stringify(fixtures.__writes))
+  r = await submit(IT2)
+  ok('separate forms can record equal amounts', r.status===200 && r.body.payment?.id!==first.body.payment.id && fixtures.cargo_payments.length===2, JSON.stringify(r))
+  reset()
+  fixtures.__rpcError='cargo_payment_request_changed'
+  r = await submit(IT1)
+  delete fixtures.__rpcError
+  ok('cargo rejects a changed payment on the same request without retrying the old RPC',
+    r.status===409 && r.body.code==='payment_request_changed' && fixtures.__rpc.length===1
+    && fixtures.__rpc[0].name==='cargo_record_payment_v2' && !fixtures.__writes.length, JSON.stringify(r))
+  reset()
+  fixtures.__rpcResults.cargo_record_payment_v2 = { id:IT1, request_id:IT2, replayed:false }
+  r = await submit(IT1)
+  ok('cargo will not show success or notify for another request ID', r.status===500 && fixtures.__rpc.length===1 && !fixtures.__writes.length, JSON.stringify(r))
+}
 for (const [data, why] of [[{ gc_code:'GC-1001', currency:'IQD', amount:1000 }, 'IQD without a rate'], [{ gc_code:'GC-1001', amount:0 }, 'zero'], [{ gc_code:'GC-1001', amount:-5 }, 'negative'], [{ gc_code:'GC-1001', amount:5, method:'bitcoin' }, 'unknown method'],
   [{ gc_code:'GC-1001', amount:5, currency:'EUR' }, 'other currency'], [{ gc_code:'GC-1001', amount:5, received_on:'12/12/2026' }, 'bad date'], [{ gc_code:'GC-1001', amount:5, note:'x'.repeat(501) }, 'long note']]) {
   reset(); r = await post('accountant', { action:'record_payment', data }); ok(`cargo payment refused: ${why}`, r.status===400 && !fixtures.__rpc.length, JSON.stringify(r))
@@ -1632,6 +1668,17 @@ reset(); await post('finance', { action:'record_payment', data:{ gc_code:'GC-100
     ok('cargo accountant voids a payment with the reason; it stays listed as voided', r.status===200 && a?.p_payment_id===pid && a.p_reason==='typed twice' && a.p_actor==='accountant' && r.body.account.payments[0]?.voided_at && r.body.account.payments[0].void_reason==='typed twice' && r.body.account.payments[0].voided_by==='accountant', JSON.stringify([r, a]))
     ok('cargo voiding is audited', lastAudit('payment_voided')?.reason==='typed twice', JSON.stringify(fixtures.__writes)) }
   fixtures.__rpcError = 'cargo_payment_already_voided'; r = await post('accountant', { action:'void_payment', data:{ id:pid, reason:'again' } }); ok('cargo voiding twice -> 409', r.status===409 && r.body.code==='already_voided', JSON.stringify(r)); delete fixtures.__rpcError }
+for (const [action, data] of [
+  ['record_payment', { gc_code:'GC-1001', amount:5, method:'cash' }],
+  ['void_payment', { id:IT1, reason:'cash correction' }]
+]) {
+  reset(); fixtures.__rpcError='gc_period_locked'
+  r = await post('accountant', { action, data })
+  delete fixtures.__rpcError
+  ok('closed cash period blocks '+action+' without posting success', r.status===409 && r.body.code==='period_locked'
+    && !r.body.error.includes('gc_period_locked') && !lastAudit('payment_recorded') && !lastAudit('payment_voided')
+    && !fixtures.__writes.some(w=>w.table==='customer_notifications'), JSON.stringify(r))
+}
 reset(); r = await get('finance', 'view=debts')
 ok('cargo debts list every customer who owes, with the total', r.status===200 && r.body.debtors.length===2 && r.body.total_due_usd===395 && r.body.debtors.some(d => d.gc_code==='GC-1001' && d.due_usd===375), JSON.stringify(r.body))
 reset(); r = await get('warehouse_erbil', 'view=debts'); ok('cargo debts for field staff -> 403', r.status===403, JSON.stringify(r))
