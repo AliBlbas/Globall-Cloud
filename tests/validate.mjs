@@ -495,8 +495,22 @@ surfaceChecks.push(
   ['Non-finance shipment list responses omit price and payment amounts', operationsApi.includes('staffCanViewFinance(staff)?items:items.map(({total_amount,paid_amount,...safe}:any)=>safe)')],
   ['Non-finance shipment detail omits finance ledger, insurance, and private amount fields', operationsApi.includes('const {total_amount,paid_amount,currency,cargo_cost,cargo_currency,...operationalShipment}=shipment') && operationsApi.includes('insurance:[],ledger:[]')],
   ['Non-finance customer responses omit outstanding balances and customer spend', operationsApi.includes('visibleRows.map(({outstanding_amount,total_spend,...safe}:any)=>safe)')],
-  ['Customer and shipment detail screens hide finance data for non-finance roles', staffController.includes('const financeAccess=canViewFinance();') && staffController.includes('financeAccess ? `<td data-label="ماوە"><b>') && staffController.includes('const financeAccess = canViewFinance();') && staffController.includes('${financeAccess ? `<p>کۆی بهای بار:')],
-  ['Customer detail modal hides account outstanding and shipment prices for non-finance roles', staffController.includes('const financeAccess=canViewFinance(); const c=state.data.customers') && staffController.includes("financeAccess ? `<p>Outstanding:") && staffController.includes('financeAccess ? `<strong class="mono">')],
+  ['Customer and shipment detail screens hide finance data for non-finance roles', staffController.includes('const financeAccess=canViewFinance();') && staffController.includes('financeAccess ? `<td data-label="ماوە" data-customer-due><b translate="no">${linkedMoney(index,x)}') && staffController.includes('const financeAccess = canViewFinance();') && staffController.includes('${financeAccess ? `<p>کۆی بهای بار:')],
+  ['Customer profiles hide balances and links without finance access, and never reuse old invoice totals',
+    staffController.includes('if (!canViewFinance() || !Array.isArray(data.balances)) return partial;') &&
+    staffController.includes('account=canViewFinance() && index?.balances?.get(c.id)') &&
+    staffController.includes('${account ? `<div class="gc-profile-money">') &&
+    staffController.includes("b.hasAttribute('data-profile-balance') && canViewFinance() && account") &&
+    !/outstanding_amount|shipment_count|total_amount|paid_amount|state\.data\.shipments/.test(
+      staffController.slice(staffController.indexOf('  async function customerDetail(id)'),staffController.indexOf('  function showNewCustomerAccess(')))],
+  ['The customer activity endpoint returns shipment references before querying any balances for non-finance roles',
+    (() => {
+      const source=read('supabase/functions/cargo-loads/index.ts')
+      const profile=source.slice(source.indexOf('async function customerActivity('),source.indexOf('async function accountSummary('))
+      const moneyGuard=profile.indexOf('if (!can.money) return result')
+      return moneyGuard>0 && profile.indexOf("from('cargo_customer_balances')")>moneyGuard &&
+        profile.indexOf('await receiptCredits(')>moneyGuard && !/due_usd|paid_usd|billed_usd|rate_usd/.test(profile.slice(0,moneyGuard))
+    })()],
 )
 let branchScopeRuntimePassed = false
 try {

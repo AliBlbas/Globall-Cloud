@@ -2405,6 +2405,75 @@ async function voidPayment(admin: any, staff: any, can: Caps, body: any) {
   return { voided: id, account: await accountData(admin, can, { key: String(payment.customer_key), customer: await directoryCustomer(admin, payment.directory_customer_id ?? null) }) }
 }
 
+// Only return shipment references already present in the load reader. A
+// name, phone or printed GC string is never proof of account ownership.
+// The staff console intersects this index with its own permitted directory.
+async function customerActivity(admin: any, can: Caps) {
+  if (!can.money && !can.origins.length && !can.erbil) throw forbidden()
+  const changed = () => new Fail(503, 'Shipment activity changed. Refresh and try again.')
+  const [loads, lines] = await Promise.all([
+    reportRows(() => admin.from('cargo_loads')
+      .select('id,load_code,origin,mode,status,opened_at,shipped_at', { count: 'exact' })
+      .order('opened_at', { ascending: false })),
+    reportRows(() => admin.from('cargo_load_items')
+      .select('id,load_id,directory_customer_id,customer_key,gc_code', { count: 'exact' })),
+  ])
+  const byId = new Map(loads.map((load, rank) => [load.id, { load, rank }]))
+  const groups = new Map<string, { ids:Set<string>, lines:number, code:string|null }>()
+  for (const line of lines) {
+    const id = line.directory_customer_id
+    if (id == null) continue
+    const load = byId.get(line.load_id)?.load
+    if (!load || !UUID.test(id) || id !== line.customer_key || !has(STATUS_FLOW, load.status)) throw changed()
+    if (!can.money && !atOrigin(can,load) && !(can.erbil && ['arrived','closed'].includes(load.status))) continue
+    // A scoped warehouse can have cargo but no legacy contacts. Include
+    // only a consistent code already printed on its visible goods. No
+    // lookup of the name, login status, phone or email in the directory.
+    const code = !can.money && /^GC-[A-Z0-9-]{2,30}$/.test(line.gc_code) ? line.gc_code : null
+    const group = groups.get(id) ?? { ids:new Set<string>(), lines:0, code }
+    if (group.code !== code) group.code = null
+    group.ids.add(load.id)
+    group.lines++
+    groups.set(id,group)
+  }
+  const recent = new Set<string>()
+  const activity = Array.from(groups, ([id, group]) => {
+    const ids = [...group.ids].sort((a,b) => byId.get(a)!.rank - byId.get(b)!.rank).slice(0,12)
+    for (const key of ids) recent.add(key)
+    return { directory_customer_id:id, count:group.ids.size, recent:ids, ...(group.code ? { gc_code:group.code } : {}) }
+  })
+  const result = { activity, loads:loads.filter(row => recent.has(row.id)).map(row => ({
+    id:row.id, load_code:row.load_code, origin:originOf(row), mode:modeOf(row), status:row.status,
+    shipped_at:row.shipped_at ?? null,
+  })) }
+  if (!can.money) return result
+  // A receipt outage must not make the shipment list disappear, nor should
+  // a changing balance be silently replaced by zero.
+  try {
+    const rows = await reportRows(() => admin.from('cargo_customer_balances')
+      .select('customer_key,directory_customer_id,lines,due_usd,unpriced_lines', { count:'exact' }), 'customer_key')
+    const advances = await receiptCredits(admin,rows)
+    const balances = []
+    const left = new Set(groups.keys())
+    for (const row of rows.concat(advances)) {
+      const id = row.directory_customer_id
+      if (id == null) continue
+      const lines = Number(row.lines), unpriced = Number(row.unpriced_lines)
+      const cents = Math.round(Number(row.due_usd)*100)
+      if (!UUID.test(id) || row.customer_key !== id ||
+          [row.lines,row.unpriced_lines,row.due_usd].some(v => v == null || !String(v).trim()) ||
+          !Number.isSafeInteger(lines) || lines !== (groups.get(id)?.lines ?? 0) ||
+          !Number.isSafeInteger(unpriced) || unpriced < 0 || unpriced > lines || !Number.isSafeInteger(cents)) throw changed()
+      left.delete(id)
+      balances.push({ directory_customer_id:id, due_usd:cents/100, unpriced_lines:unpriced })
+    }
+    if (left.size) throw changed()
+    return { ...result, balances }
+  } catch (_) {
+    return { ...result, balances:null }
+  }
+}
+
 // One customer balance includes payments without a load reference. Never
 // infer debt by summing line statuses or net one customer's credit against another.
 async function accountSummary(admin: any, can: Caps) {
@@ -2554,6 +2623,7 @@ Deno.serve(async (req) => {
       if (view === 'parcel') return json(req, { ok: true, ...(await parcelLookup(admin, can, url)) })
       if (view === 'delivery') return json(req, { ok: true, can, ...(await deliveryLookup(admin, can, url)) })
       if (view === 'account') return json(req, { ok: true, can, ...(await accountView(admin, can, url)) })
+      if (view === 'customer_activity') return json(req, { ok: true, ...(await customerActivity(admin, can)) })
       if (view === 'account_summary') return json(req, { ok: true, summary: await accountSummary(admin, can) })
       if (view === 'debts') return json(req, { ok: true, can, ...(await debtsView(admin, can)) })
       if (view === 'dashboard') return json(req, { ok: true, can, ...(await dashboard(admin, can)) })

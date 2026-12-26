@@ -1788,6 +1788,67 @@ reset(); r = await get('warehouse_erbil', 'view=debts'); ok('cargo debts for fie
   fixtures.cargo_customer_balances[1].paid_usd=null
   ok('unknown balance does not yield a zero summary', (await get('admin','view=account_summary')).status===503)
 }
+// Customer profiles count distinct loads. A name or GC lookalike does
+// not bring another person's balance into a profile.
+{
+  reset()
+  const extra='00000000-0000-4000-8000-000000000105'
+  fixtures.cargo_load_items[1].customer_label='Ahmad'
+  fixtures.cargo_load_items[1].gc_code='GC-1001'
+  fixtures.cargo_load_items.push({...fixtures.cargo_load_items[0], id:barcodeId})
+  fixtures.cargo_customer_balances[0].lines=3
+  fixtures.cargo_customer_balances[0].unpriced_lines=1
+  fixtures.cargo_payments.push({id:'prepaid',customer_key:extra,directory_customer_id:extra,customer_label:'Ahmad',
+    received_on:'2026-12-15',amount_usd:1.5,voided_at:null,load_id:null})
+  const tables=new Set()
+  fixtures.__page=(table,range,page,count)=>{tables.add(table);return {data:page.slice(0,1),count,error:null}}
+  const read=role=>get(role,'view=customer_activity')
+  const all=await read('admin')
+  const own=all.body.activity?.[0]
+  ok('profiles: repeated goods on the same load count once under a one-row response limit',
+    all.status===200 && all.body.activity.length===1 && own.directory_customer_id===C1 && own.count===2 &&
+    own.recent.includes(L2) && own.recent.includes(L4) && all.body.loads.length===2 &&
+    Object.keys(all.body.loads[0]).sort().join(',')==='id,load_code,mode,origin,shipped_at,status', JSON.stringify(all.body).slice(0,400))
+  ok('profiles: amounts are separated by directory ID, including advances with no load, never by label',
+    all.body.balances?.length===2 && all.body.balances.find(b=>b.directory_customer_id===C1)?.due_usd===375 &&
+    all.body.balances.find(b=>b.directory_customer_id===C1)?.unpriced_lines===1 &&
+    all.body.balances.find(b=>b.directory_customer_id===extra)?.due_usd===-1.5 &&
+    !/Ahmad|HIPER|GC-1001|customer_key/.test(JSON.stringify(all.body)))
+  tables.clear()
+  for(const [role,expected] of [['warehouse_erbil',[L2]],['warehouse_uae',[L2]],['wh-china',[L4]],['wh-usa',[]],['operations',[L2,L4]]]){
+    const scoped=await read(role)
+    ok('profiles: '+role+' has only local references without amounts', scoped.status===200 &&
+      scoped.body.loads.map(l=>l.id).sort().join()===expected.sort().join() &&
+      (scoped.body.activity[0]?.count||0)===expected.length &&
+      (!expected.length || scoped.body.activity[0].gc_code==='GC-1001') &&
+      !/balances|usd|unpriced|amount|rate|payment|customer_label|Ahmad|phone|email|auth_user/.test(JSON.stringify(scoped.body)))
+  }
+  ok('profiles: no finance query for warehouse or operations', !tables.has('cargo_customer_balances') && !tables.has('cargo_payments'))
+  fixtures.cargo_load_items[0].gc_code='GC-9999'
+  const inconsistent=await read('warehouse_uae')
+  ok('profiles: two different codes on the same directory ID cannot generate a label',
+    inconsistent.status===200 && !inconsistent.body.activity[0].gc_code)
+  fixtures.cargo_load_items[0].gc_code='GC-1001'
+  ok('profiles: drivers cannot request the directory', (await read('driver')).status===403)
+  delete fixtures.__page
+  fixtures.cargo_customer_balances[0].lines=2
+  const changed=await read('finance')
+  ok('profiles: line mismatches suppress amounts but keep the shipment list', changed.body.balances===null && changed.body.activity?.[0]?.count===2)
+  reset()
+  for(let i=0;i<18;i++){
+    const id='more-'+i
+    fixtures.cargo_loads.push({...fixtures.cargo_loads[0],id,opened_at:'2026-11-'+String(10+i)})
+    fixtures.cargo_load_items.push({...fixtures.cargo_load_items[0],id:'item-'+i,load_id:id})
+  }
+  const recent=await read('operations')
+  ok('profiles: bound recent links without truncating the full count',recent.body.activity?.[0]?.count===20 &&
+    recent.body.activity[0].recent.length===12 && recent.body.loads.length===12)
+  fixtures.__page=(table,range,page,count)=>({data:table==='cargo_load_items'?[]:page,count,error:null})
+  const gap=await read('admin')
+  ok('profiles: a truncated index does not become an empty profile',gap.status===503 && !gap.body.activity)
+  delete fixtures.__page
+  reset()
+}
 // dashboard: receipts per day, loads on the way, what waits in Erbil; money for money roles
 const erbilToday = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)
 reset(); fixtures.cargo_load_items[2].dubai_received_dates = [erbilToday]; r = await get('warehouse_erbil', 'view=dashboard')
