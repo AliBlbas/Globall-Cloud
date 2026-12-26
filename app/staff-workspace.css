@@ -3,7 +3,7 @@
 @layer staff-workspace {
   :root { --gc-workspace-ready:1 }
   .ws-staff #view[data-gc-view="customers"] .table-wrap:has(.customer-control-table) {
-    container:gc-contacts / inline-size; width:100%; max-width:100%;
+    width:100%; max-width:100%;
   }
   #gcModal .gc-profile-amount {display:grid; gap:3px; line-height:1.6}
   #gcModal .gc-profile-amount strong {margin:0; display:flex; flex-wrap:wrap; gap:3px 12px; align-items:baseline}
@@ -22,9 +22,9 @@
   #app #view #customerRows [data-shipment-ref] .btn {
     max-width:100%!important; min-height:44px!important; height:auto!important; white-space:normal!important;
   }
-  /* A wide table clipped names in RTL and hid balances in LTR. Use the
-     actual space beside the sidebar, including zoomed desktop layouts. */
-  @container gc-contacts (max-width:1060px) {
+  /* Leave space for the side rail and seven columns. Inline-size containment
+     here kept WebKit from switching the open invite dialog on rotation. */
+  @media (max-width:1439px) {
     #app #view table.customer-control-table {
       display:block!important; min-width:0!important; width:100%!important; max-width:100%!important;
       box-sizing:border-box!important; border:none!important; background:var(--ws-bg)!important;

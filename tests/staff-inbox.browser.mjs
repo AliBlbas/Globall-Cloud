@@ -174,7 +174,7 @@ try {
  const directory=()=>page.evaluate(()=>window.gcStaffLoadTab('customers'));
  const hasLoads=()=>page.waitForFunction(()=>!document.querySelector('#customerStatusFilter [value="with-loads"]')?.disabled &&
    document.querySelector('#customerRows [data-customer-loads]')?.textContent==='1');
- for (const width of [320,375,390,430,768,820,1024,1280,320]) await fits(width);
+ for (const width of [320,375,390,430,768,820,900,901,1024,1280,1366,1439,1440,1600,320]) await fits(width);
  await page.selectOption('#customerStatusFilter','with-loads');
  assert.equal(await table.count(),1);
  assert.match(await table.first().textContent(),/GC-2000/);
