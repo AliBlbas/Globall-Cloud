@@ -2067,8 +2067,27 @@ fixtures.staff = savedStaff
     ok('cargo portal account lists live payments with the load, without staff notes or voided ones', acc.payments.length===1 && acc.payments[0].id==='pay1' && acc.payments[0].load_code==='54' && acc.payments[0].currency==='IQD' && !JSON.stringify(acc).includes('staff note') && !JSON.stringify(acc).includes('typo'), JSON.stringify(acc)) }
   ok('cargo portal account is null for a customer without cargo', (await customerCargoAccount(svc, 'c9'))===null)
   fixtures.__dbError = 'cargo_payments'
-  ok('cargo portal account failure is null, logged by message', (await customerCargoAccount(svc, 'c1'))===null && warnings.length===1 && !warnings[0].includes('[object Object]'), JSON.stringify(warnings))
+  ok('a failed cargo account read cannot be mistaken for a customer with no cargo', (await customerCargoAccount(svc, 'c1'))===undefined && warnings.length===1 && !warnings[0].includes('[object Object]'), JSON.stringify(warnings))
   delete fixtures.__dbError
+  {
+    const savedRows = fixtures.cargo_payments, summary = fixtures.cargo_customer_balances[0]
+    const original = {...summary}
+    summary.due_usd = null
+    ok('an incomplete balance is unavailable instead of zero', (await customerCargoAccount(svc, 'c1'))===undefined)
+    Object.assign(summary, original, {payments:2})
+    ok('a receipt count that changed during the read requires a new snapshot', (await customerCargoAccount(svc, 'c1'))===undefined)
+    fixtures.cargo_payments = Array.from({length:64}, (_, i) => ({ ...savedRows[0],id:'test-pay-'+i,load_id:null,
+      amount:1680, amount_usd:1, received_on:'2026-12-10' }))
+    Object.assign(summary, {payments:64, paid_usd:64, due_usd:56.5})
+    const largeAccount = await customerCargoAccount(svc, 'c1')
+    ok('the portal distinguishes its latest 60 receipts from the full account and keeps the total', largeAccount?.payment_count===64 &&
+      largeAccount?.payments.length===60 && largeAccount.paid_usd===64 && largeAccount.due_usd===56.5)
+    fixtures.cargo_payments = savedRows
+    Object.assign(summary, original)
+    fixtures.__dbError = 'cargo_loads'
+    ok('an interrupted payment load lookup requests retry', (await customerCargoAccount(svc, 'c1'))===undefined)
+    delete fixtures.__dbError
+  }
   warnings.splice(0, warnings.length, ...earlierWarnings)
   const selfSrc = src
   ok('customer-self returns the cargo account in the portal payload', /cargo_account:cargoAccount/.test(selfSrc) && /customerCargoAccount\(service,String\(customer\.id\)\)/.test(selfSrc))

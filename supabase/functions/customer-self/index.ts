@@ -241,16 +241,31 @@ export async function customerErbilNotice(service: any, user: string, customer: 
 // payments are left out). Their own balance row only; null when they have no
 // cargo or the balance cannot be read.
 export async function customerCargoAccount(service: any, customerId: string) {
+  // Null is a confirmed empty account. A failed read has a separate status
+  // so the customer can still see shipments without a misleading zero.
+  const recentLimit = 60
   try {
     const [balance, payments] = await Promise.all([
       service.from('cargo_customer_balances').select('lines,unpriced_lines,billed_usd,paid_usd,payments,due_usd,last_payment_on').eq('customer_key', customerId).maybeSingle(),
       service.from('cargo_payments').select('id,load_id,currency,amount,amount_usd,method,received_on,voided_at')
-        .eq('customer_key', customerId).is('voided_at', null).order('received_on', {ascending: false}).limit(60),
+        .eq('customer_key', customerId).is('voided_at', null)
+        .order('received_on', {ascending: false}).order('created_at', {ascending: false}).order('id', {ascending: false})
+        .range(0, recentLimit - 1),
     ])
     if (balance.error) throw balance.error
     if (payments.error) throw payments.error
-    if (!balance.data) return null
-    const rows: Record<string, any>[] = (payments.data || []).filter((payment: Record<string, any>) => !payment.voided_at)
+    if (!Array.isArray(payments.data)) throw new Error('Missing cargo receipts')
+    const rows: Record<string, any>[] = payments.data.filter((payment: Record<string, any>) => !payment.voided_at)
+    const b = balance.data
+    if (!b && !rows.length) return null
+    const totals = [b?.billed_usd, b?.paid_usd, b?.due_usd].map(moneyOrNull)
+    const [lines, unpriced, count] = [b?.lines, b?.unpriced_lines, b?.payments].map(moneyOrNull)
+    if (!b || totals.includes(null) || lines === null || unpriced === null || count === null ||
+        ![lines, unpriced, count].every(n => Number.isSafeInteger(n) && n >= 0) || unpriced > lines ||
+        rows.length !== Math.min(count, recentLimit) || new Set(rows.map(r => r.id)).size !== rows.length ||
+        rows.some(r => !r.id || moneyOrNull(r.amount) === null || moneyOrNull(r.amount_usd) === null)) {
+      throw new Error('Incomplete cargo balance or receipts')
+    }
     const loadIds = [...new Set(rows.map((payment) => payment.load_id).filter(Boolean).map(String))]
     const codes = new Map<string, string>()
     if (loadIds.length) {
@@ -258,13 +273,9 @@ export async function customerCargoAccount(service: any, customerId: string) {
       if (loadError) throw loadError
       for (const load of loads || []) codes.set(String(load.id), String(load.load_code))
     }
-    const b = balance.data
     return {
-      lines: Number(b.lines || 0),
-      unpriced_lines: Number(b.unpriced_lines || 0),
-      billed_usd: moneyOrNull(b.billed_usd) ?? 0,
-      paid_usd: moneyOrNull(b.paid_usd) ?? 0,
-      due_usd: moneyOrNull(b.due_usd) ?? 0,
+      lines, unpriced_lines: unpriced, payment_count: count,
+      billed_usd: totals[0], paid_usd: totals[1], due_usd: totals[2],
       last_payment_on: b.last_payment_on || null,
       payments: rows.map((payment) => ({
         id: payment.id,
@@ -278,7 +289,7 @@ export async function customerCargoAccount(service: any, customerId: string) {
     }
   } catch (failure) {
     console.warn('[customer-self] cargo account unavailable', String((failure as any)?.message ?? failure))
-    return null
+    return undefined
   }
 }
 // Pre-alerts: courier tracking numbers (SHEIN, Amazon, J&T ...) the customer
@@ -1074,7 +1085,8 @@ Deno.serve(async (req) => {
       shipments:safeShipments,cargo_items:ownCargoRows,notifications:inbox?.notifications || [],inbox:inbox?.inbox || {unavailable:true},
       quotes:quotes.data||[],documents,pods:pods.data||[],invoices,
       payments:payments.data||[],customer_transactions:customerTransactions.data||[],events:events.data||[],ledger:ledger.data||[],receipts:customerReceipts,
-      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,erbil_notice:erbilNotice,cargo_account:cargoAccount,prealerts,
+      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,erbil_notice:erbilNotice,cargo_account:cargoAccount ?? null,prealerts,
+      cargo_account_unavailable:cargoAccount === undefined || (cargoAccount === null && cargoLines.length > 0),
       notification_preferences:preferences.data||{email_enabled:false,whatsapp_enabled:false,sms_enabled:false,in_app_enabled:true}
     })
   } catch (error) {
