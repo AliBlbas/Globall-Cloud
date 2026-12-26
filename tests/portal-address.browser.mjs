@@ -72,10 +72,15 @@ try {
     const folder = new URL('../supabase/migrations/', import.meta.url);
     const name = readdirSync(folder).find(file => file.endsWith('_customer_warehouse_addresses.sql'));
     const sql = readFileSync(new URL(name, folder), 'utf8');
+    // A map link can be corrected by a later file: what counts is the last one.
+    const later = readdirSync(folder).filter(file => file > name).sort().map(file => readFileSync(new URL(file, folder), 'utf8'));
+    const lastMap = id => [sql, ...later].flatMap(text => text.split('update public.')).filter(text => text.includes(`where id = '${id}'`))
+      .map(text => text.match(/map_url = '([^']+)'/)?.[1]).filter(Boolean).at(-1);
     for (const { id, fields, supplier_note: note, phones, map_url: map } of warehouseAddresses().filter(place => place.fields.length)) {
       const part = sql.split('update public.').find(text => text.includes(`where id = '${id}'`));
       assert.deepEqual(JSON.parse(part.match(/fields = '(\[[\s\S]*?\])',?\n/)[1]), fields, id);
-      for (const value of [note, map, ...phones].filter(Boolean)) assert.ok(part.includes(value), `${id}: ${value}`);
+      for (const value of [note, ...phones].filter(Boolean)) assert.ok(part.includes(value), `${id}: ${value}`);
+      assert.equal(map || undefined, lastMap(id), id + ': the map');
     }
     console.log('✓ the sample rows are the rows of the migration');
   }
@@ -145,7 +150,7 @@ try {
     assert.match(about, /10:30–19:30/);
     assert.match(about, /یەکشەممە داخراوە/);
     assert.deepEqual(await book(page).locator('details a').evaluateAll(all => all.map(a => a.getAttribute('href'))),
-      ['https://maps.app.goo.gl/hahSgn97WpYL261d6', 'tel:+971507206201', 'tel:+971504511341']);
+      ['https://maps.app.goo.gl/vbaY2AGZgQGQ3XNR9', 'tel:+971507206201', 'tel:+971504511341']);
     assert.match(await book(page).locator('details a').first().getAttribute('rel'), /noopener noreferrer/);
     await done(run);
     console.log('✓ Dubai has the eleven lines of the form, each copied exactly, and the marks stay when the customer returns');
