@@ -647,12 +647,21 @@
     if (!routes.length) return;
     const first = routes.find((r) => r.mode === S.mode && (S.origin === 'all' || r.origin === S.origin)) || routes.find((r) => r.mode === S.mode) || routes[0];
     const key = (r) => r.origin + '/' + r.mode;
+    const actor = window.gcStaffIdentity?.id, anchor = view()?.firstElementChild;
+    const clientId = window.crypto?.randomUUID?.() || ops()?.newSession?.();
+    const suggestedFx = S.loads.length ? Number(S.loads[0].fx_iqd_per_usd) : 1680;
+    const showFx = S.can.rates && S.can.money && Number.isFinite(suggestedFx) && suggestedFx > 0;
     const m = modal('کردنەوەی باری نوێ', '<div class="form-grid">'
       + '<div class="form-field full"><label for="glNewRoute">جۆری بار و شوێن</label><select id="glNewRoute" class="field">'
       + routes.map((r) => '<option value="' + key(r) + '"' + (key(r) === key(first) ? ' selected' : '') + '>' + esc(routeText(r)) + '</option>').join('') + '</select></div>'
       + '<div class="form-field"><label for="glNewCode">ژمارەی بار</label><input id="glNewCode" class="field" dir="ltr" value="' + esc(suggestCode(first.origin, first.mode)) + '" maxlength="40"></div>'
-      + '<div class="form-field"><label for="glNewNotes">تێبینی</label><input id="glNewNotes" class="field" maxlength="300"></div></div>'
-      + '<p class="muted gl-hint" data-route-hint></p>'
+      + '<div class="form-field"><label for="glNewNotes">تێبینی</label><input id="glNewNotes" class="field" maxlength="300"></div>'
+      + (showFx ? '<div class="form-field full"><label for="glNewFx">نرخی 1 دۆلار بە دینار</label>'
+        + '<input id="glNewFx" class="field" dir="ltr" inputmode="decimal" aria-describedby="glFxHelp" value="' + esc(String(suggestedFx)) + '">'
+        + '<small id="glFxHelp" class="muted">' + (S.loads.length ? 'ئەمە نرخی دوایین بارە. پێش تۆمارکردن بیپشکنە.' : 'ئەمە نرخی بنەڕەتیی سیستەمە. نرخی ئەمڕۆ بپشکنە.') + '</small></div>' : '')
+      + '</div><p class="muted gl-hint" data-route-hint></p>'
+      + '<div class="gl-dup" role="alert" data-create-error hidden></div>'
+      + '<button class="btn" type="button" data-review-list hidden>نوێکردنەوەی لیستی بارەکان</button>'
       + '<div class="modal-foot"><button class="btn primary" data-save>کردنەوە</button><button class="btn" data-close>پاشگەزبوونەوە</button></div>');
     const sel = m.querySelector('#glNewRoute'), code = m.querySelector('#glNewCode'), hint = m.querySelector('[data-route-hint]');
     const sync = () => {
@@ -663,20 +672,78 @@
     };
     sync();
     sel.addEventListener('change', sync);
+    const rate = m.querySelector('#glNewFx'), note = m.querySelector('#glNewNotes');
+    const issue = m.querySelector('[data-create-error]'), review = m.querySelector('[data-review-list]');
+    const fields = [sel, code, note, rate].filter(Boolean);
+    const digits = str => str.trim().replace(/[٠-٩۰-۹]/g, ch => String(ch.charCodeAt(0) & 15));
+    const warn = (message, field) => {
+      issue.textContent = message;
+      issue.hidden = false;
+      if (field) { field.setAttribute('aria-invalid', 'true'); field.focus(); }
+      else issue.scrollIntoView({ block: 'nearest' });
+    };
+    fields.forEach(field => field.addEventListener('input', () => {
+      field.removeAttribute('aria-invalid');
+      issue.hidden = true;
+    }));
+    review.addEventListener('click', () => { closeModal(); renderList().catch(fail); });
+    const current = () => m.isConnected && anchor?.isConnected && actor === window.gcStaffIdentity?.id;
     m.querySelector('[data-save]').addEventListener('click', async (e) => {
       const btn = e.currentTarget;
-      btn.disabled = true;
+      if (btn.disabled || !current()) return;
       const [origin, mode] = sel.value.split('/');
+      code.value = digits(code.value);
+      if (!/^[0-9A-Za-z][0-9A-Za-z+()/ -]{0,39}$/.test(code.value)) {
+        warn(kuError('Load number may use'), code);
+        return;
+      }
+      const data = { origin, mode, load_code: code.value, notes: note.value.trim(), client_load_id: clientId };
+      if (rate) {
+        const amount = digits(rate.value).replace(/[٫,]/g, '.');
+        if (!/^\d{1,5}(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
+          warn('نرخێکی دروست بنووسە بە بێ جیاکەرەوەی هەزاران، لە 0.01 تا 99999.99.', rate);
+          return;
+        }
+        rate.value = amount;
+        if (Number(amount) === suggestedFx) data.expected_fx_iqd_per_usd = suggestedFx;
+        else data.fx_iqd_per_usd = Number(amount);
+      }
+      issue.hidden = true;
+      review.hidden = true;
+      btn.disabled = true;
+      fields.forEach(field => { field.disabled = true; });
+      let r;
       try {
-        const r = await post('create_load', { origin, mode, load_code: code.value.trim(), notes: m.querySelector('#glNewNotes').value.trim() });
-        closeModal(); toast('باری ' + r.load.load_code + ' کرایەوە');
-        S.mode = mode; S.origin = origin; S.modeChosen = true;
-        try {
-          localStorage.setItem('gcLoadsMode', mode);
-          localStorage.setItem('gcLoadsOrigin', origin);
-        } catch { /* private mode */ }
-        await openLoad(r.load.id);
-      } catch (err) { btn.disabled = false; toast(kuError(err.message), 'bad'); }
+        r = await post('create_load', data, actor);
+        if (!current()) return;
+        if (!r?.ok || !r.load?.id || (clientId && r.load.id !== clientId)
+            || r.load.load_code !== data.load_code || r.load.origin !== origin || r.load.mode !== mode
+            || (rate && Number(r.load.fx_iqd_per_usd) !== Number(rate.value))) throw new Error('Incomplete save');
+      } catch (error) {
+        if (!current()) return;
+        const reason = error.body?.code;
+        const uncertain = !error.status || error.status >= 500;
+        const check = reason === 'load_request_changed' || reason === 'load_fx_changed';
+        review.hidden = !(check || uncertain || error.status === 409);
+        // If the reply was lost, retry the identical form or inspect the
+        // list. A different code must never turn a retry into a new load.
+        fields.forEach(field => { field.disabled = uncertain || check; });
+        btn.disabled = check;
+        if (reason === 'load_exists' || reason === 'duplicate') warn('ئەم ژمارەی بارە پێشتر هەیە.', code);
+        else if (reason === 'load_fx_changed') warn('نرخی دۆلار گۆڕاوە. لیستی بارەکان نوێ بکەرەوە و نرخی نوێ بپشکنە.');
+        else if (check) warn('پێش بەردەوامبوون، باری تۆمارکراو لە لیستەکە بپشکنە.');
+        else if (uncertain) warn('تۆمارکردن پشتڕاست نەکرایەوە. هەمان داواکاری دووبارە بنێرە یان لیستی بارەکان بپشکنە.');
+        else warn(kuError(error.message));
+        return;
+      }
+      closeModal();
+      toast(r.already ? 'ئەم بارە پێشتر تۆمار کراوە. هەمان بار کرایەوە.' : 'باری ' + r.load.load_code + ' کرایەوە');
+      S.mode = mode; S.origin = origin; S.modeChosen = true;
+      try {
+        localStorage.setItem('gcLoadsMode', mode);
+        localStorage.setItem('gcLoadsOrigin', origin);
+      } catch { /* private mode */ }
+      openLoad(r.load.id).catch(fail);
     });
   }
 
