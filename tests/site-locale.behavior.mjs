@@ -26,6 +26,8 @@ for (const surface of ['portal', 'staff']) {
   };
   runInNewContext(read('messages-' + surface), { window: { GCLocale: { register } } });
   assert.ok(entries.length > 0);
+  // Some short words have a message of their own with a separator ("کارتۆن ·").
+  const own = new Set(entries.flatMap(({ row, multilingual }) => multilingual ? row : [row[0]]).map(text => text.trim()));
   for (const { row, multilingual } of entries) {
     const [key, ar, en, ckb = key] = row;
     assert.ok(!unique.has(key), 'Duplicate UI message: ' + key);
@@ -41,6 +43,12 @@ for (const surface of ['portal', 'staff']) {
       assert.deepEqual(slots(target), ids, key);
       for (const source of multilingual ? [ckb, ar, en] : [key]) {
         assert.equal(api.text(sample(source), code).trim(), sample(target).trim(), code + ' · ' + source);
+        // A title such as "Loading history · 54" has the number in an element of its own, so the words
+        // arrive with a loose separator. They must read like the message, not like a part of another one.
+        const plain = source.trim();
+        if (/^·|·$/.test(plain)) continue;
+        if (!own.has(plain + ' ·')) assert.equal(api.text(sample(source) + ' · ', code).trim(), sample(target).trim() + ' ·', code + ' · before a separator · ' + source);
+        if (!own.has('· ' + plain)) assert.equal(api.text(' · ' + sample(source), code).trim(), '· ' + sample(target).trim(), code + ' · after a separator · ' + source);
       }
     }
     count++;

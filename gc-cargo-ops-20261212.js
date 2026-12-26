@@ -300,13 +300,16 @@
   // reach the server stays listed with a "send again" button.
   // The loading list is always tied to one origin, load, operator and pass.
   // Dispatch and scanner replies are checked against the server, never local counters.
+  // The ready reasons of a manager are shown in the language of the reader. Own words stay as they were written.
+  const REASONS=['بارەکە پێشتر ڕۆیشتووە','هەموو کارتۆنەکان بارکراون، بەڵام سکان نەکراون','بارکۆدی هەندێک کارتۆن ناخوێندرێتەوە'];
   async function loading(load) {
     const kit=K(), actor=window.gcStaffIdentity?.id;
     if (!actor || !load?.id || !['dubai','china'].includes(load.origin)) return;
     const edit=load.status==='receiving';
     const manager=['super_admin','admin'].includes(kit.state.can?.role);
     const btn=(label,attr,cls='ghost')=>'<button type="button" class="btn '+cls+'" '+attr+'>'+label+'</button>';
-    const m=kit.modal('پشکنینی بارکردن · '+ltr(load.load_code),'<div class="gcld" data-loading>'
+    const choice=(value,label)=>'<label><input type="radio" name="gcLdReason" value="'+value+'"><span>'+label+'</span></label>';
+    const m=kit.modal((edit?'پشکنین و ناردن بۆ هەولێر':'تۆماری بارکردن')+' · '+ltr(load.load_code),'<div class="gcld" data-loading>'
       +'<div class="gcld-state" data-ld-state aria-live="polite"></div>'
       +(edit?'<form data-ld-form class="gco-scan-row"><label for="gcLdCode" class="sr-only">بارکۆدی دەرەوەی کارتۆن</label>'
         +'<input class="field" dir="ltr" id="gcLdCode" data-carton-scanner disabled autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="بارکۆدی دەرەوەی کارتۆن">'
@@ -314,24 +317,25 @@
         +'<div class="gcp-cams">'+cameraButtons('📷 کامێرای بەردەوام')+testSound+'</div>':'')
       +'<div role="status" aria-live="polite" data-ld-status hidden></div>'
       +'<details class="gcld-warn" data-ld-alerts hidden><summary><span>سکانە پێویست بە پشکنینەکان</span> · <bdi></bdi></summary><ul></ul></details>'
-      +'<div class="gcld-tabs">'+btn('ماوە','data-ld-tab="missing"')+btn('بارکراو','data-ld-tab="checked"')
-      +btn('پێویستی بە چارەسەرە','data-ld-tab="issues"')+'</div>'
+      +'<div class="gcld-tabs">'+btn('<span>سکان نەکراو</span> <b></b>','data-ld-tab="missing"')+btn('<span>بارکراو</span> <b></b>','data-ld-tab="checked"')
+      +btn('<span>پێویستی بە چارەسەرە</span> <b></b>','data-ld-tab="issues" hidden')+'</div>'
       +'<div data-ld-list class="gcld-list"></div>'
       +'<div class="gcld-tools">'+btn('پێشوو','data-ld-prev hidden')+btn('نوێکردنەوە','data-ld-refresh')
       +btn('دواتر','data-ld-next hidden')+'</div>'
-      +(edit?btn('داخستن و ناردن بۆ هەولێر','data-ld-ship disabled','primary'):'')
-      +(edit&&manager?'<details class="gcld-why" data-ld-why hidden><summary>ناردن بە نووسینی هۆکار</summary><form novalidate>'
-        +'<p>هێشتا هەموو بارکۆدەکان سکان نەکراون. بەڕێوەبەر دەتوانێت هۆکارەکە بنووسێت و بارەکە بنێرێت.</p>'
-        +'<label for="gcLdWhy">هۆکار</label><textarea id="gcLdWhy" class="field" rows="3" maxlength="500" dir="auto"></textarea>'
-        +'<small>ناوت، کات و هۆکارەکە لە تۆماری بارەکەدا دەمێننەوە.</small>'
-        +'<button type="submit" class="btn">ناردنی بار بۆ هەولێر</button></form></details>':'')+'</div>');
+      // The page of the reason takes the place of the scanning.
+      +(edit&&manager?'<form class="gcld-why" data-ld-why novalidate hidden><h3 id="gcLdWhyTitle" tabindex="-1"></h3>'
+        +'<div role="radiogroup" aria-labelledby="gcLdWhyTitle">'+REASONS.map((r,n)=>choice(n,r)).join('')+choice('own','هۆکارێکی تر')+'</div>'
+        +'<textarea data-ld-own class="field" rows="3" maxlength="500" dir="auto" aria-label="هۆکار" hidden></textarea></form>':'')
+      // Always on the screen: what is left, and the one button that sends the load.
+      +(edit?'<div class="gcp-foot gcld-foot" data-ld-foot hidden><p data-ld-left role="status"></p>'+btn('ناردن بۆ هەولێر','data-ld-ship disabled','primary')
+        +(manager?btn('ناردنی بار بۆ هەولێر','data-ld-send hidden','primary')+btn('گەڕانەوە بۆ سکان','data-ld-back hidden'):'')+'</div>':'')+'</div>');
     bindSound(m);
     m.querySelector('.gl-modal').classList.add('gcp-dialog');
-    const $=s=>m.querySelector(s), input=$('#gcLdCode'), ship=$('[data-ld-ship]'), why=$('[data-ld-why]');
+    const $=s=>m.querySelector(s), input=$('#gcLdCode'), ship=$('[data-ld-ship]'), why=$('[data-ld-why]'), own=$('[data-ld-own]');
     const focus=()=>{if(!m.inert && input && !input.disabled) input.focus({preventScroll:true});};
     const active=()=>m.isConnected && window.gcStaffIdentity?.id===actor;
     const queue=[];
-    let cam, board, tab=edit?'missing':'checked', skip=0, stamp=0, sending=false, posting=false, timer=0, fresh=false;
+    let cam, board, tab=edit?'missing':'checked', skip=0, stamp=0, sending=false, posting=false, timer=0, fresh=false, asking=false;
     const words={
       other:'ئەم کارتۆنە هی بارێکی ترە. باری مەکە.',
       inner:'بارکۆدی دەرەوەی ئەم کارتۆنە سکان بکە.',
@@ -349,6 +353,8 @@
       retry:'سکان پشتڕاست نەکرایەوە. لیستەکە نوێ بکەرەوە و کارتۆنەکە بپشکنە.',
       changed:'دۆخی بارەکە گۆڕاوە. لیستەکە نوێ بکەرەوە.',
       reason:'هۆکارەکە بنووسە (لانیکەم 5 پیت).',
+      choose:'هۆکارەکە هەڵبژێرە.',
+      kept:'ناوت، کات و هۆکارەکە لە تۆماری بارەکەدا دەمێننەوە.',
     };
     const tell=(label,good=false,code='',more='')=>{
       const el=$('[data-ld-status]');
@@ -359,15 +365,11 @@
     };
     function progress(){
       if(!active())return;
-      const b=board, working=posting||sending||queue.length>0, accept=edit && b?.status==='receiving' && !posting;
+      const b=board, working=posting||sending||queue.length>0, open=edit && b?.status==='receiving' && !posting, accept=open && !asking;
       if(input)input.disabled=!accept;
       m.querySelectorAll('[data-live],[data-camera],[data-ld-form] button').forEach(el=>el.disabled=!accept);
       m.querySelectorAll('[data-ld-undo],[data-ld-tab],[data-ld-prev],[data-ld-next],[data-ld-refresh],[data-ld-item]').forEach(el=>el.disabled=working);
-      if(ship)ship.disabled=!accept || !fresh || !b.ready || working;
-      if(why){
-        why.hidden=!b || b.status!=='receiving' || b.ready || !(b.expected || b.problems);
-        why.querySelector('button').disabled=!accept || !fresh || working;
-      }
+      if(ship)foot(b,open && fresh && !working);
       if(!b){$('[data-ld-state]').innerHTML='<span>لیستی بارکردن</span>';return;}
       const ratio=b.checked+' / '+b.expected;
       const history=b.status!=='receiving';
@@ -375,16 +377,62 @@
       if(history){
         $('[data-ld-state]').innerHTML=b.departure?'<div><strong>تۆماری بارکردن</strong><bdi dir="ltr">'+ratio+'</bdi></div>'
           +'<small><bdi translate="no">'+esc(b.dispatcher||'—')+'</bdi> · '+kit.dispatchTime(b.departure)+'</small>'
-          +(b.reason?'<small data-ld-reason><span>سکان نەکراو</span> '+Math.max(0,b.expected-b.checked)+' · <span>هۆکار</span>: <bdi translate="no">'+esc(b.reason)+'</bdi></small>':'')
+          +(b.reason?'<small data-ld-reason><span>سکان نەکراو</span> '+Math.max(0,b.expected-b.checked)+' · <span>هۆکار</span>: <bdi'+(REASONS.includes(b.reason)?'':' translate="no"')+'>'+esc(b.reason)+'</bdi></small>':'')
           :'<strong>تۆماری بارکردن</strong>';
         return;
       }
-      const label=b.ready&&fresh?'ئامادەی ناردن':b.held?'کارتۆنی ڕاگیراو':b.problems?'پێویستی بە چارەسەرە':'کارتۆنی بارکراو';
-      $('[data-ld-state]').innerHTML='<div><strong>'+label+'</strong><bdi dir="ltr">'+ratio+'</bdi></div>'
-        +bar(b.checked,b.expected)+'<small><span>بارکۆدی ماوە</span> '+Math.max(0,b.registered-b.checked)
-        +' · <span>ڕاگیراو</span> '+b.held+' · <span>ڕیزی ناتەواو</span> '+b.problems+(queue.length?' · ⏳ '+queue.length:'')+'</small>';
+      $('[data-ld-state]').innerHTML='<div><strong>کارتۆنی بارکراو</strong><bdi dir="ltr">'+ratio+'</bdi></div>'
+        +bar(b.checked,b.expected)+(queue.length?'<small>⏳ '+queue.length+'</small>':'');
       cam?.setCount(ratio+(queue.length?' · ⏳ '+queue.length:''),queue[0]?.code||'');
-      m.querySelectorAll('[data-ld-tab]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.ldTab===tab)));
+      const sizes={missing:unscanned(b),checked:b.checked,issues:b.problems};
+      m.querySelectorAll('[data-ld-tab]').forEach(el=>{
+        const key=el.dataset.ldTab;
+        el.setAttribute('aria-pressed',String(key===tab));
+        el.querySelector('b').textContent=sizes[key];
+        if(key==='issues')el.hidden=!b.problems && tab!=='issues';
+      });
+    }
+    const unscanned=b=>Math.max(0,b.registered-b.checked);
+    // One line that says what is left, and one button. Staff of the warehouse send when every carton is scanned;
+    // a manager can also send before that, and is asked for the reason first. The server checks both again.
+    function foot(b,free){
+      $('[data-ld-foot]').hidden=b?.status!=='receiving';
+      if(b?.status!=='receiving')return;
+      const goods=Boolean(b.expected||b.problems), rest=Math.max(0,b.expected-b.checked), wrong=[
+        b.problems?b.problems+' ڕیز پێویستی بە چارەسەرە':'', b.held?b.held+' کارتۆن ڕاگیراوە':''].filter(Boolean);
+      const left=!goods?['هیچ کاڵایەک لەم بارەدا نییە.']:b.ready?['هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.']
+        :(unscanned(b)?[unscanned(b)+' کارتۆن ماوە سکان بکرێت']:[]).concat(wrong);
+      // Right after the last scan nothing is left but the list is still being checked: the line waits for it.
+      if(!left.length && fresh)left.push(rest+' کارتۆن سکان نەکراون');
+      ship.disabled=!free || !(b.ready || manager&&goods);
+      if(why){
+        $('[data-ld-send]').disabled=!free;
+        $('#gcLdWhyTitle').textContent=rest?rest+' کارتۆن سکان نەکراون':wrong[0]||'';
+      }
+      if(asking)answered();
+      else if(left.length)$('[data-ld-left]').innerHTML=left.map(x=>'<span>'+x+'</span>').join('')
+        +(goods&&!b.ready&&!manager?'<small>بەڕێوەبەر دەتوانێت بارەکە بەبێ سکانی تەواو بنێرێت.</small>':'');
+    }
+    // The reason of a manager. The line at the foot says what is missing; pressing the button points at it.
+    const written=()=>own.value.replace(/\s+/g,' ').trim();
+    function answered(pressed=false){
+      const pick=why.querySelector(':checked')?.value;
+      const missing=pick===undefined?words.choose:pick==='own'&&written().length<5?words.reason:'';
+      $('[data-ld-left]').innerHTML='<span'+(missing&&pressed?' class="gcld-miss"':'')+'>'+(missing||words.kept)+'</span>';
+      if(!missing)return pick==='own'?written():REASONS[pick];
+      if(pressed)(pick==='own'?own:why.querySelector('input')).focus();
+      return '';
+    }
+    function ask(on){
+      asking=on;
+      why.hidden=!on;
+      $('[data-loading]').classList.toggle('asking',on);
+      for(const [s,shown] of [['[data-ld-ship]',!on],['[data-ld-send]',on],['[data-ld-back]',on]])$(s).hidden=!shown;
+      why.reset();own.hidden=true;
+      $('[data-ld-status]').hidden=true;
+      progress();
+      m.querySelector('.gl-modal').scrollTop=0;
+      if(on)$('#gcLdWhyTitle').focus({preventScroll:true});else focus();
     }
     function rows(){
       const b=board, list=$('[data-ld-list]');
@@ -415,6 +463,8 @@
           || ![b.registered,b.checked,b.expected,b.held,b.problems].every(x=>Number.isSafeInteger(x)&&x>=0))throw new Error();
         const changed=board && (board.pass!==b.pass || board.status!==b.status);
         board=b; fresh=true;
+        // Somebody else finished the scans, or sent the load, while the reasons were open.
+        if(asking && (b.ready || b.status!=='receiving'))ask(false);
         if(b.status!=='receiving' && tab!=='checked'){tab='checked';skip=0;return refresh(auto);}
         if(changed || (edit && b.status!=='receiving'))tell(words.changed);
         else if(!auto)$('[data-ld-status]').hidden=true;
@@ -546,9 +596,15 @@
           await enqueue(row.tracking,row.mark);refresh(true);
         }
       }
-      if('ldShip' in d && edit && fresh && board.ready && !queue.length &&
-        confirm(uiText('هەموو کارتۆنەکان بارکران. بارەکە بنێردرێت بۆ هەولێر؟')+'\n'+load.load_code+' · '+board.checked+'/'+board.expected)){
-        await send();
+      if('ldBack' in d)return ask(false);
+      if('ldSend' in d && fresh && !queue.length && !board.ready){
+        const reason=answered(true);
+        if(reason)await send({reason});
+        return;
+      }
+      if('ldShip' in d && edit && fresh && !queue.length){
+        if(!board.ready)return why && ask(true);
+        if(confirm(uiText('هەموو کارتۆنەکان بارکران. بارەکە بنێردرێت بۆ هەولێر؟')+'\n'+load.load_code+' · '+board.checked+'/'+board.expected))await send();
       }
     });
     async function send(extra={}){
@@ -560,16 +616,17 @@
         kit.closeModal();kit.toast('بار نێردرا بۆ هەولێر و چووە مانیفێست');
         await refreshLoad(load.id).catch(bad);
       }catch(e){
-        if(active()){beep(false);tell(e?.body?.code==='reason_required'?words.reason:words.changed);posting=false;await refresh(true);}
+        if(active()){beep(false);tell(e?.body?.code==='reason_required'?words.reason:e?.body||!e?.message?words.changed:err(e));posting=false;await refresh(true);}
       }
     }
-    why?.querySelector('form').addEventListener('submit',e=>{
-      e.preventDefault();
-      if(!active() || posting || sending || queue.length || !fresh || board.status!=='receiving' || board.ready)return;
-      const field=why.querySelector('textarea'), reason=field.value.replace(/\s+/g,' ').trim();
-      if(reason.length<5){tell(words.reason);field.focus();return;}
-      send({reason});
+    why?.addEventListener('input',e=>{
+      if(e.target.type==='radio')own.hidden=e.target.value!=='own';
+      $('[data-ld-status]').hidden=true;
+      answered();
+      if(e.target.value==='own')own.focus();
     });
+    // Only the button sends. A barcode scanner ends every code with Enter, which would submit the form.
+    why?.addEventListener('submit',e=>e.preventDefault());
     const cleanup=new MutationObserver(()=>{
       if(m.isConnected)return;
       cleanup.disconnect();clearTimeout(timer);cam?.stop();

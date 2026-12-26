@@ -283,6 +283,8 @@
     method:'POST',json:{action,data},actorId,
   });
   const backup = actorId => authorized(SUPABASE_URL + '/functions/v1/finance-control/?backup_status=1',{actorId});
+  // The browser's own words for a lost connection ("Failed to fetch", "Load failed") say nothing to the staff.
+  const OFFLINE = 'سێرڤەر وەڵامی نەدایەوە. پەیوەندی ئینتەرنێت بپشکنە.';
   async function authorized(url, { method = 'GET', json, form, actorId, timeout = 25000 } = {}) {
     const owner = actorId || window.gcStaffIdentity?.id;
     const ctrl = new AbortController();
@@ -296,12 +298,13 @@
       if (!session?.access_token || (owner && (session.user?.id !== owner || window.gcStaffIdentity?.id !== owner))) throw new Error('Unauthorized');
       const headers = { Authorization: 'Bearer ' + session.access_token, apikey: SUPABASE_KEY };
       if (json) headers['Content-Type'] = 'application/json';
-      const res = await fetch(url, { method, headers, cache:'no-store', body: json ? JSON.stringify(json) : form, signal: ctrl.signal });
+      const res = await fetch(url, { method, headers, cache:'no-store', body: json ? JSON.stringify(json) : form, signal: ctrl.signal })
+        .catch((e) => { throw e?.name === 'AbortError' ? e : new Error(OFFLINE); });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { const err = new Error(body.error || ('HTTP ' + res.status)); err.body = body; err.status = res.status; throw err; }
       return body;
     } catch (e) {
-      if (e?.name === 'AbortError') throw new Error('سێرڤەر وەڵامی نەدایەوە. پەیوەندی ئینتەرنێت بپشکنە.');
+      if (e?.name === 'AbortError') throw new Error(OFFLINE);
       throw e;
     } finally { clearTimeout(timer); }
   }
@@ -736,7 +739,7 @@
     if (st === 'receiving' && here && typeof ops()?.bulkReceive === 'function') acts.push('<button class="btn primary" data-bulk-scan>زۆر پارسێل · کامێرای بەردەوام</button>');
     if (['dubai','china'].includes(R.origin)) {
       if (here && ops()?.loading && !own) acts.push('<button class="btn '+(st==='receiving'?'primary':'ghost')+'" data-loading-open>'
-        +(st==='receiving'?'پشکنینی بارکردن':'تۆماری بارکردن')+'</button>');
+        +(st==='receiving'?'پشکنین و ناردن بۆ هەولێر':'تۆماری بارکردن')+'</button>');
     } else if (st==='receiving' && (here || can.rates)) acts.push('<button class="btn" data-status="shipped">داخستن و ناردن بۆ هەولێر</button>');
     if (st === 'shipped' && (here || can.rates)) acts.push('<button class="btn ghost" data-status="receiving">گەڕانەوە بۆ وەرگرتن</button>');
     if (st === 'shipped' && (can.erbil || here || can.rates)) acts.push('<button class="btn" data-status="arrived">تۆمارکردنی گەیشتنی بار</button>');

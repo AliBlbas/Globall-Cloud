@@ -5,7 +5,8 @@ import {cargoLoadsMock} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser();
 const id='7a1f0000-0000-4000-8000-000000000054',code='GC-340-BBAA55667788-C001',other='JTE30000000010';
 const shots=process.env.GC_RECEIPT_SHOTS;
-let page,stage='receiving',scans=[],busy=false,shipAttempts=0,seen=new Set([other]),fail=false,role='super_admin',sentReason='',record=null;
+// The normal way first: a warehouse account, which can send a load only when every carton is scanned.
+let page,stage='receiving',scans=[],busy=false,shipAttempts=0,seen=new Set([other]),fail=false,role='warehouse_uae',sentReason='',record=null,counts={},refuse=null;
 function fixture(url,req){
   const view=url.searchParams.get('view');
   const out=cargoLoadsMock(url,req);
@@ -17,7 +18,8 @@ function fixture(url,req){
       member_count:n?7:1,item_id:id,...(seen.has(tracking)?{mark:id,scanned_at:'2026-12-21T10:00:00Z',operator:'Fixture 3'}:{})}));
     return {ok:true,board:{status:stage,tab,skip:0,pass:1,expected:2,registered:2,checked:seen.size,held:0,unlabelled:0,problems:0,
       ...(stage!=='receiving'?{departure:'2026-12-21T10:10:00Z',dispatcher:'Dispatch tester',...record}:{}),
-      ready:seen.size===2,rows:rows.filter(x=>tab==='issues'?false:tab==='missing'?!x.mark:!!x.mark)}};
+      ready:seen.size===2,rows:tab==='issues'?Array.from({length:counts.problems||0},()=>({item_id:id,gc_code:'GC-340',customer_label:'Fixture',item_type:'SHEIN',expected:3,registered:0,boxes:3,issue:'unknown'}))
+        :rows.filter(x=>tab==='missing'?!x.mark:!!x.mark),...(stage==='receiving'?counts:{})}};
   }
   return out;
 }
@@ -34,7 +36,9 @@ try{
     const {action,data}=req.postDataJSON();
     const reply=(status,json)=>route.fulfill({status,json,headers:{'access-control-allow-origin':'*'}});
     if(action==='set_load_status'&&data.reason!==undefined){
-      assert.equal(data.pass,1);assert.equal(data.status,'shipped');sentReason=data.reason;
+      assert.equal(data.pass,1);assert.equal(data.status,'shipped');
+      if(refuse){const answer=refuse;refuse=null;return answer==='offline'?route.abort('internetdisconnected'):reply(...answer);}
+      sentReason=data.reason;
       stage='shipped';record={reason:sentReason,held:0};
       return reply(200,{ok:true,load:{id,status:stage}});
     }
@@ -63,7 +67,25 @@ try{
   const status=el('[data-ld-status]');
   const scan=async t=>{await el('#gcLdCode').fill(t);await el('#gcLdCode').press('Enter');};
   const awaitText=async word=>page.waitForFunction(w=>document.querySelector('[data-ld-status]')?.innerText.includes(w),word);
+  // What is left and the button to send stay on the screen, on a small phone too, wherever the window is scrolled.
+  const line=el('[data-ld-left]');
+  const onScreen=async(what,h)=>{
+    for(const top of [0,9999]){
+      await el('.gl-modal').evaluate((n,top)=>{n.scrollTop=top;},top);
+      const r=await what.evaluate(n=>{const b=n.getBoundingClientRect(),at=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return {top:b.top,bottom:b.bottom,hit:n===at||n.contains(at)};});
+      assert(r.top>=0&&r.bottom<=h&&r.hit,'on the screen at '+h+' px, scrolled to '+top+': '+JSON.stringify(r));
+    }
+    await el('.gl-modal').evaluate(n=>{n.scrollTop=0;});
+  };
+  const onlyIn=(lang,text)=>assert(!({ar:/[پچڤڕڵۆێەکگژی]/,en:/[\u0600-\u06ff]/}[lang]?.test(text)),lang+' still has Kurdish: '+text);
+  const wide=async what=>assert(await what.evaluate(n=>n.offsetWidth>=n.parentElement.clientWidth-1),'the button is as wide as the window');
+  assert.match(await el('#glModalTitle').innerText(),/پشکنین و ناردن بۆ هەولێر/);
+  assert.equal(await ship.innerText(),'ناردن بۆ هەولێر');
   assert.equal(await ship.isDisabled(),true);
+  assert.match(await line.innerText(),/1 کارتۆن ماوە سکان بکرێت/);
+  assert.match(await line.innerText(),/بەڕێوەبەر/,'a warehouse account reads who can send the load without the scans');
+  assert.deepEqual(await el('[data-ld-tab]:visible').allInnerTexts(),['سکان نەکراو 1','بارکراو 1'],'the lists carry their numbers, and an empty list of problems is not shown');
+  for(const [w,h] of [[320,568],[390,844]]){await page.setViewportSize({width:w,height:h});await onScreen(ship,h);await onScreen(line,h);await wide(ship);}
   assert((await el('[data-ld-list]').innerText()).includes(code));
   await scan('INSIDE123');await awaitText(code);
   await scan('HOLD123');await awaitText('HOLD123');
@@ -72,6 +94,7 @@ try{
   assert.equal(seen.size,1);
   fail=true;await scan(code);await awaitText(code);assert(await ship.isDisabled());
   await scan(code);await page.waitForFunction(()=>document.querySelector('[data-ld-ship]')?.disabled===false);
+  assert.equal(await line.innerText(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
   await scan(code);await awaitText('پێشتر');assert.equal(seen.size,2);
   await click('[data-ld-tab="checked"]');await el('[data-ld-undo]').first().waitFor();
   assert((await el('[data-ld-list]').innerText()).includes('Fixture 3'));
@@ -84,6 +107,10 @@ try{
     await page.waitForFunction(lang=>document.documentElement.lang===lang,lang);
     await page.waitForTimeout(150);
     assert(await el('[data-loading]').evaluate(e=>e.scrollWidth<=e.clientWidth+2),'no sideways scroll '+lang);
+    const text=(await el('#glModalTitle').innerText())+(await el('.gcld-tabs').innerText())+(await el('[data-ld-foot]').innerText());
+    onlyIn(lang,text);
+    assert.match(text,{ar:/الكراتين المتبقية للمسح: 1/,en:/Cartons left to scan: 1/,ckb:/1 کارتۆن ماوە سکان بکرێت/}[lang]);
+    await onScreen(ship,780);
     await shot('loading-'+lang);
   }
   await scan(other);
@@ -104,51 +131,150 @@ try{
   assert.equal(await el('[data-ld-tab]:visible').count(),0);
   assert.equal(await el('[data-ld-reason]').count(),0,'a full departure shows no reason');
 
-  // A manager can send the load with a written reason. A warehouse account never sees that choice.
-  const reopen=async who=>{
-    role=who;stage='receiving';record=null;seen=new Set([other]);
+  // A manager can send the load without all scans, with a reason. A warehouse account never gets that page.
+  const reopen=async(who,scanned=[other],more={})=>{
+    role=who;stage='receiving';record=null;seen=new Set(scanned);counts=more;sentReason='';
     await page.evaluate(()=>window.gcCargoKit.closeModal());
     await openLoad(page,id);
     await click('[data-loading-open]');
-    await el('[data-ld-list] article').first().waitFor();
+    await page.waitForFunction(()=>document.querySelector('[data-ld-foot]')?.hidden===false);
   };
+  const why=el('[data-ld-why]'),submit=el('[data-ld-send]'),back=el('[data-ld-back]'),own=el('[data-ld-own]'),scanning=['[data-ld-state]','#gcLdCode','.gcld-tabs','[data-ld-list]','[data-ld-refresh]'];
+  const pick=label=>why.locator('label',{hasText:label}).click();
   await reopen('warehouse_uae');
-  assert.equal(await el('[data-ld-why]').count(),0,'only managers can send with a reason');
+  assert.equal(await why.count(),0,'only managers can send with a reason');
   assert(await ship.isDisabled());
   await reopen('admin');
-  const why=el('[data-ld-why]');
-  assert(await ship.isDisabled(),'the full-scan button still waits for every scan');
-  assert(await why.isVisible());
-  assert.equal(await why.locator('textarea').isVisible(),false,'closed until the manager opens it');
-  await why.locator('summary').click();
-  for(const [lang,width] of [['ar',320],['en',390],['ckb',390]]){
-    await page.setViewportSize({width,height:780});
+  assert.equal(await ship.isDisabled(),false,'the button of a manager is never a dead end');
+  assert(!/بەڕێوەبەر/.test(await line.innerText()));
+  assert.equal(await why.isVisible(),false);assert.equal(await submit.isVisible(),false);
+  await ship.click();
+  await why.waitFor();
+  assert.equal(stage,'receiving','the first press only opens the page of the reason');
+  assert.equal(await why.locator('h3').innerText(),'1 کارتۆن سکان نەکراون');
+  assert.deepEqual(await why.locator('label').allInnerTexts(),['بارەکە پێشتر ڕۆیشتووە','هەموو کارتۆنەکان بارکراون، بەڵام سکان نەکراون','بارکۆدی هەندێک کارتۆن ناخوێندرێتەوە','هۆکارێکی تر']);
+  assert.equal(await why.locator(':checked').count(),0,'nothing is chosen beforehand');
+  assert(await why.locator('input').evaluateAll(n=>n.every(x=>getComputedStyle(x).appearance!=='none'&&x.offsetWidth>=18&&x.offsetHeight>=18)),'the circles can be seen');
+  assert.equal(await line.innerText(),'هۆکارەکە هەڵبژێرە.','the line at the foot says what is missing here too');
+  for(const x of scanning)assert.equal(await el(x).isVisible(),false,x+' is away while a reason is chosen');
+  assert.equal(await el('#gcLdCode').isDisabled(),true,'a scanner writes nowhere');
+  assert.equal(await own.isVisible(),false);
+  for(const [lang,width,h] of [['ar',320,568],['en',390,780],['ckb',390,780]]){
+    await page.setViewportSize({width,height:h});
     await setSiteLanguage(page, lang);
-    await page.waitForFunction(lang=>document.documentElement.lang===lang,lang);
     await page.waitForTimeout(150);
-    assert(await el('[data-loading]').evaluate(e=>e.scrollWidth<=e.clientWidth+2),'no sideways scroll with the reason form '+lang);
-    const text=await why.innerText();
-    assert.equal(/[A-Za-z]{3}/.test(text),lang==='en',lang+' reason form: '+text);
-    if(lang!=='ckb')assert(!/[ەێۆڕڵ]/.test(text),lang+' still has Kurdish: '+text);
-    await why.scrollIntoViewIfNeeded();
+    assert(await el('[data-loading]').evaluate(e=>e.scrollWidth<=e.clientWidth+2),'no sideways scroll with the reasons '+lang);
+    const text=(await why.innerText())+(await el('[data-ld-foot]').innerText());
+    assert.equal(/[A-Za-z]{3}/.test(text),lang==='en',lang+' reasons: '+text);
+    onlyIn(lang,text);
+    assert(await why.locator('label').evaluateAll(n=>n.every(x=>x.offsetHeight>=44)),'big enough for a thumb');
+    for(const x of [submit,back,line])await onScreen(x,h);
+    await wide(submit);await wide(back);
     await shot('reason-'+lang);
   }
-  await why.locator('textarea').fill('  no ');
-  await why.locator('button[type="submit"]').click();
-  await awaitText('هۆکار');
+  assert.equal(await el('.gcld-foot .gcld-miss').count(),0);
+  await submit.click();
+  await el('.gcld-foot .gcld-miss').waitFor();
+  assert.equal(stage,'receiving','not without a reason');assert.equal(sentReason,'');
+  assert.equal(await why.locator('input').first().evaluate(n=>n===document.activeElement),true,'the keyboard starts at the reasons');
+  // Back to scanning: the scan field works again and the choice is gone.
+  await pick('بارەکە پێشتر ڕۆیشتووە');
+  assert.equal(await line.innerText(),'ناوت، کات و هۆکارەکە لە تۆماری بارەکەدا دەمێننەوە.');
+  assert.equal(await el('.gcld-foot .gcld-miss').count(),0);
+  // A barcode scanner types the code and Enter wherever the cursor is. That must never send the load.
+  await why.locator('input').first().focus();
+  await page.keyboard.type(code);await page.keyboard.press('Enter');await page.waitForTimeout(150);
+  assert.equal(sentReason,'','a scanner does not send the load');assert.equal(stage,'receiving');
+  assert(await why.locator('input').first().isChecked());
+  await back.click();
+  await el('#gcLdCode').waitFor();
+  assert.equal(await why.isVisible(),false);assert.equal(await submit.isVisible(),false);assert(await ship.isVisible());
+  await page.waitForFunction(()=>!document.querySelector('#gcLdCode').disabled);
+  await ship.click();
+  assert.equal(await why.locator(':checked').count(),0);
+  // Own words: five letters at least, sent without the extra spaces. They stay as they were written in every language.
+  await pick('هۆکارێکی تر');
+  await own.waitFor();
+  assert.equal(await own.evaluate(n=>n===document.activeElement),true,'the field is ready for writing');
+  assert.match(await line.innerText(),/5 پیت/);
+  await own.fill('  no ');
+  await submit.click();
+  await el('.gcld-foot .gcld-miss',{hasText:'5'}).waitFor();
   assert.equal(sentReason,'','a reason without words is not sent');assert.equal(stage,'receiving');
-  await why.locator('textarea').fill('  بارەکە پێشتر   ڕۆیشتووە ');
-  await why.locator('button[type="submit"]').click();
+  await own.fill('  بەفر   ڕێگای گرتووە ');
+  assert.equal(await line.innerText(),'ناوت، کات و هۆکارەکە لە تۆماری بارەکەدا دەمێننەوە.');
+  // The load changed meanwhile: nothing is lost, the manager can press again.
+  refuse=[409,{error:'The load changed.',code:'loading_changed'}];
+  await submit.click();
+  await awaitText('گۆڕاوە');
+  await page.waitForFunction(()=>!document.querySelector('[data-ld-send]').disabled);
+  assert.equal(await own.inputValue(),'  بەفر   ڕێگای گرتووە ');
+  await submit.click();
   await el('[data-loading]').waitFor({state:'detached'});
   await el('[data-status="arrived"]').first().waitFor();
-  assert.equal(sentReason,'بارەکە پێشتر ڕۆیشتووە');
+  assert.equal(sentReason,'بەفر ڕێگای گرتووە');
   await click('[data-loading-open]');
   await el('[data-ld-reason]').waitFor();
-  assert.match(await el('[data-ld-reason]').innerText(),/بارەکە پێشتر ڕۆیشتووە/);
+  assert.match(await el('#glModalTitle').innerText(),/تۆماری بارکردن/);
+  assert.match(await el('[data-ld-reason]').innerText(),/بەفر ڕێگای گرتووە/);
   assert.match(await el('[data-ld-state]').innerText(),/1 \/ 2/);
-  assert.equal(await el('[data-ld-why]').count(),0);
+  assert.equal(await el('[data-ld-why],[data-ld-foot],[data-ld-ship]').count(),0);
+  await setSiteLanguage(page,'en');
+  assert.match(await el('[data-ld-reason]').innerText(),/بەفر ڕێگای گرتووە/,'own words are never translated');
   await shot('reason-record');
+  await setSiteLanguage(page,'ckb');
+  // A ready reason: three presses from the page of the load, and everybody reads it in their own language.
+  await reopen('super_admin');
+  await ship.click();await pick('هەموو کارتۆنەکان بارکراون');await submit.click();
+  await el('[data-loading]').waitFor({state:'detached'});
+  assert.equal(sentReason,'هەموو کارتۆنەکان بارکراون، بەڵام سکان نەکراون');
+  await el('[data-status="arrived"]').first().waitFor();
+  await click('[data-loading-open]');
+  await el('[data-ld-reason]').waitFor();
+  await setSiteLanguage(page,'en');
+  assert.match(await el('[data-ld-reason]').innerText(),/Every carton is loaded, but not scanned/);
+  await setSiteLanguage(page,'ckb');
+  // Lines to fix and cartons on hold are named with their numbers, and the list of problems appears.
+  await reopen('admin',[other,code],{ready:false,problems:2,held:1});
+  assert.match(await line.innerText(),/2 ڕیز پێویستی بە چارەسەرە[^]*1 کارتۆن ڕاگیراوە/);
+  assert(!/سکان بکرێت/.test(await line.innerText()));
+  assert.deepEqual(await el('[data-ld-tab]:visible').allInnerTexts(),['سکان نەکراو 0','بارکراو 2','پێویستی بە چارەسەرە 2']);
+  await click('[data-ld-tab="issues"]');await page.waitForFunction(()=>document.querySelectorAll('[data-ld-item]').length===2);
+  await ship.click();
+  assert.equal(await why.locator('h3').innerText(),'2 ڕیز پێویستی بە چارەسەرە');
+  // Somebody else scans the rest while the reasons are open: the page goes back to the normal way.
+  await back.click();
+  await reopen('admin');
+  await ship.click();await why.waitFor();
+  seen.add(code);
+  refuse=[409,{error:'The load changed.',code:'loading_changed'}];
+  await pick('بارەکە پێشتر ڕۆیشتووە');await submit.click();
+  await why.waitFor({state:'hidden'});
+  assert.equal(await line.innerText(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
+  assert(await ship.isEnabled());
+  // Somebody else sent the load meanwhile: the record is shown, nothing can be sent twice.
+  await reopen('admin');
+  await ship.click();await pick('بارەکە پێشتر ڕۆیشتووە');
+  stage='shipped';record={reason:'بارکۆدی هەندێک کارتۆن ناخوێندرێتەوە',held:0};
+  refuse=[409,{error:'The load changed.',code:'loading_changed'}];
+  await submit.click();
+  await el('[data-ld-reason]').waitFor();
+  await awaitText('گۆڕاوە');
+  assert.equal(await el('[data-ld-foot]').isVisible(),false);assert.equal(await why.isVisible(),false);assert(await el('[data-ld-list]').isVisible());
+  // No connection: it says so, keeps the choice and the load stays where it is.
+  await reopen('admin');
+  await ship.click();await pick('بارەکە پێشتر ڕۆیشتووە');
+  refuse='offline';
+  await submit.click();
+  await awaitText('ئینتەرنێت');
+  assert.equal(stage,'receiving');
+  await page.waitForFunction(()=>!document.querySelector('[data-ld-send]').disabled);
+  assert(await why.locator('input').first().isChecked());
+  // An empty load cannot leave.
+  await reopen('admin',[],{expected:0,registered:0,checked:0,ready:false,rows:[]});
+  assert.equal(await line.innerText(),'هیچ کاڵایەک لەم بارەدا نییە.');
+  assert(await ship.isDisabled());
   assert.deepEqual(ctx.errors,[]);
-  console.log('Loading passed: missing, hold, wrong load, inner label, lost response, undo, duplicate, server race, dispatch, a written reason from a manager, phone in three languages.');
+  console.log('Loading passed: missing, hold, wrong load, inner label, lost response, undo, duplicate, server race, dispatch, what is left and the button always on the screen, a reason from a manager, phone in three languages.');
 } catch(e){if(page&&shots)await page.screenshot({path:shots+'/loading-failure.png'});throw e;}
 finally{await browser.close();}

@@ -54,7 +54,9 @@
     if (!anchor.trim() || parts.length > 6) return;
     // A Sorani source already reads correctly in Sorani.
     if (code === 'ckb' && native) return;
-    formats.push({ anchor, parts, value, weight: parts.join('').length, compound: key.includes(' · ') });
+    const words = parts.join('');
+    const loose = /^· | ·$/.test(words);
+    formats.push({ anchor, parts, value, weight: words.length - (loose ? 2 : 0), compound: key.includes(' · '), loose });
   }
 
   // Rows give a source with its Arabic, English and, when the source is not Sorani,
@@ -76,7 +78,7 @@
     }
     const changed = only === undefined ? languages : [only];
     for (const code of changed) {
-      catalogues[code].formats.sort((a, b) => b.weight - a.weight);
+      catalogues[code].formats.sort((a, b) => b.weight - a.weight || b.loose - a.loose);
       if (rows.length) ready.add(code);
     }
     if (changed.includes(lang)) apply(document);
@@ -106,6 +108,15 @@
     const exact = messages.get(key);
     if (exact !== undefined) return exact;
     if (!key || depth > 6 || key.length > 1200) return key;
+    // Words beside a value in an element of its own keep a loose separator: "Loading history · ".
+    // It is not a part of the sentence, unless the message has one itself.
+    const head = key.startsWith('· ') ? '· ' : '';
+    const tail = key.slice(head.length).endsWith(' ·') ? ' ·' : '';
+    const bare = () => key.slice(head.length, key.length - tail.length);
+    if (head || tail) {
+      const words = messages.get(bare());
+      if (words !== undefined) return head + words + tail;
+    }
     const formatPart = part => translate(part.trim(), code, depth + 1);
     for (const suffix of [' — Globall Cloud Staff', ' — Globall Cloud']) {
       if (key.endsWith(suffix)) return formatPart(key.slice(0, -suffix.length)) + ' — ' + formatPart(suffix.slice(3));
@@ -120,16 +131,18 @@
     }
     // Prefer complete phrases over individual segments, including sentences
     // where the separators are part of the message and the word order differs.
+    const words = bare();
     if (key.length > 1) {
       for (const item of formats) {
         if (compound !== item.compound || !key.includes(item.anchor)) continue;
-        const values = parameters(key, item.parts);
-        if (values) return item.value.replace(placeholder, (_, id) => formatPart(values[id]));
+        const values = parameters(item.loose ? key : words, item.parts);
+        if (!values) continue;
+        const sentence = item.value.replace(placeholder, (_, id) => formatPart(values[id]));
+        return item.loose || !(head || tail) ? sentence : head + sentence.trim() + tail;
       }
     }
+    if (head || tail) return head + formatPart(words) + tail;
     if (compound) return key.split(' · ').map(formatPart).join(' · ');
-    if (key.startsWith('· ')) return '· ' + formatPart(key.slice(2));
-    if (key.endsWith(' ·')) return formatPart(key.slice(0, -2)) + ' ·';
     if (key.startsWith('→ ')) return (code === 'en' ? '← ' : '→ ') + formatPart(key.slice(2));
     const icon = key.match(badge);
     if (icon) return icon[1] + formatPart(icon[2]);
