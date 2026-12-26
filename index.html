@@ -518,8 +518,13 @@
 
         <!-- Notifications -->
         <section class="view" data-view="notifications" hidden>
-          <div class="toolbar"><a class="btn ghost" href="#settings" data-stage-alerts>ئاگاداریی واتسەپ و مۆبایل</a><button type="button" class="btn ghost" data-read-all>هەمووی وەک خوێندراو نیشان بدە</button></div>
-          <div id="notificationList" class="stack"></div>
+          <div class="toolbar"><a class="btn ghost" href="#settings" data-stage-alerts>ئاگاداریی واتسەپ و مۆبایل</a></div>
+          <div id="customerInbox" class="stack">
+            <div id="inboxTools" translate="no"></div>
+            <div id="inboxStatus" role="status" aria-live="polite" translate="no"></div>
+            <div id="notificationList" class="stack"></div>
+            <nav id="inboxPages" translate="no" hidden></nav>
+          </div>
         </section>
 
         <!-- Settings -->

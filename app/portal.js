@@ -214,7 +214,7 @@
     return payload;
   };
   const customerApi = (action, data = {}, signal) => (action
-    ? callFn('customer-self', { method: 'POST', body: { action, data }, auth: 'required', expectedUser:state.workspace?.userId })
+    ? callFn('customer-self', { method: 'POST', body: { action, data }, auth: 'required', signal, expectedUser:state.workspace?.userId })
     : callFn('customer-self', { auth: 'required', signal, expectedUser:state.workspace?.userId }));
 
   /* ------------------------------------------------------------------ */
@@ -332,8 +332,10 @@
       state.shipmentFilter = 'all';
       if (state.data) pendingLists.add(view);
     }
+    if (state.view==='notifications' && state.view!==view) closeInbox();
     state.view = view;
     renderPendingList(view);
+    if (view==='notifications' && state.data) renderNotifications();
     $$('.view').forEach((section) => { section.hidden = section.dataset.view !== view; });
     const page = { load: 'shipments', address: 'requests' }[view] || view;
     $$('[data-nav]').forEach((link) => {
@@ -649,6 +651,7 @@
   const resetSessionDocument = (signedOut) => {
     if (state.resetting) return;
     state.resetting = true;
+    closeInbox();
     closeJourney();
     care?.close();
     closeDelivery();
@@ -826,7 +829,7 @@
   };
 
   const setCount = (key, value) => {
-    $$(`[data-count="${key}"]`).forEach((node) => { node.textContent = value > 0 ? (value > 99 ? '99+' : String(value)) : ''; });
+    $$(`[data-count="${key}"]`).forEach((node) => { node.textContent = value === null ? '—' : value > 0 ? (value > 99 ? '99+' : String(value)) : ''; });
   };
 
   const unreadNotifications = () => (data().notifications || []).filter((item) => !item.read_at);
@@ -835,7 +838,9 @@
   const renderCounts = () => {
     const now = state.accountBlocked ? 0 : entries().filter((entry) => entry.group === 'now').length;
     setCount('shipments', now);
-    setCount('notifications', state.accountBlocked ? 0 : unreadNotifications().length);
+    const meta = data().inbox;
+    const unread = meta?.unavailable ? null : Number.isSafeInteger(meta?.unread) ? meta.unread : unreadNotifications().length;
+    setCount('notifications', state.accountBlocked ? 0 : unread);
     for (const node of $$('[data-load-count]')) {
       node.textContent = state.accountBlocked ? '—' : String(now);
       node.parentElement.hidden = !now;
@@ -2208,29 +2213,98 @@
     renderMoves();
   };
 
+  // Only open a specific record when it is present in this customer's current
+  // portal response. A notification body or URL is never an ownership claim.
+  const noticeLink = item => {
+    if (item.archived) return '';
+    const lineId = item.cargo_id || /^cargo:([^:]+):/.exec(String(item.event_key || ''))?.[1];
+    const entry = (lineId && entries().find(row => row.lines?.some(line => String(line.id) === String(lineId))))
+      || (item.shipment_id && entries().find(row => row.kind === 'shipment' && row.id === String(item.shipment_id)))
+      || (item.receipt_id && entries().find(row => row.kind === 'receipt' && row.id === String(item.receipt_id)));
+    if (entry) return '<a class="btn ghost sm" href="#'+esc(entry.key)+'" translate="no">'+
+      ct('بینین','عرض','View')+' '+ltrText(entry.code || '')+'</a>';
+    const hash = String(item.action_url || '').replace(/^\/?#/,'');
+    if (!/^(?:\/#|#)[A-Za-z]+$/.test(item.action_url || '') ||
+        (!Object.hasOwn(VIEWS,hash) && !Object.hasOwn(LEGACY_HASHES,hash))) return '';
+    return '<a class="btn ghost sm" href="#'+esc(hash)+'">'+uiText('بینین')+'</a>';
+  };
+
   const notificationHtml = (item) => {
     const unread = !item.read_at;
-    // customer-self attaches signed receipt photos to warehouse-received alerts.
-    const photos = Array.isArray(item.receipt_photos) ? item.receipt_photos : [];
-    // Some stored bodies carry a literal "\n" instead of a line break.
-    // Translate complete system messages before isolating codes with <bdi>.
-    const body = uiText(String(item.body || '').replace(/\\n/g, '\n').trim());
-    // A notice about goods opens the page of their load. Any other link names one of the portal's pages.
-    const goods = /^cargo:([^:]+):/.exec(String(item.event_key || ''))?.[1];
-    const entry = goods && entries().find((row) => row.lines?.some((line) => String(line.id) === goods));
-    const action = entry ? `#${entry.key}` : typeof item.action_url === 'string' && /^(\/#|#)[A-Za-z]+$/.test(item.action_url) ? item.action_url.replace(/^\//, '') : '';
-    return `<article class="row-item ${unread ? 'is-unread' : ''}">
-      <div class="row"><strong translate="no">${text(uiText(item.title || 'ئاگادارکردنەوە'))}</strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
+    const photos = !item.archived && Array.isArray(item.receipt_photos) ? item.receipt_photos : [];
+    const body = item.archived
+      ? ct('وردەکاریی ئەم بارە ئێستا بەردەست نییە.', 'تفاصيل هذه الشحنة غير متاحة الآن.', 'Details for this shipment are no longer available.')
+      : uiText(String(item.body || '').replace(/\\n/g, '\n').trim());
+    const link = noticeLink(item);
+    const read = unread ? `<button type="button" class="btn sm" data-read="${esc(item.id)}" translate="no">${icon('check')}${ct('وەک خوێندراو نیشان بدە','تحديد كمقروء','Mark as read')}</button>` : '';
+    return `<article class="row-item notice-item${unread ? ' is-unread' : ''}" tabindex="-1">
+      <div class="row"><strong translate="no">
+        ${unread ? `<span class="notice-dot" role="img" aria-label="${ct('نەخوێندراوە','غير مقروء','Unread')}"></span>` : ''}
+        ${item.archived ? ct('ئاگادارکردنەوەی پێشووی بار','إشعار شحنة سابق','Past cargo update') : `${text(uiText(item.title || 'ئاگادارکردنەوە'))}`}
+      </strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
       ${body ? `<p class="body" translate="no">${text(body)}</p>` : ''}
       ${photosHtml(photos, 'بەڵگەی وەرگرتن')}
-      ${unread || action ? `<div class="actions">${unread ? `<button type="button" class="btn sm" data-read="${esc(item.id)}">${icon('check')}خوێندرایەوە</button>` : ''}${action ? `<a class="btn ghost sm" href="${esc(action)}">بینین</a>` : ''}</div>` : ''}
+      ${read || link ? `<div class="actions">${link}${read}</div>` : ''}
     </article>`;
   };
+
+  let inboxPanel = null;
+  const closeInbox = () => {
+    inboxPanel?.ui?.close();
+    inboxPanel=null;
+    for (const id of ['inboxTools','inboxStatus','inboxPages','notificationList']) byId(id).replaceChildren();
+    byId('inboxPages').hidden=true;
+  };
   const renderNotifications = () => {
-    const items = data().notifications || [];
-    byId('notificationList').innerHTML = items.length ? items.map((item) => notificationHtml(item)).join('') : empty('bell', 'هیچ ئاگادارکردنەوەیەک نییە', 'کاتێک نوێکارییەک هەبێت لێرە پیشان دەدرێت.');
-    const readAll = document.querySelector('[data-read-all]');
-    if (readAll) readAll.hidden = unreadNotifications().length === 0;
+    const owner = data().profile?.id, workspace=state.workspace;
+    if (!currentWorkspace(workspace) || state.accountBlocked || !owner || state.view!=='notifications') {
+      if (inboxPanel || state.accountBlocked) closeInbox();
+      return;
+    }
+    if (inboxPanel && inboxPanel.owner===owner && inboxPanel.workspace===workspace) {
+      inboxPanel.ui?.sync();
+      return;
+    }
+    closeInbox();
+    // A browser can briefly receive the pre-upgrade dashboard during a rollout.
+    // Never send a batch request unless the server advertised inbox support.
+    if (!data().inbox) {
+      const old = data().notifications || [];
+      byId('notificationList').innerHTML=old.length ? old.map(item=>notificationHtml(item)).join('') :
+        empty('bell','هیچ ئاگادارکردنەوەیەک نییە','کاتێک نوێکارییەک هەبێت لێرە پیشان دەدرێت.');
+      return;
+    }
+    const panel=inboxPanel={owner,workspace};
+    const active=()=>panel===inboxPanel && currentWorkspace(workspace) && data().profile?.id===owner &&
+      !state.accountBlocked && !state.resetting && !state.signingOut && state.view==='notifications';
+    byId('notificationList').innerHTML='<div class="skeleton"></div>';
+    import('/app/customer-inbox.js?v=20261226-inbox-1').then(({mount})=>{
+      if (!active()) return;
+      panel.ui=mount({
+        host:byId('customerInbox'),account:data,customer:owner,active,
+        call:(action,values,controller)=>withDeadline(workspace,controller,15000,
+          signal=>customerApi(action,values,signal)),
+        renderRow:item=>notificationHtml(item),
+        changed:({rows,meta},ids,at)=>{
+          if (!active()) return;
+          const current=data();
+          if (meta.filter==='all' && meta.before===null) {
+            current.notifications=rows;
+            current.inbox=meta;
+          } else {
+            // Keep the overview on the newest page when inspecting older rows.
+            for (const item of current.notifications) if (ids.includes(item.id)) item.read_at=at;
+            Object.assign(current.inbox,{total:meta.total,cargo:meta.cargo,unread:meta.unread});
+          }
+          renderCounts();
+        },
+      });
+      panel.ui.sync();
+    }).catch(()=>{
+      if (!active()) return;
+      closeInbox();
+      byId('inboxStatus').innerHTML='<button type="button" class="btn sm" data-reload>'+uiText('دووبارە هەوڵ بدەوە')+'</button>';
+    });
   };
 
   const documentHtml = (doc) => `<div class="row-item">
@@ -3081,14 +3155,21 @@
   /* ------------------------------------------------------------------ */
   /* Notifications and documents                                         */
   /* ------------------------------------------------------------------ */
-  const markRead = async (ids) => {
-    for (const id of ids) {
-      await customerApi('mark_notification_read', { id });
-      const item = (data().notifications || []).find((n) => n.id === id);
-      if (item) item.read_at = new Date().toISOString();
-    }
-    renderCounts();
-    renderNotifications();
+  const readLegacyNotice = async (id, button) => {
+    const workspace=state.workspace, snapshot=data();
+    const item=snapshot.notifications?.find(n=>n.id===id && !n.read_at);
+    if (!item || snapshot.inbox || !currentWorkspace(workspace)) return;
+    busy(button,true);
+    try {
+      await customerApi('mark_notification_read',{id});
+      if (currentWorkspace(workspace) && data()===snapshot) {
+        item.read_at=new Date().toISOString();
+        renderCounts();
+        renderNotifications();
+      }
+    } catch {
+      if (currentWorkspace(workspace)) toast(ct('نیشانکردنەکە پشتڕاست نەکرایەوە.','تعذّر تأكيد الحفظ.','Could not confirm the change.'),'error');
+    } finally { if (button.isConnected) busy(button,false); }
   };
 
   const openDocument = async (button) => {
@@ -3636,8 +3717,7 @@
         return byId('whereStrip').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
       }
       if (d.acceptQuote) return acceptQuote(target);
-      if (d.read) { busy(target, true); return markRead([d.read]).catch((e) => { busy(target, false); toast(e.message, 'error'); }); }
-      if (d.readAll !== undefined) { busy(target, true); return markRead(unreadNotifications().map((n) => n.id)).catch((e) => toast(e.message, 'error')).finally(() => busy(target, false)); }
+      if (d.read && !data().inbox) return readLegacyNotice(d.read,target);
       if (d.document) return openDocument(target);
       if (d.thread) return selectThread(d.thread);
       if (d.newThread !== undefined) return startNewThread();

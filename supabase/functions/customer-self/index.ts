@@ -378,6 +378,184 @@ const CARGO_PHOTO_MIMES_BY_EXTENSION: Record<string, string[]> = {
   heif: ['image/heif', 'image/heic'],
 }
 
+// The initial dashboard and subsequent inbox pages share the same checks.
+// Look up older receipt evidence by its owner as well as its ID. The general
+// Receipts section is separately limited to its 50 most recent records.
+type NoticeRow = Record<string, any>
+type InboxOwner = {id:string}
+const inboxUuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+const inboxFilters = ['all','unread','cargo']
+
+async function prepareReceipts(service: any, customer: InboxOwner, receiptRows: NoticeRow[]) {
+  // Receipts and their carton manifest are scoped to the authenticated customer's
+  // directory record. Do not return a carton merely because it shares a shipment ID.
+  const receiptIds = receiptRows.map((receipt: Record<string, any>) => String(receipt.id)).filter(Boolean)
+  let receiptCartons: Record<string, any>[] = []
+  if (receiptIds.length) {
+    const cartonResult = await service.from('warehouse_receipt_cartons')
+      .select('receipt_id,gc_code,carton_index,carton_total,carton_code,warehouse_location,received_at,status')
+      .in('receipt_id', receiptIds)
+      .eq('customer_directory_id', customer.id)
+      .order('carton_index', {ascending:true})
+    if (cartonResult.error) throw cartonResult.error
+    receiptCartons = cartonResult.data || []
+  }
+  const cartonsByReceipt = new Map<string, Record<string, any>[]>()
+  for (const carton of receiptCartons) {
+    const key = String(carton.receipt_id)
+    const items = cartonsByReceipt.get(key) || []
+    items.push(carton)
+    cartonsByReceipt.set(key, items)
+  }
+  // The photo helper signs private object paths before the response reaches the browser.
+  return await Promise.all(receiptRows.map((receipt: Record<string, any>) =>
+    secureWarehouseReceiptPhotos(service, {
+      ...receipt,
+      cartons: cartonsByReceipt.get(String(receipt.id)) || [],
+    })
+  ))
+}
+
+async function decorateInbox(service: any, customer: InboxOwner, items: NoticeRow[], known: NoticeRow[]) {
+  const prefix = 'warehouse_received:'
+  const previous = new Set(known.map(row => row.id))
+  const missing = [...new Set(items.map(row => String(row.event_key || ''))
+    .filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length))
+    .filter(id => inboxUuid.test(id) && !previous.has(id)))]
+  const customerReceipts = [...known]
+  if (missing.length) {
+    const rows = await service.from('warehouse_receipts')
+      .select('id,batch_code,warehouse,source_warehouse,location,gc_code,gc_code_detected,photos,received_at,carton_count,weight_actual')
+      .eq('directory_customer_id', customer.id).in('id',missing)
+    if (rows.error || !Array.isArray(rows.data)) throw new Error('Receipt lookup failed')
+    customerReceipts.push(...await prepareReceipts(service, customer, rows.data))
+  }
+  // Join each warehouse-received notification to the authenticated owner's receipt evidence.
+  // Photos are signed on this request and remain private in Storage; raw bucket paths are never returned.
+  const receiptsById = new Map<string, Record<string, any>>()
+  for (const receipt of customerReceipts) receiptsById.set(String(receipt.id), receipt)
+  const customerNotifications = items.flatMap((notification: Record<string, any>) => {
+    const eventKey = String(notification.event_key || '')
+    if (!eventKey.startsWith(prefix)) return [notification]
+
+    // Only surface receipt alerts when the authenticated customer's own receipt
+    // confirms that the goods were received at Dubai/UAE. Historical rows remain
+    // in the database; this is a customer-feed filter, not a destructive cleanup.
+    const receipt = receiptsById.get(eventKey.slice(prefix.length))
+    if (!receipt) return []
+    const location = String(receipt.location || receipt.source_warehouse || receipt.warehouse || '')
+    const normalizedLocation = location.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
+    const isDubai = /^(dubai|uae|united arab emirates|دوبەی|دوبی)$/.test(normalizedLocation)
+    if (!isDubai) return []
+
+    const metadata = receipt.label_metadata && typeof receipt.label_metadata === 'object' ? receipt.label_metadata : {}
+    const cartons = Array.isArray(receipt.cartons) ? receipt.cartons : []
+    const cartonCount = Math.max(1, Number(receipt.carton_count ?? metadata.total_packages ?? cartons.length ?? 1) || 1)
+    const weight = Number(receipt.weight_actual ?? metadata.gross_weight_kg ?? 0) || 0
+    const photos = Array.isArray(receipt.photos) ? receipt.photos.filter((url: unknown) => typeof url === 'string' && /^https?:\/\//i.test(url)) : []
+    const gcCode = String(receipt.gc_code_detected || receipt.gc_code || 'GC-—').normalize('NFKC').trim().toUpperCase()
+    const cartonCodes = cartons.map((carton: Record<string, any>) => String(carton.carton_code || '')).filter(Boolean)
+    const cartonLine = cartonCodes.length
+      ? `کۆدی کارتۆنەکان: ${cartonCodes.slice(0, 15).join(', ')}${cartonCodes.length > 15 ? ` و ${cartonCodes.length - 15} دانەی تر` : ''}`
+      : 'کۆدی تاکەکارتۆن: بەردەست نییە'
+    const receivedAt = receipt.received_at || new Date().toISOString()
+    const localTime = erbilTime(new Date(receivedAt))
+    const batchCode = String(receipt.batch_code || '—')
+    const existingBody = String(notification.body || '').trim()
+    const hasDetailedBody = existingBody.includes(`GC: ${gcCode}`) && existingBody.includes('Batch:')
+    const detailedBody = [
+      `GC: ${gcCode}`,
+      `کۆگا: ${location}`,
+      `کارتۆن: ${cartonCount}`,
+      cartonLine,
+      `کێش: ${weight > 0 ? `${weight} kg` : 'تۆمارنەکراوە'}`,
+      `بەروار و کات (هەولێر): ${localTime}`,
+      `ژمارەی وێنەکان: ${photos.length}`,
+      `Batch: ${batchCode}`,
+    ].join('\\n')
+
+    return [{
+      ...notification,
+      title: 'کاڵاکەت لە کۆگای دوبەی وەرگیرا',
+      body: hasDetailedBody ? existingBody : detailedBody,
+      action_url: '/#shipmentsSection',
+      receipt_id: String(receipt.id),
+      receipt_location: location,
+      receipt_gc_code: gcCode,
+      receipt_batch_code: batchCode,
+      receipt_received_at: String(receivedAt),
+      receipt_photos: photos,
+      receipt_photo_count: photos.length,
+    }]
+  })
+  if (customerNotifications.length !== items.length) throw new Error('Receipt changed')
+  return customerNotifications
+}
+
+async function inboxRequest(service: any, user: string, customer: InboxOwner,
+  filter = 'all', before: string | null = null, ids: string[] | null = null) {
+  try {
+    const {data,error} = await service.rpc('gc_customer_inbox_v1', {
+      p_user:user, p_customer:customer.id, p_filter:filter, p_before:before, p_mark:ids
+    })
+    if (error) {
+      const status = error.message==='gc_forbidden' ? 403 : error.message==='gc_conflict' ? 409 : error.message==='gc_invalid' ? 400 : 503
+      return {status,data:null}
+    }
+    return {status:200,data}
+  } catch {
+    return {status:503,data:null}
+  }
+}
+
+async function inboxPage(service: any, customer: InboxOwner, page: any,
+  filter = 'all', before: string | null = null, known: NoticeRow[] = []) {
+  const rows: NoticeRow[] = page?.items
+  if (!Array.isArray(rows) || rows.length>30 || rows.some(r=>typeof r?.id!=='string'||!inboxUuid.test(r.id)) ||
+      new Set(rows.map(r=>r.id)).size!==rows.length || typeof page.more!=='boolean' || (page.more && rows.length!==30) ||
+      ![page.total,page.unread,page.cargo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=page.total) ||
+      rows.length>page.total || (filter==='unread' && rows.some(r=>r.read_at))) return null
+  try {
+    const notifications = await decorateInbox(service,customer,rows,known)
+    return {notifications,inbox:{customer:customer.id,filter,before,total:page.total,unread:page.unread,
+      cargo:page.cargo,next:page.more ? rows[rows.length-1].id : null}}
+  } catch {
+    return null
+  }
+}
+
+async function handleInbox(req: Request, service: any, user: string, customer: InboxOwner,
+  action: string, data: Record<string, unknown>) {
+  const invalid = () => json(req,{error:'invalid'},400)
+  const unavailable = () => json(req,{error:'unavailable'},503)
+  const legacy = action==='mark_notification_read'
+  // Older clients submit a single ID and no customer. New clients also send
+  // their current directory ID as a stale-page guard, never as authority.
+  if (!legacy && data.customer!==customer.id) return json(req,{error:'conflict'},409)
+  const listing = action==='notification_page'
+  const keys = legacy ? ['id'] : listing ? ['customer','filter','before'] : ['customer','ids']
+  if (Object.keys(data).some(k=>!keys.includes(k))) return invalid()
+  const filter = listing ? data.filter : 'all'
+  const before = listing ? data.before : null
+  const ids = legacy ? [data.id] : data.ids
+  if (typeof filter!=='string'||!inboxFilters.includes(filter) ||
+      (before!==null && (typeof before!=='string'||!inboxUuid.test(before)))) return invalid()
+  if (!listing && (!Array.isArray(ids)||!ids.length||ids.length>30||new Set(ids).size!==ids.length ||
+      ids.some(id=>typeof id!=='string'||!inboxUuid.test(id)))) return invalid()
+
+  const response = await inboxRequest(service,user,customer,filter,before,listing?null:ids as string[])
+  if (response.status!==200) return json(req,{error:response.status===409?'conflict':response.status===403?'forbidden':
+    response.status===400?'invalid':'unavailable'},response.status)
+  if (listing) {
+    const page = await inboxPage(service,customer,response.data,filter,before)
+    return page ? json(req,{ok:true,...page}) : unavailable()
+  }
+  const saved = response.data
+  if (!Array.isArray(ids)||!Array.isArray(saved?.ids)||ids.length!==saved.ids.length ||
+      !ids.every((id,i)=>id===saved.ids[i]) || !Number.isFinite(Date.parse(saved.at))) return unavailable()
+  return json(req,{ok:true,customer:customer.id,ids:saved.ids,at:saved.at})
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', {headers: cors(req)})
   if (!['GET', 'POST'].includes(req.method)) return json(req, {error: 'Method not allowed'}, 405)
@@ -531,12 +709,8 @@ Deno.serve(async (req) => {
         return json(req, {ok: true, preferences})
       }
 
-      if (action === 'mark_notification_read') {
-        const id = text(data.id, 100)
-        if (!id) return json(req, {error: 'Notification id is required.'}, 400)
-        const {error} = await service.from('customer_notifications').update({read_at: new Date().toISOString()}).eq('id', id).eq('customer_user_id', user.id)
-        if (error) throw error
-        return json(req, {ok: true})
+      if (action==='notification_page' || action==='mark_notifications_read' || action==='mark_notification_read') {
+        return await handleInbox(req,service,user.id,customer,action,data)
       }
 
       if (action === 'accept_quote') {
@@ -835,7 +1009,7 @@ Deno.serve(async (req) => {
     const prealertsPromise=customerPrealerts(service,String(customer.id))
     const financeCode=String(customer.gc_code||customer.code||'').normalize('NFKC').trim().toUpperCase()
     const [notifications,preferences,quotes,documentsByUser,invoicesByUser,events,receipts,chatThreads,customerTransactions]=await Promise.all([
-      service.from('customer_notifications').select('id,shipment_id,kind,title,body,action_url,event_key,read_at,created_at').eq('customer_user_id',user.id).order('created_at',{ascending:false}).limit(30),
+      inboxRequest(service,user.id,customer),
       service.from('customer_notification_preferences').select('email_enabled,whatsapp_enabled,sms_enabled,in_app_enabled,quiet_hours_start,quiet_hours_end,updated_at').eq('customer_user_id',user.id).maybeSingle(),
       service.from('quote_requests').select('id,origin_key,dest_key,transport_mode,weight_kg,volume_cbm,status,quoted_amount,currency,valid_until,created_at').eq('customer_user_id',user.id).order('created_at',{ascending:false}).limit(30),
       service.from('shipment_documents').select('id,shipment_id,document_type,title,file_url,is_public,document_status,created_at').eq('customer_user_id',user.id).order('created_at',{ascending:false}).limit(30),
@@ -845,96 +1019,14 @@ Deno.serve(async (req) => {
       service.from('customer_chat_threads').select('id,subject,status,priority,last_message_at,created_at').eq('customer_user_id',user.id).neq('status','closed').order('last_message_at',{ascending:false}).limit(30),
       financeCode ? service.from('finance_transactions').select('id,type,gc_code,amount_usd,reference,created_at').eq('gc_code',financeCode).in('type',['customer_charge','customer_payment','refund','adjustment']).order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
     ])
-    const firstResults=[notifications,preferences,quotes,documentsByUser,invoicesByUser,events,receipts,chatThreads,customerTransactions]
+    const firstResults=[preferences,quotes,documentsByUser,invoicesByUser,events,receipts,chatThreads,customerTransactions]
     const firstFailure=firstResults.find((result:any)=>result?.error)
     if(firstFailure?.error)throw firstFailure.error
-    // Receipts and their carton manifest are scoped to the authenticated customer's
-    // directory record. Do not return a carton merely because it shares a shipment ID.
-    const receiptRows = receipts.data || []
-    const receiptIds = receiptRows.map((receipt: Record<string, any>) => String(receipt.id)).filter(Boolean)
-    let receiptCartons: Record<string, any>[] = []
-    if (receiptIds.length) {
-      const cartonResult = await service.from('warehouse_receipt_cartons')
-        .select('receipt_id,gc_code,carton_index,carton_total,carton_code,warehouse_location,received_at,status')
-        .in('receipt_id', receiptIds)
-        .eq('customer_directory_id', customer.id)
-        .order('carton_index', {ascending:true})
-      if (cartonResult.error) throw cartonResult.error
-      receiptCartons = cartonResult.data || []
-    }
-    const cartonsByReceipt = new Map<string, Record<string, any>[]>()
-    for (const carton of receiptCartons) {
-      const key = String(carton.receipt_id)
-      const items = cartonsByReceipt.get(key) || []
-      items.push(carton)
-      cartonsByReceipt.set(key, items)
-    }
-    // The photo helper signs private object paths before the response reaches the browser.
-    const customerReceipts = await Promise.all(receiptRows.map((receipt: Record<string, any>) =>
-      secureWarehouseReceiptPhotos(service, {
-        ...receipt,
-        cartons: cartonsByReceipt.get(String(receipt.id)) || [],
-      })
-    ))
-    // Join each warehouse-received notification to the authenticated owner's receipt evidence.
-    // Photos are signed on this request and remain private in Storage; raw bucket paths are never returned.
-    const receiptsById = new Map<string, Record<string, any>>()
-    for (const receipt of customerReceipts) receiptsById.set(String(receipt.id), receipt)
-    const customerNotifications = (notifications.data || []).flatMap((notification: Record<string, any>) => {
-      const eventKey = String(notification.event_key || '')
-      const prefix = 'warehouse_received:'
-      if (!eventKey.startsWith(prefix)) return [notification]
-
-      // Only surface receipt alerts when the authenticated customer's own receipt
-      // confirms that the goods were received at Dubai/UAE. Historical rows remain
-      // in the database; this is a customer-feed filter, not a destructive cleanup.
-      const receipt = receiptsById.get(eventKey.slice(prefix.length))
-      if (!receipt) return []
-      const location = String(receipt.location || receipt.source_warehouse || receipt.warehouse || '')
-      const normalizedLocation = location.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
-      const isDubai = /^(dubai|uae|united arab emirates|دوبەی|دوبی)$/.test(normalizedLocation)
-      if (!isDubai) return []
-
-      const metadata = receipt.label_metadata && typeof receipt.label_metadata === 'object' ? receipt.label_metadata : {}
-      const cartons = Array.isArray(receipt.cartons) ? receipt.cartons : []
-      const cartonCount = Math.max(1, Number(receipt.carton_count ?? metadata.total_packages ?? cartons.length ?? 1) || 1)
-      const weight = Number(receipt.weight_actual ?? metadata.gross_weight_kg ?? 0) || 0
-      const photos = Array.isArray(receipt.photos) ? receipt.photos.filter((url: unknown) => typeof url === 'string' && /^https?:\/\//i.test(url)) : []
-      const gcCode = String(receipt.gc_code_detected || receipt.gc_code || 'GC-—').normalize('NFKC').trim().toUpperCase()
-      const cartonCodes = cartons.map((carton: Record<string, any>) => String(carton.carton_code || '')).filter(Boolean)
-      const cartonLine = cartonCodes.length
-        ? `کۆدی کارتۆنەکان: ${cartonCodes.slice(0, 15).join(', ')}${cartonCodes.length > 15 ? ` و ${cartonCodes.length - 15} دانەی تر` : ''}`
-        : 'کۆدی تاکەکارتۆن: بەردەست نییە'
-      const receivedAt = receipt.received_at || new Date().toISOString()
-      const localTime = erbilTime(new Date(receivedAt))
-      const batchCode = String(receipt.batch_code || '—')
-      const existingBody = String(notification.body || '').trim()
-      const hasDetailedBody = existingBody.includes(`GC: ${gcCode}`) && existingBody.includes('Batch:')
-      const detailedBody = [
-        `GC: ${gcCode}`,
-        `کۆگا: ${location}`,
-        `کارتۆن: ${cartonCount}`,
-        cartonLine,
-        `کێش: ${weight > 0 ? `${weight} kg` : 'تۆمارنەکراوە'}`,
-        `بەروار و کات (هەولێر): ${localTime}`,
-        `ژمارەی وێنەکان: ${photos.length}`,
-        `Batch: ${batchCode}`,
-      ].join('\\n')
-
-      return [{
-        ...notification,
-        title: 'کاڵاکەت لە کۆگای دوبەی وەرگیرا',
-        body: hasDetailedBody ? existingBody : detailedBody,
-        action_url: '/#shipmentsSection',
-        receipt_id: String(receipt.id),
-        receipt_location: location,
-        receipt_gc_code: gcCode,
-        receipt_batch_code: batchCode,
-        receipt_received_at: String(receivedAt),
-        receipt_photos: photos,
-        receipt_photo_count: photos.length,
-      }]
-    })
+    const customerReceipts = await prepareReceipts(service,customer,receipts.data || [])
+    if (notifications.status===403) return json(req,{error:'forbidden'},403)
+    // A temporary inbox failure must not hide a customer's shipments or imply
+    // they have no unread messages. Allow a separate read-only retry.
+    const inbox = await inboxPage(service,customer,notifications.data,'all',null,customerReceipts)
     // Include public documents and legacy invoices attached to single-owner
     // shipments even when older staff records predate customer_user_id linking.
     // Never attach an unowned invoice/document from a consolidated shipment.
@@ -979,7 +1071,7 @@ Deno.serve(async (req) => {
         preferred_language:customer.preferred_language||user.user_metadata?.preferred_language||'ckb',
         avatar_url:user.user_metadata?.avatar_url||null
       },
-      shipments:safeShipments,cargo_items:ownCargoRows,notifications:customerNotifications,
+      shipments:safeShipments,cargo_items:ownCargoRows,notifications:inbox?.notifications || [],inbox:inbox?.inbox || {unavailable:true},
       quotes:quotes.data||[],documents,pods:pods.data||[],invoices,
       payments:payments.data||[],customer_transactions:customerTransactions.data||[],events:events.data||[],ledger:ledger.data||[],receipts:customerReceipts,
       packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,erbil_notice:erbilNotice,cargo_account:cargoAccount,prealerts,

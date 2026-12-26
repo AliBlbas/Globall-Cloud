@@ -1099,3 +1099,49 @@ main { padding: 24px 24px 52px; }
 .erbil-invite p{margin:0;font-size:14px;color:var(--text-2);line-height:1.7}
 .erbil-invite>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block-start:4px}
 .erbil-invite .btn{flex:1 0 auto;max-width:100%;font-size:14px;min-height:44px;padding:8px 14px}
+
+/* One scope at a time. Counts stay readable in both RTL and LTR. */
+#customerInbox, #inboxTools, #notificationList, .notice-item, .notice-item :is(.row,.body,.actions) { min-width:0; }
+#inboxTools { display:grid; gap:10px; scroll-margin-block-start:100px; }
+.inbox-tabs {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px;
+  background:var(--surface-2); border:1px solid var(--line); padding:4px; border-radius:14px;
+}
+.inbox-tabs button {
+  display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:5px 10px;
+  overflow-wrap:anywhere; min-width:0; min-height:48px; color:var(--text-2);
+  padding:8px; border:1px solid transparent; border-radius:10px; font-weight:700; font-size:14px;
+}
+.inbox-tabs button[aria-pressed=true] {
+  background:var(--surface); color:var(--brand-strong); border-color:var(--line-strong);
+  box-shadow:0 2px 4px rgb(8 35 52 / .05);
+}
+.inbox-tabs bdi, .inbox-controls bdi {
+  font-variant-numeric:tabular-nums; font-weight:750; font-size:13px;
+  min-width:24px; padding:1px 7px; background:var(--line); border-radius:9px;
+}
+.inbox-tabs [aria-pressed=true] bdi, .inbox-controls bdi { background:var(--brand-soft); color:var(--brand-strong); }
+.inbox-controls, #inboxStatus, #inboxPages {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; color:var(--text-2); font-size:14px;
+}
+#inboxTools:empty, #inboxStatus:empty, #inboxPages[hidden] { display:none; }
+#inboxStatus:not(:empty), .inbox-empty { background:var(--brand-soft); border-radius:10px; padding:11px 14px; color:var(--text); }
+#inboxStatus.has-error { background:var(--warn-soft); }
+.inbox-empty { padding:28px 16px; text-align:center; }
+.notice-item { overflow-wrap:anywhere; scroll-margin-block-start:95px; }
+.notice-item .row strong { min-width:0; }
+.notice-item .row small { font-size:12px; }
+.notice-dot { display:inline-block; vertical-align:middle; width:8px; height:8px; margin-inline-end:8px; background:var(--brand-strong); border-radius:50%; }
+#customerInbox .btn, .notice-item .btn { min-height:44px; max-width:100%; white-space:normal; padding-block:7px; overflow-wrap:anywhere; }
+#customerInbox [data-read] { color:var(--brand-strong); border-color:var(--line-strong); background:var(--surface); }
+#customerInbox [data-read-all] { color:var(--brand-strong); }
+#customerInbox [data-inbox-filter]:disabled { cursor:wait; }
+#inboxPages { justify-content:center; gap:16px; padding-block:6px; }
+#inboxPages .btn { min-width:84px; }
+@media(max-width:580px) {
+  .inbox-tabs button { flex-direction:column-reverse; gap:1px; padding:6px 2px; font-size:13px; }
+  .inbox-tabs bdi { font-size:18px; background:transparent !important; line-height:1.35; }
+  .inbox-controls .btn, .notice-item .btn { flex-grow:1; }
+  #inboxPages { gap:9px; }
+  #inboxPages .btn { min-width:68px; }
+}
