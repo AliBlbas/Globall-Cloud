@@ -1593,7 +1593,7 @@
       window.GCTools?.open('erbil-requests',{item:i.id});
     });
     m.querySelector('[data-item-deliver]')?.addEventListener('click', () => ops().delivery({ items: [i] }).catch((err) => toast(kuError(err?.message), 'bad')));
-    m.querySelector('[data-item-account]')?.addEventListener('click', () => { closeModal(); ops().account(i.directory_customer_id || i.customer_label).catch((err) => toast(kuError(err?.message), 'bad')); });
+    m.querySelector('[data-item-account]')?.addEventListener('click', () => { closeModal(); ops().account(i.directory_customer_id || String(i.customer_label || '').normalize('NFKC').trim().toUpperCase(), null, null, true).catch((err) => toast(kuError(err?.message), 'bad')); });
     const text = () => r.whatsapp_text || '';
     m.querySelector('[data-share]').addEventListener('click', (e) => { e.currentTarget.disabled = true; shareRemote([...(r.erbil_photos || []), ...(r.dubai_photos || [])].slice(-8), text(), c?.whatsapp_phone).finally(() => { e.currentTarget.disabled = false; }); });
     m.querySelector('[data-wa-text]').addEventListener('click', () => window.open(waLink(c?.whatsapp_phone, text()), '_blank', 'noopener'));
@@ -1981,6 +1981,8 @@
   }
 
   async function render() {
+    // Account pages retain an exact register key. A walk-in label can be only digits.
+    if (S.page === 'account' && ops()?.account) return ops().account(S.pageArg, null, null, true);
     if (S.page && typeof ops()?.[S.page] === 'function') return ops()[S.page](S.pageArg);
     if (S.want || S.loadId) return openLoad(S.want || S.loadId);
     return renderList();

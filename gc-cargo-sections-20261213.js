@@ -262,18 +262,19 @@
       box.querySelector('h2').focus({preventScroll:true});
       box.scrollIntoView({block:'start'});
     };
-    box.openAccounts=async () => {
+    box.openAccounts=async (key) => {
       if (account.disabled) return;
       account.disabled=true;
       try {
         const reply=await read();
         if (!current()) return;
         if (!reply.can?.money || !OPS()?.accounts) return kit.toast('ئەمە تەنها بۆ بەشی دارایی و ژمێریارییە.', 'bad');
-        await OPS().accounts();
+        if (typeof key==='string' && key) await OPS().account(key,null,box,true);
+        else await OPS().accounts();
       } catch(error) { if (current() && rows) kit.toast(kit.kuError(error?.message),'bad'); }
       finally { account.disabled=false; }
     };
-    account.onclick=box.openAccounts;
+    account.onclick=()=>box.openAccounts();
     for (const key of keys) find(key).onchange = event=>{
       if (key==='status' && event.target.value==='archive' && history) {
         fill();

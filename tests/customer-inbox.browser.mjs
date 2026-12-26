@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import {fixtures} from './support/supabase-client-stub.mjs';
+import {linkAssurance} from './support/assurance.mjs';
 import {launchStaffBrowser,onlySiteGet,setSiteLanguage} from './harness/staff-page.mjs';
 import {customerPayload,installMocks,seedSession} from './harness/mock-supabase.mjs';
 
@@ -14,7 +15,7 @@ globalThis.Deno={env:{get:k=>env[k]},serve:fn=>{handle=fn}};
 const source=readFileSync(new URL('../supabase/functions/customer-self/index.ts',import.meta.url),'utf8');
 const {outputText}=ts.transpileModule(source,{compilerOptions:{target:'ES2022',module:'ES2022'}});
 const stub=new URL('./support/supabase-client-stub.mjs',import.meta.url);
-const code=outputText.replace('npm:@supabase/supabase-js@2',stub.href);
+const code=linkAssurance(outputText).replace('npm:@supabase/supabase-js@2',stub.href);
 assert(!code.includes('npm:'));
 await import('data:text/javascript;base64,'+Buffer.from(code+'\n//# sourceURL=customer-inbox-test.mjs').toString('base64'));
 

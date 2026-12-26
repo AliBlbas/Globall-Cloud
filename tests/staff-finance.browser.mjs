@@ -99,12 +99,12 @@ try {
   // Deliberately finish an earlier tab request after Alerts has already rendered.
   for (const [name, service, kind] of [
     ['finance', 'finance-control/'], ['pricing', 'operations-v4/', 'pricing'],
-    ['customers', 'operations-v4/', 'customers'], ['overview', 'operations-v4/', 'shipments'],
+    ['customers', 'operations-v4/', 'customers'], ['overview', 'cargo-loads', 'loads'],
     ['activity', 'account-admin/', 'log'], ['settings', 'staff-ops-hub/', 'profile'],
     ['staff-chat', 'account-admin/', 'chat'], ['customer-chat', 'operations-v4/', 'chat'],
     ['excel-review', 'excel-import-control', 'batches']
   ]) {
-    const match = url => url.pathname.endsWith('/' + service) && (!kind || url.searchParams.get('kind') === kind);
+    const match = url => url.pathname.endsWith('/' + service) && (!kind || url.searchParams.get(service==='cargo-loads' ? 'view' : 'kind') === kind);
     let release;
     const block = new Promise(resolve => { release = resolve; });
     const handler = async route => {

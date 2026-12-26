@@ -3347,7 +3347,7 @@
   // Finance and dialogs mounted outside #view share the site preference.
   // Read the older per-account setting only when there is no explicit choice.
   const financeWords = {
-    lines:['جۆری کاڵا','بنود الشحن','Cargo lines'],
+    lines:['ڕیزی کاڵا','بنود الشحنات','Shipment lines'],
     cargoSearch:['گەڕان بە GC یان ناو','البحث برمز GC أو الاسم','Search GC or name'],
     finance: ['دارایی', 'المالية', 'Finance'],
     paidTotal: ['دراو', 'المبلغ المدفوع', 'Amount paid'],
@@ -3396,7 +3396,7 @@
     cancelled: ['هەڵوەشێنراوە', 'أُلغيت', 'Cancelled'],
     loadError: ['زانیارییەکان بار نەبوون. دووبارە هەوڵ بدەوە.', 'تعذّر تحميل البيانات. حاول مجدداً.', 'Could not load the data. Try again.'],
     retry: ['دووبارە هەوڵ بدەوە', 'إعادة المحاولة', 'Retry'],
-    cargo: ['هەژماری کارگۆ', 'حساب الشحن', 'Cargo account'],
+    cargo: ['کرێی بارەکان', 'رسوم الشحنات', 'Shipment charges'],
     credit: ['باڵانسی زیادە', 'رصيد دائن', 'Credit balance'],
     load: ['بار', 'شحنة', 'Load'],
     title: ['داهات، خەرجی و باڵانسی کڕیاران', 'الإيرادات والمصروفات وأرصدة العملاء', 'Revenue, expenses and customer balances'],
@@ -3448,10 +3448,20 @@
     balances: ['هەموو هەژمارەکان', 'كل الحسابات', 'All accounts'],
     owing: ['قەرزدار', 'عليه رصيد', 'Balance due'],
     settled: ['یەکلاییکراوە', 'تمت التسوية', 'Settled'],
-    cargoHint: ['هەژماری کارگۆ جیا لە باڵانسی بارەکانە.', 'حساب الشحنات المجمّعة منفصل عن رصيد الشحنات الفردية.', 'Consolidated cargo is separate from individual shipment balances.'],
-    cargoError: ['هەژماری کارگۆ بەردەست نییە.', 'حساب الشحن المجمّع غير متاح.', 'Cargo accounts are unavailable.'],
+    cargoHint: ['کرێ و پارەدانەکانی هەمان لیستی بارەکان. بۆ وردەکاری هەژمارەکە بکەرەوە.', 'رسوم الشحنات ودفعاتها من قائمة الشحنات نفسها. افتح الحساب للتفاصيل.', 'Charges and receipts come from the shipment list. Open an account for details.'],
+    cargoError: ['هەژماری بارەکان تەواو بار نەبوو.', 'لم تكتمل قراءة حسابات الشحنات.', 'Shipment balances could not be loaded in full.'],
     unpriced: ['بێ نرخ', 'غير مسعّر', 'Unpriced'],
-    billedCargo: ['کۆی کارگۆ', 'إجمالي الشحن المجمّع', 'Cargo billed'],
+    billedCargo: ['کۆی کرێی بارەکان', 'إجمالي رسوم الشحنات', 'Shipment charges'],
+    noCode: ['بێ کۆدی GC', 'بلا رمز GC', 'Missing GC code'],
+    namedHint: ['هەژماری بێ کۆدی GC بە ناو تۆمار کراوە و لە پۆرتاڵی کڕیار دەرناکەوێت.', 'تُسجّل الحسابات دون رمز GC بالاسم ولا تظهر في بوابة العميل.', 'Accounts without a GC code are recorded by name and do not appear in the customer portal.'],
+    pricePending: ['چاوەڕێی نرخ', 'بانتظار التسعير', 'Pricing pending'],
+    openAccount: ['کردنەوەی حساب','فتح الحساب','Open account'],
+    oldBook: ['تۆمارە پێشووەکان و جووڵەی دەفتەر', 'السجلات السابقة وحركة الدفتر', 'Earlier records and manual entries'],
+    oldHint: ['ئەم تۆمارانە بە نرخەکانی بارەکانی سەرەوە زیاد ناکرێن. قازانجی ئەم بەشە تەنها بۆ دەفتەری پێشووە.', 'لا تُضاف هذه السجلات إلى رسوم الشحنات أعلاه. يخص الربح في هذا القسم الدفتر السابق فقط.', 'These records are excluded from shipment charges above. The profit figure here covers only the earlier ledger.'],
+    oldCustomers: ['وردەکاریی دەفتەری پێشوو', 'تفاصيل الدفتر السابق', 'Earlier ledger details'],
+    receivedInMonth: ['پارەی وەرگیراوی مانگ', 'مقبوضات الشهر', 'Receipts this month'],
+    loadPeriod: ['کرێ بۆ ئەو بارانەیە کە ئەم مانگە کرانەوە و نرخیان دیارە. پارەدان بە ڕۆژی وەرگرتنە و دەکرێت بۆ بارێکی پێشوو بێت.', 'تخص الرسوم البنود المسعّرة للشحنات المفتوحة هذا الشهر. تُحسب الدفعات بتاريخ الاستلام وقد تخص شحنات سابقة.', 'Charges cover priced items on shipments opened this month. Payments use the receipt date and may cover earlier shipments.'],
+    loadActivity: ['بارەکانی مانگ','شحنات الشهر','Monthly shipments'],
     transactions: ['مامەڵە داراییەکان', 'الحركات المالية', 'Transactions'],
     newEntry: ['تۆمارکردنی مامەڵە', 'تسجيل حركة', 'New transaction'],
     editEntry: ['دەستکاریکردنی مامەڵە', 'تعديل حركة', 'Edit transaction'],
@@ -3764,30 +3774,117 @@
     customer:['GC','customer','shipments','billed','paidTotal','balance','credit','ledger'],
     ledger:['date','type','GC','amount','reference','note','actions'],
     costs:['date','category','description','branch','route','amount'],
-    cargo:['GC','customer','lines','unpriced','billedCargo','paidTotal','balance','credit'],
+    loads:['GC','customer','lines','unpriced','billedCargo','paidTotal','balance','credit'],
   };
-  const finFilter = id => `<select id="${id}" aria-label="${ft('balances')}" class="field">
-    ${['balances','owing','credit','settled'].map(key => `<option value="${key}">${ft(key)}</option>`).join('')}</select>`;
+  const finFilter = (id,loads=false) => `<select id="${id}" aria-label="${ft('balances')}" class="field">
+    ${['balances','owing','credit','settled',...(loads?['unpriced','noCode']:[])].map(key => `<option value="${key}">${ft(key)}</option>`).join('')}</select>`;
   const finFilterBalance = (select,due,credit) => select.value === 'balances' ||
     (select.value === 'owing' ? due > 0 : select.value === 'credit' ? credit > 0 : due === 0 && credit === 0);
-  const finLabels = ['balanceTitle','transactions','company','cargo','cashHeading','invoiceHistory'];
-  const finTargets = ['financeCustomerCard','financeCard','financeCostsCard','financeCargoCard','gc-branch-cash-module','gcInvoiceHistoryPanel'];
-  const finLinks = (data,limited) => `<nav class="gc-fin-links" aria-label="${ft('jump')}">${finTargets.map((target,i) => {
+  // Credits are individual customer balances. Never subtract one customer's
+  // advance from what another owes or add a legacy shipment a second time.
+  const loadRegister = data => {
+    if (!Array.isArray(data.cargo_accounts)) return null;
+    const seen = new Set(), rows = [];
+    let fees=0, paid=0, due=0, credit=0, pending=0, debtors=0;
+    for (const item of data.cargo_accounts) {
+      const key=item?.customer_key;
+      const values=[item?.billed_usd,item?.paid_usd,item?.due_usd,item?.lines,item?.unpriced_lines];
+      if (!key || typeof key!=='string' || !key.trim() || seen.has(key) ||
+          values.some(v=>v==null || String(v).trim()==='' || !Number.isFinite(Number(v)))) return null;
+      const [b,p,d]=values.slice(0,3).map(v=>Math.round(Number(v)*100));
+      const [lines,waiting]=values.slice(3).map(Number);
+      if (![b,p,d,lines,waiting].every(Number.isSafeInteger) || lines<0 || waiting<0 || waiting>lines || b<0 || p<0) return null;
+      seen.add(key);
+      fees+=b; paid+=p; pending+=waiting;
+      if (d>0) { debtors++; due+=d; } else credit-=d;
+      rows.push({...item, key, due:d/100, unpriced:waiting});
+    }
+    if (![fees,paid,due,credit,pending].every(Number.isSafeInteger)) return null;
+    rows.sort((a,b)=>Math.max(b.due,0)-Math.max(a.due,0) || a.due-b.due || b.unpriced-a.unpriced);
+    rows.forEach((row,i)=>row.index=i);
+    return {rows,fees:fees/100,paid:paid/100,due:due/100,credit:credit/100,pending,debtors};
+  };
+  const loadBalanceSummary = (data,r) => {
+    if (!r) return `<div class="gc-fin-warn finance-debt-card" role="alert">${ft('cargoError')} <button type="button" class="btn" data-balances-retry>${ft('retry')}</button></div>`;
+    const s=data.summary;
+    const value = n => r.pending && n===0 ? ft('pricePending') : finMoney(n);
+    return `<div class="grid-kpi gc-fin-summary" data-balance-summary>
+      ${finKpi('billedCargo',value(r.fees),ft('shipments')+' · '+finCount(data.load_count))}
+      ${finKpi('collected',finMoney(r.paid))}
+      ${finKpi('balance',value(r.due),ft('owing')+' · '+finCount(r.debtors))}
+      ${finKpi('credit',finMoney(r.credit))}
+      ${finKpi('extraIncome',finMoney(s.other_income_usd))}
+      ${finKpi('costs',finMoney(s.expense_usd))}
+    </div>
+    ${data.costs_available===false?`<p role="alert" class="gc-fin-warn">${ft('costGap')}</p>`:''}
+    ${r.pending?`<button class="gc-fin-warn" type="button" data-price-notice aria-controls="financeCustomerCard">
+      ${ft('pricePending')} · ${finCount(r.pending)} ${ft('lines')} <span aria-hidden="true">↓</span>
+    </button>`:''}
+    `;
+  };
+  const loadBalanceRows = r => !r ? '' : finList('financeCustomer','balanceTitle',finCols.loads,
+      finSearch('financeCustomerSearch','cargoSearch')+finFilter('finCustomerFilter',true),
+      ft('cargoHint')+(r.rows.some(x=>!x.gc_code)?' '+ft('namedHint'):''));
+  function bindLoadRegister(register,view,current) {
+    if (!register) {
+      const retry=view.querySelector('[data-balances-retry]');
+      if (retry) retry.onclick=()=>loadTab('finance',true);
+      return;
+    }
+    const filter=document.getElementById('finCustomerFilter');
+    view.querySelector('[data-price-notice]')?.addEventListener('click',()=>{
+      if (!current()) return;
+      document.getElementById('financeCustomerSearch').value='';
+      filter.value='unpriced';
+      filter.dispatchEvent(new Event('change',{bubbles:true}));
+      view.querySelector('[data-fin-target="financeCustomerCard"]').click();
+    });
+    const normalize = s => String(s||'').replace(/[٠-٩۰-۹]/g,ch=>String(ch.charCodeAt(0)%16)).replace(/gc[ -]*/ig,'gc');
+    bindFinanceList('financeCustomer',finCols.loads,register.rows,(x,q)=>{
+      if (!finMatch(normalize(q),normalize(x.gc_code),normalize(x.customer_label))) return false;
+      if (filter.value==='unpriced') return x.unpriced>0;
+      if (filter.value==='noCode') return !x.gc_code;
+      if (filter.value==='settled' && x.unpriced) return false;
+      return finFilterBalance(filter,Math.max(0,x.due),Math.max(0,-x.due));
+    },x=>[
+      `<button class="btn gc-fin-account" type="button" data-balance-open="${x.index}" aria-label="${ft('openAccount')} · ${esc(x.gc_code || x.customer_label)}">${finText(x.gc_code||x.customer_label)}</button>`,
+      x.gc_code ? finText(x.customer_label) : ft('noCode'),finCount(x.lines),finCount(x.unpriced),
+      x.unpriced && !Number(x.billed_usd)?ft('pricePending'):finMoney(x.billed_usd),finMoney(x.paid_usd),
+      x.unpriced && !x.due?ft('pricePending'):finMoney(Math.max(0,x.due)),finMoney(Math.max(0,-x.due)),
+    ]);
+    document.getElementById('financeCustomerRows').onclick=async e=>{
+      const button=e.target.closest('[data-balance-open]'), selected=button && register.rows[Number(button.dataset.balanceOpen)];
+      if (!selected || !current() || button.disabled) return;
+      const actor=window.gcStaffIdentity, next=activeTabLoadId+1;
+      button.disabled=true;
+      try {
+        await loadTab('shipments');
+        if (activeTabLoadId!==next || state.tab!=='shipments' || actor!==window.gcStaffIdentity || !canViewFinance()) return;
+        const directory=view.querySelector('[data-load-directory]');
+        if (directory?.openAccounts) await directory.openAccounts(selected.key);
+        else toast(ft('cargoError'),'bad');
+      } finally { button.disabled=false; }
+    };
+  }
+  const finLabels = ['balanceTitle','transactions','company','oldBook','cashHeading','invoiceHistory'];
+  const finTargets = ['financeCustomerCard','financeCard','financeCostsCard','financePrior','gc-branch-cash-module','gcInvoiceHistoryPanel'];
+  const finLinks = (register,limited) => `<nav class="gc-fin-links" aria-label="${ft('jump')}">${finTargets.map((target,i) => {
     if (limited && i < 4 && i !== 1) return '';
     if (i === 5 && !['super_admin','admin','accountant'].includes(state.staff.role)) return '';
-    if (i === 3 && !data.cargo_accounts?.length) return '';
+    if (i === 0 && !register) return '';
     return `<button type="button" class="btn" data-fin-target="${target}">${ft(finLabels[i])}</button>`;
   }).join('')}</nav>`;
   function captureFinanceView(view) {
     const values = [...view.querySelectorAll('.gc-fin-card input, .gc-fin-card select')].map(el => [el.id,el.value]);
     const pages = [...view.querySelectorAll('.gc-fin-card')].map(el => [el.id,el.dataset.page]);
-    return {values,pages,history:view.querySelector('#gcInvoiceHistoryPanel'),cash:view.querySelector('#gc-branch-cash-module')};
+    return {values,pages,showPrior:view.querySelector('#financePrior')?.open,history:view.querySelector('#gcInvoiceHistoryPanel'),cash:view.querySelector('#gc-branch-cash-module')};
   }
 
   function paintFinance(data,limited,previous) {
     const view = document.getElementById('view');
     const byId = id => document.getElementById(id);
-    const tx = data.transactions, customers = data.customers || [], costs = data.company_costs || [], cargo = data.cargo_accounts || [];
+    const tx = data.transactions, customers = data.customers || [], costs = data.company_costs || [];
+    const register = limited ? null : loadRegister(data);
     const tools = `${finSearch('financeSearch','transactionSearch')}
       <select id="gcLedgerType" aria-label="${ft('type')}" class="field"><option value="">${ft('allTypes')}</option>${finTypesHtml()}</select>
       <label>${ft('from')}<input class="field" id="finFrom" type="date"></label>
@@ -3797,17 +3894,20 @@
       <p id="finRangeError" class="gc-fin-warn" role="alert" hidden>${ft('dateInvalid')}</p>`;
     view.innerHTML = `<div class="section-head gc-fin-heading" id="financeTop">
       <div><div class="eyebrow">${ft('book')}</div><h1>${ft('finance')}</h1><p>${ft('title')}</p></div>
+      ${limited ? '' : loadBalanceSummary(data,register)}
       <div class="actions">${canCheckBackup() ? `<button type="button" class="btn" id="finBackupBtn">${ft('backupTitle')}</button>` : ''}
         <button type="button" class="btn" id="monthlyReportBtn">${ft('report')}</button>
         <button class="btn primary" type="button" id="newFinance">+ ${ft('newEntry')}</button></div>
     </div>
-    ${finLinks(data,limited)}
-    ${limited ? `<div class="gc-fin-warn" role="alert">${ft('limited')} <button type="button" class="btn" data-retry>${ft('retry')}</button></div>` : finSummary(data)}
-    ${limited ? '' : finList('financeCustomer','balanceTitle',finCols.customer,finSearch('financeCustomerSearch','customerSearch')+finFilter('finCustomerFilter'),ft('customerHint'))}
+    ${finLinks(register,limited)}
+    ${limited ? `<div class="gc-fin-warn" role="alert">${ft('limited')} <button type="button" class="btn" data-retry>${ft('retry')}</button></div>` : loadBalanceRows(register)}
     ${finList('finance','transactions',finCols.ledger,tools)}
     ${limited ? '' : finList('financeCosts','company',finCols.costs,finSearch('financeCostsSearch','companySearch'),data.costs_available === false ? ft('costGap') : '')}
-    ${limited ? '' : cargo.length ? finList('financeCargo','cargo',finCols.cargo,finSearch('financeCargoSearch','cargoSearch')+finFilter('finCargoFilter'),ft('cargoHint')) :
-      data.cargo_accounts === null ? `<p role="alert" class="gc-fin-warn">${ft('cargoError')}</p>` : ''}`;
+    ${limited?'':`<details class="card gc-fin-prior" id="financePrior" ${previous?.showPrior?'open':''}>
+      <summary>${ft('oldBook')}</summary><p class="muted">${ft('oldHint')}</p>
+      ${finSummary(data)}
+      ${finList('financeBook','oldCustomers',finCols.customer,finSearch('finPriorQ','customerSearch')+finFilter('finPriorFilter'),ft('customerHint'))}
+    </details>`}`;
     for (const [id,value] of previous?.values || []) if (id && byId(id)) byId(id).value = value;
     for (const [id,page] of previous?.pages || []) if (byId(id) && page) byId(id).dataset.page = page;
     const current = () => view.isConnected && state.tab === 'finance' && canViewFinance() && state.data.finance === data;
@@ -3816,13 +3916,15 @@
     view.querySelectorAll('[data-fin-target]').forEach(button => button.onclick = () => {
       const target = byId(button.dataset.finTarget);
       if (!target) return;
+      if (target.tagName==='DETAILS') target.open=true;
       target.tabIndex = -1;
       target.focus({preventScroll:true});
       target.scrollIntoView({block:'start'});
     });
     if (!limited) {
-      bindFinanceList('financeCustomer',finCols.customer,customers,(x,q) =>
-        finMatch(q,x.gc_code,x.name,x.phone) && finFilterBalance(byId('finCustomerFilter'),x.account_balance,x.credit_usd ?? 0),x => [
+      bindLoadRegister(register,view,current);
+      bindFinanceList('financeBook',finCols.customer,customers,(x,q) =>
+        finMatch(q,x.gc_code,x.name,x.phone) && finFilterBalance(byId('finPriorFilter'),x.account_balance,x.credit_usd ?? 0),x => [
           finText(x.gc_code), `${finText(x.name)}<small dir="ltr">${esc(x.phone || '')}</small>`, finCount(x.shipment_count),
           finMoney(x.shipment_total),finMoney(x.shipment_paid),
           `<strong class="${x.account_balance > 0 ? 'tower-number-alert' : ''}">${finMoney(x.account_balance)}</strong>`,
@@ -3831,10 +3933,6 @@
       const category = x => x.category === 'legacy_operating_cost' ? ft('legacyCost') : x.category;
       bindFinanceList('financeCosts',finCols.costs,costs,(x,q) => finMatch(q,category(x),x.description,x.branch,finPlace(x.branch),x.route_key,x.currency),
         x => [finDate(x.occurred_at || x.created_at),finText(category(x)),finText(x.description),finText(finPlace(x.branch)),finText(x.route_key),finMoney(x.amount,x.currency)]);
-      if (cargo.length) bindFinanceList('financeCargo',finCols.cargo,cargo,(x,q) =>
-        finMatch(q,x.gc_code,x.customer_label) && finFilterBalance(byId('finCargoFilter'),Math.max(0,x.due_usd),Math.max(0,-x.due_usd)),
-        x => [finText(x.gc_code),finText(x.customer_label),finCount(x.lines),finCount(x.unpriced_lines),finMoney(x.billed_usd),
-          finMoney(x.paid_usd),finMoney(Math.max(0,x.due_usd)),finMoney(Math.max(0,-x.due_usd))]);
     }
     const from = byId('finFrom'), until = byId('finTo'), type = byId('gcLedgerType');
     const ledger = bindFinanceList('finance',finCols.ledger,tx,(x,q) => {
@@ -4096,12 +4194,30 @@
         if (report?.kind !== 'monthly_report' || report.period?.month !== value || !report.summary ||
             !Array.isArray(report.routes) || !Array.isArray(report.modes)) throw new Error(ft('loadError'));
         const s = report.summary;
-        const fields = ['shipments','weight','volume','cartons','revenue'];
-        const groups = [
-          ['routes','route',report.routes,r => routeLabel(r.route)],
-          ['modes','mode',report.modes,r => ft(r.mode) || r.mode || '—'],
+        const live = report.load_activity;
+        if (!live || !Array.isArray(live.routes) || !Array.isArray(live.modes) ||
+            [live.loads,live.receipts,live.billed_usd,live.paid_usd].some(n=>!Number.isFinite(n)||n<0)) throw new Error(ft('loadError'));
+        const groupsOf = source => [
+          ['routes','route',source.routes,r => routeLabel(r.route)],
+          ['modes','mode',source.modes,r => ft(r.mode) || r.mode || '—'],
         ];
+        const groups = groupsOf(report), operations = groupsOf(live);
+        const tables = (groups,title)=>groups.map(([label,first,items,group]) =>
+          `<section class="gc-fin-report-group"><h3>${ft(label)}</h3>
+            ${finTable(label,[first,'shipments','weight','volume','cartons',title],items.map(r => [finText(group(r)),finCount(r.shipments),
+              finCount(r.weight_kg)+' kg',finCount(r.volume_cbm)+' CBM',finCount(r.cartons),finMoney(r.revenue_usd)]))}
+          </section>`).join('');
         body.innerHTML = `<h3>Globall Cloud · ${ft('report')} · <bdi dir="ltr">${esc(value)}</bdi></h3>
+          <section data-month-loads>
+            <h3>${ft('loadActivity')}</h3><p class="muted">${ft('loadPeriod')}</p>
+            <div class="grid-kpi gc-fin-summary">
+              ${finKpi('shipments',finCount(live.loads))}
+              ${finKpi('billedCargo',finMoney(live.billed_usd))}
+              ${finKpi('receivedInMonth',finMoney(live.paid_usd),ft('payments')+' · '+finCount(live.receipts))}
+            </div>
+            ${tables(operations,'billedCargo')}
+          </section>
+          <h3>${ft('oldBook')}</h3><p class="muted">${ft('oldHint')}</p>
           <p class="muted">${ft('reportTime')}</p>
           ${finSummary(report)}
           <div class="grid-kpi gc-fin-summary">
@@ -4112,14 +4228,22 @@
             ${finKpi('volume',finCount(s.volume_cbm)+' CBM')}
             ${finKpi('cartons',finCount(s.cartons))}
           </div>
-          ${groups.map(([label,first,items,group]) => `<section class="gc-fin-report-group"><h3>${ft(label)}</h3>
-             ${finTable(label,[first,...fields],items.map(r => [finText(group(r)),finCount(r.shipments),finCount(r.weight_kg)+' kg',finCount(r.volume_cbm)+' CBM',finCount(r.cartons),finMoney(r.revenue_usd)]))}
-           </section>`).join('')}`;
+          ${tables(groups,'revenue')}`;
         csv.disabled = print.disabled = false;
         print.onclick = () => { if (current()) window.print(); };
         csv.onclick = () => {
           if (!current()) return;
-          const rows = [[ft('report'),value],[ft('reportTime')],[ft('fxCaption'),report.exchange_rate_usd_iqd || '—','IQD / USD']];
+          const rows = [[ft('report'),value],[ft('loadActivity')],[ft('loadPeriod')],
+            [ft('shipments'),live.loads],[ft('billedCargo'),live.billed_usd,'USD'],
+            [ft('receivedInMonth'),live.paid_usd,'USD'],[ft('payments'),live.receipts]];
+          const appendGroups=(groups,title)=>{
+            for (const [label,first,items,group] of groups) {
+              rows.push([], [ft(label)], [ft(first),ft('shipments'),ft('weight')+' (kg)',ft('volume')+' (CBM)',ft('cartons'),ft(title)+' (USD)']);
+              for (const r of items) rows.push([group(r),r.shipments,r.weight_kg,r.volume_cbm,r.cartons,r.revenue_usd ?? '—']);
+            }
+          };
+          appendGroups(operations,'billedCargo');
+          rows.push([],[ft('oldBook')],[ft('oldHint')],[ft('reportTime')],[ft('fxCaption'),report.exchange_rate_usd_iqd || '—','IQD / USD']);
           if (report.costs_available === false) rows.push([ft('costGap')]);
           if (report.missing_rates?.length) rows.push([ft('fxGap'),...report.missing_rates]);
           for (const [key,moneyKey] of [['revenue','revenue'],['collected','collected'],['outstanding','outstanding'],['extraIncome','other_income'],
@@ -4127,10 +4251,7 @@
             ['customer_charge','customer_charges'],['customer_payment','customer_payments'],['refund','refunds']]) {
             rows.push([ft(key),s[moneyKey+'_usd'] ?? '—','USD']);
           }
-          for (const [label,first,items,group] of groups) {
-            rows.push([], [ft(label)], [ft(first),ft('shipments'),ft('weight')+' (kg)',ft('volume')+' (CBM)',ft('cartons'),ft('revenue')+' (USD)']);
-            for (const r of items) rows.push([group(r),r.shipments,r.weight_kg,r.volume_cbm,r.cartons,r.revenue_usd ?? '—']);
-          }
+          appendGroups(groups,'revenue');
           financeCsv('report-'+value,rows);
         };
       } catch {

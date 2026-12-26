@@ -357,6 +357,17 @@ try {
   await page.locator('#finDue .is-clear').waitFor();
   assert.equal(await page.textContent('#finDue'),'$6');
   assert.ok(await page.locator('#finCargo .fin-load-list .fine').count());
+  payload.cargo_lines=[];
+  payload.cargo_account={lines:0,unpriced_lines:0,billed_usd:0,paid_usd:1.5,due_usd:-1.5,payment_count:1,payments:[
+    {id:'early',currency:'USD',amount:1.5,amount_usd:1.5,method:'transfer',received_on:'2026-12-12'}
+  ]};
+  await page.reload();
+  await page.locator('#finDue .is-clear').waitFor();
+  assert.equal(await page.textContent('#finDue'),'$1.50');
+  assert.equal(await page.textContent('#finPaid'),'$1.50');
+  assert.equal(await page.locator('#finCargo .fin-load-list').count(),0);
+  assert.equal(await page.locator('#finCargo [data-fin-pdf]').count(),1);
+  assert.match(await page.locator('#kpiDue').textContent(),/\$1\.50/);
   assert.deepEqual(calls.map(c => c.action), ['create', 'status', 'cancel']);
   assert.deepEqual(errors, []);
   console.log('Customer finance passed for all three languages, both themes, invoice filters, credit, voids, currency rules, print details and checkout races.');
