@@ -2101,14 +2101,30 @@
     // so one that did reach the server is never shown to the customer twice.
     const sums = new Map();      // line id → the receive_summary answer, or { error }
     const sending = new Set();   // line ids whose summary is on its way
-    const unsent = () => [...perLine.keys()].filter((id) => !sending.has(id) && (!sums.has(id) || sums.get(id).error));
+    const unsent = () => [...perLine.keys()].filter((id) => !sending.has(id) && !sums.get(id)?.review && (!sums.has(id) || sums.get(id).error));
     async function sendSummaries(ids) {
       for (const id of ids) {
         if (sending.has(id) || !perLine.has(id)) continue;
         sending.add(id);
         try {
-          sums.set(id, await kit.post('receive_summary', { item_id: id, session, trackings: [...perLine.get(id)].slice(0, 5000) },journal?.owner));
-          if (Number(sums.get(id)?.parcels) === perLine.get(id).size) await journal?.summarized(id);
+          let answer, failure;
+          try { answer = await kit.post('receive_summary', { item_id: id, session, trackings: [...perLine.get(id)].slice(0, 5000) },journal?.owner); }
+          catch (e) { failure = e; }
+          const count = perLine.get(id).size;
+          const issue = window.gcScanJournal?.summaryIssue
+            ? window.gcScanJournal.summaryIssue(count,answer,failure)
+            : answer?.ok && answer.parcels === count ? null : 'retry';
+          if (!issue) {
+            sums.set(id,answer);
+            await journal?.summarized(id);
+          } else if (issue === 'retry') {
+            sums.set(id,{ error: failure ? err(failure) : 'کورتەکە پشتڕاست نەکرایەوە.', item: lines.get(id) });
+          } else {
+            // Staff can retry here or later from Pending scans. An unresolved
+            // count must never expose a partial message for sharing.
+            sums.set(id,{ review:true, error: issue, item: lines.get(id) });
+            await journal?.holdSummary(id,issue);
+          }
         }
         catch (e) { sums.set(id, { error: err(e), item: lines.get(id) }); }
         finally { sending.delete(id); }
@@ -2179,6 +2195,9 @@
       summaryEl.hidden = false;
       const blocks = [...perLine.keys()].map((id) => {
         const x = sums.get(id) || { error: 'هێشتا نەنێردراوە', item: lines.get(id) };
+        if (x.review) return '<div class="gl-dup gcb-unsent" role="alert" data-summary-issue>' + ltr(x.item?.gc_code || '') + ' <span>'
+          + (x.error === 'missing' ? 'ڕیزی بارەکە نەدۆزرایەوە. کورتەکە بپشکنە.' : 'ژمارەی پارسێلەکان لەگەڵ کورتەکە ناگونجێت.')
+          + '</span> <button type="button" class="btn small-btn" data-resend="' + esc(id) + '">ناردنەوەی کورتە</button></div>';
         if (x.error) return '<div class="gl-dup gcb-unsent" role="alert">✕ کورتەی ' + esc(x.item?.gc_code || x.item?.customer_label || '') + ' نەنێردرا: ' + esc(x.error)
           + ' <button type="button" class="btn small-btn" data-resend="' + esc(id) + '">↻ دووبارە ناردن</button></div>';
         const c = x.customer, it = x.item || {};
@@ -2774,7 +2793,7 @@
         + tile('پارەی وەرگیراوی ئەمڕۆ', usd(money.paid_today_usd), 'ئەم مانگە: ' + U(usd(money.paid_month_usd))) : '')
       + '</div>'
       + '<div class="two-col gl-two">'
-      + '<div class="card"><div class="card-head"><h3>وەرگرتنی 7 ڕۆژی ڕابردوو</h3><span class="muted">ڕیزی کاڵا · کڕیار · پارسێل · کارتۆن</span></div><div class="gco-days">'
+      + '<div class="card"><div class="card-head"><h3>وەرگرتنی 7 ڕۆژی ڕابردوو</h3><span class="muted">ڕیزی کاڵا · کڕیار · پارسێل · کارتۆن</span></div><p class="muted gco-hint" data-days-explained>پارسێل بە ڕۆژی وەرگرتن دەژمێردرێت. کارتۆن بە ڕۆژی داخستن یان تۆمارکردنی ستیکەری کۆگا دەژمێردرێت.</p><div class="gco-days">'
       + r.received.map((d) => '<div class="gco-day"><span>' + day(d.date) + '</span><span class="gco-daybar"><i style="width:' + Math.round(d.lines / maxDay * 100) + '%"></i></span><b>' + U(num(d.lines, 0)) + '</b><small>' + U(num(d.customers, 0)) + ' <span>کڕیار</span> · ' + units(d.parcels, d.cartons) + '</small></div>').join('')
       + '</div></div>'
       + '<div class="card"><div class="card-head"><h3>🚚 بار لە ڕێگا</h3></div>' + (r.in_transit.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>نێردرا</th><th>ڕۆژ</th><th>کارتۆن</th><th>کێش</th></tr></thead><tbody>'
