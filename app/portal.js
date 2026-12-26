@@ -287,7 +287,9 @@
   const LOAD_PAGES = ['load', 'shipment', 'receipt'];
   const pageAddress = () => {
     const [name, ...rest] = window.location.hash.slice(1).split(/[?&]/)[0].split('/');
-    try { return { name, id: decodeURIComponent(rest.join('/')) }; } catch { return { name, id: '' }; }
+    // Only an omitted ID may select a default. A broken link is a failed lookup.
+    if (!rest.length) return { name, id: '' };
+    try { return { name, id: decodeURIComponent(rest.join('/')) || null }; } catch { return { name, id: null }; }
   };
   const currentView = () => {
     const { name } = pageAddress();
