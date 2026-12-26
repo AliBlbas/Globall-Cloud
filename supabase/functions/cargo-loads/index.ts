@@ -719,7 +719,7 @@ async function itemDetail(admin: any, can: Caps, id: string) {
   const stage = item.delivered_at ? 'delivered' : item.erbil_arrived_at ? 'erbil' : 'dubai'
   // The WhatsApp text quotes the customer's own amount, which only money roles may read.
   const all = await parcelsWhere(admin, 'item_id', id, PARCEL_COLUMNS + ',carrier,received_on,read_method,created_at')
-  const cartons = cartonProgress(item, all)
+  const cartons = cartonProgress(item, all), labels = lineLabels(item, all)
   const line = { ...item, ...cartons }
   const shareItem = { ...item, boxes: physical(line) + Number(line.shared || 0), rate_usd_per_kg: can.money ? item.rate_usd_per_kg : null }
   const stickers = all.filter((p) => p.kind === 'sticker')
@@ -730,7 +730,7 @@ async function itemDetail(admin: any, can: Caps, id: string) {
     dubai_photos: dubai.map((p) => signed.get(p)).filter(Boolean),
     erbil_photos: erbil.map((p) => signed.get(p)).filter(Boolean),
     delivery_photos: handover.map((p) => signed.get(p)).filter(Boolean),
-    cartons,
+    cartons, labels: { room: labels.room, extra: labels.extra.length },
     whatsapp_text: whatsappText(stage as any, load, shareItem),
   }
 }
@@ -1034,7 +1034,8 @@ function stickerSet(load: any, item: any, rows: any[]) {
     stickers: rows.map((r) => ({ code: r.tracking_number, carton: r.carton_no, total: r.carton_total, created_at: r.created_at ?? null, erbil_scanned_at: r.erbil_scanned_at ?? null })),
   }
 }
-async function registerStickers(admin: any, staff: any, item: any, load: any, count: number, receivedOn: string) {
+// `own`: the courier number of the first carton. That carton already has a code, so its sticker repeats it.
+async function registerStickers(admin: any, staff: any, item: any, load: any, count: number, receivedOn: string, own: string | null = null) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const now = new Date().toISOString()
     const rows = stickerCodes(item.gc_code, count).map((code, i) => ({
@@ -1042,13 +1043,28 @@ async function registerStickers(admin: any, staff: any, item: any, load: any, co
       load_id: load.id, item_id: item.id, directory_customer_id: item.directory_customer_id ?? null, gc_code: item.gc_code ?? null,
       received_on: receivedOn, read_method: 'manual', created_by: staff.id, created_at: now,
     }))
-    const { error } = await admin.from('cargo_parcels').insert(rows)
-    if (!error) return stickerSet(load, item, rows)
+    const fresh = own ? rows.slice(1) : rows
+    const { error } = fresh.length ? await admin.from('cargo_parcels').insert(fresh) : { error: null }
+    if (!error) return stickerSet(load, item, own ? [{ ...rows[0], tracking_number: own }, ...fresh] : rows)
     if (error.code !== '23505') throw error   // a batch id already used: draw another
   }
   throw new Error('Could not make unique sticker codes')
 }
-// More stickers for a line already received (more cartons, or goods received before stickers existed).
+// Every code counts as a carton, so a line gets no more codes than it has cartons.
+// room: cartons still without a code. Pieces count only when no carton was counted: beside cartons they may be inside them.
+// extra: codes beyond the goods, printed as name tags. Only what nobody scanned, packed or delivered can go, the newest first.
+const freeSticker = (p: any) => p.kind === 'sticker' && !p.packed_carton_id && !p.erbil_scanned_at && !p.delivered_at
+export function lineLabels(item: any, parcels: any[]) {
+  const boxes = Number(item?.boxes || 0), pieces = Number(item?.pieces || 0)
+  const c = cartonProgress(item, parcels), packed = Boolean(c.packed_parcels)
+  const free = parcels.filter(freeSticker).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || Number(b.carton_no) - Number(a.carton_no))
+  return {
+    room: boxes > 0 || packed ? c.expected - c.registered : Math.max(0, Math.max(1, pieces) - c.registered),
+    extra: packed ? [] : free.slice(0, Math.max(0, c.registered - boxes - pieces)),
+  }
+}
+const lineCodes = (admin: any, id: string) => parcelsWhere(admin, 'item_id', id, PARCEL_COLUMNS + ',created_at')
+// Codes for cartons that have none (more cartons, or goods received before stickers existed).
 async function makeStickers(admin: any, staff: any, can: Caps, body: any) {
   const item = await getItem(admin, uuid(body.item_id, 'Line'))
   const load = await getLoad(admin, item.load_id)
@@ -1056,9 +1072,32 @@ async function makeStickers(admin: any, staff: any, can: Caps, body: any) {
   if (load.status === 'closed') throw new Fail(409, 'This load is closed. Reopen it first.')
   const count = wholeNumber(body.count, 'Stickers', MAX_STICKERS, null)
   if (!count) throw bad(`Enter how many stickers to print (1 to ${MAX_STICKERS})`)
+  const { room } = lineLabels(item, await lineCodes(admin, item.id))
+  if (count > room) throw new Fail(409, room ? `Only ${room} cartons have no code yet.` : 'Every carton already has a code.', { code: 'labels_full', room })
   const set = await registerStickers(admin, staff, item, load, count, isoDate(null))
   await audit(admin, staff, 'stickers_printed', item.id, { load_id: load.id, count, first: set.stickers[0]?.code ?? null })
   return { sticker_set: set }
+}
+// Codes printed as name tags made cartons that do not exist. The number must be the one staff saw.
+async function removeStickers(admin: any, staff: any, can: Caps, body: any) {
+  const item = await getItem(admin, uuid(body.item_id, 'Line'))
+  const load = await getLoad(admin, item.load_id)
+  if (!(can.rates || (atOrigin(can, load) && load.status === 'receiving'))) throw forbidden('Only managers can remove stickers after the load has left')
+  if (load.status === 'closed') throw new Fail(409, 'This load is closed. Reopen it first.')
+  const count = wholeNumber(body.count, 'Stickers', 9999, null)
+  if (!count) throw bad('Enter how many stickers to remove')
+  const { extra } = lineLabels(item, await lineCodes(admin, item.id))
+  if (count !== extra.length) throw new Fail(409, 'The stickers of this line changed.', { code: 'labels_changed' })
+  const codes: string[] = []
+  for (const part of chunks(extra.map((p) => p.tracking_number), 150)) {
+    // The conditions again: a sticker scanned a moment ago stays.
+    const r = await admin.from('cargo_parcels').delete().eq('item_id', item.id).eq('kind', 'sticker').in('tracking_number', part)
+      .is('packed_carton_id', null).is('erbil_scanned_at', null).is('delivered_at', null).select('tracking_number')
+    if (r.error) throw r.error
+    codes.push(...(r.data ?? []).map((p: any) => p.tracking_number))
+  }
+  await audit(admin, staff, 'stickers_removed', item.id, { load_id: load.id, count: codes.length, codes })
+  return { removed: codes.length }
 }
 
 // ---------- writes ----------
@@ -1450,7 +1489,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const prealertOk = YES.has(text(form.get('prealert_ok')).toLowerCase())
   const session = bulk ? sessionId(form.get('session')) : null
   if (bulk && (!session || !tracking)) throw bad('A scan session and tracking number are required for bulk receive')
-  // One sticker per carton received now (one for loose pieces).
+  // One sticker per carton received now (one for loose pieces). A courier number stays the only code of its carton.
   const wantStickers = !bulk && YES.has(text(form.get('stickers')).toLowerCase())
   const stickerCount = boxes > 0 ? boxes : 1
   if (wantStickers && stickerCount > MAX_STICKERS) throw bad(`At most ${MAX_STICKERS} stickers can be printed at once`)
@@ -1513,13 +1552,13 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   // The goods are received either way; if the stickers fail, they can be printed from the line.
   let stickerSetOut: any = null, stickersFailed = false
   if (wantStickers) {
-    try { stickerSetOut = await registerStickers(admin, staff, item, load, stickerCount, receivedOn) }
+    try { stickerSetOut = await registerStickers(admin, staff, item, load, stickerCount, receivedOn, tracking) }
     catch (err) { stickersFailed = true; console.error('[cargo-loads] stickers not registered', String((err as any)?.message ?? err)) }
   }
   // The number was registered for another customer: the goods go where staff said, and the number stays waiting for review.
   const prealertOut = prealert ? { id: prealert.id, matched: Boolean(customer && String(customer.id) === String(prealert.customer.id)),
     owner: { gc_code: prealert.customer.gc_code, name: prealert.customer.name } } : null
-  await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, origin, mode, gc_code: gc, item_type: type, boxes, pieces, photos: up.paths.length, tracking, read_method: tracking ? readMethod : null, stickers: stickerSetOut ? stickerCount : 0,
+  await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, origin, mode, gc_code: gc, item_type: type, boxes, pieces, photos: up.paths.length, tracking, read_method: tracking ? readMethod : null, stickers: stickerSetOut ? stickerCount - (tracking ? 1 : 0) : 0,
     ...(prealertOut ? { prealert: prealertOut.matched ? 'matched' : 'other_customer' } : {}), ...(bulk ? { bulk: true, session } : {}) })
   return {
     prealert: prealertOut,
@@ -1686,8 +1725,21 @@ async function updateItem(admin: any, staff: any, can: Caps, body: any) {
   if (has(body, 'notes')) patch.notes = shortText(body.notes, 'Notes', 1000)
   if (!Object.keys(patch).length) throw bad('Nothing to change')
   patch.updated_by = staff.id
+  // The cartons follow the line. Goods taken back are in the store again: their cartons are freed first,
+  // so a failed save can be repeated. Packed cartons are kept in step by the database.
+  const cartons = async (at: unknown, by: unknown) => {
+    const q = admin.from('cargo_parcels').update({ delivered_at: at, delivered_by: by }).eq('item_id', id).is('packed_carton_id', null)
+    const r = await (at ? q.is('delivered_at', null) : q.not('delivered_at', 'is', null))
+    if (r?.error) throw r.error
+  }
+  if (patch.delivered_at === null) await cartons(null, null)
   const { data, error } = await admin.from('cargo_load_items').update(patch).eq('id', id).select('*').single()
   if (error) throw error
+  if (patch.delivered_at) await cartons(patch.delivered_at, patch.delivered_by)
+  if (patch.delivered_at === null) {
+    const rm = await admin.from('customer_notifications').delete().eq('event_key', `cargo:${id}:delivered`)
+    if (rm?.error) console.error('cargo-loads notice cleanup failed', rm.error.message)
+  }
   await audit(admin, staff, 'line_updated', id, { fields: Object.keys(patch).filter((k) => k !== 'updated_by') })
   return { item: itemOut(data, can) }
 }
@@ -2475,6 +2527,7 @@ Deno.serve(async (req) => {
       return json(req, { ok: true, ...(await changePacking(admin, staff, can, data, action === 'reopen_carton')) })
     }
     if (action === 'stickers') return json(req, { ok: true, ...(await makeStickers(admin, staff, can, data)) })
+    if (action === 'remove_stickers') return json(req, { ok: true, ...(await removeStickers(admin, staff, can, data)) })
     if (action === 'receipt_manifest') return json(req, {ok:true, board:await receiptManifest(admin,staff,can,data)})
     if (action === 'erbil_scan_batch') return json(req, { ok: true, results:await erbilBatch(req, admin, staff, can, data) })
     if (action === 'erbil_scan_line') return json(req, { ok: true, receipt_batch:RECEIPT_BATCH, ...(await erbilScan(admin, staff, can, data, true)) })

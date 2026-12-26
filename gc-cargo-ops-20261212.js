@@ -2548,9 +2548,10 @@
       + '<footer>سوپاس بۆ متمانەتان · Globall Cloud · globallcloud.com</footer></div>');
   }
 
-  // Print one A4 sheet from the page itself (no pop-up); the console comes back after printing.
+  // Print one A4 sheet from the page itself (no pop-up). An iPhone says that printing has ended while its print window is still open,
+  // and draws the page again when the paper is changed there: the sheet stays in the page, unseen, until the page is touched.
   function printSheet(html, { landscape = false } = {}) {
-    if (printCleanup) printCleanup();
+    printCleanup?.();
     const sheet = document.createElement('div');
     sheet.id = 'gcoPrintSheet';
     sheet.setAttribute('aria-hidden', 'true');
@@ -2562,22 +2563,21 @@
     window.GCLocale?.apply(sheet);
     document.body.appendChild(sheet);
     document.documentElement.classList.add('gco-printing');
-    let finished = false;
-    printCleanup = () => {
-      if (finished) return;
-      finished = true; printCleanup = null;
+    const done = printCleanup = () => {
+      printCleanup = null;
+      window.removeEventListener('pointerdown', done, true);
+      window.removeEventListener('keydown', done, true);
       document.documentElement.classList.remove('gco-printing');
       sheet.remove(); pageCss.remove();
-      window.removeEventListener('afterprint', printCleanup);
     };
-    window.addEventListener('afterprint', printCleanup);
     const img = sheet.querySelector('img');
     const go = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (printCleanup !== done) return;
       window.print();
       setTimeout(() => {
-        const tidy = () => { if (printCleanup) printCleanup(); };
-        window.addEventListener('pointerdown', tidy, { once: true, capture: true });
-        window.addEventListener('keydown', tidy, { once: true, capture: true });
+        if (printCleanup !== done) return;
+        window.addEventListener('pointerdown', done, true);
+        window.addEventListener('keydown', done, true);
       }, 600);
     }));
     if (img && !img.complete) { img.addEventListener('load', go, { once: true }); img.addEventListener('error', go, { once: true }); } else go();

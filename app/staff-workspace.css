@@ -1376,3 +1376,11 @@
 @layer staff-workspace {
   html .ws-staff #gcoModal .gco-wa { background:linear-gradient(135deg,#5ee3a0,#25d366)!important; color:#03200f!important }
 }
+
+/* On paper the page behind is white in both themes: under the account of a customer, the list of a load, the monthly report
+   and the codes of a customer. The page background above is the strongest rule of its kind, so its paper colour is set here too. */
+@layer staff-workspace {
+  @media print {
+    html:is(.gco-printing,:has(#gcModal:is(.gc-fin-report,.gc-code-card))) > body.ws-staff { background:#fff none!important }
+  }
+}

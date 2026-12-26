@@ -41,6 +41,8 @@ svg use{pointer-events:none}
 
 /* Stable image layout while remote assets/fonts arrive. */
 img{content-visibility:auto}
+/* On paper every picture is needed: Safari leaves out those that were never on the screen. */
+@media print{img{content-visibility:visible!important}}
 img[width][height]{height:auto}
 
 /* Avoid Safari's fractional text/layout overflow in RTL cards. */

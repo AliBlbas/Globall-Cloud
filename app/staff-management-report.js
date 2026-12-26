@@ -147,14 +147,20 @@
     paper.setAttribute('aria-hidden','true');
     paper.innerHTML='<h1>Globall Cloud · '+t('name')+'</h1>'+body(r,copy,true);
     document.body.appendChild(paper);
+    // An iPhone says that printing has ended while its print window is still open, and draws the page again
+    // when the paper is changed there: the report stays in the page, unseen, until the page is touched.
     const clean=()=>{
-      removeEventListener('afterprint',clean);
+      if(c.cleanup===clean)c.cleanup=null;
+      removeEventListener('pointerdown',clean,true);removeEventListener('keydown',clean,true);
       paper.remove();document.body.classList.remove('gc-report-printing');
     };
     c.cleanup=clean;
-    addEventListener('afterprint',clean,{once:true});
     document.body.classList.add('gc-report-printing');
     try{window.print()}catch{clean()}
+    setTimeout(()=>{
+      if(c.cleanup!==clean)return;
+      addEventListener('pointerdown',clean,true);addEventListener('keydown',clean,true);
+    },600);
   };
   register('management',{
     name:()=>t('name'),allow:actor=>actor.role==='super_admin',tabs:['overview','finance'],
