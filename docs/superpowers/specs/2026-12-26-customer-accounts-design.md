@@ -28,7 +28,9 @@ button with a count on the staff home page open it. Each row: GC code, name, pho
 - WhatsApp opens in the same tap when the browser allows it. If not, the button turns green ("کردنەوەی WhatsApp") and
   the second tap opens it. Nothing is sent by itself: the owner presses send in WhatsApp.
 - The page never says that a message was sent, because it cannot know. After the link is made the row keeps the green
-  button and "کۆپی نامە". Closing the window with a link that was never opened in WhatsApp asks once.
+  button and "کۆپی نامە", also after the window was closed and opened again, until the page is reloaded or the person
+  signs out. On 25 December 50 links were made at once and not one was opened in the 15 hours after: the list of all
+  customers hides its links for good when it is closed.
 - The list holds customers with goods that are in our hands or were handed over in the last 90 days.
 - "هەموو کڕیاران" opens the list of today unchanged: filters, groups of 25, review and consent.
 - A customer who forgot the password: the same list, search, "بەستەری نوێ". Only one customer at a time. The search
@@ -60,7 +62,8 @@ Short, no emojis, in the language of the console:
 ## Phone list
 
 Three spellings are read correctly: `+964 0750…` (today saved with a wrong extra 0), `9640750…` and the UAE number
-without its 0 (`5xxxxxxxx`), both refused today. The preview says which column it read as the code and which as the phone.
+without its 0 (`5xxxxxxxx`), both refused today. An Iraqi mobile with a digit too few or too many is refused; none of
+the 231 numbers saved today is like that. The preview says which column it read as the code and which as the phone.
 
 ## Server (`account-admin`)
 

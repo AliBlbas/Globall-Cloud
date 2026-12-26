@@ -2444,6 +2444,81 @@ fixtures.staff = savedStaff
   ok('invite refuses more than 25 customers per call', r.status === 400, JSON.stringify(r))
   r = await post('super_admin', 'invite', { ids:['x', 'y'] })
   ok('invite refuses calls without valid ids', r.status === 400, JSON.stringify(r))
+
+  // Phone numbers the way people write them. Each is one number, never two readings.
+  reset()
+  const spelled = async (list) => (await post('super_admin', 'import_phones', { rows: list.map((phone) => ({ gc_code:'GC-501', phone })) })).body.rows.map((x) => x.status === 'invalid_phone' ? 'refused' : x.phone)
+  { const got = await spelled(['+964 0750 123 4567', '96407501234567', '00964 0750 1234567', '+964 (0)750 123 4567', '9647501234567', '7501234567'])
+    ok('an Iraqi number with both the country code and the 0 is read as one number', got.every((x) => x === '+9647501234567'), JSON.stringify(got)) }
+  { const got = await spelled(['501234567', '+971 050 123 4567', '9710501234567', '0501234567'])
+    ok('a UAE number without its 0, or with one too many, is read as one number', got.every((x) => x === '+971501234567'), JSON.stringify(got)) }
+  { const got = await spelled(['512345', '5012345678', '+96407501234', '+964750123456', '+96475012345678', '964075012345678', '+9640', '0964750123456'])
+    ok('a number with a digit too few or too many is refused', got.every((x) => x === 'refused'), JSON.stringify(got)) }
+
+  // The short list: customers who have goods and never used an account.
+  const day = (n) => new Date(Date.now() - n * 86400000).toISOString()
+  const L = (n, status) => ({ id:U(9000 + n), status })
+  const line = (n, who, load, extra) => ({ id:U(8000 + n), directory_customer_id: who === null ? null : U(who), load_id:U(9000 + load), pieces:0, physical_boxes:extra.boxes ?? 0, shared:0, expected:0, scanned:0,
+    erbil_arrived_at:null, delivered_at:null, created_at:day(n), ...extra })
+  const withGoods = () => {
+    fixtures.customer_directory = [
+      cust(501, { phone:'0750 111 0001' }), cust(502, { phone:'0750 111 0002', auth_user_id:'u502' }), cust(503, { phone:'0750 111 0003', auth_user_id:'u503' }),
+      cust(504, { phone:'0750 111 0004', auth_user_id:'u504' }), cust(505, { phone:'0750 111 0005', is_active:false }), cust(506, { phone:'0750 111 0006' }),
+      cust(507), cust(508, { phone:'0750 111 0009' }), cust(509, { phone:'0750 111 0009' }), cust(510, { phone:'0750 111 0010' }),
+    ]
+    fixtures.__authUsers = { u502:{ id:'u502' }, u503:{ id:'u503', last_sign_in_at:day(2) }, u504:{ id:'u504' } }
+    fixtures.customer_activation_links = [
+      { directory_customer_id:U(504), created_at:day(9), expires_at:day(2), used_at:day(8), revoked_at:null },
+      { directory_customer_id:U(502), created_at:day(1), expires_at:day(-6), used_at:null, revoked_at:null },
+    ]
+    fixtures.cargo_loads = [L(1, 'receiving'), L(2, 'shipped'), L(3, 'arrived'), L(4, 'closed')]
+    fixtures.gc_erbil_receipt_lines = [
+      line(1, 501, 3, { expected:129, boxes:129, scanned:129, erbil_arrived_at:day(1) }), line(2, 501, 2, { expected:12, boxes:12 }), line(3, 501, 2, { pieces:7 }), line(4, 501, 1, { expected:3, boxes:3 }),
+      line(5, 501, 4, { expected:5, boxes:5, scanned:5, delivered_at:day(30), erbil_arrived_at:day(31) }),
+      line(6, 502, 3, { expected:4, boxes:4, scanned:1 }),                       // counted in Erbil from the first scan, as on the customer's own page
+      line(7, 503, 3, { expected:1 }), line(8, 504, 3, { expected:1 }),         // signed in before; used a link
+      line(9, 505, 3, { expected:1 }), line(10, null, 3, { expected:1 }),       // inactive; goods without a customer
+      line(11, 506, 4, { expected:2, delivered_at:day(91) }),                   // handed over long ago
+      line(12, 507, 1, { expected:6 }), line(13, 508, 4, { expected:8, delivered_at:day(3) }),
+    ]
+    fixtures.__writes = []; fixtures.__authAdmin = []; fixtures.__timeRanges = true
+  }
+  for (const who of ['admin', 'operations', 'warehouse']) { withGoods(); r = await post(who, 'invites', { with_goods:true }); ok(`the short list is Super Admin only (${who} -> 403)`, r.status === 403 && !JSON.stringify(r.body).includes('GC-501'), JSON.stringify(r)) }
+  withGoods(); r = await post('super_admin', 'invites', { with_goods:true })
+  const short = r.body?.customers || []
+  ok('the short list has only active customers with goods and no used account; what is still with us comes first, the newest first',
+    r.status === 200 && short.map((c) => c.gc_code).join() === 'GC-501,GC-502,GC-507,GC-508', JSON.stringify(short.map((c) => c.gc_code)))
+  ok('each customer has their goods by place, in cartons, and in pieces when a line has no cartons',
+    JSON.stringify(short[0]?.goods) === JSON.stringify([{ place:'erbil', cartons:129, pieces:0 }, { place:'way', cartons:12, pieces:7 }, { place:'origin', cartons:3, pieces:0 }, { place:'delivered', cartons:5, pieces:0 }])
+    && JSON.stringify(short[1]?.goods) === JSON.stringify([{ place:'erbil', cartons:4, pieces:0 }]) && JSON.stringify(short[2]?.goods) === JSON.stringify([{ place:'origin', cartons:6, pieces:0 }]), JSON.stringify(short.map((c) => c.goods)))
+  ok('the short list carries the state the button needs', short[1]?.has_account === true && short[1].invite?.open === true && short[2]?.phone === null && short[0]?.has_account === false && short[0].invite === null)
+  ok('a number of a customer outside the short list still counts as shared', short[3]?.shared_phone === true && short[0]?.shared_phone === false, JSON.stringify(short[3]))
+  ok('the short list writes nothing and gives no Auth details away', !fixtures.__writes.length && !/last_sign_in|auth_user_id|u502/.test(JSON.stringify(r.body)))
+  r = await post('super_admin', 'invites', {})
+  ok('without with_goods the list of all customers is the one of before', r.body.customers.length === 10 && !r.body.customers.some((c) => 'goods' in c) && !fixtures.__authAdmin.some((a) => a.op === 'list' && a.page > 1))
+  fixtures.__dbError = 'gc_erbil_receipt_lines'; r = await post('super_admin', 'invites', { with_goods:true })
+  ok('a list that cannot be read is an error, not an empty list', r.status === 500 && !('customers' in r.body), JSON.stringify(r)); delete fixtures.__dbError
+  fixtures.__authAdminError = 'auth down'; r = await post('super_admin', 'invites', { with_goods:true })
+  ok('without the sign-in facts the list is an error too, so nobody is taken for a customer without an account', r.status === 500, JSON.stringify(r)); delete fixtures.__authAdminError
+
+  // A new link for a customer who already chose a password once: only one at a time, reviewed and asked for by name.
+  const seen = async (n) => { const c = (await post('super_admin', 'invites', {})).body.customers.find((x) => x.id === U(n)); return { id:c.id, gc_code:c.gc_code, phone:c.phone, has_account:c.has_account, last_link_at:c.invite?.last_sent_at ?? null } }
+  withGoods()
+  const known = await seen(504), other = await seen(501)
+  for (const [name, data] of [['without renew', { ids:[U(504)], review:[known] }], ['without a review', { ids:[U(504)], renew:true }], ['with a second customer', { ids:[U(504), U(501)], review:[known, other], renew:true }], ['with renew as text', { ids:[U(504)], review:[known], renew:'yes' }]]) {
+    r = await post('super_admin', 'invite', data)
+    ok('an account in use gets no new link ' + name, r.body.results.find((x) => x.id === U(504))?.reason === 'already_activated' && !fixtures.__writes.some((w) => w.v?.directory_customer_id === U(504)), JSON.stringify(r.body))
+  }
+  fixtures.__writes = []
+  r = await post('super_admin', 'invite', { ids:[U(504)], review:[{ ...known, phone:'+9647509999999' }], renew:true })
+  ok('a renewed link is refused when the number changed since the list was read', r.body.results[0].reason === 'recipient_changed' && !fixtures.__writes.length, JSON.stringify(r.body))
+  r = await post('super_admin', 'invite', { ids:[U(504)], review:[known], renew:true })
+  { const log = fixtures.__writes.filter((w) => w.table === 'staff_activity_log').map((w) => JSON.parse(w.v.details))
+    ok('one reviewed customer gets a new link and the log says that it was renewed', r.body.results[0].status === 'invited' && r.body.results[0].created_account === false && log.length === 1 && log[0].renewed === true
+      && fixtures.__writes.filter((w) => w.table === 'customer_activation_links' && w.op === 'insert').length === 1, JSON.stringify({ r:r.body, log })) }
+  withGoods(); r = await post('super_admin', 'invite', { ids:[U(501)], review:[await seen(501)], renew:true })
+  ok('renew changes nothing for a customer without a used account', r.body.results[0].status === 'invited' && r.body.results[0].created_account === true && !fixtures.__writes.filter((w) => w.table === 'staff_activity_log').some((w) => /renewed/.test(w.v.details)), JSON.stringify(r.body))
+  delete fixtures.cargo_loads; delete fixtures.gc_erbil_receipt_lines; delete fixtures.__timeRanges
   fixtures.customer_directory = saved.dir; fixtures.customer_activation_links = saved.links; fixtures.__authUsers = saved.users
   fixtures.__writes = []; fixtures.__authAdmin = []
 }

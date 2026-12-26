@@ -28,7 +28,7 @@ activation form and the help under the sign-in button.
 1. The answer is lost after the tap: the link may exist. The list is read again and the row offers "ناردنەوە". (Task 3)
 2. Two quick taps on one row, or taps on two rows: one request at a time, one link each. (Task 3)
 3. Phone, code or link changed elsewhere since the list was read: refused, said in words, list read again. (Task 3)
-4. The browser blocks WhatsApp after the wait: the green button stays and closing asks once. (Task 3)
+4. The browser blocks WhatsApp after the wait, or the window is closed: the green button is still there. (Task 3)
 5. The page is newer than the server and gets the full list without `goods`: show nothing instead of 1,042 rows. (Tasks 3, 4)
 
 ---
@@ -43,14 +43,14 @@ activation form and the help under the sign-in button.
   goods still with us first, then the newest line first.
 - `invite {ids:[one], review:[one], renew:true, confirm_shared?}`; activity log detail `renewed:true` when an account had been activated.
 
-- [ ] Tests first: `+964 0750 123 4567`, `9640750…`, `00964 0750…` → `+9647501234567`; `501234567` → `+971501234567`;
+- [x] Tests first: `+964 0750 123 4567`, `9640750…`, `00964 0750…` → `+9647501234567`; `501234567` → `+971501234567`;
       `+971 050…` → `+97150…`; `512345` stays refused.
-- [ ] Tests first for the list: customers without goods, inactive, activated, signed in before and goods handed over
+- [x] Tests first for the list: customers without goods, inactive, activated, signed in before and goods handed over
       91 days ago are not in it; an account never used is; the four places; cartons and pieces apart; shared numbers are
       found against ALL customers; `admin` gets 403; without `with_goods` the answer is the one of today.
-- [ ] Tests first for renewing: refused without `renew`, without `review` and for two ids; with it one new link, the old
+- [x] Tests first for renewing: refused without `renew`, without `review` and for two ids; with it one new link, the old
       one revoked, `renewed:true` in the log.
-- [ ] Implement. Goods come from the view `gc_erbil_receipt_lines` and `cargo_loads.status`, with the stage rule of
+- [x] Implement. Goods come from the view `gc_erbil_receipt_lines` and `cargo_loads.status`, with the stage rule of
       `customer-self` (`stage`). Run `node tests/staff-functions.behavior.mjs`. Commit.
 
 ### Task 2: One message, shared helpers

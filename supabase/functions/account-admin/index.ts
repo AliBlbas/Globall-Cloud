@@ -1086,24 +1086,29 @@ function asciiDigits(value: string): string {
 }
 
 // A phone from a pasted list or a spreadsheet, as an international number.
-// Local numbers are read as Iraqi (07xx / 7xx, also without the 0 that Excel
-// drops), UAE (05x) or Chinese (1xx) mobiles; anything else needs its country code.
+// Local numbers are read as Iraqi (07xx / 7xx), UAE (05x / 5x), both also without
+// the 0 that Excel drops, or Chinese (1xx) mobiles; anything else needs its country
+// code. "+964 0750 …" keeps the 0 of the local number by mistake: it is left out.
 export function importPhone(value: unknown): string | null {
   const raw = asciiDigits(String(value ?? '').slice(0, 60).normalize('NFKC')).trim()
   if (!raw) return null
   let s = raw.replace(/[^\d+]/g, '')
   if (s.startsWith('00')) s = '+' + s.slice(2)
   if (s.lastIndexOf('+') > 0) return null
+  s = s.replace(/^(\+?964)0(?=7\d{9}$)/, '$1').replace(/^(\+?971)0(?=5\d{8}$)/, '$1')
   if (!s.startsWith('+')) {
     if (/^07\d{9}$/.test(s)) s = '+964' + s.slice(1)
     else if (/^7\d{9}$/.test(s)) s = '+964' + s
     else if (/^9647\d{9}$/.test(s)) s = '+' + s
     else if (/^05\d{8}$/.test(s)) s = '+971' + s.slice(1)
+    else if (/^5\d{8}$/.test(s)) s = '+971' + s
     else if (/^9715\d{8}$/.test(s)) s = '+' + s
     else if (/^1[3-9]\d{9}$/.test(s)) s = '+86' + s
     else if (/^861[3-9]\d{9}$/.test(s)) s = '+' + s
     else return null
   }
+  // An Iraqi mobile with a digit too few or too many reaches nobody.
+  if (/^\+964[07]/.test(s) && !/^\+9647\d{9}$/.test(s)) return null
   return /^\+[1-9]\d{7,14}$/.test(s) ? s : null
 }
 
@@ -1280,24 +1285,89 @@ async function invitationHistory(client: SupabaseClient, ids?: string[]) {
   return links
 }
 
-async function listInvites(client: SupabaseClient) {
-  const customers = await onboardingCustomers(client)
-  const links = await invitationHistory(client)
+async function everyRow(query: () => any) {
+  const rows: any[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await query().range(from, from + 999)
+    if (error) throw error
+    rows.push(...(data ?? []))
+    if ((data ?? []).length < 1000) return rows
+  }
+}
+
+// What we hold for each customer and where, with the places and counts of the
+// customer's own page (customer-self). Goods handed over long ago are left out.
+const PLACES = ['erbil', 'way', 'origin', 'delivered'] as const
+const DELIVERED_DAYS = 90
+async function customerGoods(client: SupabaseClient) {
+  const since = new Date(Date.now() - DELIVERED_DAYS * 86400_000).toISOString()
+  const lines = (delivered: boolean) => everyRow(() => {
+    const all = client.from('gc_erbil_receipt_lines')
+      .select('id,load_id,directory_customer_id,pieces,physical_boxes,shared,expected,scanned,erbil_arrived_at,delivered_at,created_at')
+      .not('directory_customer_id', 'is', null)
+    return (delivered ? all.gte('delivered_at', since) : all.is('delivered_at', null)).order('created_at', { ascending: false }).order('id')
+  })
+  const [open, delivered, loads] = await Promise.all([lines(false), lines(true),
+    everyRow(() => client.from('cargo_loads').select('id,status').order('id'))])
+  const left = new Set(loads.filter((l) => ['shipped', 'arrived', 'closed'].includes(String(l.status))).map((l) => String(l.id)))
+  const goods = new Map<string, { newest: string, here: boolean, places: Map<string, { place: string, cartons: number, pieces: number }> }>()
+  for (const line of [...open, ...delivered]) {
+    const id = String(line.directory_customer_id)
+    const place = line.delivered_at ? 'delivered' : line.erbil_arrived_at || Number(line.scanned) > 0 ? 'erbil' : left.has(String(line.load_id)) ? 'way' : 'origin'
+    const own = goods.get(id) ?? { newest: '', here: false, places: new Map() }
+    const sum = own.places.get(place) ?? { place, cartons: 0, pieces: 0 }
+    const cartons = Number(line.physical_boxes || 0) + Number(line.shared || 0)
+    if (cartons > 0) sum.cartons += cartons
+    else if (Number(line.pieces) > 0) sum.pieces += Number(line.pieces)
+    else sum.cartons += Number(line.expected || 0)
+    own.places.set(place, sum)
+    if (String(line.created_at) > own.newest) own.newest = String(line.created_at)
+    if (place !== 'delivered') own.here = true
+    goods.set(id, own)
+  }
+  return goods
+}
+
+// The Auth users that signed in at least once. An account that was only made for a
+// link nobody opened is not in it.
+async function signedInAccounts(client: SupabaseClient) {
+  const ids = new Set<string>()
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await client.auth.admin.listUsers({ page, perPage: 1000 })
+    if (error) throw error
+    for (const user of data.users) if (user.last_sign_in_at) ids.add(user.id)
+    if (data.users.length < 1000) return ids
+  }
+}
+
+// with_goods: only customers who have goods and never used an account, what is still
+// with us first. Otherwise every customer.
+async function listInvites(client: SupabaseClient, payload: JsonRecord) {
+  const short = payload.with_goods === true
+  const [customers, links, goods, signedIn] = await Promise.all([onboardingCustomers(client), invitationHistory(client),
+    short ? customerGoods(client) : null, short ? signedInAccounts(client) : null])
   const shared = sharedInviteNumbers(customers)
+  const listed = !goods || !signedIn ? customers : customers
+    .filter((c) => c.is_active === true && goods.has(String(c.id)) && !links.get(String(c.id))?.activated_at && !signedIn.has(String(c.auth_user_id)))
+    .sort((a, b) => {
+      const x = goods.get(String(a.id))!, y = goods.get(String(b.id))!
+      return Number(y.here) - Number(x.here) || y.newest.localeCompare(x.newest)
+    })
   return {
     ok: true, expires_in_days: ACTIVATION_DAYS,
-    customers: customers.map((c) => ({
+    customers: listed.map((c) => ({
       // Use the exact login code, including leading zeros, as in bindCustomerAuth.
       id: c.id, gc_code: normalizeGcCode(c.gc_code ?? c.code), name: c.name ?? null,
       phone: importPhone(c.whatsapp_phone) ?? importPhone(c.phone), raw_phone: txt(c.phone),
       shared_phone: shared.has(importPhone(c.whatsapp_phone) ?? importPhone(c.phone) ?? ''),
       has_account: Boolean(c.auth_user_id), is_active: c.is_active === true,
       invite: links.get(String(c.id)) ?? null,
+      ...(goods ? { goods: PLACES.flatMap((place) => goods.get(String(c.id))?.places.get(place) ?? []) } : {}),
     })),
   }
 }
 
-async function inviteOne(client: SupabaseClient, customer: any, id: string, actor: { id: string, name: string | null }) {
+async function inviteOne(client: SupabaseClient, customer: any, id: string, actor: { id: string, name: string | null }, renewed = false) {
   const code = customer ? normalizeGcCode(customer.gc_code ?? customer.code) : null
   const base = { id, gc_code: code, name: customer?.name ?? null }
   if (!customer) return { ...base, status: 'skipped', reason: 'not_found' }
@@ -1331,7 +1401,7 @@ async function inviteOne(client: SupabaseClient, customer: any, id: string, acto
       expires_at: expiresAt, created_by: actor.id, created_at: now.toISOString(),
     }).select('id').single()
     if (saved.error) throw saved.error
-    await logActivity(client, actor.id, actor.name, 'customer_activation_link_created', id, { gc_code: code, created_account: created, expires_at: expiresAt, phone_end: phone.slice(-4) })
+    await logActivity(client, actor.id, actor.name, 'customer_activation_link_created', id, { gc_code: code, created_account: created, ...(renewed ? { renewed } : {}), expires_at: expiresAt, phone_end: phone.slice(-4) })
     return { ...base, phone, status: 'invited', created_account: created, link: `${PORTAL_URL}/#activate=${token}`, expires_at: expiresAt }
   } catch (err) {
     let message = toErrorMessage(err)
@@ -1361,6 +1431,9 @@ async function inviteCustomers(client: SupabaseClient, payload: JsonRecord, acto
   const shared = sharedInviteNumbers(customers)
   const byId = new Map(customers.map(c => [String(c.id).toLowerCase(), c]))
   const history = await invitationHistory(client, ids)
+  // Whoever chose a password already gets a new link only when it is asked for, one
+  // customer at a time and with the reviewed details (a forgotten password).
+  const renew = payload.renew === true && ids.length === 1 && review.has(ids[0])
   const results = []
   for (const id of ids) {
     const c = byId.get(id)
@@ -1369,13 +1442,13 @@ async function inviteCustomers(client: SupabaseClient, payload: JsonRecord, acto
     const gc = c ? normalizeGcCode(c.gc_code ?? c.code) : null
     const phone = importPhone(c?.whatsapp_phone) ?? importPhone(c?.phone)
     const skip = (reason: string) => ({ id, gc_code: gc, status: 'skipped', reason })
-    if (current?.activated_at) results.push(skip('already_activated'))
+    if (current?.activated_at && !renew) results.push(skip('already_activated'))
     else if (expected && (!c || expected.gc_code !== gc || expected.phone !== phone ||
       expected.has_account !== Boolean(c.auth_user_id) || expected.last_link_at !== (current?.last_sent_at ?? null))) {
       results.push(skip('recipient_changed'))
     } else if (phone && shared.has(phone) && !(ids.length === 1 && expected && payload.confirm_shared === true)) {
       results.push(skip('shared_phone'))
-    } else results.push(await inviteOne(client, c ?? null, id, actor))
+    } else results.push(await inviteOne(client, c ?? null, id, actor, Boolean(current?.activated_at)))
   }
   const summary: Record<string, number> = {}
   for (const r of results) summary[r.status] = (summary[r.status] ?? 0) + 1
@@ -1769,7 +1842,7 @@ Deno.serve(async (req) => {
     if (kind === 'customer' && (action === 'invite' || action === 'import_phones' || action === 'invites')) {
       if (!isSuperAdmin) return json({ error: 'Only Super Admin can onboard customers' }, { status: 403 }, req)
       const onboardingActor = { id: staffRow.id, name: staffRow.full_name }
-      if (action === 'invites') return json(await listInvites(serviceClient), {}, req)
+      if (action === 'invites') return json(await listInvites(serviceClient, data), {}, req)
       if (action === 'import_phones') return json(await importCustomerPhones(serviceClient, data, onboardingActor, req), {}, req)
       return json(await inviteCustomers(serviceClient, data, onboardingActor), {}, req)
     }

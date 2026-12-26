@@ -15,6 +15,8 @@ export function createClient(url, key) {
         createUser: async (attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'create', attrs }); if (fixtures.__authAdminError) return { data: { user: null }, error: { message: fixtures.__authAdminError } }; const id = 'auth-' + (fixtures.__authCreated = (fixtures.__authCreated ?? 0) + 1); (fixtures.__authUsers ??= {})[id] = { id, email: attrs.email }; return { data: { user: { id, email: attrs.email } }, error: null } },
         deleteUser: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'delete', id }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: {}, error: null } },
         getUserById: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'get', id }); const user = (fixtures.__authUsers ?? {})[id]; return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: 'User not found' } } },
+        // One page of all Auth users, as in the real answer (last_sign_in_at is absent before the first sign-in).
+        listUsers: async ({ page = 1, perPage = 50 } = {}) => { (fixtures.__authAdmin ??= []).push({ op: 'list', page }); return fixtures.__authAdminError ? { data: { users: [] }, error: { message: fixtures.__authAdminError } } : { data: { users: Object.values(fixtures.__authUsers ?? {}).slice((page - 1) * perPage, page * perPage) }, error: null } },
         updateUserById: async (id, attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'update', id, attrs }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: { user: { id, ...attrs } }, error: null } },
       },
     },
@@ -41,7 +43,8 @@ export function createClient(url, key) {
         in(col, vals) { const set = new Set((vals ?? []).map(String)); rows = rows.filter(r => set.has(String(r[col]))); return q },
         range(from, to) { window = [from, to]; return q },
         gte(col, value) {
-          if (fixtures.__timeRanges) rows = rows.filter(r => String(r[col]) >= value)
+          // As in SQL, a row without the value is never "greater or equal".
+          if (fixtures.__timeRanges) rows = rows.filter(r => r[col] !== null && r[col] !== undefined && String(r[col]) >= value)
           return q
         },
         lt(col, value) {
