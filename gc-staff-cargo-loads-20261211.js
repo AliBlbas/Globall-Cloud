@@ -658,25 +658,37 @@
     const m = modal('کردنەوەی باری نوێ', '<div class="form-grid">'
       + '<div class="form-field full"><label for="glNewRoute">جۆری بار و شوێن</label><select id="glNewRoute" class="field">'
       + routes.map((r) => '<option value="' + key(r) + '"' + (key(r) === key(first) ? ' selected' : '') + '>' + esc(routeText(r)) + '</option>').join('') + '</select></div>'
-      + '<div class="form-field"><label for="glNewCode">ژمارەی بار</label><input id="glNewCode" class="field" dir="ltr" value="' + esc(suggestCode(first.origin, first.mode)) + '" maxlength="40"></div>'
+      + '<div class="form-field"><label for="glNewCode">ژمارەی بار</label><input id="glNewCode" class="field" dir="ltr" value="' + esc(suggestCode(first.origin, first.mode)) + '" maxlength="40" aria-describedby="glNewUsed"><div class="gl-used" id="glNewUsed" data-used role="status"></div></div>'
       + '<div class="form-field"><label for="glNewNotes">تێبینی</label><input id="glNewNotes" class="field" maxlength="300"></div></div>'
       + '<p class="muted gl-hint" data-route-hint></p>'
-      + '<div class="modal-foot"><button class="btn primary" data-save>کردنەوە</button><button class="btn" data-close>پاشگەزبوونەوە</button></div>');
+      + '<div class="modal-foot"><button class="btn primary" data-save>کردنەوە</button><button class="btn primary" data-open-used hidden></button><button class="btn" data-close>پاشگەزبوونەوە</button></div>');
     const sel = m.querySelector('#glNewRoute'), code = m.querySelector('#glNewCode'), hint = m.querySelector('[data-route-hint]');
+    // Two loads never share a number. A used one is answered with the load that has it.
+    const note = m.querySelector('[data-used]'), save = m.querySelector('[data-save]'), other = m.querySelector('[data-open-used]');
+    const typed = () => plain(code.value).trim(), used = () => S.loads.find((l) => l.load_code === typed());
+    const fault = (html) => { note.innerHTML = html; if (html) code.setAttribute('aria-invalid', 'true'); else code.removeAttribute('aria-invalid'); };
+    const check = () => {
+      const l = used();
+      fault(l ? '<span>ئەم ژمارەی بارە پێشتر هەیە.</span> ' + statusPill(l.status, routeOf(l).origin, l) : '');
+      other.innerHTML = l ? '<span>کردنەوەی بار</span> ' + ltr(l.load_code) : '';
+      other.hidden = !l; save.hidden = Boolean(l);
+    };
+    code.addEventListener('input', check);
+    other.addEventListener('click', () => { const l = used(); closeModal(); if (l) openLoad(l.id).catch(fail); });
     const sync = () => {
       const [origin, mode] = sel.value.split('/');
       code.value = suggestCode(origin, mode);
       hint.textContent = (mode === 'sea' ? 'نرخی ئەم بارە بە CBM (مەتری سێجا) دەژمێردرێت. ' : 'نرخی ئەم بارە بە کیلۆ دەژمێردرێت. ')
         + 'تێچوی بار لە لیستی نرخی ' + routeText({ origin, mode }) + ' دادەنرێت و دواتر دەگۆڕدرێت.';
+      check();
     };
     sync();
     sel.addEventListener('change', sync);
-    m.querySelector('[data-save]').addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
+    save.addEventListener('click', async () => {
+      save.disabled = true;
       const [origin, mode] = sel.value.split('/');
       try {
-        const r = await post('create_load', { origin, mode, load_code: code.value.trim(), notes: m.querySelector('#glNewNotes').value.trim() });
+        const r = await post('create_load', { origin, mode, load_code: typed(), notes: m.querySelector('#glNewNotes').value.trim() });
         closeModal(); toast('باری ' + r.load.load_code + ' کرایەوە');
         S.mode = mode; S.origin = origin; S.modeChosen = true;
         try {
@@ -684,7 +696,17 @@
           localStorage.setItem('gcLoadsOrigin', origin);
         } catch { /* private mode */ }
         await openLoad(r.load.id);
-      } catch (err) { btn.disabled = false; toast(kuError(err.message), 'bad'); }
+      } catch (err) {
+        const taken = err.body?.code === 'duplicate', text = kuError(err.message);
+        // Somebody else opened it a moment ago: the list knows it now.
+        const list = taken && await api('?view=loads').catch(() => null);
+        if (Array.isArray(list?.loads)) S.loads = list.loads;
+        save.disabled = false;
+        if (!m.isConnected || (!taken && !/load number/i.test(err.message))) return toast(text, 'bad');
+        if (taken && used()) return check();
+        fault('<span>' + esc(text) + '</span>');
+        code.focus(); code.select();
+      }
     });
   }
 
@@ -969,11 +991,12 @@
     + (p.item_type ? ' · ' + esc(p.item_type) : '') + (p.received_on ? ' · ' + day(p.received_on) : '');
   // Like the server: Kurdish keyboards type ٣٧٠ for 370, and text copied from chat
   // apps carries invisible direction marks.
-  const cleanTracking = (v) => Array.from(String(v || '').normalize('NFKC'), (ch) => {
+  const plain = (v) => Array.from(String(v || '').normalize('NFKC'), (ch) => {
     const c = ch.codePointAt(0);
     if ((c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x2069) || c === 0xFEFF) return '';
     return (c >= 0x0660 && c <= 0x0669) || (c >= 0x06F0 && c <= 0x06F9) ? String(c & 0xF) : ch;
-  }).join('').toUpperCase().replace(/\s+/g, '');
+  }).join('');
+  const cleanTracking = (v) => plain(v).toUpperCase().replace(/\s+/g, '');
   // A number the customer (or staff for them) registered before it arrived. `chosen` is
   // the customer now in the form; a different one gets a warning, not a block.
   const prealertHtml = (p, chosen, origin) => {

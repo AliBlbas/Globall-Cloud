@@ -54,6 +54,8 @@
 .gl-h3{margin:16px 0 8px;font-size:14px}
 .gl-cr{margin-top:10px;align-items:end}
 .gl-hint{font-size:11px;margin:10px 0 0}
+.gl-used{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;color:var(--amber);font-size:13px;font-weight:700;line-height:1.6;margin-block-start:6px}
+.gl-used:empty,#glModal [data-open-used][hidden],#glModal [data-save][hidden]{display:none!important}
 .gl-toast.bad{border-color:rgba(255,113,128,.45)}
 @media(max-width:780px){
   .gl .section-head .actions{width:100%}

@@ -315,7 +315,86 @@ try {
   assert.deepEqual(await driver.page.locator('[data-work-load] button').evaluateAll(nodes => nodes.filter(n => n.checkVisibility()).map(n => n.textContent.trim())),
     ['گەیاندن', 'ناوەڕۆکی بار', 'داگرتنی Excel']);
   assert.deepEqual(driver.errors, []);
-  console.log('Cargo layout, dispatch times, filters, role boundaries, slow navigation, the page of one load and warehouses passed.');
+
+  // A new load with a number that is already used: the form says so while it is typed and offers that load.
+  let extraLoads = [{ load_code: '0', status: 'arrived', id: '7a1f0000-0000-4000-8000-000000000099' }], answer = null;
+  const posted = [];
+  const fresh = await staffPage(browser, { tab: 'loads-dubai', overrides: { 'fn:cargo-loads': (url, request) => {
+    const data = cargoLoadsMock(url, request);
+    if (data.loads) data.loads = [...data.loads, ...extraLoads.map(l => ({ ...data.loads[0], ...l }))];
+    return data;
+  } } });
+  const p = fresh.page;
+  await p.route('**/functions/v1/cargo-loads**', route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON()?.action !== 'create_load') return route.fallback();
+    posted.push(request.postDataJSON().data?.load_code ?? request.postDataJSON().load_code);
+    const [status, json, then] = answer;
+    then?.();
+    return route.fulfill({ status, json, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await p.locator('[data-new-load]').click();
+  const form = p.locator('#glModal'), number = form.locator('#glNewCode'), save = form.locator('[data-save]'), offer = form.locator('[data-open-used]'), note = form.locator('[data-used]');
+  const coloured = () => form.locator('.btn.primary:visible').evaluateAll(nodes => nodes.map(n => n.innerText.replace(/\s+/g, ' ').trim()));
+  const tidy = async locator => (await locator.innerText()).replace(/\s+/g, ' ').trim();
+  assert.equal(await number.inputValue(), '55');
+  assert.deepEqual([await coloured(), await tidy(note)], [['کردنەوە'], '']);
+  for (const [text, code, where] of [['53', '53', 'گەیشتە هەولێر'], [' 54 ', '54', 'وەرگرتن لە دوبەی'], ['\u0665\u0663', '53', 'گەیشتە هەولێر'], ['0', '0', 'گەیشتە هەولێر'], ['48-52', '48-52', 'داخراو']]) {
+    await number.fill(text);
+    assert.deepEqual([await coloured(), await tidy(note)], [['کردنەوەی بار ' + code], 'ئەم ژمارەی بارە پێشتر هەیە. ' + where], text);
+    assert.equal(await offer.locator('bdi').getAttribute('dir'), 'ltr');
+    assert.equal(await number.getAttribute('aria-invalid'), 'true');
+  }
+  for (const text of ['00', '5', '', '2028']) {
+    await number.fill(text);
+    assert.deepEqual([await coloured(), await tidy(note), await number.getAttribute('aria-invalid')], [['کردنەوە'], '', null], 'Free: ' + text);
+  }
+  await number.fill('53');
+  await form.locator('#glNewRoute').selectOption('dubai/air');
+  assert.deepEqual([await coloured(), await tidy(note)], [['کردنەوە'], ''], 'Another route brings its own free number');
+  assert.deepEqual(posted, []);
+  // Opened by somebody else a moment ago: the server refuses it, the form reads the list again and offers the load.
+  await number.fill('77');
+  answer = [409, { error: 'Already exists', code: 'duplicate' }, () => { extraLoads = [{ load_code: '77', status: 'receiving', id: L54 }]; }];
+  await save.click();
+  await offer.waitFor();
+  assert.deepEqual([await coloured(), await tidy(note), posted.length], [['کردنەوەی بار 77'], 'ئەم ژمارەی بارە پێشتر هەیە. وەرگرتن لە دوبەی', 1]);
+  // A number of a load that the list does not show stays marked until it is changed.
+  await number.fill('1');
+  answer = [409, { error: 'Already exists', code: 'duplicate' }];
+  await save.click();
+  await p.waitForFunction(() => document.querySelector('[data-used]').textContent.trim());
+  await p.waitForFunction(() => !document.querySelector('#glModal [data-save]').disabled);
+  assert.deepEqual([await coloured(), await tidy(note)], [['کردنەوە'], 'ئەم ژمارەی بارە پێشتر هەیە.']);
+  assert.deepEqual(await number.evaluate(el => [el === document.activeElement, el.selectionStart, el.selectionEnd]), [true, 0, 1], 'Ready for another number');
+  await number.fill('\u0661/a');
+  assert.equal(await tidy(note), '');
+  answer = [400, { error: 'Load number may use letters, digits, space ( ) / + -' }];
+  await save.click();
+  await p.waitForFunction(() => document.querySelector('[data-used]').textContent.includes('پیتی ئینگلیزی'));
+  assert.equal(posted.at(-1), '1/a', 'Kurdish digits are the same number');
+  await number.fill('53');
+  for (const [code, wrong] of [['ar', /[پچڤڕڵۆێەکگژی]/], ['en', /[\u0600-\u06ff]/], ['ckb', null]]) {
+    await setSiteLanguage(p, code);
+    if (wrong) await p.waitForFunction(source => !new RegExp(source).test([...document.querySelectorAll('#glModal :is(label,p,h2,.btn,[data-used])')].map(el => el.innerText).join(' ')), wrong.source);
+    for (const px of [390, 320]) {
+      await p.setViewportSize({ width: px, height: 844 });
+      assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('.gl-modal,.gl-modal *')].filter(el => el.clientWidth && el.scrollWidth - el.clientWidth > 1 && !el.matches('select')).map(el => [el.tagName, el.className])), [], code + ' at ' + px);
+    }
+  }
+  await offer.click();
+  await p.locator('[data-work-load]').waitFor();
+  assert.equal(await form.count(), 0);
+  // The load is open but its page cannot be read: staff are told, although the form is gone.
+  await p.locator('.gl-back').click();
+  await p.locator('[data-new-load]').click();
+  await number.fill('78');
+  answer = [200, { ok: true, load: { id: L54, load_code: '78' } }, () => p.route('**/functions/v1/cargo-loads?view=load&**', route => route.fulfill({ status: 500, json: { error: 'Internal server error' }, headers: { 'access-control-allow-origin': '*' } }))];
+  await save.click();
+  await p.locator('.toast.bad').waitFor();
+  assert.equal(await form.count(), 0);
+  assert.deepEqual(fresh.errors, []);
+  console.log('Cargo layout, dispatch times, filters, role boundaries, slow navigation, the page of one load, a used load number and warehouses passed.');
 } finally {
   await browser.close();
 }
