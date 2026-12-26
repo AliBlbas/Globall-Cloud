@@ -588,24 +588,35 @@ async function audit(admin: any, staff: any, action: string, entityId: string, d
 }
 
 // ---------- reads ----------
+// Limit both URL size and response size. An empty load can legitimately
+// have no totals row, but a truncated response must never look empty.
+async function totalsByLoad(admin: any, loads: any[]) {
+  const totals = new Map<string, any>()
+  for (const part of chunks(loads.map(l => l.id), 80)) {
+    const rows = await reportRows(() => admin.from('gc_erbil_load_totals')
+      .select('*', { count: 'exact' }).in('load_id', part), 'load_id')
+    for (const row of rows) totals.set(String(row.load_id), row)
+  }
+  return totals
+}
+
 async function listLoads(admin: any, can: Caps, url: URL) {
   const status = text(url.searchParams.get('status'))
   const origin = text(url.searchParams.get('origin')).toLowerCase()
   const mode = text(url.searchParams.get('mode')).toLowerCase()
-  let q = admin.from('cargo_loads').select('*').order('opened_at', { ascending: false }).order('id').limit(200)
+  const offset = Number(url.searchParams.get('offset') || 0)
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2147483447) throw bad('Invalid load offset')
+  let q = admin.from('cargo_loads').select('*', { count: 'exact' }).order('opened_at', { ascending: false }).order('id')
   if (status && STATUS_FLOW[status]) q = q.eq('status', status)
   if (origin && ROUTES[origin]) q = q.eq('origin', origin)
   if (mode && ['land', 'air', 'sea'].includes(mode)) q = q.eq('mode', mode)
-  const { data, error } = await q
+  const { data: loads, count, error } = await q.range(offset, offset + 199)
   if (error) throw error
-  const loads = data ?? []
-  const totals = new Map<string, any>()
-  if (loads.length) {
-    const t = await admin.from('gc_erbil_load_totals').select('*').in('load_id', loads.map((l: any) => l.id))
-    if (t.error) throw t.error
-    for (const r of t.data ?? []) totals.set(String(r.load_id), r)
+  if (!Array.isArray(loads) || !Number.isSafeInteger(count) || count < offset + loads.length || (!loads.length && offset < count)) {
+    throw new Fail(503, 'Load list changed. Refresh and try again.')
   }
-  return { loads: loads.map((l: any) => loadOut(l, can, totals.get(String(l.id)))), routes: ROUTES }
+  const totals = await totalsByLoad(admin, loads)
+  return { loads: loads.map((l: any) => loadOut(l, can, totals.get(String(l.id)))), routes: ROUTES, total_loads: count }
 }
 
 // The stock screen reads active loads for one origin, independent of the
@@ -2068,9 +2079,8 @@ async function openLinesOf(admin: any, key: string) {
 async function loadsById(admin: any, ids: string[]) {
   const m = new Map<string, any>()
   for (const part of chunks([...new Set(ids)], 80)) {
-    const { data, error } = await admin.from('cargo_loads').select('*').in('id', part)
-    if (error) throw error
-    for (const l of data ?? []) m.set(String(l.id), l)
+    const data = await reportRows(() => admin.from('cargo_loads').select('*', { count: 'exact' }).in('id', part))
+    for (const l of data) m.set(String(l.id), l)
   }
   return m
 }
@@ -2259,10 +2269,10 @@ async function resolveAccount(admin: any, src: { code?: unknown, key?: unknown, 
 async function staffNames(admin: any, ids: string[]) {
   const m = new Map<string, string>()
   const want = [...new Set(ids.filter(Boolean))]
-  if (!want.length) return m
-  const { data, error } = await admin.from('staff').select('id,full_name').in('id', want)
-  if (error) throw error
-  for (const s of data ?? []) m.set(String(s.id), s.full_name ?? '')
+  for (const part of chunks(want, 80)) {
+    const data = await reportRows(() => admin.from('staff').select('id,full_name', { count: 'exact' }).in('id', part))
+    for (const s of data) m.set(String(s.id), s.full_name ?? '')
+  }
   return m
 }
 function paymentOut(p: any, loads: Map<string, any>, names: Map<string, string>) {
@@ -2394,6 +2404,29 @@ async function voidPayment(admin: any, staff: any, can: Caps, body: any) {
   return { voided: id, account: await accountData(admin, can, { key: String(payment.customer_key), customer: await directoryCustomer(admin, payment.directory_customer_id ?? null) }) }
 }
 
+// One customer balance includes payments without a load reference. Never
+// infer debt by summing line statuses or net one customer's credit against another.
+async function accountSummary(admin: any, can: Caps) {
+  if (!can.money) throw forbidden('Only finance staff can see customer accounts')
+  const rows = await reportRows(() => admin.from('cargo_customer_balances')
+    .select('customer_key,billed_usd,paid_usd,due_usd,unpriced_lines', { count: 'exact' }), 'customer_key')
+  let billed = 0, paid = 0, due = 0, credit = 0, debtors = 0, unpriced = 0
+  for (const row of rows) {
+    const fields = [row.billed_usd, row.paid_usd, row.due_usd, row.unpriced_lines]
+    if (fields.some(v => v == null || String(v).trim() === '' || !Number.isFinite(Number(v))) ||
+        !Number.isSafeInteger(Number(row.unpriced_lines)) || Number(row.unpriced_lines) < 0) {
+      throw new Fail(503, 'Missing balance totals')
+    }
+    billed += Math.round(Number(row.billed_usd) * 100)
+    paid += Math.round(Number(row.paid_usd) * 100)
+    const cents = Math.round(Number(row.due_usd) * 100)
+    if (cents > 0) { debtors++; due += cents }
+    else credit -= cents
+    unpriced += Number(row.unpriced_lines)
+  }
+  return { billed_usd: billed / 100, paid_usd: paid / 100, due_usd: due / 100, credit_usd: credit / 100, debtors, unpriced_lines: unpriced }
+}
+
 async function debtsView(admin: any, can: Caps) {
   if (!can.money) throw forbidden('Only finance staff can see customer debts')
   // Page by stable customer key, not by a balance that can move while a
@@ -2429,12 +2462,7 @@ async function dashboard(admin: any, can: Caps) {
     reportRows(() => admin.from('cargo_packed_cartons').select('id,sealed_at', { count: 'exact' })
       .is('reopened_at', null).gte('sealed_at', days[6] + 'T00:00:00+03:00')),
   ])
-  const totals = new Map<string, any>()
-  for (const part of chunks(open.map(l => l.id), 80)) {
-    const t = await admin.from('gc_erbil_load_totals').select('*').in('load_id', part)
-    if (t.error) throw t.error
-    for (const r of t.data ?? []) totals.set(String(r.load_id), r)
-  }
+  const totals = await totalsByLoad(admin, open)
   const out = (l: any) => loadOut(l, can, totals.get(String(l.id)))
   const entered = new Set(open.filter(l => l.registered_in_erbil).map(l => l.id))
   const counts = new Map(days.map(day => [day, { parcels: 0, cartons: 0 }]))
@@ -2524,6 +2552,7 @@ Deno.serve(async (req) => {
       if (view === 'parcel') return json(req, { ok: true, ...(await parcelLookup(admin, can, url)) })
       if (view === 'delivery') return json(req, { ok: true, can, ...(await deliveryLookup(admin, can, url)) })
       if (view === 'account') return json(req, { ok: true, can, ...(await accountView(admin, can, url)) })
+      if (view === 'account_summary') return json(req, { ok: true, summary: await accountSummary(admin, can) })
       if (view === 'debts') return json(req, { ok: true, can, ...(await debtsView(admin, can)) })
       if (view === 'dashboard') return json(req, { ok: true, can, ...(await dashboard(admin, can)) })
       if (view === 'prealerts') return json(req, { ok: true, ...(await prealertList(admin, can, url)) })

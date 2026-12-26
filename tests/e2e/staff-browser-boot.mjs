@@ -104,7 +104,10 @@ for (const engine of engines) {
             return;
           }
           if (url.pathname.endsWith('/account-admin') && url.searchParams.get('kind') === 'staff') legacyDirectoryRequests.push(url.pathname + url.search);
-          if (url.pathname.endsWith('/operations-v4') && url.searchParams.get('kind') === 'finance') financeEndpointRequests.push(url.pathname + url.search);
+          if ((url.pathname.endsWith('/operations-v4') && url.searchParams.get('kind') === 'finance') ||
+              (url.pathname.endsWith('/cargo-loads') && ['debts','account','account_summary'].includes(url.searchParams.get('view')))) {
+            financeEndpointRequests.push(url.pathname + url.search);
+          }
           await route.fulfill({
             status: 200,
             contentType: 'application/json',

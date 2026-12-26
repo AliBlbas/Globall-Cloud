@@ -387,14 +387,25 @@ try {
   await first.setViewportSize({width:320, height:844});
   await first.evaluate(() => window.gcCargoOps.accounts());
   const list = first.locator('[data-history=debts]');
+  const checkAccountCards = async host => {
+    const widths = await host.evaluate(node=>[...node.querySelectorAll('.table-wrap,table,tbody,tr[data-acc],td')].filter(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth+1)
+      .map(el=>[el.className,el.clientWidth,el.scrollWidth]));
+    assert.deepEqual(widths,[],'No hidden columns or clipped GC codes in a mobile account');
+    assert.ok(await host.locator('tbody tr:first-child [data-heading]').count()>=5);
+  };
+  await checkAccountCards(list);
   await list.locator('[data-history-next]').click();
+  await checkAccountCards(list);
   assert.equal(await list.locator('tr[data-acc]').first().getAttribute('data-acc'), 'ledger-16');
   await first.fill('[data-q]', '٢٠٤٢');
   assert.equal(await list.locator('tr[data-acc]').count(), 1);
+  await checkAccountCards(list);
   await list.locator('tr[data-acc="ledger-1042"]').press('Enter');
   const goods = first.locator('[data-history=goods]'), receipts = first.locator('[data-history=payments]');
   const gi = goods.locator('input'), pi = receipts.locator('input');
   await gi.waitFor();
+  await checkAccountCards(goods);
+  await checkAccountCards(receipts);
   assert.equal(await goods.locator('tbody tr').count(), 15);
   await goods.locator('[data-history-page]').selectOption('2');
   assert.equal(await goods.locator('tbody tr').count(), 1);

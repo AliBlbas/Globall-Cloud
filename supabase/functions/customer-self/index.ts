@@ -90,44 +90,64 @@ const moneyOrNull = (value: unknown) => {
   const number = Number(value)
   return Number.isFinite(number) ? number : null
 }
-export async function customerCargoLines(service: any, customerId: string) {
-  try {
-    const {data: rows, error} = await service.from('cargo_load_items')
-      .select('id,load_id,gc_code,item_type,boxes,pieces,dubai_weight_kg,weight_kg,cbm,billing_unit,rate_usd_per_kg,amount_usd,dubai_received_dates,dubai_photos,erbil_photos,delivery_photos,delivery_receiver,erbil_arrived_at,delivered_at,payment_status,created_at,updated_at')
-      .eq('directory_customer_id', customerId)
-      .order('created_at', {ascending: false})
-      .limit(CARGO_LINE_LIMIT)
+// Read a bounded, stable window even when the REST row cap is smaller.
+// Never accept one customer's missing or repeated rows as a complete list.
+async function cargoWindow(query: () => any, limit: number, key = 'id') {
+  const items: Record<string, any>[] = []
+  const seen = new Set<string>()
+  let expected: number | undefined
+  for (;;) {
+    const { data, count, error } = await query().order(key, {ascending:false}).range(items.length,limit - 1)
     if (error) throw error
-    const items: Record<string, any>[] = rows || []
+    if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < 0 ||
+        (expected !== undefined && count !== expected)) throw new Error('Incomplete cargo page')
+    expected = count
+    for (const row of data) {
+      if (!row?.[key] || seen.has(row[key])) throw new Error('Invalid cargo reference')
+      seen.add(row[key])
+      items.push(row)
+    }
+    const target = Math.min(count,limit)
+    if (items.length === target) return { items, count }
+    if (!data.length || items.length > target) throw new Error('Missing cargo page')
+  }
+}
+export async function customerCargoLines(service: any, customerId: string, progress?: { total?: number, unavailable?: boolean }) {
+  try {
+    const {items, count} = await cargoWindow(() => service.from('cargo_load_items')
+      .select('id,load_id,gc_code,item_type,boxes,pieces,dubai_weight_kg,weight_kg,cbm,billing_unit,rate_usd_per_kg,amount_usd,dubai_received_dates,dubai_photos,erbil_photos,delivery_photos,delivery_receiver,erbil_arrived_at,delivered_at,payment_status,created_at,updated_at', {count:'exact'})
+      .eq('directory_customer_id', customerId)
+      .order('created_at', {ascending: false}), CARGO_LINE_LIMIT)
+    if (progress) progress.total = count
     if (!items.length) return []
     const loadIds = [...new Set(items.map((item) => String(item.load_id)))]
-    const [{data: loads, error: loadError}, instructions] = await Promise.all([
-      service.from('cargo_loads')
-        .select('id,load_code,status,origin,mode,billing_unit,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at')
-        .in('id', loadIds),
-      service.from('gc_erbil_portal_v1').select('item_id,mode,carrier,tracking,transit,sent_at,finished_at').eq('customer_id',customerId)
-        .in('item_id',items.map(item=>item.id)),
+    const [{items: loads}, instructions] = await Promise.all([
+      cargoWindow(() => service.from('cargo_loads')
+        .select('id,load_code,status,origin,mode,billing_unit,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at', {count:'exact'})
+        .in('id', loadIds), loadIds.length),
+      cargoWindow(() => service.from('gc_erbil_portal_v1').select('item_id,mode,carrier,tracking,transit,sent_at,finished_at', {count:'exact'})
+        .eq('customer_id',customerId).in('item_id',items.map(item=>item.id)),items.length,'item_id')
+        .catch(() => ({items:[]})),
     ])
     const selected = new Map<string,string>()
     const local = new Map<string,Record<string,unknown>>()
-    if (!instructions.error) for (const entry of instructions.data || []) {
+    for (const entry of instructions.items) {
       if (['forward','pickup','hold'].includes(entry.mode)) selected.set(entry.item_id,entry.mode)
       if (['carrier','returned','delivered'].includes(entry.transit)) {
         local.set(entry.item_id,{state:entry.transit,carrier:entry.carrier,tracking:entry.tracking,
           sent:entry.sent_at,finished:entry.finished_at})
       }
     }
-    if (loadError) throw loadError
+    if (progress && loads.length !== loadIds.length) progress.unavailable = true
     const loadById = new Map<string, Record<string, any>>((loads || []).map((load: Record<string, any>) => [String(load.id), load]))
     // Same snapshot and target as Erbil receiving. Read only this customer's
     // counts, never another customer's cargo, barcodes or operator details.
     const receipts = new Map<string, Record<string, any>>()
     try {
-      const {data: totals, error: parcelError} = await service.from('gc_erbil_receipt_lines')
-        .select('id,load_id,expected,registered,scanned,delivered,physical_boxes,packed_parcels,packed_cartons,shared,shared_scanned,shared_delivered')
+      const {items: totals} = await cargoWindow(() => service.from('gc_erbil_receipt_lines')
+        .select('id,load_id,expected,registered,scanned,delivered,physical_boxes,packed_parcels,packed_cartons,shared,shared_scanned,shared_delivered', {count:'exact'})
         .eq('directory_customer_id', customerId)
-        .in('id', items.map((item) => String(item.id)))
-      if (parcelError) throw parcelError
+        .in('id', items.map((item) => String(item.id))), items.length)
       for (const row of totals || []) receipts.set(String(row.id),row)
     } catch (parcelFailure) {
       console.warn('[customer-self] cargo cartons unavailable', String((parcelFailure as any)?.message ?? parcelFailure))
@@ -219,6 +239,7 @@ export async function customerCargoLines(service: any, customerId: string) {
       }]
     })
   } catch (failure) {
+    if (progress) progress.unavailable = true
     console.warn('[customer-self] cargo lines unavailable', String((failure as any)?.message ?? failure))
     return []
   }
@@ -238,8 +259,7 @@ export async function customerErbilNotice(service: any, user: string, customer: 
   } catch { return null }
 }
 // What the customer owes for cargo and the payments they made (voided
-// payments are left out). Their own balance row only; null when they have no
-// cargo or the balance cannot be read.
+// payments are left out). A confirmed empty account has no balance row.
 export async function customerCargoAccount(service: any, customerId: string) {
   // Null is a confirmed empty account. A failed read has a separate status
   // so the customer can still see shipments without a misleading zero.
@@ -247,30 +267,28 @@ export async function customerCargoAccount(service: any, customerId: string) {
   try {
     const [balance, payments] = await Promise.all([
       service.from('cargo_customer_balances').select('lines,unpriced_lines,billed_usd,paid_usd,payments,due_usd,last_payment_on').eq('customer_key', customerId).maybeSingle(),
-      service.from('cargo_payments').select('id,load_id,currency,amount,amount_usd,method,received_on,voided_at')
+      cargoWindow(() => service.from('cargo_payments').select('id,load_id,currency,amount,amount_usd,method,received_on,voided_at', {count:'exact'})
         .eq('customer_key', customerId).is('voided_at', null)
-        .order('received_on', {ascending: false}).order('created_at', {ascending: false}).order('id', {ascending: false})
-        .range(0, recentLimit - 1),
+        .order('received_on', {ascending: false}).order('created_at', {ascending: false}), recentLimit),
     ])
     if (balance.error) throw balance.error
-    if (payments.error) throw payments.error
-    if (!Array.isArray(payments.data)) throw new Error('Missing cargo receipts')
-    const rows: Record<string, any>[] = payments.data.filter((payment: Record<string, any>) => !payment.voided_at)
+    const rows = payments.items
     const b = balance.data
     if (!b && !rows.length) return null
     const totals = [b?.billed_usd, b?.paid_usd, b?.due_usd].map(moneyOrNull)
     const [lines, unpriced, count] = [b?.lines, b?.unpriced_lines, b?.payments].map(moneyOrNull)
     if (!b || totals.includes(null) || lines === null || unpriced === null || count === null ||
         ![lines, unpriced, count].every(n => Number.isSafeInteger(n) && n >= 0) || unpriced > lines ||
-        rows.length !== Math.min(count, recentLimit) || new Set(rows.map(r => r.id)).size !== rows.length ||
+        payments.count !== count || rows.some(r=>r.voided_at) ||
         rows.some(r => !r.id || moneyOrNull(r.amount) === null || moneyOrNull(r.amount_usd) === null)) {
       throw new Error('Incomplete cargo balance or receipts')
     }
     const loadIds = [...new Set(rows.map((payment) => payment.load_id).filter(Boolean).map(String))]
     const codes = new Map<string, string>()
     if (loadIds.length) {
-      const {data: loads, error: loadError} = await service.from('cargo_loads').select('id,load_code').in('id', loadIds)
-      if (loadError) throw loadError
+      const {items: loads} = await cargoWindow(() => service.from('cargo_loads').select('id,load_code', {count:'exact'})
+        .in('id', loadIds), loadIds.length)
+      if (loads.length !== loadIds.length || loads.some(l=>!l.load_code)) throw new Error('Missing payment load')
       for (const load of loads || []) codes.set(String(load.id), String(load.load_code))
     }
     return {
@@ -1015,7 +1033,8 @@ Deno.serve(async (req) => {
         is_consolidated:shared
       }
     })
-    const cargoLinesPromise=customerCargoLines(service,String(customer.id))
+    const cargoProgress: {total?: number, unavailable?: boolean} = {}
+    const cargoLinesPromise=customerCargoLines(service,String(customer.id),cargoProgress)
     const cargoAccountPromise=customerCargoAccount(service,String(customer.id))
     const prealertsPromise=customerPrealerts(service,String(customer.id))
     const financeCode=String(customer.gc_code||customer.code||'').normalize('NFKC').trim().toUpperCase()
@@ -1086,7 +1105,9 @@ Deno.serve(async (req) => {
       quotes:quotes.data||[],documents,pods:pods.data||[],invoices,
       payments:payments.data||[],customer_transactions:customerTransactions.data||[],events:events.data||[],ledger:ledger.data||[],receipts:customerReceipts,
       packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,erbil_notice:erbilNotice,cargo_account:cargoAccount ?? null,prealerts,
-      cargo_account_unavailable:cargoAccount === undefined || (cargoAccount === null && cargoLines.length > 0),
+      cargo_lines_unavailable:!!cargoProgress.unavailable,
+      cargo_lines_total:cargoProgress.total ?? null,
+      cargo_account_unavailable:cargoAccount === undefined || (cargoAccount === null && (cargoLines.length > 0 || !!cargoProgress.unavailable)),
       notification_preferences:preferences.data||{email_enabled:false,whatsapp_enabled:false,sms_enabled:false,in_app_enabled:true}
     })
   } catch (error) {

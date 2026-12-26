@@ -53,7 +53,7 @@
     [/Payment not found/i, 'پارەدانەکە نەدۆزرایەوە.'],
     [/already voided/i, 'ئەم پارەدانە پێشتر هەڵوەشێنراوەتەوە.'],
     [/Write why/i, 'هۆکاری هەڵوەشاندنەوە بنووسە.'],
-    [/no cargo yet/i, 'ئەم کڕیارە هیچ کارگۆیەکی نییە.'],
+    [/no cargo yet/i, 'ئەم کڕیارە هیچ بارێکی نییە.'],
     [/Scan a carton or enter/i, 'کارتۆنێک سکان بکە یان کۆدی GC بنووسە.'],
     [/Currency must be|Payment method must/i, 'دراو یان شێوازی پارەدان دروست نییە.'],
     [/without a photo/i, 'گەیاندن بێ وێنە تەنها بۆ بەڕێوەبەرە؛ «گەیاندن بە وێنە» بەکاربهێنە.'],
@@ -2480,7 +2480,7 @@
         + '<button type="button" class="btn" data-history-next>دواتر</button></div>' : '')
       + '<div class="muted" role="status" aria-atomic="true" data-history-range></div>'
       + '<div class="table-wrap"><table class="table gl-table' + (kind === 'debts' ? '' : ' compact') + '"><thead><tr>'
-      + columns.map(title => '<th scope="col">' + esc(title) + '</th>').join('')
+      + columns.map((title,i) => '<th scope="col"' + (i===0 && kind==='debts' ? ' data-wide' : '') + '>' + esc(title) + '</th>').join('')
       + '</tr></thead><tbody></tbody></table></div>';
     const body = host.querySelector('tbody'), range = host.querySelector('[data-history-range]');
     const pages = host.querySelector('[data-history-pages]'), select = host.querySelector('[data-history-page]');
@@ -2505,6 +2505,10 @@
         : paged || matches !== rows ? U(num(start + 1, 0) + '–' + num(end, 0) + ' / ' + num(count, 0)) : '';
       host.querySelector('.table-wrap').hidden = !count && matches !== rows;
       body.innerHTML = matches.slice(start, end).map(rowHtml).join('');
+      // Replace the row labels on every page, including a search after a
+      // language switch. The same rows stay native table cells on desktop.
+      body.closest('table').classList.remove('gl-record-table');
+      K().fitTables(host, columns);
     }
     const fold = s => latinDigits(s.normalize('NFKC')).replace(/[,٬]/g, '').replace(/٫/g, '.').trim().toLowerCase();
     let cache;
@@ -2530,7 +2534,7 @@
     const rows = r.debtors.slice().sort((a, b) => b.due_usd - a.due_usd);
     const ageDays = (v) => v ? Math.max(0, Math.floor((Date.now() - Date.parse(v)) / 86400000)) : null;
     const v = kit.view();
-    v.innerHTML = '<div class="gl gco">' + backBar('💵 حساب و قەرزی کڕیارانی کارگۆ', 'کارگۆ · حسابەکان')
+    v.innerHTML = '<div class="gl gco">' + backBar('حساب و قەرز', 'بارەکان')
       + '<div class="grid-kpi gl-kpi"><div class="kpi"><span>کۆی قەرزی ماوە</span><strong dir="ltr">' + esc(usd(r.total_due_usd)) + '</strong></div><div class="kpi"><span>کڕیاری قەرزدار</span><strong dir="ltr">' + esc(num(rows.length, 0)) + '</strong></div></div>'
       + '<div class="toolbar gl-toolbar"><form class="gco-scan-row" data-open-acc novalidate><input class="field" data-acc-code dir="auto" aria-describedby="gcAccStatus" placeholder="کۆدی GC (244) یان ناو" aria-label="کردنەوەی حسابی کڕیار"><button class="btn primary" type="submit">کردنەوەی حساب</button></form>'
       + '<input class="field" type="search" dir="auto" data-q placeholder="گەڕان لە لیستی قەرزداران" aria-label="گەڕان"></div>'
@@ -2599,7 +2603,7 @@
     const jump = a.lines.length > historySize && a.payments.length > 0;
     const unit = (l) => l.billing_unit === 'cbm' ? (l.cbm == null ? '—' : num(l.cbm, 3) + ' CBM') : (l.weight_kg == null ? '—' : num(l.weight_kg) + ' kg');
     const v = kit.view();
-    v.innerHTML = '<div class="gl gco">' + backBar((a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(a.customer.name) + '</bdi>', 'کارگۆ · حسابی کڕیار')
+    v.innerHTML = '<div class="gl gco">' + backBar((a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(a.customer.name) + '</bdi>', 'بارەکان · هەژماری کڕیار')
       + '<div class="grid-kpi gl-kpi gco-account-totals">'
       + '<div class="kpi"><span>کۆی نرخ</span><strong dir="ltr">' + esc(usd(b.billed_usd)) + '</strong><small>' + U(iqd(b.billed_usd * fx)) + '</small></div>'
       + '<div class="kpi"><span>دراوە</span><strong dir="ltr">' + esc(usd(b.paid_usd)) + '</strong><small>' + esc(num(b.payments, 0)) + ' پارەدان</small></div>'

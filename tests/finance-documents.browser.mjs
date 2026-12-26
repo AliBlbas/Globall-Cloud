@@ -82,7 +82,7 @@ try{
     assert.ok(file.length>7500);
     assert.equal(file.subarray(0,5).toString(),'%PDF-');
     assert.equal(file.subarray(-6).toString().trim(),'%%EOF');
-    if(process.env.GC_SHOTS)await download.saveAs(process.env.GC_SHOTS+'/'+kind+'-'+lang+'.pdf');
+    if(process.env.GC_SHOTS)await download.saveAs(process.env.GC_SHOTS+'/'+kind+(kind==='statement'&&!records.statement.totals.length?'-loads':'')+'-'+lang+'.pdf');
     await fit();
   };
   await page.locator('[data-fin-detail="'+sid(8)+'"]').first().click();
@@ -99,6 +99,13 @@ try{
     if(!await page.locator('#finCargo details').getAttribute('open')&&!(await button('cargo_receipt').isVisible()))await page.locator('#finCargo summary').click();
     await save('cargo_receipt',lang);
     console.log('✓ '+lang+' real invoice, multipage statement, settled payment and FX cargo receipt downloads at '+width+'px');
+  }
+  // A shipment balance with no legacy invoices is a complete statement too.
+  records.statement = {totals:[], invoices:[], payments:[], cargo_payments:[], moves:[],
+    cargo:{currency:'USD',total:7.35,paid:0,due:7.35,credit:0,unpriced:0}};
+  for (const lang of ['ar','en','ckb']) {
+    await page.locator('[data-site-lang]:visible').selectOption(lang);
+    await save('statement',lang);
   }
   problem=true;
   await button('receipt').click();

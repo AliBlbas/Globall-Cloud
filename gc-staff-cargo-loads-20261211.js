@@ -78,7 +78,7 @@
 
   // A single table keeps narrow and wide screens in sync, including columns
   // gated by permissions. Only the columns marked by the view can be folded.
-  function fitTables(root) {
+  function fitTables(root, originalHeadings) {
     root.querySelectorAll('.table-wrap > table.gl-table:not(.gl-record-table)').forEach(table => {
       const head = table.tHead?.rows[0], body = table.tBodies[0];
       if (!head || !body) return;
@@ -114,7 +114,7 @@
           cell.setAttribute('role', 'cell');
           if (th.hasAttribute('data-extra')) cell.classList.add('gl-secondary');
           if (th.hasAttribute('data-wide')) cell.classList.add('gl-wide');
-          if (th.textContent && cell.hasChildNodes()) cell.dataset.heading = th.textContent;
+          if (th.textContent && cell.hasChildNodes()) cell.dataset.heading = originalHeadings?.[i] || th.textContent;
         });
         if (!fold) continue;
         const cell = toggleColumn(row, 'td');
@@ -271,7 +271,30 @@
     setTimeout(() => el.remove(), 4200);
   }
 
-  const api = (path, options) => authorized(ENDPOINT + path,options);
+  const api = (path, options) => path === '?view=loads' ? listAllLoads(options) : authorized(ENDPOINT + path,options);
+  // The dashboard, branch list, manifest and journey filters all need the
+  // same population. Never present a partial page as the whole operation.
+  async function listAllLoads(options) {
+    const actor = window.gcStaffIdentity;
+    const invalid = () => new Error('لیستی بارەکان بە تەواوی نەگەیشت. دووبارە هەوڵ بدەرەوە.');
+    const seen = new Set(), loads = [];
+    let first;
+    for (;;) {
+      const path = '?view=loads' + (loads.length ? '&offset=' + loads.length : '');
+      const page = await authorized(ENDPOINT + path, options);
+      if (actor !== window.gcStaffIdentity || !Array.isArray(page?.loads) || page.ok === false) throw invalid();
+      if (!first) first = page;
+      const total = first.total_loads;
+      if (total !== undefined && (!Number.isSafeInteger(total) || page.total_loads !== total || loads.length + page.loads.length > total ||
+          (loads.length < total && !page.loads.length) || page.can?.money !== first.can?.money)) throw invalid();
+      for (const row of page.loads) {
+        if (!row?.id || !row.load_code || !Object.prototype.hasOwnProperty.call(STATUS,row.status) || seen.has(String(row.id)) ||
+            (total !== undefined && (!Object.prototype.hasOwnProperty.call(ROUTES,row.origin) || !ROUTES[row.origin].includes(row.mode)))) throw invalid();
+        seen.add(String(row.id)); loads.push(row);
+      }
+      if (total === undefined || loads.length === total) return { ...first, loads };
+    }
+  }
   const controls = (action,data,actorId) => ['warehouse_count','case_count','erbil_attention'].includes(action)
     ? authorized(SUPABASE_URL+'/functions/v1/business-controls?'+action+'=1',{actorId})
     : authorized(SUPABASE_URL + '/functions/v1/business-controls', {

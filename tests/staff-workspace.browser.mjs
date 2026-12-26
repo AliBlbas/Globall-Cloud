@@ -8,7 +8,7 @@ const browser = await launchStaffBrowser();
 const stats = '.ws-stat .ws-value bdi';
 const codes = '.ws-list .ws-code';
 const overflow = async (page,more='') => page.evaluate(extra=>{
-  const selectors = 'html, #view, .topbar, .ws-search > span, #pageTitle, .ws-board, .ws-row, .ws-focus, .ws-panel, .ws-stat, .ws-legend button, .ws-hub, .ws-hub .gcs-places button, .ws-hub .ws-routes, .ws-finder, .ws-results button, #gcStaffMobileDock, .ws-welcome h1';
+  const selectors = 'html, #view, .topbar, .ws-search > span, #pageTitle, .ws-board, .ws-row, .ws-focus, .ws-panel, .ws-stat, .ws-legend button, .ws-hub, .ws-hub .gcs-places button, .ws-hub .ws-routes, .ws-finder, .ws-results button, #gcStaffMobileDock, .ws-welcome h1, .gc-load-flow, .gcs-directory, .gcs-load-row, .tower-mode-strip';
   return [...document.querySelectorAll(selectors+extra)].filter(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth+1)
     .map(x=>[x.id||x.className,x.scrollWidth,x.clientWidth]);
 },more);
@@ -54,11 +54,20 @@ try {
       return {items:[]};
     },
     'fn:cargo-loads':(url,request)=>{
+      if(url.searchParams.get('view')==='debts') return {ok:true,total_due_usd:80,debtors:[
+        {key:'one',gc_code:'GC-1005',name:'Test A',lines:1,billed_usd:60,paid_usd:5,due_usd:55},
+        {key:'two',gc_code:'GC-1012',name:'Test B',lines:2,billed_usd:25,paid_usd:0,due_usd:25}
+      ]};
       const response=cargoLoadsMock(url,request);
       if (url.searchParams.get('view')!=='loads') return response;
       if (mode==='missing') return {ok:false};
       if (mode==='empty') return {ok:true,loads:[]};
       if (mode==='partial') response.loads.find(x=>x.status==='arrived').delivered_lines=null;
+      if (mode==='paged' || mode==='broken') {
+        const start = Number(url.searchParams.get('offset')||0);
+        response.total_loads=mode==='broken' && start ? 203 : 204;
+        response.loads=Array.from({length:start?4:200},(_,i)=>({...response.loads[0],id:'unit-'+(i+start),load_code:'P-'+(i+start),status:start?'closed':'receiving'}));
+      }
       if (mode==='long') {
         const first=response.loads[0];
         response.loads=Array.from({length:200},(_,index)=>({...first,id:String(index),load_code:'<b>UNTRUSTED</b>-'+'1234567890'.repeat(6)+index}));
@@ -114,6 +123,9 @@ try {
   await page.locator('[data-place=dubai] .ws-branch-tally bdi').waitFor();
   assert.equal(initialReads(),2,'Visible branches refresh their totals once');
   assert.equal(await page.locator('.ws-branch-graphic').count(),4);
+  assert.ok(await page.locator('[data-load-directory]').evaluate(el=>el===el.parentElement.firstElementChild));
+  await page.locator('[data-directory-branches]').click();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'gcBranchOperations');
   for(const [key,name] of Object.entries({dubai:'dubai',china:'shanghai',usa:'manhattan',erbil:'erbil'})){
     await checkPhoto(page.locator('.ws-city-'+key),name);
   }
@@ -179,14 +191,63 @@ try {
   assert.equal(await page.locator('.ws-alert bdi').innerText(),'1');
   await page.locator('.ws-notice').click();
   assert.ok(await page.locator('.gc-dashboard-priority').evaluate(el=>el.contains(document.activeElement)));
-  await page.locator('.gc-followup-action[data-tracking="REF-407"]').first().click();
-  await page.locator('#shipmentSearch').waitFor();
-  assert.equal(await page.locator('#shipmentSearch').inputValue(),'REF-407');
+  assert.equal(await page.locator('[data-individual], #shipmentCards').count(),0);
+  assert.equal(await page.locator('.tower-kpi-accent strong').innerText(),'6');
+  assert.deepEqual(await page.locator('.gc-load-flow b').allTextContents(),['2','1','2','1']);
+  assert.ok(!seen.some(s=>s.includes('kind=shipments')), 'Legacy list read from the dashboard');
+  const directory = page.locator('[data-directory-index]');
+  for (const [stage,count] of [['shipped',1],['receiving',2],['closed',1],['arrived',2]]) {
+    await page.locator('.gc-load-flow [data-flow-status='+stage+']').click();
+    await directory.first().waitFor();
+    assert.equal(await page.locator('[data-directory-status]').inputValue(),stage);
+    assert.equal(await directory.count(),count);
+    assert.deepEqual(await directory.locator('.gcs-state').evaluateAll(rows=>rows.map(r=>r.dataset.stage)),Array(count).fill(stage));
+    if(stage==='arrived') {
+      await page.locator('[data-directory-q]').fill('٥٣');
+      assert.deepEqual(await directory.locator('.gcs-quantities bdi').allTextContents(),['5','18']);
+      assert.equal(await directory.locator('time').getAttribute('datetime'),'2026-12-05T06:00:00.000Z');
+      assert.equal(await directory.count(),1);
+      await directory.first().click();
+      await page.locator('#view .gl [data-back]').first().click();
+      await directory.first().waitFor();
+      assert.equal(await page.locator('[data-directory-status]').inputValue(),'arrived');
+      assert.equal(await page.locator('[data-directory-q]').inputValue(),'٥٣');
+      assert.equal(await directory.count(),1);
+      await page.locator('[data-directory-reset]').click();
+      assert.equal(await directory.count(),6);
+      for(const lang of ['ckb','ar','en']) {
+        await choose(page,lang);
+        for (const width of [320,390,900]) {
+          await page.setViewportSize({width,height:844});
+          assert.deepEqual(await overflow(page),[],lang+' load directory '+width);
+        }
+      }
+    }
+    await tab(page,'overview');
+    await page.locator('#wsList').waitFor();
+  }
+  await page.locator('[data-load-accounts]').click();
+  const debts = page.locator('[data-history=debts] tr[data-acc]');
+  await debts.first().waitFor();
+  assert.equal(await debts.count(),2);
+  assert.match(await debts.first().innerText(),/GC-1005/);
+  await page.locator('#view [data-back]').first().click();
+  await directory.first().waitFor();
+  assert.equal(await directory.count(),6);
+  assert.equal(seen.filter(x=>x.includes('view=debts')).length,1);
   await tab(page,'overview');
-  await page.locator('[data-flow-status=in_transit]').click();
-  await page.locator('#shipmentStatus').waitFor();
-  assert.equal(await page.locator('#shipmentStatus').inputValue(),'in_transit');
-  assert.equal(await page.locator('#shipmentSearch').inputValue(),'');
+  await page.locator('[data-flow-mode=sea]').click();
+  await directory.first().waitFor();
+  assert.equal(await directory.count(),1);
+  assert.match(await directory.innerText(),/CN-SEA-1/);
+  await tab(page,'overview');
+  await page.locator('[data-flow-origin=china]').click();
+  await directory.first().waitFor();
+  assert.equal(await directory.count(),2);
+  await tab(page,'overview');
+  await page.locator('.tower-flow-card .card-head [data-jump=shipments]').click();
+  await directory.first().waitFor();
+  assert.equal(await directory.count(),6);
   await tab(page,'overview');
   await page.locator('[data-customer-status-filter="unlinked"]').click();
   await page.locator('#customerStatusFilter').waitFor();
@@ -202,6 +263,23 @@ try {
   assert.deepEqual(await page.locator(stats).allTextContents(),['0','0','0','0']);
   assert.equal(await page.locator('.ws-donut circle').count(),1);
   assert.equal(await page.locator('.ws-notice').count(),0);
+  await page.waitForFunction(()=>document.querySelector('.tower-kpi-accent strong')?.textContent==='0');
+  assert.deepEqual(await page.locator('.gc-load-flow b').allTextContents(),['0','0','0','0']);
+  mode='paged';
+  await tab(page,'overview');
+  await page.locator('#wsList').waitFor();
+  await page.waitForFunction(()=>document.querySelector('.tower-kpi-accent strong')?.textContent==='204');
+  assert.deepEqual(await page.locator('.gc-load-flow b').allTextContents(),['200','0','0','4']);
+  assert.equal(await page.locator('.ws-limit').count(),0);
+  await page.locator('[data-flow-status=closed]').click();
+  await directory.first().waitFor();
+  assert.equal(await directory.count(),4);
+  assert.match(await directory.last().innerText(),/P-203/);
+  mode='broken';
+  await tab(page,'overview');
+  await page.locator('[data-ws-retry]').waitFor();
+  assert.equal(await page.locator('.tower-kpi-accent strong').innerText(),'—');
+  assert.deepEqual(await page.locator('.gc-load-flow b').allTextContents(),['—','—','—','—']);
   mode='partial';
   await tab(page,'overview');
   await page.locator('#wsList').waitFor();
