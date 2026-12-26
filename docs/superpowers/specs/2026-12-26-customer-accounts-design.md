@@ -27,8 +27,14 @@ button with a count on the staff home page open it. Each row: GC code, name, pho
 
 - WhatsApp opens in the same tap when the browser allows it. If not, the button turns green ("کردنەوەی WhatsApp") and
   the second tap opens it. Nothing is sent by itself: the owner presses send in WhatsApp.
+- The page never says that a message was sent, because it cannot know. After the link is made the row keeps the green
+  button and "کۆپی نامە". Closing the window with a link that was never opened in WhatsApp asks once.
+- The list holds customers with goods that are in our hands or were handed over in the last 90 days.
 - "هەموو کڕیاران" opens the list of today unchanged: filters, groups of 25, review and consent.
-- A customer who forgot the password: the same list, search, "بەستەری نوێ". Only one customer at a time.
+- A customer who forgot the password: the same list, search, "بەستەری نوێ". Only one customer at a time. The search
+  looks through all customers; their list is read once, when the first letter is typed.
+- The staff home page shows today a red line "1,027 customers without an account" that can never become zero. For Super
+  Admin it counts the customers with goods instead and opens this list; nobody else sees a line they cannot act on.
 - Super Admin only, as today.
 
 ## The message
@@ -58,8 +64,9 @@ without its 0 (`5xxxxxxxx`), both refused today. The preview says which column i
 
 ## Server (`account-admin`)
 
-- `invites {with_goods:true}` answers only customers that have a line in a load and no used account, each with
-  `goods {origin, way, erbil, delivered}` in cartons (pieces when there are none). No names or numbers of others.
+- `invites {with_goods:true}` answers only active customers that have goods and no used account. Used = a link was used
+  or the account signed in before. Each has `goods: [{place, cartons, pieces}]` with place `origin`, `way`, `erbil` or
+  `delivered`, the same stages as the customer's own page. No names or numbers of others.
 - `invite {ids:[one], renew:true}` allows a customer who already activated an account; without `renew` it is refused as today.
 - Every check of today stays: Super Admin, review of code, phone and last link, shared numbers, 25 per call, activity log.
 
