@@ -409,7 +409,7 @@
   }
 
   function cargoLabels(root) {
-    const more = root.querySelector('.ws-more-tools');
+    const more = root.querySelector('.gl-ops > .ws-more-tools');
     if (more) more.innerHTML = `${t('moreTools')}${icon('next')}`;
   }
 
@@ -445,7 +445,7 @@
     for (const button of root.querySelectorAll('[data-sec-reload][aria-label],[data-reload][aria-label]')) {
       button.innerHTML=icon('refresh');
     }
-    for (const button of root.querySelectorAll('.gl-open-btn')) button.insertAdjacentHTML('beforeend',icon('next'));
+    for (const button of root.querySelectorAll('.gl-open-btn,[data-work-load] > .ws-more-tools')) button.insertAdjacentHTML('beforeend',icon('next'));
     const bar=root.querySelector(':scope > .gl-ops');
     const extra=bar ? [...bar.querySelectorAll(':scope > :is([data-op="dashboard"],[data-op="accounts"],[data-biz="transit"],[data-biz="reviews"],[data-biz="loads"])')] : [];
     if (extra.length>=3) {

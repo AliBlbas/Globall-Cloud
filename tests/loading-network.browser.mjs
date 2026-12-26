@@ -12,6 +12,8 @@ try{
     'fn:cargo-loads':(url,req)=>{
       const view=url.searchParams.get('view'), base=cargoLoadsMock(url,req);
       if(view==='load')base.load={...base.load,id,origin:'dubai',status:'receiving'};
+      // For staff of the warehouse the button works only when every carton is scanned.
+      if(base.can)base.can={...base.can,role:'warehouse_uae',rates:false,money:false,erbil:false,deliver:false,origins:['dubai']};
       if(view==='loading'){
         const rows=labels.filter(x=>!checked.has(x)).map(tracking=>({tracking,gc_code:'GC-340',kind:'carrier',item_id:id}));
         return {ok:true,board:{pass:1,status:'receiving',tab:'missing',skip:0,unlabelled:0,problems:0,held:0,checked:checked.size,
@@ -76,10 +78,14 @@ try{
   await page.waitForFunction(code=>fake.forgot.includes(code),labels[32]);
   assert.equal(checked.size,32);
   assert.ok(await page.locator('[data-ld-ship]').isDisabled());
+  assert.match(await page.locator('[data-ld-left]').innerText(),/^2 کارتۆن ماوە سکان بکرێت/,'only confirmed scans count in the line');
   await page.evaluate(a=>a.forEach(code=>fake.opts.onCode(code)),labels.slice(32));
   await page.waitForFunction(()=>!document.querySelector('[data-ld-ship]').disabled);
   assert.equal(checked.size,34);
-  await page.evaluate(()=>fake.opts.onClose());
+  assert.equal((await page.locator('[data-ld-left]').innerText()).trim(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
+  // The field is ready for a handheld scanner again, but not within the tap: an iPhone would open its keyboard over the button.
+  assert.equal(await page.evaluate(()=>{fake.opts.onClose();return document.activeElement?.id==='gcLdCode';}),false);
+  await page.waitForFunction(()=>document.activeElement?.id==='gcLdCode');
   assert.equal(await page.locator('[data-ld-alerts] li').count(),1,'other-load warning survives intact');
   assert.deepEqual(errors,[]);
   await context.close();

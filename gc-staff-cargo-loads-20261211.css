@@ -54,6 +54,8 @@
 .gl-h3{margin:16px 0 8px;font-size:14px}
 .gl-cr{margin-top:10px;align-items:end}
 .gl-hint{font-size:11px;margin:10px 0 0}
+.gl-used{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;color:var(--amber);font-size:13px;font-weight:700;line-height:1.6;margin-block-start:6px}
+.gl-used:empty,#glModal [data-open-used][hidden],#glModal [data-save][hidden]{display:none!important}
 .gl-toast.bad{border-color:rgba(255,113,128,.45)}
 @media(max-width:780px){
   .gl .section-head .actions{width:100%}
@@ -164,6 +166,11 @@ body:has(#app) .grid-kpi.gl-kpi.small .kpi strong{font-size:16px!important}
 @media(max-width:680px){
   body:has(#app) .grid-kpi.gl-kpi{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   body:has(#app) .grid-kpi.gl-kpi .kpi strong{font-size:18px!important;white-space:normal;overflow-wrap:anywhere}
+  /* One load: the four small numbers in one row, the larger ones in two columns below. */
+  html body.gc-staff-os-shell #app #view .gl-kpi.gl-load-kpi{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  html body.gc-staff-os-shell #app #view .gl-kpi.gl-load-kpi .kpi:nth-child(-n+4){padding:9px 2px!important;text-align:center}
+  html body.gc-staff-os-shell #app #view .gl-load-kpi .kpi:nth-child(n+5){grid-column:span 2}
+  html body.gc-staff-os-shell #app #view .gl-load-kpi .kpi:nth-child(n+5):last-child:nth-child(odd){grid-column:1/-1}
 }
 /* Label reader progress (gc-label-reader-20261211.js): sits above the receive dialog. */
 .gc-lr-backdrop{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:16px;background:rgba(2,10,20,.78);backdrop-filter:blur(6px)}
@@ -583,7 +590,7 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
 .gcld-state small,.gcld-list small{display:block;font-size:13px;color:var(--muted);line-height:1.65}
 .gcld .gcp-status{padding:10px;border-radius:10px;font-weight:750;overflow-wrap:anywhere}
 .gcld .gcld-tabs[hidden],.gcld .gcp-status[hidden],.gcld .btn[hidden]{display:none!important}
-.gcld-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.gcld-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
 .gcld-tabs .btn{min-width:0;padding:6px 4px!important;min-height:44px;white-space:normal!important;font-size:13px!important}
 .gcld-tabs [aria-pressed=true]{color:var(--cyan2)!important;border-color:var(--cyan)!important;background:rgba(25,190,207,.11)!important}
 .gcld-list{max-height:min(35dvh,335px);overflow:auto;overscroll-behavior:contain}
@@ -592,16 +599,24 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
 .gcld-list strong{font-size:15px;letter-spacing:.02em}
 .gcld-list .gcld-warn{color:var(--amber)}
 .gcld .gcld-tools{justify-content:center}
-.gcld [data-ld-ship]{min-height:46px}
-.gcld [data-ld-ship]:disabled{opacity:.58;cursor:not-allowed}
-.gcld-why[hidden]{display:none}
-.gcld-why summary{display:flex;align-items:center;justify-content:center;min-height:44px;cursor:pointer;color:var(--muted);font-weight:700;list-style:none;text-decoration:underline;text-underline-offset:5px}
-.gcld-why summary::-webkit-details-marker{display:none}
-.gcld-why form{display:grid;gap:8px;padding:14px;border:1px solid var(--line2);border-radius:14px}
-.gcld-why p,.gcld-why small{margin:0;line-height:1.75;color:var(--muted)}
-.gcld-why label{font-weight:750}
+/* What is left and the button that sends the load stay at the foot of the window. */
+.gcld.asking :is(.gcld-state,[data-ld-form],.gcp-cams,[data-ld-alerts],.gcld-tabs,.gcld-list,.gcld-tools){display:none!important}
+:is(.gcld,.gcwg) .gcld-foot{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:8px;padding:10px 0 12px}
+.gcld .gcld-foot[hidden],.gcld .gcld-why[hidden],.gcld [data-ld-own][hidden]{display:none!important}
+.gcld-foot .btn{width:100%;min-height:48px!important;font-size:15px!important}
+.gcld-foot .btn:disabled{opacity:.58;cursor:not-allowed}
+.gcld-foot p{display:grid;gap:2px;margin:0;font-weight:750;line-height:1.7}
+.gcld-foot small{font-weight:500;color:var(--muted);font-size:13px}
+.gcld-foot .gcld-miss{color:var(--amber)}
+.gcld-why{display:grid;gap:12px}
+.gcld-why h3{margin:4px 0 0;font-size:18px;line-height:1.6;outline:none}
+.gcld-why [role=radiogroup]{display:grid;gap:8px}
+.gcld-why label{display:flex;align-items:center;gap:11px;min-height:50px;padding:9px 13px;border:1px solid var(--line);border-radius:12px;font-weight:700;font-size:15px;line-height:1.6;cursor:pointer}
+.gcld-why label:has(:checked){border-color:var(--cyan);background:rgba(25,190,207,.11)}
+.gcld-why label:focus-within{outline:2px solid var(--cyan2);outline-offset:2px}
+/* The global input reset hides the circles of the choices as well. */
+#glModal .gcld-why input{-webkit-appearance:radio!important;appearance:auto!important;flex:none;width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;padding:0!important;margin:0!important;border:0!important;background:none!important;box-shadow:none!important;accent-color:var(--cyan)}
 .gcld-why textarea{width:100%;min-height:84px;font-size:16px;resize:vertical}
-.gcld-why .btn{min-height:46px}
 .gcld-state [data-ld-reason]{overflow-wrap:anywhere}
 .gcld [data-ld-form]{display:flex;gap:8px;flex-wrap:nowrap}
 .gcld [data-ld-form] input{flex:1;min-width:0;font-size:16px}
