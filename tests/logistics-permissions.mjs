@@ -109,6 +109,12 @@ Object.assign(seed.shipments.find(row=>row.id===home),{customer_gc_code:'GC-907'
 const label=await invoke(200,'?kind=invoice_label&invoice_id='+invoice)
 assert.equal(label.invoice.id,invoice);assert.equal(label.invoice.total,201.25);assert.equal(label.invoice.total_iqd,340113);assert.equal(label.customer_gc_code,'GC-907')
 assert.ok(calls.every(call=>call[0]==='read'))
+const exactLabel=await invoke(200,'?kind=invoice_label&invoice_number=OUR&customer_gc_code=GC-907')
+assert.equal(exactLabel.invoice.id,invoice)
+for(const [ref,gc] of [['OUR','GCN-907'],['OUR','GC-908'],['OTHER','GC-907'],['ARCHIVED','GC-907'],['OU','GC-907'],['OUR','']])
+  await invoke(403,'?kind=invoice_label&invoice_number='+ref+'&customer_gc_code='+gc)
+await invoke(403,'?kind=invoice_label&invoice_id='+invoice+'&invoice_number=OUR&customer_gc_code=GC-907')
+
 for(const rejected of [foreignInvoice,id(8),id(99),'not-a-uuid'])await invoke(403,'?kind=invoice_label&invoice_id='+rejected)
 role('warehouse_erbil','erbil')
 await invoke(403,'?kind=invoice_label&invoice_id='+invoice)

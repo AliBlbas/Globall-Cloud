@@ -34,7 +34,7 @@ const t=word({
   blocked:['کاڵاکە ڕاگیراوە یان زیانی پێگەیشتووە.','البضاعة موقوفة أو متضررة.','Goods on hold or damaged.'],
   checkTracking:['3 تا 64 پیت و ژمارەی ئینگلیزی بەکاربهێنە.','استخدم من 3 إلى 64 حرفاً لاتينياً أو رقماً.','Use 3 to 64 Latin letters or digits.'],
   labels:['ستیکەری 10×15 cm لە ئینڤۆیسی پاشەکەوتکراوەوە چاپ دەکرێت؛ کۆی ئینڤۆیس تەنها لە کارتۆنی یەکەمە.','تُطبع ملصقات 10×15 سم من الفاتورة المحفوظة؛ الإجمالي على الصندوق الأول فقط.','Print 10×15 cm labels from the saved invoice; invoice total appears on carton 1 only.'],
-  openInvoices:['چوونە مێژووی ئینڤۆیس','فتح سجل الفواتير','Open invoice history'],
+  openInvoices:['دۆزینەوەی ئینڤۆیسی ئەم بارە','البحث عن فاتورة هذه الشحنة','Find invoice for this handoff'],
   finishDraft:['پێش گۆڕینی بەش، فۆرمەکە تەواو بکە یان پاکی بکەرەوە.','أكمل النموذج أو امسحه قبل الانتقال.','Finish or clear this form before leaving.'],
   post:['تۆمارکردن','تسجيل','Record'],
 });
@@ -106,7 +106,7 @@ function form(r,kind){
 }
 export function draw(c,r){
   const labels=r.iraq==='send'&&r.data?`<div class="gce-current"><p>${t('labels')}</p>
-    ${['admin','super_admin'].includes(c.owner.role)?action(t('openInvoices'),'data-local-invoices'):''}
+    ${['admin','super_admin'].includes(c.owner.role)&&/^GCN?-[A-Z0-9-]{1,30}$/.test(r.data.gc||'')?action(t('openInvoices'),'data-local-invoices'):''}
     <span role="status" data-local-label-message></span></div>`:'';
   return `<div class="gc-erbil">${action(t('back'),'data-local-back')}${labels}${r.iraq==='log'?journal(c,r.view):form(r.data,r.iraq)}</div>`;
 }
@@ -131,7 +131,13 @@ export function bind(c,r){
     if(f.elements.carrier.value.trim()||f.elements.tracking.value.trim()||f.elements.photo.files.length||f.elements.confirmed.checked){
       box.querySelector('[data-local-label-message]').textContent=t('finishDraft');return
     }
-    c.dialog.close();window.gcStaffLoadTab('finance');
+    const owner=c.owner, req=d.current;
+    const handoff={gc:d.gc,recipient:req.recipient,address:req.address,city:cityText(req.city),phone:req.phone,
+      loads:d.manifest.lines.map(x=>x.load).join(', ')};
+    c.dialog.close();
+    void window.gcStaffLoadTab('finance').then(ok=>{
+      if(ok&&owner===window.gcStaffIdentity)window.gcStaffFindDeliveryInvoice?.(handoff);
+    });
   };
   f.elements.photo.onchange=()=>{
     f.querySelector('[data-file-label]').textContent=t(f.elements.photo.files.length?'attached':'attach');
