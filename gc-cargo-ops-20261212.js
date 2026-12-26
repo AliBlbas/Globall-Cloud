@@ -240,7 +240,10 @@
       const append = atEnd && (!input.value || input.value.length === appended);
       input.setRangeText(ch, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, 'end');
       appended = append ? input.value.length : 0;
-      const now = performance.now();
+      // Measure when the input happened. Rendering a long list can delay
+      // delivery of one key and make a hardware scan look hand-typed.
+      const now = Number.isFinite(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : performance.now();
+      if (times.length && now < times[times.length - 1]) times = [];
       times.push(now);
       if (times.length > 64) times.shift();
       clearTimeout(idle);
@@ -1505,7 +1508,8 @@
     if (!code) return { code: '' };
     if (/^GC-?\d+$/.test(code)) return { code: '' };
     if (LR?.parseSticker?.(code)) return { code, skip: 'sticker' };
-    if (!LR?.carrierOf) return { code, carrier: '' };           // no reader: take what the scanner typed
+    // A reader that failed to load cannot vouch for a barcode.
+    if (!LR?.carrierOf) return typed ? { code, carrier: '' } : { code, skip: 'unknown' };
     const carrier = LR.carrierOf(code, '');
     if (typed) return { code, carrier };                         // typed by hand on purpose
     if (LR.isShopOrder?.(code)) return { code, skip: 'order' };
@@ -2008,7 +2012,7 @@
     }
     // A USB reader cannot see printed text. A GC in a structured payload
     // gets the same review as the camera. Plain numbers retain server checks.
-    function fromInput(raw, scanned) {
+    function fromInput(raw, scanned, explicit = false) {
       const data = reader()?.payload?.(raw);
       const method = scanned ? 'keys' : 'manual';
       if ((data?.gc || data?.gcCodes?.length) && data.code && !data.sticker) {
@@ -2016,11 +2020,16 @@
       } else if (data?.code && photo.has(data.code)) {
         addPhoto(data.code).catch(bad);
       } else {
-        enqueue(data?.code || raw, { method, typed: !scanned });
+        // A short routing code plus Enter is ambiguous on slow Bluetooth
+        // readers. Only an explicit button press can override that check.
+        // Recognized carriers and complete hand-typed numbers still go through.
+        const value = data?.code || raw;
+        const length = (reader()?.cleanTracking?.(value) || cleanCode(value)).length;
+        enqueue(value, { method, typed: !scanned && (explicit || length >= 8) });
       }
     }
     scannerInput(input, (v, how) => { input.value = ''; primeAudio(); fromInput(how?.raw || v, how?.scanned); });
-    $('[data-scan-form]').addEventListener('submit', (e) => { e.preventDefault(); primeAudio(); const v = input.value; input.value = ''; fromInput(v, false); input.focus(); });
+    $('[data-scan-form]').addEventListener('submit', (e) => { e.preventDefault(); primeAudio(); const v = input.value; input.value = ''; fromInput(v, false, true); input.focus(); });
     $('[data-label-photo]')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       primeAudio();

@@ -264,6 +264,14 @@ try {
   await waitWarning('other','49000000000036');
   assert.equal(await page.locator('#gcbGc').inputValue(), 'GC-340');
   await button('skip').click();
+  // Simulate a delayed wedge. A short unconfirmed routing code must
+  // not be turned into a manually accepted tracking number by timing.
+  await page.locator('#gcbCode').focus();
+  await page.keyboard.type('81234', { delay: 115 });
+  await page.keyboard.press('Enter');
+  await page.locator('#glModal [data-skip-add="81234"]').waitFor({state:'attached',timeout:3500});
+  assert.equal(posts.length, 4, 'slow hardware cannot submit a short unknown code');
+  assert.equal(await page.locator('#gcbGc').inputValue(), 'GC-340');
   await page.locator('#gcbCode').fill('AWB:49000000000037|GC-340|GC-240');
   await page.locator('#gcbCode').press('Enter');
   await waitWarning('multiple','49000000000037');

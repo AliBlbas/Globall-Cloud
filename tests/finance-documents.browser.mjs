@@ -2,7 +2,7 @@
 // asset GETs leave Playwright. The documents use synthetic records.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {launchStaffBrowser} from './harness/staff-page.mjs';
+import {onlySiteGet,launchStaffBrowser} from './harness/staff-page.mjs';
 import {customerPayload,installMocks,seedSession} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser();
 const baseURL=new URL(process.env.GC_SITE_URL||'http://127.0.0.1:8798').origin;
@@ -43,9 +43,10 @@ try{
   const context=await browser.newContext({baseURL,viewport:{width:375,height:812},hasTouch:true,isMobile:true,
     reducedMotion:'reduce',serviceWorkers:'block',acceptDownloads:true,timezoneId:'Asia/Baghdad'});
   const assets=[];
+  const serve=onlySiteGet(baseURL);
   await context.route('**/*',route=>{
     const r=route.request(),u=new URL(r.url());
-    if(r.method()==='GET'&&u.origin===baseURL){assets.push(u.pathname);return route.continue()}
+    if(r.method()==='GET'&&u.origin===baseURL){assets.push(u.pathname);return serve(route)}
     return route.abort();
   });
   await context.routeWebSocket('**/*',()=>{});

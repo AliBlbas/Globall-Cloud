@@ -1,6 +1,6 @@
 // Local test. Apply the same artificial download latency to each staff
 // enhancement, recording real loader order, browser requests and failures.
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, staffPage, onlySiteGet } from './harness/staff-page.mjs';
 import { readFileSync } from 'node:fs';
 import { installMocks } from './harness/mock-supabase.mjs';
 import assert from 'node:assert/strict';
@@ -20,8 +20,7 @@ const pause=ms=>new Promise(done=>setTimeout(done,ms));
 try{
   const guest=await browser.newContext({baseURL:origin,serviceWorkers:'block'});
   await guest.routeWebSocket('**/*',()=>{});
-  await guest.route('**/*', route=>route.request().method()==='GET'&&new URL(route.request().url()).origin===origin
-    ?route.continue():route.abort());
+  await guest.route('**/*',onlySiteGet(origin));
   const login=await guest.newPage();
   const requested=[];
   login.on('request',req=>{

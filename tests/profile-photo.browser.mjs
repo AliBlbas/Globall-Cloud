@@ -2,7 +2,7 @@
 // The only network traffic that may reach a server is same-origin static GETs.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
+import {onlySiteGet,launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
 import {PROJECT_URL,customerPayload,installMocks,seedSession,userFor} from './harness/mock-supabase.mjs';
 
 const baseURL=new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
@@ -74,7 +74,7 @@ try {
   console.log('✓ Staff preview is private. A disguised file is rejected. A replacement updates the owner only and keeps the previous file.');
 
   const ctx=await browser.newContext({baseURL,viewport:{width:390,height:844},hasTouch:true,isMobile:true,serviceWorkers:'block'});
-  await ctx.route('**/*',route=>route.request().method()==='GET'&&new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+  await ctx.route('**/*',onlySiteGet(baseURL));
   await ctx.routeWebSocket('**/*',()=>{});
   await seedSession(ctx,'customer');
   const portal=await ctx.newPage();
