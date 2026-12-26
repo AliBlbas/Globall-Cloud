@@ -284,7 +284,8 @@ try {
         assert.equal(await form.locator('label[for=gcoCur]').innerText(), unit);
         assert.equal(await form.locator('[data-all]').innerText(), full);
       }
-      await form.locator('button[type=submit]').click();
+      // Switch to English while the previous notice is still shown.
+      if (lang !== 'en') await form.locator('button[type=submit]').click();
       await warning.filter({ hasText: message }).waitFor();
       assert.equal(await warning.count(), 1);
       await p.waitForFunction(() => {
@@ -300,9 +301,9 @@ try {
     }
     await form.locator('[data-close]').click();
   }
-  assert.deepEqual(attempts, [...Array(3).fill('record_payment'), ...Array(3).fill('void_payment')]);
+  assert.deepEqual(attempts, ['record_payment', 'record_payment', 'void_payment', 'void_payment']);
   assert.match(requestIds[0], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-  assert.deepEqual(requestIds, Array(3).fill(requestIds[0]));
+  assert.equal(requestIds[1], requestIds[0]);
   assert.deepEqual(cash.errors, []);
   console.log('Closed cash period explains both refused actions in three languages and keeps staff input.');
   console.log('Cargo layout, dispatch times, filters, role boundaries, slow navigation and warehouses passed.');

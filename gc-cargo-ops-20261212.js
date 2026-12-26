@@ -2503,10 +2503,15 @@
     message.textContent = reason;
     const actions = btn.closest('.modal-foot');
     actions.before(message);
-    // Translation can wrap the notice onto a second line before the next paint.
-    requestAnimationFrame(() => {
+    const reveal = () => requestAnimationFrame(() => {
       if (message.isConnected) actions.scrollIntoView({ block: 'end', behavior: 'instant' });
     });
+    reveal();
+    // A language change in another tab can reflow the open dialog. Keep the
+    // warning and action together unless the clerk is editing a field.
+    new MutationObserver(() => {
+      if (!btn.form?.querySelector('input:focus,select:focus,textarea:focus')) reveal();
+    }).observe(message, { childList: true, characterData: true, subtree: true });
   }
 
   function payModal(a) {
