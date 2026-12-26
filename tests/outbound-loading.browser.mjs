@@ -70,6 +70,7 @@ try{
   const awaitText=async word=>page.waitForFunction(w=>document.querySelector('[data-ld-status]')?.innerText.includes(w),word);
   // What is left and the button to send stay on the screen, on a small phone too, wherever the window is scrolled.
   const line=el('[data-ld-left]');
+  const said=async()=>(await line.innerText()).trim();
   const onScreen=async(what,h)=>{
     for(const top of [0,9999]){
       await el('.gl-modal').evaluate((n,top)=>{n.scrollTop=top;},top);
@@ -83,8 +84,8 @@ try{
   assert.match(await el('#glModalTitle').innerText(),/پشکنین و ناردن بۆ هەولێر/);
   assert.equal(await ship.innerText(),'ناردن بۆ هەولێر');
   assert.equal(await ship.isDisabled(),true);
-  assert.match(await line.innerText(),/1 کارتۆن ماوە سکان بکرێت/);
-  assert.match(await line.innerText(),/بەڕێوەبەر/,'a warehouse account reads who can send the load without the scans');
+  assert.match(await said(),/1 کارتۆن ماوە سکان بکرێت/);
+  assert.match(await said(),/بەڕێوەبەر/,'a warehouse account reads who can send the load without the scans');
   assert.deepEqual(await el('[data-ld-tab]:visible').allInnerTexts(),['سکان نەکراو 1','بارکراو 1'],'the lists carry their numbers, and an empty list of problems is not shown');
   for(const [w,h] of [[320,568],[390,844]]){await page.setViewportSize({width:w,height:h});await onScreen(ship,h);await onScreen(line,h);await wide(ship);}
   assert((await el('[data-ld-list]').innerText()).includes(code));
@@ -95,7 +96,7 @@ try{
   assert.equal(seen.size,1);
   fail=true;await scan(code);await awaitText(code);assert(await ship.isDisabled());
   await scan(code);await page.waitForFunction(()=>document.querySelector('[data-ld-ship]')?.disabled===false);
-  assert.equal(await line.innerText(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
+  assert.equal(await said(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
   await scan(code);await awaitText('پێشتر');assert.equal(seen.size,2);
   await click('[data-ld-tab="checked"]');await el('[data-ld-undo]').first().waitFor();
   assert((await el('[data-ld-list]').innerText()).includes('Fixture 3'));
@@ -152,7 +153,7 @@ try{
   assert(await ship.isDisabled());
   await reopen('admin');
   assert.equal(await ship.isDisabled(),false,'the button of a manager is never a dead end');
-  assert(!/بەڕێوەبەر/.test(await line.innerText()));
+  assert(!/بەڕێوەبەر/.test(await said()));
   assert.equal(await why.isVisible(),false);assert.equal(await submit.isVisible(),false);
   await scan('WRONG123');await awaitText('WRONG123');
   await page.waitForFunction(()=>!document.querySelector('[data-ld-ship]').disabled);
@@ -162,10 +163,10 @@ try{
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'gcLdWhyTitle','a screen reader starts at the title');
   assert.equal(stage,'receiving','the first press only opens the page of the reason');
   assert.equal(await why.locator('h3').innerText(),'1 کارتۆن سکان نەکراون');
-  assert.deepEqual(await why.locator('label').allInnerTexts(),['بارەکە پێشتر ڕۆیشتووە','هەموو کارتۆنەکان بارکراون، بەڵام سکان نەکراون','بارکۆدی هەندێک کارتۆن ناخوێندرێتەوە','هۆکارێکی تر']);
+  assert.deepEqual((await why.locator('label').allInnerTexts()).map(x=>x.trim()),['بارەکە پێشتر ڕۆیشتووە','هەموو کارتۆنەکان بارکراون، بەڵام سکان نەکراون','بارکۆدی هەندێک کارتۆن ناخوێندرێتەوە','هۆکارێکی تر']);
   assert.equal(await why.locator(':checked').count(),0,'nothing is chosen beforehand');
   assert(await why.locator('input').evaluateAll(n=>n.every(x=>getComputedStyle(x).appearance!=='none'&&x.offsetWidth>=18&&x.offsetHeight>=18)),'the circles can be seen');
-  assert.equal(await line.innerText(),'هۆکارەکە هەڵبژێرە.','the line at the foot says what is missing here too');
+  assert.equal(await said(),'هۆکارەکە هەڵبژێرە.','the line at the foot says what is missing here too');
   for(const x of scanning)assert.equal(await el(x).isVisible(),false,x+' is away while a reason is chosen');
   assert.equal(await el('#gcLdCode').isDisabled(),true,'a scanner writes nowhere');
   assert.equal(await own.isVisible(),false);
@@ -189,7 +190,7 @@ try{
   assert.equal(await why.locator('input').first().evaluate(n=>n===document.activeElement),true,'the keyboard starts at the reasons');
   // Back to scanning: the scan field works again and the choice is gone.
   await pick('بارەکە پێشتر ڕۆیشتووە');
-  assert.equal(await line.innerText(),'ناوت، کات و هۆکارەکە لە تۆماری بارەکەدا دەمێننەوە.');
+  assert.equal(await said(),'ناوت، کات و هۆکارەکە لە تۆماری بارەکەدا دەمێننەوە.');
   assert.equal(await el('.gcld-foot .gcld-miss').count(),0);
   // A barcode scanner types the code and Enter wherever the cursor is. That must never send the load.
   await why.locator('input').first().focus();
@@ -205,16 +206,20 @@ try{
   assert.equal(await why.locator(':checked').count(),0);
   // Own words: five letters at least, sent without the extra spaces. They stay as they were written in every language,
   // also when the page itself uses the same words.
+  const writing=()=>document.activeElement?.matches('[data-ld-own]')===true;
+  assert.equal(await page.evaluate(()=>{document.querySelector('[data-ld-why] [value=own]').click();return document.activeElement?.matches('[data-ld-own]');}),true,'within the tap, or a phone shows no keyboard');
+  await pick('بارەکە پێشتر ڕۆیشتووە');
+  await own.waitFor({state:'hidden'});
   await pick('هۆکارێکی تر');
   await own.waitFor();
-  assert.equal(await own.evaluate(n=>n===document.activeElement),true,'the field is ready for writing');
-  assert.match(await line.innerText(),/5 پیت/);
+  await page.waitForFunction(writing);
+  assert.match(await said(),/5 پیت/);
   await own.fill('  no ');
   await submit.click();
   await el('.gcld-foot .gcld-miss',{hasText:'5'}).waitFor();
   assert.equal(sentReason,'','a reason without words is not sent');assert.equal(stage,'receiving');
   await own.fill('  گەیشتە   هەولێر ');
-  assert.equal(await line.innerText(),'ناوت، کات و هۆکارەکە لە تۆماری بارەکەدا دەمێننەوە.');
+  assert.equal(await said(),'ناوت، کات و هۆکارەکە لە تۆماری بارەکەدا دەمێننەوە.');
   // The load changed meanwhile: nothing is lost, the manager can press again.
   refuse=[409,{error:'The load changed.',code:'loading_changed'}];
   await submit.click();
@@ -248,8 +253,8 @@ try{
   await setSiteLanguage(page,'ckb');
   // Lines to fix and cartons on hold are named with their numbers, and the list of problems appears.
   await reopen('admin',[other,code],{ready:false,problems:2,held:1});
-  assert.match(await line.innerText(),/2 ڕیز پێویستی بە چارەسەرە[^]*1 کارتۆن ڕاگیراوە/);
-  assert(!/سکان بکرێت/.test(await line.innerText()));
+  assert.match(await said(),/2 ڕیز پێویستی بە چارەسەرە[^]*1 کارتۆن ڕاگیراوە/);
+  assert(!/سکان بکرێت/.test(await said()));
   assert.deepEqual(await el('[data-ld-tab]:visible').allInnerTexts(),['سکان نەکراو 0','بارکراو 2','پێویستی بە چارەسەرە 2']);
   await click('[data-ld-tab="issues"]');await page.waitForFunction(()=>document.querySelectorAll('[data-ld-item]').length===2);
   await ship.click();
@@ -262,7 +267,7 @@ try{
   refuse=[409,{error:'The load changed.',code:'loading_changed'}];
   await pick('بارەکە پێشتر ڕۆیشتووە');await submit.click();
   await why.waitFor({state:'hidden'});
-  assert.equal(await line.innerText(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
+  assert.equal(await said(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
   assert(await ship.isEnabled());
   // Somebody else sent the load meanwhile: the record is shown, nothing can be sent twice.
   await reopen('admin');
@@ -292,11 +297,11 @@ try{
   assert(await ship.isDisabled(),'not while a scan is on its way');
   held=null;answer();
   await page.waitForFunction(()=>!document.querySelector('[data-ld-ship]').disabled);
-  assert.equal(await line.innerText(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
+  assert.equal(await said(),'هەموو کارتۆنەکان بارکران. بارەکە ئامادەی ناردنە.');
   assert.equal(departures().length,2,'a reason is question enough');
   // An empty load cannot leave.
   await reopen('admin',[],{expected:0,registered:0,checked:0,ready:false,rows:[]});
-  assert.equal(await line.innerText(),'هیچ کاڵایەک لەم بارەدا نییە.');
+  assert.equal(await said(),'هیچ کاڵایەک لەم بارەدا نییە.');
   assert(await ship.isDisabled());
   assert.deepEqual(ctx.errors,[]);
   console.log('Loading passed: missing, hold, wrong load, inner label, lost response, undo, duplicate, server race, dispatch, what is left and the button always on the screen, a reason from a manager, phone in three languages.');

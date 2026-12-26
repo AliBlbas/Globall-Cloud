@@ -626,7 +626,8 @@
       if(e.target.type==='radio')own.hidden=e.target.value!=='own';
       $('[data-ld-status]').hidden=true;
       answered();
-      if(e.target.value==='own')own.focus();
+      // Within the tap, or a phone shows no keyboard. And once more: some browsers give the cursor back to the circle after it.
+      if(e.target.value==='own'){own.focus();setTimeout(()=>own.focus());}
     });
     // Only the button sends. A barcode scanner ends every code with Enter, which would submit the form.
     why?.addEventListener('submit',e=>e.preventDefault());

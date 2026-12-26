@@ -42,6 +42,8 @@ A load was opened with a number that already existed; the answer was a short mes
   A ready reason is shown in the language of the reader; own words are never translated.
   The line at the foot says what is missing ("هۆکارەکە هەڵبژێرە.") and turns amber after the button is pressed. The state box and the list are hidden meanwhile.
 - **Only the button sends.** A barcode scanner ends every code with Enter; while a reason was chosen that sent the load. The form of the reason never submits.
+- The keyboard of a phone opens only for writing: after closing the camera or going back from the reasons the scan field gets the cursor
+  a moment after the tap. A handheld scanner finds it there, and an iPhone does not cover the button with its keyboard.
 - When somebody else finishes the scans or sends the load, the page of the reason closes and the window shows the truth.
 - A lost connection is called a lost connection, in the language of the reader. Before, the window said that the load had changed,
   and other windows showed the browser's own English words ("Failed to fetch").
