@@ -48,7 +48,7 @@ create policy gc_warehouse_addresses_operator_delete on public.gc_warehouse_addr
 create table fixture.before_map as select * from public.gc_warehouse_addresses;
 \ir ../supabase/migrations/20261225132003_dubai_warehouse_map.sql
 create table fixture.after_map as select * from public.gc_warehouse_addresses;
-\ir ../supabase/migrations/20261226155521_protect_unconfirmed_china_sea.sql
+\ir ../supabase/migrations/20261226160435_protect_unconfirmed_china_sea.sql
 
 select fixture.check_ok((select not a.is_active and a.address=b.address and a.contact=b.contact
   from public.gc_warehouse_addresses a join fixture.after_map b on b.id='china-sea' where a.id='china-sea-unconfirmed'),
