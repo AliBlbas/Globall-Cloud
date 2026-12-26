@@ -6,7 +6,7 @@
 #gcoModal input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;padding:0!important;margin:0!important;border:0!important;background:none!important;box-shadow:none!important;accent-color:#2fd3b2;cursor:pointer;flex:none;opacity:1!important;position:static!important}
 #gcoModal .gco-modal{width:min(1080px,100%);max-height:92vh;max-height:92dvh;display:flex;flex-direction:column;overflow:hidden;padding:16px}
 #gcoModal .modal-head{flex:0 0 auto}
-#gcoModal .gco-x{min-width:38px;font-size:18px;line-height:1}
+#gcoModal .gco-x{min-width:44px;min-height:44px!important;font-size:18px;line-height:1}
 #gcoModal .gco-body{flex:1 1 auto;overflow:auto;display:grid;gap:12px;align-content:start;padding-inline-end:2px}
 #gcoModal .gco-card{border:1px solid var(--line2,rgba(126,195,232,.14));border-radius:16px;background:rgba(255,255,255,.024);padding:14px;display:grid;gap:10px}
 #gcoModal .gco-lead{margin:0;color:var(--muted,#9ab5cf);font-size:12px;line-height:1.9}
@@ -209,4 +209,47 @@ html[data-gc-theme="light"] #gcoModal.gco-phones .gco-chip.is-on{background:#d6e
   #gcoModal.gco-phones .gco-row .gco-state{grid-column:2;grid-row:auto}
   #gcoModal.gco-phones .gco-result-head .btn{width:100%}
   #gcoModal.gco-phones .gco-pages .btn{flex:1 0 auto;padding-inline:8px}
+}
+
+/* Customers who have goods: who, where the goods are, one button. */
+#gcoModal .gco-accounts{gap:12px}
+#gcoModal .gco-accounts :is(.btn,.field){min-height:44px!important;font-size:14px}
+#gcoModal .gco-accounts .gco-toolbar .field{flex:1 1 240px;font-size:16px}
+#gcoModal .gco-accounts .gca-lead{margin:0;color:var(--invite-text);font-size:14px;line-height:1.7}
+#gcoModal .gco-accounts .gca-note{
+  position:sticky;top:0;z-index:2;margin:0;padding:11px 14px;border-radius:12px;border:1px solid #b3455a;
+  background:#3a1622;color:#ffdce2;font-size:14px;line-height:1.7;overflow-wrap:anywhere
+}
+html[data-gc-theme="light"] #gcoModal .gco-accounts .gca-note{background:#fdecef;border-color:#d58a98;color:#7a1328}
+#gcoModal .gco-accounts .gca-list{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+#gcoModal .gco-accounts .gca-row{
+  display:grid;gap:6px 14px;padding:14px;border:1px solid var(--invite-border);border-radius:14px;
+  background:var(--invite-surface);color:var(--invite-ink);overflow-wrap:anywhere;
+  grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"who number" "goods goods" "state state" "act act"
+}
+#gcoModal .gco-accounts .gca-row>*{min-width:0}
+#gcoModal .gco-accounts .gca-row.has-link{border-color:var(--invite-accent)}
+#gcoModal .gco-accounts .gca-who{grid-area:who;display:grid;gap:2px;justify-items:start}
+#gcoModal .gco-accounts .gca-who b bdi{font-size:17px!important;font-weight:750;letter-spacing:0}
+#gcoModal .gco-accounts .gca-who span{font-size:14px;line-height:1.6;color:var(--invite-text)}
+#gcoModal .gco-accounts .gca-number{grid-area:number;line-height:1.7}
+#gcoModal .gco-accounts .gca-number bdi{font-size:14px!important;letter-spacing:0;color:var(--invite-text)}
+#gcoModal .gco-accounts .gca-goods{grid-area:goods;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;line-height:1.7}
+#gcoModal .gco-accounts .gca-goods span{color:var(--invite-text)}
+#gcoModal .gco-accounts .gca-goods b{font-weight:750}
+#gcoModal .gco-accounts .gca-state{grid-area:state;margin:0;color:var(--invite-text);font-size:14px;line-height:1.7}
+#gcoModal .gco-accounts :is(.gca-goods,.gca-state,.gca-act):empty{display:none}
+#gcoModal .gco-accounts .gca-act{grid-area:act;display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+#gcoModal .gco-accounts .gca-act .btn{flex:1 1 auto;justify-content:center;text-align:center}
+#gcoModal .gco-accounts .gca-act form{display:flex;flex:1 1 100%;gap:8px;min-width:0}
+#gcoModal .gco-accounts .gca-act form .field{flex:1 1 0;min-width:0;font-size:16px;text-align:left}
+#gcoModal .gco-accounts .gca-act form .btn{flex:0 0 auto}
+@media(min-width:881px){
+  #gcoModal .gco-accounts .gca-row{
+    align-items:center;grid-template-columns:minmax(0,1.1fr) minmax(0,1.3fr) minmax(0,1fr);
+    grid-template-areas:"who goods act" "number state act"
+  }
+  #gcoModal .gco-accounts .gca-act{margin-top:0}
+  #gcoModal .gco-accounts .gca-goods{align-self:end}
+  #gcoModal .gco-accounts .gca-state{align-self:start}
 }

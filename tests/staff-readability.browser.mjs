@@ -142,7 +142,7 @@ try {
       await close('#glModal');
 
       await page.evaluate(() => window.gcStaffLoadTab('customers'));
-      await press(page, '☎ هاوردەی ژمارەکان');
+      await press(page, 'هاوردەی ژمارەکان');
       await page.locator('#gcoModal .eyebrow').waitFor();
       await expectReadable(page, '#gcoModal .eyebrow', 'dark import dialog kicker');
       await close('#gcoModal');
