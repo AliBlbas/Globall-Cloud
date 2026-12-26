@@ -410,7 +410,8 @@ const reset = () => {
     { id:IT2, load_id:L2, directory_customer_id:null, gc_code:null, customer_label:'HIPER', item_type:'IHERB', boxes:1, pieces:0, weight_kg:2, rate_usd_per_kg:10, amount_usd:20, dubai_photos:[], erbil_photos:[], erbil_arrived_at:null, payment_status:'unpaid', delivered_at:null },
     { id:IT3, load_id:L4, directory_customer_id:C1, gc_code:'GC-1001', customer_label:'Ahmad', item_type:'GENERAL', boxes:20, pieces:0, weight_kg:500, cbm:2, billing_unit:'cbm', rate_usd_per_kg:180, amount_usd:360, dubai_photos:[], erbil_photos:[], erbil_arrived_at:'2026-12-10T00:00:00Z', payment_status:'unpaid', delivered_at:null },
   ]
-  fixtures.cargo_parcels = [{ tracking_number:'JTE111222333', carrier:'J&T', load_id:L2, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-01', read_method:'barcode', created_at:'2026-12-01T09:00:00Z' }]
+  fixtures.cargo_packed_cartons = []
+  fixtures.cargo_parcels = [{ id:'test-carrier', kind:'carrier', tracking_number:'JTE111222333', carrier:'J&T', load_id:L2, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-01', read_method:'barcode', created_at:'2026-12-01T09:00:00Z' }]
   fixtures.gc_erbil_load_totals = [{ load_id:L2, cartons_expected:4,cartons_registered:1,cartons_in_erbil:0,cartons_delivered:0,carton_lines_complete:0,carton_lines_unknown:0, lines:2, customers:2, boxes:4, pieces:15, weight_kg:12, amount_usd:35, arrived_lines:1, delivered_lines:0, paid_lines:0 }]
   fixtures.cargo_rate_card = [
     { origin:'dubai', mode:'land', item_type:'SHEIN', sell_usd_per_kg:1.5, carrier_usd_per_kg:1.25, sort_order:10, is_active:true },
@@ -783,6 +784,59 @@ ok('cargo line removal by a manager also removes its photos', r.status===200 && 
   ok('two managers at once: the second is told that the load changed',r.status===409&&r.body.code==='loading_changed',JSON.stringify(r))
 }
 // loads
+// A phone can lose its connection after a successful save. One form
+// identifies one load, including across two concurrent requests.
+{
+  const client_load_id = '2ed8230a-9679-48f4-a8cd-3157a71f483e'
+  const data = { client_load_id, origin:'dubai', mode:'land', load_code:'55', notes:'Dock', fx_iqd_per_usd:1499.5 }
+  const create = (patch = {}, who = 'accountant') => post(who, { action:'create_load', data:{ ...data, ...patch } })
+  const inserted = () => fixtures.__writes.filter(w => w.table==='cargo_loads' && w.op==='insert')
+  reset()
+  r = await create()
+  ok('the price manager can set a verified rate on the first load', r.status===200 && r.body.load?.id===client_load_id &&
+    r.body.load.fx_iqd_per_usd===1499.5 && inserted().length===1, JSON.stringify(r))
+  const saved = { ...inserted()[0].v }
+  fixtures.cargo_loads.push(saved)
+  const writes = fixtures.__writes.length
+  r = await create()
+  ok('same load form after loss of reply returns the saved load without a second audit or write',
+    r.status===200 && r.body.already && r.body.load?.id===client_load_id && fixtures.__writes.length===writes)
+  for (const patch of [{load_code:'56'},{origin:'china',mode:'air'},{notes:'Changed'},{fx_iqd_per_usd:1500}]) {
+    r = await create(patch)
+    ok('a reused load request cannot silently change '+Object.keys(patch)[0],
+      r.status===409 && r.body.code==='load_request_changed' && !r.body.load && fixtures.__writes.length===writes)
+  }
+  reset()
+  fixtures.cargo_loads.push({...saved,created_by:'different-operator'})
+  r = await create()
+  ok('another operator cannot claim the retry', r.status===409 && !r.body.load && !inserted().length)
+  reset()
+  fixtures.__insertErrors = { cargo_loads:{ shift(){ fixtures.cargo_loads.push(saved); return {code:'23505'} } } }
+  r = await create()
+  ok('simultaneous creation returns the matching receipt once', r.status===200 && r.body.already &&
+    r.body.load?.id===client_load_id && !fixtures.__writes.some(w=>w.table==='staff_activity_log'), JSON.stringify(r))
+  reset()
+  fixtures.__insertErrors = { cargo_loads:[{code:'23505'}] }
+  r = await create({load_code:'54'})
+  ok('number taken by an unrelated load is a conflict, not a replay', r.status===409 && r.body.code==='load_exists' && !r.body.already)
+  delete fixtures.__insertErrors
+  reset()
+  for (const invalid of [{fx_iqd_per_usd:0},{fx_iqd_per_usd:99999.999},{client_load_id:'bad-id'},{load_code:''}]) {
+    r = await create(invalid)
+    ok('a form with invalid '+Object.keys(invalid)[0]+' is not saved', r.status===400 && !inserted().length)
+  }
+  const inherit = expected => post('admin', { action:'create_load', data:{ client_load_id, load_code:'55', expected_fx_iqd_per_usd:expected } })
+  r = await inherit(1500)
+  ok('an inherited rate that has changed needs review', r.status===409 && r.body.code==='load_fx_changed' && !inserted().length, JSON.stringify(r))
+  r = await inherit(1680)
+  ok('the displayed current rate is accepted', r.status===200 && inserted()[0].v.fx_iqd_per_usd===1680)
+  reset()
+  fixtures.__dbError='cargo_loads'
+  r = await post('warehouse_uae', { action:'create_load', data:{load_code:'55'} })
+  ok('a failed rate lookup cannot quietly default the new load', r.status===500 && !inserted().length)
+  delete fixtures.__dbError
+  reset()
+}
 reset(); r = await post('warehouse_uae', { action:'create_load', data:{} })
 { const w = fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v
   ok('cargo new load gets the next number and the carrier prices of the price list', r.status===200 && w?.load_code==='55' && w.carrier_rates.SHEIN===1.25 && w.carrier_rates.IHERB===8 && w.fx_iqd_per_usd===1680, JSON.stringify([r, w])) }
@@ -1692,6 +1746,56 @@ r = await get('accountant', 'view=dashboard')
 { const m = r.body.money, l2 = m?.loads.find(l => l.load_code==='53')
   ok('cargo dashboard for money roles: profit per load', r.status===200 && l2?.amount_usd===35 && l2.carrier_cost_usd===28.5 && l2.profit_usd===6.5 && !m.loads.some(l => l.status==='receiving'), JSON.stringify(m?.loads))
   ok('cargo dashboard for money roles: debts and payments today (voided not counted)', m.total_due_usd===395 && m.debtors===2 && m.top_debtors.length===2 && m.paid_today_usd===40 && m.paid_month_usd===40, JSON.stringify(m)) }
+{
+  reset()
+  // Small REST caps are common. Continue by rows actually received and
+  // never turn a partial reply into a low balance or a zero.
+  const n = 1003
+  const many = fn => Array.from({length:n}, (_,i)=>fn(i))
+  fixtures.cargo_customer_balances = many(i=>({ customer_key:'cust-'+i, lines:1, due_usd:i===n-1?10:1 }))
+  fixtures.cargo_payments = many(i=>({ id:'p-'+i, customer_key:C1, received_on:erbilToday, amount_usd:2 }))
+  fixtures.cargo_payments.push({ id:'p-future', received_on:'2999-12-31', amount_usd:999 })
+  fixtures.__page = (table,range,page,count) => ({ data:page.slice(0,103), count, error:null })
+  r = await get('finance', 'view=debts')
+  ok('all pages of balances are ranked and added, including the largest on the last page',
+    r.status===200 && r.body.debtors?.length===n && r.body.debtors[0].due_usd===10 && r.body.total_due_usd===n+9)
+  r = await get('accountant', 'view=dashboard')
+  ok('the full journal is counted through today, excluding future dates', r.status===200 &&
+    r.body.money?.debtors===n && r.body.money.paid_today_usd===2*n && r.body.money.paid_month_usd===2*n)
+  r = await get('accountant', 'view=account&code=GC-1001')
+  ok('the account shows the entire payment history', r.status===200 && r.body.payments?.length===n)
+  for (const issue of ['missing count','missing rows','duplicate','changed count']) {
+    fixtures.__page = (table,range,page,count) => {
+      if (table!=='cargo_customer_balances' || !range[0]) return {data:page,count,error:null}
+      if (issue==='missing count') return {data:page,count:null,error:null}
+      if (issue==='missing rows') return {data:[],count,error:null}
+      if (issue==='duplicate') return {data:[fixtures.cargo_customer_balances[0],...page.slice(1)],count,error:null}
+      return {data:page,count:count+1,error:null}
+    }
+    r = await get('finance','view=debts')
+    ok('incomplete balance report stops on '+issue, r.status===503 && r.body.code==='report_incomplete' &&
+      !('total_due_usd' in r.body) && !r.body.debtors, JSON.stringify(r).slice(0,128))
+  }
+  delete fixtures.__page
+  reset()
+  const yesterday = new Date(Date.now()-21*3600000).toISOString().slice(0,10)
+  const seal = { id:'first', sealed_at:yesterday+'T21:00:00Z', reopened_at:null }
+  fixtures.cargo_load_items = [
+    { ...fixtures.cargo_load_items[0], load_id:L3, dubai_received_dates:[erbilToday] },
+    { ...fixtures.cargo_load_items[1], registered_in_erbil:true, dubai_received_dates:[erbilToday] },
+  ]
+  fixtures.cargo_parcels = Array.from({length:7},(_,i)=>({ id:'p'+i, load_id:L3, received_on:erbilToday, kind:'carrier' }))
+  fixtures.cargo_parcels.push({id:'direct', kind:'sticker', received_on:erbilToday, cargo_load_items:{registered_in_erbil:true}})
+  fixtures.cargo_packed_cartons = [seal, {...seal,id:'reopened',reopened_at:new Date().toISOString()}]
+  r = await get('warehouse_erbil','view=dashboard')
+  const d = r.body.received?.[0]
+  ok('closed load retains the original customer, seven carrier parcels and one sealed carton at Erbil midnight',
+    r.status===200 && d?.lines===1 && d.customers===1 && d.parcels===7 && d.cartons===1 &&
+    r.body.totals.received_today_parcels===7 && r.body.totals.received_today_cartons===1 && !r.body.money, JSON.stringify(d))
+  fixtures.cargo_parcels.push({id:'single',load_id:L2,received_on:erbilToday,kind:'sticker'})
+  r = await get('warehouse_erbil','view=dashboard')
+  ok('a standalone warehouse sticker adds a carton without adding a carrier parcel', r.body.received?.[0]?.cartons===2 && r.body.received[0].parcels===7)
+}
 reset(); r = await get('nobody', 'view=dashboard'); ok('cargo dashboard for a non-staff user -> 403', r.status===403, JSON.stringify(r))
 
 // A load that the origin could not register, entered in Erbil by a super admin or an admin.
@@ -1834,6 +1938,7 @@ reset(); r = await get('nobody', 'view=dashboard'); ok('cargo dashboard for a no
   // Cartons entered in Erbil are not a receipt of the origin, even when the arrival is corrected to a later hour.
   reset(); fixtures.cargo_loads[1].registered_in_erbil = true
   fixtures.cargo_parcels = [{ created_at:new Date().toISOString() }, { load_id:L2, created_at:`${ago(1)}T08:00:00+00:00`, erbil_scanned_at:new Date().toISOString() }, { created_at:new Date().toISOString(), erbil_scanned_at:`${ago(2)}T09:00:00+00:00` }, { created_at:`${ago(1)}T09:00:00+00:00`, erbil_scanned_at:new Date().toISOString() }]
+  fixtures.cargo_parcels = fixtures.cargo_parcels.map((p,i)=>({...p,id:'sticker-'+i,kind:'sticker',received_on:ago(i%2)}))
   r = await get('admin', 'view=dashboard'); ok('cargo the dashboard counts only cartons labelled in the origin', r.body.received[0].cartons===1 && r.body.received[1].cartons===1, JSON.stringify(r.body.received))
 }
 

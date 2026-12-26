@@ -306,6 +306,60 @@ try {
   assert.equal(requestIds[1], requestIds[0]);
   assert.deepEqual(cash.errors, []);
   console.log('Closed cash period explains both refused actions in three languages and keeps staff input.');
+  // An empty warehouse, a first receipt saved while the network drops,
+  // and the difference between a missing report and zero balances.
+  const initial = await staffPage(browser, { tab:'loads-dubai', width:360, overrides: {
+    'fn:cargo-loads': (url, req) => ({...fixture(url, req), loads:[]})
+  } });
+  const first = initial.page, sent = [];
+  const reply = (route, status, json) => route.fulfill({status, json, headers:{'access-control-allow-origin':'*'}});
+  await first.locator('[data-new-load]').waitFor();
+  await setSiteLanguage(first, 'en');
+  await first.route('**/functions/v1/cargo-loads*', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sent.push(route.request().postDataJSON().data);
+    return sent.length === 1 ? reply(route, 200, {}) : reply(route, 409, {code:'load_exists'});
+  });
+  await first.locator('[data-new-load]').click();
+  assert.equal(await first.inputValue('#glNewCode'), '1');
+  assert.equal(await first.inputValue('#glNewFx'), '1680');
+  await first.fill('#glNewFx', '۱٬۵۰۰');
+  await first.click('#glModal [data-save]');
+  await first.locator('[data-create-error]:visible').waitFor();
+  assert.equal(sent.length, 0);
+  await first.fill('#glNewCode', '١');
+  await first.fill('#glNewFx', '۱۵۰۰٫۵');
+  await first.locator('#glModal [data-save]').evaluate(b => { b.click(); b.click(); });
+  await first.locator('[data-review-list]:visible').waitFor();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].load_code, '1');
+  assert.equal(sent[0].fx_iqd_per_usd, 1500.5);
+  assert.match(sent[0].client_load_id, /^[a-f0-9-]{36}$/i);
+  assert.ok(await first.isDisabled('#glNewCode'));
+  await first.click('#glModal [data-save]');
+  await first.locator('[data-create-error]').filter({hasText:'already exists'}).waitFor();
+  assert.deepEqual(sent, [sent[0],sent[0]]);
+  await first.click('[data-review-list]');
+  await first.locator('[data-new-load]').waitFor();
+
+  const debts = [{ok:true}, {ok:true,debtors:[],total_due_usd:55}, {ok:true,debtors:[],total_due_usd:0}];
+  await first.route('**/functions/v1/cargo-loads?view=debts', route => reply(route, 200, debts.shift()));
+  await first.evaluate(() => window.gcCargoOps.accounts());
+  for (let tries = 0; tries < 2; tries++) {
+    await first.locator('#view [role=alert]').filter({hasText:'Report data is incomplete'}).waitFor();
+    assert.doesNotMatch(await first.locator('#view').innerText(), /No customers with balances/);
+    await first.click('[data-retry]');
+  }
+  await first.locator('[data-acc-code]').waitFor();
+  assert.match(await first.locator('#view').innerText(), /No customers with balances/);
+  await first.route('**/functions/v1/cargo-loads?view=account&code=GC-340', route =>
+    reply(route, 404, {error:'This customer has no cargo yet', code:'no_cargo'}));
+  await first.fill('[data-acc-code]', '٣٤٠');
+  await first.click('[data-open-acc] button');
+  await first.locator('[data-account-status]').filter({hasText:'No loads have been recorded'}).waitFor();
+  assert.equal(await first.locator('[data-pay]').count(), 0);
+  assert.deepEqual(initial.errors, []);
+  await initial.context.close();
   console.log('Cargo layout, dispatch times, filters, role boundaries, slow navigation and warehouses passed.');
 } finally {
   await browser.close();

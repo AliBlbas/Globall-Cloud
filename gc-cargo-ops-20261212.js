@@ -155,7 +155,8 @@
   window.gcScanFeedback = Object.freeze({ primeAudio, beep });
   const cleanCode = (v) => String(v || '').normalize('NFKC').toUpperCase().replace(/\s+/g, '');
   // "244", "gc244" or "GC-244" is a customer; anything else is a carton code.
-  const asGc = (v) => { const m = cleanCode(v).match(/^(?:GC-?)?(\d{1,6})$/); return m ? 'GC-' + m[1] : null; };
+  const latinDigits = v => String(v).replace(/[٠-٩۰-۹]/g, ch => String(ch.charCodeAt(0) & 15));
+  const asGc = (v) => { const m = latinDigits(cleanCode(v)).match(/^(?:GC-?)?(\d{1,6})$/); return m ? 'GC-' + m[1] : null; };
   const bar = (part, whole) => '<span class="gco-bar' + (whole && part >= whole ? ' done' : '') + '"><i style="width:' + (whole ? Math.min(100, Math.round(part / whole * 100)) : 0) + '%"></i></span>';
   const who = (x) => (x?.gc_code ? ltr(x.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(x?.customer_label || x?.name || '') + '</bdi>';
   const pad3 = (n) => String(n).padStart(3, '0');
@@ -2415,18 +2416,43 @@
 
   // ---------- 💵 accounts, payments, debts ----------
   const METHOD = { cash: 'نەختینە', transfer: 'حەواڵە', card: 'کارت', other: 'تر' };
+  // A missing or truncated report is not an empty book. Keep retry on
+  // the same screen, and drop late results when staff switch sections.
+  const incomplete = 'زانیاریی ڕاپۆرتەکە تەواو نییە. دووبارە هەوڵ بدەرەوە.';
+  const finiteFields = (row, keys) => keys.every(k => Number.isFinite(row?.[k]));
+  async function report(path, valid) {
+    const kit = K();
+    try {
+      const data = await kit.requestView(path);
+      if (data === null) return null;
+      if (!data?.ok || !valid(data)) throw new Error(incomplete);
+      return data;
+    } catch (e) {
+      kit.fail(e.body?.code === 'report_incomplete' ? new Error(incomplete) : e);
+      return null;
+    }
+  }
+  function completeDebts(r) {
+    const rows = r.debtors;
+    return Array.isArray(rows) && Number.isFinite(r.total_due_usd)
+      && rows.every(d => d?.key && finiteFields(d, ['lines', 'billed_usd', 'paid_usd', 'due_usd']) && d.due_usd > 0)
+      && new Set(rows.map(d => d.key)).size === rows.length
+      && rows.reduce((n, d) => n + Math.round(d.due_usd * 100), 0) === Math.round(r.total_due_usd * 100);
+  }
   async function accounts() {
     const kit = K();
     if (!kit.state.can?.money) { kit.toast('ئەمە تەنها بۆ بەشی دارایی و ژمێریارییە.', 'bad'); return; }
     setPage('accounts');
-    const r = await kit.api('?view=debts');
-    const rows = (r.debtors || []).slice().sort((a, b) => b.due_usd - a.due_usd);
+    const r = await report('?view=debts', completeDebts);
+    if (!r) return;
+    const rows = r.debtors.slice().sort((a, b) => b.due_usd - a.due_usd);
     const ageDays = (v) => v ? Math.max(0, Math.floor((Date.now() - Date.parse(v)) / 86400000)) : null;
     const v = kit.view();
     v.innerHTML = '<div class="gl gco">' + backBar('💵 حساب و قەرزی کڕیارانی کارگۆ', 'کارگۆ · حسابەکان')
       + '<div class="grid-kpi gl-kpi"><div class="kpi"><span>کۆی قەرزی ماوە</span><strong dir="ltr">' + esc(usd(r.total_due_usd)) + '</strong></div><div class="kpi"><span>کڕیاری قەرزدار</span><strong dir="ltr">' + esc(num(rows.length, 0)) + '</strong></div></div>'
-      + '<div class="toolbar gl-toolbar"><form class="gco-scan-row" data-open-acc novalidate><input class="field" data-acc-code dir="ltr" placeholder="کۆدی GC (244) یان ناو" aria-label="کردنەوەی حسابی کڕیار"><button class="btn primary" type="submit">کردنەوەی حساب</button></form>'
+      + '<div class="toolbar gl-toolbar"><form class="gco-scan-row" data-open-acc novalidate><input class="field" data-acc-code dir="auto" aria-describedby="gcAccStatus" placeholder="کۆدی GC (244) یان ناو" aria-label="کردنەوەی حسابی کڕیار"><button class="btn primary" type="submit">کردنەوەی حساب</button></form>'
       + '<input class="field" type="search" data-q placeholder="گەڕان لە لیستی قەرزداران" aria-label="گەڕان"></div>'
+      + '<div id="gcAccStatus" data-account-status role="status" aria-live="polite" aria-atomic="true"></div>'
       + (rows.length ? '<div class="table-wrap"><table class="table gl-table"><thead><tr><th>کڕیار</th><th>ڕیز</th><th>کۆی نرخ</th><th>دراوە</th><th>ماوە</th><th>دوایین پارەدان</th><th>کۆنترین قەرز</th></tr></thead><tbody>'
         + rows.map((d) => '<tr data-acc="' + esc(d.key) + '" tabindex="0" data-text="' + esc(((d.gc_code || '') + ' ' + (d.name || '')).toLowerCase()) + '"><td><b>' + (d.gc_code ? ltr(d.gc_code) : '') + '</b><span class="gl-name">' + esc(d.name || '') + '</span></td>'
           + '<td>' + num(d.lines, 0) + '</td><td>' + U(usd(d.billed_usd)) + '</td><td>' + U(usd(d.paid_usd)) + '</td><td><b class="gco-due">' + U(usd(d.due_usd)) + '</b></td>'
@@ -2435,22 +2461,51 @@
       + '</div>';
     bindBack(v);
     const q = v.querySelector('[data-q]');
-    q?.addEventListener('input', () => { const t = q.value.trim().toLowerCase(); v.querySelectorAll('tr[data-acc]').forEach((tr) => { tr.hidden = Boolean(t) && !tr.dataset.text.includes(t); }); });
+    q?.addEventListener('input', () => { const t = latinDigits(q.value.trim().toLowerCase()); v.querySelectorAll('tr[data-acc]').forEach((tr) => { tr.hidden = Boolean(t) && !tr.dataset.text.includes(t); }); });
+    const field = v.querySelector('[data-acc-code]'), status = v.querySelector('[data-account-status]');
+    const clear = () => { ++accountRequest; status.replaceChildren(); };
+    field.addEventListener('input', clear);
+    const lookup = ref => {
+      clear();
+      status.textContent = 'حسابی کڕیار دەکرێتەوە…';
+      account(ref, null, status).catch(e => {
+        if (!status.isConnected) return;
+        const gc = asGc(ref);
+        const empty = gc && e.status === 404 && e.body?.code === 'no_cargo';
+        const message = empty ? 'ئەم کڕیارە هێشتا هیچ بارێکی تۆمارکراوی نییە.'
+          : e.status === 404 ? 'کڕیار نەدۆزرایەوە.' : err(e);
+        status.innerHTML = '<p class="gco-hint" ' + (empty ? '' : 'role="alert"') + '>'
+          + (gc ? ltr(gc) + ' · ' : '') + '<span>' + esc(message) + '</span></p>';
+      });
+    };
     v.querySelectorAll('tr[data-acc]').forEach((tr) => {
-      const go = () => account(tr.dataset.acc).catch(bad);
+      const go = () => lookup(tr.dataset.acc);
       tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     });
     v.querySelector('[data-open-acc]').addEventListener('submit', (e) => {
       e.preventDefault();
-      const raw = v.querySelector('[data-acc-code]').value.trim();
-      if (raw) account(raw).catch(bad);
+      const raw = field.value.trim();
+      if (raw) lookup(raw);
+      else { clear(); field.focus(); }
     });
   }
 
-  async function account(ref, given) {
+  let accountRequest = 0;
+  async function account(ref, given, marker) {
     const kit = K();
-    const query = typeof ref === 'string' && asGc(ref) ? 'code=' + encodeURIComponent(asGc(ref)) : 'key=' + encodeURIComponent(String(ref || ''));
-    const a = given || await kit.api('?view=account&' + query);
+    const seq = ++accountRequest, owner = window.gcStaffIdentity?.id;
+    const anchor = marker || kit.view()?.firstElementChild;
+    const current = () => seq === accountRequest && owner === window.gcStaffIdentity?.id && anchor?.isConnected;
+    const gc = asGc(ref);
+    const query = gc ? 'code=' + encodeURIComponent(gc) : 'key=' + encodeURIComponent(String(ref || ''));
+    let a = given;
+    if (!given) {
+      try { a = await kit.api('?view=account&' + query); }
+      catch (e) { if (current()) throw e; return; }
+      if (!current()) return;
+      if (!a?.ok || !a.customer?.key || !Array.isArray(a.lines) || !Array.isArray(a.payments)
+          || !finiteFields(a.balance, ['billed_usd', 'paid_usd', 'due_usd', 'payments'])) throw new Error(incomplete);
+    }
     setPage('account', a.customer.key);
     const can = kit.state.can || {};
     const b = a.balance, fx = Number(a.fx_iqd_per_usd || 1680);
@@ -2686,20 +2741,31 @@
   }
 
   // ---------- 📊 dashboard ----------
+  function completeDashboard(r) {
+    const t = r.totals, m = r.money;
+    return r.can && Array.isArray(r.received) && r.received.length === 7
+      && r.received.every(d => d?.date && finiteFields(d, ['lines', 'customers', 'parcels', 'cartons']))
+      && Array.isArray(r.arrived) && Array.isArray(r.in_transit) && Array.isArray(r.receiving)
+      && finiteFields(t, ['received_today_lines','received_today_cartons','received_today_parcels','receiving_loads',
+        'in_transit_loads','in_transit_boxes','in_transit_kg','awaiting_weigh','awaiting_delivery'])
+      && (r.can.money ? Array.isArray(m?.loads) && Array.isArray(m.top_debtors)
+        && finiteFields(m, ['total_due_usd','debtors','paid_today_usd','paid_month_usd']) : !m);
+  }
   async function dashboard() {
     const kit = K();
     setPage('dashboard');
-    const r = await kit.requestView('?view=dashboard');
+    const r = await report('?view=dashboard', completeDashboard);
     if (!r) return;
     kit.state.can = r.can || kit.state.can;
     const can = kit.state.can, t = r.totals, money = r.money;
     const maxDay = Math.max(1, ...r.received.map((d) => d.lines));
+    const units = (parcels, cartons) => '<span data-parcels>' + U(num(parcels, 0)) + ' <span>پارسێلەکان</span></span> · <span data-cartons>' + U(num(cartons, 0)) + ' <span>کارتۆن</span></span>';
     const tile = (label, value, sub, cls = '') => '<div class="kpi ' + cls + '"><span>' + esc(label) + '</span><strong dir="ltr">' + esc(value) + '</strong>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
     const loadRow = (l, cells) => '<tr data-load="' + esc(l.id) + '" tabindex="0"><td><b>' + ltr(l.load_code) + '</b></td><td>' + kit.routeBadge(l) + '</td>' + cells + '</tr>';
     const v = kit.view();
     v.innerHTML = '<div class="gl gco">' + backBar('📊 داشبۆردی کارگۆ', 'کارگۆ · داشبۆرد · ' + r.today)
       + '<div class="grid-kpi gl-kpi">'
-      + tile('ڕیزی وەرگیراوی ئەمڕۆ', num(t.received_today_lines, 0), U(num(t.received_today_cartons, 0)) + ' کارتۆنی کۆددار')
+      + tile('ڕیزی وەرگیراوی ئەمڕۆ', num(t.received_today_lines, 0), units(t.received_today_parcels, t.received_today_cartons))
       + tile('بار لە وەرگرتندا', num(t.receiving_loads, 0))
       + tile('بار لە ڕێگا', num(t.in_transit_loads, 0), U(num(t.in_transit_boxes, 0)) + ' کارتۆن · ' + U(num(t.in_transit_kg) + ' kg'))
       + tile('ڕیزی چاوەڕێی کێشان لە هەولێر', num(t.awaiting_weigh, 0), '', t.awaiting_weigh ? 'gco-kpi-due' : '')
@@ -2708,8 +2774,8 @@
         + tile('پارەی وەرگیراوی ئەمڕۆ', usd(money.paid_today_usd), 'ئەم مانگە: ' + U(usd(money.paid_month_usd))) : '')
       + '</div>'
       + '<div class="two-col gl-two">'
-      + '<div class="card"><div class="card-head"><h3>وەرگرتنی 7 ڕۆژی ڕابردوو</h3><span class="muted">ڕیزی کاڵا · کڕیار · کارتۆنی کۆددار</span></div><div class="gco-days">'
-      + r.received.map((d) => '<div class="gco-day"><span>' + day(d.date) + '</span><span class="gco-daybar"><i style="width:' + Math.round(d.lines / maxDay * 100) + '%"></i></span><b>' + U(num(d.lines, 0)) + '</b><small>' + U(num(d.customers, 0)) + ' کڕیار · ' + U(num(d.cartons, 0)) + ' کارتۆن</small></div>').join('')
+      + '<div class="card"><div class="card-head"><h3>وەرگرتنی 7 ڕۆژی ڕابردوو</h3><span class="muted">ڕیزی کاڵا · کڕیار · پارسێل · کارتۆن</span></div><div class="gco-days">'
+      + r.received.map((d) => '<div class="gco-day"><span>' + day(d.date) + '</span><span class="gco-daybar"><i style="width:' + Math.round(d.lines / maxDay * 100) + '%"></i></span><b>' + U(num(d.lines, 0)) + '</b><small>' + U(num(d.customers, 0)) + ' <span>کڕیار</span> · ' + units(d.parcels, d.cartons) + '</small></div>').join('')
       + '</div></div>'
       + '<div class="card"><div class="card-head"><h3>🚚 بار لە ڕێگا</h3></div>' + (r.in_transit.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>نێردرا</th><th>ڕۆژ</th><th>کارتۆن</th><th>کێش</th></tr></thead><tbody>'
         + r.in_transit.map((l) => loadRow(l, '<td>' + kit.dispatchTime(l.shipped_at) + '</td><td><b>' + U(num(l.days_on_way, 0)) + '</b></td><td>' + num(l.boxes, 0) + '</td><td>' + U(num(l.dubai_weight_kg) + ' kg') + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە ڕێگا نییە</div>') + '</div>'
@@ -2739,5 +2805,5 @@
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
-  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, receiptList, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerCharacter: KEY_CHAR, weigh, weighLeft, typedNumber });
+  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, newSession, receiptList, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerCharacter: KEY_CHAR, weigh, weighLeft, typedNumber });
 })();
