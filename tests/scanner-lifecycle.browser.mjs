@@ -29,6 +29,7 @@ try {
             return reply([courier('49000000000041')]);
           }
           if (thorough) stats.full++;
+          if (['blank','focused'].includes(window.scanMode)) return reply([courier('49000000000041')]);
           if (window.scanMode === 'matrix') return reply([
             {rawValue:'49000000000045',format:'QRCode'}, {rawValue:'GC-340',format:'QRCode'}
           ]);
@@ -46,6 +47,12 @@ try {
         stats.ocr++;
         return {
           recognize: async () => {
+            if (['blank','focused'].includes(window.scanMode)) {
+              const count = ++window.reads;
+              // Preserve the full first sweep. Only change pixels after it.
+              if (count === 2 && window.scanMode === 'focused') window.focusPatch = true;
+              return {data:{text: count > 2 ? 'GC-240' : ''}};
+            }
             if (window.scanMode === 'paused') await new Promise(resolve => { window.releaseRead = resolve; });
             return {data: {text: 'GC-340'}};
           },
@@ -57,7 +64,7 @@ try {
         stats.cameras++;
         const sensor = document.createElement('canvas'), ctx = sensor.getContext('2d');
         sensor.width = 720; sensor.height = 1280;
-        const staticCamera = ['legacy', 'matrix'].includes(window.scanMode);
+        const staticCamera = ['legacy', 'matrix', 'blank', 'focused'].includes(window.scanMode);
         if (staticCamera) {
           ctx.fillStyle = window.testShade;
           ctx.fillRect(0, 0, sensor.width, sensor.height);
@@ -69,6 +76,10 @@ try {
           if (track.readyState === 'ended') { clearInterval(timer); return; }
           ctx.fillStyle = staticCamera ? window.testShade : (++i % 2 ? '#fff' : '#fefefe');
           ctx.fillRect(0, 0, sensor.width, sensor.height);
+          if (window.focusPatch) {
+            ctx.fillStyle = '#111';
+            ctx.fillRect(150, 418, 30, 24);
+          }
         }, 70);
         return stream;
       }}});
@@ -130,6 +141,7 @@ try {
     const proto = HTMLVideoElement.prototype;
     const quality = proto.getVideoPlaybackQuality;
     proto.getVideoPlaybackQuality = function () {
+      if (['blank','focused'].includes(window.scanMode)) return {totalVideoFrames: Math.floor(performance.now()/70)+1};
       if (window.scanMode === 'frozen') return {totalVideoFrames: 1, droppedVideoFrames: 0};
       return quality?.call(this);
     };
@@ -191,6 +203,34 @@ try {
   assert.equal(await page.evaluate(() => window.testTrack.readyState), 'ended');
   assert.deepEqual(errors, []);
   console.log('✓ A hidden and reopened tab ignores the outstanding OCR result and reads the current parcel exactly once');
+  // Even if the second reading of a strip could return a spurious GC, a
+  // frozen, empty recipient region stays missing. A focus change must still
+  // reach OCR after a fresh waybill decode, including on the next session.
+  for (const mode of ['blank', 'focused']) {
+    await page.evaluate(async mode => {
+      window.scanMode = mode;
+      window.testShade = '#fff';
+      window.focusPatch = false;
+      window.reads = 0;
+      window.scanStats.full = 0;
+      window.scanStats.calls.length = 0;
+      window.scanControl = await window.gcLabelReader.live({parcels:true,onCode(code, info) {
+        window.scanStats.calls.push({code, ...window.gcLabelReader.customerCheck('GC-340',info), reads:window.reads});
+        return true;
+      }});
+    },mode);
+    await page.waitForFunction(() => window.scanStats.calls.length > 0, null, {timeout:6000});
+    await page.evaluate(() => window.scanControl.stop());
+    const { calls, full } = await metrics();
+    assert.ok(full >= 2, 'two complete barcode reads precede a blank refocus result');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].code, '49000000000041');
+    assert.equal(calls[0].reason, mode === 'blank' ? 'missing' : 'other');
+    if (mode === 'blank') assert.equal(calls[0].reads, 2, 'identical empty crop only goes through OCR once');
+    else assert.deepEqual(calls[0].codes, ['GC-240']);
+    await page.evaluate(() => { window.focusPatch = false; });
+  }
+  console.log('✓ A repeated blank stays missing, and changed recipient pixels get a fresh reading');
   // Some live streams report zero counters for the entire session.
   // A timer firing, or a stalled frame callback, cannot be the second
   // sighting of a linear code. Verify recovery on a genuine pixel change.

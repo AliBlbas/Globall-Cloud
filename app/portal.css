@@ -746,10 +746,25 @@ main { padding: 24px 28px 48px; display: block; outline: none; }
   .fin-load-head { font-size:15px; }
   [data-view=finance] .kpi { padding:14px; }
 }
+.fin-receipt-tools { display:grid; grid-template-columns:minmax(0,1fr); gap:9px; margin:8px 0 14px; }
+.fin-receipt-tools .field, .fin-receipt-tools input { min-width:0; width:100%; }
+.fin-receipt-tools input { font-size:16px; min-height:46px; }
+.fin-receipt-pages { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; }
+.fin-receipt-pages [role=status] { flex:1; text-align:center; font-size:14px; color:var(--text-2); font-variant-numeric:tabular-nums; }
+.fin-receipt-tools .btn { padding-inline:10px; min-height:44px; }
+.fin-receipt-tools .btn:disabled { opacity:.55; }
 .cargo-payments summary { min-height: 44px; padding-block: 9px; cursor: pointer; font-weight: 800; }
 .cargo-payments ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
-.cargo-payments li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
-.cargo-payments li small { color: var(--text-2); }
+.cargo-payments li { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px; border-radius:12px; background:var(--surface-2); min-width:0; }
+.fin-receipt-info { display:grid; gap:3px; font-size:14px; line-height:1.5; font-variant-numeric:tabular-nums; min-width:0; overflow-wrap:anywhere; }
+.fin-receipt-info > div { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 9px; }
+.fin-receipt-info strong { font-size:17px; }
+.cargo-payments li small { color:var(--text-2); font-size:13px; }
+.cargo-payments li .btn { min-height:44px; min-width:72px; max-width:45%; padding:8px 10px; font-size:14px; white-space:normal; }
+.cargo-payments li .btn svg { width:17px; height:17px; }
+.cargo-payments li:has([aria-busy=true]) { flex-wrap:wrap; }
+.cargo-payments li .btn[aria-busy=true] { max-width:100%; }
+@media(min-width:900px) { .cargo-payments ul { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 
 /* ---------- Finance ---------- */
 .rate-result { display: grid; gap: 4px; padding: 16px; margin-top: 14px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--line); }
