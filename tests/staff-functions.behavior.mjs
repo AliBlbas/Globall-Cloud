@@ -896,8 +896,52 @@ ok('cargo carrier prices are saved under the cleaned type', r.status===200 && fi
 for (const [who, want] of [['operations',403],['finance',403],['warehouse_uae',403],['accountant',200],['super_admin',200]]) { reset(); r = await post(who, { action:'save_rate', data:{ item_type:'C.O.S', sell_usd_per_kg:4, carrier_usd_per_kg:3 } }); ok(`cargo price list save by ${who} -> ${want}`, r.status===want, JSON.stringify(r)) }
 reset(); r = await post('accountant', { action:'save_customer_rate', data:{ gc_code:'GC-1001', item_type:'SHEIN', sell_usd_per_kg:1.2 } })
 ok('cargo customer price is saved for the customer', r.status===200 && fixtures.__writes.some(w => w.table==='cargo_customer_rates' && w.op==='upsert' && w.v.directory_customer_id===C1 && w.v.sell_usd_per_kg===1.2), JSON.stringify(fixtures.__writes))
-reset(); r = await post('accountant', { action:'save_customer_rate', data:{ gc_code:'GC-1001', item_type:'SHEIN', sell_usd_per_kg:'' } })
-ok('cargo empty customer price removes it', r.status===200 && fixtures.__writes.some(w => w.table==='cargo_customer_rates' && w.op==='delete'), JSON.stringify(fixtures.__writes))
+{
+  const price={origin:'dubai',mode:'land',item_type:'SHEIN',gc_code:'GC-1001',sell_usd_per_kg:1.5,carrier_usd_per_kg:1.25}
+  for (const [action,key] of [['save_rate','carrier_usd_per_kg'],['save_rate','sell_usd_per_kg'],['save_customer_rate','sell_usd_per_kg']]) {
+    for (const invalid of [undefined, null, '', '  ', '-0.01', '0.001', '1e3', '1,000', 10000, '9٩٩۹٫۹۹۰', false, []]) {
+      reset(); r=await post('accountant',{action,data:{...price,[key]:invalid}})
+      ok('invalid '+action+' '+key+' rejected before writing '+JSON.stringify(invalid),r.status===400 && !fixtures.__writes.some(w=>['cargo_customer_rates','cargo_rate_card'].includes(w.table)),JSON.stringify(r))
+    }
+  }
+  reset(); r=await post('accountant',{action:'save_rate',data:{...price,sell_usd_per_kg:'٢٫۷۵',carrier_usd_per_kg:'0'}})
+  ok('an explicit zero carrier cost is valid',r.status===200 && fixtures.__writes.some(w=>w.table==='cargo_rate_card'&&w.v.sell_usd_per_kg===2.75&&w.v.carrier_usd_per_kg===0),JSON.stringify(r))
+  reset(); r=await post('accountant',{action:'save_customer_rate',data:{...price,sell_usd_per_kg:'۰,۰۰'}})
+  ok('a deliberately free customer rate is saved, never deleted',r.status===200 && fixtures.__writes.some(w=>w.table==='cargo_customer_rates'&&w.op==='upsert'&&w.v.sell_usd_per_kg===0),JSON.stringify(r))
+  reset(); fixtures.__insertErrors={cargo_rate_card:[{code:'23505'}]}
+  r=await post('accountant',{action:'save_rate',data:{...price,item_type:'SHINE',create_only:true}})
+  ok('adding an alias cannot replace an existing rate',r.status===409&&!fixtures.__writes.some(w=>w.table==='cargo_rate_card'&&w.op==='upsert'),JSON.stringify(r))
+  reset(); r=await post('accountant',{action:'save_rate',data:{...price,item_type:'FRUIT',create_only:true}})
+  ok('new type uses an insert',r.status===200&&fixtures.__writes.some(w=>w.table==='cargo_rate_card'&&w.op==='insert'&&w.v.item_type==='FRUIT'),JSON.stringify(r))
+  for(const [action,expect,status] of [
+    ['save_rate',{expected_price:1.5,expected_cost:1.25},200],
+    ['save_rate',{expected_price:1.5,expected_cost:1.24},409],
+    ['save_rate',{expected_price:1.4,expected_cost:1.25},409],
+    ['save_rate',{expected_price:1.5},400],
+    ['save_customer_rate',{expected_price:1.25},200],
+    ['save_customer_rate',{expected_price:1.24},409],
+    ['save_customer_rate',{expected_price:null},409],
+  ]) {
+    reset()
+    if(expect.expected_price===null) fixtures.__insertErrors={cargo_customer_rates:[{code:'23505'}]}
+    r=await post('accountant',{action,data:{...price,sell_usd_per_kg:1.78,...expect}})
+    ok('rate write checks '+action+' '+JSON.stringify(expect),r.status===status&&!fixtures.__writes.some(w=>w.op==='upsert'),JSON.stringify(r))
+  }
+  const remove={directory_customer_id:C1,origin:'dubai',mode:'land',item_type:'SHEIN',expected_price:1.25}
+  for (const [who,override,status] of [['warehouse_uae',{},403],['accountant',{origin:''},400],['accountant',{mode:''},400],
+    ['accountant',{expected_price:null},400],['accountant',{directory_customer_id:''},400],['accountant',{item_type:''},400],
+    ['accountant',{expected_price:0},409],['accountant',{origin:'china',mode:'sea'},409],['accountant',{item_type:'SHINE'},409],['accountant',{},200]]) {
+    reset(); fixtures.__eqs=[]
+    r=await post(who,{action:'remove_customer_rate',data:{...remove,...override}})
+    const removed=fixtures.__writes.some(w=>w.table==='cargo_customer_rates'&&w.op==='delete')
+    ok('explicit customer rate removal '+JSON.stringify(override)+' by '+who+' -> '+status,r.status===status && removed===(status===200||status===409),JSON.stringify(r))
+    if(status===200) {
+      const conditions=fixtures.__eqs.filter(w=>w.table==='cargo_customer_rates')
+      ok('delete matches the displayed customer, goods, route and amount',Object.entries({...price,directory_customer_id:C1,sell_usd_per_kg:1.25})
+        .filter(([k])=>k!=='gc_code'&&k!=='carrier_usd_per_kg').every(([k,v])=>conditions.some(w=>w.col===k&&w.val===v)),JSON.stringify(conditions))
+    }
+  }
+}
 reset(); fixtures.cargo_load_items[1].rate_usd_per_kg = null; r = await post('accountant', { action:'apply_rates', data:{ id:L2 } })
 ok('cargo apply prices fills only lines without a price', r.status===200 && r.body.updated===1, JSON.stringify(r))
 
