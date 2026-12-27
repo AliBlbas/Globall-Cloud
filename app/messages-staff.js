@@ -165,7 +165,6 @@ window.GCLocale?.register([
   ["هەموو کارتۆنەکان بارکراون، بەڵام سکان نەکراون","حُمّلت جميع الكراتين لكنها لم تُمسح","Every carton is loaded, but not scanned"],
   ["بارکۆدی هەندێک کارتۆن ناخوێندرێتەوە","باركود بعض الكراتين لا يُقرأ","Some barcodes cannot be read"],
   ["هۆکارێکی تر","سبب آخر","Another reason"],
-  ["گەڕانەوە بۆ سکان","العودة إلى المسح","Back to scanning"],
   ["هۆکارەکە هەڵبژێرە.","اختر السبب.","Choose the reason."],
   ["هۆکارەکە بنووسە (لانیکەم 5 پیت).","اكتب السبب (5 أحرف على الأقل).","Write the reason (at least 5 characters)."],
   ["سکان نەکراو","لم يُمسح","Not scanned"],
