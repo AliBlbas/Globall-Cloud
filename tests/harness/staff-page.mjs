@@ -3,10 +3,10 @@ import { createRequire } from 'node:module';
 import { installMocks, seedSession } from './mock-supabase.mjs';
 
 const playwright = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
-export function launchStaffBrowser() {
+export function launchStaffBrowser({ chromiumArgs = [] } = {}) {
   return process.env.GC_BROWSER_ENGINE === 'webkit'
     ? playwright.webkit.launch()
-    : playwright.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || process.env.GC_CHROMIUM_EXECUTABLE });
+    : playwright.chromium.launch({ args: chromiumArgs, executablePath: process.env.CHROMIUM_PATH || process.env.GC_CHROMIUM_EXECUTABLE });
 }
 
 // Chromium 141 can collect a Promise returned across CDP while it is loading
