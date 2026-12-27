@@ -19,7 +19,9 @@ try {
           queueMicrotask(() => this.onmessage({data: {ready: true}}));
         }
         terminate() {}
-        postMessage({id, probe, thorough}) {
+        postMessage({id, probe, thorough, width, height}) {
+          if (probe) window.scanProbeSize = [width, height];
+          if (thorough) window.scanFullSize = [width, height];
           const reply = codes => this.onmessage({data: {id, codes}});
           if (probe) {
             stats.probes++;
@@ -54,11 +56,11 @@ try {
       Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async () => {
         stats.cameras++;
         const sensor = document.createElement('canvas'), ctx = sensor.getContext('2d');
-        sensor.width = 620; sensor.height = 440;
+        sensor.width = 720; sensor.height = 1280;
         const staticCamera = ['legacy', 'matrix'].includes(window.scanMode);
         if (staticCamera) {
           ctx.fillStyle = window.testShade;
-          ctx.fillRect(0, 0, 620, 440);
+          ctx.fillRect(0, 0, sensor.width, sensor.height);
         }
         const stream = sensor.captureStream(15);
         const track = window.testTrack = stream.getVideoTracks()[0];
@@ -66,7 +68,7 @@ try {
         const timer = setInterval(() => {
           if (track.readyState === 'ended') { clearInterval(timer); return; }
           ctx.fillStyle = staticCamera ? window.testShade : (++i % 2 ? '#fff' : '#fefefe');
-          ctx.fillRect(0, 0, 620, 440);
+          ctx.fillRect(0, 0, sensor.width, sensor.height);
         }, 70);
         return stream;
       }}});
@@ -157,6 +159,8 @@ try {
   console.log('✓ A single stalled linear barcode is not accepted as two exposures');
   await page.waitForFunction(() => window.scanStats.probes >= 2 && window.scanStats.full >= 2);
   assert.deepEqual((await metrics()).calls, []);
+  assert.deepEqual(await page.evaluate(() => window.scanProbeSize), [720,400], 'the portrait probe keeps the full barcode width');
+  assert.deepEqual(await page.evaluate(() => window.scanFullSize), [720,1280], 'independent confirmation keeps every row');
   await page.evaluate(() => { window.scanMode = 'other'; });
   await page.waitForFunction(() => window.scanStats.calls.length > 0);
   assert.deepEqual((await metrics()).calls,[{code:'49000000000042',reason:'multiple'}]);

@@ -506,7 +506,7 @@
   // Draws (part of) the photo, scaled, turned clockwise by `rotate` quarter
   // turns. The crop is taken from the turned label, so "the top
   // 45%" stays the recipient block however the parcel lay.
-  function canvasOf(bmp, { crop = [0, 0, 1, 1], maxSide = MAX_SIDE, rotate = 0, enlarge = 1 } = {}) {
+  function canvasOf(bmp, { crop = [0, 0, 1, 1], maxSide = MAX_SIDE, rotate = 0, enlarge = 1, tilt = 0 } = {}) {
     const W = bmp.width, H = bmp.height, turn = ((rotate | 0) % 4 + 4) % 4;
     const [cx, cy, cw, ch] = cropOnPhoto(crop, turn);
     const sx = cx * W, sy = cy * H, sw = cw * W, sh = ch * H;
@@ -516,6 +516,18 @@
     c.width = turn % 2 ? h : w; c.height = turn % 2 ? w : h;
     const g = c.getContext('2d', { willReadFrequently: true });
     g.imageSmoothingQuality = 'high';
+    if (tilt && !turn) {
+      // The masked view is already upright. Project just the requested
+      // strip, about the centre of the full frame, into its final size.
+      // A wider retry always has the untouched source pixels available.
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, w, h);
+      g.scale(w / sw, h / sh);
+      g.translate(W / 2 - sx, H / 2 - sy);
+      g.rotate(-tilt);
+      g.drawImage(bmp, -W / 2, -H / 2);
+      return c;
+    }
     if (turn === 1) { g.translate(h, 0); g.rotate(Math.PI / 2); }
     else if (turn === 2) { g.translate(w, h); g.rotate(Math.PI); }
     else if (turn === 3) { g.translate(0, w); g.rotate(-Math.PI / 2); }
@@ -533,9 +545,8 @@
     const enlarge = options.crop && width < 840 ? Math.min(2.3, 1200 / width) : 1;
     // The first pass for an isolated recipient line is already a canvas
     // at the requested size. Keep it intact for a possible larger retry.
-    const direct = !options.crop && !options.rotate && (options.enlarge || enlarge) === 1
+    const direct = !options.crop && !options.rotate && !options.tilt && (options.enlarge || enlarge) === 1
       && image.getContext && Math.max(image.width,image.height) <= (options.maxSide || MAX_SIDE);
-    options.level?.();
     const c = direct ? image : canvasOf(image, { enlarge, ...options });
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     const header = new TextEncoder().encode('P5\n' + c.width + ' ' + c.height + '\n255\n');
@@ -897,7 +908,7 @@
     const guide = cy - 0.667 * span;
     if (span < 140 || guide < -0.13 * span) return { rows: [], tilt };
     const line = recipientLine(view, cx, guide, span);
-    const passes = line ? [{ image: line.image, psm: '7' }, { image: line.image, psm: '7', enlarge: 1.35 }] : [];
+    const passes = line ? [{ image: line.image, psm: '7', maxSide: 900 }, { image: line.image, psm: '7', enlarge: 1.35 }] : [];
     // A narrow strip decoded across a slanted barcode may have two
     // horizontal edges. In that case the long rule above the recipient
     // gives a better angle for the rest of the OCR copy of this frame.
@@ -958,20 +969,6 @@
     if (Math.abs(tilt) < 0.024) tilt = 0;
     let rows = [];
     if (longLabel) ({ rows, tilt } = recipientPasses(view, corners, tilt));
-    // The extracted J&T line is already level. Defer the full canvas
-    // rotation until the first OCR pass that actually needs it.
-    let levelled = false;
-    function level() {
-      if (levelled || !tilt) return;
-      levelled = true;
-      const copy = canvasOf(view);
-      ctx.fillRect(0, 0, view.width, view.height);
-      ctx.translate(view.width / 2, view.height / 2);
-      ctx.rotate(-tilt);
-      ctx.drawImage(copy, -view.width / 2, -view.height / 2);
-      ctx.resetTransform();
-      copy.width = 0;
-    }
     const portrait = view.height > view.width;
     let crop = portrait ? [0.04, 0.29, 0.84, 0.17] : [0.04, 0.20, 0.9, 0.22];
     if (corners?.length === 4 && /^(?:code_|itf|codabar)/.test(symbol.format)) {
@@ -1000,7 +997,7 @@
       passes.push({ image: view, crop, maxSide: 1200, enlarge: 1.85, psm: '11', confirmOnly: true });
     }
     passes.push({ image: view, maxSide: 1750, psm: '11' });
-    for (const pass of passes) if (pass.image === view) pass.level = level;
+    for (const pass of passes) if (pass.image === view) pass.tilt = tilt;
     return { view, passes };
   }
 
@@ -1429,14 +1426,14 @@
     return new Error('camera_unavailable');
   }
 
-  async function live({ onCode, onClose, host, parcels = false, capture = false, customerOnly = false, onManual, onOther, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
+  async function live({ onCode, onClose, host, intake, parcels = false, capture = false, customerOnly = false, onManual, onOther, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
     if (liveOpen) throw new Error('camera_busy');
     if (!root.navigator || !root.navigator.mediaDevices || typeof root.navigator.mediaDevices.getUserMedia !== 'function') throw new Error('camera_unavailable');
     const el = doc.createElement('div');
     el.className = 'gc-lr-live';
     el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', title);
     el.innerHTML = '<div class="gc-lr-live-top"><b class="gc-lr-live-title"></b><span class="gc-lr-live-count" aria-live="polite"></span>'
-      + '<button type="button" class="btn gc-lr-torch" hidden aria-pressed="false">🔦</button><button type="button" class="btn primary gc-lr-done">کۆتایی سکان</button></div>'
+      + '<button type="button" class="btn gc-lr-torch" hidden aria-pressed="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v5l-4 4v9H9v-9L5 8zM6 7h12M12 13v2"/></svg></button><button type="button" class="btn primary gc-lr-done">کۆتایی سکان</button></div>'
       + '<div class="gc-lr-live-view"><video playsinline muted autoplay></video><i class="gc-lr-live-frame" aria-hidden="true"></i><p class="gc-lr-live-hint"></p></div>'
       + '<div class="gc-lr-live-status" aria-live="polite"></div>';
     el.querySelector('.gc-lr-live-title').textContent = title;
@@ -1451,6 +1448,27 @@
       manual.textContent = 'دابینکردنی دستی';
       manual.addEventListener('click', () => { stop(); onManual(); });
       torchBtn.before(manual);
+    }
+    const lightLabel = () => {
+      torchBtn.setAttribute('aria-label', ({ar:'ضوء الكاميرا', en:'Camera light'})[root.GCLocale?.lang] || 'چرای کامێرا');
+    };
+    lightLabel();
+    root.addEventListener('gc:languagechange', lightLabel);
+    if (intake && parcels && !onManual) {
+      el.classList.add('gc-lr-intake');
+      const heading = el.querySelector('.gc-lr-live-title');
+      const owner = doc.createElement('bdi'), route = doc.createElement('span'), load = doc.createElement('bdi');
+      owner.translate = load.translate = false;
+      owner.textContent = intake.customer;
+      load.dir = 'ltr';
+      load.textContent = intake.load;
+      route.className = 'gc-lr-route';
+      route.append('بار ', load);
+      heading.replaceChildren(owner, route);
+      const controls = doc.createElement('div');
+      controls.className = 'gc-lr-controls';
+      controls.append(torchBtn, el.querySelector('.gc-lr-done'));
+      heading.parentNode.append(controls);
     }
     const inDialog=host?.matches?.('dialog[open]') && host.isConnected;
     const local=text=>root.GCLocale?.text(text)||text;
@@ -1469,6 +1487,37 @@
     let firstRead = null;            // linear codes need two matching exposures
     let requireFull = false;         // after a quick search, always confirm independently
     let checkedFrame = 0;
+    // Avoid sending a second full camera buffer to the worker while the
+    // same finished label is still in front of the lens. A changed sample
+    // resumes normal detection immediately. Bound the pause even if two
+    // bags look alike. Never use this sample as a barcode or a GC reading.
+    let restUntil = 0, restPixels = null, monitor;
+    let stripes;
+    function sampleScene(source) {
+      if (!monitor) {
+        const tile = doc.createElement('canvas');
+        tile.width = 128; tile.height = 112;
+        monitor = tile.getContext('2d', { willReadFrequently: true });
+      }
+      monitor.drawImage(source, 0, 0, 128, 112);
+      return monitor.getImageData(0, 0, 128, 112).data;
+    }
+    function restOnLabel(){
+      if (!parcels) return;
+      restPixels = sampleScene(canvas);
+      restUntil = Date.now() + 220;
+    }
+    function stillVisible() {
+      if (!restPixels || Date.now() >= restUntil) return false;
+      const frame = sampleScene(canvas);
+      // A change in a small part of the label is enough, e.g. the bars
+      // on two packages with the same return address and layout.
+      let n = 0;
+      for (let i=1;i<frame.length;i+=4) {
+        if (Math.abs(frame[i]-restPixels[i])>20 && ++n>=4) return false;
+      }
+      return true;
+    }
     let revision = 0, frameCallback = 0, lastExposure = null, resumeTimer = 0;
     // MediaStream.currentTime advances even when a camera is frozen. Count
     // presented frames, not timer callbacks. Older players may have no
@@ -1537,7 +1586,7 @@
       // html is built by the caller from escaped values.
       setStatus(html, tone) { replyEl.innerHTML = html; replyTone = tone; paintStatus(); },
       setCount(textValue, awaiting = '') {
-        countEl.textContent = textValue || '';
+        if (countEl.textContent !== (textValue || '')) countEl.textContent = textValue || '';
         if (awaiting === pendingCode) return;
         pendingCode = awaiting;
         paintStatus();
@@ -1547,13 +1596,13 @@
         }
       },
       // Let a code be read again (its upload failed, so the carton must be scanned again).
-      forget(code) { sent.delete(code); declined.delete(code); lastSeen.delete(code); },
+      forget(code) { restUntil = 0; sent.delete(code); declined.delete(code); lastSeen.delete(code); },
       stop,
     };
 
     function flash(tone) {
       frame.classList.remove('hit', 'again', 'queued');
-      void frame.offsetWidth;            // restart the animation
+      if (tone !== 'queued') void frame.offsetWidth; // queued is a steady border
       frame.classList.add(tone);
     }
     const setHint = text => {
@@ -1575,12 +1624,13 @@
       if (declined.has(code)) {
         const last = declined.get(code);
         declined.set(code, now);
-        if (now - last < 1500) return;
+        if (now - last < 1500) { restOnLabel(); return; }
         declined.delete(code);
       }
       if (sent.has(code)) {
         const last = lastSeen.get(code) || 0;
         lastSeen.set(code, now);
+        restOnLabel();
         if (now - last > 2500) { flash('again'); setHint(code + ' — پێشتر لەم سکانەدا خوێندراوەتەوە.'); }
         return;
       }
@@ -1632,10 +1682,12 @@
       }
       if (wanted === false || wanted === 'skip') {
         declined.set(code, Date.now());
+        if (!secondary) restOnLabel();
         if (!secondary) { flash('again'); setHint('تۆمار نەکرا. پارسێلی دواتر پیشان بدە.'); }
         return;
       }
       sent.add(code); lastSeen.set(code, Date.now());
+      restOnLabel();
       // A reopened camera starts with a fresh set of codes. A carton
       // already received in this session is still a warning, not a save.
       const warned = replyTone === 'warn' || replyTone === 'bad';
@@ -1733,6 +1785,11 @@
       if (!w || !h) return;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       g.drawImage(video, 0, 0, w, h);
+      if (!firstRead && !requireFull && stillVisible()) {
+        lastExposure = stamp;
+        return;
+      }
+      restPixels = null;
       // A timer can complete a missed probe on the same image (e.g. a
       // QR-only label), but cannot confirm a prior linear sighting. If a
       // counter appears or disappears mid-stream, start a new pair.
@@ -1748,7 +1805,19 @@
       if (!thorough && parcels && decoder) {
         requireFull = true;
         try {
-          const hint = selectBarcode(await decoder.decode(canvas, false, true), true);
+          // Keep every column of a waybill. Only the search pass can
+          // sample fewer rows. Never use it for OCR or the final read.
+          let search = canvas;
+          if (h > 650 && h > w) {
+            stripes ||= doc.createElement('canvas');
+            if (stripes.width !== w || stripes.height !== 400) {
+              stripes.width = w; stripes.height = 400;
+            }
+            const ctx = stripes.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(canvas, 0, 0, w, 400);
+            search = stripes;
+          }
+          const hint = selectBarcode(await decoder.decode(search, false, true), true);
           if (!current(id) || reviewing) return;
           if (hint.multiple) {
             setHint('زیاتر لە یەک ژمارەی گەیاندن هەیە. تەنها یەک پارسێل پیشان بدە.');
@@ -1790,7 +1859,7 @@
       // Work on the latest frame immediately when a new one was presented
       // during decoding. Otherwise wait for the camera, with a watchdog on
       // players where the frame callback occasionally stops firing.
-      const waiting = firstRead || requireFull;
+      const waiting = firstRead || requireFull || restPixels;
       const remaining = () => Math.max(0, (waiting ? 32 : 66) - (Date.now() - t0));
       const latest = exposure();
       const fresh = latest !== null && latest !== lastExposure;
@@ -1900,6 +1969,7 @@
       revision++;
       clearTimeout(resumeTimer);
       firstRead = null;
+      restPixels = null;
       requireFull = false;
       // Do not process the last frame presented before leaving the tab.
       lastExposure = exposure();
@@ -1922,11 +1992,15 @@
       video.pause();
       video.srcObject = null;
       if (sample) sample.canvas.width = 0;
+      if (monitor) monitor.canvas.width = 0;
+      if (stripes) stripes.width = 0;
+      restPixels = null;
       el.remove();
       if(inDialog) host.removeEventListener('close',stop);
       doc.removeEventListener('keydown', onKey, true);
       doc.removeEventListener('visibilitychange', onVisible);
       root.removeEventListener('pagehide', stop);
+      root.removeEventListener('gc:languagechange', lightLabel);
       liveOpen = null;
       try { onClose && onClose(); } catch { /* ignore */ }
     }

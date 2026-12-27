@@ -295,8 +295,10 @@ const surfaceChecks = [
       && lr.includes('stamp === null && !changedPixels(canvas) && !presented') && lr.includes('tick(id === revision)')
       && lr.includes("flash(pendingCode ? 'queued' : warned ? 'again' : 'hit')") && lr.includes("!pendingCode || replyTone !== 'ok'")
       && read('tests/harness/parcel-run.mjs').includes('function runBurst(')
-      && lr.includes('await decoder.decode(canvas, false, true)') && lr.includes('const symbol = await readFrame(canvas, thorough || requireFull)')
+      && lr.includes('let search = canvas;') && lr.includes('ctx.drawImage(canvas, 0, 0, w, 400)')
+      && lr.includes('await decoder.decode(search, false, true)') && lr.includes('const symbol = await readFrame(canvas, thorough || requireFull)')
       && existsSync(join(ROOT, 'tests/scanner-lifecycle.browser.mjs'))
+      && read('scripts/test-warehouse-release.sh').includes('scanner-lifecycle')
       && existsSync(join(ROOT, 'tests/cargo-customer-check.browser.mjs')) && ops.includes("if (LR.isShopOrder?.(code)) return { code, skip: 'order' };")
       && ops.includes("kind === 'prealert_other_customer'") && ops.includes("kind === 'duplicate_parcel'") && (ops.match(/scannerInput\(input, /g) || []).length >= 3
       && ops.includes('push(before ? { ...before, retry: true } :') && existsSync(join(ROOT, 'tests/cargo-bulk-scan.browser.mjs'))

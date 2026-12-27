@@ -17,9 +17,9 @@ for engine in chromium webkit; do
   export GC_BROWSER_ENGINE="$engine" GC_BROWSER_ENGINES="$engine"
   echo "Checking customer session switching on $engine"
   timeout 90 node tests/e2e/customer-session-switch.mjs
-  for suite in account-navigation staff-start-steady staff-security hardware-scanner barcode-fallback carton-packing warehouse-stock warehouse-offline work-queue \
+  for suite in account-navigation staff-start-steady staff-security hardware-scanner scanner-lifecycle barcode-fallback carton-packing warehouse-stock warehouse-offline work-queue \
     outbound-loading loading-network cargo-responsive erbil-receipt erbil-receipt-manifest erbil-weigh erbil-register erbil-network \
-    portal-invitations portal-activation customer-accounts customer-directory customer-inbox staff-inbox portal-erbil-receipt portal-large-account portal-network portal-finance customer-journey erbil-instructions \
+    portal-invitations portal-activation customer-accounts customer-directory customer-inbox staff-inbox portal-erbil-receipt portal-large-account portal-network portal-finance finance-balances customer-journey erbil-instructions \
     iraq-delivery customer-shortcuts customer-delivery staff-dispatch staff-readability portal-simple portal-address device-alerts portal-settings whatsapp-preferences portal-readability public-readability public-pages; do
     echo "Checking $suite on $engine"
     timeout 180 node "tests/$suite.browser.mjs"
