@@ -61,20 +61,10 @@
     return shell;
   }
 
-  function getCustomerFromRow(button) {
-    const row = button.closest('tr');
-    if (!row) return null;
-    const codeCell = $('[data-label="GC"]', row);
-    const name = $('.customer-name b', row);
-    const email = $('.customer-name small', row);
-    const phoneCell = $('[data-customer-phone]', row);
-    return {
-      id: button.getAttribute('data-customer-bind') || '',
-      code: (codeCell && codeCell.textContent || '').trim(),
-      name: (name && name.textContent || '').trim(),
-      email: (email && email.textContent || '').trim(),
-      phone: (phoneCell && phoneCell.textContent || '').trim()
-    };
+  // The customer's window writes these on its button.
+  function getCustomer(button) {
+    const { customerBind: id, code = '', name = '', email = '', phone = '' } = button.dataset;
+    return { id, code, name, email, phone };
   }
 
   async function getSession() {
@@ -119,7 +109,7 @@
         '<div class="gc-customer-link-credential"><span>GC Code · ناسنامەی چوونەژوورەوە</span><code id="gcCustomerLinkCode" dir="ltr">' + esc(code) + '</code><button class="btn" type="button" id="gcCopyLinkCode">کۆپی کۆد</button></div>' +
         (linkedExisting
           ? '<div class="gc-customer-link-credential"><span>ئیمەیلی هەژماری پێشوو</span><code id="gcCustomerLinkEmail" dir="ltr">' + esc(email) + '</code><button class="btn" type="button" id="gcCopyLinkEmail">کۆپی ئیمەیل</button></div>'
-          : '<div class="gc-customer-link-credential"><span>ڕێگای چوونەژوورەوە</span><strong dir="ltr">GC Code + Password</strong></div>') +
+          : '<div class="gc-customer-link-credential"><span>ڕێگای چوونەژوورەوە</span><strong>GC Code + Password</strong></div>') +
         (password
           ? '<div class="gc-customer-link-credential"><span>وشەی نهێنیی کاتی</span><code id="gcCustomerLinkPassword" dir="ltr">' + esc(password) + '</code><button class="btn" type="button" id="gcCopyLinkPassword">کۆپی وشەی نهێنی</button></div>'
           : '<div class="gc-customer-link-existing-password"><strong>وشەی نهێنیی پێشوو پارێزراوە.</strong><span>کڕیار بە هەمان وشەی نهێنیی هەبووی دەچێتە ژوورەوە؛ هیچ وشەیەکی نوێ دروست نەکراوە.</span></div>') +
@@ -133,7 +123,9 @@
         '</p>' +
         '<a class="btn primary gc-customer-workspace-link" href="/#auth" target="_blank" rel="noopener noreferrer">کردنەوەی کۆنسۆڵی کڕیار ↗</a>' +
       '</div>',
-      '<button class="btn primary" id="gcRefreshCustomers">تەواو · نوێکردنەوەی لیستی کڕیار</button><button type="button" class="btn" data-gc-bind-close>داخستن</button>');
+      '<button type="button" class="btn" data-gc-bind-close>داخستن</button>');
+    // The customers page behind this window marks the row.
+    window.dispatchEvent(new CustomEvent('gc:accounts-changed'));
     const copyText = async (value) => {
       if (!value) throw new Error('هیچ زانیارییەک بۆ کۆپی نییە.');
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -166,7 +158,6 @@
         catch (error) { toast(error.message || 'کۆپی سەرکەوتوو نەبوو.', 'bad'); }
       });
     }
-    $('#gcRefreshCustomers', modal).addEventListener('click', () => window.location.reload());
   }
 
   function openBindForm(customer) {
@@ -179,7 +170,7 @@
       '<div class="gc-customer-bind-intro">ئەم کردارە هەژماری Authی کڕیار بە GC Code ـەکەی دەبەستێتەوە. تەنها دوای پشتڕاستکردنەوەی ناسنامە و هەژماری ئیمەیلی کڕیار بەردەوام بە.</div>' +
       '<section class="gc-customer-bind-identity">' +
         '<div><span>GC Code</span><strong dir="ltr">' + esc(safeCode) + '</strong></div>' +
-        '<div><span>ناوی کڕیار</span><strong>' + esc(customer.name || '—') + '</strong></div>' +
+        '<div><span>ناوی کڕیار</span><strong translate="no" dir="auto">' + esc(customer.name || '—') + '</strong></div>' +
         '<div><span>ئیمەیلی تۆمارکراو</span><strong>' + esc(customer.email || 'تۆمار نەکراوە') + '</strong></div>' +
         '<div><span>مۆبایل</span><strong dir="ltr">' + esc(customer.phone || 'تۆمار نەکراوە') + '</strong></div>' +
       '</section>' +
@@ -273,11 +264,6 @@
     if (!button || !document.body.classList.contains('gc-staff-os-shell')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    const customer = getCustomerFromRow(button);
-    if (!customer) {
-      toast('تۆماری کڕیار نەدۆزرایەوە؛ دووبارە هەوڵ بدە.', 'bad');
-      return;
-    }
-    openBindForm(customer);
+    openBindForm(getCustomer(button));
   }, true);
 })();

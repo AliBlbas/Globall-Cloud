@@ -89,6 +89,27 @@ activation form and the help under the sign-in button.
       number and no alarm about 1,027; Admin does not see the line; the number falls after a link was made.
 - [x] Implement. Commit.
 
+### Task 4b: The customers page
+
+**Files:** Modify `staff-os-v5-20261017.js` (`renderCustomers`, `customerDetail`, `customerCode`), `gc-staff-customer-onboarding-20261213.js`
+(`inject`, `openAccounts(wanted)`, the event after a new link or number), `gc-staff-customer-bridge-20261019.js` (`getCustomer`),
+`app/staff-workspace.css`, `gc-staff-mobile-dock-20261016.css`, `staff-os-v5.css`, `app/messages-staff.js`; Create
+`tests/customer-directory.browser.mjs`, added to `scripts/test-warehouse-release.sh`.
+
+**Produces:** `[data-customer-bind]` in the customer's window carries `data-code`, `data-name`, `data-email` and `data-phone` for the older
+account window; `[data-gco-find]` beside `[data-gco-open=accounts]`; `.gc-more[aria-expanded]` + `.gc-more-tools`; the event
+`gc:accounts-changed`, after which the list is read again in place.
+
+- [x] Tests first: place of the search and the first row at 390 px; height of a card; a table from 1,180 px; one coloured
+      button; the tools under "زیاتر" on a phone, all visible on a computer; a tap anywhere on a row opens the window; the
+      actions of the window for Super Admin, Admin and warehouse staff; the link opens the short list with this customer;
+      the temporary password still knows the right customer; delete still asks for the code; the seven spellings of a
+      number; search, filter, order, page and place stay after an edit and after a new link; a failed reading keeps the rows;
+      three languages, two themes, 320 to 1,600 px. `staff-inbox` passes unchanged.
+- [x] The older account window (temporary password): its check box is visible, names and values are apart, the customer's
+      name is not translated, and closing it marks the row instead of loading the page again.
+- [x] Implement. Commit.
+
 ### Task 5: The customer's side
 
 **Files:** Modify `index.html`, `app/portal.js`, `app/portal.css`, `app/messages-portal.js`; Test

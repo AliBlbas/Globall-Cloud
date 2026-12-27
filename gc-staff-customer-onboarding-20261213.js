@@ -645,7 +645,10 @@
         toast(invitationText(err?.status === 409 ? 'phoneAgain' : apply ? 'phoneUnconfirmed' : 'phoneRead'), 'bad');
       } finally {
         P.busy = P.saving = false;
-        if (apply) setLocked(false);
+        if (apply) {
+          setLocked(false);
+          window.dispatchEvent(new CustomEvent('gc:accounts-changed'));
+        }
         if (btn?.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = label; }
         $('[data-gco-preview]').disabled = P.reading;
       }
@@ -1347,13 +1350,13 @@
             I.selected.delete(c.id);
             I.links.set(c.id, link);
           }
-          window.dispatchEvent(new CustomEvent('gc:accounts-changed'));
           done += chunk.length;
           step();
           if (I.errors.length) break;
         }
       } finally {
         I.busy = false;
+        window.dispatchEvent(new CustomEvent('gc:accounts-changed'));
         if (current()) {
           progress.hidden = true;
           I.confirmed.clear();
@@ -1373,24 +1376,31 @@
   const PLACE_NAMES = { erbil: 'کۆگای هەولێر', way: 'لە ڕێگا', dubai: 'کۆگای دوبەی', china: 'کۆگای چین', usa: 'کۆگای ئەمریکا', delivered: 'گەیەندراوە' };
   const FOUND_LIMIT = 20;
 
-  async function openAccounts() {
+  // `wanted`: a customer's code. The window then opens with this customer alone.
+  async function openAccounts(wanted = '') {
     const actorId = window.gcStaffIdentity?.id;
     if (!actorId || !isSuperAdmin()) return;
     const store = madeBy(actorId);
-    const A = { short: [], all: null, q: '', page: 0, reading: false };
+    const A = { short: [], all: wanted ? [] : null, q: wanted, page: 0, reading: false };
     const loading = '<span class="gco-spinner" aria-hidden="true"></span> بارکردنی لیستی کڕیاران…';
     const m = openModal('هەژمار بۆ کڕیاران', 'کڕیاران', '<div data-gco-body></div>');
     m.classList.add('gco-onboarding');
     const body = m.querySelector('[data-gco-body]');
     const $ = (s) => body.querySelector(s);
     const rowOf = (id) => $('[data-gca="' + id + '"]');
-    // Another window made a link or finished a request that began here before it was closed.
-    const changed = async (e) => {
-      if (e.detail?.from === m || !current()) return;
+    // A request that began in a window that was closed meanwhile has made a link.
+    const changed = async () => {
+      if (!current()) return;
       try { await load(); } catch { /* the rows on the screen stay */ }
       if (current() && $('[data-gca-list]')) draw();
     };
     window.addEventListener('gc:accounts-changed', changed);
+    // The page under this window reads its list again once, when the window is closed.
+    let news = false;
+    const tell = () => {
+      if (current()) news = true;
+      else window.dispatchEvent(new CustomEvent('gc:accounts-changed'));
+    };
     const current = watchOperator(m, () => {
       if (!current() || !$('[data-gca-list]')) return;
       drawn.clear();
@@ -1400,6 +1410,7 @@
       window.removeEventListener('gc:accounts-changed', changed);
       A.short = [];
       A.all = null;
+      if (news) window.dispatchEvent(new CustomEvent('gc:accounts-changed'));
     });
 
     const read = async (data) => {
@@ -1517,7 +1528,7 @@
         result = takeLink(c, res?.results, store, renew);
       } catch { /* the link may exist: the list is read again below */ }
       store.busy = '';
-      window.dispatchEvent(new CustomEvent('gc:accounts-changed', { detail: { from: m } }));
+      tell();
       if (!current()) return;
       const { link, status, reason } = result;
       if (link) {
@@ -1577,6 +1588,7 @@
       if (form.isConnected) input.disabled = button.disabled = false;
       toast(result.saved || result.problem, result.saved ? 'ok' : 'bad');
       if (!result.saved) return;
+      tell();
       for (const rows of [A.short, A.all]) if (rows) locateSharedNumbers(rows);
       draw();
       focusRow(id);
@@ -1607,7 +1619,7 @@
       if (!current()) return;
       body.className = 'gco-invites gco-accounts';
       body.innerHTML =
-        '<div class="gco-toolbar"><input class="field" type="search" data-gco-q placeholder="گەڕان بە GC / ناو / ژمارە" aria-label="گەڕان بە کڕیار" autocomplete="off" dir="auto">' +
+        '<div class="gco-toolbar"><input class="field" type="search" data-gco-q placeholder="گەڕان بە GC / ناو / ژمارە" aria-label="گەڕان بە کڕیار" autocomplete="off" dir="auto" value="' + esc(A.q) + '">' +
           '<button type="button" class="btn" data-gco-open="invites">هەموو کڕیاران</button></div>' +
         '<p class="gca-note" data-gca-note role="alert" hidden></p>' +
         '<p class="gca-lead" data-gca-lead></p>' +
@@ -1623,9 +1635,10 @@
     if (!isSuperAdmin()) return;
     const bar = document.querySelector('.customer-control-hero .actions');
     if (!bar || bar.querySelector('[data-gco-open]')) return;
-    bar.insertAdjacentHTML('beforeend',
-      '<button class="btn primary" type="button" data-gco-open="accounts">هەژمار بۆ کڕیاران</button>' +
-      '<button class="btn" type="button" data-gco-open="phones" title="هاوردەی ژمارەی مۆبایل لە Excel یان لیست">هاوردەی ژمارەکان</button>');
+    const more = bar.querySelector('.gc-more');
+    if (!more) return;
+    more.insertAdjacentHTML('beforebegin', '<button class="btn" type="button" data-gco-open="accounts">هەژمار بۆ کڕیاران</button>');
+    more.nextElementSibling.insertAdjacentHTML('beforeend', '<button class="btn" type="button" data-gco-open="phones" title="هاوردەی ژمارەی مۆبایل لە Excel یان لیست">هاوردەی ژمارەکان</button>');
   }
 
   document.addEventListener('click', (e) => {
@@ -1633,7 +1646,7 @@
     if (!b) return;
     e.preventDefault();
     if (!isSuperAdmin()) { toast('تەنها Super Admin دەتوانێت کڕیاران بانگهێشت بکات.', 'bad'); return; }
-    ({ accounts: openAccounts, phones: openPhones, invites: openInvites })[b.dataset.gcoOpen]?.();
+    ({ accounts: openAccounts, phones: openPhones, invites: openInvites })[b.dataset.gcoOpen]?.(b.dataset.gcoFind);
   });
 
   let queued = false;

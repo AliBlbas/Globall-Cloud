@@ -378,9 +378,11 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
       canViewFinance: () => false,
       openModal: (title,body,footer) => {
         if (!modals.length) check('customer details render the real QR button and a dedicated shipment panel',
-          footer.includes('id="customerQRBtn"') && body.includes('data-profile-activity'))
+          body.includes('id="customerQRBtn"') && body.includes('data-profile-activity'))
         modals.push(title)
+        return { querySelector: selector => ['h2', '[data-customer-edit]', '#customerQRBtn'].includes(selector) ? element(selector) : null }
       },
+      isSuperAdmin: () => false,
       closeModal: () => {},
       finPick: (ckb,ar,en)=>en, finDate:String,
       showProfileActivity: (card,customer)=>{ check('the profile is requested for this customer ID',customer.id===7) },
@@ -393,7 +395,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     vm.runInContext(`${detail}\n${qr}`, context, { filename: 'staff-os-v5-20261017.js' })
     await context.customerDetail(7)
     let clickError = null
-    try { element('customerQRBtn').onclick() } catch (error) { clickError = error }
+    try { element('#customerQRBtn').onclick() } catch (error) { clickError = error }
     check('the QR / Barcode button in customer details opens that customer\'s code',
       !clickError && modals.at(-1) === 'GC Identity · GC-007', clickError ? clickError.message : `modals: ${modals.join(' | ')}`)
   }

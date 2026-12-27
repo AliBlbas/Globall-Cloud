@@ -559,10 +559,10 @@ async function home() {
   const before = asked('invites').length;
   await send(501).click();
   await whatsapp(501).waitFor();
-  await page.waitForFunction(() => /4 کڕیار/.test(document.querySelector('.gc-dashboard-priority [data-gco-open=accounts]')?.textContent));
-  assert.equal(asked('invites').length, before + 1, 'read once more, not the whole page');
   await whatsapp(501).click();
   await closeList();
+  await page.waitForFunction(() => /4 کڕیار/.test(document.querySelector('.gc-dashboard-priority [data-gco-open=accounts]')?.textContent));
+  assert.equal(asked('invites').length, before + 1, 'read once more, when the window closes, and not the whole page');
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.gcoOpen), 'accounts', 'the cursor comes back to the line');
   // Nobody is left: the line goes by itself.
   await line().click();
@@ -570,9 +570,9 @@ async function home() {
   fixtures.gc_erbil_receipt_lines = fixtures.gc_erbil_receipt_lines.filter(l => l.directory_customer_id === id(505));
   await send(505).click();
   await whatsapp(505).waitFor();
+  await closeList();
   await priority().getByText('لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.').waitFor();
   assert.equal(await line().count(), 0);
-  await closeList();
   await finish();
   // Nobody else is asked, and nobody else sees it.
   await started({tab: 'overview', overrides: {'fn:staff-auth-verify': {authorized: true, staff: {...staffProfile(), role: 'admin'}}}});

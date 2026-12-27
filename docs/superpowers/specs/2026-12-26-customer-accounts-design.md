@@ -41,6 +41,26 @@ button with a count on the staff home page open it. Each row: GC code, name, pho
   line they cannot act on.
 - Super Admin only, as today.
 
+## The customers page (added 27 December)
+
+Measured after the 17 changes of 26 December, with 1,042 customers on a phone of 390 px: the search stands 1,070 px down,
+the first customer at 1,326 px, every card is 390 px high and has a red delete button across it. In the live directory
+nobody has a manager, nobody is inactive, nobody has an email address, 5 have a WhatsApp number, 231 a phone number and
+65 an account; all of this is written on every card, mostly as "missing".
+
+- Order: title with the numbers and the buttons, search and filters, list. The yellow box "1,013 active customers without
+  an account" goes: most of them will never need one, and "هەژمار بۆ کڕیاران" opens those who do.
+- One coloured button, "+ کڕیاری نوێ". On a phone "هەژمار بۆ کڕیاران" stands beside it and the rest is under "زیاتر".
+  On a computer all of them stay visible.
+- A row shows code, name, phone number, loads, what is owed, and a mark for an account or an inactive customer. What
+  nobody has is not shown. From 1,180 px the list is a table, below that short cards. The whole row opens the customer.
+- Everything that can be done stands in the customer's window: edit, send a link (the short list with this customer), QR
+  code; under "زیاتر" the rarer facts, the customer console, the account with a temporary password and delete. Who may do
+  what does not change.
+- A number is found however it is written: 0750…, 750…, +964 750…, 00964…, also for the Emirates.
+- After saving, the list stays as it was: same search, filter, order and page. A new link or number changes its row.
+- The pages of the list are turned at its end, where the reader is, and start at the top again.
+
 ## The message
 
 Short, no emojis, in the language of the console:

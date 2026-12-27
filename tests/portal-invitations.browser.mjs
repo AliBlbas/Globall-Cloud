@@ -151,6 +151,7 @@ async function checkPhoneReview() {
   const file=async rows=>get('file').setInputFiles({name:'contacts.csv',mimeType:'text/csv',buffer:Buffer.from('GC,Phone\n'+rows)});
   const blocked=()=>assert.equal(fixtures.__writes.length,0);
   await setSiteLanguage(p,'en');
+  await p.locator('.customer-control-hero .gc-more').click();
   await p.locator('[data-gco-open=phones]').first().click();
   await paste.fill('GC-204 +12025550160 / +12025550161\nGC-204,GC-201,+12025550162');
   await check();

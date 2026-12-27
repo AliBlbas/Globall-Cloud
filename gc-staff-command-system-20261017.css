@@ -404,12 +404,6 @@ body.gc-staff-os-shell #app .modal {
 }
 body.gc-staff-os-shell #app .modal-head { align-items: center; }
 body.gc-staff-os-shell #app .modal-head h2 { color: #f1faff; line-height: 1.55; overflow-wrap: anywhere; }
-body.gc-staff-os-shell #app .customer-control-hero { gap: 16px; padding: 17px; border-radius: 20px; }
-body.gc-staff-os-shell #app .customer-control-kpi {
-  border: 1px solid rgba(126,195,232,.15);
-  border-radius: 16px;
-  background: linear-gradient(150deg, rgba(12,39,61,.92), rgba(4,19,32,.98));
-}
 body.gc-staff-os-shell #app .gc-customer-bridge-panel {
   display: grid;
   gap: 14px;
