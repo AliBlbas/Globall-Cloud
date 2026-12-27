@@ -113,7 +113,9 @@ function download(blob,batch,range){
   link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
+let leftover=null;
 function printPages(pages,signal){
+  leftover?.();
   const root=document.documentElement;
   const sheet=document.createElement('div'),style=document.createElement('style');
   sheet.id='gciThermalSheet';sheet.translate=false;
@@ -124,10 +126,12 @@ function printPages(pages,signal){
     section.append(vector(page));
     sheet.append(section);
   }
+  let timer;
   function tidy(){
+    leftover=null;
+    clearTimeout(timer);
     root.classList.remove('gci-printing');
     sheet.remove();style.remove();
-    window.removeEventListener('afterprint',tidy);
     window.removeEventListener('pointerdown',tidy,true);
     window.removeEventListener('keydown',tidy,true);
     signal.removeEventListener('abort',tidy);
@@ -136,11 +140,14 @@ function printPages(pages,signal){
   document.body.append(sheet);
   root.classList.add('gci-printing');
   signal.addEventListener('abort',tidy,{once:true});
-  window.addEventListener('afterprint',tidy,{once:true});
-  // Some mobile browsers omit afterprint.
-  window.addEventListener('pointerdown',tidy,{capture:true,once:true});
-  window.addEventListener('keydown',tidy,{capture:true,once:true});
+  leftover=tidy;
   try{window.print()}catch(e){tidy();throw e}
+  // An iPhone reports the end of printing while its print window is still open and draws the page again when the paper
+  // is changed there. The labels stay, unseen, until the page is touched.
+  if(leftover===tidy)timer=setTimeout(()=>{
+    window.addEventListener('pointerdown',tidy,{capture:true,once:true});
+    window.addEventListener('keydown',tidy,{capture:true,once:true});
+  },600);
 }
 
 function controls(v,order,combined){

@@ -85,6 +85,8 @@ Safari's engine showed the same kind of faults elsewhere. The look and the addre
   A box as high as the paper (297 mm) gave an empty second sheet. Safari prints no colour behind the page, so a shadow of the
   invoice, which takes no room, fills the sheet of the dark and gold looks.
 - **Cargo account, load list, management report.** The sheet stays until the page is touched; two quick taps print once.
+- **Delivery label for another city** (on the site since 26 December). It left the page as soon as the phone reported the end of
+  printing, so an iPhone could print the dashboard instead. It now stays until the page is touched. Its look is unchanged.
 - **Customer code.** Only the codes are printed, not the page behind the window. The QR code is drawn as lines (SVG): a canvas
   came out as a black square.
 - **Pictures.** `content-visibility:auto` lets a browser skip pictures that are off the screen. Safari skipped them on paper

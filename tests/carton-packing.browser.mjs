@@ -196,8 +196,22 @@ try{
     await page.waitForFunction(n=>window.prints.length===n,index+1);
     const print=await page.evaluate(()=>window.prints.at(-1));
     assert.deepEqual(print,{code,count:'7 PARCELS',labels:1,qr:true,bars:true,size:'gcs-s-'+size});
+    // The native iOS print sheet can issue afterprint before making its
+    // snapshot (including after Paper Size changes). Keep labels isolated.
+    await page.waitForTimeout(750);
+    await page.emulateMedia({media:'print'});
+    assert.equal(await el('#gcStickerSheet').count(),1);
+    assert.equal(await el('#gcStickerSheet article').count(),1);
+    assert.equal(await el('#gcStickerSheet .gcs-code').textContent(),code);
+    const printed=await page.evaluate(()=>[...document.body.children].filter(n=>getComputedStyle(n).display!=='none'&&n.getBoundingClientRect().height>0).map(n=>n.id));
+    assert.deepEqual(printed,['gcStickerSheet']);
+    await page.emulateMedia({media:'screen'});
+    assert.equal(await el('#gcStickerSheet').isVisible(),false);
+
   }
   await button('[data-pack-new]');
+  assert.equal(await el('#gcStickerSheet').count(),0);
+  assert.equal(await el('#gcStickerPage').count(),0);
   await el('[data-packed-id]').waitFor();
   assert.equal(await el('[data-pack-check]').count(),1);
   await read(keys[0]);await failure();

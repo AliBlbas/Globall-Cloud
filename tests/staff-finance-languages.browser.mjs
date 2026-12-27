@@ -415,8 +415,10 @@ try {
     return [sheet.querySelector('.gco-inv-sum .due b').textContent,sheet.querySelectorAll('.gco-inv-pay tbody tr').length];
   });
   assert.deepEqual(statement,['1.50$',1]);
-  await account.locator('#gcoPrintSheet').waitFor({state:'detached'});
+  // A phone may still show its print preview here: the sheet leaves at the next touch.
+  await account.waitForTimeout(700);
   await account.locator('[data-back]').click();
+  await account.locator('#gcoPrintSheet').waitFor({state:'detached'});
   await account.locator('[data-load-directory]').waitFor();
   await account.evaluate(()=>window.gcStaffLoadTab('finance',true));
   await account.locator('#finCustomerFilter').selectOption('noCode');

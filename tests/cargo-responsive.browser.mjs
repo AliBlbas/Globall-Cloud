@@ -448,6 +448,10 @@ try {
       return [count('.gco-inv > table'),count('.gco-inv-pay table')];
     });
     assert.deepEqual(sizes, [lines, payments]);
+    // A phone may report the end of printing while its preview is still open: the sheet leaves at the next touch.
+    await first.waitForTimeout(700);
+    assert.equal(await first.locator('#gcoPrintSheet').count(), 1);
+    await first.locator('#pageTitle').click();
     await first.locator('#gcoPrintSheet').waitFor({state:'detached'});
   }
   assert.equal(accountGets, 1);
