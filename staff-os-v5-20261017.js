@@ -3676,6 +3676,12 @@
     balances: ['هەموو هەژمارەکان', 'كل الحسابات', 'All accounts'],
     owing: ['قەرزدار', 'عليه رصيد', 'Balance due'],
     settled: ['یەکلاییکراوە', 'تمت التسوية', 'Settled'],
+    hasPayment: ['پارەیان داوە', 'لديهم دفعات', 'With payments'],
+    oldUnpaid: ['ڕیزی پارەنەدراوی 30 ڕۆژ یان زیاتر', 'بند غير مسدد منذ 30 يومًا أو أكثر', 'Unpaid line for 30+ days'],
+    oldestLine: ['کۆنترین ڕیزی پارە نەدراو', 'أقدم بند غير مسدد', 'Oldest unpaid line'],
+    creditsHeld: ['خاوەن باڵانسی زیادە', 'حسابات دائنة', 'Accounts in credit'],
+    matchedTotals: ['کۆی ئەنجامەکان', 'إجمالي النتائج', 'Matching totals'],
+    backToSummary: ['گەڕانەوە بۆ سەرەوە', 'العودة للأعلى', 'Back to top'],
     cargoHint: ['کرێ و پارەدانەکانی هەمان لیستی بارەکان. بۆ وردەکاری هەژمارەکە بکەرەوە.', 'رسوم الشحنات ودفعاتها من قائمة الشحنات نفسها. افتح الحساب للتفاصيل.', 'Charges and receipts come from the shipment list. Open an account for details.'],
     cargoError: ['هەژماری بارەکان تەواو بار نەبوو.', 'لم تكتمل قراءة حسابات الشحنات.', 'Shipment balances could not be loaded in full.'],
     unpriced: ['بێ نرخ', 'غير مسعّر', 'Unpriced'],
@@ -3938,6 +3944,7 @@
   const finList = (id,label,cols,tools,note='') => `<section class="card gc-fin-card ${id === 'financeCustomer' ? 'finance-debt-card' : ''}" id="${id}Card">
     <div class="card-head"><div><h3>${ft(label)}</h3>${note ? `<p class="muted">${note}</p>` : ''}</div><bdi class="pill" dir="ltr" role="status" id="${id}Count"></bdi></div>
     <div class="toolbar gc-fin-toolbar">${tools}</div>
+    ${id==='financeCustomer' ? '<div id="finCustomerTotals" role="status" aria-atomic="true" hidden></div>' : ''}
     ${finTable(label,cols,[],id+'Rows')}
     <div class="gc-fin-pages" id="${id}Pages" hidden>
       <button type="button" class="btn" data-fin-prev>${ft('prevPage')}</button><bdi dir="ltr" role="status"></bdi>
@@ -3945,7 +3952,7 @@
     </div></section>`;
   const finText = v => `<bdi translate="no">${esc(v || '—')}</bdi>`;
   const finMatch = (term,...values) => !term || values.some(v => String(v || '').toLowerCase().includes(term));
-  function bindFinanceList(id,cols,rows,match,values) {
+  function bindFinanceList(id,cols,rows,match,values,onFilter) {
     const card = document.getElementById(id+'Card');
     const body = card.querySelector('tbody'), counter = card.querySelector('#'+id+'Count');
     const pages = card.querySelector('.gc-fin-pages'), prev = pages.querySelector('[data-fin-prev]'), next = pages.querySelector('[data-fin-next]');
@@ -3966,6 +3973,7 @@
     const run = (initial = 0) => {
       const q = card.querySelector('input[type="search"]').value.trim().toLowerCase();
       matches = rows.filter(row => match(row,q));
+      onFilter?.(matches);
       page = initial;
       draw();
     };
@@ -4005,53 +4013,69 @@
     loads:['GC','customer','lines','unpriced','billedCargo','paidTotal','balance','credit'],
   };
   const finFilter = (id,loads=false) => `<select id="${id}" aria-label="${ft('balances')}" class="field">
-    ${['balances','owing','credit','settled',...(loads?['unpriced','noCode']:[])].map(key => `<option value="${key}">${ft(key)}</option>`).join('')}</select>`;
+    ${['balances','owing','credit','settled',...(loads?['oldUnpaid','hasPayment','unpriced','noCode']:[])].map(key => `<option value="${key}">${ft(key)}</option>`).join('')}</select>`;
   const finFilterBalance = (select,due,credit) => select.value === 'balances' ||
     (select.value === 'owing' ? due > 0 : select.value === 'credit' ? credit > 0 : due === 0 && credit === 0);
-  // Credits are individual customer balances. Never subtract one customer's
-  // advance from what another owes or add a legacy shipment a second time.
+  // Integer cents throughout. The service's balance already accounts for
+  // receipts and settled items. Credits must never offset another GC's debt.
+  function balanceTotals(rows) {
+    let fees=0,paid=0,due=0,credit=0,pending=0,debtors=0,creditors=0;
+    for (const x of rows) {
+      fees+=x.billedCents;
+      paid+=x.paidCents;
+      pending+=x.unpriced;
+      if (x.dueCents>0) { debtors++; due+=x.dueCents; }
+      if (x.dueCents<0) { creditors++; credit-=x.dueCents; }
+    }
+    if (![fees,paid,due,credit,pending].every(Number.isSafeInteger)) return null;
+    return {fees:fees/100,paid:paid/100,due:due/100,credit:credit/100,pending,debtors,creditors};
+  }
   const loadRegister = data => {
     if (!Array.isArray(data.cargo_accounts)) return null;
     const seen = new Set(), rows = [];
-    let fees=0, paid=0, due=0, credit=0, pending=0, debtors=0;
     for (const item of data.cargo_accounts) {
       const key=item?.customer_key;
       const values=[item?.billed_usd,item?.paid_usd,item?.due_usd,item?.lines,item?.unpriced_lines];
       if (!key || typeof key!=='string' || !key.trim() || seen.has(key) ||
-          values.some(v=>v==null || String(v).trim()==='' || !Number.isFinite(Number(v)))) return null;
+          values.some(v=>!['number','string'].includes(typeof v) || String(v).trim()==='' || !Number.isFinite(Number(v)))) return null;
       const [b,p,d]=values.slice(0,3).map(v=>Math.round(Number(v)*100));
       const [lines,waiting]=values.slice(3).map(Number);
       if (![b,p,d,lines,waiting].every(Number.isSafeInteger) || lines<0 || waiting<0 || waiting>lines || b<0 || p<0) return null;
       seen.add(key);
-      fees+=b; paid+=p; pending+=waiting;
-      if (d>0) { debtors++; due+=d; } else credit-=d;
-      rows.push({...item, key, due:d/100, unpriced:waiting});
+      const oldest=d>0 ? finDay(item.oldest_unpaid_at) : '';
+      rows.push({...item,key,lines,billedCents:b,paidCents:p,dueCents:d,due:d/100,unpriced:waiting,oldest});
     }
-    if (![fees,paid,due,credit,pending].every(Number.isSafeInteger)) return null;
+    const totals=balanceTotals(rows);
+    if (!totals) return null;
     rows.sort((a,b)=>Math.max(b.due,0)-Math.max(a.due,0) || a.due-b.due || b.unpriced-a.unpriced);
     rows.forEach((row,i)=>row.index=i);
-    return {rows,fees:fees/100,paid:paid/100,due:due/100,credit:credit/100,pending,debtors};
+    return {rows,...totals};
   };
+  const balanceValue = (n,pending) => pending && n===0 ? ft('pricePending') : finMoney(n);
   const loadBalanceSummary = (data,r) => {
     if (!r) return `<div class="gc-fin-warn finance-debt-card" role="alert">${ft('cargoError')} <button type="button" class="btn" data-balances-retry>${ft('retry')}</button></div>`;
     const s=data.summary;
-    const value = n => r.pending && n===0 ? ft('pricePending') : finMoney(n);
+    const tile = (label,value,filter,hint='') => `<button type="button" class="kpi" data-balance-filter="${filter}" aria-controls="financeCustomerCard">
+      <span>${ft(label)}<i aria-hidden="true">↓</i></span><strong>${value}</strong>${hint ? `<small>${hint}</small>` : ''}
+    </button>`;
     return `<div class="grid-kpi gc-fin-summary" data-balance-summary>
-      ${finKpi('billedCargo',value(r.fees),ft('shipments')+' · '+finCount(data.load_count))}
-      ${finKpi('collected',finMoney(r.paid))}
-      ${finKpi('balance',value(r.due),ft('owing')+' · '+finCount(r.debtors))}
-      ${finKpi('credit',finMoney(r.credit))}
+      ${tile('balance',balanceValue(r.due,r.pending),'owing',ft('owing')+' · '+finCount(r.debtors))}
+      ${tile('credit',finMoney(r.credit),'credit',ft('creditsHeld')+' · '+finCount(r.creditors))}
+      ${tile('billedCargo',balanceValue(r.fees,r.pending),'balances',ft('shipments')+' · '+finCount(data.load_count))}
+      ${tile('collected',finMoney(r.paid),'hasPayment')}
       ${finKpi('extraIncome',finMoney(s.other_income_usd))}
-      ${finKpi('costs',finMoney(s.expense_usd))}
+      ${finKpi('costs',finMoney(data.costs_available===false ? null : s.expense_usd))}
     </div>
     ${data.costs_available===false?`<p role="alert" class="gc-fin-warn">${ft('costGap')}</p>`:''}
-    ${r.pending?`<button class="gc-fin-warn" type="button" data-price-notice aria-controls="financeCustomerCard">
+    ${r.pending?`<button class="gc-fin-warn" type="button" data-price-notice data-balance-filter="unpriced" aria-controls="financeCustomerCard">
       ${ft('pricePending')} · ${finCount(r.pending)} ${ft('lines')} <span aria-hidden="true">↓</span>
     </button>`:''}
     `;
   };
   const loadBalanceRows = r => !r ? '' : finList('financeCustomer','balanceTitle',finCols.loads,
-      finSearch('financeCustomerSearch','cargoSearch')+finFilter('finCustomerFilter',true),
+      finSearch('financeCustomerSearch','cargoSearch')+finFilter('finCustomerFilter',true)+`
+      <button type="button" id="finCustomerClear" class="btn">${ft('clear')}</button>
+      <button type="button" id="finCustomerCsv" class="btn" title="${ft('exportNote')}">${ft('export')}</button>`,
       ft('cargoHint')+(r.rows.some(x=>!x.gc_code)?' '+ft('namedHint'):''));
   function bindLoadRegister(register,view,current) {
     if (!register) {
@@ -4059,27 +4083,61 @@
       if (retry) retry.onclick=()=>loadTab('finance',true);
       return;
     }
-    const filter=document.getElementById('finCustomerFilter');
-    view.querySelector('[data-price-notice]')?.addEventListener('click',()=>{
-      if (!current()) return;
-      document.getElementById('financeCustomerSearch').value='';
-      filter.value='unpriced';
-      filter.dispatchEvent(new Event('change',{bubbles:true}));
-      view.querySelector('[data-fin-target="financeCustomerCard"]').click();
-    });
+    const filter=view.querySelector('#finCustomerFilter'), search=view.querySelector('#financeCustomerSearch');
+    const download=view.querySelector('#finCustomerCsv'), reset=view.querySelector('#finCustomerClear');
+    const totals=view.querySelector('#finCustomerTotals');
     const normalize = s => String(s||'').replace(/[٠-٩۰-۹]/g,ch=>String(ch.charCodeAt(0)%16)).replace(/gc[ -]*/ig,'gc');
-    bindFinanceList('financeCustomer',finCols.loads,register.rows,(x,q)=>{
+    // Use calendar days in Baghdad, regardless of the branch's time zone.
+    const cutoff=finDay(new Date(Date.now()-30*86400000).toISOString());
+    const accounts=bindFinanceList('financeCustomer',finCols.loads,register.rows,(x,q)=>{
       if (!finMatch(normalize(q),normalize(x.gc_code),normalize(x.customer_label))) return false;
       if (filter.value==='unpriced') return x.unpriced>0;
       if (filter.value==='noCode') return !x.gc_code;
+      if (filter.value==='hasPayment') return x.paidCents>0;
+      if (filter.value==='oldUnpaid') return !!x.oldest && x.oldest<=cutoff;
       if (filter.value==='settled' && x.unpriced) return false;
       return finFilterBalance(filter,Math.max(0,x.due),Math.max(0,-x.due));
     },x=>[
       `<button class="btn gc-fin-account" type="button" data-balance-open="${x.index}" aria-label="${ft('openAccount')} · ${esc(x.gc_code || x.customer_label)}">${finText(x.gc_code||x.customer_label)}</button>`,
       x.gc_code ? finText(x.customer_label) : ft('noCode'),finCount(x.lines),finCount(x.unpriced),
-      x.unpriced && !Number(x.billed_usd)?ft('pricePending'):finMoney(x.billed_usd),finMoney(x.paid_usd),
-      x.unpriced && !x.due?ft('pricePending'):finMoney(Math.max(0,x.due)),finMoney(Math.max(0,-x.due)),
-    ]);
+      balanceValue(x.billedCents/100,x.unpriced),finMoney(x.paidCents/100),
+      x.due>0 ? `<span class="gc-fin-due">${finMoney(x.due)}</span>${x.oldest ? `<small>${ft('oldestLine')} · <bdi>${finDate(x.oldest,false)}</bdi></small>` : ''}` :
+        balanceValue(0,x.unpriced && !x.due),
+      x.due<0 ? `<span class="gc-fin-credit">${finMoney(-x.due)}</span>` : finMoney(0),
+    ],rows=>{
+      const filtered=!!search.value || filter.value!=='balances';
+      download.disabled=!rows.length;
+      reset.disabled=!filtered;
+      totals.hidden=!rows.length || !filtered;
+      if (totals.hidden) { totals.replaceChildren(); return; }
+      const t=balanceTotals(rows);
+      totals.innerHTML=`<strong>${ft('matchedTotals')} · ${finCount(rows.length)}</strong>
+        <span>${ft('balance')} <b>${balanceValue(t.due,t.pending)}</b></span>
+        <span>${ft('credit')} <b>${finMoney(t.credit)}</b></span>
+        <span>${ft('billedCargo')} <b>${balanceValue(t.fees,t.pending)}</b></span>
+        <span>${ft('collected')} <b>${finMoney(t.paid)}</b></span>
+        ${t.pending ? `<span data-unpriced>${ft('unpriced')} <b>${finCount(t.pending)}</b></span>` : ''}`;
+    });
+    const select = value => {
+      search.value='';
+      filter.value=value;
+      accounts.run();
+    };
+    view.querySelectorAll('[data-balance-filter]').forEach(button=>button.onclick=()=>{
+      if (!current()) return;
+      select(button.dataset.balanceFilter);
+      view.querySelector('[data-fin-target="financeCustomerCard"]').click();
+    });
+    reset.onclick=()=>{ select('balances'); search.focus(); };
+    download.onclick=()=>{
+      if (!current() || !accounts.rows().length) return;
+      financeCsv('balances-'+finDay(new Date().toISOString()),[
+        ['GC',ft('customer'),ft('lines'),ft('unpriced'),...['billedCargo','paidTotal','balance','credit'].map(key=>ft(key)+' (USD)'),ft('oldestLine')],
+        ...accounts.rows().map(x=>[x.gc_code,x.customer_label,x.lines,x.unpriced,
+          x.unpriced && !x.billedCents ? '' : x.billedCents/100,x.paidCents/100,
+          x.unpriced && !x.due ? '' : Math.max(0,x.due),Math.max(0,-x.due),x.oldest])
+      ]);
+    };
     document.getElementById('financeCustomerRows').onclick=async e=>{
       const button=e.target.closest('[data-balance-open]'), selected=button && register.rows[Number(button.dataset.balanceOpen)];
       if (!selected || !current() || button.disabled) return;
@@ -4088,12 +4146,23 @@
   }
   const finLabels = ['balanceTitle','transactions','company','oldBook','cashHeading','invoiceHistory'];
   const finTargets = ['financeCustomerCard','financeCard','financeCostsCard','financePrior','gc-branch-cash-module','gcInvoiceHistoryPanel'];
-  const finLinks = (register,limited) => `<nav class="gc-fin-links" aria-label="${ft('jump')}">${finTargets.map((target,i) => {
-    if (limited && i < 4 && i !== 1) return '';
-    if (i === 5 && !['super_admin','admin','accountant'].includes(state.staff.role)) return '';
-    if (i === 0 && !register) return '';
-    return `<button type="button" class="btn" data-fin-target="${target}">${ft(finLabels[i])}</button>`;
-  }).join('')}</nav>`;
+  const finLinks = (register,limited) => {
+    const links = finTargets.map((id,i) => {
+      if (limited && i < 4 && i !== 1) return null;
+      if (i === 5 && !['super_admin','admin','accountant'].includes(state.staff.role)) return null;
+      if (i === 0 && !register) return null;
+      return {id,label:ft(finLabels[i])};
+    }).filter(Boolean);
+    return `<nav class="gc-fin-links" aria-label="${ft('jump')}">
+      <select class="field" id="finJump" aria-label="${ft('jump')}">
+        <option value="">${ft('jump')}</option>
+        ${links.map(x=>`<option value="${x.id}">${x.label}</option>`).join('')}
+      </select>
+      ${links.map(x=>`<button type="button" class="btn" data-fin-target="${x.id}">${x.label}</button>`).join('')}
+      <button type="button" class="btn" data-fin-top aria-label="${ft('backToSummary')}" title="${ft('backToSummary')}">
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14M5 15l7-7 7 7M12 9v11"/></svg>
+      </button></nav>`;
+  };
   function captureFinanceView(view) {
     const values = [...view.querySelectorAll('.gc-fin-card input, .gc-fin-card select')].map(el => [el.id,el.value]);
     const pages = [...view.querySelectorAll('.gc-fin-card')].map(el => [el.id,el.dataset.page]);
@@ -4112,14 +4181,14 @@
       <button class="btn" type="button" id="finClear">${ft('clear')}</button>
       <button class="btn" type="button" id="finCsv" title="${ft('exportNote')}">${ft('export')}</button>
       <p id="finRangeError" class="gc-fin-warn" role="alert" hidden>${ft('dateInvalid')}</p>`;
-    view.innerHTML = `<div class="section-head gc-fin-heading" id="financeTop">
-      <div><div class="eyebrow">${ft('book')}</div><h1>${ft('finance')}</h1><p>${ft('title')}</p></div>
+    view.innerHTML = `${finLinks(register,limited)}
+    <div class="section-head gc-fin-heading" id="financeTop">
+      <div class="gc-fin-title"><h1>${ft('finance')}</h1><p>${ft('title')}</p></div>
       ${limited ? '' : loadBalanceSummary(data,register)}
       <div class="actions">${canCheckBackup() ? `<button type="button" class="btn" id="finBackupBtn">${ft('backupTitle')}</button>` : ''}
         <button type="button" class="btn" id="monthlyReportBtn">${ft('report')}</button>
         <button class="btn primary" type="button" id="newFinance">+ ${ft('newEntry')}</button></div>
     </div>
-    ${finLinks(register,limited)}
     ${limited ? `<div class="gc-fin-warn" role="alert">${ft('limited')} <button type="button" class="btn" data-retry>${ft('retry')}</button></div>` : loadBalanceRows(register)}
     ${finList('finance','transactions',finCols.ledger,tools)}
     ${limited ? '' : finList('financeCosts','company',finCols.costs,finSearch('financeCostsSearch','companySearch'),data.costs_available === false ? ft('costGap') : '')}
@@ -4133,14 +4202,22 @@
     const current = () => view.isConnected && state.tab === 'finance' && canViewFinance() && state.data.finance === data;
     repaintFinance = () => { if (current()) paintFinance(data,limited,captureFinanceView(view)); };
     if (limited) view.querySelector('[data-retry]').onclick = () => loadTab('finance',true);
-    view.querySelectorAll('[data-fin-target]').forEach(button => button.onclick = () => {
-      const target = byId(button.dataset.finTarget);
+    const jump = id => {
+      const target = byId(id);
       if (!target) return;
       if (target.tagName==='DETAILS') target.open=true;
       target.tabIndex = -1;
       target.focus({preventScroll:true});
-      target.scrollIntoView({block:'start'});
-    });
+      const anchor=id==='financeTop' ? view.closest('.gc-main') || view : target;
+      anchor.scrollIntoView({block:'start'});
+    };
+    view.querySelectorAll('[data-fin-target]').forEach(button => button.onclick = () => jump(button.dataset.finTarget));
+    view.querySelector('[data-fin-top]').onclick = () => jump('financeTop');
+    byId('finJump').onchange = e => {
+      const id = e.target.value;
+      e.target.value = '';
+      if (id) jump(id);
+    };
     if (!limited) {
       bindLoadRegister(register,view,current);
       bindFinanceList('financeBook',finCols.customer,customers,(x,q) =>

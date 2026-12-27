@@ -378,7 +378,9 @@
     const owner = window.gcStaffIdentity;
     const prior = snapshots.get(previous);
     const reuse = prior && owner && prior.owner === owner;
-    const anchor = view.querySelector('.finance-debt-card') || view.querySelector('.grid-kpi');
+    // Keep the customer register directly below its balance shortcuts.
+    // On a partial response, keep the warning and the section links above cash.
+    const anchor = view.querySelector('#financeCard') || view.querySelector('.finance-debt-card') || view.querySelector('.grid-kpi');
     // Preserve the one live submit handler until its write and read-back finish.
     if (reuse && previous.querySelector('#gcCashForm[aria-busy="true"]')) {
       prior.relabel = true;
