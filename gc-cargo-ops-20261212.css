@@ -98,8 +98,80 @@
 .gco [data-payments-title]{scroll-margin-top:135px}
 .gco [data-jump-payments]{min-height:44px;padding:7px 10px;border:1px solid currentColor;border-radius:10px;font:inherit;font-size:13px;font-weight:700;background:transparent;color:var(--gcd-teal,var(--cyan));cursor:pointer}
 .gco [data-jump-payments]:hover{background:rgba(70,183,208,.12)}
-@media(max-width:640px){
-  .gco .gco-account-totals .kpi:nth-child(3):last-child{grid-column:1 / -1}
+/* Customer account and receipt. Keep amounts and the next balance visible
+   together while the cashier types, including narrow right-to-left dialogs. */
+#glModal.gco-receipt-dialog .gl-modal{width:min(620px,100%);max-height:94dvh;scroll-padding-block-end:84px}
+#glModal.gco-receipt-dialog .modal-head h2{font-size:18px;overflow-wrap:anywhere;line-height:1.5}
+#glModal.gco-receipt-dialog .modal-head [dir=ltr]{white-space:nowrap}
+#glModal.gco-receipt-dialog .modal-head>div{min-width:0}
+#glModal.gco-receipt-dialog .modal-head [data-close]{flex:none}
+.gco-account-totals{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:1px;overflow:hidden;border:1px solid var(--ws-line);border-radius:16px;background:var(--ws-line);margin-block:14px 10px}
+.gco-account-totals .gco-metric{display:grid;align-content:center;min-width:0;gap:5px;padding:14px 16px;background:var(--ws-panel);color:var(--ws-text);font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.gco-account-totals .gco-balance{order:-1;background:var(--ws-surface);box-shadow:inset 0 3px var(--ws-line)}
+.gco-account-totals .gco-balance.gco-kpi-due{box-shadow:inset 0 3px var(--ws-amber)}
+.gco-account-totals .gco-balance.gco-kpi-clear{box-shadow:inset 0 3px var(--ws-brand)}
+.gco-account-totals .gco-metric strong{font-weight:800;font-size:clamp(18px,2vw,24px);line-height:1.3}
+.gco-account-totals .gco-balance strong{font-size:clamp(23px,2.25vw,29px);color:var(--ws-text)}
+.gco-account-totals .gco-kpi-clear strong{color:var(--ws-brand)}
+[dir=rtl] .gco-account-totals strong{text-align:right}
+.gco-account-totals .gco-metric small{font-size:13px;color:var(--ws-muted);font-weight:500}
+.gco-account-totals .gco-pending{grid-column:1/-1;display:flex;align-items:center;gap:6px 11px;flex-wrap:wrap;padding-block:9px}
+.gco-account-totals .gco-pending strong{order:-1;border-radius:7px;min-width:26px;padding:3px 6px;font-size:15px;background:rgba(224,147,51,.17);text-align:center}
+.gco-doc-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-block:0 14px}
+.gco-doc-actions .btn{display:inline-flex;gap:6px;align-items:center;justify-content:center;white-space:normal;line-height:1.4;min-height:46px;font-size:14px}
+.gco-doc-actions .btn svg{flex:none}
+.gco-doc-actions .gco-inv-load{min-width:0;max-width:330px;min-height:46px}
+@media(max-width:700px){
+  .gco-account-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gco-account-totals .gco-metric{padding:12px 13px;gap:4px 9px}
+  .gco-account-totals .gco-balance{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
+  .gco-account-totals .gco-balance span{flex:1 1 75px;font-weight:700}
+  .gco-account-totals .gco-balance small{width:100%;text-align:end}
+  .gco-doc-actions .gco-inv-load{flex:1;max-width:none}
+  .gco-doc-actions .gco-inv-load+.btn{max-width:50%}
+  .gco-account [data-head-actions]{width:100%}
+  .gco-account [data-head-actions]>.btn{flex:1 1 0;min-width:0;line-height:1.4;white-space:normal}
+}
+.gco-receipt-grid>*{min-width:0;overflow-wrap:anywhere}
+.gco-account-totals strong,#glModal [data-pay-form] :is(b,bdi,input){font-variant-numeric:tabular-nums;letter-spacing:normal}
+.gco .gco-missing{justify-self:start;display:inline-flex;align-items:center;gap:12px;min-height:44px}
+.gco .gco-missing[aria-pressed=true]{background:var(--ws-wash)!important;border-color:var(--ws-brand)!important;color:var(--ws-brand)!important}
+.gco .gco-missing::before{content:"";width:14px;height:14px;border:1.5px solid currentColor;border-radius:4px;flex:none}
+.gco .gco-missing[aria-pressed=true]::before{background:currentColor;box-shadow:inset 0 0 0 3px var(--ws-wash)}
+.gco .gco-missing:focus-visible,#glModal [data-pay-form] input[type=checkbox]:focus-visible{outline:2px solid var(--ws-focus);outline-offset:2px}
+.gco .pill.gco-wait{background:rgba(224,147,51,.13);color:var(--ws-text);white-space:normal}
+#glModal [data-pay-form] [hidden],#glModal [data-pay-form] :is(.gco-receipt-hint,[data-due-iqd]):empty{display:none!important}
+#glModal [data-pay-form]{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+#glModal [data-pay-form] .gco-current{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:var(--ws-surface);border-radius:12px;border:1px solid var(--ws-line);font-size:14px;font-weight:650}
+.gco-current div{display:flex;align-items:baseline;gap:2px 12px;justify-content:flex-end;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
+.gco-current b{font-size:19px}
+.gco-current bdi{font-size:13px;color:var(--ws-muted)}
+.gco-receipt-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:10px 9px}
+.gco-receipt-grid .gco-wide{grid-column:1/-1}
+#glModal [data-pay-form] .form-field{gap:4px}
+#glModal [data-pay-form] :is(.form-field label,.gco-small-note){font-size:13px;line-height:1.55}
+#glModal [data-pay-form] .gco-small-note{color:var(--ws-muted);margin:0}
+#glModal [data-pay-form] .field{height:44px;min-width:0;max-width:100%;width:100%;font-size:16px;padding:6px 9px}
+#glModal [data-pay-form] .field[name=amount]{font-size:19px;font-weight:750}
+#glModal [data-pay-form] [data-all]{white-space:normal;font-size:14px;max-width:46%;min-height:44px}
+#glModal [data-pay-form] .modal-foot{margin:0;gap:8px;position:sticky;bottom:-12px;z-index:1;padding:9px 0 10px;border-top:1px solid var(--ws-line);background:#061627}
+html[data-gc-theme=light] #glModal [data-pay-form] .modal-foot{background:var(--ws-panel)}
+@media(max-height:460px){#glModal [data-pay-form] .modal-foot{position:static}}
+#glModal [data-pay-form] .modal-foot .btn{flex:1 1 0;min-width:0;min-height:46px;white-space:normal;line-height:1.4}
+.gco-estimate{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:11px 0;color:var(--ws-text);background:var(--ws-wash);border:1px solid var(--ws-brand);border-radius:12px}
+.gco-estimate>div{display:grid;align-content:space-between;gap:3px;padding-inline:11px;font-size:13px;line-height:1.5}
+.gco-estimate>div+div{border-inline-start:1px solid currentColor}
+.gco-estimate bdi{font-size:clamp(16px,4.7vw,20px);font-weight:800}
+[dir=rtl] .gco-estimate bdi{text-align:right}
+.gco-estimate[data-state=paid] bdi{color:var(--ws-brand)}
+.gco-estimate[data-state=credit],.gco-check{border:1px solid var(--ws-amber);background:rgba(224,147,51,.1)}
+.gco-check{border-radius:12px;padding:4px 11px}
+#glModal [data-pay-form] .gco-check label{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:650;line-height:1.6;min-height:46px;cursor:pointer}
+#glModal [data-pay-form] .gco-check input{flex:none;width:21px;height:21px;min-height:0;margin:0;accent-color:var(--ws-teal)}
+#glModal [data-pay-form] :is(.gco-receipt-hint,.gco-check p){font-size:14px;line-height:1.6;margin:3px 0 8px}
+@media(max-width:359px){
+  #glModal [data-pay-form] .gco-receipt-grid>.form-field:has([type=date]){grid-column:1/-1}
+  #glModal [data-pay-form] .gco-receipt-grid>.form-field:has(#gcoMethod){grid-column:1/-1}
 }
 .gco-days{display:grid;gap:7px}
 .gco-day{display:grid;grid-template-columns:86px 1fr 42px;gap:4px 8px;align-items:center;font-size:12px}
@@ -144,8 +216,10 @@
 .gco-inv-sum>div{display:grid;gap:1px;padding:9px 11px;border-radius:9px;border:1px solid #c9d8e4}
 .gco-inv-sum span{font-size:10px;color:#5b7287}
 .gco-inv-sum b{font-size:16px}
-.gco-inv-sum .due{border-color:#b3261e;background:#fff3f2}
-.gco-inv-sum .due b{color:#b3261e}
+.gco-inv-sum [data-balance=due]{border-color:#b3261e;background:#fff3f2}
+.gco-inv-sum [data-balance=due] b{color:#b3261e}
+.gco-inv-sum [data-balance=credit]{border-color:#087368;background:#effbf8}
+.gco-inv-sum [data-balance=credit] b{color:#075d56}
 .gco-inv-pay h3{margin:6px 0;font-size:13px;color:#0d3b5c}
 .gco-inv-note{font-size:11px;color:#6a4b00;background:#fff7e0;border:1px solid #f1d88a;border-radius:8px;padding:6px 9px}
 .gco-inv footer{margin-top:18px;padding-top:8px;border-top:1px solid #c9d8e4;text-align:center;font-size:10px;color:#5b7287}

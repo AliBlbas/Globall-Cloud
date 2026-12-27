@@ -140,7 +140,7 @@ try {
     assert.ok(await page.locator('#finCargo summary').evaluate(el=>el===document.activeElement));
     assert.deepEqual(calls,[], 'account shortcuts never start a payment');
     await page.locator('#finCargo summary').click();
-    await page.locator('#finSearch').fill('rcp-844');
+    await page.locator('#finSearch').fill(lang==='ar' ? 'RCP ٨٤٤' : lang==='ckb' ? 'rcp‑۸۴۴' : 'rcp-844');
     assert.equal(await rows.count(), 1);
     await rows.first().locator('.fin-link').click();
     assert.equal(await page.locator('#finDetail').getAttribute('dir'), direction);
@@ -301,13 +301,41 @@ try {
   await page.waitForFunction(() => document.querySelector('#kpiDue').textContent === 'Cargo balance unavailable');
   payload.cargo_account.due_usd = 16;
   payload.cargo_account.payment_count = 64;
-  payload.cargo_account.payments = Array.from({length:60}, () => ({ amount:1, currency:'USD', received_on:'2026-12-05', method:'cash' }));
+  payload.cargo_account.payments = Array.from({length:60}, (_,i) => ({
+    id:'receipt-'+i, amount:i===59 ? 1500 : 1, amount_usd:1, currency:i===59?'IQD':'USD',
+    received_on:i===59?'2026-12-01':'2026-12-05', method:i===59?'transfer':'cash', load_code:'AIR-'+(i+100)
+  }));
   await cargoRetry.click();
   const recent = page.locator('#finCargo .cargo-payments summary');
   await recent.waitFor();
   assert.match(await page.textContent('#kpiDue'), /16/);
   assert.match(await recent.innerText(), /Most recent payments.*60\s*\/\s*64/);
   assert.equal(await page.locator('#finCargo .cargo-payments li').count(), 60);
+  await page.locator('[data-fin-go=receipts]').click();
+  const receiptRows=page.locator('#finCargo .cargo-payments li:visible'), find=page.locator('[data-receipt-search]');
+  assert.equal(await receiptRows.count(),8);
+  await page.locator('[data-receipt-next]').click();
+  assert.match(await receiptRows.first().innerText(),/AIR-108/);
+  await page.locator('[data-receipt-prev]').click();
+  assert.match(await receiptRows.first().innerText(),/AIR-100/);
+  for (const [lang,query,label] of [['ar','air ١٥٩','البحث في أحدث الإيصالات'],['ckb','۱٬۵۰۰','گەڕان لە دوایین وەسڵەکان'],['en','2026-12-01','Search recent receipts']]) {
+    await switchSiteLanguage(lang);
+    await page.setViewportSize({width:320,height:760});
+    assert.match(await find.locator('..').innerText(),new RegExp(label));
+    await find.fill(query);
+    assert.equal(await receiptRows.count(),1);
+    assert.equal(await receiptRows.locator('button[data-fin-pdf=cargo_receipt]').getAttribute('data-record'),'receipt-59');
+    assert.match(await page.textContent('#kpiDue'),/16/);
+    assert.ok(await page.locator('.fin-receipt-tools').evaluate(node => node.scrollWidth<=node.clientWidth+1));
+  }
+  await find.fill('no such receipt');
+  assert.match(await page.locator('[data-receipt-range]').innerText(),/No matching receipts/);
+  assert.equal(await receiptRows.count(),0);
+  await page.locator('[data-receipt-clear]').click();
+  assert.equal(await receiptRows.count(),8);
+  assert.equal(await find.inputValue(),'');
+  assert.ok(await find.evaluate(el=>el===document.activeElement));
+  console.log('Receipt pages and mixed digit search find late PDF records without changing the balance.');
   assert.equal(await cargoRetry.count(), 0);
   // A priced load with no traditional invoices or receipts is still the
   // customer's real balance. The first card, home, details and PDF agree.

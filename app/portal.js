@@ -1660,6 +1660,61 @@
     });
   };
 
+  // Scope the receipt search to this exact account response. A locale
+  // change can redraw the same response, a refresh or sign-out cannot
+  // carry the previous customer's search into a different account.
+  const receiptFilters = new WeakMap(), receiptsPerPage = 8;
+  const receiptTerm = value => searchCode(value).replace(/[,٬/]/g, '').replace(/٫/g,'.');
+  const receiptControls = recent => `<div class="fin-receipt-tools">
+    <label class="field"><span>${ft(recent ? 'searchRecent' : 'searchReceipts')}</span>
+      <input type="search" data-receipt-search dir="auto" maxlength="90" autocomplete="off" placeholder="${ft('receiptHint')}"></label>
+    <div class="fin-receipt-pages">
+      <button type="button" class="btn ghost" data-receipt-prev>${ft('prevReceipts')}</button>
+      <span role="status" aria-atomic="true" data-receipt-range></span>
+      <button type="button" class="btn ghost" data-receipt-next>${ft('nextReceipts')}</button>
+    </div>
+    <button type="button" class="btn ghost" data-receipt-clear hidden>${ft('clearReceipts')}</button>
+  </div>`;
+  function bindReceiptSearch(box, acc) {
+    const input = box.querySelector('[data-receipt-search]');
+    if (!input) return;
+    const items = box.querySelectorAll('.cargo-payments li');
+    const prev = box.querySelector('[data-receipt-prev]'), next = box.querySelector('[data-receipt-next]');
+    const range = box.querySelector('[data-receipt-range]'), reset = box.querySelector('[data-receipt-clear]');
+    const selection = receiptFilters.get(acc) || { value:'', offset:0 };
+    receiptFilters.set(acc, selection);
+    input.value = selection.value;
+    // Search the available window, including receipts beyond the first
+    // page. Keep matching separate from the authoritative balance and PDF.
+    const keys = acc.payments.map(p => [
+      p.load_code,p.received_on,finDate(p.received_on,false),p.currency,p.method,ft(p.method),
+      p.amount,Number(p.amount).toFixed(2),p.amount_usd,isNum(p.amount_usd) ? Number(p.amount_usd).toFixed(2) : ''
+    ].filter(value => value != null).map(receiptTerm));
+    function display(offset) {
+      const term = receiptTerm(input.value);
+      const matches = keys.map(fields => !term || fields.some(field => field.includes(term)));
+      const count = matches.filter(Boolean).length;
+      const start = Math.max(0,Math.min(offset,Math.floor((count-1)/receiptsPerPage)*receiptsPerPage));
+      selection.value = input.value;
+      selection.offset = start;
+      let seen = 0;
+      items.forEach((item, i) => {
+        item.hidden = !matches[i] || seen < start || seen >= start+receiptsPerPage;
+        if (matches[i]) seen++;
+      });
+      prev.hidden = next.hidden = count <= receiptsPerPage;
+      prev.disabled = !start;
+      next.disabled = start+receiptsPerPage >= count;
+      reset.hidden = !input.value;
+      range.innerHTML = count ? ltrText(`${num(start+1,0)}–${num(Math.min(start+receiptsPerPage,count),0)} / ${num(count,0)}`) : ft('noReceipts');
+    }
+    input.addEventListener('input', () => display(0));
+    reset.addEventListener('click', () => { input.value='';display(0);input.focus(); });
+    prev.addEventListener('click', () => display(selection.offset-receiptsPerPage));
+    next.addEventListener('click', () => display(selection.offset+receiptsPerPage));
+    display(selection.offset);
+  }
+
   // What the customer owes for cargo and the payments they made (cargo_account from customer-self).
   const renderCargoAccount = () => {
     const acc = data().cargo_account;
@@ -1705,7 +1760,20 @@
         <header class="card-head"><h3>${ft(partial?'newestItems':'chargeDetails')}</h3><a class="fin-link" href="#shipments">${ft('seeLoads')}</a></header>
         ${partial&&!incomplete?`<p class="fine">${ft('noRecent')}</p>`:''}
         ${links}</div>`:''}
-      ${payments.length ? `<details class="cargo-payments" ${opened ? 'open' : ''}><summary>${ft(recent ? 'recentPayments' : 'loadReceipts')} (${ltrText(shown)})</summary><ul>${payments.map(payment => `<li><span>${esc(finDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(ft(payment.method) || ft('other'))}${payment.load_code ? ` · ${ft('load')} ${ltrText(payment.load_code)}` : ''}</small>${payment.id&&Number(payment.amount)>0?pdfControl('cargo_receipt',payment.id):''}</li>`).join('')}</ul></details>` : ''}`;
+      ${payments.length ? `<details class="cargo-payments" ${opened ? 'open' : ''}><summary>${ft(recent ? 'recentPayments' : 'loadReceipts')} (${ltrText(shown)})</summary>
+        ${payments.length > receiptsPerPage ? receiptControls(recent) : ''}
+        <ul>${payments.map(payment => {
+          const date = finDate(payment.received_on, false);
+          const amount = payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount);
+          const reference = [payment.load_code,date,amount].filter(Boolean).join(' · ');
+          return `<li><div class="fin-receipt-info">
+            <div><strong>${ltrText(amount)}</strong>
+              ${payment.currency === 'IQD' && isNum(payment.amount_usd) ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}</div>
+            <span>${esc(date)}</span>
+            <small>${esc(ft(payment.method) || ft('other'))}${payment.load_code ? ` · ${ft('load')} ${ltrText(payment.load_code)}` : ''}</small></div>
+            ${payment.id && Number(payment.amount) > 0 ? pdfControl('cargo_receipt',payment.id,reference) : ''}</li>`;
+        }).join('')}</ul></details>` : ''}`;
+    bindReceiptSearch(box,acc);
   };
   /* Pre-alerts: tracking numbers the customer registers before the parcel reaches the
      warehouse (customer-self prealert_add / prealert_cancel). The origin scan matches
@@ -2003,6 +2071,13 @@
     noCharges: ["هێشتا هیچ کرێیەک تۆمار نەکراوە.","لم تُسجّل أي رسوم بعد.","No charges recorded yet."],
     noRecent: ["کۆی کرێ و پارەدانەکان بۆ هەموو بارەکانتە. لێرە دوایین ڕیزەکان پیشان دەدرێن.","الإجمالي يشمل كل الشحنات والمدفوعات. تظهر هنا أحدث البنود فقط.","Totals cover all shipments and payments. Only recent items are listed here."],
     mixedScope: ["پسووڵەکان لەگەڵ کرێی بارەکان کۆ ناکرێنەوە تا هیچ بڕێک دوو جار نەژمێردرێت.","لا نضيف الفواتير إلى رسوم الشحن حتى لا نحتسب أي مبلغ مرتين.","Invoice amounts are shown alongside shipment charges to avoid counting the same charge twice."],
+    searchReceipts: ['گەڕان لە وەسڵەکان','البحث في الإيصالات','Search receipts'],
+    searchRecent: ['گەڕان لە دوایین وەسڵەکان','البحث في أحدث الإيصالات','Search recent receipts'],
+    receiptHint: ['ژمارەی بار، بەروار یان بڕ','رقم الشحنة أو التاريخ أو المبلغ','Load, date or amount'],
+    clearReceipts: ['پاککردنەوەی گەڕان','مسح البحث','Clear search'],
+    prevReceipts: ['پێشوو','السابق','Previous'],
+    nextReceipts: ['دواتر','التالي','Next'],
+    noReceipts: ['هیچ وەسڵێک نەدۆزرایەوە','لا توجد إيصالات مطابقة','No matching receipts'],
     loadReceipts: ["وەسڵەکانی پارەدان","إيصالات الدفع","Payment receipts"],
     receiptInvoices: ["پارەدانی پسووڵەکان","دفعات الفواتير","Invoice payments"],
     seeLoads: ["بینینی بارەکانم","عرض شحناتي","View my shipments"],
@@ -2095,8 +2170,12 @@
   const invoiceDate = item => finDate(item.invoice_date || item.issued_at || item.created_at, false);
   const invoiceButton = item => payableOnline(item) ? `<button type="button" class="btn primary sm" data-pay-invoice="${esc(item.id)}" aria-label="${ft('payFor')} ${esc(item.invoice_number || '')}">${icon('wallet')}${ft('pay')}</button>` : '';
   const finMoney = (item, value) => `<bdi dir="ltr">${esc(money(value, item.currency))}</bdi>`;
-  const pdfControl=(kind,id='')=>`<button type="button" class="btn ghost" translate="no" data-fin-pdf="${kind}"
-    data-record="${esc(id)}">${esc(ft('doc_'+kind))} <bdi dir="ltr">PDF</bdi></button>`;
+  const pdfControl=(kind,id='',reference='')=>{
+    const title=ft('doc_'+kind);
+    return `<button type="button" class="btn ghost" translate="no" data-fin-pdf="${kind}" data-record="${esc(id)}"
+      ${reference ? `aria-label="${esc(title+' PDF · '+reference)}" title="${esc(title)}"` : ''}>
+      ${reference ? icon('download') : esc(title)} <bdi dir="ltr">PDF</bdi></button>`;
+  };
   const exportable=item=>item?.id&&['issued','partially_paid','overdue','paid'].includes(invoiceStatus(item));
   let activeExport=null,releasePdf=null;
   const makePdf=(document,lang,signal)=>new Promise((resolve,reject)=>{
@@ -2200,10 +2279,10 @@
   const renderInvoiceList = () => {
     if (!state.data || state.accountBlocked) return;
     const invoices = data().invoices || [];
-    const term = byId('finSearch').value.trim().toLowerCase();
+    const term = searchCode(byId('finSearch').value);
     const filter = byId('finFilter').value;
     const rows = invoices.filter(item => {
-      if (term && ![item.invoice_number, item.receipt_no].some(s => String(s || '').toLowerCase().includes(term))) return false;
+      if (term && ![item.invoice_number, item.receipt_no].some(s => searchCode(s).includes(term))) return false;
       if (filter === 'due') return invoiceDue(item) > 0;
       if (filter === 'paid') return isBillable(item) && !invoiceDue(item);
       return filter !== 'inactive' || !isBillable(item);
