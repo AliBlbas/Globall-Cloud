@@ -1,5 +1,6 @@
 // Every account and request is synthetic. Only static assets may leave the harness.
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {launchStaffBrowser,setSiteLanguage,staffPage} from './harness/staff-page.mjs';
 import {staffProfile} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser();
@@ -7,6 +8,7 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const item=id(101),ticket=id(213),at='2026-12-19T01:02:03Z';
 let leg=null,proof=null,request=ticket,pin=false;
 const events=[];
+let changed=false;
 function api(url,req){
   if(req.method()==='GET'&&url.search==='?erbil_attention=1')return {ok:true,review:leg&&leg.state!=='returned'?0:1};
   if(req.method()!=='POST')return {ok:true};
@@ -19,13 +21,14 @@ function api(url,req){
   }
   if(action==='erbil_choice'){
     const current={mode:'forward',request,source:'portal',recipient:'Sample',city:'دهوك',phone:'+9647500000000',
-      address:'Test building',customer_pays:true,at};
+      address:changed?'New address':'Test building <test>',customer_pays:true,at};
     return {ok:true,available:true,item,version:'a'.repeat(64),current,local_delivery:leg,history:[],
       code:'51',name:'Sample',goods:'Items',gc:'GC-907',expected:1,scanned:1,lines:1,ready:leg?.state!=='carrier',
       assigned:leg?.state==='carrier',manifest:leg?.state==='returned'?null:{ready:true,version:'b'.repeat(64),
         lines:[{item,goods:'Items <test>',load:'51',protected:pin}]}};
   }
   if(action==='iraq_event'){
+    assert.ok(!('amount' in d)&&!('phone' in d)&&!('batch' in d)&&!('count' in d));
     assert.ok(d.confirmed);assert.equal(d.request,request);
     assert.ok(d.photo.startsWith('/9j/'));assert.ok(!d.actor&&!d.staff);
     events.push(d);
@@ -61,7 +64,7 @@ try{
  const q=s=>host.locator(s),field=k=>q('[name="'+k+'"]');
  const wait=async()=>q('.gb-body:not([aria-busy]) [data-work-refresh]').waitFor();
  async function check(label){
-   const overflow=await host.locator('form,button,.gce-check,.gce-current,.gce-meta,.gce-leg,.gce-log-find,input,select').evaluateAll(list=>
+   const overflow=await host.locator('form,button,.gce-check,.gce-current,.gce-meta,.gce-leg,.gce-log-find,[data-label-editor],.gci-preview,input,select').evaluateAll(list=>
      list.filter(x=>x.clientWidth&&x.scrollWidth>x.clientWidth+4&&x.type!=='file').map(x=>[x.nodeName,x.className,x.scrollWidth,x.clientWidth]));
    assert.deepEqual(overflow,[]);
    assert.equal(await host.locator('test').count(),0);
@@ -72,6 +75,88 @@ try{
    const g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,128,80);g.fillStyle='black';g.fillText('TEST RECEIPT',12,20);
    return c.toDataURL('image/png').split(',')[1];
  }),'base64');
+ await p.evaluate(()=>{
+   window.printLog=[];
+   window.print=()=>{
+     const rows=[...document.querySelectorAll('#gciThermalSheet svg')];
+     window.printLog.push(rows.map(svg=>({code:svg.getAttribute('aria-label'),text:svg.textContent})));
+     window.dispatchEvent(new Event('afterprint'));
+   };
+ });
+ const log=()=>p.evaluate(()=>window.printLog);
+ async function labels(lang){
+   const prior=events.length,printed=(await log()).length;
+   await q('[data-label-open]').click();
+   const art=q('[data-label-art] svg'),print=q('[data-label-print]');
+   await art.waitFor();
+   assert.equal(await field('count').inputValue(),'1');
+   assert.ok(await host.evaluate(dialog=>{
+     const header=dialog.querySelector('header').getBoundingClientRect();
+     return header.top>=dialog.getBoundingClientRect().top-1&&header.bottom<=window.innerHeight;
+   }),'the shipping label never pushes the close control offscreen');
+   assert.equal(await art.getAttribute('width'),'100mm');
+   assert.equal(await art.getAttribute('height'),'150mm');
+   const original=await art.getAttribute('aria-label');
+   assert.match(original,/^GC-907-B[A-F0-9]{10}-C001$/);
+   assert.doesNotMatch(await art.textContent(),/USD|IQD/);
+   assert.equal(await host.locator('test').count(),0);
+   await field('count').fill('0');assert.ok(await print.isDisabled());
+   await field('count').fill('۴');
+   await q('[data-label-editor] summary').click();
+   await field('phone').fill('07500000000');assert.ok(await print.isDisabled());
+   await field('phone').fill('٠٧٥٠٠٠٠٠٠٠١');
+   await field('batch').fill('bad');assert.ok(await print.isDisabled());
+   await field('batch').fill('b۰۲');
+   await q('[data-label-editor] summary').click();
+   await field('currency').selectOption('IQD');
+   await field('amount').fill('1.25');assert.ok(await print.isDisabled());
+   await field('amount').fill('١٢٬٥٠٠');assert.match(await art.textContent(),/12,500 IQD/);
+   await field('currency').selectOption('USD');
+   assert.equal(await field('amount').inputValue(),'');
+   await field('amount').fill('۳٫۲۵');assert.ok(await print.isDisabled());
+   await field('fx').fill('١٥١٠');
+   assert.match(await art.textContent(),/4,908 IQD/);
+   assert.match(await art.textContent(),/3\.25 USD/);
+   assert.match(await art.textContent(),/07500000001/);
+   await check(lang+'-labels');
+   await print.click();
+   await p.waitForFunction(n=>window.printLog.length===n,printed+1);
+   const pages=(await log()).at(-1);
+   assert.deepEqual(pages.map(x=>x.code),[1,2,3,4].map(i=>'GC-907-B02-C00'+i));
+   assert.deepEqual(pages.map(x=>/USD|IQD/.test(x.text)),[true,false,false,false]);
+   // An iPhone reports the end of printing while its print window is still open and draws the page again when the paper
+   // is changed there: the labels stay, unseen, until the page is touched.
+   await p.waitForTimeout(700);
+   assert.equal(await p.locator('html.gci-printing #gciThermalSheet').count(),1);
+   assert.equal(await p.locator('#gciThermalSheet').isVisible(),false);
+   await p.emulateMedia({media:'print'});
+   assert.deepEqual(await p.evaluate(()=>[...document.body.children].filter(n=>n.getBoundingClientRect().height).map(n=>n.id||n.tagName)),['gciThermalSheet']);
+   await p.emulateMedia({media:'screen'});
+   await q('[data-label-next]').click();
+   assert.equal(await p.locator('#gciThermalSheet,html.gci-printing').count(),0);
+   await field('one').check();
+   await print.click();await p.waitForFunction(n=>window.printLog.length===n,printed+2);
+   assert.deepEqual((await log()).at(-1),[pages[1]]);
+   // A second print straight after the first does not carry the labels of the first.
+   await q('[data-label-print]:enabled').waitFor();await print.evaluate(b=>b.click());
+   await p.waitForFunction(n=>window.printLog.length===n,printed+3);
+   assert.deepEqual((await log()).at(-1),[pages[1]]);
+   if(lang==='ckb'){
+     await field('one').uncheck();
+     const saved=p.waitForEvent('download',{timeout:25000});
+     await q('[data-label-pdf]').click();
+     const file=await readFile(await (await saved).path());
+     assert.equal(file.subarray(0,5).toString(),'%PDF-');
+     assert.equal(file.subarray(-6).toString().trim(),'%%EOF');
+     assert.equal(file.toString('latin1').match(/\/Type \/Page\b/g)?.length,4);
+   }
+   changed=true;
+   await print.click();await q('[data-label-status][role=alert]').waitFor();
+   assert.equal((await log()).length,printed+3);
+   assert.ok(await print.isDisabled());
+   changed=false;
+   assert.equal(events.length,prior);
+ }
  async function commit(){
    await field('photo').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:sample});
    await field('confirmed').check();
@@ -88,18 +173,27 @@ try{
    await p.setViewportSize({width,height:844});await setSiteLanguage(p,lang);
    await p.locator('[data-tool=erbil-requests]').first().click();await wait();
    await q('[data-gce-open]').first().click();await wait();
+   await labels(lang);
    await q('[data-iraq=send]').click();await wait();await check(lang+'-send');
    await field('carrier').fill('Example <test>');await field('confirmed').check();
    await field('tracking').fill('abc-١٢٣۴');
    assert.equal(await field('confirmed').isChecked(),false);
+   await q('[data-label-open]').click();await q('[data-label-art] svg').waitFor();
+   assert.equal(await field('tracking').inputValue(),'abc-١٢٣۴');
+   assert.equal(await field('count').inputValue(),'۴');
+   await q('[data-label-open]').click();
    await commit();await check(lang+'-sent');
    pin=lang==='ar';
    await q('[data-local-detail]').click();await wait();
    assert.equal(await q('[data-gce-handover],[data-choice-edit]').count(),0);
+   await q('[data-label-open]').click();await q('[data-label-art] svg').waitFor();
+   assert.ok(await field('one').isChecked());
+   await q('[data-label-open]').click();
    await q('[data-gce-slip]').click();await q('img[data-proof]').waitFor();
    await check(lang+'-tracking');
    await q('[data-iraq="'+kind+'"]').click();await wait();
    await check(lang+'-'+kind);
+   assert.equal(await q('[data-label-open]').count(),0);
    await field('note').fill('Test value');
    if(pin){await field('item').selectOption(item);await field('pin').fill('٠١٢٣٤٥٦٧')}
    await commit();assert.equal(events.at(-1).kind,kind);
@@ -108,5 +202,5 @@ try{
  }
  assert.equal(events.length,6);assert.deepEqual(errors,[]);
  await context.close();
- console.log('Local carrier receipts, private preview, returns, confirmed delivery and a protected line passed in three languages.');
+ console.log('Thermal labels, COD on carton one, PDF, receipts, returns, confirmed delivery and a protected line passed in three languages.');
 }finally{await browser.close()}

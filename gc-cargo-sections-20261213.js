@@ -4,7 +4,7 @@
 
   /*
    * Staff Console — the cargo sections built on the Loads module (gc-staff-cargo-loads-20261211.js):
-   *   بارەکان              choose a branch to see its loads
+   *   بارەکان              a single directory with shortcuts to branch operations
    *   کارگۆی چین/دوبەی/ئەمریکا  one tab per origin, locked to that region
    *   بارەکانی هەولێر          loads on the way to and arrived in Erbil, with scan, delivery and accounts
    *   کۆگای چین/دوبەی/ئەمریکا   goods received at that warehouse and not shipped yet
@@ -22,7 +22,7 @@
     erbil: ['هەولێر', 'ERBIL', '📍', 'Erbil'],
   };
   const SHIPPED = ['shipped', 'arrived', 'closed'];
-  const STATUS_TABS = [['receiving', 'لە کۆگا'], ['shipped', 'لە ڕێگا'], ['arrived', 'گەیشتووە'], ['closed', 'داخراو']];
+  const STATUS_TABS = [['receiving', 'لە وەرگرتندا'], ['shipped', 'لە ڕێگادا'], ['arrived', 'گەیشتە هەولێر'], ['closed', 'داخراو']];
   const F = { erbil: '', manifest: '', manifestMode: 'all' };
   let renderReceiptHistory;
 
@@ -167,17 +167,146 @@
     });
   }
 
-  // Staff select a branch before opening its load list.
-  async function allLoads() {
-    own('shipments', allLoads, 'بارەکان');
-    const root = view();
-    root.innerHTML = '<div class="gcs"><h1>بارەکان</h1><div class="gcs-places">'
-      + ['dubai', 'china', 'usa', 'erbil'].map(place => '<button type="button" class="btn" data-place="' + place + '">' + PLACE[place][2] + ' ' + PLACE[place][0] + '</button>').join('')
+  // Branches and the full load directory share a single permission-scoped read.
+  // Opening a stage always starts with the dashboard selection, independent of
+  // the most recent warehouse, mode or search in another tab.
+  async function allLoads(history, initial = {}) {
+    const root = view(), actor = window.gcStaffIdentity, kit = K();
+    const filters = {status:'',mode:'',origin:'',query:'',size:12,...initial};
+    const back = () => allLoads(history, filters);
+    own('shipments',back,'بارەکان');
+    root.innerHTML = '<div class="gcs"><section class="gcs-directory" data-load-directory></section>'
+      + '<h1 tabindex="-1" id="gcBranchOperations">کارەکانی لقەکان</h1><div class="gcs-places">'
+      + ['dubai','china','usa','erbil'].map(place => '<button type="button" class="btn" data-place="' + place + '">' + PLACE[place][2] + ' ' + PLACE[place][0] + '</button>').join('')
       + '</div></div>';
+    const hub = root.firstElementChild, box = hub.querySelector('[data-load-directory]');
+    const current = () => box.isConnected && window.gcStaffIdentity === actor && kit.state.ctx === 'shipments';
+    const options = pairs => pairs.map(([value,label])=>'<option value="'+esc(value)+'">'+esc(label)+'</option>').join('');
+    box.innerHTML = `<header><h2 tabindex="-1">لیستی بارەکان</h2>
+        <div class="gcs-directory-actions">
+          <button type="button" class="btn" data-directory-branches aria-controls="gcBranchOperations">لقەکان</button>
+          <button type="button" class="btn" data-directory-account hidden>حساب و قەرز</button>
+        </div></header>
+      <div class="gcs-filter">
+        <input type="search" class="field" dir="auto" data-directory-q aria-label="گەڕان بە کۆدی بار" placeholder="گەڕان بە کۆدی بار">
+        <select class="field" data-directory-status aria-label="دۆخی بار"><option value="">هەموو قۆناغەکان</option>${options(STATUS_TABS)}
+          ${history ? '<option value="archive">ئەرشیفی بارە کۆنەکان</option>' : ''}</select>
+        <select class="field" data-directory-mode aria-label="جۆری گواستنەوە"><option value="">هەموو جۆرەکان</option>${options(['air','land','sea'].map(mode=>[mode,kit.MODE[mode][3]]))}</select>
+        <select class="field" data-directory-origin aria-label="سەرچاوە"><option value="">هەموو سەرچاوەکان</option>${options(ORIGINS.map(origin=>[origin,PLACE[origin][0]]))}</select>
+      </div>
+      <div class="gcs-result"><span role="status"></span><button type="button" class="btn" data-directory-reset hidden>پاککردنەوەی فلتەرەکان</button></div>
+      <div data-directory-rows></div>
+      <button type="button" class="btn" data-directory-more hidden>زیاتر پیشان بدە</button>`;
+    const find = key=>box.querySelector('[data-directory-'+key+']');
+    const input = find('q'), account = find('account'), output = find('rows'), reset = find('reset'), more = find('more');
+    const note = box.querySelector('[role=status]'), keys=['status','mode','origin'];
+    let rows, request, page = [], capped = false;
+    function fill() {
+      input.value=filters.query;
+      for (const key of keys) find(key).value=filters[key];
+    }
+    function draw() {
+      if (!current()) return;
+      const needle=fold(filters.query);
+      reset.hidden=!needle && !keys.some(key=>filters[key]);
+      if (!rows) return;
+      const matching=rows.filter(row=>keys.every(key=>!filters[key] || row[key]===filters[key]) &&
+        (!needle || fold(row.load_code).includes(needle)));
+      page=matching.slice(0,filters.size);
+      note.innerHTML='<span>ئەنجامەکان</span> <bdi dir="ltr">'+n0(matching.length)+' / '+n0(rows.length)+'</bdi>'+(capped ? ' · <span>تەنها نوێترین 200 بار</span>' : '');
+      output.innerHTML=page.map((row,i)=>{
+        const r=kit.routeOf(row);
+        const status=STATUS_TABS.find(([key])=>key===row.status)?.[1];
+        return `<button type="button" data-directory-index="${i}" class="gcs-load-row">
+          <span><b class="gl-code" dir="ltr" translate="no">${esc(row.load_code)}</b>
+          <small><span>${esc(kit.oName(r.origin))}</span> · <span>${esc(kit.MODE[r.mode]?.[3] || '—')}</span></small></span>
+          <span><b class="gcs-state" data-stage="${esc(row.status)}">${esc(status)}</b>
+          <small class="gcs-quantities">
+            <span><span>کڕیاران</span> <bdi dir="ltr">${row.customers==null?'—':n0(row.customers)}</bdi></span>
+            <span><span>کارتۆن</span> <bdi dir="ltr">${row.boxes==null?'—':n0(row.boxes)}</bdi></span>
+          </small></span>
+          ${row.shipped_at?`<small class="gcs-sent"><span>کاتی ناردن</span> ${kit.dispatchTime(row.shipped_at)}</small>`:''}
+        </button>`;
+      }).join('') || '<div class="empty">'+(rows.length?'هیچ بارێک بەم فلتەرە نەدۆزرایەوە.':'هێشتا هیچ بارێک نییە.')+'</div>';
+      more.hidden=page.length>=matching.length;
+    }
+    function read() {
+      if (!current()) return Promise.reject(new Error('Stale load directory'));
+      if (!request) {
+        note.textContent='بارەکان بار دەکرێن…';
+        request=kit.api('?view=loads').then(reply=>{
+          if (!current() || !Array.isArray(reply?.loads)) throw new Error('Load list unavailable');
+          rows=reply.loads;
+          capped=rows.length>=200 && reply.total_loads===undefined;
+          kit.state.can=reply.can || {};
+          kit.state.loads=rows;
+          account.hidden=!(reply.can?.money && OPS()?.accounts);
+          draw();
+          return reply;
+        }).catch(error=>{
+          request=null;
+          if (current()) {
+            note.innerHTML='<span role="alert">لیستی بارەکان بار نەبوو.</span> <button type="button" class="btn" data-directory-retry>دووبارە هەوڵ بدەوە</button>';
+            find('retry').onclick=back;
+          }
+          throw error;
+        });
+      }
+      return request;
+    }
+    hub.readCargo=read;
+    box.applyFilters = (next) => {
+      Object.assign(filters,next,{query:'',size:12});
+      fill();
+      draw();
+      box.querySelector('h2').focus({preventScroll:true});
+      box.scrollIntoView({block:'start'});
+    };
+    box.openAccounts=async (key) => {
+      if (account.disabled) return;
+      account.disabled=true;
+      try {
+        const reply=await read();
+        if (!current()) return;
+        if (!reply.can?.money || !OPS()?.accounts) return kit.toast('ئەمە تەنها بۆ بەشی دارایی و ژمێریارییە.', 'bad');
+        if (typeof key==='string' && key) await OPS().account(key,null,box,true);
+        else await OPS().accounts();
+      } catch(error) { if (current() && rows) kit.toast(kit.kuError(error?.message),'bad'); }
+      finally { account.disabled=false; }
+    };
+    account.onclick=()=>box.openAccounts();
+    for (const key of keys) find(key).onchange = event=>{
+      if (key==='status' && event.target.value==='archive' && history) {
+        fill();
+        return history().catch(e=>{ if (kit.state.ctx==='shipments' && actor===window.gcStaffIdentity) fail(e,back); });
+      }
+      filters[key]=event.target.value;
+      filters.size=12;
+      draw();
+    };
+    input.oninput=()=>{ filters.query=input.value; filters.size=12; draw(); };
+    reset.onclick=()=>{ Object.assign(filters,{status:'',origin:'',mode:'',query:'',size:12}); fill(); draw(); input.focus(); };
+    more.onclick=()=>{ const start=page.length; filters.size+=12; draw(); output.querySelector('[data-directory-index="'+start+'"]')?.focus(); };
+    output.onclick=event=>{
+      const hit=event.target.closest('[data-directory-index]');
+      if (!hit || !current()) return;
+      const row=page[Number(hit.dataset.directoryIndex)];
+      if (!row) return;
+      kit.openLoadFrom(row.id,back,'بارەکان').catch(e=>{ if (actor===window.gcStaffIdentity && kit.state.ctx==='shipments') kit.fail(e); });
+    };
     root.querySelectorAll('[data-place]').forEach(button => button.onclick = () => {
       const open = () => window.gcStaffLoadTab('loads-' + button.dataset.place);
       open().catch(error => fail(error, open));
     });
+    fill();
+    find('branches').onclick=()=>{
+      const heading=hub.querySelector('#gcBranchOperations');
+      heading.focus({preventScroll:true});
+      heading.scrollIntoView({block:'start'});
+    };
+    // Direct detail links briefly mount the hub. Do not download every load
+    // when the user is already going straight to a known ID.
+    requestAnimationFrame(()=>{ if (current()) read().catch(()=>{}); });
   }
   function bindSwitch(root, name, key, again) {
     root?.querySelectorAll('[data-' + name + ']').forEach((b) => b.addEventListener('click', () => {
@@ -353,7 +482,7 @@
           + '<span>بار ' + kit.ltr(l.load_code) + ' · ' + esc(kit.MODE[kit.routeOf(l).mode]?.[3] || '') + '</span>'
           + (l.shipped_at ? '<span>نێردرا ' + kit.dispatchTime(l.shipped_at) + '</span>' : '') + '</button>').join('')
         + '</section>' : '';
-    const about = erbil ? 'ئەو کاڵایانەی گەیشتوونەتە کۆگای هەولێر و هێشتا نەگەیەندراون، بە پێی بار. دوای گەیاندن لێرە دەردەچن.'
+    const about = erbil ? 'کاڵای ناو کۆگای هەولێر بە پێی بار. کاڵا دوای سپاردن بە گەیەنەر لەم لیستە دەردەچێت و ئەگەر بگەڕێتەوە دووبارە دەردەکەوێت.'
       : 'ئەو کاڵایانەی ئێستا لە کۆگای ' + PLACE[place][0] + 'ن و هێشتا نەنێردراون. کاتێک بار دەنێردرێت، لێرە دەردەچێت و دەچێتە مانیفێست.';
     const k = [['بار', n0(groups.length)], ['کڕیار', n0(customers)], ['ڕیز', n0(lines.length)], ['کارتۆن', n0(cartons)], ['کێشی تۆمارکراو', weights.length ? kit.num(weights.reduce((s, w) => s + Number(w), 0)) + ' kg' : '—']];
     if (volume > 0) k.push(['قەبارە', kit.num(volume, 3) + ' CBM']);
@@ -368,7 +497,7 @@
         + '<div class="gcs-stock-count" role="status" aria-live="polite" aria-atomic="true"><span>ڕیزی دۆزراوە</span> <bdi dir="ltr" data-wh-count></bdi>'
         + '<span data-wh-shown hidden><span>پیشاندراوە</span> <bdi dir="ltr"></bdi></span></div></div>'
         + '<div id="whResults"></div><button class="btn" type="button" data-wh-more aria-controls="whResults" hidden>پیشاندانی ڕیزی زیاتر</button>'
-        : erbil ? empty('هیچ کاڵایەکی ' + PLACE[origin][0] + ' چاوەڕێی گەیاندن نییە', 'تەنها کاڵا گەیشتووەکانی ئەم سەرچاوەیە لێرە دەردەکەون.')
+        : erbil ? empty('هیچ کاڵایەکی ' + PLACE[origin][0] + ' لە کۆگای هەولێر نییە')
         : empty('هیچ کاڵایەکی نەنێردراو لە کۆگای ' + PLACE[place][0] + ' نییە', stock.hasDispatched ? 'بارە نێردراو یان گەیشتووەکان هەن؛ لە «بارەکانی ' + PLACE[place][0] + '» بیانبینە. ئەمە بە مانای نەبوونی بار نییە.' : 'ئەمە تەنها کاڵای ناو کۆگا پیشان دەدات، نەک هەموو بارەکان.'))
       + '</div>';
     kit.fitTables(root);
@@ -572,14 +701,14 @@
   const WAREHOUSE_TABS = { 'wh-china': 'china', 'wh-dubai': 'dubai', 'wh-usa': 'usa', 'wh-erbil': 'erbil' };
   const TABS = ['shipments', 'warehouses', 'loads-china', 'loads-dubai', 'loads-usa', 'loads-erbil', 'wh-china', 'wh-dubai', 'wh-usa', 'wh-erbil', 'manifest'];
 
-  async function render(tab, { force = false, warehouses } = {}) {
+  async function render(tab, { force = false, warehouses, history } = {}) {
     if (!K()) throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
     renderReceiptHistory = warehouses;
     const kit = K(), S = kit.state;
     // A refresh keeps the load or Erbil page this tab had open.
     if (force && S.ctx === tab && (S.loadId || S.page) && !REGION_TABS[tab]) return kit.rerender();
     if (REGION_TABS[tab]) return kit.renderRegion(REGION_TABS[tab], { force, tab });
-    const run = tab === 'shipments' ? allLoads : tab === 'warehouses' ? warehousePlaces : tab === 'loads-erbil' ? erbilCargo : tab === 'manifest' ? manifest
+    const run = tab === 'shipments' ? () => allLoads(history) : tab === 'warehouses' ? warehousePlaces : tab === 'loads-erbil' ? erbilCargo : tab === 'manifest' ? manifest
       : WAREHOUSE_TABS[tab] ? () => warehouse(WAREHOUSE_TABS[tab], force && S.ctx === 'wh-erbil' ? mem.get('wh:erbil:origin', '') : '', force && S.ctx === 'wh-erbil' && mem.get('wh:erbil', 'stock') === 'receipts') : null;
     if (!run) throw new Error('Unknown section');
     return run();

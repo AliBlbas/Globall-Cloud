@@ -24,6 +24,12 @@ const overrides = {
         reason: field(body, 'scan_reason'), observed: field(body, 'label_gc'), decision: field(body, 'scan_decision'),
         carrier: field(body, 'carrier'), sentImage: body.includes('filename=') });
     }
+    // The server counts the parcels of a finished scan again; the page shows no summary whose count differs.
+    if (req.method() === 'POST' && req.headers()['content-type']?.startsWith('application/json')) {
+      const { action, data } = req.postDataJSON();
+      if (action === 'receive_summary') return { ok: true, parcels: data.trackings.length, customer: sampleCustomer,
+        item: { id: data.item_id, gc_code: 'GC-340', item_type: 'SHEIN', boxes: 0, pieces: data.trackings.length } };
+    }
     return cargoLoadsMock(url, req);
   },
 };
@@ -264,6 +270,14 @@ try {
   await waitWarning('other','49000000000036');
   assert.equal(await page.locator('#gcbGc').inputValue(), 'GC-340');
   await button('skip').click();
+  // Simulate a delayed wedge. A short unconfirmed routing code must
+  // not be turned into a manually accepted tracking number by timing.
+  await page.locator('#gcbCode').focus();
+  await page.keyboard.type('81234', { delay: 115 });
+  await page.keyboard.press('Enter');
+  await page.locator('#glModal [data-skip-add="81234"]').waitFor({state:'attached',timeout:3500});
+  assert.equal(posts.length, 4, 'slow hardware cannot submit a short unknown code');
+  assert.equal(await page.locator('#gcbGc').inputValue(), 'GC-340');
   await page.locator('#gcbCode').fill('AWB:49000000000037|GC-340|GC-240');
   await page.locator('#gcbCode').press('Enter');
   await waitWarning('multiple','49000000000037');
@@ -529,7 +543,7 @@ try {
   const kept = page.locator('#glModal [data-summary] [data-list="unread"]');
   await kept.waitFor();
   assert.equal(await kept.locator('.gcb-row').count(), 3, 'the list is still there after the scan');
-  assert.match(await page.locator('#glModal .gcb-done .muted').innerText(), /Customer total on this load/);
+  assert.match(await page.locator('#glModal .gcb-done .muted').innerText(), /Total for this item type on this load/);
   await shot('unread-summary');
   await page.locator('#glModal [data-close]').first().click();
 

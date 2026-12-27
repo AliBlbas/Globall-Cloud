@@ -161,6 +161,7 @@ export function cargoLoadsMock(url, request) {
     if (type.startsWith('multipart/')) return { ok: true, item: { ...items[0], load_id: CARGO_L1, boxes: 2, pieces: 12 }, load: cargoLoad(CARGO_L1, '54', 'receiving'), customer: { id: items[0].directory_customer_id, gc_code: 'GC-1005', name: 'شیلان ئەحمەد', whatsapp_phone: '+9647500000000', whatsapp_group_name: 'GC-1005 شیلان', has_account: true }, notification: { linked: true, queued: true }, whatsapp_text: 'Globall Cloud | GC-1005 · شیلان ئەحمەد\n✅ کاڵاکانت لە دوبەی وەرگیران · بار \u206654\u2069\nجۆر: \u2066SHEIN\u2069\nکارتۆن: 2 · دانە: 12\n2 وێنە' };
     return { ok: true, load: cargoLoad(CARGO_L1, '54', 'receiving'), item: items[0], updated: 0, delivered: 0 };
   }
+  if (view === 'account_summary') return {ok:true, summary:{billed_usd:91,paid_usd:12,due_usd:80,credit_usd:1,debtors:2,unpriced_lines:1}};
   if (view === 'warehouse') {
     const place = url.searchParams.get('place'), erbil = place === 'erbil';
     const origin = erbil ? url.searchParams.get('origin') : place;

@@ -34,8 +34,12 @@ export function assetOrigin(baseURL) {
   return baseURL === 'https://globall-local.test' ? 'http://127.0.0.1:8788' : baseURL;
 }
 
-export function onlySiteGet(baseURL) {
-  const origin=assetOrigin(baseURL);
+export function onlySiteGet(baseURL, fixture) {
+  // CSS comparisons use independent loopback ports for the two builds.
+  if (fixture && (baseURL !== 'https://globall-local.test' || !/^http:\/\/127\.0\.0\.1:\d+$/.test(fixture))) {
+    throw new Error('Only a loopback preview can supply synthetic assets');
+  }
+  const origin=fixture || assetOrigin(baseURL);
   return async route => {
     const request=route.request(), url=new URL(request.url());
     if(request.method()!=='GET'||url.origin!==baseURL) return route.abort();
@@ -48,13 +52,13 @@ export function onlySiteGet(baseURL) {
   };
 }
 
-export async function staffPage(browser, { tab, overrides, width = 390, timezoneId = 'Asia/Baghdad', beforeNavigate }) {
+export async function staffPage(browser, { tab, overrides, width = 390, timezoneId = 'Asia/Baghdad', beforeNavigate, fixture }) {
   const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
   const context = await browser.newContext({
     baseURL, viewport: { width, height: 844 }, hasTouch: true, isMobile: width <= 600,
     reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId,
   });
-  await context.route('**/*',onlySiteGet(baseURL));
+  await context.route('**/*',onlySiteGet(baseURL, fixture));
   await context.routeWebSocket('**/*', () => {});
   await seedSession(context, 'staff');
   const page = await context.newPage();

@@ -214,7 +214,7 @@
     return payload;
   };
   const customerApi = (action, data = {}, signal) => (action
-    ? callFn('customer-self', { method: 'POST', body: { action, data }, auth: 'required', expectedUser:state.workspace?.userId })
+    ? callFn('customer-self', { method: 'POST', body: { action, data }, auth: 'required', signal, expectedUser:state.workspace?.userId })
     : callFn('customer-self', { auth: 'required', signal, expectedUser:state.workspace?.userId }));
 
   /* ------------------------------------------------------------------ */
@@ -287,7 +287,9 @@
   const LOAD_PAGES = ['load', 'shipment', 'receipt'];
   const pageAddress = () => {
     const [name, ...rest] = window.location.hash.slice(1).split(/[?&]/)[0].split('/');
-    try { return { name, id: decodeURIComponent(rest.join('/')) }; } catch { return { name, id: '' }; }
+    // Only an omitted ID may select a default. A broken link is a failed lookup.
+    if (!rest.length) return { name, id: '' };
+    try { return { name, id: decodeURIComponent(rest.join('/')) || null }; } catch { return { name, id: null }; }
   };
   const currentView = () => {
     const { name } = pageAddress();
@@ -332,8 +334,10 @@
       state.shipmentFilter = 'all';
       if (state.data) pendingLists.add(view);
     }
+    if (state.view==='notifications' && state.view!==view) closeInbox();
     state.view = view;
     renderPendingList(view);
+    if (view==='notifications' && state.data) renderNotifications();
     $$('.view').forEach((section) => { section.hidden = section.dataset.view !== view; });
     const page = { load: 'shipments', address: 'requests' }[view] || view;
     $$('[data-nav]').forEach((link) => {
@@ -649,6 +653,7 @@
   const resetSessionDocument = (signedOut) => {
     if (state.resetting) return;
     state.resetting = true;
+    closeInbox();
     closeJourney();
     care?.close();
     closeDelivery();
@@ -826,7 +831,7 @@
   };
 
   const setCount = (key, value) => {
-    $$(`[data-count="${key}"]`).forEach((node) => { node.textContent = value > 0 ? (value > 99 ? '99+' : String(value)) : ''; });
+    $$(`[data-count="${key}"]`).forEach((node) => { node.textContent = value === null ? '—' : value > 0 ? (value > 99 ? '99+' : String(value)) : ''; });
   };
 
   const unreadNotifications = () => (data().notifications || []).filter((item) => !item.read_at);
@@ -834,15 +839,30 @@
   // The same number in the menu, on the home page and on the first counter of "my loads".
   const renderCounts = () => {
     const now = state.accountBlocked ? 0 : entries().filter((entry) => entry.group === 'now').length;
-    setCount('shipments', now);
-    setCount('notifications', state.accountBlocked ? 0 : unreadNotifications().length);
+    setCount('shipments', loadDetailsMissing() ? null : now);
+    const meta = data().inbox;
+    const unread = meta?.unavailable ? null : Number.isSafeInteger(meta?.unread) ? meta.unread : unreadNotifications().length;
+    setCount('notifications', state.accountBlocked ? 0 : unread);
     for (const node of $$('[data-load-count]')) {
-      node.textContent = state.accountBlocked ? '—' : String(now);
-      node.parentElement.hidden = !now;
+      node.textContent = state.accountBlocked || loadDetailsMissing() ? '—' : String(now);
+      node.parentElement.hidden = !now || loadDetailsMissing();
     }
   };
 
-  // Invoices and the account for loads are two accounts. They are shown one below the other, never added.
+  const loadDetailsMissing = () => !state.accountBlocked && data().cargo_lines_unavailable === true;
+  const retryLoads = () => `<div class="empty" role="status" data-load-status>
+    <strong>${ct('وردەکاریی بارەکان بە تەواوی نەگەیشت.', 'تعذّر تحميل بعض تفاصيل الشحنات.', 'Some shipment details could not be loaded.')}</strong>
+    <button type="button" class="btn" data-reload data-load-retry>${ft('retry')}</button></div>`;
+  const cargoAccountUnavailable = () => {
+    const account = data().cargo_account;
+    if (data().cargo_account_unavailable === true) return true;
+    if (account == null) return false;
+    return !['billed_usd', 'paid_usd', 'due_usd'].every(key => {
+      const value = account[key];
+      return (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value));
+    });
+  };
+  // Home and finance use the same verified amounts. Never charge twice for an invoice.
   const renderDue = () => {
     const node = byId('kpiDue');
     if (state.accountBlocked || !state.data) { node.textContent = '—'; return; }
@@ -850,9 +870,15 @@
     const invoices = Object.keys(due).filter((currency) => due[currency] > 0).map((currency) => money(due[currency], currency));
     const loads = Number(data().cargo_account?.due_usd) > 0 ? [usd(data().cargo_account.due_usd)] : [];
     const amount = (list) => list.map((value) => `<b>${ltrText(value)}</b>`).join('');
+    if (cargoAccountUnavailable()) {
+      const known = invoices.length ? `<p><small>${ct('پسووڵەکان', 'الفواتير', 'Invoices')}</small> ${amount(invoices)}</p>` : '';
+      node.innerHTML = known + `<b class="is-open">${ft('cargoUnavailable')}</b>`;
+      return;
+    }
     node.innerHTML = invoices.length && loads.length
       ? `<p><small>${ct('پسووڵەکان', 'الفواتير', 'Invoices')}</small> ${amount(invoices)}</p><p><small>${ct('بارەکان', 'الشحنات', 'Loads')}</small> ${amount(loads)}</p>`
       : invoices.length || loads.length ? amount([...invoices, ...loads])
+      : Number(data().cargo_account?.due_usd)<0 ? `<small>${ft('credit')}</small> <b class="is-clear">${ltrText(usd(Math.abs(data().cargo_account.due_usd)))}</b>`
       : Number(data().cargo_account?.unpriced_lines) > 0 ? `<b class="is-open">${ct('هێشتا نرخ دانەنراوە', 'لم يُحدَّد السعر بعد', 'Not priced yet')}</b>`
       : `<b class="is-clear">${ct('هیچ نەماوە', 'لا شيء مستحق', 'Nothing due')}</b>`;
   };
@@ -869,7 +895,8 @@
     const now = all.filter((entry) => entry.group === 'now');
     const shown = (now.length ? now : all.filter((entry) => entry.group === 'receipt'))
       .filter((entry) => !entry.lines?.some((line) => line.id === invited)).slice(0, 2);
-    if (shown.length) box.innerHTML = shown.map(loadCard).join('');
+    if (loadDetailsMissing()) box.innerHTML = retryLoads() + shown.map(loadCard).join('');
+    else if (shown.length) box.innerHTML = shown.map(loadCard).join('');
     else if (!all.length) box.innerHTML = noLoadsYet();
     else if (invited) box.replaceChildren();
     else box.innerHTML = empty('box', ct('ئێستا هیچ بارێکت لە ڕێگا نییە', 'لا توجد شحنات في الطريق الآن', 'Nothing is on its way right now'),
@@ -1027,11 +1054,11 @@
   const renderShipments = () => {
     pendingLists.delete('shipments');
     const all = entries();
-    const filter = state.shipmentFilter;
+    const filter = loadDetailsMissing() ? 'all' : state.shipmentFilter;
     const query = searchText(state.search);
     const compact = searchCode(query);
     const tiles = byId('whereStrip');
-    tiles.hidden = !all.some((entry) => entry.group === 'now');
+    tiles.hidden = loadDetailsMissing() || !all.some((entry) => entry.group === 'now');
     tiles.setAttribute('aria-label', ct('بارەکانت لە کوێن؟', 'أين شحناتك؟', 'Where are your shipments?'));
     tiles.innerHTML = WHERE_TILES().map(([key, label]) => `<button type="button" data-shipment-filter="${key}" aria-pressed="${filter === key}"><b>${count(all.filter((entry) => inTile(entry, key)).length)}</b> ${esc(label)}</button>`).join('');
     // A handful of cards is quicker to look at than to search.
@@ -1045,7 +1072,19 @@
         return (starts ? `<h2>${titles[entry.group]}</h2>` : '') + loadCard(entry);
       }).join(''));
     });
-    if (rows.length || state.accountBlocked) return;
+    if (state.accountBlocked) return;
+    const list = byId('shipmentList');
+    if (loadDetailsMissing()) {
+      list.insertAdjacentHTML('afterbegin', retryLoads());
+      return;
+    }
+    if (Number(data().cargo_lines_total) > cargoLines().length) {
+      const text=ct('ژمارەی کاڵا پیشاندراوەکان لە کۆی کاڵاکانت', 'أحدث بنود الشحن من إجمالي البنود', 'Recent shipment items shown out of your total');
+      list.insertAdjacentHTML('afterbegin', `<p class="fine">${text} <bdi dir="ltr">${count(cargoLines().length)} / ${count(data().cargo_lines_total)}</bdi></p>`);
+      if (!rows.length) list.insertAdjacentHTML('beforeend', empty('search',ct('هیچ ئەنجامێک لە دوایین کاڵاکاندا نییە', 'لا توجد نتائج ضمن البنود الأخيرة', 'No matches in the recent items'), ''));
+      return;
+    }
+    if (rows.length) return;
     byId('shipmentList').innerHTML = !all.length ? noLoadsYet()
       : query ? empty('search', ct('هیچ بارێک بەم گەڕانە نەدۆزرایەوە', 'لم نعثر على شحنات', 'No matching shipments'), ct('ژمارە یان ناوی کاڵاکە بپشکنە.', 'تحقق من الرقم أو اسم البضاعة.', 'Check the number or the name of the goods.'))
       : empty('box', ct('ئێستا هیچ بارێک لێرە نییە', 'لا توجد شحنات هنا الآن', 'Nothing here right now'), '');
@@ -1426,7 +1465,9 @@
   const cargoLines = () => (Array.isArray(data().cargo_lines) ? data().cargo_lines : []);
   const isNum = (value) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
   const ltrText = (value) => `<bdi class="ltr" translate="no">${esc(value)}</bdi>`;
-  const usd = (value) => `$${num(value)}`;
+  // Keep whole-dollar labels compact and show both cents on fractional amounts.
+  const usdCents = new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const usd = (value) => '$' + (Number.isInteger(Number(value)) ? num(value,0) : usdCents.format(Number(value)));
   const iqd = (value) => `${num(value, 0)} IQD`;
   const sum = (rows, pick) => rows.reduce((total, row) => total + (Number(pick(row)) || 0), 0);
   const cargoPhotos = (urls, total, label) => {
@@ -1603,6 +1644,7 @@
     const entry = pageEntry();
     setFinHeading();
     if (state.accountBlocked) { host.replaceChildren(); return; }
+    if (!entry && loadDetailsMissing()) { host.innerHTML = retryLoads(); return; }
     if (!entry) {
       host.innerHTML = empty('search', ct('ئەم بارە نەدۆزرایەوە', 'لم نعثر على هذه الشحنة', 'This shipment was not found'),
         ct('لەوانەیە ژمارەکە گۆڕابێت. لە لیستی بارەکانت بیبینە.', 'ربما تغيّر رقمها. ابحث عنها في قائمة شحناتك.', 'Its number may have changed. Look for it in your list.'),
@@ -1622,20 +1664,48 @@
   const renderCargoAccount = () => {
     const acc = data().cargo_account;
     const payments = Array.isArray(acc?.payments) ? acc.payments : [];
-    const due = Number(acc?.due_usd) || 0;
     const box = byId('finCargo'), opened = box.querySelector('details')?.open;
-    box.hidden = state.accountBlocked || !acc || !(Number(acc.billed_usd) > 0 || payments.length || Number(acc.unpriced_lines) > 0);
+    if (!state.accountBlocked && state.data && cargoAccountUnavailable()) {
+      box.hidden = false;
+      box.innerHTML = `<p class="eyebrow">${ft('cargo')}</p><strong role="status">${ft('cargoUnavailable')}</strong>
+        <p class="fine">${ft('cargoRetryHint')}</p>
+        <button type="button" class="btn" data-reload data-cargo-retry>${ft('retry')}</button>`;
+      return;
+    }
+    box.hidden = state.accountBlocked || !state.data || !hasCharges();
     if (box.hidden) { box.replaceChildren(); return; }
-    box.innerHTML = `<div class="cargo-account-head">
-        <div><p class="eyebrow">${ft('cargo')}</p><strong class="${due > 0 ? 'is-due' : 'is-clear'}">${due ? `${ft(due > 0 ? 'balance' : 'credit')} ${ltrText(usd(Math.abs(due)))}` : ft('noDebt')}</strong></div>
-        <dl class="facts">
-          <div><dt>${ft('total')}</dt><dd>${ltrText(usd(acc.billed_usd))}</dd></div>
-          <div><dt>${ft('paidTotal')}</dt><dd>${ltrText(usd(acc.paid_usd))}</dd></div>
-        </dl>
-      </div>
-      <p class="fine">${ft('cargoHint')}</p>
-      ${Number(acc.unpriced_lines) > 0 ? `<p class="fine">${ltrText(num(acc.unpriced_lines, 0))} ${ft('unpriced')}</p>` : ''}
-      ${payments.length ? `<details class="cargo-payments" ${opened ? 'open' : ''}><summary>${ft('payments')} (${ltrText(num(payments.length, 0))})</summary><ul>${payments.map(payment => `<li><span>${esc(finDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(ft(payment.method) || ft('other'))}${payment.load_code ? ` · ${ft('load')} ${ltrText(payment.load_code)}` : ''}</small>${payment.id&&Number(payment.amount)>0?pdfControl('cargo_receipt',payment.id):''}</li>`).join('')}</ul></details>` : ''}`;
+    const items = entries().filter(e=>e.kind==='load' && e.lines.length).sort((a,b)=>b.at-a.at);
+    const charges = items.flatMap(e=>e.lines);
+    // customer-self has a bounded detail window. Show individual priced lines
+    // rather than attributing an incomplete subtotal to a load.
+    const incomplete = loadDetailsMissing();
+    const partial = Number(acc.lines)>charges.length || items.length>6 || items.some(e=>e.lines.length>4);
+    const recent = Number.isSafeInteger(acc.payment_count) && acc.payment_count > payments.length;
+    const shown = num(payments.length, 0) + (recent ? ' / ' + num(acc.payment_count, 0) : '');
+    const links=items.slice(0,6).map(entry=>{
+      const label=placeName(entry.lines[0].origin);
+      const values=entry.lines.map(line=>{
+        const priced=isNum(line.amount_usd);
+        return `<span class="fin-line"><bdi dir="auto">${esc(line.item_type || ft('item'))}</bdi>
+          <b>${priced?ltrText(usd(line.amount_usd)):`<small>${ft('waitingPrice')}</small>`}</b></span>`;
+      });
+      return `<a class="fin-load" href="#${esc(entry.key)}">
+        <span class="fin-load-head"><b>${ft('load')} ${ltrText(entry.code)}</b><span>${esc(label)} ${icon('arrow')}</span></span>
+        ${values.slice(0,4).join('')}
+        ${values.length>4?`<span class="fine">${ft('more')} (${num(values.length-4,0)})</span>`:''}
+      </a>`;
+    }).join('');
+    const pending=Number(acc.unpriced_lines)>0;
+    box.hidden=!(links || payments.length || pending || partial || incomplete);
+    if (box.hidden) { box.replaceChildren(); return; }
+    box.innerHTML = `
+      ${pending?`<p class="fin-unpriced">${ltrText(num(acc.unpriced_lines,0))} ${ft('unpriced')}</p>`:''}
+      ${incomplete?retryLoads():''}
+      ${links||(partial&&!incomplete)?`<div class="fin-load-list">
+        <header class="card-head"><h3>${ft(partial?'newestItems':'chargeDetails')}</h3><a class="fin-link" href="#shipments">${ft('seeLoads')}</a></header>
+        ${partial&&!incomplete?`<p class="fine">${ft('noRecent')}</p>`:''}
+        ${links}</div>`:''}
+      ${payments.length ? `<details class="cargo-payments" ${opened ? 'open' : ''}><summary>${ft(recent ? 'recentPayments' : 'loadReceipts')} (${ltrText(shown)})</summary><ul>${payments.map(payment => `<li><span>${esc(finDate(payment.received_on, false))}</span><strong>${ltrText(payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount))}</strong>${payment.currency === 'IQD' ? `<small>${ltrText(usd(payment.amount_usd))}</small>` : ''}<small>${esc(ft(payment.method) || ft('other'))}${payment.load_code ? ` · ${ft('load')} ${ltrText(payment.load_code)}` : ''}</small>${payment.id&&Number(payment.amount)>0?pdfControl('cargo_receipt',payment.id):''}</li>`).join('')}</ul></details>` : ''}`;
   };
   /* Pre-alerts: tracking numbers the customer registers before the parcel reaches the
      warehouse (customer-self prealert_add / prealert_cancel). The origin scan matches
@@ -1915,12 +1985,29 @@
     unconfirmed: ['پشتڕاست نەکراوەتەوە', 'غير مؤكدة', 'Unconfirmed'],
     loadError: ['زانیارییەکان بار نەبوون. دووبارە هەوڵ بدەوە.', 'تعذّر تحميل البيانات. حاول مجدداً.', 'Could not load the data. Try again.'],
     retry: ['دووبارە هەوڵ بدەوە', 'إعادة المحاولة', 'Retry'],
-    cargo: ['هەژماری بارەکان', 'حساب الشحن', 'Cargo account'],
+    cargoUnavailable: ['باڵانسی بار بەردەست نییە', 'رصيد الشحن غير متاح', 'Cargo balance unavailable'],
+    cargoRetryHint: ['نەتوانرا حسابی بارەکان پشتڕاست بکرێتەوە. بۆ بینینی باڵانس و وەسڵەکان دووبارە هەوڵ بدەوە.', 'تعذّر التحقق من حساب الشحن. أعد المحاولة لعرض الرصيد والإيصالات.', 'We couldn’t verify your cargo account. Retry to see your balance and receipts.'],
+    recentPayments: ['دوایین پارەدانەکان', 'أحدث الدفعات', 'Most recent payments'],
+    cargo: ['کرێی بارەکان', 'رسوم الشحن', 'Shipment charges'],
     unpriced: ['جۆری کاڵا هێشتا نرخی بۆ دانەنراوە و لە کۆی گشتیدا نییە.', 'من بنود الشحن لم تُسعّر بعد وليست ضمن الإجمالي.', 'cargo items are awaiting pricing and excluded from the total.'],
     credit: ['باڵانسی زیادە', 'رصيد دائن', 'Credit balance'],
     noDebt: ['قەرزت نییە', 'لا يوجد رصيد مستحق', 'Nothing due'],
     load: ['بار', 'شحنة', 'Load'],
-    cargoHint: ['هەژماری بارەکان جیا نیشان دەدرێت و بە کۆی پسووڵەکان زیاد ناکرێت.', 'يُعرض حساب الشحن منفصلاً ولا يُضاف إلى إجمالي الفواتير.', 'The cargo account is shown separately and is excluded from invoice totals.'],
+    loadCharges: ["کرێی بارەکان","رسوم الشحن","Shipment charges"],
+    charged: ["کۆی کرێ","إجمالي الرسوم","Total charges"],
+    pricedOnly: ["کۆی ئەو کاڵایانەی نرخ دانراون.","تشمل الرسوم البنود المسعّرة فقط.","Charges include priced items only."],
+    invoiceOnly: ["بڕەکانی سەرەوە لە پسووڵەکانن.","المبالغ أعلاه تخص الفواتير.","Amounts above cover invoices."],
+    loadsLabel: ["بارەکان","الشحنات","Shipments"],
+    loadsCredit: ["باڵانسی زیادەی بارەکان","رصيد دائن للشحنات","Shipment credit"],
+    waitingPrice: ["چاوەڕێی نرخ","بانتظار التسعير","Awaiting pricing"],
+    noCharges: ["هێشتا هیچ کرێیەک تۆمار نەکراوە.","لم تُسجّل أي رسوم بعد.","No charges recorded yet."],
+    noRecent: ["کۆی کرێ و پارەدانەکان بۆ هەموو بارەکانتە. لێرە دوایین ڕیزەکان پیشان دەدرێن.","الإجمالي يشمل كل الشحنات والمدفوعات. تظهر هنا أحدث البنود فقط.","Totals cover all shipments and payments. Only recent items are listed here."],
+    mixedScope: ["پسووڵەکان لەگەڵ کرێی بارەکان کۆ ناکرێنەوە تا هیچ بڕێک دوو جار نەژمێردرێت.","لا نضيف الفواتير إلى رسوم الشحن حتى لا نحتسب أي مبلغ مرتين.","Invoice amounts are shown alongside shipment charges to avoid counting the same charge twice."],
+    loadReceipts: ["وەسڵەکانی پارەدان","إيصالات الدفع","Payment receipts"],
+    receiptInvoices: ["پارەدانی پسووڵەکان","دفعات الفواتير","Invoice payments"],
+    seeLoads: ["بینینی بارەکانم","عرض شحناتي","View my shipments"],
+    chargeDetails: ["وردەکاریی کرێی بار","تفاصيل رسوم الشحن","Shipment charge details"],
+    newestItems: ["دوایین کاڵاکان","أحدث البنود","Recent items"],
     online: ['پارەدانی ئۆنلاین', 'الدفع الإلكتروني', 'Pay online'],
     offlineHint: ['بۆ پارەدانی ئەم پسووڵەیە پەیوەندی بە ستاف بکە', 'للدفع تواصل مع فريقنا', 'Contact our team to pay'],
     showDetails: ['بینینی پسووڵە', 'عرض الفاتورة', 'View invoice'],
@@ -2011,7 +2098,7 @@
   const exportable=item=>item?.id&&['issued','partially_paid','overdue','paid'].includes(invoiceStatus(item));
   let activeExport=null,releasePdf=null;
   const makePdf=(document,lang,signal)=>new Promise((resolve,reject)=>{
-    const worker=new Worker('/app/finance-pdf-worker.js?v=20261218-docs-1');
+    const worker=new Worker('/app/finance-pdf-worker.js?v=20261226-docs-2');
     const timeout=setTimeout(()=>finish(),60000);
     const stop=()=>finish();
     function finish(file){
@@ -2051,6 +2138,26 @@
       const snapshot=response.document;
       if(!active()||snapshot?.type!==kind||!snapshot.record||(id&&snapshot.record.id!==id))
         throw new Error('unavailable');
+      // The statement service can return the full list of verified receipts
+      // with no charge summary before the first shipment. Include credit only
+      // when both reads agree, even if the portal shows just one recent page.
+      const rec=snapshot.record;
+      if (kind==='statement' && !rec.cargo && rec.cargo_payments?.length) {
+        const account=data().cargo_account;
+        const seen=new Set();
+        let cents=0;
+        for (const receipt of rec.cargo_payments) {
+          const paid=Math.round(Number(receipt.amount_usd)*100);
+          if (!receipt.id || receipt.load_code || seen.has(receipt.id) || receipt.amount_usd==null ||
+              !Number.isSafeInteger(paid) || paid<0) throw new Error('incomplete statement');
+          cents+=paid;
+          seen.add(receipt.id);
+        }
+        if (!Number.isSafeInteger(cents) || cargoAccountUnavailable() || account?.lines!==0 ||
+            account.payment_count!==seen.size || account.billed_usd!==0 || account.paid_usd!==cents/100 ||
+            account.due_usd!==-cents/100 || !account.payments.every(p=>seen.has(p.id))) throw new Error('changed statement');
+        rec.cargo={total:0,paid:cents/100,due:0,credit:cents/100,currency:'USD',unpriced:0};
+      }
       const file=await makePdf(snapshot,lang,workspace.controller.signal);
       if(!active()||!status.isConnected||target.closest('[hidden],dialog:not([open])'))return;
       // Leave a short-lived direct link for browsers requiring a second user gesture.
@@ -2161,18 +2268,76 @@
       <div class="row"><strong dir="ltr">${Number(item.amount) < 0 ? '' : item.sign}${esc(money(item.amount, item.currency))}</strong><span class="pill">${esc(item.label)}</span></div>
       <div class="meta"><bdi>${esc(item.note || '')}</bdi><span>${esc(finDate(item.at))}</span></div>
     </div>`).join('') + (moves.length > moveLimit ? `<button type="button" class="btn" data-fin-more>${ft('more')} (${moves.length - moveLimit})</button>` : '')
-      : empty('wallet', ft('noMoves'), ft('moveHint'));
+      : '';
+    return moves.length;
   };
+  const hasCharges = () => {
+    const account = data().cargo_account;
+    return !!account && !cargoAccountUnavailable() && (Number(account.lines) > 0 ||
+      Number(account.unpriced_lines) > 0 || Number(account.billed_usd) > 0 || Number(account.paid_usd) > 0 ||
+      Number(account.due_usd) !== 0 || !!account.payments?.length);
+  };
+
+  // Keep billable invoices available, including different currencies. A
+  // receipt may cover a whole account, so amounts on load cards are never
+  // used to reconstruct a balance or added to a separate invoice total.
   const renderAmount = (id, totals) => {
     const node = byId(id);
-    const amounts = formatBuckets(totals).split(' · ');
-    node.classList.toggle('fin-multi', amounts.length > 1);
-    node.innerHTML = amounts.map(item => `<span>${esc(item)}</span>`).join('<span class="fin-separator"> · </span>');
+    const hasInvoices = Object.keys(totals).length > 0;
+    const primary = hasCharges();
+    const field = {finDue:'due_usd',finPaid:'paid_usd',finBilled:'billed_usd'}[id];
+    const amount = primary ? Number(data().cargo_account[field]) : 0;
+    const isDue = id === 'finDue';
+    const credit = isDue && amount < 0;
+    const pending = primary && Number(data().cargo_account.unpriced_lines) > 0 && amount === 0 && id !== 'finPaid';
+    const labels = node.closest('.kpi').querySelector('.kpi-label');
+    const mixed = primary && hasInvoices;
+    labels.dataset.finText = isDue ? credit && !mixed ? 'credit' : 'balance'
+      : id === 'finPaid' ? 'paidTotal' : mixed ? 'total' : primary ? 'charged' : 'billed';
+    labels.textContent=ft(labels.dataset.finText);
+    const invoiceAmounts = formatBuckets(totals).split(' · ');
+    const invoices = invoiceAmounts.map(item => `<span>${esc(item)}</span>`).join('<span class="fin-separator"> · </span>');
+    node.classList.toggle('fin-multi', invoiceAmounts.length > 1);
+    node.classList.toggle('fin-sources',mixed);
+    node.closest('.kpi').classList.toggle('fin-credit',credit && !mixed);
+    if (!primary) {
+      node.innerHTML=invoices;
+      return;
+    }
+    const value=pending ? `<bdi class="fin-pending" dir="auto">${ft('waitingPrice')}</bdi>` : ltrText(usd(Math.abs(amount)));
+    const shipment=`<span data-fin-load-total class="${credit?'is-clear':''}">${mixed?`<small dir="auto">${ft(credit?'loadsCredit':'loadsLabel')}</small>`:''}${value}</span>`;
+    node.innerHTML=shipment+(mixed ? `<span data-fin-bill-total><small dir="auto">${ft('invoices')}</small><bdi dir="ltr">${invoices}</bdi></span>` : '');
+  };
+  const displayFinanceSections = (available, invoices, payments, moves) => {
+    const card = id=>byId(id).closest('.card');
+    const bills=card('invoiceList'), receipts=card('paymentList'), ledger=card('ledgerList');
+    bills.hidden=available && !invoices;
+    receipts.hidden=!available || !payments;
+    ledger.hidden=!available || !moves;
+    const row=receipts.parentElement;
+    row.hidden=receipts.hidden && ledger.hidden;
+    row.classList.toggle('fin-one',receipts.hidden || ledger.hidden);
+    const heading=receipts.querySelector('h3');
+    heading.dataset.finText=available && hasCharges() ? 'receiptInvoices' : 'payments';
+    heading.textContent=ft(heading.dataset.finText);
+    const scope=byId('finExport').parentElement.querySelector('.fine');
+    const hasBills=available && (data().invoices||[]).some(isBillable);
+    const mixed=hasBills && hasCharges();
+    const key=!available ? '' : cargoAccountUnavailable() ? (hasBills?'invoiceOnly':'')
+      : mixed ? 'mixedScope' : hasCharges() ? (Number(data().cargo_account.unpriced_lines)>0?'pricedOnly':'')
+      : invoices ? 'scope' : 'noCharges';
+    scope.hidden=!key;
+    scope.dataset.finText=key;
+    scope.textContent=key ? ft(key) : '';
+    byId('finExport').parentElement.hidden=!available;
+    const metrics=byId('finDue').closest('.kpis');
+    metrics.hidden=available && !hasBills && !hasCharges();
   };
   const renderFinance = () => {
     localizeFinance();
     byId('finExport').innerHTML=state.data&&!state.accountBlocked?pdfControl('statement'):'';
     if(state.accountBlocked||!state.data)releasePdf?.();
+    renderCargoAccount();
     if (byId('finDetail').open) showInvoice(detailId);
     if (state.accountBlocked || !state.data) {
       if (byId('payDialog').open) byId('payDialog').close();
@@ -2185,8 +2350,9 @@
       const unavailable = state.accountBlocked ? empty('alert', ft('unavailable'), ft('blocked'))
         : `<div class="empty">${ft('loadError')}<button type="button" class="btn" data-reload>${ft('retry')}</button></div>`;
       byId('invoiceList').innerHTML = unavailable;
-      byId('paymentList').innerHTML = unavailable;
-      byId('ledgerList').innerHTML = unavailable;
+      byId('paymentList').replaceChildren();
+      byId('ledgerList').replaceChildren();
+      displayFinanceSections(false,0,0,0);
       return;
     }
     const invoices = data().invoices || [];
@@ -2204,33 +2370,102 @@
         ${item.id&&item.transaction_type==='payment'&&item.status==='succeeded'&&Number(item.amount)>0&&exportable(invoice)?pdfControl('receipt',item.id):''}
         ${invoice ? `<button type="button" class="fin-link" data-fin-detail="${esc(invoice.id)}">${ft('invoice')} <bdi>${esc(invoice.invoice_number || '—')}</bdi></button>` : ''}
       </div>`;
-    }).join('') : empty('wallet', ft('noPayments'), ft('paymentHint'));
-    renderMoves();
+    }).join('') : '';
+    displayFinanceSections(true,invoices.length,payments.length,renderMoves());
+  };
+
+  // Only open a specific record when it is present in this customer's current
+  // portal response. A notification body or URL is never an ownership claim.
+  const noticeLink = item => {
+    if (item.archived) return '';
+    const lineId = item.cargo_id || /^cargo:([^:]+):/.exec(String(item.event_key || ''))?.[1];
+    const entry = (lineId && entries().find(row => row.lines?.some(line => String(line.id) === String(lineId))))
+      || (item.shipment_id && entries().find(row => row.kind === 'shipment' && row.id === String(item.shipment_id)))
+      || (item.receipt_id && entries().find(row => row.kind === 'receipt' && row.id === String(item.receipt_id)));
+    if (entry) return '<a class="btn ghost sm" href="#'+esc(entry.key)+'" translate="no">'+
+      ct('بینین','عرض','View')+' '+ltrText(entry.code || '')+'</a>';
+    const hash = String(item.action_url || '').replace(/^\/?#/,'');
+    if (!/^(?:\/#|#)[A-Za-z]+$/.test(item.action_url || '') ||
+        (!Object.hasOwn(VIEWS,hash) && !Object.hasOwn(LEGACY_HASHES,hash))) return '';
+    return '<a class="btn ghost sm" href="#'+esc(hash)+'">'+uiText('بینین')+'</a>';
   };
 
   const notificationHtml = (item) => {
     const unread = !item.read_at;
-    // customer-self attaches signed receipt photos to warehouse-received alerts.
-    const photos = Array.isArray(item.receipt_photos) ? item.receipt_photos : [];
-    // Some stored bodies carry a literal "\n" instead of a line break.
-    // Translate complete system messages before isolating codes with <bdi>.
-    const body = uiText(String(item.body || '').replace(/\\n/g, '\n').trim());
-    // A notice about goods opens the page of their load. Any other link names one of the portal's pages.
-    const goods = /^cargo:([^:]+):/.exec(String(item.event_key || ''))?.[1];
-    const entry = goods && entries().find((row) => row.lines?.some((line) => String(line.id) === goods));
-    const action = entry ? `#${entry.key}` : typeof item.action_url === 'string' && /^(\/#|#)[A-Za-z]+$/.test(item.action_url) ? item.action_url.replace(/^\//, '') : '';
-    return `<article class="row-item ${unread ? 'is-unread' : ''}">
-      <div class="row"><strong translate="no">${text(uiText(item.title || 'ئاگادارکردنەوە'))}</strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
+    const photos = !item.archived && Array.isArray(item.receipt_photos) ? item.receipt_photos : [];
+    const body = item.archived
+      ? ct('وردەکاریی ئەم بارە ئێستا بەردەست نییە.', 'تفاصيل هذه الشحنة غير متاحة الآن.', 'Details for this shipment are no longer available.')
+      : uiText(String(item.body || '').replace(/\\n/g, '\n').trim());
+    const link = noticeLink(item);
+    const read = unread ? `<button type="button" class="btn sm" data-read="${esc(item.id)}" translate="no">${icon('check')}${ct('وەک خوێندراو نیشان بدە','تحديد كمقروء','Mark as read')}</button>` : '';
+    return `<article class="row-item notice-item${unread ? ' is-unread' : ''}" tabindex="-1">
+      <div class="row"><strong translate="no">
+        ${unread ? `<span class="notice-dot" role="img" aria-label="${ct('نەخوێندراوە','غير مقروء','Unread')}"></span>` : ''}
+        ${item.archived ? ct('ئاگادارکردنەوەی پێشووی بار','إشعار شحنة سابق','Past cargo update') : `${text(uiText(item.title || 'ئاگادارکردنەوە'))}`}
+      </strong><small class="muted">${esc(relTime(item.created_at))}</small></div>
       ${body ? `<p class="body" translate="no">${text(body)}</p>` : ''}
       ${photosHtml(photos, 'بەڵگەی وەرگرتن')}
-      ${unread || action ? `<div class="actions">${unread ? `<button type="button" class="btn sm" data-read="${esc(item.id)}">${icon('check')}خوێندرایەوە</button>` : ''}${action ? `<a class="btn ghost sm" href="${esc(action)}">بینین</a>` : ''}</div>` : ''}
+      ${read || link ? `<div class="actions">${link}${read}</div>` : ''}
     </article>`;
   };
+
+  let inboxPanel = null;
+  const closeInbox = () => {
+    inboxPanel?.ui?.close();
+    inboxPanel=null;
+    for (const id of ['inboxTools','inboxStatus','inboxPages','notificationList']) byId(id).replaceChildren();
+    byId('inboxPages').hidden=true;
+  };
   const renderNotifications = () => {
-    const items = data().notifications || [];
-    byId('notificationList').innerHTML = items.length ? items.map((item) => notificationHtml(item)).join('') : empty('bell', 'هیچ ئاگادارکردنەوەیەک نییە', 'کاتێک نوێکارییەک هەبێت لێرە پیشان دەدرێت.');
-    const readAll = document.querySelector('[data-read-all]');
-    if (readAll) readAll.hidden = unreadNotifications().length === 0;
+    const owner = data().profile?.id, workspace=state.workspace;
+    if (!currentWorkspace(workspace) || state.accountBlocked || !owner || state.view!=='notifications') {
+      if (inboxPanel || state.accountBlocked) closeInbox();
+      return;
+    }
+    if (inboxPanel && inboxPanel.owner===owner && inboxPanel.workspace===workspace) {
+      inboxPanel.ui?.sync();
+      return;
+    }
+    closeInbox();
+    // A browser can briefly receive the pre-upgrade dashboard during a rollout.
+    // Never send a batch request unless the server advertised inbox support.
+    if (!data().inbox) {
+      const old = data().notifications || [];
+      byId('notificationList').innerHTML=old.length ? old.map(item=>notificationHtml(item)).join('') :
+        empty('bell','هیچ ئاگادارکردنەوەیەک نییە','کاتێک نوێکارییەک هەبێت لێرە پیشان دەدرێت.');
+      return;
+    }
+    const panel=inboxPanel={owner,workspace};
+    const active=()=>panel===inboxPanel && currentWorkspace(workspace) && data().profile?.id===owner &&
+      !state.accountBlocked && !state.resetting && !state.signingOut && state.view==='notifications';
+    byId('notificationList').innerHTML='<div class="skeleton"></div>';
+    import('/app/customer-inbox.js?v=20261226-inbox-1').then(({mount})=>{
+      if (!active()) return;
+      panel.ui=mount({
+        host:byId('customerInbox'),account:data,customer:owner,active,
+        call:(action,values,controller)=>withDeadline(workspace,controller,15000,
+          signal=>customerApi(action,values,signal)),
+        renderRow:item=>notificationHtml(item),
+        changed:({rows,meta},ids,at)=>{
+          if (!active()) return;
+          const current=data();
+          if (meta.filter==='all' && meta.before===null) {
+            current.notifications=rows;
+            current.inbox=meta;
+          } else {
+            // Keep the overview on the newest page when inspecting older rows.
+            for (const item of current.notifications) if (ids.includes(item.id)) item.read_at=at;
+            Object.assign(current.inbox,{total:meta.total,cargo:meta.cargo,unread:meta.unread});
+          }
+          renderCounts();
+        },
+      });
+      panel.ui.sync();
+    }).catch(()=>{
+      if (!active()) return;
+      closeInbox();
+      byId('inboxStatus').innerHTML='<button type="button" class="btn sm" data-reload>'+uiText('دووبارە هەوڵ بدەوە')+'</button>';
+    });
   };
 
   const documentHtml = (doc) => `<div class="row-item">
@@ -2325,7 +2560,6 @@
     renderHome();
     renderPendingList(state.view);
     renderFinance();
-    renderCargoAccount();
     renderPrealerts();
     renderNotifications();
     renderSettings();
@@ -3081,14 +3315,21 @@
   /* ------------------------------------------------------------------ */
   /* Notifications and documents                                         */
   /* ------------------------------------------------------------------ */
-  const markRead = async (ids) => {
-    for (const id of ids) {
-      await customerApi('mark_notification_read', { id });
-      const item = (data().notifications || []).find((n) => n.id === id);
-      if (item) item.read_at = new Date().toISOString();
-    }
-    renderCounts();
-    renderNotifications();
+  const readLegacyNotice = async (id, button) => {
+    const workspace=state.workspace, snapshot=data();
+    const item=snapshot.notifications?.find(n=>n.id===id && !n.read_at);
+    if (!item || snapshot.inbox || !currentWorkspace(workspace)) return;
+    busy(button,true);
+    try {
+      await customerApi('mark_notification_read',{id});
+      if (currentWorkspace(workspace) && data()===snapshot) {
+        item.read_at=new Date().toISOString();
+        renderCounts();
+        renderNotifications();
+      }
+    } catch {
+      if (currentWorkspace(workspace)) toast(ct('نیشانکردنەکە پشتڕاست نەکرایەوە.','تعذّر تأكيد الحفظ.','Could not confirm the change.'),'error');
+    } finally { if (button.isConnected) busy(button,false); }
   };
 
   const openDocument = async (button) => {
@@ -3623,7 +3864,7 @@
       if (d.themeToggle !== undefined) return toggleTheme();
       if (d.reload !== undefined) {
         busy(target, true);
-        return load().then((ok) => { if (ok && !state.workspace?.stale) toast('داتاکان نوێ کرانەوە.','','refresh'); }).catch(() => {}).finally(() => busy(target, false));
+        return load().then((ok) => { if (ok && !state.workspace?.stale && !(d.cargoRetry !== undefined && cargoAccountUnavailable()) && !(d.loadRetry !== undefined && loadDetailsMissing())) toast('داتاکان نوێ کرانەوە.','','refresh'); }).catch(() => {}).finally(() => busy(target, false));
       }
       if (d.copy !== undefined) return copyText(d.copy);
       if (d.addressRetry !== undefined) {
@@ -3636,8 +3877,7 @@
         return byId('whereStrip').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
       }
       if (d.acceptQuote) return acceptQuote(target);
-      if (d.read) { busy(target, true); return markRead([d.read]).catch((e) => { busy(target, false); toast(e.message, 'error'); }); }
-      if (d.readAll !== undefined) { busy(target, true); return markRead(unreadNotifications().map((n) => n.id)).catch((e) => toast(e.message, 'error')).finally(() => busy(target, false)); }
+      if (d.read && !data().inbox) return readLegacyNotice(d.read,target);
       if (d.document) return openDocument(target);
       if (d.thread) return selectThread(d.thread);
       if (d.newThread !== undefined) return startNewThread();
@@ -3723,7 +3963,6 @@
     }
     if (state.data || !state.loading) renderFinance();
     if (state.view && VIEWS[state.view]) setFinHeading();
-    renderCargoAccount();
     drawArrivals();
     addressPanel?.redraw();
     byId('refreshRates').textContent=ct('نوێکردنەوەی نرخ','تحديث الأسعار','Refresh prices');

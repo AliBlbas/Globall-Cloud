@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {launchStaffBrowser} from './harness/staff-page.mjs';
+import {onlySiteGet,launchStaffBrowser,setSiteLanguage} from './harness/staff-page.mjs';
 import {customerPayload,installMocks,seedSession} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser(),baseURL=new URL(process.env.GC_SITE_URL||'http://127.0.0.1:8798').origin;
 const serviceCode=readFileSync('app/alerts/worker.js','utf8');
@@ -54,7 +54,7 @@ try{
    await real.close();console.log('✓ Isolated browser registered only the notification scope and received no page control');
  }
  const context=await browser.newContext({baseURL,viewport:{width:390,height:840},hasTouch:true,isMobile:true,reducedMotion:'reduce',serviceWorkers:'block'});
- await context.route('**/*',r=>r.request().method()==='GET'&&new URL(r.request().url()).origin===baseURL?r.continue():r.abort());
+ await context.route('**/*',onlySiteGet(baseURL));
  await context.routeWebSocket('**/*',()=>{});
  await seedSession(context,'customer');
  const p=await context.newPage(),errors=[];
@@ -88,7 +88,7 @@ try{
  await q('[type=submit]').click();assert.equal(writes.length,0);assert.deepEqual(await log(),[]);
  await q('[name=agree]').check();
  for(const [lang,width] of [['ckb',390],['ar',320],['en',480]]){
-   await p.setViewportSize({width,height:840});await p.evaluate(x=>window.GCLocale.set(x),lang);await fit();
+   await p.setViewportSize({width,height:840});await setSiteLanguage(p,lang);await fit();
    assert.equal(await q('[name=agree]').isChecked(),true);
  }
  await q('[type=submit]').click();await q('[data-revoke]').waitFor();

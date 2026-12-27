@@ -85,6 +85,11 @@ const middlewareSource = fs.readFileSync(path.join(ROOT, 'functions/_middleware.
 let instance = 0;
 const freshMiddleware = () => import('data:text/javascript;base64,' + Buffer.from(`${middlewareSource}\n// instance ${instance += 1}`).toString('base64'));
 const LONG = 'public, max-age=31536000, immutable';
+const noStorage = r => {
+  assert.match(r.headers.get('cache-control'), /\bno-store\b/);
+  assert.equal(r.headers.get('cdn-cache-control'), 'no-store');
+  assert.equal(r.headers.get('cloudflare-cdn-cache-control'), 'no-store');
+};
 const assetsServing = (versions, log = []) => ({
   fetch: async (request) => {
     const url = new URL(request.url ?? request);
@@ -135,7 +140,8 @@ await check('the OCR bootstrap overrides the vendor cache while keeping the pinn
   ]) {
     const r = await serve(edge, prefix + asset, options);
     assert.equal(r.headers.get('content-security-policy'), edge.OCR_WORKER_CSP);
-    assert.equal(r.headers.get('cache-control'), immutable ? LONG : 'public, max-age=0, must-revalidate');
+    if (!immutable && asset.includes('?v=')) noStorage(r);
+    else assert.equal(r.headers.get('cache-control'), immutable ? LONG : 'public, max-age=0, must-revalidate');
   }
   const missing = await serve(edge, prefix + file, { ...options, status: 404 });
   assert.match(missing.headers.get('cache-control'), /no-store/);
@@ -159,27 +165,58 @@ await check('the edge allows a one-year cache only for the exact fingerprint it 
     serve(edge, 'https://globallcloud.com/gc-care.css?v=aaaaaaaaaaaaaaaa', { env, status: 503 }),
     serve(edge, 'https://globallcloud.com/gc-care.css?v=aaaaaaaaaaaaaaaa', { env, method: 'POST' }),
   ]);
-  for (const response of [stale, unversioned, other, post]) assert.equal(response.headers.get('cache-control'), 'public, max-age=14400');
+  noStorage(stale);
+  noStorage(other);
+  for (const response of [unversioned, post]) assert.equal(response.headers.get('cache-control'), 'public, max-age=14400');
   assert.match(failed.headers.get('cache-control'), /no-store/, 'an error is never cached');
   assert.deepEqual(log, ['/asset-versions.json'], 'the fingerprint list is read once per deployment instance');
 });
 
-await check('the edge keeps today\'s cache when it cannot read the fingerprint list, and reads it again later', async () => {
+await check('a request handled by an earlier deployment cannot cache yesterday’s file under today’s URL', async () => {
+  const previous = await freshMiddleware(), current = await freshMiddleware();
+  const file = '/app/messages-staff-ar.js';
+  const old = '1010101010101010', version = '2020202020202020';
+  const url = 'https://globallcloud.com' + file + '?v=' + version;
+  const env = { ASSETS: assetsServing({ [file]: old }) };
+  for (const opts of [{}, { method: 'HEAD' }, { status: 304 }, { status: 206 }]) {
+    const stale = await serve(previous, url, { ...opts, env, cache: LONG });
+    noStorage(stale);
+    assert.equal(stale.status, opts.status || 200);
+  }
+  const updated = { ASSETS: assetsServing({ [file]: version }) };
+  const actual = await serve(current, url, { env: updated });
+  assert.equal(actual.headers.get('cache-control'), LONG);
+  assert.equal(actual.headers.get('cdn-cache-control'), null);
+  assert.equal(actual.headers.get('cloudflare-cdn-cache-control'), null);
+  noStorage(await serve(current, url + '&v=' + old, { env: updated }));
+  noStorage(await serve(current, 'https://globallcloud.com/asset-versions.json', { env: updated }));
+});
+
+await check('a missing fingerprint list disables caching for this response and is retried later', async () => {
   const edge = await freshMiddleware();
   let available = false;
   const env = { ASSETS: { fetch: async () => (available ? Response.json({ '/a.js': 'bbbbbbbbbbbbbbbb' }) : new Response('busy', { status: 503 })) } };
   const first = await serve(edge, 'https://globallcloud.com/a.js?v=bbbbbbbbbbbbbbbb', { env });
   assert.equal(first.status, 200);
-  assert.equal(first.headers.get('cache-control'), 'public, max-age=14400');
+  noStorage(first);
   available = true;
   const second = await serve(edge, 'https://globallcloud.com/a.js?v=bbbbbbbbbbbbbbbb', { env });
   assert.equal(second.headers.get('cache-control'), LONG);
   const thrown = await freshMiddleware();
   const broken = await serve(thrown, 'https://globallcloud.com/a.js?v=bbbbbbbbbbbbbbbb', { env: { ASSETS: { fetch: async () => { throw new Error('offline'); } } } });
   assert.equal(broken.status, 200);
-  assert.equal(broken.headers.get('cache-control'), 'public, max-age=14400');
+  noStorage(broken);
   const local = await serve(await freshMiddleware(), 'https://globallcloud.com/a.js?v=bbbbbbbbbbbbbbbb', {});
-  assert.equal(local.headers.get('cache-control'), 'public, max-age=14400', 'no ASSETS binding means no long cache');
+  noStorage(local);
+
+  const malformed = await freshMiddleware();
+  let reads = 0;
+  const replies = [null, [], {}, { '/a.js': 'bbbbbbbbbbbbbbbb' }];
+  const badList = { ASSETS: { fetch: async () => Response.json(replies[reads++]) } };
+  for (let i = 0; i < 3; i++) noStorage(await serve(malformed, 'https://globallcloud.com/a.js?v=bbbbbbbbbbbbbbbb', { env: badList }));
+  const recovered = await serve(malformed, 'https://globallcloud.com/a.js?v=bbbbbbbbbbbbbbbb', { env: badList });
+  assert.equal(recovered.headers.get('cache-control'), LONG);
+  assert.equal(reads, 4);
 });
 
 // The real build, run in a scratch copy so the repository's public/ is untouched.

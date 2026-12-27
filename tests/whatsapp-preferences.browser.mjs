@@ -1,6 +1,6 @@
 // Isolate all identities, notification choices and history in this browser.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser} from './harness/staff-page.mjs';
+import {onlySiteGet,launchStaffBrowser} from './harness/staff-page.mjs';
 import {customerPayload,installMocks,seedSession} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser(),baseURL=new URL(process.env.GC_SITE_URL||'http://127.0.0.1:8798').origin;
 const customer=customerPayload();
@@ -23,7 +23,7 @@ const service=(url,req)=>{
 try{
   const context=await browser.newContext({baseURL,viewport:{width:375,height:812},hasTouch:true,isMobile:true,
     reducedMotion:'reduce',serviceWorkers:'block',timezoneId:'Asia/Baghdad'});
-  await context.route('**/*',r=>r.request().method()==='GET'&&new URL(r.request().url()).origin===baseURL?r.continue():r.abort());
+  await context.route('**/*',onlySiteGet(baseURL));
   await context.routeWebSocket('**/*',()=>{});
   await seedSession(context,'customer');
   const page=await context.newPage(),errors=[];
