@@ -358,7 +358,7 @@
     .invoice .financial {margin-top:4mm;padding:4mm}.invoice .meta-box{padding:1.5mm}
     .invoice .bottom,.invoice .footer{margin-top:4mm}.invoice .footer{padding-top:3mm}
     .invoice .payment .paid{margin:3mm 0}.invoice .summary .sumline{padding:1.3mm 0}
-    @media print { body { background:var(--paper); } .invoice { margin:0; } }
+    @media print { html,body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } .invoice { margin:0; min-height:0; box-shadow:0 150mm 0 150mm var(--paper); } }
   `;
 
   // title is HTML: callers escape what they put in it.
@@ -464,6 +464,18 @@
     if (/cancel|void/.test(status)) return 'VOID • هەڵوەشاوەتەوە';
     return status === 'draft' ? 'DRAFT • ڕەشنووس' : '';
   };
+  // The site allows no script inside the new window, so the page that opened it starts the printing: once, when the logo is there.
+  const printWhenReady = win => {
+    let printed = false;
+    const print = () => {
+      if (printed || win.closed) return;
+      printed = true;
+      win.focus();
+      win.print();
+    };
+    win.addEventListener('load', print, { once: true });
+    setTimeout(print, 3000);
+  };
   const printClassicInvoice = (data, win) => {
     if (!win) { alert(it('popup')); return; }
     win.opener = null;
@@ -561,7 +573,7 @@
       '.gc-classic{overflow-wrap:anywhere;line-height:1.25}.gc-classic .signatures{min-height:6mm;padding-block:1mm}.gc-classic .footer{padding-block:1.2mm;font-size:8pt}.gc-classic .footer .contact{font-size:9.2pt}.gc-classic .brand{height:28mm}.gc-classic .items td{height:7.6mm}' ,
       '.gc-classic{overflow-wrap:anywhere}.gc-classic .invoice-bar{height:auto;min-height:11mm;gap:2mm}.box-count,.pcs-count{font-size:9pt}.totals td:last-child,.items td:nth-child(n+4),.c-meta b,.rate-value,.paid-value,.balance-row .value{direction:ltr}.invoice-bar,.c-contacts,.items,.exchange,.balance-row{direction:inherit}.totals td:first-child{text-align:start}.c-contacts span,.c-name{unicode-bidi:plaintext}.shipment-left{grid-template-columns:2fr .85fr .85fr}.items th,.items td{overflow-wrap:anywhere}.balance-row .spacer{font-size:9pt}',
       '@media screen{body{background:#e9eef2;padding:12px}.gc-classic{box-shadow:0 8px 32px #10283d22}}',
-      '@media print{html,body{width:210mm;min-height:297mm}.gc-classic{margin:0;box-shadow:none;min-height:297mm;overflow:visible}.customer-grid,.invoice-bar,.status,.exchange,.balance-row,.footer{break-inside:avoid;page-break-inside:avoid}}'
+      '@media print{html,body{width:210mm}.gc-classic{margin:0;box-shadow:none;min-height:0;overflow:visible}.customer-grid,.invoice-bar,.status,.exchange,.balance-row,.footer{break-inside:avoid;page-break-inside:avoid}}'
     ].join('');
     const rowHtml = (item) => '<tr><td>' + esc(item.description || '') + '</td><td>' +
       esc(formatQty(item.quantity)) + '</td><td>' + esc(item.basis || item.unit || '') +
@@ -613,10 +625,11 @@
       `<footer class="footer"><div>GLOBALL CLOUD • ${printText('office','ERBIL - HAWLERI NWE, NEXT TO GASHA INSTITUTE • هەولێر - هەولێری نوێ، تەنیشت پەیمانگای گەشە')}</div>`,
       '<div class="contact" dir="ltr">globallcloud@gmail.com • 0772 944 1884 • 0750 768 1884 • 0750 429 1341</div>',
       `<div class="thanks">${printText('thanks','Thank you for your business with Globall Cloud. • سوپاس بۆ مامەڵەکردنت لەگەڵ گڵۆباڵ کڵاود.')}</div>`,
-      '</footer></main><script>setTimeout(function(){window.print()},350)<\/script></body></html>'
+      '</footer></main></body></html>'
     ].join('');
     win.document.open();
     win.document.write(html);
+    printWhenReady(win);
     win.document.close();
   };
 
@@ -654,7 +667,7 @@
     win.document.write(`<!doctype html><html lang="${lang}" dir="${dir}"><head>
       <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       <title>${esc(data.invoice_number || label('invoice'))}</title><style>${styles}</style></head>
-      <body><main class="invoice ${theme}">
+      <body class="${theme}"><main class="invoice">
         <header class="invoice-header">
           <div class="brand"><img src="/invoice-logo.png" alt="Globall Cloud"><div><h1>GLOBALL CLOUD</h1>
           <p>${label('logistics')}</p><small>${label('trade')} • ${label('erbil')}</small></div></div>
@@ -701,7 +714,8 @@
           </section>
           <footer class="footer"><strong>GLOBALL CLOUD • ${label('office')}</strong><div class="thanks">${label('thanks')}</div></footer>
         </section>
-      </main><script>setTimeout(()=>window.print(),300)<\/script></body></html>`);
+      </main></body></html>`);
+    printWhenReady(win);
     win.document.close();
   };
 

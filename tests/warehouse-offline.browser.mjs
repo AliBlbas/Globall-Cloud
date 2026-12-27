@@ -208,12 +208,14 @@ try {
   // review. A retry must post only the original summary, never a parcel.
   let outcome = 'partial';
   const receipts = posts.length, summariesSeen = [];
+  let accepted = 0;
   await page.route('**/functions/v1/cargo-loads**', route => {
     const req = route.request();
     if (req.method()!=='POST' || !req.headers()['content-type']?.startsWith('application/json')) return route.fallback();
     const body = req.postDataJSON();
     if (body.action!=='receive_summary') return route.fallback();
     summariesSeen.push(body.data);
+    if (outcome==='success') accepted++;
     const [status,json] = outcome==='missing' ? [404,{error:'Line not found'}]
       : outcome==='temporary' ? [503,{error:'Temporary'}]
       : [200,{ok:true,parcels:outcome==='partial'?1:body.data.trackings.length,whatsapp_text:'Only after confirmation'}];
@@ -282,8 +284,10 @@ try {
   outcome='success';
   await page.locator('[data-retry-pending]').click();
   await storage(0);
-  assert.equal(summariesSeen.length,5);
-  assert.deepEqual(summariesSeen[3],summariesSeen[4]);
+  // A page that finishes loading late asks once more by itself: every attempt carries the same summary, one is accepted.
+  assert.ok(summariesSeen.length>=5);
+  for (const again of summariesSeen.slice(4)) assert.deepEqual(again,summariesSeen[3]);
+  assert.equal(accepted,2);
   assert.equal(posts.length,receipts+6);
   assert.deepEqual(errors,[]);
   console.log('✓ Receipts wait for review after a missing line or partial reply. Only the original summary is retried.');
