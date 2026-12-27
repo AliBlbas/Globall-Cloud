@@ -15,8 +15,34 @@ const cases = [
   ['FREE', 2, 0, 0, 1.25, [0, 0, 2.5, -2.5]],
   ['ROUND', 2.5, 1.25, 3.13, 1.01, [3.13, 4695, 2.53, 0.60]]
 ];
+const loadCases = [
+  ['READY', {lines:2,amount_usd:217.75,carrier_cost_usd:175.5,profit_usd:42.25,paid_usd:50}],
+  ['COST', {missing_carrier_rates:1,carrier_cost_usd:0,profit_usd:400}],
+  ['CBM', {mode:'sea',unpriced:1,unweighed:1,amount_usd:0,carrier_cost_usd:0,profit_usd:0}],
+  ['SELL', {unpriced:1,amount_usd:0,profit_usd:-240}],
+  ['LOSS', {amount_usd:0,profit_usd:-240}],
+  ['EVEN', {amount_usd:240,profit_usd:0}],
+  ['CHECK', {profit_usd:400}],
+  ['FREE', {amount_usd:0,carrier_cost_usd:0,profit_usd:0}]
+];
+let dashAccess=true, brokenReport=false;
+function dashReply() {
+  const received=Array.from({length:7},(_,i)=>({date:'2026-12-'+(25-i),lines:i,customers:i,cartons:i,parcels:i}));
+  const totalKeys=['received_today_lines','received_today_cartons','received_today_parcels','receiving_loads',
+    'in_transit_loads','in_transit_boxes','in_transit_kg','awaiting_weigh','awaiting_delivery'];
+  const out={ok:true,today:received[0].date,received,receiving:[],arrived:[],in_transit:[],
+    totals:Object.fromEntries(totalKeys.map(k=>[k,0])),can:{money:dashAccess,erbil:true,manage:true}};
+  if(dashAccess) out.money={total_due_usd:29,debtors:1,paid_today_usd:12,paid_month_usd:41,
+    top_debtors:[{key:'customer',gc_code:'GC-1009',name:'Synthetic customer',due_usd:29}],
+    loads:loadCases.map(([load_code,overrides],i)=>({id:i?load_code:id,load_code,status:'arrived',mode:'land',origin:'dubai',
+      lines:1,unweighed:0,unpriced:0,missing_carrier_rates:0,amount_usd:400,carrier_cost_usd:240,profit_usd:160,paid_usd:0,...overrides}))};
+  if (brokenReport) delete out.money.loads[0].unweighed;
+  return out;
+}
+
 let lines;
 function fixture(url,request) {
+  if (url.searchParams.get('view')==='dashboard') return dashReply();
   const reply=cargoLoadsMock(url,request);
   const view=url.searchParams.get('view');
   if (view!=='load' && view!=='item') return reply;
@@ -91,6 +117,57 @@ try {
   const csv=(await download('.csv')).toString('utf8');
   assert.match(csv,/"'=1\+1"/);
   assert.match(csv,/"-2\.5"/);
+  await page.setViewportSize({width:390,height:844});
+  const dashboard=async()=>{
+    await page.evaluate(()=>{void window.gcCargoOps.dashboard()});
+    await page.locator('[data-op-reload]').waitFor();
+  };
+  await dashboard();
+  const margins=page.locator('#gcoMargins'), filter=page.locator('[data-margin-only]');
+  const cell=(code,column)=>margins.locator('[data-load="'+code+'"] td').nth(column);
+  const value=async(code,column)=>cell(code,column).locator('bdi').first().textContent();
+  assert.equal(await value(id,4),'42.25$');
+  assert.equal(await value(id,5),'50.00$');
+  assert.equal(await value('FREE',4),'0.00$');
+  assert.equal(await value('EVEN',4),'0.00$');
+  assert.equal(await value('LOSS',4),'-240.00$');
+  for(const code of ['COST','CBM','SELL','CHECK']) assert.equal(await value(code,4),'—',code);
+  assert.equal(await value('COST',2),'400.00$');
+  assert.equal(await value('COST',3),'—');
+  assert.equal(await value('SELL',2),'—');
+  assert.equal(await value('SELL',3),'240.00$');
+  assert.equal(await value('FREE',2),'0.00$');
+  assert.equal(await filter.locator('bdi').textContent(),'4','Count a load once even if it lacks weight and price');
+  for(const [lang,reason] of [['ar','حجم الشحنة غير محدد'],['ckb','قەبارەی بار دیاری نەکراوە'],['en','Volume missing']]){
+    await setSiteLanguage(page,lang);
+    await cell('CBM',3).getByText(reason).waitFor();
+    assert.ok(await margins.evaluate(t=>t.parentElement.scrollWidth<=t.parentElement.clientWidth+1),lang);
+  }
+  await filter.click();
+  const pending=async()=>margins.locator('tr[data-load]:visible').evaluateAll(rows=>rows.map(r=>r.dataset.load));
+  assert.deepEqual(await pending(),['COST','CBM','SELL','CHECK']);
+  await page.locator('[data-op-reload]').click();
+  await filter.waitFor();
+  assert.equal(await filter.getAttribute('aria-pressed'),'true');
+  await margins.locator('[data-load="COST"]').press('Enter');
+  await page.locator('.gl-lines tbody tr').first().waitFor();
+  await page.locator('#view [data-back]').first().click();
+  await filter.waitFor();
+  assert.deepEqual(await pending(),['COST','CBM','SELL','CHECK']);
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.load),'COST');
+  await filter.click();
+  assert.equal((await pending()).length,8);
+  brokenReport=true;
+  await page.locator('[data-op-reload]').click();
+  await page.locator('#view [role="alert"] [data-retry]').waitFor();
+  assert.equal(await margins.count(),0);
+  brokenReport=false;
+  dashAccess=false;
+  await page.locator('#view [data-retry]').click();
+  await page.locator('[data-op-reload]').waitFor();
+  assert.equal(await page.locator('.gco-margins, [data-op-accounts]').count(),0,'No financial details for warehouse-only roles');
+  assert.doesNotMatch(await page.locator('#view').innerText(),/217\.75|42\.25|Synthetic customer/);
   assert.deepEqual(errors,[]);
+  console.log('✓ Dashboard keeps pending costs out of margins, checks totals, preserves the filter and respects access.');
   console.log('✓ Unknown rates and missing weight stay pending. Valid zero, negative profit and fractional costs survive both exports.');
 }finally{await browser.close()}
