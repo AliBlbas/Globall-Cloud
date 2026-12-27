@@ -3036,6 +3036,62 @@
   }
 
   // ---------- 📊 dashboard ----------
+  // The dashboard API sums known charges and carrier rates even when
+  // other lines have no measurements or price. A subtotal is useful, but
+  // subtracting two partial sums cannot establish a profit or a loss.
+  function marginRow(l, loadRow) {
+    const hasLines = l.lines > 0;
+    const missingMeasure = l.unweighed > 0;
+    const partial = missingMeasure || l.unpriced > 0;
+    const unknownCost = missingMeasure || l.missing_carrier_rates > 0;
+    const agreed = cents(l.amount_usd) - cents(l.carrier_cost_usd) === cents(l.profit_usd);
+    const ready = hasLines && !partial && !unknownCost && agreed;
+    const note = text => text ? '<small class="gco-margin-note">' + esc(text) + '</small>' : '';
+    const amount = hasLines && (!partial || l.amount_usd > 0) ? l.amount_usd : null;
+    const cost = hasLines && !unknownCost ? l.carrier_cost_usd : null;
+    const measure = l.mode === 'sea' ? 'قەبارەی بار دیاری نەکراوە' : 'کێشی بار دیاری نەکراوە';
+    const saleNote = hasLines && partial ? (amount == null ? 'چاوەڕێی نرخ' : 'کۆی کاڵای نرخدراو') : '';
+    const costNote = missingMeasure ? measure : l.missing_carrier_rates ? 'نرخی گواستنەوە کەمە' : '';
+    const status = !hasLines ? 'هیچ کاڵایەک لەم بارەدا نییە.' : partial || unknownCost ? 'قازانج هێشتا دیار نییە'
+      : !agreed ? 'کۆی بڕەکان بپشکنە' : '';
+    const tone = !ready || !l.profit_usd ? '' : l.profit_usd < 0 ? 'gco-due' : 'gco-ok';
+    // paid_usd here is the value of rows with payment_status = paid.
+    // Today's actual receipts, including partial payments, are above.
+    return loadRow(l, '<td>' + U(usd(amount)) + note(saleNote) + '</td>'
+      + '<td>' + U(usd(cost)) + note(costNote) + '</td>'
+      + '<td data-margin="' + (ready ? 'ready' : 'pending') + '"><b class="' + tone + '">' + U(usd(ready ? l.profit_usd : null)) + '</b>' + note(status) + '</td>'
+      + '<td>' + U(usd(hasLines && (!partial || l.paid_usd > 0) ? l.paid_usd : null)) + '</td>');
+  }
+
+  function marginPanel(rows, loadRow) {
+    const intro = '<section class="card gco-margins"><div class="card-head"><h3>قازانج پێش خەرجیی تر</h3>'
+      + '<button type="button" class="btn small-btn" data-margin-only aria-controls="gcoMargins" aria-pressed="false" hidden>'
+      + '<span>تەنها بارە ناتەواوەکان</span> <bdi dir="ltr"></bdi></button></div>';
+    if (!rows.length) return intro + '<div class="empty gl-small-empty">هێشتا هیچ بارێک نەنێردراوە</div></section>';
+    return intro + '<p class="muted gco-margin-rule">کرێی کڕیاران دوای کەمکردنەوەی تێچووی گواستنەوە. بۆ وردەکاری بارەکە بکەرەوە.</p>'
+      + '<div class="table-wrap"><table id="gcoMargins" class="table gl-table compact"><thead><tr>'
+      + '<th>بار</th><th>ڕێگا</th><th>پارەی کڕیاران</th><th>تێچوو</th><th>قازانج</th><th>بەهای ڕیزە پارەدراوەکان</th></tr></thead><tbody>'
+      + rows.map(l => marginRow(l, loadRow)).join('') + '</tbody></table></div>'
+      + '<p class="muted gco-margin-rule">بەهای ڕیزە پارەدراوەکان تەنها کاڵای تەواو پارەدراو دەگرێتەوە. پارەدانی بەشەکی لە ڕۆژی وەرگرتندا هەژمار دەکرێت.</p></section>';
+  }
+
+  function bindMarginFilter(v, state) {
+    const filter = v.querySelector('[data-margin-only]');
+    if (!filter) return;
+    const rows = Array.from(v.querySelectorAll('#gcoMargins [data-margin]'));
+    const pending = rows.filter(cell => cell.dataset.margin === 'pending').length;
+    if (!pending || pending === rows.length) return;
+    filter.querySelector('bdi').textContent = num(pending, 0);
+    filter.hidden = false;
+    const apply = active => {
+      state.pendingOnly = active;
+      filter.setAttribute('aria-pressed', String(active));
+      for (const cell of rows) cell.closest('tr').hidden = active && cell.dataset.margin === 'ready';
+    };
+    filter.addEventListener('click', () => apply(!state.pendingOnly));
+    apply(state.pendingOnly);
+  }
+
   function completeDashboard(r) {
     const t = r.totals, m = r.money;
     return r.can && Array.isArray(r.received) && r.received.length === 7
@@ -3044,11 +3100,16 @@
       && finiteFields(t, ['received_today_lines','received_today_cartons','received_today_parcels','receiving_loads',
         'in_transit_loads','in_transit_boxes','in_transit_kg','awaiting_weigh','awaiting_delivery'])
       && (r.can.money ? Array.isArray(m?.loads) && Array.isArray(m.top_debtors)
+        && m.loads.every(l => l?.id && l.load_code
+          && ['lines','unpriced','unweighed','missing_carrier_rates'].every(k => Number.isSafeInteger(l[k]) && l[k] >= 0)
+          && finiteFields(l, ['amount_usd','carrier_cost_usd','profit_usd','paid_usd']))
+        && new Set(m.loads.map(l => l.id)).size === m.loads.length
         && finiteFields(m, ['total_due_usd','debtors','paid_today_usd','paid_month_usd']) : !m);
   }
-  async function dashboard() {
+  async function dashboard(options, focusLoad) {
     const kit = K();
-    setPage('dashboard');
+    const state = { pendingOnly: options?.pendingOnly === true };
+    setPage('dashboard', state);
     const r = await report('?view=dashboard', completeDashboard);
     if (!r) return;
     kit.state.can = r.can || kit.state.can;
@@ -3081,22 +3142,37 @@
       + '<div class="card"><div class="card-head"><h3>📦 لە وەرگرتندا</h3></div>' + (r.receiving.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>کرایەوە</th><th>کڕیار</th><th>کارتۆن</th></tr></thead><tbody>'
         + r.receiving.map((l) => loadRow(l, '<td>' + day(l.opened_at) + '</td><td>' + num(l.customers, 0) + '</td><td>' + num(l.boxes, 0) + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە وەرگرتندا نییە</div>') + '</div>'
       + '</div>'
-      + (money ? '<div class="two-col gl-two">'
-        + '<div class="card"><div class="card-head"><h3>💰 قازانجی بارەکان</h3><span class="muted">پارەی کڕیاران لە بەرامبەر تێچووی گواستنەوە</span></div>' + (money.loads.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>پارەی کڕیاران</th><th>تێچوو</th><th>قازانج</th><th>وەرگیراو</th></tr></thead><tbody>'
-          + money.loads.map((l) => loadRow(l, '<td>' + U(usd(l.amount_usd)) + (l.unpriced || l.unweighed ? ' <span class="pill warn" title="ڕیزی بێ نرخ یان بێ کێش">' + ((l.unpriced || 0) + (l.unweighed || 0)) + '</span>' : '') + '</td><td>' + U(usd(l.carrier_cost_usd)) + (l.missing_carrier_rates ? ' <span class="pill red" title="نرخی گواستنەوە کەمە">!</span>' : '') + '</td><td><b class="' + (l.profit_usd < 0 ? 'gco-due' : 'gco-ok') + '">' + U(usd(l.profit_usd)) + '</b></td><td>' + U(usd(l.paid_usd)) + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هێشتا هیچ بارێک نەنێردراوە</div>') + '</div>'
+      + (money ? '<div class="two-col gl-two gco-finance-grid">' + marginPanel(money.loads, loadRow)
         + '<div class="card"><div class="card-head"><h3>🧾 زۆرترین قەرز</h3><button class="btn small-btn" data-op-accounts>هەموو قەرزداران</button></div>' + (money.top_debtors.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>کڕیار</th><th>ماوە</th><th>دوایین پارەدان</th></tr></thead><tbody>'
           + money.top_debtors.map((d) => '<tr data-acc="' + esc(d.key) + '" tabindex="0"><td><b>' + (d.gc_code ? ltr(d.gc_code) : 'بێ کۆدی GC') + '</b><span class="gl-name">' + esc(d.name || '') + '</span></td><td><b class="gco-due">' + U(usd(d.due_usd)) + '</b></td><td>' + (d.last_payment_on ? day(d.last_payment_on) : '—') + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ قەرزێک نییە</div>') + '</div>'
         + '</div>' : '')
       + '</div>';
     const head = v.querySelector('[data-head-actions]');
     kit.fitTables(v);
+    bindMarginFilter(v, state);
     head.innerHTML = (can.erbil ? '<button class="btn" data-op-scan>📥 سکانی هەولێر</button>' : '') + (can.deliver || can.rates ? '<button class="btn" data-op-deliver>🚚 گەیاندن</button>' : '') + '<button class="btn" data-op-reload aria-label="نوێکردنەوە">↻</button>';
     bindBack(v);
     v.querySelectorAll('[data-op-scan]').forEach((b) => b.addEventListener('click', () => erbilScan(null).catch(bad)));
     v.querySelector('[data-op-deliver]')?.addEventListener('click', () => delivery().catch(bad));
-    v.querySelector('[data-op-reload]').addEventListener('click', () => dashboard().catch(kit.fail));
+    v.querySelector('[data-op-reload]').addEventListener('click', () => dashboard(state).catch(kit.fail));
     v.querySelector('[data-op-accounts]')?.addEventListener('click', () => accounts().catch(bad));
-    v.querySelectorAll('tr[data-load]').forEach((tr) => { const go = () => kit.openLoad(tr.dataset.load).catch(kit.fail); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
+    const { back, backLabel } = kit.state;
+    const rows = Array.from(v.querySelectorAll('tr[data-load]'));
+    for (const row of rows) {
+      const id = row.dataset.load;
+      const fromMargins = Boolean(row.closest('#gcoMargins'));
+      const go = () => kit.openLoadFrom(id, () => {
+        // Restore the original branch, not a chain of dashboard callbacks.
+        Object.assign(kit.state, { back, backLabel });
+        return dashboard(state, fromMargins ? id : null);
+      }, 'داشبۆرد').catch(kit.fail);
+      row.addEventListener('click', go);
+      row.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.repeat) go(); });
+    }
+    if (focusLoad) {
+      const current = rows.find(row => row.closest('#gcoMargins') && !row.hidden && row.dataset.load === focusLoad);
+      (current || v.querySelector('[data-margin-only]:not([hidden])') || head.querySelector('[data-op-reload]')).focus();
+    }
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc,null,tr,true).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
