@@ -101,7 +101,8 @@ try {
   // The QR and barcode of a customer: the codes only, not the page behind them.
   {
     const { page: p, errors, context } = await open('customers');
-    await p.locator('[data-customer-code]').first().click();
+    await p.locator('[data-customer]').first().click();
+    await p.locator('#customerQRBtn').click();
     await p.locator('#gcBarcode rect').first().waitFor({ state: 'attached' });
     assert.equal(await p.locator('#gcModal p bdi').last().evaluate(n => n.dir + n.textContent), 'ltr' + customer.phone, 'the plus sign stays in front of the number');
     for (const x of ['dark', 'light']) {
