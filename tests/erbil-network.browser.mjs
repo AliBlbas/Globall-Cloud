@@ -136,7 +136,13 @@ try {
   assert.ok(saved.has('LOAD-B')&&!saved.has('OTHER-ONE')&&!saved.has('WAIT-A'));
   await page.reload();
   await pending.waitFor();
-  await pending.click();
+  // The count on the button is read again at any moment, also under a finger. Safari gives no click when the pressed
+  // words are replaced by new ones before the finger leaves.
+  const press=await pending.boundingBox();
+  await page.mouse.move(press.x+press.width/2,press.y+press.height/2);
+  await page.mouse.down();
+  await page.evaluate(()=>window.gcScanJournal.refresh());
+  await page.mouse.up();
   await page.locator('[data-gc-pending] .gc-journal-row').filter({hasText:'54'}).first().waitFor();
   const blocked=page.locator('[data-gc-pending] .gc-journal-row').filter({hasText:'WAIT-A'});
   await blocked.waitFor();
