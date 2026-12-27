@@ -1095,6 +1095,51 @@ main { padding: 24px 24px 52px; }
   #appView [data-view=finance] .kpi strong.fin-multi { font-size: 16px; }
 }
 
+
+/* Keep the actual amounts and their currencies together, also for a
+   customer who has both shipment credit and open invoices. */
+#appView [data-view=finance] :is(.card, .cargo-payments summary) {
+  scroll-margin-block:calc(var(--topbar-h) + 14px) 108px;
+}
+#appView [data-view=finance] .fin-bar .fine { margin:0; }
+#appView [data-view=finance] #finExport:has([data-fin-go]) {
+  display:grid; flex:1 1 100%; gap:9px; grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));
+}
+#appView [data-view=finance] #finExport .btn {
+  max-width:100%; height:auto; padding:9px 12px; min-height:46px; white-space:normal; overflow-wrap:anywhere;
+  min-width:0; text-align:center; line-height:1.45; font-size:14px; border-radius:12px;
+}
+#appView [data-view=finance] #finExport [data-fin-pdf] { display:block; }
+#appView [data-view=finance] #finExport .btn bdi { flex:none; white-space:nowrap; }
+#appView [data-view=finance] #finExport > .fine { grid-column:1/-1; overflow-wrap:anywhere; }
+#appView [data-view=finance] #finExport [data-fin-go] {
+  background:var(--surface); color:var(--brand-strong); border:1px solid var(--line);
+}
+#appView [data-view=finance] #finExport [data-fin-go]:hover { border-color:var(--brand-strong); }
+#appView [data-view=finance] #finExport [data-fin-go=due] bdi {
+  display:inline-grid; place-items:center; min-width:24px; min-height:24px; font-weight:800; padding-inline:5px;
+  color:var(--warn); background:var(--surface-2); border-radius:7px;
+}
+@media(max-width:760px) {
+  #appView [data-view=finance] #finExport:has([data-fin-go]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #appView [data-view=finance] #finExport .btn:last-of-type:nth-of-type(odd) { grid-column:1/-1; }
+  #appView [data-view=finance] .kpis.three:has(.fin-sources) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #appView [data-view=finance] .kpi.is-due strong.fin-sources {
+    grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:12px; direction:inherit;
+  }
+  #appView [data-view=finance] .kpi.is-due [data-fin-bill-total] {
+    border-top:0; padding-top:0; border-inline-start:1px solid var(--line); padding-inline-start:10px;
+  }
+  #appView [data-view=finance] .kpi:has(.fin-sources) {
+    display:grid; gap:6px; grid-template-columns:minmax(0,1fr); justify-items:stretch;
+  }
+  #appView [data-view=finance] .kpi strong.fin-sources span { min-width:0; overflow-wrap:anywhere; }
+}
+@media(max-width:375px) {
+  #appView [data-view=finance] .kpi strong.fin-sources [data-fin-bill-total] bdi { font-size:14px; }
+  #appView [data-view=finance] #finExport .btn { padding-inline:7px; font-size:13px; }
+}
+
 /* The receiving choice and the private parcel history. One is open at a time. */
 .gcj-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:10px}
 .gcj-buttons .btn,.gcj-body .btn{white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:center;height:auto;min-height:44px}

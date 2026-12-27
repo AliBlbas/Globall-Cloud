@@ -2003,6 +2003,8 @@
     loadReceipts: ["وەسڵەکانی پارەدان","إيصالات الدفع","Payment receipts"],
     receiptInvoices: ["پارەدانی پسووڵەکان","دفعات الفواتير","Invoice payments"],
     seeLoads: ["بینینی بارەکانم","عرض شحناتي","View my shipments"],
+    unpaidInvoices: ['پسووڵەی ماوە','فواتير مستحقة','Unpaid invoices'],
+    shipmentReceipts: ['وەسڵەکانی بار','إيصالات الشحن','Shipment receipts'],
     chargeDetails: ["وردەکاریی کرێی بار","تفاصيل رسوم الشحن","Shipment charge details"],
     newestItems: ["دوایین کاڵاکان","أحدث البنود","Recent items"],
     online: ['پارەدانی ئۆنلاین', 'الدفع الإلكتروني', 'Pay online'],
@@ -2120,7 +2122,7 @@
       ((kind==='statement')!==(id===null)))return;
     if(activeExport)return toast(ft('doc_wait'));
     releasePdf?.();
-    const label=target.textContent,lang=financeLang;
+    const label=[...target.childNodes],lang=financeLang;
     activeExport=target;
     target.disabled=true;
     target.setAttribute('aria-busy','true');
@@ -2186,7 +2188,7 @@
       }
     }finally{
       target.removeAttribute('aria-busy');
-      target.textContent=label;
+      target.replaceChildren(...label);
       target.disabled=false;
       if(activeExport===target)activeExport=null;
       if(!status.hasChildNodes())status.remove();
@@ -2305,6 +2307,39 @@
     const shipment=`<span data-fin-load-total class="${credit?'is-clear':''}">${mixed?`<small dir="auto">${ft(credit?'loadsCredit':'loadsLabel')}</small>`:''}${value}</span>`;
     node.innerHTML=shipment+(mixed ? `<span data-fin-bill-total><small dir="auto">${ft('invoices')}</small><bdi dir="ltr">${invoices}</bdi></span>` : '');
   };
+  // The customer may have a long invoice list before the cargo receipts.
+  // Rebuild these links from the same response as the totals and the list.
+  const financeActions = () => {
+    const buttons = [], cargo = byId('finCargo');
+    const due = (data().invoices || []).filter(item=>invoiceDue(item)>0).length;
+    const action = (key,label) => buttons.push(`<button type="button" class="btn ghost" data-fin-go="${key}">${label}</button>`);
+    if (due) action('due',ft('unpaidInvoices')+' '+ltrText(num(due,0)));
+    if (!cargo.hidden && hasCharges()) {
+      if (data().invoices?.length && cargo.querySelector('.fin-load-list,.fin-unpriced')) action('loads',ft('chargeDetails'));
+      if (cargo.querySelector('.cargo-payments')) action('receipts',ft('shipmentReceipts'));
+    }
+    buttons.push(pdfControl('statement'));
+    return buttons.join('');
+  };
+  const goFinance = key => {
+    if (!state.data || state.accountBlocked) return;
+    let section;
+    if (key==='due') {
+      byId('finFilter').value='due';
+      byId('finSearch').value='';
+      renderInvoiceList();
+      section=byId('invoiceList').closest('.card');
+    } else if (key==='receipts') {
+      const fold=byId('finCargo').querySelector('.cargo-payments');
+      if (!fold) return;
+      fold.open=true;
+      section=fold.querySelector('summary');
+    } else if (key==='loads') section=byId('finCargo');
+    if (!section || section.closest('[hidden]')) return;
+    if (section.tagName!=='SUMMARY') section.tabIndex=-1;
+    section.focus({preventScroll:true});
+    section.scrollIntoView({block:'start'});
+  };
   const displayFinanceSections = (available, invoices, payments, moves) => {
     const card = id=>byId(id).closest('.card');
     const bills=card('invoiceList'), receipts=card('paymentList'), ledger=card('ledgerList');
@@ -2326,13 +2361,13 @@
     scope.hidden=!key;
     scope.dataset.finText=key;
     scope.textContent=key ? ft(key) : '';
+    byId('finExport').innerHTML=available ? financeActions() : '';
     byId('finExport').parentElement.hidden=!available;
     const metrics=byId('finDue').closest('.kpis');
     metrics.hidden=available && !hasBills && !hasCharges();
   };
   const renderFinance = () => {
     localizeFinance();
-    byId('finExport').innerHTML=state.data&&!state.accountBlocked?pdfControl('statement'):'';
     if(state.accountBlocked||!state.data)releasePdf?.();
     renderCargoAccount();
     if (byId('finDetail').open) showInvoice(detailId);
@@ -3935,6 +3970,7 @@
       if (d.document) return openDocument(target);
       if (d.thread) return selectThread(d.thread);
       if (d.newThread !== undefined) return startNewThread();
+      if (d.finGo) return goFinance(d.finGo);
       if (d.finClear !== undefined) {
         byId('finSearch').value = '';
         byId('finFilter').value = 'all';
