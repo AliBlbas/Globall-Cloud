@@ -302,7 +302,7 @@ try {
   payload.cargo_account.due_usd = 16;
   payload.cargo_account.payment_count = 64;
   payload.cargo_account.payments = Array.from({length:60}, (_,i) => ({
-    id:'receipt-'+i, amount:i===59 ? 1500 : 1, amount_usd:1, currency:i===59?'IQD':'USD',
+    id:'receipt-'+i, amount:i===59 ? 1500.25 : 1, amount_usd:1, currency:i===59?'IQD':'USD',
     received_on:i===59?'2026-12-01':'2026-12-05', method:i===59?'transfer':'cash', load_code:'AIR-'+(i+100)
   }));
   await cargoRetry.click();
@@ -325,6 +325,7 @@ try {
     await find.fill(query);
     assert.equal(await receiptRows.count(),1);
     assert.equal(await receiptRows.locator('button[data-fin-pdf=cargo_receipt]').getAttribute('data-record'),'receipt-59');
+    assert.ok((await receiptRows.textContent()).includes('1,500.25 IQD'));
     assert.match(await page.textContent('#kpiDue'),/16/);
     assert.ok(await page.locator('.fin-receipt-tools').evaluate(node => node.scrollWidth<=node.clientWidth+1));
   }

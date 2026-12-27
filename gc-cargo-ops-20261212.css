@@ -202,7 +202,7 @@ html[data-gc-theme=light] #glModal [data-pay-form] .modal-foot{background:var(--
 .gco-inv-brand small{color:#4a6278}
 .gco-inv-title{display:grid;justify-items:end;gap:1px;text-align:left}
 .gco-inv-title h2{margin:0;font-size:20px;color:#0d3b5c}
-.gco-inv-title small{font-size:10px;letter-spacing:.18em;color:#5b7287}
+.gco-inv :is(td,th,bdi,.gco-inv-to b,.gco-inv-title span){overflow-wrap:anywhere}
 .gco-inv-title span{font-size:11px;color:#2c4257}
 .gco-inv-to{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
 .gco-inv-to>div{flex:1 1 160px;display:grid;gap:1px;padding:9px 11px;border:1px solid #c9d8e4;border-radius:9px;background:#f4f8fb}
@@ -210,7 +210,13 @@ html[data-gc-theme=light] #glModal [data-pay-form] .modal-foot{background:var(--
 .gco-inv-to b{font-size:14px}
 .gco-inv table{width:100%;border-collapse:collapse;font-size:12px}
 .gco-inv th{background:#0d3b5c;color:#fff!important;font-weight:700;padding:7px 6px;text-align:right}
-.gco-inv td{padding:6px;border-bottom:1px solid #dbe5ed;vertical-align:top}
+.gco-inv td{padding:6px;border-bottom:1px solid #dbe5ed;vertical-align:top;font-variant-numeric:tabular-nums}
+html[dir=rtl] .gco-inv :is(th,td){text-align:right}
+html[dir=ltr] .gco-inv :is(th,td){text-align:left}
+.gco-inv tbody tr:first-child{break-before:avoid}
+.gco-conversion{display:block;line-height:1.5;font-size:.92em;overflow-wrap:anywhere}
+.gco-inv-pay .gco-conversion{color:#355c73}
+.gco-inv-pay th{background:#19566b}
 .gco-inv tbody tr:nth-child(even) td{background:#f6f9fb}
 .gco-inv-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:14px 0}
 .gco-inv-sum>div{display:grid;gap:1px;padding:9px 11px;border-radius:9px;border:1px solid #c9d8e4}
@@ -220,7 +226,7 @@ html[data-gc-theme=light] #glModal [data-pay-form] .modal-foot{background:var(--
 .gco-inv-sum [data-balance=due] b{color:#b3261e}
 .gco-inv-sum [data-balance=credit]{border-color:#087368;background:#effbf8}
 .gco-inv-sum [data-balance=credit] b{color:#075d56}
-.gco-inv-pay h3{margin:6px 0;font-size:13px;color:#0d3b5c}
+.gco-inv-pay h3{margin:12px 0 6px;font-size:14px;color:#0d3b5c;break-after:avoid}
 .gco-inv-note{font-size:11px;color:#6a4b00;background:#fff7e0;border:1px solid #f1d88a;border-radius:8px;padding:6px 9px}
 .gco-inv footer{margin-top:18px;padding-top:8px;border-top:1px solid #c9d8e4;text-align:center;font-size:10px;color:#5b7287}
 .gco-inv tr,.gco-inv-sum,.gco-inv-to{break-inside:avoid}

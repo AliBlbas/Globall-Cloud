@@ -1764,7 +1764,7 @@
         ${payments.length > receiptsPerPage ? receiptControls(recent) : ''}
         <ul>${payments.map(payment => {
           const date = finDate(payment.received_on, false);
-          const amount = payment.currency === 'IQD' ? iqd(payment.amount) : usd(payment.amount);
+          const amount = payment.currency === 'IQD' ? money(payment.amount, 'IQD') : usd(payment.amount);
           const reference = [payment.load_code,date,amount].filter(Boolean).join(' · ');
           return `<li><div class="fin-receipt-info">
             <div><strong>${ltrText(amount)}</strong>

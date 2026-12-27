@@ -20,9 +20,9 @@ try {
   const unpriced = {...line,load_id:'two',load_code:'L-02',rate_usd_per_kg:null,amount_usd:0,item_type:'Waiting',payment_status:'unpaid'};
   const missing = {...unpriced,rate_usd_per_kg:10,billing_unit:'cbm',cbm:null,item_type:'Volume'};
   const free = {...line,rate_usd_per_kg:0,amount_usd:0,item_type:'Free'};
-  const show = (lines,b=balance,rate=1500) => page.evaluate(a=>window.gcCargoOps.account(a.customer.key,a),{
+  const show = (lines,b=balance,rate=1500,receipt={}) => page.evaluate(a=>window.gcCargoOps.account(a.customer.key,a),{
     customer,lines,balance:b,fx_iqd_per_usd:rate,payments:b.payments ? [
-      {id:'test',amount:b.paid_usd,amount_usd:b.paid_usd,currency:'USD',method:'cash',received_on:'2026-12-20'}
+      {id:'test',amount:b.paid_usd,amount_usd:b.paid_usd,currency:'USD',method:'cash',received_on:'2026-12-20',...receipt}
     ] : []
   });
   const print = async (id='') => {
@@ -33,6 +33,7 @@ try {
       const sheet=document.getElementById('gcoPrintSheet');
       return {body:sheet.querySelector('table tbody').textContent,
         count:sheet.querySelectorAll('.gco-inv > table > tbody > tr').length,
+        receipts:Array.from(sheet.querySelectorAll('.gco-inv-pay tr'),r=>Array.from(r.cells,c=>c.textContent)),
         summary:sheet.querySelector('.gco-inv-sum').textContent};
     });
   };
@@ -72,6 +73,8 @@ try {
   assert.equal(await rows.count(),1);
   const statement=await print();
   assert.equal(statement.count,18);
+  assert.deepEqual(statement.receipts[0], ['Date','Load','Payment amount','Method']);
+  assert.equal(statement.receipts[1][2],'8.00$','a USD payment appears just once');
   assert.match(statement.summary,/24\.00\$.*36,000 IQD.*8\.00\$.*16\.00\$/);
   const invoice=await print('two');
   assert.match(invoice.summary,/Awaiting pricing/);
@@ -163,4 +166,17 @@ try {
   await cancel();
   assert.deepEqual(errors,[]);
   console.log('✓ Prepayments, missing FX, legacy flags, credit and excessive amounts cannot silently submit.');
+
+  await show([line],{...balance, paid_usd:1.01,due_usd:22.99},1600,
+    {load_id:'one',load_code:'L-01',currency:'IQD',amount:1507.5,fx_iqd_per_usd:1500});
+  const paid = loc('[data-history=payments] tbody tr').first();
+  const details = /1,507\.5 IQD.*In USD.*1\.01\$.*1\$ = 1,500 IQD/;
+  assert.match(await paid.textContent(),details);
+  const single = await print('one');
+  assert.deepEqual(single.receipts[0], ['Date','Payment amount','Method']);
+  assert.match(single.receipts[1][1],details);
+  const combined = await print();
+  assert.equal(combined.receipts[1][1],'L-01');
+  assert.match(combined.receipts[1][2],details);
+  console.log('✓ Each receipt keeps its original amount, recorded conversion and load, independent of the current FX rate.');
 } finally { await browser.close(); }

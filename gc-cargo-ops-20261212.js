@@ -2470,6 +2470,17 @@
     const rate = Number(value);
     return rate > 0 && rate < 99999 ? rate : null;
   }
+  // Only estimates are rounded to whole dinars. A stored receipt keeps its
+  // original precision and its own recorded USD equivalent and rate.
+  const dinarEstimate = (amount, rate) => Math.round(Number((amount * rate).toFixed(6)));
+  const receiptValue = p => p.currency === 'IQD' ? num(p.amount) + ' IQD' : usd(p.amount);
+  function receiptCell(p) {
+    const original = '<b>' + U(receiptValue(p)) + '</b>';
+    if (p.currency !== 'IQD') return original;
+    const equivalent = p.amount_usd == null ? '' : '<small class="gco-conversion"><span>بە دۆلار</span> ' + U(usd(p.amount_usd)) + '</small>';
+    const rate = receiptRate(p.fx_iqd_per_usd);
+    return original + equivalent + (rate ? '<small class="gco-conversion">' + U('1$ = ' + num(rate) + ' IQD') + '</small>' : '');
+  }
   function chargeSummary(lines, balance) {
     const pending = lines.filter(pendingPrice).length;
     const waiting = pending > 0 && pending === lines.length;
@@ -2639,10 +2650,10 @@
     v.innerHTML = '<div class="gl gco gco-account">' + backBar((a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(a.customer.name) + '</bdi>', 'بارەکان · هەژماری کڕیار')
       + '<div class="gco-account-totals">'
       + '<div class="gco-metric"><span>' + charges.billedLabel + '</span><strong dir="ltr">' + esc(usd(charges.waiting ? null : b.billed_usd)) + '</strong>'
-      + (fx && !charges.waiting ? '<small>' + U(iqd(b.billed_usd * fx)) + '</small>' : '') + '</div>'
+      + (fx && !charges.waiting ? '<small>' + U(iqd(dinarEstimate(b.billed_usd, fx))) + '</small>' : '') + '</div>'
       + '<div class="gco-metric"><span>دراوە</span><strong dir="ltr">' + esc(usd(b.paid_usd)) + '</strong><small>' + esc(num(b.payments, 0)) + ' پارەدان</small></div>'
       + '<div class="gco-metric gco-balance ' + (charges.due == null ? '' : b.due_usd > 0 ? 'gco-kpi-due' : 'gco-kpi-clear') + '"><span>' + charges.dueLabel + '</span><strong dir="ltr">' + esc(usd(charges.due)) + '</strong>'
-      + (fx && loads.length && charges.due != null ? '<small>' + U(iqd(charges.due * fx)) + '</small>' : '') + '</div>'
+      + (fx && loads.length && charges.due != null ? '<small>' + U(iqd(dinarEstimate(charges.due, fx))) + '</small>' : '') + '</div>'
       + (charges.pending ? '<div class="gco-metric gco-pending"><span>بێ کێش یان نرخ</span><strong dir="ltr">' + esc(num(charges.pending, 0)) + '</strong><small>دواتر دەخرێتە سەر حساب</small></div>' : '')
       + '</div>'
       + (a.lines.length || a.payments.some(p=>!p.voided_at) ? '<div class="gco-doc-actions">'
@@ -2668,8 +2679,8 @@
       l => [l.load_code, l.item_type, l.delivered_at, ...(pendingPrice(l) ? [] : [l.payment_status, l.amount_usd])], 'گەڕان بە بار یان جۆری کاڵا');
     if (a.payments.length) {
       const body = accountTable(v, 'payments', a.payments,
-        ['بەروار', 'بڕ', 'بە دۆلار', 'شێواز', 'بار', 'تۆمارکەر', 'تێبینی', ''],
-        p => '<tr class="' + (p.voided_at ? 'gco-void' : '') + '"><td>' + day(p.received_on) + '</td><td><b>' + U(p.currency === 'IQD' ? iqd(p.amount) : usd(p.amount)) + '</b>' + (p.currency === 'IQD' ? '<span class="gl-name" dir="ltr">1$ = ' + esc(num(p.fx_iqd_per_usd)) + '</span>' : '') + '</td><td>' + U(usd(p.amount_usd)) + '</td>'
+        ['بەروار', 'بڕی پارەدان', 'شێواز', 'بار', 'تۆمارکەر', 'تێبینی', ''],
+        p => '<tr class="' + (p.voided_at ? 'gco-void' : '') + '"><td>' + day(p.received_on) + '</td><td>' + receiptCell(p) + '</td>'
           + '<td>' + esc(METHOD[p.method] || p.method) + (p.in_cash_book ? ' <span class="pill mint" title="لە دەفتەری نەختینەی هەولێر تۆمارکرا">صندوق</span>' : '') + '</td><td>' + (p.load_code ? ltr(p.load_code) : '—') + '</td><td>' + esc(p.created_by || '') + '</td>'
           + '<td><bdi translate="no">' + esc(p.note || '') + '</bdi>' + (p.voided_at ? '<span class="gl-name">هەڵوەشێنراوە: ' + esc(p.void_reason || '') + (p.voided_by ? ' · ' + esc(p.voided_by) : '') + '</span>' : '') + '</td>'
           + '<td>' + (!p.voided_at && can.rates ? '<button class="btn small-btn danger" data-void="' + esc(p.id) + '">هەڵوەشاندنەوە</button>' : (p.voided_at ? '<span class="pill red">هەڵوەشێنراوە</span>' : '')) + '</td></tr>',
@@ -2772,7 +2783,7 @@
     const sync = () => {
       const dinars = cur.value === 'IQD';
       const rate = dinars ? receiptRate(decimalText(fxIn.value)) : fx;
-      const converted = rate && charges.due != null ? Math.round(Number((charges.due * rate).toFixed(6))) : null;
+      const converted = rate && charges.due != null ? dinarEstimate(charges.due, rate) : null;
       f.querySelector('[data-fx-row]').hidden = !dinars;
       f.querySelector('.gco-currency').classList.toggle('gco-wide', !dinars);
       fullDinars.textContent = converted == null ? '' : iqd(converted);
@@ -2860,7 +2871,7 @@
     const operator = window.gcStaffIdentity?.id;
     if (!p) return;
     const m = kit.modal('هەڵوەشاندنەوەی پارەدان', '<form class="gl-form" data-void-form novalidate>'
-      + '<p>' + day(p.received_on) + ' · <b>' + U(p.currency === 'IQD' ? iqd(p.amount) : usd(p.amount)) + '</b> · ' + esc(METHOD[p.method] || p.method) + '</p>'
+      + '<p>' + day(p.received_on) + ' · <b>' + U(receiptValue(p)) + '</b> · ' + esc(METHOD[p.method] || p.method) + '</p>'
       + '<p class="muted">پارەدانەکە ناسڕێتەوە؛ وەک هەڵوەشێنراوە دەمێنێتەوە' + (p.in_cash_book ? ' و لە صندوقی هەولێر بڕێکی پێچەوانە تۆمار دەکرێت' : '') + '.</p>'
       + '<div class="form-field"><label for="gcoReason">هۆکار</label><input id="gcoReason" class="field" maxlength="300" required placeholder="بۆ نموونە: دووجار تۆمارکرا"></div>'
       + '<div class="modal-foot"><button class="btn danger" type="submit">هەڵوەشاندنەوە</button><button class="btn" type="button" data-close>پاشگەزبوونەوە</button></div></form>');
@@ -2897,17 +2908,21 @@
     const route = (l) => (kit.MODE[l.mode]?.[3] || '') + ' · ' + kit.oName(l.origin);
     printSheet('<div class="gco-inv">'
       + '<header><div class="gco-inv-brand"><img src="/invoice-logo.png" alt=""><div><b>Globall Cloud</b><small>کارگۆ و گواستنەوە · هەولێر</small></div></div>'
-      + '<div class="gco-inv-title"><h2>' + (loadId ? 'پسووڵەی بار' : 'کەشفی هەژماری بارەکان') + '</h2><small dir="ltr">' + esc(loadId ? 'SHIPMENT INVOICE' : 'SHIPMENT STATEMENT') + '</small><span dir="ltr">' + esc(no) + '</span><span>' + day(new Date().toISOString()) + '</span></div></header>'
+      + '<div class="gco-inv-title"><h2>' + (loadId ? 'پسووڵەی بار' : 'کەشفی هەژماری بارەکان') + '</h2><span dir="ltr" translate="no">' + esc(no) + '</span><span>' + day(new Date().toISOString()) + '</span></div></header>'
       + '<section class="gco-inv-to"><div><small>بۆ</small><b>' + (a.customer.gc_code ? '<bdi dir="ltr">' + esc(a.customer.gc_code) + '</bdi> · ' : '') + '<bdi translate="no">' + esc(a.customer.name) + '</bdi>' + '</b>' + (a.customer.whatsapp_phone ? '<span dir="ltr">' + esc(a.customer.whatsapp_phone) + '</span>' : '') + '</div>'
       + (loadId ? '<div><small>بار</small><b dir="ltr">' + esc(loadCode) + '</b><span>' + esc(route(lines[0])) + '</span></div>' : '') + (lines.length && fx && total != null ? '<div><small>نرخی دۆلار</small><b dir="ltr">1$ = ' + esc(num(fx)) + ' IQD</b></div>' : '') + '</section>'
       + (lines.length ? '<table><thead><tr><th>#</th>' + (loadId ? '' : '<th>بار</th>') + '<th>جۆری کاڵا</th><th>کارتۆن</th><th>کێش / قەبارە</th><th>نرخی یەکە</th><th>کۆ ($)</th><th>دۆخ</th></tr></thead><tbody>'
       + lines.map((l, n) => '<tr><td>' + (n + 1) + '</td>' + (loadId ? '' : '<td dir="ltr">' + esc(l.load_code || '') + '</td>') + '<td dir="ltr">' + esc(l.item_type) + '</td><td>' + esc(num(l.boxes, 0)) + '</td><td dir="ltr">' + esc(unit(l)) + '</td>'
         + '<td dir="ltr">' + (l.rate_usd_per_kg == null ? '—' : esc(num(l.rate_usd_per_kg)) + '$') + '</td><td dir="ltr"><b>' + esc(usd(pendingPrice(l) ? null : l.amount_usd)) + '</b></td><td>' + (pendingPrice(l) ? 'چاوەڕێی نرخ' : esc((kit.PAY[l.payment_status] || kit.PAY.unpaid)[0])) + '</td></tr>').join('')
       + '</tbody></table>' : '')
-      + '<section class="gco-inv-sum"><div><span>' + (charges.pending ? charges.billedLabel : 'کۆی گشتی') + '</span><b dir="ltr">' + esc(usd(total)) + '</b></div>' + (lines.length && fx && total != null ? '<div><span>بە دینار</span><b dir="ltr">' + esc(iqd(total * fx)) + '</b></div>' : '')
+      + '<section class="gco-inv-sum"><div><span>' + (charges.pending ? charges.billedLabel : 'کۆی گشتی') + '</span><b dir="ltr">' + esc(usd(total)) + '</b></div>' + (lines.length && fx && total != null ? '<div><span>بە دینار</span><b dir="ltr">' + esc(iqd(dinarEstimate(total, fx))) + '</b></div>' : '')
       + (loadId ? '' : '<div><span>دراوە</span><b dir="ltr">' + esc(usd(a.balance.paid_usd)) + '</b></div><div class="due" data-balance="' + (a.balance.due_usd > 0 ? 'due' : a.balance.due_usd < 0 ? 'credit' : 'clear') + '"><span>' + charges.dueLabel + '</span><b dir="ltr">' + esc(usd(charges.due)) + '</b></div>')
       + '</section>'
-      + (pays.length ? '<section class="gco-inv-pay"><h3>پارەدانەکان</h3><table><tbody>' + pays.map((p) => '<tr><td>' + day(p.received_on) + '</td><td dir="ltr">' + esc(p.currency === 'IQD' ? iqd(p.amount) : usd(p.amount)) + '</td><td dir="ltr">' + esc(usd(p.amount_usd)) + '</td><td>' + esc(METHOD[p.method] || '') + '</td></tr>').join('') + '</tbody></table></section>' : '')
+      + (pays.length ? '<section class="gco-inv-pay"><h3>پارەدانەکان</h3><table><thead><tr>'
+        + '<th scope="col">بەروار</th>' + (loadId ? '' : '<th scope="col">بار</th>')
+        + '<th scope="col">بڕی پارەدان</th><th scope="col">شێواز</th></tr></thead><tbody>'
+        + pays.map(p => '<tr><td>' + U(day(p.received_on)) + '</td>' + (loadId ? '' : '<td>' + U(p.load_code || '—') + '</td>')
+          + '<td>' + receiptCell(p) + '</td><td>' + esc(METHOD[p.method] || '—') + '</td></tr>').join('') + '</tbody></table></section>' : '')
       + (charges.pending ? '<p class="gco-inv-note">کاڵای بێ کێش، قەبارە یان نرخ لە کۆی ئێستادا نییە.</p>' : '')
       + '<footer>سوپاس بۆ متمانەتان · Globall Cloud · globallcloud.com</footer></div>');
   }
