@@ -61,6 +61,7 @@ nobody has a manager, nobody is inactive, nobody has an email address, 5 have a 
 - After saving, the list stays as it was: same search, filter, order and page. A new link or number changes its row.
 - The pages of the list are turned at its end, where the reader is, and start at the top again.
 - The windows that open from this page have its buttons in both themes: one solid main colour, no white boxes in the dark.
+- A badge says by its colour whether something is ready (green), waits (amber) or is wrong (red), in both themes. What a customer does not have is plain text, not a badge.
   Only WhatsApp keeps its green.
 
 ## The message
