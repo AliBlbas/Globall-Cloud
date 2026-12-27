@@ -37,6 +37,13 @@ const overrides = {
 };
 
 const { page, errors } = await staffPage(browser, { tab: 'loads', overrides, width: 390 });
+// On a phone the scanner of the customers page is one tap away, under "More".
+const openCustomerScanner = async page => {
+  const scanner = page.locator('#customerScanner');
+  await scanner.waitFor({ state: 'attached' });
+  if (!await scanner.isVisible()) await page.locator('.customer-control-hero .gc-more').click();
+  await scanner.click();
+};
 const shot = async name => {
   if (process.env.GC_SCAN_SHOTS) await page.screenshot({ path: process.env.GC_SCAN_SHOTS + '/' + name + '.png' });
 };
@@ -798,13 +805,13 @@ try {
 
   await page.evaluate(() => window.gcStaffLoadTab('customers'));
   await label('49000000000042', 'GC-340');
-  await page.locator('#customerScanner').click();
+  await openCustomerScanner(page);
   await page.locator('#gcModalTitle').waitFor();
   assert.match(await page.locator('#gcModalTitle').innerText(), /GC-340/);
   assert.equal(await page.locator('.gc-lr-live').count(), 0);
   await page.locator('#gcModal [data-close]').first().click();
   await label('', '');
-  await page.locator('#customerScanner').click();
+  await openCustomerScanner(page);
   await page.waitForFunction(() => window.fakeTrack.readyState === 'live');
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await page.waitForFunction(() => window.fakeTrack.readyState === 'ended');
