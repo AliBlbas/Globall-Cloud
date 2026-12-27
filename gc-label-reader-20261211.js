@@ -929,9 +929,13 @@
   // Use the two ends of the bars to level the print. The recipient usually
   // sits above the main barcode, or below the top waybill on iMile. These
   // regions speed up the first passes. The last pass covers the label.
-  function customerView(image, symbol) {
+  function customerView(image, symbol, reusable = false) {
     const turn = symbol.rotate || 0;
-    const view = canvasOf(image, { rotate: turn });
+    // In continuous intake the full decoder has already consumed this
+    // exposure and no photo is saved. Mask that scratch canvas in place
+    // instead of allocating and copying a second full-size camera frame.
+    // Uploaded photos, rotations and capture requests keep their own copy.
+    const view = reusable && !turn ? image : canvasOf(image, { rotate: turn });
     const ctx = view.getContext('2d');
     // canvasOf already applied the quarter turn to the pixels. Draw the
     // masks and fine rotation in the resulting canvas coordinates once.
@@ -998,26 +1002,38 @@
     }
     passes.push({ image: view, maxSide: 1750, psm: '11' });
     for (const pass of passes) if (pass.image === view) pass.tilt = tilt;
-    return { view, passes };
+    return { view, passes, original: image };
   }
 
   // Several passes can share a recipient row. Release both the row and
   // the full working copy when done, never the caller's evidence frame.
   function releaseCrops(prepared) {
     if (!prepared) return;
-    for (const pass of prepared.passes) if (pass.image.width) pass.image.width = 0;
+    for (const pass of prepared.passes) {
+      if (pass.image !== prepared.original && pass.image.width) pass.image.width = 0;
+    }
+  }
+
+  // Blank-only memo for a single waybill's refocus. Compare the actual
+  // normalized OCR input (including the PGM dimensions), never a thumbnail,
+  // hash or previous GC. A single changed pixel gets a fresh reading.
+  function sameStrip(a, b) {
+    if (a.length !== b.length || !a.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
   }
 
   // Called only after a stable tracking read, on the exact canvas used for
   // decoding it. Never carry text from a previous label into the next one.
-  async function readLiveCustomer(image, symbol, retryBlank = false, onWidePass) {
+  async function readLiveCustomer(image, symbol, retryBlank, onWidePass, blanks, capture) {
+    let remaining = 1536 * 1024;
     const embedded = symbol.gcCodes || [];
     const found = new Set(embedded);
     const { observe, clear, seen } = printEvidence();
     let certain = Boolean(embedded.length), ocrIssue = '', prepared;
     try {
       const worker = await deadline(getWorker(), 9000, 'ocr_starting');
-      prepared = customerView(image, symbol);
+      prepared = customerView(image, symbol, !capture);
       const { view } = prepared;
       for (const pass of prepared.passes) {
         // The first exposure has already had a complete sweep. On a blank
@@ -1029,10 +1045,16 @@
         }
         if (pass.confirmOnly && (found.size !== 1 || certain)) continue;
         const area = ocrImage(pass.image, pass);
+        if (retryBlank && !found.size &&
+            blanks.some(row => row.psm === pass.psm && sameStrip(row.bytes, area.bytes))) continue;
         const { data } = await deadline(worker.recognize(area.bytes,
           { tessedit_pageseg_mode: pass.psm || '11', debug_file: '/dev/null' }, { text: true, blocks: true }), 4000, 'ocr_timeout');
         const printed = gcEvidence(data?.text);
         printed.codes.forEach(code => found.add(code));
+        if (!retryBlank && !found.size && (pass.crop || pass.image !== view) && area.bytes.length <= remaining) {
+          blanks.push({ psm: pass.psm, bytes: area.bytes });
+          remaining -= area.bytes.length;
+        }
         observe(data, area, printed);
         certain ||= clear.size > 0;
         if (found.size > 1 || (printed.codes.length && certain)) break;
@@ -1491,7 +1513,7 @@
     // same finished label is still in front of the lens. A changed sample
     // resumes normal detection immediately. Bound the pause even if two
     // bags look alike. Never use this sample as a barcode or a GC reading.
-    let restUntil = 0, restPixels = null, monitor;
+    let restUntil = 0, restPixels = null, readingScene = null, monitor;
     let stripes;
     function sampleScene(source) {
       if (!monitor) {
@@ -1504,12 +1526,12 @@
     }
     function restOnLabel(){
       if (!parcels) return;
-      restPixels = sampleScene(canvas);
+      restPixels = readingScene;
       restUntil = Date.now() + 220;
     }
     function stillVisible() {
       if (!restPixels || Date.now() >= restUntil) return false;
-      const frame = sampleScene(canvas);
+      const frame = sampleScene(video);
       // A change in a small part of the label is enough, e.g. the bars
       // on two packages with the same return address and layout.
       let n = 0;
@@ -1659,11 +1681,13 @@
         };
         // Let the camera focus while the text worker reads the wide
         // fallback. Capture a fresh exposure only if that also fails.
-        Object.assign(info, await readLiveCustomer(canvas, symbol, false, hold));
+        const blanks = [];
+        Object.assign(info, await readLiveCustomer(canvas, symbol, false, hold, blanks, capture));
         if (!info.gcCertain && info.gcCodes.length <= 1 && !info.ocrIssue && current(id) && !reviewing) {
           hold();
-          exposure = await refocus(info, holdUntil, id).catch(() => null) || canvas;
+          exposure = await refocus(info, holdUntil, id, blanks).catch(() => null) || canvas;
         }
+        blanks.length = 0;
         await reviewTail;
       }
       if (!current(id)) return;
@@ -1743,7 +1767,7 @@
     // If the camera locks onto the bars before the print is in focus,
     // give it one more exposure. Decode that entire frame independently.
     // Never reuse a GC from the previous or next parcel, even on a retry.
-    async function refocus(info, holdUntil, id) {
+    async function refocus(info, holdUntil, id, blanks) {
       const wait = Math.min(340, holdUntil - Date.now());
       if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
       if (!current(id) || reviewing || !canCapture()) return;
@@ -1756,7 +1780,7 @@
       try {
         const symbol = await readFrame(fresh, true);
         if (!current(id) || reviewing || symbol.multiple || symbol.code !== info.code || symbol.format !== info.format) return;
-        const result = await readLiveCustomer(fresh, symbol, !info.gcCodes.length);
+        const result = await readLiveCustomer(fresh, symbol, !info.gcCodes.length, null, blanks, capture);
         if (!result.gcCodes.length) return;
         const codes = [...new Set([...info.gcCodes, ...result.gcCodes])];
         if (codes.length > 1) {
@@ -1783,13 +1807,15 @@
       const scale = Math.min(1, (parcels || customerOnly || capture ? 1920 : 1440) / Math.max(W, H));
       const w = Math.round(W * scale), h = Math.round(H * scale);
       if (!w || !h) return;
+      // The short duplicate hold needs only a scene-change sample.
+      // Avoid copying a full camera frame until it can actually be used.
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-      g.drawImage(video, 0, 0, w, h);
-      if (!firstRead && !requireFull && stillVisible()) {
+      else if (!firstRead && !requireFull && stillVisible()) {
         lastExposure = stamp;
         return;
       }
       restPixels = null;
+      if (stamp === null) g.drawImage(video, 0, 0, w, h);
       // A timer can complete a missed probe on the same image (e.g. a
       // QR-only label), but cannot confirm a prior linear sighting. If a
       // counter appears or disappears mid-stream, start a new pair.
@@ -1802,7 +1828,10 @@
       // A cheap first pass may only identify a candidate linear waybill.
       // It cannot post, suppress a conflicting GC, pick a QR, or supply
       // evidence. The next exposure uses every format at full accuracy.
-      if (!thorough && parcels && decoder) {
+      const probe = !thorough && parcels && decoder;
+      const direct = probe && stamp !== null && h > 650 && h > w;
+      if (stamp !== null && !direct) g.drawImage(video, 0, 0, w, h);
+      if (probe) {
         requireFull = true;
         try {
           // Keep every column of a waybill. Only the search pass can
@@ -1814,7 +1843,9 @@
               stripes.width = w; stripes.height = 400;
             }
             const ctx = stripes.getContext('2d', { willReadFrequently: true });
-            ctx.drawImage(canvas, 0, 0, w, 400);
+            // A counted camera frame can be sampled directly. The legacy
+            // change test still needs a full canvas. Neither is evidence.
+            ctx.drawImage(direct ? video : canvas, 0, 0, w, 400);
             search = stripes;
           }
           const hint = selectBarcode(await decoder.decode(search, false, true), true);
@@ -1827,8 +1858,15 @@
             firstRead = { code: hint.code, at: Date.now() };
           }
           return;
-        } catch { /* run the regular detector with full fallback below */ }
+        } catch {
+          // There is no full canvas for a direct probe. Require the next
+          // complete physical exposure instead of reading stale pixels.
+          if (direct) return;
+        }
       }
+      // Use the same sampling path as stillVisible. The browser can
+      // resample a canvas and a video differently even at the same size.
+      if (parcels) readingScene = sampleScene(video);
       if (thorough || requireFull) checkedFrame = frameNo;
       const symbol = await readFrame(canvas, thorough || requireFull);
       if (!current(id) || reviewing) return;

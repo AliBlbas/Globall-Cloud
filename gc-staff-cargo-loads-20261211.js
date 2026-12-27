@@ -808,6 +808,7 @@
     S.can = r.can || S.can; S.load = r.load; S.items = r.items || []; S.summary = r.summary; S.loadId = id; S.selected.clear(); S.page = null;
     S.mode = routeOf(r.load).mode;
     if (S.filter === 'missing' && (!receipt(S.load) || S.load.status === 'receiving' || receipt(S.load).done)) S.filter = 'all';
+    if (['unpaid', 'pricing'].includes(S.filter) && !S.can.money) S.filter = 'all';
     if (S.filter === 'all' && !S.q) S.filter = defaultFilter();
     drawLoad();
   }
@@ -819,22 +820,66 @@
   }
   const FILTERS = [['all', 'هەموو'], ['waiting', 'نەگەیشتوو'], ['ready', 'ئامادەی گەیاندن'], ['delivered', 'گەیەندراو']];
   function filtered() {
-    const q = S.q.toLowerCase();
+    const q = S.q.toLowerCase(), byCbm = routeOf(S.load).unit === 'cbm';
     return S.items.filter((i) => {
       if (q && !(String(i.gc_code || '').toLowerCase().includes(q) || String(i.customer_label || '').toLowerCase().includes(q) || String(i.item_type).toLowerCase().includes(q))) return false;
       if (S.filter === 'missing') return !i.cartons_expected || Number(i.cartons_in_erbil || 0) < Number(i.cartons_expected);
       if (S.filter === 'waiting') return !i.erbil_arrived_at;
       if (S.filter === 'ready') return i.erbil_arrived_at && !i.delivered_at;
       if (S.filter === 'delivered') return Boolean(i.delivered_at);
-      if (S.filter === 'unpaid') return i.payment_status !== 'paid';
+      if (S.filter === 'pricing') return pendingPrice(i, byCbm);
+      if (S.filter === 'unpaid') return !pendingPrice(i, byCbm) && Number(i.amount_usd) > 0 && i.payment_status !== 'paid';
       return true;
     });
   }
+
+  // A real zero is a valid price. An absent rate or measurement has no
+  // monetary value yet. Use the same inputs in the table, detail and export.
+  function moneyNumber(v) {
+    if (typeof v !== 'number' && (typeof v !== 'string' || !v.trim())) return null;
+    return Number.isFinite(Number(v)) ? Number(v) : null;
+  }
+  const pendingPrice = (item, byCbm = item.billing_unit === 'cbm') =>
+    moneyNumber(item.rate_usd_per_kg) == null || moneyNumber(item.amount_usd) == null
+    || moneyNumber(byCbm ? item.cbm : item.weight_kg) == null;
+  function loadPrices(load, byCbm) {
+    const rates = new Map();
+    const keep = (type, raw) => {
+      const rate = moneyNumber(raw);
+      if (rate != null) rates.set(String(type || '').trim(), rate);
+    };
+    // Item details can open directly from an account, outside the current load.
+    if (S.load === load || (load.id && S.load?.id === load.id)) {
+      for (const t of S.summary?.types || []) keep(t.item_type, t.carrier_usd_per_kg);
+    }
+    for (const [type, value] of Object.entries(load.carrier_rates || {})) keep(type, value);
+    const fx = moneyNumber(load.fx_iqd_per_usd);
+    return (item) => {
+      const amount = pendingPrice(item, byCbm) ? null : Number(item.amount_usd);
+      const rate = rates.get(String(item.item_type || '').trim());
+      const quantity = moneyNumber(byCbm ? item.cbm : item.weight_kg);
+      const cost = rate != null && quantity != null ? bill(quantity, rate) : null;
+      const profit = amount != null && cost != null ? (Math.round(amount * 100) - Math.round(cost * 100)) / 100 : null;
+      const dinars = amount != null && fx > 0 ? Math.round(Number((amount * fx).toFixed(6))) : null;
+      return { amount, rate, cost, profit, dinars };
+    };
+  }
+  // Missing weights and missing rates may be on different rows. Counting
+  // either column alone cannot distinguish an entirely pending load from a
+  // legitimate zero. Once per render/export, index the actual priced lines.
+  function pricedGroups(items, byCbm) {
+    const seen = new Set();
+    for (const item of items) if (!pendingPrice(item, byCbm)) seen.add(item.item_type);
+    return group => group.lines > 0 && (group.item_type == null ? !seen.size : !seen.has(group.item_type));
+  }
+  const typeMargin = t => t.unpriced || t.unweighed || t.carrier_cost_usd == null || t.carrier_usd_per_kg == null
+    ? null : t.profit_usd;
 
   function drawLoad() {
     const L = S.load, can = S.can, money = can.money, t = S.summary?.total || {};
     const st = L.status, R = routeOf(L), here = receivesAt(R.origin), byCbm = R.unit === 'cbm', u = unitName(R.unit);
     const carrier = carrierName(L.carrier_name);
+    const awaitingCharge = money && pricedGroups(S.items, byCbm);
     const daily = []; // the everyday Erbil work comes first
     // Goods that the origin did not register. On a load registered here that is the work itself, until all are in.
     const register = can.register && st === 'arrived' && window.gcErbilRegister, own = Boolean(L.registered_in_erbil);
@@ -874,10 +919,18 @@
     if (byCbm) kpis.push(['قەبارە', num(t.cbm, 3) + ' CBM', missing], ['کێش', num(t.weight_kg) + ' kg']);
     else kpis.push(['کێش', num(t.weight_kg) + ' kg', missing]);
     const showReceipt = st !== 'receiving' && receipt(L);
-    if (money) kpis.push(['کۆی پارە', usd(t.amount_usd), iqd(t.amount_iqd)], [carrier, usd(t.carrier_cost_usd), t.missing_carrier_rates ? 'تێچوی بار کەمە' : 'کۆی تێچوی بار'], [window.gcBusiness?.t('gross')||'قازانج', t.unpriced||t.unweighed||t.missing_carrier_rates?'—':usd(t.profit_usd), t.unpriced||t.unweighed||t.missing_carrier_rates?window.gcBusiness?.t('incomplete'):iqd(t.profit_iqd)]);
+    if (money) {
+      const pending = t.unpriced || t.unweighed;
+      const costMissing = t.missing_carrier_rates || (t.unweighed && L.final_cost_usd == null);
+      kpis.push(
+        [pending ? 'کۆی کاڵای نرخدراو' : 'کۆی پارە', usd(awaitingCharge(t) ? null : t.amount_usd), iqd(awaitingCharge(t) ? null : t.amount_iqd)],
+        [carrier, usd(costMissing ? null : t.carrier_cost_usd), costMissing ? 'تێچوی بار کەمە' : 'کۆی تێچوی بار'],
+        [window.gcBusiness?.t('gross') || 'قازانج', pending || costMissing ? '—' : usd(t.profit_usd),
+          pending || costMissing ? window.gcBusiness?.t('incomplete') : iqd(t.profit_iqd)]);
+    }
     const measure = (x) => byCbm ? cbm(x.cbm) : kg(x.weight_kg);
     const types = (S.summary?.types || []).map((x) => '<tr><td><b>' + esc(x.item_type) + '</b></td><td>' + num(x.lines, 0) + '</td><td>' + num(x.boxes, 0) + '</td><td>' + measure(x) + (x.unweighed ? ' <span class="pill warn">' + x.unweighed + ' بێ ' + (byCbm ? 'CBM' : 'کێش') + '</span>' : '') + '</td>'
-      + (money ? '<td>' + U(usd(x.amount_usd)) + '</td><td>' + (x.carrier_usd_per_kg == null ? '<span class="pill red">نییە</span>' : U(num(x.carrier_usd_per_kg) + '$')) + '</td><td>' + U(usd(x.carrier_cost_usd)) + '</td><td><b>' + U(usd(x.profit_usd)) + '</b></td>' : '') + '</tr>').join('');
+      + (money ? '<td>' + U(usd(awaitingCharge(x) ? null : x.amount_usd)) + '</td><td>' + (x.carrier_usd_per_kg == null ? '<span class="pill red">نییە</span>' : U(num(x.carrier_usd_per_kg) + '$')) + '</td><td>' + U(usd(x.unweighed ? null : x.carrier_cost_usd)) + '</td><td><b>' + U(usd(typeMargin(x))) + '</b></td>' : '') + '</tr>').join('');
     view().innerHTML = '<div class="gl">'
       + '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ ' + esc(S.back ? S.backLabel || 'گەڕانەوە' : MODE[R.mode][0]) + '</button>'
       + '<h1>بار ' + ltr(L.load_code) + ' ' + statusPill(st, R.origin, L) + ' ' + routeBadge(L) + '</h1>'
@@ -892,7 +945,7 @@
         + '<summary>کورتەی جۆرەکان (' + num(S.summary.types.length, 0) + ')</summary>'
         + '<p class="muted">' + (byCbm ? 'CBM' : 'کیلۆ') + ' × نرخی جۆر' + (money ? ' · لە بەرامبەر نرخی ' + esc(carrier) : '') + '</p><div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>جۆر</th><th>ڕیز</th><th>کارتۆن</th><th>' + (byCbm ? 'قەبارە' : 'کێش') + '</th>' + (money ? '<th>پارەی کڕیاران</th><th>' + esc(carrier) + '/' + u + '</th><th>تێچوو</th><th>قازانج</th>' : '') + '</tr></thead><tbody>' + types + '</tbody></table></div></details>' : '')
       + '<div class="toolbar gl-toolbar"><input class="field" type="search" data-q placeholder="گەڕان: GC، ناو، جۆر" value="' + esc(S.q) + '" aria-label="گەڕان">'
-      + '<div class="gl-filters" role="group" aria-label="فلتەر">' + FILTERS.concat(showReceipt && !showReceipt.done ? [['missing','سکانی ناتەواو']] : [], money ? [['unpaid', 'پارە نەدراو']] : []).map(([k, label]) => '<button class="btn ' + (S.filter === k ? 'primary' : '') + '" data-filter="' + k + '" aria-pressed="' + (S.filter === k) + '">' + label + '</button>').join('') + '</div></div>'
+      + '<div class="gl-filters" role="group" aria-label="فلتەر">' + FILTERS.concat(showReceipt && !showReceipt.done ? [['missing','سکانی ناتەواو']] : [], money ? [['unpaid', 'پارە نەدراو'], ['pricing', 'چاوەڕێی نرخ']] : []).map(([k, label]) => '<button class="btn ' + (S.filter === k ? 'primary' : '') + '" data-filter="' + k + '" aria-pressed="' + (S.filter === k) + '">' + label + '</button>').join('') + '</div></div>'
       + '<div data-lines></div></div>';
     const root = view();
     fitTables(root);
@@ -945,31 +998,16 @@
     const host = view().querySelector('[data-lines]');
     if (!host) return;
     const rows = filtered(), can = S.can, money = can.money;
-    const fx = Number(S.load?.fx_iqd_per_usd || 1680);
     const R = routeOf(S.load), byCbm = R.unit === 'cbm';
-    const typeCarrierRate = new Map();
-    if (money) {
-      Object.entries(S.load?.carrier_rates || {}).forEach(([type, value]) => {
-        const n = Number(value);
-        if (Number.isFinite(n)) typeCarrierRate.set(String(type || '').trim(), n);
-      });
-      (S.summary?.types || []).forEach((t) => {
-        if (typeCarrierRate.has(t.item_type)) return;
-        const n = Number(t.carrier_usd_per_kg);
-        if (Number.isFinite(n)) typeCarrierRate.set(t.item_type, n);
-      });
+    const prices = money && loadPrices(S.load, byCbm);
+    function moneyCells(item) {
+      const {amount, cost, profit, dinars} = prices(item);
+      return '<td>' + (item.rate_usd_per_kg == null ? '<span class="pill red">بێ نرخ</span>' : U(num(item.rate_usd_per_kg))) + '</td>'
+        + '<td><b>' + U(usd(amount)) + '</b></td><td>' + U(iqd(dinars)) + '</td>'
+        + '<td>' + (cost == null ? '<span class="pill warn">نییە</span>' : U(usd(cost))) + '</td>'
+        + '<td>' + (profit == null ? '<span class="muted">—</span>' : '<b class="' + (profit < 0 ? 'tower-number-alert' : '') + '">' + U(usd(profit)) + '</b>') + '</td>'
+        + '<td>' + (amount == null ? '<span class="pill warn">چاوەڕێی نرخ</span>' : payPill(item.payment_status)) + '</td>';
     }
-    const lineCarrierCost = (item) => {
-      const rate = typeCarrierRate.get(String(item.item_type || '').trim());
-      const qty = Number(byCbm ? item.cbm : item.weight_kg);
-      if (!Number.isFinite(rate) || !Number.isFinite(qty)) return null;
-      return Number((rate * qty).toFixed(2));
-    };
-    const lineProfit = (item, carrierCost = lineCarrierCost(item)) => {
-      const amount = Number(item.amount_usd);
-      if (!Number.isFinite(amount) || !Number.isFinite(carrierCost)) return null;
-      return Number((amount - carrierCost).toFixed(2));
-    };
     const selectable = (can.deliver || can.rates) && S.load.status === 'arrived';
     const weighs = (i) => can.erbil && ops() && ['shipped', 'arrived'].includes(S.load.status) && ops().weighLeft(i);
     const cartonPill = (i) => S.load.status === 'receiving' || i.cartons_expected == null ? ''
@@ -988,14 +1026,7 @@
         + '<td><span class="gl-dates">' + (i.dubai_received_dates || []).map(day).join('، ') + '</span>' + (i.dubai_photo_count ? ' <span class="pill">' + num(i.dubai_photo_count, 0) + ' وێنە</span>' : '') + '</td>'
         + (byCbm ? '<td>' + (i.cbm == null ? '<span class="pill warn">بێ CBM</span>' : '<b dir="ltr">' + num(i.cbm, 3) + ' CBM</b>') + '</td>' : '')
         + '<td>' + (i.weight_kg == null ? (byCbm ? '<span class="muted">—</span>' : '<span class="pill warn">بێ کێش</span>') : '<b dir="ltr">' + num(i.weight_kg) + ' kg</b>') + '</td>'
-        + (money
-          ? '<td>' + (i.rate_usd_per_kg == null ? '<span class="pill red">بێ نرخ</span>' : U(num(i.rate_usd_per_kg))) + '</td>'
-            + '<td><b>' + U(usd(i.amount_usd)) + '</b></td>'
-            + '<td>' + U(iqd(Number(i.amount_usd || 0) * fx)) + '</td>'
-            + '<td>' + (lineCarrierCost(i) == null ? '<span class="pill warn">نییە</span>' : U(usd(lineCarrierCost(i)))) + '</td>'
-            + '<td>' + (lineProfit(i) == null ? '<span class="muted">—</span>' : '<b class="' + (lineProfit(i) < 0 ? 'tower-number-alert' : '') + '">' + U(usd(lineProfit(i))) + '</b>') + '</td>'
-            + '<td>' + payPill(i.payment_status) + '</td>'
-          : '')
+        + (money ? moneyCells(i) : '')
         + '<td>' + (i.erbil_arrived_at ? '<span class="pill mint">✓ ' + day(i.erbil_arrived_at) + '</span>' + (i.erbil_photo_count ? ' <span class="pill">' + num(i.erbil_photo_count, 0) + ' وێنە</span>' : '') : '<span class="muted">—</span>') + cartonPill(i) + '</td>'
         + '<td>' + (i.delivered_at ? '<span class="pill mint">' + day(i.delivered_at) + '</span>' + (i.delivery_photo_count ? ' <span class="pill" title="وێنەی گەیاندن">' + num(i.delivery_photo_count, 0) + ' وێنە</span>' : '') : '') + (i.delivery_receiver ? '<span class="gl-name">وەرگر: ' + esc(i.delivery_receiver) + '</span>' : '') + (i.delivery_driver ? '<span class="gl-name">' + esc(i.delivery_driver) + '</span>' : '') + '</td>'
         + '<td>' + (weighs(i) ? '<button class="btn primary small-btn" data-weigh-line="' + esc(i.id) + '">کێش و وێنە</button>'
@@ -1569,13 +1600,7 @@
     const gallery = (urls, label) => urls.length
       ? '<div class="photo-grid gl-gallery">' + urls.map((u, n) => '<a class="photo" href="' + esc(u) + '" target="_blank" rel="noopener"><img loading="lazy" alt="' + label + ' ' + (n + 1) + '" src="' + esc(u) + '"></a>').join('') + '</div>'
       : '<div class="empty gl-small-empty">هیچ وێنەیەک نییە</div>';
-    const fx = Number(L.fx_iqd_per_usd || 1680);
-    const typeCarrierRate = Number(L.carrier_rates?.[i.item_type]);
-    const summaryCarrierRate = Number((S.summary?.types || []).find((x) => x.item_type === i.item_type)?.carrier_usd_per_kg);
-    const carrierRate = Number.isFinite(typeCarrierRate) ? typeCarrierRate : (Number.isFinite(summaryCarrierRate) ? summaryCarrierRate : null);
-    const lineQty = Number(byCbm ? i.cbm : i.weight_kg);
-    const lineCarrierCost = (Number.isFinite(carrierRate) && Number.isFinite(lineQty)) ? Number((carrierRate * lineQty).toFixed(2)) : null;
-    const lineProfit = (lineCarrierCost != null && Number.isFinite(Number(i.amount_usd))) ? Number((Number(i.amount_usd) - lineCarrierCost).toFixed(2)) : null;
+    const { amount, dinars, rate: carrierRate, cost: lineCarrierCost, profit: lineProfit } = can.money ? loadPrices(L, byCbm)(i) : {};
     const editRows = [];
     if ((here && L.status === 'receiving') || (can.rates && open)) {
       editRows.push(['boxes', i.packed_parcels ? 'ژمارەی کارتۆن پێش بەستەبەندی' : 'کارتۆن', i.declared_boxes ?? i.boxes, 'numeric'], ['pieces', 'دانە', i.pieces, 'numeric'], ['item_type', 'جۆر', i.item_type, 'text']);
@@ -1599,10 +1624,11 @@
       + '<div class="kpi"><span>کارتۆن · دانە</span><strong dir="ltr">' + num(i.boxes, 0) + ' · ' + num(i.pieces, 0) + '</strong></div>'
       + (byCbm ? '<div class="kpi"><span>قەبارە</span><strong dir="ltr">' + (i.cbm == null ? '—' : num(i.cbm, 3) + ' CBM') + '</strong></div>' : '')
       + '<div class="kpi"><span>کێش</span><strong dir="ltr">' + (i.weight_kg == null ? '—' : num(i.weight_kg) + ' kg') + '</strong>' + (i.dubai_weight_kg != null ? '<small>' + esc(place) + ': ' + kg(i.dubai_weight_kg) + '</small>' : '') + '</div>'
-      + (can.money ? '<div class="kpi"><span>پارە</span><strong dir="ltr">' + usd(i.amount_usd) + '</strong><small>' + U(iqd(Number(i.amount_usd || 0) * fx)) + ' · ' + (i.rate_usd_per_kg == null ? 'بێ نرخ' : U(num(i.rate_usd_per_kg) + '$/' + u)) + '</small></div>'
+      + (can.money ? '<div class="kpi"><span>پارە</span><strong dir="ltr">' + usd(amount) + '</strong><small>' + U(iqd(dinars)) + ' · ' + (i.rate_usd_per_kg == null ? 'بێ نرخ' : U(num(i.rate_usd_per_kg) + '$/' + u)) + '</small></div>'
         + '<div class="kpi"><span>تێچوی بار</span><strong dir="ltr">' + (lineCarrierCost == null ? '—' : usd(lineCarrierCost)) + '</strong><small>' + (carrierRate == null ? 'نرخی تێچوی بار دیاری نەکراوە' : U(num(carrierRate) + '$/' + u)) + '</small></div>'
         + '<div class="kpi"><span>قازانج</span><strong dir="ltr"' + (lineProfit != null && lineProfit < 0 ? ' class="tower-number-alert"' : '') + '>' + (lineProfit == null ? '—' : usd(lineProfit)) + '</strong><small>' + (lineProfit == null ? 'پارە/تێچوی بار پڕ نییە' : 'فرۆشتن − تێچوی بار') + '</small></div>'
-        + '<div class="kpi"><span>پارەدان</span><strong class="gl-paytext ' + esc(i.payment_status || 'unpaid') + '">' + (PAY[i.payment_status] || PAY.unpaid)[0] + '</strong></div>' : '')
+        + '<div class="kpi"><span>پارەدان</span><strong class="gl-paytext ' + esc(amount == null ? '' : i.payment_status || 'unpaid') + '">'
+        + (amount == null ? 'چاوەڕێی نرخ' : (PAY[i.payment_status] || PAY.unpaid)[0]) + '</strong></div>' : '')
       + '<div class="kpi"><span>گەیاندن</span><strong>' + (i.delivered_at ? day(i.delivered_at) : '—') + '</strong>' + (i.delivery_driver ? '<small>' + esc(i.delivery_driver) + '</small>' : '') + '</div></div>'
       + '<div class="two-col gl-two"><div class="card"><div class="card-head"><h3>وێنەکانی ' + esc(place) + '</h3><span class="muted">' + (i.dubai_received_dates || []).map(day).join('، ') + '</span></div>' + gallery(r.dubai_photos || [], 'وێنەی ' + esc(place)) + '</div>'
       + '<div class="card"><div class="card-head"><h3>وێنەکانی هەولێر</h3><span class="muted">' + (i.erbil_arrived_at ? day(i.erbil_arrived_at) : 'هێشتا نەگەیشتووە') + '</span></div>' + gallery(r.erbil_photos || [], 'وێنەی هەولێر')
@@ -1978,35 +2004,23 @@
   }
 
   async function exportLoad(button) {
-    const L = S.load, money = S.can.money, fx = Number(L.fx_iqd_per_usd || 1680);
+    const L = S.load, money = S.can.money, operator = window.gcStaffIdentity?.id;
     const R = routeOf(L), byCbm = R.unit === 'cbm', u = unitName(R.unit), place = oName(R.origin);
-    const typeCarrierRate = new Map();
-    Object.entries(L.carrier_rates || {}).forEach(([type, value]) => {
-      const n = Number(value);
-      if (Number.isFinite(n)) typeCarrierRate.set(String(type || '').trim(), n);
-    });
-    (S.summary?.types || []).forEach((t) => {
-      if (typeCarrierRate.has(t.item_type)) return;
-      const n = Number(t.carrier_usd_per_kg);
-      if (Number.isFinite(n)) typeCarrierRate.set(t.item_type, n);
-    });
+    const prices = money && loadPrices(L, byCbm);
+    const awaitingCharge = money && pricedGroups(S.items, byCbm);
     const rows = S.items.map((i) => {
       const row = { 'GC': i.gc_code || '', 'ناو': i.customer_label, ['بەرواری ' + place]: (i.dubai_received_dates || []).join(', '), 'جۆر': i.item_type, 'کارتۆن': i.boxes, 'دانە': i.pieces };
       if (byCbm) row.CBM = i.cbm ?? '';
       row['کێش kg'] = i.weight_kg ?? '';
       if (money) {
-        const qty = Number(byCbm ? i.cbm : i.weight_kg);
-        const rate = typeCarrierRate.get(String(i.item_type || '').trim());
-        const carrierCost = (Number.isFinite(qty) && Number.isFinite(rate)) ? Number((qty * rate).toFixed(2)) : '';
-        const amount = Number(i.amount_usd);
-        const profit = (carrierCost !== '' && Number.isFinite(amount)) ? Number((amount - carrierCost).toFixed(2)) : '';
+        const {amount, dinars, cost, profit} = prices(i);
         Object.assign(row, {
           ['$/' + u]: i.rate_usd_per_kg ?? '',
-          '$': i.amount_usd ?? '',
-          'IQD': Math.round(Number(i.amount_usd || 0) * fx),
-          'تێچوی بار $': carrierCost,
-          'قازانج $': profit,
-          'پارەدان': PAY[i.payment_status]?.[0] || ''
+          '$': amount ?? '',
+          'IQD': dinars ?? '',
+          'تێچوی بار $': cost ?? '',
+          'قازانج $': profit ?? '',
+          'پارەدان': amount == null ? 'چاوەڕێی نرخ' : PAY[i.payment_status]?.[0] || ''
         });
       }
       Object.assign(row, { 'گەیشتنی هەولێر': i.erbil_arrived_at ? String(i.erbil_arrived_at).slice(0, 10) : '', 'شۆفێر': i.delivery_driver || '', 'گەیەندرا': i.delivered_at ? String(i.delivered_at).slice(0, 10) : '', 'تێبینی': i.notes || '' });
@@ -2017,13 +2031,14 @@
       const row = { 'ڕێگا': routeText(R), 'جۆر': t.item_type, 'ڕیز': t.lines, 'کارتۆن': t.boxes };
       if (byCbm) row.CBM = t.cbm;
       row['کێش kg'] = t.weight_kg;
-      if (money) Object.assign(row, { 'پارەی کڕیاران $': t.amount_usd, [carrier + ' $/' + u]: t.carrier_usd_per_kg ?? '', ['تێچووی ' + carrier + ' $']: t.carrier_cost_usd ?? '', 'قازانج $': t.profit_usd ?? '' });
+      if (money) Object.assign(row, { 'پارەی کڕیاران $': awaitingCharge(t) ? '' : t.amount_usd, [carrier + ' $/' + u]: t.carrier_usd_per_kg ?? '', ['تێچووی ' + carrier + ' $']: t.unweighed ? '' : t.carrier_cost_usd ?? '', 'قازانج $': typeMargin(t) ?? '' });
       return row;
     });
     const name = 'load-' + String(L.load_code).replace(/[^\w-]+/g, '_');
     if (button) button.disabled = true;
     let X = null;
     try { X = await excelLib(); } finally { if (button) button.disabled = false; }
+    if (operator !== window.gcStaffIdentity?.id || S.load !== L || (money && !S.can?.money) || !button?.isConnected) return;
     if (X) {
       const wb = X.utils.book_new();
       X.utils.book_append_sheet(wb, X.utils.json_to_sheet(rows), 'بار ' + String(L.load_code).slice(0, 20));
@@ -2032,7 +2047,14 @@
       return;
     }
     const cols = Object.keys(rows[0] || { GC: '' });
-    const csv = '﻿' + [cols.join(','), ...rows.map((r) => cols.map((k) => '"' + String(r[k] ?? '').replace(/"/g, '""') + '"').join(','))].join('\n');
+    // In CSV a quoted text cell can still be interpreted as a spreadsheet
+    // formula. Preserve numeric cells, including legitimate negative margins.
+    const cell = value => {
+      const raw = String(value ?? '');
+      const safe = typeof value === 'string' && /^[\s\u200B-\u200F\u202A-\u202E\u2066-\u2069]*[=+\-@]/.test(raw) ? "'" + raw : raw;
+      return '"' + safe.replace(/"/g, '""') + '"';
+    };
+    const csv = '\uFEFF' + [cols.map(cell).join(','), ...rows.map(r => cols.map(k => cell(r[k])).join(','))].join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     a.download = name + '.csv'; a.click();
@@ -2079,7 +2101,7 @@
   // Shared with gc-cargo-ops-20261212.js (Erbil scan, delivery, accounts, dashboard).
   window.gcCargoKit = Object.freeze({
     api, requestView, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, kuError, esc, ltr, U, num, usd, iqd, bill, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
-    photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, receiptPanel, receiptShort, payPill, PAY, state: S, view, fail,
+    pendingPrice, photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, receiptPanel, receiptShort, payPill, PAY, state: S, view, fail,
     openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,
     typesFor: (origin, mode) => typesFor(origin, mode), suggestCode, allRoutes, routeText,
