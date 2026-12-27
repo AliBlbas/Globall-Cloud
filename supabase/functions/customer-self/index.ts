@@ -1,3 +1,4 @@
+import { receiptCredits } from '../_shared/receipt-credits.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 // Erbil time in Sorani with English digits, e.g. "14 کانوونی یەکەم 2026 · 12:30".
@@ -90,44 +91,64 @@ const moneyOrNull = (value: unknown) => {
   const number = Number(value)
   return Number.isFinite(number) ? number : null
 }
-export async function customerCargoLines(service: any, customerId: string) {
-  try {
-    const {data: rows, error} = await service.from('cargo_load_items')
-      .select('id,load_id,gc_code,item_type,boxes,pieces,dubai_weight_kg,weight_kg,cbm,billing_unit,rate_usd_per_kg,amount_usd,dubai_received_dates,dubai_photos,erbil_photos,delivery_photos,delivery_receiver,erbil_arrived_at,delivered_at,payment_status,created_at,updated_at')
-      .eq('directory_customer_id', customerId)
-      .order('created_at', {ascending: false})
-      .limit(CARGO_LINE_LIMIT)
+// Read a bounded, stable window even when the REST row cap is smaller.
+// Never accept one customer's missing or repeated rows as a complete list.
+async function cargoWindow(query: () => any, limit: number, key = 'id') {
+  const items: Record<string, any>[] = []
+  const seen = new Set<string>()
+  let expected: number | undefined
+  for (;;) {
+    const { data, count, error } = await query().order(key, {ascending:false}).range(items.length,limit - 1)
     if (error) throw error
-    const items: Record<string, any>[] = rows || []
+    if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < 0 ||
+        (expected !== undefined && count !== expected)) throw new Error('Incomplete cargo page')
+    expected = count
+    for (const row of data) {
+      if (!row?.[key] || seen.has(row[key])) throw new Error('Invalid cargo reference')
+      seen.add(row[key])
+      items.push(row)
+    }
+    const target = Math.min(count,limit)
+    if (items.length === target) return { items, count }
+    if (!data.length || items.length > target) throw new Error('Missing cargo page')
+  }
+}
+export async function customerCargoLines(service: any, customerId: string, progress?: { total?: number, unavailable?: boolean }) {
+  try {
+    const {items, count} = await cargoWindow(() => service.from('cargo_load_items')
+      .select('id,load_id,gc_code,item_type,boxes,pieces,dubai_weight_kg,weight_kg,cbm,billing_unit,rate_usd_per_kg,amount_usd,dubai_received_dates,dubai_photos,erbil_photos,delivery_photos,delivery_receiver,erbil_arrived_at,delivered_at,payment_status,created_at,updated_at', {count:'exact'})
+      .eq('directory_customer_id', customerId)
+      .order('created_at', {ascending: false}), CARGO_LINE_LIMIT)
+    if (progress) progress.total = count
     if (!items.length) return []
     const loadIds = [...new Set(items.map((item) => String(item.load_id)))]
-    const [{data: loads, error: loadError}, instructions] = await Promise.all([
-      service.from('cargo_loads')
-        .select('id,load_code,status,origin,mode,billing_unit,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at')
-        .in('id', loadIds),
-      service.from('gc_erbil_portal_v1').select('item_id,mode,carrier,tracking,transit,sent_at,finished_at').eq('customer_id',customerId)
-        .in('item_id',items.map(item=>item.id)),
+    const [{items: loads}, instructions] = await Promise.all([
+      cargoWindow(() => service.from('cargo_loads')
+        .select('id,load_code,status,origin,mode,billing_unit,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at', {count:'exact'})
+        .in('id', loadIds), loadIds.length),
+      cargoWindow(() => service.from('gc_erbil_portal_v1').select('item_id,mode,carrier,tracking,transit,sent_at,finished_at', {count:'exact'})
+        .eq('customer_id',customerId).in('item_id',items.map(item=>item.id)),items.length,'item_id')
+        .catch(() => ({items:[]})),
     ])
     const selected = new Map<string,string>()
     const local = new Map<string,Record<string,unknown>>()
-    if (!instructions.error) for (const entry of instructions.data || []) {
+    for (const entry of instructions.items) {
       if (['forward','pickup','hold'].includes(entry.mode)) selected.set(entry.item_id,entry.mode)
       if (['carrier','returned','delivered'].includes(entry.transit)) {
         local.set(entry.item_id,{state:entry.transit,carrier:entry.carrier,tracking:entry.tracking,
           sent:entry.sent_at,finished:entry.finished_at})
       }
     }
-    if (loadError) throw loadError
+    if (progress && loads.length !== loadIds.length) progress.unavailable = true
     const loadById = new Map<string, Record<string, any>>((loads || []).map((load: Record<string, any>) => [String(load.id), load]))
     // Same snapshot and target as Erbil receiving. Read only this customer's
     // counts, never another customer's cargo, barcodes or operator details.
     const receipts = new Map<string, Record<string, any>>()
     try {
-      const {data: totals, error: parcelError} = await service.from('gc_erbil_receipt_lines')
-        .select('id,load_id,expected,registered,scanned,delivered,physical_boxes,packed_parcels,packed_cartons,shared,shared_scanned,shared_delivered')
+      const {items: totals} = await cargoWindow(() => service.from('gc_erbil_receipt_lines')
+        .select('id,load_id,expected,registered,scanned,delivered,physical_boxes,packed_parcels,packed_cartons,shared,shared_scanned,shared_delivered', {count:'exact'})
         .eq('directory_customer_id', customerId)
-        .in('id', items.map((item) => String(item.id)))
-      if (parcelError) throw parcelError
+        .in('id', items.map((item) => String(item.id))), items.length)
       for (const row of totals || []) receipts.set(String(row.id),row)
     } catch (parcelFailure) {
       console.warn('[customer-self] cargo cartons unavailable', String((parcelFailure as any)?.message ?? parcelFailure))
@@ -219,6 +240,7 @@ export async function customerCargoLines(service: any, customerId: string) {
       }]
     })
   } catch (failure) {
+    if (progress) progress.unavailable = true
     console.warn('[customer-self] cargo lines unavailable', String((failure as any)?.message ?? failure))
     return []
   }
@@ -238,33 +260,43 @@ export async function customerErbilNotice(service: any, user: string, customer: 
   } catch { return null }
 }
 // What the customer owes for cargo and the payments they made (voided
-// payments are left out). Their own balance row only; null when they have no
-// cargo or the balance cannot be read.
+// payments are left out). A confirmed empty account has no balance row.
 export async function customerCargoAccount(service: any, customerId: string) {
+  // Null is a confirmed empty account. A failed read has a separate status
+  // so the customer can still see shipments without a misleading zero.
+  const recentLimit = 60
   try {
     const [balance, payments] = await Promise.all([
       service.from('cargo_customer_balances').select('lines,unpriced_lines,billed_usd,paid_usd,payments,due_usd,last_payment_on').eq('customer_key', customerId).maybeSingle(),
-      service.from('cargo_payments').select('id,load_id,currency,amount,amount_usd,method,received_on,voided_at')
-        .eq('customer_key', customerId).is('voided_at', null).order('received_on', {ascending: false}).limit(60),
+      cargoWindow(() => service.from('cargo_payments').select('id,load_id,currency,amount,amount_usd,method,received_on,voided_at', {count:'exact'})
+        .eq('customer_key', customerId).is('voided_at', null)
+        .order('received_on', {ascending: false}).order('created_at', {ascending: false}), recentLimit),
     ])
     if (balance.error) throw balance.error
-    if (payments.error) throw payments.error
-    if (!balance.data) return null
-    const rows: Record<string, any>[] = (payments.data || []).filter((payment: Record<string, any>) => !payment.voided_at)
+    const rows = payments.items
+    if (!balance.data && !rows.length) return null
+    // The customer ID comes from the verified session and directory lookup.
+    // A missing balance with receipts may be an advance before the first load.
+    const b = balance.data || (await receiptCredits(service,[],customerId))[0]
+    const totals = [b?.billed_usd, b?.paid_usd, b?.due_usd].map(moneyOrNull)
+    const [lines, unpriced, count] = [b?.lines, b?.unpriced_lines, b?.payments].map(moneyOrNull)
+    if (!b || totals.includes(null) || lines === null || unpriced === null || count === null ||
+        ![lines, unpriced, count].every(n => Number.isSafeInteger(n) && n >= 0) || unpriced > lines ||
+        payments.count !== count || rows.some(r=>r.voided_at) ||
+        rows.some(r => !r.id || moneyOrNull(r.amount) === null || moneyOrNull(r.amount_usd) === null)) {
+      throw new Error('Incomplete cargo balance or receipts')
+    }
     const loadIds = [...new Set(rows.map((payment) => payment.load_id).filter(Boolean).map(String))]
     const codes = new Map<string, string>()
     if (loadIds.length) {
-      const {data: loads, error: loadError} = await service.from('cargo_loads').select('id,load_code').in('id', loadIds)
-      if (loadError) throw loadError
+      const {items: loads} = await cargoWindow(() => service.from('cargo_loads').select('id,load_code', {count:'exact'})
+        .in('id', loadIds), loadIds.length)
+      if (loads.length !== loadIds.length || loads.some(l=>!l.load_code)) throw new Error('Missing payment load')
       for (const load of loads || []) codes.set(String(load.id), String(load.load_code))
     }
-    const b = balance.data
     return {
-      lines: Number(b.lines || 0),
-      unpriced_lines: Number(b.unpriced_lines || 0),
-      billed_usd: moneyOrNull(b.billed_usd) ?? 0,
-      paid_usd: moneyOrNull(b.paid_usd) ?? 0,
-      due_usd: moneyOrNull(b.due_usd) ?? 0,
+      lines, unpriced_lines: unpriced, payment_count: count,
+      billed_usd: totals[0], paid_usd: totals[1], due_usd: totals[2],
       last_payment_on: b.last_payment_on || null,
       payments: rows.map((payment) => ({
         id: payment.id,
@@ -278,7 +310,7 @@ export async function customerCargoAccount(service: any, customerId: string) {
     }
   } catch (failure) {
     console.warn('[customer-self] cargo account unavailable', String((failure as any)?.message ?? failure))
-    return null
+    return undefined
   }
 }
 // Pre-alerts: courier tracking numbers (SHEIN, Amazon, J&T ...) the customer
@@ -376,6 +408,184 @@ const CARGO_PHOTO_MIMES_BY_EXTENSION: Record<string, string[]> = {
   gif: ['image/gif'],
   heic: ['image/heic', 'image/heif'],
   heif: ['image/heif', 'image/heic'],
+}
+
+// The initial dashboard and subsequent inbox pages share the same checks.
+// Look up older receipt evidence by its owner as well as its ID. The general
+// Receipts section is separately limited to its 50 most recent records.
+type NoticeRow = Record<string, any>
+type InboxOwner = {id:string}
+const inboxUuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+const inboxFilters = ['all','unread','cargo']
+
+async function prepareReceipts(service: any, customer: InboxOwner, receiptRows: NoticeRow[]) {
+  // Receipts and their carton manifest are scoped to the authenticated customer's
+  // directory record. Do not return a carton merely because it shares a shipment ID.
+  const receiptIds = receiptRows.map((receipt: Record<string, any>) => String(receipt.id)).filter(Boolean)
+  let receiptCartons: Record<string, any>[] = []
+  if (receiptIds.length) {
+    const cartonResult = await service.from('warehouse_receipt_cartons')
+      .select('receipt_id,gc_code,carton_index,carton_total,carton_code,warehouse_location,received_at,status')
+      .in('receipt_id', receiptIds)
+      .eq('customer_directory_id', customer.id)
+      .order('carton_index', {ascending:true})
+    if (cartonResult.error) throw cartonResult.error
+    receiptCartons = cartonResult.data || []
+  }
+  const cartonsByReceipt = new Map<string, Record<string, any>[]>()
+  for (const carton of receiptCartons) {
+    const key = String(carton.receipt_id)
+    const items = cartonsByReceipt.get(key) || []
+    items.push(carton)
+    cartonsByReceipt.set(key, items)
+  }
+  // The photo helper signs private object paths before the response reaches the browser.
+  return await Promise.all(receiptRows.map((receipt: Record<string, any>) =>
+    secureWarehouseReceiptPhotos(service, {
+      ...receipt,
+      cartons: cartonsByReceipt.get(String(receipt.id)) || [],
+    })
+  ))
+}
+
+async function decorateInbox(service: any, customer: InboxOwner, items: NoticeRow[], known: NoticeRow[]) {
+  const prefix = 'warehouse_received:'
+  const previous = new Set(known.map(row => row.id))
+  const missing = [...new Set(items.map(row => String(row.event_key || ''))
+    .filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length))
+    .filter(id => inboxUuid.test(id) && !previous.has(id)))]
+  const customerReceipts = [...known]
+  if (missing.length) {
+    const rows = await service.from('warehouse_receipts')
+      .select('id,batch_code,warehouse,source_warehouse,location,gc_code,gc_code_detected,photos,received_at,carton_count,weight_actual')
+      .eq('directory_customer_id', customer.id).in('id',missing)
+    if (rows.error || !Array.isArray(rows.data)) throw new Error('Receipt lookup failed')
+    customerReceipts.push(...await prepareReceipts(service, customer, rows.data))
+  }
+  // Join each warehouse-received notification to the authenticated owner's receipt evidence.
+  // Photos are signed on this request and remain private in Storage; raw bucket paths are never returned.
+  const receiptsById = new Map<string, Record<string, any>>()
+  for (const receipt of customerReceipts) receiptsById.set(String(receipt.id), receipt)
+  const customerNotifications = items.flatMap((notification: Record<string, any>) => {
+    const eventKey = String(notification.event_key || '')
+    if (!eventKey.startsWith(prefix)) return [notification]
+
+    // Only surface receipt alerts when the authenticated customer's own receipt
+    // confirms that the goods were received at Dubai/UAE. Historical rows remain
+    // in the database; this is a customer-feed filter, not a destructive cleanup.
+    const receipt = receiptsById.get(eventKey.slice(prefix.length))
+    if (!receipt) return []
+    const location = String(receipt.location || receipt.source_warehouse || receipt.warehouse || '')
+    const normalizedLocation = location.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
+    const isDubai = /^(dubai|uae|united arab emirates|دوبەی|دوبی)$/.test(normalizedLocation)
+    if (!isDubai) return []
+
+    const metadata = receipt.label_metadata && typeof receipt.label_metadata === 'object' ? receipt.label_metadata : {}
+    const cartons = Array.isArray(receipt.cartons) ? receipt.cartons : []
+    const cartonCount = Math.max(1, Number(receipt.carton_count ?? metadata.total_packages ?? cartons.length ?? 1) || 1)
+    const weight = Number(receipt.weight_actual ?? metadata.gross_weight_kg ?? 0) || 0
+    const photos = Array.isArray(receipt.photos) ? receipt.photos.filter((url: unknown) => typeof url === 'string' && /^https?:\/\//i.test(url)) : []
+    const gcCode = String(receipt.gc_code_detected || receipt.gc_code || 'GC-—').normalize('NFKC').trim().toUpperCase()
+    const cartonCodes = cartons.map((carton: Record<string, any>) => String(carton.carton_code || '')).filter(Boolean)
+    const cartonLine = cartonCodes.length
+      ? `کۆدی کارتۆنەکان: ${cartonCodes.slice(0, 15).join(', ')}${cartonCodes.length > 15 ? ` و ${cartonCodes.length - 15} دانەی تر` : ''}`
+      : 'کۆدی تاکەکارتۆن: بەردەست نییە'
+    const receivedAt = receipt.received_at || new Date().toISOString()
+    const localTime = erbilTime(new Date(receivedAt))
+    const batchCode = String(receipt.batch_code || '—')
+    const existingBody = String(notification.body || '').trim()
+    const hasDetailedBody = existingBody.includes(`GC: ${gcCode}`) && existingBody.includes('Batch:')
+    const detailedBody = [
+      `GC: ${gcCode}`,
+      `کۆگا: ${location}`,
+      `کارتۆن: ${cartonCount}`,
+      cartonLine,
+      `کێش: ${weight > 0 ? `${weight} kg` : 'تۆمارنەکراوە'}`,
+      `بەروار و کات (هەولێر): ${localTime}`,
+      `ژمارەی وێنەکان: ${photos.length}`,
+      `Batch: ${batchCode}`,
+    ].join('\\n')
+
+    return [{
+      ...notification,
+      title: 'کاڵاکەت لە کۆگای دوبەی وەرگیرا',
+      body: hasDetailedBody ? existingBody : detailedBody,
+      action_url: '/#shipmentsSection',
+      receipt_id: String(receipt.id),
+      receipt_location: location,
+      receipt_gc_code: gcCode,
+      receipt_batch_code: batchCode,
+      receipt_received_at: String(receivedAt),
+      receipt_photos: photos,
+      receipt_photo_count: photos.length,
+    }]
+  })
+  if (customerNotifications.length !== items.length) throw new Error('Receipt changed')
+  return customerNotifications
+}
+
+async function inboxRequest(service: any, user: string, customer: InboxOwner,
+  filter = 'all', before: string | null = null, ids: string[] | null = null) {
+  try {
+    const {data,error} = await service.rpc('gc_customer_inbox_v1', {
+      p_user:user, p_customer:customer.id, p_filter:filter, p_before:before, p_mark:ids
+    })
+    if (error) {
+      const status = error.message==='gc_forbidden' ? 403 : error.message==='gc_conflict' ? 409 : error.message==='gc_invalid' ? 400 : 503
+      return {status,data:null}
+    }
+    return {status:200,data}
+  } catch {
+    return {status:503,data:null}
+  }
+}
+
+async function inboxPage(service: any, customer: InboxOwner, page: any,
+  filter = 'all', before: string | null = null, known: NoticeRow[] = []) {
+  const rows: NoticeRow[] = page?.items
+  if (!Array.isArray(rows) || rows.length>30 || rows.some(r=>typeof r?.id!=='string'||!inboxUuid.test(r.id)) ||
+      new Set(rows.map(r=>r.id)).size!==rows.length || typeof page.more!=='boolean' || (page.more && rows.length!==30) ||
+      ![page.total,page.unread,page.cargo].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=page.total) ||
+      rows.length>page.total || (filter==='unread' && rows.some(r=>r.read_at))) return null
+  try {
+    const notifications = await decorateInbox(service,customer,rows,known)
+    return {notifications,inbox:{customer:customer.id,filter,before,total:page.total,unread:page.unread,
+      cargo:page.cargo,next:page.more ? rows[rows.length-1].id : null}}
+  } catch {
+    return null
+  }
+}
+
+async function handleInbox(req: Request, service: any, user: string, customer: InboxOwner,
+  action: string, data: Record<string, unknown>) {
+  const invalid = () => json(req,{error:'invalid'},400)
+  const unavailable = () => json(req,{error:'unavailable'},503)
+  const legacy = action==='mark_notification_read'
+  // Older clients submit a single ID and no customer. New clients also send
+  // their current directory ID as a stale-page guard, never as authority.
+  if (!legacy && data.customer!==customer.id) return json(req,{error:'conflict'},409)
+  const listing = action==='notification_page'
+  const keys = legacy ? ['id'] : listing ? ['customer','filter','before'] : ['customer','ids']
+  if (Object.keys(data).some(k=>!keys.includes(k))) return invalid()
+  const filter = listing ? data.filter : 'all'
+  const before = listing ? data.before : null
+  const ids = legacy ? [data.id] : data.ids
+  if (typeof filter!=='string'||!inboxFilters.includes(filter) ||
+      (before!==null && (typeof before!=='string'||!inboxUuid.test(before)))) return invalid()
+  if (!listing && (!Array.isArray(ids)||!ids.length||ids.length>30||new Set(ids).size!==ids.length ||
+      ids.some(id=>typeof id!=='string'||!inboxUuid.test(id)))) return invalid()
+
+  const response = await inboxRequest(service,user,customer,filter,before,listing?null:ids as string[])
+  if (response.status!==200) return json(req,{error:response.status===409?'conflict':response.status===403?'forbidden':
+    response.status===400?'invalid':'unavailable'},response.status)
+  if (listing) {
+    const page = await inboxPage(service,customer,response.data,filter,before)
+    return page ? json(req,{ok:true,...page}) : unavailable()
+  }
+  const saved = response.data
+  if (!Array.isArray(ids)||!Array.isArray(saved?.ids)||ids.length!==saved.ids.length ||
+      !ids.every((id,i)=>id===saved.ids[i]) || !Number.isFinite(Date.parse(saved.at))) return unavailable()
+  return json(req,{ok:true,customer:customer.id,ids:saved.ids,at:saved.at})
 }
 
 Deno.serve(async (req) => {
@@ -531,12 +741,8 @@ Deno.serve(async (req) => {
         return json(req, {ok: true, preferences})
       }
 
-      if (action === 'mark_notification_read') {
-        const id = text(data.id, 100)
-        if (!id) return json(req, {error: 'Notification id is required.'}, 400)
-        const {error} = await service.from('customer_notifications').update({read_at: new Date().toISOString()}).eq('id', id).eq('customer_user_id', user.id)
-        if (error) throw error
-        return json(req, {ok: true})
+      if (action==='notification_page' || action==='mark_notifications_read' || action==='mark_notification_read') {
+        return await handleInbox(req,service,user.id,customer,action,data)
       }
 
       if (action === 'accept_quote') {
@@ -830,12 +1036,13 @@ Deno.serve(async (req) => {
         is_consolidated:shared
       }
     })
-    const cargoLinesPromise=customerCargoLines(service,String(customer.id))
+    const cargoProgress: {total?: number, unavailable?: boolean} = {}
+    const cargoLinesPromise=customerCargoLines(service,String(customer.id),cargoProgress)
     const cargoAccountPromise=customerCargoAccount(service,String(customer.id))
     const prealertsPromise=customerPrealerts(service,String(customer.id))
     const financeCode=String(customer.gc_code||customer.code||'').normalize('NFKC').trim().toUpperCase()
     const [notifications,preferences,quotes,documentsByUser,invoicesByUser,events,receipts,chatThreads,customerTransactions]=await Promise.all([
-      service.from('customer_notifications').select('id,shipment_id,kind,title,body,action_url,event_key,read_at,created_at').eq('customer_user_id',user.id).order('created_at',{ascending:false}).limit(30),
+      inboxRequest(service,user.id,customer),
       service.from('customer_notification_preferences').select('email_enabled,whatsapp_enabled,sms_enabled,in_app_enabled,quiet_hours_start,quiet_hours_end,updated_at').eq('customer_user_id',user.id).maybeSingle(),
       service.from('quote_requests').select('id,origin_key,dest_key,transport_mode,weight_kg,volume_cbm,status,quoted_amount,currency,valid_until,created_at').eq('customer_user_id',user.id).order('created_at',{ascending:false}).limit(30),
       service.from('shipment_documents').select('id,shipment_id,document_type,title,file_url,is_public,document_status,created_at').eq('customer_user_id',user.id).order('created_at',{ascending:false}).limit(30),
@@ -845,96 +1052,14 @@ Deno.serve(async (req) => {
       service.from('customer_chat_threads').select('id,subject,status,priority,last_message_at,created_at').eq('customer_user_id',user.id).neq('status','closed').order('last_message_at',{ascending:false}).limit(30),
       financeCode ? service.from('finance_transactions').select('id,type,gc_code,amount_usd,reference,created_at').eq('gc_code',financeCode).in('type',['customer_charge','customer_payment','refund','adjustment']).order('created_at',{ascending:false}).limit(100) : Promise.resolve({data:[],error:null}),
     ])
-    const firstResults=[notifications,preferences,quotes,documentsByUser,invoicesByUser,events,receipts,chatThreads,customerTransactions]
+    const firstResults=[preferences,quotes,documentsByUser,invoicesByUser,events,receipts,chatThreads,customerTransactions]
     const firstFailure=firstResults.find((result:any)=>result?.error)
     if(firstFailure?.error)throw firstFailure.error
-    // Receipts and their carton manifest are scoped to the authenticated customer's
-    // directory record. Do not return a carton merely because it shares a shipment ID.
-    const receiptRows = receipts.data || []
-    const receiptIds = receiptRows.map((receipt: Record<string, any>) => String(receipt.id)).filter(Boolean)
-    let receiptCartons: Record<string, any>[] = []
-    if (receiptIds.length) {
-      const cartonResult = await service.from('warehouse_receipt_cartons')
-        .select('receipt_id,gc_code,carton_index,carton_total,carton_code,warehouse_location,received_at,status')
-        .in('receipt_id', receiptIds)
-        .eq('customer_directory_id', customer.id)
-        .order('carton_index', {ascending:true})
-      if (cartonResult.error) throw cartonResult.error
-      receiptCartons = cartonResult.data || []
-    }
-    const cartonsByReceipt = new Map<string, Record<string, any>[]>()
-    for (const carton of receiptCartons) {
-      const key = String(carton.receipt_id)
-      const items = cartonsByReceipt.get(key) || []
-      items.push(carton)
-      cartonsByReceipt.set(key, items)
-    }
-    // The photo helper signs private object paths before the response reaches the browser.
-    const customerReceipts = await Promise.all(receiptRows.map((receipt: Record<string, any>) =>
-      secureWarehouseReceiptPhotos(service, {
-        ...receipt,
-        cartons: cartonsByReceipt.get(String(receipt.id)) || [],
-      })
-    ))
-    // Join each warehouse-received notification to the authenticated owner's receipt evidence.
-    // Photos are signed on this request and remain private in Storage; raw bucket paths are never returned.
-    const receiptsById = new Map<string, Record<string, any>>()
-    for (const receipt of customerReceipts) receiptsById.set(String(receipt.id), receipt)
-    const customerNotifications = (notifications.data || []).flatMap((notification: Record<string, any>) => {
-      const eventKey = String(notification.event_key || '')
-      const prefix = 'warehouse_received:'
-      if (!eventKey.startsWith(prefix)) return [notification]
-
-      // Only surface receipt alerts when the authenticated customer's own receipt
-      // confirms that the goods were received at Dubai/UAE. Historical rows remain
-      // in the database; this is a customer-feed filter, not a destructive cleanup.
-      const receipt = receiptsById.get(eventKey.slice(prefix.length))
-      if (!receipt) return []
-      const location = String(receipt.location || receipt.source_warehouse || receipt.warehouse || '')
-      const normalizedLocation = location.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
-      const isDubai = /^(dubai|uae|united arab emirates|دوبەی|دوبی)$/.test(normalizedLocation)
-      if (!isDubai) return []
-
-      const metadata = receipt.label_metadata && typeof receipt.label_metadata === 'object' ? receipt.label_metadata : {}
-      const cartons = Array.isArray(receipt.cartons) ? receipt.cartons : []
-      const cartonCount = Math.max(1, Number(receipt.carton_count ?? metadata.total_packages ?? cartons.length ?? 1) || 1)
-      const weight = Number(receipt.weight_actual ?? metadata.gross_weight_kg ?? 0) || 0
-      const photos = Array.isArray(receipt.photos) ? receipt.photos.filter((url: unknown) => typeof url === 'string' && /^https?:\/\//i.test(url)) : []
-      const gcCode = String(receipt.gc_code_detected || receipt.gc_code || 'GC-—').normalize('NFKC').trim().toUpperCase()
-      const cartonCodes = cartons.map((carton: Record<string, any>) => String(carton.carton_code || '')).filter(Boolean)
-      const cartonLine = cartonCodes.length
-        ? `کۆدی کارتۆنەکان: ${cartonCodes.slice(0, 15).join(', ')}${cartonCodes.length > 15 ? ` و ${cartonCodes.length - 15} دانەی تر` : ''}`
-        : 'کۆدی تاکەکارتۆن: بەردەست نییە'
-      const receivedAt = receipt.received_at || new Date().toISOString()
-      const localTime = erbilTime(new Date(receivedAt))
-      const batchCode = String(receipt.batch_code || '—')
-      const existingBody = String(notification.body || '').trim()
-      const hasDetailedBody = existingBody.includes(`GC: ${gcCode}`) && existingBody.includes('Batch:')
-      const detailedBody = [
-        `GC: ${gcCode}`,
-        `کۆگا: ${location}`,
-        `کارتۆن: ${cartonCount}`,
-        cartonLine,
-        `کێش: ${weight > 0 ? `${weight} kg` : 'تۆمارنەکراوە'}`,
-        `بەروار و کات (هەولێر): ${localTime}`,
-        `ژمارەی وێنەکان: ${photos.length}`,
-        `Batch: ${batchCode}`,
-      ].join('\\n')
-
-      return [{
-        ...notification,
-        title: 'کاڵاکەت لە کۆگای دوبەی وەرگیرا',
-        body: hasDetailedBody ? existingBody : detailedBody,
-        action_url: '/#shipmentsSection',
-        receipt_id: String(receipt.id),
-        receipt_location: location,
-        receipt_gc_code: gcCode,
-        receipt_batch_code: batchCode,
-        receipt_received_at: String(receivedAt),
-        receipt_photos: photos,
-        receipt_photo_count: photos.length,
-      }]
-    })
+    const customerReceipts = await prepareReceipts(service,customer,receipts.data || [])
+    if (notifications.status===403) return json(req,{error:'forbidden'},403)
+    // A temporary inbox failure must not hide a customer's shipments or imply
+    // they have no unread messages. Allow a separate read-only retry.
+    const inbox = await inboxPage(service,customer,notifications.data,'all',null,customerReceipts)
     // Include public documents and legacy invoices attached to single-owner
     // shipments even when older staff records predate customer_user_id linking.
     // Never attach an unowned invoice/document from a consolidated shipment.
@@ -979,10 +1104,13 @@ Deno.serve(async (req) => {
         preferred_language:customer.preferred_language||user.user_metadata?.preferred_language||'ckb',
         avatar_url:user.user_metadata?.avatar_url||null
       },
-      shipments:safeShipments,cargo_items:ownCargoRows,notifications:customerNotifications,
+      shipments:safeShipments,cargo_items:ownCargoRows,notifications:inbox?.notifications || [],inbox:inbox?.inbox || {unavailable:true},
       quotes:quotes.data||[],documents,pods:pods.data||[],invoices,
       payments:payments.data||[],customer_transactions:customerTransactions.data||[],events:events.data||[],ledger:ledger.data||[],receipts:customerReceipts,
-      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,erbil_notice:erbilNotice,cargo_account:cargoAccount,prealerts,
+      packages:packages.data||[],chat_threads:chatThreads.data||[],cargo_lines:cargoLines,erbil_notice:erbilNotice,cargo_account:cargoAccount ?? null,prealerts,
+      cargo_lines_unavailable:!!cargoProgress.unavailable,
+      cargo_lines_total:cargoProgress.total ?? null,
+      cargo_account_unavailable:cargoAccount === undefined || (cargoAccount === null && (cargoLines.length > 0 || !!cargoProgress.unavailable)),
       notification_preferences:preferences.data||{email_enabled:false,whatsapp_enabled:false,sms_enabled:false,in_app_enabled:true}
     })
   } catch (error) {

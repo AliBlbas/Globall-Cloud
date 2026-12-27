@@ -31,6 +31,7 @@ function moduleAt(path, bindings = {}) {
 }
 
 const identity = moduleAt('_shared/assured-user.ts')
+const credits = moduleAt('_shared/receipt-credits.ts')
 let checks = 0
 for (const slug of FUNCTIONS) {
   let handle
@@ -40,6 +41,7 @@ for (const slug of FUNCTIONS) {
     require(id) {
       if (id === 'npm:@supabase/supabase-js@2') return { createClient() { clients++; throw Error('A preflight must not reach Supabase') } }
       if (id === '../_shared/assured-user.ts') return identity
+      if (slug === 'finance-control' && id === '../_shared/receipt-credits.ts') return credits
       throw Error(`Unexpected import in ${slug}: ${id}`)
     },
   })

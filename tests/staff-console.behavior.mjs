@@ -194,15 +194,18 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   let financeCalls = 0
   let audit = true
   let auditCalls = 0
-  let ledger = []
+  let summary = {billed_usd:20,paid_usd:2,due_usd:18,credit_usd:0,debtors:1,unpriced_lines:1}
+  const reads = []
   let notices = []
   let holdLog = null
   const api = async kind => {
-    if (kind === 'finance') financeCalls++
+    reads.push(kind)
+    if (kind === '?view=account_summary' || kind === 'finance') financeCalls++
     if (kind === 'log') auditCalls++
     if (kind === 'log' && holdLog) await holdLog
     if (unavailable) throw Error('Load failed <network>')
-    if (kind === 'finance') return {transactions: ledger}
+    if (kind === '?view=account_summary') return {summary}
+    if (kind === '?view=loads') return {loads:[{origin:'china',mode:'sea',status:'shipped'}]}
     if (kind === 'alerts') return {items: notices}
     if (kind === 'customers') return {items: [{is_active:true,auth_user_id:null}]}
     return kind === 'shipments' ? { items: [{status: 'in_transit'}] } : { items: [] }
@@ -215,7 +218,8 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
 
     loadTab: (...args) => retries.push(args), number: String, money: n => '$' + n,
     errorText: err => err.message, esc: v => String(v).replaceAll('<', '&lt;'),
-    date: () => '16.12.2026', MODES: [], modeLabel: String,
+    window:{gcCargoKit:{api}}, routeLabel: String,
+    date: () => '16.12.2026', MODES: ['air','land','sea'], modeLabel: String,
   }
   const render = vm.runInNewContext(`${renderer}\nloadOverview`, context)
   const flush = () => new Promise(resolve=>setImmediate(()=>setImmediate(resolve)))
@@ -244,7 +248,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     view.innerHTML.indexOf('tower-kpis') < view.innerHTML.indexOf('gc-customer-bridge-panel'))
   check('healthy overview shows real counts without calling finance for a non-finance role',
     !view.innerHTML.includes('gc-dashboard-health') && view.innerHTML.includes('کۆی بارەکان</span><strong>1</strong>') &&
-    financeCalls === 0 && !view.innerHTML.includes('داهاتی تۆمارکراو'))
+    financeCalls === 0 && !view.innerHTML.includes('data-load-balances'))
   check('a role that may read the audit log sees the recent actions card', auditCalls > 0 && view.innerHTML.includes('دوایین ڕووداوەکان'))
   // account-admin refuses ?kind=log for warehouse roles; asking anyway showed
   // them "some data did not load" on every visit.
@@ -257,20 +261,22 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     view.innerHTML.includes('کۆی بارەکان</span><strong>1</strong>'))
   audit = true
   finance = true
-  const fixture = (type, reference, amount_usd) => ({ type, reference, amount_usd, gc_code: 'GC-TEST-001', created_at: '2026-10-02' })
-  ledger = [
-    fixture('income','TEST-FIN-INC-001',450), fixture('customer_payment','TEST-FIN-PAY-001',300), fixture('expense','TEST-FIN-EXP-001',125.5),
-    { type:'income', amount_usd:537, note:'test word alone does not exclude a real entry', created_at:'2026-10-16' },
-    { type:'income', amount_usd:200, created_at:'2026-10-15' },
-    { type:'customer_payment', amount_usd:12, created_at:'2026-10-16' },
-  ]
+  summary = {billed_usd:55, paid_usd:12, due_usd:46, credit_usd:3, debtors:2, unpriced_lines:2}
   notices = Array.from({length:23},() => ({title:'Unread staff notice',read_by:[]}))
   render()
   await flush()
-  check('only the confirmed fixture rows are excluded, and receipts are not called revenue or profit',
-    view.innerHTML.includes('داهاتی تۆمارکراو · نەک قازانج') && view.innerHTML.includes('$737</bdi>') &&
-    view.innerHTML.includes('پارەدانی تۆمارکراو') && view.innerHTML.includes('$12</bdi>') &&
-    !view.innerHTML.includes('$125.5') && !view.innerHTML.includes('2026-10-02'))
+  check('the load list supplies all four stages and routes, without a second legacy source',
+    reads.includes('?view=loads') && !reads.includes('shipments') && !reads.includes('finance') &&
+    ['receiving','shipped','arrived','closed'].every(stage=>view.innerHTML.includes('data-flow-status="'+stage+'"')) &&
+    view.innerHTML.includes('data-flow-origin="china"') && !view.innerHTML.includes('data-individual'))
+  check('dashboard shows the verified customer totals with credit separate from debt',
+    view.innerHTML.includes('data-load-balances') && [55,12,46,3].every(n=>view.innerHTML.includes('$'+n+'</bdi>')))
+  summary = {...summary, paid_usd:null}
+  render()
+  await flush()
+  check('an unavailable finance summary preserves the shipment count without inventing a payment',
+    view.innerHTML.includes('gc-dashboard-health') && !view.innerHTML.includes('$0</bdi>') &&
+    view.innerHTML.includes('کۆی بارەکان</span><strong>1</strong>'))
   check('unread notices are distinct from the unlinked-customer warning and data completeness',
     view.innerHTML.includes('ئاگاداریی نەخوێندراوەی ستاف</span><strong>23</strong>') &&
     view.innerHTML.includes('سەرچاوەی داتا') && !view.innerHTML.includes('100%</strong>'))
@@ -287,9 +293,11 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
 // ---- Customer details: the QR / Barcode button (staff-os-v5-20261017.js)
 {
   const lines = read('staff-os-v5-20261017.js').split('\n')
-  const detail = lines.find((l) => l.startsWith('  async function customerDetail(id) {'))
+  const from = lines.findIndex(l=>l.startsWith('  async function customerDetail(id) {'))
+  const end = lines.findIndex((l,i)=>i>from && l==='  }')
+  const detail = from>=0 && end>from ? lines.slice(from,end+1).join('\n') : null
   const qr = lines.find((l) => l.startsWith('  async function customerCode(id) {'))
-  check('customerDetail and customerCode are each declared on one line the test can load', Boolean(detail && qr))
+  check('the customer detail dialog and its QR handler are available', Boolean(detail && qr))
   if (detail && qr) {
     const modals = []
     const elements = {}
@@ -297,8 +305,14 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     const context = vm.createContext({
       state: { data: { customers: [{ id: 7, gc_code: 'GC-007', name: 'Test Customer', phone: '0750 000 0000', is_active: true }], shipments: [] } },
       canViewFinance: () => false,
-      openModal: (title) => modals.push(title),
+      openModal: (title,body,footer) => {
+        if (!modals.length) check('customer details render the real QR button and a dedicated shipment panel',
+          footer.includes('id="customerQRBtn"') && body.includes('data-profile-activity'))
+        modals.push(title)
+      },
       closeModal: () => {},
+      finPick: (ckb,ar,en)=>en, finDate:String,
+      showProfileActivity: (card,customer)=>{ check('the profile is requested for this customer ID',customer.id===7) },
       esc: String, number: String, money: String, date: String, modeLabel: String, statusLabel: String,
       toast: () => {},
       document: { getElementById: element },

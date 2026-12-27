@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
+import {onlySiteGet,launchStaffBrowser,staffPage,setSiteLanguage} from './harness/staff-page.mjs';
 import {customerPayload,seedSession,installMocks} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser(),baseURL=new URL(process.env.GC_SITE_URL||'http://127.0.0.1:8798').origin;
 const sample=customerPayload(),item=sample.shipments[0].id,ref='TEST-4567',at='2026-12-16T21:40:00.000Z';
@@ -26,7 +26,7 @@ const fit=async p=>assert.deepEqual(await p.locator('.gc-care,.cr-content,.cr-ca
   els.filter(x=>x.clientWidth>0&&x.scrollWidth>x.clientWidth+2).map(x=>[x.className,x.scrollWidth,x.clientWidth])),[]);
 try{
  const context=await browser.newContext({baseURL,viewport:{width:390,height:830},hasTouch:true,isMobile:true,serviceWorkers:'block',reducedMotion:'reduce',timezoneId:'America/Los_Angeles'});
- await context.route('**/*',route=>route.request().method()==='GET'&&new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+ await context.route('**/*',onlySiteGet(baseURL));
  await context.routeWebSocket('**/*',()=>{});
  await seedSession(context,'customer');
  const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(12000);
@@ -34,7 +34,7 @@ try{
  await p.goto('/#messages');
  await p.locator('[data-view="messages"] [data-care-slot] [data-open-care="activity"]').click();
  const dlg=p.locator('dialog.gc-care[open]'),q=s=>dlg.locator(s);
- await q('[data-give-score]').waitFor();await p.evaluate(()=>window.GCLocale.set('en'));
+ await q('[data-give-score]').waitFor();await setSiteLanguage(p,'en');
  assert.match(await dlg.innerText(),/17\/12\/2026.*00:40/);
  assert.match(await dlg.innerText(),/14,500 IQD/);
  await q('[data-activity-tab=money]').click();await q('[data-page="1"]').click();await q('[data-page="0"]').waitFor();
@@ -42,7 +42,7 @@ try{
  await q('[name=score]').selectOption('2');const msg='Check delivery <img src=x onerror=alert(1)>';
  await q('[name=comment]').fill(msg);
  for(const [language,width] of [['ckb',390],['ar',320],['en',760]]){
-   await p.setViewportSize({width,height:830});await p.evaluate(l=>window.GCLocale.set(l),language);
+   await p.setViewportSize({width,height:830});await setSiteLanguage(p,language);
    assert.equal(await q('[name=comment]').inputValue(),msg);assert.equal(await q('[name=score]').inputValue(),'2');await fit(p);
  }
  await q('[data-score-editor] [type=submit]').click();await q('.cr-ok').waitFor();
@@ -59,7 +59,7 @@ try{
  await review.locator('[data-ratings=low]').click();await review.locator('form[data-review]').waitFor();
  await fit(staff.page);assert.equal(await review.locator('img').count(),0);assert.match(await review.innerText(),/Check delivery <img/);
  await review.locator('[name=note]').fill('Follow up via support');
- await staff.page.evaluate(()=>window.GCLocale.set('ar'));await fit(staff.page);
+ await setSiteLanguage(staff.page,'ar');await fit(staff.page);
  await review.locator('button[type=submit]').click();await review.locator('.gb-success').waitFor();
  assert.equal(writes.length,2);assert.equal(writes[1].rating,item);assert.equal(writes[1].note,'Follow up via support');
  assert.deepEqual(staff.errors,[]);await staff.context.close();

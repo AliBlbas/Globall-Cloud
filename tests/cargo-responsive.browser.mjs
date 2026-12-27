@@ -2,7 +2,7 @@
 // late reply, two permission levels and dates at the Dubai / Erbil day boundary.
 import assert from 'node:assert/strict';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 
 const browser = await launchStaffBrowser();
 let restricted = false;
@@ -221,6 +221,240 @@ try {
   await dubai.page.locator('tr[data-load]').filter({ hasText: 'DXB-AIR-1' }).waitFor();
   assert.equal(await dubai.page.locator('.gl-dispatched').innerText(), '06/12/2026 · 00:30');
   assert.deepEqual(dubai.errors, []);
+  // A drawer can be closed after staff open the payment or correction form.
+  // Keep a single, readable rejection beside the action in the open form.
+  restricted = false;
+  const cash = await staffPage(browser, { tab: 'loads-dubai', width: 375, overrides });
+  const p = cash.page, attempts = [], requestIds = [];
+  await p.route('**/functions/v1/cargo-loads*', async route => {
+    const req = route.request();
+    if (req.method() !== 'POST') return route.fallback();
+    attempts.push(req.postDataJSON().action);
+    if (req.postDataJSON().action === 'record_payment') requestIds.push(req.postDataJSON().data.request_id);
+    return route.fulfill({ status: 409, json: { error: 'Closed', code: 'period_locked' },
+      headers: { 'access-control-allow-origin': '*' } });
+  });
+  await p.waitForFunction(() => window.gcCargoKit?.state.can?.rates && window.gcCargoOps?.account);
+  await p.evaluate(() => window.gcCargoOps.account('GC-1001', {
+    customer: { key: 'GC-1001', gc_code: 'GC-1001', name: 'Test' },
+    balance: { billed_usd: 24, paid_usd: 8, payments: 1, due_usd: 16 }, fx_iqd_per_usd: 1500,
+    lines: [{load_id:'open-1',load_code:'L-1',amount_usd:24,boxes:1,weight_kg:2,rate_usd_per_kg:12,item_type:'Test'}],
+    payments: [{ id: 'cash01', amount: 8, currency: 'USD', received_on: '2026-12-10', method: 'cash', in_cash_book: true }]
+  }));
+  for (const [open, field, value] of [['[data-pay]', '#gcoAmt', '12.80'], ['[data-void]', '#gcoReason', 'Correction']]) {
+    await p.locator(open).click();
+    const form = p.locator('#glModal form'), warning = form.locator('[role=alert][data-payment-error=period_locked]');
+    if (field === '#gcoAmt') {
+      const unit = form.locator('#gcoCur'), amount = form.locator(field), fx = form.locator('#gcoFx');
+      await unit.selectOption('IQD');
+      await form.locator('[data-all]').click();
+      assert.equal(await amount.inputValue(), '24000');
+      await unit.selectOption('USD');
+      assert.equal(await amount.inputValue(), '16');
+      await unit.selectOption('IQD');
+      await fx.fill('١٤٠٠');
+      assert.equal(await amount.inputValue(), '22400');
+      assert.equal(await form.locator('[data-due-iqd]').innerText(), '22,400 IQD');
+      await fx.fill('');
+      assert.equal(await amount.inputValue(), '');
+      await fx.fill('1500');
+      assert.equal(await amount.inputValue(), '24000');
+      await amount.fill('12000');
+      await fx.fill('1450');
+      assert.equal(await amount.inputValue(), '12000');
+      await unit.selectOption('USD');
+      assert.equal(await amount.inputValue(), '');
+      await amount.fill('4.75');
+      await unit.selectOption('IQD');
+      assert.equal(await amount.inputValue(), '');
+      await amount.fill('24,000');
+      await form.locator('button[type=submit]').click();
+      assert.equal(attempts.length, 0);
+      assert.match(await form.locator('[data-usd-hint]').innerText(), /24000/);
+      await unit.selectOption('USD');
+      assert.equal(await amount.inputValue(), '');
+    }
+    await form.locator(field).fill(value);
+    for (const [lang, message, unit, full] of [
+      ['ckb', 'سندوق بۆ ئەم ماوەیە داخراوە', 'جۆری دراو', 'کۆی ماوە'],
+      ['ar', 'الصندوق مغلق لهذه الفترة', 'العملة', 'كامل الرصيد'],
+      ['en', 'The cash book is closed', 'Currency', 'Full balance']
+    ]) {
+      await setSiteLanguage(p, lang);
+      if (field === '#gcoAmt') {
+        assert.equal(await form.locator('label[for=gcoCur]').innerText(), unit);
+        assert.equal(await form.locator('[data-all]').innerText(), full);
+      }
+      // Switch to English while the previous notice is still shown.
+      if (lang !== 'en') await form.locator('button[type=submit]').click();
+      await warning.filter({ hasText: message }).waitFor();
+      assert.equal(await warning.count(), 1);
+      await p.waitForFunction(() => {
+        const form = document.querySelector('#glModal form');
+        const frame = form.closest('.gl-modal').getBoundingClientRect();
+        const action = form.querySelector('button[type=submit]').getBoundingClientRect();
+        const notice = form.querySelector('[data-payment-error=period_locked]').getBoundingClientRect();
+        return action.bottom <= frame.bottom + 1 && notice.top >= frame.top - 1;
+      }, null, { timeout: 5000 });
+      assert.equal(await form.locator(field).inputValue(), value);
+      assert.ok(await form.locator('button[type=submit]').isEnabled());
+      assert.ok(await warning.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    }
+    await form.locator('[data-close]').click();
+  }
+  assert.deepEqual(attempts, ['record_payment', 'record_payment', 'void_payment', 'void_payment']);
+  assert.match(requestIds[0], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(requestIds[1], requestIds[0]);
+  assert.deepEqual(cash.errors, []);
+  console.log('Closed cash period explains both refused actions in three languages and keeps staff input.');
+  // An empty warehouse, a first receipt saved while the network drops,
+  // and the difference between a missing report and zero balances.
+  const initial = await staffPage(browser, { tab:'loads-dubai', width:360, overrides: {
+    'fn:cargo-loads': (url, req) => ({...fixture(url, req), loads:[]})
+  } });
+  const first = initial.page, sent = [];
+  const reply = (route, status, json) => route.fulfill({status, json, headers:{'access-control-allow-origin':'*'}});
+  await first.locator('[data-new-load]').waitFor();
+  await setSiteLanguage(first, 'en');
+  await first.route('**/functions/v1/cargo-loads*', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sent.push(route.request().postDataJSON().data);
+    return sent.length === 1 ? reply(route, 200, {}) : reply(route, 409, {code:'load_exists'});
+  });
+  await first.locator('[data-new-load]').click();
+  assert.equal(await first.inputValue('#glNewCode'), '1');
+  assert.equal(await first.inputValue('#glNewFx'), '1680');
+  await first.fill('#glNewFx', '۱٬۵۰۰');
+  await first.click('#glModal [data-save]');
+  await first.locator('[data-create-error]:visible').waitFor();
+  assert.equal(sent.length, 0);
+  await first.fill('#glNewCode', '١');
+  await first.fill('#glNewFx', '۱۵۰۰٫۵');
+  await first.locator('#glModal [data-save]').evaluate(b => { b.click(); b.click(); });
+  await first.locator('[data-review-list]:visible').waitFor();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].load_code, '1');
+  assert.equal(sent[0].fx_iqd_per_usd, 1500.5);
+  assert.match(sent[0].client_load_id, /^[a-f0-9-]{36}$/i);
+  assert.ok(await first.isDisabled('#glNewCode'));
+  await first.click('#glModal [data-save]');
+  await first.locator('[data-create-error]').filter({hasText:'already exists'}).waitFor();
+  assert.deepEqual(sent, [sent[0],sent[0]]);
+  await first.click('[data-review-list]');
+  await first.locator('[data-new-load]').waitFor();
+
+  const debts = [{ok:true}, {ok:true,debtors:[],total_due_usd:55}, {ok:true,debtors:[],total_due_usd:0}];
+  await first.route('**/functions/v1/cargo-loads?view=debts', route => reply(route, 200, debts.shift()));
+  await first.evaluate(() => window.gcCargoOps.accounts());
+  for (let tries = 0; tries < 2; tries++) {
+    await first.locator('#view [role=alert]').filter({hasText:'Report data is incomplete'}).waitFor();
+    assert.doesNotMatch(await first.locator('#view').innerText(), /No customers with balances/);
+    await first.click('[data-retry]');
+  }
+  await first.locator('[data-acc-code]').waitFor();
+  assert.match(await first.locator('#view').innerText(), /No customers with balances/);
+  await first.route('**/functions/v1/cargo-loads?view=account&code=GC-340', route =>
+    reply(route, 404, {error:'This customer has no cargo yet', code:'no_cargo'}));
+  await first.fill('[data-acc-code]', '٣٤٠');
+  await first.click('[data-open-acc] button');
+  await first.locator('[data-account-status]').filter({hasText:'No loads have been recorded'}).waitFor();
+  assert.equal(await first.locator('[data-pay]').count(), 0);
+  assert.deepEqual(initial.errors, []);
+
+  // The view can be small even when the ledger isn't. Find a customer well
+  // beyond the first page, then search a different page of each history.
+  const debtors = Array.from({length:1042}, (_, i) => ({
+    key:'ledger-' + (i+1), gc_code:'GC-' + (i+1001), name:'Fixture ' + (i+1),
+    lines:31, billed_usd:93, paid_usd:36, due_usd:57
+  }));
+  debts.push({ok:true, debtors, total_due_usd:57*debtors.length});
+  const ledger = {
+    ok:true, customer:debtors.at(-1), fx_iqd_per_usd:1500, balance:{...debtors.at(-1), payments:30},
+    lines:Array.from({length:31}, (_, i) => ({
+      load_id:'id-' + (i%2), load_code:'L-' + (i%2), amount_usd:3, boxes:1,
+      item_type:'Goods ' + (i+1), weight_kg:2, rate_usd_per_kg:1.5
+    })),
+    payments:Array.from({length:31}, (_, i) => ({
+      id:'p-' + (i+1), received_on:'2026-12-11', currency:'USD', method:'transfer', note:'Entry ' + (i+1),
+      load_id:i < 10 ? 'id-0' : null, amount:i === 30 ? 7 : 1, amount_usd:i === 30 ? 7 : 1,
+      ...(i === 15 ? {voided_at:'2026-12-12',void_reason:'Corrected'} : {})
+    }))
+  };
+  let accountGets = 0;
+  await first.route('**/functions/v1/cargo-loads?view=account&key=ledger-1042', route => {
+    accountGets++;
+    return reply(route, 200, ledger);
+  });
+  await first.setViewportSize({width:320, height:844});
+  await first.evaluate(() => window.gcCargoOps.accounts());
+  const list = first.locator('[data-history=debts]');
+  const checkAccountCards = async host => {
+    const widths = await host.evaluate(node=>[...node.querySelectorAll('.table-wrap,table,tbody,tr[data-acc],td')].filter(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth+1)
+      .map(el=>[el.className,el.clientWidth,el.scrollWidth]));
+    assert.deepEqual(widths,[],'No hidden columns or clipped GC codes in a mobile account');
+    assert.ok(await host.locator('tbody tr:first-child [data-heading]').count()>=5);
+  };
+  await checkAccountCards(list);
+  await list.locator('[data-history-next]').click();
+  await checkAccountCards(list);
+  assert.equal(await list.locator('tr[data-acc]').first().getAttribute('data-acc'), 'ledger-16');
+  await first.fill('[data-q]', '٢٠٤٢');
+  assert.equal(await list.locator('tr[data-acc]').count(), 1);
+  await checkAccountCards(list);
+  await list.locator('tr[data-acc="ledger-1042"]').press('Enter');
+  const goods = first.locator('[data-history=goods]'), receipts = first.locator('[data-history=payments]');
+  const gi = goods.locator('input'), pi = receipts.locator('input');
+  await gi.waitFor();
+  await checkAccountCards(goods);
+  await checkAccountCards(receipts);
+  assert.equal(await goods.locator('tbody tr').count(), 15);
+  await goods.locator('[data-history-page]').selectOption('2');
+  assert.equal(await goods.locator('tbody tr').count(), 1);
+  assert.ok(await goods.locator('[data-history-next]').isDisabled());
+  assert.match(await goods.locator('tbody').innerText(), /Goods 31/);
+  await gi.fill('missing');
+  await goods.locator('[data-history-range]').filter({hasText:'No matching records.'}).waitFor();
+  await gi.fill('GOODS ۱۷');
+  assert.match(await goods.locator('tbody').innerText(), /Goods 17/);
+  await first.click('[data-jump-payments]');
+  await first.locator('[data-payments-title]:focus').waitFor();
+  await pi.fill('corrected');
+  assert.equal(await receipts.locator('tr.gco-void').count(), 1);
+  assert.equal(await receipts.locator('[data-void]').count(), 0);
+  for (const [lang, name] of [['ar','عرض الدفعات'], ['ckb','بینینی پارەدانەکان'], ['en','View payments']]) {
+    await setSiteLanguage(first, lang);
+    assert.equal(await first.locator('[data-jump-payments]').innerText(), name);
+    assert.equal(await gi.inputValue(), 'GOODS ۱۷');
+    assert.equal(await pi.inputValue(), 'corrected');
+    assert.ok(await first.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  }
+  await pi.fill('');
+  await receipts.locator('[data-history-page]').selectOption('2');
+  await receipts.locator('[data-void="p-31"]').click();
+  assert.match(await first.locator('[data-void-form] p').first().innerText(), /7\.00\$/);
+  await first.click('[data-void-form] [data-close]');
+  assert.equal(await first.locator('.gco-account-totals strong').last().textContent(), '57.00$');
+  assert.equal(await first.locator('[data-inv-load] option').count(), 3);
+  // The print path must use all matching load lines and non-void receipts
+  // regardless of both filters. Keep the print dialog out of the fixture.
+  await first.evaluate(() => {
+    window.print = () => window.dispatchEvent(new Event('afterprint'));
+  });
+  for (const [loadId, lines, payments] of [['',31,30], ['id-0',16,10]]) {
+    await first.selectOption('[data-inv-load]', loadId);
+    const sizes = await first.evaluate(() => {
+      document.querySelector('[data-print]').click();
+      const count = css => document.querySelectorAll('#gcoPrintSheet ' + css + ' tbody tr').length;
+      return [count('.gco-inv > table'),count('.gco-inv-pay table')];
+    });
+    assert.deepEqual(sizes, [lines, payments]);
+    await first.locator('#gcoPrintSheet').waitFor({state:'detached'});
+  }
+  assert.equal(accountGets, 1);
+  assert.equal(sent.length, 2);
+  assert.deepEqual(initial.errors, []);
+  console.log('Debts, independent history pages, correction, invoice and statement use one account snapshot.');
+  await initial.context.close();
   console.log('Cargo layout, dispatch times, filters, role boundaries, slow navigation and warehouses passed.');
 } finally {
   await browser.close();

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { launchStaffBrowser,staffPage } from './harness/staff-page.mjs';
-import { staffProfile } from './harness/mock-supabase.mjs';
+import { staffProfile, cargoLoadsMock } from './harness/mock-supabase.mjs';
 
 const mock = {
   kind:'finance', transactions:Array.from({length:53},(_,i)=>({id:'txn-'+i,type:i===0?'customer_payment':i%2?'income':'expense',gc_code:'GC-0001',amount_usd:1854.23,reference:i===1?'=SUM(1,3)':'REFERENCE-'+i,note:'INVOICE '+i,created_at:i===1?'2026-12-15T21:10:00':'2026-12-15T20:55:00'})),
@@ -17,9 +17,17 @@ const mock = {
   loans:[{side:'hawler',status:'open',party:'Customer A',amount_usd:1350.50,entry_date:'2026-12-07'}],
   transfers:[{from_branch:'hawler',to_branch:'dubai',amount_usd:2150,status:'completed',entry_date:'2026-12-07'}],
   exchange_rate_usd_iqd:1500,
-  cargo_accounts:[{customer_label:'Customer A',gc_code:'GC-0001',billed_usd:190,paid_usd:120,due_usd:70,lines:3,unpriced_lines:1}],
+  load_count:6,
+  cargo_accounts:[
+    {customer_key:'example-a',customer_label:'Customer A',gc_code:'GC-0001',billed_usd:190,paid_usd:120,due_usd:70,lines:3,unpriced_lines:1},
+    {customer_key:'example-b',customer_label:'Customer B',gc_code:'GC-0002',billed_usd:0,paid_usd:1.5,due_usd:-1.5,lines:0,unpriced_lines:0},
+    {customer_key:'4321',customer_label:'4321',gc_code:null,billed_usd:0,paid_usd:0,due_usd:0,lines:1,unpriced_lines:1},
+  ],
 };
 const report = month => ({kind:'monthly_report',period:{month},summary:mock.summary,exchange_rate_usd_iqd:1500,
+  load_activity:{loads:6,billed_usd:190,paid_usd:121.5,receipts:2,
+    routes:[{route:'china → hawler',shipments:6,weight_kg:12,volume_cbm:0,cartons:5,revenue_usd:190}],
+    modes:[{mode:'land',shipments:6,weight_kg:12,volume_cbm:0,cartons:5,revenue_usd:190}]},
   routes:[{route:'dubai → erbil',shipments:2,weight_kg:55,volume_cbm:3,cartons:2,revenue_usd:2541.25}],
   modes:[{mode:'air',shipments:2,weight_kg:55,volume_cbm:3,cartons:2,revenue_usd:2541.25}]});
 const inv = {id:'inv1',invoice_number:'INV-242-5687',currency:'USD',bill_to_name:'Customer A',receipt_no:'REC-0602',total:2150,paid_total:530,shipment_id:'11111111-0000-0000-0000-111111111111',status:'partially_paid',due_at:'2026-12-31T00:00:00Z',line_items:[{description:'Accessories',quantity:1,unit_price:2150}]};
@@ -128,9 +136,32 @@ try {
     assert.equal(await loc('#finCustomerFilter').inputValue(),'credit');
     assert.ok((await txt('#financeCustomerRows')).includes('Customer B'));
     assert.ok(!(await txt('#financeCustomerRows')).includes('Customer A'));
-    assert.match(await txt('#financeCargoRows'),/70\.00 USD/);
+    assert.equal(await loc('#financeCargoCard').count(),0);
+    assert.equal(await loc('#financePrior').getAttribute('open'),null);
+    assert.match(await txt('#financeCustomerRows'),/1\.50 USD/);
+    assert.doesNotMatch(await txt('#financeCustomerRows'),/-1\.50 USD/);
+    assert.match(await txt('[data-balance-summary]'),/70\.00 USD/);
+    assert.match(await txt('[data-balance-summary]'),/121\.50 USD/);
+    assert.equal(await loc('[data-fin-target="financeCustomerCard"]').count(),1);
+    assert.equal(await loc('[data-fin-target="financeCargoCard"]').count(),0);
     assert.match(await txt('#financeCostsRows'),/3,570,000\.00 IQD/);
-    assert.match(await txt('.gc-fin-summary'),/125,120\.25 USD/);
+    assert.doesNotMatch(await txt('[data-balance-summary]'),/125,120\.25 USD/);
+    assert.match(await loc('#financePrior .gc-fin-summary').textContent(),/125,120\.25 USD/);
+    await loc('#financeCustomerSearch').fill('does not match');
+    await click('[data-price-notice]');
+    assert.equal(await loc('#financeCustomerSearch').inputValue(),'');
+    assert.equal(await loc('#finCustomerFilter').inputValue(),'unpriced');
+    assert.equal(await txt('#financeCustomerCount'),'2 / 3');
+    await loc('#finCustomerFilter').selectOption('noCode');
+    assert.ok((await txt('#financeCustomerRows')).includes('4321'));
+    await loc('#finCustomerFilter').selectOption('settled');
+    assert.equal(await txt('#financeCustomerCount'),'0 / 3');
+    await loc('#finCustomerFilter').selectOption('owing');
+    await loc('#financeCustomerSearch').fill('gc ٠٠٠۱');
+    assert.equal(await txt('#financeCustomerCount'),'1 / 3');
+    assert.match(await txt('#financeCustomerRows'),/70\.00 USD/);
+    await loc('#financeCustomerSearch').fill('');
+    await loc('#finCustomerFilter').selectOption('credit');
     for (const width of [320,390,768,1440]) {
       await p.setViewportSize({width,height:844});
       await fit('html,#view,#financeTop,#gc-branch-cash-module,.gc-fin-summary,.gc-fin-card,#gcInvoiceHistoryPanel,.gc-fin-toolbar');
@@ -264,6 +295,10 @@ try {
   assert.match(await txt('#monthlyReportBody'),/2,541\.25/);
   const reportCsv=await download('#finReportCsv');
   assert.ok(reportCsv.includes('2026-12') && reportCsv.includes('2541.25'));
+  assert.match(await txt('[data-month-loads]'),/China → Erbil/);
+  assert.match(await txt('[data-month-loads]'),/121\.50 USD/);
+  assert.ok(reportCsv.includes('China → Erbil') && reportCsv.includes('121.5'));
+  assert.ok(reportCsv.indexOf('Monthly shipments')<reportCsv.indexOf('Earlier records'));
   await p.evaluate(()=>{window.print=()=>{window.__printed=document.querySelector('#monthlyReportBody h3').textContent}});
   await click('#finReportPrint');
   assert.match(await p.evaluate(()=>window.__printed),/2026-12/);
@@ -340,6 +375,59 @@ try {
   assert.equal(await loc('#view').getAttribute('dir'),null);
   assert.deepEqual(errors,[]);
   await context.close();
+
+  // Opening a register row uses the exact account key, including a numeric
+  // walk-in label. An advance before the first shipment is still printable.
+  const lookups=[];
+  let missing=true;
+  const snapshot=()=>missing ? {...mock,cargo_accounts:null} : mock;
+  const second=await staffPage(browser,{tab:'finance',width:360,overrides:{
+    'fn:finance-control':snapshot,'fn:finance-control/':snapshot,
+    'fn:cargo-loads':(url,request)=>{
+      if(url.searchParams.get('view')!=='account') return cargoLoadsMock(url,request);
+      const key=url.searchParams.get('key');
+      lookups.push([key,url.searchParams.get('code')]);
+      const row=mock.cargo_accounts.find(x=>x.customer_key===key);
+      if (!row) return {ok:false};
+      return {ok:true,customer:{key,name:row.customer_label,gc_code:row.gc_code},
+        balance:{...row,payments:row.paid_usd?1:0},fx_iqd_per_usd:1500,
+        lines:row.lines?[{id:'g',load_id:'shipment-1',load_code:'L-42',item_type:'Fixture',boxes:1,payment_status:'unpaid'}]:[],
+        payments:row.paid_usd?[{id:'payment-1',received_on:'2026-12-15',amount:row.paid_usd,currency:'USD',amount_usd:row.paid_usd,method:'transfer'}]:[]};
+    }
+  }});
+  const account=second.page;
+  account.setDefaultTimeout(10000);
+  await account.locator('[data-balances-retry]').waitFor();
+  assert.equal(await account.locator('[data-balance-summary]').count(),0);
+  missing=false;
+  await account.locator('[data-balances-retry]').click();
+  await account.locator('#finCustomerFilter').selectOption('credit');
+  await account.locator('[data-balance-open]').click();
+  await account.locator('.gco-account-totals').waitFor();
+  assert.deepEqual(lookups,[['example-b',null]]);
+  assert.match(await account.locator('.gco-kpi-clear').innerText(),/1\.50/);
+  assert.equal(await account.locator('[data-pay],[data-inv-load],[data-history="goods"]').count(),0);
+  assert.equal(await account.locator('[data-history="payments"] tbody tr').count(),1);
+  const statement=await account.evaluate(()=>{
+    window.print=()=>window.dispatchEvent(new Event('afterprint'));
+    document.querySelector('[data-print]').click();
+    const sheet=document.querySelector('#gcoPrintSheet');
+    return [sheet.querySelector('.gco-inv-sum .due b').textContent,sheet.querySelectorAll('.gco-inv-pay tbody tr').length];
+  });
+  assert.deepEqual(statement,['1.50$',1]);
+  await account.locator('#gcoPrintSheet').waitFor({state:'detached'});
+  await account.locator('[data-back]').click();
+  await account.locator('[data-load-directory]').waitFor();
+  await account.evaluate(()=>window.gcStaffLoadTab('finance',true));
+  await account.locator('#finCustomerFilter').selectOption('noCode');
+  await account.locator('[data-balance-open]').click();
+  await account.locator('.gco-account-totals [dir=ltr]').first().waitFor();
+  await account.locator('[data-pay]').waitFor();
+  await account.evaluate(()=>window.gcStaffLoadTab('shipments',true));
+  await account.locator('[data-pay]').waitFor();
+  assert.deepEqual(lookups.slice(1),[['4321',null],['4321',null]]);
+  assert.deepEqual(second.errors,[]);
+  await second.context.close();
   console.log('Staff finance passed across three languages, invoices, cash, ledger, reports, exports, dates, stale reads and duplicate-submit guards.');
 } finally {
   await browser.close();

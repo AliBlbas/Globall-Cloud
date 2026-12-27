@@ -269,12 +269,58 @@ try {
     assert.equal(await page.evaluate(() => history.length), depth, 'changing the place adds no step to the back button');
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.place), 'erbil', 'the tapped place keeps the focus');
     assert.equal(await words(page.locator('#addressBack')), 'سەرەکی', 'without a page before it, back means home');
-    for (const [hash, place] of [['address/nowhere', 'dubai'], ['address/%E0%A4%A', 'dubai'], ['address/usa?from=whatsapp', 'usa'], ['address', 'dubai']]) {
+    for (const hash of ['address/nowhere', 'address/%E0%A4%A', 'address/']) {
+      await page.evaluate(value => { location.hash = value; }, hash);
+      await book(page).locator('[data-ask]').waitFor();
+      assert.equal(await book(page).locator('[data-address], [data-line], [data-copy-address], [aria-pressed="true"]').count(), 0, hash);
+      await pick(page, 'erbil');
+    }
+    for (const [hash, place] of [['address/usa?from=whatsapp', 'usa'], ['address', 'dubai']]) {
       await page.evaluate(value => { location.hash = value; }, hash);
       await shown(page, place);
     }
     await done(run);
-    console.log('✓ a link to one warehouse waits for sign-in, and an unknown place opens Dubai');
+    console.log('✓ only the address overview selects a default warehouse, including after sign-in');
+  }
+
+  // When a route is withdrawn, a link from the shop must never copy a different destination.
+  for (const id of ['china-air', 'erbil', 'dubai']) {
+    const run = await portal({ hash: '#address/' + id, rows: warehouseAddresses().filter(row => row.id !== id) });
+    const { page } = run;
+    await book(page).locator('[data-ask]').waitFor();
+    assert.equal(new URL(page.url()).hash, '#address/' + id);
+    assert.equal(await book(page).locator('[data-address], [data-line], [data-copy-address], [aria-pressed="true"]').count(), 0);
+    assert.deepEqual(await book(page).locator('[data-ask] a').evaluateAll(all => all.map(a => a.getAttribute('href'))), ['#messages', 'https://wa.me/9647507577137']);
+    if (id === 'erbil') {
+      for (const [lang, title] of [['en', 'The requested address is unavailable'], ['ar', 'العنوان المطلوب غير متاح'], ['ckb', 'ناونیشانی داواکراو بەردەست نییە']]) {
+        await setSiteLanguage(page, lang);
+        assert.equal(await words(book(page).locator('[data-ask] h3')), title);
+        assert.equal(await fits(page), true);
+      }
+    }
+    await pick(page, id === 'dubai' ? 'china-air' : 'dubai');
+    await done(run);
+  }
+  console.log('✓ a missing warehouse offers staff contact and a manual choice, never the first address');
+
+  {
+    const run = await portal({ hash: '#address/china-air' }), { page, live } = run;
+    await shown(page, 'china-air');
+    await page.evaluate(() => { location.hash = 'overview'; });
+    await page.locator('.view[data-view="overview"]:visible').waitFor();
+    live.rows = live.rows.filter(row => row.id !== 'china-air');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/rest/v1/gc_warehouse_addresses*', async route => { await gate; await route.fallback(); });
+    await page.evaluate(() => { location.hash = 'address/china-air'; });
+    try {
+      await book(page).locator('[role="status"]').waitFor();
+      assert.equal(await book(page).locator('[data-line], [data-copy-address]').count(), 0);
+    } finally { release(); }
+    await book(page).locator('[data-ask]').waitFor();
+    assert.equal(await book(page).locator('[data-address], [data-line], [data-copy-address]').count(), 0);
+    await done(run);
+    console.log('✓ a withdrawn address is not offered during a slow read or replaced when it finishes');
   }
 
   // --- A weak connection ---------------------------------------------------------------------------------------
@@ -288,15 +334,14 @@ try {
     await book(page).locator('[data-address-retry]').click();
     await shown(page, 'dubai');
     await row(page, 'first').click();
-    // A later reading that fails leaves the address where it is.
+    // Re-entering must not offer a previously cached address if it cannot be verified.
     live.down = true;
     await page.evaluate(() => { location.hash = 'overview'; });
     await page.locator('.view[data-view="overview"]:visible').waitFor();
     await page.evaluate(() => { location.hash = 'address'; });
     await page.locator('.view[data-view="address"]:visible').waitFor();
-    await page.waitForTimeout(400);
-    assert.equal(await row(page, 'street').count(), 1);
-    assert.equal(await book(page).locator('[data-address-retry]').count(), 0);
+    await book(page).locator('[data-address-retry]').waitFor();
+    assert.equal(await book(page).locator('[data-line], [data-copy-address]').count(), 0);
     // A changed address is taken over the next time the page is opened.
     live.down = false;
     live.rows[0].fields[8].value = 'Warehouse C-1';
@@ -334,7 +379,7 @@ try {
     assert.equal(await view(late.page), 'finance');
     assert.equal(new URL(late.page.url()).hash, '#finance');
     await done(late);
-    console.log('✓ a failed reading offers to try again, and an address on the screen stays there');
+    console.log('✓ a failed reading offers to try again without a cached destination');
   }
 
   // --- A row that is not as it should be -----------------------------------------------------------------------

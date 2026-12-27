@@ -77,6 +77,12 @@ const json = (body) => new Response(JSON.stringify(body), {
   headers: { 'content-type': 'application/json; charset=UTF-8', 'cache-control': 'no-store' },
 });
 
+const NO_STORAGE = {
+  'cache-control': 'private, no-store, max-age=0, must-revalidate',
+  'cdn-cache-control': 'no-store',
+  'cloudflare-cdn-cache-control': 'no-store',
+};
+
 export const withSecurityHeaders = (response, extra = {}) => {
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
@@ -84,9 +90,7 @@ export const withSecurityHeaders = (response, extra = {}) => {
   // A missing asset during a Pages rollout must not become a cached 404 for
   // the rest of the release. Leave successful static asset caching unchanged.
   if (response.status >= 400) {
-    headers.set('cache-control', 'private, no-store, max-age=0, must-revalidate');
-    headers.set('cdn-cache-control', 'no-store');
-    headers.set('cloudflare-cdn-cache-control', 'no-store');
+    for (const [name, value] of Object.entries(NO_STORAGE)) headers.set(name, value);
   }
   if (!headers.has('x-request-id')) headers.set('x-request-id', crypto.randomUUID());
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
@@ -95,8 +99,9 @@ export const withSecurityHeaders = (response, extra = {}) => {
 // The build names every asset a page loads with ?v=<fingerprint of its content>
 // and lists the fingerprints in /asset-versions.json (scripts/asset-versions.mjs).
 // An asset may be cached for a year only when the fingerprint in its URL is the
-// one this deployment serves. Anything else keeps the normal cache lifetime, so
-// a browser can never be left with an old file.
+// one this deployment serves. During a rollout a new page can request its
+// scripts from an older deployment. Even the normal cache lifetime would
+// keep the older bytes at the new URL after the rollout has finished.
 export const ASSET_VERSIONS_PATH = '/asset-versions.json';
 export const LONG_CACHE = 'public, max-age=31536000, immutable';
 let assetVersions = null;
@@ -107,7 +112,10 @@ const readAssetVersions = (env, url) => {
       const response = await env.ASSETS.fetch(new URL(ASSET_VERSIONS_PATH, url).href);
       if (!response.ok) throw new Error(`asset versions: HTTP ${response.status}`);
       const versions = await response.json();
-      return versions && typeof versions === 'object' ? versions : {};
+      if (!versions || typeof versions !== 'object' || Array.isArray(versions) || !Object.keys(versions).length) {
+        throw new Error('Invalid asset version list');
+      }
+      return versions;
     })().catch(() => {
       assetVersions = null; // read the list again on the next request
       return {};
@@ -116,11 +124,14 @@ const readAssetVersions = (env, url) => {
   return assetVersions;
 };
 const longCache = async (context, url, response) => {
-  const version = url.searchParams.get('v');
+  if (url.pathname === ASSET_VERSIONS_PATH) return NO_STORAGE;
   const method = context.request.method;
-  if (!version || (method !== 'GET' && method !== 'HEAD') || (response.status !== 200 && response.status !== 304)) return {};
+  if ((method !== 'GET' && method !== 'HEAD') || !url.searchParams.has('v')) return {};
+  const requested = url.searchParams.getAll('v');
+  if (requested.length !== 1 || !/^[0-9a-f]{16}$/.test(requested[0])) return NO_STORAGE;
+  if (response.status !== 200 && response.status !== 304) return NO_STORAGE;
   const versions = await readAssetVersions(context.env, url);
-  return versions[url.pathname] === version ? { 'cache-control': LONG_CACHE } : {};
+  return versions[url.pathname] === requested[0] ? { 'cache-control': LONG_CACHE } : NO_STORAGE;
 };
 
 const matchesPrefix = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));
@@ -160,7 +171,10 @@ export async function onRequest(context) {
     }));
   }
 
-  if (path === '/health' || path === '/api/health') {
+  // Keep /health independent of route handlers. /api/health also checks that
+  // Pages routed the request into its Functions bundle.
+  if (path === '/api/health') return withSecurityHeaders(await context.next());
+  if (path === '/health') {
     return withSecurityHeaders(json({ ok: true, service: 'globall-cloud', edge: 'ok', timestamp: new Date().toISOString() }));
   }
   if (path === '/release.json') {

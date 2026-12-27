@@ -203,4 +203,88 @@ try {
   await peer.close();
   assert.deepEqual(errors,[]);
   console.log('✓ A temporary lock in another tab releases and the original receipt completes exactly once');
+
+  // A missing receipt or a partial summary after a reload requires staff
+  // review. A retry must post only the original summary, never a parcel.
+  let outcome = 'partial';
+  const receipts = posts.length, summariesSeen = [];
+  await page.route('**/functions/v1/cargo-loads**', route => {
+    const req = route.request();
+    if (req.method()!=='POST' || !req.headers()['content-type']?.startsWith('application/json')) return route.fallback();
+    const body = req.postDataJSON();
+    if (body.action!=='receive_summary') return route.fallback();
+    summariesSeen.push(body.data);
+    const [status,json] = outcome==='missing' ? [404,{error:'Line not found'}]
+      : outcome==='temporary' ? [503,{error:'Temporary'}]
+      : [200,{ok:true,parcels:outcome==='partial'?1:body.data.trackings.length,whatsapp_text:'Only after confirmation'}];
+    return route.fulfill({status,json,headers:{'access-control-allow-origin':'*'}});
+  });
+  const review = page.locator('[data-summary-review]');
+  const newBatch = async (a,b) => {
+    await start(); await scan(a); await scan(b);
+    await page.waitForFunction(()=>Number(document.querySelector('#glModal [data-count]')?.textContent)===2);
+    await storage(2);
+  };
+  const openReview = async () => {
+    await page.waitForFunction(()=>document.querySelector('[data-op=pending]')?.dataset.pendingCount==='2');
+    await page.evaluate(()=>window.gcScanJournal.show());
+    await review.waitFor();
+    assert.equal(await page.locator('[data-retry-pending]:visible').count(),0);
+    assert.equal(await review.locator('[data-send]').count(),0);
+  };
+  await newBatch('JTE300000000401','JTE300000000402');
+  await page.locator('#glModal [data-finish]').click();
+  await page.locator('[data-summary-issue]').waitFor();
+  assert.equal(await page.locator('[data-share]').count(),0);
+  await page.evaluate(()=>window.gcCargoKit.closeModal());
+  await openReview();
+  assert.equal(summariesSeen.length,1);
+  assert.equal(await review.locator('details bdi').count(),2);
+  await page.reload();
+  await openReview();
+  assert.equal(summariesSeen.length,1);
+  outcome='success';
+  await review.locator('[data-summary-retry]').click();
+  await storage(0);
+  assert.equal(summariesSeen.length,2);
+  assert.deepEqual(summariesSeen[1],summariesSeen[0]);
+  assert.equal(posts.length,receipts+2);
+  await page.evaluate(()=>window.gcCargoKit.closeModal());
+  await page.reload();
+  outcome='missing';
+  await newBatch('JTE300000000403','JTE300000000404');
+  await page.reload();
+  await openReview();
+  assert.equal(summariesSeen.length,3);
+  const dismissLocal = async accept => {
+    const dialog = page.waitForEvent('dialog');
+    const click = review.locator('[data-summary-drop]').click();
+    const shown = await dialog;
+    assert.equal(shown.type(), 'confirm');
+    if (accept) await shown.accept(); else await shown.dismiss();
+    await click;
+  };
+  await dismissLocal(false);
+  await storage(2);
+  await dismissLocal(true);
+  await storage(0);
+  await review.waitFor({state:'hidden'});
+  assert.equal(summariesSeen.length,3);
+  assert.equal(posts.length,receipts+4);
+  await page.evaluate(()=>window.gcCargoKit.closeModal());
+  outcome='temporary';
+  await newBatch('JTE300000000405','JTE300000000406');
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('[data-op=pending]')?.dataset.pendingCount==='2');
+  await page.evaluate(()=>window.gcScanJournal.show());
+  await page.locator('.gc-journal-row').first().waitFor();
+  assert.equal(await review.count(),0);
+  outcome='success';
+  await page.locator('[data-retry-pending]').click();
+  await storage(0);
+  assert.equal(summariesSeen.length,5);
+  assert.deepEqual(summariesSeen[3],summariesSeen[4]);
+  assert.equal(posts.length,receipts+6);
+  assert.deepEqual(errors,[]);
+  console.log('✓ Receipts wait for review after a missing line or partial reply. Only the original summary is retried.');
 } finally { await browser.close(); }

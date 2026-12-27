@@ -77,13 +77,11 @@ try {
       .map(el => [el.className, el.clientWidth, el.scrollWidth]));
     assert.deepEqual(clipped, [], label);
   };
-  // Existing status reports still open their records. The branch chooser and
-  // dashboard quick actions no longer expose a separate tracking shortcut.
+  // Only an explicit choice in the directory opens historical records.
   const openStatusReport = async page => {
     await page.locator('#view [data-place=erbil]').waitFor();
     assert.equal(await page.locator('[data-old-shipments]').count(),0);
-    await page.evaluate(() => window.gcStaffLoadTab('overview'));
-    await page.locator('.tower-flow-card .card-head [data-jump=shipments]').click();
+    await page.locator('[data-directory-status]').selectOption('archive');
   };
   await openStatusReport(p);
   await p.locator('.shipment-browser [role="alert"]').waitFor();

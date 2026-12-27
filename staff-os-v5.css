@@ -106,3 +106,25 @@
 /* The console is still putting its header and section styles in place, which moves everything in the
    section. Show the section when that is done (see staff-os-v5-enhancement-loader). */
 .gc-settling #view>:not(.empty){visibility:hidden!important}
+
+/* The bell counts staff alerts. Dubai receipt delivery keeps its own controls. */
+.gc-staff-inbox { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); margin-block-end:16px; min-width:0; }
+.gc-staff-inbox h2,.gc-staff-inbox h3,.gc-staff-inbox p { margin:0; overflow-wrap:anywhere; }
+.gc-staff-inbox h2 { font-size:18px; margin-inline-end:auto; }
+.gc-alert-actions,.gc-directory-pages { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.gc-directory-pages { justify-content:center; margin-block:12px; font-size:14px; }
+.gc-directory-pages[hidden],.gc-staff-inbox [role=status]:empty { display:none; }
+.gc-alert-actions .btn,.gc-directory-pages .btn,.gc-alert-record .btn { min-height:44px; white-space:normal; font-size:14px; }
+.gc-alert-record { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px;
+  border:1px solid var(--line); border-radius:12px; min-width:0; scroll-margin-block:140px; }
+.gc-alert-record.pending { border-inline-start:4px solid var(--cyan); }
+.gc-alert-record.selected,.gc-alert-record:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
+.gc-alert-record>div { flex:1 1 230px; min-width:0; }
+.gc-alert-record h3 { font-size:16px; line-height:1.65; }
+.gc-alert-record p { margin-block:6px; white-space:pre-line; line-height:1.75; font-size:15px; }
+.gc-staff-inbox small { font-size:14px; }
+#gcDubaiAlertsSlot { scroll-margin-block:148px; min-width:0; }
+@media(max-width:540px) {
+  .gc-alert-actions .btn,.gc-alert-record .btn { flex:1 1 auto; }
+  .gc-staff-inbox h2 { flex-basis:100%; }
+}

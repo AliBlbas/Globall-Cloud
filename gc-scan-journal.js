@@ -66,6 +66,12 @@
     return tx('jobs','readwrite',s => s.put({ id,owner,session,iv,cipher }));
   }
   const remove = id => tx('jobs','readwrite',s => s.delete(id));
+  // One IndexedDB transaction avoids leaving half of a summary on reload.
+  const removeBatch = rows => tx('jobs','readwrite',s => {
+    let last;
+    for (const r of rows) last = s.delete(r.id);
+    return last;
+  });
   async function read(owner, filter) {
     const entries = await tx('jobs','readonly',s => s.index('owner').getAll(owner));
     if (!entries.length) return [];
@@ -133,9 +139,18 @@
       records.set(code,next);
       return save(() => write(next));
     }
+    async function holdSummary(item,issue) {
+      const first = [...records.values()].find(r => r.state === 'received' && r.item === item);
+      if (!first) return false;
+      const next = { ...first, summaryIssue:issue };
+      records.set(first.form.tracking_number,next);
+      return save(() => write(next));
+    }
     async function summarized(item) {
-      return Promise.all([...records.values()].filter(row => row.state === 'received' && String(row.item) === String(item))
-        .map(row => mark(row.form.tracking_number,'remove')));
+      const batch = [...records.values()].filter(row => row.state === 'received' && String(row.item) === String(item));
+      if (batch.length && await save(() => removeBatch(batch))) {
+        for (const row of batch) records.delete(row.form.tracking_number);
+      }
     }
     async function close() {
       if (ended) return;
@@ -145,7 +160,7 @@
       if (records.size) schedule();
       refresh().catch(() => warn(owner));
     }
-    return { owner,stage,mark,holdLoad,summarized,close, schedule, get durable() {return durable;} };
+    return { owner,stage,mark,holdLoad,holdSummary,summarized,close, schedule, get durable() {return durable;} };
   }
   const toForm = fields => {
     const form = new FormData();
@@ -196,6 +211,57 @@
     await write(row);
     return true;
   }
+  // Never replay a parcel to resolve its summary. A batch belongs to one
+  // receipt line within one scan session. Keep its whole tracking list even
+  // when a partial count comes back from the server.
+  const sameSummary = (r, head) => r.state === 'received' && r.session === head.session && r.item === head.item;
+  function summaryIssue(count, result, error) {
+    // A generic 404 may be a gateway response during deployment.
+    if (error?.status === 404 && ['Line not found','Load not found'].includes(error.body?.error)) return 'missing';
+    if (!result?.ok || !Number.isSafeInteger(result.parcels) || result.parcels < 0) return 'retry';
+    return result.parcels === count ? null : 'mismatch';
+  }
+  async function sendSummary(batch) {
+    const head = batch[0], { owner, session, item } = head;
+    if (actor() !== owner || navigator.onLine === false) return false;
+    const trackings = batch.map(r => r.form.tracking_number);
+    let issue;
+    try {
+      const result = await kit().post('receive_summary',{item_id:item,session,trackings},owner);
+      issue = summaryIssue(batch.length,result);
+    } catch (e) { issue = summaryIssue(batch.length,null,e); }
+    if (issue === 'retry') return false;
+    if (issue) {
+      // Only the first receipt needs a marker. Its siblings remain received.
+      if (head.summaryIssue !== issue) await write({ ...head, summaryIssue:issue });
+    } else {
+      await removeBatch(batch);
+      if (actor() === owner) kit().refreshLoad(head.form.load_id)?.catch(() => {});
+    }
+    return true;
+  }
+  async function reviewSummary(shown, drop, modal) {
+    const head = shown[0], { owner, session } = head;
+    const current = () => actor() === owner && modal.isConnected && modal === currentModal;
+    if (!current() || active.has(session)) return;
+    const handled = await locked(session, async () => {
+      const rows = await read(owner,session);
+      const batch = rows.filter(r => sameSummary(r,head));
+      if (!current() || !batch[0]?.summaryIssue || batch.length !== shown.length ||
+          batch.some((r,i) => r.id !== shown[i].id || r.form.tracking_number !== shown[i].form.tracking_number) ||
+          rows.some(r => r.state !== 'received' && r.state !== 'complete')) return;
+      if (!drop) return sendSummary(batch);
+      const count = batch.length;
+      if (confirm(tr('کورتەی '+count+' سکان لە ڕیزی ئەم ئامێرە لاببەم؟ تۆماری سێرڤەر ناگۆڕدرێت.',
+          'إزالة ملخص '+count+' مسحات من قائمة هذا الجهاز فقط؟ لن تتغير سجلات الخادم.',
+          'Remove the summary for '+count+' scans from this device queue only? Server records stay unchanged.')) && current()) {
+        await removeBatch(batch);
+      }
+    });
+    if (current() && handled === false) kit().toast(tr('کورتەکە پشتڕاست نەکرایەوە. دواتر دووبارە هەوڵ بدەرەوە.',
+      'تعذّر تأكيد الملخص. حاول لاحقًا.', 'Summary not confirmed. Try again later.'),'bad');
+    await refresh();
+  }
   async function drain(owner,session) {
     const rows = await read(owner,session);
     const groups = new Map();
@@ -212,15 +278,10 @@
     // A held parcel can be confirmed later. Don't send a partial count under
     // a single-use notification key while the same batch is unresolved.
     if (rows.some(row => row.state !== 'received' && row.state !== 'complete')) return;
-    for (const [item_id,batch] of groups) {
+    for (const batch of groups.values()) {
       if (actor() !== owner || navigator.onLine === false) return;
-      try {
-        const trackings = batch.map(r => r.form.tracking_number);
-        const result = await kit().post('receive_summary',{item_id,session,trackings},owner);
-        if (Number(result?.parcels) !== batch.length) throw new Error('count');
-        for (const row of batch) await remove(row.id);
-        kit().refreshLoad(batch[0].form.load_id)?.catch(() => {});
-      } catch { schedule(); }
+      if (batch.some(r => r.summaryIssue)) continue;
+      if (!await sendSummary(batch)) schedule();
     }
   }
   async function sync() {
@@ -300,7 +361,27 @@
     if (box && currentModal.dataset.actor === owner) {
       const {esc,ltr} = kit();
       const paused = new Set();
-      box.innerHTML = (rows.length ? '' : '<p>'+done()+'</p>') + rows.map((r,index) => {
+      const reviews = new Map();
+      for (const head of rows) if (head.state === 'received' && head.summaryIssue) {
+        const batch = rows.filter(r => sameSummary(r,head));
+        for (const row of batch) reviews.set(row.id,batch);
+      }
+      currentModal.querySelector('[data-retry-pending]').hidden = reviews.size === rows.length;
+      const empty = tr('هیچ سکانێکی چاوەڕوانت لەم ئامێرەدا نییە.','لا توجد مسحات معلّقة لحسابك على هذا الجهاز.',
+        'No pending scans for your account on this device.');
+      box.innerHTML = (rows.length ? '' : '<p>'+empty+'</p>') + rows.map((r,index) => {
+        const batch = reviews.get(r.id);
+        if (batch) {
+          if (batch[0] !== r) return '';
+          const why = r.summaryIssue === 'missing' ? tr('ڕیزی بارەکە نەدۆزرایەوە.','لم يُعثر على صف الحمولة.','Load line not found.')
+            : tr('ژمارەی پارسێلەکان لەگەڵ کورتەکە ناگونجێت.','عدد الطرود لا يطابق الملخص.','Parcel count differs from the summary.');
+          return '<section class="gc-journal-row" data-summary-review><b>'+esc(r.form.gc_code || r.form.customer_label || '—')+' · '+changed()+'</b>'
+            +'<span>'+why+' '+tr('پارسێلەکان دووبارە نانێردرێن.','لن تُرسَل الطرود مرة أخرى.','Parcels will not be resent.')+'</span>'
+            +'<details><summary>'+tr('بارکۆدەکان','الباركودات','Barcodes')+' · '+batch.length+'</summary>'
+            +batch.map(row=>ltr(row.form.tracking_number)).join('<br>')+'</details>'
+            +'<div class="actions"><button type="button" class="btn" data-summary-retry="'+index+'">'+tr('ناردنەوەی کورتە','إعادة إرسال الملخص','Retry summary')+'</button>'
+            +'<button type="button" class="btn ghost" data-summary-drop="'+index+'">'+tr('لابردن لە ڕیزی ئامێر','إزالة من قائمة الجهاز','Remove from device queue')+'</button></div></section>';
+        }
         const behind = paused.has(r.session) && r.state === 'queued';
         const waiting = r.state === 'received' || behind;
         const deciding = r.state === 'load_review' && r.conflict;
@@ -319,6 +400,13 @@
           + (waiting ? '' : '<div class="actions"><button type="button" class="btn" '+(['other_load','load_confirmation_changed','wrong_receipt_line','receipt_changed'].includes(r.reason) ? 'hidden' : '')+' data-send="'+index+'">'+(deciding ? tr('پشکنینی بار','مراجعة الشحنة','Review load') : r.state === 'held' ? changed() : resend())+'</button>'
             +'<button type="button" class="btn ghost" data-drop="'+index+'">'+tr('لە ڕیز لایببە','إزالة من القائمة','Remove from queue')+'</button></div>')+'</section>';
       }).join('');
+      box.querySelectorAll('[data-summary-retry],[data-summary-drop]').forEach(b => b.onclick = () => {
+        const row = rows[Number(b.dataset.summaryRetry ?? b.dataset.summaryDrop)];
+        const buttons = b.closest('.actions').querySelectorAll('button');
+        buttons.forEach(btn => { btn.disabled = true; });
+        reviewSummary(reviews.get(row.id),b.hasAttribute('data-summary-drop'),currentModal)
+          .catch(() => warn(owner)).finally(() => buttons.forEach(btn => { btn.disabled = false; }));
+      });
       box.querySelectorAll('[data-send],[data-drop]').forEach(b => b.onclick = () => {
         b.disabled = true;
         review(rows[Number(b.dataset.send ?? b.dataset.drop)],b.hasAttribute('data-drop')).catch(() => warn(owner)).finally(() => {b.disabled = false;});
@@ -353,6 +441,6 @@
       void refresh().catch(() => {});
     }
   });
-  window.gcScanJournal = Object.freeze({ start,show,heading,offline,unsafe,changed,refresh:() => refresh().catch(() => {}) });
+  window.gcScanJournal = Object.freeze({ start,show,heading,offline,unsafe,changed,summaryIssue,refresh:() => refresh().catch(() => {}) });
   if (actor()) wake();
 })();
