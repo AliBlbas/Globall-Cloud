@@ -98,7 +98,8 @@
         }
         const bad=!ok||latest.bad||failures().length>=5;
         button.classList.toggle('gb-attention',bad);
-        button.textContent=t('name')+(bad?' · '+t('warn'):'');
+        // Safari gives no click when the pressed words are replaced: they change inside the same text node.
+        button.firstChild.data=t('name')+(bad?' · '+t('warn'):'');
         if(bad&&!lastWarning)window.gcCargoKit?.toast(!ok?t('down'):latest.bad?t('manual')+' · '+t('warn'):t('frequent'),'bad');
         lastWarning=bad;
       }

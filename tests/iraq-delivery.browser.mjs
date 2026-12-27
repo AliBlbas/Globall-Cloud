@@ -85,7 +85,7 @@ try{
  });
  const log=()=>p.evaluate(()=>window.printLog);
  async function labels(lang){
-   const prior=events.length;
+   const prior=events.length,printed=(await log()).length;
    await q('[data-label-open]').click();
    const art=q('[data-label-art] svg'),print=q('[data-label-print]');
    await art.waitFor();
@@ -120,13 +120,26 @@ try{
    assert.match(await art.textContent(),/07500000001/);
    await check(lang+'-labels');
    await print.click();
-   await p.waitForFunction(n=>window.printLog.length===n,prior+1);
+   await p.waitForFunction(n=>window.printLog.length===n,printed+1);
    const pages=(await log()).at(-1);
    assert.deepEqual(pages.map(x=>x.code),[1,2,3,4].map(i=>'GC-907-B02-C00'+i));
    assert.deepEqual(pages.map(x=>/USD|IQD/.test(x.text)),[true,false,false,false]);
+   // An iPhone reports the end of printing while its print window is still open and draws the page again when the paper
+   // is changed there: the labels stay, unseen, until the page is touched.
+   await p.waitForTimeout(700);
+   assert.equal(await p.locator('html.gci-printing #gciThermalSheet').count(),1);
+   assert.equal(await p.locator('#gciThermalSheet').isVisible(),false);
+   await p.emulateMedia({media:'print'});
+   assert.deepEqual(await p.evaluate(()=>[...document.body.children].filter(n=>n.getBoundingClientRect().height).map(n=>n.id||n.tagName)),['gciThermalSheet']);
+   await p.emulateMedia({media:'screen'});
+   await q('[data-label-next]').click();
    assert.equal(await p.locator('#gciThermalSheet,html.gci-printing').count(),0);
-   await q('[data-label-next]').click();await field('one').check();
-   await print.click();await p.waitForFunction(n=>window.printLog.length===n,prior+2);
+   await field('one').check();
+   await print.click();await p.waitForFunction(n=>window.printLog.length===n,printed+2);
+   assert.deepEqual((await log()).at(-1),[pages[1]]);
+   // A second print straight after the first does not carry the labels of the first.
+   await q('[data-label-print]:enabled').waitFor();await print.evaluate(b=>b.click());
+   await p.waitForFunction(n=>window.printLog.length===n,printed+3);
    assert.deepEqual((await log()).at(-1),[pages[1]]);
    if(lang==='ckb'){
      await field('one').uncheck();
@@ -139,7 +152,7 @@ try{
    }
    changed=true;
    await print.click();await q('[data-label-status][role=alert]').waitFor();
-   assert.equal((await log()).length,prior+2);
+   assert.equal((await log()).length,printed+3);
    assert.ok(await print.isDisabled());
    changed=false;
    assert.equal(events.length,prior);

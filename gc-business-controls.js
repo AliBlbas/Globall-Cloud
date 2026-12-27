@@ -608,11 +608,12 @@
     try{
       const count=await flagCount(person);
       if(person!==actor()) return;
+      // Safari gives no click when the pressed words are replaced: they change inside the same text node.
       for(const b of list) if(b.isConnected){
-        b.textContent=t('warehouse')+(count?' · '+count:'');
+        b.firstChild.data=t('warehouse')+(count?' · '+count:'');
         b.classList.toggle('gb-attention',!!count);
       }
-    }catch{ for(const b of list) if(b.isConnected) b.textContent=t('warehouse')+' · —'; }
+    }catch{ for(const b of list) if(b.isConnected) b.firstChild.data=t('warehouse')+' · —'; }
     if(person===actor() && list.some(b=>b.isConnected)){ clearTimeout(refreshTimer); refreshTimer=setTimeout(updateFlags,90000); }
   }
   let support,supportUser;

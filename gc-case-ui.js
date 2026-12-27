@@ -135,9 +135,14 @@
       if(!active())return;
       for (const b of document.querySelectorAll('[data-open-care]')) {
         if(b.hasAttribute('data-own-label'))continue;
-        if(b.dataset.openCare==='activity'){b.textContent=t(b.dataset.source?'parcelHistory':'activity');continue}
+        if(b.dataset.openCare==='activity'){
+          const words=t(b.dataset.source?'parcelHistory':'activity');
+          if(b.textContent!==words)b.textContent=words;
+          continue;
+        }
         const isList=b.dataset.openCare==='list';
-        b.textContent=t(isList?heading():'report')+(isList&&attention>0?' · '+attention:'');
+        // Safari gives no click when the pressed words are replaced: they change inside the same text node.
+        b.firstChild.data=t(isList?heading():'report')+(isList&&attention>0?' · '+attention:'');
         b.classList.toggle('cr-attention',isList && attention>0);
       }
     }

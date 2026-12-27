@@ -54,6 +54,38 @@ try {
   }
   console.log('The receive button stays in place from the moment it appears, on a phone and a computer.');
 
+  // The counts on these buttons arrive by themselves, also while a finger is on one of them. Safari gives no click
+  // when the pressed words are replaced by others before the finger leaves.
+  for (const [tab, name, asked, answer] of [
+    ['overview', '[data-biz=warehouse]', '?warehouse_count=1', { ok: true, count: 2 }],
+    ['overview', '[data-open-care=list]', '?case_count=1', { ok: true, count: 3 }],
+    ['overview', '[data-tool=assurance]', '/api/ready', { ok: false }],
+    ['loads-erbil', '[data-tool=erbil-requests]', '?erbil_attention=1', { ok: true, review: 4 }],
+  ]) {
+    const { page, context, errors } = await staffPage(browser, { tab, overrides, width: 1280 });
+    let arrive;
+    const pressed = new Promise(done => { arrive = done; });
+    await page.route(url => url.search === asked || url.pathname === asked, async route => {
+      await pressed;
+      await route.fulfill({ json: answer, headers: { 'access-control-allow-origin': '*' } });
+    });
+    await page.reload();
+    await page.waitForFunction(() => window.__gcStaffEnhancementsLoaded === true);
+    const button = page.locator(name).first();
+    await button.scrollIntoViewIfNeeded();
+    const words = await button.textContent(), box = await button.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    arrive();
+    await page.waitForFunction(([target, before]) => document.querySelector(target).textContent !== before, [name, words]);
+    await page.mouse.up();
+    await page.locator('dialog[open]').waitFor({ timeout: 3000 })
+      .catch(() => assert.fail(`${name}: nothing opened, its count came while it was pressed`));
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  console.log('A button works when its count arrives under the finger.');
+
   // A header file that never arrives must not hide the section for long.
   const { page, context } = await open(375);
   await page.route(isHeaderFile, () => {});

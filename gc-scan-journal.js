@@ -348,7 +348,8 @@
     for (const b of document.querySelectorAll('[data-op="pending"]')) {
       if (count !== undefined) b.dataset.pendingCount = String(count);
       const total = Number(b.dataset.pendingCount);
-      b.textContent = heading() + (total > 0 ? ' · ' + total : '');
+      // Safari gives no click when the pressed words are replaced: they change inside the same text node.
+      b.firstChild.data = heading() + (total > 0 ? ' · ' + total : '');
     }
   }
   async function refresh() {
