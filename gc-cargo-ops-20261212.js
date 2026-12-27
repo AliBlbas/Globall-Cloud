@@ -1673,7 +1673,10 @@
     // ---- the counter and the lists ----
     const off = () => (finished ? ' disabled' : '');   // controls that add parcels are off once the scan is finished
     function drawStats() {
-      countEl.textContent = String(count);
+      if (countEl.textContent !== String(count)) countEl.textContent = String(count);
+      try { cam?.setCount(count + ' پارسێل' + (queue.length ? ' · ⏳' + queue.length : '') + (held.size ? ' · ⚠️' + held.size : '') + (failed.size ? ' · ✕' + failed.size : ''), queue[queue.length - 1]?.code); } catch { /* camera closed */ }
+      // Rebuild the hidden chips once on return from the camera.
+      if (cam?.el?.isConnected && m.inert) return;
       const parts = [];
       if (queue.length) parts.push('<span class="gcb-chip">⏳ ' + U(queue.length) + ' دەنێردرێت</span>');
       if (held.size) parts.push('<span class="gcb-chip warn">⚠️ ' + U(held.size) + ' چاوەڕێی بڕیار</span>');
@@ -1684,7 +1687,6 @@
       const line = [...lines.values()].pop();
       if (line) parts.push('<span class="gcb-chip ok">کۆی ڕیز: ' + U(num(line.boxes, 0)) + ' کارتۆن · ' + U(num(line.pieces, 0)) + ' دانە</span>');
       stats.innerHTML = parts.join('');
-      try { cam?.setCount(count + ' پارسێل' + (queue.length ? ' · ⏳' + queue.length : '') + (held.size ? ' · ⚠️' + held.size : '') + (failed.size ? ' · ✕' + failed.size : ''), queue[queue.length - 1]?.code); } catch { /* camera closed */ }
     }
     function drawQueue() {
       if (cam?.el?.isConnected && m.inert) { drawStats(); return; }
@@ -2078,7 +2080,8 @@
         m.inert = true;
         const ctl = await reader().live({
           parcels: true,
-          title: '📦 ' + (who0?.gc_code || who0?.name || '') + ' · بار ' + load.load_code,
+          title: (who0?.gc_code || who0?.name || '') + ' · بار ' + load.load_code,
+          intake: { customer: who0?.gc_code || who0?.name || '', load: load.load_code },
           hint: 'بارکۆد و کۆدی GC پێکەوە پیشان بدە.',
           onOther: symbols => {
             for (const s of symbols) {
