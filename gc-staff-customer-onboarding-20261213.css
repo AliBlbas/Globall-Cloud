@@ -19,7 +19,7 @@
 #gcoModal .gco-paste{min-height:120px;resize:vertical;font-family:var(--mono,ui-monospace,monospace);font-size:12px;line-height:1.7;text-align:left}
 #gcoModal .gco-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;align-items:end;padding:10px;border-radius:12px;border:1px dashed rgba(126,195,232,.22)}
 #gcoModal .gco-columns label{display:grid;gap:4px;font-size:10px;font-weight:800;color:#a9c5df}
-#gcoModal .gco-check{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text,#f5fbff);cursor:pointer}
+#gcoModal .gco-check{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text,#f5fbff);cursor:pointer;padding:0;border:0;background:none}
 #gcoModal .gco-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #gcoModal .gco-count{font-size:11px}
 #gcoModal .gco-warn{margin:0;padding:9px 11px;border-radius:11px;background:rgba(255,113,128,.08);border:1px solid rgba(255,113,128,.25);color:#ffd0d6;font-size:12px;line-height:1.7}
@@ -197,8 +197,8 @@ html[data-gc-theme="light"] #gcoModal.gco-onboarding #gcoTitle{color:#102740!imp
 #gcoModal.gco-phones .gco-pages{border-block-end:1px solid var(--line2,#42566a)}
 #gcoModal.gco-phones .gco-pages bdi{font-size:13px;font-variant-numeric:tabular-nums}
 #gcoModal.gco-phones .gco-row :is(.pill,bdi){max-width:100%;white-space:normal;overflow-wrap:anywhere}
-#gcoModal.gco-phones .gco-result{scroll-margin-top:4px}
-#gcoModal.gco-phones .gco-result:empty{padding:0;border:0}
+/* The scan result of the load pages has the same name and a box of its own. Here the card inside is the box. */
+#gcoModal.gco-phones .gco-result{scroll-margin-top:4px;padding:0;border:0;background:none}
 #gcoModal.gco-phones [data-gco-read] bdi{color:var(--text);font-weight:700;margin-inline-start:4px;white-space:nowrap}
 html[data-gc-theme="light"] #gcoModal.gco-phones :is(.gco-columns label,.gco-row,.gco-chip,.gco-chip b,.gco-note,.gco-line,.gco-check){color:#173b54}
 html[data-gc-theme="light"] #gcoModal.gco-phones :is(.gco-row small,.gco-file-name){color:#38536a}

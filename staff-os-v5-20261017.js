@@ -2594,7 +2594,7 @@
         <section class="card gc-customer-lead">
           <p>${c.phone ? ltr(c.phone) : '<span>بێ ژمارە</span>'}${c.city ? ` <span translate="no">${esc(c.city)}</span>` : ''}
             ${open ? '' : '<span class="pill red">ناچالاک</span>'}
-            <span class="pill ${c.auth_user_id?'mint':''}">${c.auth_user_id?'هەژمار بەستراوە':'هەژمار پەیوەست نییە'}</span></p>
+            ${c.auth_user_id?'<span class="pill mint">هەژمار بەستراوە</span>':'<span>هەژمار پەیوەست نییە</span>'}</p>
           <div class="gc-customer-acts">
             <button class="btn" type="button" data-customer-edit="${esc(c.id)}">دەستکاری</button>
             ${top && open ? `<button class="btn" type="button" data-gco-open="accounts" data-gco-find="${esc(code)}">ناردنی بەستەری هەژمار</button>` : ''}

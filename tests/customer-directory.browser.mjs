@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {edgeFunction, fixtures} from './harness/edge-function.mjs';
 import {launchStaffBrowser, setSiteLanguage, staffPage} from './harness/staff-page.mjs';
 import {staffProfile} from './harness/mock-supabase.mjs';
-import {unreadableIn} from './harness/readable.mjs';
+import {unreadableIn, wrongBadgesIn} from './harness/readable.mjs';
 
 const admin = await edgeFunction('account-admin');
 const id = i => '00000000-0000-4000-8000-' + String(i).padStart(12, '0');
@@ -180,6 +180,7 @@ async function shortRows() {
   console.log('A row says only what the customer has, and opens the customer wherever it is tapped');
 }
 
+const badges = async () => (await card('.gc-customer-lead .pill').allInnerTexts()).map(t => t.trim());
 async function oneWindow() {
   await started();
   Object.assign(person(105), {is_active: false});
@@ -193,7 +194,9 @@ async function oneWindow() {
   assert.deepEqual((await actions()).slice(0, 3), ['دەستکاری', 'ناردنی بەستەری هەژمار', 'QR / بارکۆد']);
   const inSight = await card('.gc-customer-lead .btn').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.bottom - 4) === e; }));
   assert.deepEqual(inSight, [true, true, true], 'the actions are in sight at once');
-  assert.match(await words(card('.gc-customer-lead')), /\+9647509876543/);
+  assert.match(await words(card('.gc-customer-lead')), /\+9647509876543.*هەژمار پەیوەست نییە/);
+  // A badge says what the customer has. What is missing must not look the same.
+  assert.deepEqual(await badges(), []);
   const more = card('.gc-customer-more');
   assert.equal(await more.locator('[data-customer-delete]').isVisible(), false, 'the dangerous button is not in the way');
   await more.locator('summary').click();
@@ -228,9 +231,11 @@ async function oneWindow() {
   await close();
   // Nothing is offered that the server would refuse.
   await open(105);
+  assert.deepEqual(await badges(), ['ناچالاک']);
   assert.equal(await card('[data-gco-find],[data-customer-bind]').count(), 0, 'an inactive customer gets no account');
   await close();
   await open(101);
+  assert.deepEqual(await badges(), ['هەژمار بەستراوە']);
   assert.equal(await card('[data-customer-bind]').count(), 0, 'nor a second one');
   await close();
   // An account with a temporary password marks its row as well, without loading the page again.
@@ -417,13 +422,20 @@ async function looks() {
       if (shots) await page.screenshot({path: shots + '/customers-' + name + '-' + lang + '-' + width + '-' + theme + '.png'});
     };
     await check('#view', 'list');
+    assert.deepEqual(await page.evaluate(wrongBadgesIn, '#customerRows'), [], where + ' badges');
     assert.deepEqual(await page.locator('#customerRows [data-customer-due] bdi').evaluateAll(l => l.filter(e => e.getClientRects().length > 1).map(e => e.textContent)), [], where + ': an amount in one piece');
     if (await hero('.gc-more').isVisible()) { await hero('.gc-more').click(); await check('.customer-control-hero', 'tools'); }
     await row(102).locator('[data-customer]').click();
     await card('[data-profile-count]').waitFor();
     await card('.gc-customer-more summary').click();
     await check('#gcModal .modal', 'window');
+    const line = await card('.gc-contact-loads .card-head').evaluate(e => Math.max(...getComputedStyle(e).borderBottomColor.match(/\d+/g).slice(0, 3)));
+    assert.ok(theme === 'dark' ? line < 130 : line > 180, where + ': line under the heading ' + line);
     assert.equal(await words(card('h2')), 'GC-102 · ' + person(102).name, where + ': the name as it is written');
+    await card('.modal-head [data-close]').click(); await closed();
+    await row(104).locator('[data-customer]').click();
+    assert.deepEqual(await badges(), {ckb: ['ناچالاک'], ar: ['غير نشط'], en: ['Inactive']}[lang], where);
+    assert.deepEqual(await page.evaluate(wrongBadgesIn, '#gcModal'), [], where + ' badges of the window');
     await finish();
   }
   console.log('Three languages, two themes, 320 to 1,600 px: nothing spills, everything can be tapped and read');

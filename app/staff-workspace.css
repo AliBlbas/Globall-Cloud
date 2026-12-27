@@ -59,9 +59,11 @@
   #app #view .customer-control-table [data-customer-phone] {white-space:nowrap!important}
   #app #view .customer-control-table td :is(.pill,small) {font-size:12px!important; line-height:1.6!important; color:var(--ws-muted)}
   #app #view .customer-control-table td small {color:var(--ws-muted)!important}
-  :is(#app #view #customerRows,#gcModal .gc-customer-lead) .pill:not(.red) {
+  :is(#app #view #customerRows,#gcModal .gc-customer-lead) .pill {
     border-color:transparent!important; background:var(--ws-wash)!important; color:var(--ws-brand)!important; font-family:var(--ws-font)!important;
   }
+  :is(#app #view #customerRows,#gcModal .gc-customer-lead) .pill.red {background:#3d1f2b!important; color:#ffc1c8!important}
+  html[data-gc-theme="light"] :is(#app #view #customerRows,#gcModal .gc-customer-lead) .pill.red {background:#fdecee!important; color:#a3263a!important}
   #app #view #customerRows tr:has([data-customer]) {cursor:pointer}
   #app #view .customer-actions {display:flex!important; flex-wrap:nowrap!important; gap:7px!important; min-width:0!important}
   #app #view #customerRows .btn {
@@ -193,7 +195,7 @@
   #gcModal .gc-customer-link-success-mark {
     display:grid; place-items:center; width:44px; height:44px; border-radius:50%; background:var(--ws-wash); color:var(--ws-brand); font-size:22px; font-weight:700;
   }
-  #gcModal .gc-contact-loads .card-head {display:flex; align-items:center; justify-content:space-between}
+  #gcModal .gc-contact-loads .card-head {display:flex; align-items:center; justify-content:space-between; border-color:var(--ws-line)!important}
   #gcModal .gc-contact-loads button.gc-profile-load {
     display:grid!important; grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; align-items:center;
     width:100%!important; height:auto!important; padding:12px!important; margin-block-start:8px;
@@ -1489,11 +1491,16 @@
   html[data-gc-theme="light"] .ws-staff :is(#view,#glModal,#gcV5IntModal) .btn.danger:hover { background:#ffdde3!important; border-color:#c43d52!important }
 
   html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .pill { background:var(--ws-wash)!important; color:var(--ws-brand)!important }
-  /* A status keeps its colour in these dialogs and in the general one (#gcModal),
-     as in the lists behind it: green, amber or red. */
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal) .pill.mint { background:#e2f5eb!important; color:#0f6e45!important; border-color:#b9dfcd!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal) .pill.warn { background:#fff3dc!important; color:#7c480c!important; border-color:#efdaa7!important }
-  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal) .pill.red { background:#fdecee!important; color:#a3263a!important; border-color:#f0c6cd!important }
+  /* A status keeps its colour in these dialogs, in the general one (#gcModal) and in the
+     accounts windows (#gcoModal), as in the lists behind them: green, amber or red.
+     In the dark theme it has the colours of the load dialog, not a bright box. */
+  html:not([data-gc-theme="light"]) .ws-staff :is(#gcModal,#gcoModal) .pill { background:rgba(139,234,246,.12)!important; color:#8beaf6!important; border-color:transparent!important }
+  html:not([data-gc-theme="light"]) .ws-staff :is(#gcModal,#gcoModal) .pill.mint { background:rgba(99,232,182,.14)!important; color:#aaf2d2!important }
+  html:not([data-gc-theme="light"]) .ws-staff :is(#gcModal,#gcoModal) .pill.warn { background:rgba(255,211,125,.14)!important; color:#ffe2a3!important }
+  html:not([data-gc-theme="light"]) .ws-staff :is(#gcModal,#gcoModal) .pill.red { background:rgba(255,113,128,.14)!important; color:#ffc6cc!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal,#gcoModal) .pill.mint { background:#e2f5eb!important; color:#0f6e45!important; border-color:#b9dfcd!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal,#gcoModal) .pill.warn { background:#fff3dc!important; color:#7c480c!important; border-color:#efdaa7!important }
+  html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal,#gcModal,#gcoModal) .pill.red { background:#fdecee!important; color:#a3263a!important; border-color:#f0c6cd!important }
   html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .status { background:#e9f7f0!important; border-color:#b9dfcd!important; color:#0f6e45!important }
   html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .status.warn { background:#fff7e6!important; border-color:#efdaa7!important; color:#7c480c!important }
   html[data-gc-theme="light"] .ws-staff :is(#glModal,#gcV5IntModal) .status.bad { background:#fdecee!important; border-color:#f0c6cd!important; color:#a3263a!important }

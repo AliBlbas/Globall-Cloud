@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import XLSX from '../vendor/xlsx-0.20.3.full.min.js';
 import {edgeFunction, fixtures} from './harness/edge-function.mjs';
 import {launchStaffBrowser, setSiteLanguage, staffPage} from './harness/staff-page.mjs';
+import {wrongBadgesIn} from './harness/readable.mjs';
 
 const admin = await edgeFunction('account-admin'), activation = await edgeFunction('customer-activate');
 const request = (fn, body, actor) => fn(body, actor);
@@ -116,6 +117,14 @@ async function prepare(page) {
 }
 // Same in-memory handler as the invitations. The browser never forwards a file,
 // a phone or an activation request to the production service.
+const everyBadge=async(p,name)=>{
+  const wanted=await p.evaluate(()=>document.documentElement.dataset.gcTheme);
+  for(const theme of ['light','dark'].sort(t=>t===wanted?1:-1)){
+    await p.evaluate(t=>{if(document.documentElement.dataset.gcTheme!==t)document.querySelector('button[data-staff-theme]').click()},theme);
+    await p.waitForFunction(()=>!document.querySelector('#gcoModal').getAnimations({subtree:true}).some(a=>a.effect.getComputedTiming().endTime!==Infinity));
+    assert.deepEqual(await p.evaluate(wrongBadgesIn,'#gcoModal'),[],name+' '+theme);
+  }
+};
 async function checkPhoneReview() {
   setup();
   for(let i=1001;i<=1451;i++)fixtures.customer_directory.push(customer(i,{phone:null}));
@@ -155,6 +164,7 @@ async function checkPhoneReview() {
   await p.locator('[data-gco-open=phones]').first().click();
   await paste.waitFor();
   assert.equal(await get('result').evaluate(e=>e.offsetHeight),0,'no empty box before there is a result');
+  assert.equal(await q('.gco-check').first().evaluate(e=>getComputedStyle(e).borderTopWidth),'0px','not the warning box of the payment form');
   await paste.fill('GC-204 +12025550160 / +12025550161\nGC-204,GC-201,+12025550162');
   await check();
   assert.equal(await apply.isDisabled(),true);
@@ -164,6 +174,13 @@ async function checkPhoneReview() {
   await paste.fill('GC-204   0750 123 4567\nGC-201, +971 50 123 4567\n202\t07701234567');
   await check();
   assert.deepEqual(queries.at(-1).rows.map(r=>r.gc_code),['GC-204','GC-201','202']);
+  // New, kept and not found: each has its own colour in both themes.
+  dir(201).phone='+12025550163';
+  await paste.fill('GC-204 0750 123 4567\nGC-201 0750 765 4321\nGC-9999 0750 765 4322');
+  await check();
+  const kinds=await q('.gco-row .pill').evaluateAll(l=>l.map(e=>e.className.replace('pill','').trim()));
+  assert.deepEqual(kinds.sort(),['mint','red','warn']);
+  await everyBadge(p,'phone list');
   // A table pasted from Excel says which columns it was read from, with the first customer as the proof.
   const read=get('read'), says=async()=>(await read.innerText()).replace(/\s+/g,' ').trim();
   assert.ok(await read.isHidden(),'plain lines have no columns');
@@ -433,6 +450,7 @@ try {
     await Promise.all([answer,get('create').click()]);
   };
   const fit=async desc=>{
+    assert.deepEqual(await p.evaluate(wrongBadgesIn,'#gcoModal'),[],desc+' badges');
     const spill=await p.locator('#gcoModal').evaluate(el=>[el,...el.querySelectorAll('.gco-modal,.gco-body,.gco-invites,.gco-row,.gco-review,.gco-acts,.gco-who,.gco-phone,.gco-state,.btn,.gco-chip')]
       .filter(e=>e.clientWidth && e.scrollWidth > e.clientWidth+3).map(e=>[e.className,e.scrollWidth,e.clientWidth]));
     assert.deepEqual(spill,[],desc);
