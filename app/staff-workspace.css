@@ -1241,7 +1241,7 @@
     .ws-staff #view :is(.gc-live-wh-hero-actions,.customer-control-hero .actions,.gc-fin-heading .actions,.gc-fin-links) .btn {
       width:100%!important; grid-column:auto!important; padding:8px 7px!important; min-width:0!important; height:auto!important;
     }
-    .ws-staff #view :is(.gc-live-wh-hero-actions,.customer-control-hero .actions,.gc-fin-heading .actions,.gc-fin-links,[data-biz-tools]) .btn:last-child:nth-of-type(odd) {
+    .ws-staff #view :is(.gc-live-wh-hero-actions,.customer-control-hero .actions,.gc-fin-heading .actions,[data-biz-tools]) .btn:last-child:nth-of-type(odd) {
       grid-column:1/-1!important;
     }
   }
@@ -1635,6 +1635,194 @@
    (gc-final-ui-20260927.css) covered it in both themes. */
 @layer staff-workspace {
   html .ws-staff #gcoModal .gco-wa { background:linear-gradient(135deg,#5ee3a0,#25d366)!important; color:#03200f!important }
+}
+
+/* The shipment register is the working ledger. Keep finance shortcuts in
+   reach when a branch has hundreds of customers or a long invoice history. */
+@layer staff-workspace {
+  /* A horizontal scrollbar guard must not make the body the vertical
+     scroll container. Dialog scroll locks still take precedence. */
+  body.ws-staff:has(#view[data-gc-view=finance]) { overflow-x:clip!important }
+  .ws-staff #view[data-gc-view=finance] { --fin-due:#ffca82; --fin-jump:78px }
+  html[data-gc-theme=light] .ws-staff #view[data-gc-view=finance] { --fin-due:#874100 }
+  .ws-staff #view[data-gc-view=finance] #financeTop {
+    scroll-margin-top:calc(var(--fin-jump) + env(safe-area-inset-top))!important;
+    gap:12px!important; margin:8px 0 0!important; padding:0 0 8px!important; border:0!important;
+  }
+  .ws-staff #view #financeTop .gc-fin-title {
+    display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px;
+  }
+  .ws-staff #view #financeTop .gc-fin-title :is(h1,p) { margin:0!important }
+  .ws-staff #view #financeTop [data-balance-summary] {
+    margin:0!important; gap:10px!important; align-items:stretch!important;
+    grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  }
+  .ws-staff #view[data-gc-view=finance] #financeTop [data-balance-summary] .kpi {
+    display:flex!important; flex-direction:column!important; align-items:stretch!important; justify-content:start!important;
+    gap:4px!important; padding:13px 16px!important; border-radius:14px!important; height:auto!important;
+    margin:0!important; min-height:0!important; width:100%!important; font-family:inherit!important;
+    text-align:start!important; overflow-wrap:anywhere!important; box-sizing:border-box!important;
+  }
+  .ws-staff #view #financeTop [data-balance-summary] .kpi > span {
+    display:flex!important; gap:6px!important; align-items:baseline!important; justify-content:space-between!important;
+    color:var(--ws-muted)!important; line-height:1.45!important; font-size:14px!important; font-weight:600!important;
+  }
+  .ws-staff #view #financeTop [data-balance-summary] i {
+    font:700 15px/1 system-ui; color:var(--ws-brand)!important;
+  }
+  .ws-staff #view #financeTop [data-balance-summary] .kpi small {
+    font-size:13px!important; color:var(--ws-muted)!important; line-height:1.45!important; font-weight:500!important;
+  }
+  .ws-staff #view #financeTop [data-balance-summary] .kpi :is(strong,bdi,small) {
+    margin:0!important; overflow-wrap:anywhere!important; white-space:normal!important; font-variant-numeric:tabular-nums;
+  }
+  .ws-staff #view #financeTop [data-balance-summary] .kpi strong {
+    font-size:clamp(18px,1.7vw,25px)!important; line-height:1.32!important;
+  }
+  .ws-staff #view #financeTop button[data-balance-filter] { cursor:pointer!important }
+  .ws-staff #view #financeTop [data-balance-filter=owing] { --fin-tone:var(--fin-due) }
+  .ws-staff #view #financeTop [data-balance-filter=credit] { --fin-tone:var(--ws-brand) }
+  .ws-staff #view[data-gc-view=finance] #financeTop [data-balance-summary] :is([data-balance-filter=credit],[data-balance-filter=owing]) {
+    background:color-mix(in srgb,var(--fin-tone) 7%,var(--ws-panel))!important;
+    border-color:color-mix(in srgb,var(--fin-tone) 32%,var(--ws-line))!important;
+  }
+  .ws-staff #view #financeTop :is([data-balance-filter=credit],[data-balance-filter=owing]) :is(strong,strong bdi,i) {
+    color:var(--fin-tone)!important;
+  }
+  .ws-staff #view #financeTop [data-balance-filter]:is(:hover,:focus-visible),
+  .ws-staff #view #financeCustomerCard .gc-fin-account:focus-visible {
+    outline:2px solid var(--ws-focus)!important; outline-offset:1px!important;
+  }
+  .ws-staff #view #financeTop [data-price-notice] { padding:8px 13px!important; margin:0!important; min-height:44px!important }
+  .ws-staff #view[data-gc-view=finance] #financeTop .actions { gap:8px!important }
+  .ws-staff #view[data-gc-view=finance] .gc-fin-links {
+    position:sticky!important; top:0!important; z-index:6!important; align-items:center!important;
+    flex-wrap:nowrap!important; gap:6px!important; padding:calc(6px + env(safe-area-inset-top)) 0 6px!important;
+    background:var(--ws-bg)!important; margin:0!important; border-bottom:1px solid var(--ws-line)!important;
+  }
+  .ws-staff #view[data-gc-view=finance] .gc-fin-links .btn {
+    border-radius:10px!important; line-height:1.4!important; padding:7px 10px!important; min-height:44px!important;
+    max-width:100%!important; min-width:0!important; height:auto!important; overflow-wrap:anywhere!important;
+  }
+  .ws-staff #view[data-gc-view=finance] .gc-fin-links .btn[data-fin-top] {
+    display:grid!important; place-items:center!important; flex:none!important; width:44px!important;
+    grid-column:auto!important; margin-inline-start:auto!important; padding:0!important;
+  }
+  .ws-staff #view .gc-fin-links #finJump { display:none!important }
+  .ws-staff #view[data-gc-view=finance] :is(.gc-fin-card,#gc-branch-cash-module,#gcInvoiceHistoryPanel,#financePrior) {
+    scroll-margin-top:calc(var(--fin-jump) + env(safe-area-inset-top))!important;
+  }
+  .ws-staff #view[data-gc-view=finance] :is(button,input,select,summary,[tabindex]) {
+    scroll-margin-block:calc(var(--fin-jump) + env(safe-area-inset-top)) 96px;
+  }
+  .ws-staff #view[data-gc-view=finance] .gc-fin-card {
+    padding:16px!important; border-radius:var(--ws-radius)!important; color:var(--ws-text)!important;
+    background:var(--ws-panel)!important; border:1px solid var(--ws-line)!important; box-shadow:var(--ws-card-shadow)!important;
+  }
+  .ws-staff #view .gc-fin-card .card-head { gap:8px!important; padding-block:0 10px!important; margin:0!important }
+  .ws-staff #view .gc-fin-card .card-head>div { min-width:0!important; flex:1 1 140px!important }
+  .ws-staff #view .gc-fin-card .card-head p { margin:5px 0 0!important; color:var(--ws-muted)!important; line-height:1.55!important }
+  .ws-staff #view .gc-fin-card .card-head>.pill { align-self:start; background:var(--ws-wash)!important; color:var(--ws-brand)!important; font-size:13px!important }
+  .ws-staff #view .gc-fin-card .gc-fin-toolbar {
+    gap:8px!important; margin:12px 0!important; padding:0!important;
+  }
+  .ws-staff #view .gc-fin-card .gc-fin-toolbar .btn {
+    min-height:44px!important; margin:0!important; height:auto!important; font-size:14px!important;
+  }
+  .ws-staff #view .gc-fin-card .gc-fin-toolbar :is(#finCustomerCsv,#finCsv),
+  .ws-staff #view #financeCustomerCard .gc-fin-account {
+    background:var(--ws-wash)!important; color:var(--ws-brand)!important; border:1px solid var(--ws-line)!important;
+  }
+  .ws-staff #view #finCustomerTotals:not([hidden]) {
+    display:flex; flex-wrap:wrap; align-items:center; gap:4px 20px; margin:0 0 12px;
+    background:var(--ws-surface); border:1px solid var(--ws-line); border-radius:12px; padding:10px 12px;
+    color:var(--ws-text); font-size:14px; line-height:1.55; overflow-wrap:anywhere;
+  }
+  .ws-staff #view #finCustomerTotals span { display:flex; flex-wrap:wrap; gap:3px 10px; color:var(--ws-muted)!important }
+  .ws-staff #view #finCustomerTotals b { color:var(--ws-text)!important }
+  .ws-staff #view #financeCustomerRows .gc-fin-due bdi { color:var(--fin-due)!important; font-weight:750!important }
+  .ws-staff #view #financeCustomerRows .gc-fin-credit bdi { color:var(--ws-brand)!important; font-weight:750!important }
+  .ws-staff #view #financeCustomerRows td small { font-size:12px!important; line-height:1.45!important; color:var(--ws-muted)!important }
+  @media(max-width:1370px) {
+    .ws-staff #view[data-gc-view=finance] .gc-fin-links {
+      display:grid!important; grid-template-columns:minmax(0,1fr) 44px!important; gap:8px!important;
+    }
+    .ws-staff #view[data-gc-view=finance] .gc-fin-links [data-fin-target] { display:none!important }
+    .ws-staff #view .gc-fin-links #finJump {
+      appearance:auto!important; display:block!important; min-height:44px!important; width:100%!important; min-width:0!important;
+      margin:0!important; background-color:var(--ws-panel)!important; color:var(--ws-text)!important;
+      border:1px solid var(--ws-line)!important; border-radius:10px!important; padding-inline:12px!important; font-size:16px!important;
+    }
+  }
+  @media(max-height:450px) {
+    .ws-staff #view[data-gc-view=finance] .gc-fin-links { position:static!important }
+  }
+  @media(max-width:1280px) {
+    .ws-staff #view #financeTop [data-balance-summary] { gap:8px!important }
+    .ws-staff #view .gc-fin-card .gc-fin-grid :is(#financeCustomerRows,#financeRows,#financeCostsRows) {
+      grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))!important;
+    }
+    .ws-staff #view .gc-fin-card :is(#financeCustomerRows,#financeRows,#financeCostsRows) tr {
+      display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important;
+      gap:7px 12px!important; align-content:start!important; align-items:start!important;
+      background:var(--ws-bg)!important; border:1px solid var(--ws-line)!important; border-radius:13px!important;
+      box-sizing:border-box!important; padding:12px!important;
+    }
+    .ws-staff #view .gc-fin-card :is(#financeCustomerRows,#financeRows,#financeCostsRows) :is(td[colspan],td:last-child:nth-child(odd)) {
+      grid-column:1/-1!important;
+    }
+    .ws-staff #view .gc-fin-card :is(#financeCustomerRows,#financeRows,#financeCostsRows) tr td[data-label] {
+      display:block!important; margin:0!important; padding:0!important; line-height:1.4!important; min-width:0!important;
+      overflow-wrap:anywhere!important; font-size:14px!important; font-weight:600!important; color:var(--ws-text)!important;
+    }
+    .ws-staff #view .gc-fin-card :is(#financeCustomerRows,#financeRows,#financeCostsRows) tr td[data-label]::before {
+      color:var(--ws-muted)!important; line-height:1.45!important; font-size:12px!important; font-weight:500!important;
+    }
+    .ws-staff #view #financeCustomerRows tr td[data-label]:first-child::before,
+    .ws-staff #view #financeRows tr td[data-label]:last-child:has(button)::before { display:none!important }
+    .ws-staff #view #financeCustomerRows tr td:nth-child(-n+2) { align-self:center!important }
+    .ws-staff #view #financeRows tr td:last-child button { width:100%!important; min-height:44px!important }
+    .ws-staff #view .gc-fin-card #financeCustomerRows tr td[data-label]:nth-child(n+7) {
+      border-top:1px solid var(--ws-line)!important; padding-top:7px!important; font-size:16px!important;
+    }
+  }
+  @media(max-width:740px) {
+    .ws-staff #view[data-gc-view=finance] #financeTop { gap:9px!important; padding:0 0 5px!important }
+    .ws-staff #view #financeTop .gc-fin-title {
+      margin:0!important; position:absolute!important; width:1px!important; height:1px!important; clip-path:inset(50%)!important; overflow:hidden!important;
+    }
+    .ws-staff #view #financeTop [data-balance-summary] { grid-template-columns:repeat(2,minmax(0,1fr))!important }
+    .ws-staff #view[data-gc-view=finance] #financeTop [data-balance-summary] .kpi {
+      gap:3px!important; padding:10px 11px!important; border-radius:12px!important;
+    }
+    .ws-staff #view #financeTop [data-balance-summary] .kpi > span { font-size:13px!important }
+    .ws-staff #view #financeTop [data-balance-summary] .kpi small { font-size:12px!important }
+    .ws-staff #view #financeTop [data-balance-summary] .kpi strong { font-size:clamp(16px,4.4vw,20px)!important }
+    .ws-staff #view[data-gc-view=finance] #financeTop .actions { gap:6px!important }
+    .ws-staff #view[data-gc-view=finance] #financeTop .actions .btn {
+      padding:7px 6px!important; min-height:44px!important; line-height:1.45!important; white-space:normal!important;
+    }
+    .ws-staff #view[data-gc-view=finance] .gc-fin-card { padding:12px!important; margin-block:10px!important }
+    .ws-staff #view .gc-fin-card .card-head p { font-size:13px!important }
+    .ws-staff #view :is(#financeCard,#financeCustomerCard) .gc-fin-toolbar {
+      display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    }
+    .ws-staff #view :is(#financeCard,#financeCustomerCard) .gc-fin-toolbar :is(label,.btn) {
+      min-width:0!important; width:100%!important; max-width:100%!important; grid-column:auto!important;
+      white-space:normal!important; line-height:1.45!important;
+    }
+    .ws-staff #view :is(#financeCard,#financeCustomerCard) .gc-fin-toolbar :is(select,input[type=search],p) {
+      grid-column:1/-1!important; min-width:0!important; max-width:100%!important; width:100%!important;
+    }
+    .ws-staff #view #financeCard .gc-fin-toolbar input[type=date] {
+      min-width:0!important; width:100%!important; max-width:100%!important; padding-inline:5px!important; box-sizing:border-box!important;
+    }
+    .ws-staff #view #finCustomerTotals:not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 12px }
+    .ws-staff #view #finCustomerTotals strong { grid-column:1/-1 }
+    .ws-staff #view #finCustomerTotals span { display:grid; font-size:13px; gap:2px }
+    .ws-staff #view #finCustomerTotals b { font-size:14px; overflow-wrap:anywhere }
+    .ws-staff #view #finCustomerTotals [data-unpriced] { display:flex; grid-column:1/-1; align-items:baseline; gap:6px }
+  }
 }
 
 /* On paper the page behind is white in both themes: under the account of a customer, the list of a load, the monthly report
