@@ -436,6 +436,17 @@
     return 'چوونەژوورەوە سەرکەوتوو نەبوو. دووبارە هەوڵ بدەوە یان پەیوەندی بە پشتیوانی بکە.';
   };
 
+  // 1005, gc1005, GC 1005 and the digits of a Kurdish keyboard are all GC-1005.
+  const gcCode = (value) => value.trim().normalize('NFKC').replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 15))
+    .toUpperCase().replace(/[\s–—−-]+/g, '-').replace(/^(?:GC-?)?(?=\d)/, 'GC-');
+  // Staff see at once who writes: the code that was typed, or a name left to be written.
+  const onLoginHelp = (event) => {
+    const typed = byId('loginId').value.trim();
+    const text = uiText('سڵاو، دەمەوێ بچمە ژوورەوەی هەژمارەکەم لە Globall Cloud.') + '\n'
+      + (typed && !typed.includes('@') ? uiText('کۆدی من: ' + gcCode(typed)) : uiText('ناوم:') + ' ');
+    event.currentTarget.href = SUPPORT_WHATSAPP + '?text=' + encodeURIComponent(text);
+  };
+
   // GC codes sign in through the dedicated Edge Function, which returns a
   // regular Supabase session that is stored with setSession.
   const signIn = async (identifier, password) => {
@@ -444,7 +455,7 @@
       if (error) throw error;
       return;
     }
-    const code = identifier.trim().replace(/\s+/g, '-').toUpperCase();
+    const code = gcCode(identifier);
     const response = await fetch(fnUrl('customer-gc-login'), {
       method: 'POST',
       headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
@@ -492,10 +503,7 @@
   };
   const activateTemporary = 'ئێستا نەتوانرا لینکەکە بپشکنرێت. لێرە دووبارە هەوڵ بدەوە یان لینکی ئەسڵی لە WhatsApp بکەرەوە.';
   const activateUnconfirmed = 'دانانی وشەی نهێنی پشتڕاست نەکرایەوە. پێش هەوڵێکی تر لینکەکە بپشکنەوە. ئەگەر بەکارهاتبوو، بە کۆدی GC و وشەی نهێنییە نوێیەکەت بچۆ ژوورەوە.';
-  const clearActivationPassword = () => {
-    byId('activatePassword').value = '';
-    byId('activateConfirm').value = '';
-  };
+  const clearActivationPassword = () => { byId('activatePassword').value = ''; };
   // Only a read-only link check can be retried. A lost response to a
   // password change does not tell us whether the change was committed.
   const activateStop = (message, retry = false) => {
@@ -551,7 +559,8 @@
       if (activation.token !== token || byId('activateForm').hidden) return;
       if (!confirmed) return activationProblem(status, payload?.code);
       activation.gc = payload.gc_code;
-      byId('activateCode').textContent = activation.gc;
+      byId('activateCode').value = activation.gc;
+      byId('activateCode').size = activation.gc.length;
       byId('activateName').textContent = payload.name || '';
       byId('activateWho').hidden = false;
       byId('activateFields').hidden = false;
@@ -570,7 +579,6 @@
     const password = byId('activatePassword').value;
     if (password.length < ACTIVATE_MIN) { setMsg(msg, ACTIVATE_ERRORS.short_password, 'error'); byId('activatePassword').focus(); return; }
     if (password.length > 128) { setMsg(msg, ACTIVATE_ERRORS.long_password, 'error'); return; }
-    if (password !== byId('activateConfirm').value) { setMsg(msg, 'دووبارەکردنەوەی وشەی نهێنی هاوتا نییە.', 'error'); byId('activateConfirm').focus(); return; }
     if (password.trim().toUpperCase() === activation.gc) { setMsg(msg, ACTIVATE_ERRORS.weak_password, 'error'); return; }
     busy(button, true);
     setMsg(msg, '');
@@ -3838,6 +3846,7 @@
     document.addEventListener('reset', (e) => { window.setTimeout(() => e.target.querySelectorAll?.('.file-pick input[type="file"]').forEach(syncFilePick), 0); }, true);
     byId('authTabs').addEventListener('keydown', authTabKeys);
     byId('loginForm').addEventListener('submit', onLogin);
+    byId('loginHelp').addEventListener('click', onLoginHelp);
     byId('trackForm').addEventListener('submit', onTrack);
     ['loginId', 'loginPassword', 'trackId'].forEach((id) => byId(id).addEventListener('input', (e) => {
       e.target.removeAttribute('aria-invalid');

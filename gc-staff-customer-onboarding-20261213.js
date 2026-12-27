@@ -401,6 +401,7 @@
         '<textarea id="gcoPaste" class="field gco-paste" data-gco-paste data-gco-autofocus rows="6" dir="ltr" spellcheck="false" placeholder="GC-370   0750 123 4567&#10;GC-371, +971 50 123 4567&#10;372	07701234567"></textarea>' +
         '<label class="gco-check"><input type="checkbox" data-gco-overwrite> ئەگەر کڕیار ژمارەیەکی تری هەبوو، بە ژمارەی نوێ بیگۆڕە</label>' +
         '<div class="gco-actions"><button type="button" class="btn primary" data-gco-preview>پشکنینی لیست</button><span class="muted gco-count" data-gco-count></span></div>' +
+        '<p class="muted gco-count" data-gco-read hidden></p>' +
       '</section>' +
       '<section class="gco-result" data-gco-result aria-live="polite"></section>');
 
@@ -432,23 +433,32 @@
       $('[data-gco-preview]').disabled = flag || P.busy;
     };
 
-    const currentRows = () => {
-      if (P.source === 'file' && P.sheets.length && P.cols) return gridToRows(P.sheets[P.sheet].grid, P.cols);
+    // The rows of the list and, for a pasted table, the columns they were read from.
+    const currentList = () => {
+      if (P.source === 'file' && P.sheets.length && P.cols) return { rows: gridToRows(P.sheets[P.sheet].grid, P.cols) };
       const text = paste.value;
-      if (!text.trim()) return [];
+      if (!text.trim()) return { rows: [] };
       // Mixed delimiters are common when typing a list. Only treat it as
       // a table when every nonempty line is tabular or quoted.
       if (text.includes('\t') && (text.includes('"') || text.split(/\r?\n/).every(l => !l.trim() || l.includes('\t')))) {
         const grid = splitDelimited(text, '\t');
         const cols = guessColumns(grid);
-        if (cols.gcCol >= 0 && cols.phoneCol >= 0) return gridToRows(grid, cols);
+        if (cols.gcCol >= 0 && cols.phoneCol >= 0) return { rows: gridToRows(grid, cols), first: grid[cols.hasHeader ? 1 : 0] || [], cols };
       }
-      return linesToRows(text);
+      return { rows: linesToRows(text) };
     };
     const updateCount = () => {
-      let n;
-      try { n = currentRows().length; }
+      const read = $('[data-gco-read]');
+      read.hidden = true;
+      let list;
+      try { list = currentList(); }
       catch (err) { $('[data-gco-count]').textContent = err.message; return; }
+      const n = list.rows.length;
+      if (list.cols && n) {
+        const column = (title, j) => '<span>' + title + '</span> <bdi translate="no">' + (j + 1) + ': ' + esc(cellText(list.first[j]).slice(0, 40)) + '</bdi>';
+        read.innerHTML = column('ستوونی GC', list.cols.gcCol) + ' · ' + column('ستوونی مۆبایل', list.cols.phoneCol);
+        read.hidden = false;
+      }
       $('[data-gco-count]').textContent = n ? num(n) + ' دێڕ ئامادەیە' + (n > MAX_ROWS ? ' — زۆرترین ' + num(MAX_ROWS) + ' دێڕ لە یەک جاردا' : '') : '';
     };
 
@@ -599,7 +609,7 @@
     async function run(apply) {
       if (P.busy || P.reading || !current()) return;
       let rows;
-      try { rows = currentRows(); }
+      try { rows = currentList().rows; }
       catch (err) { invalidate(); toast(err.message, 'bad'); return; }
       const overwrite = $('[data-gco-overwrite]').checked;
       if (apply && (!sent || sent.overwrite !== overwrite || sent.source !== JSON.stringify(rows))) {

@@ -115,17 +115,19 @@ account window; `[data-gco-find]` beside `[data-gco-open=accounts]`; `.gc-more[a
 **Files:** Modify `index.html`, `app/portal.js`, `app/portal.css`, `app/messages-portal.js`; Test
 `tests/portal-activation.browser.mjs`.
 
-- [ ] Tests first: one password field; `#activateCode` is a read-only field with `autocomplete="username"` and the GC
+- [x] Tests first: one password field; `#activateCode` is a read-only field with `autocomplete="username"` and the GC
       code, before the password, in the same form; under the sign-in button one line and a WhatsApp button whose text
-      carries the code already typed, and none when nothing is typed; three languages; 320 px.
-- [ ] Implement. Commit.
+      carries the code already typed, and none when nothing is typed; three languages; 320 px. The code is found
+      however it is typed: `1005`, `gc1005`, `GC 1005` and the digits of a Kurdish keyboard are all `GC-1005`.
+- [x] Implement. Commit.
 
 ### Task 6: The phone list says what it read
 
 **Files:** Modify `gc-staff-customer-onboarding-20261213.js`, `app/messages-staff.js`; Test `tests/portal-invitations.browser.mjs`.
 
-- [ ] Test first: a table pasted from Excel names the column of the code and of the phone beside the number of lines.
-- [ ] Implement. Commit.
+- [x] Test first: a table pasted from Excel names the column of the code and of the phone under the number of lines,
+      each with the first customer as the proof. Plain lines, and a table with two phone columns, claim nothing.
+- [x] Implement. Commit.
 
 ### Task 7: Prove it
 

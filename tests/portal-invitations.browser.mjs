@@ -162,6 +162,20 @@ async function checkPhoneReview() {
   await paste.fill('GC-204   0750 123 4567\nGC-201, +971 50 123 4567\n202\t07701234567');
   await check();
   assert.deepEqual(queries.at(-1).rows.map(r=>r.gc_code),['GC-204','GC-201','202']);
+  // A table pasted from Excel says which columns it was read from, with the first customer as the proof.
+  const read=get('read'), says=async()=>(await read.innerText()).replace(/\s+/g,' ').trim();
+  assert.ok(await read.isHidden(),'plain lines have no columns');
+  await paste.fill('Name\tCode\tCity\tWhatsApp\nDemo\tGC-204\tErbil\t0750 123 4567\nTest\tGC-201\tDuhok\t0750 765 4321');
+  assert.equal(await says(),'GC column 2: GC-204 · Phone column 4: 0750 123 4567');
+  await check();
+  assert.deepEqual(queries.at(-1).rows,[{line:2,gc_code:'GC-204',phone:'0750 123 4567'},{line:3,gc_code:'GC-201',phone:'0750 765 4321'}]);
+  await setSiteLanguage(p,'ckb');
+  assert.equal(await says(),'ستوونی GC 2: GC-204 · ستوونی مۆبایل 4: 0750 123 4567');
+  await setSiteLanguage(p,'en');
+  await paste.fill('0750 123 4567\tGC-204\n0750 765 4321\tGC-201');
+  assert.equal(await says(),'GC column 2: GC-204 · Phone column 1: 0750 123 4567');
+  await paste.fill('Name\tCode\tPhone\tMobile\nDemo\tGC-204\t0750 123 4567\t0750 765 4321');
+  assert.ok(await read.isHidden(),'two phone columns: nothing is claimed');
   const csv=async text=>get('file').setInputFiles({name:'sheet.csv',mimeType:'text/csv',buffer:Buffer.from(text)});
   await csv('\ufeffGC,Name,Phone,Backup\r\n\r\nGC-204,"Demo, ""Quoted"" +12025550163",+12025550162,+12025550161');
   await q('[data-gco-example=phone]').filter({hasText:'+12025550162'}).waitFor();

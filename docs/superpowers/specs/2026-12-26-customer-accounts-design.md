@@ -79,13 +79,16 @@ Short, no emojis, in the language of the console:
 - Activation: one password field with the eye button. The GC code goes along as the user name, so the phone offers to
   save both and fills them in next time. The rule of 12 characters stays until the owner decides otherwise.
 - Sign-in: under the button one clear line, "هەژمارت نییە یان وشەی نهێنیت لەبیرچووە؟", and a WhatsApp button to
-  0750 757 7137 with a ready text that carries the GC code already typed.
+  0750 757 7137 with a ready text that carries the GC code already typed, or leaves the name to be written.
+- Sign-in finds the code however it is typed. Today `1005`, `gc1005` and the digits of a Kurdish keyboard are refused;
+  all 1,042 codes are `GC-` and a number, so a number alone is enough.
 
 ## Phone list
 
 Three spellings are read correctly: `+964 0750…` (today saved with a wrong extra 0), `9640750…` and the UAE number
 without its 0 (`5xxxxxxxx`), both refused today. An Iraqi mobile with a digit too few or too many is refused; none of
-the 231 numbers saved today is like that. The preview says which column it read as the code and which as the phone.
+the 231 numbers saved today is like that. A table pasted from Excel says
+under the number of lines which column was read as the code and which as the phone, with the first customer as the proof.
 
 ## Server (`account-admin`)
 
