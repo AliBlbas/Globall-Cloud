@@ -2829,7 +2829,8 @@ fixtures.staff = savedStaff
       line(7, 503, 3, { expected:1 }), line(8, 504, 3, { expected:1 }),         // signed in before; used a link
       line(9, 505, 3, { expected:1 }), line(10, null, 3, { expected:1 }),       // inactive; goods without a customer
       line(11, 506, 4, { expected:2, delivered_at:day(91) }),                   // handed over long ago
-      line(12, 507, 1, { expected:6 }), line(13, 508, 4, { expected:8, delivered_at:day(3) }),
+      line(12, 507, 1, { expected:7, boxes:6, shared:1 }),                      // one carton shared with somebody else
+      line(13, 508, 4, { expected:8, delivered_at:day(3), created_at:day(0) }), // registered last of all, and already handed over
       line(14, 502, 5, { expected:2 }), line(15, 502, 6, { expected:9 }),
     ]
     fixtures.__writes = []; fixtures.__authAdmin = []; fixtures.__timeRanges = true
@@ -2841,12 +2842,30 @@ fixtures.staff = savedStaff
     r.status === 200 && short.map((c) => c.gc_code).join() === 'GC-501,GC-502,GC-507,GC-508', JSON.stringify(short.map((c) => c.gc_code)))
   ok('each customer has their goods by exact place, in cartons, and in pieces when a line has no cartons',
     JSON.stringify(short[0]?.goods) === JSON.stringify([{ place:'erbil', cartons:129, pieces:0 }, { place:'way', cartons:12, pieces:7 }, { place:'dubai', cartons:3, pieces:0 }, { place:'delivered', cartons:5, pieces:0 }])
-    && JSON.stringify(short[1]?.goods) === JSON.stringify([{ place:'erbil', cartons:4, pieces:0 }, { place:'way', cartons:9, pieces:0 }, { place:'china', cartons:2, pieces:0 }]) && JSON.stringify(short[2]?.goods) === JSON.stringify([{ place:'dubai', cartons:6, pieces:0 }]), JSON.stringify(short.map((c) => c.goods)))
+    && JSON.stringify(short[1]?.goods) === JSON.stringify([{ place:'erbil', cartons:4, pieces:0 }, { place:'way', cartons:9, pieces:0 }, { place:'china', cartons:2, pieces:0 }]) && JSON.stringify(short[2]?.goods) === JSON.stringify([{ place:'dubai', cartons:7, pieces:0 }]), JSON.stringify(short.map((c) => c.goods)))
   ok('the short list carries the state the button needs', short[1]?.has_account === true && short[1].invite?.open === true && short[2]?.phone === null && short[0]?.has_account === false && short[0].invite === null)
   ok('a number of a customer outside the short list still counts as shared', short[3]?.shared_phone === true && short[0]?.shared_phone === false, JSON.stringify(short[3]))
   ok('the short list writes nothing and gives no Auth details away', !fixtures.__writes.length && !/last_sign_in|auth_user_id|u502/.test(JSON.stringify(r.body)))
-  r = await post('super_admin', 'invites', {})
-  ok('without with_goods the list of all customers is the one of before', r.body.customers.length === 10 && !r.body.customers.some((c) => 'goods' in c) && !fixtures.__authAdmin.some((a) => a.op === 'list' && a.page > 1))
+  // The home page of the console asks with a GET: opening a page only reads.
+  const listed = JSON.stringify(r.body), home = 'account-admin/?kind=customer&with_goods=1'
+  r = await call(aa, 'super_admin', home)
+  ok('the home page reads the same short list with a GET', r.status === 200 && JSON.stringify(r.body) === listed && !fixtures.__writes.length, JSON.stringify(r).slice(0, 300))
+  for (const who of ['admin', 'accountant', 'operations', 'warehouse']) { withGoods(); r = await call(aa, who, home); ok(`reading the short list with a GET is Super Admin only (${who} -> 403)`, r.status === 403 && !JSON.stringify(r.body).includes('GC-501') && !fixtures.__authAdmin.length, JSON.stringify(r).slice(0, 300)) }
+  for (const path of ['account-admin/?kind=customer', 'account-admin/?kind=customer&with_goods=0']) {
+    withGoods(); r = await call(aa, 'super_admin', path)
+    ok('any other GET for customers answers as before: ' + path, r.status === 200 && Array.isArray(r.body.items) && !('customers' in r.body) && !fixtures.__authAdmin.length, JSON.stringify(r).slice(0, 300))
+  }
+  // The database and Auth answer in pages of 1,000: the last carton and the last account count like the first.
+  withGoods()
+  fixtures.gc_erbil_receipt_lines = Array.from({ length:2300 }, (_, n) => line(n + 1, n < 2299 ? 501 : 503, 1, { expected:1, boxes:1 }))
+  fixtures.__authUsers = { ...Object.fromEntries(Array.from({ length:1200 }, (_, n) => ['x' + n, { id:'x' + n }])), u503:{ id:'u503', last_sign_in_at:day(2) } }
+  r = await post('super_admin', 'invites', { with_goods:true })
+  ok('more than 1,000 lines and more than 1,000 accounts are read to the end', JSON.stringify(r.body?.customers?.map((c) => [c.gc_code, c.goods])) === JSON.stringify([['GC-501', [{ place:'dubai', cartons:2299, pieces:0 }]]]), JSON.stringify(r.body?.customers?.map((c) => [c.gc_code, c.goods])))
+  withGoods()
+  for (const data of [{}, { with_goods:'yes' }]) {
+    r = await post('super_admin', 'invites', data)
+    ok('without with_goods the list of all customers is the one of before ' + JSON.stringify(data), r.body.customers.length === 10 && !r.body.customers.some((c) => 'goods' in c) && !fixtures.__authAdmin.some((a) => a.op === 'list'))
+  }
   fixtures.__dbError = 'gc_erbil_receipt_lines'; r = await post('super_admin', 'invites', { with_goods:true })
   ok('a list that cannot be read is an error, not an empty list', r.status === 500 && !('customers' in r.body), JSON.stringify(r)); delete fixtures.__dbError
   fixtures.__authAdminError = 'auth down'; r = await post('super_admin', 'invites', { with_goods:true })

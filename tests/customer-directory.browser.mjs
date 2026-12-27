@@ -35,7 +35,17 @@ const overrides = {
   'fn:cargo-loads': url => url.searchParams.get('view') === 'customer_activity' ? goods : {ok: true, loads: [], can: {money: true, rates: true, origins: ['dubai'], manage: true}},
   'fn:super-admin-control/': url => ({ok: true, customer: {id: url.searchParams.get('id'), gc_code: 'GC-103'}, history: {}, deletable: true}),
 };
+// The next reading of the customers waits for this, with the answer of the moment it was asked for.
+let hold;
 async function prepare(page) {
+  await page.route(/\/functions\/v1\/operations-v4\/\?kind=customers/, async route => {
+    if (!hold) return route.fallback();
+    const wait = hold, json = {items: structuredClone(list), count: list.length};
+    hold = null;
+    wait.asked();
+    await wait.gate;
+    return route.fulfill({headers: {'access-control-allow-origin': new URL(page.url()).origin}, json});
+  });
   await page.route(/\/functions\/v1\/account-admin\/?$/, async route => {
     const req = route.request();
     if (req.method() !== 'POST') return route.fallback();
@@ -96,6 +106,12 @@ const finish = async () => { assert.deepEqual(errors, []); await page.context().
 async function firstScreen() {
   await started({people: 1042});
   assert.equal(await words(headline()), '1,042 کڕیار · 231 ژمارەیان هەیە · 65 هەژماریان هەیە');
+  // Nothing is chosen: the number of customers is said once. A filter says how many it shows.
+  const shown = page.locator('#customerResultCount');
+  assert.equal(await words(shown), '');
+  await page.selectOption('#customerStatusFilter', 'linked');
+  assert.equal(await words(shown), '65 لە 1,042 کڕیار');
+  await page.selectOption('#customerStatusFilter', 'all');
   assert.equal(await rows().count(), 40);
   const at = {search: await top(page.locator('#customerSearch')), first: await top(rows().first()), second: await top(rows().nth(3)), page: await page.evaluate(() => document.documentElement.scrollHeight)};
   assert.ok(at.search < 330, 'the search stands on the first screen: ' + at.search);
@@ -137,6 +153,9 @@ async function shortRows() {
   assert.match(b, /GC-102/); assert.match(b, /بێ ژمارە/); assert.match(b, /نرخ/);
   assert.match(c, /GC-103/); assert.doesNotMatch(c, /بارەکان|ماوە|هەژمار|چالاک/, 'nothing is said about what a customer does not have');
   assert.match(d, /ناچالاک/);
+  const told = i => row(i).locator('td:visible').evaluateAll(l => l.map(e => e.dataset.label));
+  assert.deepEqual(await told(101), ['GC', 'ناو', 'پەیوەندی', 'بارەکان', 'ماوە', 'حالت', 'کۆنترۆڵ']);
+  assert.deepEqual(await told(103), ['GC', 'ناو', 'پەیوەندی', 'کۆنترۆڵ'], 'no loads and no debt: neither is mentioned');
   assert.match(await words(headline()), /1 ناچالاک$/);
   for (const text of [a, b, c, d]) assert.doesNotMatch(text, /واتساپ|گرووپ|بەڕێوەبەر|سڕینەوە|QR/);
   // The whole row opens the customer, the button too, and only once.
@@ -302,6 +321,7 @@ async function staysInPlace() {
   await page.locator('#gcoModal [data-gco-close]').click();
   await row(103).filter({hasText: 'هەژمار بەستراوە'}).waitFor();
   assert.equal(await page.locator('#customerSearch').inputValue(), '0750 987');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.customer), id(103), 'the cursor stays on the customer');
   // A number saved in that window as well.
   await search('GC-106');
   await row(106).locator('[data-customer]').click();
@@ -311,6 +331,20 @@ async function staysInPlace() {
   await page.locator('#gcoModal [data-gca-send]').waitFor();
   await page.locator('#gcoModal [data-gco-close]').click();
   await row(106).filter({hasText: '+9647504445566'}).waitFor();
+  // Two readings at the same time: the older answer comes last and undoes nothing.
+  let release, asked;
+  const waiting = new Promise(r => { asked = r; });
+  hold = {gate: new Promise(r => { release = r; }), asked};
+  await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gc:accounts-changed')); });
+  await waiting;
+  Object.assign(person(106), {phone: '+9647508887777'});
+  await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gc:accounts-changed')); });
+  await row(106).filter({hasText: '+9647508887777'}).waitFor();
+  const older = page.waitForResponse(/operations-v4\/\?kind=customers/);
+  release();
+  await (await older).finished();
+  await page.waitForTimeout(150);
+  assert.match(await words(row(106)), /\+9647508887777/);
   // The list cannot be read again: what is on the screen stays, and it is said.
   broken = true;
   await edit(106);
@@ -330,12 +364,16 @@ async function staysInPlace() {
 async function turning() {
   await started({people: 200});
   const pager = page.locator('.gc-directory-pages');
-  assert.ok(await top(pager) > await top(rows().last()), 'the pages are turned where the reader is');
-  await pager.scrollIntoViewIfNeeded();
-  await page.locator('[data-directory-next]').click();
-  assert.equal((await codes())[0], 141);
-  const seen = await rows().first().evaluate(e => { const r = e.getBoundingClientRect(); const head = document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0; return {top: Math.round(r.top), head: Math.round(head)}; });
-  assert.ok(seen.top >= seen.head - 2 && seen.top < 500, 'the next page starts at its top: ' + JSON.stringify(seen));
+  for (const [width, first] of [[390, 141], [1280, 181]]) {
+    await page.setViewportSize({width, height: 844});
+    assert.ok(await top(pager) > await top(rows().last()), 'the pages are turned where the reader is');
+    await pager.scrollIntoViewIfNeeded();
+    await page.locator('[data-directory-next]').click();
+    assert.equal((await codes())[0], first);
+    // The bar above has left the screen: the first customer stands at its top, with a little air.
+    const seen = await page.locator('.table-wrap:has(#customerRows)').evaluate(e => ({top: Math.round(e.getBoundingClientRect().top), bar: Math.round(document.querySelector('.topbar').getBoundingClientRect().bottom)}));
+    assert.ok(seen.bar <= 0 && seen.top >= 8 && seen.top <= 24, 'the next page starts at its top, ' + width + ': ' + JSON.stringify(seen));
+  }
   await finish();
   console.log('The next page starts at its top');
 }

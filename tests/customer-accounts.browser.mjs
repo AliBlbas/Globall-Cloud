@@ -62,8 +62,15 @@ const asked = action => calls.filter(c => c.action === action);
 // What happens to the next requests of one kind: a gate to wait for, a lost answer, another answer.
 const next = {};
 async function prepare(page) {
-  await page.route(/\/functions\/v1\/account-admin\/?$/, async route => {
+  await page.route(/\/functions\/v1\/account-admin\/?(\?.*)?$/, async route => {
     const req = route.request();
+    const headers = {'access-control-allow-origin': new URL(page.url()).origin};
+    const {search, searchParams} = new URL(req.url());
+    if (req.method() === 'GET' && searchParams.has('with_goods')) {
+      calls.push({action: 'waiting', data: search});
+      const {status, body} = await admin.get(search);
+      return route.fulfill({status, headers, json: body});
+    }
     if (req.method() !== 'POST') return route.fallback();
     const {kind, action, data} = req.postDataJSON() || {};
     if (kind !== 'customer' || !['invite', 'invites', 'import_phones'].includes(action)) return route.fallback();
@@ -74,7 +81,7 @@ async function prepare(page) {
     const result = await admin({kind, action, data});
     keep(action, data, result.body);
     if (plan.lost) return route.abort('internetdisconnected');
-    return route.fulfill({status: plan.status || result.status, headers: {'access-control-allow-origin': new URL(page.url()).origin}, json: plan.json || result.body});
+    return route.fulfill({status: plan.status || result.status, headers, json: plan.json || result.body});
   });
   await page.route('https://wa.me/**', r => r.abort());
   await page.addInitScript(() => {
@@ -144,6 +151,8 @@ async function theList() {
   assert.equal(await words(row(505)), 'GC-505 Customer 505 +9647500000505 کۆگای چین 6 کارتۆن · 1 دانە بەستەری ' + day(time(10)) + ' چیتر کار ناکات. ناردنەوە');
   assert.equal(await words(row(511)), 'GC-511 Customer 511 گەیەندراوە 2 کارتۆن ژمارەی نادروست: 12345 پاشەکەوت');
   assert.equal(await row(511).locator('input').inputValue(), '12345');
+  // The colour stands where there is something to do, not where a link is still valid.
+  assert.deepEqual(await Promise.all([501, 502, 504, 505].map(async i => (await send(i).getAttribute('class')).split(' ').includes('primary'))), [true, false, true, true]);
   assert.equal(asked('invite').length, 0, 'reading the list makes nothing');
   await finish();
   console.log('The list has customers with goods and no used account, each with the exact place and one button');
@@ -385,6 +394,9 @@ async function numbers() {
 
 async function search() {
   await started();
+  // The server answers in the order of registration, not of the GC numbers.
+  fixtures.customer_directory.reverse();
+  dir(509).phone = '+971501234567';
   await openList();
   await gesture(false);
   const field = q('[data-gco-q]');
@@ -400,7 +412,12 @@ async function search() {
   assert.equal(await words(q('[data-gca-lead]')), '20 لە 30 کڕیار پیشان دراون. گەڕانەکە وردتر بکە.');
   assert.deepEqual(await found('gc ٥٠٧', 1), [507]);
   assert.equal(await words(row(507)), 'GC-507 Customer 507 +9647500000507 ناردنی بەستەر');
-  assert.deepEqual(await found('0750 000 0501', 1), [501]);
+  assert.deepEqual(await found('gc 50', 0), [], 'a GC number is the whole number');
+  for (const text of ['0750 000 0501', '+964 750 000 0501', '00964 0750 000 0501', '750 000 0501', '0000501']) assert.deepEqual(await found(text, 1), [501], text);
+  for (const text of ['050 123 4567', '+971 50 123 4567', '009710501234567']) assert.deepEqual(await found(text, 1), [509], text);
+  assert.deepEqual(await found('75', 0), [], 'two digits are not looked for in the phone numbers');
+  assert.deepEqual(await found('customer 51', 3), [511, 510, 512], 'whoever has goods comes first, the others by number');
+  await found('0750 000 0501', 1);
   assert.equal(await words(row(501)), 'GC-501 Customer 501 +9647500000501 کۆگای هەولێر 129 کارتۆن لە ڕێگا 12 کارتۆن ناردنی بەستەر');
   assert.deepEqual(await found('GC-508', 1), [508]);
   assert.equal(await words(row(508)), 'GC-508 Customer 508 +9647500000508 ناچالاک');
@@ -411,6 +428,7 @@ async function search() {
   // A forgotten password: one question, then a link that says "new password".
   await found('GC-506', 1);
   assert.equal(await words(row(506)), 'GC-506 Customer 506 +9647500000506 هەژماری هەیە بەستەری نوێ');
+  assert.doesNotMatch(await send(506).getAttribute('class'), /primary/);
   const question = await answer(false, () => send(506).click());
   assert.equal(question, 'GC-506 هەژماری هەیە. بە بەستەری نوێ دەتوانێت وشەی نهێنیی نوێ دابنێت. بەستەرەکە دروست بکرێت؟');
   assert.equal(asked('invite').length, 0);
@@ -548,7 +566,7 @@ async function home() {
   await line().waitFor();
   // Everybody with goods and no used account, without 502: that link is still valid.
   assert.equal(await words(line()), 'هەژمار بۆ کڕیاران 5 کڕیار کاڵایان هەیە و بەستەری هەژماریان بۆ نەنێردراوە. ←');
-  assert.deepEqual(asked('invites').map(c => c.data), [{with_goods: true}]);
+  assert.deepEqual(calls, [{action: 'waiting', data: '?kind=customer&with_goods=1'}], 'opening the page only reads, and only once');
   assert.equal(await page.getByText('پەیوەستکردنی هەژماری کڕیار').count(), 0);
   assert.equal(await page.locator('.gc-customer-bridge-panel .pill.red').count(), 0);
   // One tap: the list opens over the page and nothing else changes.
@@ -556,20 +574,33 @@ async function home() {
   await q('[data-gca]').first().waitFor();
   assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('tab') || 'overview'), 'overview');
   await gesture(false);
-  const before = asked('invites').length;
   await send(501).click();
   await whatsapp(501).waitFor();
   await whatsapp(501).click();
   await closeList();
   await page.waitForFunction(() => /4 کڕیار/.test(document.querySelector('.gc-dashboard-priority [data-gco-open=accounts]')?.textContent));
-  assert.equal(asked('invites').length, before + 1, 'read once more, when the window closes, and not the whole page');
+  assert.equal(asked('waiting').length, 2, 'read once more, when the window closes, and not the whole page');
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.gcoOpen), 'accounts', 'the cursor comes back to the line');
+  // A link that was still on its way when its window was closed arrives while the list is open again: the
+  // page below draws its line anew, and closing brings the cursor back to the new one.
+  await line().click();
+  const release = gate('invite');
+  await send(505).click();
+  await row(505).getByText('چاوەڕێ بە…').waitFor();
+  await closeList();
+  await line().click();
+  await q('[data-gca]').first().waitFor();
+  release();
+  await whatsapp(505).waitFor();
+  await page.waitForFunction(() => /3 کڕیار/.test(document.querySelector('.gc-dashboard-priority [data-gco-open=accounts]')?.textContent));
+  await closeList();
+  assert.equal(await line().evaluate(e => e === document.activeElement), true, 'the cursor comes back to the new line');
   // Nobody is left: the line goes by itself.
   await line().click();
   await q('[data-gca]').first().waitFor();
-  fixtures.gc_erbil_receipt_lines = fixtures.gc_erbil_receipt_lines.filter(l => l.directory_customer_id === id(505));
-  await send(505).click();
-  await whatsapp(505).waitFor();
+  fixtures.gc_erbil_receipt_lines = fixtures.gc_erbil_receipt_lines.filter(l => l.directory_customer_id === id(504));
+  await answer(true, () => send(504).click());
+  await whatsapp(504).waitFor();
   await closeList();
   await priority().getByText('لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.').waitFor();
   assert.equal(await line().count(), 0);
@@ -577,8 +608,17 @@ async function home() {
   // Nobody else is asked, and nobody else sees it.
   await started({tab: 'overview', overrides: {'fn:staff-auth-verify': {authorized: true, staff: {...staffProfile(), role: 'admin'}}}});
   await priority().getByText('لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.').waitFor();
-  assert.equal(asked('invites').length, 0);
+  assert.deepEqual(calls, []);
   assert.equal(await line().count(), 0);
+  const appeared = await page.evaluate(async () => {
+    const added = [], watch = new MutationObserver(list => added.push(...list.flatMap(r => [...r.addedNodes].map(n => n.id))));
+    watch.observe(document.body, {childList: true});
+    await window.gcCustomerOnboarding.openAccounts();
+    await new Promise(r => setTimeout(r, 100));
+    return added.includes('gcoModal');
+  });
+  assert.equal(appeared, false, 'the list opens for Super Admin only, not even for a moment for others');
+  assert.deepEqual(calls, []);
   await finish();
   console.log('The home page says how many customers still need a link; one tap opens the list and the number follows');
 }
@@ -606,6 +646,11 @@ async function looks() {
     const small = await page.locator('#gcoModal').evaluate(el => [...el.querySelectorAll('button,input')].filter(e => e.offsetHeight && e.offsetHeight < 43.5).map(e => [e.className, e.offsetHeight]));
     assert.deepEqual(small, [], where + ' buttons to tap');
     assert.deepEqual(await page.evaluate(unreadableIn, '#gcoModal'), [], where + ' readable');
+    // The window looks like the page it opens from: one colour for the main button, no white boxes in the dark.
+    const paint = l => l.evaluate(e => { const c = getComputedStyle(e); return [c.backgroundImage, c.backgroundColor, c.color]; });
+    const main = page.locator('.customer-control-hero .btn.primary'), other = page.locator('.customer-control-hero .gc-more');
+    assert.deepEqual(await paint(send(504)), await paint(main), where + ' main button');
+    for (const plain of [q('[data-gco-close]'), q('[data-gca-send]:not(.primary)').first(), q('[data-gco-open=invites]')]) assert.deepEqual(await paint(plain), await paint(other), where + ' other buttons');
     const text = await q('.gco-modal').evaluate(el => {
       const copy = el.cloneNode(true);
       copy.querySelectorAll('[translate=no]').forEach(e => e.remove());

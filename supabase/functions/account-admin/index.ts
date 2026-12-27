@@ -1746,6 +1746,11 @@ Deno.serve(async (req) => {
     const url = new URL(req.url)
     if (req.method === 'GET') {
       const kind = normalizeKind(url.searchParams.get('kind'))
+      // The home page of the console counts who still needs an account: opening a page only reads.
+      if (kind === 'customer' && url.searchParams.get('with_goods') === '1') {
+        if (!isSuperAdmin) return json({ error: 'Only Super Admin can onboard customers' }, { status: 403 }, req)
+        return json(await listInvites(serviceClient, { with_goods: true }), {}, req)
+      }
       if (kind === 'receipt' && canReadOperations) return json(await listReceipts(serviceClient), {}, req)
       if (kind === 'customer_match' && canReadOperations) {
         const query = txt(url.searchParams.get('q') || url.searchParams.get('code'))

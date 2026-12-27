@@ -60,6 +60,8 @@ nobody has a manager, nobody is inactive, nobody has an email address, 5 have a 
 - A number is found however it is written: 0750…, 750…, +964 750…, 00964…, also for the Emirates.
 - After saving, the list stays as it was: same search, filter, order and page. A new link or number changes its row.
 - The pages of the list are turned at its end, where the reader is, and start at the top again.
+- The windows that open from this page have its buttons in both themes: one solid main colour, no white boxes in the dark.
+  Only WhatsApp keeps its green.
 
 ## The message
 
@@ -95,6 +97,7 @@ under the number of lines which column was read as the code and which as the pho
 - `invites {with_goods:true}` answers only active customers that have goods and no used account. Used = a link was used
   or the account signed in before. Each has `goods: [{place, cartons, pieces}]` with place `dubai`, `china`, `usa` (the
   warehouse the load leaves from), `way`, `erbil` or `delivered`, the same stages as the customer's own page. No names or numbers of others.
+  The staff home page reads the same list with `GET ?kind=customer&with_goods=1`, because opening a page must only read.
 - `invite {ids:[one], renew:true}` allows a customer who already activated an account; without `renew` it is refused as today.
 - Every check of today stays: Super Admin, review of code, phone and last link, shared numbers, 25 per call, activity log.
 

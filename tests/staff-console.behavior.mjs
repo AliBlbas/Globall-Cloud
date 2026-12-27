@@ -202,8 +202,8 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   let withGoods = []
   const accountCalls = []
   const listeners = new Set()
-  const api = async (kind, action, data) => {
-    if (kind === 'customer') { accountCalls.push([action, data]); if (withGoods instanceof Error) throw withGoods; return {ok: true, customers: withGoods} }
+  const request = async (...asked) => { accountCalls.push(asked); if (withGoods instanceof Error) throw withGoods; return {ok: true, customers: withGoods} }
+  const api = async kind => {
     reads.push(kind)
     if (kind === '?view=account_summary' || kind === 'finance') financeCalls++
     if (kind === 'log') auditCalls++
@@ -217,7 +217,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   }
   const context = {
     activeTabLoadId: 1, state: { tab: 'overview', staff: { id: 'fixture', role: 'operations' }, data: {} },
-    canViewFinance: () => finance, canViewAudit: () => audit, ops: api, account: api,
+    canViewFinance: () => finance, canViewAudit: () => audit, ops: api, account: api, request, FN: {account: 'account-admin'},
     document: { getElementById: () => view },
     updateBadges() {}, requestAnimationFrame: callback => setImmediate(callback),
     loadTab: (...args) => retries.push(args), number: String, money: n => '$' + n,
@@ -313,7 +313,8 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   check('Super Admin sees how many customers have goods and no open link, and one tap opens the list',
     row().includes('data-tone="warn"') && !row().includes('data-jump') && row().includes('<b>هەژمار بۆ کڕیاران</b>') &&
     row().includes('<small>2 کڕیار کاڵایان هەیە و بەستەری هەژماریان بۆ نەنێردراوە.</small>') && !calm(), row() || card('gc-dashboard-priority').slice(0, 600))
-  check('it asks for the customers with goods only', JSON.stringify(accountCalls) === JSON.stringify([['invites', {with_goods: true}]]), JSON.stringify(accountCalls))
+  check('it asks for the customers with goods only, with a GET: opening the page changes nothing',
+    JSON.stringify(accountCalls) === JSON.stringify([['account-admin', '/?kind=customer&with_goods=1']]) && !reads.includes('customer'), JSON.stringify(accountCalls))
   // A link was made in the window that is open over the page: read this one source again, nothing else.
   const audits = auditCalls
   withGoods = [waiting()]
@@ -334,23 +335,22 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   for (const listener of [...listeners]) listener()
   check('after leaving the page nothing listens or asks any more', listeners.size === 0 && accountCalls.length === 0)
   context.state.tab = 'overview'
-  // The page can be newer than the server: that answer has every customer and no goods.
-  withGoods = [{id: 'x', invite: null}, {id: 'y', invite: null}]
+  // The page can be newer than the server: that one answers with the whole customer directory.
+  const newer = context.request
+  context.request = async () => ({items: [{id: 'x', auth_user_id: null}, {id: 'y', auth_user_id: null}], kind: 'customer'})
   await show()
-  check('an older server gives no wrong number', calm())
+  check('an older server gives no wrong number', calm() && !view.innerHTML.includes('gc-dashboard-health'))
+  context.request = newer
   withGoods = Error('Load failed')
   await show()
   check('a source that failed is named with the others and makes no number', !row() && view.innerHTML.includes('gc-dashboard-health') && view.innerHTML.includes('<b>هەژمار بۆ کڕیاران</b>'))
   // Until the answer is here the page does not say that there is nothing to do.
   let release = () => {}
-  withGoods = []
-  const plain = context.account
-  context.account = (kind, ...rest) => kind === 'customer' ? new Promise(resolve => { release = () => resolve({customers: []}) }) : plain(kind, ...rest)
+  context.request = () => new Promise(resolve => { release = () => resolve({customers: []}) })
   await show()
   check('it waits for this source before it says that nothing is to do', !calm() && card('gc-dashboard-priority').includes('لە بارکردندایە'))
   release(); await flush()
   check('and says so afterwards', calm())
-  context.account = plain
 }
 
 // ---- The console offers the audit log to exactly the roles account-admin answers

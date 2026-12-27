@@ -219,6 +219,7 @@ async function signIn() {
     for (const width of [320,390]) {
       await page.setViewportSize({width,height:844});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),lang+' '+width);
+      await page.evaluate(()=>scrollTo(0,0));
       const box = await help.boundingBox();
       assert.ok(box.height>=44 && box.y+box.height<844,'on the first screen: '+JSON.stringify(box));
       assert.deepEqual(await page.evaluate(unreadableIn,'#loginPanel'),[],lang+' '+width);

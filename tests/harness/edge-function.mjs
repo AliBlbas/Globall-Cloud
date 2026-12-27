@@ -21,14 +21,15 @@ export async function edgeFunction(name) {
   await import('data:text/javascript;base64,' + Buffer.from(js + '\n//# sourceURL=' + name + '-fixture.mjs').toString('base64'));
   assert(handler);
   const own = handler;
-  // One POST as the given person; the stub reads who it is from the token.
-  return async (body, actor = 'super_admin') => {
+  // One request as the given person; the stub reads who it is from the token.
+  const ask = async (actor, query, init) => {
     globalThis.__token = actor;
-    const res = await own(new Request('https://example.invalid/functions/v1/' + name, {
-      method: 'POST',
-      headers: { origin: 'https://globallcloud.com', authorization: 'Bearer ' + actor, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
+    const res = await own(new Request('https://example.invalid/functions/v1/' + name + query, {
+      ...init, headers: { origin: 'https://globallcloud.com', authorization: 'Bearer ' + actor, 'content-type': 'application/json' },
     }));
     return { status: res.status, body: await res.json() };
   };
+  const post = (body, actor = 'super_admin') => ask(actor, '', { method: 'POST', body: JSON.stringify(body) });
+  post.get = (query, actor = 'super_admin') => ask(actor, query);
+  return post;
 }

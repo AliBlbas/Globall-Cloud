@@ -131,6 +131,6 @@ account window; `[data-gco-find]` beside `[data-gco-open=accounts]`; `.gc-more[a
 
 ### Task 7: Prove it
 
-- [ ] `npm test`, `npm run test:contracts`, all browser suites in Chromium, the changed ones in WebKit and in Chromium 141 with the CI address.
-- [ ] Mistakes put in on purpose for each rule above; each must be noticed.
-- [ ] Pictures of each screen looked at; before/after for the owner; draft PR; nothing goes live without the owner's yes.
+- [x] `npm test`, `npm run test:contracts`, all browser suites in Chromium, the changed ones in WebKit and in Chromium 141 with the CI address.
+- [x] Mistakes put in on purpose for each rule above; each must be noticed. (161 in the pages, 34 in the server function.)
+- [x] Pictures of each screen looked at; before/after for the owner; draft PR; nothing goes live without the owner's yes.

@@ -1014,7 +1014,7 @@
       ['tasks','ڕیزی کار',()=>account('task')],
       ...(canViewAudit() ? [['logs','Audit Log',()=>account('log')]] : []),
       // Who has goods and still needs an account: account-admin answers only Super Admin.
-      ...(actor?.role === 'super_admin' ? [['accounts','هەژمار بۆ کڕیاران',()=>account('customer','invites',{with_goods:true})]] : []),
+      ...(actor?.role === 'super_admin' ? [['accounts','هەژمار بۆ کڕیاران',()=>request(FN.account,'/?kind=customer&with_goods=1')]] : []),
       ...(canProcessInAppOutbox ? [['outbox','ڕیزی ئاگادارکردنەوە',()=>request(FN.controlPlane, '/?kind=outbox&limit=200')]] : [])
     ];
     const results = Object.fromEntries(feeds.map(([key])=>[key,{status:'pending'}]));

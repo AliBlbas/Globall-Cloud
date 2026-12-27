@@ -286,7 +286,7 @@
   #app .customer-control-table{display:block;min-width:0!important}
   #app .customer-control-table thead{display:none}
   #app .customer-control-table tbody>tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-  #app .customer-control-table td:before{content:attr(data-label)' '}
+  #app .customer-control-table td:before{content:attr(data-label)" "}
 }
 @media (max-width: 390px) {
   #app .customer-control-toolbar{gap:6px}

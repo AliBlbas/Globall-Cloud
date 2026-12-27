@@ -48,7 +48,7 @@
   }
   #app #view [data-directory-hint] {margin:0 0 12px; color:var(--ws-muted); font-size:14px; line-height:1.6}
   #app #view .gc-branch-only {display:none!important}
-  #app #view .table-wrap:has(.customer-control-table) {width:100%; max-width:100%; scroll-margin-block-start:96px}
+  #app #view .table-wrap:has(.customer-control-table) {width:100%; max-width:100%; scroll-margin-block-start:calc(12px + env(safe-area-inset-top))}
   #app #view table.customer-control-table {min-width:0!important; width:100%!important; max-width:100%!important; box-sizing:border-box!important}
   #app #view .customer-control-table :is(th,td) {
     padding:9px 10px!important; font-size:14px!important; line-height:1.55!important; vertical-align:middle!important; text-align:start!important;
@@ -1715,6 +1715,22 @@
    (gc-final-ui-20260927.css) covered it in both themes. */
 @layer staff-workspace {
   html .ws-staff #gcoModal .gco-wa { background:linear-gradient(135deg,#5ee3a0,#25d366)!important; color:#03200f!important }
+}
+
+/* Accounts, invitations and the phone list (#gcoModal) open from the customers page and look like it in
+   both themes: one solid main colour, and no white boxes in the dark theme. A highlighted, sent or
+   not yet allowed button keeps the look of gc-staff-customer-onboarding-20261213.css. */
+@layer staff-workspace {
+  html .ws-staff #gcoModal .btn:not(.primary,.is-sent,[data-gco-small],[data-gco-link-refresh]) {
+    background:var(--ws-panel)!important; color:var(--ws-text)!important; border-color:var(--invite-border,var(--ws-line))!important;
+  }
+  html .ws-staff #gcoModal .btn:not(.primary,.is-sent,[data-gco-small],[data-gco-link-refresh]):hover {
+    background:var(--ws-wash)!important; border-color:var(--ws-brand)!important;
+  }
+  html .ws-staff #gcoModal .btn.primary:not(.gco-wa,[data-gco-create]:disabled) {
+    background:#00777a!important; color:#fff!important; border-color:#00777a!important; box-shadow:none!important;
+  }
+  html .ws-staff #gcoModal .btn.primary:not(.gco-wa,:disabled):hover { background:#005f62!important; border-color:#005f62!important }
 }
 
 /* The shipment register is the working ledger. Keep finance shortcuts in

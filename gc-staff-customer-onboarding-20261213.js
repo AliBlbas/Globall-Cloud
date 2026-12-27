@@ -774,10 +774,12 @@
   function finder(text) {
     const q = ascii(text).trim().toLowerCase();
     const gc = /^gc[\s-]*(\d+)$/.exec(q);
-    const digits = q.replace(/\D/g, '').replace(/^(00964|964|0)(?=7)/, '');
+    // The same number however it is written: 0750…, 750…, +964 750…, 00964 0750…, also of the Emirates.
+    const local = (value) => value.replace(/\D/g, '').replace(/^(?:00)?(?:964|971)0?|^0(?=[1-9])/, '');
+    const digits = local(q);
     return (c) => !q || (gc ? c.gc_code === 'GC-' + gc[1]
       : String(c.gc_code || '').toLowerCase().includes(q) || String(c.name || '').toLowerCase().includes(q) ||
-        (digits.length >= 3 && String(c.phone || c.raw_phone || '').replace(/\D/g, '').includes(digits)));
+        (digits.length >= 3 && local(String(c.phone || c.raw_phone || '')).includes(digits)));
   }
 
   const inviteWords = {

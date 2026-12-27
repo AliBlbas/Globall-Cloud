@@ -153,6 +153,8 @@ async function checkPhoneReview() {
   await setSiteLanguage(p,'en');
   await p.locator('.customer-control-hero .gc-more').click();
   await p.locator('[data-gco-open=phones]').first().click();
+  await paste.waitFor();
+  assert.equal(await get('result').evaluate(e=>e.offsetHeight),0,'no empty box before there is a result');
   await paste.fill('GC-204 +12025550160 / +12025550161\nGC-204,GC-201,+12025550162');
   await check();
   assert.equal(await apply.isDisabled(),true);
@@ -166,6 +168,7 @@ async function checkPhoneReview() {
   const read=get('read'), says=async()=>(await read.innerText()).replace(/\s+/g,' ').trim();
   assert.ok(await read.isHidden(),'plain lines have no columns');
   await paste.fill('Name\tCode\tCity\tWhatsApp\nDemo\tGC-204\tErbil\t0750 123 4567\nTest\tGC-201\tDuhok\t0750 765 4321');
+  assert.ok(await read.isVisible());
   assert.equal(await says(),'GC column 2: GC-204 · Phone column 4: 0750 123 4567');
   await check();
   assert.deepEqual(queries.at(-1).rows,[{line:2,gc_code:'GC-204',phone:'0750 123 4567'},{line:3,gc_code:'GC-201',phone:'0750 765 4321'}]);
