@@ -1746,7 +1746,7 @@
     // ---- the counter and the lists ----
     const off = () => (finished ? ' disabled' : '');   // controls that add parcels are off once the scan is finished
     function drawStats() {
-      countEl.textContent = String(count);
+      if (countEl.textContent !== String(count)) countEl.textContent = String(count);
       const parts = [];
       if (queue.length) parts.push('<span class="gcb-chip">⏳ ' + U(queue.length) + ' دەنێردرێت</span>');
       if (held.size) parts.push('<span class="gcb-chip warn">⚠️ ' + U(held.size) + ' چاوەڕێی بڕیار</span>');
@@ -2151,7 +2151,8 @@
         m.inert = true;
         const ctl = await reader().live({
           parcels: true,
-          title: '📦 ' + (who0?.gc_code || who0?.name || '') + ' · بار ' + load.load_code,
+          title: (who0?.gc_code || who0?.name || '') + ' · بار ' + load.load_code,
+          intake: { customer: who0?.gc_code || who0?.name || '', load: load.load_code },
           hint: 'بارکۆد و کۆدی GC پێکەوە پیشان بدە.',
           onOther: symbols => {
             for (const s of symbols) {

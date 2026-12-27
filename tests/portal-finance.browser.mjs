@@ -101,6 +101,9 @@ try {
         return [document.documentElement.scrollWidth - innerWidth, overflow, isolated, controls];
       });
       assert.deepEqual(layout, [0, [], true, true], theme + ' ' + width);
+      assert.ok(await finance.locator('#finExport button').evaluateAll(buttons=>buttons.length===4 &&
+        buttons.every(b=>b.offsetHeight>=44 && b.scrollWidth<=b.clientWidth+1) &&
+        buttons.at(-1).querySelector('bdi')?.getClientRects().length===1), 'whole PDF label at '+width);
       assert.ok(await finance.locator('[data-fin-load-total]').evaluateAll(groups=>groups.length===3 && groups.every(group=>{
         const label=group.querySelector('small'), amount=group.querySelector('bdi');
         return label && amount && amount.getBoundingClientRect().top >= label.getBoundingClientRect().bottom;
@@ -123,6 +126,20 @@ try {
     assert.equal(await page.locator('#invoiceList [data-pay-invoice]').count(), 0);
     await page.locator('#finFilter').selectOption('due');
     assert.equal(await rows.count(), 3);
+    await page.locator('#finSearch').fill('ignore this search');
+    await page.locator('#finFilter').selectOption('paid');
+    await page.locator('[data-fin-go=due]').click();
+    assert.equal(await rows.count(),3);
+    assert.equal(await page.locator('#finSearch').inputValue(),'');
+    assert.equal(await page.locator('#finFilter').inputValue(),'due');
+    assert.equal(await page.locator('[data-fin-go=due] bdi').textContent(),'3');
+    await page.locator('[data-fin-go=loads]').click();
+    assert.ok(await page.locator('#finCargo').evaluate(el=>el===document.activeElement));
+    await page.locator('[data-fin-go=receipts]').click();
+    assert.equal(await page.locator('#finCargo .cargo-payments[open]').count(),1);
+    assert.ok(await page.locator('#finCargo summary').evaluate(el=>el===document.activeElement));
+    assert.deepEqual(calls,[], 'account shortcuts never start a payment');
+    await page.locator('#finCargo summary').click();
     await page.locator('#finSearch').fill('rcp-844');
     assert.equal(await rows.count(), 1);
     await rows.first().locator('.fin-link').click();
@@ -351,6 +368,7 @@ try {
   await page.locator('#finDue .fin-pending').waitFor();
   assert.ok(await normalSpacing('.fin-pending'), 'Awaiting-price text uses natural spacing');
   assert.ok(!/\$0|Nothing due/.test(await page.textContent('#finDue')));
+  assert.equal(await page.locator('[data-fin-go]').count(),0,'no shortcut to a missing section');
   assert.equal(await page.locator('#finCargo .fin-unpriced:visible').count(),1);
   payload.cargo_account = {lines:200,unpriced_lines:1,billed_usd:12,paid_usd:18,due_usd:-6,payments:[]};
   await page.reload();
@@ -367,6 +385,7 @@ try {
   assert.equal(await page.textContent('#finPaid'),'$1.50');
   assert.equal(await page.locator('#finCargo .fin-load-list').count(),0);
   assert.equal(await page.locator('#finCargo [data-fin-pdf]').count(),1);
+  assert.deepEqual(await page.locator('[data-fin-go]').evaluateAll(nodes=>nodes.map(x=>x.dataset.finGo)),['receipts']);
   assert.match(await page.locator('#kpiDue').textContent(),/\$1\.50/);
   assert.deepEqual(calls.map(c => c.action), ['create', 'status', 'cancel']);
   assert.deepEqual(errors, []);

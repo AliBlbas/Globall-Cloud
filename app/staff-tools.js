@@ -192,7 +192,8 @@
     if(!Number.isInteger(n)||n<0)return;
     el.dataset.erbilReview=String(n);
     const label=registry.get('erbil-requests').name();
-    el.textContent=label+(n?' · '+pick('بەدواداچوون','متابعة','Follow up')+' ('+n+')':'');
+    // Safari gives no click when the pressed words are replaced: they change inside the same text node.
+    el.firstChild.data=label+(n?' · '+pick('بەدواداچوون','متابعة','Follow up')+' ('+n+')':'');
   };
   const badges=()=>[...document.querySelectorAll('button[data-tool="erbil-requests"]')];
   const pendingCounts=new WeakMap();

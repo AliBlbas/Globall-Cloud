@@ -36,4 +36,4 @@ Files: `gc-staff-cargo-loads-20261211.js` (`newLoad`); test `cargo-responsive`.
 - [x] Tests first, build, break on purpose.
 
 ### Task 5: everything together
-- [ ] All Chromium suites, WebKit for the changed ones, `npm test`, contracts, pictures before and after, pull request as a draft.
+- [x] All Chromium suites, WebKit for the changed ones, `npm test`, contracts, pictures before and after, pull request as a draft.

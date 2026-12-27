@@ -64,8 +64,8 @@ A load was opened with a number that already existed; the answer was a short mes
 
 ## A load number that is already used
 
-- The form for a new load says so while the number is typed and offers "کردنەوەی بار 53". The server stays the judge: when it answers that the number exists
-  (somebody else opened it a moment ago), the list is read again and the form shows the same. "0" and "00" are two numbers; digits of a Kurdish keyboard are the same digits.
+- The form for a new load says so while the number is typed and offers "کردنەوەی بار 53". The server stays the judge: when somebody else opened that number
+  a moment ago, its answer names the load and the form offers it in the same way. "0" and "00" are two numbers; digits of a Kurdish keyboard are the same digits.
 - While the number is used, that offer takes the place of the button that opens a new load: one coloured button, and it always works.
 
 ## Words beside a number

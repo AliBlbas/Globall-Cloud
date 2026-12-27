@@ -5,7 +5,7 @@ import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
 
 const browser = await launchStaffBrowser();
-const posts = [];
+const posts = [], summaries = [];
 const field = (body, name) => body.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([^\\r]*)\\r\\n'))?.[1];
 const sampleCustomer = { id: 'c0000000-0000-4000-8000-000000000340', name: 'Test', gc_code: 'GC-340', is_active: true };
 const overrides = {
@@ -24,13 +24,15 @@ const overrides = {
         reason: field(body, 'scan_reason'), observed: field(body, 'label_gc'), decision: field(body, 'scan_decision'),
         carrier: field(body, 'carrier'), sentImage: body.includes('filename=') });
     }
-    // The server counts the parcels of a finished scan again; the page shows no summary whose count differs.
+    const result = cargoLoadsMock(url, req);
     if (req.method() === 'POST' && req.headers()['content-type']?.startsWith('application/json')) {
       const { action, data } = req.postDataJSON();
-      if (action === 'receive_summary') return { ok: true, parcels: data.trackings.length, customer: sampleCustomer,
-        item: { id: data.item_id, gc_code: 'GC-340', item_type: 'SHEIN', boxes: 0, pieces: data.trackings.length } };
+      if (action === 'receive_summary') {
+        summaries.push(data.trackings);
+        return { ...result, parcels: data.trackings.length };
+      }
     }
-    return cargoLoadsMock(url, req);
+    return result;
   },
 };
 
@@ -150,6 +152,9 @@ try {
   await page.locator('#glModal [data-live]').click();
   await page.waitForSelector('.gc-lr-live video');
 
+  const intake = page.locator('.gc-lr-intake .gc-lr-live-top');
+  assert.equal(await intake.locator('.gc-lr-live-title > bdi').textContent(), selected);
+  assert.equal(await intake.locator('.gc-lr-route bdi').textContent(), '54');
   if (trial) {
     const {runLabels,runBurst}=await import('./harness/parcel-run.mjs');
     const exercise = process.env.GC_PARCEL_RUN === 'burst' ? runBurst : runLabels;
@@ -165,6 +170,11 @@ try {
     await page.evaluate(lang => window.GCLocale.set(lang), language);
     assert.ok((await dialog.innerText()).includes(expected), await dialog.innerText());
     assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().bottom <= innerHeight));
+    assert.ok(await intake.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+      [...el.querySelectorAll('bdi, button:not([hidden])')].every(x => {
+        const r = x.getBoundingClientRect();
+        return r.width > 0 && r.left >= 0 && r.right <= innerWidth + 1 && x.scrollWidth <= x.clientWidth + 1;
+      })), 'legible GC, load and controls at ' + width);
     await shot(language + width);
   }
   console.log('✓ A printed GC mismatch blocks the first write and offers a safe default in all three languages');
@@ -544,6 +554,7 @@ try {
   await kept.waitFor();
   assert.equal(await kept.locator('.gcb-row').count(), 3, 'the list is still there after the scan');
   assert.match(await page.locator('#glModal .gcb-done .muted').innerText(), /Total for this item type on this load/);
+  assert.deepEqual(summaries.at(-1), posts.slice(from).map(p => p.code), 'only the five accepted parcels reach the summary');
   await shot('unread-summary');
   await page.locator('#glModal [data-close]').first().click();
 
