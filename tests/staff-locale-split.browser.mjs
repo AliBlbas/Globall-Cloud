@@ -2,10 +2,10 @@
 // one file at start, one file the first time another language is chosen, none to go back,
 // and a failed download is asked for once more, as other static files are.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, staffPage, assetOrigin, setSiteLanguage } from './harness/staff-page.mjs';
 
 const origin = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
-const served = await (await fetch(new URL('/staff-os-v5.html', origin))).text();
+const served = await (await fetch(new URL('/staff-os-v5.html', assetOrigin(origin)))).text();
 const tag = served.match(/<script src="\/app\/messages-loader\.js\?v=[^"]+"((?: data-gc-messages-(?:ckb|ar|en)="[^"]+")+)><\/script>/);
 assert.ok(tag, 'the Staff page loads its messages through the loader');
 const file = Object.fromEntries([...tag[1].matchAll(/data-gc-messages-(ckb|ar|en)="(\/app\/[^"?]+)\?v=/g)].map(([, code, path]) => [code, path]));
@@ -101,12 +101,17 @@ try {
     const { page, context, errors, tries } = await open({ fail: { [file.ar]: 2 } });
     await page.waitForFunction(() => window.GCLocale?.hasMessages);
     const title = await page.innerText('#pageTitle');
-    assert.equal(await page.evaluate(() => window.GCLocale.set('ar')), 'ckb', 'the page keeps its language');
+    // Observe completion in the page. Chromium may collect a Promise returned
+    // across CDP when a large language bundle is loaded.
+    await page.evaluate(() => { void window.GCLocale.set('ar').then(lang => { window.__attemptedLocale = lang; }); });
+    await page.waitForFunction(() => !!window.__attemptedLocale);
+    assert.equal(await page.evaluate(() => window.__attemptedLocale), 'ckb', 'the page keeps its language');
     assert.deepEqual(tries(file.ar), [null, '1']);
     assert.equal(await page.locator('[data-site-lang]:visible').inputValue(), 'ckb');
     assert.equal(await page.innerText('#pageTitle'), title);
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'ckb');
-    assert.equal(await page.evaluate(() => window.GCLocale.set('ar')), 'ar', 'a later choice tries again');
+    await setSiteLanguage(page, 'ar');
+    assert.equal(await page.locator('[data-site-lang]:visible').inputValue(), 'ar', 'a later choice tries again');
     assert.deepEqual(tries(file.ar), [null, '1', null]);
     assert.deepEqual(errors, []);
     await context.close();

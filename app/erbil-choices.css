@@ -143,3 +143,80 @@
 .gc-erbil .gce-file{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .gc-erbil .gce-file input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .gc-erbil .gce-file:focus-within{outline:2px solid var(--e-link);outline-offset:3px}
+
+/* Erbil outbound labels. Keep the receipt form and print-only options separate. */
+@font-face{font-family:GCIPrint;src:url('/vendor/fonts/vazirmatn-bold-33.0.3.ttf') format('truetype');font-weight:700;font-display:swap}
+.gc-erbil .gce-label-slot{display:grid;gap:8px;justify-items:stretch}
+.gc-erbil [data-label-open]{width:100%;border-color:var(--e-link);background:var(--e-tint)}
+.gc-erbil [data-label-open]::after{content:'+';font:600 20px/1 system-ui}
+.gc-erbil [data-label-open][aria-expanded=true]::after{content:'−'}
+.gc-erbil [data-label-editor]{display:grid;gap:12px;padding:12px;border:1px solid var(--e-rule);border-radius:13px;background:var(--e-tint);container-type:inline-size}
+.gc-erbil .gci-title{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.gc-erbil .gci-title bdi{font-size:13px;color:var(--e-sub)}
+.gc-erbil :is(.gci-body,.gci-settings,.gci-preview,.gci-export){display:grid;gap:10px;align-content:start;align-items:end}
+.gc-erbil .gci-settings{grid-template-columns:1fr}
+.gc-erbil .gci-full{grid-column:1/-1}
+.gc-erbil .gci-full[open] label{margin:6px 0}
+.gc-erbil .gci-full summary{display:flex;align-items:center;gap:6px;min-height:44px;list-style:none;font-size:14px;font-weight:650;color:var(--e-link);cursor:pointer}
+.gc-erbil .gci-full summary::-webkit-details-marker{display:none}
+.gc-erbil .gci-full summary::before{content:'+';font:600 18px system-ui}
+.gc-erbil .gci-full[open] summary::before{content:'−'}
+.gc-erbil [data-label-editor] [data-label-status]{font-size:14px}
+.gc-erbil [data-label-editor] .gci-settings select{padding-inline:5px}
+.gc-erbil [data-label-editor] .gci-settings label{font-size:14px}
+.gc-erbil [data-label-editor] [data-collect]{border-inline-start:3px solid var(--e-link);padding:6px 10px;text-align:center}
+.gc-erbil .gci-full strong{display:block;font-size:20px;text-align:center}
+.gc-erbil .gci-counter{display:grid;grid-template-columns:44px 1fr 44px;align-items:end;gap:6px}
+.gc-erbil .gci-counter label,.gc-erbil .gci-counter input[name=number]{text-align:center}
+.gc-erbil .gci-counter .gce-btn{height:46px;padding:4px;font-size:22px;direction:ltr}
+.gc-erbil .gci-preview .gce-check{font-size:14px;padding:9px;align-items:center}
+.gc-erbil .gci-export{grid-template-columns:repeat(auto-fit,minmax(min(136px,100%),1fr));align-items:stretch}
+.gc-erbil .gci-export .gce-btn{padding:10px 6px}
+.gc-erbil [data-label-art]:empty{display:none}
+.gc-erbil [data-label-art] svg.gci-paper{width:100%!important;max-width:min(300px,31vh)!important;height:auto!important;aspect-ratio:2/3;margin:auto;box-shadow:0 1px 9px #00163524}
+.gc-erbil [data-label-editor] [aria-invalid=true]{border-color:var(--gce-alert-ink,#ad4018)!important}
+@container(min-width:263px){
+  .gc-erbil .gci-settings{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gc-erbil .gci-export{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container(max-width:549px){
+  .gc-erbil .gci-preview:has([data-choice-one]:not([hidden])){grid-template-columns:146px minmax(0,1fr);gap:8px}
+  .gc-erbil .gci-preview [data-label-art]{grid-row:2;grid-column:1/-1}
+  .gc-erbil .gci-preview .gce-check{grid-row:1;grid-column:2;gap:5px;padding:5px;line-height:1.4;font-size:13px;min-height:46px}
+  .gc-erbil .gci-preview .gci-counter{grid-template-columns:42px 1fr 42px;gap:4px}
+  .gc-erbil .gci-preview .gci-counter input{padding-inline:2px}
+  .gc-erbil .gci-preview .gci-counter label span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .gc-erbil [data-label-art] svg.gci-paper{max-width:min(300px,27vh)!important}
+}
+@container(max-width:262px){
+  .gc-erbil .gci-preview:has([data-choice-one]:not([hidden])){grid-template-columns:1fr}
+  .gc-erbil .gci-preview .gce-check{grid-column:1;grid-row:2}
+  .gc-erbil .gci-preview [data-label-art]{grid-row:3}
+  .gc-erbil .gci-export{grid-template-columns:1fr 1fr;font-size:14px}
+}
+@container(min-width:550px){
+  .gc-erbil .gci-body{grid-template-columns:minmax(0,1fr) minmax(225px,40%);align-items:start;column-gap:22px;grid-template-rows:auto auto 1fr}
+  .gc-erbil .gci-preview{grid-row:1/4;grid-column:2}
+  .gc-erbil [data-label-status],.gc-erbil .gci-export{grid-column:1}
+  .gc-erbil [data-label-art] svg.gci-paper{max-width:288px!important}
+}
+/* The graphics and text must be black on white even in the dark console. */
+.gc-erbil svg.gci-paper,#gciThermalSheet svg.gci-paper{display:block;direction:ltr!important;background:white!important;filter:none!important;color-scheme:light;forced-color-adjust:none}
+.gci-paper text{font-family:GCIPrint,Vazirmatn,sans-serif!important;font-weight:700!important;unicode-bidi:isolate;text-shadow:none!important}
+#gciThermalSheet{display:none!important}
+@layer gcDeliveryPrint{
+  @media print{
+    html.gci-printing,html.gci-printing body{
+      display:block!important;position:static!important;inset:auto!important;transform:none!important;overflow:visible!important;
+      width:100mm!important;min-width:0!important;max-width:none!important;height:auto!important;max-height:none!important;min-height:0!important;
+      margin:0!important;padding:0!important;border:0!important;background:white!important;color-scheme:light!important}
+    html.gci-printing body>*:not(#gciThermalSheet),html.gci-printing dialog::backdrop,
+    html.gci-printing body::before,html.gci-printing body::after{display:none!important;content:none!important;background:transparent!important}
+    html.gci-printing #gciThermalSheet,html.gci-printing #gciThermalSheet>section,html.gci-printing #gciThermalSheet svg{
+      display:block!important;position:static!important;box-sizing:border-box!important;width:100mm!important;max-width:none!important;
+      margin:0!important;padding:0!important;background:white!important;box-shadow:none!important;border:0!important;
+      print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important}
+    html.gci-printing #gciThermalSheet>section,html.gci-printing #gciThermalSheet svg{height:150mm!important;break-inside:avoid}
+    html.gci-printing #gciThermalSheet>section+section{break-before:page;page-break-before:always}
+  }
+}

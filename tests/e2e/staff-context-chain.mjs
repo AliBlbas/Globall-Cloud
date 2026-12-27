@@ -29,7 +29,7 @@ try {
   const types={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2'}
   try{await r.fulfill({contentType:types[path.extname(file)]??'application/octet-stream',body:await fs.readFile(file)})}catch{await r.fulfill({status:404,body:'Not found'})}
  })
- await page.route('**/vendor/supabase*.js',r=>r.fulfill({contentType:'application/javascript',body:`window.__chainCalls=[];const row=${JSON.stringify(shipment)};window.supabase={createClient:()=>({from:()=>({select:()=>({eq:(column,value)=>({maybeSingle:async()=>{window.__chainCalls.push([column,value]);return {data:row[column]===value?row:null}}})})}),rpc:async(name,args)=>{window.__chainCalls.push([name,args.p_shipment_id]);return {data:[{event_type:"shipment_created",source_table:"shipments",source_id:row.id,payload:{},occurred_at:row.created_at},{event_type:"invoice",source_table:"shipment_invoices",source_id:"test-invoice",payload:{total:42},occurred_at:row.created_at}]};},auth:{getSession:async()=>({data:{session:{access_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,user:{id:row.id,email:'fixture@example.invalid'}}}}),signOut:async()=>({error:null}),mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:'aal1',nextLevel:'aal1'}})}}})};`}))
+ await page.addInitScript({content:`(() => {window.__chainCalls=[];const row=${JSON.stringify(shipment)};window.supabase={createClient:()=>({from:()=>({select:()=>({eq:(column,value)=>({maybeSingle:async()=>{window.__chainCalls.push([column,value]);return {data:row[column]===value?row:null}}})})}),rpc:async(name,args)=>{window.__chainCalls.push([name,args.p_shipment_id]);return {data:[{event_type:"shipment_created",source_table:"shipments",source_id:row.id,payload:{},occurred_at:row.created_at},{event_type:"invoice",source_table:"shipment_invoices",source_id:"test-invoice",payload:{total:42},occurred_at:row.created_at}]};},auth:{getSession:async()=>({data:{session:{access_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,user:{id:row.id,email:'fixture@example.invalid'}}}}),signOut:async()=>({error:null}),mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:'aal1',nextLevel:'aal1'}})}}})};})();`})
  await page.route('https://ahslifnthiwfkmaswjno.supabase.co/functions/v1/**',r=>{
    const u=new URL(r.request().url()), name=u.pathname.split('/')[3], kind=u.searchParams.get('kind')
    if (r.request().method()==='POST' && name!=='staff-auth-verify') writes.push(name)
@@ -57,7 +57,7 @@ try {
  assert.equal(await nav.locator('[data-mobile-tab=finance]').count(),role==='admin'?1:0)
  assert.equal(await nav.locator('[data-mobile-tab=alerts]').count(),0)
  await nav.locator('[data-mobile-tab=requests]').click()
- await page.locator('.gc-request-switch').getByText('ئاگادارییەکانی دوبەی').click()
+ await page.locator('.gc-request-switch').getByText('ئاگادارییەکان',{exact:true}).click()
  await page.locator('#gcDubaiAlertFilter').waitFor()
  assert.equal(await nav.locator('[data-mobile-tab=requests]').getAttribute('aria-current'),'page')
  await page.locator('.gc-request-switch').getByText('داواکارییەکان',{exact:true}).click()

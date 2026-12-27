@@ -28,7 +28,7 @@ export function createClient(url, key) {
     } } },
     from(table) {
       let rows = [...(fixtures[table] ?? [])]
-      let window = null
+      let window = null, exact = false
       // Inserted and updated values are returned by select()/single(), like PostgREST's return=representation.
       let inserted = null, patch = null
       // fixtures.__insertErrors = { table: [error, ...] } fails that many inserts into the table, in order.
@@ -38,10 +38,11 @@ export function createClient(url, key) {
       const shaped = () => inserted ? [{ id: 'new-' + table, ...inserted }] : patch ? rows.map(r => ({ ...r, ...patch })) : rows
       const slice = () => window ? shaped().slice(window[0], window[1] + 1) : shaped()
       const q = {
-        select() { return q }, order(col) { (fixtures.__orders ??= []).push({ table, col }); return q }, limit() { return q },
+        select(_fields, opt) { exact = opt?.count === 'exact'; return q }, order(col) { (fixtures.__orders ??= []).push({ table, col }); return q }, limit() { return q },
         is(col, val) { rows = rows.filter(r => val === null ? (r[col] === null || r[col] === undefined) : r[col] === val); return q },
         in(col, vals) { const set = new Set((vals ?? []).map(String)); rows = rows.filter(r => set.has(String(r[col]))); return q },
         range(from, to) { window = [from, to]; return q },
+        overlaps(col, vals) { rows = rows.filter(r => r[col]?.some(d => vals.includes(d))); return q },
         gte(col, value) {
           if (fixtures.__timeRanges) rows = rows.filter(r => String(r[col]) >= value)
           return q
@@ -76,6 +77,11 @@ export function createClient(url, key) {
             if (write) Object.defineProperty(write, 'rows', { value: [...rows], configurable: true })
             if (insertError) return res({ data: null, error: insertError })
             if (fixtures.__dbError === table) return res({ data: null, error: { message: 'relation "secret_table" does not exist' } })
+            if (exact) {
+              const page = slice(), total = shaped().length
+              if (fixtures.__page) return res(fixtures.__page(table, window, page, total))
+              return res({ data: page, count: total, error: null })
+            }
             return res({ data: slice(), error: null })
           }
           if (fixtures.__waitRead && !inserted && !patch) return fixtures.__waitRead(table).then(finish, reject)

@@ -4,7 +4,7 @@
 // with node tests/harness/dev-server.mjs 8788. In another terminal run
 // node tests/hardware-scanner.browser.mjs (or set GC_BROWSER_ENGINE=webkit).
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
 
 const browser = await launchStaffBrowser();
@@ -28,6 +28,32 @@ const overrides = {
 try {
   const {page, errors} = await staffPage(browser,{tab:'loads',overrides,width:390});
   await page.locator('[data-receive]').first().waitFor();
+  // The scanner's terminator must not finish intake while some labels still
+  // need a decision. This is a local dialog with no saved customer data.
+  for (const [lang, title] of [['en', 'Some parcels'], ['ar', 'بعض الطرود'], ['ckb', 'هەندێک پارسێل']]) {
+    await setSiteLanguage(page, lang);
+    await page.evaluate(() => {
+      window.finishResult = null;
+      void window.gcLabelReader.confirmFinish({held: 2, photos: 3, anchor: document.body})
+        .then(answer => { window.finishResult = answer; });
+    });
+    const dialog = page.locator('dialog[data-reason="finish"]');
+    await dialog.waitFor();
+    await page.waitForFunction(title => document.querySelector('#gcLrWarning')?.textContent.includes(title), title);
+    assert.deepEqual(await dialog.locator('bdi').allTextContents(), ['2', '3']);
+    const text = await dialog.innerText();
+    if (lang !== 'ckb') assert.doesNotMatch(text, /[ەێۆڕڵ]/);
+    if (lang === 'en') assert.doesNotMatch(text, /[ء-ۓ]/);
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.clientWidth <= innerWidth));
+    await dialog.locator('[data-decision=accept]').focus();
+    await page.keyboard.press('1');
+    await page.keyboard.press('Enter');
+    assert.ok(await dialog.isVisible());
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.finishResult === 'skip');
+    assert.equal(requests.length, 0);
+  }
+  console.log('Finish review returns to scanning on Escape and ignores the scanner suffix in all three languages.');
   await page.evaluate(() => window.gcCargoOps.erbilScan());
   const input = page.locator('#gcoScanCode');
   await input.waitFor();
