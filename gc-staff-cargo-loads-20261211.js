@@ -45,7 +45,7 @@
     } catch { return null; }
   })();
 
-  const S = { can: {}, loads: [], load: null, items: [], summary: null, typeCache: {}, mode: storedRoute?.mode || 'land', modeChosen: Boolean(storedRoute), origin: storedRoute?.origin || 'all', rateRoute: null, filter: 'all', q: '', selected: new Set(), loadId: null, want: null,
+  const S = { can: {}, loads: [], load: null, items: [], summary: null, typeCache: {}, mode: storedRoute?.mode || 'land', modeChosen: Boolean(storedRoute), origin: storedRoute?.origin || 'all', filter: 'all', q: '', selected: new Set(), loadId: null, want: null,
     // Set by gc-cargo-sections: the region a Cargo tab is locked to, where «back» returns, and the tab that owns this view.
     region: null, modeByRegion: {}, back: null, backLabel: '', ctx: null };
 
@@ -1894,52 +1894,245 @@
     }));
   }
 
-  async function ratesModal(route) {
-    const first = route || S.rateRoute || { origin: ROUTES[S.origin]?.includes(S.mode) ? S.origin : originsFor(S.mode)[0], mode: S.mode };
-    S.rateRoute = first;
-    const r = await api('?view=rates&origin=' + first.origin + '&mode=' + first.mode);
-    const can = r.can || S.can, edit = can.rates;
-    const card = r.types || [];
-    const unitL = unitName(r.billing_unit || (first.mode === 'sea' ? 'cbm' : 'kg'));
-    const routeTabs = '<div class="gl-rate-routes" role="group" aria-label="ڕێگا">' + allRoutes().map((x) => '<button type="button" class="btn' + (x.origin === first.origin && x.mode === first.mode ? ' primary' : '') + '" data-route="' + x.origin + '/' + x.mode + '">' + esc(MODE[x.mode][1] + ' ' + MODE[x.mode][3] + ' · ' + oName(x.origin)) + '</button>').join('') + '</div>';
-    const m = modal('نرخەکان · ' + esc(routeText(first)),
-      routeTabs
-      + '<p class="muted">نرخی کڕیار بۆ هەر ' + (unitL === 'CBM' ? 'CBM (مەتری سێجا)' : 'کیلۆیەک') + ' بە جۆری کاڵا. تێچوی بار بۆ ژماردنی قازانج بەکاردێت. کاتێک کاڵا وەردەگیرێت نرخی تایبەتی کڕیار، ئەگەر نەبوو نرخی ئەم لیستە دادەنرێت.</p>'
-      + (!card.length ? '<div class="empty gl-small-empty">هێشتا هیچ نرخێک بۆ ئەم ڕێگایە دانەنراوە' + (edit ? '؛ لە خوارەوە جۆرێکی نوێ زیاد بکە.' : '.') + '</div>' : '')
-      + '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>جۆر</th><th>نرخی کڕیار $/' + unitL + '</th><th>تێچوی بار $/' + unitL + '</th><th>قازانجی ' + unitL + '</th>' + (edit ? '<th></th>' : '') + '</tr></thead><tbody>'
-      + card.map((t) => '<tr data-type="' + esc(t.item_type) + '"><td><b>' + esc(t.item_type) + '</b></td>'
-        + (edit ? '<td><input class="field small" data-sell inputmode="decimal" dir="ltr" value="' + esc(t.sell_usd_per_kg) + '" aria-label="نرخی کڕیار ' + esc(t.item_type) + '"></td><td><input class="field small" data-carrier inputmode="decimal" dir="ltr" value="' + esc(t.carrier_usd_per_kg) + '" aria-label="تێچوی بار ' + esc(t.item_type) + '"></td>'
-          : '<td>' + num(t.sell_usd_per_kg) + '</td><td>' + num(t.carrier_usd_per_kg) + '</td>')
-        + '<td>' + num(t.sell_usd_per_kg - t.carrier_usd_per_kg) + '$</td>' + (edit ? '<td><button class="btn" data-save-type>پاشەکەوت</button></td>' : '') + '</tr>').join('')
-      + (edit ? '<tr data-type=""><td><input class="field small" data-new-type dir="ltr" placeholder="جۆری نوێ" maxlength="40" aria-label="جۆری نوێ"></td><td><input class="field small" data-sell inputmode="decimal" dir="ltr" aria-label="نرخی کڕیار"></td><td><input class="field small" data-carrier inputmode="decimal" dir="ltr" aria-label="تێچوی بار"></td><td></td><td><button class="btn" data-save-type>زیادکردن</button></td></tr>' : '')
-      + '</tbody></table></div>'
-      + '<h3 class="gl-h3">نرخی تایبەتی کڕیار · ' + esc(routeText(first)) + '</h3>'
-      + '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>کڕیار</th><th>جۆر</th><th>$/' + unitL + '</th>' + (edit ? '<th></th>' : '') + '</tr></thead><tbody>'
-      + ((r.customer_rates || []).map((x) => '<tr><td>' + ltr(x.gc_code || '') + ' ' + esc(x.name || '') + '</td><td>' + esc(x.item_type) + '</td><td>' + num(x.sell_usd_per_kg) + '</td>'
-        + (edit ? '<td><button class="btn danger" data-del-cr="' + esc(x.directory_customer_id) + '|' + esc(x.item_type) + '">لابردن</button></td>' : '') + '</tr>').join('') || '<tr><td colspan="4" class="muted">هیچ نرخێکی تایبەت نییە</td></tr>')
-      + '</tbody></table></div>'
-      + (edit && card.length ? '<form class="form-grid gl-cr" data-cr novalidate><div class="form-field"><label for="glCrGc">کۆدی کڕیار</label><input id="glCrGc" class="field" dir="ltr" placeholder="GC-1234"></div>'
-        + '<div class="form-field"><label for="glCrType">جۆر</label><select id="glCrType" class="field">' + card.map((t) => '<option>' + esc(t.item_type) + '</option>').join('') + '</select></div>'
-        + '<div class="form-field"><label for="glCrPrice">نرخ $/' + unitL + '</label><input id="glCrPrice" class="field" inputmode="decimal" dir="ltr" placeholder="1.25"></div>'
-        + '<div class="form-field"><label>&nbsp;</label><button class="btn primary" type="submit">دانانی نرخی کڕیار</button></div></form>' : ''), { wide: true });
-    const where = { origin: first.origin, mode: first.mode };
-    const again = () => { delete S.typeCache[first.origin + '/' + first.mode]; return ratesModal(first); };
-    m.querySelectorAll('[data-route]').forEach((b) => b.addEventListener('click', () => { const [origin, mode] = b.dataset.route.split('/'); ratesModal({ origin, mode }).catch((e) => toast(kuError(e.message), 'bad')); }));
-    m.querySelectorAll('[data-save-type]').forEach((b) => b.addEventListener('click', async () => {
-      const tr = b.closest('tr');
-      const type = tr.dataset.type || tr.querySelector('[data-new-type]')?.value.trim();
-      try { await post('save_rate', { ...where, item_type: type, sell_usd_per_kg: tr.querySelector('[data-sell]').value, carrier_usd_per_kg: tr.querySelector('[data-carrier]').value }); toast('نرخ پاشەکەوت کرا'); await again(); }
-      catch (err) { toast(kuError(err.message), 'bad'); }
-    }));
-    m.querySelectorAll('[data-del-cr]').forEach((b) => b.addEventListener('click', async () => {
-      const [cid, type] = b.dataset.delCr.split('|');
-      try { await post('save_customer_rate', { ...where, directory_customer_id: cid, item_type: type, sell_usd_per_kg: '' }); toast('لابرا'); await again(); } catch (err) { toast(kuError(err.message), 'bad'); }
-    }));
-    m.querySelector('[data-cr]')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try { await post('save_customer_rate', { ...where, gc_code: m.querySelector('#glCrGc').value, item_type: m.querySelector('#glCrType').value, sell_usd_per_kg: m.querySelector('#glCrPrice').value }); toast('نرخی کڕیار دانرا'); await again(); }
-      catch (err) { toast(kuError(err.message), 'bad'); }
+  // Rate entry shares the server's decimal rules. A blank or an extra
+  // decimal place cannot silently become zero. Always subtract in cents.
+  const rateDigits = v => String(v ?? '').replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) & 15));
+  function rateValue(value) {
+    const raw = rateDigits(value).trim().replace(/[,٫]/, '.');
+    return /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw) && Number(raw) < 10000 ? Number(raw) : null;
+  }
+  function rateDifference(form, sell, cost) {
+    const output = form.querySelector('[data-rate-margin]');
+    const value = sell == null || cost == null ? null : Math.round(sell * 100) - Math.round(cost * 100);
+    output.textContent = value == null ? '—' : usd(value / 100);
+    output.classList.toggle('gl-loss', value < 0);
+  }
+  function rateRow(t, edit) {
+    const type = esc(t?.item_type);
+    const column = (label, key, price) => '<label><span>' + label + '</span>'
+      + (edit ? '<input class="field" data-' + key + ' inputmode="decimal" dir="ltr" required value="' + esc(price) + '" aria-label="' + label + ' ' + type + '">'
+        : U(usd(price))) + '</label>';
+    return '<form class="gl-price" data-type="' + type + '" novalidate>'
+      + (t ? '<b translate="no" dir="auto">' + type + '</b>' : '<label><span>جۆری نوێ</span><input class="field" data-new-type dir="ltr" required maxlength="40"></label>')
+      + column('نرخی کڕیار','sell', t?.sell_usd_per_kg)
+      + column('تێچوی بار','carrier', t?.carrier_usd_per_kg)
+      + '<div><span>جیاوازیی نرخ</span><output data-rate-margin dir="ltr" translate="no" aria-live="polite"></output></div>'
+      + (edit ? '<button type="submit" class="btn' + (t ? '' : ' primary') + '" data-save-type>' + (t ? 'پاشەکەوت' : 'زیادکردن') + '</button>' : '')
+      + '</form>';
+  }
+  function rateSheet(r, edit) {
+    const card = r.types, unit = unitName(r.billing_unit);
+    const price = '<span class="gl-price-unit" dir="ltr" translate="no">USD / ' + unit + '</span>';
+    const section = (name, title) => '<button type="button" data-price-tab="' + name + '" aria-controls="glPrice-' + name + '">' + title + '</button>';
+    return '<div class="gl-price-switch">' + section('regular','نرخی گشتی') + section('special','نرخی تایبەت') + '</div>'
+      + '<section id="glPrice-regular"><div class="gl-price-intro"><span>نرخ بەپێی جۆری کاڵا</span>' + price + '</div>'
+      + (edit ? '<p class="muted">نرخی کڕیار و تێچوو پڕ بکەوە. تەنها ئەگەر بەخۆڕاییە سفر بنووسە.</p>' : '')
+      + (card.length ? card.map(t => rateRow(t, edit)).join('') : '<p class="muted">هێشتا هیچ نرخێک بۆ ئەم ڕێگایە دانەنراوە</p>')
+      + (edit ? rateRow(null, true) : '') + '</section>'
+      + '<section id="glPrice-special" hidden><div class="gl-price-intro"><span>نرخی تایبەتی کڕیار</span>' + price + '</div>'
+      + '<p class="muted">نرخی تایبەت لە کاتی وەرگرتنی کاڵای نوێ جێی نرخی گشتی دەگرێتەوە.</p>'
+      + (edit && card.length ? '<form class="gl-price gl-special-form" data-cr novalidate>'
+        + '<label><span>کۆدی کڕیار</span><input id="glCrGc" class="field" dir="ltr" required maxlength="40" placeholder="GC-1234"></label>'
+        + '<label><span>جۆر</span><select id="glCrType" class="field" translate="no">' + card.map(t => '<option>' + esc(t.item_type) + '</option>').join('') + '</select></label>'
+        + '<label><span>نرخی کڕیار</span><input id="glCrPrice" class="field" inputmode="decimal" dir="ltr" required placeholder="1.25"></label>'
+        + '<div><span>جیاوازیی نرخ</span><output data-rate-margin dir="ltr" translate="no" aria-live="polite"></output></div>'
+        + '<button class="btn primary" type="submit">دانانی نرخی کڕیار</button></form>' : '')
+      + (r.customer_rates.length > 8 ? '<input type="search" class="field" data-special-search placeholder="گەڕان بە کۆدی GC، ناو یان جۆر" aria-label="گەڕان بە کۆدی GC، ناو یان جۆر">' : '')
+      + r.customer_rates.map((x,i) => '<div class="gl-price gl-price-person" data-person="' + i + '"><div translate="no">' + ltr(x.gc_code || '') + '<span dir="auto">' + esc(x.name || '') + '</span></div>'
+        + '<b translate="no" dir="auto">' + esc(x.item_type) + '</b>' + U(usd(x.sell_usd_per_kg))
+        + (edit ? '<button class="btn danger" type="button" data-del-cr>لابردن</button>' : '') + '</div>').join('')
+      + '<p class="muted" data-special-empty' + (r.customer_rates.length ? ' hidden' : '') + '>هیچ نرخێکی تایبەت نییە</p></section>';
+  }
+
+  async function ratesModal() {
+    const actor = window.gcStaffIdentity?.id;
+    const options = allRoutes().map(route => '<option value="' + route.origin + '/' + route.mode + '">' + esc(routeText(route)) + '</option>').join('');
+    const m = modal('نرخەکان', '<div class="gl-rates">'
+      + '<label class="gl-price-route"><span>ڕێگا</span><select class="field" data-rate-route>' + options + '</select></label>'
+      + '<p role="status" data-rate-status></p><div data-price-list></div></div>', { wide: true });
+    const route = m.querySelector('[data-rate-route]'), list = m.querySelector('[data-price-list]');
+    const message = m.querySelector('[data-rate-status]');
+    const active = () => m.isConnected && actor === window.gcStaffIdentity?.id;
+    let current, edit = false, busy = false, section = 'regular';
+    const unitRoute = (origin, mode) => origin + '/' + mode;
+    const report = (msg = '', bad = false) => {
+      message.classList.toggle('gl-rate-warning', bad);
+      message.textContent = uiText(msg);
+    };
+    function lock(value) {
+      busy = route.disabled = value;
+      list.inert = value;
+      list.setAttribute('aria-busy', String(value));
+    }
+    function select(tab) {
+      section = tab;
+      list.querySelectorAll('[data-price-tab]').forEach(b => {
+        const chosen = b.dataset.priceTab === tab;
+        b.setAttribute('aria-pressed', String(chosen));
+        list.querySelector('#' + b.getAttribute('aria-controls')).hidden = !chosen;
+      });
+    }
+    function preview(form) {
+      if (form.hasAttribute('data-cr')) {
+        const type = form.querySelector('select').value;
+        rateDifference(form, rateValue(form.querySelector('#glCrPrice').value), current.types.find(t => t.item_type === type)?.carrier_usd_per_kg);
+      } else {
+        const t = current.types.find(t => t.item_type === form.dataset.type);
+        const value = (key, ro) => edit ? rateValue(form.querySelector('[data-' + key + ']').value) : ro;
+        rateDifference(form, value('sell', t?.sell_usd_per_kg), value('carrier', t?.carrier_usd_per_kg));
+      }
+    }
+    // The write already returns this route's updated sheet. Do not race a
+    // second GET, or throw away another row's unfinished edits on refresh.
+    function render(r, skip) {
+      const drafts = new Map();
+      if (skip) for (const f of list.querySelectorAll('form')) {
+        if (f !== skip && f.dataset.edited) {
+          // Keep the original price alongside a draft. Another staff
+          // member may have edited this row while this sheet was open.
+          drafts.set(f.dataset.type, Array.from(f.elements, x => [x.value, x.defaultValue]));
+        }
+      }
+      const query = skip && list.querySelector('[data-special-search]')?.value;
+      current = r;
+      list.innerHTML = rateSheet(r, edit);
+      select(section);
+      for (const form of list.querySelectorAll('form')) {
+        const draft = drafts.get(form.dataset.type);
+        if (draft) {
+          Array.from(form.elements).forEach((el,i) => {
+            if (el.matches('input')) el.defaultValue = draft[i][1];
+            if (el.matches('input,select')) el.value = draft[i][0];
+          });
+          form.dataset.edited = '1';
+        }
+        preview(form);
+      }
+      const search = list.querySelector('[data-special-search]');
+      if (query && search) { search.value = query; search.dispatchEvent(new Event('input', {bubbles:true})); }
+    }
+    function valid(r, where) {
+      const price = x => Number.isFinite(x) && rateValue(x) !== null;
+      return r?.ok === true && r.origin === where.origin && r.mode === where.mode && r.billing_unit === (where.mode === 'sea' ? 'cbm' : 'kg')
+        && Array.isArray(r.types) && r.types.every(x => x?.item_type && price(x.sell_usd_per_kg) && price(x.carrier_usd_per_kg))
+        && Array.isArray(r.customer_rates) && r.customer_rates.every(x => x?.directory_customer_id && x.item_type && price(x.sell_usd_per_kg));
+    }
+    async function load(where) {
+      lock(true);
+      report('نرخەکان بار دەکرێن…');
+      try {
+        const r = await api('?view=rates&origin=' + where.origin + '&mode=' + where.mode, { actorId:actor });
+        if (!active()) return;
+        if (!valid(r, where) || !r.can?.money) throw new Error('Invalid rates');
+        edit = r.can.rates === true;
+        route.value = unitRoute(r.origin, r.mode);
+        render(r);
+        report();
+      } catch {
+        if (!active()) return;
+        if (current) route.value = unitRoute(current.origin, current.mode);
+        report('نرخەکان بار نەکران. دووبارە هەوڵ بدە.', true);
+        if (!current) list.innerHTML = '<button type="button" class="btn" data-retry>دووبارە هەوڵ بدە</button>';
+      } finally { lock(false); }
+    }
+    function check(input, message) {
+      input.setAttribute('aria-invalid','true');
+      input.setCustomValidity(uiText(message));
+      input.focus();
+      input.reportValidity();
+    }
+    async function save(source, action, data, success) {
+      const where = {origin: current.origin, mode: current.mode};
+      lock(true); report('پاشەکەوت دەکرێت…');
+      try {
+        const r = await post(action, { ...where, ...data }, actor);
+        delete S.typeCache[unitRoute(where.origin, where.mode)];
+        if (!active()) return;
+        if (!valid(r, where)) throw new Error('Incomplete rates');
+        render(r, source);
+        report(success);
+      } catch (e) {
+        if (!active()) return;
+        const conflict = data.create_only ? 'ئەم جۆرە پێشتر نرخێکی هەیە.' : 'نرخەکە گۆڕاوە. دووبارە نرخەکان بکەرەوە.';
+        report(e.status === 409 ? conflict : 'پاشەکەوتکردن پشتڕاست نەکرایەوە. پێش دووبارەکردنەوە نرخەکان بپشکنە.', true);
+      } finally { lock(false); }
+      if (active()) {
+        const back = source.isConnected ? source : Array.from(list.querySelectorAll('form')).find(f => f.dataset.type === source.dataset.type);
+        (back?.querySelector('button') || list.querySelector('[aria-pressed=true]'))?.focus({preventScroll:true});
+        toast(message.textContent, message.classList.contains('gl-rate-warning') ? 'bad' : '');
+      }
+    }
+    const invalid = 'نرخێک لە 0 تا 9999.99 بنووسە، زۆرترین دوو ژمارە دوای خاڵ.';
+    const currentRoute = () => { const [origin,mode] = route.value.split('/'); return {origin,mode}; };
+    route.addEventListener('change', () => {
+      if (busy || !active()) return;
+      if (list.querySelector('form[data-edited]') && !window.confirm(uiText('گۆڕانکارییەکان پاشەکەوت نەکراون. ڕێگا بگۆڕدرێت؟'))) {
+        route.value = unitRoute(current.origin, current.mode); return;
+      }
+      load(currentRoute());
     });
+    list.addEventListener('input', e => {
+      if (e.target.matches('[data-special-search]')) {
+        const q = rateDigits(e.target.value).trim().toUpperCase();
+        let count = 0;
+        for (const item of list.querySelectorAll('[data-person]')) {
+          const x = current.customer_rates[Number(item.dataset.person)];
+          item.hidden = !rateDigits([x.gc_code,x.name,x.item_type].join(' ')).toUpperCase().includes(q);
+          if (!item.hidden) count++;
+        }
+        list.querySelector('[data-special-empty]').hidden = count > 0;
+        return;
+      }
+      if (!e.target.form) return;
+      e.target.setCustomValidity('');
+      e.target.removeAttribute('aria-invalid');
+      e.target.form.dataset.edited = '1';
+      preview(e.target.form);
+    });
+    list.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b || busy || !active()) return;
+      if (b.hasAttribute('data-retry')) return load(currentRoute());
+      if (b.dataset.priceTab) return select(b.dataset.priceTab);
+      if (!edit || !b.hasAttribute('data-del-cr')) return;
+      const row = b.closest('[data-person]'), x = current.customer_rates[Number(row.dataset.person)];
+      const details = [x.gc_code || x.name, x.item_type, usd(x.sell_usd_per_kg) + ' / ' + unitName(current.billing_unit)].join(' · ');
+      if (!window.confirm([uiText('ئەم نرخە تایبەتەی کڕیار لاببرێت؟'), route.selectedOptions[0].text, details].join('\n'))) return;
+      save(row, 'remove_customer_rate', { directory_customer_id:x.directory_customer_id, item_type:x.item_type, expected_price:x.sell_usd_per_kg }, 'لابرا');
+    });
+    list.addEventListener('submit', e => {
+      e.preventDefault();
+      if (busy || !active() || !edit) return;
+      const form = e.target;
+      if (form.hasAttribute('data-cr')) {
+        const gc = form.querySelector('#glCrGc'), price = form.querySelector('#glCrPrice');
+        if (!gc.value.trim()) return check(gc, 'کۆدی کڕیار بنووسە.');
+        const sell = rateValue(price.value);
+        if (sell === null) return check(price, invalid);
+        const type = form.querySelector('select').value;
+        const code = rateDigits(gc.value).toUpperCase().replace(/\s+/g,'').replace(/^(?:GC[-_]?)?0*(\d+)$/, 'GC-$1');
+        const match = current.customer_rates.find(x => x.gc_code === code && x.item_type === type);
+        if (match && match.sell_usd_per_kg !== sell) {
+          const details = [code, type, usd(match.sell_usd_per_kg) + ' → ' + usd(sell)].join(' · ');
+          if (!window.confirm([uiText('نرخی تایبەتی ئەم کڕیارە بگۆڕدرێت؟'), route.selectedOptions[0].text, details].join('\n'))) return;
+        }
+        return save(form, 'save_customer_rate', {
+          gc_code:gc.value.trim(), item_type:type, sell_usd_per_kg:sell, expected_price:match?.sell_usd_per_kg ?? null,
+          ...(match ? { directory_customer_id:match.directory_customer_id } : {})
+        }, 'نرخی کڕیار دانرا');
+      }
+      const add = form.querySelector('[data-new-type]'), type = form.dataset.type || add.value.trim().toUpperCase();
+      if (add && !/^[A-Z0-9][A-Z0-9 .&/+-]{0,39}$/.test(type)) return check(add, 'جۆری کاڵا بە پیتی ئینگلیزی بنووسە.');
+      if (add && current.types.some(t => t.item_type === type)) return check(add, 'ئەم جۆرە پێشتر نرخێکی هەیە.');
+      const sell = form.querySelector('[data-sell]'), cost = form.querySelector('[data-carrier]');
+      const price = rateValue(sell.value), freight = rateValue(cost.value);
+      if (price === null) return check(sell, invalid);
+      if (freight === null) return check(cost, invalid);
+      const condition = add ? {create_only:true} : { expected_price:rateValue(sell.defaultValue), expected_cost:rateValue(cost.defaultValue) };
+      save(form, 'save_rate', { item_type:type, sell_usd_per_kg:price, carrier_usd_per_kg:freight, ...condition }, 'نرخ پاشەکەوت کرا');
+    });
+    route.value = unitRoute(ROUTES[S.origin]?.includes(S.mode) ? S.origin : originsFor(S.mode)[0], S.mode);
+    await load(currentRoute());
   }
 
   async function loadSettings() {
