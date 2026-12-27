@@ -76,6 +76,32 @@
 .gco-del-form{display:grid;gap:10px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.14)}
 
 /* accounts and dashboard */
+/* Keep incomplete loads distinct from a confirmed zero or loss. */
+.gco .gco-margins .card-head{display:flex;align-items:center;flex-wrap:wrap;gap:9px 12px}
+.gco .gco-margins .card-head h3{font-size:17px;line-height:1.6;white-space:normal}
+html body.gc-staff-os-shell #app #view .gco-margins button[data-margin-only]{min-height:44px!important;height:auto!important;display:inline-flex;gap:9px;align-items:center;max-width:100%;white-space:normal!important;font-size:13px!important;line-height:1.5!important}
+.gco .gco-margins [data-margin-only] bdi{border-radius:5px;padding:1px 7px;background:var(--ws-wash);color:var(--ws-brand);font-weight:800}
+#app #view .gco-margins [data-margin-only][aria-pressed=true]{color:var(--ws-brand)!important;background:var(--ws-wash)!important;border-color:var(--ws-brand)!important}
+#app #view .gco-margins [data-margin-only][aria-pressed=true]::before{content:"";width:6px;height:11px;transform:translateY(-2px) rotate(45deg);border:solid currentColor;border-width:0 2px 2px 0}
+.gco .gco-margins [data-margin-only]:focus-visible,.gco #gcoMargins tr[data-load]:focus-visible{outline:2px solid var(--ws-focus);outline-offset:-2px}
+.gco .gco-margins .gco-margin-rule{margin:9px 0;font-size:13px;line-height:1.7;color:var(--ws-muted)}
+.gco .gco-margin-note{display:block;max-width:14em;font:500 13px/1.55 var(--font);white-space:normal;color:var(--ws-muted);margin-top:2px}
+#app #view #gcoMargins{--need:#ffd18a;--loss:#ffb4b6}
+html[data-gc-theme="light"] #app #view #gcoMargins{--need:#844403;--loss:#a92738}
+#app #view #gcoMargins td[data-margin=pending] .gco-margin-note{color:var(--need)!important;font-weight:700}
+#app #view #gcoMargins [data-margin] .gco-ok bdi{color:var(--ws-brand)!important}
+#app #view #gcoMargins [data-margin] .gco-due bdi{color:var(--loss)!important}
+#app #view #gcoMargins td bdi{font-variant-numeric:tabular-nums;font-size:14px!important}
+html body.gc-staff-os-shell #app #view #gcoMargins tbody tr[hidden],
+html body.gc-staff-os-shell #app #view .gco-margins [data-margin-only][hidden]{display:none!important}
+@media screen and (min-width:1366px){
+  .gco .two-col.gco-finance-grid{grid-template-columns:minmax(0,1.9fr) minmax(318px,1fr)!important}
+  .gco #gcoMargins.gl-table th{white-space:normal!important;line-height:1.5}
+}
+@media screen and (max-width:1365px){
+  html[dir=ltr] body.gc-staff-os-shell #app #view #gcoMargins tbody td[data-heading],
+  html[dir=ltr] body.gc-staff-os-shell #app #view #gcoMargins tbody td[data-heading]::before{text-align:left!important;direction:ltr}
+}
 .gco .gco-kpi-due strong{color:var(--red)}
 .gco .gco-kpi-warn strong{color:var(--amber)}
 .gco .gco-kpi-clear strong{color:var(--mint)}

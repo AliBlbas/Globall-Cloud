@@ -52,7 +52,47 @@
 .gl-edit summary{cursor:pointer;font-weight:800;font-size:13px}
 .gl-edit[open] summary{margin-bottom:10px}
 .gl-h3{margin:16px 0 8px;font-size:14px}
-.gl-cr{margin-top:10px;align-items:end}
+/* Route pricing lives in the modal, outside #view's table rules. */
+#glModal .gl-rates{min-width:0;color:var(--ws-text);font-size:14px;line-height:1.6;--gl-error:#ffb4b6}
+html[data-gc-theme=light] #glModal .gl-rates{--gl-error:#a92738}
+#glModal .gl-rates [hidden]{display:none!important}
+#glModal .gl-rates .gl-price-route{display:flex;align-items:center;gap:16px;font-weight:700}
+#glModal .gl-price-route .field{flex:1 1 0}
+#glModal .gl-rates select.field{appearance:auto!important;cursor:pointer}
+#glModal .gl-rates [aria-busy=true]{opacity:.7}
+#glModal .gl-rates .field,#glModal .gl-rates .btn,#glModal .gl-price-switch button{min-height:44px!important;min-width:0!important;max-width:100%;height:auto!important;margin:0;line-height:1.55}
+#glModal .gl-rates .field{box-sizing:border-box!important;padding:8px 10px!important;width:100%;font-size:16px!important;font-variant-numeric:tabular-nums}
+#glModal .gl-rates .btn,#glModal .gl-price-switch button{white-space:normal!important;font-size:14px!important;padding:8px 12px!important;font-weight:700}
+#glModal .gl-price-switch{display:grid;grid-template-columns:1fr 1fr;border-block-end:1px solid var(--ws-line);margin-block-start:10px}
+#glModal .gl-price-switch button{cursor:pointer;font:inherit;border:none;border-block-end:3px solid transparent;background:transparent;color:var(--ws-muted)}
+#glModal .gl-price-switch button[aria-pressed=true]{border-color:var(--ws-brand);color:var(--ws-brand);background:var(--ws-wash)}
+#glModal .gl-rates :focus-visible{outline:2px solid var(--ws-focus)!important;outline-offset:1px}
+#glModal .gl-rates p{margin:6px 0 12px;font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+#glModal .gl-rates p:empty{display:none}
+#glModal .gl-price-intro{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin:16px 0 4px;font-size:16px;font-weight:750}
+#glModal .gl-price-unit{color:var(--ws-brand);font-size:14px;font-weight:750}
+#glModal .gl-price{display:grid;grid-template-columns:minmax(0,1.2fr) repeat(2,minmax(0,1fr)) minmax(0,.82fr) minmax(0,1fr);align-items:center;gap:12px;min-width:0;border-block-end:1px solid var(--ws-line);padding:12px 0;margin:0}
+#glModal .gl-price>*{min-width:0;overflow-wrap:anywhere;margin:0}
+#glModal .gl-price label,#glModal .gl-price>div{display:grid;min-width:0;gap:5px}
+#glModal .gl-price span{color:var(--ws-muted);font-size:13px;line-height:1.5;font-weight:600}
+#glModal .gl-price :is(b,output,bdi){font-size:15px;line-height:1.5;font-variant-numeric:tabular-nums;font-weight:750}
+#glModal .gl-price output{color:var(--ws-brand);justify-self:start}
+#glModal .gl-price.gl-price-person{grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) minmax(0,.8fr)}
+#glModal .gl-rate-warning,#glModal .gl-price .gl-loss{color:var(--gl-error)!important}
+#glModal .gl-price [aria-invalid=true]{border-color:var(--gl-error)!important}
+#glModal .gl-rates [data-special-search]{margin-block-start:12px}
+#glModal .gl-price.gl-special-form{background:var(--ws-wash);border:1px solid var(--ws-line);border-radius:14px;padding:14px;margin-block-end:10px}
+@media(min-width:821px){
+  #glModal .gl-price:has(input) .btn{align-self:end}
+  #glModal .gl-price:has(input) output{display:flex;align-items:center;min-height:44px}
+}
+@media(max-width:820px){
+  #glModal .gl-rates .gl-price{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;background:var(--ws-panel);border:1px solid var(--ws-line);border-radius:14px;padding:12px;margin:10px 0}
+  #glModal .gl-price[data-type]>:first-child,#glModal .gl-price.gl-special-form>label:first-child{grid-column:1/-1}
+  #glModal .gl-price[data-type]>b{font-size:16px;justify-self:start}
+  #glModal .gl-price label{align-self:end}
+  #glModal .gl-price .btn{width:100%}
+}
 .gl-hint{font-size:11px;margin:10px 0 0}
 .gl-toast.bad{border-color:rgba(255,113,128,.45)}
 @media(max-width:780px){
@@ -113,8 +153,8 @@
 .gl-mode-text b{font-size:14px;font-weight:900}
 .gl-mode-text small{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gl-mode em{position:absolute;top:8px;inset-inline-start:10px;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--mint);color:#02161c;font:800 11px/20px var(--font);font-style:normal;text-align:center}
-.gl-origins,.gl-rate-routes{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-.gl-origins .btn,.gl-rate-routes .btn{min-height:34px;padding:6px 12px;font-size:11px}
+.gl-origins{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.gl-origins .btn{min-height:34px;padding:6px 12px;font-size:11px}
 .gl-route{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font:700 11px/1.5 var(--font);background:rgba(139,234,246,.12);color:var(--cyan2,#8beaf6);white-space:nowrap}
 .gl-route-air{background:rgba(168,150,255,.15);color:#cfc4ff}
 .gl-route-sea{background:rgba(80,160,255,.15);color:#a9d2ff}

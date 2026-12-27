@@ -1835,18 +1835,45 @@ async function deleteItem(admin: any, staff: any, can: Caps, body: any) {
   return { deleted: id }
 }
 
+// A blank rate is never zero or a request to delete a customer price.
+// Accept both local keyboards. Reject extra precision rather than rounding
+// a non-zero freight cost down to a free service.
+function requiredRate(value: unknown, label: string) {
+  const raw = typeof value === 'string' || typeof value === 'number' ? text(value) : ''
+  if (!raw) throw bad(label + ' is required')
+  const normalized = raw.replace(EASTERN_DIGITS, c => String(c.charCodeAt(0) & 15)).replace(/[,٫]/, '.')
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(normalized) || Number(normalized) >= 10000)
+    throw bad('Enter a rate from 0 to 9999.99 with up to two decimal places')
+  return Number(normalized)
+}
+
 async function saveRate(admin: any, staff: any, can: Caps, body: any) {
   if (!can.rates) throw forbidden('Only managers and accountants can change prices')
   const r0 = route(body.origin, body.mode)
   const type = itemType(body.item_type)
-  const sell = decimal(body.sell_usd_per_kg, 'Price per unit', 10000)
-  const carrier = decimal(body.carrier_usd_per_kg, 'Carrier price per unit', 10000)
-  if (sell === null) throw bad('Price per unit is required')
-  const row: Record<string, unknown> = { origin: r0.origin, mode: r0.mode, item_type: type, sell_usd_per_kg: sell, carrier_usd_per_kg: carrier ?? 0, updated_by: staff.id }
+  const sell = requiredRate(body.sell_usd_per_kg, 'Price per unit')
+  const carrier = requiredRate(body.carrier_usd_per_kg, 'Carrier price per unit')
+  const row: Record<string, unknown> = { origin: r0.origin, mode: r0.mode, item_type: type, sell_usd_per_kg: sell, carrier_usd_per_kg: carrier, updated_by: staff.id }
   if (has(body, 'sort_order')) row.sort_order = wholeNumber(body.sort_order, 'Order', 9999, 100)
   if (has(body, 'is_active')) row.is_active = body.is_active !== false
-  const { error } = await admin.from('cargo_rate_card').upsert(row, { onConflict: 'origin,mode,item_type' })
-  if (error) throw error
+  // "Add" must never overwrite a rate (including a normalized alias).
+  if (body.create_only === true) {
+    const { error } = await admin.from('cargo_rate_card').insert(row)
+    if (error?.code === '23505') throw new Fail(409, 'This goods type already has a rate')
+    if (error) throw error
+  } else if (has(body, 'expected_price') || has(body, 'expected_cost')) {
+    // Match the two amounts on the original sheet in the write itself.
+    const previous = requiredRate(body.expected_price, 'Current price')
+    const cost = requiredRate(body.expected_cost, 'Current cost')
+    const { data, error } = await admin.from('cargo_rate_card').update(row)
+      .eq('origin', r0.origin).eq('mode', r0.mode).eq('item_type', type)
+      .eq('sell_usd_per_kg', previous).eq('carrier_usd_per_kg', cost).select('item_type').maybeSingle()
+    if (error) throw error
+    if (!data) throw new Fail(409, 'Rate changed. Reload rates before saving.')
+  } else {
+    const { error } = await admin.from('cargo_rate_card').upsert(row, { onConflict: 'origin,mode,item_type' })
+    if (error) throw error
+  }
   await audit(admin, staff, 'rate_saved', type, { origin: r0.origin, mode: r0.mode, sell_usd_per_kg: sell, carrier_usd_per_kg: carrier })
   return rates(admin, can, r0.origin, r0.mode)
 }
@@ -1855,6 +1882,7 @@ async function saveCustomerRate(admin: any, staff: any, can: Caps, body: any) {
   if (!can.rates) throw forbidden('Only managers and accountants can change prices')
   const r0 = route(body.origin, body.mode)
   const type = itemType(body.item_type)
+  const sell = requiredRate(body.sell_usd_per_kg, 'Price per unit')
   let customerId = text(body.directory_customer_id)
   if (!UUID.test(customerId)) {
     const gc = cleanGc(body.gc_code)
@@ -1863,16 +1891,43 @@ async function saveCustomerRate(admin: any, staff: any, can: Caps, body: any) {
     if (!c) throw new Fail(404, `Customer ${gc} was not found`)
     customerId = c.id
   }
-  const sell = decimal(body.sell_usd_per_kg, 'Price per unit', 10000)
-  if (sell === null) {
-    const { error } = await admin.from('cargo_customer_rates').delete().eq('directory_customer_id', customerId).eq('origin', r0.origin).eq('mode', r0.mode).eq('item_type', type)
+  const row = { directory_customer_id: customerId, origin: r0.origin, mode: r0.mode, item_type: type, sell_usd_per_kg: sell, updated_by: staff.id }
+  if (body.expected_price === null) {
+    const { error } = await admin.from('cargo_customer_rates').insert(row)
+    if (error?.code === '23505') throw new Fail(409, 'Customer rate already exists')
     if (error) throw error
+  } else if (has(body, 'expected_price')) {
+    const previous = requiredRate(body.expected_price, 'Current price')
+    const { data, error } = await admin.from('cargo_customer_rates').update(row)
+      .eq('directory_customer_id', customerId).eq('origin', r0.origin).eq('mode', r0.mode)
+      .eq('item_type', type).eq('sell_usd_per_kg', previous).select('directory_customer_id').maybeSingle()
+    if (error) throw error
+    if (!data) throw new Fail(409, 'Customer rate changed. Reload rates before saving.')
   } else {
-    const { error } = await admin.from('cargo_customer_rates').upsert({ directory_customer_id: customerId, origin: r0.origin, mode: r0.mode, item_type: type, sell_usd_per_kg: sell, updated_by: staff.id }, { onConflict: 'directory_customer_id,origin,mode,item_type' })
+    const { error } = await admin.from('cargo_customer_rates').upsert(row, { onConflict: 'directory_customer_id,origin,mode,item_type' })
     if (error) throw error
   }
   await audit(admin, staff, 'customer_rate_saved', customerId, { origin: r0.origin, mode: r0.mode, item_type: type, sell_usd_per_kg: sell })
   return rates(admin, can, r0.origin, r0.mode)
+}
+
+// Remove exactly the customer price the operator saw and confirmed.
+// A stale screen or missing route must not remove a different rate.
+async function removeCustomerRate(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.rates) throw forbidden('Only managers and accountants can change prices')
+  if (!text(body.origin) || !text(body.mode)) throw bad('Route is required')
+  const { origin, mode } = route(body.origin, body.mode)
+  const customerId = uuid(body.directory_customer_id, 'Customer')
+  const type = text(body.item_type)
+  if (!ITEM_TYPE.test(type)) throw bad('Goods type is required')
+  const expected = requiredRate(body.expected_price, 'Current price')
+  const { data, error } = await admin.from('cargo_customer_rates').delete()
+    .eq('directory_customer_id', customerId).eq('origin', origin).eq('mode', mode)
+    .eq('item_type', type).eq('sell_usd_per_kg', expected).select('directory_customer_id').maybeSingle()
+  if (error) throw error
+  if (!data) throw new Fail(409, 'Customer rate changed. Reload rates before removing it.')
+  await audit(admin, staff, 'customer_rate_removed', customerId, { origin, mode, item_type: type, sell_usd_per_kg: expected })
+  return rates(admin, can, origin, mode)
 }
 
 // Fill in the price of lines that have none yet (for example after a new
@@ -2699,6 +2754,7 @@ Deno.serve(async (req) => {
     if (action === 'delete_item') return json(req, { ok: true, ...(await deleteItem(admin, staff, can, data)) })
     if (action === 'save_rate') return json(req, { ok: true, ...(await saveRate(admin, staff, can, data)) })
     if (action === 'save_customer_rate') return json(req, { ok: true, ...(await saveCustomerRate(admin, staff, can, data)) })
+    if (action === 'remove_customer_rate') return json(req, { ok: true, ...(await removeCustomerRate(admin, staff, can, data)) })
     if (action === 'apply_rates') return json(req, { ok: true, ...(await applyRates(admin, staff, can, data)) })
     if (action === 'seal_carton' || action === 'reopen_carton') {
       return json(req, { ok: true, ...(await changePacking(admin, staff, can, data, action === 'reopen_carton')) })
