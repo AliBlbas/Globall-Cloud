@@ -2,7 +2,7 @@
 // asset GETs leave Playwright. The documents use synthetic records.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {launchStaffBrowser} from './harness/staff-page.mjs';
+import {onlySiteGet,launchStaffBrowser} from './harness/staff-page.mjs';
 import {customerPayload,installMocks,seedSession} from './harness/mock-supabase.mjs';
 const browser=await launchStaffBrowser();
 const baseURL=new URL(process.env.GC_SITE_URL||'http://127.0.0.1:8798').origin;
@@ -43,9 +43,10 @@ try{
   const context=await browser.newContext({baseURL,viewport:{width:375,height:812},hasTouch:true,isMobile:true,
     reducedMotion:'reduce',serviceWorkers:'block',acceptDownloads:true,timezoneId:'Asia/Baghdad'});
   const assets=[];
+  const serve=onlySiteGet(baseURL);
   await context.route('**/*',route=>{
     const r=route.request(),u=new URL(r.url());
-    if(r.method()==='GET'&&u.origin===baseURL){assets.push(u.pathname);return route.continue()}
+    if(r.method()==='GET'&&u.origin===baseURL){assets.push(u.pathname);return serve(route)}
     return route.abort();
   });
   await context.routeWebSocket('**/*',()=>{});
@@ -81,7 +82,7 @@ try{
     assert.ok(file.length>7500);
     assert.equal(file.subarray(0,5).toString(),'%PDF-');
     assert.equal(file.subarray(-6).toString().trim(),'%%EOF');
-    if(process.env.GC_SHOTS)await download.saveAs(process.env.GC_SHOTS+'/'+kind+'-'+lang+'.pdf');
+    if(process.env.GC_SHOTS)await download.saveAs(process.env.GC_SHOTS+'/'+kind+(kind==='statement'&&!records.statement.totals.length?(records.statement.cargo?'-loads':'-credit'):'')+'-'+lang+'.pdf');
     await fit();
   };
   await page.locator('[data-fin-detail="'+sid(8)+'"]').first().click();
@@ -99,6 +100,31 @@ try{
     await save('cargo_receipt',lang);
     console.log('✓ '+lang+' real invoice, multipage statement, settled payment and FX cargo receipt downloads at '+width+'px');
   }
+  // A shipment balance with no legacy invoices is a complete statement too.
+  records.statement = {totals:[], invoices:[], payments:[], cargo_payments:[], moves:[],
+    cargo:{currency:'USD',total:7.35,paid:0,due:7.35,credit:0,unpriced:0}};
+  for (const lang of ['ar','en','ckb']) {
+    await page.locator('[data-site-lang]:visible').selectOption(lang);
+    await save('statement',lang);
+  }
+  // Receipts pre-dating the first load should produce a statement with
+  // credit, with no synthetic shipment, invoice or second copy of the receipt.
+  const early={...cargo,load_code:null,amount_usd:1.5,currency:'USD',amount:1.5};
+  payload.cargo_lines=[];
+  payload.cargo_account={lines:0,unpriced_lines:0,billed_usd:0,paid_usd:1.5,due_usd:-1.5,payment_count:1,payments:[early]};
+  records.statement={totals:[],invoices:[],payments:[],moves:[],cargo:null,cargo_payments:[early]};
+  await page.reload();
+  await page.locator('#invoiceList [data-fin-detail]').first().waitFor();
+  for (const lang of ['ar','en','ckb']) {
+    await page.locator('[data-site-lang]:visible').selectOption(lang);
+    await save('statement',lang);
+  }
+  records.statement.cargo_payments=[{...early,amount_usd:2}];
+  await button('statement').click();
+  await page.locator('[data-fin-pdf]+[role=alert]').waitFor();
+  assert.equal(await page.locator('[download]').count(),0,'stale payment totals cannot be printed');
+  await page.reload();
+  await page.locator('#invoiceList [data-fin-detail]').first().waitFor();
   problem=true;
   await button('receipt').click();
   await page.locator('[data-fin-pdf]+[role=alert]').waitFor();

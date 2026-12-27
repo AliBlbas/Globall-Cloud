@@ -51,7 +51,7 @@
     error: ['لیستی بارەکان بار نەبوو.', 'تعذّر تحميل الشحنات.', 'Could not load cargo.'],
     retry: ['دووبارە هەوڵ بدە', 'إعادة المحاولة', 'Try again'],
     loading: ['بارەکان بار دەکرێن…', 'جارٍ تحميل الشحنات…', 'Loading cargo…'],
-    choose: ['بۆ بینینی بارەکان لقێک هەڵبژێرە.', 'اختر فرعًا لعرض شحناته.', 'Select a branch to see its loads.'],
+    choose: ['کارەکانی لقەکان', 'عمليات الفروع', 'Branch operations'],
     dispatch: ['بەڕێکرا', 'أُرسلت', 'Dispatched'],
     assistant: ['یاریدەدەری ستاف', 'مساعد الموظفين', 'Staff assistant'],
   };
@@ -220,7 +220,7 @@
         `<div class="ws-message" role="status">${t('loading')}</div>`;
       host.setAttribute('aria-busy', String(!rows && !failed));
       host.innerHTML = `<div class="ws-stats">${statsMarkup(active,status)}</div>
-        ${rows?.length>=200?`<p class="ws-limit">${t('inScope')}</p>`:''}
+        ${rows?.limited?`<p class="ws-limit">${t('inScope')}</p>`:''}
         ${!rows ? message : `<div class="ws-focus">
           <section class="ws-list ws-panel" id="wsList" aria-labelledby="wsListName">
             <div class="ws-panel-head">
@@ -322,7 +322,7 @@
         }
         const found = rows?.filter(row=>normalize(row.code).includes(q)) || [];
         found.sort((a,b)=>Number(normalize(b.code)===q)-Number(normalize(a.code)===q));
-        if (rows?.length>=200) html += `<p class="ws-limit">${t('inScope')}</p>`;
+        if (rows?.limited) html += `<p class="ws-limit">${t('inScope')}</p>`;
         html += group('cargo',found.map(row=>result(row.code, [t(row.origin),t(row.mode),t(row.status)].join(' · '),row.mode,()=>openLoad(row,actor))).join(''));
       }
       const controls = (selector,glyph) => [...shell.querySelectorAll(selector)].map(el=>{
@@ -398,7 +398,7 @@
       const available = key==='erbil' ? [...new Set(Object.values(routesByOrigin).flat())] : routesByOrigin[key] || [];
       const routes = available.filter(mode=>modes.includes(mode));
       const loads = rows?.filter(row=>key==='erbil' ? ['shipped','arrived'].includes(row.status) : row.origin===key && row.status!=='closed');
-      const snippet = warehouse ? '' : `<span class="ws-branch-tally">${rows && rows.length<200 ? `<bdi>${count(loads.length)}</bdi> ${unitText('active',loads.length)}` : ''}</span>`;
+      const snippet = warehouse ? '' : `<span class="ws-branch-tally">${rows && !rows.limited ? `<bdi>${count(loads.length)}</bdi> ${unitText('active',loads.length)}` : ''}</span>`;
       const desc = btn.dataset.warehouseOrigin ? `<small>${route({origin:key})}</small>` : warehouse ? `<small>${key==='erbil'?t('arrived'):t('receiving')}</small>` : '';
       btn.setAttribute('translate','no');
       btn.innerHTML=`<span class="ws-branch-graphic ws-city-${key}" aria-hidden="true"></span>
@@ -469,15 +469,17 @@
 
   // A new session or a tab refresh receives a new reader. An in-flight request
   // may be shared by the board and search, but never by different staff.
-  function makeReader(actor,surface) {
+  function makeReader(actor,surface,sharedRead) {
     let pending;
     return () => {
       if (!matches(actor,surface)) return Promise.reject(new Error('Stale workspace'));
       if (!pending) {
         pending = (async()=>{
-          const data = await window.gcCargoKit.api('?view=loads');
+          const data = await (sharedRead ? sharedRead() : window.gcCargoKit.api('?view=loads'));
           if (!matches(actor,surface) || !Array.isArray(data?.loads)) throw new Error('Unavailable');
-          return data.loads.map(cargoRow);
+          const rows = data.loads.map(cargoRow);
+          rows.limited = rows.length >= 200 && data.total_loads === undefined;
+          return rows;
         })().catch(error=>{pending=null;throw error;});
       }
       return pending;
@@ -582,8 +584,9 @@
       if (!matches(actor,view)) return;
       const hero=view.querySelector(':scope > .tower-hero');
       const hub=view.querySelector(':scope > .gcs > .gcs-places')?.parentElement;
-      if (!board?.isConnected) { board=null;renderBoard=null;read=null; }
+      if (!board?.isConnected) { board=null;renderBoard=null; }
       if (!branch?.isConnected) { branch=null;branchRows=null; }
+      if (!board && !branch) read=null;
       const cargo=view.querySelector(':scope > .gl:not(.ws-cargo)');
       if (cargo) enhanceCargo(cargo);
       if (hero) arrangeTools();
@@ -595,7 +598,7 @@
         board.setAttribute('translate','no');
         (view.querySelector('.gc-dashboard-health') || hero).after(board);
         if (canRead) {
-          read=makeReader(actor,board);
+          read=makeReader(actor,board,hero.readCargo);
           renderBoard=cargoBoard(board,actor,read);
         } else board.hidden=true;
       }
@@ -627,7 +630,8 @@
           // extra list request if the chosen detail is already opening.
           requestAnimationFrame(()=>{
             if (!matches(actor,hub)) return;
-            makeReader(actor,hub)().then(rows=>{
+            read=makeReader(actor,hub,hub.readCargo);
+            read().then(rows=>{
               if (!matches(actor,hub)) return;
               branchRows=rows;
               branchCards(hub,rows);

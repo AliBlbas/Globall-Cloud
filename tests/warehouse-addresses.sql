@@ -48,6 +48,13 @@ create policy gc_warehouse_addresses_operator_delete on public.gc_warehouse_addr
 create table fixture.before_map as select * from public.gc_warehouse_addresses;
 \ir ../supabase/migrations/20261225132003_dubai_warehouse_map.sql
 create table fixture.after_map as select * from public.gc_warehouse_addresses;
+\ir ../supabase/migrations/20261226160435_protect_unconfirmed_china_sea.sql
+
+select fixture.check_ok((select not a.is_active and a.address=b.address and a.contact=b.contact
+  from public.gc_warehouse_addresses a join fixture.after_map b on b.id='china-sea' where a.id='china-sea-unconfirmed'),
+  'the old sea address and contacts are preserved for staff');
+select fixture.check_ok(not exists(select * from fixture.after_map where id<>'china-sea'
+  except select * from public.gc_warehouse_addresses), 'all other destinations are unchanged');
 
 create function fixture.line(place text,k text) returns jsonb language sql stable as
   $$ select l from public.gc_warehouse_addresses a,jsonb_array_elements(a.fields) l where a.id=place and l->>'key'=k $$;
@@ -80,6 +87,10 @@ select fixture.check_ok((select closed_days=array[0]::smallint[] and pickup_hour
   and map_url='https://maps.app.goo.gl/vbaY2AGZgQGQ3XNR9' from public.gc_warehouse_addresses where id='dubai'),'Dubai has map, phones and opening hours');
 select fixture.check_ok((select count(*)=2 from public.gc_warehouse_addresses where id in ('china-sea','usa') and fields='[]' and supplier_note is null and phones='{}'),
   'places the owner has not confirmed have no lines');
+select fixture.check_ok((select address='' and contact is null and map_url is null and pickup_hours is null and closed_days='{}'
+  from public.gc_warehouse_addresses where id='china-sea'), 'the sea tile has no street or contact even in a direct customer read');
+select fixture.check_ok(not exists(select 1 from public.gc_warehouse_addresses where id='china-sea-unconfirmed'),
+  'the old sea details are invisible to the customer');
 select fixture.check_ok(fixture.line('china-air','address')->>'value'='广东省佛山市南海区里水镇草场海南州工业区32号 B区 212号-2459 ({code})'
   and fixture.line('china-air','receiver')->>'value'='{code}' and fixture.line('china-air','phone')->>'value'='18128741185'
   and (select supplier_note like '发货时务必请备注以下信息：%是否带内置电池或者液体或者膏体？%' from public.gc_warehouse_addresses where id='china-air'),
@@ -97,7 +108,7 @@ do $$ declare n int; begin
     perform fixture.check_ok(fixture.move('dubai')=0,'staff member '||n||' without the administrator role changes no address');
     perform fixture.denied($q$insert into public.gc_warehouse_addresses(id,country,city,label,address) values('x','x','x','x','x')$q$,'42501','staff member '||n||' adds no address');
     delete from public.gc_warehouse_addresses;
-    perform fixture.check_ok((select count(*)=6 from public.gc_warehouse_addresses),'staff member '||n||' removes no address and still sees all six');
+    perform fixture.check_ok((select count(*)=7 from public.gc_warehouse_addresses),'staff member '||n||' removes no address and still sees all seven');
   end loop;
   foreach n in array array[1,2] loop
     perform fixture.login(n);
@@ -106,6 +117,8 @@ do $$ declare n int; begin
 end $$;
 
 -- What a row may hold ---------------------------------------------------------------------------------------------
+select fixture.denied($q$update public.gc_warehouse_addresses set is_active=true where id='china-sea-unconfirmed'$q$,'23514','the archived sea address cannot be published');
+select fixture.denied($q$update public.gc_warehouse_addresses set contact='old contact' where id='china-sea'$q$,'23514','an incomplete sea listing must stay contact-only');
 select fixture.denied($q$update public.gc_warehouse_addresses set fields='{"key":"first"}' where id='usa'$q$,'23514','the lines are a list');
 select fixture.denied($q$update public.gc_warehouse_addresses set fields='[{"key":"first","label":"First Name"}]' where id='usa'$q$,'23514','a line without a value is refused');
 select fixture.denied($q$update public.gc_warehouse_addresses set fields='["Dubai"]' where id='usa'$q$,'23514','a line is more than a text');

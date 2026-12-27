@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, staffPage, onlySiteGet, setSiteLanguage } from './harness/staff-page.mjs';
 import { customerPayload,seedSession,installMocks,staffProfile } from './harness/mock-supabase.mjs';
 
 const browser=await launchStaffBrowser();
@@ -39,10 +39,10 @@ const fit=async page=>{
     .filter(x=>x.clientWidth>0 && x.scrollWidth>x.clientWidth+3).map(x=>[x.className||x.tagName,x.scrollWidth,x.clientWidth]));
   assert.deepEqual(issues,[]);
 };
-const lang=async(p,l)=>p.evaluate(l=>window.GCLocale.set(l),l);
+const lang=setSiteLanguage;
 try{
  const context=await browser.newContext({baseURL,viewport:{width:375,height:812},hasTouch:true,isMobile:true,serviceWorkers:'block',reducedMotion:'reduce',timezoneId:'America/Los_Angeles'});
- await context.route('**/*',route=>route.request().method()==='GET'&&new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+ await context.route('**/*',onlySiteGet(baseURL));
  await context.routeWebSocket('**/*',()=>{});
  await seedSession(context,'customer');
  const p=await context.newPage();

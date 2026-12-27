@@ -21,6 +21,8 @@ const words = {
   next: ['کڕیت؟ ژمارەی تراکینگەکەی تۆمار بکە', 'اشتريت؟ سجّل رقم التتبع', 'Bought something? Add its tracking number'],
   ask: ['پێش کڕین پرسیارمان لێ بکە', 'اسألنا قبل الشراء', 'Ask us before you buy'],
   askPlace: ['ناونیشانی ئەم کۆگایە لە ستافەکەمان وەربگرە.', 'احصل على عنوان هذا المستودع من فريقنا.', 'Our team will give you the address of this warehouse.'],
+  unavailable: ['ناونیشانی داواکراو بەردەست نییە', 'العنوان المطلوب غير متاح', 'The requested address is unavailable'],
+  check: ['پێش ناردنی بار پەیوەندی بە ستاف بکە.', 'تواصل مع فريقنا قبل إرسال البضاعة.', 'Contact our team before shipping your goods.'],
   askCode: ['هێشتا کۆدی GC بۆ هەژمارەکەت دانەنراوە. بەبێ کۆد کاڵاکەت نادۆزرێتەوە.', 'ليس لحسابك رمز GC بعد. بدون الرمز لا يمكن التعرف على بضاعتك.', 'Your account has no GC code yet. Without a code your goods cannot be recognised.'],
   message: ['نامە بۆ ستاف', 'مراسلة الفريق', 'Message our team'],
   wait: ['چاوەڕێ بکە…', 'يرجى الانتظار…', 'Please wait…'],
@@ -62,7 +64,8 @@ export function mount({ host, read, copy, account, choose, contact }) {
   let rows = null, chosen = '', failed = false, reading = 0, drawn = '';
   host.setAttribute('translate', 'no');
   const marks = new Set();
-  const current = () => rows?.find((row) => row.id === chosen) || rows?.[0];
+  // Only #address opens the first row. Never substitute a destination on a deep link.
+  const current = () => chosen === '' ? rows?.[0] : rows?.find(row => row.id === chosen);
   // Without a name the server answers with the e-mail address or "Customer". Neither belongs on a parcel.
   const person = () => {
     const { code, name } = account(), own = String(name || '').trim();
@@ -95,7 +98,7 @@ export function mount({ host, read, copy, account, choose, contact }) {
   const contactHtml = (place) => hoursHtml(place)
     + (/^https:\/\/\S+$/.test(place.map_url || '') ? `<a class="go-row" href="${esc(place.map_url)}" target="_blank" rel="noopener noreferrer">${icon('pin')}<span>${t('map')}</span></a>` : '')
     + list(place.phones).filter((phone) => /^\+?[\d ]{7,20}$/.test(phone || '')).map((phone) => `<a class="go-row" href="tel:${phone.replaceAll(' ', '')}">${icon('phone')}<bdi class="ltr">${esc(phone)}</bdi></a>`).join('');
-  const askHtml = (why) => `<section class="card address-ask" data-ask><h3>${t('ask')}</h3><p>${t(why)}</p>
+  const askHtml = (why, title = 'ask') => `<section class="card address-ask" data-ask><h3>${t(title)}</h3><p>${t(why)}</p>
     <a class="btn primary" href="#messages">${icon('chat')}<span>${t('message')}</span></a>
     <a class="btn" href="${esc(contact)}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')}<span>WhatsApp</span></a></section>`;
   const placeHtml = (place) => {
@@ -130,9 +133,8 @@ export function mount({ host, read, copy, account, choose, contact }) {
     const html = !rows ? (failed
       ? `<div class="banner warn" role="alert">${icon('alert')}<span>${t('fail')}</span><button type="button" class="btn" data-address-retry>${t('retry')}</button></div>`
       : `<p role="status" class="sr-only">${t('wait')}</p><div class="skeleton"></div><div class="skeleton"></div>`)
-      : !place ? askHtml('askPlace')
-      : `<div class="where-tiles place-tiles" role="group" aria-label="${esc(t('places'))}">${rows.map((row) => tileHtml(row, place)).join('')}</div>
-        <div class="address-place" data-address="${esc(place.id)}">${placeHtml(place)}</div>`;
+      : (rows.length ? `<div class="where-tiles place-tiles" role="group" aria-label="${esc(t('places'))}">${rows.map((row) => tileHtml(row, place)).join('')}</div>` : '')
+        + (place ? `<div class="address-place" data-address="${esc(place.id)}">${placeHtml(place)}</div>` : askHtml('check', 'unavailable'));
     if (html !== drawn) {
       host.innerHTML = drawn = html;
       if (opened && host.querySelector('details')) host.querySelector('details').open = true;
@@ -148,26 +150,30 @@ export function mount({ host, read, copy, account, choose, contact }) {
       failed = false;
     } catch {
       if (turn !== reading) return;
-      failed = !rows;
+      failed = true;
     }
     draw();
   };
   host.addEventListener('click', async (event) => {
     const button = event.target.closest('button'), place = current();
-    if (!button || !place) return;
+    if (!button) return;
     const { place: other, at } = button.dataset;
     if (other !== undefined) {
       chosen = other;
       draw();
       choose(other);
       host.querySelector('[data-place][aria-pressed="true"]').focus({ preventScroll: true });
-    } else if (at !== undefined) {
+      return;
+    }
+    if (!place) return;
+    if (at !== undefined) {
       const mark = markOf(place, at);
       if (await copy(filled(linesOf(place)[at]))) { marks.add(mark); paint(); }
     } else if (button.dataset.copyAddress !== undefined) void copy(whole(place), t('allCopied'));
   });
   return {
-    open(place) { chosen = place; failed = false; draw(); void refresh(); },
+    // A previously valid address may have been withdrawn since the last visit.
+    open(place) { chosen = place; rows = null; failed = false; draw(); void refresh(); },
     redraw: draw,
   };
 }

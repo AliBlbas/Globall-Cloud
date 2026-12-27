@@ -44,3 +44,12 @@ Loaded on demand in a same-origin worker. These assets use the same font family 
 | `bidi-1.1.0.min.js` | bidi-js@1.1.0 dist/bidi.min.js, MIT license prefixed | `8b956eba32e302e7a7c45f45bde493fe5f8b1e22ddfba7a3fe1dda1da9980768` |
 | `fonts/vazirmatn-medium-33.0.3.ttf` | vazirmatn@33.0.3 Medium, OFL 1.1 | `b986623e4ddef10755e04be39f8ea7bcb1dc08bfe8dd0aa6af395736f256ad4a` |
 | `fonts/vazirmatn-bold-33.0.3.ttf` | vazirmatn@33.0.3 Bold, OFL 1.1 | `f635fdbea28f265de395ba83b4b1570dcf2f58d13c65469e61903b1c2d2ae723` |
+
+### Integrity checks
+
+After confirming a replacement against the upstream release, update the
+SHA-384 integrity values on the HTML tags (including preloads) and dynamic
+loaders together. Run `python3 scripts/verify-vendor.py` before deploying.
+Classic workers and `importScripts()` cannot carry an integrity attribute.
+For those files review the changes and update `scripts/worker-assets.sha256`.
+CI checks the worker assets before release, including the local OCR model.

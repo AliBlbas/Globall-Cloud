@@ -8,6 +8,7 @@ import ts from 'typescript'
 const root = 'supabase/functions'
 const methods = {
   'account-admin':['GET','POST'],
+  'system-health':['GET'],
   'staff-directory':['GET','POST'],
   'customer-debt-assistant':['POST'],
   'customer-receipt-evidence':['GET'],
@@ -228,4 +229,62 @@ console.log('✓',count,'session checks and',origins,'browser origin checks pass
     await ask(question,503)
   }
   console.log('✓',checked,'read-only invoice responses including three languages, exact currency totals, pagination, scoped access and incomplete results.')
+}
+
+// Diagnostics are read-only, restricted to current super administrators after
+// auth, and never expose an upstream exception or a row from a business table.
+{
+  let handler, staff, probes, authError, databaseError
+  const token='Bearer fixture.'+Buffer.from(JSON.stringify({sub:subject,aal:'aal2'})).toString('base64url')+'.fixture'
+  const privateError='only visible to the fixture'
+  const db={
+    from(table) {
+      if (table==='staff') return {
+        select(fields){assert.equal(fields,'id,role,is_active,active');return this},
+        eq(key,id){assert.equal(key,'id');assert.equal(id,subject);return this},
+        async maybeSingle(){return {data:staff,error:authError&&Error(privateError)}},
+      }
+      probes++
+      return {select(field){
+        assert.equal(field,'id')
+        return {limit:async n=>{
+          assert.equal(n,1)
+          return {data:[{id:privateError}],error:table==='shipments'&&databaseError?Error(privateError):null}
+        }}
+      }}
+    },
+    storage:{from:()=>({list:async()=>({data:[],error:null})})},
+  }
+  moduleAt('system-health/index.ts',{
+    Deno:{env:{get:name=>settings[name]},serve:fn=>{handler=fn}},
+    require(id){
+      if(id==='../_shared/assured-user.ts')return identity
+      if(id==='npm:@supabase/supabase-js@2')return {createClient:(_,key)=>key==='service-fixture'?db:
+        {auth:{getUser:async()=>({data:{user:enrolled},error:null})}}}
+      throw Error('Unexpected import '+id)
+    },
+    performance,fetch:async()=>{probes++;return Response.json({key:'usd_iqd_rate',value:1})},
+  })
+  const active={role:'super_admin',is_active:true,active:true}
+  for(const [name,record,status] of [
+    ['guest',null,403],['no staff row',null,403],['admin',{...active,role:'admin'},403],
+    ['inactive',{...active,is_active:false},403],['deactivated',{...active,active:false},403],
+    ['role lookup error',active,503],['database error',active,503],['permitted',active,200],
+  ]){
+    probes=0;staff=record;authError=name==='role lookup error';databaseError=name==='database error'
+    const response=await handler(new Request('https://fixture.invalid/',{headers:name==='guest'?{}:{Authorization:token}}))
+    assert.equal(response.status,status,name)
+    assert.equal(response.headers.get('cache-control'),'no-store')
+    const body=await response.json()
+    assert.equal(JSON.stringify(body).includes(privateError),false,name)
+    if(status===200||databaseError){
+      assert.ok(probes>1)
+      assert.equal(body.checks.shipments,!databaseError)
+      assert.equal(body.status,databaseError?'degraded':'ok')
+    }else{
+      assert.equal(probes,0,name)
+      assert.deepEqual(Object.keys(body),['error'],name)
+    }
+  }
+  console.log('✓ Eight diagnostic access and readiness cases using only synthetic records.')
 }

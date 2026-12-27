@@ -207,10 +207,11 @@ try {
   {
     const data = customerPayload();
     data.cargo_lines = data.cargo_lines.map(line => line.load_id === 'L54' ? { ...line, stage: 'shipped', load_status: 'shipped', shipped_at: '2026-12-24T06:00:00Z' } : line);
-    data.notifications = [
-      { id: 'd1', title: 'بارەکەت لە دوبەی بەڕێکەوت', body: 'بار \u206654\u2069', action_url: '/#cargo', event_key: 'cargo-load:L54:shipped', created_at: '2026-12-24T06:00:00Z', read_at: null, kind: 'cargo_shipped' },
-      { id: 'd2', title: 'بارەکەت لە چین بەڕێکەوت', body: 'بار \u2066CN-9\u2069', action_url: '/#cargo', event_key: 'cargo-load:gone:shipped', created_at: '2026-12-23T06:00:00Z', read_at: null, kind: 'cargo_shipped' },
-      { id: 'd3', title: 'بارەکەت لە ئەمریکا بەڕێکەوت', body: 'بار \u2066US-2\u2069', action_url: '/#cargo', event_key: 'cargo-load:gone2:shipped', created_at: '2026-12-22T06:00:00Z', read_at: null, kind: 'cargo_shipped' }];
+    // As the server answers: the page of the load stands in the address of the notice, and nothing else names the load.
+    const notice = (n, city, code, load) => ({ id: `00000000-0000-4000-8000-00000000000${n}`, kind: 'cargo_shipped', title: `بارەکەت لە ${city} بەڕێکەوت`, body: `بار \u2066${code}\u2069`,
+      action_url: `/#load/${load}`, cargo_id: null, shipment_id: null, event_key: null, read_at: null, created_at: `2026-12-2${n}T06:00:00Z` });
+    data.notifications = [notice(4, 'دوبەی', '54', 'L54'), notice(3, 'چین', 'CN-9', 'gone'), notice(2, 'ئەمریکا', 'US-2', 'gone2')];
+    data.inbox = { customer: data.profile.id, filter: 'all', before: null, total: 3, unread: 3, cargo: 3, next: null };
     const run = await portal({ data, hash: '#notifications' }), { page } = run;
     const list = page.locator('#notificationList');
     for (const [lang, width, texts] of [['ar', 320, ['غادرت شحنتك دبي', 'غادرت شحنتك الصين', 'غادرت شحنتك أمريكا', 'الشحنة 54']], ['en', 390, ['Your load left Dubai', 'Your load left China', 'Your load left the USA', 'Load 54']], ['ckb', 390, ['بارەکەت لە دوبەی بەڕێکەوت', 'بار 54']]]) {

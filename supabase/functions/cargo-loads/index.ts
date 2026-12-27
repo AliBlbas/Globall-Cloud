@@ -1,3 +1,4 @@
+import { receiptCredits } from '../_shared/receipt-credits.ts'
 import { assuredUser } from '../_shared/assured-user.ts'
 /*
  * Globall Cloud — Loads (بار) API.
@@ -282,6 +283,8 @@ function failure(req: Request, e: unknown) {
   if (/cargo_not_arrived/.test(m)) return json(req, { error: 'Goods must arrive in Erbil before delivery', code: 'not_arrived' }, 409)
   if (/cargo_already_delivered/.test(m)) return json(req, { error: 'These goods were already delivered.', code: 'already_delivered' }, 409)
   if (/cargo_mixed_customers/.test(m)) return json(req, { error: 'Deliver one customer at a time', code: 'mixed_customers' }, 400)
+  if (m === 'gc_period_locked') return json(req, { error: 'The cash book is closed for this period. No changes were saved.', code: 'period_locked' }, 409)
+  if (m === 'cargo_payment_request_changed') return json(req, { error: 'A different payment was already saved from this form. Review the receipts.', code: 'payment_request_changed' }, 409)
   if (/cargo_payment_rate_required/.test(m)) return json(req, { error: 'Exchange rate is required for IQD', code: 'rate_required' }, 400)
   if (/cargo_payment_too_small/.test(m)) return json(req, { error: 'Enter the amount', code: 'amount_required' }, 400)
   if (/cargo_payment_not_found/.test(m)) return json(req, { error: 'Payment not found' }, 404)
@@ -460,13 +463,21 @@ const fmt3 = (n: unknown) => {
   const v = Number(n)
   return Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 3 }) : '-'
 }
+// The session count is separate from this customer's running total for this
+// item type. Stored boxes describe intake, even after packing or reopening.
+function scanTotal(item: any) {
+  const cartons = physical(item) + Number(item.shared || 0)
+  const units = [cartons && `${cartons} کارتۆن`, Number(item.pieces) && `${item.pieces} دانە`].filter(Boolean)
+  return units.length ? ['کۆی ئەم جۆرە لەم بارەدا', ...units].join(' · ') : ''
+}
+
 export const routeLabel = (load: any) => `${MODE_KU[modeOf(load)]} · ${ORIGIN_KU[originOf(load)]} ← هەولێر`
 export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null, parcels?: number, first?: boolean } = {}) {
   const who = [item.gc_code, item.customer_label && item.customer_label !== item.gc_code ? item.customer_label : null].filter(Boolean).join(' · ')
   const head = `Globall Cloud | ${who}`
   // A camera scan of many parcels: how many came in now, and what the line holds in all.
   if (stage === 'dubai' && receipt.parcels) return [head, `✅ ${receipt.parcels} پارسێلت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`, routeLabel(load), `جۆر: ${iso(item.item_type)}`,
-    `کۆی ئەم بارە: کارتۆن: ${item.boxes} · دانە: ${item.pieces}`].join('\n')
+    scanTotal(item)].filter(Boolean).join('\n')
   if (stage === 'dubai') return [head, `✅ کاڵاکانت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`, routeLabel(load), `جۆر: ${iso(item.item_type)}`,
     `کارتۆن: ${receipt.boxes ?? item.boxes} · دانە: ${receipt.pieces ?? item.pieces}`,
     receipt.tracking ? `تراکینگ: ${iso(receipt.tracking)}` : null,
@@ -595,7 +606,7 @@ async function notifyDeparture(admin: any, load: any) {
     }
     if (!accounts.size) return 0
     const { error } = await admin.from('customer_notifications').upsert([...accounts].map((user) => ({
-      customer_user_id: user, kind: 'cargo_shipped', event_key: departureKey(load.id), action_url: '/#cargo',
+      customer_user_id: user, kind: 'cargo_shipped', event_key: departureKey(load.id), action_url: `/#load/${load.id}`,
       title: `بارەکەت لە ${ORIGIN_KU[originOf(load)]} بەڕێکەوت`, body: `بار ${iso(load.load_code)}`,
     })), { onConflict: 'customer_user_id,event_key', ignoreDuplicates: true })
     if (error) throw error
@@ -612,24 +623,35 @@ async function audit(admin: any, staff: any, action: string, entityId: string, d
 }
 
 // ---------- reads ----------
+// Limit both URL size and response size. An empty load can legitimately
+// have no totals row, but a truncated response must never look empty.
+async function totalsByLoad(admin: any, loads: any[]) {
+  const totals = new Map<string, any>()
+  for (const part of chunks(loads.map(l => l.id), 80)) {
+    const rows = await reportRows(() => admin.from('gc_erbil_load_totals')
+      .select('*', { count: 'exact' }).in('load_id', part), 'load_id')
+    for (const row of rows) totals.set(String(row.load_id), row)
+  }
+  return totals
+}
+
 async function listLoads(admin: any, can: Caps, url: URL) {
   const status = text(url.searchParams.get('status'))
   const origin = text(url.searchParams.get('origin')).toLowerCase()
   const mode = text(url.searchParams.get('mode')).toLowerCase()
-  let q = admin.from('cargo_loads').select('*').order('opened_at', { ascending: false }).limit(200)
+  const offset = Number(url.searchParams.get('offset') || 0)
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2147483447) throw bad('Invalid load offset')
+  let q = admin.from('cargo_loads').select('*', { count: 'exact' }).order('opened_at', { ascending: false }).order('id')
   if (status && STATUS_FLOW[status]) q = q.eq('status', status)
   if (origin && ROUTES[origin]) q = q.eq('origin', origin)
   if (mode && ['land', 'air', 'sea'].includes(mode)) q = q.eq('mode', mode)
-  const { data, error } = await q
+  const { data: loads, count, error } = await q.range(offset, offset + 199)
   if (error) throw error
-  const loads = data ?? []
-  const totals = new Map<string, any>()
-  if (loads.length) {
-    const t = await admin.from('gc_erbil_load_totals').select('*').in('load_id', loads.map((l: any) => l.id))
-    if (t.error) throw t.error
-    for (const r of t.data ?? []) totals.set(String(r.load_id), r)
+  if (!Array.isArray(loads) || !Number.isSafeInteger(count) || count < offset + loads.length || (!loads.length && offset < count)) {
+    throw new Fail(503, 'Load list changed. Refresh and try again.')
   }
-  return { loads: loads.map((l: any) => loadOut(l, can, totals.get(String(l.id)))), routes: ROUTES }
+  const totals = await totalsByLoad(admin, loads)
+  return { loads: loads.map((l: any) => loadOut(l, can, totals.get(String(l.id)))), routes: ROUTES, total_loads: count }
 }
 
 // The stock screen reads active loads for one origin, independent of the
@@ -658,7 +680,9 @@ async function warehouseStock(admin: any, can: Caps, url: URL) {
     const fields = 'id,load_id,directory_customer_id,gc_code,customer_label,item_type,physical_boxes,pieces,weight_kg,dubai_weight_kg,cbm,shared'
       + (erbil ? ',scanned,delivered,expected,erbil_arrived_at,delivered_at,' + (can.money ? 'payment_status' : 'erbil_photos')
         : ',dubai_received_dates,created_at,dubai_photos')
-    let rows = admin.from('gc_erbil_receipt_lines').select(fields).in('load_id', ids)
+    // A local carrier can hold a line before final delivery. Exclude it at
+    // the database, before paging, without changing receipt history.
+    let rows = admin.from(erbil ? 'gc_erbil_stock_lines' : 'gc_erbil_receipt_lines').select(fields).in('load_id', ids)
     if (erbil) rows = rows.gt('scanned', 0).is('delivered_at', null)
     if (line) rows = rows.gt('id', line)
     // The totals view counts a mixed carton once, even if its anchor line
@@ -1119,22 +1143,54 @@ async function loadStart(admin: any, r0: ReturnType<typeof route>, fx: number | 
   if (fx) row.fx_iqd_per_usd = fx
   // Keep the exchange rate of the previous load unless someone with rights changes it.
   if (!fx) {
-    const prev = await admin.from('cargo_loads').select('fx_iqd_per_usd').order('opened_at', { ascending: false }).limit(1)
-    if (!prev.error && prev.data?.[0]?.fx_iqd_per_usd) row.fx_iqd_per_usd = Number(prev.data[0].fx_iqd_per_usd)
+    const prev = await admin.from('cargo_loads').select('fx_iqd_per_usd').order('opened_at', { ascending: false }).order('id').limit(1)
+    if (prev.error) throw prev.error
+    if (prev.data?.[0]?.fx_iqd_per_usd) row.fx_iqd_per_usd = Number(prev.data[0].fx_iqd_per_usd)
   }
   return row
 }
 async function createLoad(admin: any, staff: any, can: Caps, body: any) {
   const r0 = route(body.origin, body.mode)
   if (!(can.rates || can.origins.includes(r0.origin))) throw forbidden(`Only ${r0.origin} warehouse staff or managers can open a ${r0.origin} load`)
-  const code = text(body.load_code) || await nextLoadCode(admin, r0.origin, r0.mode)
+  // New forms send a stable UUID and the displayed number. A lost response
+  // can be retried even if another operator has opened the next load since.
+  const id = has(body, 'client_load_id') ? uuid(body.client_load_id, 'Load id') : null
+  const code = text(body.load_code) || (id ? '' : await nextLoadCode(admin, r0.origin, r0.mode))
   if (!LOAD_CODE.test(code)) throw bad(BAD_LOAD_CODE)
-  const fx = can.rates && body.fx_iqd_per_usd !== undefined ? decimal(body.fx_iqd_per_usd, 'Exchange rate', 100000) : null
-  const row: Record<string, unknown> = { ...await loadStart(admin, r0, fx), load_code: code, status: 'receiving',
-    notes: shortText(body.notes, 'Notes', 2000), created_by: staff.id, updated_by: staff.id }
+  const override = can.rates && has(body, 'fx_iqd_per_usd')
+  const checkRate = can.rates && has(body, 'expected_fx_iqd_per_usd')
+  const fx = override ? decimal(body.fx_iqd_per_usd, 'Exchange rate', 100000) : null
+  const expected = checkRate ? decimal(body.expected_fx_iqd_per_usd, 'Exchange rate', 100000) : null
+  if ((override && (!fx || fx >= 100000)) || (checkRate && (!expected || override))) throw bad('Invalid exchange rate')
+  const notes = shortText(body.notes, 'Notes', 2000)
   const carrier = can.rates && shortText(body.carrier_name, 'Carrier', 60)
+  const saved = async () => {
+    if (!id) return null
+    const { data: l, error } = await admin.from('cargo_loads').select('*').eq('id', id).maybeSingle()
+    if (error) throw error
+    if (!l) return null
+    if (l.created_by !== staff.id || l.registered_in_erbil || l.load_code !== code ||
+        originOf(l) !== r0.origin || modeOf(l) !== r0.mode || text(l.notes) !== text(notes) ||
+        (carrier && l.carrier_name !== carrier) || ((fx || expected) && Number(l.fx_iqd_per_usd) !== (fx ?? expected))) {
+      throw new Fail(409, 'Check the saved load before trying again.', { code: 'load_request_changed' })
+    }
+    return { load: loadOut(l, can), already: true }
+  }
+  const prior = await saved()
+  if (prior) return prior
+  const start = await loadStart(admin, r0, fx)
+  if (expected && Number(start.fx_iqd_per_usd ?? 1680) !== expected) {
+    throw new Fail(409, 'Refresh the exchange rate.', { code: 'load_fx_changed' })
+  }
+  const row: Record<string, unknown> = { ...start, ...(id ? { id } : {}), load_code: code, status: 'receiving',
+    notes, created_by: staff.id, updated_by: staff.id }
   if (carrier) row.carrier_name = carrier
   const { data, error } = await admin.from('cargo_loads').insert(row).select('*').single()
+  if (error?.code === '23505' && id) {
+    const twin = await saved()
+    if (twin) return twin
+    throw await usedLoadCode(admin, code)
+  }
   if (error) throw error
   await audit(admin, staff, 'load_created', data.id, { load_code: code, origin: r0.origin, mode: r0.mode })
   return { load: loadOut(data, can) }
@@ -1603,7 +1659,7 @@ async function receiveSummary(admin: any, staff: any, can: Caps, body: any) {
   const note = parcels
     ? await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:scan:${session}`, 'cargo_dubai_received',
       `${parcels} پارسێلت لە ${ORIGIN_KU[origin]} وەرگیران`,
-      [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(item.item_type), `${parcels} پارسێل`, `کۆی ئەم بارە: ${item.boxes} کارتۆن · ${item.pieces} دانە`].join(' · '))
+      [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(item.item_type), `${parcels} پارسێل`, scanTotal(item)].filter(Boolean).join(' · '))
     : { linked: Boolean(customer?.auth_user_id), queued: false }
   // The notice is what this summary is for: if it could not be saved, the phone is told so and
   // sends the summary again. The key is the scan's, so the customer still gets one notice.
@@ -2062,10 +2118,10 @@ async function openLinesOf(admin: any, key: string) {
 }
 async function loadsById(admin: any, ids: string[]) {
   const m = new Map<string, any>()
-  if (!ids.length) return m
-  const { data, error } = await admin.from('cargo_loads').select('*').in('id', [...new Set(ids)])
-  if (error) throw error
-  for (const l of data ?? []) m.set(String(l.id), l)
+  for (const part of chunks([...new Set(ids)], 80)) {
+    const data = await reportRows(() => admin.from('cargo_loads').select('*', { count: 'exact' }).in('id', part))
+    for (const l of data) m.set(String(l.id), l)
+  }
   return m
 }
 async function directoryCustomer(admin: any, id: string | null) {
@@ -2253,10 +2309,10 @@ async function resolveAccount(admin: any, src: { code?: unknown, key?: unknown, 
 async function staffNames(admin: any, ids: string[]) {
   const m = new Map<string, string>()
   const want = [...new Set(ids.filter(Boolean))]
-  if (!want.length) return m
-  const { data, error } = await admin.from('staff').select('id,full_name').in('id', want)
-  if (error) throw error
-  for (const s of data ?? []) m.set(String(s.id), s.full_name ?? '')
+  for (const part of chunks(want, 80)) {
+    const data = await reportRows(() => admin.from('staff').select('id,full_name', { count: 'exact' }).in('id', part))
+    for (const s of data) m.set(String(s.id), s.full_name ?? '')
+  }
   return m
 }
 function paymentOut(p: any, loads: Map<string, any>, names: Map<string, string>) {
@@ -2279,16 +2335,38 @@ export function balanceOut(row: any, lines: any[], payments: any[]) {
   return { lines: lines.length, unpriced_lines: lines.filter((i) => i.rate_usd_per_kg === null || i.rate_usd_per_kg === undefined).length, billed_usd: billed,
     paid_usd: paid, payments: live.length, due_usd: live.length ? round2(billed - paid) : round2(billed - marked), last_payment_on: live[0]?.received_on ?? null }
 }
+// A REST row limit applies even if .limit() asks for more. Use a fresh,
+// deterministically ordered query for each slice. Don't publish a partial
+// total if a page is missing or the set changes size during collection.
+async function reportRows(query: () => any, key = 'id'): Promise<any[]> {
+  const rows: any[] = []
+  const seen = new Set<string>()
+  let total: number | undefined
+  const incomplete = () => new Fail(503, 'The report changed. Refresh and try again.', { code: 'report_incomplete' })
+  for (;;) {
+    const { data, count, error } = await query().order(key).range(rows.length, rows.length + 999)
+    if (error) throw error
+    if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < 0 ||
+        (total !== undefined && total !== count)) throw incomplete()
+    total = count
+    for (const row of data) {
+      const id = row[key]
+      if (id == null || seen.has(id)) throw incomplete()
+      seen.add(id)
+      rows.push(row)
+    }
+    if (rows.length === count) return rows
+    if (!data.length || rows.length > count) throw incomplete()
+  }
+}
 async function accountData(admin: any, can: Caps, acc: { key: string, customer: any }) {
-  const [li, pa, ba] = await Promise.all([
-    admin.from('gc_erbil_receipt_lines').select('*').eq('customer_key', acc.key).order('created_at').limit(2000),
-    admin.from('cargo_payments').select('*').eq('customer_key', acc.key).order('received_on', { ascending: false }).order('created_at', { ascending: false }).limit(500),
+  const [lines, payments, ba] = await Promise.all([
+    reportRows(() => admin.from('gc_erbil_receipt_lines').select('*', { count: 'exact' }).eq('customer_key', acc.key).order('created_at')),
+    reportRows(() => admin.from('cargo_payments').select('*', { count: 'exact' }).eq('customer_key', acc.key)
+      .order('received_on', { ascending: false }).order('created_at', { ascending: false })),
     admin.from('cargo_customer_balances').select('*').eq('customer_key', acc.key).maybeSingle(),
   ])
-  if (li.error) throw li.error
-  if (pa.error) throw pa.error
   if (ba.error) throw ba.error
-  const lines: any[] = li.data ?? [], payments: any[] = pa.data ?? []
   if (!lines.length && !payments.length) throw new Fail(404, 'This customer has no cargo yet', { code: 'no_cargo' })
   const loads = await loadsById(admin, [...lines.map((i) => String(i.load_id)), ...payments.map((p) => String(p.load_id || '')).filter(Boolean)])
   const names = await staffNames(admin, payments.flatMap((p) => [p.created_by, p.voided_by]).filter(Boolean))
@@ -2310,10 +2388,11 @@ async function accountView(admin: any, can: Caps, url: URL) {
 
 async function recordPayment(admin: any, staff: any, can: Caps, body: any) {
   if (!can.money) throw forbidden('Only finance staff can record payments')
+  const request = has(body, 'request_id') ? uuid(body.request_id, 'Payment request') : null
   const acc = await resolveAccount(admin, body)
-  const has = await admin.from('cargo_load_items').select('id,gc_code,customer_label').eq('customer_key', acc.key).order('created_at', { ascending: false }).limit(1)
-  if (has.error) throw has.error
-  const line = (has.data ?? [])[0]
+  const latest = await admin.from('cargo_load_items').select('id,gc_code,customer_label').eq('customer_key', acc.key).order('created_at', { ascending: false }).limit(1)
+  if (latest.error) throw latest.error
+  const line = (latest.data ?? [])[0]
   if (!line) throw new Fail(404, 'This customer has no cargo yet', { code: 'no_cargo' })
   const currency = (text(body.currency) || 'USD').toUpperCase()
   if (currency !== 'USD' && currency !== 'IQD') throw bad('Currency must be USD or IQD')
@@ -2330,17 +2409,26 @@ async function recordPayment(admin: any, staff: any, can: Caps, body: any) {
   let gc: string | null = null
   try { gc = cleanGc(acc.customer?.gc_code ?? line.gc_code) } catch { gc = null }
   const label = shortText(acc.customer?.name || line.customer_label || acc.key, 'Customer name', 120) || acc.key.slice(0, 120)
-  const { data, error } = await admin.rpc('cargo_record_payment_v1', {
+  const args = {
     p_customer_key: acc.key, p_directory_customer_id: acc.customer?.id ?? null, p_gc_code: gc, p_customer_label: label, p_load_id: loadId,
     p_currency: currency, p_amount: amount, p_fx: fx, p_method: method, p_note: note, p_received_on: receivedOn, p_actor: staff.id,
-  })
+  }
+  // Allow older open forms to finish. Never retry a keyed payment without its key.
+  const { data, error } = request
+    ? await admin.rpc('cargo_record_payment_v2', { ...args, p_request_id: request })
+    : await admin.rpc('cargo_record_payment_v1', args)
   if (error) throw error
   const payment = Array.isArray(data) ? data[0] : data
-  if (!payment?.id) throw new Error('cargo_record_payment_v1 returned no row')
-  await audit(admin, staff, 'payment_recorded', payment.id, { customer_key: acc.key, currency, amount, amount_usd: payment.amount_usd, method, cash_book: Boolean(payment.cash_source_ref) })
-  const shown = currency === 'IQD' ? `${fmt(amount)} IQD` : `${fmt(amount)}$`
-  await notifyCustomer(admin, acc.customer?.id ?? null, `cargo-pay:${payment.id}`, 'cargo_payment', 'پارەکەت وەرگیرا', `${iso(shown)} · ${iso(receivedOn)}`)
-  return { payment: { id: payment.id, amount_usd: money2(payment.amount_usd), in_cash_book: Boolean(payment.cash_source_ref) }, account: await accountData(admin, can, acc) }
+  if (!payment?.id || (request && (payment.request_id !== request || typeof payment.replayed !== 'boolean'))) {
+    throw new Error('Missing payment confirmation')
+  }
+  const replayed = payment.replayed === true
+  if (!replayed) {
+    await audit(admin, staff, 'payment_recorded', payment.id, { customer_key: acc.key, currency, amount, amount_usd: payment.amount_usd, method, cash_book: Boolean(payment.cash_source_ref) })
+    const shown = currency === 'IQD' ? `${fmt(amount)} IQD` : `${fmt(amount)}$`
+    await notifyCustomer(admin, acc.customer?.id ?? null, `cargo-pay:${payment.id}`, 'cargo_payment', 'پارەکەت وەرگیرا', `${iso(shown)} · ${iso(receivedOn)}`)
+  }
+  return { payment: { id: payment.id, amount_usd: money2(payment.amount_usd), in_cash_book: Boolean(payment.cash_source_ref), replayed }, account: await accountData(admin, can, acc) }
 }
 
 async function voidPayment(admin: any, staff: any, can: Caps, body: any) {
@@ -2356,11 +2444,106 @@ async function voidPayment(admin: any, staff: any, can: Caps, body: any) {
   return { voided: id, account: await accountData(admin, can, { key: String(payment.customer_key), customer: await directoryCustomer(admin, payment.directory_customer_id ?? null) }) }
 }
 
+// Only return shipment references already present in the load reader. A
+// name, phone or printed GC string is never proof of account ownership.
+// The staff console intersects this index with its own permitted directory.
+async function customerActivity(admin: any, can: Caps) {
+  if (!can.money && !can.origins.length && !can.erbil) throw forbidden()
+  const changed = () => new Fail(503, 'Shipment activity changed. Refresh and try again.')
+  const [loads, lines] = await Promise.all([
+    reportRows(() => admin.from('cargo_loads')
+      .select('id,load_code,origin,mode,status,opened_at,shipped_at', { count: 'exact' })
+      .order('opened_at', { ascending: false })),
+    reportRows(() => admin.from('cargo_load_items')
+      .select('id,load_id,directory_customer_id,customer_key,gc_code', { count: 'exact' })),
+  ])
+  const byId = new Map(loads.map((load, rank) => [load.id, { load, rank }]))
+  const groups = new Map<string, { ids:Set<string>, lines:number, code:string|null }>()
+  for (const line of lines) {
+    const id = line.directory_customer_id
+    if (id == null) continue
+    const load = byId.get(line.load_id)?.load
+    if (!load || !UUID.test(id) || id !== line.customer_key || !has(STATUS_FLOW, load.status)) throw changed()
+    if (!can.money && !atOrigin(can,load) && !(can.erbil && ['arrived','closed'].includes(load.status))) continue
+    // A scoped warehouse can have cargo but no legacy contacts. Include
+    // only a consistent code already printed on its visible goods. No
+    // lookup of the name, login status, phone or email in the directory.
+    const code = !can.money && /^GC-[A-Z0-9-]{2,30}$/.test(line.gc_code) ? line.gc_code : null
+    const group = groups.get(id) ?? { ids:new Set<string>(), lines:0, code }
+    if (group.code !== code) group.code = null
+    group.ids.add(load.id)
+    group.lines++
+    groups.set(id,group)
+  }
+  const recent = new Set<string>()
+  const activity = Array.from(groups, ([id, group]) => {
+    const ids = [...group.ids].sort((a,b) => byId.get(a)!.rank - byId.get(b)!.rank).slice(0,12)
+    for (const key of ids) recent.add(key)
+    return { directory_customer_id:id, count:group.ids.size, recent:ids, ...(group.code ? { gc_code:group.code } : {}) }
+  })
+  const result = { activity, loads:loads.filter(row => recent.has(row.id)).map(row => ({
+    id:row.id, load_code:row.load_code, origin:originOf(row), mode:modeOf(row), status:row.status,
+    shipped_at:row.shipped_at ?? null,
+  })) }
+  if (!can.money) return result
+  // A receipt outage must not make the shipment list disappear, nor should
+  // a changing balance be silently replaced by zero.
+  try {
+    const rows = await reportRows(() => admin.from('cargo_customer_balances')
+      .select('customer_key,directory_customer_id,lines,due_usd,unpriced_lines', { count:'exact' }), 'customer_key')
+    const advances = await receiptCredits(admin,rows)
+    const balances = []
+    const left = new Set(groups.keys())
+    for (const row of rows.concat(advances)) {
+      const id = row.directory_customer_id
+      if (id == null) continue
+      const lines = Number(row.lines), unpriced = Number(row.unpriced_lines)
+      const cents = Math.round(Number(row.due_usd)*100)
+      if (!UUID.test(id) || row.customer_key !== id ||
+          [row.lines,row.unpriced_lines,row.due_usd].some(v => v == null || !String(v).trim()) ||
+          !Number.isSafeInteger(lines) || lines !== (groups.get(id)?.lines ?? 0) ||
+          !Number.isSafeInteger(unpriced) || unpriced < 0 || unpriced > lines || !Number.isSafeInteger(cents)) throw changed()
+      left.delete(id)
+      balances.push({ directory_customer_id:id, due_usd:cents/100, unpriced_lines:unpriced })
+    }
+    if (left.size) throw changed()
+    return { ...result, balances }
+  } catch (_) {
+    return { ...result, balances:null }
+  }
+}
+
+// One customer balance includes payments without a load reference. Never
+// infer debt by summing line statuses or net one customer's credit against another.
+async function accountSummary(admin: any, can: Caps) {
+  if (!can.money) throw forbidden('Only finance staff can see customer accounts')
+  const rows = await reportRows(() => admin.from('cargo_customer_balances')
+    .select('customer_key,billed_usd,paid_usd,due_usd,unpriced_lines', { count: 'exact' }), 'customer_key')
+  const advances = await receiptCredits(admin,rows).catch(() => { throw new Fail(503,'Missing receipt totals') })
+  let billed = 0, paid = 0, due = 0, credit = 0, debtors = 0, unpriced = 0
+  for (const row of rows.concat(advances)) {
+    const fields = [row.billed_usd, row.paid_usd, row.due_usd, row.unpriced_lines]
+    if (fields.some(v => v == null || String(v).trim() === '' || !Number.isFinite(Number(v))) ||
+        !Number.isSafeInteger(Number(row.unpriced_lines)) || Number(row.unpriced_lines) < 0) {
+      throw new Fail(503, 'Missing balance totals')
+    }
+    billed += Math.round(Number(row.billed_usd) * 100)
+    paid += Math.round(Number(row.paid_usd) * 100)
+    const cents = Math.round(Number(row.due_usd) * 100)
+    if (cents > 0) { debtors++; due += cents }
+    else credit -= cents
+    unpriced += Number(row.unpriced_lines)
+  }
+  return { billed_usd: billed / 100, paid_usd: paid / 100, due_usd: due / 100, credit_usd: credit / 100, debtors, unpriced_lines: unpriced }
+}
+
 async function debtsView(admin: any, can: Caps) {
   if (!can.money) throw forbidden('Only finance staff can see customer debts')
-  const { data, error } = await admin.from('cargo_customer_balances').select('*').gt('due_usd', 0).order('due_usd', { ascending: false }).limit(1000)
-  if (error) throw error
-  const rows = (data ?? []).filter((r: any) => Number(r.due_usd) > 0)
+  // Page by stable customer key, not by a balance that can move while a
+  // cashier is receiving money. Rank only after the full list has arrived.
+  const data = await reportRows(() => admin.from('cargo_customer_balances').select('*', { count: 'exact' })
+    .gt('due_usd', 0), 'customer_key')
+  const rows = data.filter(r => Number(r.due_usd) > 0).sort((a, b) => Number(b.due_usd) - Number(a.due_usd))
   return {
     debtors: rows.map((r: any) => ({ key: r.customer_key, gc_code: r.gc_code ?? null, name: r.customer_label ?? null, lines: Number(r.lines || 0), billed_usd: money2(r.billed_usd),
       paid_usd: money2(r.paid_usd), due_usd: money2(r.due_usd), payments: Number(r.payments || 0), last_payment_on: r.last_payment_on ?? null, oldest_unpaid_at: r.oldest_unpaid_at ?? null })),
@@ -2375,38 +2558,39 @@ async function dashboard(admin: any, can: Caps) {
   if (!can.manage && !can.erbil && !can.deliver && !can.money) throw forbidden()
   const today = erbilDay()
   const days = Array.from({ length: 7 }, (_, n) => erbilDay(new Date(Date.now() - n * 86400_000)))
-  const lr = await admin.from('cargo_loads').select('*').order('opened_at', { ascending: false }).limit(200)
-  if (lr.error) throw lr.error
-  const loads: any[] = lr.data ?? []
-  const totals = new Map<string, any>()
-  if (loads.length) {
-    const t = await admin.from('gc_erbil_load_totals').select('*').in('load_id', loads.map((l) => l.id))
-    if (t.error) throw t.error
-    for (const r of t.data ?? []) totals.set(String(r.load_id), r)
-  }
+  // A past receipt remains part of its original day after arrival or close.
+  // Carrier labels describe parcels. A sealed carton has one row, even if
+  // it holds different goods or waybills received on more than one day.
+  const [open, recent, labels, sealed] = await Promise.all([
+    reportRows(() => admin.from('cargo_loads').select('*', { count: 'exact' })
+      .neq('status', 'closed').order('opened_at', { ascending: false })),
+    reportRows(() => admin.from('cargo_load_items').select('id,load_id,dubai_received_dates,customer_key', { count: 'exact' })
+      .neq('registered_in_erbil', true).overlaps('dubai_received_dates', days)),
+    reportRows(() => admin.from('cargo_parcels')
+      .select('id,load_id,kind,received_on,created_at,erbil_scanned_at,cargo_load_items!inner(registered_in_erbil)', { count: 'exact' })
+      .gte('received_on', days[6])),
+    reportRows(() => admin.from('cargo_packed_cartons').select('id,sealed_at', { count: 'exact' })
+      .is('reopened_at', null).gte('sealed_at', days[6] + 'T00:00:00+03:00')),
+  ])
+  const totals = await totalsByLoad(admin, open)
   const out = (l: any) => loadOut(l, can, totals.get(String(l.id)))
-  const open = loads.filter((l) => l.status !== 'closed')
-  // Receipts per day: lines of open loads received that day, and cartons labelled that day.
-  const active = open.filter((l) => l.status === 'receiving' || l.status === 'shipped').map((l) => String(l.id))
-  const recent: any[] = []
-  for (let i = 0; i < active.length; i += 100) {
-    const r = await admin.from('cargo_load_items').select('id,load_id,boxes,dubai_received_dates,customer_key').in('load_id', active.slice(i, i + 100)).limit(5000)
-    if (r.error) throw r.error
-    recent.push(...(r.data ?? []))
+  const entered = new Set(open.filter(l => l.registered_in_erbil).map(l => l.id))
+  const counts = new Map(days.map(day => [day, { parcels: 0, cartons: 0 }]))
+  for (const p of labels) {
+    if (entered.has(p.load_id) || p.cargo_load_items?.registered_in_erbil ||
+        (p.erbil_scanned_at && Date.parse(p.erbil_scanned_at) <= Date.parse(p.created_at))) continue
+    const day = counts.get(p.received_on)
+    if (!day) continue
+    if (p.kind === 'carrier') day.parcels++
+    if (p.kind === 'sticker') day.cartons++
   }
-  const pr = await admin.from('cargo_parcels').select('load_id,created_at,erbil_scanned_at').gte('created_at', days[6] + 'T00:00:00+03:00').limit(20000)
-  if (pr.error) throw pr.error
-  const cartonsByDay = new Map<string, number>()
-  // A load entered in Erbil, and a sticker made after its carton arrived, are not a receipt of the origin.
-  const entered = new Set(loads.filter((l) => l.registered_in_erbil).map((l) => String(l.id)))
-  for (const p of pr.data ?? []) {
-    if (entered.has(String(p.load_id)) || (p.erbil_scanned_at && Date.parse(p.erbil_scanned_at) <= Date.parse(p.created_at))) continue
-    const d = erbilDay(new Date(p.created_at))
-    cartonsByDay.set(d, (cartonsByDay.get(d) ?? 0) + 1)
+  for (const carton of sealed) {
+    const day = counts.get(erbilDay(new Date(carton.sealed_at)))
+    if (day) day.cartons++
   }
   const received = days.map((d) => {
-    const lines = recent.filter((i) => Array.isArray(i.dubai_received_dates) && i.dubai_received_dates.includes(d))
-    return { date: d, lines: lines.length, customers: new Set(lines.map((i) => i.customer_key)).size, cartons: cartonsByDay.get(d) ?? 0 }
+    const lines = recent.filter(i => !entered.has(i.load_id) && i.dubai_received_dates.includes(d))
+    return { date: d, lines: lines.length, customers: new Set(lines.map(i => i.customer_key)).size, ...counts.get(d)! }
   })
   const daysSince = (v: unknown) => v ? Math.max(0, Math.floor((Date.now() - Date.parse(String(v))) / 86400_000)) : null
   const inTransit = open.filter((l) => l.status === 'shipped').map((l) => ({ ...out(l), days_on_way: daysSince(l.shipped_at) }))
@@ -2424,29 +2608,33 @@ async function dashboard(admin: any, can: Caps) {
       in_transit_kg: round2(inTransit.reduce((s, l: any) => s + Number(l.dubai_weight_kg || 0), 0)),
       awaiting_weigh: arrived.reduce((s, l: any) => s + l.awaiting_weigh, 0),
       awaiting_delivery: arrived.reduce((s, l: any) => s + l.awaiting_delivery, 0),
-      received_today_lines: received[0].lines, received_today_cartons: received[0].cartons,
+      received_today_lines: received[0].lines, received_today_cartons: received[0].cartons, received_today_parcels: received[0].parcels,
     },
   }
   if (!can.money) return result
   // Profit of the latest loads that have left the origin, and what customers owe.
-  const priced = loads.filter((l) => l.status !== 'receiving').slice(0, 8)
+  const latest = await admin.from('cargo_loads').select('*').neq('status', 'receiving')
+    .order('opened_at', { ascending: false }).order('id').limit(8)
+  if (latest.error) throw latest.error
+  const priced = (latest.data ?? []).slice(0, 8)
   const cards = new Map<string, any[]>()
   const profit = []
   for (const l of priced) {
     const route = `${originOf(l)}/${modeOf(l)}`
     if (!cards.has(route)) cards.set(route, await rateCard(admin, originOf(l), modeOf(l)))
-    const r = await admin.from('cargo_load_items').select('item_type,boxes,pieces,weight_kg,cbm,amount_usd,rate_usd_per_kg,payment_status,directory_customer_id,customer_label').eq('load_id', l.id).limit(5000)
-    if (r.error) throw r.error
-    const t: any = loadSummary(l, r.data ?? [], cards.get(route)!, can).total
+    const lines = await reportRows(() => admin.from('cargo_load_items')
+      .select('id,item_type,boxes,pieces,weight_kg,cbm,amount_usd,rate_usd_per_kg,payment_status,directory_customer_id,customer_label', { count: 'exact' })
+      .eq('load_id', l.id))
+    const t: any = loadSummary(l, lines, cards.get(route)!, can).total
     profit.push({ id: l.id, load_code: l.load_code, status: l.status, origin: originOf(l), mode: modeOf(l), opened_at: l.opened_at, lines: t.lines,
       amount_usd: t.amount_usd, carrier_cost_usd: t.carrier_cost_usd, profit_usd: t.profit_usd, paid_usd: t.paid_usd, unpriced: t.unpriced, unweighed: t.unweighed,
       missing_carrier_rates: t.missing_carrier_rates })
   }
   const debts = await debtsView(admin, can)
   const month = today.slice(0, 8) + '01'
-  const pm = await admin.from('cargo_payments').select('amount_usd,received_on,voided_at,method').gte('received_on', month).is('voided_at', null).limit(5000)
-  if (pm.error) throw pm.error
-  const live = (pm.data ?? []).filter((p: any) => !p.voided_at && String(p.received_on) >= month)
+  const pm = await reportRows(() => admin.from('cargo_payments').select('id,amount_usd,received_on,voided_at', { count: 'exact' })
+    .gte('received_on', month).is('voided_at', null))
+  const live = pm.filter(p => !p.voided_at && String(p.received_on) >= month && String(p.received_on) <= today)
   result.money = {
     loads: profit,
     total_due_usd: debts.total_due_usd, debtors: debts.debtors.length, top_debtors: debts.debtors.slice(0, 10),
@@ -2474,6 +2662,8 @@ Deno.serve(async (req) => {
       if (view === 'parcel') return json(req, { ok: true, ...(await parcelLookup(admin, can, url)) })
       if (view === 'delivery') return json(req, { ok: true, can, ...(await deliveryLookup(admin, can, url)) })
       if (view === 'account') return json(req, { ok: true, can, ...(await accountView(admin, can, url)) })
+      if (view === 'customer_activity') return json(req, { ok: true, ...(await customerActivity(admin, can)) })
+      if (view === 'account_summary') return json(req, { ok: true, summary: await accountSummary(admin, can) })
       if (view === 'debts') return json(req, { ok: true, can, ...(await debtsView(admin, can)) })
       if (view === 'dashboard') return json(req, { ok: true, can, ...(await dashboard(admin, can)) })
       if (view === 'prealerts') return json(req, { ok: true, ...(await prealertList(admin, can, url)) })

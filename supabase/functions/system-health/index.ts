@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { assuredUser } from '../_shared/assured-user.ts'
 
 const ORIGINS = new Set([
   'https://globallcloud.com', 'https://globall-cloud.pages.dev',
@@ -39,7 +40,7 @@ async function authorizeSuperAdmin(req: Request) {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { headers: { Authorization: auth } },
   })
-  const { data: userData, error: userError } = await authClient.auth.getUser()
+  const { data: userData, error: userError } = await assuredUser(req, authClient.auth.getUser())
   if (userError || !userData.user) return null
 
   const service = createClient(url, serviceKey, {
@@ -47,11 +48,11 @@ async function authorizeSuperAdmin(req: Request) {
   })
   const { data: staff, error } = await service
     .from('staff')
-    .select('id,role,is_active')
+    .select('id,role,is_active,active')
     .eq('id', userData.user.id)
     .maybeSingle()
   if (error) throw error
-  if (!staff || staff.is_active !== true || staff.role !== 'super_admin') return null
+  if (!staff || staff.is_active !== true || staff.active !== true || staff.role !== 'super_admin') return null
   return { service, userId: userData.user.id }
 }
 
@@ -59,7 +60,12 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(req) })
   if (req.method !== 'GET') return json(req, { error: 'Method not allowed' }, 405)
 
-  const auth = await authorizeSuperAdmin(req)
+  let auth: Awaited<ReturnType<typeof authorizeSuperAdmin>>
+  try {
+    auth = await authorizeSuperAdmin(req)
+  } catch {
+    return json(req, { error: 'Unable to verify access' }, 503)
+  }
   if (!auth) return json(req, { error: 'Super Admin access required' }, 403)
 
   const started = performance.now()
@@ -105,15 +111,15 @@ Deno.serve(async (req) => {
     checks.configuration_bridge = configResponse.ok && configBody.key === 'usd_iqd_rate' && configBody.value !== null && configBody.value !== undefined
     checks.database = checks.configuration_bridge
     if (!checks.configuration_bridge) configError = `public-config returned ${configResponse.status}`
-  } catch (error) {
-    configError = error instanceof Error ? error.message : 'configuration bridge request failed'
+  } catch {
+    configError = 'configuration bridge request failed'
   }
 
   try {
     const db = auth.service
     const shipmentProbe = await db.from('shipments').select('id').limit(1)
     checks.shipments = !shipmentProbe.error
-    if (shipmentProbe.error) shipmentError = shipmentProbe.error.message
+    if (shipmentProbe.error) shipmentError = 'shipment check failed'
     const [historyProbe, packagesProbe, customsProbe, outboxProbe, inboxProbe, paymentSessionsProbe, paymentEventsProbe, movementsProbe, routeLegsProbe, documentsProbe] = await Promise.all([
       db.from('shipment_status_history').select('id').limit(1),
       db.from('shipment_packages').select('id').limit(1),
@@ -138,8 +144,8 @@ Deno.serve(async (req) => {
     if (!checks.control_plane) controlPlaneError = 'control-plane migration is missing or inaccessible'
     if (!checks.payment_sessions || !checks.payment_webhook_events) paymentError = 'payment migration is missing or inaccessible'
     if (!checks.advanced_workflows || !checks.document_vault || !checks.document_storage) advancedError = 'advanced logistics or document-vault/storage migration is missing or inaccessible'
-  } catch (error) {
-    shipmentError = error instanceof Error ? error.message : 'server probe failed'
+  } catch {
+    shipmentError = 'server probe failed'
   }
 
   const ok = checks.database && checks.shipments && checks.control_plane && checks.notification_outbox && checks.integration_inbox && checks.payment_sessions && checks.payment_webhook_events && checks.advanced_workflows && checks.document_vault && checks.document_storage
