@@ -24,7 +24,7 @@ end $$;
 create function public.gc_wa_wake(p_now timestamptz,p_start time,p_end time) returns timestamptz language sql stable set search_path='' as
   $$ select case when p_start is null and p_end is null then p_now else p_now+interval '1 day' end $$;
 \ir ../supabase/migrations/20261218170128_consent_based_device_alerts.sql
-\ir ../supabase/migrations/20261227053000_phone_alerts_in_one_tap.sql
+\ir ../supabase/migrations/20261227163336_phone_alerts_in_one_tap.sql
 
 -- Customers 101 (never opened the settings), 102 (switched notices off), 103 (quiet hours and channels of their own), 104 (closed account).
 insert into auth.users(id,email) select fixture.id(n),'customer'||n||'@example.invalid' from generate_series(101,104) n;
