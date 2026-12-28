@@ -915,6 +915,16 @@ ok('cargo closing a load stamps closed_at', fixtures.__writes.find(x => x.table=
 reset(); r = await post('warehouse_uae', { action:'update_load', data:{ id:L1, fx_iqd_per_usd:1500 } }); ok('cargo exchange rate change by Dubai staff is refused', r.status===403, JSON.stringify(r))
 reset(); r = await post('accountant', { action:'update_load', data:{ id:L1, fx_iqd_per_usd:1500, carrier_rates:{ shine:'1.3' } } })
 ok('cargo carrier prices are saved under the cleaned type', r.status===200 && fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='update')?.v.carrier_rates.SHEIN===1.3, JSON.stringify(fixtures.__writes))
+reset(); r = await post('accountant', { action:'update_load', data:{ id:L1, notes:'Check the cartons' } })
+{
+  const updated = fixtures.__writes.find(w => w.table==='cargo_loads' && w.op==='update')?.v
+  ok('a note-only change acknowledges the correct load and writes no price, FX or carrier fields',
+    r.status===200 && r.body.ok===true && r.body.load?.id===L1 && updated?.notes==='Check the cartons' &&
+    Object.keys(updated).every(key=>key==='notes'||key==='updated_by'), JSON.stringify({r,updated}))
+}
+reset(); r = await post('accountant', { action:'update_load', data:{ id:L1, final_cost_usd:'0' } })
+ok('a zero final carrier cost stays distinct from an unknown cost',
+  r.status===200 && r.body.load?.id===L1 && fixtures.__writes.find(w=>w.table==='cargo_loads'&&w.op==='update')?.v.final_cost_usd===0, JSON.stringify(r))
 
 // prices
 for (const [who, want] of [['operations',403],['finance',403],['warehouse_uae',403],['accountant',200],['super_admin',200]]) { reset(); r = await post(who, { action:'save_rate', data:{ item_type:'C.O.S', sell_usd_per_kg:4, carrier_usd_per_kg:3 } }); ok(`cargo price list save by ${who} -> ${want}`, r.status===want, JSON.stringify(r)) }

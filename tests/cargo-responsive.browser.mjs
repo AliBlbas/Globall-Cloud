@@ -601,6 +601,81 @@ try {
       await fits('Numbers in ' + code + ' at ' + px);
     }
   }
+  // This modal stays open when a colleague switches languages. Editing a
+  // note must not send prices or a translated default carrier back to the API.
+  const prices = one.page.locator('#glModal [data-ls]');
+  const updates = [];
+  let verify = true;
+  await one.page.route('**/functions/v1/cargo-loads**', async route => {
+    const req = route.request();
+    if (req.method() !== 'POST' || req.postDataJSON().action !== 'update_load') return route.fallback();
+    const patch = req.postDataJSON().data;
+    updates.push(patch);
+    await route.fulfill({ json: {ok:true,load:{ id:verify ? patch.id : 'another-load' }}, headers:{'access-control-allow-origin':'*'} });
+  });
+  const openSettings = async () => {
+    await bar.locator('.ws-more-tools').waitFor();
+    if (await fold.getAttribute('aria-expanded') !== 'true') await fold.click();
+    await bar.locator('[data-settings]').click();
+    await prices.waitFor();
+  };
+  const save = async () => {
+    await prices.locator('button[type=submit]').click();
+    await prices.waitFor({state:'detached'});
+    await bar.waitFor();
+  };
+  // Render in English first, then change languages twice without a reload.
+  await one.page.evaluate(() => document.querySelector('[data-work-load]')?.remove());
+  await openLoad(one.page, L54);
+  await openSettings();
+  const fx = prices.locator('#glFx'), name = prices.locator('#glCarrier');
+  const notes = prices.locator('#glNotes'), cost = prices.locator('#glFinalCost');
+  const amounts = await one.page.locator('.gl-load-kpi strong').allTextContents();
+  await notes.fill('Check the cartons');
+  for (const [language, hint, gross, label] of [
+    ['ar','الوزن أو الحجم أو السعر أو التكلفة غير مكتمل.','الربح قبل المصاريف الأخرى','تكلفة الناقل النهائية بالدولار'],
+    ['ckb','هێشتا کێش، قەبارە، نرخ یان تێچوو تەواو نییە.','قازانج پێش خەرجیی تر','تێچووی کۆتایی گواستنەوە بە دۆلار'],
+    ['en','Weight, volume, price or cost is incomplete.','Profit before other expenses','Final carrier cost in USD'],
+  ]) {
+    await setSiteLanguage(one.page,language);
+    const last = one.page.locator('.gl-load-kpi .kpi').last();
+    assert.equal(await last.locator('small').innerText(),hint);
+    assert.equal(await last.locator('span').innerText(),gross);
+    assert.equal(await prices.locator('label[for=glFinalCost]').innerText(),label);
+    assert.deepEqual(await one.page.locator('.gl-load-kpi strong').allTextContents(),amounts);
+    assert.equal(await notes.inputValue(),'Check the cartons');
+    assert.equal(await fx.inputValue(),'1680');
+    assert.equal(await cost.inputValue(),'');
+  }
+  assert.equal(updates.length,0);
+  await save();
+  assert.deepEqual(updates,[{id:L54,notes:'Check the cartons'}]);
+  await openSettings();
+  await save();
+  assert.equal(updates.length,1,'An untouched form sends no update');
+  await openSettings();
+  await cost.fill('0');
+  await name.fill('Sample carrier');
+  await fx.fill('1600');
+  assert.equal(await prices.locator('label[for=glFx]').innerText(),'IQD per USD');
+  assert.equal(await prices.locator('[data-cr-type="SHEIN"]').isVisible(),false);
+  await prices.locator('summary').click();
+  await prices.getByLabel('SHEIN', {exact:true}).fill('1.37');
+  await save();
+  assert.equal(updates.length,2);
+  assert.deepEqual(updates[1],{id:L54,carrier_name:'Sample carrier',fx_iqd_per_usd:'1600',final_cost_usd:'0',
+    carrier_rates:{SHEIN:'1.37','E.L.C':'3','C.O.S':'3',IHERB:'8','CAR PART':'3'}});
+  await openSettings();
+  verify=false;
+  await cost.fill('12.34');
+  await prices.evaluate(form=>{form.requestSubmit();form.requestSubmit();});
+  await prices.locator('[role=alert]:visible').waitFor();
+  assert.equal(updates.length,3);
+  assert.deepEqual(updates[2],{id:L54,final_cost_usd:'12.34'});
+  assert.equal(await cost.inputValue(),'12.34');
+  assert.ok(await prices.locator('button[type=submit]').isEnabled());
+  await prices.locator('[data-close]').click();
+  console.log('Translated freight settings preserve drafts, require the right load receipt and submit only changed fields.');
   assert.deepEqual(one.errors, []);
   await one.context.close();
   // A driver has a single tool: it needs no second tap.

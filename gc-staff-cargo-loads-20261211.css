@@ -54,7 +54,21 @@
 .gl-h3{margin:16px 0 8px;font-size:14px}
 /* Route pricing lives in the modal, outside #view's table rules. */
 #glModal .gl-rates{min-width:0;color:var(--ws-text);font-size:14px;line-height:1.6;--gl-error:#ffb4b6}
-html[data-gc-theme=light] #glModal .gl-rates{--gl-error:#a92738}
+#glModal [data-ls]{--gl-error:#ffb4b6}
+/* A shipping rate belongs to a commodity, not to the full-load cost. */
+#glModal [data-ls] .form-grid,#glModal [data-ls] .gl-unit-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px}
+#glModal [data-ls] .form-field{min-width:0}
+#glModal [data-ls] .form-field label{font-size:13px;line-height:1.5;overflow-wrap:anywhere;margin-bottom:4px}
+#glModal [data-ls] .field{width:100%;max-width:100%;min-width:0;min-height:44px;font-size:16px!important;scroll-margin-block:8px}
+#glModal [data-ls] details{grid-column:1/-1;border:1px solid var(--ws-line,#45647b);border-radius:12px;overflow-wrap:anywhere}
+#glModal [data-ls] summary{cursor:pointer;font-size:14px;font-weight:700;padding:12px;min-height:46px;line-height:1.6}
+#glModal [data-ls] summary bdi{display:inline-block;color:var(--ws-muted);font-size:13px}
+#glModal [data-ls] .gl-unit-fields{padding:0 12px 12px}
+#glModal [data-ls] .modal-foot .btn{flex:1 1 0;min-width:0;min-height:46px;white-space:normal;line-height:1.5;font-size:14px}
+#glModal [data-ls] :focus-visible{outline:2px solid var(--cyan,#39ccdb);outline-offset:2px}
+@media(max-width:600px){#glModal [data-ls] .form-grid{grid-template-columns:minmax(0,1fr);gap:10px}}
+@media(min-width:901px){#glModal [data-ls] .gl-unit-fields{grid-template-columns:repeat(3,minmax(0,1fr))}}
+html[data-gc-theme=light] #glModal .gl-rates,html[data-gc-theme=light] #glModal [data-ls]{--gl-error:#a92738}
 #glModal .gl-rates [hidden]{display:none!important}
 #glModal .gl-rates .gl-price-route{display:flex;align-items:center;gap:16px;font-weight:700}
 #glModal .gl-price-route .field{flex:1 1 0;min-width:0;text-overflow:ellipsis}

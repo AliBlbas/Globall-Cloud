@@ -1000,8 +1000,9 @@
       kpis.push(
         [pending ? 'کۆی کاڵای نرخدراو' : 'کۆی پارە', usd(awaitingCharge(t) ? null : t.amount_usd), iqd(awaitingCharge(t) ? null : t.amount_iqd)],
         [carrier, usd(costMissing ? null : t.carrier_cost_usd), costMissing ? 'تێچوی بار کەمە' : t.margin_state === 'confirmed_cost' ? 'تێچووی گواستنەوە پشتڕاست کراوە' : 'تێچووی خەمڵێنراو'],
-        [window.gcBusiness?.t('gross') || 'قازانج', !t.lines || pending || costMissing || t.margin_state === 'incomplete' ? '—' : usd(t.profit_usd),
-          !t.lines || pending || costMissing ? window.gcBusiness?.t('incomplete') : iqd(t.profit_iqd)]);
+        // Keep the original Sorani copy so the site catalogue can switch in place.
+        ['قازانج پێش خەرجیی تر', !t.lines || pending || costMissing || t.margin_state === 'incomplete' ? '—' : usd(t.profit_usd),
+          !t.lines || pending || costMissing ? 'هێشتا کێش، قەبارە، نرخ یان تێچوو تەواو نییە.' : iqd(t.profit_iqd)]);
     }
     const measure = (x) => byCbm ? cbm(x.cbm) : kg(x.weight_kg);
     const types = (S.summary?.types || []).map((x) => '<tr><td><b>' + esc(x.item_type) + '</b></td><td>' + num(x.lines, 0) + '</td><td>' + num(x.boxes, 0) + '</td><td>' + measure(x) + (x.unweighed ? ' <span class="pill warn">' + x.unweighed + ' بێ ' + (byCbm ? 'CBM' : 'کێش') + '</span>' : '') + '</td>'
@@ -2326,25 +2327,65 @@
   }
 
   async function loadSettings() {
-    const L = S.load, R = routeOf(L), u = unitName(R.unit);
+    const L = S.load, R = routeOf(L), u = unitName(R.unit), actor = window.gcStaffIdentity?.id;
     const types = [...new Set([...Object.keys(L.carrier_rates || {}), ...(await typesFor(R.origin, R.mode))])];
-    const m = modal('تێچوی بار و دۆلار · بار ' + ltr(L.load_code), '<form data-ls novalidate><div class="form-grid">'
-      + '<div class="form-field"><label for="glFx">1$ = ? IQD</label><input id="glFx" class="field" inputmode="decimal" dir="ltr" value="' + esc(L.fx_iqd_per_usd) + '"></div>'
-      + '<div class="form-field"><label translate="no" for="glFinalCost">'+esc(window.gcBusiness?.t('finalCost')||'تێچووی کۆتایی گواستنەوە')+'</label><input id="glFinalCost" type="number" min="0" step="0.01" max="99999999999" class="field" inputmode="decimal" dir="ltr" value="'+esc(L.final_cost_usd??'')+'"></div>'
-      + '<div class="form-field"><label for="glCarrier">ناوی تێچوی بار</label><input id="glCarrier" class="field" dir="ltr" value="' + esc(carrierName(L.carrier_name)) + '" maxlength="60"></div>'
-      + types.map((t) => '<div class="form-field"><label>تێچوی بار · ' + esc(t) + ' ($/' + u + ')</label><input class="field" data-cr-type="' + esc(t) + '" inputmode="decimal" dir="ltr" value="' + esc(L.carrier_rates?.[t] ?? '') + '"></div>').join('')
-      + '<div class="form-field full"><label for="glNotes">تێبینی بار</label><input id="glNotes" class="field" value="' + esc(L.notes || '') + '" maxlength="2000"></div>'
-      + '</div><div class="modal-foot"><button class="btn primary" type="submit">پاشەکەوتکردن</button><button class="btn" type="button" data-close>داخستن</button></div></form>');
-    m.querySelector('[data-ls]').addEventListener('submit', async (e) => {
+    if (S.load !== L || window.gcStaffIdentity?.id !== actor || !view()?.querySelector('[data-work-load]')) return;
+    // The translated fallback is a display label, never a carrier to write back.
+    const carrier = carrierName(L.carrier_name);
+    const m = modal('تێچووی بار و نرخی دۆلار · ' + ltr(L.load_code), '<form data-ls novalidate><div class="form-grid">'
+      + '<div class="form-field"><label for="glFx">دینار بۆ 1 دۆلار</label><input id="glFx" class="field" inputmode="decimal" dir="ltr" value="' + esc(L.fx_iqd_per_usd) + '"></div>'
+      + '<div class="form-field"><label for="glFinalCost">تێچووی کۆتایی گواستنەوە بە دۆلار</label><input id="glFinalCost" type="number" min="0" step="0.01" max="99999999999" class="field" inputmode="decimal" dir="ltr" value="'+esc(L.final_cost_usd??'')+'"></div>'
+      + '<div class="form-field"><label for="glCarrier">ناوی گواستەر</label><input id="glCarrier" class="field" dir="auto" placeholder="تێچوی بار" value="' + esc(carrier === 'تێچوی بار' ? '' : carrier) + '" maxlength="60"></div>'
+      + '<div class="form-field"><label for="glNotes">تێبینی بار</label><input id="glNotes" class="field" dir="auto" value="' + esc(L.notes || '') + '" maxlength="2000"></div>'
+      + (types.length ? '<details' + (matchMedia('(min-width: 901px)').matches ? ' open' : '') + '><summary>کرێی گواستنەوە بەپێی جۆری کاڵا · <bdi dir="ltr" translate="no">USD/' + u + '</bdi></summary>'
+        + '<div class="gl-unit-fields">' + types.map((t, i) => '<div class="form-field">'
+          + '<label translate="no" dir="auto" for="glRate' + i + '">' + esc(t) + '</label>'
+          + '<input class="field" id="glRate' + i + '" data-cr-type="' + esc(t) + '" inputmode="decimal" dir="ltr" value="' + esc(L.carrier_rates?.[t] ?? '') + '"></div>').join('')
+        + '</div></details>' : '')
+      + '</div><p role="alert" class="gl-coverage gl-rate-warning" hidden></p><div class="modal-foot"><button class="btn primary" type="submit">پاشەکەوتکردن</button><button class="btn" type="button" data-close>داخستن</button></div></form>');
+    const form = m.querySelector('[data-ls]'), save = form.querySelector('[type=submit]'), alert = form.querySelector('[role=alert]');
+    // Snapshot actual values, including blanks, before the first edit. Sending
+    // untouched prices could overwrite a newer receipt rate from another tab.
+    const inputs = [...form.querySelectorAll('input')];
+    const original = new Map(inputs.map(x => [x, x.value]));
+    const edited = x => x.value !== original.get(x);
+    const active = () => m.isConnected && L === S.load && actor === window.gcStaffIdentity?.id;
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const carrier_rates = {};
-      m.querySelectorAll('[data-cr-type]').forEach((x) => { if (x.value.trim() !== '') carrier_rates[x.dataset.crType] = x.value.trim(); });
+      if (save.disabled || !active() || !form.reportValidity()) return;
+      const changes = {};
+      for (const [key, id] of [['fx_iqd_per_usd','glFx'], ['carrier_name','glCarrier'], ['notes','glNotes']]) {
+        const input = form.querySelector('#' + id);
+        if (edited(input)) changes[key] = input.value;
+      }
+      const cost = form.querySelector('#glFinalCost');
+      if (edited(cost)) changes.final_cost_usd = cost.value.trim() || null;
+      // Carrier rates are one replacement map in the API, including deletions.
+      const rates = inputs.filter(x => x.hasAttribute('data-cr-type'));
+      if (rates.some(edited)) changes.carrier_rates = Object.fromEntries(rates
+        .filter(x => x.value.trim()).map(x => [x.dataset.crType, x.value.trim()]));
+      if (!Object.keys(changes).length) { closeModal(); return; }
+      alert.hidden = true;
+      save.disabled = true;
+      for (const x of inputs) x.readOnly = true;
       try {
-        const carrierTotal=m.querySelector('#glFinalCost');
-        if(!carrierTotal.reportValidity())return;
-        await post('update_load', { id: L.id, final_cost_usd:carrierTotal.value.trim() || null, fx_iqd_per_usd: m.querySelector('#glFx').value, carrier_name: m.querySelector('#glCarrier').value, carrier_rates, notes: m.querySelector('#glNotes').value });
-        closeModal(); toast('پاشەکەوت کرا'); await openLoad(L.id);
-      } catch (err) { toast(kuError(err.message), 'bad'); }
+        const receipt = await post('update_load', {id:L.id, ...changes}, actor);
+        if (!active()) return;
+        if (receipt?.ok !== true || receipt.load?.id !== L.id) throw new Error('Incomplete receipt');
+        closeModal();
+        toast('پاشەکەوت کرا');
+      } catch (err) {
+        if (!active()) return;
+        alert.textContent = err.status && err.status < 500 ? kuError(err.message)
+          : 'پاشەکەوتکردن پشتڕاست نەکرایەوە. پێش دووبارەکردنەوە نرخەکان بپشکنە.';
+        alert.hidden = false;
+        alert.scrollIntoView({block:'nearest'});
+        return;
+      } finally {
+        save.disabled = false;
+        for (const x of inputs) x.readOnly = false;
+      }
+      await openLoad(L.id).catch(fail);
     });
   }
 
