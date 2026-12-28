@@ -2898,6 +2898,21 @@
     if (!currentWorkspace(workspace) || response?.ok !== true) throw new Error('unavailable');
     return response;
   };
+  // The server keeps the choices about notices as one set. They are saved one after the other, so that
+  // each starts from what the one before it saved, and none takes another one back.
+  let choiceTurn = Promise.resolve();
+  const inTurn = (task, workspace = state.workspace) => {
+    const turn = choiceTurn.then(() => {
+      if (!currentWorkspace(workspace)) throw new Error('تکایە سەرەتا بچۆ ژوورەوە.');
+      return task();
+    });
+    choiceTurn = turn.catch(() => {});
+    return turn;
+  };
+  // Whoever switches alerts on also gets the notices in the portal again.
+  const alsoNotices = (settings) => {
+    if (settings?.channel && data().notification_preferences) data().notification_preferences.in_app_enabled = true;
+  };
   /* Alerts on the customer's phone: a card in the settings, and one line on the home page. */
   let alertCard = null;
   const alertsModule = () => import('/app/device-alerts.js?v=20261218-device-1').then(() => window.GCDeviceAlerts);
@@ -2905,12 +2920,15 @@
     const workspace = state.workspace;
     return {
       account: workspace.userId,
-      call: (action, values) => business(action, values, workspace),
+      call: (action, values) => action !== 'push_consent' ? business(action, values, workspace) : inTurn(async () => {
+        const answer = await business(action, values, workspace);
+        alsoNotices(answer.settings);
+        return answer;
+      }, workspace),
       active: () => currentWorkspace(workspace) && !state.accountBlocked && !state.resetting && !state.signingOut,
       // After each answer of the server; with a note after something the customer did on the home page.
       changed(settings, note, kind) {
-        // Whoever switches alerts on also gets the notices in the portal again.
-        if (settings?.channel && data().notification_preferences) data().notification_preferences.in_app_enabled = true;
+        alsoNotices(settings);
         drawSettingsRows();
         if (note === undefined) return;
         if (note) toast(note, kind);
@@ -3658,15 +3676,15 @@
     }
   };
 
-  // The server keeps the whole set of choices: a change is sent together with the others as they are.
-  const savePreferences = async (change) => {
+  // A change is sent together with the other choices as they are at that moment.
+  const savePreferences = (change) => inTurn(async () => {
     const now = data().notification_preferences || {};
     const values = { in_app_enabled: now.in_app_enabled !== false, whatsapp_enabled: now.whatsapp_enabled === true,
       email_enabled: now.email_enabled === true, sms_enabled: now.sms_enabled === true,
       quiet_hours_start: clock(now.quiet_hours_start) || null, quiet_hours_end: clock(now.quiet_hours_end) || null, ...change };
     await customerApi('update_notification_preferences', values);
     if (state.data) state.data.notification_preferences = { ...now, ...values };
-  };
+  });
   const saveQuietHours = async (button, start, end) => {
     const form = byId('prefsForm'), msg = byId('prefsMsg');
     if ((start || end) && (!start || !end || start === end)) { setMsg(msg, waLabel('quiet'), 'error'); return; }
