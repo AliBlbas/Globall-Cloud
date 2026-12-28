@@ -9,6 +9,11 @@ const A = '7a1f0000-0000-4000-8000-000000000053', B = '7a1f0000-0000-4000-8000-0
 const parcel = '1d37dd84-7625-47b5-8428-69bb7f1533d9';
 const selected = {id:A,load_code:'53'}, actual = {id:B,load_code:'CN-SEA-1'};
 const requests = [], saved = new Set();
+// One nine-carton line printed in two runs. Both runs start at C001.
+const single='GC-1005-AAA1BBB2-C001', group='GC-1005-BB33FF44-C';
+const labels = new Map([single,...Array.from({length:8},(_,i)=>group+'00'+(i+1))].map(code=>[code,{
+  code,kind:'sticker',carton_no:Number(code.slice(-3)),carton_total:code===single?1:8
+}]));
 let lost = false;
 let count = 98;
 const receipt = () => ({
@@ -43,6 +48,16 @@ try {
     if(action!=='erbil_scan') return route.fallback();
     requests.push(data);
     const respond = (status,json)=>route.fulfill({status,json,headers:{'access-control-allow-origin':'*'}});
+    if(labels.has(data.tracking)){
+      const label=labels.get(data.tracking);
+      labels.delete(data.tracking);
+      const cartons={expected:9,registered:9,in_erbil:9-labels.size,missing:labels.size,
+        complete:!labels.size,not_scanned:[...labels.values()]};
+      return respond(200,{ok:true,load:{...selected,status:'arrived'},other_load:false,
+        item:{id:'split',gc_code:'GC-1005',item_type:'Goods'},
+        scan:{...label,tracking_number:data.tracking,first_scan:true},
+        cartons,load_cartons:{...cartons,lines:1,lines_complete:0,receipt_status:'partial'}});
+    }
     const other = data.tracking.startsWith('OTHER-');
     if (other && !data.confirmed_load_id) {
       return respond(409,{code:'load_confirmation_required',tracking_number:data.tracking,
@@ -193,6 +208,27 @@ try {
   await close();
   console.log('✓ A lost response retries with the same explicit decision, even when the carton has already been received.');
 
+  await page.evaluate(load=>window.gcCargoOps.erbilScan(load),selected);
+  await page.setViewportSize({width:320,height:780});
+  for(const [tracking,waiting] of [
+    [group+'008',[single,group+'001–C007']],
+    [group+'004',[single,group+'001–C003',group+'005–C007']],
+    [single,[group+'001–C003',group+'005–C007']]
+  ]){
+    const next=9-labels.size+1;
+    await scan(tracking);
+    await page.waitForFunction(n=>document.querySelector('[data-progress] progress')?.value===n,next);
+    await stored(0);
+    for (const root of ['[data-result]','[data-cust-list]']){
+      const list=page.locator(root+' .gco-left');
+      assert.deepEqual(await list.locator('bdi').allTextContents(),waiting);
+      assert.ok(await list.evaluate(e=>e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().right<=innerWidth+1));
+    }
+    assert.ok((await page.locator('[data-result] .gco-who').textContent()).includes(tracking));
+  }
+  await close();
+  console.log('✓ Separate print batches keep both C001 cartons and split gaps without losing the last remaining batch.');
+  await page.setViewportSize({width:390,height:844});
   await page.evaluate(load=>window.gcCargoOps.erbilScan(load),selected);
   await online(false);await scan('OTHER-RELOAD');
   await page.locator('[data-retry]').waitFor();

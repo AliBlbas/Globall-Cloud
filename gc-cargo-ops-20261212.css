@@ -39,6 +39,8 @@
 .gco-count{font-size:14px}
 .gco-count strong{font-size:26px;font-weight:900;margin-inline-end:4px}
 .gco-left{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:11px;margin:0}
+.gco-left .pill,.gco-who .pill{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.gco-left bdi,.gco-who .pill bdi{white-space:normal;overflow-wrap:anywhere}
 .gco-loadbar{display:grid;gap:2px;padding:10px 12px;border-radius:14px;border:1px solid var(--line2);font-size:12px}
 .gco-log-wrap h4{margin:4px 0 6px;font-size:12px}
 .gco-log{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:230px;overflow:auto}

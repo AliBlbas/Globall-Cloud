@@ -161,16 +161,34 @@
   const who = (x) => (x?.gc_code ? ltr(x.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(x?.customer_label || x?.name || '') + '</bdi>';
   const pad3 = (n) => String(n).padStart(3, '0');
 
-  // Cartons not scanned yet, as ranges: "C004–C020 · C045" instead of 17 separate pills.
-  // The server lists the first 60; the count line says how many are missing in all.
+  const STICKER_CODE = /^(?:GC-[1-9]\d{1,5}|GCN)-[0-9A-F]{8,12}-C\d{3}$/;
+  // Each print run starts at C001, even on the same customer's line.
+  // Only compress consecutive stickers from the same run. Keep the complete
+  // prefix even when every other batch was scanned or paged off the list.
   function missingHtml(c, limit = 10) {
     const list = c?.not_scanned || [];
     if (!list.length || c.complete) return '';
-    const nums = list.filter((p) => p.kind === 'sticker' && p.carton_no).map((p) => Number(p.carton_no)).sort((a, b) => a - b);
-    const ranges = [];
-    for (const n of nums) { const last = ranges[ranges.length - 1]; if (last && n === last[1] + 1) last[1] = n; else if (!last || n !== last[1]) ranges.push([n, n]); }
-    const parts = ranges.map(([a, b]) => 'C' + pad3(a) + (b > a ? '–C' + pad3(b) : ''))
-      .concat(list.filter((p) => !(p.kind === 'sticker' && p.carton_no)).map((p) => p.code));
+    const runs = new Map(), other = [];
+    for (const p of list) {
+      const n = Number(p.carton_no);
+      if (p.kind !== 'sticker' || !STICKER_CODE.test(p.code) || n !== Number(p.code.slice(-3))) {
+        other.push(p.code);
+        continue;
+      }
+      const prefix = p.code.slice(0, -3);
+      if (!runs.has(prefix)) runs.set(prefix, []);
+      runs.get(prefix).push(n);
+    }
+    const parts = [];
+    for (const [prefix, numbers] of runs) {
+      numbers.sort((a, b) => a - b);
+      for (let i = 0; i < numbers.length; i++) {
+        const start = numbers[i];
+        while (numbers[i + 1] === numbers[i] + 1) i++;
+        parts.push(prefix + pad3(start) + (numbers[i] > start ? '–C' + pad3(numbers[i]) : ''));
+      }
+    }
+    parts.push(...other);
     const notScanned = Math.max(list.length, Number(c.registered || 0) - Number(c.in_erbil || 0));
     const more = parts.length > limit || notScanned > list.length;
     return '<p class="gco-left"><span class="muted">کۆدی سکان نەکراو</span> ' + parts.slice(0, limit).map((p) => '<span class="pill">' + ltr(p) + '</span>').join(' ') + (more ? ' <span class="muted">…</span>' : '') + '</p>';
@@ -188,7 +206,6 @@
     m = /^(?:Digit|Numpad)(\d)$/.exec(c); if (m) return m[1];
     return { Minus: '-', NumpadSubtract: '-', Period: '.', NumpadDecimal: '.', Slash: '/', NumpadDivide: '/' }[c] || '';
   };
-  const STICKER_CODE = /^(?:GC-[1-9]\d{1,5}|GCN)-[0-9A-F]{8,12}-C\d{3}$/;
   // submit(code, { scanned }): scanned is false when a person typed the code (slow keys, a phone
   // keyboard), so Enter then does what the form's button does.
   function scannerInput(input, submit) {
@@ -1215,7 +1232,8 @@
       const warn = [];
       if (!sc.first_scan) warn.push('ئەم کارتۆنە پێشتر سکان کراوە (' + day(sc.scanned_at) + ').');
       if (r.other_load && !r.confirmed_other_load) warn.push('ئەم کارتۆنە سەر بە باری ' + ltr(r.load.load_code) + ' ـە، نەک ئەم بارە.');
-      const carton = sc.kind === 'sticker' && sc.carton_no ? '<span class="pill">کارتۆنی ' + U(sc.carton_no + ' / ' + (sc.carton_total || '?')) + '</span>' : '<span class="pill">' + ltr(sc.tracking_number) + '</span>';
+      // A batch ordinal (e.g. 1 / 1) is not progress for a multi-batch line.
+      const carton = sc.kind === 'sticker' && sc.carton_no && Number(sc.carton_total) === Number(c.expected) ? '<span class="pill">کارتۆنی ' + U(sc.carton_no + ' / ' + (sc.carton_total || '?')) + '</span>' : '<span class="pill">' + ltr(sc.tracking_number) + '</span>';
       const head = (r.confirmed_other_load ? '<p class="gco-ok"><span>وەرگرتن لە باری</span> ' + ltr(r.load.load_code) + '</p>' : '')
         + '<div class="gco-who"><b>' + who(it) + '</b><span class="pill">' + esc(it.item_type) + '</span>' + carton + '</div>'
         + (sc.kind === 'packed' ? '<div class="gcp-received"><span>یەک کارتۆن</span> · ' + U(sc.parcel_count) + ' <span>پارسێل لە ناو کارتۆن</span></div>' : '')
