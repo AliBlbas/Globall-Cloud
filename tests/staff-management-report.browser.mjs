@@ -1,4 +1,4 @@
-import {launchStaffBrowser,staffPage} from './harness/staff-page.mjs';
+import {launchStaffBrowser,staffPage,setSiteLanguage} from './harness/staff-page.mjs';
 import {staffProfile} from './harness/mock-supabase.mjs';
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -55,7 +55,10 @@ try{
     ['en',1280,['Owner report','Erbil','Recount needed','Receivables by branch','Restore verified']],
   ]){
     await p.setViewportSize({width,height:850});
-    await p.evaluate(key=>window.GCLocale.set(key),language);
+    // Observe the visible report after the language bundle lands. Returning
+    // the bundle-loading promise over CDP can lose the context mid-switch.
+    await setSiteLanguage(p,language);
+    await dialog.getByText(labels[0],{exact:true}).first().waitFor({state:'visible'});
     await dialog.evaluate(node=>node.querySelectorAll('details').forEach(d=>d.open=true));
     const body=await dialog.innerText();
     for(const label of labels)assert.ok(body.includes(label),label+' / '+body.slice(0,400));

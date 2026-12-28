@@ -50,7 +50,7 @@ try {
     assert.equal(await preview.locator('[data-result-usd]').textContent(),after+'$');
   };
   const fit = async () => assert.deepEqual(await form.evaluate(node =>
-    [...node.querySelectorAll('.gco-estimate,.gco-estimate>div,.gco-receipt-grid,.form-field,.gco-current,.gco-check,.modal-foot,button,select'),node,node.closest('.gl-modal')]
+    [...node.querySelectorAll('.gco-estimate,.gco-estimate>div,.gco-receipt-grid,.form-field,.gco-current,.gco-check,.gco-rate-pair,.gco-rate-pair>div,.modal-foot,button,select'),node,node.closest('.gl-modal')]
       .filter(el=>el.clientWidth && el.scrollWidth > el.clientWidth+1).map(el=>[el.id||el.className,el.scrollWidth,el.clientWidth])),[]);
   await setSiteLanguage(page,'en');
   const rows = loc('[data-history=goods] tbody tr'), filter = loc('[data-unpriced-only]');
@@ -179,4 +179,74 @@ try {
   assert.equal(combined.receipts[1][1],'L-01');
   assert.match(combined.receipts[1][2],details);
   console.log('✓ Each receipt keeps its original amount, recorded conversion and load, independent of the current FX rate.');
+
+  // A stored rate is specific to its load. An account can contain several
+  // rates, but a receipt uses the amount and rate the clerk actually approved.
+  const reference = form.locator('#gcoLoad'), warning = form.locator('[data-fx-mismatch]');
+  const approve = warning.locator('[data-confirm-rate]'), useSaved = warning.locator('[data-use-load-rate]');
+  const stored = [{...line,fx_iqd_per_usd:1680},{...unpriced,fx_iqd_per_usd:1690}];
+  await show(stored,balance,1690);
+  await enter();
+  await unit.selectOption('IQD');
+  await form.locator('[data-all]').click();
+  assert.equal(await amt.inputValue(),'27040');
+  assert.ok(!await warning.isVisible());
+  await reference.selectOption('one');
+  assert.equal(await fx.inputValue(),'1690');
+  assert.equal(await amt.inputValue(),'27040');
+  assert.equal(await warning.locator('[data-load-rate]').textContent(),'1,680 IQD');
+  assert.equal(await warning.locator('[data-receipt-rate]').textContent(),'1,690 IQD');
+  for (const [lang,width,button] of [['ar',360,'استخدم سعر الشحنة'],['ckb',320,'نرخی بارەکە بەکاربهێنە'],['en',390,'Use load rate']]) {
+    await page.setViewportSize({width,height:720});
+    await setSiteLanguage(page,lang);
+    assert.equal(await useSaved.innerText(),button);
+    await fit();
+  }
+  const before=posts.length;
+  await submit.click();
+  assert.equal(posts.length,before);
+  assert.ok(await approve.evaluate(el=>el===document.activeElement));
+  await approve.check();
+  await reference.selectOption('two');
+  assert.ok(!await warning.isVisible());
+  await reference.selectOption('one');
+  assert.ok(!await approve.isChecked());
+  await useSaved.click();
+  assert.equal(await fx.inputValue(),'1680');
+  assert.equal(await amt.inputValue(),'26880');
+  await totals('paid','16.00','0.00');
+  assert.ok(!await warning.isVisible());
+  assert.equal(posts.length,before);
+  await submit.click();
+  await form.locator('[data-payment-error=period_locked]').waitFor();
+  assert.equal(posts.length,before+1);
+  assert.equal(posts.at(-1).data.load_id,'one');
+  assert.equal(posts.at(-1).data.fx_iqd_per_usd,'1680');
+  await cancel();
+  await enter();
+  await reference.selectOption('one');
+  assert.ok(!await warning.isVisible());
+  await unit.selectOption('IQD');
+  await amt.fill('16900');
+  await approve.check();
+  await fx.fill('1691');
+  assert.ok(!await approve.isChecked());
+  await approve.check();
+  await amt.fill('16910');
+  assert.ok(!await approve.isChecked());
+  await fx.fill('');
+  assert.ok(await approve.isDisabled());
+  await useSaved.click();
+  assert.equal(await amt.inputValue(),'16910','manual amounts are never recalculated');
+  await fx.fill('١٦٩١');
+  await totals('due','10.00','6.00');
+  await approve.check();
+  await submit.click();
+  await form.locator('[data-payment-error=period_locked]').waitFor();
+  assert.equal(posts.length,before+2);
+  assert.equal(posts.at(-1).data.fx_iqd_per_usd,'1691');
+  assert.equal(posts.at(-1).data.amount,'16910');
+  await cancel();
+  assert.deepEqual(errors,[]);
+  console.log('✓ Mismatched IQD rates require a choice. Recheck on load, amount and FX changes. All three languages fit.');
 } finally { await browser.close(); }

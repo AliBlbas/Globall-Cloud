@@ -2832,6 +2832,14 @@
     const billingCents = cents(a.balance.billed_usd) - cents(a.balance.paid_usd);
     const reconciles = billingCents === cents(a.balance.due_usd);
     const loads = accountLoads(a.lines);
+    // A reference on a receipt does not change oldest-first allocation.
+    // Compare it with the entered conversion without silently changing either.
+    const loadRates = new Map();
+    for (const line of a.lines) {
+      const value = receiptRate(line.fx_iqd_per_usd);
+      const key = String(line.load_id || '');
+      if (key) loadRates.set(key, loadRates.has(key) && loadRates.get(key) !== value ? null : value);
+    }
     const m = kit.modal('وەرگرتنی پارە · ' + (a.customer.gc_code ? ltr(a.customer.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(a.customer.name) + '</bdi>',
       '<form class="gl-form" data-pay-form novalidate>'
       + '<div class="gco-current"><span>' + charges.dueLabel + '</span><div><b dir="ltr">' + esc(usd(charges.due)) + '</b><bdi dir="ltr" data-due-iqd></bdi></div></div>'
@@ -2850,6 +2858,12 @@
       + '<div class="form-field"><label for="gcoDate">بەروار</label><input id="gcoDate" class="field" type="date" name="received_on" value="' + esc(kit.today()) + '"></div>'
       + '<div class="form-field"><label for="gcoLoad">بۆ بار (ئارەزوومەندانە)</label><select id="gcoLoad" class="field" name="load_id"><option value="">—</option>' + loads.map((l) => '<option value="' + esc(l.id) + '">بار ' + esc(l.code) + '</option>').join('') + '</select></div>'
       + '<div class="form-field"><label for="gcoNote">تێبینی</label><input id="gcoNote" class="field" name="note" maxlength="500"></div></div>'
+      + '<div class="gco-check" data-fx-mismatch hidden>'
+      + '<div class="gco-rate-pair" id="gcoRatePair" role="status" aria-atomic="true">'
+      + '<div><span>نرخی باری هەڵبژێردراو</span><bdi dir="ltr" data-load-rate></bdi></div>'
+      + '<div><span>نرخی ئەم وەسڵە</span><bdi dir="ltr" data-receipt-rate></bdi></div></div>'
+      + '<button class="btn" type="button" data-use-load-rate>نرخی بارەکە بەکاربهێنە</button>'
+      + '<label><input type="checkbox" data-confirm-rate aria-describedby="gcoRatePair"><span>جیاوازییەکەم پشکنیوە و نرخی وەسڵەکە پەسەند دەکەم.</span></label></div>'
       + '<p class="gco-small-note">پارەی نەختینە خۆکار لە دەفتەری نەختینەی هەولێر تۆمار دەکرێت. پارەکە لەسەر کۆنترین بارەکان دادەنرێت.</p>'
       + '<div class="modal-foot"><button class="btn primary" type="submit">تۆمارکردنی پارە</button><button class="btn" type="button" data-close>پاشگەزبوونەوە</button></div></form>');
     m.classList.add('gco-receipt-dialog');
@@ -2863,6 +2877,9 @@
     const fullDinars = f.querySelector('[data-due-iqd]'), all = f.querySelector('[data-all]');
     const estimate = f.querySelector('[data-estimate]'), confirmBox = f.querySelector('[data-confirm-box]');
     const acknowledge = f.querySelector('[data-confirm-balance]');
+    const reference = f.elements.load_id, compare = f.querySelector('[data-fx-mismatch]');
+    const approveRate = compare.querySelector('[data-confirm-rate]');
+    const selectedRate = () => loadRates.get(reference.value);
     let full = false, lastInput;
     const sync = () => {
       const dinars = cur.value === 'IQD';
@@ -2876,8 +2893,19 @@
       all.disabled = dinars && !converted;
       if (full) amt.value = dinars ? String(converted ?? '') : String(a.balance.due_usd);
       const amount = Number(decimalText(amt.value));
-      const key = [cur.value, amt.value, fxIn.value].join('|');
-      if (key !== lastInput) acknowledge.checked = false;
+      const key = [cur.value, amt.value, fxIn.value, reference.value].join('|');
+      if (key !== lastInput) {
+        acknowledge.checked = false;
+        approveRate.checked = false;
+      }
+      const savedRate = selectedRate();
+      const different = dinars && savedRate != null && rate !== savedRate;
+      compare.hidden = !different;
+      if (different) {
+        compare.querySelector('[data-load-rate]').textContent = num(savedRate) + ' IQD';
+        compare.querySelector('[data-receipt-rate]').textContent = rate == null ? '—' : num(rate) + ' IQD';
+        approveRate.disabled = rate == null;
+      }
       lastInput = key;
       const amountError = !amount && amt.value.trim() && !decimalText(amt.value)
         ? 'ژمارەکە بەبێ جیاکەرەوەی هەزار بنووسە، وەک 24000 یان 12.50.'
@@ -2910,6 +2938,9 @@
         confirmBox.hidden = false;
         if (!acknowledge.checked) return { field: acknowledge, error: 'تکایە باڵانسە نوێیەکە پشتڕاست بکەرەوە.' };
       }
+      if (different && !approveRate.checked) {
+        return { field: approveRate, error: 'نرخی بارەکە هەڵبژێرە یان نرخی وەسڵەکە پشتڕاست بکەرەوە.' };
+      }
       return {};
     };
     // Only an explicit full-balance choice can move between currencies.
@@ -2921,6 +2952,14 @@
     });
     amt.addEventListener('input', () => { full = false; sync(); });
     fxIn.addEventListener('input', sync);
+    reference.addEventListener('change', sync);
+    compare.querySelector('[data-use-load-rate]').addEventListener('click', () => {
+      const savedRate = selectedRate();
+      if (cur.value !== 'IQD' || savedRate == null) return;
+      fxIn.value = String(savedRate);
+      sync();
+      fxIn.focus();
+    });
     f.querySelector('[data-all]').addEventListener('click', () => { full = true; sync(); });
     sync();
     f.addEventListener('submit', async (e) => {

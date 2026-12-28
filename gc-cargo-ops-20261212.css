@@ -192,6 +192,12 @@ html[data-gc-theme=light] #glModal [data-pay-form] .modal-foot{background:var(--
 .gco-estimate[data-state=paid] bdi{color:var(--ws-brand)}
 .gco-estimate[data-state=credit],.gco-check{border:1px solid var(--ws-amber);background:rgba(224,147,51,.1)}
 .gco-check{border-radius:12px;padding:4px 11px}
+#glModal [data-fx-mismatch][hidden]{display:none}
+#glModal .gco-rate-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+#glModal .gco-rate-pair>div{display:grid;align-content:space-between;gap:2px}
+#glModal .gco-rate-pair bdi{color:var(--ws-text);font-size:15px;font-weight:750}
+#glModal [data-use-load-rate]{min-height:44px;width:100%;white-space:normal;line-height:1.5}
+#glModal [data-confirm-rate]{scroll-margin-block:84px}
 #glModal [data-pay-form] .gco-check label{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:650;line-height:1.6;min-height:46px;cursor:pointer}
 #glModal [data-pay-form] .gco-check input{flex:none;width:21px;height:21px;min-height:0;margin:0;accent-color:var(--ws-teal)}
 #glModal [data-pay-form] :is(.gco-receipt-hint,.gco-check p){font-size:14px;line-height:1.6;margin:3px 0 8px}
