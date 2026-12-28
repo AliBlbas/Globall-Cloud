@@ -123,6 +123,14 @@ set local role service_role;
 select verify(gc_customer_inbox_v1(id(201),id(101),'all',id(36))#>>'{items,0,id}'=id(35)::text,'concurrent insert does not move the page boundary');
 select verify(gc_customer_inbox_v1(id(201),id(101),'unread')#>>'{items,0,id}'=id(80)::text,'the new notification was not silently acknowledged');
 reset role;
+-- A departure is about a whole load, not about one line of goods.
+insert into customer_notifications(id,customer_user_id,kind,title,body,event_key,action_url,created_at)
+  values(id(81),id(202),'cargo_shipped','Departed','Load 54','cargo-load:'||id(900)||':shipped','/#load/'||id(900),now()+interval '1 second');
+set local role service_role;
+select verify(gc_customer_inbox_v1(id(202),id(102),'cargo') @> '{"total":2,"unread":2,"cargo":2}','a departure counts as cargo news');
+select verify(r @> jsonb_build_object('id',id(81),'title','Departed','body','Load 54','action_url','/#load/'||id(900)) and not r?'archived',
+  'it stays readable and keeps the address of its load') from (select gc_customer_inbox_v1(id(202),id(102))#>'{items,0}' r) x;
+reset role;
 update customer_directory set auth_user_id=id(270) where id=id(101);
 set local role service_role;
 do $$

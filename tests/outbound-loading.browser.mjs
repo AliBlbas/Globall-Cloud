@@ -6,7 +6,7 @@ const browser=await launchStaffBrowser();
 const id='7a1f0000-0000-4000-8000-000000000054',code='GC-340-BBAA55667788-C001',other='JTE30000000010';
 const shots=process.env.GC_RECEIPT_SHOTS;
 // The normal way first: a warehouse account, which can send a load only when every carton is scanned.
-let page,stage='receiving',scans=[],busy=false,shipAttempts=0,seen=new Set([other]),fail=false,role='warehouse_uae',sentReason='',record=null,counts={},refuse=null,held=null;
+let page,stage='receiving',scans=[],busy=false,shipAttempts=0,seen=new Set([other]),fail=false,role='warehouse_uae',sentReason='',record=null,counts={},refuse=null,held=null,told=3;
 function fixture(url,req){
   const view=url.searchParams.get('view');
   const out=cargoLoadsMock(url,req);
@@ -41,13 +41,13 @@ try{
       if(refuse){const answer=refuse;refuse=null;return answer==='offline'?route.abort('internetdisconnected'):reply(...answer);}
       sentReason=data.reason;
       stage='shipped';record={reason:sentReason,held:0};
-      return reply(200,{ok:true,load:{id,status:stage}});
+      return reply(200,{ok:true,load:{id,status:stage},notified:told});
     }
     if(action==='set_load_status'){
       shipAttempts++;
       if(shipAttempts===1){seen.delete(other);return reply(409,{error:'The load changed.',code:'loading_incomplete'});}
       assert.equal(data.pass,1);assert.equal(seen.size,2);
-      stage='shipped';return reply(200,{ok:true,load:{id,status:stage}});
+      stage='shipped';return reply(200,{ok:true,load:{id,status:stage},notified:told});
     }
     if(action!=='check_loading'&&action!=='undo_loading')return route.fallback();
     assert.equal(data.load_id,id);assert.equal(data.pass,1);assert(!busy);
@@ -125,6 +125,9 @@ try{
   await el('[data-loading]').waitFor({state:'detached'});
   await el('[data-status="arrived"]').first().waitFor();
   assert.equal(stage,'shipped');
+  // The note after a departure: that the load is on its way, and how many customers were told.
+  const note=async()=>{const node=el('.toast').last();await node.waitFor();return node.innerText();};
+  assert.match(await note(),/بار نێردرا بۆ هەولێر.* · کڕیاری ئاگادارکراو: 3$/);
   const departures=()=>asked.filter(x=>/بنێردرێت بۆ هەولێر؟/.test(x));
   assert.equal(departures().length,2,'one question before every departure');
   assert(departures().every(x=>x.endsWith('\n54 · 2/2')),JSON.stringify(asked));
@@ -226,7 +229,9 @@ try{
   await awaitText('گۆڕاوە');
   await page.waitForFunction(()=>!document.querySelector('[data-ld-send]').disabled);
   assert.equal(await own.inputValue(),'  گەیشتە   هەولێر ');
+  await page.evaluate(()=>document.querySelectorAll('.toast').forEach(node=>node.remove()));
   await submit.click();
+  assert.match(await note(),/ئاگادارکراو: 3$/);
   await el('[data-loading]').waitFor({state:'detached'});
   await el('[data-status="arrived"]').first().waitFor();
   assert.equal(sentReason,'گەیشتە هەولێر');
@@ -251,6 +256,18 @@ try{
   await setSiteLanguage(page,'en');
   assert.match(await el('[data-ld-reason]').innerText(),/Every carton is loaded, but not scanned/);
   await setSiteLanguage(page,'ckb');
+  // The same note in the other languages, and without a number when nobody in the load has an account.
+  for(const [lang,count,text] of [['ar',2,/أُرسلت الحمولة إلى أربيل.* · العملاء الذين أُبلغوا: 2$/],['en',1,/Load dispatched to Erbil.* · Customers told: 1$/],['ckb',0,/چووە مانیفێست$/]]){
+    await reopen('admin');
+    await setSiteLanguage(page,lang);
+    told=count;
+    await ship.click();await why.locator('label').first().click();
+    await page.evaluate(()=>document.querySelectorAll('.toast').forEach(node=>node.remove()));
+    await submit.click();
+    await el('[data-loading]').waitFor({state:'detached'});
+    await page.waitForFunction(source=>new RegExp(source).test([...document.querySelectorAll('.toast')].at(-1)?.innerText.trim()||''),text.source);
+    await el('[data-status="arrived"]').first().waitFor();
+  }
   // Lines to fix and cartons on hold are named with their numbers, and the list of problems appears.
   await reopen('admin',[other,code],{ready:false,problems:2,held:1});
   assert.match(await said(),/2 ڕیز پێویستی بە چارەسەرە[^]*1 کارتۆن ڕاگیراوە/);
@@ -304,6 +321,6 @@ try{
   assert.equal(await said(),'هیچ کاڵایەک لەم بارەدا نییە.');
   assert(await ship.isDisabled());
   assert.deepEqual(ctx.errors,[]);
-  console.log('Loading passed: missing, hold, wrong load, inner label, lost response, undo, duplicate, server race, dispatch, what is left and the button always on the screen, a reason from a manager, phone in three languages.');
+  console.log('Loading passed: missing, hold, wrong load, inner label, lost response, undo, duplicate, server race, dispatch, what is left and the button always on the screen, a reason from a manager, how many customers were told, phone in three languages.');
 } catch(e){if(page&&shots)await page.screenshot({path:shots+'/loading-failure.png'});throw e;}
 finally{await browser.close();}
