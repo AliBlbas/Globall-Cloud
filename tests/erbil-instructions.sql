@@ -1,8 +1,11 @@
 \ir support/erbil-fixture.sql
 \ir ../supabase/migrations/20261228181311_erbil_release_counts.sql
+\ir ../supabase/migrations/20261228195232_portal_warehouse_release.sql
 set local role anon;
+select fixture.denied('select * from public.gc_erbil_portal_release_v1','42501','no direct guest release checks');
 select fixture.denied('select * from public.gc_erbil_handover_batches_v1','42501','guest cannot see readiness');
 set local role authenticated;
+select fixture.denied('select * from public.gc_erbil_portal_release_v1','42501','no direct customer release checks');
 select fixture.denied('select * from public.gc_erbil_handover_totals_v1','42501','no direct dashboard reads');
 
 -- A weigh-in is not a scan. Test the two dashboards with 5/7 scans,
@@ -25,14 +28,18 @@ begin
     perform public.cargo_erbil_scan_v2('JTE3000000'||lpad(n::text,4,'0'),fixture.id(8),l,null,null);
   end loop;
   perform fixture.check_ok((select ready_lines=0 and decision_lines=1 from public.gc_erbil_handover_totals_v1 where load_id=l),'seven scans still need a decision');
+  perform fixture.check_ok(not exists (select 1 from public.gc_erbil_portal_release_v1 where item_id=i and warehouse_ready),'no release before choice');
   perform fixture.save(61,491,fixture.form(61,'pickup'));
+  perform fixture.check_ok((select warehouse_ready and mode='pickup' from public.gc_erbil_portal_release_v1 where item_id=i),'confirmed pickup');
   perform fixture.check_ok((select ready_lines=1 and decision_lines=0 from public.gc_erbil_handover_totals_v1 where load_id=l),'one verified line');
   insert into public.gc_stock_events(id,parcel_id,tracking,depot,kind,reason,actor)
     values (fixture.id(492),fixture.id(101),'JTE30000000001','hawler','hold','Review',fixture.id(8));
+  perform fixture.check_ok((select not warehouse_ready from public.gc_erbil_portal_release_v1 where item_id=i),'no pickup even though all seven are scanned');
   perform fixture.check_ok((select stage='blocked' from public.gc_erbil_handover_batches_v1 where item_id=i),'warehouse hold');
   insert into public.gc_stock_events(id,parcel_id,tracking,depot,kind,reason,actor)
     values (fixture.id(493),fixture.id(101),'JTE30000000001','hawler','resolved','Resolved',fixture.id(8));
   perform fixture.check_ok((select ready_lines=1 from public.gc_erbil_handover_totals_v1 where load_id=l),'resolved stock hold');
+  perform fixture.check_ok((select warehouse_ready from public.gc_erbil_portal_release_v1 where item_id=i),'pickup available after stock check');
 end $$;
 rollback to seven;
 set local role service_role;

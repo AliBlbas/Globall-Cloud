@@ -24,7 +24,14 @@ try {
     cartons:{expected,labelled:expected,in_erbil,delivered:0,available:true}, ...extras,
   });
   data.cargo_lines=[
-    line('A',100,98), line('B',3,3,{weight_kg:null}), line('C',3,3),
+    line('A',100,98), line('B',3,3,{weight_kg:null}), line('C',3,3,{erbil_choice:'forward',warehouse_ready:true}),
+    line('K',3,3,{erbil_choice:'forward',warehouse_ready:false}),
+    line('L',3,3,{erbil_choice:'pickup',warehouse_ready:true}),
+    line('M',3,3,{erbil_choice:'hold',warehouse_ready:true}),
+    line('N',3,3),
+    line('Q',3,3,{erbil_instruction_unavailable:true}),
+    line('O',3,3,{erbil_choice:'forward',warehouse_ready:true}),
+    line('P',3,3,{load_id:'O',erbil_choice:'forward',warehouse_ready:false}),
     line('D',1,0,{cartons:{expected:1,in_erbil:1,labelled:1,available:false}}),
     line('E',1,1),line('F',1,0,{stage:'shipped',load_id:'E',erbil_arrived_at:null}),
     line('G',2,2,{billing_unit:'cbm',cbm:null}),
@@ -33,7 +40,8 @@ try {
     line('J',1,0,{boxes:0,packed_parcels:2,packed_cartons:1,shared_cartons:1,load_id:'I'}),
   ];
   data.shipments=[];
-  await installMocks(page,{role:'customer',overrides:{'fn:customer-self':()=>data}});
+  let reads=0;
+  await installMocks(page,{role:'customer',overrides:{'fn:customer-self':()=>{reads++;return data;}}});
   await page.goto('/#shipments');
   const view=async(hash,key=hash)=>{
     await page.evaluate(name=>{location.hash=name;},hash);
@@ -58,6 +66,9 @@ try {
   for (const [lang,[partial,waiting,measuring,ready]] of Object.entries(words)) {
     await setSiteLanguage(page, lang);
     // Goods in one load that are not all there make the load partial, even when one of them is complete.
+    await card('Q');
+    assert.equal(await page.locator('#loadBody [data-onward]').count(),0);
+    assert.equal(await page.locator('#loadBody [data-choice-retry]').count(),1);
     await card('E');
     assert.equal((await place().textContent()).trim(),partial);
     const a=await card('A');
@@ -88,11 +99,27 @@ try {
     const summary=await where('A').textContent();
     assert.ok(summary.includes(partial)&&summary.includes(waiting),summary);
     assert.ok((await where('C').textContent()).includes(ready),await where('C').textContent());
-    for (const id of ['A','B','D','F','G','H']) assert.ok(!(await where(id).textContent()).includes(ready),id);
+    for (const id of ['A','B','D','F','G','H','K','L','M','N','O','Q']) assert.ok(!(await where(id).textContent()).includes(ready),id);
+    const pickup={ckb:'ئامادەیە بۆ وەرگرتن لە ئۆفیسی هەولێر',ar:'جاهز للاستلام من مكتب أربيل',en:'Ready for pickup at the Erbil office'}[lang];
+    assert.ok((await where('L').textContent()).includes(pickup),'pickup without forwarding');
+    assert.ok(!(await where('M').textContent()).includes(pickup),'hold is not collection');
+    for(const id of ['K','O'])assert.ok((await where(id).textContent()).includes(measuring),'check entire batch '+id);
     for (const id of ['B','G']) assert.ok((await where(id).textContent()).includes(measuring),id);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     console.log('✓ '+lang+' the page of a load and its card agree on incomplete, unavailable and measured receipts');
   }
+  await card('Q');
+  const before=reads, retry=page.locator('#loadBody [data-choice-retry]');
+  await retry.click();
+  await page.waitForFunction(()=>document.querySelector('#loadBody [data-choice-retry]:not([disabled])'));
+  assert.equal(reads,before+1);
+  assert.equal(await page.locator('#loadBody [data-onward]').count(),0);
+  const q=data.cargo_lines.find(row=>row.id==='Q');
+  Object.assign(q,{erbil_instruction_unavailable:false,warehouse_ready:true,erbil_choice:'pickup'});
+  await retry.click();
+  await page.locator('#loadBody [data-onward][data-choice=pickup]').waitFor();
+  assert.equal(await retry.count(),0);
+  assert.equal(reads,before+2);
   assert.deepEqual(errors,[]);
   await context.close();
 } finally { await browser.close(); }

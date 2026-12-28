@@ -122,17 +122,22 @@ export async function customerCargoLines(service: any, customerId: string, progr
     if (progress) progress.total = count
     if (!items.length) return []
     const loadIds = [...new Set(items.map((item) => String(item.load_id)))]
+    let choicesAvailable = true
     const [{items: loads}, instructions] = await Promise.all([
       cargoWindow(() => service.from('cargo_loads')
         .select('id,load_code,status,origin,mode,billing_unit,fx_iqd_per_usd,opened_at,shipped_at,arrived_at,closed_at', {count:'exact'})
         .in('id', loadIds), loadIds.length),
-      cargoWindow(() => service.from('gc_erbil_portal_v1').select('item_id,mode,carrier,tracking,transit,sent_at,finished_at', {count:'exact'})
+      cargoWindow(() => service.from('gc_erbil_portal_release_v1').select('item_id,load_id,mode,carrier,tracking,transit,sent_at,finished_at,warehouse_ready', {count:'exact'})
         .eq('customer_id',customerId).in('item_id',items.map(item=>item.id)),items.length,'item_id')
-        .catch(() => ({items:[]})),
+        .catch(() => { choicesAvailable=false; return {items:[]} }),
     ])
     const selected = new Map<string,string>()
+    const release = new Set<string>()
+    const ownLoads = new Map(items.map(item=>[String(item.id),String(item.load_id)]))
     const local = new Map<string,Record<string,unknown>>()
     for (const entry of instructions.items) {
+      if (!entry.item_id || !entry.load_id || ownLoads.get(String(entry.item_id))!==String(entry.load_id)) continue
+      if (entry.warehouse_ready===true && !entry.transit && ['pickup','forward'].includes(entry.mode)) release.add(entry.item_id)
       if (['forward','pickup','hold'].includes(entry.mode)) selected.set(entry.item_id,entry.mode)
       if (['carrier','returned','delivered'].includes(entry.transit)) {
         local.set(entry.item_id,{state:entry.transit,carrier:entry.carrier,tracking:entry.tracking,
@@ -207,6 +212,11 @@ export async function customerCargoLines(service: any, customerId: string, progr
         billing_unit: unit,
         stage,
         ...(local.has(item.id) ? {local_delivery:local.get(item.id)} : {}),
+        // Reconcile the current whole-batch decision with this same customer's
+        // visible receipt. Never infer readiness from weight or a clamped count.
+        ...(stage==='erbil' && !choicesAvailable ? {erbil_instruction_unavailable:true} : {}),
+        ...(stage==='erbil' ? {warehouse_ready:load.status==='arrived' && !!item.erbil_arrived_at &&
+          release.has(item.id) && expected>0 && inErbil===expected && Number(receipt?.registered)===expected} : {}),
         ...(stage==='erbil' && selected.has(item.id) ? { erbil_choice: selected.get(item.id) } : {}),
         gc_code: item.gc_code || null,
         item_type: item.item_type,

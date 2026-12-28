@@ -2457,6 +2457,35 @@ fixtures.staff = savedStaff
   { const k1 = lines.find(l => l.id==='k1'), k2 = lines.find(l => l.id==='k2'), k3 = lines.find(l => l.id==='k3')
     ok('cargo portal shows n of N cartons in Erbil and calls a partly scanned line "in Erbil"', k1?.cartons.expected===3 && k1.cartons.in_erbil===2 && k1.cartons.labelled===3 && k1.stage==='erbil' && k3?.cartons.in_erbil===0 && k3.stage==='shipped', JSON.stringify([k1, k3]))
     ok('cargo portal shows the delivery photo and who received the goods, never the driver', k2?.delivery_photos.length===2 && k2.delivery_photo_count===2 && k2.delivery_receiver==='Ali' && k2.cartons.delivered===1 && !JSON.stringify(lines).includes('Driver X'), JSON.stringify(k2)) }
+  {
+    const receipt=fixtures.gc_erbil_receipt_lines[0],item=fixtures.cargo_load_items[0]
+    const instruction={item_id:'k1',load_id:'L1',customer_id:'c1',mode:'pickup',warehouse_ready:true}
+    const checkRelease=async(overrides={})=>{
+      fixtures.gc_erbil_portal_release_v1=[{...instruction,...overrides}]
+      return (await customerCargoLines(svc,'c1')).find(l=>l.id==='k1')
+    }
+    item.erbil_arrived_at='2026-12-12T00:00:00Z'
+    ok('a pending carton always overrides a stale release', (await checkRelease()).warehouse_ready===false)
+    receipt.scanned=3
+    ok('current pickup with a verified scan and own instruction is ready', (await checkRelease()).warehouse_ready===true)
+    ok('held, returned, assigned or incomplete instructions never assert availability',
+      !(await checkRelease({mode:'hold'})).warehouse_ready && !(await checkRelease({transit:'returned'})).warehouse_ready &&
+      !(await checkRelease({transit:'carrier'})).warehouse_ready && !(await checkRelease({warehouse_ready:false})).warehouse_ready)
+    for(const bad of [{customer_id:'elsewhere'},{load_id:'L2'},{item_id:'unrelated'}]){
+      const line=await checkRelease(bad)
+      ok('mismatched release is ignored '+Object.keys(bad)[0],line.warehouse_ready===false && !line.erbil_choice)
+    }
+    receipt.scanned=4
+    ok('clamping an extra scan cannot mark the load ready',(await checkRelease()).warehouse_ready===false)
+    receipt.scanned=3
+    fixtures.__dbError='gc_erbil_portal_release_v1'
+    const unavailable=await checkRelease()
+    ok('release read failed, cargo remains visible with no claim of readiness',unavailable.cartons.in_erbil===3 && unavailable.warehouse_ready===false && unavailable.erbil_instruction_unavailable===true)
+    delete fixtures.__dbError
+    delete fixtures.gc_erbil_portal_release_v1
+    delete item.erbil_arrived_at
+    receipt.scanned=2
+  }
   fixtures.gc_erbil_receipt_lines[0]={...fixtures.gc_erbil_receipt_lines[0],physical_boxes:1,packed_parcels:7,packed_cartons:1,shared:0,
     tracking_numbers:['hidden'],sealed_by:'hidden'}
   const packedLine = (await customerCargoLines(svc,'c1')).find(l=>l.id==='k1')

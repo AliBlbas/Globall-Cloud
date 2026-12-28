@@ -304,7 +304,7 @@ try {
     const cartons = (expected, in_erbil) => ({ expected, labelled: expected, in_erbil, delivered: 0, available: true });
     const data = only([
       line('WEIGHED', 'w1', { cartons: cartons(2, 0) }),
-      line('READY', 'r1', { cartons: cartons(3, 3) }),
+      line('READY', 'r1', { cartons: cartons(3, 3), erbil_choice:'forward', warehouse_ready:true }),
       line('PHOTO', 'p1', { weight_kg: null, amount_usd: null, cartons: cartons(3, 0) }),
       line('PART', 'a1', { cartons: cartons(100, 98) }),
       line('MIXED', 'm1', { cartons: cartons(1, 1) }), line('MIXED', 'm2', { ...onRoad, load_status: 'arrived' }), line('MIXED', 'm3', handed),
@@ -325,7 +325,7 @@ try {
       for (const part of never) assert.ok(!text.includes(part), `${code}: no "${part}" in "${text}"`);
     };
     const ready = 'ئامادەیە بۆ گەیاندن', checks = 'چاوەڕێی پشکنین', part = 'بەشێکی کاڵاکەت گەیشتووە', measuring = 'چاوەڕێی تەواوکردنی پشکنینی کۆگا';
-    await expect('WEIGHED', ['گەیشتە هەولێر', '9 کانوونی یەکەم 2026'], [checks, ready]);
+    await expect('WEIGHED', ['گەیشتە هەولێر', '9 کانوونی یەکەم 2026','سکانی کارتۆنەکان تەواو نەبووە'], [checks, ready]);
     await expect('READY', ['گەیشتە هەولێر', ready]);
     await expect('PHOTO', ['گەیشتە هەولێر', measuring], [ready]);
     await expect('PART', [part, '98 / 100', '2 ' + checks], [ready]);
@@ -407,6 +407,7 @@ try {
       await page.locator('#loadBody .empty').waitFor();
       assert.match(await words(page.locator('#loadBody')), /نەدۆزرایەوە/, address);
       assert.equal(await page.locator('#loadBody a[href="#shipments"]').count(), 1);
+      assert.equal(await page.locator('#loadBody a[href="#messages"]').count(), 1);
     }
     await done(run);
     console.log('✓ one load has its own page and address; back returns to the same place; a load that is not there says so');

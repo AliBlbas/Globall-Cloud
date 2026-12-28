@@ -1171,6 +1171,37 @@
     return line.erbil_arrived_at && !line.packed_parcels ? 'arrived' : 'pending';
   };
 
+  // Readiness is a property of all undelivered goods in the batch. A
+  // local scan count alone cannot rule out a hold, damage or a new decision.
+  const instructionRetry = () => ct('نەتوانرا هەڵبژاردنی وەرگرتنت بپشکنرێت. نوێی بکەرەوە.',
+    'تعذّر التحقق من طريقة الاستلام. حدّث الصفحة.','Could not check your delivery choice. Refresh to see it.');
+  const releaseNote = open => {
+    if(open.some(line=>line.erbil_instruction_unavailable))return ct('شێوازی وەرگرتن پشتڕاست نەکرایەوە','طريقة الاستلام غير مؤكدة','Delivery choice unconfirmed');
+    const chosen=open.find(localStage);
+    const mode=localStage(chosen);
+    const measuredAll=open.every(line=>measured(line) && line.erbil_arrived_at);
+    const complete=open.every(line=>allScanned(line) && scannedCartons(line)===expectedCartons(line));
+    const approved=measuredAll && complete && ['pickup','forward'].includes(mode) &&
+      open.every(line=>line.load_status==='arrived' && line.warehouse_ready===true &&
+        !line.local_delivery && line.erbil_choice===mode);
+    if(approved)return mode==='pickup' ?
+      ct('ئامادەیە بۆ وەرگرتن لە ئۆفیسی هەولێر','جاهز للاستلام من مكتب أربيل','Ready for pickup at the Erbil office') :
+      ct('ئامادەیە بۆ گەیاندن','جاهز للتوصيل','Ready for delivery');
+    if(mode==='hold' || chosen?.local_delivery)return onwardLabel(mode);
+    const pending=uiText('چاوەڕێی تەواوکردنی پشکنینی کۆگا');
+    if(!measuredAll || !open.every(line=>line.cartons?.available!==false))return [mode && onwardLabel(mode),pending].filter(Boolean).join(' · ');
+    if(!complete && open.some(line=>expectedCartons(line)>0 && scannedCartons(line)===0)) {
+      const noScans=ct('سکانی کارتۆنەکان تەواو نەبووە','لم يكتمل مسح الكراتين','Carton scans are incomplete');
+      return [mode && onwardLabel(mode),noScans].filter(Boolean).join(' · ');
+    }
+    if(mode)return onwardLabel(mode)+' · '+pending;
+    if(complete && open.every(line=>line.load_status==='arrived'))return ct(
+      'سکان تەواوە. شێوازی وەرگرتن هەڵبژێرە.',
+      'اكتمل المسح. اختر طريقة الاستلام.',
+      'Scanning is complete. Choose how to receive your goods.');
+    return pending;
+  };
+
   // Where these goods are now. place is plain text; note is HTML with every value escaped.
   const linesNow = (lines) => {
     const open = lines.filter((line) => line.stage !== 'delivered');
@@ -1183,10 +1214,7 @@
     const checks = open.map(erbilCheck);
     const step = Math.min(...open.map(lineStep));
     if (checks.every((check) => check === 'arrived')) {
-      const chosen = open.find(localStage);
-      const more = chosen ? onwardLabel(localStage(chosen))
-        : !open.every((line) => measured(line) && line.erbil_arrived_at) ? uiText('چاوەڕێی تەواوکردنی پشکنینی کۆگا')
-        : open.every(allScanned) ? ct('ئامادەیە بۆ گەیاندن', 'جاهز للتوصيل', 'Ready for delivery') : '';
+      const more = releaseNote(open);
       return { icon: 'pin', place: uiText('گەیشتە هەولێر'), note: [dayText(latest(open, (line) => line.erbil_arrived_at)), more].filter(Boolean).map(esc).join(' · ') };
     }
     if (checks.some((check) => check !== 'pending')) {
@@ -1355,7 +1383,7 @@
           if(!active())return;
           const affected=new Set(ids);
           data().erbil_notice=null;
-          for(const line of cargoLines())if(affected.has(line.id)){line.erbil_choice=mode;delete line.local_delivery;}
+          for(const line of cargoLines())if(affected.has(line.id)){line.erbil_choice=mode;line.warehouse_ready=false;delete line.local_delivery;}
           entryCache=null;
           renderHome();
           pendingLists.add('shipments').add('load');
@@ -1387,7 +1415,7 @@
     pickup:ct('وەرگرتن لە ئۆفیسی هەولێر','استلام من مكتب أربيل','Erbil office pickup'),
     forward:ct('داوای ناردن کراوە','تم طلب الإرسال','Forwarding requested'),
   })[mode]||ct('ناردن، وەرگرتن یان هێشتنەوە','إرسال أو استلام أو حفظ','Delivery, pickup or storage');
-  const canChoose = line => line.load_status==='arrived' && line.stage==='erbil' && !line.delivered_at;
+  const canChoose = line => !line.erbil_instruction_unavailable && line.load_status==='arrived' && line.stage==='erbil' && !line.delivered_at;
   // Ask only while there is no answer, or when the local carrier brought the goods back.
   const needsChoice = line => canChoose(line) && (!localStage(line) || localStage(line)==='returned');
   // Only offer a load the customer can already open. Its address is fetched
@@ -1485,6 +1513,8 @@
   }
   // One answer covers the whole load. Until there is one it is the page's main button; afterwards a quiet row.
   function onwardAction(group){
+    if(group.some(row=>row.erbil_instruction_unavailable))return '<div class="gce-entry" translate="no" role="status">'+
+      '<p>'+esc(instructionRetry())+'</p><button type="button" class="btn" data-reload data-choice-retry>'+esc(ft('retry'))+'</button></div>';
     const asking=group.find(needsChoice), item=asking||group.find(canChoose);
     if(!item)return '';
     return '<div class="gce-entry" data-parcel-detail translate="no">'+
@@ -1604,7 +1634,7 @@
       ${sum(shown, (row) => row.pieces) ? fact(uiText('دانە'), ltrText(count(sum(shown, (row) => row.pieces)))) : ''}
       ${volumeFact(shown)}${weightFact(shown)}${priceFact(shown)}</dl>`;
     const invoice = lines.some((row) => isNum(row.amount_usd)) ? `<a class="go-row" href="#finance">${icon('file')}<span>${ct('پسووڵە', 'الفاتورة', 'Invoice')}</span></a>` : '';
-    const collect = lines.some((row) => erbilCheck(row) === 'arrived' && !row.local_delivery && row.erbil_choice !== 'forward');
+    const collect = lines.some((row) => !row.erbil_instruction_unavailable && erbilCheck(row) === 'arrived' && !row.local_delivery && !['hold','forward'].includes(row.erbil_choice));
     const office = collect ? `<a class="go-row" href="#address/erbil">${icon('pin')}<span>${ct('ناونیشانی ئۆفیسی هەولێر', 'عنوان مكتب أربيل', 'Erbil office address')}</span></a>` : '';
     return {
       html: `<div class="load-page"${one ? ` data-cargo-line="${esc(line.id)}"` : ''}>${pageCard(entry, onwardAction(lines) + totals)}${one ? lineRows(line) : ''}</div>
@@ -1679,11 +1709,15 @@
     const entry = pageEntry();
     setFinHeading();
     if (state.accountBlocked) { host.replaceChildren(); return; }
-    if (!entry && loadDetailsMissing()) { host.innerHTML = retryLoads(); return; }
     if (!entry) {
-      host.innerHTML = empty('search', ct('ئەم بارە نەدۆزرایەوە', 'لم نعثر على هذه الشحنة', 'This shipment was not found'),
-        ct('لەوانەیە ژمارەکە گۆڕابێت. لە لیستی بارەکانت بیبینە.', 'ربما تغيّر رقمها. ابحث عنها في قائمة شحناتك.', 'Its number may have changed. Look for it in your list.'),
-        `<a class="btn primary" href="#shipments">${ct('هەموو بارەکانم', 'كل شحناتي', 'All my shipments')}</a>`);
+      // Old links and failed reads never disclose or forward the URL's identifier.
+      const help=`<a class="btn primary" href="#shipments">${ct('هەموو بارەکانم','كل شحناتي','All my shipments')}</a>
+        <a class="btn ghost" href="#messages">${ct('نامە بۆ ستاف','مراسلة الفريق','Message our team')}</a>`;
+      host.innerHTML = loadDetailsMissing() ? retryLoads() + '<div class="actions">' + help + '</div>' :
+        empty('search', ct('ئەم بارە نەدۆزرایەوە', 'لم نعثر على هذه الشحنة', 'This shipment was not found'),
+          ct('ئەم لینکە لە لیستی بارەکانتدا نییە. دەتوانیت لە لیستەکەت بگەڕێیت یان لە ستاف بپرسیت.',
+             'لا تظهر هذه الشحنة في قائمتك. ابحث في شحناتك أو تواصل مع الفريق.',
+             'This link does not match a shipment in your list. Search your shipments or contact our team.'), help);
       return;
     }
     if (entry.kind !== 'load') { host.innerHTML = entry.kind === 'receipt' ? receiptPage(entry) : shipmentPage(entry); care?.labels(); return; }
@@ -4201,7 +4235,12 @@
       if (d.themeToggle !== undefined) return toggleTheme();
       if (d.reload !== undefined) {
         busy(target, true);
-        return load().then((ok) => { if (ok && !state.workspace?.stale && !(d.cargoRetry !== undefined && cargoAccountUnavailable()) && !(d.loadRetry !== undefined && loadDetailsMissing())) toast('داتاکان نوێ کرانەوە.','','refresh'); }).catch(() => {}).finally(() => busy(target, false));
+        return load().then((ok) => {
+          if (!ok || state.workspace?.stale || (d.cargoRetry !== undefined && cargoAccountUnavailable()) ||
+              (d.loadRetry !== undefined && loadDetailsMissing()) ||
+              (d.choiceRetry !== undefined && (loadDetailsMissing() || pageEntry()?.lines?.some(row=>row.erbil_instruction_unavailable)))) return;
+          toast('داتاکان نوێ کرانەوە.','','refresh');
+        }).catch(() => {}).finally(() => busy(target, false));
       }
       if (d.copy !== undefined) return copyText(d.copy);
       if (d.addressRetry !== undefined) {
