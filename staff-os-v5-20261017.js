@@ -889,6 +889,9 @@
     view.dataset.gcView = tab;
     repaintFinance = null;
     redrawStaffAlerts = null;
+    redrawSupport = null;
+    if (tab !== 'customer-chat') linkedSupport = null;
+    if (tab !== 'requests') focusQuoteId = '';
     redrawDirectory = null;
     directory = null;
     directoryRead = null;
@@ -1986,9 +1989,10 @@
     const inbox = async () => {
       host.textContent=loading();
       try {
-        const {mount} = await import('/app/staff-alert-inbox.js?v=20261226-1');
+        const {mount} = await import('/app/staff-alert-inbox.js?v=20261228-2');
         if (!active()) return;
         redrawStaffAlerts = mount({host,active,staff,ops,opsPost,account,esc,date,uiText,focusId,
+          openQuote:id=>{if(active()){focusQuoteId=id;void loadTab('requests',true);}},
           changed:(unread,items)=>{
             if (!active()) return;
             state.data.alerts = items;
@@ -4032,6 +4036,7 @@
   function refreshLanguage() {
     financeLang = window.GCLocale.lang;
     if (state.tab === 'alerts') redrawStaffAlerts?.();
+    if (state.tab === 'customer-chat') redrawSupport?.();
     if (state.tab === 'customers') redrawDirectory?.();
     if (!state.staff || !document.getElementById('view')) return;
     financeHead();
@@ -4778,12 +4783,25 @@
     state.data.staffChat=r;state.data.chatRooms=r.rooms||[];if(!state.activeStaffRoom)state.activeStaffRoom=state.data.chatRooms[0]?.id;document.getElementById('view').innerHTML=`<div class="section-head"><div><div class="eyebrow">نامەی ناوخۆی تیم</div><h1>چاتی ستاف</h1><p>گفتوگۆی ناوخۆیی لە نێوان کارمەندان.</p></div></div><div class="chat-layout"><div class="room-list" id="staffRooms"></div><section class="chat-box"><div class="chat-head"><b id="staffChatTitle"></b><span id="staffChatDesc"></span></div><div class="messages" id="staffMessages"></div><form id="staffChatForm" class="composer"><input class="field" id="staffMessage" maxlength="4000" placeholder="پەیام بنووسە…"><button class="btn primary" type="submit">ناردن</button></form></section></div>`;drawStaffChat();document.getElementById('staffChatForm').onsubmit=async e=>{e.preventDefault();const body=text(document.getElementById('staffMessage').value);if(!body||!state.activeStaffRoom)return;try{await account('chat','send',{room_id:state.activeStaffRoom,body,client_message_id:crypto.randomUUID()});document.getElementById('staffMessage').value='';await renderStaffChat()}catch(err){toast(err.message,'bad')}};}
   function drawStaffChat(){const rooms=state.data.chatRooms||[];document.getElementById('staffRooms').innerHTML=rooms.map(r=>`<button class="room ${String(r.id)===String(state.activeStaffRoom)?'active':''}" data-staff-room="${esc(r.id)}"><b translate="no" dir="auto">${esc(r.name)}</b><span translate="no" dir="auto">${esc(r.description||'')}</span><em>${r.unread_count||0}</em></button>`).join('')||'<div class="empty">هێشتا room ـێک نییە.</div>';document.querySelectorAll('[data-staff-room]').forEach(b=>b.onclick=()=>{state.activeStaffRoom=b.dataset.staffRoom;drawStaffChat()});const room=rooms.find(r=>String(r.id)===String(state.activeStaffRoom));document.getElementById('staffChatTitle').translate=!room?.name;document.getElementById('staffChatDesc').translate=false;document.getElementById('staffChatTitle').textContent=room?.name||'Staff Room';document.getElementById('staffChatDesc').textContent=room?.description||'';document.getElementById('staffMessages').innerHTML=(room?.messages||[]).map(m=>`<article class="bubble ${String(m.sender_id)===String(state.staff.id)?'own':''}"><strong${String(m.sender_id)!==String(state.staff.id)&&m.sender?.full_name?' translate="no" dir="auto"':''}>${esc(String(m.sender_id)===String(state.staff.id)?'تۆ':m.sender?.full_name||'Staff')}</strong><p translate="no" dir="auto">${esc(m.body)}</p><time>${esc(date(m.created_at))}</time></article>`).join('')||'<div class="empty">یەکەم پەیامت بنێرە.</div>';const sc=document.getElementById('staffMessages');sc.scrollTop=sc.scrollHeight;}
 
+  let redrawSupport=null, linkedSupport=null, focusQuoteId='';
   async function renderCustomerChat() {
-    const renderId = activeTabLoadId;
-    const r = await ops('chat');
-    if (renderId !== activeTabLoadId || state.tab !== 'customer-chat') return;
-    state.data.customerChat=r;const threads=r.threads||[];if(!state.activeCustomerThread)state.activeCustomerThread=threads[0]?.id;document.getElementById('view').innerHTML=`<div class="section-head"><div><div class="eyebrow">پشتگیری کڕیاران</div><h1>چاتی کڕیار</h1><p>پرسیارەکانی کڕیاران، وەڵام و GC-linked conversations.</p></div></div><div class="chat-layout"><div class="room-list" id="customerRooms"></div><section class="chat-box"><div class="chat-head"><b id="customerChatTitle"></b><span id="customerChatDesc"></span></div><div class="messages" id="customerMessages"></div><form id="customerChatForm" class="composer"><input class="field" id="customerMessage" maxlength="4000" placeholder="وەڵام بنووسە…"><button class="btn primary" type="submit">ناردن</button></form></section></div>`;drawCustomerChat();document.getElementById('customerChatForm').onsubmit=async e=>{e.preventDefault();const body=text(document.getElementById('customerMessage').value);const th=threads.find(t=>String(t.id)===String(state.activeCustomerThread));if(!body||!th)return;try{await opsPost('chat_send',{thread_id:th.id,body,gc_code:th.gc_code,customer_user_id:th.customer_user_id});document.getElementById('customerMessage').value='';await renderCustomerChat()}catch(err){toast(err.message,'bad')}};}
-  function drawCustomerChat(){const r=state.data.customerChat||{};const threads=r.threads||[];const msgs=r.messages||[];document.getElementById('customerRooms').innerHTML=threads.map(t=>`<button class="room ${String(t.id)===String(state.activeCustomerThread)?'active':''}" data-thread="${esc(t.id)}"><b>${esc(t.gc_code||'GC')}</b><span><bdi${t.subject ? ' translate="no"' : ''}>${esc(t.subject||'Support')}</bdi> · ${esc(t.status||'open')}</span><em>${esc(shortDate(t.last_message_at))}</em></button>`).join('')||'<div class="empty">هیچ customer chat ـێک نییە.</div>';document.querySelectorAll('[data-thread]').forEach(b=>b.onclick=()=>{state.activeCustomerThread=b.dataset.thread;drawCustomerChat()});const t=threads.find(x=>String(x.id)===String(state.activeCustomerThread));document.getElementById('customerChatTitle').translate=!t?.subject;document.getElementById('customerChatTitle').textContent=t?`${t.gc_code||'GC'} · ${t.subject||'Support'}`:'Customer chat';document.getElementById('customerChatDesc').textContent=t?'کڕیار: '+(t.customer_user_id||'unknown'):'';document.getElementById('customerMessages').innerHTML=msgs.filter(m=>!t||String(m.thread_id)===String(t.id)).map(m=>`<article class="bubble ${String(m.sender_user_id)===String(state.staff.id)?'own':''}"><strong>${esc(m.sender_type||'customer')}</strong><p translate="no" dir="auto">${esc(m.body)}</p><time>${esc(date(m.created_at))}</time></article>`).join('')||'<div class="empty">هیچ پەیامێک نییە.</div>';}
+    const renderId = activeTabLoadId, owner=window.gcStaffIdentity;
+    const active=()=>renderId===activeTabLoadId && owner===window.gcStaffIdentity && state.tab==='customer-chat';
+    const linkedUser=linkedSupport?.owner===owner ? linkedSupport.user : '';
+    const [data,{mount}]=await Promise.all([ops('chat'),import('/app/staff-customer-support.js?v=20261228-1')]);
+    if(!active())return;
+    state.data.customerChat=data;
+    redrawSupport=mount({
+      host:document.getElementById('view'),owner,staff:state.staff,data,linkedUser,active,esc,date:v=>window.GCLocale?.text(date(v)) ?? date(v),
+      initial:state.activeCustomerThread,choose:id=>{state.activeCustomerThread=id;},
+      send:d=>request(FN.operations,'/',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'chat_send',data:d})},owner),
+      reload:()=>loadTab('customer-chat',true),
+      showAll:()=>{linkedSupport=null;return loadTab('customer-chat',true);},
+      back:()=>{focusQuoteId=linkedSupport?.request || '';return loadTab('requests',true);},
+    });
+  }
+
 
   // Customer requests: who sent it (existing GC customer or a new person), and
   // the staff decision. customer-requests matches each request to the customer
@@ -4836,7 +4854,7 @@
     const id = esc(q.id);
     const buttons = [];
     if (q.cargo_image_path) buttons.push(`<button class="btn" type="button" data-request-photo="${id}">بینینی وێنە</button>`);
-    buttons.push(`<button class="btn" type="button" data-request-chat="${id}">Chat</button>`);
+    if (q.customer_user_id) buttons.push(`<button class="btn" type="button" data-request-chat="${id}">چاتی کڕیار</button>`);
     if (q.customer) buttons.push(`<button class="btn" type="button" data-request-customer="${esc(q.customer.id)}">کڕیار ${esc(String(q.customer.code || '').toUpperCase())}</button>`);
     else buttons.push(`<button class="btn" type="button" data-request-account="${id}">دروستکردنی account</button>`);
     if (open && canDecideRequests()) {
@@ -4845,7 +4863,7 @@
       buttons.push(`<button class="btn danger" type="button" data-request-reject="${id}">ڕەتکردنەوە</button>`);
     }
     if (!open && canReopenRequests()) buttons.push(`<button class="btn" type="button" data-request-reopen="${id}">گەڕاندنەوە بۆ چاوەڕوان</button>`);
-    return `<article class="notice" data-request-status="${esc(status)}"><div><b${q.customer_name ? ' translate="no" dir="auto"' : ''}>${esc(q.customer_name || 'کڕیاری بێناو')}</b> ${requestCustomerChip(q)}<p>${esc(requestKind)} · ${esc(q.customer_phone || q.customer_email || '')}</p><p>${esc(q.origin_key || '—')} → ${esc(q.dest_key || '—')} · ${esc(mode)} · ${measurement}${quantity}</p>${cargoDescription}${country}${q.notes ? `<p>تێبینی کڕیار: <bdi translate="no">${esc(q.notes)}</bdi></p>` : ''}<p><span class="pill ${statusClass}">${esc(statusText)}</span> · <small>${esc(date(q.created_at))}</small></p>${requestDecisionLine(q)}</div><div class="actions">${buttons.join('')}</div></article>`;
+    return `<article class="notice" data-request-status="${esc(status)}" data-request-id="${id}" tabindex="-1"><div><b${q.customer_name ? ' translate="no" dir="auto"' : ''}>${esc(q.customer_name || 'کڕیاری بێناو')}</b> ${requestCustomerChip(q)}<p>${esc(requestKind)} · ${esc(q.customer_phone || q.customer_email || '')}</p><p>${esc(q.origin_key || '—')} → ${esc(q.dest_key || '—')} · ${esc(mode)} · ${measurement}${quantity}</p>${cargoDescription}${country}${q.notes ? `<p>تێبینی کڕیار: <bdi translate="no">${esc(q.notes)}</bdi></p>` : ''}<p><span class="pill ${statusClass}">${esc(statusText)}</span> · <small>${esc(date(q.created_at))}</small></p>${requestDecisionLine(q)}</div><div class="actions">${buttons.join('')}</div></article>`;
   }
   async function openRequestCustomer(id){
     try {
@@ -4906,6 +4924,9 @@
     state.data.quoteRequests = r.items || [];
     if (!REQUEST_FILTERS.some(([key]) => key === state.requestFilter)) state.requestFilter = 'open';
     const all = state.data.quoteRequests;
+    const target = focusQuoteId;
+    focusQuoteId = '';
+    if (target) state.requestFilter = 'all';
     const [, , matches] = REQUEST_FILTERS.find(([key]) => key === state.requestFilter);
     const shown = all.filter(matches);
     const filters = REQUEST_FILTERS.map(([key, label, test]) => `<button class="btn ${key === state.requestFilter ? 'primary' : ''}" type="button" data-request-filter="${key}">${label} (${all.filter(test).length})</button>`).join('');
@@ -4938,9 +4959,10 @@
       if (q) setTimeout(() => {
         const f = document.getElementById('customerForm');
         if (f) {
-          f.name.value = q.customer_name || '';
-          f.phone.value = q.customer_phone || '';
-          f.email.value = q.customer_email || '';
+          for (const key of ['name','phone','email']) {
+            const field=f.elements.namedItem(key);
+            if(field && !field.value)field.value=q['customer_'+key] || '';
+          }
         }
       }, 30);
     });
@@ -4951,7 +4973,25 @@
         if (q) requestDecisionModal(q, decision === 'price' ? 'approve' : decision);
       });
     }
-    document.querySelectorAll('[data-request-chat]').forEach((b) => b.onclick = () => loadTab('customer-chat'));
+    document.querySelectorAll('[data-request-chat]').forEach((b) => b.onclick = () => {
+      const q = find(b.dataset.requestChat);
+      if (!q?.customer_user_id) return;
+      linkedSupport = {user:String(q.customer_user_id),request:String(q.id),owner:window.gcStaffIdentity};
+      void loadTab('customer-chat',true);
+    });
+    if (target) {
+      const card = Array.from(document.querySelectorAll('#view [data-request-id]')).find(x=>x.dataset.requestId===target);
+      if (card) {
+        card.classList.add('gc-target-request');
+        card.focus({preventScroll:true});
+        card.scrollIntoView({block:'center'});
+      } else {
+        const missing=document.createElement('div');
+        missing.className='empty';missing.setAttribute('role','status');
+        missing.textContent=uiText('داواکارییەکە لە لیستی بەردەستدا نییە.');
+        document.getElementById('view').prepend(missing);
+      }
+    }
   }
 
   async function renderActivity() {

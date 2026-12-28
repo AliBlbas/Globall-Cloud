@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const browser=await launchStaffBrowser();
 const now=new Date().toISOString(),requests=[];
-let blocked=false,stale=false;
+let blocked=false,stale=false,inconsistent=false,older=false;
 const overrides=role=>({
   'fn:staff-auth-verify':{authorized:true,staff:{...staffProfile(),role}},
   'fn:finance-control/':()=>({kind:'backup_status',enabled:true,state:'verified',backup:'success',restore:'success',
@@ -23,7 +23,10 @@ const overrides=role=>({
       inventory:[{depot:'china',kind:'carrier',incoming:19,outgoing:11,units:8,held:2,damaged:0},
         {depot:'china',kind:'sticker',incoming:10,outgoing:7,units:3,held:0,damaged:0}],
       trips:{planned:1,delivered:4,delayed:1,returned:0,cancelled:0},ratings:{count:3,average:4.67},
-      attention:{flags:{late_load:1,extra:1,waiting:3},refunds:3,low:2,unassigned:9,decisions:1,cases:3,failed:1,gaps:4},
+      attention:{flags:{late_load:1,extra:1,waiting:3,missing:2},branch_checks:older?undefined:[
+        {branch:'dubai',missing_rows:2,missing_units:17,extra_units:2,ownership:3,requests:0},
+        {branch:'hawler',missing_rows:0,missing_units:0,extra_units:0,ownership:0,requests:inconsistent?2:1}
+      ],refunds:3,low:2,unassigned:9,decisions:1,cases:3,failed:1,gaps:4},
       dues:[{branch:'china',currency:'USD',total:9830.7,source:'cargo',older:34,undated:80}],
       cash:[{branch:'hawler',currency:'IQD',opening:1200000000,receipts:1500,disbursements:200,adjustment:10,expected:1200001310,
         counted:null,difference:null},{branch:'dubai',currency:'AED',opening:400,adjustment:0,receipts:50,disbursements:5,
@@ -59,6 +62,11 @@ try{
     assert.equal(await dialog.locator('img').count(),0);
     assert.equal(await dialog.getAttribute('dir'),language==='en'?'ltr':'rtl');
     assert.equal(await dialog.locator('.gb-cell').nth(1).locator('strong').innerText(),'8');
+    assert.equal(await dialog.locator('.gb-cell').nth(2).locator('strong').innerText(),'3');
+    const nums=key=>dialog.locator('[data-summary='+key+'] tbody tr').evaluateAll(rows=>
+      rows.map(row=>Array.from(row.cells).slice(1).map(cell=>Number(cell.textContent.trim()))));
+    assert.deepEqual(await nums('flowBranch'),[[19,11,10,7]]);
+    assert.deepEqual(await nums('checkBranch'),[[17,2,3,0],[0,0,0,1]]);
     assert.deepEqual(await dialog.locator('.gb-grid,.gb-cell,.gb-tools,.gb-form,.gb-body,button,details,summary').evaluateAll(nodes=>
       nodes.filter(el=>el.scrollWidth>el.clientWidth+3).map(el=>[el.tagName,el.className,el.scrollWidth,el.clientWidth])),[]);
     const pending=p.waitForEvent('download',{timeout:12000});
@@ -67,6 +75,7 @@ try{
     const bytes=await readFile(await download.path(),'utf8');
     assert.ok(bytes.startsWith('\ufeff')&&bytes.includes(labels[0])&&bytes.includes(labels[3]),JSON.stringify([bytes.charCodeAt(0),bytes.slice(0,146),bytes.includes(labels[3])]));
     assert.ok(bytes.includes('"\u0027 =1+1, ""<img src=x>"""')&&bytes.includes(',-0.85'));
+    assert.ok(bytes.includes(',19,11,10,7')&&bytes.includes(',17,2,3,0'));
     assert.ok(!bytes.includes('PRIVATE-BACKGROUND')&&!bytes.includes('undefined'));
     await print.click();
     await p.waitForFunction(()=>window.fixturePrint===true);
@@ -78,7 +87,7 @@ try{
       .map(e=>[e.tagName,e.id,e.className,getComputedStyle(e).display])),[]);
     assert.equal(await p.locator('body').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
     assert.equal(await paper.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
-    assert.equal(await paper.locator('table').count(),11);
+    assert.equal(await paper.locator('table').count(),13);
     assert.equal(await paper.locator('img,button,a').count(),0);
     if(process.env.GC_BROWSER_ENGINE!=='webkit'){
       const file=await p.pdf({format:'A4',preferCSSPageSize:true,printBackground:true,
@@ -103,6 +112,16 @@ try{
   await dialog.getByText('Older than 36 hours',{exact:true}).first().waitFor({state:'attached',timeout:10000});
   assert.deepEqual(requests.at(-1),{day:'2020-02-29',period:'month'});
   assert.ok((await dialog.innerText()).includes('2020-02-01'));
+  inconsistent=true;
+  await dialog.locator('[data-work-refresh]').click();
+  await print.waitFor({state:'detached'});
+  await dialog.locator('.gb-warn').first().waitFor();
+  assert.equal(await csv.count(),0);
+  inconsistent=false;older=true;
+  await dialog.locator('[data-work-refresh]').click();
+  await print.waitFor();
+  assert.equal(await dialog.locator('[data-summary=checkBranch]').count(),0);
+  older=false;
   blocked=true;await dialog.locator('[data-work-refresh]').click();
   await dialog.locator('.gb-warn').first().waitFor();
   assert.equal(await print.count(),0);

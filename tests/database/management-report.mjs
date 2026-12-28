@@ -81,5 +81,22 @@ export default async({exec,query,migr,sid,fail,staff,staff2,assert})=>{
   const late=(await read()).inventory.filter(x=>x.kind==='sticker'), flow=place=>{const x=late.find(r=>r.depot===place);return [x?.incoming,x?.outgoing];};
   assert.deepEqual([flow('dubai'),flow('hawler')],[[1,1],[4,0]]);
   await exec('reset role');
+  const previous=(await read()).attention;
+  await migr('management_branch_checks');
+  await exec('set role service_role');
+  const {branch_checks:byOrigin,...same}=(await read()).attention;
+  assert.deepEqual(previous,same,'Existing alerts, cash and pending counts must not change');
+  assert.ok(Array.isArray(byOrigin));
+  const sum=field=>byOrigin.reduce((n,v)=>n+v[field],0);
+  assert.equal(sum('missing_rows'),same.flags.missing||0);
+  assert.equal(sum('requests'),same.decisions);
+  assert.equal(sum('ownership'),(same.flags.waiting||0)+(same.flags.wrong_owner||0));
+  assert.equal(sum('missing_units'),Number((await query("select coalesce(sum(expected-actual),0) n from gc_warehouse_flags where kind='missing'"))[0].n));
+  assert.equal(sum('extra_units'),Number((await query("select coalesce(sum(actual-expected),0) n from gc_warehouse_flags where kind='extra'"))[0].n));
+  assert.ok(!JSON.stringify(byOrigin).includes('PRIVATE'));
+  await fail(report('day',"'2020-02-29'",actor),/gc_forbidden/);
+  await exec('reset role; set role authenticated');
+  await fail(report(),/permission denied/);
+  await exec('reset role');
   console.log('✓ Owner period reports, leap month and Erbil midnight, opening balances, per-currency cash, cross-branch FIFO, split inventory, goods registered in Erbil and private data exclusion');
 }

@@ -1,6 +1,7 @@
 // This list is independent of Dubai receipt delivery and customer notifications.
 // Only a deliberate click marks one visible row. Failed writes are reconciled by reading.
 const labels = {
+  openQuote:['کردنەوەی داواکاری','فتح الطلب','Open request'],
   heading:['ئاگادارییەکانی ستاف','تنبيهات الموظفين','Staff alerts'],
   unread:['نەخوێندراوە','غير مقروءة','Unread'], all:['هەموو','الكل','All'],
   personal:['بۆ من','مخصصة لي','For me'],
@@ -22,7 +23,7 @@ const t = k => labels[k][{ckb:0,ar:1,en:2}[window.GCLocale?.lang]??0];
 const isId = value => typeof value==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
 const bdi = n => '<bdi dir="ltr">'+n+'</bdi>';
 
-export function mount({host, active, staff, ops, opsPost, account, changed, esc, date, uiText, focusId}) {
+export function mount({host, active, staff, ops, opsPost, account, changed, esc, date, uiText, focusId, openQuote}) {
   let filter='unread', stack=[null], list=[], next=null, totals=null, pending='', issue='', opened=focusId;
   const alive=()=>host.isConnected && active();
   const personal=staff.role!=='finance';
@@ -33,11 +34,14 @@ export function mount({host, active, staff, ops, opsPost, account, changed, esc,
     const tabs=['unread','all',...(personal?['personal']:[])].map(k=>
       '<button class="btn'+(filter===k?' primary':'')+'" type="button" aria-pressed="'+(k===filter)+'" data-staff-filter="'+k+'">'+t(k)+countText(k)+'</button>').join('');
     const rows=list.map(item=>{
+      // Use the typed entity only. Never follow a URL from a notification.
+      const jump=filter==='personal' && typeof openQuote==='function' && item.entity_type==='quote_request' && isId(item.entity_id)
+        ? '<button type="button" class="btn" data-open-quote="'+item.entity_id+'">'+t('openQuote')+'</button>' : '';
       const read=item.unread && isId(item.id) ? '<button class="btn" type="button" data-staff-read="'+item.id+'">'+t('read')+'</button>' : !item.unread ? '<small>'+t('readOne')+'</small>' : '';
       return '<article class="gc-alert-record'+(item.unread?' pending':'')+(item.id===opened?' selected':'')+'" tabindex="-1">'+
         '<div><h3 dir="auto">'+esc(uiText(item.title)||t('heading'))+'</h3>'+
         (item.body?'<p dir="auto">'+esc(uiText(item.body))+'</p>':'')+
-        '<small><bdi>'+esc(date(item.created_at))+'</bdi></small></div>'+read+'</article>';
+        '<small><bdi>'+esc(date(item.created_at))+'</bdi></small></div>'+(jump?'<div class="gc-alert-actions">'+jump+read+'</div>':read)+'</article>';
     }).join('');
     const controls=(stack.length>1||next) ? '<div class="gc-alert-actions">'+go('prev',stack.length<2)+
       '<span>'+t('page')+' '+bdi(stack.length)+'</span>'+go('more',!next)+'</div>' : '';
@@ -117,7 +121,10 @@ export function mount({host, active, staff, ops, opsPost, account, changed, esc,
     const b=ev.target.closest('button');
     if(!b||b.disabled||!alive())return;
     const {staffGo:go,staffFilter:tab,staffRead:id}=b.dataset;
-    if(go==='dubai'){
+    if(b.dataset.openQuote && !pending && filter==='personal' && isId(b.dataset.openQuote) &&
+        list.some(x=>x.entity_type==='quote_request'&&x.entity_id===b.dataset.openQuote)){
+      openQuote?.(b.dataset.openQuote);
+    }else if(go==='dubai'){
       const receipt=document.getElementById('gcDubaiAlertsSlot');
       receipt?.focus({preventScroll:true});
       receipt?.scrollIntoView({block:'start'});

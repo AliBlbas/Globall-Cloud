@@ -2337,3 +2337,50 @@
   .ws-staff #view #activeFxWarning{grid-template-columns:minmax(0,1fr)}
   .ws-staff #view #activeFxWarning .actions{justify-content:flex-start}
 }
+
+/* Keep the current conversation, recipient and composer together on phones. */
+.ws-staff #view .gc-support {display:grid;gap:12px;min-width:0;line-height:1.55;color:var(--ws-text)}
+.ws-staff #view .gc-support :is(h2,h3,p){margin:0;overflow-wrap:anywhere}
+.ws-staff #view .gc-support-top,.ws-staff #view .gc-support-filters {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ws-staff #view .gc-support-top h2{flex:1 1 180px;font-size:20px!important}
+.ws-staff #view .gc-support-filters button {min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.ws-staff #view .gc-support-filters bdi {font-variant-numeric:tabular-nums;font-weight:800}
+.ws-staff #view .gc-support-filters [aria-pressed=true]{outline:2px solid var(--ws-accent,#0c9c9f)!important;outline-offset:-2px}
+.ws-staff #view .gc-support-body{display:grid;grid-template-columns:minmax(208px,31%) minmax(0,1fr);gap:12px;align-items:start}
+.ws-staff #view .gc-support-list{display:grid;position:relative;align-content:start;gap:8px;overflow:auto;max-height:68svh;min-width:0;overscroll-behavior:contain}
+.ws-staff #view .gc-support-detail,.ws-staff #view :is(.gc-support-room,.gc-support-wait){
+  min-width:0;background:var(--ws-panel);color:inherit;border:1px solid var(--ws-line);border-radius:14px;
+  text-align:start;overflow-wrap:anywhere;font:inherit;padding:12px
+}
+.ws-staff #view .gc-support-detail{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:16px}
+.ws-staff #view #customerChatTitle{font-size:17px!important;scroll-margin-block:132px}
+.ws-staff #view :is(.gc-support-room,.gc-support-wait){cursor:pointer;min-height:46px}
+.ws-staff #view .gc-support-room{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;line-height:1.55}
+.ws-staff #view .gc-support-room[aria-pressed=true],.ws-staff #view .gc-target-request {
+  border-inline-start:4px solid var(--ws-accent,#0c9c9f)!important;
+  background:color-mix(in srgb,var(--ws-accent,#0c9c9f) 11%,var(--ws-panel))!important
+}
+.ws-staff #view .gc-target-request{scroll-margin-block:135px}
+.ws-staff #view .gc-support :is(.gc-support-room span,time,#customerChatDesc){color:var(--ws-muted);font-size:13px!important}
+.ws-staff #view .gc-support-detail #customerMessages{max-height:clamp(165px,46svh,570px);display:flex;flex-direction:column;gap:10px;
+  overflow:auto;min-width:0;margin-block:4px 8px;overscroll-behavior:contain;padding:6px 2px;border-block:1px solid var(--ws-line)}
+.ws-staff #view .gc-support-note{align-self:flex-start;max-width:92%;min-width:0;border:1px solid var(--ws-line);
+  padding:9px 12px;border-radius:14px;display:grid;gap:4px;overflow-wrap:anywhere;font-size:15px!important}
+.ws-staff #view .gc-support-note p{line-height:1.65!important;white-space:pre-wrap;color:inherit}
+.ws-staff #view .gc-support-note.is-staff{align-self:flex-end;background:color-mix(in srgb,var(--ws-accent,#0c9c9f) 10%,var(--ws-panel))}
+.ws-staff #view .gc-support-wait{border-inline-start:4px solid #d58c16;font-weight:650;font-size:14px!important}
+.ws-staff #view .gc-support #customerChatForm{display:grid;gap:8px;grid-template-columns:minmax(0,1fr) auto}
+.ws-staff #view .gc-support #customerMessage{min-width:0;width:100%;font-size:16px!important;scroll-margin-bottom:128px}
+.ws-staff #view .gc-support :is(button,input):focus-visible {outline:3px solid var(--ws-accent,#0c9c9f)!important;outline-offset:-3px}
+@media(max-width:760px) {
+  .ws-staff #view .gc-support-body{grid-template-columns:minmax(0,1fr);gap:10px}
+  .ws-staff #view .gc-support-list{max-height:174px}
+  .ws-staff #view .gc-support-room{padding:9px 11px;gap:3px;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .ws-staff #view .gc-support-room small {grid-column:1/-1}
+  .ws-staff #view .gc-support-detail{padding:11px}
+  .ws-staff #view .gc-support-filters .btn{min-width:0;font-size:14px!important;padding:7px 11px!important;flex:1 0 auto}
+}
+@media(max-width:365px){
+  .ws-staff #view .gc-support #customerChatForm{grid-template-columns:minmax(0,1fr)}
+  .ws-staff #view .gc-support-room{grid-template-columns:minmax(0,1fr)}
+}

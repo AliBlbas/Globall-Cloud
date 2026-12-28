@@ -1,6 +1,7 @@
 // UI messages in source, Arabic and English order. An optional fourth field
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
+  ["داواکارییەکە لە لیستی بەردەستدا نییە.", "الطلب غير موجود في القائمة المتاحة.", "This request is not in the available list."],
   ["زانیاریی بارەکە گۆڕاوە. پێش پاشەکەوتکردن دووبارە بیکەرەوە و بیپشکنە.", "تغيّرت بيانات الشحنة. أعد فتحها وراجعها قبل الحفظ.", "The shipment changed. Reopen it and review the details before saving."],
   ["نرخی ڕێگاکە نەپشکنرا. پێش دیاریکردنی کرێ، نرخەکان بپشکنە.", "تعذّر التحقق من تعرفة المسار. راجع الأسعار قبل تحديد الأجرة.", "Could not check this route. Review the rates before setting a charge."],
   ["ئەم ڕێگایە نرخی کارگۆی نییە. بۆ دیاریکردنی نرخی کڕیار و کرێی گواستنەوە پەیوەندی بە دارایی بکە.", "لا توجد تعرفة شحن لهذا المسار. راجع المالية لتحديد سعر العميل وأجرة الناقل.", "This route has no cargo rate. Ask Finance for the customer price and carrier cost."],

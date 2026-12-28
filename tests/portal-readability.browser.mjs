@@ -62,6 +62,11 @@ async function walk({ width, theme, signedIn }) {
   };
   await (signedIn ? eachCustomerScreen : eachGuestScreen)(page, look);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme);
+  assert.equal(await page.locator('meta[name="color-scheme"]').getAttribute('content'), theme);
+  // WebKit can make the body transparent when it propagates its canvas to the root.
+  // Check the actual root colour against the selected palette on both sizes.
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor),
+    theme==='dark'?'rgb(10, 18, 36)':'rgb(238, 243, 246)', 'overscroll paper matches the theme');
   for (const weak of await page.evaluate(weakInk, { inks:['--text','--text-2','--muted','--brand-strong'], papers:['--bg','--surface','--surface-2'] }))
     problems.add(`${theme}: ${weak}`);
   for (const message of errors) problems.add(`${width} ${theme} page error: ${message}`);

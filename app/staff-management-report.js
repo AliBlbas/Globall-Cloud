@@ -30,6 +30,17 @@
     carrier:['پارسێلی کۆمپانیا','طرود الناقل','Carrier parcels'],sticker:['لیبڵی کارتۆن','ملصقات الكراتين','Carton labels'],
     incoming:['هاتوو','وارد','In'],outgoing:['دەرچوو','صادر','Out'],units:['ماوەی ئێستا','المتبقي الآن','On hand now'],
     held:['ڕاگیراو','قيد الانتظار','Held'],damaged:['زیان‌لێکەوتوو','متضرر','Damaged'],
+    flowBranch:['جوڵەی کۆگا بە پێی لق','حركة المخازن حسب الفرع','Warehouse movement by branch'],
+    carrierIn:['پارسێلی هاتوو','طرود واردة','Parcels in'],carrierOut:['پارسێلی دەرچوو','طرود صادرة','Parcels out'],
+    labelsIn:['لیبڵی هاتوو','ملصقات واردة','Labels in'],labelsOut:['لیبڵی دەرچوو','ملصقات صادرة','Labels out'],
+    checkBranch:['پشکنینی لقەکان','متابعة الفروع','Checks by branch'],
+    missingUnits:['یەکەی چاوەڕوانی سکان','وحدات تنتظر المسح','Units awaiting a scan'],
+    extraUnits:['یەکەی زیادە','وحدات زائدة','Extra units'],
+    checkOwner:['پشکنینی خاوەن','مراجعة المالك','Ownership checks'],
+    checkMoney:['داوای دارایی','طلبات مالية','Finance requests'],
+    checkNote:['وەرگرتن بە پێی لقی ناردنە. ئەو یەکانەی هێشتا لە هەولێر سکان نەکراون وەک ونبوو هەژمار ناکرێن. داوای دارایی بەپێی لقی داواکارە.',
+      'تُنسب فروق الاستلام لفرع الإرسال. الوحدات التي لم تُمسح بعد في أربيل لا تُعدّ مفقودة. الطلبات المالية حسب الفرع الذي قدمها.',
+      'Receipt checks use the sending branch. Units awaiting a scan in Erbil are not counted as lost. Finance requests use the requesting branch.'],
     unitNote:['لیبڵی کارتۆن و بارکۆدی پارسێل جیا دەژمێردرێن. هاتوو و دەرچوو بۆ ماوەی دیاریکراون. ماوە و زیان بۆ ئێستان.',
       'لا تجمع الملصقات مع طرود الناقل. الوارد والصادر للفترة المحددة. المتبقي والضرر يعكسان الوضع الحالي.',
       'Keep labels and parcels separate. In and out are period movements. On hand, held and damaged refer to current stock.'],
@@ -76,6 +87,33 @@
   };
   const show=v=>typeof v==='number'?amount(v):bdi(v);
   const pairs=(keys,row)=>keys.map(k=>[t(k),row[k]??0]);
+  const places=['dubai','china','usa','hawler','unknown'];
+  function movements(items){
+    const rows=new Map();
+    for(const row of items){
+      const depot=places.includes(row.depot)?row.depot:'unknown';
+      if(!rows.has(depot))rows.set(depot,[0,0,0,0]);
+      const tally=rows.get(depot),idx=row.kind==='carrier'?0:2;
+      tally[idx]+=row.incoming;
+      tally[idx+1]+=row.outgoing;
+    }
+    return places.filter(k=>rows.has(k)).map(k=>[branch(k),...rows.get(k)]);
+  }
+  function verifyReport({inventory,attention}){
+    const count=n=>Number.isSafeInteger(n)&&n>=0;
+    if(inventory.some(x=>!['carrier','sticker'].includes(x.kind)||
+      ![x.incoming,x.outgoing,x.units,x.held,x.damaged].every(count)))throw Error('invalid inventory');
+    const rows=attention.branch_checks;
+    // Older report replies have no breakdown. Never infer zeroes from missing data.
+    if(rows===undefined)return;
+    const fields=['missing_rows','missing_units','extra_units','ownership','requests'];
+    if(!Array.isArray(rows)||rows.some(x=>!places.includes(x.branch)||fields.some(k=>!count(x[k])))||
+        new Set(rows.map(x=>x.branch)).size!==rows.length)throw Error('invalid branches');
+    const sum=k=>rows.reduce((n,row)=>n+row[k],0),f=attention.flags;
+    if(sum('requests')!==attention.decisions||sum('missing_rows')!==(f.missing??0)||
+       sum('ownership')!==(f.waiting??0)+(f.wrong_owner??0)||sum('missing_units')<sum('missing_rows')||
+       sum('extra_units')<(f.extra??0))throw Error('inconsistent branches');
+  }
   const sections=(r,copy)=>{
     const {totals:{loads,book},trips,attention,ratings}=r;
     const headers=(...keys)=>keys.map(t);
@@ -85,6 +123,7 @@
       ['book',headers('unit','revenue','costs','result'),book.map(b=>[b.currency,b.revenue,b.costs,b.net])],
       ['loads',headers('count','incomplete','unit','revenue','linked','margin'),
         [[loads.closed,loads.incomplete,'USD',loads.revenue,loads.linked_expenses,loads.closed&&!loads.incomplete?loads.net:null]],'financeNote'],
+      ['flowBranch',headers('branch','carrierIn','carrierOut','labelsIn','labelsOut'),movements(r.inventory),'unitNote'],
       ...['carrier','sticker'].map(kind=>[kind,headers('place','incoming','outgoing','units','held','damaged'),
         r.inventory.filter(i=>i.kind===kind).map(i=>[branch(i.depot),i.incoming,i.outgoing,i.units,i.held,i.damaged]),kind==='carrier'?'unitNote':'']),
       ['trips',headers('metric','value'),[...pairs(['planned','delivered','delayed','returned','cancelled'],trips),
@@ -96,6 +135,8 @@
       ['debts',headers('branch','source','unit','total','older','undated'),r.dues.map(d=>
         [branch(d.branch),t(d.source),d.currency,d.total,d.older,d.undated])],
       ['loans',[t('branch'),t('count'),'USD','IQD','AED',t('undated')],r.loans.map(l=>[branch(l.side),l.n,l.usd,l.iqd,l.aed,l.undated])],
+      ...(attention.branch_checks?[['checkBranch',headers('branch','missingUnits','extraUnits','checkOwner','checkMoney'),
+        attention.branch_checks.map(x=>[branch(x.branch),x.missing_units,x.extra_units,x.ownership,x.requests]),'checkNote']]:[]),
       ['attention',headers('metric','count'),[...pairs(['unassigned','decisions','gaps','refunds','failed','cases','low'],attention),
         ...pairs(['missing','extra','late_load','late_shipment','wrong_owner','waiting'],attention.flags)]],
       ['backup',headers('status','date'),[[t(copyState(copy)),stamp(copy?.started_at)]]],
@@ -171,11 +212,12 @@
       if(r?.period!==query.period || r.day!==query.day || !r.totals?.through || !r.totals?.start ||
         !r.totals.loads || !r.attention?.flags || !r.trips || !r.ratings ||
         ![r.cash,r.dues,r.staff,r.inventory,r.totals.book,r.loans].every(Array.isArray))throw Error('incomplete');
+      verifyReport(r);
       return {r,copy};
     },
     draw(c,{r,copy}){
       const loads=r.totals.loads;
-      const units=r.inventory.filter(x=>x.kind==='carrier').reduce((n,x)=>n+x.units,0);
+      const units=kind=>r.inventory.filter(x=>x.kind===kind).reduce((n,x)=>n+x.units,0);
       const flags=r.attention.flags;
       const due=(flags.late_load||0)+(flags.late_shipment||0);
       return '<form class="gb-form" data-rp-filter>'+
@@ -186,7 +228,8 @@
         '<p data-rp-status role="status"></p>'+
         grid(card(t('net'),loads.closed&&!loads.incomplete?amount(loads.net,'USD'):'—',t('loads')+' '+amount(loads.closed)+
           (loads.incomplete?' · '+t('incomplete')+' '+amount(loads.incomplete):''),loads.incomplete?'gb-warn':''),
-          card(t('carrier'),amount(units),t('units')),card(t('delivered'),amount(r.trips.delivered),t('trips')),
+          card(t('carrier'),amount(units('carrier')),t('units')),card(t('sticker'),amount(units('sticker')),t('units')),
+          card(t('delivered'),amount(r.trips.delivered),t('trips')),
           card(t('late'),amount(due),t('now'),due?'gb-warn':''),
           card(t('backup'),t(copyState(copy)),bdi(stamp(copy?.started_at),'ltr'),copyState(copy)==='verified'?'gb-good':'gb-warn'))+
         body(r,copy);
