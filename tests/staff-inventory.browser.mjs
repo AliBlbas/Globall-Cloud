@@ -45,7 +45,7 @@ try{
  const fill=(n,v)=>q('[name="'+n+'"]').first().fill(v);
  const post=async s=>{const old=await q(s).elementHandle();await q(s+' button[type=submit]').click();await p.waitForFunction(f=>!f.isConnected,old);await ready()};
  const fit=async label=>{
-   assert.deepEqual(await q('.gb-body,.gb-tools,.gb-cell,.gb-sheet,.gb-grid,.gb-form,button').evaluateAll(els=>
+   assert.deepEqual(await q('.gb-body,.gb-tools,.gb-cell,.gb-sheet,.gb-grid,.gb-form,.gb-samples,.gb-samples>div,button').evaluateAll(els=>
     els.filter(x=>x.clientWidth>0&&x.scrollWidth>x.clientWidth+2).map(x=>[x.className,x.scrollWidth,x.clientWidth])),[],label);
  };
  const setLang=async(lang,width)=>{
@@ -91,6 +91,49 @@ try{
  await q('[data-finish] [name=reason]').fill('Recheck one parcel');await post('[data-finish]');
  assert.ok(closed);assert.equal(writes.at(-1).total,2);assert.equal(await q('[data-scan]').count(),0);
  await q('[data-gb-close]').click();await show('scan-test');await ready();
+ const hid=q('[data-hid-test]'), reader=hid.locator('input'), received=hid.locator('[data-hid-feedback]');
+ const beforeTrial=called.length;
+ await p.addScriptTag({url:'/vendor/zxing-browser-0.2.1.min.js'});
+ for(const [lang,width,success] of [['ckb',320,'کۆدەکە بە تەواوی گەیشت'],['ar',390,'تم استلام الرمز كاملاً'],['en',1280,'Complete code received']]){
+   await setLang(lang,width);
+   await hid.locator('summary').click();
+   await reader.waitFor();
+   await hid.locator('canvas').nth(1).waitFor();
+   assert.equal(await q('[data-trial]').isVisible(),false);
+   assert.ok(await reader.evaluate(el=>document.activeElement===el));
+   const read=await hid.locator('canvas').evaluateAll(els=>els.map(el=>{
+     const engine=new window.ZXingBrowser.BrowserMultiFormatReader();
+     return engine.decodeFromCanvas(el).getText();
+   }));
+   assert.deepEqual(read,['TEST-128','TEST-QR']);
+   await reader.fill('PRIVATE-UNEXPECTED');await reader.press('Enter');
+   assert.equal(await reader.inputValue(),'');
+   assert.ok(!(await hid.innerText()).includes('PRIVATE-UNEXPECTED'));
+   assert.ok(!(await received.textContent()).includes(success));
+   await reader.fill('TEST-QR');await reader.press('Tab');
+   assert.equal(await received.textContent(),success+' · TEST-QR');
+   await reader.evaluate(el=>{
+     for(const ch of 'TEST-128'){
+       const code=/[A-Z]/.test(ch)?'Key'+ch:ch==='-'?'Minus':'Digit'+ch;
+       el.dispatchEvent(new KeyboardEvent('keydown',{key:'ک',code,bubbles:true,cancelable:true}));
+     }
+   });
+   await received.filter({hasText:'TEST-128'}).waitFor();
+   assert.equal(await received.textContent(),success+' · TEST-128');
+   assert.equal(await reader.inputValue(),'');
+   await fit('reader '+lang);
+   assert.ok(await hid.locator('canvas').evaluateAll(els=>els.every(el=>{
+     const frame=el.closest('.gb-body').getBoundingClientRect();
+     const r=el.getBoundingClientRect();
+     return r.width>=100 && r.left>=frame.left-1 && r.right<=frame.right+1;
+   })));
+   if(process.env.GC_PROOF)await dialog.screenshot({path:process.env.GC_PROOF+'-reader-'+lang+'.png'});
+   await hid.locator('summary').click();
+   await q('[data-trial]').waitFor();
+ }
+ assert.equal(called.length,beforeTrial);
+ assert.equal(await q('video').count(),0);
+ console.log('✓ USB and Bluetooth test codes decode, Enter/Tab and Arabic keyboard bursts work in three languages, no receipt or lookup');
  const total=called.filter(x=>x.startsWith('stock')).length;
  await p.evaluate(()=>{
    const sensor=document.createElement('canvas'),ctx=sensor.getContext('2d');

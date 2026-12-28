@@ -39,6 +39,14 @@ dialog.gc-business .gb-button,dialog.gc-business summary{
 }
 dialog.gc-business .gb-button{display:inline-flex;align-items:center;justify-content:center;text-align:center}
 dialog.gc-business summary{display:list-item}
+dialog.gc-business [data-hid-test]{margin-block:4px 14px;min-width:0}
+dialog.gc-business [data-hid-test][open]+[data-camera-test]{display:none}
+dialog.gc-business [data-hid-test] .gb-info{margin-block:5px;padding-block:5px;line-height:1.55}
+dialog.gc-business [data-hid-feedback]{align-self:center;overflow-wrap:anywhere;font-weight:700;min-height:1.6em}
+dialog.gc-business .gb-samples{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-evenly;gap:10px;margin-block:10px}
+dialog.gc-business .gb-samples>div{display:grid;justify-items:center;gap:4px;max-width:100%;font-weight:700}
+dialog.gc-business .gb-samples canvas{width:auto;max-width:min(100%,340px);height:auto;background:white}
+dialog.gc-business .gb-samples canvas[hidden]{display:none}
 dialog.gc-business button[data-gb-close]{font-size:24px;width:44px;line-height:1;flex:none}
 dialog.gc-business button[aria-current],dialog.gc-business .gb-main{background:#08619a;color:white;border-color:#08619a}
 dialog.gc-business :is(a,button,summary):hover{border-color:var(--gb-blue)}

@@ -47,6 +47,13 @@
     count_closed:['جەردەکە تەواو بووە','اكتمل الجرد','This count has closed'],
     reason_required:['هۆکاری جیاوازی بنووسە','اكتب سبب الاختلاف','Explain the variance'],
     test:['تاقیکردنەوەی سکان','اختبار المسح','Test scanner'],
+    handheld:['سکانەری USB و Bluetooth','قارئ USB أو Bluetooth','USB or Bluetooth scanner'],
+    hidPair:['سکانەرەکە بە USB ببەستە یان لە ڕێکخستنی Bluetoothی ئامێرەکەت جووتی بکە. شێوازی HID Keyboard و Enter لە کۆتایی کۆد هەڵبژێرە.','وصّل القارئ عبر USB أو أقرنه من إعدادات Bluetooth على جهازك. اختر وضع HID Keyboard وأضف Enter في نهاية الرمز.','Connect by USB or pair in your device’s Bluetooth settings. Choose HID Keyboard mode and set Enter as the suffix.'],
+    hidSafe:['لە خانەکە بدە و یەک کۆد سکان بکە. تەنها لێرە تاقیان بکەرەوە. بار تۆمار ناکرێت.','اضغط على الحقل وامسح أحد الرمزين أدناه. استخدمهما هنا فقط. لا تُسجَّل أي شحنة.','Focus the field and scan either sample below. Use these codes only here. This test records no shipment.'],
+    hidScan:['خانەی تاقیکردنەوە','حقل الاختبار','Test input'],
+    hidReceived:['کۆدەکە بە تەواوی گەیشت','تم استلام الرمز كاملاً','Complete code received'],
+    hidUnexpected:['کۆدەکە هاوتا نییە. یەک کۆدی تاقیکاری سکان بکە.','الرمز غير مطابق. امسح رمز اختبار واحداً.','No match. Scan one test code at a time.'],
+    hidRetry:['ئامرازی سکان ئامادە نییە. دواتر دووبارە بیکەرەوە.','القارئ غير جاهز. أعد فتح الاختبار لاحقاً.','Scanner tools unavailable. Reopen this test later.'],
     testHint:['تەنها تاقیکردنەوەیە. لیبڵە جیاوازەکان یەک بە یەک بگرە بەرامبەر کامێرا. وێنە و ئەنجامەکان تۆمار ناکرێن.','اختبار فقط. اعرض ملصقات مختلفة واحداً تلو الآخر. لا يتم حفظ الصور أو النتائج.','Test only. Show distinct labels one at a time. Photos and results stay off the server.'],
     hint:['بارکۆد و کۆدی GC بەیەکەوە پیشان بدە','أظهر الباركود ورمز GC معاً','Show the barcode and GC code together'],
     aim:['بارکۆدی پارسێل پیشان بدە','أظهر رمز الطرد','Show the parcel barcode'],
@@ -241,6 +248,58 @@
         tools(r.page?btn(t('prev'),'data-page="-1"'):'',r.more?btn(t('next'),'data-page="1"'):'');
     },bind
   });
+  // Test only the two public sample values. Unknown inputs are never echoed,
+  // saved, looked up or routed into any of the warehouse submission handlers.
+  const samples = ['TEST-128','TEST-QR'];
+  function handheldTrial(){
+    return '<details data-hid-test><summary>'+t('handheld')+'</summary>'+
+      info(t('hidPair'))+info(t('hidSafe'),'gb-warn')+
+      '<div class="gb-form">'+field(t('hidScan'),'sample','text','',
+        'dir="ltr" maxlength="48" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="TEST-128"')+
+        '<span role="status" aria-live="polite" data-hid-feedback></span></div>'+
+      '<div class="gb-samples">'+samples.map(code=>'<div><canvas hidden aria-hidden="true"></canvas>'+bdi(code,'ltr')+'</div>').join('')+
+      '</div></details>';
+  }
+  function bindHandheld(c){
+    const panel=c.box.querySelector('[data-hid-test]'), input=panel.querySelector('input');
+    const feedback=panel.querySelector('[data-hid-feedback]');
+    let bound=false,drawn=false;
+    const prime=()=>window.gcScanFeedback?.primeAudio?.();
+    panel.addEventListener('pointerdown',prime,{capture:true});
+    panel.addEventListener('keydown',prime,{capture:true});
+    function drawExamples(){
+      const [bars,matrix]=panel.querySelectorAll('canvas');
+      // Optional local renderers. A printed test card works without them.
+      try{
+        window.JsBarcode(bars,samples[0],{format:'CODE128',displayValue:false,height:108,width:4,margin:48,marginTop:16,marginBottom:16});
+        bars.hidden=false;
+      }catch{}
+      try{
+        window.QRCode.toCanvas(matrix,samples[1],{margin:4,scale:4,errorCorrectionLevel:'M'},err=>{
+          if(!err)matrix.hidden=false;
+        });
+      }catch{}
+    }
+    panel.addEventListener('toggle',()=>{
+      input.value='';feedback.textContent='';
+      if(!panel.open||!c.current())return;
+      if(!drawn){drawExamples();drawn=true;}
+      if(!bound){
+        const listen=window.gcCargoOps?.scannerInput;
+        if(!listen){input.disabled=true;feedback.textContent=t('hidRetry');return;}
+        input.disabled=false;
+        listen(input,(code,meta)=>{
+          input.value='';
+          if(!c.current()||!panel.open||!panel.isConnected)return;
+          const match=samples.includes(code)&&meta.raw.trim().toUpperCase()===code;
+          feedback.textContent=match?t('hidReceived')+' · '+code:t('hidUnexpected');
+          window.gcScanFeedback?.beep(match,match?'ok':'conflict');
+        });
+        bound=true;
+      }
+      input.focus({preventScroll:true});
+    });
+  }
   // A local camera trial uses the same decoder and decision rules. It has no
   // path to the receipts API, offline queue, file storage or customer lookup.
   register('scan-test',{
@@ -249,14 +308,15 @@
     draw(c,r){
       const times=r.history.map(x=>x.ms).sort((a,b)=>a-b),n=times.length;
       const median=n?Math.round((times[Math.floor((n-1)/2)]+times[Math.floor(n/2)])/2):null;
-      return info(t('testHint'),'gb-warn')+info(t('testInfo'))+
+      return handheldTrial()+'<div data-camera-test>'+info(t('testHint'),'gb-warn')+info(t('testInfo'))+
         '<form data-trial class="gb-form">'+field(t('chosen'),'gc','text',r.expected,'dir="ltr" maxlength="34" required autocapitalize="characters" placeholder="GC-…"')+
-        save(t('testStart'))+'</form>'+
+        save(t('testStart'))+'</form></div>'+
         (!n?'':title(t('sheet')+' '+bdi(r.expected))+grid(card(t('count'),amount(n)),card(t('median'),amount(median)),
           ...['matched','testOther','testMissing','testReview'].map(k=>card(t(k),amount(r.history.filter(x=>x.status===k).length))))+
         table(['tracking','format','showCode','status','time'].map(t),r.history.slice().reverse().map(x=>[bdi(x.tracking),bdi(x.format),bdi(x.read),t(x.status),amount(x.ms)])));
     },
     bind(c){
+      bindHandheld(c);
       const form=c.box.querySelector('[data-trial]');
       form.onsubmit=e=>{
         e.preventDefault();
