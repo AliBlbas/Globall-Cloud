@@ -343,17 +343,22 @@ try {
   }
   {
     // Several kinds in one carton: one line counts it, the others only name it. It is one carton.
-    const mixed = [line('MIX', 'x1', { boxes: 3 }), line('MIX', 'x2', { boxes: 0, shared_cartons: 1 }), line('MIX', 'x3', { boxes: 2, shared_cartons: 1 })];
-    for (const [lines, cartons] of [[mixed.slice(0, 2), 3], [mixed, 5], [[mixed[1], line('MIX', 'x4', { boxes: 0, shared_cartons: 1 })], 1]]) {
+    const kind = (id, boxes, packed_cartons, shared_cartons, extra) => line('MIX', id, { boxes, packed_cartons, shared_cartons, ...extra });
+    const counts = kind('x1', 3, 1, 0), names = kind('x2', 0, 1, 1), loose = kind('x4', 1, 0, 0), gone = (packed) => kind('x5', 1, packed, 0, handed);
+    for (const [lines, cartons] of [[[counts, names], 3], [[counts, names, kind('x3', 2, 2, 1)], 5], [[counts, names, loose, gone(0)], 4],
+      [[counts, names, loose, kind('x6', 0, 1, 1, handed)], 4], [[loose, gone(1)], 1],
+      // The line that counted a carton is handed over and other kinds are still here: how many cartons is not known, so no number is said.
+      [[names, loose, gone(1)], 0], [[counts, names, gone(2)], 0]]) {
       const run = await portal({ data: only(lines), hash: '#load/MIX' }), { page } = run;
       const body = page.locator('#loadBody');
       await body.locator('.load-steps').waitFor();
       const facts = await body.locator('.load-facts').first().locator('div').evaluateAll(all => all.map(d => d.textContent.replace(/\s+/g, ' ').trim()));
-      assert.ok(facts.some(f => f.replace(/\s/g, '') === 'کارتۆن' + cartons), cartons + ' cartons in ' + JSON.stringify(facts));
+      assert.deepEqual(facts.map(f => f.replace(/\s/g, '')).filter(f => f.startsWith('کارتۆن')), cartons ? ['کارتۆن' + cartons] : [], JSON.stringify(facts));
       await page.evaluate(() => { location.hash = '#cargo'; });
       const card = page.locator('#shipmentList [data-load="load/MIX"]');
       await card.waitFor();
-      assert.match(await words(card), new RegExp('(^|\\D)' + cartons + ' کارتۆن'));
+      if (cartons) assert.match(await words(card), new RegExp('(^|\\D)' + cartons + ' کارتۆن'));
+      else assert.doesNotMatch(await words(card), /کارتۆن/);
       await done(run);
     }
   }

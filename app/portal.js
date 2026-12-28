@@ -1211,8 +1211,10 @@
     : uiText('پسوولەی کۆگا');
   const lineCartons = (line) => Number(line.boxes || 0) + Number(line.shared_cartons || 0);
   // Several kinds of goods can lie in one carton. One line of the load counts it, the others only name it as shared.
-  const totalCartons = (lines) => sum(lines, (line) => line.boxes) || Math.max(0, ...lines.map(lineCartons));
-  const entryCartons = (entry) => entry.kind === 'load' ? totalCartons(entry.shown)
+  // When a line that counts packed cartons is handed over and no longer shown, the total is not known: 0 says nothing.
+  const totalCartons = ({ shown, lines }) => shown.some((line) => Number(line.shared_cartons) > 0) &&
+    lines.some((line) => !shown.includes(line) && Number(line.packed_cartons || 0) > Number(line.shared_cartons || 0)) ? 0 : sum(shown, (line) => line.boxes);
+  const entryCartons = (entry) => entry.kind === 'load' ? totalCartons(entry)
     : entry.kind === 'shipment' ? Number(entry.shipment.box_count || entry.shipment.carton_count) || 0
     : Math.max(1, Number(entry.receipt.carton_count || entry.receipt.cartons?.length || 1));
   const cartonText = (value) => `${ltrText(count(value))} ${ct('کارتۆن', 'كرتون', Number(value) === 1 ? 'carton' : 'cartons')}`;
@@ -1567,7 +1569,7 @@
     const { shown, lines } = entry;
     const [line] = shown, one = shown.length === 1;
     const rows = one ? lines.filter((row) => row !== line) : [...shown, ...lines.filter((row) => !shown.includes(row))];
-    const cartons = totalCartons(shown);
+    const cartons = totalCartons(entry);
     const totals = one ? localLeg(line) + cartonBar(line) + lineFacts(line) : `<dl class="load-facts">
       ${fact(ct('جۆری کاڵا', 'أنواع البضاعة', 'Kinds of goods'), ltrText(count(shown.length)))}
       ${cartons ? fact(uiText('کارتۆن'), ltrText(count(cartons))) : ''}

@@ -2985,10 +2985,12 @@ fixtures.staff = savedStaff
       line(12, 507, 1, { expected:7, boxes:7 }), line(16, 507, 1, { expected:3, boxes:2, shared:1 }), line(17, 507, 1, { expected:2, shared:2 }),
       // The line that counts the carton is handed over, the other kind is still here: so is the carton.
       line(18, 507, 3, { expected:1, boxes:1, scanned:1, erbil_arrived_at:day(6), delivered_at:day(5) }), line(19, 507, 3, { expected:1, shared:1, scanned:1, erbil_arrived_at:day(6) }), line(20, 507, 3, { expected:1, shared:1, scanned:1, erbil_arrived_at:day(6) }),
-      line(21, 507, 4, { expected:2, boxes:2, scanned:2, erbil_arrived_at:day(20) }), // another load in the same place
+      line(21, 507, 4, { expected:2, boxes:2, scanned:2, erbil_arrived_at:day(20) }), line(22, 507, 3, { expected:1, boxes:1, scanned:1, erbil_arrived_at:day(6) }), // more in the same place
       line(13, 508, 4, { expected:8, delivered_at:day(3), created_at:day(0) }), // registered last of all, and already handed over
       line(14, 502, 5, { expected:2 }), line(15, 502, 6, { expected:9 }),
     ]
+    const packed = (load, ids, reopened_at = null) => ({ id:'p' + ids.join(), load_id:U(9000 + load), item_id:U(8000 + ids[0]), item_ids:ids.map((n) => U(8000 + n)), reopened_at })
+    fixtures.cargo_packed_cartons = [packed(1, [12, 16, 17]), packed(1, [16, 17]), packed(3, [18, 19, 20]), packed(3, [18, 22], day(6)), packed(2, [2])]
     fixtures.__writes = []; fixtures.__authAdmin = []; fixtures.__timeRanges = true
   }
   for (const who of ['admin', 'operations', 'warehouse']) { withGoods(); r = await post(who, 'invites', { with_goods:true }); ok(`the short list is Super Admin only (${who} -> 403)`, r.status === 403 && !JSON.stringify(r.body).includes('GC-501'), JSON.stringify(r)) }
@@ -3000,7 +3002,7 @@ fixtures.staff = savedStaff
     JSON.stringify(short[0]?.goods) === JSON.stringify([{ place:'erbil', cartons:129, pieces:0 }, { place:'way', cartons:12, pieces:7 }, { place:'dubai', cartons:3, pieces:0 }, { place:'delivered', cartons:5, pieces:0 }])
     && JSON.stringify(short[1]?.goods) === JSON.stringify([{ place:'erbil', cartons:4, pieces:0 }, { place:'way', cartons:9, pieces:0 }, { place:'china', cartons:2, pieces:0 }]), JSON.stringify(short.map((c) => c.goods)))
   ok('a carton with several kinds of goods is one carton, where it is',
-    JSON.stringify(short[2]?.goods) === JSON.stringify([{ place:'erbil', cartons:3, pieces:0 }, { place:'dubai', cartons:9, pieces:0 }, { place:'delivered', cartons:1, pieces:0 }]), JSON.stringify(short[2]?.goods))
+    JSON.stringify(short[2]?.goods) === JSON.stringify([{ place:'erbil', cartons:4, pieces:0 }, { place:'dubai', cartons:9, pieces:0 }, { place:'delivered', cartons:1, pieces:0 }]), JSON.stringify(short[2]?.goods))
   ok('the short list carries the state the button needs', short[1]?.has_account === true && short[1].invite?.open === true && short[2]?.phone === null && short[0]?.has_account === false && short[0].invite === null)
   ok('a number of a customer outside the short list still counts as shared', short[3]?.shared_phone === true && short[0]?.shared_phone === false, JSON.stringify(short[3]))
   ok('the short list writes nothing and gives no Auth details away', !fixtures.__writes.length && !/last_sign_in|auth_user_id|u502/.test(JSON.stringify(r.body)))
