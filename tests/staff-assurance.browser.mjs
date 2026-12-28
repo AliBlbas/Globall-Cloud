@@ -20,6 +20,7 @@ const overrides=role=>({
 });
 try{
  const {page:p,context,errors}=await staffPage(browser,{tab:'overview',overrides:overrides('super_admin')});
+ await p.locator('[data-ws-space=tools]').click();
  const open=p.locator('[data-tool=assurance]');
  await open.waitFor({timeout:15000});
  await open.click();

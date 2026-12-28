@@ -192,6 +192,7 @@ try {
   await page.locator('.ws-notice').click();
   assert.ok(await page.locator('.gc-dashboard-priority').evaluate(el=>el.contains(document.activeElement)));
   assert.equal(await page.locator('[data-individual], #shipmentCards').count(),0);
+  await page.locator('[data-ws-space=reports]').click();
   assert.equal(await page.locator('.tower-kpi-accent strong').innerText(),'6');
   assert.deepEqual(await page.locator('.gc-load-flow b').allTextContents(),['2','1','2','1']);
   assert.ok(!seen.some(s=>s.includes('kind=shipments')), 'Legacy list read from the dashboard');
@@ -225,6 +226,7 @@ try {
     }
     await tab(page,'overview');
     await page.locator('#wsList').waitFor();
+    await page.locator('[data-ws-space=reports]').click();
   }
   await page.locator('[data-load-accounts]').click();
   const debts = page.locator('[data-history=debts] tr[data-acc]');
@@ -236,19 +238,23 @@ try {
   assert.equal(await directory.count(),6);
   assert.equal(seen.filter(x=>x.includes('view=debts')).length,1);
   await tab(page,'overview');
+  await page.locator('[data-ws-space=reports]').click();
   await page.locator('[data-flow-mode=sea]').click();
   await directory.first().waitFor();
   assert.equal(await directory.count(),1);
   assert.match(await directory.innerText(),/CN-SEA-1/);
   await tab(page,'overview');
+  await page.locator('[data-ws-space=reports]').click();
   await page.locator('[data-flow-origin=china]').click();
   await directory.first().waitFor();
   assert.equal(await directory.count(),2);
   await tab(page,'overview');
+  await page.locator('[data-ws-space=reports]').click();
   await page.locator('.tower-flow-card .card-head [data-jump=shipments]').click();
   await directory.first().waitFor();
   assert.equal(await directory.count(),6);
   await tab(page,'overview');
+  await page.locator('[data-ws-space=follow]').click();
   await page.locator('[data-customer-status-filter="unlinked"]').click();
   await page.locator('#customerStatusFilter').waitFor();
   assert.equal(await page.locator('#customerStatusFilter').inputValue(),'unlinked');
@@ -271,6 +277,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('.tower-kpi-accent strong')?.textContent==='204');
   assert.deepEqual(await page.locator('.gc-load-flow b').allTextContents(),['200','0','0','4']);
   assert.equal(await page.locator('.ws-limit').count(),0);
+  await page.locator('[data-ws-space=reports]').click();
   await page.locator('[data-flow-status=closed]').click();
   await directory.first().waitFor();
   assert.equal(await directory.count(),4);

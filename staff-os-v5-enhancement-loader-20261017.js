@@ -21,12 +21,12 @@
   const enhancementScripts = [
     // Set the saved theme and its navigation controls before loading optional tools.
     '/gc-staff-preferences-20261003.js?v=20261218-locale-1',
-    '/app/staff-workspace.js?v=20261219-overview-branch-1',
+    '/app/staff-workspace.js?v=20261228-desk-1',
     // Customer account tools are never needed before verified Staff authentication.
     '/gc-staff-customer-onboarding-20261213.js?v=20261218-locale-1',
     // Navigation structure must exist before the mobile dock snapshots the nav.
-    '/gc-staff-navigation-groups-20261019.js?v=5',
-    '/gc-staff-mobile-dock-20261016.js?v=20261218-locale-1',
+    '/gc-staff-navigation-groups-20261019.js?v=20261228-desk-1',
+    '/gc-staff-mobile-dock-20261016.js?v=20261228-desk-1',
     // Load the document printer early so optional analytics/chat add-ons cannot delay it.
     '/gc-staff-receipt-label-studio-20261203.js?v=20261218-locale-1',
     '/staff-os-v5-shipment-create-fix.js?v=20260912-2',

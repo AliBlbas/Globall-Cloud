@@ -197,6 +197,7 @@ async function staff(){
     const theme=lang==='ar'||width>900?'light':'dark';
     if(await p.locator('html').getAttribute('data-gc-theme')!==theme){
       await host.locator('[data-gb-close]').click();
+      await p.locator('#wsOptionsButton').click();
       await p.locator('button[data-staff-theme]').first().click();
       await open.first().click();
       await wait();

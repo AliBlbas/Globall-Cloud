@@ -229,7 +229,7 @@ const surfaceChecks = [
       && staffController.includes("const receipts = allReceipts.filter(item => (!presetLocation || warehouseLocationKey(item) === presetLocation)")
       && staffController.includes('(!presetSource || sourceKey(item) === presetSource)') && staffController.includes('if (!isCurrent()) return;')
       && sections.includes('data-erbil-history') && sections.includes('data-warehouse-history=')
-      && staff.includes('/gc-cargo-sections-20261213.js?v=20261220-erbil-1') && staff.includes('/gc-cargo-sections-20261213.css?v=20261217-cargo-1')
+      && staff.includes('/gc-cargo-sections-20261213.js?v=20261228-desk-1') && staff.includes('/gc-cargo-sections-20261213.css?v=20261217-cargo-1')
   })()],
   ['Loads opens the branch chooser without the old tracking shortcut and warehouse receipt history stays available', (() => {
     const sections = read('gc-cargo-sections-20261213.js')
@@ -438,8 +438,8 @@ const surfaceChecks = [
   ['Super Admin unlinked-customer export is an active conditional button', staffController.includes('id="exportUnlinkedCustomers"') && !staffController.includes('\\${state.staff?.role') && /\$\{state\.staff\?\.role===\x27super_admin\x27/.test(staffController)],
   ['Staff workspace is versioned, session-scoped and covered by responsive browser tests', (() => {
     const desk=read('app/staff-workspace.js');
-    return staff.includes('/app/staff-workspace.css?v=20261219-branch-images-1')
-      && !staff.includes('/app/staff-workspace.js') && loader.includes('/app/staff-workspace.js?v=20261219-overview-branch-1')
+    return staff.includes('/app/staff-workspace.css?v=20261228-desk-1')
+      && !staff.includes('/app/staff-workspace.js') && loader.includes('/app/staff-workspace.js?v=20261228-desk-1')
       && [['logistics-banner',90000],['logistics-banner-small',35000]].every(([name,budget])=>{
         const photo='app/staff-photos/'+name+'.webp';
         const bytes=readFileSync(join(ROOT,photo));
@@ -464,7 +464,7 @@ const surfaceChecks = [
   ['Staff V5 handoff verifies only the signed-in user through staff-auth-verify, not account-admin directory listing', read('staff-os-v5-20261017.js').includes("const STAFF_VERIFY_URL = `${SUPABASE_URL}/functions/v1/staff-auth-verify`;") && staffIdentitySource.includes('fetch(STAFF_VERIFY_URL') && !staffIdentitySource.includes("account('staff')") && read('tests/e2e/staff-browser-boot.mjs').includes('mocked Staff session handoff')],
   ['Staff login clears stale mobile overlays while preserving the five mobile dock controls', read('staff-os-v5-20261017.js').includes('function clearStaffLoginOverlays()') && read('staff-os-v5-20261017.js').includes('gcStaffMobileBackdrop') && read('staff-os-v5-20261017.js').includes('mobileDock.hidden = true') && !read('staff-os-v5-20261017.js').includes("'#gcStaffMobileDock','.gc-staff-mobile-dock'") && read('staff-os-v5-20261017.js').includes("document.body?.classList.remove('gc-staff-login-active')") && read('gc-staff-login-keyboard-20261127.css').includes('gc-staff-login-active') && read('gc-staff-login-keyboard-20261127.css').includes('body.gc-staff-login-active > :not(#app)') && read('tests/e2e/staff-browser-boot.mjs').includes('keyboardEntryWorks')],
   ['Staff floating UI runtimes are absent until a verified staff shell is rendered', [
-    '/gc-staff-navigation-groups-20261019.js?v=5',
+    '/gc-staff-navigation-groups-20261019.js?v=20261228-desk-1',
     '/gc-staff-excel-review.js?v=20261218-locale-1',
     '/gc-staff-traffic-intelligence.js?v=20261217-finance-view-1',
     '/gc-staff-customer-bridge-20261019.js?v=20261218-locale-1',

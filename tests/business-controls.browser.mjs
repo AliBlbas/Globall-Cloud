@@ -86,6 +86,7 @@ try{
  const close=async()=>{await dialog.locator('[data-gb-close]').click();await dialog.waitFor({state:'detached'});};
  assert.equal(await page.locator('[data-biz=owner]').count(),1,'Mount after delayed module arrival');
  assert.equal(await page.locator('[data-open-care]').count(),1);
+ await page.locator('[data-ws-space=tools]').click();
  await page.locator('[data-biz=owner]').click();
  await dialog.locator('a[href*="secrets/actions"]').waitFor();
  assert.equal(await dialog.locator('x').count(),0);
@@ -196,6 +197,7 @@ try{
  await context.close();
  console.log('✓ Owner, isolated daily counts, reconciliation, aging, allocated costs, reviews, ETA and pricing at 320–1366 px in three languages');
  const worker=await staffPage(browser,{tab:'overview',overrides:{...overrides,'fn:staff-auth-verify':{authorized:true,staff:{...staffProfile(),role:'warehouse_uae'}}}});
+ await worker.page.locator('[data-ws-space=tools]').click();
  await worker.page.locator('[data-biz=warehouse]').first().waitFor();
  assert.equal(await worker.page.locator('[data-biz=owner],[data-biz=cash],[data-biz=reviews],[data-biz=loads]').count(),0);
  await worker.context.close();

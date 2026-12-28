@@ -21,6 +21,7 @@ try {
     ),
   });
   page.setDefaultTimeout(8000);
+  await page.locator('[data-ws-space=tools]').click();
   const card = page.locator('[data-gc-action-center]');
   await card.waitFor();
   await page.waitForLoadState('networkidle');

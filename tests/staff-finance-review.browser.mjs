@@ -36,6 +36,7 @@ try{
  const {page:p,context,errors}=await staffPage(browser,{tab:'finance',width:320,overrides:overrides('super_admin')});
  p.setDefaultTimeout(11000);
  const lang=code=>p.evaluate(k=>window.GCLocale.set(k),code);
+ await p.locator('#financeTop .ws-fold').click();
  await p.locator('[data-tool=finance-review]').click();
  const panel=p.locator('dialog[data-work=finance-review]'),find=selector=>panel.locator(selector);
  const ready=()=>find('.gb-body:not([aria-busy]) [data-area]').waitFor();

@@ -394,6 +394,7 @@ async function staffWaiting() {
     page.route(url => url.pathname.startsWith('/functions/v1/') && /^(shipments|alerts|customers|finance|quote_requests|task|log|outbox)$/.test(url.searchParams.get('kind')), route =>
       route.request().method() === 'GET' ? new Promise(done => held.push(() => done(route.fulfill({
         status: 503, json: { error: 'Synthetic reply unavailable' }, headers: { 'access-control-allow-origin': '*' } })))) : route.fallback()) });
+  await page.locator('[data-ws-space=follow]').click();
   await page.locator('.gc-customer-bridge-panel .pill.cyan').waitFor();
   for (const code of ['ar', 'en']) {
     await choose(page, code);

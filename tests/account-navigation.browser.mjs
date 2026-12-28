@@ -113,6 +113,7 @@ try {
     await edge(page,'#authView',false);
     await page.locator('a[href="/staff"]').first().tap();
     await tab(page,'overview');
+    await page.locator('[data-ws-space=follow]').click();
     await page.locator('.gc-dashboard-quick button').first().waitFor();
     assert.equal(await page.locator('.gc-dashboard-quick [data-individual],.ws-individual,.ws-photo-source').count(),0);
     await edge(page,'#view',true);

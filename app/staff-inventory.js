@@ -63,7 +63,11 @@
   });
   const allow=a=>['super_admin','admin','warehouse','operations','warehouse_uae','warehouse_china','warehouse_erbil'].includes(a.role);
   const tabs=['alerts','warehouses',...['loads-','wh-'].flatMap(k=>['dubai','china','usa','erbil'].map(p=>k+p))];
-  const target=root=>root.querySelector('.gc-live-wh-hero-actions,.section-head .actions,.gl-ops,[data-head-actions]');
+  // The load directory can finish painting before its staff tools register.
+  // In that order, join the existing group directly. Preserve the direct
+  // warehouse entry and the original toolbar when the enhancement is absent.
+  const target=root=>root.querySelector(':scope > .gl > .gl-ops > .ws-extra')
+    || root.querySelector('.gc-live-wh-hero-actions,.section-head .actions,.gl-ops,[data-head-actions]');
   const tag=(k,v)=>k+'="'+esc(v)+'"';
   const choices=keys=>keys.map(k=>[k,t(k)]);
   const sheet=s=>'<section class="gb-sheet">'+s+'</section>';

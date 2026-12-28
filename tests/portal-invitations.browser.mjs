@@ -175,6 +175,7 @@ async function checkPhoneReview() {
   const file=async rows=>get('file').setInputFiles({name:'contacts.csv',mimeType:'text/csv',buffer:Buffer.from('GC,Phone\n'+rows)});
   const blocked=()=>assert.equal(fixtures.__writes.length,0);
   await setSiteLanguage(p,'en');
+  await p.locator('.customer-control-hero .ws-fold').click();
   await p.locator('[data-gco-open=phones]').first().click();
   await paste.fill('GC-204 +12025550160 / +12025550161\nGC-204,GC-201,+12025550162');
   await check();
@@ -349,6 +350,7 @@ async function checkPendingLinks(){
   const q=s=>p.locator('#gcoModal '+s),get=id=>q('[data-gco-'+id+']');
   try{
     await setSiteLanguage(p,'en');
+    await p.locator('.customer-control-hero .ws-fold').click();
     await p.locator('[data-gco-open=invites]').first().click();
     await get('small').click();
     await get('q').fill('GC-100');
@@ -408,6 +410,7 @@ try {
   const {page:p,errors}=await staffPage(browser,{tab:'customers',width:390,beforeNavigate:prepare});
   p.setDefaultTimeout(11000);
   const q=s=>p.locator('#gcoModal '+s), get=id=>q('[data-gco-'+id+']');
+  await p.locator('.customer-control-hero .ws-fold').click();
   const entry=p.locator('[data-gco-open=invites]').first();
   const shot=async name=>{
     if(process.env.GC_WORK_SHOTS) await p.screenshot({path:process.env.GC_WORK_SHOTS+'/'+name+'.png'});

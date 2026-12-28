@@ -71,6 +71,7 @@ try {
     });
     await page.reload();
     await page.waitForFunction(() => window.__gcStaffEnhancementsLoaded === true);
+    if (tab === 'overview') await page.locator('[data-ws-space=tools]').click();
     const button = page.locator(name).first();
     await button.scrollIntoViewIfNeeded();
     const words = await button.textContent(), box = await button.boundingBox();

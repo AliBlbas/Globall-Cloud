@@ -18,6 +18,7 @@ try {
   const switchTheme = async theme => {
     const html = page.locator('html');
     if (await html.getAttribute('data-gc-theme') !== theme) {
+      await page.locator('#wsOptionsButton').click();
       await page.locator('button[data-staff-theme]').first().click();
     }
     await page.waitForFunction(theme => document.documentElement.dataset.gcTheme === theme, theme);
@@ -38,12 +39,15 @@ try {
     }, text);
     assert.ok(ratio >= 4.5, container + ' ' + text + ' contrast ' + ratio);
   };
+  await page.locator('[data-ws-space=follow]').click();
   await page.locator('.gc-dashboard-quick').waitFor();
   for (const theme of ['light', 'dark']) {
     await switchTheme(theme);
+    await page.locator('[data-ws-space=tools]').click();
     await page.locator('.gc-action-center-title').waitFor();
     await checkContrast('.gc-action-center', '.gc-action-center-title');
     if (theme === 'light') await checkContrast('.topbar', '.top-title strong');
+    await page.locator('[data-ws-space=follow]').click();
     assert.ok(await page.locator('.gc-dashboard-quick button').evaluateAll(buttons =>
       buttons.length > 0 && buttons.every(el => el.offsetHeight >= 44 && el.scrollWidth <= el.clientWidth + 1)));
   }
