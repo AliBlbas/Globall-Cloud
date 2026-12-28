@@ -49,6 +49,7 @@ async function check(role,tab){
  p.setDefaultTimeout(9500);
  const trigger=p.locator('[data-tool="dispatch"]');
  if(role==='finance'){assert.equal(await trigger.count(),0);await context.close();return}
+ if(tab==='overview') await p.locator('[data-ws-space=tools]').click();
  await trigger.first().click();
  const dlg=p.locator('dialog[data-work="dispatch"][open]'),q=s=>dlg.locator(s);
  const wait=()=>q('.gb-body:not([aria-busy]) [data-work-refresh]').waitFor();

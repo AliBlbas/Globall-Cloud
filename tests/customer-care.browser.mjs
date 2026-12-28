@@ -94,6 +94,7 @@ try{
  console.log('✓ Time zones, active vs delivered parcels, three languages, manual references, retained drafts, escape handling and one report');
  const s=await staffPage(browser,{tab:'overview',width:390,overrides:{'fn:business-controls':out(true)}});
  s.page.setDefaultTimeout(16000);
+ await s.page.locator('[data-ws-space=tools]').click();
  await s.page.locator('[data-open-care=list]').first().click();
  const staff=s.page.locator('dialog.gc-care[open]');
  await staff.locator('[data-case]').click();
@@ -120,6 +121,7 @@ try{
  assert.deepEqual(errors,[]);
  await context.close();
  const w=await staffPage(browser,{tab:'overview',overrides:{'fn:staff-auth-verify':{authorized:true,staff:{...staffProfile(),role:'warehouse_uae'}}}});
+ await w.page.locator('[data-ws-space=tools]').click();
  await w.page.locator('[data-biz=warehouse]').waitFor();
  assert.equal(await w.page.locator('[data-open-care]').count(),0);
  await w.context.close();

@@ -36,6 +36,7 @@ try {
   const click = s => p.locator(s).first().click();
   const ready = async () => p.locator('#finBackupRefresh:enabled').waitFor();
   const refresh = async next => { response = next; await click('#finBackupRefresh'); await ready(); };
+  await p.locator('#financeTop .ws-fold').click();
   await p.locator('#finBackupBtn').waitFor();
   assert.equal(requests.length,0);
   for (const [i,[lang,dir,title,problem,skip,ok,off]] of langs.entries()) {
@@ -156,6 +157,7 @@ try {
   const before = requests.length;
   for (const role of ['admin','finance','accountant']) {
     const {page,context,errors} = await staffPage(browser,{tab:'finance',overrides:overrides(role)});
+    await page.locator('#financeTop .ws-fold').click();
     await page.locator('#monthlyReportBtn').waitFor({timeout:8000});
     assert.equal(await page.locator('#finBackupBtn,#gcBackupStatusBtn').count(),0);
     await page.locator('.nav-btn[data-tab="settings"]').first().evaluate(el=>el.click());

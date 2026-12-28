@@ -37,6 +37,7 @@ try{
  const {page:p,context,errors}=await staffPage(browser,{tab:'loads-dubai',width:390,overrides:{'fn:business-controls':service}});
  p.setDefaultTimeout(14500);
  const show=b=>p.locator('[data-tool="'+b+'"]').first().click();
+ await p.locator('.ws-more-tools').click();
  await show('inventory');
  const dialog=p.locator('dialog.gc-task[open]'),q=s=>dialog.locator(s);
  const ready=()=>q('.gb-body:not([aria-busy]) [data-work-refresh]').waitFor();

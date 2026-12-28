@@ -59,10 +59,17 @@ try {
     assert.ok(await land.locator('.gl-dispatched').isVisible());
     assert.equal(await more.isVisible(),width<=900);
     assert.equal(await reports.locator('[data-op=accounts]').isVisible(),width>900);
-    for (const key of ['[data-op=pending]','[data-biz=warehouse]','[data-tool=inventory]','[data-tool=scan-test]','[data-new-load]']) {
+    for (const key of ['[data-tool=inventory]','[data-tool=scan-test]']) {
+      assert.equal(await reports.locator(key).isVisible(),width>900,key+' in tools at '+width);
+    }
+    for (const key of ['[data-op=pending]','[data-biz=warehouse]','.gl-ops [data-tool=work-queue]','[data-new-load]']) {
       assert.ok(await page.locator('#view '+key).isVisible(),key+' at '+width);
     }
     if (width<=900) {
+      assert.ok(await page.evaluate(()=>{
+        const work=document.querySelector('.gl-ops [data-tool=work-queue]');
+        return Math.abs(work.getBoundingClientRect().top-document.querySelector('.ws-more-tools').getBoundingClientRect().top)<2;
+      }),'Work and reports share the last row at '+width);
       const rows=await page.locator('.gl-region-mode').evaluateAll(nodes=>nodes.map(n=>n.offsetTop));
       assert.equal(new Set(rows).size,1,'One row for all modes');
     }
@@ -82,7 +89,9 @@ try {
     await lang(code);
     assert.equal((await more.innerText()).trim(),title);
     assert.ok(await reports.locator('[data-op=accounts]').isVisible());
-    assert.equal(await reports.locator('button:visible').count(),5);
+    assert.equal(await reports.locator('button:visible').count(),7);
+    assert.ok(await reports.locator('[data-tool=inventory]').isVisible());
+    assert.ok(await reports.locator('[data-tool=scan-test]').isVisible());
     await noOverflow('Expanded reports '+code);
   }
   await more.press('Space');
@@ -152,6 +161,8 @@ try {
   await page.locator('.ws-arrival-title .ws-region-photo.ws-city-erbil').waitFor();
   assert.equal(await page.locator('.ws-photo-source,a[href*="/staff-photos/credits"]').count(),0);
   await checkFrames(1);
+  assert.equal(await reports.locator('[data-tool=inventory],[data-tool=scan-test]').count(),2);
+  assert.ok(await page.locator('.gl-ops [data-tool=erbil-requests]').isVisible());
   await noOverflow('Erbil inbound');
   await tab('manifest');
   await page.locator('[data-mm=land]').click();
@@ -438,17 +449,24 @@ try {
   // The print path must use all matching load lines and non-void receipts
   // regardless of both filters. Keep the print dialog out of the fixture.
   await first.evaluate(() => {
-    window.print = () => window.dispatchEvent(new Event('afterprint'));
+    window.print = () => {
+      window.__statementPrinted = true;
+      window.dispatchEvent(new Event('afterprint'));
+    };
   });
   for (const [loadId, lines, payments] of [['',31,30], ['id-0',16,10]]) {
     await first.selectOption('[data-inv-load]', loadId);
     const sizes = await first.evaluate(() => {
+      window.__statementPrinted = false;
       document.querySelector('[data-print]').click();
       const count = css => document.querySelectorAll('#gcoPrintSheet ' + css + ' tbody tr').length;
       return [count('.gco-inv > table'),count('.gco-inv-pay table')];
     });
     assert.deepEqual(sizes, [lines, payments]);
     // A phone may report the end of printing while its preview is still open: the sheet leaves at the next touch.
+    // Printing begins after the logo and two frames. Time the phone's touch
+    // delay from this specific print call, even on a busy browser runner.
+    await first.waitForFunction(() => window.__statementPrinted === true);
     await first.waitForTimeout(700);
     assert.equal(await first.locator('#gcoPrintSheet').count(), 1);
     await first.locator('#pageTitle').click();

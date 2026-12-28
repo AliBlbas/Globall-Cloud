@@ -160,7 +160,7 @@ async function checkPhoneReview() {
   const file=async rows=>get('file').setInputFiles({name:'contacts.csv',mimeType:'text/csv',buffer:Buffer.from('GC,Phone\n'+rows)});
   const blocked=()=>assert.equal(fixtures.__writes.length,0);
   await setSiteLanguage(p,'en');
-  await p.locator('.customer-control-hero .gc-more').click();
+  await p.locator('.customer-control-hero .ws-fold').click();
   await p.locator('[data-gco-open=phones]').first().click();
   await paste.waitFor();
   assert.equal(await get('result').evaluate(e=>e.offsetHeight),0,'no empty box before there is a result');

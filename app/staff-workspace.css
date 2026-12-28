@@ -12,39 +12,18 @@
     gap:10px 20px!important; margin:0 0 14px!important; padding:0!important;
     border:0!important; background:none!important; box-shadow:none!important;
   }
-  #app #view .customer-control-hero h1 {margin:0!important; color:var(--ws-text)!important; font:660 22px/1.5 var(--ws-font)!important}
   #app #view .customer-control-kpis {margin:0!important; color:var(--ws-muted)!important; font-size:14px!important; line-height:1.6!important}
   #app #view .customer-control-hero .actions {
     display:flex!important; flex:0 1 auto!important; flex-wrap:wrap!important; justify-content:flex-start!important; gap:8px!important; width:auto!important;
   }
   #app #view .customer-control-hero .btn {
-    width:auto!important; min-height:44px!important; height:auto!important; margin:0!important; font-size:14px!important; line-height:1.5!important; white-space:normal!important;
+    width:auto!important; height:auto!important; margin:0!important; font-size:14px!important; line-height:1.5!important; white-space:normal!important;
   }
-  #app #view .gc-more {display:none!important}
-  #app #view .gc-more-tools {display:contents!important}
-  /* On a phone the bar above already names the page. The heading stays for a screen reader. */
-  @media (max-width:760px) {
-    #app #view .customer-control-hero h1 {position:absolute!important; width:1px!important; height:1px!important; clip-path:inset(50%); overflow:hidden; white-space:nowrap}
-  }
+  /* The bar above already names the page. The heading stays for a screen reader. */
+  #app #view .customer-control-hero h1 {position:absolute!important; width:1px!important; height:1px!important; margin:0!important; clip-path:inset(50%); overflow:hidden; white-space:nowrap}
   @media (max-width:900px) {
     #app #view .customer-control-hero .actions {flex:1 0 100%!important}
-    #app #view .customer-control-hero .actions .btn {flex:1 1 auto!important; min-width:0!important; padding:8px 10px!important}
-    #app #view .gc-more {display:inline-flex!important}
-    #app #view .gc-more[aria-expanded=false] + .gc-more-tools {display:none!important}
-    #app #view .gc-more[aria-expanded=true] + .gc-more-tools {
-      display:grid!important; flex:1 0 100%!important; grid-template-columns:repeat(2,minmax(0,1fr))!important; gap:8px!important;
-    }
-  }
-  #app #view .customer-control-toolbar {
-    display:grid!important; grid-template-columns:minmax(220px,1.6fr) repeat(2,minmax(150px,.7fr)) auto!important; align-items:center!important;
-    gap:8px!important; margin:0 0 12px!important; padding:0!important; border:0!important; background:none!important;
-  }
-  /* 16px: with a smaller text an iPhone zooms the page when the field is tapped. */
-  #app #view .customer-control-toolbar .field {width:100%!important; min-width:0!important; min-height:44px!important; margin:0!important; font-size:16px!important}
-  @media (max-width:900px) {
-    #app #view .customer-control-toolbar {grid-template-columns:repeat(2,minmax(0,1fr))!important}
-    #app #view .customer-control-toolbar :is(#customerSearch,.toolbar-note) {grid-column:1/-1!important}
-    #app #view .customer-control-toolbar .toolbar-note:empty {margin:-8px 0 0!important; min-height:0!important; padding:0!important}
+    #app #view .customer-control-hero .actions .btn {flex:1 1 calc(50% - 4px)!important; min-width:0!important; padding:8px 10px!important}
   }
   #app #view [data-directory-hint] {margin:0 0 12px; color:var(--ws-muted); font-size:14px; line-height:1.6}
   #app #view .gc-branch-only {display:none!important}
@@ -292,7 +271,7 @@
     background:transparent; border:none; border-top:1px solid var(--ws-line,var(--line2)); cursor:pointer;
   }
   #app #view .gcs-load-row>span { min-width:0; display:grid; gap:6px; justify-items:start; }
-  #app #view .gcs-load-row>span:last-child { justify-items:end; text-align:end; }
+  #app #view .gcs-load-row>span:nth-child(2) { justify-items:end; text-align:end; }
   #app #view .gcs-load-row .gl-code { font-size:16px; font-weight:800; color:var(--ws-brand,var(--cyan2)); white-space:normal!important; overflow-wrap:anywhere; }
   #app #view .gcs-load-row small { color:var(--ws-muted,inherit); font-size:13px; line-height:1.6; }
   #app #view .gcs-load-row .gcs-quantities {
@@ -401,6 +380,7 @@
   .ws-staff .ws-icon path { stroke:currentColor!important; fill:none!important }
   html[dir=rtl] .ws-staff :is(.ws-icon-next,.ws-icon-arrow) { transform:scaleX(-1)!important }
   .ws-staff .ws-sr {
+    color:var(--ws-text)!important;
     position:absolute!important; width:1px!important; height:1px!important; overflow:hidden!important;
     clip-path:inset(50%)!important; white-space:nowrap!important; margin:-1px!important;
   }
@@ -465,6 +445,36 @@
     margin-inline-start:auto!important; background:#ffcd7e!important; color:#402503!important;
     line-height:1.5!important; padding:1px 6px!important; font-size:12px!important;
   }
+  /* Direct links stay in the same permission-filtered nav. Group the four
+     pairs of load and warehouse links behind one disclosure. */
+  .ws-staff .nav details.nav-group { margin:8px 0 0!important }
+  .ws-staff .nav details.nav-group .nav-group-title,
+  .ws-staff #gcStaffMobileDrawer details .gc-staff-mobile-module-group-title {
+    display:flex!important; align-items:center!important; gap:8px!important; min-height:44px!important;
+    justify-content:space-between!important; cursor:pointer!important; list-style:none!important;
+    padding:9px 12px!important; border-radius:10px!important; font-size:14px!important; font-weight:600!important;
+  }
+  .ws-staff .nav details.nav-group .nav-group-title {
+    background:#192e45!important; color:#cee1f4!important;
+  }
+  .ws-staff #gcStaffMobileDrawer details .gc-staff-mobile-module-group-title {
+    background:var(--ws-surface)!important; color:var(--ws-text)!important;
+  }
+  .ws-staff .nav details summary::-webkit-details-marker,
+  .ws-staff #gcStaffMobileDrawer summary::-webkit-details-marker { display:none }
+  .ws-staff .gc-side .nav details summary.nav-group-title::after,
+  .ws-staff #gcStaffMobileDrawer details summary::after {
+    content:""!important; display:block!important; position:static!important; width:7px!important; height:7px!important;
+    background:none!important; border:solid currentColor!important; border-width:0 2px 2px 0!important;
+    transform:rotate(45deg)!important; margin:-3px 3px 0!important; flex:none;
+  }
+  .ws-staff .gc-side .nav details[open] summary.nav-group-title::after,
+  .ws-staff #gcStaffMobileDrawer details[open] summary::after {
+    transform:rotate(225deg)!important; margin-top:4px!important;
+  }
+  .ws-staff .nav .nav-badge.hidden { display:none!important }
+  .ws-staff .nav details.nav-group .nav-btn:nth-of-type(even) { margin-bottom:5px!important }
+  .ws-staff .nav details.nav-group .nav-btn:nth-of-type(odd) { margin-top:5px!important }
   .ws-staff .gc-side .side-foot {
     border-top:1px solid #263850!important; padding:15px 13px!important; border-radius:0!important;
     display:grid!important; grid-template-columns:36px minmax(0,1fr) 44px!important;
@@ -492,8 +502,8 @@
   .ws-staff .gc-main .topbar {
     position:relative!important; inset:auto!important; z-index:8!important;
     display:flex!important; align-items:center!important; justify-content:space-between!important;
-    width:100%!important; margin:0!important; padding:14px var(--ws-pad)!important; gap:16px!important;
-    min-height:79px!important; border:0!important; border-bottom:1px solid var(--ws-line)!important;
+    width:100%!important; margin:0!important; padding:10px var(--ws-pad)!important; gap:16px!important;
+    min-height:72px!important; border:0!important; border-bottom:1px solid var(--ws-line)!important;
     border-radius:0!important; background:var(--ws-panel)!important; box-shadow:none!important; backdrop-filter:none!important;
     flex-wrap:nowrap!important; overflow:visible!important;
   }
@@ -511,7 +521,7 @@
     flex-wrap:nowrap!important; gap:3px!important; align-items:center!important; justify-content:flex-end!important;
     background:transparent!important; border:0!important; box-shadow:none!important;
   }
-  .ws-staff .topbar :where(.top-actions>.btn,.top-actions>[data-language-slot],.ws-search,.ws-alert,#gcStaffAiButton,#gcStaffMobileMenuButton) {
+  .ws-staff .topbar :where(.top-actions>.btn,.top-actions>[data-language-slot],.ws-search,.ws-alert,.ws-options-button,#gcStaffAiButton,#gcStaffMobileMenuButton) {
     border:0!important; border-radius:11px!important; padding:0!important; margin:0!important;
     display:inline-flex!important; align-items:center!important; justify-content:center!important;
     background:transparent!important; color:var(--ws-muted)!important; box-shadow:none!important;
@@ -547,6 +557,36 @@
   .ws-staff .topbar .top-actions :is(button,a,[data-language-slot]):hover,.ws-staff .topbar .ws-search:hover {
     background:var(--ws-wash)!important; color:var(--ws-brand)!important;
   }
+  .ws-staff .topbar .ws-options-button[aria-expanded=true] {
+    background:var(--ws-wash)!important; color:var(--ws-brand)!important;
+  }
+  .ws-staff #wsOptions[hidden] { display:none!important }
+  .ws-staff #wsOptions:not([hidden]) {
+    display:grid!important; gap:3px!important; position:absolute!important;
+    inset-inline-end:var(--ws-pad)!important; top:calc(100% - 3px)!important; z-index:3!important;
+    padding:7px!important; background:var(--ws-panel)!important; border:1px solid var(--ws-line)!important;
+    width:min(273px,100vw - 2 * var(--ws-pad))!important; max-height:calc(100dvh - 124px)!important;
+    overflow-y:auto!important; overscroll-behavior:contain; border-radius:15px!important;
+    box-shadow:0 10px 40px #05172b38!important;
+  }
+  .ws-staff #wsOptions :is(button,a) {
+    display:flex!important; margin:0!important; padding:9px 13px!important; justify-content:flex-start!important;
+    gap:0!important; text-align:start!important; align-items:center!important; border-radius:9px!important;
+    background:transparent!important; border:0!important; box-shadow:none!important; height:auto!important;
+    position:static!important; color:var(--ws-text)!important; width:100%!important; min-height:46px!important;
+    font-size:0!important; cursor:pointer!important; white-space:normal!important; transform:none!important;
+  }
+  .ws-staff #wsOptions :is(button,a)::after {
+    content:attr(aria-label)!important; margin-inline-start:12px!important; position:static!important;
+    font:600 14px/1.5 var(--ws-font)!important; color:inherit!important; width:auto!important; height:auto!important;
+    display:block!important; background:none!important; overflow-wrap:anywhere!important;
+  }
+  .ws-staff #wsOptions :is(button,a):is(:hover,:focus-visible) {
+    background:var(--ws-wash)!important; color:var(--ws-brand)!important;
+  }
+  .ws-staff #wsOptions :is(button,a) svg,.ws-staff #wsOptions [data-staff-theme]::before {
+    color:var(--ws-brand)!important; flex:none!important; width:20px!important; height:20px!important;
+  }
   .ws-staff .topbar .ws-alert bdi:not([hidden]) {
     position:absolute!important; top:1px!important; inset-inline-end:0!important; display:grid!important;
     place-items:center!important; font-size:10px!important; background:#b82741!important; color:#fff!important;
@@ -573,11 +613,97 @@
     .ws-staff .topbar .ws-search > span { display:none!important }
   }
 
+  /* Show related cards together without detaching live modules. Warnings
+     about missing data stay visible whichever group is selected. */
+  .ws-staff #view[data-ws-home]:not([data-ws-home=daily]) > :is(.ws-board,.ws-notice),
+  .ws-staff #view[data-ws-home]:not([data-ws-home=follow]) > :is(.gc-dashboard-priority,.gc-dashboard-quick,.gc-customer-bridge-panel,.gc-notification-outbox-panel),
+  .ws-staff #view[data-ws-home]:not([data-ws-home=reports]) > :is(.tower-kpis,.tower-grid),
+  .ws-staff #view[data-ws-home]:not([data-ws-home=tools]) > :is([data-biz-tools],.gc-action-center),
+  .ws-staff #view .ws-spaces [hidden] { display:none!important }
+  .ws-staff #view > .ws-spaces {
+    display:flex!important; align-items:stretch!important; border-bottom:1px solid var(--ws-line)!important;
+    gap:clamp(14px,2.3vw,38px)!important;
+  }
+  .ws-staff #view .ws-spaces button {
+    appearance:none!important; display:flex!important; align-items:center!important; justify-content:center!important;
+    gap:8px!important; position:relative!important; cursor:pointer!important; min-height:46px!important; min-width:44px!important;
+    padding:5px 9px 10px!important; background:transparent!important; color:var(--ws-muted)!important;
+    font:600 15px/1.5 var(--ws-font)!important; border:0!important; border-radius:5px!important; box-shadow:none!important;
+  }
+  .ws-staff #view .ws-spaces button[aria-pressed=true],.ws-staff #view .ws-spaces button:hover { color:var(--ws-brand)!important }
+  .ws-staff #view .ws-spaces button[aria-pressed=true]::after {
+    content:""!important; position:absolute!important; bottom:-1px!important; inset-inline:0!important;
+    height:3px!important; border-radius:3px 3px 0 0!important; background:currentColor!important;
+  }
+  .ws-staff #view .ws-spaces .ws-pending span { position:relative!important }
+  .ws-staff #view .ws-spaces .ws-pending span::after {
+    content:""; position:absolute; inset-inline-end:-6px; top:0; width:6px; height:6px;
+    border-radius:50%; background:var(--ws-amber);
+  }
+  .ws-staff #view .ws-spaces .ws-icon { width:18px!important; height:18px!important }
+  .ws-staff #view .ws-start { flex:none!important }
+  .ws-staff #view .ws-start button { color:var(--ws-brand)!important }
+  @media(max-width:650px) {
+    .ws-staff #view > .ws-spaces { gap:4px!important }
+    .ws-staff #view .ws-spaces button {
+      flex:1 0 auto!important; min-height:44px!important; padding:3px 3px 8px!important;
+      font-size:13px!important; white-space:nowrap!important;
+    }
+    .ws-staff #view .ws-spaces .ws-icon { display:none!important }
+    .ws-staff #view .ws-spaces .ws-pending span::after { top:-3px }
+  }
+  @media(max-width:359px) {
+    .ws-staff #view .ws-spaces button { font-size:12px!important }
+  }
+
+  /* Connected accounts and delivery queues share a readable metric layout. */
+  .ws-staff #app #view :is(.gc-customer-bridge-heading,.gc-notification-outbox-head) :is(h3,p) {
+    margin:0!important; font:700 17px/1.55 var(--ws-font)!important; color:var(--ws-text)!important;
+  }
+  .ws-staff #app #view :is(.gc-customer-bridge-heading,.gc-notification-outbox-head) p,
+  .ws-staff #app #view :is(.gc-customer-bridge-foot,.gc-notification-outbox-actions small) {
+    font:500 13px/1.7 var(--ws-font)!important; color:var(--ws-muted)!important;
+  }
+  .ws-staff #app #view :is(.gc-customer-bridge-head,.gc-notification-outbox-head) {
+    display:flex!important; align-items:flex-start!important; flex-wrap:wrap!important; gap:9px!important;
+    justify-content:space-between!important;
+  }
+  .ws-staff #app #view :is(.gc-customer-bridge-metrics,.gc-notification-outbox-metrics) {
+    display:grid!important; grid-auto-flow:column!important; grid-auto-columns:minmax(0,1fr)!important;
+    grid-template-columns:none!important; gap:6px!important; margin:12px 0!important;
+  }
+  .ws-staff #app #view :is(.gc-customer-bridge-metrics,.gc-notification-outbox-metrics)>div {
+    display:flex!important; flex-direction:column!important; align-items:flex-start!important; justify-content:space-between!important;
+    padding:10px!important; border:1px solid var(--ws-line)!important; border-radius:12px!important; gap:4px!important;
+    background:var(--ws-surface)!important; min-width:0!important; text-align:start!important;
+  }
+  .ws-staff #app #view :is(.gc-customer-bridge-metrics,.gc-notification-outbox-metrics) span {
+    font:500 13px/1.5 var(--ws-font)!important; color:var(--ws-muted)!important;
+    white-space:normal!important; overflow-wrap:anywhere!important;
+  }
+  .ws-staff #app #view :is(.gc-customer-bridge-metrics,.gc-notification-outbox-metrics) strong {
+    font:700 20px/1.5 var(--ws-font)!important; color:var(--ws-text)!important;
+  }
+  .ws-staff #app #view :is(.gc-customer-bridge-actions,.gc-notification-outbox-actions) {
+    display:flex!important; flex-wrap:wrap!important; align-items:center!important; gap:9px!important;
+  }
+  .ws-staff #app #view :is(.gc-customer-bridge-actions,.gc-notification-outbox-actions) .btn {
+    font:600 14px/1.55 var(--ws-font)!important; min-height:44px!important; white-space:normal!important;
+    box-shadow:none!important; border-radius:11px!important;
+  }
+  .ws-staff #app #view .gc-customer-bridge-foot { display:block!important; margin-top:10px!important }
+  @media(max-width:650px) {
+    .ws-staff #app #view :is(.gc-customer-bridge-actions,.gc-notification-outbox-actions) .btn { width:100%!important }
+    .ws-staff #app #view .gc-customer-bridge-icon { display:none!important }
+    .ws-staff #app #view .gc-customer-bridge-metrics span { font-size:12px!important }
+    .ws-staff #app #view .gc-customer-bridge-metrics > div { padding:7px!important }
+  }
+
   /* The photo sits at the reading edge opposite the controls. Shift the crop, never mirror the image. */
   .ws-staff #view[data-gc-view=overview] > * { margin:0!important; width:100%!important; min-width:0!important }
   .ws-staff .gc-main .tower-hero {
-    position:relative!important; isolation:isolate!important; min-height:188px!important; border:0!important;
-    padding:23px clamp(20px,2vw,36px)!important; display:flex!important; justify-content:flex-start!important;
+    position:relative!important; isolation:isolate!important; min-height:126px!important; border:0!important;
+    padding:18px clamp(20px,2vw,36px)!important; display:flex!important; justify-content:flex-start!important;
     align-items:center!important; overflow:hidden!important; border-radius:var(--ws-radius)!important;
     --ws-fade:to right; --ws-port:url("/app/staff-photos/logistics-banner.webp?v=20261219-logistics-2");
     background:#0b2942!important; box-shadow:none!important;
@@ -587,7 +713,7 @@
   .ws-staff .gc-main .tower-hero::after { content:none!important }
   .ws-staff .gc-main .tower-hero::before {
     content:""!important; position:absolute!important; inset:auto!important; inset-block:0!important;
-    inset-inline-end:0!important; z-index:-1!important; width:min(64%,430px)!important;
+    inset-inline-end:0!important; z-index:-1!important; width:min(64%,386px)!important;
     height:100%!important; transform:none!important; opacity:1!important;
     background:linear-gradient(var(--ws-fade),#0b2942 0%,rgba(11,41,66,.95) 9%,rgba(11,41,66,.14) 30%,transparent 48%),
       var(--ws-port) 10% center / cover no-repeat!important;
@@ -600,24 +726,13 @@
   }
   .ws-staff .ws-stamp .ws-icon { width:16px!important; height:16px!important; color:#7ae2d8!important }
   .ws-staff .tower-hero .ws-welcome h1 {
-    margin:5px 0 15px!important; padding:0!important; font-weight:750!important;
+    margin:5px 0 0!important; padding:0!important; font-weight:750!important;
     font-size:clamp(27px,2.12vw,36px)!important; line-height:1.38!important; color:#fff!important;
     text-shadow:none!important; text-align:start!important; white-space:normal!important; overflow-wrap:anywhere!important;
     letter-spacing:normal!important; max-width:100%!important;
     display:-webkit-box!important; -webkit-box-orient:vertical!important; -webkit-line-clamp:2!important; overflow:hidden!important;
   }
   .ws-staff .ws-welcome h1 bdi { color:inherit!important; font:inherit!important }
-  .ws-staff .ws-start { display:flex!important; gap:10px!important; align-items:center!important; flex-wrap:wrap!important }
-  .ws-staff .ws-start button {
-    padding:10px 17px!important; display:inline-flex!important; align-items:center!important; gap:8px!important;
-    border:1px solid #6892a9!important; border-radius:10px!important; color:#fff!important;
-    font-size:14px!important; font-weight:640!important; min-height:44px!important; line-height:1.45!important;
-    background:#1d4c69!important; cursor:pointer!important; box-shadow:none!important; width:auto!important;
-  }
-  .ws-staff .ws-start button:first-child { background:#60ecda!important; color:#073138!important; border-color:transparent!important }
-  .ws-staff .ws-start button:hover { filter:brightness(1.08)!important }
-  .ws-staff .ws-start button:focus-visible { outline-color:white!important }
-  .ws-staff .ws-start .ws-icon { width:18px!important; height:18px!important }
   @media (min-width:901px) and (max-width:1160px), (max-width:870px) {
     .ws-staff .ws-stamp > span { display:none!important }
   }
@@ -634,7 +749,7 @@
   .ws-staff .ws-focus { grid-template-columns:minmax(0,1.85fr) minmax(275px,1fr)!important; align-items:stretch!important }
   .ws-staff .ws-stat {
     display:grid!important; grid-template-columns:42px minmax(0,1fr)!important; grid-template-rows:auto auto!important;
-    align-content:center!important; align-items:center!important; gap:3px 14px!important; min-height:111px!important;
+    align-content:center!important; align-items:center!important; gap:3px 14px!important; min-height:96px!important;
     padding:16px clamp(12px,1.35vw,22px)!important; line-height:1.45!important; cursor:pointer!important;
   }
   .ws-staff .ws-stat[aria-pressed=true],.ws-staff .ws-stat:enabled:hover,.ws-staff .ws-hub .gcs-places button:hover {
@@ -782,15 +897,15 @@
 }
 
 @layer staff-workspace {
-  /* Tablet and narrow screens. Keep every top-bar action directly tappable. */
+  /* On small screens keep search, language and the alert badge directly accessible. */
   @media(max-width:900px) {
     .ws-staff .gc-shell { align-items:stretch!important; grid-template-columns:minmax(0,1fr)!important }
     .ws-staff .gc-side { display:none!important }
     .ws-staff .gc-main .topbar {
-      display:grid!important; gap:5px 2px!important; height:auto!important; min-height:0!important;
-      grid-template-columns:44px minmax(0,1fr) repeat(3,44px)!important;
-      grid-template-areas:"menu title lang theme alert" "search search customer ai refresh"!important;
-      padding:calc(6px + env(safe-area-inset-top)) var(--ws-pad) 10px!important;
+      display:grid!important; gap:2px!important; height:auto!important; min-height:0!important;
+      grid-template-columns:44px minmax(0,1fr) repeat(4,44px)!important;
+      grid-template-areas:"menu title search lang alert options"!important;
+      padding:calc(7px + env(safe-area-inset-top)) max(5px,var(--ws-pad) - 6px) 7px!important;
     }
     .ws-staff .topbar .top-actions { display:contents!important }
     .ws-staff .topbar #gcStaffMobileMenuButton {
@@ -799,13 +914,14 @@
     .ws-staff .topbar .top-title { grid-area:title!important; padding-inline-start:6px!important; width:auto!important }
     .ws-staff .topbar #pageTitle { font-size:18px!important; line-height:1.45!important; word-break:normal!important }
     .ws-staff .topbar :is(#systemStatus[data-health=ready],#pageSub,kbd) { display:none!important }
-    .ws-staff .topbar #systemStatus:not([data-health=ready]) { grid-column:1/-1!important; grid-row:3!important; margin-inline:0!important }
-    .ws-staff .topbar .ws-search { grid-area:search!important; width:100%!important; gap:9px!important; padding:0 11px!important; min-width:0!important }
-    .ws-staff .topbar #refreshBtn { grid-area:refresh!important }
+    .ws-staff .topbar #systemStatus:not([data-health=ready]) { grid-column:1/-1!important; grid-row:2!important; margin-inline:7px!important }
+    .ws-staff .topbar .ws-search {
+      grid-area:search!important; padding:0!important; width:44px!important;
+      justify-content:center!important; color:var(--ws-text)!important; background:none!important; border:0!important;
+    }
+    .ws-staff .topbar .ws-search > span { display:none!important }
+    .ws-staff .topbar .ws-options-button { grid-area:options!important; color:var(--ws-text)!important }
     .ws-staff .topbar [data-language-slot] { grid-area:lang!important; display:flex!important }
-    .ws-staff .topbar .gc-customer-console-link { grid-area:customer!important; display:flex!important }
-    .ws-staff .topbar #gcStaffAiButton { grid-area:ai!important }
-    .ws-staff .topbar [data-staff-theme] { grid-area:theme!important }
     .ws-staff .topbar .ws-alert { grid-area:alert!important; color:var(--ws-text)!important }
     .ws-staff .gc-main > #view { padding-bottom:calc(105px + env(safe-area-inset-bottom))!important }
     .ws-staff #gcStaffMobileDock {
@@ -840,11 +956,54 @@
       font-family:var(--ws-font)!important; color:var(--ws-text)!important; background:var(--ws-surface)!important;
       border:1px solid var(--ws-line)!important; box-shadow:none!important; border-radius:11px!important; min-height:47px!important;
     }
-    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-group-items button.active {
-      color:var(--ws-brand)!important; background:var(--ws-wash)!important; border-color:var(--ws-brand)!important;
+    .ws-staff #gcStaffMobileDrawer:not([hidden]) {
+      inset-inline:10px!important; margin-inline:auto!important; max-width:620px!important;
+      bottom:max(12px,env(safe-area-inset-bottom))!important;
+      max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(12px,env(safe-area-inset-bottom)))!important;
+      grid-template-rows:auto minmax(0,1fr) auto!important; gap:9px!important;
+      padding:12px 14px!important; overflow:hidden!important; border-radius:20px!important;
     }
-    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-label { color:inherit!important; font-size:13px!important }
-    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-icon { color:var(--ws-brand)!important }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-grid {
+      overflow-y:auto!important; overscroll-behavior:contain; padding:5px!important;
+      margin:-1px -5px!important; gap:14px!important; scrollbar-width:thin;
+    }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-group-items { gap:5px 8px!important }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-group-items button {
+      padding:8px 9px!important; min-height:46px!important; gap:8px!important;
+      grid-template-columns:20px minmax(0,1fr)!important; cursor:pointer!important;
+      background:none!important; border:1px solid transparent!important; line-height:1.55!important;
+    }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-group-items button:hover {
+      background:var(--ws-surface)!important;
+    }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-group-items button.active {
+      background:var(--ws-wash)!important; border-color:transparent!important; color:var(--ws-brand)!important;
+    }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-group-items button .gc-staff-mobile-module-icon {
+      border:0!important; background:transparent!important; color:var(--ws-muted)!important;
+      width:20px!important; height:20px!important;
+    }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-label {
+      color:inherit!important; font:600 13px/1.55 var(--ws-font)!important; letter-spacing:normal!important;
+      white-space:normal!important; overflow-wrap:anywhere!important;
+    }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-group-items button.active .gc-staff-mobile-module-icon {
+      color:inherit!important;
+    }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-drawer-head { align-items:center!important; padding:0 0 10px!important }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-drawer-head span,
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-user small { display:none!important }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-user { padding:9px 0 0!important; margin:0!important }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-user button {
+      color:var(--ws-text)!important; border-color:var(--ws-line)!important; background:var(--ws-surface)!important;
+      min-height:44px!important; font-size:13px!important;
+    }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-group-title {
+      font-family:var(--ws-font)!important; letter-spacing:normal!important; text-align:start!important; padding-inline:6px!important;
+    }
+    .ws-staff #gcStaffMobileDrawer .gc-staff-mobile-module-group-items button:last-child:nth-child(odd) {
+      grid-column:1/-1!important;
+    }
   }
   @media(max-width:1120px) {
     .ws-staff { --ws-gap:12px; --ws-pad:16px }
@@ -862,32 +1021,29 @@
     .ws-staff .ws-modes-body { flex-direction:row!important; gap:24px!important; padding:16px 0!important }
     .ws-staff .ws-legend { max-width:290px!important }
     .ws-staff .ws-stat { grid-template-columns:28px minmax(0,1fr)!important; gap:4px 8px!important; padding:12px!important }
-    .ws-staff .ws-stat .ws-mark { grid-row:auto!important; width:28px!important; height:28px!important }
+    .ws-staff .ws-stat .ws-mark { width:28px!important; height:31px!important; border-radius:10px!important }
     .ws-staff .ws-stat .ws-icon { width:17px!important; height:17px!important }
-    .ws-staff .ws-stat .ws-value { grid-column:1/-1!important }
+    .ws-staff .ws-stat .ws-value { grid-column:2/-1!important }
     .ws-staff .ws-stat-label { font-size:12.5px!important }
   }
   @media (max-width:650px) {
     .ws-staff { --ws-gap:12px; --ws-pad:13px; --ws-radius:15px }
     .ws-staff .gc-main > #view { padding-top:13px!important }
-    .ws-staff .gc-main .tower-hero { padding:16px!important; min-height:140px!important; align-items:flex-start!important }
+    .ws-staff .gc-main .tower-hero { padding:14px 16px!important; min-height:98px!important; align-items:center!important }
     .ws-staff .tower-hero .ws-welcome { width:100%!important }
     .ws-staff .gc-main .tower-hero::before {
-      width:72%!important; inset-inline-end:0!important;
+      width:61%!important; inset-inline-end:0!important;
       background:linear-gradient(var(--ws-fade),#0b2942 0%,rgba(11,41,66,.94) 19%,rgba(11,41,66,.11) 41%,transparent 58%),
         var(--ws-port) 10% center / cover no-repeat!important;
     }
-    .ws-staff .tower-hero .ws-welcome h1 { font-size:23px!important; margin:7px 0 13px!important; max-width:60%!important }
+    .ws-staff .tower-hero .ws-welcome h1 { font-size:23px!important; margin:5px 0 0!important; max-width:60%!important }
     .ws-staff .ws-welcome .ws-stamp {
       font-size:12px!important; max-width:65%!important; color:#e1f3f7!important; flex-wrap:nowrap!important;
     }
     .ws-staff .ws-welcome .ws-stamp bdi { min-width:0!important; white-space:normal!important }
     .ws-staff .ws-welcome .ws-stamp .ws-icon { flex:none!important }
-    .ws-staff .ws-start { gap:7px!important }
-    .ws-staff .ws-start button { font-size:12px!important; padding:8px 10px!important; gap:5px!important }
-    .ws-staff .ws-start .ws-icon { width:16px!important; height:16px!important }
     .ws-staff .ws-stats { grid-template-columns:repeat(2,minmax(0,1fr))!important; gap:10px!important }
-    .ws-staff .ws-stat { min-height:91px!important; padding:11px 13px!important; gap:6px 9px!important; border-radius:14px!important }
+    .ws-staff .ws-stat { min-height:77px!important; padding:10px 11px!important; gap:1px 9px!important; border-radius:14px!important }
     .ws-staff .ws-value { gap:7px!important; padding-inline-start:2px!important }
     .ws-staff .ws-value bdi { font-size:24px!important }
     .ws-staff .ws-panel { padding:0 13px!important }
@@ -913,19 +1069,13 @@
   }
   @media(max-width:520px) {
     .ws-staff .gc-main .tower-hero { --ws-port:url("/app/staff-photos/logistics-banner-small.webp?v=20261219-logistics-2") }
-    .ws-staff .ws-start button:nth-child(2) .ws-icon { display:none!important }
-    .ws-staff .ws-start button { padding:6px 9px!important }
-    .ws-staff .ws-start button:nth-child(2) { background:#173d59!important }
   }
   @media(max-width:379px) {
     .ws-staff { --ws-gap:10px; --ws-pad:10px }
     .ws-staff .topbar #pageTitle { font-size:15px!important }
-    .ws-staff .topbar .ws-search { padding:0 8px!important; gap:6px!important }
-    .ws-staff .gc-main .tower-hero { padding:14px!important; min-height:132px!important }
+    .ws-staff .gc-main .tower-hero { padding:12px!important; min-height:91px!important }
     .ws-staff .tower-hero .ws-welcome h1 { font-size:20px!important }
-    .ws-staff .ws-start button { font-size:11px!important; padding:5px 8px!important }
-    .ws-staff .ws-start .ws-icon { display:none!important }
-    .ws-staff .ws-stat { padding:10px!important; gap:5px 7px!important; min-height:86px!important }
+    .ws-staff .ws-stat { padding:9px!important; gap:2px 7px!important; min-height:76px!important }
     .ws-staff .ws-stat-label { font-size:11.5px!important }
     .ws-staff .ws-panel { padding:0 11px!important }
     .ws-staff .ws-donut { width:107px!important; height:107px!important }
@@ -940,11 +1090,10 @@
 
 @layer staff-workspace {
   .ws-staff .ws-search .ws-search-short { display:none!important }
-  @media(max-width:450px), (min-width:1051px) and (max-width:1320px) {
+  @media(min-width:1051px) and (max-width:1320px) {
     .ws-staff .topbar .ws-search span:not(.ws-search-short) { display:none!important }
     .ws-staff .topbar .ws-search .ws-search-short { display:inline!important }
   }
-  @media(max-width:365px){ .ws-staff .topbar .ws-search .ws-search-short { font-size:11px!important } }
   .ws-staff:has(#gcModal,#gcInvoiceModal,#glModal) .topbar #gcStaffAiButton { display:none!important }
   /* Modal search is isolated from forms and from scanner shortcuts. */
   .ws-staff dialog.ws-finder {
@@ -981,6 +1130,103 @@
   .ws-staff .ws-results .ws-icon-next { margin-inline-start:auto!important; color:var(--ws-muted)!important; width:16px!important; height:16px!important }
   .ws-staff .ws-results small { color:var(--ws-muted)!important; display:block!important; font-size:13px!important; font-weight:500!important }
   .ws-staff .ws-results span { min-width:0!important; overflow-wrap:anywhere!important }
+
+  /* Reuse the same disclosure on long action bars. Without the enhancement
+     script, the original controls remain visible and usable. */
+  .ws-staff #app #view .actions .ws-fold,
+  .ws-staff #app #view .gcs-filter .ws-fold {
+    display:inline-flex!important; align-items:center!important; justify-content:center!important;
+    background:var(--ws-panel)!important; border:1px solid var(--ws-line)!important;
+    color:var(--ws-brand)!important; font:650 14px/1.5 var(--ws-font)!important; gap:9px!important;
+    border-radius:12px!important; box-shadow:none!important; min-height:44px!important;
+    padding:9px 14px!important; cursor:pointer!important; width:auto!important; white-space:normal!important;
+  }
+  .ws-staff #app #view .ws-fold:is([aria-expanded=true],:hover) { background:var(--ws-wash)!important }
+  .ws-staff #app #view .ws-fold .ws-icon-next {
+    width:16px!important; height:16px!important; transform:rotate(90deg)!important;
+  }
+  .ws-staff #app #view .ws-fold[aria-expanded=true] .ws-icon-next { transform:rotate(-90deg)!important }
+  .ws-staff #app #view .ws-fold bdi:not([hidden]) {
+    font:700 13px/1.5 var(--ws-font)!important; background:var(--ws-wash)!important; color:var(--ws-brand)!important;
+    min-width:22px; border-radius:6px;
+  }
+  .ws-staff #app #view #financeTop .actions[data-ws-open=false] > :is(#monthlyReportBtn,#finBackupBtn,.gc-biz-open),
+  .ws-staff #app #view .customer-control-hero[data-ws-open=false] .gc-more-tools {
+    display:none!important;
+  }
+  .ws-staff #app #view :is(.customer-control-hero,.gcs-directory) [data-ops-entry] {
+    display:contents!important;
+  }
+  .ws-staff #app #view :is(.customer-control-hero,#financeTop) .actions .btn { min-height:46px!important }
+  .ws-staff #app #view .gcs-directory { margin-top:0!important }
+  .ws-staff #app #view .gcs-directory .gcs-load-row {
+    border-radius:0!important; padding-block:13px!important; min-height:76px!important;
+    font:600 14px/1.5 var(--ws-font)!important;
+  }
+  .ws-staff #app #view .gcs-directory .gcs-load-row:hover { background:var(--ws-surface)!important }
+  .ws-staff #app #view .gcs-load-row .gl-code { font-weight:700!important }
+  .ws-staff #app #view .gcs-load-row small { font-weight:500!important }
+  .ws-staff #app #view .gcs-load-row .gcs-sent { font-size:12px!important }
+  .ws-staff #app #view .gcs-load-row .gcs-state { font:600 12px/1.55 var(--ws-font)!important }
+  .ws-staff #app #view .customer-control-toolbar {
+    display:grid!important; align-items:center!important; grid-template-columns:minmax(150px,2fr) repeat(2,minmax(135px,1fr)) auto!important;
+    gap:9px!important; background:transparent!important; margin:0 0 10px!important; padding:0!important; border:0!important;
+  }
+  /* 16px: with a smaller text an iPhone zooms the page when the field is tapped. */
+  .ws-staff #app #view .customer-control-toolbar .field {
+    min-width:0!important; width:100%!important; min-height:46px!important; margin:0!important;
+    color:var(--ws-text)!important; background-color:var(--ws-panel)!important; border-radius:12px!important;
+    padding:8px 12px!important; font:500 16px/1.55 var(--ws-font)!important;
+  }
+  .ws-staff #app #view .customer-control-toolbar .toolbar-note {
+    color:var(--ws-muted)!important; font-size:13px!important; white-space:normal!important;
+  }
+  /* While it has nothing to say, the note beside the search takes no column, and its empty row (one gap high) no room. */
+  .ws-staff #app #view .customer-control-toolbar:has(.toolbar-note:empty) { grid-template-columns:minmax(150px,2fr) repeat(2,minmax(135px,1fr))!important; margin-bottom:1px!important }
+  .ws-staff #app #view .customer-control-toolbar .toolbar-note:empty { grid-column:1/-1!important; min-height:0!important; padding:0!important }
+  @media(max-width:870px),(min-width:901px) and (max-width:1150px) {
+    .ws-staff #app #view .customer-control-toolbar:is(*,:has(.toolbar-note:empty)) {
+      grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    }
+    .ws-staff #app #view .customer-control-toolbar :is(#customerSearch,.toolbar-note) { grid-column:1/-1!important }
+  }
+  @media(max-width:359px) {
+    .ws-staff #app #view .customer-control-toolbar:is(*,:has(.toolbar-note:empty)) { grid-template-columns:minmax(0,1fr)!important }
+  }
+  .ws-staff #app #view .gcs-directory-actions .btn {
+    font:600 14px/1.5 var(--ws-font)!important; padding:8px 13px!important;
+    border-radius:11px!important; border:1px solid var(--ws-line)!important; box-shadow:none!important;
+    color:var(--ws-text)!important; background:var(--ws-surface)!important;
+  }
+  .ws-staff #app #view .gcs-directory-actions .btn:hover {
+    color:var(--ws-brand)!important; background:var(--ws-wash)!important;
+  }
+  @media(min-width:801px) {
+    .ws-staff #app #view .gcs-directory .gcs-filter .ws-fold { display:none!important }
+  }
+  @media(max-width:800px) {
+    .ws-staff #app #view .gcs-directory header h2 {
+      position:absolute!important; width:1px!important; height:1px!important;
+      clip-path:inset(50%)!important; overflow:hidden!important; white-space:nowrap!important;
+    }
+    .ws-staff #app #view .gcs-directory-actions { width:100%!important; display:flex!important; gap:6px!important }
+    .ws-staff #app #view .gcs-directory-actions .btn {
+      width:auto!important; flex:1 1 auto!important; font-size:13px!important; padding:8px 9px!important;
+    }
+    .ws-staff #app #view .gcs-filter[data-ws-open] {
+      grid-template-columns:minmax(0,1fr) auto!important; margin-top:10px!important;
+    }
+    .ws-staff #app #view .gcs-filter[data-ws-open=false] select { display:none!important }
+    .ws-staff #app #view .gcs-filter[data-ws-open=true] select { grid-column:1/-1!important }
+    .ws-staff #app #view .gcs-filter .ws-fold { padding-inline:10px!important; gap:6px!important }
+    .ws-staff #app #view #financeTop .actions .ws-fold {
+      grid-column:1/-1!important; width:100%!important; min-height:46px!important;
+    }
+  }
+  @media(max-width:359px) {
+    .ws-staff #app #view .gcs-directory-actions .btn { font-size:12px!important; padding-inline:6px!important }
+    .ws-staff #app #view .gcs-filter .ws-fold { padding-inline:8px!important; font-size:13px!important }
+  }
 
   /* Route and warehouse chooser. Use an 8:5 frame on every branch card and thumbnail. */
   .ws-staff #view .ws-hub { padding:0!important; margin:0!important }
@@ -1134,6 +1380,7 @@
   .ws-staff #view .ws-cargo .gl-open-btn .ws-icon { grid-area:1/2/4/3!important; color:var(--ws-brand)!important }
   .ws-staff #view .ws-cargo .gl-ops { align-items:stretch!important; gap:7px!important }
   .ws-staff #view .ws-cargo :is(.gl-ops,.section-head .actions) > button { min-height:44px!important }
+  .ws-staff #view .ws-cargo .gl-ops > [data-ops-entry] { display:contents!important }
   .ws-staff #view .ws-cargo .ws-more-tools { display:none!important }
   .ws-staff #view .ws-cargo .ws-extra { display:contents!important }
   .ws-staff #view .ws-cargo .ws-extra > button { min-height:44px!important }
@@ -1190,15 +1437,17 @@
       margin:0!important; width:100%!important; min-width:0!important; padding:7px 9px!important; height:auto!important;
       font-size:13px!important; line-height:1.48!important; border-radius:10px!important;
     }
-    .ws-staff #view .ws-cargo .ws-extra,.ws-staff #view .ws-cargo .gl-ops button:last-child:nth-child(odd) { grid-column:1/-1!important }
+    .ws-staff #view .ws-cargo .ws-extra,.ws-staff #view .ws-cargo :is(.gl-ops,.ws-extra) > button:last-child:nth-child(odd) { grid-column:1/-1!important }
     .ws-staff #view .ws-cargo > .section-head .actions[data-work-load] { display:flex!important; flex-flow:row wrap!important; width:100%!important }
     .ws-staff #view .ws-cargo .actions[data-work-load] button { flex:1 1 calc(50% - 7px)!important; min-width:0!important; margin:0!important; line-height:1.48!important }
     .ws-staff #view .ws-cargo .actions[data-work-load] > .btn.primary { flex-basis:100%!important }
     .ws-staff #view .ws-cargo .actions[data-work-load] > .ws-more-tools + .ws-extra { flex:1 0 100%!important }
-    .ws-staff #view .ws-cargo .ws-extra > button:last-child:nth-child(odd) { grid-column:1/-1!important }
     .ws-staff #view .ws-cargo :is(.gl-ops,[data-work-load]) > .ws-more-tools {
       grid-column:1/-1!important; display:flex!important; align-items:center!important; justify-content:space-between!important;
       padding-inline:13px!important; background:transparent!important; color:var(--ws-brand)!important; border:1px solid var(--ws-line)!important;
+    }
+    .ws-staff #view .ws-cargo .gl-ops:has(> [data-ops-entry]>button:only-child) > .ws-more-tools:nth-child(even) {
+      grid-column:auto!important; gap:5px!important; padding-inline:8px!important;
     }
     .ws-staff #view .ws-cargo .ws-more-tools[aria-expanded=true] .ws-icon-next { transform:rotate(90deg)!important }
     .ws-staff #view .ws-cargo .ws-more-tools[aria-expanded=false] + .ws-extra { display:none!important }
@@ -1245,7 +1494,7 @@
   .ws-staff #view[data-gc-view=overview] > :is(.gc-dashboard-quick,.gc-dashboard-priority,[data-biz-tools]) {
     padding:17px 20px!important; line-height:1.5!important;
   }
-  .ws-staff #view .gc-dashboard-quick h2,.ws-staff #view .gc-dashboard-priority h3,.ws-staff #view [data-biz-tools]::before {
+  .ws-staff #view .gc-dashboard-quick h2,.ws-staff #view .gc-dashboard-priority h3 {
     color:var(--ws-text)!important; font:700 17px/1.5 var(--ws-font)!important; text-align:start!important;
     padding:0!important; margin:0!important;
   }
@@ -1264,7 +1513,7 @@
   }
   .ws-staff #view .tower-clear > b { color:var(--ws-brand)!important; background:var(--ws-wash)!important; width:30px!important; height:30px!important }
   .ws-staff #view .tower-clear span { color:var(--ws-muted)!important; font-size:14px!important; line-height:1.6!important }
-  .ws-staff #view .gc-dashboard-quick .tower-hero-actions,.ws-staff #view [data-biz-tools] {
+  .ws-staff #view .gc-dashboard-quick .tower-hero-actions {
     display:grid!important; grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))!important;
     gap:10px!important; align-items:stretch!important;
   }
@@ -1272,15 +1521,45 @@
     padding:0!important; border:0!important; margin:12px 0 0!important;
     background:transparent!important; box-shadow:none!important;
   }
-  .ws-staff #view [data-biz-tools] { grid-template-columns:repeat(4,minmax(0,1fr))!important }
-  .ws-staff #view [data-biz-tools]::before { display:block!important; content:attr(aria-label)!important; grid-column:1/-1!important }
-  .ws-staff #view :is(.gc-dashboard-quick .tower-hero-actions,[data-biz-tools]) button {
+  .ws-staff #view [data-biz-tools] {
+    display:grid!important; grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr))!important;
+    gap:16px!important; align-items:start!important;
+  }
+  .ws-staff #view .ws-tool-set { min-width:0!important }
+  .ws-staff #view .ws-tool-set:not(:has(>button)) { display:none!important }
+  .ws-staff #view .ws-tool-set h2 {
+    display:flex!important; align-items:center!important; gap:9px!important; color:var(--ws-brand)!important;
+    font:700 15px/1.6 var(--ws-font)!important; margin:0 0 7px!important; padding:0 5px!important;
+  }
+  .ws-staff #view .ws-tool-set h2 .ws-icon { width:18px!important; height:18px!important }
+  .ws-staff #view [data-biz-tools] .ws-tool-set button {
+    display:flex!important; gap:8px!important; justify-content:space-between!important; align-items:center!important;
+    width:100%!important; min-height:46px!important; padding:9px 7px!important; margin:0!important;
+    text-align:start!important; line-height:1.55!important; font:600 14px/1.55 var(--ws-font)!important;
+    white-space:normal!important; background:transparent!important; color:var(--ws-text)!important;
+    border:none!important; border-radius:8px!important; box-shadow:none!important;
+  }
+  .ws-staff #view [data-biz-tools] .ws-tool-set button::after {
+    content:""!important; width:7px; height:7px; border-block-start:1.5px solid var(--ws-muted);
+    border-inline-end:1.5px solid var(--ws-muted); transform:rotate(45deg); flex:none; margin-inline-end:3px;
+  }
+  html[dir=rtl] .ws-staff #view .ws-tool-set button::after { transform:rotate(-45deg) }
+  .ws-staff #view [data-biz-tools] .ws-tool-set button:is(:hover,:focus-visible,.gb-attention) {
+    color:var(--ws-brand)!important; background:var(--ws-wash)!important;
+  }
+  @media (max-width:685px) {
+    .ws-staff #view [data-biz-tools] { grid-template-columns:minmax(0,1fr)!important; gap:12px!important }
+    .ws-staff #view .ws-tool-set:has(~ .ws-tool-set>button) {
+      padding-bottom:10px!important; border-bottom:1px solid var(--ws-line)!important;
+    }
+  }
+  .ws-staff #view .gc-dashboard-quick .tower-hero-actions button {
     min-height:48px!important; width:100%!important; height:auto!important; padding:9px 12px!important; margin:0!important;
     border:1px solid var(--ws-line)!important; border-radius:11px!important; box-shadow:none!important;
     background:var(--ws-surface)!important; color:var(--ws-text)!important; font-size:13.5px!important;
     font-weight:590!important; line-height:1.55!important; white-space:normal!important; text-align:center!important;
   }
-  .ws-staff #view :is(.gc-dashboard-quick .tower-hero-actions,[data-biz-tools]) button:is(:hover,.primary,.gb-attention) {
+  .ws-staff #view .gc-dashboard-quick .tower-hero-actions button:is(:hover,.primary,.gb-attention) {
     color:var(--ws-brand)!important; background:var(--ws-wash)!important; border-color:var(--ws-brand)!important;
   }
   .ws-staff #view :is(.section-head,.card-head) { border-color:var(--ws-line)!important }
@@ -1319,11 +1598,11 @@
   .ws-staff #view .gc-live-wh-hero-actions .btn.primary { color:#073138!important; background:#60ecda!important; border-color:transparent!important }
   @media(max-width:760px) {
     .ws-staff #view[data-gc-view=overview] > :is(.gc-dashboard-quick,.gc-dashboard-priority,[data-biz-tools]) { padding:13px!important }
-    .ws-staff #view .gc-dashboard-quick .tower-hero-actions,.ws-staff #view [data-biz-tools] {
+    .ws-staff #view .gc-dashboard-quick .tower-hero-actions {
       grid-template-columns:repeat(2,minmax(0,1fr))!important; gap:8px!important;
     }
-    .ws-staff #view .gc-dashboard-quick h2,.ws-staff #view .gc-dashboard-priority h3,.ws-staff #view [data-biz-tools]::before { font-size:15px!important }
-    .ws-staff #view :is(.gc-dashboard-quick .tower-hero-actions,[data-biz-tools]) button {
+    .ws-staff #view .gc-dashboard-quick h2,.ws-staff #view .gc-dashboard-priority h3 { font-size:15px!important }
+    .ws-staff #view .gc-dashboard-quick .tower-hero-actions button {
       min-height:45px!important; padding:8px 6px!important; font-size:12.5px!important;
     }
     .ws-staff #view :is(.section-head,.customer-control-hero) p { font-size:13px!important }
@@ -1334,7 +1613,7 @@
     .ws-staff #view :is(.gc-live-wh-hero-actions,.customer-control-hero .actions,.gc-fin-heading .actions,.gc-fin-links) .btn {
       width:100%!important; grid-column:auto!important; padding:8px 7px!important; min-width:0!important; height:auto!important;
     }
-    .ws-staff #view :is(.gc-live-wh-hero-actions,.customer-control-hero .actions,.gc-fin-heading .actions,[data-biz-tools]) .btn:last-child:nth-of-type(odd) {
+    .ws-staff #view :is(.gc-live-wh-hero-actions,.customer-control-hero .actions,.gc-fin-heading .actions) .btn:last-child:nth-of-type(odd) {
       grid-column:1/-1!important;
     }
   }

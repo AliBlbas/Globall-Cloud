@@ -34,12 +34,15 @@ try {
     }
   });
   page.setDefaultTimeout(6000);
+  await page.locator('[data-ws-space=follow]').click();
   await page.locator('.gc-dashboard-quick').waitFor();
+  await page.locator('[data-ws-space=reports]').click();
   const kpi = label=>page.locator('.tower-kpis .kpi').filter({hasText:label}).locator('strong');
   assert.equal(await kpi('کۆی بارەکان').innerText(),'—','Pending shipments must not display zero');
   assert.equal(await kpi('ئاگاداریی نەخوێندراوەی ستاف').innerText(),'—','Pending alerts must not display zero');
   assert.ok(await page.locator('[data-process-in-app-outbox]').isDisabled());
   assert.equal(await page.locator('.gc-dashboard-health').count(),0,'Pending does not mean failed');
+  await page.locator('[data-ws-space=daily]').click();
   await page.locator('.ws-board [aria-pressed]').first().waitFor();
   await page.locator('.ws-board').evaluate(el=>el.dataset.testRetained='yes');
   shipments.release();
@@ -49,8 +52,11 @@ try {
   assert.equal(calls.filter(x=>x==='shipments').length,1,'One read supplies both the board and stages');
   assert.equal(await page.locator('.ws-board').getAttribute('data-test-retained'),'yes','Progressive data must not rebuild the cargo board');
   alerts.release();
+  await page.locator('[data-ws-space=follow]').click();
   await page.locator('.gc-followup-action').filter({hasText:'OVERVIEW ALERT'}).waitFor();
+  await page.locator('[data-ws-space=daily]').click();
   await page.locator('.ws-notice').waitFor();
+  await page.locator('[data-ws-space=reports]').click();
   assert.equal(await kpi('ئاگاداریی نەخوێندراوەی ستاف').innerText(),'1');
   assert.equal(await kpi('کۆی نرخی بارەکان').innerText(),'—');
   logs.release();
@@ -72,6 +78,7 @@ try {
     tab:'overview',width:390,
     overrides:{'fn:staff-auth-verify':{authorized:true,staff:{...staffProfile(),role:'warehouse',branch:'dubai'}}}
   });
+  await signedIn.page.locator('[data-ws-space=reports]').click();
   await signedIn.page.locator('.tower-kpis').waitFor();
   assert.equal(await signedIn.page.locator('[data-process-in-app-outbox]').count(),0);
   assert.ok(!signedIn.seen.some(x=>x.includes('view=account_summary') || x.includes('?kind=finance') || x.includes('?kind=outbox') || x.includes('?kind=log')));

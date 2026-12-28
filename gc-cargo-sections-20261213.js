@@ -204,6 +204,7 @@
     function fill() {
       input.value=filters.query;
       for (const key of keys) find(key).value=filters[key];
+      box.dispatchEvent(new Event('gc:directoryfilters'));
     }
     function draw() {
       if (!current()) return;

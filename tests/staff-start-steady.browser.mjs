@@ -71,6 +71,7 @@ try {
     });
     await page.reload();
     await page.waitForFunction(() => window.__gcStaffEnhancementsLoaded === true);
+    if (tab === 'overview') await page.locator('[data-ws-space=tools]').click();
     const button = page.locator(name).first();
     await button.scrollIntoViewIfNeeded();
     const words = await button.textContent(), box = await button.boundingBox();
@@ -85,6 +86,27 @@ try {
     await context.close();
   }
   console.log('A button works when its count arrives under the finger.');
+
+  // The console can be drawn before the script that talks to the server is there. The counts wait for it.
+  const early = await staffPage(browser, { tab: 'overview', overrides, width: 1280 });
+  const held = Promise.withResolvers();
+  await early.page.route(url => url.pathname === '/gc-staff-cargo-loads-20261211.js', async route => {
+    await held.promise;
+    await route.fallback();
+  });
+  for (const [asked, count] of [['?warehouse_count=1', 2], ['?case_count=1', 3]]) {
+    await early.page.route(url => url.search === asked, route => route.fulfill({ json: { ok: true, count }, headers: { 'access-control-allow-origin': '*' } }));
+  }
+  await early.page.reload({ waitUntil: 'commit' });
+  await early.page.locator('[data-open-care=list]').waitFor({ state: 'attached' });
+  held.resolve();
+  for (const [name, count] of [['[data-biz=warehouse]', 2], ['[data-open-care=list]', 3]]) {
+    await early.page.waitForFunction(([target, number]) => document.querySelector(target)?.textContent.endsWith(' · ' + number), [name, count], { timeout: 5000 })
+      .catch(async () => assert.fail(`${name} says "${await early.page.locator(name).first().textContent()}": its count was not asked for again`));
+  }
+  assert.deepEqual(early.errors, []);
+  await early.context.close();
+  console.log('The counts arrive when the console is drawn before its last script.');
 
   // A header file that never arrives must not hide the section for long.
   const { page, context } = await open(375);

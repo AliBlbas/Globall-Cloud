@@ -425,7 +425,7 @@ async function numbers() {
 // From the saved phone list one tap goes on to the accounts.
 async function fromPhones() {
   await started();
-  await page.locator('.customer-control-hero .gc-more').click();
+  await page.locator('.customer-control-hero .ws-fold').click();
   await hero('phones').click();
   await q('[data-gco-paste]').fill('GC-503 0750 000 0503');
   await q('[data-gco-preview]').click();
@@ -609,7 +609,10 @@ async function allCustomers() {
 async function home() {
   const priority = () => page.locator('.gc-dashboard-priority');
   const line = () => priority().locator('[data-gco-open=accounts]');
+  const notice = () => page.locator('.ws-notice');
   await started({tab: 'overview'});
+  // The first screen says that something waits, and one tap leads to it.
+  await notice().click();
   await line().waitFor();
   // Everybody with goods and no used account, without 502: that link is still valid.
   assert.equal(await words(line()), 'هەژمار بۆ کڕیاران 5 کڕیار کاڵایان هەیە و بەستەری هەژماریان بۆ نەنێردراوە. ←');
@@ -651,10 +654,13 @@ async function home() {
   await closeList();
   await priority().getByText('لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.').waitFor();
   assert.equal(await line().count(), 0);
+  await notice().waitFor({state: 'detached'});
   await finish();
   // Nobody else is asked, and nobody else sees it.
   await started({tab: 'overview', overrides: {'fn:staff-auth-verify': {authorized: true, staff: {...staffProfile(), role: 'admin'}}}});
+  await page.locator('[data-ws-space=follow]').click();
   await priority().getByText('لە داتای ئێستا هیچ کاری فۆری نەدۆزرایەوە.').waitFor();
+  assert.equal(await notice().count(), 0);
   assert.deepEqual(calls, []);
   assert.equal(await line().count(), 0);
   const appeared = await page.evaluate(async () => {
@@ -695,7 +701,7 @@ async function looks() {
     assert.deepEqual(await page.evaluate(unreadableIn, '#gcoModal'), [], where + ' readable');
     // The window looks like the page it opens from: one colour for the main button, no white boxes in the dark.
     const paint = l => l.evaluate(e => { const c = getComputedStyle(e); return [c.backgroundImage, c.backgroundColor, c.color]; });
-    const main = page.locator('.customer-control-hero .btn.primary'), other = page.locator('.customer-control-hero .gc-more');
+    const main = page.locator('.customer-control-hero .btn.primary'), other = page.locator('#customerScanner');
     assert.deepEqual(await paint(send(504)), await paint(main), where + ' main button');
     for (const plain of [q('[data-gco-close]'), q('[data-gca-send]:not(.primary)').first(), q('[data-gco-open=invites]')]) assert.deepEqual(await paint(plain), await paint(other), where + ' other buttons');
     const text = await q('.gco-modal').evaluate(el => {

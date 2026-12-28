@@ -45,8 +45,7 @@
     const side = document.querySelector('.gc-side');
     const topActions = document.querySelector('.top-actions');
     if (!side || !topActions || document.getElementById('gcStaffMobileDock')) return false;
-    const quick = dockTabs();
-    if (!quick.every(([tab]) => findNav(tab))) return false;
+    if (!dockTabs().length) return false;
 
     const backdrop = document.createElement('div');
     backdrop.className = 'gc-staff-mobile-backdrop';
@@ -88,12 +87,11 @@
     userMeta.textContent = 'Staff Operating System';
     userLabel.append(userName, userMeta);
     user.appendChild(userLabel);
-    const logoutOriginal = document.getElementById('logoutBtn');
-    if (logoutOriginal) {
+    if (document.getElementById('logoutBtn')) {
       const logout = document.createElement('button');
       logout.type = 'button';
       logout.textContent = 'چوونەدەرەوە';
-      logout.addEventListener('click', () => logoutOriginal.click());
+      logout.addEventListener('click', () => document.getElementById('logoutBtn')?.click());
       user.appendChild(logout);
     }
     drawer.appendChild(user);
@@ -103,25 +101,33 @@
     dock.id = 'gcStaffMobileDock';
     dock.setAttribute('aria-label', 'ناوبەری خێرای ستاف');
 
-    quick.forEach(([tab, label, icon]) => {
-      if (tab === 'finance') label = window.gcStaffFinanceLocale?.t('finance') || label;
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.mobileTab = tab;
-      button.setAttribute('aria-label', label);
-      const graphic = document.createElement('span');
-      graphic.className = 'gc-staff-mobile-icon';
-      graphic.innerHTML = iconMarkup[icon];
-      const caption = document.createElement('span');
-      caption.className = 'gc-staff-mobile-label';
-      caption.textContent = label;
-      button.append(graphic, caption);
-      button.addEventListener('click', () => {
-        void navigate(tab);
-        setTimeout(sync, 60);
+    let dockSignature = '';
+    function renderDock() {
+      const quick = dockTabs();
+      const signature = quick.map(([tab]) => tab).join('|');
+      if (signature === dockSignature) return;
+      dockSignature = signature;
+      dock.replaceChildren();
+      quick.forEach(([tab, label, icon]) => {
+        if (tab === 'finance') label = window.gcStaffFinanceLocale?.t('finance') || label;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.mobileTab = tab;
+        button.setAttribute('aria-label', label);
+        const graphic = document.createElement('span');
+        graphic.className = 'gc-staff-mobile-icon';
+        graphic.innerHTML = iconMarkup[icon];
+        const caption = document.createElement('span');
+        caption.className = 'gc-staff-mobile-label';
+        caption.textContent = label;
+        button.append(graphic, caption);
+        button.addEventListener('click', () => {
+          void navigate(tab);
+          setTimeout(sync, 60);
+        });
+        dock.appendChild(button);
       });
-      dock.appendChild(button);
-    });
+    }
 
     const menu = document.createElement('button');
     menu.type = 'button';
@@ -144,6 +150,7 @@
       const groups = sections.map((section) => ({
         title: (section.querySelector(':scope > .nav-group-title')?.textContent
           || section.getAttribute('aria-label') || 'بەشەکان').trim(),
+        fold: section.tagName === 'DETAILS',
         buttons: [...section.querySelectorAll(':scope > .nav-btn[data-tab]')],
       })).filter((group) => group.buttons.length);
       return groups.length ? groups : [{ title: 'هەموو بەشەکان', buttons: navButtons() }];
@@ -153,16 +160,18 @@
       const groups = drawerGroups();
       const all = groups.flatMap((group) => group.buttons);
       const signature = groups.map((group) => (
-        group.title + ':' + group.buttons.map((button) => button.dataset.tab + ':' + labelOf(button)).join('|')
+        group.title + ':' + group.fold + ':' + group.buttons.map((button) => button.dataset.tab + ':' + labelOf(button)).join('|')
       )).join('||');
       if (signature !== drawerSignature) {
         drawerSignature = signature;
+        const expanded = !!moduleGrid.querySelector('details[open]');
         moduleGrid.replaceChildren();
         groups.forEach((group) => {
-          const section = document.createElement('section');
+          const section = document.createElement(group.fold ? 'details' : 'section');
+          if (group.fold) section.open = expanded || group.buttons.some(button => button.classList.contains('active'));
           section.className = 'gc-staff-mobile-module-group';
 
-          const title = document.createElement('div');
+          const title = document.createElement(group.fold ? 'summary' : 'div');
           title.className = 'gc-staff-mobile-module-group-title';
           title.textContent = group.title;
           section.appendChild(title);
@@ -201,11 +210,24 @@
       sync();
     }
 
+    let previousTab;
     function sync() {
       const active = document.querySelector('.gc-side .nav-btn.active')?.dataset.tab || 'overview';
+      // Show a deep-linked branch in the navigation, but respect a manual
+      // collapse when a badge or other live content refreshes.
+      if (previousTab !== active) {
+        previousTab = active;
+        const branch = findNav(active)?.closest('details.nav-group');
+        if (branch) {
+          branch.open = true;
+          const sheet = moduleGrid.querySelector('details');
+          if (sheet) sheet.open = true;
+        }
+      }
       [...dock.querySelectorAll('[data-mobile-tab]'), ...moduleGrid.querySelectorAll('[data-mobile-tab]')].forEach((button) => {
         const isDock = Boolean(button.closest('.gc-staff-mobile-dock'));
         const isActive = button.dataset.mobileTab === active
+          || (isDock && button.dataset.mobileTab === 'shipments' && active.startsWith('loads-'))
           || (isDock && button.dataset.mobileTab === 'warehouses' && active.startsWith('wh-'))
           || (isDock && button.dataset.mobileTab === 'requests' && active === 'alerts');
         button.classList.toggle('active', isActive);
@@ -216,7 +238,9 @@
 
     function open() {
       drawer.hidden = false;
+      drawer.removeAttribute('aria-hidden');
       drawer.scrollTop = 0;
+      moduleGrid.scrollTop = 0;
       drawer.classList.add('open');
       backdrop.classList.add('open');
       menu.setAttribute('aria-expanded', 'true');
@@ -243,7 +267,7 @@
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !drawer.hidden) close();
       if (event.key === 'Tab' && !drawer.hidden) {
-        const focusables = [...drawer.querySelectorAll('button:not(:disabled)')];
+        const focusables = [...drawer.querySelectorAll('summary, button:not(:disabled)')].filter(el => el.getClientRects().length);
         if (!focusables.length) return;
         const first = focusables[0], last = focusables[focusables.length - 1];
         if (event.shiftKey && document.activeElement === first) {
@@ -255,7 +279,21 @@
     });
 
     let observedNav = null;
-    const navObserver = new MutationObserver(() => renderDrawer());
+    // Do not copy and compare all of the sidebar buttons for a scan, a
+    // table repaint or an unread-count change. Only nav text/links affect
+    // the drawer. The active class just changes the selected destination.
+    const navObserver = new MutationObserver(changes => {
+      let selected = false;
+      for (const change of changes) {
+        const el = change.target.nodeType === 3 ? change.target.parentElement : change.target;
+        if (!el || el.closest('.nav-badge')) continue;
+        if (change.type === 'attributes') { selected = true; continue; }
+        renderDock();
+        renderDrawer();
+        return;
+      }
+      if (selected) sync();
+    });
     const syncShell = () => {
       const shellExists = Boolean(document.querySelector('.gc-shell'));
       document.body.classList.toggle('gc-staff-mobile-dock-active', shellExists);
@@ -265,6 +303,9 @@
         close(false);
         navObserver.disconnect();
         observedNav = null;
+        userName.textContent = '';
+        drawerSignature = '';
+        moduleGrid.replaceChildren();
         return;
       }
 
@@ -275,17 +316,20 @@
       if (currentNav !== observedNav) {
         navObserver.disconnect();
         observedNav = currentNav;
+        previousTab = null;
+        drawerSignature = '';
+        userName.textContent = document.getElementById('sideName')?.textContent?.trim() || 'Staff';
         if (currentNav) navObserver.observe(currentNav, {childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['class']});
       }
+      renderDock();
       renderDrawer();
-      sync();
     };
 
     // Login/logout replaces the whole app shell; rebind the dock to the new nav
     // instead of keeping stale references to detached sidebar nodes.
     const appRoot = document.getElementById('app') || document.body;
     const shellObserver = new MutationObserver(() => syncShell());
-    shellObserver.observe(appRoot, {childList:true,subtree:true});
+    shellObserver.observe(appRoot, {childList:true});
     syncShell();
     window.addEventListener('beforeunload', () => {
       compact.removeEventListener('change', onLayoutChange);

@@ -119,23 +119,30 @@ async function firstScreen() {
   assert.ok(at.page < 6500, 'forty short cards: ' + at.page);
   const height = await rows().nth(5).evaluate(e => e.offsetHeight);
   assert.ok(height <= 104, 'a customer without loads takes two lines: ' + height);
-  // One coloured button; what is not needed every day waits under "more".
+  // One coloured button; what is not needed every day waits in one group.
   assert.deepEqual(await hero('.btn.primary:visible').allInnerTexts(), ['+ کڕیاری نوێ']);
   const visible = async () => (await hero('button:visible').allInnerTexts()).map(t => t.trim());
-  assert.deepEqual(await visible(), ['+ کڕیاری نوێ', 'هەژمار بۆ کڕیاران', 'زیاتر']);
-  const more = hero('.gc-more');
+  assert.deepEqual(await visible(), ['+ کڕیاری نوێ', '⌁ سکانی GC', 'هەژمار بۆ کڕیاران', 'ڕاپۆرت و ئامرازەکان']);
+  const more = hero('.ws-fold');
   assert.equal(await more.getAttribute('aria-expanded'), 'false');
   await more.click();
   assert.equal(await more.getAttribute('aria-expanded'), 'true');
   const all = await visible();
-  for (const tool of ['سکانی GC', 'دابەزاندنی لیستی بێ هەژمار', 'هاوردەی ژمارەکان', 'هەڵسەنگاندنی گەیاندن']) assert.ok(all.some(t => t.includes(tool)), tool + ' in ' + all);
+  for (const tool of ['دابەزاندنی لیستی بێ هەژمار', 'هاوردەی ژمارەکان', 'هەڵسەنگاندنی گەیاندن']) assert.ok(all.some(t => t.includes(tool)), tool + ' in ' + all);
   await more.click();
-  assert.equal((await visible()).length, 3);
+  assert.equal((await visible()).length, 4);
   assert.equal(await page.locator('#view > [data-ops-entry]').count(), 0, 'no lonely button above the page');
-  // The same on a computer: a table, and every tool in sight.
+  // The same on a computer: a table, and the tools beside the button that opens them.
   await page.setViewportSize({width: 1280, height: 844});
-  assert.equal(await more.isVisible(), false);
-  assert.equal((await visible()).length, 6);
+  assert.equal((await visible()).length, 4);
+  await more.click();
+  assert.equal((await visible()).length, 7);
+  const line = await hero('button:visible').evaluateAll(all => new Set(all.map(e => Math.round(e.getBoundingClientRect().top))).size);
+  assert.equal(line, 1, 'one row');
+  await more.click();
+  // The search row is as wide as the table below it.
+  const [bar, table] = await Promise.all(['#customerSort', '.table-wrap:has(.customer-control-table)'].map(q => page.locator(q).evaluate(e => Math.round(e.getBoundingClientRect().left))));
+  assert.equal(bar, table);
   assert.equal(await page.locator('.customer-control-table').evaluate(e => getComputedStyle(e).display), 'table');
   const wide = {first: await top(rows().first()), height: await rows().nth(5).evaluate(e => e.offsetHeight)};
   assert.ok(wide.first < 520 && wide.height <= 66, JSON.stringify(wide));
@@ -260,7 +267,7 @@ async function oneWindow() {
     await open(103);
     assert.deepEqual((await actions()).slice(0, 2), ['دەستکاری', 'QR / بارکۆد'], role);
     assert.equal(await card('[data-gco-find],[data-customer-bind],[data-customer-delete]').count(), 0, role);
-    assert.equal(await hero('.gc-more:visible').count(), 0, role + ' has few tools: nothing to fold');
+    assert.equal(await hero('.ws-fold').count(), 0, role + ' has few tools: nothing to fold');
     assert.ok(await page.locator('#customerScanner').evaluate(e => e.getClientRects().length > 0), role);
     await finish();
   }
@@ -424,7 +431,7 @@ async function looks() {
     await check('#view', 'list');
     assert.deepEqual(await page.evaluate(wrongBadgesIn, '#customerRows'), [], where + ' badges');
     assert.deepEqual(await page.locator('#customerRows [data-customer-due] bdi').evaluateAll(l => l.filter(e => e.getClientRects().length > 1).map(e => e.textContent)), [], where + ': an amount in one piece');
-    if (await hero('.gc-more').isVisible()) { await hero('.gc-more').click(); await check('.customer-control-hero', 'tools'); }
+    if (await hero('.ws-fold').isVisible()) { await hero('.ws-fold').click(); await check('.customer-control-hero', 'tools'); }
     await row(102).locator('[data-customer]').click();
     await card('[data-profile-count]').waitFor();
     await card('.gc-customer-more summary').click();

@@ -1649,10 +1649,10 @@
     if (!isSuperAdmin()) return;
     const bar = document.querySelector('.customer-control-hero .actions');
     if (!bar || bar.querySelector('[data-gco-open]')) return;
-    const more = bar.querySelector('.gc-more');
-    if (!more) return;
-    more.insertAdjacentHTML('beforebegin', '<button class="btn" type="button" data-gco-open="accounts">هەژمار بۆ کڕیاران</button>');
-    more.nextElementSibling.insertAdjacentHTML('beforeend', '<button class="btn" type="button" data-gco-open="phones" title="هاوردەی ژمارەی مۆبایل لە Excel یان لیست">هاوردەی ژمارەکان</button>');
+    const tools = bar.querySelector('.gc-more-tools');
+    if (!tools) return;
+    bar.querySelector('#customerScanner').insertAdjacentHTML('afterend', '<button class="btn" type="button" data-gco-open="accounts">هەژمار بۆ کڕیاران</button>');
+    tools.insertAdjacentHTML('beforeend', '<button class="btn" type="button" data-gco-open="phones" title="هاوردەی ژمارەی مۆبایل لە Excel یان لیست">هاوردەی ژمارەکان</button>');
   }
 
   document.addEventListener('click', (e) => {

@@ -35,6 +35,7 @@ try {
   }
   await page.setViewportSize({ width: 768, height: 1024 });
   await menu.click();
+  await drawer.locator('summary').click();
   await drawer.locator('[data-mobile-tab="loads-dubai"]').click();
   await page.locator('#view .gl-region-card').waitFor();
   assert.ok(await drawer.isHidden());

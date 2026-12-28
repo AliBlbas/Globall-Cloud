@@ -2300,11 +2300,9 @@
     if (!Array.isArray(r?.items)) throw new Error('لیستی کڕیارەکان بە تەواوی نەگەیشت.');
     const top=isSuperAdmin();
     document.getElementById('view').innerHTML=`<div class="customer-control-hero"><div><h1>کڕیاران</h1><p class="customer-control-kpis" data-directory-count translate="no"></p></div><div class="actions">
-        ${top ? '<button class="btn primary" id="newCustomer">+ کڕیاری نوێ</button><button class="btn gc-more" type="button" aria-expanded="false" aria-controls="customerTools">زیاتر</button>' : ''}
-        <div class="gc-more-tools" id="customerTools" data-ops-entry><button class="btn" id="customerScanner">⌁ Scan GC</button>${top ? '<button class="btn" id="exportUnlinkedCustomers">دابەزاندنی لیستی بێ هەژمار</button>' : ''}</div>
+        ${top ? '<button class="btn primary" id="newCustomer">+ کڕیاری نوێ</button>' : ''}<button class="btn" id="customerScanner">⌁ Scan GC</button>
+        <div class="gc-more-tools" id="customerTools" data-ops-entry>${top ? '<button class="btn" id="exportUnlinkedCustomers">دابەزاندنی لیستی بێ هەژمار</button>' : ''}</div>
       </div></div><div class="customer-control-toolbar"><input class="field" id="customerSearch" type="search" placeholder="گەڕان بە GC / ناو / ژمارە / شار" aria-label="گەڕان بە کڕیار"><select class="field" id="customerStatusFilter" aria-label="فلتەری دۆخی کڕیار"><option value="all">هەموو دۆخەکان</option><option value="active">تەنها چالاک</option><option value="inactive">تەنها ناچالاک</option><option value="linked">Auth linked</option><option value="unlinked">بێ هەژمار (چالاک)</option><option value="inactive-unlinked">ناچالاک و بێ هەژمار</option></select><select class="field" id="customerSort" aria-label="ڕیزکردنی کڕیار"><option value="recent">نوێترین</option><option value="name">ناو</option>${financeAccess ? '<option value="balance">ماوەی زۆرتر</option>' : ''}</select><span class="toolbar-note" id="customerResultCount"></span></div><p data-directory-hint translate="no" hidden></p><div data-directory-activity role="status" translate="no"></div><div class="table-wrap" tabindex="0" role="region" aria-label="کڕیارەکان"><table class="table customer-control-table"><thead><tr><th>GC</th><th>ناو</th><th>پەیوەندی</th><th>بارەکان</th>${financeAccess ? '<th>ماوە</th>' : ''}<th>حالت</th><th>کۆنترۆڵ</th></tr></thead><tbody id="customerRows"></tbody></table></div>`;
-    const more=document.querySelector('.customer-control-hero .gc-more');
-    if (more) more.onclick=()=>more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
     // Search the whole permitted directory. Materialize at most forty table rows,
     // even for a long list of customers with a contact or activation to check.
     const pageSize = 40;
