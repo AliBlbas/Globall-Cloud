@@ -113,7 +113,10 @@ const open = async (browser, site, { width, theme, tab }) => {
 
 const works = [];
 const servers = [];
-const browser = await launchStaffBrowser();
+// Chromium repaints only a part of a page that changed, and the rounded corner on the edge of that
+// part can then be one step of colour different, depending on the timing. Two pictures can only be
+// compared when each page is painted whole.
+const browser = await launchStaffBrowser({ chromiumArgs: ['--disable-partial-raster'] });
 try {
   const off = await serve(works[works.push(build(false)) - 1]);
   servers.push(off);

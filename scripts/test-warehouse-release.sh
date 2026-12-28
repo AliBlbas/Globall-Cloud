@@ -20,7 +20,7 @@ for engine in chromium webkit; do
   for suite in account-navigation staff-start-steady staff-security hardware-scanner scanner-lifecycle barcode-fallback carton-packing cargo-labels staff-printing warehouse-stock warehouse-offline work-queue \
     outbound-loading loading-network cargo-responsive cargo-pricing erbil-receipt erbil-receipt-manifest erbil-weigh erbil-register erbil-network \
     portal-invitations portal-activation customer-inbox staff-inbox portal-erbil-receipt portal-large-account portal-network portal-finance finance-balances finance-receipts customer-journey erbil-instructions \
-    iraq-delivery customer-shortcuts customer-delivery staff-dispatch staff-readability portal-simple portal-address portal-readability public-readability public-pages; do
+    iraq-delivery customer-shortcuts customer-delivery staff-dispatch staff-readability portal-simple portal-address device-alerts portal-settings whatsapp-preferences portal-readability public-readability public-pages; do
     echo "Checking $suite on $engine"
     timeout 180 node "tests/$suite.browser.mjs"
   done
