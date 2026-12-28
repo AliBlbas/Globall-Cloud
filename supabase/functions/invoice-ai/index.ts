@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { assuredUser } from '../_shared/assured-user.ts'
 
 type Json = Record<string, unknown>
 const ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
@@ -16,7 +17,7 @@ async function auth(req:Request){
   const authorization=req.headers.get('authorization')||''
   if(!url||!anon||!secret||!authorization.toLowerCase().startsWith('bearer '))throw new Response(JSON.stringify({error:'Unauthorized'}),{status:401,headers:cors(req)})
   const userClient=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:authorization}}})
-  const u=await userClient.auth.getUser();if(u.error||!u.data.user)throw new Response(JSON.stringify({error:'Unauthorized'}),{status:401,headers:cors(req)})
+  const u=await assuredUser(req, userClient.auth.getUser());if(u.error||!u.data.user)throw new Response(JSON.stringify({error:'Unauthorized'}),{status:401,headers:cors(req)})
   const service=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
   const s=await service.from('staff').select('id,role,is_active').eq('id',u.data.user.id).maybeSingle();if(s.error)throw s.error;if(!s.data?.is_active||!['admin','super_admin','accountant','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations'].includes(String(s.data.role)))throw new Response(JSON.stringify({error:'Staff role required'}),{status:403,headers:cors(req)})
   return {service,staff:s.data}

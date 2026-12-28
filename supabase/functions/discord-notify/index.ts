@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { assuredUser } from '../_shared/assured-user.ts'
 
 type Json = Record<string, unknown>
 
@@ -43,7 +44,7 @@ const authenticateStaff = async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { headers: { Authorization: authorization } },
   })
-  const user = await userClient.auth.getUser()
+  const user = await assuredUser(req, userClient.auth.getUser())
   if (user.error || !user.data.user) throw new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: cors(req) })
 
   const service = serviceClient()
@@ -77,6 +78,8 @@ const color = (severity: string) => ({ critical: 0xED4245, high: 0xFEE75C, succe
 
 const sendToDiscord = async (body: Json, staffName: string) => {
   const webhook = getWebhookUrl()
+  // A changed destination must still match the configured server before a send.
+  await verifyWebhookGuild(webhook)
   const title = text(body.title, 256) || 'Globall Cloud update'
   const eventType = text(body.event_type, 80) || 'site_event'
   const content = text(body.content, 1800)
@@ -116,8 +119,7 @@ const sendToDiscord = async (body: Json, staffName: string) => {
     body: JSON.stringify(payload),
   })
   if (!response.ok) {
-    const message = await response.text().catch(() => '')
-    throw new Error(`Discord webhook returned ${response.status}${message ? `: ${message.slice(0, 240)}` : ''}`)
+    throw new Error(`Discord webhook returned ${response.status}`)
   }
   return { ok: true, server_id: SERVER_ID, event_type: eventType }
 }

@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { assuredUser } from '../_shared/assured-user.ts'
 
 const ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
 const STAFF_ROLES = new Set(['super_admin','admin','accountant','finance','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','delivery','driver'])
@@ -19,7 +20,7 @@ const text = (v:unknown) => v == null ? '' : String(v).trim()
 const finite = (v:unknown) => v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null
 
 const CARGO_CURRENCIES = new Set(['USD','IQD','AED']);
-function normalizeCargoRows(raw, fallbackCode, allowIds) {
+function normalizeCargoRows(raw:unknown, fallbackCode:string, allowIds:boolean) {
   if (!Array.isArray(raw)) throw new Error('Cargo items must be a list');
   if (raw.length > 100) throw new Error('A shipment can contain at most 100 cargo rows');
   return raw.map((entry) => {
@@ -31,7 +32,7 @@ function normalizeCargoRows(raw, fallbackCode, allowIds) {
     if (!/^GC-[A-Z0-9-]{2,30}$/.test(customerCode)) throw new Error('Each cargo item requires a valid GC customer code');
     const id = text(entry.id);
     if (id && (!allowIds || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))) throw new Error('Invalid cargo item id');
-    const number = (value, label, integer) => {
+    const number = (value:unknown, label:string, integer:boolean) => {
       const n = value == null || value === '' ? 0 : Number(value);
       if (!Number.isFinite(n) || n < 0 || (integer && !Number.isSafeInteger(n))) throw new Error('Invalid cargo ' + label);
       return n;
@@ -45,7 +46,8 @@ function normalizeCargoRows(raw, fallbackCode, allowIds) {
     return { id: id || null, customer_gc_code: customerCode, item_name: itemName, quantity_pc: number(entry.quantity_pc, 'piece count', true), box_count: number(entry.box_count, 'box count', true), weight_kg: number(entry.weight_kg, 'weight', false), declared_value: number(entry.declared_value, 'declared value', false), currency, item_status: itemStatus, notes: notes || null };
   });
 }
-async function resolveCargoDirectoryIds(db, items) {
+type CargoRow = ReturnType<typeof normalizeCargoRows>[number] & { customer_directory_id?: string }
+async function resolveCargoDirectoryIds(db:ReturnType<typeof createClient<any>>, items:CargoRow[]) {
   const cache = new Map();
   for (const item of items) {
     if (!cache.has(item.customer_gc_code)) {
@@ -67,7 +69,7 @@ async function auth(req:Request) {
   const authorization = req.headers.get('Authorization') || ''
   if (!url || !anon || !service || !/^Bearer\s+/i.test(authorization)) throw new Error('Unauthorized')
   const ac = createClient(url, anon, { global:{headers:{Authorization:authorization}}, auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false} })
-  const u = await ac.auth.getUser()
+  const u = await assuredUser(req, ac.auth.getUser())
   if (u.error || !u.data.user) throw new Error('Unauthorized')
   const db = createClient(url, service, { auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false} })
   const { data: staff, error } = await db.from('staff').select('id,full_name,role,branch,is_active,email').eq('id',u.data.user.id).maybeSingle()
@@ -175,8 +177,8 @@ Deno.serve(async (req:Request) => {
 
     const hasCargoItems = Object.prototype.hasOwnProperty.call(p, 'cargo_items')
     const hasDeletedCargoIds = Object.prototype.hasOwnProperty.call(p, 'deleted_cargo_item_ids')
-    let cargoItems = []
-    let deletedCargoIds = []
+    let cargoItems:CargoRow[] = []
+    let deletedCargoIds:string[] = []
     let existingCargoIds = new Set()
     if (hasCargoItems || hasDeletedCargoIds) {
       const existingCargo = await a.db.from('shipment_cargo_items').select('id').eq('shipment_id',id)
@@ -192,7 +194,7 @@ Deno.serve(async (req:Request) => {
     }
     if (hasDeletedCargoIds) {
       if (!Array.isArray(p.deleted_cargo_item_ids) || p.deleted_cargo_item_ids.length > 100) return out(req,{error:'Invalid deleted cargo item list'},400)
-      deletedCargoIds = Array.from(new Set(p.deleted_cargo_item_ids.map((value) => text(value))))
+      deletedCargoIds = Array.from(new Set((p.deleted_cargo_item_ids as unknown[]).map(text)))
       if (deletedCargoIds.some((cargoId) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cargoId) || !existingCargoIds.has(cargoId))) return out(req,{error:'Deleted cargo item does not belong to this shipment'},400)
       if (cargoItems.some((item) => item.id && deletedCargoIds.includes(item.id))) return out(req,{error:'Cargo row cannot be edited and deleted in the same request'},400)
     }
@@ -299,8 +301,7 @@ Deno.serve(async (req:Request) => {
           if (updated.error) throw updated.error
           if (!updated.data) throw new Error('Cargo item update failed')
         } else {
-          record.created_by = a.staff.id
-          const inserted = await a.db.from('shipment_cargo_items').insert(record).select('id').single()
+          const inserted = await a.db.from('shipment_cargo_items').insert({...record,created_by:a.staff.id}).select('id').single()
           if (inserted.error) throw inserted.error
         }
         cargoRowsUpdated++

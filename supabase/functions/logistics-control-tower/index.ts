@@ -19,7 +19,7 @@ const num=(v:unknown)=>{const n=Number(v);return Number.isFinite(n)?n:0}
 async function auth(req:Request){
   const url=Deno.env.get('SUPABASE_URL')||''
   const anon=Deno.env.get('SUPABASE_ANON_KEY')||Deno.env.get('SUPABASE_PUBLISHABLE_KEY')||''
-  const service=requireServiceKey()
+  const service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()||Deno.env.get('SUPABASE_SECRET_KEY')?.trim()||requireServiceKey()
   const authorization=req.headers.get('Authorization')||''
   if(!url||!anon||!/^Bearer\s+/i.test(authorization)) throw new Error('Unauthorized')
   const authClient=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:authorization}}})
@@ -33,8 +33,9 @@ async function auth(req:Request){
 }
 
 function scopeShipments(q:any, staff:Staff){
-  if(!staff.branch || staff.branch==='all' || GLOBAL_ROLES.has(staff.role)) return q
-  return q.or(`branch.eq.${staff.branch},branch.is.null`)
+  if(staff.branch==='all' || GLOBAL_ROLES.has(staff.role))return q
+  if(!staff.branch)throw new Error('Branch access denied')
+  return q.eq('branch',staff.branch)
 }
 
 const riskFor=(s:any)=>{
@@ -57,23 +58,27 @@ async function dashboard(a:{admin:any,staff:Staff}){
 
   const active=(shipments||[]).filter((s:any)=>!['delivered','cancelled','closed'].includes(String(s.operational_status||s.status||''))&&num(s.current_step_index)<5)
   const severityRank = (key:string) => ({critical:0,high:1,warning:2,medium:2} as Record<string,number>)[key] ?? 3
-  const risks=active.map((s:any)=>({...s,_risk:riskFor(s),_outstanding:Math.max(num(s.total_amount)-num(s.paid_amount),0)})).filter((s:any)=>s._risk.level!=='low').sort((a:any,b:any)=>(severityRank(a._risk.level)-severityRank(b._risk.level) || (a.eta?new Date(a.eta).getTime():Infinity)-(b.eta?new Date(b.eta).getTime():Infinity))).slice(0,40)
+  // Compute the indicators over every active shipment. Only the displayed
+  // detail list is capped at 40, after evaluating each row exactly once.
+  const assessed=active.map((s:any)=>({...s,_risk:riskFor(s),_outstanding:Math.max(num(s.total_amount)-num(s.paid_amount),0)}))
+  const risks=assessed.filter((s:any)=>s._risk.level!=='low').sort((a:any,b:any)=>(severityRank(a._risk.level)-severityRank(b._risk.level) || (a.eta?new Date(a.eta).getTime():Infinity)-(b.eta?new Date(b.eta).getTime():Infinity))).slice(0,40)
 
+  const wholeCompany=GLOBAL_ROLES.has(staff.role)
   const [exceptionsResult,unverifiedResult,queueResult]=await Promise.all([
     admin.from('logistics_exceptions').select('id,shipment_id,severity,title,note,status,due_at,created_at').in('status',['open','acknowledged']).order('created_at',{ascending:false}).limit(100),
-    admin.from('shipment_documents').select('id',{count:'exact',head:true}).neq('document_status','verified'),
-    admin.from('notification_outbox').select('id',{count:'exact',head:true}).in('status',['queued','processing','retry']),
+    wholeCompany?admin.from('shipment_documents').select('id',{count:'exact',head:true}).neq('document_status','verified'):{count:null,error:null},
+    wholeCompany?admin.from('notification_outbox').select('id',{count:'exact',head:true}).in('status',['queued','processing','retry']):{count:null,error:null},
   ])
   if(exceptionsResult.error) throw exceptionsResult.error
   if(unverifiedResult.error) throw unverifiedResult.error
   if(queueResult.error) throw queueResult.error
 
   const scopedIds=new Set(active.map((s:any)=>String(s.id)))
-  const scopedExceptions=(exceptionsResult.data||[]).filter((e:any)=>!e.shipment_id || scopedIds.has(String(e.shipment_id)))
+  const scopedExceptions=(exceptionsResult.data||[]).filter((e:any)=>e.shipment_id ? scopedIds.has(String(e.shipment_id)) : wholeCompany)
   const shipmentMap=new Map<string,Record<string,unknown>>((shipments||[]).map((s:Record<string,unknown>)=>[String(s.id),s] as const))
   const exceptionRows=scopedExceptions.map((e:any)=>{const s=e.shipment_id?shipmentMap.get(String(e.shipment_id)):null;return {...e,customer_name:s?.customer_name||null,tracking_number:s?.tracking_number||s?.tracking_id||null,location:s?.current_location_label||null,origin_key:s?.origin_key||null,dest_key:s?.dest_key||null}}).sort((a:any,b:any)=>(severityRank(String(a.severity||'medium'))-severityRank(String(b.severity||'medium')))).slice(0,40)
 
-  return {ok:true,generated_at:new Date().toISOString(),staff:{id:staff.id,full_name:staff.full_name,role:staff.role,branch:staff.branch||'all'},kpis:{active:active.length,in_transit:active.filter((s:any)=>num(s.current_step_index)>=1&&num(s.current_step_index)<=4).length,overdue:active.filter((s:any)=>s._risk.code==='ETA_OVERDUE').length,payment_risk:active.filter((s:any)=>s._risk.code==='PAYMENT_RISK').length,customs_risk:active.filter((s:any)=>s._risk.code==='CUSTOMS_RISK').length,stale_tracking:active.filter((s:any)=>s._risk.code==='STALE_TRACKING').length,open_exceptions:scopedExceptions.length,unverified_documents:unverifiedResult.count||0,notification_queue:queueResult.count||0},risk_shipments:risks.map((s:any)=>({id:s.id,tracking_number:s.tracking_number||s.tracking_id||null,customer_name:s.customer_name,origin_key:s.origin_key,dest_key:s.dest_key,status:s.operational_status||s.status,current_step_index:s.current_step_index,eta:s.eta,transport_mode:s.transport_mode,current_location_label:s.current_location_label,tracking_updated_at:s.tracking_updated_at,outstanding:s._outstanding,risk_code:s._risk.code,risk_level:s._risk.level,risk_reason:s._risk.reason})),exceptions:exceptionRows}
+  return {ok:true,generated_at:new Date().toISOString(),staff:{id:staff.id,full_name:staff.full_name,role:staff.role,branch:staff.branch||'all'},kpis:{active:active.length,in_transit:active.filter((s:any)=>num(s.current_step_index)>=1&&num(s.current_step_index)<=4).length,overdue:assessed.filter((s:any)=>s._risk.code==='ETA_OVERDUE').length,payment_risk:assessed.filter((s:any)=>s._risk.code==='PAYMENT_RISK').length,customs_risk:assessed.filter((s:any)=>s._risk.code==='CUSTOMS_RISK').length,stale_tracking:assessed.filter((s:any)=>s._risk.code==='STALE_TRACKING').length,open_exceptions:scopedExceptions.length,unverified_documents:unverifiedResult.count,notification_queue:queueResult.count},risk_shipments:risks.map((s:any)=>({id:s.id,tracking_number:s.tracking_number||s.tracking_id||null,customer_name:s.customer_name,origin_key:s.origin_key,dest_key:s.dest_key,status:s.operational_status||s.status,current_step_index:s.current_step_index,eta:s.eta,transport_mode:s.transport_mode,current_location_label:s.current_location_label,tracking_updated_at:s.tracking_updated_at,outstanding:s._outstanding,risk_code:s._risk.code,risk_level:s._risk.level,risk_reason:s._risk.reason})),exceptions:exceptionRows}
 }
 
 async function updateException(a:{admin:any,staff:Staff},data:any){
@@ -83,10 +88,10 @@ async function updateException(a:{admin:any,staff:Staff},data:any){
   if(error) throw error
   if(!ex) throw new Error('Exception not found')
 
-  if(ex.shipment_id && a.staff.branch && a.staff.branch!=='all' && !GLOBAL_ROLES.has(a.staff.role)){
+  if(ex.shipment_id && a.staff.branch!=='all' && !GLOBAL_ROLES.has(a.staff.role)){
     const {data:shipment,error:shipmentError}=await a.admin.from('shipments').select('branch').eq('id',ex.shipment_id).maybeSingle()
     if(shipmentError) throw shipmentError
-    if(String(shipment?.branch||'') && String(shipment.branch)!==String(a.staff.branch)) throw new Error('Branch access denied')
+    if(!a.staff.branch||!shipment?.branch||String(shipment.branch)!==String(a.staff.branch)) throw new Error('Branch access denied')
   } else if(!ex.shipment_id && !GLOBAL_ROLES.has(a.staff.role)) {
     throw new Error('Global exception requires elevated role')
   }
