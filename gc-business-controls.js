@@ -190,10 +190,16 @@
   const option=(value,label,selected)=>`<option value="${esc(value)}"${value===selected?' selected':''}>${esc(label)}</option>`;
   const transitReason=key=>t(key==='carrier'?'transport':key||'none');
   const unitName=row=>[t(row.origin),t(row.mode)].join(' · ');
+  // The console can be drawn before the script that talks to the server is there. Without this wait the counts on the
+  // buttons were asked for too early and came 90 seconds later.
+  async function server(){
+    for(let left=100;!window.gcCargoKit&&left;left--) await new Promise(done=>setTimeout(done,80));
+    return window.gcCargoKit;
+  }
   const call=async(action,data={})=>{
     const owner=actor();
     if(!owner || !document.getElementById('logoutBtn')) throw Error('forbidden');
-    const out=await window.gcCargoKit.controls(action,data,owner.id);
+    const out=await (await server()).controls(action,data,owner.id);
     if(owner!==actor() || !out?.ok) throw Error('unavailable');
     return out;
   };

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {launchStaffBrowser, onlySiteGet, setSiteLanguage} from './harness/staff-page.mjs';
 import {installMocks, sessionFor} from './harness/mock-supabase.mjs';
+import {unreadableIn} from './harness/readable.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const browser = await launchStaffBrowser();
@@ -42,7 +43,7 @@ try {
   });
   const retry = page.locator('#activateRetry'), msg = page.locator('#activateMsg');
   const form = page.locator('#activateFields');
-  const confirm = page.locator('#activateConfirm'), pwd = page.locator('#activatePassword');
+  const pwd = page.locator('#activatePassword');
   const submit = page.locator('#activateSubmit');
   const noSecrets = async () => {
     assert.equal(new URL(page.url()).hash,'#activate');
@@ -61,7 +62,6 @@ try {
   const send = async mode => {
     reply = mode;
     await pwd.fill(password);
-    await confirm.fill(password);
     await submit.click();
   };
   await open('short');
@@ -93,15 +93,36 @@ try {
     if (mode==='rate_limited') assert.match(await msg.innerText(),/10/);
     await noSecrets();
   }
-  assert.equal(await page.locator('#activateCode').textContent(),identity.gc_code);
   assert.ok(await retry.isHidden());
+  // One password, and the code beside it as the user name: the phone offers to keep both and fills them in next time.
+  assert.deepEqual(await page.locator('#activateForm input').evaluateAll(list=>list.map(e=>[e.id,e.type,e.name,e.autocomplete,e.readOnly,e.value])),
+    [['activateCode','text','username','username',true,identity.gc_code],['activatePassword','password','new-password','new-password',false,'']]);
+  const eye = page.locator('[data-toggle-password=activatePassword]');
+  await pwd.fill(password);
+  await eye.click();
+  assert.equal(await pwd.getAttribute('type'),'text');
+  await eye.click();
+  assert.equal(await pwd.getAttribute('type'),'password');
+  await pwd.fill('');
+  for (const lang of ['ar','en','ckb']) {
+    await setSiteLanguage(page,lang);
+    for (const width of [320,390]) {
+      await page.setViewportSize({width,height:844});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),lang+' '+width);
+      assert.ok(await page.locator('#activateCode').evaluate(e=>e.scrollWidth<=e.clientWidth+1),'the whole code can be read: '+lang+' '+width);
+      assert.deepEqual(await page.evaluate(unreadableIn,'#activateForm'),[],lang+' '+width);
+      const words = await page.locator('#activateForm').innerText();
+      if (lang==='ar') assert.doesNotMatch(words,/[پچڤڕڵۆێەکگژی]/);
+      if (lang==='en') assert.doesNotMatch(words,/[\u0600-\u06ff]/);
+    }
+  }
+  await page.setViewportSize({width:375,height:812});
   await send('weak_password');
   await page.locator('#activateSubmit:enabled').waitFor();
   assert.ok(await form.isVisible());
   await send('incomplete');
   await retry.waitFor();
   assert.equal(await pwd.inputValue(),'');
-  assert.equal(await confirm.inputValue(),'');
   assert.ok(await form.isHidden());
   assert.ok(await page.locator('#loginPanel').isHidden());
   await noSecrets();
@@ -141,4 +162,70 @@ try {
   assert.deepEqual(errors,[]);
   await context.close();
   console.log('Portal activation passed: two-step recovery, redaction, link states, three languages and sign-in.');
+  await signIn();
 } finally { await browser.close(); }
+
+async function signIn() {
+  const context = await browser.newContext({baseURL, viewport:{width:390,height:844}, isMobile:true, hasTouch:true,
+    serviceWorkers:'block', reducedMotion:'reduce'});
+  await context.route('**/*',onlySiteGet(baseURL));
+  await context.routeWebSocket('**/*',()=>{});
+  const page = await context.newPage(), errors = [], sent = [];
+  page.setDefaultTimeout(12000);
+  page.on('pageerror', err => errors.push(err.message));
+  await installMocks(page,{role:'anon'});
+  await page.route('**/functions/v1/customer-gc-login',route=>{
+    if (route.request().method()==='OPTIONS') return route.fallback();
+    sent.push(route.request().postDataJSON().code);
+    return route.fulfill({status:401,headers,json:{error:'Invalid GC code or password'}});
+  });
+  await page.goto('/');
+  const id = page.locator('#loginId'), msg = page.locator('#loginMsg'), help = page.locator('#loginHelp');
+  // A code is the same code however it is typed.
+  await page.locator('#loginPassword').fill('Synthetic-only-login');
+  const typed = ['1005',' gc1005 ','GC 1005','gc-1005','GC\u20131005','gc-'+String.fromCharCode(0x661,0x660,0x660,0x665),
+    String.fromCharCode(0x6f1,0x6f0,0x6f0,0x6f5)];
+  for (const value of typed) {
+    const n = sent.length;
+    await id.fill(value);
+    await page.locator('#loginSubmit').click();
+    await page.waitForFunction(()=>document.querySelector('#loginMsg').classList.contains('is-error') && !document.querySelector('#loginSubmit').disabled);
+    assert.equal(sent.length,n+1);
+    assert.equal(sent.at(-1),'GC-1005',value);
+  }
+  // No account, or a forgotten password: one line and one button that has the message ready.
+  await page.evaluate(()=>addEventListener('click',e=>{if(e.target.closest('#loginHelp'))e.preventDefault();}));
+  const message = async value => {
+    await id.fill(value);
+    await help.tap();
+    const url = new URL(await help.getAttribute('href'));
+    assert.equal(url.origin+url.pathname,'https://wa.me/9647507577137');
+    const text = url.searchParams.get('text');
+    assert.doesNotMatch(text,/Synthetic/,'never the password');
+    return text;
+  };
+  for (const lang of ['ckb','ar','en']) {
+    await setSiteLanguage(page,lang);
+    const known = await message('1005'), unknown = await message('');
+    assert.match(known,/GC-1005$/);
+    assert.doesNotMatch(unknown,/GC-/);
+    assert.match(unknown,/: ?$/,'the name is left to be written');
+    assert.doesNotMatch(await message('someone@example.invalid'),/GC-|@/);
+    for (const text of [known,unknown]) {
+      if (lang==='ar') assert.doesNotMatch(text,/[پچڤڕڵۆێەکگژی]/);
+      if (lang==='en') assert.doesNotMatch(text,/[\u0600-\u06ff]/);
+      if (lang==='ckb') assert.match(text,/[ڕڵۆێ]/);
+    }
+    for (const width of [320,390]) {
+      await page.setViewportSize({width,height:844});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),lang+' '+width);
+      await page.evaluate(()=>scrollTo(0,0));
+      const box = await help.boundingBox();
+      assert.ok(box.height>=44 && box.y+box.height<844,'on the first screen: '+JSON.stringify(box));
+      assert.deepEqual(await page.evaluate(unreadableIn,'#loginPanel'),[],lang+' '+width);
+    }
+  }
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log('Sign-in passed: a code however it is typed, and one button for help with the message ready.');
+}

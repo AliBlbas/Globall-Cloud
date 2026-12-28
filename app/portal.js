@@ -436,6 +436,17 @@
     return 'چوونەژوورەوە سەرکەوتوو نەبوو. دووبارە هەوڵ بدەوە یان پەیوەندی بە پشتیوانی بکە.';
   };
 
+  // 1005, gc1005, GC 1005 and the digits of a Kurdish keyboard are all GC-1005.
+  const gcCode = (value) => value.trim().normalize('NFKC').replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 15))
+    .toUpperCase().replace(/[\s–—−-]+/g, '-').replace(/^(?:GC-?)?(?=\d)/, 'GC-');
+  // Staff see at once who writes: the code that was typed, or a name left to be written.
+  const onLoginHelp = (event) => {
+    const typed = byId('loginId').value.trim();
+    const text = uiText('سڵاو، دەمەوێ بچمە ژوورەوەی هەژمارەکەم لە Globall Cloud.') + '\n'
+      + (typed && !typed.includes('@') ? uiText('کۆدی من: ' + gcCode(typed)) : uiText('ناوم:') + ' ');
+    event.currentTarget.href = SUPPORT_WHATSAPP + '?text=' + encodeURIComponent(text);
+  };
+
   // GC codes sign in through the dedicated Edge Function, which returns a
   // regular Supabase session that is stored with setSession.
   const signIn = async (identifier, password) => {
@@ -444,7 +455,7 @@
       if (error) throw error;
       return;
     }
-    const code = identifier.trim().replace(/\s+/g, '-').toUpperCase();
+    const code = gcCode(identifier);
     const response = await fetch(fnUrl('customer-gc-login'), {
       method: 'POST',
       headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
@@ -492,10 +503,7 @@
   };
   const activateTemporary = 'ئێستا نەتوانرا لینکەکە بپشکنرێت. لێرە دووبارە هەوڵ بدەوە یان لینکی ئەسڵی لە WhatsApp بکەرەوە.';
   const activateUnconfirmed = 'دانانی وشەی نهێنی پشتڕاست نەکرایەوە. پێش هەوڵێکی تر لینکەکە بپشکنەوە. ئەگەر بەکارهاتبوو، بە کۆدی GC و وشەی نهێنییە نوێیەکەت بچۆ ژوورەوە.';
-  const clearActivationPassword = () => {
-    byId('activatePassword').value = '';
-    byId('activateConfirm').value = '';
-  };
+  const clearActivationPassword = () => { byId('activatePassword').value = ''; };
   // Only a read-only link check can be retried. A lost response to a
   // password change does not tell us whether the change was committed.
   const activateStop = (message, retry = false) => {
@@ -551,7 +559,8 @@
       if (activation.token !== token || byId('activateForm').hidden) return;
       if (!confirmed) return activationProblem(status, payload?.code);
       activation.gc = payload.gc_code;
-      byId('activateCode').textContent = activation.gc;
+      byId('activateCode').value = activation.gc;
+      byId('activateCode').size = activation.gc.length;
       byId('activateName').textContent = payload.name || '';
       byId('activateWho').hidden = false;
       byId('activateFields').hidden = false;
@@ -570,7 +579,6 @@
     const password = byId('activatePassword').value;
     if (password.length < ACTIVATE_MIN) { setMsg(msg, ACTIVATE_ERRORS.short_password, 'error'); byId('activatePassword').focus(); return; }
     if (password.length > 128) { setMsg(msg, ACTIVATE_ERRORS.long_password, 'error'); return; }
-    if (password !== byId('activateConfirm').value) { setMsg(msg, 'دووبارەکردنەوەی وشەی نهێنی هاوتا نییە.', 'error'); byId('activateConfirm').focus(); return; }
     if (password.trim().toUpperCase() === activation.gc) { setMsg(msg, ACTIVATE_ERRORS.weak_password, 'error'); return; }
     busy(button, true);
     setMsg(msg, '');
@@ -1202,9 +1210,11 @@
     : entry.kind === 'shipment' ? goodsNames(entry.cargo.length ? entry.cargo.map((row) => row.item_name) : [entry.shipment.cargo_description])
     : uiText('پسوولەی کۆگا');
   const lineCartons = (line) => Number(line.boxes || 0) + Number(line.shared_cartons || 0);
-  // Two kinds of goods can lie in one carton. Then the cartons of a load cannot be added up from its lines.
-  const totalCartons = (lines) => lines.filter((line) => Number(line.shared_cartons) > 0).length > 1 ? 0 : sum(lines, lineCartons);
-  const entryCartons = (entry) => entry.kind === 'load' ? totalCartons(entry.shown)
+  // Several kinds of goods can lie in one carton. One line of the load counts it, the others only name it as shared.
+  // When a line that counts packed cartons is handed over and no longer shown, the total is not known: 0 says nothing.
+  const totalCartons = ({ shown, lines }) => shown.some((line) => Number(line.shared_cartons) > 0) &&
+    lines.some((line) => !shown.includes(line) && Number(line.packed_cartons || 0) > Number(line.shared_cartons || 0)) ? 0 : sum(shown, (line) => line.boxes);
+  const entryCartons = (entry) => entry.kind === 'load' ? totalCartons(entry)
     : entry.kind === 'shipment' ? Number(entry.shipment.box_count || entry.shipment.carton_count) || 0
     : Math.max(1, Number(entry.receipt.carton_count || entry.receipt.cartons?.length || 1));
   const cartonText = (value) => `${ltrText(count(value))} ${ct('کارتۆن', 'كرتون', Number(value) === 1 ? 'carton' : 'cartons')}`;
@@ -1559,7 +1569,7 @@
     const { shown, lines } = entry;
     const [line] = shown, one = shown.length === 1;
     const rows = one ? lines.filter((row) => row !== line) : [...shown, ...lines.filter((row) => !shown.includes(row))];
-    const cartons = totalCartons(shown);
+    const cartons = totalCartons(entry);
     const totals = one ? localLeg(line) + cartonBar(line) + lineFacts(line) : `<dl class="load-facts">
       ${fact(ct('جۆری کاڵا', 'أنواع البضاعة', 'Kinds of goods'), ltrText(count(shown.length)))}
       ${cartons ? fact(uiText('کارتۆن'), ltrText(count(cartons))) : ''}
@@ -2890,6 +2900,21 @@
     if (!currentWorkspace(workspace) || response?.ok !== true) throw new Error('unavailable');
     return response;
   };
+  // The server keeps the choices about notices as one set. They are saved one after the other, so that
+  // each starts from what the one before it saved, and none takes another one back.
+  let choiceTurn = Promise.resolve();
+  const inTurn = (task, workspace = state.workspace) => {
+    const turn = choiceTurn.then(() => {
+      if (!currentWorkspace(workspace)) throw new Error('تکایە سەرەتا بچۆ ژوورەوە.');
+      return task();
+    });
+    choiceTurn = turn.catch(() => {});
+    return turn;
+  };
+  // Whoever switches alerts on also gets the notices in the portal again.
+  const alsoNotices = (settings) => {
+    if (settings?.channel && data().notification_preferences) data().notification_preferences.in_app_enabled = true;
+  };
   /* Alerts on the customer's phone: a card in the settings, and one line on the home page. */
   let alertCard = null;
   const alertsModule = () => import('/app/device-alerts.js?v=20261218-device-1').then(() => window.GCDeviceAlerts);
@@ -2897,12 +2922,15 @@
     const workspace = state.workspace;
     return {
       account: workspace.userId,
-      call: (action, values) => business(action, values, workspace),
+      call: (action, values) => action !== 'push_consent' ? business(action, values, workspace) : inTurn(async () => {
+        const answer = await business(action, values, workspace);
+        alsoNotices(answer.settings);
+        return answer;
+      }, workspace),
       active: () => currentWorkspace(workspace) && !state.accountBlocked && !state.resetting && !state.signingOut,
       // After each answer of the server; with a note after something the customer did on the home page.
       changed(settings, note, kind) {
-        // Whoever switches alerts on also gets the notices in the portal again.
-        if (settings?.channel && data().notification_preferences) data().notification_preferences.in_app_enabled = true;
+        alsoNotices(settings);
         drawSettingsRows();
         if (note === undefined) return;
         if (note) toast(note, kind);
@@ -3650,15 +3678,15 @@
     }
   };
 
-  // The server keeps the whole set of choices: a change is sent together with the others as they are.
-  const savePreferences = async (change) => {
+  // A change is sent together with the other choices as they are at that moment.
+  const savePreferences = (change) => inTurn(async () => {
     const now = data().notification_preferences || {};
     const values = { in_app_enabled: now.in_app_enabled !== false, whatsapp_enabled: now.whatsapp_enabled === true,
       email_enabled: now.email_enabled === true, sms_enabled: now.sms_enabled === true,
       quiet_hours_start: clock(now.quiet_hours_start) || null, quiet_hours_end: clock(now.quiet_hours_end) || null, ...change };
     await customerApi('update_notification_preferences', values);
     if (state.data) state.data.notification_preferences = { ...now, ...values };
-  };
+  });
   const saveQuietHours = async (button, start, end) => {
     const form = byId('prefsForm'), msg = byId('prefsMsg');
     if ((start || end) && (!start || !end || start === end)) { setMsg(msg, waLabel('quiet'), 'error'); return; }
@@ -3952,6 +3980,7 @@
     document.addEventListener('reset', (e) => { window.setTimeout(() => e.target.querySelectorAll?.('.file-pick input[type="file"]').forEach(syncFilePick), 0); }, true);
     byId('authTabs').addEventListener('keydown', authTabKeys);
     byId('loginForm').addEventListener('submit', onLogin);
+    byId('loginHelp').addEventListener('click', onLoginHelp);
     byId('trackForm').addEventListener('submit', onTrack);
     ['loginId', 'loginPassword', 'trackId'].forEach((id) => byId(id).addEventListener('input', (e) => {
       e.target.removeAttribute('aria-invalid');

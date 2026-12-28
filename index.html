@@ -141,7 +141,10 @@
           </label>
           <button id="loginSubmit" class="btn primary block" type="submit">چوونەژوورەوە</button>
           <p id="loginMsg" class="form-msg" role="alert" aria-live="assertive"></p>
-          <p class="auth-note">هەژماری نوێ تەنها لەلایەن ستافی Globall Cloud دروست دەکرێت. وشەی نهێنیت لەبیرچووە؟ <a href="https://wa.me/9647507577137" target="_blank" rel="noopener noreferrer">لە WhatsApp پەیوەندی بکە</a>.</p>
+          <div class="login-help">
+            <p>هەژمارت نییە یان وشەی نهێنیت لەبیرچووە؟</p>
+            <a id="loginHelp" class="btn block" href="https://wa.me/9647507577137" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#i-whatsapp"/></svg>لە WhatsApp یارمەتی وەربگرە</a>
+          </div>
         </form>
         </div>
 
@@ -162,8 +165,8 @@
         <form id="activateForm" class="form activate-form" hidden novalidate>
           <p id="activateState" class="activate-state" role="status" aria-live="polite"></p>
           <div id="activateWho" class="activate-who" hidden>
-            <span class="activate-who-label">هەژماری</span>
-            <strong id="activateCode" class="mono" dir="ltr" translate="no"></strong>
+            <label class="activate-who-label" for="activateCode">هەژماری</label>
+            <input id="activateCode" class="mono" name="username" type="text" autocomplete="username" readonly tabindex="-1" dir="ltr" translate="no">
             <span id="activateName" class="activate-who-name" dir="auto" translate="no"></span>
           </div>
           <div id="activateFields" class="activate-fields" hidden>
@@ -175,13 +178,6 @@
               </span>
             </label>
             <p id="activateHint" class="activate-hint" aria-live="polite">لانیکەم 12 پیت (پیت، ژمارە یان هێما).</p>
-            <label class="field">
-              <span>دووبارەکردنەوەی وشەی نهێنی</span>
-              <span class="input-affix">
-                <input id="activateConfirm" name="confirm-password" type="password" autocomplete="new-password" dir="ltr" maxlength="128" required>
-                <button type="button" class="icon-btn ghost" data-toggle-password="activateConfirm" aria-label="پیشاندانی دووبارەکردنەوەی وشەی نهێنی" aria-controls="activateConfirm" aria-pressed="false"><svg aria-hidden="true"><use href="#i-eye"/></svg></button>
-              </span>
-            </label>
             <button id="activateSubmit" class="btn primary block" type="submit">دانانی وشەی نهێنی و چوونەژوورەوە</button>
           </div>
           <p id="activateMsg" class="form-msg" role="alert" aria-live="assertive"></p>
