@@ -449,17 +449,24 @@ try {
   // The print path must use all matching load lines and non-void receipts
   // regardless of both filters. Keep the print dialog out of the fixture.
   await first.evaluate(() => {
-    window.print = () => window.dispatchEvent(new Event('afterprint'));
+    window.print = () => {
+      window.__statementPrinted = true;
+      window.dispatchEvent(new Event('afterprint'));
+    };
   });
   for (const [loadId, lines, payments] of [['',31,30], ['id-0',16,10]]) {
     await first.selectOption('[data-inv-load]', loadId);
     const sizes = await first.evaluate(() => {
+      window.__statementPrinted = false;
       document.querySelector('[data-print]').click();
       const count = css => document.querySelectorAll('#gcoPrintSheet ' + css + ' tbody tr').length;
       return [count('.gco-inv > table'),count('.gco-inv-pay table')];
     });
     assert.deepEqual(sizes, [lines, payments]);
     // A phone may report the end of printing while its preview is still open: the sheet leaves at the next touch.
+    // Printing begins after the logo and two frames. Time the phone's touch
+    // delay from this specific print call, even on a busy browser runner.
+    await first.waitForFunction(() => window.__statementPrinted === true);
     await first.waitForTimeout(700);
     assert.equal(await first.locator('#gcoPrintSheet').count(), 1);
     await first.locator('#pageTitle').click();
