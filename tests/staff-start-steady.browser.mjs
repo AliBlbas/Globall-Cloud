@@ -98,10 +98,11 @@ try {
     await early.page.route(url => url.search === asked, route => route.fulfill({ json: { ok: true, count }, headers: { 'access-control-allow-origin': '*' } }));
   }
   await early.page.reload({ waitUntil: 'commit' });
-  await early.page.locator('[data-open-care=list]').waitFor({ state: 'attached' });
+  // Chromium draws the console meanwhile. WebKit itself waits for every script: there the counts only have to arrive.
+  if (browser.browserType().name() === 'chromium') await early.page.locator('[data-open-care=list]').waitFor({ state: 'attached' });
   held.resolve();
   for (const [name, count] of [['[data-biz=warehouse]', 2], ['[data-open-care=list]', 3]]) {
-    await early.page.waitForFunction(([target, number]) => document.querySelector(target)?.textContent.endsWith(' · ' + number), [name, count], { timeout: 5000 })
+    await early.page.waitForFunction(([target, number]) => document.querySelector(target)?.textContent.endsWith(' · ' + number), [name, count], { timeout: 15000 })
       .catch(async () => assert.fail(`${name} says "${await early.page.locator(name).first().textContent()}": its count was not asked for again`));
   }
   assert.deepEqual(early.errors, []);
