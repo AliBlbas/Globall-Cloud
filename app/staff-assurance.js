@@ -77,8 +77,7 @@
   const kind=role=>String(role||'').startsWith('warehouse')?t('warehouse'):t(role);
   const place=k=>t(k==='uae'?'dubai':k==='erbil'?'hawler':k||'all');
   async function ping(){
-    try{const res=await fetch('/api/ready',{cache:'no-store',signal:AbortSignal.timeout(7500)});
-      const status=await res.json();return res.ok&&status.ok===true&&status.status==='ready'}catch{return false}
+    try{return (await window.gcStaffReadiness()).ok===true}catch{return false}
   }
   let timer=0,lastWarning=false,latest;
   const owner=x=>x?.role==='super_admin';

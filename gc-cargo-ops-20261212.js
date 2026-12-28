@@ -1682,14 +1682,14 @@
     };
     const lookup = async (note = '') => {
       if (started) return owner();
-      const code = gc.value.trim();
+      clearTimeout(timer);
+      const code = kit.intakeCode(gc.value), seq = ++lookupSeq;
       customer = null; sync();
       if (!code) { who.innerHTML = '<span class="muted">کۆدی کڕیار بنووسە، یان وێنەی لیبڵی یەکەم پارسێل بگرە.</span>'; return null; }
-      const seq = ++lookupSeq;
       who.innerHTML = '<span class="muted">گەڕان…</span>';
       try {
         const r = await kit.api('?view=customer&code=' + encodeURIComponent(code) + '&intake=1');
-        if (seq !== lookupSeq || started) return null;
+        if (seq !== lookupSeq || started || closed || !m.isConnected || nocode() || code !== kit.intakeCode(gc.value)) return null;
         return showCustomer(r.customer, note);
       } catch (e) { if (seq === lookupSeq) who.innerHTML = '<span class="pill red">' + esc(err(e)) + '</span>'; return null; }
     };
@@ -1698,12 +1698,22 @@
       clearTimeout(timer);
       if (started) return;
       ++lookupSeq; customer = null; sync();
-      who.innerHTML = '<span class="muted">' + (gc.value.trim() ? 'گەڕان…' : 'کۆدی کڕیار بنووسە، یان وێنەی لیبڵی یەکەم پارسێل بگرە.') + '</span>';
-      if (gc.value.trim()) timer = setTimeout(lookup, /^GC-\d{3,}$/.test(reader()?.customerCode?.(gc.value)) ? 165 : 450);
+      const code = kit.intakeCode(gc.value);
+      if (!code) { void lookup(); return; }
+      who.innerHTML = '<span class="muted">گەڕان…</span>';
+      timer = setTimeout(lookup, /^GC-\d{3,}$/.test(code) ? 165 : 450);
     });
-    gc.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); lookup().then(() => { if (ready()) input.focus(); }); } });
+    gc.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      if (ready() && customer && kit.intakeCode(customer.gc_code) === kit.intakeCode(gc.value)) { input.focus(); return; }
+      lookup().then(c => { if (c && ready() && document.activeElement === gc) input.focus(); });
+    });
     nocodeBox.addEventListener('change', () => {
+      if (started) return;
+      clearTimeout(timer); ++lookupSeq; customer = null;
       $('[data-label-wrap]').hidden = !nocode(); gc.disabled = nocode(); who.hidden = nocode();
+      if (!nocode()) void lookup();
       sync(); (nocode() ? labelIn : gc).focus();
     });
     labelIn.addEventListener('input', sync);
@@ -2323,7 +2333,7 @@
 
     sync(); drawStats();
     // A customer from the receive form is used only if it is the one for the code now in the field.
-    if (preset.customer && !preset.nocode && gcKey(preset.customer.gc_code) === gcKey(gc.value)) { ++lookupSeq; showCustomer(preset.customer); }
+    if (preset.customer && !preset.nocode && kit.intakeCode(gc.value) && kit.intakeCode(preset.customer.gc_code) === kit.intakeCode(gc.value)) { ++lookupSeq; showCustomer(preset.customer); }
     else if (gc.value.trim() && !preset.nocode) await lookup();
     if (preset.nocode) { gc.disabled = true; who.hidden = true; }
     if (!typeIn.value) await typesReady;
@@ -2393,6 +2403,7 @@
         else if(!mixed(ready)) ready.filter(i=>!i.receipt_required).forEach(i=>pick.add(i.id));
       } else for (const id of [...pick]) if (!ready.some((i) => i.id === id)) pick.delete(id);
       if (mixed(selected())) pick.clear();
+      const unavailable = { blocked:'ڕاگیراو بۆ پشکنینی کۆگا', unknown:'دۆخی گەیاندن بەردەست نییە', incomplete:'وەرگرتنی گروپ ناتەواوە', held:'هێڵدراو لە کۆگا', assigned:'لە گەشتی گەیاندندایە' };
       const status = choice => !choice ? '' :
         choice.mode==='restricted' ? 'پەیوەندی بە ئۆفیسی هەولێر بکە' :
         choice.assigned ? 'لە گەشتی گەیاندندایە' :
@@ -2406,7 +2417,7 @@
         + (summary(i.erbil_choice) ? '<br><strong>'+summary(i.erbil_choice)+'</strong>' : '')
         + (Number(i.cartons_registered) ? ' · 📦 ' + U(num(i.cartons_in_erbil, 0) + '/' + num(i.cartons_expected, 0)) + ' لە هەولێر' : '')
         + (i.weight_kg != null ? ' · ' + U(num(i.weight_kg) + ' kg') : '') + '</small></span>'
-        + (on ? '' : '<span class="pill warn">' + (status(i.erbil_choice) || (i.load_status === 'receiving' ? 'هێشتا نەنێردراوە' : i.load_status === 'shipped' ? 'لە ڕێگادایە' : 'نەکێشراوە')) + '</span>') + '</label>';
+        + (on ? '' : '<span class="pill warn">' + (unavailable[i.handover_stage] || status(i.erbil_choice) || (i.load_status === 'receiving' ? 'هێشتا نەنێردراوە' : i.load_status === 'shipped' ? 'لە ڕێگادایە' : 'نەکێشراوە')) + '</span>') + '</label>';
       host.innerHTML = '<div class="gco-cust"><div><b>' + (c.gc_code ? ltr(c.gc_code) + ' · ' : '') + esc(c.name || r.customer_key) + '</b>'
         + (c.whatsapp_phone ? '<span class="muted" dir="ltr">' + esc(c.whatsapp_phone) + '</span>' : '') + '</div><button type="button" class="btn ghost" data-other>کڕیارێکی تر</button></div>'
         + (r.scanned?.kind === 'packed' ? '<div class="gcp-received">' + ltr(r.scanned.tracking_number) + ' · ' + U(r.scanned.parcel_count) + ' <span>پارسێل لە ناو کارتۆن</span></div>' : '')
@@ -3045,7 +3056,7 @@
     const partial = missingMeasure || l.unpriced > 0;
     const unknownCost = missingMeasure || l.missing_carrier_rates > 0;
     const agreed = cents(l.amount_usd) - cents(l.carrier_cost_usd) === cents(l.profit_usd);
-    const ready = hasLines && !partial && !unknownCost && agreed;
+    const ready = hasLines && !partial && !unknownCost && agreed && l.margin_state !== 'incomplete';
     const note = text => text ? '<small class="gco-margin-note">' + esc(text) + '</small>' : '';
     const amount = hasLines && (!partial || l.amount_usd > 0) ? l.amount_usd : null;
     const cost = hasLines && !unknownCost ? l.carrier_cost_usd : null;
@@ -3053,7 +3064,7 @@
     const saleNote = hasLines && partial ? (amount == null ? 'چاوەڕێی نرخ' : 'کۆی کاڵای نرخدراو') : '';
     const costNote = missingMeasure ? measure : l.missing_carrier_rates ? 'نرخی گواستنەوە کەمە' : '';
     const status = !hasLines ? 'هیچ کاڵایەک لەم بارەدا نییە.' : partial || unknownCost ? 'قازانج هێشتا دیار نییە'
-      : !agreed ? 'کۆی بڕەکان بپشکنە' : '';
+      : !agreed || !ready ? 'کۆی بڕەکان بپشکنە' : l.margin_state === 'confirmed_cost' ? 'تێچووی گواستنەوە پشتڕاست کراوە' : 'خەمڵاندن پێش خەرجیی تر';
     const tone = !ready || !l.profit_usd ? '' : l.profit_usd < 0 ? 'gco-due' : 'gco-ok';
     // paid_usd here is the value of rows with payment_status = paid.
     // Today's actual receipts, including partial payments, are above.
@@ -3098,7 +3109,7 @@
       && r.received.every(d => d?.date && finiteFields(d, ['lines', 'customers', 'parcels', 'cartons']))
       && Array.isArray(r.arrived) && Array.isArray(r.in_transit) && Array.isArray(r.receiving)
       && finiteFields(t, ['received_today_lines','received_today_cartons','received_today_parcels','receiving_loads',
-        'in_transit_loads','in_transit_boxes','in_transit_kg','awaiting_weigh','awaiting_delivery'])
+        'in_transit_loads','in_transit_boxes','in_transit_kg','awaiting_weigh'])
       && (r.can.money ? Array.isArray(m?.loads) && Array.isArray(m.top_debtors)
         && m.loads.every(l => l?.id && l.load_code
           && ['lines','unpriced','unweighed','missing_carrier_rates'].every(k => Number.isSafeInteger(l[k]) && l[k] >= 0)
@@ -3115,6 +3126,20 @@
     kit.state.can = r.can || kit.state.can;
     const can = kit.state.can, t = r.totals, money = r.money;
     const maxDay = Math.max(1, ...r.received.map((d) => d.lines));
+    // Never fall back to the legacy count of weighed but undelivered rows.
+    const known = n => Number.isSafeInteger(n) && n >= 0;
+    const allReady = r.arrived.length === 0 ? 0 : r.arrived.every(l => known(l.ready_lines))
+      && t.ready_lines === r.arrived.reduce((n,l) => n + l.ready_lines, 0) ? t.ready_lines : null;
+    const progress = v => allReady == null ? '<span>پشکنینی ڕادەستکردن بەردەست نییە</span>' :
+      [['decision_lines','چاوەڕێی بڕیاری کڕیار'],['held_lines','بە داوای کڕیار ڕاگیراوە'],
+       ['assigned_lines','سپێردراوە بۆ گەیاندن'],['review_lines','پێویستی بە پشکنینە']]
+        .filter(([key]) => known(v[key]) && v[key] > 0)
+        .map(([key,label]) => U(num(v[key],0)) + ' <span>' + esc(uiText(label)) + '</span>').join(' · ');
+    const readyCell = l => {
+      const note = progress(l);
+      return (allReady == null ? '—' : l.ready_lines ? '<span class="pill">' + U(num(l.ready_lines,0)) + '</span>' : '0')
+        + (note ? '<div class="muted gco-release-note">' + note + '</div>' : '');
+    };
     const units = (parcels, cartons) => '<span data-parcels>' + U(num(parcels, 0)) + ' <span>پارسێلەکان</span></span> · <span data-cartons>' + U(num(cartons, 0)) + ' <span>کارتۆن</span></span>';
     const tile = (label, value, sub, cls = '') => '<div class="kpi ' + cls + '"><span>' + esc(label) + '</span><strong dir="ltr">' + esc(value) + '</strong>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
     const loadRow = (l, cells) => '<tr data-load="' + esc(l.id) + '" tabindex="0"><td><b>' + ltr(l.load_code) + '</b></td><td>' + kit.routeBadge(l) + '</td>' + cells + '</tr>';
@@ -3125,7 +3150,7 @@
       + tile('بار لە وەرگرتندا', num(t.receiving_loads, 0))
       + tile('بار لە ڕێگا', num(t.in_transit_loads, 0), U(num(t.in_transit_boxes, 0)) + ' کارتۆن · ' + U(num(t.in_transit_kg) + ' kg'))
       + tile('ڕیزی چاوەڕێی کێشان لە هەولێر', num(t.awaiting_weigh, 0), '', t.awaiting_weigh ? 'gco-kpi-due' : '')
-      + tile('ڕیزی ئامادەی گەیاندن', num(t.awaiting_delivery, 0), '', t.awaiting_delivery ? 'gco-kpi-warn' : '')
+      + tile('ڕیزی ئامادەی گەیاندن', allReady == null ? '—' : num(allReady, 0), progress(t), allReady ? 'gco-kpi-warn' : '')
       + (money ? tile('قەرزی ماوەی کڕیاران', usd(money.total_due_usd), U(num(money.debtors, 0)) + ' کڕیار', money.total_due_usd > 0 ? 'gco-kpi-due' : '')
         + tile('پارەی وەرگیراوی ئەمڕۆ', usd(money.paid_today_usd), 'ئەم مانگە: ' + U(usd(money.paid_month_usd))) : '')
       + '</div>'
@@ -3138,7 +3163,7 @@
       + '</div>'
       + '<div class="two-col gl-two">'
       + '<div class="card"><div class="card-head"><h3>📍 لە هەولێر</h3>' + (can.erbil ? '<button class="btn small-btn" data-op-scan>📥 سکان</button>' : '') + '</div>' + (r.arrived.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>گەیشت</th><th>چاوەڕێی کێشان</th><th>ئامادەی گەیاندن</th><th>گەیەندراو</th></tr></thead><tbody>'
-        + r.arrived.map((l) => loadRow(l, '<td>' + kit.statusPill(l.status, null, l) + kit.receiptShort(l) + day(l.arrived_at) + '</td><td>' + (l.awaiting_weigh ? '<span class="pill warn">' + l.awaiting_weigh + '</span>' : '0') + '</td><td>' + (l.awaiting_delivery ? '<span class="pill">' + l.awaiting_delivery + '</span>' : '0') + '</td><td>' + num(l.delivered_lines, 0) + '/' + num(l.lines, 0) + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە هەولێر چاوەڕێ ناکات</div>') + '</div>'
+        + r.arrived.map((l) => loadRow(l, '<td>' + kit.statusPill(l.status, null, l) + kit.receiptShort(l) + day(l.arrived_at) + '</td><td>' + (l.awaiting_weigh ? '<span class="pill warn">' + l.awaiting_weigh + '</span>' : '0') + '</td><td>' + readyCell(l) + '</td><td>' + num(l.delivered_lines, 0) + '/' + num(l.lines, 0) + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە هەولێر چاوەڕێ ناکات</div>') + '</div>'
       + '<div class="card"><div class="card-head"><h3>📦 لە وەرگرتندا</h3></div>' + (r.receiving.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>کرایەوە</th><th>کڕیار</th><th>کارتۆن</th></tr></thead><tbody>'
         + r.receiving.map((l) => loadRow(l, '<td>' + day(l.opened_at) + '</td><td>' + num(l.customers, 0) + '</td><td>' + num(l.boxes, 0) + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە وەرگرتندا نییە</div>') + '</div>'
       + '</div>'

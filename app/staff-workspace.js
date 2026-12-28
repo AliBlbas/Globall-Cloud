@@ -61,6 +61,7 @@
     retry: ['دووبارە هەوڵ بدە', 'إعادة المحاولة', 'Try again'],
     loading: ['بارەکان بار دەکرێن…', 'جارٍ تحميل الشحنات…', 'Loading cargo…'],
     choose: ['کارەکانی لقەکان', 'عمليات الفروع', 'Branch operations'],
+    directRegistration: ['لە هەولێر تۆمار کراوە', 'سُجّلت في أربيل', 'Registered in Erbil'],
     dispatch: ['بەڕێکرا', 'أُرسلت', 'Dispatched'],
     assistant: ['یاریدەدەری ستاف', 'مساعد الموظفين', 'Staff assistant'],
   };
@@ -111,13 +112,15 @@
   function cargoRow(row) {
     if (!row?.id || !row.load_code || !states.includes(row.status)) throw new Error('Incomplete load');
     const arrived = field(row.arrived_lines);
+    const ready = field(row.ready_lines), remaining = diff(arrived,field(row.delivered_lines));
     return {
       id:String(row.id), code:String(row.load_code), status:row.status,
       origin:places.includes(row.origin) ? row.origin : 'other',
       mode:modes.includes(row.mode) ? row.mode : 'other',
-      date:row.shipped_at || null,
+      date:row.shipped_at || null, direct:row.registered_in_erbil === true,
       boxes:field(row.boxes), people:field(row.customers),
-      waiting:diff(field(row.lines),arrived), ready:diff(arrived,field(row.delivered_lines)),
+      waiting:diff(field(row.lines),arrived),
+      ready:remaining != null && ready != null && ready <= remaining ? ready : null,
     };
   }
   const total = (rows,key) => rows.some(r=>r[key] == null) ? null : rows.reduce((a,r)=>a+r[key],0);
@@ -214,7 +217,7 @@
         <small><bdi>${count(row.people)}</bdi> ${unitText('people',row.people)}</small></span>
       <span class="ws-state">
         <span class="ws-badge ws-${row.status}">${t(row.status)}</span>
-        ${stamp?`<small title="${t('dispatch')} · ${t('today')}"><span class="ws-sr">${t('dispatch')} </span><bdi>${esc(stamp)}</bdi></small>`:''}
+        ${stamp?`<small title="${t('dispatch')} · ${t('today')}"><span class="ws-sr">${t('dispatch')} </span><bdi>${esc(stamp)}</bdi></small>`:row.direct?`<small>${t('directRegistration')}</small>`:''}
       </span>
       ${icon('next')}
     </button>`;

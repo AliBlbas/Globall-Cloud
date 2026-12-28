@@ -67,6 +67,39 @@ const handed = { stage: 'delivered', delivered_at: '2026-12-10T12:00:00Z' };
 const only = cargo_lines => ({ ...customerPayload(), cargo_lines, shipments: [], receipts: [], invoices: [], prealerts: [] });
 
 try {
+  {
+    const run=await portal(), {page}=run;
+    const more=page.locator('.tabbar [data-open-sidebar]');
+    for (const lang of ['ckb','ar','en']) {
+      await setSiteLanguage(page,lang);
+      assert.equal(await page.locator('#sidebar').getAttribute('aria-hidden'),'true');
+      assert.equal(await page.locator('#sidebar[inert]').count(),1);
+      await page.locator('.skip-link').focus();
+      for (let step=0;step<12;step++) {
+        await page.keyboard.press('Tab');
+        assert.ok(!await page.evaluate(()=>!!document.activeElement.closest('#sidebar')),lang+' hidden menu');
+      }
+      await more.click();
+      assert.equal(await more.getAttribute('aria-expanded'),'true');
+      assert.ok(await page.locator('#sidebar [data-close-sidebar]').evaluate(el=>document.activeElement===el));
+      await page.keyboard.press('Escape');
+      assert.equal(await more.getAttribute('aria-expanded'),'false');
+      assert.ok(await more.evaluate(el=>document.activeElement===el));
+    }
+    await more.click();
+    await page.setViewportSize({width:1366,height:844});
+    await page.waitForFunction(()=>!document.querySelector('#sidebar').hasAttribute('inert') && document.querySelector('.scrim').hidden);
+    assert.equal(await page.locator('#sidebar').getAttribute('aria-hidden'),null);
+    assert.equal(await page.locator('#appView .shell[inert]').count(),0);
+    await page.setViewportSize({width:768,height:844});
+    await page.locator('#sidebar[inert]').waitFor({state:'attached'});
+    await page.locator('.menu-btn').click();
+    await page.locator('#sidebar [data-nav="requests"]').click();
+    await page.locator('#sidebar[inert]').waitFor({state:'attached'});
+    await page.locator('[data-view="requests"]:visible').waitFor();
+    await done(run);
+    console.log('✓ Customer drawer: inert when hidden, focus returns on Escape, resizes without trapping the workspace in three languages');
+  }
   // --- The menu and the addresses of the pages that went away -------------------------------------------------
   {
     const run = await portal({ width: 1280 }), { page } = run;

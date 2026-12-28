@@ -126,6 +126,8 @@ const cargoLines = () => [
   ['GC-1044', 'ئاراس حەسەن', 'C.O.S', 2, 5, null, 4, false], [null, 'HIPER CO', 'CAR PART', 6, 0, 41.5, 4, false],
 ].map(([gc, name, type, boxes, pieces, kg, rate, delivered], i) => ({
   id: `7a1f0000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`, load_id: CARGO_L0, directory_customer_id: gc ? `c0000000-0000-4000-8000-0000000010${i}` : null,
+  handover_stage: delivered ? undefined : kg == null ? 'incomplete' : gc ? 'ready' : 'decision',
+  contact_check: delivered || !gc ? undefined : { needs_phone:i===3, needs_portal:true },
   gc_code: gc, customer_label: name, item_type: type, boxes, pieces, dubai_weight_kg: null, weight_kg: kg, rate_usd_per_kg: rate,
   amount_usd: kg == null ? 0 : Math.round(kg * rate * 100) / 100, dubai_received_dates: ['2026-12-02', ...(i % 2 ? ['2026-12-04'] : [])],
   dubai_photo_count: 3, erbil_photo_count: kg == null ? 0 : 2, erbil_arrived_at: kg == null ? null : '2026-12-09T08:00:00Z',
@@ -203,9 +205,9 @@ export function cargoLoadsMock(url, request) {
   }
   return { ok: true, can: cargoCan, loads: [
     { ...cargoLoad(CARGO_L1, '54', 'receiving'), lines: 23, customers: 17, boxes: 61, pieces: 402, weight_kg: 0, amount_usd: 0, arrived_lines: 0, delivered_lines: 0, paid_lines: 0 },
-    { ...cargoLoad(CARGO_L0, '53', 'arrived'), lines: 6, customers: 5, boxes: 18, pieces: 63, weight_kg: 73, amount_usd: 247.3, arrived_lines: 5, delivered_lines: 3, paid_lines: 3 },
+    { ...cargoLoad(CARGO_L0, '53', 'arrived'), lines: 6, customers: 5, boxes: 18, pieces: 63, weight_kg: 73, amount_usd: 247.3, arrived_lines: 5, delivered_lines: 3, ready_lines: 1, decision_lines: 1, paid_lines: 3 },
     { ...cargoLoad('7a1f0000-0000-4000-8000-000000000052', '48-52', 'closed'), lines: 88, customers: 61, boxes: 240, pieces: 1810, weight_kg: 912.4, amount_usd: 2211.6, arrived_lines: 88, delivered_lines: 88, paid_lines: 85 },
-    { ...cargoLoad(CARGO_SEA, 'CN-SEA-1', 'arrived', { origin: 'china', mode: 'sea', billing_unit: 'cbm', carrier_name: 'SEA FREIGHT' }), lines: 3, customers: 3, boxes: 50, pieces: 0, weight_kg: 1690, cbm: 5.75, amount_usd: 1162.5, arrived_lines: 2, delivered_lines: 0, paid_lines: 0 },
+    { ...cargoLoad(CARGO_SEA, 'CN-SEA-1', 'arrived', { origin: 'china', mode: 'sea', billing_unit: 'cbm', carrier_name: 'SEA FREIGHT' }), lines: 3, customers: 3, boxes: 50, pieces: 0, weight_kg: 1690, cbm: 5.75, amount_usd: 1162.5, arrived_lines: 2, delivered_lines: 0, ready_lines: 2, decision_lines: 0, paid_lines: 0 },
     { ...cargoLoad(CARGO_AIR, 'CN-AIR-1', 'receiving', { origin: 'china', mode: 'air', carrier_name: 'AIR CARGO' }), lines: 4, customers: 3, boxes: 7, pieces: 40, weight_kg: 0, cbm: 0, amount_usd: 0, arrived_lines: 0, delivered_lines: 0, paid_lines: 0 },
     { ...cargoLoad('7a1f0000-0000-4000-8000-0000000000a2', 'DXB-AIR-1', 'shipped', { mode: 'air', carrier_name: 'AIR CARGO' }), lines: 9, customers: 8, boxes: 12, pieces: 70, weight_kg: 0, cbm: 0, amount_usd: 0, arrived_lines: 0, delivered_lines: 0, paid_lines: 0 },
   ], routes: { dubai: ['land', 'air'], china: ['air', 'sea'], usa: ['air'] } };

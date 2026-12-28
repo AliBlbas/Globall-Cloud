@@ -195,6 +195,7 @@
   };
 
   const KU_ERRORS = [
+    [/Check all cartons and the Erbil handover status|Check the Erbil handover list/i,'هەموو کارتۆنەکان و دۆخی گەیاندن لە هەولێر بپشکنە.'],
     [/The carton or its contents changed/i, 'لیستی پارسێلەکان گۆڕاوە. پێش داخستن دووبارە بیپشکنە.'],
     [/Check the selected waybills|Choose 1 to 5000 waybills/i, 'بۆ هەر کارتۆنێک لە 1 تا 5000 پارسێل هەڵبژێرە.'],
     [/Check the customer code and status|Choose a registered customer/i, 'کۆدی کڕیار و چالاکبوونی ئەکاونتەکە بپشکنە.'],
@@ -809,23 +810,58 @@
     S.mode = routeOf(r.load).mode;
     if (S.filter === 'missing' && (!receipt(S.load) || S.load.status === 'receiving' || receipt(S.load).done)) S.filter = 'all';
     if (['unpaid', 'pricing'].includes(S.filter) && !S.can.money) S.filter = 'all';
+    S.checks = loadChecks();
+    if (S.filter.startsWith('gap-') && !S.checks.some(g => g.id === S.filter)) S.filter = 'all';
     if (S.filter === 'all' && !S.q) S.filter = defaultFilter();
     drawLoad();
   }
   function defaultFilter() {
     const st = S.load?.status;
-    if (S.can.erbil && !receivesAt(routeOf(S.load).origin) && (st === 'shipped' || st === 'arrived')) return 'waiting';
-    if (S.can.deliver && !S.can.erbil && st === 'arrived') return 'ready';
+    if (S.can.erbil && !receivesAt(routeOf(S.load).origin) && (st === 'shipped' || st === 'arrived') && S.items.some(i=>!i.erbil_arrived_at)) return 'waiting';
+    if (S.can.deliver && !S.can.erbil && st === 'arrived' && S.items.some(i=>i.handover_stage === 'ready')) return 'ready';
     return 'all';
   }
   const FILTERS = [['all', 'هەموو'], ['waiting', 'نەگەیشتوو'], ['ready', 'ئامادەی گەیاندن'], ['delivered', 'گەیەندراو']];
+  // Each issue counts rows. One row with several issues counts just once in the summary.
+  const stageText = {
+    assigned: 'لە گەشتی گەیاندندایە', held: 'هێڵدراو لە کۆگا',
+    incomplete: 'وەرگرتنی گروپ ناتەواوە', blocked: 'ڕاگیراو بۆ پشکنینی کۆگا',
+    decision: 'چاوەڕێی بڕیاری کڕیار', manual: 'پشکنینی دەستی پێویستە', unknown: 'دۆخی گەیاندن بەردەست نییە',
+  };
+  function loadChecks() {
+    if (!S.load || S.load.status === 'closed') return [];
+    const volume = routeOf(S.load).unit === 'cbm';
+    const rules = [
+      ['owner','بێ پەیوەندی بە تۆماری کڕیار',i => !i.directory_customer_id],
+      ['phone','ژمارەی تەلەفۆن نییە',i => i.contact_check?.needs_phone],
+      ['portal','بێ هەژماری پۆرتاڵ',i => i.contact_check?.needs_portal],
+      ['directory','پشکنینی پەیوەندی بەردەست نییە',i => i.contact_check === null],
+      ['measure',volume ? 'بێ CBM' : 'بێ کێش',i => moneyNumber(volume ? i.cbm : i.weight_kg) == null],
+    ];
+    if (S.can.money) rules.push(['rate','نرخی کڕیار دانەنراوە',i => moneyNumber(i.rate_usd_per_kg) == null]);
+    for (const [key, label] of Object.entries(stageText)) {
+      if (key !== 'assigned') rules.push([key, label, i => i.handover_stage === key]);
+    }
+    return rules.map(([key,label,test]) => ({
+      id:'gap-' + key, label, ids:new Set(S.items.filter(i => !i.delivered_at && test(i)).map(i=>i.id)),
+    })).filter(g=>g.ids.size);
+  }
+  function reviewPanel(checks) {
+    if (!checks.length) return '';
+    const count = new Set(checks.flatMap(g=>[...g.ids])).size;
+    return '<details class="card gl-review"><summary><span>ڕیزی پێویست بە پشکنین</span> ' + U(num(count,0)) + '</summary>'
+      + '<div>' + checks.map(g => '<button type="button" class="btn" data-gap="' + g.id + '" aria-pressed="' + (S.filter===g.id)
+        + '"><span>' + g.label + '</span> ' + U(num(g.ids.size,0)) + '</button>').join('') + '</div></details>';
+  }
   function filtered() {
+    const gap = S.checks?.find(g=>g.id===S.filter);
     const q = S.q.toLowerCase(), byCbm = routeOf(S.load).unit === 'cbm';
     return S.items.filter((i) => {
       if (q && !(String(i.gc_code || '').toLowerCase().includes(q) || String(i.customer_label || '').toLowerCase().includes(q) || String(i.item_type).toLowerCase().includes(q))) return false;
+      if (gap) return gap.ids.has(i.id);
       if (S.filter === 'missing') return !i.cartons_expected || Number(i.cartons_in_erbil || 0) < Number(i.cartons_expected);
       if (S.filter === 'waiting') return !i.erbil_arrived_at;
-      if (S.filter === 'ready') return i.erbil_arrived_at && !i.delivered_at;
+      if (S.filter === 'ready') return i.handover_stage === 'ready' && i.erbil_arrived_at && !i.delivered_at;
       if (S.filter === 'delivered') return Boolean(i.delivered_at);
       if (S.filter === 'pricing') return pendingPrice(i, byCbm);
       if (S.filter === 'unpaid') return !pendingPrice(i, byCbm) && Number(i.amount_usd) > 0 && i.payment_status !== 'paid';
@@ -924,9 +960,9 @@
       const costMissing = t.missing_carrier_rates || (t.unweighed && L.final_cost_usd == null);
       kpis.push(
         [pending ? 'کۆی کاڵای نرخدراو' : 'کۆی پارە', usd(awaitingCharge(t) ? null : t.amount_usd), iqd(awaitingCharge(t) ? null : t.amount_iqd)],
-        [carrier, usd(costMissing ? null : t.carrier_cost_usd), costMissing ? 'تێچوی بار کەمە' : 'کۆی تێچوی بار'],
-        [window.gcBusiness?.t('gross') || 'قازانج', pending || costMissing ? '—' : usd(t.profit_usd),
-          pending || costMissing ? window.gcBusiness?.t('incomplete') : iqd(t.profit_iqd)]);
+        [carrier, usd(costMissing ? null : t.carrier_cost_usd), costMissing ? 'تێچوی بار کەمە' : t.margin_state === 'confirmed_cost' ? 'تێچووی گواستنەوە پشتڕاست کراوە' : 'تێچووی خەمڵێنراو'],
+        [window.gcBusiness?.t('gross') || 'قازانج', !t.lines || pending || costMissing || t.margin_state === 'incomplete' ? '—' : usd(t.profit_usd),
+          !t.lines || pending || costMissing ? window.gcBusiness?.t('incomplete') : iqd(t.profit_iqd)]);
     }
     const measure = (x) => byCbm ? cbm(x.cbm) : kg(x.weight_kg);
     const types = (S.summary?.types || []).map((x) => '<tr><td><b>' + esc(x.item_type) + '</b></td><td>' + num(x.lines, 0) + '</td><td>' + num(x.boxes, 0) + '</td><td>' + measure(x) + (x.unweighed ? ' <span class="pill warn">' + x.unweighed + ' بێ ' + (byCbm ? 'CBM' : 'کێش') + '</span>' : '') + '</td>'
@@ -939,6 +975,7 @@
       + '<div class="actions" data-work-load="' + esc(L.id) + '">' + daily.concat(acts).join('')
       + '<button type="button" class="btn ws-more-tools" aria-expanded="false" aria-controls="gl-load-tools">زیاتر</button>'
       + '<div class="ws-extra" id="gl-load-tools">' + tools.join('') + '</div></div></div>'
+      + reviewPanel(S.checks)
       + receiptPanel(L, true) + (window.gcErbilRegister?.card(L, S.items) || '')
       + '<div class="grid-kpi gl-kpi gl-load-kpi">' + kpis.map(([k, v, sub]) => '<div class="kpi"><span>' + esc(k) + '</span><strong dir="ltr">' + esc(v) + '</strong>' + (sub ? '<small dir="auto">' + esc(sub) + '</small>' : '') + '</div>').join('') + '</div>'
       + (types ? '<details class="card gl-types"' + (matchMedia('(min-width: 1366px)').matches ? ' open' : '') + '>'
@@ -946,7 +983,7 @@
         + '<p class="muted">' + (byCbm ? 'CBM' : 'کیلۆ') + ' × نرخی جۆر' + (money ? ' · لە بەرامبەر نرخی ' + esc(carrier) : '') + '</p><div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>جۆر</th><th>ڕیز</th><th>کارتۆن</th><th>' + (byCbm ? 'قەبارە' : 'کێش') + '</th>' + (money ? '<th>پارەی کڕیاران</th><th>' + esc(carrier) + '/' + u + '</th><th>تێچوو</th><th>قازانج</th>' : '') + '</tr></thead><tbody>' + types + '</tbody></table></div></details>' : '')
       + '<div class="toolbar gl-toolbar"><input class="field" type="search" data-q placeholder="گەڕان: GC، ناو، جۆر" value="' + esc(S.q) + '" aria-label="گەڕان">'
       + '<div class="gl-filters" role="group" aria-label="فلتەر">' + FILTERS.concat(showReceipt && !showReceipt.done ? [['missing','سکانی ناتەواو']] : [], money ? [['unpaid', 'پارە نەدراو'], ['pricing', 'چاوەڕێی نرخ']] : []).map(([k, label]) => '<button class="btn ' + (S.filter === k ? 'primary' : '') + '" data-filter="' + k + '" aria-pressed="' + (S.filter === k) + '">' + label + '</button>').join('') + '</div></div>'
-      + '<div data-lines></div></div>';
+      + '<div class="gl-active-gap" role="status" hidden></div><div data-lines></div></div>';
     const root = view();
     fitTables(root);
     drawLines();
@@ -983,14 +1020,17 @@
       root.querySelector('[data-filter="missing"]').click();
       root.querySelector('[data-show-items]').click();
     });
-    q.addEventListener('input', () => { S.q = q.value.trim(); drawLines(); });
-    root.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
-      S.filter = b.dataset.filter;
-      root.querySelectorAll('[data-filter]').forEach(x => {
+    q.addEventListener('input', () => { S.q = q.value.trim(); S.selected.clear(); drawLines(); });
+    root.querySelectorAll('[data-filter],[data-gap]').forEach((b) => b.addEventListener('click', () => {
+      S.filter = b.dataset.filter || b.dataset.gap;
+      S.selected.clear();
+      if (b.dataset.gap) { S.q = ''; q.value = ''; }
+      root.querySelectorAll('[data-filter],[data-gap]').forEach(x => {
         x.classList.toggle('primary', x === b);
         x.setAttribute('aria-pressed', String(x === b));
       });
       drawLines();
+      if (b.dataset.gap) root.querySelector('[data-show-items]').click();
     }));
   }
 
@@ -998,6 +1038,10 @@
     const host = view().querySelector('[data-lines]');
     if (!host) return;
     const rows = filtered(), can = S.can, money = can.money;
+    const filterName = view().querySelector('.gl-active-gap');
+    const gap = S.checks?.find(g => g.id === S.filter);
+    filterName.hidden = !gap;
+    filterName.textContent = gap ? uiText(gap.label) + ' · ' + num(rows.length,0) : '';
     const R = routeOf(S.load), byCbm = R.unit === 'cbm';
     const prices = money && loadPrices(S.load, byCbm);
     function moneyCells(item) {
@@ -1020,14 +1064,15 @@
       + '<div class="table-wrap"><table class="table gl-table gl-lines"><thead><tr>' + (selectable ? '<th data-wide><span class="sr-only">هەڵبژاردن</span></th>' : '') + '<th>کڕیار</th><th>جۆر</th><th>کارتۆن</th><th>دانە</th><th data-extra>' + esc(oName(R.origin)) + '</th>' + (byCbm ? '<th>CBM</th><th data-extra>کێش</th>' : '<th>کێش</th>')
       + (money ? '<th data-extra>$/' + unitName(R.unit) + '</th><th data-extra>$</th><th data-extra>IQD</th><th data-extra>تێچوی بار</th><th data-extra>قازانج</th><th data-extra>پارە</th>' : '') + '<th>هەولێر</th><th data-extra>گەیاندن</th><th></th></tr></thead><tbody>'
       + rows.map((i) => '<tr data-item="' + esc(i.id) + '">'
-        + (selectable ? '<td>' + (i.erbil_arrived_at && !i.delivered_at ? '<label class="gl-pick-area"><input type="checkbox" data-pick="' + esc(i.id) + '" aria-label="هەڵبژاردنی ' + esc(i.gc_code || i.customer_label) + '"' + (S.selected.has(i.id) ? ' checked' : '') + '></label>' : '') + '</td>' : '')
+        + (selectable ? '<td>' + (i.erbil_arrived_at && !i.delivered_at && ['ready','manual','decision'].includes(i.handover_stage) ? '<label class="gl-pick-area"><input type="checkbox" data-pick="' + esc(i.id) + '" aria-label="هەڵبژاردنی ' + esc(i.gc_code || i.customer_label) + '"' + (S.selected.has(i.id) ? ' checked' : '') + '></label>' : '') + '</td>' : '')
         + '<td><b>' + (i.gc_code ? ltr(i.gc_code) : '') + '</b><span class="gl-name" translate="no" dir="auto">' + esc(i.customer_label) + '</span></td>'
         + '<td>' + esc(i.item_type) + '</td><td>' + num(i.boxes, 0) + '</td><td>' + num(i.pieces, 0) + '</td>'
         + '<td><span class="gl-dates">' + (i.dubai_received_dates || []).map(day).join('، ') + '</span>' + (i.dubai_photo_count ? ' <span class="pill">' + num(i.dubai_photo_count, 0) + ' وێنە</span>' : '') + '</td>'
         + (byCbm ? '<td>' + (i.cbm == null ? '<span class="pill warn">بێ CBM</span>' : '<b dir="ltr">' + num(i.cbm, 3) + ' CBM</b>') + '</td>' : '')
         + '<td>' + (i.weight_kg == null ? (byCbm ? '<span class="muted">—</span>' : '<span class="pill warn">بێ کێش</span>') : '<b dir="ltr">' + num(i.weight_kg) + ' kg</b>') + '</td>'
         + (money ? moneyCells(i) : '')
-        + '<td>' + (i.erbil_arrived_at ? '<span class="pill mint">✓ ' + day(i.erbil_arrived_at) + '</span>' + (i.erbil_photo_count ? ' <span class="pill">' + num(i.erbil_photo_count, 0) + ' وێنە</span>' : '') : '<span class="muted">—</span>') + cartonPill(i) + '</td>'
+        + '<td>' + (i.erbil_arrived_at ? '<span class="pill mint">✓ ' + day(i.erbil_arrived_at) + '</span>' + (i.erbil_photo_count ? ' <span class="pill">' + num(i.erbil_photo_count, 0) + ' وێنە</span>' : '') : '<span class="muted">—</span>') + cartonPill(i)
+          + (stageText[i.handover_stage] ? ' <span class="pill warn">' + esc(stageText[i.handover_stage]) + '</span>' : '') + '</td>'
         + '<td>' + (i.delivered_at ? '<span class="pill mint">' + day(i.delivered_at) + '</span>' + (i.delivery_photo_count ? ' <span class="pill" title="وێنەی گەیاندن">' + num(i.delivery_photo_count, 0) + ' وێنە</span>' : '') : '') + (i.delivery_receiver ? '<span class="gl-name">وەرگر: ' + esc(i.delivery_receiver) + '</span>' : '') + (i.delivery_driver ? '<span class="gl-name">' + esc(i.delivery_driver) + '</span>' : '') + '</td>'
         + '<td>' + (weighs(i) ? '<button class="btn primary small-btn" data-weigh-line="' + esc(i.id) + '">کێش و وێنە</button>'
           : '<button class="btn primary small-btn" data-open="' + esc(i.id) + '">بینین</button>') + '</td></tr>').join('')
@@ -1114,6 +1159,17 @@
     if ((c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x2069) || c === 0xFEFF) return '';
     return (c >= 0x0660 && c <= 0x0669) || (c >= 0x06F0 && c <= 0x06F9) ? String(c & 0xF) : ch;
   }).join('');
+  // Match the server's exact, typed codes. A prefix is still being typed:
+  // keep the prompt neutral and never send it, even on a scanner's Enter.
+  function intakeCode(value) {
+    const raw = String(value ?? '').normalize('NFKC').replace(/[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, '')
+      .replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) & 15)).toUpperCase().replace(/[‐‑‒–—−]/g, '-').replace(/\s+/g, '');
+    if (!raw || /^(?:G[._-]*C?|C[G]?|GC)[._-]*$/.test(raw)) return '';
+    const number = /^(?:G[^A-Z0-9]{0,2}C|CG)?[^A-Z0-9]{0,3}0*([1-9]\d{0,7})$/.exec(raw);
+    if (number) return 'GC-' + number[1];
+    const code = /^GC\d/.test(raw) ? 'GC-' + raw.slice(2) : /^\d{1,8}$/.test(raw) ? 'GC-' + raw : raw;
+    return /^GC-[A-Z0-9-]{2,30}$/.test(code) && /[A-Z0-9]/.test(code.slice(3)) ? code : '';
+  }
   const cleanTracking = (v) => plain(v).toUpperCase().replace(/\s+/g, '');
   // A number the customer (or staff for them) registered before it arrived. `chosen` is
   // the customer now in the form; a different one gets a warning, not a block.
@@ -1204,14 +1260,14 @@
       return customer;
     };
     const lookup = async (note = '') => {
-      const code = gc.value.trim();
+      clearTimeout(timer);
+      const code = intakeCode(gc.value), seq = ++lookupSeq;
       customer = null;
       if (!code) { who.innerHTML = '<span class="muted">کۆد بنووسە، ناوی کڕیار دەردەکەوێت.</span>'; if (prealert) renderTrackNote(); return null; }
-      const seq = ++lookupSeq;
       who.innerHTML = '<span class="muted">گەڕان…</span>';
       try {
         const r = await api('?view=customer&code=' + encodeURIComponent(code) + '&intake=1');
-        if (seq !== lookupSeq) return null;
+        if (seq !== lookupSeq || !m.isConnected || gc.disabled || code !== intakeCode(gc.value)) return null;
         return showCustomer(r.customer, note);
       } catch (err) { if (seq === lookupSeq) who.innerHTML = '<span class="pill red">' + esc(kuError(err.message)) + '</span>'; return null; }
     };
@@ -1219,14 +1275,27 @@
     gc.addEventListener('input', () => {
       clearTimeout(timer);
       ++lookupSeq; customer = null;
-      const code = gc.value.trim();
+      const code = intakeCode(gc.value);
       if (!code) { void lookup(); return; }
       who.innerHTML = '<span class="muted">گەڕان…</span>';
       if (prealert) renderTrackNote();
-      timer = setTimeout(lookup, /^GC-\d{3,}$/.test(window.gcLabelReader?.customerCode?.(code)) ? 165 : 450);
+      timer = setTimeout(lookup, /^GC-\d{3,}$/.test(code) ? 165 : 450);
     });
     const nocode = m.querySelector('[data-nocode]'), labelWrap = m.querySelector('[data-label-wrap]');
-    nocode.addEventListener('change', () => { labelWrap.hidden = !nocode.checked; gc.disabled = nocode.checked; who.hidden = nocode.checked; if (prealert) renderTrackNote(); (nocode.checked ? m.querySelector('#glLabel') : gc).focus(); });
+    gc.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      const code = intakeCode(gc.value);
+      if (code && intakeCode(customer?.gc_code) === code) { track.focus(); return; }
+      lookup().then(c => { if (c && document.activeElement === gc) track.focus(); });
+    });
+    nocode.addEventListener('change', () => {
+      clearTimeout(timer); ++lookupSeq; customer = null;
+      labelWrap.hidden = !nocode.checked; gc.disabled = nocode.checked; who.hidden = nocode.checked;
+      if (!nocode.checked) void lookup();
+      if (prealert) renderTrackNote();
+      (nocode.checked ? m.querySelector('#glLabel') : gc).focus();
+    });
     // What the number says: already received, new, or registered in advance for someone.
     const selectedOwner = () => nocode.checked ? m.querySelector('#glLabel').value.trim()
       : window.gcLabelReader?.customerCode(gc.value) || gc.value.trim();
@@ -1351,7 +1420,7 @@
 
     // Many parcels of one customer: the camera stays open and every parcel goes onto the same line.
     m.querySelector('[data-bulk-scan]')?.addEventListener('click', () => {
-      const typed = gc.value.trim(), key = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const typed = intakeCode(gc.value) || gc.value.trim(), key = v => intakeCode(v);
       // Only the customer found for the code now in the field: one typed a moment ago is still being looked up.
       const known = customer && typed && key(customer.gc_code) === key(typed) ? customer : null;
       ops().bulkReceive(load, {
@@ -1470,6 +1539,7 @@
       e.preventDefault();
       const btn = form.querySelector('.gl-submit');
       if (btn.disabled || form.hidden || !form.isConnected) return;
+      if (!nocode.checked && !intakeCode(gc.value)) { gc.focus(); void lookup(); return; }
       if (!typeIn.value.trim()) { typeIn.focus(); typeIn.reportValidity(); return; }
       // Enter can be followed by a submit before the debounce or lookup
       // finishes. Never book a received parcel ahead of its ownership check.
@@ -1499,7 +1569,7 @@
       fd.append('action', 'receive');
       fd.append('load_id', load.id);
       if (nocode.checked) fd.append('customer_label', m.querySelector('#glLabel').value.trim());
-      else fd.append('gc_code', gc.value.trim());
+      else fd.append('gc_code', intakeCode(gc.value));
       fd.append('item_type', m.querySelector('#glType').value.trim());
       fd.append('boxes', m.querySelector('#glBoxes').value || '0');
       fd.append('pieces', m.querySelector('#glPieces').value || '0');
@@ -2305,7 +2375,7 @@
   }
   // Shared with gc-cargo-ops-20261212.js (Erbil scan, delivery, accounts, dashboard).
   window.gcCargoKit = Object.freeze({
-    api, requestView, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, departedNote, kuError, esc, ltr, U, num, usd, iqd, bill, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
+    api, requestView, intakeCode, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, departedNote, kuError, esc, ltr, U, num, usd, iqd, bill, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
     pendingPrice, photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, receiptPanel, receiptShort, payPill, PAY, state: S, view, fail,
     openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,

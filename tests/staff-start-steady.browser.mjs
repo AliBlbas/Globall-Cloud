@@ -54,6 +54,26 @@ try {
   }
   console.log('The receive button stays in place from the moment it appears, on a phone and a computer.');
 
+  {
+    let probes = 0;
+    const { page, context, errors } = await staffPage(browser, { tab:'overview', overrides, width:390,
+      beforeNavigate: p => p.route('**/api/ready*', async route => {
+        probes++;
+        await route.fulfill({json:{ok:true,status:'ready'}});
+      }),
+    });
+    await page.locator('#wsList').waitFor();
+    await page.waitForFunction(()=>document.querySelector('#systemStatus')?.dataset.health==='ready');
+    assert.equal(probes,1,'header, dashboard and owner badge share one readiness request');
+    const results=await page.evaluate(async()=>{
+      window.dispatchEvent(new Event('online'));
+      return await Promise.all([window.gcStaffReadiness(),window.gcStaffReadiness()]);
+    });
+    assert.equal(probes,2,'reconnection gets one fresh check');
+    assert.ok(results.every(result=>result.ok));
+    assert.deepEqual(errors,[]);
+    await context.close();
+  }
   // The counts on these buttons arrive by themselves, also while a finger is on one of them. Safari gives no click
   // when the pressed words are replaced by others before the finger leaves.
   for (const [tab, name, asked, answer] of [

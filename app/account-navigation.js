@@ -5,6 +5,36 @@
   const inAccount = () => !!(document.querySelector('#appView:not([hidden])') ||
     (window.gcStaffIdentity?.id && document.getElementById('logoutBtn')));
 
+  // Mobile Safari and Chromium can tab to the part of a form behind
+  // a fixed bar. Measure the visible bars after the browser's own scroll.
+  // Leave pointer gestures, the scanner's input and modal scrollers alone.
+  let tabbing = false;
+  document.addEventListener('keydown', event => {
+    tabbing = event.key === 'Tab' && !event.altKey && !event.metaKey && !event.ctrlKey;
+  }, true);
+  document.addEventListener('pointerdown', () => { tabbing = false; }, true);
+  document.addEventListener('focusin', event => {
+    const el = event.target;
+    if (!tabbing || !el?.closest?.('#main, #view') || el.closest('dialog,[role="dialog"],#glModal,.gc-modal')) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement !== el || !el.isConnected || !tabbing) return;
+      const bounds = el.getBoundingClientRect();
+      const vp = window.visualViewport;
+      let top = vp?.offsetTop || 0, bottom = top + (vp?.height || window.innerHeight);
+      for (const bar of document.querySelectorAll('.topbar, #gcStaffMobileDock, #appView > .tabbar')) {
+        if (!['sticky','fixed'].includes(getComputedStyle(bar).position)) continue;
+        const rect = bar.getBoundingClientRect();
+        if (!rect.height || rect.right <= bounds.left || rect.left >= bounds.right) continue;
+        if (bar.classList.contains('topbar')) top = Math.max(top, rect.bottom);
+        else bottom = Math.min(bottom, rect.top);
+      }
+      if (!bounds.height || bounds.height + 20 > bottom - top) return;
+      if (bounds.top < top + 8 || bounds.bottom > bottom - 8) {
+        el.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'});
+      }
+    });
+  });
+
   function guardLeftEdge(event) {
     if (!event.cancelable || event.defaultPrevented || event.touches.length !== 1 ||
         event.touches[0].clientX > 18 || window.visualViewport?.scale > 1 || !inAccount()) return;

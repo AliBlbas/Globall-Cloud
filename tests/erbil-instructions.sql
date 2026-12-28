@@ -1,4 +1,40 @@
 \ir support/erbil-fixture.sql
+\ir ../supabase/migrations/20261228181311_erbil_release_counts.sql
+set local role anon;
+select fixture.denied('select * from public.gc_erbil_handover_batches_v1','42501','guest cannot see readiness');
+set local role authenticated;
+select fixture.denied('select * from public.gc_erbil_handover_totals_v1','42501','no direct dashboard reads');
+
+-- A weigh-in is not a scan. Test the two dashboards with 5/7 scans,
+-- an undecided customer, a confirmed choice, a damaged/held unit and release.
+savepoint seven;
+set local role service_role;
+do $$
+declare l uuid:=fixture.id(51); i uuid:=fixture.id(61); n int;
+begin
+  for n in 1..7 loop
+    perform public.gc_check_loading_v1(l,fixture.id(3),1,'JTE3000000'||lpad(n::text,4,'0'),null);
+  end loop;
+  update public.cargo_loads set status='shipped',updated_by=fixture.id(3) where id=l;
+  for n in 1..5 loop
+    perform public.cargo_erbil_scan_v2('JTE3000000'||lpad(n::text,4,'0'),fixture.id(8),l,null,null);
+  end loop;
+  update public.cargo_load_items set erbil_arrived_at=now() where id=i;
+  perform fixture.check_ok((select ready_lines=0 and review_lines=1 from public.gc_erbil_handover_totals_v1 where load_id=l),'five of seven must wait');
+  for n in 6..7 loop
+    perform public.cargo_erbil_scan_v2('JTE3000000'||lpad(n::text,4,'0'),fixture.id(8),l,null,null);
+  end loop;
+  perform fixture.check_ok((select ready_lines=0 and decision_lines=1 from public.gc_erbil_handover_totals_v1 where load_id=l),'seven scans still need a decision');
+  perform fixture.save(61,491,fixture.form(61,'pickup'));
+  perform fixture.check_ok((select ready_lines=1 and decision_lines=0 from public.gc_erbil_handover_totals_v1 where load_id=l),'one verified line');
+  insert into public.gc_stock_events(id,parcel_id,tracking,depot,kind,reason,actor)
+    values (fixture.id(492),fixture.id(101),'JTE30000000001','hawler','hold','Review',fixture.id(8));
+  perform fixture.check_ok((select stage='blocked' from public.gc_erbil_handover_batches_v1 where item_id=i),'warehouse hold');
+  insert into public.gc_stock_events(id,parcel_id,tracking,depot,kind,reason,actor)
+    values (fixture.id(493),fixture.id(101),'JTE30000000001','hawler','resolved','Resolved',fixture.id(8));
+  perform fixture.check_ok((select ready_lines=1 from public.gc_erbil_handover_totals_v1 where load_id=l),'resolved stock hold');
+end $$;
+rollback to seven;
 set local role service_role;
 select fixture.check_ok(fixture.see(61)->>'available'='false','No choice before Erbil receipt');
 select fixture.check_ok(fixture.queue()->>'total'='0','No unreceived goods queued');
@@ -37,6 +73,7 @@ begin
   perform fixture.denied(format('select fixture.save(61,401,%L)',old_value),'gc_conflict','same key with changed intent');
   perform fixture.denied(format('select fixture.save(61,402,%L)',old_value),'gc_conflict','stale staff or portal form rejected');
   update public.cargo_load_items set erbil_arrived_at=now() where id=b.item_id;
+  perform fixture.check_ok((select ready_lines=0 and held_lines=1 from public.gc_erbil_handover_totals_v1 where load_id=b.load_id),'held carton never ready');
   perform fixture.check_ok(fixture.see(61) @> '{"current":{"mode":"hold","source":"portal","customer_pays":false},"ready":true}',
     'portal actor cannot impersonate phone operator');
 end $$;
@@ -77,6 +114,9 @@ begin
   perform fixture.check_ok(fixture.queue('next')->>'total'='0' and fixture.see(63)->>'available'='false',
     'arrival for a different account on the next load is ignored');
   perform public.cargo_erbil_scan_v2(b.code,fixture.id(8),b.load_id,null,null);
+  update public.cargo_load_items set erbil_arrived_at=clock_timestamp() where id=fixture.id(63);
+  perform fixture.check_ok((select stage='incomplete' and lines=2 from public.gc_erbil_handover_batches_v1
+    where fixture.id(63)=any(items)),'complete carton waits for its second line');
   update public.cargo_load_items set erbil_arrived_at=clock_timestamp() where load_id=b.load_id;
   js:=fixture.see(64);
   perform fixture.check_ok(js @> '{"lines":2,"expected":1,"scanned":1,"ready":true,"held":[{"code":"D1"}]}'
@@ -86,6 +126,7 @@ begin
   perform fixture.check_ok(fixture.queue('waiting','','gc340')->>'total'='1' and fixture.queue('all','','Same name')->>'total'='2',
     'search by account, name and status');
   perform fixture.check_ok(fixture.save(63,403,fixture.form(63,'pickup'),8) @> '{"replayed":false}', 'staff recorded request from phone');
+  perform fixture.check_ok((select ready_lines=2 and decision_lines=1 from public.gc_erbil_handover_totals_v1 where load_id=b.load_id),'two confirmed lines, one other customer pending');
   perform fixture.check_ok(fixture.see(64) @> '{"current":{"mode":"pickup","source":"phone"}}'
     and fixture.see(61)->>'is_held'='true' and fixture.see(65,8)->'current'='null'::jsonb,
     'no implicit release, split carton or other customer leakage');
@@ -126,7 +167,9 @@ begin
   js:=fixture.trips();
   perform fixture.check_ok(js->'rows' @> jsonb_build_array(jsonb_build_object('instruction',fixture.id(405),'destination','Duhok'))
     and js::text not like '%+964%' and js::text not like '%Example%','route candidates contain only the approved city');
+  perform fixture.check_ok((select ready_lines=1 from public.gc_erbil_handover_totals_v1 where load_id=fixture.id(51)),'seven inner parcels count as one line');
   perform fixture.plan(61,800,'D1',405,'Duhok');
+  perform fixture.check_ok((select ready_lines=0 and assigned_lines=1 from public.gc_erbil_handover_totals_v1 where load_id=fixture.id(51)),'assigned to a driver');
   perform fixture.check_ok(fixture.see(61)->>'assigned'='true','driver assignment freezes changes');
   perform fixture.denied('select fixture.save(61,406,fixture.form(61,''hold''))','gc_conflict','assigned order cannot change');
   perform fixture.denied('select fixture.proof(61,405,''Carrier'')','gc_choice_changed','counter cannot bypass an assigned driver');
@@ -175,6 +218,7 @@ begin
   perform fixture.check_ok(fixture.proof(61,406,null,8,case when pin='12345678' then '23456789' else '12345678' end)
     @> '{"mismatch":true}' and fixture.see(61)->>'available'='true','wrong code does not release a pickup');
   proof:=fixture.proof(61,406,null,8,pin);
+  perform fixture.check_ok(not exists(select 1 from public.gc_erbil_handover_totals_v1 where load_id=fixture.id(51)),'no delivered row remains');
   perform fixture.check_ok(proof#>>'{items,0,id}'=fixture.id(61)::text and (select count(*)=7 from public.cargo_parcels
     where delivered_at is not null),'pickup verifies and hands over the seven pieces only');
   perform fixture.check_ok(fixture.see(61)->>'delivered'='true' and fixture.see(63)->>'available'='true','other loads stay open');

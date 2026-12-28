@@ -412,6 +412,8 @@ const reset = () => {
   ]
   fixtures.cargo_packed_cartons = []
   fixtures.cargo_parcels = [{ id:'test-carrier', kind:'carrier', tracking_number:'JTE111222333', carrier:'J&T', load_id:L2, item_id:IT1, gc_code:'GC-1001', received_on:'2026-12-01', read_method:'barcode', created_at:'2026-12-01T09:00:00Z' }]
+  fixtures.gc_erbil_handover_batches_v1 = [{load_id:L2,item_id:IT1,items:[IT1],stage:'decision'}]
+  fixtures.gc_erbil_handover_totals_v1 = [{ load_id:L2, ready_lines:0, decision_lines:0, held_lines:0, assigned_lines:0, review_lines:1 }]
   fixtures.gc_erbil_load_totals = [{ load_id:L2, cartons_expected:4,cartons_registered:1,cartons_in_erbil:0,cartons_delivered:0,carton_lines_complete:0,carton_lines_unknown:0, lines:2, customers:2, boxes:4, pieces:15, weight_kg:12, amount_usd:35, arrived_lines:1, delivered_lines:0, paid_lines:0 }]
   fixtures.cargo_rate_card = [
     { origin:'dubai', mode:'land', item_type:'SHEIN', sell_usd_per_kg:1.5, carrier_usd_per_kg:1.25, sort_order:10, is_active:true },
@@ -1541,6 +1543,12 @@ ok('cargo a Dubai land receipt uses the land customer price, not the air one', f
   r=await get('warehouse_erbil','view=delivery&tracking='+code)
   ok('outer code also looks up the matching delivery lines',r.status===200 && r.body.scanned.item_ids.join()===IT1 && r.body.scanned.parcel_count===7,JSON.stringify(r))
   origin.erbil_arrived_at='2026-12-19T14:00:00Z'
+  // A second, independent load for this customer has already cleared.
+  fixtures.cargo_loads.find(l=>l.id===L4).status='arrived'
+  fixtures.gc_erbil_handover_batches_v1=[
+    {load_id:L1,item_id:IT1,items:[IT1],stage:'incomplete'},
+    {load_id:L4,item_id:IT3,items:[IT3],stage:'ready'}
+  ]
   r=await get('warehouse_erbil','view=delivery&tracking='+code)
   ok('a weighed packed line stays in waiting until receipt of its physical carton',r.body.ready.length===1 && r.body.ready[0].id===IT3 &&
     r.body.waiting[0].id===IT1 && r.body.waiting[0].packed_parcels===7 && r.body.waiting[0].boxes===1,JSON.stringify(r))
@@ -1572,6 +1580,8 @@ ok('cargo a Dubai land receipt uses the land customer price, not the air one', f
   ok('Erbil gets one scan and seven received parcels with no internal ids',r.status===200 && r.body.scan.kind==='packed' &&
     r.body.scan.parcel_count===7 && !r.body.scan.item_ids && r.body.load_cartons.in_erbil===1 && r.body.cartons.complete,JSON.stringify(r))
   origin.erbil_arrived_at=at
+  trip.status='arrived'
+  fixtures.gc_erbil_handover_batches_v1[0].stage='ready'
   r=await get('warehouse_erbil','view=delivery&tracking='+code)
   ok('all seven received in one carton become ready for one handover',r.status===200 && r.body.ready[0]?.boxes===1 &&
     r.body.ready[0]?.cartons_in_erbil===1 && r.body.ready[0]?.packed_parcels===7,JSON.stringify(r))
@@ -1809,6 +1819,38 @@ reset(); r = await post('warehouse_erbil', { action:'erbil_scan', data:{ trackin
   delete fixtures.gc_erbil_release_v1
 }
 
+{
+  reset()
+  const person=fixtures.customer_directory.find(x=>x.id===C1)
+  Object.assign(person,{phone:null,phone2:null,whatsapp_phone:null,auth_user_id:null})
+  const line=async(role)=>(await get(role,'view=load&id='+L2)).body.items?.find(i=>i.id===IT1)
+  const intake=await line('warehouse_uae')
+  ok('intake can spot missing contact details without receiving the directory record',
+    intake?.contact_check?.needs_phone && intake.contact_check.needs_portal &&
+    Object.keys(intake.contact_check).length===2 && !('phone' in intake) && !('auth_user_id' in intake))
+  Object.assign(person,{phone2:'01234567890',auth_user_id:'account-id'})
+  const complete=await line('warehouse_erbil')
+  ok('profile check recognises the second number and existing portal',complete?.contact_check?.needs_phone===false &&
+    complete.contact_check.needs_portal===false && !JSON.stringify(complete).includes('01234567890'))
+  const driver=await line('driver')
+  ok('delivery staff receive no profile checks', !driver || !('contact_check' in driver))
+  fixtures.customer_directory=[]
+  ok('no directory row is unknown rather than a missing number', (await line('admin'))?.contact_check===null)
+}
+
+// A scanner, a link and the final POST must all respect the same group check.
+for (const stage of ['incomplete','blocked','held','assigned','unknown']) {
+  reset()
+  if (stage==='unknown') fixtures.gc_erbil_handover_batches_v1=[]
+  else fixtures.gc_erbil_handover_batches_v1[0].stage=stage
+  const detail=await get('warehouse_erbil','view=load&id='+L2)
+  const looked=await get('warehouse_erbil','view=delivery&code=1001')
+  const refusal=await multipart('warehouse_erbil',{action:'deliver',item_ids:IT1},[photo()])
+  ok('handover protects '+stage+' before a photo upload',
+    detail.body.items?.find(i=>i.id===IT1)?.handover_stage===stage &&
+    looked.body.waiting?.some(i=>i.id===IT1) && !looked.body.ready?.length &&
+    refusal.status===409 && !fixtures.__uploads.length,JSON.stringify([detail.status,looked.status,refusal.status]))
+}
 // delivery: scan any carton, see what is ready, photograph the hand-over
 reset(); r = await get('driver', 'view=delivery&tracking=jte111222333')
 ok('cargo delivery lookup by a carton names the customer and lists what is ready', r.status===200 && r.body.customer?.gc_code==='GC-1001' && r.body.customer_key===C1 && r.body.scanned?.tracking_number==='JTE111222333' && r.body.ready.some(i => i.id===IT1 && i.load_code==='53') && r.body.ready.every(i => !('amount_usd' in i)), JSON.stringify(r.body))
@@ -1974,7 +2016,17 @@ reset(); r = await get('warehouse_erbil', 'view=debts'); ok('cargo debts for fie
     ok('a mismatched directory ID cannot produce an apparently complete balance', (await get('accountant','view=account_summary')).status===503)
     fixtures.cargo_payments=saved
   }
+  const flat={...summary.body.summary,complete:true,not_for_export:'private'}
+  fixtures.gc_cargo_account_totals_v1=[flat]
   fixtures.cargo_customer_balances[1].paid_usd=null
+  const aggregate=await get('accountant','view=account_summary')
+  ok('one aggregate row gives the same numbers and no private fields',aggregate.status===200 &&
+    JSON.stringify(aggregate.body.summary)===JSON.stringify(summary.body.summary))
+  for (const problem of [{complete:false},{credit_usd:null},{debtors:-1},{billed_usd:'0'},{unpriced_lines:0.1}]) {
+    fixtures.gc_cargo_account_totals_v1=[{...flat,...problem}]
+    ok('reject incomplete aggregate '+JSON.stringify(problem),(await get('accountant','view=account_summary')).status===503)
+  }
+  delete fixtures.gc_cargo_account_totals_v1
   ok('unknown balance does not yield a zero summary', (await get('admin','view=account_summary')).status===503)
 }
 // Customer profiles count distinct loads. A name or GC lookalike does
@@ -2038,10 +2090,43 @@ reset(); r = await get('warehouse_erbil', 'view=debts'); ok('cargo debts for fie
   delete fixtures.__page
   reset()
 }
+{
+  reset()
+  const sample={item_type:'SEA',cbm:2,weight_kg:230,rate_usd_per_kg:120,amount_usd:240}
+  const summary=(rate,cost=null)=>lastModule.loadSummary({billing_unit:'cbm',mode:'sea',carrier_rates:{SEA:rate},final_cost_usd:cost},
+    [sample],[{item_type:'SEA',carrier_usd_per_kg:null}],{money:true})
+  ok('unknown carrier cost is not free',summary(null).total.margin_state==='incomplete' &&
+    summary('').types[0].profit_usd===null && summary(null).total.missing_carrier_rates===1)
+  ok('real zero and confirmed total cost are distinguished from a quote',
+    summary(0).total.margin_state==='estimated' && summary(0).total.profit_usd===240 &&
+    summary(null,100).total.margin_state==='confirmed_cost' && summary(null,100).total.profit_usd===140)
+  sample.cbm=null
+  ok('missing volume makes the type margin unavailable even with recorded weight',
+    summary(2).types[0].profit_usd===null && summary(2,100).total.margin_state==='incomplete')
+}
 // dashboard: receipts per day, loads on the way, what waits in Erbil; money for money roles
 const erbilToday = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)
 reset(); fixtures.cargo_load_items[2].dubai_received_dates = [erbilToday]; r = await get('warehouse_erbil', 'view=dashboard')
-ok('cargo dashboard for field staff: days, loads and Erbil work, no money', r.status===200 && r.body.received.length===7 && r.body.received[0].date===erbilToday && r.body.received[0].lines===1 && r.body.totals.awaiting_weigh===1 && r.body.totals.awaiting_delivery===1 && r.body.arrived[0]?.load_code==='53' && !('money' in r.body), JSON.stringify(r.body))
+ok('cargo dashboard for field staff: days, loads and Erbil work, no money', r.status===200 && r.body.received.length===7 && r.body.received[0].date===erbilToday && r.body.received[0].lines===1 && r.body.totals.awaiting_weigh===1 && r.body.totals.awaiting_delivery===0 && r.body.totals.ready_lines===0 && r.body.totals.review_lines===1 && r.body.arrived[0]?.load_code==='53' && !('money' in r.body), JSON.stringify(r.body))
+{
+  const state = fixtures.gc_erbil_handover_totals_v1[0]
+  for (const key of ['decision_lines','held_lines','assigned_lines','ready_lines']) {
+    for (const k of Object.keys(state)) if (k!=='load_id') state[k] = Number(k===key)
+    const list = await get('warehouse_erbil','view=loads')
+    const dash = await get('warehouse_erbil','view=dashboard')
+    const row = list.body.loads?.find(l => l.id===L2)
+    const n = key==='ready_lines' ? 1 : 0
+    ok('both dashboards agree on '+key, list.status===200 && dash.status===200 &&
+      row[key]===1 && row.ready_lines===n && dash.body.totals.awaiting_delivery===n &&
+      dash.body.arrived[0].ready_lines===n && !('items' in row) && !('customer_id' in row),JSON.stringify(row))
+  }
+  state.ready_lines = 2
+  const changed = await get('warehouse_erbil','view=dashboard')
+  ok('stale counts are unavailable rather than a false release',changed.body.totals.ready_lines===null && changed.body.arrived[0].ready_lines===null)
+  delete state.ready_lines
+  const missing = await get('warehouse_erbil','view=loads')
+  ok('incomplete release data does not hide loads or infer eligibility',missing.status===200 && missing.body.loads.find(l=>l.id===L2).ready_lines===null)
+}
 reset(); fixtures.cargo_payments.push({ id:'p-today', customer_key:C1, amount_usd:40, received_on:erbilToday, voided_at:null, method:'cash' }, { id:'p-void', customer_key:C1, amount_usd:99, received_on:erbilToday, voided_at:'x', method:'cash' })
 r = await get('accountant', 'view=dashboard')
 { const m = r.body.money, l2 = m?.loads.find(l => l.load_code==='53')

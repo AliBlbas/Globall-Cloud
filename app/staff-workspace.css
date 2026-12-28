@@ -1094,6 +1094,9 @@
     .ws-staff .topbar .ws-search span:not(.ws-search-short) { display:none!important }
     .ws-staff .topbar .ws-search .ws-search-short { display:inline!important }
   }
+  @media (max-width: 1024px) {
+    html:has(.ws-staff) { scroll-padding-block: 120px calc(92px + env(safe-area-inset-bottom)); }
+  }
   .ws-staff:has(#gcModal,#gcInvoiceModal,#glModal) .topbar #gcStaffAiButton { display:none!important }
   /* Modal search is isolated from forms and from scanner shortcuts. */
   .ws-staff dialog.ws-finder {

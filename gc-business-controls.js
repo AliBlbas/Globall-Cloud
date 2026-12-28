@@ -273,7 +273,7 @@
       if (draft && model) out=model;
       else if (mode==='owner') {
         const [metrics,status,health]=await Promise.all([call('owner'),backup().catch(()=>({state:'unverified'})),
-          fetch('/api/ready',{cache:'no-store',signal:AbortSignal.timeout(7500)}).then(r=>r.ok?r.json():{}).catch(()=>({}))]);
+          window.gcStaffReadiness().catch(()=>({}))]);
         out={...metrics,backup:status,ready:health.ok===true && health.status==='ready'};
       } else if (mode==='quote') out=filter;
       else out=await call(mode,filter);

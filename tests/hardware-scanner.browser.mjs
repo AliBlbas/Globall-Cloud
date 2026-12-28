@@ -28,6 +28,44 @@ const overrides = {
 try {
   const {page, errors} = await staffPage(browser,{tab:'loads',overrides,width:390});
   await page.locator('[data-receive]').first().waitFor();
+  // An unfinished customer prefix must stay local, including a scanner's
+  // trailing Return. Only a real code can start an ownership check.
+  const codes = [], writes = [];
+  const lookup = async route => {
+    const req = route.request(), u = new URL(req.url());
+    if (req.method()==='POST') writes.push(u.pathname);
+    if (req.method()!=='GET' || u.searchParams.get('view')!=='customer') return route.fallback();
+    const code = u.searchParams.get('code');
+    codes.push(code);
+    await route.fulfill({json:{ok:true,customer:{id:'test',name:'Sample',gc_code:code,is_active:true}}});
+  };
+  await page.route('**/functions/v1/cargo-loads**',lookup);
+  await page.locator('[data-receive]').first().click();
+  for (const selector of ['#glGc','#gcbGc']) {
+    if (selector==='#gcbGc') await page.locator('#glModal [data-bulk-scan]').click();
+    const input=page.locator(selector);
+    const who=page.locator('#glModal [data-customer]');
+    const before=codes.length;
+    await input.fill('GC-');
+    await page.waitForTimeout(560);
+    await input.press('Enter');
+    await input.fill('G.C–');
+    await page.waitForTimeout(540);
+    assert.equal(codes.length,before);
+    assert.equal(await who.locator('.red').count(),0);
+    for (const [typed,exact] of [['٣','GC-3'],['gc‑۳۴۰','GC-340'],['GC-0044','GC-44']]) {
+      await input.fill(typed);
+      await page.waitForFunction(code=>document.querySelector('#glModal [data-customer]')?.textContent.includes(code),exact,{timeout:3800});
+      assert.equal(codes.at(-1),exact);
+    }
+    await input.fill('GC-');
+    assert.doesNotMatch(await who.innerText(),/Sample/);
+    await input.fill('');
+  }
+  assert.deepEqual(writes,[]);
+  await page.locator('#glModal [data-close]').first().click();
+  await page.unroute('**/functions/v1/cargo-loads**',lookup);
+  console.log('✓ Single and continuous intake: incomplete GC never goes online, short and local digits resolve without a receipt');
   // The scanner's terminator must not finish intake while some labels still
   // need a decision. This is a local dialog with no saved customer data.
   for (const [lang, title] of [['en', 'Some parcels'], ['ar', 'بعض الطرود'], ['ckb', 'هەندێک پارسێل']]) {

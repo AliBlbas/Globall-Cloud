@@ -776,3 +776,15 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
 .gcld .gcp-status bdi{white-space:nowrap}
 .gcld [data-ld-alerts] summary{cursor:pointer;padding:6px 0}
 .gcld [data-ld-alerts] ul{max-height:120px;overflow:auto;padding-inline-start:22px;overflow-wrap:anywhere;margin:0}
+
+/* Row checks stay collapsed until someone needs the details. */
+.gl .gl-review{margin-block:0 12px;padding:0 14px}
+.gl .gl-review>summary{min-height:48px;line-height:1.55;padding-block:13px;cursor:pointer;font-weight:750}
+.gl .gl-review>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin-block-end:14px}
+.gl .gl-review>div .btn{min-height:46px;white-space:normal;overflow-wrap:anywhere;text-align:start;display:flex;justify-content:space-between;gap:10px}
+.gl .gl-review :is(summary,.btn):focus-visible{outline:3px solid currentColor;outline-offset:2px}
+.gl .gl-active-gap:not([hidden]){margin-block:0 10px;font-weight:750}
+html body.gc-staff-os-shell #app #view .gl .gl-lines tbody td .pill.warn{
+  box-sizing:border-box;min-width:0!important;max-width:100%!important;white-space:normal!important;overflow-wrap:anywhere;
+  height:auto!important;line-height:1.5;text-align:start
+}

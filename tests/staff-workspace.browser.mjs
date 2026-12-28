@@ -62,7 +62,7 @@ try {
       if (url.searchParams.get('view')!=='loads') return response;
       if (mode==='missing') return {ok:false};
       if (mode==='empty') return {ok:true,loads:[]};
-      if (mode==='partial') response.loads.find(x=>x.status==='arrived').delivered_lines=null;
+      if (mode==='partial') delete response.loads.find(x=>x.status==='arrived').ready_lines;
       if (mode==='paged' || mode==='broken') {
         const start = Number(url.searchParams.get('offset')||0);
         response.total_loads=mode==='broken' && start ? 203 : 204;
@@ -77,7 +77,7 @@ try {
   }});
   page.setDefaultTimeout(13500);
   await page.locator('#wsList').waitFor();
-  assert.deepEqual(await page.locator(stats).allTextContents(),['2','1','2','4']);
+  assert.deepEqual(await page.locator(stats).allTextContents(),['2','1','2','3']);
   assert.deepEqual(await page.locator('.ws-legend bdi').allTextContents(),['2','2','1']);
   assert.equal(await page.locator('.ws-donut bdi').textContent(),'5');
   await checkPhoto(page.locator('.tower-hero'),'logistics-banner-small','::before');

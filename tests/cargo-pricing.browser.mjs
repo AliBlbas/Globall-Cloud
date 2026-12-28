@@ -21,7 +21,7 @@ const loadCases = [
   ['CBM', {mode:'sea',unpriced:1,unweighed:1,amount_usd:0,carrier_cost_usd:0,profit_usd:0}],
   ['SELL', {unpriced:1,amount_usd:0,profit_usd:-240}],
   ['LOSS', {amount_usd:0,profit_usd:-240}],
-  ['EVEN', {amount_usd:240,profit_usd:0}],
+  ['EVEN', {amount_usd:240,profit_usd:0,margin_state:'confirmed_cost'}],
   ['CHECK', {profit_usd:400}],
   ['FREE', {amount_usd:0,carrier_cost_usd:0,profit_usd:0}]
 ];
@@ -242,6 +242,8 @@ try {
   assert.equal(await value(id,4),'42.25$');
   assert.equal(await value(id,5),'50.00$');
   assert.equal(await value('FREE',4),'0.00$');
+  assert.ok((await cell('EVEN',4).locator('.gco-margin-note').innerText()).trim());
+  assert.notEqual(await cell(id,4).locator('.gco-margin-note').innerText(), await cell('EVEN',4).locator('.gco-margin-note').innerText());
   assert.equal(await value('EVEN',4),'0.00$');
   assert.equal(await value('LOSS',4),'-240.00$');
   for(const code of ['COST','CBM','SELL','CHECK']) assert.equal(await value(code,4),'—',code);

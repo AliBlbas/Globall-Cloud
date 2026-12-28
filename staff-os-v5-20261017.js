@@ -467,13 +467,40 @@
     return '<div class="gc-shell"><aside class="gc-side"><div class="brand"><div class="brand-row"><div class="brand-logo has-mark"><img src="/brand-logo-192.png" alt="Globall Cloud" width="46" height="46" decoding="async"></div><div><b>Globall Cloud</b><small>کۆنسۆڵی ستاف</small></div></div></div><nav class="nav" aria-label="بەشەکانی کۆنسۆڵ">'+navButtons+'</nav><div class="side-foot"><strong id="sideName">'+esc(state.staff?.full_name || 'ستاف')+'</strong><span id="sideRole" class="role-pill">'+esc(roleLabel(state.staff?.role))+' · '+esc(state.staff?.branch || 'هەموو لقەکان')+'</span><div style="margin-top:8px">چوونەژوورەوە: <span style="color:var(--mint)">پارێزراو</span><br>کردارەکان: <span style="color:var(--cyan2)">تۆمار دەکرێن</span></div><button class="btn" id="logoutBtn" style="width:100%;margin-top:8px">چوونەدەرەوە</button></div></aside><main class="gc-main"><header class="topbar"><div class="top-title"><strong id="pageTitle">کۆنسۆڵی ستاف</strong><span id="pageSub">کۆنترۆڵی یەکگرتووی کارەکان و کڕیاران.</span></div><div class="top-actions"><span data-language-slot></span><span class="status" id="systemStatus">سێرڤەر · پشکنین…</span><a class="btn gc-customer-console-link" href="/#auth" target="_blank" rel="noopener noreferrer" aria-label="کردنەوەی کۆنسۆڵی کڕیار"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M17 14a5 5 0 0 1 4 6"/></svg><span>کۆنسۆڵی کڕیار</span></a><button class="btn" id="refreshBtn" aria-label="نوێکردنەوەی داتا" title="نوێکردنەوەی داتا">↻ نوێکردنەوە</button></div></header><section class="view" id="view"></section></main></div>';
   }
 
+  // Sign-in, the first tab and the owner badge all start together. Share
+  // only a public, short-lived health result, never session or staff data.
+  let healthCheck = null;
+  function staffReadiness() {
+    const now = Date.now();
+    if (healthCheck && now < healthCheck.until) return healthCheck.result;
+    const check = { until: now + 8000 };
+    check.result = fetch('/api/ready?ui=staff', {
+      cache: 'no-store', headers: { 'Accept':'application/json' },
+      ...(globalThis.AbortSignal?.timeout ? { signal:AbortSignal.timeout(7500) } : {}),
+    }).then(async response => {
+      const body = await response.json().catch(() => ({}));
+      const ok = response.ok && body?.ok === true && body.status === 'ready';
+      check.until = Date.now() + (ok ? 4000 : 750);
+      return Object.freeze({ ok, status: ok ? 'ready' : body?.status === 'degraded' ? 'degraded' : 'error' });
+    }).catch(error => {
+      if (healthCheck === check) healthCheck = null;
+      throw error;
+    });
+    healthCheck = check;
+    return check.result;
+  }
+  window.gcStaffReadiness = staffReadiness;
+  for (const event of ['online','offline','pageshow']) {
+    window.addEventListener?.(event, e => { if (event !== 'pageshow' || e.persisted) healthCheck = null; });
+  }
+
   async function refreshRuntimeHealth() {
     const el = document.getElementById('systemStatus');
     if (!el) return;
     try {
-      const response = await fetch('/api/ready?ui=staff', { cache: 'no-store', headers: { 'Accept': 'application/json' } });
-      const body = await response.json().catch(() => ({}));
-      if (response.ok && body.status === 'ready') {
+      const body = await staffReadiness();
+      if (!el.isConnected) return;
+      if (body.ok) {
         el.textContent = 'سێرڤەر · ئامادەیە';
         el.dataset.health = 'ready';
       } else {

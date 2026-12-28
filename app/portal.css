@@ -819,6 +819,10 @@ main { padding: 24px 28px 48px; display: block; outline: none; }
 
 /* ---------- Tabbar (mobile) ---------- */
 .tabbar { display: none; }
+html:has(#appView:not([hidden])) { scroll-padding-top: calc(var(--topbar-h) + 10px); }
+@media (max-width: 760px) {
+  html:has(#appView:not([hidden])) { scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 14px); }
+}
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1180px) {

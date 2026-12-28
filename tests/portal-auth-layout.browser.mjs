@@ -14,6 +14,18 @@ try {
   await page.goto('/');
   await page.locator('#loginPanel').waitFor();
   await page.evaluate(() => document.fonts.ready);
+  await page.locator('#tabTrack').click();
+  assert.equal(new URL(page.url()).hash,'#track');
+  await page.reload();
+  await page.locator('#trackPanel').waitFor();
+  await page.evaluate(() => { location.hash='auth'; });
+  await page.locator('#loginPanel').waitFor();
+  await page.evaluate(() => { location.hash='track'; });
+  await page.locator('#trackPanel').waitFor();
+  await page.locator('#tabLogin').click();
+  assert.equal(new URL(page.url()).hash,'#auth');
+  await page.reload();
+  await page.locator('#loginPanel').waitFor();
   for (const [width, height] of [[320, 568], [375, 667], [390, 844], [430, 932], [760, 900], [761, 900], [1024, 768], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     for (const tab of ['Login', 'Track']) {

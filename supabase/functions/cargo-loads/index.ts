@@ -374,6 +374,7 @@ export function loadOut(row: any, can: Caps, totals?: any) {
     dubai_weight_kg: Number(totals?.dubai_weight_kg ?? 0), weight_kg: Number(totals?.weight_kg ?? 0),
     cbm: Number(totals?.cbm ?? 0),
     arrived_lines: totals?.arrived_lines ?? 0, delivered_lines: totals?.delivered_lines ?? 0,
+    ...(row.status === 'arrived' && totals?.work ? totals.work : {}),
     // What Erbil was told about a load that the origin did not register.
     ...(row.registered_in_erbil ? { registered_in_erbil: true, goods_dates: row.goods_dates ?? [], declared_cartons: row.declared_cartons ?? null,
       declared_weight_kg: row.declared_weight_kg ?? null, declared_cbm: row.declared_cbm ?? null } : {}),
@@ -403,10 +404,12 @@ export function loadOut(row: any, can: Caps, totals?: any) {
 export function loadSummary(load: any, items: any[], rateCard: any[], can: Caps) {
   const unit = unitOf(load)
   const carrierFor = (type: string) => {
-    const own = load?.carrier_rates && typeof load.carrier_rates === 'object' ? Number((load.carrier_rates as any)[type]) : NaN
-    if (Number.isFinite(own)) return own
+    const amount = (raw: unknown) => (typeof raw === 'number' || (typeof raw === 'string' && raw.trim()))
+      && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null
+    const own = amount(load?.carrier_rates?.[type])
+    if (own !== null) return own
     const card = rateCard.find((r) => r.item_type === type)
-    return card ? Number(card.carrier_usd_per_kg) : null
+    return amount(card?.carrier_usd_per_kg)
   }
   const byType = new Map<string, any>()
   for (const i of items) {
@@ -436,17 +439,22 @@ export function loadSummary(load: any, items: any[], rateCard: any[], can: Caps)
   for (const t of types) {
     const rate = carrierFor(t.item_type)
     t.carrier_usd_per_kg = rate
-    t.carrier_cost_usd = rate === null ? null : round2(qty(t) * rate)
-    t.profit_usd = rate === null ? null : round2(t.amount_usd - t.carrier_cost_usd)
+    t.carrier_cost_usd = rate === null || t.unweighed ? null : round2(qty(t) * rate)
+    t.profit_usd = t.carrier_cost_usd === null || t.unpriced ? null : round2(t.amount_usd - t.carrier_cost_usd)
     if (rate === null) missingCarrier++
     carrier += t.carrier_cost_usd ?? 0
     amount += t.amount_usd
   }
   if (load.final_cost_usd != null) carrier = Number(load.final_cost_usd)
+  // Preserve the existing numeric dashboard contract for older devices, but
+  // distinguish a carrier quote from a confirmed cost. Neither includes overhead.
+  const unpriced = types.reduce((s, t) => s + t.unpriced, 0)
+  const incomplete = !items.length || !!total.unweighed || unpriced || (load.final_cost_usd == null && missingCarrier)
   Object.assign(total, {
+    margin_state: incomplete ? 'incomplete' : load.final_cost_usd == null ? 'estimated' : 'confirmed_cost',
     amount_usd: round2(amount), amount_iqd: Math.round(amount * fx), carrier_cost_usd: round2(carrier),
     profit_usd: round2(amount - carrier), profit_iqd: Math.round((amount - carrier) * fx),
-    unpriced: types.reduce((s, t) => s + t.unpriced, 0), missing_carrier_rates: load.final_cost_usd == null ? missingCarrier : 0,
+    unpriced, missing_carrier_rates: load.final_cost_usd == null ? missingCarrier : 0,
     paid_usd: round2(items.filter((i) => i.payment_status === 'paid').reduce((s, i) => s + Number(i.amount_usd || 0), 0)),
     fx_iqd_per_usd: fx,
   })
@@ -623,14 +631,51 @@ async function audit(admin: any, staff: any, action: string, entityId: string, d
 }
 
 // ---------- reads ----------
+// A weighed line is not necessarily ready. The Erbil desk groups all lines
+// of the same customer before checking scans, holds and driver custody.
+// Read only aggregate counts here, in parallel with the regular load totals.
+const workFields = ['ready_lines', 'decision_lines', 'held_lines', 'assigned_lines', 'review_lines'] as const
+const emptyWork = (value: number | null) => Object.fromEntries(workFields.map(k => [k, value]))
+async function handoverCounts(admin: any, ids: string[]) {
+  const byLoad = new Map<string, any>()
+  if (!ids.length) return byLoad
+  try {
+    const rows = await reportRows(() => admin.from('gc_erbil_handover_totals_v1')
+      .select('load_id,' + workFields.join(','), { count:'exact' }).in('load_id',ids), 'load_id')
+    for (const row of rows) {
+      if (!workFields.every(k => Number.isSafeInteger(row[k]) && row[k] >= 0)) throw new Error('Invalid counts')
+      byLoad.set(row.load_id, Object.fromEntries(workFields.map(k => [k,row[k]])))
+    }
+  } catch {
+    // A missed read must neither authorise a handover nor hide the loads.
+    console.warn('Erbil handover counts unavailable')
+    for (const id of ids) byLoad.set(id, emptyWork(null))
+  }
+  return byLoad
+}
+
 // Limit both URL size and response size. An empty load can legitimately
 // have no totals row, but a truncated response must never look empty.
 async function totalsByLoad(admin: any, loads: any[]) {
   const totals = new Map<string, any>()
+  const arrived = new Set(loads.filter(l => l.status === 'arrived').map(l => l.id))
   for (const part of chunks(loads.map(l => l.id), 80)) {
-    const rows = await reportRows(() => admin.from('gc_erbil_load_totals')
-      .select('*', { count: 'exact' }).in('load_id', part), 'load_id')
-    for (const row of rows) totals.set(String(row.load_id), row)
+    const [rows, work] = await Promise.all([
+      reportRows(() => admin.from('gc_erbil_load_totals')
+        .select('*', { count: 'exact' }).in('load_id', part), 'load_id'),
+      handoverCounts(admin, part.filter(id => arrived.has(id))),
+    ])
+    for (const id of part) if (arrived.has(id)) totals.set(id, { work: emptyWork(0) })
+    for (const row of rows) {
+      if (!arrived.has(row.load_id)) { totals.set(String(row.load_id), row); continue }
+      const counts = work.get(row.load_id) ?? emptyWork(0)
+      // Refuse to display a count that raced another receipt or release.
+      const remaining = Number(row.arrived_lines) - Number(row.delivered_lines)
+      const known = workFields.reduce((n,k) => n + counts[k], 0)
+      const consistent = Number.isSafeInteger(remaining) && counts.ready_lines <= remaining &&
+        known >= remaining && known <= Number(row.lines) - Number(row.delivered_lines)
+      totals.set(String(row.load_id), { ...row, work: consistent ? counts : emptyWork(null) })
+    }
   }
   return totals
 }
@@ -735,17 +780,72 @@ async function warehouseStock(admin: any, can: Caps, url: URL) {
   }) }
 }
 
+// No personal contact fields leave this check. Intake staff see only what
+// still needs to be supplied by a directory operator.
+async function contactChecks(admin: any, rows: any[]) {
+  const checks = new Map<string, { needs_phone: boolean, needs_portal: boolean }>()
+  const ids = [...new Set(rows.filter(r => !r.delivered_at && r.directory_customer_id).map(r => String(r.directory_customer_id)))]
+  for (const part of chunks(ids,80)) {
+    const rows = await reportRows(() => admin.from('customer_directory')
+      .select('id,phone,phone2,whatsapp_phone,auth_user_id', { count:'exact' }).in('id',part))
+    for (const c of rows) checks.set(c.id, {
+      needs_phone: ![c.phone,c.phone2,c.whatsapp_phone].some(val => text(val)),
+      needs_portal: !c.auth_user_id,
+    })
+  }
+  return checks
+}
+
+const handoverStages = ['assigned','held','incomplete','blocked','manual','decision','ready']
+async function lineStages(admin: any, lines: any[], loadId?: string) {
+  const stages = new Map<string,string>()
+  const pending = lines.filter(i => !i.delivered_at && i.erbil_arrived_at)
+  // Limit the scope by load even for a delivery across several arrivals.
+  // Filtering by the requested ids in the query still checks the full group.
+  const columns = 'item_id,items,load_id,stage'
+  const read = (loadIds: string[], ids?: string[]) => reportRows(() => {
+    const query = admin.from('gc_erbil_handover_batches_v1').select(columns,{count:'exact'}).in('load_id',loadIds)
+    return ids ? query.overlaps('items',ids) : query
+  },'item_id')
+  const pages = loadId ? [await read([loadId])] : await Promise.all(chunks(pending,40).map(group =>
+    read([...new Set(group.map(i=>String(i.load_id)))], group.map(i=>String(i.id)))))
+  for (const groups of pages) for (const g of groups) {
+    if (!Array.isArray(g.items) || !handoverStages.includes(g.stage)) throw new Fail(503,'Check the Erbil handover list.')
+    for (const id of g.items) {
+      if (stages.has(id) && stages.get(id)!==g.stage) throw new Fail(409,'Refresh the Erbil request.',{code:'choice_changed'})
+      stages.set(id,g.stage)
+    }
+  }
+  return stages
+}
+
+// Preserve documented manual, no-label receipts and walk-in handovers.
+// A missing check, an active courier or a partial batch is never a release.
+function canHandOver(stage?: string) {
+  return stage==='ready' || stage==='decision' || stage==='manual'
+}
+async function checkHandOver(admin: any, rows: any[]) {
+  const stages = await lineStages(admin,rows)
+  for (const row of rows) {
+    if (row.delivered_at) continue
+    const stage = stages.get(row.id)
+    if (stage==='held') throw new Fail(409,'On hold in Erbil.',{code:'on_hold'})
+    if (!canHandOver(stage)) throw new Fail(409,'Check all cartons and the Erbil handover status.',{code:'handover_pending'})
+  }
+}
+
 async function loadDetail(admin: any, can: Caps, id: string) {
   const load = await getLoad(admin, id)
-  const rows: any[] = []
-  // One row per line including counts, never download every barcode for this view.
-  for (let from = 0; ; from += 1000) {
-    const r = await admin.from('gc_erbil_receipt_lines').select('*').eq('load_id', id).order('customer_label').order('item_type').order('id').range(from, from + 999)
-    if (r.error) throw r.error
-    rows.push(...(r.data ?? []))
-    if ((r.data ?? []).length < 1000) break
-  }
-  const card = can.money ? await rateCard(admin, originOf(load), modeOf(load)) : []
+  const contactsAllowed = load.status !== 'closed' && (can.erbil || can.origins.includes(originOf(load)))
+  // No per-customer round trip. A temporary directory problem should not
+  // prevent receipt. Unavailable checks use an explicit unknown value.
+  const lines = reportRows(() => admin.from('gc_erbil_receipt_lines').select('*',{count:'exact'})
+    .eq('load_id',id).order('customer_label').order('item_type'))
+  const [rows,card,stages,contacts] = await Promise.all([
+    lines, can.money ? rateCard(admin,originOf(load),modeOf(load)) : [],
+    load.status==='arrived' ? lineStages(admin,[],id).catch(()=>null) : null,
+    contactsAllowed ? lines.then(r=>contactChecks(admin,r)).catch(()=>null) : null,
+  ])
   const summary = loadSummary(load, rows, card, can)
   const sum = (key: string) => rows.reduce((n, r) => n + Number(r[key] ?? 0), 0)
   const totals = { cartons_expected: sum('expected') - sum('shared'), cartons_registered: sum('registered') - sum('shared'),
@@ -758,7 +858,14 @@ async function loadDetail(admin: any, can: Caps, id: string) {
     arrived_lines: rows.filter((r) => r.erbil_arrived_at).length, delivered_lines: rows.filter((r) => r.delivered_at).length,
     paid_lines: rows.filter((r) => r.payment_status === 'paid').length,
     dubai_weight_kg: round2(rows.reduce((s, r) => s + Number(r.dubai_weight_kg || 0), 0)) }
-  return { load: loadOut(load, can, totals), items: rows.map((r) => ({ ...itemOut(r, can), cartons_expected: r.expected, cartons_registered: r.registered, cartons_in_erbil: r.scanned, cartons_delivered: r.delivered })), summary }
+  return { load: loadOut(load, can, totals), items: rows.map((r) => ({
+    ...itemOut(r, can), cartons_expected: r.expected, cartons_registered: r.registered,
+    cartons_in_erbil: r.scanned, cartons_delivered: r.delivered,
+    ...(contactsAllowed && r.directory_customer_id && !r.delivered_at
+      ? { contact_check: contacts?.get(r.directory_customer_id) ?? null } : {}),
+    ...(load.status==='arrived' && !r.delivered_at
+      ? { handover_stage: stages?.get(r.id) ?? (stages && !r.erbil_arrived_at ? 'incomplete' : 'unknown') } : {}),
+  })), summary }
 }
 
 async function itemDetail(admin: any, can: Caps, id: string) {
@@ -1852,6 +1959,7 @@ async function markDelivered(admin: any, staff: any, can: Caps, body: any) {
   const shape = handoverLines(rows)
   if ((rows ?? []).some((r: any) => !r.erbil_arrived_at)) throw new Fail(409, 'Goods must arrive in Erbil before delivery')
   const at = new Date().toISOString()
+  await checkHandOver(admin,rows)
   const patch: Record<string, unknown> = { delivered_at: at, delivered_by: staff.id, updated_by: staff.id }
   if (driver) patch.delivery_driver = driver
   const r = await admin.from('cargo_load_items').update(patch).in('id', ids).is('delivered_at', null).select('*')
@@ -2285,11 +2393,11 @@ async function deliveryLookup(admin: any, can: Caps, url: URL) {
     key = String(c.id); label = c.name ?? null
   }
   const rows = await openLinesOf(admin, key)
-  const [loads,guarded,orders] = await Promise.all([
+  const [loads,guarded,orders,stages] = await Promise.all([
     loadsById(admin, rows.map((r: any) => String(r.load_id))),
     UUID.test(key) && rows.length ? admin.from('gc_receipt_codes').select('item_id').eq('customer_id',key)
       .is('cancelled_at',null).is('verified_at',null).in('item_id',rows.map((r:any)=>r.id)) : {data:[]},
-    erbilInstructions(admin,rows.map((r:any)=>r.id)),
+    erbilInstructions(admin,rows.map((r:any)=>r.id)), lineStages(admin,rows),
   ])
   if (guarded.error) throw guarded.error
   const protectedIds = new Set((guarded.data??[]).map((g:any)=>g.item_id))
@@ -2301,8 +2409,10 @@ async function deliveryLookup(admin: any, can: Caps, url: URL) {
       const choice = order && (can.erbil
         ? { mode:order.mode, request:order.request_id, city:order.city, assigned:order.assigned, ready:order.ready }
         : { mode:'restricted' })
-      return { ready:Boolean(allowed && r.erbil_arrived_at && !r.pending_packed),
+      const stage = stages.get(r.id)
+      return { ready:Boolean(allowed && canHandOver(stage) && r.erbil_arrived_at && !r.pending_packed),
         out:{...lineWithLoad(r, loads.get(String(r.load_id)), can),receipt_required:protectedIds.has(r.id),
+          ...(r.erbil_arrived_at ? { handover_stage:stage ?? 'unknown' } : {}),
           ...(choice ? {erbil_choice:choice} : {})} }
     })
   const first = rows[0]
@@ -2365,6 +2475,7 @@ async function deliver(admin: any, staff: any, can: Caps, form: FormData) {
       throw new Fail(400,'Check the recipient and carrier.',{code:'choice_details'})
     requests = selected
   }
+  await checkHandOver(admin,rows)
   const up = await uploadPhotos(admin, form, `cargo/delivery/${new Date().toISOString().slice(0, 10)}`, true)
   const proof = {p_actor:staff.id,p_driver:driver,p_receiver:receiver,p_photos:up.photos}
   const r = requests
@@ -2624,6 +2735,22 @@ async function customerActivity(admin: any, can: Caps) {
 // infer debt by summing line statuses or net one customer's credit against another.
 async function accountSummary(admin: any, can: Caps) {
   if (!can.money) throw forbidden('Only finance staff can see customer accounts')
+  // Compute unallocated advances and balances in the same database snapshot.
+  // The wire shape contains no names, keys, telephone numbers or history.
+  const totals = await admin.from('gc_cargo_account_totals_v1')
+    .select('billed_usd,paid_usd,due_usd,credit_usd,debtors,unpriced_lines,complete').limit(2)
+  if (totals.error && !['42P01','PGRST205'].includes(totals.error.code)) throw new Fail(503,'Missing balance totals')
+  if (!totals.error && totals.data?.length) {
+    const row = totals.data[0]
+    const money = ['billed_usd','paid_usd','due_usd','credit_usd']
+    const counts = ['debtors','unpriced_lines']
+    if (totals.data.length !== 1 || row?.complete !== true ||
+        money.some(k=>!Number.isFinite(row[k]) || row[k]<0 || !Number.isSafeInteger(Math.round(row[k]*100))) ||
+        counts.some(k=>!Number.isSafeInteger(row[k]) || row[k]<0)) throw new Fail(503,'Missing balance totals')
+    return Object.fromEntries([...money,...counts].map(k=>[k,row[k]]))
+  }
+  // During migration or rollback a missing aggregate is never interpreted as
+  // a zero. Rebuild from the original, independently validated paged sources.
   const rows = await reportRows(() => admin.from('cargo_customer_balances')
     .select('customer_key,billed_usd,paid_usd,due_usd,unpriced_lines', { count: 'exact' }), 'customer_key')
   const advances = await receiptCredits(admin,rows).catch(() => { throw new Fail(503,'Missing receipt totals') })
@@ -2703,8 +2830,10 @@ async function dashboard(admin: any, can: Caps) {
   const inTransit = open.filter((l) => l.status === 'shipped').map((l) => ({ ...out(l), days_on_way: daysSince(l.shipped_at) }))
   const arrived = open.filter((l) => l.status === 'arrived').map((l) => {
     const o: any = out(l)
-    return { ...o, awaiting_weigh: Math.max(0, o.lines - o.arrived_lines), awaiting_delivery: Math.max(0, o.arrived_lines - o.delivered_lines) }
+    return { ...o, awaiting_weigh: Math.max(0, o.lines - o.arrived_lines), awaiting_delivery: o.ready_lines }
   })
+  const handover = Object.fromEntries(workFields.map(key => [key, arrived.some(l => l[key] == null)
+    ? null : arrived.reduce((n,l) => n + l[key],0)]))
   const result: Record<string, unknown> = {
     today, received,
     receiving: open.filter((l) => l.status === 'receiving').map(out),
@@ -2714,7 +2843,7 @@ async function dashboard(admin: any, can: Caps) {
       in_transit_loads: inTransit.length, in_transit_boxes: inTransit.reduce((s, l: any) => s + Number(l.boxes || 0), 0),
       in_transit_kg: round2(inTransit.reduce((s, l: any) => s + Number(l.dubai_weight_kg || 0), 0)),
       awaiting_weigh: arrived.reduce((s, l: any) => s + l.awaiting_weigh, 0),
-      awaiting_delivery: arrived.reduce((s, l: any) => s + l.awaiting_delivery, 0),
+      ...handover, awaiting_delivery: handover.ready_lines,
       received_today_lines: received[0].lines, received_today_cartons: received[0].cartons, received_today_parcels: received[0].parcels,
     },
   }
@@ -2724,23 +2853,33 @@ async function dashboard(admin: any, can: Caps) {
     .order('opened_at', { ascending: false }).order('id').limit(8)
   if (latest.error) throw latest.error
   const priced = (latest.data ?? []).slice(0, 8)
-  const cards = new Map<string, any[]>()
+  // At most eight loads, one paged item query and one rate lookup per
+  // distinct route. Never merge groups across routes with the same goods.
+  const routeKey = (l:any) => `${originOf(l)}/${modeOf(l)}`
+  const routes = new Map<string,any>(priced.map((l:any)=>[routeKey(l),l]))
+  const month = today.slice(0, 8) + '01'
+  const [items, rates, debts, pm] = await Promise.all([
+    !priced.length ? [] : reportRows(() => admin.from('cargo_load_items')
+      .select('id,load_id,item_type,boxes,pieces,weight_kg,cbm,amount_usd,rate_usd_per_kg,payment_status,directory_customer_id,customer_label', { count:'exact' })
+      .in('load_id', priced.map((l:any)=>l.id))),
+    Promise.all([...routes].map(async ([key,l]) => [key, await rateCard(admin,originOf(l),modeOf(l))] as const)),
+    debtsView(admin,can),
+    reportRows(() => admin.from('cargo_payments').select('id,amount_usd,received_on,voided_at',{count:'exact'})
+      .gte('received_on',month).is('voided_at',null)),
+  ])
+  const cards = new Map(rates)
+  const grouped = new Map<string,any[]>()
+  for (const i of items) {
+    if (!grouped.has(i.load_id)) grouped.set(i.load_id,[])
+    grouped.get(i.load_id)!.push(i)
+  }
   const profit = []
   for (const l of priced) {
-    const route = `${originOf(l)}/${modeOf(l)}`
-    if (!cards.has(route)) cards.set(route, await rateCard(admin, originOf(l), modeOf(l)))
-    const lines = await reportRows(() => admin.from('cargo_load_items')
-      .select('id,item_type,boxes,pieces,weight_kg,cbm,amount_usd,rate_usd_per_kg,payment_status,directory_customer_id,customer_label', { count: 'exact' })
-      .eq('load_id', l.id))
-    const t: any = loadSummary(l, lines, cards.get(route)!, can).total
+    const t: any = loadSummary(l, grouped.get(l.id) || [], cards.get(routeKey(l))!, can).total
     profit.push({ id: l.id, load_code: l.load_code, status: l.status, origin: originOf(l), mode: modeOf(l), opened_at: l.opened_at, lines: t.lines,
       amount_usd: t.amount_usd, carrier_cost_usd: t.carrier_cost_usd, profit_usd: t.profit_usd, paid_usd: t.paid_usd, unpriced: t.unpriced, unweighed: t.unweighed,
-      missing_carrier_rates: t.missing_carrier_rates })
+      margin_state:t.margin_state, missing_carrier_rates: t.missing_carrier_rates })
   }
-  const debts = await debtsView(admin, can)
-  const month = today.slice(0, 8) + '01'
-  const pm = await reportRows(() => admin.from('cargo_payments').select('id,amount_usd,received_on,voided_at', { count: 'exact' })
-    .gte('received_on', month).is('voided_at', null))
   const live = pm.filter(p => !p.voided_at && String(p.received_on) >= month && String(p.received_on) <= today)
   result.money = {
     loads: profit,

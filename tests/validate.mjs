@@ -307,7 +307,10 @@ const surfaceChecks = [
       && ops.includes('data-resend=') && ops.includes('for (const wait of [0, 4000, 15000])')
       && loads.includes("root.querySelector('[data-bulk-scan]')?.addEventListener") && loads.includes("m.querySelector('[data-bulk-scan]')?.addEventListener")
       && !loads.includes("querySelector('[data-bulk]')?.addEventListener('click', () => ops()")
-      && loads.includes('const known = customer && typed && key(customer.gc_code) === key(typed) ? customer : null;') && ops.includes('gcKey(preset.customer.gc_code) === gcKey(gc.value)')
+      && loads.includes('const known = customer && typed && key(customer.gc_code) === key(typed) ? customer : null;') && loads.includes('key = v => intakeCode(v)')
+      && ops.includes('kit.intakeCode(gc.value) && kit.intakeCode(preset.customer.gc_code) === kit.intakeCode(gc.value)')
+      && ops.includes('code !== kit.intakeCode(gc.value)') && ops.includes('if (!code) { void lookup(); return; }')
+      && read('tests/hardware-scanner.browser.mjs').includes('prefix must stay local')
       && fn.includes("if (parcels && note.linked && !note.queued) throw new Fail(503,") && fn.includes("code: 'notice_not_saved'")
       // each parcel keeps its scan: the summary counts only that scan's, a lost answer is told from an earlier receipt
       && fn.includes(".eq('receive_session', session).in('tracking_number', part)") && fn.includes('...(session ? { p_session: session } : {}),')

@@ -297,14 +297,34 @@
     if (Object.hasOwn(VIEWS, name)) return name;
     return Object.hasOwn(LEGACY_HASHES, name) ? LEGACY_HASHES[name] : 'overview';
   };
-  const closeSidebar = () => {
-    byId('sidebar').classList.remove('is-open');
-    document.querySelector('.scrim').hidden = true;
-  };
-  const openSidebar = () => {
-    byId('sidebar').classList.add('is-open');
-    document.querySelector('.scrim').hidden = false;
-  };
+  const narrowMenu = window.matchMedia('(max-width: 1024px)');
+  let menuOpener = null;
+  function syncSidebar(open) {
+    const mobile = narrowMenu.matches, panel = byId('sidebar');
+    const active = mobile && open;
+    panel.classList.toggle('is-open', active);
+    panel.toggleAttribute('inert', mobile && !active);
+    if (mobile && !active) panel.setAttribute('aria-hidden','true');
+    else panel.removeAttribute('aria-hidden');
+    document.querySelector('.scrim').hidden = !active;
+    $$('[data-open-sidebar]').forEach(el => el.setAttribute('aria-expanded',String(active)));
+    $$('#appView > .shell, #appView > .tabbar, #appView > .skip-link').forEach(el => el.toggleAttribute('inert', active));
+  }
+  function closeSidebar(restore = false) {
+    const panel = byId('sidebar'), opener = menuOpener;
+    const wasInside = panel.contains(document.activeElement);
+    menuOpener = null;
+    if (wasInside && narrowMenu.matches) document.activeElement.blur();
+    syncSidebar(false);
+    if (restore && opener?.isConnected && opener.getClientRects().length) opener.focus({ preventScroll:true });
+    else if (wasInside && narrowMenu.matches && restore) document.querySelector('[data-open-sidebar]')?.focus({ preventScroll:true });
+  }
+  function openSidebar(button) {
+    if (!narrowMenu.matches) return;
+    menuOpener = button;
+    syncSidebar(true);
+    byId('sidebar').querySelector('[data-close-sidebar]').focus({ preventScroll:true });
+  }
   // Where a card stands on the page, apart from the movement of a page that is just opening.
   const topOf = (node) => node ? node.offsetTop + topOf(node.offsetParent) : 0;
   const cardOf = (key) => $$('[data-load]').find((node) => node.dataset.load === key && !node.closest('[hidden]'));
@@ -394,7 +414,14 @@
     });
     showView(currentView(), { focus: false });
   };
-  const setAuthTab = (tab, { focus = 'field' } = {}) => {
+  const setAuthTab = (tab, { focus = 'field', syncUrl = false } = {}) => {
+    if (syncUrl) {
+      const url = new URL(location.href);
+      // Switching to login must not re-submit the old tracking query on refresh.
+      if (tab === 'login') for (const key of ['track','tracking','id']) url.searchParams.delete(key);
+      url.hash = tab === 'track' ? 'track' : 'auth';
+      history.replaceState(history.state,'',url);
+    }
     byId('activateForm').hidden = true;
     byId('authTabs').hidden = false;
     byId('authLead').textContent = tab === 'login'
@@ -421,7 +448,7 @@
     const next = { Home: 0, End: tabs.length - 1, ArrowLeft: (from + (rtl ? 1 : tabs.length - 1)) % tabs.length, ArrowRight: (from + (rtl ? tabs.length - 1 : 1)) % tabs.length }[event.key];
     if (!Number.isInteger(next)) return;
     event.preventDefault();
-    setAuthTab(tabs[next].dataset.authTab, { focus: 'tab' });
+    setAuthTab(tabs[next].dataset.authTab, { focus: 'tab', syncUrl:true });
   };
 
   const OFFLINE_MSG = 'پەیوەندی بە ئینتەرنێتەوە نییە. پەیوەندییەکەت بپشکنە و دووبارە هەوڵ بدەوە.';
@@ -4033,11 +4060,11 @@
       const target = event.target.closest('button, a');
       if (!target) return;
       const d = target.dataset;
-      if (d.authTab) return setAuthTab(d.authTab, { focus: 'tab' });
+      if (d.authTab) return setAuthTab(d.authTab, { focus: 'tab', syncUrl:true });
       if (d.trackLogin !== undefined) {
         const value = byId('trackId').value.trim();
         if (!byId('loginId').value && isGcCode(value)) byId('loginId').value = value.toUpperCase();
-        return setAuthTab('login');
+        return setAuthTab('login', { syncUrl:true });
       }
       if (d.activateLogin !== undefined) return leaveActivation();
       if (d.togglePassword !== undefined) {
@@ -4054,8 +4081,14 @@
       if (d.erbilDismiss !== undefined) return dismissNotice(target);
       if (d.erbilOpen) return openChoice(d.erbilOpen);
       if (d.prealertCancel) return cancelPrealert(target);
-      if (d.openSidebar !== undefined) return openSidebar();
-      if (d.closeSidebar !== undefined) return closeSidebar();
+      if (d.openSidebar !== undefined) return openSidebar(target);
+      if (d.closeSidebar !== undefined) return closeSidebar(true);
+      if (d.nav && target.closest('#sidebar') && narrowMenu.matches) closeSidebar(true);
+      if (target.matches('#appView .skip-link')) {
+        event.preventDefault();
+        byId('main').focus();
+        return;
+      }
       if (d.journey || d.onward) return parcelDetail(target);
       if (d.logout !== undefined) return signOut();
       if (d.themeToggle !== undefined) return toggleTheme();
@@ -4110,12 +4143,18 @@
 
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-      if (byId('sidebar').classList.contains('is-open')) closeSidebar();
+      if (byId('sidebar').classList.contains('is-open')) { event.preventDefault(); closeSidebar(true); }
     });
 
+    syncSidebar(false);
+    narrowMenu.addEventListener('change', () => closeSidebar(true));
     window.addEventListener('hashchange', () => {
-      if (!state.session) return;
-      showView(currentView());
+      if (state.session) return showView(currentView());
+      if (byId('authView').hidden || !byId('activateForm').hidden) return;
+      const hash = window.location.hash;
+      if (hash === '#track' || hash === '#auth' || hash === '') {
+        setAuthTab(hash === '#track' ? 'track' : 'login', {focus:false});
+      }
     });
 
     window.addEventListener('offline', () => {
