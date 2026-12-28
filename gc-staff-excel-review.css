@@ -1,1 +1,46 @@
-.gc-excel-kpis{margin-bottom:12px}.gc-excel-workspace,.gc-excel-rows,.gc-excel-profile{margin-top:12px}.gc-excel-upload{position:relative;overflow:hidden;cursor:pointer}.gc-excel-upload input{position:absolute;inset:0;opacity:0;cursor:pointer}.gc-excel-upload.is-loading{opacity:.6;pointer-events:none}.gc-excel-active{background:rgba(57,228,241,.055)}.gc-excel-active td:first-child{box-shadow:inset -3px 0 0 var(--cyan)}.gc-excel-preview{max-width:300px;white-space:normal;overflow-wrap:anywhere;color:var(--muted)}.gc-excel-decisions{display:flex;gap:5px;flex-wrap:wrap}.gc-excel-decisions .btn{min-width:0}.gc-excel-rows .table-wrap{max-height:65vh;overflow:auto}.gc-excel-rows table{min-width:920px}.gc-excel-rows small,.gc-excel-workspace small{display:block;margin-top:4px}.gc-excel-rows .pill{margin:2px}.gc-excel-workspace .table td,.gc-excel-rows .table td{vertical-align:top}.gc-excel-sheet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}.gc-excel-sheet{border:1px solid rgba(125,220,231,.16);border-radius:12px;padding:10px;background:rgba(7,25,39,.45);min-width:0}.gc-excel-sheet b,.gc-excel-sheet span,.gc-excel-sheet small{display:block;overflow-wrap:anywhere}.gc-excel-sheet span{color:var(--cyan);font-size:.78rem;margin-top:5px}.gc-excel-sheet small{color:var(--muted);line-height:1.45}@media(max-width:680px){.gc-excel-kpis{grid-template-columns:1fr 1fr}.gc-excel-workspace .card-head,.gc-excel-rows .card-head{align-items:stretch;flex-direction:column;gap:10px}.gc-excel-workspace .actions,.gc-excel-rows .actions{width:100%;display:grid;grid-template-columns:1fr 1fr}.gc-excel-upload{width:100%;text-align:center}.gc-excel-rows .table-wrap{margin-inline:-14px}.gc-excel-rows table{min-width:850px}.gc-excel-sheet-grid{grid-template-columns:1fr 1fr}}
+.gc-excel-workspace, .gc-excel-rows, .gc-excel-profile { margin-top: 14px; min-width: 0; }
+.gc-excel-upload.is-loading { opacity: .65; pointer-events: none; }
+.gc-file-list, .gc-file-rows, .gc-excel-sheet-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; }
+.gc-file-list { max-height: 38dvh; overflow: auto; padding: 4px; }
+.gc-file-button, .gc-file-row, .gc-excel-sheet {
+  border: 1px solid var(--ws-line); border-radius: 14px; color: var(--ws-text);
+  background: var(--ws-surface); padding: 12px; min-width: 0; overflow-wrap: anywhere;
+}
+.gc-file-button {
+  width: 100%; text-align: start; font: inherit; display: grid; align-items: center;
+  grid-template-columns: minmax(0,1fr) auto; gap: 8px; cursor: pointer; min-height: 56px;
+}
+.gc-file-button[aria-pressed="true"] {
+  border-color: var(--ws-brand); background: var(--ws-wash);
+  box-shadow: inset 0 0 0 1px var(--ws-brand);
+}
+.gc-file-name, .gc-excel-sheet, .gc-row-info { display: grid; min-width: 0; gap: 6px; }
+.gc-excel-sheet-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }
+.gc-file-name small, .gc-excel-sheet small { color: var(--ws-muted); font-size: 13px; }
+.gc-excel-profile summary, .gc-row-info summary { min-height: 44px; line-height: 44px; cursor: pointer; font-weight: 700; }
+.gc-file-status, .gc-file-amount, .gc-file-totals, .gc-excel-pager, .gc-excel-decisions, .gc-row-info>div:first-child {
+  display: flex; flex-wrap: wrap; gap: 7px; align-items: center;
+}
+.gc-file-amount { grid-column: 1 / -1; font-size: 14px; color: var(--ws-muted); }
+.gc-file-amount b, .gc-file-totals b { color:var(--ws-text); font-variant-numeric: tabular-nums; }
+.gc-excel-note { border-inline-start: 3px solid var(--ws-brand); padding: 8px 12px; color:var(--ws-text); background: var(--ws-wash); border-radius: 6px; }
+.gc-file-totals { margin: 12px 0; justify-content: space-between; font-size: 14px; color: var(--ws-muted); }
+.gc-file-row { display:grid; align-items:center; gap:12px; grid-template-columns:minmax(0,1fr) auto; }
+.gc-row-info>span, .gc-row-info bdi, .gc-current-file { overflow-wrap:anywhere; }
+.gc-row-info bdi { font-weight: 700; }
+.gc-excel-pager { justify-content:space-between; margin-bottom: 12px; }
+#gcExcelRows { scroll-margin-top: 16px; }
+body.gc-staff-os-shell #app #view :is(#gcExcelRows .btn,#gcExcelChoose,#gcExcelRefresh) { min-height: 44px !important; min-width:44px !important; }
+.gc-file-name>b { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; text-align:start; }
+.gc-excel-decisions { max-width:100%; }
+.gc-file-list .gc-file-button:focus-visible { outline:2px solid var(--ws-focus); outline-offset:2px; }
+#gcExcelRows .btn:disabled { opacity: .54; cursor:not-allowed; }
+#gcExcelRows[aria-busy] { opacity:.7; }
+@media (max-width:760px) {
+  .gc-file-row, .gc-file-button { grid-template-columns:minmax(0,1fr); }
+  .gc-file-amount { font-size:13px; }
+  .gc-excel-decisions .btn { flex:1 1 auto; font-size:14px !important; }
+  .gc-excel-rows .actions { width:100%; flex-wrap:wrap; }
+  .gc-excel-rows .actions .btn { flex:1 1 auto; white-space:normal; }
+  .gc-file-list { max-height:32dvh; }
+}

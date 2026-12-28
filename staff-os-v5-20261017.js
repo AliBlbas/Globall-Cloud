@@ -3849,6 +3849,10 @@
     backupWait: ['دۆخی پاشەکەوت دەپشکنرێت…', 'جارٍ التحقق من حالة النسخ…', 'Checking backup status…'],
     backupInfo: ['دوایین پاشەکەوت و تاقیکردنەوەی گەڕاندنەوە بپشکنە.', 'تحقق من آخر نسخة احتياطية واختبار الاستعادة.', 'Check the latest backup and restore test.'],
     backupCheck: ['پشکنینی دۆخ', 'التحقق من الحالة', 'Check status'],
+    backupTested: ['دوایین کۆپیی گەڕێندراوە لە تاقیکردنەوەدا','آخر نسخة نجح اختبار استعادتها','Last restore-tested copy'],
+    backupAge: ['تەمەنی ئەو کۆپییە','عمر تلك النسخة','Age of that copy'],
+    backupDuration: ['ماوەی تاقیکردنەوەی گەڕاندنەوە','مدة اختبار الاستعادة','Restore test duration'],
+    backupHour: ['کاتژمێر','ساعة','hr'], backupMin: ['خولەک','دقيقة','min'], backupSec: ['چرکە','ثانية','sec'],
     backupLatest: ['دوایین هەوڵ بە کاتی هەولێر', 'آخر محاولة بتوقيت أربيل', 'Last attempt in Erbil time'],
     backupSchedule: ['خشتەی ڕۆژانە بە کاتی هەولێر', 'الجدول اليومي بتوقيت أربيل', 'Daily schedule in Erbil time'],
     backupOff: ['خشتەکە ناچالاکە', 'الجدول متوقف', 'Schedule disabled'],
@@ -4570,6 +4574,12 @@
               !Number.isFinite(Date.parse(data.started_at)))) ||
             (['verified','stale'].includes(data.state) && (data.setup_failed ||
               ![data.backup,data.restore,data.report].every(value => value === 'success')))) throw new Error('status');
+        const proof = data.restored_copy;
+        const tested = proof && Number.isSafeInteger(proof.run_id) && proof.run_id > 0 &&
+          Number.isFinite(Date.parse(proof.backed_up_at)) && Number.isSafeInteger(proof.age_seconds) && proof.age_seconds >= 0 &&
+          Number.isSafeInteger(proof.restore_seconds) && proof.restore_seconds >= 0;
+        const elapsed = (s,small) => small ? Math.floor(s/60)+' '+ft('backupMin')+' · '+s%60+' '+ft('backupSec') :
+          Math.floor(s/3600)+' '+ft('backupHour')+' · '+Math.floor(s%3600/60)+' '+ft('backupMin');
         const active = data.state === 'running';
         const phase = (active || data.state === 'failed') && typeof data.stage === 'string' && Object.hasOwn(steps,data.stage)
           ? item(active ? 'backupCurrentStep' : 'backupFailedStep',ft(steps[data.stage])) : '';
@@ -4586,6 +4596,8 @@
             ${item('backupCopy',job(data.backup,active))}
             ${item('backupRestore',job(data.restore,active))}
             ${item('backupReport',job(data.report,active))}
+            ${tested ? item('backupTested','<bdi>'+esc(finDate(proof.backed_up_at))+'</bdi>') +
+              item('backupAge',esc(elapsed(proof.age_seconds,false))) + item('backupDuration',esc(elapsed(proof.restore_seconds,true))) : ''}
             ${phase}
           </dl>
           ${links(data.run_id)}

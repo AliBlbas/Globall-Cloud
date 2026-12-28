@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,8 @@ from openpyxl import load_workbook
 
 MEANINGFUL_LIMIT = 50
 DATE_RE = re.compile(r"^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$")
-GC_RE = re.compile(r"^GC[- ]?(\d+)$", re.I)
+GC_RE = re.compile(r"^GC\s*-?\s*([0-9]{1,12})$", re.I)
+GC_CHARS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹‐‑‒–—―","01234567890123456789------","\u200e\u200f\u061c")
 
 
 def clean(value: Any) -> Any:
@@ -38,7 +40,7 @@ def clean(value: Any) -> Any:
 
 
 def normalize_gc(value: Any) -> str | None:
-    text = str(clean(value) or "").strip().upper().replace(" ", "")
+    text = unicodedata.normalize("NFKC", str(clean(value) or "")).translate(GC_CHARS).strip()
     match = GC_RE.match(text)
     return f"GC-{match.group(1)}" if match else None
 
@@ -67,8 +69,9 @@ def parse_date(value: Any) -> tuple[str | None, str | None]:
                 return parsed.isoformat(), "future_date_outlier"
             return parsed.isoformat(), None
         except ValueError:
-            pass
-    return None, "unparsed_date"
+            return None, "invalid_date"
+    # A code, quantity, name or money amount does not claim to be a date.
+    return None, None
 
 
 def row_nonempty(values: list[Any]) -> bool:
@@ -85,17 +88,21 @@ def sheet_rows(ws):
 
 
 def classify(sheet_name: str) -> str:
-    name = sheet_name.lower().strip()
-    if "wshkani" in name or "baraurd" in name:
+    name = re.sub(r"[\s_\u2010-\u2015-]+", "_", unicodedata.normalize("NFKC", sheet_name).lower().strip())
+    if name == "_" or re.search(r"baraurd|mangana|dashboard|start_here|archive|monthly|roll_?up|summary", name):
+        return "reporting"
+    if re.search(r"freight_entry|2026wshkani_barekra|shipment_intake", name):
         return "shipment_intake"
-    if "qard" in name or "7isab" in name:
-        return "receivables"
-    if "qasa" in name:
-        return "cash_ledger"
-    if "rozhana" in name:
+    if re.search(r"expense_entry|rozhana|te?chw?y_*bar|shipping_*cost|7isab_*dargul", name):
         return "expenses"
-    if "mangana" in name or name == "---":
-        return "rollup"
+    if "qasa" in name or "cash" in name:
+        return "cash_ledger"
+    if "qard" in name:
+        return "receivables"
+    if "7isab" in name:
+        return "mixed_finance"
+    if "wshkani" in name:
+        return "shipment_intake"
     return "unclassified"
 
 
@@ -147,9 +154,22 @@ def main() -> None:
                     gc = normalize_gc(value)
                     if gc:
                         normalized.setdefault("gc_codes", []).append(gc)
-                if len(values) >= 1 and not any(normalized.get("gc_codes", [])):
-                    if classify(ws.title) in {"shipment_intake", "receivables"}:
-                        warnings.append("no_gc_code_candidate")
+                kind = classify(ws.title)
+                codes = list(dict.fromkeys(normalized.get("gc_codes", [])))
+                if codes:
+                    normalized["gc_codes"] = codes
+                if len(codes) > 1:
+                    warnings.append("multiple_gc_candidates")
+                if not codes and kind in {"shipment_intake", "receivables"}:
+                    warnings.append("no_gc_code_candidate")
+                if kind == "reporting":
+                    warnings.append("derived_report_do_not_import")
+                if kind == "mixed_finance":
+                    warnings.append("mixed_finance_requires_manual_mapping")
+                if kind == "unclassified":
+                    warnings.append("sheet_requires_manual_mapping")
+                if any(v is not None for v in values[40:]):
+                    warnings.append("wide_legacy_matrix_requires_manual_mapping")
                 if not any(v is not None for v in values):
                     warnings.append("empty_row")
                 record = {

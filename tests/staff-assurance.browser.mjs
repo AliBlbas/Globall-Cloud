@@ -16,7 +16,7 @@ const overrides=role=>({
    if(r.postDataJSON().action==='assurance'){requests++;return block?{ok:false}:snapshot}
    return {ok:true};
  },
- 'fn:finance-control/':{kind:'backup_status',enabled:true,state:'verified',backup:'success',restore:'success',report:'success',run_id:103,started_at:now}
+ 'fn:finance-control/':{kind:'backup_status',enabled:true,state:'verified',backup:'success',restore:'success',report:'success',run_id:103,started_at:now,restored_copy:{run_id:103,backed_up_at:now,age_seconds:7380,restore_seconds:87}}
 });
 try{
  const {page:p,context,errors}=await staffPage(browser,{tab:'overview',overrides:overrides('super_admin')});
@@ -40,6 +40,8 @@ try{
    if(process.env.GC_PROOF)await panel.screenshot({path:process.env.GC_PROOF+'-assurance-'+lang+'.png'});
  }
  assert.equal(requests,1);
+ assert.match(await panel.innerText(),/2 hr · 3 min/);
+ assert.match(await panel.innerText(),/1 min 27 sec/);
  assert.match(await panel.innerText(),/Admins without 2FA/);
  assert.match(await panel.innerText(),/Super admin/);
  // A verified manual backup cannot fill a missed daily slot. Erbil is UTC+3.

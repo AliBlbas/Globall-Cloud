@@ -301,6 +301,23 @@ const backupSteps = new Map([
 ])
 
 let recentStatus: { expires: number; data: Row } | undefined
+// Use job times, not a workflow's original creation time after a rerun.
+// An older verified copy is evidence of a restore, never a successful latest run.
+function restoredCopy(run:Row,jobs:Row[]) {
+  if (run.status!=='completed' || run.conclusion!=='success') return null
+  const stages=['Back up the database and every file','Restore drill on a throwaway database','Record the result and alert on failure']
+    .map(name=>jobs.find(job=>job?.name===name))
+  if (!stages.every(job=>job?.status==='completed' && job.conclusion==='success'
+    && job.run_id===run.id && Number.isSafeInteger(job.run_attempt) && job.run_attempt>=1
+    && job.run_attempt===run.run_attempt)) return null
+  const [copy,restore]=stages
+  const at=Date.parse(copy!.started_at),start=Date.parse(restore!.started_at),end=Date.parse(restore!.completed_at)
+  if (!(at>=Date.parse(run.created_at) && start>=at && end>=start && end<=Date.now()+300000)) return null
+  return {run_id:run.id, attempt:run.run_attempt, backed_up_at:new Date(at).toISOString(),
+    verified_at:new Date(end).toISOString(), age_seconds:Math.max(0,Math.floor((Date.now()-at)/1000)),
+    restore_seconds:Math.ceil((end-start)/1000)}
+}
+
 export async function backupStatus() {
   // Only a super admin can request this. Cache only the reduced public result.
   if (recentStatus && Date.now() < recentStatus.expires) return recentStatus.data
@@ -321,14 +338,18 @@ export async function backupStatus() {
     !['completed','in_progress','queued','requested','waiting','pending'].includes(r.status))) {
     throw Error('Backup status unavailable')
   }
-  runs.sort((a,b) => Date.parse(b.created_at)-Date.parse(a.created_at) || b.id-a.id)
+  const attemptTime = (run:Row) => {
+    const first = Date.parse(run.created_at), retry = Date.parse(run.run_started_at)
+    return run.run_attempt>1 && retry>=first && retry<=Date.now()+300000 ? retry : first
+  }
+  runs.sort((a,b) => attemptTime(b)-attemptTime(a) || b.id-a.id)
   const latest = runs[0]
   const data: Row = {
     kind:'backup_status', enabled:workflow.state === 'active', checked_at:new Date(Date.now()).toISOString(),
     state:'never', started_at:null, run_id:null, backup:'unknown', restore:'unknown', report:'unknown', setup_failed:false
   }
   if (latest) {
-    data.started_at = new Date(latest.created_at).toISOString()
+    data.started_at = new Date(attemptTime(latest)).toISOString()
     data.run_id = latest.id
     data.state = latest.status !== 'completed' ? 'running' : latest.conclusion === 'success' ? 'unverified' : 'failed'
     const complete = latest.status === 'completed'
@@ -369,7 +390,21 @@ export async function backupStatus() {
     }
     if (complete && latest.conclusion === 'success' && data.backup === 'success' &&
         data.restore === 'success' && data.report === 'success') {
-      data.state = Date.now() - Date.parse(latest.created_at) > 36*3600000 ? 'stale' : 'verified'
+      // Only advance the freshness clock after a complete rerun. A partial
+      // rerun can still be reporting the previous copy.
+      const proof=restoredCopy(latest,jobs)
+      if (proof) data.restored_copy=proof
+      data.state = Date.now() - Date.parse(proof?.backed_up_at || latest.created_at) > 36*3600000 ? 'stale' : 'verified'
+    }
+    if (!data.restored_copy && !['verified','stale'].includes(data.state)) {
+      const previous = runs.slice(1).find(run=>run.status==='completed' && run.conclusion==='success' && run.id!==latest.id && Number.isSafeInteger(run.run_attempt) && run.run_attempt>0)
+      if (previous) {
+        try {
+          const old=await actionsMetadata(`runs/${previous.id}/jobs`,signal)
+          const proof=Array.isArray(old.jobs) ? restoredCopy(previous,old.jobs) : null
+          if (proof) data.restored_copy=proof
+        } catch { /* Keep the latest status even when the earlier proof is unavailable. */ }
+      }
     }
   }
   recentStatus = {expires:Date.now()+60000,data}

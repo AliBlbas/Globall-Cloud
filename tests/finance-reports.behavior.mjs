@@ -166,7 +166,7 @@ const jobs = [
   {name:'Restore drill on a throwaway database',conclusion:'skipped'},
   {name:'Record the result and alert on failure',conclusion:'success'},
 ]
-let history = [run], unavailable = false, skipJobs = false
+let history = [run], unavailable = false, skipJobs = false, priorJobs
 const calls = []
 const base = 'https://api.github.com/repos/AliBlbas/Globall-Cloud/actions/'
 globalThis.fetch = async (url,options) => {
@@ -180,6 +180,7 @@ globalThis.fetch = async (url,options) => {
   if (unavailable) return new Response('DO_NOT_LEAK',{status:403})
   if (path==='workflows/backup.yml') return Response.json(workflow)
   if (path==='workflows/backup.yml/runs?branch=Product&per_page=20') return Response.json({workflow_runs:history})
+  if (path==='runs/949/jobs' && priorJobs) return Response.json({jobs:priorJobs})
   assert.equal(path,'runs/951/jobs')
   if (skipJobs) return new Response('DO_NOT_LEAK',{status:403})
   return Response.json({jobs})
@@ -271,6 +272,36 @@ try {
   run.conclusion = jobs[1].conclusion = 'success'
   reportJob.status = 'completed'
   assert.equal((await status()).stage,undefined)
+  // A rerun's original creation time can be much older than the restored copy.
+  run.run_attempt=2
+  run.conclusion='success'
+  run.run_started_at=new Date(now-3601000).toISOString()
+  history=[run]
+  const testAt=new Date(now-3600000).toISOString()
+  const cleanJobs=jobs.map((row,index)=>({...row,run_id:951,run_attempt:2,status:'completed',conclusion:'success',
+    started_at:new Date(now-3600000+index*120000).toISOString(),
+    completed_at:new Date(now-3600000+index*120000+87000).toISOString()}))
+  jobs.splice(0,jobs.length,...cleanJobs)
+  const retry=await status()
+  assert.equal(retry.state,'verified')
+  assert.equal(retry.restored_copy.backed_up_at,testAt)
+  assert.equal(retry.restored_copy.restore_seconds,87)
+  assert.equal(retry.restored_copy.age_seconds,3660)
+  assert.equal(retry.restored_copy.attempt,2)
+  jobs[1].run_attempt=1
+  assert.equal((await status()).restored_copy,undefined)
+  jobs[1].run_attempt=2
+  priorJobs=jobs.map(j=>({...j,run_id:949}))
+  history=[run,{...run,id:949,run_started_at:testAt,created_at:testAt}]
+  run.run_started_at=new Date(now-10000).toISOString()
+  run.conclusion='failure'
+  jobs[1].conclusion='failure'
+  const missed=await status()
+  assert.equal(missed.state,'failed')
+  assert.equal(missed.restored_copy.run_id,949)
+  assert.equal(missed.restore,'failure')
+  priorJobs[1].completed_at='invalid'
+  assert.equal((await status()).restored_copy,undefined)
   history = []
   assert.equal((await status()).state,'never')
   history = [{...run,id:'951/../../something'},run]

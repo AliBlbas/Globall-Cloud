@@ -3,6 +3,9 @@
   const {actor,register,word,pick,bdi,amount,instant,card,grid,info,title,table,tools,btn}=window.GCTools;
   const t=word({
     name:['پاراستن و چاودێری','الحماية والمراقبة','Security and monitoring'],
+    age:['تەمەنی کۆپیی گەڕێندراوە','عمر النسخة المستعادة','Age of restore-tested copy'],
+    drill:['ماوەی تاقیکردنەوە','مدة الاختبار','Restore test duration'],
+    hour:['کاتژمێر','ساعة','hr'], mins:['خولەک','دقيقة','min'], secs:['چرکە','ثانية','sec'],
     health:['پەیوەندیی سایت','اتصال الموقع','Website connection'],
     working:['بەردەستە','متاح','Available'],down:['پشتڕاست نەکرایەوە','تعذّر التحقق','Check failed'],
     enrolled:['هەژماری پارێزراو بە 2FA','حسابات محمية بخطوتين','Accounts using 2FA'],
@@ -117,11 +120,19 @@
       const staff=r.staff.slice().sort((a,b)=>priority(a)-priority(b));
       const copy=r.copy,verified=copy?.enabled===true&&copy.state==='verified'&&!copy.setup_failed&&
         [copy.backup,copy.restore,copy.report].every(x=>x==='success');
+      const proof=copy?.restored_copy;
+      const measured=proof && Number.isSafeInteger(proof.run_id) && proof.run_id>0 &&
+        Number.isFinite(Date.parse(proof.backed_up_at)) && [proof.age_seconds,proof.restore_seconds].every(v=>Number.isSafeInteger(v)&&v>=0);
+      const recovery=measured?card(t('age'),
+        Math.floor(proof.age_seconds/3600)+' '+t('hour')+' · '+Math.floor(proof.age_seconds%3600/60)+' '+t('mins'),
+        instant(proof.backed_up_at)+' · '+t('drill')+' '+Math.floor(proof.restore_seconds/60)+' '+t('mins')+
+        ' '+proof.restore_seconds%60+' '+t('secs')+(proof.run_id!==copy.run_id?' '+historyLink(proof.run_id):''),
+        proof.age_seconds>36*3600?'gb-warn':''):'';
       const counted=(key,v)=>card(t(key),amount(v),'',v===0?'':'gb-warn');
       return grid(card(t('health'),t(r.ready?'working':'down'),instant(r.checked_at),r.ready?'gb-good':'gb-warn'),
         card(t('enrolled'),bdi(good+' / '+r.staff.length,'ltr'),'',good===r.staff.length?'gb-good':'gb-warn'),
         card(t('manual'),t(verified?'verified':copy?.state==='running'?'running':'warn'),instant(copy?.started_at)+' '+historyLink(copy?.run_id),verified?'gb-good':'gb-warn'),
-        daily(r),history('schedule',r.domain,45),
+        recovery,daily(r),history('schedule',r.domain,45),
         card(t('worker'),instant(r.worker),'',stale(r.worker,10)?'gb-warn':''),
         counted('payments',r.stalled_payments),counted('outbox',r.failed_notifications+r.stalled_notifications),
         card(t('device'),amount(failures().length),'',failures().length>=5?'gb-warn':''),counted('inactive',r.inactive_grants))+

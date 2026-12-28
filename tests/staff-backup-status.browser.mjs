@@ -82,6 +82,10 @@ try {
     await refresh(good);
     assert.ok((await body.innerText()).includes(ok));
     assert.equal(await body.locator('[data-tone=good]').count(),1);
+    await refresh({...good,restored_copy:{run_id:1234,backed_up_at:good.started_at,age_seconds:7380,restore_seconds:87}});
+    assert.ok((await body.innerText()).includes(['1 min · 27 sec','1 دقيقة · 27 ثانية','1 خولەک · 27 چرکە'][['en','ar','ckb'].indexOf(lang)]));
+    assert.ok((await body.innerText()).includes(['2 hr · 3 min','2 ساعة · 3 دقيقة','2 کاتژمێر · 3 خولەک'][['en','ar','ckb'].indexOf(lang)]));
+    await fit(p);
     await refresh({...good,enabled:false});
     assert.ok((await body.innerText()).includes(off));
     assert.equal(await body.locator('[data-tone=good]').count(),0);

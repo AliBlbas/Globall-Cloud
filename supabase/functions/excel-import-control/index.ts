@@ -30,27 +30,64 @@ async function actor(req: Request) {
   return { admin, staff }
 }
 
-async function audit(admin: any, staff: any, action: string, targetId: string | null, details: Json = {}) {
-  await admin.from('staff_activity_log').insert({ staff_id: staff.id, staff_name: staff.full_name, action, target_id: targetId, details: JSON.stringify(details) })
+// Keep the browser preview, server staging and legacy importer in agreement.
+const category = (name: unknown) => {
+  const n = String(name ?? '').normalize('NFKC').trim().toLowerCase()
+    .replace(/[\s_\u2010-\u2015-]+/g, '_');
+  if (n === '_' || /baraurd|mangana|dashboard|start_here|archive|monthly|roll_?up|summary/.test(n)) return 'reporting';
+  if (/freight_entry|2026wshkani_barekra|shipment_intake/.test(n)) return 'shipment_intake';
+  if (/expense_entry|rozhana/.test(n)) return 'expenses';
+  if (/te?chw?y_*bar|shipping_*cost|7isab_*dargul/.test(n)) return 'expenses';
+  if (/qasa|cash/.test(n)) return 'cash_ledger';
+  if (/qard/.test(n)) return 'receivables';
+  if (/7isab/.test(n)) return 'mixed_finance';
+  if (/wshkani/.test(n)) return 'shipment_intake';
+  return 'unclassified';
+};
+const customerCandidate = (value: unknown) => {
+  const code = String(value ?? '').normalize('NFKC').trim().toUpperCase()
+    .replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15))
+    .replace(/[\u200e\u200f\u061c]/g, '').replace(/[\u2010-\u2015]/g, '-')
+    .match(/^GC\s*-?\s*([0-9]{1,12})$/);
+  return code ? 'GC-' + code[1] : '';
+};
+
+function stagingRow(row: any) {
+  const sheet = text(row?.source_sheet)
+  const line = Number(row?.source_row)
+  const raw = row?.raw_values
+  const sparse = raw?._format === 'sparse-cells-v1' && Array.isArray(raw.cells)
+  if (!sheet || sheet.length > 100 || !Number.isInteger(line) || line < 1 || line > 1048576 ||
+    !(Array.isArray(raw) || sparse)) throw new Error('Invalid Excel row')
+  const values: unknown[] = sparse ? raw.cells.map((cell: any) => cell?.value) : raw
+  const kind = category(sheet)
+  const codes = [...new Set(values.map(customerCandidate).filter(Boolean))]
+  const warnings = new Set<string>(Array.isArray(row.warnings)
+    ? row.warnings.map((t:unknown)=>String(t).slice(0,512)) : [])
+  if (['shipment_intake','receivables'].includes(kind) && !codes.length) warnings.add('no_gc_code_candidate')
+  if (codes.length>1) warnings.add('multiple_gc_candidates')
+  if (kind==='reporting') warnings.add('derived_report_do_not_import')
+  if (kind==='mixed_finance') warnings.add('mixed_finance_requires_manual_mapping')
+  if (kind==='unclassified') warnings.add('sheet_requires_manual_mapping')
+  if (sparse || raw.length>40) warnings.add('wide_legacy_matrix_requires_manual_mapping')
+  if (values.some(v => /^(?:total|subtotal|grand total|کۆی گشتی|کۆی هەموو|المجموع|الإجمالي)$/i.test(String(v).trim()))) {
+    warnings.add('derived_report_do_not_import')
+  }
+  if (values.some(v=>/^(?:date|amount|GC code|بەروار|بڕی پارە|التاريخ|المبلغ)$/i.test(String(v).trim()))) {
+    warnings.add('sheet_header')
+  }
+  return {
+    source_sheet:sheet,source_row:line,source_category:kind,raw_values:raw,
+    normalized_candidates:codes.length ? {gc_codes:codes} : {},warnings:[...warnings]
+  }
 }
 
 async function listBatches(a: any) {
-  const { data: batches, error } = await a.admin.from('excel_import_batches').select('id,source_filename,source_sha256,source_size_bytes,import_status,source_row_count,warning_count,created_by,approved_by,approved_at,notes,created_at,updated_at').order('created_at', { ascending: false }).limit(100)
-  if (error) throw error
-  const ids = (batches || []).map((x: any) => x.id)
-  if (!ids.length) return { batches: [] }
-  const { data: rows, error: rowError } = await a.admin.from('excel_import_rows').select('batch_id,review_status,warnings').in('batch_id', ids).limit(50000)
-  if (rowError) throw rowError
-  const grouped = new Map<string, any>()
-  for (const row of rows || []) {
-    const g = grouped.get(row.batch_id) || { rows: 0, unreviewed: 0, accepted: 0, needs_mapping: 0, rejected: 0, warnings: 0 }
-    g.rows++
-    const status = String(row.review_status || 'unreviewed')
-    if (status in g) g[status]++
-    if (Array.isArray(row.warnings) && row.warnings.length) g.warnings++
-    grouped.set(row.batch_id, g)
-  }
-  return { batches: (batches || []).map((batch: any) => ({ ...batch, review: grouped.get(batch.id) || { rows: 0, unreviewed: 0, accepted: 0, needs_mapping: 0, rejected: 0, warnings: 0 } })) }
+  // The database aggregates every row, including rows beyond the REST page limit.
+  const {data:batches,error}=await a.admin.from('gc_excel_batches_v1').select('*')
+    .order('created_at',{ascending:false}).limit(100)
+  if (error) throw new Error('Excel list unavailable')
+  return {batches:batches || []}
 }
 
 async function listRows(a: any, batchId: string, offset = 0) {
@@ -84,49 +121,37 @@ async function listRows(a: any, batchId: string, offset = 0) {
   }
 }
 
-async function uploadBatch(a: any, data: Json) {
-  const filename = text(data.source_filename)
-  const sha256 = text(data.source_sha256)
-  const rows = Array.isArray(data.rows) ? data.rows : []
-  if (!filename || !sha256 || !rows.length || rows.length > 10000) throw new Error('Invalid Excel batch')
-  const profile = data.workbook_profile && typeof data.workbook_profile === 'object' ? data.workbook_profile : null
-  const notes = profile ? JSON.stringify({ workbook_profile: profile }) : null
-  const { data: batch, error } = await a.admin.from('excel_import_batches').insert({ source_filename: filename, source_sha256: sha256, source_size_bytes: Number(data.source_size_bytes) || null, import_status: 'reviewing', source_row_count: rows.length, warning_count: rows.reduce((n: number, row: any) => n + (Array.isArray(row.warnings) ? row.warnings.length : 0), 0), created_by: a.staff.id, notes }).select('*').single()
-  if (error) throw error
-  for (let i = 0; i < rows.length; i += 400) {
-    const chunk = rows.slice(i, i + 400).map((row: any) => ({ batch_id: batch.id, source_sheet: text(row.source_sheet) || 'unknown', source_row: Number(row.source_row) || 0, source_category: text(row.category || row.source_category) || 'unclassified', raw_values: row.raw_values || [], normalized_candidates: row.normalized_candidates || {}, warnings: row.warnings || [], review_status: 'unreviewed' }))
-    const result = await a.admin.from('excel_import_rows').insert(chunk)
-    if (result.error) throw result.error
+const decisions = new Set(['upload_batch','review_row','approve_batch','reject_batch'])
+async function decide(a: any, action:string, data:Json) {
+  if (!decisions.has(action)) throw new Error('Unsupported action')
+  let payload: Json
+  if (action==='upload_batch') {
+    const filename=text(data.source_filename), sha=text(data.source_sha256), size=Number(data.source_size_bytes)
+    const rows=data.rows
+    if (!filename || filename.length>512 || !sha || !/^[0-9a-f]{64}$/i.test(sha) ||
+      !Number.isSafeInteger(size) || size<=0 || size>25*1024*1024 ||
+      !Array.isArray(rows) || !rows.length || rows.length>10000) throw new Error('Invalid Excel batch')
+    payload={source_filename:filename,source_sha256:sha.toLowerCase(),source_size_bytes:size,
+      rows:rows.map(stagingRow),workbook_profile:data.workbook_profile}
+  } else if (action==='review_row') {
+    const id=text(data.id), status=text(data.review_status)
+    if (!id || !/^[1-9]\d{0,18}$/.test(id) || !status || !allowedStatus.has(status)) throw new Error('Invalid review status')
+    payload={id,review_status:status,...(data.expected_status ? {expected_status:data.expected_status} : {})}
+  } else {
+    const id=text(data.batch_id)
+    if (!id || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) throw new Error('Invalid batch id')
+    payload={batch_id:id}
   }
-  await audit(a.admin, a.staff, 'excel_import.batch_uploaded', batch.id, { filename, rows: rows.length, warnings: batch.warning_count })
-  return { batch }
+  const {data:result,error}=await a.admin.rpc('gc_excel_stage_v1',{p_staff:a.staff.id,p_action:action,p_payload:payload})
+  if(error) {
+    const reason=String(error.message)
+    if (/^excel_(?:invalid|pending|closed|duplicate|mapping_required|forbidden|changed)$/.test(reason)) throw new Error(reason)
+    if (error.code==='23505') throw new Error('excel_invalid')
+    throw new Error('Excel save failed')
+  }
+  return result
 }
 
-async function reviewRow(a: any, data: Json) {
-  const id = text(data.id)
-  const status = text(data.review_status)
-  if (!id || !status || !allowedStatus.has(status)) throw new Error('Invalid review status')
-  const { data: row, error } = await a.admin.from('excel_import_rows').update({ review_status: status, mapped_entity: text(data.mapped_entity), reviewed_by: a.staff.id, reviewed_at: new Date().toISOString() }).eq('id', id).select('id,batch_id,review_status').single()
-  if (error) throw error
-  await audit(a.admin, a.staff, `excel_import.row_${status}`, id, { batch_id: row.batch_id })
-  return { row }
-}
-
-async function changeBatch(a: any, data: Json, status: 'approved' | 'rejected') {
-  const id = text(data.batch_id)
-  if (!id) throw new Error('Batch id is required')
-  if (status === 'approved') {
-    const { data: pending, error } = await a.admin.from('excel_import_rows').select('id,review_status').eq('batch_id', id).in('review_status', ['unreviewed', 'needs_mapping']).limit(10)
-    if (error) throw error
-    if ((pending || []).length) throw new Error('All rows must be accepted or rejected before approval')
-  }
-  const patch: any = { import_status: status, updated_at: new Date().toISOString() }
-  if (status === 'approved') { patch.approved_by = a.staff.id; patch.approved_at = new Date().toISOString() }
-  const { data: batch, error } = await a.admin.from('excel_import_batches').update(patch).eq('id', id).select('*').single()
-  if (error) throw error
-  await audit(a.admin, a.staff, `excel_import.batch_${status}`, id, {})
-  return { batch }
-}
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) })
@@ -145,14 +170,12 @@ Deno.serve(async (req: Request) => {
     const body = await req.json().catch(() => ({})) as Json
     const action = text(body.action)
     const data = (body.data || {}) as Json
-    if (action === 'upload_batch') return json(req, await uploadBatch(a, data))
-    if (action === 'review_row') return json(req, await reviewRow(a, data))
-    if (action === 'approve_batch') return json(req, await changeBatch(a, data, 'approved'))
-    if (action === 'reject_batch') return json(req, await changeBatch(a, data, 'rejected'))
-    throw new Error('Unsupported action')
+    return json(req, await decide(a, action || '', data))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    const status = /Unauthorized/i.test(message) ? 401 : /Forbidden/i.test(message) ? 403 : /Invalid|required|Unsupported|must be/i.test(message) ? 400 : 500
-    return json(req, { error: message }, status)
+    const status = /Unauthorized/i.test(message) ? 401 : /Forbidden/i.test(message) ? 403
+      : /^excel_(?:changed|pending|closed|duplicate|mapping_required)$/.test(message) ? 409
+      : /Invalid|required|Unsupported|must be/i.test(message) ? 400 : 500
+    return json(req, {error: status === 500 ? 'Excel service unavailable' : message}, status)
   }
 })
