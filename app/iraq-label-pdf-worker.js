@@ -44,17 +44,21 @@ function write(doc,op){
 }
 self.onmessage=async({data})=>{
   try{
+    // Existing Erbil delivery requests are arrays of 100 × 150 mm pages.
+    const cartons=data?.kind==='carton';
+    const sizes={'100x150':[1000,1500],'100x100':[1000,1000],a4:[2100,2970]};
+    const dimensions=cartons?sizes[data.paper]:sizes['100x150'];
     const [font,logo]=await Promise.all([bytes('/vendor/fonts/vazirmatn-bold-33.0.3.ttf'),
-      bytes('/app/iraq-label-mark.png?v=20261226-1')]);
-    const pdf=new self.PDFDocument({autoFirstPage:false,size:[1000*scale,1500*scale],margin:0,compress:true,
-      info:{Title:'Delivery labels',Author:'Globall Cloud'}});
+      cartons?null:bytes('/app/iraq-label-mark.png?v=20261226-1')]);
+    const pdf=new self.PDFDocument({autoFirstPage:false,size:dimensions.map(n=>n*scale),margin:0,compress:true,
+      info:{Title:cartons?'Carton labels':'Delivery labels',Author:'Globall Cloud'}});
     const chunks=[];
     pdf.on('data',v=>chunks.push(v));
     pdf.on('error',()=>self.postMessage({error:true}));
     pdf.on('end',()=>self.postMessage({file:new Blob(chunks,{type:'application/pdf'})}));
     pdf.registerFont('label',font);
-    const image=pdf.openImage(logo);
-    for(const page of data){
+    const image=logo?pdf.openImage(logo):null;
+    for(const page of cartons?data.pages:data){
       pdf.addPage().scale(scale).font('label');
       for(const op of page.ops){
         const {kind,x,y,w,h}=op;
