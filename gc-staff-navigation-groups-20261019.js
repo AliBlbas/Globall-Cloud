@@ -4,11 +4,13 @@
   // Organize existing Staff OS links without replacing their original buttons,
   // click handlers, permissions, or data routes.
   const GROUPS = [
-    { title: 'سەرەکی و بار', tabs: ['overview', 'shipments', 'loads-dubai', 'loads-china', 'loads-usa', 'loads-erbil', 'manifest'] },
-    // Cargo is shipments: preserve each existing route/button in the same shipment group.
-    { title: 'کۆگاکان', tabs: ['warehouses', 'wh-china', 'wh-dubai', 'wh-usa', 'wh-erbil'] },
-    { title: 'کڕیار و داواکاری', tabs: ['customers', 'customer-chat', 'requests'] },
-    { title: 'بازرگانی و دارایی', tabs: ['pricing', 'finance', 'analytics'] },
+    { title: 'سەرەکی و بار', tabs: ['overview', 'shipments', 'warehouses', 'manifest'] },
+    { title: 'کارەکانی لقەکان', fold: true, tabs: [
+      'loads-dubai', 'wh-dubai', 'loads-china', 'wh-china',
+      'loads-usa', 'wh-usa', 'loads-erbil', 'wh-erbil'
+    ] },
+    { title: 'کڕیار و داواکاری', tabs: ['customers', 'requests', 'customer-chat'] },
+    { title: 'بازرگانی و دارایی', tabs: ['finance', 'pricing', 'analytics', 'excel-review'] },
     { title: 'ئاگاداری و بەڕێوەبردن', tabs: ['alerts', 'staff-chat', 'activity', 'settings'] }
   ];
 
@@ -22,11 +24,11 @@
     const byTab = new Map(buttons.map((button) => [button.dataset.tab, button]));
     const used = new Set();
     const groups = GROUPS.map((definition) => {
-      const section = document.createElement('section');
+      const section = document.createElement(definition.fold ? 'details' : 'section');
       section.className = 'nav-group';
       section.setAttribute('aria-label', definition.title);
 
-      const heading = document.createElement('div');
+      const heading = document.createElement(definition.fold ? 'summary' : 'div');
       heading.className = 'nav-group-title';
       heading.textContent = definition.title;
       section.appendChild(heading);
@@ -37,6 +39,7 @@
         used.add(tab);
         section.appendChild(button);
       });
+      if (definition.fold) section.open = !!section.querySelector('.nav-btn.active');
       return section;
     }).filter((section) => section.querySelector('.nav-btn'));
 
@@ -63,8 +66,10 @@
     if (!app) return;
     organizeNavigation();
     const observer = new MutationObserver(() => { organizeNavigation(); });
-    observer.observe(app, { childList: true, subtree: true });
-    window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
+    // The app swaps its direct child when the signed-in console changes.
+    // Changes inside a list, an input or the scanner do not affect the nav.
+    observer.observe(app, { childList: true });
+    window.addEventListener('pagehide', event => { if (!event.persisted) observer.disconnect(); });
   }
 
   if (document.readyState === 'loading') {

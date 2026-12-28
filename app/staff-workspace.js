@@ -6,6 +6,14 @@
     find: ['گەڕان بەدوای بەش یان کۆدی بار', 'ابحث عن قسم أو رمز شحنة', 'Search sections or load codes'],
     search: ['گەڕان', 'بحث', 'Search'],
     findShort: ['گەڕان بەدوای بەش و بار','ابحث عن قسم أو شحنة','Find loads or tabs'],
+    options: ['هەڵبژاردەی زیاتر','خيارات إضافية','More options'],
+    filters: ['پاڵاوتن','تصفية','Filters'],
+    accountTools: ['بانگهێشت و هەژمارەکان','الدعوات والحسابات','Invites & accounts'],
+    accountSummary: ['پوختەی هەژمارەکان','ملخّص الحسابات','Account summary'],
+    dashboard: ['بەشەکانی داشبۆرد','أقسام لوحة التحكم','Dashboard sections'],
+    brief: ['پوختە','ملخّص','Overview'],
+    follow: ['بەدواداچوون','متابعة','Follow-up'],
+    reports: ['ڕاپۆرت','التقارير','Reports'],
     moreTools: ['ڕاپۆرت و ئامرازەکان','التقارير والأدوات','Reports & tools'],
     tools: ['ئامرازەکان', 'الأدوات', 'Tools'],
     sections: ['بەشەکان', 'الأقسام', 'Sections'],
@@ -13,8 +21,11 @@
     clear: ['لابردنی پاڵاوتن', 'إلغاء التصفية', 'Clear filters'],
     noMatch: ['هیچ ئەنجامێک نەدۆزرایەوە.', 'لم يتم العثور على نتائج.', 'No results found.'],
     manifest: ['مانیفێست','بيان الشحن','Manifest'],
-    action: ['کارەکانی پێویست بە بەدواداچوون','مسائل تحتاج إلى متابعة','Items to follow up'],
+    action: ['کار هەیە بۆ بەدواداچوون','مسائل تحتاج إلى متابعة','Items to follow up'],
     review: ['پشکنین','مراجعة','Review'],
+    operations: ['کۆگا و کارەکان','المستودع والمهام','Warehouse & tasks'],
+    delivery: ['گەیاندن و کڕیاران','التوصيل والعملاء','Delivery & customers'],
+    management: ['بەڕێوەبردن','الإدارة','Management'],
     office: ['ئامرازەکانی ستاف','أدوات الموظفين','Staff tools'],
     cargo: ['بارەکانی کارگۆ', 'شحنات البضائع', 'Cargo loads'],
     hello: ['بەخێربێیت', 'أهلًا', 'Welcome'],
@@ -67,6 +78,11 @@
   };
   const count = n => n == null ? '—' : n.toLocaleString('en-US');
   const paths = {
+    more:'M4 12a1 1 0 1 0 2 0 1 1 0 0 0-2 0ZM11 12a1 1 0 1 0 2 0 1 1 0 0 0-2 0ZM18 12a1 1 0 1 0 2 0 1 1 0 0 0-2 0Z',
+    grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    tasks:'m3 6 2 2 4-4M12 6h9M3 16l2 2 4-4m3 2h9',
+    chart:'M3 3v18h18M8 16v-4m5 4V6m5 10V9',
+    sliders:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
     search:'M19 10.5a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM17 16.5 22 21.5',
     bell:'M18.5 10a6.5 6.5 0 0 0-13 0C5.5 15 3 15 3 17h18c0-2-2.5-2-2.5-7ZM10 20a2.4 2.4 0 0 0 4 0M12 2v1',
     close:'m6 6 12 12M18 6 6 18',
@@ -226,7 +242,7 @@
             <div class="ws-panel-head">
               <h2 id="wsListName" aria-live="polite" aria-atomic="true">${listTitle} <bdi>${count(filtered.length)}</bdi></h2>
               ${filters.length ? `<button type="button" data-ws-clear>${t('clear')}${icon('close')}</button>` :
-                `<button type="button" data-ws-go="manifest">${t('manifest')}${icon('arrow')}</button>`}
+                `<span class="ws-start"><button type="button" data-ws-go="shipments">${t('loads')}${icon('arrow')}</button></span>`}
             </div>
             ${shown.map((row,i)=>rowMarkup(row,i,status)).join('')||`<div class="ws-empty">${icon('cargo')}${t(filters.length?'empty':'none')}</div>`}
             ${filtered.length>4 ? `<button type="button" class="ws-more" data-ws-more>${t(filtered.length>limit?'seeMore':'seeLess')}</button>` : ''}
@@ -377,10 +393,6 @@
     hero.innerHTML = `<div class="ws-welcome">
       <div class="ws-stamp tower-meta-date">${icon('time')}<bdi dir="${lang()==='en'?'ltr':'rtl'}">${esc(dateText(stamp,true))}</bdi><span> · ${t('today')}</span></div>
       <h1>${t('hello')}${name?(lang()==='en'?', ':'، ')+`<bdi>${esc(name)}</bdi>`:''}</h1>
-      <div class="ws-start">
-        <button type="button" data-ws-go="shipments">${icon('cargo')}${t('loads')}</button>
-        <button type="button" data-ws-go="warehouses">${icon('depot')}${t('depot')}</button>
-      </div>
     </div>`;
   }
 
@@ -461,7 +473,10 @@
       more.addEventListener('click',()=>{
         more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
       });
-      group.append(...extra);
+      // The warehouse keeps a direct inventory entry. On a load list,
+      // diagnostics and stock reports share the existing reports disclosure.
+      const stock=root.querySelectorAll(':scope > .section-head .actions > :is([data-tool="inventory"],[data-tool="scan-test"])');
+      group.append(...stock,...extra);
       bar.append(more,group);
     }
     cargoLabels(root);
@@ -483,6 +498,223 @@
         })().catch(error=>{pending=null;throw error;});
       }
       return pending;
+    };
+  }
+
+  // Reuse the mounted controls, including late-loading preferences and the
+  // assistant. Keeping the group inside .top-actions preserves their bindings.
+  function headerOptions(actions) {
+    const toggle = document.createElement('button');
+    toggle.type='button';
+    toggle.className='ws-options-button';
+    toggle.setAttribute('translate','no');
+    toggle.setAttribute('aria-expanded','false');
+    toggle.setAttribute('aria-controls','wsOptions');
+    toggle.innerHTML=icon('more');
+    const panel = document.createElement('div');
+    panel.id='wsOptions';
+    panel.className='ws-options';
+    panel.setAttribute('role','group');
+    panel.setAttribute('aria-labelledby','wsOptionsButton');
+    toggle.id='wsOptionsButton';
+    panel.hidden=true;
+    actions.append(toggle,panel);
+    function collect() {
+      const controls = actions.querySelectorAll(':scope > :is(#refreshBtn,[data-staff-theme],.gc-customer-console-link,#gcStaffAiButton)');
+      for (const control of controls) panel.append(control);
+    }
+    collect();
+    const observer=new MutationObserver(collect);
+    observer.observe(actions,{childList:true});
+    const close = (restore=false) => {
+      if (panel.hidden) return;
+      panel.hidden=true;
+      toggle.setAttribute('aria-expanded','false');
+      if (restore) toggle.focus({preventScroll:true});
+    };
+    const outside = event => {
+      if (!toggle.contains(event.target) && !panel.contains(event.target)) close();
+    };
+    const escape = event => {
+      if (event.key!=='Escape' || panel.hidden) return;
+      event.preventDefault();
+      close(true);
+    };
+    toggle.addEventListener('click',()=>{
+      if (!panel.hidden) return close(true);
+      panel.hidden=false;
+      toggle.setAttribute('aria-expanded','true');
+      panel.querySelector('button,a')?.focus({preventScroll:true});
+    });
+    panel.addEventListener('click',event=>{
+      if (event.target.closest('button,a')) close(panel.contains(document.activeElement));
+    });
+    document.addEventListener('pointerdown',outside);
+    document.addEventListener('focusin',outside);
+    document.addEventListener('keydown',escape);
+    return {
+      localize() { toggle.title=t('options'); toggle.setAttribute('aria-label',toggle.title); },
+      destroy() {
+        observer.disconnect();
+        document.removeEventListener('pointerdown',outside);
+        document.removeEventListener('focusin',outside);
+        document.removeEventListener('keydown',escape);
+      },
+    };
+  }
+
+  // Enhance each view once. The controllers keep their own buttons, inputs,
+  // handlers and permission checks, including actions added after first paint.
+  function setFold(scope,button,value) {
+    button.setAttribute('aria-expanded',String(value));
+    scope.dataset.wsOpen=String(value);
+  }
+  function foldButton(scope,label,expanded=false) {
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='btn ws-fold';
+    button.dataset.wsLabel=label;
+    button.setAttribute('translate','no');
+    button.innerHTML=`<span>${t(label)}</span>${icon('next')}`;
+    button.addEventListener('click',()=>setFold(scope,button,scope.dataset.wsOpen!=='true'));
+    setFold(scope,button,expanded);
+    return button;
+  }
+
+  function enhanceSections(view,expanded) {
+    const extra=view.querySelector(':scope > [data-ops-entry]');
+    const ops=view.querySelector(':scope > .gl > .gl-ops');
+    if (ops && extra) ops.insertBefore(extra,ops.querySelector(':scope > .ws-more-tools'));
+    const directory=view.querySelector(':scope > .gcs [data-load-directory]');
+    if (directory) {
+      const bar=directory.querySelector('.gcs-directory-actions');
+      if (extra && bar) bar.append(extra);
+      const filters=directory.querySelector('.gcs-filter');
+      if (filters && !filters.querySelector('.ws-fold')) {
+        const fields=[...filters.querySelectorAll('select')];
+        const active=()=>fields.filter(el=>el.value).length;
+        const toggle=foldButton(filters,'filters',!!active());
+        const number=document.createElement('bdi');
+        const sync=()=>{
+          const n=active();
+          number.hidden=!n;
+          number.textContent=String(n);
+        };
+        toggle.prepend(number);
+        filters.querySelector('input').after(toggle);
+        filters.addEventListener('change',sync);
+        // Report links preselect a filter after the directory has mounted.
+        directory.addEventListener('gc:directoryfilters',()=>{
+          setFold(filters,toggle,!!active());
+          sync();
+        });
+        sync();
+      }
+    }
+
+    const customers=view.querySelector(':scope > .customer-control-hero');
+    if (customers) {
+      const bar=customers.querySelector('.actions');
+      if (extra && bar) bar.append(extra);
+      const scan=bar?.querySelector('#customerScanner');
+      if (scan && !bar.querySelector('.ws-fold')) {
+        const invites=!!bar.querySelector('#exportUnlinkedCustomers');
+        scan.after(foldButton(customers,invites?'accountTools':'accountSummary'));
+      }
+    }
+    const finance=view.querySelector(':scope > #financeTop .actions');
+    if (finance && !finance.querySelector('.ws-fold')) {
+      const entry=finance.querySelector('#newFinance');
+      const first=finance.querySelector('#finBackupBtn,#monthlyReportBtn');
+      if (entry && first) {
+        // Finance repaints its controls on a language change. Keep the
+        // disclosure open through that repaint, within this session only.
+        const button=foldButton(finance,'moreTools',expanded.finance);
+        button.addEventListener('click',()=>{ expanded.finance=finance.dataset.wsOpen==='true'; });
+        first.before(entry,button);
+      }
+    }
+    // Keep the requests/alerts switch and personal inbox ahead of the
+    // supporting tools. The Dubai alert centre stays immediately below them.
+    const inbox=view.querySelector(':scope > #gcStaffInbox');
+    if (inbox && extra && inbox.nextElementSibling!==extra) inbox.after(extra);
+  }
+
+  // All feeds and their controllers stay mounted. Only the staff member's
+  // chosen group changes, so filters, focus and in-flight reads survive.
+  const homeGroups = [
+    ['daily','brief','grid'],
+    ['follow','follow','tasks'],
+    ['reports','reports','chart'],
+    ['tools','tools','sliders'],
+  ];
+  function homeNavigation(view,hero,canRead) {
+    // A delayed or unavailable cargo bundle must never leave an empty homepage.
+    const initial=canRead?'daily':'follow';
+    const bar=document.createElement('div');
+    bar.className='ws-spaces';
+    bar.setAttribute('translate','no');
+    bar.setAttribute('role','group');
+    bar.innerHTML=homeGroups.map(([key,,glyph])=>
+      `<button type="button" data-ws-space="${key}">${icon(glyph)}<span></span></button>`
+    ).join('');
+    hero.after(bar);
+    const button = key => bar.querySelector(`[data-ws-space="${key}"]`);
+    const choose = key => {
+      if (!bar.isConnected || !button(key) || button(key).hidden) return;
+      view.dataset.wsHome=key;
+      for (const [id] of homeGroups) button(id).setAttribute('aria-pressed',String(id===key));
+    };
+    const localize = () => {
+      bar.setAttribute('aria-label',t('dashboard'));
+      for (const [key,label] of homeGroups) button(key).querySelector('span').textContent=t(label);
+    };
+    const sync = () => {
+      const available=!!view.querySelector(':scope > [data-biz-tools], :scope > .gc-action-center');
+      button('tools').hidden=!available;
+      if (!available && view.dataset.wsHome==='tools') choose(initial);
+      button('follow').classList.toggle('ws-pending',!!view.querySelector('.gc-dashboard-priority .gc-followup-action'));
+    };
+    bar.addEventListener('click',event=>{
+      const hit=event.target.closest('[data-ws-space]');
+      if (hit) choose(hit.dataset.wsSpace);
+    });
+    localize();
+    button('daily').hidden=!canRead;
+    choose(initial);
+    return {choose, sync, localize};
+  }
+
+  // Keep each tool's original text node and listeners intact. Some labels
+  // include counts that change even while a finger is resting on the button.
+  function groupTools(root) {
+    const groups=new Map();
+    for (const [key,glyph] of [['operations','depot'],['delivery','land'],['management','chart']]) {
+      const group=document.createElement('section');
+      group.className='ws-tool-set';
+      group.setAttribute('aria-labelledby','ws-'+key);
+      group.innerHTML=`<h2 id="ws-${key}" translate="no">${icon(glyph)}<span></span></h2>`;
+      root.append(group);
+      groups.set(key,group);
+    }
+    function organize() {
+      for (const b of root.querySelectorAll(':scope > button')) {
+        const key=b.matches('[data-biz="owner"],[data-tool="management"],[data-tool="assurance"]') ? 'management'
+          : b.matches('[data-tool="dispatch"],[data-tool="feedback"],[data-open-care]') ? 'delivery' : 'operations';
+        groups.get(key).append(b);
+      }
+    }
+    organize();
+    const observer=new MutationObserver(organize);
+    observer.observe(root,{childList:true});
+    return {
+      root,
+      localize() {
+        root.setAttribute('role','group');
+        root.setAttribute('aria-label',t('office'));
+        for (const [key,group] of groups) group.querySelector('h2 span').textContent=t(key);
+      },
+      destroy() { observer.disconnect(); },
     };
   }
 
@@ -539,6 +771,7 @@
     }
     const refresh=actions.querySelector('#refreshBtn');
     if (refresh) refresh.insertAdjacentHTML('afterbegin',icon('refresh'));
+    const options=headerOptions(actions);
     // Dock the assistant with the other tools, away from forms and list rows.
     const placeAssistant = () => {
       const ai = document.querySelector('body > #gcStaffAiButton');
@@ -552,18 +785,29 @@
     const assistantObserver = new MutationObserver(placeAssistant);
     assistantObserver.observe(document.body,{childList:true});
     placeAssistant();
-    let board, read, renderBoard, stamp, branch, branchRows;
+    let board, home, read, renderBoard, stamp, branch, branchRows;
+    const expanded={finance:false};
+    let toolGroups;
     function arrangeTools() {
       const quick=view.querySelector('.gc-dashboard-quick');
       const tools=view.querySelector('[data-biz-tools]');
       if (!quick || !tools) return;
       if (quick.nextElementSibling!==tools) quick.after(tools);
-      tools.setAttribute('role','group');
-      tools.setAttribute('aria-label',t('office'));
+      if (toolGroups?.root!==tools) {
+        toolGroups?.destroy();
+        toolGroups=groupTools(tools);
+        toolGroups.localize();
+      }
     }
     const localize = () => {
       if (!matches(actor,shell)) return;
       notify();
+      options.localize();
+      home?.localize();
+      toolGroups?.localize();
+      for (const button of view.querySelectorAll('.ws-fold')) {
+        button.querySelector('span').textContent=t(button.dataset.wsLabel);
+      }
       search.innerHTML=`${icon('search')}<span>${t(canRead?'find':'sections')}</span><span class="ws-search-short">${t(canRead?'findShort':'sections')}</span><kbd dir="ltr">${/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl'} K</kbd>`;
       search.setAttribute('aria-label',t(canRead?'find':'sections'));
       const ai = shell.querySelector('#gcStaffAiButton');
@@ -582,27 +826,35 @@
     };
     function sync() {
       if (!matches(actor,view)) return;
+      if (view.dataset.gcView!=='finance') expanded.finance=false;
+      enhanceSections(view,expanded);
       const hero=view.querySelector(':scope > .tower-hero');
       const hub=view.querySelector(':scope > .gcs > .gcs-places')?.parentElement;
-      if (!board?.isConnected) { board=null;renderBoard=null; }
+      if (!board?.isConnected) {
+        board=null; renderBoard=null; home=null;
+        delete view.dataset.wsHome;
+      }
       if (!branch?.isConnected) { branch=null;branchRows=null; }
       if (!board && !branch) read=null;
       const cargo=view.querySelector(':scope > .gl:not(.ws-cargo)');
       if (cargo) enhanceCargo(cargo);
       if (hero) arrangeTools();
+      else if (toolGroups) { toolGroups.destroy(); toolGroups=null; }
       if (hero && !board) {
         stamp=Date.now();
         banner(hero,actor,stamp);
         board=document.createElement('div');
         board.className='ws-board';
         board.setAttribute('translate','no');
-        (view.querySelector('.gc-dashboard-health') || hero).after(board);
+        home=homeNavigation(view,hero,canRead);
+        (view.querySelector('.gc-dashboard-health') || view.querySelector('.ws-spaces')).after(board);
         if (canRead) {
           read=makeReader(actor,board,hero.readCargo);
           renderBoard=cargoBoard(board,actor,read);
         } else board.hidden=true;
       }
       if (hero && board?.isConnected) {
+        home.sync();
         const hasAction = view.querySelector('.gc-dashboard-priority .gc-followup-action');
         const existing = view.querySelector('.ws-notice');
         if (!hasAction) existing?.remove();
@@ -614,6 +866,7 @@
           warning.setAttribute('aria-controls','gcDashboardPriorityTitle');
           warning.innerHTML=`${icon('bell')}<span>${t('action')}</span>${t('review')}${icon('arrow')}`;
           warning.addEventListener('click',()=>{
+            home.choose('follow');
             const priority=view.querySelector('.gc-dashboard-priority');
             priority?.scrollIntoView({block:'start'});
             priority?.querySelector('[data-jump]')?.focus({preventScroll:true});
@@ -664,6 +917,8 @@
     const lifetime=new MutationObserver(()=>{ if (!shell.isConnected) dispose(); });
     lifetime.observe(shell.parentElement,{childList:true});
     dispose=()=>{
+      options.destroy();
+      toolGroups?.destroy();
       lifetime.disconnect();observer.disconnect();badgeObserver.disconnect();assistantObserver.disconnect();
       document.removeEventListener('keydown',shortcut);
       window.removeEventListener('gc:languagechange',localize);

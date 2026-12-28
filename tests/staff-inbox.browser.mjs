@@ -75,6 +75,7 @@ try {
  page.setDefaultTimeout(16000);
  const first=page.locator('.gc-followup-action[data-focus-alert="'+id(1)+'"]');
  const bell=page.locator('#alertsBadge');
+ await page.locator('.ws-notice').click();
  await first.waitFor();
  assert.equal(await bell.textContent(),'11');
  await first.click();

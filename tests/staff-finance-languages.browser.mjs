@@ -262,6 +262,7 @@ try {
   assert.equal(entries[0].data.gc_code,'GC-0001');
   assert.equal(await txt('#pageTitle'),'Finance');
 
+  await p.locator('#financeTop .ws-fold').click();
   await click('#monthlyReportBtn');
   await loc('#finReportPrint:enabled').waitFor();
   await changeMonth('');
@@ -409,14 +410,21 @@ try {
   assert.equal(await account.locator('[data-pay],[data-inv-load],[data-history="goods"]').count(),0);
   assert.equal(await account.locator('[data-history="payments"] tbody tr').count(),1);
   const statement=await account.evaluate(()=>{
-    window.print=()=>window.dispatchEvent(new Event('afterprint'));
+    window.print=()=>{
+      window.__statementPrinted=true;
+      window.dispatchEvent(new Event('afterprint'));
+    };
     document.querySelector('[data-print]').click();
     const sheet=document.querySelector('#gcoPrintSheet');
     return [sheet.querySelector('.gco-inv-sum .due b').textContent,sheet.querySelectorAll('.gco-inv-pay tbody tr').length];
   });
   assert.deepEqual(statement,['1.50$',1]);
   // A phone may still show its print preview here: the sheet leaves at the next touch.
+  // The preview waits for the logo and two animation frames. Measure the
+  // mobile touch grace period from print(), not from creation of the sheet.
+  await account.waitForFunction(()=>window.__statementPrinted===true);
   await account.waitForTimeout(700);
+  assert.equal(await account.locator('#gcoPrintSheet').count(),1);
   await account.locator('[data-back]').click();
   await account.locator('#gcoPrintSheet').waitFor({state:'detached'});
   await account.locator('[data-load-directory]').waitFor();

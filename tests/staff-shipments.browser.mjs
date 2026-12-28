@@ -81,6 +81,7 @@ try {
   const openStatusReport = async page => {
     await page.locator('#view [data-place=erbil]').waitFor();
     assert.equal(await page.locator('[data-old-shipments]').count(),0);
+    if (page.viewportSize().width <= 800) await page.locator('.gcs-filter .ws-fold').click();
     await page.locator('[data-directory-status]').selectOption('archive');
   };
   await openStatusReport(p);

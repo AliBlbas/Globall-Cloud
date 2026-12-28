@@ -37,6 +37,7 @@ const profile=process.env.GC_PROOF;
 try{
   const {context,page:p,errors}=await staffPage(browser,{tab:'overview',overrides:overrides('super_admin'),
     beforeNavigate:p=>p.addInitScript(()=>{window.print=()=>{window.fixturePrint=true}})});
+  await p.locator('[data-ws-space=tools]').click();
   const open=p.locator('[data-tool=management]');
   await open.click({timeout:17000});
   const dialog=p.locator('[data-work=management]'),form=dialog.locator('[data-rp-filter]');
