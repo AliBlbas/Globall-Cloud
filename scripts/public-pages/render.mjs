@@ -86,7 +86,7 @@ export function renderPage(lang, name) {
     pricing: () => ({
       board: `<dl class="card board">${PRICE.parts.map(([what, how]) => `<div class="part"><dt>${say(what)}</dt><dd>${say(how)}</dd></div>`).join('')}</dl>`,
       body: section(PRICE.when[0], `<p class="card">${say(PRICE.when[1])}</p>`)
-        + section(PRICE.know[0], `<div class="card"><p>${say(PRICE.know[1])}</p>${portal('#requests', PRICE.calculator, 'button quiet')}</div>`)
+        + section(PRICE.know[0], `<div class="card"><p>${say(PRICE.know[1])}</p>${portal('#requests/quote', PRICE.calculator, 'button quiet')}</div>`)
         + section(PRICE.pay[0], `<p class="card">${say(PRICE.pay[1])}</p>`),
     }),
   };

@@ -127,7 +127,7 @@ try {
 
   // --- What a link names is what opens, once the customer has signed in ---------------------------------------------
   for (const [lang, name, hash, arrived] of [['ar', 'dubai', '#address/dubai', '#addressBook [data-address="dubai"]'],
-    ['en', 'china', '#address/china-air', '#addressBook [data-address="china-air"]'], ['ckb', 'pricing', '#requests', '#rateForm']]) {
+    ['en', 'china', '#address/china-air', '#addressBook [data-address="china-air"]'], ['ckb', 'pricing', '#requests/quote', '#rateForm']]) {
     const { context, page } = await visitor(PHONE, 'customer');
     await page.goto(pageUrl(lang, name));
     await page.locator(`main a[href="/${hash}"]`).tap();

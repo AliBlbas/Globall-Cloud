@@ -350,33 +350,54 @@
         <!-- Requests -->
         <section class="view" data-view="requests" hidden>
           <a class="go-row" href="#address"><svg aria-hidden="true"><use href="#i-pin"/></svg><span>ناونیشانی کۆگاکان</span></a>
-          <article class="card prealert-card" id="prealertCard" hidden>
-            <header class="card-head">
-              <div><h3>ژمارەی تراکینگی کڕینەکانت</h3><small class="muted">پێش گەیشتن تۆماری بکە. کاتێک کاڵاکە دەگاتە کۆگا، ڕاستەوخۆ دەچێتە سەر ناوی تۆ.</small></div>
-              <span class="pill info" id="prealertCount" hidden></span>
-            </header>
-            <details class="prealert-add" id="prealertAdd">
-              <summary class="btn primary sm"><svg><use href="#i-plus"/></svg><span>زیادکردنی ژمارەی تراکینگ</span></summary>
-              <form id="prealertForm" class="form" novalidate>
-                <div class="form-grid">
-                  <label class="field span-2"><span>ژمارەکانی تراکینگ <small class="muted" id="preNumsCount">(هەر دێڕێک یەک ژمارە، تا 50)</small></span><textarea id="preNums" rows="4" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585&#10;SH1234567890"></textarea></label>
-                  <label class="field"><span>لە کۆگای</span><select id="preOrigin"><option value="dubai">دوبەی</option><option value="china">چین</option><option value="usa">ئەمریکا</option></select></label>
-                  <label class="field"><span>ژمارەی کارتۆن (ئارەزوومەندانە)</span><input id="preBoxes" type="number" min="1" max="9999" step="1" inputmode="numeric" dir="ltr"></label>
-                  <label class="field span-2"><span>کاڵا (ئارەزوومەندانە)</span><input id="preDesc" maxlength="200" autocomplete="off" placeholder="بۆ نموونە: SHEIN، جلوبەرگ"></label>
-                </div>
-                <p class="form-msg" id="preMsg" role="status" aria-live="polite"></p>
-                <div class="prealert-result" id="preResult" hidden></div>
-                <button class="btn primary" type="submit" id="preSubmit">تۆمارکردن</button>
+          <div class="request-pick">
+            <h3 id="requestHeading">چی دەوێت بکەیت؟</h3>
+            <div id="requestChoices" role="group" aria-labelledby="requestHeading">
+              <button type="button" data-request-mode="track" aria-controls="trackingPane" aria-pressed="false"><svg aria-hidden="true"><use href="#i-box"/></svg><span>زیادکردنی تراکینگ</span></button>
+              <button type="button" data-request-mode="quote" aria-controls="ratePanel" aria-pressed="false"><svg aria-hidden="true"><use href="#i-calc"/></svg><span>وەرگرتنی نرخ</span></button>
+              <button type="button" data-request-mode="shipment" aria-controls="requestPanel" aria-pressed="true"><svg aria-hidden="true"><use href="#i-truck"/></svg><span>داوای گواستنەوە</span></button>
+            </div>
+          </div>
+          <div id="trackingPane" hidden>
+            <article class="card prealert-card" id="prealertCard" hidden>
+              <header class="card-head">
+                <div><h3>ژمارەی تراکینگی کڕینەکانت</h3><small class="muted">پێش گەیشتن تۆماری بکە. کاتێک کاڵاکە دەگاتە کۆگا، ڕاستەوخۆ دەچێتە سەر ناوی تۆ.</small></div>
+                <span class="pill info" id="prealertCount" hidden></span>
+              </header>
+              <div class="prealert-add" id="prealertAdd">
+                <form id="prealertForm" class="form" novalidate>
+                  <div class="form-grid">
+                    <label class="field span-2"><span>ژمارەکانی تراکینگ <small class="muted" id="preNumsCount">(هەر دێڕێک یەک ژمارە، تا 50)</small></span><textarea id="preNums" rows="4" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585&#10;SH1234567890"></textarea></label>
+                    <label class="field"><span>لە کۆگای</span><select id="preOrigin"><option value="dubai">دوبەی</option><option value="china">چین</option><option value="usa">ئەمریکا</option></select></label>
+                    <label class="field"><span>ژمارەی کارتۆن (ئارەزوومەندانە)</span><input id="preBoxes" type="number" min="1" max="9999" step="1" inputmode="numeric" dir="ltr"></label>
+                    <label class="field span-2"><span>کاڵا (ئارەزوومەندانە)</span><input id="preDesc" maxlength="200" autocomplete="off" placeholder="بۆ نموونە: SHEIN، جلوبەرگ"></label>
+                  </div>
+                  <p class="form-msg" id="preMsg" role="status" aria-live="polite"></p>
+                  <div class="prealert-result" id="preResult" hidden></div>
+                  <button class="btn primary" type="submit" id="preSubmit">تۆمارکردن</button>
+                </form>
+              </div>
+              <div id="prealertList" class="prealert-list"></div>
+            </article>
+          </div>
+          <div class="request-panels">
+            <article class="card" id="ratePanel" hidden>
+              <header class="card-head"><h3>ژمێرەری نرخ</h3><span class="tag">نرخی ڕاگەیەندراو</span></header>
+              <form id="rateForm" class="form compact" novalidate>
+                <label class="field"><span>ڕێگا</span><select id="rateRoute"></select></label>
+                <label class="field"><span>جۆری کاڵا</span><select id="rateKind"></select></label>
+                <label class="field"><span id="rateUnitLabel">کێش (kg)</span><input id="rateQty" type="number" min="0.001" max="100000" step="0.001" inputmode="decimal" dir="ltr" value="1"></label>
               </form>
-            </details>
-            <div id="prealertList" class="prealert-list"></div>
-          </article>
-          <div class="grid-2 wide-first">
-            <article class="card">
-              <header class="card-head"><h3>داواکاری باری نوێ</h3></header>
+              <div class="rate-result" role="status" aria-live="polite"><span class="muted">تێچووی خەمڵێنراو</span><strong id="rateTotal" dir="ltr">—</strong><small id="rateMeta" class="muted"></small></div>
+              <button type="button" class="btn ghost" id="refreshRates"></button>
+              <p class="fine">نرخی کۆتایی لەلایەن ستافەوە دوای پشکنینی کاڵا دیاری دەکرێت.</p>
+              <button type="button" class="btn primary" id="askQuote" aria-expanded="false" aria-controls="requestPanel"><svg aria-hidden="true"><use href="#i-send"/></svg><span>داوای نرخ لە ستاف</span></button>
+            </article>
+            <article class="card" id="requestPanel">
+              <header class="card-head"><h3 id="requestTitle" tabindex="-1"><span id="shipmentTitle">داواکاری باری نوێ</span><span id="quoteTitle" hidden>داوای نرخ لە ستاف</span></h3></header>
               <form id="requestForm" class="form" novalidate>
                 <div class="form-grid">
-                  <label class="field"><span>جۆری داواکاری</span>
+                  <label class="field" hidden><span>جۆری داواکاری</span>
                     <select id="reqType" name="request_type"><option value="shipment">تۆمارکردنی بار</option><option value="quote">تەنها نرخ</option></select>
                   </label>
                   <label class="field"><span>وڵاتی بار</span>
@@ -409,9 +430,9 @@
                       <option value="Other">جۆری تر</option>
                     </select>
                   </label>
-                  <label class="field"><span id="reqWeightLabel">کێش (kg)</span><input id="reqWeight" name="weight_kg" type="number" min="0" step="0.01" inputmode="decimal" dir="ltr"></label>
-                  <label class="field"><span id="reqVolumeLabel">قەبارە (CBM) — ئارەزوومەندانە</span><input id="reqVolume" name="volume_cbm" type="number" min="0" step="0.001" inputmode="decimal" dir="ltr"></label>
-                  <label class="field"><span>ژمارەی پارچە</span><input id="reqItems" name="items_count" type="number" min="1" step="1" inputmode="numeric" dir="ltr"></label>
+                  <label class="field"><span id="reqWeightLabel">کێش (kg)</span><input id="reqWeight" max="50000" name="weight_kg" type="number" min="0" step="0.01" inputmode="decimal" dir="ltr"></label>
+                  <label class="field"><span id="reqVolumeLabel">قەبارە (CBM) — ئارەزوومەندانە</span><input id="reqVolume" max="100000" name="volume_cbm" type="number" min="0" step="0.001" inputmode="decimal" dir="ltr"></label>
+                  <label class="field"><span>ژمارەی پارچە</span><input id="reqItems" max="1000000" name="items_count" type="number" min="1" step="1" inputmode="numeric" dir="ltr"></label>
                   <label class="field"><span>مەرجی بازرگانی (Incoterm)</span>
                     <select id="reqIncoterm" name="incoterm"><option>EXW</option><option>FOB</option><option>CIF</option><option>DDP</option></select>
                   </label>
@@ -421,26 +442,15 @@
                   <label class="field file-field" id="msdsField"><span>بڕوانامەی MSDS</span><span class="file-pick"><input id="reqMsds" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"><span class="file-pick-btn" aria-hidden="true">فایل هەڵبژێرە</span><span class="file-pick-name" aria-hidden="true" data-empty="هیچ فایلێک هەڵنەبژێردراوە">هیچ فایلێک هەڵنەبژێردراوە</span></span></label>
                 </div>
                 <div id="complianceNote" class="banner" hidden></div>
-                <button id="requestSubmit" class="btn primary" type="submit"><svg><use href="#i-send"/></svg>ناردنی داواکاری</button>
+                <button id="sendRequest" class="btn primary" type="submit"><svg><use href="#i-send"/></svg>ناردنی داواکاری</button>
                 <p id="requestMsg" class="form-msg" role="status" aria-live="polite"></p>
               </form>
             </article>
-            <article class="card">
-              <header class="card-head"><h3>ژمێرەری نرخ</h3><span class="tag">نرخی ڕاگەیەندراو</span></header>
-              <form id="rateForm" class="form compact" novalidate>
-                <label class="field"><span>ڕێگا</span><select id="rateRoute"></select></label>
-                <label class="field"><span>جۆری کاڵا</span><select id="rateKind"></select></label>
-                <label class="field"><span id="rateUnitLabel">کێش (kg)</span><input id="rateQty" type="number" min="0.001" max="100000" step="0.001" inputmode="decimal" dir="ltr" value="1"></label>
-              </form>
-              <div class="rate-result" role="status" aria-live="polite"><span class="muted">تێچووی خەمڵێنراو</span><strong id="rateTotal" dir="ltr">—</strong><small id="rateMeta" class="muted"></small></div>
-              <button type="button" class="btn ghost" id="refreshRates"></button>
-              <p class="fine">نرخی کۆتایی لەلایەن ستافەوە دوای پشکنینی کاڵا دیاری دەکرێت.</p>
-            </article>
           </div>
-          <article class="card">
-            <header class="card-head"><h3>داواکارییەکانم</h3></header>
+          <details class="card request-history" id="requestHistory">
+            <summary>داواکارییەکانم</summary>
             <div id="quoteList" class="stack"></div>
-          </article>
+          </details>
         </section>
 
         <!-- Finance -->

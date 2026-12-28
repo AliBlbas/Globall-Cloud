@@ -20,7 +20,7 @@ const SHOTS = [
   { name: 'portal-shipments', role: 'customer', url: '/#shipmentsSection' },
   { name: 'portal-shipment', role: 'customer', url: '/#shipments', action: async (page) => { await page.locator('#shipmentList [data-load^="shipment/"] .load-open').first().click(); await page.waitForTimeout(700); } },
   { name: 'portal-load', role: 'customer', url: '/#load/L53' },
-  { name: 'portal-prealerts-form', role: 'customer', url: '/#requests', action: async (page) => { await page.locator('#prealertAdd > summary').click(); await page.locator('#preNums').fill('NEW123456\nJTE111222333'); await page.locator('#prealertForm button[type=submit]').click(); await page.waitForSelector('#preResult:not([hidden])'); } },
+  { name: 'portal-prealerts-form', role: 'customer', url: '/#requests', action: async (page) => { await page.locator('[data-request-mode="track"]').click(); await page.locator('#preNums').fill('NEW123456\nJTE111222333'); await page.locator('#prealertForm button[type=submit]').click(); await page.waitForSelector('#preResult:not([hidden])'); } },
   { name: 'portal-receipt', role: 'customer', url: '/#receipt/r1' },
   { name: 'portal-requests', role: 'customer', url: '/#requests' },
   { name: 'portal-finance', role: 'customer', url: '/#finance' },

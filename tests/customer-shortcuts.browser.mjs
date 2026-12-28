@@ -244,7 +244,7 @@ try {
   }
   await turn('overview');
   await click('.tabbar [href="#requests"]');
-  await click('#prealertAdd > summary');
+  await click('[data-request-mode="track"]');
   await q('#preNums').waitFor();
   await turn('shipments');
   assert.equal(await search.inputValue(),'');

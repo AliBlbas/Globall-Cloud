@@ -838,6 +838,10 @@ Deno.serve(async (req) => {
           }
           msdsDocumentPath = requestedMsdsDocumentPath
         }
+        const provided = (value:unknown) => value != null && value !== ''
+        if ((provided(data.items_count) && (!items || !Number.isInteger(items))) ||
+            (provided(data.volume_cbm) && volume === null) || (provided(data.weight_kg) && !weight))
+          return json(req,{code:'invalid_quantity',error:'Please check the required quote fields.'},400)
         const quantityValid = transportMode === 'sea' ? volume !== null && volume > 0 : weight !== null && weight > 0
         if (originKey.length < 2 || destKey.length < 2 || !['air', 'sea', 'land', 'multimodal'].includes(transportMode) || !['standard', 'express', 'priority'].includes(serviceLevel) || !['EXW', 'FOB', 'CIF', 'DDP'].includes(incoterm) || !['quote', 'shipment'].includes(requestType) || !quantityValid) return json(req, {error: 'Please check the required quote fields.'}, 400)
 
@@ -859,10 +863,14 @@ Deno.serve(async (req) => {
           cargoImagePath = requestedCargoImagePath
         }
 
-        const {data: rows, error} = await service.from('quote_requests').insert({
-          customer_user_id: user.id,
-          customer_name: customer.name || user.user_metadata?.full_name || user.email || 'Customer',
-          customer_phone: customer.phone || user.phone || null,
+        // Check the same normalized payload on a retry. The profile name
+        // and telephone number are not part of the submission identity.
+        const submission = data.submission_id ?? null
+        if (submission !== null && (typeof submission !== 'string' ||
+          !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(submission))) {
+          return json(req,{error:'Invalid request reference.'},400)
+        }
+        const content = {
           origin_key: originKey,
           dest_key: destKey,
           transport_mode: transportMode,
@@ -882,8 +890,25 @@ Deno.serve(async (req) => {
           msds_provided: Boolean(msdsDocumentPath),
           msds_document_path: msdsDocumentPath,
           notes: notes || null,
-          status: 'pending',
+        }
+        const digest = submission ? Array.from(new Uint8Array(
+          await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(content)))
+        ), b=>b.toString(16).padStart(2,'0')).join('') : null
+        const {data: rows, error} = await service.from('quote_requests').insert({
+          customer_user_id: user.id,
+          customer_name: customer.name || user.user_metadata?.full_name || user.email || 'Customer',
+          customer_phone: customer.phone || user.phone || null,
+          ...content, status:'pending',
+          ...(submission ? {submission_id:submission,submission_hash:digest} : {}),
         }).select('id').single()
+        if (submission && error?.code==='23505') {
+          const prior=await service.from('quote_requests').select('id,submission_hash')
+            .eq('customer_user_id',user.id).eq('submission_id',submission).maybeSingle()
+          if (prior.error) throw prior.error
+          if (!prior.data?.id || prior.data.submission_hash!==digest)
+            return json(req,{code:'request_changed',error:'Review the previous request before submitting.'},409)
+          return json(req,{ok:true,request:{id:prior.data.id},replayed:true},200)
+        }
         if (error) throw error
         return json(req, {ok: true, request: rows}, 201)
       }

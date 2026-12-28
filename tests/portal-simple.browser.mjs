@@ -68,6 +68,66 @@ const only = cargo_lines => ({ ...customerPayload(), cargo_lines, shipments: [],
 
 try {
   {
+    const run = await portal({hash:'#requests', width:320, post:(body,live) => {
+      if (body.action === 'request_quote') {
+        if (live.posts.filter(row=>row.action==='request_quote').length === 1) return {ok:true};
+        return {ok:true, request:{id:'12345678-1234-4567-8910-123456780012'}};
+      }
+      return {ok:true};
+    }});
+    const {page,live} = run;
+    const q = id=>page.locator('#'+id);
+    const pick = mode=>page.locator('[data-request-mode="'+mode+'"]');
+    const submissions = ()=>live.posts.filter(row=>row.action==='request_quote');
+    await q('requestForm').waitFor();
+    assert.equal(await q('rateForm').isVisible(),false);
+    await q('reqDescription').fill('Two suitcases');
+    await q('reqWeight').fill('3');
+    await q('reqItems').fill('1.5');
+    await q('sendRequest').click();
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'reqItems');
+    assert.equal(submissions().length,0);
+    await q('reqItems').fill('2');
+    await pick('track').click();
+    await q('preNums').fill('JTE1123456789');
+    await pick('quote').click();
+    await q('rateForm').waitFor();
+    assert.equal(await q('requestForm').isVisible(),false);
+    await q('askQuote').click();
+    assert.equal(await q('reqType').inputValue(),'quote');
+    for (const lang of ['ar','en','ckb']) {
+      await setSiteLanguage(page,lang);
+      assert.equal(await pick('quote').getAttribute('aria-pressed'),'true');
+      assert.equal(await q('reqDescription').inputValue(),'Two suitcases');
+      assert.ok(await fits(page),'request forms fit a narrow phone in '+lang);
+      assert.equal(await page.locator('#requestChoices [aria-pressed="true"]').count(),1);
+    }
+    await pick('track').click();
+    assert.equal(await q('preNums').inputValue(),'JTE1123456789');
+    await pick('shipment').click();
+    assert.equal(await q('reqType').inputValue(),'shipment');
+    await q('requestForm').evaluate(form=>{form.requestSubmit(); form.requestSubmit();});
+    await page.locator('#requestMsg.is-error').waitFor();
+    assert.equal(submissions().length,1);
+    assert.equal(submissions()[0].data.request_type,'shipment');
+    assert.match(submissions()[0].data.submission_id,/^[a-f0-9-]{36}$/);
+    assert.equal(await q('reqDescription').inputValue(),'Two suitcases');
+    await q('sendRequest').click();
+    await page.locator('#requestMsg.is-success').waitFor();
+    assert.equal(submissions().length,2);
+    assert.deepEqual(submissions()[1].data,submissions()[0].data,'retries have a stable identity');
+    assert.equal(await q('reqDescription').inputValue(),'');
+    await pick('quote').click();
+    await q('reqDescription').fill('New sample');
+    await q('reqWeight').fill('4');
+    await q('sendRequest').click();
+    await page.waitForFunction(()=>document.querySelector('#reqDescription').value==='');
+    assert.equal(submissions()[2].data.request_type,'quote');
+    assert.notEqual(submissions()[2].data.submission_id,submissions()[1].data.submission_id);
+    await done(run);
+    console.log('✓ switching tasks preserves both drafts, double tap and lost reply use one reference, and the next submission has a new one');
+  }
+  {
     const run=await portal(), {page}=run;
     const more=page.locator('.tabbar [data-open-sidebar]');
     for (const lang of ['ckb','ar','en']) {

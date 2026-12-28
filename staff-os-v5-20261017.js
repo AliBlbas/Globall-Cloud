@@ -4071,14 +4071,16 @@
       next.disabled = page >= last;
       card.dataset.page = String(page);
     };
+    const query = id === 'financeCustomer' ? document.getElementById('financeCustomerSearch') : card.querySelector('input[type="search"]');
     const run = (initial = 0) => {
-      const q = card.querySelector('input[type="search"]').value.trim().toLowerCase();
+      const q = query.value.trim().toLowerCase();
       matches = rows.filter(row => match(row,q));
       onFilter?.(matches);
       page = initial;
       draw();
     };
-    card.querySelectorAll('input,select').forEach(control => control.addEventListener(control.type === 'search' ? 'input' : 'change',() => run()));
+    const controls = new Set([query, ...card.querySelectorAll('input,select')]);
+    controls.forEach(control => control.addEventListener(control.type === 'search' ? 'input' : 'change',() => run()));
     const move = step => {
       page += step;
       draw();
@@ -4173,8 +4175,28 @@
     </button>`:''}
     `;
   };
+  function financeDaily(register) {
+    const search = finPick('گەڕان بە کۆدی GC یان ناو','البحث برمز GC أو الاسم','Find by GC code or name');
+    const receive = finPick('وەرگرتنی پارە','قبض دفعة','Collect payment');
+    const expense = finPick('خەرجی','مصروف','Expense');
+    const hint = finPick('حسابی کڕیار بپشکنە، پاشان پارەکە تۆمار بکە.','راجع حساب العميل ثم سجّل الدفعة.','Review the account before recording a payment.');
+    const cash = window.gcBusiness?.button('cash') || '';
+    return `<section class="fin-daily" aria-label="${ft('finance')}">
+      ${register?`<div role="search" class="fin-find">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="financeCustomerSearch" type="search" class="field" enterkeyhint="search" autocomplete="off" placeholder="${search}" aria-label="${search}" aria-controls="financeCustomerRows" aria-describedby="finQuickStatus">
+        <bdi dir="ltr" hidden data-fin-matches></bdi>
+      </div>`:''}
+      <div class="fin-daily-actions">
+        ${register?`<button type="button" class="btn primary" data-fin-receive aria-controls="financeCustomerCard">${receive}</button>`:''}
+        <button type="button" class="btn" data-fin-expense>${expense}</button>
+        ${cash}
+      </div>
+      ${register?`<p class="muted" id="finQuickStatus" aria-live="polite" data-hint="${hint}">${hint}</p>`:''}
+    </section>`;
+  }
   const loadBalanceRows = r => !r ? '' : finList('financeCustomer','balanceTitle',finCols.loads,
-      finSearch('financeCustomerSearch','cargoSearch')+finFilter('finCustomerFilter',true)+`
+      finFilter('finCustomerFilter',true)+`
       <button type="button" id="finCustomerClear" class="btn">${ft('clear')}</button>
       <button type="button" id="finCustomerCsv" class="btn" title="${ft('exportNote')}">${ft('export')}</button>`,
       ft('cargoHint')+(r.rows.some(x=>!x.gc_code)?' '+ft('namedHint'):''));
@@ -4187,6 +4209,8 @@
     const filter=view.querySelector('#finCustomerFilter'), search=view.querySelector('#financeCustomerSearch');
     const download=view.querySelector('#finCustomerCsv'), reset=view.querySelector('#finCustomerClear');
     const totals=view.querySelector('#finCustomerTotals');
+    const receive=view.querySelector('[data-fin-receive]'), status=view.querySelector('#finQuickStatus');
+    const matches=view.querySelector('[data-fin-matches]');
     const normalize = s => String(s||'').replace(/[٠-٩۰-۹]/g,ch=>String(ch.charCodeAt(0)%16)).replace(/gc[ -]*/ig,'gc');
     // Use calendar days in Baghdad, regardless of the branch's time zone.
     const cutoff=finDay(new Date(Date.now()-30*86400000).toISOString());
@@ -4207,6 +4231,11 @@
       x.due<0 ? `<span class="gc-fin-credit">${finMoney(-x.due)}</span>` : finMoney(0),
     ],rows=>{
       const filtered=!!search.value || filter.value!=='balances';
+      matches.hidden=!filtered;
+      matches.textContent=filtered ? number(rows.length) : '';
+      status.textContent=filtered && !rows.length
+        ? finPick('هیچ حسابێک نەدۆزرایەوە. کۆد و فلتەرەکان بپشکنە.','لم يتم العثور على حساب. تحقق من الرمز والفلاتر.','No matching accounts. Check the code and filters.')
+        : status.dataset.hint;
       download.disabled=!rows.length;
       reset.disabled=!filtered;
       totals.hidden=!rows.length || !filtered;
@@ -4228,6 +4257,23 @@
       if (!current()) return;
       select(button.dataset.balanceFilter);
       view.querySelector('[data-fin-target="financeCustomerCard"]').click();
+    });
+    // Never post money on Enter. An exact, unique GC opens the existing
+    // account review. Names and partial codes always require choosing a row.
+    const findAccount=async()=>{
+      if (!current() || receive.disabled) return;
+      const term=normalize(search.value.trim()).toLowerCase();
+      if (!term || !accounts.rows().length) { search.focus(); return; }
+      const [first,...others]=accounts.rows();
+      if (!others.length && first.gc_code && normalize(first.gc_code).toLowerCase()===term) {
+        await openShipmentAccount(first.key,receive);
+      } else {
+        view.querySelector('[data-fin-target="financeCustomerCard"]').click();
+      }
+    };
+    receive.onclick=findAccount;
+    search.addEventListener('keydown',e=>{
+      if (e.key==='Enter' && !e.isComposing) { e.preventDefault(); void findAccount(); }
     });
     reset.onclick=()=>{ select('balances'); search.focus(); };
     download.onclick=()=>{
@@ -4265,7 +4311,7 @@
       </button></nav>`;
   };
   function captureFinanceView(view) {
-    const values = [...view.querySelectorAll('.gc-fin-card input, .gc-fin-card select')].map(el => [el.id,el.value]);
+    const values = [...view.querySelectorAll('.gc-fin-card input, .gc-fin-card select, #financeCustomerSearch')].map(el => [el.id,el.value]);
     const pages = [...view.querySelectorAll('.gc-fin-card')].map(el => [el.id,el.dataset.page]);
     return {values,pages,showPrior:view.querySelector('#financePrior')?.open,history:view.querySelector('#gcInvoiceHistoryPanel'),cash:view.querySelector('#gc-branch-cash-module')};
   }
@@ -4285,6 +4331,7 @@
     view.innerHTML = `${finLinks(register,limited)}
     <div class="section-head gc-fin-heading" id="financeTop">
       <div class="gc-fin-title"><h1>${ft('finance')}</h1><p>${ft('title')}</p></div>
+      ${financeDaily(register)}
       ${limited ? '' : loadBalanceSummary(data,register)}
       <div class="actions">${canCheckBackup() ? `<button type="button" class="btn" id="finBackupBtn">${ft('backupTitle')}</button>` : ''}
         <button type="button" class="btn" id="monthlyReportBtn">${ft('report')}</button>
@@ -4371,6 +4418,7 @@
       if (row && current()) financeEntry(row);
     };
     byId('newFinance').onclick = () => financeEntry();
+    view.querySelector('[data-fin-expense]').onclick = () => { if (current()) financeEntry(null,'expense'); };
     byId('monthlyReportBtn').onclick = renderMonthlyReport;
     if (byId('finBackupBtn')) byId('finBackupBtn').onclick = renderBackupStatus;
     window.gcBusiness?.mount(view,'finance');
@@ -4404,7 +4452,7 @@
     state.data.finance = data;
     paintFinance(data,limited);
   }
-  function financeEntry(row) {
+  function financeEntry(row,initialType = 'income') {
     if (!canViewFinance() || state.tab !== 'finance') return;
     const editing = !!row;
     const formId = editing ? 'editFinance' : 'financeForm';
@@ -4431,7 +4479,7 @@
       error.textContent = ft(key);
       if (target) { target.setAttribute('aria-invalid','true'); target.focus(); }
     };
-    type.value = row?.type || 'income';
+    type.value = row?.type || initialType;
     type.onchange = () => {
       gc.required = ['customer_payment','customer_charge','refund','adjustment'].includes(type.value);
       const hint = modal.querySelector('#finEntryHint');

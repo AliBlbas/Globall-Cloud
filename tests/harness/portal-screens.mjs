@@ -186,7 +186,7 @@ export async function eachCustomerScreen(page, look) {
   await look('one parcel');
 
   await turn('requests');
-  await q('#prealertAdd > summary').click();
+  await q('[data-request-mode="track"]').click();
   await q('#preNums').fill('JTE111222333\nSHEIN2026120077\nJTE000111222');
   await q('#prealertForm button[type=submit]').click();
   await q('.prealert-result li').first().waitFor();

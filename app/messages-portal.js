@@ -1,6 +1,16 @@
 // UI messages in source, Arabic and English order. An optional fourth field
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
+  ["چی دەوێت بکەیت؟", "ماذا تريد أن تفعل؟", "What would you like to do?"],
+  ["زیادکردنی تراکینگ", "إضافة رقم تتبع", "Add tracking"],
+  ["وەرگرتنی نرخ", "معرفة السعر", "Get a price"],
+  ["داوای گواستنەوە", "طلب شحن", "Request shipping"],
+  ["داوای نرخ لە ستاف", "طلب عرض سعر من الفريق", "Ask our team for a quote"],
+  ["کێش دەبێت لە سفر زیاتر بێت و لە 50000 کیلۆ تێنەپەڕێت.", "أدخل وزناً أكبر من صفر ولا يتجاوز 50000 كغ.", "Enter a weight greater than zero and no more than 50,000 kg."],
+  ["قەبارەی دروست بنووسە. بۆ باری دەریایی دەبێت لە سفر زیاتر بێت. زۆرترین 100000 CBM.", "أدخل حجماً صحيحاً حتى 100000 متر مكعب. يجب أن يكون أكبر من صفر للشحن البحري.", "Enter a volume of up to 100,000 CBM. Sea freight requires a volume greater than zero."],
+  ["ژمارەی پارچە دەبێت ژمارەیەکی تەواو بێت لە 1 تا 1000000.", "أدخل عدد القطع كعدد صحيح بين 1 و1000000.", "Enter a whole number of pieces between 1 and 1,000,000."],
+  ["داواکارییەکانی پێشوو بپشکنە. زانیارییەکان جیاوازن.", "راجع طلباتك السابقة. التفاصيل مختلفة.", "Check your previous requests. The details differ."],
+  ["وەڵام نەگەیشت. داواکارییەکانت بپشکنە یان هەمان فۆرم بەبێ گۆڕان دووبارە بنێرە.", "لم يصل التأكيد. راجع طلباتك أو أعد إرسال النموذج نفسه دون تعديل.", "No confirmation received. Check your requests or resend the same form without changes."],
   ["وەڵامەکە تەواو نەبوو. پێش دووبارە ناردن، دۆخەکە بپشکنە.", "لم يصل الرد كاملًا. تحقّق من الحالة قبل الإرسال مرة أخرى.", "The response was incomplete. Check the status before submitting again."],
   ["باری نوێ", "شحنة جديدة", "New shipment"],
   ["پارە و پسووڵە", "المدفوعات والفواتير", "Payments and invoices"],
@@ -188,7 +198,7 @@ window.GCLocale?.register([
   ["خێرا", "سريعة", "Express"],
   ["لە پێشینە", "أولوية", "Priority"],
   ["جۆری کاڵا", "نوع البضاعة", "Goods type"],
-  ["کاڵای گشتی (بێ باتری و شاشە)", "بضائع عامة (بلا بطارية أو شاشة)", "General goods (no battery or screen)"],
+  ["کاڵای گشتی (بێ باتری و شاشە)", "بضائع عامة (بلا بطارية أو شاشة)", "General (no battery/screen)"],
   ["شاشە / Screen", "شاشة", "Screen"],
   ["باتری / Battery", "بطارية", "Battery"],
   ["شلەمەنی / Liquid", "سوائل", "Liquid"],

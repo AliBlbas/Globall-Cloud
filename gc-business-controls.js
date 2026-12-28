@@ -648,7 +648,9 @@
     }
     if(tab==='finance'){
       const target=root.querySelector('#financeTop .actions');
-      if(target && !target.querySelector('[data-biz]')) target.insertAdjacentHTML('beforeend',controls(['cash','aging','loads']));
+      const daily=root.querySelector('#financeTop .fin-daily-actions');
+      if (daily && !daily.querySelector('[data-biz=cash]')) daily.insertAdjacentHTML('beforeend',button('cash'));
+      if(target && !target.querySelector('[data-biz]')) target.insertAdjacentHTML('beforeend',controls(daily?['aging','loads']:['cash','aging','loads']));
     }
     window.GCTools?.mount(root,tab);
     if(tab==='overview'||tab==='alerts')mountSupport(root.querySelector('[data-biz-tools],.gc-live-wh-hero-actions'));

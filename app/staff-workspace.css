@@ -1095,7 +1095,8 @@
     .ws-staff .topbar .ws-search .ws-search-short { display:inline!important }
   }
   @media (max-width: 1024px) {
-    html:has(.ws-staff) { scroll-padding-block: 120px calc(92px + env(safe-area-inset-bottom)); }
+    /* The header scrolls away. Only the fixed bottom navigation covers controls. */
+    html:has(.ws-staff) { scroll-padding-block: env(safe-area-inset-top) calc(92px + env(safe-area-inset-bottom)); }
   }
   .ws-staff:has(#gcModal,#gcInvoiceModal,#glModal) .topbar #gcStaffAiButton { display:none!important }
   /* Modal search is isolated from forms and from scanner shortcuts. */
@@ -2285,5 +2286,42 @@
 @layer staff-workspace {
   @media print {
     html:is(.gco-printing,:has(#gcModal:is(.gc-fin-report,.gc-code-card))) > body.ws-staff { background:#fff none!important }
+  }
+}
+
+/* One search owns the shipment register. Collect opens a review and never posts. */
+@layer staff-workspace {
+  .ws-staff #view .fin-daily {
+    display:grid; grid-template-columns:minmax(0,1.1fr) minmax(360px,1fr);
+    gap:10px 16px; align-items:center; min-width:0;
+  }
+  .ws-staff #view .fin-find {
+    display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
+    min-width:0; gap:10px; border-radius:14px; padding-inline:14px;
+    border:1px solid var(--ws-line,currentColor); color:var(--ws-muted);
+    background:var(--ws-card,transparent);
+  }
+  .ws-staff #view .fin-find:focus-within {outline:2px solid var(--ws-brand);outline-offset:2px}
+  .ws-staff #view .fin-daily .fin-find #financeCustomerSearch {
+    width:100%!important; min-width:0!important; min-height:50px!important; border:0!important;
+    padding:0!important; margin:0!important; font:inherit!important; font-size:16px!important;
+    background:transparent!important; box-shadow:none!important; outline:0!important;
+  }
+  .ws-staff #view [data-fin-matches] {font-size:14px; font-weight:750; font-variant-numeric:tabular-nums}
+  .ws-staff #view .fin-daily-actions {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;align-items:stretch}
+  .ws-staff #view #financeTop .fin-daily-actions .btn {
+    min-width:0!important;width:100%!important;min-height:50px!important;height:auto!important;
+    padding:9px 8px!important; border-radius:13px!important; margin:0!important;
+    font-size:14px!important;font-weight:750!important;line-height:1.45!important;
+    text-align:center!important;white-space:normal!important;overflow-wrap:anywhere!important;
+  }
+  .ws-staff #view .fin-daily :is(.btn,button):focus-visible {outline:3px solid var(--ws-brand)!important;outline-offset:2px!important}
+  .ws-staff #view .fin-daily #finQuickStatus {grid-column:1/-1;margin:0!important;font-size:13px!important;line-height:1.55!important}
+  @media(max-width:1080px){
+    .ws-staff #view .fin-daily{grid-template-columns:minmax(0,1fr);gap:8px}
+  }
+  @media(max-width:420px){
+    .ws-staff #view .fin-daily-actions {gap:6px}
+    .ws-staff #view #financeTop .fin-daily-actions .btn {font-size:13px!important;padding:8px 5px!important}
   }
 }

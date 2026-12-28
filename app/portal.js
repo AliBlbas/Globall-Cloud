@@ -376,7 +376,7 @@
     window.scrollTo({ top: card ? topOf(card) - back.gap : back ? back.top : 0, behavior: 'instant' });
     if (view === 'messages') openThreadFromState();
     if(hasCare(view) && state.data)mountCare();
-    if (view === 'requests' && state.workspace) loadRates();
+    if (view === 'requests' && state.workspace) showRequestMode();
     if (view === 'address') void openAddresses();
     if (view === 'settings') openSettings();
     if (view === 'load' && state.answer) {
@@ -1957,6 +1957,7 @@
 
   const renderQuotes = () => {
     const quotes = data().quotes || [];
+    if (quotes.some(q => q.status === 'quoted' && q.valid_until && new Date(q.valid_until) > new Date())) byId('requestHistory').open = true;
     byId('quoteList').innerHTML = quotes.length ? quotes.map((quote) => {
       const canAccept = quote.status === 'quoted' && quote.valid_until && new Date(quote.valid_until) > new Date();
       const measure = quote.transport_mode === 'sea' ? `${num(quote.volume_cbm, 3)} CBM` : `${num(quote.weight_kg)} kg`;
@@ -3330,6 +3331,76 @@
     land: ['Shoes & Clothes', 'Cosmetics & Electronics', 'iHerb & Perfume'],
   };
   const PROHIBITED_PRODUCT = 'Medical Equipment (Prohibited)';
+  let requestSending = false;
+  let requestRetry = null;
+  let requestMode = 'shipment';
+  let requestEdited = false;
+  let askingStaff = false;
+  const chooseRequestMode = (mode) => {
+    if (requestSending || !['track','quote','shipment'].includes(mode)) return;
+    requestMode = mode;
+    const isQuote = mode === 'quote';
+    for (const button of $$('#requestChoices button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.requestMode === mode));
+    }
+    byId('trackingPane').hidden = mode !== 'track';
+    byId('ratePanel').hidden = !isQuote;
+    byId('requestPanel').hidden = mode !== 'shipment' && !(isQuote && askingStaff);
+    byId('reqType').value = isQuote ? 'quote' : 'shipment';
+    byId('quoteTitle').hidden = !isQuote;
+    byId('shipmentTitle').hidden = isQuote;
+    byId('askQuote').setAttribute('aria-expanded', String(askingStaff && isQuote));
+    if (isQuote && currentWorkspace(state.workspace) && !byId('refreshRates').disabled
+        && (!rateState.rows.length || Date.now()-rateState.checked > 60000)) void loadRates();
+  };
+  const showRequestMode = () => {
+    const { name, id } = pageAddress();
+    if (name === 'quotesPanel') byId('requestHistory').open = true;
+    chooseRequestMode(['quote','track','shipment'].includes(id) ? id : requestMode);
+  };
+  const askStaffForQuote = () => {
+    if (requestSending || requestMode !== 'quote') return;
+    askingStaff = !askingStaff;
+    if (askingStaff && !requestEdited) {
+      // Only copy a displayed rate into a blank form. Never replace a customer's draft.
+      const rate = rateState.rows.find(row => String(row.id) === byId('rateKind').value);
+      const origin = rate?.origin === 'us' ? 'usa' : rate?.origin;
+      if (rate && REQUEST_MODES[origin]?.includes(rate.mode)) {
+        const select = (id, value) => {
+          const node = byId(id);
+          if ([...node.options].some(option => option.value === value)) node.value = value;
+        };
+        select('reqCountry',origin);
+        syncRequestForm();
+        select('reqMode',rate.mode);
+        syncRequestForm();
+        select('reqProduct',rate.product);
+        byId('reqWeight').value = rate.unit === 'kg' ? byId('rateQty').value : '';
+        byId('reqVolume').value = rate.unit === 'cbm' ? byId('rateQty').value : '';
+        syncRequestForm();
+      }
+    }
+    chooseRequestMode('quote');
+    if (askingStaff) byId('requestTitle').focus();
+  };
+  const initRequestModes = () => {
+    for (const button of $$('#requestChoices button')) {
+      button.addEventListener('click', () => {
+        chooseRequestMode(button.dataset.requestMode);
+        if (!requestSending && state.view === 'requests' && pageAddress().id) {
+          history.replaceState(history.state,'','#requests/' + requestMode);
+          state.hash = window.location.hash;
+        }
+      });
+    }
+    byId('askQuote').addEventListener('click', askStaffForQuote);
+    byId('prealertStrip').addEventListener('click', () => chooseRequestMode('track'));
+    byId('addressBook').addEventListener('click', e => {
+      if (e.target.closest('a[href="#requests"]')) chooseRequestMode('track');
+    });
+    for (const event of ['input','change']) byId('requestForm').addEventListener(event, () => { requestEdited = true; });
+  };
+
   let requestChoices = null;
   const requestProducts = (country, mode) => {
     const all = requestChoices.product.map(([value]) => value);
@@ -3362,6 +3433,9 @@
       fillChoices(byId('reqProduct'), requestChoices.product, requestChoices.product.map(([value]) => value));
     }
     byId('requestForm').reset();
+    byId('reqType').value = requestMode === 'quote' ? 'quote' : 'shipment';
+    requestEdited = false;
+    requestRetry = null;
     syncRequestForm();
   };
   const syncRequestForm = () => {
@@ -3401,16 +3475,12 @@
     return { ext: ext === 'jpeg' ? 'jpg' : ext, mime: byExt[ext] || mime };
   };
 
-  const onRequest = async (event) => {
-    event.preventDefault();
-    const button = byId('requestSubmit');
-    if (button.disabled) return;
+  const submitRequest = async (workspace, lock) => {
     const msg = byId('requestMsg');
-    const session = (await sb.auth.getSession()).data.session;
-    if (!session) { setMsg(msg, 'تکایە سەرەتا بچۆ ژوورەوە.', 'error'); return; }
     const mode = byId('reqMode').value;
     const readNumber = (id) => {
       const raw = String(byId(id).value ?? '').trim();
+      if (byId(id).validity.badInput) return Number.NaN;
       if (!raw) return null;
       const value = Number(raw);
       return Number.isFinite(value) ? value : Number.NaN;
@@ -3421,94 +3491,129 @@
     const description = byId('reqDescription').value.trim();
     const c = compliance();
     if (c.medical) { setMsg(msg, 'ئامێر و کەلوپەلی پزیشکی وەرناگیرێت.', 'error'); return; }
-    const weightOk = mode === 'sea' ? (weight === null || (Number.isFinite(weight) && weight > 0)) : (Number.isFinite(weight) && weight > 0);
-    const volumeOk = mode === 'sea' ? (Number.isFinite(volume) && volume > 0) : (volume === null || (Number.isFinite(volume) && volume >= 0));
-    const itemsOk = items === null || (Number.isInteger(items) && items > 0);
-    if (!weightOk || !volumeOk || !itemsOk) {
-      setMsg(msg, mode === 'sea' ? 'بۆ باری دەریایی قەبارەی CBM پێویستە.' : 'کێشی بار دەبێت لە سفر زیاتر بێت.', 'error');
-      (mode === 'sea' ? byId('reqVolume') : byId('reqWeight')).focus();
+    if (!(mode === 'sea' && weight === null) && !(Number.isFinite(weight) && weight > 0 && weight <= 50000)) {
+      setMsg(msg, 'کێش دەبێت لە سفر زیاتر بێت و لە 50000 کیلۆ تێنەپەڕێت.', 'error');
+      byId('reqWeight').focus();
+      return;
+    }
+    if (!(mode !== 'sea' && volume === null) && !(Number.isFinite(volume) && volume <= 100000 && (mode === 'sea' ? volume > 0 : volume >= 0))) {
+      setMsg(msg, 'قەبارەی دروست بنووسە. بۆ باری دەریایی دەبێت لە سفر زیاتر بێت. زۆرترین 100000 CBM.', 'error');
+      byId('reqVolume').focus();
+      return;
+    }
+    if (items !== null && !(Number.isInteger(items) && items > 0 && items <= 1000000)) {
+      setMsg(msg, 'ژمارەی پارچە دەبێت ژمارەیەکی تەواو بێت لە 1 تا 1000000.', 'error');
+      byId('reqItems').focus();
       return;
     }
     if (!description) { setMsg(msg, 'وەسفێکی کورتی کاڵاکە بنووسە.', 'error'); byId('reqDescription').focus(); return; }
     let image = byId('reqImage').files?.[0] || null;
     let msds = c.needsMsds ? (byId('reqMsds').files?.[0] || null) : null;
-    // Phone photos (2–5 MB) are re-encoded on the device before upload; PDFs and
-    // anything the browser cannot re-encode are sent unchanged (see gc-media).
-    if (image || msds) {
-      busy(button, true);
-      setMsg(msg, 'وێنەکە ئامادە دەکرێت…');
-      try {
-        const media = await loadMediaHelper();
-        if (image) image = await media.shrinkImage(image);
-        if (msds) msds = await media.shrinkImage(msds, MSDS_PHOTO);
-      } catch { /* upload the originals if the optional optimizer cannot load */ }
-      finally { busy(button, false); }
-      setMsg(msg, '');
-    }
-    const imageKind = fileKind(image, IMAGE_TYPES, IMAGE_EXT_MIME);
-    const msdsKind = fileKind(msds, MSDS_TYPES, MSDS_EXT_MIME);
-    if (imageKind === false) { setMsg(msg, 'وێنە دەبێت JPEG، PNG، WebP، AVIF، GIF یان HEIC بێت و لە 10MB کەمتر بێت.', 'error'); return; }
     if (c.needsMsds && !msds) { setMsg(msg, 'بۆ ئەم جۆرە کاڵایە بڕوانامەی MSDS پێویستە.', 'error'); byId('reqMsds').focus(); return; }
-    if (msdsKind === false) { setMsg(msg, 'فایلی MSDS دەبێت PDF یان وێنە بێت و لە 10MB کەمتر بێت.', 'error'); return; }
-
-    busy(button, true);
-    setMsg(msg, 'داواکارییەکەت دەنێردرێت…');
-    const userId = session.user.id;
+    lock();
+    // Snapshot the fields once, before session refresh or media preparation.
+    // A lost response can be retried with the same owner, file paths and reference.
+    const userId = workspace.userId;
+    const country = byId('reqCountry').value;
+    const fields = {
+      request_type: requestMode,
+      origin_key: country, cargo_country: country, dest_key: 'Erbil', transport_mode: mode,
+      weight_kg: weight, volume_cbm: volume, items_count: items,
+      service_level: byId('reqService').value, incoterm: byId('reqIncoterm').value,
+      product_type: c.product, cargo_description: description, notes: byId('reqNotes').value.trim() || null,
+      has_battery: c.battery, has_liquid: c.liquid, medical_device: c.medical,
+    };
+    const signature = JSON.stringify(fields);
+    const previous = requestRetry;
+    const replay = previous && previous.userId === userId && previous.signature === signature
+      && previous.image === image && previous.msds === msds;
+    const attempt = replay ? previous : { userId, signature, image, msds, id: randomId(), imagePath: null, msdsPath: null };
+    const valid = () => currentWorkspace(workspace) && !state.accountBlocked && !workspace.controller.signal.aborted;
     const uploaded = [];
     let submitted = false;
-    let responseStatus = null;
     try {
-      let imagePath = null;
-      let msdsPath = null;
+      const session = (await sb.auth.getSession()).data.session;
+      if (!valid()) return;
+      if (session?.user?.id !== userId) { setMsg(msg, 'تکایە سەرەتا بچۆ ژوورەوە.', 'error'); return; }
+      // PDFs and formats that cannot be compressed on this device keep the original file.
+      if (!replay && (image || msds)) {
+        setMsg(msg, 'وێنەکە ئامادە دەکرێت…');
+        try {
+          const media = await loadMediaHelper();
+          if (image) image = await media.shrinkImage(image);
+          if (msds) msds = await media.shrinkImage(msds, MSDS_PHOTO);
+        } catch { /* the optimizer is optional */ }
+      }
+      if (!valid()) return;
+      const imageKind = replay ? null : fileKind(image, IMAGE_TYPES, IMAGE_EXT_MIME);
+      const msdsKind = replay ? null : fileKind(msds, MSDS_TYPES, MSDS_EXT_MIME);
+      if (imageKind === false) { setMsg(msg, 'وێنە دەبێت JPEG، PNG، WebP، AVIF، GIF یان HEIC بێت و لە 10MB کەمتر بێت.', 'error'); return; }
+      if (msdsKind === false) { setMsg(msg, 'فایلی MSDS دەبێت PDF یان وێنە بێت و لە 10MB کەمتر بێت.', 'error'); return; }
+      setMsg(msg, 'داواکارییەکەت دەنێردرێت…');
       if (image && imageKind) {
         const path = `${userId}/${randomId()}.${imageKind.ext}`;
         const { data: up, error } = await sb.storage.from('customer-request-photos').upload(path, image, { cacheControl: '3600', upsert: false, contentType: imageKind.mime });
         if (error) throw new Error('بارکردنی وێنە سەرکەوتوو نەبوو.');
-        imagePath = up?.path || path;
-        uploaded.push(['customer-request-photos', imagePath]);
+        attempt.imagePath = up?.path || path;
+        uploaded.push(['customer-request-photos', attempt.imagePath]);
       }
+      if (!valid()) return;
       if (msds && msdsKind) {
         const path = `${userId}/${randomId()}.${msdsKind.ext}`;
         const { data: up, error } = await sb.storage.from('customer-msds-documents').upload(path, msds, { cacheControl: '3600', upsert: false, contentType: msdsKind.mime });
         if (error) throw new Error('بارکردنی MSDS سەرکەوتوو نەبوو.');
-        msdsPath = up?.path || path;
-        uploaded.push(['customer-msds-documents', msdsPath]);
+        attempt.msdsPath = up?.path || path;
+        uploaded.push(['customer-msds-documents', attempt.msdsPath]);
       }
+      if (!valid()) return;
+      requestRetry = attempt;
       submitted = true;
-      const country = byId('reqCountry').value;
       const result = await customerApi('request_quote', {
-        request_type: byId('reqType').value,
-        origin_key: country,
-        cargo_country: country,
-        dest_key: 'Erbil',
-        transport_mode: mode,
-        weight_kg: weight,
-        volume_cbm: volume,
-        items_count: items,
-        service_level: byId('reqService').value,
-        incoterm: byId('reqIncoterm').value,
-        product_type: c.product,
-        cargo_description: description,
-        notes: byId('reqNotes').value.trim() || null,
-        cargo_image_path: imagePath,
-        msds_document_path: msdsPath,
-        has_battery: c.battery,
-        has_liquid: c.liquid,
-        medical_device: c.medical,
-        msds_provided: Boolean(msdsPath),
-      }).catch((error) => { responseStatus = error.status || null; throw error; });
-      setMsg(msg, `داواکارییەکەت نێردرا (ژمارە ${String(result.request?.id || '').slice(0, 8).toUpperCase()}). ستاف بەم زووانە وەڵامت دەداتەوە.`, 'success');
+        ...fields, submission_id: attempt.id, cargo_image_path: attempt.imagePath,
+        msds_document_path: attempt.msdsPath, msds_provided: Boolean(attempt.msdsPath),
+      }, workspace.controller.signal);
+      if (!valid()) return;
+      if (!result.request?.id) throw new Error('Incomplete response');
+      setMsg(msg, `داواکارییەکەت نێردرا (ژمارە ${String(result.request.id).slice(0, 8).toUpperCase()}). ستاف بەم زووانە وەڵامت دەداتەوە.`, 'success');
       resetRequestForm();
+      byId('requestHistory').open = true;
       load({fresh:true}).catch(() => {});
     } catch (error) {
-      // Remove private uploads when the request was never accepted by the server.
-      const cleanup = !submitted || (responseStatus !== null && responseStatus >= 400 && responseStatus < 500);
-      if (cleanup) {
-        await Promise.all(uploaded.map(([bucket, path]) => sb.storage.from(bucket).remove([path]).catch(() => {})));
+      if (!valid()) return;
+      // A timeout or an error on a retry can follow an already committed write.
+      // Never delete files that may belong to that write.
+      const rejected = !replay && [400,401,403,413,415,422].includes(error.status);
+      if (!submitted || rejected) {
+        if (rejected) requestRetry = null;
+        await Promise.allSettled(uploaded.map(([bucket, path]) => sb.storage.from(bucket).remove([path])));
+        if (valid()) setMsg(msg, error.message || 'ناردنی داواکاری سەرکەوتوو نەبوو.', 'error');
+      } else {
+        byId('requestHistory').open = true;
+        setMsg(msg, error.status === 409 ? 'داواکارییەکانی پێشوو بپشکنە. زانیارییەکان جیاوازن.'
+          : 'وەڵام نەگەیشت. داواکارییەکانت بپشکنە یان هەمان فۆرم بەبێ گۆڕان دووبارە بنێرە.', 'error');
+        load({fresh:true}).catch(() => {});
       }
-      setMsg(msg, error.message || 'ناردنی داواکاری سەرکەوتوو نەبوو.', 'error');
+    }
+  };
+
+  const onRequest = async (event) => {
+    event.preventDefault();
+    const workspace = state.workspace;
+    const button = byId('sendRequest');
+    const form = byId('requestForm');
+    if (requestSending || button.disabled || byId('requestPanel').hidden || !currentWorkspace(workspace) || state.accountBlocked) return;
+    requestSending = true;
+    busy(button,true);
+    const inputs = [...form.querySelectorAll('select:not(:disabled),input:not(:disabled),textarea:not(:disabled)')];
+    try {
+      // Validation and the draft snapshot run before the first await.
+      await submitRequest(workspace, () => {
+        for (const input of inputs) input.disabled = true;
+      });
     } finally {
-      busy(button, false);
+      for (const input of inputs) input.disabled = false;
+      busy(button,false);
+      requestSending = false;
     }
   };
 
@@ -4019,6 +4124,7 @@
       if (!event.currentTarget.hidden && activation.token) void showActivation(activation.token);
     });
     byId('activatePassword').addEventListener('input', activateHint);
+    initRequestModes();
     byId('requestForm').addEventListener('submit', onRequest);
     byId('chatForm').addEventListener('submit', onChatSend);
     byId('profileForm').addEventListener('submit', onProfile);
@@ -4174,7 +4280,7 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && state.session) {
         scheduleReload(300);
-        if (state.view==='requests' && Date.now()-rateState.checked>60000) loadRates();
+        if (state.view==='requests' && requestMode==='quote' && Date.now()-rateState.checked>60000 && !byId('refreshRates').disabled) loadRates();
       }
     });
   };
@@ -4203,7 +4309,7 @@
     drawArrivals();
     addressPanel?.redraw();
     byId('refreshRates').textContent=ct('نوێکردنەوەی نرخ','تحديث الأسعار','Refresh prices');
-    if (state.view==='requests' && !byId('refreshRates').disabled) drawRateRoutes();
+    if (state.view==='requests' && requestMode==='quote' && !byId('refreshRates').disabled) drawRateRoutes();
     if(!waForm().hidden)drawWa('',true);
     drawSettingsRows();
     if(state.view==='settings'){alertCard?.redraw();deliveryPanel?.ui?.redraw();}

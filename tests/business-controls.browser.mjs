@@ -209,6 +209,7 @@ try{
  p.on('pageerror',e=>errors.push(e.message));
  await installMocks(p,{role:'customer',overrides:{'fn:business-controls':service}});
  await p.goto('/#requests');
+ await p.locator('[data-request-mode="quote"]').click();
  await p.locator('#rateTotal').filter({hasText:'$10.5'}).waitFor();
  await p.locator('#rateRoute').selectOption('china/sea');
  await p.locator('#rateQty').fill('2');

@@ -433,7 +433,10 @@ const surfaceChecks = [
       && loads.includes('if (window.gcMedia?.shrinkImage) return window.gcMedia.shrinkImage(file);')
       && intake.includes('window.gcMedia.shrinkImage(photo)') && controller.includes('await window.gcMedia.shrinkAll(files)') && controller.includes("fd.delete('photos')")
       && portal.includes('loadMediaHelper') && portal.includes('await media.shrinkImage(image)') && portal.includes('await media.shrinkImage(msds, MSDS_PHOTO)')
-      && portal.indexOf('await window.gcMedia.shrinkImage(image)') < portal.indexOf('const imageKind = fileKind(image')
+      && portal.indexOf('await media.shrinkImage(image)') < portal.indexOf('fileKind(image, IMAGE_TYPES, IMAGE_EXT_MIME)')
+      && portal.indexOf('fileKind(image, IMAGE_TYPES, IMAGE_EXT_MIME)') < portal.indexOf("from('customer-request-photos').upload")
+      && portal.indexOf('await media.shrinkImage(msds, MSDS_PHOTO)') < portal.indexOf('fileKind(msds, MSDS_TYPES, MSDS_EXT_MIME)')
+      && portal.indexOf('fileKind(msds, MSDS_TYPES, MSDS_EXT_MIME)') < portal.indexOf("from('customer-msds-documents').upload")
   })()],
   ['China general cargo no longer maps to the Screen/Display rate', pricingHotfix.includes("'generalcargonobatteryscreen'") && pricingHotfix.includes("'china_erbil_air_general_cargo_no_battery_screen_'") && pricingHotfix.includes("'china_erbil_air_screen_display'")],
   ['GC-code customer login gets a synthetic Auth email when no real email exists', accountAdmin.includes("const loginEmail = email || 'gc-' + crypto.randomUUID() + '@customers.globall-cloud.internal'") && accountAdmin.includes('temporary_password: authResult.temporaryPassword') && customerGcLogin.includes('getUserById') && customerGcLogin.includes('signInWithPassword')],

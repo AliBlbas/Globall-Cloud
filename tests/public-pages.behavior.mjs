@@ -114,7 +114,7 @@ for (const { lang, name, url, html } of every) {
   for (const { tag, href } of links(html)) {
     const outside = href.startsWith('https://');
     assert.ok(outside ? href === DUBAI.map || href === ERBIL.map || href.startsWith(`https://wa.me/${WHATSAPP}?text=`)
-      : every.some(row => row.url === href) || /^(?:\/|\/#(?:track|requests|address\/(?:dubai|china-air))|\/staff|#content|tel:\+\d{11,13})$/.test(href), `${url} leads to ${href}`);
+      : every.some(row => row.url === href) || /^(?:\/|\/#(?:track|requests(?:\/quote)?|address\/(?:dubai|china-air))|\/staff|#content|tel:\+\d{11,13})$/.test(href), `${url} leads to ${href}`);
     if (outside) assert.match(tag, /target="_blank" rel="noopener"/, href);
     if (/^\/(?:#|$)/.test(href)) assert.match(tag, /\sdata-portal/, `${url}: ${href} goes to the portal in the language of the page`);
   }

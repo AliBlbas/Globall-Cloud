@@ -2567,6 +2567,33 @@ fixtures.staff = savedStaff
   {
     const IT1='44444444-4444-4444-8444-444444444444'
     const line=(action,data)=>call(cs,'cust1','customer-self',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,data})})
+    {
+      const quote={origin_key:'dubai',dest_key:'Erbil',transport_mode:'land',weight_kg:2,
+        service_level:'standard',request_type:'shipment',cargo_country:'dubai',cargo_description:'Sample clothing'}
+      const key='99999999-9999-4999-8999-000000000013'
+      const submit=(patch={})=>line('request_quote',{...quote,submission_id:key,...patch})
+      const saved=fixtures.quote_requests
+      const result=await submit()
+      const data=fixtures.__writes.filter(x=>x.table==='quote_requests').at(-1)?.v
+      ok('new customer shipment keeps the authenticated account and retry identity',result.status===201 &&
+        data?.customer_user_id==='cust1'&&data.submission_id===key&&data.submission_hash?.length===64)
+      fixtures.quote_requests=[{...data,id:'same-request'}]
+      fixtures.__insertErrors={quote_requests:Array.from({length:3},()=>({code:'23505'}))}
+      const same=await submit()
+      ok('a lost quote response returns just the existing reference',same.status===200&&same.body.replayed===true&&
+        same.body.request?.id==='same-request'&&!JSON.stringify(same.body).includes('submission_hash'))
+      const changed=await submit({weight_kg:3})
+      ok('changed details with the same key are rejected',changed.status===409&&changed.body.code==='request_changed')
+      fixtures.quote_requests[0].customer_user_id='cust2'
+      const different=await submit()
+      ok('a replay cannot retrieve another customer request',different.status===409&&!JSON.stringify(different.body).includes('same-request'))
+      ok('malformed submission reference is rejected',(await submit({submission_id:'bad'})).status===400)
+      for (const patch of [{items_count:1.4},{items_count:0},{items_count:1000001},{volume_cbm:100001},{weight_kg:50001}])
+        ok('invalid optional quantities cannot disappear on save '+JSON.stringify(patch),(await submit(patch)).status===400)
+      ok('old clients can still submit without a reference',(await line('request_quote',quote)).status===201)
+      fixtures.quote_requests=saved
+      delete fixtures.__insertErrors
+    }
     const input={item:IT1,customer:'c2',p_user:'cust2',skip:40}
     fixtures.__rpc=[]
     fixtures.__rpcResults={gc_customer_journey_v1:a=>({rows:[],item:a.p_item}),gc_receipt_request_v1:a=>a.p_issue?
