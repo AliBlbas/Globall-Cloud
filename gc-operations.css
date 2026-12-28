@@ -218,8 +218,6 @@ dialog[data-work="work-queue"] [data-unit-list] table{table-layout:fixed}
 @media(max-width:760px){
   dialog[data-work="work-queue"] .gb-body>.gb-tools:first-child{gap:6px;align-items:stretch;margin-block:10px}
   dialog[data-work="work-queue"] .gb-body>.gb-tools:first-child .gb-button{flex:1 1 auto;padding-inline:7px;font-size:14px}
-  dialog[data-work="work-queue"] .gw-rows td{padding-block:4px;min-height:28px}
-  dialog[data-work="work-queue"] .gw-rows td:last-child::before{content:none}
   dialog[data-work="work-queue"] [data-work-row]{width:100%}
   dialog[data-work="work-queue"] .gw-find .gb-button{padding-inline:10px;font-size:14px}
   dialog[data-work="work-queue"] .gw-controls select{padding-inline:6px}
@@ -230,6 +228,30 @@ dialog[data-work="work-queue"] [data-unit-list] table{table-layout:fixed}
   dialog[data-work="work-queue"] .gw-find input::placeholder{font-size:13px}
 }
 
+/* Keep branch, reference, responsible staff and deadlines together in one target. */
+dialog[data-work="work-queue"] .gw-rows{display:grid;gap:8px;margin-block:10px}
+dialog[data-work="work-queue"] .gw-task{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:12px;
+  color:var(--gb-ink);background:var(--gb-card);border:1px solid var(--gb-border);border-radius:12px;
+  padding:12px 14px;text-align:start;cursor:pointer;line-height:1.5;font:inherit;
+  overflow-wrap:anywhere;min-width:0;width:100%;scroll-margin-block:10px
+}
+dialog[data-work="work-queue"] .gw-task[data-work-late]{border-inline-start:4px solid var(--gb-amber)}
+dialog[data-work="work-queue"] .gw-task:is(:hover,:focus-visible){box-shadow:inset 0 0 0 2px var(--gb-blue)}
+dialog[data-work="work-queue"] :is(.gw-main,.gw-next){display:flex;flex-direction:column;gap:4px;align-items:flex-start;min-width:0}
+dialog[data-work="work-queue"] .gw-task :is(bdi,small,.gb-badge){max-width:100%;overflow-wrap:anywhere;white-space:normal}
+dialog[data-work="work-queue"] .gw-task :is(.gw-next,small){font-size:14px;line-height:1.5;color:var(--gb-sub)}
+dialog[data-work="work-queue"] .gw-link{display:flex;align-items:center;gap:9px;color:var(--gb-blue);font-weight:700}
+dialog[data-work="work-queue"] .gw-clock{display:flex;flex-wrap:wrap;gap:3px 10px;line-height:1.5;color:var(--gb-sub);font-size:14px}
+dialog[data-work="work-queue"] [data-work-time="lateBy"]{color:var(--gb-amber);font-weight:750}
+dialog[data-work="work-queue"] [data-work-time="timeLeft"]{color:var(--gb-blue);font-weight:700}
+@media(max-width:650px){
+  dialog[data-work="work-queue"] .gw-task{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:11px}
+  dialog[data-work="work-queue"] .gw-next{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 9px}
+  dialog[data-work="work-queue"] .gw-clock{width:100%}
+  dialog[data-work="work-queue"] .gw-link{grid-area:1/2;font-size:14px}
+  dialog[data-work="work-queue"] .gw-main strong{font-size:15px;line-height:1.5}
+}
 /* Each cargo line is a group of separate, branch-specific actions. */
 dialog[data-work="work-queue"] :is(.gw-line-switch,.gw-line-action){
   display:grid;align-items:center;gap:12px;width:100%;min-height:48px;padding:12px 14px;

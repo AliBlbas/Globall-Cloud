@@ -548,11 +548,9 @@ main { padding: 24px 28px 48px; display: block; outline: none; }
 .list-more { display: flex; gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap; }
 .list-more .btn { min-height: 44px; }
 .list-more bdi { font-variant-numeric: tabular-nums; }
-@media screen {
-  /* Lay out the first viewport immediately. Later cards remain in the document
-     for search, keyboard navigation and assistive technology. */
-  #shipmentList > .load-card:nth-child(n+8) { content-visibility: auto; contain-intrinsic-block-size: auto 205px; }
-}
+/* The list already renders in batches. Use each rendered card's real height.
+   Estimated heights can shift the link between press and release when WebKit
+   restores a long list, especially above the fixed mobile tab bar. */
 
 /* ---------- The page of one load ---------- */
 .back-link { justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-block: -6px; padding-inline-end: 12px; font-size: 15px; font-weight: 800; }

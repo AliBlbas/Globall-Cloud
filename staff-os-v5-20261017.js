@@ -2336,11 +2336,12 @@
     const input = document.getElementById('customerSearch');
     const picker = document.getElementById('customerStatusFilter');
     const ordering = document.getElementById('customerSort');
-    for (const value of ['with-loads','no-phone','contact-unlinked']) {
+    for (const value of ['loads-unlinked','shared-number','with-loads','no-phone','contact-unlinked']) {
       const opt=document.createElement('option');
       opt.value=value;
       opt.setAttribute('translate','no');
-      picker.append(opt);
+      if(['loads-unlinked','shared-number'].includes(value))picker.insertBefore(opt,picker.querySelector('[value="active"]'));
+      else picker.append(opt);
     }
     const norm = value => String(value??'').normalize('NFKC').toLowerCase()
       .replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)).replace(/ك/g,'ک').replace(/[يى]/g,'ی')
@@ -2352,6 +2353,18 @@
       const phones=[x.phone,x.phone2,x.whatsapp_phone].map(norm).filter(Boolean);
       const fields=[x.gc_code,x.code,x.name,x.city,x.email,...phones].map(norm).filter(Boolean);
       return {row:x, text:fields.join(' '), keys:fields.map(compact), numbers:phones.map(p=>local(compact(p))), phone:phones.length>0};
+    };
+    // Keep country codes in the equality key. A partial search number or a
+    // repeated phone on a single customer must not flag another customer.
+    const phoneKey=value=>{
+      let key=norm(value).replace(/[^\d+]/g,'').replace(/^00/,'+');
+      key=key.replace(/^(\+?964)0(?=7\d{9}$)/,'$1').replace(/^(\+?971)0(?=5\d{8}$)/,'$1');
+      if(/^0?7\d{9}$/.test(key))key='+964'+key.slice(-10);
+      else if(/^0?5\d{8}$/.test(key))key='+971'+key.slice(-9);
+      else if(/^1[3-9]\d{9}$/.test(key))key='+86'+key;
+      else if(/^(?:9647\d{9}|9715\d{8}|861[3-9]\d{9})$/.test(key))key='+'+key;
+      if(/^\+964[07]/.test(key)&&!/^\+9647\d{9}$/.test(key))return '';
+      return /^\+[1-9]\d{7,14}$/.test(key)?key:'';
     };
     let contacts, permittedIds, index, all;
     const headline=document.querySelector('[data-directory-count]');
@@ -2367,6 +2380,18 @@
     const fill=items=>{
       state.data.customers=items;
       contacts=items.map(searchable);
+      const first=new Map();
+      for(const record of contacts){
+        const x=record.row;
+        if(!x.id)continue;
+        for(const phone of [x.phone,x.phone2,x.whatsapp_phone]){
+          const key=phoneKey(phone);
+          if(!key)continue;
+          const other=first.get(key);
+          if(!other)first.set(key,record);
+          else if(other.row.id!==x.id){record.shared=true;other.shared=true}
+        }
+      }
       permittedIds=new Set(contacts.map(({row})=>row.id));
       completeDirectory();
     };
@@ -2399,6 +2424,12 @@
     const drawActivity=()=>{
       activityOption.textContent=finPick('کڕیاری خاوەن بار','عملاء لديهم شحنات','With shipments');
       activityOption.disabled=!index;
+      const lacking=picker.querySelector('[value="loads-unlinked"]');
+      lacking.textContent=finPick('باری هەیە و هەژماری نییە','شحنات دون حساب','Shipments without an account');
+      lacking.disabled=!index||!contacts.length;
+      const shared=picker.querySelector('[value="shared-number"]');
+      shared.textContent=finPick('ژمارەی هاوبەش','رقم مشترك','Shared phone number');
+      shared.disabled=!contacts.length;
       if (balanceOption) balanceOption.disabled=!index?.balances;
       const notice=activityNotice(index);
       const linked=all.filter(({row})=>index?.ids.has(row.id)).length;
@@ -2482,7 +2513,9 @@
       rows=all.filter(record=>{
         const x=record.row;
         if (branchRows.has(x) && !['all','with-loads'].includes(filter)) return false;
-        const match=filter==='with-loads'?index?.ids.has(x.id):
+        const match=filter==='loads-unlinked'?x.is_active!==false&&!x.auth_user_id&&index?.ids.has(x.id):
+          filter==='shared-number'?record.shared===true:
+          filter==='with-loads'?index?.ids.has(x.id):
           filter==='active'?x.is_active!==false:filter==='inactive'?x.is_active===false:
           filter==='linked'?Boolean(x.auth_user_id):filter==='unlinked'?x.is_active!==false&&!x.auth_user_id:
           filter==='inactive-unlinked'?x.is_active===false&&!x.auth_user_id:

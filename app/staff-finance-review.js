@@ -3,6 +3,8 @@
   'use strict';
   const {register,word,bdi,esc,amount,day,instant,grid,tools,info,title,btn,field,select,card,table,save}=window.GCTools;
   const t=word({
+    allRows:['گەڕانەوە بۆ لیست','العودة إلى القائمة','Back to list'],
+    moved:['ئەم تۆمارە لەم پەڕەیەدا نەماوە. لیستی کارەکان نوێ بکەرەوە.','هذا السجل لم يعد في هذه الصفحة. حدّث قائمة المهام.','This record is no longer on this page. Refresh the work queue.'],
     name:['پێداچوونەوەی دارایی','مراجعة الحسابات','Financial review'],
     pending:['چاوەڕوانی پەسەندکردن','بانتظار الموافقة','Awaiting approval'],
     history:['بڕیارەکان','سجل القرارات','Decisions'],
@@ -153,6 +155,14 @@
     },
     draw(c,r) {
       const n=r.counters,key=r.tab,byMonth=['margins','month'].includes(key);
+      if(c.params.workSubject){
+        // A queue link may have moved after a concurrent update. Never offer
+        // another receipt in its place or persist this reference to the URL.
+        const matches=['gaps','reconcile'].includes(key)&&key===c.params.tab&&r.page===(c.params.page||0)
+          ?r.rows.filter(x=>x.id===c.params.workSubject):[];
+        return tools(btn(t('allRows'),'data-source-list'))+title(t(key))+
+          (matches.length===1?sections[key]({...r,rows:matches}):info(t('moved'),'gb-warn'));
+      }
       const date=c.params.day||(key==='margins'?day():previous());
       return tools(select(t('tab'),'area',tabs.map(v=>[v,t(v)]),key,'data-area'))+
         (byMonth?'<form class="gb-form" data-choose-month>'+field(t('period'),'period','month',date.slice(0,7),
@@ -168,7 +178,8 @@
         if(v.saved!==key)throw Error('conflict');
         return v;
       };
-      q('[data-area]').onchange=e=>c.go({tab:e.target.value});
+      if(q('[data-source-list]'))q('[data-source-list]').onclick=()=>c.go({tab:r.tab,page:r.page});
+      if(q('[data-area]'))q('[data-area]').onchange=e=>c.go({tab:e.target.value});
       const chooser=q('[data-choose-month]');
       if(chooser)chooser.onsubmit=e=>{e.preventDefault();if(chooser.reportValidity())c.go({tab:r.tab,day:endDate(chooser.elements.period.value)})};
       each('[data-page]',b=>b.onclick=()=>c.go({...c.params,page:r.page+Number(b.dataset.page)}));

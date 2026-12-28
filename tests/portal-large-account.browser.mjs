@@ -120,8 +120,17 @@ try {
   // Back in the list every card is still there.
   await page.locator('.view[data-view="load"] .back-link').click();
   await count(cards,104);
-  await page.locator('#shipmentList [data-load="load/group-2"] .load-open').click();
+  const distantLink=page.locator('#shipmentList [data-load="load/group-2"] .load-open');
+  await page.evaluate(()=>{
+    window.hitPair=[];
+    for(const kind of ['pointerdown','pointerup']){
+      document.addEventListener(kind,e=>window.hitPair.push(e.target.closest('a')?.getAttribute('href')),{once:true,capture:true});
+    }
+  });
+  await distantLink.click();
+  assert.deepEqual(await page.evaluate(()=>window.hitPair),['#load/group-2','#load/group-2'],'a late layout shift must not move the link between press and release');
   await opened.waitFor();
+  assert.equal(new URL(page.url()).hash,'#load/group-2');
   await count(lines,12);
   await page.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));
   await count(lines,53);

@@ -4,6 +4,13 @@ const {actor,word,bdi,instant,card,amount,grid,tools,btn,info,title,field,select
 const t=word({
   lines:['پشکنین بە پێی ڕیزی بار','مراجعة بنود الشحنات','Review by cargo line'],
   backToOpen:['گەڕانەوە بۆ کارە کراوەکان','العودة إلى المهام المفتوحة','Back to open items'],
+  wd:['ڕۆژ','ي','d'], wh:['کاتژمێر','س','h'], wm:['خولەک','د','min'],
+  underMinute:['کەمتر لە خولەکێک','أقل من دقيقة','under 1 min'],
+  sourceAge:['تەمەنی تۆمار','عمر السجل','Record age'],lastStep:['لە دوا کردارەوە','منذ آخر إجراء','Since last action'],
+  due:['دوا کات','الموعد','Due'],timeLeft:['ماوە','المتبقي','Time left'],lateBy:['دواکەوتووە بە','متأخرة بمقدار','Overdue by'],
+  noOpen:['هیچ کارێک لەم هەڵبژاردنەدا نییە.','لا توجد مهام ضمن هذا الاختيار.','No tasks in this selection.'],
+  uniqueLines:['ڕیزی جیاواز','بنود فريدة','Distinct lines'],lineChecks:['پشکنینی ڕیزەکان','فحوص البنود','Line checks'],
+  moreTasks:['کارەکانی تر','مهام أخرى','Other tasks'],
   lineRef:['ناسنامەی ڕیز','معرّف البند','Line ID'],
   lineCount:['ڕیز','البنود','Lines'], loadCount:['بار','الشحنات','Loads'], checkCount:['کار','المهام','Tasks'],
   lineHint:['هەر ڕیزێک یەک جار پیشان دەدرێت. ژمارەکانی کارەکان مەکە بە یەکەوە، چونکە هەمان لیبڵ دەکرێت زیاتر لە پشکنینێکی پێویست بێت.',
@@ -27,7 +34,7 @@ const t=word({
     'No matching task in this selection. Check the number, branch and work type.'],
   matchedLabel:['لیبڵی دۆزراوە','الملصق المطابق','Matching label'],
   showLabel:['پیشاندانی لیبڵ','عرض الملصق','Show label'],
-  openCount:['کراوە','مفتوحة','Open'], shortMine:['هی من','لي','Mine'],
+  openCount:['کاری کراوە','مهام مفتوحة','Open tasks'], shortMine:['هی من','لي','Mine'],
   needIdentity:['پارسێلی پێویست بە پشکنینی وەرگر','طرود لمراجعة المستلم','Labels needing recipient checks'],
   needScan:['سکانی ماوە','مسح متبقٍّ','Scans left'],
   extraLabel:['لیبڵی زیادە','ملصقات زائدة','Surplus labels'],
@@ -215,11 +222,15 @@ const pair=(key,value)=>t(key)+' '+amount(value);
 function lineSwitch(r){
   const n=r.counts;
   if(!r.groups&&!n.line_count)return '';
-  const totals=pair('lineCount',n.line_count)+' · '+pair('loadCount',n.line_loads)+' · '+pair('checkCount',n.line_checks);
+  const {line_count:lines,line_checks:checks,line_loads:loads,active}=n;
+  if(![lines,checks,loads].every(v=>Number.isSafeInteger(v)&&v>=0)||
+    checks<lines||checks>3*lines||loads>lines||(lines>0&&!loads))return '';
+  const totals=[pair('uniqueLines',lines),pair('loadCount',loads),pair('lineChecks',checks)];
+  if(Number.isSafeInteger(active)&&active>checks&&!r.tracking)totals.push(pair('moreTasks',active-checks));
   return '<button type="button" class="gw-line-switch" data-by-line><span><strong>'+t(r.groups?'backToOpen':'lines')+'</strong>'+
-    '<small>'+totals+'</small></span><span class="gw-chevron" aria-hidden="true"></span></button>';
+    '<small data-line-counts>'+totals.join(' · ')+'</small></span><span class="gw-chevron" aria-hidden="true"></span></button>';
 }
-function lineAction({i,row:x}){
+function lineAction({i,row:x},at){
   const f=x.facts;
   const receipt=x.kind==='shortage', surplus=x.kind==='overage';
   const n=receipt?f.expected-f.actual:surplus?f.actual-f.expected:f.stickers+f.carriers;
@@ -229,7 +240,7 @@ function lineAction({i,row:x}){
   const owner=x.owner_name?' · '+bdi(x.owner_name):'';
   return '<button class="gw-line-action" type="button" data-work-row="'+i+'"><span class="gw-line-qty">'+amount(n)+'</span>'+
     '<span><strong>'+t(x.kind)+'</strong><small>'+breakdown.join(' · ')+'</small>'+
-    '<small>'+place(x.scope)+' · '+status(x)+owner+(x.deadline?' · '+instant(x.deadline):'')+'</small></span>'+
+    '<small>'+place(x.scope)+' · '+status(x)+owner+'</small>'+workClock(x,at)+'</span>'+
     '<span class="gw-chevron" aria-hidden="true"></span></button>';
 }
 function groupedList(r){
@@ -241,8 +252,45 @@ function groupedList(r){
     const code=gc&&!items.some(e=>e.row.kind==='mismatch')?bdi(gc,'ltr'):'';
     return '<article class="gw-line" data-cargo-line><h3><span>'+amount(r.page*12+index+1)+'</span>'+
       '<strong>'+label(x)+'</strong>'+(x.label?'<span>'+t('lineRef')+' '+bdi(x.subject.slice(0,8).toUpperCase(),'ltr')+'</span>':'')+code+'</h3>'+
-      '<div class="gw-line-actions">'+items.map(lineAction).join('')+'</div>'+
+      '<div class="gw-line-actions">'+items.map(entry=>lineAction(entry,r.checked_at)).join('')+'</div>'+
       (gap?'<p>'+t('cartonHint')+'</p>':'')+'</article>';
+  }).join('')+'</div>';
+}
+// All relative times use the server's snapshot. A line can precede a
+// discrepancy by days, so never call its creation time "overdue".
+function elapsed(ms){
+  if(ms<60000)return t('underMinute');
+  const [span,key]=ms>=86400000?[86400000,'wd']:ms>=3600000?[3600000,'wh']:[60000,'wm'];
+  const rest=ms%span, sub=span===86400000?3600000:60000;
+  return amount(Math.floor(ms/span))+' '+t(key)+(rest>=sub?' '+amount(Math.floor(rest/sub))+' '+t(span===86400000?'wh':'wm'):'');
+}
+function workClock(x,at){
+  const f=x.facts, now=Date.parse(at);
+  const source=Date.parse(x.kind==='delay'?f.since:['inventory','stock'].includes(x.kind)?f.started:f.source_at);
+  const last=Date.parse(f.last_action_at),due=Date.parse(x.deadline);
+  const times=[];
+  if(!Number.isFinite(now))return '';
+  const text=(key,n)=>'<span data-work-time="'+key+'">'+t(key)+' '+n+'</span>';
+  if(Number.isFinite(due)&&x.state!=='reviewed'){
+    const diff=due-now;
+    if(diff>0&&!x.late)times.push(text('timeLeft',elapsed(diff)));
+    else if(diff<0&&x.late)times.push(text('lateBy',elapsed(-diff)));
+    else times.push(text('due',instant(x.deadline)));
+  }
+  if(Number.isFinite(source)&&source<=now)times.push(text('sourceAge',elapsed(now-source)));
+  if(Number.isFinite(last)&&last<=now)times.push(text('lastStep',elapsed(now-last)));
+  return times.length?'<small class="gw-clock">'+times.join('')+'</small>':'';
+}
+function workList(r){
+  if(!r.rows.length)return info(t('noOpen'));
+  return '<div class="gw-rows">'+r.rows.map((x,i)=>{
+    const person=x.owner_name?t('owner')+' · '+bdi(x.owner_name):t('unassigned');
+    return '<button type="button" class="gw-task" data-work-row="'+i+'"'+(x.late?' data-work-late':'')+'>'+
+      '<span class="gw-main"><strong>'+t(x.kind)+'</strong><small>'+place(x.scope)+' · '+label(x)+'</small>'+
+      '<small>'+summary(x)+'</small></span>'+
+      '<span class="gw-next">'+status(x)+'<span>'+person+'</span>'+
+      workClock(x,r.checked_at)+'</span>'+
+      '<span class="gw-link">'+t('open')+'<span class="gw-chevron" aria-hidden="true"></span></span></button>';
   }).join('')+'</div>';
 }
 function list(c,r){
@@ -257,10 +305,7 @@ function list(c,r){
   const reset=tracking?tools(btn(t('clearLookup'),'data-clear-lookup'),bdi(tracking,'ltr')):'';
   if(r.failed)return finder+scopeBar+reset+info(t('error'),'gb-warn');
   const results=tracking&&!r.total?info(t('notListed'),'gb-warn'):r.groups?groupedList(r):
-    '<div class="gw-rows">'+table([t('category'),t('branch'),t('owner'),t('status'),t('open')],r.rows.map((x,i)=>[
-      '<strong>'+t(x.kind)+'</strong><small>'+summary(x)+'</small>',place(x.scope)+'<small>'+label(x)+'</small>',
-      (x.owner_name?bdi(x.owner_name):t('unassigned'))+'<small>'+instant(x.deadline)+'</small>',status(x),
-      btn(t('open'),'data-work-row="'+i+'"',true)]))+'</div>';
+    workList(r);
   return finder+scopeBar+reset+'<div data-queue-results>'+
     (tracking||r.groups?'':shortcuts(r,f))+(labelFilter(c.owner)?lineSwitch(r):'')+controls+
     '<div class="gw-total" role="status">'+t(r.groups?'lineCount':'total')+' '+amount(r.total)+' · '+instant(r.checked_at)+'</div>'+
@@ -352,17 +397,23 @@ function detail(r){
     (Number.isInteger(r.located)?tools(btn(t('showLabel'),'data-show-label'),match):
       match?info(t('matchedLabel')+' · '+match):'')+
     grid(card(t('branch'),place(x.scope),status(x)),card(t('owner'),x.owner_name?bdi(x.owner_name):t('unassigned'),instant(x.deadline)))+
-    info(summary(x)+(x.facts.item?' · '+bdi(x.facts.item):''))+
+    info(summary(x)+(x.facts.item?' · '+bdi(x.facts.item):'')+workClock(x,r.now))+
     (['shortage','overage'].includes(x.kind)?info(t(x.kind==='shortage'?'compareShort':'compareExtra'),'gb-warn'):'')+
-    (window.gcCargoKit && ['shortage','overage','recipient','mismatch'].includes(x.kind)?tools(btn(t('compareLine'),'data-view-line',true),
+    (window.gcCargoKit && ['shortage','overage','recipient','mismatch','proof'].includes(x.kind)?tools(btn(t('compareLine'),'data-view-line',true),
       x.kind==='shortage' && x.load_id && window.gcCargoOps?.receiptList?btn(t('receiptList'),'data-receive-line'):''):'')+
     unitSection+(r.events.length?title(t('history'))+events(r.events):'')+actions(r)+
     info(t('subject')+' · '+bdi(x.subject,'ltr'));
 }
 function sourceOf(r){
-  if(r.kind==='cash'||r.kind==='cost')return ['finance-review',{tab:r.kind==='cash'?'reconcile':'gaps'}];
-  if(r.kind==='inventory'||r.kind==='stock')return ['inventory',{depot:r.scope,tab:'sessions'}];
-  if(r.kind==='delay')return ['dispatch',{}];
+  const f=r.facts||{};
+  if(r.kind==='cash'||r.kind==='cost')return ['finance-review',{
+    tab:r.kind==='cash'?'reconcile':'gaps',workSubject:r.subject,
+    page:Number.isSafeInteger(f.review_page)&&f.review_page>=0&&f.review_page<=10000?f.review_page:0
+  }];
+  if(r.kind==='inventory'||r.kind==='stock')return ['inventory',['carrier','sticker'].includes(f.type)?
+    {depot:r.scope,tab:'count',kind:f.type,session:r.subject}:{depot:r.scope,tab:'sessions'}];
+  if(r.kind==='delay')return ['dispatch',keyPattern.test(f.trip)?
+    {tab:'detail',trip:f.trip,workStop:r.subject}:{}];
   return null;
 }
 const sourceLink=x=>sourceOf(x)?btn(t('start'),'data-source'):'';
@@ -533,7 +584,7 @@ export function bind(c,r){
     // Resolve the same task after the server refresh. Its index may have changed.
     const anchor=c.lineAnchor;
     c.lineAnchor=null;
-    if(r.groups&&anchor){
+    if(anchor){
       const i=r.rows.findIndex(x=>x.kind===anchor.kind&&x.subject===anchor.subject);
       const button=q('[data-work-row="'+i+'"]');
       if(button)requestAnimationFrame(()=>{
@@ -556,7 +607,7 @@ export function bind(c,r){
     bar.insertAdjacentHTML('afterbegin',back());
     if(r.row)bar.insertAdjacentHTML('beforeend',sourceLink(r.row));
     click('[data-work-back]',()=>{
-      if(c.params.back?.filter==='lines'&&r.action==='detail')c.lineAnchor={kind:c.params.kind,subject:c.params.subject};
+      if(c.params.back&&r.action==='detail')c.lineAnchor={kind:c.params.kind,subject:c.params.subject};
       c.go(c.params.back||{});
     });
   }

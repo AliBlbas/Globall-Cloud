@@ -17,6 +17,14 @@ const rows=['recipient','mismatch','cost','cash','inventory','stock','delay','pr
     missing:1,extra:3,started:'2026-06-02T10:00:00Z',receiver:true,since:'2026-06-02T10:00:00Z'},
   state:i===7?'pending':'new',responsible:i===7?id(31):null,owner_name:i===7?'Other staff':null,
 }));
+// Fixed server clock, independent of the phone running the suite.
+const checked='2026-06-04T12:00:00Z';
+rows[0].facts.source_at='2026-06-02T09:00:00Z';
+rows[0].facts.last_action_at='2026-06-04T11:45:00Z';
+rows[1].deadline='2026-06-04T10:48:00Z';rows[1].late=true;
+rows[2].facts.review_page=2;
+rows[2].deadline='2026-06-04T12:27:00Z';
+rows[2].facts.source_at='not-a-timestamp';
 const trialUnits=[{tracking_number:label,kind:'sticker'},
   ...Array.from({length:151},(_,i)=>({tracking_number:'PREVIEW-'+(i+7000),kind:'sticker'})),
   {tracking_number:lastLabel,kind:'carrier'}];
@@ -34,7 +42,7 @@ const reply=(_,req)=>{
       missing_scans:Number(items.includes(rows[8])),surplus_labels:Number(items.includes(rows[9]))};
     if(p.filter==='recipients')items=items.filter(x=>['recipient','mismatch'].includes(x.kind));
     if(['shortage','overage'].includes(p.filter))items=items.filter(x=>x.kind===p.filter);
-    return {tracking:p.tracking,checked_at:new Date().toISOString(),page:p.page,counts,rows:items,total:items.length};
+    return {tracking:p.tracking,checked_at:checked,page:p.page,counts,rows:items,total:items.length};
   }
   if(p.action==='history')return {page:p.page,events:[{...prior,kind:'recipient',subject:id(1),scope:'dubai'}]};
   const row=rows.find(x=>x.subject===p.subject);
@@ -88,6 +96,8 @@ async function checkLineGrouping(){
   try{
     await p.locator('[data-tool="work-queue"]').first().click();
     await settle();
+    assert.deepEqual((await q('[data-line-counts] bdi').allInnerTexts()),['1','1','3']);
+    assert.equal(await q('[data-work-filter="active"] strong').innerText(),'3');
     await tap('[data-by-line]');
     const input=q('[data-find-form] input'), handle=await input.elementHandle();
     await input.fill('LINE-CHECK-14');
@@ -165,6 +175,13 @@ try {
   }
   assert.equal(calls.length,1);
   assert.equal(await q('[data-work-row]').count(),10);
+  assert.match(await q('[data-work-row="0"] [data-work-time="sourceAge"]').innerText(),/2 d 3 h/);
+  assert.match(await q('[data-work-row="0"] [data-work-time="lastStep"]').innerText(),/15 min/);
+  assert.match(await q('[data-work-late] [data-work-time="lateBy"]').innerText(),/1 h 12 min/);
+  assert.match(await q('[data-work-row="2"] [data-work-time="timeLeft"]').innerText(),/27 min/);
+  assert.equal(await q('[data-work-row="2"] [data-work-time="sourceAge"]').count(),0);
+  assert.equal(await q('[data-work-row] bdi b').count(),0);
+  assert(await q('.gw-task').evaluateAll(list=>list.every(e=>e.getBoundingClientRect().height>=44)));
   assert.equal(await q('[data-work-filter="recipients"] strong').innerText(),'12');
   for(const kind of ['shortage','overage']){
     await go('[data-work-filter="'+kind+'"]');
@@ -371,6 +388,7 @@ try {
   await go('[data-history]');assert.equal(await q('#injection').count(),0);
   await go('[data-work-back]');
   await go('[data-work-row="2"]');
+  assert.equal(await q('[data-source]').count(),1);
   assert.equal(await q('[data-work-action=propose]').count(),0);
   await go('[data-work-back]');
   await p.evaluate(code=>window.drawTrial(code),label);

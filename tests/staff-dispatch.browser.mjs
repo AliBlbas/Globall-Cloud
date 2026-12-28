@@ -85,6 +85,14 @@ async function check(role,tab){
    await post('form[data-cost]');assert.equal(writes.at(-1).kind,'cost');await go('summary');assert.match(await dlg.innerText(),/Awaiting approval/);
    await go('[data-stop]');assert.equal(await q('[data-action=out]').count(),0);
    assert.equal(await q('[data-action=cancelled]').count(),1);
+   const priorWrites=writes.length;
+   await q('[data-gb-close]').click();
+   await p.evaluate(args=>window.GCTools.open('dispatch',args),{tab:'detail',trip:route.id,workStop:id(8)});
+   await q('[data-stops]').waitFor();
+   assert.match(await dlg.innerText(),/Example Street/);
+   await go('[data-stops]');await go('[data-work-refresh]');
+   assert.doesNotMatch(await dlg.innerText(),/Example Street/);
+   assert.equal(writes.length,priorWrites);
  }else{
    assert.equal(await q('[data-tab=plan]').count(),0);
    await go('[data-trip]');assert.equal(await q('form[data-cost]').count(),0);assert.equal(await q('form[data-gps]').count(),0);

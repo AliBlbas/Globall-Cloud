@@ -274,6 +274,36 @@ async function oneWindow() {
   console.log('Everything that can be done with a customer stands in one window, by role; the rare and the dangerous under "more"');
 }
 
+async function reviewFilters() {
+  await started({width:320});
+  Object.assign(person(107), {phone:'+9647501234567',phone2:'07501234567'});
+  Object.assign(person(111), {whatsapp_phone:'٠٠٩٦٤ ٠٧٥٠ ١٢٣ ٤٥٦٧'});
+  Object.assign(person(112), {phone:'+971501234567',phone2:'0501234567'});
+  Object.assign(person(113), {phone2:'00971 050 123 45 67'});
+  Object.assign(person(114), {phone:'+9647707654321',whatsapp_phone:'07707654321'});
+  Object.assign(person(115), {phone:'0000'});
+  Object.assign(person(116), {phone:'0000'});
+  await page.evaluate(()=>window.gcStaffLoadTab('customers'));
+  await page.waitForFunction(()=>document.querySelector('#customerStatusFilter [value="loads-unlinked"]')?.disabled===false);
+  const calls=reads;
+  await page.selectOption('#customerStatusFilter','loads-unlinked');
+  assert.deepEqual(await codes(),[102]);
+  await page.selectOption('#customerStatusFilter','shared-number');
+  assert.deepEqual(await codes(),[107,111,112,113]);
+  await search('GC-١١١');assert.deepEqual(await codes(),[111]);
+  await search('');
+  for(const lang of ['ar','en','ckb']){
+    await setSiteLanguage(page,lang);
+    assert.deepEqual(await codes(),[107,111,112,113]);
+    assert.equal(await page.locator('#customerStatusFilter').inputValue(),'shared-number');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  }
+  assert.equal(reads,calls);
+  assert.equal(updates.length,0);
+  await finish();
+  console.log('✓ Contact review keeps country codes, identifies shared numbers once and excludes linked customers from the shipment follow-up');
+}
+
 async function numbers() {
   await started();
   Object.assign(person(107), {phone: '+9647501234567'});
@@ -450,5 +480,5 @@ async function looks() {
 
 try {
   const only = process.env.GC_ONLY;
-  for (const part of [firstScreen, shortRows, oneWindow, numbers, staysInPlace, turning, looks]) if (!only || only.split(',').includes(part.name)) await part();
+  for (const part of [firstScreen, shortRows, oneWindow, reviewFilters, numbers, staysInPlace, turning, looks]) if (!only || only.split(',').includes(part.name)) await part();
 } finally { await browser.close(); }

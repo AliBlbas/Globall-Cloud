@@ -19,6 +19,9 @@ update public.cargo_parcels set packed_carton_id=fixture.id(708) where id=fixtur
 \ir ../supabase/migrations/20261221012822_carton_discrepancies.sql
 \ir ../supabase/migrations/20261222092114_work_label_lookup.sql
 \ir ../supabase/migrations/20261222113953_work_by_cargo_line.sql
+alter table public.cargo_load_items add column created_at timestamptz default current_timestamp - interval '49 hours';
+alter table public.ledger_cash_entries add column created_at timestamptz default current_timestamp - interval '30 minutes';
+\ir ../supabase/migrations/20261228185725_work_source_times.sql
 create function fixture.lookup(tracking text,params jsonb default '{}') returns jsonb language sql volatile as $$
   select public.gc_work_queue(jsonb_build_object('action','list','tracking',tracking)||params)
 $$;
@@ -32,6 +35,9 @@ select fixture.denied($q$select fixture.lookup('STK-TEST-1')$q$,'42501','no staf
 select fixture.login(6);
 select fixture.denied($q$select fixture.lookup('STK-TEST-1')$q$,'42501','drivers cannot use the register');
 select fixture.login(1);
+select fixture.check_ok((fixture.work('detail','recipient',200)#>>'{row,facts,source_at}')::timestamptz
+  = current_timestamp - interval '49 hours' and not (fixture.work('detail','recipient',200)#>'{row,facts}')?'last_action_at',
+  'a new task reports the age of its own source, without a staff action time');
 select fixture.check_ok(public.gc_work_queue('{}')#>>'{counts,recipient_labels}'='11'
   and public.gc_work_queue('{}')#>>'{counts,missing_scans}'='5'
   and public.gc_work_queue('{}')#>>'{counts,surplus_labels}'='1','count labels and actual differences, not issue rows');
@@ -113,6 +119,9 @@ select fixture.check_ok(not exists(select 1 from private.gc_work_events)
  and (select count(*)=13 from public.cargo_parcels),'lookups never receive, assign, deliver, or approve');
 set local role authenticated;
 select fixture.assign('recipient',200,901,3);
+select fixture.check_ok((fixture.work('detail','recipient',200)#>>'{row,facts,last_action_at}')::timestamptz >= current_timestamp
+  and (fixture.work('detail','recipient',200)#>>'{row,facts,source_at}')::timestamptz = current_timestamp - interval '49 hours',
+  'assignment time and cargo line age are distinct');
 select fixture.login(3);
 select fixture.move('propose','recipient',200,902,'{"document_ref":"TEST-908"}');
 select fixture.login(1);
@@ -139,6 +148,21 @@ select fixture.check_ok((with pages as materialized (
     and count(distinct (i,item))=25 and count(distinct item) filter(where i=0)=12
     and count(distinct item) filter(where i=1)=12 and count(*) filter(where i=2)=1 and count(*) filter(where i=3)=0
   from flat),'25 lines stay intact across three pages, 68 tasks exactly once');
+-- A link for the last entry must identify its real page even if older entries arrive.
+reset role;
+insert into public.ledger_cash_entries(id,entry_date,amount,currency,source_ref,direction)
+ select fixture.id(7000+n),current_date-1,20,'USD','TEST-'||n,'in' from generate_series(1,51) n;
+insert into public.gc_cost_gaps(id,load_id,load_code,origin,status,item_type,billing_unit,quantity_missing,price_missing,carrier_missing)
+ select fixture.id(8000+n),fixture.id(100),'AU-'||n,'dubai','closed','general','kg',true,true,false
+ from generate_series(1,26) n;
+set local role authenticated;
+select fixture.check_ok(fixture.work('detail','cash',401)#>>'{row,facts,review_page}'='2'
+  and (fixture.work('detail','cash',401)#>>'{row,facts,source_at}')::timestamptz=current_timestamp-interval '30 minutes',
+  'older cash entries put the current receipt on page three');
+select fixture.check_ok(fixture.work('detail','cost',202)#>>'{row,facts,review_page}'='1',
+  'closed loads precede current gaps on the cost board');
+select fixture.check_ok(not exists(select 1 from jsonb_array_elements(public.gc_work_queue('{"filter":"finance"}')->'rows') row
+  where (row->'facts')?'review_page'),'queue list does not compute finance page hints');
 reset role;
 select fixture.check_ok((select count(*)=3 from private.gc_work_events)
   and (select count(*)=13 from public.cargo_parcels),'grouping recorded no new receipts or events');

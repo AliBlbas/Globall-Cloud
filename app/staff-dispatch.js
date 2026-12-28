@@ -283,6 +283,16 @@
         erbil=await import('/app/erbil-choices.js?v=20261221-delivery-1');
         if(p.search)p={...p,search:erbil.cityValue(p.search)};
       }
+      if(p.tab==='detail'&&p.workStop){
+        const {workStop,...request}=p;
+        const reply=await c.call('trips',request);
+        if(reply.tab!=='detail'||reply.meta?.id!==p.trip||!reply.rows.some(s=>s.id===workStop))throw Error('unavailable');
+        c.focusStop=workStop;
+        c.signatureKey=crypto.randomUUID();
+        // A deliberate return to the route list must not reopen this stop.
+        c.params=request;
+        return reply;
+      }
       return c.call('trips',p);
     },
     draw:(c,r)=>r.tab==='detail'?detail(c,r):r.tab==='times'?times(c,r):r.tab==='plan'?plan(c,r):list(c,r),

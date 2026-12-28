@@ -96,6 +96,27 @@ try{
  await period.locator('[name=month]').fill(d.slice(0,7));await post(period,'cash_period');
  assert.equal(writes.at(-1).data.day,d);assert.equal(writes.at(-1).data.change,'lock');
  await find('[data-gb-close]').click();
+ const originalWrites=writes.length;
+ for(const [tab,selector] of [['reconcile','[data-match]'],['gaps','[data-fix]']]){
+   rows[tab].unshift({...rows[tab][0],id:'not-the-requested-record',source_ref:'OTHER-009',load_code:'OTHER-009'});
+   const link=async ref=>{
+     await p.evaluate(args=>window.GCTools.open('finance-review',args),{tab,page:2,workSubject:ref});
+     await find('[data-source-list]').waitFor();
+     assert.equal(books.at(-1).page,2);
+     assert(!('workSubject' in books.at(-1)));
+   };
+   await link(id);
+   assert.equal(await find(selector).count(),1);
+   assert.doesNotMatch(await panel.innerText(),/OTHER-009/);
+   await find('[data-gb-close]').click();
+   await link('missing-after-refresh');
+   assert.equal(await find(selector).count(),0);
+   assert.equal(await find('.gb-warn').count(),1);
+   await find('[data-source-list]').click();await ready();
+   assert.equal(await find(selector).count(),2);
+   await find('[data-gb-close]').click();
+ }
+ assert.equal(writes.length,originalWrites);
  await p.route('**/rest/v1/ledger_cash_entries*',async r=>{
    if(r.request().method()!=='POST')return r.fallback();
    attempts.push(r.request().postDataJSON().source_ref);
