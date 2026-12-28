@@ -173,7 +173,18 @@ Deno.serve(async (req:Request) => {
 
     const current = await a.db.from('shipments').select('*').eq('id',id).maybeSingle()
     if (current.error) throw current.error
-    if (!current.data) return out(req,{error:'Shipment not found'},404)
+    if (!current.data || current.data.archived_at) return out(req,{error:'Shipment not found'},404)
+    // Use the same fixed warehouse boundaries as the shipment editor.
+    const fixed:Record<string,string> = {warehouse_uae:'dubai',warehouse_erbil:'erbil',warehouse_china:'china'}
+    const branch = fixed[role] || text(a.staff.branch).normalize('NFKC').toLowerCase()
+    if (!ADMIN_ROLES.has(role) && branch && branch !== 'all' && text(current.data.branch).toLowerCase() !== branch) {
+      return out(req,{error:'Shipment is outside your branch scope'},403)
+    }
+    if (['driver','delivery'].includes(role) && text(current.data.assigned_staff_id) !== String(a.staff.id)) {
+      return out(req,{error:'Shipment is not assigned to you'},403)
+    }
+    const stale = () => out(req,{ error:'Refresh the shipment and review the changes.', code:'shipment_changed' },409)
+    if (p.expected_updated_at && text(p.expected_updated_at) !== text(current.data.updated_at)) return stale()
 
     const hasCargoItems = Object.prototype.hasOwnProperty.call(p, 'cargo_items')
     const hasDeletedCargoIds = Object.prototype.hasOwnProperty.call(p, 'deleted_cargo_item_ids')
@@ -181,8 +192,9 @@ Deno.serve(async (req:Request) => {
     let deletedCargoIds:string[] = []
     let existingCargoIds = new Set()
     if (hasCargoItems || hasDeletedCargoIds) {
-      const existingCargo = await a.db.from('shipment_cargo_items').select('id').eq('shipment_id',id)
+      const existingCargo = await a.db.from('shipment_cargo_items').select('id', {count:'exact'}).eq('shipment_id',id)
       if (existingCargo.error) throw existingCargo.error
+      if (!Array.isArray(existingCargo.data) || existingCargo.data.length !== existingCargo.count) return stale()
       existingCargoIds = new Set((existingCargo.data || []).map((item) => String(item.id)))
     }
     if (hasCargoItems) {
@@ -190,13 +202,21 @@ Deno.serve(async (req:Request) => {
       for (const item of cargoItems) {
         if (item.id && !existingCargoIds.has(item.id)) return out(req,{error:'Cargo item does not belong to this shipment'},400)
       }
-      await resolveCargoDirectoryIds(a.db, cargoItems)
     }
     if (hasDeletedCargoIds) {
       if (!Array.isArray(p.deleted_cargo_item_ids) || p.deleted_cargo_item_ids.length > 100) return out(req,{error:'Invalid deleted cargo item list'},400)
       deletedCargoIds = Array.from(new Set((p.deleted_cargo_item_ids as unknown[]).map(text)))
       if (deletedCargoIds.some((cargoId) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cargoId) || !existingCargoIds.has(cargoId))) return out(req,{error:'Deleted cargo item does not belong to this shipment'},400)
       if (cargoItems.some((item) => item.id && deletedCargoIds.includes(item.id))) return out(req,{error:'Cargo row cannot be edited and deleted in the same request'},400)
+    }
+
+    // The editor sends a full sheet. Missing, repeated or delete-only
+    // payloads must never zero totals or silently omit another editor's row.
+    if (hasDeletedCargoIds && !hasCargoItems) return out(req,{error:'Cargo review required'},400)
+    if (hasCargoItems) {
+      const kept = cargoItems.map(item=>item.id).filter(Boolean)
+      if (new Set(kept).size !== kept.length || kept.length + deletedCargoIds.length !== existingCargoIds.size) return stale()
+      await resolveCargoDirectoryIds(a.db, cargoItems)
     }
 
     const isAdmin = ADMIN_ROLES.has(role)
@@ -284,8 +304,11 @@ Deno.serve(async (req:Request) => {
       patch.current_step_index = stepIndex(requestedStatus)
     }
 
-    const { data: row, error } = await a.db.from('shipments').update(patch).eq('id',id).select('*').single()
+    let update = a.db.from('shipments').update(patch).eq('id',id)
+    if (current.data.updated_at) update = update.eq('updated_at',current.data.updated_at)
+    const { data: row, error } = await update.select('*').maybeSingle()
     if (error) throw error
+    if (!row) return stale()
 
     let cargoRowsUpdated = 0
     if (hasCargoItems) {
@@ -310,14 +333,9 @@ Deno.serve(async (req:Request) => {
         const deleted = await a.db.from('shipment_cargo_items').delete().eq('shipment_id',id).in('id',deletedCargoIds)
         if (deleted.error) throw deleted.error
       }
-    } else if (changedStatus) {
-      // The database trigger covers all other writers; this explicit update
-      // keeps the service response deterministic for the staff console.
-      const synced = await a.db.from('shipment_cargo_items')
-        .update({item_status:canonicalStatus, updated_by:a.staff.id, updated_at:new Date().toISOString()})
-        .eq('shipment_id',id)
-      if (synced.error) throw synced.error
     }
+    // shipments_sync_cargo_status applies status changes in the same database
+    // transaction. Never issue a second blanket write to the child rows.
 
     const linkedCustomers = await syncShipmentCustomerLinks(a.db,id,current.data.directory_customer_id ? String(current.data.directory_customer_id) : null,a.staff.id,true)
     let eventSeeded = false

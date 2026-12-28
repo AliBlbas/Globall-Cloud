@@ -1,6 +1,17 @@
 // UI messages in source, Arabic and English order. An optional fourth field
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
+  ["زانیاریی بارەکە گۆڕاوە. پێش پاشەکەوتکردن دووبارە بیکەرەوە و بیپشکنە.", "تغيّرت بيانات الشحنة. أعد فتحها وراجعها قبل الحفظ.", "The shipment changed. Reopen it and review the details before saving."],
+  ["نرخی ڕێگاکە نەپشکنرا. پێش دیاریکردنی کرێ، نرخەکان بپشکنە.", "تعذّر التحقق من تعرفة المسار. راجع الأسعار قبل تحديد الأجرة.", "Could not check this route. Review the rates before setting a charge."],
+  ["ئەم ڕێگایە نرخی کارگۆی نییە. بۆ دیاریکردنی نرخی کڕیار و کرێی گواستنەوە پەیوەندی بە دارایی بکە.", "لا توجد تعرفة شحن لهذا المسار. راجع المالية لتحديد سعر العميل وأجرة الناقل.", "This route has no cargo rate. Ask Finance for the customer price and carrier cost."],
+  ["نرخی خەمڵاندن هەیە، بەڵام نرخی کارگۆ دانەنراوە.", "يتوفر تقدير فقط. لم تُحدّد تعرفة الشحن بعد.", "Only an estimate is available. The cargo rate is still missing."],
+  ["نرخی ڕێگاکە دەپشکنرێت…", "جارٍ التحقق من تعرفة المسار…", "Checking route rates…"],
+  ["ڕێگای بێ نرخی کارگۆ", "مسارات بلا تعرفة شحن", "Routes without cargo rates"],
+  ["هەموو ڕێگاکان نرخی کارگۆیان هەیە.", "توجد تعرفة شحن لكل مسار.", "Every route has a cargo rate."],
+  ["بێ نرخی کارگۆ", "لا توجد تعرفة", "No cargo rate"],
+  ["چەند نرخێکی جیاواز بۆ دۆلار چالاکە", "أكثر من سعر صرف نشط للدولار", "Different USD rates are active"],
+  ["پێش تۆمارکردنی پارەی دینار، نرخی مامەڵەکە بپشکنە. هەر بارێک نرخی تۆمارکراوی خۆی دەپارێزێت.", "تحقّق من سعر الصرف قبل تسجيل دفعة بالدينار. تحتفظ كل شحنة بسعرها المسجّل.", "Check the exchange rate before recording an IQD payment. Each load keeps its saved rate."],
+  ["پشکنینی سەرچاوە و بەروار", "مراجعة المصدر والتاريخ", "Check sources and dates"],
   ["پێداچوونەوەی Excel", "مراجعة Excel", "Excel review"],
   ["فایلەکان تەنها بۆ پشکنینن. پەسەندکردن هیچ بار یان پارەیەک تۆمار ناکات.", "هذه الملفات للمراجعة فقط. لا تُنشئ الموافقة أي شحنة أو حركة مالية.", "Files are for review only. Approval creates no shipments or transactions."],
   ["فایلی نوێ", "ملف جديد", "New file"],

@@ -185,6 +185,14 @@ export function cargoLoadsMock(url, request) {
     if (pre) return { ok: true, parcel: null, prealert: { id: pre.id, tracking_number: t, origin: pre.origin, description: pre.description, expected_boxes: pre.expected_boxes, created_at: pre.created_at, added_by: pre.added_by, customer: { ...pre.customer, whatsapp_phone: null } } };
     return { ok: true, prealert: null, parcel: t === 'JTE111222333' ? { tracking_number: t, carrier: 'J&T', load_id: CARGO_L0, load_code: '53', origin: 'dubai', mode: 'land', item_id: items[0].id, gc_code: 'GC-1005', customer_label: 'شیلان ئەحمەد', item_type: 'SHEIN', received_on: '2026-12-02' } : null };
   }
+  if (view === 'rate_coverage') return {ok:true, routes:[
+    {origin:'dubai',mode:'land',types:6,estimates:3},
+    {origin:'dubai',mode:'air',types:0,estimates:8},
+    {origin:'dubai',mode:'sea',types:0,estimates:0},
+    {origin:'china',mode:'air',types:0,estimates:3},
+    {origin:'china',mode:'sea',types:0,estimates:1},
+    {origin:'usa',mode:'air',types:0,estimates:1},
+  ]};
   if (view === 'rates' && url.searchParams.get('mode') === 'sea') return { ok: true, can: cargoCan, origin: 'china', mode: 'sea', billing_unit: 'cbm', types: [{ item_type: 'GENERAL', sell_usd_per_kg: 180, carrier_usd_per_kg: 120, sort_order: 1, is_active: true }, { item_type: 'FURNITURE', sell_usd_per_kg: 210, carrier_usd_per_kg: 140, sort_order: 2, is_active: true }], customer_rates: [] };
   if (view === 'rates' && url.searchParams.get('mode') === 'air') return { ok: true, can: cargoCan, origin: url.searchParams.get('origin') || 'dubai', mode: 'air', billing_unit: 'kg', types: [], customer_rates: [] };
   if (view === 'rates') return { ok: true, can: cargoCan, origin: 'dubai', mode: 'land', billing_unit: 'kg', types: [['SHEIN', 1.5, 1.25], ['E.L.C', 3.75, 3], ['C.O.S', 4, 3], ['IHERB', 10, 8], ['CAR PART', 4, 3], ['CAR PART GAWRA', 4, 3.5]].map(([t, s, c], i) => ({ item_type: t, sell_usd_per_kg: s, carrier_usd_per_kg: c, sort_order: i, is_active: true })), customer_rates: [{ directory_customer_id: items[1].directory_customer_id, gc_code: 'GC-1012', name: 'ڕێبین عومەر', item_type: 'SHEIN', sell_usd_per_kg: 1.25 }] };

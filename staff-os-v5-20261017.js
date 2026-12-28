@@ -204,6 +204,9 @@
       const raw = await response.text();
       let payload = {};
       try { payload = raw ? JSON.parse(raw) : {}; } catch { payload = { error: raw }; }
+      if (response.status === 409 && payload?.code === 'shipment_changed') {
+        throw new Error('زانیاریی بارەکە گۆڕاوە. پێش پاشەکەوتکردن دووبارە بیکەرەوە و بیپشکنە.');
+      }
       if (!response.ok) throw new Error(errorText(payload.error || payload.message || payload, `HTTP ${response.status}`));
       return payload;
     } catch (err) {
@@ -1630,8 +1633,8 @@
       <section class="card"><div class="card-head"><h3>کاڵا و کارتۆن</h3><span class="pill">${number(packages.length)} پاکەت</span></div><p class="muted">${esc(contents)}</p><div class="package-list">${cargoItemRows}${packageRows}${!cargoItemRows && !packageRows ? '<div class="empty">هیچ وردەکاریی کاڵا / کارتۆن نییە.</div>' : ''}</div></section></div>
       <section class="card"><div class="card-head"><div><div class="eyebrow">دەستاودەستکردن</div><h3>مێژووی ڕووداوەکان</h3></div><span class="pill">${number(ev.length)} ڕووداو</span></div><div class="timeline">${eventRows || '<div class="empty">هێشتا ڕووداوێک تۆمار نەکراوە.</div>'}</div></section>${photos.length ? `
       <section class="card"><div class="card-head"><div><div class="eyebrow">بەڵگەی کۆگا</div><h3>وێنە و بەڵگە</h3></div><span class="pill mint">${number(photos.length)} وێنە</span></div><div class="photo-grid">${photos.slice(0,16).map(u=>`<a class="photo" href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Warehouse evidence"></a>`).join('')}</div></section>` : ''}</div>`, footer);
-    document.getElementById('advanceShipment')?.addEventListener('click', () => updateShipmentFromDetail(id, next, `Lifecycle advance: ${statusLabel(next)}`, refresh));
-    document.getElementById('holdShipment')?.addEventListener('click', () => updateShipmentFromDetail(id, 'on_hold', 'بار بۆ پشکنینی ستاف وەستاندرا.', refresh));
+    document.getElementById('advanceShipment')?.addEventListener('click', () => updateShipmentFromDetail(id, next, `Lifecycle advance: ${statusLabel(next)}`, refresh, s.updated_at));
+    document.getElementById('holdShipment')?.addEventListener('click', () => updateShipmentFromDetail(id, 'on_hold', 'بار بۆ پشکنینی ستاف وەستاندرا.', refresh, s.updated_at));
     document.getElementById('editFromDetail')?.addEventListener('click', () => editShipment(id, refresh, trigger));
     if (s.id && typeof window.gcOpenStaffWorkflowChain === 'function') {
       const target = document.getElementById('editFromDetail') || document.querySelector('#gcModal .modal-foot [data-close]');
@@ -1644,14 +1647,14 @@
 
   window.gcOpenStaffShipmentDetail = (id) => shipDetail(id);
 
-  async function updateShipmentFromDetail(id, nextStatus, note, refresh) {
+  async function updateShipmentFromDetail(id, nextStatus, note, refresh, expected_updated_at) {
     const footer = document.querySelector('#gcModal .modal-foot');
     if (!footer || footer.getAttribute('aria-busy') === 'true' || !canEditShipment()) return;
     footer.setAttribute('aria-busy','true');
     const actions = footer.querySelectorAll('button:not([data-close])');
     actions.forEach(button => { button.disabled = true; });
     try {
-      await request(FN.shipmentControl, '/', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({data:{id, status:nextStatus, note}})});
+      await request(FN.shipmentControl, '/', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({data:{id, status:nextStatus, note, expected_updated_at}})});
       if (!footer.isConnected) return;
       closeModal();
       toast(`بار نوێکرایەوە: ${statusLabel(nextStatus)}`);
@@ -1945,6 +1948,7 @@
         } else if (d.dispatched_at === '') {
           d.dispatched_at = null;
         }
+        if (s.updated_at) d.expected_updated_at = s.updated_at;
         await request(FN.shipmentControl, '/', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({data:d}) });
         if (!button.isConnected) return;
         closeModal();
@@ -2909,6 +2913,11 @@
     }
     state.data.pricing = result;
     const rates = result.rates, fx = result.exchange_rates;
+    // The pricing API returns recent entries, not the historic rates stored
+    // on a load. Do not silently choose between different active USD rates.
+    const activeRates = new Set(fx.filter(x => x?.is_active === true &&
+        x.base_currency === 'USD' && x.quote_currency === 'IQD')
+      .map(x => Number(x.rate ?? x.usd_to_iqd)).filter(n => n > 0 && Number.isFinite(n)));
     const origins = [...new Set(rates.map(row => text(row.origin_key)).filter(Boolean))];
     const view = document.getElementById('view');
     view.innerHTML = `<div id="pricingWorkspace">
@@ -2921,6 +2930,11 @@
           <button type="button" class="btn" id="goExchange">مێژووی دۆلار</button>
         </div>
       </div>
+      ${activeRates.size > 1 && canChangePricing() ? `<aside id="activeFxWarning" class="card" role="status">
+        <strong>چەند نرخێکی جیاواز بۆ دۆلار چالاکە</strong>
+        <div class="actions">${Array.from(activeRates, n => `<bdi dir="ltr" class="pill">${esc(number(n))} IQD</bdi>`).join('')}</div>
+        <p>پێش تۆمارکردنی پارەی دینار، نرخی مامەڵەکە بپشکنە. هەر بارێک نرخی تۆمارکراوی خۆی دەپارێزێت.</p>
+        <button type="button" class="btn" id="checkFxHistory">پشکنینی سەرچاوە و بەروار</button></aside>` : ''}
       <section aria-label="لیستی نرخەکان">
         <div class="rate-filters">
           <input type="search" class="field" id="rateSearch" placeholder="ناوی کاڵا، شوێن یان دراو" aria-label="گەڕان لە نرخەکان" autocomplete="off">
@@ -2978,6 +2992,7 @@
     const calc = bindRateCalculator(view);
     view.querySelector('#goCalculator').onclick = () => jump(calc.elements.rate);
     view.querySelector('#goExchange').onclick = () => jump(view.querySelector('#exchangeHeading'));
+    view.querySelector('#checkFxHistory')?.addEventListener('click', () => jump(view.querySelector('#exchangeHeading')));
     const newRate = view.querySelector('#newRate'), newFx = view.querySelector('#newFx');
     if (newRate) newRate.onclick = () => rateModal();
     if (newFx) newFx.onclick = newFxModal;

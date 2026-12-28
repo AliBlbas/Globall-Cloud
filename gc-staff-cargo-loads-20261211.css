@@ -57,7 +57,10 @@
 html[data-gc-theme=light] #glModal .gl-rates{--gl-error:#a92738}
 #glModal .gl-rates [hidden]{display:none!important}
 #glModal .gl-rates .gl-price-route{display:flex;align-items:center;gap:16px;font-weight:700}
-#glModal .gl-price-route .field{flex:1 1 0}
+#glModal .gl-price-route .field{flex:1 1 0;min-width:0;text-overflow:ellipsis}
+#glModal .gl-coverage{margin:.4rem 0;line-height:1.6;font-size:.92rem;overflow-wrap:anywhere;font-weight:600}
+#glModal .gl-coverage[hidden],#glModal .gl-coverage:empty{display:none}
+#glModal .gl-coverage.gl-rate-warning{padding:.6rem .8rem;border-inline-start:3px solid currentColor;background:color-mix(in srgb,currentColor 6%,transparent);border-radius:.5rem}
 #glModal .gl-rates select.field{appearance:auto!important;cursor:pointer}
 #glModal .gl-rates [aria-busy=true]{opacity:.7}
 #glModal .gl-rates .field,#glModal .gl-rates .btn,#glModal .gl-price-switch button{min-height:44px!important;min-width:0!important;max-width:100%;height:auto!important;margin:0;line-height:1.55}

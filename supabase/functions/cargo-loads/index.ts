@@ -900,6 +900,32 @@ async function itemDetail(admin: any, can: Caps, id: string) {
   }
 }
 
+// A public estimate and an approved cargo tariff serve different purposes.
+// Count active types only. A partial response must not mark a route as empty.
+async function rateCoverage(admin: any, can: Caps) {
+  const origins = can.money ? ALL_ORIGINS : can.origins
+  if (!origins.length) throw forbidden()
+  const countTypes = async (table: 'cargo_rate_card' | 'gc_rate_cards') => {
+    const { data, count, error } = await admin.from(table).select('origin,mode', { count:'exact' })
+      .in('origin', origins).eq('is_active', true)
+    if (error) throw error
+    if (!Array.isArray(data) || count !== data.length) throw new Fail(503, 'Refresh the price list.', { code:'rate_list_incomplete' })
+    const totals = new Map<string,number>()
+    for (const {origin,mode} of data) {
+      const key = origin + '/' + mode
+      totals.set(key, (totals.get(key) ?? 0) + 1)
+    }
+    return totals
+  }
+  const [tariffs, estimates] = await Promise.all([
+    countTypes('cargo_rate_card'), can.money ? countTypes('gc_rate_cards') : null,
+  ])
+  return origins.flatMap(origin => ROUTES[origin].map(mode => {
+    const key = origin + '/' + mode
+    return { origin, mode, types: tariffs.get(key) ?? 0, ...(estimates ? { estimates: estimates.get(key) ?? 0 } : {}) }
+  }))
+}
+
 async function rates(admin: any, can: Caps, origin = 'dubai', mode = 'land', namesOnly = false) {
   const r0 = route(origin, mode)
   const card = await rateCard(admin, r0.origin, r0.mode, namesOnly || !can.money)
@@ -1272,7 +1298,12 @@ export async function nextLoadCode(admin: any, origin = 'dubai', mode = 'land') 
   const prefix = CODE_PREFIX[`${origin}/${mode}`]
   let max = 0
   if (!prefix) {
-    for (const r of data ?? []) for (const m of String(r.load_code).matchAll(/\d+/g)) max = Math.max(max, Number(m[0]))
+    // Only sequential numbers and numeric ranges (48-52). A date such
+    // as 28-12-2026 or a custom identifier is a name, not a counter.
+    for (const r of data ?? []) {
+      const m = /^(\d{1,12})(?:\s*-\s*(\d{1,12}))?$/.exec(String(r.load_code).trim())
+      if (m) max = Math.max(max, Number(m[1]), Number(m[2] || 0))
+    }
     return String(max + 1)
   }
   const own = new RegExp(`^${prefix}-(\\d+)$`, 'i')
@@ -2903,6 +2934,7 @@ Deno.serve(async (req) => {
       if (view === 'loading') return json(req, {ok:true, board:await loadingBoard(admin,staff,can,url)})
       if (view === 'packing') return json(req, { ok: true, ...(await packingView(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
       if (view === 'item') return json(req, { ok: true, can, ...(await itemDetail(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
+      if (view === 'rate_coverage') return json(req, { ok: true, routes: await rateCoverage(admin, can) })
       if (view === 'rates') return json(req, { ok: true, can, ...(await rates(admin, can, url.searchParams.get('origin') || 'dubai', url.searchParams.get('mode') || 'land', url.searchParams.get('names_only') === '1')) })
       if (view === 'customer') return json(req, { ok: true, ...(await customerLookup(admin, can, url)) })
       if (view === 'parcel') return json(req, { ok: true, ...(await parcelLookup(admin, can, url)) })

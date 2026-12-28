@@ -665,10 +665,35 @@
 
   // The next number of a route, the same way the server numbers it: Dubai land
   // loads keep 54, 55, ...; the others are DXB-AIR-1, CN-AIR-1, CN-SEA-1, US-AIR-1.
+  // Fetch one short count for every allowed route only when the rate sheet
+  // or new-load form opens. A missing/failed answer is never a zero tariff.
+  async function coverageFor(actor) {
+    try {
+      const r = await api('?view=rate_coverage', { actorId:actor });
+      if (!r?.ok || !Array.isArray(r.routes)) return null;
+      const out = new Map();
+      for (const row of r.routes) {
+        if (!row || !Number.isSafeInteger(row.types) || row.types < 0 || !ROUTES[row.origin]?.includes?.(row.mode)) return null;
+        if (row.estimates != null && (!Number.isSafeInteger(row.estimates) || row.estimates < 0)) return null;
+        const key = row.origin + '/' + row.mode;
+        if (out.has(key)) return null;
+        out.set(key, row);
+      }
+      return out;
+    } catch { return null; }
+  }
+
+  const coverageFailed = 'نرخی ڕێگاکە نەپشکنرا. پێش دیاریکردنی کرێ، نرخەکان بپشکنە.';
+  const noTariff = 'ئەم ڕێگایە نرخی کارگۆی نییە. بۆ دیاریکردنی نرخی کڕیار و کرێی گواستنەوە پەیوەندی بە دارایی بکە.';
+  const estimateOnly = 'نرخی خەمڵاندن هەیە، بەڵام نرخی کارگۆ دانەنراوە.';
+
   function suggestCode(origin, mode) {
     const same = S.loads.filter((l) => routeOf(l).origin === origin && routeOf(l).mode === mode);
     const prefix = CODE_PREFIX[origin + '/' + mode];
-    if (!prefix) return String(same.reduce((m, l) => Math.max(m, ...(String(l.load_code).match(/\d+/g) || ['0']).map(Number)), 0) + 1);
+    if (!prefix) return String(same.reduce((max, l) => {
+      const m = /^(\d{1,12})(?:\s*-\s*(\d{1,12}))?$/.exec(String(l.load_code).trim());
+      return m ? Math.max(max, Number(m[1]), Number(m[2] || 0)) : max;
+    }, 0) + 1);
     const re = new RegExp('^' + prefix + '-(\\d+)$', 'i');
     return prefix + '-' + (same.reduce((m, l) => { const x = String(l.load_code).match(re); return x ? Math.max(m, Number(x[1])) : m; }, 0) + 1);
   }
@@ -691,7 +716,7 @@
       + (showFx ? '<div class="form-field full"><label for="glNewFx">نرخی 1 دۆلار بە دینار</label>'
         + '<input id="glNewFx" class="field" dir="ltr" inputmode="decimal" aria-describedby="glFxHelp" value="' + esc(String(suggestedFx)) + '">'
         + '<small id="glFxHelp" class="muted">' + (S.loads.length ? 'ئەمە نرخی دوایین بارە. پێش تۆمارکردن بیپشکنە.' : 'ئەمە نرخی بنەڕەتیی سیستەمە. نرخی ئەمڕۆ بپشکنە.') + '</small></div>' : '')
-      + '</div><p class="muted gl-hint" data-route-hint></p>'
+      + '</div><p class="muted gl-hint" data-route-hint></p><p class="gl-coverage" data-route-coverage role="status"></p>'
       + '<div class="gl-dup" role="alert" data-create-error hidden></div>'
       + '<button class="btn" type="button" data-review-list hidden>نوێکردنەوەی لیستی بارەکان</button>'
       + '<div class="modal-foot"><button class="btn primary" data-save>کردنەوە</button><button class="btn primary" data-open-used hidden></button><button class="btn" data-close>پاشگەزبوونەوە</button></div>');
@@ -708,11 +733,25 @@
       if (l) code.setAttribute('aria-invalid', 'true'); else code.removeAttribute('aria-invalid');
     };
     other.addEventListener('click', () => { const l = used(); closeModal(); if (l) openLoad(l.id).catch(fail); });
+    let coverage;
+    const routeInfo = m.querySelector('[data-route-coverage]');
+    const showCoverage = () => {
+      const row = coverage?.get(sel.value);
+      routeInfo.hidden = Boolean(row?.types);
+      routeInfo.textContent = uiText(row?.types ? '' : coverage === undefined ? 'نرخی ڕێگاکە دەپشکنرێت…'
+        : !row ? coverageFailed : row.estimates ? estimateOnly : noTariff);
+      routeInfo.classList.toggle('gl-rate-warning', coverage !== undefined && !row?.types);
+    };
+    void coverageFor(actor).then(result => {
+      if (!m.isConnected || actor !== window.gcStaffIdentity?.id) return;
+      coverage = result;
+      showCoverage();
+    });
     const sync = () => {
       const [origin, mode] = sel.value.split('/');
       code.value = suggestCode(origin, mode);
-      hint.textContent = (mode === 'sea' ? 'نرخی ئەم بارە بە CBM (مەتری سێجا) دەژمێردرێت. ' : 'نرخی ئەم بارە بە کیلۆ دەژمێردرێت. ')
-        + 'تێچوی بار لە لیستی نرخی ' + routeText({ origin, mode }) + ' دادەنرێت و دواتر دەگۆڕدرێت.';
+      hint.textContent = uiText(mode === 'sea' ? 'نرخی ئەم بارە بە CBM (مەتری سێجا) دەژمێردرێت.' : 'نرخی ئەم بارە بە کیلۆ دەژمێردرێت.');
+      showCoverage();
       checkCode();
     };
     sync();
@@ -2062,12 +2101,48 @@
     const options = allRoutes().map(route => '<option value="' + route.origin + '/' + route.mode + '">' + esc(routeText(route)) + '</option>').join('');
     const m = modal('نرخەکان', '<div class="gl-rates">'
       + '<label class="gl-price-route"><span>ڕێگا</span><select class="field" data-rate-route>' + options + '</select></label>'
-      + '<p role="status" data-rate-status></p><div data-price-list></div></div>', { wide: true });
+      + '<p class="gl-coverage" role="status" data-rates-coverage></p><p role="status" data-rate-status></p><div data-price-list></div></div>', { wide: true });
     const route = m.querySelector('[data-rate-route]'), list = m.querySelector('[data-price-list]');
     const message = m.querySelector('[data-rate-status]');
     const active = () => m.isConnected && actor === window.gcStaffIdentity?.id;
     let current, edit = false, busy = false, section = 'regular';
     const unitRoute = (origin, mode) => origin + '/' + mode;
+    let coverage;
+    const coverageNote = m.querySelector('[data-rates-coverage]');
+    const updateCoverage = () => {
+      if (coverage === undefined) return;
+      let missing = 0;
+      let complete = true;
+      for (const opt of route.options) {
+        const [origin,mode] = opt.value.split('/');
+        const row = coverage?.get(opt.value);
+        if (!row) complete = false;
+        if (row?.types === 0) missing++;
+        const short = !row ? '' : row.types ? ' · ' + row.types : ' · ' + uiText('بێ نرخی کارگۆ');
+        opt.textContent = uiText(routeText({origin,mode})) + short;
+      }
+      const here = coverage?.get(route.value);
+      const note = !complete ? coverageFailed : missing
+        ? uiText('ڕێگای بێ نرخی کارگۆ') + ' · ' + missing + ' / ' + route.options.length
+        : uiText('هەموو ڕێگاکان نرخی کارگۆیان هەیە.');
+      coverageNote.textContent = uiText(note) + (here && !here.types && here.estimates ? ' · ' + uiText(estimateOnly) : '');
+      coverageNote.classList.toggle('gl-rate-warning', !complete || here?.types === 0);
+    };
+    // A route sheet loaded or saved more recently is authoritative.
+    const edits = new Map();
+    const noteSheet = r => {
+      const key = unitRoute(r.origin,r.mode);
+      const types = r.types.filter(t=>t.is_active !== false).length;
+      edits.set(key,types);
+      if (coverage?.has(key)) coverage.get(key).types = types;
+      updateCoverage();
+    };
+    void coverageFor(actor).then(result => {
+      if (!active()) return;
+      coverage = result;
+      for (const [key,types] of edits) if (coverage?.has(key)) coverage.get(key).types = types;
+      updateCoverage();
+    });
     const report = (msg = '', bad = false) => {
       message.classList.toggle('gl-rate-warning', bad);
       message.textContent = uiText(msg);
@@ -2108,6 +2183,7 @@
       }
       const query = skip && list.querySelector('[data-special-search]')?.value;
       current = r;
+      noteSheet(r);
       list.innerHTML = rateSheet(r, edit);
       select(section);
       for (const form of list.querySelectorAll('form')) {
@@ -2144,6 +2220,7 @@
       } catch {
         if (!active()) return;
         if (current) route.value = unitRoute(current.origin, current.mode);
+        updateCoverage();
         report('نرخەکان بار نەکران. دووبارە هەوڵ بدە.', true);
         if (!current) list.innerHTML = '<button type="button" class="btn" data-retry>دووبارە هەوڵ بدە</button>';
       } finally { lock(false); }

@@ -11,7 +11,7 @@ const base = {
 };
 const dispatch = '2026-11-21T22:51:32.197Z';
 const shipments = [
-  { ...base, id: 'a', tracking_id: 'GC-A', transport_mode: 'air', dispatched_at: dispatch,
+  { ...base, id: 'a', updated_at:'2026-12-27T01:02:03.887788Z', tracking_id: 'GC-A', transport_mode: 'air', dispatched_at: dispatch,
     customer_goods_count: 2, cargo_item_count: 2, cargo_piece_count: 8, cargo_carton_count: 3,
     cargo_contents: ['Keyboard', 'Radio'], cargo_description: 'ئامێر' },
   { ...base, id: 'b', tracking_id: 'GC-B', type: 'land', status: 'customs' },
@@ -142,7 +142,7 @@ try {
   await p.locator('[data-remove-cargo-item]').last().click();
   await control('cargo_description').fill('کەرەستەی نوێ');
   await save();
-  assert.deepEqual(changes.at(-1), { id: 'a', cargo_description: 'کەرەستەی نوێ' });
+  assert.deepEqual(changes.at(-1), { id: 'a', expected_updated_at:'2026-12-27T01:02:03.887788Z', cargo_description: 'کەرەستەی نوێ' });
   assert.equal(shipments[0].dispatched_at, dispatch);
   assert.equal(await p.locator('#shipmentSearch').inputValue(), 'Radio');
   assert.equal(await p.locator('[data-places-back]').count(), 1);

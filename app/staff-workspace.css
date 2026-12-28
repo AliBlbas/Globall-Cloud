@@ -2325,3 +2325,15 @@
     .ws-staff #view #financeTop .fin-daily-actions .btn {font-size:13px!important;padding:8px 5px!important}
   }
 }
+
+.ws-staff #view #activeFxWarning {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:center;
+  padding:14px 16px!important;margin-block:12px!important;border-inline-start:4px solid #cd8719!important;
+}
+.ws-staff #view #activeFxWarning p{margin:0!important;line-height:1.65!important;font-size:14px!important}
+.ws-staff #view #activeFxWarning .actions{display:flex;flex-wrap:wrap;gap:8px}
+.ws-staff #view #activeFxWarning bdi{font-variant-numeric:tabular-nums;font-weight:750}
+@media(max-width:680px){
+  .ws-staff #view #activeFxWarning{grid-template-columns:minmax(0,1fr)}
+  .ws-staff #view #activeFxWarning .actions{justify-content:flex-start}
+}

@@ -317,26 +317,6 @@ async function post(a: any, action: string, d: any) {
     await audit(a, `pricing.${action.replace('pricing_', '')}`, id, { patch })
     return { rate: row }
   }
-  if (action === 'fx_set') {
-    if (!['super_admin', 'admin', 'accountant'].includes(a.role)) throw new Error('Pricing permission required')
-    const rate = num(d.usd_to_iqd)
-    if (rate === null || rate <= 0) throw new Error('Invalid USD/IQD rate')
-    const { data: row, error } = await a.db.from('exchange_rates').insert({
-      usd_to_iqd: rate,
-      rate,
-      base_currency: 'USD',
-      quote_currency: 'IQD',
-      source: txt(d.source) || 'manual',
-      effective_on: new Date().toISOString().slice(0, 10),
-      effective_from: new Date().toISOString().slice(0, 10),
-      is_active: true,
-      updated_by: a.staff.id,
-      updated_at: new Date().toISOString(),
-    }).select('*').single()
-    if (error) throw error
-    await audit(a, 'fx.update', row.id, { rate })
-    return { rate: row }
-  }
   if (action === 'shipment_update') {
     if (
       !['super_admin', 'admin', 'operations', 'warehouse', 'warehouse_china', 'warehouse_uae', 'warehouse_erbil']
@@ -475,33 +455,6 @@ async function post(a: any, action: string, d: any) {
     const u = await a.db.from('staff_alerts').update({ read_by: readBy }).eq('id', id)
     if (u.error) throw u.error
     return { ok: true }
-  }
-  if (action === 'finance_create' || action === 'finance_update') {
-    if (!WRITE_FINANCE.has(a.role)) throw new Error('Finance permission required')
-    if (action === 'finance_create') {
-      const amount = num(d.amount_usd)
-      if (amount === null || amount < 0) throw new Error('Invalid finance amount')
-      const { data: row, error } = await a.db.from('finance_transactions').insert({
-        type: txt(d.type) || 'income',
-        gc_code: gc(d.gc_code),
-        amount_usd: amount,
-        created_at: txt(d.created_at) || new Date().toISOString(),
-      }).select('*').single()
-      if (error) throw error
-      await audit(a, 'finance.create', row.id, { type: row.type, amount_usd: amount })
-      return { transaction: row }
-    }
-    const id = txt(d.id)
-    const amount = num(d.amount_usd)
-    if (!id || amount === null || amount < 0) throw new Error('Invalid finance data')
-    const { data: row, error } = await a.db.from('finance_transactions').update({
-      type: txt(d.type) || 'income',
-      gc_code: gc(d.gc_code),
-      amount_usd: amount,
-    }).eq('id', id).select('*').single()
-    if (error) throw error
-    await audit(a, 'finance.update', id, { amount_usd: amount })
-    return { transaction: row }
   }
   if (action === 'staff_chat_send' || action === 'customer_chat_send') {
     if (
@@ -645,6 +598,11 @@ Deno.serve(async (req) => {
         error: 'Use the customer directory and verified activation flow',
         code: 'account_admin_required',
       }, 410)
+    }
+    if (['fx_set', 'finance_create', 'finance_update'].includes(action)) {
+      // No parallel ledger or currency write path. The staff app already
+      // uses the current pricing and finance forms for these operations.
+      return json(req, { error: 'Use the current staff forms', code: 'finance_workspace_required' }, 409)
     }
     return json(req, await post(a, action, body?.data || {}))
   } catch (e) {

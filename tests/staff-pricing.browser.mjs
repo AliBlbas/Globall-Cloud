@@ -13,6 +13,9 @@ rates[4].effective_to = '2021-01-01';
 rates[6].effective_from = '2099-01-01';
 rates[7].currency = 'AED';
 const exchange_rates = [{ id: 'fx', source: 'M'.repeat(80), usd_to_iqd: 1500, effective_on: '2026-10-01' }];
+exchange_rates.push(...[1505,1690,1505].map(usd_to_iqd=>({source:'test',base_currency:'USD',quote_currency:'IQD',usd_to_iqd,is_active:true})),
+  {rate:9876,base_currency:'USD',quote_currency:'IQD',is_active:false},
+  {rate:9988,base_currency:'AED',quote_currency:'IQD',is_active:true});
 const quotes = [], edits = [];
 let incomplete = true, invalidQuote = false, invalidSave = false;
 const api = (url, request) => {
@@ -43,12 +46,16 @@ try {
   const cards = p.locator('#rateCards .rate-card');
   const resize = width => p.setViewportSize({ width, height: width < 375 ? 568 : 844 });
   const fit = async width => {
-    const clipped = await p.locator('html, #view, #pricingWorkspace, .rate-card, .rate-line, .rate-filters, .rate-inputs, .exchange-rows, .gc-modal-body, .rate-form, .modal-foot')
+    const clipped = await p.locator('html, #view, #pricingWorkspace, #activeFxWarning, .rate-card, .rate-line, .rate-filters, .rate-inputs, .exchange-rows, .gc-modal-body, .rate-form, .modal-foot')
       .evaluateAll(nodes => nodes.filter(n => n.clientWidth && n.scrollWidth > n.clientWidth + 1)
         .map(el => [el.id || el.className || el.tagName, el.scrollWidth, el.clientWidth]));
     assert.deepEqual(clipped, [], 'Clipping at width ' + width + ': ' + JSON.stringify(clipped));
   };
   await cards.first().waitFor();
+  assert.equal(await p.locator('#activeFxWarning bdi').count(),2);
+  await p.locator('#checkFxHistory').click();
+  assert.equal(await p.evaluate(()=>document.activeElement?.id),'exchangeHeading');
+  assert.equal(edits.length,0);
   assert.equal(await cards.count(), 24);
   assert.equal(await p.locator('[data-edit-rate]').evaluateAll(nodes => new Set(nodes.map(n => n.dataset.editRate)).size), 24);
   for (const i of [2, 3, 4, 6, 7]) assert.equal(await cards.nth(i).locator('[data-use-rate]').count(), 0);

@@ -876,6 +876,28 @@ ok('cargo line removal by a manager also removes its photos', r.status===200 && 
   delete fixtures.__dbError
   reset()
 }
+{
+  for (const [codes, expected] of [[['28-12-2026'],'1'],[['48-52','28-12-2026'],'53'],[['54','2026/12/29','DXB-LAND-2026-60'],'55']]) {
+    reset()
+    fixtures.cargo_loads = codes.map((load_code,i)=>({...fixtures.cargo_loads[i],load_code}))
+    const opened=await post('warehouse_uae',{action:'create_load',data:{}})
+    ok('cargo dates and custom names do not advance the load counter '+expected,opened.status===200 && fixtures.__writes.find(w=>w.table==='cargo_loads')?.v.load_code===expected, JSON.stringify(opened.body))
+  }
+  reset()
+  fixtures.gc_rate_cards=[{origin:'usa',mode:'air',is_active:true}]
+  fixtures.cargo_rate_card.push({origin:'usa',mode:'air',item_type:'OLD',is_active:false})
+  const report=await get('accountant','view=rate_coverage')
+  const usa=report.body.routes?.find(x=>x.origin==='usa')
+  ok('cargo readiness separates estimates from active tariffs',report.status===200 && report.body.routes?.length===6 && usa?.types===0 && usa?.estimates===1 && report.body.routes.find(x=>x.mode==='land').types===2,JSON.stringify(report.body))
+  const local=await get('warehouse_uae','view=rate_coverage')
+  ok('cargo readiness for a yard contains only type counts on assigned routes',local.body.routes?.length===3 && local.body.routes.every(x=>x.origin==='dubai' && Object.keys(x).sort().join(',')==='mode,origin,types'),JSON.stringify(local.body))
+  ok('drivers do not receive price coverage', (await get('driver','view=rate_coverage')).status===403)
+  fixtures.__dbError='cargo_rate_card'
+  const failed=await get('admin','view=rate_coverage')
+  ok('read failure is not a list of missing prices',failed.status>=500 && failed.body.routes===undefined,JSON.stringify(failed.body))
+  delete fixtures.__dbError
+  delete fixtures.gc_rate_cards
+}
 reset(); r = await post('warehouse_uae', { action:'create_load', data:{} })
 { const w = fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v
   ok('cargo new load gets the next number and the carrier prices of the price list', r.status===200 && w?.load_code==='55' && w.carrier_rates.SHEIN===1.25 && w.carrier_rates.IHERB===8 && w.fx_iqd_per_usd===1680, JSON.stringify([r, w])) }

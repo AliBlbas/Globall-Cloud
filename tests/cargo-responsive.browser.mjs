@@ -347,6 +347,25 @@ try {
   });
   await first.locator('[data-new-load]').click();
   assert.equal(await first.inputValue('#glNewCode'), '1');
+  const coverageNote = first.locator('#glModal [data-route-coverage]');
+  await coverageNote.waitFor({state:'hidden'});
+  await first.selectOption('#glNewRoute','dubai/air');
+  assert.match(await coverageNote.innerText(),/Only an estimate/);
+  await first.selectOption('#glNewRoute','dubai/sea');
+  assert.match(await coverageNote.innerText(),/no cargo rate/);
+  await first.selectOption('#glNewRoute','dubai/land');
+  await coverageNote.waitFor({state:'hidden'});
+  const suggestions=await first.evaluate(()=>{
+    const kit=window.gcCargoKit;
+    const prior=kit.state.loads;
+    try {
+      kit.state.loads=[{origin:'dubai',mode:'land',load_code:'28-12-2026'}];
+      const first=kit.suggestCode('dubai','land');
+      kit.state.loads.push({origin:'dubai',mode:'land',load_code:'48-52'});
+      return [first,kit.suggestCode('dubai','land')];
+    } finally {kit.state.loads=prior;}
+  });
+  assert.deepEqual(suggestions,['1','53']);
   assert.equal(await first.inputValue('#glNewFx'), '1680');
   await first.fill('#glNewFx', '۱٬۵۰۰');
   await first.click('#glModal [data-save]');

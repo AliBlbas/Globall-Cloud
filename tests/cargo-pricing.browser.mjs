@@ -74,6 +74,9 @@ async function checkRates(page) {
   const open = page.locator('#view [data-rates]').first();
   await open.click();
   await cost.waitFor();
+  await dialog.locator('[data-rates-coverage]').filter({hasText:/Routes without cargo rates/}).waitFor();
+  assert.match(await dialog.locator('[data-rates-coverage]').innerText(),/5\s*\/\s*6/);
+  assert.match(await route.locator('option[value="usa/air"]').textContent(), /No cargo rate/);
   const reads = rateReads;
   assert.equal(await difference.textContent(),'0.25$');
   for (const width of [320,390,1240]) {
