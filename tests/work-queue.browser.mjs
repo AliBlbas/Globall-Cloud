@@ -393,6 +393,7 @@ try {
   assert.equal(hits.length,0);
   const load='7a1f0000-0000-4000-8000-000000000053'; // cargoLoadsMock returns load 53
   await openLoad(p,load);
+  await p.locator('[data-work-load] > .ws-more-tools').click(); // one of the tools under "More" on a phone
   await p.locator('[data-work-load] [data-tool="work-queue"]').click();
   await ready();
   assert.equal(calls.at(-1).load_id,load);
