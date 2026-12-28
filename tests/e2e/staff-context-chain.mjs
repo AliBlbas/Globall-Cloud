@@ -35,7 +35,8 @@ try {
    if (r.request().method()==='POST' && name!=='staff-auth-verify') writes.push(name)
    const body=name==='staff-auth-verify'?{authorized:true,staff:{id,email:'fixture@example.invalid',full_name:'Staff fixture',role,branch:'dubai',is_active:true}}:
      kind==='customers'?{items:[{id,auth_user_id:null,is_active:true}]}:
-     kind==='alerts'?{items:[{id,title:'ناردنی مانیفێستی ستاف',body:'ئاگادارییەکی ساختەی درێژ بۆ تاقیکردنەوەی خوێندنەوە لە مۆبایل',read_by:[]}]}:
+     kind==='alerts'?{items:[{id,title:'ناردنی مانیفێستی ستاف',body:'ئاگادارییەکی ساختەی درێژ بۆ تاقیکردنەوەی خوێندنەوە لە مۆبایل',read_by:[]},
+       {id:other,title:'ئاگاداریی دووەم',body:'ستاف',read_by:[]}]}:
      kind==='shipment'?{shipment,events:[],packages:[],cargo_items:[],receipts:[]}:
      kind==='invoice_options'?{items:[shipment,{id:other,customer_name:'Other shipment'}],exchange_rate_usd_iqd:1680}:
      name==='finance-control'?{transactions:[],customers:[],company_costs:[],summary:{}}:{items:[]}
@@ -43,9 +44,13 @@ try {
  })
  await page.goto('http://127.0.0.1:8171/staff-os-v5.html?staff_login=success')
  await page.locator('#gcStaffMobileDock').waitFor({timeout:20000})
+ // Both roles see alerts. The unlinked-account feed is reserved for super admins.
+ // Follow the mobile dashboard's notice to reveal the follow-up panel.
+ await page.locator('.ws-notice').click()
  const followups=page.locator('#view .gc-followup-action')
  await followups.first().waitFor()
- assert(await followups.count()>=2)
+ assert.equal(await followups.count(),2)
+ assert.deepEqual(await followups.evaluateAll(rows=>rows.map(row=>row.dataset.focusAlert).sort()),[id,other].sort())
  await page.waitForFunction(()=>Array.from(document.styleSheets).some(s=>s.href?.includes('gc-staff-command-deck-20261023.css')))
  for(const row of await followups.all()) {
    const layout=await row.evaluate(el=>({row:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,text:el.querySelector('.gc-followup-copy').getBoundingClientRect().width,display:getComputedStyle(el).display}))
