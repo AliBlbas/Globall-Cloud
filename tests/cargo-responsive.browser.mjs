@@ -38,6 +38,13 @@ try {
   await land.waitFor();
   const more = page.locator('.ws-more-tools');
   const reports = page.locator('#ws-cargo-extra');
+  const checkToolOrder = async () => {
+    await reports.locator('[data-tool=scan-test]').waitFor({state:'attached'});
+    const order=await reports.locator(':scope > button').evaluateAll(nodes=>nodes.map(b=>b.dataset.tool || b.dataset.op || b.dataset.biz));
+    assert.deepEqual(order.slice(-2), ['inventory','scan-test'], 'Inventory and reader test stay together after the cargo actions');
+    assert.equal(new Set(order).size,order.length,'Do not duplicate controls on reload');
+  };
+  await checkToolOrder();
   // A language may load its messages first (scripts/locale-split.mjs).
   const lang = async code => {
     await page.locator('[data-site-lang]:visible').selectOption(code);
@@ -175,6 +182,7 @@ try {
   assert.equal(await page.locator('.ws-photo-source,a[href*="/staff-photos/credits"]').count(),0);
   await checkFrames(1);
   assert.equal(await reports.locator('[data-tool=inventory],[data-tool=scan-test]').count(),2);
+  await checkToolOrder();
   assert.ok(await page.locator('.gl-ops [data-tool=erbil-requests]').isVisible());
   await noOverflow('Erbil inbound');
   await tab('manifest');

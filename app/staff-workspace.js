@@ -477,7 +477,9 @@
       // The warehouse keeps a direct inventory entry. On a load list,
       // diagnostics and stock reports share the existing reports disclosure.
       const stock=root.querySelectorAll(':scope > .section-head .actions > :is([data-tool="inventory"],[data-tool="scan-test"])');
-      group.append(...stock,...extra);
+      // Match GCTools.mount when the inventory scripts register after the
+      // disclosure is built. Keep the same visual order and keyboard order.
+      group.append(...extra,...stock);
       bar.append(more,group);
     }
     cargoLabels(root);
