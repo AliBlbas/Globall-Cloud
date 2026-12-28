@@ -28,6 +28,10 @@ const finance={kind:'finance',summary:{},customers:[],transactions:[],company_co
 try {
   const {page,context,errors,seen}=await staffPage(browser,{tab:'overview',overrides:{
     'fn:finance-control':finance,'fn:finance-control/':finance,
+    'fn:account-admin/':{items:[
+      {action:'cargo.erbil_scanned',created_at:'2026-12-23T09:00:00Z',staff_name:'Customer',target_id:'GC-100',details:'Sample'},
+      {action:'cargo.load_updated',created_at:'2026-12-18T05:00:00Z',details:{note:'<box> checked '+ 'x'.repeat(130)}},
+    ]},
   }});
   const listReads=()=>seen.filter(s=>s.includes('/cargo-loads?view=loads')).length;
   await page.locator('.ws-row').first().waitFor();
@@ -106,6 +110,54 @@ try {
   assert.ok(await invite.isHidden());
   await page.locator('.customer-control-hero .ws-fold').click();
   assert.ok(await invite.isVisible());
+  // Some account actions are inserted after #customerScanner. They must not
+  // compress the hint into a vertical strip beside the expanded controls.
+  const customerBar=page.locator('.customer-control-hero');
+  await customerBar.locator('[data-gco-open=phones]').waitFor();
+  for (const [width,lang] of [[375,'ckb'],[1024,'ar'],[901,'en'],[1280,'en']]) {
+    await page.setViewportSize({width,height:844});
+    await setSiteLanguage(page,lang);
+    await fits(page,'.customer-control-hero, .customer-control-hero .btn');
+    const hint=await customerBar.locator('[data-directory-hint]').boundingBox();
+    assert.ok(hint.width>=128 && hint.height<100, 'Customer hint must stay legible at '+width);
+  }
+  const logReads=()=>seen.filter(s=>s.includes('account-admin/?kind=log')).length;
+  const beforeLog=logReads(); // Overview already read the recent actions card.
+  await page.locator('.gc-side [data-tab=activity]').click();
+  const search=page.locator('#auditSearch');
+  const log=page.locator('#auditRows');
+  const moreDetails=log.locator('details');
+  await moreDetails.waitFor();
+  await fits(page,'.ws-history, #auditRows td');
+  assert.equal(await moreDetails.evaluate(el=>el.open),false);
+  for (const [width,lang,label,month] of [
+    [320,'en','Scanned in Erbil','December'],
+    [375,'ar','مسح في أربيل','كانون الأول'],
+    [390,'ckb','لە هەولێر سکان کرا','کانوونی یەکەم'],
+  ]) {
+    await page.setViewportSize({width,height:844});
+    await setSiteLanguage(page,lang);
+    await log.locator('.pill').filter({hasText:label}).waitFor();
+    await log.locator('tr').first().getByText(month,{exact:false}).waitFor();
+    await search.fill(label);
+    await log.locator('.pill').filter({hasText:label}).waitFor();
+    assert.equal(await log.locator('tr').count(),1);
+    assert.equal(await log.locator('td:nth-child(2) bdi').innerText(),'Customer');
+    await fits(page,'.ws-history, #auditRows td');
+    await search.fill('CHECKED');
+    await moreDetails.locator('bdi').waitFor();
+    assert.ok(await moreDetails.evaluate(el=>el.open));
+    assert.match(await moreDetails.innerText(),/<box>/);
+    assert.equal(await log.locator('box').count(),0);
+    await fits(page,'.ws-history, #auditRows details');
+    await search.fill('missing-example');
+    await log.locator('.empty').waitFor();
+    await fits(page,'.ws-history, #auditRows .empty');
+    await search.fill('');
+    await moreDetails.waitFor();
+  }
+  assert.equal(logReads(),beforeLog+1,'History should filter in memory');
+  await page.setViewportSize({width:1280,height:844});
   await page.locator('.gc-side [data-tab=finance]').click();
   await page.locator('#newFinance').waitFor();
   const backup=page.locator('#finBackupBtn');
