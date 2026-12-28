@@ -298,6 +298,7 @@ try {
     data.inbox = { customer: data.profile.id, filter: 'all', before: null, total: 3, unread: 3, cargo: 3, next: null };
     const run = await portal({ data, hash: '#notifications' }), { page } = run;
     const list = page.locator('#notificationList');
+    await list.locator('article').first().waitFor();
     for (const [lang, width, texts] of [['ar', 320, ['غادرت شحنتك دبي', 'غادرت شحنتك الصين', 'غادرت شحنتك أمريكا', 'الشحنة 54']], ['en', 390, ['Your load left Dubai', 'Your load left China', 'Your load left the USA', 'Load 54']], ['ckb', 390, ['بارەکەت لە دوبەی بەڕێکەوت', 'بار 54']]]) {
       await page.setViewportSize({ width, height: 844 });
       await setSiteLanguage(page, lang);

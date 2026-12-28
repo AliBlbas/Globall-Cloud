@@ -1210,8 +1210,8 @@
     : entry.kind === 'shipment' ? goodsNames(entry.cargo.length ? entry.cargo.map((row) => row.item_name) : [entry.shipment.cargo_description])
     : uiText('پسوولەی کۆگا');
   const lineCartons = (line) => Number(line.boxes || 0) + Number(line.shared_cartons || 0);
-  // Two kinds of goods can lie in one carton. Then the cartons of a load cannot be added up from its lines.
-  const totalCartons = (lines) => lines.filter((line) => Number(line.shared_cartons) > 0).length > 1 ? 0 : sum(lines, lineCartons);
+  // Several kinds of goods can lie in one carton. One line of the load counts it, the others only name it as shared.
+  const totalCartons = (lines) => sum(lines, (line) => line.boxes) || Math.max(0, ...lines.map(lineCartons));
   const entryCartons = (entry) => entry.kind === 'load' ? totalCartons(entry.shown)
     : entry.kind === 'shipment' ? Number(entry.shipment.box_count || entry.shipment.carton_count) || 0
     : Math.max(1, Number(entry.receipt.carton_count || entry.receipt.cartons?.length || 1));

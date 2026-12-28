@@ -342,6 +342,22 @@ try {
     await done(run);
   }
   {
+    // Several kinds in one carton: one line counts it, the others only name it. It is one carton.
+    const mixed = [line('MIX', 'x1', { boxes: 3 }), line('MIX', 'x2', { boxes: 0, shared_cartons: 1 }), line('MIX', 'x3', { boxes: 2, shared_cartons: 1 })];
+    for (const [lines, cartons] of [[mixed.slice(0, 2), 3], [mixed, 5], [[mixed[1], line('MIX', 'x4', { boxes: 0, shared_cartons: 1 })], 1]]) {
+      const run = await portal({ data: only(lines), hash: '#load/MIX' }), { page } = run;
+      const body = page.locator('#loadBody');
+      await body.locator('.load-steps').waitFor();
+      const facts = await body.locator('.load-facts').first().locator('div').evaluateAll(all => all.map(d => d.textContent.replace(/\s+/g, ' ').trim()));
+      assert.ok(facts.some(f => f.replace(/\s/g, '') === 'کارتۆن' + cartons), cartons + ' cartons in ' + JSON.stringify(facts));
+      await page.evaluate(() => { location.hash = '#cargo'; });
+      const card = page.locator('#shipmentList [data-load="load/MIX"]');
+      await card.waitFor();
+      assert.match(await words(card), new RegExp('(^|\\D)' + cartons + ' کارتۆن'));
+      await done(run);
+    }
+  }
+  {
     // A shipment entered by staff and a warehouse receipt open the same kind of page.
     const data = customerPayload();
     data.documents = [{ id: 'doc1', shipment_id: data.shipments[0].id, document_type: 'invoice', title: 'packing-list.pdf', created_at: '2026-12-03T08:00:00Z' }];

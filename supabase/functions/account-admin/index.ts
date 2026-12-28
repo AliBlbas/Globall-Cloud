@@ -1311,17 +1311,19 @@ async function customerGoods(client: SupabaseClient) {
     everyRow(() => client.from('cargo_loads').select('id,status,origin').order('id'))])
   // Until a load leaves, its goods are in the warehouse it leaves from.
   const loadPlace = new Map(loads.map((l) => [String(l.id), ['shipped', 'arrived', 'closed'].includes(String(l.status)) ? 'way' : String(l.origin)]))
-  const goods = new Map<string, { newest: string, here: boolean, places: Map<string, { place: string, cartons: number, pieces: number }> }>()
+  const goods = new Map<string, { newest: string, here: boolean, places: Map<string, Map<string, { cartons: number, shared: number, pieces: number }>> }>()
   for (const line of [...open, ...delivered]) {
     const id = String(line.directory_customer_id)
     const place = line.delivered_at ? 'delivered' : line.erbil_arrived_at || Number(line.scanned) > 0 ? 'erbil' : loadPlace.get(String(line.load_id)) ?? 'dubai'
     const own = goods.get(id) ?? { newest: '', here: false, places: new Map() }
-    const sum = own.places.get(place) ?? { place, cartons: 0, pieces: 0 }
-    const cartons = Number(line.physical_boxes || 0) + Number(line.shared || 0)
-    if (cartons > 0) sum.cartons += cartons
-    else if (Number(line.pieces) > 0) sum.pieces += Number(line.pieces)
-    else sum.cartons += Number(line.expected || 0)
-    own.places.set(place, sum)
+    const loadsHere = own.places.get(place) ?? new Map()
+    const part = loadsHere.get(String(line.load_id)) ?? { cartons: 0, shared: 0, pieces: 0 }
+    // Several kinds of goods can lie in one carton: one line of the load counts it, the others only name it as shared.
+    const cartons = Number(line.physical_boxes || 0), shared = Number(line.shared || 0)
+    if (cartons > 0 || shared > 0) { part.cartons += cartons; part.shared = Math.max(part.shared, shared) }
+    else if (Number(line.pieces) > 0) part.pieces += Number(line.pieces)
+    else part.cartons += Number(line.expected || 0)
+    own.places.set(place, loadsHere.set(String(line.load_id), part))
     if (String(line.created_at) > own.newest) own.newest = String(line.created_at)
     if (place !== 'delivered') own.here = true
     goods.set(id, own)
@@ -1363,7 +1365,10 @@ async function listInvites(client: SupabaseClient, payload: JsonRecord) {
       shared_phone: shared.has(importPhone(c.whatsapp_phone) ?? importPhone(c.phone) ?? ''),
       has_account: Boolean(c.auth_user_id), is_active: c.is_active === true,
       invite: links.get(String(c.id)) ?? null,
-      ...(goods ? { goods: PLACES.flatMap((place) => goods.get(String(c.id))?.places.get(place) ?? []) } : {}),
+      ...(goods ? { goods: PLACES.flatMap((place) => {
+        const parts = [...(goods.get(String(c.id))?.places.get(place)?.values() ?? [])]
+        return parts.length ? [{ place, cartons: parts.reduce((n, p) => n + (p.cartons || p.shared), 0), pieces: parts.reduce((n, p) => n + p.pieces, 0) }] : []
+      }) } : {}),
     })),
   }
 }

@@ -273,6 +273,36 @@ async function withoutGesture() {
   console.log('Without a counted tap the green button opens WhatsApp; quick taps make one link; closing meanwhile loses nothing');
 }
 
+// A link belongs to the number and the code it was made for.
+async function correctedContact() {
+  await started();
+  await openList();
+  await gesture(false);
+  for (const i of [501, 502]) { await send(i).click(); await whatsapp(i).waitFor(); }
+  await closeList();
+  // Meanwhile the customer's window corrects one number; the other customer stays as they are.
+  dir(501).phone = '+9647500000999';
+  await openList();
+  await send(501).waitFor();
+  assert.equal(await whatsapp(501).count(), 0, 'the link made for the old number is not offered');
+  assert.match(await words(row(501).locator('[data-gca-state]')), /هێشتا بەکار نەهاتووە/);
+  await whatsapp(502).click();
+  assert.deepEqual((await handoffs()).map(h => h.to), ['9647500000502'], 'an unchanged customer keeps the link');
+  await send(501).click();
+  await whatsapp(501).waitFor();
+  await whatsapp(501).click();
+  assert.equal((await handoffs()).at(-1).to, '9647500000999');
+  assert.equal(fixtures.customer_activation_links.filter(l => l.directory_customer_id === id(501) && !l.revoked_at).length, 1, 'the old link is closed');
+  await closeList();
+  // The message names the code: a link for another code is not sent either.
+  Object.assign(dir(502), {code: 'GC-9502', gc_code: 'GC-9502', normalized_gc_code: 'GC-9502'});
+  await openList();
+  await send(502).waitFor();
+  assert.equal(await whatsapp(502).count(), 0, 'the link made for the old code is not offered');
+  await finish();
+  console.log('A corrected number or code gets a new link; the old one is never sent again');
+}
+
 async function refusals() {
   await started();
   await openList();
@@ -390,6 +420,23 @@ async function numbers() {
   assert.equal(asked('invite').at(-1).data.confirm_shared, true);
   await finish();
   console.log('A missing number is saved in its row, a changed one is never overwritten and a shared one is asked about by name');
+}
+
+// From the saved phone list one tap goes on to the accounts.
+async function fromPhones() {
+  await started();
+  await page.locator('.customer-control-hero .gc-more').click();
+  await hero('phones').click();
+  await q('[data-gco-paste]').fill('GC-503 0750 000 0503');
+  await q('[data-gco-preview]').click();
+  await q('[data-gco-apply]').waitFor();
+  await answer(true, () => q('[data-gco-apply]').click());
+  await q('[data-gco-to-accounts]').click();
+  await row(503).waitFor();
+  assert.equal(await q('[data-gco-q]').inputValue(), '');
+  assert.equal(await send(503).count(), 1, 'the number that was just saved');
+  await finish();
+  console.log('After the phone list the accounts open with every customer who has goods');
 }
 
 async function search() {
@@ -676,5 +723,5 @@ async function looks() {
 
 try {
   const only = process.env.GC_ONLY;
-  for (const part of [theList, oneTap, theMessage, withoutGesture, refusals, numbers, search, edges, allCustomers, home, looks]) if (!only || only.split(',').includes(part.name)) await part();
+  for (const part of [theList, oneTap, theMessage, withoutGesture, correctedContact, refusals, numbers, fromPhones, search, edges, allCustomers, home, looks]) if (!only || only.split(',').includes(part.name)) await part();
 } finally { await browser.close(); }

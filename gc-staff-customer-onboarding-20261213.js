@@ -603,7 +603,7 @@
         P.page = 0; P.filter = b.dataset.gcoFilter; drawResult(true);
       }));
       box.querySelector('[data-gco-apply]')?.addEventListener('click', () => run(true));
-      box.querySelector('[data-gco-to-accounts]')?.addEventListener('click', openAccounts);
+      box.querySelector('[data-gco-to-accounts]')?.addEventListener('click', () => openAccounts());
     };
 
     async function run(apply) {
@@ -742,10 +742,12 @@
   }
   const forgetOthers = () => { madeBy(window.gcStaffIdentity?.id); };
   window.addEventListener('gc:staff-verified', forgetOthers);
-  // The link of this customer, while the server still counts it as the open one.
+  // The link of this customer, while the server still counts it as the open one. It was made
+  // for one number and one code: a corrected customer needs a new one.
   function keptLink(c) {
     const link = made.links.get(c.id);
-    return link && c.invite?.open && Date.parse(link.expires_at) > Date.now() &&
+    return link && link.phone === c.phone && link.gc_code === c.gc_code &&
+      c.invite?.open && Date.parse(link.expires_at) > Date.now() &&
       Date.parse(link.expires_at) === Date.parse(c.invite.expires_at) ? link : null;
   }
 
