@@ -135,6 +135,90 @@ try {
     await done(run);
   }
 
+  // --- Two choices in quick succession: the later one starts from what the earlier one saved ---------------------------------
+  // The server keeps the whole set, so a choice sent from an old copy would take the other one back.
+  {
+    const off = { in_app_enabled: false, quiet_hours_start: '23:00:00', quiet_hours_end: '07:00:00' };
+    const kept = live => { const { in_app_enabled: notices, quiet_hours_start: from, quiet_hours_end: to } = live.data.notification_preferences; return [notices, from, to]; };
+    const server = (body, live) => {
+      if (body.action === 'update_notification_preferences') live.data = { ...live.data, notification_preferences: { ...body.data } };
+    };
+    // The answer to the first request of this kind comes only when the test says so.
+    const slow = async (page, name, action) => {
+      const seen = { count: 0 }, first = new Promise(resolve => { seen.answer = resolve; });
+      await page.route(`**/functions/v1/${name}*`, async route => {
+        const request = route.request();
+        if (request.method() !== 'POST' || request.postDataJSON().action !== action) return route.fallback();
+        seen.count += 1;
+        if (seen.count === 1) await first;
+        return route.fallback();
+      });
+      return seen;
+    };
+    const until = async (seen, count) => { for (let i = 0; seen.count < count && i < 100; i += 1) await new Promise(resolve => setTimeout(resolve, 50)); assert.equal(seen.count, count); };
+    const hours = async page => {
+      if (!await page.locator('#prefsForm').isVisible()) await row(page, 'quietHours').click();
+      await page.locator('#prefQuietStart').fill('22:00');
+      await page.locator('#prefQuietEnd').fill('08:00');
+      await page.locator('#prefsForm [type=submit]').click();
+    };
+
+    // The hours are still on their way when the notices are switched on.
+    let run = await portal({ data: prefs(off), server: { channel: false }, post: server }), { page, live, alerts } = run;
+    let saves = await slow(page, 'customer-self', 'update_notification_preferences');
+    await hours(page);
+    await until(saves, 1);
+    await page.locator('#inAppOn button').click();
+    await page.waitForTimeout(300);
+    assert.equal(saves.count, 1, 'the second choice waits for the answer to the first');
+    saves.answer();
+    await until(saves, 2);
+    await page.locator('#inAppOn').waitFor({ state: 'hidden' });
+    assert.deepEqual(kept(live), [true, '22:00', '08:00'], 'both choices are kept');
+    await done(run);
+
+    // The hours are still on their way when the alerts are switched on: saved later, they would switch the phone off again.
+    ({ page, live, alerts } = run = await portal({ data: prefs(off), server: { channel: false }, post: server }));
+    saves = await slow(page, 'customer-self', 'update_notification_preferences');
+    await hours(page);
+    await until(saves, 1);
+    await page.locator('[data-alerts-on]').tap();
+    await page.waitForTimeout(500);
+    assert.deepEqual(alerts.consents(), [], 'the phone is entered only after the answer to the first choice');
+    saves.answer();
+    await page.locator('[data-alerts-off]').waitFor();
+    assert.equal(alerts.consents().length, 1);
+    await done(run);
+
+    // The other way round: whoever switches alerts on also gets the notices again, and hours saved right after it keep them.
+    ({ page, live, alerts } = run = await portal({ data: prefs(off), server: { channel: false }, post: server }));
+    const consents = await slow(page, 'business-controls', 'push_consent');
+    await page.locator('[data-alerts-on]').tap();
+    await until(consents, 1);
+    await hours(page);
+    await page.waitForTimeout(300);
+    assert.deepEqual(saved(live), [], 'the hours wait for the phone');
+    live.data = prefs({ ...off, in_app_enabled: true });
+    consents.answer();
+    await page.locator('#prefsMsg.is-success').waitFor();
+    assert.deepEqual(kept(live), [true, '22:00', '08:00']);
+
+    // A choice that fails does not stop the next one.
+    let refuse = true;
+    await page.route('**/functions/v1/customer-self*', route => {
+      if (route.request().method() !== 'POST' || !refuse) return route.fallback();
+      refuse = false;
+      return route.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"unavailable"}' });
+    });
+    await page.locator('#prefsForm [type=submit]').click();
+    await page.locator('#prefsMsg.is-error').waitFor();
+    await page.locator('#quietClear').click();
+    await page.locator('#prefsMsg.is-success').waitFor();
+    assert.deepEqual(kept(live), [true, null, null]);
+    await done(run);
+    console.log('✓ two choices in quick succession are both kept');
+  }
+
   // --- The offer on the home page ----------------------------------------------------------------------------------------------
   {
     const run = await portal({ hash: '#overview' }), { page, offer, alerts, log } = run;
@@ -214,6 +298,7 @@ try {
     data.inbox = { customer: data.profile.id, filter: 'all', before: null, total: 3, unread: 3, cargo: 3, next: null };
     const run = await portal({ data, hash: '#notifications' }), { page } = run;
     const list = page.locator('#notificationList');
+    await list.locator('article').first().waitFor();
     for (const [lang, width, texts] of [['ar', 320, ['غادرت شحنتك دبي', 'غادرت شحنتك الصين', 'غادرت شحنتك أمريكا', 'الشحنة 54']], ['en', 390, ['Your load left Dubai', 'Your load left China', 'Your load left the USA', 'Load 54']], ['ckb', 390, ['بارەکەت لە دوبەی بەڕێکەوت', 'بار 54']]]) {
       await page.setViewportSize({ width, height: 844 });
       await setSiteLanguage(page, lang);

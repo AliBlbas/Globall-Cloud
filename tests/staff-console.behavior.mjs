@@ -198,6 +198,11 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   const reads = []
   let notices = []
   let holdLog = null
+  let customers = {items: [{is_active:true,auth_user_id:null}]}
+  let withGoods = []
+  const accountCalls = []
+  const listeners = new Set()
+  const request = async (...asked) => { accountCalls.push(asked); if (withGoods instanceof Error) throw withGoods; return {ok: true, customers: withGoods} }
   const api = async kind => {
     reads.push(kind)
     if (kind === '?view=account_summary' || kind === 'finance') financeCalls++
@@ -207,18 +212,21 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     if (kind === '?view=account_summary') return {summary}
     if (kind === '?view=loads') return {loads:[{origin:'china',mode:'sea',status:'shipped'}]}
     if (kind === 'alerts') return {items: notices}
-    if (kind === 'customers') return {items: [{is_active:true,auth_user_id:null}]}
+    if (kind === 'customers') return customers
     return kind === 'shipments' ? { items: [{status: 'in_transit'}] } : { items: [] }
   }
   const context = {
     activeTabLoadId: 1, state: { tab: 'overview', staff: { id: 'fixture', role: 'operations' }, data: {} },
-    canViewFinance: () => finance, canViewAudit: () => audit, ops: api, account: api,
+    canViewFinance: () => finance, canViewAudit: () => audit, ops: api, account: api, request, FN: {account: 'account-admin'},
     document: { getElementById: () => view },
     updateBadges() {}, requestAnimationFrame: callback => setImmediate(callback),
-
     loadTab: (...args) => retries.push(args), number: String, money: n => '$' + n,
     errorText: err => err.message, esc: v => String(v).replaceAll('<', '&lt;'),
-    window:{gcCargoKit:{api}}, routeLabel: String,
+    window: {
+      gcCargoKit: {api},
+      addEventListener: (type, listener) => { if (type === 'gc:accounts-changed') listeners.add(listener) },
+      removeEventListener: (type, listener) => { if (type === 'gc:accounts-changed') listeners.delete(listener) },
+    }, routeLabel: String,
     date: () => '16.12.2026', MODES: ['air','land','sea'], modeLabel: String,
   }
   const render = vm.runInNewContext(`${renderer}\nloadOverview`, context)
@@ -277,9 +285,72 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   check('an unavailable finance summary preserves the shipment count without inventing a payment',
     view.innerHTML.includes('gc-dashboard-health') && !view.innerHTML.includes('$0</bdi>') &&
     view.innerHTML.includes('کۆی بارەکان</span><strong>1</strong>'))
-  check('unread notices are distinct from the unlinked-customer warning and data completeness',
+  check('unread notices are distinct from data completeness',
     view.innerHTML.includes('ئاگاداریی نەخوێندراوەی ستاف</span><strong>23</strong>') &&
     view.innerHTML.includes('سەرچاوەی داتا') && !view.innerHTML.includes('100%</strong>'))
+
+  // Most customers never needed an account: only those with goods and no link are work.
+  summary = {...summary, paid_usd:12}
+  notices = []
+  const show = async () => { render(); await flush() }
+  const card = name => view.innerHTML.match(new RegExp(`<section class="card[^"]*${name}[\\s\\S]*?</section>`))?.[0] || ''
+  const calm = () => card('gc-dashboard-priority').includes('هیچ کاری فۆری نییە') && !card('gc-dashboard-priority').includes('<button type="button" class="gc-followup-action"')
+  await show()
+  check('a customer without an account alarms nobody', calm() && !view.innerHTML.includes('پەیوەستکردنی هەژماری کڕیار'))
+  check('the customer card has no red mark for customers without an account',
+    card('gc-customer-bridge-panel').includes('کڕیاری چالاکی بێ هەژمار</span><strong>1</strong>') && !card('gc-customer-bridge-panel').includes('class="pill'))
+  check('only Super Admin asks who still needs an account', accountCalls.length === 0 && listeners.size === 0, JSON.stringify(accountCalls))
+  customers = {items: [{is_active:true,auth_user_id:'a'}, {is_active:false,auth_user_id:null}]}
+  await show()
+  check('the customer card says when every active customer has an account', card('gc-customer-bridge-panel').includes('<span class="pill mint">بەستنەوەکان دروستن</span>'))
+  customers = {items: [{is_active:true,auth_user_id:null}]}
+
+  context.state.staff = {id: 'fixture', role: 'super_admin'}
+  const waiting = (invite = null) => ({id: 'x', goods: [{place:'erbil',cartons:1,pieces:0}], invite})
+  const row = () => view.innerHTML.match(/<button type="button" class="gc-followup-action"[^>]*data-gco-open="accounts"[\s\S]*?<\/button>/)?.[0] || ''
+  withGoods = [waiting(), waiting({open:false,expires_at:'2026-01-01T00:00:00Z'}), waiting({open:true,expires_at:'2099-01-01T00:00:00Z'})]
+  await show()
+  check('Super Admin sees how many customers have goods and no open link, and one tap opens the list',
+    row().includes('data-tone="warn"') && !row().includes('data-jump') && row().includes('<b>هەژمار بۆ کڕیاران</b>') &&
+    row().includes('<small>2 کڕیار کاڵایان هەیە و بەستەری هەژماریان بۆ نەنێردراوە.</small>') && !calm(), row() || card('gc-dashboard-priority').slice(0, 600))
+  check('it asks for the customers with goods only, with a GET: opening the page changes nothing',
+    JSON.stringify(accountCalls) === JSON.stringify([['account-admin', '/?kind=customer&with_goods=1']]) && !reads.includes('customer'), JSON.stringify(accountCalls))
+  // A link was made in the window that is open over the page: read this one source again, nothing else.
+  const audits = auditCalls
+  withGoods = [waiting()]
+  check('the page listens once for new links', listeners.size === 1)
+  for (const listener of [...listeners]) listener()
+  await flush()
+  check('after a new link the number is read again, and only that', row().includes('<small>1 کڕیار کاڵای هەیە و بەستەری هەژماری بۆ نەنێردراوە.</small>') && auditCalls === audits, row())
+  withGoods = Error('Load failed')
+  for (const listener of [...listeners]) listener()
+  await flush()
+  check('a failed second reading leaves the number that was read', row().includes('<small>1 کڕیار') && !view.innerHTML.includes('gc-dashboard-health'))
+  withGoods = []
+  for (const listener of [...listeners]) listener()
+  await flush()
+  check('nobody left: no line', calm())
+  context.state.tab = 'customers'
+  accountCalls.length = 0
+  for (const listener of [...listeners]) listener()
+  check('after leaving the page nothing listens or asks any more', listeners.size === 0 && accountCalls.length === 0)
+  context.state.tab = 'overview'
+  // The page can be newer than the server: that one answers with the whole customer directory.
+  const newer = context.request
+  context.request = async () => ({items: [{id: 'x', auth_user_id: null}, {id: 'y', auth_user_id: null}], kind: 'customer'})
+  await show()
+  check('an older server gives no wrong number', calm() && !view.innerHTML.includes('gc-dashboard-health'))
+  context.request = newer
+  withGoods = Error('Load failed')
+  await show()
+  check('a source that failed is named with the others and makes no number', !row() && view.innerHTML.includes('gc-dashboard-health') && view.innerHTML.includes('<b>هەژمار بۆ کڕیاران</b>'))
+  // Until the answer is here the page does not say that there is nothing to do.
+  let release = () => {}
+  context.request = () => new Promise(resolve => { release = () => resolve({customers: []}) })
+  await show()
+  check('it waits for this source before it says that nothing is to do', !calm() && card('gc-dashboard-priority').includes('لە بارکردندایە'))
+  release(); await flush()
+  check('and says so afterwards', calm())
 }
 
 // ---- The console offers the audit log to exactly the roles account-admin answers
@@ -307,9 +378,11 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
       canViewFinance: () => false,
       openModal: (title,body,footer) => {
         if (!modals.length) check('customer details render the real QR button and a dedicated shipment panel',
-          footer.includes('id="customerQRBtn"') && body.includes('data-profile-activity'))
+          body.includes('id="customerQRBtn"') && body.includes('data-profile-activity'))
         modals.push(title)
+        return { querySelector: selector => ['h2', '[data-customer-edit]', '#customerQRBtn'].includes(selector) ? element(selector) : null }
       },
+      isSuperAdmin: () => false,
       closeModal: () => {},
       finPick: (ckb,ar,en)=>en, finDate:String,
       showProfileActivity: (card,customer)=>{ check('the profile is requested for this customer ID',customer.id===7) },
@@ -322,7 +395,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     vm.runInContext(`${detail}\n${qr}`, context, { filename: 'staff-os-v5-20261017.js' })
     await context.customerDetail(7)
     let clickError = null
-    try { element('customerQRBtn').onclick() } catch (error) { clickError = error }
+    try { element('#customerQRBtn').onclick() } catch (error) { clickError = error }
     check('the QR / Barcode button in customer details opens that customer\'s code',
       !clickError && modals.at(-1) === 'GC Identity · GC-007', clickError ? clickError.message : `modals: ${modals.join(' | ')}`)
   }

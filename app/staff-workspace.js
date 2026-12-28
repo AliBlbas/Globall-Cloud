@@ -8,8 +8,6 @@
     findShort: ['گەڕان بەدوای بەش و بار','ابحث عن قسم أو شحنة','Find loads or tabs'],
     options: ['هەڵبژاردەی زیاتر','خيارات إضافية','More options'],
     filters: ['پاڵاوتن','تصفية','Filters'],
-    accountTools: ['بانگهێشت و هەژمارەکان','الدعوات والحسابات','Invites & accounts'],
-    accountSummary: ['پوختەی هەژمارەکان','ملخّص الحسابات','Account summary'],
     dashboard: ['بەشەکانی داشبۆرد','أقسام لوحة التحكم','Dashboard sections'],
     brief: ['پوختە','ملخّص','Overview'],
     follow: ['بەدواداچوون','متابعة','Follow-up'],
@@ -612,15 +610,12 @@
       }
     }
 
+    // Staff who may not manage accounts have one or two tools here: nothing to fold.
     const customers=view.querySelector(':scope > .customer-control-hero');
-    if (customers) {
-      const bar=customers.querySelector('.actions');
-      if (extra && bar) bar.append(extra);
-      const scan=bar?.querySelector('#customerScanner');
-      if (scan && !bar.querySelector('.ws-fold')) {
-        const invites=!!bar.querySelector('#exportUnlinkedCustomers');
-        scan.after(foldButton(customers,invites?'accountTools':'accountSummary'));
-      }
+    if (customers?.querySelector('#exportUnlinkedCustomers') && !customers.querySelector('.ws-fold')) {
+      const tools=customers.querySelector('.gc-more-tools'), button=foldButton(customers,'moreTools');
+      button.setAttribute('aria-controls',tools.id);
+      tools.before(button);
     }
     const finance=view.querySelector(':scope > #financeTop .actions');
     if (finance && !finance.querySelector('.ws-fold')) {

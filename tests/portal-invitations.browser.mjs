@@ -1,37 +1,14 @@
 // Run both Edge handlers with the local Supabase stub. All directory entries,
 // links and contacts are synthetic. Browser traffic is limited to site assets.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import ts from 'typescript';
 import XLSX from '../vendor/xlsx-0.20.3.full.min.js';
-import {fixtures} from './support/supabase-client-stub.mjs';
-import {linkAssurance} from './support/assurance.mjs';
+import {edgeFunction, fixtures} from './harness/edge-function.mjs';
 import {launchStaffBrowser, setSiteLanguage, staffPage} from './harness/staff-page.mjs';
+import {wrongBadgesIn} from './harness/readable.mjs';
 
-const env = {SUPABASE_URL:'https://example.invalid', SUPABASE_ANON_KEY:'anon-key', SUPABASE_SERVICE_ROLE_KEY:'service-key'};
-let handle;
-globalThis.Deno = {env:{get:key=>env[key]}, serve:handler=>{handle=handler}};
-const edge = async name => {
-  const source = readFileSync(new URL('../supabase/functions/'+name+'/index.ts',import.meta.url),'utf8');
-  const {outputText} = ts.transpileModule(source,{compilerOptions:{target:'ES2022',module:'ES2022'}});
-  const stub = new URL('./support/supabase-client-stub.mjs',import.meta.url);
-  const js = linkAssurance(outputText).replace('npm:@supabase/supabase-js@2',stub.href);
-  assert(!js.includes('npm:'));
-  handle = null;
-  await import('data:text/javascript;base64,'+Buffer.from(js+'\n//# sourceURL='+name+'-fixture.mjs').toString('base64'));
-  assert(handle);
-  return handle;
-};
-const admin = await edge('account-admin'), activation = await edge('customer-activate');
-const request = async (fn, body, actor='super_admin')=>{
-  globalThis.__token=actor;
-  const res=await fn(new Request('https://example.invalid/functions/v1/'+(fn===admin?'account-admin':'customer-activate'),{
-    method:'POST',headers:{origin:'https://globallcloud.com',authorization:'Bearer '+actor,'content-type':'application/json'},
-    body:JSON.stringify(body)
-  }));
-  return {status:res.status, body:await res.json()};
-};
+const admin = await edgeFunction('account-admin'), activation = await edgeFunction('customer-activate');
+const request = (fn, body, actor) => fn(body, actor);
 const staff = (action,data={},actor)=>request(admin,{kind:'customer',action,data},actor);
 const id = i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
 const customer = (i,extra={})=>({
@@ -140,6 +117,14 @@ async function prepare(page) {
 }
 // Same in-memory handler as the invitations. The browser never forwards a file,
 // a phone or an activation request to the production service.
+const everyBadge=async(p,name)=>{
+  const wanted=await p.evaluate(()=>document.documentElement.dataset.gcTheme);
+  for(const theme of ['light','dark'].sort(t=>t===wanted?1:-1)){
+    await p.evaluate(t=>{if(document.documentElement.dataset.gcTheme!==t)document.querySelector('button[data-staff-theme]').click()},theme);
+    await p.waitForFunction(()=>!document.querySelector('#gcoModal').getAnimations({subtree:true}).some(a=>a.effect.getComputedTiming().endTime!==Infinity));
+    assert.deepEqual(await p.evaluate(wrongBadgesIn,'#gcoModal'),[],name+' '+theme);
+  }
+};
 async function checkPhoneReview() {
   setup();
   for(let i=1001;i<=1451;i++)fixtures.customer_directory.push(customer(i,{phone:null}));
@@ -177,6 +162,9 @@ async function checkPhoneReview() {
   await setSiteLanguage(p,'en');
   await p.locator('.customer-control-hero .ws-fold').click();
   await p.locator('[data-gco-open=phones]').first().click();
+  await paste.waitFor();
+  assert.equal(await get('result').evaluate(e=>e.offsetHeight),0,'no empty box before there is a result');
+  assert.equal(await q('.gco-check').first().evaluate(e=>getComputedStyle(e).borderTopWidth),'0px','not the warning box of the payment form');
   await paste.fill('GC-204 +12025550160 / +12025550161\nGC-204,GC-201,+12025550162');
   await check();
   assert.equal(await apply.isDisabled(),true);
@@ -186,6 +174,28 @@ async function checkPhoneReview() {
   await paste.fill('GC-204   0750 123 4567\nGC-201, +971 50 123 4567\n202\t07701234567');
   await check();
   assert.deepEqual(queries.at(-1).rows.map(r=>r.gc_code),['GC-204','GC-201','202']);
+  // New, kept and not found: each has its own colour in both themes.
+  dir(201).phone='+12025550163';
+  await paste.fill('GC-204 0750 123 4567\nGC-201 0750 765 4321\nGC-9999 0750 765 4322');
+  await check();
+  const kinds=await q('.gco-row .pill').evaluateAll(l=>l.map(e=>e.className.replace('pill','').trim()));
+  assert.deepEqual(kinds.sort(),['mint','red','warn']);
+  await everyBadge(p,'phone list');
+  // A table pasted from Excel says which columns it was read from, with the first customer as the proof.
+  const read=get('read'), says=async()=>(await read.innerText()).replace(/\s+/g,' ').trim();
+  assert.ok(await read.isHidden(),'plain lines have no columns');
+  await paste.fill('Name\tCode\tCity\tWhatsApp\nDemo\tGC-204\tErbil\t0750 123 4567\nTest\tGC-201\tDuhok\t0750 765 4321');
+  assert.ok(await read.isVisible());
+  assert.equal(await says(),'GC column 2: GC-204 · Phone column 4: 0750 123 4567');
+  await check();
+  assert.deepEqual(queries.at(-1).rows,[{line:2,gc_code:'GC-204',phone:'0750 123 4567'},{line:3,gc_code:'GC-201',phone:'0750 765 4321'}]);
+  await setSiteLanguage(p,'ckb');
+  assert.equal(await says(),'ستوونی GC 2: GC-204 · ستوونی مۆبایل 4: 0750 123 4567');
+  await setSiteLanguage(p,'en');
+  await paste.fill('0750 123 4567\tGC-204\n0750 765 4321\tGC-201');
+  assert.equal(await says(),'GC column 2: GC-204 · Phone column 1: 0750 123 4567');
+  await paste.fill('Name\tCode\tPhone\tMobile\nDemo\tGC-204\t0750 123 4567\t0750 765 4321');
+  assert.ok(await read.isHidden(),'two phone columns: nothing is claimed');
   const csv=async text=>get('file').setInputFiles({name:'sheet.csv',mimeType:'text/csv',buffer:Buffer.from(text)});
   await csv('\ufeffGC,Name,Phone,Backup\r\n\r\nGC-204,"Demo, ""Quoted"" +12025550163",+12025550162,+12025550161');
   await q('[data-gco-example=phone]').filter({hasText:'+12025550162'}).waitFor();
@@ -301,7 +311,7 @@ async function checkPhoneReview() {
   await check();
   const reviewed=queries.at(-1);
   await save(true);
-  await get('to-invites').waitFor();
+  await get('to-accounts').waitFor();
   assert.equal(queries.at(-1).apply,true);
   assert.match(queries.at(-1).review_id,/^[a-f0-9]{64}$/);
   assert.deepEqual(queries.at(-1).rows,reviewed.rows);
@@ -312,11 +322,11 @@ async function checkPhoneReview() {
   await save(true);
   await p.locator('#gcToast').filter({hasText:'Save unconfirmed'}).waitFor();
   assert.equal(await apply.count(),0);
-  assert.equal(await get('to-invites').count(),0);
+  assert.equal(await get('to-accounts').count(),0);
   assert.equal(writes().length,2);
   truncated=false;
   await p.keyboard.press('Escape');
-  await p.locator('[data-gco-open=invites]').first().click();
+  await openAll(p);
   await get('categories').selectOption('no_phone');
   const inline=q('[data-gco-phone="'+id(204)+'"]');
   await inline.locator('input').fill('+12025550178');
@@ -335,6 +345,11 @@ async function checkPhoneReview() {
   setup();
   console.log('Quoted CSV, mixed input and ambiguous contacts checked. 451 rows, three languages, concurrent edits, uncertain saves, inline entry and account loss passed.');
 }
+// The list of all customers opens from the list of customers with goods.
+const openAll=async p=>{
+  await p.locator('.customer-control-hero [data-gco-open=accounts]').click();
+  await p.locator('#gcoModal [data-gco-open=invites]').click();
+};
 async function checkPendingLinks(){
   setup();
   const now=Date.now(), stamp=hours=>new Date(now+hours*3600000).toISOString();
@@ -350,8 +365,7 @@ async function checkPendingLinks(){
   const q=s=>p.locator('#gcoModal '+s),get=id=>q('[data-gco-'+id+']');
   try{
     await setSiteLanguage(p,'en');
-    await p.locator('.customer-control-hero .ws-fold').click();
-    await p.locator('[data-gco-open=invites]').first().click();
+    await openAll(p);
     await get('small').click();
     await get('q').fill('GC-100');
     assert.equal(await get('pick').count(),0,'no previous or pending invites in a first-time group');
@@ -398,11 +412,27 @@ async function checkPendingLinks(){
     assert.equal(await q('[data-gco-filter=expired] b').innerText(),'0');
     assert.deepEqual(await codes(),['GC-103','GC-102','GC-104']);
     assert.equal(await get('pick').first().isEnabled(),true);
-    assert.equal(fixtures.__writes.length+fixtures.__authAdmin.length+batches.length,0);
+    assert.equal(fixtures.__writes.length+fixtures.__authAdmin.filter(a=>a.op!=='list').length+batches.length,0);
     assert.deepEqual(await p.evaluate(()=>window.handoffs),[]);
     assert.deepEqual(errors,[]);
     console.log('Pending invitations sort by Baghdad expiry. Read-only refresh distinguishes activation, revocation and a failed check');
   }finally{mode='ok';await context.close();setup()}
+}
+// The existing in-memory stub records writes instead of persisting them.
+// Apply its bind/insert and claim responses only to the local fixture.
+let kept=[];
+function keepWrites(){
+  const inserted=fixtures.__writes.filter(w=>w.table==='customer_activation_links'&&w.op==='insert');
+  assert.equal(inserted.length,5);
+  for(const [n,write] of inserted.entries()){
+    const row=write.v, c=fixtures.customer_directory.find(x=>x.id===row.directory_customer_id);
+    assert.equal(c.id,id(100+n));
+    const bound=fixtures.__writes.find(w=>w.table==='customer_directory'&&w.op==='update'&&w.v.auth_user_id===row.auth_user_id);
+    assert(bound);
+    c.auth_user_id=bound.v.auth_user_id;
+    fixtures.customer_activation_links.push({id:id(700+n),...row,used_at:null,revoked_at:null});
+  }
+  return inserted;
 }
 try {
   await checkPendingLinks();
@@ -410,18 +440,17 @@ try {
   const {page:p,errors}=await staffPage(browser,{tab:'customers',width:390,beforeNavigate:prepare});
   p.setDefaultTimeout(11000);
   const q=s=>p.locator('#gcoModal '+s), get=id=>q('[data-gco-'+id+']');
-  await p.locator('.customer-control-hero .ws-fold').click();
-  const entry=p.locator('[data-gco-open=invites]').first();
   const shot=async name=>{
     if(process.env.GC_WORK_SHOTS) await p.screenshot({path:process.env.GC_WORK_SHOTS+'/'+name+'.png'});
   };
-  const open=async()=>{await entry.click();await get('categories').waitFor()};
+  const open=async()=>{await openAll(p);await get('categories').waitFor()};
   const filter=async value=>get('categories').selectOption(value);
   const confirm=async (yes=true)=>{
     const answer=p.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'confirm');if(yes)await d.accept();else await d.dismiss()});
     await Promise.all([answer,get('create').click()]);
   };
   const fit=async desc=>{
+    assert.deepEqual(await p.evaluate(wrongBadgesIn,'#gcoModal'),[],desc+' badges');
     const spill=await p.locator('#gcoModal').evaluate(el=>[el,...el.querySelectorAll('.gco-modal,.gco-body,.gco-invites,.gco-row,.gco-review,.gco-acts,.gco-who,.gco-phone,.gco-state,.btn,.gco-chip')]
       .filter(e=>e.clientWidth && e.scrollWidth > e.clientWidth+3).map(e=>[e.className,e.scrollWidth,e.clientWidth]));
     assert.deepEqual(spill,[],desc);
@@ -628,31 +657,37 @@ try {
   await filter('session');
   assert.equal((await p.evaluate(()=>window.handoffs)).length,2);
   console.log('Changed phone, wrong account response and connection loss never present a link or retry a write');
-  // Display only confirmed links for the right recipient; no resend on loss.
-  const close=p.locator('#gcoModal [data-gco-close]');
-  const cancelClose=p.waitForEvent('dialog').then(d=>d.dismiss());
-  await Promise.all([cancelClose,close.click()]);
-  assert.equal(await get('sent').count(),5);
+  // Closing asks nothing and loses no link: whatever the server still counts as open is there again.
+  await get('sent').first().click();
+  kept=keepWrites();
+  const asked=[];
+  p.on('dialog',d=>{asked.push(d.message());d.dismiss()});
+  await get('close').click();
+  await p.locator('#gcoModal').waitFor({state:'detached'});
+  await open();
+  assert.equal(await get('sent').count(),5,'the links wait at the top of the list');
+  assert.equal(await sent(),1);
+  assert.match(await get('next').innerText(),/GC-101/);
+  await get('next').click();
+  assert.equal((await p.evaluate(()=>window.handoffs)).length,3);
+  assert.equal(batches.length,4,'nothing was made again');
+  // A link the server no longer counts as open is not offered.
+  fixtures.customer_activation_links.find(l=>l.directory_customer_id===id(102)).revoked_at=new Date().toISOString();
+  await get('close').click();
+  await open();
+  await filter('session');
+  assert.equal(await get('sent').count(),4);
+  assert.deepEqual(asked,[]);
   await p.evaluate(()=>{window.gcStaffIdentity=null;window.dispatchEvent(new Event('gc:staff-verified'))});
   await p.locator('#gcoModal').waitFor({state:'detached'});
   assert.deepEqual(errors,[]);
   assert.deepEqual(unexpected,[]);
 } finally {await browser.close()}
 
-// The existing in-memory stub records writes instead of persisting them.
-// Apply its bind/insert and claim responses only to the local fixture.
-const inserted=fixtures.__writes.filter(w=>w.table==='customer_activation_links'&&w.op==='insert');
-assert.equal(inserted.length,5);
-for(const [n,write] of inserted.entries()){
-  const row=write.v, c=fixtures.customer_directory.find(x=>x.id===row.directory_customer_id);
-  assert.equal(c.id,id(100+n));
-  const bound=fixtures.__writes.find(w=>w.table==='customer_directory'&&w.op==='update'&&w.v.auth_user_id===row.auth_user_id);
-  assert(bound);
-  c.auth_user_id=bound.v.auth_user_id;
-  fixtures.customer_activation_links.push({id:id(700+n),...row,used_at:null,revoked_at:null});
-}
-assert.equal(new Set(inserted.map(w=>w.v.auth_user_id)).size,5);
-assert.equal(new Set(inserted.map(w=>w.v.token_hash)).size,5);
+// Every link opens exactly one account, once.
+fixtures.customer_activation_links.find(l=>l.directory_customer_id===id(102)).revoked_at=null;
+assert.equal(new Set(kept.map(w=>w.v.auth_user_id)).size,5);
+assert.equal(new Set(kept.map(w=>w.v.token_hash)).size,5);
 for(const [n,reply] of issued.entries()){
   const token=new URL(reply.link).hash.slice('#activate='.length);
   assert(!JSON.stringify(fixtures.__writes).includes(token));

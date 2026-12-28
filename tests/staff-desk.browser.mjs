@@ -111,15 +111,16 @@ try {
   await page.locator('.customer-control-hero .ws-fold').click();
   assert.ok(await invite.isVisible());
   // Some account actions are inserted after #customerScanner. They must not
-  // compress the hint into a vertical strip beside the expanded controls.
+  // compress the line about the customers into a vertical strip beside the expanded controls.
   const customerBar=page.locator('.customer-control-hero');
   await customerBar.locator('[data-gco-open=phones]').waitFor();
   for (const [width,lang] of [[375,'ckb'],[1024,'ar'],[901,'en'],[1280,'en']]) {
     await page.setViewportSize({width,height:844});
     await setSiteLanguage(page,lang);
     await fits(page,'.customer-control-hero, .customer-control-hero .btn');
-    const hint=await customerBar.locator('[data-directory-hint]').boundingBox();
-    assert.ok(hint.width>=128 && hint.height<100, 'Customer hint must stay legible at '+width);
+    // Written on one line as long as the bar has room for it, on two at most.
+    const [height,line]=await customerBar.locator('[data-directory-count]').evaluate(el=>[el.getBoundingClientRect().height,parseFloat(getComputedStyle(el).lineHeight)]);
+    assert.ok(height>0 && height<=line*2+2, 'The line about the customers must stay legible at '+width+': '+height);
   }
   const logReads=()=>seen.filter(s=>s.includes('account-admin/?kind=log')).length;
   const beforeLog=logReads(); // Overview already read the recent actions card.

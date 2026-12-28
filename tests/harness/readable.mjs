@@ -94,6 +94,31 @@ export function unreadableIn(rootsSelector) {
   return problems;
 }
 
+// A badge says by its colour whether something is good (mint), waits (warn) or is wrong (red), and it
+// lies on the colour of the page: no bright boxes in the dark theme.
+export function wrongBadgesIn(rootsSelector) {
+  const dark = document.documentElement.dataset.gcTheme !== 'light';
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const mix = (colours) => {
+    for (const colour of colours) { pen.fillStyle = colour; pen.fillRect(0, 0, 1, 1); }
+    return [...pen.getImageData(0, 0, 1, 1).data];
+  };
+  const problems = [];
+  for (const el of document.querySelectorAll(`:is(${rootsSelector}) .pill`)) {
+    if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    const under = [];
+    for (let e = el; e; e = e.parentElement) under.unshift(getComputedStyle(e).backgroundColor);
+    const ink = mix([getComputedStyle(el).color]), [r, g, b] = ink, paper = mix(['#fff', ...under]);
+    const bright = .3 * paper[0] + .59 * paper[1] + .11 * paper[2];
+    const right = el.matches('.red') ? r > g + 40 && r > b + 40
+      : el.matches('.warn') ? r > b + 40 && g > b : !el.matches('.mint') || g > r + 40;
+    const name = `«${el.textContent.trim().slice(0, 40)}» ${el.className.trim()}`;
+    if (!right) problems.push(`${name} written in ${ink.slice(0, 3)}`);
+    if (dark ? bright > 90 : bright < 200) problems.push(`${name} on ${paper.slice(0, 3)}`);
+  }
+  return [...new Set(problems)];
+}
+
 // Kurdish and Arabic letters join, so extra spacing or a code font pulls words apart.
 export function brokenKurdishType(rootsSelector) {
   const problems = [];
