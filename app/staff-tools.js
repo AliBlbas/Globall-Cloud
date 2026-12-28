@@ -192,7 +192,8 @@
     if(!Number.isInteger(n)||n<0)return;
     el.dataset.erbilReview=String(n);
     const label=registry.get('erbil-requests').name();
-    el.textContent=label+(n?' · '+pick('بەدواداچوون','متابعة','Follow up')+' ('+n+')':'');
+    // Safari gives no click when the pressed words are replaced: they change inside the same text node.
+    el.firstChild.data=label+(n?' · '+pick('بەدواداچوون','متابعة','Follow up')+' ('+n+')':'');
   };
   const badges=()=>[...document.querySelectorAll('button[data-tool="erbil-requests"]')];
   const pendingCounts=new WeakMap();
@@ -213,7 +214,7 @@
       (['operations','warehouse','warehouse_erbil'].includes(user?.role) &&
         ['all','hawler','erbil'].includes(String(user.branch||'all').toLowerCase())),
     tabs:['overview','alerts','loads','loads-erbil'],
-    target:root=>root.querySelector('[data-work-load]'),
+    target:root=>root.querySelector('[data-work-load] > .ws-extra'),
     mounted(el,owner,tab){
       if(['alerts','loads-erbil'].includes(tab)&&!el.closest('[data-work-load]'))void refreshErbil(owner,[el]);
     },
@@ -241,7 +242,7 @@
     allow:user=>['super_admin','admin','accountant','finance','warehouse_uae','warehouse_china',
       'warehouse_erbil','warehouse','operations'].includes(user?.role),
     tabs:['overview','alerts','loads','loads-dubai','loads-china','loads-usa','loads-erbil'],
-    target:root=>root.querySelector('[data-work-load]'),
+    target:root=>root.querySelector('[data-work-load] > .ws-extra'),
     mounted(el){
       const load_id=el.closest('[data-work-load]')?.dataset.workLoad;
       if(load_id)el.onclick=()=>open('work-queue',{load_id});

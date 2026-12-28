@@ -1481,19 +1481,20 @@ html body.gc-staff-os-shell :is(#app #view,#gcModal) table.gc-fin-grid small {di
 @media (max-height:490px) {
   html body.gc-staff-os-shell #gcModal.gc-fin-modal .modal { display:block; overflow:auto !important; }
 }
+/* The monthly report and the codes of a customer print alone, without the page behind their window. */
 @media print {
-  body:has(#gcModal.gc-fin-report) > :not(#gcModal),
-  #gcModal.gc-fin-report :is(.modal-head,.modal-foot,.gc-fin-report-controls) { display:none !important; }
-  html:has(#gcModal.gc-fin-report), html body.gc-staff-os-shell:has(#gcModal.gc-fin-report),
-  html body.gc-staff-os-shell #gcModal.gc-fin-report,
-  html body.gc-staff-os-shell #gcModal.gc-fin-report :is(.modal,.gc-modal-body,#monthlyReportBody,.table-wrap) {
+  body:has(#gcModal:is(.gc-fin-report,.gc-code-card)) > :not(#gcModal),
+  #gcModal:is(.gc-fin-report,.gc-code-card) :is(.modal-head,.modal-foot,.gc-fin-report-controls) { display:none !important; }
+  html:has(#gcModal:is(.gc-fin-report,.gc-code-card)), html body.gc-staff-os-shell:has(#gcModal:is(.gc-fin-report,.gc-code-card)),
+  html body.gc-staff-os-shell #gcModal:is(.gc-fin-report,.gc-code-card),
+  html body.gc-staff-os-shell #gcModal:is(.gc-fin-report,.gc-code-card) :is(.modal,.gc-modal-body,#monthlyReportBody,.table-wrap) {
     display:block !important; position:static !important; inset:auto !important; transform:none !important;
     padding:0 !important; margin:0 !important; width:100% !important; max-width:none !important;
     height:auto !important; max-height:none !important; overflow:visible !important;
-    background:white !important; box-shadow:none !important; color:black !important;
+    background:white !important; border:0 !important; box-shadow:none !important; color:black !important;
     --gcd-surface:white; --gcd-surface-alt:white; --gcd-ink:#111; --gcd-muted:#333; --gcd-line:#bbb;
   }
   html body.gc-staff-os-shell #gcModal.gc-fin-report .gc-fin-summary { grid-template-columns:repeat(3,minmax(0,1fr)) !important; }
   html body.gc-staff-os-shell #gcModal.gc-fin-report :is(.kpi,tr) { break-inside:avoid; }
-  html body.gc-staff-os-shell #gcModal.gc-fin-report :is(h3,p,summary,.gc-fin-rate) { color:black !important; }
+  html body.gc-staff-os-shell #gcModal:is(.gc-fin-report,.gc-code-card) :is(h3,p,summary,.gc-fin-rate) { color:black !important; }
 }

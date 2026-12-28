@@ -254,6 +254,11 @@
     [/weighed addition|line changed meanwhile/i,'ئەم کاڵایە لەم ساتەدا کێشرا یان گۆڕا. دووبارە تۆماری بکە.'],
     [/Check the cartons, weight and CBM/i,'کارتۆن، کێش و قەبارە بپشکنە.'],
     [/Goods type is required/i,'جۆری کاڵا بە پیتی ئینگلیزی بنووسە.'],
+    [/Only (\d+) cartons have no code yet/i,m=>'تەنها '+m[1]+' کارتۆنی بێ بارکۆد هەیە. ئەگەر زیاترن، سەرەتا ژمارەی کارتۆن بگۆڕە.'],
+    [/Every carton already has a code/i,'هەموو کارتۆنەکان بارکۆدیان هەیە.'],
+    [/stickers of this line changed/i,'ستیکەرەکان گۆڕاون. ژمارە نوێیەکە ببینە.'],
+    [/The load changed\. Refresh the loading list/i,'ئەم بارە دوای پشکنینی تەواو نێردراوە؛ ژمارەی کارتۆنەکانی ناگۆڕێت.'],
+    [/Only managers can remove stickers/i,'دوای ڕۆیشتنی بار تەنها بەڕێوەبەر دەتوانێت ستیکەر لاببات.'],
   );
   KU_ERRORS.push([/must be a whole number from 0 to (\d+)/i,m=>'ژمارەکە دەبێت تەواو بێت و لە '+m[1]+' زیاتر نەبێت.']);
   const kuError = (msg) => {
@@ -301,6 +306,8 @@
     method:'POST',json:{action,data},actorId,
   });
   const backup = actorId => authorized(SUPABASE_URL + '/functions/v1/finance-control/?backup_status=1',{actorId});
+  // The browser's own words for a lost connection ("Failed to fetch", "Load failed") say nothing to the staff.
+  const OFFLINE = 'سێرڤەر وەڵامی نەدایەوە. پەیوەندی ئینتەرنێت بپشکنە.';
   async function authorized(url, { method = 'GET', json, form, actorId, timeout = 25000 } = {}) {
     const owner = actorId || window.gcStaffIdentity?.id;
     const ctrl = new AbortController();
@@ -314,12 +321,13 @@
       if (!session?.access_token || (owner && (session.user?.id !== owner || window.gcStaffIdentity?.id !== owner))) throw new Error('Unauthorized');
       const headers = { Authorization: 'Bearer ' + session.access_token, apikey: SUPABASE_KEY };
       if (json) headers['Content-Type'] = 'application/json';
-      const res = await fetch(url, { method, headers, cache:'no-store', body: json ? JSON.stringify(json) : form, signal: ctrl.signal });
+      const res = await fetch(url, { method, headers, cache:'no-store', body: json ? JSON.stringify(json) : form, signal: ctrl.signal })
+        .catch((e) => { throw e?.name === 'AbortError' ? e : new Error(OFFLINE); });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { const err = new Error(body.error || ('HTTP ' + res.status)); err.body = body; err.status = res.status; throw err; }
       return body;
     } catch (e) {
-      if (e?.name === 'AbortError') throw new Error('سێرڤەر وەڵامی نەدایەوە. پەیوەندی ئینتەرنێت بپشکنە.');
+      if (e?.name === 'AbortError') throw new Error(OFFLINE);
       throw e;
     } finally { clearTimeout(timer); }
   }
@@ -677,7 +685,7 @@
     const m = modal('کردنەوەی باری نوێ', '<div class="form-grid">'
       + '<div class="form-field full"><label for="glNewRoute">جۆری بار و شوێن</label><select id="glNewRoute" class="field">'
       + routes.map((r) => '<option value="' + key(r) + '"' + (key(r) === key(first) ? ' selected' : '') + '>' + esc(routeText(r)) + '</option>').join('') + '</select></div>'
-      + '<div class="form-field"><label for="glNewCode">ژمارەی بار</label><input id="glNewCode" class="field" dir="ltr" value="' + esc(suggestCode(first.origin, first.mode)) + '" maxlength="40"></div>'
+      + '<div class="form-field"><label for="glNewCode">ژمارەی بار</label><input id="glNewCode" class="field" dir="ltr" value="' + esc(suggestCode(first.origin, first.mode)) + '" maxlength="40" aria-describedby="glNewUsed"><div class="gl-used" id="glNewUsed" data-used role="status"></div></div>'
       + '<div class="form-field"><label for="glNewNotes">تێبینی</label><input id="glNewNotes" class="field" maxlength="300"></div>'
       + (showFx ? '<div class="form-field full"><label for="glNewFx">نرخی 1 دۆلار بە دینار</label>'
         + '<input id="glNewFx" class="field" dir="ltr" inputmode="decimal" aria-describedby="glFxHelp" value="' + esc(String(suggestedFx)) + '">'
@@ -685,13 +693,26 @@
       + '</div><p class="muted gl-hint" data-route-hint></p>'
       + '<div class="gl-dup" role="alert" data-create-error hidden></div>'
       + '<button class="btn" type="button" data-review-list hidden>نوێکردنەوەی لیستی بارەکان</button>'
-      + '<div class="modal-foot"><button class="btn primary" data-save>کردنەوە</button><button class="btn" data-close>پاشگەزبوونەوە</button></div>');
+      + '<div class="modal-foot"><button class="btn primary" data-save>کردنەوە</button><button class="btn primary" data-open-used hidden></button><button class="btn" data-close>پاشگەزبوونەوە</button></div>');
     const sel = m.querySelector('#glNewRoute'), code = m.querySelector('#glNewCode'), hint = m.querySelector('[data-route-hint]');
+    // Two loads never share a number. A used one is answered with the load that has it.
+    const taken = m.querySelector('[data-used]'), save = m.querySelector('[data-save]'), other = m.querySelector('[data-open-used]');
+    let refused = null;
+    const used = () => [refused, ...S.loads].find((l) => l && l.load_code === plain(code.value).trim());
+    const checkCode = () => {
+      const l = used();
+      taken.innerHTML = l ? '<span>ئەم ژمارەی بارە پێشتر هەیە.</span> ' + statusPill(l.status, routeOf(l).origin, l) : '';
+      other.innerHTML = l ? '<span>کردنەوەی بار</span> ' + ltr(l.load_code) : '';
+      other.hidden = !l; save.hidden = Boolean(l);
+      if (l) code.setAttribute('aria-invalid', 'true'); else code.removeAttribute('aria-invalid');
+    };
+    other.addEventListener('click', () => { const l = used(); closeModal(); if (l) openLoad(l.id).catch(fail); });
     const sync = () => {
       const [origin, mode] = sel.value.split('/');
       code.value = suggestCode(origin, mode);
       hint.textContent = (mode === 'sea' ? 'نرخی ئەم بارە بە CBM (مەتری سێجا) دەژمێردرێت. ' : 'نرخی ئەم بارە بە کیلۆ دەژمێردرێت. ')
         + 'تێچوی بار لە لیستی نرخی ' + routeText({ origin, mode }) + ' دادەنرێت و دواتر دەگۆڕدرێت.';
+      checkCode();
     };
     sync();
     sel.addEventListener('change', sync);
@@ -708,10 +729,11 @@
     fields.forEach(field => field.addEventListener('input', () => {
       field.removeAttribute('aria-invalid');
       issue.hidden = true;
+      if (field === code) checkCode();
     }));
     review.addEventListener('click', () => { closeModal(); renderList().catch(fail); });
     const current = () => m.isConnected && anchor?.isConnected && actor === window.gcStaffIdentity?.id;
-    m.querySelector('[data-save]').addEventListener('click', async (e) => {
+    save.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       if (btn.disabled || !current()) return;
       const [origin, mode] = sel.value.split('/');
@@ -752,7 +774,10 @@
         // list. A different code must never turn a retry into a new load.
         fields.forEach(field => { field.disabled = uncertain || check; });
         btn.disabled = check;
-        if (reason === 'load_exists' || reason === 'duplicate') warn('ئەم ژمارەی بارە پێشتر هەیە.', code);
+        // Somebody else opened it a moment ago: the server names that load.
+        refused = reason === 'load_exists' && error.body.load || null;
+        if (used()) { review.hidden = true; checkCode(); code.focus(); code.select(); }
+        else if (reason === 'load_exists' || reason === 'duplicate') warn('ئەم ژمارەی بارە پێشتر هەیە.', code);
         else if (reason === 'load_fx_changed') warn('نرخی دۆلار گۆڕاوە. لیستی بارەکان نوێ بکەرەوە و نرخی نوێ بپشکنە.');
         else if (check) warn('پێش بەردەوامبوون، باری تۆمارکراو لە لیستەکە بپشکنە.');
         else if (uncertain) warn('تۆمارکردن پشتڕاست نەکرایەوە. هەمان داواکاری دووبارە بنێرە یان لیستی بارەکان بپشکنە.');
@@ -861,17 +886,21 @@
     const missingGoods = register && own && (!S.items.length || Number(t.boxes || 0) < Number(L.declared_cartons || 0));
     const goodsButton = '<button type="button" class="btn' + (missingGoods ? ' primary' : '') + '" data-er-goods-open>+ <span>تۆمارکردنی کاڵا</span></button>';
     if (missingGoods) daily.push(goodsButton);
-    const acts = ['<button type="button" class="btn gl-skip-items" data-show-items>ناوەڕۆکی بار</button>'];
-    if (st === 'receiving' && here) acts.push('<button class="btn primary" data-receive>+ وەرگرتنی کاڵا</button>');
-    if (st === 'receiving' && here && typeof ops()?.bulkReceive === 'function') acts.push('<button class="btn primary" data-bulk-scan>زۆر پارسێل · کامێرای بەردەوام</button>');
+    // Then the steps of the load. A phone keeps the tools, which are not needed every day, under one button.
+    const acts = [], tools = [];
+    if (st === 'receiving' && here) {
+      const camera = typeof ops()?.bulkReceive === 'function';
+      if (camera) acts.push('<button class="btn primary" data-bulk-scan>زۆر پارسێل · کامێرای بەردەوام</button>');
+      acts.push('<button class="btn' + (camera ? '' : ' primary') + '" data-receive>+ وەرگرتنی کاڵا</button>');
+    }
     if (['dubai','china'].includes(R.origin)) {
-      if (here && ops()?.loading && !own) acts.push('<button class="btn '+(st==='receiving'?'primary':'ghost')+'" data-loading-open>'
-        +(st==='receiving'?'پشکنینی بارکردن':'تۆماری بارکردن')+'</button>');
+      if (here && ops()?.loading && !own) (st === 'receiving' ? acts : tools).push('<button class="btn" data-loading-open>'
+        +(st==='receiving'?'پشکنین و ناردن بۆ هەولێر':'تۆماری بارکردن')+'</button>');
     } else if (st==='receiving' && (here || can.rates)) acts.push('<button class="btn" data-status="shipped">داخستن و ناردن بۆ هەولێر</button>');
-    if (st === 'shipped' && (here || can.rates)) acts.push('<button class="btn ghost" data-status="receiving">گەڕانەوە بۆ وەرگرتن</button>');
+    if (st === 'shipped' && (here || can.rates)) tools.push('<button class="btn" data-status="receiving">گەڕانەوە بۆ وەرگرتن</button>');
     if (st === 'shipped' && (can.erbil || here || can.rates)) acts.push('<button class="btn" data-status="arrived">تۆمارکردنی گەیشتنی بار</button>');
     if (st === 'arrived' && can.rates) acts.push('<button class="btn" data-status="closed">داخستنی بار</button>');
-    if (st === 'closed' && can.rates) acts.push('<button class="btn ghost" data-status="arrived">کردنەوەی دووبارە</button>');
+    if (st === 'closed' && can.rates) tools.push('<button class="btn" data-status="arrived">کردنەوەی دووبارە</button>');
     if (ops() && can.erbil && (st === 'shipped' || st === 'arrived')) {
       const left = S.items.filter(ops().weighLeft).length;
       daily.push('<button class="btn' + (left && !missingGoods ? ' primary' : '') + '" data-weigh-open><span>کێشانی کاڵا</span>' + (left ? ' ' + U(num(left, 0)) : '') + '</button>',
@@ -879,11 +908,12 @@
     }
     if (ops() && (can.deliver || can.rates) && st === 'arrived') daily.push('<button class="btn" data-op="delivery">گەیاندن</button>');
     if (register && !missingGoods) daily.push(goodsButton);
-    if (money && window.gcBusiness) acts.push(window.gcBusiness.button('expenses',L.id));
-    if (window.gcBusiness && ['receiving','shipped'].includes(st)) acts.push(window.gcBusiness.button('transit',L.id));
-    if (can.rates && st !== 'closed') acts.push('<button class="btn" data-settings>تێچوی بار و دۆلار</button>');
+    if (money && window.gcBusiness) tools.push(window.gcBusiness.button('expenses',L.id));
+    if (window.gcBusiness && ['receiving','shipped'].includes(st)) tools.push(window.gcBusiness.button('transit',L.id));
+    if (can.rates && st !== 'closed') tools.push('<button class="btn" data-settings>تێچوی بار و دۆلار</button>');
     if (can.rates && st !== 'closed' && (t.unpriced || 0) > 0) acts.push('<button class="btn" data-apply>دانانی نرخ بۆ ' + num(t.unpriced, 0) + ' ڕیز</button>');
-    acts.push('<button class="btn" data-export>داگرتنی Excel</button>');
+    acts.push('<button type="button" class="btn gl-skip-items" data-show-items>ناوەڕۆکی بار</button>');
+    tools.push('<button class="btn" data-export>داگرتنی Excel</button>');
     const missing = t.unweighed ? num(t.unweighed, 0) + ' ڕیز بێ ' + (byCbm ? 'CBM' : 'کێش') : (byCbm ? 'هەموو پێوراون' : 'هەموو کێشراون');
     const kpis = [['کڕیار', num(t.customers, 0)], ['ڕیز', num(t.lines, 0)], ['کارتۆن', num(t.boxes, 0)], ['دانە', num(t.pieces, 0)]];
     if (byCbm) kpis.push(['قەبارە', num(t.cbm, 3) + ' CBM', missing], ['کێش', num(t.weight_kg) + ' kg']);
@@ -906,9 +936,11 @@
       + '<h1>بار ' + ltr(L.load_code) + ' ' + statusPill(st, R.origin, L) + ' ' + routeBadge(L) + '</h1>'
       + '<p>' + (own ? 'تۆمارکرا ' : 'کرایەوە ') + day(L.opened_at) + (L.shipped_at ? ' · نێردرا ' + dispatchTime(L.shipped_at) : '') + (L.arrived_at ? ' · گەیشت ' + day(L.arrived_at) : '') + (L.closed_at ? ' · داخرا ' + day(L.closed_at) : '')
       + ' · ' + esc(carrier) + ' · نرخ بە ' + u + (money ? ' · ' + U('1$ = ' + num(L.fx_iqd_per_usd, 0) + ' IQD') : '') + (L.notes ? ' · ' + esc(L.notes) : '') + '</p></div>'
-      + '<div class="actions" data-work-load="' + esc(L.id) + '">' + daily.concat(acts).join('') + '</div></div>'
+      + '<div class="actions" data-work-load="' + esc(L.id) + '">' + daily.concat(acts).join('')
+      + '<button type="button" class="btn ws-more-tools" aria-expanded="false" aria-controls="gl-load-tools">زیاتر</button>'
+      + '<div class="ws-extra" id="gl-load-tools">' + tools.join('') + '</div></div></div>'
       + receiptPanel(L, true) + (window.gcErbilRegister?.card(L, S.items) || '')
-      + '<div class="grid-kpi gl-kpi">' + kpis.map(([k, v, sub]) => '<div class="kpi"><span>' + esc(k) + '</span><strong dir="ltr">' + esc(v) + '</strong>' + (sub ? '<small dir="auto">' + esc(sub) + '</small>' : '') + '</div>').join('') + '</div>'
+      + '<div class="grid-kpi gl-kpi gl-load-kpi">' + kpis.map(([k, v, sub]) => '<div class="kpi"><span>' + esc(k) + '</span><strong dir="ltr">' + esc(v) + '</strong>' + (sub ? '<small dir="auto">' + esc(sub) + '</small>' : '') + '</div>').join('') + '</div>'
       + (types ? '<details class="card gl-types"' + (matchMedia('(min-width: 1366px)').matches ? ' open' : '') + '>'
         + '<summary>کورتەی جۆرەکان (' + num(S.summary.types.length, 0) + ')</summary>'
         + '<p class="muted">' + (byCbm ? 'CBM' : 'کیلۆ') + ' × نرخی جۆر' + (money ? ' · لە بەرامبەر نرخی ' + esc(carrier) : '') + '</p><div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>جۆر</th><th>ڕیز</th><th>کارتۆن</th><th>' + (byCbm ? 'قەبارە' : 'کێش') + '</th>' + (money ? '<th>پارەی کڕیاران</th><th>' + esc(carrier) + '/' + u + '</th><th>تێچوو</th><th>قازانج</th>' : '') + '</tr></thead><tbody>' + types + '</tbody></table></div></details>' : '')
@@ -926,6 +958,9 @@
     root.querySelector('[data-export]').addEventListener('click', (e) => exportLoad(e.currentTarget).catch((err) => toast(kuError(err?.message), 'bad')));
     bindOps(root);
     window.GCTools?.mount(root, 'loads');
+    const more = root.querySelector('[data-work-load] > .ws-more-tools');
+    if (more.nextElementSibling.children.length < 2) more.remove();
+    else more.addEventListener('click', () => more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true')));
     root.querySelector('[data-apply]')?.addEventListener('click', async (e) => {
       e.currentTarget.disabled = true;
       try { const r = await post('apply_rates', { id: S.load.id }); toast(r.updated + ' ڕیز نرخیان بۆ دانرا'); await openLoad(S.load.id); } catch (err) { e.currentTarget.disabled = false; toast(kuError(err.message), 'bad'); }
@@ -1074,11 +1109,12 @@
     + (p.item_type ? ' · ' + esc(p.item_type) : '') + (p.received_on ? ' · ' + day(p.received_on) : '');
   // Like the server: Kurdish keyboards type ٣٧٠ for 370, and text copied from chat
   // apps carries invisible direction marks.
-  const cleanTracking = (v) => Array.from(String(v || '').normalize('NFKC'), (ch) => {
+  const plain = (v) => Array.from(String(v || '').normalize('NFKC'), (ch) => {
     const c = ch.codePointAt(0);
     if ((c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x2069) || c === 0xFEFF) return '';
     return (c >= 0x0660 && c <= 0x0669) || (c >= 0x06F0 && c <= 0x06F9) ? String(c & 0xF) : ch;
-  }).join('').toUpperCase().replace(/\s+/g, '');
+  }).join('');
+  const cleanTracking = (v) => plain(v).toUpperCase().replace(/\s+/g, '');
   // A number the customer (or staff for them) registered before it arrived. `chosen` is
   // the customer now in the form; a different one gets a warning, not a block.
   const prealertHtml = (p, chosen, origin) => {
@@ -1524,7 +1560,7 @@
         + (c?.whatsapp_group_name ? '<div class="muted">گروپی واتسەپ: <b>' + esc(c.whatsapp_group_name) + '</b></div>' : '')
         + (c?.id && r.item?.gc_code && track.value.trim() && ops()?.openPacking ? '<button type="button" class="btn gcp-shortcut" data-pack-one>خستنە ناو کارتۆن</button>' : '')
         + (r.sticker_set ? '<div class="gl-stickers" data-stickers-out></div>' : '')
-        + (r.stickers_failed ? '<div class="gl-dup" role="alert">⚠️ کاڵاکە تۆمارکرا، بەڵام ستیکەرەکان دروست نەبوون. لە ڕیزی ئەم کڕیارەدا «ستیکەری نوێ» دابگرە.</div>' : '')
+        + (r.stickers_failed ? '<div class="gl-dup" role="alert">⚠️ کاڵاکە تۆمارکرا، بەڵام ستیکەرەکان دروست نەبوون. لە ڕیزی ئەم کڕیارەدا «دروستکردن و چاپکردن» دابگرە.</div>' : '')
         + '<div class="modal-foot"><button class="btn primary" data-share>ناردن بۆ واتسەپ' + (sent.length ? ' (لەگەڵ ' + sent.length + ' وێنە)' : '') + '</button>'
         + (m.querySelector('[data-scan]') ? '<button class="btn primary" data-next-scan>📷 سکان و تۆمارکردنی دواتر</button>' : '')
         + '<button class="btn" data-copy>کۆپی نووسین</button><button class="btn" data-next>+ کاڵای دیکە</button><button class="btn" data-close>داخستن</button></div></div>';
@@ -1656,7 +1692,7 @@
       });
     }
 
-    const edit = m.querySelector('[data-edit]');
+    const edit = m.querySelector('[data-edit]'), save = edit.querySelector('[type=submit]');
     edit.addEventListener('submit', async (e) => {
       e.preventDefault();
       const data = { id: i.id };
@@ -1664,8 +1700,9 @@
       if (edit.elements.payment_status && edit.elements.payment_status.value !== i.payment_status) data.payment_status = edit.elements.payment_status.value;
       if (edit.elements.delivered && edit.elements.delivered.checked !== Boolean(i.delivered_at)) data.delivered = edit.elements.delivered.checked;
       if (Object.keys(data).length === 1) { toast('هیچ گۆڕانکارییەک نییە'); return; }
+      save.disabled = true;
       try { await post('update_item', data); toast('پاشەکەوت کرا'); await openLoad(L.id).catch(() => {}); await itemModal(i.id); }
-      catch (err) { toast(kuError(err.message), 'bad'); }
+      catch (err) { save.disabled = false; toast(kuError(err.message), 'bad'); }
     });
     edit.querySelector('[data-delete]')?.addEventListener('click', async () => {
       if (!confirm(uiText('ئەم ڕیزە و وێنەکانی بسڕدرێنەوە؟'))) return;
@@ -1733,40 +1770,69 @@
     for (const st of set?.stickers || []) { const k = stickerBatch(st.code); if (!out.has(k)) out.set(k, []); out.get(k).push(st); }
     return [...out.values()];
   }
+  // What the line needs: codes for cartons that have none, and name labels for parcels with their
+  // own barcode. Every code is one carton, so the server says how many are missing or too many.
   function stickerCard(r, i, L, can, here, open) {
     if (!stickersReady()) return '';
-    const make = open && (here || can.rates) && (!i.packed_parcels || r.cartons?.unlabelled > 0);
-    const batches = stickerBatches(r.sticker_set);
-    if (!batches.length && !make) return '';
-    const have = (r.sticker_set?.stickers || []).length;
-    // Cartons still without a sticker, else one more for a new carton.
-    const suggest = Math.max(1, Math.min(300, i.packed_parcels ? r.cartons.unlabelled : have ? Number(i.boxes || 0) - have : Number(i.boxes || 0) || 1));
-    return '<div class="card gl-stickers"><div class="card-head"><h3>🏷️ ستیکەری کارتۆن</h3><span class="muted">' + (have ? U(have) + ' ستیکەر' : 'هێشتا ستیکەری نییە') + '</span></div>'
-      + (batches.length ? '<div data-stk-latest></div>' : '')
-      + (batches.length > 1 ? '<div class="gl-stk-old"><span class="muted">چاپی پێشوو:</span> ' + batches.slice(0, -1).map((b, n) => '<button type="button" class="btn small" data-stk-batch="' + n + '">🖨️ ' + U(b.length) + ' ستیکەر · ' + U(window.gcCargoStickers.when(b[0].created_at, routeOf(L).origin)) + '</button>').join(' ') + '</div>' : '')
-      + (make ? '<form class="gl-stk-new" data-stk-new novalidate><label for="glStkN">ستیکەری نوێ بۆ ئەم کڕیارە</label><input id="glStkN" class="field" type="number" inputmode="numeric" min="1" max="300" value="' + suggest + '" dir="ltr"><button class="btn" type="submit">دروستکردن و چاپکردن</button></form>' : '')
+    const batches = stickerBatches(r.sticker_set), have = (r.sticker_set?.stickers || []).length;
+    const own = (r.parcels || []).filter((p) => !p.packed_code).length;      // a packed carton has its outer label
+    const { room, extra } = r.labels || { room: r.cartons?.unlabelled || 0, extra: 0 };
+    const make = open && !i.delivered_at && (here || can.rates) && room > 0;
+    const spare = extra && open && (can.rates || (here && L.status === 'receiving'));
+    const names = !i.delivered_at && (can.erbil || here || can.rates) && (own || (!have && !make && room));
+    const old = extra < have ? batches : [];
+    if (!old.length && !make && !spare && !names) return '';
+    return '<div class="card gl-stickers"><div class="card-head"><h3>ستیکەر</h3><span class="muted">'
+      + (have ? '<span>' + have + ' ستیکەر</span>' : own && !room ? 'هەموویان بارکۆدیان هەیە' : 'هێشتا ستیکەری نییە') + '</span></div>'
+      + (spare ? '<div class="gl-dup" data-lb-extra><p>ژمارەی کارتۆن ' + r.cartons.registered + ' دەردەکەوێت، بەڵام کاڵاکە ' + (r.cartons.registered - extra) + 'ـە. ستیکەری زیادە: ' + extra
+        + '</p><button type="button" class="btn" data-lb-remove>لابردنی ستیکەری زیادە</button></div>' : '')
+      + (old.length ? '<div data-stk-latest></div>' : '')
+      + (old.length > 1 ? '<div class="gl-stk-old"><span class="muted">چاپی پێشوو:</span> ' + old.slice(0, -1).map((b, n) => '<button type="button" class="btn small" data-stk-batch="' + n + '"><span>' + b.length + ' ستیکەر · ' + window.gcCargoStickers.when(b[0].created_at, routeOf(L).origin) + '</span></button>').join(' ') + '</div>' : '')
+      + (make ? '<form class="gl-stk-new" data-stk-new novalidate><label for="glStkN">کارتۆنی بێ بارکۆد: ' + room + '</label><input id="glStkN" class="field" inputmode="numeric" maxlength="4" autocomplete="off" value="' + Math.min(300, room) + '" dir="ltr"><button class="btn primary" type="submit">دروستکردن و چاپکردن</button></form>' : '')
+      + (names ? '<div class="gl-stk-names"><button type="button" class="btn" data-lb-names="' + Math.max(1, own ? (i.boxes > 1 ? Math.min(i.boxes, own) : own) : room) + '" aria-expanded="false">ستیکەری ناو چاپ بکە</button></div>' : '')
       + '</div>';
   }
   function bindStickers(m, r, i, L) {
-    if (!stickersReady()) return;
+    const card = m.querySelector('.gl-stickers');
+    if (!card) return;
     const batches = stickerBatches(r.sticker_set);
-    const latest = m.querySelector('[data-stk-latest]');
-    if (latest && batches.length) window.gcCargoStickers.mount(latest, { ...r.sticker_set, stickers: batches[batches.length - 1] });
-    m.querySelectorAll('[data-stk-batch]').forEach((b) => b.addEventListener('click', () => {
+    const latest = card.querySelector('[data-stk-latest]');
+    if (latest) window.gcCargoStickers.mount(latest, { ...r.sticker_set, stickers: batches[batches.length - 1] });
+    card.querySelectorAll('[data-stk-batch]').forEach((b) => b.addEventListener('click', () => {
       window.gcCargoStickers.print({ ...r.sticker_set, stickers: batches[Number(b.dataset.stkBatch)] });
     }));
-    const form = m.querySelector('[data-stk-new]');
-    form?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const btn = form.querySelector('button'), n = Number(form.querySelector('input').value);
-      if (!Number.isInteger(n) || n < 1 || n > 300) { toast('ژمارەی ستیکەر لە 1 تا 300 بێت', 'bad'); return; }
+    // One request at a time. When the numbers changed meanwhile, the page shows the new ones.
+    const ask = async (btn, send, done) => {
       btn.disabled = true;
-      try {
-        const res = await post('stickers', { item_id: i.id, count: n });
+      try { const res = await send(); await itemModal(i.id); done(res); }
+      catch (err) {
+        btn.disabled = false;
+        toast(kuError(err.message), 'bad');
+        if (/^labels_/.test(err.body?.code || '')) itemModal(i.id).catch(() => {});
+      }
+    };
+    const form = card.querySelector('[data-stk-new]');
+    form?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const btn = form.querySelector('button'), n = Number(cleanTracking(form.querySelector('input').value)), room = r.labels?.room;
+      if (!Number.isInteger(n) || n < 1 || n > 300) { toast('ژمارەی ستیکەر لە 1 تا 300 بێت', 'bad'); return; }
+      if (n > room) { toast(kuError('Only ' + room + ' cartons have no code yet.'), 'bad'); return; }
+      ask(btn, () => post('stickers', { item_id: i.id, count: n }), (res) => {
         toast(n + ' ستیکەر دروست کرا');
-        await itemModal(i.id);
         if (res.sticker_set) window.gcCargoStickers.print(res.sticker_set);
-      } catch (err) { btn.disabled = false; toast(kuError(err.message), 'bad'); }
+      });
+    });
+    const remove = card.querySelector('[data-lb-remove]');
+    remove?.addEventListener('click', () => {
+      const n = r.labels.extra;
+      if (!confirm(uiText(n + ' ستیکەری زیادە لاببرێن؟ بارکۆدی ئەو ستیکەرانە ئیتر کار ناکات؛ بارکۆدی سەر پارسێلەکە سکان بکە. ئەگەر کاڵاکە بەڕاستی زیاترە، ژمارەکەی لە «گۆڕینی زانیاری» ڕاست بکەرەوە.'))) return;
+      ask(remove, () => post('remove_stickers', { item_id: i.id, count: n }), (res) => toast('ستیکەری زیادە لابرا (' + res.removed + ')'));
+    });
+    const names = card.querySelector('[data-lb-names]');
+    names?.addEventListener('click', () => {
+      const set = { gc_code: i.gc_code, name: i.customer_label, item_type: i.item_type, load_code: L.load_code, origin: L.origin, mode: L.mode };
+      const box = names.parentElement;
+      window.gcCargoStickers.names(box, set, { count: Number(names.dataset.lbNames), place: ['arrived', 'closed'].includes(L.status) ? 'erbil' : L.origin });
     });
   }
 

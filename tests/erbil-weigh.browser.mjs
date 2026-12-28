@@ -145,12 +145,31 @@ try{
 
     // No price anywhere: the weight is saved and the manager can set one in the same row. No phone: staff are told.
     assert.deepEqual(await list.locator('[data-wg-rate]').evaluateAll(x=>x.map(e=>e.closest('[data-wg-row]').dataset.wgRow)),[id(2)]);
+    const end=list.locator('[data-wg-end]');
+    assert.equal(await end.count(),0,'One line is left');
     await kg(2).fill('41.5');await kg(2).press('Enter');
     await row(2).locator('[data-wg-price]').waitFor();
+    // The last line is saved: the window says that everything is weighed, wherever the list is scrolled.
+    await end.waitFor();
+    for(const [width,height] of [[320,568],[390,844]]){
+      await p.setViewportSize({width,height});
+      for(const n of [0,2]){
+        await row(n).evaluate(x=>x.scrollIntoView({block:'center'}));
+        const box=await end.locator('button').boundingBox();
+        assert(box.y>0&&box.y+box.height<=height&&box.height>=44&&box.width>width*.7,'The way out is on the screen '+JSON.stringify([width,n,box]));
+      }
+    }
+    for(const [code,text] of [['ar','تم وزن كل البضائع. إغلاق'],['en','All goods are weighed. Close'],['ckb','هەموو کاڵاکان کێشراون. داخستن']]){
+      await setSiteLanguage(p,code);
+      await p.waitForFunction(x=>document.querySelector('[data-wg-end]').innerText.replace(/\s+/g,' ').trim()===x,text);
+    }
+    // A price is still missing, so that is the coloured button.
+    assert.equal(await end.locator('.btn.primary').count(),0);
     assert.match(await row(2).innerText(),/نرخی ئەم جۆرە دیاری نەکراوە/);
     assert.match(await row(2).innerText(),/ژمارەی مۆبایلی کڕیار تۆمار نەکراوە/);
     assert.equal(await row(2).locator('[data-wg-wa]').count(),0);
     await row(2).locator('[data-wg-price]').click();
+    assert.equal(await end.count(),0,'A line is open again');
     const rate=row(2).locator('[data-wg-rate]');
     assert.equal(await rate.evaluate(x=>x===document.activeElement),true);
     await rate.fill('x');await rate.press('Enter');
@@ -170,19 +189,26 @@ try{
     // Correct a weight.
     await list.locator('[data-wg-tab=done]').click();
     assert.equal(await list.locator('[data-wg-row]:visible').count(),4);
+    await end.waitFor();
     await row(3).locator('[data-wg-edit]').click();
+    assert.equal(await end.count(),0);
     assert.equal(await kg(3).inputValue(),'2.1');
     await kg(3).fill('2.4');await kg(3).press('Enter');
     await row(3).locator('[data-wg-saved]',{hasText:'2.4 kg'}).waitFor();
     assert.equal(posts.at(-1).kg,'2.4');
     await list.locator('[data-wg-tab=left]').click();
-    await list.locator('[data-wg-empty]').waitFor();
+    await end.waitFor();
+    assert.equal(await list.getByText('هەموو کاڵاکان کێشراون.').filter({visible:true}).count(),1,'Said once');
 
     // Closing draws the load again.
     const before=t.reads();
-    await p.locator('#glModal [data-close]').click();
+    await end.locator('button').click();
     await p.waitForFunction(()=>!document.querySelector('[data-weigh-open]')?.textContent.match(/[0-9]/));
     assert.equal(t.reads(),before+1);
+    // Opened again with nothing to weigh: the list says so, there is nothing to finish.
+    await p.locator('[data-weigh-open]').click();
+    await list.locator('[data-wg-empty]',{hasText:'هەموو کاڵاکان کێشراون.'}).waitFor();
+    assert.equal(await end.count(),0);
     assert.deepEqual(t.errors,[]);
     await t.context.close();
   }
@@ -249,6 +275,7 @@ try{
     await last.locator('[type=submit]').click();
     await last.locator('[data-wg-saved]',{hasText:'1.25 CBM'}).waitFor();
     assert.deepEqual([posts[0].cbm,posts[0].kg],['1.25','300']);
+    assert.equal(await list.locator('[data-wg-end] .btn.primary').innerText(),'داخستن','Nothing else is left to do');
     assert.deepEqual(t.errors,[]);
     await t.context.close();
   }

@@ -27,7 +27,7 @@
     doc.open();
     doc.write('<!doctype html><html lang="ckb" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GC Carton Labels</title></head><body></body></html>');
     doc.close();
-    const style = node(doc, 'style', '', 'body{font-family:Arial,sans-serif;margin:14px;color:#102638}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.label{border:1px solid #9cb7c8;border-radius:10px;padding:12px;break-inside:avoid;min-width:0}.brand{font-size:9px;letter-spacing:1px;color:#476a80}.gc{font-size:22px;font-weight:900;margin:8px 0}.code{display:block;font:800 12px monospace;overflow-wrap:anywhere}.meta{font-size:10px;margin-top:5px;color:#496578}svg{display:block;max-width:100%;height:64px;margin:5px auto}@media print{.grid{gap:7px}.label{border:1px solid #555}}');
+    const style = node(doc, 'style', '', 'body{font-family:Arial,sans-serif;margin:14px;color:#102638}.label{display:inline-block;box-sizing:border-box;vertical-align:top;width:calc(50% - 8px);margin:0 0 12px;border:1px solid #9cb7c8;border-radius:10px;padding:12px;break-inside:avoid}.label:nth-child(odd){margin-inline-end:12px}.brand{font-size:9px;letter-spacing:1px;color:#476a80}.gc{font-size:22px;font-weight:900;margin:8px 0}.code{display:block;font:800 12px monospace;overflow-wrap:anywhere}.meta{font-size:10px;margin-top:5px;color:#496578}svg{display:block;max-width:100%;height:64px;margin:5px auto}@media print{.label{margin-bottom:7px;border:1px solid #555}}');
     doc.head.appendChild(style);
     const root = node(doc, 'main', 'grid');
     rows.forEach((row, index) => {

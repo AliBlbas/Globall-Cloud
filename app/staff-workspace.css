@@ -1191,7 +1191,12 @@
       font-size:13px!important; line-height:1.48!important; border-radius:10px!important;
     }
     .ws-staff #view .ws-cargo .ws-extra,.ws-staff #view .ws-cargo .gl-ops button:last-child:nth-child(odd) { grid-column:1/-1!important }
-    .ws-staff #view .ws-cargo .gl-ops > .ws-more-tools {
+    .ws-staff #view .ws-cargo > .section-head .actions[data-work-load] { display:flex!important; flex-flow:row wrap!important; width:100%!important }
+    .ws-staff #view .ws-cargo .actions[data-work-load] button { flex:1 1 calc(50% - 7px)!important; min-width:0!important; margin:0!important; line-height:1.48!important }
+    .ws-staff #view .ws-cargo .actions[data-work-load] > .btn.primary { flex-basis:100%!important }
+    .ws-staff #view .ws-cargo .actions[data-work-load] > .ws-more-tools + .ws-extra { flex:1 0 100%!important }
+    .ws-staff #view .ws-cargo .ws-extra > button:last-child:nth-child(odd) { grid-column:1/-1!important }
+    .ws-staff #view .ws-cargo :is(.gl-ops,[data-work-load]) > .ws-more-tools {
       grid-column:1/-1!important; display:flex!important; align-items:center!important; justify-content:space-between!important;
       padding-inline:13px!important; background:transparent!important; color:var(--ws-brand)!important; border:1px solid var(--ws-line)!important;
     }
@@ -1925,5 +1930,13 @@
     .ws-staff #view #finCustomerTotals span { display:grid; font-size:13px; gap:2px }
     .ws-staff #view #finCustomerTotals b { font-size:14px; overflow-wrap:anywhere }
     .ws-staff #view #finCustomerTotals [data-unpriced] { display:flex; grid-column:1/-1; align-items:baseline; gap:6px }
+  }
+}
+
+/* On paper the page behind is white in both themes: under the account of a customer, the list of a load, the monthly report
+   and the codes of a customer. The page background above is the strongest rule of its kind, so its paper colour is set here too. */
+@layer staff-workspace {
+  @media print {
+    html:is(.gco-printing,:has(#gcModal:is(.gc-fin-report,.gc-code-card))) > body.ws-staff { background:#fff none!important }
   }
 }

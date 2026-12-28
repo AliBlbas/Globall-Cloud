@@ -22,9 +22,15 @@ const sandbox = {
 vm.createContext(sandbox)
 vm.runInContext(source, sandbox)
 
+let steps = []
 const render = (data) => {
   let html = ''
-  const win = { document: { open() {}, write(chunk) { html += chunk }, close() {} } }
+  steps = []
+  const win = {
+    closed: false, focus() {}, print() { steps.push('print') },
+    addEventListener(type, start) { steps.push('waits for ' + type); win.start = start },
+    document: { open() {}, write(chunk) { html += chunk }, close() { steps.push('page complete'); win.start?.(); win.start?.() } },
+  }
   window.gcInvoicePrint(data, win)
   return html
 }
@@ -77,6 +83,8 @@ ok('subtotal, previous debt, charges and total in USD', has('کۆی کاڵا</td
 ok('rate, amount paid, balance due and total in IQD', has('IQD1,680') && has('<div class="paid-value"><b>$0.00</b>') && has('ماوە دەبێتە قەرز</div><div class="value"><b>$16.60</b>') && has('<b>IQD 27,888</b>'))
 ok('footer address, contacts and thanks', has('هەولێر - هەولێری نوێ، تەنیشت پەیمانگای گەشە') && has('0772 944 1884 • 0750 768 1884 • 0750 429 1341') && has('Thank you for your business with Globall Cloud.'))
 
+ok('the page that opens the window prints it once, when it has loaded; the site allows no script inside it',
+  !/<script/i.test(html) && steps.join(', ') === 'waits for load, page complete, print', steps.join(', '))
 const paidHtml = render({ ...sample, paid_total: 16.6, theme: 'classic' })
 ok('a fully paid invoice shows PAID and a $0.00 balance', paidHtml.includes('PAID • دراوە') && paidHtml.includes('ماوە دەبێتە قەرز</div><div class="value"><b>$0.00</b>'))
 const partHtml = render({ ...sample, paid_total: 10 })
@@ -99,6 +107,7 @@ ok('a saved invoice in another currency keeps its currency instead of printing $
 const usdLower = render({ ...sample, currency: 'usd' })
 ok('a saved USD invoice (any case) reprints in the classic layout', usdLower.includes('class="gc-classic"'))
 const modern = render({ ...sample, theme: 'modern' })
+ok('the other designs are printed in the same way', !/<script/i.test(modern) && steps.join(', ') === 'waits for load, page complete, print', steps.join(', '))
 ok('another design can still be chosen explicitly', !modern.includes('class="gc-classic"') && modern.includes('INVOICE-2026-01009'))
 
 // The save flow itself is covered in a browser by tests/invoice-save-flow.browser.mjs; these guard the wiring in npm test.
