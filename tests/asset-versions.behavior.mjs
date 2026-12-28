@@ -219,6 +219,59 @@ await check('a missing fingerprint list disables caching for this response and i
   assert.equal(reads, 4);
 });
 
+await check('a temporary script failure can recover only the exact deployed bytes, without retrying business actions', async () => {
+  const edge=await freshMiddleware();
+  const bytes='window.toolLocal=true;', version=fingerprint(bytes), path='/bundles/staff-tools.js';
+  const site='https://globallcloud.com', address=site+path+'?v='+version;
+  let state='healthy', reads=0, original=0;
+  const env={ASSETS:{fetch:async request=>{
+    if(typeof request==='string') {
+      assert.equal(request,site+'/asset-versions.json');
+      return Response.json({[path]:version});
+    }
+    reads++;
+    assert.equal(request.url,site+path);
+    assert.equal(request.redirect,'manual');
+    assert.equal(request.method,'GET');
+    assert.deepEqual([...request.headers],[['accept-encoding','identity']]);
+    if(state==='throw')throw Error('unavailable');
+    return new Response(state==='stale'?'old bytes':bytes,{status:state==='gateway'?503:200,
+      headers:{'content-type':state==='mime'?'text/html':'text/javascript','set-cookie':'ignored=1'}});
+  }}};
+  const call=(url,method='GET',status=500,headers={})=>edge.onRequest({env,
+    request:new Request(url,{method,headers:{cookie:'ignore=1',authorization:'Bearer mock',...headers}}),
+    next:async()=>{original++;return new Response('original',{status})}});
+  for(const code of [500,502,503,504]) {
+    const r=await call(address+(code===503?'&gc_asset_retry=1':''),'GET',code);
+    assert.equal(r.status,200);
+    assert.equal(await r.text(),bytes);
+    assert.equal(r.headers.get('cache-control'),LONG);
+    assert.equal(r.headers.get('x-gc-asset-recovered'),'1');
+    assert.equal(r.headers.has('set-cookie'),false);
+    assert.equal(r.headers.get('content-security-policy'),edge.CONTENT_SECURITY_POLICY);
+  }
+  assert.equal(reads,4);
+  for(const variant of ['throw','stale','mime','gateway']) {
+    state=variant;
+    const r=await call(address);
+    assert.equal(r.status,500); noStorage(r);
+    assert.equal(await r.text(),'original');
+  }
+  state='healthy';
+  for(const [url,method,code,headers] of [
+    [address,'POST',500],[address,'HEAD',500],[address,'GET',404],[address,'GET',429],
+    [site+'/api/status.js?v='+version,'GET',500],[site+'/api/ready','GET',500],
+    [address+'&other=1','GET',500],[address+'&v='+version,'GET',500],
+    [address,'GET',500,{range:'bytes=5-7'}],[site+path+'?v=0000000000000000','GET',500],
+    [site+'/staff','GET',500],[site+path,'GET',500]
+  ]) {
+    const r=await call(url,method,code,headers);
+    assert.equal(r.status,code); noStorage(r);
+  }
+  assert.equal(reads,8,'no fallback for pages, APIs, wrong versions, ranges or writes');
+  assert.equal(original,20,'a single original call per request');
+});
+
 // The real build, run in a scratch copy so the repository's public/ is untouched.
 await check('the real build fingerprints every versioned asset and writes the list the edge reads', () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-build-'));
@@ -241,6 +294,14 @@ await check('the real build fingerprints every versioned asset and writes the li
     // A stylesheet bundle (scripts/css-bundles.mjs) stands for the files it lists.
     const bundled = new Map([...builtStaff.matchAll(/href="(\/bundles\/[^"?]+)\?v=[^"]*" data-gc-css-bundle="([^"]+)"/g)].map(([, file, members]) => [file, members.split(' ')]));
     assert.ok(bundled.size > 0, 'the Staff page loads stylesheet bundles');
+    const tools=builtStaff.match(/src="(\/bundles\/staff-tools\.js)\?v=[a-f0-9]{16}" defer data-gc-staff-tools="([^"]+)"/);
+    assert.ok(tools,'the registry and its consumers travel together');
+    const parts=tools[2].split(' ');
+    assert.equal(parts.length,8);
+    assert.equal(parts[0],'/app/staff-tools.js');
+    assert.equal(fs.readFileSync(path.join(out,tools[1]),'utf8'),parts.map(p=>fs.readFileSync(path.join(out,p),'utf8')).join('\n;\n'),
+      'all original code, exactly once, in dependency order and with the same versioned imports');
+    bundled.set(tools[1],parts);
     // A bundle sits where its first stylesheet was, so a later member can move
     // ahead of a deferred script; such a script runs after every stylesheet anyway.
     // The messages loader stands for the catalogue it splits (scripts/locale-split.mjs);

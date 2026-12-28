@@ -134,6 +134,36 @@ const longCache = async (context, url, response) => {
   return versions[url.pathname] === requested[0] ? { 'cache-control': LONG_CACHE } : NO_STORAGE;
 };
 
+// During a Pages rollout a script can briefly return a gateway error. Read
+// one clean copy from this deployment's static binding. Never repeat a data
+// request, follow a redirect, forward a cookie or serve a different version.
+const recoverScript = async (context, url, failed) => {
+  if (![500,502,503,504].includes(failed.status) ||
+      !/^\?v=[0-9a-f]{16}(?:&gc_asset_retry=1)?$/.test(url.search) ||
+      context.request.headers.has('range') || !context.env?.ASSETS?.fetch) return failed;
+  try {
+    const version = url.searchParams.get('v');
+    const versions = await readAssetVersions(context.env, url);
+    if (versions[url.pathname] !== version) return failed;
+    const asset = await context.env.ASSETS.fetch(new Request(url.origin + url.pathname, {
+      redirect: 'manual', headers: { 'accept-encoding': 'identity' },
+    }));
+    if (asset.status !== 200 || !/^(?:text|application)\/javascript(?:\s*;|$)/i.test(asset.headers.get('content-type') || '') ||
+        Number(asset.headers.get('content-length')) > 2097152) return failed;
+    const bytes = await asset.arrayBuffer();
+    if (bytes.byteLength > 2097152) return failed;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const hex = [...digest.slice(0,8)].map(v => v.toString(16).padStart(2,'0')).join('');
+    if (hex !== version) return failed;
+    failed.body?.cancel().catch(() => {});
+    return new Response(bytes, { headers: {
+      'content-type': 'application/javascript; charset=utf-8', 'x-gc-asset-recovered': '1',
+    }});
+  } catch {
+    return failed;
+  }
+};
+
 const matchesPrefix = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));
 
 // The public pages, written by scripts/public-pages: Sorani, Arabic under /ar/ and English under /en/.
@@ -250,6 +280,11 @@ export async function onRequest(context) {
       'service-worker-allowed': '/app/alerts/',
       'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'none'; object-src 'none'"
     });
+  }
+  if (context.request.method === 'GET' && /^\/(?:(?:app|bundles)\/)?[\w.-]+\.js$/.test(path)) {
+    const initial = await context.next();
+    const script = initial.status >= 500 ? await recoverScript(context, url, initial) : initial;
+    return withSecurityHeaders(script, await longCache(context, url, script));
   }
   const response = await context.next();
   return withSecurityHeaders(response, await longCache(context, url, response));

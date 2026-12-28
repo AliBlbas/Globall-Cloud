@@ -3,6 +3,7 @@
 // order, and keeps every stylesheet that a script looks up by name on its own.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { restoreToolTags } from './harness/tool-tags.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -194,7 +195,7 @@ await check('the real Staff page loads the same stylesheets in the same order fr
     const loader = /<script src="\/app\/messages-loader\.js\?v=[^"]+"(?: data-gc-messages-(?:ckb|ar|en)="[^"]+")+><\/script>/;
     const rest = (html) => html.replace(loader, '<script src="/app/messages-staff.js?v=" defer></script>')
       .replace(/\s*<link rel="stylesheet"[^>]*>/g, '').replace(/\?v=[A-Za-z0-9._-]+/g, '?v=');
-    assert.equal(rest(built), rest(source), 'nothing else on the page changes');
+    assert.equal(rest(restoreToolTags(built)), rest(source), 'nothing else on the page changes');
     assert.equal(fs.readFileSync(path.join(work, 'Build', 'staff-os-v5.html'), 'utf8'), built, 'the legacy Build copy matches public');
   } finally {
     fs.rmSync(work, { recursive: true, force: true });

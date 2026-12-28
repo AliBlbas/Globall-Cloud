@@ -68,6 +68,37 @@ for (const [relative, content] of publicFiles()) {
   published.push(relative);
 }
 
+// Keep the registry and the seven deferred tools that depend on it in a
+// single, ordered download. A temporary outage cannot leave the page running
+// six clients without their registry. Only join these reviewed, self-contained
+// scripts. A moved script, an extra attribute or a new dependency fails closed.
+{
+  const page = path.join(out, 'staff-os-v5.html');
+  const html = fs.readFileSync(page, 'utf8');
+  const tools = ['tools','management-report','assurance','finance-review','evidence','inventory','feedback','dispatch']
+    .map(name => 'app/staff-' + name + '.js');
+  const tags = [...html.matchAll(/<script src="\/(app\/staff-[a-z-]+\.js)\?v=[\w.-]+" defer><\/script>/g)]
+    .filter(m => tools.includes(m[1]));
+  if (tags.length !== tools.length || tags.some((tag, i) =>
+    tag[1] !== tools[i] || (i && html.slice(tags[i-1].index + tags[i-1][0].length, tag.index).trim()))) {
+    throw new Error('Staff tools must be adjacent, deferred and in dependency order');
+  }
+  const code = tools.map(file => {
+    const source = fs.readFileSync(path.join(out, file), 'utf8');
+    if (!source.includes('(() => {') || !source.trimEnd().endsWith('})();') ||
+        /document\.currentScript|^\s*(?:export|import)\s|\bimport\(\s*['"]\./m.test(source)) {
+      throw new Error('Review staff tool before bundling ' + file);
+    }
+    return source;
+  }).join('\n;\n');
+  const group = 'bundles/staff-tools.js';
+  fs.mkdirSync(path.join(out,'bundles'), { recursive:true });
+  fs.writeFileSync(path.join(out,group), code, 'utf8');
+  published.push(group);
+  const tag = '<script src="/'+group+'?v=1" defer data-gc-staff-tools="'+tools.map(file=>'/'+file).join(' ')+'"></script>';
+  fs.writeFileSync(page, html.slice(0,tags[0].index)+tag+html.slice(tags.at(-1).index+tags.at(-1)[0].length));
+}
+
 // Join each run of adjacent Staff stylesheets into one file, in the same order
 // (scripts/css-bundles.mjs). A stylesheet that any published script, or a script
 // in the page, names keeps its own link, because that script may look for it.

@@ -1,6 +1,7 @@
 // The build splits the Staff messages into one file per language (scripts/locale-split.mjs).
 // A page that loads one of them must translate every text exactly as the whole file does.
 import assert from 'node:assert/strict';
+import { restoreToolTags } from './harness/tool-tags.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -196,7 +197,7 @@ await check('the real Staff page loads the messages of one language from fingerp
       runInNewContext(fs.readFileSync(path.join(out, file.slice(1)), 'utf8'), { window: { GCLocale: { register: (...args) => calls.push(args) } } });
       assert.deepEqual(JSON.parse(JSON.stringify(calls)), [[parts[code], { lang: code }]], `${file} registers the ${code} rows`);
     });
-    const restored = built.replace(loader[0], '<script src="/app/messages-staff.js?v=" defer></script>');
+    const restored = restoreToolTags(built).replace(loader[0], '<script src="/app/messages-staff.js?v=" defer></script>');
     assert.equal(versionless(stylesheets(restored)), versionless(stylesheets(source)), 'nothing else on the page changes');
     assert.ok(fs.existsSync(path.join(out, 'app/messages-staff.js')), 'the whole catalogue is still published');
     assert.equal(fs.readFileSync(path.join(work, 'Build', 'staff-os-v5.html'), 'utf8'), built, 'the legacy Build copy matches public');

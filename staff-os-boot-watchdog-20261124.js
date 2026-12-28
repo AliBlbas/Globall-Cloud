@@ -45,11 +45,55 @@
       script.src = url.href;
       script.async = true;
       script.onerror = renderRecovery;
-      document.head.appendChild(script);
+      // Let a short interruption at the edge pass before our one retry.
+      setTimeout(() => {
+        if (!window.__gcStaffEntryLoaderV1 && !hasRealStaffApp() && !hasRecovery()) document.head.appendChild(script);
+      }, 750);
     };
     entry.addEventListener('error', retryEntry, { once: true });
     window.addEventListener('load', retryEntry, { once: true });
   }
+
+  // The production tools bundle is deferred. By window.load it has either
+  // finished or failed, even if the watchdog missed the error event.
+  // A transport failure must not cause another login or replay any form.
+  const toolsPath = '/bundles/staff-tools.js';
+  function recoverTools() {
+    if (window.GCTools) return;
+    const original = document.querySelector('script[data-gc-staff-tools][defer][src]');
+    if (!original) return;
+    const url = new URL(original.src);
+    if (url.origin !== location.origin || url.pathname !== toolsPath ||
+        !/^\?v=[0-9a-f]{16}$/.test(url.search)) return;
+    url.searchParams.set('gc_asset_retry', '1');
+    const script = document.createElement('script');
+    script.src = url.href;
+    script.async = true;
+    script.onerror = () => {
+      const notice = () => {
+        const host = document.getElementById('view');
+        if (window.GCTools || !host || !document.getElementById('logoutBtn')) return;
+        const p = app.querySelector('[data-tools-offline]') || document.createElement('p');
+        p.dataset.toolsOffline = '';
+        p.className = 'notice';
+        p.setAttribute('role','status');
+        p.translate = false;
+        p.textContent = ({
+          en:'Some staff tools did not load. Save your work and refresh the page.',
+          ar:'تعذّر تحميل بعض أدوات الموظفين. احفظ عملك ثم حدّث الصفحة.'
+        })[window.GCLocale?.lang] || 'هەندێ ئامرازی ستاف بار نەبوون. کارەکەت پاشەکەوت بکە و پەڕەکە نوێ بکەرەوە.';
+        if (!p.isConnected) host.before(p);
+      };
+      notice();
+      // Attach to a new verified shell as well when the outage occurred on
+      // the sign-in page. Ignore view updates and do not disturb form inputs.
+      new MutationObserver(notice).observe(app, { childList: true });
+      window.addEventListener('gc:languagechange', notice);
+    };
+    setTimeout(() => { if (!window.GCTools) document.head.appendChild(script); }, 750);
+  }
+  if (document.readyState === 'complete') recoverTools();
+  else window.addEventListener('load', recoverTools, { once: true });
 
   let timer = window.setTimeout(renderRecovery, 45000);
   const observer = new MutationObserver(() => {

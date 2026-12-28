@@ -20,6 +20,8 @@ const deskCSS = '/app/staff-workspace.css';
 // with no language chosen, the page then loads the Sorani file.
 const messages = servedStaff.match(/data-gc-messages-ckb="(\/app\/[^"?]+)\?v=/)?.[1] || '/app/messages-staff.js';
 assert.ok(servedStaff.includes(`"${messages}?v=`), `the Staff page loads ${messages}`);
+const toolset = '/bundles/staff-tools.js';
+assert.ok(servedStaff.includes('src="'+toolset+'?v='),'all deferred tools share one download');
 const optional = '/staff-os-data-health-panel.js';
 const permanent = '/gc-staff-admin-warehouse-finance-20260929.js';
 try {
@@ -27,7 +29,7 @@ try {
   const { page, context, errors, seen } = await staffPage(browser, {
     tab: 'pricing',
     beforeNavigate: async p => {
-      await p.route(url => url.origin === baseURL && [entry, sdk, controller, css, messages, optional, permanent, desk, deskCSS].includes(url.pathname),
+      await p.route(url => url.origin === baseURL && [entry, sdk, controller, css, messages, optional, permanent, desk, deskCSS, toolset].includes(url.pathname),
         async route => {
           const url = new URL(route.request().url());
           const attempts = requests.get(url.pathname) || [];
@@ -53,7 +55,10 @@ try {
   // English may load its own file first (scripts/locale-split.mjs).
   await page.waitForFunction(() => window.GCLocale.lang === 'en');
   assert.doesNotMatch(await page.innerText('#pageTitle'), /[ء-ۓ]/);
-  for (const path of [entry,sdk,controller,css,messages,optional,permanent,desk,deskCSS]) {
+  await page.waitForFunction(() => window.GCTools?.mount && window.GCProof?.encode);
+  assert.equal(await page.locator('script[src*="/bundles/staff-tools.js?"]').count(),2);
+  assert.equal(await page.locator('[data-tools-offline]').count(),0);
+  for (const path of [entry,sdk,controller,css,messages,optional,permanent,desk,deskCSS,toolset]) {
     const attempts = requests.get(path);
     assert.equal(attempts?.length, 2, 'Only one recovery request for ' + path);
     assert.equal(attempts[0].get('v'), attempts[1].get('v'));
@@ -102,6 +107,31 @@ try {
   }
   console.log('Slow login boots once and a failed retry presents recovery without an automatic reload loop.');
 
+  // A permanent tools outage must not take down the base console. Show
+  // an explanation, with no duplicate login and no forced refresh.
+  {
+    let attempts=0;
+    const fallback=await staffPage(browser,{tab:'overview',beforeNavigate:async p=>{
+      await p.route(url=>url.origin===baseURL&&url.pathname===toolset,async route=>{
+        attempts++;
+        await route.fulfill({status:500,contentType:'text/plain',body:''});
+      });
+    }});
+    const f=fallback.page;
+    await f.locator('#view .tower-hero h1').waitFor();
+    const warning=f.locator('[data-tools-offline]');
+    await warning.waitFor();
+    await f.locator('[data-site-lang]:visible').selectOption('en');
+    await warning.filter({hasText:'Some staff tools did not load'}).waitFor();
+    assert.equal(await f.evaluate(()=>window.gcStaffLoadTab('shipments')),true);
+    await f.locator('[data-place=dubai]').waitFor();
+    assert.equal(await warning.count(),1);
+    assert.equal(attempts,2);
+    assert.equal(fallback.seen.filter(x=>x.includes('/staff-auth-verify')).length,1);
+    assert.deepEqual(fallback.errors,[]);
+    assert.deepEqual(fallback.seen.filter(x=>/^(POST|DELETE|PUT|PATCH) /.test(x)),[]);
+    await fallback.context.close();
+  }
   // A prolonged workspace outage must leave the original controller usable.
   for (const asset of [desk,deskCSS]) {
     let attempts = 0;
