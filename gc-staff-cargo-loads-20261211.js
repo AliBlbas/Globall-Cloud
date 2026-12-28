@@ -1592,7 +1592,7 @@
   }
 
   // ---------- one line ----------
-  async function itemModal(id) {
+  async function itemModal(id, createdSet) {
     const r = await api('?view=item&id=' + encodeURIComponent(id));
     const i = r.item, can = r.can || S.can, L = r.load, c = r.customer;
     const R = routeOf(L), here = (can.origins || []).includes(R.origin), byCbm = R.unit === 'cbm', place = oName(R.origin), u = unitName(R.unit);
@@ -1613,7 +1613,9 @@
     if (can.rates && open) editRows.push(['rate_usd_per_kg', 'نرخی ' + (byCbm ? 'CBM' : 'کیلۆ') + ' ($)', i.rate_usd_per_kg ?? '', 'decimal']);
     if (can.deliver || can.rates) editRows.push(['delivery_driver', 'شۆفێر', i.delivery_driver ?? '', 'text']);
     editRows.push(['notes', 'تێبینی', i.notes ?? '', 'text']);
-    const m = modal((i.gc_code ? ltr(i.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(i.customer_label) + '</bdi>',
+    const customer = String(i.customer_label || '').trim();
+    const sameCode = i.gc_code && (!customer || customer.toUpperCase() === i.gc_code.toUpperCase());
+    const m = modal(sameCode ? ltr(i.gc_code) : (i.gc_code ? ltr(i.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(customer) + '</bdi>',
       '<div class="gl-item-head"><span class="pill">' + esc(i.item_type) + '</span> <span>بار ' + ltr(L.load_code) + '</span> ' + statusPill(L.status, R.origin, L) + ' ' + routeBadge(L)
       + (c?.whatsapp_group_name ? ' <span class="muted">· گروپ: ' + esc(c.whatsapp_group_name) + '</span>' : '')
       + (c ? (c.has_account ? ' <span class="pill mint">پۆرتاڵ</span>' : ' <span class="pill warn">بێ پۆرتاڵ</span>') : '') + '</div>'
@@ -1650,7 +1652,8 @@
       + '<div class="form-field full actions"><button class="btn primary" type="submit">پاشەکەوتکردن</button>'
       + (((here && L.status === 'receiving') || (can.rates && open)) ? '<button class="btn danger" type="button" data-delete>سڕینەوەی ئەم ڕیزە</button>' : '') + '</div></form></details>', { wide: true });
 
-    bindStickers(m, r, i, L);
+    const labels = bindStickers(m, r, i, L);
+    if (createdSet) window.gcCargoStickers.print(createdSet, { onBlocked: labels?.fallbackFor(createdSet) });
     m.querySelector('[data-pack-item]')?.addEventListener('click', () => ops().openPacking(i.id).catch(fail));
     m.querySelector('[data-item-instruction]')?.addEventListener('click', () => {
       closeModal();
@@ -1797,14 +1800,23 @@
     if (!card) return;
     const batches = stickerBatches(r.sticker_set);
     const latest = card.querySelector('[data-stk-latest]');
-    if (latest) window.gcCargoStickers.mount(latest, { ...r.sticker_set, stickers: batches[batches.length - 1] });
+    const panel = latest && window.gcCargoStickers.mount(latest, { ...r.sticker_set, stickers: batches[batches.length - 1] });
     card.querySelectorAll('[data-stk-batch]').forEach((b) => b.addEventListener('click', () => {
-      window.gcCargoStickers.print({ ...r.sticker_set, stickers: batches[Number(b.dataset.stkBatch)] });
+      const previous = { ...r.sticker_set, stickers: batches[Number(b.dataset.stkBatch)] };
+      card.querySelector('[data-stk-reprint]')?.remove();
+      window.gcCargoStickers.print(previous, { direct: true, onBlocked() {
+        if (!b.isConnected) return;
+        const out = document.createElement('div');
+        out.dataset.stkReprint = '';
+        b.closest('.gl-stk-old').after(out);
+        window.gcCargoStickers.mount(out, previous, { title: b.textContent })?.pdf();
+        out.scrollIntoView({ block: 'nearest' });
+      } });
     }));
     // One request at a time. When the numbers changed meanwhile, the page shows the new ones.
     const ask = async (btn, send, done) => {
       btn.disabled = true;
-      try { const res = await send(); await itemModal(i.id); done(res); }
+      try { const res = await send(); await itemModal(i.id, res.sticker_set); done(res); }
       catch (err) {
         btn.disabled = false;
         toast(kuError(err.message), 'bad');
@@ -1817,10 +1829,7 @@
       const btn = form.querySelector('button'), n = Number(cleanTracking(form.querySelector('input').value)), room = r.labels?.room;
       if (!Number.isInteger(n) || n < 1 || n > 300) { toast('ژمارەی ستیکەر لە 1 تا 300 بێت', 'bad'); return; }
       if (n > room) { toast(kuError('Only ' + room + ' cartons have no code yet.'), 'bad'); return; }
-      ask(btn, () => post('stickers', { item_id: i.id, count: n }), (res) => {
-        toast(n + ' ستیکەر دروست کرا');
-        if (res.sticker_set) window.gcCargoStickers.print(res.sticker_set);
-      });
+      ask(btn, () => post('stickers', { item_id: i.id, count: n }), () => toast(n + ' ستیکەر دروست کرا'));
     });
     const remove = card.querySelector('[data-lb-remove]');
     remove?.addEventListener('click', () => {
@@ -1834,6 +1843,7 @@
       const box = names.parentElement;
       window.gcCargoStickers.names(box, set, { count: Number(names.dataset.lbNames), place: ['arrived', 'closed'].includes(L.status) ? 'erbil' : L.origin });
     });
+    return panel;
   }
 
   // ---------- prices ----------

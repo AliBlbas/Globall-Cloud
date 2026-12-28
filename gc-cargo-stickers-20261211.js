@@ -81,10 +81,15 @@
     } catch { return null; }
   }
   // The QR library returns SVG text: parse it as SVG and keep only <svg> with its paths.
-  async function qr(code) {
+  function qr(code) {
     if (!/^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(code) || !window.QRCode || typeof window.QRCode.toString !== 'function') return null;
     try {
-      const text = await window.QRCode.toString(code, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
+      // The local qrcode SVG renderer's callback runs synchronously. Keep a print tap
+      // in its original event handler, including in embedded iPhone browsers.
+      let text;
+      window.QRCode.toString(code, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } },
+        (error, result) => { if (!error) text = result; });
+      if (!text) return null;
       const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
       const svg = doc.documentElement;
       if (!svg || svg.namespaceURI !== SVG || svg.localName !== 'svg' || doc.getElementsByTagName('parsererror').length) return null;
@@ -103,7 +108,7 @@
   }
 
   // One sticker. Text is set with textContent; the QR markup comes from the QR library.
-  async function label(set, s, sizeId = size()) {
+  function label(set, s, sizeId = size()) {
     const a = el('article', s.code ? 'gcs-label' : 'gcs-label gcs-plain', null, { translate: 'no' });
     const top = el('header', 'gcs-top');
     top.append(el('span', 'gcs-brand', 'GLOBALL CLOUD · WAREHOUSE'));
@@ -118,7 +123,13 @@
     const who = el('div', 'gcs-who');
     const id = el('div', 'gcs-id');
     if (set.gc_code) {
-      id.append(el('div', 'gcs-gc', set.gc_code, { dir: 'ltr' }));
+      const gc = el('div', 'gcs-gc', set.gc_code, { dir: 'ltr' });
+      // Reserve the QR and its quiet zone, even for longer customer numbers.
+      if (s.code) {
+        const [limit, mm] = { '100x150': [36, 54], '100x100': [28, 67], a4: [22, 73] }[sizeId];
+        gc.style.fontSize = Math.min(limit, mm * 72 / 25.4 / (String(set.gc_code).length * .65)).toFixed(1) + 'pt';
+      }
+      id.append(gc);
       if (set.name && set.name !== set.gc_code) id.append(el('div', 'gcs-name', set.name, { dir: 'auto' }));
     } else {
       id.append(el('div', 'gcs-gc gcs-gc-name', set.name || '—', { dir: 'auto' }));
@@ -126,11 +137,14 @@
     who.append(id);
     a.append(who);
     if (s.code) {
-      const q = await qr(s.code);
+      const q = qr(s.code);
       if (q) { const box = el('div', 'gcs-qr'); box.append(q); who.append(box); }
       const bars = barcode(s.code);
       if (bars) { const box = el('div', 'gcs-bar'); box.append(bars); a.append(box); }
-      a.append(el('div', 'gcs-code', s.code, { dir: 'ltr' }));
+      const caption = el('div', 'gcs-code', s.code, { dir: 'ltr' });
+      const limit = { '100x150': 13, '100x100': 12, a4: 10 }[sizeId];
+      caption.style.fontSize = Math.min(limit, WIDE[sizeId] * 72 / 25.4 / (s.code.length * .65)).toFixed(1) + 'pt';
+      a.append(caption);
     } else id.firstChild.style.fontSize = bigText(set.gc_code || set.name || '—', sizeId, !!set.gc_code).toFixed(1) + 'pt';
     a.append(el('div', 'gcs-route', routeLine(set), { dir: 'ltr' }));
     const meta = el('div', 'gcs-meta', null, { dir: 'ltr' });
@@ -211,7 +225,13 @@
 @layer staff-workspace{@media print{html.gcs-printing>body:not(#gcsNone){background:#fff none!important}}}
 .gcs-box{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
 .gcs-preview{flex:none;overflow:hidden;border-radius:10px;box-shadow:0 2px 12px rgba(0,0,0,.18);background:#fff;direction:ltr}
-.gcs-preview>div{transform-origin:0 0}
+/* The iOS compatibility sheet limits articles to 100% of their parent.
+   Set a physical parent width before scaling, never a second 210px limit. */
+.gcs-preview>div{transform-origin:0 0;max-width:none!important}
+.gcs-preview,#gcStickerSheet{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.gcs-preview .gcs-label,#gcStickerSheet .gcs-label{max-width:none!important;flex:none;display:flex!important;flex-direction:column}
+.gcs-label .gcs-gc:not(.gcs-gc-name),.gcs-label .gcs-code{white-space:nowrap!important;overflow-wrap:normal!important}
+@media(max-width:640px){.gcs-box .gcs-preview-wrap{align-self:center;max-width:100%}}
 .gcs-preview .gcs-label,#gcStickerSheet .gcs-label{margin:0!important;direction:ltr!important;text-align:left!important;background:#fff!important}
 .gcs-preview .gcs-label :not(#gcsNone),#gcStickerSheet .gcs-label :not(#gcsNone){color:#000!important;text-shadow:none!important;opacity:1!important;letter-spacing:inherit}
 .gcs-preview .gcs-label .gcs-brand,#gcStickerSheet .gcs-label .gcs-brand{letter-spacing:.06em}
@@ -220,6 +240,13 @@
 .gcs-side .gcs-title{font-weight:800}
 .gcs-side select{width:100%}
 .gcs-side small{line-height:1.6}
+.gcs-files,.gcs-file-actions{display:grid;gap:8px;min-width:0}
+.gcs-files>[hidden],.gcs-files>:empty{display:none!important}
+.gcs-file-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.gcs-file-actions [data-sticker-share]{grid-column:1/-1}
+.gcs-files .btn{min-height:44px;min-width:0;white-space:normal;text-align:center;justify-content:center;line-height:1.45;padding-inline:8px;text-decoration:none}
+.gcs-files a.btn{display:flex;align-items:center}
+.gcs-files>small{display:block}
 `;
   function ensureCss() {
     if (document.getElementById('gcStickerCss')) return;
@@ -233,7 +260,7 @@
   const DIM = { '100x150': [99.5, 138], '100x100': [99.5, 93], a4: [99.5, 66] };
 
   // A small picture of the first sticker, at the chosen size.
-  async function preview(box, set, sizeId) {
+  function preview(box, set, sizeId) {
     ensureCss();
     const s = set.stickers?.[0];
     if (!s) return;
@@ -243,16 +270,28 @@
     frame.style.height = Math.round(h * MM * k) + 'px';
     const inner = el('div', 'gcs-s-' + sizeId);
     inner.style.transform = 'scale(' + k.toFixed(4) + ')';
-    inner.append(await label(set, s, sizeId));
+    inner.style.width = w + 'mm';
+    inner.style.height = h + 'mm';
+    inner.append(label(set, s, sizeId));
     frame.append(inner);
     box.replaceChildren(frame);
+  }
+
+  // Rows from the same registration can arrive in reverse order. Never assign new
+  // numbers, mutate the server's list, or reorder separate registration batches.
+  function inCartonOrder(set) {
+    const list = set?.stickers;
+    if (!list || list.length < 2 || !list[0].code) return set;
+    const prefix = String(list[0].code).replace(/-C\d+$/, '');
+    if (!list.every(s => s.code?.startsWith(prefix + '-C') && Number(s.carton) > 0)) return set;
+    return { ...set, stickers: [...list].sort((a, b) => a.carton - b.carton) };
   }
 
   // One print at a time. An iPhone says that printing has ended while its print window is still open, and draws the page again
   // when the paper or the number of copies is changed there: the sheet stays in the page, unseen, until the page is touched.
   let turn = 0, cleanup = null;
   async function print(set, opts = {}) {
-    const stickers = set?.stickers || [];
+    const stickers = inCartonOrder(set)?.stickers || [];
     if (!stickers.length) return false;
     ensureCss();
     cleanup?.();
@@ -260,7 +299,12 @@
     const sheet = el('div', 'gcs-s-' + id, null, { id: 'gcStickerSheet', 'aria-hidden': 'true' });
     for (let i = 0; i < stickers.length; i++) {
       if (i % perRow === 0) sheet.append(el('div', 'gcs-row'));
-      sheet.lastChild.append(await label(set, stickers[i], id));
+      const article = label(set, stickers[i], id);
+      if (stickers[i].code && (!article.querySelector('.gcs-qr svg') || !article.querySelector('.gcs-barsvg'))) {
+        opts.onBlocked?.();
+        return false; // Never print a registered carton with a missing symbol.
+      }
+      sheet.lastChild.append(article);
     }
     if (mine !== turn) return false;
     const pageCss = el('style', '', `@page{size:${page};margin:${margin}}`, { id: 'gcStickerPage' });
@@ -268,18 +312,45 @@
     window.GCLocale?.apply(sheet);
     document.body.appendChild(sheet);
     document.documentElement.classList.add('gcs-printing');
+    let observed = false, check;
+    const stopWatching = () => {
+      clearTimeout(check);
+      window.removeEventListener('beforeprint', seen);
+      window.removeEventListener('afterprint', seen);
+    };
+    const seen = () => { observed = true; stopWatching(); };
     const done = cleanup = () => {
+      stopWatching();
       cleanup = null;
       window.removeEventListener('pointerdown', done, true);
       window.removeEventListener('keydown', done, true);
       document.documentElement.classList.remove('gcs-printing');
       sheet.remove(); pageCss.remove();
     };
-    // Fonts and the barcode must be laid out before the print dialog takes its picture.
-    try { await document.fonts?.ready; } catch { /* no font API */ }
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    if (mine !== turn) return false;
-    window.print();
+    // Preserve batching for programmatic reprints. A real tap must reach print()
+    // before the browser leaves the gesture, even if a font has not loaded.
+    if (!opts.direct) {
+      try { await document.fonts?.ready; } catch { /* no font API */ }
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (mine !== turn) return false;
+    }
+    if (opts.onBlocked) {
+      window.addEventListener('beforeprint', seen);
+      window.addEventListener('afterprint', seen);
+    }
+    try {
+      void sheet.offsetHeight;
+      window.print();
+    } catch {
+      if (cleanup === done) { done(); opts.onBlocked?.(); }
+      return false;
+    }
+    // Some webviews implement print() as a silent no-op. There is no success
+    // return value. Offer the same batch as a PDF, never start a second print.
+    if (opts.onBlocked && !observed && cleanup === done) check = setTimeout(() => {
+      stopWatching();
+      if (cleanup === done && !observed) opts.onBlocked();
+    }, 550);
     setTimeout(() => {
       if (cleanup !== done) return;
       window.addEventListener('pointerdown', done, true);
@@ -288,7 +359,98 @@
     return true;
   }
 
-  // The preview beside its controls. draw(size) returns the set to show.
+  function fileTools(draw, sel) {
+    const area = el('div', 'gcs-files');
+    const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const pdf = el('button', 'btn', apple ? 'چاپ بە PDF' : 'داگرتنی PDF', { type: 'button', 'data-sticker-pdf': '' });
+    const status = el('small', 'muted', '', { role: 'status', 'aria-live': 'polite', 'data-sticker-status': '' });
+    const actions = el('div', 'gcs-file-actions');
+    area.append(pdf, status, actions);
+    let job, version = 0;
+    const message = value => {
+      status.textContent = value;
+      window.GCLocale?.apply(area);
+    };
+    function reset() {
+      version++;
+      job?.abort();
+      job = null;
+      actions.replaceChildren();
+      status.textContent = '';
+      pdf.hidden = pdf.disabled = false;
+    }
+    async function prepare(manual = false) {
+      const set = draw();
+      if (!set?.stickers?.length || !area.isConnected) return;
+      // A print button near the bottom of a phone can leave these options below
+      // the fold. Reveal the controls without moving focus or opening a popup.
+      if (job) { area.scrollIntoView({ block: 'nearest' }); return; }
+      const id = sel.value, control = job = new AbortController();
+      const { signal } = control;
+      const observer = new MutationObserver(() => { if (!area.isConnected) reset(); });
+      observer.observe(document.body, { childList: true, subtree: true });
+      window.addEventListener('pagehide', reset, { once: true });
+      let url;
+      signal.addEventListener('abort', () => {
+        observer.disconnect();
+        window.removeEventListener('pagehide', reset);
+        if (url) URL.revokeObjectURL(url);
+      }, { once: true });
+      pdf.disabled = true;
+      message('ستیکەرەکان بۆ چاپ ئامادە دەکرێن…');
+      try {
+        const { cartonPdf } = await import('/app/carton-label-pdf.js?v=20261228-cartons-1');
+        if (signal.aborted) return;
+        const labels = set.stickers.map(s => ({
+          code: s.code, count: s.parcel_count ? s.parcel_count + (s.parcel_count === 1 ? ' PARCEL' : ' PARCELS') : s.carton + ' / ' + s.total,
+          who: set.gc_code || set.name || '—', name: set.gc_code && set.name !== set.gc_code ? set.name : '',
+          route: routeLine(set), item: set.item_type, when: placeTime(set, s),
+        }));
+        const blob = await cartonPdf(labels, id, signal);
+        if (signal.aborted || !area.isConnected) return;
+        const filename = 'Globall-Cloud-' + (labels[0].code ? 'Cartons-' : 'Names-') + labels.length + '-' + id + '.pdf';
+        url = URL.createObjectURL(blob);
+        const open = el('a', 'btn', 'PDF بکەرەوە', { href: url, target: '_blank', rel: 'noopener noreferrer', 'data-sticker-open': '' });
+        const save = el('a', 'btn', 'داگرتنی PDF', { href: url, download: filename, 'data-sticker-download': '' });
+        let files;
+        try {
+          const file = new File([blob], filename, { type: 'application/pdf' });
+          if (navigator.share && navigator.canShare?.({ files: [file] })) files = [file];
+        } catch { /* The local links work without Web Share. */ }
+        if (files) {
+          const share = el('button', 'btn', 'هاوبەشکردن و چاپ', { type: 'button', 'data-sticker-share': '' });
+          share.addEventListener('click', async () => {
+            share.disabled = true;
+            try { await navigator.share({ files }); }
+            catch (error) {
+              if (!signal.aborted && error?.name !== 'AbortError') message('PDF بکەرەوە و لە مینیوی هاوبەشکردن چاپکردن هەڵبژێرە.');
+            } finally { share.disabled = false; }
+          });
+          actions.append(share);
+        }
+        actions.append(open, save);
+        pdf.hidden = true;
+        message(files ? 'لە مینیوی هاوبەشکردن، چاپکردن هەڵبژێرە.' : apple
+          ? 'PDF بکەرەوە و لە مینیوی هاوبەشکردن چاپکردن هەڵبژێرە.'
+          : 'ئەگەر پەنجەرەی چاپ نەکرایەوە، PDF بکەرەوە و چاپی بکە.');
+        area.scrollIntoView({ block: 'nearest' });
+        if (manual && !apple) save.click();
+      } catch {
+        if (signal.aborted) return;
+        reset();
+        message('PDF ئامادە نەبوو. پەیوەندیی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.');
+        area.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    pdf.addEventListener('click', () => prepare(true));
+    const fallback = () => {
+      const current = version;
+      return () => { if (current === version && area.isConnected) prepare(); };
+    };
+    return { area, prepare, reset, fallback };
+  }
+
+  // The preview beside its controls. draw() revalidates the current quantity.
   function panel(root, title, draw) {
     ensureCss();
     root.textContent = '';
@@ -302,26 +464,46 @@
     lab.append(sel);
     box.append(pv, side);
     root.append(box);
-    const show = () => preview(pv, draw(), sel.value).catch(() => {});
+    const files = fileTools(draw, sel);
+    const show = () => {
+      files.reset();
+      const set = draw();
+      if (set) preview(pv, set, sel.value);
+      else pv.replaceChildren();
+    };
     sel.addEventListener('change', () => { setSize(sel.value); show(); });
     const send = async (btn, set) => {
+      const onBlocked = files.fallback();
       btn.disabled = true;
-      try { await print(set, { size: sel.value }); } finally { btn.disabled = false; }
+      try { await print(set, { size: sel.value, direct: true, onBlocked }); }
+      catch { onBlocked(); }
+      finally { btn.disabled = false; }
     };
-    return { side, lab, show, send };
+    return { side, lab, show, send, files };
   }
+
 
   // Preview, paper size and the print button, for the receive panel and a load line.
   function mount(root, set, { title } = {}) {
     const n = set?.stickers?.length || 0;
     root.textContent = '';
     if (!n) return;
+    set = inCartonOrder(set);
     const packed = !!set.stickers[0].parcel_count;
-    const { side, lab, show, send } = panel(root, title || (n + ' ستیکەر · ' + (set.gc_code || set.name || '')), () => set);
+    const { side, lab, show, send, files } = panel(root, title || (n + ' ستیکەر · ' + (set.gc_code || set.name || '')), () => set);
     const btn = el('button', 'btn primary', packed ? 'چاپی ستیکەری کارتۆن' : 'چاپکردنی ' + n + ' ستیکەر', { type: 'button', 'data-sticker-print': '' });
-    side.append(lab, btn, el('small', 'muted', packed ? 'ئەم ستیکەرە لە دەرەوەی کارتۆنەکە بلکێنە. لە هەولێر تەنها ئەمە سکان بکە.' : 'هەر کارتۆنێک ستیکەرێکی خۆی هەیە (' + n + ' کارتۆن). بە سکانکردنی بارکۆد یان QR، ناوی کڕیار و بار و ژمارەی کارتۆن دەردەکەوێت.'));
+    side.append(lab, btn, files.area, el('small', 'muted', packed ? 'ئەم ستیکەرە لە دەرەوەی کارتۆنەکە بلکێنە. لە هەولێر تەنها ئەمە سکان بکە.' : 'هەر کارتۆنێک ستیکەرێکی خۆی هەیە (' + n + ' کارتۆن). بە سکانکردنی بارکۆد یان QR، ناوی کڕیار و بار و ژمارەی کارتۆن دەردەکەوێت.'));
     show();
     btn.addEventListener('click', () => send(btn, set));
+    return {
+      pdf: files.prepare,
+      // A different operator could have registered more labels during a refresh.
+      // Only attach the fallback to the matching set of server-issued codes.
+      fallbackFor(batch) {
+        const requested = inCartonOrder(batch)?.stickers;
+        if (requested?.length === n && requested.every((s, i) => s.code === set.stickers[i].code)) return files.fallback();
+      },
+    };
   }
 
   // Name labels for parcels that have their own barcode. Nothing is sent to the server.
@@ -334,17 +516,22 @@
       const v = Number(n.value.trim().replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (c) => String(c.charCodeAt(0) & 15)) || 0);
       return Number.isInteger(v) && v >= 1 && v <= MOST ? v : 0;
     };
-    const { side, lab, show, send } = panel(root, 'ستیکەری ناو', () => many(wanted() || 1));
+    const { side, lab, show, send, files } = panel(root, 'ستیکەری ناو', () => {
+      const v = wanted();
+      if (v) return many(v);
+      bad.hidden = false;
+      return null;
+    });
     const form = el('form', 'gcs-names', null, { novalidate: '' });
     const field = el('label', 'gcs-size-label', 'چەند ستیکەر؟');
     field.append(n);
     const bad = el('div', 'gl-dup', 'ژمارەی ستیکەر لە 1 تا 300 بێت', { role: 'alert' });
     const btn = el('button', 'btn primary', 'چاپکردن', { type: 'submit', 'data-name-print': '' });
     bad.hidden = true;
-    form.append(field, lab, bad, btn, el('small', 'muted', 'ژمارەی کارتۆن ناگۆڕێت. بۆ سکانکردن بارکۆدی سەر پارسێلەکە خۆی بەکاربهێنە.'));
+    form.append(field, lab, bad, btn, files.area, el('small', 'muted', 'ژمارەی کارتۆن ناگۆڕێت. بۆ سکانکردن بارکۆدی سەر پارسێلەکە خۆی بەکاربهێنە.'));
     side.append(form);
     show();
-    n.addEventListener('input', () => { if (wanted()) { bad.hidden = true; show(); } });
+    n.addEventListener('input', () => { bad.hidden = true; show(); });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const v = wanted();

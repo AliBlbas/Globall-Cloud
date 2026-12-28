@@ -1,5 +1,6 @@
 // Printing labels never changes the number of cartons. Everything below is synthetic; nothing reaches the live system.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { launchStaffBrowser, openLoad, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
 import { unreadableIn } from './harness/readable.mjs';
@@ -10,8 +11,8 @@ const sticker = n => ({ code: 'GC-1005-0A1B2C3D-C' + String(n).padStart(3, '0'),
 const many = (n, make) => Array.from({ length: n }, (_, i) => make(i + 1));
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 
-async function open({ boxes = 0, pieces = 0, courier = 0, stickers = 0, name = 'شیلان ئەحمەد', gc = 'GC-1005', packed = 0, status = 'arrived', can = {}, width = 390, delivered = false } = {}) {
-  const s = { boxes, pieces, courier: many(courier, n => 'JTE4000000000' + pad(n)), stickers: many(stickers, sticker), batches: 0 };
+async function open({ rows = null, boxes = 0, pieces = 0, courier = 0, stickers = 0, name = 'شیلان ئەحمەد', gc = 'GC-1005', packed = 0, status = 'arrived', can = {}, width = 390, delivered = false } = {}) {
+  const s = { boxes, pieces, courier: many(courier, n => 'JTE4000000000' + pad(n)), stickers: rows || many(stickers, sticker), batches: 0 };
   const posts = [], dialogs = [];
   let refuse = null, hold = null, answer = true;
   // The rules of the server, in short.
@@ -81,6 +82,79 @@ const staff = { warehouse_erbil: { role: 'warehouse_erbil', money: false, rates:
   driver: { role: 'driver', money: false, rates: false, origins: [], dubai: false, manage: false, erbil: false, deliver: true } };
 
 try {
+  // iOS limits every article to its parent in browser-compat.css. Desktop WebKit
+  // doesn't expose -webkit-touch-callout, so exercise the iOS rule explicitly.
+  {
+    const rows = many(4, n => ({ ...sticker(n), total: 4, code: 'GC-123-ABCDEF01-C' + pad(n, 3) }));
+    const t = await open({ boxes: 4, rows: rows.slice().reverse(), gc: 'GC-123', name: 'GC-123', status: 'receiving' });
+    const { p, card } = t;
+    await p.addStyleTag({ content: 'article,header{min-width:0!important;max-width:100%!important}svg{max-width:100%!important}' });
+    const preview = card.locator('.gcs-preview'), button = card.locator('[data-sticker-print]');
+    const save = card.locator('[data-sticker-download]'), share = card.locator('[data-sticker-share]');
+    await preview.locator('.gcs-qr svg').waitFor();
+    assert.deepEqual((await p.locator('#glModalTitle').textContent()).match(/GC-123/g), ['GC-123']);
+    await p.evaluate(() => {
+      const print = window.print;
+      window.keepSheet = true;
+      window.print = () => { window.printFrom = window.event?.type; print(); }; // no beforeprint/afterprint
+      Object.defineProperty(navigator, 'canShare', { value: ({ files }) => files.length === 1 && files[0].type === 'application/pdf' });
+      Object.defineProperty(navigator, 'share', { value: async ({ files }) => {
+        window.shared = [files[0].type, files[0].size, window.event?.type];
+      } });
+    });
+    for (const paper of ['100x150', '100x100', 'a4']) {
+      await card.locator('[data-sticker-size]').selectOption(paper);
+      await preview.locator('.gcs-s-' + paper).waitFor();
+      assert.equal(await save.count(), 0, 'no stale PDF after changing paper');
+      const layout = await preview.evaluate(frame => {
+        const box = selector => frame.querySelector(selector).getBoundingClientRect();
+        const gc = box('.gcs-gc'), qr = box('.gcs-qr'), bar = box('.gcs-bar');
+        return {
+          full: Math.abs(box('article').width - frame.getBoundingClientRect().width) < 1,
+          single: gc.width > gc.height * 2 && gc.right < qr.left && gc.top >= box('header').bottom && gc.bottom < bar.top,
+          first: frame.querySelector('.gcs-count').textContent, code: frame.querySelector('.gcs-code').textContent,
+        };
+      });
+      assert.deepEqual(layout, { full: true, single: true, first: '1 / 4', code: rows[0].code });
+      if (paper === '100x100') await p.evaluate(() => { window.print = () => { throw Error('Not supported'); }; });
+      if (paper === 'a4') await p.evaluate(() => { window.print = undefined; });
+      await button.tap();
+      if (paper === '100x150') {
+        assert.deepEqual((await t.prints(1)).labels.map(x => x.code), rows.map(x => x.code));
+        assert.equal(await p.evaluate(() => window.printFrom), 'click', 'no delay beyond user gesture');
+      }
+      await save.waitFor({ timeout: 20000 });
+      assert.equal(await button.isEnabled(), true);
+      assert.equal(await card.locator('[data-sticker-open]').getAttribute('href').then(x => x.startsWith('blob:')), true);
+      // No sharing or downloading without a second, explicit tap.
+      assert.equal(await p.evaluate(() => window.shared), undefined);
+      const download = p.waitForEvent('download', { timeout: 15000 });
+      await save.tap();
+      const file = await download;
+      assert.equal(file.suggestedFilename(), 'Globall-Cloud-Cartons-4-' + paper + '.pdf');
+      const bytes = await readFile(await file.path());
+      assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+      assert.equal((bytes.toString('latin1').match(/\/Type \/Page\b/g) || []).length, paper === 'a4' ? 1 : 4);
+      if (paper === '100x150') {
+        await share.tap();
+        assert.deepEqual(await p.evaluate(() => window.shared), ['application/pdf', bytes.length, 'click']);
+        await p.evaluate(() => { delete window.shared; });
+      }
+    }
+    const href = await save.getAttribute('href');
+    await p.evaluate(() => {
+      window.revoked = [];
+      const revoke = URL.revokeObjectURL.bind(URL);
+      URL.revokeObjectURL = value => { window.revoked.push(value); revoke(value); };
+      document.querySelector('#glModal [data-close]').click();
+    });
+    await p.waitForFunction(url => window.revoked.includes(url), href);
+    assert.deepEqual(t.posts, [], 'reprinting and saving the PDF never register new cartons');
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }
+
+
   // 25 parcels that have the courier's barcode: name labels, and nothing is counted.
   {
     const t = await open({ boxes: 1, pieces: 24, courier: 25, name: 'Shilan <img src=x>' }), { p, card, names, posts } = t;
@@ -166,11 +240,20 @@ try {
     await edit.locator('[name=boxes]').fill('6'); await edit.locator('[type=submit]').click();
     await make.waitFor();
     assert.match(await make.innerText(), /کارتۆنی بێ بارکۆد: 1/);
+    await t.p.evaluate(() => { window.keepSheet = true; });
     await make.locator('button').click();
     assert.equal((await t.prints(3)).labels.length, 1);
+    const latest = card.locator('[data-stk-latest] [data-sticker-download]');
+    await latest.waitFor({ timeout: 20000 });
+    assert.match(await latest.getAttribute('download'), /Cartons-1-/);
     assert.equal(await card.locator('[data-stk-batch]').count(), 1);
     await card.locator('[data-stk-batch]').click();
     assert.equal((await t.prints(4)).labels.length, 5);
+    const earlier = card.locator('[data-stk-reprint] [data-sticker-download]');
+    await earlier.waitFor({ timeout: 20000 });
+    assert.match(await earlier.getAttribute('download'), /Cartons-5-/);
+    assert.notEqual(await earlier.getAttribute('href'), await latest.getAttribute('href'));
+    assert.equal(posts.length, 4, 'two original requests, one quantity edit, one new code');
     assert.deepEqual(t.errors, []); await t.context.close();
   }
 
