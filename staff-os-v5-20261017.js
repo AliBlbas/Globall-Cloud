@@ -4747,9 +4747,53 @@
 
   async function renderActivity() {
     const renderId = activeTabLoadId;
-    const r = await account('log');
+    const result = await account('log');
     if (renderId !== activeTabLoadId || state.tab !== 'activity') return;
-    state.data.logs=r.items||[];document.getElementById('view').innerHTML=`<div class="section-head"><div><div class="eyebrow">مێژووی گۆڕانکارییەکان</div><h1>تۆماری کردارەکان</h1><p>کێ چی کرد و لە کام entity ـەدا.</p></div></div><div class="toolbar"><input class="field" id="auditSearch" placeholder="گەڕان بە actor / action / target"></div><div class="table-wrap" tabindex="0" role="region" aria-label="مێژووی چالاکی"><table class="table"><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody id="auditRows"></tbody></table></div>`;const draw=()=>{const q=text(document.getElementById('auditSearch').value).toLowerCase();const rows=state.data.logs.filter(x=>!q||JSON.stringify(x).toLowerCase().includes(q));document.getElementById('auditRows').innerHTML=rows.map(x=>`<tr><td>${esc(date(x.created_at))}</td><td>${esc(x.staff_name||'—')}</td><td><span class="pill">${esc(x.action)}</span></td><td class="mono">${esc(x.target_id||'—')}</td><td>${esc(typeof x.details==='string'?x.details:JSON.stringify(x.details||''))}</td></tr>`).join('')||'<tr><td colspan="5"><div class="empty">هیچ audit record ـێک نییە.</div></td></tr>'};document.getElementById('auditSearch').oninput=draw;draw();}
+    const logs = result.items || [];
+    state.data.logs = logs;
+    const columns = ['Time','Actor','Action','Target','Details'];
+    const hint = 'گەڕان بە actor / action / target';
+    const view = document.getElementById('view');
+    view.innerHTML = `
+      <div class="section-head"><div><div class="eyebrow">مێژووی گۆڕانکارییەکان</div>
+        <h1>تۆماری کردارەکان</h1><p>کێ چی کرد و لە کام entity ـەدا.</p>
+      </div></div>
+      <div class="toolbar"><input type="search" class="field" id="auditSearch" aria-label="${hint}" placeholder="${hint}"></div>
+      <div class="table-wrap ws-history" tabindex="0" role="region" aria-label="مێژووی چالاکی">
+        <table class="table" role="table">
+          <thead role="rowgroup"><tr role="row">${columns.map(key=>`<th role="columnheader" scope="col">${key}</th>`).join('')}</tr></thead>
+          <tbody role="rowgroup" id="auditRows"></tbody>
+        </table>
+      </div>`;
+    const search = view.querySelector('#auditSearch');
+    const body = view.querySelector('#auditRows');
+    const table = view.querySelector('.ws-history');
+    // Keep the same column labels on compact cards. Names, identifiers and
+    // recorded values must never be rewritten by the language switcher.
+    const cell = (index, value) => {
+      const attributes = index === 2 ? ' class="pill"' : index === 0 ? '' : ' translate="no"';
+      return `<td role="cell"><span class="ws-history-key" aria-hidden="true">${columns[index]}</span>` +
+        `<bdi${attributes}>${esc(value)}</bdi></td>`;
+    };
+    const draw = () => {
+      const query = text(search.value).toLowerCase();
+      const rows = logs.filter(row => !query || JSON.stringify(row).toLowerCase().includes(query)
+        || uiText(row.action || '').toLowerCase().includes(query)
+        || uiText(date(row.created_at)).toLowerCase().includes(query));
+      table.toggleAttribute('data-empty', !rows.length);
+      const empty = query ? 'هیچ تۆمارێک بەم گەڕانە نەدۆزرایەوە.' : 'هیچ audit record ـێک نییە.';
+      body.innerHTML = rows.map(row => {
+        const detail = typeof row.details === 'string' ? row.details : JSON.stringify(row.details ?? null);
+        const show = query && detail.toLowerCase().includes(query);
+        const details = detail.length > 96 || ['{','['].includes(detail.trimStart()[0])
+          ? `<td role="cell"><details${show ? ' open' : ''}><summary>Details</summary><bdi translate="no">${esc(detail)}</bdi></details></td>`
+          : cell(4, row.details == null || detail === '' ? '—' : detail);
+        return `<tr role="row">${cell(0,date(row.created_at))}${cell(1,row.staff_name || '—')}${cell(2,row.action || '—')}${cell(3,row.target_id || '—')}${details}</tr>`;
+      }).join('') || `<tr role="row"><td role="cell" colspan="5"><div class="empty" role="status">${empty}</div></td></tr>`;
+    };
+    search.oninput = draw;
+    draw();
+  }
 
   function bindAccountSecurity(security, tab) {
     const owner = state.staff?.id;
