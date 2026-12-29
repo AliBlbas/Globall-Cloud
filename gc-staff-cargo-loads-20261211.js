@@ -1980,7 +1980,7 @@
         if (result?.ok !== true || result.item?.id !== i.id || Number(result.item.dubai_weight_kg) !== value || !result.item.updated_at)
           throw new Error('Origin weight changed');
         if (window.gcStaffIdentity?.id !== owner) return;
-        revision = result.item.updated_at;
+        revision = i.updated_at = result.item.updated_at;
         input.defaultValue = input.value = String(value);
         editor.querySelector('[data-origin-value]').textContent = num(value) + ' kg';
         editor.open = false;
@@ -1992,13 +1992,13 @@
     });
   }
 
-  async function itemModal(id, createdSet, focusOrigin = false) {
+  async function itemModal(id, createdSet, focusOrigin = false, previous = null) {
     const owner = window.gcStaffIdentity?.id;
     const r = await api('?view=item&id=' + encodeURIComponent(id), {actorId:owner});
     const i = r.item, can = r.can || S.can, L = r.load, c = r.customer;
     const R = routeOf(L), here = (can.origins || []).includes(R.origin), byCbm = R.unit === 'cbm', place = oName(R.origin), u = unitName(R.unit);
     const types = await typesFor(R.origin, R.mode);
-    if (owner !== window.gcStaffIdentity?.id) return;
+    if (owner !== window.gcStaffIdentity?.id || (previous && !previous.isConnected)) return;
     const editOrigin = canWeighAtOrigin(L, i, can);
     const open = L.status !== 'closed';
     const canErbil = can.erbil && open && L.status !== 'receiving';
@@ -2073,6 +2073,7 @@
       show(0);
     });
     bindOriginEditor(m, i, L, focusOrigin, owner);
+    m.querySelector('[data-track-manage]')?.addEventListener('click', () => trackingDialog(m, r, i, L, owner));
     const labels = bindStickers(m, r, i, L);
     if (createdSet) window.gcCargoStickers.print(createdSet, { onBlocked: labels?.fallbackFor(createdSet) });
     m.querySelector('[data-pack-item]')?.addEventListener('click', () => ops().openPacking(i.id).catch(fail));
@@ -2145,7 +2146,107 @@
     if (can.money) b.push('<button class="btn" data-item-account>💵 حسابی کڕیار</button>');
     return b.length ? '<div class="actions gl-item-ops">' + b.join('') + '</div>' : '';
   }
-  // Cartons of the line scanned in at Erbil, and the codes still missing.
+  const looseCarrier = p => p.id && p.tracking_number && p.kind === 'carrier' && !p.packed_carton_id
+    && !p.packed_code && !p.erbil_scanned_at && !p.delivered_at;
+  // Keep the saved list compact. A separate picker lets staff search long
+  // manifests without putting a destructive target on every ordinary chip.
+  function trackingDialog(m, r, i, L, owner) {
+    if (!m.isConnected || m.querySelector('.gl-track-dialog') || owner !== window.gcStaffIdentity?.id) return;
+    const rows = r.parcels.filter(looseCarrier);
+    const n = rows.length;
+    const adjust = n > 1 && n === r.parcels.length && !i.packed_parcels && !r.sticker_set &&
+      (i.boxes === n && !i.pieces ? 'boxes' : i.pieces === n && !i.boxes ? 'pieces' : null);
+    const dialog = document.createElement('dialog');
+    dialog.className = 'gl-track-dialog';
+    dialog.setAttribute('aria-labelledby','glTrackTitle');
+    const context = '<div class="gl-track-who">' + (i.gc_code ? ltr(i.gc_code) + ' · ' : '')
+      + '<bdi translate="no">' + esc(i.customer_label) + '</bdi> · <span>بار</span> ' + ltr(L.load_code) + '</div>';
+    const cancel = '<button type="button" class="btn" data-track-cancel autofocus>پاشگەزبوونەوە</button>';
+    dialog.innerHTML = '<h3 id="glTrackTitle">تراکینگی هەڵە هەڵبژێرە</h3>' + context
+      + (n > 6 ? '<input type="search" class="field" dir="auto" autocomplete="off" spellcheck="false" data-track-search'
+        + ' placeholder="گەڕان بە ژمارەی تراکینگ" aria-label="گەڕان بە ژمارەی تراکینگ">' : '')
+      + '<div class="gl-track-list">' + rows.map((p,k) => '<button type="button" translate="no" data-track-pick="' + k + '">'
+        + ltr(p.tracking_number) + '<span aria-hidden="true">×</span></button>').join('')
+      + '<span role="status" data-track-empty hidden>هیچ ژمارەیەک نەدۆزرایەوە.</span></div>' + cancel;
+    m.querySelector('.gl-modal').appendChild(dialog);
+    let busy = false, needsRefresh = false;
+    const current = () => dialog.isConnected && owner === window.gcStaffIdentity?.id;
+    dialog.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
+    dialog.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (needsRefresh && m.isConnected) closeModal();
+    });
+    dialog.querySelector('[data-track-search]')?.addEventListener('input', e => {
+      const query = cleanTracking(e.target.value);
+      let matches = 0;
+      dialog.querySelectorAll('[data-track-pick]').forEach((btn,k) => {
+        btn.hidden = !rows[k].tracking_number.includes(query);
+        if (!btn.hidden) matches++;
+      });
+      dialog.querySelector('[data-track-empty]').hidden = matches > 0;
+    });
+    dialog.addEventListener('click', e => {
+      if (busy || !current()) return;
+      if (e.target.closest('[data-track-cancel]')) { dialog.close(); return; }
+      const pick = e.target.closest('[data-track-pick]');
+      if (!pick) return;
+      const p = rows[Number(pick.dataset.trackPick)];
+      dialog.innerHTML = '<h3 id="glTrackTitle">ئەم ژمارەی تراکینگە بسڕیتەوە؟</h3>' + context
+        + '<div class="gl-track-number" translate="no">' + ltr(p.tracking_number) + '</div>'
+        + '<p>کاڵا، وێنەکان و تراکینگەکانی تر دەمێننەوە.</p>'
+        + (adjust ? '<label class="gl-track-adjust"><input type="checkbox" data-track-adjust><span>'
+          + (adjust === 'boxes' ? 'یەک کارتۆنیش کەم بکەرەوە' : 'یەک دانەش کەم بکەرەوە')
+          + '</span><bdi dir="ltr" translate="no">' + n + ' → ' + (n-1) + '</bdi></label>' : '')
+        + '<p data-track-note role="status">بڕی کاڵا ناگۆڕێت.</p>'
+        + '<div class="gl-track-actions">' + cancel + '<button type="button" class="btn danger" data-track-confirm>سڕینەوە</button></div>';
+      const check = dialog.querySelector('[data-track-adjust]'), note = dialog.querySelector('[data-track-note]');
+      check?.addEventListener('change', () => { note.hidden = check.checked; });
+      dialog.querySelector('[data-track-cancel]').focus();
+      const confirm = dialog.querySelector('[data-track-confirm]');
+      confirm.addEventListener('click', async () => {
+        if (busy || !current()) return;
+        const mode = check?.checked ? adjust : 'none';
+        busy = true;
+        dialog.querySelectorAll('button,input').forEach(b => { b.disabled = true; });
+        note.hidden = false;
+        note.textContent = uiText('تکایە چاوەڕێ بکە…');
+        let removed = false;
+        try {
+          if (!needsRefresh) {
+            const result = await post('remove_tracking', { load_id:L.id, item_id:i.id, parcel_id:p.id,
+              tracking_number:p.tracking_number, expected_updated_at:i.updated_at, adjust:mode }, owner);
+            if (!current()) return;
+            if (result?.ok !== true || result.removed_id !== p.id || result.tracking_number !== p.tracking_number ||
+                result.item_id !== i.id || result.load_id !== L.id ||
+                result.boxes !== (i.declared_boxes ?? i.boxes) - Number(mode === 'boxes') ||
+                result.pieces !== i.pieces - Number(mode === 'pieces')) throw new Error('Incomplete correction');
+            removed = true;
+            toast(uiText('ژمارەی تراکینگ سڕایەوە.'));
+          }
+          refreshLoad(L.id).catch(fail);
+          await itemModal(i.id, null, false, m);
+        } catch (err) {
+          if (!current()) return;
+          const code = err.body?.code;
+          note.textContent = uiText(removed || needsRefresh ? 'لیستی پارسێلەکان نوێ نەکرایەوە.'
+            : code === 'tracking_locked' ? 'ئەم پارسێلە پارێزراوە و ئێستا ناتوانیت بیسڕیتەوە.'
+            : code === 'tracking_changed' ? 'زانیاریی پارسێلەکە گۆڕاوە. لیستەکە نوێ بکەرەوە.'
+            : err.status === 403 ? 'دەسەڵاتی سڕینەوەی ئەم ژمارەیەت نییە.'
+            : 'سڕینەوە پشتڕاست نەکرایەوە. لیستەکە نوێ بکەرەوە.');
+          // Never repeat a write after a missing or ambiguous acknowledgement.
+          needsRefresh = true;
+          busy = false;
+          confirm.textContent = uiText('نوێکردنەوەی لیستی پارسێلەکان');
+          confirm.classList.remove('danger');
+          confirm.disabled = dialog.querySelector('[data-track-cancel]').disabled = false;
+          confirm.focus();
+        }
+      });
+    });
+    dialog.showModal();
+  }
+
   function packingCard(r, i, L, here) {
     const groups = new Map(), loose = [];
     for (const p of r.parcels || []) {
@@ -2156,6 +2257,9 @@
     const list = rows => rows.map(p => '<span class="pill" title="' + esc([p.carrier,p.received_on].filter(Boolean).join(' · '))
       + '">' + ltr(p.tracking_number) + '</span>').join(' ');
     const pack = here && i.gc_code && i.directory_customer_id && ops()?.openPacking;
+    const correct = here && L.status === 'receiving' && !L.shipped_at && !L.arrived_at && !L.closed_at
+      && !L.registered_in_erbil && !i.registered_in_erbil && !i.erbil_arrived_at && !i.delivered_at
+      && i.updated_at && loose.some(looseCarrier);
     const allow = pack && L.status === 'receiving' && !L.shipped_at && loose.length;
     const cta = allow || (pack && groups.size) ? '<button type="button" class="btn ' + (allow ? 'primary' : '')
       + '" data-pack-item>' + (allow ? 'خستنە ناو کارتۆن' : 'کارتۆنە داخراوەکان') + '</button>' : '';
@@ -2166,9 +2270,13 @@
     return (cta || sealed ? '<section class="gcp-card"><div class="gcp-card-top">'
       + (sealed ? '<b><span>کارتۆنە داخراوەکان</span> ' + U(groups.size) + '</b>' : '')
       + cta + '</div>' + sealed + '</section>' : '')
-      + (loose.length ? '<div class="gl-parcels"><span class="muted">پارسێلەکان:</span> ' + list(loose) + '</div>' : '');
+      + (loose.length ? '<div class="gl-parcels">' + (correct
+        ? '<div class="gl-track-head"><span><span>پارسێلەکان:</span> ' + U(loose.length) + '</span>'
+          + '<button type="button" class="btn" data-track-manage aria-haspopup="dialog">سڕینەوەی تراکینگ</button></div>'
+        : '<span class="muted">پارسێلەکان:</span> ') + list(loose) + '</div>' : '');
   }
 
+  // Cartons of the line scanned in at Erbil, and the codes still missing.
   function cartonCard(r, L) {
     const c = r.cartons;
     if (!c || L.status === 'receiving') return '';

@@ -261,6 +261,8 @@ function failure(req: Request, e: unknown) {
   const m = e && typeof e === 'object' ? String((e as any).message || '') : ''
   const code = e && typeof e === 'object' ? String((e as any).code || '') : ''
   if (/gc_forbidden/.test(m)) return json(req, { error: 'Forbidden' }, 403)
+  if (/cargo_tracking_locked/.test(m)) return json(req, { error: 'This parcel is no longer eligible for removal.', code: 'tracking_locked' }, 409)
+  if (/cargo_tracking_changed/.test(m)) return json(req, { error: 'Refresh the parcel list before continuing.', code: 'tracking_changed' }, 409)
   if (/gc_on_hold/.test(m)) return json(req,{error:'The customer requested storage in Erbil.',code:'on_hold'},409)
   if (/gc_pickup_only/.test(m)) return json(req,{error:'Erbil office pickup only.',code:'pickup_only'},409)
   if (/gc_choice_changed/.test(m)) return json(req,{error:'Check the current Erbil request before continuing.',code:'choice_changed'},409)
@@ -927,7 +929,7 @@ async function itemDetail(admin: any, can: Caps, id: string) {
   }
   const stage = item.delivered_at ? 'delivered' : item.erbil_arrived_at ? 'erbil' : 'dubai'
   // The WhatsApp text quotes the customer's own amount, which only money roles may read.
-  const all = await parcelsWhere(admin, 'item_id', id, PARCEL_COLUMNS + ',carrier,received_on,read_method,created_at')
+  const all = await parcelsWhere(admin, 'item_id', id, PARCEL_COLUMNS + ',id,carrier,received_on,read_method,created_at')
   const cartons = cartonProgress(item, all), labels = lineLabels(item, all)
   const line = { ...item, ...cartons }
   const shareItem = { ...item, boxes: physical(line) + Number(line.shared || 0), rate_usd_per_kg: can.money ? item.rate_usd_per_kg : null }
@@ -2174,6 +2176,33 @@ async function markDelivered(admin: any, staff: any, can: Caps, body: any) {
   return { delivered: updated.length, items: updated.map((i: any) => itemOut(i, can)) }
 }
 
+// Never look up a removal target by the reusable carrier number alone.
+// The database rechecks the original tuple and revision under the receiving lock.
+async function removeTracking(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.origins.length) throw forbidden()
+  const loadId = uuid(body.load_id, 'Load'), itemId = uuid(body.item_id, 'Line'), parcelId = uuid(body.parcel_id, 'Parcel')
+  const tracking = body.tracking_number, adjust = body.adjust
+  if (typeof tracking !== 'string' || !TRACKING.test(tracking) || !['none', 'boxes', 'pieces'].includes(adjust)
+      || typeof body.expected_updated_at !== 'string' || !body.expected_updated_at) throw bad('Invalid tracking correction')
+  const load = await getLoad(admin, loadId)
+  if (!atOrigin(can, load)) throw forbidden()
+  const item = await getItem(admin, itemId)
+  if (item.load_id !== loadId || item.updated_at !== body.expected_updated_at)
+    throw new Fail(409, 'Refresh the parcel list before continuing.', { code: 'tracking_changed' })
+  if (load.status !== 'receiving' || load.shipped_at || load.arrived_at || load.closed_at || load.registered_in_erbil
+      || item.registered_in_erbil || item.erbil_arrived_at || item.delivered_at)
+    throw new Fail(409, 'This parcel is no longer eligible for removal.', { code: 'tracking_locked' })
+  const { data, error } = await admin.rpc('cargo_remove_tracking_v1', {
+    p_actor: staff.id, p_load_id: loadId, p_item_id: itemId, p_parcel_id: parcelId, p_tracking: tracking,
+    p_expected_updated_at: item.updated_at, p_adjust: adjust,
+  })
+  if (error) throw error
+  if (data?.removed_id !== parcelId || data.tracking_number !== tracking || data.item_id !== itemId || data.load_id !== loadId
+      || data.boxes !== item.boxes - Number(adjust === 'boxes') || data.pieces !== item.pieces - Number(adjust === 'pieces'))
+    throw new Error('Incomplete tracking correction')
+  return data
+}
+
 async function deleteItem(admin: any, staff: any, can: Caps, body: any) {
   const id = uuid(body.id, 'Line')
   const item = await getItem(admin, id)
@@ -3149,6 +3178,7 @@ Deno.serve(async (req) => {
     if (action === 'set_load_status') return json(req, { ok: true, ...(await setLoadStatus(admin, staff, can, data)) })
     if (action === 'update_item') return json(req, { ok: true, ...(await updateItem(admin, staff, can, data)) })
     if (action === 'mark_delivered') return json(req, { ok: true, ...(await markDelivered(admin, staff, can, data)) })
+    if (action === 'remove_tracking') return json(req, { ok: true, ...(await removeTracking(admin, staff, can, data)) })
     if (action === 'delete_item') return json(req, { ok: true, ...(await deleteItem(admin, staff, can, data)) })
     if (action === 'save_rate') return json(req, { ok: true, ...(await saveRate(admin, staff, can, data)) })
     if (action === 'save_customer_rate') return json(req, { ok: true, ...(await saveCustomerRate(admin, staff, can, data)) })

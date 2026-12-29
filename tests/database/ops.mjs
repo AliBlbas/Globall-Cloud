@@ -1,6 +1,7 @@
 // From repository root run npm ci --prefix tests/database, then node tests/database/ops.mjs.
 // In-memory PostgreSQL only. No environment credentials or live customer data are used.
 import './cargo-photo-batches.mjs';
+import './cargo-remove-tracking.mjs';
 import {pgcrypto} from '@electric-sql/pglite/contrib/pgcrypto';
 import {PGlite} from '@electric-sql/pglite';
 import {readFileSync,readdirSync} from 'node:fs';
