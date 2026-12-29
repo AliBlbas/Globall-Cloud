@@ -1,7 +1,8 @@
-// Exercise the shipped scripts at phone width. Only the static file requests
-// under test can fail here. Auth and cargo reads use the isolated staff fixture.
+// Exercise the shipped scripts at phone width, with auth and cargo reads
+// isolated from the live services.
 import assert from 'node:assert/strict';
 import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { cargoLoadsMock } from './harness/mock-supabase.mjs';
 
 const browser = await launchStaffBrowser();
 const loads = '/gc-staff-cargo-loads-20261211.js';
@@ -10,9 +11,9 @@ const mobileTab = '#gcStaffMobileDock [data-mobile-tab="shipments"]';
 const origin = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const unavailable = (route, status=404) => route.fulfill({status, contentType:'text/plain', body:'Unavailable'});
 const listReads = seen => seen.filter(r => r.startsWith('GET ') && r.includes('cargo-loads?view=loads')).length;
-async function launch(tab, respond) {
+async function launch(tab, respond, overrides) {
   const calls = new Map([[loads,[]],[sections,[]]]);
-  const session = await staffPage(browser, {tab, width:390, beforeNavigate: p =>
+  const session = await staffPage(browser, {tab, width:390, overrides, beforeNavigate: p =>
     p.route(url => url.origin === origin && calls.has(url.pathname), async route => {
       const url = new URL(route.request().url());
       const requests = calls.get(url.pathname);
@@ -111,6 +112,28 @@ try {
     assert.equal(listReads(seen),1);
     await finish(3,1);
     console.log('The summary stays reachable on failure and recovers on demand.');
+  }
+
+  {
+    let incomplete = true;
+    const {page,seen,finish} = await launch('shipments', route=>route.fallback(), {
+      'fn:cargo-loads':(url,req) => incomplete && url.searchParams.get('view')==='loads'
+        ? {ok:true,loads:null} : cargoLoadsMock(url,req)
+    });
+    await page.locator('.ws-hub [data-directory-retry]').waitFor();
+    // Let the branch cards attach after the first list response.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    assert.equal(listReads(seen),1,'the late branch reader must not reissue a failed list read');
+    assert.equal(await page.locator('#view [data-retry], .gcs-load-row').count(),0);
+    await page.locator('[data-directory-q]').fill('53');
+    incomplete = false;
+    await page.locator('[data-directory-retry]').click();
+    await checkDirectory(page);
+    assert.equal(listReads(seen),2);
+    assert.equal(await page.locator('[data-directory-q]').inputValue(),'53');
+    assert.deepEqual(await page.locator('.gcs-load-row .gl-code').allTextContents(),['53']);
+    await finish(1,1);
+    console.log('An incomplete list leaves one retry, keeps the search and never re-downloads scripts.');
   }
 
   {
