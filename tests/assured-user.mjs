@@ -55,6 +55,7 @@ const staffEndpoints = [
   'staff-ops-hub',
   'staff-production-api',
   'fx-refresh',
+  'operations-v4',
   'staff-shipment-control',
   'invoice-ai',
   'discord-notify',

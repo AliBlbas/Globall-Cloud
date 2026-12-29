@@ -86,7 +86,9 @@
     autoNames: ['بەتاڵی بهێڵە بۆ ناوی کاڵاکان', 'اتركه فارغاً لاستخدام أسماء السلع', 'Leave blank to use item names'],
     boxes: ['ژمارەی کارتۆن', 'عدد الصناديق', 'Boxes'],
     pieces: ['ژمارەی پارچە', 'عدد القطع', 'Pieces'],
-    rate: ['نرخی دۆلار بە دینار', 'سعر الدولار بالدينار', 'USD to IQD rate'],
+    rate: ['دینار بۆ 1 دۆلار', 'دينار لكل دولار', 'IQD per USD'],
+    rateMoved: ['نرخی دۆلار گۆڕا. پسوولەکە تۆمار نەکرا. نرخی نوێ بپشکنە و دووبارە هەوڵ بدەوە.', 'تغيّر سعر الدولار. لم تُحفظ الفاتورة. راجع السعر الجديد وحاول مجدداً.', 'The rate changed. The invoice was not saved. Check the new rate and try again.'],
+    rateUnit: ['نرخی یەک دۆلار بنووسە، وەک 1687.5.', 'أدخل سعر الدولار الواحد، مثل 1687.5.', 'Enter the rate per dollar, such as 1687.5.'],
     dailyRate: ['نرخی ڕۆژی پسووڵە', 'سعر يوم الفاتورة', 'Rate on the invoice date'],
     currency: ['دراوی پسووڵە', 'عملة الفاتورة', 'Invoice currency'],
     design: ['شێوازی پسووڵە', 'تصميم الفاتورة', 'Invoice design'],
@@ -237,6 +239,7 @@
   };
   const superPost = (action, data) => request(SUPER_API, { method: 'POST', body: JSON.stringify({ action, data }) });
   const SUPER_ERRORS = [
+    [/^invoice_rate_changed$/, 'rateMoved'],
     [/Only the Super Admin/i, 'superOnly'],
     [/Another invoice already has this number|duplicate key/i, 'duplicate'],
     [/Refund the payments/i, 'refundFirst'],
@@ -439,7 +442,15 @@
         const label = [code, name, status].filter(Boolean).join(' · ');
         return `<option value="${esc(item.id)}" data-name="${esc(name)}" data-date="${esc(item.created_at || '')}" data-label="${esc(code)}">${esc(label)}</option>`;
       }).join('');
-      if (Number(result.exchange_rate_usd_iqd) > 0) form.elements.iqd_exchange_rate.value = String(result.exchange_rate_usd_iqd);
+      const field = form.elements.iqd_exchange_rate;
+      const rate = Number(result.exchange_rate_usd_iqd);
+      if (field && rate >= 500 && rate < 10000) {
+        form.dataset.marketRate = String(rate);
+        form.dataset.marketRateId = result.market_rate_id || '';
+        // A delayed response must not replace a value the operator typed.
+        if (!field.value) field.value = String(rate);
+        field.dispatchEvent(new Event('input', { bubbles:true }));
+      }
       select.addEventListener('change', () => {
         const option = select.options[select.selectedIndex];
         form.elements.bill_to_name.value = option?.dataset.name || '';
@@ -730,6 +741,8 @@
       return;
     }
     const isUsd = currency === 'USD';
+    const validInvoiceRate = rate => rate > 0 && ((rate >= 500 && rate < 10000 && Number(rate.toFixed(4)) === rate)
+      || (editing && rate === Number(existing.iqd_exchange_rate)));
     const discount = n(existing?.discount), tax = n(existing?.tax);
     const superAdmin = role() === 'super_admin';
     const v = (key) => esc(existing?.[key] ?? '');
@@ -763,7 +776,7 @@
         <label>${it('boxes')}<input name="box_count" type="number" min="0" step="1" inputmode="numeric" placeholder="1" value="${v('box_count')}"></label>
         <label>${it('pieces')}<input name="pcs_count" type="number" min="0" step="1" inputmode="numeric" placeholder="2" value="${v('pcs_count')}"></label>
         <input type="hidden" name="shipment_label" value="${v('shipment_label')}">
-        ${isUsd ? `<label>${it('rate')}<input name="iqd_exchange_rate" type="number" min="0.0001" step="0.0001" required placeholder="${it('dailyRate')}" value="${v('iqd_exchange_rate')}"></label>` : `<label>${it('currency')}<input value="${currency}" readonly></label>`}
+        ${isUsd ? `<label>${it('rate')}<input name="iqd_exchange_rate" type="number" min="0.0001" step="0.0001" required placeholder="${it('dailyRate')}" value="${v('iqd_exchange_rate')}"><small data-invoice-hundred dir="ltr" translate="no"></small></label>` : `<label>${it('currency')}<input value="${currency}" readonly></label>`}
         <label>${it('design')}<select name="theme">${themes.map(key => `<option value="${key}">${it(key)}</option>`).join('')}</select></label>
       </div>
       <div class="gc-invoice-lines-head">${['item','quantity','unit','price','amount'].map(key => `<strong>${it(key)}</strong>`).join('')}<span></span></div>
@@ -799,7 +812,10 @@
       const previousDebt = n(form.elements.previous_debt.value);
       const additional = n(form.elements.additional_charges.value);
       const total = Math.max(0, roundMoney(subtotal + previousDebt + additional - discount + tax));
-      const rate = isUsd ? n(form.elements.iqd_exchange_rate.value) : null;
+      const input = isUsd ? n(form.elements.iqd_exchange_rate.value) : 0;
+      const rate = validInvoiceRate(input) ? input : null;
+      if (isUsd) form.querySelector('[data-invoice-hundred]').textContent = rate
+        ? '$100 = ' + (rate * 100).toLocaleString('en-US',{maximumFractionDigits:2}) + ' IQD' : '';
       modal.querySelector('#gcInvoiceTotal').textContent = total.toFixed(2);
       if (isUsd) modal.querySelector('#gcInvoiceTotalIQD').textContent = rate > 0 ? Math.round(total * rate).toLocaleString('en-US') + ' IQD' : '—';
       return { subtotal, previousDebt, total, totalIqd: rate > 0 ? Math.round(total * rate) : null, rate };
@@ -828,6 +844,11 @@
       if (!invoiceNumber || (!editing && invoiceNumber.toUpperCase() === numberPrefix)) {
         message.textContent = it('needNumber');
         form.elements.invoice_number.focus();
+        return;
+      }
+      if (isUsd && !validInvoiceRate(n(form.elements.iqd_exchange_rate.value))) {
+        message.textContent = it('rateUnit');
+        form.elements.iqd_exchange_rate.focus();
         return;
       }
       // Open synchronously from the tap so Safari/iOS does not block the print window after the network request.
@@ -894,6 +915,9 @@
           tax,
           status: inactive ? (historyStatus(existing) === 'draft' ? 'draft' : 'void') : 'issued'
         };
+        if (!editing && isUsd && form.dataset.marketRateId && values.rate === Number(form.dataset.marketRate)) {
+          data.market_rate_id = form.dataset.marketRateId;
+        }
         const paymentKey = form.dataset.paymentKey || (form.dataset.paymentKey = (crypto.randomUUID ? crypto.randomUUID() : `gc-${Date.now()}-${Math.random().toString(36).slice(2)}`));
         // A lower total than what was paid is refused, so the refund is posted before the corrected invoice.
         if (refund > 0) {

@@ -19,6 +19,10 @@
     return Number.isFinite(n) ? n : 0;
   };
 
+  function currentUsd(rows) {
+    const rates = rows.filter(x => x?.is_active === true && x.base_currency === 'USD' && x.quote_currency === 'IQD');
+    return rates.length === 1 && asNumber(rates[0].usd_to_iqd || rates[0].rate) > 0 ? rates[0] : null;
+  }
   const fallbackAnalytics = async (headers) => {
     const [shipmentsResult, financeResult, pricingResult] = await Promise.allSettled([
       jsonFetch(`${API}?kind=shipments`, headers),
@@ -59,7 +63,7 @@
     }
 
     const fxRows = Array.isArray(pricing.exchange_rates) ? pricing.exchange_rates : [];
-    const fx = fxRows.find(x => asNumber(x.usd_to_iqd || x.rate) > 0);
+    const fx = currentUsd(fxRows);
     const fxRate = fx ? asNumber(fx.usd_to_iqd || fx.rate) : null;
 
     const active = shipments.filter(x => !['delivered','completed','cancelled','canceled']
@@ -95,7 +99,7 @@
       });
       if (!response.ok) return null;
       const rows = Array.isArray(data.exchange_rates) ? data.exchange_rates : [];
-      const first = rows.find(x => asNumber(x.usd_to_iqd || x.rate) > 0);
+      const first = currentUsd(rows);
       return first ? asNumber(first.usd_to_iqd || first.rate) : null;
     } catch {
       return null;

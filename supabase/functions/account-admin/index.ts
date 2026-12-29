@@ -1,3 +1,4 @@
+import { manualRate, MarketError } from '../_shared/iqd-market.ts'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -486,62 +487,15 @@ async function updatePricing(client: SupabaseClient, data: JsonRecord, actor: { 
 }
 
 async function updateExchangeRate(client: SupabaseClient, data: JsonRecord, actor: { id: string, name: string | null }) {
-  const rate = Number(data.rate);
-  if (!Number.isFinite(rate) || rate <= 0 || rate > 1_000_000_000) throw responseError('Valid positive exchange rate is required', 400);
-  const requestedId = txt(data.id);
-  const now = new Date().toISOString();
-  const today = now.slice(0, 10);
-  let current: any = null;
-
-  if (requestedId) {
-    const { data: selected, error } = await client.from('exchange_rates')
-      .select('id,base_currency,quote_currency,rate,usd_to_iqd,effective_from,effective_to,is_active,source,source_note')
-      .eq('id', requestedId).maybeSingle();
-    if (error) throw error;
-    current = selected;
+  // Preserve the old rate and audit trail. An id is a version check, not an
+  // instruction to rewrite a historical entry.
+  try {
+    const row = await manualRate(client, actor, data.rate, data.source_note, txt(data.id) || null)
+    return { exchange_rate: row, settings_rate: Number(row.rate) }
+  } catch (error) {
+    if (error instanceof MarketError) throw responseError(error.code, error.status)
+    throw error
   }
-  if (!current) {
-    const { data: rows, error } = await client.from('exchange_rates')
-      .select('id,base_currency,quote_currency,rate,usd_to_iqd,effective_from,effective_to,is_active,source_note')
-      .eq('base_currency', 'USD').eq('quote_currency', 'IQD')
-      .order('effective_from', { ascending: false }).limit(1);
-    if (error) throw error;
-    current = rows?.[0] ?? null;
-  }
-
-  let exchangeRate: any;
-  if (current) {
-    if (current.base_currency !== 'USD' || current.quote_currency !== 'IQD') {
-      throw responseError('Only the USD/IQD exchange-rate row can be edited here', 400);
-    }
-    const sourceNote = txt(data.source_note) || current.source_note || 'Super Admin updated USD/IQD';
-    const { data: saved, error } = await client.from('exchange_rates').update({
-      rate, usd_to_iqd: rate, is_active: true, effective_to: null,
-      source_note: sourceNote, source: sourceNote, updated_at: now,
-    }).eq('id', current.id)
-      .select('id,base_currency,quote_currency,rate,usd_to_iqd,effective_from,effective_to,is_active,source_note,updated_at').single();
-    if (error) throw error;
-    exchangeRate = saved;
-  } else {
-    const sourceNote = txt(data.source_note) || 'Super Admin created USD/IQD rate';
-    const { data: saved, error } = await client.from('exchange_rates').insert({
-      base_currency: 'USD', quote_currency: 'IQD', rate, usd_to_iqd: rate,
-      effective_from: today, is_active: true, effective_to: null,
-      source_note: sourceNote, source: sourceNote, updated_at: now,
-    }).select('id,base_currency,quote_currency,rate,usd_to_iqd,effective_from,effective_to,is_active,source,source_note,updated_at').single();
-    if (error) throw error;
-    exchangeRate = saved;
-  }
-
-  // Keep the legacy public-config / quote fallback synchronized. This table is
-  // server-write-only in production, so all writes must stay in this function.
-  const { error: settingError } = await client.from('app_settings').upsert({
-    key: 'usd_iqd_rate', value: rate, updated_by: actor.id, updated_at: now,
-  }, { onConflict: 'key' });
-  if (settingError) throw settingError;
-
-  await logActivity(client, actor.id, actor.name, 'update_exchange_rate', String(exchangeRate.id), { rate, synchronized_app_setting: true });
-  return { exchange_rate: exchangeRate, settings_rate: rate };
 }
 
 async function listFinance(client: SupabaseClient) {

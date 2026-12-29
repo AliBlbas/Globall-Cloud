@@ -31,5 +31,13 @@ export async function edgeFunction(name) {
   };
   const post = (body, actor = 'super_admin') => ask(actor, '', { method: 'POST', body: JSON.stringify(body) });
   post.get = (query, actor = 'super_admin') => ask(actor, query);
+  post.worker = async (secret, body) => {
+    globalThis.__token = null;
+    const res = await own(new Request('https://example.invalid/functions/v1/' + name, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json', 'x-fx-worker-secret': secret },
+    }));
+    return { status: res.status, body: await res.json() };
+  };
   return post;
 }

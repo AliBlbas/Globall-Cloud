@@ -124,21 +124,112 @@ fixtures.__writes=[]
 const fx=await edgeFunction('fx-refresh')
 assert.equal((await fx({},'warehouse_uae')).status,401)
 assert.equal(network.length,0)
-let provider={base:'USD',quote:'IQD',rate:1666,date:'2026-01-01'}
-globalThis.fetch=async url=>{
-  assert.equal(url,'https://api.frankfurter.dev/v2/rate/USD/IQD?providers=CBI')
-  network.push('local provider')
-  return Response.json(provider)
+const hour=3_600_000
+const timestamp=(age=0)=>new Date(Date.now()-age*hour).toISOString()
+const valid={pair:'USDIQD',buy:1687.5,sell:1682.5,mid:1685,deposit:1700,withdraw:1670,updated:timestamp(185)}
+let provider={...valid}
+let bourse={km:{usd100:{}}}
+let published=timestamp(.5),down=false
+globalThis.fetch=async (url,init)=>{
+  assert.ok(['https://tnfx.co/data/iqd-rate.json','https://tnfx.co/data/kurdistan-market.json'].includes(url))
+  assert.equal(init.cache,'no-store')
+  assert.equal(init.redirect,'error')
+  assert.equal(init.credentials,'omit')
+  assert.deepEqual([...new Headers(init.headers).keys()].sort(),['accept','user-agent'])
+  assert.equal(init.body,undefined)
+  network.push(url)
+  if (down) throw new Error('network')
+  if (url.endsWith('/kurdistan-market.json')) {
+    if(bourse===null) return new Response('down',{status:502})
+    return Response.json(bourse)
+  }
+  return Response.json(provider,{headers:published?{'last-modified':new Date(published).toUTCString()}:{} })
 }
+fixtures.__rpc=[]
 const quote=await fx({apply:false},'admin')
 assert.equal(quote.status,200)
 assert.equal(quote.body.applied,false)
-assert.equal(quote.body.rate,1666)
-assert.equal(quote.body.source,'Frankfurter/CBI')
-for(const invalid of [{rate:0},{rate:-5},{rate:9,quote:'AED'},{rate:9,base:'EUR'}]){
-  provider=invalid
-  assert.equal((await fx({apply:true},'admin')).status,502)
+assert.equal(quote.body.rate,1687.5)
+assert.equal(quote.body.sell_100,168750)
+assert.equal(quote.body.buy_100,168250)
+assert.equal(quote.body.source,'auto:TNFX/IQD')
+assert.equal(quote.body.erbil,null)
+assert.equal(quote.body.provider_updated_at,valid.updated)
+assert.equal(network.length,2)
+for(const invalid of [{mid:0},{sell:0},{buy:-5},{buy:168750},{buy:1682.5,sell:1687.5},{pair:'USDEUR'},{buy:'1687.5'},
+    {updated:'2000'},{updated:timestamp(-5)},{mid:1687.5},{buy:1687.501},{buy:1690,sell:1400,mid:1545}]) {
+  provider={...valid,...invalid}
+  assert.equal((await fx({apply:true},'admin')).status,502,JSON.stringify(invalid))
 }
-assert.equal(network.length,5)
+provider=valid
+published=timestamp(38)
+assert.equal((await fx({apply:true},'admin')).body.error,'market_stale')
+published=null
+assert.equal((await fx({apply:true},'admin')).status,502)
+published=timestamp(.5)
+down=true
+assert.equal((await fx({apply:true},'admin')).body.error,'market_unavailable')
+down=false
+for (const erbil of [{sell:168000,at:timestamp(25)},{sell:1680,at:timestamp(1)},{sell:168000,at:timestamp(-1)},{sell:168000,at:timestamp(),buy:168100}]){
+  bourse={km:{usd100:{erbil,sulaymaniyah:{sell:169000,at:timestamp()}}}}
+  assert.equal((await fx({},'admin')).body.erbil,null)
+}
+bourse=null
+assert.equal((await fx({},'admin')).body.rate,1687.5)
+bourse={km:{usd100:{erbil:{sell:168100,buy:167900,at:timestamp()}}}}
+const both=(await fx({},'admin')).body
+assert.equal(both.erbil.sell_100,168100)
+assert.equal(both.sell_100,168750)
+const id='11111111-1111-4111-8111-111111111111'
+assert.equal((await fx({apply:true})).status,409)
+assert.equal((await fx({apply:true,expected_rate:1682.5,expected_id:id})).status,409)
+assert.equal(fixtures.__rpc.length,0)
+fixtures.__rpcResults={gc_apply_usd_iqd:(v)=>({applied:true,changed:true,row:{id,source:v.p_source,rate:v.p_rate,usd_to_iqd:v.p_rate,is_active:true}})}
+const result=await fx({apply:true,expected_rate:1687.5,expected_id:id,rate:1,source:'unknown'},'admin')
+assert.equal(result.status,200)
+assert.equal(result.body.applied,true)
+assert.equal(result.body.row.rate,1687.5)
+assert.equal(fixtures.__rpc.length,1)
+const write=fixtures.__rpc[0]
+assert.equal(write.name,'gc_apply_usd_iqd')
+assert.equal(write.args.p_actor,'admin')
+assert.equal(write.args.p_rate,1687.5)
+assert.equal(write.args.p_erbil_sell_100,168100)
+assert.equal(write.args.p_resume,true)
+assert.equal(write.args.p_expected,id)
 assert.equal(fixtures.__writes.length,0)
+const op=await edgeFunction('operations-v4')
+const save=(v,actor='admin')=>op({action:'fx_update',data:{usd_to_iqd:v,source:'auto:TNFX/IQD',expected_id:id}},actor)
+assert.equal((await save(1687.5,'warehouse_uae')).status,403)
+for(const v of [168750,'168750','1,687',null,'-12',0,1687.555]) assert.equal((await save(v)).status,400)
+assert.equal(fixtures.__rpc.length,1)
+assert.equal((await save('1687.5')).body.rate.rate,1687.5)
+assert.equal(fixtures.__rpc[1].args.p_source,'manual:fixed')
+assert.equal(fixtures.__rpc[1].args.p_actor,'admin')
+fixtures.__rpcErrors={gc_apply_usd_iqd:{message:'FX quote changed'}}
+assert.equal((await save(1680)).status,409)
+assert.equal(fixtures.__writes.length,0)
+// Scheduled requests carry no user identity and can never end a manual hold.
+fixtures.__rpcErrors={}
+fixtures.__rpcResults.verify_fx_worker_secret=args=>args.p_secret==='fixture-only'
+const beforeRequest=network.length
+assert.equal((await fx.worker('wrong',{apply:true})).status,401)
+assert.equal(network.length,beforeRequest)
+assert.equal((await fx.worker('fixture-only',{apply:false})).body.applied,false)
+const automatic=await fx.worker('fixture-only',{apply:true,provider:'auto',rate:0,expected_id:id})
+assert.equal(automatic.status,200)
+assert.equal(automatic.body.changed,true)
+assert.equal(automatic.body.row.rate,1687.5)
+assert.equal(fixtures.__rpc.at(-1).name,'gc_apply_usd_iqd')
+assert.equal(fixtures.__rpc.at(-1).args.p_actor,null)
+assert.equal(fixtures.__rpc.at(-1).args.p_resume,false)
+assert.equal(fixtures.__rpc.at(-1).args.p_expected,null)
+fixtures.__rpcResults.gc_apply_usd_iqd={applied:false,changed:false,reason:'manual',row:{id,rate:1690,is_active:true,source:'manual:fixed'}}
+const held=await fx.worker('fixture-only',{apply:true})
+assert.equal(held.status,200)
+assert.equal(held.body.applied,false)
+assert.equal(held.body.reason,'manual')
+assert.equal(held.body.row.rate,1690)
+assert.equal(fixtures.__writes.length,0)
+console.log('TNFX selling side, Erbil comparison, fresh file, manual lock, drift, role and failure checks passed.')
 console.log('Nine Edge routes preserve staff profiles, limited ledger, branch scope, document ownership and registration controls with isolated local data.')

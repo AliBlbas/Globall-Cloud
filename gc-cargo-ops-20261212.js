@@ -2572,6 +2572,18 @@
     const rate = Number(value);
     return rate > 0 && rate < 99999 ? rate : null;
   }
+  // Old account responses have no market_fx key. A present but null quote
+  // means unavailable and may never borrow an old load's conversion.
+  const accountRate = a => receiptRate('market_fx' in a ? a.market_fx?.rate : a.fx_iqd_per_usd);
+  const rateSource = a => {
+    if (!('market_fx' in a)) return '';
+    const market = a.market_fx, age = Date.now() - Date.parse(market?.checked_at);
+    const label = !market ? 'نرخی ئێستا بەردەست نییە. پێش تۆمارکردن نرخەکە بپشکنە.'
+      : market.source === 'manual:fixed' ? 'نرخی دەستیی سیستەم'
+      : !(age >= -900000 && age < 7200000) ? 'پشکنینی نرخ دوا کەوتووە. پێش وەرگرتنی دینار، نرخەکە بپشکنە.'
+      : 'نرخی فرۆشتنی TNFX';
+    return '<span>' + label + '</span>' + (accountRate(a) ? ' · ' + U('$100 = ' + num(Math.round(accountRate(a)*100)) + ' IQD') : '');
+  };
   // Only estimates are rounded to whole dinars. A stored receipt keeps its
   // original precision and its own recorded USD equivalent and rate.
   const dinarEstimate = (amount, rate) => Math.round(Number((amount * rate).toFixed(6)));
@@ -2743,7 +2755,7 @@
     }
     setPage('account', a.customer.key);
     const can = kit.state.can || {};
-    const b = a.balance, fx = receiptRate(a.fx_iqd_per_usd);
+    const b = a.balance, fx = accountRate(a);
     const charges = chargeSummary(a.lines, b);
     const loads = accountLoads(a.lines);
     const jump = a.lines.length > historySize && a.payments.length > 0;
@@ -2758,6 +2770,7 @@
       + (fx && loads.length && charges.due != null ? '<small>' + U(iqd(dinarEstimate(charges.due, fx))) + '</small>' : '') + '</div>'
       + (charges.pending ? '<div class="gco-metric gco-pending"><span>بێ کێش یان نرخ</span><strong dir="ltr">' + esc(num(charges.pending, 0)) + '</strong><small>دواتر دەخرێتە سەر حساب</small></div>' : '')
       + '</div>'
+      + ('market_fx' in a && !charges.waiting ? '<div class="gco-small-note" data-account-rate>' + rateSource(a) + '</div>' : '')
       + (a.lines.length || a.payments.some(p=>!p.voided_at) ? '<div class="gco-doc-actions">'
       + (loads.length ? '<select class="field gco-inv-load" data-inv-load aria-label="پسوولە بۆ"><option value="">هەموو بارەکان</option>' + loads.map((l) => '<option value="' + esc(l.id) + '">بار ' + esc(l.code) + '</option>').join('') + '</select>' : '')
       + '<button class="btn" type="button" data-print><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">'
@@ -2816,6 +2829,7 @@
     btn.disabled = false;
     const code = error?.body?.code;
     const reason = code === 'period_locked' ? 'سندوق بۆ ئەم ماوەیە داخراوە. هیچ گۆڕانکارییەک تۆمار نەکرا.'
+      : code === 'payment_fx_changed' ? 'نرخی دۆلار گۆڕاوە. وەسڵێک تۆمار نەکرا. حیسابی کڕیارەکە دووبارە بکەرەوە و نرخەکە بپشکنە.'
       : code === 'payment_request_changed' ? 'بەم فۆڕمە پێشتر پارە تۆمار کراوە. لیستی وەسڵەکان بپشکنە.'
       : btn.form?.hasAttribute('data-pay-form') && (!error?.status || error.status >= 500)
         ? 'تۆمارکردنی پارە پشتڕاست نەکرایەوە. هەمان فۆڕم دووبارە بنێرەوە یان وەسڵەکان بپشکنە.' : '';
@@ -2843,7 +2857,7 @@
     // All submits from this dialog refer to the same receipt, even when the
     // connection drops after the database commits. A new dialog gets a new ID.
     const requestId = newSession(), operator = window.gcStaffIdentity?.id;
-    const fx = receiptRate(a.fx_iqd_per_usd);
+    const fx = accountRate(a);
     const charges = chargeSummary(a.lines, a.balance);
     // Before the first receipt, legacy paid flags can reduce the reported
     // debt. Once a receipt exists only non-void receipts reduce the bill.
@@ -2865,6 +2879,7 @@
       + '<div class="gco-receipt-grid">'
       + '<div class="form-field gco-currency"><label for="gcoCur">جۆری دراو</label><select id="gcoCur" class="field" name="currency"><option value="USD">دۆلار ($)</option><option value="IQD">دینار (IQD)</option></select></div>'
       + '<div class="form-field" data-fx-row hidden><label for="gcoFx">دینار بۆ 1 دۆلار</label><input id="gcoFx" class="field" name="fx_iqd_per_usd" inputmode="decimal" dir="ltr" value="' + esc(fx ?? '') + '"></div>'
+      + ('market_fx' in a ? '<div class="gco-wide gco-small-note" data-current-fx hidden>' + rateSource(a) + '</div>' : '')
       + '<div class="form-field gco-wide"><label for="gcoAmt">بڕ</label><div class="gco-inline"><input id="gcoAmt" class="field gl-big" name="amount" inputmode="decimal" dir="ltr" autocomplete="off" aria-describedby="gcoReceiptHint" required><button type="button" class="btn" data-all>کۆی ماوە</button></div></div>'
       + '<div class="gco-wide" role="status" aria-atomic="true"><p class="gco-receipt-hint" id="gcoReceiptHint" data-usd-hint></p>'
       + '<div class="gco-estimate" data-estimate hidden><div><span>بڕی پارەدان</span><bdi dir="ltr" data-received-usd></bdi></div>'
@@ -2901,8 +2916,11 @@
     let full = false, lastInput;
     const sync = () => {
       const dinars = cur.value === 'IQD';
-      const rate = dinars ? receiptRate(decimalText(fxIn.value)) : fx;
+      const inputRate = Number(decimalText(fxIn.value));
+      const rate = dinars ? (inputRate >= 500 && inputRate < 10000 ? inputRate : null) : fx;
       const converted = rate && charges.due != null ? dinarEstimate(charges.due, rate) : null;
+      const currentFx = f.querySelector('[data-current-fx]');
+      if (currentFx) currentFx.hidden = !dinars || Boolean(rate && fx && rate !== fx);
       f.querySelector('[data-fx-row]').hidden = !dinars;
       f.querySelector('.gco-currency').classList.toggle('gco-wide', !dinars);
       fullDinars.textContent = converted == null ? '' : iqd(converted);
@@ -2928,7 +2946,7 @@
       const amountError = !amount && amt.value.trim() && !decimalText(amt.value)
         ? 'ژمارەکە بەبێ جیاکەرەوەی هەزار بنووسە، وەک 24000 یان 12.50.'
         : amount <= 0 ? 'بڕی پارە بنووسە.' : amount >= 999999999 ? 'بڕی پارە زۆر گەورەیە.' : '';
-      let error = dinars && !rate ? 'نرخی دۆلار بە دینار بنووسە.' : amountError;
+      let error = dinars && !rate ? (fxIn.value.trim() ? uiText('نرخی یەک دۆلار بنووسە، وەک 1687.5.') : 'نرخی دۆلار بە دینار بنووسە.') : amountError;
       const field = dinars && !rate ? fxIn : amt;
       let received;
       if (!error) {
@@ -2993,7 +3011,12 @@
         return;
       }
       const data = { customer_key: a.customer.key, currency: cur.value, amount: decimalText(amt.value), method: f.elements.method.value, received_on: f.elements.received_on.value, note: f.elements.note.value.trim() };
-      if (dinars) data.fx_iqd_per_usd = decimalText(fxIn.value);
+      if (dinars) {
+        data.fx_iqd_per_usd = decimalText(fxIn.value);
+        // Explicit historical/negotiated conversions stay with the signed
+        // receipt. The default market rate must still be current on submit.
+        if (a.market_fx?.id && Number(data.fx_iqd_per_usd) === fx) data.market_rate_id = a.market_fx.id;
+      }
       if (f.elements.load_id.value) data.load_id = f.elements.load_id.value;
       btn.disabled = true;
       try {
@@ -3039,7 +3062,7 @@
     if (!lines.length && (loadId || !a.payments.some(p=>!p.voided_at))) { kit.toast('هیچ ڕیزێک نییە', 'bad'); return; }
     // The complete statement and current balance use the account's rate.
     // A single load keeps its own rate and never includes another load's debt.
-    const fx = receiptRate(loadId ? lines[0]?.fx_iqd_per_usd ?? a.fx_iqd_per_usd : a.fx_iqd_per_usd);
+    const fx = loadId ? receiptRate(lines[0]?.fx_iqd_per_usd ?? a.fx_iqd_per_usd) : accountRate(a);
     const charges = chargeSummary(lines, a.balance);
     const total = charges.waiting ? null : lines.reduce((sum, l) => sum + (pendingPrice(l) ? 0 : cents(l.amount_usd)), 0) / 100;
     const pays = a.payments.filter((p) => !p.voided_at && (!loadId || p.load_id === loadId));

@@ -50,4 +50,29 @@ reset role;
 select fixture.check_ok((select count(*)=4 and count(voided_at)=1 from public.cargo_payments)
   and (select count(*)=5 and count(*) filter(where direction='out')=1 from public.ledger_cash_entries),
   'only the correction has a compensating entry');
+
+reset role;
+create table public.exchange_rates(id uuid primary key,base_currency text,quote_currency text,is_active boolean,rate numeric,usd_to_iqd numeric);
+insert into public.exchange_rates values(fixture.id(990),'USD','IQD',true,1687.50,1687.50);
+grant select on public.exchange_rates to service_role;
+\ir ../supabase/migrations/20261229000845_confirm_current_market_payment.sql
+create function fixture.collect_market(request integer, quote_id integer, fx numeric, amount numeric default 168750)
+returns jsonb language sql as $$
+  select public.gc_record_market_payment(fixture.id(quote_id),fixture.id(request),fixture.id(71)::text,fixture.id(71),
+    'GC-340','Test',null,'IQD',amount,fx,'cash',null,current_date,fixture.id(4))
+$$;
+set local role authenticated;
+select fixture.denied('select fixture.collect_market(981,990,1687.5)','42501','staff service required for market receipt');
+set local role service_role;
+select fixture.denied('select fixture.collect_market(981,990,1682.5)','cargo_market_rate_changed','cannot confuse selling and buying');
+select fixture.collect_market(981,990,1687.5) as market_first \gset
+select fixture.check_ok((:'market_first'::jsonb->>'amount_usd')::numeric=100 and (:'market_first'::jsonb->>'replayed')::boolean=false,'168750 dinars records exactly 100 dollars');
+reset role;
+update public.exchange_rates set is_active=false;
+insert into public.exchange_rates values(fixture.id(991),'USD','IQD',true,1690,1690);
+set local role service_role;
+select fixture.check_ok(fixture.collect_market(981,990,1687.5)=(:'market_first'::jsonb || '{"replayed":true}'::jsonb),'retry returns the original even after repricing');
+select fixture.denied('select fixture.collect_market(982,990,1687.5)','cargo_market_rate_changed','stale market form makes no new receipt');
+select fixture.denied('select fixture.collect_market(981,991,1690)','cargo_payment_request_changed','a retry cannot change the original conversion');
+select fixture.check_ok((select count(*)=1 and min(fx_iqd_per_usd)=1687.50 from public.cargo_payments where request_id in (fixture.id(981),fixture.id(982))),'only the original market payment was written');
 rollback;

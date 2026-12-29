@@ -320,7 +320,10 @@
       if (!allowed.includes(values.currency) || !['opening','in','out'].includes(values.direction)) return fail('invalid',branch);
       if (!form.elements.entry_date.validity.valid) return fail('invalid',form.elements.entry_date);
       if (!Number.isFinite(amount) || amount <= 0 || !form.elements.amount.validity.valid || !Number.isSafeInteger(Math.round(amount*100))) return fail('invalidAmount',form.elements.amount);
-      if (!Number.isFinite(usdToLocal) || usdToLocal <= 0 || !fxInput.validity.valid) return fail('rateBad',fxInput);
+      if (!Number.isFinite(usdToLocal) || usdToLocal <= 0 || !fxInput.validity.valid ||
+          (values.currency === 'IQD' && (usdToLocal < 500 || usdToLocal >= 10000 || Math.round(usdToLocal * 100) / 100 !== usdToLocal))) {
+        return fail('rateBad',fxInput);
+      }
       busy(true);
       status.textContent = t('saving');
       let committed = false;

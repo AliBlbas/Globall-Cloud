@@ -399,6 +399,8 @@ Object.defineProperty(fixtures,'gc_erbil_receipt_lines',{configurable:true,get:(
 // Changes already sent to the line, as the database would see them.
 const lineWrites = () => Object.assign({}, ...fixtures.__writes.filter(w => w.table==='cargo_load_items' && w.op==='update').map(w => w.v))
 const reset = () => {
+  fixtures.exchange_rates = [{id:IT1,base_currency:'USD',quote_currency:'IQD',is_active:true,
+    source:'auto:TNFX/IQD',market_checked_at:new Date().toISOString(),rate:1680,usd_to_iqd:1680}]
   fixtures.cargo_loads = [
     { id:L1, load_code:'54', loading_pass:1, status:'receiving', origin:'dubai', mode:'land', billing_unit:'kg', fx_iqd_per_usd:1680, carrier_name:'DARGUL', carrier_rates:{ SHEIN:1.25 }, opened_at:'2026-12-10' },
     { id:L2, load_code:'53', status:'arrived', origin:'dubai', mode:'land', billing_unit:'kg', fx_iqd_per_usd:1680, carrier_name:'DARGUL', carrier_rates:{ SHEIN:1.25 }, opened_at:'2026-12-01' },
@@ -870,7 +872,23 @@ ok('cargo line removal by a manager also removes its photos', r.status===200 && 
   r = await inherit(1680)
   ok('the displayed current rate is accepted', r.status===200 && inserted()[0].v.fx_iqd_per_usd===1680)
   reset()
-  fixtures.__dbError='cargo_loads'
+  Object.assign(fixtures.exchange_rates[0],{rate:1687.5,usd_to_iqd:1687.5})
+  r = await inherit(1680)
+  ok('stale first page cannot create at the last load rate',r.status===409 && r.body.code==='load_fx_changed' && !inserted().length)
+  r = await inherit(1687.5)
+  ok('new work uses 1687.50 and keeps the old load at 1680',r.status===200 && inserted()[0].v.fx_iqd_per_usd===1687.5 && fixtures.cargo_loads[0].fx_iqd_per_usd===1680)
+  reset()
+  Object.assign(fixtures.exchange_rates[0],{rate:1687.5,usd_to_iqd:1687.5})
+  r = await post('warehouse_uae', { action:'create_load', data:{load_code:'55',fx_iqd_per_usd:1490} })
+  ok('warehouse uses the current rate without setting or seeing it',r.status===200 && inserted()[0].v.fx_iqd_per_usd===1687.5 && !('fx_iqd_per_usd' in r.body.load))
+  for(const corrupt of [[],[...fixtures.exchange_rates,...fixtures.exchange_rates],[{...fixtures.exchange_rates[0],rate:1505}]]){
+    reset()
+    fixtures.exchange_rates=corrupt
+    r=await post('warehouse_uae',{action:'create_load',data:{load_code:'55'}})
+    ok('unavailable, duplicate or conflicting FX keeps the load unsaved',r.status===409 && !inserted().length,JSON.stringify(r))
+  }
+  reset()
+  fixtures.__dbError='exchange_rates'
   r = await post('warehouse_uae', { action:'create_load', data:{load_code:'55'} })
   ok('a failed rate lookup cannot quietly default the new load', r.status===500 && !inserted().length)
   delete fixtures.__dbError
@@ -1933,6 +1951,22 @@ reset(); r = await post('finance', { action:'record_payment', data:{ gc_code:'gc
   ok('cargo payment comes back in the account with who took it and the cash book flag', r.body.payment?.amount_usd===100 && r.body.payment.in_cash_book===true && r.body.account?.payments[0]?.created_by==='finance' && r.body.account.payments[0].load_code==='53', JSON.stringify(r.body))
   ok('cargo payment sends the customer a receipt and is audited', n?.event_key===`cargo-pay:${r.body.payment?.id}` && n.kind==='cargo_payment' && n.body.includes('168,000 IQD') && lastAudit('payment_recorded')?.amount_usd===100, JSON.stringify([n, fixtures.__writes])) }
 {
+  const bill = extra => post('accountant',{action:'record_payment',data:{
+    request_id:IT2,market_rate_id:IT1,gc_code:'GC-1001',fx_iqd_per_usd:'1687.5',amount:'168750',currency:'IQD',...extra}})
+  reset()
+  fixtures.__rpcErrors = {gc_record_market_payment:{message:'cargo_market_rate_changed'}}
+  r=await bill({})
+  ok('a changed market payment returns a recoverable conflict without falling back',r.status===409 && r.body.code==='payment_fx_changed' &&
+    fixtures.__rpc.length===1 && fixtures.__rpc[0].name==='gc_record_market_payment' &&
+    fixtures.__rpc[0].args.p_rate_id===IT1 && !fixtures.__writes.length,JSON.stringify(r))
+  delete fixtures.__rpcErrors
+  reset()
+  for (const invalid of ['50','16875','168750','1687.555']) {
+    r=await bill({fx_iqd_per_usd:invalid})
+    ok('invalid IQD receipt unit is rejected before posting '+invalid,r.status===400 && !fixtures.__rpc.length && !fixtures.__writes.length)
+  }
+  r=await bill({currency:'USD'})
+  ok('a market rate id is never applied to a dollar payment',r.status===400 && !fixtures.__rpc.length)
   const submit = request_id => post('accountant', { action:'record_payment', data:{ gc_code:'GC-1001', amount:8, request_id } })
   reset()
   for (const invalid of [null, '', 'invalid']) {

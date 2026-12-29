@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
+import { linkAssurance } from './support/assurance.mjs'
 import { world } from './support/timed-supabase-stub.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -21,7 +22,7 @@ globalThis.Deno = { env: { get: (name) => env[name] }, serve: (fn) => { handler 
 const source = fs.readFileSync(path.join(ROOT, 'supabase/functions/operations-v4/index.ts'), 'utf8')
 const compiled = ts.transpileModule(source, { reportDiagnostics: true, compilerOptions: { target: 'ES2022', module: 'ES2022' } })
 if (compiled.diagnostics?.length) throw new Error('operations-v4 syntax: ' + compiled.diagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')).join('; '))
-const linked = compiled.outputText.replace(/from ['"]npm:@supabase\/supabase-js@2['"]/, `from '${STUB_URL}'`)
+const linked = linkAssurance(compiled.outputText).replace(/from ['"]npm:@supabase\/supabase-js@2['"]/, `from '${STUB_URL}'`)
 assert.ok(linked.includes(STUB_URL), 'operations-v4 imports supabase-js, which the test replaces')
 const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gc-operations-v4-')), 'operations-v4.mjs')
 fs.writeFileSync(file, linked)

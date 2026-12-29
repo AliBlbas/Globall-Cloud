@@ -37,6 +37,7 @@ function moduleAt(path, bindings = {}) {
 }
 const permissions = moduleAt('_shared/roles.ts')
 const identity = moduleAt('_shared/assured-user.ts')
+const market = moduleAt('_shared/iqd-market.ts')
 let count=0, origins=0
 for (const [slug, verbs] of Object.entries(methods)) {
   let handle, lookups, service, result, forwarded
@@ -54,6 +55,7 @@ for (const [slug, verbs] of Object.entries(methods)) {
     Deno:{env:{get:name=>settings[name]},serve:handler=>{handle=handler}},
     require(id){
       if(id==='npm:@supabase/supabase-js@2')return {createClient}
+      if(id==='../_shared/iqd-market.ts')return market
       if(id==='../_shared/assured-user.ts')return identity
       if(id==='../_shared/roles.ts')return permissions
       throw Error('Unexpected fixture import '+id)
@@ -125,6 +127,7 @@ console.log('✓',count,'session checks and',origins,'browser origin checks pass
   moduleAt('customer-debt-assistant/index.ts',{
     Deno:{env:{get:key=>settings[key]},serve:f=>{handler=f}},
     require(id){
+      if(id==='../_shared/iqd-market.ts')return market
       if(id==='../_shared/assured-user.ts')return identity
       if(id==='npm:@supabase/supabase-js@2')return {createClient:(_,key)=>key==='service-fixture'?mock:{auth:{
         async getUser(){return {data:{user:enrolled},error:null}}
@@ -258,6 +261,7 @@ console.log('✓',count,'session checks and',origins,'browser origin checks pass
   moduleAt('system-health/index.ts',{
     Deno:{env:{get:name=>settings[name]},serve:fn=>{handler=fn}},
     require(id){
+      if(id==='../_shared/iqd-market.ts')return market
       if(id==='../_shared/assured-user.ts')return identity
       if(id==='npm:@supabase/supabase-js@2')return {createClient:(_,key)=>key==='service-fixture'?db:
         {auth:{getUser:async()=>({data:{user:enrolled},error:null})}}}

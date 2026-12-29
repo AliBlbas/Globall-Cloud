@@ -1,3 +1,4 @@
+import { manualRate, applyMarket, marketQuote, MarketError } from '../_shared/iqd-market.ts'
 import { assuredUser } from '../_shared/assured-user.ts'
 /*
  * Globall Cloud — Staff command API (V5).
@@ -232,17 +233,15 @@ async function savePricing(admin:any, staff:any, data:any) {
 
 async function setFx(admin:any, staff:any, data:any) {
   if(!WRITE_ROLES.has(String(staff.role))) throw new Error('FX write permission required')
-  const value=num(data.usd_to_iqd); if(value===null||value<=0)throw new Error('Invalid USD/IQD rate')
-  const {data:row,error}=await admin.from('exchange_rates').insert({usd_to_iqd:value,source:text(data.source)||'manual',created_at:new Date().toISOString()}).select('*').single();if(error)throw error
-  return row
+  return await manualRate(admin,staff,data.usd_to_iqd,data.source,data.expected_id)
 }
 
 async function refreshFx(admin:any, staff:any) {
   if(!WRITE_ROLES.has(String(staff.role))) throw new Error('FX refresh permission required')
-  const r=await fetch('https://api.frankfurter.dev/v2/rate/USD/IQD?providers=CBI',{headers:{Accept:'application/json','User-Agent':'Globall-Cloud-FX/2.0'},cache:'no-store'});if(!r.ok)throw new Error(`FX provider HTTP ${r.status}`)
-  const d=await r.json();const value=Number(d?.rate);if(!Number.isFinite(value)||value<=0)throw new Error('FX provider returned an invalid rate')
-  const {data:row,error}=await admin.from('exchange_rates').insert({usd_to_iqd:value,source:`auto:${d?.provider||'Frankfurter/CBI'}`,created_at:new Date().toISOString()}).select('*').single();if(error)throw error
-  return {row,provider:d?.provider||'Frankfurter/CBI',rate:value,date:d?.date||null}
+  const quote = await marketQuote()
+  const saved = await applyMarket(admin,quote,staff)
+  if (!saved.applied) throw new MarketError('manual',409)
+  return {row:saved.row,provider:quote.source,rate:quote.rate,date:quote.provider_updated_at}
 }
 
 async function addCost(admin:any, staff:any, data:any) {
@@ -371,6 +370,7 @@ Deno.serve(async (req) => {
     if (action === 'customer_chat_send') return json(req, await chatSend(a.admin, a.staff, data))
     return json(req, { error: 'Unsupported action' }, 400)
   } catch (e) {
+    if (e instanceof MarketError) return json(req,{error:e.code},e.status)
     return failure(req, e)
   }
 })

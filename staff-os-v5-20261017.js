@@ -6,6 +6,7 @@
   const SUPABASE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
   const FN = {
     account: `${SUPABASE_URL}/functions/v1/account-admin`,
+    market: `${SUPABASE_URL}/functions/v1/fx-refresh`,
     operations: `${SUPABASE_URL}/functions/v1/operations-v4`,
     warehouse: `${SUPABASE_URL}/functions/v1/warehouse-receiving`,
     warehouseNotify: `${SUPABASE_URL}/functions/v1/warehouse-notify`,
@@ -2908,6 +2909,91 @@
     if (document.getElementById('logoutBtn')) window.gcBusiness?.mount(document.getElementById('view'), state.tab);
   }, {once:true});
 
+  const currentFx = rows => {
+    const active = (rows || []).filter(row => row?.is_active === true && row.base_currency === 'USD' && row.quote_currency === 'IQD');
+    const x = active[0], rate = Number(x?.rate);
+    return active.length === 1 && x?.id && rate >= 500 && rate < 10000 && Number(x.usd_to_iqd) === rate ? x : null;
+  };
+  const fxTime = value => {
+    const stamp = Date.parse(value);
+    if (!Number.isFinite(stamp)) return '—';
+    const fields = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Baghdad',day:'2-digit',month:'2-digit',year:'numeric',
+      hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(stamp));
+    return '<bdi dir="ltr" translate="no">' + esc(fields) + '</bdi>';
+  };
+  const fxMoney = value => '<bdi dir="ltr" translate="no">' + esc(number(value)) + ' IQD</bdi>';
+  const fxDetails = (time, check, erbil, reading) => {
+    const age = Date.now() - Date.parse(reading);
+    const available = erbil >= 50000 && erbil < 1000000 && age >= -900000 && age < 86400000;
+    return '<div class="gc-fx-details">'
+      + '<div><span>کاتی دانانی نرخ</span>' + fxTime(time) + '</div>'
+      + (check ? '<div><span>دوا پشکنین</span>' + fxTime(check) + '</div>' : '')
+      + '<div><span>بۆرسەی هەولێر بۆ 100 دۆلار</span>' + (available ? fxMoney(erbil) + fxTime(reading) : '<span>نرخی تازە بەردەست نییە.</span>') + '</div>'
+      + '<small>کاتەکان بە کاتی هەولێرن. نرخی بۆرسە بۆ بەراوردە.</small>'
+      + '<a href="https://tnfx.co/ku/dollar-price-iraq/" target="_blank" rel="noopener noreferrer" translate="no">TNFX ↗</a></div>';
+  };
+  function marketPanel(row) {
+    if (!row) return '';
+    const auto = row.source === 'auto:TNFX/IQD', manual = row.source === 'manual:fixed';
+    const age = Date.now() - Date.parse(row.market_checked_at);
+    const stale = auto && !(age >= -900000 && age < 2 * 3600000);
+    return '<section class="card gc-fx-card" id="currentFx" aria-labelledby="fxHeadline">'
+      + '<div class="gc-fx-top"><div><span id="fxHeadline">' + (auto ? 'نرخی فرۆشتنی TNFX' : 'نرخی دەستی') + '</span>'
+      + '<strong dir="ltr" translate="no">$100 = ' + fxMoney(Number(row.rate)*100) + '</strong>'
+      + '<span dir="ltr" translate="no">$1 = ' + fxMoney(row.rate) + '</span></div>'
+      + (canChangePricing() ? '<button type="button" id="previewFx" class="btn">پشکنینی نرخی TNFX</button>' : '') + '</div>'
+      + (stale ? '<p class="gc-fx-alert" role="status">پشکنینی نرخ دوا کەوتووە. پێش وەرگرتنی دینار، نرخەکە بپشکنە.</p>' : '')
+      + (manual ? '<p>نرخی دەستی جێگیرە تا نوێکردنەوەی خۆکار چالاک دەکەیتەوە.</p>' : '')
+      + (auto ? '<details><summary>سەرچاوە و کاتی نرخ</summary>' + fxDetails(row.market_set_at,row.market_checked_at,row.erbil_sell_100,row.erbil_read_at) + '</details>' : '')
+      + '</section>';
+  }
+  function previewMarket(row) {
+    if (!canChangePricing() || !row) return;
+    const owner = window.gcStaffIdentity, view = document.getElementById('pricingWorkspace');
+    const dialog = openModal('پشکنینی نرخی TNFX',
+      '<div id="fxPreview" aria-live="polite"><span>نرخەکە دەپشکنرێت…</span></div><p role="alert" id="fxError"></p>',
+      '<button type="button" class="btn" data-close>داخستن</button><button id="useMarket" type="button" class="btn primary" disabled>بەکارهێنانی نرخی TNFX</button>');
+    const output = dialog.querySelector('#fxPreview'), issue = dialog.querySelector('#fxError'), save = dialog.querySelector('#useMarket');
+    const live = () => dialog.isConnected && view?.isConnected && owner === window.gcStaffIdentity && canChangePricing();
+    const fetchRate = data => request(FN.market, '', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)},owner);
+    let quote;
+    save.onclick = async () => {
+      if (!live() || !quote) return;
+      const wanted = quote;
+      quote = null;
+      try {
+        const result = await fetchRate({apply:true, expected_id:row.id, expected_rate:wanted.rate});
+        if (!live()) return;
+        if (!result?.applied || !result.row?.id || result.row.source !== 'auto:TNFX/IQD' || Number(result.row.rate) !== wanted.rate) throw new Error();
+        closeModal();
+        toast('نرخی TNFX بۆ مامەڵە نوێیەکان چالاکە.');
+        await loadTab('pricing',true);
+      } catch {
+        if (live()) {
+          issue.textContent = 'گۆڕانەکە پشتڕاست نەکرایەوە. لیستی نرخەکان نوێ بکەرەوە و دووبارە بیپشکنە.';
+          save.hidden = true;
+        }
+      }
+    };
+    fetchRate({apply:false}).then(info => {
+      if (!live()) return;
+      if (info?.source !== 'auto:TNFX/IQD' || !(info.rate >= 500 && info.rate < 10000) ||
+          Math.round(info.rate*100) !== info.sell_100 || !Number.isSafeInteger(info.buy_100) || info.buy_100 > info.sell_100 || info.applied !== false) throw new Error();
+      output.innerHTML = '<div class="gc-fx-values"><div><span>نرخی فرۆشتنی 100 دۆلار</span><strong>' + fxMoney(info.sell_100)
+        + '</strong></div><div><span>نرخی کڕینی 100 دۆلار</span><strong>' + fxMoney(info.buy_100) + '</strong></div></div>'
+        + '<div class="gc-fx-line"><span>نرخی ئێستای سیستەم</span>' + fxMoney(Number(row.rate)) + '</div>'
+        + '<div class="gc-fx-line"><span>نرخی نوێ بۆ یەک دۆلار</span>' + fxMoney(info.rate) + '</div>'
+        + '<p>نرخی فرۆشتن بۆ بار و وەسڵی نوێ بەکاردێت. نرخە پێشووەکان دەمێننەوە.</p>'
+        + fxDetails(info.provider_updated_at,null,info.erbil?.sell_100,info.erbil?.read_at);
+      quote = info;
+      save.disabled = false;
+    }).catch(() => {
+      if (!live()) return;
+      output.textContent = '';
+      issue.textContent = 'نرخی TNFX پشتڕاست نەکرایەوە. نرخی پێشوو پارێزراوە.';
+    });
+  }
+
   async function renderPricing() {
     const renderId = activeTabLoadId;
     const result = await ops('pricing');
@@ -2916,7 +3002,7 @@
       throw new Error('لیستی نرخەکان بە تەواوی نەگەیشت. دووبارە هەوڵ بدەرەوە.');
     }
     state.data.pricing = result;
-    const rates = result.rates, fx = result.exchange_rates;
+    const rates = result.rates, fx = result.exchange_rates, latest = currentFx(fx);
     // The pricing API returns recent entries, not the historic rates stored
     // on a load. Do not silently choose between different active USD rates.
     const activeRates = new Set(fx.filter(x => x?.is_active === true &&
@@ -2939,6 +3025,7 @@
         <div class="actions">${Array.from(activeRates, n => `<bdi dir="ltr" class="pill">${esc(number(n))} IQD</bdi>`).join('')}</div>
         <p>پێش تۆمارکردنی پارەی دینار، نرخی مامەڵەکە بپشکنە. هەر بارێک نرخی تۆمارکراوی خۆی دەپارێزێت.</p>
         <button type="button" class="btn" id="checkFxHistory">پشکنینی سەرچاوە و بەروار</button></aside>` : ''}
+      ${marketPanel(latest)}
       <section aria-label="لیستی نرخەکان">
         <div class="rate-filters">
           <input type="search" class="field" id="rateSearch" placeholder="ناوی کاڵا، شوێن یان دراو" aria-label="گەڕان لە نرخەکان" autocomplete="off">
@@ -2959,7 +3046,7 @@
         <div class="card-head"><h3 tabindex="-1" id="exchangeHeading">مێژووی نرخی دۆلار</h3><bdi dir="ltr" class="pill">USD / IQD</bdi></div>
         <div class="exchange-rows">${fx.map(item => `<article>
           <div><strong dir="ltr">1 USD = ${esc(item.rate ?? item.usd_to_iqd ?? '—')} IQD</strong>
-            <span>سەرچاوە · <bdi>${esc(item.source_note || item.source || 'دەستی')}</bdi></span></div>
+            <span>سەرچاوە · <bdi>${esc(item.source === 'auto:TNFX/IQD' ? 'TNFX' : item.source_note || (item.source === 'manual:fixed' ? 'دەستی' : item.source || 'دەستی'))}</bdi></span></div>
           <div><span>بەرواری کارپێکردن · <bdi dir="ltr">${esc(item.effective_from || item.effective_on || '—')}</bdi></span>
             <span>نوێکردنەوە · ${esc(date(item.updated_at || item.created_at))}</span></div>
         </article>`).join('') || '<div class="empty">هێشتا نرخی دۆلار تۆمار نەکراوە.</div>'}</div>
@@ -3000,6 +3087,7 @@
     const newRate = view.querySelector('#newRate'), newFx = view.querySelector('#newFx');
     if (newRate) newRate.onclick = () => rateModal();
     if (newFx) newFx.onclick = newFxModal;
+    view.querySelector('#previewFx')?.addEventListener('click', () => previewMarket(latest));
     cards.onclick = event => {
       const button = event.target.closest('[data-edit-rate],[data-use-rate]');
       if (!button) return;
@@ -3179,14 +3267,45 @@
 
   function newFxModal() {
     if (!canChangePricing()) return;
+    const prior = currentFx(state.data.pricing?.exchange_rates);
     const dialog = openModal('گۆڕینی نرخی دۆلار', `<form id="fxForm" class="form-grid rate-form">
-      <div class="form-field"><label>یەک دۆلار بە دینار</label>
-        <input class="field" name="usd_to_iqd" type="number" min="0.01" step="0.01" dir="ltr" inputmode="decimal" required></div>
-      <div class="form-field"><label>سەرچاوە</label><input class="field" name="source" value="manual"></div>
+      <div class="form-field"><label for="fxHundred">100 دۆلار بە دینار</label>
+        <input class="field" id="fxHundred" type="text" dir="ltr" inputmode="numeric" autocomplete="off" required></div>
+      <div class="form-field"><label for="fxOne">یەک دۆلار بە دینار</label>
+        <input class="field" id="fxOne" name="usd_to_iqd" type="text" dir="ltr" inputmode="decimal" autocomplete="off" required></div>
+      <div class="form-field full"><label for="fxNote">سەرچاوە</label><input class="field" name="source" id="fxNote" maxlength="120" dir="auto"></div>
+      <div class="form-field full"><p>نرخی دەستی جێگیرە تا نوێکردنەوەی خۆکار چالاک دەکەیتەوە.</p>
+        <span>نرخەکە تەنها بۆ بار و وەسڵی نوێیە.</span></div>
       <div class="form-field full" role="alert"></div>
     </form>`, `<button class="btn" type="button" data-close>هەڵوەشاندنەوە</button>
-      <button class="btn primary" type="button" id="saveFx">پاشەکەوتکردن</button>`);
-    bindPricingSave(dialog, canChangePricing, data => opsPost('fx_update', data));
+      <button class="btn primary" type="button" id="saveFx">جێگیرکردنی نرخی دەستی</button>`);
+    const one = dialog.querySelector('#fxOne'), hundred = dialog.querySelector('#fxHundred');
+    const issue = dialog.querySelector('[role="alert"]');
+    const digits = input => input.trim().replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15));
+    const both = input => {
+      const raw = digits(input.value);
+      // Only the 100 USD box accepts a grouping mark. Never parse 1,687 as 1.687.
+      const counted = input === hundred;
+      const amount = counted
+        ? (/^\d{2,3}([,٬ ]?\d{3})$/.test(raw) ? Number(raw.replace(/[,٬ ]/g,'')) / 100 : 0)
+        : (/^\d{3,4}(?:[.,٫]\d{1,2})?$/.test(raw) ? Number(raw.replace(/[,٫]/,'.')) : 0);
+      const valid = amount >= 500 && amount < 10000;
+      const peer = counted ? one : hundred;
+      peer.value = valid ? String(counted ? amount : Math.round(amount * 100)) : '';
+      return valid ? amount : null;
+    };
+    for (const field of [one, hundred]) field.addEventListener('input', () => both(field));
+    const invalid = 'نرخی یەک دۆلار یان 100 دۆلار بە دروستی بنووسە.';
+    dialog.querySelector('form').addEventListener('invalid', () => { issue.textContent = invalid; }, true);
+    bindPricingSave(dialog, canChangePricing, async data => {
+      const amount = both(one);
+      if (amount == null) throw new Error(uiText(invalid));
+      try {
+        return await opsPost('fx_update', {usd_to_iqd: amount, source: data.source, ...(prior ? {expected_id:prior.id} : {})});
+      } catch {
+        throw new Error(uiText('گۆڕانەکە پشتڕاست نەکرایەوە. لیستی نرخەکان نوێ بکەرەوە و دووبارە بیپشکنە.'));
+      }
+    });
   }
 
   async function renderWarehouses(presetLocation = '', presetSource = '', isCurrent = () => true) {

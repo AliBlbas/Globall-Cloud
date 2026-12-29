@@ -157,6 +157,25 @@ assert.deepEqual((await invoke(200,'?kind=invoice_options')).items.map(i=>i.id),
 assert.deepEqual((await invoke(200,'?kind=alerts')).items.map(i=>i.shipment_id),[home])
 role('accountant')
 await invoke(403,'upsert_invoice',{...common,invoice_number:'other'})
+const iqd={id:id(80),base_currency:'USD',quote_currency:'IQD',is_active:true,rate:1687.5,usd_to_iqd:1687.5}
+seed.exchange_rates=[{...iqd,id:id(81),quote_currency:'AED',rate:3.67},{...iqd,is_active:false,rate:1505},iqd]
+const options=await invoke(200,'?kind=invoice_options')
+assert.equal(options.exchange_rate_usd_iqd,1687.5)
+assert.equal(options.market_rate_id,iqd.id)
+const suggested={...common,currency:'USD',iqd_exchange_rate:1687.5,market_rate_id:iqd.id}
+await invoke(200,'upsert_invoice',suggested)
+assert.equal(calls.find(x=>x[0]==='rpc')[2].p_iqd_exchange_rate,1687.5)
+for (const bad of [168750,16875,3.67,1687.55555]) await invoke(400,'upsert_invoice',{...common,iqd_exchange_rate:bad})
+await invoke(409,'upsert_invoice',{...suggested,market_rate_id:id(81)})
+await invoke(409,'upsert_invoice',{...suggested,iqd_exchange_rate:1680})
+for (const unusable of [[],[iqd,iqd],[{...iqd,usd_to_iqd:1505}]]) {
+  seed.exchange_rates=unusable
+  assert.equal((await invoke(200,'?kind=invoice_options')).exchange_rate_usd_iqd,null)
+  await invoke(409,'upsert_invoice',suggested)
+}
+seed.exchange_rates=[]
+await invoke(200,'upsert_invoice',{...common,iqd_exchange_rate:1687.1234})
+assert.equal(calls.find(x=>x[0]==='rpc')[2].p_iqd_exchange_rate,1687.1234)
 await invoke(200,'upsert_invoice',common)
 assert.equal(calls.find(x=>x[0]==='rpc')[1],'upsert_shipment_invoice_template')
 assert.deepEqual((await invoke(200,'?kind=invoices&limit=1')).items.map(i=>i.id),[invoice])

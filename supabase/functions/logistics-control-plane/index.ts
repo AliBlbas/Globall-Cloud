@@ -1,3 +1,4 @@
+import { validRate } from '../_shared/iqd-market.ts'
 import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -107,6 +108,7 @@ const authenticateStaff = async (req: Request) => {
 
 class Forbidden extends Error {}
 class InvalidRequest extends Error {}
+class InvoiceRateChanged extends Error {}
 const ADMIN = ['admin','super_admin']
 const FINANCE = [...ADMIN,'accountant']
 const OPS = [...ADMIN,'operations','warehouse','warehouse_china','warehouse_uae','warehouse_erbil']
@@ -273,15 +275,35 @@ const packageAttach = async (service: ReturnType<typeof serviceClient>, staff: S
   return result.data
 }
 
+// Selecting the last active row without its pair can put an AED or CNY
+// rate on an IQD invoice. Never guess when the two stored values disagree.
+const invoiceQuote = async (service: ReturnType<typeof serviceClient>) => {
+  const {data,error} = await service.from('exchange_rates').select('id,rate,usd_to_iqd')
+    .eq('base_currency','USD').eq('quote_currency','IQD').eq('is_active',true).limit(2)
+  if (error) throw error
+  if (!data || data.length !== 1) return null
+  const [row] = data, rate = Number(row.rate)
+  return row.id && validRate(rate) && rate === Number(row.usd_to_iqd) ? {id:row.id,rate} : null
+}
+
 const invoiceUpsert = async (service: ReturnType<typeof serviceClient>, staff: Staff, data: Json) => {
   requireRole(staff, ['admin', 'super_admin', 'accountant'])
   const invoiceNumber = text(data.invoice_number, 120)
   const shipmentId = await requireShipment(service, staff, data.shipment_id)
   if (!invoiceNumber || !shipmentId) throw new Error('invoice_number and shipment_id are required')
-  const prior = await service.from('shipment_invoices').select('shipment_id')
+  const prior = await service.from('shipment_invoices').select('shipment_id,iqd_exchange_rate')
     .eq('invoice_number', invoiceNumber.toUpperCase()).maybeSingle()
   if (prior.error) throw prior.error
   if (prior.data && prior.data.shipment_id !== shipmentId) throw new Forbidden()
+  const fx = numberOrNull(data.iqd_exchange_rate)
+  const currency = text(data.currency, 8) || 'USD'
+  // Imported invoices can retain their original four-decimal precision.
+  if (currency.toUpperCase() === 'USD' && fx !== null && fx !== Number(prior.data?.iqd_exchange_rate ?? NaN)
+      && (fx < 500 || fx >= 10000 || Number(fx.toFixed(4)) !== fx)) throw new InvalidRequest()
+  if (data.market_rate_id != null) {
+    const quote = await invoiceQuote(service)
+    if (currency !== 'USD' || !quote || quote.id !== data.market_rate_id || quote.rate !== fx) throw new InvoiceRateChanged()
+  }
   const result = await service.rpc('upsert_shipment_invoice_template', {
     p_actor_id: staff.id,
     p_invoice_number: invoiceNumber,
@@ -292,7 +314,7 @@ const invoiceUpsert = async (service: ReturnType<typeof serviceClient>, staff: S
     p_previous_debt: numberOrNull(data.previous_debt) ?? 0,
     p_additional_charges: numberOrNull(data.additional_charges) ?? 0,
     p_tax: numberOrNull(data.tax) ?? 0,
-    p_currency: text(data.currency, 8) || 'USD',
+    p_currency: currency,
     p_status: text(data.status, 30) || 'issued',
     p_invoice_date: text(data.invoice_date, 20) || null,
     p_due_at: text(data.due_at, 80),
@@ -301,7 +323,7 @@ const invoiceUpsert = async (service: ReturnType<typeof serviceClient>, staff: S
     p_bill_to_address: text(data.bill_to_address, 500),
     p_payment_method: text(data.payment_method, 200),
     p_notes: text(data.notes, 1000),
-    p_iqd_exchange_rate: numberOrNull(data.iqd_exchange_rate),
+    p_iqd_exchange_rate: fx,
   })
   if (result.error) throw result.error
   return result.data
@@ -637,15 +659,9 @@ const list = async (service: ReturnType<typeof serviceClient>, staff: Staff, req
       .is('archived_at', null)
       .order('created_at', { ascending: false })
     if (staff.branch && staff.branch !== 'all') shipmentQuery = shipmentQuery.eq('branch', staff.branch)
-    const [shipmentResult, rateResult] = await Promise.all([
-      shipmentQuery.limit(200),
-      service.from('exchange_rates').select('rate,usd_to_iqd,is_active,updated_at')
-        .eq('is_active', true).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-    ])
+    const [shipmentResult, quote] = await Promise.all([shipmentQuery.limit(200), invoiceQuote(service)])
     if (shipmentResult.error) throw shipmentResult.error
-    if (rateResult.error) throw rateResult.error
-    const rate = Number(rateResult.data?.rate || rateResult.data?.usd_to_iqd || 0)
-    return { kind, items: shipmentResult.data || [], exchange_rate_usd_iqd: Number.isFinite(rate) && rate > 0 ? rate : null }
+    return { kind, items: shipmentResult.data || [], exchange_rate_usd_iqd: quote?.rate ?? null, market_rate_id: quote?.id ?? null }
   }
   if (kind === 'events') {
     const shipmentId = text(requestUrl.searchParams.get('shipment_id'), 128)
@@ -808,6 +824,7 @@ Deno.serve(async (req) => {
   } catch (error) {
     if (error instanceof Response) return error
     if (error instanceof Forbidden) return json(req, { error: 'Access denied' }, 403)
+    if (error instanceof InvoiceRateChanged) return json(req, { error: 'invoice_rate_changed' }, 409)
     if (error instanceof InvalidRequest) return json(req, { error: 'Invalid request' }, 400)
     if (typeof error === 'object' && error && 'code' in error && ['PGRST202','42883','22P02'].includes(String(error.code))) {
       return json(req, { error: 'Operation unavailable' }, 503)

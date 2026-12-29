@@ -211,7 +211,7 @@ export function cargoLoadsMock(url, request) {
     const carrier = types.reduce((s, t) => s + t.carrier_cost_usd, 0);
     return { ok: true, can: cargoCan, load: { ...cargoLoad(CARGO_L0, '53', 'arrived'), lines: items.length, customers: 5, boxes: 18, pieces: 63, weight_kg: kg, amount_usd: amount }, items, summary: { types, total: { lines: items.length, customers: 5, boxes: 18, pieces: 63, weight_kg: Math.round(kg * 100) / 100, unweighed: 1, amount_usd: Math.round(amount * 100) / 100, amount_iqd: Math.round(amount * 1680), carrier_cost_usd: Math.round(carrier * 100) / 100, profit_usd: Math.round((amount - carrier) * 100) / 100, profit_iqd: Math.round((amount - carrier) * 1680), unpriced: 0, missing_carrier_rates: 0, paid_usd: 0, fx_iqd_per_usd: 1680 } } };
   }
-  return { ok: true, can: cargoCan, loads: [
+  return { ok: true, can: cargoCan, market_fx:{id:'fixture-market',rate:1680,source:'auto:TNFX/IQD',checked_at:new Date().toISOString()}, loads: [
     { ...cargoLoad(CARGO_L1, '54', 'receiving'), lines: 23, customers: 17, boxes: 61, pieces: 402, weight_kg: 0, amount_usd: 0, arrived_lines: 0, delivered_lines: 0, paid_lines: 0 },
     { ...cargoLoad(CARGO_L0, '53', 'arrived'), lines: 6, customers: 5, boxes: 18, pieces: 63, weight_kg: 73, amount_usd: 247.3, arrived_lines: 5, delivered_lines: 3, ready_lines: 1, decision_lines: 1, paid_lines: 3 },
     { ...cargoLoad('7a1f0000-0000-4000-8000-000000000052', '48-52', 'closed'), lines: 88, customers: 61, boxes: 240, pieces: 1810, weight_kg: 912.4, amount_usd: 2211.6, arrived_lines: 88, delivered_lines: 88, paid_lines: 85 },

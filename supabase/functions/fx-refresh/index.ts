@@ -1,3 +1,4 @@
+import { applyMarket, marketQuote, MarketError } from '../_shared/iqd-market.ts'
 import { assuredUser } from '../_shared/assured-user.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 const ORIGINS = new Set(['https://globallcloud.com', 'https://globall-cloud.pages.dev'])
@@ -17,19 +18,10 @@ const json = (req: Request, b: Record<string, unknown>, status = 200) =>
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(req) },
   })
-const text = (v: unknown) => v == null ? '' : String(v).trim()
 const env = (name: string) => {
   const v = Deno.env.get(name)
   if (!v) throw new Error(`${name} is not configured`)
   return v
-}
-function errorText(e: unknown) {
-  if (e instanceof Error) return e.message
-  try {
-    return JSON.stringify(e)
-  } catch {
-    return String(e)
-  }
 }
 async function dbClient() {
   const url = env('SUPABASE_URL')
@@ -61,64 +53,6 @@ async function staffAuthorized(req: Request, db: Awaited<ReturnType<typeof dbCli
   if (!staff?.is_active || !STAFF.has(String(staff.role))) return null
   return staff
 }
-// Keep the existing central-bank source. A failed update must never
-// silently switch to a provider using a different exchange rate.
-async function fetchCBI() {
-  const r = await fetch('https://api.frankfurter.dev/v2/rate/USD/IQD?providers=CBI', {
-    headers: { Accept: 'application/json', 'User-Agent': 'Globall-Cloud-FX/1.1' },
-    cache: 'no-store',
-    signal: AbortSignal.timeout(8000),
-  })
-  if (!r.ok) throw new Error(`CBI FX provider returned HTTP ${r.status}`)
-  const d = await r.json()
-  const rate = Number(d?.rate)
-  if ((d?.base && d.base !== 'USD') || (d?.quote && d.quote !== 'IQD') || !Number.isFinite(rate) || rate <= 0) {
-    throw new Error('CBI FX provider returned no valid USD/IQD rate')
-  }
-  return { rate, source: 'Frankfurter/CBI', provider_updated_at: d?.date || null, next_update_at: null }
-}
-async function applyRate(db: any, result: any, staff: any) {
-  const effectiveDate = new Date().toISOString().slice(0, 10)
-  const old = await db.from('exchange_rates').update({
-    is_active: false,
-    effective_to: effectiveDate,
-    updated_at: new Date().toISOString(),
-  }).eq('base_currency', 'USD').eq('quote_currency', 'IQD').eq('is_active', true)
-  if (old.error) throw old.error
-  const row = await db.from('exchange_rates').insert({
-    usd_to_iqd: result.rate,
-    rate: result.rate,
-    base_currency: 'USD',
-    quote_currency: 'IQD',
-    source: `auto:${result.source}`,
-    effective_on: effectiveDate,
-    effective_from: effectiveDate,
-    effective_to: null,
-    is_active: true,
-    updated_by: staff?.id || null,
-    updated_at: new Date().toISOString(),
-  }).select('*').single()
-  if (row.error) throw row.error
-  const setting = await db.from('app_settings').update({
-    value: String(result.rate),
-    updated_at: new Date().toISOString(),
-  }).eq('key', 'usd_iqd_rate')
-  if (setting.error) throw setting.error
-  const audit = await db.from('staff_activity_log').insert({
-    staff_id: staff?.id || null,
-    staff_name: staff?.full_name || 'FX worker',
-    action: 'exchange_rate.auto_update',
-    target_id: String(row.data.id),
-    details: JSON.stringify({
-      usd_to_iqd: result.rate,
-      source: result.source,
-      provider_updated_at: result.provider_updated_at,
-      worker: !staff,
-    }),
-  })
-  if (audit.error) throw audit.error
-  return row.data
-}
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) })
   if (req.method !== 'POST') return json(req, { error: 'Method not allowed' }, 405)
@@ -128,29 +62,25 @@ Deno.serve(async (req) => {
     const staff = worker ? null : await staffAuthorized(req, db)
     if (!worker && !staff) return json(req, { error: 'Unauthorized' }, 401)
     const body = await req.json().catch(() => ({}))
-    const apply = body.apply === true
-    const result = await fetchCBI()
-    let row = null
-    if (apply) row = await applyRate(db, result, staff)
+    const apply = body?.apply === true
+    // A fresh server-side reading is mandatory even after a staff preview.
+    // Neither the caller nor a previous browser tab supplies the price.
+    const quote = await marketQuote()
+    const info = { ok: true, provider: quote.source, ...quote }
+    if (!apply) return json(req, { ...info, applied: false, row: null })
+    if (!worker && (!body.expected_id || !Number.isFinite(body.expected_rate))) {
+      return json(req, { error: 'fx_preview_required' }, 409)
+    }
+    const result = await applyMarket(db, quote, staff, worker ? undefined : {
+      id: String(body.expected_id), rate: body.expected_rate,
+    })
+    const row = result.row
     return json(req, {
-      ok: true,
-      provider: result.source,
-      rate: result.rate,
-      source: result.source,
-      provider_updated_at: result.provider_updated_at,
-      next_update_at: result.next_update_at,
-      applied: apply,
-      row,
+      ...info, applied: result.applied, changed: result.changed, reason: result.reason,
+      row: { id: row.id, rate: row.rate, source: row.source, market_checked_at: row.market_checked_at },
     })
   } catch (e) {
-    const message = errorText(e)
-    const status = /Unauthorized/i.test(message)
-      ? 401
-      : /permission/i.test(message)
-      ? 403
-      : /CBI|valid/i.test(message)
-      ? 502
-      : 500
-    return json(req, { error: status === 500 ? 'Rate update unavailable' : message }, status)
+    if (e instanceof MarketError) return json(req, { error: e.code }, e.status)
+    return json(req, { error: 'Rate update unavailable' }, 500)
   }
 })

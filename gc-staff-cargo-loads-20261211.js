@@ -555,7 +555,7 @@
     const list = await requestView('?view=loads');
     if (!list) return;
     if (!Array.isArray(list.loads)) throw new Error('لیستی بارەکان بە تەواوی نەگەیشت. دووبارە هەوڵ بدەرەوە.');
-    S.can = list.can || {}; S.loads = list.loads;
+    S.can = list.can || {}; S.loads = list.loads; S.marketFx = list.market_fx || null;
 
     // A Cargo tab (China, Dubai, USA) shows only its own region; anyone may look,
     // the server still decides who can open or receive.
@@ -698,6 +698,10 @@
     return prefix + '-' + (same.reduce((m, l) => { const x = String(l.load_code).match(re); return x ? Math.max(m, Number(x[1])) : m; }, 0) + 1);
   }
 
+  function iqdPerDollar(value) {
+    const input = value.trim().replace(/[٠-٩۰-۹]/g, ch => String(ch.charCodeAt(0) & 15)).replace(/[٫,]/g, '.');
+    return /^\d{3,4}(\.\d{1,2})?$/.test(input) && Number(input) >= 500 ? input : '';
+  }
   function newLoad() {
     const mine = allRoutes().filter((r) => canOpen(r.origin));
     const routes = S.region && mine.some((r) => r.origin === S.region) ? mine.filter((r) => r.origin === S.region) : mine;
@@ -706,16 +710,22 @@
     const key = (r) => r.origin + '/' + r.mode;
     const actor = window.gcStaffIdentity?.id, anchor = view()?.firstElementChild;
     const clientId = window.crypto?.randomUUID?.() || ops()?.newSession?.();
-    const suggestedFx = S.loads.length ? Number(S.loads[0].fx_iqd_per_usd) : 1680;
-    const showFx = S.can.rates && S.can.money && Number.isFinite(suggestedFx) && suggestedFx > 0;
+    const liveFx = S.marketFx, suggestedFx = Number(liveFx?.rate);
+    const hasFx = suggestedFx >= 500 && suggestedFx < 10000;
+    const showFx = S.can.rates && S.can.money;
+    const lag = Date.now() - Date.parse(liveFx?.checked_at);
+    const fxHelp = !hasFx ? 'نرخی ئێستا بەردەست نییە. پێش تۆمارکردن نرخەکە بپشکنە.'
+      : liveFx.source === 'manual:fixed' ? 'نرخی دەستیی سیستەم'
+      : !(lag >= -900000 && lag < 7200000) ? 'پشکنینی نرخ دوا کەوتووە. پێش وەرگرتنی دینار، نرخەکە بپشکنە.'
+      : 'نرخی فرۆشتنی TNFX';
     const m = modal('کردنەوەی باری نوێ', '<div class="form-grid">'
       + '<div class="form-field full"><label for="glNewRoute">جۆری بار و شوێن</label><select id="glNewRoute" class="field">'
       + routes.map((r) => '<option value="' + key(r) + '"' + (key(r) === key(first) ? ' selected' : '') + '>' + esc(routeText(r)) + '</option>').join('') + '</select></div>'
       + '<div class="form-field"><label for="glNewCode">ژمارەی بار</label><input id="glNewCode" class="field" dir="ltr" value="' + esc(suggestCode(first.origin, first.mode)) + '" maxlength="40" aria-describedby="glNewUsed"><div class="gl-used" id="glNewUsed" data-used role="status"></div></div>'
       + '<div class="form-field"><label for="glNewNotes">تێبینی</label><input id="glNewNotes" class="field" maxlength="300"></div>'
       + (showFx ? '<div class="form-field full"><label for="glNewFx">نرخی 1 دۆلار بە دینار</label>'
-        + '<input id="glNewFx" class="field" dir="ltr" inputmode="decimal" aria-describedby="glFxHelp" value="' + esc(String(suggestedFx)) + '">'
-        + '<small id="glFxHelp" class="muted">' + (S.loads.length ? 'ئەمە نرخی دوایین بارە. پێش تۆمارکردن بیپشکنە.' : 'ئەمە نرخی بنەڕەتیی سیستەمە. نرخی ئەمڕۆ بپشکنە.') + '</small></div>' : '')
+        + '<input id="glNewFx" class="field" dir="ltr" inputmode="decimal" aria-describedby="glFxHelp" value="' + esc(hasFx ? String(suggestedFx) : '') + '">'
+        + '<small id="glFxHelp" class="muted"><span>' + fxHelp + '</span>' + (hasFx ? ' · ' + U('$100 = ' + num(Math.round(suggestedFx * 100)) + ' IQD') : '') + '</small></div>' : '')
       + '</div><p class="muted gl-hint" data-route-hint></p><p class="gl-coverage" data-route-coverage role="status"></p>'
       + '<div class="gl-dup" role="alert" data-create-error hidden></div>'
       + '<button class="btn" type="button" data-review-list hidden>نوێکردنەوەی لیستی بارەکان</button>'
@@ -784,9 +794,9 @@
       }
       const data = { origin, mode, load_code: code.value, notes: note.value.trim(), client_load_id: clientId };
       if (rate) {
-        const amount = digits(rate.value).replace(/[٫,]/g, '.');
-        if (!/^\d{1,5}(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
-          warn('نرخێکی دروست بنووسە بە بێ جیاکەرەوەی هەزاران، لە 0.01 تا 99999.99.', rate);
+        const amount = iqdPerDollar(rate.value);
+        if (!amount) {
+          warn(uiText('نرخی یەک دۆلار بنووسە، وەک 1687.5.'), rate);
           return;
         }
         rate.value = amount;
@@ -1011,7 +1021,7 @@
       + '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ ' + esc(S.back ? S.backLabel || 'گەڕانەوە' : MODE[R.mode][0]) + '</button>'
       + '<h1>بار ' + ltr(L.load_code) + ' ' + statusPill(st, R.origin, L) + ' ' + routeBadge(L) + '</h1>'
       + '<p>' + (own ? 'تۆمارکرا ' : 'کرایەوە ') + day(L.opened_at) + (L.shipped_at ? ' · نێردرا ' + dispatchTime(L.shipped_at) : '') + (L.arrived_at ? ' · گەیشت ' + day(L.arrived_at) : '') + (L.closed_at ? ' · داخرا ' + day(L.closed_at) : '')
-      + ' · ' + esc(carrier) + ' · نرخ بە ' + u + (money ? ' · ' + U('1$ = ' + num(L.fx_iqd_per_usd, 0) + ' IQD') : '') + (L.notes ? ' · ' + esc(L.notes) : '') + '</p></div>'
+      + ' · ' + esc(carrier) + ' · نرخ بە ' + u + (money ? ' · ' + U('1$ = ' + num(L.fx_iqd_per_usd, 2) + ' IQD') : '') + (L.notes ? ' · ' + esc(L.notes) : '') + '</p></div>'
       + '<div class="actions" data-work-load="' + esc(L.id) + '">' + daily.concat(acts).join('')
       + '<button type="button" class="btn ws-more-tools" aria-expanded="false" aria-controls="gl-load-tools">زیاتر</button>'
       + '<div class="ws-extra" id="gl-load-tools">' + tools.join('') + '</div></div></div>'
@@ -2356,7 +2366,17 @@
       const changes = {};
       for (const [key, id] of [['fx_iqd_per_usd','glFx'], ['carrier_name','glCarrier'], ['notes','glNotes']]) {
         const input = form.querySelector('#' + id);
-        if (edited(input)) changes[key] = input.value;
+        if (!edited(input)) continue;
+        if (id === 'glFx') {
+          const value = iqdPerDollar(input.value);
+          if (!value) {
+            alert.textContent = uiText('نرخی یەک دۆلار بنووسە، وەک 1687.5.');
+            alert.hidden = false;
+            input.focus();
+            return;
+          }
+          changes[key] = value;
+        } else changes[key] = input.value;
       }
       const cost = form.querySelector('#glFinalCost');
       if (edited(cost)) changes.final_cost_usd = cost.value.trim() || null;

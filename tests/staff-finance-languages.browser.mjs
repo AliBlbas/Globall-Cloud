@@ -59,7 +59,7 @@ const overrides = {
     const offset = Number(u.searchParams.get('offset') || 0);
     if (kind==='invoices') return {kind,items:invoices.slice(offset,offset+200),offset,limit:200};
     if (kind==='invoice_options') return {kind,items:[{id:inv.shipment_id,customer_gc_code:'GC-0001',
-      customer_name:'Customer A',created_at:'2026-12-14T21:05:00Z',status:'delivered'}],exchange_rate_usd_iqd:1500};
+      customer_name:'Customer A',created_at:'2026-12-14T21:05:00Z',status:'delivered'}],exchange_rate_usd_iqd:1687.5,market_rate_id:'market-id'};
     return {items:[]};
   },
   'rest:ledger_cash_entries': (url,request) => {
@@ -177,7 +177,7 @@ try {
     assert.ok((await txt('#gcInvoiceForm')).includes(number));
     await loc('#gcInvoiceForm select[name=shipment_id]').selectOption(inv.shipment_id);
     assert.equal(await loc('#gcInvoiceForm [name=shipment_date]').inputValue(),'2026-12-15');
-    assert.equal(await loc('#gcInvoiceForm [name=iqd_exchange_rate]').inputValue(),'1500');
+    assert.equal(await loc('#gcInvoiceForm [name=iqd_exchange_rate]').inputValue(),'1687.5');
     await fit('.gc-invoice-modal-card,.gc-invoice-modal-foot,.gc-invoice-modal-body');
     await p.keyboard.press('Escape');
     for(const [theme,currency] of [['classic','USD'],['modern','USD'],['gold','IQD']]){
@@ -321,16 +321,33 @@ try {
   await p.locator('#gcInvoiceForm [name=description]').last().fill('Second row');
   await p.locator('#gcInvoiceForm [name=unit_price]').last().fill('1.005');
   assert.equal(await txt('#gcInvoiceTotal'),'2.02');
+  assert.equal(await txt('[data-invoice-hundred]'),'$100 = 168,750 IQD');
+  await invoiceField('iqd_exchange_rate').fill('168750');
+  assert.equal(await txt('#gcInvoiceTotalIQD'),'—');
+  await click('#gcSaveInvoice');
+  assert.match(await txt('#gcInvoiceMsg'),/per dollar/);
+  assert.equal(invoiceWrites.length,0);
+  await invoiceField('iqd_exchange_rate').fill('1687.5');
+  assert.equal(await txt('#gcInvoiceTotalIQD'),'3,409 IQD');
   const [printPage]=await Promise.all([p.waitForEvent('popup'),click('#gcSaveInvoice')]);
   await printPage.locator('main.gc-classic').waitFor();
   assert.equal(await printPage.locator('html').getAttribute('lang'),'en');
   assert.equal(invoiceWrites.length,1);
   assert.equal(invoiceWrites[0].data.subtotal,2.02);
+  assert.equal(invoiceWrites[0].data.iqd_exchange_rate,1687.5);
+  assert.equal(invoiceWrites[0].data.market_rate_id,'market-id');
   assert.ok(await loc('#gcSaveInvoice').isDisabled());
   await printPage.close();
   await click('#gcInvoiceModal [data-invoice-close]');
 
   await click('#gcCashToggle');
+  await loc('#gcCashBranch').selectOption('hawler');
+  await loc('#gcCashCurrency').selectOption('IQD');
+  await loc('#gcCashForm [name=amount]').fill('168750');
+  await loc('#gcCashFx').fill('168750');
+  await click('#gcCashSave');
+  assert.match(await txt('#gcCashStatus'),/exchange rate/);
+  assert.equal(cash.length,0);
   await loc('#gcCashBranch').selectOption('dubai');
   await loc('#gcCashForm [name=amount]').fill('150');
   await loc('#gcCashFx').fill('0');

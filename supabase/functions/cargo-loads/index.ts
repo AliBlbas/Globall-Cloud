@@ -1,3 +1,4 @@
+import { validRate, parseRate, MARKET_SOURCE, MANUAL_SOURCE } from '../_shared/iqd-market.ts'
 import { receiptCredits } from '../_shared/receipt-credits.ts'
 import { assuredUser } from '../_shared/assured-user.ts'
 /*
@@ -144,6 +145,7 @@ function decimal(v: unknown, label: string, max: number, places = 2) {
   const f = 10 ** places
   return Math.round(n * f) / f
 }
+const rateInput = (v: unknown) => parseRate(typeof v === 'string' ? v.replace(',', '.') : v)
 const cbmValue = (v: unknown, label = 'CBM') => decimal(v, label, 100000, 3)
 // Invisible direction marks come along when a number is copied from a chat app.
 const invisibleMark = (ch: string) => {
@@ -284,6 +286,7 @@ function failure(req: Request, e: unknown) {
   if (/cargo_already_delivered/.test(m)) return json(req, { error: 'These goods were already delivered.', code: 'already_delivered' }, 409)
   if (/cargo_mixed_customers/.test(m)) return json(req, { error: 'Deliver one customer at a time', code: 'mixed_customers' }, 400)
   if (m === 'gc_period_locked') return json(req, { error: 'The cash book is closed for this period. No changes were saved.', code: 'period_locked' }, 409)
+  if (m === 'cargo_market_rate_changed') return json(req, { error:'Reopen the account and check the exchange rate.', code:'payment_fx_changed' },409)
   if (m === 'cargo_payment_request_changed') return json(req, { error: 'A different payment was already saved from this form. Review the receipts.', code: 'payment_request_changed' }, 409)
   if (/cargo_payment_rate_required/.test(m)) return json(req, { error: 'Exchange rate is required for IQD', code: 'rate_required' }, 400)
   if (/cargo_payment_too_small/.test(m)) return json(req, { error: 'Enter the amount', code: 'amount_required' }, 400)
@@ -680,6 +683,23 @@ async function totalsByLoad(admin: any, loads: any[]) {
   return totals
 }
 
+// One authoritative rate for new work. Never read a previous shipment to
+// decide today's price. Keep a rate outage from hiding existing shipments.
+async function activeConversion(admin: any) {
+  const {data,error} = await admin.from('exchange_rates')
+    .select('id,rate,usd_to_iqd,source,market_checked_at,market_set_at')
+    .eq('base_currency','USD').eq('quote_currency','IQD').eq('is_active',true).limit(2)
+  if (error) throw error
+  if (!Array.isArray(data) || data.length !== 1) return null
+  const row = data[0], value = Number(row.rate)
+  if (!row.id || !validRate(value) || value !== Number(row.usd_to_iqd) ||
+      ![MARKET_SOURCE,MANUAL_SOURCE].includes(row.source)) return null
+  return {id: row.id, rate: value, source: row.source, checked_at: row.market_checked_at, set_at: row.market_set_at}
+}
+async function conversionForDisplay(admin: any) {
+  try { return await activeConversion(admin) } catch { return null }
+}
+
 async function listLoads(admin: any, can: Caps, url: URL) {
   const status = text(url.searchParams.get('status'))
   const origin = text(url.searchParams.get('origin')).toLowerCase()
@@ -695,8 +715,11 @@ async function listLoads(admin: any, can: Caps, url: URL) {
   if (!Array.isArray(loads) || !Number.isSafeInteger(count) || count < offset + loads.length || (!loads.length && offset < count)) {
     throw new Fail(503, 'Load list changed. Refresh and try again.')
   }
-  const totals = await totalsByLoad(admin, loads)
-  return { loads: loads.map((l: any) => loadOut(l, can, totals.get(String(l.id)))), routes: ROUTES, total_loads: count }
+  const [totals, current] = await Promise.all([
+    totalsByLoad(admin, loads), can.money && offset===0 ? conversionForDisplay(admin) : null,
+  ])
+  return { loads: loads.map((l: any) => loadOut(l, can, totals.get(String(l.id)))), routes: ROUTES, total_loads: count,
+    ...(can.money && offset===0 ? {market_fx:current} : {}) }
 }
 
 // The stock screen reads active loads for one origin, independent of the
@@ -1314,17 +1337,15 @@ export async function nextLoadCode(admin: any, origin = 'dubai', mode = 'land') 
 const BAD_LOAD_CODE = 'Load number may use letters, digits, space ( ) / + -'
 // What every load starts with: its carrier, the carrier's prices and an exchange rate.
 async function loadStart(admin: any, r0: ReturnType<typeof route>, fx: number | null) {
+  const [prices, current] = await Promise.all([
+    rateCard(admin, r0.origin, r0.mode), fx === null ? activeConversion(admin) : null,
+  ])
+  const value = fx ?? current?.rate
+  if (!validRate(value)) throw new Fail(409, 'Refresh the exchange rate.', { code: 'load_fx_changed' })
   const carrierRates: Record<string, number> = {}
-  for (const r of await rateCard(admin, r0.origin, r0.mode)) if (r.is_active !== false) carrierRates[r.item_type] = Number(r.carrier_usd_per_kg)
-  const row: Record<string, unknown> = { origin: r0.origin, mode: r0.mode, billing_unit: r0.billing_unit, carrier_name: CARRIER_DEFAULT[r0.mode], carrier_rates: carrierRates }
-  if (fx) row.fx_iqd_per_usd = fx
-  // Keep the exchange rate of the previous load unless someone with rights changes it.
-  if (!fx) {
-    const prev = await admin.from('cargo_loads').select('fx_iqd_per_usd').order('opened_at', { ascending: false }).order('id').limit(1)
-    if (prev.error) throw prev.error
-    if (prev.data?.[0]?.fx_iqd_per_usd) row.fx_iqd_per_usd = Number(prev.data[0].fx_iqd_per_usd)
-  }
-  return row
+  for (const r of prices) if (r.is_active !== false) carrierRates[r.item_type] = Number(r.carrier_usd_per_kg)
+  return { origin: r0.origin, mode: r0.mode, billing_unit: r0.billing_unit,
+    carrier_name: CARRIER_DEFAULT[r0.mode], carrier_rates: carrierRates, fx_iqd_per_usd: value }
 }
 async function createLoad(admin: any, staff: any, can: Caps, body: any) {
   const r0 = route(body.origin, body.mode)
@@ -1336,9 +1357,9 @@ async function createLoad(admin: any, staff: any, can: Caps, body: any) {
   if (!LOAD_CODE.test(code)) throw bad(BAD_LOAD_CODE)
   const override = can.rates && has(body, 'fx_iqd_per_usd')
   const checkRate = can.rates && has(body, 'expected_fx_iqd_per_usd')
-  const fx = override ? decimal(body.fx_iqd_per_usd, 'Exchange rate', 100000) : null
-  const expected = checkRate ? decimal(body.expected_fx_iqd_per_usd, 'Exchange rate', 100000) : null
-  if ((override && (!fx || fx >= 100000)) || (checkRate && (!expected || override))) throw bad('Invalid exchange rate')
+  const fx = override ? rateInput(body.fx_iqd_per_usd) : null
+  const expected = checkRate ? rateInput(body.expected_fx_iqd_per_usd) : null
+  if ((override && !validRate(fx)) || (checkRate && (!validRate(expected) || override))) throw bad('Invalid exchange rate')
   const notes = shortText(body.notes, 'Notes', 2000)
   const carrier = can.rates && shortText(body.carrier_name, 'Carrier', 60)
   const saved = async () => {
@@ -1356,7 +1377,7 @@ async function createLoad(admin: any, staff: any, can: Caps, body: any) {
   const prior = await saved()
   if (prior) return prior
   const start = await loadStart(admin, r0, fx)
-  if (expected && Number(start.fx_iqd_per_usd ?? 1680) !== expected) {
+  if (expected && start.fx_iqd_per_usd !== expected) {
     throw new Fail(409, 'Refresh the exchange rate.', { code: 'load_fx_changed' })
   }
   const row: Record<string, unknown> = { ...start, ...(id ? { id } : {}), load_code: code, status: 'receiving',
@@ -1540,7 +1561,7 @@ async function updateLoad(admin: any, staff: any, can: Caps, body: any) {
   }
   if (has(body, 'fx_iqd_per_usd') || has(body, 'carrier_rates') || has(body, 'carrier_name')) {
     if (!can.rates) throw forbidden('Only managers and accountants can change prices')
-    if (has(body, 'fx_iqd_per_usd')) { const fx = decimal(body.fx_iqd_per_usd, 'Exchange rate', 100000); if (!fx) throw bad('Exchange rate must be above 0'); patch.fx_iqd_per_usd = fx }
+    if (has(body, 'fx_iqd_per_usd')) { const fx = rateInput(body.fx_iqd_per_usd); if (!validRate(fx)) throw bad('Invalid exchange rate'); patch.fx_iqd_per_usd = fx }
     if (has(body, 'carrier_name')) { const n = shortText(body.carrier_name, 'Carrier', 60); if (!n) throw bad('Carrier is required'); patch.carrier_name = n }
     if (has(body, 'carrier_rates')) {
       if (!body.carrier_rates || typeof body.carrier_rates !== 'object' || Array.isArray(body.carrier_rates)) throw bad('Carrier prices must be an object')
@@ -2609,11 +2630,13 @@ async function reportRows(query: () => any, key = 'id'): Promise<any[]> {
   }
 }
 async function accountData(admin: any, can: Caps, acc: { key: string, customer: any }) {
-  const [lines, payments, ba] = await Promise.all([
+  const [lines, payments, ba, current] = await Promise.all([
+    /* The conversion below is for a new receipt. Existing line rates stay with their loads. */
     reportRows(() => admin.from('gc_erbil_receipt_lines').select('*', { count: 'exact' }).eq('customer_key', acc.key).order('created_at')),
     reportRows(() => admin.from('cargo_payments').select('*', { count: 'exact' }).eq('customer_key', acc.key)
       .order('received_on', { ascending: false }).order('created_at', { ascending: false })),
     admin.from('cargo_customer_balances').select('*').eq('customer_key', acc.key).maybeSingle(),
+    conversionForDisplay(admin),
   ])
   if (ba.error) throw ba.error
   if (!lines.length && !payments.length) throw new Fail(404, 'This customer has no cargo yet', { code: 'no_cargo' })
@@ -2627,7 +2650,7 @@ async function accountData(admin: any, can: Caps, acc: { key: string, customer: 
     balance: balanceOut(ba.data, lines, payments),
     lines: lines.map((i) => ({ ...lineWithLoad(i, loads.get(String(i.load_id)), can), fx_iqd_per_usd: Number(loads.get(String(i.load_id))?.fx_iqd_per_usd ?? 1680) })),
     payments: payments.map((p) => paymentOut(p, loads, names)),
-    fx_iqd_per_usd: Number(latest?.fx_iqd_per_usd ?? 1680),
+    fx_iqd_per_usd: Number(latest?.fx_iqd_per_usd ?? 1680), market_fx: current,
   }
 }
 async function accountView(admin: any, can: Caps, url: URL) {
@@ -2647,8 +2670,8 @@ async function recordPayment(admin: any, staff: any, can: Caps, body: any) {
   if (currency !== 'USD' && currency !== 'IQD') throw bad('Currency must be USD or IQD')
   const amount = decimal(body.amount, 'Amount', 999999999)
   if (!amount || amount <= 0) throw bad('Enter the amount')
-  const fx = currency === 'IQD' ? decimal(body.fx_iqd_per_usd, 'Exchange rate', 99999) : null
-  if (currency === 'IQD' && !fx) throw bad('Exchange rate is required for IQD')
+  const fx = currency === 'IQD' ? rateInput(body.fx_iqd_per_usd) : null
+  if (currency === 'IQD' && !validRate(fx)) throw bad('Exchange rate is required for IQD')
   const method = text(body.method) || 'cash'
   if (!PAY_METHODS.has(method)) throw bad('Payment method must be cash, transfer, card or other')
   const note = shortText(body.note, 'Note', 500)
@@ -2663,8 +2686,11 @@ async function recordPayment(admin: any, staff: any, can: Caps, body: any) {
     p_currency: currency, p_amount: amount, p_fx: fx, p_method: method, p_note: note, p_received_on: receivedOn, p_actor: staff.id,
   }
   // Allow older open forms to finish. Never retry a keyed payment without its key.
-  const { data, error } = request
-    ? await admin.rpc('cargo_record_payment_v2', { ...args, p_request_id: request })
+  const quoteId = has(body, 'market_rate_id') ? uuid(body.market_rate_id, 'Rate id') : null
+  if (quoteId && (!request || currency !== 'IQD' || !validRate(fx))) throw bad('Invalid exchange rate')
+  const { data, error } = quoteId
+    ? await admin.rpc('gc_record_market_payment', { ...args, p_request_id: request, p_rate_id: quoteId })
+    : request ? await admin.rpc('cargo_record_payment_v2', { ...args, p_request_id: request })
     : await admin.rpc('cargo_record_payment_v1', args)
   if (error) throw error
   const payment = Array.isArray(data) ? data[0] : data

@@ -31,6 +31,7 @@ function moduleAt(path, bindings = {}) {
 }
 
 const identity = moduleAt('_shared/assured-user.ts')
+const market = moduleAt('_shared/iqd-market.ts')
 const credits = moduleAt('_shared/receipt-credits.ts')
 let checks = 0
 for (const slug of FUNCTIONS) {
@@ -40,6 +41,7 @@ for (const slug of FUNCTIONS) {
     Deno: { env: { get: (name) => settings[name] }, serve: (handler) => { handle = handler } },
     require(id) {
       if (id === 'npm:@supabase/supabase-js@2') return { createClient() { clients++; throw Error('A preflight must not reach Supabase') } }
+      if (id === '../_shared/iqd-market.ts') return market
       if (id === '../_shared/assured-user.ts') return identity
       if (slug === 'finance-control' && id === '../_shared/receipt-credits.ts') return credits
       throw Error(`Unexpected import in ${slug}: ${id}`)

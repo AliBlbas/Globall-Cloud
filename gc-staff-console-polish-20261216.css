@@ -1498,3 +1498,37 @@ html body.gc-staff-os-shell :is(#app #view,#gcModal) table.gc-fin-grid small {di
   html body.gc-staff-os-shell #gcModal.gc-fin-report :is(.kpi,tr) { break-inside:avoid; }
   html body.gc-staff-os-shell #gcModal:is(.gc-fin-report,.gc-code-card) :is(h3,p,summary,.gc-fin-rate) { color:black !important; }
 }
+
+/* A single current quotation. Keep provenance accessible without expanding
+   the exchange-rate history above the freight filters on small screens. */
+#app #view #pricingWorkspace .gc-fx-card {
+  min-width: 0; margin: 0; border: 1px solid var(--gcd-line);
+  border-inline-start: 4px solid var(--gcd-teal); border-radius: 16px;
+  padding: clamp(12px,3vw,19px); background: var(--gcd-surface);
+}
+.gc-fx-top, .gc-fx-line, .gc-fx-details > div {
+  display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 16px;
+}
+#pricingWorkspace .gc-fx-top > div { display:grid; min-width:0; gap:4px; justify-items:start; }
+#pricingWorkspace .gc-fx-top strong { font-size:clamp(18px,4.7vw,23px); line-height:1.4; color:var(--gcd-teal); }
+#pricingWorkspace .gc-fx-top bdi, .gc-fx-details bdi, #fxPreview bdi { font-variant-numeric:tabular-nums; }
+#app #view #pricingWorkspace .gc-fx-card p { margin:10px 0 0; line-height:1.7; }
+#app #view #pricingWorkspace .gc-fx-card .gc-fx-alert { color:var(--gcd-ink) !important; border-inline-start:3px solid #da910a; padding-inline-start:9px; }
+#pricingWorkspace .gc-fx-card summary { font-size:14px; line-height:24px; padding-block:10px; min-height:44px; cursor:pointer; }
+.gc-fx-details { display:grid; gap:9px; font-size:14px; min-width:0; line-height:1.55; }
+.gc-fx-details a { color:inherit; text-decoration:underline; text-underline-offset:4px; justify-self:start; padding-block:8px; min-height:42px; }
+#gcModal #fxPreview, #gcModal #fxForm { min-width:0; overflow-wrap:anywhere; }
+#fxPreview { display:grid; gap:14px; }
+#fxPreview p, #fxForm p { margin-block:0 6px; }
+#fxPreview .gc-fx-values { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr)); }
+#fxPreview .gc-fx-values > div { display:grid; min-width:0; gap:8px; padding:12px; border:1px solid var(--gcd-line,#7791a0); border-radius:12px; }
+#fxPreview .gc-fx-values > div:first-child { background:rgba(18,170,165,.1); border-color:#17978d; }
+#fxPreview .gc-fx-values strong { font-size:clamp(17px,4.7vw,21px); }
+#fxError:empty { display:none; }
+#fxError:not(:empty), #fxForm [role="alert"]:not(:empty) { padding:9px; border-inline-start:3px solid #da910a; }
+@media (max-width:520px) {
+  #pricingWorkspace .gc-fx-top .btn { width:100%; }
+  #gcModal #fxForm { grid-template-columns:minmax(0,1fr); }
+  #gcModal .modal-foot:has(#useMarket, #saveFx) { flex-wrap:wrap; }
+  #gcModal .modal-foot:has(#useMarket, #saveFx) .btn { min-width:0; white-space:normal; }
+}
