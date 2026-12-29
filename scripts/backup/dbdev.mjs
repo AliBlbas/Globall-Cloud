@@ -6,18 +6,22 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { sha256Hex } from './lib.mjs'
 
-const declaration = /^CREATE EXTENSION IF NOT EXISTS "supabase-dbdev" WITH SCHEMA "public";[ \t]*\r?$/gm
-const header = /^-- Globall Cloud dbdev v(\d+\.\d+\.\d+) sha256 ([a-f0-9]{64})$/m
+const declaration = /^CREATE EXTENSION IF NOT EXISTS "supabase-dbdev" WITH SCHEMA "(public|extensions)";[ \t]*\r?$/gm
+const anyDeclaration = /^CREATE EXTENSION [^\n]*supabase-dbdev/gim
+const header = /^-- Globall Cloud dbdev v(\d+\.\d+\.\d+) sha256 ([a-f0-9]{64})(?: schema (extensions))?\r?$/m
 const wrapper = /^SELECT \$_pgtle_i_\$([\s\S]+)\$_pgtle_i_\$$/
 const validVersion = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/
 
 export function dbdevMeta(schema) {
   const match = header.exec(schema)
-  return match ? {version:match[1],sha256:match[2]} : null
+  // Backups written before the move always used public. Keep their exact
+  // metadata and SQL, including the old digest, usable without repacking.
+  return match ? {version:match[1],sha256:match[2],...(match[3] ? {schema:match[3]} : {})} : null
 }
 
 function checkedPackage(value) {
-  if (!value || value.schema !== 'public' || !validVersion.test(value.version) ||
+  if (!value || !['public','extensions'].includes(value.schema) ||
+      typeof value.version !== 'string' || !validVersion.test(value.version) ||
       typeof value.source !== 'string' || !/^[a-f0-9]+$/.test(value.source) ||
       value.source.length > 1024 * 1024 || value.source.length % 2) {
     throw Error('Missing or invalid supabase-dbdev package metadata')
@@ -28,13 +32,15 @@ function checkedPackage(value) {
       body.includes('$_pgtle_i_$') || body.includes('\0')) {
     throw Error('Unrecognized pg_tle package format')
   }
-  return {version:value.version,sha256:sha256Hex(stored),hex:Buffer.from(body).toString('hex')}
+  return {schema:value.schema,version:value.version,sha256:sha256Hex(stored),hex:Buffer.from(body).toString('hex')}
 }
 
-// All substitutions are constrained to digits, dots or lower-case hex.
+// Only the two literal namespaces are allowed. Other substitutions are
+// constrained to digits, dots or lower-case hex.
 // Source text is opaque here. pg_tle interprets it only in the restore DB.
-function registration({version,sha256,hex}) {
-  return `-- Globall Cloud dbdev v${version} sha256 ${sha256}
+function registration({schema,version,sha256,hex}) {
+  const marker = schema === 'extensions' ? ' schema extensions' : ''
+  return `-- Globall Cloud dbdev v${version} sha256 ${sha256}${marker}
 CREATE EXTENSION IF NOT EXISTS "pg_tle";
 DO $gc_dbdev$
 BEGIN
@@ -56,11 +62,11 @@ BEGIN
   END IF;
 END
 $gc_dbdev$;
-CREATE EXTENSION IF NOT EXISTS "supabase-dbdev" WITH SCHEMA "public" VERSION '${version}';
+CREATE EXTENSION IF NOT EXISTS "supabase-dbdev" WITH SCHEMA "${schema}" VERSION '${version}';
 DO $gc_verify$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_extension WHERE extname = 'supabase-dbdev'
-                 AND extversion = '${version}' AND extnamespace = 'public'::pg_catalog.regnamespace) THEN
+                 AND extversion = '${version}' AND extnamespace = '${schema}'::pg_catalog.regnamespace) THEN
     RAISE EXCEPTION 'supabase-dbdev version or schema mismatch';
   END IF;
 END
@@ -69,12 +75,15 @@ $gc_verify$;
 }
 
 export function bundleDbdev(schema, metadata) {
-  const count = Array.from(schema.matchAll(declaration)).length
-  if (!metadata.trim() && !count && !/^CREATE EXTENSION [^\n]*supabase-dbdev/im.test(schema)) return schema
-  if (count !== 1 || !metadata.trim() || dbdevMeta(schema)) throw Error('Expected one matching supabase-dbdev declaration and package')
+  const matches = Array.from(schema.matchAll(declaration))
+  const count = Array.from(schema.matchAll(anyDeclaration)).length
+  if (!metadata.trim() && !count && !dbdevMeta(schema)) return schema
+  if (count !== 1 || matches.length !== 1 || !metadata.trim() || dbdevMeta(schema)) throw Error('Expected one matching supabase-dbdev declaration and package')
   let pkg
   try { pkg = JSON.parse(metadata) } catch { throw Error('Invalid supabase-dbdev metadata') }
-  const block = registration(checkedPackage(pkg))
+  const verified = checkedPackage(pkg)
+  if (verified.schema !== matches[0][1]) throw Error('The supabase-dbdev schema changed during backup')
+  const block = registration(verified)
   return schema.replace(declaration, () => block)
 }
 
@@ -89,7 +98,9 @@ export function supplyLegacyDbdev(schema, donor, version) {
   const hex = /pg_catalog\.decode\('([0-9a-f]+)','hex'\)/.exec(block)?.[1]
   if (!hex || hex.length > 1024*1024 || hex.length % 2) throw Error('Missing supabase-dbdev body')
   const source = Buffer.concat([Buffer.from('SELECT $_pgtle_i_$'),Buffer.from(hex,'hex'),Buffer.from('$_pgtle_i_$')]).toString('hex')
-  const pkg = {schema:'public',version,source}
+  // A donor supplies package bytes only. The older set chooses its own
+  // namespace, even if a newer donor was installed in extensions.
+  const pkg = {schema:Array.from(schema.matchAll(declaration))[0]?.[1],version,source}
   if (checkedPackage(pkg).sha256 !== meta.sha256) throw Error('Supplied supabase-dbdev package checksum mismatch')
   return bundleDbdev(schema, JSON.stringify(pkg))
 }

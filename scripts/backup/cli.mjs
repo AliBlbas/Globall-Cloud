@@ -713,13 +713,15 @@ async function checkRestore(args) {
   const dbdev = manifest.managed?.dbdev || report.dbdev
   if (dbdev) {
     const installed = await psql(dbUrl, ['-At', '-F', '\t', '-v', 'ON_ERROR_STOP=1', '-c', `select e.extversion,
-        pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')
+        pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex'), n.nspname
       from pg_catalog.pg_extension e
+      join pg_catalog.pg_namespace n on n.oid=e.extnamespace
       join pg_catalog.pg_proc p on p.pronamespace='pgtle'::regnamespace
         and p.proname='supabase-dbdev--' || e.extversion || '.sql' and p.pronargs=0
-      where e.extname='supabase-dbdev' and e.extnamespace='public'::regnamespace`])
-    if (installed.code !== 0 || installed.stdout.trim() !== dbdev.version+'\t'+dbdev.sha256) {
-      problems.push('The restored supabase-dbdev version or checksum does not match the backup')
+      where e.extname='supabase-dbdev' and n.nspname in ('public','extensions')`])
+    const namespace = dbdev.schema ?? 'public'
+    if (installed.code !== 0 || installed.stdout.trim() !== [dbdev.version,dbdev.sha256,namespace].join('\t')) {
+      problems.push('The restored supabase-dbdev namespace, version or checksum does not match the backup')
     }
   }
   if (mismatched.length) problems.push(`${mismatched.length} table(s) have a different row count than the backup: ${mismatched.slice(0, 10).join(', ')}`)
@@ -734,7 +736,7 @@ async function checkRestore(args) {
     `### ${ok ? '✅' : '❌'} Restore drill · تاقیکردنەوەی گەڕاندنەوە (set ${manifest.set})`,
     `- Tables compared: ${tables.length} · Row counts identical: ${tables.length - mismatched.length}`,
     `- auth/storage policies: ${policies} · triggers: ${triggers} · pg_cron jobs: ${cronJobs} (switched on: ${activeCron})`,
-    dbdev ? '- supabase-dbdev package version and checksum checked' : '',
+    dbdev ? '- supabase-dbdev package namespace, version and checksum checked' : '',
     privateAccess ? '- Private review tables, row security and function privileges checked' : '',
     skipped.size ? `- Empty Supabase-internal tables this Supabase version lacks (skipped): ${skipped.size}` : '',
     notRestored.size ? `- Not loaded on purpose (history only, kept in the backup): ${[...notRestored].join(', ')}` : '',

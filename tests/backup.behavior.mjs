@@ -248,6 +248,25 @@ check('the installer loads before the exact extension version and application DD
   packaged.indexOf("VERSION '0.0.5'")<packaged.indexOf('CREATE TABLE') && !packaged.includes('PRIVATE-PACKAGE-BODY') && !/https?:|http_get|dbdev\.install\(/i.test(packaged))
 check('the installed package carries a version and SHA-256 of the original wrapper',
   same(dbdevMeta(packaged),{version:'0.0.5',sha256:sha256Hex(packageSource)}) && dbdevMeta(dbdevSchema) === null)
+const extensionsDecl = dbdevDecl.replace('"public"','"extensions"')
+const migratedSchema = dbdevSchema.replace(dbdevDecl,extensionsDecl)
+const extensionsRecord = {...dbdevRecord,schema:'extensions'}
+const migratedBundle = bundleDbdev(migratedSchema,JSON.stringify(extensionsRecord))
+check('the extension retains its exact schema with a consistent package before and after the move',
+  same(dbdevMeta(migratedBundle),{...dbdevMeta(packaged),schema:'extensions'}) &&
+  migratedBundle.includes('WITH SCHEMA "extensions" VERSION') &&
+  migratedBundle.includes("AND extnamespace = 'extensions'::pg_catalog.regnamespace") &&
+  !migratedBundle.includes('PRIVATE-PACKAGE-BODY'))
+check('a schema change while dumping or a second unexpected declaration stops the backup',
+  throwsLike(()=>bundleDbdev(migratedSchema,JSON.stringify(dbdevRecord)),/schema changed/) &&
+  throwsLike(()=>bundleDbdev(dbdevSchema,JSON.stringify(extensionsRecord)),/schema changed/) &&
+  throwsLike(()=>bundleDbdev(dbdevSchema+'\n'+extensionsDecl,JSON.stringify(dbdevRecord)),/matching/) &&
+  throwsLike(()=>bundleDbdev(migratedSchema+'\n'+dbdevDecl.replace('public','anything'),JSON.stringify(extensionsRecord)),/matching/))
+check('legacy recovery copies only the package, never the new namespace into an old set',
+  supplyLegacyDbdev(dbdevSchema,migratedBundle,'0.0.5')===packaged &&
+  supplyLegacyDbdev(migratedSchema,packaged,'0.0.5')===migratedBundle &&
+  throwsLike(()=>supplyLegacyDbdev(migratedSchema,migratedBundle,'0.0.6'),/version/) &&
+  throwsLike(()=>bundleDbdev(migratedSchema,JSON.stringify({...extensionsRecord,schema:'extensions;--'})),/metadata/))
 check('missing, damaged and duplicate declarations are not silently skipped',
   [packaged,dbdevSchema+'\n'+dbdevDecl,dbdevDecl.replace('public','other'),''].every(schema=>
     throwsLike(()=>bundleDbdev(schema,JSON.stringify(dbdevRecord)),/matching/)) && throwsLike(()=>bundleDbdev(dbdevSchema,''),/matching/))

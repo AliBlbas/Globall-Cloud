@@ -12,7 +12,7 @@ $fixture$
   create function dbdev.gc_selftest() returns text language sql immutable
     as $$ select 'local-test'::text $$;
 $fixture$);
-create extension "supabase-dbdev" with schema "public" version '0.0.5';
+create extension "supabase-dbdev" with schema "extensions" version '0.0.5';
 
 create schema if not exists private;
 
