@@ -887,7 +887,13 @@ check('both drills restore and compare only on the confirmed runner database', [
 check('failures open a GitHub issue and every run is recorded', /alert --result/.test(wf) && /record --stamp/.test(wf) && /issues: write/.test(wf))
 check('the self-test runs on backup changes without any secrets', /pull_request:/.test(selftest) && selftest.includes('scripts/backup/**') && !/secrets\./.test(selftest))
 const ls = readdirSync(join(ROOT, 'scripts/backup')).sort()
-check('the backup scripts are all in place', same(ls, ['cli.mjs', 'dbdev.mjs', 'dbdev.sql', 'dump-db.sh', 'lib.mjs', 'local-supabase.sh', 'managed-extras.sql', 'outbound.sql', 'restored-access.sql', 's3.mjs', 'setup.mjs', 'storage.mjs']))
+check('the backup scripts are all in place', same(ls, ['check-dbdev-access.sql', 'cli.mjs', 'dbdev.mjs', 'dbdev.sql', 'dump-db.sh', 'lib.mjs', 'local-supabase.sh', 'managed-extras.sql', 'outbound.sql', 'restored-access.sql', 's3.mjs', 'setup.mjs', 'storage.mjs']))
+const dbdevAccess = read('scripts/backup/check-dbdev-access.sql').replace(/--.*$/gm, '').trim()
+check('the documented dbdev check is a single metadata query covering all four API roles',
+  /^with\s/i.test(dbdevAccess) && /^[^;]+;$/.test(dbdevAccess)
+  && !/\b(?:alter|create|drop|revoke|grant|delete|insert|update|truncate|prosrc|pg_get_functiondef)\b/i.test(dbdevAccess)
+  && ["'anon'", "'authenticated'", "'authenticator'", "'service_role'", 'has_schema_privilege', 'has_function_privilege', 'installer_invoker', 'operator_has_owner_rights'].every(k => dbdevAccess.includes(k))
+  && read('docs/BACKUP-RUNBOOK.md').includes('../scripts/backup/check-dbdev-access.sql'))
 check('the dump uses the official Supabase CLI and checks its output', /db dump --remote="\$SUPABASE_DB_URL" --role-only/.test(read('scripts/backup/dump-db.sh')) && /--data-only --use-copy/.test(read('scripts/backup/dump-db.sh')) && /set -euo pipefail/.test(read('scripts/backup/dump-db.sh')) && /umask 077/.test(read('scripts/backup/dump-db.sh')))
 check('the runbook explains setup, restore and failures', existsSync(join(ROOT, 'docs/BACKUP-RUNBOOK.md')) && ['## Setup', '## Restore', 'When a backup fails'].every((h) => read('docs/BACKUP-RUNBOOK.md').includes(h)))
 

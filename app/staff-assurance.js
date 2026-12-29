@@ -10,6 +10,14 @@
     working:['بەردەستە','متاح','Available'],down:['پشتڕاست نەکرایەوە','تعذّر التحقق','Check failed'],
     enrolled:['هەژماری پارێزراو بە 2FA','حسابات محمية بخطوتين','Accounts using 2FA'],
     enrollment:['چالاککردنی 2FA بۆ هەژمارەکەم','تفعيل التحقق بخطوتين لحسابي','Set up 2FA for my account'],
+    mfaGuide:['کۆپیکردنی ڕێنمایی 2FA','نسخ تعليمات التحقق بخطوتين','Copy 2FA instructions'],
+    mfaCopied:['ڕێنماییەکان کۆپی کران. هیچ نامەیەک نەنێردرا.','نُسخت التعليمات. لم تُرسَل أي رسالة.','Instructions copied. No message was sent.'],
+    mfaManual:['دەقەکە هەڵبژێرە و کۆپی بکە.','حدّد النص وانسخه.','Select the text and copy it.'],
+    mfaSteps:[
+      'بە هەژماری خۆت بچۆ ژوورەوە. لە ڕێکخستنەکان «پشتڕاستکردنەوەی 2FA» هەڵبژێرە. بە ئەپی Authenticator کۆدی QR بسکێنە یان کلیلی ڕێکخستن بنووسە. کۆدی 6 ژمارەیی لە سایتەکە بنووسە و پشتڕاستی بکەرەوە. وێنەی QR، کلیل و کۆدی کاتی بۆ کەس مەنێرە.',
+      'سجّل الدخول بحسابك. اختر «التحقق بخطوتين» من الإعدادات. امسح رمز QR بتطبيق المصادقة أو أدخل مفتاح الإعداد فيه. أدخل الرمز المكوّن من 6 أرقام في الموقع وأكّد التفعيل. لا تشارك رمز QR أو المفتاح أو الرمز المؤقت مع أي شخص.',
+      'Sign in to your own account. In Settings, choose Two-factor authentication. Scan the QR code with your authenticator app or enter the setup key there. Confirm the six-digit code on the site. Never share the QR code, setup key or temporary code.'
+    ],
     schedule:['دوایین پشکنینی خۆکاری سایت','آخر فحص تلقائي للموقع','Last scheduled site check'],
     scheduled:['دوایین پاشەکەوتی خۆکار','آخر نسخ احتياطي تلقائي','Last scheduled backup'],
     manual:['دوایین هەوڵی پاشەکەوت','أحدث محاولة للنسخ الاحتياطي','Latest backup attempt'],
@@ -117,6 +125,7 @@
     },
     draw(c,r){
       const good=r.staff.filter(x=>x.protected===true).length;
+      const guide=r.staff.some(x=>isAdmin(x)&&x.self===false&&x.protected===false);
       const staff=r.staff.slice().sort((a,b)=>priority(a)-priority(b));
       const copy=r.copy,verified=copy?.enabled===true&&copy.state==='verified'&&!copy.setup_failed&&
         [copy.backup,copy.restore,copy.report].every(x=>x==='success');
@@ -139,11 +148,32 @@
         info(t('notes')+' '+t('timing'))+title(t('access'))+
         grid(counted('urgent',staff.filter(x=>isAdmin(x)&&x.protected!==true).length),counted('pendingMfa',staff.length-good))+
         (r.staff.some(x=>x.self&&!x.protected)?tools(btn(t('enrollment'),'data-mfa-own',true)):'')+
+        (guide?tools(btn(t('mfaGuide'),'data-mfa-guide'))+
+          '<div role="status" data-mfa-result></div><textarea hidden readonly rows="6" class="field" data-mfa-text aria-label="'+t('mfaGuide')+'"></textarea>':'')+
         table([t('staff'),t('role'),t('branch'),'2FA',t('signIn'),t('countRole'),t('grants')],staff.map(x=>[
           bdi(x.name),kind(x.role),place(x.branch),'<span class="gb-badge '+(x.protected?'gb-good':'gb-warn')+'">'+t(x.protected?'yes':'no')+'</span>',
           instant(x.last_login),amount(x.permissions),amount(x.grants)]));
     },
     bind(c){
+      const guide=c.box.querySelector('[data-mfa-guide]');
+      if(guide)guide.onclick=async()=>{
+        if(!c.current()||guide.disabled)return;
+        // Only fixed instructions and the public settings route. Never copy
+        // the current URL, sign-in data or any details about another account.
+        const text=t('mfaSteps')+'\nhttps://globallcloud.com/staff?tab=settings#manageMfa';
+        const status=c.box.querySelector('[data-mfa-result]'),field=c.box.querySelector('[data-mfa-text]');
+        guide.disabled=true;
+        field.hidden=true;
+        status.textContent='';
+        try{
+          await navigator.clipboard.writeText(text);
+          if(c.current()&&guide.isConnected)status.textContent=t('mfaCopied');
+        }catch{
+          if(!c.current()||!guide.isConnected)return;
+          status.textContent=t('mfaManual');
+          field.value=text;field.hidden=false;field.focus();field.select();
+        }finally{guide.disabled=false}
+      };
       const open=c.box.querySelector('[data-mfa-own]');
       if(open)open.onclick=()=>{
         c.dialog.close();

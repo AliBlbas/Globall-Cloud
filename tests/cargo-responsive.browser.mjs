@@ -611,7 +611,7 @@ try {
     if (req.method() !== 'POST' || req.postDataJSON().action !== 'update_load') return route.fallback();
     const patch = req.postDataJSON().data;
     updates.push(patch);
-    await route.fulfill({ json: {ok:true,load:{ id:verify ? patch.id : 'another-load' }}, headers:{'access-control-allow-origin':'*'} });
+    await route.fulfill({ json: {ok:true,load:{ id:verify ? patch.id : 'another-load',fx_iqd_per_usd:Number(patch.fx_iqd_per_usd ?? 1680) }}, headers:{'access-control-allow-origin':'*'} });
   });
   const openSettings = async () => {
     await bar.locator('.ws-more-tools').waitFor();
@@ -645,6 +645,7 @@ try {
     assert.deepEqual(await one.page.locator('.gl-load-kpi strong').allTextContents(),amounts);
     assert.equal(await notes.inputValue(),'Check the cartons');
     assert.equal(await fx.inputValue(),'1680');
+    assert.match(await prices.locator('#glSavedFx').textContent(),/168,000 IQD/);
     assert.equal(await cost.inputValue(),'');
   }
   assert.equal(updates.length,0);
@@ -654,16 +655,22 @@ try {
   await save();
   assert.equal(updates.length,1,'An untouched form sends no update');
   await openSettings();
+  await fx.fill('١٦٨٠٫٠٠');
+  await save();
+  assert.equal(updates.length,1,'Formatting a saved rate differently sends no update');
+  await openSettings();
   await cost.fill('0');
   await name.fill('Sample carrier');
   await fx.fill('1600');
+  await prices.locator('#glSavedFx').getByText('Manual rate for this load only').waitFor();
+  assert.match(await prices.locator('#glSavedFx').textContent(),/160,000 IQD/);
   assert.equal(await prices.locator('label[for=glFx]').innerText(),'IQD per USD');
   assert.equal(await prices.locator('[data-cr-type="SHEIN"]').isVisible(),false);
   await prices.locator('summary').click();
   await prices.getByLabel('SHEIN', {exact:true}).fill('1.37');
   await save();
   assert.equal(updates.length,2);
-  assert.deepEqual(updates[1],{id:L54,carrier_name:'Sample carrier',fx_iqd_per_usd:'1600',final_cost_usd:'0',
+  assert.deepEqual(updates[1],{id:L54,carrier_name:'Sample carrier',fx_iqd_per_usd:'1600',expected_fx_iqd_per_usd:1680,final_cost_usd:'0',
     carrier_rates:{SHEIN:'1.37','E.L.C':'3','C.O.S':'3',IHERB:'8','CAR PART':'3'}});
   await openSettings();
   verify=false;

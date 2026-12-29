@@ -147,6 +147,16 @@ function decimal(v: unknown, label: string, max: number, places = 2) {
 }
 const rateInput = (v: unknown) => parseRate(typeof v === 'string' ? v.replace(',', '.') : v)
 const cbmValue = (v: unknown, label = 'CBM') => decimal(v, label, 100000, 3)
+// Intake adds this delivery to the line. A subsequent correction replaces
+// its whole origin total. Neither is the billable measurement in Erbil.
+function originWeight(value: unknown, optional = false) {
+  if (optional && (value == null || (typeof value === 'string' && !value.trim()))) return null
+  const raw = typeof value === 'string' || typeof value === 'number'
+    ? String(value).trim().replace(EASTERN_DIGITS, c => String(c.charCodeAt(0) & 15)).replace(/[,٫]/, '.') : ''
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw) || !(Number(raw) > 0 && Number(raw) < 100000))
+    throw bad('Invalid origin weight')
+  return Number(raw)
+}
 // Invisible direction marks come along when a number is copied from a chat app.
 const invisibleMark = (ch: string) => {
   const c = ch.codePointAt(0) ?? 0
@@ -1539,6 +1549,7 @@ async function registerErbilLine(admin: any, staff: any, can: Caps, form: FormDa
 async function updateLoad(admin: any, staff: any, can: Caps, body: any) {
   const id = uuid(body.id, 'Load id')
   const load = await getLoad(admin, id)
+  const rateConflict = () => new Fail(409, 'Saved load exchange rate changed. Reopen the load.')
   const patch: Record<string, unknown> = {}
   if (has(body, 'load_code') || has(body, 'notes')) {
     if (!(can.rates || atOrigin(can, load))) throw forbidden()
@@ -1561,7 +1572,12 @@ async function updateLoad(admin: any, staff: any, can: Caps, body: any) {
   }
   if (has(body, 'fx_iqd_per_usd') || has(body, 'carrier_rates') || has(body, 'carrier_name')) {
     if (!can.rates) throw forbidden('Only managers and accountants can change prices')
-    if (has(body, 'fx_iqd_per_usd')) { const fx = rateInput(body.fx_iqd_per_usd); if (!validRate(fx)) throw bad('Invalid exchange rate'); patch.fx_iqd_per_usd = fx }
+    if (has(body, 'fx_iqd_per_usd')) {
+      const fx = rateInput(body.fx_iqd_per_usd)
+      if (!validRate(fx)) throw bad('Invalid exchange rate')
+      if (has(body, 'expected_fx_iqd_per_usd') && rateInput(body.expected_fx_iqd_per_usd) !== Number(load.fx_iqd_per_usd)) throw rateConflict()
+      patch.fx_iqd_per_usd = fx
+    }
     if (has(body, 'carrier_name')) { const n = shortText(body.carrier_name, 'Carrier', 60); if (!n) throw bad('Carrier is required'); patch.carrier_name = n }
     if (has(body, 'carrier_rates')) {
       if (!body.carrier_rates || typeof body.carrier_rates !== 'object' || Array.isArray(body.carrier_rates)) throw bad('Carrier prices must be an object')
@@ -1573,9 +1589,16 @@ async function updateLoad(admin: any, staff: any, can: Caps, body: any) {
   if (!Object.keys(patch).length) throw bad('Nothing to change')
   if (load.status === 'closed' && (has(patch, 'load_code') || has(patch, 'carrier_rates') || has(patch, 'fx_iqd_per_usd') || has(patch, 'goods_dates'))) throw new Fail(409, 'This load is closed. Reopen it first.')
   patch.updated_by = staff.id
-  const { data, error } = await admin.from('cargo_loads').update(patch).eq('id', id).select('*').single()
+  const update = admin.from('cargo_loads').update(patch).eq('id', id)
+  const changingFx = has(patch, 'fx_iqd_per_usd')
+  // Test the saved rate, not the current market. A new quote does not
+  // reprice this load. Do not apply a stale form partially after a race.
+  const { data, error } = changingFx
+    ? await update.eq('status', load.status).eq('fx_iqd_per_usd', load.fx_iqd_per_usd).select('*').maybeSingle()
+    : await update.select('*').single()
   if (error?.code === '23505' && patch.load_code) throw await usedLoadCode(admin, String(patch.load_code))
   if (error) throw error
+  if (changingFx && !data) throw rateConflict()
   await audit(admin, staff, 'load_updated', id, { fields: Object.keys(patch).filter((k) => k !== 'updated_by') })
   return { load: loadOut(data, can) }
 }
@@ -1730,7 +1753,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const boxes = wholeNumber(form.get('boxes'), 'Boxes', 9999)!
   const pieces = wholeNumber(form.get('pieces'), 'Pieces', 99999)!
   if (boxes + pieces < 1) throw bad('Enter the number of boxes or pieces')
-  const dubaiKg = decimal(form.get('dubai_weight_kg'), 'Weight', 100000)
+  const dubaiKg = originWeight(form.get('dubai_weight_kg'), true)
   const cbm = cbmValue(form.get('cbm'))
   const receivedOn = isoDate(form.get('received_on'))
   const tracking = cleanTracking(form.get('tracking_number'))
@@ -1932,13 +1955,29 @@ async function updateItem(admin: any, staff: any, can: Caps, body: any) {
   const patch: Record<string, unknown> = {}
   const need = (ok: boolean) => { if (!ok) throw forbidden() }
   const closed = load.status === 'closed'
-  if (has(body, 'boxes') || has(body, 'pieces') || has(body, 'item_type') || has(body, 'customer_label') || has(body, 'dubai_weight_kg')) {
+  if (has(body, 'dubai_weight_kg')) {
+    need(atOrigin(can, load) || can.rates)
+    if (Object.keys(body).some(k => !['id', 'dubai_weight_kg', 'expected_updated_at'].includes(k)))
+      throw bad('Save origin weight separately')
+    const conflict = () => new Fail(409, 'Origin weight changed. Reopen the line.')
+    if (load.status !== 'receiving' || load.registered_in_erbil || item.registered_in_erbil || item.erbil_arrived_at || item.delivered_at
+        || !item.updated_at || body.expected_updated_at !== item.updated_at) throw conflict()
+    // A concurrent receipt may add cartons and kg between the read and
+    // write. Keep the original timestamp precision in the database filter.
+    const { data, error } = await admin.from('cargo_load_items')
+      .update({ dubai_weight_kg: originWeight(body.dubai_weight_kg), updated_by: staff.id })
+      .eq('id', id).eq('load_id', load.id).eq('updated_at', item.updated_at).select('*').maybeSingle()
+    if (error) throw error
+    if (!data) throw conflict()
+    await audit(admin, staff, 'line_updated', id, { fields: ['dubai_weight_kg'] })
+    return { item: itemOut(data, can) }
+  }
+  if (has(body, 'boxes') || has(body, 'pieces') || has(body, 'item_type') || has(body, 'customer_label')) {
     need(atOrigin(can, load) || can.rates)
     if (closed) throw new Fail(409, 'This load is closed. Reopen it first.')
     if (has(body, 'boxes')) patch.boxes = wholeNumber(body.boxes, 'Boxes', 9999)
     if (has(body, 'pieces')) patch.pieces = wholeNumber(body.pieces, 'Pieces', 99999)
     if (has(body, 'item_type')) patch.item_type = itemType(body.item_type)
-    if (has(body, 'dubai_weight_kg')) patch.dubai_weight_kg = decimal(body.dubai_weight_kg, 'Weight', 100000)
     if (has(body, 'customer_label')) {
       if (item.directory_customer_id) throw bad('The name of a GC customer comes from the customer list')
       const l = shortText(body.customer_label, 'Customer name', 120); if (!l) throw bad('Customer name is required'); patch.customer_label = l

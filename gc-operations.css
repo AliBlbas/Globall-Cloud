@@ -31,6 +31,11 @@ dialog.gc-business > nav:empty{display:none}
 dialog.gc-business > nav button{flex:0 0 auto;white-space:nowrap}
 .gb-tools{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-block:12px}
 .gb-tools.gb-nav{margin-block:12px}
+dialog.gc-business [data-mfa-result]:not(:empty){font-size:14px;line-height:1.65;margin-block:8px}
+dialog.gc-business textarea[data-mfa-text]{box-sizing:border-box;width:100%;font-size:16px;line-height:1.6;resize:vertical}
+dialog.gc-business textarea[data-mfa-text][hidden]{display:none}
+dialog.gc-business textarea[data-mfa-text]::selection{background:#075e72;color:#fff}
+#manageMfa:target:focus{outline:2px solid currentColor;outline-offset:3px}
 body .gc-biz-open.gb-attention{box-shadow:inset 0 0 0 2px #cd842a!important}
 dialog.gc-business .gb-body{overflow:auto;overscroll-behavior:contain;padding:0 clamp(12px,2.4vw,26px) max(22px,env(safe-area-inset-bottom));flex:1}
 dialog.gc-business .gb-button,dialog.gc-business summary{

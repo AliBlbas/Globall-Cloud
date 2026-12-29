@@ -5206,7 +5206,28 @@
       box.querySelector('button').onclick = renderBackupStatus;
       document.getElementById('view').append(box);
     }
-    bindAccountSecurity(document.getElementById('manageMfa'),'settings');
+    const mfaEntry = document.getElementById('manageMfa');
+    bindAccountSecurity(mfaEntry,'settings');
+    // The settings panel is mounted after sign-in. A shared help link can
+    // focus the control, but only an explicit tap can begin enrollment.
+    if (location.hash === '#manageMfa') {
+      const showEntry = () => {
+        if (!mfaEntry.isConnected || location.hash !== '#manageMfa' || document.querySelector('dialog[open]')) return;
+        if (document.activeElement !== document.body && document.activeElement !== mfaEntry) return;
+        mfaEntry.focus({preventScroll:true});
+        mfaEntry.scrollIntoView({block:'center'});
+      };
+      // Initial mobile layout hides #view until its header and styles settle.
+      // A hidden button ignores focus even after the first animation frame.
+      if (document.body.classList.contains('gc-settling')) {
+        const ready = new MutationObserver(() => {
+          if (document.body.classList.contains('gc-settling')) return;
+          ready.disconnect();
+          requestAnimationFrame(showEntry);
+        });
+        ready.observe(document.body,{attributes:true,attributeFilter:['class']});
+      } else requestAnimationFrame(showEntry);
+    }
     void window.gcStaffAvatarMount?.();
     document.getElementById('saveProfile').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('profileForm')).entries());try{await hubPost('profile_update',d);state.staff.full_name=d.full_name;toast('Profile نوێکرایەوە')}catch(e){toast(e.message,'bad')}};document.getElementById('savePassword').onclick=async function(){
       const form = document.getElementById('passwordForm');

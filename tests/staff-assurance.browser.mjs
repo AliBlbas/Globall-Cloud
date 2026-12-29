@@ -44,6 +44,49 @@ try{
  assert.match(await panel.innerText(),/1 min 27 sec/);
  assert.match(await panel.innerText(),/Admins without 2FA/);
  assert.match(await panel.innerText(),/Super admin/);
+ const instructions=panel.locator('[data-mfa-guide]');
+ const manual=panel.locator('[data-mfa-text]');
+ assert.equal(await instructions.count(),0,'My own setup has its own action');
+ // An owner can copy a generic message. No identity, current sign-in URL
+ // or account-specific links are needed, including on clipboard denial.
+ snapshot.staff[0].protected=true;
+ const other={role:'admin',name:'NotForClipboard',branch:'all',protected:false,self:false,last_login:now,grants:0,permissions:6};
+ snapshot.staff.push(other);
+ await panel.locator('[data-work-refresh]').click();
+ await instructions.waitFor();
+ assert.equal(await data.count(),0);
+ await p.evaluate(()=>{
+   window.copies=[];
+   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+     async writeText(text){if(window.denyCopy)throw Error('Denied');window.copies.push(text)}
+   }});
+ });
+ for(const [lang,phrase] of [['en','Never share'],['ar','لا تشارك'],['ckb','بۆ کەس مەنێرە']]){
+   await p.setViewportSize({width:320,height:800});
+   await setSiteLanguage(p,lang);
+   const calls=requests;
+   await instructions.click();
+   await panel.locator('[data-mfa-result]').filter({hasText:/\S/}).waitFor();
+   const message=await p.evaluate(()=>window.copies.at(-1));
+   assert.ok(message.includes(phrase)&&message.includes('QR'));
+   assert.deepEqual(message.match(/https?:\/\/\S+/g),['https://globallcloud.com/staff?tab=settings#manageMfa']);
+   assert.doesNotMatch(message,/NotForClipboard|img src|@|token|super_admin|[0-9]{6}/i);
+   assert.equal(requests,calls);
+   assert.equal(await manual.isVisible(),false);
+   assert.ok(await instructions.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ }
+ await p.evaluate(()=>{window.denyCopy=true});
+ await instructions.click();await manual.waitFor();
+ assert.equal(await manual.inputValue(),await p.evaluate(()=>window.copies.at(-1)));
+ assert.ok(await manual.evaluate(el=>el.readOnly&&el.selectionStart===0&&el.selectionEnd===el.value.length));
+ assert.equal(await p.locator('#staffSecurity').count(),0);
+ if(process.env.GC_PROOF)await instructions.evaluate(el=>el.scrollIntoView({block:'center'})).then(()=>p.screenshot({path:process.env.GC_PROOF+'-mfa-help.png'}));
+ other.protected=true;
+ snapshot.staff[0].protected=false;
+ await panel.locator('[data-work-refresh]').click();await data.waitFor();
+ assert.equal(await instructions.count(),0);
+ await setSiteLanguage(p,'en');
+ await p.setViewportSize({width:1280,height:800});
  // A verified manual backup cannot fill a missed daily slot. Erbil is UTC+3.
  const run=at=>({last:{at:'2026-12-'+at+'Z',id:101,state:'passed'}});
  const prev=run('18T00:25:00');

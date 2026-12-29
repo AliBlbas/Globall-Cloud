@@ -34,7 +34,7 @@
   const esc = (v) => K().esc(v);
   const n0 = (v) => K().num(v, 0);
   const sea = (l) => K().routeOf(l).mode === 'sea';
-  const measure = (l) => sea(l) ? K().cbm(l.cbm) : K().kg(l.weight_kg);
+  const measure = l => sea(l) ? (Number(l.cbm) > 0 ? K().cbm(l.cbm) : '—') : K().listWeight(l);
   const stamp = (l) => String(l.shipped_at || l.opened_at || '');
 
   async function fetchLoads(isCurrent = () => true) {
@@ -454,7 +454,8 @@
     const customers = new Set(lines.map((i) => i.directory_customer_id || i.gc_code || i.customer_label)).size;
     const cartons = erbil ? groups.reduce((sum, g) => sum + g.load.stock_cartons, 0)
       : lines.reduce((sum, i) => sum + Number(i.boxes || 0), 0);
-    const weights = lines.map(i => erbil ? i.weight_kg : i.weight_kg ?? i.dubai_weight_kg).filter(w => w != null);
+    const weight = i => kit.lineWeight(i, !erbil);
+    const weights = lines.map(weight).filter(w => w != null);
     const volume = lines.reduce((s, i) => s + Number(i.cbm || 0), 0);
     const card = (L, rows, count) => {
       const R = kit.routeOf(L), cbmMode = R.unit === 'cbm';
@@ -462,12 +463,12 @@
       if (!erbil && (can.origins || []).includes(place) && L.status === 'receiving') acts.unshift('<button class="btn primary" data-receive-load="' + esc(L.id) + '">+ وەرگرتنی کاڵا</button>');
       return '<section class="card gcs-wh-load" data-wh-load="' + esc(L.id) + '"><div class="card-head"><div><h3>بار ' + kit.ltr(L.load_code) + ' ' + kit.routeBadge(L) + ' ' + kit.statusPill(L.status, R.origin, L) + '</h3>'
         + '<span class="muted">' + (erbil ? L.arrived_at ? 'گەیشت ' + kit.day(L.arrived_at) : 'بەشێکی گەیشتووە' : 'کرایەوە ' + kit.day(L.opened_at)) + ' · ' + n0(count) + ' ڕیز</span></div><div class="actions">' + acts.join('') + '</div></div>'
-        + '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>GC</th><th>کڕیار</th><th>جۆر</th><th>' + (erbil ? 'کارتۆن لە هەولێر' : 'کارتۆن') + '</th><th>دانە</th><th>' + (cbmMode ? 'قەبارە' : 'کێش') + '</th>'
+        + '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>GC</th><th>کڕیار</th><th>جۆر</th><th>' + (erbil ? 'کارتۆن لە هەولێر' : 'کارتۆن') + '</th><th>دانە</th><th>' + (cbmMode ? 'قەبارە' : kit.weightTitle(!erbil)) + '</th>'
         + '<th>' + (erbil ? 'گەیشت' : 'وەرگیرا') + '</th>' + (erbil && money ? '<th>پارەدان</th>' : '<th>وێنە</th>') + '</tr></thead><tbody>'
         + rows.map((i) => '<tr data-item="' + esc(i.id) + '" tabindex="0"><td>' + (i.gc_code ? kit.ltr(i.gc_code) : '—') + '</td><td><bdi translate="no">' + esc(i.customer_label || '') + '</bdi></td><td dir="auto">' + esc(i.item_type || '') + '</td>'
           + '<td><bdi dir="ltr">' + (erbil ? n0(remaining(i)) + ' / ' + n0(i.cartons_expected || i.boxes) : n0(Number(i.boxes) + Number(i.shared_cartons || 0))) + '</bdi>'
           + (i.shared_cartons ? ' <small class="gcs-shared">کارتۆنی هاوبەش</small>' : '') + '</td><td>' + n0(i.pieces) + '</td>'
-          + '<td>' + (cbmMode ? (i.cbm == null ? '—' : kit.cbm(i.cbm)) : (i.weight_kg ?? i.dubai_weight_kg) == null ? '—' : kit.kg(i.weight_kg ?? i.dubai_weight_kg)) + '</td>'
+          + '<td>' + (cbmMode ? (i.cbm == null ? '—' : kit.cbm(i.cbm)) : weight(i) == null ? '—' : kit.kg(weight(i))) + '</td>'
           + '<td>' + kit.day(erbil ? i.erbil_arrived_at : i.received_at) + '</td>'
           + (erbil && money ? '<td>' + kit.payPill(i.payment_status) + '</td>' : '<td>' + n0(erbil ? i.erbil_photo_count : i.dubai_photo_count) + '</td>') + '</tr>').join('')
         + '</tbody></table></div></section>';
@@ -485,7 +486,7 @@
         + '</section>' : '';
     const about = erbil ? 'کاڵای ناو کۆگای هەولێر بە پێی بار. کاڵا دوای سپاردن بە گەیەنەر لەم لیستە دەردەچێت و ئەگەر بگەڕێتەوە دووبارە دەردەکەوێت.'
       : 'ئەو کاڵایانەی ئێستا لە کۆگای ' + PLACE[place][0] + 'ن و هێشتا نەنێردراون. کاتێک بار دەنێردرێت، لێرە دەردەچێت و دەچێتە مانیفێست.';
-    const k = [['بار', n0(groups.length)], ['کڕیار', n0(customers)], ['ڕیز', n0(lines.length)], ['کارتۆن', n0(cartons)], ['کێشی تۆمارکراو', weights.length ? kit.num(weights.reduce((s, w) => s + Number(w), 0)) + ' kg' : '—']];
+    const k = [['بار', n0(groups.length)], ['کڕیار', n0(customers)], ['ڕیز', n0(lines.length)], ['کارتۆن', n0(cartons)], [kit.weightTitle(!erbil), weights.length ? kit.num(weights.reduce((s, w) => s + Number(w), 0)) + ' kg' : '—']];
     if (volume > 0) k.push(['قەبارە', kit.num(volume, 3) + ' CBM']);
     root.innerHTML = '<div class="gl gcs gcs-stock"><div class="gcs-stock-nav">' + back
       + '<div class="gcs-legacy-bar">' + seg('wv', [['stock', 'کاڵای ناو کۆگا', lines.length], ['receipts', 'مێژووی وەرگرتن']], 'stock', 'جۆری لیست') + '</div></div>'
@@ -630,15 +631,18 @@
     const L = r.load, R = kit.routeOf(L), byCbm = R.unit === 'cbm', t = r.summary?.total || {};
     const items = [...(r.items || [])].sort((a, b) => String(a.gc_code || a.customer_label || '').localeCompare(String(b.gc_code || b.customer_label || ''), 'en', { numeric: true }) || String(a.item_type).localeCompare(String(b.item_type)));
     const arrived = ['arrived', 'closed'].includes(L.status);
-    const unit = (i) => byCbm ? (i.cbm == null ? '—' : kit.num(i.cbm, 3)) : (i.weight_kg ?? i.dubai_weight_kg) == null ? '—' : kit.num(i.weight_kg ?? i.dubai_weight_kg);
+    // Use one measurement basis for a whole manifest, including partial
+    // arrivals. Never fill gaps in Erbil with a different warehouse's kg.
+    const initial = kit.originPhase(L);
+    const unit = i => byCbm ? kit.num(i.cbm, 3) : kit.num(kit.lineWeight(i, initial));
     const route = kit.MODE[R.mode][3] + ' · ' + kit.oName(R.origin) + ' ← هەولێر';
     const carrier = L.carrier_name || 'DARGUL';
-    const totals = [['کڕیار', n0(t.customers)], ['ڕیز', n0(t.lines)], ['کارتۆن', n0(t.boxes)], ['دانە', n0(t.pieces)], ['کێش', kit.num(t.weight_kg) + ' kg']];
-    if (byCbm) totals.push(['قەبارە', kit.num(t.cbm, 3) + ' CBM']);
+    const totals = [['کڕیار', n0(t.customers)], ['ڕیز', n0(t.lines)], ['کارتۆن', n0(t.boxes)], ['دانە', n0(t.pieces)], kit.weightSummary(L, items)];
+    if (byCbm) totals.push(['قەبارە', items.some(i => i.cbm != null) ? kit.num(t.cbm, 3) + ' CBM' : '—']);
     if (arrived && Number(L.cartons_expected) > 0) totals.push(['کارتۆن لە هەولێر', n0(L.cartons_in_erbil) + ' / ' + n0(L.cartons_expected)]);
     const tableRows = items.map((i, n) => '<tr><td>' + (n + 1) + '</td><td dir="ltr">' + esc(i.gc_code || '—') + '</td><td><bdi translate="no">' + esc(i.customer_label || '') + '</bdi></td><td dir="auto">' + esc(i.item_type || '') + '</td>'
       + '<td>' + n0(i.boxes) + '</td><td>' + n0(i.pieces) + '</td><td dir="ltr">' + esc(unit(i)) + '</td>' + (arrived ? '<td>' + n0(i.cartons_in_erbil) + '/' + n0(i.cartons_expected || i.boxes) + '</td>' : '') + '</tr>').join('');
-    const thead = '<tr><th>#</th><th>GC</th><th>کڕیار</th><th>جۆری کاڵا</th><th>کارتۆن</th><th>دانە</th><th>' + (byCbm ? 'CBM' : 'کێش kg') + '</th>' + (arrived ? '<th>لە هەولێر</th>' : '') + '</tr>';
+    const thead = '<tr><th>#</th><th>GC</th><th>کڕیار</th><th>جۆری کاڵا</th><th>کارتۆن</th><th>دانە</th><th>' + (byCbm ? 'CBM' : kit.weightTitle(initial) + ' (kg)') + '</th>' + (arrived ? '<th>لە هەولێر</th>' : '') + '</tr>';
     const back = () => manifest().catch((e) => fail(e, manifest));
     own('manifest', manifest, 'مانیفێست');
     view().innerHTML = '<div class="gl gcs">'
@@ -662,17 +666,19 @@
         + '<section class="gco-inv-to"><div><small>ڕێگا</small><b>' + esc(route) + '</b></div><div><small>گواستنەوە</small><b dir="ltr">' + esc(carrier) + '</b></div>'
         + '<div><small>نێردرا</small><b>' + kit.dispatchTime(L.shipped_at) + '</b></div>' + (L.arrived_at ? '<div><small>گەیشت</small><b>' + kit.day(L.arrived_at) + '</b></div>' : '') + '</section>'
         + '<table><thead>' + thead + '</thead><tbody>' + tableRows + '</tbody></table>'
-        + '<section class="gco-inv-sum">' + totals.map(([k, v]) => '<div><span>' + esc(k) + '</span><b dir="ltr">' + esc(v) + '</b></div>').join('') + '</section>'
+        + '<section class="gco-inv-sum">' + totals.map(([k, v, sub]) => '<div><span>' + esc(k) + '</span><b dir="ltr">' + esc(v) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>').join('') + '</section>'
         + '<section class="gcs-sign"><div><span>نێرەر</span><i></i></div><div><span>گواستنەوە</span><i></i></div><div><span>وەرگر لە هەولێر</span><i></i></div></section>'
         + '<footer>Globall Cloud · globallcloud.com</footer></div>');
     });
     root.querySelector('[data-xlsx]').addEventListener('click', (e) => exportManifest(e.currentTarget).catch((err) => kit.toast(kit.kuError(err?.message), 'bad')));
     async function exportManifest(button) {
+      const hasOrigin = initial || items.some(i => kit.lineWeight(i, true) != null);
       const rows = items.map((i, n) => {
         const row = { '#': n + 1, GC: i.gc_code || '', 'کڕیار': i.customer_label || '', 'جۆر': i.item_type || '', 'کارتۆن': Number(i.boxes || 0), 'دانە': Number(i.pieces || 0) };
-        row['کێش kg'] = (i.weight_kg ?? i.dubai_weight_kg) ?? '';
+        row['کێش kg'] = kit.lineWeight(i, false) ?? '';
         if (byCbm) row.CBM = i.cbm ?? '';
         if (arrived) row['لە هەولێر'] = Number(i.cartons_in_erbil || 0);
+        if (hasOrigin) row['کێشی سەرەتایی (kg)'] = kit.lineWeight(i, true) ?? '';
         return row;
       });
       const name = 'manifest-' + String(L.load_code).replace(/[^\w-]+/g, '_');

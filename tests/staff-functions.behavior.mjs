@@ -695,6 +695,52 @@ ok('cargo weighing tells Erbil staff how to reach the customer, without prices',
 reset(); r = await arrive('warehouse_erbil', { item_id:IT2, weight_kg:3 })
 ok('cargo weighing goods of an unregistered sender has no customer contact', r.status===200 && r.body.customer===null && r.body.notification.linked===false, JSON.stringify(r.body))
 
+// The optional origin weight corrects the total for exactly one revision.
+// It must not price the line or overwrite a simultaneous carton receipt.
+{
+  const revision = '2026-12-28T11:24:38.057231+00:00'
+  const given = () => {
+    reset()
+    Object.assign(fixtures.cargo_load_items[1], { load_id:L1, updated_at:revision, dubai_weight_kg:1.5, weight_kg:null, amount_usd:null })
+  }
+  const weigh = (role, changes={}) => post(role, { action:'update_item',
+    data:{ id:IT2, dubai_weight_kg:'۱۲٫۷۵', expected_updated_at:revision, ...changes } })
+  given()
+  r = await weigh('warehouse_uae')
+  ok('origin total replaces rather than adds and is not billed', r.status===200 && r.body.item.dubai_weight_kg===12.75 &&
+    r.body.item.weight_kg===null && !('amount_usd' in r.body.item) && !fixtures.__rpc.length &&
+    Object.keys(lineWrites()).sort().join()==='dubai_weight_kg,updated_by', JSON.stringify(r))
+  for (const [who, data, status] of [
+    ['warehouse_china',{},403], ['warehouse_erbil',{},403], ['driver',{},403],
+    ['admin',{expected_updated_at:null},409], ['warehouse_uae',{expected_updated_at:revision.slice(0,23)+'Z'},409],
+    ['admin',{weight_kg:42},400], ['admin',{payment_status:'paid'},400], ['admin',{boxes:2},400],
+    ...[0,-1,100000,null,'','0.001','1e3','1,200','1.2.3',true,[1]].map(dubai_weight_kg=>['warehouse_uae',{dubai_weight_kg},400])
+  ]) {
+    given(); r = await weigh(who, data)
+    ok('origin total refused for '+who+' '+JSON.stringify(data), r.status===status && !fixtures.__writes.length, JSON.stringify(r))
+  }
+  for (const status of ['shipped','arrived','closed']) {
+    given(); fixtures.cargo_loads[0].status=status
+    r = await weigh('admin')
+    ok('no origin correction on a '+status+' load', r.status===409 && !fixtures.__writes.length)
+  }
+  given()
+  fixtures.__waitRead = async table => {
+    if (table==='cargo_loads') Object.assign(fixtures.cargo_load_items[1], { updated_at:'2026-12-28T11:24:39Z', boxes:2, dubai_weight_kg:18 })
+  }
+  try { r = await weigh('admin') } finally { delete fixtures.__waitRead }
+  ok('the conditional write rejects an intervening receipt even after a successful read',r.status===409 &&
+    fixtures.cargo_load_items[1].dubai_weight_kg===18 && !fixtures.__writes.some(w=>w.op==='insert'),JSON.stringify(r))
+  const receipt = { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1 }
+  for (const [input,want,tracking=''] of [['',null],['٢,٧٥',2.75,'JTE987654321'],['۰٫۵',.5]]) {
+    reset(); r = await multipart('warehouse_uae', { ...receipt, dubai_weight_kg:input, tracking_number:tracking })
+    ok('origin intake accepts optional or local digits '+input,r.status===200 &&
+      fixtures.__rpc.find(x=>x.name===(tracking?'cargo_receive_reviewed_v1':'cargo_receive_line_v2'))?.args.p_dubai_weight_kg===want,JSON.stringify(r))
+  }
+  reset(); r = await multipart('warehouse_uae', { ...receipt, dubai_weight_kg:'0.003' }, [photo()])
+  ok('intake rejects invalid kg before uploads, rounding or writing',r.status===400 && !fixtures.__uploads.length && !fixtures.__rpc.length)
+}
+
 // line edits: field-level permissions
 for (const [who, body, want] of [
   ['warehouse_erbil', { rate_usd_per_kg:2 }, 403], ['accountant', { rate_usd_per_kg:2 }, 200], ['finance', { rate_usd_per_kg:2 }, 403],
@@ -933,6 +979,26 @@ ok('cargo closing a load stamps closed_at', fixtures.__writes.find(x => x.table=
 reset(); r = await post('warehouse_uae', { action:'update_load', data:{ id:L1, fx_iqd_per_usd:1500 } }); ok('cargo exchange rate change by Dubai staff is refused', r.status===403, JSON.stringify(r))
 reset(); r = await post('accountant', { action:'update_load', data:{ id:L1, fx_iqd_per_usd:1500, carrier_rates:{ shine:'1.3' } } })
 ok('cargo carrier prices are saved under the cleaned type', r.status===200 && fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='update')?.v.carrier_rates.SHEIN===1.3, JSON.stringify(fixtures.__writes))
+{
+  const updateFx = expected => post('accountant',{action:'update_load',data:{
+    id:L1, fx_iqd_per_usd:'1688.25',expected_fx_iqd_per_usd:expected,notes:'Use the agreed rate'
+  }})
+  reset(); r = await updateFx(1680)
+  ok('load price edits compare against the saved rate, not against TNFX',r.status===200 &&
+    r.body.load.fx_iqd_per_usd===1688.25 && !fixtures.__writes.some(w=>w.table==='exchange_rates' || 'expected_fx_iqd_per_usd' in w.v))
+  for(const stale of [null,'abc',1687.5,168000]) {
+    reset(); r = await updateFx(stale)
+    ok('stale or malformed original FX is refused with all edits: '+stale,r.status===409 && !fixtures.__writes.length)
+  }
+  for (const change of [{status:'closed'},{fx_iqd_per_usd:1675}]) {
+    reset()
+    fixtures.__waitRead=async table=>{
+      if(table==='cargo_loads') fixtures.cargo_loads[0]={...fixtures.cargo_loads[0],...change}
+    }
+    try { r=await updateFx(1680) } finally { delete fixtures.__waitRead }
+    ok('conditional FX edit refuses concurrent '+Object.keys(change)[0],r.status===409 && !fixtures.__writes.some(w=>w.op==='insert'),JSON.stringify(r))
+  }
+}
 reset(); r = await post('accountant', { action:'update_load', data:{ id:L1, notes:'Check the cartons' } })
 {
   const updated = fixtures.__writes.find(w => w.table==='cargo_loads' && w.op==='update')?.v

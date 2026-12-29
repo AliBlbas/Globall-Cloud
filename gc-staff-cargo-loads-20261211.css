@@ -51,6 +51,16 @@
 .gl-share{margin-bottom:10px}
 .gl-edit summary{cursor:pointer;font-weight:800;font-size:13px}
 .gl-edit[open] summary{margin-bottom:10px}
+.gl-origin{margin-block:10px}
+.gl-origin summary{line-height:1.5;padding-block:12px}
+.gl-origin summary bdi{margin-inline-start:8px;font-variant-numeric:tabular-nums}
+.gl-origin form{display:grid;gap:8px;min-width:0}
+.gl-origin form>div{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+.gl-origin input{flex:1 1 8rem;min-width:0;text-align:center;font-size:16px}
+.gl-origin form button{flex:1 1 auto;min-height:44px}
+.gl-origin input[aria-invalid=true]{outline:2px solid currentColor}
+.gl-origin small{line-height:1.65}
+.gl-lines button[data-origin-kg]{min-height:44px}
 .gl-h3{margin:16px 0 8px;font-size:14px}
 /* Route pricing lives in the modal, outside #view's table rules. */
 #glModal .gl-rates{min-width:0;color:var(--ws-text);font-size:14px;line-height:1.6;--gl-error:#ffb4b6}
