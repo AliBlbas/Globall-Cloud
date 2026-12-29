@@ -1307,6 +1307,16 @@
   // A failed part can be retried without resending the previous parts or booking the goods twice.
   function originPhotoSender(form, actorId) {
     let pending;
+    const progress = form.querySelector('[data-photo-progress]');
+    const meter = progress.querySelector('progress');
+    const hint = progress.querySelector('span');
+    const retryFinal = 'تۆمارکردن پشتڕاست نەکرایەوە. بەبێ گۆڕینی زانیارییەکان لێرە دووبارە تۆمارکردن دابگرە.';
+    // A change to the receipt or its files may start a new batch. Do not
+    // display the previous upload's count against a different selection.
+    const clearProgress = () => { progress.hidden = true; };
+    form.addEventListener('input', clearProgress);
+    form.addEventListener('change', clearProgress);
+    form.addEventListener('click', e => { if (e.target.closest('[data-rm]')) clearProgress(); });
     return async (fd, files, btn) => {
       const check = () => {
         if (!form.isConnected || !actorId || window.gcStaffIdentity?.id !== actorId) throw new Error('Unauthorized');
@@ -1327,9 +1337,14 @@
         pending = { id: crypto.randomUUID(), files, key, offset: 0 };
       }
       const batch = pending;
+      clearProgress();
       if (batch) {
         fd.set('photo_batch', batch.id);
         fd.set('photo_total', String(files.length));
+        meter.max = files.length;
+        meter.value = batch.offset;
+        hint.textContent = 'تا تەواوبوونی تۆمارکردن ئەم پەنجەرەیە مەداخە.';
+        progress.hidden = false;
       }
       let offset = batch?.offset || 0;
       while (offset < files.length) {
@@ -1364,22 +1379,29 @@
         const count = part.getAll('photos').length;
         const ack = await request(part).catch(err => {
           if (err.body?.code === 'photo_expired') pending = null;
+          if (pending && (!err.status || err.status >= 500 || err.status === 429)) {
+            hint.textContent = offset + ' لە ' + files.length + ' وێنە پشتڕاست کرایەوە. بۆ بەردەوامبوون لێرە دووبارە تۆمارکردن دابگرە.';
+          } else clearProgress();
           throw err;
         });
         if (!ack?.ok || ack.photo_batch !== batch.id || ack.next_offset !== offset + count) throw new Error('Photo batch incomplete');
         batch.unconfirmed = null;
         offset += count;
         batch.offset = offset;
+        meter.value = offset;
       }
       btn.textContent = 'تۆمارکردن…';
       if (batch) batch.finalizing = true;
       try {
         const result = await request(fd);
-        if (batch && result?.ok === true && result.item?.id) pending = null;
+        if (batch && result?.ok === true && result.item?.id) { pending = null; clearProgress(); }
+        else if (batch) hint.textContent = retryFinal;
         return result;
       } catch (err) {
         if (batch && err.status >= 400 && err.status < 500) batch.finalizing = false;
         if (err.body?.code === 'photo_expired') pending = null;
+        if (pending?.finalizing) hint.textContent = retryFinal;
+        else clearProgress();
         throw err;
       }
     };
@@ -1454,6 +1476,7 @@
       + '</div>'
       + (stickersReady() ? '<label class="gl-check gl-sticker-opt"><input type="checkbox" data-stickers checked> <span>🏷️ ستیکەر بۆ هەر کارتۆن <b data-sticker-count dir="ltr">1</b><small>بۆ کاڵای بێ لیبڵ (لاپتۆپ، کارتۆنی دەستنووس…): هەر کارتۆنێک ستیکەرێکی GC ـی خۆی بە بارکۆد، شوێن و کاتەوە.</small></span></label>' : '')
       + photoPicker('glPhotoIn')
+      + '<div data-photo-progress hidden><progress aria-label="ناردنی وێنەکان"></progress><span role="status"></span></div>'
       + '<div class="modal-foot"><button class="btn primary gl-submit" type="submit">تۆمارکردن</button><button class="btn" type="button" data-close>داخستن</button></div>'
       + '</form><div data-result hidden></div>', { wide: true });
     const form = m.querySelector('[data-form]'), result = m.querySelector('[data-result]');

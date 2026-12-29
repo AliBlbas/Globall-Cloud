@@ -2,7 +2,7 @@
 // objects before the browser serializes them, so both engines check the same
 // filenames and bytes even if their network debugger omits multipart files.
 import assert from 'node:assert/strict';
-import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
+import { launchStaffBrowser, setSiteLanguage, staffPage } from './harness/staff-page.mjs';
 
 const browser = await launchStaffBrowser();
 try {
@@ -16,6 +16,7 @@ try {
   const camera = modal.locator('#glPhotoInCamera');
   const submit = modal.locator('.gl-submit');
   const previews = modal.locator('[data-thumbs] img');
+  const progress = modal.locator('[data-photo-progress]');
   const done = modal.locator('[data-result] .gl-done');
   const prepare = async () => {
     await modal.locator('#glGc').fill('GC-1005');
@@ -26,6 +27,7 @@ try {
   assert.equal(await gallery.evaluate(input => input.multiple && !input.hasAttribute('capture')), true);
   assert.equal(await camera.getAttribute('capture'), 'environment');
   assert.match(await modal.locator('[data-photo-note]').textContent(), /1000/);
+  assert.ok(await progress.isHidden());
 
   await page.evaluate(() => {
     const fetchMock = window.fetch.bind(window);
@@ -124,11 +126,14 @@ try {
   await page.waitForFunction(() => !!window.intakeProbe.release);
   assert.equal(await submit.isDisabled(), true);
   assert.match(await submit.textContent(), /\b8\s*\/\s*1000\b/);
+  assert.ok(await progress.isVisible());
+  assert.deepEqual(await progress.locator('progress').evaluate(el => [el.value, el.max]), [8, 1000]);
   assert.equal(await page.evaluate(() => window.intakeProbe.processed.length), 16,
     'Prepare only the first two chunks while the second is pending');
   await page.evaluate(() => { window.intakeProbe.release(); });
   await modal.locator('.gl-submit:enabled').waitFor({ timeout: 30000 });
   assert.equal(await done.isVisible(), false);
+  assert.match(await progress.innerText(), /8 لە 1000/);
   assert.ok((await calls()).slice(2).every(c => c.action === 'receive_photo_batch'),
     'Partial progress must not record the goods');
   await page.evaluate(() => { window.intakeProbe.fail = false; });
@@ -163,7 +168,14 @@ try {
   assert.equal(processed.length, stored.length, 'Retry must reuse the previously prepared files');
   assert.deepEqual(processed, stored, 'Process each selected image exactly once');
   assert.equal(await previews.count(), 0, 'Receipt releases the last page of thumbnails');
+  assert.ok(await progress.isHidden());
   assert.ok((await calls()).every(c => c.authenticated && c.valid));
+  await modal.locator('[data-next]').click();
+  for (const [lang, capture, select] of [['en', 'Take a photo', 'Choose photos'], ['ar', 'التقاط صورة', 'اختيار الصور']]) {
+    await setSiteLanguage(page, lang);
+    assert.equal(await modal.locator('label[for="glPhotoInCamera"]').innerText(), '📷 ' + capture);
+    assert.equal(await modal.locator('label[for="glPhotoIn"]').innerText(), select);
+  }
   assert.deepEqual(errors, []);
   console.log('Dubai intake passed at 390px with camera, gallery, 1, 8, 1000, 1001, retry and double submit');
 } finally {
