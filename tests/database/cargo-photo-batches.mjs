@@ -44,7 +44,7 @@ try {
     insert into public.cargo_loads(id,status,billing_unit,origin,mode,load_code)
       values ('${load}','receiving','kg','dubai','land','DUBAI');
     insert into public.customer_directory(id,gc_code,name,is_active) values ('${customer}','GC-340','Fixture',true);`);
-  await fixture('supabase/migrations/20261229180000_cargo_photo_batches.sql');
+  await fixture('supabase/migrations/20261229180703_cargo_photo_batches.sql');
   for (const role of ['anon','authenticated']) {
     await exec('set role '+role);
     for (const attempt of [()=>stage(0),()=>receive(),expired,()=>purge(batch),
