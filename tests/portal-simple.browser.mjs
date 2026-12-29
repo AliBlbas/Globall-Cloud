@@ -303,14 +303,15 @@ try {
   {
     const cartons = (expected, in_erbil) => ({ expected, labelled: expected, in_erbil, delivered: 0, available: true });
     const data = only([
-      line('WEIGHED', 'w1', { cartons: cartons(2, 0) }),
+      line('WEIGHED', 'w1', { dubai_weight_kg: 19.75, cartons: cartons(2, 0) }),
       line('READY', 'r1', { cartons: cartons(3, 3), erbil_choice:'forward', warehouse_ready:true }),
       line('PHOTO', 'p1', { weight_kg: null, amount_usd: null, cartons: cartons(3, 0) }),
       line('PART', 'a1', { cartons: cartons(100, 98) }),
       line('MIXED', 'm1', { cartons: cartons(1, 1) }), line('MIXED', 'm2', { ...onRoad, load_status: 'arrived' }), line('MIXED', 'm3', handed),
       line('PACKED', 'k1', { packed_parcels: 7, packed_cartons: 1, cartons: cartons(1, 0) }),
       line('UNLOAD', 'u1', { ...onRoad, load_status: 'arrived' }),
-      line('ROAD', 'o1', { ...onRoad, origin: 'china' }), line('DUBAI', 'd1', inDubai),
+      line('ROAD', 'o1', { ...onRoad, origin: 'china', dubai_weight_kg: 12.75 }),
+      line('DUBAI', 'd1', { ...inDubai, dubai_weight_kg: 0 }),
       line('GONE', 'g1', handed), line('GONE', 'g2', handed),
       line('BACK', 'b1', { local_delivery: { state: 'returned', carrier: 'Demo', tracking: 'T9' }, erbil_choice: 'forward' }),
       line('SENT', 's1', { erbil_choice: 'forward' }),
@@ -342,6 +343,21 @@ try {
     const order = await page.locator('#shipmentList .load-card').evaluateAll(all => all.map(node => !!node.querySelector('[data-erbil-open]')));
     assert.equal(order.lastIndexOf(true) + 1, order.filter(Boolean).length, 'loads that need an answer come first');
     assert.equal(await card('GONE').locator('.load-steps li.done').count(), 4);
+    const facts=page.locator('#loadBody');
+    await go(page,'load/DUBAI','load');
+    assert.match(await words(facts), /چاوەڕێی کێشان/);
+    assert.doesNotMatch(await words(facts), /\b0 kg|کێشی سەرەتایی/);
+    await go(page,'load/WEIGHED','load');
+    assert.match(await words(facts), /کێش 10 kg/);
+    assert.doesNotMatch(await words(facts), /19\.75|کێشی سەرەتایی/);
+    await go(page,'load/ROAD','load');
+    for(const [lang,label] of [['ckb','کێشی سەرەتایی'],['ar','الوزن الأولي'],['en','Origin weight']]) {
+      await setSiteLanguage(page,lang);
+      await facts.getByText(label,{exact:true}).first().waitFor();
+      assert.match(await words(facts), /12\.75 kg/);
+      assert.equal(await facts.locator('a[href="#finance"]').count(),0,'Origin weight alone does not make an invoice');
+      assert.ok(await fits(page));
+    }
     await done(run);
     console.log('✓ a card never says more than Erbil has recorded: weighed, scanned, partly there, still packed or not unloaded');
   }

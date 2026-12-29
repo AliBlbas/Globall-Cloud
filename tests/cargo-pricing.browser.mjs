@@ -32,6 +32,11 @@ function dashReply() {
     'in_transit_loads','in_transit_boxes','in_transit_kg','awaiting_weigh','awaiting_delivery'];
   const out={ok:true,today:received[0].date,received,receiving:[],arrived:[],in_transit:[],
     totals:Object.fromEntries(totalKeys.map(k=>[k,0])),can:{money:dashAccess,erbil:true,manage:true}};
+  const transit = dashAccess ? [0,12.75] : [0];
+  out.in_transit=transit.map((kg,n)=>({id:'road-'+n,load_code:'T'+n,mode:'land',origin:'dubai',
+    status:'shipped',shipped_at:'2026-12-23T05:00:00Z',days_on_way:2,boxes:1,dubai_weight_kg:kg,weight_kg:0}));
+  Object.assign(out.totals,{in_transit_loads:transit.length,in_transit_boxes:transit.length,
+    in_transit_kg:transit.reduce((acc,n)=>acc+n,0)});
   if(dashAccess) out.money={total_due_usd:29,debtors:1,paid_today_usd:12,paid_month_usd:41,
     top_debtors:[{key:'customer',gc_code:'GC-1009',name:'Synthetic customer',due_usd:29}],
     loads:loadCases.map(([load_code,overrides],i)=>({id:i?load_code:id,load_code,status:'arrived',mode:'land',origin:'dubai',
@@ -239,6 +244,13 @@ try {
     await page.locator('[data-op-reload]').waitFor();
   };
   await dashboard();
+  const transitTotal=page.locator('[data-transit-weight]');
+  const transitWeight=id=>page.locator('[data-load="road-'+id+'"] td').last();
+  assert.equal(await transitTotal.textContent(),'12.75 kg');
+  assert.equal(await transitWeight(0).textContent(),'—','An unweighed load is not a 0 kg load');
+  assert.equal(await transitWeight(1).textContent(),'12.75 kg');
+  await page.getByText('Recorded origin weight',{exact:true}).waitFor();
+  await page.getByRole('columnheader',{name:'Origin weight',exact:true}).waitFor();
   const margins=page.locator('#gcoMargins'), filter=page.locator('[data-margin-only]');
   const cell=(code,column)=>margins.locator('[data-load="'+code+'"] td').nth(column);
   const value=async(code,column)=>cell(code,column).locator('bdi').first().textContent();
@@ -284,6 +296,8 @@ try {
   await page.locator('#view [data-retry]').click();
   await page.locator('[data-op-reload]').waitFor();
   assert.equal(await page.locator('.gco-margins, [data-op-accounts]').count(),0,'No financial details for warehouse-only roles');
+  assert.equal(await transitTotal.textContent(),'—','Transit with no recorded kg stays unmeasured');
+  assert.equal(await transitWeight(0).textContent(),'—');
   assert.doesNotMatch(await page.locator('#view').innerText(),/217\.75|42\.25|Synthetic customer/);
   assert.deepEqual(errors,[]);
   console.log('✓ Dashboard keeps pending costs out of margins, checks totals, preserves the filter and respects access.');

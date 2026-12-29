@@ -3,7 +3,7 @@
  * Warehouse sections browser contract test.
  *
  * This is deliberately standalone: it loads the checked-in gc-cargo-sections module and the
- * real staff/module stylesheets into an isolated document, while gcCargoKit, gcStaffLoadTab,
+ * real staff/module stylesheets and weight helpers into an isolated document. The API, gcStaffLoadTab
  * and the legacy handlers are browser-only mocks. It never opens the production page, auth
  * session, Supabase, or a write endpoint.
  *
@@ -18,6 +18,7 @@
  */
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -26,14 +27,14 @@ const playwright = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright')
 const { chromium, webkit } = playwright
 
 const ROOT = join(fileURLToPath(new URL('..', import.meta.url)))
+const LOADS_MODULE = join(ROOT, 'gc-staff-cargo-loads-20261211.js')
 const MODULE = join(ROOT, 'gc-cargo-sections-20261213.js')
 const STAFF_CSS = join(ROOT, 'staff-os-v5.css')
 const MODULE_CSS = join(ROOT, 'gc-cargo-sections-20261213.css')
-const OUT = '/tmp/warehouse-change-tests'
-for (const file of [MODULE, STAFF_CSS, MODULE_CSS]) {
+const OUT = fs.mkdtempSync(join(tmpdir(), 'gc-warehouse-'))
+for (const file of [LOADS_MODULE, MODULE, STAFF_CSS, MODULE_CSS]) {
   if (!fs.existsSync(file)) throw new Error(`Missing fixture asset: ${file}`)
 }
-fs.mkdirSync(OUT, { recursive: true })
 
 let failures = 0
 const check = (label, passed, detail = '') => {
@@ -68,7 +69,7 @@ const LOADS = [
 
 const DETAILS = {
   'load-dubai-receiving': [
-    { id: 'item-dubai-stock', gc_code: 'GC-DXB-KEEP', customer_label: 'Dubai stock', item_type: 'FABRIC', boxes: 5, pieces: 10, weight_kg: 20, created_at: '2026-12-10' },
+    { id: 'item-dubai-stock', gc_code: 'GC-DXB-KEEP', customer_label: 'Dubai stock', item_type: 'FABRIC', boxes: 5, pieces: 10, dubai_weight_kg: 12.5, weight_kg: 20, created_at: '2026-12-10' },
   ],
   'load-china-receiving': [
     { id: 'item-china-stock', gc_code: 'GC-CHN-KEEP', customer_label: 'China stock', item_type: 'ELECTRONICS', boxes: 6, pieces: 12, weight_kg: 18, cbm: 1.25, created_at: '2026-12-11' },
@@ -107,6 +108,7 @@ const HTML = `<!doctype html><html lang="ku" dir="rtl"><head><meta charset="utf-
 async function makePage(browser, width = 390) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'en-US' })
   const page = await context.newPage()
+  await context.route('**/*', route => route.abort())
   await page.addInitScript(({ loads, details }) => {
     const state = { can: { money: false, origins: ['dubai', 'china', 'usa'] }, loads: [] }
     const calls = []
@@ -149,7 +151,7 @@ async function makePage(browser, width = 390) {
       return undefined
     }
     window.gcLandManifestOpen = () => calls.push({ type: 'legacy-manifest' })
-    window.gcCargoKit = {
+    window.__warehouseKit = {
       state,
       ROUTES: { dubai: ['land'], china: ['sea'], usa: ['land'] },
       MODE: { land: ['land', 'Land', '🚚', 'Land'], sea: ['sea', 'Sea', '🚢', 'Sea'] },
@@ -216,6 +218,11 @@ async function makePage(browser, width = 390) {
   await page.goto('http://warehouse-fixture.test/')
   await page.addStyleTag({ path: STAFF_CSS })
   await page.addStyleTag({ path: MODULE_CSS })
+  await page.addScriptTag({ path: LOADS_MODULE })
+  await page.evaluate(() => {
+    const {lineWeight, weightTitle, listWeight, weightSummary, originPhase} = window.gcCargoKit
+    window.gcCargoKit = {...window.__warehouseKit, lineWeight, weightTitle, listWeight, weightSummary, originPhase}
+  })
   await page.addScriptTag({ path: MODULE })
   return { context, page }
 }
@@ -263,6 +270,9 @@ async function contractChecks(browserName, browser) {
       const other = ['GC-DXB-KEEP', 'GC-CHN-KEEP', 'GC-USA-KEEP', 'GC-UNKNOWN-MUST-NOT-ROUTE', 'GC-MISSING-ORIGIN-MUST-NOT-ROUTE', 'DXB-CANCELLED', 'CHN-CANCELLED', 'DXB-SHIPPED', 'ERB-CANCELLED'].filter((code) => !keep.includes(code))
       await assertOnly(branchText, keep, other, `${origin} stock is receiving-only and origin-locked`)
       check(`${origin} branch exposes a back-to-four-warehouses control`, await page.locator('[data-warehouses-back]').count() === 1)
+      const measure = await page.locator(`tr[data-item="item-${origin}-stock"] td`).nth(5).textContent()
+      const expected = { dubai: '12.5 kg', china: '1.250 CBM', usa: '—' }
+      check(`${origin} stock keeps origin kg, missing measurements and CBM separate from Erbil kg`, measure === expected[origin], measure)
     }
 
     // The Erbil entry first opens a source chooser, not a merged stock/search view.

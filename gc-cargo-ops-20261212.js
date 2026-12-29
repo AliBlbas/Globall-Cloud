@@ -834,7 +834,7 @@
         return '<form class="gcwg-row" data-wg-row="' + esc(i.id) + '" novalidate><div class="gcwg-who"><b>' + who(i) + '</b><div class="muted"><bdi translate="no">' + esc(i.item_type) + '</bdi> · '
           + (Number(i.boxes) || !Number(i.pieces) ? U(num(i.boxes, 0)) + ' <span>کارتۆن</span>' : U(num(i.pieces, 0)) + ' <span>دانە</span>')
           + (some ? ' · <span class="gcwg-warn"><span>گەیشتوو</span> ' + U(num(i.cartons_in_erbil, 0) + ' / ' + num(i.cartons_expected, 0)) + '</span>' : '')
-          + (i.dubai_weight_kg != null ? ' · <span>' + esc(kit.oName(kit.routeOf(L).origin)) + '</span> ' + kit.kg(i.dubai_weight_kg) : '') + '</div></div>'
+          + (Number(i.dubai_weight_kg) > 0 ? ' · <span>' + esc(kit.oName(kit.routeOf(L).origin)) + '</span> ' + kit.kg(i.dubai_weight_kg) : '') + '</div></div>'
           + '<div class="gcwg-in">' + (byVolume(i) ? box('cbm', 'قەبارە (CBM)', 'CBM', i.cbm ?? '', true) : '') + box('kg', 'کێش (kg)', 'kg', i.weight_kg ?? '', !byVolume(i))
           + (can.rates && i.rate_usd_per_kg == null ? box('rate', 'نرخ', '$/' + unit(i)) : '')
           + '<label class="btn gcwg-photo"><input type="file" id="gcwgPhoto' + n + '" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" capture="environment" multiple><span>وێنە</span></label>'
@@ -3206,6 +3206,10 @@
     kit.state.can = r.can || kit.state.can;
     const can = kit.state.can, t = r.totals, money = r.money;
     const maxDay = Math.max(1, ...r.received.map((d) => d.lines));
+    // The API sums only recorded origin weights, using 0 for no measurements.
+    const originKg = v => Number.isFinite(Number(v)) && Number(v) > 0 ? kit.kg(v) : '—';
+    const transit = U(num(t.in_transit_boxes, 0)) + ' <span>کارتۆن</span>'
+      + (t.in_transit_loads ? ' · <span>کێشی سەرەتایی تۆمارکراو</span> <span data-transit-weight>' + originKg(t.in_transit_kg) + '</span>' : '');
     // Never fall back to the legacy count of weighed but undelivered rows.
     const known = n => Number.isSafeInteger(n) && n >= 0;
     const allReady = r.arrived.length === 0 ? 0 : r.arrived.every(l => known(l.ready_lines))
@@ -3228,7 +3232,7 @@
       + '<div class="grid-kpi gl-kpi">'
       + tile('ڕیزی وەرگیراوی ئەمڕۆ', num(t.received_today_lines, 0), units(t.received_today_parcels, t.received_today_cartons))
       + tile('بار لە وەرگرتندا', num(t.receiving_loads, 0))
-      + tile('بار لە ڕێگا', num(t.in_transit_loads, 0), U(num(t.in_transit_boxes, 0)) + ' کارتۆن · ' + U(num(t.in_transit_kg) + ' kg'))
+      + tile('بار لە ڕێگا', num(t.in_transit_loads, 0), transit)
       + tile('ڕیزی چاوەڕێی کێشان لە هەولێر', num(t.awaiting_weigh, 0), '', t.awaiting_weigh ? 'gco-kpi-due' : '')
       + tile('ڕیزی ئامادەی گەیاندن', allReady == null ? '—' : num(allReady, 0), progress(t), allReady ? 'gco-kpi-warn' : '')
       + (money ? tile('قەرزی ماوەی کڕیاران', usd(money.total_due_usd), U(num(money.debtors, 0)) + ' کڕیار', money.total_due_usd > 0 ? 'gco-kpi-due' : '')
@@ -3238,8 +3242,8 @@
       + '<div class="card"><div class="card-head"><h3>وەرگرتنی 7 ڕۆژی ڕابردوو</h3><span class="muted">ڕیزی کاڵا · کڕیار · پارسێل · کارتۆن</span></div><p class="muted gco-hint" data-days-explained>پارسێل بە ڕۆژی وەرگرتن دەژمێردرێت. کارتۆن بە ڕۆژی داخستن یان تۆمارکردنی ستیکەری کۆگا دەژمێردرێت.</p><div class="gco-days">'
       + r.received.map((d) => '<div class="gco-day"><span>' + day(d.date) + '</span><span class="gco-daybar"><i style="width:' + Math.round(d.lines / maxDay * 100) + '%"></i></span><b>' + U(num(d.lines, 0)) + '</b><small>' + U(num(d.customers, 0)) + ' <span>کڕیار</span> · ' + units(d.parcels, d.cartons) + '</small></div>').join('')
       + '</div></div>'
-      + '<div class="card"><div class="card-head"><h3>🚚 بار لە ڕێگا</h3></div>' + (r.in_transit.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>نێردرا</th><th>ڕۆژ</th><th>کارتۆن</th><th>کێش</th></tr></thead><tbody>'
-        + r.in_transit.map((l) => loadRow(l, '<td>' + kit.dispatchTime(l.shipped_at) + '</td><td><b>' + U(num(l.days_on_way, 0)) + '</b></td><td>' + num(l.boxes, 0) + '</td><td>' + U(num(l.dubai_weight_kg) + ' kg') + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە ڕێگا نییە</div>') + '</div>'
+      + '<div class="card"><div class="card-head"><h3>🚚 بار لە ڕێگا</h3></div>' + (r.in_transit.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>نێردرا</th><th>ڕۆژ</th><th>کارتۆن</th><th>کێشی سەرەتایی</th></tr></thead><tbody>'
+        + r.in_transit.map((l) => loadRow(l, '<td>' + kit.dispatchTime(l.shipped_at) + '</td><td><b>' + U(num(l.days_on_way, 0)) + '</b></td><td>' + num(l.boxes, 0) + '</td><td>' + originKg(l.dubai_weight_kg) + '</td>')).join('') + '</tbody></table></div>' : '<div class="empty gl-small-empty">هیچ بارێک لە ڕێگا نییە</div>') + '</div>'
       + '</div>'
       + '<div class="two-col gl-two">'
       + '<div class="card"><div class="card-head"><h3>📍 لە هەولێر</h3>' + (can.erbil ? '<button class="btn small-btn" data-op-scan>📥 سکان</button>' : '') + '</div>' + (r.arrived.length ? '<div class="table-wrap"><table class="table gl-table compact"><thead><tr><th>بار</th><th>ڕێگا</th><th>گەیشت</th><th>چاوەڕێی کێشان</th><th>ئامادەی گەیاندن</th><th>گەیەندراو</th></tr></thead><tbody>'

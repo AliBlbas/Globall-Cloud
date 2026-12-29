@@ -2,6 +2,7 @@
 // gives the Sorani translation of a non-Sorani source. Keep {0} variables intact.
 window.GCLocale?.register([
   ["کێشی سەرەتایی", "الوزن الأولي", "Origin weight"],
+  ["کێشی سەرەتایی تۆمارکراو", "الوزن الأولي المسجّل", "Recorded origin weight"],
   ["کێشی هەولێر", "وزن أربيل", "Erbil weight"],
   ["کێشی سەرەتایی (kg)", "الوزن الأولي (kg)", "Origin weight (kg)"],
   ["چاوەڕێی کێشی هەولێر", "بانتظار وزن أربيل", "Awaiting Erbil weight"],

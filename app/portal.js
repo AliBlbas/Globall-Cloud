@@ -1551,10 +1551,10 @@
   const small = (html) => `<small>${html}</small>`;
 
   const weightFact = (lines) => {
-    const known = lines.filter((line) => isNum(line.weight_kg)), first = lines.filter((line) => isNum(line.dubai_weight_kg));
+    const known = lines.filter((line) => isNum(line.weight_kg)), first = lines.filter((line) => isNum(line.dubai_weight_kg) && Number(line.dubai_weight_kg) > 0);
     const waiting = small(esc(uiText('چاوەڕێی کێشان')));
     if (known.length) return fact(uiText('کێش'), ltrText(`${num(sum(known, (line) => line.weight_kg))} kg`) + (known.length < lines.length ? ` ${waiting}` : ''));
-    if (first.length === lines.length) return fact(uiText('کێش'), `${ltrText(`${num(sum(first, (line) => line.dubai_weight_kg))} kg`)} ${small(esc(placeName(lines[0].origin || 'dubai')))}`);
+    if (first.length && first.length === lines.length) return fact(uiText('کێشی سەرەتایی'), `${ltrText(`${num(sum(first, (line) => line.dubai_weight_kg))} kg`)} ${small(esc(placeName(lines[0].origin || 'dubai')))}`);
     return lines[0].billing_unit === 'cbm' ? '' : fact(uiText('کێش'), waiting);
   };
   const volumeFact = (lines) => {
