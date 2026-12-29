@@ -139,13 +139,16 @@ const longCache = async (context, url, response) => {
 // one clean copy from this deployment's static binding. Never repeat a data
 // request, follow a redirect, forward a cookie or serve a different version.
 const recoverScript = async (context, url, failed) => {
-  const cargoMissing = failed.status === 404 &&
-    (url.pathname === '/gc-staff-cargo-loads-20261211.js' || url.pathname === '/gc-cargo-sections-20261213.js');
-  if ((!cargoMissing && ![500,502,503,504].includes(failed.status)) ||
-      !/^\?v=[0-9a-f]{16}(?:&gc_asset_retry=1)?$/.test(url.search) ||
-      context.request.headers.has('range') || !context.env?.ASSETS?.fetch) return failed;
+  const cargo = url.pathname === '/gc-staff-cargo-loads-20261211.js' || url.pathname === '/gc-cargo-sections-20261213.js';
+  if (!(cargo && failed.status === 404) && ![500,502,503,504].includes(failed.status)) return failed;
+  if (context.request.headers.has('range') || !context.env?.ASSETS?.fetch) return failed;
+  // Each manual cargo retry carries the next positive counter. Other scripts
+  // only use the single automatic retry. Reject extra or duplicate parameters.
+  const match = /^\?v=([0-9a-f]{16})(?:&gc_asset_retry=([1-9]\d{0,15}))?$/.exec(url.search);
+  if (!match) return failed;
+  const [,version,retry = '1'] = match;
+  if (!Number.isSafeInteger(Number(retry)) || (!cargo && retry !== '1')) return failed;
   try {
-    const version = url.searchParams.get('v');
     const versions = await readAssetVersions(context.env, url);
     if (versions[url.pathname] !== version) return failed;
     const asset = await context.env.ASSETS.fetch(new Request(url.origin + url.pathname, {
