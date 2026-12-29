@@ -695,6 +695,57 @@ ok('cargo weighing tells Erbil staff how to reach the customer, without prices',
 reset(); r = await arrive('warehouse_erbil', { item_id:IT2, weight_kg:3 })
 ok('cargo weighing goods of an unregistered sender has no customer contact', r.status===200 && r.body.customer===null && r.body.notification.linked===false, JSON.stringify(r.body))
 
+// Remove exactly the saved waybill the operator reviewed. Whole-line deletion,
+// photo deletion and direct table writes are never part of this operation.
+{
+  const revision = '2026-12-28T10:15:16.987654+00:00'
+  const data = { parcel_id:barcodeId, tracking_number:'TEST-001', item_id:IT1, load_id:L1, expected_updated_at:revision, adjust:'none' }
+  const given = () => {
+    reset()
+    Object.assign(fixtures.cargo_load_items[0], {load_id:L1,updated_at:revision,erbil_arrived_at:null,delivered_at:null,pieces:0})
+    Object.assign(fixtures.cargo_parcels[0], {id:barcodeId,load_id:L1,tracking_number:data.tracking_number})
+    fixtures.__rpcResults.cargo_remove_tracking_v1 = a => ({removed_id:barcodeId,tracking_number:data.tracking_number,
+      item_id:IT1,load_id:L1,boxes:a.p_adjust==='boxes'?2:3,pieces:0})
+  }
+  const remove = (role, changes={}) => post(role,{action:'remove_tracking',data:{...data,...changes}})
+  given()
+  r = await get('warehouse_uae','view=item&id='+IT1)
+  ok('staff line includes a stable carrier parcel id',r.status===200 && r.body.parcels[0]?.id===barcodeId,JSON.stringify(r))
+  for (const who of ['admin','super_admin','warehouse_uae','operations']) {
+    given()
+    r = await remove(who,{p_actor:L3,adjust:'boxes'})
+    const call = fixtures.__rpc.find(x=>x.name==='cargo_remove_tracking_v1')?.args
+    ok('single atomic tracking correction by '+who,r.status===200 && r.body.removed_id===barcodeId && r.body.boxes===2 &&
+      call?.p_actor===who && call.p_item_id===IT1 && call.p_load_id===L1 && call.p_parcel_id===barcodeId &&
+      call.p_expected_updated_at===revision && call.p_tracking===data.tracking_number && call.p_adjust==='boxes' &&
+      !fixtures.__writes.length,JSON.stringify(r))
+  }
+  for (const [who,changes,status] of [
+    ['warehouse_china',{},403],['warehouse_erbil',{},403],['driver',{},403],['accountant',{},403],
+    ['admin',{load_id:L2},409],['admin',{expected_updated_at:'stale'},409],['admin',{adjust:'all'},400],
+    ['admin',{tracking_number:'TEST 001'},400],['admin',{parcel_id:null},400],['admin',{item_id:null},400],
+    ['admin',{expected_updated_at:null},400]
+  ]) {
+    given()
+    r=await remove(who,changes)
+    ok('no tracking change for '+who+' '+JSON.stringify(changes),r.status===status && !fixtures.__rpc.length && !fixtures.__writes.length,JSON.stringify(r))
+  }
+  for (const status of ['shipped','arrived','closed']) {
+    given(); fixtures.cargo_loads[0].status=status
+    r=await remove('admin')
+    ok('no tracking removal after '+status,r.status===409 && r.body.code==='tracking_locked' && !fixtures.__rpc.length,JSON.stringify(r))
+  }
+  for (const code of ['tracking_locked','tracking_changed']) {
+    given(); fixtures.__rpcError='cargo_'+code
+    r=await remove('warehouse_uae')
+    delete fixtures.__rpcError
+    ok('tracking conflict is explicit '+code,r.status===409 && r.body.code===code,JSON.stringify(r))
+  }
+  given(); fixtures.__rpcResults.cargo_remove_tracking_v1=()=>({removed_id:L3})
+  r=await remove('admin')
+  ok('incorrect parcel receipt is never success',r.status>=500 && !r.body.ok,JSON.stringify(r))
+}
+
 // The optional origin weight corrects the total for exactly one revision.
 // It must not price the line or overwrite a simultaneous carton receipt.
 {
