@@ -69,7 +69,8 @@ const ITEM_TYPE = /^[A-Z0-9][A-Z0-9 .&/+-]{0,39}$/
 const LOAD_CODE = /^[0-9A-Za-z][0-9A-Za-z+()/ -]{0,39}$/
 const BUCKET = 'warehouse-receipts'
 const SIGNED_URL_TTL = 60 * 60 * 6
-const MAX_PHOTOS = 8
+const MAX_PHOTOS = 8 // One multipart request, never a thousand files in Edge memory.
+const MAX_ORIGIN_PHOTOS = 1000
 const MAX_PHOTO_BYTES = 12 * 1024 * 1024
 const MAX_TOTAL_PHOTO_BYTES = 48 * 1024 * 1024
 const PHOTO_MIME_BY_EXTENSION: Record<string, string[]> = {
@@ -271,6 +272,10 @@ function failure(req: Request, e: unknown) {
   if (/gc_loading_changed/.test(m)) return json(req, { error: 'The load changed. Refresh the loading list.', code:'loading_changed' }, 409)
   if (/gc_loading_reason/.test(m)) return json(req, { error: 'Write the reason (5 to 500 characters).', code:'reason_required' }, 400)
   if (/gc_loading_invalid/.test(m)) return json(req, { error: 'Invalid loading scan', code:'loading_invalid' }, 400)
+  if (/cargo_photo_expired/.test(m)) return json(req, { error: 'Photo batch expired', code: 'photo_expired' }, 409)
+  if (/cargo_photo_offset|cargo_photo_incomplete/.test(m)) return json(req, { error: 'Photo batch incomplete', code: 'photo_incomplete' }, 409)
+  if (/cargo_photo_invalid/.test(m)) return json(req, { error: 'Invalid photo batch', code: 'photo_invalid' }, 400)
+  if (/cargo_photo_mismatch|cargo_photo_changed|cargo_photo_item_missing/.test(m)) return json(req, { error: 'Photo batch changed', code: 'photo_changed' }, 409)
   if (/cargo_pack_changed/.test(m)) return json(req, { error: packingChanged().message, code: 'pack_changed' }, 409)
   if (/cargo_pack_invalid/.test(m)) return json(req, { error: 'Check the selected waybills.', code: 'pack_invalid' }, 400)
   if (/cargo_pack_customer/.test(m)) return json(req, { error: 'Check the customer code and status.', code: 'pack_customer' }, 409)
@@ -554,15 +559,17 @@ async function customerById(admin: any, id: string) {
 }
 async function signPaths(admin: any, paths: string[]) {
   if (!paths.length) return new Map<string, string>()
-  const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(paths, SIGNED_URL_TTL)
-  if (error) throw error
   const out = new Map<string, string>()
-  for (const r of data ?? []) if (r?.path && r?.signedUrl) out.set(r.path, r.signedUrl)
+  for (const part of chunks(paths, 100)) {
+    const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(part, SIGNED_URL_TTL)
+    if (error) throw error
+    for (const r of data ?? []) if (r?.path && r?.signedUrl) out.set(r.path, r.signedUrl)
+  }
   return out
 }
 const photoPaths = (v: unknown) => (Array.isArray(v) ? v : []).map((p: any) => typeof p === 'string' ? p : text(p?.path)).filter(Boolean)
 
-async function uploadPhotos(admin: any, form: FormData, prefix: string, required: boolean) {
+function checkedPhotos(form: FormData, required: boolean) {
   const files = form.getAll('photos').filter((x): x is File => x instanceof File && x.size > 0)
   if (required && !files.length) throw bad('At least one photo is required')
   if (files.length > MAX_PHOTOS) throw bad(`At most ${MAX_PHOTOS} photos at a time`)
@@ -570,6 +577,10 @@ async function uploadPhotos(admin: any, form: FormData, prefix: string, required
   if (types.some((t) => !t)) throw bad('Unsupported photo type. Use JPEG, PNG, WebP or HEIC/HEIF images.')
   if (files.some((f) => f.size > MAX_PHOTO_BYTES)) throw bad('Each photo must be 12 MB or smaller')
   if (files.reduce((s, f) => s + f.size, 0) > MAX_TOTAL_PHOTO_BYTES) throw bad('All photos together must be 48 MB or smaller')
+  return { files, types }
+}
+async function uploadPhotos(admin: any, form: FormData, prefix: string, required: boolean) {
+  const { files, types } = checkedPhotos(form, required)
   const uploaded: string[] = []
   const at = new Date().toISOString()
   try {
@@ -1740,6 +1751,44 @@ async function listedPrice(admin: any, customerId: string | null, origin: string
   return price.data ? Number(price.data.sell_usd_per_kg) : null
 }
 
+// One receipt, many bounded requests. The database owns the ordered list of
+// private object paths. Never accept a photo URL, storage key or owner ID from the client.
+type PhotoBatch = { p_batch: string, p_actor: string, p_load_id: string, p_total: number, p_binding: Record<string, unknown> }
+async function expirePhotoBatch(admin: any) {
+  try {
+    const { data, error } = await admin.rpc('cargo_photo_expired_v1')
+    if (error) throw error
+    if (!data?.batch || !Array.isArray(data.paths)) return
+    for (const part of chunks<string>(data.paths, 100)) {
+      const deleted = await admin.storage.from(BUCKET).remove(part)
+      if (deleted.error) throw deleted.error
+    }
+    const done = await admin.rpc('cargo_photo_purged_v1', { p_batch: data.batch })
+    if (done.error) throw done.error
+  } catch { console.error('cargo-loads: retry expired photo cleanup later') }
+}
+async function savePhotoPart(admin: any, form: FormData, batch: PhotoBatch, prefix: string) {
+  const offset = wholeNumber(form.get('photo_offset'), 'Photo offset', batch.p_total - 1, null)
+  const { files } = checkedPhotos(form, true)
+  if (offset === null || files.length !== form.getAll('photos').length || offset + files.length > batch.p_total) throw bad('Invalid photo batch')
+  const args = { ...batch, p_offset: offset }
+  const probe = await admin.rpc('cargo_photo_stage_v1', { ...args, p_photos: [] })
+  if (probe.error) throw probe.error
+  const end = offset + files.length
+  const ack = { photo_batch: batch.p_batch, next_offset: end }
+  if (probe.data?.next_offset === end) return ack // Response was lost after that part was recorded.
+  if (probe.data?.next_offset !== offset || probe.data?.item_id) throw new Fail(409, 'Photo batch incomplete')
+  if (!offset) await expirePhotoBatch(admin)
+  const up = await uploadPhotos(admin, form, prefix, true)
+  const { data, error } = await admin.rpc('cargo_photo_stage_v1', { ...args, p_photos: up.photos })
+  // Each simultaneous request has its own new UUID paths. Only remove a
+  // known loser, never remove on a timeout that might have followed a commit.
+  if (data?.duplicate || error?.code === 'P0001') await admin.storage.from(BUCKET).remove(up.paths)
+  if (error) throw error
+  if (data?.next_offset !== end) throw new Fail(409, 'Photo batch incomplete')
+  return ack
+}
+
 // Goods received at the load's origin (Dubai, China or USA). The action keeps
 // its first name, dubai_receive, for the Staff Console already in use.
 async function originReceive(admin: any, staff: any, can: Caps, form: FormData) {
@@ -1763,6 +1812,11 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   // notice per parcel (receive_summary sends one at the end), and a number
   // registered in advance for someone else is held until staff choose.
   const bulk = YES.has(text(form.get('bulk')).toLowerCase())
+  const staging = form.get('action') === 'receive_photo_batch'
+  const batched = staging || form.has('photo_batch') || form.has('photo_total') || form.has('photo_offset')
+  const photoBatch = batched ? uuid(form.get('photo_batch'), 'Photo batch') : null
+  const photoTotal = batched ? wholeNumber(form.get('photo_total'), 'Photos', MAX_ORIGIN_PHOTOS) : 0
+  if (batched && (!photoTotal || bulk || (!staging && (form.has('photos') || form.has('photo_offset'))))) throw bad('Invalid photo batch')
   const prealertOk = YES.has(text(form.get('prealert_ok')).toLowerCase())
   const session = bulk ? sessionId(form.get('session')) : null
   if (bulk && (!session || !tracking)) throw bad('A scan session and tracking number are required for bulk receive')
@@ -1780,7 +1834,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     gc ? findCustomer(admin, gc) : null,
   ])
   const seen = readResult(prior)
-  if (seen) throw new Fail(409, 'This parcel was already received.', { code: 'duplicate_parcel', parcel: seen })
+  if (seen && (!batched || staging)) throw new Fail(409, 'This parcel was already received.', { code: 'duplicate_parcel', parcel: seen })
   const prealert = readResult(announced)
   let customer: any = null
   if (rawGc) {
@@ -1798,34 +1852,65 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   if (label.length > 120) throw bad('Customer name must be at most 120 characters')
   const reviewedOwner = cleanGc(form.get('prealert_gc'))
   const confirmed = Boolean(prealertOk && reviewedOwner && prealert && reviewedOwner === cleanGc(prealert.customer.gc_code))
-  if (prealert && !confirmed && !(customer && String(customer.id) === String(prealert.customer.id))) {
+  if (!seen && prealert && !confirmed && !(customer && String(customer.id) === String(prealert.customer.id))) {
     throw new Fail(409, 'This parcel was registered in advance for another customer.', {
       code: 'prealert_other_customer', tracking_number: tracking, owner: { gc_code: prealert.customer.gc_code ?? null, name: prealert.customer.name ?? null },
     })
   }
 
-  const rate = await listedPrice(admin, customer?.id ?? null, origin, mode, type)
-
   const review = tracking ? scanEvidence(form,gc,readMethod) : null
-  const up = await uploadPhotos(admin, form, `cargo/${loadId}/${origin}/${receivedOn}`, false)
-  const { data, error } = await admin.rpc(tracking ? 'cargo_receive_reviewed_v1' : 'cargo_receive_line_v2', {
+  const prefix = `cargo/${loadId}/${origin}/${receivedOn}`
+  const batch: PhotoBatch | null = photoBatch && photoTotal ? {
+    p_batch: photoBatch, p_actor: staff.id, p_load_id: loadId, p_total: photoTotal,
+    p_binding: { origin, received_on: receivedOn, customer_id: customer?.id ?? null, gc_code: gc, label, item_type: type,
+      tracking, boxes, pieces, weight: dubaiKg, cbm, carrier, read_method: readMethod, stickers: wantStickers,
+      review, prealert_gc: reviewedOwner, prealert_ok: prealertOk },
+  } : null
+  if (staging && batch) return savePhotoPart(admin, form, batch, prefix)
+  if (seen && batch) {
+    // A tracked receipt can already exist when only its final response was lost.
+    const previous = await admin.rpc('cargo_photo_stage_v1', { ...batch, p_offset: 0, p_photos: [] })
+    if (previous.error) throw previous.error
+    if (!previous.data?.item_id) throw new Fail(409, 'This parcel was already received.', { code: 'duplicate_parcel', parcel: seen })
+  }
+  const rate = await listedPrice(admin, customer?.id ?? null, origin, mode, type)
+  const args = {
     ...(tracking ? { p_review: review, p_prealert_id: prealert?.id ?? null, p_confirmed: confirmed } : {}),
-    p_load_id: loadId, p_customer_id: customer?.id ?? null, p_gc_code: gc, p_label: label, p_item_type: type,
+    p_customer_id: customer?.id ?? null, p_gc_code: gc, p_label: label, p_item_type: type,
     p_boxes: boxes, p_pieces: pieces, p_dubai_weight_kg: dubaiKg, p_cbm: cbm, p_received_on: receivedOn,
-    p_photos: up.photos, p_rate_usd_per_kg: rate, p_actor: staff.id,
-    p_tracking: tracking, p_carrier: carrier, p_read_method: readMethod,
-    // The scan's id stays with the parcel: its summary counts exactly the parcels of the scan.
+    p_rate_usd_per_kg: rate, p_tracking: tracking, p_carrier: carrier, p_read_method: readMethod,
     ...(session ? { p_session: session } : {}),
-  })
-  if (error) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw error }
-  const item = Array.isArray(data) ? data[0] : data
-  if (!item?.id) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw new Error('cargo_receive_line_v2 returned no row') }
-  const receipt = { boxes, pieces, photos: up.paths.length, tracking }
+  }
+  let item: any, count: number
+  if (batch) {
+    const { data, error } = await admin.rpc('cargo_photo_receive_v1', { ...batch, p_args: args })
+    if (error) throw error
+    if (!data?.item?.id || data.item.load_id !== loadId || typeof data.replayed !== 'boolean') throw new Error('Photo receipt missing')
+    item = data.item
+    count = batch.p_total
+    if (data.replayed) return {
+      replayed: true, item: itemOut(item, can), load: loadOut(load, can), tracking_number: tracking,
+      whatsapp_text: whatsappText('dubai', load, item, { boxes, pieces, photos: count, tracking }),
+      customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null } : null,
+    }
+  } else {
+    const up = await uploadPhotos(admin, form, prefix, false)
+    const { data, error } = await admin.rpc(tracking ? 'cargo_receive_reviewed_v1' : 'cargo_receive_line_v2', {
+      ...args, p_load_id: loadId, p_photos: up.photos, p_actor: staff.id,
+    })
+    item = Array.isArray(data) ? data[0] : data
+    if (error || !item?.id) {
+      if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths)
+      throw error || new Error('cargo_receive_line_v2 returned no row')
+    }
+    count = up.paths.length
+  }
+  const receipt = { boxes, pieces, photos: count, tracking }
   const note = bulk
     ? { linked: Boolean(customer?.auth_user_id), queued: false, deferred: true }
-    : await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:${crypto.randomUUID()}`, 'cargo_dubai_received',
+    : await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:${batch?.p_batch || crypto.randomUUID()}`, 'cargo_dubai_received',
       `کاڵاکانت لە ${ORIGIN_KU[origin]} وەرگیران`,
-      [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(type), `${boxes} کارتۆن`, `${pieces} دانە`, up.paths.length ? `${up.paths.length} وێنە` : null, tracking ? iso(tracking) : null].filter(Boolean).join(' · '))
+      [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(type), `${boxes} کارتۆن`, `${pieces} دانە`, count ? `${count} وێنە` : null, tracking ? iso(tracking) : null].filter(Boolean).join(' · '))
   // The goods are received either way; if the stickers fail, they can be printed from the line.
   let stickerSetOut: any = null, stickersFailed = false
   if (wantStickers) {
@@ -1835,7 +1920,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   // The number was registered for another customer: the goods go where staff said, and the number stays waiting for review.
   const prealertOut = prealert ? { id: prealert.id, matched: Boolean(customer && String(customer.id) === String(prealert.customer.id)),
     owner: { gc_code: prealert.customer.gc_code, name: prealert.customer.name } } : null
-  await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, origin, mode, gc_code: gc, item_type: type, boxes, pieces, photos: up.paths.length, tracking, read_method: tracking ? readMethod : null, stickers: stickerSetOut ? stickerCount - (tracking ? 1 : 0) : 0,
+  await audit(admin, staff, 'dubai_received', item.id, { load_id: loadId, origin, mode, gc_code: gc, item_type: type, boxes, pieces, photos: count, tracking, read_method: tracking ? readMethod : null, stickers: stickerSetOut ? stickerCount - (tracking ? 1 : 0) : 0,
     ...(prealertOut ? { prealert: prealertOut.matched ? 'matched' : 'other_customer' } : {}), ...(bulk ? { bulk: true, session } : {}) })
   return {
     prealert: prealertOut,
@@ -2081,7 +2166,10 @@ async function deleteItem(admin: any, staff: any, can: Caps, body: any) {
     if (rm?.error) console.error('cargo-loads notice cleanup failed', rm.error.message)
   }
   const paths = [...photoPaths(item.dubai_photos), ...photoPaths(item.erbil_photos)]
-  if (paths.length) { const rm = await admin.storage.from(BUCKET).remove(paths); if (rm?.error) console.error('cargo-loads photo cleanup failed', rm.error.message) }
+  for (const part of chunks(paths, 100)) {
+    const rm = await admin.storage.from(BUCKET).remove(part)
+    if (rm?.error) console.error('cargo-loads photo cleanup failed', rm.error.message)
+  }
   await audit(admin, staff, 'line_deleted', id, { load_id: item.load_id, customer_label: item.customer_label, item_type: item.item_type })
   return { deleted: id }
 }
@@ -3017,6 +3105,7 @@ Deno.serve(async (req) => {
     if (type.startsWith('multipart/form-data')) {
       const form = await req.formData()
       const action = text(form.get('action'))
+      if (action === 'receive_photo_batch') return json(req, { ok: true, ...(await originReceive(admin, staff, can, form)) })
       if (action === 'dubai_receive' || action === 'receive') return json(req, { ok: true, ...(await originReceive(admin, staff, can, form)) })
       if (action === 'erbil_register_line') return json(req, { ok: true, ...(await registerErbilLine(admin, staff, can, form)) })
       if (action === 'erbil_arrive') return json(req, { ok: true, ...(await erbilArrive(admin, staff, can, form)) })
