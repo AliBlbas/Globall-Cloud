@@ -272,6 +272,45 @@ await check('a temporary script failure can recover only the exact deployed byte
   assert.equal(original,20,'a single original call per request');
 });
 
+await check('only version-matched staff cargo scripts can recover a transient 404', async () => {
+  const edge = await freshMiddleware();
+  const site = 'https://globallcloud.com';
+  const paths = ['/gc-staff-cargo-loads-20261211.js', '/gc-cargo-sections-20261213.js'];
+  const bytes = 'window.cargoFixture=true;', version = fingerprint(bytes);
+  let stale = false, reads = 0;
+  const env = { ASSETS: { fetch: async request => {
+    if (typeof request === 'string') {
+      assert.equal(request, site + '/asset-versions.json');
+      return Response.json(Object.fromEntries(paths.map(p => [p,version])));
+    }
+    reads++;
+    assert.ok(paths.some(p => request.url === site + p));
+    assert.deepEqual([...request.headers], [['accept-encoding','identity']]);
+    return new Response(stale ? 'wrong file' : bytes, {headers:{'content-type':'text/javascript'}});
+  }}};
+  const get = path => edge.onRequest({ env, request: new Request(site + path),
+    next: async () => new Response('missing', { status:404 }) });
+  for (const path of paths) {
+    for (const query of ['?v='+version, '?v='+version+'&gc_asset_retry=1']) {
+      const r = await get(path+query);
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('x-gc-asset-recovered'), '1');
+      assert.equal(await r.text(), bytes);
+    }
+    for (const query of ['', '?v=0000000000000000', '?v='+version+'&other=1']) {
+      const r = await get(path+query);
+      assert.equal(r.status, 404);
+      assert.equal(await r.text(), 'missing');
+    }
+  }
+  assert.equal(reads,4);
+  stale = true;
+  const failure = await get(paths[0]+'?v='+version);
+  assert.equal(failure.status,404);
+  noStorage(failure);
+  assert.equal(await failure.text(),'missing');
+});
+
 // The real build, run in a scratch copy so the repository's public/ is untouched.
 await check('the real build fingerprints every versioned asset and writes the list the edge reads', () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'gc-build-'));

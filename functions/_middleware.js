@@ -134,11 +134,14 @@ const longCache = async (context, url, response) => {
   return versions[url.pathname] === requested[0] ? { 'cache-control': LONG_CACHE } : NO_STORAGE;
 };
 
-// During a Pages rollout a script can briefly return a gateway error. Read
+// During a Pages rollout a script can briefly return a gateway error, or a
+// critical cargo file can be missing on the first request. Read
 // one clean copy from this deployment's static binding. Never repeat a data
 // request, follow a redirect, forward a cookie or serve a different version.
 const recoverScript = async (context, url, failed) => {
-  if (![500,502,503,504].includes(failed.status) ||
+  const cargoMissing = failed.status === 404 &&
+    (url.pathname === '/gc-staff-cargo-loads-20261211.js' || url.pathname === '/gc-cargo-sections-20261213.js');
+  if ((!cargoMissing && ![500,502,503,504].includes(failed.status)) ||
       !/^\?v=[0-9a-f]{16}(?:&gc_asset_retry=1)?$/.test(url.search) ||
       context.request.headers.has('range') || !context.env?.ASSETS?.fetch) return failed;
   try {
@@ -283,7 +286,7 @@ export async function onRequest(context) {
   }
   if (context.request.method === 'GET' && /^\/(?:(?:app|bundles)\/)?[\w.-]+\.js$/.test(path)) {
     const initial = await context.next();
-    const script = initial.status >= 500 ? await recoverScript(context, url, initial) : initial;
+    const script = initial.status >= 500 || initial.status === 404 ? await recoverScript(context, url, initial) : initial;
     return withSecurityHeaders(script, await longCache(context, url, script));
   }
   const response = await context.next();

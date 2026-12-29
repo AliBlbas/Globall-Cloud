@@ -982,13 +982,67 @@
     });
   };
 
-  // کارگۆ (land, air and sea loads) lives in its own deferred module; wait briefly if it is still loading.
+  // The async controller can get here before the two deferred cargo scripts.
+  // Share a single recovery per missing file across the dashboard and tab changes.
+  const cargoLoadsFile = {
+    path: '/gc-staff-cargo-loads-20261211.js', marker: 'staff-cargo-loads',
+    ready: () => typeof window.gcCargoKit?.api === 'function', attempts: 0,
+  };
+  const cargoSectionsFile = {
+    path: '/gc-cargo-sections-20261213.js', marker: 'cargo-sections',
+    ready: () => typeof window.gcCargoSections?.render === 'function', attempts: 0,
+  };
+  const cargoFilesError = 'فایلەکانی بەشەکە هێشتا ئامادە نین. دووبارە هەوڵ بدەرەوە.';
+
+  async function recoverCargoFile(file) {
+    const until = Date.now() + 6000; // Finish before the tab watchdog.
+    // A stalled defer can itself hold DOMContentLoaded. Reserve time for
+    // recovery even then, while giving a healthy original a head start.
+    while (!file.ready() && document.readyState !== 'complete' &&
+           !window.performance?.getEntriesByType?.('navigation')[0]?.domContentLoadedEventStart &&
+           !window.__gcStaffEnhancementsLoading && !window.__gcStaffEnhancementsLoaded &&
+           Date.now() < until - 3000) {
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    if (file.ready()) return;
+    // Preserve the page's version and only retry the two local script URLs.
+    const original = document.querySelector('script[defer][data-gc-' + file.marker + '="1"][src]');
+    if (!original) return;
+    const url = new URL(original.src);
+    if (url.origin !== location.origin || url.pathname !== file.path || url.username || url.password ||
+        url.hash || !/^\?v=[a-f0-9]{16}$/.test(url.search)) return;
+    url.searchParams.set('gc_asset_retry', String(++file.attempts));
+    await new Promise(resolve => {
+      const script = document.createElement('script');
+      const originalLoaded = () => { if (file.ready()) finish(); };
+      const finish = () => {
+        clearTimeout(timer);
+        original.removeEventListener('load', originalLoaded);
+        script.onload = script.onerror = null;
+        script.remove();
+        resolve();
+      };
+      const timer = setTimeout(finish, Math.max(0, until - Date.now()));
+      original.addEventListener('load', originalLoaded);
+      script.onload = script.onerror = finish;
+      if (original.integrity) script.integrity = original.integrity;
+      script.src = url.href;
+      document.head.appendChild(script);
+    });
+  }
+
+  function ensureCargoFile(file) {
+    if (file.ready()) return;
+    if (!file.pending) file.pending = recoverCargoFile(file).finally(() => { file.pending = null; });
+    return file.pending;
+  }
+
   async function renderLoadsModule() {
     const renderId = activeTabLoadId;
-    const start = Date.now();
-    while (typeof window.gcStaffLoadsRender !== 'function' && Date.now() - start < 8000) await new Promise(r => setTimeout(r, 80));
-    if (renderId !== activeTabLoadId || state.tab !== 'loads') return;
-    if (typeof window.gcStaffLoadsRender !== 'function') throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
+    const actor = state.staff;
+    if (!cargoLoadsFile.ready()) await ensureCargoFile(cargoLoadsFile);
+    if (renderId !== activeTabLoadId || state.tab !== 'loads' || state.staff !== actor) return;
+    if (!cargoLoadsFile.ready() || typeof window.gcStaffLoadsRender !== 'function') throw new Error(cargoFilesError);
     await window.gcStaffLoadsRender();
   }
 
@@ -996,13 +1050,14 @@
   // Dashboard totals and branch navigation both open this one directory.
   async function renderCargoSection(tab, force=false) {
     const renderId = activeTabLoadId;
-    const start = Date.now();
-    while (typeof window.gcCargoSections?.render !== 'function' && Date.now() - start < 8000) await new Promise(r => setTimeout(r, 80));
-    if (renderId !== activeTabLoadId || state.tab !== tab) return;
-    if (tab.startsWith('wh-')) { try { localStorage.setItem('gcWarehousePlace', tab.slice(3)); } catch { /* private mode */ } }
-    if (typeof window.gcCargoSections?.render !== 'function') {
-      throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
+    const actor = state.staff;
+    if (!cargoLoadsFile.ready() || !cargoSectionsFile.ready()) {
+      await Promise.all([ensureCargoFile(cargoLoadsFile), ensureCargoFile(cargoSectionsFile)]);
     }
+    if (renderId !== activeTabLoadId || state.tab !== tab || state.staff !== actor) return;
+    // A successful HTTP response alone does not guarantee that the script ran.
+    if (!cargoLoadsFile.ready() || !cargoSectionsFile.ready()) throw new Error(cargoFilesError);
+    if (tab.startsWith('wh-')) { try { localStorage.setItem('gcWarehousePlace', tab.slice(3)); } catch { /* private mode */ } }
     await window.gcCargoSections.render(tab, { force, warehouses: renderWarehouses,
       history:()=>renderShipments({back:()=>loadTab('shipments'),status:'all'})
     });
@@ -1018,21 +1073,21 @@
     // dashboard cards. The promise belongs to this tab and staff identity.
     let loadRead;
     const cargo = async path => {
-      const started = Date.now();
-      while (current() && !window.gcCargoKit?.api && Date.now() - started < 8000) await new Promise(r=>setTimeout(r,80));
+      if (current() && !window.gcCargoKit?.api) await ensureCargoFile(cargoLoadsFile);
       if (!current() || !window.gcCargoKit?.api) throw new Error('لیستی بارەکان بار نەبوو.');
       return window.gcCargoKit.api(path);
     };
-    const readLoads = () => {
-      if (loadRead) return loadRead;
+    const readLoads = (allowRetry=false) => {
       const retry = results.shipments.status === 'rejected';
+      // A late-mounting board shares the initial failure as well as success.
+      // Only another interaction with that board can start a fresh attempt.
+      if (loadRead && !(allowRetry && retry)) return loadRead;
       if (retry) finish('shipments',{status:'pending'});
       loadRead = cargo('?view=loads').then(reply => {
         if (!Array.isArray(reply?.loads)) throw new Error('لیستی بارەکان بار نەبوو.');
         if (retry) finish('shipments',{status:'fulfilled',value:reply});
         return reply;
       }).catch(reason=>{
-        loadRead=null;
         if (retry) finish('shipments',{status:'rejected',reason});
         throw reason;
       });

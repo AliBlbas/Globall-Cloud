@@ -13,7 +13,6 @@
    * by the cargo-loads Edge Function; this module only shows what it returns.
    */
   if (window.__gcStaffCargoLoads20261211) return;
-  window.__gcStaffCargoLoads20261211 = true;
 
   const SUPABASE_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
@@ -2831,4 +2830,5 @@
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,
     typesFor: (origin, mode) => typesFor(origin, mode), suggestCode, allRoutes, routeText,
   });
+  window.__gcStaffCargoLoads20261211 = true;
 })();
