@@ -208,10 +208,18 @@
       if (response.status === 409 && payload?.code === 'shipment_changed') {
         throw new Error('زانیاریی بارەکە گۆڕاوە. پێش پاشەکەوتکردن دووبارە بیکەرەوە و بیپشکنە.');
       }
-      if (!response.ok) throw new Error(errorText(payload.error || payload.message || payload, `HTTP ${response.status}`));
+      if (!response.ok) {
+        const error = new Error(errorText(payload?.error || payload?.message || payload, `HTTP ${response.status}`));
+        if (base === FN.account) {
+          error.status = response.status;
+          if (typeof payload?.code === 'string') error.code = payload.code;
+        }
+        throw error;
+      }
       return payload;
     } catch (err) {
       if (err?.name === 'AbortError') throw new Error('سێرڤەر لە ماوەی کاتی دیاریکراودا وەڵامی نەدا. تکایە دووبارە هەوڵ بدە.');
+      if (base === FN.account && err instanceof Error && Number.isInteger(err.status)) throw err;
       throw new Error(errorText(err, 'Data service error'));
     } finally {
       clearTimeout(timer);
@@ -5241,15 +5249,16 @@
       } catch(error) { toast(error.message,'bad'); }
       finally { this.disabled = false; }
     };
-    if (isSuperAdmin()) {
+    const managerRole = state.staff?.role
+    if (managerRole==='admin' || managerRole==='super_admin') {
       const anchor = document.getElementById('gcStaffControls')
       const staffId = state.staff.id
       const current = () => renderId===activeTabLoadId && state.tab==='settings' &&
-        staffId===state.staff?.id && isSuperAdmin() && anchor.isConnected
+        staffId===state.staff?.id && managerRole===state.staff?.role && anchor.isConnected
       const mount = async () => {
         try {
           const {mountStaffAccess} = await import('/gc-staff-access.js?v=20261221-delivery-1')
-          if (current()) mountStaffAccess({anchor,client:state.client,staffId,account,current})
+          if (current()) mountStaffAccess({anchor,client:state.client,staffId,managerRole,account,current})
         } catch {
           if (!current()) return
           const button = document.createElement('button')

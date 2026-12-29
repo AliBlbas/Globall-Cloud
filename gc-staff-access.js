@@ -43,6 +43,7 @@ const messages = {
     dayAgain:["ژماردنەوە پێویستە","تلزم إعادة الجرد","Recount required"],
   staff:['ستاف و دەسەڵاتەکان','الموظفون والصلاحيات','Staff and access'],
   directory:['بەڕێوەبردنی ستاف','إدارة الموظفين','Manage staff'],
+  adminPolicy:['دەتوانیت ستاف زیاد بکەیت و دەستکاری ستاف و ئەدمینەکانی تر بکەیت. هەژماری سوپەر ئەدمین پارێزراوە.','يمكنك إضافة الموظفين وتعديل حساباتهم وحسابات المشرفين الآخرين. حسابات المشرف العام محمية.','You can add staff and edit staff and other admins. Super Admin accounts are protected.'],
   policy:['لیستەکە ڕۆڵی کاریی ئەندامانی ستاف پیشان دەدات. پێداچوونەوەی خاوەن‌سیستەم پێویستی بە پشتڕاستکردنەوەی دوو هەنگاوی هەیە و گۆڕانکارییەکانی تۆمار دەکرێن.','يعرض الدليل أدوار الموظفين التشغيلية. تتطلب مراجعة مالك النظام تحققاً بخطوتين وتُسجّل التغييرات التي يجريها.','The directory shows staff roles. The system owner’s access review requires two-factor authentication and records each change.'],
   owner:['خاوەن‌سیستەم','مالك النظام','System owner'],
   ownerInfo:['بەڕێوەبردنی دەسەڵاتی سوپەر ئەدمین و پێداچوونەوە بە مێژووی گۆڕانکارییەکان.','إدارة صلاحيات المشرفين العامين ومراجعة سجل التغييرات.','Manage Super Admin access and review the change history.'],
@@ -91,7 +92,24 @@ const messages = {
   newStaff:['زیادکردنی ستاف','إضافة موظف','Add staff'],
   edit:['دەستکاری','تعديل','Edit'],
   save:['پاشەکەوتکردن','حفظ','Save changes'],
-  search:['گەڕان بە ناو، ڕۆڵ یان لق','البحث بالاسم أو الدور أو الفرع','Search by name, role or branch'],
+  search:['گەڕان بە ناو، ئیمەیڵ، ڕۆڵ یان لق','البحث بالاسم أو البريد أو الدور أو الفرع','Search by name, email, role or branch'],
+  existing:['ئەم ئیمەیڵە پێشتر لە لیستی ستافە. هەژمارەکە بپشکنە یان ئیمەیڵێکی تر بنووسە.','هذا البريد موجود في قائمة الموظفين. راجع الحساب أو أدخل بريداً آخر.','This email is on the staff list. Check the existing account or enter a different email.'],
+  viewStaff:['بینینی هەژمارەکە','عرض الحساب','View staff account'],
+  otherLogin:['ئەم ئیمەیڵە پێشتر بۆ هەژمارێکی تر تۆمار کراوە. ئیمەیڵێکی جیای کار بۆ ستاف بنووسە.','هذا البريد مسجل لحساب آخر. أدخل بريد عمل منفصلاً للموظف.','This email is registered to another account. Enter a separate work email for this staff member.'],
+  customerEmail:['ئەم ئیمەیڵە لە لیستی کڕیارانە. بۆ ستاف ئیمەیڵێکی جیای کار بنووسە.','هذا البريد في سجل العملاء. أدخل بريد عمل منفصلاً للموظف.','This email is in the customer directory. Enter a separate staff email.'],
+  invalidEmail:['ئیمەیڵێکی دروستی کار بنووسە.','أدخل بريد عمل صالحاً.','Enter a valid work email.'],
+  weakPassword:['وشەیەکی نهێنیی بەهێزتر بە لانیکەم 12 پیت بنووسە.','أدخل كلمة مرور أقوى تتضمن 12 حرفاً على الأقل.','Choose a stronger password of at least 12 characters.'],
+  checkFields:['ناو، ڕۆڵ و لقەکە بپشکنە.','راجع الاسم والدور والفرع.','Check the name, role and branch.'],
+  limited:['داواکاری زۆرە. کەمێک چاوەڕێ بکە و دووبارە هەوڵ بدەرەوە.','طلبات كثيرة. انتظر قليلاً ثم حاول مرة أخرى.','Too many requests. Wait a little before trying again.'],
+  inviteBlocked:['ناردنی بانگهێشت بۆ ئەم ئیمەیڵە ڕێگەپێدراو نییە. ڕێکخستنی ئیمەیڵ بپشکنە.','إرسال الدعوة إلى هذا البريد غير متاح. راجع إعدادات البريد.','Invitations to this address are unavailable. Check the email settings.'],
+  staffSession:['چوونەژوورەوە و دەسەڵاتی بەڕێوەبردنی ستاف بپشکنە.','تحقق من تسجيل الدخول وصلاحية إدارة الموظفين.','Check your sign-in and staff management access.'],
+  editDenied:['ڕێگەی ئەم گۆڕانکارییەت نییە. لیستەکە نوێ بکەرەوە.','لا تملك صلاحية هذا التغيير. حدّث القائمة.','You cannot make this change. Refresh the staff list.'],
+  created:['هەژماری ستاف دروست کرا.','تم إنشاء حساب الموظف.','Staff account created.'],
+  invited:['هەژماری ستاف دروست کرا و بانگهێشتەکە نێردرا.','تم إنشاء حساب الموظف وإرسال الدعوة.','Staff account created and invitation sent.'],
+  found:['ئەم ئیمەیڵە لە لیستی ستافە. ناو و دەسەڵاتەکان بپشکنە.','هذا البريد موجود في قائمة الموظفين. راجع الاسم والصلاحيات.','This email is on the staff list. Check the name and access.'],
+  savedRefresh:['هەژمارەکە دروست کرا. بۆ بینینی لیستەکە نوێی بکەرەوە.','تم إنشاء الحساب. حدّث القائمة لعرضه.','The account was created. Refresh the list to see it.'],
+  staffUnknown:['زیادکردنی ستاف پشتڕاست نەکراوەتەوە. «نوێکردنەوە» دابگرە بۆ پشکنینی لیستەکە. داواکارییەکە دووبارە نانێردرێت.','لم نتأكد من إضافة الموظف. اضغط على «تحديث» لفحص القائمة دون إعادة إرسال الطلب.','Staff creation is unconfirmed. Refresh to check the list without resending the request.'],
+  incomplete:['هەژماری چوونەژوورەوە دروست کرا، زیادکردن بۆ ستاف پشتڕاست نەکراوەتەوە. لیستەکە نوێ بکەرەوە. ئەگەر نەبوو، پەیوەندی بە پشتگیری بکە.','تم إنشاء حساب الدخول ولم تتأكد إضافته للموظفين. حدّث القائمة وتواصل مع الدعم إذا لم يظهر.','The login was created, but staff access is unconfirmed. Refresh the list and contact support if the entry is missing.'],
   fullName:['ناوی تەواو','الاسم الكامل','Full name'],
   email:['ئیمەیڵی چوونەژوورەوە','بريد تسجيل الدخول','Sign-in email'],
   role:['ڕۆڵ','الدور','Role'],
@@ -133,9 +151,16 @@ const locale = el => {
 const options = (list,value) => list.map(key=>`<option value="${esc(key)}"${key===value?' selected':''}>${t(key)}</option>`).join('')
 const roles = ['operations','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','delivery','driver','accountant','finance','admin']
 const branches = ['all','erbil','dubai','china','uae']
+const loginEmail = value => String(value || '').trim().toLowerCase()
+const createIssues = new Map([
+  ['staff_exists','existing'], ['staff_email_taken','otherLogin'], ['staff_customer_email','customerEmail'],
+  ['staff_email_invalid','invalidEmail'], ['staff_password','weakPassword'], ['staff_fields','checkFields'],
+  ['staff_rate_limit','limited'], ['staff_invite_blocked','inviteBlocked']
+])
 
-export function mountStaffAccess({anchor,client,staffId,account,current}) {
-  if (!staffId || !current()) return
+export function mountStaffAccess({anchor,client,staffId,managerRole,account,current}) {
+  if (!staffId || !current() || !['admin','super_admin'].includes(managerRole)) return
+  const canReview = managerRole==='super_admin'
   const events = new AbortController()
   let closed = false, revision = 0, dialog, returnTo, sub, authority = 'standard'
   let details = null, lease, directory = [], pending, busy = false
@@ -219,6 +244,7 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
     if (!valid(version)) throw Error('stale')
   }
   async function command(version,name,fields={}) {
+    if (!canReview) throw Error('unavailable')
     await checkIdentity(version)
     const controller = new AbortController()
     pending = controller
@@ -241,7 +267,7 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
     const label = authority==='active' ? 'review' : authority
     anchor.hidden = false
     anchor.innerHTML = `<div class="ga-callout">
-      <div><h3>${t('staff')}</h3><p>${t('policy')}</p></div>
+      <div><h3>${t('staff')}</h3><p>${t(canReview?'policy':'adminPolicy')}</p></div>
       <button class="ga-btn" type="button" id="openStaffManager">${t('directory')}</button>
     </div>${personal ? `<div class="ga-callout ga-personal" id="gcOwnerAccess">
       <div><h3>${t('owner')}</h3><p>${t(authority==='recovery'?'recovery':'ownerInfo')}</p></div>
@@ -255,6 +281,7 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
   }
   async function probe() {
     resetReview()
+    if (!canReview) return renderEntry()
     const version = revision
     try {
       const result = await command(version,'status')
@@ -313,44 +340,60 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
     screen('problem','staff',`<p role="alert">${t(key)}</p>`,action('refresh','refresh'))
     on('refresh',retry)
   }
-  async function showDirectory(message='') {
+  async function showDirectory(message='',email='') {
     if (!alive()) return
     resetReview()
     const version = revision
+    const confirmed = message==='created' || message==='invited'
+    const missing = confirmed ? 'savedRefresh' : message==='incomplete' ? 'incomplete' : 'staffUnknown'
+    const retry = () => showDirectory(message,email)
     loading('directory')
     try {
       await checkIdentity(version)
       const data = await account('staff')
       await checkIdentity(version)
       if (!Array.isArray(data.items)) throw Error('directory')
+      // A manager may have been reassigned since Settings was opened.
+      const me = data.items.find(p=>p.id===staffId)
+      if (data.scope==='self' || me?.role!==managerRole || me.is_active!==true || me.active===false) {
+        return problem('staffSession',()=>showDirectory())
+      }
       directory = data.items
-      directoryView(message)
-    } catch { if (valid(version)) problem('failed',()=>showDirectory()) }
+      if (email && !directory.some(p=>loginEmail(p.email)===email)) {
+        return problem(missing,retry)
+      }
+      directoryView(email && !confirmed ? 'found' : message,email)
+    } catch {
+      if (valid(version)) problem(email?missing:'failed',retry)
+    }
   }
-  function staffRow(person,controls) {
+  function staffRow(person,controls,showEmail=false) {
     const label = person.full_name || person.name
     const shortId = String(person.id || '').slice(-8)
     const active = (person.is_active ?? person.active)===true && person.active!==false
     return `<article class="ga-row"><div class="ga-summary">
       <div><strong>${bdi(label || person.id)}</strong>
         ${label && shortId ? `<small class="ga-id"><bdi dir="ltr">#${esc(shortId)}</bdi></small>` : ''}
+        ${showEmail && person.email ? `<p>${bdi(person.email)}</p>` : ''}
         <p>${t(person.role)} · ${t(person.branch || 'all')}</p></div>
       <span class="ga-status${active?'':' ga-off'}">${t(active?'active':'inactive')}</span></div>
       <div class="ga-actions">${controls}</div></article>`
   }
-  function directoryView(message='') {
+  function directoryView(message='',email='') {
     screen('directory','directory',`${message?`<p class="ga-good" role="status">${t(message)}</p>`:''}
       <input id="staffQ" type="search" aria-label="${t('search')}" placeholder="${t('search')}" autocomplete="off">
       <div id="staffRows" class="ga-rows"></div>`,
       `<button class="ga-btn ga-primary" type="button" id="newStaffBtn">${t('newStaff')}</button>`)
     const search = dialog.querySelector('#staffQ')
+    search.value = email
     const list = dialog.querySelector('#staffRows')
     const draw = () => {
       const q = search.value.trim().toLowerCase()
       list.innerHTML = directory.map((person,i)=>{
-        if (q && ![person.full_name,person.role,person.branch,t(person.role),t(person.branch)].join(' ').toLowerCase().includes(q)) return ''
+        if (q && (q===email ? loginEmail(person.email)!==email :
+          ![person.full_name,person.email,person.role,person.branch,t(person.role),t(person.branch)].join(' ').toLowerCase().includes(q))) return ''
         const allowed = person.id!==staffId && roles.includes(person.role)
-        return staffRow(person, allowed ? action('edit-'+i,'edit') : `<small>${t('protected')}</small>`)
+        return staffRow(person, allowed ? action('edit-'+i,'edit') : `<small>${t('protected')}</small>`,true)
       }).join('') || `<p>${t('empty')}</p>`
     }
     search.oninput = draw
@@ -368,7 +411,10 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
     const formId = editing ? 'editStaff' : 'staffForm'
     screen('staff-form',editing?'edit':'newStaff',`<form id="${formId}" class="ga-form" autocomplete="off">
       <label>${t('fullName')}<input name="full_name" dir="auto" maxlength="160" required value="${esc(person?.full_name)}"></label>
-      ${editing?'':`<label>${t('email')}<input type="email" dir="ltr" name="email" required></label>`}
+      ${editing?'':`<label>${t('email')}<input type="email" dir="ltr" name="email" maxlength="254"
+          autocapitalize="none" spellcheck="false" aria-describedby="gcStaffEmailHint" required></label>
+        <div class="ga-email-issue" hidden><p class="ga-warn" role="alert" id="gcStaffEmailHint"></p>
+          ${action('existing','viewStaff')}</div>`}
       <div class="ga-pair">
         <label>${t('role')}<select name="role">${options(roles,person?.role)}</select></label>
         <label>${t('branch')}<select name="branch">${options(branches,person?.branch || 'all')}</select></label>
@@ -380,37 +426,91 @@ export function mountStaffAccess({anchor,client,staffId,account,current}) {
     on('cancel',()=>directoryView())
     const form = dialog.querySelector('form')
     const pass = form.elements.password
-    if (pass) form.elements.send_invite.onchange = () => {
-      const invite = form.elements.send_invite.value==='invite'
-      pass.value = ''
-      pass.disabled = pass.parentElement.hidden = invite
+    const email = form.elements.email
+    const duplicate = () => directory.some(p=>p.email && loginEmail(p.email)===loginEmail(email.value))
+    const submitButton = dialog.querySelector('button[type=submit]')
+    function emailIssue(key) {
+      const panel = form.querySelector('.ga-email-issue')
+      panel.hidden = !key
+      panel.querySelector('p').textContent = key ? t(key) : ''
+      panel.querySelector('button').hidden = key!=='existing'
+      email.setAttribute('aria-invalid',String(!!key))
+      submitButton.disabled = !!key
+    }
+    if (!editing) {
+      on('existing',()=>showDirectory('found',loginEmail(email.value)))
+      email.oninput = () => {
+        note('')
+        emailIssue(duplicate() ? 'existing' : '')
+      }
+      form.elements.send_invite.onchange = () => {
+        const invite = form.elements.send_invite.value==='invite'
+        pass.value = ''
+        pass.disabled = pass.parentElement.hidden = invite
+        note('')
+      }
     }
     form.onsubmit = async e => {
       e.preventDefault()
-      if (busy || !valid(version) || !form.isConnected) return
+      if (busy || !valid(version) || !form.isConnected || submitButton.disabled) return
+      if (!editing && duplicate()) return emailIssue('existing')
       const data = Object.fromEntries(new FormData(form))
       if (editing) {
         data.id = person.id
         data.expected_updated_at = person.updated_at
         data.is_active = data.is_active==='active'
       } else {
+        data.email = loginEmail(data.email)
         data.send_invite = data.send_invite==='invite'
         if (data.send_invite) delete data.password
         pass.value = ''
       }
+      note('')
       lock(true)
       try {
         await checkIdentity(version)
-        await account('staff',editing?'update':'create',data)
+        const result = await account('staff',editing?'update':'create',data)
         await checkIdentity(version)
-        await showDirectory('saved')
-      } catch { if (valid(version)) problem('uncertain',()=>showDirectory()) }
+        if (editing) {
+          if (result?.id!==person.id || result.role!==data.role || result.branch!==data.branch ||
+              result.full_name!==data.full_name.trim() || result.is_active!==data.is_active) {
+            return problem('uncertain',()=>showDirectory())
+          }
+          return await showDirectory('saved')
+        }
+        const status = data.send_invite ? 'invited' : 'created'
+        const confirmed = result?.status===status && result.staff?.id && result.auth_user_id===result.staff.id &&
+          loginEmail(result.staff.email)===data.email
+        await showDirectory(confirmed?status:'staffUnknown',data.email)
+      } catch (err) {
+        if (!valid(version)) return
+        if (editing) {
+          const message = err.code==='staff_changed' ? 'changed' : err.status===403 ? 'editDenied'
+            : err.status===401 ? 'staffSession' : err.code==='staff_fields' ? 'checkFields' : 'uncertain'
+          return problem(message,()=>showDirectory())
+        }
+        // Only a definite rejection can leave the form open for corrections.
+        // A lost response may mean Auth has already created the account.
+        const issue = err.status===401 || err.status===403 ? 'staffSession'
+          : err.status>=400 && err.status<500 ? createIssues.get(err.code) : null
+        if (!issue) return await showDirectory(err.code==='staff_incomplete'?'incomplete':'staffUnknown',data.email)
+        lock(false)
+        pass.disabled = pass.parentElement.hidden = data.send_invite
+        if (['existing','otherLogin','customerEmail','invalidEmail'].includes(issue)) {
+          emailIssue(issue)
+          email.focus()
+          email.select()
+        } else {
+          note(issue)
+          if (issue==='weakPassword') pass.focus()
+        }
+      }
       finally { delete data.password }
     }
   }
 
   async function startReview(message='') {
-    if (!alive()) return
+    if (!canReview || !alive()) return
     resetReview()
     const version = revision
     loading('review')

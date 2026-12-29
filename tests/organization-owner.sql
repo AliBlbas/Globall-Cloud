@@ -78,6 +78,9 @@ end $$;
 revoke all on function public.super_admin_set_staff_role(uuid,text,text),public.super_admin_set_staff_status(uuid,boolean) from public;
 grant execute on function public.super_admin_set_staff_role(uuid,text,text),public.super_admin_set_staff_status(uuid,boolean) to authenticated;
 grant select on public.staff,public.staff_activity_log to authenticated;
+grant select,insert,update on public.staff to service_role;
+alter table public.staff enable row level security;
+create policy staff_access_select on public.staff for select to authenticated using (true);
 create temp table existing_access as select oid,relacl from pg_class where relnamespace='public'::regnamespace;
 insert into auth.users(id,email,email_confirmed_at)
   select fixture.id(n),'user'||n||'@example.test',now() from generate_series(1,9) n;
@@ -86,6 +89,29 @@ insert into public.staff(id,full_name,role,branch,email,active)
     case when n=5 then 'erbil' else 'all' end,'user'||n||'@example.test',true from generate_series(1,7) n;
 insert into auth.sessions select fixture.id(n+10),fixture.id(n),'aal2',fixture.id(n+20),null,null from generate_series(1,7) n;
 insert into auth.mfa_factors select fixture.id(n+20),fixture.id(n),'verified','totp' from unnest(array[1,2,3,5]) n;
+
+-- Start with the legacy browser grants. Staff changes must go through
+-- the account service or the existing protected owner operations.
+grant insert,update,delete on public.staff to authenticated;
+create policy staff_access_insert_admin on public.staff for insert to authenticated with check (true);
+create policy staff_access_update_admin on public.staff for update to authenticated using (true);
+create policy staff_access_delete_admin on public.staff for delete to authenticated using (true);
+\ir ../supabase/migrations/20261229112940_staff_directory_managed_writes.sql
+\ir ../supabase/migrations/20261229112940_staff_directory_managed_writes.sql
+set local role authenticated;
+select fixture.login(3);
+select fixture.check_ok((select count(*) from public.staff)=7,'the directory is still readable');
+select fixture.denied($q$update public.staff set is_active=false where id=fixture.id(1)$q$,'42501','no direct admin edit of a super admin');
+select fixture.denied($q$update public.staff set role='super_admin' where id=fixture.id(3)$q$,'42501','no direct self-promotion');
+select fixture.denied($q$insert into public.staff(id,role) values(fixture.id(8),'admin')$q$,'42501','no direct staff creation');
+select fixture.denied($q$delete from public.staff where id=fixture.id(1)$q$,'42501','no direct staff deletion');
+reset role;
+savepoint service_path;
+set local role service_role;
+insert into public.staff(id,role,active) values(fixture.id(8),'warehouse',true);
+update public.staff set branch='dubai' where id=fixture.id(8);
+select fixture.check_ok((select branch='dubai' from public.staff where id=fixture.id(8)),'account service can still create and edit staff');
+rollback to service_path;
 
 \ir ../supabase/migrations/20261219010339_owner_access_review.sql
 

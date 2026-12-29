@@ -173,18 +173,18 @@ async function getActor(req: Request) {
   const serviceClient = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
   const { data: staffRow, error: staffErr } = await serviceClient
     .from('staff')
-    .select('id,full_name,role,branch,is_active')
+    .select('id,full_name,role,branch,is_active,active')
     .eq('id', userData.user.id)
     .maybeSingle()
 
   if (staffErr) throw staffErr
-  if (!staffRow || staffRow.is_active !== true) throw responseError('Forbidden', 403, req)
+  if (!staffRow || staffRow.is_active !== true || staffRow.active === false) throw responseError('Forbidden', 403, req)
 
   const role = String(staffRow.role || '')
   const isSuperAdmin = role === 'super_admin'
   const canRead = ['admin', 'super_admin', 'accountant'].includes(role)
   const canReadOperations = ['admin', 'super_admin', 'accountant', 'warehouse', 'warehouse_china', 'warehouse_uae', 'warehouse_erbil', 'operations', 'delivery'].includes(role)
-  const canWrite = ['admin', 'super_admin'].includes(role)
+  const canWrite = staffManagers.has(role)
   const canChat = ['admin', 'super_admin', 'accountant', 'finance', 'warehouse', 'warehouse_china', 'warehouse_uae', 'warehouse_erbil', 'operations', 'driver', 'delivery'].includes(role)
 
   return { serviceClient, staffRow, role, isSuperAdmin, canRead, canReadOperations, canWrite, canChat }
@@ -257,7 +257,7 @@ async function listShipments(client: SupabaseClient) {
 }
 
 async function listStaff(client: SupabaseClient) {
-  const { data, error } = await client.from('staff').select('id,full_name,email,role,branch,is_active,created_at,updated_at').order('created_at', { ascending: false })
+  const { data, error } = await client.from('staff').select('id,full_name,email,role,branch,is_active,active,created_at,updated_at').order('created_at', { ascending: false })
   if (error) throw error
   return { items: data ?? [], kind: 'staff' }
 }
@@ -1503,6 +1503,9 @@ async function archiveCustomer(client: SupabaseClient, payload: JsonRecord, staf
   if (!current) throw responseError('Customer not found', 404)
   let authWarning: string | null = null
   if (hardDeleteAuth && current.auth_user_id) {
+    // A legacy customer link must never give access to a staff login.
+    const staffLink = await client.from('staff').select('id').eq('id', current.auth_user_id).maybeSingle()
+    if (staffLink.error || staffLink.data) throw responseError('Cannot remove this linked login', 403)
     try { const { error } = await client.auth.admin.deleteUser(String(current.auth_user_id)); if (error) throw error } catch (err) { authWarning = `Linked Auth user deletion failed: ${toErrorMessage(err)}` }
   }
   const { data: updated, error } = await client.from('customer_directory').update({ is_active: false, auth_user_id: hardDeleteAuth ? null : current.auth_user_id ?? null }).eq('id', id).select('id,code,name,phone,phone2,email,city,delivery_location,note,auth_user_id,manager_staff_id,is_active,created_at,updated_at').single()
@@ -1511,75 +1514,150 @@ async function archiveCustomer(client: SupabaseClient, payload: JsonRecord, staf
   return { ...updated, warning: authWarning }
 }
 
-async function createStaff(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
-  if (!actor.isSuperAdmin) throw responseError('Only Super Admin can create staff accounts', 403)
-  const email = txt(payload.email)
-  const fullName = txt(payload.full_name) || txt(payload.name) || email || 'Staff member'
-  const branch = txt(payload.branch) || 'all'
-  const role = txt(payload.role) || 'admin'
-  const password = txt(payload.password) || randomPassword()
-  const invite = bool(payload.send_invite, Boolean(email))
-  if (!email) throw responseError('Staff email is required', 400)
-  if (!['admin','accountant','super_admin','finance','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','driver','delivery'].includes(role)) throw responseError('Invalid staff role', 400)
-  let userId: string | null = txt(payload.id)
-  if (!userId) {
-    if (invite) {
-      const { data, error } = await client.auth.admin.inviteUserByEmail(email, { data: { full_name: fullName, role, branch, account_kind: 'staff' } })
-      if (error) throw error
-      userId = data.user?.id ?? null
-    } else {
-      const { data, error } = await client.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: fullName, role, branch, account_kind: 'staff' } } as never)
-      if (error) throw error
-      userId = data.user?.id ?? null
-    }
-  }
-  if (!userId) throw new Error('Failed to create staff auth user')
-  const { data: row, error } = await client.from('staff').upsert({ id: userId, full_name: fullName, email, role, branch, is_active: true }, { onConflict: 'id' }).select('id,full_name,email,role,branch,is_active,created_at,updated_at').single()
-  if (error) throw error
-  await logActivity(client, actor.id, actor.name, 'create_staff_account', row.id, { email, role, branch })
-  return { staff: row, auth_user_id: userId, status: invite ? 'invited' : 'created' }
+type StaffManager = { id: string, name: string | null, role: string }
+const staffManagers = new Set(['admin', 'super_admin'])
+// Super Admin access is reviewed separately. The staff form can never grant it.
+const managedRoles = new Set(['admin','accountant','finance','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','driver','delivery'])
+const staffBranches = new Set(['all','erbil','dubai','china','uae'])
+const staffIssues = {
+  staff_protected: [403, 'You cannot make this change in the staff directory.'],
+  staff_changed: [409, 'The staff entry has changed. Refresh the list before editing.'],
+  staff_exists: [409, 'This email is already on the staff list. Check the existing entry.'],
+  staff_customer_email: [409, 'This email is in the customer directory. Use a separate staff email.'],
+  staff_email_taken: [409, 'This email is already registered. Use a separate staff email.'],
+  staff_email_invalid: [400, 'Enter a valid work email address.'],
+  staff_password: [422, 'Choose a stronger password of at least 12 characters.'],
+  staff_fields: [400, 'Check the name, staff role, branch and setup method.'],
+  staff_rate_limit: [429, 'Too many requests. Please wait before trying again.'],
+  staff_invite_blocked: [422, 'Invitations are unavailable for this address. Check email delivery settings.'],
+  staff_incomplete: [503, 'The login was accepted but the staff entry could not be confirmed. Check the list before retrying.'],
+  staff_unconfirmed: [503, 'Could not confirm the result. Check the staff list before retrying.'],
+} as const
+
+function staffProblem(req: Request, code: keyof typeof staffIssues) {
+  const [status, error] = staffIssues[code]
+  return json({ code, error }, { status }, req)
 }
 
-async function updateStaff(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
-  const id = txt(payload.id)
-  if (!id) throw responseError('Missing staff id', 400)
-  const { data: current, error: currentErr } = await client.from('staff').select('id,full_name,email,role,branch,is_active').eq('id', id).maybeSingle()
-  if (currentErr) throw currentErr
-  if (!current) throw responseError('Staff member not found', 404)
-  if (!actor.isSuperAdmin && (txt(payload.password) !== null || (txt(payload.email) !== null && txt(payload.email) !== txt(current.email)))) {
-    throw responseError('Email and password are managed by Super Admin only', 403)
+async function createStaff(req: Request, client: SupabaseClient, payload: JsonRecord, actor: StaffManager) {
+  const problem = (code: keyof typeof staffIssues) => staffProblem(req, code)
+  if (!staffManagers.has(actor.role)) return problem('staff_protected')
+  const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
+  const fullName = txt(payload.full_name) || txt(payload.name)
+  const branch = txt(payload.branch) || 'all'
+  const role = txt(payload.role)
+  const invite = payload.send_invite ?? true
+  const password = typeof payload.password === 'string' ? payload.password : ''
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return problem('staff_email_invalid')
+  // This form creates new staff only. It never links a caller-supplied Auth
+  // identity or changes access for an existing staff member.
+  if (payload.id != null || payload.auth_user_id != null || !fullName || fullName.length > 160 || !role ||
+      typeof invite !== 'boolean' || !managedRoles.has(role) || !staffBranches.has(branch)) return problem('staff_fields')
+  if (!invite && (!password.trim() || Array.from(password).length < 12)) return problem('staff_password')
+
+  let accepted = false
+  try {
+    // Auth creation can automatically link a matching customer contact, even
+    // when the contact does not have a login yet. Check before sending mail.
+    const pattern = email.replace(/[\\%_]/g, ch => '\\' + ch).replaceAll('*', '_')
+    const matches = async (table: 'staff' | 'customer_directory') => {
+      const { data, error } = await client.from(table).select('email').ilike('email', pattern)
+      if (error || !data) throw new Error('Directory unavailable')
+      return data.some(row => row.email?.trim().toLowerCase() === email)
+    }
+    const [staff, customer] = await Promise.all([matches('staff'), matches('customer_directory')])
+    if (staff) return problem('staff_exists')
+    if (customer) return problem('staff_customer_email')
+
+    const metadata = { full_name: fullName, role, branch, account_kind: 'staff' }
+    // Supabase's default Site URL opens the customer portal. Send a staff
+    // invite to the employee's own password form on our approved origin.
+    const { data, error } = invite
+      ? await client.auth.admin.inviteUserByEmail(email, { data: metadata, redirectTo: 'https://globallcloud.com/staff?tab=settings' })
+      : await client.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: metadata })
+    if (error) {
+      if (error.code === 'email_exists' || error.code === 'user_already_exists') return problem('staff_email_taken')
+      if (error.code === 'weak_password') return problem('staff_password')
+      if (error.code === 'email_address_invalid') return problem('staff_email_invalid')
+      if (error.code === 'email_address_not_authorized') return problem('staff_invite_blocked')
+      if (error.status === 429 || error.code === 'over_email_send_rate_limit') return problem('staff_rate_limit')
+      return problem('staff_unconfirmed')
+    }
+    accepted = true
+    const userId = data.user?.id
+    if (!userId || data.user?.email?.trim().toLowerCase() !== email) return problem('staff_incomplete')
+    // Recheck the identity, not just the address. Never use upsert or reset
+    // a password if the roster changed while Auth was processing the request.
+    const linked = await client.from('customer_directory').select('id').eq('auth_user_id', userId).limit(1)
+    if (linked.error || !linked.data || linked.data.length) return problem('staff_incomplete')
+    const { data: row, error: writeError } = await client.from('staff')
+      .insert({ id: userId, full_name: fullName, email, role, branch, is_active: true, active: true })
+      .select('id,full_name,email,role,branch,is_active,created_at,updated_at').single()
+    if (writeError || row?.id !== userId) return problem('staff_incomplete')
+    await logActivity(client, actor.id, actor.name, 'create_staff_account', row.id, { email, role, branch })
+    return json({ staff: row, auth_user_id: userId, status: invite ? 'invited' : 'created' }, {}, req)
+  } catch {
+    // Transport failure is not proof that the write failed. Do not retry it.
+    return problem(accepted ? 'staff_incomplete' : 'staff_unconfirmed')
   }
-  if (current.role === 'super_admin' && !actor.isSuperAdmin) throw responseError('Only Super Admin can modify a Super Admin', 403)
-  if (id === actor.id && payload.is_active === false) throw responseError('You cannot deactivate your own Super Admin session', 400)
-  const nextRole = txt(payload.role)
-  if (nextRole && !['admin','accountant','super_admin','finance','warehouse','warehouse_china','warehouse_uae','warehouse_erbil','operations','driver','delivery'].includes(nextRole)) throw responseError('Invalid staff role', 400)
-  if (id === actor.id && nextRole && nextRole !== current.role) throw responseError('You cannot change your own role', 400)
-  if (nextRole === 'super_admin' && !actor.isSuperAdmin) throw responseError('Only Super Admin can grant Super Admin role', 403)
-  const updates: JsonRecord = {}
-  for (const key of ['full_name', 'role', 'branch'] as const) { const value = txt(payload[key]); if (value !== null) updates[key] = value }
-  if (typeof payload.is_active === 'boolean') updates.is_active = payload.is_active
+}
+
+async function updateStaff(req: Request, client: SupabaseClient, payload: JsonRecord, actor: StaffManager) {
+  const id = txt(payload.id)
+  const problem = (code: keyof typeof staffIssues) => staffProblem(req, code)
+  const role = txt(payload.role)
+  const branch = txt(payload.branch)
+  const fullName = txt(payload.full_name)
   const email = txt(payload.email)
   const password = txt(payload.password)
-  if (actor.isSuperAdmin && email) updates.email = email
-  if (actor.isSuperAdmin && (email || password || txt(payload.full_name) || txt(payload.role) || txt(payload.branch))) {
-    const authUpdate: JsonRecord = {}
-    const metadata: JsonRecord = { account_kind: 'staff' }
-    const nextName = txt(payload.full_name)
-    const nextRole = txt(payload.role)
-    const nextBranch = txt(payload.branch)
-    if (nextName) metadata.full_name = nextName
-    if (nextRole) metadata.role = nextRole
-    if (nextBranch) metadata.branch = nextBranch
-    if (Object.keys(metadata).length) authUpdate.user_metadata = metadata
-    if (email) authUpdate.email = email
-    if (password) authUpdate.password = password
-    const { error } = await client.auth.admin.updateUserById(id, authUpdate as never)
-    if (error) throw error
+  if (!staffManagers.has(actor.role) || role === 'super_admin' || payload.auth_user_id != null) return problem('staff_protected')
+  if (!id || (payload.role !== undefined && (!role || !managedRoles.has(role))) ||
+      (payload.branch !== undefined && (!branch || !staffBranches.has(branch))) ||
+      (payload.full_name !== undefined && (!fullName || fullName.length > 160)) ||
+      (payload.is_active !== undefined && typeof payload.is_active !== 'boolean')) return problem('staff_fields')
+
+  const fields = 'id,full_name,email,role,branch,is_active,active,created_at,updated_at'
+  const { data: current, error: currentErr } = await client.from('staff').select(fields).eq('id', id).maybeSingle()
+  if (currentErr) return problem('staff_unconfirmed')
+  if (!current) return problem('staff_changed')
+  if (current.id === actor.id || !managedRoles.has(current.role)) return problem('staff_protected')
+  if (payload.expected_updated_at !== undefined && payload.expected_updated_at !== current.updated_at) return problem('staff_changed')
+
+  const changeEmail = email && email !== current.email
+  if (changeEmail || password) {
+    // Only the existing Super Admin credential operation may touch Auth.
+    // Directory edits are separate, so an out-of-date form cannot alter Auth.
+    if (actor.role !== 'super_admin') return problem('staff_protected')
+    if (role || fullName || branch || payload.is_active !== undefined) return problem('staff_fields')
+    const { error } = await client.auth.admin.updateUserById(current.id, {
+      ...(changeEmail ? { email } : {}), ...(password ? { password } : {}),
+    })
+    if (error) return problem('staff_unconfirmed')
+    // The Auth email trigger updates staff.email and its modification time.
+    const saved = await client.from('staff').select(fields).eq('id', current.id).maybeSingle()
+    if (saved.error || !saved.data || (changeEmail && saved.data.email !== email)) return problem('staff_unconfirmed')
+    await logActivity(client, actor.id, actor.name, 'update_staff_account', current.id, { email_changed: !!changeEmail, password_changed: !!password })
+    return json(saved.data, {}, req)
   }
-  const { data: row, error } = await client.from('staff').update(updates).eq('id', id).select('id,full_name,email,role,branch,is_active,created_at,updated_at').single()
-  if (error) throw error
-  await logActivity(client, actor.id, actor.name, 'update_staff_account', id, { old: { full_name: current.full_name, role: current.role, branch: current.branch, is_active: current.is_active }, new: row })
-  return row
+
+  const updates: JsonRecord = {}
+  if (role) updates.role = role
+  if (branch) updates.branch = branch
+  if (fullName) updates.full_name = fullName
+  if (typeof payload.is_active === 'boolean') updates.is_active = updates.active = payload.is_active
+  if (!Object.keys(updates).length) return problem('staff_fields')
+  // A concurrent promotion or another edit invalidates this write even if
+  // it happened after reading the target's access above.
+  const { data: row, error } = await client.from('staff').update(updates)
+    .eq('id', current.id).eq('role', current.role).eq('updated_at', current.updated_at)
+    .select(fields).maybeSingle()
+  if (error) return problem('staff_unconfirmed')
+  if (!row) return problem('staff_changed')
+  await logActivity(client, actor.id, actor.name, 'update_staff_account', row.id, {
+    old: { full_name: current.full_name, role: current.role, branch: current.branch, is_active: current.is_active },
+    new: { full_name: row.full_name, role: row.role, branch: row.branch, is_active: row.is_active },
+  })
+  return json(row, {}, req)
 }
 
 async function deleteStaff(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
@@ -1589,7 +1667,7 @@ async function deleteStaff(client: SupabaseClient, payload: JsonRecord, actor: {
   const { data: current, error: currentErr } = await client.from('staff').select('id,role,is_active').eq('id', id).maybeSingle()
   if (currentErr) throw currentErr
   if (!current) throw responseError('Staff member not found', 404)
-  if (current.role === 'super_admin' && !actor.isSuperAdmin) throw responseError('Only Super Admin can deactivate a Super Admin', 403)
+  if (!actor.isSuperAdmin || current.id === actor.id || !managedRoles.has(current.role)) throw responseError('Protected staff account', 403)
   let authWarning: string | null = null
   try { await client.auth.admin.deleteUser(id) } catch (err) { authWarning = `Auth user deletion failed: ${toErrorMessage(err)}` }
   const { error } = await client.from('staff').update({ is_active: false }).eq('id', id)
@@ -1817,17 +1895,21 @@ Deno.serve(async (req) => {
       if (action === 'import_phones') return json(await importCustomerPhones(serviceClient, data, onboardingActor, req), {}, req)
       return json(await inviteCustomers(serviceClient, data, onboardingActor), {}, req)
     }
-    if ((kind === 'customer' || kind === 'staff') && action === 'create' && !isSuperAdmin) return json({ error: 'Only Super Admin can create accounts' }, { status: 403 }, req)
     if (kind === 'customer') {
+      if (action === 'create' && !isSuperAdmin) return json({ error: 'Only Super Admin can create customer accounts' }, { status: 403 }, req)
       if (action === 'create') return json(await upsertCustomer(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
       if (action === 'update') return json(await updateCustomer(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
       if (action === 'bind') return json(await bindCustomerAuth(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
       if (action === 'archive' || action === 'delete') return json(await archiveCustomer(serviceClient, data, staffRow.id, staffRow.full_name), {}, req)
     }
     if (kind === 'staff') {
-      if (action === 'create') return json(await createStaff(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
-      if (action === 'update') return json(await updateStaff(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
-      if (action === 'archive' || action === 'delete') return json(await deleteStaff(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
+      const manager = { id: staffRow.id, name: staffRow.full_name, role: actor.role }
+      if (action === 'create') return await createStaff(req, serviceClient, data, manager)
+      if (action === 'update') return await updateStaff(req, serviceClient, data, manager)
+      if (action === 'archive' || action === 'delete') {
+        if (!isSuperAdmin) return staffProblem(req, 'staff_protected')
+        return json(await deleteStaff(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
+      }
     }
     return json({ error: 'Unsupported action' }, { status: 400 }, req)
   } catch (error) {

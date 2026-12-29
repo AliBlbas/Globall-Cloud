@@ -3063,6 +3063,151 @@ fixtures.staff = savedStaff
   fixtures.customer_directory = savedDir; fixtures.quote_requests = savedQuotes; fixtures.__writes = []
 }
 
+// ---- account-admin: creating staff never reassigns an existing login.
+{
+  const aa = await load('account-admin')
+  const saved = { ...fixtures }
+  const email = 'member_1@example.test'
+  const data = { full_name: 'Staff fixture', email, role: 'operations', branch: 'dubai', send_invite: true }
+  const add = (fields = {}, actor = 'super_admin') => call(aa,actor,'account-admin/', {
+    method:'POST', headers:{'content-type':'application/json',origin:'https://globallcloud.com'},
+    body:JSON.stringify({kind:'staff',action:'create',data:{...data,...fields}})
+  })
+  try {
+    Object.assign(fixtures, {staff:[staff('super_admin'),staff('admin'),staff('operations'),staff('accountant')],customer_directory:[], __writes:[],__authAdmin:[],__authUsers:{},__authCreated:0})
+    for (const send_invite of [true,false]) {
+      fixtures.__authAdminError = { code: send_invite?'email_exists':'user_already_exists', status:422, message:'A user with this email address has already been registered. Private detail' }
+      const r = await add({send_invite,password:'fake-test-pass-1'})
+      ok('existing login is a safe staff conflict on '+(send_invite?'invite':'password'), r.status===409 && r.body.code==='staff_email_taken' && !JSON.stringify(r.body).includes('Private detail'),JSON.stringify(r))
+    }
+    ok('no mutations or automatic linking on an Auth conflict', !fixtures.__writes.length && fixtures.__authAdmin.map(a=>a.op).join()==='invite,create')
+    const res=await aa(new Request('https://x.test/functions/v1/account-admin/',{
+      method:'POST',headers:{authorization:'Bearer super_admin',origin:'https://globallcloud.com','content-type':'application/json'},
+      body:JSON.stringify({kind:'staff',action:'create',data})
+    }))
+    ok('the primary staff site can read the conflict response',res.status===409 && res.headers.get('access-control-allow-origin')==='https://globallcloud.com')
+    delete fixtures.__authAdminError
+    fixtures.__authAdmin = []
+    fixtures.staff.push({...staff('driver'),email:email.toUpperCase(),is_active:false})
+    let r=await add()
+    ok('inactive staff email is found case-insensitively before invitation',r.status===409 && r.body.code==='staff_exists')
+    fixtures.staff.pop()
+    fixtures.customer_directory=[{email:email.toUpperCase(),auth_user_id:null}]
+    r=await add()
+    ok('a customer contact cannot be auto-linked to a new staff login',r.status===409 && r.body.code==='staff_customer_email')
+    fixtures.customer_directory=[]
+    for (const actor of ['operations','accountant']) {
+      r=await add({},actor)
+      ok(actor+' cannot create staff',r.status===403)
+    }
+    r=await add({role:'super_admin'},'admin')
+    ok('an admin cannot create a super admin',r.status===400 && r.body.code==='staff_fields')
+    for (const [fields,code,status] of [
+      [{id:'old-login'},'staff_fields',400], [{auth_user_id:'old-login'},'staff_fields',400], [{role:'super_admin'},'staff_fields',400],
+      [{branch:'other'},'staff_fields',400], [{email:'not-an-email'},'staff_email_invalid',400],
+      [{send_invite:false,password:'short'},'staff_password',422],
+    ]) {
+      r=await add(fields)
+      ok('reject invalid staff data before creating a login '+Object.keys(fields)[0],r.status===status && r.body.code===code)
+    }
+    ok('rejected staff forms perform no auth operation or write',!fixtures.__writes.length && !fixtures.__authAdmin.length)
+    for(const [code,status,want] of [['weak_password',422,'staff_password'],['email_address_invalid',400,'staff_email_invalid'],['over_email_send_rate_limit',429,'staff_rate_limit']]){
+      fixtures.__authAdminError={code,status,message:'Private provider detail'}
+      r=await add({send_invite:code!=='weak_password',password:'sample_password'})
+      ok('safe response for '+code,r.status>=400 && r.status<500 && r.body.code===want && !JSON.stringify(r.body).includes('Private provider detail'))
+    }
+    delete fixtures.__authAdminError
+    fixtures.__authAdmin=[]
+    for(const actor of ['admin','super_admin']) for(const send_invite of [true,false]){
+      fixtures.__writes=[]
+      const password='  Test-credential-123!  '
+      r=await add({email:'  '+email.toUpperCase()+'  ',send_invite,password},actor)
+      const step=fixtures.__authAdmin.at(-1)
+      const written=fixtures.__writes.filter(w=>w.table==='staff')
+      ok('staff account confirmed only after an insert '+send_invite, r.status===200 && r.body.status===(send_invite?'invited':'created') && r.body.auth_user_id===r.body.staff.id && r.body.staff.email===email && r.body.staff.role==='operations' && r.body.staff.branch==='dubai' && written.length===1 && written[0].op==='insert',JSON.stringify(r))
+      ok('the password is passed intact only to the password method', step.op===(send_invite?'invite':'create') && step.attrs.email===email && (send_invite?!('password' in step.attrs):step.attrs.password===password))
+      if (send_invite) ok('invited staff land on their own password settings', step.attrs.redirectTo==='https://globallcloud.com/staff?tab=settings')
+      ok(actor+' created an active employee and one audit without password',r.body.staff.active && r.body.staff.is_active && fixtures.__writes.filter(w=>w.table==='staff_activity_log' && w.v.action==='create_staff_account' && w.v.staff_id===actor).length===1 && !JSON.stringify([r.body,fixtures.__writes]).includes(password))
+    }
+    fixtures.__insertErrors={staff:[{code:'42501',message:'Private db detail'}]}
+    fixtures.__writes=[]
+    r=await add()
+    ok('a missing directory write after Auth success is not a confirmed save or a retry',r.status>=500 && r.body.code==='staff_incomplete' && !JSON.stringify(r.body).includes('Private db detail') && !fixtures.__writes.some(w=>w.table==='staff_activity_log') && !fixtures.__authAdmin.some(w=>['delete','update'].includes(w.op)))
+  } finally {
+    for(const k of Object.keys(fixtures)) if(!(k in saved)) delete fixtures[k]
+    Object.assign(fixtures,saved)
+  }
+}
+
+// ---- account-admin: every target is checked against the current staff record.
+{
+  const aa = await load('account-admin')
+  const saved = { ...fixtures }
+  const when='2026-12-22T14:15:16.123456+00:00'
+  const peer={...staff('admin'),id:'peer',email:'peer@example.test',updated_at:when}
+  const post=(actor,action,data,kind='staff')=>call(aa,actor,'account-admin/',{
+    method:'POST',headers:{'content-type':'application/json',origin:'https://globallcloud.com'},
+    body:JSON.stringify({kind,action,data})
+  })
+  const edit=(actor,id,patch={})=>post(actor,'update',{id,expected_updated_at:when,...patch})
+  try {
+    Object.assign(fixtures,{staff:[...['super_admin','admin','operations','warehouse','accountant','driver'].map(role=>({...staff(role),updated_at:when})),
+      {...staff('admin'),id:'inactive',is_active:false},{...staff('admin'),id:'legacy-off',active:false},peer],
+      customer_directory:[],__authAdmin:[],__writes:[],__eqs:[],__authCreated:0,__authUsers:{}})
+    for (const actor of ['admin','super_admin']) {
+      for (const target of ['operations','peer']) {
+        fixtures.__writes=[]
+        fixtures.__eqs=[]
+        const r=await edit(actor,target,{full_name:'Edited',role:'admin',branch:'dubai',is_active:false})
+        const changes=fixtures.__writes.filter(w=>w.table==='staff')
+        ok(actor+' can edit '+target+' and both active flags',r.status===200 && r.body.id===target && r.body.role==='admin' && r.body.branch==='dubai' && r.body.is_active===false && r.body.active===false && changes.length===1 && changes[0].op==='update',JSON.stringify(r))
+        ok('the role and version read are conditions on the write',fixtures.__eqs.some(e=>e.col==='role' && e.val===(target==='peer'?'admin':'operations')) && fixtures.__eqs.some(e=>e.col==='updated_at' && e.val===when))
+        ok('directory edit is audited once without editing login credentials',!fixtures.__authAdmin.length && fixtures.__writes.filter(w=>w.table==='staff_activity_log' && w.v.staff_id===actor && w.v.action==='update_staff_account').length===1)
+      }
+    }
+    fixtures.__writes=[]
+    for(const changes of [{full_name:'Other'},{role:'admin'},{branch:'dubai'},{is_active:false},{email:'other@example.test'},{password:'fixture-only-1234'}]) {
+      const r=await edit('admin','super_admin',changes)
+      ok('admin cannot change Super Admin '+Object.keys(changes)[0],r.status===403 && r.body.code==='staff_protected',JSON.stringify(r))
+    }
+    for(const op of ['archive','delete']) for(const id of ['super_admin','peer']) {
+      ok('admin cannot '+op+' account '+id,(await post('admin',op,{id})).status===403)
+    }
+    fixtures.customer_directory=[{id:'legacy',auth_user_id:'super_admin'}]
+    ok('legacy customer links cannot remove a staff login',(await post('admin','archive',{id:'legacy',hard_delete_auth:true},'customer')).status===403)
+    fixtures.customer_directory=[]
+    for(const patch of [{role:'super_admin'},{email:'new@example.test'},{password:'new-password-fixture'},{auth_user_id:'super_admin'}]) {
+      ok('protected field on ordinary employee '+Object.keys(patch)[0],(await edit('admin','operations',patch)).status===403)
+    }
+    for(const actor of ['admin','super_admin']){
+      ok('no self role change via staff settings '+actor,(await edit(actor,actor,{role:'operations'})).status===403)
+      ok('no Super Admin promotion through directory '+actor,(await edit(actor,'peer',{role:'super_admin'})).status===403)
+    }
+    for(const actor of ['inactive','legacy-off','operations','warehouse','accountant','driver']){
+      ok(actor+' cannot edit staff',(await edit(actor,'peer',{branch:'erbil'})).status===403)
+      ok(actor+' cannot create staff',(await post(actor,'create',{full_name:'Test',email:'staff@example.test',role:'driver'})).status===403)
+    }
+    ok('staff management does not grant customer creation',(await post('admin','create',{name:'Other'},'customer')).status===403)
+    ok('staff edits validate the chosen branch',(await edit('admin','peer',{branch:'unknown'})).status===400)
+    const stale=await edit('admin','peer',{branch:'erbil',expected_updated_at:'older'})
+    ok('an outdated form is rejected before any attempt to save',stale.status===409 && stale.body.code==='staff_changed')
+    ok('protected operations never call Auth or write',!fixtures.__authAdmin.length && !fixtures.__writes.length)
+    for (const change of [{role:'super_admin'},{updated_at:'newer'}]) {
+      fixtures.staff[fixtures.staff.length-1]=peer
+      let reads=0
+      fixtures.__waitRead=async table=>{
+        if(table==='staff' && ++reads===2) fixtures.staff[fixtures.staff.length-1]={...peer,...change}
+      }
+      const r=await edit('admin','peer',{full_name:'New'})
+      delete fixtures.__waitRead
+      ok('concurrent change to '+Object.keys(change)[0]+' stops the edit without a success audit', r.status===409 && r.body.code==='staff_changed' && !fixtures.__writes.some(w=>w.table==='staff_activity_log') && !fixtures.__authAdmin.length,JSON.stringify(r))
+    }
+  } finally {
+    for(const k of Object.keys(fixtures)) if(!(k in saved)) delete fixtures[k]
+    Object.assign(fixtures,saved)
+  }
+}
+
 // ---- account-admin: duplicate GC codes and literal search text
 {
   const aa = await load('account-admin')

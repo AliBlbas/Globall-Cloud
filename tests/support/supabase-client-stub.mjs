@@ -1,4 +1,15 @@
 export const fixtures = {}
+async function createLogin(op, attrs) {
+  (fixtures.__authAdmin ??= []).push({ op, attrs })
+  const error = fixtures.__authAdminError
+  if (error) return { data: { user: null }, error: typeof error === 'string' ? { message: error } : error }
+  const id = 'auth-' + (fixtures.__authCreated = (fixtures.__authCreated ?? 0) + 1)
+  const user = { id, email: attrs.email }
+  fixtures.__authUsers ??= {}
+  fixtures.__authUsers[id] = user
+  return { data: { user }, error: null }
+}
+
 export function createClient(url, key) {
   const isAnon = key === 'anon-key'
   return {
@@ -12,7 +23,8 @@ export function createClient(url, key) {
       // Service-role Auth admin calls are recorded; fixtures.__authUsers holds the users getUserById can find.
       admin: {
         // New Auth users get ids auth-1, auth-2, … and become visible to getUserById.
-        createUser: async (attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'create', attrs }); if (fixtures.__authAdminError) return { data: { user: null }, error: { message: fixtures.__authAdminError } }; const id = 'auth-' + (fixtures.__authCreated = (fixtures.__authCreated ?? 0) + 1); (fixtures.__authUsers ??= {})[id] = { id, email: attrs.email }; return { data: { user: { id, email: attrs.email } }, error: null } },
+        createUser: (attrs) => createLogin('create', attrs),
+        inviteUserByEmail: (email, options) => createLogin('invite', { email, ...options }),
         deleteUser: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'delete', id }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: {}, error: null } },
         getUserById: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'get', id }); const user = (fixtures.__authUsers ?? {})[id]; return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: 'User not found' } } },
         // One page of all Auth users, as in the real answer (last_sign_in_at is absent before the first sign-in).

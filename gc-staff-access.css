@@ -124,6 +124,11 @@ body:has(#gcAccessDialog[open]) { overflow:hidden }
 :is(#gcStaffControls,#gcAccessDialog) .ga-btn:hover { border-color:var(--ga-aqua) }
 :is(#gcStaffControls,#gcAccessDialog) :is(button,input,select):focus-visible { outline:3px solid var(--ga-aqua); outline-offset:2px }
 #gcAccessDialog .ga-btn:disabled { opacity:.65; cursor:progress }
+#gcAccessDialog .ga-email-issue { display:grid; gap:8px; justify-items:start }
+#gcAccessDialog .ga-email-issue p { color:var(--ga-warning) }
+#gcAccessDialog input[aria-invalid="true"] { border-color:var(--ga-warning) }
+#gcAccessDialog input::selection { color:var(--ga-strong); background:var(--ga-aqua) }
+#gcAccessDialog[aria-busy="false"] button:disabled { cursor:not-allowed }
 #gcAccessDialog .ga-close { width:44px; height:44px; padding:0; font:500 25px/1 system-ui; background:transparent }
 #gcAccessDialog :is(.ga-rows,.ga-form,.ga-pair) { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) }
 #gcAccessDialog :is(.ga-switch,.ga-pair) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px }
