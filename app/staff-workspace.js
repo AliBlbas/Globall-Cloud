@@ -488,17 +488,17 @@
   // A new session or a tab refresh receives a new reader. An in-flight request
   // may be shared by the board and search, but never by different staff.
   function makeReader(actor,surface,sharedRead) {
-    let pending;
+    let pending, failed=false;
     return () => {
       if (!matches(actor,surface)) return Promise.reject(new Error('Stale workspace'));
       if (!pending) {
         pending = (async()=>{
-          const data = await (sharedRead ? sharedRead() : window.gcCargoKit.api('?view=loads'));
+          const data = await (sharedRead ? sharedRead(failed) : window.gcCargoKit.api('?view=loads'));
           if (!matches(actor,surface) || !Array.isArray(data?.loads)) throw new Error('Unavailable');
           const rows = data.loads.map(cargoRow);
           rows.limited = rows.length >= 200 && data.total_loads === undefined;
           return rows;
-        })().catch(error=>{pending=null;throw error;});
+        })().catch(error=>{failed=true;pending=null;throw error;});
       }
       return pending;
     };
@@ -730,7 +730,7 @@
     const view=shell.querySelector('#view'), top=shell.querySelector('.topbar');
     const actions=top?.querySelector('.top-actions');
     if (!view || !actions) return;
-    const canRead = !!window.gcCargoKit?.api;
+    let canRead = !!window.gcCargoKit?.api;
     shell.dataset.workspace='1';
     document.body.classList.add('ws-staff');
     const search = document.createElement('button');
@@ -799,6 +799,10 @@
         toolGroups.localize();
       }
     }
+    const labelSearch = () => {
+      search.innerHTML=`${icon('search')}<span>${t(canRead?'find':'sections')}</span><span class="ws-search-short">${t(canRead?'findShort':'sections')}</span><kbd dir="ltr">${/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl'} K</kbd>`;
+      search.setAttribute('aria-label',t(canRead?'find':'sections'));
+    };
     const localize = () => {
       if (!matches(actor,shell)) return;
       notify();
@@ -808,8 +812,7 @@
       for (const button of view.querySelectorAll('.ws-fold')) {
         button.querySelector('span').textContent=t(button.dataset.wsLabel);
       }
-      search.innerHTML=`${icon('search')}<span>${t(canRead?'find':'sections')}</span><span class="ws-search-short">${t(canRead?'findShort':'sections')}</span><kbd dir="ltr">${/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl'} K</kbd>`;
-      search.setAttribute('aria-label',t(canRead?'find':'sections'));
+      labelSearch();
       const ai = shell.querySelector('#gcStaffAiButton');
       if (ai) { ai.title=t('assistant'); ai.setAttribute('aria-label',ai.title); }
       if (board?.isConnected) {
@@ -830,6 +833,10 @@
       enhanceSections(view,expanded);
       const hero=view.querySelector(':scope > .tower-hero');
       const hub=view.querySelector(':scope > .gcs > .gcs-places')?.parentElement;
+      // The dashboard reader can recover a missing script. Keep the summary
+      // and its own retry control available while that download is in flight.
+      const available = typeof hero?.readCargo === 'function' || !!window.gcCargoKit?.api;
+      if (canRead !== available) { canRead = available; labelSearch(); }
       if (!board?.isConnected) {
         board=null; renderBoard=null; home=null;
         delete view.dataset.wsHome;

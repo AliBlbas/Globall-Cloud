@@ -200,7 +200,7 @@
     const find = key=>box.querySelector('[data-directory-'+key+']');
     const input = find('q'), account = find('account'), output = find('rows'), reset = find('reset'), more = find('more');
     const note = box.querySelector('[role=status]'), keys=['status','mode','origin'];
-    let rows, request, page = [], capped = false;
+    let rows, request, page = [], capped = false, failed = false;
     function fill() {
       input.value=filters.query;
       for (const key of keys) find(key).value=filters[key];
@@ -231,9 +231,12 @@
       }).join('') || '<div class="empty">'+(rows.length?'هیچ بارێک بەم فلتەرە نەدۆزرایەوە.':'هێشتا هیچ بارێک نییە.')+'</div>';
       more.hidden=page.length>=matching.length;
     }
-    function read() {
+    function read(allowRetry = false) {
       if (!current()) return Promise.reject(new Error('Stale load directory'));
-      if (!request) {
+      // A late branch tally must see the same failure as the directory.
+      // Retry rebuilds the hub. An explicit search can also retry a failed read.
+      if (!request || (failed && allowRetry)) {
+        failed = false;
         note.textContent='بارەکان بار دەکرێن…';
         request=kit.api('?view=loads').then(reply=>{
           if (!current() || !Array.isArray(reply?.loads)) throw new Error('Load list unavailable');
@@ -245,7 +248,7 @@
           draw();
           return reply;
         }).catch(error=>{
-          request=null;
+          failed = true;
           if (current()) {
             note.innerHTML='<span role="alert">لیستی بارەکان بار نەبوو.</span> <button type="button" class="btn" data-directory-retry>دووبارە هەوڵ بدەوە</button>';
             find('retry').onclick=back;
@@ -267,7 +270,7 @@
       if (account.disabled) return;
       account.disabled=true;
       try {
-        const reply=await read();
+        const reply=await read(true);
         if (!current()) return;
         if (!reply.can?.money || !OPS()?.accounts) return kit.toast('ئەمە تەنها بۆ بەشی دارایی و ژمێریارییە.', 'bad');
         if (typeof key==='string' && key) await OPS().account(key,null,box,true);

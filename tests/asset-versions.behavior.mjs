@@ -262,6 +262,7 @@ await check('a temporary script failure can recover only the exact deployed byte
     [address,'POST',500],[address,'HEAD',500],[address,'GET',404],[address,'GET',429],
     [site+'/api/status.js?v='+version,'GET',500],[site+'/api/ready','GET',500],
     [address+'&other=1','GET',500],[address+'&v='+version,'GET',500],
+    [address+'&gc_asset_retry=2','GET',503],
     [address,'GET',500,{range:'bytes=5-7'}],[site+path+'?v=0000000000000000','GET',500],
     [site+'/staff','GET',500],[site+path,'GET',500]
   ]) {
@@ -269,7 +270,49 @@ await check('a temporary script failure can recover only the exact deployed byte
     assert.equal(r.status,code); noStorage(r);
   }
   assert.equal(reads,8,'no fallback for pages, APIs, wrong versions, ranges or writes');
-  assert.equal(original,20,'a single original call per request');
+  assert.equal(original,21,'a single original call per request');
+});
+
+await check('only version-matched staff cargo scripts can recover a 404 or a later manual retry', async () => {
+  const edge = await freshMiddleware();
+  const site = 'https://globallcloud.com';
+  const paths = ['/gc-staff-cargo-loads-20261211.js', '/gc-cargo-sections-20261213.js'];
+  const bytes = 'window.cargoFixture=true;', version = fingerprint(bytes);
+  let stale = false, reads = 0;
+  const env = { ASSETS: { fetch: async request => {
+    if (typeof request === 'string') {
+      assert.equal(request, site + '/asset-versions.json');
+      return Response.json(Object.fromEntries(paths.map(p => [p,version])));
+    }
+    reads++;
+    assert.ok(paths.some(p => request.url === site + p));
+    assert.deepEqual([...request.headers], [['accept-encoding','identity']]);
+    return new Response(stale ? 'wrong file' : bytes, {headers:{'content-type':'text/javascript'}});
+  }}};
+  const get = (path,status=404) => edge.onRequest({ env, request: new Request(site + path),
+    next: async () => new Response('missing', { status }) });
+  for (const path of paths) {
+    for (const [attempt,code] of [[0,404],[1,404],[2,404],[2,503],[12,502]]) {
+      const suffix = attempt ? '&gc_asset_retry='+attempt : '';
+      const r = await get(path+'?v='+version+suffix,code);
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('x-gc-asset-recovered'), '1');
+      assert.equal(await r.text(), bytes);
+    }
+    for (const query of ['', '?v=0000000000000000', '?v=0000000000000000&gc_asset_retry=2',
+      '?v='+version+'&other=1', ...['0','-2','02','1.5','2&gc_asset_retry=2','9007199254740992']
+        .map(value=>'?v='+version+'&gc_asset_retry='+value)]) {
+      const r = await get(path+query);
+      assert.equal(r.status, 404);
+      assert.equal(await r.text(), 'missing');
+    }
+  }
+  assert.equal(reads,10);
+  stale = true;
+  const failure = await get(paths[0]+'?v='+version+'&gc_asset_retry=2');
+  assert.equal(failure.status,404);
+  noStorage(failure);
+  assert.equal(await failure.text(),'missing');
 });
 
 // The real build, run in a scratch copy so the repository's public/ is untouched.
