@@ -18,7 +18,10 @@
   const SUPABASE_URL = 'https://ahslifnthiwfkmaswjno.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_M4UtzEbCLwMCd9LanFWw5g_5b7-fWda';
   const ENDPOINT = SUPABASE_URL + '/functions/v1/cargo-loads';
-  const MAX_PHOTOS = 8;
+  const MAX_PHOTOS = 8; // Per multipart request, also the limit for proof of delivery and arrival.
+  const ORIGIN_PHOTOS = 1000;
+  const PHOTO_PAGE = 12;
+  const photoLimit = id => id === 'glPhotoIn' ? ORIGIN_PHOTOS : MAX_PHOTOS;
 
   const ROUTES = { dubai: ['land', 'air', 'sea'], china: ['air', 'sea'], usa: ['air'] };
   const ORIGIN = { dubai: ['دوبەی', 'DUBAI'], china: ['چین', 'CHINA'], usa: ['ئەمریکا', 'USA'] };
@@ -219,6 +222,9 @@
     [/load is closed/i, 'ئەم بارە داخراوە. سەرەتا بیکەرەوە.'],
     [/Customer (GC-[A-Z0-9-]+) was not found/i, (m) => 'کڕیاری ' + m[1] + ' نەدۆزرایەوە.'],
     [/GC customer code is not valid/i, 'کۆدی GC دروست نییە.'],
+    [/Photo batch expired/i, 'ماوەی ناردنی وێنەکان تەواو بوو. دووبارە تۆمارکردن دابگرە.'],
+    [/Photo batch incomplete/i, 'وێنەکان بە تەواوی نەگەیشتن. دووبارە تۆمارکردن دابگرە.'],
+    [/Photo batch changed/i, 'زانیارییەکانی تۆمارەکە گۆڕاون. تکایە وێنەکان و کڕیارەکە بپشکنە.'],
     [/Photo upload failed/i, 'ناردنی وێنە سەرنەکەوت؛ هیچ تۆمار نەکرا. دووبارە هەوڵ بدە.'],
     [/Unsupported photo type/i, 'تەنها وێنەی JPEG، PNG، WebP یان HEIC.'],
     [/12 MB/i, 'هەر وێنەیەک دەبێت لە 12MB کەمتر بێت.'],
@@ -1233,37 +1239,171 @@
 
   // ---------- receipt at the origin (Dubai, China, USA) ----------
   function photoPicker(id) {
-    return '<div class="gl-photos"><label class="btn gl-camera" for="' + id + '">📷 وێنە گرتن / هەڵبژاردن</label>'
-      + '<input id="' + id + '" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" capture="environment" multiple hidden>'
-      + '<div class="photo-grid gl-thumbs" data-thumbs></div><small class="muted" data-photo-note>زۆرترین ' + MAX_PHOTOS + ' وێنە.</small></div>';
+    const accept = ' accept="image/jpeg,image/png,image/webp,image/heic,image/heif" hidden>';
+    const picker = id === 'glPhotoIn'
+      ? '<label class="btn gl-camera" for="glPhotoInCamera">📷 وێنە گرتن</label><input id="glPhotoInCamera" type="file" capture="environment"' + accept
+        + '<label class="btn gl-camera" for="glPhotoIn">هەڵبژاردنی وێنەکان</label><input id="glPhotoIn" type="file" multiple' + accept
+      : '<label class="btn gl-camera" for="' + id + '">📷 وێنە گرتن / هەڵبژاردن</label><input id="' + id + '" type="file" capture="environment" multiple' + accept;
+    return '<div class="gl-photos">' + picker + '<div class="photo-grid gl-thumbs" data-thumbs></div>'
+      + '<div data-photo-pages hidden></div><small class="muted" data-photo-note role="status">زۆرترین ' + photoLimit(id) + ' وێنە.</small></div>';
   }
   function bindPhotos(root, id) {
-    const files = [];
+    const files = [], max = photoLimit(id), origin = id === 'glPhotoIn';
     const input = root.querySelector('#' + id), thumbs = root.querySelector('[data-thumbs]'), note = root.querySelector('[data-photo-note]');
+    const pages = root.querySelector('[data-photo-pages]');
+    let page = 0, reading = Promise.resolve();
     const draw = () => {
       thumbs.querySelectorAll('img[data-blob]').forEach((img) => URL.revokeObjectURL(img.src));
-      thumbs.innerHTML = files.map((f, i) => '<div class="photo gl-thumb"><img data-blob alt="وێنەی ' + (i + 1) + '" src="' + URL.createObjectURL(f) + '"><button type="button" class="gl-x" data-rm="' + i + '" aria-label="لابردنی وێنەی ' + (i + 1) + '">✕</button></div>').join('');
+      const last = Math.max(0, Math.ceil(files.length / PHOTO_PAGE) - 1);
+      page = Math.max(0, Math.min(page, last));
+      const start = page * PHOTO_PAGE;
+      thumbs.innerHTML = files.slice(start, start + PHOTO_PAGE).map((f, j) => {
+        const i = j + start;
+        return '<div class="photo gl-thumb"><img data-blob loading="lazy" alt="وێنەی ' + (i + 1) + '" src="' + URL.createObjectURL(f) + '"><button type="button" class="gl-x" data-rm="' + i + '" aria-label="لابردنی وێنەی ' + (i + 1) + '">✕</button></div>';
+      }).join('');
       thumbs.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { files.splice(Number(b.dataset.rm), 1); draw(); }));
-      note.textContent = files.length ? files.length + ' / ' + MAX_PHOTOS + ' وێنە' : 'زۆرترین ' + MAX_PHOTOS + ' وێنە.';
+      if (pages) {
+        pages.hidden = last === 0;
+        pages.innerHTML = last ? '<button type="button" class="btn small-btn" data-prev-photo' + (!page ? ' disabled' : '') + '>پێشوو</button> <bdi>'
+          + (page + 1) + ' / ' + (last + 1) + '</bdi> <button type="button" class="btn small-btn" data-next-photo' + (page === last ? ' disabled' : '') + '>دواتر</button>' : '';
+        pages.querySelector('[data-prev-photo]')?.addEventListener('click', () => { page--; draw(); });
+        pages.querySelector('[data-next-photo]')?.addEventListener('click', () => { page++; draw(); });
+      }
+      note.textContent = files.length ? files.length + ' / ' + max + ' وێنە' : 'زۆرترین ' + max + ' وێنە.';
     };
-    // Photos are made smaller first; a save waits for ready(), or a photo taken a moment ago would be left out.
-    let reading = Promise.resolve();
-    input.addEventListener('change', () => {
-      const picked = [...input.files];
-      input.value = '';
+    function pickedFiles(event) {
+      const field = event.currentTarget, picked = Array.from(field.files);
+      field.value = '';
+      if (origin) {
+        // Keep the original File handles, not 1000 decoded images or re-encoded blobs.
+        if (files.length + picked.length > max) {
+          toast('زۆرترین ' + max + ' وێنە. ئەم کۆمەڵە زیاد نەکرا. ' + (max - files.length) + ' شوێن ماوە.', 'bad');
+          return;
+        }
+        files.push(...picked);
+        page = 0;
+        draw();
+        return;
+      }
       reading = reading.then(async () => {
         for (const f of picked) {
-          if (files.length >= MAX_PHOTOS) { toast('زۆرترین ' + MAX_PHOTOS + ' وێنە', 'bad'); break; }
+          if (files.length >= max) { toast('زۆرترین ' + max + ' وێنە', 'bad'); break; }
           files.push(await shrink(f));
         }
         draw();
       });
-    });
+    }
+    input.addEventListener('change', pickedFiles);
+    if (origin) root.querySelector('#glPhotoInCamera').addEventListener('change', pickedFiles);
     return {
       files,
       ready: () => reading,
-      reset: () => { files.splice(0); draw(); },
-      add: (file) => { if (files.length >= MAX_PHOTOS) return false; files.push(file); draw(); return true; },
+      reset: () => { files.splice(0); page = 0; draw(); },
+      add: (file) => { if (files.length >= max) return false; files.push(file); page = Math.floor((files.length - 1) / PHOTO_PAGE); draw(); return true; },
+    };
+  }
+
+  // A batch belongs to the current form, staff member and exact ordered file selection.
+  // A failed part can be retried without resending the previous parts or booking the goods twice.
+  function originPhotoSender(form, actorId) {
+    let pending;
+    const progress = form.querySelector('[data-photo-progress]');
+    const meter = progress.querySelector('progress');
+    const hint = progress.querySelector('span');
+    const retryFinal = 'تۆمارکردن پشتڕاست نەکرایەوە. بەبێ گۆڕینی زانیارییەکان لێرە دووبارە تۆمارکردن دابگرە.';
+    // A change to the receipt or its files may start a new batch. Do not
+    // display the previous upload's count against a different selection.
+    const clearProgress = () => { progress.hidden = true; };
+    form.addEventListener('input', clearProgress);
+    form.addEventListener('change', clearProgress);
+    form.addEventListener('click', e => { if (e.target.closest('[data-rm]')) clearProgress(); });
+    return async (fd, files, btn) => {
+      const check = () => {
+        if (!form.isConnected || !actorId || window.gcStaffIdentity?.id !== actorId) throw new Error('Unauthorized');
+      };
+      const request = body => {
+        check();
+        return api('', { method: 'POST', form: body, timeout: 120000, actorId });
+      };
+      const key = JSON.stringify([...fd.entries()]);
+      const same = pending && pending.key === key && files.length === pending.files.length && files.every((f, n) => pending.files[n] === f);
+      if (!same) {
+        if (pending?.finalizing) throw new Error('سەرەتا لە لیستی بارەکاندا بپشکنە کە تۆمارەکە پاشەکەوت بووە یان نا.');
+        pending = null;
+      }
+      if (files.length > ORIGIN_PHOTOS) throw new Error('زۆرترین ' + ORIGIN_PHOTOS + ' وێنە.');
+      const mb = 1024 * 1024;
+      if (!pending && (files.length > MAX_PHOTOS || files.reduce((n, f) => n + f.size, 0) > 48 * mb)) {
+        pending = { id: crypto.randomUUID(), files, key, offset: 0 };
+      }
+      const batch = pending;
+      clearProgress();
+      if (batch) {
+        fd.set('photo_batch', batch.id);
+        fd.set('photo_total', String(files.length));
+        meter.max = files.length;
+        meter.value = batch.offset;
+        hint.textContent = 'تا تەواوبوونی تۆمارکردن ئەم پەنجەرەیە مەداخە.';
+        progress.hidden = false;
+      }
+      let offset = batch?.offset || 0;
+      while (offset < files.length) {
+        check();
+        if (batch) btn.textContent = 'ناردنی وێنەکان ' + offset + ' / ' + files.length;
+        // Reuse the exact multipart payload until confirmed. Re-encoding on
+        // retry could give different byte sizes and shift the next offset.
+        let part = batch?.unconfirmed;
+        if (!part) {
+          part = new FormData();
+          for (const [name, value] of fd) part.append(name, value);
+          let bytes = 0, count = 0;
+          for (; count < MAX_PHOTOS && offset + count < files.length; count++) {
+            check();
+            const file = await shrink(files[offset + count]);
+            if (!file?.size) throw new Error('وێنەی ' + (offset + count + 1) + ' بەتاڵە.');
+            if (file.size > 12 * mb) throw new Error('وێنەی ' + (offset + count + 1) + ' لە 12 مێگابایت گەورەترە.');
+            if (bytes + file.size > 48 * mb) break;
+            part.append('photos', file, file.name);
+            bytes += file.size;
+          }
+          if (!batch) {
+            if (count !== files.length) throw new Error('قەبارەی وێنەکان زۆر گەورەیە.');
+            // Offer only the same processed files in the existing share sheet.
+            files.splice(0, files.length, ...part.getAll('photos'));
+            return request(part);
+          }
+          part.set('action', 'receive_photo_batch');
+          part.set('photo_offset', String(offset));
+          batch.unconfirmed = part;
+        }
+        const count = part.getAll('photos').length;
+        const ack = await request(part).catch(err => {
+          if (err.body?.code === 'photo_expired') pending = null;
+          if (pending && (!err.status || err.status >= 500 || err.status === 429)) {
+            hint.textContent = offset + ' لە ' + files.length + ' وێنە پشتڕاست کرایەوە. بۆ بەردەوامبوون لێرە دووبارە تۆمارکردن دابگرە.';
+          } else clearProgress();
+          throw err;
+        });
+        if (!ack?.ok || ack.photo_batch !== batch.id || ack.next_offset !== offset + count) throw new Error('Photo batch incomplete');
+        batch.unconfirmed = null;
+        offset += count;
+        batch.offset = offset;
+        meter.value = offset;
+      }
+      btn.textContent = 'تۆمارکردن…';
+      if (batch) batch.finalizing = true;
+      try {
+        const result = await request(fd);
+        if (batch && result?.ok === true && result.item?.id) { pending = null; clearProgress(); }
+        else if (batch) hint.textContent = retryFinal;
+        return result;
+      } catch (err) {
+        if (batch && err.status >= 400 && err.status < 500) batch.finalizing = false;
+        if (err.body?.code === 'photo_expired') pending = null;
+        if (pending?.finalizing) hint.textContent = retryFinal;
+        else clearProgress();
+        throw err;
+      }
     };
   }
 
@@ -1336,6 +1476,7 @@
       + '</div>'
       + (stickersReady() ? '<label class="gl-check gl-sticker-opt"><input type="checkbox" data-stickers checked> <span>🏷️ ستیکەر بۆ هەر کارتۆن <b data-sticker-count dir="ltr">1</b><small>بۆ کاڵای بێ لیبڵ (لاپتۆپ، کارتۆنی دەستنووس…): هەر کارتۆنێک ستیکەرێکی GC ـی خۆی بە بارکۆد، شوێن و کاتەوە.</small></span></label>' : '')
       + photoPicker('glPhotoIn')
+      + '<div data-photo-progress hidden><progress aria-label="ناردنی وێنەکان"></progress><span role="status"></span></div>'
       + '<div class="modal-foot"><button class="btn primary gl-submit" type="submit">تۆمارکردن</button><button class="btn" type="button" data-close>داخستن</button></div>'
       + '</form><div data-result hidden></div>', { wide: true });
     const form = m.querySelector('[data-form]'), result = m.querySelector('[data-result]');
@@ -1352,6 +1493,8 @@
       typeIn.removeAttribute('aria-busy');
     });
     const photos = bindPhotos(m, 'glPhotoIn');
+    const sendPhotos = originPhotoSender(form, window.gcStaffIdentity?.id);
+    let savingReceipt = false;
     const gc = m.querySelector('#glGc'), who = m.querySelector('[data-customer]');
     const track = m.querySelector('#glTrack'), trackNote = m.querySelector('[data-track-note]');
     let customer = null, lookupSeq = 0, readMethod = 'manual', carrier = '', trackSeq = 0, duplicate = null, prealert = null;
@@ -1658,7 +1801,11 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = form.querySelector('.gl-submit');
-      if (btn.disabled || form.hidden || !form.isConnected) return;
+      if (btn.disabled || savingReceipt || form.hidden || !form.isConnected) return;
+      savingReceipt = true;
+      try { await saveReceipt(btn); } finally { savingReceipt = false; }
+    });
+    async function saveReceipt(btn) {
       if (!nocode.checked && !intakeCode(gc.value)) { gc.focus(); void lookup(); return; }
       if (!typeIn.value.trim()) { typeIn.focus(); typeIn.reportValidity(); return; }
       // Enter can be followed by a submit before the debounce or lookup
@@ -1719,13 +1866,18 @@
       }
       const cbmIn = m.querySelector('#glCbm')?.value.trim(); if (cbmIn) fd.append('cbm', cbmIn);
       const sent = photos.files.filter(file => !labelOwners.has(file) || labelOwners.get(file) === selectedOwner());
-      sent.forEach((f) => fd.append('photos', f, f.name));
       btn.disabled = true; btn.textContent = sent.length ? 'ناردنی ' + sent.length + ' وێنە…' : 'تۆمارکردن…';
+      const lock = [...form.querySelectorAll('input:enabled, button:enabled:not([data-close])')];
+      lock.forEach(el => { el.disabled = true; });
+      form.setAttribute('aria-busy', 'true');
       try {
-        const r = await api('', { method: 'POST', form: fd, timeout: 120000 });
+        await photos.ready();
+        const r = await sendPhotos(fd, sent, btn);
+        if (!form.isConnected) return;
         if (r?.ok !== true || !r.item?.id) throw new Error('سکان سەرنەکەوت');
         if (t) window.gcScanFeedback?.beep(true);
-        showReceipt(r, sent);
+        photos.reset();
+        showReceipt(r, sent.length <= MAX_PHOTOS && !fd.has('photo_batch') ? sent : [], sent.length);
         form.hidden = true;
         refreshLoad(load.id).catch(() => {});
       } catch (err) {
@@ -1738,14 +1890,19 @@
         }
         toast(kuError(err.message), 'bad');
       }
-      finally { btn.disabled = false; btn.textContent = 'تۆمارکردن'; }
-    });
+      finally {
+        form.removeAttribute('aria-busy');
+        lock.forEach(el => { el.disabled = false; });
+        btn.disabled = false; btn.textContent = 'تۆمارکردن';
+      }
+    }
 
-    function showReceipt(r, sent) {
+    function showReceipt(r, sent, savedPhotos) {
       const c = r.customer;
       result.hidden = false;
       result.innerHTML = '<div class="gl-done"><div class="gl-done-head">✅ تۆمارکرا · ' + (c ? ltr(c.gc_code) + ' ' + esc(c.name || '') : esc(r.item?.customer_label || '')) + '</div>'
         + '<div class="muted">' + esc(r.item?.item_type) + ' · کۆی ئەم کڕیارە لەم بارەدا: ' + num(r.item?.boxes, 0) + ' کارتۆن · ' + num(r.item?.pieces, 0) + ' دانە'
+        + (savedPhotos ? ' · ' + savedPhotos + ' وێنە' : '')
         + (r.tracking_number ? ' · پارسێل ' + ltr(r.tracking_number) : '')
         + (r.notification?.queued ? ' · کڕیار لە پۆرتاڵ ئاگادار کرایەوە' : '') + '</div>'
         + (r.prealert ? (r.prealert.matched ? '<div class="gl-pre">📦 تراکینگی پێشوەختەی کڕیار گەیشت ✓</div>'
@@ -1755,7 +1912,7 @@
         + (c?.id && r.item?.gc_code && track.value.trim() && ops()?.openPacking ? '<button type="button" class="btn gcp-shortcut" data-pack-one>خستنە ناو کارتۆن</button>' : '')
         + (r.sticker_set ? '<div class="gl-stickers" data-stickers-out></div>' : '')
         + (r.stickers_failed ? '<div class="gl-dup" role="alert">⚠️ کاڵاکە تۆمارکرا، بەڵام ستیکەرەکان دروست نەبوون. لە ڕیزی ئەم کڕیارەدا «دروستکردن و چاپکردن» دابگرە.</div>' : '')
-        + '<div class="modal-foot"><button class="btn primary" data-share>ناردن بۆ واتسەپ' + (sent.length ? ' (لەگەڵ ' + sent.length + ' وێنە)' : '') + '</button>'
+        + '<div class="modal-foot"><button class="btn primary" data-share>ناردن بۆ واتسەپ' + (sent.length ? ' (لەگەڵ ' + sent.length + ' وێنە)' : savedPhotos ? ' (تەنها نووسین)' : '') + '</button>'
         + (m.querySelector('[data-scan]') ? '<button class="btn primary" data-next-scan>📷 سکان و تۆمارکردنی دواتر</button>' : '')
         + '<button class="btn" data-copy>کۆپی نووسین</button><button class="btn" data-next>+ کاڵای دیکە</button><button class="btn" data-close>داخستن</button></div></div>';
       result.querySelector('[data-share]').addEventListener('click', async () => {
@@ -1846,9 +2003,12 @@
     const editOrigin = canWeighAtOrigin(L, i, can);
     const open = L.status !== 'closed';
     const canErbil = can.erbil && open && L.status !== 'receiving';
-    const gallery = (urls, label) => urls.length
-      ? '<div class="photo-grid gl-gallery">' + urls.map((u, n) => '<a class="photo" href="' + esc(u) + '" target="_blank" rel="noopener"><img loading="lazy" alt="' + label + ' ' + (n + 1) + '" src="' + esc(u) + '"></a>').join('') + '</div>'
-      : '<div class="empty gl-small-empty">هیچ وێنەیەک نییە</div>';
+    const galleries = [];
+    const gallery = (urls, label) => {
+      if (!urls.length) return '<div class="empty gl-small-empty">هیچ وێنەیەک نییە</div>';
+      const key = galleries.push({ urls, label }) - 1;
+      return '<div data-gallery="' + key + '"></div>';
+    };
     const { amount, dinars, rate: carrierRate, cost: lineCarrierCost, profit: lineProfit } = can.money ? loadPrices(L, byCbm)(i) : {};
     const editRows = [];
     if ((here && L.status === 'receiving') || (can.rates && open)) {
@@ -1900,6 +2060,19 @@
       + '<div class="form-field full actions"><button class="btn primary" type="submit">پاشەکەوتکردن</button>'
       + (((here && L.status === 'receiving') || (can.rates && open)) ? '<button class="btn danger" type="button" data-delete>سڕینەوەی ئەم ڕیزە</button>' : '') + '</div></form></details>', { wide: true });
 
+    galleries.forEach(({ urls, label }, key) => {
+      const container = m.querySelector('[data-gallery="' + key + '"]');
+      const show = start => {
+        const end = Math.min(start + PHOTO_PAGE, urls.length);
+        container.innerHTML = '<div class="photo-grid gl-gallery">' + urls.slice(start, end).map((u, n) =>
+          '<a class="photo" href="' + esc(u) + '" target="_blank" rel="noopener"><img loading="lazy" alt="' + label + ' ' + (start + n + 1) + '" src="' + esc(u) + '"></a>').join('') + '</div>'
+          + (urls.length > PHOTO_PAGE ? '<div class="actions"><button type="button" class="btn small-btn" data-prev' + (!start ? ' disabled' : '') + '>پێشوو</button><bdi>'
+            + (start + 1) + '–' + end + ' / ' + urls.length + '</bdi><button type="button" class="btn small-btn" data-next' + (end === urls.length ? ' disabled' : '') + '>دواتر</button></div>' : '');
+        container.querySelector('[data-prev]')?.addEventListener('click', () => show(start - PHOTO_PAGE));
+        container.querySelector('[data-next]')?.addEventListener('click', () => show(end));
+      };
+      show(0);
+    });
     bindOriginEditor(m, i, L, focusOrigin, owner);
     const labels = bindStickers(m, r, i, L);
     if (createdSet) window.gcCargoStickers.print(createdSet, { onBlocked: labels?.fallbackFor(createdSet) });
