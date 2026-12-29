@@ -1334,32 +1334,40 @@
       let offset = batch?.offset || 0;
       while (offset < files.length) {
         check();
-        const part = new FormData();
-        for (const [name, value] of fd) part.append(name, value);
-        let bytes = 0, count = 0;
         if (batch) btn.textContent = 'ناردنی وێنەکان ' + offset + ' / ' + files.length;
-        for (; count < MAX_PHOTOS && offset + count < files.length; count++) {
-          check();
-          const file = await shrink(files[offset + count]);
-          if (!file?.size) throw new Error('وێنەی ' + (offset + count + 1) + ' بەتاڵە.');
-          if (file.size > 12 * mb) throw new Error('وێنەی ' + (offset + count + 1) + ' لە 12 مێگابایت گەورەترە.');
-          if (bytes + file.size > 48 * mb) break;
-          part.append('photos', file, file.name);
-          bytes += file.size;
+        // Reuse the exact multipart payload until confirmed. Re-encoding on
+        // retry could give different byte sizes and shift the next offset.
+        let part = batch?.unconfirmed;
+        if (!part) {
+          part = new FormData();
+          for (const [name, value] of fd) part.append(name, value);
+          let bytes = 0, count = 0;
+          for (; count < MAX_PHOTOS && offset + count < files.length; count++) {
+            check();
+            const file = await shrink(files[offset + count]);
+            if (!file?.size) throw new Error('وێنەی ' + (offset + count + 1) + ' بەتاڵە.');
+            if (file.size > 12 * mb) throw new Error('وێنەی ' + (offset + count + 1) + ' لە 12 مێگابایت گەورەترە.');
+            if (bytes + file.size > 48 * mb) break;
+            part.append('photos', file, file.name);
+            bytes += file.size;
+          }
+          if (!batch) {
+            if (count !== files.length) throw new Error('قەبارەی وێنەکان زۆر گەورەیە.');
+            // Offer only the same processed files in the existing share sheet.
+            files.splice(0, files.length, ...part.getAll('photos'));
+            return request(part);
+          }
+          part.set('action', 'receive_photo_batch');
+          part.set('photo_offset', String(offset));
+          batch.unconfirmed = part;
         }
-        if (!batch) {
-          if (count !== files.length) throw new Error('قەبارەی وێنەکان زۆر گەورەیە.');
-          // Offer only the same processed files in the existing share sheet.
-          files.splice(0, files.length, ...part.getAll('photos'));
-          return request(part);
-        }
-        part.set('action', 'receive_photo_batch');
-        part.set('photo_offset', String(offset));
+        const count = part.getAll('photos').length;
         const ack = await request(part).catch(err => {
           if (err.body?.code === 'photo_expired') pending = null;
           throw err;
         });
         if (!ack?.ok || ack.photo_batch !== batch.id || ack.next_offset !== offset + count) throw new Error('Photo batch incomplete');
+        batch.unconfirmed = null;
         offset += count;
         batch.offset = offset;
       }

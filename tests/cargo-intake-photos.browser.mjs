@@ -101,6 +101,16 @@ try {
   await modal.locator('[data-next]').click();
   await prepare();
   assert.equal(await previews.count(), 0);
+  // Track only this selection. The same files must never be processed twice
+  // after a lost acknowledgement, even if the second request is identical.
+  await page.evaluate(() => {
+    const media = window.gcMedia;
+    const processed = window.intakeProbe.processed = [];
+    window.gcMedia = { ...media, shrinkImage(file, ...args) {
+      processed.push(file.name);
+      return media.shrinkImage(file, ...args);
+    } };
+  });
   await pick(gallery, 1000);
   await previews.first().waitFor();
   assert.match(await modal.locator('[data-photo-note]').textContent(), /1000\s*\/\s*1000/);
@@ -114,6 +124,8 @@ try {
   await page.waitForFunction(() => !!window.intakeProbe.release);
   assert.equal(await submit.isDisabled(), true);
   assert.match(await submit.textContent(), /\b8\s*\/\s*1000\b/);
+  assert.equal(await page.evaluate(() => window.intakeProbe.processed.length), 16,
+    'Prepare only the first two chunks while the second is pending');
   await page.evaluate(() => { window.intakeProbe.release(); });
   await modal.locator('.gl-submit:enabled').waitFor({ timeout: 30000 });
   assert.equal(await done.isVisible(), false);
@@ -146,6 +158,10 @@ try {
     if (!part.failed) stored.push(...part.names);
   }
   assert.deepEqual(stored, Array.from({ length: 1000 }, (_, i) => 'carton-' + i + '.png'));
+  assert.deepEqual(requests.filter(part => part.offset === '8').map(part => !!part.failed), [true, false]);
+  const processed = await page.evaluate(() => window.intakeProbe.processed);
+  assert.equal(processed.length, stored.length, 'Retry must reuse the previously prepared files');
+  assert.deepEqual(processed, stored, 'Process each selected image exactly once');
   assert.equal(await previews.count(), 0, 'Receipt releases the last page of thumbnails');
   assert.ok((await calls()).every(c => c.authenticated && c.valid));
   assert.deepEqual(errors, []);

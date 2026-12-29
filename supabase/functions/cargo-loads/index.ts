@@ -1270,13 +1270,14 @@ function stickerSet(load: any, item: any, rows: any[]) {
   }
 }
 // `own`: the courier number of the first carton. That carton already has a code, so its sticker repeats it.
-async function registerStickers(admin: any, staff: any, item: any, load: any, count: number, receivedOn: string, own: string | null = null) {
+async function registerStickers(admin: any, staff: any, item: any, load: any, count: number, receivedOn: string, own: string | null = null, photoBatch?: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const now = new Date().toISOString()
     const rows = stickerCodes(item.gc_code, count).map((code, i) => ({
       tracking_number: code, carrier: STICKER_CARRIER, kind: 'sticker', carton_no: i + 1, carton_total: count,
       load_id: load.id, item_id: item.id, directory_customer_id: item.directory_customer_id ?? null, gc_code: item.gc_code ?? null,
       received_on: receivedOn, read_method: 'manual', created_by: staff.id, created_at: now,
+      ...(photoBatch ? { receive_session: photoBatch } : {}),
     }))
     const fresh = own ? rows.slice(1) : rows
     const { error } = fresh.length ? await admin.from('cargo_parcels').insert(fresh) : { error: null }
@@ -1284,6 +1285,25 @@ async function registerStickers(admin: any, staff: any, item: any, load: any, co
     if (error.code !== '23505') throw error   // a batch id already used: draw another
   }
   throw new Error('Could not make unique sticker codes')
+}
+// Look up only this intake's stickers. A merged customer line may carry
+// many other print runs. A replay never inserts another parcel or sticker.
+async function replayPhotoStickers(admin: any, batch: PhotoBatch, item: any, load: any, count: number, own: string | null) {
+  try {
+    const skip = own ? 1 : 0
+    const { data, error } = await admin.from('cargo_parcels')
+      .select('tracking_number,carton_no,carton_total,created_at,erbil_scanned_at')
+      .eq('item_id', item.id).eq('load_id', load.id).eq('created_by', batch.p_actor)
+      .eq('kind', 'sticker').eq('receive_session', batch.p_batch).order('carton_no')
+    if (error || !Array.isArray(data) || data.length !== count - skip ||
+        data.some((p, i) => p.carton_no !== i + 1 + skip || p.carton_total !== count || !p.tracking_number)) {
+      return { sticker_set: null, stickers_failed: true }
+    }
+    const rows = own ? [{ tracking_number: own, carton_no: 1, carton_total: count, created_at: data[0]?.created_at ?? item.updated_at }, ...data] : data
+    return { sticker_set: stickerSet(load, item, rows), stickers_failed: false }
+  } catch {
+    return { sticker_set: null, stickers_failed: true }
+  }
 }
 // Every code counts as a carton, so a line gets no more codes than it has cartons.
 // room: cartons still without a code. Pieces count only when no carton was counted: beside cartons they may be inside them.
@@ -1889,6 +1909,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     item = data.item
     count = batch.p_total
     if (data.replayed) return {
+      ...(wantStickers ? await replayPhotoStickers(admin, batch, item, load, stickerCount, tracking) : {}),
       replayed: true, item: itemOut(item, can), load: loadOut(load, can), tracking_number: tracking,
       whatsapp_text: whatsappText('dubai', load, item, { boxes, pieces, photos: count, tracking }),
       customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null } : null,
@@ -1914,7 +1935,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   // The goods are received either way; if the stickers fail, they can be printed from the line.
   let stickerSetOut: any = null, stickersFailed = false
   if (wantStickers) {
-    try { stickerSetOut = await registerStickers(admin, staff, item, load, stickerCount, receivedOn, tracking) }
+    try { stickerSetOut = await registerStickers(admin, staff, item, load, stickerCount, receivedOn, tracking, batch?.p_batch) }
     catch (err) { stickersFailed = true; console.error('[cargo-loads] stickers not registered', String((err as any)?.message ?? err)) }
   }
   // The number was registered for another customer: the goods go where staff said, and the number stays waiting for review.
