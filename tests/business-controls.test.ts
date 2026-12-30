@@ -46,9 +46,13 @@ Deno.test('Carrier cash is private to money roles, with separate posting and cor
   const p=posted.calls[0].args
   check(p.p_actor===user&&p.p_key===rate&&p.p_kind==='received'&&p.p_iqd===70000&&p.p_reference==='RC-01'&&
     p.p_delivery==='delivered'&&p.p_revision===2&&p.p_reverses===null)
+  const copied=await call('carrier_cash_event','accountant',{...entry,reference:'\u200fRC-\u200b۰۱\u061c'})
+  check(copied.status===200&&copied.calls[0].args.p_reference===p.p_reference)
+  const spaced=await call('carrier_cash_event','accountant',{...entry,reference:'RC\u202f-01'})
+  check(spaced.status===200&&spaced.calls[0].args.p_reference==='RC -01')
   for(const invalid of [{confirmed:false},{iqd:1.01},{iqd:0},{iqd:1e10},{iqd:'12'},{fee:10},{currency:'USD'},
     {p_actor:rate},{revision:-1},{revision:1.1},{reference:'x'},{reference:'A\nB'},{delivery:'settled'},{kind:'charge'},
-    {shipment:'x'},{reverses:rate}]) {
+    {shipment:'x'},{reverses:rate},{reference:'\u200b\u200fx'}]) {
     const bad=await call('carrier_cash_event','admin',{...entry,...invalid})
     check(bad.status===400&&!bad.calls.length)
   }

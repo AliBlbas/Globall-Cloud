@@ -44,15 +44,22 @@ const session=async(role,width)=>{
   const x=await staffPage(browser,{tab:'finance',width,overrides:overrides(role)});
   const p=x.page;
   p.setDefaultTimeout(12000);
+  const attempts=[];
+  if(role==='admin')await p.route(/\/app\/staff-carrier-cash\.js\?/,async route=>{
+    assert.equal(route.request().method(),'GET');
+    const u=new URL(route.request().url());attempts.push(u.search);
+    if(u.searchParams.get('gc_asset_retry')==='1')return route.fallback();
+    return route.fulfill({status:404,contentType:'text/html',body:'Deployment Not Found'});
+  });
   await p.locator('#financeTop .ws-fold').click();
   await p.locator('[data-tool=finance-review]').click();
   const panel=p.locator('dialog[data-work=finance-review]'),q=selector=>panel.locator(selector);
   await q('[data-board=carrierCash]').click();
   await q('[data-cash-view]').waitFor();
-  return {...x,p,panel,q};
+  return {...x,p,panel,q,attempts};
 };
 try{
-  const {p,panel,q,context,errors}=await session('admin',390);
+  const {p,panel,q,context,errors,attempts}=await session('admin',390);
   const language=lang=>p.evaluate(l=>window.GCLocale.set(l),lang);
   const check=async tag=>{
     assert.deepEqual(await q('.gb-body,.gb-sheet,.gb-tools,.gb-grid,.gb-cell,.gb-form,[data-cash-leg],button,summary').evaluateAll(els=>
@@ -138,6 +145,8 @@ try{
   await q('[data-cash-back]').click();
   await q('[data-area]').selectOption('pending');
   await q('[data-board=carrierCash]').waitFor();
+  assert.match(attempts[0],/^\?v=[0-9a-f]{16}$/);
+  assert.deepEqual(attempts,[attempts[0],attempts[0]+'&gc_asset_retry=1']);
   assert.deepEqual(errors,[]);
   await context.close();
   for(const role of ['accountant','finance']){

@@ -516,7 +516,12 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
         !Number.isInteger(revision)||revision<0||revision>2147483646||
         Object.keys(input).some(k=>!['key','shipment','revision','delivery','kind','iqd','reference','reverses','confirmed'].includes(k))||
         (undo?input.iqd!=null:input.reverses!=null||!Number.isSafeInteger(input.iqd)||input.iqd<1||input.iqd>9999999999))reject()
-      const reference=text(input.reference,80).replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15))
+      const raw=text(input.reference,80).replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15))
+      // A receipt copied on a phone can include direction marks or narrow
+      // spaces. Keep a single identifier across keyboard layouts and retries.
+      const reference=kind==='received'
+        ?raw.replace(/[\u061c\u200b-\u200f\u2060\ufeff]/g,'').replace(/\p{Zs}/gu,' ').trim()
+        :raw
       if(reference.length<(undo?6:2)||/[\x00-\x1f\x7f\u2066-\u2069]/.test(reference))reject()
       return result(await db.rpc('gc_carrier_cash_event_v1',{
         p_actor:who.id,p_key:id(input.key),p_shipment:id(input.shipment),p_revision:revision,p_delivery:delivery,

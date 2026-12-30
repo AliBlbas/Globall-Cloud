@@ -154,7 +154,8 @@
     async load(c,p){
       const tab=p.tab||'pending';
       if(tab==='carrierCash'){
-        carrierCash=await import('/app/staff-carrier-cash.js?v=20261230-cash-1');
+        carrierCash=await window.GCTools.importTool('/app/staff-carrier-cash.js?v=20261230-cash-1');
+        if(!c.current())throw Error('expired');
         return carrierCash.load(c,p);
       }
       return c.call('finance_review',{tab,page:p.page||0,day:p.day||(tab==='margins'?day():previous())});
