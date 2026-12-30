@@ -1529,7 +1529,7 @@ const staffIssues = {
   staff_password: [422, 'Choose a stronger password of at least 12 characters.'],
   staff_fields: [400, 'Check the name, staff role, branch and setup method.'],
   staff_rate_limit: [429, 'Too many requests. Please wait before trying again.'],
-  staff_invite_blocked: [422, 'Invitations are unavailable for this address. Check email delivery settings.'],
+  staff_invite_blocked: [422, 'The invitation could not be sent. Use password setup or check email delivery settings.'],
   staff_incomplete: [503, 'The login was accepted but the staff entry could not be confirmed. Check the list before retrying.'],
   staff_unconfirmed: [503, 'Could not confirm the result. Check the staff list before retrying.'],
 } as const
@@ -1579,8 +1579,13 @@ async function createStaff(req: Request, client: SupabaseClient, payload: JsonRe
       if (error.code === 'email_exists' || error.code === 'user_already_exists') return problem('staff_email_taken')
       if (error.code === 'weak_password') return problem('staff_password')
       if (error.code === 'email_address_invalid') return problem('staff_email_invalid')
-      if (error.code === 'email_address_not_authorized') return problem('staff_invite_blocked')
       if (error.status === 429 || error.code === 'over_email_send_rate_limit') return problem('staff_rate_limit')
+      // Auth can return 500 for a rejected SMTP delivery. Only a definite
+      // invitation failure permits a manual change of method on this form.
+      if (invite && (error.code === 'email_address_not_authorized' ||
+          /\b(?:error|failed) sending (?:an? )?invit(?:e|ation) email\b/i.test(error.message || ''))) {
+        return problem('staff_invite_blocked')
+      }
       return problem('staff_unconfirmed')
     }
     accepted = true
@@ -1590,10 +1595,12 @@ async function createStaff(req: Request, client: SupabaseClient, payload: JsonRe
     // a password if the roster changed while Auth was processing the request.
     const linked = await client.from('customer_directory').select('id').eq('auth_user_id', userId).limit(1)
     if (linked.error || !linked.data || linked.data.length) return problem('staff_incomplete')
+    // staff.active is GENERATED ALWAYS AS (is_active). It is read-only,
+    // including when an insert or update supplies the same value.
     const { data: row, error: writeError } = await client.from('staff')
-      .insert({ id: userId, full_name: fullName, email, role, branch, is_active: true, active: true })
-      .select('id,full_name,email,role,branch,is_active,created_at,updated_at').single()
-    if (writeError || row?.id !== userId) return problem('staff_incomplete')
+      .insert({ id: userId, full_name: fullName, email, role, branch, is_active: true })
+      .select('id,full_name,email,role,branch,is_active,active,created_at,updated_at').single()
+    if (writeError || row?.id !== userId || row.is_active !== true || row.active !== true) return problem('staff_incomplete')
     await logActivity(client, actor.id, actor.name, 'create_staff_account', row.id, { email, role, branch })
     return json({ staff: row, auth_user_id: userId, status: invite ? 'invited' : 'created' }, {}, req)
   } catch {
@@ -1644,7 +1651,7 @@ async function updateStaff(req: Request, client: SupabaseClient, payload: JsonRe
   if (role) updates.role = role
   if (branch) updates.branch = branch
   if (fullName) updates.full_name = fullName
-  if (typeof payload.is_active === 'boolean') updates.is_active = updates.active = payload.is_active
+  if (typeof payload.is_active === 'boolean') updates.is_active = payload.is_active
   if (!Object.keys(updates).length) return problem('staff_fields')
   // A concurrent promotion or another edit invalidates this write even if
   // it happened after reading the target's access above.

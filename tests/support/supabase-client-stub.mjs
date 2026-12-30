@@ -49,7 +49,10 @@ export function createClient(url, key) {
       let insertError = null
       // An awaited update or delete also keeps the rows it reached (not enumerable: comparisons of writes stay the same).
       let write = null
-      const shaped = () => inserted ? [{ id: 'new-' + table, ...inserted }] : patch ? rows.map(r => ({ ...r, ...patch })) : rows
+      // Postgres computes staff.active on writes. Leave raw read fixtures
+      // alone so tests can still represent legacy inconsistent rows.
+      const written = row => table === 'staff' ? { ...row, active:row.is_active } : row
+      const shaped = () => inserted ? [written({ id: 'new-' + table, ...inserted })] : patch ? rows.map(r => written({ ...r, ...patch })) : rows
       const slice = () => window ? shaped().slice(window[0], window[1] + 1) : shaped()
       const q = {
         select(_fields, opt) { exact = opt?.count === 'exact'; return q }, order(col) { (fixtures.__orders ??= []).push({ table, col }); return q }, limit() { return q },
