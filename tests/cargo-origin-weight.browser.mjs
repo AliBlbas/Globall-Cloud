@@ -89,6 +89,15 @@ try {
     await add.click();
     await input.waitFor();
     await editor.getByText(description,{exact:true}).waitFor();
+    await input.fill('1.001');
+    await editor.locator('button').click();
+    const feedback=editor.locator('#glOriginKgError[role="alert"]');
+    await feedback.waitFor();
+    assert.match(await feedback.innerText(),{ckb:/کێش/,ar:/وزن/,en:/weight/}[lang]);
+    assert.equal(await input.getAttribute('aria-describedby'),'glKgHint glOriginKgError');
+    await input.fill('');
+    assert.equal(await feedback.textContent(),'');
+    assert.equal(await input.getAttribute('aria-invalid'),null);
     await fits();
     await proof('weigh-'+lang);
     if(lang!=='ckb') await close();
@@ -109,13 +118,37 @@ try {
   assert.equal(await p.locator('[data-origin-kg]').count(),1);
   // A new receipt contains the increment, never the whole corrected total.
   await p.locator('[data-receive]').click();
+  // The delayed customer name, WhatsApp group and portal status used to move
+  // the button away from a finger between press and release on narrow phones.
+  let releaseCustomer;
+  const customerGate=new Promise(resolve=>{releaseCustomer=resolve;});
+  await p.route('**/*view=customer&code=GC-1005*',async route=>{
+    await customerGate;
+    await route.fallback();
+  },{times:1});
   await modal.locator('#glGc').fill('GC-1005');
   await modal.locator('#glType').fill('SHEIN');
   await modal.locator('#glDkg').fill('1.001');
-  await modal.locator('.gl-submit').click();
+  const submit=modal.locator('.gl-submit');
+  await submit.click({trial:true});
+  const before=await submit.boundingBox();
+  await p.mouse.move(before.x+before.width/2,before.y+before.height/2);
+  await p.mouse.down();
+  releaseCustomer();
+  await modal.locator('[data-customer] b').waitFor();
+  const after=await submit.boundingBox();
+  await p.mouse.up();
+  assert.ok(Math.abs(after.y-before.y)<1,'GC lookup moved the receipt button during a tap');
   await modal.locator('#glDkg[aria-invalid="true"]').waitFor();
+  const warning=modal.locator('#glDkgError[role="alert"]');
+  await warning.waitFor();
+  assert.match(await warning.innerText(),/کێش/);
+  assert.equal(await modal.locator('#glDkg').getAttribute('aria-describedby'),'glDkgError');
+  assert.equal(await p.locator('.gl-toast.bad').count(),0,'A floating error would cover the next tap');
   assert.deepEqual(intakes,[]);
   await modal.locator('#glDkg').fill('٠٫٢٥');
+  assert.equal(await warning.textContent(),'');
+  assert.equal(await modal.locator('#glDkg').getAttribute('aria-invalid'),null);
   await modal.locator('.gl-submit').click();
   await modal.locator('[data-result] .gl-done').waitFor();
   assert.deepEqual(intakes,['0.25']);
