@@ -18,6 +18,12 @@ const service=(_,req)=>{
 try{
   const {page,errors,context}=await staffPage(browser,{tab:'loads-dubai',width:390,overrides:{'fn:business-controls':service}});
   page.setDefaultTimeout(15000);
+  const retries=[];
+  await page.route(/\/app\/stock-bin-label\.js\?/,async route=>{
+    const u=new URL(route.request().url());retries.push(u.search);
+    if(u.searchParams.get('gc_asset_retry')==='1')return route.fallback();
+    return route.fulfill({status:404,contentType:'text/html',body:'Deployment Not Found'});
+  });
   await page.locator('.ws-more-tools').click();
   await page.locator('[data-tool=inventory]').first().click();
   const dialog=page.locator('dialog[data-work=inventory]'),q=s=>dialog.locator(s);
@@ -40,6 +46,8 @@ try{
     assert.equal(read,'GCBIN:1:DUBAI:'+code.toUpperCase()+':END');
   };
   await prepare('A-019.A/ZZ_03');
+  assert.match(retries[0],/^\?v=[a-f0-9]{16}$/);
+  assert.deepEqual(retries,[retries[0],retries[0]+'&gc_asset_retry=1']);
   await rack.fill('bad:code');
   assert.equal(await svg.count(),0);
   assert.equal(await q('[data-rack-print]').isVisible(),false);

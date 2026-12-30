@@ -60,6 +60,26 @@ try{
    'fn:staff-auth-verify':{authorized:true,staff:{...staffProfile(),role:'warehouse_erbil',branch:'hawler'}},
    'fn:business-controls':api}});
  p.setDefaultTimeout(9000);
+ // Reproduce a cached Pages error on the exact script URL, including a
+ // separate failure of the artwork dependency. No operation may be replayed.
+ const attempts=new Map();
+ await p.route(/\/app\/iraq-label(?:s|-art)\.js\?/,async route=>{
+   const req=route.request(),u=new URL(req.url());
+   assert.equal(req.method(),'GET');
+   assert.equal(u.origin,new URL(p.url()).origin);
+   const key=u.pathname;
+   if(!attempts.has(key))attempts.set(key,[]);
+   attempts.get(key).push(u.search);
+   if(u.searchParams.get('gc_asset_retry')==='1')return route.fallback();
+   return route.fulfill({status:key.endsWith('labels.js')?404:503,contentType:'text/html',body:'Deployment Not Found'});
+ });
+ await p.waitForFunction(()=>typeof window.GCTools?.importTool==='function');
+ assert.equal(await p.evaluate(async()=>{
+   for(const src of ['https://example.invalid/app/iraq-labels.js?v=x','/api/ready','/app/iraq-labels.js?v=x&other=1']){
+     try{await window.GCTools.importTool(src);return false}catch(e){if(e.message!=='invalid')return false}
+   }
+   return true;
+ }),true);
  const host=p.locator('dialog[open][data-work=erbil-requests]');
  const q=s=>host.locator(s),field=k=>q('[name="'+k+'"]');
  const wait=async()=>q('.gb-body:not([aria-busy]) [data-work-refresh]').waitFor();
@@ -236,6 +256,11 @@ try{
    await q('[data-gb-close]').click();await host.waitFor({state:'detached'});
  }
  assert.equal(events.length,6);assert.deepEqual(errors,[]);
+ for(const file of ['iraq-labels','iraq-label-art']){
+   const requests=attempts.get('/app/'+file+'.js');
+   assert.match(requests[0],/^\?v=[a-f0-9]{16}$/);
+   assert.deepEqual(requests,[requests[0],requests[0]+'&gc_asset_retry=1']);
+ }
  await context.close();
  console.log('Thermal labels, COD on carton one, PDF, receipts, returns, confirmed delivery and a protected line passed in three languages.');
 }finally{await browser.close()}

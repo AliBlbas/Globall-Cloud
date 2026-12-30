@@ -239,8 +239,9 @@ export function bindLabels(c,host,r){
     toggle.disabled=true;
     panel.textContent=window.GCTools.t('wait');
     try{
-      const labels=await import('/app/iraq-labels.js?v=20261226-1');
-      if(c.current()&&panel.isConnected)labels.mount(c,panel,r,{cityText,formatMobile,canLabel});
+      const load=window.GCTools.importTool||(path=>import(path));
+      const labels=await load('/app/iraq-labels.js?v=20261226-1');
+      if(c.current()&&panel.isConnected)await labels.mount(c,panel,r,{cityText,formatMobile,canLabel});
     }catch{
       if(panel.isConnected)panel.textContent=window.GCTools.t('error');
     }finally{toggle.disabled=false}

@@ -1,6 +1,5 @@
 // Physical location labels contain no customer, shipment or account data.
 // The bounded envelope keeps a truncated keyboard burst from becoming a bin.
-import {printPages} from '/app/iraq-labels.js?v=20261230-bin-1';
 
 const ns='http://www.w3.org/2000/svg';
 function element(name,attrs,text){
@@ -33,7 +32,7 @@ export function label(depot,bin){
     line(bin,1340,Math.min(180,Math.floor(900/bin.length))),line('RACK / BIN',1448,42));
   return svg;
 }
-export function print(svg,signal){
+export function print(svg,signal,printPages){
   printPages([svg],signal,page=>page.cloneNode(true));
 }
 export function download(svg,bin){

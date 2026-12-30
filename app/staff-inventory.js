@@ -197,7 +197,10 @@
       c.cleanup=clear;
       preview.textContent=t('wait');
       try{
-        const api=await import('/app/stock-bin-label.js?v=20261230-bin-1');
+        const [api,{printPages}]=await Promise.all([
+          window.GCTools.importTool('/app/stock-bin-label.js?v=20261230-bin-1'),
+          window.GCTools.importTool('/app/iraq-labels.js?v=20261230-bin-1')
+        ]);
         if(!current()||job!==n)return;
         const svg=api.label(r.depot,code);
         abort=new AbortController();
@@ -207,7 +210,7 @@
           if(!current()||job!==n||c.busy||form.elements.rack.value.toUpperCase()!==code)return;
           try{action()}catch{clear();preview.textContent=t('error')}
         };
-        buttons.querySelector('[data-rack-print]').onclick=()=>use(()=>api.print(svg,abort.signal));
+        buttons.querySelector('[data-rack-print]').onclick=()=>use(()=>api.print(svg,abort.signal,printPages));
         buttons.querySelector('[data-rack-save]').onclick=()=>use(()=>api.download(svg,code));
       }catch{if(current()&&job===n)preview.textContent=t('error')}
     };
