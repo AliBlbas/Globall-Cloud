@@ -26,6 +26,42 @@ const call=async (action:string, role='super_admin',data:Row={},meta:Row={})=>{
   const res=await handle(req,()=>db)
   return {status:res.status,body:await res.json(),calls}
 }
+Deno.test('Carrier cash is private to money roles, with separate posting and correction rights',async()=>{
+  const entry={key:rate,shipment:rate,kind:'received',iqd:70000,revision:2,delivery:'delivered',reference:'RC-٠١',confirmed:true}
+  for(const role of ['warehouse_erbil','warehouse','operations','driver','customer','disabled']) {
+    for(const action of ['carrier_cash_board','carrier_cash_event']){
+      const r=await call(action,role,entry)
+      check(r.status===403&&!r.calls.length)
+    }
+  }
+  const read=await call('carrier_cash_board','finance',{p_actor:rate,find:'  GC-340 ',tab:'due',carrier:' Fast ',page:1})
+  const args=read.calls[0].args
+  check(read.status===200&&read.calls[0].name==='gc_carrier_cash_board_v1'&&args.p_actor===user&&args.p_find==='GC-340'&&
+    args.p_carrier==='Fast'&&args.p_tab==='due'&&args.p_page===1&&args.p_shipment===null)
+  check((await call('carrier_cash_event','finance',entry)).status===403)
+  check((await call('carrier_cash_board','admin',{page:-1})).status===400)
+  check((await call('carrier_cash_board','admin',{tab:'invented'})).status===400)
+  const posted=await call('carrier_cash_event','accountant',entry)
+  check(posted.status===200&&posted.calls.length===1&&posted.calls[0].name==='gc_carrier_cash_event_v1')
+  const p=posted.calls[0].args
+  check(p.p_actor===user&&p.p_key===rate&&p.p_kind==='received'&&p.p_iqd===70000&&p.p_reference==='RC-01'&&
+    p.p_delivery==='delivered'&&p.p_revision===2&&p.p_reverses===null)
+  const copied=await call('carrier_cash_event','accountant',{...entry,reference:'\u200fRC-\u200b۰۱\u061c'})
+  check(copied.status===200&&copied.calls[0].args.p_reference===p.p_reference)
+  const spaced=await call('carrier_cash_event','accountant',{...entry,reference:'RC\u202f-01'})
+  check(spaced.status===200&&spaced.calls[0].args.p_reference==='RC -01')
+  for(const invalid of [{confirmed:false},{iqd:1.01},{iqd:0},{iqd:1e10},{iqd:'12'},{fee:10},{currency:'USD'},
+    {p_actor:rate},{revision:-1},{revision:1.1},{reference:'x'},{reference:'A\nB'},{delivery:'settled'},{kind:'charge'},
+    {shipment:'x'},{reverses:rate},{reference:'\u200b\u200fx'}]) {
+    const bad=await call('carrier_cash_event','admin',{...entry,...invalid})
+    check(bad.status===400&&!bad.calls.length)
+  }
+  const undo={...entry,kind:'void',reverses:rate,iqd:null,reference:'Receipt incorrect'}
+  check((await call('carrier_cash_event','accountant',undo)).status===403)
+  check((await call('carrier_cash_event','admin',{...undo,reference:'bad'})).status===400)
+  const corrected=await call('carrier_cash_event','super_admin',undo)
+  check(corrected.status===200&&corrected.calls[0].args.p_reverses===rate&&corrected.calls[0].args.p_iqd===null)
+})
 Deno.test('Erbil instruction handlers bind staff identity to the session and restrict the queue',async()=>{
   const payload={key:rate,item:rate,value:{source:'phone',confirmed:true,mode:'hold'},p_actor:rate,p_customer:rate}
   for(const action of ['erbil_board','erbil_choice','erbil_request','erbil_attention']){

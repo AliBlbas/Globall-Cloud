@@ -6,6 +6,7 @@
     allRows:['گەڕانەوە بۆ لیست','العودة إلى القائمة','Back to list'],
     moved:['ئەم تۆمارە لەم پەڕەیەدا نەماوە. لیستی کارەکان نوێ بکەرەوە.','هذا السجل لم يعد في هذه الصفحة. حدّث قائمة المهام.','This record is no longer on this page. Refresh the work queue.'],
     name:['پێداچوونەوەی دارایی','مراجعة الحسابات','Financial review'],
+    carrierCash:['پارەی کۆمپانیای گەیاندن','تحصيل شركات التوصيل','Carrier remittances'],
     pending:['چاوەڕوانی پەسەندکردن','بانتظار الموافقة','Awaiting approval'],
     history:['بڕیارەکان','سجل القرارات','Decisions'],
     reconcile:['سندوقی بێ لق','نقد غير منسوب لفرع','Unassigned cash'],
@@ -67,7 +68,8 @@
     missing_checks:['پشکنینەکانی داخستن تەواو نین','شروط الإقفال غير مكتملة','Closing checks are incomplete'],
     load_closed:['بارەکە داخراوە','أُقفلت الشحنة','The load has closed']
   });
-  const tabs=['pending','reconcile','company','gaps','month','margins','loans','history'];
+  const tabs=['pending','carrierCash','reconcile','company','gaps','month','margins','loans','history'];
+  let carrierCash;
   const usd=v=>amount(v,'USD');
   const tag=(attribute,id)=>attribute+'="'+esc(id)+'"';
   const reason=()=>field(t('reason'),'reason','text','','required minlength="4" maxlength="300" dir="auto"');
@@ -148,13 +150,20 @@
   const sections={pending,history:pending,company,reconcile,gaps,month:period,margins,loans};
   register('finance-review',{
     name:()=>t('name'),tabs:['finance'],allow:a=>['admin','super_admin','accountant','finance'].includes(a.role),
-    error:code=>['period_locked','missing_checks','load_closed'].includes(code)?t(code):'',
-    load(c,p){
+    error:code=>['period_locked','missing_checks','load_closed'].includes(code)?t(code):carrierCash?.error(code),
+    async load(c,p){
       const tab=p.tab||'pending';
+      if(tab==='carrierCash'){
+        carrierCash=await window.GCTools.importTool('/app/staff-carrier-cash.js?v=20261230-cash-1');
+        if(!c.current())throw Error('expired');
+        return carrierCash.load(c,p);
+      }
       return c.call('finance_review',{tab,page:p.page||0,day:p.day||(tab==='margins'?day():previous())});
     },
     draw(c,r) {
       const n=r.counters,key=r.tab,byMonth=['margins','month'].includes(key);
+      const area=select(t('tab'),'area',tabs.map(v=>[v,t(v)]),key,'data-area');
+      if(key==='carrierCash')return carrierCash.draw(c,r,area);
       if(c.params.workSubject){
         // A queue link may have moved after a concurrent update. Never offer
         // another receipt in its place or persist this reference to the URL.
@@ -164,7 +173,7 @@
           (matches.length===1?sections[key]({...r,rows:matches}):info(t('moved'),'gb-warn'));
       }
       const date=c.params.day||(key==='margins'?day():previous());
-      return tools(select(t('tab'),'area',tabs.map(v=>[v,t(v)]),key,'data-area'))+
+      return tools(area,key==='pending'?btn(t('carrierCash'),'data-board="carrierCash"'):'')+
         (byMonth?'<form class="gb-form" data-choose-month>'+field(t('period'),'period','month',date.slice(0,7),
           'required dir="ltr" min="1900-01" max="'+day().slice(0,7)+'" pattern="[0-9]{4}-(0[1-9]|1[0-2])"')+save(t('view'))+'</form>':'')+
         (['pending','history'].includes(key)?grid(...[['pending',n.pending],['reconcile',n.unassigned],['gaps',n.gaps],['loans',n.loans]].map(([k,v])=>
@@ -180,6 +189,7 @@
       };
       if(q('[data-source-list]'))q('[data-source-list]').onclick=()=>c.go({tab:r.tab,page:r.page});
       if(q('[data-area]'))q('[data-area]').onchange=e=>c.go({tab:e.target.value});
+      if(r.tab==='carrierCash')return carrierCash.bind(c,r);
       const chooser=q('[data-choose-month]');
       if(chooser)chooser.onsubmit=e=>{e.preventDefault();if(chooser.reportValidity())c.go({tab:r.tab,day:endDate(chooser.elements.period.value)})};
       each('[data-page]',b=>b.onclick=()=>c.go({...c.params,page:r.page+Number(b.dataset.page)}));

@@ -186,7 +186,26 @@
   });
   new MutationObserver(()=>{if(session&&!session.current())session.dialog.close()})
     .observe(document.getElementById('app')||document.body,{childList:true,subtree:true});
-  window.GCTools=Object.freeze({register,open,mount,lang,pick,word,t,esc,bdi,amount,instant,day,card,grid,title,info,tools,btn,option,field,select,save,table,actor});
+  // An edge can cache a deployment-time 404 under a versioned URL, and a
+  // browser retains a failed dynamic import. Retry only the same static file
+  // once under a fresh key. Mount, save, print and API calls stay outside.
+  const toolScripts=new Map();
+  const importTool=async path=>{
+    if(typeof path!=='string'||!/^\/app\/(?:iraq-labels|iraq-label-art|stock-bin-label|staff-carrier-cash)\.js\?v=[a-z0-9-]+$/.test(path))
+      throw Error('invalid');
+    // Share the in-flight import and the recovered module. Chromium can fetch
+    // the original failing URL again on every panel reopen. Keep no form data.
+    if(!toolScripts.has(path)){
+      const request=import(path).catch(e=>{
+        if(e?.name!=='TypeError')throw e;
+        return import(path+'&gc_asset_retry=1');
+      });
+      toolScripts.set(path,request);
+      request.catch(()=>{if(toolScripts.get(path)===request)toolScripts.delete(path)});
+    }
+    return toolScripts.get(path);
+  };
+  window.GCTools=Object.freeze({register,open,mount,lang,pick,word,t,esc,bdi,amount,instant,day,card,grid,title,info,tools,btn,option,field,select,save,table,actor,importTool});
   // Prefetch a count only in Erbil and Alerts. The full queue loads on demand.
   const erbilCount=(el,n)=>{
     if(!Number.isInteger(n)||n<0)return;
