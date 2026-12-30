@@ -101,7 +101,9 @@ const messages = {
   weakPassword:['وشەیەکی نهێنیی بەهێزتر بە لانیکەم 12 پیت بنووسە.','أدخل كلمة مرور أقوى تتضمن 12 حرفاً على الأقل.','Choose a stronger password of at least 12 characters.'],
   checkFields:['ناو، ڕۆڵ و لقەکە بپشکنە.','راجع الاسم والدور والفرع.','Check the name, role and branch.'],
   limited:['داواکاری زۆرە. کەمێک چاوەڕێ بکە و دووبارە هەوڵ بدەرەوە.','طلبات كثيرة. انتظر قليلاً ثم حاول مرة أخرى.','Too many requests. Wait a little before trying again.'],
-  inviteBlocked:['ناردنی بانگهێشت بۆ ئەم ئیمەیڵە ڕێگەپێدراو نییە. ڕێکخستنی ئیمەیڵ بپشکنە.','إرسال الدعوة إلى هذا البريد غير متاح. راجع إعدادات البريد.','Invitations to this address are unavailable. Check the email settings.'],
+  inviteBlocked:['بانگهێشتەکە نەنێردرا. دەتوانیت بە وشەی نهێنی هەژمار دروست بکەیت. ناو و دەسەڵاتەکانت دەمێننەوە.','تعذّر إرسال الدعوة. يمكنك إنشاء الحساب بكلمة مرور مع الاحتفاظ بالاسم والصلاحيات.','The invitation could not be sent. You can set a password and keep the name and access settings.'],
+  choosePassword:['گۆڕین بۆ وشەی نهێنی','استخدام كلمة مرور','Switch to password'],
+  inviteUnknown:['ناردنی بانگهێشت پشتڕاست نەکراوەتەوە. «نوێکردنەوە» دابگرە بۆ پشکنینی لیستەکە. بانگهێشت دووبارە نانێردرێت.','لم يتأكد إرسال الدعوة. اضغط على «تحديث» لفحص القائمة دون إعادة إرسالها.','Invitation delivery is unconfirmed. Refresh to check the staff list without resending the invitation.'],
   staffSession:['چوونەژوورەوە و دەسەڵاتی بەڕێوەبردنی ستاف بپشکنە.','تحقق من تسجيل الدخول وصلاحية إدارة الموظفين.','Check your sign-in and staff management access.'],
   editDenied:['ڕێگەی ئەم گۆڕانکارییەت نییە. لیستەکە نوێ بکەرەوە.','لا تملك صلاحية هذا التغيير. حدّث القائمة.','You cannot make this change. Refresh the staff list.'],
   created:['هەژماری ستاف دروست کرا.','تم إنشاء حساب الموظف.','Staff account created.'],
@@ -345,7 +347,7 @@ export function mountStaffAccess({anchor,client,staffId,managerRole,account,curr
     resetReview()
     const version = revision
     const confirmed = message==='created' || message==='invited'
-    const missing = confirmed ? 'savedRefresh' : message==='incomplete' ? 'incomplete' : 'staffUnknown'
+    const missing = confirmed ? 'savedRefresh' : ['incomplete','inviteUnknown'].includes(message) ? message : 'staffUnknown'
     const retry = () => showDirectory(message,email)
     loading('directory')
     try {
@@ -421,16 +423,19 @@ export function mountStaffAccess({anchor,client,staffId,managerRole,account,curr
       </div>
       ${editing ? `<label>${t('status')}<select name="is_active">${options(['active','inactive'],person.is_active && person.active!==false?'active':'inactive')}</select></label>` :
       `<label>${t('method')}<select name="send_invite">${options(['immediate','invite'],'immediate')}</select></label>
+       <div class="ga-email-issue" data-invite-issue hidden>
+         <p role="alert">${t('inviteBlocked')}</p>${action('use-password','choosePassword')}</div>
        <label>${t('password')}<input type="password" name="password" autocomplete="new-password" minlength="12" required></label>`}
       </form>`,action('cancel','cancel')+submit(formId,editing?'save':'newStaff'))
     on('cancel',()=>directoryView())
     const form = dialog.querySelector('form')
     const pass = form.elements.password
     const email = form.elements.email
+    const inviteIssue = form.querySelector('[data-invite-issue]')
     const duplicate = () => directory.some(p=>p.email && loginEmail(p.email)===loginEmail(email.value))
     const submitButton = dialog.querySelector('button[type=submit]')
     function emailIssue(key) {
-      const panel = form.querySelector('.ga-email-issue')
+      const panel = form.querySelector('#gcStaffEmailHint').parentElement
       panel.hidden = !key
       panel.querySelector('p').textContent = key ? t(key) : ''
       panel.querySelector('button').hidden = key!=='existing'
@@ -441,14 +446,25 @@ export function mountStaffAccess({anchor,client,staffId,managerRole,account,curr
       on('existing',()=>showDirectory('found',loginEmail(email.value)))
       email.oninput = () => {
         note('')
+        inviteIssue.hidden = true
         emailIssue(duplicate() ? 'existing' : '')
       }
       form.elements.send_invite.onchange = () => {
         const invite = form.elements.send_invite.value==='invite'
         pass.value = ''
         pass.disabled = pass.parentElement.hidden = invite
+        if (!inviteIssue.hidden) {
+          inviteIssue.hidden = true
+          submitButton.disabled = duplicate()
+        }
         note('')
       }
+      on('use-password',()=>{
+        if (busy || !valid(version) || inviteIssue.hidden) return
+        form.elements.send_invite.value='immediate'
+        form.elements.send_invite.onchange()
+        pass.focus()
+      })
     }
     form.onsubmit = async e => {
       e.preventDefault()
@@ -493,10 +509,15 @@ export function mountStaffAccess({anchor,client,staffId,managerRole,account,curr
         // A lost response may mean Auth has already created the account.
         const issue = err.status===401 || err.status===403 ? 'staffSession'
           : err.status>=400 && err.status<500 ? createIssues.get(err.code) : null
-        if (!issue) return await showDirectory(err.code==='staff_incomplete'?'incomplete':'staffUnknown',data.email)
+        if (!issue) return await showDirectory(err.code==='staff_incomplete'?'incomplete':data.send_invite?'inviteUnknown':'staffUnknown',data.email)
         lock(false)
         pass.disabled = pass.parentElement.hidden = data.send_invite
-        if (['existing','otherLogin','customerEmail','invalidEmail'].includes(issue)) {
+        if (issue==='inviteBlocked' && data.send_invite) {
+          // Switching methods is explicit. Never turn a failed send into a write.
+          submitButton.disabled = true
+          inviteIssue.hidden = false
+          inviteIssue.querySelector('button').focus()
+        } else if (['existing','otherLogin','customerEmail','invalidEmail'].includes(issue)) {
           emailIssue(issue)
           email.focus()
           email.select()

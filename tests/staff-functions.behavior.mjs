@@ -3252,6 +3252,19 @@ fixtures.staff = savedStaff
       r=await add({send_invite:code!=='weak_password',password:'sample_password'})
       ok('safe response for '+code,r.status>=400 && r.status<500 && r.body.code===want && !JSON.stringify(r.body).includes('Private provider detail'))
     }
+    for(const [send_invite,message,want] of [
+      [true,'Error sending invite email','staff_invite_blocked'],
+      [true,'Error sending invitation email','staff_invite_blocked'],
+      [true,'Unexpected failure','staff_unconfirmed'],
+      [false,'Error sending invite email','staff_unconfirmed']
+    ]) {
+      const before=fixtures.__authAdmin.length
+      fixtures.__authAdminError={status:500,code:'unexpected_failure',message:message+' [private SMTP detail]'}
+      r=await add({send_invite,password:'fixture-password-1'})
+      ok('mail failure classification '+want,r.status===(want==='staff_invite_blocked'?422:503) &&
+        r.body.code===want && !JSON.stringify(r.body).includes('private SMTP detail'))
+      ok('no retry, implicit password change or profile write on mail failure',fixtures.__authAdmin.length===before+1 && !fixtures.__writes.length)
+    }
     delete fixtures.__authAdminError
     fixtures.__authAdmin=[]
     for(const actor of ['admin','super_admin']) for(const send_invite of [true,false]){
@@ -3260,6 +3273,7 @@ fixtures.staff = savedStaff
       r=await add({email:'  '+email.toUpperCase()+'  ',send_invite,password},actor)
       const step=fixtures.__authAdmin.at(-1)
       const written=fixtures.__writes.filter(w=>w.table==='staff')
+      ok('staff insert leaves generated active to PostgreSQL',written[0]?.v.is_active===true && !Object.hasOwn(written[0].v,'active'))
       ok('staff account confirmed only after an insert '+send_invite, r.status===200 && r.body.status===(send_invite?'invited':'created') && r.body.auth_user_id===r.body.staff.id && r.body.staff.email===email && r.body.staff.role==='operations' && r.body.staff.branch==='dubai' && written.length===1 && written[0].op==='insert',JSON.stringify(r))
       ok('the password is passed intact only to the password method', step.op===(send_invite?'invite':'create') && step.attrs.email===email && (send_invite?!('password' in step.attrs):step.attrs.password===password))
       if (send_invite) ok('invited staff land on their own password settings', step.attrs.redirectTo==='https://globallcloud.com/staff?tab=settings')
@@ -3296,6 +3310,7 @@ fixtures.staff = savedStaff
         fixtures.__eqs=[]
         const r=await edit(actor,target,{full_name:'Edited',role:'admin',branch:'dubai',is_active:false})
         const changes=fixtures.__writes.filter(w=>w.table==='staff')
+        ok('staff edit leaves generated active to PostgreSQL',changes[0]?.v.is_active===false && !Object.hasOwn(changes[0].v,'active'))
         ok(actor+' can edit '+target+' and both active flags',r.status===200 && r.body.id===target && r.body.role==='admin' && r.body.branch==='dubai' && r.body.is_active===false && r.body.active===false && changes.length===1 && changes[0].op==='update',JSON.stringify(r))
         ok('the role and version read are conditions on the write',fixtures.__eqs.some(e=>e.col==='role' && e.val===(target==='peer'?'admin':'operations')) && fixtures.__eqs.some(e=>e.col==='updated_at' && e.val===when))
         ok('directory edit is audited once without editing login credentials',!fixtures.__authAdmin.length && fixtures.__writes.filter(w=>w.table==='staff_activity_log' && w.v.staff_id===actor && w.v.action==='update_staff_account').length===1)
