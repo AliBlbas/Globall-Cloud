@@ -129,7 +129,7 @@ const source = readFileSync(new URL('../supabase/functions/cargo-loads/index.ts'
 const code = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
 let handler
 runInNewContext(code, {
-  exports: {}, Request, Response, Headers, URL, File, FormData, crypto, console: {error(){},warn(){}},
+  exports: {}, Request, Response, Headers, URL, File, FormData, crypto, TextEncoder, console: {error(){},warn(){}},
   Deno: { env: {get: () => 'fixture'}, serve: fn => { handler = fn } },
   require(id) {
     if (id === 'npm:@supabase/supabase-js@2') return {createClient: () => admin}
@@ -144,7 +144,7 @@ async function send(offset, count, extra={}, authenticated=true) {
   const fields = {action:offset === null ? 'receive' : 'receive_photo_batch', load_id:load.id, gc_code:customer.gc_code,
     tracking_number:parcel.tracking_number, item_type:'SHEIN', stickers:1, boxes:2, pieces:0, received_on:'2026-12-29', photo_batch:batch, photo_total:1000,
     ...(offset === null ? {} : {photo_offset:offset}), ...extra }
-  for (const [key,value] of Object.entries(fields)) form.set(key, String(value))
+  for (const [key,value] of Object.entries(fields)) if (value !== undefined) form.set(key, String(value))
   for (let n=0;n<count;n++) form.append('photos',sample)
   const request = new Request('https://fixture.invalid/functions/v1/cargo-loads', {
     method:'POST', headers:authenticated ? {Authorization:'Bearer fixture'} : {}, body:form,
@@ -234,3 +234,148 @@ assert.equal(line.dubai_photos.length,1000)
 assert.deepEqual(codes(line),[savedSticker.tracking_number])
 assert.deepEqual(signatures,item.dubai_photos.map(p=>p.path))
 console.log('PASS origin intake permissions, upload limits, failed part, retries, 1000 photos, sticker recovery, one receipt and notice')
+
+// Next intake. Exercise the handler itself, including retries with a different
+// order, not just an imitation of the form in a browser.
+received = false
+item.dubai_photos = []
+item.updated_at = '2026-12-29T15:40:36.000Z'
+item.pieces = 20
+item.boxes = 0
+const tickets = Array.from({length:20}, (_,i) => 'JTE3000000000' + String(i).padStart(2,'0'))
+parcel.tracking_number = tickets[0]
+const normal = {photo_total:20, photo_batch:crypto.randomUUID(), photo_pieces:'1', pieces:20, boxes:0, stickers:0,
+  tracking_number:tickets[0], photo_tracking:JSON.stringify(tickets)}
+let conflict = null, digest, tag, booked = 0
+const originalRpc = admin.rpc
+admin.rpc = async function(name, a) {
+  if (name === 'cargo_photo_expired_v1') return originalRpc(name, a)
+  if (name === 'cargo_photo_conflict_v1') {
+    assert.equal(a.p_customer_id, customer.id)
+    assert.equal(a.p_tracks[0], tickets[0])
+    if (a.p_tracks.length === 20) assert.equal(a.p_tracks.at(-1), tickets.at(-1))
+    return ok(conflict)
+  }
+  if (name === 'cargo_photo_waybills_v1') {
+    assert.equal(a.p_item_id,item.id)
+    return ok(Object.fromEntries(item.dubai_photos.map((p,i)=>[p.path,{tracking:tickets[i],booked:true}])))
+  }
+  if (name === 'cargo_tag_photos_v1') {
+    assert.equal(a.p_customer_id,customer.id)
+    assert.equal(a.p_item_id,item.id)
+    assert.equal(a.p_actor,staff.id)
+    tag = a.p_changes
+    return ok(tag.length)
+  }
+  assert.equal(a.p_actor, staff.id)
+  assert.equal(a.p_load_id, load.id)
+  assert.equal(a.p_binding.photo_pieces, true)
+  assert.match(a.p_binding.photo_key,/^[0-9a-f]{64}$/)
+  if (a.p_total===20) {
+    assert.equal(a.p_batch, normal.photo_batch)
+    digest ??= a.p_binding.photo_key
+    if (a.p_binding.photo_key!==digest) return {error:{message:'cargo_photo_mismatch'}}
+  }
+  if (name === 'cargo_photo_stage_v1') {
+    if (a.p_photos.length) {
+      assert.equal(a.p_offset, item.dubai_photos.length)
+      item.dubai_photos.push(...a.p_photos)
+    }
+    return ok({ next_offset:item.dubai_photos.length, item_id:received ? item.id : null })
+  }
+  assert.equal(name,'cargo_receive_photo_links_v1')
+  assert.equal(a.p_args.p_customer_id,customer.id)
+  assert.equal(a.p_args.p_boxes,0)
+  assert.equal(a.p_args.p_pieces,new Set(a.p_tracks).size)
+  if (a.p_total===20) {
+    assert.equal(a.p_photos,null)
+    assert.equal(item.dubai_photos.length,20)
+    assert.deepEqual([...a.p_tracks],tickets)
+  } else {
+    assert.equal(a.p_photos.length,3)
+    assert.deepEqual([...a.p_tracks], [tickets[0],tickets[1],tickets[0]])
+    item.dubai_photos = a.p_photos
+    item.pieces = a.p_args.p_pieces
+  }
+  const replayed = received
+  if (!replayed) booked++
+  received = true
+  return ok({item,replayed})
+}
+const stage = (offset, extra={}) => send(offset,Math.min(8,20-offset),{...normal,...extra})
+await rejected(stage(0, {photo_tracking:'[]'}),400)
+await rejected(stage(0, {photo_tracking:'[null]'}),400)
+await rejected(stage(0, {photo_tracking:JSON.stringify([...tickets.slice(0,-1),'GC-349'])}),400)
+await rejected(stage(0, {photo_tracking:JSON.stringify([...tickets.slice(0,-1),tickets[0]])}),400)
+await rejected(stage(0, {pieces:21}),400)
+await rejected(stage(0, {boxes:1}),400)
+await rejected(stage(0, {photo_pieces:0}),400)
+await rejected(stage(0, {stickers:1}),400)
+await rejected(stage(0, {tracking_number:tickets[1]}),400)
+customer.is_active=false
+await rejected(stage(0),400)
+customer.is_active=true
+conflict = {duplicate:true,index:16}
+const blocked = await stage(0)
+assert.equal(blocked.status,409,JSON.stringify(blocked.body))
+assert.equal(blocked.body.index,16)
+assert.equal(blocked.body.code,'photo_conflict')
+conflict = {duplicate:false,index:4}
+await rejected(stage(0),409)
+assert.equal(uploads.size,1000,'nothing uploaded on stale or forbidden submissions')
+conflict = null
+const first = await stage(0)
+assert.equal(first.status,200,JSON.stringify(first.body))
+const swapped = [...tickets]
+;[swapped[1],swapped[2]] = [swapped[2],swapped[1]]
+await rejected(stage(8,{photo_tracking:JSON.stringify(swapped)}),409)
+assert.equal(uploads.size,1008)
+assert.equal((await stage(8)).body.next_offset,16)
+assert.equal((await stage(16)).body.next_offset,20)
+assert.equal(notices.length,1,'no new notification for partial uploads')
+const finish = await send(null,0,normal)
+assert.equal(finish.status,200,JSON.stringify(finish.body))
+assert.deepEqual(finish.body.photo_tracking,tickets)
+assert.equal(finish.body.item.dubai_photo_count,20)
+assert.equal(finish.body.item.pieces,20)
+assert.equal(finish.body.customer.id,customer.id)
+assert.ok(!JSON.stringify(finish.body).includes('cargo/' + load.id))
+const again = await send(null,0,normal)
+assert.equal(again.body.replayed,true,JSON.stringify(again.body))
+assert.deepEqual(again.body.photo_tracking,tickets)
+assert.equal(booked,1)
+assert.equal(notices.length,2,'one new account notification')
+const mapped = await handler(new Request('https://fixture.invalid/functions/v1/cargo-loads?view=item&photo_map=1&id='+item.id,{
+  headers:{ Authorization:'Bearer fixture' },
+}))
+const gallery = await mapped.json()
+assert.equal(mapped.status,200,JSON.stringify(gallery))
+assert.deepEqual(gallery.photo_map.origin,tickets.map((tracking,index)=>({tracking,index,booked:true})))
+assert.deepEqual(gallery.photo_map.erbil,[])
+const change = { index:19, tracking:tickets[19], before:null, path:'untrusted/path.jpg' }
+const edit = async (overrides={}) => {
+  const reply = await handler(new Request('https://fixture.invalid/functions/v1/cargo-loads',{
+    method:'POST', headers:{Authorization:'Bearer fixture','Content-Type':'application/json'},
+    body: JSON.stringify({action:'tag_photos',stage:'origin', item_id:item.id, customer_id:customer.id,
+      updated_at:item.updated_at, changes:[change], ...overrides}),
+  }))
+  return {status:reply.status,body:await reply.json()}
+}
+await rejected(edit({customer_id:crypto.randomUUID()}),409)
+await rejected(edit({updated_at:'stale'}),409)
+await rejected(edit({stage:'erbil'}),403)
+await rejected(edit({stage:'delivery'}),400)
+await rejected(edit({changes:[change,change]}),400)
+await rejected(edit({changes:[{...change,index:20}]}),400)
+await rejected(edit({changes:[{...change,index:-1}]}),400)
+assert.equal(tag,undefined)
+assert.equal((await edit()).body.tagged,1)
+assert.equal(tag[0].path,item.dubai_photos[19].path,'use only the server-derived path for a valid index')
+received=false
+const small = await send(null,3,{...normal, photo_total:undefined, photo_batch:undefined,
+  pieces:2, photo_tracking:JSON.stringify([tickets[0],tickets[1],tickets[0]])})
+assert.equal(small.status,200,JSON.stringify(small.body))
+assert.equal(small.body.item.pieces,2)
+assert.equal(small.body.item.dubai_photo_count,3)
+assert.equal(booked,2)
+console.log('PASS exactly-once 20-piece receipt, protected uploads, ordered image numbers, private edits and repeated photo of one piece')

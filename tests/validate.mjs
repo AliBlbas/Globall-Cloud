@@ -68,6 +68,8 @@ const required = [
   'gc-staff-cargo-loads-20261211.js', 'gc-staff-cargo-loads-20261211.css', 'gc-cargo-stickers-20261211.js',
   'supabase/migrations/20261211210607_cargo_carton_stickers.sql',
   'gc-cargo-ops-20261212.js', 'gc-cargo-ops-20261212.css',
+  'gc-cargo-photos-20261230.js', 'app/cargo-photos-pdf-worker.js', 'tests/cargo-photo-waybills.sql',
+  'tests/cargo-photo-waybills.browser.mjs', 'tests/portal-cargo-photos.browser.mjs',
   'supabase/migrations/20261212122709_cargo_scan_delivery_payments.sql', 'supabase/migrations/20261212122959_cargo_customer_balances.sql',
   'supabase/migrations/20261212123026_cargo_customer_balances_unpriced.sql',
   'supabase/migrations/20261212164622_enable_dubai_sea_cargo_route.sql',
@@ -277,9 +279,10 @@ const surfaceChecks = [
   })()],
   ['the live camera keeps reading cartons, sends each code once and stops the camera when closed', (() => {
     const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), css = read('gc-staff-cargo-loads-20261211.css')
-    return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20261221-load-1')
-      && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20261228-cartons-1') && staff.includes('/app/messages-staff.js?v=20261228-cartons-1')
-      && staff.includes('/gc-label-reader-20261211.js?v=20261220-erbil-1') && staff.includes('/gc-cargo-ops-20261212.js?v=20261226-input-1')
+    return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20261230-photos-1')
+      && staff.includes('/gc-cargo-photos-20261230.js?v=20261230-photos-1')
+      && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20261230-photos-1') && staff.includes('/app/messages-staff.js?v=20261230-photos-1')
+      && staff.includes('/gc-label-reader-20261211.js?v=20261230-photos-1') && staff.includes('/gc-cargo-ops-20261212.js?v=20261230-photos-1')
       && lr.includes('async function live({ onCode, onClose') && lr.includes('api.live = live;') && lr.includes('if (sent.has(code)) {')
       && lr.includes("stream.getTracks().forEach((t) => t.stop())") && lr.includes("doc.addEventListener('visibilitychange', onVisible)")
       && lr.includes("facingMode: { ideal: 'environment' }") && ops.includes("onCode: (code) => enqueue(code, 'camera')") && ops.includes('function liveOnce(title)')

@@ -276,6 +276,8 @@ function failure(req: Request, e: unknown) {
   if (/gc_loading_changed/.test(m)) return json(req, { error: 'The load changed. Refresh the loading list.', code:'loading_changed' }, 409)
   if (/gc_loading_reason/.test(m)) return json(req, { error: 'Write the reason (5 to 500 characters).', code:'reason_required' }, 400)
   if (/gc_loading_invalid/.test(m)) return json(req, { error: 'Invalid loading scan', code:'loading_invalid' }, 400)
+  if (/cargo_photo_other/.test(m)) return json(req, { error: 'Photo tracking belongs to another line or customer', code: 'photo_other' }, 409)
+  if (/cargo_photo_quantity/.test(m)) return json(req, { error: 'Check photo quantities and stickers', code: 'photo_quantity' }, 400)
   if (/cargo_photo_expired/.test(m)) return json(req, { error: 'Photo batch expired', code: 'photo_expired' }, 409)
   if (/cargo_photo_offset|cargo_photo_incomplete/.test(m)) return json(req, { error: 'Photo batch incomplete', code: 'photo_incomplete' }, 409)
   if (/cargo_photo_invalid/.test(m)) return json(req, { error: 'Invalid photo batch', code: 'photo_invalid' }, 400)
@@ -916,13 +918,82 @@ async function loadDetail(admin: any, can: Caps, id: string) {
   })), summary }
 }
 
-async function itemDetail(admin: any, can: Caps, id: string) {
+type PhotoLink = { tracking: string, booked: boolean }
+type PhotoMap = Record<string, PhotoLink>
+async function photoWaybills(admin: any, id: string): Promise<PhotoMap> {
+  const { data, error } = await admin.rpc('cargo_photo_waybills_v1', { p_item_id: id })
+  if (error || !data || typeof data !== 'object' || Array.isArray(data)) throw error || new Error('Photo batch changed')
+  return data
+}
+
+// Return metadata in the same order as successfully signed images. Preserve
+// the original index for edits, even if Storage could not sign one of them.
+function galleryLinks(paths: string[], signed: Map<string,string>, map: PhotoMap) {
+  return paths.flatMap((path, index) => signed.has(path) ? [{
+    index, tracking: map[path]?.tracking ?? null, booked: map[path]?.booked === true,
+  }] : [])
+}
+
+function photoCode(value: unknown) {
+  if (value === null) return null
+  if (typeof value !== 'string' || value.length > 80) throw bad('Invalid photo tracking')
+  const code = cleanTracking(value)
+  if (!code || /^GCN?-/.test(code)) throw bad('Invalid photo tracking')
+  return code
+}
+
+function photoTracks(form: FormData, total: number, allowBlank = false) {
+  if (!form.has('photo_tracking')) return null
+  const raw = form.get('photo_tracking')
+  if (typeof raw !== 'string' || raw.length > 84000 || !total || total > MAX_ORIGIN_PHOTOS) throw bad('Invalid photo tracking')
+  let values: unknown
+  try { values = JSON.parse(raw) } catch { throw bad('Invalid photo tracking') }
+  if (!Array.isArray(values) || values.length !== total) throw bad('Invalid photo tracking')
+  const tracks = values.map(photoCode)
+  if ((!allowBlank && tracks.includes(null)) || !tracks.some(Boolean)) throw bad('Invalid photo tracking')
+  return tracks
+}
+
+// Keep the existing upload binding small for a thousand long waybills.
+async function photoKey(tracks: (string | null)[]) {
+  const bytes = new TextEncoder().encode(JSON.stringify(tracks))
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
+}
+
+async function tagPhotos(admin: any, staff: any, can: Caps, data: any) {
+  const id = uuid(data.item_id, 'Line')
+  const stage = data.stage
+  if (!['origin','erbil'].includes(stage) || !Array.isArray(data.changes) ||
+      !data.changes.length || data.changes.length > MAX_ORIGIN_PHOTOS) throw bad('Invalid photo tracking')
+  const item = await getItem(admin, id)
+  if (stage === 'erbil' ? !can.erbil : !atOrigin(can, await getLoad(admin, item.load_id))) throw forbidden()
+  if (!item.updated_at || data.updated_at !== item.updated_at ||
+      (item.directory_customer_id ?? null) !== data.customer_id) throw new Fail(409, 'Photo batch changed')
+  const paths = photoPaths(stage === 'origin' ? item.dubai_photos : item.erbil_photos)
+  const indexes = new Set<number>()
+  const changes = data.changes.map((c: any) => {
+    if (!Number.isInteger(c?.index) || !paths[c.index] || indexes.has(c.index)) throw bad('Invalid photo tracking')
+    indexes.add(c.index)
+    return { path: paths[c.index], tracking: photoCode(c.tracking), before: photoCode(c.before) }
+  })
+  const result = await admin.rpc('cargo_tag_photos_v1', { p_item_id: id, p_actor: staff.id,
+    p_stage: stage, p_updated_at: item.updated_at, p_customer_id: item.directory_customer_id ?? null, p_changes: changes })
+  if (result.error) throw result.error
+  if (result.data !== changes.length) throw new Fail(409, 'Photo batch changed')
+  return { tagged: result.data }
+}
+
+async function itemDetail(admin: any, can: Caps, id: string, withLinks = false) {
   const item = await getItem(admin, id)
   const [load, totals] = await Promise.all([getLoad(admin, item.load_id),
     admin.from('gc_erbil_load_totals').select('*').eq('load_id', item.load_id).maybeSingle()])
   if (totals.error) throw totals.error
   const dubai = photoPaths(item.dubai_photos), erbil = photoPaths(item.erbil_photos), handover = photoPaths(item.delivery_photos)
-  const signed = await signPaths(admin, [...dubai, ...erbil, ...handover])
+  const [signed, links] = await Promise.all([
+    signPaths(admin, [...dubai, ...erbil, ...handover]),
+    withLinks && (dubai.length || erbil.length) ? photoWaybills(admin, id) : {} as PhotoMap,
+  ])
   let customer = null
   if (item.directory_customer_id) {
     const r = await admin.from('customer_directory').select('id,gc_code,name,whatsapp_phone,phone,whatsapp_group_name,auth_user_id').eq('id', item.directory_customer_id).maybeSingle()
@@ -940,6 +1011,9 @@ async function itemDetail(admin: any, can: Caps, id: string) {
     load: loadOut(load, can, totals.data), item: itemOut(line, can), customer,
     parcels: all.filter((p) => p.kind !== 'sticker'),
     sticker_set: stickers.length ? stickerSet(load, item, stickers) : null,
+    ...(withLinks ? { photo_map: {
+      origin: galleryLinks(dubai, signed, links), erbil: galleryLinks(erbil, signed, links),
+    } } : {}),
     dubai_photos: dubai.map((p) => signed.get(p)).filter(Boolean),
     erbil_photos: erbil.map((p) => signed.get(p)).filter(Boolean),
     delivery_photos: handover.map((p) => signed.get(p)).filter(Boolean),
@@ -1896,6 +1970,20 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   // One sticker per carton received now (one for loose pieces). A courier number stays the only code of its carton.
   const wantStickers = !bulk && YES.has(text(form.get('stickers')).toLowerCase())
   const stickerCount = boxes > 0 ? boxes : 1
+  const tracks = photoTracks(form, photoTotal || form.getAll('photos').length)
+  if (tracks && (bulk || tracks.length < 2 || tracks[0] !== tracking)) throw bad('Invalid photo tracking')
+  const distinct = new Set(tracks || []).size
+  const byPiece = form.get('photo_pieces') === '1'
+  if ((tracks && !byPiece) || (byPiece && (bulk || !tracking || !text(form.get('gc_code')) || wantStickers ||
+      boxes !== 0 || pieces !== (distinct || 1) || (!tracks && (photoTotal || form.getAll('photos').length) !== 1) ||
+      prealertOk))) throw bad('Check photo quantities and stickers')
+  // Empty multipart parts must not turn a photographed piece into a
+  // receipt with no evidence or shift the other numbers by one photo.
+  if (!batched && (byPiece || (bulk && form.has('photos')))) {
+    const count = checkedPhotos(form, true).files.length
+    if (count !== form.getAll('photos').length || (bulk && count !== 1) ||
+        (byPiece && (!tracking || /^GCN?-/.test(tracking)))) throw bad('Invalid photo tracking')
+  }
   if (wantStickers && stickerCount > MAX_STICKERS) throw bad(`At most ${MAX_STICKERS} stickers can be printed at once`)
   const rawGc = text(form.get('gc_code'))
   let gc = rawGc ? cleanGc(rawGc) : null
@@ -1931,13 +2019,22 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     })
   }
 
+  if (byPiece && (!customer?.id || customer.is_active === false)) throw bad('Check photo customer')
+  if (byPiece && (!batched || (staging && text(form.get('photo_offset')) === '0'))) {
+    const conflict = await admin.rpc('cargo_photo_conflict_v1', { p_customer_id: customer.id, p_tracks: tracks || [tracking] })
+    if (conflict.error) throw conflict.error
+    if (conflict.data) throw new Fail(409, conflict.data.duplicate
+      ? 'This parcel was already received.' : 'Photo tracking belongs to another line or customer', {
+        code: 'photo_conflict', index: conflict.data.index,
+      })
+  }
   const review = tracking ? scanEvidence(form,gc,readMethod) : null
   const prefix = `cargo/${loadId}/${origin}/${receivedOn}`
+  const binding = { origin, received_on: receivedOn, customer_id: customer?.id ?? null, gc_code: gc, label, item_type: type,
+    tracking, boxes, pieces, weight: dubaiKg, cbm, carrier, read_method: readMethod, stickers: wantStickers,
+    review, prealert_gc: reviewedOwner, prealert_ok: prealertOk, ...(byPiece ? { photo_pieces: true } : {}), ...(tracks ? { photo_key: await photoKey(tracks) } : {}) }
   const batch: PhotoBatch | null = photoBatch && photoTotal ? {
-    p_batch: photoBatch, p_actor: staff.id, p_load_id: loadId, p_total: photoTotal,
-    p_binding: { origin, received_on: receivedOn, customer_id: customer?.id ?? null, gc_code: gc, label, item_type: type,
-      tracking, boxes, pieces, weight: dubaiKg, cbm, carrier, read_method: readMethod, stickers: wantStickers,
-      review, prealert_gc: reviewedOwner, prealert_ok: prealertOk },
+    p_batch: photoBatch, p_actor: staff.id, p_load_id: loadId, p_total: photoTotal, p_binding: binding,
   } : null
   if (staging && batch) return savePhotoPart(admin, form, batch, prefix)
   if (seen && batch) {
@@ -1956,7 +2053,9 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   }
   let item: any, count: number
   if (batch) {
-    const { data, error } = await admin.rpc('cargo_photo_receive_v1', { ...batch, p_args: args })
+    const { data, error } = tracks
+      ? await admin.rpc('cargo_receive_photo_links_v1', { ...batch, p_args: args, p_photos: null, p_tracks: tracks })
+      : await admin.rpc('cargo_photo_receive_v1', { ...batch, p_args: args })
     if (error) throw error
     if (!data?.item?.id || data.item.load_id !== loadId || typeof data.replayed !== 'boolean') throw new Error('Photo receipt missing')
     item = data.item
@@ -1964,17 +2063,26 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     if (data.replayed) return {
       ...(wantStickers ? await replayPhotoStickers(admin, batch, item, load, stickerCount, tracking) : {}),
       replayed: true, item: itemOut(item, can), load: loadOut(load, can), tracking_number: tracking,
+      ...(tracks ? { photo_tracking: tracks } : {}),
       whatsapp_text: whatsappText('dubai', load, item, { boxes, pieces, photos: count, tracking }),
       customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null } : null,
     }
   } else {
     const up = await uploadPhotos(admin, form, prefix, false)
-    const { data, error } = await admin.rpc(tracking ? 'cargo_receive_reviewed_v1' : 'cargo_receive_line_v2', {
-      ...args, p_load_id: loadId, p_photos: up.photos, p_actor: staff.id,
-    })
-    item = Array.isArray(data) ? data[0] : data
+    const { data, error } = tracks
+      ? await admin.rpc('cargo_receive_photo_links_v1', {
+        p_batch: crypto.randomUUID(), p_actor: staff.id, p_load_id: loadId, p_total: tracks.length,
+        p_binding: binding, p_args: args, p_photos: up.photos, p_tracks: tracks,
+      })
+      : await admin.rpc(tracking ? 'cargo_receive_reviewed_v1' : 'cargo_receive_line_v2', {
+        ...args, p_load_id: loadId, p_photos: up.photos, p_actor: staff.id,
+      })
+    item = tracks ? data?.item : Array.isArray(data) ? data[0] : data
     if (error || !item?.id) {
-      if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths)
+      // A network timeout may arrive after the DB committed. Remove
+      // evidence only on a definite database rejection for a tracked photo.
+      if (up.paths.length && (!(byPiece || bulk) || /^[A-Z0-9]{5}$/.test(error?.code ?? '')))
+        await admin.storage.from(BUCKET).remove(up.paths)
       throw error || new Error('cargo_receive_line_v2 returned no row')
     }
     count = up.paths.length
@@ -2002,6 +2110,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     item: itemOut(item, can), load: loadOut(load, can),
     customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, whatsapp_group_name: customer.whatsapp_group_name || null, has_account: Boolean(customer.auth_user_id) } : null,
     notification: note, whatsapp_text: whatsappText('dubai', load, item, receipt), tracking_number: tracking,
+    ...(tracks ? { photo_tracking: tracks } : {}),
   }
 }
 
@@ -2079,14 +2188,23 @@ async function erbilArrive(admin: any, staff: any, can: Caps, form: FormData) {
   if (current.status === 'closed') throw new Fail(409, 'This load is closed. Reopen it first.', { code: 'load_closed' })
   const price = typed ?? (before.rate_usd_per_kg != null ? null
     : await listedPrice(admin, before.directory_customer_id ?? null, originOf(current), modeOf(current), before.item_type))
+  const tracks = photoTracks(form, form.getAll('photos').length, true)
+  if (tracks && checkedPhotos(form, true).files.length !== tracks.length) throw bad('Invalid photo tracking')
   const up = await uploadPhotos(admin, form, `cargo/${before.load_id}/erbil/${new Date().toISOString().slice(0, 10)}`, false)
   if (price !== null) {
     const set = admin.from('cargo_load_items').update({ rate_usd_per_kg: price, updated_by: staff.id }).eq('id', id)
     const r = await (typed === null ? set.is('rate_usd_per_kg', null) : set)
     if (r.error) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw r.error }
   }
-  const { data, error } = await admin.rpc('cargo_erbil_arrival_v2', { p_item_id: id, p_weight_kg: weight, p_cbm: cbm, p_photos: up.photos, p_actor: staff.id })
-  if (error) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw error }
+  const arrival = { p_item_id: id, p_weight_kg: weight, p_cbm: cbm, p_photos: up.photos, p_actor: staff.id }
+  const { data, error } = tracks
+    ? await admin.rpc('cargo_erbil_photo_links_v1', { ...arrival, p_tracks: tracks })
+    : await admin.rpc('cargo_erbil_arrival_v2', arrival)
+  if (error) {
+    if (up.paths.length && (!tracks || /^[A-Z0-9]{5}$/.test(error.code ?? '')))
+      await admin.storage.from(BUCKET).remove(up.paths)
+    throw error
+  }
   const stored = Array.isArray(data) ? data[0] : data
   if (!stored?.id) { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths); throw new Error('cargo_erbil_arrival_v2 returned no row') }
   const item = withPacking(stored,before)
@@ -3210,7 +3328,7 @@ Deno.serve(async (req) => {
       if (view === 'load') return json(req, { ok: true, can, ...(await loadDetail(admin, can, uuid(url.searchParams.get('id'), 'Load id'))) })
       if (view === 'loading') return json(req, {ok:true, board:await loadingBoard(admin,staff,can,url)})
       if (view === 'packing') return json(req, { ok: true, ...(await packingView(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
-      if (view === 'item') return json(req, { ok: true, can, ...(await itemDetail(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
+      if (view === 'item') return json(req, { ok: true, can, ...(await itemDetail(admin, can, uuid(url.searchParams.get('id'), 'Line'), url.searchParams.get('photo_map') === '1')) })
       if (view === 'rate_coverage') return json(req, { ok: true, routes: await rateCoverage(admin, can) })
       if (view === 'rates') return json(req, { ok: true, can, ...(await rates(admin, can, url.searchParams.get('origin') || 'dubai', url.searchParams.get('mode') || 'land', url.searchParams.get('names_only') === '1')) })
       if (view === 'customer') return json(req, { ok: true, ...(await customerLookup(admin, can, url)) })
@@ -3251,6 +3369,7 @@ Deno.serve(async (req) => {
       return json(req, {ok:true, scan:await checkLoading(admin,staff,can,data,action==='undo_loading')})
     }
     if (action === 'set_load_status') return json(req, { ok: true, ...(await setLoadStatus(admin, staff, can, data)) })
+    if (action === 'tag_photos') return json(req, { ok: true, ...(await tagPhotos(admin, staff, can, data)) })
     if (action === 'update_item') return json(req, { ok: true, ...(await updateItem(admin, staff, can, data)) })
     if (action === 'mark_delivered') return json(req, { ok: true, ...(await markDelivered(admin, staff, can, data)) })
     if (action === 'remove_tracking') return json(req, { ok: true, ...(await removeTracking(admin, staff, can, data)) })

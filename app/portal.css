@@ -579,6 +579,11 @@ main { padding: 24px 28px 48px; display: block; outline: none; }
 .history-link button { padding: 0 12px; border: 0; background: none; color: var(--brand-strong); font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .gc-arrival { width: fit-content; }
 .cargo-photos { display: grid; gap: 8px; }
+[data-goods-gallery] { scroll-margin-top: 90px; display: grid; gap: 8px; min-width: 0; }
+.cargo-photo-codes > div { display: grid; gap: 5px; min-width: 0; align-content: start; text-align: center; }
+.cargo-photo-codes bdi { font: 650 12px/1.55 ui-monospace,monospace; overflow-wrap: anywhere; }
+.cargo-photo-codes small { color: var(--muted); }
+[data-gallery-body] .actions { margin-block-start: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cargo-cartons { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 12px 14px; border-radius: 12px; background: var(--surface-2); overflow: hidden; }
 .cargo-cartons svg { width: 18px; height: 18px; color: var(--brand-strong); }
 .cargo-cartons p { font-size: 14px; }

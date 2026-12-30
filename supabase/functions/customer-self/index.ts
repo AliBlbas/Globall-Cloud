@@ -86,6 +86,33 @@ const CARGO_LINE_PHOTO_BUDGET = 320
 const cargoPhotoPaths = (value: unknown) => (Array.isArray(value) ? value : [])
   .map((photo: any) => typeof photo === 'string' ? photo : String(photo?.path ?? ''))
   .filter((path: string) => path.startsWith('cargo/') && !path.includes('..'))
+// The first screen keeps its bounded preview. A customer opens the full
+// gallery on demand. Neither a storage path nor an owner id comes from the UI.
+export async function cargoPhotoPage(service: any, customerId: string, itemId: string, skip: number) {
+  const { data: line, error } = await service.from('cargo_load_items')
+    .select('id,load_id,directory_customer_id,dubai_photos,erbil_photos')
+    .eq('directory_customer_id', customerId).eq('id', itemId).maybeSingle()
+  if (error) throw error
+  if (!line || line.id !== itemId || line.directory_customer_id !== customerId) return null
+  const gallery = ['dubai', 'erbil'].flatMap(stage => cargoPhotoPaths(line[stage + '_photos'])
+    .map((path: string) => ({ path, stage })))
+  const page = gallery.slice(skip, skip + 24)
+  if (!page.length || page.some(p => !p.path.startsWith('cargo/' + line.load_id + '/'))) return null
+  const [links, signed] = await Promise.all([
+    service.rpc('cargo_photo_waybills_v1', { p_item_id: line.id }),
+    service.storage.from(WAREHOUSE_RECEIPT_BUCKET).createSignedUrls(page.map(p => p.path), WAREHOUSE_RECEIPT_SIGNED_URL_TTL),
+  ])
+  if (links.error || signed.error) throw new Error('Photo gallery unavailable')
+  const urls = new Map<string, string>()
+  for (const p of signed.data || []) if (p?.path && typeof p.signedUrl === 'string' && /^https:\/\//i.test(p.signedUrl)) urls.set(p.path, p.signedUrl)
+  return { total: gallery.length, skip, photos: page.map(({ path, stage }, n) => {
+    const url = urls.get(path)
+    if (!url) throw new Error('Photo gallery unavailable')
+    const code = links.data?.[path]?.tracking
+    return { url, stage, index: skip + n, tracking: typeof code === 'string' && /^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(code) ? code : null }
+  }) }
+}
+
 const moneyOrNull = (value: unknown) => {
   if (value === null || value === undefined || value === '') return null
   const number = Number(value)
@@ -683,13 +710,18 @@ Deno.serve(async (req) => {
         return json(req,{ok:true,...choice})
       }
 
-      if (['parcel_journey','receipt_code','receipt_cancel'].includes(action)) {
+      if (['parcel_journey','receipt_code','receipt_cancel','cargo_photos'].includes(action)) {
         const item = typeof data.item === 'string' ? data.item : ''
         const skip = data.skip ?? 0
         if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(item) ||
             typeof skip !== 'number' || !Number.isSafeInteger(skip) || skip < 0 || skip > 1000000)
           return json(req,{error:'Invalid line.'},400)
         // Never accept an account ID, GC code, phone or user ID from this request.
+        if (action === 'cargo_photos') {
+          const gallery = await cargoPhotoPage(service, customer.id, item, skip)
+          if (!gallery) return json(req, {error:'Unavailable line.', code:'line_unavailable'}, 409)
+          return json(req, {ok:true, gallery})
+        }
         const scope = { p_user:user.id, p_customer:customer.id, p_item:item }
         const reading = action === 'parcel_journey'
         const {data: value,error} = reading

@@ -94,7 +94,16 @@ try {
   console.log('✓ Ten mixed offline waybills persist encrypted. Two repeat scans are ignored. Reconnection sends one ordered batch and one summary');
   await page.evaluate(() => window.gcCargoKit.closeModal());
   await start(); await setOnline(false);
-  await scan('JTE300000000125'); await storage(1);
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360;
+    const ctx = canvas.getContext('2d'); ctx.fillStyle='white'; ctx.fillRect(0,0,640,360);
+    ctx.fillStyle='black'; ctx.fillText('JTE300000000125', 40, 40);
+    const photo = new File([await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'))],'test.jpg',{type:'image/jpeg'});
+    window.gcLabelReader.scan = async () => ({tracking:'JTE300000000125',trackingMethod:'barcode',format:'code_128',
+      gc:'GC-340',gcCodes:['GC-340'],gcCertain:true,photo});
+  });
+  await page.locator('#glModal [data-label-photo]').click();
+  await storage(1);
   await page.evaluate(() => window.gcCargoKit.closeModal());
   await page.waitForTimeout(120);
   await page.evaluate(() => {
@@ -106,11 +115,23 @@ try {
   await page.evaluate(() => window.gcScanJournal.show());
   assert.doesNotMatch(await page.locator('[data-gc-pending]').innerText(),/JTE|GC-340/);
   await page.evaluate(() => { window.gcStaffIdentity=window.savedStaff; window.gcCargoKit.closeModal(); });
+  await page.addInitScript(() => {
+    const send = window.fetch.bind(window);
+    window.fetch = async (url, init) => {
+      if (init?.body instanceof FormData && init.body.get('tracking_number') === 'JTE300000000125') {
+        const file = init.body.get('photos');
+        window.replayedJpeg = file instanceof File && file.type==='image/jpeg' && file.size>100 &&
+          new Uint8Array(await file.slice(0,2).arrayBuffer()).join(',')==='255,216';
+      }
+      return send(url,init);
+    };
+  });
   await page.reload();
   await page.waitForSelector('[data-receive]');
   await storage(0);
   assert.equal(posts.length,batch.length+1); assert.equal(summaries.length,2);
   assert.equal(posts.at(-1).code,'JTE300000000125');
+  assert.equal(await page.evaluate(()=>window.replayedJpeg),true,'same receipt has one real JPEG after offline reload');
   console.log('✓ A different staff login cannot view or send a queue. Reload sends the original receipt once');
   await start(); await setOnline(false); await scan(hold); await storage(1);
   await page.reload(); await page.waitForSelector('[data-receive]');
