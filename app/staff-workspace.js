@@ -5,6 +5,22 @@
   const labels = {
     find: ['گەڕان بەدوای بەش یان کۆدی بار', 'ابحث عن قسم أو رمز شحنة', 'Search sections or load codes'],
     search: ['گەڕان', 'بحث', 'Search'],
+    stockFind: ['گەڕان لە کۆگا','بحث في المخزون','Find in stock'],
+    stockInput: ['تراکینگ، GC، بار یان بەش','تتبع، GC، شحنة أو قسم','Tracking, GC, load or section'],
+    stockHint: ['تراکینگ یان کۆدی GC','رقم التتبع أو رمز GC','Tracking number or GC code'],
+    stockEmpty: ['لەم کۆگایانەدا کاڵای بەردەست بەو کۆدە نەدۆزرایەوە.','لا توجد بضاعة متاحة بهذا الرمز في مستودعاتك.','No matching stock in your warehouses.'],
+    stockError: ['شوێنی کاڵا پشتڕاست نەکرایەوە. دووبارە هەوڵ بدە.','تعذر التحقق من مكان البضاعة. أعد المحاولة.','Could not verify the location. Try again.'],
+    stockOnly: ['تەنها گەڕانە. هیچ سکانێک تۆمار ناکرێت.','للبحث فقط. لا يتم تسجيل أي مسح.','Lookup only. Scans are not recorded.'],
+    stockPacked: ['لەناو ئەم کارتۆنەدایە','داخل هذا الكرتون','Inside this carton'],
+    stockSearching: ['لە کۆگا دەگەڕێم…','جارٍ البحث في المخزون…','Checking stock…'],
+    stockCamera: ['سکان','مسح','Scan'],
+    stockCameraError: ['کامێرا نەکرایەوە. کۆدەکە بنووسە.','تعذر فتح الكاميرا. اكتب الرمز.','Camera unavailable. Type the code.'],
+    stockBin: ['ڕەف','الرف','Bin'],
+    stockNoBin: ['ڕەف دیاری نەکراوە','لم يُحدّد رف','No bin assigned'],
+    stockHold: ['ڕاگیراو','موقوف','On hold'],
+    stockDamage: ['زیان‌لێکەوتوو','متضرر','Damaged'],
+    stockNext: ['دواتر','التالي','Next'],
+    stockPrev: ['پێشوو','السابق','Previous'],
     findShort: ['گەڕان بەدوای بەش و بار','ابحث عن قسم أو شحنة','Find loads or tabs'],
     options: ['هەڵبژاردەی زیاتر','خيارات إضافية','More options'],
     filters: ['پاڵاوتن','تصفية','Filters'],
@@ -83,6 +99,7 @@
     chart:'M3 3v18h18M8 16v-4m5 4V6m5 10V9',
     sliders:'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
     search:'M19 10.5a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM17 16.5 22 21.5',
+    scan:'M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M6 8v8m4-8v8m3-8v8m4-8v8',
     bell:'M18.5 10a6.5 6.5 0 0 0-13 0C5.5 15 3 15 3 17h18c0-2-2.5-2-2.5-7ZM10 20a2.4 2.4 0 0 0 4 0M12 2v1',
     close:'m6 6 12 12M18 6 6 18',
     cargo:'M12 2 2.8 7v10l9.2 5 9.2-5V7ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
@@ -299,6 +316,134 @@
       .replace(/[أإآ]/g,'ا').replace(/[٠-٩۰-۹]/g,ch=>String(ch.charCodeAt(0)&15)).replace(/[-_\s\u200b-\u200f]/g,'');
   }
 
+  function stockCode(value) {
+    if (/[\r\n]/.test(value) || value.length>90) return '';
+    const code=value.normalize('NFKC').toUpperCase().replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15))
+      .replace(/[\s\u200b-\u200f\u202a-\u202e\u2060-\u2069]/g,'');
+    const gc=/^GC[-_]?0*([1-9]\d{0,7})$/.exec(code);
+    return gc ? 'GC-'+gc[1] : /^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(code) ? code : '';
+  }
+  // Keep locations out of the shared dashboard index. A lookup is explicit,
+  // read-only and belongs to just this input, staff identity and open dialog.
+  function stockFinder(dialog,actor,input,results,render,close) {
+    if (!['super_admin','admin','warehouse','operations','warehouse_uae','warehouse_china','warehouse_erbil'].includes(actor.role)
+        || !window.gcCargoKit?.post || !window.GCTools?.open) return;
+    const tools=document.createElement('div');
+    tools.className='ws-stock-tools';
+    tools.innerHTML='<button type="button" data-ws-stock>'+icon('depot')+'<span>'+t('stockFind')+'</span></button>'+
+      '<button type="button" data-ws-camera>'+icon('scan')+'<span>'+t('stockCamera')+'</span></button>';
+    results.before(tools);
+    input.placeholder=t('stockInput');
+    input.setAttribute('aria-label',t('stockInput'));
+    const find=tools.querySelector('[data-ws-stock]'),scan=tools.querySelector('[data-ws-camera]');
+    const current=()=>matches(actor,dialog)&&dialog.open;
+    let ticket=0, data=null, busy=false, camera=null, starting=false, note='', active=false;
+    function clear(){
+      ticket++;data=null;busy=false;note='';active=false;
+    }
+    function draw(){
+      const code=stockCode(input.value);
+      find.disabled=(!!input.value.trim()&&!code)||busy;
+      if(!active)return false;
+      const message=key=>'<p role="status">'+t(key)+'</p>';
+      results.scrollTop=0;
+      if(note||busy||!data){
+        results.innerHTML=message(note||'stockSearching');
+        return true;
+      }
+      const move=(n,k)=>'<button type="button" data-ws-stock-page="'+n+'">'+t(k)+'</button>';
+      const status=data.packed?'stockPacked':data.units.length?'stockOnly':'stockEmpty';
+      results.innerHTML=message(status)+data.units.map((row,i)=>{
+        const flag=row.condition==='damage'?'stockDamage':row.condition==='hold'?'stockHold':'';
+        const parts=[t(row.depot==='hawler'?'erbil':row.depot),row.gc,row.load].filter(Boolean);
+        const bin=row.bin?t('stockBin')+' '+row.bin:t('stockNoBin');
+        return '<button type="button" data-ws-unit="'+i+'">'+icon('cargo')+
+          '<span><bdi dir="ltr">'+esc(row.tracking)+'</bdi><small>'+parts.map(x=>'<bdi>'+esc(x)+'</bdi>').join(' · ')+
+          '</small><strong>'+esc(bin)+'</strong>'+(flag?'<b class="ws-stock-flag">'+t(flag)+'</b>':'')+
+          '</span>'+icon('next')+'</button>';
+      }).join('')+(data.page?move(data.page-1,'stockPrev'):'')+(data.more?move(data.page+1,'stockNext'):'');
+      return true;
+    }
+    async function search(page=0){
+      if(!current()||busy)return;
+      const code=stockCode(input.value), id=++ticket;
+      active=true;data=null;note='';
+      if(!code){note='stockHint';render();input.focus();return}
+      busy=true;render();
+      try {
+        const r=await window.gcCargoKit.post('locate_stock',{code,page},actor.id);
+        if(!current()||id!==ticket)return;
+        if(r?.ok!==true || r.code!==code || r.page!==page || !Array.isArray(r.units) || r.units.length>12 ||
+            typeof r.more!=='boolean' || typeof r.packed!=='boolean' ||
+            r.units.some(x=>!x?.id || !x.tracking || !x.load || !['dubai','china','usa','hawler'].includes(x.depot) ||
+              !['carrier','sticker'].includes(x.kind) || (r.packed ? x.kind!=='sticker' : x.tracking!==code&&x.gc!==code)))
+          throw Error('Incomplete stock response');
+        data=r;
+      }catch{
+        if(current()&&id===ticket)note='stockError';
+      }finally{
+        if(current()&&id===ticket){
+          busy=false;render();
+          if(document.activeElement===input)input.select();
+        }
+      }
+    }
+    find.onclick=()=>search();
+    // Only treat Tab as a scanner suffix after a burst of printable keys.
+    // A person tabbing through the dialog retains normal keyboard navigation.
+    let lastKey=-Infinity,burst=0;
+    input.addEventListener('keydown',event=>{
+      const gap=event.timeStamp-lastKey;
+      if(event.isComposing||event.ctrlKey||event.metaKey||event.altKey){burst=0;return}
+      if(event.key.length===1){
+        burst=gap<90?burst+1:1;
+        lastKey=event.timeStamp;
+        return;
+      }
+      if(event.key==='Tab'&&!event.shiftKey&&burst>=4&&gap<100&&stockCode(input.value)){
+        event.preventDefault();void search();
+      }
+      if(event.key!=='Shift')burst=0;
+    });
+    input.addEventListener('paste',event=>{
+      if(!/[\r\n]/.test(event.clipboardData?.getData('text/plain')?.trim()||''))return;
+      event.preventDefault();clear();input.value='';active=true;note='stockHint';render();
+    });
+    results.addEventListener('click',event=>{
+      if(!current()||!data||data.code!==stockCode(input.value))return;
+      const button=event.target.closest('button');
+      if(!button)return;
+      if(button.hasAttribute('data-ws-stock-page'))return void search(Number(button.dataset.wsStockPage));
+      const row=data.units[Number(button.dataset.wsUnit)];
+      if(!row)return;
+      close();
+      // Stock detail verifies that the unit is still at the selected depot.
+      window.GCTools.open('inventory',{tab:'unit',kind:row.kind,depot:row.depot,parcel:row.id});
+    });
+    scan.onclick=async()=>{
+      if(!current()||camera||starting)return;
+      clear();render();starting=true;scan.disabled=true;
+      try{
+        const cam=await window.gcLabelReader.live({host:dialog,title:t('stockFind'),hint:t('stockHint'),parcels:true,
+          onCode:code=>{
+            if(!current()||!camera||!stockCode(code))return 'retry';
+            camera.stop();
+            input.value=stockCode(code);
+            void search();
+            return true;
+          },
+          onClose:()=>{camera=null;if(current())scan.focus({preventScroll:true})}
+        });
+        if(current()){camera=cam;cam.el.querySelector('.gc-lr-done')?.focus({preventScroll:true})}
+        else cam.stop();
+      }catch{
+        if(current()){active=true;note='stockCameraError';render();input.focus()}
+      }finally{starting=false;scan.disabled=false}
+    };
+    dialog.addEventListener('close',()=>{clear();camera?.stop()},{once:true});
+    return {clear,draw,search,active:()=>active,stop:()=>{if(!camera)return false;camera.stop();return true}};
+  }
+
   // Search the actual controls of this session, including dynamically mounted
   // tools. Keyboard activation uses exactly the same handlers as a tap.
   function finder(shell,actor,read,trigger) {
@@ -307,12 +452,13 @@
     dialog.setAttribute('translate','no');
     dialog.setAttribute('aria-label',t('search'));
     dialog.innerHTML = `<div class="ws-find-head">${icon('search')}
-      <input type="search" maxlength="90" autocomplete="off" spellcheck="false" autofocus aria-label="${t('find')}" placeholder="${t('find')}">
+      <input type="search" maxlength="90" autocomplete="off" enterkeyhint="search" spellcheck="false" autofocus aria-label="${t('find')}" placeholder="${t('find')}">
       <button type="button" data-ws-close aria-label="${t('close')}">${icon('close')}</button>
     </div><div class="ws-results"></div>`;
     const input = dialog.querySelector('input');
     const results = dialog.querySelector('.ws-results');
     let rows, fetching=false, failed=false, actions=[];
+    const stock=stockFinder(dialog,actor,input,results,render,close);
     function close() {
       dialog.close();
       dialog.remove();
@@ -327,6 +473,7 @@
       if (!matches(actor,dialog) || !dialog.open) return;
       const q = normalize(input.value);
       actions = [];
+      if(stock?.draw())return;
       const result = (name,subtitle,glyph,go) =>
         `<button type="button" data-ws-result="${actions.push(go)-1}">${icon(glyph)}
         <span><bdi>${esc(name)}</bdi>${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>${icon('next')}</button>`;
@@ -363,11 +510,16 @@
       if (event.key==='Escape') {
         event.preventDefault();
         event.stopPropagation();
+        if(stock?.stop())return;
         close();
         return;
       }
       if (event.key==='Enter' && event.target===input) {
         event.preventDefault();
+        const code=stockCode(input.value);
+        if(stock&&code&&(stock.active()||(/\d/.test(code)&&!rows?.some(r=>normalize(r.code)===normalize(code))))){
+          void stock.search();return;
+        }
         // Enter never opens an unrelated tab while the matching load is pending.
         if (input.value.trim() && !fetching) run(0);
       }
@@ -377,7 +529,7 @@
       const at = Math.max(0,entries.indexOf(document.activeElement));
       entries[(at+(event.key==='ArrowDown'?1:-1)+entries.length)%entries.length].focus();
     });
-    input.addEventListener('input',render);
+    input.addEventListener('input',()=>{stock?.clear();render()});
     dialog.addEventListener('close',()=>{
       dialog.remove();
       if (trigger.isConnected && document.activeElement===document.body) trigger.focus({preventScroll:true});

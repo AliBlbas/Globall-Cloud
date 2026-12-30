@@ -1137,6 +1137,55 @@ async function parcelLookup(admin: any, can: Caps, url: URL) {
   return { parcel, prealert: parcel ? null : readResult(alert) }
 }
 
+// Read-only staff finder. The lookup is in the request body so a scanned
+// number does not become a URL. Inventory already excludes closed lines,
+// deliveries and goods with a local carrier. Never infer a shelf from history.
+async function locateStock(admin: any, staff: any, can: Caps, input: any) {
+  if (!can.origins.length && !can.erbil) throw forbidden()
+  if (typeof input.code !== 'string' || input.code.length > 90 || /[\r\n]/.test(input.code)) throw bad('Invalid label')
+  const code = trackingText(input.code)
+  const gc = /^GC[-_]?\d{1,8}$/.test(code) ? cleanGc(code) : null
+  const page = input.page ?? 0
+  if (!TRACKING.test(gc || code) || !Number.isInteger(page) || page < 0 || page > 100000 || (!gc && page)) throw bad('Invalid label')
+  const permitted = await admin.rpc('gc_depots', { p_actor: staff.id })
+  if (permitted.error) throw permitted.error
+  const allowed = [...can.origins, ...(can.erbil ? ['hawler'] : [])]
+    .filter(place => Array.isArray(permitted.data) && permitted.data.includes(place))
+  if (!allowed.length) throw forbidden()
+  const stock = () => admin.from('gc_current_inventory')
+    .select('parcel_id,tracking,kind,gc_code,load_id,load_code,depot,bin,condition')
+    .in('depot', allowed)
+  const size = 12
+  const found = gc
+    ? await stock().eq('gc_code', gc).order('tracking').order('parcel_id').range(page * size, page * size + size)
+    : await stock().eq('tracking', code).range(0, 1)
+  if (found.error) throw found.error
+  let rows = found.data
+  let outer: string | null = null
+  // A parcel that has been packed is no longer a separate stock unit. Use
+  // the sealed outer carton's current, branch-filtered position, if any.
+  if (!gc && Array.isArray(rows) && !rows.length) {
+    const member = await admin.from('cargo_parcels').select('packed_carton_id')
+      .eq('tracking_number', code).maybeSingle()
+    if (member.error) throw member.error
+    outer = member.data?.packed_carton_id || null
+    if (outer) {
+      const box = await stock().eq('parcel_id', outer).eq('kind', 'sticker').range(0, 1)
+      if (box.error) throw box.error
+      rows = box.data
+    }
+  }
+  if (!Array.isArray(rows) || rows.length > (gc ? size + 1 : 1)) throw new Fail(503, 'Inventory unavailable')
+  const units = rows.slice(0, size).map((r: any) => {
+    if (!allowed.includes(r.depot) || (gc ? r.gc_code !== gc : outer ? r.parcel_id !== outer : r.tracking !== code) ||
+        !['carrier', 'sticker'].includes(r.kind) || !r.load_code || !TRACKING.test(r.tracking || '') ||
+        !UUID.test(r.parcel_id) || !UUID.test(r.load_id)) throw new Fail(503, 'Inventory unavailable')
+    return { id: r.parcel_id, tracking: r.tracking, kind: r.kind, gc: r.gc_code || null,
+      depot: r.depot, bin: r.bin || null, condition: r.condition || null, load: r.load_code, load_id: r.load_id }
+  })
+  return { code: gc || code, page, more: rows.length > size, packed: !!outer && units.length === 1, units }
+}
+
 // ---------- pre-alerts ----------
 // Courier numbers registered before the parcels arrive, by the customer in the
 // portal or by staff for them. Scanning a registered number names its owner,
@@ -3167,6 +3216,7 @@ Deno.serve(async (req) => {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('Invalid JSON body')
     const action = text(body.action)
     const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data : body
+    if (action === 'locate_stock') return json(req, { ok: true, ...(await locateStock(admin, staff, can, data)) })
     if (action === 'create_load') return json(req, { ok: true, ...(await createLoad(admin, staff, can, data)) })
     if (action === 'erbil_register_load') return json(req, { ok: true, ...(await registerErbilLoad(admin, staff, can, data)) })
     if (action === 'erbil_delete_load') return json(req, { ok: true, ...(await deleteErbilLoad(admin, staff, can, data)) })
