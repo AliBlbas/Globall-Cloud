@@ -1482,7 +1482,8 @@
       + '<div class="form-field"><label for="glPieces">دانە</label><input id="glPieces" class="field gl-big" type="number" inputmode="numeric" min="0" max="99999" value="0"></div>'
       + '<div class="form-field"><label for="glDate">بەرواری وەرگرتن</label><input id="glDate" class="field" type="date" value="' + today() + '"></div>'
       + (byCbm ? '<div class="form-field"><label for="glCbm">قەبارە (CBM)</label><input id="glCbm" class="field" inputmode="decimal" dir="ltr" placeholder="0.000"></div>' : '')
-      + '<div class="form-field"><label for="glDkg">کێش لە ' + esc(place) + ' (ئارەزوومەندانە)</label><input id="glDkg" class="field" inputmode="decimal" dir="ltr" placeholder="kg"></div>'
+      + '<div class="form-field"><label for="glDkg">کێش لە ' + esc(place) + ' (ئارەزوومەندانە)</label><input id="glDkg" class="field" inputmode="decimal" dir="ltr" placeholder="kg" aria-describedby="glDkgError">'
+      + '<span id="glDkgError" class="gl-kg-error" role="alert"></span></div>'
       + '</div>'
       + (stickersReady() ? '<label class="gl-check gl-sticker-opt"><input type="checkbox" data-stickers checked> <span>🏷️ ستیکەر بۆ هەر کارتۆن <b data-sticker-count dir="ltr">1</b><small>بۆ کاڵای بێ لیبڵ (لاپتۆپ، کارتۆنی دەستنووس…): هەر کارتۆنێک ستیکەرێکی GC ـی خۆی بە بارکۆد، شوێن و کاتەوە.</small></span></label>' : '')
       + photoPicker('glPhotoIn')
@@ -1493,7 +1494,7 @@
     // Let staff enter a GC or start the reader while the list loads.
     // A late default must never replace a type the operator chose or cleared.
     const typeIn = m.querySelector('#glType'), originInput = m.querySelector('#glDkg');
-    originInput.addEventListener('input', () => originInput.removeAttribute('aria-invalid'));
+    const readWeight = bindOriginKg(originInput);
     let typeEdited = false;
     typeIn.addEventListener('input', () => { typeEdited = true; });
     const typesReady = types.then(names => {
@@ -1870,7 +1871,7 @@
       }
       if (stickerBox?.checked) fd.append('stickers', '1');
       if (originInput.value.trim()) {
-        const dkg = readOriginKg(originInput);
+        const dkg = readWeight();
         if (dkg === null) return;
         fd.append('dubai_weight_kg', String(dkg));
       }
@@ -1953,13 +1954,22 @@
   }
 
   // ---------- one line ----------
-  function readOriginKg(input) {
-    const value = twoDecimals(input.value, 100000);
-    if (value > 0) return value;
-    input.setAttribute('aria-invalid', 'true');
-    input.focus();
-    toast(uiText(invalidKg), 'bad');
-    return null;
+  // Keep errors at the field. A floating error can cover Save on a phone
+  // and intercept the next tap even after the weight has been corrected.
+  function bindOriginKg(input) {
+    const error = input.form.querySelector('.gl-kg-error');
+    input.addEventListener('input', () => {
+      input.removeAttribute('aria-invalid');
+      error.textContent = '';
+    });
+    return () => {
+      const value = twoDecimals(input.value, 100000);
+      if (value > 0) return value;
+      error.textContent = uiText(invalidKg);
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+      return null;
+    };
   }
 
   function originEditor(i, byCbm) {
@@ -1967,8 +1977,9 @@
     return '<details class="card gl-edit gl-origin" data-origin-editor><summary><span>کێشی سەرەتایی</span> '
       + '<bdi dir="ltr" data-origin-value>' + (Number(i.dubai_weight_kg) > 0 ? num(i.dubai_weight_kg) + ' kg' : '—') + '</bdi></summary>'
       + '<form novalidate><label for="glOriginKg">کۆی کێشی ئەم ڕیزە (kg)</label>'
-      + '<div><input class="field" id="glOriginKg" inputmode="decimal" dir="ltr" aria-describedby="glKgHint" required value="'
+      + '<div><input class="field" id="glOriginKg" inputmode="decimal" dir="ltr" aria-describedby="glKgHint glOriginKgError" required value="'
       + esc(i.dubai_weight_kg ?? '') + '"><button type="submit" class="btn primary">پاشەکەوتکردن</button></div>'
+      + '<span id="glOriginKgError" class="gl-kg-error" role="alert"></span>'
       + '<small id="glKgHint" class="muted"><span>کێشی هەموو کارتۆنەکانی ئەم ڕیزە پێکەوە بنووسە.</span> <span>' + hint + '</span></small></form></details>';
   }
 
@@ -1978,11 +1989,11 @@
     const input = editor.querySelector('input'), save = editor.querySelector('button');
     let revision = i.updated_at;
     if (focus) { editor.open = true; input.focus(); }
-    input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+    const readWeight = bindOriginKg(input);
     editor.querySelector('form').addEventListener('submit', async e => {
       e.preventDefault();
       if (save.disabled || !m.isConnected || !revision) return;
-      const value = readOriginKg(input);
+      const value = readWeight();
       if (value === null) return;
       if (value === Number(input.defaultValue)) { toast('هیچ گۆڕانکارییەک نییە'); return; }
       input.disabled = save.disabled = true;

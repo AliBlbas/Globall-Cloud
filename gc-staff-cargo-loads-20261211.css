@@ -30,6 +30,17 @@
 .gl-who{display:grid;gap:8px;padding:12px;border-radius:15px;border:1px solid var(--line2);background:rgba(255,255,255,.02)}
 .gl-customer{min-height:24px;font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .gl-customer[hidden]{display:none}
+/* Reserve the customer lookup rows before the name, group and portal badge
+   arrive. A delayed reply must not move the receipt button during a tap. */
+.gl-form[data-form] .gl-who > .gl-customer[data-customer]{min-width:0;min-height:5em;align-content:center;overflow-wrap:anywhere}
+.gl-form[data-form] .gl-who > .gl-customer[data-customer] > *{min-width:0;max-width:100%}
+@media(max-width:600px){
+  .gl-form[data-form] .gl-who > .gl-customer[data-customer]{min-height:7em}
+}
+@media(max-width:380px){
+  .gl-form[data-form] .gl-who > .gl-customer[data-customer]{min-height:9em}
+}
+.gl-form[data-form] .gl-who:has(#glGc:placeholder-shown) > .gl-customer[data-customer]{min-height:24px}
 .gl-check{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);cursor:pointer}
 .gl-check input{width:18px;height:18px;accent-color:var(--cyan)}
 .gl-grid4{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
@@ -60,7 +71,10 @@
 .gl-origin form>div{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
 .gl-origin input{flex:1 1 8rem;min-width:0;text-align:center;font-size:16px}
 .gl-origin form button{flex:1 1 auto;min-height:44px}
-.gl-origin input[aria-invalid=true]{outline:2px solid currentColor}
+.gl-origin input[aria-invalid=true],#glDkg[aria-invalid=true]{outline:2px solid currentColor}
+#glModal .gl-kg-error{display:block;color:#ffb4b6;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+html[data-gc-theme=light] #glModal .gl-kg-error{color:#a92738}
+#glModal .gl-kg-error:empty{display:none}
 .gl-origin small{line-height:1.65}
 .gl-lines button[data-origin-kg]{min-height:44px}
 .gl-h3{margin:16px 0 8px;font-size:14px}
