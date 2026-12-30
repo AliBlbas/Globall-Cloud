@@ -178,6 +178,8 @@ try {
   await page.evaluate(id=>window.gcCargoKit.openItem(id),id);
   assert.equal(await field('.gl-gallery .photo').count(),12);
   assert.equal(await field('#glErbilIn').count(),0,'No second photo intake or misleading limit for Erbil');
+  assert.equal(await field('.gl-erbil-weight .gl-erbil').count(),1,'weighing remains available on its own');
+  assert.equal(await field('.gl-edit [data-erbil]').count(),0,'line editing is separate from arrival and weighing');
   assert.match(await field('[data-photo-tally]').textContent(),/20 \/ 20/);
   assert.ok(await field('.gl-share [data-share]').isEnabled());
   await field('[data-gallery] [data-next]').click();

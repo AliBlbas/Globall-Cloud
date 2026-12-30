@@ -119,8 +119,8 @@ html[data-gc-theme=light] #glModal [data-gcb] .gcb-unit label:has(:checked){bord
 .gl-small-empty{padding:16px}
 .gl-erbil{display:grid;gap:9px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line2)}
 .gl-share{margin-bottom:10px}
-.gl-edit summary{cursor:pointer;font-weight:800;font-size:13px}
-.gl-edit[open] summary{margin-bottom:10px}
+.gl-edit summary,.gl-erbil-weight summary{cursor:pointer;font-weight:800;font-size:13px}
+.gl-edit[open] summary,.gl-erbil-weight[open] summary{margin-bottom:10px}
 .gl-origin{margin-block:10px}
 .gl-origin summary{line-height:1.5;padding-block:12px}
 .gl-origin summary bdi{margin-inline-start:8px;font-variant-numeric:tabular-nums}

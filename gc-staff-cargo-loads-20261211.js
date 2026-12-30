@@ -2169,7 +2169,7 @@
       + '<div class="card"><div class="card-head"><h3>' + (dubaiReceipt ? 'هەولێر' : 'وێنەکانی هەولێر') + '</h3><span class="muted">' + (i.erbil_arrived_at ? day(i.erbil_arrived_at) : 'هێشتا نەگەیشتووە') + '</span></div>'
       + (dubaiReceipt && can.erbil ? '<button type="button" class="btn gcp-shortcut" data-find-owner>سکانی تراک نەمبەر · خاوەنی کاڵا</button>' : '')
       + (!dubaiReceipt || r.erbil_photos?.length ? gallery(r.erbil_photos || [], 'وێنەی هەولێر', 'erbil') : '')
-      + (canErbil ? (dubaiReceipt ? '<details class="gl-edit"' + (i.erbil_arrived_at ? ' open' : '') + '><summary>کێش و گەیشتنی هەولێر</summary>' : '') + '<form class="gl-erbil" data-erbil novalidate>'
+      + (canErbil ? (dubaiReceipt ? '<details class="gl-erbil-weight"' + (i.erbil_arrived_at ? ' open' : '') + '><summary>کێش و گەیشتنی هەولێر</summary>' : '') + '<form class="gl-erbil" data-erbil novalidate>'
         + (byCbm ? '<div class="form-field"><label for="glCbmE">قەبارەی کۆی کاڵاکانی ئەم کڕیارە (CBM)</label><input id="glCbmE" class="field gl-big" inputmode="decimal" dir="ltr" value="' + esc(i.cbm ?? '') + '" placeholder="0.000"></div>' : '')
         + '<div class="form-field"><label for="glKg">کێشی کۆی کاڵاکانی ئەم کڕیارە (kg)' + (byCbm ? ' · ئارەزوومەندانە' : '') + '</label><input id="glKg" class="field gl-big" inputmode="decimal" dir="ltr" value="' + esc(i.weight_kg ?? '') + '" placeholder="0.00"></div>'
         + '<div data-weight-gap role="status"></div>'
