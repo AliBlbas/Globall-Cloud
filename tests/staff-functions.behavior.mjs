@@ -1176,6 +1176,53 @@ for (const bad of ['<x>', 'ab', 'A'.repeat(61), 'JT E<1>']) {
   reset(); r = await multipart('warehouse_uae', { action:'dubai_receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:1, tracking_number:bad }, [photo()])
   ok(`cargo invalid tracking number ${JSON.stringify(bad).slice(0,20)} is refused before any upload`, r.status===400 && !fixtures.__uploads.length, JSON.stringify(r))
 }
+{
+  reset()
+  const locate = (role,code,extra={}) => post(role,{action:'locate_stock',data:{code,...extra}})
+  const unit = { parcel_id:IT1,load_id:L1,load_code:'54',depot:'dubai',gc_code:'GC-1001',
+    tracking:'JTE111222333',bin:'A-02-04',kind:'carrier',condition:'hold',phone:'private',amount_usd:34 }
+  fixtures.gc_current_inventory = [unit,{...unit,parcel_id:IT2,tracking:'OTHER123',depot:'hawler'}]
+  fixtures.__rpcResults.gc_depots = ['dubai']
+  r = await locate('warehouse_uae','jte١١١۲۲۲۳۳۳')
+  ok('stock finder normalizes scanner digits, returns the current shelf and hides private fields',
+    r.status===200 && r.body.units?.length===1 && r.body.units[0].bin===unit.bin && r.body.units[0].condition==='hold' &&
+    !JSON.stringify(r.body).match(/amount_usd|private/),JSON.stringify(r))
+  for(const role of ['driver','finance','accountant','delivery']){
+    r = await locate(role,unit.tracking)
+    ok('stock finder denies '+role,r.status===403,JSON.stringify(r))
+  }
+  fixtures.__rpcResults.gc_depots = ['dubai','hawler']
+  r = await locate('warehouse_uae','OTHER123',{depot:'hawler',p_actor:'admin'})
+  ok('stock finder intersects role and database scope and ignores supplied staff and depot',
+    r.status===200 && !r.body.units.length && !r.body.packed,JSON.stringify(r))
+  r = await locate('warehouse_erbil','gc ٠١٠٠١')
+  ok('a GC search only lists stock currently at the permitted depot',r.status===200 && r.body.units.length===1 &&
+     r.body.units[0].tracking==='OTHER123' && r.body.code==='GC-1001',JSON.stringify(r))
+  fixtures.cargo_parcels[0].packed_carton_id=IT3
+  fixtures.gc_current_inventory=[{...unit,parcel_id:IT3,kind:'sticker',tracking:'GC-1001-ABCD1234ABCD-C001'}]
+  r=await locate('warehouse_uae',unit.tracking)
+  ok('a packed member resolves to one authorized outer label',r.status===200 && r.body.packed &&
+    r.body.units.length===1 && r.body.units[0].id===IT3,JSON.stringify(r))
+  r=await locate('warehouse_erbil',unit.tracking)
+  ok('an out-of-scope outer label looks absent',r.status===200 && !r.body.packed && !r.body.units.length,JSON.stringify(r))
+  fixtures.gc_current_inventory=Array.from({length:13},(_,i)=>({...unit,tracking:'TEST'+i}))
+  r=await locate('warehouse_uae','GC-1001')
+  ok('the GC finder pages twelve units at a time',r.status===200 && r.body.units.length===12 && r.body.more,JSON.stringify(r))
+  r=await locate('warehouse_uae','GC-1001',{page:1})
+  ok('the GC finder stops after the last unit',r.status===200 && r.body.units.length===1 && !r.body.more,JSON.stringify(r))
+  for(const code of ['','BAD<CODE>','A\nB234','X'.repeat(61)]){
+    r=await locate('warehouse_uae',code)
+    ok('stock finder rejects a malformed or combined code',r.status===400,JSON.stringify(r))
+  }
+  r=await locate('warehouse_uae',unit.tracking,{page:1})
+  ok('tracking search has no second page',r.status===400,JSON.stringify(r))
+  fixtures.__rpcResults.gc_depots=[]
+  r=await locate('admin',unit.tracking)
+  ok('stock finder requires server authorization and has no write side effects',
+    r.status===403 && !fixtures.__writes.length && !fixtures.__uploads.length && !fixtures.__removed.length &&
+    fixtures.__rpc.every(x=>x.name==='gc_depots'), JSON.stringify(r))
+  delete fixtures.gc_current_inventory
+}
 reset(); r = await get('warehouse_uae', 'view=parcel&tracking=jte111222333')
 ok('cargo parcel lookup finds where a parcel went', r.status===200 && r.body.parcel?.load_code==='53' && r.body.parcel.item_type==='SHEIN' && r.body.parcel.origin==='dubai', JSON.stringify(r))
 r = await get('warehouse_uae', 'view=parcel&tracking=UNKNOWN999'); ok('cargo parcel lookup of a new parcel is empty', r.status===200 && r.body.parcel===null, JSON.stringify(r))

@@ -1134,6 +1134,21 @@
   .ws-staff .ws-results .ws-icon-next { margin-inline-start:auto!important; color:var(--ws-muted)!important; width:16px!important; height:16px!important }
   .ws-staff .ws-results small { color:var(--ws-muted)!important; display:block!important; font-size:13px!important; font-weight:500!important }
   .ws-staff .ws-results span { min-width:0!important; overflow-wrap:anywhere!important }
+  .ws-staff .ws-stock-tools {
+    display:flex!important; gap:8px!important; padding:10px 12px 0!important;
+  }
+  .ws-staff .ws-stock-tools button {
+    display:flex!important; flex:1 1 auto!important; align-items:center!important; justify-content:center!important;
+    min-width:0!important; min-height:44px!important; padding:5px 9px!important; gap:6px!important;
+    border-radius:12px!important; border:1px solid var(--ws-line)!important; background:var(--ws-surface)!important;
+    color:var(--ws-brand)!important; font:inherit!important; font-size:14px!important; font-weight:650!important;
+    cursor:pointer!important; white-space:normal!important; box-shadow:none!important;
+  }
+  .ws-staff .ws-stock-tools button:disabled { color:var(--ws-muted)!important; cursor:default!important }
+  .ws-staff .ws-stock-tools .ws-icon { width:19px!important; height:19px!important }
+  .ws-staff .ws-results [data-ws-unit] strong { display:block!important; color:var(--ws-brand)!important; font-size:14px!important }
+  .ws-staff .ws-stock-flag { color:var(--ws-amber)!important; font-size:14px!important }
+  .ws-staff .ws-stock-tools + .ws-results { max-height:min(calc(83dvh - 138px),520px)!important }
 
   /* Reuse the same disclosure on long action bars. Without the enhancement
      script, the original controls remain visible and usable. */
