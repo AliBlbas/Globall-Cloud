@@ -40,6 +40,7 @@ export function result(r:Row) {
   if (!r.error) return r.data
   const m=String(r.error.message||'')
   if (r.error.code==='23505' || m==='gc_conflict') throw new Fault(409,'conflict')
+  if (m==='gc_duplicate_receipt') throw new Fault(409,'duplicate_receipt')
   if (m==='gc_rate_limit') throw new Fault(429,'rate_limit')
   if (m==='gc_forbidden') throw new Fault(403,'forbidden')
   if (['gc_on_hold','gc_pickup_only','gc_choice_changed','gc_receipt_required','gc_receipt_mismatch','gc_load_closed','gc_reason_required','gc_already_closed','gc_invalid','gc_period_locked','gc_missing_checks','gc_not_in_stock','gc_count_closed','gc_blocked'].includes(m)) throw new Fault(409,m.slice(3))
@@ -492,6 +493,35 @@ export async function dispatch(db:Db,who:User,action:string,input:Row):Promise<R
         p_depot:text(input.depot,10),p_id:event==='begin'?key:id(input.session),
         p_kind:event==='begin'?text(input.kind,10):null,p_bin:event==='begin'?text(input.bin||'',30):null,
         p_tracking:code,p_reason:event==='finish'?text(input.reason||'',300):null,p_total:total}))
+    }
+    case 'carrier_cash_board': {
+      guard(money.has(who.role))
+      const tab=text(input.tab??'all',12),page=input.page??0
+      if(!['all','due','unpriced','transit','partial','settled','review','returned'].includes(tab)||
+        !Number.isInteger(page)||page<0||page>100000)reject()
+      return result(await db.rpc('gc_carrier_cash_board_v1',{
+        p_actor:who.id,p_shipment:input.shipment==null?null:id(input.shipment),p_tab:tab,
+        p_find:text(input.find??'',80),p_carrier:text(input.carrier??'',80)||null,p_page:page
+      }))
+    }
+    case 'carrier_cash_event': {
+      guard(expenseWriters.has(who.role))
+      const kind=text(input.kind,10),delivery=text(input.delivery,10),revision=input.revision
+      const undo=kind==='void'
+      if(undo)guard(managers.has(who.role))
+      // Merchandise only, in whole Iraqi dinars. No client-supplied fee,
+      // balance or exchange-rate calculation is part of the journal.
+      if(input.confirmed!==true||!['expected','received','void'].includes(kind)||
+        !['carrier','delivered','review','returned'].includes(delivery)||
+        !Number.isInteger(revision)||revision<0||revision>2147483646||
+        Object.keys(input).some(k=>!['key','shipment','revision','delivery','kind','iqd','reference','reverses','confirmed'].includes(k))||
+        (undo?input.iqd!=null:input.reverses!=null||!Number.isSafeInteger(input.iqd)||input.iqd<1||input.iqd>9999999999))reject()
+      const reference=text(input.reference,80).replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15))
+      if(reference.length<(undo?6:2)||/[\x00-\x1f\x7f\u2066-\u2069]/.test(reference))reject()
+      return result(await db.rpc('gc_carrier_cash_event_v1',{
+        p_actor:who.id,p_key:id(input.key),p_shipment:id(input.shipment),p_revision:revision,p_delivery:delivery,
+        p_kind:kind,p_iqd:undo?null:input.iqd,p_reference:reference,p_reverses:undo?id(input.reverses):null
+      }))
     }
     case 'finance_review': {
       guard(money.has(who.role))

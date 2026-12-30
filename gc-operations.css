@@ -5,6 +5,28 @@
 .gc-journal-row bdi{direction:ltr;unicode-bidi:isolate}
 .gc-journal-row button[hidden]{display:none!important}
 
+/* A waybill keeps its value, remittances and balance readable in both directions. */
+dialog.gc-business .gc-carrier-cash{display:grid;gap:10px;padding-block:8px}
+.gc-carrier-cash [data-cash-nav]{justify-content:space-between}
+.gc-carrier-cash [data-cash-nav] label{flex:1;max-width:26rem}
+dialog.gc-business .gc-carrier-cash [data-cash-find]{grid-template-columns:minmax(0,1fr) auto}
+dialog.gc-business .gc-carrier-cash>h3{margin:5px 0 0}
+dialog.gc-business .gc-carrier-cash>.gb-info{margin:0;padding:0}
+.gc-carrier-cash .gb-tools label:has([data-cash-mode]){display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;width:100%}
+dialog.gc-business .gc-carrier-cash [data-cash-mode]{width:auto;max-width:60%}
+.gc-carrier-cash [data-cash-leg] header,.gc-carrier-cash dl>div{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:3px 12px}
+.gc-carrier-cash [data-cash-leg] strong{font-size:18px;letter-spacing:.02em}
+.gc-carrier-cash .gc-cash-state{font-size:13px;font-weight:750}
+.gc-carrier-cash dl{margin:12px 0 6px;font-variant-numeric:tabular-nums}
+.gc-carrier-cash dl>div{padding-block:5px;border-block-start:1px solid var(--gb-border)}
+.gc-carrier-cash dt{color:var(--gb-sub)}
+.gc-carrier-cash dd{margin:0;font-weight:750}
+.gc-carrier-cash .gb-tools{margin-block:4px}
+dialog.gc-business .gc-carrier-cash label[data-cash-check]{display:flex;align-items:center;gap:10px;min-height:44px}
+dialog.gc-business .gc-carrier-cash [data-cash-check] input{width:22px;height:22px;min-height:22px;flex:none}
+.gc-carrier-cash [data-cash-after]:empty{display:none}
+.gc-carrier-cash [data-cash-log] summary{cursor:pointer;padding-block:10px;color:var(--gb-amber);font-weight:700}
+
 /* The native dialog stays above the handheld camera and fixed navigation. */
 body:has(dialog.gc-business[open]){overflow:hidden}
 dialog.gc-business{
