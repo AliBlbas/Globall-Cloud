@@ -15,6 +15,11 @@ function fixture(url,request) {
     writes.push(body);
     if(reply==='uncertain')return {ok:true,removed_id:row(2).id};
     const match=parcels.find(p=>p.id===a.parcel_id && p.tracking_number===a.tracking_number);
+    if(body.action==='replace_tracking'&&match&&stamp===a.expected_updated_at){
+      match.tracking_number=a.replacement;
+      stamp='2026-12-28T10:14:34.65432'+writes.length+'+00:00';
+      return {ok:true,replaced_id:a.parcel_id,tracking_number:a.replacement,previous:a.tracking_number,item_id:itemId,load_id:loadId,boxes,pieces};
+    }
     if(body.action!=='remove_tracking'||!match||stamp!==a.expected_updated_at)return {ok:false};
     parcels=parcels.filter(p=>p!==match);
     stamp='2026-12-28T10:12:34.65432'+writes.length+'+00:00';
@@ -57,7 +62,12 @@ try {
     await p.evaluate(id=>{void window.gcCargoKit.openItem(id)},itemId);
     await list.waitFor();
   };
-  const pick=async n=>{await button.click();await choose.filter({hasText:row(n).tracking_number}).click();};
+  const select=async n=>{await button.click();await choose.filter({hasText:row(n).tracking_number}).click();};
+  const remove=dialog.locator('[data-track-remove]');
+  const pick=async n=>{await select(n);await remove.click();};
+  const replace=async n=>{await select(n);await dialog.locator('[data-track-replace]').click();};
+  const next=dialog.locator('[data-track-next]'), review=dialog.locator('[data-track-review]');
+  const scan=dialog.locator('[data-track-camera]'), note=dialog.locator('[data-track-note]');
   const exit=async()=>{await cancel.click();await dialog.waitFor({state:'detached'});};
   const theme=async value=>{
     await p.evaluate(t=>{
@@ -69,6 +79,24 @@ try {
     await open();
     assert.equal(await list.locator('.pill').count(),32);
     await fits();
+    await replace(21);
+    await fits();
+    assert.equal(await checkbox.count(),0);
+    assert.equal(await approve.count(),0);
+    for(const invalid of ['','GC-1005','GCN-AABBCCDD-C001','GCBIN:1:DUBAI:B:END','M123456789012',row(21).tracking_number,row(2).tracking_number,'A'.repeat(61)]){
+      await next.fill(invalid);await review.click();
+      assert.equal(await approve.count(),0);
+      assert.equal(await dialog.locator('.gl-track-warning').count(),1);
+    }
+    await next.fill('JTE٣٠٠١٢٣٤٥٦٧٨٩');
+    await next.press('Enter');
+    assert.equal(await next.inputValue(),'JTE300123456789');
+    assert.equal(await approve.count(),0);
+    await review.click();
+    assert.deepEqual(await dialog.locator('.gl-track-number').allTextContents(),[row(21).tracking_number,'JTE300123456789']);
+    await fits();
+    await exit();
+    assert.equal(writes.length,0);
     assert.ok((await button.boundingBox()).height>=44);
     await proof('list');
     await button.click();
@@ -84,6 +112,8 @@ try {
     assert.equal(writes.length,0);
     await proof('search');
     await choose.filter({hasText:row(15).tracking_number}).click();
+    await fits();
+    await remove.click();
     assert.equal(await dialog.locator('.gl-track-number').textContent(),row(15).tracking_number);
     assert.match(await dialog.textContent(),/GC-1005/);
     assert.equal(await checkbox.isChecked(),false);
@@ -148,11 +178,13 @@ try {
     assert.equal(await checkbox.count(),0,'the last carton stays on the goods line');
     // The parcel was loaded by a colleague after the detail view was opened.
     let conflicts=0;
-    await p.route('**/functions/v1/cargo-loads',route=>{
+    const conflictRoute=route=>{
       if(route.request().method()!=='POST')return route.fallback();
       conflicts++;
-      return route.fulfill({status:409,headers:{'access-control-allow-origin':'*'},json:{error:'Locked',code:'tracking_locked'}});
-    });
+      const code=route.request().postDataJSON().action==='replace_tracking'?'tracking_taken':'tracking_locked';
+      return route.fulfill({status:409,headers:{'access-control-allow-origin':'*'},json:{error:'Locked',code}});
+    };
+    await p.route('**/functions/v1/cargo-loads',conflictRoute);
     await approve.click();
     await dialog.locator('[data-track-note]').filter({hasText:'پارسێلە پارێزراوە'}).waitFor();
     await approve.click();
@@ -160,13 +192,58 @@ try {
     await list.waitFor();
     assert.equal(conflicts,1);
     assert.equal(await list.locator('.pill').count(),1);
+    await replace(2);
+    await next.fill('JTE300125678901');await review.click();await approve.click();
+    await note.filter({hasText:'بەردەست نییە'}).waitFor();
+    await approve.click();
+    await dialog.waitFor({state:'detached'});await list.waitFor();
+    assert.equal(conflicts,2);
+    await p.unroute('**/functions/v1/cargo-loads',conflictRoute);
+    reply='uncertain';
+    await replace(2);
+    await next.fill('JTE300125678901');await review.click();await approve.click();
+    await approve.filter({hasText:'نوێکردنەوەی لیستی پارسێلەکان'}).waitFor();
+    await approve.click();
+    await dialog.waitFor({state:'detached'});await list.waitFor();
+    assert.equal(writes.length,5);
+    assert.equal(parcels[0].tracking_number,row(2).tracking_number);
+    reply='ok';
+    const correctStamp=stamp;
+    await replace(2);
+    await p.evaluate(()=>{
+      window.gcLabelReader.live=async opts=>{
+        const el=document.createElement('div');opts.host.append(el);
+        window.injectTracking=opts.onCode;
+        return {el,stop(){el.remove();opts.onClose()}};
+      };
+    });
+    await scan.click();
+    await p.evaluate(()=>window.injectTracking('JTE300125678901',{gcCodes:['GC-3333']}));
+    assert.equal(await next.inputValue(),'');
+    assert.match(await note.innerText(),/کڕیار/);
+    await scan.click();
+    await p.evaluate(()=>window.injectTracking('JTE300125678901',{gcCodes:['GC-1005'],format:'code_128'}));
+    assert.equal(await next.inputValue(),'JTE300125678901');
+    await fits();
+    assert.equal(writes.length,5,'a camera read has no write authority');
+    await review.click();
+    await fits();await proof('replacement-320');
+    await approve.evaluate(b=>{b.click();b.click()});
+    await dialog.waitFor({state:'detached'});await list.waitFor();
+    assert.equal(writes.length,6);
+    assert.deepEqual(writes.at(-1),{action:'replace_tracking',data:{load_id:loadId,item_id:itemId,parcel_id:row(2).id,
+      expected_updated_at:correctStamp,tracking_number:row(2).tracking_number,replacement:'JTE300125678901'}});
+    assert.equal(boxes,1);assert.equal(pieces,0);
+    assert.deepEqual(parcels,[{...row(2),tracking_number:'JTE300125678901'}]);
+    assert.equal(await list.locator('.pill').textContent(),'JTE300125678901');
+    assert.equal(await modal.locator('.gl-gallery img').count(),3);
     await close();
     await theme('dark');
     const packed={...row(3),packed_code:'GC-1005-000000000AAA-C001',packed_carton_id:row(8).id,packed_count:1};
     const delivered={...row(4),delivered_at:revision}, scanned={...row(5),erbil_scanned_at:revision};
     const long={...row(88),tracking_number:'TEST'+'9'.repeat(56)};
     parcels=[row(1),long,packed,delivered,scanned];
-    for (const [lang,width,title] of [['ar',320,'حذف رقم تتبع'],['en',1280,'Remove tracking number'],['ckb',390,'سڕینەوەی تراکینگ']]) {
+    for (const [lang,width,title] of [['ar',320,'تصحيح التتبع'],['en',1280,'Correct tracking'],['ckb',390,'چاککردنی تراکینگ']]) {
       await p.setViewportSize({width,height:844});
       await setSiteLanguage(p,lang);
       await detail();
@@ -177,8 +254,18 @@ try {
       await fits();
       await choose.last().click();
       await fits();
+      await remove.click();
+      await fits();
       assert.equal(await dialog.locator('.gl-track-number').textContent(),long.tracking_number);
       await proof('long-'+lang);
+      await exit();
+      await replace(1);
+      await fits();
+      await next.pressSequentially('JTE300584331104');
+      await next.press('Tab');
+      await review.click();
+      await approve.filter({hasText:{ar:'تأكيد التغيير',en:'Confirm replacement',ckb:'ژمارەکە بگۆڕە'}[lang]}).waitFor();
+      await fits();await proof('replace-'+lang);
       await exit();
       await close();
     }

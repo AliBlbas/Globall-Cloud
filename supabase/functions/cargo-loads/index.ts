@@ -261,7 +261,9 @@ function failure(req: Request, e: unknown) {
   const m = e && typeof e === 'object' ? String((e as any).message || '') : ''
   const code = e && typeof e === 'object' ? String((e as any).code || '') : ''
   if (/gc_forbidden/.test(m)) return json(req, { error: 'Forbidden' }, 403)
-  if (/cargo_tracking_locked/.test(m)) return json(req, { error: 'This parcel is no longer eligible for removal.', code: 'tracking_locked' }, 409)
+  if (/cargo_tracking_locked/.test(m)) return json(req, { error: 'This parcel is no longer eligible for correction.', code: 'tracking_locked' }, 409)
+  if (/cargo_tracking_taken/.test(m)) return json(req, { error: 'This tracking number is unavailable.', code: 'tracking_taken' }, 409)
+  if (/cargo_tracking_invalid/.test(m)) return json(req, { error: 'Invalid replacement number.', code: 'tracking_invalid' }, 400)
   if (/cargo_tracking_changed/.test(m)) return json(req, { error: 'Refresh the parcel list before continuing.', code: 'tracking_changed' }, 409)
   if (/gc_on_hold/.test(m)) return json(req,{error:'The customer requested storage in Erbil.',code:'on_hold'},409)
   if (/gc_pickup_only/.test(m)) return json(req,{error:'Erbil office pickup only.',code:'pickup_only'},409)
@@ -2225,13 +2227,13 @@ async function markDelivered(admin: any, staff: any, can: Caps, body: any) {
   return { delivered: updated.length, items: updated.map((i: any) => itemOut(i, can)) }
 }
 
-// Never look up a removal target by the reusable carrier number alone.
+// Never look up a correction target by the reusable carrier number alone.
 // The database rechecks the original tuple and revision under the receiving lock.
-async function removeTracking(admin: any, staff: any, can: Caps, body: any) {
+async function trackingContext(admin: any, staff: any, can: Caps, body: any) {
   if (!can.origins.length) throw forbidden()
   const loadId = uuid(body.load_id, 'Load'), itemId = uuid(body.item_id, 'Line'), parcelId = uuid(body.parcel_id, 'Parcel')
-  const tracking = body.tracking_number, adjust = body.adjust
-  if (typeof tracking !== 'string' || !TRACKING.test(tracking) || !['none', 'boxes', 'pieces'].includes(adjust)
+  const tracking = body.tracking_number
+  if (typeof tracking !== 'string' || !TRACKING.test(tracking)
       || typeof body.expected_updated_at !== 'string' || !body.expected_updated_at) throw bad('Invalid tracking correction')
   const load = await getLoad(admin, loadId)
   if (!atOrigin(can, load)) throw forbidden()
@@ -2240,11 +2242,34 @@ async function removeTracking(admin: any, staff: any, can: Caps, body: any) {
     throw new Fail(409, 'Refresh the parcel list before continuing.', { code: 'tracking_changed' })
   if (load.status !== 'receiving' || load.shipped_at || load.arrived_at || load.closed_at || load.registered_in_erbil
       || item.registered_in_erbil || item.erbil_arrived_at || item.delivered_at)
-    throw new Fail(409, 'This parcel is no longer eligible for removal.', { code: 'tracking_locked' })
-  const { data, error } = await admin.rpc('cargo_remove_tracking_v1', {
+    throw new Fail(409, 'This parcel is no longer eligible for correction.', { code: 'tracking_locked' })
+  return { item, loadId, itemId, parcelId, tracking, args: {
     p_actor: staff.id, p_load_id: loadId, p_item_id: itemId, p_parcel_id: parcelId, p_tracking: tracking,
-    p_expected_updated_at: item.updated_at, p_adjust: adjust,
-  })
+    p_expected_updated_at: item.updated_at
+  } }
+}
+
+async function replaceTracking(admin: any, staff: any, can: Caps, body: any) {
+  const next = body.replacement
+  if (!can.origins.length) throw forbidden()
+  if (body.adjust !== undefined || typeof next !== 'string' || !TRACKING.test(next) ||
+      /^(GCN?[-_]|GC[0-9]+$|GCBIN|M[0-9]{12,16}$|C[0-9]{13,17}$)/.test(next) ||
+      next === body.tracking_number) throw bad('Invalid replacement number')
+  const {item, loadId, itemId, parcelId, tracking, args} = await trackingContext(admin, staff, can, body)
+  const {data, error} = await admin.rpc('cargo_replace_tracking_v1', {...args, p_replacement:next})
+  if (error) throw error
+  if (data?.replaced_id !== parcelId || data.previous !== tracking || data.tracking_number !== next ||
+      data.item_id !== itemId || data.load_id !== loadId || data.boxes !== item.boxes || data.pieces !== item.pieces)
+    throw new Error('Incomplete tracking replacement')
+  return data
+}
+
+async function removeTracking(admin: any, staff: any, can: Caps, body: any) {
+  const adjust = body.adjust
+  if (!can.origins.length) throw forbidden()
+  if (body.replacement !== undefined || !['none','boxes','pieces'].includes(adjust)) throw bad('Invalid tracking correction')
+  const {item, loadId, itemId, parcelId, tracking, args} = await trackingContext(admin, staff, can, body)
+  const { data, error } = await admin.rpc('cargo_remove_tracking_v1', {...args, p_adjust:adjust})
   if (error) throw error
   if (data?.removed_id !== parcelId || data.tracking_number !== tracking || data.item_id !== itemId || data.load_id !== loadId
       || data.boxes !== item.boxes - Number(adjust === 'boxes') || data.pieces !== item.pieces - Number(adjust === 'pieces'))
@@ -3229,6 +3254,7 @@ Deno.serve(async (req) => {
     if (action === 'update_item') return json(req, { ok: true, ...(await updateItem(admin, staff, can, data)) })
     if (action === 'mark_delivered') return json(req, { ok: true, ...(await markDelivered(admin, staff, can, data)) })
     if (action === 'remove_tracking') return json(req, { ok: true, ...(await removeTracking(admin, staff, can, data)) })
+    if (action === 'replace_tracking') return json(req, { ok: true, ...(await replaceTracking(admin, staff, can, data)) })
     if (action === 'delete_item') return json(req, { ok: true, ...(await deleteItem(admin, staff, can, data)) })
     if (action === 'save_rate') return json(req, { ok: true, ...(await saveRate(admin, staff, can, data)) })
     if (action === 'save_customer_rate') return json(req, { ok: true, ...(await saveCustomerRate(admin, staff, can, data)) })

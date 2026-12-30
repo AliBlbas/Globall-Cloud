@@ -20,6 +20,9 @@ const parcel = async n => one('select * from cargo_parcels where tracking_number
 const remove = async (p, stamp, adjust='none', who=staff) => (await one(
   'select cargo_remove_tracking_v1($1,$2,$3,$4,$5,$6,$7) as result',
   [who,p.load_id,p.item_id,p.id,p.tracking_number,stamp,adjust])).result;
+const replace = async (p, stamp, next=code(80), who=staff) => (await one(
+  'select cargo_replace_tracking_v1($1,$2,$3,$4,$5,$6,$7) as result',
+  [who,p.load_id,p.item_id,p.id,p.tracking_number,stamp,next])).result;
 const changed = /cargo_tracking_changed/;
 const locked = /cargo_tracking_locked/;
 try {
@@ -45,7 +48,7 @@ try {
     insert into cargo_prealerts(id,tracking_number,directory_customer_id,status,origin)
       values ('${alert}','${code(15)}','${customer}','waiting','dubai');`);
   for (const name of ['cargo_parcel_prealerts','cargo_parcel_receive_session','inventory_and_stocktakes',
-    'customer_carton_packing','dispatch_verification','cargo_remove_tracking']) await migrate(name);
+    'customer_carton_packing','dispatch_verification','cargo_remove_tracking','cargo_replace_tracking']) await migrate(name);
   await exec('set role service_role');
   const receive = n => one(`select id from cargo_receive_line_v2($1,$2,'GC-101','Fixture','GENERAL',
     1,0,null,null,current_date,'[]',3,$3,$4,null,'manual',$5)`,[load,customer,staff,code(n),session]);
@@ -60,6 +63,7 @@ try {
   for(const role of ['anon','authenticated']) {
     await exec('set role '+role);
     await assert.rejects(remove(target,before.stamp),/permission denied/);
+    await assert.rejects(replace(target,before.stamp),/permission denied/);
   }
   await exec('set role service_role');
   await assert.rejects(remove(target,before.stamp,'none',other),/gc_forbidden/);
@@ -91,10 +95,53 @@ try {
   // A partial write would lose the number, the pre-alert or a unit without an audit entry.
   await exec('reset role; revoke insert on staff_activity_log from service_role; set role service_role');
   await assert.rejects(correct(15,'boxes'),/permission denied/);
+  await assert.rejects(replace(fresh,(await line(item)).stamp),/permission denied/);
+  assert.equal(await parcel(80),undefined);
   assert.equal((await line(item)).boxes,32);
   assert.equal((await parcel(15)).id,fresh.id);
   assert.equal((await one('select status from cargo_prealerts')).status,'received');
   await exec('reset role; grant insert on staff_activity_log to service_role; set role service_role');
+  // A real correction keeps every original column except the number and
+  // advances the line revision. A stale retry cannot affect the new number.
+  const original=await line(item);
+  const stamp15=original.stamp;
+  await assert.rejects(replace(fresh,stamp15,code(80),other),/gc_forbidden/);
+  await assert.rejects(replace(fresh,'2000-01-01'),changed);
+  await assert.rejects(replace({...fresh,id:target.id},stamp15),changed);
+  for(const invalid of [null,'','X','009 01',code(15),'GC-112','GCN-DEADCAFE-C001','GC112','M123456789012','C1234567890123','GCBIN:1:DUBAI:B:END','Z'.repeat(61)])
+    await assert.rejects(replace(fresh,stamp15,invalid),/cargo_tracking_invalid/);
+  await assert.rejects(replace(fresh,stamp15,code(16)),/cargo_tracking_taken/);
+  const newOwner=id(15);
+  await exec(`insert into customer_directory(id,gc_code,name,is_active) values ('${newOwner}','GC-102','Other',true);
+    insert into cargo_prealerts(id,tracking_number,directory_customer_id,status,origin)
+      values ('${id(16)}','${code(80)}','${customer}','waiting','dubai'),
+             ('${id(17)}','${code(81)}','${newOwner}','waiting','dubai'),
+             ('${id(18)}','${code(82)}','${customer}','waiting','china')`);
+  for(const taken of [code(81),code(82)])await assert.rejects(replace(fresh,stamp15,taken),/cargo_tracking_taken/);
+  const receipt=await replace(fresh,stamp15);
+  assert.deepEqual(receipt,{replaced_id:fresh.id,previous:code(15),tracking_number:code(80),load_id:load,item_id:item,boxes:32,pieces:0});
+  assert.deepEqual(await parcel(80),{...fresh,tracking_number:code(80)});
+  assert.equal(await parcel(15),undefined);
+  const revised=await line(item);
+  assert.notEqual(revised.stamp,stamp15);
+  assert.deepEqual(revised,{...original,stamp:revised.stamp,updated_at:revised.updated_at});
+  assert.equal((await one('select count(*)::int as n from cargo_parcels')).n,32);
+  const alertState=n=>one('select status,parcel_id,item_id,load_id from cargo_prealerts where tracking_number=$1',[code(n)]);
+  const waiting={status:'waiting',parcel_id:null,item_id:null,load_id:null};
+  const linked={status:'received',parcel_id:fresh.id,item_id:item,load_id:load};
+  assert.deepEqual(await alertState(15),waiting);
+  assert.deepEqual(await alertState(80),linked);
+  assert.deepEqual(await alertState(81),waiting);
+  await assert.rejects(replace(fresh,stamp15),changed);
+  await assert.rejects(replace(fresh,revised.stamp),changed);
+  const correction=await one("select staff_id,details from staff_activity_log where action='cargo.tracking_replaced'");
+  assert.equal(correction.staff_id,staff);
+  assert.deepEqual(JSON.parse(correction.details),{load_id:load,parcel_id:fresh.id,previous:code(15),tracking:code(80),session,boxes:32,pieces:0});
+  await replace(await parcel(80),revised.stamp,code(15),admin);
+  assert.deepEqual(await alertState(15),linked);
+  assert.deepEqual(await alertState(80),waiting);
+  assert.deepEqual(await parcel(15),fresh);
+  const swap=async(n,next=code(90))=>replace(await parcel(n),(await line(item)).stamp,next);
   await exec("update cargo_load_items set pieces=32,boxes=0");
   assert.equal((await correct(15,'pieces',admin)).pieces,31);
   await exec("update cargo_load_items set pieces=2,boxes=29");
@@ -105,8 +152,10 @@ try {
   await exec("update cargo_load_items set pieces=0,boxes=30");
   await exec("update cargo_loads set status='shipped'");
   await assert.rejects(correct(2),locked);
+  await assert.rejects(swap(2),locked);
   await exec("update cargo_loads set status='receiving',shipped_at=now()");
   await assert.rejects(correct(2),locked);
+  await assert.rejects(swap(2),locked);
   await exec("update cargo_loads set shipped_at=null");
   for(const field of ['erbil_arrived_at','delivered_at']) {
     await exec(`update cargo_load_items set ${field}=now()`);
@@ -116,6 +165,7 @@ try {
   for(const field of ['erbil_scanned_at','delivered_at']) {
     await exec(`update cargo_parcels set ${field}=now() where tracking_number='${code(2)}'`);
     await assert.rejects(correct(2),locked);
+    await assert.rejects(swap(2),locked);
     await exec(`update cargo_parcels set ${field}=null where tracking_number='${code(2)}'`);
   }
   const loaded=await one("select gc_check_loading_v1($1,$2,1,$3,null) as r",[load,staff,code(2)]);
@@ -133,6 +183,13 @@ try {
       select '${id(12)}',tracking_number,id from cargo_parcels where tracking_number='${code(7)}'`);
   await assert.rejects(correct(6),locked);
   await assert.rejects(correct(7),locked);
+  for(const n of [2,3,4,6,7])await assert.rejects(swap(n),locked);
+  await exec(`insert into gc_counted_units(id,stocktake_id,tracking,actor) values ('${id(22)}','${id(12)}','${code(89)}','${staff}')`);
+  await assert.rejects(swap(8,code(89)),locked);
+  const clean=await parcel(8);
+  await swap(8);
+  assert.deepEqual(await parcel(90),{...clean,tracking_number:code(90)});
+  await swap(90,code(8));
   await correct(8);
   assert.equal((await line(item)).boxes,30);
   assert.equal((await one('select voided_at from gc_loading_checks')).voided_at,null);

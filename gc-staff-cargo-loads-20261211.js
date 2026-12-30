@@ -2185,14 +2185,15 @@
       + (n > 6 ? '<input type="search" class="field" dir="auto" autocomplete="off" spellcheck="false" data-track-search'
         + ' placeholder="گەڕان بە ژمارەی تراکینگ" aria-label="گەڕان بە ژمارەی تراکینگ">' : '')
       + '<div class="gl-track-list">' + rows.map((p,k) => '<button type="button" translate="no" data-track-pick="' + k + '">'
-        + ltr(p.tracking_number) + '<span aria-hidden="true">×</span></button>').join('')
+        + ltr(p.tracking_number) + '<span aria-hidden="true">✎</span></button>').join('')
       + '<span role="status" data-track-empty hidden>هیچ ژمارەیەک نەدۆزرایەوە.</span></div>' + cancel;
     m.querySelector('.gl-modal').appendChild(dialog);
-    let busy = false, needsRefresh = false;
-    const current = () => dialog.isConnected && owner === window.gcStaffIdentity?.id;
+    let busy = false, needsRefresh = false, camera = null, opening = false;
+    const current = () => dialog.open && dialog.isConnected && owner === window.gcStaffIdentity?.id;
     dialog.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
     dialog.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
     dialog.addEventListener('close', () => {
+      camera?.stop();
       dialog.remove();
       if (needsRefresh && m.isConnected) closeModal();
     });
@@ -2205,14 +2206,97 @@
       });
       dialog.querySelector('[data-track-empty]').hidden = matches > 0;
     });
+    const number = value => '<div class="gl-track-number" translate="no">' + ltr(value) + '</div>';
+    function enterReplacement(p) {
+      dialog.innerHTML = '<h3 id="glTrackTitle">گۆڕینی ژمارەی تراکینگ</h3>' + context + number(p.tracking_number)
+        + '<label for="glTrackNext">ژمارەی دروست بنووسە یان سکانی بکە</label>'
+        + '<input id="glTrackNext" class="field" data-track-next autocomplete="off" autocapitalize="characters" dir="ltr"'
+        + ' spellcheck="false" translate="no" maxlength="90" aria-describedby="glTrackHelp">'
+        + (window.gcLabelReader?.live ? '<button class="btn" type="button" data-track-camera>سکانی ژمارەی نوێ</button>' : '')
+        + '<p data-track-note id="glTrackHelp" role="status">بڕی کاڵا ناگۆڕێت.</p>'
+        + '<div class="gl-track-actions">' + cancel + '<button type="button" class="btn primary" data-track-review>پێداچوونەوە</button></div>';
+      const input = dialog.querySelector('[data-track-next]'), note = dialog.querySelector('[data-track-note]');
+      const scan = dialog.querySelector('[data-track-camera]'), reader = window.gcLabelReader;
+      const warn = message => { note.textContent = uiText(message); note.classList.add('gl-track-warning'); };
+      const validate = () => {
+        const code = plain(input.value).trim().toUpperCase();
+        if (!/^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(code) || /^(GCN?[-_]|GC[0-9]+$|GCBIN|M[0-9]{12,16}$|C[0-9]{13,17}$)/.test(code))
+          return warn('تەنها ژمارەی تراکینگی پارسێل بنووسە.');
+        if (code === p.tracking_number) return warn('ژمارەی نوێ و کۆن وەک یەکن.');
+        if (r.parcels.some(x => x.tracking_number === code)) return warn('ئەم ژمارەیە پێشتر تۆمار کراوە.');
+        input.value = code;
+        return code;
+      };
+      input.oninput = () => {
+        note.classList.remove('gl-track-warning');
+        note.textContent = uiText('بڕی کاڵا ناگۆڕێت.');
+      };
+      input.onkeydown = e => {
+        if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key === 'Enter' || e.code === 'NumpadEnter') {
+          e.preventDefault(); validate(); return;
+        }
+        if (/^[\u0600-\u06ff]+$/.test(e.key)) {
+          const ch = ops()?.scannerCharacter?.(e);
+          if (ch) {
+            e.preventDefault();
+            if (input.value.length - (input.selectionEnd - input.selectionStart) < input.maxLength) {
+              input.setRangeText(ch,input.selectionStart,input.selectionEnd,'end');
+              input.oninput();
+            }
+          }
+        }
+      };
+      if (scan) scan.onclick = async () => {
+        if (camera || opening || busy || !current()) return;
+        opening = true;
+        input.value = ''; input.oninput();
+        try {
+          const live = await reader.live({
+            host:dialog, parcels:true, title:uiText('سکانی ژمارەی نوێ'), hint:uiText('ژمارەی دروست بنووسە یان سکانی بکە'),
+            onCode:(code,info) => {
+              if (!current() || !camera || !input.isConnected) return 'retry';
+              const codes = [...(info?.gcCodes || []),info?.gc].filter(Boolean);
+              if (codes.some(gc => gc !== i.gc_code)) warn('کۆدی کڕیار لەگەڵ ئەم پارسێلە ناگونجێت.');
+              else if (reader.retailFormat?.(info?.format)) warn('تەنها ژمارەی تراکینگی پارسێل بنووسە.');
+              else { input.value = code; validate(); }
+              camera.stop();
+              return true;
+            },
+            onClose:() => { camera = null; if (current() && input.isConnected) scan.focus(); }
+          });
+          if (!current() || !input.isConnected || !live.el.isConnected) live.stop();
+          else { camera = live; live.el.querySelector('.gc-lr-done')?.focus({preventScroll:true}); }
+        } catch { if (current()) warn('کامێرا نەکرایەوە. ژمارەکە بنووسە.'); }
+        finally { opening = false; }
+      };
+      dialog.querySelector('[data-track-review]').onclick = () => {
+        if (busy || camera || opening || !current()) return;
+        const next = validate();
+        if (next) review(p,next);
+      };
+      input.focus();
+    }
     dialog.addEventListener('click', e => {
-      if (busy || !current()) return;
+      if (busy || camera || opening || !current()) return;
       if (e.target.closest('[data-track-cancel]')) { dialog.close(); return; }
       const pick = e.target.closest('[data-track-pick]');
       if (!pick) return;
       const p = rows[Number(pick.dataset.trackPick)];
-      dialog.innerHTML = '<h3 id="glTrackTitle">ئەم ژمارەی تراکینگە بسڕیتەوە؟</h3>' + context
-        + '<div class="gl-track-number" translate="no">' + ltr(p.tracking_number) + '</div>'
+      dialog.innerHTML = '<h3 id="glTrackTitle">چاککردنی تراکینگ</h3>' + context + number(p.tracking_number)
+        + '<button type="button" class="btn primary" data-track-replace>گۆڕینی ژمارەی تراکینگ</button>'
+        + '<button type="button" class="btn" data-track-remove>سڕینەوەی تراکینگ</button>' + cancel;
+      dialog.querySelector('[data-track-replace]').onclick = () => enterReplacement(p);
+      dialog.querySelector('[data-track-remove]').onclick = () => review(p);
+      dialog.querySelector('[data-track-cancel]').focus();
+    });
+    function review(p,next) {
+      if (busy || !current()) return;
+      dialog.innerHTML = next ? '<h3 id="glTrackTitle">ژمارەی تراکینگ بگۆڕیت؟</h3>' + context
+        + '<p>ژمارەی کۆن</p>' + number(p.tracking_number) + '<p>ژمارەی نوێ</p>' + number(next)
+        + '<p data-track-note role="status">تەنها ژمارەکە دەگۆڕێت. بڕ، کێش و وێنەکان دەمێننەوە.</p>'
+        + '<div class="gl-track-actions">' + cancel + '<button type="button" class="btn primary" data-track-confirm>ژمارەکە بگۆڕە</button></div>'
+        : '<h3 id="glTrackTitle">ئەم ژمارەی تراکینگە بسڕیتەوە؟</h3>' + context + number(p.tracking_number)
         + '<p>کاڵا، وێنەکان و تراکینگەکانی تر دەمێننەوە.</p>'
         + (adjust ? '<label class="gl-track-adjust"><input type="checkbox" data-track-adjust><span>'
           + (adjust === 'boxes' ? 'یەک کارتۆنیش کەم بکەرەوە' : 'یەک دانەش کەم بکەرەوە')
@@ -2230,27 +2314,34 @@
         dialog.querySelectorAll('button,input').forEach(b => { b.disabled = true; });
         note.hidden = false;
         note.textContent = uiText('تکایە چاوەڕێ بکە…');
-        let removed = false;
+        let saved = false;
         try {
           if (!needsRefresh) {
-            const result = await post('remove_tracking', { load_id:L.id, item_id:i.id, parcel_id:p.id,
-              tracking_number:p.tracking_number, expected_updated_at:i.updated_at, adjust:mode }, owner);
+            const parcel = { load_id:L.id, item_id:i.id, parcel_id:p.id,
+              tracking_number:p.tracking_number, expected_updated_at:i.updated_at };
+            const result = next ? await post('replace_tracking', {...parcel,replacement:next}, owner)
+              : await post('remove_tracking', {...parcel,adjust:mode}, owner);
             if (!current()) return;
-            if (result?.ok !== true || result.removed_id !== p.id || result.tracking_number !== p.tracking_number ||
+            if (result?.ok !== true || (next ? result.replaced_id !== p.id || result.previous !== p.tracking_number
+                || result.tracking_number !== next : result.removed_id !== p.id || result.tracking_number !== p.tracking_number) ||
                 result.item_id !== i.id || result.load_id !== L.id ||
                 result.boxes !== (i.declared_boxes ?? i.boxes) - Number(mode === 'boxes') ||
                 result.pieces !== i.pieces - Number(mode === 'pieces')) throw new Error('Incomplete correction');
-            removed = true;
-            toast(uiText('ژمارەی تراکینگ سڕایەوە.'));
+            saved = true;
+            toast(uiText(next ? 'ژمارەی تراکینگ گۆڕا.' : 'ژمارەی تراکینگ سڕایەوە.'));
           }
           refreshLoad(L.id).catch(fail);
           await itemModal(i.id, null, false, m);
         } catch (err) {
           if (!current()) return;
           const code = err.body?.code;
-          note.textContent = uiText(removed || needsRefresh ? 'لیستی پارسێلەکان نوێ نەکرایەوە.'
+          note.textContent = uiText(saved || needsRefresh ? 'لیستی پارسێلەکان نوێ نەکرایەوە.'
+            : next && code === 'tracking_taken' ? 'ئەم ژمارەیە بەردەست نییە. لیبڵەکە بپشکنە.'
+            : next && code === 'tracking_locked' ? 'ئەم پارسێلە پارێزراوە و ئێستا ناتوانیت ژمارەکەی بگۆڕیت.'
             : code === 'tracking_locked' ? 'ئەم پارسێلە پارێزراوە و ئێستا ناتوانیت بیسڕیتەوە.'
             : code === 'tracking_changed' ? 'زانیاریی پارسێلەکە گۆڕاوە. لیستەکە نوێ بکەرەوە.'
+            : next && err.status === 403 ? 'دەسەڵاتی گۆڕینی ئەم ژمارەیەت نییە.'
+            : next ? 'گۆڕینەکە پشتڕاست نەکرایەوە. لیستەکە نوێ بکەرەوە.'
             : err.status === 403 ? 'دەسەڵاتی سڕینەوەی ئەم ژمارەیەت نییە.'
             : 'سڕینەوە پشتڕاست نەکرایەوە. لیستەکە نوێ بکەرەوە.');
           // Never repeat a write after a missing or ambiguous acknowledgement.
@@ -2262,7 +2353,7 @@
           confirm.focus();
         }
       });
-    });
+    }
     dialog.showModal();
   }
 
@@ -2291,7 +2382,7 @@
       + cta + '</div>' + sealed + '</section>' : '')
       + (loose.length ? '<div class="gl-parcels">' + (correct
         ? '<div class="gl-track-head"><span><span>پارسێلەکان:</span> ' + U(loose.length) + '</span>'
-          + '<button type="button" class="btn" data-track-manage aria-haspopup="dialog">سڕینەوەی تراکینگ</button></div>'
+          + '<button type="button" class="btn" data-track-manage aria-haspopup="dialog">چاککردنی تراکینگ</button></div>'
         : '<span class="muted">پارسێلەکان:</span> ') + list(loose) + '</div>' : '');
   }
 
