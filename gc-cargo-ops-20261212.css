@@ -367,6 +367,9 @@ html[dir=ltr] .gco-inv :is(th,td){text-align:left}
 .gcwg-sum,.gcwg-note,.gcwg-thumbs{grid-column:1/-1}
 .gcwg-sum:empty,.gcwg-note:empty,.gcwg [data-wg-result]:empty{display:none}
 .gcwg-warn,.gcwg-note.warn{color:var(--warn,#ffd181)}
+#glModal [data-weight-gap]:empty{display:none}
+#glModal [data-weight-gap]:not(:empty){grid-column:1/-1;border-inline-start:3px solid var(--warn,#d39730);padding:6px 10px;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+#glModal [data-weight-gap] bdi{display:inline-block;font-weight:800;white-space:nowrap}
 .gcwg-note.bad{color:var(--red)}
 @media(max-width:700px){
   .gcwg-row{grid-template-columns:minmax(0,1fr)}

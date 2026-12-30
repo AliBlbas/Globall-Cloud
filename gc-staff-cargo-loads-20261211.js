@@ -44,6 +44,17 @@
     const value = moneyNumber(initial ? item.dubai_weight_kg : item.weight_kg);
     return initial && !(value > 0) ? null : value;
   }
+  // This is a visual check for two KG values on this exact row. Billing
+  // still uses the Erbil measurement and the load's existing unit.
+  function weightGap(item, measured) {
+    if (item.registered_in_erbil || (Number(item.cartons_in_erbil) > 0 &&
+        Number(item.cartons_in_erbil) < Number(item.cartons_expected))) return '';
+    const from = Math.round(Number(item.dubai_weight_kg) * 100), to = Math.round(Number(measured) * 100);
+    if (![from,to].every(n => Number.isSafeInteger(n) && n > 0) || from === to) return '';
+    return '<span>' + esc(uiText('جیاوازیی کێش لەگەڵ سەرەتا')) + '</span> '
+      + U((to > from ? '+' : '−') + num(Math.abs(to - from) / 100) + ' kg')
+      + ' · <span>' + esc(uiText('کێشی هەمان ڕیز بپشکنە.')) + '</span>';
+  }
   const canWeighAtOrigin = (l, i, can) => l.status === 'receiving' && !l.registered_in_erbil
     && !i.registered_in_erbil && !i.erbil_arrived_at && !i.delivered_at && i.updated_at
     && (can.rates || (can.origins || []).includes(routeOf(l).origin));
@@ -2034,7 +2045,8 @@
       + '<div class="grid-kpi gl-kpi small">'
       + '<div class="kpi"><span>کارتۆن · دانە</span><strong dir="ltr">' + num(i.boxes, 0) + ' · ' + num(i.pieces, 0) + '</strong></div>'
       + (byCbm ? '<div class="kpi"><span>قەبارە</span><strong dir="ltr">' + (i.cbm == null ? '—' : num(i.cbm, 3) + ' CBM') + '</strong></div>' : '')
-      + '<div class="kpi"><span>کێشی هەولێر</span><strong dir="ltr">' + (i.weight_kg == null ? '—' : num(i.weight_kg) + ' kg') + '</strong>' + (!editOrigin && Number(i.dubai_weight_kg) > 0 ? '<small>' + esc(place) + ': ' + kg(i.dubai_weight_kg) + '</small>' : '') + '</div>'
+      + '<div class="kpi"><span>کێشی هەولێر</span><strong dir="ltr">' + (i.weight_kg == null ? '—' : num(i.weight_kg) + ' kg') + '</strong>' + (!editOrigin && Number(i.dubai_weight_kg) > 0 ? '<small>' + esc(place) + ': ' + kg(i.dubai_weight_kg) + '</small>' : '')
+      + (!canErbil && i.erbil_arrived_at ? '<small data-weight-gap>' + weightGap(i,i.weight_kg) + '</small>' : '') + '</div>'
       + (can.money ? '<div class="kpi"><span>پارە</span><strong dir="ltr">' + usd(amount) + '</strong><small>' + U(iqd(dinars)) + ' · ' + (i.rate_usd_per_kg == null ? 'بێ نرخ' : U(num(i.rate_usd_per_kg) + '$/' + u)) + '</small></div>'
         + '<div class="kpi"><span>تێچوی بار</span><strong dir="ltr">' + (lineCarrierCost == null ? '—' : usd(lineCarrierCost)) + '</strong><small>' + (carrierRate == null ? 'نرخی تێچوی بار دیاری نەکراوە' : U(num(carrierRate) + '$/' + u)) + '</small></div>'
         + '<div class="kpi"><span>قازانج</span><strong dir="ltr"' + (lineProfit != null && lineProfit < 0 ? ' class="tower-number-alert"' : '') + '>' + (lineProfit == null ? '—' : usd(lineProfit)) + '</strong><small>' + (lineProfit == null ? 'پارە/تێچوی بار پڕ نییە' : 'فرۆشتن − تێچوی بار') + '</small></div>'
@@ -2046,6 +2058,7 @@
       + (canErbil ? '<form class="gl-erbil" data-erbil novalidate>'
         + (byCbm ? '<div class="form-field"><label for="glCbmE">قەبارەی کۆی کاڵاکانی ئەم کڕیارە (CBM)</label><input id="glCbmE" class="field gl-big" inputmode="decimal" dir="ltr" value="' + esc(i.cbm ?? '') + '" placeholder="0.000"></div>' : '')
         + '<div class="form-field"><label for="glKg">کێشی کۆی کاڵاکانی ئەم کڕیارە (kg)' + (byCbm ? ' · ئارەزوومەندانە' : '') + '</label><input id="glKg" class="field gl-big" inputmode="decimal" dir="ltr" value="' + esc(i.weight_kg ?? '') + '" placeholder="0.00"></div>'
+        + '<div data-weight-gap role="status"></div>'
         + photoPicker('glErbilIn') + '<button class="btn primary" type="submit">' + (i.erbil_arrived_at ? 'نوێکردنەوەی کێش و وێنە' : 'تۆمارکردنی گەیشتن') + '</button></form>' : '')
       + '</div></div>'
       + ((r.delivery_photos || []).length || i.delivered_at ? '<div class="card gl-proof"><div class="card-head"><h3>🚚 گەیاندن</h3><span class="muted">' + (i.delivered_at ? day(i.delivered_at) : '') + (i.delivery_receiver ? ' · وەرگر: ' + esc(i.delivery_receiver) : '') + (i.delivery_driver ? ' · ' + esc(i.delivery_driver) : '') + '</span></div>' + gallery(r.delivery_photos || [], 'وێنەی گەیاندن') + '</div>' : '')
@@ -2092,6 +2105,12 @@
     const erbil = m.querySelector('[data-erbil]');
     if (erbil) {
       const photos = bindPhotos(erbil, 'glErbilIn');
+      const kgField = erbil.querySelector('#glKg');
+      const compare = () => {
+        erbil.querySelector('[data-weight-gap]').innerHTML = weightGap(i,twoDecimals(kgField.value,100000));
+      };
+      kgField.addEventListener('input',compare);
+      compare();
       erbil.addEventListener('submit', async (e) => {
         e.preventDefault();
         const btn = erbil.querySelector('button[type=submit]');
@@ -2099,7 +2118,7 @@
         await photos.ready();
         const fd = new FormData();
         fd.append('action', 'erbil_arrive'); fd.append('item_id', i.id);
-        const kgIn = erbil.querySelector('#glKg').value.trim(); if (kgIn) fd.append('weight_kg', kgIn);
+        const kgIn = rateDigits(kgField.value.trim()).replace('٫','.'); if (kgIn) fd.append('weight_kg', kgIn);
         const cbmIn = erbil.querySelector('#glCbmE')?.value.trim(); if (cbmIn) fd.append('cbm', cbmIn);
         const sent = [...photos.files]; sent.forEach((f) => fd.append('photos', f, f.name));
         try {
@@ -2931,7 +2950,7 @@
   }
   // Shared with gc-cargo-ops-20261212.js (Erbil scan, delivery, accounts, dashboard).
   window.gcCargoKit = Object.freeze({
-    originPhase, lineWeight, weightSummary, weightTitle, listWeight,
+    originPhase, lineWeight, weightSummary, weightTitle, listWeight, weightGap,
     api, requestView, intakeCode, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, departedNote, kuError, esc, ltr, U, num, usd, iqd, bill, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
     pendingPrice, photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, receiptPanel, receiptShort, payPill, PAY, state: S, view, fail,
     openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),

@@ -3,6 +3,8 @@
 window.GCLocale?.register([
   ["کێشی سەرەتایی", "الوزن الأولي", "Origin weight"],
   ["کێشی سەرەتایی تۆمارکراو", "الوزن الأولي المسجّل", "Recorded origin weight"],
+  ["جیاوازیی کێش لەگەڵ سەرەتا", "فرق الوزن عن المنشأ", "Change from origin weight"],
+  ["کێشی هەمان ڕیز بپشکنە.", "تحقّق من وزن السطر نفسه.", "Check the weight for this line."],
   ["کێشی هەولێر", "وزن أربيل", "Erbil weight"],
   ["کێشی سەرەتایی (kg)", "الوزن الأولي (kg)", "Origin weight (kg)"],
   ["چاوەڕێی کێشی هەولێر", "بانتظار وزن أربيل", "Awaiting Erbil weight"],
