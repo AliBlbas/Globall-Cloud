@@ -744,6 +744,44 @@ ok('cargo weighing goods of an unregistered sender has no customer contact', r.s
   given(); fixtures.__rpcResults.cargo_remove_tracking_v1=()=>({removed_id:L3})
   r=await remove('admin')
   ok('incorrect parcel receipt is never success',r.status>=500 && !r.body.ok,JSON.stringify(r))
+
+  const next='JTE30000000001'
+  const propose=(who,changes={})=>post(who,{action:'replace_tracking',data:{
+    parcel_id:barcodeId,tracking_number:data.tracking_number,item_id:IT1,load_id:L1,
+    expected_updated_at:revision,replacement:next,...changes}})
+  const receipt={replaced_id:barcodeId,previous:data.tracking_number,tracking_number:next,
+    item_id:IT1,load_id:L1,boxes:3,pieces:0}
+  for(const who of ['admin','super_admin','warehouse_uae','operations']){
+    given();fixtures.__rpcResults.cargo_replace_tracking_v1=()=>receipt
+    r=await propose(who,{p_actor:L3,boxes:0,pieces:100})
+    const call=fixtures.__rpc.find(x=>x.name==='cargo_replace_tracking_v1')?.args
+    ok('replace one barcode without adjusting goods '+who,r.status===200&&r.body.replaced_id===barcodeId&&
+      r.body.tracking_number===next&&call?.p_actor===who&&call.p_item_id===IT1&&call.p_load_id===L1&&
+      call.p_parcel_id===barcodeId&&call.p_expected_updated_at===revision&&call.p_tracking===data.tracking_number&&
+      call.p_replacement===next&&Object.keys(call).length===7&&fixtures.__rpc.length===1&&!fixtures.__writes.length,JSON.stringify(r))
+  }
+  for(const [who,changes,status] of [
+    ['warehouse_china',{},403],['warehouse_erbil',{},403],['accountant',{},403],['driver',{},403],
+    ['admin',{load_id:L2},409],['admin',{parcel_id:null},400],['admin',{expected_updated_at:'old'},409],
+    ['admin',{adjust:'pieces'},400],...[data.tracking_number,null,12,'GC-102','GCN-DEADBEEF-C003','GC421',
+      'GCBIN:1:DUBAI:A:END','M123456789012','C1234567890123','JTE 01','X'.repeat(61)].map(replacement=>['admin',{replacement},400])
+  ]){
+    given();r=await propose(who,changes)
+    ok('unsafe replacement blocked '+who+' '+JSON.stringify(changes),r.status===status&&!fixtures.__rpc.length&&!fixtures.__writes.length,JSON.stringify(r))
+  }
+  given();r=await remove('warehouse_uae',{replacement:next})
+  ok('ambiguous replacement cannot remove the parcel',r.status===400&&!fixtures.__rpc.length&&!fixtures.__writes.length)
+  for(const code of ['tracking_locked','tracking_changed','tracking_taken']){
+    given();fixtures.__rpcError='cargo_'+code
+    r=await propose('warehouse_uae')
+    delete fixtures.__rpcError
+    ok('replacement conflict is explicit without leaking data '+code,r.status===409&&r.body.code===code&&!r.body.parcel,JSON.stringify(r))
+  }
+  for(const bad of [{previous:'OTHER'},{tracking_number:'OTHER'},{boxes:2},{pieces:1},{item_id:L2},{replaced_id:L3}]){
+    given();fixtures.__rpcResults.cargo_replace_tracking_v1=()=>({...receipt,...bad})
+    r=await propose('admin')
+    ok('invalid replacement receipt rejected '+JSON.stringify(bad),r.status>=500&&!r.body.ok,JSON.stringify(r))
+  }
 }
 
 // The optional origin weight corrects the total for exactly one revision.
