@@ -118,12 +118,47 @@ try{
    assert.match(await art.textContent(),/4,908 IQD/);
    assert.match(await art.textContent(),/3\.25 USD/);
    assert.match(await art.textContent(),/07500000001/);
+   // Fractional dinars are valid for a rate, never for the amount to collect.
+   const rate=field('fx'),pdf=q('[data-label-pdf]');
+   assert.equal(await rate.getAttribute('inputmode'),'decimal');
+   for(const [usd,fx,total] of [
+     ['1','1687.49','1,687'],['1','1687.50','1,688'],['0.01','۱۶۵۰٫۰۰','17'],
+     ['2','1,687','3,374'],['2','١٬٦٨٧٫٥','3,375'],['100','1687,50','168,750'],
+     ['100','1,687.50','168,750'],['100','1687.5','168,750']
+   ]){
+     await field('amount').fill(usd);
+     await rate.fill(fx);
+     assert.equal(await q('[data-collect] strong').textContent(),total+' IQD',fx);
+     assert.ok(await print.isEnabled()&&await pdf.isEnabled(),fx);
+   }
+   for(const invalid of ['','0','1,68','16,87.5','1687.','1687.501','1,687,50','168,750','١٦٨٬٧٥٠','168750','1e3','-1687']){
+     await rate.fill(invalid);
+     assert.ok(await print.isDisabled()&&await pdf.isDisabled(),invalid);
+     assert.equal(await rate.getAttribute('aria-invalid'),'true');
+     assert.equal(await art.count(),0);
+     assert.ok(await q('[data-collect]').isHidden());
+   }
+   await field('amount').fill('٩٩٩٩٩٩٩٫٩٩');
+   await rate.fill('99,999.99');
+   assert.ok(await print.isDisabled()&&await pdf.isDisabled());
+   await field('currency').selectOption('IQD');
+   await field('amount').fill('۳۰۰۰');
+   assert.ok(await q('[data-hundred]').isHidden());
+   assert.equal(await q('[data-collect] strong').textContent(),'3,000 IQD');
+   await field('currency').selectOption('USD');
+   assert.equal(await rate.inputValue(),'');
+   await field('amount').fill('١٠٠');
+   await rate.fill('١٦٨٧٫٥');
+   assert.match(await art.textContent(),/168,750 IQD/);
+   assert.match(await art.textContent(),/100\.00 USD/);
+   assert.equal(await q('[data-hundred]').textContent(),'100 USD = 168,750 IQD');
    await check(lang+'-labels');
    await print.click();
    await p.waitForFunction(n=>window.printLog.length===n,printed+1);
    const pages=(await log()).at(-1);
    assert.deepEqual(pages.map(x=>x.code),[1,2,3,4].map(i=>'GC-907-B02-C00'+i));
    assert.deepEqual(pages.map(x=>/USD|IQD/.test(x.text)),[true,false,false,false]);
+   assert.match(pages[0].text,/168,750 IQD/);
    // An iPhone reports the end of printing while its print window is still open and draws the page again when the paper
    // is changed there: the labels stay, unseen, until the page is touched.
    await p.waitForTimeout(700);
