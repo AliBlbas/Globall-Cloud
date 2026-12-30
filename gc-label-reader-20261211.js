@@ -275,6 +275,7 @@
   function payload(value, gs1 = false) {
     const raw = westernDigits(value).normalize('NFKC').trim();
     if (!raw || raw.length > 2048) return {};
+    if (/^GCBIN:/i.test(raw)) return {}; // A shelf label is never a parcel or customer.
     const direct = cleanTracking(raw);
     const sticker = parseSticker(direct);
     if (sticker) return { code: direct, gc: sticker.gc, sticker: true };
@@ -1448,7 +1449,7 @@
     return new Error('camera_unavailable');
   }
 
-  async function live({ onCode, onClose, host, intake, parcels = false, capture = false, customerOnly = false, onManual, onOther, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
+  async function live({ onCode, onClose, host, intake, parcels = false, capture = false, customerOnly = false, binOnly = false, onManual, onOther, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
     if (liveOpen) throw new Error('camera_busy');
     if (!root.navigator || !root.navigator.mediaDevices || typeof root.navigator.mediaDevices.getUserMedia !== 'function') throw new Error('camera_unavailable');
     const el = doc.createElement('div');
@@ -1760,6 +1761,13 @@
             results.push({ rawValue: r.getText ? r.getText() : r.text, format: zxLib.BarcodeFormat?.[format] || format });
           }
         } catch { /* no extra code, keep any native results */ }
+      }
+      if (binOnly) {
+        const labels = new Set(results.filter(b => formatName(b.format) === 'qr_code' &&
+          typeof b.rawValue === 'string' && /^GCBIN:/i.test(b.rawValue) && b.rawValue.length <= 52).map(b => b.rawValue));
+        // Pass the complete payload to the selected depot's form. Never
+        // guess between two different shelves in the same exposure.
+        return {code:labels.size === 1 ? [...labels][0] : '', format:'qr_code', rank:3, gcCodes:[], other:[]};
       }
       return selectBarcode(results, parcels);
     }

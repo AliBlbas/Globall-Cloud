@@ -15,6 +15,16 @@
     sessions:['جەردەکان','عمليات الجرد','Stocktakes'],
     warehouse:['کۆگا','المستودع','Warehouse'],tracking:['ژمارەی پارسێل','رقم الطرد','Parcel number'],
     bin:['ڕەف و خانە','الرف والخانة','Rack and bin'],
+    shelfLabel:['ستیکەری QR بۆ ڕەف','ملصق QR للرف','Rack QR label'],
+    binScan:['سکانی QRی ڕەف','مسح QR للرف','Scan rack QR'],
+    shelfHelp:['کۆدی ڕەف بنووسە یان سکان بکە. شوێنی نوێ بپشکنە، پاشان پاشەکەوتی بکە.',
+      'أدخل رمز الرف أو امسحه. تحقّق من المكان الجديد ثم احفظه.','Enter or scan a rack code. Check the new location, then save.'],
+    shelfError:['کۆدی ڕەف دروست نییە.','رمز الرف غير صالح.','Invalid rack code.'],
+    wrongDepot:['ئەم ڕەفە هی کۆگایەکی ترە.','هذا الرف تابع لمستودع آخر.','This rack belongs to a different warehouse.'],
+    draftBin:['شوێنی نوێ، هێشتا پاشەکەوت نەکراوە','المكان الجديد، لم يُحفظ بعد','New location, awaiting confirmation'],
+    printBin:['چاپکردن','طباعة','Print'],
+    saveBin:['داگرتنی ستیکەر','تنزيل الملصق','Download label'],
+    prepareBin:['پیشاندانی ستیکەر','معاينة الملصق','Preview label'],
     permitBin:['ڕەف و خانە · بەتاڵ بۆ هەموو','الرف والخانة · اتركه فارغاً للكل','Rack and bin · blank for all'],
     days:['ماوە بە ڕۆژ','المدة بالأيام','Days in stock'],since:['لانیکەم چەند ڕۆژ','الحد الأدنى للأيام','Long stored after days'],
     load:['بار','الشحنة','Load'],received:['وەرگرتن','الاستلام','Received'],
@@ -80,8 +90,16 @@
   const sheet=s=>'<section class="gb-sheet">'+s+'</section>';
   const showError=code=>window.GCProof.error(code)||(['not_in_stock','count_closed','reason_required'].includes(code)?t(code):'');
   const errorMessage=e=>showError(e.body?.error||e.message)||t('error');
-  const bin=(label,value='',required='')=>field(label,'bin','text',value,
-    'dir="ltr" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9._\\/\\-]{0,29}" autocapitalize="characters" placeholder="'+esc(t('position'))+'" '+required);
+  const bin=(label,value='',required='',name='bin',scan=false)=>field(label,name,'text',value,
+    'dir="ltr" maxlength="'+(scan?54:30)+'" pattern="[A-Za-z0-9][A-Za-z0-9._\\/\\-]{0,29}" autocomplete="off" autocapitalize="characters" placeholder="'+esc(t('position'))+'" '+required);
+  function labelEditor(c,r){
+    return '<details data-rack><summary>'+t('shelfLabel')+'</summary>'+sheet(
+      title(t(r.depot)+' · '+bdi('100 × 150 mm','ltr'))+
+      '<form class="gb-form" data-rack-form>'+bin(t('bin'),c.params.bin,'required','rack')+
+      '<button type="submit" class="gb-button">'+t('prepareBin')+'</button></form>'+
+      '<div data-rack-preview role="status"></div><div data-rack-output hidden>'+
+      tools(btn(t('printBin'),'data-rack-print',true),btn(t('saveBin')+' · SVG','data-rack-save'))+'</div>')+'</details>';
+  }
   const reason=required=>field(t('reason'),'reason','text','','dir="auto" minlength="3" maxlength="300" '+(required?'required':''));
   const modes=['stock','old','no_bin','issues','unclaimed'];
   const countModes=['count','matched','missing','extra'];
@@ -92,7 +110,7 @@
     return menu(r)+info(t('note'))+tools(btn(t('sheets'),'data-list="sessions"',true),btn(t('movement'),'data-list="log"'),btn(t('test'),'data-test'))+
       '<form class="gb-form" data-find>'+field(t('searchBy'),'match','search',c.params.match||'','dir="ltr" maxlength="60" autocapitalize="characters"')+
       bin(t('permitBin'),c.params.bin)+field(t('since'),'days','number',r.days,'required min="1" max="3650"')+save(t('search'))+btn(t('camera'),'data-open-camera')+'</form>'+
-      grid(...modes.map(k=>summaryRow(k,k==='stock'?m.total:m[k])))+
+      labelEditor(c,r)+grid(...modes.map(k=>summaryRow(k,k==='stock'?m.total:m[k])))+
       title(t(r.tab))+table(['tracking','bin','chosen','load','days','status','details'].map(t),r.rows.map(x=>[
         bdi(x.tracking,'ltr'),bdi(x.bin,'ltr'),bdi(x.gc_code,'ltr'),bdi(x.load_code),amount(x.days),t(x.condition||'clear'),
         btn(t('view'),tag('data-unit',x.parcel_id))
@@ -102,7 +120,9 @@
     const x=r.meta;
     return tools(btn(t('back'),'data-back'))+title(bdi(x.tracking,'ltr'))+
       grid(card(t('bin'),bdi(x.bin)),card(t('chosen'),bdi(x.gc_code)),card(t('received'),bdi(x.received)),card(t('status'),t(x.condition||'clear')))+
-      '<div class="gb-duo">'+sheet(title(t('move'))+'<form class="gb-form" data-move>'+bin(t('bin'),x.bin||'','required')+reason(false)+save()+'</form>')+
+      '<div class="gb-duo">'+sheet(title(t('move')+' · '+t(r.depot))+info(t('shelfHelp'))+
+        '<form class="gb-form" data-move>'+bin(t('bin'),x.bin||'','required','bin',true)+btn(t('binScan'),'data-bin-camera')+
+        '<div class="gb-wide" data-new-bin role="status"></div>'+reason(false)+save()+'</form>')+
       sheet(title(t('issues'))+info(t('flagNote'))+'<form class="gb-form" data-issue>'+
         select(t('status'),'kind',[['',t('choose')],...choices(['damage',...(x.condition==='damage'?[]:['hold']),...(x.condition?['resolved']:[])])],'','required')+
         reason(true)+'<div class="gb-wide" data-picture hidden>'+field(t('photo'),'photo','file','','accept="image/jpeg,image/png,image/webp,image/heic,image/heif"')+
@@ -138,6 +158,7 @@
   }
   async function camera(c,opts,done,warn){
     if(c.camera||!c.current()||c.busy)return;
+    c.cleanup?.(); // Release any pending label preview and its print sheet.
     const ticket=c.ticket;
     let closing=false;
     const current=()=>c.current()&&ticket===c.ticket&&!closing;
@@ -147,7 +168,7 @@
     window.gcScanFeedback?.primeAudio();
     try{
       cam=await window.gcLabelReader.live({
-        host:c.dialog,title:opts.title,hint:opts.hint||t('aim'),parcels:!!opts.parcels,
+        host:c.dialog,title:opts.title,hint:opts.hint||t('aim'),parcels:!!opts.parcels,binOnly:!!opts.binOnly,
         onCode:async(code,meta)=>{
           if(!current()||!cam)return 'retry';
           try{return await opts.code(code,meta,cam)}
@@ -158,6 +179,104 @@
       if(current()){c.camera=cam;cam.el.querySelector('.gc-lr-done')?.focus({preventScroll:true})}
       else cam.stop();
     } catch{c.camera=null;if(current())warn?.(window.GCProof.error('camera'))}
+  }
+  function bindLabel(c,r,form){
+    const box=form.closest('[data-rack]'),preview=box.querySelector('[data-rack-preview]');
+    const buttons=box.querySelector('[data-rack-output]'),ticket=c.ticket;
+    let job=0,abort;
+    const clear=()=>{
+      job++;buttons.hidden=true;preview.replaceChildren();
+      abort?.abort();
+    };
+    const current=()=>form.isConnected&&c.current()&&c.ticket===ticket;
+    form.oninput=clear;
+    form.onsubmit=async e=>{
+      e.preventDefault();clear();
+      if(!current()||c.camera||c.busy||!form.reportValidity())return;
+      const code=form.elements.rack.value.toUpperCase(),n=job;
+      c.cleanup=clear;
+      preview.textContent=t('wait');
+      try{
+        const [api,{printPages}]=await Promise.all([
+          window.GCTools.importTool('/app/stock-bin-label.js?v=20261230-bin-1'),
+          window.GCTools.importTool('/app/iraq-labels.js?v=20261230-bin-1')
+        ]);
+        if(!current()||job!==n)return;
+        const svg=api.label(r.depot,code);
+        abort=new AbortController();
+        preview.replaceChildren(svg);
+        buttons.hidden=false;
+        const use=action=>{
+          if(!current()||job!==n||c.busy||form.elements.rack.value.toUpperCase()!==code)return;
+          try{action()}catch{clear();preview.textContent=t('error')}
+        };
+        buttons.querySelector('[data-rack-print]').onclick=()=>use(()=>api.print(svg,abort.signal,printPages));
+        buttons.querySelector('[data-rack-save]').onclick=()=>use(()=>api.download(svg,code));
+      }catch{if(current()&&job===n)preview.textContent=t('error')}
+    };
+  }
+  function bindMove(c,r,form,write){
+    const input=form.elements.bin,notice=form.querySelector('[data-new-bin]');
+    let timer;
+    const valid=/^[A-Z0-9][A-Z0-9./_-]{0,29}$/;
+    const review=()=>{
+      const value=input.value.toUpperCase();
+      notice.textContent='';
+      if(valid.test(value)&&value!==r.meta.bin)notice.innerHTML=info(t('draftBin')+' · '+bdi(value,'ltr'));
+    };
+    const read=code=>{
+      clearTimeout(timer);
+      if(!form.isConnected||!c.current())return;
+      const match=/^GCBIN:1:(DUBAI|HAWLER|CHINA|USA):([A-Z0-9][A-Z0-9./_-]{0,29}):END$/.exec(code);
+      if(!match||match[1]!==r.depot.toUpperCase()){
+        input.value='';
+        notice.innerHTML=info(t(match?'wrongDepot':'shelfError'),'gb-warn');
+        return;
+      }
+      input.value=match[2];review();
+    };
+    // A keyboard scanner can finish with Enter, Tab or no suffix. None
+    // of these is authorization to move stock. Save uses the stock revision.
+    input.onfocus=()=>input.select();
+    const finish=()=>{
+      clearTimeout(timer);
+      if(input.value.includes(':'))read(input.value.toUpperCase());
+    };
+    input.onblur=finish;
+    input.oninput=()=>{
+      // Keep a burst intact until the suffix or an idle pause. Otherwise
+      // trailing characters after :END could be appended to a decoded bin.
+      clearTimeout(timer);
+      review();
+      if(input.value.toUpperCase().endsWith(':END'))timer=setTimeout(finish,250);
+    };
+    input.onkeydown=e=>{
+      if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
+      if(e.key==='Enter'||e.code==='NumpadEnter'||e.key==='Tab'){
+        if(e.key!=='Tab')e.preventDefault();
+        finish();
+        return;
+      }
+      // Use the scanner's physical keys on Arabic and Kurdish layouts.
+      if(e.key.length===1&&!/^[A-Za-z0-9./_:-]$/.test(e.key)){
+        const ch=e.code==='Semicolon'&&e.shiftKey?':':e.code==='Minus'&&e.shiftKey?'_':window.gcCargoOps?.scannerCharacter?.(e);
+        if(ch){
+          e.preventDefault();
+          if(input.value.length-(input.selectionEnd-input.selectionStart)<input.maxLength){
+            input.setRangeText(ch,input.selectionStart,input.selectionEnd,'end');input.oninput();
+          }
+        }
+      }
+    };
+    form.oninput=e=>{if(!e)review()};
+    form.querySelector('[data-bin-camera]').onclick=()=>camera(c,{
+      title:t('binScan')+' · '+t(r.depot),hint:t('binScan'),binOnly:true,
+      code:(code,_,cam)=>{read(code);cam.stop();return true}
+    },null,msg=>{notice.textContent=msg});
+    c.form(form,(d,key)=>{
+      if(!valid.test(d.bin.toUpperCase()))throw Error('invalid');
+      return write({...d,bin:d.bin.toUpperCase(),kind:'move'},key);
+    });
   }
   function bind(c,r){
     const q=s=>c.box.querySelector(s),each=(s,fn)=>c.box.querySelectorAll(s).forEach(fn);
@@ -187,7 +306,8 @@
     if(logForm)logForm.onsubmit=e=>{e.preventDefault();go('log',{match:logForm.elements.tracking.value})};
     const find=q('[data-find]');
     if(find)find.onsubmit=e=>{e.preventDefault();if(find.reportValidity())c.go({...base,tab:'stock',...Object.fromEntries(new FormData(find))})};
-    c.form(q('[data-move]'),(d,k)=>write({...d,kind:'move'},k));
+    if(q('[data-rack-form]'))bindLabel(c,r,q('[data-rack-form]'));
+    if(q('[data-move]'))bindMove(c,r,q('[data-move]'),write);
     const issue=q('[data-issue]');
     if(issue){
       issue.oninput=()=>{

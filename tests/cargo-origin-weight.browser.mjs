@@ -141,6 +141,16 @@ try {
   readOnly=false; phase='arrived'; await open();
   await weight.getByText('Erbil weight',{exact:true}).waitFor();
   assert.equal(await weight.locator('strong').textContent(),'8.5 kg','Never add the origin weight to the confirmed weight');
+  await p.locator('[data-open="line-0"]').click();
+  await modal.waitFor();
+  const gap=modal.locator('[data-weight-gap]');
+  assert.match(await gap.innerText(),/−4\.25 kg/);
+  const erbil=modal.locator('#glKg');
+  await erbil.fill('١٢٫٧٥');
+  assert.equal(await gap.textContent(),'');
+  await erbil.fill('۱۳٫۰۰');
+  assert.match(await gap.innerText(),/\+0\.25 kg/);
+  await close();
   assert.equal(await p.locator('[data-gap="gap-measure"]').count(),1);
   assert.equal(await p.locator('[data-origin-kg]').count(),0);
   sea=true; await open();

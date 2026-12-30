@@ -1,6 +1,5 @@
 // Loaded by staff on demand. The carrier receipt form is a sibling, never
 // serialized here. Counts, a second phone and COD belong to this print job only.
-import {artwork,ready,vector} from '/app/iraq-label-art.js?v=20261226-1';
 const {word,esc,bdi}=window.GCTools;
 const t=word({
   heading:['ستیکەری گەیاندن','ملصقات التوصيل','Delivery labels'],
@@ -121,7 +120,7 @@ function download(blob,batch,range){
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 let leftover=null;
-function printPages(pages,signal){
+export function printPages(pages,signal,render){
   leftover?.();
   const root=document.documentElement;
   const sheet=document.createElement('div'),style=document.createElement('style');
@@ -130,7 +129,7 @@ function printPages(pages,signal){
   style.textContent='@page{size:100mm 150mm;margin:0}';
   for(const page of pages){
     const section=document.createElement('section');
-    section.append(vector(page));
+    section.append(render(page));
     sheet.append(section);
   }
   let timer;
@@ -199,7 +198,10 @@ function controls(v,order,combined){
     </div>
   </section>`;
 }
-export function mount(c,panel,order,helpers){
+export async function mount(c,panel,order,helpers){
+  const load=window.GCTools.importTool||(path=>import(path));
+  const {artwork,ready,vector}=await load('/app/iraq-label-art.js?v=20261226-1');
+  if(!c.current()||!panel.isConnected)return;
   const req=order.current,prior=drafts.get(c);
   const combined=req.combined||new Set(order.manifest.lines.map(x=>x.load)).size>1;
   const count=!combined&&!order.local_delivery&&order.expected>0?String(order.expected):'';
@@ -301,7 +303,7 @@ export function mount(c,panel,order,helpers){
       if(!current())return;
       if(!helpers.canLabel(latest)||!sameRequest(order,latest))throw Error('changed');
       if(asFile)download(file,data.batch,v.one?'C'+String(data.number).padStart(3,'0'):pages.length+'-labels');
-      else printPages(pages,abort.signal);
+      else printPages(pages,abort.signal,vector);
       show(asFile?'downloaded':'');
     }catch(e){
       if(current()){

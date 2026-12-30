@@ -840,6 +840,7 @@
           + '<label class="btn gcwg-photo"><input type="file" id="gcwgPhoto' + n + '" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" capture="environment" multiple><span>وێنە</span></label>'
           + '<button type="submit" class="btn primary">پاشەکەوتکردن</button></div>'
           + '<div class="gl-thumbs gcwg-thumbs" data-thumbs></div><small data-photo-note hidden></small>'
+          + '<div data-weight-gap role="status"></div>'
           + (money ? '<div class="gcwg-sum" data-wg-sum></div>' : '')
           + '<div data-wg-result></div><div class="gcwg-note" data-wg-note role="status"></div></form>';
       }).join('') + '<p class="gcrx-empty" data-wg-empty hidden></p>';
@@ -859,6 +860,7 @@
     }
     function sum(row) {
       const el = row.$('[data-wg-sum]'), i = row.item, qty = measured(row), rate = typedRate(row) || i.rate_usd_per_kg;
+      row.$('[data-weight-gap]').innerHTML = kit.weightGap?.(i,row.open ? typedNumber(kgIn(row).value) : i.weight_kg) || '';
       if (!el) return;
       el.innerHTML = !row.open ? '' : rate == null
         ? (!rateIn(row) ? '' : row.reply ? '<span class="gcwg-warn">نرخی ئەم جۆرە دیاری نەکراوە.</span>' : '<span class="muted">ئەگەر نرخ نەنووسیت، لە لیستی نرخەکان وەردەگیرێت.</span>')

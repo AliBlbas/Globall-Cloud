@@ -10,7 +10,8 @@ const fresh=()=>[
   ['GC-1005','Shilan','SHEIN',4,null,1.5],['GC-1044','Aras <img src=x>','C.O.S',2,null,4],
   [null,'HIPER CO','CAR PART',6,null,null],['GC-1012','Rebin','IHERB',1,2.1,10],
 ].map(([gc,name,type,boxes,kg,rate],n)=>({id:id(n),load_id:L,directory_customer_id:gc&&'c0000000-0000-4000-8000-0000000010'+n,
-  gc_code:gc,customer_label:name,item_type:type,boxes,pieces:9,dubai_weight_kg:null,weight_kg:kg,cbm:null,billing_unit:'kg',
+  gc_code:gc,customer_label:name,item_type:type,boxes,pieces:9,dubai_weight_kg:[14,8,null,2.3][n],weight_kg:kg,cbm:null,billing_unit:'kg',
+  cartons_in_erbil:n===1?1:boxes,cartons_expected:boxes,
   rate_usd_per_kg:rate,amount_usd:(kg||0)*(rate||0),dubai_received_dates:[],erbil_arrived_at:kg?'2026-12-20T09:00:00Z':null,
   delivered_at:null,payment_status:'unpaid'}));
 const contact={[id(0)]:{whatsapp_phone:'+9647500000000',has_account:true},[id(1)]:{whatsapp_phone:'+9647511111111',has_account:false}};
@@ -79,7 +80,17 @@ try{
     assert.equal(await kg(0).evaluate(x=>x===document.activeElement),true);
 
     // Kurdish digits and a decimal comma are the same number; the amount is shown before saving.
+    const gap=n=>row(n).locator('[data-weight-gap]');
+    assert.equal(await gap(0).textContent(),'');
+    await kg(0).fill('١٤٫٠٠');
+    assert.equal(await gap(0).textContent(),'');
+    await kg(0).fill('13,99');
+    assert.match(await gap(0).innerText(),/−0\.01 kg/);
+    await kg(0).fill('wrong');
+    assert.equal(await gap(0).textContent(),'');
+    assert.equal(posts.length,0);
     await kg(0).fill('\u0661\u0664\u066b\u0662');
+    assert.match(await gap(0).innerText(),/\+0\.2 kg/);
     assert.match(await row(0).locator('[data-wg-sum]').innerText(),/14\.2 kg.*1\.5\$.*21\.30\$/);
     // 0.525 is billed as 0.53, as the database rounds it.
     await kg(0).fill('0.35');
@@ -92,6 +103,7 @@ try{
     assert.equal(await kg(1).evaluate(x=>x===document.activeElement),true);
     const saved=await row(0).innerText();
     assert.match(saved,/14\.2 kg/);assert.match(saved,/21\.30\$/);assert.match(saved,/کڕیار ئاگادار کرایەوە/);
+    assert.match(await gap(0).textContent(),/\+0\.2 kg/);
     assert.match(await list.locator('[data-wg-tab=left]').innerText(),/2/);
     assert.match(await list.locator('[data-wg-tab=done]').innerText(),/2/);
 
@@ -103,6 +115,7 @@ try{
     }
     // 1420 kg in 2 cartons: a second press is needed, and changing the number asks again.
     await kg(1).fill('1420');await kg(1).press('Enter');
+    assert.equal(await gap(1).textContent(),'','only part of this row has arrived');
     await row(1).locator('[data-wg-note].warn').waitFor();
     await kg(1).fill('1421');await kg(1).press('Enter');
     assert.equal(posts.length,1);
@@ -287,6 +300,7 @@ try{
     await row(1).locator('[data-wg-kg]').fill('1420');
     await row(1).locator('[data-wg-kg]').press('Enter');
     await row(2).locator('[data-wg-kg]').fill('41.5');
+    assert.equal(await row(2).locator('[data-weight-gap]').textContent(),'','no origin kg');
     await row(2).locator('[data-wg-kg]').press('Enter');
     await row(2).locator('[data-wg-saved]').waitFor();
     await row(2).locator('[data-wg-price]').click();

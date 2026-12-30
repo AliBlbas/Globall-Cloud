@@ -24,4 +24,7 @@ for engine in chromium webkit; do
     echo "Checking $suite on $engine"
     timeout 180 node "tests/$suite.browser.mjs"
   done
+  echo "Checking stock revisions and rack labels on $engine"
+  timeout 180 node tests/staff-inventory.browser.mjs
+  timeout 180 node tests/rack-label.browser.mjs
 done
