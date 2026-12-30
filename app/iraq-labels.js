@@ -12,6 +12,7 @@ const t=word({
   chooseMoney:['شێوازی وەرگرتنی پارەی چاپی پێشوو دیاری بکە.','حدّد طريقة التحصيل في الطبعة الأصلية.','Select the original collection option.'],
   amount:['بڕی پارە','المبلغ','Amount'],
   exchange:['نرخی 1 دۆلار بە دینار','سعر الدولار بالدينار','IQD per USD'],
+  due:['بڕی وەرگرتن','المبلغ المطلوب','Amount to collect'],
   once:['تەنها کارتۆنی یەکەم بڕی پارەکە پیشان دەدات.','يظهر المبلغ على الكرتون الأول فقط.','The amount appears on carton 1 only.'],
   extras:['مۆبایلی دووەم یان کۆدی چاپی پێشوو','هاتف إضافي أو رمز طباعة سابق','Second phone or previous print code'],
   phone:['مۆبایلی دووەم','هاتف إضافي','Second phone'],
@@ -27,7 +28,7 @@ const t=word({
   phoneError:['ژمارەی مۆبایلێکی عێراقی جیاواز بنووسە.','أدخل رقم موبايل عراقياً مختلفاً.','Enter a different Iraqi mobile number.'],
   batchError:['پیتی B و 2 تا 6 ژمارە بنووسە.','أدخل B ثم من رقمين إلى 6 أرقام.','Enter B followed by 2 to 6 digits.'],
   moneyError:['بڕێکی دروست بنووسە. دینار بەبێ کەرت و دۆلار تا دوو خانە دوای فاریزە.','أدخل مبلغاً صحيحاً، بالدينار دون كسور أو بالدولار حتى منزلتين عشريتين.','Use whole dinars or US dollars with up to two decimal places.'],
-  fxError:['نرخی دۆلار بە ژمارەی تەواوی دینار بنووسە.','أدخل سعر الدولار بالدينار بعدد صحيح.','Enter the exchange rate in whole dinars.'],
+  fxError:['نرخی یەک دۆلار بە دینار بنووسە، تا دوو خانە دوای فاریزە.','أدخل سعر دولار واحد بالدينار حتى منزلتين عشريتين.','Enter IQD for one US dollar with up to two decimal places.'],
   tooLong:['ناو یان ناونیشانەکە زۆر درێژە. پێش چاپ داواکارییەکە بپشکنە.','الاسم أو العنوان طويل جداً. راجع الطلب قبل الطباعة.','Name or address too long. Check the request before printing.'],
   changed:['داواکارییەکە گۆڕاوە یان زانیاری تەواو نییە. وردەکارییەکان نوێ بکەرەوە.','تغيّر الطلب أو بياناته غير مكتملة. حدّث التفاصيل.','Request changed or incomplete. Refresh the details.'],
   assets:['ستیکەرەکان ئامادە نەبوون. دووبارە هەوڵ بدە.','تعذر تجهيز الملصقات. أعد المحاولة.','Could not prepare the labels. Try again.'],
@@ -52,12 +53,18 @@ function price(v){
   const [units,fraction='']=dollars.split('.');
   const cents=Number(units)*100+Number(fraction.padEnd(2,'0'));
   if(cents<1)reject('moneyError','amount');
-  const rate=grouped(v.fx);
-  if(!/^\d{3,5}$/.test(rate)||Number(rate)<100)reject('fxError','fx');
-  // Half-up, once, on integer cents. Never read a balance or assume an FX rate.
-  const iqd=Math.floor((cents*Number(rate)+50)/100);
+  // A grouping mark must be followed by exactly three whole digits. Accept
+  // decimal commas on phone keyboards, but never guess a per-$100 quote.
+  const rate=digits(v.fx).replace(/^(\d{1,2})[,٬ ](\d{3})(?=[.٫]|$)/,'$1$2');
+  const match=/^(\d{3,5})(?:[.,٫](\d{1,2}))?$/.exec(rate);
+  if(!match||Number(match[1])<100)reject('fxError','fx');
+  const perHundred=Number(match[1])*100+Number((match[2]||'').padEnd(2,'0'));
+  // Multiply cents by hundredths of a dinar. Round once, half up, to whole IQD.
+  const product=cents*perHundred;
+  if(!Number.isSafeInteger(product))reject('moneyError','amount');
+  const iqd=Math.floor((product+5000)/10000);
   if(iqd>9999999999)reject('moneyError','amount');
-  return {iqd:format(iqd),usd:(cents/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})};
+  return {iqd:format(iqd),perHundred:format(perHundred),usd:(cents/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})};
 }
 function check(order,v,{cityText,formatMobile,canLabel}){
   if(!canLabel(order))throw Error('changed');
@@ -164,8 +171,11 @@ function controls(v,order,combined){
           ${['none','IQD','USD'].map(k=>`<option value="${k}"${k===v.currency?' selected':''}>${k==='none'?t('none'):k==='USD'?'USD → IQD':'IQD'}</option>`).join('')}
         </select></label>
         <label data-amount hidden><span>${t('amount')} · <bdi data-unit></bdi></span>${input('amount','decimal',16)}</label>
-        <label data-fx hidden>${t('exchange')}${input('fx','numeric',7)}</label>
-        <div data-collect class="gci-full" hidden><strong dir="ltr"></strong><small>${t('once')}</small></div>
+        <label data-fx hidden>${t('exchange')}${input('fx','decimal',16)}</label>
+        <div data-collect class="gci-full" hidden>
+          <small data-hundred dir="ltr" hidden></small>
+          <div>${t('due')}</div><strong dir="ltr"></strong><small>${t('once')}</small>
+        </div>
         <details class="gci-full"><summary>${t('extras')}</summary>
           <label>${t('phone')}${input('phone','tel',22)}</label>
           <label>${t('batch')}${input('batch','text',7)}<small>${t('automatic')}</small></label>
@@ -241,6 +251,9 @@ export function mount(c,panel,order,helpers){
       const page=artwork(data,n);
       art.append(vector(page));
       if(data.amount){
+        const quote=q('[data-hundred]');
+        quote.hidden=!data.amount.perHundred;
+        quote.textContent=data.amount.perHundred?'100 USD = '+data.amount.perHundred+' IQD':'';
         q('[data-collect] strong').textContent=data.amount.iqd+' IQD';
         q('[data-collect]').hidden=false;
       }
