@@ -5,6 +5,10 @@
 :m
 \set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261230180953_cargo_photo_waybills.sql`
 :m
+-- Same origin marker as 20261225211728_erbil_load_registration.sql.
+alter table public.cargo_load_items add column registered_in_erbil boolean not null default false;
+\set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261230195214_erbil_waybill_owner.sql`
+:m
 grant insert on public.staff_activity_log to service_role;
 insert into public.customer_directory(id,gc_code,name) values
   (fixture.id(71),'GC-340','A'),(fixture.id(72),'GC-342','B');
@@ -44,9 +48,11 @@ begin
   return public.cargo_receive_photo_links_v1(fixture.id(k),fixture.id(actor),fixture.id(91),b,n,a,pics,to_jsonb(tracks));
 end; $$;
 set local role anon;
+select fixture.denied('select public.cargo_waybill_owner_v1(null,null)','42501','no anonymous lookup');
 select fixture.denied('select public.cargo_photo_conflict_v1(null,null)','42501','no customer or parcel lookup for anonymous visitors');
 select fixture.denied('select public.cargo_receive_photo_links_v1(null,null,null,null,null,null,null,null)','42501','no anonymous bookings');
 set local role authenticated;
+select fixture.denied('select public.cargo_waybill_owner_v1(null,null)','42501','no direct lookup even when signed in');
 select fixture.denied('select public.cargo_photo_conflict_v1(null,null)','42501','no direct preflight');
 select fixture.denied('select public.cargo_receive_photo_links_v1(null,null,null,null,null,null,null,null)','42501','no direct bookings');
 select fixture.denied('select public.cargo_erbil_photo_links_v1(null,null,null,null,null,null)','42501','no direct arrival uploads');
@@ -78,6 +84,21 @@ select fixture.check_ok((fixture.intake(1000,array(select '500'||lpad(i::text,11
 select fixture.check_ok((select pieces=1000 and boxes=0 and jsonb_array_length(dubai_photos)=1000 from public.cargo_load_items)
   and (select count(*)=1000 and count(distinct w.path)=1000 and bool_and(w.path=p.photo_path)
   from public.cargo_parcels p join gc_receiving.photo_waybills w on w.parcel_id=p.id),'the last upload part and every prior one are linked');
+select fixture.check_ok(public.cargo_waybill_owner_v1(fixture.id(8),'50000000001000') =
+  '{"tracking":"50000000001000","load_code":"91","gc_code":"GC-340","customer_label":"A","item_type":"SHEIN","origin":"dubai","booked":true}'::jsonb,
+  'Erbil identifies the thousandth waybill, no private paths, phone or costs');
+select fixture.denied($q$select public.cargo_waybill_owner_v1(fixture.id(3),'50000000001000')$q$,'cargo_invalid_staff','origin-only staff cannot use Erbil lookup');
+select fixture.denied($q$select public.cargo_waybill_owner_v1(fixture.id(8),'')$q$,'cargo_photo_invalid','empty labels are not a listing');
+select fixture.check_ok((select bool_and(coalesce(
+  public.cargo_waybill_owner_v1(fixture.id(8),p.tracking_number) @>
+    jsonb_build_object('gc_code','GC-340','tracking',p.tracking_number,'booked',true),false))
+  from public.cargo_parcels p),'every one of 1000 numbers identifies the same customer');
+select fixture.check_ok((select count(*)=1000 and bool_and(erbil_scanned_at is null) from public.cargo_parcels),'no scan writes');
+reset role;
+update public.cargo_load_items set registered_in_erbil=true;
+set local role service_role;
+select fixture.check_ok(public.cargo_waybill_owner_v1(fixture.id(8),'50000000001000') is null,
+  'a local Erbil entry cannot impersonate an origin booking');
 rollback to new_customer;
 release savepoint new_customer;
 select fixture.intake(100,array['JTE300529800001','JTE300529800002','JTE300529800001'],2) as receipt \gset
@@ -123,7 +144,11 @@ select fixture.denied($q$select fixture.tag(101,'JTE300529800006')$q$,'cargo_pho
 select fixture.check_ok(fixture.tag(101,'JTE300529800006','JTE300529800004')=1,'correct caption');
 select fixture.check_ok((select public.cargo_photo_waybills_v1(id)->(fixture.photo(101)->>'path') =
     '{"tracking":"JTE300529800006","booked":false}'::jsonb from public.cargo_load_items),'reference stays separate from registered parcels');
+select fixture.check_ok(public.cargo_waybill_owner_v1(fixture.id(8),'JTE300529800004') is null
+    and public.cargo_waybill_owner_v1(fixture.id(8),'JTE300529800006') @> '{"gc_code":"GC-340","booked":false}'::jsonb
+    and public.cargo_waybill_owner_v1(fixture.id(8),'JTE300529800003') is null,'only a reviewed origin caption identifies its owner, never a prealert');
 select fixture.check_ok(fixture.tag(101,null,'JTE300529800006')=1,'clear caption');
+select fixture.check_ok(public.cargo_waybill_owner_v1(fixture.id(8),'JTE300529800006') is null,'clearing a reference removes it from Erbil search');
 select fixture.check_ok((select count(*)=2 from public.cargo_parcels) and
    (select boxes=0 and pieces=3 and dubai_weight_kg=2 and jsonb_array_length(dubai_photos)=23 from public.cargo_load_items),
    'historical tagging cannot change parcel count or weight');

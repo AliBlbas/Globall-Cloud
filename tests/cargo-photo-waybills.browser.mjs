@@ -22,7 +22,15 @@ const overrides = {
   },
 };
 try {
-  const { page, errors } = await staffPage(browser,{tab:'loads-dubai',width:390,overrides});
+  // Simulate a staff phone that received an incomplete photo script.
+  // Opening intake must retry the pinned asset, never quietly drop evidence.
+  const scripts=[];
+  const { page, errors } = await staffPage(browser,{tab:'loads-dubai',width:390,overrides,
+    beforeNavigate:p=>p.route(url=>url.pathname==='/gc-cargo-photos-20261230.js',route=>{
+      scripts.push(new URL(route.request().url()));
+      if(scripts.length===1)return route.fulfill({status:200,contentType:'application/javascript',body:'/* incomplete */'});
+      return route.fallback();
+    })});
   page.setDefaultTimeout(20000);
   const printed = await page.evaluate(codes => codes.map(code => {
     const label = document.createElement('canvas');
@@ -42,6 +50,11 @@ try {
   };
   await page.locator('[data-receive="'+loadId+'"]').click();
   await field('#glGc').fill(customer.gc_code);
+  assert.equal(scripts.length,2);
+  assert.equal(scripts[1].origin,scripts[0].origin);
+  assert.match(scripts[0].searchParams.get('v'),/^[0-9a-f]{16}$/);
+  assert.equal(scripts[1].searchParams.get('v'),scripts[0].searchParams.get('v'));
+  assert.equal(scripts[1].searchParams.get('gc_asset_retry'),'1');
   await field('#glType').fill('SHEIN');
   await page.evaluate(({customer,item})=>{
     const base = window.fetch.bind(window);
@@ -68,6 +81,13 @@ try {
       }
       const body = options?.body;
       if (!(body instanceof FormData)) {
+        if (typeof body==='string' && JSON.parse(body).action==='erbil_owner') {
+          const {data}=JSON.parse(body); (x.lookups ||= []).push(data);
+          const owner=x.tracks.some(r=>r.tracking===data.tracking)?{
+            gc_code:item.gc_code,customer_label:item.customer_label,load_code:'54',origin:'dubai',item_type:'SHEIN',booked:false,
+          }:null;
+          return Response.json({ok:true,tracking:data.tracking,owner});
+        }
         if (typeof body==='string' && JSON.parse(body).action==='tag_photos') {
           const {data}=JSON.parse(body);x.edits.push(data);
           data.changes.forEach(c=>x.tracks[c.index].tracking=c.tracking);
@@ -157,6 +177,11 @@ try {
   await field('[data-close]:visible').last().click();
   await page.evaluate(id=>window.gcCargoKit.openItem(id),id);
   assert.equal(await field('.gl-gallery .photo').count(),12);
+  assert.equal(await field('#glErbilIn').count(),0,'No second photo intake or misleading limit for Erbil');
+  assert.equal(await field('.gl-erbil-weight .gl-erbil').count(),1,'weighing remains available on its own');
+  assert.equal(await field('.gl-edit [data-erbil]').count(),0,'line editing is separate from arrival and weighing');
+  assert.match(await field('[data-photo-tally]').textContent(),/20 \/ 20/);
+  assert.ok(await field('.gl-share [data-share]').isEnabled());
   await field('[data-gallery] [data-next]').click();
   assert.equal(await field('.gl-gallery .photo').count(),8);
   assert.equal(await field('.gcp-saved bdi').last().textContent(),numbers[19]);
@@ -171,8 +196,19 @@ try {
   await field('[data-files]').waitFor();
   await field('[data-files]').click();
   assert.equal(await field('[data-next-group]').isHidden(),true,'Cancel cannot advance');
-  for(const count of [8,8,4]){
+  await field('[data-pdf]').click();
+  await field('[data-pdf-share]').waitFor();
+  assert.equal(await field('[data-download]').getAttribute('download'),'Globall-1-20.pdf');
+  await field('[data-pdf-share]').click();
+  assert.ok(await field('[data-next-group]').isHidden(),'a complete PDF needs no second volume');
+  const combined=await page.evaluate(()=>window.photoTest.shares.at(-1));
+  assert.deepEqual(combined.names,['Globall-1-20.pdf']);
+  assert.ok(numbers.every(n=>combined.text.includes(n)));
+  await screenshot('limited-photos-and-pdf');
+  for(const [count,range,left] of [[8,'1–8 / 20',12],[8,'9–16 / 20',4],[4,'17–20 / 20',0]]){
+    assert.ok((await field('[data-files]').innerText()).includes(range),'visible group and total');
     await field('[data-files]').click();
+    if(left)assert.ok((await field('.gcp-panel .gcp-note').innerText()).includes(String(left)),'visible remaining count');
     assert.equal(await page.evaluate(()=>window.photoTest.shares.at(-1).names.length),count);
     if(count===8){await field('[data-next-group]').click();await field('[data-files]').waitFor();}
   }
@@ -211,6 +247,48 @@ try {
   assert.deepEqual(edits.changes.map(c=>c.tracking),numbers.slice(1));
   assert.ok(edits.changes.every(c=>c.before===null && !('path' in c) && c.index>0));
   assert.equal(edits.customer_id,customer.id);
-  assert.deepEqual(errors,[]);
   console.log('PASS stale customer blocked, historical waybills reviewed separately without receiving goods');
+  // Recreate the old attachment-only shipment. The last gallery page must
+  // never select the last eight photos as the entire WhatsApp payload.
+  await page.evaluate(()=>{const x=window.photoTest; x.tracks=x.tracks.map(({index})=>({index,tracking:null,booked:false}));});
+  await page.evaluate(id=>window.gcCargoKit.openItem(id),id);
+  await field('[data-gallery] [data-next]').click();
+  assert.match(await field('[data-photo-tally]').textContent(),/0 \/ 20/);
+  await field('[data-scan-legacy]').scrollIntoViewIfNeeded();
+  await screenshot('old-line');
+  const originalShares=await page.evaluate(()=>window.photoTest.shares.length);
+  await field('.gl-share [data-share]').click();
+  await field('[data-save-links]:enabled').waitFor({timeout:60000});
+  assert.equal(await page.evaluate(()=>window.photoTest.edits.length),1,'Reading never saves automatically');
+  assert.equal(await page.evaluate(()=>window.photoTest.shares.length),originalShares);
+  await field('[data-save-links]').click();
+  await field('[data-files]').waitFor();
+  assert.equal(await field('.gcp-samples img').count(),20);
+  assert.equal(await page.evaluate(()=>window.photoTest.edits[1].changes.length),20);
+  await field('[data-files]').click();
+  assert.deepEqual(await page.evaluate(()=>window.photoTest.shares.at(-1).names),shares[0].names);
+  await field('[data-photo-back]').click();
+  await field('[data-find-owner]').click();
+  const finder=field('#gcoOwnerCode');
+  await finder.fill(numbers[19].toLowerCase()); await finder.press('Enter');
+  await field('[data-owner-result] .ok').waitFor();
+  const owner=await field('[data-owner-result]').innerText();
+  assert.ok(owner.includes(customer.name)&&owner.includes(customer.gc_code)&&owner.includes(numbers[19]));
+  await screenshot('erbil-owner');
+  await finder.fill('JTE999999999999'); await finder.press('Enter');
+  await field('[data-owner-result] .warn').waitFor();
+  assert.ok(!(await field('[data-owner-result]').innerText()).includes(customer.name),'no stale owner');
+  assert.deepEqual(await page.evaluate(()=>window.photoTest.lookups),[{tracking:numbers[19]},{tracking:'JTE999999999999'}]);
+  await field('[data-photo-back]').click();
+  // The receiver need not know the sender, shipment or customer first.
+  await page.evaluate(()=>{window.gcCargoKit.closeModal();window.gcStaffLoadTab('loads-erbil');});
+  await page.locator('#view [data-op="erbilOwner"]').first().click();
+  await finder.fill(numbers[0]);await finder.press('Enter');
+  await field('[data-owner-result] .ok').waitFor();
+  assert.ok((await field('[data-owner-result]').innerText()).includes(customer.gc_code));
+  assert.deepEqual(await page.evaluate(()=>window.photoTest.lookups.at(-1)),{tracking:numbers[0]});
+  assert.equal(await field('input[type=file]').count(),0,'Erbil only needs the number');
+  assert.deepEqual(await page.evaluate(()=>window.photoTest.posts),posted,'no second receipt or new photo on lookup');
+  assert.deepEqual(errors,[]);
+  console.log('PASS 20 old photos read locally before WhatsApp, explicit save, all images shared and an Erbil lookup without receipt');
 }finally{ await browser.close(); }

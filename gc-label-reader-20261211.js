@@ -1251,7 +1251,7 @@
     prealert: 'پارسێلەکە پێشوەختە بۆ کڕیارێکی تر تۆمارکراوە',
     unknown: 'ژمارەی گەیاندن بپشکنە',
   };
-  function confirmCustomer({ selected, name, tracking, info, anchor, onWarn, prealert, unknown, retry = true, covers = false }) {
+  function confirmCustomer({ selected, name, tracking, info, anchor, onWarn, prealert, unknown, retry = true, covers = false, withPhoto = false }) {
     const check = customerCheck(selected, info);
     const reason = prealert ? 'prealert' : check.reason || (unknown ? 'unknown' : '');
     if (!reason) return Promise.resolve('accept');
@@ -1303,6 +1303,11 @@
         tip.textContent = info?.ocrIssue === 'starting' ? 'خوێنەری نووسین هێشتا ئامادە نییە. کەمێک چاوەڕێ بکە و دووبارە سکان بکە.'
           : info?.ocrIssue ? 'خوێنەری نووسین بەردەست نییە. پێش تۆمارکردن کۆدی GC لەسەر لیبڵ بپشکنە.'
           : 'با کۆدی GC لە تەنیشت ناوی وەرگر و بارکۆدەکە پێکەوە بە ڕوونی دیار بن. پاشان دووبارە سکان بکە.';
+      }
+      if (withPhoto && ['other','multiple','prealert'].includes(reason)) {
+        const tip = $('#gcLrGuidance');
+        tip.hidden = false;
+        tip.textContent = 'بۆ پاراستنی زانیاریی کڕیار، ئەگەر تۆماری بکەیت تەنها ژمارەکە پاشەکەوت دەکرێت. وێنەکە زیاد ناکرێت.';
       }
       // Translate the whole sentence first. A customer name must stay
       // literal and a GC code must not split at its hyphen.
@@ -1371,6 +1376,30 @@
     if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
     $('[data-decision="skip"]').focus({ preventScroll: true });
     onWarn?.();
+  }
+
+  // Use the same pause as a label decision. Never read the next parcel
+  // behind an enlarged snapshot, or replace the picture being checked.
+  function previewCapture({ anchor, file, code, back }) {
+    const next = reviewTail.then(() => new Promise(resolve => {
+      if (!anchor?.isConnected || !file) return resolve('skip');
+      const dialog = doc.createElement('dialog');
+      dialog.className = 'gc-lr-review gcp-capture-dialog';
+      dialog.setAttribute('aria-label', code);
+      dialog.innerHTML = '<div class="gc-lr-panel"><bdi dir="ltr" translate="no"></bdi>' +
+        '<img><button type="button" class="btn primary" data-decision="skip" autofocus></button></div>';
+      dialog.querySelector('bdi').textContent = code;
+      dialog.querySelector('button').textContent = back;
+      const image = dialog.querySelector('img');
+      image.alt = code;
+      image.src = URL.createObjectURL(file);
+      showReview(dialog, anchor, null, decision => {
+        URL.revokeObjectURL(image.src);
+        resolve(decision);
+      });
+    }));
+    reviewTail = next.catch(() => 'skip');
+    return reviewTail;
   }
 
   // Share the modal and the scanner pause with customer/load decisions. An
@@ -1462,7 +1491,7 @@
     return new Error('camera_unavailable');
   }
 
-  async function live({ onCode, onClose, host, intake, parcels = false, capture = false, customerOnly = false, binOnly = false, onManual, onOther, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
+  async function live({ onCode, onClose, host, intake, parcels = false, capture = false, waybillOnly = false, customerOnly = false, binOnly = false, onManual, onOther, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
     if (liveOpen) throw new Error('camera_busy');
     if (!root.navigator || !root.navigator.mediaDevices || typeof root.navigator.mediaDevices.getUserMedia !== 'function') throw new Error('camera_unavailable');
     const el = doc.createElement('div');
@@ -1684,7 +1713,7 @@
       const info = { ...symbol, anchor: el };
       let exposure = canvas;
       const secondary = symbol.rank <= 2;
-      if ((parcels && !secondary) || (customerOnly && !symbol.gcCodes.length && !parseSticker(code))) {
+      if ((parcels && !waybillOnly && !secondary) || (customerOnly && !symbol.gcCodes.length && !parseSticker(code))) {
         setHint('کۆدی GC لەسەر لیبڵ دەخوێنرێتەوە…');
         let holdUntil = 0;
         const hold = () => {
@@ -2077,7 +2106,7 @@
 
     try {
       const warming = Promise.resolve().then(getDecoder).then(engine => { decoder = engine; }, () => {});
-      if (parcels || customerOnly) getWorker().then(releaseWorkerLater, () => {});
+      if ((parcels && !waybillOnly) || customerOnly) getWorker().then(releaseWorkerLater, () => {});
       // A native format query can stall even with the local reader ready.
       // Use the first available decoder, and keep supplementary formats
       // when the other one finishes. A failed probe isn't a usable decoder.
@@ -2108,6 +2137,7 @@
   api.confirmCustomer = confirmCustomer;
   api.confirmLoad = confirmLoad;
   api.confirmFinish = confirmFinish;
+  api.previewCapture = previewCapture;
   api.read = read;
   api.scan = scan;
   api.live = live;

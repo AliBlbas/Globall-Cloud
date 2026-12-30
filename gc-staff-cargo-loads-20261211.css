@@ -97,12 +97,30 @@
 .gcp-panel .gcp-samples{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;max-height:32dvh;overflow:auto;overscroll-behavior:contain}
 .gcp-panel .gcp-samples img{display:block;width:100%;aspect-ratio:1;object-fit:contain;border-radius:6px;background:#08253a}
 .gcp-panel .gcp-batch,.gcp-tally{font-weight:800}
+.gl-modal [data-photo-tally]{margin-top:12px;color:#91e3d9;font-size:13px}
+.gcp-owner-history>div{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.gcp-owner-history>div[hidden]{display:none!important}
+[data-owner-finder] .gco-result{overflow-wrap:anywhere}
+[data-owner-finder] .gco-result bdi{white-space:normal;overflow-wrap:anywhere}
+[data-owner-finder] .gco-result>.gco-who{font-size:18px}
+[data-owner-finder] .gco-result>bdi,.gcp-owner-history>div>bdi{display:block;margin-top:6px;white-space:normal;overflow-wrap:anywhere}
+.gcp-owner-history>div .gco-who{margin-bottom:4px}
+.gcp-owner-history>div{font-size:14px;line-height:1.6}
+#glModal .gcp-panel [data-review-progress]{font-variant-numeric:tabular-nums}
+#glModal [data-bulk-hint]{font-size:13px;line-height:1.6}
+/* Keep the receiving unit obvious on phones even after it is locked. */
+#glModal [data-gcb] .gcb-unit{gap:6px}
+#glModal [data-gcb] .gcb-unit label{display:flex;flex:1 1 100px;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:5px 8px;border:1px solid var(--line2);border-radius:10px}
+#glModal [data-gcb] .gcb-unit input[type=radio]{appearance:auto;display:inline-block!important;position:static;width:18px;height:18px;flex:none;opacity:1;margin:0;accent-color:#15b9b0}
+#glModal [data-gcb] .gcb-unit label:has(:checked){border-color:#47d6c7;background:rgba(33,190,175,.16)}
+html[data-gc-theme=light] #glModal [data-gcb] .gcb-unit label:has(:checked){border-color:#08746d}
+#glModal [data-gcb] .gcb-unit label:has(:focus-visible){outline:2px solid currentColor;outline-offset:2px}
 #glModal .gl-wa{max-height:28dvh;overflow:auto}
 .gl-small-empty{padding:16px}
 .gl-erbil{display:grid;gap:9px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line2)}
 .gl-share{margin-bottom:10px}
-.gl-edit summary{cursor:pointer;font-weight:800;font-size:13px}
-.gl-edit[open] summary{margin-bottom:10px}
+.gl-edit summary,.gl-erbil-weight summary{cursor:pointer;font-weight:800;font-size:13px}
+.gl-edit[open] summary,.gl-erbil-weight[open] summary{margin-bottom:10px}
 .gl-origin{margin-block:10px}
 .gl-origin summary{line-height:1.5;padding-block:12px}
 .gl-origin summary bdi{margin-inline-start:8px;font-variant-numeric:tabular-nums}
@@ -689,6 +707,33 @@ html body.gc-staff-os-shell #app #view .gl-toolbar { scroll-margin-top: 12px; }
     padding-inline: clamp(6px, 2vw - 22px, 12px) !important;
   }
   html body.gc-staff-os-shell #app #view .gl-record-table .gl-dates { white-space: normal !important; }
+}
+
+/* The photo is the frame used for decoding the parcel. Distinguish a
+   queued image from a receipt even when the phone loses its connection. */
+.gcp-film,.gcp-live-last{display:grid;gap:8px;min-width:0}
+.gcp-film{grid-template-columns:repeat(auto-fit,minmax(min(100%,202px),1fr))}
+.gcp-live-last{background:#071826;flex:none;padding:6px max(12px,env(safe-area-inset-left))}
+.gcp-live-last[hidden],#glModal .gcp-film[hidden]{display:none!important}
+.gcp-live-last .gcp-capture,.gcp-film .gcp-capture{
+  display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center;gap:10px;
+  padding:6px;min-width:0;font:inherit;text-align:start;cursor:zoom-in;
+  background:#10273b;border:1px solid #42617b;border-radius:14px;color:#eff9ff
+}
+.gcp-capture img{width:76px;height:66px;display:block;object-fit:contain;background:#020e19;border-radius:9px}
+.gcp-capture bdi{font:750 15px/1.5 ui-monospace,monospace;display:block;overflow-wrap:anywhere}
+.gcp-capture small{display:block;color:#b4d4e9;font-size:13px;font-weight:650;line-height:1.4}
+.gcp-capture[data-state=saved] small{color:#79edd1}
+.gcp-capture:is([data-state=failed],[data-state=refused],[data-state=held]) small{color:#ffc785}
+.gcp-capture-dialog .gc-lr-panel{padding:12px}
+.gcp-capture-dialog bdi{text-align:center;color:#97fae1;font:700 17px/1.5 ui-monospace,monospace}
+.gcp-capture-dialog img{width:100%;max-height:65dvh;object-fit:contain;border-radius:10px;background:#020e19}
+.gcp-capture-dialog button{min-height:46px}
+@media(max-height:540px) and (orientation:landscape){
+  .gcp-live-last{position:absolute;top:77px;inset-inline-end:6px;max-width:28vw;z-index:2;padding:2px;border-radius:12px}
+  .gcp-live-last .gcp-capture{grid-template-columns:42px minmax(0,1fr);gap:4px;padding:4px}
+  .gcp-live-last .gcp-capture img{width:42px;height:42px}
+  .gcp-live-last .gcp-capture :is(small,bdi){font-size:10px}
 }
 
 /* Parcel review stays readable over both the camera and the photo form. */

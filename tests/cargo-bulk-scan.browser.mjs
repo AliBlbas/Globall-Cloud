@@ -286,6 +286,7 @@ try {
   const warningText = await warning.innerText()
   ok('a server conflict pauses the live camera and names both customers', await warning.getAttribute('data-reason') === 'prealert'
     && warningText.includes('GC-1031') && warningText.includes('GC-1005') && warningText.includes('JTE300000000777'), warningText)
+  ok('a pre-alert override explains why the protected image cannot follow it',warningText.includes('وێنەکە زیاد ناکرێت'))
   await warning.locator('[data-decision="skip"]').click()
   await page.waitForFunction(() => {
     const s = document.querySelector('#glModal [data-stats]')?.textContent || ''
@@ -302,8 +303,22 @@ try {
   ok('a parcel whose answer was lost is read again and counted once', posts.filter((p) => p.code === 'JTE300000000500').map((p) => p.status).join() === '503,409')
   ok('every parcel carries the same scan session', posts.every((p) => p.session === posts[0].session && /^[0-9a-f-]{36}$/.test(p.session)))
   ok('the carrier is sent with each courier number', posts.filter((p) => p.code?.startsWith('JTE')).every((p) => p.carrier === 'J&T'))
+  const latestPreview=page.locator('.gc-lr-live [data-snapshot]')
+  await latestPreview.waitFor({timeout:5000})
+  const lastNumber=await latestPreview.getAttribute('data-snapshot')
+  ok('an immediate preview shows the real capture with its own tracking number',
+    await latestPreview.locator('bdi').textContent()===lastNumber && await latestPreview.locator('img').evaluate(img=>img.naturalWidth>200))
+  if(process.env.TEST_ARTIFACTS)await page.screenshot({path:join(process.env.TEST_ARTIFACTS,'bulk-live.png')})
+  await latestPreview.click()
+  const photoView=page.locator('dialog.gcp-capture-dialog')
+  await photoView.waitFor()
+  ok('the operator can inspect the same exposure while paused',await photoView.locator('bdi').innerText()===lastNumber)
+  if(process.env.TEST_ARTIFACTS)await page.screenshot({path:join(process.env.TEST_ARTIFACTS,'bulk-enlarged.png')})
+  await photoView.locator('button').click()
   await page.locator('.gc-lr-live .gc-lr-done').click()
   await page.waitForSelector('.gc-lr-live', { state: 'detached', timeout: 5000 })
+  ok('recent photos stay visible after camera close without retaining an unbounded gallery',
+    await page.locator('[data-snapshots] [data-snapshot]').count()===3 && await page.locator('[data-image-count]').isVisible())
   ok('the counter shows 5 parcels', await count() === 5, String(await count()))
   ok('the held parcel waits for a decision', await page.locator('#glModal .gcb-held [data-held-owner="JTE300000000777"]').isVisible())
   await page.locator('#glModal details[data-list="dup"] summary').click()

@@ -378,4 +378,35 @@ assert.equal(small.status,200,JSON.stringify(small.body))
 assert.equal(small.body.item.pieces,2)
 assert.equal(small.body.item.dubai_photo_count,3)
 assert.equal(booked,2)
+const identify = async tracking => {
+  const reply = await handler(new Request('https://fixture.invalid/functions/v1/cargo-loads', {
+    method:'POST', headers:{Authorization:'Bearer fixture','Content-Type':'application/json'},
+    body:JSON.stringify({action:'erbil_owner',data:{tracking}}),
+  }))
+  return {status:reply.status,body:await reply.json()}
+}
+const checked = []
+admin.rpc = async (name, args) => {
+  assert.equal(name,'cargo_waybill_owner_v1')
+  assert.equal(args.p_actor,staff.id)
+  checked.push(args.p_tracking)
+  return ok(args.p_tracking === tickets[0] ? {tracking:tickets[0],gc_code:customer.gc_code,customer_label:'Example',load_code:'1',
+    item_type:'SHEIN',origin:'dubai',booked:false,path:'private',whatsapp_phone:'private'} : null)
+}
+await rejected(identify(tickets[0]),403)
+staff.role='warehouse_erbil'
+await rejected(identify(''),400)
+await rejected(identify(['12345']),400)
+await rejected(identify('ABC\n123'),400)
+assert.equal(checked.length,0)
+const known = await identify(' '+tickets[0].toLowerCase()+' ')
+assert.equal(known.status,200,JSON.stringify(known.body))
+assert.equal(known.body.tracking,tickets[0])
+assert.equal(known.body.owner.gc_code,customer.gc_code)
+assert.equal(known.body.owner.booked,false)
+assert.ok(!JSON.stringify(known.body).includes('private'))
+assert.equal((await identify(tickets[1])).body.owner,null)
+assert.deepEqual(checked,tickets.slice(0,2))
+assert.equal(booked,2)
+console.log('PASS Erbil can identify a reviewed Dubai photo without a receipt, photo upload or new quantity')
 console.log('PASS exactly-once 20-piece receipt, protected uploads, ordered image numbers, private edits and repeated photo of one piece')
