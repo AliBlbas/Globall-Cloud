@@ -121,7 +121,7 @@ function download(blob,batch,range){
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 let leftover=null;
-function printPages(pages,signal){
+export function printPages(pages,signal,render=vector){
   leftover?.();
   const root=document.documentElement;
   const sheet=document.createElement('div'),style=document.createElement('style');
@@ -130,7 +130,7 @@ function printPages(pages,signal){
   style.textContent='@page{size:100mm 150mm;margin:0}';
   for(const page of pages){
     const section=document.createElement('section');
-    section.append(vector(page));
+    section.append(render(page));
     sheet.append(section);
   }
   let timer;

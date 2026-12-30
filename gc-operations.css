@@ -62,6 +62,10 @@ dialog.gc-business small{display:block;font-size:13px}
 dialog.gc-business .gb-info{font-size:14px;padding:10px 0;margin-block:4px 8px}
 dialog.gc-business .gb-grid,dialog.gc-business .gb-duo,dialog.gc-business .gb-form{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));margin-block:10px}
 dialog.gc-business .gb-form{align-items:end}
+dialog.gc-business [data-rack]{margin-block:10px}
+dialog.gc-business [data-rack-preview] svg{display:block;margin:12px auto 0;width:min(220px,100%);height:auto;aspect-ratio:2/3;background:white}
+dialog.gc-business [data-rack-output][hidden],dialog.gc-business [data-new-bin]:empty{display:none!important}
+dialog.gc-business [data-new-bin] .gb-info{padding-block:5px;margin-block:0}
 dialog.gc-business .gb-duo{grid-template-columns:repeat(auto-fit,minmax(min(410px,100%),1fr))}
 dialog.gc-business .gb-wide{grid-column:1/-1}
 dialog.gc-business .gb-cell,dialog.gc-business .gb-sheet{
