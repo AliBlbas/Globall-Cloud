@@ -471,6 +471,32 @@
     } catch (e) { if (e?.name === 'AbortError') return true; }
     return false;
   }
+  // A weak connection can drop just the photo script. Retry only the
+  // versioned, same-origin file from this page. Never repeat a receipt.
+  let restoringPhotos;
+  function ensurePhotos() {
+    if (window.gcCargoPhotos?.snapshots) return Promise.resolve(true);
+    if (restoringPhotos) return restoringPhotos;
+    restoringPhotos = new Promise(resolve => {
+      const tag = document.querySelector('script[defer][data-gc-cargo-photos="1"][src]');
+      if (!tag) return resolve(false);
+      const url = new URL(tag.src);
+      if (url.origin !== location.origin || url.pathname !== '/gc-cargo-photos-20261230.js' ||
+          url.username || url.password || url.hash || !/^\?v=[a-f0-9]{16}$/.test(url.search)) return resolve(false);
+      url.searchParams.set('gc_asset_retry', '1');
+      const retry = document.createElement('script');
+      const finish = () => {
+        clearTimeout(timer); retry.onload = retry.onerror = null;
+        retry.remove();
+        resolve(Boolean(window.gcCargoPhotos?.snapshots));
+      };
+      const timer = setTimeout(finish, 5000);
+      retry.onload = retry.onerror = finish;
+      if (tag.integrity) retry.integrity = tag.integrity;
+      retry.src = url.href; document.head.appendChild(retry);
+    }).finally(() => { restoringPhotos = null; });
+    return restoringPhotos;
+  }
   function sharePhotos(options) {
     if (!window.gcCargoPhotos?.share) { toast('بەشی وێنەکان بار نەبوو. پەڕەکە نوێ بکەرەوە.', 'bad'); return; }
     window.gcCargoPhotos.share(options);
@@ -560,7 +586,8 @@
     b.push('<button class="btn gl-op" data-op="dashboard">داشبۆرد</button>');
     if (window.gcScanJournal && (can.erbil || can.origins?.length)) b.push('<button class="btn gl-op" data-op="pending" translate="no">' + esc(window.gcScanJournal.heading()) + '</button>');
     if (window.gcBusiness) b.push(window.gcBusiness.controls(['warehouse','transit','reviews','loads']));
-    if (can.erbil && erbilWork) b.push('<button class="btn gl-op" data-op="erbilScan">سکانی هەولێر</button>');
+    if (can.erbil && erbilWork) b.push('<button class="btn gl-op" data-op="erbilOwner">خاوەنی کاڵا بە تراک نەمبەر</button>',
+      '<button class="btn gl-op" data-op="erbilScan">سکانی هەولێر</button>');
     if ((can.deliver || can.rates) && erbilWork) b.push('<button class="btn gl-op" data-op="delivery">گەیاندن بە وێنە</button>');
     if (can.money) b.push('<button class="btn gl-op" data-op="accounts">حساب و قەرز</button>');
     return '<div class="gl-ops" role="group" aria-label="کارەکانی دوای گەیشتن">' + b.join('') + '</div>';
@@ -1458,6 +1485,9 @@
 
   async function receiveModal(load) {
     if (!load) return;
+    const operator = window.gcStaffIdentity?.id;
+    if (!window.gcCargoPhotos?.snapshots) await ensurePhotos();
+    if (operator !== window.gcStaffIdentity?.id) return;
     // A staff member explicitly opened a receipt. Warm local decoding
     // alongside the rate lookup, without opening the camera.
     window.gcLabelReader?.prepare?.({ print: true });
@@ -1856,6 +1886,7 @@
     });
     async function saveReceipt(btn) {
       if (photos.files.length && !photoIntake) { toast('بەشی وێنەکان بار نەبوو. پەڕەکە نوێ بکەرەوە.', 'bad'); return; }
+      if (photos.files.length && !photoIntake) { toast('بەشی وێنەکان بار نەبوو. پەڕەکە نوێ بکەرەوە.', 'bad'); return; }
       const pickedCodes = photoIntake ? photoIntake.snapshot() : [];
       if (!pickedCodes) return;
       const originalOwner = pickedCodes.length ? selectedOwner() : '';
@@ -2076,9 +2107,12 @@
     });
   }
 
-  async function itemModal(id, createdSet, focusOrigin = false, previous = null) {
+  async function itemModal(id, createdSet, focusOrigin = false, previous = null, afterReview = null) {
     const owner = window.gcStaffIdentity?.id;
-    const r = await api('?view=item&id=' + encodeURIComponent(id) + '&photo_map=1', {actorId:owner});
+    const [r] = await Promise.all([
+      api('?view=item&id=' + encodeURIComponent(id) + '&photo_map=1', {actorId:owner}),
+      ensurePhotos(),
+    ]);
     const i = r.item, can = r.can || S.can, L = r.load, c = r.customer;
     const R = routeOf(L), here = (can.origins || []).includes(R.origin), byCbm = R.unit === 'cbm', place = oName(R.origin), u = unitName(R.unit);
     const types = await typesFor(R.origin, R.mode);
@@ -2086,6 +2120,9 @@
     const editOrigin = canWeighAtOrigin(L, i, can);
     const open = L.status !== 'closed';
     const canErbil = can.erbil && open && L.status !== 'receiving';
+    // Photos for a Dubai receipt belong to the origin. Keep past evidence
+    // and the independent weight entry, without a second photo intake.
+    const dubaiReceipt = R.origin === 'dubai' && !i.registered_in_erbil;
     const galleries = [];
     const allLinks = [...(r.photo_map?.origin || []), ...(r.photo_map?.erbil || []), ...(r.parcels || []).map(p => ({ tracking: p.tracking_number }))];
     const waMessage = window.gcCargoPhotos?.listText(r.whatsapp_text, allLinks) || r.whatsapp_text || '';
@@ -2129,16 +2166,19 @@
         + (amount == null ? pendingLabel(i, L) : (PAY[i.payment_status] || PAY.unpaid)[0]) + '</strong></div>' : '')
       + '<div class="kpi"><span>گەیاندن</span><strong>' + (i.delivered_at ? day(i.delivered_at) : '—') + '</strong>' + (i.delivery_driver ? '<small>' + esc(i.delivery_driver) + '</small>' : '') + '</div></div>'
       + '<div class="two-col gl-two"><div class="card"><div class="card-head"><h3>وێنەکانی ' + esc(place) + '</h3><span class="muted">' + (i.dubai_received_dates || []).map(day).join('، ') + '</span></div>' + gallery(r.dubai_photos || [], 'وێنەی ' + esc(place), 'origin') + '</div>'
-      + '<div class="card"><div class="card-head"><h3>وێنەکانی هەولێر</h3><span class="muted">' + (i.erbil_arrived_at ? day(i.erbil_arrived_at) : 'هێشتا نەگەیشتووە') + '</span></div>' + gallery(r.erbil_photos || [], 'وێنەی هەولێر', 'erbil')
-      + (canErbil ? '<form class="gl-erbil" data-erbil novalidate>'
+      + '<div class="card"><div class="card-head"><h3>' + (dubaiReceipt ? 'هەولێر' : 'وێنەکانی هەولێر') + '</h3><span class="muted">' + (i.erbil_arrived_at ? day(i.erbil_arrived_at) : 'هێشتا نەگەیشتووە') + '</span></div>'
+      + (dubaiReceipt && can.erbil ? '<button type="button" class="btn gcp-shortcut" data-find-owner>سکانی تراک نەمبەر · خاوەنی کاڵا</button>' : '')
+      + (!dubaiReceipt || r.erbil_photos?.length ? gallery(r.erbil_photos || [], 'وێنەی هەولێر', 'erbil') : '')
+      + (canErbil ? (dubaiReceipt ? '<details class="gl-edit"' + (i.erbil_arrived_at ? ' open' : '') + '><summary>کێش و گەیشتنی هەولێر</summary>' : '') + '<form class="gl-erbil" data-erbil novalidate>'
         + (byCbm ? '<div class="form-field"><label for="glCbmE">قەبارەی کۆی کاڵاکانی ئەم کڕیارە (CBM)</label><input id="glCbmE" class="field gl-big" inputmode="decimal" dir="ltr" value="' + esc(i.cbm ?? '') + '" placeholder="0.000"></div>' : '')
         + '<div class="form-field"><label for="glKg">کێشی کۆی کاڵاکانی ئەم کڕیارە (kg)' + (byCbm ? ' · ئارەزوومەندانە' : '') + '</label><input id="glKg" class="field gl-big" inputmode="decimal" dir="ltr" value="' + esc(i.weight_kg ?? '') + '" placeholder="0.00"></div>'
         + '<div data-weight-gap role="status"></div>'
-        + photoPicker('glErbilIn') + '<button class="btn primary" type="submit">' + (i.erbil_arrived_at ? 'نوێکردنەوەی کێش و وێنە' : 'تۆمارکردنی گەیشتن') + '</button></form>' : '')
+        + (dubaiReceipt ? '' : photoPicker('glErbilIn')) + '<button class="btn primary" type="submit">' + (i.erbil_arrived_at ? (dubaiReceipt ? 'نوێکردنەوەی کێش' : 'نوێکردنەوەی کێش و وێنە') : 'تۆمارکردنی گەیشتن') + '</button></form>'
+        + (dubaiReceipt ? '</details>' : '') : '')
       + '</div></div>'
       + ((r.delivery_photos || []).length || i.delivered_at ? '<div class="card gl-proof"><div class="card-head"><h3>🚚 گەیاندن</h3><span class="muted">' + (i.delivered_at ? day(i.delivered_at) : '') + (i.delivery_receiver ? ' · وەرگر: ' + esc(i.delivery_receiver) : '') + (i.delivery_driver ? ' · ' + esc(i.delivery_driver) : '') + '</span></div>' + gallery(r.delivery_photos || [], 'وێنەی گەیاندن') + '</div>' : '')
       + '<div class="card gl-share"><div class="card-head"><h3>ناردن بۆ کڕیار</h3>' + (c?.whatsapp_phone ? '<span class="muted" dir="ltr">' + esc(c.whatsapp_phone) + '</span>' : '') + '</div>'
-      + '<div class="gl-wa">' + waHtml(waMessage) + '</div><div class="actions"><button class="btn primary" data-share>واتسەپ لەگەڵ وێنە</button><button class="btn" data-wa-text>واتسەپ (تەنها نووسین)</button><button class="btn" data-copy>کۆپی</button></div></div>'
+      + '<div class="gl-wa">' + waHtml(waMessage) + '</div><div class="actions"><button type="button" class="btn primary" data-share>واتسەپ لەگەڵ وێنە <bdi dir="ltr">(' + ((r.dubai_photos?.length || 0) + (r.erbil_photos?.length || 0)) + ')</bdi></button><button class="btn" data-wa-text>واتسەپ (تەنها نووسین)</button><button class="btn" data-copy>کۆپی</button></div></div>'
       + '<details class="card gl-edit"><summary>گۆڕینی زانیاری</summary><form data-edit class="form-grid" novalidate>'
       + editRows.map(([k, label, v, mode]) => '<div class="form-field"><label for="glE_' + k + '">' + label + '</label><input id="glE_' + k + '" class="field" name="' + k + '" value="' + esc(v) + '"' + (mode === 'text' ? '' : ' inputmode="' + mode + '" dir="ltr"') + (k === 'item_type' ? ' list="glTypes2" dir="ltr"' : '') + '></div>').join('')
       + '<datalist id="glTypes2">' + types.map((t) => '<option value="' + esc(t) + '">').join('') + '</datalist>'
@@ -2147,7 +2187,17 @@
       + '<div class="form-field full actions"><button class="btn primary" type="submit">پاشەکەوتکردن</button>'
       + (((here && L.status === 'receiving') || (can.rates && open)) ? '<button class="btn danger" type="button" data-delete>سڕینەوەی ئەم ڕیزە</button>' : '') + '</div></form></details>', { wide: true });
 
-    const openShare = stage => sharePhotos({ actor: owner, item: i, customer: c, source: r, stage });
+    const showShare = stage => sharePhotos({ actor: owner, item: i, customer: c, source: r, stage });
+    const needsNumbers = dubaiReceipt && here && r.photo_map?.origin?.some(p => !p.tracking && !p.booked);
+    const openShare = stage => {
+      if (stage === 'erbil' || !needsNumbers || !window.gcCargoPhotos?.review) return showShare(stage);
+      // Existing attachments can predate parcel tracking. Read them locally
+      // before WhatsApp and let staff correct the results before any change.
+      window.gcCargoPhotos.review({ source: r, actor: owner, stage: 'origin', auto: true,
+        skip: () => showShare(stage),
+        done: () => itemModal(id, null, false, m, { stage }),
+      });
+    };
     galleries.forEach(({ urls, label, stage }, key) => {
       const links = r.photo_map?.[stage] || [];
       const container = m.querySelector('[data-gallery="' + key + '"]');
@@ -2160,9 +2210,15 @@
             + (start + 1) + '–' + end + ' / ' + urls.length + '</bdi><button type="button" class="btn small-btn" data-next' + (end === urls.length ? ' disabled' : '') + '>دواتر</button></div>' : '');
         if (stage && window.gcCargoPhotos) {
           const edit = stage === 'origin' ? here : can.erbil;
-          container.insertAdjacentHTML('beforeend', '<div class="gcp-gallery-actions"><button type="button" class="btn primary" data-share-gallery="' + stage + '">واتساپ · هەموو وێنەکان (' + urls.length + ')</button>'
+          const missing = links.filter(p => !p.tracking).length;
+          container.insertAdjacentHTML('beforeend', '<div class="gcp-tally" data-photo-tally><bdi dir="ltr">' + (links.length - missing) + ' / ' + urls.length + '</bdi> وێنە بە تراک نەمبەرەوە</div>'
+            + '<div class="gcp-gallery-actions"><button type="button" class="btn primary" data-share-gallery="' + stage + '">واتساپ · هەموو وێنەکان (' + urls.length + ')</button>'
+            + (stage === 'origin' && needsNumbers ? '<button type="button" class="btn" data-scan-legacy>خوێندنەوەی تراک نەمبەر (' + missing + ')</button>' : '')
             + (edit && links.some(p => !p.booked) ? '<button type="button" class="btn" data-edit-links="' + stage + '">پشکنینی تراک نەمبەرەکان</button>' : '') + '</div>');
           container.querySelector('[data-share-gallery]').addEventListener('click', () => openShare(stage));
+          container.querySelector('[data-scan-legacy]')?.addEventListener('click', () => window.gcCargoPhotos.review({
+            source: r, actor: owner, stage, auto: true, done: () => itemModal(id, null, false, m),
+          }));
           container.querySelector('[data-edit-links]')?.addEventListener('click', () => window.gcCargoPhotos.review({
             source: r, actor: owner, stage, done: () => itemModal(id, null, false, m),
           }));
@@ -2173,6 +2229,7 @@
       show(0);
     });
     bindOriginEditor(m, i, L, focusOrigin, owner);
+    if (afterReview) showShare(afterReview.stage);
     m.querySelector('[data-track-manage]')?.addEventListener('click', () => trackingDialog(m, r, i, L, owner));
     const labels = bindStickers(m, r, i, L);
     if (createdSet) window.gcCargoStickers.print(createdSet, { onBlocked: labels?.fallbackFor(createdSet) });
@@ -2184,7 +2241,9 @@
     m.querySelector('[data-item-deliver]')?.addEventListener('click', () => ops().delivery({ items: [i] }).catch((err) => toast(kuError(err?.message), 'bad')));
     m.querySelector('[data-item-account]')?.addEventListener('click', () => { closeModal(); ops().account(i.directory_customer_id || String(i.customer_label || '').normalize('NFKC').trim().toUpperCase(), null, null, true).catch((err) => toast(kuError(err?.message), 'bad')); });
     const text = () => waMessage;
-    m.querySelector('[data-share]').addEventListener('click', () => {
+    m.querySelector('[data-share]').addEventListener('click', async () => {
+      if (!window.gcCargoPhotos?.snapshots) await ensurePhotos();
+      if (!m.isConnected || owner !== window.gcStaffIdentity?.id) return;
       if (!r.erbil_photos?.length && !r.dubai_photos?.length) { toast('هیچ وێنەیەک نییە', 'bad'); return; }
       openShare();
     });
@@ -2192,10 +2251,11 @@
     m.querySelector('[data-copy]').addEventListener('click', () => copy(text()));
 
     m.querySelector('[data-line-receipts]')?.addEventListener('click',()=>ops().receiptList(L,i.id).catch(e=>toast(kuError(e.message),'bad')));
+    m.querySelector('[data-find-owner]')?.addEventListener('click', () => ops().erbilOwner(true).catch(fail));
     const erbil = m.querySelector('[data-erbil]');
     if (erbil) {
-      const photos = bindPhotos(erbil, 'glErbilIn');
-      const arrivals = window.gcCargoPhotos?.intake({ root: erbil, photos, owner: () => i.gc_code });
+      const photos = dubaiReceipt ? null : bindPhotos(erbil, 'glErbilIn');
+      const arrivals = photos && window.gcCargoPhotos?.intake({ root: erbil, photos, owner: () => i.gc_code });
       const kgField = erbil.querySelector('#glKg');
       const compare = () => {
         erbil.querySelector('[data-weight-gap]').innerHTML = weightGap(i,twoDecimals(kgField.value,100000));
@@ -2206,7 +2266,7 @@
         e.preventDefault();
         const btn = erbil.querySelector('button[type=submit]');
         btn.disabled = true;
-        await photos.ready();
+        await photos?.ready();
         const fd = new FormData();
         fd.append('action', 'erbil_arrive'); fd.append('item_id', i.id);
         const codes = arrivals ? arrivals.snapshot() : [];
@@ -2214,9 +2274,9 @@
         if (codes.length) fd.set('photo_tracking', JSON.stringify(codes));
         const kgIn = rateDigits(kgField.value.trim()).replace('٫','.'); if (kgIn) fd.append('weight_kg', kgIn);
         const cbmIn = erbil.querySelector('#glCbmE')?.value.trim(); if (cbmIn) fd.append('cbm', cbmIn);
-        const sent = [...photos.files]; sent.forEach((f) => fd.append('photos', f, f.name));
+        photos?.files.forEach((f) => fd.append('photos', f, f.name));
         try {
-          const res = await api('', { method: 'POST', form: fd, timeout: 120000 });
+          const res = await api('', { method: 'POST', form: fd, actorId: owner, timeout: 120000 });
           toast('گەیشتن تۆمارکرا' + (res.notification?.queued ? ' · کڕیار ئاگادار کرایەوە' : ''));
           await openLoad(L.id).catch(() => {});
           await itemModal(i.id);
@@ -3133,7 +3193,7 @@
   window.gcCargoKit = Object.freeze({
     originPhase, lineWeight, weightSummary, weightTitle, listWeight, weightGap,
     api, requestView, intakeCode, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, departedNote, kuError, esc, ltr, U, num, usd, iqd, bill, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
-    pendingPrice, photoPicker, bindPhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, receiptPanel, receiptShort, payPill, PAY, state: S, view, fail,
+    pendingPrice, photoPicker, bindPhotos, ensurePhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, receiptPanel, receiptShort, payPill, PAY, state: S, view, fail,
     openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,
     typesFor: (origin, mode) => typesFor(origin, mode), suggestCode, allRoutes, routeText,

@@ -2,6 +2,7 @@
 // No camera frames or private URLs are sent to an external recognition service.
 (() => {
   'use strict';
+  if (window.gcCargoPhotos?.snapshots) return;
   const kit = () => window.gcCargoKit;
   const reader = () => window.gcLabelReader;
   const txt = (ku, ar, en) => ({ ar, en }[document.documentElement.lang.split('-')[0]] || ku);
@@ -356,7 +357,7 @@
 
   // Caption a new JPEG below the original pixels. Some share targets discard
   // the accompanying text, or shuffle images without preserving filenames.
-  async function caption(row, n, count, gc, signal) {
+  async function caption(row, n, count, gc, signal, compact = false) {
     const file = await imageFile(row, signal);
     if (signal.aborted) throw Error('cancel');
     const source = URL.createObjectURL(file);
@@ -366,7 +367,7 @@
         image.onload = resolve; image.onerror = reject; image.src = source;
       });
       if (signal.aborted || !image.naturalWidth || !image.naturalHeight) throw Error('image');
-      const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+      const scale = Math.min(1, (compact ? 960 : 1600) / Math.max(image.naturalWidth, image.naturalHeight));
       const w = Math.round(image.naturalWidth * scale), h = Math.round(image.naturalHeight * scale);
       const width = canvas.width = Math.max(760, w), band = Math.round(width * 0.139);
       canvas.height = h + band;
@@ -384,7 +385,7 @@
       ctx.font = 'bold ' + Math.round(width * .054) + 'px monospace';
       const code = row.tracking || '';
       ctx.fillText(code || '—', width / 2, h + band * .67, width * .94);
-      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .88));
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', compact ? .74 : .88));
       if (!jpeg?.size) throw Error('image');
       return new File([jpeg], 'Globall-' + String(n).padStart(4, '0') +
         (code ? '-' + code.replace(/[^A-Z0-9_-]/g, '_') : '') + '.jpg', { type: 'image/jpeg' });
@@ -431,14 +432,14 @@
     const ui = panel(actor, txt('وێنە و تراک نەمبەر', 'الصور وأرقام التتبع', 'Photos and tracking'), recipient(customer, item) +
       '<small>' + txt('لە لیستی هاوبەشکردندا واتساپ هەڵبژێرە و ناوی کڕیار بپشکنە.', 'اختر واتساب من قائمة المشاركة وتحقق من اسم العميل.', 'Choose WhatsApp in the share sheet and check the recipient.') +
       '</small><div class="gcp-batch" role="status"></div><progress max="1" value="0"></progress>' +
-      '<div class="gcp-samples"></div><div class="gcp-share-actions">' +
+      '<div class="gcp-note" role="alert"></div><div class="gcp-samples"></div><div class="gcp-share-actions">' +
       '<button type="button" class="btn primary" data-files hidden></button>' +
       '<button type="button" class="btn" data-pdf hidden>' + txt('ئامادەکردنی PDF', 'تجهيز PDF', 'Prepare PDF') + '</button>' +
       '<a class="btn" data-download hidden>PDF</a><button type="button" class="btn" data-pdf-share hidden>' + txt('هاوبەشکردنی PDF', 'مشاركة PDF', 'Share PDF') + '</button>' +
       '<button type="button" class="btn" data-smaller hidden>' + txt('کۆمەڵی بچووکتر', 'دفعة أصغر', 'Smaller batch') + '</button>' +
       '<button type="button" class="btn" data-retry hidden>' + txt('دووبارە هەوڵدان', 'إعادة المحاولة', 'Retry') + '</button>' +
       '<button type="button" class="btn primary" data-next-group hidden></button></div>' +
-      '<div class="gcp-note" role="alert"></div><details hidden><summary>' +
+      '<details hidden><summary>' +
       txt('دەق و ژمارەکان', 'النص والأرقام', 'Text and numbers') +
       '</summary><div class="gl-wa"></div><div class="actions"><button type="button" class="btn" data-copy-group>' +
       txt('کۆپی', 'نسخ', 'Copy') + '</button><a data-text-group class="btn" target="_blank" rel="noopener noreferrer">' +
@@ -450,7 +451,8 @@
     const send = $('[data-files]'), pdf = $('[data-pdf]'), download = $('[data-download]'), sendPdf = $('[data-pdf-share]');
     const retry = $('[data-retry]'), smaller = $('[data-smaller]'), next = $('[data-next-group]');
     const urls = [];
-    let at = 0, max = 25, prepared = [], doc = null, busy = false, message = '', step = 0;
+    let at = 0, max = 25, prepared = [], doc = null, docLength = 0, busy = false, message = '', step = 0;
+    let identity = '';
     const revoke = () => { urls.splice(0).forEach(url => URL.revokeObjectURL(url)); };
     const localUrl = file => { const url = URL.createObjectURL(file); urls.push(url); return url; };
     signal.addEventListener('abort', () => { revoke(); prepared = []; doc = null; }, { once: true });
@@ -475,16 +477,21 @@
       note.textContent = [
         missing ? missing + ' ' + txt('وێنە تراک نەمبەریان نییە. بۆ زیادکردن بگەڕێوە بۆ وێنەکان.', 'صورة بلا رقم. ارجع إلى الصور لإضافة الأرقام.', 'without tracking. Go back to the gallery to add numbers.') : '',
         !count ? txt('ئەم وێبگەڕە ناتوانێت فایل هاوبەش بکات. PDF دابگرە و لە واتساپ هاوپێچی بکە.', 'حمّل PDF وأرفقه في واتساب. هذا المتصفح لا يدعم مشاركة الملفات.', 'This browser cannot share files. Download the PDF and attach it in WhatsApp.') : '',
-        at + prepared.length < rows.length ? txt('دوای ناردن، کۆمەڵی دواتر ئامادە بکە.', 'جهّز الدفعة التالية بعد الإرسال.', 'After sharing, prepare the next group.') : '',
+        at + prepared.length < rows.length ? txt('دوای ناردن، کۆمەڵی دواتر ئامادە بکە. بۆ ناردنی وێنەکان پێکەوە PDF هەڵبژێرە.', 'جهّز الدفعة التالية بعد الإرسال، أو اختر PDF لجمع الصور.', 'After sharing, prepare the next group. Choose PDF to combine the photos.') : '',
       ].filter(Boolean).join(' ');
       for (const p of prepared) {
         const img = document.createElement('img');
         img.src = localUrl(p.file); img.alt = p.tracking || p.file.name; img.loading = 'lazy';
         samples.appendChild(img);
       }
-      send.hidden = !count; send.textContent = txt('ناردن بۆ واتساپ', 'إرسال عبر واتساب', 'Share to WhatsApp') + ' (' + count + ')';
+      send.hidden = !count;
+      send.textContent = txt('ناردن بۆ واتساپ', 'إرسال عبر واتساب', 'Share to WhatsApp') + ' (\u2066' +
+        (rows.length === count ? count : group(count)) + '\u2069)';
       pdf.hidden = false;
+      pdf.textContent = txt('ئامادەکردنی PDF', 'تجهيز PDF', 'Prepare PDF') + ' · ' + Math.min(1000, rows.length - at) +
+        ' ' + txt('وێنە', 'صور', 'photos');
       smaller.hidden = prepared.length <= 1;
+      smaller.textContent = txt('کۆمەڵی بچووکتر', 'دفعة أصغر', 'Smaller batch') + ' (' + smallerCount() + ')';
       message = listText(text, prepared);
       $('.gl-wa').textContent = message;
       $('details').hidden = !message;
@@ -494,7 +501,7 @@
     };
     async function prepare() {
       if (busy || !current()) return;
-      busy = true; prepared = []; doc = null; step = 0;
+      busy = true; prepared = []; doc = null; docLength = 0; step = 0;
       revoke(); samples.replaceChildren();
       note.textContent = ''; meter.value = 0;
       for (const button of [send, pdf, download, sendPdf, retry, next, smaller, $('details')]) button.hidden = true;
@@ -508,6 +515,11 @@
             rows = rows.filter(p => select.has(p.tracking));
             if (new Set(rows.map(p => p.tracking)).size !== select.size) throw Error(unavailable());
           }
+          // Keep one ordered set even when another operator reviews
+          // historic numbers without updating the cargo line timestamp.
+          const signature = JSON.stringify(rows.map(r => [r.stage, r.index, r.tracking, r.booked]));
+          if (identity && signature !== identity) throw Error(unavailable());
+          identity = signature;
           text = text || fresh.whatsapp_text || '';
         }
         if (!rows?.length || at >= rows.length) throw Error(unavailable());
@@ -534,58 +546,97 @@
       step = n;
       next.hidden = at + n >= rows.length;
       next.textContent = txt('کۆمەڵی دواتر', 'الدفعة التالية', 'Next group') + ' · ' + (at + n + 1) + ' / ' + rows.length;
-      note.textContent = next.hidden ? txt('هەموو وێنەکان ئامادەکران. لە واتساپ ناردنەکە بپشکنە.', 'جميع الصور جاهزة. تحقق من الإرسال في واتساب.', 'All photos prepared. Check delivery in WhatsApp.') : '';
+      note.textContent = next.hidden ? txt('هەموو وێنەکان ئامادەکران. لە واتساپ ناردنەکە بپشکنە.', 'جميع الصور جاهزة. تحقق من الإرسال في واتساب.', 'All photos prepared. Check delivery in WhatsApp.') :
+        (rows.length - at - n) + ' ' + txt('وێنە ماوە. دوای پشکنینی واتساپ، کۆمەڵی دواتر هەڵبژێرە.', 'صور متبقية. تحقق من واتساب ثم اختر الدفعة التالية.', 'photos left. Check WhatsApp, then choose Next group.');
     }
-    async function shareNow(files) {
+    async function shareNow(files, length = prepared.length, body = message) {
       if (busy || !current() || !files.length || !supports(files)) return;
       busy = true;
       try {
         const payload = { files };
         // Avoid a plain-text-only share on platforms that reject combined payloads.
-        if (message && message.length <= 950) {
-          try { if (navigator.canShare({ files, text: message })) payload.text = message; }
+        if (body && body.length <= 950) {
+          try { if (navigator.canShare({ files, text: body })) payload.text = body; }
           catch { /* Some phones only support file checks. The number is on every image. */ }
         }
         await navigator.share(payload);
-        if (current()) advanceAfter(prepared.length);
+        if (current()) advanceAfter(length);
       } catch (error) {
         if (current() && error?.name !== 'AbortError') note.textContent = txt('هاوبەشکردن سەرنەکەوت. کۆمەڵێکی بچووکتر یان PDF هەڵبژێرە.', 'جرّب دفعة أصغر أو PDF.', 'Sharing failed. Try a smaller group or PDF.');
       } finally { busy = false; }
     }
     send.addEventListener('click', () => shareNow(prepared.map(p => p.file)));
     retry.addEventListener('click', prepare);
+    // A share target can accept fewer attachments than the browser.
+    const smallerCount = () => prepared.length > 8 ? 8 : Math.max(1, Math.floor(prepared.length / 2));
     smaller.addEventListener('click', () => {
       if (busy) return;
-      max = Math.max(1, Math.floor(prepared.length / 2)); prepare();
+      max = smallerCount(); prepare();
     });
     next.addEventListener('click', () => { if (!busy && step) { at += step; prepare(); } });
     $('[data-copy-group]').addEventListener('click', () => { if (current()) kit().copy(message); });
     pdf.addEventListener('click', async () => {
       if (busy || !current()) return;
-      busy = true; pdf.disabled = true;
+      busy = true;
+      pdf.disabled = true;
+      const limit = Math.min(1000, rows.length - at);
+      const bundle = [];
+      let bytes = 0;
+      meter.value = 0; meter.max = limit;
+      const before = status.textContent;
+      note.textContent = '';
       try {
-        doc = await pdfFile(prepared, signal, at, rows.length);
+        // A single PDF can carry all twenty photos on a phone accepting
+        // only eight separate attachments. Bound memory for long runs:
+        // reduce large sets and start another volume at the exact next row.
+        for (let i = 0; i < limit; i++) {
+          if (!current()) return;
+          const row = rows[at+i];
+          status.textContent = 'PDF · ' + (i + 1) + ' / ' + limit;
+          const file = (limit <= 25 && prepared[i]?.file) ||
+            await caption(row, at+i+1, rows.length, customer?.gc_code || item?.gc_code, signal, limit > 25);
+          if (!current()) return;
+          if (i && bytes + file.size > 32 * 1024 * 1024) break;
+          bundle.push({ file, tracking: row.tracking });
+          bytes += file.size;
+          meter.value = i + 1;
+        }
+        doc = await pdfFile(bundle, signal, at, rows.length);
         if (!current()) return;
+        docLength = bundle.length;
         download.href = localUrl(doc); download.download = doc.name; download.hidden = false;
-        download.textContent = txt('داگرتنی PDF', 'تنزيل PDF', 'Download PDF') + ' (' + prepared.length + ')';
+        download.textContent = txt('داگرتنی PDF', 'تنزيل PDF', 'Download PDF') + ' (' + docLength + ')';
         pdf.hidden = true; sendPdf.hidden = !supports([doc]);
+        sendPdf.textContent = txt('واتساپ بە PDF', 'واتساب بصيغة PDF', 'Share PDF') + ' (' + docLength + ')';
+        const more = at + docLength < rows.length;
+        note.textContent = 'PDF · \u2066' + group(docLength) + '\u2069' +
+          (more ? txt(' · بۆ پاراستنی بیرگەی مۆبایل، دوای ئەم بەشە کۆمەڵی دواتر هەڵبژێرە.', ' · تابع بالدفعة التالية بعد هذا الملف.', ' · Use Next group after this file.') : '');
       } catch {
         if (current()) note.textContent = txt('PDF ئامادە نەبوو. دووبارە هەوڵ بدە.', 'تعذر إنشاء PDF. حاول مجدداً.', 'Could not create the PDF. Please retry.');
-      } finally { busy = false; pdf.disabled = false; }
+      } finally {
+        busy = false; pdf.disabled = false;
+        if (current()) { status.textContent = before; meter.value = meter.max; }
+      }
     });
-    sendPdf.addEventListener('click', () => { if (doc) shareNow([doc]); });
-    download.addEventListener('click', e => { if (!current() || !doc) e.preventDefault(); else advanceAfter(prepared.length); });
+    sendPdf.addEventListener('click', () => {
+      if (doc) shareNow([doc], docLength, listText(text, rows.slice(at, at + docLength)));
+    });
+    download.addEventListener('click', e => { if (!current() || !doc || busy) e.preventDefault(); else advanceAfter(docLength); });
     prepare();
   }
 
-  async function review({ source, actor, stage, done }) {
+  async function review({ source, actor, stage, done, auto = false, skip }) {
     const ui = panel(actor, txt('تراک نەمبەری وێنەکان', 'تتبع الصور', 'Photo tracking'), recipient(source.customer, source.item) +
       '<small>' + txt('ژمارەی سەر وێنەکان بپشکنە. پارچە، کارتۆن و حیساب ناگۆڕێن.', 'راجع أرقام الصور. لن تتغير الكميات أو الحساب.', 'Review photo numbers. Quantities and charges stay unchanged.') +
       '</small><button class="btn" type="button" data-batch-read disabled>' +
       txt('خوێندنەوەی وێنە بێ ژمارەکان', 'قراءة الصور بلا رقم', 'Scan unassigned photos') +
-      '</button><span data-review-progress role="status"></span><div class="gcp-edit-grid"></div>' +
+      '</button><span data-review-progress role="status"></span>' +
+      (skip ? '<button type="button" class="btn small-btn" data-share-saved>' +
+        txt('بەردەوامبوون بۆ واتساپ بەبێ گۆڕانکاری', 'المتابعة إلى واتساب بدون تعديل', 'Continue to WhatsApp without edits') + '</button>' : '') +
+      '<div class="gcp-edit-grid"></div>' +
       '<div class="actions" data-review-pages></div><div class="modal-foot"><button class="btn primary" type="button" data-save-links disabled>' +
-      txt('پاشەکەوتکردنی ژمارەکان', 'حفظ الأرقام', 'Save numbers') + '</button></div>');
+      (skip ? txt('پاشەکەوتکردن و ئامادەکردنی واتساپ', 'حفظ وتجهيز واتساب', 'Save and prepare WhatsApp') :
+        txt('پاشەکەوتکردنی ژمارەکان', 'حفظ الأرقام', 'Save numbers')) + '</button></div>');
     if (!ui) return;
     const { wrap, current, close, signal } = ui, $ = s => wrap.querySelector(s);
     const grid = $('.gcp-edit-grid'), scan = $('[data-batch-read]'), save = $('[data-save-links]'), status = $('[data-review-progress]');
@@ -610,7 +661,12 @@
             row.code ? '✓' : missingText();
         card.classList.toggle('gcp-warn', Boolean(row.conflict || row.multiple || row.check));
       });
-      if (!busy) status.textContent = rows.filter(r => r.code).length + ' / ' + rows.length;
+      if (!busy) {
+        const missing = rows.filter(r => !r.code).length;
+        const corrections = rows.filter(r => r.check || r.multiple || r.conflict).length;
+        status.textContent = [rows.length - missing + ' / ' + rows.length,
+          missing ? missing + ' ' + missingText() : '', corrections ? corrections + ' ' + reviewText() : ''].filter(Boolean).join(' · ');
+      }
     };
     const show = start => {
       first = start;
@@ -660,7 +716,13 @@
       rows = stageInfo(fresh, stage).map(row => ({ ...row, code: row.tracking }));
       show(0);
     } catch (e) { error(e); return; }
-    scan.addEventListener('click', () => read(rows.filter(r => !r.code && !r.booked), false));
+    const unassigned = () => rows.filter(r => !r.code && !r.booked);
+    const shareSaved = $('[data-share-saved]');
+    shareSaved?.addEventListener('click', () => {
+      if (!current() || shareSaved.disabled) return;
+      close(); skip();
+    });
+    scan.addEventListener('click', () => read(unassigned(), false));
     grid.addEventListener('input', e => {
       const row = rows[e.target.dataset.photoCode];
       if (!row || row.booked || busy) return;
@@ -684,25 +746,115 @@
         return;
       }
       if (!changes.length) return;
-      busy = true; update();
+      busy = true;
+      if (shareSaved) shareSaved.disabled = true;
+      update();
       try {
         for (let offset = 0; offset < changes.length; offset += 1000) {
           if (!current()) return;
-          await kit().post('tag_photos', { item_id: source.item.id, updated_at: source.item.updated_at,
+          const saved = await kit().post('tag_photos', { item_id: source.item.id, updated_at: source.item.updated_at,
             customer_id: source.item.directory_customer_id ?? null, stage,
             changes: changes.slice(offset, offset + 1000).map(row => ({
               index: row.index, before: row.tracking || null, tracking: row.code || null,
             })) }, actor);
+          if (!saved?.ok || saved.tagged !== Math.min(1000, changes.length - offset)) throw Error(unavailable());
         }
         if (!current()) return;
         close();
         kit().toast(txt('ژمارەکان پاشەکەوت کران.', 'تم حفظ الأرقام.', 'Numbers saved.'));
         await done();
       } catch (e) {
-        if (current()) { busy = false; update(); error(e); }
+        if (current()) { busy = false; if (shareSaved) shareSaved.disabled = false; update(); error(e); }
         else if (active(document.body, actor)) kit().toast(unavailable(), 'bad');
       }
     });
+    if (auto && unassigned().length) await read(unassigned(), false);
+    else if (auto && skip) { close(); skip(); }
+  }
+
+  // Keep at most three full-resolution previews, even during a 1,000
+  // parcel run. They point at the exact JPEG staged in the scan journal.
+  // Earlier replies can update their own card, never another parcel's.
+  function snapshots(root, actor) {
+    const strip = root.querySelector('[data-snapshots]');
+    const recent = new Map();
+    let live = null;
+    const states = {
+      queued: () => txt('وێنە گیرا · چاوەڕێی تۆمارکردن', 'التُقطت الصورة · بانتظار الحفظ', 'Captured · saving'),
+      saved: () => txt('وێنە و ژمارە تۆمار کران', 'حُفظت الصورة والرقم', 'Photo and number saved'),
+      held: () => txt('چاوەڕێی پشکنین', 'بانتظار المراجعة', 'Needs review'),
+      failed: () => txt('تۆمارکردن پشتڕاست نەکراوە', 'لم يتأكد الحفظ', 'Save unconfirmed'),
+      refused: () => txt('وێنە تۆمار نەکرا', 'لم تحفظ الصورة', 'Photo not saved'),
+    };
+    function remove(code) {
+      const shot = recent.get(code);
+      if (!shot) return;
+      URL.revokeObjectURL(shot.url);
+      recent.delete(code);
+    }
+    function card(shot, anchor) {
+      const button = document.createElement('button');
+      button.className = 'gcp-capture';
+      button.type = 'button';
+      button.setAttribute('translate', 'no');
+      button.dataset.snapshot = shot.code;
+      button.innerHTML = '<img alt=""><span><bdi dir="ltr"></bdi><small></small></span>';
+      button.querySelector('img').src = shot.url;
+      button.querySelector('bdi').textContent = shot.code;
+      button.setAttribute('aria-label', txt('بینینی وێنە', 'عرض الصورة', 'View photo') + ' ' + shot.code);
+      button.onclick = () => {
+        if (!active(anchor, actor) || !recent.has(shot.code)) return;
+        reader()?.previewCapture?.({ anchor: button, file: shot.file, code: shot.code, back: txt('گەڕانەوە', 'رجوع', 'Back') });
+      };
+      return button;
+    }
+    function paint() {
+      if (!active(root, actor)) return;
+      const all = [...recent.values()].reverse();
+      strip.hidden = !all.length;
+      strip.replaceChildren(...all.map(shot => card(shot, root)));
+      if (live?.isConnected) {
+        live.replaceChildren(...(all[0] ? [card(all[0], live)] : []));
+        live.hidden = !all.length;
+      }
+      update();
+    }
+    function update(code, state) {
+      if (code && recent.has(code)) recent.get(code).state = state;
+      if (!active(root, actor)) return;
+      for (const view of [strip, live]) view?.querySelectorAll('[data-snapshot]').forEach(el => {
+        const shot = recent.get(el.dataset.snapshot);
+        if (!shot) return;
+        el.dataset.state = shot.state;
+        el.querySelector('small').textContent = states[shot.state]();
+      });
+    }
+    function clear() {
+      for (const code of recent.keys()) remove(code);
+      strip.replaceChildren(); strip.hidden = true;
+      live?.remove(); live = null;
+    }
+    function operator() { if (!active(root, actor)) clear(); }
+    window.addEventListener('gc:staff-verified', operator);
+    return {
+      attach(el) {
+        const status = el?.querySelector('.gc-lr-live-status');
+        if (!status || !active(root, actor)) return;
+        live = document.createElement('div');
+        live.className = 'gcp-live-last';
+        status.before(live);
+        paint();
+      },
+      add(code, file) {
+        if (!active(root, actor)) return;
+        remove(code);
+        if (file) recent.set(code, { code, file, url: URL.createObjectURL(file), state: 'queued' });
+        while (recent.size > 3) remove(recent.keys().next().value);
+        paint();
+      },
+      update,
+      close() { window.removeEventListener('gc:staff-verified', operator); clear(); },
+    };
   }
 
   // The live reader holds this exact exposure until onCode resolves.
@@ -731,5 +883,5 @@
       if (url) URL.revokeObjectURL(url);
     }
   }
-  window.gcCargoPhotos = Object.freeze({ intake, share, review, listText, capture });
+  window.gcCargoPhotos = Object.freeze({ intake, share, review, listText, capture, snapshots, panel });
 })();

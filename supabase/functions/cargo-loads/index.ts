@@ -1213,6 +1213,23 @@ async function parcelLookup(admin: any, can: Caps, url: URL) {
   return { parcel, prealert: parcel ? null : readResult(alert) }
 }
 
+// Identify the customer by an exact origin waybill, including reviewed
+// historical photos. Looking up a number cannot check it in or charge it.
+async function waybillOwner(admin: any, staff: any, can: Caps, input: any) {
+  if (!can.erbil) throw forbidden()
+  if (typeof input.tracking !== 'string' || input.tracking.length > 90 || /[\r\n]/.test(input.tracking))
+    throw bad('Invalid label')
+  const tracking = cleanTracking(input.tracking)
+  if (!tracking) throw bad('Tracking number is required')
+  const { data, error } = await admin.rpc('cargo_waybill_owner_v1', { p_actor: staff.id, p_tracking: tracking })
+  if (error) throw error
+  if (data === null) return { tracking, owner: null }
+  if (data?.tracking !== tracking || typeof data.booked !== 'boolean' ||
+      !data.load_code || (!data.gc_code && !data.customer_label)) throw new Error('Invalid waybill owner')
+  return { tracking, owner: { gc_code: data.gc_code, customer_label: data.customer_label,
+    item_type: data.item_type, origin: data.origin, load_code: data.load_code, booked: data.booked } }
+}
+
 // Read-only staff finder. The lookup is in the request body so a scanned
 // number does not become a URL. Inventory already excludes closed lines,
 // deliveries and goods with a local carrier. Never infer a shelf from history.
@@ -3359,6 +3376,7 @@ Deno.serve(async (req) => {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('Invalid JSON body')
     const action = text(body.action)
     const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data : body
+    if (action === 'erbil_owner') return json(req, { ok: true, ...(await waybillOwner(admin, staff, can, data)) })
     if (action === 'locate_stock') return json(req, { ok: true, ...(await locateStock(admin, staff, can, data)) })
     if (action === 'create_load') return json(req, { ok: true, ...(await createLoad(admin, staff, can, data)) })
     if (action === 'erbil_register_load') return json(req, { ok: true, ...(await registerErbilLoad(admin, staff, can, data)) })
