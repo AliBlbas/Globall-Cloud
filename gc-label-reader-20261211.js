@@ -1092,7 +1092,7 @@
   // ---------- read one photo ----------
   // codeOnly: only the code on the carton matters (Erbil check-in, delivery):
   // stop after a readable barcode instead of reading the label text.
-  async function read(file, { verify, onProgress, codeOnly = false } = {}) {
+  async function read(file, { verify, onProgress, codeOnly = false, photoOnly = false } = {}) {
     const report = (stage, step, of) => { try { onProgress && onProgress(stage, step, of); } catch { /* ignore */ } };
     report('open');
     const bmp = await bitmapOf(file);
@@ -1110,6 +1110,19 @@
           gc: sticker.gc, gcCodes: barcode.gcCodes || [], gcMethod: sticker.gc ? 'sticker' : '',
           gcVerified: Boolean(customer), customer, sticker, photo: file, text: '',
         };
+      }
+      // The same local recipient check used for continuous intake can
+      // detect a different printed GC on a photographed iMile/J&T label.
+      // Isolated barcode strips have no surrounding recipient area.
+      if (photoOnly) {
+        const codes = barcode.gcCodes || [];
+        const label = barcode.tracking && !barcode.orderNo &&
+          Math.min(bmp.width, bmp.height) > .42 * Math.max(bmp.width, bmp.height);
+        const owner = label ? await readLiveCustomer(bmp, barcode, false, null, [], true) : {
+          gc: codes.length === 1 ? codes[0] : '', gcCodes: codes, gcCertain: codes.length === 1 };
+        return { tracking: barcode.orderNo ? '' : barcode.tracking || '', format: barcode.format, trackingMethod: 'barcode',
+          carrier: carrierOf(barcode.tracking, ''), sscc: barcode.sscc, numericWaybill: barcode.numericWaybill,
+          ...owner, gcMethod: codes.length ? 'barcode' : owner.gc ? 'ocr' : '', photo: file };
       }
       if (codeOnly && barcode.tracking) {
         const codes = barcode.gcCodes || [];

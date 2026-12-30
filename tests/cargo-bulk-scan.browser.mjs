@@ -167,6 +167,14 @@ try {
     const reply = (status, body) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) })
     if (req.method() === 'GET') {
       const url = new URL(req.url()), view = url.searchParams.get('view')
+      if (view === 'item' && url.searchParams.get('id')===ITEM_A && url.searchParams.get('photo_map')==='1') {
+        const trackings = ['JTE900000009999',...summaries.find(s=>s.item_id===ITEM_A).trackings]
+        return reply(200,{ok:true, customer:custA, load:load54,
+          item:{ id:ITEM_A, load_id:CARGO_L1, gc_code:custA.gc_code, customer_label:custA.name, item_type:'SHEIN',
+            dubai_photo_count:trackings.length, erbil_photo_count:0 },
+          dubai_photos:trackings.map(t=>'https://fixture.invalid/bulk/'+t), erbil_photos:[],
+          photo_map:{origin:trackings.map((tracking,index)=>({index,tracking,booked:true})),erbil:[]}})
+      }
       if (view === 'customer') {
         const c = { 'GC-1005': custA, 'GC-1031': custB }[String(url.searchParams.get('code') || '').trim().toUpperCase()]
         return c ? reply(200, { ok: true, customer: c }) : reply(404, { error: 'Customer not found' })
@@ -199,6 +207,7 @@ try {
     const body = req.postData() || ''
     const code = field(body, 'tracking_number'), gc = field(body, 'gc_code')
     const rec = { code, gc, force: field(body, 'prealert_ok') === '1', session: field(body, 'session'), bulk: field(body, 'bulk'), boxes: field(body, 'boxes'), pieces: field(body, 'pieces'), method: field(body, 'read_method'), carrier: field(body, 'carrier'), type: field(body, 'item_type') }
+    rec.hasPhoto = body.includes('name="photos"') && body.includes('filename="label.jpg"')
     posts.push(rec)
     if (code === 'JTE900000000099') { rec.status = 409; return reply(409, { error: 'This load is no longer receiving goods. Open a new load.', code: 'load_not_receiving' }) }
     if (code === 'JTE111222333') { rec.status = 409; return reply(409, { error: 'This parcel was already received.', code: 'duplicate_parcel', parcel: { tracking_number: code, load_id: CARGO_L0, load_code: '53', gc_code: 'GC-1005', customer_label: 'شیلان ئەحمەد', item_id: '7a1f0000-0000-4000-8000-000000000100', received_on: '2026-12-02', this_scan: false } }) }
@@ -285,6 +294,8 @@ try {
   await page.waitForTimeout(4000)
   const n = (c) => posts.filter((p) => p.code === c).length
   ok('each new parcel is sent once although the camera sees it again', n('JTE900000000001') === 1 && n('JTE900000000002') === 1 && n('JTE900000000003') === 1)
+  ok('a saved live-camera parcel carries a JPEG of its own frame',
+    ['JTE900000000001','JTE900000000002','JTE900000000003'].every(code=>posts.some(p=>p.code===code && p.hasPhoto)))
   ok('the Client Order No. barcode is never sent', n(ORDER_NO) === 0)
   ok('a parcel received before is sent once', n('JTE111222333') === 1)
   ok('a parcel registered for another customer is sent once, then held', n('JTE300000000777') === 1)
@@ -367,10 +378,34 @@ try {
   ok('the GC-1031 summary lists its 2 parcels, the same when sent again', sB?.trackings.join() === 'JTE300000000777,JTE300000000888'
     && summaryCalls.filter((s) => s.item_id === ITEM_B).every((s) => s.trackings.join() === sB.trackings.join()))
   ok('the summaries use the scan session', summaryCalls.every((s) => s.session === posts[0].session))
+  ok('a reassignment cannot carry an earlier customer photo',posts.filter(p=>p.gc==='GC-1031'||p.force).every(p=>!p.hasPhoto))
   const summaryText = await page.locator('#glModal [data-summary]').innerText()
   ok('a pieces-only summary never reports zero cartons', summaryText.includes('کۆی ئەم جۆرە لەم بارەدا') && !/\b0\s+کارتۆن/.test(summaryText))
   ok('the summary shows 5 and 2 parcels in English digits', summaryText.includes('5 پارسێل تۆمارکرا') && summaryText.includes('2 پارسێل تۆمارکرا') && !/[٠-٩]/.test(summaryText))
   ok('each customer has a WhatsApp button', await page.locator('#glModal [data-summary] [data-share]').count() === 2)
+  // Select this scan only, even though the server also returns earlier photos
+  // for the same customer. The device share is mocked and cannot send anything.
+  await page.evaluate(async () => {
+    const c=document.createElement('canvas'), g=c.getContext('2d')
+    g.fillRect(10,10,16,42)
+    const blob=await new Promise(done=>c.toBlob(done,'image/png'))
+    const old=window.fetch.bind(window)
+    window.fetch=async (input,...rest)=>String(input).startsWith('https://fixture.invalid/bulk/') ?
+      new Response(blob,{status:200}) : old(input,...rest)
+    Object.defineProperty(navigator,'canShare',{configurable:true,value:({files})=>Boolean(files.length)})
+    Object.defineProperty(navigator,'share',{configurable:true,value:async({files,text})=>{
+      window.bulkImageShare={names:files.map(f=>f.name),text}
+    }})
+  })
+  await page.locator('#glModal [data-summary] [data-share="'+ITEM_A+'"]').click()
+  await page.locator('#glModal [data-files]').click({timeout:12000})
+  const sent = await page.evaluate(()=>window.bulkImageShare)
+  const photographed = sA.trackings.filter(c=>posts.some(p=>p.code===c && p.hasPhoto))
+  ok('customer share contains every accepted image of this scan and its numbers only',
+    photographed.length>=3 && sent.names.length===photographed.length &&
+    photographed.every(code=>sent.names.some(f=>f.endsWith('-'+code+'.jpg'))) &&
+    sA.trackings.every(code=>sent.text.includes(code)) && sB.trackings.every(code=>!sent.text.includes(code)))
+  await page.locator('#glModal [data-photo-back]').click()
   for (const [lang, saved, noAccount] of [
     ['ar', 'تم حفظ الملخص في بوابة العميل', 'لا يوجد حساب في البوابة'],
     ['en', 'Summary saved in the customer portal', 'No portal account'],

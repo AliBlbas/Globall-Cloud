@@ -1638,6 +1638,7 @@
       + '<label><input type="radio" name="gcbUnit" value="box"' + (unit === 'box' ? ' checked' : '') + '> 1 کارتۆن</label></fieldset>'
       + '<div class="form-field"><label for="gcbDate">بەرواری وەرگرتن</label><input id="gcbDate" class="field" type="date" value="' + esc(preset.date || kit.today()) + '"></div>'
       + '</div></section>'
+      + (window.gcCargoPhotos?.capture ? '<label class="gl-check"><input type="checkbox" data-bulk-photo checked> وێنەی لیبڵ لەگەڵ هەر تراک نەمبەرێک بۆ کڕیاری GC پاشەکەوت بکە</label>' : '')
       + '<form class="gco-scan-row" data-scan-form novalidate><label class="sr-only" for="gcbCode">ژمارەی پارسێل</label>'
       + '<input id="gcbCode" class="field gl-big" data-code dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="بارکۆدی پارسێل سکان بکە…">'
       + '<button class="btn" type="submit">تۆمار</button>'
@@ -1674,7 +1675,10 @@
     let covered = false;         // staff said yes once for the unreadable labels of this scan
     const held = new Map();      // code → { owner, job }: registered in advance for someone else, waiting for staff
     const failed = new Map();    // code → { why, job }: did not reach the server, can be sent again
-    const photo = new Map();     // Only the tracking and GC evidence. Never queue it implicitly.
+    const photo = new Map();     // First label, pending the customer's approval.
+    const photographed = new Set();
+    const actor = window.gcStaffIdentity?.id;
+    const captureLabels = () => Boolean($('[data-bulk-photo]')?.checked && window.gcCargoPhotos?.capture);
     const refused = new Map();   // code → why: the server said no
     const skipped = new Map();   // code → kind: another barcode on the label
     const lines = new Map();     // line id → line: what this scan added to
@@ -1769,7 +1773,7 @@
       clearTimeout(timer); ++lookupSeq;   // a lookup still on its way is ignored
       fixed = { owner: owner(), type: typeIn.value.trim(), unit, date: dateIn.value };
       started = true;
-      [gc, nocodeBox, labelIn, typeIn, dateIn, ...m.querySelectorAll('input[name="gcbUnit"]'), $('[data-label-photo]')].forEach((x) => { if (x) x.disabled = true; });
+      [gc, nocodeBox, labelIn, typeIn, dateIn, ...m.querySelectorAll('input[name="gcbUnit"]'), $('[data-label-photo]'), $('[data-bulk-photo]')].forEach((x) => { if (x) x.disabled = true; });
       bulkEl.classList.add('gcb-started');
     }
 
@@ -1857,7 +1861,7 @@
     }
 
     // ---- the queue ----
-    function enqueue(raw, { format = '', method = 'barcode', typed = false, labelGc = '', evidence = null } = {}) {
+    function enqueue(raw, { format = '', method = 'barcode', typed = false, labelGc = '', evidence = null, file = null } = {}) {
       if (finished || closed || !m.isConnected) return false;
       if (!ready()) { show('<b>سەرەتا کۆدی کڕیار بنووسە.</b>', 'warn'); camStatus('<b>سەرەتا کۆدی کڕیار بنووسە.</b>', 'warn'); return false; }
       const c = parcelCode(raw, format, typed);
@@ -1893,7 +1897,7 @@
       // pre-alert). The first try may have reached the server; a "received before" answer for
       // that customer then counts it once.
       const before = failed.get(code)?.job;
-      push(before ? { ...before, retry: true } : { code, labelGc, evidence, source: method, carrier: c.carrier || '', method: method === 'camera' || method === 'keys' ? 'barcode' : method, force: false, gc: null, retry: false });
+      push(before ? { ...before, retry: true } : { code, labelGc, evidence, file, source: method, carrier: c.carrier || '', method: method === 'camera' || method === 'keys' ? 'barcode' : method, force: false, gc: null, retry: false });
       return true;
     }
     function push(job) {
@@ -1904,7 +1908,11 @@
       // A photo waiting for a GC decision cannot ride along with the next scan.
       photo.delete(job.code);
       // Persist before sending, including while a previous request is in flight.
+      // A pre-alert override/reassignment can move the tracking number.
+      // The original photo must not follow it to a different customer.
+      if (job.gc || job.force) job.file = null;
       job.form = receiptForm(job);
+      if (job.file) job.form.set('photos', job.file, job.file.name);
       job.staged = journal?.stage(job.form);
       queue.push(job);
       drawQueue();
@@ -1924,7 +1932,10 @@
           else if (failed.has(job.code)) {
             if (failed.get(job.code).blocked) await journal?.mark(job.code,'review');
             else journal?.schedule();
-          } else if (saved.has(job.code)) await journal?.mark(job.code,'received',saved.get(job.code).item);
+          } else if (saved.has(job.code)) {
+            if (job.file) photographed.add(job.code);
+            await journal?.mark(job.code,'received',saved.get(job.code).item);
+          }
           else if (!queue.slice(1).some(next => next.code === job.code)) await journal?.mark(job.code,closed ? 'review' : 'remove');
           queue.shift();
           drawQueue();
@@ -2073,7 +2084,7 @@
       const original = photo.get(code);
       if (!original || original === info) return info;
       const codes = [original.gc, ...(original.gcCodes || []), info.gc, ...(info.gcCodes || [])].filter(Boolean);
-      return { ...info, gcCodes: [...new Set(codes)] };
+      return { ...info, photo: info.photo || (!info.image && original.photo), gcCodes: [...new Set(codes)] };
     }
     // Automatic intake compares GC before touching the queue. Neither a
     // warning nor a retry changes the customer for the rest of the batch.
@@ -2105,7 +2116,18 @@
       const evidence = reader().customerCheck(chosen.gc_code, info);
       if (!evidence.reason && unknown) evidence.reason = 'unknown';
       const labelGc = method === 'camera' && info.gcCertain === true && !evidence.reason ? info.gc : '';
-      return enqueue(code, { format: info.format, method, typed: true, labelGc, evidence });
+      let file = null;
+      if (chosen.gc_code && captureLabels() && (info.image || info.photo) && !['multiple','other'].includes(evidence.reason)) {
+        try { file = await window.gcCargoPhotos.capture(info.image, info.photo); }
+        catch {
+          const msg = 'وێنەکە نەگیرا. دووبارە سکان بکە.';
+          show(msg, 'bad'); camStatus(msg, 'bad');
+          return 'retry';
+        }
+        if (!anchor.isConnected || actor !== window.gcStaffIdentity?.id || closed || finished ||
+            owner()?.gc_code !== chosen.gc_code || owner()?.name !== chosen.name) return false;
+      }
+      return enqueue(code, { format: info.format, method, typed: true, labelGc, evidence, file });
     }
     async function addPhoto(code = photo.keys().next().value) {
       const info = photo.get(code);
@@ -2153,7 +2175,7 @@
           if (c.code && !c.skip) {
             scanned = c.code;
             photo.set(scanned, withPhotoEvidence(scanned, {
-              gc: out.gc, gcCodes: out.gcCodes, gcCertain: out.gcCertain, gcMethod: out.gcMethod,
+              photo: out.photo, gc: out.gc, gcCodes: out.gcCodes, gcCertain: out.gcCertain, gcMethod: out.gcMethod,
               format: out.format, sscc: out.sscc, numericWaybill: out.numericWaybill, method: out.trackingMethod === 'ocr' ? 'ocr' : 'barcode',
             }));
           }
@@ -2180,7 +2202,7 @@
         const who0 = owner();
         m.inert = true;
         const ctl = await reader().live({
-          parcels: true,
+          parcels: true, capture: captureLabels() && Boolean(who0?.gc_code),
           title: (who0?.gc_code || who0?.name || '') + ' · بار ' + load.load_code,
           intake: { customer: who0?.gc_code || who0?.name || '', load: load.load_code },
           hint: 'بارکۆد و کۆدی GC پێکەوە پیشان بدە.',
@@ -2305,6 +2327,9 @@
         if (x.error) return '<div class="gl-dup gcb-unsent" role="alert">✕ کورتەی ' + esc(x.item?.gc_code || x.item?.customer_label || '') + ' نەنێردرا: ' + esc(x.error)
           + ' <button type="button" class="btn small-btn" data-resend="' + esc(id) + '">↻ دووبارە ناردن</button></div>';
         const c = x.customer, it = x.item || {};
+        const numbers = [...perLine.get(id)];
+        const message = window.gcCargoPhotos?.listText(x.whatsapp_text, numbers.map(tracking => ({ tracking }))) || x.whatsapp_text;
+        const photoCount = numbers.filter(code => photographed.has(code)).length;
         const cartons = Number(it.boxes || 0) + Number(it.shared_cartons || 0);
         const total = [cartons && num(cartons, 0) + ' کارتۆن', Number(it.pieces) && num(it.pieces, 0) + ' دانە'].filter(Boolean);
         return '<div class="gl-done gcb-done"><div class="gl-done-head">✅ ' + U(num(x.parcels, 0)) + ' پارسێل تۆمارکرا · ' + (c ? whoHtml(c) : esc(it.customer_label || '')) + '</div>'
@@ -2312,8 +2337,8 @@
           + (x.notification?.queued ? ' · پوختەکە لە پۆرتاڵی کڕیار تۆمار کرا' : (c && !c.has_account ? ' · هەژماری پۆرتاڵی نییە' : '')) + '</div>'
           + (it.gc_code && it.directory_customer_id && x.parcels ? '<button type="button" class="btn gcp-shortcut" data-pack-line="' + esc(id) + '"><span>خستنە ناو کارتۆن</span> ' + U(x.parcels) + '</button>' : '')
           + (x.prealerts_waiting ? '<div class="gl-pre">📦 ' + U(x.prealerts_waiting) + ' تراکینگی پێشوەختەی ئەم کڕیارە هێشتا نەگەیشتوون.</div>' : '')
-          + (x.whatsapp_text ? '<div class="gl-wa">' + kit.waHtml(x.whatsapp_text) + '</div>'
-            + '<div class="actions"><button type="button" class="btn primary" data-share="' + esc(id) + '">ناردن بۆ واتسەپ</button><button type="button" class="btn" data-copy="' + esc(id) + '">کۆپی نووسین</button></div>' : '')
+          + (x.whatsapp_text ? '<div class="gl-wa">' + kit.waHtml(message) + '</div>'
+            + '<div class="actions"><button type="button" class="btn primary" data-share="' + esc(id) + '">ناردن بۆ واتسەپ' + (photoCount ? ' (' + photoCount + ' وێنە)' : '') + '</button><button type="button" class="btn" data-copy="' + esc(id) + '">کۆپی نووسین</button></div>' : '')
           + '</div>';
       });
       const notes = [held.size && '⚠️ ' + U(held.size) + ' پارسێل بێ بڕیار مانەوە و تۆمار نەکران.', failed.size && '✕ ' + U(failed.size) + ' پارسێل نەگەیشتنە سێرڤەر؛ دووبارە سکانیان بکە.',
@@ -2332,9 +2357,20 @@
       }));
       summaryEl.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', async () => {
         const x = sums.get(b.dataset.share); if (!x?.whatsapp_text) return;
-        if (!(await kit.shareFiles([], x.whatsapp_text))) window.open(kit.waLink(x.customer?.whatsapp_phone, x.whatsapp_text), '_blank', 'noopener');
+        const numbers = [...perLine.get(b.dataset.share)];
+        const selected = new Set(numbers.filter(n => photographed.has(n)));
+        const message = window.gcCargoPhotos?.listText(x.whatsapp_text, numbers.map(tracking => ({ tracking }))) || x.whatsapp_text;
+        if (selected.size && window.gcCargoPhotos) {
+          return window.gcCargoPhotos.share({ actor, source:x, item:x.item, customer:x.customer, text:message,
+            stage:'origin', select:selected });
+        }
+        if (!(await kit.shareFiles([], message))) window.open(kit.waLink(x.customer?.whatsapp_phone, message), '_blank', 'noopener');
       }));
-      summaryEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => { const x = sums.get(b.dataset.copy); if (x?.whatsapp_text) kit.copy(x.whatsapp_text); }));
+      summaryEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
+        const x = sums.get(b.dataset.copy);
+        if (x?.whatsapp_text) kit.copy(window.gcCargoPhotos?.listText(x.whatsapp_text,
+          [...perLine.get(b.dataset.copy)].map(tracking => ({ tracking }))) || x.whatsapp_text);
+      }));
       summaryEl.querySelector('[data-again]').addEventListener('click', () => bulkReceive(load, { type: fixed?.type || typeIn.value.trim(), unit: fixed?.unit || unit, date: fixed?.date || dateIn.value }).catch(bad));
       (summaryEl.querySelector('[data-resend]') || summaryEl.querySelector('[data-again]')).focus();
     }

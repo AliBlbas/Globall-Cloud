@@ -1543,6 +1543,47 @@
       : all > shown.length ? ` · دوایین ${ltrText(count(shown.length))} پیشان دراوە` : '';
     return `<div class="cargo-photos"><p class="fine"><strong>${esc(label)}</strong> · ${ltrText(count(all))} وێنە${note}</p>${shown.length ? photosHtml(shown, label) : ''}</div>`;
   };
+  // Open one private, current-customer page at a time. Keep the existing
+  // preview on network failure and never pass a URL or customer id as input.
+  async function loadCargoPhotos(host, skip = 0) {
+    const w = state.workspace, item = host.dataset.goodsGallery;
+    if (!item || host.hasAttribute('aria-busy') || !currentWorkspace(w)) return;
+    const current = () => host.isConnected && currentWorkspace(w) && !state.accountBlocked && !state.signingOut && !state.resetting;
+    const status = host.querySelector('[data-gallery-status]');
+    host.setAttribute('aria-busy', 'true');
+    status.textContent = ct('هێنانی وێنەکان…', 'تحميل الصور…', 'Loading photos…');
+    try {
+      const result = await callFn('customer-self', { method:'POST', auth:'required', expectedUser:w.userId,
+        body:{action:'cargo_photos', data:{item,skip}} });
+      if (!current()) return;
+      const g = result?.gallery;
+      if (!result?.ok || g?.skip !== skip || !Number.isSafeInteger(g.total) || !Array.isArray(g.photos) ||
+          !g.photos.length || g.photos.length > 24 || skip + g.photos.length > g.total ||
+          g.photos.some((p,i) => p?.index !== skip + i || !safeUrl(p?.url))) throw Error('gallery');
+      const end = skip + g.photos.length;
+      const previous = ct('پێشوو','السابق','Previous'), next = ct('دواتر','التالي','Next');
+      const gallery = host.querySelector('[data-gallery-body]');
+      gallery.innerHTML = '<div class="photo-grid cargo-photo-codes">' + g.photos.map(p => {
+        const label = p.stage === 'erbil' ? ct('هەولێر','أربيل','Erbil') : ct('وەرگرتن','الاستلام','Received');
+        return '<div><a href="' + esc(p.url) + '" target="_blank" rel="noopener noreferrer"><img loading="lazy" alt="' +
+          esc(label + ' ' + (p.index + 1)) + '" src="' + esc(p.url) + '"></a>' + ltrText(p.tracking || '—') +
+          '<small>' + esc(label) + ' · ' + (p.index + 1) + '</small></div>';
+      }).join('') + '</div>' + (g.total > 24 ? '<div class="actions"><button class="btn" type="button" data-gallery-page="' +
+        Math.max(0, skip - 24) + '"' + (skip ? '' : ' disabled') + '>' + previous + '</button>' +
+        ltrText((skip + 1) + '–' + end + ' / ' + g.total) + '<button class="btn" type="button" data-gallery-page="' +
+        end + '"' + (end < g.total ? '' : ' disabled') + '>' + next + '</button></div>' : '');
+      status.textContent = ct('وێنە و تراک نەمبەر','الصور وأرقام التتبع','Photos and tracking') + ' · ' + g.total;
+      host.querySelector('[data-gallery-retry]').hidden = true;
+      if (host.dataset.page !== undefined) host.scrollIntoView({ block:'start' });
+      host.dataset.page = String(skip);
+    } catch {
+      if (!current()) return;
+      status.textContent = ct('هەموو وێنەکان بار نەبوون.', 'لم تُحمّل كل الصور.', 'Some photos could not load.');
+      const retry = host.querySelector('[data-gallery-retry]');
+      retry.dataset.galleryPage = String(skip);
+      retry.hidden = false;
+    } finally { host.removeAttribute('aria-busy'); }
+  }
   // Rows that open in place stay open when the account refreshes or the language changes.
   const openFolds = new Set();
   const fold = (key, name, label, body, attributes = '') => `<details class="fold" data-fold="${esc(key)}"${attributes}${openFolds.has(key) ? ' open' : ''}>
@@ -1602,9 +1643,14 @@
   const localLeg = (line) => line.local_delivery ? `<p class="local-leg">${icon('truck')}<span>${esc(onwardLabel(localStage(line)))} · <bdi translate="no">${esc(line.local_delivery.carrier)}</bdi></span> <span>${ct('تراکی ناوخۆ', 'التتبع المحلي', 'Local tracking')} · ${ltrText(line.local_delivery.tracking)}</span></p>` : '';
   const lineRows = (line) => {
     const total = ['dubai', 'erbil', 'delivery'].reduce((all, stage) => all + Math.max(Number(line[`${stage}_photo_count`]) || 0, line[`${stage}_photos`]?.length || 0), 0);
+    const goods = Math.max(Number(line.dubai_photo_count) || 0, line.dubai_photos?.length || 0) +
+      Math.max(Number(line.erbil_photo_count) || 0, line.erbil_photos?.length || 0);
+    const goodsHtml = cargoPhotos(line.dubai_photos, line.dubai_photo_count, `وێنەکانی ${CARGO_ORIGIN[line.origin] || CARGO_ORIGIN.dubai}`)
+      + cargoPhotos(line.erbil_photos, line.erbil_photo_count, 'وێنەکانی هەولێر');
     return (total ? fold(`photos/${line.id}`, 'camera', `${ct('وێنەکانی بار', 'صور الشحنة', 'Photos')} <bdi class="ltr">(${count(total)})</bdi>`,
-      cargoPhotos(line.dubai_photos, line.dubai_photo_count, `وێنەکانی ${CARGO_ORIGIN[line.origin] || CARGO_ORIGIN.dubai}`)
-      + cargoPhotos(line.erbil_photos, line.erbil_photo_count, 'وێنەکانی هەولێر')
+      (goods ? '<div data-goods-gallery="' + esc(line.id) + '"><p class="fine" role="status" data-gallery-status></p>' +
+        '<button type="button" class="btn" data-gallery-retry hidden>' + ct('دووبارە هەوڵدان','إعادة المحاولة','Retry') +
+        '</button><div data-gallery-body>' + goodsHtml + '</div></div>' : '')
       + cargoPhotos(line.delivery_photos, line.delivery_photo_count, 'وێنەی گەیاندن'), ' data-photos') : '')
       + `<div class="row-panel" data-parcel-detail><button type="button" class="go-row" data-journey="${esc(line.id)}" aria-expanded="false">${icon('shield')}<span>${esc(uiText('ڕێڕەوی پارسێل و کۆدی وەرگرتن'))}</span></button>
         <div class="gcj-body" data-journey-body translate="no" hidden></div></div>`;
@@ -4185,7 +4231,15 @@
     byId('loadBody').addEventListener('toggle', (e) => {
       const key = e.target.dataset?.fold;
       if (key) openFolds[e.target.open ? 'add' : 'delete'](key);
+      if (e.target.open && e.target.hasAttribute('data-photos')) {
+        const gallery = e.target.querySelector('[data-goods-gallery]');
+        if (gallery) void loadCargoPhotos(gallery);
+      }
     }, true);
+    byId('loadBody').addEventListener('click', e => {
+      const button = e.target.closest('[data-gallery-page]');
+      if (button) void loadCargoPhotos(button.closest('[data-goods-gallery]'), Number(button.dataset.galleryPage));
+    });
     byId('chatInput').addEventListener('input', (e) => { e.target.style.height = ''; e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`; });
     byId('chatInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); byId('chatForm').requestSubmit(); }

@@ -2616,7 +2616,7 @@ fixtures.staff = savedStaff
   const src = fs.readFileSync(path.join(ROOT, 'supabase/functions/customer-self/index.ts'), 'utf8')
   const js = ts.transpileModule(src, { compilerOptions:{ target:'ES2022', module:'ES2022' } }).outputText.replace(/from 'npm:@supabase\/supabase-js@2'/, `from '${STUB_URL}'`)
   const file = path.join(OUT, 'customer-self-cargo.mjs'); fs.writeFileSync(file, linkAssurance(js))
-  const { customerCargoLines, customerCargoAccount, customerErbilNotice } = await import(`${pathToFileURL(file).href}?${Date.now()}`)
+  const { customerCargoLines, customerCargoAccount, customerErbilNotice, cargoPhotoPage } = await import(`${pathToFileURL(file).href}?${Date.now()}`)
   const { createClient } = await import(STUB_URL)
   const svc = createClient('http://x', 'service-key')
   const shots = (stage, n) => Array.from({ length:n }, (_, i) => ({ path:`cargo/L1/${stage}/2026-12-01/p${i}.jpg`, at:'x' }))
@@ -2629,6 +2629,20 @@ fixtures.staff = savedStaff
     { id:'i5', load_id:'L-gone', directory_customer_id:'c1', item_type:'SHEIN', boxes:1, created_at:'2026-12-01' },
   ]
   fixtures.__eqs = []; fixtures.__signed = []
+  const testShots = shots('dubai',31);
+  fixtures.cargo_load_items.push({id:'photo-line',load_id:'L1',directory_customer_id:'c1',dubai_photos:testShots,
+    erbil_photos:shots('erbil',1),delivery_photos:shots('proof',3)})
+  fixtures.__rpcResults={cargo_photo_waybills_v1:a=>a.p_item_id==='photo-line'?
+    {[testShots[24].path]:{tracking:'JTE30000000125',booked:true},'cargo/L1/other.jpg':{tracking:'NEVER-SHARE'}}:{}}
+  ok('a foreign line cannot sign a single image',await cargoPhotoPage(svc,'c2','photo-line',0)===null && !fixtures.__signed.length)
+  const firstPhotos=await cargoPhotoPage(svc,'c1','photo-line',0),nextPhotos=await cargoPhotoPage(svc,'c1','photo-line',24)
+  ok('signed goods pages keep all 32 private receipt images in order, excluding handover proof', firstPhotos.total===32&&firstPhotos.photos.length===24&&
+     nextPhotos.photos.length===8&&nextPhotos.photos[7].stage==='erbil'&&fixtures.__signed.length===32&&
+     !fixtures.__signed.some(p=>p.includes('/proof/')))
+  ok('the exact photo and number stay paired without leaking unrelated metadata',nextPhotos.photos[0].tracking==='JTE30000000125'&&
+     nextPhotos.photos[0].url.endsWith(testShots[24].path)&&!nextPhotos.photos[1].tracking&&!JSON.stringify(nextPhotos).includes('NEVER-SHARE'))
+  ok('empty or stale gallery page unavailable',await cargoPhotoPage(svc,'c1','photo-line',48)===null)
+  fixtures.cargo_load_items.pop();delete fixtures.__rpcResults;fixtures.__signed=[];fixtures.__eqs=[]
   const scope = [{id:'old',stage:'erbil',erbil_choice:'hold'},{id:'new',stage:'erbil'}]
   let called=0
   const combined={rpc:async (fn,a)=>{

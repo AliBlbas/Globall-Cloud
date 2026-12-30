@@ -228,7 +228,9 @@ try {
   assert.equal(posts.length, 3);
   await label('49000000000035', 'GC-340');
   await received(4);
-  assert.ok(posts.every(p => p.owner === 'GC-340' && !p.sentImage));
+  assert.ok(posts.every(p => p.owner === 'GC-340'));
+  assert.deepEqual(posts.map(p => p.sentImage), [true, false, true, true],
+    'keep the accepted picture, never attach a frame from a different printed GC');
   assert.deepEqual(posts.map(p => p.code), ['49000000000028','49000000000029','49000000000030','49000000000035']);
   await label('49000000000036', 'GC-240');
   await waitWarning('other', '49000000000036');
@@ -396,6 +398,7 @@ try {
       await page.waitForFunction(() => document.querySelector('.gl-customer')?.textContent.includes('GC-244'));
     }
     await page.locator('#glModal [data-bulk-scan]').click();
+    await page.locator('#glModal [data-bulk-photo]').uncheck();
     assert.equal(await page.locator('#gcbGc').inputValue(), preset ? 'GC-244' : '');
     await label(tracking, print);
     await upload('#glModal [data-label-photo]');

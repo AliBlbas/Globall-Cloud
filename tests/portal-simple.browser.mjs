@@ -402,10 +402,16 @@ try {
     assert.equal(await body.locator('[data-cargo-line]').count(), 2);
     assert.equal(await body.locator('[data-cargo-line="cl3"]').getAttribute('open'), null, 'what is already delivered stays folded');
     assert.equal(await body.locator('[data-cargo-line="cl2"] details[data-photos] img').first().isVisible(), false);
+    assert.equal(live.posts.filter(entry => entry.action !== 'case_count').length, 0, 'No gallery request for a closed fold');
     await body.locator('[data-cargo-line="cl2"] details[data-photos] summary').click();
+    // This mock has no gallery response. Wait for the read to finish and
+    // verify we retain the preview, without sending any other action.
+    await body.locator('[data-cargo-line="cl2"] [data-gallery-retry]').waitFor();
     assert.equal(await body.locator('[data-cargo-line="cl2"] details[data-photos] img').count(), 5);
     assert.equal(await body.locator('a[href="#finance"]').count(), 1);
-    assert.equal(live.posts.filter(entry => entry.action !== 'case_count').length, 0);
+    assert.deepEqual(live.posts.filter(entry => entry.action !== 'case_count'), [
+      { action:'cargo_photos', data:{item:'cl2',skip:0} },
+    ]);
     await page.reload();
     await page.locator('#loadBody [data-cargo-line="cl2"]').waitFor();
     assert.equal(await view(page), 'load', 'the address survives a reload');

@@ -22,10 +22,10 @@ const overrides = {
       const body = req.postData() || '';
       const value = name => body.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([^\\r]*)\\r\\n'))?.[1];
       const row = { code: value('tracking_number'), owner: value('gc_code'), label: value('label_gc'), reason: value('scan_reason'),
-        carrier: value('carrier'), boxes: value('boxes'), photo: body.includes('filename='), bulk: value('bulk') === '1' };
+        carrier: value('carrier'), boxes: value('boxes'), pieces: value('pieces'), onePerCode: value('photo_pieces') === '1', photo: body.includes('filename='), bulk: value('bulk') === '1' };
       posts.push(row);
       return { ...cargoLoadsMock(url, req), customer: customer(row.owner), tracking_number: row.code,
-        item: { id: '00000000-0000-4000-8000-000000000953', item_type: 'TEST', boxes: Number(row.boxes), pieces: 0 },
+        item: { id: '00000000-0000-4000-8000-000000000953', item_type: 'TEST', boxes: Number(row.boxes), pieces: Number(row.pieces) },
         notification: { queued: false }, whatsapp_text: 'TEST' };
     }
     return cargoLoadsMock(url, req);
@@ -189,7 +189,7 @@ try {
     assert.equal(lookups.filter(t => t === tracking).length,1,'one waybill lookup per automatic receipt');
     assert.equal(await dialog.count(), 0);
     assert.deepEqual(posts.at(-1), { code: tracking, owner: gc, label: gc, reason: 'match', carrier: 'J&T',
-      boxes: preset ? '2' : '1', photo: true, bulk: false });
+      boxes: preset ? '2' : '0', pieces: preset ? '0' : '1', onePerCode: !preset, photo: true, bulk: false });
     assert.match(await q('.gl-done-head').innerText(), new RegExp(gc));
     await shot('single-' + gc);
     // A delayed key event after the receipt is already open cannot repeat it.
@@ -199,6 +199,24 @@ try {
     console.log('✓ Automatic single receipt', layout, gc);
     await close();
   }
+  // A regular camera picture, with a different GC only in the printed
+  // recipient row, must never be attached to this customer's account.
+  await open('GC-244');
+  {
+    const before = posts.length;
+    const [header, data] = (await paint('JTE300000000158', 'GC-370', 'repeat')).split(',');
+    await q('#glPhotoInCamera').setInputFiles({name:'other.png', mimeType:header.split(/[;:]/)[1], buffer:Buffer.from(data,'base64')});
+    await page.waitForFunction(()=>document.querySelector('[data-code-note]')?.innerText.includes('ناگونجێت'),null,{timeout:23000});
+    assert.equal(await q('#glTrack').inputValue(),'JTE300000000158');
+    await q('.gl-submit').click();
+    assert.equal(posts.length,before);
+    await q('[data-rm]').click();
+    assert.equal(await q('#glTrack').inputValue(),'');
+    assert.equal(await q('#glPieces').inputValue(),'0');
+    assert.equal(await q('#glBoxes').inputValue(),'1');
+    console.log('✓ The ordinary camera checks printed recipient GC and removal clears the matched number and count');
+  }
+  await close();
   await open('GC-244');
   await upload('JTE300000000158', 'GC-370', 'repeat');
   await dialog.waitFor();
@@ -343,7 +361,8 @@ try {
     assert.equal(posts.at(-1).owner, gc);
     assert.equal(posts.at(-1).code, tracking);
     assert.equal(posts.at(-1).reason, 'match');
-    assert.equal(posts.at(-1).photo, false);
+    assert.equal(posts.at(-1).photo, true, 'the confirmed frame stays with its waybill');
+    assert.equal(posts.at(-1).pieces, '1');
     assert.equal(posts.at(-1).bulk, true);
     await shot('live-' + gc);
     if (layout === 'sideways') {

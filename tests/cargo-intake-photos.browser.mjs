@@ -24,6 +24,8 @@ try {
     await modal.locator('[data-customer]').getByText('GC-1005', { exact: false }).first().waitFor();
   };
   await prepare();
+  // These are unlabelled carton photos, not one courier parcel per image.
+  await modal.locator('[data-photo-pieces]').uncheck();
   assert.equal(await gallery.evaluate(input => input.multiple && !input.hasAttribute('capture')), true);
   assert.equal(await camera.getAttribute('capture'), 'environment');
   assert.match(await modal.locator('[data-photo-note]').textContent(), /1000/);

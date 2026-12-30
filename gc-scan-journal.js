@@ -58,7 +58,19 @@
     return keys.get(id);
   }
   const address = (owner, session, id) => enc.encode(JSON.stringify([owner,session,id]));
+  // A File would be serialized as {}. Keep the bounded JPEG inside the
+  // existing private job until receipt is confirmed, including offline reload.
   async function write(row) {
+    if (row.form.photos instanceof Blob) {
+      const image = row.form.photos;
+      if (image.type !== 'image/jpeg' || !image.size || image.size > 2500000) throw Error('image');
+      const photos = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result); reader.onerror = reject;
+        reader.readAsDataURL(image);
+      });
+      row = { ...row, form: { ...row.form, photos } };
+    }
     const { owner, session, id } = row;
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const cipher = await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:address(owner,session,id)},
@@ -129,6 +141,9 @@
       if (!row) return Promise.resolve(false);
       if (state === 'remove') { records.delete(code); return save(() => remove(row.id)); }
       const next = { ...row,state,item,other };
+      if (state === 'received' && next.form.photos) {
+        next.form = { ...next.form }; delete next.form.photos;
+      }
       records.set(code,next);
       return save(() => write(next));
     }
@@ -164,7 +179,14 @@
   }
   const toForm = fields => {
     const form = new FormData();
-    for (const [k,v] of Object.entries(fields)) form.set(k,v);
+    for (const [k,v] of Object.entries(fields)) {
+      if (k !== 'photos') { form.set(k,v); continue; }
+      const prefix = 'data:image/jpeg;base64,';
+      if (typeof v !== 'string' || !v.startsWith(prefix) || v.length > 3333400) throw Error('image');
+      const bytes = Uint8Array.from(atob(v.slice(prefix.length)), c => c.charCodeAt(0));
+      if (!bytes.length) throw Error('image');
+      form.set(k,new File([bytes],'label.jpg',{type:'image/jpeg'}));
+    }
     return form;
   };
   const retryable = e => !e?.status || [401,408,425,429].includes(e.status) || e.status >= 500;
@@ -208,6 +230,7 @@
         row.reason = e.body?.code || 'review';
       }
     }
+    if (row.state === 'received') delete row.form.photos;
     await write(row);
     return true;
   }
@@ -333,6 +356,8 @@
             info:{gc:fresh.other}, prealert:{gc_code:fresh.other}, retry:false,
           });
           if (choice !== 'accept' || !currentModal?.isConnected || actor() !== owner) return;
+          // A tracking override does not authorize attaching a different customer's photo.
+          delete form.photos;
           form.prealert_ok = '1';
           form.prealert_gc = fresh.other;
         }

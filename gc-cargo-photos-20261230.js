@@ -1,0 +1,735 @@
+// Staff cargo photos. Local decoding, review and explicit device sharing.
+// No camera frames or private URLs are sent to an external recognition service.
+(() => {
+  'use strict';
+  const kit = () => window.gcCargoKit;
+  const reader = () => window.gcLabelReader;
+  const txt = (ku, ar, en) => ({ ar, en }[document.documentElement.lang.split('-')[0]] || ku);
+  const esc = s => kit().esc(String(s ?? ''));
+  const number = value => String(value || '').normalize('NFKC').toUpperCase()
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, c => String(c.charCodeAt(0) & 15))
+    .replace(/[\s\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, '');
+  const valid = n => /^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(n) && !/^GCN?-/.test(n) && !reader()?.isShopOrder?.(n);
+  const active = (node, actor) => Boolean(node.isConnected && actor && actor === window.gcStaffIdentity?.id);
+  const duplicateText = () => txt('ژمارە دووبارەیە، تەنها یەک پارچە حساب دەکرێت', 'رقم مكرر، تُحسب قطعة واحدة فقط', 'Repeated number, counted once');
+  const missingText = () => txt('ژمارەکە بنووسە یان دووبارە سکان بکە', 'اكتب الرقم أو أعد المسح', 'Enter the number or scan again');
+  const wrongText = () => txt('کۆدی کڕیار ناگونجێت. وێنەکە بپشکنە.', 'رمز العميل غير مطابق. تحقق من الصورة.', 'Customer code mismatch. Check this photo.');
+  const multiText = () => txt('چەند بارکۆدێک هەیە. یەک لیبڵ وێنە بگرە.', 'أكثر من بوليصة. صوّر ملصقاً واحداً.', 'Multiple waybills. Photograph a single label.');
+  const retryText = () => txt('خوێندنەوەی ژمارە', 'قراءة الرقم', 'Read number');
+  const reviewText = () => txt('ژمارەکە بپشکنە', 'راجع الرقم', 'Check number');
+  const trackingText = () => txt('تراک نەمبەر', 'رقم التتبع', 'Tracking number');
+  const loading = () => txt('خوێندنەوەی لیبڵ…', 'قراءة الملصق…', 'Reading label…');
+  const piecesText = () => txt('پارچە', 'قطعة', 'pieces');
+  const sameGC = (a, b) => (reader()?.customerCode?.(a) || number(a)) === (reader()?.customerCode?.(b) || number(b));
+  const hasConflict = (row, owner) => row.owners?.length > 1 || Boolean(owner && row.owners?.some(code => !sameGC(code, owner)));
+  const scanRead = async (file, full = false) => {
+    const lr = reader();
+    if (!lr?.read) return {};
+    const out = await lr.read(file, { photoOnly: !full });
+    const parsed = number(out?.tracking);
+    const allowed = valid(parsed) && !out.sticker && !lr.retailFormat?.(out.format);
+    const strong = allowed && (lr.carrierOf?.(parsed) || out.sscc || out.numericWaybill);
+    // A weak or OCR-only result remains a suggestion until the operator reviews it.
+    return { code: allowed ? parsed : '', evidence: out.trackingMethod || 'barcode',
+      check: Boolean(allowed && (!strong || out.trackingMethod === 'ocr')),
+      owners: [...new Set([...(out.gcCodes || []), out.gc].filter(Boolean))],
+      certain: out.gcCertain === true, carrier: out.carrier || '' };
+  };
+  // One decoder at a time, including a retry while another photo is queued.
+  let decoding = Promise.resolve();
+  function readOne(file, current, full = false, fallback = false) {
+    const job = decoding.then(async () => {
+      if (!current()) return {};
+      try {
+        let out = await scanRead(file, full);
+        if (fallback && !full && !out.code && current()) {
+          const extra = await scanRead(file, true);
+          out = { ...extra, owners: [...new Set([...(out.owners || []), ...(extra.owners || [])])] };
+        }
+        return out;
+      } catch (err) {
+        return { multiple: err?.message === 'label_multiple_parcels' };
+      }
+    });
+    decoding = job.catch(() => {});
+    return job;
+  }
+
+  function inputHtml(i, code, locked = false) {
+    const name = trackingText() + ' ' + (i + 1);
+    return '<div class="gcp-waybill" translate="no"><label>' + esc(name) +
+      '<input class="field" data-photo-code="' + i + '" aria-label="' + esc(name) + '" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" placeholder="JTE… / 50…" value="' +
+      esc(code) + '"' + (locked ? ' readonly' : '') + '></label><small role="status" data-code-note></small>' +
+      (locked ? '' : '<button type="button" class="btn small-btn" data-read-code="' + i + '">' + retryText() +
+        '</button><button type="button" class="btn small-btn" data-confirm-code="' + i + '" hidden>' +
+        txt('پشتڕاستە', 'تأكيد', 'Confirm') + '</button>') + '</div>';
+  }
+
+  function intake({ root, photos, owner, main, setMain, onCount, suggest }) {
+    const actor = window.gcStaffIdentity?.id;
+    const origin = Boolean(main);
+    const host = root.querySelector('.gl-photos');
+    const bar = document.createElement('div');
+    bar.className = 'gcp-auto';
+    bar.setAttribute('translate', 'no');
+    bar.innerHTML = '<label class="gl-check"><input type="checkbox" data-photo-pieces' + (origin ? ' checked' : '') + '><span>' +
+      (origin ? txt('وێنە و تراک نەمبەر · هەر ژمارەیەک یەک پارچەیە', 'صورة ورقم تتبع · كل رقم قطعة واحدة', 'Photo and tracking · one piece per number') :
+        txt('خوێندنەوەی تراک نەمبەری وێنەکان', 'قراءة أرقام التتبع من الصور', 'Read tracking numbers from photos')) +
+      '</span></label><small data-count role="status"></small><button class="btn small-btn" type="button" data-issue hidden>' +
+      txt('پشکنینی وێنە', 'مراجعة الصورة', 'Review photo') + '</button>' +
+      '<button class="btn small-btn" type="button" data-photo-end hidden>' +
+      txt('چوون بۆ دوگمەی تۆمارکردن', 'الانتقال إلى زر الحفظ', 'Go to save button') + '</button>';
+    const jump = bar.querySelector('[data-photo-end]');
+    jump.addEventListener('click', () => root.querySelector('.gl-submit')?.scrollIntoView({ block: 'center' }));
+    host.prepend(bar);
+    const mode = bar.querySelector('input'), note = bar.querySelector('[data-count]'), issue = bar.querySelector('[data-issue]');
+    const rows = new Map(), files = photos.files;
+    const thumbs = host.querySelector('[data-thumbs]');
+    let generation = 0, first = null, assigned = '', editing = false, syncing = false, problem = -1, picked = false;
+    const enabled = () => Boolean(mode.checked && picked && files.length);
+    const codes = () => files.map(f => number(rows.get(f)?.code));
+    const ownerNow = () => owner?.() || '';
+    const belongs = file => files.includes(file) && active(root, actor) && !root.hidden;
+    const sync = () => {
+      const row = enabled() ? rows.get(files[0]) : null;
+      if (!main) return;
+      if (!row) {
+        if (assigned && number(main.value) === assigned) { syncing = true; setMain('', {}); syncing = false; }
+        first = null; assigned = '';
+        return;
+      }
+      if (first !== files[0]) {
+        if (!first && main.value.trim() && !row.code) {
+          row.code = number(main.value);
+          row.manual = true;
+        }
+        first = files[0];
+      }
+      const next = number(row.code);
+      if (!editing && number(main.value) !== next) { syncing = true; setMain(next, row); syncing = false; }
+      assigned = next;
+    };
+    function status(row, seen, selected) {
+      if (row.pending) return loading();
+      if (hasConflict(row, selected)) return wrongText();
+      if (row.multiple) return multiText();
+      if (!valid(number(row.code))) return missingText();
+      if (row.check) return reviewText();
+      if (seen.get(number(row.code)) > 1) return duplicateText();
+      return '✓ ' + (row.manual ? txt('بە دەست', 'يدوي', 'Manual') : row.evidence === 'ocr' ? 'OCR' : txt('بارکۆد', 'باركود', 'Barcode'));
+    }
+    function refresh() {
+      if (!active(root, actor)) return;
+      sync();
+      thumbs.classList.toggle('gcp-mapped', enabled());
+      if (!enabled()) {
+        note.textContent = origin && !mode.checked ? txt('وێنەکان وەک هاوپێچ پاشەکەوت دەبن.', 'تُحفظ الصور كمرفقات.', 'Photos will be saved as attachments.') : '';
+        issue.hidden = jump.hidden = true;
+        onCount?.(null);
+        return;
+      }
+      const unique = new Map(), selected = ownerNow();
+      let pending = 0, problems = 0;
+      problem = -1;
+      files.forEach((file, i) => {
+        const row = rows.get(file), code = number(row.code);
+        if (row.pending) pending++;
+        if (valid(code)) unique.set(code, (unique.get(code) || 0) + 1);
+        if (row.multiple || row.check || hasConflict(row, selected) || (!row.pending && !valid(code))) {
+          if (problem < 0) problem = i;
+          problems++;
+        }
+      });
+      onCount?.(unique.size);
+      note.textContent = [files.length + ' ' + txt('وێنە', 'صور', 'photos'),
+        unique.size + ' ' + (origin ? piecesText() : trackingText()),
+        pending ? loading() + ' ' + (files.length - pending) + '/' + files.length : '',
+        problems ? reviewText() + ' ' + problems : '',
+        [...unique.values()].some(n => n > 1) ? duplicateText() : ''].filter(Boolean).join(' · ');
+      issue.hidden = problem < 0;
+      jump.hidden = !origin || pending > 0 || problems > 0 || files.length < 3;
+      thumbs.querySelectorAll('[data-photo-code]').forEach(input => {
+        const row = rows.get(files[Number(input.dataset.photoCode)]);
+        if (!row) return;
+        if (input !== document.activeElement && input.value !== row.code) input.value = row.code;
+        const card = input.closest('.gcp-waybill');
+        const msg = status(row, unique, selected);
+        card.querySelector('small').textContent = msg;
+        card.classList.toggle('gcp-warn', !row.pending && !msg.startsWith('✓'));
+        card.querySelector('[data-confirm-code]').hidden = !row.check || !valid(number(row.code)) || row.pending || hasConflict(row, selected);
+        card.querySelector('[data-read-code]').disabled = row.pending;
+      });
+    }
+    function scan(file, full = false) {
+      const row = rows.get(file), gen = generation, seq = ++row.seq;
+      row.pending = true;
+      const current = () => gen === generation && enabled() && belongs(file) && row.seq === seq;
+      // Keep typed corrections through late camera results; still use GC evidence.
+      readOne(file, current, full, files.length <= 24).then(out => {
+        if (!current()) return;
+        row.pending = false;
+        row.owners = [...new Set([...(row.owners || []), ...(out.owners || [])])];
+        row.multiple = out.multiple === true;
+        if (out.code && !row.manual) Object.assign(row, { code: out.code, evidence: out.evidence, carrier: out.carrier, check: out.check });
+        else if (row.manual && out.code && number(row.code) !== out.code) row.check = true;
+        if (out.certain && row.owners.length === 1 && !ownerNow()) suggest?.(row.owners[0]);
+        refresh();
+      });
+    }
+    function paint({ start, pickedFiles }) {
+      if (pickedFiles) picked = true;
+      for (const file of rows.keys()) if (!files.includes(file)) rows.delete(file);
+      if (!files.length) { picked = false; ++generation; }
+      if (enabled()) {
+        for (const file of files) if (!rows.has(file)) {
+          rows.set(file, { code: '', seq: 0 });
+          scan(file);
+        }
+        thumbs.querySelectorAll('.gl-thumb').forEach((image, offset) => {
+          const i = start + offset;
+          const block = document.createElement('div');
+          block.className = 'gcp-photo-row';
+          image.replaceWith(block);
+          const preview = document.createElement('button'), img = image.querySelector('img');
+          preview.type = 'button'; preview.className = 'gcp-expand';
+          preview.setAttribute('aria-label', txt('گەورەکردنی وێنە','تكبير الصورة','Enlarge photo') + ' ' + (i + 1));
+          preview.appendChild(img);
+          image.prepend(preview);
+          preview.addEventListener('click', () => {
+            if (!active(root, actor) || !files[i]) return;
+            const ui = panel(actor, number(rows.get(files[i])?.code) || trackingText() + ' ' + (i + 1),
+              '<div class="gcp-zoom" dir="ltr"><img alt="' + esc(img.alt) + '"></div>' +
+              '<button type="button" class="btn" data-zoom aria-pressed="false">' + txt('گەورەکردنی وێنە','تكبير الصورة','Enlarge photo') + '</button>');
+            if (!ui) return;
+            const canvas = ui.wrap.querySelector('.gcp-zoom'), zoom = ui.wrap.querySelector('[data-zoom]');
+            canvas.querySelector('img').src = img.src;
+            const toggle = () => {
+              const big = canvas.classList.toggle('gcp-large');
+              zoom.setAttribute('aria-pressed', String(big));
+              zoom.textContent = big ? txt('بچووککردنەوە','تصغير','Zoom out') : txt('گەورەکردنی وێنە','تكبير الصورة','Enlarge photo');
+            };
+            zoom.addEventListener('click', toggle);
+            canvas.addEventListener('click', toggle);
+          });
+          block.appendChild(image);
+          block.insertAdjacentHTML('beforeend', inputHtml(i, rows.get(files[i]).code));
+        });
+      }
+      refresh();
+    }
+    mode.addEventListener('change', () => {
+      if (!mode.checked && new Set(codes().filter(Boolean)).size > 1) {
+        mode.checked = true;
+        kit().toast(txt('چەند تراک نەمبەرێکی جیاواز هەیە.', 'توجد أرقام تتبع مختلفة.', 'These photos have different tracking numbers.'), 'bad');
+        return;
+      }
+      ++generation; rows.clear();
+      photos.redraw();
+    });
+    main?.addEventListener('input', () => {
+      if (syncing || !enabled() || !rows.has(files[0])) return;
+      const row = rows.get(files[0]);
+      row.manual = true; row.check = false; row.code = number(main.value);
+      editing = true; refresh(); editing = false;
+    });
+    thumbs.addEventListener('input', e => {
+      const i = e.target.dataset.photoCode;
+      if (i === undefined) return;
+      const row = rows.get(files[i]);
+      if (!row) return;
+      row.code = e.target.value; row.manual = true; row.check = false;
+      refresh();
+    });
+    thumbs.addEventListener('click', e => {
+      const b = e.target.closest('[data-read-code],[data-confirm-code]');
+      if (!b) return;
+      const file = files[b.dataset.readCode ?? b.dataset.confirmCode], row = rows.get(file);
+      if (!row) return;
+      if (b.hasAttribute('data-read-code')) { row.manual = false; scan(file, true); }
+      else row.check = false;
+      refresh();
+    });
+    function focusIssue() {
+      if (problem < 0) return;
+      photos.goTo(problem);
+      thumbs.querySelector('[data-photo-code="' + problem + '"]')?.focus();
+    }
+    issue.addEventListener('click', focusIssue);
+    photos.observe(paint);
+    return {
+      enabled, refresh,
+      // A confirmed single label already went through the full camera reader.
+      // Use its exact result without a second read or a second lookup.
+      adopt(file, result) {
+        const code = number(result.tracking);
+        if (!mode.checked || !origin || files.length !== 1 || files[0] !== file || !valid(code) || !belongs(file)) return;
+        picked = true;
+        rows.set(file, { code, seq: 0, owners: [...new Set([...(result.gcCodes || []), result.gc].filter(Boolean))],
+          carrier: result.carrier || '', evidence: result.trackingMethod || 'barcode' });
+        photos.redraw();
+      },
+      conflict(index, message) {
+        if (!enabled() || !Number.isInteger(index) || !files[index]) return;
+        photos.goTo(index);
+        const input = thumbs.querySelector('[data-photo-code="' + index + '"]');
+        if (!input) return;
+        input.closest('.gcp-waybill').classList.add('gcp-warn');
+        input.closest('.gcp-waybill').querySelector('small').textContent = message;
+        input.scrollIntoView({ block: 'center' });
+      },
+      reset: () => { ++generation; rows.clear(); picked = false; first = null; assigned = ''; refresh(); },
+      snapshot() {
+        if (!enabled()) return [];
+        refresh();
+        if ([...rows.values()].some(row => row.pending)) { kit().toast(loading(), 'bad'); return null; }
+        if (problem >= 0) { focusIssue(); kit().toast(reviewText(), 'bad'); return null; }
+        return codes();
+      },
+    };
+  }
+
+  // Show a temporary step inside the current dialog. Returning must preserve
+  // the original gallery page, form values and scroll position.
+  function panel(actor, title, content) {
+    const modal = document.querySelector('#glModal .gl-modal');
+    if (!modal || !active(modal, actor) || modal.querySelector('.gcp-panel')) return null;
+    const body = modal.querySelector('.gl-modal-body');
+    const wrap = document.createElement('section');
+    wrap.className = 'gl-modal-body gcp-panel';
+    wrap.setAttribute('translate', 'no');
+    wrap.innerHTML = '<div class="gcp-header"><h3>' + esc(title) + '</h3><button type="button" class="btn small-btn" data-photo-back>' +
+      txt('گەڕانەوە', 'رجوع', 'Back') + '</button></div>' + content;
+    const pos = modal.scrollTop, before = document.activeElement;
+    body.hidden = true;
+    modal.appendChild(wrap);
+    modal.scrollTop = 0;
+    wrap.querySelector('[data-photo-back]').focus({ preventScroll: true });
+    const stop = new AbortController();
+    const watcher = new MutationObserver(() => { if (!wrap.isConnected) close(); });
+    watcher.observe(document.body, { childList: true });
+    const current = () => !stop.signal.aborted && active(wrap, actor);
+    function close() {
+      watcher.disconnect();
+      stop.abort();
+      wrap.remove();
+      body.hidden = false;
+      if (before?.isConnected) before.focus?.({ preventScroll: true });
+      modal.scrollTop = pos;
+    }
+    wrap.querySelector('[data-photo-back]').addEventListener('click', close);
+    modal.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+    }, { signal: stop.signal });
+    return { wrap, signal: stop.signal, current, close };
+  }
+
+  const unavailable = () => txt('وێنەکان بە تەواوی نەهاتن. نوێی بکەرەوە.', 'لم تكتمل الصور. أعد التحميل.', 'Some photos are unavailable. Refresh the line.');
+  const stageInfo = (r, stage) => {
+    const key = stage === 'origin' ? 'dubai' : 'erbil';
+    const links = r.photo_map?.[stage] || [], urls = r[key + '_photos'] || [];
+    const count = Number(r.item[key + '_photo_count'] ?? urls.length);
+    if (urls.length !== count || links.length !== count) throw Error(unavailable());
+    return urls.map((url, i) => {
+      const link = links[i];
+      if (link.index !== i || !url) throw Error(unavailable());
+      return { url, stage, tracking: link.tracking || '', booked: link.booked === true, index: i };
+    });
+  };
+  async function reloadItem(r, actor) {
+    const fresh = await kit().api('?view=item&id=' + encodeURIComponent(r.item.id) + '&photo_map=1', { actorId: actor });
+    if (fresh.item?.id !== r.item.id || fresh.item.load_id !== r.item.load_id ||
+      fresh.item.directory_customer_id !== r.item.directory_customer_id || fresh.item.gc_code !== r.item.gc_code ||
+      fresh.item.customer_label !== r.item.customer_label || fresh.item.updated_at !== r.item.updated_at ||
+      (fresh.customer?.id || '') !== (r.customer?.id || '') ||
+      (fresh.customer?.whatsapp_phone || '') !== (r.customer?.whatsapp_phone || '')) throw Error(unavailable());
+    return fresh;
+  }
+
+  async function imageFile(row, signal) {
+    if (row.file) return row.file;
+    const res = await fetch(row.url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+    if (!res.ok) throw Error('image');
+    const blob = await res.blob();
+    if (!blob.size || blob.size > 12 * 1024 * 1024 || !/^image\/(jpe?g|webp|png|heic|heif)$/i.test(blob.type)) throw Error('image');
+    return new File([blob], 'photo', { type: blob.type });
+  }
+
+  // Caption a new JPEG below the original pixels. Some share targets discard
+  // the accompanying text, or shuffle images without preserving filenames.
+  async function caption(row, n, count, gc, signal) {
+    const file = await imageFile(row, signal);
+    if (signal.aborted) throw Error('cancel');
+    const source = URL.createObjectURL(file);
+    const image = new Image(), canvas = document.createElement('canvas');
+    try {
+      await new Promise((resolve, reject) => {
+        image.onload = resolve; image.onerror = reject; image.src = source;
+      });
+      if (signal.aborted || !image.naturalWidth || !image.naturalHeight) throw Error('image');
+      const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+      const w = Math.round(image.naturalWidth * scale), h = Math.round(image.naturalHeight * scale);
+      const width = canvas.width = Math.max(760, w), band = Math.round(width * 0.139);
+      canvas.height = h + band;
+      const ctx = canvas.getContext('2d', { alpha: false });
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, width, h);
+      ctx.drawImage(image, Math.round((width - w) / 2), 0, w, h);
+      ctx.fillStyle = '#08253a'; ctx.fillRect(0, h, width, band);
+      ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.font = 'bold ' + Math.round(width * .025) + 'px sans-serif';
+      ctx.fillStyle = '#87eee2';
+      ctx.fillText('GLOBALL CLOUD' + (gc ? '     ' + gc : ''), width * .032, h + band * .26, width * .72);
+      ctx.textAlign = 'right';
+      ctx.fillText(n + ' / ' + count, width * .968, h + band * .26);
+      ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+      ctx.font = 'bold ' + Math.round(width * .054) + 'px monospace';
+      const code = row.tracking || '';
+      ctx.fillText(code || '—', width / 2, h + band * .67, width * .94);
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .88));
+      if (!jpeg?.size) throw Error('image');
+      return new File([jpeg], 'Globall-' + String(n).padStart(4, '0') +
+        (code ? '-' + code.replace(/[^A-Z0-9_-]/g, '_') : '') + '.jpg', { type: 'image/jpeg' });
+    } finally {
+      canvas.width = canvas.height = 0;
+      URL.revokeObjectURL(source);
+    }
+  }
+  function pdfFile(rows, signal, from, total) {
+    return new Promise((resolve, reject) => {
+      const worker = new Worker('/app/cargo-photos-pdf-worker.js?v=20261230-photos-1');
+      const timer = setTimeout(fail, 60000);
+      function stop() {
+        worker.terminate(); clearTimeout(timer);
+        signal.removeEventListener('abort', fail);
+      }
+      function fail() { stop(); reject(Error('pdf')); }
+      worker.onmessage = ({ data }) => {
+        if (!data?.file?.size || data.file.type !== 'application/pdf') return fail();
+        stop();
+        resolve(new File([data.file], 'Globall-' + (from + 1) + '-' + (from + rows.length) + '.pdf', { type: 'application/pdf' }));
+      };
+      worker.onerror = worker.onmessageerror = fail;
+      signal.addEventListener('abort', fail, { once: true });
+      try { worker.postMessage({ rows, from, total }); } catch { fail(); }
+    });
+  }
+  function listText(text, rows) {
+    const distinct = [...new Set(rows.map(row => row.tracking).filter(Boolean))];
+    const included = new Set(String(text || '').split(/[^A-Z0-9._\/-]+/));
+    const extra = distinct.filter(code => !included.has(code));
+    return [text, extra.length && (trackingText() + '\n' + extra.join('\n'))].filter(Boolean).join('\n\n');
+  }
+
+  function recipient(customer, item) {
+    const name = customer?.name || item?.customer_label || '', gc = customer?.gc_code || item?.gc_code || '';
+    return '<div class="gcp-recipient"><bdi>' + esc(name) + '</bdi> <bdi dir="ltr">' + esc(gc) + '</bdi>' +
+      (customer?.whatsapp_phone ? '<small dir="ltr">' + esc(customer.whatsapp_phone) + '</small>' : '') + '</div>';
+  }
+
+  // A second, explicit tap is necessary on iOS after async downloads.
+  // The cursor only moves after the operator chooses the next group.
+  function share({ actor, item, customer, text = '', rows, source, stage, select }) {
+    const ui = panel(actor, txt('وێنە و تراک نەمبەر', 'الصور وأرقام التتبع', 'Photos and tracking'), recipient(customer, item) +
+      '<small>' + txt('لە لیستی هاوبەشکردندا واتساپ هەڵبژێرە و ناوی کڕیار بپشکنە.', 'اختر واتساب من قائمة المشاركة وتحقق من اسم العميل.', 'Choose WhatsApp in the share sheet and check the recipient.') +
+      '</small><div class="gcp-batch" role="status"></div><progress max="1" value="0"></progress>' +
+      '<div class="gcp-samples"></div><div class="gcp-share-actions">' +
+      '<button type="button" class="btn primary" data-files hidden></button>' +
+      '<button type="button" class="btn" data-pdf hidden>' + txt('ئامادەکردنی PDF', 'تجهيز PDF', 'Prepare PDF') + '</button>' +
+      '<a class="btn" data-download hidden>PDF</a><button type="button" class="btn" data-pdf-share hidden>' + txt('هاوبەشکردنی PDF', 'مشاركة PDF', 'Share PDF') + '</button>' +
+      '<button type="button" class="btn" data-smaller hidden>' + txt('کۆمەڵی بچووکتر', 'دفعة أصغر', 'Smaller batch') + '</button>' +
+      '<button type="button" class="btn" data-retry hidden>' + txt('دووبارە هەوڵدان', 'إعادة المحاولة', 'Retry') + '</button>' +
+      '<button type="button" class="btn primary" data-next-group hidden></button></div>' +
+      '<div class="gcp-note" role="alert"></div><details hidden><summary>' +
+      txt('دەق و ژمارەکان', 'النص والأرقام', 'Text and numbers') +
+      '</summary><div class="gl-wa"></div><div class="actions"><button type="button" class="btn" data-copy-group>' +
+      txt('کۆپی', 'نسخ', 'Copy') + '</button><a data-text-group class="btn" target="_blank" rel="noopener noreferrer">' +
+      txt('تەنها دەق لە واتساپ', 'النص فقط في واتساب', 'WhatsApp text only') + '</a></div></details>');
+    if (!ui) return;
+    const { wrap, signal, current } = ui;
+    const $ = s => wrap.querySelector(s);
+    const status = $('.gcp-batch'), note = $('.gcp-note'), meter = $('progress'), samples = $('.gcp-samples');
+    const send = $('[data-files]'), pdf = $('[data-pdf]'), download = $('[data-download]'), sendPdf = $('[data-pdf-share]');
+    const retry = $('[data-retry]'), smaller = $('[data-smaller]'), next = $('[data-next-group]');
+    const urls = [];
+    let at = 0, max = 25, prepared = [], doc = null, busy = false, message = '', step = 0;
+    const revoke = () => { urls.splice(0).forEach(url => URL.revokeObjectURL(url)); };
+    const localUrl = file => { const url = URL.createObjectURL(file); urls.push(url); return url; };
+    signal.addEventListener('abort', () => { revoke(); prepared = []; doc = null; }, { once: true });
+    function supports(files) {
+      if (!files.length || typeof navigator.share !== 'function') return false;
+      try { return navigator.canShare?.({ files }) === true; } catch { return false; }
+    }
+    const group = n => (at + 1) + '–' + (at + n) + ' / ' + rows.length;
+    const ready = () => {
+      const files = prepared.map(p => p.file);
+      let count = files.length;
+      while (count && !supports(files.slice(0, count))) count--;
+      if (count && count < prepared.length) {
+        // Once we know the device's limit, don't download the same tail
+        // for every remaining group on a metered connection.
+        max = count;
+        prepared = prepared.slice(0, count);
+      }
+      status.textContent = txt('وێنە', 'الصور', 'Photos') + '  \u2066' + group(prepared.length) + '\u2069';
+      meter.value = meter.max;
+      const missing = prepared.filter(p => !p.tracking).length;
+      note.textContent = [
+        missing ? missing + ' ' + txt('وێنە تراک نەمبەریان نییە. بۆ زیادکردن بگەڕێوە بۆ وێنەکان.', 'صورة بلا رقم. ارجع إلى الصور لإضافة الأرقام.', 'without tracking. Go back to the gallery to add numbers.') : '',
+        !count ? txt('ئەم وێبگەڕە ناتوانێت فایل هاوبەش بکات. PDF دابگرە و لە واتساپ هاوپێچی بکە.', 'حمّل PDF وأرفقه في واتساب. هذا المتصفح لا يدعم مشاركة الملفات.', 'This browser cannot share files. Download the PDF and attach it in WhatsApp.') : '',
+        at + prepared.length < rows.length ? txt('دوای ناردن، کۆمەڵی دواتر ئامادە بکە.', 'جهّز الدفعة التالية بعد الإرسال.', 'After sharing, prepare the next group.') : '',
+      ].filter(Boolean).join(' ');
+      for (const p of prepared) {
+        const img = document.createElement('img');
+        img.src = localUrl(p.file); img.alt = p.tracking || p.file.name; img.loading = 'lazy';
+        samples.appendChild(img);
+      }
+      send.hidden = !count; send.textContent = txt('ناردن بۆ واتساپ', 'إرسال عبر واتساب', 'Share to WhatsApp') + ' (' + count + ')';
+      pdf.hidden = false;
+      smaller.hidden = prepared.length <= 1;
+      message = listText(text, prepared);
+      $('.gl-wa').textContent = message;
+      $('details').hidden = !message;
+      const link = $('[data-text-group]');
+      link.hidden = message.length > 1500;
+      if (!link.hidden) link.href = kit().waLink(customer?.whatsapp_phone, message);
+    };
+    async function prepare() {
+      if (busy || !current()) return;
+      busy = true; prepared = []; doc = null; step = 0;
+      revoke(); samples.replaceChildren();
+      note.textContent = ''; meter.value = 0;
+      for (const button of [send, pdf, download, sendPdf, retry, next, smaller, $('details')]) button.hidden = true;
+      status.textContent = txt('ئامادەکردنی وێنەکان…', 'تجهيز الصور…', 'Preparing photos…');
+      try {
+        if (source) {
+          const fresh = await reloadItem(source, actor);
+          if (!current()) return;
+          rows = (stage ? [stage] : ['origin', 'erbil']).flatMap(s => stageInfo(fresh, s));
+          if (select) {
+            rows = rows.filter(p => select.has(p.tracking));
+            if (new Set(rows.map(p => p.tracking)).size !== select.size) throw Error(unavailable());
+          }
+          text = text || fresh.whatsapp_text || '';
+        }
+        if (!rows?.length || at >= rows.length) throw Error(unavailable());
+        let bytes = 0;
+        meter.max = Math.min(max, rows.length - at);
+        for (let i = at; i < Math.min(at + max, rows.length); i++) {
+          if (!current()) return;
+          const row = rows[i];
+          status.textContent = txt('ئامادەکردن', 'تجهيز', 'Preparing') + ' ' + (i + 1) + ' / ' + rows.length;
+          const file = await caption(row, i + 1, rows.length, customer?.gc_code || item?.gc_code, signal);
+          if (!current()) return;
+          if (prepared.length && bytes + file.size > 24 * 1024 * 1024) break;
+          prepared.push({ file, tracking: row.tracking }); bytes += file.size;
+          meter.value = prepared.length;
+        }
+        ready();
+      } catch {
+        if (!current()) return;
+        note.textContent = unavailable();
+        retry.hidden = false;
+      } finally { busy = false; }
+    }
+    function advanceAfter(n) {
+      step = n;
+      next.hidden = at + n >= rows.length;
+      next.textContent = txt('کۆمەڵی دواتر', 'الدفعة التالية', 'Next group') + ' · ' + (at + n + 1) + ' / ' + rows.length;
+      note.textContent = next.hidden ? txt('هەموو وێنەکان ئامادەکران. لە واتساپ ناردنەکە بپشکنە.', 'جميع الصور جاهزة. تحقق من الإرسال في واتساب.', 'All photos prepared. Check delivery in WhatsApp.') : '';
+    }
+    async function shareNow(files) {
+      if (busy || !current() || !files.length || !supports(files)) return;
+      busy = true;
+      try {
+        const payload = { files };
+        // Avoid a plain-text-only share on platforms that reject combined payloads.
+        if (message && message.length <= 950) {
+          try { if (navigator.canShare({ files, text: message })) payload.text = message; }
+          catch { /* Some phones only support file checks. The number is on every image. */ }
+        }
+        await navigator.share(payload);
+        if (current()) advanceAfter(prepared.length);
+      } catch (error) {
+        if (current() && error?.name !== 'AbortError') note.textContent = txt('هاوبەشکردن سەرنەکەوت. کۆمەڵێکی بچووکتر یان PDF هەڵبژێرە.', 'جرّب دفعة أصغر أو PDF.', 'Sharing failed. Try a smaller group or PDF.');
+      } finally { busy = false; }
+    }
+    send.addEventListener('click', () => shareNow(prepared.map(p => p.file)));
+    retry.addEventListener('click', prepare);
+    smaller.addEventListener('click', () => {
+      if (busy) return;
+      max = Math.max(1, Math.floor(prepared.length / 2)); prepare();
+    });
+    next.addEventListener('click', () => { if (!busy && step) { at += step; prepare(); } });
+    $('[data-copy-group]').addEventListener('click', () => { if (current()) kit().copy(message); });
+    pdf.addEventListener('click', async () => {
+      if (busy || !current()) return;
+      busy = true; pdf.disabled = true;
+      try {
+        doc = await pdfFile(prepared, signal, at, rows.length);
+        if (!current()) return;
+        download.href = localUrl(doc); download.download = doc.name; download.hidden = false;
+        download.textContent = txt('داگرتنی PDF', 'تنزيل PDF', 'Download PDF') + ' (' + prepared.length + ')';
+        pdf.hidden = true; sendPdf.hidden = !supports([doc]);
+      } catch {
+        if (current()) note.textContent = txt('PDF ئامادە نەبوو. دووبارە هەوڵ بدە.', 'تعذر إنشاء PDF. حاول مجدداً.', 'Could not create the PDF. Please retry.');
+      } finally { busy = false; pdf.disabled = false; }
+    });
+    sendPdf.addEventListener('click', () => { if (doc) shareNow([doc]); });
+    download.addEventListener('click', e => { if (!current() || !doc) e.preventDefault(); else advanceAfter(prepared.length); });
+    prepare();
+  }
+
+  async function review({ source, actor, stage, done }) {
+    const ui = panel(actor, txt('تراک نەمبەری وێنەکان', 'تتبع الصور', 'Photo tracking'), recipient(source.customer, source.item) +
+      '<small>' + txt('ژمارەی سەر وێنەکان بپشکنە. پارچە، کارتۆن و حیساب ناگۆڕێن.', 'راجع أرقام الصور. لن تتغير الكميات أو الحساب.', 'Review photo numbers. Quantities and charges stay unchanged.') +
+      '</small><button class="btn" type="button" data-batch-read disabled>' +
+      txt('خوێندنەوەی وێنە بێ ژمارەکان', 'قراءة الصور بلا رقم', 'Scan unassigned photos') +
+      '</button><span data-review-progress role="status"></span><div class="gcp-edit-grid"></div>' +
+      '<div class="actions" data-review-pages></div><div class="modal-foot"><button class="btn primary" type="button" data-save-links disabled>' +
+      txt('پاشەکەوتکردنی ژمارەکان', 'حفظ الأرقام', 'Save numbers') + '</button></div>');
+    if (!ui) return;
+    const { wrap, current, close, signal } = ui, $ = s => wrap.querySelector(s);
+    const grid = $('.gcp-edit-grid'), scan = $('[data-batch-read]'), save = $('[data-save-links]'), status = $('[data-review-progress]');
+    const error = e => { if (current()) status.textContent = e?.message === unavailable() ? unavailable() : kit().kuError(e.message); };
+    const pageSize = 12;
+    let rows, first = 0, busy = false;
+    const update = () => {
+      if (!current()) return;
+      save.disabled = busy || !rows.some(r => r.code !== r.tracking);
+      scan.disabled = busy || !rows.some(r => !r.code && !r.booked);
+      grid.querySelectorAll('[data-photo-code]').forEach(field => {
+        const row = rows[field.dataset.photoCode];
+        const card = field.closest('.gcp-waybill');
+        if (field !== document.activeElement) field.value = row.code;
+        field.disabled = busy;
+        const retry = card.querySelector('[data-read-code]');
+        if (retry) retry.disabled = busy;
+        const approve = card.querySelector('[data-confirm-code]');
+        if (approve) approve.hidden = busy || !row.check || !row.code || row.conflict;
+        card.querySelector('small').textContent = row.conflict ? wrongText() : row.multiple ? multiText() :
+          row.check ? reviewText() : row.booked ? txt('تۆمارکراوی پارسێل', 'مسجل للطرد', 'Registered parcel') :
+            row.code ? '✓' : missingText();
+        card.classList.toggle('gcp-warn', Boolean(row.conflict || row.multiple || row.check));
+      });
+      if (!busy) status.textContent = rows.filter(r => r.code).length + ' / ' + rows.length;
+    };
+    const show = start => {
+      first = start;
+      const end = Math.min(rows.length, first + pageSize);
+      grid.innerHTML = rows.slice(first, end).map((row, i) => '<div class="gcp-photo-row"><a href="' + esc(row.url) +
+        '" class="photo" target="_blank" rel="noopener noreferrer"><img alt="' + (first + i + 1) + '" loading="lazy" src="' + esc(row.url) +
+        '"></a>' + inputHtml(first + i, row.code, row.booked) + '</div>').join('');
+      $('[data-review-pages]').innerHTML = '<button type="button" class="btn small-btn" data-back-page' + (!first ? ' disabled' : '') + '>' +
+        txt('پێشوو','السابق','Previous') + '</button><bdi>' + (first + 1) + '–' + end + ' / ' + rows.length +
+        '</bdi><button type="button" class="btn small-btn" data-forward-page' + (end === rows.length ? ' disabled' : '') + '>' +
+        txt('دواتر','التالي','Next') + '</button>';
+      $('[data-back-page]').onclick = () => show(first - pageSize);
+      $('[data-forward-page]').onclick = () => show(end);
+      update();
+    };
+    async function read(list, full) {
+      if (busy || !current()) return;
+      busy = true; update();
+      let failures = 0;
+      try {
+        for (let i = 0; i < list.length; ++i) {
+          if (!current()) return;
+          status.textContent = loading() + ' ' + (i + 1) + ' / ' + list.length;
+          const row = list[i];
+          if (row.booked) continue;
+          try {
+            const file = await imageFile(row, signal);
+            const out = await readOne(file, current, full, list.length <= 24);
+            row.conflict = hasConflict(out, source.item.gc_code);
+            row.multiple = out.multiple;
+            if (out.code && !row.conflict && !row.multiple) {
+              row.code = out.code; row.check = out.check;
+            }
+          } catch { failures++; }
+          update();
+        }
+      } finally {
+        busy = false;
+        update();
+        if (current() && failures) status.textContent = unavailable();
+      }
+    }
+    try {
+      status.textContent = loading();
+      const fresh = await reloadItem(source, actor);
+      if (!current()) return;
+      rows = stageInfo(fresh, stage).map(row => ({ ...row, code: row.tracking }));
+      show(0);
+    } catch (e) { error(e); return; }
+    scan.addEventListener('click', () => read(rows.filter(r => !r.code && !r.booked), false));
+    grid.addEventListener('input', e => {
+      const row = rows[e.target.dataset.photoCode];
+      if (!row || row.booked || busy) return;
+      row.code = number(e.target.value); row.check = false; update();
+    });
+    grid.addEventListener('click', e => {
+      const button = e.target.closest('[data-read-code],[data-confirm-code]');
+      if (!button || busy) return;
+      const row = rows[button.dataset.readCode ?? button.dataset.confirmCode];
+      if (button.hasAttribute('data-read-code')) read([row], true);
+      else { row.check = false; update(); }
+    });
+    save.addEventListener('click', async () => {
+      if (!current() || busy) return;
+      const changes = rows.filter(r => r.code !== r.tracking);
+      const bad = changes.find(r => r.booked || (r.code && (!valid(r.code) || r.conflict || r.multiple || r.check)));
+      if (bad) {
+        show(Math.floor(bad.index / pageSize) * pageSize);
+        grid.querySelector('[data-photo-code="' + bad.index + '"]')?.focus();
+        status.textContent = reviewText();
+        return;
+      }
+      if (!changes.length) return;
+      busy = true; update();
+      try {
+        for (let offset = 0; offset < changes.length; offset += 1000) {
+          if (!current()) return;
+          await kit().post('tag_photos', { item_id: source.item.id, updated_at: source.item.updated_at,
+            customer_id: source.item.directory_customer_id ?? null, stage,
+            changes: changes.slice(offset, offset + 1000).map(row => ({
+              index: row.index, before: row.tracking || null, tracking: row.code || null,
+            })) }, actor);
+        }
+        if (!current()) return;
+        close();
+        kit().toast(txt('ژمارەکان پاشەکەوت کران.', 'تم حفظ الأرقام.', 'Numbers saved.'));
+        await done();
+      } catch (e) {
+        if (current()) { busy = false; update(); error(e); }
+        else if (active(document.body, actor)) kit().toast(unavailable(), 'bad');
+      }
+    });
+  }
+
+  // The live reader holds this exact exposure until onCode resolves.
+  // Copy it before the next frame. The journal only accepts bounded JPEGs.
+  async function capture(frame, photo) {
+    const canvas = document.createElement('canvas');
+    let url;
+    try {
+      let image = frame;
+      if (photo) {
+        image = new Image();
+        url = URL.createObjectURL(photo);
+        await new Promise((ok, fail) => { image.onload = ok; image.onerror = fail; image.src = url; });
+      }
+      if (!image?.width || !image.height) throw Error('image');
+      const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
+      canvas.width = Math.round(image.width * scale); canvas.height = Math.round(image.height * scale);
+      const ctx = canvas.getContext('2d', { alpha: false });
+      ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .84));
+      if (!jpeg?.size || jpeg.size > 2500000) throw Error('image');
+      return new File([jpeg], 'label.jpg', { type: 'image/jpeg' });
+    } finally {
+      canvas.width = canvas.height = 0;
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+  window.gcCargoPhotos = Object.freeze({ intake, share, review, listText, capture });
+})();
