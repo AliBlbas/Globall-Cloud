@@ -1,11 +1,9 @@
-// Playwright + bwip-js. Real Code128 decoding and JPEG/PDF exports. No
+// Playwright + the bundled barcode printer. Real Code128 decoding and JPEG/PDF exports. No
 // real account, object URL, upload or device share can leave this harness.
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { writeFile } from 'node:fs/promises';
 import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
-const bwip = createRequire(import.meta.url)(process.env.BWIP_JS_PACKAGE || 'bwip-js');
 const loadId = '7a1f0000-0000-4000-8000-000000000054';
 const id = '00000000-0000-4000-8000-000000000953';
 const customer = { id: '00000000-0000-4000-8000-000000000340', gc_code:'GC-340', name:'Test customer', is_active:true, has_account:true };
@@ -14,8 +12,6 @@ const item = {id,load_id:loadId,directory_customer_id:customer.id,gc_code:custom
 const numbers = Array.from({length:20},(_,i)=>'JTE30000000'+String(i+1).padStart(4,'0'));
 numbers[3]='49000000000027';
 numbers[4]='50079547782174';
-const labels = await Promise.all(numbers.map(async (text,i) => ({name:'label-'+i+'.png',mimeType:'image/png',
-  buffer:await bwip.toBuffer({bcid:'code128',text,scale:3,padding:18,backgroundcolor:'ffffff',includetext:true})})));
 const browser = await launchStaffBrowser();
 const overrides = {
   'fn:cargo-loads': (url,req) => {
@@ -28,6 +24,13 @@ const overrides = {
 try {
   const { page, errors } = await staffPage(browser,{tab:'loads-dubai',width:390,overrides});
   page.setDefaultTimeout(20000);
+  const printed = await page.evaluate(codes => codes.map(code => {
+    const label = document.createElement('canvas');
+    JsBarcode(label, code, {format:'CODE128', width:3, height:155, margin:35, fontSize:26});
+    return label.toDataURL().split(',')[1];
+  }), numbers);
+  const labels = printed.map((base64,i)=>({name:'label-'+i+'.png',mimeType:'image/png',
+    buffer:Buffer.from(base64,'base64')}));
   await page.route('**/__photo_fixture/*', route => {
     const index=Number(new URL(route.request().url()).pathname.split('/').at(-1));
     return route.fulfill({status:200,contentType:'image/png',body:labels[index].buffer});

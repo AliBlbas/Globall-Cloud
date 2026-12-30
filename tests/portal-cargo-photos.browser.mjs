@@ -1,6 +1,6 @@
 // Private gallery uses the current customer session and server-owned URLs.
 import assert from 'node:assert/strict';
-import {launchStaffBrowser,onlySiteGet} from './harness/staff-page.mjs';
+import {launchStaffBrowser,onlySiteGet,setSiteLanguage} from './harness/staff-page.mjs';
 import {customerPayload,seedSession,installMocks} from './harness/mock-supabase.mjs';
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const browser = await launchStaffBrowser();
@@ -53,6 +53,14 @@ try {
   await row.locator('[data-goods-gallery][data-page="24"]').waitFor();
   assert.deepEqual(await cards.locator('bdi').allTextContents(),codes.slice(24));
   assert.deepEqual(requests,[{item,skip:0},{item,skip:0},{item,skip:24}]);
+  for (const [language, heading, previous] of [
+    ['en','Photos and tracking','Previous'], ['ar','الصور وأرقام التتبع','السابق'], ['ckb','وێنە و تراک نەمبەر','پێشوو'],
+  ]) {
+    await setSiteLanguage(page,language);
+    await row.locator('[data-gallery-status]').filter({hasText:heading}).waitFor();
+    assert.equal(await row.locator('.cargo-photo-codes + .actions button').first().textContent(),previous);
+    assert.deepEqual(await cards.locator('bdi').allTextContents(),codes.slice(0,24),'tracking stays unchanged in '+language);
+  }
   assert.deepEqual(errors,[]);
   console.log('PASS authenticated customer opens 28 photos with codes, retry after a failed read, correct pages and no owner or path in request');
 } finally {await browser.close();}

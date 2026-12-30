@@ -1648,7 +1648,7 @@
     const goodsHtml = cargoPhotos(line.dubai_photos, line.dubai_photo_count, `وێنەکانی ${CARGO_ORIGIN[line.origin] || CARGO_ORIGIN.dubai}`)
       + cargoPhotos(line.erbil_photos, line.erbil_photo_count, 'وێنەکانی هەولێر');
     return (total ? fold(`photos/${line.id}`, 'camera', `${ct('وێنەکانی بار', 'صور الشحنة', 'Photos')} <bdi class="ltr">(${count(total)})</bdi>`,
-      (goods ? '<div data-goods-gallery="' + esc(line.id) + '" translate="no"><p class="fine" role="status" data-gallery-status></p>' +
+      (goods ? '<div data-goods-gallery="' + esc(line.id) + '"><p class="fine" role="status" data-gallery-status></p>' +
         '<button type="button" class="btn" data-gallery-retry hidden>' + ct('دووبارە هەوڵدان','إعادة المحاولة','Retry') +
         '</button><div data-gallery-body>' + goodsHtml + '</div></div>' : '')
       + cargoPhotos(line.delivery_photos, line.delivery_photo_count, 'وێنەی گەیاندن'), ' data-photos') : '')
