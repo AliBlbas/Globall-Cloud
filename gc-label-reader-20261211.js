@@ -1687,7 +1687,7 @@
     // A sorting sticker or shop reference may outlast the courier barcode
     // in the frame. Keep only the companions of the most recent waybill.
     const companions = new Set();
-    let waybill = '', seenAt = 0;
+    let waybill = '', companionsMissingSince = 0;
     const canvas = doc.createElement('canvas');
     const g = canvas.getContext('2d', { willReadFrequently: true });
 
@@ -1748,16 +1748,6 @@
     async function take(symbol, id) {
       const { code, format } = symbol;
       const now = Date.now();
-      if (parcels && symbol.rank >= 5) {
-        if (waybill !== code) { waybill = code; companions.clear(); }
-        for (const other of symbol.other) companions.add(other.code);
-        seenAt = now;
-      } else if (parcels && companions.has(code) && now - seenAt < 1500) {
-        // Already listed by onOther. A real waybill, even of the same
-        // spelling, is always handled by the higher-ranked branch above.
-        seenAt = now;
-        return;
-      }
       if (declined.has(code)) {
         const last = declined.get(code);
         declined.set(code, now);
@@ -1814,7 +1804,6 @@
       try { wanted = onCode ? await onCode(code, info) : true; }
       catch { wanted = 'retry'; }
       if (stopped) return;
-      if (parcels && symbol.rank >= 5) seenAt = Date.now();
       if (wanted === 'retry') {
         resumeAt = Date.now() + 600;
         setHint('هەموو لیبڵەکە لە چوارچێوەکەدا دابنێ و دووبارە سکان بکە.');
@@ -2015,6 +2004,24 @@
         return;
       }
       if (symbol.other.length && onOther) onOther(symbol.other);
+      // A slow decoder is not evidence that a sorting QR left the
+      // picture. Only full reads can establish that the label is gone.
+      // A real waybill always wins, even if it spells the same number.
+      if (parcels && symbol.rank >= 5) {
+        if (waybill !== symbol.code) { waybill = symbol.code; companions.clear(); }
+        for (const other of symbol.other) companions.add(other.code);
+        companionsMissingSince = 0;
+      } else if (companions.size) {
+        if (companions.has(symbol.code)) {
+          companionsMissingSince = 0;
+          firstRead = null;
+          restOnLabel();
+          return;
+        }
+        if (symbol.other.some(other => companions.has(other.code))) companionsMissingSince = 0;
+        else if (!companionsMissingSince) companionsMissingSince = Date.now();
+        else if (Date.now() - companionsMissingSince >= 900) companions.clear();
+      }
       if (!symbol.code) {
         if (firstRead && Date.now() - firstRead.at > 1500) firstRead = null;
         if (waybillOnly && symbol.gcCodes.length) {
@@ -2151,6 +2158,8 @@
       revision++;
       clearTimeout(resumeTimer);
       firstRead = null;
+      companions.clear();
+      companionsMissingSince = 0;
       restPixels = null;
       requireFull = false;
       // Do not process the last frame presented before leaving the tab.
