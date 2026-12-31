@@ -198,6 +198,27 @@
     const codes = [...new Set([...exact, ...parsed.gc, ...parsed.loose])];
     return { codes, certain: codes.length === 1 && exact.includes(codes[0]) };
   }
+  // A slanted last digit may sit just beyond the OCR word box. Tesseract
+  // can still report high confidence in that shorter code. A vertical ink
+  // stroke beside the word warrants review, never guessing the missing digit.
+  function adjacentInk(area, box) {
+    const { bytes, width, height } = area;
+    if (!bytes) return false;
+    const h = box.y1 - box.y0;
+    const end = Math.min(width, box.x1 + Math.max(3, Math.ceil(h * 0.24)));
+    const offset = bytes.length - width * height; // skip PGM header
+    let prev = false;
+    for (let x = box.x1; x < end; x++) {
+      let dark = 0;
+      for (let y = box.y0; y < box.y1; y++) {
+        if (bytes[offset + y * width + x] < 140) dark++;
+      }
+      const stroke = dark >= Math.max(3, h * 0.35);
+      if (stroke && prev) return true;
+      prev = stroke;
+    }
+    return false;
+  }
   // OCR may return "[GC-244]," as one word, or "GC", "-", "244" as
   // separate words. Only literal letters and digits on one line can verify
   // the code. A name, a guessed digit or a number from another column cannot.
@@ -223,6 +244,7 @@
               || first.y1 <= last.y0 || first.y0 >= last.y1)) continue;
           const next = words[j + 1];
           if (next && /^\d/.test(tokens[j + 1]) && (!next.bbox || next.bbox.x0 - last.x1 < height * 0.7)) continue;
+          if (adjacentInk(area, last)) continue;
           const score = Math.min(words[i].confidence, words[j].confidence);
           if (Number.isFinite(score)) best = Math.max(best, score);
         }
@@ -980,6 +1002,14 @@
         tilt = Math.atan(dx / dy);
       }
     }
+    // For a thin decoder slice the two end points can be several degrees
+    // off. Level the text from the label's edges before masking the bars.
+    // Keep the original exposure for both the stored photo and the waybill.
+    const thin = numeric && !longLabel && corners?.length === 4 &&
+      guideHeight < Math.abs(corners[1][0] - corners[0][0]) * 0.35;
+    const edges = thin ? labelAngle(view) : 0;
+    const levelByEdges = edges && Math.abs(edges) < Math.PI / 6;
+    if (levelByEdges) tilt = edges;
     // Hide the bars in the OCR copy only. Large groups of bars can cause
     // the text engine to overlook the much smaller printed GC.
     ctx.fillStyle = '#fff';
@@ -992,6 +1022,7 @@
     let rows = [];
     if (longLabel) ({ rows, tilt } = recipientPasses(view, corners, tilt));
     const portrait = view.height > view.width;
+    let above;
     let crop = portrait ? [0.04, 0.29, 0.84, 0.17] : [0.04, 0.20, 0.9, 0.22];
     if (corners?.length === 4 && /^(?:code_|itf|codabar)/.test(symbol.format)) {
       const [a, b, c] = corners;
@@ -1001,6 +1032,11 @@
       const yOffset = (a[1] + c[1] - view.height) / 2;
       const y = 0.5 + (yOffset * Math.cos(tilt) - xOffset * Math.sin(tilt)) / view.height;
       const width = Math.hypot(b[0] - a[0], b[1] - a[1]) / view.height;
+      if (levelByEdges && y > 0.15) {
+        // Include the recipient strip just above a single central barcode.
+        const top = Math.max(0, y - 0.32);
+        above = [0.03, top, 0.94, y - top - 0.06];
+      }
       if (numeric && width > 0.09) {
         const mid = y + (y < 0.5 ? 0.74 : -2.22) * width;
         const delta = Math.min(0.16, Math.max(0.05, width * 0.31));
@@ -1018,6 +1054,7 @@
       // step when the enlarged strip was blank or already conclusive.
       passes.push({ image: view, crop, maxSide: 1200, enlarge: 1.85, psm: '11', confirmOnly: true });
     }
+    if (above) passes.push({ image: view, crop: above, maxSide: 1450, psm: '6' });
     passes.push({ image: view, maxSide: 1750, psm: '11' });
     for (const pass of passes) if (pass.image === view) pass.tilt = tilt;
     return { view, passes, original: image };
@@ -1778,7 +1815,13 @@
       if (wanted === false || wanted === 'skip') {
         declined.set(code, Date.now());
         if (!secondary) restOnLabel();
-        if (!secondary) { flash('again'); setHint('تۆمار نەکرا. پارسێلی دواتر پیشان بدە.'); }
+        if (!secondary) {
+          flash('again');
+          // A full photo batch needs to be closed before the next parcel.
+          // Keep the rejected number visible with the operator's warning.
+          setHint(replyTone === 'warn' || replyTone === 'bad'
+            ? code + ' — تۆمار نەکرا' : 'تۆمار نەکرا. پارسێلی دواتر پیشان بدە.');
+        }
         return;
       }
       sent.add(code); lastSeen.set(code, Date.now());

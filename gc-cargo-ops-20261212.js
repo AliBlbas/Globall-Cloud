@@ -2315,8 +2315,9 @@
       try {
         const out = await reader().scan({ verify: async (code) => { try { return (await kit.api('?view=customer&code=' + encodeURIComponent(code) + '&intake=1')).customer || null; } catch { return null; } } });
         if (!out || started || closed || finished || !m.isConnected) return;
-        // A first photo can select an empty field but never replace a choice.
-        if (out.gc && !nocode() && !gc.value.trim() && !(out.gcCodes?.length > 1)) {
+        // A first photo can fill an empty field only from a clear, single GC.
+        const clearGC = out.gc && out.gcCertain === true && out.gcMethod !== 'ocr-loose' && !(out.gcCodes?.length > 1);
+        if (clearGC && !nocode() && !gc.value.trim()) {
           gc.value = out.gc;
           const note = out.nameMatch ? ' <span class="pill mint">✓ ناوی سەر لیبڵ دەگونجێت</span>' : (out.gcMethod === 'ocr-loose' ? ' <span class="pill warn">کۆدەکە تێکەڵ نووسرابوو؛ ناوەکە بپشکنە</span>' : '');
           if (out.gcVerified && out.customer) { ++lookupSeq; clearTimeout(timer); showCustomer(out.customer, note); } else await lookup(note);
@@ -2335,7 +2336,7 @@
         if (!ready()) {
           // The parcel number waits on screen; it is received once the customer is chosen.
           drawQueue();
-          const why = owner() ? 'جۆری کاڵا بنووسە.' : out.gc ? 'ئەم کۆدە نەدۆزرایەوە؛ کۆدی کڕیار بنووسە.' : 'کۆدی GC نەخوێندرایەوە؛ بە دەست بینووسە.';
+          const why = owner() ? 'جۆری کاڵا بنووسە.' : clearGC ? 'ئەم کۆدە نەدۆزرایەوە؛ کۆدی کڕیار بنووسە.' : 'کۆدی GC نەخوێندرایەوە؛ بە دەست بینووسە.';
           kit.toast(why + (photo.size ? ' پاشان پارسێلی وێنەکە تۆمار بکە.' : ''), 'bad');
           (owner() ? typeIn : gc).focus();
           return;

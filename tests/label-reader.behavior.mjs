@@ -191,7 +191,7 @@ check('a lowercase recipient code stays separate from an adjacent order suffix a
   && !reader.gcEvidence('9c-340 TEST-712').certain && !reader.gcEvidence('6c-340 TEST-712').certain)
 // Build the word boxes Tesseract supplies alongside the plain text. A
 // confidence value on the rest of the address cannot stand in for the GC.
-function observePrint(tokens, { scores = [], width = 500, height = 100, gap = 4, split = false } = {}, state = reader.printEvidence()) {
+function observePrint(tokens, { scores = [], width = 500, height = 100, gap = 4, split = false, bytes } = {}, state = reader.printEvidence()) {
   let x = 16
   const words = tokens.map((text, i) => {
     const x0 = x, x1 = x0 + 10 * text.length
@@ -200,7 +200,7 @@ function observePrint(tokens, { scores = [], width = 500, height = 100, gap = 4,
   })
   const lines = split ? words.map(w => ({ words: [w] })) : [{ words }]
   const text = tokens.join(' ')
-  state.observe({ text, blocks: [{ paragraphs: [{ lines }] }] }, { width, height }, reader.gcEvidence(text))
+  state.observe({ text, blocks: [{ paragraphs: [{ lines }] }] }, { width, height, bytes }, reader.gcEvidence(text))
   return state
 }
 const clears244 = (tokens, opts) => observePrint(tokens, opts).clear.has('GC-244')
@@ -215,6 +215,25 @@ check('the full code must be on one line, in one column, inside the crop',
   && !clears244(['GC-244'], { width: 77 }) && !clears244(['GC-244'], { height: 33 }))
 check('clear customer name or adjacent text alone cannot confirm the print',
   !clears244(['GC-', '244', 'TEST'], { scores: [90, 37, 99] }) && !clears244(['GC', '244'], { scores: [21, 99] }))
+// At an angle, OCR can omit the final 0 of GC-340 while assigning high
+// confidence to GC-34. The retained grayscale image still shows a stroke.
+{
+  const pgm = new Uint8Array(15 + 500 * 100).fill(255)
+  const mark = (dx, n) => {
+    for (let y = 13; y < 13 + n; y++) {
+      const x = 15 + y * 500 + 16 + 'GC-34'.length * 10 + dx
+      pgm.fill(20, x, x + 2)
+    }
+  }
+  mark(2, 2)
+  mark(13, 15)
+  check('a speck or a separated word does not prevent a complete two-digit code',
+    observePrint(['GC-34'], { bytes: pgm }).clear.has('GC-34'))
+  mark(2, 15)
+  const clipped = observePrint(['GC-34'], { bytes: pgm, scores: [93] })
+  check('ink beside a clipped code prevents confident or repeated prefix confirmation',
+    !clipped.clear.size && !clipped.seen.size)
+}
 const medium = observePrint(['GC-244'], { scores: [55] })
 observePrint(['GC-244'], { scores: [55] }, medium)
 check('the same crop repeated is not independent confirmation', !medium.clear.size)

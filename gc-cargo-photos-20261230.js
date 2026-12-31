@@ -18,12 +18,23 @@
   const wrongText = () => txt('کۆدی کڕیار ناگونجێت. وێنەکە بپشکنە.', 'رمز العميل غير مطابق. تحقق من الصورة.', 'Customer code mismatch. Check this photo.');
   const multiText = () => txt('چەند بارکۆدێک هەیە. یەک لیبڵ وێنە بگرە.', 'أكثر من بوليصة. صوّر ملصقاً واحداً.', 'Multiple waybills. Photograph a single label.');
   const retryText = () => txt('خوێندنەوەی ژمارە', 'قراءة الرقم', 'Read number');
-  const reviewText = () => txt('ژمارەکە بپشکنە', 'راجع الرقم', 'Check number');
+  const needsReview = row => row.check || row.checkOwner;
+  const reviewText = row => row?.checkOwner
+    ? txt('کۆدی GC ناڕوونە. لەگەڵ لیبڵ بیپشکنە.', 'رمز GC غير واضح. راجعه على الملصق.', 'GC unclear. Check the label.')
+    : txt('ژمارەکە بپشکنە', 'راجع الرقم', 'Check number');
   const trackingText = () => txt('تراک نەمبەر', 'رقم التتبع', 'Tracking number');
   const loading = () => txt('خوێندنەوەی لیبڵ…', 'قراءة الملصق…', 'Reading label…');
   const piecesText = () => txt('پارچە', 'قطعة', 'pieces');
   const sameGC = (a, b) => (reader()?.customerCode?.(a) || number(a)) === (reader()?.customerCode?.(b) || number(b));
   const hasConflict = (row, owner) => row.owners?.length > 1 || Boolean(owner && row.owners?.some(code => !sameGC(code, owner)));
+  // Every retry is the same photo. A timeout or a partial read cannot
+  // clear a conflicting customer or make two parcels into one parcel.
+  function recordLabel(row, out) {
+    row.owners = [...new Set([...(row.owners || []), ...(out.owners || [])])];
+    row.multiple = row.multiple || out.multiple === true;
+    // Correcting a tracking number cannot approve uncertain GC print.
+    if (out.owners?.length) row.checkOwner = !out.certain;
+  }
   const scanRead = async (file, full = false) => {
     const lr = reader();
     if (!lr?.read) return {};
@@ -35,22 +46,23 @@
     return { code: allowed ? parsed : '', evidence: out.trackingMethod || 'barcode',
       check: Boolean(allowed && (!strong || out.trackingMethod === 'ocr')),
       owners: [...new Set([...(out.gcCodes || []), out.gc].filter(Boolean))],
-      certain: out.gcCertain === true, carrier: out.carrier || '' };
+      certain: out.gcCertain === true && out.gcMethod !== 'ocr-loose', carrier: out.carrier || '' };
   };
   // One decoder at a time, including a retry while another photo is queued.
   let decoding = Promise.resolve();
   function readOne(file, current, full = false, fallback = false) {
     const job = decoding.then(async () => {
       if (!current()) return {};
+      let out;
       try {
-        let out = await scanRead(file, full);
+        out = await scanRead(file, full);
         if (fallback && !full && !out.code && current()) {
           const extra = await scanRead(file, true);
           out = { ...extra, owners: [...new Set([...(out.owners || []), ...(extra.owners || [])])] };
         }
         return out;
       } catch (err) {
-        return { multiple: err?.message === 'label_multiple_parcels' };
+        return { ...out, multiple: err?.message === 'label_multiple_parcels' };
       }
     });
     decoding = job.catch(() => {});
@@ -116,7 +128,7 @@
       if (hasConflict(row, selected)) return wrongText();
       if (row.multiple) return multiText();
       if (!valid(number(row.code))) return missingText();
-      if (row.check) return reviewText();
+      if (needsReview(row)) return reviewText(row);
       if (seen.get(number(row.code)) > 1) return duplicateText();
       return '✓ ' + (row.manual ? txt('بە دەست', 'يدوي', 'Manual') : row.evidence === 'ocr' ? 'OCR' : txt('بارکۆد', 'باركود', 'Barcode'));
     }
@@ -137,7 +149,7 @@
         const row = rows.get(file), code = number(row.code);
         if (row.pending) pending++;
         if (valid(code)) unique.set(code, (unique.get(code) || 0) + 1);
-        if (row.multiple || row.check || hasConflict(row, selected) || (!row.pending && !valid(code))) {
+        if (row.multiple || needsReview(row) || hasConflict(row, selected) || (!row.pending && !valid(code))) {
           if (problem < 0) problem = i;
           problems++;
         }
@@ -158,7 +170,8 @@
         const msg = status(row, unique, selected);
         card.querySelector('small').textContent = msg;
         card.classList.toggle('gcp-warn', !row.pending && !msg.startsWith('✓'));
-        card.querySelector('[data-confirm-code]').hidden = !row.check || !valid(number(row.code)) || row.pending || hasConflict(row, selected);
+        card.querySelector('[data-confirm-code]').hidden = !needsReview(row) || !valid(number(row.code))
+          || row.pending || row.multiple || hasConflict(row, selected);
         card.querySelector('[data-read-code]').disabled = row.pending;
       });
     }
@@ -170,11 +183,10 @@
       readOne(file, current, full, files.length <= 24).then(out => {
         if (!current()) return;
         row.pending = false;
-        row.owners = [...new Set([...(row.owners || []), ...(out.owners || [])])];
-        row.multiple = out.multiple === true;
+        recordLabel(row, out);
         if (out.code && !row.manual) Object.assign(row, { code: out.code, evidence: out.evidence, carrier: out.carrier, check: out.check });
         else if (row.manual && out.code && number(row.code) !== out.code) row.check = true;
-        if (out.certain && row.owners.length === 1 && !ownerNow()) suggest?.(row.owners[0]);
+        if (out.certain && !row.multiple && row.owners.length === 1 && !ownerNow()) suggest?.(row.owners[0]);
         refresh();
       });
     }
@@ -248,7 +260,7 @@
       const file = files[b.dataset.readCode ?? b.dataset.confirmCode], row = rows.get(file);
       if (!row) return;
       if (b.hasAttribute('data-read-code')) { row.manual = false; scan(file, true); }
-      else row.check = false;
+      else { row.check = false; row.checkOwner = false; }
       refresh();
     });
     function focusIssue() {
@@ -489,10 +501,27 @@
       try { return navigator.canShare?.({ files }) === true; } catch { return false; }
     }
     const group = n => (at + 1) + '–' + (at + n) + ' / ' + rows.length;
+    // A bulk receipt may list a thousand numbers. Attach the full note
+    // only when it fits and the files cover the whole receipt. Otherwise
+    // pair this group's labels with this group's text, even on small phones.
+    const textLimit = 950;
+    function shareText(batch) {
+      if (batch.length === rows.length) {
+        const full = listText(text, batch);
+        if (full.length <= textLimit || !batch.some(row => row.tracking)) return full;
+      }
+      const who = customer?.gc_code || item?.gc_code || customer?.name || item?.customer_label;
+      const header = ['Globall Cloud', who, '\u2066' + group(batch.length) + '\u2069'].filter(Boolean).join(' · ');
+      return listText(header, batch);
+    }
     const ready = () => {
       const files = prepared.map(p => p.file);
       let count = files.length;
       while (count && !supports(files.slice(0, count))) count--;
+      // Long carrier identifiers can reach the caption limit before the
+      // file limit. Keep every number alongside its own image.
+      while (count > 1 && prepared.slice(0, count).some(p => p.tracking)
+        && shareText(prepared.slice(0, count)).length > textLimit) count--;
       if (count && count < prepared.length) {
         // Once we know the device's limit, don't download the same tail
         // for every remaining group on a metered connection.
@@ -520,7 +549,7 @@
         ' ' + txt('وێنە', 'صور', 'photos');
       smaller.hidden = prepared.length <= 1;
       smaller.textContent = txt('کۆمەڵی بچووکتر', 'دفعة أصغر', 'Smaller batch') + ' (' + smallerCount() + ')';
-      message = listText(text, prepared);
+      message = shareText(prepared);
       $('.gl-wa').textContent = message;
       $('details').hidden = !message;
       const link = $('[data-text-group]');
@@ -583,7 +612,7 @@
       try {
         const payload = { files };
         // Avoid a plain-text-only share on platforms that reject combined payloads.
-        if (body && body.length <= 950) {
+        if (body && body.length <= textLimit) {
           try { if (navigator.canShare({ files, text: body })) payload.text = body; }
           catch { /* Some phones only support file checks. The number is on every image. */ }
         }
@@ -647,7 +676,7 @@
       }
     });
     sendPdf.addEventListener('click', () => {
-      if (doc) shareNow([doc], docLength, listText(text, rows.slice(at, at + docLength)));
+      if (doc) shareNow([doc], docLength, shareText(rows.slice(at, at + docLength)));
     });
     download.addEventListener('click', e => { if (!current() || !doc || busy) e.preventDefault(); else advanceAfter(docLength); });
     prepare();
@@ -683,15 +712,15 @@
         const retry = card.querySelector('[data-read-code]');
         if (retry) retry.disabled = busy;
         const approve = card.querySelector('[data-confirm-code]');
-        if (approve) approve.hidden = busy || !row.check || !row.code || row.conflict;
+        if (approve) approve.hidden = busy || !needsReview(row) || !row.code || row.conflict || row.multiple;
         card.querySelector('small').textContent = row.conflict ? wrongText() : row.multiple ? multiText() :
-          row.check ? reviewText() : row.booked ? txt('تۆمارکراوی پارسێل', 'مسجل للطرد', 'Registered parcel') :
+          needsReview(row) ? reviewText(row) : row.booked ? txt('تۆمارکراوی پارسێل', 'مسجل للطرد', 'Registered parcel') :
             row.code ? '✓' : missingText();
-        card.classList.toggle('gcp-warn', Boolean(row.conflict || row.multiple || row.check));
+        card.classList.toggle('gcp-warn', Boolean(row.conflict || row.multiple || needsReview(row)));
       });
       if (!busy) {
         const missing = rows.filter(r => !r.code).length;
-        const corrections = rows.filter(r => r.check || r.multiple || r.conflict).length;
+        const corrections = rows.filter(r => needsReview(r) || r.multiple || r.conflict).length;
         status.textContent = [rows.length - missing + ' / ' + rows.length,
           missing ? missing + ' ' + missingText() : '', corrections ? corrections + ' ' + reviewText() : ''].filter(Boolean).join(' · ');
       }
@@ -723,8 +752,8 @@
           try {
             const file = await imageFile(row, signal);
             const out = await readOne(file, current, full, list.length <= 24);
-            row.conflict = hasConflict(out, source.item.gc_code);
-            row.multiple = out.multiple;
+            recordLabel(row, out);
+            row.conflict = hasConflict(row, source.item.gc_code);
             if (out.code && !row.conflict && !row.multiple) {
               row.code = out.code; row.check = out.check;
             }
@@ -761,16 +790,16 @@
       if (!button || busy) return;
       const row = rows[button.dataset.readCode ?? button.dataset.confirmCode];
       if (button.hasAttribute('data-read-code')) read([row], true);
-      else { row.check = false; update(); }
+      else { row.check = false; row.checkOwner = false; update(); }
     });
     save.addEventListener('click', async () => {
       if (!current() || busy) return;
       const changes = rows.filter(r => r.code !== r.tracking);
-      const bad = changes.find(r => r.booked || (r.code && (!valid(r.code) || r.conflict || r.multiple || r.check)));
+      const bad = changes.find(r => r.booked || (r.code && (!valid(r.code) || r.conflict || r.multiple || needsReview(r))));
       if (bad) {
         show(Math.floor(bad.index / pageSize) * pageSize);
         grid.querySelector('[data-photo-code="' + bad.index + '"]')?.focus();
-        status.textContent = reviewText();
+        status.textContent = bad.conflict ? wrongText() : bad.multiple ? multiText() : reviewText(bad);
         return;
       }
       if (!changes.length) return;
