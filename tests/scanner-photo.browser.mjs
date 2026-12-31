@@ -21,7 +21,7 @@ try {
       postMessage({id,height}) {
         const primary = height > 1200;
         const codes = primary
-          ? kind === 'clear' ? [courier] : [qr]
+          ? kind === 'clear' || kind === 'obscured' ? [courier] : [qr]
           : kind === 'fallback' ? [] : [courier];
         this.onmessage({data:{id,codes}});
       }
@@ -38,8 +38,18 @@ try {
     }};
     const c = document.createElement('canvas');
     c.width = 960; c.height = 1440;
-    c.getContext('2d').fillRect(0,0,960,1440);
-    const file = await new Promise(resolve=>c.toBlob(resolve,'image/png'));
+    const ctx = c.getContext('2d');
+    const photo = () => new Promise(resolve=>c.toBlob(resolve,'image/png'));
+    // The reader checks the grayscale pixels beside the mocked GC box.
+    // Keep the original black frame for the obscured case. Use ruled paper
+    // for the readable cases so contrast stretching preserves white space.
+    ctx.fillRect(0,0,c.width,c.height);
+    const obscured = await photo();
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0,0,c.width,c.height);
+    ctx.fillStyle = '#222';
+    for (let y = 0; y < c.height; y += 72) ctx.fillRect(0,y,c.width,1);
+    const file = await photo();
     const originalCreate = document.createElement.bind(document);
     const working = [];
     document.createElement = (tag,opts) => {
@@ -49,9 +59,9 @@ try {
     };
     try {
       const records = [];
-      for (kind of ['separate','fallback','clear']) {
+      for (kind of ['separate','fallback','clear','obscured']) {
         const queries = [];
-        const out = await window.gcLabelReader.read(file,{
+        const out = await window.gcLabelReader.read(kind === 'obscured' ? obscured : file,{
           verify: async (gc,tracking) => { queries.push([gc,tracking]); return {gc_code:gc}; },
         });
         const check = window.gcLabelReader.customerCheck('GC-244',out);
@@ -64,8 +74,8 @@ try {
   for (const {kind,tracking,reason,codes,queries,certain,reserved} of runs) {
     const clean = kind === 'clear';
     assert.equal(tracking,'49000000000077');
-    assert.equal(reason,clean ? '' : 'multiple');
-    assert.deepEqual(codes,clean ? ['GC-244'] : ['GC-240','GC-244']);
+    assert.equal(reason,clean ? '' : kind === 'obscured' ? 'uncertain' : 'multiple');
+    assert.deepEqual(codes,clean || kind === 'obscured' ? ['GC-244'] : ['GC-240','GC-244']);
     assert.deepEqual(queries,[['GC-244',clean ? tracking : '']]);
     assert.equal(certain,clean);
     assert.equal(reserved,0,'release the working canvases after each photo');

@@ -33,6 +33,36 @@ try {
       return route.fallback();
     })});
   page.setDefaultTimeout(20000);
+  // A tilted, single central Code 128 gives ZXing a narrow horizontal
+  // slice. OCR must never certify the shorter GC-34 on this GC-340 label.
+  const tilted = await page.evaluate(async()=>{
+    const paper=document.createElement('canvas'), bars=document.createElement('canvas');
+    paper.width=920;paper.height=352;
+    const b=paper.getContext('2d'), code='50079349810121';
+    b.fillStyle='#fff';b.fillRect(0,0,paper.width,paper.height);
+    b.font='bold 40px sans-serif';b.fillStyle='#151f28';b.fillText('Consignee:   GC-340',40,62);
+    JsBarcode(bars,code,{format:'CODE128',width:4,height:152,fontSize:34,margin:17});
+    b.drawImage(bars,(paper.width-bars.width)/2,84);
+    const results=[];
+    for (const angle of [-14,18]) {
+      const c=document.createElement('canvas');c.width=1280;c.height=1024;
+      const ctx=c.getContext('2d',{alpha:false});
+      ctx.fillStyle='#bda280';ctx.fillRect(0,0,c.width,c.height);
+      ctx.translate(640,512);ctx.rotate(angle*Math.PI/180);
+      ctx.drawImage(paper,-paper.width/2,-paper.height/2);
+      const blob=await new Promise(ok=>c.toBlob(ok,'image/jpeg',.84));
+      const file=new File([blob],'tilted.jpg',{type:'image/jpeg'});
+      const r=await gcLabelReader.read(file,{photoOnly:true});
+      results.push({tracking:r.tracking,gc:r.gc,certain:r.gcCertain});
+      c.width=0;
+    }
+    return results;
+  });
+  for(const result of tilted) {
+    assert.equal(result.tracking,'50079349810121');
+    if (result.certain) assert.equal(result.gc,'GC-340');
+  }
+  console.log('PASS tilted labels keep the complete GC or require review, never auto-approve a prefix');
   const printed = await page.evaluate(codes => codes.map(code => {
     const label = document.createElement('canvas');
     JsBarcode(label, code, {format:'CODE128', width:3, height:155, margin:35, fontSize:26});
@@ -119,10 +149,29 @@ try {
         notification:{queued:true},whatsapp_text:'Test'});
     };
   },{customer,item});
+  // A fast, clear tracking read is not approval of uncertain recipient
+  // print. Correcting the tracking field must not clear this separate check.
+  await page.evaluate(()=>{
+    const read = gcLabelReader.read;
+    gcLabelReader.read = async (...args)=>{
+      gcLabelReader.read=read;
+      return { ...await read(...args), gc:'GC-340', gcCodes:['GC-340'], gcCertain:false };
+    };
+  });
   await field('#glPhotoInCamera').setInputFiles(labels[0]);
   await page.waitForFunction(code=>document.querySelector('#glTrack')?.value===code,numbers[0]);
   assert.equal(await field('#glPieces').inputValue(),'1');
   assert.equal(await field('#glBoxes').inputValue(),'0');
+  const verifyPrint=field('[data-confirm-code="0"]');
+  await verifyPrint.waitFor();
+  assert.match(await field('[data-code-note]').first().innerText(),/GC/);
+  await field('[data-photo-code="0"]').fill(numbers[1]);
+  await field('[data-photo-code="0"]').fill(numbers[0]);
+  assert.ok(await verifyPrint.isVisible());
+  await field('.gl-submit').click();
+  assert.equal(await page.evaluate(()=>window.photoTest.posts.length),0);
+  await verifyPrint.click();
+  assert.ok(await verifyPrint.isHidden());
   await field('#glPhotoIn').setInputFiles(labels.slice(1));
   await page.waitForFunction(()=>document.querySelector('#glPieces').value==='20',null,{timeout:55000}).catch(async e=>{
     console.log(await field('[data-count]').innerText(),await field('[data-code-note]').allTextContents(),await field('[data-photo-code]').evaluateAll(a=>a.map(i=>i.value)));throw e;
@@ -263,6 +312,40 @@ try {
   await page.evaluate(()=>{const x=window.photoTest;x.changed=false;x.tracks=x.tracks.map((p,i)=>i===0?p:{index:i,tracking:null,booked:false});});
   await page.evaluate(id=>window.gcCargoKit.openItem(id),id);
   await field('[data-edit-links]').click();
+  // A later decoder timeout or a read without a recipient must not erase
+  // evidence already seen on this exact photo, even after a manual edit.
+  await page.evaluate(number=>{
+    const original=gcLabelReader.read;
+    let i=0;
+    gcLabelReader.read=async()=>{
+      ++i;
+      if(i===1) return {tracking:number,format:'code_128',gc:'GC-3401',gcCodes:['GC-3401'],gcCertain:true};
+      if(i===2) throw new Error('ocr_timeout');
+      if(i===3) throw new Error('label_multiple_parcels');
+      gcLabelReader.read=original;
+      return {tracking:number,format:'code_128',gcCodes:[]};
+    };
+  },numbers[1]);
+  for (const n of [1,2]) {
+    const button=field('[data-read-code="'+n+'"]');
+    const input=field('[data-photo-code="'+n+'"]');
+    const note=field('.gcp-waybill').filter({has:page.locator('[data-photo-code="'+n+'"]')}).locator('[data-code-note]');
+    await button.click();
+    await field('[data-read-code="'+n+'"]:enabled').waitFor();
+    const warning=await note.innerText();
+    assert.ok(warning.includes(n===1?'ناگونجێت':'چەند بارکۆد'));
+    await button.click();
+    await field('[data-read-code="'+n+'"]:enabled').waitFor();
+    await input.fill(numbers[n]);
+    assert.equal(await note.innerText(),warning);
+    await field('[data-save-links]').click();
+    await field('[data-photo-code="'+n+'"]:enabled').waitFor();
+    assert.equal(await page.evaluate(()=>window.photoTest.edits.length),0);
+    await input.fill('');
+  }
+  await field('[data-photo-back]').click();
+  await field('[data-edit-links]').click();
+  console.log('PASS retries never erase conflicting owners or multiple parcels on the same gallery photo');
   await field('[data-batch-read]').click();
   await field('[data-save-links]:enabled').waitFor({timeout:60000});
   await field('[data-save-links]').click();
