@@ -491,16 +491,34 @@ const split=async (fields={},signed=true)=>{
   }))
   return {status:response.status,body:await response.json()}
 }
+async function readCounts(signed=true) {
+  const response=await handler(new Request('https://fixture.invalid/functions/v1/cargo-loads?view=item&intake_counts=1&id='+item.id,{
+    headers:signed?{Authorization:'Bearer fixture'}:{},
+  }))
+  return {status:response.status,body:await response.json()}
+}
+await rejected(readCounts(false),401)
 await rejected(split({},false),401)
 staff.role='warehouse_erbil'
+await rejected(readCounts(),403)
 await rejected(split(),403)
 staff.role='warehouse_uae'
 load.status='shipped'
 await rejected(split(),409)
 load.status='receiving'
 load.origin='china'
+await rejected(readCounts(),403)
 await rejected(split(),403)
 load.origin='dubai'
+const currentLine=await readCounts()
+assert.equal(currentLine.status,200)
+assert.equal(currentLine.body.load.id,load.id)
+assert.equal(currentLine.body.load.status,'receiving')
+assert.equal(currentLine.body.item.updated_at,item.updated_at)
+assert.deepEqual([currentLine.body.item.boxes,currentLine.body.item.pieces],[0,20])
+assert.equal(currentLine.body.item.directory_customer_id,customer.id)
+assert.doesNotMatch(JSON.stringify(currentLine.body),/dubai_photos|phone|dubai_weight|rate_usd|cargo\//)
+assert.equal(splitCalls,0)
 for(const extra of [{boxes:5.1},{pieces:-1},{pieces:null},{boxes:'5'},{boxes:0,pieces:0}])await rejected(split(extra),400)
 for(const extra of [{expected_updated_at:'splitStale'},{pieces:20},{boxes:4}])await rejected(split(extra),409)
 for(const key of ['registered_in_erbil','packed_parcels','delivered_at','erbil_arrived_at']){

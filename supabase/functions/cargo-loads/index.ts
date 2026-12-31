@@ -543,8 +543,8 @@ async function getLoad(admin: any, id: string) {
   if (!data) throw new Fail(404, 'Load not found')
   return data
 }
-async function getItem(admin: any, id: string) {
-  const { data, error } = await admin.from('gc_erbil_receipt_lines').select('*').eq('id', id).maybeSingle()
+async function getItem(admin: any, id: string, fields = '*') {
+  const { data, error } = await admin.from('gc_erbil_receipt_lines').select(fields).eq('id', id).maybeSingle()
   if (error) throw error
   if (!data) throw new Fail(404, 'Line not found')
   return data
@@ -986,6 +986,19 @@ async function tagPhotos(admin: any, staff: any, can: Caps, data: any) {
   if (result.error) throw result.error
   if (result.data !== changes.length) throw new Fail(409, 'Photo batch changed')
   return { tagged: result.data }
+}
+
+// Reconcile a lost receipt without signing the customer's entire photo
+// gallery or resending the parcel. Expose only the identity and edit state.
+async function intakeCounts(admin: any, can: Caps, id: string) {
+  if (!can.origins.includes('dubai')) throw forbidden()
+  const fields = ['id','load_id','updated_at','directory_customer_id','gc_code','customer_label','item_type',
+    'boxes','pieces','packed_parcels','scanned','erbil_arrived_at','delivered_at']
+  const row = await getItem(admin, id, fields.join(','))
+  const load = await getLoad(admin, row.load_id)
+  if (originOf(load) !== 'dubai') throw forbidden()
+  return { item: Object.fromEntries(fields.map(key => [key, row[key]])),
+    load: { id: load.id, status: load.status, registered_in_erbil: Boolean(load.registered_in_erbil) } }
 }
 
 async function itemDetail(admin: any, can: Caps, id: string, withLinks = false) {
@@ -3391,6 +3404,8 @@ Deno.serve(async (req) => {
       if (view === 'load') return json(req, { ok: true, can, ...(await loadDetail(admin, can, uuid(url.searchParams.get('id'), 'Load id'))) })
       if (view === 'loading') return json(req, {ok:true, board:await loadingBoard(admin,staff,can,url)})
       if (view === 'packing') return json(req, { ok: true, ...(await packingView(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
+      if (view === 'item' && url.searchParams.get('intake_counts') === '1')
+        return json(req, { ok: true, ...(await intakeCounts(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
       if (view === 'item') return json(req, { ok: true, can, ...(await itemDetail(admin, can, uuid(url.searchParams.get('id'), 'Line'), url.searchParams.get('photo_map') === '1')) })
       if (view === 'rate_coverage') return json(req, { ok: true, routes: await rateCoverage(admin, can) })
       if (view === 'rates') return json(req, { ok: true, can, ...(await rates(admin, can, url.searchParams.get('origin') || 'dubai', url.searchParams.get('mode') || 'land', url.searchParams.get('names_only') === '1')) })

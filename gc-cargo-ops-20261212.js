@@ -1914,11 +1914,40 @@
     // ---- the counter and the lists ----
     const off = () => (finished ? ' disabled' : '');   // controls that add parcels are off once the scan is finished
     const splits = $('[data-bulk-split]');
+    // A retry can prove the label was received without returning a current
+    // line. Never increment the old snapshot: another staff member may have
+    // changed its box count, too. A newer receipt always wins a late read.
+    async function refreshCounts(item) {
+      if (R.origin !== 'dubai' || finished || closed || !m.isConnected || !actor || actor !== window.gcStaffIdentity?.id) return;
+      const id = String(item.id);
+      const pending = { ...item, needsCounts: true, readingCounts: true };
+      lines.set(id, pending);
+      drawStats();
+      const current = () => !finished && !closed && m.isConnected && actor === window.gcStaffIdentity?.id && lines.get(id) === pending;
+      try {
+        const r = await kit.api('?view=item&id=' + encodeURIComponent(id) + '&intake_counts=1', { actorId: actor, timeout: 12000 });
+        if (!current()) return;
+        const row = r?.item;
+        const sameOwner = item.gc_code ? row?.gc_code === item.gc_code :
+          !row?.gc_code && !row?.directory_customer_id && item.customer_label &&
+          String(row?.customer_label || '').trim().toUpperCase() === item.customer_label.trim().toUpperCase();
+        if (!r?.ok || !sameOwner || r.load?.id !== load.id || row?.id !== id || row.load_id !== load.id ||
+            (item.directory_customer_id && item.directory_customer_id !== row.directory_customer_id) ||
+            (item.item_type && item.item_type !== row.item_type) || !row.updated_at ||
+            ![row.boxes, row.pieces].every(n => Number.isSafeInteger(n) && n >= 0)) return;
+        lines.set(id, { ...row, readOnly: r.load.status !== 'receiving' || r.load.registered_in_erbil || Number(row.scanned) > 0 });
+      } catch { /* The operator can retry a read without sending the label again. */ }
+      finally {
+        pending.readingCounts = false;
+        if (!finished && !closed && m.isConnected && actor === window.gcStaffIdentity?.id) drawStats();
+      }
+    }
     splits.addEventListener('click', e => {
-      const button = e.target.closest('[data-split-line]');
-      const item = button && lines.get(button.dataset.splitLine);
-      if (!item || finished || closed || queue.length || cam || !m.isConnected) return;
-      window.gcCargoPhotos.split({ actor, item, load, done: result => {
+      const button = e.target.closest('[data-split-line], [data-refresh-line]');
+      const item = button && lines.get(button.dataset.splitLine || button.dataset.refreshLine);
+      if (!item || finished || closed || queue.length || cam || !m.isConnected || item.readingCounts || item.readOnly) return;
+      if (item.needsCounts) return void refreshCounts(item);
+      window.gcCargoPhotos.split({ actor, item, load, uncertain: () => refreshCounts(item), done: result => {
         lines.set(String(item.id), result.item);
         drawStats();
         refreshLoad(load.id);
@@ -1930,7 +1959,10 @@
       splits.hidden = finished || closed || Boolean(queue.length || cam || m.inert) || !lines.size;
       if (!splits.hidden) {
         splits.innerHTML = [...lines.values()].map(item => {
-          const button = window.gcCargoPhotos?.splitButton?.(item, load);
+          if (item.needsCounts) return '<div><b dir="auto" translate="no">' + esc(item.gc_code || item.customer_label) +
+            '</b><button type="button" class="btn gcp-split" data-refresh-line="' + esc(item.id) + '"' +
+            (item.readingCounts ? ' disabled aria-busy="true"' : '') + '>نوێکردنەوەی ژمارەکان</button></div>';
+          const button = !item.readOnly && window.gcCargoPhotos?.splitButton?.(item, load);
           return button ? '<div><span><b dir="auto" translate="no">' + esc(item.gc_code || item.customer_label) + '</b>' +
             ' · ' + U(num(item.boxes, 0)) + ' بۆکس · ' + U(num(item.pieces, 0)) + ' پارچە</span>' + button + '</div>' : '';
         }).join('');
@@ -1946,7 +1978,7 @@
       if (skipped.size) parts.push('<span class="gcb-chip">⏭ ' + U(skipped.size) + ' بارکۆدی تر</span>');
       if (unread.size) parts.push('<span class="gcb-chip warn">' + U(unread.size) + ' کۆدی نەخوێندراو</span>');
       const line = [...lines.values()].pop();
-      if (line) parts.push('<span class="gcb-chip ok">کۆی ڕیز: ' + U(num(line.boxes, 0)) + ' کارتۆن · ' + U(num(line.pieces, 0)) + ' دانە</span>');
+      if (line && !line.needsCounts) parts.push('<span class="gcb-chip ok">کۆی ڕیز: ' + U(num(line.boxes, 0)) + ' کارتۆن · ' + U(num(line.pieces, 0)) + ' دانە</span>');
       stats.innerHTML = parts.join('');
       try { cam?.setCount(count + ' پارسێل' + (queue.length ? ' · ⏳' + queue.length : '') + (held.size ? ' · ⚠️' + held.size : '') + (failed.size ? ' · ✕' + failed.size : ''), queue[queue.length - 1]?.code); } catch { /* camera closed */ }
     }
@@ -2166,7 +2198,14 @@
             // The first try reached the server after all (its answer was lost): the server says the
             // parcel was received in this scan, so it is counted once. One received before is not.
             saved.set(job.code, { at: Date.now(), item:p.item_id, prealert: null });
-            if (p.item_id) { keep(p.item_id, job.code); if (!lines.has(String(p.item_id))) lines.set(String(p.item_id), { id: p.item_id }); }
+            if (p.item_id) {
+              keep(p.item_id, job.code);
+              const previous = lines.get(String(p.item_id));
+              if (R.origin === 'dubai') void refreshCounts(previous || {
+                id: p.item_id, gc_code: p.gc_code || null, customer_label: p.customer_label, item_type: p.item_type || fixed.type,
+              });
+              else if (!previous) lines.set(String(p.item_id), { id: p.item_id });
+            }
             noteUnread(job);
             count++;
             beep(true);

@@ -2061,13 +2061,10 @@
         + '<div class="modal-foot"><button class="btn primary" data-share>ناردن بۆ واتسەپ' + (sent.length ? ' (لەگەڵ ' + sent.length + ' وێنە)' : '') + '</button>'
         + (m.querySelector('[data-scan]') ? '<button class="btn primary" data-next-scan>📷 سکان و تۆمارکردنی دواتر</button>' : '')
         + '<button class="btn" data-copy>کۆپی نووسین</button><button class="btn" data-next>+ کاڵای دیکە</button><button class="btn" data-close>داخستن</button></div></div>';
-      result.querySelector('[data-split-line]')?.addEventListener('click', () => window.gcCargoPhotos.split({
-        actor: intakeActor, item: r.item, load,
-        done: saved => {
-          showReceipt({ ...r, ...saved }, sent, savedPhotos);
-          refreshLoad(load.id).catch(() => {});
-        },
-      }));
+      bindQuantityEditor(result, intakeActor, r.item, load, saved => {
+        showReceipt({ ...r, ...saved }, sent, savedPhotos);
+        refreshLoad(load.id).catch(() => {});
+      });
       result.querySelector('[data-share]').addEventListener('click', async () => {
         if (rows.length) return sharePhotos({ actor: intakeActor, item: r.item, customer: c, rows, text: r.whatsapp_text });
         if (!(await shareFiles([], message))) window.open(waLink(c?.whatsapp_phone, message), '_blank', 'noopener');
@@ -2160,6 +2157,29 @@
     });
   }
 
+  // An interrupted edit may have committed. Do not send or copy an old
+  // WhatsApp message, or resubmit that edit, until staff reopen the line.
+  function bindQuantityEditor(container, actor, item, load, done) {
+    const button = container.querySelector('[data-split-line]');
+    if (!button) return;
+    function uncertain() {
+      button.removeAttribute('data-split-line');
+      button.dataset.refreshLine = item.id;
+      button.textContent = uiText('نوێکردنەوەی ژمارەکان');
+      container.querySelectorAll('[data-share], [data-wa-text], [data-copy], [data-share-gallery]').forEach(b => { b.disabled = true; });
+      const message = container.querySelector('.gl-wa');
+      if (message) message.textContent = uiText('پێش ناردن ژمارەکان نوێ بکەرەوە.');
+    }
+    button.addEventListener('click', async () => {
+      if (!button.isConnected || actor !== window.gcStaffIdentity?.id || button.disabled) return;
+      if (!button.dataset.refreshLine) return window.gcCargoPhotos.split({ actor, item, load, done, uncertain });
+      button.disabled = true;
+      try { await itemModal(item.id, null, false, button); }
+      catch (e) { if (button.isConnected && actor === window.gcStaffIdentity?.id) toast(kuError(e.message), 'bad'); }
+      finally { button.disabled = false; }
+    });
+  }
+
   async function itemModal(id, createdSet, focusOrigin = false, previous = null, afterReview = null) {
     const owner = window.gcStaffIdentity?.id;
     const [r] = await Promise.all([
@@ -2248,13 +2268,10 @@
       + '<div class="form-field full actions"><button class="btn primary" type="submit">پاشەکەوتکردن</button>'
       + (((here && L.status === 'receiving') || (can.rates && open)) ? '<button class="btn danger" type="button" data-delete>سڕینەوەی ئەم ڕیزە</button>' : '') + '</div></form></details>', { wide: true });
 
-    m.querySelector('[data-split-line]')?.addEventListener('click', () => window.gcCargoPhotos.split({
-      actor: owner, item: i, load: L,
-      done: () => {
-        refreshLoad(L.id).catch(() => {});
-        return itemModal(id, null, false, m).catch(fail);
-      },
-    }));
+    bindQuantityEditor(m, owner, i, L, () => {
+      refreshLoad(L.id).catch(() => {});
+      return itemModal(id, null, false, m).catch(fail);
+    });
     const showShare = stage => sharePhotos({ actor: owner, item: i, customer: c, source: r, stage });
     const needsNumbers = dubaiReceipt && here && r.photo_map?.origin?.some(p => !p.tracking && !p.booked);
     const openShare = stage => {
@@ -2283,7 +2300,9 @@
             + '<div class="gcp-gallery-actions"><button type="button" class="btn primary" data-share-gallery="' + stage + '">واتساپ · هەموو وێنەکان (' + urls.length + ')</button>'
             + (stage === 'origin' && needsNumbers ? '<button type="button" class="btn" data-scan-legacy>خوێندنەوەی تراک نەمبەر (' + missing + ')</button>' : '')
             + (edit && links.some(p => !p.booked) ? '<button type="button" class="btn" data-edit-links="' + stage + '">پشکنینی تراک نەمبەرەکان</button>' : '') + '</div>');
-          container.querySelector('[data-share-gallery]').addEventListener('click', () => openShare(stage));
+          const sendGallery = container.querySelector('[data-share-gallery]');
+          sendGallery.disabled = Boolean(m.querySelector('[data-refresh-line]'));
+          sendGallery.addEventListener('click', () => openShare(stage));
           container.querySelector('[data-scan-legacy]')?.addEventListener('click', () => window.gcCargoPhotos.review({
             source: r, actor: owner, stage, auto: true, done: () => itemModal(id, null, false, m),
           }));

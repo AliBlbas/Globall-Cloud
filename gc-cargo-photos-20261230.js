@@ -140,7 +140,7 @@
       esc(item.id) + '">' + splitTitle() + '</button>' : '';
   }
 
-  function split({ actor, item, load, done }) {
+  function split({ actor, item, load, done, uncertain }) {
     if (!canSplit(item, load)) return;
     const label = [item.gc_code, item.customer_label, item.item_type].filter(Boolean).map(esc).join(' · ');
     const ui = panel(actor, splitTitle(),
@@ -188,6 +188,7 @@
           'لم يتم تأكيد التعديل. افتح السطر مجدداً وتحقق من الأعداد.',
           'Change not confirmed. Reopen the line and check the counts.');
         back.disabled = false;
+        void uncertain?.();
         return;
       }
       if (!current()) return;

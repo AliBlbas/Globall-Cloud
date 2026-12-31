@@ -74,6 +74,13 @@ try {
     window.fetch = async (url, opt) => {
       const uri = new URL(url, location.href);
       if (!uri.pathname.endsWith('/functions/v1/cargo-loads')) return base(url,opt);
+      if (uri.searchParams.get('view')==='item' && uri.searchParams.get('intake_counts')==='1') {
+        x.reads=(x.reads || 0)+1;
+        // A mismatched read must not replace a line. A second read returns
+        // the actual revision without recording or announcing another parcel.
+        const item=x.reads===1 ? {...x.item, gc_code:'GC-941',customer_label:'Other'} : x.item;
+        return Response.json({ok:true,load:x.load,item});
+      }
       if (uri.searchParams.get('view')==='item' && x.item) return Response.json({...response(),can:{origins:['dubai']},
         parcels:codes.map(tracking_number=>({tracking_number,kind:'carrier'})),
         dubai_photos:[],erbil_photos:[],delivery_photos:[],photo_map:{origin:[],erbil:[]}});
@@ -83,6 +90,12 @@ try {
           track:f.get('tracking_number'), bulk:f.has('bulk'), codes:JSON.parse(f.get('photo_tracking') || '[]'),
           named:f.get('photo_named'),split:f.get('photo_split'),count:files.length,stickers:f.has('stickers'),
           file:files[0]?.name};
+        if(row.bulk && x.lost===row.track) {
+          return Response.json({code:'duplicate_parcel',error:'Already saved',parcel:{
+            tracking_number:row.track,load_id:load.id,load_code:load.load_code,this_scan:true,customer_label:row.name,
+            gc_code:row.gc,item_id:id,item_type:'SHEIN'
+          }},{status:409});
+        }
         x.posts.push(row);
         if (f.get('action')==='receive_photo_batch') return Response.json({ok:true,photo_batch:f.get('photo_batch'),
           next_offset:Number(f.get('photo_offset'))+files.length});
@@ -90,6 +103,10 @@ try {
         x.item={id,load_id:load.id,updated_at:updated(),gc_code:row.gc,directory_customer_id:row.gc?customer.id:null,
           item_type:f.get('item_type'),customer_label:row.name || customer.name,
           boxes:(prev?.boxes||0)+row.boxes,pieces:(prev?.pieces||0)+row.pieces};
+        if(row.bulk && row.track===codes.at(-1)) {
+          x.lost=row.track;
+          return Response.json({error:'Lost reply'},{status:503});
+        }
         return Response.json({...response(),tracking_number:row.track,photo_tracking:row.codes});
       }
       if (typeof opt?.body==='string') {
@@ -99,6 +116,10 @@ try {
           if (x.reject || data.expected_updated_at!==x.item.updated_at)
             return Response.json({code:'split_changed',error:'changed'},{status:409});
           x.item={...x.item,boxes:data.boxes,pieces:data.pieces,updated_at:updated()};
+          if(x.loseSplit) {
+            x.loseSplit=false;
+            return Response.json({error:'Lost edit reply'},{status:503});
+          }
           return Response.json({ok:true,item:x.item,whatsapp_text:response().whatsapp_text});
         }
         if (action==='receive_summary') {
@@ -191,7 +212,13 @@ try {
     await window.unitTest.frame(codes[0]);
     window.unitTest.end();
   },codes);
+  await q('[data-queue] [data-retry]').click({timeout:22000});
+  await q('[data-refresh-line]:enabled').waitFor();
+  assert.equal(await q('[data-bulk-split] [data-split-line]').count(),0);
+  assert.doesNotMatch(await q('[data-bulk-split]').innerText(),/GC-941|Other|19/);
+  await q('[data-refresh-line]').click();
   await q('[data-bulk-split] [data-split-line]').waitFor({timeout:22000});
+  assert.equal(await q('[data-count]').innerText(),'20');
   const bulk=await state();
   const live=bulk.posts.filter(p=>p.bulk);
   assert.equal(live.length,20);
@@ -206,12 +233,17 @@ try {
   await q('#gcpBoxes').fill('5');
   assert.equal(await q('#gcpPieces').inputValue(),'15');
   await shot('bulk-split');
+  await page.evaluate(()=>{window.unitTest.loseSplit=true;});
   await q('[data-split-form] button').click();
+  await q('[data-split-form] [role=alert]').waitFor();
+  assert.ok(await q('[data-split-form] button').isDisabled());
+  await q('[data-photo-back]').click();
   await q('[data-bulk-split]').getByText(/5.*15/).first().waitFor();
   await q('[data-finish]').click();
   await q('[data-summary] .gl-wa').getByText(/5 boxes.*15 pieces/).waitFor();
   const after=await state();
   assert.equal(after.summaries.length,1);
+  assert.equal(await page.evaluate(()=>window.unitTest.reads),3,'read the saved split after a lost reply');
   assert.equal(await q('[data-summary] [data-list=unread]').count(),0);
   assert.deepEqual(after.summaries[0].trackings,codes);
   assert.equal(after.splits.length,2);
@@ -219,7 +251,7 @@ try {
   assert.equal(after.shared.length,0);
   await shot('bulk-ready');
   await close();
-  console.log('PASS 20 name-only camera frames, retry does not duplicate, 5 boxes plus 15 pieces before one summary');
+  console.log('PASS 20 named frames, lost receipt and edit replies, wrong row refused, 5 boxes plus 15 pieces before one summary');
 
   await page.evaluate(id=>window.gcCargoKit.openItem(id),id);
   await q('[data-split-line]').click();
@@ -229,7 +261,10 @@ try {
   await q('[data-split-form] [role=alert]').waitFor();
   assert.ok(await q('[data-split-form] button').isDisabled());
   await q('[data-photo-back]').click();
+  for(const action of ['share','wa-text','copy']) assert.ok(await q('[data-'+action+']').isDisabled());
+  assert.equal(await q('[data-split-line]').count(),0);
   await page.evaluate(()=>{window.unitTest.reject=false;});
+  await q('[data-refresh-line]').click();
   await q('[data-split-line]').click();
   assert.equal(await q('#gcpBoxes').inputValue(),'5');
   await q('#gcpBoxes').fill('20');
