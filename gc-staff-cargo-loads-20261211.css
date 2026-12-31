@@ -43,6 +43,20 @@
 .gl-form[data-form] .gl-who:has(#glGc:placeholder-shown) > .gl-customer[data-customer]{min-height:24px}
 .gl-check{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);cursor:pointer}
 .gl-check input{width:18px;height:18px;accent-color:var(--cyan)}
+/* Named Dubai receipts and a fixed-total split work in both intake dialogs. */
+#glModal .gl-check.gl-named{min-height:48px;box-sizing:border-box;padding:10px 12px;gap:10px;border:1px solid rgba(44,181,186,.5);border-radius:12px;background:rgba(41,174,180,.07);font-size:14px;font-weight:700;line-height:1.55;color:inherit}
+#glModal .gl-named input{flex:none}
+#glModal .gl-named:has(input:checked){background:rgba(41,190,172,.17);border-color:var(--ws-brand,#22c4bc)}
+#glModal .gl-named:focus-within{outline:2px solid var(--ws-brand,#22c4bc);outline-offset:2px}
+#glModal .gcp-split{display:flex;justify-content:center;width:100%;min-height:46px;line-height:1.55;font-size:14px;white-space:normal;overflow-wrap:anywhere;border-color:rgba(44,181,186,.6);background:rgba(41,174,180,.1)}
+#glModal [data-bulk-split]>div{display:grid;gap:6px;overflow-wrap:anywhere}
+#glModal .gcp-counts{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#glModal .gcp-counts label,#glModal [data-split-form]{display:grid;min-width:0;gap:10px}
+#glModal .gcp-counts input{min-width:0;width:100%;box-sizing:border-box;font-size:18px;font-weight:800}
+#glModal .gcp-counts input::selection,#glModal .gl-grid4 input::selection{background:#67e8e0;color:#062234}
+#glModal .gcp-counts input[aria-invalid=true],#glModal .gl-grid4 input[aria-invalid=true]{border-color:#ec6678}
+#glModal [data-split-form] [role=alert]:empty{display:none}
+#glModal #glQuantity{line-height:1.65;font-size:13px}
 .gl-grid4{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .gl .gl-big,.gl-modal .gl-big{min-height:48px;font-size:18px;font-weight:800}
 .gl-photos{display:grid;gap:8px}

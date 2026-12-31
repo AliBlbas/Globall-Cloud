@@ -200,6 +200,26 @@ try {
   await field('.gl-submit').click();
   assert.equal(await page.evaluate(()=>window.photoTest.posts.length),0,'Unreadable photo blocked');
   await field('[data-photo-code="19"]').fill(numbers[19]);
+  assert.equal(await field('#glBoxes').inputValue(),'0');
+  assert.equal(await field('#glPieces').inputValue(),'20');
+  await field('#glBoxes').fill('5');
+  assert.equal(await field('#glPieces').inputValue(),'15');
+  await field('[data-photo-code="19"]').fill(numbers[1]);
+  assert.equal(await field('#glBoxes').inputValue(),'5');
+  assert.equal(await field('#glPieces').inputValue(),'14');
+  await field('[data-photo-code="19"]').fill(numbers[19]);
+  assert.equal(await field('#glPieces').inputValue(),'15');
+  for (const wrong of ['21','-1','1.5','']) {
+    await field('#glBoxes').fill(wrong);
+    await field('.gl-submit').click();
+    assert.equal(await page.evaluate(()=>window.photoTest.posts.length),0,'No upload with invalid split');
+  }
+  await field('#glPieces').fill('15');
+  assert.equal(await field('#glBoxes').inputValue(),'5');
+  await field('[data-jump-count]').click();
+  assert.equal(await field('#glBoxes').evaluate(input => document.activeElement === input), true);
+  await field('#glBoxes').fill('0');
+  assert.equal(await field('#glPieces').inputValue(),'20');
   await field('.gl-submit').click();
   await field('[data-result] [data-share]').waitFor();
   const posted=await page.evaluate(()=>window.photoTest.posts);

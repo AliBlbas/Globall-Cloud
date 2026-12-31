@@ -259,7 +259,11 @@ try {
     await open('GC-244');
     if (kind === 'empty') await q('#glBoxes').fill('0');
     if (kind === 'fraction') await q('#glBoxes').fill('1.5');
-    if (kind === 'previous tracking') await q('#glTrack').fill('JTE300000000167');
+    if (kind === 'previous tracking') {
+      await q('#glTrack').fill('JTE300000000167');
+      assert.equal(await q('#glBoxes').inputValue(),'0');
+      assert.equal(await q('#glPieces').inputValue(),'1');
+    }
     await upload(tracking, 'GC-244', 'plain');
     await page.waitForFunction(number => document.querySelector('#glTrack')?.value === number
       && !document.querySelector('#glModal [data-scan]')?.disabled, tracking);

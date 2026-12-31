@@ -79,6 +79,124 @@
         txt('پشتڕاستە', 'تأكيد', 'Confirm') + '</button>') + '</div>';
   }
 
+  // Entering boxes reclassifies units, it never adds to the parcel count.
+  // A later photo can add another piece without undoing a deliberate split.
+  function linkCounts(boxes, pieces, note, onChange) {
+    let total = null;
+    const read = input => /^\d+$/.test(input.value) ? Number(input.value) : NaN;
+    const allowed = (b, p) => b >= 0 && p >= 0 && b <= 9999 && p <= 99999 && b + p === total;
+    const valid = () => total === null || (total > 0 && allowed(read(boxes), read(pieces)));
+    const paint = () => {
+      const problem = Boolean(total && !valid());
+      note.hidden = !total;
+      note.classList.toggle('gcp-warn', problem);
+      note.textContent = !total ? '' : problem
+        ? txt('کۆی بۆکس و پارچە دەبێت بکاتە ', 'يجب أن يكون مجموع الصناديق والقطع ', 'Boxes and pieces must add up to ') + total
+        : txt('کۆی گشتی ', 'المجموع ', 'Total ') + total + ' · ' +
+          txt('یەک ژمارە بگۆڕە، ئەوی تر خۆکار هەژمار دەکرێت.', 'غيّر أحد العددين وسيُحسب الآخر تلقائياً.', 'Edit either count and the other adjusts automatically.');
+      for (const input of [boxes, pieces]) {
+        if (problem) input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+      }
+      onChange?.(total, valid());
+    };
+    for (const input of [boxes, pieces]) input.addEventListener('input', () => {
+      if (!total) return;
+      const value = read(input);
+      if (value >= 0 && value <= total) {
+        const other = input === boxes ? pieces : boxes;
+        other.value = String(total - value);
+      }
+      paint();
+    });
+    const maxima = [boxes.max, pieces.max];
+    return {
+      valid,
+      set(count, initial = 0) {
+        if (count === total) return;
+        const b = total === null || count === 0 ? initial : read(boxes);
+        total = count;
+        [boxes, pieces].forEach((input, i) => {
+          input.max = total === null ? maxima[i] : String(Math.min(Number(maxima[i]), total));
+        });
+        if (count !== null) {
+          boxes.value = Number.isFinite(b) ? String(b) : '';
+          pieces.value = b <= count ? String(count - b) : '';
+        }
+        paint();
+      },
+    };
+  }
+
+  const splitTitle = () => txt('گۆڕینی پارچە و بۆکس', 'تعديل القطع والصناديق', 'Adjust pieces and boxes');
+  function canSplit(item, load) {
+    return Boolean(item?.id && item.updated_at && item.load_id === load?.id &&
+      kit().routeOf(load).origin === 'dubai' && load.status === 'receiving' &&
+      !load.registered_in_erbil && !item.registered_in_erbil && !item.erbil_arrived_at &&
+      !item.delivered_at && !Number(item.packed_parcels) && Number(item.boxes) + Number(item.pieces) > 0);
+  }
+  function splitButton(item, load) {
+    return canSplit(item, load) ? '<button type="button" class="btn gcp-split" translate="no" data-split-line="' +
+      esc(item.id) + '">' + splitTitle() + '</button>' : '';
+  }
+
+  function split({ actor, item, load, done }) {
+    if (!canSplit(item, load)) return;
+    const label = [item.gc_code, item.customer_label, item.item_type].filter(Boolean).map(esc).join(' · ');
+    const ui = panel(actor, splitTitle(),
+      '<b dir="auto">' + label + '</b><small>' +
+      txt('ئەم گۆڕانکارییە بۆ هەموو ئەم ڕیزەیە لە بارەکەدا. وێنە و تراک نەمبەرەکان دەمێننەوە.',
+        'يسري التعديل على السطر بأكمله في هذه الشحنة. تبقى الصور وأرقام التتبع محفوظة.',
+        'This changes the whole line in this load. Photos and tracking numbers stay linked.') +
+      '</small><form data-split-form novalidate><div class="gcp-counts">' +
+      '<label for="gcpBoxes">' + txt('بۆکس (کارتۆن)', 'صناديق', 'Boxes') +
+      '<input id="gcpBoxes" class="field" type="number" inputmode="numeric" min="0" max="9999" required aria-describedby="gcpSplitNote"></label>' +
+      '<label for="gcpPieces">' + piecesText() +
+      '<input id="gcpPieces" class="field" type="number" inputmode="numeric" min="0" max="99999" required aria-describedby="gcpSplitNote"></label></div>' +
+      '<small class="gcp-note" id="gcpSplitNote" role="status"></small><small class="gcp-warn" role="alert"></small>' +
+      '<button type="submit" class="btn primary">' + txt('پاشەکەوتکردن', 'حفظ', 'Save counts') + '</button></form>');
+    if (!ui) return;
+    const { wrap, current, close } = ui;
+    const form = wrap.querySelector('form'), save = form.querySelector('button');
+    const boxes = form.querySelector('#gcpBoxes'), pieces = form.querySelector('#gcpPieces');
+    const error = form.querySelector('[role=alert]');
+    const counts = linkCounts(boxes, pieces, form.querySelector('[role=status]'), (_, ok) => {
+      save.disabled = !ok || Number(boxes.value) === item.boxes;
+    });
+    counts.set(Number(item.boxes) + Number(item.pieces), Number(item.boxes));
+    boxes.focus(); boxes.select();
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!current() || save.disabled || !counts.valid()) return;
+      const b = Number(boxes.value), p = Number(pieces.value);
+      const back = wrap.querySelector('[data-photo-back]');
+      save.disabled = boxes.disabled = pieces.disabled = back.disabled = true;
+      error.textContent = '';
+      let result;
+      try {
+        result = await kit().post('split_units', { id: item.id, load_id: load.id,
+          expected_updated_at: item.updated_at, boxes: b, pieces: p }, actor);
+        const row = result?.item;
+        if (!result?.ok || row?.id !== item.id || row.load_id !== load.id || row.boxes !== b || row.pieces !== p ||
+            row.directory_customer_id !== item.directory_customer_id || row.customer_label !== item.customer_label ||
+            row.gc_code !== item.gc_code || !row.updated_at) throw Error('split_changed');
+      } catch {
+        if (!current()) return;
+        // The response may have been lost after a successful write.
+        // Never repeat a stale change; fetch the line again first.
+        error.textContent = txt('گۆڕانەکە پشتڕاست نەکرایەوە. ڕیزەکە دووبارە بکەرەوە و ژمارەکان بپشکنە.',
+          'لم يتم تأكيد التعديل. افتح السطر مجدداً وتحقق من الأعداد.',
+          'Change not confirmed. Reopen the line and check the counts.');
+        back.disabled = false;
+        return;
+      }
+      if (!current()) return;
+      close();
+      kit().toast(txt('ژمارەکان پاشەکەوت کران', 'تم حفظ الأعداد', 'Counts saved'));
+      await done(result);
+    });
+  }
+
   function intake({ root, photos, owner, main, setMain, onCount, suggest }) {
     const actor = window.gcStaffIdentity?.id;
     const origin = Boolean(main);
@@ -156,7 +274,7 @@
       });
       onCount?.(unique.size);
       note.textContent = [files.length + ' ' + txt('وێنە', 'صور', 'photos'),
-        unique.size + ' ' + (origin ? piecesText() : trackingText()),
+        unique.size + ' ' + trackingText(),
         pending ? loading() + ' ' + (files.length - pending) + '/' + files.length : '',
         problems ? reviewText() + ' ' + problems : '',
         [...unique.values()].some(n => n > 1) ? duplicateText() : ''].filter(Boolean).join(' · ');
@@ -332,7 +450,7 @@
     }
     wrap.querySelector('[data-photo-back]').addEventListener('click', close);
     modal.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'Escape' && !wrap.querySelector('[data-photo-back]')?.disabled) { e.preventDefault(); close(); }
     }, { signal: stop.signal });
     return { wrap, signal: stop.signal, current, close };
   }
@@ -753,7 +871,7 @@
             const file = await imageFile(row, signal);
             const out = await readOne(file, current, full, list.length <= 24);
             recordLabel(row, out);
-            row.conflict = hasConflict(row, source.item.gc_code);
+            row.conflict = hasConflict(row, source.item.gc_code || (source.item.directory_customer_id ? '' : 'NO-CODE'));
             if (out.code && !row.conflict && !row.multiple) {
               row.code = out.code; row.check = out.check;
             }
@@ -940,5 +1058,5 @@
       if (url) URL.revokeObjectURL(url);
     }
   }
-  window.gcCargoPhotos = Object.freeze({ intake, share, review, listText, capture, snapshots, panel });
+  window.gcCargoPhotos = Object.freeze({ intake, share, review, listText, capture, snapshots, panel, linkCounts, splitButton, split });
 })();
