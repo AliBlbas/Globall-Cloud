@@ -2269,7 +2269,7 @@
       if (!(covers && covered)) {
         const decision = await reader().confirmCustomer({
           selected: chosen.gc_code, name: chosen.name, tracking: code, info, anchor, withPhoto,
-          unknown, retry, covers, onWarn: () => beep(false,'conflict'),
+          unknown, retry, covers, named: nocode(), onWarn: () => beep(false,'conflict'),
         });
         if (decision !== 'accept') return decision;
         if (covers) covered = true;

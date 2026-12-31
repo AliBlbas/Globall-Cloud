@@ -64,9 +64,10 @@ try {
       x.end = () => { el.remove(); config.onClose(); };
       return {el, stop:x.end, setCount(){}, setStatus(){}};
     };
+    const confirmCustomer = gcLabelReader.confirmCustomer;
     gcLabelReader.confirmCustomer = async opt => {
       x.prompts.push({name:opt.name, photo:opt.withPhoto, tracking:opt.tracking});
-      return 'accept';
+      return confirmCustomer(opt);
     };
     const response = () => ({ok:true,load:x.load,item:x.item,customer:x.item.gc_code?customer:null,
       notification:{linked:false,queued:false},whatsapp_text:x.item.customer_label+' · '+x.item.boxes+' boxes · '+x.item.pieces+' pieces'});
@@ -174,8 +175,19 @@ try {
   await q('[data-live]').click();
   await page.waitForFunction(()=>window.unitTest.frame);
   assert.equal((await state()).capturing,true);
+  const firstFrame=page.evaluate(code=>window.unitTest.frame(code),codes[0]);
+  const review=page.locator('dialog.gc-lr-review[open]');
+  await review.waitFor();
+  assert.ok((await review.innerText()).includes(label));
+  assert.ok((await review.innerText()).includes(codes[0]));
+  assert.match(await review.locator('#gcLrWarning').innerText(), /کڕیاری بێ کۆد/);
+  assert.match(await review.locator('#gcLrGuidance').innerText(), /ناوی کڕیار/);
+  assert.equal((await state()).posts.filter(p=>p.bulk).length,0);
+  await shot('named-confirm');
+  await review.locator('[data-decision="accept"]').click();
+  await firstFrame;
   await page.evaluate(async codes=>{
-    for(const code of codes) await window.unitTest.frame(code);
+    for(const code of codes.slice(1)) await window.unitTest.frame(code);
     await window.unitTest.frame(codes[0]);
     window.unitTest.end();
   },codes);

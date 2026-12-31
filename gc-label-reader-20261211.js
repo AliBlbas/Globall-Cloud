@@ -1305,7 +1305,7 @@
     prealert: 'پارسێلەکە پێشوەختە بۆ کڕیارێکی تر تۆمارکراوە',
     unknown: 'ژمارەی گەیاندن بپشکنە',
   };
-  function confirmCustomer({ selected, name, tracking, info, anchor, onWarn, prealert, unknown, retry = true, covers = false, withPhoto = false }) {
+  function confirmCustomer({ selected, name, tracking, info, anchor, onWarn, prealert, unknown, retry = true, covers = false, withPhoto = false, named = false }) {
     const check = customerCheck(selected, info);
     const reason = prealert ? 'prealert' : check.reason || (unknown ? 'unknown' : '');
     if (!reason) return Promise.resolve('accept');
@@ -1331,7 +1331,10 @@
         + '<button type="button" data-decision="retry">دووبارە سکان بکە</button>'
         + '<button type="button" data-decision="accept"></button></div></div>';
       const $ = s => dialog.querySelector(s);
-      $('#gcLrWarning').textContent = warningTitles[reason];
+      // Missing GC is expected only when the operator explicitly picked
+      // a name. Preserve every conflicting code, OCR and pre-alert warning.
+      const byName = named && !selected && name && reason === 'missing' && !unknown && !info?.ocrIssue;
+      $('#gcLrWarning').textContent = byName ? 'پشتڕاستکردنەوەی کڕیاری بێ کۆد' : warningTitles[reason];
       $('.gc-lr-number').hidden = !tracking;
       $('.gc-lr-number bdi').textContent = tracking || '';
       $('.gc-lr-source').textContent = prealert ? 'تۆماری پێشوەختە' : 'کۆدی سەر لیبڵ';
@@ -1351,7 +1354,12 @@
       $('#gcLrCovers').hidden = !covers;
       // Without the text reader nothing can notice another customer's code.
       $('#gcLrCovers span:last-child').hidden = Boolean(info?.ocrIssue);
-      if (retry && (reason === 'missing' || reason === 'uncertain')) {
+      if (byName) {
+        const tip = $('#gcLrGuidance');
+        tip.hidden = false;
+        tip.textContent = 'ناوی کڕیار و تراک نەمبەرەکە بپشکنە. پارسێلەکە بە هەژماری پۆرتاڵەوە نابەسترێتەوە.';
+        if (covers) $('#gcLrCovers span:first-child').textContent = 'پارسێلە بێ‌کۆدەکانی ئەم سکانە بە هەمان ناو تۆمار دەکرێن.';
+      } else if (retry && (reason === 'missing' || reason === 'uncertain')) {
         const tip = $('#gcLrGuidance');
         tip.hidden = false;
         tip.textContent = info?.ocrIssue === 'starting' ? 'خوێنەری نووسین هێشتا ئامادە نییە. کەمێک چاوەڕێ بکە و دووبارە سکان بکە.'
