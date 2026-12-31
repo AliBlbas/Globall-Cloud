@@ -1,5 +1,6 @@
 // Private gallery uses the current customer session and server-owned URLs.
 import assert from 'node:assert/strict';
+import { checkWaybillLayout } from './harness/waybill-layout.mjs';
 import {launchStaffBrowser,onlySiteGet,setSiteLanguage} from './harness/staff-page.mjs';
 import {customerPayload,seedSession,installMocks} from './harness/mock-supabase.mjs';
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
@@ -49,6 +50,7 @@ try {
   await cards.waitFor();
   assert.deepEqual(await cards.locator('bdi').allTextContents(),codes.slice(0,24));
   assert.equal(await cards.evaluate(el=>el.scrollWidth<=el.clientWidth+2),true);
+  await checkWaybillLayout(page, cards);
   await row.locator('[data-gallery-page="24"]').click();
   await row.locator('[data-goods-gallery][data-page="24"]').waitFor();
   assert.deepEqual(await cards.locator('bdi').allTextContents(),codes.slice(24));

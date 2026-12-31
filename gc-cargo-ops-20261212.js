@@ -1018,20 +1018,26 @@
     const history = root.querySelector('[data-owner-history]');
     let camera = null, opening = false, latest = 0, chain = Promise.resolve();
     const focus = () => { if (current() && !camera && !opening) field.focus({ preventScroll: true }); };
-    const display = (html, tone) => {
+    const display = (html, tone, source = camera) => {
       if (history.firstElementChild) history.firstElementChild.hidden = false;
       result.innerHTML = '<div class="gco-result ' + tone + '">' + html + '</div>';
-      camera?.setStatus(html, tone);
+      if (source === camera) camera?.setStatus(html, tone);
     };
+    function unclear(reason) {
+      if (!current()) return false;
+      ++latest;
+      display(reason === 'multiple' ? 'زیاتر لە یەک ژمارەی گەیاندن هەیە. تەنها یەک پارسێل پیشان بدە.' :
+        'تراک نەمبەری سەر پارسێلەکە سکان بکە.', 'warn');
+      return false;
+    }
     function identify(raw) {
       if (!current()) return false;
-      const code = cleanCode(latinDigits(reader()?.payload?.(raw)?.code || raw));
-      if (!code) return false;
-      const order = ++latest;
-      if (!/^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(code) || /^GCN?-/.test(code)) {
-        display('تراک نەمبەری سەر پارسێلەکە سکان بکە.', 'warn');
-        return false;
-      }
+      const parsed = reader()?.payload?.(raw);
+      if (parsed?.multiple) return unclear('multiple');
+      const code = cleanCode(latinDigits(parsed?.code || raw));
+      if ((!parsed?.code && parsed?.gc) || !/^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(code)
+          || reader()?.internalCode?.(code) || /^GCN?-/.test(code)) return unclear();
+      const order = ++latest, source = camera;
       display('گەڕان… ' + ltr(code), '');
       // Process hardware bursts in order. A late reply for an earlier
       // number can appear in history but cannot replace the current owner.
@@ -1051,7 +1057,7 @@
           if (!current()) return false;
           tone = 'bad'; answer = '<b>' + esc(err(e)) + '</b> ' + ltr(code);
         }
-        if (order === latest) { display(answer, tone); beep(tone === 'ok'); }
+        if (order === latest) { display(answer, tone, source); beep(tone === 'ok'); }
         const card = document.createElement('div');
         card.innerHTML = answer;
         card.hidden = order === latest;
@@ -1072,7 +1078,8 @@
       try {
         const ctl = await reader().live({ title, parcels: true, waybillOnly: true, capture: false,
           hint: 'تراک نەمبەر پیشان بدە بۆ بینینی خاوەنی کاڵا.',
-          onCode: (code, info) => info?.rank <= 2 ? 'skip' : identify(code),
+          onUnclear: unclear,
+          onCode: (code, info) => info?.rank <= 2 ? unclear() : identify(code),
           onClose: () => { root.inert = false; camera = null; focus(); },
         });
         if (!current()) { ctl.stop(); return; }
@@ -1701,7 +1708,8 @@
     const code = LR?.cleanTracking ? LR.cleanTracking(raw) : cleanCode(raw);
     if (!code) return { code: '' };
     if (/^GC-?\d+$/.test(code)) return { code: '' };
-    if (LR?.parseSticker?.(code)) return { code, skip: 'sticker' };
+    if (LR?.parseSticker?.(code) || LR?.internalCode?.(code)) return { code, skip: 'sticker' };
+    if (LR?.joinedWaybills?.(code)) return { code: '' };
     // A reader that failed to load cannot vouch for a barcode.
     if (!LR?.carrierOf) return typed ? { code, carrier: '' } : { code, skip: 'unknown' };
     const carrier = LR.carrierOf(code, '');
@@ -2279,6 +2287,11 @@
     // gets the same review as the camera. Plain numbers retain server checks.
     function fromInput(raw, scanned, explicit = false) {
       const data = reader()?.payload?.(raw);
+      if (data?.multiple) {
+        beep(false);
+        show(err('label_multiple_parcels'), 'warn');
+        return;
+      }
       const method = scanned ? 'keys' : 'manual';
       if ((data?.gc || data?.gcCodes?.length) && data.code && !data.sticker) {
         checkedScan(data.code, data, method, m).catch(bad);

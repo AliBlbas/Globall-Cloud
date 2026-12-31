@@ -41,9 +41,16 @@
   // ---------- pure parsing (no DOM) ----------
   const TRACKING = /^[A-Z0-9][A-Z0-9._/-]{3,59}$/;
   function cleanTracking(v) {
-    const t = westernDigits(v).normalize('NFKC').toUpperCase().replace(/[\s\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]+/g, '');
+    const t = westernDigits(v).normalize('NFKC').toUpperCase().replace(/[\s\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]+/g, '');
     return TRACKING.test(t) ? t : '';
   }
+
+  // Two complete Dubai labels can reach a keyboard wedge before its idle
+  // timer fires. Never infer an owner, split the run or book it as one ID.
+  // Limit the test to whole, recognisable labels, not arbitrary long IDs.
+  const joinedWaybills = code => /^(?:JT[A-Z]?\d{9,13}|(?:49|50)\d{12}|(?:YT|SF|JJ?D)\d{10,18}|1Z[A-Z0-9]{16}){2,}$/.test(code);
+  // Internal customer, carton and shelf codes keep their own scan paths.
+  const internalCode = code => /^(?:GCN?[-_]|GC[0-9]+$|GCBIN)/.test(code);
 
   // Carriers seen on parcels received in Dubai, China and the USA.
   const CARRIERS = [
@@ -63,6 +70,7 @@
   ];
   function carrierOf(tracking, text) {
     const t = cleanTracking(tracking), up = String(text || '').toUpperCase();
+    if (joinedWaybills(t)) return '';
     for (const [byNumber, , name] of CARRIERS) if (byNumber && t && byNumber.test(t)) return name;
     for (const [, byText, name] of CARRIERS) if (byText.test(up)) return name;
     return '';
@@ -272,11 +280,17 @@
     const gcCodes = [...new Set(values.map(customerCode).filter(Boolean))];
     return { code, gc: gcCodes.length === 1 ? gcCodes[0] : '', gcCodes };
   }
+  function labelledWaybills(values, owners) {
+    const codes = [...new Set(values.map(cleanTracking).filter(Boolean))];
+    if (codes.length > 1 || joinedWaybills(codes[0])) return { multiple: true };
+    return withCustomers(codes[0] || '', owners);
+  }
   function payload(value, gs1 = false) {
     const raw = westernDigits(value).normalize('NFKC').trim();
     if (!raw || raw.length > 2048) return {};
     if (/^GCBIN:/i.test(raw)) return {}; // A shelf label is never a parcel or customer.
     const direct = cleanTracking(raw);
+    if (joinedWaybills(direct)) return { multiple: true };
     const sticker = parseSticker(direct);
     if (sticker) return { code: direct, gc: sticker.gc, sticker: true };
     if (/^GC[\s_–—−-]*\d+$/i.test(raw)) return { gc: customerCode(raw) };
@@ -291,8 +305,8 @@
     // carrier number, never join phone or destination fields into a waybill.
     if (/^\[\)>\x1e/.test(raw)) {
       const fields = raw.split(/[\x1d\x1e\x04]/);
-      const code = fields.find(f => /^[A-Z]/i.test(f) && carrierOf(f));
-      return withCustomers(cleanTracking(code), fields.filter(f => /^GC[-\s]?\d+$/i.test(f)));
+      const numbers = fields.filter(f => /^[A-Z]/i.test(f) && (carrierOf(f) || joinedWaybills(cleanTracking(f))));
+      return labelledWaybills(numbers, fields.filter(f => /^GC[-\s]?\d+$/i.test(f)));
     }
     let fields;
     if (raw.startsWith('{')) {
@@ -301,22 +315,21 @@
       try { fields = [...new URL(raw).searchParams]; } catch { return {}; }
     }
     if (fields) {
-      let code = '';
-      const owners = [];
+      const numbers = [], owners = [];
       for (const [key, v] of fields) {
         if (typeof v !== 'string' && !Number.isSafeInteger(v)) continue;
         const k = key.toLowerCase().replace(/[\s_-]/g, '');
-        if (/^(?:tracking|waybill|awb|parcel)(?:number|no|id)?$/.test(k)) code = cleanTracking(v);
+        if (/^(?:tracking|waybill|awb|parcel)(?:number|no|id)?$/.test(k)) numbers.push(v);
         if (/^(?:gccode|gc|customercode)$/.test(k)) owners.push(v);
       }
-      return withCustomers(code, owners);
+      return labelledWaybills(numbers, owners);
     }
-    const m = /(?:^|[\s,;|])(?:tracking|waybill|awb|parcel)(?:[ _-]?(?:number|no|id))?[\s:=#]+([A-Z0-9._/-]{4,60})(?=$|[\s,;|])/i.exec(raw);
+    const numbers = [...raw.matchAll(/(?:^|[\s,;|])(?:tracking|waybill|awb|parcel)(?:[ _-]?(?:number|no|id))?[\s:=#]+([A-Z0-9._/-]{4,60})(?=$|[\s,;|])/gi)].map(m => m[1]);
     const matches = [...raw.matchAll(/(?:^|[\s,;|])GC[\s_–—−-]*([1-9]\d{1,7})(?=$|[\s,;|])/gi)];
-    if (matches.length || m) {
+    if (matches.length || numbers.length) {
       const rest = matches.reduce((s, match) => s.replace(match[0], ' '), raw).replace(/^[\s,;|]+|[\s,;|]+$/g, '');
-      const code = m ? cleanTracking(m[1]) : /^[A-Z0-9._/-]+$/i.test(rest) ? cleanTracking(rest) : '';
-      return withCustomers(code, matches.map(match => match[1]));
+      if (!numbers.length && /^[A-Z0-9._/-]+$/i.test(rest)) numbers.push(rest);
+      return labelledWaybills(numbers, matches.map(match => match[1]));
     }
     return { code: /\s/.test(raw) && !carrierOf(direct) ? '' : direct };
   }
@@ -325,12 +338,14 @@
   // label. Two different courier numbers must be separated before intake.
   function selectBarcode(symbols, parcels = false) {
     const codes = new Map(), gcCodes = new Set();
+    let ambiguous = false;
     for (const b of symbols) {
       const format = formatName(b.format);
       // Codabar A–D start and stop guards are not part of its payload.
       let value = b.rawValue;
       if (format === 'codabar' && /^[A-D][0-9$:/.+-]+[A-D]$/i.test(value)) value = value.slice(1, -1);
-      const { code, gc, gcCodes: owners, sticker, sscc } = payload(value, b.gs1);
+      const { code, gc, gcCodes: owners, sticker, sscc, multiple } = payload(value, b.gs1);
+      if (multiple) ambiguous = true;
       if (gc) gcCodes.add(gc);
       owners?.forEach(owner => gcCodes.add(owner));
       if (!code) continue;
@@ -344,7 +359,7 @@
     }
     const sorted = [...codes.values()].sort((a, b) => b.rank - a.rank);
     const top = sorted[0];
-    return { ...top, regions: symbols.map(b => b.corners).filter(Boolean), gcCodes: [...gcCodes], multiple: sorted.filter(x => x.rank >= 5).length > 1,
+    return { ...top, regions: symbols.map(b => b.corners).filter(Boolean), gcCodes: [...gcCodes], multiple: ambiguous || sorted.filter(x => x.rank >= 5).length > 1,
       other: sorted.slice(1).filter(x => x.rank < 5) };
   }
 
@@ -394,7 +409,7 @@
     return { score, row, rise };
   }
 
-  const api = { parseLabel, cleanTracking, carrierOf, parseSticker, trackingFromText, isShopOrder,
+  const api = { parseLabel, cleanTracking, joinedWaybills, internalCode, carrierOf, parseSticker, trackingFromText, isShopOrder,
     customerCode, customerCheck, gcEvidence, selectBarcode, payload, retailFormat };
 
   // Node (unit tests) stops here: everything below needs a browser.
@@ -691,7 +706,7 @@
   }
   function decoded(raw, parcels) {
     const b = selectBarcode(raw, parcels);
-    if (!b.code && !b.gcCodes.length) return null;
+    if (!b.multiple && !b.code && !b.gcCodes.length) return null;
     return { ...b, tracking: b.code || '', rotate: b.rotate || 0, orderNo: isShopOrder(b.code) };
   }
   async function readBarcode(bmp, report, parcels) {
@@ -711,12 +726,13 @@
       const decoder = await getDecoder();
       image = canvasOf(bmp);
       candidate = seen(await scanSymbols(decoder, image, parcels));
-      if (candidate && candidate.rank >= 5) return candidate;
+      if (candidate?.multiple || candidate?.rank >= 5) return candidate;
       // The smaller version smooths scratches on the bars.
       if (Math.max(image.width, image.height) > 1200) {
         const scaled = canvasOf(image, { maxSide: 1000 });
         try {
           const small = seen(await decoder.decode(scaled));
+          if (small?.multiple) return small;
           if (small && (!candidate || small.rank > (candidate.rank || 0))) candidate = small;
         } finally { scaled.width = 0; }
       }
@@ -747,6 +763,7 @@
         const r = reader.decodeFromCanvas(scaled);
         const v = r.getBarcodeFormat ? r.getBarcodeFormat() : r.format;
         const b = seen([{ rawValue: r.getText ? r.getText() : r.text, format: lib.BarcodeFormat?.[v] || v }]);
+        if (b?.multiple) return b;
         const text = b?.tracking;
         if (!text) continue;
         b.rotate = t.rotate || 0;
@@ -1491,7 +1508,7 @@
     return new Error('camera_unavailable');
   }
 
-  async function live({ onCode, onClose, host, intake, parcels = false, capture = false, waybillOnly = false, customerOnly = false, binOnly = false, onManual, onOther, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
+  async function live({ onCode, onClose, host, intake, parcels = false, capture = false, waybillOnly = false, customerOnly = false, binOnly = false, onManual, onOther, onUnclear, title = 'سکانی بەردەوام', hint = 'کامێرا بگرە سەر ستیکەر یان بارکۆدی کارتۆن.' } = {}) {
     if (liveOpen) throw new Error('camera_busy');
     if (!root.navigator || !root.navigator.mediaDevices || typeof root.navigator.mediaDevices.getUserMedia !== 'function') throw new Error('camera_unavailable');
     const el = doc.createElement('div');
@@ -1673,6 +1690,16 @@
     const setHint = text => {
       if (hintEl.textContent !== local(text)) hintEl.textContent = local(text);
     };
+    // The read-only owner finder debounces the label currently in view.
+    // Once another parcel is shown, A → B → A needs three fresh lookups.
+    // Receipt cameras retain their session-wide duplicate protection.
+    let emptySince = 0, lastWarning = '';
+    function resetLookup(warning = '') {
+      if (!waybillOnly) return;
+      sent.clear(); lastSeen.clear(); declined.clear();
+      if (warning && warning !== lastWarning) onUnclear?.(warning);
+      lastWarning = warning;
+    }
     async function take(symbol, id) {
       const { code, format } = symbol;
       const now = Date.now();
@@ -1737,6 +1764,7 @@
       // A caller needing evidence can copy this exact frame before returning.
       if (capture) info.image = exposure;
       info.processingMs = Math.max(0, Date.now()-identifiedAt);
+      if (waybillOnly) resetLookup();
       let wanted;
       try { wanted = onCode ? await onCode(code, info) : true; }
       catch { wanted = 'retry'; }
@@ -1920,14 +1948,29 @@
       if (thorough || requireFull) checkedFrame = frameNo;
       const symbol = await readFrame(canvas, thorough || requireFull);
       if (!current(id) || reviewing) return;
+      if (waybillOnly) {
+        if (symbol.code || symbol.multiple || symbol.gcCodes.length) emptySince = 0;
+        else if (!emptySince) emptySince = Date.now();
+        else if (Date.now() - emptySince >= 900 && (sent.size || declined.size || lastWarning)) {
+          resetLookup();
+          ctl.setStatus('', '');
+          setHint(hint);
+        }
+      }
       if (symbol.multiple) {
         firstRead = null;
+        resetLookup('multiple');
         setHint('زیاتر لە یەک ژمارەی گەیاندن هەیە. تەنها یەک پارسێل پیشان بدە.');
         return;
       }
       if (symbol.other.length && onOther) onOther(symbol.other);
       if (!symbol.code) {
         if (firstRead && Date.now() - firstRead.at > 1500) firstRead = null;
+        if (waybillOnly && symbol.gcCodes.length) {
+          resetLookup('customer');
+          setHint(hint);
+          return;
+        }
         if (symbol.gcCodes.length === 1 && !parcels) {
           await take({ code: symbol.gcCodes[0], format: 'qr_code', gcCodes: symbol.gcCodes }, id);
         } else if (symbol.gcCodes.length) setHint('بارکۆد و کۆدی GC پێکەوە پیشان بدە.');

@@ -30,10 +30,11 @@ try {
   await page.locator('[data-receive]').first().waitFor();
   // An unfinished customer prefix must stay local, including a scanner's
   // trailing Return. Only a real code can start an ownership check.
-  const codes = [], writes = [];
+  const codes = [], writes = [], parcelChecks = [];
   const lookup = async route => {
     const req = route.request(), u = new URL(req.url());
     if (req.method()==='POST') writes.push(u.pathname);
+    if (u.searchParams.get('view')==='parcel') parcelChecks.push(u.searchParams.get('tracking'));
     if (req.method()!=='GET' || u.searchParams.get('view')!=='customer') return route.fallback();
     const code = u.searchParams.get('code');
     codes.push(code);
@@ -41,6 +42,15 @@ try {
   };
   await page.route('**/functions/v1/cargo-loads**',lookup);
   await page.locator('[data-receive]').first().click();
+  const joinedLabels = 'JTE300590000101JTE300590000102';
+  for (const wrong of [joinedLabels,'GC340','GC_340','GC-340-CC03AB12-C017','GCN-7F3A09C2-C012']) {
+    await page.locator('#glTrack').fill(wrong);
+    await page.locator('#glTrack').press('Enter');
+    await page.locator('#glTrack.gl-bad').waitFor({timeout:4000});
+    await page.locator('[data-track-note] .red').waitFor({timeout:4000});
+    await page.locator('#glTrack').fill('');
+  }
+  assert.deepEqual(parcelChecks,[],'no combined, internal or customer codes are treated as waybills');
   for (const selector of ['#glGc','#gcbGc']) {
     if (selector==='#gcbGc') await page.locator('#glModal [data-bulk-scan]').click();
     const input=page.locator(selector);
@@ -57,6 +67,17 @@ try {
       await input.fill(typed);
       await page.waitForFunction(code=>document.querySelector('#glModal [data-customer]')?.textContent.includes(code),exact,{timeout:3800});
       assert.equal(codes.at(-1),exact);
+    }
+    if (selector==='#gcbGc') {
+      const scan = page.locator('#gcbCode');
+      await page.locator('#gcbType').fill('SHEIN');
+      await page.waitForFunction(()=>!document.querySelector('#gcbCode').disabled);
+      await scan.focus();
+      await page.keyboard.type(joinedLabels);
+      await scan.press('Enter');
+      await page.locator('#glModal [data-result] .warn').waitFor({timeout:4000});
+      assert.equal(await scan.inputValue(),'');
+      assert.equal(await page.locator('#glModal [data-count]').textContent(),'0');
     }
     await input.fill('GC-');
     assert.doesNotMatch(await who.innerText(),/Sample/);
