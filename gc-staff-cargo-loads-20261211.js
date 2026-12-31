@@ -341,6 +341,9 @@
     : authorized(SUPABASE_URL + '/functions/v1/business-controls', {
     method:'POST',json:{action,data},actorId,
   });
+  const groupPhotos = (data, actorId) => authorized(SUPABASE_URL + '/functions/v1/cargo-group-photos', {
+    method: 'POST', json: data, actorId, timeout: 85000,
+  });
   const backup = actorId => authorized(SUPABASE_URL + '/functions/v1/finance-control/?backup_status=1',{actorId});
   // The browser's own words for a lost connection ("Failed to fetch", "Load failed") say nothing to the staff.
   const OFFLINE = 'سێرڤەر وەڵامی نەدایەوە. پەیوەندی ئینتەرنێت بپشکنە.';
@@ -680,6 +683,8 @@
       + '<div class="section-head"><div><div class="eyebrow">بارەکان · ' + esc(ORIGIN[origin][0]) + ' · ' + MODE[mode][3] + ' ← هەولێر</div><h1>' + esc(oName(origin)) + ' · ' + MODE[mode][0] + '</h1>'
       + '<p>' + esc(about) + '</p></div>'
       + '<div class="actions">' + (canOpen(origin) ? '<button class="btn primary" data-new-load>+ بارێکی نوێ</button>' : '')
+      + (origin === 'dubai' && ['admin', 'super_admin'].includes(S.can.role)
+        ? '<button class="btn" data-wa-manage>' + ({ ar:'مجموعات واتساب', en:'WhatsApp groups' }[document.documentElement.lang.split('-')[0]] || 'گروپەکانی واتساپ') + '</button>' : '')
       + (S.can.manage ? '<button class="btn" data-prealerts>تراکینگی پێشوەختە</button>' : '')
       + (money ? '<button class="btn" data-rates>نرخەکان</button>' : '') + '<button class="btn" data-reload aria-label="نوێکردنەوە">↻</button></div></div>'
       + opsBar(S.region ? 'origin' : '')
@@ -694,6 +699,16 @@
     root.querySelector('[data-reload]')?.addEventListener('click', () => renderList().catch(fail));
     root.querySelector('[data-new-load]')?.addEventListener('click', () => newLoad());
     root.querySelector('[data-rates]')?.addEventListener('click', () => ratesModal().catch((e) => toast(kuError(e.message), 'bad')));
+    root.querySelector('[data-wa-manage]')?.addEventListener('click', async e => {
+      const entry = e.currentTarget, owner = window.gcStaffIdentity?.id;
+      if (!owner) return;
+      entry.disabled = true;
+      await ensurePhotos().catch(() => false);
+      entry.disabled = false;
+      if (!entry.isConnected || owner !== window.gcStaffIdentity?.id) return;
+      if (window.gcCargoPhotos?.groups) window.gcCargoPhotos.groups(owner);
+      else toast('بەشی وێنەکان بار نەبوو. پەڕەکە نوێ بکەرەوە.', 'bad');
+    });
     root.querySelector('[data-prealerts]')?.addEventListener('click', () => prealertsModal(origin).catch((e) => toast(kuError(e.message), 'bad')));
     bindOps(root);
     root.querySelectorAll('[data-route-origin][data-route-mode]').forEach((button) => button.addEventListener('click', () => {
@@ -2066,7 +2081,7 @@
         refreshLoad(load.id).catch(() => {});
       });
       result.querySelector('[data-share]').addEventListener('click', async () => {
-        if (rows.length) return sharePhotos({ actor: intakeActor, item: r.item, customer: c, rows, text: r.whatsapp_text });
+        if (rows.length) return sharePhotos({ actor: intakeActor, item: r.item, customer: c, rows, text: r.whatsapp_text, origin: routeOf(load).origin });
         if (!(await shareFiles([], message))) window.open(waLink(c?.whatsapp_phone, message), '_blank', 'noopener');
       });
       result.querySelector('[data-copy]').addEventListener('click', () => copy(message));
@@ -3280,7 +3295,7 @@
   // Shared with gc-cargo-ops-20261212.js (Erbil scan, delivery, accounts, dashboard).
   window.gcCargoKit = Object.freeze({
     originPhase, lineWeight, weightSummary, weightTitle, listWeight, weightGap,
-    api, requestView, intakeCode, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, departedNote, kuError, esc, ltr, U, num, usd, iqd, bill, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
+    api, groupPhotos, requestView, intakeCode, post, postCarton, postCartons, loadConflict, approvedCarton, controls, backup, modal, closeModal, toast, departedNote, kuError, esc, ltr, U, num, usd, iqd, bill, day, dispatchTime, fitTables, today, kg, cbm, waHtml, waLink, shareFiles, copy,
     pendingPrice, photoPicker, bindPhotos, ensurePhotos, shrink, routeOf, oName, MODE, routeBadge, statusPill, receiptPanel, receiptShort, payPill, PAY, state: S, view, fail,
     openLoad: (id) => openLoad(id), refreshLoad: (id) => refreshLoad(id), openItem: (id) => itemModal(id), backToLoads: () => goBack(),
     renderRegion, openLoadFrom, rerender: () => render(), opsBar, bindOps, receive: (load) => receiveModal(load), ROUTES, ORIGIN, STATUS,

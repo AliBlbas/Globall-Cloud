@@ -2590,7 +2590,7 @@
         const message = window.gcCargoPhotos?.listText(x.whatsapp_text, numbers.map(tracking => ({ tracking }))) || x.whatsapp_text;
         if (selected.size && window.gcCargoPhotos) {
           return window.gcCargoPhotos.share({ actor, source:x, item:x.item, customer:x.customer, text:message,
-            stage:'origin', select:selected });
+            stage:'origin', origin:R.origin, select:selected });
         }
         if (!(await kit.shareFiles([], message))) window.open(kit.waLink(x.customer?.whatsapp_phone, message), '_blank', 'noopener');
       }));

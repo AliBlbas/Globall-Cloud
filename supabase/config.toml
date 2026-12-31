@@ -158,6 +158,9 @@ verify_jwt = false
 [functions.cargo-loads]
 verify_jwt = true
 
+[functions.cargo-group-photos]
+verify_jwt = true
+
 [functions.super-admin-control]
 verify_jwt = true
 

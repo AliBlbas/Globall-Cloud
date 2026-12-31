@@ -579,6 +579,345 @@
     return [text, extra.length && (trackingText() + '\n' + extra.join('\n'))].filter(Boolean).join('\n\n');
   }
 
+  const groupTitle = () => txt('گروپەکانی واتساپ', 'مجموعات واتساب', 'WhatsApp groups');
+  const checkTitle = () => txt('ناوی گروپ کۆپی بکە. لە واتساپ بیگەڕێ و کۆدی تەواو بپشکنە.', 'انسخ الاسم وابحث عنه في واتساب وتحقق من الرمز بالكامل.', 'Copy the group name and search WhatsApp. Check the entire code.');
+  const groupFail = () => txt('پشکنین تەواو نەبوو. لیستەکە نوێ بکەرەوە.', 'لم يكتمل التحقق. حدّث القائمة.', 'Check incomplete. Refresh the list.');
+
+  // Preserve the exact subject, even if it contains a translated UI label.
+  async function copyGroupName(name, current) {
+    if (!current() || !name) return;
+    try {
+      await navigator.clipboard.writeText(name);
+      if (current()) kit().toast(txt('ناوی گروپ کۆپی کرا', 'تم نسخ الاسم', 'Group name copied'));
+    } catch {
+      if (current()) kit().toast(txt('ناوەکە دیاری بکە و کۆپی بکە', 'حدّد الاسم وانسخه', 'Select and copy the name'), 'bad');
+    }
+  }
+
+  // The phone app exposes no group directory to a contact link. Save search
+  // names separately. Only provider discovery can produce a delivery target.
+  function groups(actor) {
+    const t = {
+      list: txt('گروپەکانی GC', 'مجموعات GC', 'GC groups'),
+      auto: txt('ناوی گەڕان بە کۆد', 'بحث بالرمز', 'Search by code'),
+      app: txt('ناوەکانی مۆبایل', 'أسماء من الهاتف', 'Phone names'),
+      cloud: txt('دۆزینەوە لە Meta', 'بحث في Meta', 'Find on Meta'),
+      ready: txt('ئامادەیە', 'جاهز', 'Ready'),
+      same: txt('بەستراوەتەوە', 'مرتبط', 'Linked'),
+      duplicate: txt('کۆدی دووبارە', 'رمز مكرر', 'Duplicate code'),
+      missing: txt('کڕیار نەدۆزرایەوە', 'العميل غير موجود', 'Customer not found'),
+      invalid: txt('ناوی نادروست', 'اسم غير صالح', 'Invalid name'),
+      conflict: txt('پێشتر بەستراوەتەوە', 'ارتباط مختلف', 'Different link'),
+      unlink: txt('جیاکردنەوە', 'فصل', 'Unlink'),
+      cancel: txt('پاشگەزبوونەوە', 'إلغاء', 'Cancel'),
+      search: txt('گەڕان بە کۆد یان ناوی گروپ', 'البحث بالرمز أو الاسم', 'Filter by code or name'),
+      saved: txt('پاشەکەوت کرا', 'تم الحفظ', 'Saved'),
+      phone: txt('گەڕان لە مۆبایل', 'بحث هاتفي', 'Phone search'),
+    };
+    const button = (id, text, primary = false) => '<button type="button" class="btn' +
+      (primary ? ' primary' : '') + '" data-wa-' + id + '>' + esc(text) + '</button>';
+    const root = kit().modal(groupTitle(), '<section class="gcwa" data-wa-book translate="no">' +
+      '<div class="gcwa-tabs">' + button('list', t.list) + button('app', t.app) + button('cloud', t.cloud) + '</div>' +
+      '<div data-wa-editor hidden><p>' +
+      txt('ناوی هەر گروپێک لە دێڕێک بنووسە. دەبێت بە کۆدی GC دەست پێ بکات. تەنها بۆ گەڕانە. لینک و نامە دانەنێ.', 'اكتب اسم كل مجموعة في سطر يبدأ برمز GC للبحث اليدوي فقط. لا تلصق روابط أو رسائل.', 'One name per line starting with its GC code. For phone search only. Leave out links and messages.') +
+      '</p><textarea dir="ltr" rows="4" spellcheck="false" aria-label="' + t.app + '" placeholder="GC-21&#10;GC-211 Line Express"></textarea>' +
+      button('preview', txt('پشکنینی ناوەکان', 'فحص الأسماء', 'Review names'), true) + '</div>' +
+      '<p role="status" data-wa-status></p><div data-wa-results hidden>' +
+      '<div class="gcwa-bar"><input type="search" dir="auto" placeholder="' + t.search + '" aria-label="' + t.search + '">' +
+      '<label><input type="checkbox"> ' + txt('تەنها کێشەکان', 'المشكلات فقط', 'Issues only') + '</label></div>' +
+      '<div class="gcwa-list"></div><div class="gcwa-nav">' +
+      button('prev', txt('پێشوو', 'السابق', 'Previous')) + '<bdi dir="ltr"></bdi>' + button('next', txt('دواتر', 'التالي', 'Next')) +
+      '</div>' + button('save', txt('بەستنی هەموو ناوە ئامادەکان', 'ربط كل الأسماء الجاهزة', 'Link all ready names'), true) +
+      '</div></section>').querySelector('[data-wa-book]');
+    const $ = s => root.querySelector(s), get = id => $('[data-wa-' + id + ']');
+    const editor = get('editor'), names = $('textarea'), results = get('results'), status = get('status');
+    const search = $('input[type=search]'), issues = $('input[type=checkbox]'), list = $('.gcwa-list');
+    let rows = [], mode = 'list', review = null, pos = 0, confirmId = null, busy = false, connected = false;
+    const current = () => active(root, actor);
+    const pageSize = 25;
+    function show() {
+      const filter = search.value.trim().toLowerCase().replace(/[٠-٩۰-۹]/g, c => String(c.charCodeAt(0) & 15));
+      const exact = /^(?:gc-)?[0-9]+$/.test(filter) ? 'GC-' + filter.replace(/^gc-/, '') : '';
+      const visible = rows.filter(row => (!issues.checked || !['ready','same'].includes(row.status)) &&
+        (!filter || (exact ? row.code === exact : (row.code + ' ' + row.title).toLowerCase().includes(filter))));
+      list.innerHTML = visible.slice(pos, pos + pageSize).map(row => {
+        const title = row.title || ('#' + row.line);
+        const pending = row.id && row.id === confirmId;
+        const label = row.id && row.status !== 'conflict' ? (row.official ? 'Meta' : t.phone) : t[row.status];
+        return '<div class="gcwa-row" data-kind="' + esc(row.status || 'same') + '"><div><bdi dir="ltr">' + esc(title) +
+          '</bdi><small>' + (row.line ? '#' + row.line + ' · ' : '') + esc(label) + '</small></div>' +
+          (!pending && mode === 'list' && ['auto','same'].includes(row.status) ?
+          '<button type="button" class="btn" data-copy-name="' + esc(row.code) + '">' + txt('کۆپی','نسخ','Copy') + '</button>' : '') +
+          (row.id ? '<button type="button" class="btn" data-unlink="' + esc(row.id) + '">' +
+          (pending ? txt('دڵنیام، جیای بکەرەوە', 'تأكيد الفصل', 'Confirm unlink') : t.unlink) + '</button>' +
+          (pending ? button('cancel', t.cancel) : '') : '') + '</div>';
+      }).join('') || '<p>' + (exact && mode === 'list' ? t.missing :
+        txt('هیچ ناوێک نەدۆزرایەوە', 'لا توجد نتائج', 'No matching names')) + '</p>';
+      list.scrollTop = 0;
+      get('prev').disabled = pos === 0;
+      get('next').disabled = pos + pageSize >= visible.length;
+      $('.gcwa-nav').hidden = visible.length <= pageSize;
+      $('.gcwa-nav bdi').textContent = (pos + 1) + '–' + Math.min(pos + pageSize, visible.length) + ' / ' + visible.length;
+    }
+    function reset() {
+      review = null; results.hidden = true; status.textContent = '';
+      pos = 0; confirmId = null; search.value = ''; issues.checked = false;
+      editor.hidden = mode !== 'app'; get('cloud').hidden = !connected;
+      for (const name of ['list','app','cloud']) get(name).setAttribute('aria-pressed', String(mode === name));
+    }
+    async function run(task) {
+      if (!current() || busy) return;
+      busy = true; root.inert = true;
+      status.textContent = txt('پشکنین…', 'جارٍ التحقق…', 'Checking…');
+      try { await task(); }
+      catch {
+        if (!current()) return;
+        results.hidden = true; review = null; status.textContent = groupFail();
+      } finally { busy = false; root.inert = false; }
+    }
+    const invoke = data => kit().groupPhotos(data, actor);
+    async function saved(message = '') {
+      const data = await invoke({ action: 'directory' });
+      if (!current()) return;
+      if (!Array.isArray(data.rows)) throw Error('directory');
+      connected = data.connected === true; mode = 'list'; reset();
+      rows = data.rows;
+      status.textContent = message + t.list + ' · \u2066' + rows.length + ' / ' + data.customers + '\u2069' +
+        (connected ? '' : ' · ' + txt('خزمەتی گروپی Meta پەیوەست نییە. ناوەکان بۆ گەڕانن.', 'خدمة مجموعات Meta غير متصلة. الأسماء للبحث فقط.', 'Meta groups are not connected. Names are for search only.'));
+      get('save').hidden = true; issues.parentElement.hidden = true; results.hidden = false; show();
+    }
+    async function preview(source) {
+      mode = source; reset();
+      const payload = source === 'app' ? { source, names: names.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean) } : { source };
+      if (payload.names && (!payload.names.length || payload.names.some(s => /https?:|wa\.me|whatsapp\.com/i.test(s)))) {
+        status.textContent = txt('تەنها ناوی گروپ بنووسە، بەبێ لینک.', 'أدخل أسماء المجموعات فقط دون روابط.', 'Enter group names only, without links.');
+        return;
+      }
+      const data = await invoke({ ...payload, action: 'preview' });
+      if (!current()) return;
+      if (!data.key || !Array.isArray(data.rows)) throw Error('preview');
+      review = { ...payload, key: data.key }; rows = data.rows;
+      results.hidden = false; issues.parentElement.hidden = false; get('save').hidden = !data.count;
+      status.textContent = [t.ready + ' ' + data.count, t.same + ' ' + rows.filter(r => r.status === 'same').length,
+        txt('پێویستی بە پشکنینە', 'تحتاج للمراجعة', 'Check') + ' ' + rows.filter(r => !['same','ready'].includes(r.status)).length].join(' · ');
+      show();
+    }
+    get('list').onclick = () => run(() => saved());
+    get('app').onclick = () => { mode = 'app'; reset(); names.focus(); };
+    get('cloud').onclick = () => run(() => preview('cloud'));
+    get('preview').onclick = () => run(() => preview('app'));
+    names.oninput = reset;
+    search.oninput = issues.onchange = () => { pos = 0; confirmId = null; show(); };
+    get('prev').onclick = () => { pos = Math.max(0, pos-pageSize); show(); };
+    get('next').onclick = () => { pos += pageSize; show(); };
+    get('save').onclick = () => run(async () => {
+      if (!review) return;
+      const result = await invoke({ ...review, action:'bind' });
+      if (!current() || !result.saved) throw Error('save');
+      names.value = ''; await saved(t.saved + ' ' + result.saved + ' · ');
+    });
+    list.onclick = e => {
+      if (!current() || busy) return;
+      const copy = e.target.closest('[data-copy-name]');
+      if (copy) return copyGroupName(copy.closest('.gcwa-row').querySelector('bdi').textContent, current);
+      const id = e.target.closest('[data-unlink]')?.dataset.unlink;
+      if (id && id === confirmId) {
+        run(async () => {
+          const result = await invoke({ action:'unlink', binding:id });
+          if (!current() || !result.removed) throw Error('unlink');
+          await saved();
+        });
+      } else if (id || e.target.closest('[data-wa-cancel]')) {
+        const top = list.scrollTop; confirmId = id || null; show(); list.scrollTop = top;
+      }
+    };
+    reset(); run(() => saved());
+  }
+
+  // Manual sharing and direct delivery are separate actions. Loading a
+  // receipt, listing groups or changing the split never sends a photo.
+  function groupCard(ui, actor, item, customer, origin, stage, isBusy, lock) {
+    const code = item?.gc_code, id = customer?.id;
+    if (origin !== 'dubai' || stage === 'erbil' || !/^GC-\d{1,20}$/.test(code) || code !== customer?.gc_code ||
+      !id || id !== item?.directory_customer_id || typeof kit().groupPhotos !== 'function') return;
+    const { current, wrap } = ui;
+    const box = document.createElement('section');
+    box.className = 'gcwa gcwa-card';
+    box.innerHTML = '<div class="gcwa-row"><div><small></small><bdi dir="ltr"></bdi></div>' +
+      '<button type="button" class="btn" data-wa-copy>' + txt('کۆپی', 'نسخ', 'Copy') + '</button></div>' +
+      '<small role="status"></small><button type="button" class="btn primary" data-wa-send hidden></button>';
+    wrap.querySelector('.gcp-recipient').after(box);
+    const label = box.querySelector('.gcwa-row small'), title = box.querySelector('bdi');
+    const status = box.querySelector('[role=status]'), action = box.querySelector('[data-wa-send]');
+    const device = wrap.querySelector('.gcwa-device');
+    const usePhone = document.createElement('button');
+    usePhone.type = 'button'; usePhone.className = 'btn'; usePhone.hidden = true;
+    usePhone.setAttribute('data-wa-device', '');
+    usePhone.textContent = txt('هاوبەشکردنی دەستی بە مۆبایل', 'مشاركة يدوية عبر الهاتف', 'Share manually by phone');
+    device.before(usePhone);
+    usePhone.onclick = () => {
+      if (!current() || isBusy()) return;
+      started = true; serial++; action.hidden = true;
+      usePhone.hidden = true; device.hidden = false; hidePreview();
+      status.textContent = checkTitle() + ' ' + hold;
+    };
+    const manual = txt('گەڕان لە واتساپ', 'بحث في واتساب', 'Search WhatsApp');
+    const line = { item: item.id, load: item.load_id, customer: id, code, updated: item.updated_at };
+    const changed = txt('پەیوەندیی گروپ پشتڕاست نەبووەوە. پێش ناردن گروپەکە بپشکنە.', 'تعذر تأكيد الربط. تحقق من المجموعة قبل الإرسال.', 'Group link unconfirmed. Check the group before sharing.');
+    const hold = txt('پێش هەوڵدانەوە، نامەکانی گروپ بپشکنە.', 'تحقق من رسائل المجموعة قبل أي محاولة أخرى.', 'Check the group chat before any further attempt.');
+    const accepted = txt('واتساپ وەریگرت', 'قبلها واتساب', 'Accepted by WhatsApp');
+    let serial = 0, started = false;
+    let local = '';
+    const release = () => {
+      if (local) URL.revokeObjectURL(local);
+      local = '';
+    };
+    ui.signal.addEventListener('abort', release, { once:true });
+    function preview(entries) {
+      // One image at a time even when a thousand labels have been reviewed.
+      // A phone share sheet's smaller batch must not hide the remaining numbers.
+      const node = document.createElement('div');
+      node.className = 'gcwa-pending';
+      node.innerHTML = '<img alt="" referrerpolicy="no-referrer"><bdi dir="ltr"></bdi><div class="gcwa-nav">' +
+        '<button type="button" class="btn" data-wa-before>' + txt('پێشوو','السابق','Previous') + '</button>' +
+        '<bdi dir="ltr"></bdi><button type="button" class="btn" data-wa-after>' + txt('دواتر','التالي','Next') + '</button></div>';
+      const before = node.querySelector('[data-wa-before]'), after = node.querySelector('[data-wa-after]');
+      const img = node.querySelector('img'), nav = node.querySelector('.gcwa-nav');
+      nav.hidden = entries.length < 2;
+      let pos = 0;
+      const show = index => {
+        if (!current() || !entries[index]) return;
+        pos = index;
+        const entry = entries[pos]; release();
+        img.alt = entry.tracking;
+        img.src = entry.file ? (local = URL.createObjectURL(entry.file)) : entry.url;
+        node.querySelector('bdi').textContent = entry.tracking;
+        nav.querySelector('bdi').textContent = (pos + 1) + ' / ' + entries.length;
+        before.disabled = !pos; after.disabled = pos + 1 >= entries.length;
+      };
+      before.onclick = () => show(pos - 1); after.onclick = () => show(pos + 1);
+      action.before(node); show(0);
+    }
+    function hidePreview() {
+      release(); box.querySelector('.gcwa-pending')?.remove();
+    }
+    function clear() {
+      serial++; hidePreview();
+      box.querySelector('.gcwa-proof')?.remove();
+      if (started) return;
+      title.textContent = code; label.textContent = manual; status.textContent = checkTitle();
+      usePhone.hidden = true; device.hidden = false;
+      action.hidden = true; action.onclick = null;
+    }
+    clear();
+    box.querySelector('[data-wa-copy]').onclick = () => copyGroupName(title.textContent, current);
+    async function check(rows) {
+      if (started || !current() || !line.updated || !line.load || !rows.length ||
+        rows.length > 1000 || rows.some(p => p.stage && p.stage !== 'origin')) return;
+      const call = ++serial;
+      const same = () => current() && call === serial && !started;
+      const offset = Number(item.dubai_photo_count) - rows.length;
+      const photos = rows.map((p, i) => ({ index: p.index ?? offset + i, tracking: p.tracking || '' }));
+      if (!photos.every(p => Number.isInteger(p.index) && p.index >= 0)) return;
+      try {
+        const r = await kit().groupPhotos({ action:'review', line, photos }, actor);
+        if (!same() || isBusy()) return;
+        if (!['manual','check','send','approval'].includes(r.mode) || !r.title) throw Error('link');
+        title.textContent = r.title;
+        if (r.mode === 'approval') {
+          label.textContent = groupTitle();
+          if (!r.canApprove || !r.key || !r.expires || !r.hints?.length) {
+            status.textContent = txt('ژمارەی کڕیار نییە. ئەدمین دەبێت گروپەکە بپشکنێت.', 'لا يوجد رقم. يلزم تحقق المسؤول من المجموعة.', 'No phone saved. An administrator must verify the group.');
+            return;
+          }
+          status.textContent = txt('ژمارەی کڕیار تۆمار نەکراوە. لە واتساپ دڵنیا بە هەموو ئەندامەکان ڕێگەیان هەیە وێنەکانی ئەم کڕیارە ببینن. پاشان کۆدی تەواو بنووسە.', 'لا يوجد رقم محفوظ. تأكد في واتساب أن جميع الأعضاء مخولون برؤية الصور ثم اكتب الرمز الكامل.', 'No phone saved. Check WhatsApp to confirm every member can see this customer’s photos. Then type the full GC code.');
+          const proof = document.createElement('div');
+          proof.className = 'gcwa-proof';
+          proof.innerHTML = '<small>' + txt('کۆتا چوار ژمارەی ئەندامان', 'آخر أربعة أرقام للأعضاء', 'Last four digits of members') +
+            '</small><bdi dir="ltr"></bdi><label><span>' + txt('کۆدی کڕیار','رمز العميل','Customer code') +
+            '</span><input type="text" dir="ltr" autocomplete="off" spellcheck="false" maxlength="23" placeholder="GC-"></label>' +
+            '<button type="button" class="btn" data-wa-approve disabled>' +
+            txt('پەسەندکردنی گروپ بەبێ ناردن', 'تأكيد المجموعة بلا إرسال', 'Approve group without sending') + '</button>';
+          proof.querySelector('bdi').textContent = r.hints.join(' · ');
+          box.append(proof);
+          const input = proof.querySelector('input'), approve = proof.querySelector('button');
+          input.oninput = () => { approve.disabled = number(input.value) !== code; };
+          approve.onclick = async () => {
+            if (!same() || isBusy() || number(input.value) !== code) return;
+            approve.disabled = true; lock(true);
+            try {
+              const result = await kit().groupPhotos({action:'approve',line,photos,key:r.key,expires:r.expires,confirm:number(input.value)},actor);
+              if (!same() || !result.approved) throw Error('review');
+              proof.remove(); status.textContent = txt('پشکنین…','جارٍ التحقق…','Checking…');
+              lock(false); await check(rows);
+            } catch {
+              if (same()) { proof.remove(); status.textContent = changed; }
+            } finally { lock(false); }
+          };
+          return;
+        }
+        if (r.mode === 'manual') {
+          if (r.linked) label.textContent = groupTitle();
+          return;
+        }
+        if (!Array.isArray(r.keys) || r.keys.length !== photos.length || !r.members || !r.expires) throw Error('check');
+        const pending = photos.map((p,i) => ({ ...p, key:r.keys[i] })).filter(p => !!p.key);
+        if (pending.length + r.held + r.accepted !== photos.length) throw Error('summary');
+        label.textContent = 'WhatsApp · ' + txt('ئەندام', 'الأعضاء', 'Members') + ' ' + r.members;
+        if (r.held || r.mode === 'send') {
+          device.hidden = true; usePhone.hidden = false;
+        }
+        if (r.held) { status.textContent = r.held + ' · ' + hold; return; }
+        if (r.mode !== 'send') {
+          status.textContent = txt('تەنها پشکنین. ناردنی ڕاستەوخۆ ناچالاکە.', 'فحص فقط. الإرسال المباشر متوقف.', 'Check only. Direct delivery is disabled.');
+          return;
+        }
+        const progress = n => accepted + ' · \u2066' + n + ' / ' + photos.length + '\u2069';
+        status.textContent = progress(r.accepted);
+        if (!pending.length) return;
+        preview(rows.filter((_, i) => r.keys[i]));
+        status.textContent += ' · ' + txt('هەر وێنەیەک نامەیەکە. تێچووی Meta هەیە.', 'كل صورة رسالة. تطبّق رسوم Meta.', 'One message per photo. Meta fees apply.');
+        action.hidden = false;
+        action.textContent = txt('ناردن بۆ گروپ', 'إرسال إلى المجموعة', 'Send to group') + ' · ' + code + ' (' + pending.length + ')';
+        action.onclick = async () => {
+          if (!same() || isBusy()) return;
+          started = true; lock(true); action.hidden = true; hidePreview();
+          usePhone.disabled = true;
+          let n = r.accepted;
+          try {
+            for (const { key, index, tracking } of pending) {
+              if (!current()) return;
+              status.textContent = progress(n) + ' · ' + txt('پەڕەکە بە کراوەیی بهێڵەوە', 'اترك الصفحة مفتوحة', 'Keep this open');
+              const result = await kit().groupPhotos({ action:'send', line, photos:[{ index, tracking }], key, expires:r.expires }, actor);
+              if (!current()) return;
+              if (result.state !== 'accepted') {
+                status.textContent = progress(n) + ' · ' + tracking + ' · ' + (result.state === 'rejected' ?
+                  txt('واتساپ ڕەتی کردەوە.', 'رفض واتساب الرسالة.', 'WhatsApp rejected this message.') : hold);
+                return;
+              }
+              n++;
+            }
+            if (current()) status.textContent = progress(n) + ' · ' +
+              txt('گەیشتن لە واتساپ بپشکنە.', 'تحقق من الوصول في واتساب.', 'Check delivery in WhatsApp.');
+          } catch {
+            if (current()) status.textContent = progress(n) + ' · ' + hold;
+          } finally {
+            lock(false);
+            usePhone.disabled = false;
+          }
+        };
+      } catch (error) {
+        if (!same()) return;
+        const failure = error?.body?.error;
+        status.textContent = failure === 'tracking' ? txt('پەیوەندیی وێنە و تراک نەمبەر بپشکنە.', 'تحقق من تطابق الصور وأرقام التتبع.', 'Check the photo and tracking links.') :
+          failure === 'membership' ? txt('ئەندامانی گروپ یان ژمارەی کڕیار بپشکنە.', 'تحقق من الأعضاء ورقم العميل.', 'Check the members and customer number.') : changed;
+      }
+    }
+    return { clear, check, manual() {
+      serial++; started = true; action.hidden = true; box.querySelector('.gcwa-proof')?.remove(); status.textContent = checkTitle();
+    } };
+  }
+
   function recipient(customer, item) {
     const name = customer?.name || item?.customer_label || '', gc = customer?.gc_code || item?.gc_code || '';
     return '<div class="gcp-recipient"><bdi>' + esc(name) + '</bdi> <bdi dir="ltr">' + esc(gc) + '</bdi>' +
@@ -587,9 +926,9 @@
 
   // A second, explicit tap is necessary on iOS after async downloads.
   // The cursor only moves after the operator chooses the next group.
-  function share({ actor, item, customer, text = '', rows, source, stage, select }) {
+  function share({ actor, item, customer, text = '', rows, source, stage, select, origin }) {
     const ui = panel(actor, txt('وێنە و تراک نەمبەر', 'الصور وأرقام التتبع', 'Photos and tracking'), recipient(customer, item) +
-      '<small>' + txt('لە لیستی هاوبەشکردندا واتساپ هەڵبژێرە و ناوی کڕیار بپشکنە.', 'اختر واتساب من قائمة المشاركة وتحقق من اسم العميل.', 'Choose WhatsApp in the share sheet and check the recipient.') +
+      '<div class="gcwa-device"><small>' + txt('لە لیستی هاوبەشکردندا واتساپ هەڵبژێرە و ناوی کڕیار بپشکنە.', 'اختر واتساب من قائمة المشاركة وتحقق من اسم العميل.', 'Choose WhatsApp in the share sheet and check the recipient.') +
       '</small><div class="gcp-batch" role="status"></div><progress max="1" value="0"></progress>' +
       '<div class="gcp-note" role="alert"></div><div class="gcp-samples"></div><div class="gcp-share-actions">' +
       '<button type="button" class="btn primary" data-files hidden></button>' +
@@ -602,7 +941,7 @@
       txt('دەق و ژمارەکان', 'النص والأرقام', 'Text and numbers') +
       '</summary><div class="gl-wa"></div><div class="actions"><button type="button" class="btn" data-copy-group>' +
       txt('کۆپی', 'نسخ', 'Copy') + '</button><a data-text-group class="btn" target="_blank" rel="noopener noreferrer">' +
-      txt('تەنها دەق لە واتساپ', 'النص فقط في واتساب', 'WhatsApp text only') + '</a></div></details>');
+      txt('تەنها دەق لە واتساپ', 'النص فقط في واتساب', 'WhatsApp text only') + '</a></div></details></div>');
     if (!ui) return;
     const { wrap, signal, current } = ui;
     const $ = s => wrap.querySelector(s);
@@ -611,6 +950,7 @@
     const retry = $('[data-retry]'), smaller = $('[data-smaller]'), next = $('[data-next-group]');
     const urls = [];
     let at = 0, max = 25, prepared = [], doc = null, docLength = 0, busy = false, message = '', step = 0;
+    const card = groupCard(ui, actor, item, customer, origin || source?.load?.origin, stage, () => busy, value => { busy = value; });
     let identity = '';
     const revoke = () => { urls.splice(0).forEach(url => URL.revokeObjectURL(url)); };
     const localUrl = file => { const url = URL.createObjectURL(file); urls.push(url); return url; };
@@ -677,6 +1017,7 @@
     };
     async function prepare() {
       if (busy || !current()) return;
+      card?.clear();
       busy = true; prepared = []; doc = null; docLength = 0; step = 0;
       revoke(); samples.replaceChildren();
       note.textContent = ''; meter.value = 0;
@@ -712,6 +1053,7 @@
           meter.value = prepared.length;
         }
         ready();
+        if (at === 0) void card?.check(rows);
       } catch {
         if (!current()) return;
         note.textContent = unavailable();
@@ -719,6 +1061,7 @@
       } finally { busy = false; }
     }
     function advanceAfter(n) {
+      card?.manual();
       step = n;
       next.hidden = at + n >= rows.length;
       next.textContent = txt('کۆمەڵی دواتر', 'الدفعة التالية', 'Next group') + ' · ' + (at + n + 1) + ' / ' + rows.length;
@@ -1059,5 +1402,5 @@
       if (url) URL.revokeObjectURL(url);
     }
   }
-  window.gcCargoPhotos = Object.freeze({ intake, share, review, listText, capture, snapshots, panel, linkCounts, splitButton, split });
+  window.gcCargoPhotos = Object.freeze({ intake, share, groups, review, listText, capture, snapshots, panel, linkCounts, splitButton, split });
 })();
