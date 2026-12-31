@@ -9,6 +9,8 @@
 alter table public.cargo_load_items add column registered_in_erbil boolean not null default false;
 \set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261230195214_erbil_waybill_owner.sql`
 :m
+\set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261231083547_cargo_waybill_claims.sql`
+:m
 grant insert on public.staff_activity_log to service_role;
 insert into public.customer_directory(id,gc_code,name) values
   (fixture.id(71),'GC-340','A'),(fixture.id(72),'GC-342','B');
@@ -126,13 +128,56 @@ delete from public.cargo_parcels where tracking_number='JTE300529800007';
 select fixture.check_ok((select not (public.cargo_photo_waybills_v1(id) ? (fixture.photo(103)->>'path'))
     from public.cargo_load_items),'removed numbers do not survive in captions');
 reset role;
-select public.gc_dispatch_with_reason_v1(fixture.id(91),fixture.id(1),1,'Historical fixture for captions');
 create function fixture.tag(n int, new_track text, old_track text default null, actor int default 3, stage text default 'origin')
 returns int language sql as $$
   select public.cargo_tag_photos_v1(i.id,fixture.id(actor),stage,i.updated_at,i.directory_customer_id,
     jsonb_build_array(jsonb_build_object('path',fixture.photo(n)->>'path','tracking',new_track,'before',old_track)))
   from public.cargo_load_items i;
 $$;
+-- A reviewed photo is evidence even when the original intake had no
+-- tracking field. Cover older single/bulk clients that skip photo preflight.
+savepoint reviewed;
+set local role service_role;
+insert into public.cargo_packed_cartons(request_id,code,load_id,item_id,directory_customer_id,gc_code,
+    sealed_by,member_ids,tracking_numbers,item_ids)
+  select fixture.id(900),'GC-340-ABCDEF123456-C001',load_id,item_id,directory_customer_id,gc_code,
+    fixture.id(3),array[id],array[tracking_number],array[item_id] from public.cargo_parcels
+    where tracking_number='JTE300529800002';
+select fixture.denied($q$insert into public.cargo_parcels(tracking_number)
+  values('GC-340-ABCDEF123456-C001')$q$,'23505','sealed carton keeps its existing duplicate response');
+select fixture.denied($q$select fixture.tag(101,'GC340')$q$,'cargo_tracking_invalid','customer is not a waybill');
+select fixture.denied($q$select fixture.tag(101,'JTE300529800004JTE300529800006')$q$,
+  'cargo_tracking_invalid','a pasted pair cannot become a reviewed number');
+select fixture.denied($q$select fixture.intake(700,array['JTE300529800008','5007954778217450079349810121'],2)$q$,
+  'cargo_tracking_invalid','older clients cannot combine two numeric waybills');
+select fixture.check_ok(fixture.tag(101,'JTE300529800006')=1 and fixture.tag(103,'JTE300529800006')=1,
+  'two views of one historical piece on the same line');
+select fixture.check_ok(public.cargo_photo_conflict_v1(fixture.id(72),'["JTE300529800009","JTE300529800006"]')
+  = '{"index":1,"duplicate":false}'::jsonb and
+  public.cargo_photo_conflict_v1(fixture.id(71),'["JTE300529800006"]')
+  = '{"index":0,"duplicate":true}'::jsonb, 'stop before uploading against another owner or duplicating an old photo');
+select fixture.denied($q$select public.cargo_receive_reviewed_v1(
+    fixture.id(91),fixture.id(72),'GC-342','B','SHEIN',0,1,null,null,'2026-12-29','[]',3,fixture.id(3),
+    'JTE300529800006','J&T','barcode','{"reason":"match","selected":"GC-342"}',null,false,fixture.id(564))$q$,
+  'cargo_photo_other','a continuous scan cannot take the other customer’s photo number');
+select fixture.denied($q$select fixture.intake(700,array['JTE300529800006','JTE300529800006'],1)$q$,
+  'cargo_parcel_duplicate','one previously reviewed piece is not received twice');
+select fixture.denied($q$select fixture.intake(800,array['JTE300529800008','JTE300529800006'],2)$q$,
+  'cargo_parcel_duplicate','a conflict on the last label cancels the full receipt');
+select fixture.denied($q$update public.cargo_parcels set tracking_number='JTE300529800006'
+  where tracking_number='JTE300529800002'$q$,'cargo_tracking_taken','an edit cannot hide a reviewed number');
+select fixture.check_ok((select count(*)=1 and sum(pieces)=3 and sum(dubai_weight_kg)=2 from public.cargo_load_items)
+  and (select count(*)=2 from public.cargo_parcels)
+  and public.cargo_waybill_owner_v1(fixture.id(8),'JTE300529800006') @> '{"gc_code":"GC-340","booked":false}'::jsonb
+  and public.cargo_waybill_owner_v1(fixture.id(8),'JTE300529800008') is null,
+  'Erbil still knows the original owner and no quantity, weight or first label leaked');
+select fixture.check_ok(fixture.tag(101,null,'JTE300529800006')=1 and fixture.tag(103,null,'JTE300529800006')=1,
+  'reviewers can still clear incorrect captions');
+select fixture.check_ok(fixture.intake(700,array['JTE300529800006','JTE300529800006'],1) is not null,
+  'intake works after the final incorrect reference is cleared');
+rollback to reviewed;
+release reviewed;
+select public.gc_dispatch_with_reason_v1(fixture.id(91),fixture.id(1),1,'Historical fixture for captions');
 set local role service_role;
 select fixture.denied($q$select fixture.tag(101,'JTE300529800004',null,5)$q$,'cargo_invalid_staff','another warehouse');
 select fixture.denied($q$select fixture.tag(101,'JTE300529800004',null,8,'erbil')$q$,'cargo_photo_invalid','wrong gallery');

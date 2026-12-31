@@ -10,7 +10,8 @@
   const number = value => String(value || '').normalize('NFKC').toUpperCase()
     .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, c => String(c.charCodeAt(0) & 15))
     .replace(/[\s\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g, '');
-  const valid = n => /^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(n) && !/^GCN?-/.test(n) && !reader()?.isShopOrder?.(n);
+  const valid = n => /^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(n) && !/^GCN?-/.test(n) &&
+    !reader()?.internalCode?.(n) && !reader()?.isShopOrder?.(n) && !reader()?.joinedWaybills?.(n);
   const active = (node, actor) => Boolean(node.isConnected && actor && actor === window.gcStaffIdentity?.id);
   const duplicateText = () => txt('ژمارە دووبارەیە، تەنها یەک پارچە حساب دەکرێت', 'رقم مكرر، تُحسب قطعة واحدة فقط', 'Repeated number, counted once');
   const missingText = () => txt('ژمارەکە بنووسە یان دووبارە سکان بکە', 'اكتب الرقم أو أعد المسح', 'Enter the number or scan again');
@@ -348,11 +349,38 @@
 
   async function imageFile(row, signal) {
     if (row.file) return row.file;
-    const res = await fetch(row.url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
-    if (!res.ok) throw Error('image');
-    const blob = await res.blob();
-    if (!blob.size || blob.size > 12 * 1024 * 1024 || !/^image\/(jpe?g|webp|png|heic|heif)$/i.test(blob.type)) throw Error('image');
-    return new File([blob], 'photo', { type: blob.type });
+    // A dropped connection can leave fetch pending, including after the
+    // response headers arrive. Abort just this transfer so the same set can
+    // be retried. Closing the panel still cancels it immediately.
+    if (signal.aborted) throw Error('cancel');
+    const download = new AbortController();
+    const cancel = () => download.abort();
+    signal.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(cancel, 25000);
+    try {
+      const res = await fetch(row.url, { signal: download.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+      if (!res.ok) throw Error('image');
+      const blob = await res.blob();
+      if (!blob.size || blob.size > 12 * 1024 * 1024 || !/^image\/(jpe?g|webp|png|heic|heif)$/i.test(blob.type)) throw Error('image');
+      return new File([blob], 'photo', { type: blob.type });
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+    }
+  }
+
+  // On a static page after a resize, Chromium can wait a full second for
+  // an idle task per image. Keep a few frames available for the encoder.
+  // Never wait on a frame (background tab) or start an unbounded loop.
+  async function encodeJpeg(canvas, quality) {
+    let frame, left = 6;
+    const tick = () => {
+      if (left-- > 0) frame = window.requestAnimationFrame?.(tick);
+    };
+    tick();
+    try {
+      return await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+    } finally { window.cancelAnimationFrame?.(frame); }
   }
 
   // Caption a new JPEG below the original pixels. Some share targets discard
@@ -385,7 +413,7 @@
       ctx.font = 'bold ' + Math.round(width * .054) + 'px monospace';
       const code = row.tracking || '';
       ctx.fillText(code || '—', width / 2, h + band * .67, width * .94);
-      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', compact ? .74 : .88));
+      const jpeg = await encodeJpeg(canvas, compact ? .74 : .88);
       if (!jpeg?.size) throw Error('image');
       return new File([jpeg], 'Globall-' + String(n).padStart(4, '0') +
         (code ? '-' + code.replace(/[^A-Z0-9_-]/g, '_') : '') + '.jpg', { type: 'image/jpeg' });
@@ -875,7 +903,7 @@
       const ctx = canvas.getContext('2d', { alpha: false });
       ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .84));
+      const jpeg = await encodeJpeg(canvas, .84);
       if (!jpeg?.size || jpeg.size > 2500000) throw Error('image');
       return new File([jpeg], 'label.jpg', { type: 'image/jpeg' });
     } finally {

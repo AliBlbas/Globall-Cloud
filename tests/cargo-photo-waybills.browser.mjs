@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { launchStaffBrowser, staffPage } from './harness/staff-page.mjs';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
+import { checkWaybillLayout } from './harness/waybill-layout.mjs';
 const loadId = '7a1f0000-0000-4000-8000-000000000054';
 const id = '00000000-0000-4000-8000-000000000953';
 const customer = { id: '00000000-0000-4000-8000-000000000340', gc_code:'GC-340', name:'Test customer', is_active:true, has_account:true };
@@ -70,6 +71,13 @@ try {
       const uri=new URL(url,location.href);
       if (uri.pathname.startsWith('/__photo_fixture/')) {
         if(x.fail && uri.pathname.endsWith('/12')) return new Response(null,{status:503});
+        if (x.hold) {
+          x.hold = false;
+          return new Promise((_,reject) => options.signal.addEventListener('abort', () => {
+            x.cancelled = true;
+            reject(new DOMException('interrupted', 'AbortError'));
+          }, {once:true}));
+        }
         x.cloud.push(uri.pathname);
         return new Response(x.images[Number(uri.pathname.split('/').at(-1))],{status:200});
       }
@@ -83,7 +91,9 @@ try {
       if (!(body instanceof FormData)) {
         if (typeof body==='string' && JSON.parse(body).action==='erbil_owner') {
           const {data}=JSON.parse(body); (x.lookups ||= []).push(data);
-          const owner=x.tracks.some(r=>r.tracking===data.tracking)?{
+          const owner=x.other===data.tracking ? {
+            gc_code:'GC-341',customer_label:'Second customer',load_code:'55',origin:'dubai',item_type:'Test',booked:true,
+          } : x.tracks.some(r=>r.tracking===data.tracking)?{
             gc_code:item.gc_code,customer_label:item.customer_label,load_code:'54',origin:'dubai',item_type:'SHEIN',booked:false,
           }:null;
           return Response.json({ok:true,tracking:data.tracking,owner});
@@ -185,13 +195,28 @@ try {
   await field('[data-gallery] [data-next]').click();
   assert.equal(await field('.gl-gallery .photo').count(),8);
   assert.equal(await field('.gcp-saved bdi').last().textContent(),numbers[19]);
+  await checkWaybillLayout(page, field('.gl-gallery').first());
   await page.waitForFunction(()=>document.querySelector('.gl-gallery img')?.naturalWidth>0);
   await screenshot('saved-last');
   await page.evaluate(()=>{window.photoTest.limit=8;window.photoTest.fail=true;});
   await field('[data-share-gallery="origin"]').click();
   await field('[data-retry]').waitFor();
   assert.ok(await field('[data-files]').isHidden(),'No partial share on failed download');
-  await page.evaluate(()=>{window.photoTest.fail=false;window.photoTest.abort=true;});
+  // No HTTP error or response when LTE drops. Shorten the per-request
+  // deadline in this fixture, then retry the very same group of files.
+  const beforeStall=await page.evaluate(()=>{
+    const x=window.photoTest;
+    x.fail=false; x.hold=true; x.realTimer=window.setTimeout;
+    window.setTimeout=(cb,ms,...args)=>x.realTimer.call(window,cb,ms===25000?250:ms,...args);
+    return x.shares.length;
+  });
+  await field('[data-retry]').click();
+  await page.waitForFunction(()=>window.photoTest.cancelled);
+  await field('[data-retry]').waitFor();
+  await page.evaluate(()=>{ window.setTimeout=window.photoTest.realTimer; });
+  assert.ok(await field('[data-files]').isHidden(),'Never share an incomplete group after a stalled download');
+  assert.equal(await page.evaluate(()=>window.photoTest.shares.length),beforeStall);
+  await page.evaluate(()=>{window.photoTest.abort=true;});
   await field('[data-retry]').click();
   await field('[data-files]').waitFor();
   await field('[data-files]').click();
@@ -215,7 +240,7 @@ try {
   const groups=await page.evaluate(()=>window.photoTest.shares.slice(-3));
   assert.deepEqual(groups.flatMap(s=>s.names),shares[0].names);
   assert.ok(!JSON.stringify(groups).includes('private='));
-  console.log('PASS from last gallery page, no skipped pictures on download error, 8+8+4 device limit');
+  console.log('PASS from last gallery page, retry after failed and stalled downloads, 8+8+4 device limit');
   await field('[data-photo-back]').click();
   await page.evaluate(()=>{window.photoTest.limit=0;});
   await field('[data-share-gallery="origin"]').click();
@@ -281,6 +306,33 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.photoTest.lookups),[{tracking:numbers[19]},{tracking:'JTE999999999999'}]);
   await field('[data-photo-back]').click();
   // The receiver need not know the sender, shipment or customer first.
+  // Generate real Code 128 frames. The owner lookup must distinguish
+  // holding one label in view from returning to it after another parcel.
+  const other = 'JTE300590000102';
+  await page.evaluate(other=>{
+    window.photoTest.other=other;
+    Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async()=>{
+      const sensor=document.createElement('canvas'),ctx=sensor.getContext('2d');
+      sensor.width=1280; sensor.height=720;
+      window.showLabels=(...codes)=>{
+        ctx.fillStyle='#fff';ctx.fillRect(0,0,sensor.width,sensor.height);
+        codes.forEach((code,i)=>{
+          const print=document.createElement('canvas');
+          JsBarcode(print,code,{format:'CODE128',width:3,height:150,fontSize:32,margin:25});
+          ctx.drawImage(print,Math.round((1280-print.width)/2),codes.length===1?230:50+330*i);
+        });
+      };
+      window.showLabels();
+      const stream=sensor.captureStream(15), track=stream.getVideoTracks()[0];
+      let pulse=0;
+      const timer=setInterval(()=>{
+        if (track.readyState==='ended') { clearInterval(timer);return; }
+        ctx.fillStyle=++pulse%2?'#ddd':'#aaa';
+        ctx.fillRect(0,0,10,10);
+      },70);
+      return stream;
+    }}});
+  },other);
   await page.evaluate(()=>{window.gcCargoKit.closeModal();window.gcStaffLoadTab('loads-erbil');});
   await page.locator('#view [data-op="erbilOwner"]').first().click();
   await finder.fill(numbers[0]);await finder.press('Enter');
@@ -288,6 +340,31 @@ try {
   assert.ok((await field('[data-owner-result]').innerText()).includes(customer.gc_code));
   assert.deepEqual(await page.evaluate(()=>window.photoTest.lookups.at(-1)),{tracking:numbers[0]});
   assert.equal(await field('input[type=file]').count(),0,'Erbil only needs the number');
+  const prior = await page.evaluate(()=>window.photoTest.lookups.length);
+  await finder.fill('AWB:'+numbers[0]+'|tracking:'+other);
+  await finder.press('Enter');
+  await field('[data-owner-result] .warn').waitFor();
+  assert.equal(await page.evaluate(()=>window.photoTest.lookups.length),prior);
+  await field('[data-owner-live]').click();
+  await page.locator('.gc-lr-live video').waitFor();
+  const status = page.locator('.gc-lr-live-status');
+  const show = async (code,gc)=>{
+    await page.evaluate(v=>window.showLabels(v),code);
+    await status.filter({hasText:code}).filter({hasText:gc}).waitFor({timeout:12500});
+  };
+  await show(numbers[0],customer.gc_code);
+  await page.waitForTimeout(1250);
+  await show(other,'GC-341');
+  await show(numbers[0],customer.gc_code);
+  assert.ok(!(await status.textContent()).includes('GC-341'));
+  await page.evaluate(codes=>window.showLabels(...codes), [other,numbers[0]]);
+  await page.locator('.gc-lr-live-status.warn').waitFor({timeout:12500});
+  assert.doesNotMatch(await status.textContent(),/GC-34[01]/);
+  await show(numbers[0],customer.gc_code);
+  await page.locator('.gc-lr-live .gc-lr-done').click();
+  assert.deepEqual(await page.evaluate(n=>window.photoTest.lookups.slice(n),prior),
+    [numbers[0],other,numbers[0],numbers[0]].map(tracking=>({tracking})));
+  console.log('PASS Erbil camera A-B-A, held label, ambiguous pair and fresh scan');
   assert.deepEqual(await page.evaluate(()=>window.photoTest.posts),posted,'no second receipt or new photo on lookup');
   assert.deepEqual(errors,[]);
   console.log('PASS 20 old photos read locally before WhatsApp, explicit save, all images shared and an Erbil lookup without receipt');

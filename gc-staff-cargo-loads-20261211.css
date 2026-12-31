@@ -82,8 +82,11 @@
 .gl-two{margin:10px 0}
 .gl-gallery{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
 .gl-gallery .photo{display:block}
+/* Leave space for a complete 15-character waybill. Longer identifiers
+   remain readable without clipping or a horizontal scroll. */
+.gl-gallery:has(.gcp-saved bdi){grid-template-columns:repeat(auto-fill,minmax(min(100%,120px),1fr))}
 .gcp-saved{min-width:0;display:grid;align-content:start;gap:5px}
-.gcp-saved bdi{display:block;font:650 11px/1.45 ui-monospace,monospace;text-align:center;word-break:break-all;color:var(--text);background:rgba(38,184,176,.085);border-radius:7px;padding:4px 1px}
+.gcp-saved bdi{display:block;font:650 12px/1.45 ui-monospace,monospace;letter-spacing:-.2px;text-align:center;word-break:break-all;text-wrap:balance;color:var(--text);background:rgba(38,184,176,.085);border-radius:7px;padding:4px 1px}
 .gcp-gallery-actions,.gcp-share-actions{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));margin-block:12px 2px}
 .gcp-gallery-actions .btn,.gcp-share-actions .btn{white-space:normal;min-height:46px}
 #glModal .gl-modal-body[hidden],#glModal .gcp-panel [hidden]{display:none!important}

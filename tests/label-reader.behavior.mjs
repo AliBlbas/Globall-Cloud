@@ -256,6 +256,30 @@ const selection = reader.selectBarcode([order, waybill, { ...waybill, format:'IT
 check('the two identical iMile waybills win once over an order QR, with GC separate', selection.code === waybill.rawValue && !selection.multiple
   && selection.other.length === 1 && selection.other[0].code === order.rawValue && reason(selection) === 'other')
 check('two distinct waybills prevent intake', reader.selectBarcode([waybill,{ ...waybill, rawValue:'JTE900000000000' }],true).multiple)
+{
+  const a = 'JTE300590000101', b = 'JTE300590000102', c = '50079349810121'
+  check('internal customer, sticker and shelf codes stay separate from carrier codes',
+    ['GC-340','GC340','GC_340','GCBIN01','GCN-ABCDEF12-C003'].every(reader.internalCode)
+      && [a,c,'GCTA577200668'].every(t=>!reader.internalCode(t)))
+  const select = rawValue => reader.selectBarcode([{rawValue, format:'QRCode'}],true)
+  for (const [source, raw] of [
+    ['consecutive scanner labels',a+b], ['two printed lines',a+'\n'+b],
+    ['J&T then numeric',a+c], ['numeric then J&T',c+a], ['two numeric labels',waybill.rawValue+c],
+    ['two labelled fields','AWB:'+a+'|tracking:'+b+'|GC-340'],
+    ['JSON fields',JSON.stringify({tracking:a,awb:b,gc:340})],
+    ['QR repeated parameter','https://example.invalid/?tracking='+a+'&tracking='+b],
+    ['transport envelope','[)>\x1e06\x1d'+a+'\x1d'+b+'\x1e\x04'],
+  ]) {
+    const parsed = reader.payload(raw)
+    check(source+' must not select a single number', parsed.multiple && !parsed.code && select(raw).multiple)
+  }
+  const repeat = select('AWB:'+a+'|tracking:'+a.toLowerCase()+'|GC-340')
+  check('duplicate fields with the same number yield one label',repeat.code===a&&!repeat.multiple&&repeat.gcCodes[0]==='GC-340')
+  check('a concurrent readable barcode cannot override two conflicting fields',
+    reader.selectBarcode([waybill,{rawValue:'AWB:'+a+'|tracking:'+b,format:'QRCode'}],true).multiple)
+  check('Arabic letter mark pasted from a chat is harmless',reader.cleanTracking('\u061C'+c)===c)
+  check('ordinary longer single codes survive', !reader.payload('00345678001123998877').multiple && !reader.payload('XY/'+a+'/20').multiple)
+}
 check('product codes are recognized in the decoder-specific spelling', ['EAN13','ean_8','UPC_A','UPCE','DataBarStk'].every(reader.retailFormat))
 check('a customer-only QR is not a tracking', !reader.payload('GC-340').code && !reader.selectBarcode([{rawValue:'GC-340'}],true).code)
 check('structured shipping QR handles GC separately', reader.payload('{"gc_code":"GC-240","tracking_number":"49000000000027"}').code === waybill.rawValue

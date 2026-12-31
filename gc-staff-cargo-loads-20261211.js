@@ -248,6 +248,7 @@
     [/weight or add photos/i, 'کێش بنووسە یان وێنە زیاد بکە.'],
     [/must be more than 0|must be a number/i, 'ژمارەیەکی دروست بنووسە.'],
     [/parcel was already received/i, 'ئەم پارسێلە پێشتر وەرگیراوە.'],
+    [/Invalid replacement number/i, 'ژمارەی تراکینگ دروست نییە'],
     [/Tracking number must be/i, 'ژمارەی تراکینگ دروست نییە (4 تا 60 پیت یان ژمارە).'],
     [/loads go by|Origin must be/i, 'ئەم جۆرە بارە بۆ ئەو شوێنە نییە.'],
     [/Already exists/i, 'ئەم ژمارەی بارە پێشتر هەیە.'],
@@ -1620,6 +1621,13 @@
       const lr = window.gcLabelReader;
       const raw = track.value;
       const data = lr?.payload?.(raw);
+      if (data?.multiple || lr?.internalCode?.(data?.code || lr.cleanTracking(raw))) {
+        duplicate = null; prealert = null;
+        track.classList.add('gl-bad');
+        const why = data?.multiple ? kuError('label_multiple_parcels') : 'تراک نەمبەری سەر پارسێلەکە سکان بکە.';
+        trackNote.innerHTML = '<span class="pill red">' + esc(why) + '</span>';
+        return;
+      }
       // A hand-held reader can type a whole shipping QR into the field.
       // Compare any embedded customer before extracting the number.
       if (data?.code && !data.sticker && (data.gc || data.gcCodes?.length)) {
@@ -1885,7 +1893,6 @@
       try { await saveReceipt(btn); } finally { savingReceipt = false; }
     });
     async function saveReceipt(btn) {
-      if (photos.files.length && !photoIntake) { toast('بەشی وێنەکان بار نەبوو. پەڕەکە نوێ بکەرەوە.', 'bad'); return; }
       if (photos.files.length && !photoIntake) { toast('بەشی وێنەکان بار نەبوو. پەڕەکە نوێ بکەرەوە.', 'bad'); return; }
       const pickedCodes = photoIntake ? photoIntake.snapshot() : [];
       if (!pickedCodes) return;
@@ -2370,6 +2377,7 @@
       const warn = message => { note.textContent = uiText(message); note.classList.add('gl-track-warning'); };
       const validate = () => {
         const code = plain(input.value).trim().toUpperCase();
+        if (reader?.joinedWaybills?.(code)) return warn(kuError('label_multiple_parcels'));
         if (!/^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(code) || /^(GCN?[-_]|GC[0-9]+$|GCBIN|M[0-9]{12,16}$|C[0-9]{13,17}$)/.test(code))
           return warn('تەنها ژمارەی تراکینگی پارسێل بنووسە.');
         if (code === p.tracking_number) return warn('ژمارەی نوێ و کۆن وەک یەکن.');
