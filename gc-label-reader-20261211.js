@@ -1815,7 +1815,13 @@
       if (wanted === false || wanted === 'skip') {
         declined.set(code, Date.now());
         if (!secondary) restOnLabel();
-        if (!secondary) { flash('again'); setHint('تۆمار نەکرا. پارسێلی دواتر پیشان بدە.'); }
+        if (!secondary) {
+          flash('again');
+          // A full photo batch needs to be closed before the next parcel.
+          // Keep the rejected number visible with the operator's warning.
+          setHint(replyTone === 'warn' || replyTone === 'bad'
+            ? code + ' — تۆمار نەکرا' : 'تۆمار نەکرا. پارسێلی دواتر پیشان بدە.');
+        }
         return;
       }
       sent.add(code); lastSeen.set(code, Date.now());

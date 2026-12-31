@@ -291,6 +291,28 @@ try {
   assert.ok(!JSON.stringify(groups).includes('private='));
   console.log('PASS from last gallery page, retry after failed and stalled downloads, 8+8+4 device limit');
   await field('[data-photo-back]').click();
+  // The camera summary already contains all the numbers, unlike a
+  // gallery note. Reusing it can silently drop the text from native shares.
+  await page.evaluate(({numbers,item,customer})=>{
+    const x=window.photoTest;
+    const rows=numbers.map((tracking,i)=>({tracking,file:x.images[i]}));
+    const summary=rows.concat(Array.from({length:980},(_,i)=>({tracking:'JTE40000'+String(i).padStart(7,'0')})));
+    const text=gcCargoPhotos.listText('Globall Cloud · GC-340',summary);
+    gcCargoPhotos.share({actor:gcStaffIdentity.id,item,customer,rows,text});
+  },{numbers,item,customer});
+  for(const [offset,count] of [[0,8],[8,8],[16,4]]){
+    if(offset)await field('[data-next-group]').click();
+    await field('[data-files]').waitFor();
+    const preview=await field('.gcp-panel .gl-wa').textContent();
+    await field('[data-files]').click();
+    const sent=await page.evaluate(()=>window.photoTest.shares.at(-1));
+    assert.equal(sent.text,preview);
+    assert.ok(sent.text.length<=950 && sent.text.includes('GC-340') && !sent.text.includes('JTE40000'));
+    assert.deepEqual(numbers.filter(n=>sent.text.includes(n)),numbers.slice(offset,offset+count));
+    assert.deepEqual(sent.names,shares[0].names.slice(offset,offset+count));
+  }
+  await field('[data-photo-back]').click();
+  console.log('PASS long scan summary sends only the tracking numbers in each photo group');
   await page.evaluate(()=>{window.photoTest.limit=0;});
   await field('[data-share-gallery="origin"]').click();
   await field('[data-pdf]').waitFor();

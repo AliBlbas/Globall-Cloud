@@ -501,10 +501,27 @@
       try { return navigator.canShare?.({ files }) === true; } catch { return false; }
     }
     const group = n => (at + 1) + '–' + (at + n) + ' / ' + rows.length;
+    // A bulk receipt may list a thousand numbers. Attach the full note
+    // only when it fits and the files cover the whole receipt. Otherwise
+    // pair this group's labels with this group's text, even on small phones.
+    const textLimit = 950;
+    function shareText(batch) {
+      if (batch.length === rows.length) {
+        const full = listText(text, batch);
+        if (full.length <= textLimit || !batch.some(row => row.tracking)) return full;
+      }
+      const who = customer?.gc_code || item?.gc_code || customer?.name || item?.customer_label;
+      const header = ['Globall Cloud', who, '\u2066' + group(batch.length) + '\u2069'].filter(Boolean).join(' · ');
+      return listText(header, batch);
+    }
     const ready = () => {
       const files = prepared.map(p => p.file);
       let count = files.length;
       while (count && !supports(files.slice(0, count))) count--;
+      // Long carrier identifiers can reach the caption limit before the
+      // file limit. Keep every number alongside its own image.
+      while (count > 1 && prepared.slice(0, count).some(p => p.tracking)
+        && shareText(prepared.slice(0, count)).length > textLimit) count--;
       if (count && count < prepared.length) {
         // Once we know the device's limit, don't download the same tail
         // for every remaining group on a metered connection.
@@ -532,7 +549,7 @@
         ' ' + txt('وێنە', 'صور', 'photos');
       smaller.hidden = prepared.length <= 1;
       smaller.textContent = txt('کۆمەڵی بچووکتر', 'دفعة أصغر', 'Smaller batch') + ' (' + smallerCount() + ')';
-      message = listText(text, prepared);
+      message = shareText(prepared);
       $('.gl-wa').textContent = message;
       $('details').hidden = !message;
       const link = $('[data-text-group]');
@@ -595,7 +612,7 @@
       try {
         const payload = { files };
         // Avoid a plain-text-only share on platforms that reject combined payloads.
-        if (body && body.length <= 950) {
+        if (body && body.length <= textLimit) {
           try { if (navigator.canShare({ files, text: body })) payload.text = body; }
           catch { /* Some phones only support file checks. The number is on every image. */ }
         }
@@ -659,7 +676,7 @@
       }
     });
     sendPdf.addEventListener('click', () => {
-      if (doc) shareNow([doc], docLength, listText(text, rows.slice(at, at + docLength)));
+      if (doc) shareNow([doc], docLength, shareText(rows.slice(at, at + docLength)));
     });
     download.addEventListener('click', e => { if (!current() || !doc || busy) e.preventDefault(); else advanceAfter(docLength); });
     prepare();
