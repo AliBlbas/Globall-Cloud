@@ -1048,11 +1048,14 @@ ok('cargo line removal by a manager also removes its photos', r.status===200 && 
     ok('cargo dates and custom names do not advance the load counter '+expected,opened.status===200 && fixtures.__writes.find(w=>w.table==='cargo_loads')?.v.load_code===expected, JSON.stringify(opened.body))
   }
   reset()
-  fixtures.gc_rate_cards=[{origin:'usa',mode:'air',is_active:true}]
+  // Customers are quoted from the public price list.
+  const list=fixtures.pricing_rates
+  fixtures.pricing_rates=[{origin_key:'usa',transport_mode:'air',destination_key:'erbil',is_active:true},
+    {origin_key:'china',transport_mode:'sea',destination_key:'erbil',is_active:false}]
   fixtures.cargo_rate_card.push({origin:'usa',mode:'air',item_type:'OLD',is_active:false})
   const report=await get('accountant','view=rate_coverage')
   const usa=report.body.routes?.find(x=>x.origin==='usa')
-  ok('cargo readiness separates estimates from active tariffs',report.status===200 && report.body.routes?.length===6 && usa?.types===0 && usa?.estimates===1 && report.body.routes.find(x=>x.mode==='land').types===2,JSON.stringify(report.body))
+  ok('cargo readiness separates estimates from active tariffs',report.status===200 && report.body.routes?.length===6 && usa?.types===0 && usa?.estimates===1 && report.body.routes.find(x=>x.origin==='china' && x.mode==='sea').estimates===0 && report.body.routes.find(x=>x.mode==='land').types===2,JSON.stringify(report.body))
   const local=await get('warehouse_uae','view=rate_coverage')
   ok('cargo readiness for a yard contains only type counts on assigned routes',local.body.routes?.length===3 && local.body.routes.every(x=>x.origin==='dubai' && Object.keys(x).sort().join(',')==='mode,origin,types'),JSON.stringify(local.body))
   ok('drivers do not receive price coverage', (await get('driver','view=rate_coverage')).status===403)
@@ -1060,7 +1063,7 @@ ok('cargo line removal by a manager also removes its photos', r.status===200 && 
   const failed=await get('admin','view=rate_coverage')
   ok('read failure is not a list of missing prices',failed.status>=500 && failed.body.routes===undefined,JSON.stringify(failed.body))
   delete fixtures.__dbError
-  delete fixtures.gc_rate_cards
+  fixtures.pricing_rates=list
 }
 reset(); r = await post('warehouse_uae', { action:'create_load', data:{} })
 { const w = fixtures.__writes.find(x => x.table==='cargo_loads' && x.op==='insert')?.v

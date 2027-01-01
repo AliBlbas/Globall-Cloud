@@ -46,14 +46,36 @@ async function profileUpdate(a:any,data:Json){
   await audit(a.admin,a.staff,'profile.update',a.staff.id,{fields:Object.keys(profilePatch).concat(fullName?'full_name':[])})
   return {staff}
 }
+// Every price screen finds a route by these names, whichever language it was written in.
+const PLACES:Record<string,string>={uae:'dubai','united arab emirates':'dubai','دوبەی':'dubai','دوبی':'dubai','دبي':'dubai','ئیمارات':'dubai',
+  'چین':'china','چاینا':'china','الصين':'china',us:'usa','united states':'usa',america:'usa','ئەمریکا':'usa','ئەمەریکا':'usa','أمريكا':'usa',
+  hawler:'erbil','هەولێر':'erbil','أربيل':'erbil'}
+const place=(v:unknown)=>{const s=(txt(v)||'').toLowerCase().replace(/\s+/g,' ');return PLACES[s]??s}
+const goods=(v:unknown)=>String(v??'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+const days=(v:unknown)=>{const n=num(v);if(n!==null&&(!Number.isInteger(n)||n<0))throw new Error('Invalid pricing data');return n}
 async function pricingCreate(a:any,data:Json){
   if(!PRICING_ROLES.has(a.role))throw new Error('Admin permission required')
-  const origin=txt(data.origin_key),destination=txt(data.destination_key),mode=txt(data.transport_mode),product=txt(data.product_type),unit=txt(data.unit)||'kg'
-  const amount=num(data.amount)
-  if(!origin||!destination||!mode||!product||amount===null||amount<0)throw new Error('Invalid pricing data')
-  const rateKey=txt(data.rate_key)||`${mode}_${origin}_${destination}_${product}`.toLowerCase().replace(/[^a-z0-9]+/g,'_')
-  const payload={rate_key:rateKey,origin_key:origin,destination_key:destination,transport_mode:mode,product_type:product,unit,currency:txt(data.currency)||'USD',amount,transit_min_days:num(data.transit_min_days),transit_max_days:num(data.transit_max_days),effective_from:txt(data.effective_from)||new Date().toISOString().slice(0,10),is_active:data.is_active!==false,notes:txt(data.notes),markup_percent:num(data.markup_percent)||0,created_by:a.staff.id,updated_by:a.staff.id}
-  const {data:row,error}=await a.admin.from('pricing_rates').insert(payload).select('*').single();if(error)throw error
+  const origin=place(data.origin_key),destination=place(data.destination_key),mode=txt(data.transport_mode)||'',product=txt(data.product_type)||''
+  const unit=txt(data.unit)||'kg',currency=(txt(data.currency)||'USD').toUpperCase(),amount=num(data.amount)
+  const least=days(data.transit_min_days),most=days(data.transit_max_days),today=new Date().toISOString().slice(0,10)
+  if(!origin||!destination||!goods(product)||origin.length>80||destination.length>80||product.length>120||amount===null||amount<0||amount>1e9||
+    !['air','land','sea'].includes(mode)||!['kg','cbm'].includes(unit)||!['USD','IQD','AED','CNY'].includes(currency)||
+    (least!==null&&most!==null&&most<least))throw new Error('Invalid pricing data')
+  const name=`${origin}_${destination}_${mode}_${product}`.toLowerCase()
+  let rateKey=name.replace(/[^a-z0-9]+/g,'_')
+  // A key has Latin letters only. Goods named in Kurdish or Arabic still need a key of their own.
+  if(/[^\x00-\x7f]/.test(name))rateKey+='_'+[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(name)))].slice(0,4).map(n=>n.toString(16).padStart(2,'0')).join('')
+  const {data:current,error:readError}=await a.admin.from('pricing_rates').select('rate_key,product_type,effective_to')
+    .eq('origin_key',origin).eq('destination_key',destination).eq('transport_mode',mode).eq('is_active',true)
+  if(readError)throw readError
+  if((current||[]).some((r:any)=>(r.rate_key===rateKey||goods(r.product_type)===goods(product))&&(!r.effective_to||r.effective_to>=today)))throw new Error('This route already has a price for these goods. Change that price instead.')
+  const {data:row,error}=await a.admin.from('pricing_rates').insert({
+    // The first columns of the table are still required. They repeat the same price.
+    origin,destination,transport_type:mode,item_category:product,price_usd:amount,
+    estimated_days:least!==null&&most!==null?`${least}-${most} days`:least!==null?`${least}+ days`:most!==null?`up to ${most} days`:null,
+    rate_key:rateKey,origin_key:origin,destination_key:destination,transport_mode:mode,product_type:product,unit,currency,amount,
+    transit_min_days:least,transit_max_days:most,effective_from:today,is_active:true,notes:txt(data.notes),created_by:a.staff.id,updated_by:a.staff.id
+  }).select('*').single();if(error)throw error
   await audit(a.admin,a.staff,'pricing.create',row.id,{rate_key:rateKey,amount})
   return {rate:row}
 }
@@ -188,5 +210,9 @@ Deno.serve(async(req:Request)=>{
     if(action==='finance_create')return json(req,await financeCreate(a,data))
     if(action==='finance_update')return json(req,await financeUpdate(a,data))
     throw new Error('Unsupported action')
-  }catch(e){const m=e instanceof Error?e.message:String(e);const s=/Unauthorized/i.test(m)?401:/Forbidden|permission/i.test(m)?403:/Invalid|required|Unsupported/i.test(m)?400:500;return json(req,{error:m},s)}
+  }catch(e){
+    // A database error is not a sentence for staff. Its details belong in the log.
+    if(!(e instanceof Error)){console.error('staff-ops-hub failed',(e as any)?.code,(e as any)?.message);return json(req,{error:'The server could not finish this. Refresh the page and check before another try.'},500)}
+    const m=e.message;const s=/Unauthorized/i.test(m)?401:/Forbidden|permission/i.test(m)?403:/already has a price/.test(m)?409:/Invalid|required|Unsupported/i.test(m)?400:500;return json(req,{error:m},s)
+  }
 })

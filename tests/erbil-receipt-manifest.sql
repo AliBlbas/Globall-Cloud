@@ -5,7 +5,7 @@
 -- compulsory origin verification. No dispatch safeguard is disabled.
 update public.cargo_loads set status='arrived' where id=fixture.id(54);
 insert into public.cargo_load_items(id,load_id,boxes,pieces,gc_code,directory_customer_id,item_type,customer_label)
- values(fixture.id(67),fixture.id(54),1,24,'GC-340',fixture.id(71),'Shoes','Member A'),
+ values(fixture.id(67),fixture.id(54),1,23,'GC-340',fixture.id(71),'Shoes','Member A'),
  (fixture.id(68),fixture.id(54),0,0,null,null,'Unknown','Named only'),
  (fixture.id(69),fixture.id(54),0,1,'GC-340',fixture.id(71),'Clothes','Member A');
 insert into public.cargo_parcels(id,tracking_number,load_id,item_id,directory_customer_id,gc_code)
@@ -16,6 +16,7 @@ insert into public.cargo_parcels(id,tracking_number,load_id,item_id,directory_cu
 \ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
 \ir ../supabase/migrations/20261224193959_departure_with_reason.sql
 \ir ../supabase/migrations/20261221020944_erbil_receipt_manifest.sql
+\ir ../supabase/migrations/20270101220001_pieces_have_their_own_codes.sql
 create function fixture.board(n int default 54,section text default 'missing',item int default null,
   term text default '',off_n int default 0,staff_no int default 8)
 returns jsonb language sql as $$
@@ -49,8 +50,21 @@ select fixture.check_ok(fixture.board(section=>'issues') @> '{"total":3,"rows":[
 select fixture.check_ok(fixture.board(54,'find',null,'gc340') @> '{"total":26}' and fixture.board(54,'find',null,'GC-34') @> '{"total":0}','exact customer search');
 select fixture.check_ok(fixture.board(54,'find',null,'00025') @> '{"total":1,"rows":[{"tracking":"JTE30005400025"}]}','search beyond first page');
 select fixture.check_ok(fixture.board(54,'find',null,'%') @> '{"total":0}','wildcard is literal');
-select fixture.check_ok((select count(*)=2 and max(expected) filter(where kind='missing')=25 and max(expected) filter(where kind='extra')=1
+select fixture.check_ok((select count(*)=2 and max(expected) filter(where kind='missing')=25 and max(expected) filter(where kind='extra')=24
     from public.gc_warehouse_flags where item_id=fixture.id(67)),'origin quantity kept, all labels required');
+-- A box and its loose pieces each have their own code. Every total up to both together is right.
+reset role;
+update public.cargo_load_items set pieces=24 where id=fixture.id(67);
+select fixture.check_ok(fixture.board(section=>'issues') @> '{"total":2,"issues":2}'
+  and not exists(select from public.gc_warehouse_flags where item_id=fixture.id(67) and kind='extra')
+  and (select issue is null from public.gc_loading_lines where item_id=fixture.id(67)),'1 box and 24 pieces are 25 codes');
+update public.cargo_load_items set pieces=60 where id=fixture.id(67);
+select fixture.check_ok(fixture.board(section=>'issues') @> '{"total":2,"issues":2}'
+  and not exists(select from public.gc_warehouse_flags where item_id=fixture.id(67) and kind='extra')
+  and (select issue is null from public.gc_loading_lines where item_id=fixture.id(67)),'one code may stand for several pieces');
+update public.cargo_load_items set pieces=23 where id=fixture.id(67);
+select fixture.check_ok((select issue='extra' from public.gc_loading_lines where item_id=fixture.id(67)),'one code above both together is extra everywhere');
+set local role service_role;
 select fixture.denied('select fixture.receive(67,''JTE30000000023'')','gc_wrong_receipt_line','different customer same load');
 select fixture.denied('select fixture.receive(67,''GC-340-000000000111-C001'')','gc_wrong_receipt_line','different goods of same customer');
 select fixture.denied('select fixture.receive(67,''JTE30000000001'')','gc_wrong_receipt_line','other load cannot be confirmed');

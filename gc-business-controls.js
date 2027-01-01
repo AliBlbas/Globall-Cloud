@@ -95,7 +95,7 @@
     other:['هۆکاری تر','سبب آخر','Other'],different:['کۆدی جیاواز','رمز مختلف','Different customer'],
     unknown:['ژمارەی نادیار','رقم غير معروف','Unrecognized tracking'],actual:['تۆمارکراو','المسجل','Recorded'],
     missing:['سکانی گەیشتن کەمە','نقص في مسح الوصول','Arrival scans short'],
-    extra:['لیبڵ زیاترە لە کارتۆن','ملصقات أكثر من الصناديق','More labels than boxes'],
+    extra:['لیبڵ زیاترە لە کارتۆن و دانە','ملصقات أكثر من الصناديق والقطع','More labels than boxes and pieces'],
     wrong_owner:['کڕیار جیاوازە','اختلاف العميل','Customer conflict'],
     waiting:['حەوت ڕۆژ یان زیاتر چاوەڕوانە','معلّق منذ سبعة أيام أو أكثر','Waiting at least seven days'],
     late_load:['باری دواکەوتوو','شحنة متأخرة','Late load'],late_shipment:['بارنامەی دواکەوتوو','بوليصة متأخرة','Late shipment'],
