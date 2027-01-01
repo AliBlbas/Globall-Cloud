@@ -87,6 +87,7 @@ try {
         if (qrValue) ctx.drawImage(qr, 604, 528, 132, 132);
       }
       ctx.restore();
+      window.markTrialFrame?.(ctx,tracking);
     };
     // A long waybill with lowercase print next to a table border, a full
     // sender block between recipient and barcode, and a smaller shop order.
@@ -122,6 +123,7 @@ try {
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(label, -684, -912);
       ctx.restore();
+      window.markTrialFrame?.(ctx,tracking);
     };
     const media = {};
     Object.defineProperty(media, 'getUserMedia', { configurable: true, value: async () => {
@@ -160,9 +162,12 @@ try {
   assert.equal(await intake.locator('.gc-lr-live-title > bdi').textContent(), selected);
   assert.equal(await intake.locator('.gc-lr-route bdi').textContent(), '54');
   if (trial) {
-    const {runLabels,runBurst}=await import('./harness/parcel-run.mjs');
+    const {runLabels,runBurst,watchPhotos,verifyPhotos}=await import('./harness/parcel-run.mjs');
+    await watchPhotos(page);
     const exercise = process.env.GC_PARCEL_RUN === 'burst' ? runBurst : runLabels;
     await exercise({page,posts,dialog,button,label,longLabel,errors,selected});
+    await verifyPhotos(page,posts,selected);
+    assert.deepEqual(summaries,[],'camera completion is not approval');
   } else {
   await label('49000000000027', 'GC-240', { turn: 2 });
   await waitWarning('other', '49000000000027');

@@ -2190,13 +2190,29 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
 const SUMMARY_MAX = 5000
 const scanChanged = () => new Fail(409, 'Review the scan again.', { code: 'scan_changed' })
 
+// The aggregate receipt view predates the Erbil registration flag on the line.
+// Recheck the base row and load after pagination and before signing or notifying.
+async function ensureCurrentDubaiLine(admin: any, item: any, load: any) {
+  const [line, currentLoad] = await Promise.all([
+    admin.from('cargo_load_items').select('updated_at,directory_customer_id,load_id,registered_in_erbil,erbil_arrived_at,delivered_at')
+      .eq('id', item.id).maybeSingle(),
+    getLoad(admin, load.id),
+  ])
+  if (line.error) throw line.error
+  const latest = line.data
+  if (!latest || latest.updated_at !== item.updated_at || latest.directory_customer_id !== item.directory_customer_id ||
+      latest.load_id !== load.id || latest.registered_in_erbil || latest.erbil_arrived_at || latest.delivered_at ||
+      currentLoad.status !== 'receiving' || currentLoad.registered_in_erbil || currentLoad.load_code !== load.load_code ||
+      originOf(currentLoad) !== 'dubai' || modeOf(currentLoad) !== modeOf(load)) throw scanChanged()
+}
+
 // Review a single customer's contribution to this scan. Query by the receiving
 // staff member and session, so omission of a tracking is as visible as an extra
 // one. Default previews contain tracking numbers, never private Storage paths.
 async function dubaiReview(admin: any, staff: any, body: any, session: string, trackings: string[],
   item: any, load: any, customer: any) {
   if (originOf(load) !== 'dubai' || !item.updated_at || load.id !== body.load_id ||
-      load.status !== 'receiving' || load.registered_in_erbil || item.registered_in_erbil ||
+      load.status !== 'receiving' || load.registered_in_erbil ||
       item.erbil_arrived_at || item.delivered_at || itemType(body.item_type) !== item.item_type ||
       trackings.length !== body.trackings.length) throw scanChanged()
   if (item.directory_customer_id) {
@@ -2253,14 +2269,12 @@ async function receiveSummary(admin: any, staff: any, can: Caps, body: any, prev
   const reviewing = preview || isReviewSession(session) || body.review_key !== undefined
   const customer = item.directory_customer_id ? await customerById(admin, String(item.directory_customer_id)) : null
   const checked = reviewing ? await dubaiReview(admin, staff, body, session, trackings, item, load, customer) : null
+  if (preview) await ensureCurrentDubaiLine(admin, item, load)
   // Open exactly one label on demand. The path is taken from this operator’s
   // verified scan, never from the device or a different receipt for this GC.
   if (body.photo_tracking !== undefined) {
     const path = checked?.photos.get(body.photo_tracking)
     if (!preview || !path || !checked || checked.review_key !== body.review_key) throw scanChanged()
-    const latest = await getItem(admin, id, 'id,updated_at,directory_customer_id,load_id')
-    if (latest.updated_at !== item.updated_at || latest.directory_customer_id !== item.directory_customer_id ||
-        latest.load_id !== load.id) throw scanChanged()
     const url = (await signPaths(admin, [path], 120)).get(path)
     if (!url) throw new Fail(503, 'Photo unavailable')
     return { review_key: checked.review_key, photo_tracking: body.photo_tracking, photo_url: url, item_id:id }
@@ -2283,15 +2297,7 @@ async function receiveSummary(admin: any, staff: any, can: Caps, body: any, prev
     if (w.error) throw w.error
     waiting = (w.data ?? []).length
   }
-  if (review) {
-    const [latest, currentLoad] = await Promise.all([
-      getItem(admin, id, 'id,updated_at,directory_customer_id,load_id'), getLoad(admin, load.id),
-    ])
-    if (latest.updated_at !== item.updated_at || latest.directory_customer_id !== item.directory_customer_id ||
-        latest.load_id !== load.id || currentLoad.status !== 'receiving' || currentLoad.registered_in_erbil ||
-        currentLoad.load_code !== load.load_code || originOf(currentLoad) !== origin || modeOf(currentLoad) !== mode)
-      throw scanChanged()
-  }
+  if (review) await ensureCurrentDubaiLine(admin, item, load)
   const note = parcels
     ? await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:scan:${session}`, 'cargo_dubai_received',
       `${parcels} پارسێلت لە ${ORIGIN_KU[origin]} وەرگیران`,

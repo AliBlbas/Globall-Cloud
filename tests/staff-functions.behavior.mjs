@@ -1547,6 +1547,11 @@ ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_
     ;[swapped.ps[0].photo_path,swapped.ps[1].photo_path]=[swapped.ps[1].photo_path,swapped.ps[0].photo_path]
     ok('A changed association invalidates a preview even if both tracking numbers still have photos',
       (await openPhoto(batch.trackings[0])).status===409 && (await send(key)).status===409 && !notices().length)
+    const erbilLine=setup()
+    erbilLine.row.registered_in_erbil=true
+    ok('An Erbil-registered line is excluded from Dubai review, photo access and confirmation',
+      (await preview()).status===409 && (await openPhoto(batch.trackings[0])).status===409 &&
+      (await send(key)).status===409 && !notices().length)
     setup()
     for(const [label,changes] of Object.entries({
       'wrong owner':{gc_code:'GC-2002'},'wrong customer':{directory_customer_id:C2},'wrong load':{load_id:L2},

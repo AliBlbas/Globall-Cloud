@@ -1,6 +1,59 @@
 // Optional reproducible trial using the live scanner, actual decoder and OCR.
 // Frames are synthetic. Supabase is intercepted by the caller, including writes.
 import assert from 'node:assert/strict';
+
+// A small stamp in the margin of each synthetic camera frame encodes its
+// unique three-digit suffix. Check the actual JPEG handed to fetch, so an
+// earlier/later exposure cannot pass just because a file was attached.
+export async function watchPhotos(page) {
+  await page.evaluate(()=>{
+    window.markTrialFrame=(ctx,code)=>{
+      ctx.save();
+      for(let bit=0;bit<10;bit++){
+        ctx.fillStyle=(Number(code.slice(-3))>>bit)&1?'#ddd':'#333';
+        ctx.fillRect(40+bit*32,40,24,24);
+      }
+      ctx.restore();
+    };
+    window.trialPhotos=[];
+    const send=window.fetch;
+    window.fetch=(url,options)=>{
+      const form=options?.body;
+      if(form instanceof FormData && form.has('tracking_number')){
+        options.signal?.addEventListener('abort',()=>console.warn('Trial receipt expired',form.get('tracking_number')),{once:true});
+        window.trialPhotos.push({code:form.get('tracking_number'),id:form.get('expected_customer_id'),
+          pieces:form.get('pieces'),boxes:form.get('boxes'),files:form.getAll('photos')});
+      }
+      return send.call(window,url,options);
+    };
+  });
+}
+
+export async function verifyPhotos(page,posts,selected) {
+  const photos=await page.evaluate(async()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=864;canvas.height=1536;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    const rows=[];
+    for(const {files,...receipt} of window.trialPhotos){
+      if(files.length!==1 || files[0].type!=='image/jpeg') throw Error('Expected one JPEG per parcel');
+      const img=new Image();
+      img.src=URL.createObjectURL(files[0]);
+      try{
+        await img.decode();
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        const strip=ctx.getImageData(0,52,360,1).data;
+        let stamp=0;
+        for(let bit=0;bit<10;bit++) if(strip[4*(52+bit*32)]>128) stamp|=1<<bit;
+        rows.push({...receipt,stamp});
+      }finally{URL.revokeObjectURL(img.src);}
+    }
+    return rows;
+  });
+  assert.deepEqual(photos,posts.map(({code})=>({code,id:selected,pieces:'1',boxes:'0',stamp:Number(code.slice(-3))})));
+  console.log('✓ Every JPEG matches its scanned waybill, customer and piece count',photos.length);
+}
+
 export async function runLabels({page,posts,dialog,button,label,longLabel,errors,selected}) {
   const rows=[],seen=new Set();
   assert.ok(['GC-244','GC-340'].includes(selected));
@@ -34,7 +87,7 @@ export async function runLabels({page,posts,dialog,button,label,longLabel,errors
       assert.equal(owner,selected,'A blank or different label went through');
       assert.equal(posts.length,before+1);
       assert.equal(posts.at(-1).code,code,'Wrong barcode selected');
-      assert.equal(posts.at(-1).owner,selected);assert.equal(posts.at(-1).sentImage,false);
+      assert.equal(posts.at(-1).owner,selected);assert.equal(posts.at(-1).sentImage,true);
       assert.equal(posts.at(-1).observed,selected);
       assert.equal(posts.at(-1).reason,'match');
       assert.equal(posts.at(-1).decision,'accepted');
@@ -132,6 +185,7 @@ export async function runBurst({page,posts,dialog,button,label,longLabel,errors,
           !JSON.stringify(r).includes(selected));
       } finally { db.close(); }
     },{n:expected.length,selected},{timeout:5500,polling:120});
+    console.log('Releasing the simulated server after',Date.now()-began,'ms');
     release();
     await page.waitForFunction(n => Number(document.querySelector('#glModal [data-count]')?.textContent)===n,
       expected.length,{timeout:12000});
@@ -139,7 +193,7 @@ export async function runBurst({page,posts,dialog,button,label,longLabel,errors,
     assert.deepEqual(requests,expected);
     assert.deepEqual(posts.map(p=>p.code),expected);
     assert.ok(posts.every(p=>p.owner===selected && p.observed===selected && p.reason==='match'
-      && p.decision==='accepted' && !p.force && !p.sentImage));
+      && p.decision==='accepted' && !p.force && p.sentImage));
     assert.ok((await page.locator('.gc-lr-live-status.ok').innerText()).includes(expected.at(-1)));
     await page.locator('.gc-lr-done').click();
     await page.waitForFunction(() => window.fakeTrack.readyState === 'ended');
