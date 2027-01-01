@@ -2,7 +2,7 @@
 // markup, middleware and sign-in code with synthetic credentials only.
 import assert from 'node:assert/strict';
 import {launchStaffBrowser, onlySiteGet} from './harness/staff-page.mjs';
-import {installMocks, sessionFor} from './harness/mock-supabase.mjs';
+import {installMocks, sessionFor, customerPayload} from './harness/mock-supabase.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const keys = {
@@ -172,6 +172,72 @@ try {
       await home(p);
     }
   });
+  // An async access check must hand a real link to the user. A script-only
+  // redirect never reaches either mobile platform's external navigation guard.
+  await scenario('customer',async p=>{
+    const id='20000000-0000-4000-8000-000000000005';
+    const destination='https://files.example.invalid/storage/v1/object/sign/shipment-documents/demo.pdf?token=fixture';
+    let target=destination, approvals=0, opens=0;
+    await p.context().route('https://files.example.invalid/**',async r=>{
+      opens++;
+      assert.equal(r.request().url(),destination);
+      assert.equal(r.request().headers().referer,undefined);
+      await r.fulfill({body:'Synthetic document',contentType:'text/plain'});
+    });
+    await p.route('**/functions/v1/customer-self*',async r=>{
+      if (r.request().method()!=='GET') return r.fallback();
+      const json=customerPayload();
+      json.documents=[{id,title:'Sample file',document_status:'issued'}];
+      await r.fulfill({json});
+    });
+    await p.route('**/functions/v1/document-access*',async r=>{
+      assert.equal(new URL(r.request().url()).searchParams.get('document_id'),id);
+      assert.ok(r.request().headers().authorization);
+      approvals++;
+      await r.fulfill({json:{url:target,expires_in:3600}});
+    });
+    await p.goto('/app/');
+    await p.evaluate(([k,s])=>localStorage.setItem(k,JSON.stringify(s)),[keys.customer,sessionFor('customer')]);
+    await p.goto('/?gc_app=en#finance');
+    const button=p.locator('#documentList [data-document]');
+    const link=p.locator('#mobileDocument a');
+    await button.tap();
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'),destination);
+    assert.equal(await link.getAttribute('rel'),'noopener noreferrer');
+    assert.equal(await p.locator('#mobileDocument bdi').innerText(),'files.example.invalid');
+    assert.ok(!(await p.locator('#mobileDocument').innerText()).includes('fixture'));
+    await fit(p,'#mobileDocument .btn');
+    await link.evaluate(a=>a.click());
+    assert.equal(opens,0);
+    await p.locator('#mobileDocument button').tap();
+    assert.equal(await link.count(),0);
+    await button.tap();
+    await link.waitFor();
+    const opened=p.context().waitForEvent('page',{timeout:9000});
+    await link.tap();
+    const file=await opened;
+    await file.waitForURL(destination,{waitUntil:'domcontentloaded',timeout:9000});
+    assert.equal(file.url(),destination);
+    await file.close();
+    await link.waitFor({state:'detached'});
+    assert.equal(opens,1);
+    await button.tap();
+    await link.waitFor();
+    await p.evaluate(()=>{ location.hash='#overview'; });
+    await link.waitFor({state:'detached'});
+    await visible(p,'#appView [data-view=overview]');
+    await p.locator('[data-nav=finance]:visible').last().tap();
+    for (target of ['http://files.example.invalid/','https://test@files.example.invalid/']) {
+      const response=p.waitForResponse(res=>res.url().includes('/document-access'));
+      await button.tap();
+      await response;
+      await p.waitForFunction(()=>!document.querySelector('#documentList [data-document]').disabled);
+      assert.equal(await link.count(),0);
+    }
+    assert.equal(approvals,5);
+    assert.equal(opens,1);
+  },{viewport:{width:320,height:610}});
   for (const status of ['sent','unknown']) {
     await scenario('customer',async p=>{
       const messages=[];

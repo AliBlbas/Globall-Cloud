@@ -284,7 +284,7 @@ const surfaceChecks = [
   ['the live camera keeps reading cartons, sends each code once and stops the camera when closed', (() => {
     const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), css = read('gc-staff-cargo-loads-20261211.css')
     return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20270101-review-1')
-      && staff.includes('/gc-cargo-photos-20261230.js?v=20270101-review-1')
+      && staff.includes('/gc-cargo-photos-20261230.js?v=20270101-mobile-1')
       && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20270101-review-1') && staff.includes('/app/messages-staff.js?v=20270101-account-1')
       && staff.includes('/gc-label-reader-20261211.js?v=20261231-piece-split-1') && staff.includes('/gc-cargo-ops-20261212.js?v=20261231-gc-groups-1')
       && lr.includes('async function live({ onCode, onClose') && lr.includes('api.live = live;') && lr.includes('if (sent.has(code)) {')

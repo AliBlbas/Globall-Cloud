@@ -121,14 +121,15 @@ public final class TrackingActivity extends AppScreen {
     }
     private void lookup() {
         if (!search.isEnabled()) return;
+        // Let the validation message remain visible above a small screen's keyboard.
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(code.getWindowToken(),0);
+        code.clearFocus();
         String number=TrackCode.read(code.getText().toString());
         reset();
         if (number.isEmpty()) { feedback(words.checkCode(),true); return; }
         code.setText(number);
         code.setSelection(number.length());
         if (TrackCode.privateCode(number)) { feedback(words.needLogin(),true); return; }
-        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(code.getWindowToken(),0);
-        code.clearFocus();
         int epoch=generation;
         search.setEnabled(false);
         search.setText(words.searching());

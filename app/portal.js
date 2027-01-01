@@ -331,6 +331,7 @@
   const cardOf = (key) => $$('[data-load]').find((node) => node.dataset.load === key && !node.closest('[hidden]'));
   const showView = (view, { focus = true } = {}) => {
     closeParcelGallery();
+    if (view !== 'finance') closeMobileFile();
     closeJourney();
     if(view!=='settings')closeDelivery();
     // The addresses lead back to where the customer came from, also after a look at a page they lead to.
@@ -715,6 +716,7 @@
     if (state.resetting) return;
     state.resetting = true;
     closeParcelGallery();
+    closeMobileFile();
     closeInbox();
     closeJourney();
     care?.close();
@@ -3067,6 +3069,7 @@
         if (error.status === 403) {
           workspace.stale = false;
           state.accountBlocked = true;
+          closeMobileFile();
           state.data = { profile: { name: state.session?.user?.user_metadata?.full_name || state.session?.user?.email || 'کڕیار' } };
           renderAll();
           showAccountAlert(`${icon('alert')}<span><strong>هەژمارەکەت پێویستی بە پشتڕاستکردنەوە هەیە.</strong> چوونەژوورەوە سەرکەوتوو بوو، بەڵام ئەم هەژمارە هێشتا بە کۆدی GC ـەوە نەبەستراوەتەوە یان چالاک نییە. <a href="${SUPPORT_WHATSAPP}" target="_blank" rel="noopener noreferrer">پەیوەندی بە پشتیوانی بکە</a>.</span>`);
@@ -3886,8 +3889,85 @@
     } finally { if (button.isConnected) busy(button,false); }
   };
 
+  // A signed document link arrives after the original tap. WKWebView and
+  // Android require a new, real gesture to leave the company workspace.
+  let mobileFile;
+  function closeMobileFile() {
+    const pending = mobileFile;
+    mobileFile = null;
+    if (!pending) return;
+    pending.controller.abort();
+    clearTimeout(pending.timer);
+    pending.link?.removeAttribute('href');
+    if (pending.dialog?.open) pending.dialog.close();
+    pending.dialog?.remove();
+  }
+  window.addEventListener('pagehide',closeMobileFile);
+  async function openMobileFile(button, id) {
+    closeMobileFile();
+    const workspace = state.workspace;
+    const pending = {controller:new AbortController()};
+    mobileFile = pending;
+    const valid = () => mobileFile === pending && currentWorkspace(workspace) && !state.accountBlocked &&
+      !state.resetting && !state.signingOut && state.view === 'finance' &&
+      data().documents?.some(doc => String(doc.id) === id);
+    if (!id || !valid()) { closeMobileFile(); return; }
+    busy(button,true);
+    try {
+      const result = await withDeadline(workspace,pending.controller,15000,signal =>
+        callFn('document-access', {query:{document_id:id}, auth:'required', expectedUser:workspace.userId, signal}));
+      if (!valid()) return;
+      const url = new URL(safeUrl(result.url));
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid link');
+      const dialog = pending.dialog = document.createElement('dialog');
+      dialog.id = 'mobileDocument';
+      dialog.className = 'modal';
+      dialog.translate = false;
+      dialog.setAttribute('aria-labelledby','mobileDocumentTitle');
+      const content = document.createElement('div');
+      content.className = 'modal-body';
+      const title = document.createElement('h2');
+      title.id = 'mobileDocumentTitle';
+      title.textContent = ct('کردنەوەی بەڵگەنامە','فتح المستند','Open document');
+      const host = document.createElement('bdi');
+      host.dir = 'ltr';
+      host.textContent = url.host;
+      const cancel = document.createElement('button');
+      cancel.className = 'btn';
+      cancel.type = 'button';
+      cancel.textContent = ct('پاشگەزبوونەوە','إلغاء','Cancel');
+      const link = pending.link = document.createElement('a');
+      link.href = url.href;
+      link.rel = 'noopener noreferrer';
+      link.referrerPolicy = 'no-referrer';
+      link.target = '_blank';
+      link.className = 'btn primary';
+      link.textContent = ct('کردنەوە لە وێبگەڕ','فتح في المتصفح','Open in browser');
+      const dismiss = () => { if (mobileFile === pending) closeMobileFile(); };
+      const lifetime = Math.min(120,Number(result.expires_in) || 120)*1000;
+      const expires = Date.now()+lifetime;
+      link.addEventListener('click',event => {
+        if (!valid() || !event.isTrusted || Date.now() >= expires) { event.preventDefault(); return; }
+        // Keep the href intact until the browser handles this trusted link.
+        setTimeout(dismiss,0);
+      });
+      cancel.addEventListener('click',dismiss);
+      dialog.addEventListener('close',dismiss);
+      pending.timer = setTimeout(dismiss,lifetime);
+      content.append(title,host,cancel,link);
+      dialog.append(content);
+      document.body.append(dialog);
+      dialog.showModal();
+    } catch {
+      if (valid()) toast(ct('بەڵگەنامە نەکرایەوە. دووبارە هەوڵ بدە.','تعذّر فتح المستند. حاول مجدداً.','Could not open the document. Please retry.'),'error');
+    } finally {
+      if (mobileFile === pending && (!pending.dialog?.open || !valid())) closeMobileFile();
+      if (button.isConnected) busy(button,false);
+    }
+  }
   const openDocument = async (button) => {
     const id = button.dataset.document;
+    if (inMobileApp()) return openMobileFile(button,id);
     const popup = window.open('', '_blank', 'noopener');
     busy(button, true);
     try {

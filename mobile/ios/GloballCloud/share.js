@@ -49,6 +49,9 @@
   Object.defineProperty(window,'__gcReceiptHandler',{value:true});
   document.addEventListener('click',event=>{
       const link=event.target.closest?.('a[download]');
+      // The cargo panel owns the prepared File and advances only on successful
+      // handoff. Its click handler must run without a second blob download.
+      if (link?.hasAttribute?.('data-receipt-share')) return;
       if (typeof navigator.share!=='function' || !link || !link.href.startsWith('blob:'+location.origin+'/') ||
           !navigator.userActivation?.isActive || !/\.(pdf|jpe?g|webp|png)$/i.test(link.download) || event.defaultPrevented) return;
       const task=fetch(link.href);

@@ -85,19 +85,21 @@ for (const opts of [{self:{}},{location:{origin:'https://example.invalid'}},{loc
   assert.equal(simulate('apple',opts).ctx.navigator.share,undefined);
 const native=()=>{};
 assert.equal(simulate('apple',{navigator:{share:native}}).ctx.navigator.share,native);
-let localDownload;
+let localDownload,fetches=0;
 const download=simulate('apple',{navigator:{userActivation:{isActive:true},share:data=>{localDownload=data;}},
-  fetch:async url=>{assert.equal(url,'blob:'+SITE+'/test');return {blob:async()=>mock};}});
-const click=(href,downloadName)=>{
+  fetch:async url=>{fetches++;assert.equal(url,'blob:'+SITE+'/test');return {blob:async()=>mock};}});
+const click=(href,downloadName,owns=false)=>{
   let stopped=false;
-  download.events.click({target:{closest:()=>({href,download:downloadName})},preventDefault(){stopped=true;}});
+  download.events.click({target:{closest:()=>({href,download:downloadName,hasAttribute:key=>owns && key==='data-receipt-share'})},preventDefault(){stopped=true;}});
   return stopped;
 };
 assert.equal(click('https://example.invalid/bill.pdf','bill.pdf'),false);
 assert.equal(click('blob:'+SITE+'.invalid/test','bill.pdf'),false);
 assert.equal(click('blob:'+SITE+'/test','bad.exe'),false);
+assert.equal(click('blob:'+SITE+'/test','bill.pdf',true),false);
 assert.equal(click('blob:'+SITE+'/test','receipt.jpg'),true);
 await new Promise(resolve=>setImmediate(resolve));
+assert.equal(fetches,1);
 assert.equal(localDownload.files[0].name,'receipt.jpg');
 assert.equal(localDownload.files[0].size,mock.size);
 const {ctx,packets}=simulate('cancel');

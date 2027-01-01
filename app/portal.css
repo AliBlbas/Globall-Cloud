@@ -806,7 +806,9 @@ main { padding: 24px 28px 48px; display: block; outline: none; }
 .modal { border: 0; padding: 0; border-radius: 20px; width: min(520px, calc(100% - 24px)); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
 .modal::backdrop { background: rgba(4, 13, 26, .55); backdrop-filter: blur(2px); }
 .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 18px 20px; border-bottom: 1px solid var(--line); }
-.modal-head h2 { font-size: 18px; font-weight: 800; }
+.modal-head h2, #mobileDocument h2 { font-size: 18px; font-weight: 800; }
+#mobileDocument .modal-body { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+#mobileDocument .btn { min-height: 46px; }
 .modal-body { padding: 20px; display: grid; gap: 14px; }
 .providers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .provider { padding: 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); font-weight: 800; cursor: pointer; }

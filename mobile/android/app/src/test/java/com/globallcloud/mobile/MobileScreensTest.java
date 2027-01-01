@@ -174,10 +174,12 @@ public final class MobileScreensTest {
             capture(track,"tracking");
             EditText code=field(track.root);
             assertNotNull(code);
+            assertTrue(code.requestFocus());
             code.setText("GC-٣٤٠");
             assertTrue(control(track.root,track.words.search()).performClick());
             assertEquals("GC-340",code.getText().toString());
             assertNotNull(find(track.root,track.words.needLogin()));
+            assertFalse(code.isFocused());
             code.setText("https://example.invalid/parcel");
             assertTrue(control(track.root,track.words.search()).performClick());
             assertNotNull(find(track.root,track.words.checkCode()));
