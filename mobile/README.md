@@ -11,6 +11,8 @@ One install offers a customer account, staff sign-in, public tracking and branch
 | `ios/` | Xcode app for iOS and iPadOS 17 or later, SwiftUI, WebKit and AVFoundation |
 | `shared/` | Three-language content, public configuration generator and offline bridge checks |
 
+Keep Android System WebView up to date for account access. The staff and customer pages use JavaScript syntax introduced in Chrome 80. A device still reporting an older Chromium engine offers an update hint and a user-initiated link to the corresponding sign-in page in a separate browser. Public tracking and branch information run independently. Browser sessions use their own storage. Sign out there separately on shared devices.
+
 The web build publishes the `app/` web assets. It excludes the native projects, signing material and install artifacts. The app shell uses a native camera scanner for public tracking, native tracking results, an offline branch directory, contact and map links, a system share sheet and optional device authentication. The full customer portal and staff console use the existing HTTPS service, with live authorisation, branch permissions and staff verification. Warehouse scan and photo intake stay on those staff screens.
 
 ### Account and data boundaries

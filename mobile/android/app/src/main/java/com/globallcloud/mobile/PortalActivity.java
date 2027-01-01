@@ -25,6 +25,9 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.ScrollView;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Each concrete activity runs in its own private process. The app does not
@@ -38,7 +41,8 @@ public abstract class PortalActivity extends ProtectedScreen {
     private FrameLayout stage;
     private WebView web;
     private ProgressBar progress;
-    private LinearLayout problem, cover;
+    private LinearLayout problem;
+    private ScrollView problemPane, cover;
     private boolean guarded, unlocked, started, failed, resumed;
     private PortalMedia media;
     private NativeShare sharing;
@@ -69,18 +73,18 @@ public abstract class PortalActivity extends ProtectedScreen {
         problem=column();
         problem.setGravity(Gravity.CENTER);
         padding(problem,24,15);
-        problem.setVisibility(View.GONE);
-        stage.addView(problem,FULL,FULL);
+        problemPane=overlay(problem);
+        problemPane.setVisibility(View.GONE);
         if (guarded) {
-            cover=column();
+            LinearLayout panel=column();
+            panel.setGravity(Gravity.CENTER);
+            padding(panel,22,16);
+            panel.addView(icon(R.drawable.lock,MINT),dp(38),dp(38));
+            panel.addView(text(words.locked(),22,LIGHT,true));
+            stack(panel,button(words.unlock(),true,this::unlock),16);
+            stack(panel,button(words.home(),false,this::finish),10);
+            cover=overlay(panel);
             cover.setBackgroundColor(NAVY);
-            cover.setGravity(Gravity.CENTER);
-            padding(cover,22,16);
-            cover.addView(icon(R.drawable.lock,MINT),dp(38),dp(38));
-            cover.addView(text(words.locked(),22,LIGHT,true));
-            stack(cover,button(words.unlock(),true,this::unlock),16);
-            stack(cover,button(words.home(),false,this::finish),10);
-            stage.addView(cover,FULL,FULL);
         }
         media=new PortalMedia(this);
         sharing=new NativeShare(this);
@@ -134,14 +138,34 @@ public abstract class PortalActivity extends ProtectedScreen {
     }
     boolean activeOrigin() { return resumed && unlocked && trustedPage(); }
 
+    private ScrollView overlay(LinearLayout content) {
+        ScrollView scroll=new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(content,new ScrollView.LayoutParams(FULL,AUTO));
+        stage.addView(scroll,FULL,FULL);
+        return scroll;
+    }
+    // Both workspaces use optional chaining and nullish coalescing at start-up.
+    // System WebView can be much older than the installed Android version.
+    static boolean needsUpdate(String userAgent) {
+        if (userAgent==null) return false;
+        Matcher version=Pattern.compile("(?:^|\\s)Chrome/(\\d{1,4})(?:\\.|\\s|$)").matcher(userAgent);
+        return version.find() && Integer.parseInt(version.group(1))<80;
+    }
+    String engineUserAgent() { return WebSettings.getDefaultUserAgent(this); }
+
     private void initWeb() {
         if (!unlocked || isFinishing()) return;
         started=true;
         failed=false;
-        problem.setVisibility(View.GONE);
+        problemPane.setVisibility(View.GONE);
         try {
             configureProfile(this instanceof Staff);
             ExchangeProvider.prune(this);
+            if (needsUpdate(engineUserAgent())) {
+                showProblem(words.updateBrowser());
+                return;
+            }
             web=new WebView(this);
             web.setBackgroundColor(NAVY);
             web.setSaveEnabled(false);
@@ -175,16 +199,20 @@ public abstract class PortalActivity extends ProtectedScreen {
         if (web!=null) web.setVisibility(View.INVISIBLE);
         problem.removeAllViews();
         problem.addView(icon(R.drawable.globe,MINT),dp(45),dp(45));
-        TextView title=text(words.network(),23,LIGHT,true);
+        boolean update=words.updateBrowser().equals(reason);
+        TextView title=text(update?reason:words.network(),update?19:23,LIGHT,true);
         title.setGravity(Gravity.CENTER);
         stack(problem,title,12);
-        TextView body=text(reason,16,MUTED,false);
-        body.setGravity(Gravity.CENTER);
-        stack(problem,body,9);
+        if (!update) {
+            TextView body=text(reason,16,MUTED,false);
+            body.setGravity(Gravity.CENTER);
+            stack(problem,body,9);
+        }
         stack(problem,button(words.retry(),true,()->{ dropWeb(); initWeb(); }),22);
         stack(problem,button(words.browser(),false,()->external(entry)),10);
         stack(problem,button(words.home(),false,this::finish),10);
-        problem.setVisibility(View.VISIBLE);
+        problemPane.scrollTo(0,0);
+        problemPane.setVisibility(View.VISIBLE);
     }
     private void back() {
         if (unlocked && !failed && web!=null && web.canGoBack()) web.goBack();

@@ -114,6 +114,38 @@ public final class MobileScreensTest {
             assertNull(shadowOf(customer).getNextStartedActivity());
         }
     }
+    public static final class OldCustomer extends PortalActivity {
+        int attempts;
+        @Override String engineUserAgent() {
+            attempts++;
+            return "Mozilla/5.0 (Linux; Android 9; wv) Version/4.0 Chrome/66.0.3359.158 Mobile Safari/537.36";
+        }
+    }
+    @Test public void updatePromptForIncompatibleSystemWebView() throws Exception {
+        assertTrue(PortalActivity.needsUpdate("Chrome/79.0.0.0"));
+        assertFalse(PortalActivity.needsUpdate("Version/4.0 Chrome/80.0.0.0 Mobile"));
+        assertFalse(PortalActivity.needsUpdate("Android 9; wv Chrome/136.0.0.0 Mobile"));
+        assertFalse(PortalActivity.needsUpdate("DifferentEngine/45"));
+        assertFalse(PortalActivity.needsUpdate(null));
+        Intent entry=new Intent(RuntimeEnvironment.getApplication(),OldCustomer.class).putExtra("language","ar");
+        try(ActivityController<OldCustomer> controller=Robolectric.buildActivity(OldCustomer.class,entry).setup()) {
+            OldCustomer screen=controller.get();
+            capture(screen,"old-webview");
+            assertEquals(1,screen.attempts);
+            assertNotNull(find(screen.root,screen.words.updateBrowser()));
+            assertNull(find(screen.root,screen.words.networkHint()));
+            assertNull(shadowOf(screen).getNextStartedActivity());
+            control(screen.root,screen.words.retry()).performClick();
+            assertEquals(2,screen.attempts);
+            control(screen.root,screen.words.browser()).performClick();
+            Intent external=shadowOf(screen).getNextStartedActivity();
+            assertEquals(Intent.ACTION_VIEW,external.getAction());
+            assertEquals("https://globallcloud.com/?gc_app=ar#auth",external.getDataString());
+            assertNull(external.getExtras());
+            control(screen.root,screen.words.home()).performClick();
+            assertTrue(screen.isFinishing());
+        }
+    }
     public static final class PausedPortal extends PortalActivity {
         boolean foreground=true;
         @Override boolean activeOrigin() { return foreground; }
