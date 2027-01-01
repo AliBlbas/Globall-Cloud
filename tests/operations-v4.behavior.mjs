@@ -244,6 +244,55 @@ await check('the staff alert page and read action use only the authenticated ide
   }finally{delete world.rpcs[name]}
 })
 
+await check('combined bell and inbox bind the actor, cursor, source and acknowledgement',async()=>{
+  const key='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',name='gc_staff_alerts_v2',calls=[]
+  const endpoint='?kind=alerts&v=2&inbox=',now=new Date().toISOString()
+  const row={id:key,source:'personal',priority:false,unread:true,title:'Request',created_at:now,
+    entity_type:'quote_request',entity_id:key,action_url:'never-follow',read_by:[ADMIN]}
+  let patch={}
+  world.rpcs[name]=args=>{
+    calls.push(args)
+    return {error:null,data:{staff_id:OPS,...(args.p_mark?{ok:true,id:key,source:'personal'}:{
+      version:2,filter:args.p_filter,before:args.p_before,before_source:args.p_source,total:1,unread:1,priority:0,
+      personal:1,personal_unread:1,latest:now,items:args.p_filter==='summary'?[]:[row],more:false
+    }),...patch}}
+  }
+  try{
+    const res=await call(token.claimsAdmin,endpoint+'unread&staff_id='+ADMIN)
+    assert.equal(res.status,200)
+    assert.equal(res.body.items[0].entity_id,key)
+    assert.doesNotMatch(JSON.stringify(res.body),/never-follow|read_by|action_url/)
+    assert.equal(calls[0].p_staff,OPS)
+    const summary=await call(token.ops,endpoint+'summary')
+    assert.equal(summary.status,200)
+    assert.deepEqual(summary.body.items,[])
+    await call(token.ops,endpoint+'all&before='+key+'&source=staff')
+    assert.deepEqual(calls.at(-1),{p_staff:OPS,p_mark:null,p_before:key,p_source:'staff',p_filter:'all'})
+    const read={action:'staff_inbox_read',data:{id:key,source:'personal',staff_id:ADMIN,read_by:[ADMIN]}}
+    for(const bad of ['summary&before='+key+'&source=staff','unread&source=staff','all&before='+key,
+      'bogus','all&source=other&before='+key,'all&source=personal&before=bad']){
+      assert.equal((await call(token.ops,endpoint+bad)).status,400,bad)
+    }
+    assert.equal((await call(token.retired,'',read)).status,403)
+    assert.equal((await call(token.refused,endpoint+'summary')).status,401)
+    assert.equal((await call(token.ops,'',{...read,data:{id:key}})).status,400)
+    assert.equal(calls.length,3)
+    assert.equal((await call(token.claimsAdmin,'',read)).status,200)
+    assert.deepEqual(calls.at(-1),{p_staff:OPS,p_filter:'unread',p_before:null,p_source:'personal',p_mark:key})
+    patch={source:'staff'}
+    assert.equal((await call(token.ops,'',read)).status,500)
+    for(patch of [{staff_id:ADMIN},{unread:-1},{personal_unread:2},{more:true},{items:[{...row,source:'external'}]}]){
+      assert.equal((await call(token.ops,endpoint+'unread')).status,500)
+    }
+    patch={items:[row]}
+    assert.equal((await call(token.ops,endpoint+'summary')).status,500)
+    for(const [reason,status] of [['gc_alert_changed',400],['gc_forbidden',403],['gc_invalid',400],['internal',500]]){
+      world.errors['rpc:'+name]=reason
+      assert.equal((await call(token.ops,'',read)).status,status)
+    }
+  }finally{delete world.rpcs[name]}
+})
+
 await check('customers: every page of shipments is counted', async () => {
   const extra = Array.from({ length: 1000 }, (_, i) => ({ id: `bulk-${i}`, directory_customer_id: 'c2', customer_gc_code: 'GC-1002', branch: 'dubai', status: 'in_transit', total_amount: 3, paid_amount: 1, archived_at: null }))
   world.tables.shipments = [...shipments, ...extra]

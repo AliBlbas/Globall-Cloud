@@ -237,6 +237,51 @@ async function staffInbox(a:any,filter:string,before:string|null,mark:string|nul
  }
  return data
 }
+// Version two combines role and personal rows without exposing other readers,
+// notification URLs or message text to the lightweight bell refresh.
+async function staffAlertCenter(a:any,filter:string,before:string|null,source:string|null,mark:string|null=null){
+ const staff=a.staff
+ if(!staff?.is_active||!STAFF_ROLES.has(staff.role)||staff.id!==a.user.id)throw new Error('Staff permission required')
+ if(!['summary','unread','priority','personal','all'].includes(filter)||
+    (before!==null&&(!UUID.test(before)||filter==='summary'))||
+    (mark!==null&&(!UUID.test(mark)||before!==null||filter!=='unread'))||
+    (source===null)!==(before===null&&mark===null)||
+    (source!==null&&!['staff','personal'].includes(source)))throw new Error('Invalid alert request')
+ if(staff.role==='finance'&&(filter==='personal'||source==='personal'))throw new Error('Staff permission required')
+ const {data,error}=await a.admin.rpc('gc_staff_alerts_v2',{
+  p_staff:staff.id,p_filter:filter,p_before:before,p_source:source,p_mark:mark
+ })
+ if(error?.message==='gc_forbidden')throw new Error('Staff permission required')
+ if(error?.message==='gc_alert_changed')throw new Error('Alert not found')
+ if(error?.message==='gc_invalid')throw new Error('Invalid alert request')
+ const unavailable=()=>new Error('Alert service unavailable')
+ if(error||data?.staff_id!==staff.id)throw unavailable()
+ if(mark!==null){
+  if(data.ok!==true||data.id!==mark||data.source!==source)throw new Error('Unconfirmed alert acknowledgement')
+  return {ok:true,id:mark,source,staff_id:staff.id}
+ }
+ const {total,unread,priority,personal,personal_unread,latest,items,more}=data
+ if(data.version!==2||data.filter!==filter||data.before!==before||data.before_source!==source||
+    ![total,unread,priority,personal,personal_unread].every(n=>Number.isSafeInteger(n)&&n>=0)||
+    unread>total||personal>total||personal_unread>personal||priority+personal_unread>unread||
+    unread-personal_unread>total-personal||(staff.role==='finance'&&personal!==0)||
+    (total===0?latest!==null:!Number.isFinite(Date.parse(latest)))||
+    typeof more!=='boolean'||!Array.isArray(items)||items.length>8||(more&&items.length!==8)||
+    (filter==='summary'&&items.length))throw unavailable()
+ const rows=items.map((row:any)=>{
+  if(!row||!UUID.test(row.id)||!['staff','personal'].includes(row.source)||typeof row.unread!=='boolean'||
+     typeof row.priority!=='boolean'||typeof row.title!=='string'||!Number.isFinite(Date.parse(row.created_at))||
+     (row.source==='personal'&&(staff.role==='finance'||row.priority))||
+     (filter==='personal'&&row.source!=='personal')||(filter==='priority'&&!row.priority)||
+     ((filter==='priority'||filter==='unread')&&!row.unread))throw unavailable()
+  const {id,source,priority,unread,title,body,created_at}=row
+  const quote=source==='personal'&&row.entity_type==='quote_request'&&UUID.test(row.entity_id)
+  return {id,source,priority,unread,title,body:typeof body==='string'?body:null,created_at,
+   ...(quote?{entity_type:'quote_request',entity_id:row.entity_id}:{})}
+ })
+ return {version:2,staff_id:staff.id,filter,before,before_source:source,
+  total,unread,priority,personal,personal_unread,latest,more,items:rows}
+}
 async function alerts(admin:any,staff:any){const {data,error}=await admin.from('staff_alerts').select('*').order('created_at',{ascending:false}).limit(200);if(error)throw error;const role=String(staff?.role||'');return (data||[]).filter((x:any)=>!x.audience_role||x.audience_role===role)}
 async function pricing(admin:any){const [rates,fx,rules]=await Promise.all([admin.from('pricing_rates').select('*').order('origin_key').order('transport_mode').order('product_type'),admin.from('exchange_rates').select('*').order('created_at',{ascending:false}).limit(20),admin.from('pricing_rules').select('*').order('created_at',{ascending:false})]);if(rates.error)throw rates.error;if(fx.error)throw fx.error;if(rules.error)throw rules.error;return {rates:rates.data||[],exchange_rates:fx.data||[],rules:rules.data||[]}}
 async function finance(admin:any){
@@ -286,6 +331,7 @@ async function post(req:Request,a:any){
    return {rate:await manualRate(a.admin,a.staff,data.usd_to_iqd,data.source,data.expected_id)}
  }
  if(action==='alert_create'){const {data:row,error}=await a.admin.from('staff_alerts').insert({kind:text(data.kind)||'info',title:text(data.title)||'Alert',body:text(data.body),entity_type:text(data.entity_type),entity_id:text(data.entity_id),action_url:text(data.action_url),severity:text(data.severity)||'normal',audience_role:text(data.audience_role)||null}).select('*').single();if(error)throw error;return {alert:row}}
+ if(action==='staff_inbox_read')return await staffAlertCenter(a,'unread',null,text(data.source),text(data.id).toLowerCase())
  if(action==='alert_read')return await staffInbox(a,'unread',null,text(data.id).toLowerCase())
  if(action==='shipment_update'){const id=text(data.id);const patch:any={status:text(data.status),operational_status:text(data.operational_status||data.status),transport_mode:text(data.transport_mode),origin_warehouse:text(data.origin_warehouse),destination_warehouse:text(data.destination_warehouse),cargo_description:text(data.cargo_description),carton_count:Number(data.carton_count||0),actual_weight_kg:data.actual_weight_kg==null?null:Number(data.actual_weight_kg),length_cm:data.length_cm==null?null:Number(data.length_cm),width_cm:data.width_cm==null?null:Number(data.width_cm),height_cm:data.height_cm==null?null:Number(data.height_cm),volumetric_weight_kg:data.length_cm&&data.width_cm&&data.height_cm?Number(data.length_cm)*Number(data.width_cm)*Number(data.height_cm)/6000:null,chargeable_weight_kg:data.chargeable_weight_kg==null?null:Number(data.chargeable_weight_kg),updated_at:new Date().toISOString()};if(patch.chargeable_weight_kg==null)patch.chargeable_weight_kg=Math.max(Number(patch.actual_weight_kg||0),Number(patch.volumetric_weight_kg||0));const {data:row,error}=await a.admin.from('shipments').update(patch).eq('id',id).select('*').single();if(error)throw error;const ev=await a.admin.from('shipment_tracking_events').insert({shipment_id:id,status_key:patch.status||row.status||'received_origin',title:'Shipment نوێکرایەوە',note:text(data.note)||`دۆخی بار لەلایەن ${a.staff.full_name} نوێکرایەوە.`,location_label:row.current_location_label||row.origin_warehouse||null,created_by:a.staff.id,created_by_name:a.staff.full_name,is_public:true}).select('id').single();if(ev.error)throw ev.error;await a.admin.from('staff_activity_log').insert({staff_id:a.staff.id,staff_name:a.staff.full_name,action:'shipment.update',target_id:id,details:JSON.stringify({...patch,tracking_event_id:ev.data.id})});return {shipment:row,tracking_event_id:ev.data.id}}
  if(action==='chat_send'){
@@ -304,6 +350,7 @@ async function post(req:Request,a:any){
 }
 Deno.serve(async(req)=>{if(req.method==='OPTIONS')return new Response(null,{headers:cors(req)});try{const a=await actor(req);if(req.method==='POST')return json(req,await post(req,a));const u=new URL(req.url);const kind=text(u.searchParams.get('kind'))||'overview';const staffOnly=['shipments','shipment','customers','alerts','pricing','finance','chat'];if(staffOnly.includes(kind)&&(!a.staff?.is_active||!STAFF_ROLES.has(String(a.staff.role))))throw new Error('Staff permission required');if(kind==='shipments'){const pageRaw=Number(u.searchParams.get('page'));const pageSizeRaw=Number(u.searchParams.get('page_size'));const page=Number.isInteger(pageRaw)&&pageRaw>0?Math.min(10000,pageRaw):1;const pageSize=Number.isInteger(pageSizeRaw)&&pageSizeRaw>0?Math.min(500,pageSizeRaw):500;return json(req,await listShipments(a.admin,gc(u.searchParams.get('gc'))||undefined,page,pageSize,a.staff))}if(kind==='shipment')return json(req,await shipmentDetail(a.admin,text(u.searchParams.get('id')),a.staff));if(kind==='customers')return json(req,{items:await customers(a.admin,a.staff)});if(kind==='alerts'&&u.searchParams.has('inbox')){
    const before=u.searchParams.get('before');
+   if(u.searchParams.get('v')==='2')return json(req,await staffAlertCenter(a,text(u.searchParams.get('inbox')),before?.toLowerCase()??null,u.searchParams.get('source')));
    return json(req,await staffInbox(a,text(u.searchParams.get('inbox')),before===null?null:text(before).toLowerCase()));
  }
  if(kind==='alerts')return json(req,{items:await alerts(a.admin,a.staff)});if(kind==='pricing')return json(req,await pricing(a.admin));if(kind==='finance'){if(!FINANCE_ROLES.has(String(a.staff?.role||'')))throw new Error('Finance permission required');return json(req,await finance(a.admin))}if(kind==='chat')return json(req,await chat(req,a));return json(req,{ok:true,service:'operations-v4',time:new Date().toISOString()})}catch(e){if(e instanceof MarketError)return json(req,{error:e.code},e.status);const m=e instanceof Error?e.message:String(e);const s=/Unauthorized/i.test(m)?401:/permission|Forbidden/i.test(m)?403:/not found|required|Invalid|Unsupported action/i.test(m)?400:500;return json(req,{error:m},s)}})
