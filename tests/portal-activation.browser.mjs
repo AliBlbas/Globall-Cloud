@@ -139,7 +139,24 @@ try {
     await open(mode);
     assert.ok(await retry.isHidden() && await form.isHidden());
     assert.ok((await msg.innerText()).length>10);
+    const support=page.locator('#activateHelp');
+    await page.evaluate(()=>addEventListener('click',e=>{if(e.target.closest('#activateHelp'))e.preventDefault();}));
+    await support.click();
+    const url=new URL(await support.getAttribute('href'));
+    assert.equal(url.origin+url.pathname,'https://wa.me/9647507577137');
+    const text=url.searchParams.get('text');
+    assert.ok(text && [token,password,identity.gc_code,identity.name,'http'].every(v=>!text.includes(v)));
+    await noSecrets();
   }
+  await open('ok');
+  await pwd.fill(password);
+  const beforeExit=calls.length;
+  await page.locator('#activateExit').click();
+  await page.locator('#loginPanel').waitFor();
+  for (const field of ['#activatePassword','#activateCode','#loginPassword','#loginId']) assert.equal(await page.locator(field).inputValue(),'');
+  assert.equal(await page.locator('#activateName').textContent(),'');
+  assert.equal(calls.length,beforeExit,'wrong account exit does not set a password');
+  assert.equal(new URL(page.url()).hash,'');
   for (const mode of ['offline','wrong-gc']) {
     await open('ok');
     await send(mode);

@@ -707,7 +707,7 @@
     return [
       x.name ? fill('سڵاو {0}،', x.name) : uiText('سڵاو،'),
       ...(x.renewed ? [uiText('ئەم بەستەرەی Globall Cloud بکەرەوە و وشەی نهێنیی نوێ دابنێ:')] : [
-        uiText('بارەکانت لای Globall Cloud لە مۆبایلەکەتەوە ببینە: لە کوێن، چەند کارتۆنن و حسابەکەت چەندە.'),
+        uiText('لە هەژماری Globall Cloud وێنە، تراک‌نەمبەر، دۆخی گەیشتنی پارچەکان و حیسابەکەت ببینە.'),
         '',
         uiText('ئەم بەستەرە بکەرەوە و وشەی نهێنیی خۆت دابنێ:'),
       ]),
@@ -785,6 +785,25 @@
   }
 
   const inviteWords = {
+    groupAll:['هەموویان','الكل','Everyone'],
+    groupNew:['یەکەم بەستەر','أول رابط','First link'],
+    groupFollow:['بەدواداچوون','متابعة','Follow up'],
+    groupCheck:['پشکنینی ژمارە','مراجعة الرقم','Check contact'],
+    groupStart:['پشکنینی {n} لە {total} کڕیاری ئامادە','مراجعة {n} من أصل {total} جاهزين','Review {n} of {total} ready'],
+    groupSelected:['گەڕان لە کڕیارانی هەڵبژێردراو','ابحث ضمن العملاء المحددين','Search this selection'],
+    groupHint:['تەنها کڕیارانی بە کاڵا و ژمارەی جیاواز کە هەموو وێنەکانی وەرگرتنیان بە پارچەوە بەستراون. هەر بەستەرێک بە جیا بۆ خاوەنەکەی بنێرە.',
+      'عملاء لديهم بضاعة ورقم مستقل وكل صور الاستلام مرتبطة بطرودهم. أرسل الرابط لكل عميل على انفراد.',
+      'Customers with current goods, an unshared number and all origin photos matched to parcels. Send each link privately.'],
+    groupConsent:['کۆد و ژمارەکەت پشکنیوە و کڕیار ڕازییە بەستەری تایبەتی بۆ دروست بکرێت؟',
+      'هل تحققت من الرمز والرقم ووافق العميل على إنشاء رابط خاص به؟',
+      'Have you checked the code and phone number and confirmed the customer wants a private link?'],
+    groupChanged:['دۆخی کڕیارەکە گۆڕاوە. لیستەکە نوێ بکەرەوە.','تغيرت حالة العميل. حدّث القائمة.','Customer status changed. Refresh this list.'],
+    groupEmpty:['لەم بەشەدا هیچ کڕیارێک نییە.','لا يوجد عملاء في هذا القسم.','No customers in this section.'],
+    groupCount:['کڕیارانی بە کاڵا کە هێشتا هەژماریان بەکار نەهێناوە','عملاء لديهم بضاعة ولم يستخدموا حساباتهم بعد','Customers with goods who have not used their accounts'],
+    groupReload:['نوێکردنەوە','تحديث','Refresh'],
+    groupSaved:['هەژمار دروست کراوە و هێشتا بەکار نەهاتووە.','أُنشئ الحساب ولم يُستخدم بعد.','Account created but not yet used.'],
+    groupPhotos:['وێنەی وەرگرتن بە تراکەوە','صور الاستلام المرتبطة بالتتبع','Origin photos matched'],
+    groupMissing:['پشکنینی وێنەکان بەردەست نییە.','تعذّر التحقق من الصور.','Photo check unavailable.'],
     readyPage: ['هەڵبژاردنی لاپەڕە', 'تحديد الصفحة', 'Select page'],
     readyNone: ['لابردنی هەڵبژاردن', 'إلغاء تحديد الصفحة', 'Deselect page'],
     smallGroup: ['تا 5 کڕیار', 'حتى 5 عملاء', 'Up to 5 customers'],
@@ -1395,7 +1414,8 @@
     const actorId = window.gcStaffIdentity?.id;
     if (!actorId || !isSuperAdmin()) return;
     const store = madeBy(actorId);
-    const A = { short: [], all: wanted ? [] : null, q: wanted, page: 0, reading: false };
+    const A = { short: [], all: wanted ? [] : null, q: wanted, page: 0, reading: false,
+      filter:'groupAll', batch:null, checking:false };
     const loading = '<span class="gco-spinner" aria-hidden="true"></span> بارکردنی لیستی کڕیاران…';
     const m = openModal('هەژمار بۆ کڕیاران', 'کڕیاران', '<div data-gco-body></div>');
     m.classList.add('gco-onboarding');
@@ -1436,7 +1456,7 @@
       return rows;
     };
     const load = async () => {
-      const [short, all] = await Promise.all([read({ with_goods: true }), A.all ? read({}) : null]);
+      const [short, all] = await Promise.all([read({ with_goods: true, with_photos: true }), A.all ? read({}) : null]);
       A.short = short;
       if (all) A.all = all;
     };
@@ -1447,6 +1467,13 @@
     const find = (id) => everyone().find(c => c.id === id);
     // An account that was used: its password is known, or the staff made it without a link.
     const used = (c) => !!c.invite?.activated_at || (c.has_account && !c.invite && !c.goods);
+    const groupOf = c => !canInvite(c) || c.shared_phone ? 'groupCheck' :
+      c.has_account || c.invite ? 'groupFollow' : 'groupNew';
+    const inHand = c => c.goods?.some(g => g.place !== 'delivered');
+    const coverage = c => inHand(c) && Number.isSafeInteger(c.gallery?.photos) && c.gallery.photos >= 0 &&
+      Number.isSafeInteger(c.gallery.booked) && c.gallery.booked >= 0 && c.gallery.booked <= c.gallery.photos;
+    const first = c => groupOf(c)==='groupNew' && c.has_account===false && !c.invite && coverage(c) &&
+      c.gallery.photos > 0 && c.gallery.photos===c.gallery.booked;
     const say = (text) => {
       const note = $('[data-gca-note]');
       note.textContent = text;
@@ -1473,13 +1500,16 @@
         if (used(c)) state = 'هەژماری هەیە';
         else if (again) state = 'بەستەری ' + day(c.invite.last_sent_at) + (c.invite.open ? ' هێشتا بەکار نەهاتووە.' : ' چیتر کار ناکات.');
         else if (c.shared_phone) state = 'ئەم ژمارەیە لای کڕیارێکی تریشە.';
+        else if (c.has_account) state = invitationText('groupSaved');
         act = button('send', waiting ? 'چاوەڕێ بە…' : used(c) ? 'بەستەری نوێ' : again ? 'ناردنەوە' : 'ناردنی بەستەر',
           used(c) || c.invite?.open ? '' : ' primary');
       }
       return '<div class="gca-row' + (link ? ' has-link' : '') + '" role="listitem" data-gca="' + esc(c.id) + '">' +
         '<div class="gca-who" translate="no"><b>' + ltr(c.gc_code || '—') + '</b><span><bdi>' + esc(c.name || '—') + '</bdi></span></div>' +
         '<div class="gca-number">' + (c.phone ? ltr(c.phone) : '') + '</div>' +
-        '<div class="gca-goods">' + (c.goods || []).map(g => '<div><span>' + PLACE_NAMES[g.place] + '</span> <b>' + amount(g) + '</b></div>').join('') + '</div>' +
+        '<div class="gca-goods">' + (c.goods || []).map(g => '<div><span>' + PLACE_NAMES[g.place] + '</span> <b>' + amount(g) + '</b></div>').join('') +
+          (coverage(c) && c.gallery.photos ? '<div class="gca-coverage" translate="no">' + invitationText('groupPhotos') +
+            ' ' + ltr(num(c.gallery.booked)+' / '+num(c.gallery.photos)) + '</div>' : '') + '</div>' +
         '<p class="gca-state" data-gca-state>' + esc(state) + '</p>' +
         '<div class="gca-act">' + act + '</div></div>';
     };
@@ -1500,20 +1530,51 @@
         if (list.children[i] !== node.el) list.insertBefore(node.el, list.children[i] || null);
       });
       while (list.children.length > rows.length) list.lastElementChild.remove();
-      for (const el of list.querySelectorAll('button,input')) el.disabled = !!store.busy;
+      for (const el of list.querySelectorAll('button,input')) el.disabled = !!store.busy || A.checking;
     };
     const draw = () => {
       const searching = !!A.q.trim();
       const code = (c) => Number(/\d+/.exec(c.gc_code || '')?.[0] ?? Infinity);
-      const found = searching ? everyone().filter(finder(A.q)).sort((a, b) => !!b.goods - !!a.goods || code(a) - code(b)) : A.short;
+      const groups = ['groupAll','groupNew','groupFollow','groupCheck'];
+      const pilot = A.short.filter(first);
+      const batch = A.batch;
+      // Keep the same people on screen while links are being handed over.
+      // Never substitute a new destination underneath the operator's finger.
+      const short = batch ? batch.map(id=>A.short.find(c=>c.id===id)).filter(Boolean) :
+        A.short.filter(c => A.filter==='groupAll' || A.filter===groupOf(c) || A.kept?.has(c.id));
+      const found = !searching ? short : batch ? short.filter(finder(A.q)) :
+        everyone().filter(finder(A.q)).sort((a, b) => !!b.goods - !!a.goods || code(a) - code(b));
       if (!searching) A.page = Math.max(0, Math.min(A.page, Math.ceil(found.length / PHONE_PAGE) - 1));
       const rows = searching ? found.slice(0, A.reading ? 0 : FOUND_LIMIT) : found.slice(A.page * PHONE_PAGE, (A.page + 1) * PHONE_PAGE);
       const n = A.short.length;
+      const controls = $('[data-gca-groups]');
+      controls.hidden = searching || !n;
+      const search = $('[data-gco-q]');
+      const prompt = batch ? invitationText('groupSelected') : uiText('گەڕان بە GC / ناو / ژمارە');
+      if (search.placeholder !== prompt) search.placeholder = prompt;
+      const disabled = store.busy || A.checking ? ' disabled' : '';
+      controls.innerHTML = groups.map(key => {
+        const size = key==='groupAll' ? n : A.short.filter(c=>groupOf(c)===key).length;
+        return '<button type="button" data-gca-filter="'+key+'" aria-pressed="'+(!batch && A.filter===key)+'"'+disabled+'>'+
+          '<b>'+num(size)+'</b> '+invitationText(key)+'</button>';
+      }).join('');
+      const suggested = $('[data-gca-start]');
+      suggested.hidden = searching || !!batch || !pilot.length || !['groupAll','groupNew'].includes(A.filter);
+      suggested.disabled = !!disabled;
+      suggested.textContent = invitationText('groupStart').replace('{n}',num(Math.min(SMALL_GROUP,pilot.length))).replace('{total}',num(pilot.length));
+      const refresh = $('[data-gca-refresh]');
+      refresh.textContent = A.checking ? '…' : invitationText('groupReload');
+      refresh.disabled = !!disabled || A.reading;
+      search.disabled = A.checking;
+      const hint = $('[data-gca-hint]');
+      hint.textContent = batch ? invitationText('groupHint') :
+        !pilot.length && A.short.some(c=>inHand(c) && groupOf(c)==='groupNew' && !coverage(c)) ? invitationText('groupMissing') : '';
+      hint.hidden = searching || !hint.textContent;
       $('[data-gca-lead]').textContent = !searching
         ? !n ? 'هەموو ئەو کڕیارانەی کاڵایان هەیە هەژماریان هەیە.'
-          : n === 1 ? '1 کڕیار کاڵای هەیە و هێشتا هەژماری نییە.' : num(n) + ' کڕیار کاڵایان هەیە و هێشتا هەژماریان نییە.'
+          : !found.length ? invitationText('groupEmpty') : batch ? '' : invitationText('groupCount')
         : A.reading ? 'هەموو کڕیاران دەخوێندرێنەوە…'
-          : !found.length && A.all ? 'هیچ کڕیارێک نەدۆزرایەوە.'
+          : !found.length && (A.all || batch) ? 'هیچ کڕیارێک نەدۆزرایەوە.'
             : found.length > FOUND_LIMIT ? num(FOUND_LIMIT) + ' لە ' + num(found.length) + ' کڕیار پیشان دراون. گەڕانەکە وردتر بکە.' : '';
       $('[data-gca-lead]').hidden = !$('[data-gca-lead]').textContent;
       drawRows(rows);
@@ -1524,13 +1585,20 @@
 
     async function sendLink(id) {
       const c = find(id);
-      if (!c || store.busy || !current()) return;
+      if (!c || store.busy || A.checking || !current()) return;
+      const starter = A.batch;
+      if (starter && (!starter.includes(id) || !first(c))) {
+        say(invitationText('groupChanged'));
+        return;
+      }
       const renew = used(c);
       const ask = [
+        starter ? c.gc_code + ' · ' + c.phone + '\n' + invitationText('groupConsent') : '',
         renew ? uiText('{0} هەژماری هەیە. بە بەستەری نوێ دەتوانێت وشەی نهێنیی نوێ دابنێت. بەستەرەکە دروست بکرێت؟').replace('{0}', () => c.gc_code) : '',
         c.shared_phone ? c.gc_code + ' · ' + c.phone + '\n' + invitationText('sharedConfirm') : '',
       ].filter(Boolean);
       if (ask.length && (!window.confirm(ask.join('\n\n')) || !current())) return;
+      A.kept?.add(id);
       store.busy = id;
       say('');
       draw();
@@ -1573,6 +1641,36 @@
       const t = e.target.closest('button');
       if (!t || t.disabled || !current()) return;
       if (t.hasAttribute('data-gca-retry')) { start(); return; }
+      if (t.hasAttribute('data-gca-refresh')) {
+        if (A.checking || store.busy || A.reading) return;
+        A.checking = true;
+        say('');
+        draw();
+        try {
+          await load();
+          A.kept?.clear();
+          if (A.batch) {
+            A.batch = null;
+            A.q = $('[data-gco-q]').value = '';
+          }
+          A.page = 0;
+        } catch { if (current()) say('لیستی کڕیاران بار نەبوو.'); }
+        A.checking = false;
+        if (current()) draw();
+        return;
+      }
+      if (t.dataset.gcaFilter || t.hasAttribute('data-gca-start')) {
+        if (A.checking || store.busy) return;
+        A.page = 0;
+        A.filter = t.dataset.gcaFilter || 'groupAll';
+        A.kept = new Set();
+        A.batch = t.hasAttribute('data-gca-start') ? A.short.filter(first).slice(0,SMALL_GROUP).map(c=>c.id) : null;
+        say('');
+        draw();
+        const target = A.batch ? $('[data-gca-list] button') : $('[data-gca-filter][aria-pressed="true"]');
+        target?.focus({preventScroll:true});
+        return;
+      }
       if (t.dataset.gcoPage) { A.page += Number(t.dataset.gcoPage); draw(); m.querySelector('.gco-body').scrollTop = 0; return; }
       const id = t.closest('[data-gca]')?.dataset.gca;
       if (t.hasAttribute('data-gca-send')) { sendLink(id); return; }
@@ -1594,7 +1692,7 @@
       e.preventDefault();
       const id = form.closest('[data-gca]').dataset.gca;
       const c = find(id), input = form.querySelector('input'), button = form.querySelector('button');
-      if (!c || store.busy || !current()) return;
+      if (!c || store.busy || A.checking || !current()) return;
       if (!input.value.trim()) { input.focus(); return; }
       input.disabled = button.disabled = true;
       const result = await savePhone(c, input.value.trim(), () => current() && form.isConnected, current);
@@ -1603,6 +1701,7 @@
       toast(result.saved || result.problem, result.saved ? 'ok' : 'bad');
       if (!result.saved) return;
       tell();
+      A.kept?.add(id);
       for (const rows of [A.short, A.all]) if (rows) locateSharedNumbers(rows);
       draw();
       focusRow(id);
@@ -1610,7 +1709,7 @@
     body.addEventListener('input', async (e) => {
       if (!e.target.matches('[data-gco-q]') || !current()) return;
       A.q = e.target.value;
-      const first = A.q.trim() && !A.all && !A.reading;
+      const first = A.q.trim() && !A.batch && !A.all && !A.reading;
       if (first) A.reading = true;
       draw();
       if (!first) return;
@@ -1634,9 +1733,13 @@
       body.className = 'gco-invites gco-accounts';
       body.innerHTML =
         '<div class="gco-toolbar"><input class="field" type="search" data-gco-q placeholder="گەڕان بە GC / ناو / ژمارە" aria-label="گەڕان بە کڕیار" autocomplete="off" dir="auto" value="' + esc(A.q) + '">' +
-          '<button type="button" class="btn" data-gco-open="invites">هەموو کڕیاران</button></div>' +
+          '<button type="button" class="btn" data-gco-open="invites">هەموو کڕیاران</button>' +
+          '<button type="button" class="btn" data-gca-refresh translate="no"></button></div>' +
         '<p class="gca-note" data-gca-note role="alert" hidden></p>' +
-        '<p class="gca-lead" data-gca-lead></p>' +
+        '<p class="gca-lead" data-gca-lead aria-live="polite"></p>' +
+        '<div class="gca-groups" data-gca-groups translate="no"></div>' +
+        '<button type="button" class="btn gca-start" data-gca-start translate="no" hidden></button>' +
+        '<p class="gca-lead" data-gca-hint translate="no" hidden></p>' +
         '<div class="gca-list" data-gca-list role="list"></div>' +
         '<div class="gco-pages" data-gco-pages hidden></div>';
       draw();

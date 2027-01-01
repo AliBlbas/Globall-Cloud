@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://ahslifnthiwfkmaswjno.supabase.co">
   <link rel="dns-prefetch" href="//ahslifnthiwfkmaswjno.supabase.co">
   <link rel="preload" href="/vendor/fonts/vazirmatn-variable-33.0.3.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app/portal.css?v=20261231-scan-review-1">
+  <link rel="stylesheet" href="/app/portal.css?v=20270101-account-1">
   <link rel="stylesheet" href="/app/portal-polish-20261216.css?v=1">
   <link rel="stylesheet" href="/app/languages.css?v=20261218-locale-1">
   <script src="/app/site-locale.js?v=20261218-fin-settings-2" defer></script>
@@ -31,7 +31,7 @@
   <script src="/app/locale-recovery.js?v=20261218-fin-settings-2" defer></script>
   <script src="/vendor/supabase-2.120.0.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" defer></script>
   <script src="/app/account-navigation.js?v=20261221-nav-1" defer></script>
-  <script src="/app/portal.js?v=20261230-photos-1" defer></script>
+  <script src="/app/portal.js?v=20270101-account-1" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -173,16 +173,18 @@
             <label class="field">
               <span>وشەی نهێنیی نوێ</span>
               <span class="input-affix">
-                <input id="activatePassword" name="new-password" type="password" autocomplete="new-password" dir="ltr" minlength="12" maxlength="128" required>
+                <input id="activatePassword" name="new-password" type="password" autocomplete="new-password" dir="ltr" minlength="12" maxlength="128" aria-describedby="activateHint activateMsg" required>
                 <button type="button" class="icon-btn ghost" data-toggle-password="activatePassword" aria-label="پیشاندانی وشەی نهێنی" aria-controls="activatePassword" aria-pressed="false"><svg aria-hidden="true"><use href="#i-eye"/></svg></button>
               </span>
             </label>
             <p id="activateHint" class="activate-hint" aria-live="polite">لانیکەم 12 پیت (پیت، ژمارە یان هێما).</p>
             <button id="activateSubmit" class="btn primary block" type="submit">دانانی وشەی نهێنی و چوونەژوورەوە</button>
+            <button id="activateExit" class="text-link" type="button" translate="no"></button>
           </div>
           <p id="activateMsg" class="form-msg" role="alert" aria-live="assertive"></p>
           <button type="button" id="activateRetry" class="btn primary block" hidden>دووبارە پشکنینەوەی لینک</button>
           <button type="button" id="activateToLogin" class="btn block" data-activate-login hidden>چوونەژوورەوە بە کۆدی GC</button>
+          <a id="activateHelp" class="btn block" href="https://wa.me/9647507577137" target="_blank" rel="noopener noreferrer" hidden translate="no"></a>
           <p class="auth-note">دوای ئەمە هەموو جارێک بە کۆدی GC و ئەم وشەی نهێنییە دەچیتە ژوورەوە. وشەی نهێنی بە کەس مەڵێ، ستافی Globall Cloud هەرگیز داوای ناکات.</p>
         </form>
       </div>
@@ -307,6 +309,7 @@
                 <a href="#address"><svg aria-hidden="true"><use href="#i-pin"/></svg><span>ناونیشانی کۆگاکان</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
               </div>
               <div id="erbilQuick" translate="no" hidden></div>
+              <button type="button" class="parcel-entry" data-parcel-gallery aria-haspopup="dialog" hidden translate="no"></button>
               <h2>بارەکانت لە کوێن؟</h2>
               <div id="homeLoads" class="load-list" translate="no"></div>
               <a class="more-link" id="allLoads" href="#shipments"><span>هەموو بارەکانم</span> <bdi class="ltr">(<b id="kpiShipments" data-load-count>0</b>)</bdi></a>
@@ -329,6 +332,7 @@
 
         <!-- My loads -->
         <section class="view" data-view="shipments" hidden>
+          <button type="button" class="parcel-entry" data-parcel-gallery aria-haspopup="dialog" hidden translate="no"></button>
           <div class="where-tiles" id="whereStrip" role="group" aria-label="بارەکانت لە کوێن؟" translate="no" hidden></div>
           <label class="search" id="shipmentFind" hidden><svg aria-hidden="true"><use href="#i-search"/></svg><input id="shipmentSearch" type="search" autocomplete="off" maxlength="80" enterkeyhint="search" aria-controls="shipmentList" placeholder="ژمارەی بار، کاڵا یان تراکینگ" aria-label="گەڕان لە بارەکان"></label>
           <a class="go-row" id="prealertStrip" href="#requests" translate="no" hidden></a>
@@ -611,6 +615,7 @@
   </div>
 
   <!-- Invoice payment -->
+  <dialog id="parcelGallery" class="parcel-dialog" aria-labelledby="parcelHeading" translate="no"></dialog>
   <dialog id="finDetail" class="modal" aria-labelledby="finDetailTitle">
     <form method="dialog" class="modal-head">
       <h2 id="finDetailTitle" data-fin-text="details">وردەکاریی پسووڵە</h2>

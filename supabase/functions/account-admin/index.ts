@@ -1257,7 +1257,7 @@ async function customerGoods(client: SupabaseClient) {
   const since = new Date(Date.now() - DELIVERED_DAYS * 86400_000).toISOString()
   const lines = (delivered: boolean) => everyRow(() => {
     const all = client.from('gc_erbil_receipt_lines')
-      .select('id,load_id,directory_customer_id,pieces,physical_boxes,shared,expected,scanned,erbil_arrived_at,delivered_at,created_at')
+      .select('id,load_id,directory_customer_id,pieces,physical_boxes,packed_parcels,shared,expected,scanned,erbil_arrived_at,delivered_at,created_at')
       .not('directory_customer_id', 'is', null)
     return (delivered ? all.gte('delivered_at', since) : all.is('delivered_at', null)).order('created_at', { ascending: false }).order('id')
   })
@@ -1273,8 +1273,10 @@ async function customerGoods(client: SupabaseClient) {
     const place = line.delivered_at ? 'delivered' : line.erbil_arrived_at || Number(line.scanned) > 0 ? 'erbil' : loadPlace.get(String(line.load_id)) ?? 'dubai'
     const own = goods.get(id) ?? { newest: '', here: false, places: new Map() }
     const sum = own.places.get(place) ?? { place, cartons: 0, pieces: 0 }
-    if (Number(line.physical_boxes) > 0 || Number(line.shared) > 0) sum.cartons += Number(line.physical_boxes || 0)
-    else if (Number(line.pieces) > 0) sum.pieces += Number(line.pieces)
+    if (Number(line.physical_boxes) > 0 || Number(line.shared) > 0) {
+      sum.cartons += Number(line.physical_boxes || 0)
+      if (!Number(line.packed_parcels) && !Number(line.shared)) sum.pieces += Number(line.pieces || 0)
+    } else if (Number(line.pieces) > 0) sum.pieces += Number(line.pieces)
     else sum.cartons += Number(line.expected || 0)
     own.places.set(place, sum)
     sums.set(String(line.id), sum)
@@ -1319,6 +1321,21 @@ async function listInvites(client: SupabaseClient, payload: JsonRecord) {
       const x = goods.get(String(a.id))!, y = goods.get(String(b.id))!
       return Number(y.here) - Number(x.here) || y.newest.localeCompare(x.newest)
     })
+  // Only the Super Admin's short list requests this check. Never fetch photo
+  // paths or label values here, and do not let it block normal invitations.
+  const gallery = new Map<string,{photos:number,booked:number}>()
+  if (goods && payload.with_photos === true) {
+    const ids = listed.filter(c => goods.get(String(c.id))?.here).map(c => String(c.id))
+    if (ids.length) try {
+      const { data, error } = await client.rpc('gc_invite_photo_counts_v1', { p_customers:ids })
+      if (!error) for (const id of ids) {
+        const row = data?.[id]
+        if (Number.isSafeInteger(row?.photos) && Number.isSafeInteger(row.booked)
+          && row.booked >= 0 && row.booked <= row.photos)
+          gallery.set(id,{photos:row.photos,booked:row.booked})
+      }
+    } catch { /* No readiness badge when the optional read is unavailable. */ }
+  }
   return {
     ok: true, expires_in_days: ACTIVATION_DAYS,
     customers: listed.map((c) => ({
@@ -1328,6 +1345,7 @@ async function listInvites(client: SupabaseClient, payload: JsonRecord) {
       shared_phone: shared.has(importPhone(c.whatsapp_phone) ?? importPhone(c.phone) ?? ''),
       has_account: Boolean(c.auth_user_id), is_active: c.is_active === true,
       invite: links.get(String(c.id)) ?? null,
+      ...(gallery.has(String(c.id)) ? { gallery:gallery.get(String(c.id)) } : {}),
       ...(goods ? { goods: PLACES.flatMap((place) => goods.get(String(c.id))?.places.get(place) ?? []) } : {}),
     })),
   }
