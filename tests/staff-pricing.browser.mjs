@@ -147,6 +147,22 @@ try {
   await p.locator('#rateForm').waitFor({ state: 'detached' });
   assert.equal(edits.length, 1);
   assert.equal(edits[0].action, 'pricing_create');
+  // A second price for the same goods is refused with a reason in the language of the page. What was typed stays.
+  const refusal = route => route.request().method() === 'POST' ? route.fulfill({ status: 409, headers: { 'access-control-allow-origin': '*' },
+    json: { error: 'This route already has a price for these goods. Change that price instead.' } }) : route.fallback();
+  await p.route('**/staff-ops-hub/', refusal);
+  await p.locator('#newRate').click();
+  for (const [name, text] of Object.entries({ origin_key: 'china', product_type: 'Fixture', amount: '3.20' })) await input(name).fill(text);
+  await save.click();
+  for (const [lang, reason] of [['ckb', /نرخی ئەم جۆرە کاڵایەی هەیە/], ['ar', /عدّل السعر الحالي/], ['en', /Change that price instead/]]) {
+    await p.evaluate(lang => window.GCLocale.set(lang), lang);
+    await p.locator('#rateForm [role=alert]').filter({ hasText: reason }).waitFor();
+  }
+  assert.deepEqual([await input('product_type').inputValue(), await input('amount').inputValue()], ['Fixture', '3.20']);
+  await p.evaluate(() => window.GCLocale.set('ckb'));
+  await p.locator('.modal [data-close]').first().click();
+  await p.locator('#rateForm').waitFor({ state: 'detached' });
+  await p.unroute('**/staff-ops-hub/', refusal);
   await p.locator('[data-edit-rate="r23"]').click();
   await p.locator('#editRate [name=amount]').fill('11');
   await p.locator('#saveEditRate').click();

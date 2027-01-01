@@ -1623,12 +1623,11 @@
         if (retry) { try { cam?.forget(code); } catch { /* camera closed */ } }
         beep(false);
         const html = '<b><span aria-hidden="true">✕</span> <span>' + esc(why) + '</span></b>' + outer + '<div class="muted" dir="ltr">' + esc(code) + '</div>' + (retry ? '<p class="muted">لە لیستی «دووبارە ناردن» ماوەتەوە.</p>' : '');
-        if (code === latest) {
-          show(html, 'bad'); camStatus(html, 'bad');
-          const refusedCode = e?.body?.code;
-          if (trackingOnly && !retry && ['outer_required','parcel_not_found','load_not_shipped','load_closed'].includes(refusedCode))
-            pendingReview = {code,refusedCode,outer:e.body.outer_code};
-        }
+        // A refusal is always shown, also when the next label is already waiting. Only the newest code opens its own page.
+        show(html, 'bad'); camStatus(html, 'bad');
+        const refusedCode = e?.body?.code;
+        if (code === latest && trackingOnly && !retry && ['outer_required','parcel_not_found','load_not_shipped','load_closed'].includes(refusedCode))
+          pendingReview = {code,refusedCode,outer:e.body.outer_code};
         addLog('<li class="bad"><span>' + ltr(code) + '</span><span class="muted">' + esc(why) + '</span><b>✕</b></li>');
         if (!m.isConnected) kit.toast('سکانی ' + code + ' تۆمار نەکرا: ' + why, 'bad');
         return;
