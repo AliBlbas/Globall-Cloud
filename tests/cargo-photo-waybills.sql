@@ -99,6 +99,7 @@ select fixture.check_ok((select count(*)=20 and count(distinct p.id)=20 and bool
   join gc_receiving.photo_waybills w on w.parcel_id=p.id and w.item_id=p.item_id),'every actual parcel has exactly its corresponding picture');
 select fixture.check_ok((fixture.intake(500,array(select 'JTE3000'||lpad(i::text,8,'0') from generate_series(1,20) i),20,3,true)
   ->>'replayed')='true','20 waybills are not received twice on replay');
+\ir support/cargo-whatsapp.sql
 select fixture.denied('select fixture.split(5,15,5)','cargo_invalid_staff','other branch cannot change the split');
 select fixture.denied('select fixture.split(5,20)','cargo_photo_quantity','boxes cannot inflate the total');
 select fixture.denied('select fixture.split(5,14)','cargo_photo_quantity','no dropped pieces');

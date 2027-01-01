@@ -963,3 +963,38 @@ html body.gc-staff-os-shell #app #view .gl .gl-lines tbody td .pill.warn{
   box-sizing:border-box;min-width:0!important;max-width:100%!important;white-space:normal!important;overflow-wrap:anywhere;
   height:auto!important;line-height:1.5;text-align:start
 }
+
+/* WhatsApp group directory and the destination inside the photo review. */
+#glModal .gcwa-device{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+#glModal .gcwa{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;overflow-wrap:anywhere;line-height:1.65}
+#glModal .gcwa [hidden]{display:none!important}
+#glModal .gcwa-card{background:rgba(38,184,176,.065);padding:12px 14px;border:1px solid var(--line);border-radius:14px;gap:8px}
+#glModal .gcwa :is([data-wa-editor],[data-wa-results]){display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+#glModal .gcwa :is(p,small){margin:0;font-size:13px}
+#glModal .gcwa-pending{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+#glModal .gcwa-pending img{width:100%;height:clamp(104px,19dvh,176px);object-fit:contain;background:var(--bg);border-radius:10px}
+#glModal .gcwa-pending>bdi{text-align:center;font-weight:800;font-size:14px;letter-spacing:.2px}
+#glModal .gcwa-proof{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#glModal .gcwa-proof label{padding:0;flex-wrap:wrap;justify-content:start}
+#glModal .gcwa-proof bdi{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#glModal .gcwa :is(input[type=search],input[type=text],textarea){width:100%;font:inherit;font-size:16px;min-width:0;min-height:46px;box-sizing:border-box;line-height:1.6;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+#glModal .gcwa :is(input,textarea)::placeholder{color:var(--muted);opacity:1}
+#glModal .gcwa :is(input[type=search],input[type=text],textarea):focus{outline:2px solid var(--cyan,#10b6bb);outline-offset:1px}
+#glModal .gcwa textarea{resize:vertical;text-align:left;min-height:96px}
+#glModal .gcwa :is(.btn,label){display:flex;justify-content:center;align-items:center;gap:6px;min-height:44px;white-space:normal;font-size:13px;padding:7px 12px}
+#glModal .gcwa :is(.gcwa-bar,.gcwa-nav,.gcwa-tabs,.gcwa-row){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#glModal .gcwa-tabs .btn{flex:1 1 116px}
+#glModal .gcwa-tabs [aria-pressed=true]{border-color:var(--accent,#10b6bb);background:rgba(38,184,176,.16)}
+#glModal .gcwa-bar input[type=search]{flex:1 1 168px}
+#glModal .gcwa-bar label{padding:0}
+#glModal .gcwa-bar input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent,#10b6bb)}
+#glModal .gcwa-row>div{min-width:0;flex:1 1 124px;display:grid;gap:2px}
+#glModal .gcwa-row bdi{font-size:15px;font-weight:800;text-align:match-parent;user-select:text}
+#glModal .gcwa-row small{color:var(--muted)}
+#glModal .gcwa-list{max-height:min(43dvh,420px);overflow:auto;border:1px solid var(--line);border-radius:12px;overscroll-behavior:contain}
+#glModal .gcwa-list :is(p,.gcwa-row){padding:10px 12px}
+#glModal .gcwa-list .gcwa-row+.gcwa-row{border-top:1px solid var(--line)}
+#glModal .gcwa-list .gcwa-row[data-kind=ready]{background:rgba(38,184,176,.09)}
+#glModal .gcwa-list .gcwa-row:not([data-kind=ready],[data-kind=same],[data-kind=auto]){background:rgba(235,142,49,.11);border-inline-start:3px solid #cf8831}
+#glModal .gcwa [data-wa-status]:empty{display:none}
+#glModal .gcwa-card [data-wa-send]{min-height:46px;font-size:15px}

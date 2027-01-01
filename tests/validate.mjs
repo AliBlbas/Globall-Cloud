@@ -279,10 +279,10 @@ const surfaceChecks = [
   })()],
   ['the live camera keeps reading cartons, sends each code once and stops the camera when closed', (() => {
     const lr = read('gc-label-reader-20261211.js'), ops = read('gc-cargo-ops-20261212.js'), css = read('gc-staff-cargo-loads-20261211.css')
-    return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20261231-piece-split-1')
-      && staff.includes('/gc-cargo-photos-20261230.js?v=20261231-piece-split-1')
-      && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20261231-piece-split-1') && staff.includes('/app/messages-staff.js?v=20261231-piece-split-1')
-      && staff.includes('/gc-label-reader-20261211.js?v=20261231-piece-split-1') && staff.includes('/gc-cargo-ops-20261212.js?v=20261231-piece-split-1')
+    return existsSync(join(ROOT, 'tests/cargo-single-scan.browser.mjs')) && staff.includes('/gc-staff-cargo-loads-20261211.css?v=20261231-gc-groups-1')
+      && staff.includes('/gc-cargo-photos-20261230.js?v=20261231-gc-groups-1')
+      && staff.includes('/gc-staff-cargo-loads-20261211.js?v=20261231-gc-groups-1') && staff.includes('/app/messages-staff.js?v=20261231-piece-split-1')
+      && staff.includes('/gc-label-reader-20261211.js?v=20261231-piece-split-1') && staff.includes('/gc-cargo-ops-20261212.js?v=20261231-gc-groups-1')
       && lr.includes('async function live({ onCode, onClose') && lr.includes('api.live = live;') && lr.includes('if (sent.has(code)) {')
       && lr.includes("stream.getTracks().forEach((t) => t.stop())") && lr.includes("doc.addEventListener('visibilitychange', onVisible)")
       && lr.includes("facingMode: { ideal: 'environment' }") && ops.includes("onCode: (code) => enqueue(code, 'camera')") && ops.includes('function liveOnce(title)')
@@ -648,7 +648,7 @@ try { execFileSync(process.execPath, [join(ROOT, 'tests/staff-theme-observer.mjs
 catch { fail('tests/staff-theme-observer.mjs failed') }
 
 console.log('Production contract suites')
-for (const script of ['scripts/production-contracts.mjs', 'tests/site-locale.behavior.mjs', 'tests/public-release-smoke.mjs', 'tests/public-track-access.behavior.mjs', 'tests/staff-functions.behavior.mjs', 'tests/operations-v4.behavior.mjs', 'tests/staff-data-health.behavior.mjs', 'tests/finance-reports.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs', 'tests/backup-setup.behavior.mjs', 'tests/page-check.mjs', 'tests/notification-worker.mjs', 'tests/assured-user.mjs', 'tests/edge-release.behavior.mjs', 'tests/handler-assurance.mjs', 'tests/public-health.behavior.mjs', 'tests/logistics-permissions.mjs', 'tests/preflight-cache.behavior.mjs', 'tests/warehouse-receipt-photos.behavior.mjs', 'tests/cargo-intake-photos.behavior.mjs', 'tests/asset-versions.behavior.mjs', 'tests/css-bundles.behavior.mjs', 'tests/site-locale-split.behavior.mjs', 'tests/locale-split.behavior.mjs', 'tests/excel-staging.behavior.mjs', 'tests/public-pages.behavior.mjs', 'tests/quiet-hours.behavior.mjs']) {
+for (const script of ['scripts/production-contracts.mjs', 'tests/site-locale.behavior.mjs', 'tests/public-release-smoke.mjs', 'tests/public-track-access.behavior.mjs', 'tests/staff-functions.behavior.mjs', 'tests/operations-v4.behavior.mjs', 'tests/staff-data-health.behavior.mjs', 'tests/finance-reports.behavior.mjs', 'tests/website-analytics.behavior.mjs', 'tests/label-reader.behavior.mjs', 'tests/staff-console.behavior.mjs', 'tests/backup.behavior.mjs', 'tests/backup-setup.behavior.mjs', 'tests/page-check.mjs', 'tests/notification-worker.mjs', 'tests/assured-user.mjs', 'tests/edge-release.behavior.mjs', 'tests/handler-assurance.mjs', 'tests/public-health.behavior.mjs', 'tests/logistics-permissions.mjs', 'tests/preflight-cache.behavior.mjs', 'tests/warehouse-receipt-photos.behavior.mjs', 'tests/cargo-intake-photos.behavior.mjs', 'tests/cargo-group-photos.behavior.mjs', 'tests/asset-versions.behavior.mjs', 'tests/css-bundles.behavior.mjs', 'tests/site-locale-split.behavior.mjs', 'tests/locale-split.behavior.mjs', 'tests/excel-staging.behavior.mjs', 'tests/public-pages.behavior.mjs', 'tests/quiet-hours.behavior.mjs']) {
   try { execFileSync(process.execPath, [join(ROOT, script)], { stdio: 'inherit' }) }
   catch { fail(`${script} failed`) }
 }
