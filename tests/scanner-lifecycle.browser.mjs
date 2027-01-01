@@ -258,6 +258,14 @@ try {
   await page.evaluate(() => { window.scanMode = 'sort-only'; });
   await page.waitForFunction(() => window.sortReads >= 6 && performance.now() - window.sortSeenAt > 950);
   assert.deepEqual((await metrics()).calls, ['49000000000041']);
+  const seen = await page.evaluate(() => {
+    window.toggleVisibility(true);
+    window.toggleVisibility(false);
+    window.returnedAt = performance.now();
+    return window.sortReads;
+  });
+  await page.waitForFunction(n => window.sortReads >= n + 6 && performance.now() - window.returnedAt > 1800, seen);
+  assert.deepEqual((await metrics()).calls, ['49000000000041'], 'same sorting QR after a background round trip');
   await page.evaluate(() => { window.scanMode = 'done'; });
   await page.waitForFunction(() => window.scanStats.calls.includes('49000000000044'));
   await page.evaluate(() => window.scanControl.stop());

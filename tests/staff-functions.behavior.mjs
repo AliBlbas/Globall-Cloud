@@ -836,8 +836,19 @@ for (const [who, body, want] of [
   ['warehouse_uae', { weight_kg:11 }, 403], ['warehouse_erbil', { weight_kg:11 }, 200],
   ['finance', { payment_status:'paid' }, 200], ['driver', { payment_status:'paid' }, 403], ['finance', { payment_status:'free' }, 400],
   ['driver', { delivery_driver:'REBIN KIA' }, 200], ['driver', { delivered:true }, 403], ['accountant', { delivered:true }, 200], ['warehouse_uae', { delivered:true }, 403],
-  ['warehouse_uae', { boxes:4 }, 200], ['delivery', { boxes:4 }, 403], ['warehouse_uae', { boxes:-1 }, 400],
+  ['warehouse_uae', { boxes:4 }, 409], ['delivery', { boxes:4 }, 403], ['warehouse_uae', { boxes:-1 }, 400],
 ]) { reset(); r = await post(who, { action:'update_item', data:{ id:IT1, ...body } }); ok(`cargo line edit ${JSON.stringify(body)} by ${who} -> ${want}`, r.status===want, JSON.stringify(r)) }
+for (const kind of ['manual','sticker','carrier']) {
+  reset()
+  const line=fixtures.cargo_load_items[1]
+  line.updated_at='2026-12-30T12:00:00Z'
+  line.load_id=L1
+  if(kind!=='manual')fixtures.cargo_parcels.push({...fixtures.cargo_parcels[0],kind,item_id:IT2,load_id:L1})
+  r=await post('warehouse_uae',{action:'update_item',data:{id:IT2,boxes:4,pieces:2}})
+  ok('Dubai legacy quantity editor '+kind,kind==='carrier'
+    ? r.status===409 && r.body.code==='split_changed' && !('boxes' in lineWrites())
+    : r.status===200 && lineWrites().boxes===4 && lineWrites().pieces===2,JSON.stringify(r))
+}
 reset(); r = await post('accountant', { action:'update_item', data:{ id:IT1, rate_usd_per_kg:2 } })
 ok('cargo line edit returns the money fields to accountants', r.body.item?.rate_usd_per_kg===2, JSON.stringify(r.body))
 reset(); fixtures.cargo_loads[1].status = 'closed'; r = await post('accountant', { action:'update_item', data:{ id:IT1, weight_kg:9 } })
