@@ -577,7 +577,7 @@ if (!mobileLoader.includes('/staff-os-v5-profile.js?v=20261218-private-1') ||
     staffPhoto.includes(".from('avatars').remove(")) fail('Use private, owner-scoped profile photos without deleting earlier files')
 
 if (!mobileLoader.includes("'/gc-staff-mobile-dock-20261016.js?v=20261228-desk-1'")) fail('Staff V5 must load the single mobile dock from its authenticated-shell enhancement loader')
-if (!staff.includes('/gc-scan-journal.js?v=20261230-photos-1')) fail('Staff offline queue cache-buster is stale')
+if (!staff.includes('/gc-scan-journal.js?v=20261231-piece-split-1')) fail('Staff offline queue cache-buster is stale')
 if (!staff.includes('staff-os-v5-enhancement-loader-20261017.js?v=20261228-desk-1')) fail('Staff enhancement loader cache-buster is stale')
 if (!staff.includes('data-gc-mobile-dock-preload="1"') || !staff.includes('/gc-staff-mobile-dock-20261016.css?v=7')) fail('Mobile dock CSS must be preloaded before the app initializes')
 if (mobileLoader.indexOf("'/gc-staff-mobile-dock-20261016.js?v=20261228-desk-1'") > mobileLoader.indexOf("'/staff-os-v5-shipment-create-fix.js?v=20260912-2'")) fail('Mobile navigation must initialize before optional staff bridges')

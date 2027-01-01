@@ -220,7 +220,8 @@
       }
       const p = e.body?.parcel;
       const ours = form.gc_code ? p?.gc_code === form.gc_code :
-        String(p?.customer_label || '').toUpperCase() === String(form.customer_label || '').toUpperCase();
+        !p?.gc_code && Boolean(form.customer_label) &&
+        String(p?.customer_label || '').toUpperCase() === form.customer_label.toUpperCase();
       if (e.body?.code === 'duplicate_parcel' && p?.this_scan === true && ours &&
           p.item_id && String(p.load_id) === String(form.load_id)) {
         row.state = 'received'; row.item = p.item_id;

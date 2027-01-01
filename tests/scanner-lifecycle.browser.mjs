@@ -25,7 +25,7 @@ try {
           const reply = codes => this.onmessage({data: {id, codes}});
           if (probe) {
             stats.probes++;
-            if (window.scanMode === 'matrix') return reply([]);
+            if (['matrix','sort-only'].includes(window.scanMode)) return reply([]);
             return reply([courier('49000000000041')]);
           }
           if (thorough) stats.full++;
@@ -39,6 +39,20 @@ try {
           if (window.scanMode === 'blocked') return reply([courier('49000000000041'), courier('49000000000042')]);
           if (window.scanMode === 'other') return reply([courier('49000000000042'), {rawValue:'GC-240',format:'QRCode'}]);
           if (window.scanMode === 'paused') return reply([courier('49000000000043'), {rawValue:'GC-340',format:'QRCode'}]);
+          const sorting = {rawValue:'177000000000828',format:'QRCode'};
+          if (window.scanMode === 'waybill-and-sort') return reply([
+            courier('49000000000041'), {rawValue:'GC-340',format:'QRCode'}, sorting
+          ]);
+          if (window.scanMode === 'sort-only') {
+            // The preview is still showing the same sticker when a slow
+            // phone finally finishes decoding the first QR-only frame.
+            window.sortReads++;
+            if (window.sortReads === 1) return setTimeout(() => {
+              window.sortSeenAt = performance.now();
+              reply([sorting]);
+            }, 1800);
+            return reply([sorting]);
+          }
           if (window.scanMode === 'done') return reply([courier('49000000000044'), {rawValue:'GC-340',format:'QRCode'}]);
           reply([]);
         }
@@ -231,6 +245,33 @@ try {
     await page.evaluate(() => { window.focusPatch = false; });
   }
   console.log('✓ A repeated blank stays missing, and changed recipient pixels get a fresh reading');
+  await page.evaluate(async () => {
+    window.scanMode = 'waybill-and-sort';
+    window.sortReads = 0;
+    window.scanStats.calls.length = 0;
+    window.scanControl = await window.gcLabelReader.live({parcels:true,onCode(code) {
+      window.scanStats.calls.push(code);
+      return true;
+    }});
+  });
+  await page.waitForFunction(() => window.scanStats.calls.length === 1);
+  await page.evaluate(() => { window.scanMode = 'sort-only'; });
+  await page.waitForFunction(() => window.sortReads >= 6 && performance.now() - window.sortSeenAt > 950);
+  assert.deepEqual((await metrics()).calls, ['49000000000041']);
+  const seen = await page.evaluate(() => {
+    window.toggleVisibility(true);
+    window.toggleVisibility(false);
+    window.returnedAt = performance.now();
+    return window.sortReads;
+  });
+  await page.waitForFunction(n => window.sortReads >= n + 6 && performance.now() - window.returnedAt > 1800, seen);
+  assert.deepEqual((await metrics()).calls, ['49000000000041'], 'same sorting QR after a background round trip');
+  await page.evaluate(() => { window.scanMode = 'done'; });
+  await page.waitForFunction(() => window.scanStats.calls.includes('49000000000044'));
+  await page.evaluate(() => window.scanControl.stop());
+  assert.deepEqual((await metrics()).calls, ['49000000000041','49000000000044']);
+  console.log('✓ A slowly decoded sorting QR cannot become a second parcel or hide the following waybill');
+
   // Some live streams report zero counters for the entire session.
   // A timer firing, or a stalled frame callback, cannot be the second
   // sighting of a linear code. Verify recovery on a genuine pixel change.

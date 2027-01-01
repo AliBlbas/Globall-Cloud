@@ -6,10 +6,13 @@
 \set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261230180953_cargo_photo_waybills.sql`
 :m
 -- Same origin marker as 20261225211728_erbil_load_registration.sql.
+alter table public.cargo_loads add column registered_in_erbil boolean not null default false;
 alter table public.cargo_load_items add column registered_in_erbil boolean not null default false;
 \set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261230195214_erbil_waybill_owner.sql`
 :m
 \set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261231083547_cargo_waybill_claims.sql`
+:m
+\set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20270101003512_cargo_piece_split_and_named_photos.sql`
 :m
 grant insert on public.staff_activity_log to service_role;
 insert into public.customer_directory(id,gc_code,name) values
@@ -23,7 +26,8 @@ create function fixture.photo(n int) returns jsonb language sql as $$
   select jsonb_build_object('path','cargo/'||fixture.id(91)::text||'/dubai/2026-12-29/'||fixture.id(n)::text||'-pic.jpg',
     'at','2026-12-29T12:30:00.000Z');
 $$;
-create function fixture.intake(k int, tracks text[], qty int, actor int default 3, staged boolean default false)
+create function fixture.intake(k int, tracks text[], qty int, actor int default 3, staged boolean default false,
+  named text default null, cartons int default 0)
 returns jsonb language plpgsql as $$
 declare
   b jsonb;
@@ -38,6 +42,14 @@ begin
   a := jsonb_build_object('p_customer_id',fixture.id(71),'p_gc_code','GC-340','p_label','A','p_item_type','SHEIN',
     'p_boxes',0,'p_pieces',qty,'p_dubai_weight_kg',1,'p_cbm',null,'p_received_on','2026-12-29','p_rate_usd_per_kg',3,
     'p_tracking',tracks[1],'p_carrier',null,'p_read_method','manual','p_review',review,'p_prealert_id',null,'p_confirmed',false);
+  if named is not null then
+    b := b || jsonb_build_object('customer_id',null,'gc_code',null,'label',named,'named_customer',true);
+    a := a || jsonb_build_object('p_customer_id',null,'p_gc_code',null,'p_label',named);
+  end if;
+  if cartons<>0 then
+    b := b || jsonb_build_object('boxes',cartons,'photo_split',true);
+    a := a || jsonb_build_object('p_boxes',cartons);
+  end if;
   if staged then
     for j in 0..(n-1)/8 loop
       select jsonb_agg(fixture.photo(k+i) order by i) into pics from generate_series(j*8+1,least(n,j*8+8)) i;
@@ -49,11 +61,18 @@ begin
   end if;
   return public.cargo_receive_photo_links_v1(fixture.id(k),fixture.id(actor),fixture.id(91),b,n,a,pics,to_jsonb(tracks));
 end; $$;
+create function fixture.split(cartons int, units int, actor int default 3, expected timestamptz default null)
+returns jsonb language sql as $$
+  select public.cargo_split_units_v1(fixture.id(actor),i.load_id,i.id,coalesce(expected,i.updated_at),cartons,units)
+    from public.cargo_load_items i;
+$$;
 set local role anon;
+select fixture.denied('select public.cargo_split_units_v1(null,null,null,null,0,1)','42501','no anonymous count changes');
 select fixture.denied('select public.cargo_waybill_owner_v1(null,null)','42501','no anonymous lookup');
 select fixture.denied('select public.cargo_photo_conflict_v1(null,null)','42501','no customer or parcel lookup for anonymous visitors');
 select fixture.denied('select public.cargo_receive_photo_links_v1(null,null,null,null,null,null,null,null)','42501','no anonymous bookings');
 set local role authenticated;
+select fixture.denied('select public.cargo_split_units_v1(null,null,null,null,0,1)','42501','no direct count changes');
 select fixture.denied('select public.cargo_waybill_owner_v1(null,null)','42501','no direct lookup even when signed in');
 select fixture.denied('select public.cargo_photo_conflict_v1(null,null)','42501','no direct preflight');
 select fixture.denied('select public.cargo_receive_photo_links_v1(null,null,null,null,null,null,null,null)','42501','no direct bookings');
@@ -80,6 +99,49 @@ select fixture.check_ok((select count(*)=20 and count(distinct p.id)=20 and bool
   join gc_receiving.photo_waybills w on w.parcel_id=p.id and w.item_id=p.item_id),'every actual parcel has exactly its corresponding picture');
 select fixture.check_ok((fixture.intake(500,array(select 'JTE3000'||lpad(i::text,8,'0') from generate_series(1,20) i),20,3,true)
   ->>'replayed')='true','20 waybills are not received twice on replay');
+select fixture.denied('select fixture.split(5,15,5)','cargo_invalid_staff','other branch cannot change the split');
+select fixture.denied('select fixture.split(5,20)','cargo_photo_quantity','boxes cannot inflate the total');
+select fixture.denied('select fixture.split(5,14)','cargo_photo_quantity','no dropped pieces');
+select fixture.denied('select fixture.split(-1,21)','cargo_photo_quantity','no negative counts');
+select fixture.denied($q$select fixture.split(5,15,3,'2000-01-01T00:00:00Z')$q$,'cargo_split_changed','stale edit rejected');
+select fixture.check_ok(fixture.split(5,15) @> '{"boxes":5,"pieces":15}'::jsonb,'five boxes replace five of twenty pieces');
+select fixture.check_ok(fixture.split(5,15) @> '{"boxes":5,"pieces":15}'::jsonb,'same split is safe to repeat');
+reset role;
+select fixture.check_ok((select count(*)=1 from public.staff_activity_log where action='cargo.split_units'),'one audited change');
+set local role service_role;
+select fixture.check_ok((select boxes=5 and pieces=15 and directory_customer_id=fixture.id(71)
+  and jsonb_array_length(dubai_photos)=20 and dubai_weight_kg=1 from public.cargo_load_items)
+  and (select count(*)=20 and bool_and(w.path=p.photo_path) from gc_receiving.photo_waybills w
+    join public.cargo_parcels p on p.id=w.parcel_id),'editing preserves owner, links and weight');
+select fixture.check_ok((fixture.intake(500,array(select 'JTE3000'||lpad(i::text,8,'0') from generate_series(1,20) i),20,3,true)
+  ->>'replayed')='true' and (select boxes=5 and pieces=15 from public.cargo_load_items),'replay keeps the manual split');
+reset role;
+select public.gc_dispatch_with_reason_v1(fixture.id(91),fixture.id(1),1,'Historical fixture for counts');
+set local role service_role;
+select fixture.denied('select fixture.split(0,20)','cargo_load_not_receiving','no changes after dispatch');
+rollback to new_customer;
+select fixture.denied($q$select fixture.intake(600,array['NAMED01','NAMED02'],1,3,false,'  ',1)$q$,
+  'cargo_photo_other','name cannot be blank');
+select fixture.denied($q$select fixture.intake(600,array['NAMED01','JTE300529800002'],2,3,false,'Walk in')$q$,
+  'cargo_photo_other','no-code intake cannot take an account prealert');
+select fixture.denied($q$select fixture.intake(600,array['NAMED01','NAMED02'],2,3,false,'Walk in',1)$q$,
+  'cargo_photo_quantity','mixed numbers must equal different waybills');
+select fixture.check_ok(not exists(select 1 from public.cargo_load_items),'rejected name leaves no goods');
+select fixture.check_ok((fixture.intake(600,array['NAMED01','NAMED02','NAMED01'],1,3,false,'Walk in',1)
+  ->>'replayed')='false','two named parcels, three photos, one box');
+select fixture.check_ok((select count(*)=1 and bool_and(pieces=1 and boxes=1 and gc_code is null and directory_customer_id is null
+  and customer_label='Walk in' and jsonb_array_length(dubai_photos)=3) from public.cargo_load_items)
+  and (select count(*)=2 and bool_and(directory_customer_id is null and gc_code is null) from public.cargo_parcels)
+  and (select count(*)=3 from gc_receiving.photo_waybills),'name-only receipt keeps every label with no account');
+select fixture.check_ok(public.cargo_waybill_owner_v1(fixture.id(8),'NAMED02') @>
+  '{"tracking":"NAMED02","customer_label":"Walk in","booked":true}'::jsonb,'Erbil can identify a named parcel');
+select fixture.check_ok(fixture.split(0,2) @> '{"boxes":0,"pieces":2}'::jsonb,'can change a named receipt back to pieces');
+rollback to new_customer;
+select fixture.check_ok((fixture.intake(700,array(select 'WALKIN'||i from generate_series(1,20) i),15,3,true,'کۆمپانیای نموونە',5)
+  ->>'replayed')='false','named multi-part intake with edited split');
+select fixture.check_ok((select count(*)=1 and bool_and(boxes=5 and pieces=15 and gc_code is null
+  and directory_customer_id is null and customer_label='کۆمپانیای نموونە') from public.cargo_load_items)
+  and (select count(*)=20 from gc_receiving.photo_waybills),'all twenty named parcels committed with the requested split');
 rollback to new_customer;
 select fixture.check_ok((fixture.intake(1000,array(select '500'||lpad(i::text,11,'0') from generate_series(1,1000) i),1000,3,true)
   ->>'replayed')='false','1000 distinct iMile pieces');

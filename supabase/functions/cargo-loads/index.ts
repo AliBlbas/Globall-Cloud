@@ -276,6 +276,7 @@ function failure(req: Request, e: unknown) {
   if (/gc_loading_changed/.test(m)) return json(req, { error: 'The load changed. Refresh the loading list.', code:'loading_changed' }, 409)
   if (/gc_loading_reason/.test(m)) return json(req, { error: 'Write the reason (5 to 500 characters).', code:'reason_required' }, 400)
   if (/gc_loading_invalid/.test(m)) return json(req, { error: 'Invalid loading scan', code:'loading_invalid' }, 400)
+  if (/cargo_split_changed/.test(m)) return json(req, { error: 'Parcel counts changed. Reopen the line.', code: 'split_changed' }, 409)
   if (/cargo_photo_other/.test(m)) return json(req, { error: 'Photo tracking belongs to another line or customer', code: 'photo_other' }, 409)
   if (/cargo_photo_quantity/.test(m)) return json(req, { error: 'Check photo quantities and stickers', code: 'photo_quantity' }, 400)
   if (/cargo_photo_expired/.test(m)) return json(req, { error: 'Photo batch expired', code: 'photo_expired' }, 409)
@@ -343,6 +344,7 @@ async function actor(req: Request) {
 // ---------- shaping ----------
 const physical = (r: any) => Number(r.physical_boxes ?? r.boxes ?? 0)
 const lineQuantity = (r: any) => r.packed_parcels ? `${r.packed_parcels} پارسێل · ${physical(r) + Number(r.shared || 0)} کارتۆن`
+  : Number(r.boxes) && Number(r.pieces) ? `${r.boxes} کارتۆن · ${r.pieces} دانە`
   : Number(r.boxes) || !Number(r.pieces) ? `${r.boxes} کارتۆن` : `${r.pieces} دانە`
 // Writes return the original columns. Keep the read-side packaging counts
 // when shaping notifications and responses, without editing the intake values.
@@ -504,9 +506,18 @@ function scanTotal(item: any) {
 }
 
 export const routeLabel = (load: any) => `${MODE_KU[modeOf(load)]} · ${ORIGIN_KU[originOf(load)]} ← هەولێر`
-export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null, parcels?: number, first?: boolean } = {}) {
+export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null, parcels?: number, first?: boolean, lineTotals?: boolean } = {}) {
   const who = [item.gc_code, item.customer_label && item.customer_label !== item.gc_code ? item.customer_label : null].filter(Boolean).join(' · ')
   const head = `Globall Cloud | ${who}`
+  // Photo batches may be replayed after a mix change or another receipt.
+  // A split is an edit to the line, never a second delivery of that line.
+  if (stage === 'dubai' && receipt.lineTotals) return [head,
+    receipt.parcels ? `✅ ${receipt.parcels} پارسێلت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`
+      : `ژمارەکان نوێ کرانەوە · بار ${iso(load.load_code)}`,
+    routeLabel(load), `جۆر: ${iso(item.item_type)}`,
+    `کۆی ئەم جۆرە لەم بارەدا · کارتۆن: ${item.boxes} · دانە: ${item.pieces}`,
+    receipt.tracking ? `تراکینگ: ${iso(receipt.tracking)}` : null,
+    receipt.photos ? `${receipt.photos} وێنە` : null].filter(Boolean).join('\n')
   // A camera scan of many parcels: how many came in now, and what the line holds in all.
   if (stage === 'dubai' && receipt.parcels) return [head, `✅ ${receipt.parcels} پارسێلت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`, routeLabel(load), `جۆر: ${iso(item.item_type)}`,
     scanTotal(item)].filter(Boolean).join('\n')
@@ -514,6 +525,8 @@ export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, 
     `کارتۆن: ${receipt.boxes ?? item.boxes} · دانە: ${receipt.pieces ?? item.pieces}`,
     receipt.tracking ? `تراکینگ: ${iso(receipt.tracking)}` : null,
     receipt.photos ? `${receipt.photos} وێنە` : null].filter(Boolean).join('\n')
+  const units = [Number(item.boxes) || !Number(item.pieces) ? `کارتۆن: ${item.boxes}` : null,
+    Number(item.pieces) ? `دانە: ${item.pieces}` : null].filter(Boolean).join(' · ')
   if (stage === 'erbil') {
     const fx = Number(load.fx_iqd_per_usd ?? 1680)
     const amount = Number(item.amount_usd)
@@ -522,13 +535,13 @@ export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, 
     const u = cbm ? 'CBM' : 'kg'
     const priced = qty !== null && qty !== undefined && item.rate_usd_per_kg !== null && item.rate_usd_per_kg !== undefined
     return [head, `${receipt.first ? 'کاڵاکانت گەیشتنە کۆگای هەولێر' : '📦 وردەکاریی کاڵاکەت لە کۆگای هەولێر نوێ کرایەوە'} · بار ${iso(load.load_code)}`,
-      `جۆر: ${iso(item.item_type)} · ${Number(item.boxes) || !Number(item.pieces) ? `کارتۆن: ${item.boxes}` : `دانە: ${item.pieces}`}`,
+      `جۆر: ${iso(item.item_type)} · ${units}`,
       item.weight_kg !== null && item.weight_kg !== undefined ? `کێش: ${iso(fmt(item.weight_kg) + ' kg')}` : null,
       cbm && item.cbm !== null && item.cbm !== undefined ? `قەبارە: ${iso(fmt3(item.cbm) + ' CBM')}` : null,
       priced ? `نرخ: ${iso(`${cbm ? fmt3(qty) : fmt(qty)} ${u} × ${fmt(item.rate_usd_per_kg)}$ = ${fmt(amount)}$`)}` : null,
       priced ? `بە دینار: ${iso(fmt(Math.round(amount * fx)) + ' IQD')}` : null].filter(Boolean).join('\n')
   }
-  return [head, `🚚 کاڵاکانت گەیەندران · بار ${iso(load.load_code)}`, `جۆر: ${iso(item.item_type)} · کارتۆن: ${item.boxes}`,
+  return [head, `🚚 کاڵاکانت گەیەندران · بار ${iso(load.load_code)}`, `جۆر: ${iso(item.item_type)} · ${units}`,
     item.delivery_driver ? `شۆفێر: ${item.delivery_driver}` : null].filter(Boolean).join('\n')
 }
 
@@ -539,8 +552,8 @@ async function getLoad(admin: any, id: string) {
   if (!data) throw new Fail(404, 'Load not found')
   return data
 }
-async function getItem(admin: any, id: string) {
-  const { data, error } = await admin.from('gc_erbil_receipt_lines').select('*').eq('id', id).maybeSingle()
+async function getItem(admin: any, id: string, fields = '*') {
+  const { data, error } = await admin.from('gc_erbil_receipt_lines').select(fields).eq('id', id).maybeSingle()
   if (error) throw error
   if (!data) throw new Fail(404, 'Line not found')
   return data
@@ -982,6 +995,19 @@ async function tagPhotos(admin: any, staff: any, can: Caps, data: any) {
   if (result.error) throw result.error
   if (result.data !== changes.length) throw new Fail(409, 'Photo batch changed')
   return { tagged: result.data }
+}
+
+// Reconcile a lost receipt without signing the customer's entire photo
+// gallery or resending the parcel. Expose only the identity and edit state.
+async function intakeCounts(admin: any, can: Caps, id: string) {
+  if (!can.origins.includes('dubai')) throw forbidden()
+  const fields = ['id','load_id','updated_at','directory_customer_id','gc_code','customer_label','item_type',
+    'boxes','pieces','packed_parcels','scanned','erbil_arrived_at','delivered_at']
+  const row = await getItem(admin, id, fields.join(','))
+  const load = await getLoad(admin, row.load_id)
+  if (originOf(load) !== 'dubai') throw forbidden()
+  return { item: Object.fromEntries(fields.map(key => [key, row[key]])),
+    load: { id: load.id, status: load.status, registered_in_erbil: Boolean(load.registered_in_erbil) } }
 }
 
 async function itemDetail(admin: any, can: Caps, id: string, withLinks = false) {
@@ -1991,8 +2017,20 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   if (tracks && (bulk || tracks.length < 2 || tracks[0] !== tracking)) throw bad('Invalid photo tracking')
   const distinct = new Set(tracks || []).size
   const byPiece = form.get('photo_pieces') === '1'
-  if ((tracks && !byPiece) || (byPiece && (bulk || !tracking || !text(form.get('gc_code')) || wantStickers ||
-      boxes !== 0 || pieces !== (distinct || 1) || (!tracks && (photoTotal || form.getAll('photos').length) !== 1) ||
+  const named = form.get('photo_named') === '1'
+  const split = form.get('photo_split') === '1'
+  const inputLabel = text(form.get('customer_label'))
+  // A missing account must never be interpreted as consent to receive by
+  // name. A free-text customer has no portal, even on a repeated upload.
+  if (named && (!byPiece || text(form.get('gc_code')) || !inputLabel || text(form.get('label_gc')) || text(form.get('scan_selected'))))
+    throw bad('Check photo customer')
+  if (inputLabel && !text(form.get('gc_code'))) {
+    if (UUID.test(inputLabel) || (/^(?:G\W?C|CG)/i.test(inputLabel) && cleanGc(inputLabel))) throw bad('Check photo customer')
+    if (bulk && form.has('photos') && (text(form.get('label_gc')) || text(form.get('scan_selected')) || prealertOk))
+      throw bad('Check photo customer')
+  }
+  if (((tracks || split) && !byPiece) || (byPiece && (bulk || !tracking || (!named && !text(form.get('gc_code'))) || wantStickers ||
+      (boxes !== 0 && !split) || boxes + pieces !== (distinct || 1) || (!tracks && (photoTotal || form.getAll('photos').length) !== 1) ||
       prealertOk))) throw bad('Check photo quantities and stickers')
   // Empty multipart parts must not turn a photographed piece into a
   // receipt with no evidence or shift the other numbers by one photo.
@@ -2036,9 +2074,9 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     })
   }
 
-  if (byPiece && (!customer?.id || customer.is_active === false)) throw bad('Check photo customer')
+  if (byPiece && !named && (!customer?.id || customer.is_active === false)) throw bad('Check photo customer')
   if (byPiece && (!batched || (staging && text(form.get('photo_offset')) === '0'))) {
-    const conflict = await admin.rpc('cargo_photo_conflict_v1', { p_customer_id: customer.id, p_tracks: tracks || [tracking] })
+    const conflict = await admin.rpc('cargo_photo_conflict_v1', { p_customer_id: customer?.id ?? null, p_tracks: tracks || [tracking] })
     if (conflict.error) throw conflict.error
     if (conflict.data) throw new Fail(409, conflict.data.duplicate
       ? 'This parcel was already received.' : 'Photo tracking belongs to another line or customer', {
@@ -2049,7 +2087,8 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const prefix = `cargo/${loadId}/${origin}/${receivedOn}`
   const binding = { origin, received_on: receivedOn, customer_id: customer?.id ?? null, gc_code: gc, label, item_type: type,
     tracking, boxes, pieces, weight: dubaiKg, cbm, carrier, read_method: readMethod, stickers: wantStickers,
-    review, prealert_gc: reviewedOwner, prealert_ok: prealertOk, ...(byPiece ? { photo_pieces: true } : {}), ...(tracks ? { photo_key: await photoKey(tracks) } : {}) }
+    review, prealert_gc: reviewedOwner, prealert_ok: prealertOk,
+    ...(named ? { named_customer: true } : {}), ...(split ? { photo_split: true } : {}), ...(byPiece ? { photo_pieces: true } : {}), ...(tracks ? { photo_key: await photoKey(tracks) } : {}) }
   const batch: PhotoBatch | null = photoBatch && photoTotal ? {
     p_batch: photoBatch, p_actor: staff.id, p_load_id: loadId, p_total: photoTotal, p_binding: binding,
   } : null
@@ -2069,6 +2108,8 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     ...(session ? { p_session: session } : {}),
   }
   let item: any, count: number
+  const receipt = (photos: number) => ({ boxes, pieces, photos, tracking,
+    lineTotals: byPiece, parcels: byPiece ? distinct || 1 : undefined })
   if (batch) {
     const { data, error } = tracks
       ? await admin.rpc('cargo_receive_photo_links_v1', { ...batch, p_args: args, p_photos: null, p_tracks: tracks })
@@ -2081,7 +2122,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
       ...(wantStickers ? await replayPhotoStickers(admin, batch, item, load, stickerCount, tracking) : {}),
       replayed: true, item: itemOut(item, can), load: loadOut(load, can), tracking_number: tracking,
       ...(tracks ? { photo_tracking: tracks } : {}),
-      whatsapp_text: whatsappText('dubai', load, item, { boxes, pieces, photos: count, tracking }),
+      whatsapp_text: whatsappText('dubai', load, item, receipt(count)),
       customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null } : null,
     }
   } else {
@@ -2104,7 +2145,6 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     }
     count = up.paths.length
   }
-  const receipt = { boxes, pieces, photos: count, tracking }
   const note = bulk
     ? { linked: Boolean(customer?.auth_user_id), queued: false, deferred: true }
     : await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:${batch?.p_batch || crypto.randomUUID()}`, 'cargo_dubai_received',
@@ -2126,7 +2166,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     sticker_set: stickerSetOut, stickers_failed: stickersFailed,
     item: itemOut(item, can), load: loadOut(load, can),
     customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, whatsapp_group_name: customer.whatsapp_group_name || null, has_account: Boolean(customer.auth_user_id) } : null,
-    notification: note, whatsapp_text: whatsappText('dubai', load, item, receipt), tracking_number: tracking,
+    notification: note, whatsapp_text: whatsappText('dubai', load, item, receipt(count)), tracking_number: tracking,
     ...(tracks ? { photo_tracking: tracks } : {}),
   }
 }
@@ -2242,6 +2282,35 @@ async function erbilArrive(admin: any, staff: any, can: Caps, form: FormData) {
     customer: contact && { whatsapp_phone: contact.whatsapp_phone, has_account: contact.has_account } }
 }
 
+// Change just the mix of a Dubai intake line before dispatch, without
+// replacing waybills, weights or photos. The database locks the load first.
+async function splitUnits(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.origins.includes('dubai')) throw forbidden()
+  const id = uuid(body.id, 'Line')
+  const loadId = uuid(body.load_id, 'Load')
+  if (![body.boxes, body.pieces].every(Number.isSafeInteger)) throw bad('Check photo quantities and stickers')
+  const boxes = wholeNumber(body.boxes, 'Boxes', 9999)!
+  const pieces = wholeNumber(body.pieces, 'Pieces', 99999)!
+  if (!boxes && !pieces) throw bad('Enter the number of boxes or pieces')
+  const load = await getLoad(admin, loadId)
+  if (originOf(load) !== 'dubai') throw forbidden()
+  if (load.status !== 'receiving' || load.registered_in_erbil)
+    throw new Fail(409, 'This load is no longer receiving goods.', { code: 'load_not_receiving' })
+  const item = await getItem(admin, id)
+  if (item.load_id !== loadId || !item.updated_at || body.expected_updated_at !== item.updated_at ||
+      item.registered_in_erbil || item.erbil_arrived_at || item.delivered_at || Number(item.packed_parcels) > 0 ||
+      boxes + pieces !== Number(item.boxes) + Number(item.pieces))
+    throw new Fail(409, 'Parcel counts changed. Reopen the line.', { code: 'split_changed' })
+  const { data, error } = await admin.rpc('cargo_split_units_v1', {
+    p_actor: staff.id, p_load_id: loadId, p_item_id: id, p_expected: item.updated_at, p_boxes: boxes, p_pieces: pieces,
+  })
+  if (error) throw error
+  if (data?.id !== id || data.load_id !== loadId || data.boxes !== boxes || data.pieces !== pieces ||
+      data.directory_customer_id !== item.directory_customer_id || data.gc_code !== item.gc_code ||
+      data.customer_label !== item.customer_label || !data.updated_at) throw new Error('Split not confirmed')
+  return { item: itemOut(data, can), whatsapp_text: whatsappText('dubai', load, data, { lineTotals: true }) }
+}
+
 async function updateItem(admin: any, staff: any, can: Caps, body: any) {
   const id = uuid(body.id, 'Line')
   const item = await getItem(admin, id)
@@ -2249,6 +2318,8 @@ async function updateItem(admin: any, staff: any, can: Caps, body: any) {
   const patch: Record<string, unknown> = {}
   const need = (ok: boolean) => { if (!ok) throw forbidden() }
   const closed = load.status === 'closed'
+  const dubaiCounts = originOf(load) === 'dubai' && (has(body, 'boxes') || has(body, 'pieces'))
+  const countsChanged = () => new Fail(409, 'Parcel counts changed. Reopen the line.', { code: 'split_changed' })
   if (has(body, 'dubai_weight_kg')) {
     need(atOrigin(can, load) || can.rates)
     if (Object.keys(body).some(k => !['id', 'dubai_weight_kg', 'expected_updated_at'].includes(k)))
@@ -2271,6 +2342,13 @@ async function updateItem(admin: any, staff: any, can: Caps, body: any) {
     if (closed) throw new Fail(409, 'This load is closed. Reopen it first.')
     if (has(body, 'boxes')) patch.boxes = wholeNumber(body.boxes, 'Boxes', 9999)
     if (has(body, 'pieces')) patch.pieces = wholeNumber(body.pieces, 'Pieces', 99999)
+    if (dubaiCounts) {
+      // A carrier receipt can only be repartitioned via split_units. Sticker
+      // and manual lines retain the quantity editor until a waybill arrives.
+      const carrier = await admin.from('cargo_parcels').select('item_id').eq('item_id', id).eq('kind', 'carrier').limit(1)
+      if (carrier.error) throw carrier.error
+      if (!Array.isArray(carrier.data) || carrier.data.length || !item.updated_at) throw countsChanged()
+    }
     if (has(body, 'item_type')) patch.item_type = itemType(body.item_type)
     if (has(body, 'customer_label')) {
       if (item.directory_customer_id) throw bad('The name of a GC customer comes from the customer list')
@@ -2320,8 +2398,13 @@ async function updateItem(admin: any, staff: any, can: Caps, body: any) {
     if (r?.error) throw r.error
   }
   if (patch.delivered_at === null) await cartons(null, null)
-  const { data, error } = await admin.from('cargo_load_items').update(patch).eq('id', id).select('*').single()
+  const write = admin.from('cargo_load_items').update(patch).eq('id', id)
+  // Do not overwrite a receipt that landed after the carrier lookup.
+  const { data, error } = dubaiCounts
+    ? await write.eq('load_id', load.id).eq('updated_at', item.updated_at).select('*').maybeSingle()
+    : await write.select('*').single()
   if (error) throw error
+  if (dubaiCounts && !data) throw countsChanged()
   if (patch.delivered_at) await cartons(patch.delivered_at, patch.delivered_by)
   if (patch.delivered_at === null) {
     const rm = await admin.from('customer_notifications').delete().eq('event_key', `cargo:${id}:delivered`)
@@ -3345,6 +3428,8 @@ Deno.serve(async (req) => {
       if (view === 'load') return json(req, { ok: true, can, ...(await loadDetail(admin, can, uuid(url.searchParams.get('id'), 'Load id'))) })
       if (view === 'loading') return json(req, {ok:true, board:await loadingBoard(admin,staff,can,url)})
       if (view === 'packing') return json(req, { ok: true, ...(await packingView(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
+      if (view === 'item' && url.searchParams.get('intake_counts') === '1')
+        return json(req, { ok: true, ...(await intakeCounts(admin, can, uuid(url.searchParams.get('id'), 'Line'))) })
       if (view === 'item') return json(req, { ok: true, can, ...(await itemDetail(admin, can, uuid(url.searchParams.get('id'), 'Line'), url.searchParams.get('photo_map') === '1')) })
       if (view === 'rate_coverage') return json(req, { ok: true, routes: await rateCoverage(admin, can) })
       if (view === 'rates') return json(req, { ok: true, can, ...(await rates(admin, can, url.searchParams.get('origin') || 'dubai', url.searchParams.get('mode') || 'land', url.searchParams.get('names_only') === '1')) })
@@ -3388,6 +3473,7 @@ Deno.serve(async (req) => {
     }
     if (action === 'set_load_status') return json(req, { ok: true, ...(await setLoadStatus(admin, staff, can, data)) })
     if (action === 'tag_photos') return json(req, { ok: true, ...(await tagPhotos(admin, staff, can, data)) })
+    if (action === 'split_units') return json(req, { ok: true, ...(await splitUnits(admin, staff, can, data)) })
     if (action === 'update_item') return json(req, { ok: true, ...(await updateItem(admin, staff, can, data)) })
     if (action === 'mark_delivered') return json(req, { ok: true, ...(await markDelivered(admin, staff, can, data)) })
     if (action === 'remove_tracking') return json(req, { ok: true, ...(await removeTracking(admin, staff, can, data)) })

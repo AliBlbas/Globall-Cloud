@@ -340,9 +340,18 @@ assert.equal(finish.body.item.dubai_photo_count,20)
 assert.equal(finish.body.item.pieces,20)
 assert.equal(finish.body.customer.id,customer.id)
 assert.ok(!JSON.stringify(finish.body).includes('cargo/' + load.id))
+// The first reply was lost. A coworker split this customer's line before
+// the phone looked up its receipt again. The upload is still the same batch.
+Object.assign(item,{boxes:5,pieces:15})
 const again = await send(null,0,normal)
 assert.equal(again.body.replayed,true,JSON.stringify(again.body))
 assert.deepEqual(again.body.photo_tracking,tickets)
+assert.match(again.body.whatsapp_text,/20 پارسێل/)
+assert.match(again.body.whatsapp_text,/کۆی ئەم جۆرە لەم بارەدا.*کارتۆن: 5 · دانە: 15/)
+assert.doesNotMatch(again.body.whatsapp_text,/دانە: 20/)
+assert.ok(again.body.whatsapp_text.includes(tickets[0]))
+assert.match(again.body.whatsapp_text,/20 وێنە/)
+Object.assign(item,{boxes:0,pieces:20})
 assert.equal(booked,1)
 assert.equal(notices.length,2,'one new account notification')
 const mapped = await handler(new Request('https://fixture.invalid/functions/v1/cargo-loads?view=item&photo_map=1&id='+item.id,{
@@ -410,3 +419,153 @@ assert.deepEqual(checked,tickets.slice(0,2))
 assert.equal(booked,2)
 console.log('PASS Erbil can identify a reviewed Dubai photo without a receipt, photo upload or new quantity')
 console.log('PASS exactly-once 20-piece receipt, protected uploads, ordered image numbers, private edits and repeated photo of one piece')
+// The same API serves single receipts, the bulk camera and the item dialog.
+// No network, directory creations or notifications for an unlinked name.
+staff.role='warehouse_uae'
+received=false
+let splitCalls=0, receipts=0, splitStale=false
+const noticeCount=notices.length
+const freeName='کۆمپانیای تاقیکردنەوە'
+const starter = {...normal, gc_code:undefined, customer_label:freeName, photo_named:1, photo_split:1, boxes:1,
+  pieces:1, photo_tracking:JSON.stringify([tickets[0],tickets[1],tickets[0]]),photo_total:undefined,photo_batch:undefined}
+const one = {...starter, photo_tracking:undefined, boxes:0, pieces:1, photo_split:undefined}
+const live = {...one, photo_pieces:undefined,photo_named:undefined,bulk:1,session:crypto.randomUUID(),
+  scan_reason:'missing',scan_decision:'accepted',scan_source:'camera'}
+admin.rpc = async (name,a) => {
+  if(name==='cargo_photo_expired_v1') return originalRpc(name,a)
+  if(name==='cargo_split_units_v1') {
+    splitCalls++
+    assert.equal(a.p_actor,staff.id)
+    assert.equal(a.p_load_id,load.id)
+    assert.equal(a.p_item_id,item.id)
+    assert.equal(a.p_expected,item.updated_at)
+    if(splitStale)return {error:{message:'cargo_split_changed'}}
+    return ok({...item,boxes:a.p_boxes,pieces:a.p_pieces,updated_at:'2026-12-30T12:14:00Z'})
+  }
+  if(name==='cargo_photo_conflict_v1') {
+    assert.equal(a.p_customer_id,null)
+    return ok(null)
+  }
+  const args=a.p_args||a
+  assert.equal(a.p_actor,staff.id)
+  assert.equal(a.p_load_id,load.id)
+  assert.equal(args.p_customer_id,null)
+  assert.equal(args.p_gc_code,null)
+  assert.equal(args.p_label,freeName)
+  const row = {...item,directory_customer_id:null,gc_code:null,customer_label:freeName,boxes:args.p_boxes,
+    pieces:args.p_pieces,dubai_photos:a.p_photos}
+  receipts++
+  if(name==='cargo_receive_photo_links_v1'){
+    assert.equal(a.p_binding.named_customer,true)
+    assert.equal(a.p_binding.photo_split,true)
+    assert.equal(a.p_photos.length,3)
+    assert.equal(new Set(a.p_tracks).size,2)
+    return ok({item:row,replayed:false})
+  }
+  assert.equal(name,'cargo_receive_reviewed_v1')
+  assert.equal(a.p_photos.length,1)
+  assert.equal(a.p_boxes,0)
+  assert.equal(a.p_pieces,1)
+  if (a.p_session) assert.equal(a.p_session,live.session)
+  return ok(row)
+}
+for (const extra of [{photo_named:0},{customer_label:''},{customer_label:customer.gc_code},{customer_label:customer.id},
+  {gc_code:customer.gc_code},{label_gc:customer.gc_code},{scan_selected:customer.gc_code},{prealert_ok:1},{photo_split:0},
+  {pieces:2},{boxes:3},{stickers:1}]) await rejected(send(null,3,{...starter,...extra}),400)
+await rejected(send(null,1,{...live,label_gc:customer.gc_code}),400)
+assert.equal(receipts,0)
+for (const [fields,count] of [[starter,3],[one,1],[live,1]]) {
+  const saved=await send(null,count,fields)
+  assert.equal(saved.status,200,JSON.stringify(saved.body))
+  assert.equal(saved.body.item.boxes,fields.boxes)
+  assert.equal(saved.body.item.pieces,fields.pieces)
+  assert.equal(saved.body.item.directory_customer_id,null)
+  assert.equal(saved.body.item.gc_code,null)
+  assert.equal(saved.body.item.customer_label,freeName)
+  assert.equal(saved.body.item.dubai_photo_count,count)
+  assert.equal(saved.body.customer,null)
+  assert.equal(saved.body.tracking_number,fields.tracking_number)
+  if(count===3)assert.deepEqual(saved.body.photo_tracking,JSON.parse(starter.photo_tracking))
+}
+assert.equal(receipts,3)
+assert.equal(notices.length,noticeCount)
+console.log('PASS name-only batch, single and live camera keep every photo without a portal notification')
+
+Object.assign(item,{boxes:0,pieces:20})
+const split=async (fields={},signed=true)=>{
+  const response=await handler(new Request('https://fixture.invalid/functions/v1/cargo-loads',{
+    method:'POST',headers:{...(signed?{Authorization:'Bearer fixture'}:{}),'Content-Type':'application/json'},
+    body:JSON.stringify({action:'split_units',data:{id:item.id,load_id:load.id,expected_updated_at:item.updated_at,
+      boxes:5,pieces:15,actor:crypto.randomUUID(),...fields}}),
+  }))
+  return {status:response.status,body:await response.json()}
+}
+async function readCounts(signed=true) {
+  const response=await handler(new Request('https://fixture.invalid/functions/v1/cargo-loads?view=item&intake_counts=1&id='+item.id,{
+    headers:signed?{Authorization:'Bearer fixture'}:{},
+  }))
+  return {status:response.status,body:await response.json()}
+}
+await rejected(readCounts(false),401)
+await rejected(split({},false),401)
+staff.role='warehouse_erbil'
+await rejected(readCounts(),403)
+await rejected(split(),403)
+staff.role='warehouse_uae'
+load.status='shipped'
+await rejected(split(),409)
+load.status='receiving'
+load.origin='china'
+await rejected(readCounts(),403)
+await rejected(split(),403)
+load.origin='dubai'
+const currentLine=await readCounts()
+assert.equal(currentLine.status,200)
+assert.equal(currentLine.body.load.id,load.id)
+assert.equal(currentLine.body.load.status,'receiving')
+assert.equal(currentLine.body.item.updated_at,item.updated_at)
+assert.deepEqual([currentLine.body.item.boxes,currentLine.body.item.pieces],[0,20])
+assert.equal(currentLine.body.item.directory_customer_id,customer.id)
+assert.doesNotMatch(JSON.stringify(currentLine.body),/dubai_photos|phone|dubai_weight|rate_usd|cargo\//)
+// Calling the old editor directly must not bypass the guarded split,
+// even if a mismatched legacy line is already in a sealed carton.
+received=true
+for (const packed of [0,1]) {
+  item.packed_parcels=packed
+  for (const fields of [{boxes:99},{pieces:22},{boxes:5,pieces:15}]) {
+    const response=await handler(new Request('https://fixture.invalid/functions/v1/cargo-loads',{
+      method:'POST',headers:{Authorization:'Bearer fixture','Content-Type':'application/json'},
+      body:JSON.stringify({action:'update_item',data:{id:item.id,...fields}}),
+    }))
+    assert.equal(response.status,409)
+    assert.equal((await response.json()).code,'split_changed')
+  }
+}
+delete item.packed_parcels
+received=false
+assert.equal(splitCalls,0)
+for(const extra of [{boxes:5.1},{pieces:-1},{pieces:null},{boxes:'5'},{boxes:0,pieces:0}])await rejected(split(extra),400)
+for(const extra of [{expected_updated_at:'splitStale'},{pieces:20},{boxes:4}])await rejected(split(extra),409)
+for(const key of ['registered_in_erbil','packed_parcels','delivered_at','erbil_arrived_at']){
+  item[key]=true
+  await rejected(split(),409)
+  delete item[key]
+}
+assert.equal(splitCalls,0)
+splitStale=true
+assert.equal((await split()).body.code,'split_changed')
+splitStale=false
+for(const customerInfo of [{},{gc_code:null,directory_customer_id:null,customer_label:freeName}]){
+  Object.assign(item,customerInfo)
+  const saved=await split()
+  assert.equal(saved.status,200,JSON.stringify(saved.body))
+  assert.equal(saved.body.item.boxes,5)
+  assert.equal(saved.body.item.pieces,15)
+  assert.equal(saved.body.item.customer_label,item.customer_label)
+  assert.match(saved.body.whatsapp_text,/کۆی ئەم جۆرە لەم بارەدا.*کارتۆن: 5 · دانە: 15/)
+  assert.doesNotMatch(saved.body.whatsapp_text,/وەرگیران/)
+  assert.ok(!JSON.stringify(saved.body).includes('cargo/'+load.id))
+}
+assert.equal(splitCalls,3)
+assert.equal(notices.length,noticeCount)
+console.log('PASS only Dubai actors can split a current unsealed receiving line, preserving totals and refreshing WhatsApp')
