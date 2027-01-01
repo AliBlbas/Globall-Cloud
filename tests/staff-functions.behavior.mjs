@@ -1960,6 +1960,58 @@ ok('cargo a Dubai land receipt uses the land customer price, not the air one', f
   reset()
 }
 
+// Tracking on the receiving floor is scoped to one load and owner. A read
+// (including a page refresh) must not call the scanner, signer or notifier.
+{
+  reset()
+  fixtures.__signed=[]
+  const role='warehouse_erbil', tracking='JTE300000000012', seen=[]
+  const owner={gc_code:'GC-340',customer_label:'Test',item_type:'SHEIN',origin:'dubai',load_code:'54',booked:true}
+  const row={code:'4900001234567',kind:'carrier',item_type:'Shoes',outer_code:null,path:'private'}
+  const base={...owner,tracking,item_id:IT1,load_id:L2,kind:'carrier',received_at:'2027-01-01T10:10:30Z',
+    outer_code:null,checked_at:'2027-01-01T10:11:00Z',status:'arrived',scope:'customer',total:20,scanned:19,
+    unknown:0,unlabelled:0,missing:1,matches:1,find:'',skip:0,rows:[row],whatsapp_phone:'private'}
+  let report=base
+  const progress=(extra={},who=role)=>post(who,{action:'erbil_tracking',tracking,p_actor:C1,...extra})
+  const identify=()=>post(role,{action:'erbil_owner',tracking})
+  fixtures.__rpcResults.gc_erbil_tracking_v1=a=>{seen.push(a);return report}
+  fixtures.__rpcResults.cargo_waybill_owner_v1=()=>({...owner,tracking})
+  for (const who of ['warehouse_uae','wh-china','driver','accountant'])
+    ok('no Erbil tracking list for '+who,(await progress({},who)).status===403)
+  for (const patch of [{tracking:'GC-340'},{tracking:123456},{tracking:'USER\nX'},{skip:1},{skip:-25},{skip:1.3},
+    {load_id:L1},{item_id:IT1},{find:'X'.repeat(61)},{find:'%_'},{find:'A\nB'}])
+    ok('bad Erbil tracking query refused',(await progress(patch)).status===400)
+  ok('refused Erbil tracking reads do not query labels',seen.length===0)
+  const first=await progress({tracking:' jte٣٠٠٠٠٠٠٠٠٠١٢ ',load_id:L2,item_id:IT1})
+  ok('tracking query uses the authenticated actor and keeps only the matching outstanding label',
+     first.status===200 && seen.length===1 && seen[0].p_actor===role && seen[0].p_tracking===tracking &&
+     first.body.progress?.rows[0]?.code===row.code && !JSON.stringify(first.body).includes('private'),JSON.stringify(first))
+  const who=await identify()
+  ok('owner lookup includes remaining waybills for the same booking without private paths',
+      who.status===200 && who.body.owner?.gc_code===owner.gc_code && who.body.progress?.scanned===19 &&
+      !JSON.stringify(who.body).includes('private'),JSON.stringify(who))
+  report={...base,find:'1234'}
+  ok('Eastern digits normalized for remaining-code searches',(await progress({find:'١٢٣٤'})).status===200 && seen.at(-1).p_find==='1234')
+  report=base
+  ok('no cross-load or cross-item refresh',(await progress({item_id:IT1,load_id:L1})).status===409 &&
+    (await progress({item_id:IT2,load_id:L2})).status===409)
+  report={...base,gc_code:'GC-34'}
+  ok('owner cannot be combined with stale list',(await identify()).status===409)
+  for (const patch of [{tracking:'WRONG'},{missing:0},{scanned:21},{unknown:-1},{matches:0},{skip:1},
+    {received_at:'never'},{rows:[]},{rows:[{...row,code:tracking}]},{rows:[{...row,outer_code:'XYZ'}]},
+    {rows:[row,row],missing:2,matches:2,scanned:18}]) {
+    report={...base,...patch}
+    const broken=await progress()
+    ok('no false success on incomplete tracking data',broken.status>=400 && !broken.body.progress,JSON.stringify(broken))
+  }
+  report=null
+  ok('no guessed customer when an origin reference conflicts',(await progress()).status===409)
+  ok('Erbil tracking lookups cannot receive, sign photos or notify',
+    !fixtures.__rpc.some(x=>x.name==='cargo_erbil_scan_v2') && !fixtures.__signed?.length &&
+    !fixtures.__writes.some(w=>w.table==='customer_notifications'))
+  reset()
+}
+
 // A search reads a list. Only the separate line scan can receive a unit.
 {
   reset()

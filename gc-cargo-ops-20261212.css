@@ -477,3 +477,39 @@ html[dir=ltr] .gco-inv :is(th,td){text-align:left}
 .gco-request-info p{flex-basis:100%;margin:0}
 .gco-request-info .btn,.gco-lines .pill{white-space:normal;overflow-wrap:anywhere}
 .gco-del [hidden]{display:none!important}
+
+/* Erbil tracking. Keep long mixed-direction labels selectable on small phones. */
+.gct-start,.gct-top,.gct-pages,.gct-labels li>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.gct-start{margin-block:12px}
+.gct-start .btn{flex:1 1 135px;min-height:50px;white-space:normal}
+.gct-start [data-start-erbil]{flex-grow:2}
+.gct-entry,.gct-report,.gct-screen,.gco-scan:has(.gct-entry){display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.gct-entry p{margin:0;font-size:14px;line-height:1.65}
+.gct-screen .gco-scan-row,.gct-entry .gco-scan-row{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.gct-screen .gco-cam,.gct-entry .gco-cam{grid-area:1/1/2/-1;min-height:50px}
+.gct-entry .field,.gct-screen .field{min-width:0;width:100%;font-size:16px}
+.gct-screen [data-owner-result]:empty,.gct-screen [data-owner-list]:empty,.gco-scan [data-track-reports]:empty,
+.gco-scan:has(.gct-entry) :is([data-progress],[data-result]):empty{display:none}
+.gct-entry .btn,.gct-screen .btn,.gct-report .btn,[data-track-show]{white-space:normal;min-width:0;min-height:44px;max-width:100%}
+.gct-received,.gct-screen,.gct-report,.gct-received bdi,.gct-screen bdi,.gct-report bdi{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.gct-report{padding:clamp(10px,2vw,18px);border:1px solid var(--line2);border-radius:16px;background:rgba(70,156,213,.045);font-size:14px;line-height:1.55}
+.gct-received .gco-who,.gct-screen .gco-who{font-size:17px;line-height:1.6}
+.gct-received>div:last-child{font-size:14px;font-weight:650;margin-block-start:5px}
+.gct-report .gct-alert .mono,.gct-report .gct-labels small .mono{display:inline-block;max-width:100%;vertical-align:middle}
+.gct-top small{display:block;font-size:12px}
+.gct-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.gct-totals>div{display:grid;gap:2px;text-align:center;align-content:start;padding:9px 2px;font-size:13px;border-radius:12px;background:rgba(136,161,190,.12)}
+.gct-totals strong{font-size:21px;line-height:1.25;font-variant-numeric:tabular-nums}
+.gct-totals [data-track-scanned]{background:rgba(67,211,185,.13)}
+.gct-totals [data-track-missing],.gct-alert{background:rgba(236,175,65,.13)}
+.gct-alert{padding:10px;border-radius:10px}
+.gct-labels{margin:0;padding:0;list-style:none;max-height:min(40dvh,385px);overflow-y:auto;overscroll-behavior:contain}
+.gct-labels li{padding:10px 0;border-block-start:1px solid var(--line2);user-select:text;-webkit-user-select:text}
+.gct-labels li>div>*{min-width:0}
+.gct-labels li b{font-size:15px}
+.gct-labels li small{display:block;margin-top:4px}
+.gct-pages{justify-content:center}
+.gct-report .gcrx-search{margin-block:0}
+[data-track-show]{margin-block-start:6px}
+html[data-gc-theme=light] .gct-report .gco-miss{color:#874308}
+html[data-gc-theme=light] .gct-report .gco-ok{color:#02644a}

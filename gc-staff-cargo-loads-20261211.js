@@ -608,11 +608,16 @@
     b.push('<button class="btn gl-op" data-op="dashboard">داشبۆرد</button>');
     if (window.gcScanJournal && (can.erbil || can.origins?.length)) b.push('<button class="btn gl-op" data-op="pending" translate="no">' + esc(window.gcScanJournal.heading()) + '</button>');
     if (window.gcBusiness) b.push(window.gcBusiness.controls(['warehouse','transit','reviews','loads']));
-    if (can.erbil && erbilWork) b.push('<button class="btn gl-op" data-op="erbilOwner">خاوەنی کاڵا بە تراک نەمبەر</button>',
-      '<button class="btn gl-op" data-op="erbilScan">سکانی هەولێر</button>');
+    const tracking = can.erbil && scope === 'erbil' && ops().erbilActions;
+    if (can.erbil && erbilWork) {
+      if (!tracking) b.push('<button class="btn gl-op" data-op="erbilOwner">خاوەنی کاڵا بە تراک نەمبەر</button>');
+      const carton = ({ar:'مسح ملصق الكرتون',en:'Scan carton label'})[window.GCLocale?.lang] || 'سکانی ستیکەری کارتۆن';
+      b.push(tracking ? '<button class="btn gl-op" data-op="erbilScan" translate="no">' + carton + '</button>'
+        : '<button class="btn gl-op" data-op="erbilScan">سکانی هەولێر</button>');
+    }
     if ((can.deliver || can.rates) && erbilWork) b.push('<button class="btn gl-op" data-op="delivery">گەیاندن بە وێنە</button>');
     if (can.money) b.push('<button class="btn gl-op" data-op="accounts">حساب و قەرز</button>');
-    return '<div class="gl-ops" role="group" aria-label="کارەکانی دوای گەیشتن">' + b.join('') + '</div>';
+    return (tracking ? tracking() : '') + '<div class="gl-ops" role="group" aria-label="کارەکانی دوای گەیشتن">' + b.join('') + '</div>';
   }
   function bindOps(root) {
     window.gcScanJournal?.refresh();

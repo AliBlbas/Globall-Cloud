@@ -1244,6 +1244,53 @@ async function parcelLookup(admin: any, can: Caps, url: URL) {
   return { parcel, prealert: parcel ? null : readResult(alert) }
 }
 
+// Read-only, separate from the scan transaction. A lost or stale list must
+// never replay a receipt or make a confirmed parcel appear unsuccessful.
+async function erbilTracking(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.erbil) throw forbidden()
+  if (typeof body.tracking !== 'string' || body.tracking.length > 90 || /[\x00-\x1f\x7f]/.test(body.tracking))
+    throw bad('Invalid label')
+  const tracking = cleanTracking(body.tracking)
+  const skip = body.skip ?? 0, term = body.find ?? ''
+  if (!tracking || /^GC[-_]?\d+$/.test(tracking) || !Number.isSafeInteger(skip) || skip < 0 || skip > 10000000 ||
+      skip % 25 || typeof term !== 'string' || term.length > 60 || /[\x00-\x1f\x7f]/.test(term)) throw bad('Invalid receipt search')
+  const find = trackingText(term)
+  if (!/^[A-Z0-9._/-]{0,60}$/.test(find)) throw bad('Invalid receipt search')
+  const load = body.load_id == null ? null : uuid(body.load_id, 'Load id')
+  const item = body.item_id == null ? null : uuid(body.item_id, 'Item id')
+  if (!!item !== !!load) throw bad('Invalid receipt selection')
+  const { data:d, error } = await admin.rpc('gc_erbil_tracking_v1',{
+    p_actor:staff.id, p_tracking:tracking, p_find:find, p_skip:skip,
+  })
+  if (error) throw error
+  if (d === null || (item && (item !== d?.item_id || load !== d?.load_id))) {
+    throw new Fail(409, 'Receipt selection changed.', { code:'receipt_changed' })
+  }
+  const outer = (s:unknown) => s === null || (typeof s === 'string' && PACK_CODE.test(s))
+  if (!d || d.tracking !== tracking || !UUID.test(d.item_id) || !UUID.test(d.load_id) || !d.load_code ||
+      !['customer','line'].includes(d.scope) || !(d.gc_code || d.customer_label) || !d.item_type ||
+      !['receiving','shipped','arrived','closed'].includes(d.status) || !['carrier','sticker','packed'].includes(d.kind) ||
+      !outer(d.outer_code) || (d.kind === 'packed' && d.outer_code !== tracking) ||
+      (d.received_at !== null && !Number.isFinite(Date.parse(d.received_at))) || !Number.isFinite(Date.parse(d.checked_at)) ||
+      d.skip !== skip || d.find !== find || !Array.isArray(d.rows) ||
+      ![d.total,d.scanned,d.missing,d.matches,d.unknown,d.unlabelled].every(n=>Number.isSafeInteger(n) && n>=0) ||
+      !d.total || d.scanned+d.missing !== d.total || d.matches>d.missing || (!find && d.matches!==d.missing) ||
+      (d.received_at ? !d.scanned : !d.missing) || d.rows.length!==Math.max(0,Math.min(25,d.matches-skip)) ||
+      d.rows.some((r:any)=>!r || typeof r.code!=='string' || !TRACKING.test(r.code) || !r.item_type ||
+        !['carrier','sticker'].includes(r.kind) || !outer(r.outer_code) ||
+        (find && !r.code.includes(find) && !r.outer_code?.includes(find)) ||
+        (d.received_at && (r.code===tracking || r.outer_code===tracking))) ||
+      new Set(d.rows.map((r:any)=>r.code)).size!==d.rows.length) throw new Error('Incomplete Erbil tracking list')
+  // Whitelist fields even if the database adds columns. No phone, photo path
+  // or directory identifier is needed on the receiving floor.
+  return { tracking, kind:d.kind, received_at:d.received_at, outer_code:d.outer_code,
+    load_id:d.load_id, load_code:d.load_code, origin:d.origin, status:d.status,
+    item_id:d.item_id, item_type:d.item_type, gc_code:d.gc_code, customer_label:d.customer_label,
+    scope:d.scope, total:d.total, scanned:d.scanned, missing:d.missing, unknown:d.unknown,
+    unlabelled:d.unlabelled, skip, find, matches:d.matches, checked_at:d.checked_at,
+    rows:d.rows.map((r:any)=>({code:r.code,kind:r.kind,item_type:r.item_type,outer_code:r.outer_code})) }
+}
+
 // Identify the customer by an exact origin waybill, including reviewed
 // historical photos. Looking up a number cannot check it in or charge it.
 async function waybillOwner(admin: any, staff: any, can: Caps, input: any) {
@@ -1257,7 +1304,13 @@ async function waybillOwner(admin: any, staff: any, can: Caps, input: any) {
   if (data === null) return { tracking, owner: null }
   if (data?.tracking !== tracking || typeof data.booked !== 'boolean' ||
       !data.load_code || (!data.gc_code && !data.customer_label)) throw new Error('Invalid waybill owner')
-  return { tracking, owner: { gc_code: data.gc_code, customer_label: data.customer_label,
+  const progress = data.booked ? await erbilTracking(admin,staff,can,{tracking}) : null
+  if (progress && (progress.kind !== 'carrier' || progress.gc_code !== data.gc_code ||
+      progress.customer_label !== data.customer_label || progress.load_code !== data.load_code ||
+      progress.origin !== data.origin || progress.item_type !== data.item_type)) {
+    throw new Fail(409, 'Receipt selection changed.', {code:'receipt_changed'})
+  }
+  return { tracking, ...(progress ? { progress } : {}), owner: { gc_code: data.gc_code, customer_label: data.customer_label,
     item_type: data.item_type, origin: data.origin, load_code: data.load_code, booked: data.booked } }
 }
 
@@ -2931,6 +2984,7 @@ async function erbilScan(admin: any, staff: any, can: Caps, body: any, scoped = 
     ...(target ? { selected_line: target } : {}),
     ...(confirmed ? { selected_load_id: expected, confirmed_load_id: confirmed, parcel_id: parcel } : {}) })
   return {
+    tracking_review: true,
     scan: { tracking_number: scan.tracking_number, kind: packed ? 'packed' : scan.kind === 'sticker' ? 'sticker' : 'carrier',
       ...(packed ? { parcel_count: scan.packed.parcel_count } : {}), carton_no: scan.carton_no ?? null,
       carton_total: scan.carton_total ?? null, first_scan: Boolean(scan.first_scan), scanned_at: scan.erbil_scanned_at ?? null, load_arrived: scan.first_scan && receipt === 'complete', transport_arrived: Boolean(scan.transport_arrived) },
@@ -3558,6 +3612,7 @@ Deno.serve(async (req) => {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('Invalid JSON body')
     const action = text(body.action)
     const data = body.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data : body
+    if (action === 'erbil_tracking') return json(req, { ok: true, progress:await erbilTracking(admin, staff, can, data) })
     if (action === 'erbil_owner') return json(req, { ok: true, ...(await waybillOwner(admin, staff, can, data)) })
     if (action === 'locate_stock') return json(req, { ok: true, ...(await locateStock(admin, staff, can, data)) })
     if (action === 'create_load') return json(req, { ok: true, ...(await createLoad(admin, staff, can, data)) })

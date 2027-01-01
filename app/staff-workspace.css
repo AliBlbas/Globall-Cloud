@@ -756,6 +756,11 @@
   .ws-staff .ws-dubai [data-ws-dubai] {
     color:#042638!important; background:linear-gradient(115deg,#5af0d7,#3ed3dd)!important; border:0!important;
   }
+  .ws-staff .ws-dubai [data-ws-erbil] {
+    color:#062644!important; background:linear-gradient(115deg,#9cdeff,#74b8ff)!important; border:0!important;
+  }
+  .ws-staff .ws-dubai :is([data-ws-erbil],[data-ws-dubai]) {min-width:0;flex-basis:144px;overflow-wrap:anywhere}
+  .ws-staff .ws-dubai [data-pending-count] {flex-basis:100%}
   .ws-staff .ws-dubai [data-pending-count="0"] {display:none!important}
   .ws-staff .ws-dubai .ws-icon {width:23px!important;height:23px!important;flex:none}
   .ws-staff .ws-focus { grid-template-columns:minmax(0,1.85fr) minmax(275px,1fr)!important; align-items:stretch!important }
