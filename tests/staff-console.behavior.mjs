@@ -312,7 +312,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   await show()
   check('Super Admin sees how many customers have goods and no open link, and one tap opens the list',
     row().includes('data-tone="warn"') && !row().includes('data-jump') && row().includes('<b>هەژمار بۆ کڕیاران</b>') &&
-    row().includes('<small>2 کڕیار کاڵایان هەیە و بەستەری هەژماریان بۆ نەنێردراوە.</small>') && !calm(), row() || card('gc-dashboard-priority').slice(0, 600))
+    row().includes('<small>2 کڕیار کاڵایان هەیە و بەستەری چالاککردنی کارایان نییە.</small>') && !calm(), row() || card('gc-dashboard-priority').slice(0, 600))
   check('it asks for the customers with goods only, with a GET: opening the page changes nothing',
     JSON.stringify(accountCalls) === JSON.stringify([['account-admin', '/?kind=customer&with_goods=1']]) && !reads.includes('customer'), JSON.stringify(accountCalls))
   // A link was made in the window that is open over the page: read this one source again, nothing else.
@@ -321,7 +321,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
   check('the page listens once for new links', listeners.size === 1)
   for (const listener of [...listeners]) listener()
   await flush()
-  check('after a new link the number is read again, and only that', row().includes('<small>1 کڕیار کاڵای هەیە و بەستەری هەژماری بۆ نەنێردراوە.</small>') && auditCalls === audits, row())
+  check('after a new link the number is read again, and only that', row().includes('<small>1 کڕیار کاڵای هەیە و بەستەری چالاککردنی کارای نییە.</small>') && auditCalls === audits, row())
   withGoods = Error('Load failed')
   for (const listener of [...listeners]) listener()
   await flush()

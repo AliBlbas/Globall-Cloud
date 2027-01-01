@@ -3076,6 +3076,38 @@ fixtures.staff = savedStaff
       fixtures.quote_requests=saved
       delete fixtures.__insertErrors
     }
+    {
+      const ask=(patch={},actor='cust1')=>call(cs,actor,'customer-self',{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({action:'parcel_gallery',data:{mode:'all',find:'',skip:0,...patch}})})
+      const path='cargo/'+IT1+'/dubai/2026-12-15/label.jpg'
+      const row={load_id:IT1,load_code:'D-1',item_type:'SHEIN',state:'pending',tracking:'JTE-1900001',
+        kind:'carrier',path,stage:'origin',created_by:'not-public',id:'private'}
+      const page={all:1,pending:1,scanned:0,delivered:0,photos:2,matches:1,rows:[row]}
+      fixtures.__rpc=[]; fixtures.__signed=[]
+      fixtures.__rpcResults={gc_customer_parcels_v1:page}
+      for(const patch of [{customer:'c2'},{path},{p_user:'cust2'},{mode:'other'},{find:'%'},{skip:23},{skip:-24},{skip:'24'}])
+        ok('parcel gallery rejects untrusted scope, path, mode or page', (await ask(patch)).status===400)
+      ok('inactive account cannot list private photos', (await ask({},'cust3')).status===403 && !fixtures.__rpc.length && !fixtures.__signed.length)
+      const reply=await ask(), args=fixtures.__rpc.at(-1)?.args
+      ok('only verified identity and page reach the parcel report',reply.status===200 && reply.body.customer==='c1'
+        && args?.p_user==='cust1' && args.p_customer==='c1' && args.p_skip===0 && args.p_find==='' && args.p_mode==='all')
+      ok('private gallery signs by page with only the fields for the customer',reply.body.rows?.[0]?.url.endsWith(path)
+        && !/not-public|private|"path"|load_id/.test(JSON.stringify(reply.body)) && fixtures.__signed.join()===path)
+      fixtures.__signError='offline'
+      const unsigned=await ask()
+      ok('signing outage keeps the label and count for retry without revealing storage paths',
+        unsigned.status===200 && unsigned.body.rows[0].tracking===row.tracking && !unsigned.body.rows[0].url && !JSON.stringify(unsigned.body).includes('label.jpg'))
+      delete fixtures.__signError
+      fixtures.__signed=[]
+      for(const invalid of [{...page,pending:0},{...page,rows:[]},{...page,rows:[{...row,path:'cargo/x/file.jpg'}]},
+        {...page,rows:[{...row,path:'cargo/'+IT1+'/../file.jpg'}]},{...page,rows:[{...row,state:'untrusted'}]}]){
+        fixtures.__rpcResults.gc_customer_parcels_v1=invalid
+        ok('broken parcel response never signs a path or shows zero totals', (await ask()).status===503 && !fixtures.__signed.length)
+      }
+      fixtures.__rpcResults.gc_customer_parcels_v1=null
+      ok('ownership conflict does not become an empty account',(await ask()).status===409 && !fixtures.__signed.length)
+      delete fixtures.__rpcResults
+    }
     const input={item:IT1,customer:'c2',p_user:'cust2',skip:40}
     fixtures.__rpc=[]
     fixtures.__rpcResults={gc_customer_journey_v1:a=>({rows:[],item:a.p_item}),gc_receipt_request_v1:a=>a.p_issue?
@@ -3760,10 +3792,38 @@ fixtures.staff = savedStaff
   ok('the short list carries the state the button needs', short[1]?.has_account === true && short[1].invite?.open === true && short[2]?.phone === null && short[0]?.has_account === false && short[0].invite === null)
   ok('a number of a customer outside the short list still counts as shared', short[3]?.shared_phone === true && short[0]?.shared_phone === false, JSON.stringify(short[3]))
   ok('the short list writes nothing and gives no Auth details away', !fixtures.__writes.length && !/last_sign_in|auth_user_id|u502/.test(JSON.stringify(r.body)))
+  {
+    const mixed=fixtures.gc_erbil_receipt_lines.find(l=>l.id===U(8004))
+    const original={...mixed}
+    Object.assign(mixed,{physical_boxes:5,pieces:15})
+    const goods=async()=>(await post('super_admin','invites',{with_goods:true})).body.customers[0].goods.find(g=>g.place==='dubai')
+    const separate=await goods()
+    mixed.packed_parcels=15
+    const packed=await goods()
+    ok('loose pieces count alongside boxes, sealed contents are not additional units',separate.cartons===5&&separate.pieces===15&&packed.cartons===5&&!packed.pieces)
+    Object.assign(mixed,original,{packed_parcels:0})
+  }
   // The home page of the console asks with a GET: opening a page only reads.
   const listed = JSON.stringify(r.body), home = 'account-admin/?kind=customer&with_goods=1'
   r = await call(aa, 'super_admin', home)
   ok('the home page reads the same short list with a GET', r.status === 200 && JSON.stringify(r.body) === listed && !fixtures.__writes.length, JSON.stringify(r).slice(0, 300))
+  {
+    fixtures.__rpc=[]
+    fixtures.__rpcResults={gc_invite_photo_counts_v1:{[U(501)]:{photos:2,booked:2,path:'never-shared'},[U(502)]:{photos:1,booked:3}}}
+    const options={with_goods:true,with_photos:true}
+    const denied=await post('admin','invites',options)
+    ok('only Super Admin can request photo coverage for invitations',denied.status===403&&!fixtures.__rpc.length)
+    const review=await post('super_admin','invites',options)
+    const owners=fixtures.__rpc.at(-1)?.args?.p_customers
+    ok('only eligible directory IDs in the staff check, no photos, paths or sign-in data',
+      owners?.includes(U(501))&&!owners.includes(U(503))&&!owners.includes(U(504))&&
+      JSON.stringify(review.body.customers[0].gallery)===JSON.stringify({photos:2,booked:2})&&
+      !review.body.customers[1].gallery&&!JSON.stringify(review.body).includes('never-shared')&&!fixtures.__writes.length)
+    fixtures.__rpcErrors={gc_invite_photo_counts_v1:{message:'offline'}}
+    ok('missing gallery does not block ordinary onboarding',JSON.stringify((await post('super_admin','invites',options)).body)===listed)
+    delete fixtures.__rpcErrors
+    delete fixtures.__rpcResults
+  }
   for (const who of ['admin', 'accountant', 'operations', 'warehouse']) { withGoods(); r = await call(aa, who, home); ok(`reading the short list with a GET is Super Admin only (${who} -> 403)`, r.status === 403 && !JSON.stringify(r.body).includes('GC-501') && !fixtures.__authAdmin.length, JSON.stringify(r).slice(0, 300)) }
   for (const path of ['account-admin/?kind=customer', 'account-admin/?kind=customer&with_goods=0']) {
     withGoods(); r = await call(aa, 'super_admin', path)

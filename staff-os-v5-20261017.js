@@ -1236,7 +1236,7 @@
       ['receiving','لە وەرگرتندا'],['shipped','لە ڕێگادا'],['arrived','گەیشتە هەولێر'],['closed','داخراو']
     ].map(([key,label])=>({key,label,count:shipments.filter(x=>x.status===key).length}));
     const exceptionRows = [
-      ...(accountsWaiting ? [{tone:'warn',label:'هەژمار بۆ کڕیاران',detail:accountsWaiting === 1 ? '1 کڕیار کاڵای هەیە و بەستەری هەژماری بۆ نەنێردراوە.' : `${number(accountsWaiting)} کڕیار کاڵایان هەیە و بەستەری هەژماریان بۆ نەنێردراوە.`,open:'accounts'}] : []),
+      ...(accountsWaiting ? [{tone:'warn',label:'هەژمار بۆ کڕیاران',detail:accountsWaiting === 1 ? '1 کڕیار کاڵای هەیە و بەستەری چالاککردنی کارای نییە.' : `${number(accountsWaiting)} کڕیار کاڵایان هەیە و بەستەری چالاککردنی کارایان نییە.`,open:'accounts'}] : []),
       ...(openAlerts?alerts.filter(x=>Array.isArray(x.read_by)?!x.read_by.includes(state.staff.id):!x.read_at).slice(0,3).map(x=>({tone:'cyan',label:x.title||'Alert',detail:x.body||'',action:'alerts', alertId:x.id})):[]),
     ].slice(0,7);
     const feedNumber = (key, count) => ready(key) ? number(count) : '—';

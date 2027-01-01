@@ -113,6 +113,57 @@ export async function cargoPhotoPage(service: any, customerId: string, itemId: s
   }) }
 }
 
+// Account-wide, read-only. This action takes a filter, never a storage path,
+// customer, parcel or load ID. Sign at most one page, not the entire account.
+async function parcelGallery(req: Request, service: any, user: string, customer: string, data: Record<string,unknown>) {
+  const { mode, find, skip } = data
+  if (Object.keys(data).some(k => !['mode','find','skip'].includes(k)) ||
+      typeof mode !== 'string' || !['all','pending','scanned','delivered','photos'].includes(mode) ||
+      typeof find !== 'string' || !/^[A-Z0-9._/-]{0,60}$/.test(find) ||
+      typeof skip !== 'number' || !Number.isSafeInteger(skip) || skip < 0 || skip > 1000000 || skip % 24)
+    return json(req,{error:'invalid'},400)
+  const unavailable = () => json(req,{error:'unavailable'},503)
+  const { data: page, error } = await service.rpc('gc_customer_parcels_v1',{
+    p_user:user, p_customer:customer, p_mode:mode, p_find:find, p_skip:skip,
+  })
+  if (error) return unavailable()
+  if (!page) return json(req,{error:'unavailable'},409)
+  const { all, pending, scanned, delivered, photos, matches, rows } = page
+  if (![all,pending,scanned,delivered,photos,matches].every(v => Number.isSafeInteger(v) && v >= 0) ||
+      pending + scanned + delivered !== all || matches > page[mode] || (!find && matches !== page[mode]) ||
+      !Array.isArray(rows) || rows.length !== Math.max(0,Math.min(24,matches-skip))) return unavailable()
+  const paths = new Set<string>()
+  const validCode = (code: unknown) => typeof code === 'string' && /^[A-Z0-9][A-Z0-9._/-]{3,59}$/.test(code)
+  for (const row of rows) {
+    if (!row || !['pending','scanned','delivered','photo'].includes(row.state) ||
+        !['all','photos'].includes(mode) && row.state !== mode ||
+        (row.state === 'photo' ? mode !== 'photos' || row.kind !== null || row.tracking !== null && !validCode(row.tracking)
+          : !['carrier','sticker'].includes(row.kind) || !validCode(row.tracking)) ||
+        typeof row.load_code !== 'string' || typeof row.item_type !== 'string' ||
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(row.load_id)) return unavailable()
+    if (row.path === null && mode !== 'photos' && row.stage === null) continue
+    if (typeof row.path !== 'string' || !row.path.startsWith('cargo/' + row.load_id + '/') ||
+        row.path.length > 512 || !/^cargo\/[a-zA-Z0-9_-]+([./][a-zA-Z0-9_-]+)+$/.test(row.path) ||
+        !['origin','erbil'].includes(row.stage)) return unavailable()
+    paths.add(row.path)
+  }
+  const urls = new Map<string,string>()
+  if (paths.size) {
+    try {
+      const signed = await service.storage.from(WAREHOUSE_RECEIPT_BUCKET).createSignedUrls([...paths], 15 * 60)
+      if (!signed.error) for (const file of signed.data || []) {
+        if (paths.has(file?.path) && typeof file.signedUrl === 'string' && file.signedUrl.startsWith('https://'))
+          urls.set(file.path,file.signedUrl)
+      }
+    } catch { /* Keep the verified numbers and give the customer a fresh read on retry. */ }
+  }
+  return json(req,{ok:true,customer,mode,find,skip,all,pending,scanned,delivered,photos,matches,
+    rows:rows.map((r: Record<string,any>) => ({
+      load:r.load_code, origin:r.origin, status:r.status, type:r.item_type, tracking:r.tracking, kind:r.kind,
+      carton:r.carton, state:r.state, stamp:r.stamp, stage:r.stage, url:urls.get(r.path) ?? null,
+    }))})
+}
+
 const moneyOrNull = (value: unknown) => {
   if (value === null || value === undefined || value === '') return null
   const number = Number(value)
@@ -709,6 +760,8 @@ Deno.serve(async (req) => {
         if (!choice) return json(req,{error:'unavailable'},503)
         return json(req,{ok:true,...choice})
       }
+
+      if (action === 'parcel_gallery') return await parcelGallery(req, service, user.id, customer.id, data)
 
       if (['parcel_journey','receipt_code','receipt_cancel','cargo_photos'].includes(action)) {
         const item = typeof data.item === 'string' ? data.item : ''

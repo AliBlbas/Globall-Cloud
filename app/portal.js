@@ -330,6 +330,7 @@
   const topOf = (node) => node ? node.offsetTop + topOf(node.offsetParent) : 0;
   const cardOf = (key) => $$('[data-load]').find((node) => node.dataset.load === key && !node.closest('[hidden]'));
   const showView = (view, { focus = true } = {}) => {
+    closeParcelGallery();
     closeJourney();
     if(view!=='settings')closeDelivery();
     // The addresses lead back to where the customer came from, also after a look at a page they lead to.
@@ -424,6 +425,8 @@
       history.replaceState(history.state,'',url);
     }
     byId('activateForm').hidden = true;
+    byId('authLead').hidden = false;
+    byId('authLead').removeAttribute('translate');
     byId('authTabs').hidden = false;
     byId('authLead').textContent = tab === 'login'
       ? 'بە کۆدی GC یان ئیمەیڵەکەت بچۆ ژوورەوە بۆ بینینی هەموو بارەکانت.'
@@ -512,6 +515,21 @@
     weak_password: 'وشەی نهێنییەکی بەهێزتر هەڵبژێرە؛ نابێت کۆدی GC ـەکەت بێت.',
   };
   const activation = { token: '', gc: '' };
+  function activationLabels() {
+    if (byId('activateForm').hidden) return;
+    byId('authLead').setAttribute('translate', 'no');
+    byId('authLead').textContent = ct('ناو و کۆدی خۆت بپشکنە. بە کۆدی GC و وشەی نهێنییەکەت وێنە و تراک‌نەمبەرەکانت ببینە.',
+      'تحقق من اسمك ورمزك. استخدم رمز GC وكلمة المرور لرؤية صورك وأرقام التتبع.',
+      'Check your name and code. Use your GC code and password to see your photos and tracking numbers.');
+    byId('activateExit').textContent = ct('ئەم هەژمارە هی من نییە', 'هذا ليس حسابي', 'This isn’t my account');
+    byId('activateHelp').textContent = ct('داوای بەستەری نوێ لە واتسئەپ', 'طلب رابط جديد عبر واتساب', 'Request a new link on WhatsApp');
+  }
+  function activationHelp(event) {
+    const message = ct('سڵاو، پێویستم بە بەستەرێکی نوێی چالاککردنی هەژمارەکەمە.',
+      'مرحبًا، أحتاج إلى رابط جديد لتفعيل حسابي.', 'Hello, I need a new link to activate my account.');
+    // Never forward the activation URL, token, password, or another person's name.
+    event.currentTarget.href = SUPPORT_WHATSAPP + '?text=' + encodeURIComponent(message);
+  }
   const activateCall = async (body) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), body.action === 'peek' ? 15000 : 35000);
@@ -543,6 +561,8 @@
     setMsg(byId('activateMsg'), message, 'error');
     byId('activateRetry').hidden = !retry || !activation.token;
     byId('activateToLogin').hidden = false;
+    byId('activateHelp').hidden = false;
+    byId('authLead').hidden = true;
   };
   const activationProblem = (status, code, submitting = false) => {
     if (status === 429) return activateStop(ACTIVATE_ERRORS.rate_limited, true);
@@ -575,9 +595,11 @@
     byId('activateFields').hidden = true;
     byId('activateWho').hidden = true;
     byId('activateToLogin').hidden = true;
+    byId('activateHelp').hidden = true;
+    byId('authLead').hidden = false;
     byId('activateRetry').hidden = true;
     byId('authTitle').textContent = 'چالاککردنی هەژمار';
-    byId('authLead').textContent = 'وشەی نهێنیی خۆت دابنێ بۆ چوونەژوورەوە بۆ پۆرتاڵ.';
+    activationLabels();
     document.title = 'چالاککردنی هەژمار — Globall Cloud';
     setMsg(byId('activateMsg'), '');
     if (!token) { activateStop(ACTIVATE_ERRORS.link_missing); return; }
@@ -612,6 +634,7 @@
     setMsg(msg, '');
     try {
       const token = activation.token;
+      byId('activateExit').disabled = true;
       const { confirmed, payload, status } = await activateCall({ action: 'set', token, password });
       if (activation.token !== token || byId('activateForm').hidden) return;
       if (!confirmed || payload.gc_code !== activation.gc) return activationProblem(status, payload?.code, true);
@@ -636,6 +659,7 @@
     } catch {
       if (activation.token) activateStop(activateUnconfirmed, true);
     } finally {
+      byId('activateExit').disabled = false;
       busy(button, false);
     }
   };
@@ -689,6 +713,7 @@
   const resetSessionDocument = (signedOut) => {
     if (state.resetting) return;
     state.resetting = true;
+    closeParcelGallery();
     closeInbox();
     closeJourney();
     care?.close();
@@ -921,8 +946,62 @@
       : `<b class="is-clear">${ct('هیچ نەماوە', 'لا شيء مستحق', 'Nothing due')}</b>`;
   };
 
+  // One account-wide entry on Home and My loads. No parcel, search or
+  // storage information enters browser history, including on shared phones.
+  let parcelPanel;
+  const parcelTitle = () => ct('وێنە و تراک‌نەمبەرەکانم', 'صوري وأرقام التتبع', 'My photos and tracking');
+  function renderParcelEntry() {
+    const available = !state.accountBlocked && data().profile?.id && (cargoLines().length || loadDetailsMissing());
+    if (parcelPanel && (!available || parcelPanel.owner !== data().profile?.id)) closeParcelGallery();
+    for (const button of $$('[data-parcel-gallery]')) {
+      button.hidden = !available;
+      if (!available) { button.replaceChildren(); continue; }
+      button.innerHTML = icon('camera') + '<span><b>' + parcelTitle() + '</b><small>' +
+        ct('پشکنینی سکانی هەولێر بۆ هەر ژمارەیەک', 'تحقق من مسح كل رقم في أربيل', 'Check each number’s Erbil scan') +
+        '</small></span>' + icon('arrow');
+    }
+  }
+  function closeParcelGallery() {
+    const p = parcelPanel;
+    if (!p) return;
+    parcelPanel = null;
+    p.ui?.close();
+    if (p.host.open) p.host.close();
+    p.host.replaceChildren();
+  }
+  async function openParcelGallery() {
+    const owner = data().profile?.id, w = state.workspace, host = byId('parcelGallery');
+    if (!owner || !currentWorkspace(w) || state.accountBlocked || state.resetting || state.signingOut || parcelPanel) return;
+    const p = parcelPanel = {owner, host};
+    const active = () => parcelPanel === p && host.open && currentWorkspace(w) && owner === data().profile?.id &&
+      !state.accountBlocked && !state.resetting && !state.signingOut;
+    const dismiss = ct('داخستن','إغلاق','Close');
+    host.innerHTML = '<div class="pg-bar"><h2 id="parcelHeading">' + parcelTitle() + '</h2>' +
+      '<button type="button" class="icon-btn" aria-label="' + dismiss + '">' + icon('close') + '</button></div>' +
+      '<div class="pg-content" role="status"><div class="skeleton"></div></div>';
+    host.querySelector('button').onclick = closeParcelGallery;
+    host.showModal();
+    try {
+      await import('/app/parcel-gallery.js?v=20270101-account-1');
+      if (!active()) return;
+      const read = (params, controller) => withDeadline(w,controller,20000,signal =>
+        callFn('customer-self',{method:'POST',body:{action:'parcel_gallery',data:params},auth:'required',expectedUser:w.userId,signal}));
+      const hasPhotos = cargoLines().some(r => r.dubai_photo_count || r.erbil_photo_count || r.dubai_photos?.length || r.erbil_photos?.length);
+      p.ui = window.GCParcelGallery.mount({host, owner, active, read, ct, icon, esc, count, title:parcelTitle,
+        date:dayText, place:placeName, dismiss:closeParcelGallery, hasPhotos});
+    } catch {
+      if (!active()) return;
+      const box = host.querySelector('.pg-content');
+      // Browsers can cache a failed module import for the life of this document.
+      box.innerHTML = '<p>' + ct('وێنەکان بار نەبوون.','تعذّر تحميل الصور.','Photos could not load.') +
+        '</p><button type="button" class="btn">' + ct('نوێکردنەوەی پەڕە','تحديث الصفحة','Reload page') + '</button>';
+      box.querySelector('button').onclick = () => location.reload();
+    }
+  }
+
   // Loads that need an answer come first, then the newest. Two are enough here; the rest is one tap away.
   const renderHome = () => {
+    renderParcelEntry();
     renderInvitation();
     renderDue();
     drawOffer();
@@ -1276,7 +1355,11 @@
   const cartonText = (value) => `${ltrText(count(value))} ${ct('کارتۆن', 'كرتون', Number(value) === 1 ? 'carton' : 'cartons')}`;
   // Some goods come in pieces, without cartons.
   const inPieces = (line) => !lineCartons(line) && Number(line.pieces) > 0;
-  const amountText = (line) => inPieces(line) ? `${ltrText(count(line.pieces))} ${ct('دانە', 'قطعة', Number(line.pieces) === 1 ? 'piece' : 'pieces')}` : cartonText(lineCartons(line));
+  const quantityText = (cartons, pieces) => [cartons ? cartonText(cartons) : '',
+    pieces ? ltrText(count(pieces)) + ' ' + ct('دانە', 'قطعة', Number(pieces) === 1 ? 'piece' : 'pieces') : ''].filter(Boolean).join(' · ');
+  // The separate item breakdown already lists the contents of sealed cartons.
+  const loosePieces = (line) => line.packed_parcels ? 0 : Number(line.pieces || 0);
+  const amountText = (line) => quantityText(lineCartons(line), loosePieces(line)) || '—';
   const entryCode = (entry) => entry.kind === 'load' ? `${ct('بار', 'الشحنة', 'Load')} ${ltrText(entry.code)}` : entry.code ? ltrText(entry.code) : '';
   const entryHead = (entry, detail) => `<span class="load-head"><b><bdi translate="no">${esc(entryName(entry))}</bdi></b> <small>${[entryCode(entry), detail].filter(Boolean).join(' · ')}</small></span>`;
   const entrySteps = (entry, dates) => entry.group === 'receipt' ? '' : entry.kind === 'load'
@@ -1287,8 +1370,9 @@
   // One card for each load: what, where, and one button only when we need an answer.
   const loadCard = (entry) => {
     const cartons = entryCartons(entry);
+    const pieces = entry.kind === 'load' ? sum(entry.shown, loosePieces) : 0;
     return `<article class="load-card${entry.choice ? ' is-asking' : ''}" data-load="${esc(entry.key)}">
-      <a class="load-open" href="#${esc(entry.key)}">${entryHead(entry, cartons ? cartonText(cartons) : '')}${whereHtml(entryNow(entry))}${arrivalSlot(entry)}${entrySteps(entry)}</a>
+      <a class="load-open" href="#${esc(entry.key)}">${entryHead(entry, quantityText(cartons, pieces))}${whereHtml(entryNow(entry))}${arrivalSlot(entry)}${entrySteps(entry)}</a>
       ${entry.choice ? `<button type="button" class="btn primary" data-erbil-open="${esc(entry.choice.id)}">${askText()}</button>` : ''}
     </article>`;
   };
@@ -4201,6 +4285,17 @@
       else if (!byId('loginSubmit').disabled) setMsg(byId('loginMsg'), '');
     }));
     byId('activateForm').addEventListener('submit', onActivate);
+    byId('activateHelp').addEventListener('click', activationHelp);
+    byId('activateExit').addEventListener('click', () => {
+      if (byId('activateSubmit').disabled) return;
+      activation.gc = '';
+      byId('activateCode').value = byId('activateName').textContent = '';
+      byId('loginId').value = byId('loginPassword').value = '';
+      leaveActivation();
+    });
+    byId('parcelGallery').addEventListener('close', () => {
+      if (!byId('parcelGallery').open) closeParcelGallery();
+    });
     byId('activateRetry').addEventListener('click', (event) => {
       if (!event.currentTarget.hidden && activation.token) void showActivation(activation.token);
     });
@@ -4255,6 +4350,7 @@
       const target = event.target.closest('button, a');
       if (!target) return;
       const d = target.dataset;
+      if (d.parcelGallery !== undefined) return openParcelGallery();
       if (d.authTab) return setAuthTab(d.authTab, { focus: 'tab', syncUrl:true });
       if (d.trackLogin !== undefined) {
         const value = byId('trackId').value.trim();
@@ -4383,6 +4479,8 @@
   /* Boot                                                                */
   /* ------------------------------------------------------------------ */
   const refreshSiteLanguage = () => {
+    activationLabels();
+    parcelPanel?.ui?.relabel();
     if (state.tracked && byId('trackResult').childElementCount) byId('trackResult').innerHTML = renderTrackResult(state.tracked);
     if (!state.workspace) return;
     entryCache = null;

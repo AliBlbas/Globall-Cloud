@@ -140,15 +140,15 @@ async function theList() {
   await started();
   await openList();
   assert.equal(asked('invites').length, 1);
-  assert.deepEqual(asked('invites')[0].data, {with_goods: true});
+  assert.deepEqual(asked('invites')[0].data, {with_goods: true, with_photos: true});
   assert.deepEqual(await list(), [501, 502, 503, 504, 505, 511], 'customers with goods, what is with us first');
   assert.equal(await words(q('#gcoTitle')), 'هەژمار بۆ کڕیاران');
-  assert.equal(await words(q('[data-gca-lead]')), '6 کڕیار کاڵایان هەیە و هێشتا هەژماریان نییە.');
+  assert.equal(await words(q('[data-gca-lead]')), 'کڕیارانی بە کاڵا کە هێشتا هەژماریان بەکار نەهێناوە');
   assert.equal(await words(row(501)), 'GC-501 Customer 501 +9647500000501 کۆگای هەولێر 129 کارتۆن لە ڕێگا 12 کارتۆن ناردنی بەستەر');
   assert.equal(await words(row(502)), 'GC-502 Customer 502 +9647500000502 کۆگای هەولێر 4 کارتۆن بەستەری ' + day(time(1)) + ' هێشتا بەکار نەهاتووە. ناردنەوە');
   assert.equal(await words(row(503)), 'GC-503 Customer 503 کۆگای دوبەی 1 کارتۆن ژمارەی مۆبایلی نییە. پاشەکەوت');
   assert.equal(await words(row(504)), 'GC-504 Customer 504 +9647500000509 کۆگای دوبەی 7 دانە ئەم ژمارەیە لای کڕیارێکی تریشە. ناردنی بەستەر');
-  assert.equal(await words(row(505)), 'GC-505 Customer 505 +9647500000505 کۆگای چین 6 کارتۆن · 1 دانە بەستەری ' + day(time(10)) + ' چیتر کار ناکات. ناردنەوە');
+  assert.equal(await words(row(505)), 'GC-505 Customer 505 +9647500000505 کۆگای چین 6 کارتۆن · 41 دانە بەستەری ' + day(time(10)) + ' چیتر کار ناکات. ناردنەوە');
   assert.equal(await words(row(511)), 'GC-511 Customer 511 گەیەندراوە 2 کارتۆن ژمارەی نادروست: 12345 پاشەکەوت');
   assert.equal(await row(511).locator('input').inputValue(), '12345');
   // The colour stands where there is something to do, not where a link is still valid.
@@ -156,6 +156,71 @@ async function theList() {
   assert.equal(asked('invite').length, 0, 'reading the list makes nothing');
   await finish();
   console.log('The list has customers with goods and no used account, each with the exact place and one button');
+}
+
+async function starter() {
+  await started();
+  fixtures.gc_erbil_receipt_lines.push(...Array.from({length:10}, (_,i)=>line(40+i,600+i,1,7+i,{boxes:5,pieces:15})));
+  dir(603).auth_user_id='u603';
+  fixtures.__authUsers.u603={id:'u603'};
+  fixtures.__rpcResults={gc_invite_photo_counts_v1: ({p_customers}) => Object.fromEntries(
+    p_customers.map(k=>[k,k===id(601)?{photos:20,booked:19}:k===id(602)?{photos:0,booked:0}:{photos:20,booked:20}]))};
+  await openList();
+  const start=q('[data-gca-start]'), reload=q('[data-gca-refresh]'), query=q('[data-gco-q]');
+  const select=key=>q('[data-gca-filter=group'+key+']').click();
+  assert.equal((await list()).length,16);
+  assert.match(await words(start),/5.*8/);
+  assert.match(await words(row(600)),/5 کارتۆن · 15 دانە/);
+  assert.match(await words(row(601)),/19 \/ 20/);
+  assert.deepEqual(await page.evaluate(unreadableIn,'#gcoModal'),[]);
+  const snap=async name=>{ if(process.env.TEST_ARTIFACTS) await page.screenshot({path:process.env.TEST_ARTIFACTS+'/accounts-'+name+'.png'}); };
+  await snap('ready');
+  await select('Follow');
+  assert.deepEqual(await list(),[502,505,603]);
+  assert.equal(await start.isVisible(),false);
+  await select('Check');
+  assert.deepEqual(await list(),[503,504,511]);
+  await select('New');
+  assert.deepEqual(await list(),[501,600,601,602,604,605,606,607,608,609]);
+  await start.click();
+  const group=[501,600,604,605,606];
+  assert.deepEqual(await list(),group);
+  assert.equal(asked('invite').length,0);
+  await snap('pilot');
+  // A search in this group must not bring an unreviewed recipient into view.
+  await query.fill('GC-601');
+  assert.deepEqual(await list(),[]);
+  await query.fill('GC-600');
+  assert.deepEqual(await list(),[600]);
+  assert.equal(asked('invites').length,1);
+  await gesture(false);
+  const question=await answer(false,()=>send(600).click());
+  assert(question.includes('GC-600') && question.includes(phone(600)));
+  assert.equal(asked('invite').length,0);
+  assert.deepEqual(await handoffs(),[]);
+  await query.fill('');
+  await answer(true,()=>send(600).click());
+  await whatsapp(600).waitFor();
+  assert.deepEqual(await list(),group,'the next customer is never substituted');
+  assert.deepEqual(asked('invite').map(r=>r.data.ids),[[id(600)]]);
+  assert.deepEqual(await handoffs(),[]);
+  assert(!await q('[data-gca-list]').evaluate(el=>el.innerHTML.includes('#activate=')));
+  await reload.click();
+  await start.waitFor();
+  await select('Follow');
+  assert((await list()).includes(600));
+  await select('All');
+  await start.click();
+  assert.deepEqual(await list(),[501,604,605,606,607]);
+  fixtures.__rpcErrors={gc_invite_photo_counts_v1:{message:'unavailable'}};
+  await reload.click();
+  await q('[data-gca-hint]').filter({hasText:'بەردەست نییە'}).waitFor();
+  assert.equal(await start.isVisible(),false);
+  assert.equal((await list()).length,16);
+  assert.equal(asked('invite').length,1);
+  assert.deepEqual(await handoffs(),[]);
+  await finish();
+  console.log('Review up to five first links, verified contact & photo coverage, scoped search, cancel, no auto-send or substitutions');
 }
 
 async function oneTap() {
@@ -172,7 +237,7 @@ async function oneTap() {
   const link = first.text.match(/https:\/\/globallcloud\.com\/#activate=[A-Za-z0-9_-]{43}/)?.[0];
   assert(link);
   assert.equal(first.text, ['سڵاو Customer 501،',
-    'بارەکانت لای Globall Cloud لە مۆبایلەکەتەوە ببینە: لە کوێن، چەند کارتۆنن و حسابەکەت چەندە.', '',
+    'لە هەژماری Globall Cloud وێنە، تراک‌نەمبەر، دۆخی گەیشتنی پارچەکان و حیسابەکەت ببینە.', '',
     'ئەم بەستەرە بکەرەوە و وشەی نهێنیی خۆت دابنێ:', link, '',
     'کۆدی تۆ: GC-501', 'بەستەرەکە تا ' + day(time(-7)) + ' کار دەکات و تەنها بۆ تۆیە.'].join('\n'));
   // The page cannot know whether WhatsApp really opened: the button stays until it is seen to be left.
@@ -220,11 +285,11 @@ async function theMessage() {
   await started();
   const link = 'https://globallcloud.com/#activate=' + 'x'.repeat(43);
   const all = {
-    ckb: [['سڵاو Dana،', 'بارەکانت لای Globall Cloud لە مۆبایلەکەتەوە ببینە: لە کوێن، چەند کارتۆنن و حسابەکەت چەندە.', '', 'ئەم بەستەرە بکەرەوە و وشەی نهێنیی خۆت دابنێ:'],
+    ckb: [['سڵاو Dana،', 'لە هەژماری Globall Cloud وێنە، تراک‌نەمبەر، دۆخی گەیشتنی پارچەکان و حیسابەکەت ببینە.', '', 'ئەم بەستەرە بکەرەوە و وشەی نهێنیی خۆت دابنێ:'],
       ['سڵاو،', 'ئەم بەستەرەی Globall Cloud بکەرەوە و وشەی نهێنیی نوێ دابنێ:'], ['کۆدی تۆ: GC-7', 'بەستەرەکە تا 01/01/2027 کار دەکات و تەنها بۆ تۆیە.']],
-    ar: [['مرحباً Dana،', 'تابع شحناتك لدى Globall Cloud من هاتفك: مكانها وعدد كراتينها ورصيد حسابك.', '', 'افتح هذا الرابط واختر كلمة المرور:'],
+    ar: [['مرحباً Dana،', 'شاهد الصور وأرقام التتبع وحالة وصول الطرود ورصيدك في حساب Globall Cloud.', '', 'افتح هذا الرابط واختر كلمة المرور:'],
       ['مرحباً،', 'افتح رابط Globall Cloud هذا واختر كلمة مرور جديدة:'], ['رمزك: GC-7', 'الرابط صالح حتى 01/01/2027 ومخصص لك وحدك.']],
-    en: [['Hello Dana,', 'See your shipments at Globall Cloud on your phone: where they are, how many cartons, and your balance.', '', 'Open this link and choose your password:'],
+    en: [['Hello Dana,', 'See your photos, tracking numbers, parcel arrivals and balance in your Globall Cloud account.', '', 'Open this link and choose your password:'],
       ['Hello,', 'Open this Globall Cloud link and choose a new password:'], ['Your code: GC-7', 'The link works until 01/01/2027 and is only for you.']],
   };
   for (const [lang, [first, renewed, end]] of Object.entries(all)) {
@@ -453,7 +518,7 @@ async function search() {
   await q('[data-gca-lead]').filter({hasText: 'هەموو کڕیاران دەخوێندرێنەوە'}).waitFor();
   release();
   await row(600).waitFor();
-  assert.deepEqual(asked('invites').map(c => c.data), [{with_goods: true}, {}], 'the whole list is read once, at the first letter');
+  assert.deepEqual(asked('invites').map(c => c.data), [{with_goods: true, with_photos: true}, {}], 'the whole list is read once, at the first letter');
   assert.equal((await list()).length, 10);
   assert.deepEqual(await found('trader', 20), Array.from({length: 20}, (_, i) => 600 + i));
   assert.equal(await words(q('[data-gca-lead]')), '20 لە 30 کڕیار پیشان دراون. گەڕانەکە وردتر بکە.');
@@ -530,7 +595,7 @@ async function edges() {
   await closeList();
   fixtures.gc_erbil_receipt_lines = lines.slice(0, 1);
   await openList();
-  assert.equal(await words(q('[data-gca-lead]')), '1 کڕیار کاڵای هەیە و هێشتا هەژماری نییە.');
+  assert.equal(await words(q('[data-gca-lead]')), 'کڕیارانی بە کاڵا کە هێشتا هەژماریان بەکار نەهێناوە');
   await closeList();
   // More than one page.
   fixtures.gc_erbil_receipt_lines = Array.from({length: 60}, (_, i) => line(100 + i, 700 + i, 3, i + 1, {boxes: 1}));
@@ -615,7 +680,7 @@ async function home() {
   await notice().click();
   await line().waitFor();
   // Everybody with goods and no used account, without 502: that link is still valid.
-  assert.equal(await words(line()), 'هەژمار بۆ کڕیاران 5 کڕیار کاڵایان هەیە و بەستەری هەژماریان بۆ نەنێردراوە. ←');
+  assert.equal(await words(line()), 'هەژمار بۆ کڕیاران 5 کڕیار کاڵایان هەیە و بەستەری چالاککردنی کارایان نییە. ←');
   assert.deepEqual(calls, [{action: 'waiting', data: '?kind=customer&with_goods=1'}], 'opening the page only reads, and only once');
   assert.equal(await page.getByText('پەیوەستکردنی هەژماری کڕیار').count(), 0);
   assert.equal(await page.locator('.gc-customer-bridge-panel .pill.red').count(), 0);
@@ -729,5 +794,5 @@ async function looks() {
 
 try {
   const only = process.env.GC_ONLY;
-  for (const part of [theList, oneTap, theMessage, withoutGesture, correctedContact, refusals, numbers, fromPhones, search, edges, allCustomers, home, looks]) if (!only || only.split(',').includes(part.name)) await part();
+  for (const part of [theList, starter, oneTap, theMessage, withoutGesture, correctedContact, refusals, numbers, fromPhones, search, edges, allCustomers, home, looks]) if (!only || only.split(',').includes(part.name)) await part();
 } finally { await browser.close(); }
