@@ -14,6 +14,7 @@
     stockPacked: ['لەناو ئەم کارتۆنەدایە','داخل هذا الكرتون','Inside this carton'],
     stockSearching: ['لە کۆگا دەگەڕێم…','جارٍ البحث في المخزون…','Checking stock…'],
     stockCamera: ['سکان','مسح','Scan'],
+    dubaiScan: ['دەستپێکردنی سکانی دوبەی','بدء مسح دبي','Start Dubai scan'],
     stockCameraError: ['کامێرا نەکرایەوە. کۆدەکە بنووسە.','تعذر فتح الكاميرا. اكتب الرمز.','Camera unavailable. Type the code.'],
     stockBin: ['ڕەف','الرف','Bin'],
     stockNoBin: ['ڕەف دیاری نەکراوە','لم يُحدّد رف','No bin assigned'],
@@ -253,7 +254,11 @@
       const message = failed ? `<div class="ws-message" role="alert">${t('error')} <button type="button" data-ws-retry>${icon('refresh')}${t('retry')}</button></div>` :
         `<div class="ws-message" role="status">${t('loading')}</div>`;
       host.setAttribute('aria-busy', String(!rows && !failed));
-      host.innerHTML = `<div class="ws-stats">${statsMarkup(active,status)}</div>
+      const scan=rows?.canScanDubai ? `<div class="ws-dubai">
+        <button type="button" data-ws-dubai>${icon('scan')}${t('dubaiScan')}</button>
+        ${window.gcScanJournal?`<button type="button" data-op="pending" data-pending-count="0">${esc(window.gcScanJournal.heading())}</button>`:''}
+      </div>` : '';
+      host.innerHTML = scan+`<div class="ws-stats">${statsMarkup(active,status)}</div>
         ${rows?.limited?`<p class="ws-limit">${t('inScope')}</p>`:''}
         ${!rows ? message : `<div class="ws-focus">
           <section class="ws-list ws-panel" id="wsList" aria-labelledby="wsListName">
@@ -267,6 +272,7 @@
           </section>
           ${chartMarkup(active,mode)}
         </div>`}`;
+      if (scan) window.gcScanJournal?.refresh();
     };
     async function update() {
       failed=false;
@@ -281,6 +287,19 @@
     host.addEventListener('click',event=>{
       const hit = event.target.closest('button')?.dataset;
       if (!hit || !current()) return;
+      if (hit.op==='pending') return void window.gcScanJournal?.show();
+      if ('wsDubai' in hit) {
+        // Let the cargo view refresh capabilities and all three modes first.
+        const view=host.closest('#view'), button=event.target.closest('button');
+        if (button.disabled) return;
+        button.disabled=true;
+        void window.gcStaffLoadTab('loads-dubai').then(opened=>{
+          if (opened && matches(actor,view) && view.dataset.gcView==='loads-dubai') {
+            view.querySelector('[data-start-dubai]')?.click();
+          }
+        }).finally(()=>{button.disabled=false;});
+        return;
+      }
       if ('wsRow' in hit) return void openLoad(shown[+hit.wsRow],actor);
       if ('wsRetry' in hit) return void update();
       let focus = '';
@@ -648,6 +667,7 @@
           const data = await (sharedRead ? sharedRead(failed) : window.gcCargoKit.api('?view=loads'));
           if (!matches(actor,surface) || !Array.isArray(data?.loads)) throw new Error('Unavailable');
           const rows = data.loads.map(cargoRow);
+          rows.canScanDubai=Boolean(data.can?.origins?.includes('dubai'));
           rows.limited = rows.length >= 200 && data.total_loads === undefined;
           return rows;
         })().catch(error=>{failed=true;pending=null;throw error;});

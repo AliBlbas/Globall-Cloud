@@ -9,8 +9,12 @@
   const lang = () => window.GCLocale?.lang || 'ckb';
   const tr = (ku, ar, en) => ({ ar, en })[lang()] || ku;
   const heading = () => tr('سکانە چاوەڕوانەکان','المسحات المعلّقة','Pending scans');
+  const finalTitle = () => tr('پشکنینی کۆتایی','المراجعة النهائية','Final review');
   const resend = () => tr('دووبارە ناردن','إعادة الإرسال','Retry');
-  const offline = () => tr('لەسەر ئەم ئامێرە پارێزرا. کاتێک ئینتەرنێت دەگەڕێتەوە و ماڵپەڕەکە کراوەیە خۆکارانە دەنێردرێت.',
+  const offline = dubai => dubai ? tr(
+    'لە ئامێرەکە پاشەکەوت کرا. کە ئینتەرنێت گەڕایەوە و ماڵپەڕەکە کرایەوە، وەرگرتن تۆمار دەکرێت. ناردنی پوختە چاوەڕێی پشکنینی تۆ دەکات.',
+    'حُفظ على الجهاز. عند عودة الاتصال وفتح الموقع سيتزامن الاستلام. يبقى إرسال الملخص بانتظار مراجعتك.',
+    'Saved on this device. Receipts sync when the site is open and online. The summary waits for your review.') : tr('لەسەر ئەم ئامێرە پارێزرا. کاتێک ئینتەرنێت دەگەڕێتەوە و ماڵپەڕەکە کراوەیە خۆکارانە دەنێردرێت.',
     'حُفظ على هذا الجهاز. سيُرسل تلقائياً عند عودة الاتصال وفتح الموقع.',
     'Saved on this device. Sends automatically when the site is open and online.');
   const unsafe = () => tr('نەتوانرا لەم ئامێرەدا پاشەکەوت بکرێت. تا پشتڕاستکردنەوەی سێرڤەر پەڕەکە دامەخە.',
@@ -114,7 +118,7 @@
     timer = setTimeout(() => { timer = 0; sync(); },delay);
     delay = Math.min(180000,delay * 2);
   }
-  function start(session, retry) {
+  function start(session, retry, dubaiLoad) {
     const owner = actor(), records = new Map();
     let unlock, counter = 0, ended = false, durable = Boolean(owner);
     const holding = new Promise(resolve => { unlock = resolve; });
@@ -127,20 +131,22 @@
       writes = writes.then(work).then(() => true).catch(() => { durable = false; warn(owner); return false; });
       return writes;
     }
-    function stage(form) {
+    function stage(form, directoryId) {
       const data = Object.fromEntries(form);
       const code = data.tracking_number;
       const existing = records.get(code);
       const row = { owner,session,at:existing?.at || Date.now(),order:existing?.order || ++counter,
         id:existing?.id || session + '-' + counter,form:data,state:'queued' };
+      if (dubaiLoad) row.dubai = { loadCode:dubaiLoad, directoryId, photographed:Boolean(data.photos) };
       records.set(code,row);
       return save(() => write(row));
     }
-    function mark(code,state,item,other) {
+    function mark(code,state,item,other,unread) {
       const row = records.get(code);
       if (!row) return Promise.resolve(false);
       if (state === 'remove') { records.delete(code); return save(() => remove(row.id)); }
       const next = { ...row,state,item,other };
+      if (next.dubai && unread) next.dubai = { ...next.dubai, unread };
       if (state === 'received' && next.form.photos) {
         next.form = { ...next.form }; delete next.form.photos;
       }
@@ -161,6 +167,15 @@
       records.set(first.form.tracking_number,next);
       return save(() => write(next));
     }
+    // Persist review-only counts in the same encrypted transaction stream.
+    // They are never added to a receipt or to the customer's message.
+    function remember(stats) {
+      const first = [...records.values()].find(r=>r.dubai && r.state==='received');
+      if (!first) return writes;
+      const next = { ...first, stats };
+      records.set(first.form.tracking_number,next);
+      return save(() => write(next));
+    }
     async function summarized(item) {
       const batch = [...records.values()].filter(row => row.state === 'received' && String(row.item) === String(item));
       if (batch.length && await save(() => removeBatch(batch))) {
@@ -172,10 +187,10 @@
       ended = true;
       await writes;
       active.delete(session); unlock();
-      if (records.size) schedule();
+      if ([...records.values()].some(r=>!r.dubai || r.state==='queued')) schedule();
       refresh().catch(() => warn(owner));
     }
-    return { owner,stage,mark,holdLoad,holdSummary,summarized,close, schedule, get durable() {return durable;} };
+    return { owner,stage,mark,holdLoad,holdSummary,summarized,remember,close, schedule, dubai:Boolean(dubaiLoad), get durable() {return durable;} };
   }
   const toForm = fields => {
     const form = new FormData();
@@ -231,7 +246,10 @@
         row.reason = e.body?.code || 'review';
       }
     }
-    if (row.state === 'received') delete row.form.photos;
+    if (row.state === 'received') {
+      delete row.form.photos;
+      if (row.dubai && form.gc_code && !form.prealert_ok) row.dubai.unread=form.scan_reason;
+    }
     await write(row);
     return true;
   }
@@ -247,7 +265,7 @@
   }
   async function sendSummary(batch) {
     const head = batch[0], { owner, session, item } = head;
-    if (actor() !== owner || navigator.onLine === false) return false;
+    if (actor() !== owner || navigator.onLine === false || batch.some(r=>r.dubai)) return false;
     const trackings = batch.map(r => r.form.tracking_number);
     let issue;
     try {
@@ -263,6 +281,34 @@
       if (actor() === owner) kit().refreshLoad(head.form.load_id)?.catch(() => {});
     }
     return true;
+  }
+  // Re-enter the same final review after a close, reload or offline replay.
+  // Hold the original session lock until the dialog and its last write finish.
+  async function openDraft(shown, drop, modal) {
+    const { owner, session } = shown[0];
+    const current = () => actor() === owner && modal.isConnected && modal === currentModal;
+    if (!current() || active.has(session)) return;
+    const handled = await locked(session, async () => {
+      const rows = await read(owner,session);
+      if (!current() || rows.length !== shown.length || rows.some((r,i)=>!r.dubai || r.state !== 'received' ||
+          !r.item || r.id !== shown[i].id || r.item !== shown[i].item ||
+          r.form.tracking_number !== shown[i].form.tracking_number)) return false;
+      if (drop) {
+        if (confirm(tr('پشکنینەکە تەنها لەم ئامێرە لاببەم؟ پارسێلە تۆمارکراوەکان دەمێننەوە، هیچ ئاگادارکردنەوەیەک نانێردرێت.',
+          'إزالة المراجعة من هذا الجهاز فقط؟ تبقى الطرود مسجلة ولن يتم إرسال إشعار.',
+          'Remove this review from this device? Registered parcels stay on the server. No notice will be sent.')) && current()) await removeBatch(rows);
+        return true;
+      }
+      if (!window.gcCargoOps?.resumeDubai) return false;
+      active.set(session, {owner,retry(){}});
+      try {
+        await window.gcCargoOps.resumeDubai(rows, id => removeBatch(rows.filter(r=>r.item===id)));
+      } finally { active.delete(session); }
+      return true;
+    });
+    if (current() && handled === false) kit().toast(tr('سکانەکە گۆڕاوە یان لە پەنجەرەیەکی تر کراوەتەوە.',
+      'تغيّر المسح أو أنه مفتوح في نافذة أخرى.', 'The scan changed or is open in another window.'),'bad');
+    await refresh();
   }
   async function reviewSummary(shown, drop, modal) {
     const head = shown[0], { owner, session } = head;
@@ -301,7 +347,7 @@
     }
     // A held parcel can be confirmed later. Don't send a partial count under
     // a single-use notification key while the same batch is unresolved.
-    if (rows.some(row => row.state !== 'received' && row.state !== 'complete')) return;
+    if (rows.some(row => row.dubai || (row.state !== 'received' && row.state !== 'complete'))) return;
     for (const batch of groups.values()) {
       if (actor() !== owner || navigator.onLine === false) return;
       if (batch.some(r => r.summaryIssue)) continue;
@@ -315,7 +361,8 @@
     try {
       for (const run of active.values()) if (run.owner === owner) run.retry();
       const rows = (await read(owner)).filter(row => !active.has(row.session));
-      for (const session of new Set(rows.map(row => row.session))) {
+      const work = rows.filter(row=>!row.dubai || row.state==='queued');
+      for (const session of new Set(work.map(row => row.session))) {
         if (owner !== actor()) return;
         // The outgoing page may still own this session during a reload.
         // Re-read under the lock on the normal retry timer. If that page
@@ -324,9 +371,9 @@
         if (drained === false) schedule();
       }
       const left = await refresh();
-      if (!rows.length || owner !== actor()) return;
+      if (!work.length || owner !== actor()) return;
       if (left === 0) { delay = 12000; kit().toast(done()); }
-      else if (left > 0) kit().toast(heading()+' · '+left,'bad');
+      else if (left > 0) kit().toast(heading()+' · '+left);
     } catch { warn(owner); } finally { syncing = false; }
   }
   async function review(row,drop) {
@@ -359,6 +406,7 @@
           if (choice !== 'accept' || !currentModal?.isConnected || actor() !== owner) return;
           // A tracking override does not authorize attaching a different customer's photo.
           delete form.photos;
+          if (fresh.dubai) fresh.dubai.photographed = false;
           form.prealert_ok = '1';
           form.prealert_gc = fresh.other;
         }
@@ -388,15 +436,33 @@
     if (box && currentModal.dataset.actor === owner) {
       const {esc,ltr} = kit();
       const paused = new Set();
-      const reviews = new Map();
-      for (const head of rows) if (head.state === 'received' && head.summaryIssue) {
+      const reviews = new Map(), drafts = new Map(), blocked = new Set();
+      for (const row of rows) {
+        if (!row.dubai) continue;
+        if (row.state !== 'received') { blocked.add(row.session); continue; }
+        if (!drafts.has(row.session)) drafts.set(row.session,[]);
+        drafts.get(row.session).push(row);
+      }
+      for (const head of rows) if (!head.dubai && head.state === 'received' && head.summaryIssue) {
         const batch = rows.filter(r => sameSummary(r,head));
         for (const row of batch) reviews.set(row.id,batch);
       }
-      currentModal.querySelector('[data-retry-pending]').hidden = reviews.size === rows.length;
+      currentModal.querySelector('[data-retry-pending]').hidden = !rows.some(r=>!reviews.has(r.id) && !(r.dubai && r.state==='received'));
       const empty = tr('هیچ سکانێکی چاوەڕوانت لەم ئامێرەدا نییە.','لا توجد مسحات معلّقة لحسابك على هذا الجهاز.',
         'No pending scans for your account on this device.');
       box.innerHTML = (rows.length ? '' : '<p>'+empty+'</p>') + rows.map((r,index) => {
+        const draft = drafts.get(r.session);
+        if (draft && r.state==='received') {
+          if (draft[0]!==r) return '';
+          const names = [...new Set(draft.map(x=>x.form.gc_code || x.form.customer_label))];
+          const wait = blocked.has(r.session);
+          return '<section class="gc-journal-row" data-dubai-draft><b>'+finalTitle()+' · '+tr('دوبەی','دبي','Dubai')+' · '+ltr(r.dubai.loadCode)+'</b>'
+            +'<span>'+names.map(n=>'<bdi>'+esc(n)+'</bdi>').join(' · ')+' · '+draft.length+' '+tr('پارسێل','طرد','parcels')+' · '+ltr(r.form.received_on)+'</span>'
+            +(wait ? '<span>'+tr('سەرەتا سکانە چاوەڕوانەکانی ئەم کۆمەڵەیە یەکلایی بکەوە.',
+              'عالج المسحات المعلقة في هذه الدفعة أولاً.', 'Resolve this batch’s pending scans first.')+'</span>'
+              : '<div class="actions"><button type="button" class="btn primary" data-open-review="'+index+'">'+finalTitle()+'</button>'
+              +'<button type="button" class="btn ghost" data-remove-review="'+index+'">'+tr('لابردن لە ڕیزی ئامێر','إزالة من قائمة الجهاز','Remove from device queue')+'</button></div>')+'</section>';
+        }
         const batch = reviews.get(r.id);
         if (batch) {
           if (batch[0] !== r) return '';
@@ -427,6 +493,13 @@
           + (waiting ? '' : '<div class="actions"><button type="button" class="btn" '+(['other_load','load_confirmation_changed','wrong_receipt_line','receipt_changed'].includes(r.reason) ? 'hidden' : '')+' data-send="'+index+'">'+(deciding ? tr('پشکنینی بار','مراجعة الشحنة','Review load') : r.state === 'held' ? changed() : resend())+'</button>'
             +'<button type="button" class="btn ghost" data-drop="'+index+'">'+tr('لە ڕیز لایببە','إزالة من القائمة','Remove from queue')+'</button></div>')+'</section>';
       }).join('');
+      box.querySelectorAll('[data-open-review],[data-remove-review]').forEach(b=>b.onclick=()=>{
+        const row=rows[Number(b.dataset.openReview ?? b.dataset.removeReview)];
+        const buttons=b.closest('.actions').querySelectorAll('button');
+        buttons.forEach(btn=>{btn.disabled=true;});
+        openDraft(drafts.get(row.session),b.hasAttribute('data-remove-review'),currentModal)
+          .catch(()=>warn(owner)).finally(()=>buttons.forEach(btn=>{btn.disabled=false;}));
+      });
       box.querySelectorAll('[data-summary-retry],[data-summary-drop]').forEach(b => b.onclick = () => {
         const row = rows[Number(b.dataset.summaryRetry ?? b.dataset.summaryDrop)];
         const buttons = b.closest('.actions').querySelectorAll('button');

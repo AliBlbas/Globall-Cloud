@@ -17,7 +17,15 @@ const overrides = {
           approved:field(body,'prealert_gc'),force:field(body,'prealert_ok')});
       } else {
         const {action,data} = req.postDataJSON();
-        if (action === 'receive_summary') { summaries.push(data); return {ok:true,parcels:data.trackings.length}; }
+        if (action === 'receive_summary' || action === 'review_receive') {
+          if (action === 'receive_summary') summaries.push(data);
+          const customer={id:'cust-340',gc_code:'GC-340',name:'Test',has_account:true};
+          return {ok:true,parcels:data.trackings.length,review_key:'a'.repeat(64),
+            item:{id:data.item_id,load_id:data.load_id,boxes:0,pieces:data.trackings.length,updated_at:'test',
+              directory_customer_id:customer.id,gc_code:customer.gc_code,item_type:data.item_type},
+            load:{id:data.load_id,load_code:'54',origin:'dubai',status:'receiving'},customer,
+            photo_trackings:data.trackings.filter(n=>n==='JTE300000000125'),notification:{linked:true,queued:true}};
+        }
         if (action === 'erbil_scan') {
           inbound.push(data.tracking);
           const scan = {tracking_number:data.tracking,first_scan:inbound.length === 1};
@@ -78,6 +86,16 @@ try {
     }
     assert.fail('Unable to confirm '+n+' encrypted queue entries');
   };
+  const approve = async (n, resume=false) => {
+    if (resume) {
+      if (!await page.locator('[data-gc-pending]').count()) await page.evaluate(()=>window.gcScanJournal.show());
+      await page.locator('[data-open-review]').click({timeout:26000});
+    }
+    await page.locator('[data-confirm-review]:enabled').waitFor({timeout:10000});
+    assert.equal(summaries.length,n,'no notice before explicit confirmation');
+    await page.locator('[data-confirm-review]').click();
+    await page.locator('[data-summary] .gcb-done').waitFor();
+  };
   const batch = Array.from({length:10}, (_,i) => (i % 2 ? '49000000000' : 'JTE300000000') + (200+i));
   await start(); await setOnline(false);
   for (const code of batch) await scan(code);
@@ -89,9 +107,10 @@ try {
   assert.deepEqual(posts.map(p => p.code),batch);
   assert.ok(posts.every(p => p.session && p.session === posts[0].session && p.gc === 'GC-340'));
   await page.locator('#glModal [data-finish]').click();
+  await approve(0);
   await storage(0);
   assert.deepEqual(summaries[0].trackings,posts.map(p => p.code));
-  console.log('✓ Ten mixed offline waybills persist encrypted. Two repeat scans are ignored. Reconnection sends one ordered batch and one summary');
+  console.log('✓ Ten encrypted waybills reconnect in order, ignore repeats and wait for explicit notice approval');
   await page.evaluate(() => window.gcCargoKit.closeModal());
   await start(); await setOnline(false);
   await page.evaluate(async () => {
@@ -128,11 +147,13 @@ try {
   });
   await page.reload();
   await page.waitForSelector('[data-receive]');
+  await approve(1,true);
   await storage(0);
   assert.equal(posts.length,batch.length+1); assert.equal(summaries.length,2);
   assert.equal(posts.at(-1).code,'JTE300000000125');
   assert.equal(await page.evaluate(()=>window.replayedJpeg),true,'same receipt has one real JPEG after offline reload');
   console.log('✓ A different staff login cannot view or send a queue. Reload sends the original receipt once');
+  await page.locator('#glModal .modal-head [data-close]').click();
   await start(); await setOnline(false); await scan(hold); await storage(1);
   await page.reload(); await page.waitForSelector('[data-receive]');
   // Wait for the actual customer conflict in the persisted queue. Decryption,
@@ -147,6 +168,7 @@ try {
   await page.waitForSelector('.gc-lr-review[open][data-reason=prealert]');
   assert.equal(posts.length,batch.length+1);
   await page.locator('.gc-lr-review [data-decision=accept]').click();
+  await approve(2,true);
   await storage(0);
   assert.equal(posts.length,batch.length+2); assert.equal(posts.at(-1).approved,'GC-240'); assert.equal(posts.at(-1).force,'1');
   assert.equal(summaries.length,3); assert.equal(retries,1);
@@ -214,17 +236,18 @@ try {
   });
   assert.deepEqual(labels,['Pending scans · 1','المسحات المعلّقة · 1','سکانە چاوەڕوانەکان · 1']);
   await peer.evaluate(()=>window.releaseQueue());
-  // Stay online without a focus change, manual sync or reload.
-  await page.waitForFunction(()=>document.querySelector('[data-op="pending"]') &&
-    !document.querySelector('[data-op="pending"]').textContent.includes('·'),null,{polling:120,timeout:25000});
+  // Reconnection may complete the receipt on its own, never the summary.
+  await approve(3,true);
   await storage(0);
   assert.equal(posts.length,batch.length+3); assert.equal(summaries.length,4);
   assert.equal(posts.at(-1).code,'JTE300000000128');
   assert.deepEqual(summaries.at(-1).trackings,['JTE300000000128']);
   await peer.close();
+  await page.evaluate(()=>window.gcCargoKit.closeModal());
   assert.deepEqual(errors,[]);
   console.log('✓ A temporary lock in another tab releases and the original receipt completes exactly once');
 
+  // Other origins keep their existing automatic summary and recovery flow.
   // A missing receipt or a partial summary after a reload requires staff
   // review. A retry must post only the original summary, never a parcel.
   let outcome = 'partial';
@@ -244,7 +267,12 @@ try {
   });
   const review = page.locator('[data-summary-review]');
   const newBatch = async (a,b) => {
-    await start(); await scan(a); await scan(b);
+    await page.locator('[data-receive]').first().waitFor();
+    await page.evaluate(async()=>{
+      const load=gcCargoKit.state.loads.find(l=>l.load_code==='54');
+      await gcCargoOps.bulkReceive({...load,origin:'china',mode:'air'}, {gc:'GC-340',type:'SHEIN'});
+    });
+    await scan(a); await scan(b);
     await page.waitForFunction(()=>Number(document.querySelector('#glModal [data-count]')?.textContent)===2);
     await storage(2);
   };

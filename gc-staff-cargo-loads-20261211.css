@@ -115,6 +115,14 @@
 .gcp-panel .gcp-samples img{display:block;width:100%;aspect-ratio:1;object-fit:contain;border-radius:6px;background:#08253a}
 .gcp-panel .gcp-batch,.gcp-tally{font-weight:800}
 .gl-modal [data-photo-tally]{margin-top:12px;color:#91e3d9;font-size:13px}
+.gl-modal .gl-dubai-check:not([hidden]){
+  display:grid;gap:5px;padding:14px;margin-block:14px 8px;
+  border:1px solid rgba(30,188,168,.52);background:rgba(30,188,168,.09);
+  border-radius:15px;line-height:1.6;overflow-wrap:anywhere;font-size:14px
+}
+.gl-modal .gl-dubai-check strong{font-size:17px}
+.gl-modal .gl-dubai-check .mono{white-space:normal;overflow-wrap:anywhere}
+.gl-modal .gl-dubai-check:focus-visible{outline:2px solid #18bfad;outline-offset:2px}
 .gcp-owner-history>div{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .gcp-owner-history>div[hidden]{display:none!important}
 [data-owner-finder] .gco-result{overflow-wrap:anywhere}

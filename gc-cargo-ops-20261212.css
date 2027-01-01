@@ -273,6 +273,66 @@ html[dir=ltr] .gco-inv :is(th,td){text-align:left}
 #glModal .gcb-unit legend{padding:0 4px;font-size:12px;color:#a9c5df!important}
 .gcb-unit label{display:flex;gap:6px;align-items:center;font-weight:800;cursor:pointer}
 .gcb-started .gcb-setup{opacity:.75}
+/* The Dubai camera keeps the selected customer visible while the setup
+   fields are locked. Keep the final check ahead of the long scan log. */
+.gcb-choices,.gcb-review,.gcb-check-card,.gcb-check-totals,.gcb-review-actions,.gcb-customer{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;overflow-wrap:anywhere;line-height:1.6
+}
+.gl .gcb-start-dubai{width:100%;min-height:50px;margin:0 0 12px}
+#glModal .gcb-dubai[hidden],#glModal .gcb-dubai [hidden],
+#glModal .gcb-dubai.gcb-started :is(.gcb-setup,[data-bulk-setting],[data-gc-hint]){display:none!important}
+.gcb-dubai{grid-template-columns:minmax(0,1fr)}
+.gcb-dubai .gcb-customer{border-inline-start:3px solid #21c8bd;padding-inline-start:12px;gap:2px;font-size:17px}
+.gcb-dubai .gcb-customer span{font-size:13px;color:var(--ws-muted,#b4cbdc)}
+.gcb-dubai .gco-scan-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch}
+.gcb-dubai .gco-scan-row .gcb-live{grid-area:1/1/2/-1;min-width:0;min-height:54px}
+.gcb-dubai [data-log-wrap],.gcb-dubai [data-bulk-split]{order:2}
+.gcb-dubai .modal-foot{gap:8px;flex-wrap:wrap;margin:0}
+.gcb-dubai .modal-foot button{flex:1 1 155px;min-height:46px}
+.gcb-dubai [data-result]:empty{display:none}
+.gcb-review{gap:12px;font-size:14px;outline:none;font-variant-numeric:tabular-nums}
+#glModal :is(.gcb-choices,.gcb-review,.gcb-dubai) .btn{min-height:44px;line-height:1.55;white-space:normal;overflow-wrap:anywhere}
+.gcb-check-head{font-size:15px;font-weight:800}
+.gcb-check-numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.gcb-check-numbers>div,.gcb-check-card,.gcb-check-status,.gcb-check-alert{
+  border:1px solid var(--ws-line,var(--line2));background:rgba(117,169,198,.075);border-radius:14px;padding:12px
+}
+.gcb-check-numbers>div{display:flex;flex-direction:column;align-items:center;padding:10px 3px 8px;text-align:center}
+.gcb-check-numbers>div:first-child,.gcb-check-status.linked{background:rgba(26,196,168,.11);border-color:rgba(29,179,158,.45)}
+.gcb-check-numbers strong{font-size:clamp(20px,5vw,26px);line-height:1.35;font-weight:850}
+.gcb-check-numbers span{font-size:13px}
+.gcb-check-card{padding:14px;gap:10px}
+.gcb-check-card header{display:flex;gap:4px 12px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.gcb-check-card header strong,.gcb-check-totals strong{font-size:18px}
+.gcb-check-card header small,.gcb-later-note{font-size:13px;color:var(--ws-muted,#b4cbdc)}
+.gcb-check-status,.gcb-check-alert{padding:9px 12px;border-radius:11px}
+.gcb-check-alert{background:rgba(239,175,53,.11);border-color:rgba(239,175,53,.55)}
+.gcb-check-card details{border-block-end:1px solid var(--ws-line,var(--line2));min-width:0}
+.gcb-check-card summary{font-size:14px;font-weight:750;padding:9px 0;cursor:pointer;min-height:44px}
+.gcb-check-card summary span{float:inline-end;margin-inline-start:6px}
+.gcb-check-card ol{max-height:36vh;overflow:auto;overscroll-behavior:contain;list-style:none;margin:0;padding:0}
+.gcb-check-card li{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:38px;flex-wrap:wrap}
+.gcb-check-card li bdi{overflow-wrap:anywhere;white-space:normal}
+.gcb-check-card li span{font-size:12px}
+.gcb-check-card [data-review-find]{width:100%;min-width:0;font-size:16px}
+.gcb-check-card [data-review-image],.gcb-check-pages .btn{font-size:13px;padding:6px 10px}
+.gcb-check-card li:has(button){padding-block:3px}
+.gcb-check-pages:not(:empty){display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding-block:8px}
+.gcb-proof{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;overflow-wrap:anywhere}
+.gcb-proof img{display:block;width:100%;height:auto;border-radius:12px}
+.gcb-check-totals{gap:3px}
+.gcb-check-totals .btn{margin-top:6px}
+.gcb-review-actions{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
+#glModal .gcb-review-actions .primary{grid-column:1/-1;min-height:52px;font-size:16px}
+.gcb-later-note{text-align:center}
+.gcb-review :is(button,summary):focus-visible{outline:2px solid #19c7c3;outline-offset:2px}
+@media(max-width:480px){
+  .gcb-check-numbers{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gcb-check-numbers>div{flex-direction:row;justify-content:space-between;gap:4px;padding:8px 10px}
+  .gcb-check-numbers strong{font-size:21px}
+  .gcb-review{gap:9px}
+  .gcb-check-card{padding:11px;gap:7px}
+}
 .gcb-live{min-width:210px;font-size:16px!important}
 .gcb-board{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-radius:16px;border:1px solid rgba(99,232,182,.4);background:rgba(99,232,182,.07)}
 .gcb-total{display:flex;align-items:baseline;gap:8px}

@@ -236,6 +236,7 @@
     [/Photo tracking belongs/i, 'ژمارەیەک سەر بە بار یان کڕیارێکی ترە. وێنەکان بپشکنە.'],
     [/Parcel counts changed/i, 'ڕیزەکە دووبارە بکەرەوە. بۆ تراک نەمبەر تەنها پێش بەستەبەندی دەتوانیت پارچە و بۆکس بگۆڕیت.'],
     [/Check photo quantities/i, 'ژمارەی پارچە و تراک نەمبەرەکان و ستیکەرەکان بپشکنە.'],
+    [/Scan customer changed/i, 'کڕیارەکە گۆڕاوە یان ناچالاکە. کۆدی کڕیار دووبارە بپشکنە.'],
     [/Check photo customer/i, 'کۆدی GC یان ناوی کڕیاری بێ کۆد بپشکنە.'],
     [/Photo batch expired/i, 'ماوەی ناردنی وێنەکان تەواو بوو. دووبارە تۆمارکردن دابگرە.'],
     [/Photo batch incomplete/i, 'وێنەکان بە تەواوی نەگەیشتن. دووبارە تۆمارکردن دابگرە.'],
@@ -520,10 +521,21 @@
       + '<div class="modal-head"><div><div class="eyebrow">بار</div><h2 id="glModalTitle">' + title + '</h2></div>'
       + '<button class="btn ghost" data-close aria-label="داخستن">✕</button></div><div class="gl-modal-body">' + bodyHtml + '</div></div>';
     document.body.appendChild(back);
-    // Closing a bulk intake finalizes the customer's summary. A pending
-    // split must finish first. Programmatic logout can still tear down the UI.
+    const owner = window.gcStaffIdentity?.id;
+    const checkOwner = () => {
+      if (owner && owner !== window.gcStaffIdentity?.id && back.isConnected) closeModal();
+    };
+    window.addEventListener('gc:staff-verified', checkOwner);
+    const gone = new MutationObserver(() => {
+      if (back.isConnected) return;
+      gone.disconnect();
+      window.removeEventListener('gc:staff-verified', checkOwner);
+    });
+    gone.observe(document.body, { childList:true });
+    // Do not interrupt a count edit or a confirmed send. Programmatic logout
+    // can still tear down the UI and unapproved Dubai drafts remain pending.
     const dismiss = () => {
-      if (back.isConnected && !back.querySelector('[data-split-form][aria-busy="true"]')) closeModal();
+      if (back.isConnected && !back.querySelector('[data-split-form][aria-busy="true"], .modal-head [data-close]:disabled')) closeModal();
     };
     back.addEventListener('click', (e) => { if (e.target === back || e.target.closest('[data-close]')) dismiss(); });
     // Escape closes from anywhere, not only while focus is inside the dialog
@@ -693,6 +705,8 @@
         ? '<button class="btn" data-wa-manage>' + ({ ar:'مجموعات واتساب', en:'WhatsApp groups' }[document.documentElement.lang.split('-')[0]] || 'گروپەکانی واتساپ') + '</button>' : '')
       + (S.can.manage ? '<button class="btn" data-prealerts>تراکینگی پێشوەختە</button>' : '')
       + (money ? '<button class="btn" data-rates>نرخەکان</button>' : '') + '<button class="btn" data-reload aria-label="نوێکردنەوە">↻</button></div></div>'
+      + (origin === 'dubai' && receivesAt('dubai') && ops()?.startDubai ?
+        '<button type="button" class="btn primary gcb-start-dubai" data-start-dubai translate="no">'+ops().startDubaiLabel()+'</button>' : '')
       + opsBar(S.region ? 'origin' : '')
       + (open.length ? '<div class="gl-open">' + open.map((l) => '<button class="gl-open-btn" data-receive="' + esc(l.id) + '"><span>وەرگرتنی کاڵا لە ' + esc(oName(routeOf(l).origin)) + '</span><b>بار ' + ltr(l.load_code) + '</b><small><bdi>' + num(l.customers, 0) + ' کڕیار</bdi> · <bdi>' + num(l.boxes, 0) + ' کارتۆن</bdi></small></button>').join('') + '</div>' : '')
       + (shown.length ? '<div class="table-wrap"><table class="table gl-table"><thead><tr><th>بار</th><th data-extra>لە</th><th>دۆخ</th><th data-extra>کرایەوە</th><th data-wide>نێردرا</th><th data-extra>گەیشت</th><th>کڕیار</th><th data-extra>ڕیز</th><th>کارتۆن</th><th data-extra>' + (cbmMode ? 'قەبارە' : 'کێش') + '</th>'
@@ -703,6 +717,7 @@
     const root = view();
     fitTables(root);
     root.querySelector('[data-reload]')?.addEventListener('click', () => renderList().catch(fail));
+    root.querySelector('[data-start-dubai]')?.addEventListener('click', () => ops().startDubai().catch(e=>toast(kuError(e.message),'bad')));
     root.querySelector('[data-new-load]')?.addEventListener('click', () => newLoad());
     root.querySelector('[data-rates]')?.addEventListener('click', () => ratesModal().catch((e) => toast(kuError(e.message), 'bad')));
     root.querySelector('[data-wa-manage]')?.addEventListener('click', async e => {
@@ -1519,7 +1534,8 @@
     const m = modal('وەرگرتنی کاڵا لە ' + esc(place) + ' · بار ' + ltr(load.load_code),
       '<form class="gl-form" data-form novalidate>'
       + '<div class="gl-scan">'
-      + (scanner ? '<button type="button" class="btn primary gl-scan-btn" data-scan>📷 سکانی لیبڵ<small>ئەگەر GC بگونجێت خۆکار تۆمار دەبێت</small></button>' : '')
+      + (scanner ? '<button type="button" class="btn primary gl-scan-btn" data-scan>📷 سکانی لیبڵ<small>' +
+        (R.origin === 'dubai' ? 'سکانی خۆکار و پشکنین پێش تۆمار' : 'ئەگەر GC بگونجێت خۆکار تۆمار دەبێت') + '</small></button>' : '')
       + (typeof ops()?.bulkReceive === 'function' ? '<button type="button" class="btn gl-scan-btn gl-bulk-btn" data-bulk-scan>📦 زۆر پارسێل<small>یەک کڕیار · کامێرای بەردەوام</small></button>' : '')
       + '<div class="form-field"><label for="glTrack">ژمارەی تراکینگی پارسێل (بارکۆد)</label><input id="glTrack" class="field gl-big" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="JTE300544429585" maxlength="2048"></div>'
       + '<div class="gl-track-note" data-track-note aria-live="polite"></div></div>'
@@ -1540,6 +1556,7 @@
       + (stickersReady() ? '<label class="gl-check gl-sticker-opt"><input type="checkbox" data-stickers checked> <span>🏷️ ستیکەر بۆ هەر کارتۆن <b data-sticker-count dir="ltr">1</b><small>بۆ کاڵای بێ لیبڵ (لاپتۆپ، کارتۆنی دەستنووس…): هەر کارتۆنێک ستیکەرێکی GC ـی خۆی بە بارکۆد، شوێن و کاتەوە.</small></span></label>' : '')
       + photoPicker('glPhotoIn')
       + '<button type="button" class="btn gcp-split" data-jump-count hidden></button>'
+      + (R.origin === 'dubai' ? '<section data-dubai-receipt class="gl-dubai-check" tabindex="-1" hidden></section>' : '')
       + '<div data-photo-progress hidden><progress aria-label="ناردنی وێنەکان"></progress><span role="status"></span></div>'
       + '<div class="modal-foot"><button class="btn primary gl-submit" type="submit">تۆمارکردن</button><button class="btn" type="button" data-close>داخستن</button></div>'
       + '</form><div data-result hidden></div>', { wide: true });
@@ -1571,7 +1588,34 @@
     const boxesField = m.querySelector('#glBoxes'), piecesField = m.querySelector('#glPieces');
     const nameField = m.querySelector('#glLabel');
     const jumpCount = m.querySelector('[data-jump-count]');
-    let savedCounts = null, editedQuantity = false, stickersTouched = false;
+    let savedCounts = null, editedQuantity = false, stickersTouched = false, photoCodes = null, shownReceipt = '';
+    const receiptCheck = form.querySelector('[data-dubai-receipt]');
+    function reviewReceipt() {
+      if (!receiptCheck || !form.isConnected || form.hidden || form.hasAttribute('aria-busy')) return;
+      const code = cleanTracking(track.value);
+      const recipient = selectedOwner();
+      const count = photoCodes ?? (code ? 1 : 0);
+      const pictures = photos.files.filter(f => !labelOwners.has(f) || labelOwners.get(f) === recipient).length;
+      receiptCheck.hidden = !code && !pictures;
+      // A delayed name lookup must not replace a button under a pointer.
+      const caption = uiText(receiptCheck.hidden ? 'تۆمارکردن' : 'پشتڕاستکردنەوە و تۆمارکردن');
+      if (save.textContent !== caption) save.textContent = caption;
+      if (receiptCheck.hidden) {
+        if (shownReceipt) { receiptCheck.replaceChildren(); shownReceipt=''; }
+        return;
+      }
+      const match = !nocode.checked && customer && customer.gc_code === intakeCode(gc.value);
+      const label = nocode.checked ? nameField.value.trim() : match ? customer.name : '';
+      const name = '<bdi translate="no">' + esc(label) + '</bdi>';
+      const html = '<strong>پشکنینی کۆتایی</strong><div>' +
+        (nocode.checked ? '' : ltr(recipient)+' ') + name + ' · بار ' + ltr(load.load_code) + '</div>' +
+        (count===1 && code ? '<div>'+ltr(code)+'</div>' : '') +
+        '<div>'+U(count)+' <span>تراکی جیاواز</span> · '+U(pictures)+' <span>وێنە</span></div>' +
+        '<div>' + U(boxesField.value || 0) + ' <span>بۆکس (کارتۆن)</span> · '+U(piecesField.value || 0)+' <span>پارچە</span></div>' +
+        (match && customer.has_account ? '<small>دوای تۆمارکردن کڕیار لە پۆرتاڵ ئاگادار دەکرێتەوە.</small>' :
+          nocode.checked || match ? '<small>هەژماری پۆرتاڵی نییە</small>' : '');
+      if (shownReceipt !== html) { receiptCheck.innerHTML = html; shownReceipt = html; }
+    }
     function syncDefault() {
       if (R.origin !== 'dubai' || savedCounts || editedQuantity) return;
       const tracked = Boolean(cleanTracking(track.value));
@@ -1595,6 +1639,7 @@
     // note: what the label scan adds about how sure it is of the customer.
     const showCustomer = (c, note = '') => {
       customer = c || null;
+      reviewReceipt();
       who.innerHTML = customer
         ? '<b translate="no" dir="auto">' + esc(customer.name || '') + '</b> ' + ltr(customer.gc_code) + (customer.whatsapp_group_name ? '<span class="muted"> · گروپ: ' + esc(customer.whatsapp_group_name) + '</span>' : '')
           + (customer.has_account ? ' <span class="pill mint">ئاگادارکردنەوە دەچێت بۆ پۆرتاڵ</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە</span>') + note
@@ -1771,6 +1816,7 @@
         carrier = row.carrier || '';
       },
       onCount: count => {
+        if (receiptCheck) { photoCodes=count; queueMicrotask(reviewReceipt); }
         if (count !== null) {
           if (!savedCounts) savedCounts = [boxesField.value, piecesField.value, stickerBox?.checked];
           linked.set(count);
@@ -1820,11 +1866,9 @@
       }).catch((err) => toast(kuError(err?.message), 'bad'));
     });
 
-    // The label button can finish a single receipt. Reuse the normal
-    // submit path only after both the customer and waybill lookups resolve.
-    // Never silently submit a changed form or an earlier parcel's photo.
-    form.addEventListener('input', () => { edits++; });
     const save = form.querySelector('.gl-submit');
+    form.addEventListener('input', () => { edits++; reviewReceipt(); });
+    form.addEventListener('change', reviewReceipt);
     m.querySelector('[data-scan]')?.addEventListener('click', async (e) => {
       if (save.disabled || form.hidden) return;
       if (photoIntake?.enabled()) { toast('بۆ زیادکردنی پارچەی دیکە «وێنە گرتن» دابگرە.'); return; }
@@ -1916,6 +1960,14 @@
         }
         if (confirmedCustomer && confirmedParcel && consistentAlert && complete && firstPhoto
             && labelOwners.get(file) === selected) {
+          // Dubai automatically fills a verified label, but only the operator
+          // commits this single receipt. All normal ownership checks still run.
+          if (receiptCheck) {
+            reviewReceipt();
+            receiptCheck.focus({preventScroll:true});
+            receiptCheck.scrollIntoView({block:'center'});
+            return;
+          }
           submitting = true;
           save.disabled = false;
           save.click();
@@ -1959,6 +2011,17 @@
         if (!m.isConnected || !checkedTracking || checkedTracking !== cleanTracking(track.value)) return;
       }
       if (duplicate) { window.gcScanFeedback?.beep(false, 'duplicate'); toast('ئەم پارسێلە پێشتر وەرگیراوە.', 'bad'); track.focus(); return; }
+      // A very fast tap can beat the delayed GC lookup. Show that customer
+      // first instead of turning a successful lookup into automatic consent.
+      if (receiptCheck && !receiptCheck.hidden && !named && !customer) {
+        btn.disabled=true;
+        try { await lookup(); } finally { btn.disabled=false; }
+        if (m.isConnected && originalOwner===selectedOwner()) {
+          if (customer) { reviewReceipt(); receiptCheck.focus(); }
+          else gc.focus();
+        }
+        return;
+      }
       if (scannedLabel && scannedLabel.tracking === cleanTracking(track.value) && selectedOwner() && selectedOwner() !== scannedLabel.approved) {
         const selected = selectedOwner();
         const decision = await window.gcLabelReader.confirmCustomer({ selected, info: scannedLabel.info,
@@ -1996,7 +2059,16 @@
       }
       fd.append('load_id', load.id);
       if (nocode.checked) fd.append('customer_label', m.querySelector('#glLabel').value.trim());
-      else fd.append('gc_code', intakeCode(gc.value));
+      else {
+        const code = intakeCode(gc.value);
+        fd.append('gc_code', code);
+        if (receiptCheck && customer) {
+          if (customer.is_active===false || intakeCode(customer.gc_code)!==code) {
+            toast(kuError('Scan customer changed'),'bad'); return;
+          }
+          if (customer.id) fd.set('expected_customer_id',customer.id);
+        }
+      }
       fd.append('item_type', m.querySelector('#glType').value.trim());
       fd.append('boxes', m.querySelector('#glBoxes').value || '0');
       fd.append('pieces', m.querySelector('#glPieces').value || '0');
@@ -2057,6 +2129,7 @@
         form.removeAttribute('aria-busy');
         lock.forEach(el => { el.disabled = false; });
         btn.disabled = false; btn.textContent = 'تۆمارکردن';
+        reviewReceipt();
       }
     }
 

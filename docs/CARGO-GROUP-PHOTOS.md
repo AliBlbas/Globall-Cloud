@@ -2,11 +2,19 @@
 
 ## بۆ ستافی دوبەی
 
-١. سکان تەواو بکە و کۆی پارچە و بۆکسەکان بپشکنە. لە ڕیزی کڕیار «ناردن بۆ واتساپ» بکەرەوە. ئەم هەنگاوە خۆی هیچ نامەیەک نانێرێت.
+١. لە داشبۆرد «دەستپێکردنی سکانی دوبەی» دابگرە. ئەگەر چەند بارێک کاڵا وەردەگرن، بارەکە هەڵبژێرە. کۆدی GC و ناوی کڕیار بپشکنە. بۆ کڕیاری بێ کۆد ناوەکە بنووسە.
 
-٢. لە واتساپی مۆبایل، ناوی گروپ کۆپی بکە. لە لیستی هاوبەشکردندا واتساپ هەڵبژێرە، بە ناوەکە بگەڕێ و کۆدی تەواو و ئەندامەکان بپشکنە. بۆ گروپی بەستراوەی فەرمی، وێنە و تراک نەمبەرەکان ببینە و «ناردن بۆ گروپ» دابگرە.
+٢. کامێرای بەردەوام بکەرەوە. کاتێک سێرڤەر وەرگرتن پشتڕاست دەکاتەوە، پارسێلەکە تۆمار دەکرێت. کڕیاری خاوەن هەژمار ڕەنگە پێش ناردنی ئاگادارکردنەوەش تۆمارەکە ببینێت. لە سکانی تاکە لیبڵ، دوای پشکنین «پشتڕاستکردنەوە و تۆمارکردن» دابگرە.
 
-٣. ئەگەر دۆخی نامە نادیارە، سەرەتا ناو گروپەکە بپشکنە. وەرگرتنی داواکاری لەلایەن واتساپەوە بەڵگەی گەیشتنی وێنەکە بە کڕیار نییە.
+٣. لە «پشکنینی کۆتایی» ژمارەی ئەم جارەی سکان و کۆی ڕیزی بارەکە جیاوازن. «تراک نەمبەرەکان» بکەرەوە و وێنەکان بپشکنە. ٢٠ تراکی جیاواز بە بنەڕەت ٢٠ پارچەیە. ئەگەر کۆی ڕیزەکە ٢٠ بێت، لە «گۆڕینی پارچە و بۆکس» ٥ بۆکس دابنێ و دڵنیا بە ١٥ پارچە دەمێنێتەوە.
+
+٤. «پشتڕاستکردنەوە و ناردن» پوختەکە بۆ پۆرتاڵی هەر کڕیارێکی خاوەن هەژمار تۆمار دەکات. «پاشەکەوتکردن بۆ دواتر» و داخستنی پەنجەرە پوختە نانێرن. لە هەمان ئامێر و وێبگەڕ، بە هەمان ناونیشانی سایت و هەژماری ستاف، «سکانە چاوەڕوانەکان» بکەرەوە. لابردنی پشکنین لە ڕیزی ئامێر پارسێلی تۆمارکراو ناسڕێتەوە.
+
+٥. بۆ ئەو کڕیارانەی هێشتا پێویستیان بە واتسئەپە، دوای پشتڕاستکردنەوە «ناردن بۆ واتسەپ» بکەرەوە. کردنەوەی پەنجەرەکە خۆی هیچ نامەیەک نانێرێت.
+
+٦. لە واتساپی مۆبایل، ناوی گروپ کۆپی بکە. لە لیستی هاوبەشکردندا واتساپ هەڵبژێرە، بە ناوەکە بگەڕێ و کۆدی تەواو و ئەندامەکان بپشکنە. بۆ گروپی بەستراوەی فەرمی، وێنە و تراک نەمبەرەکان ببینە و «ناردن بۆ گروپ» دابگرە.
+
+٧. ئەگەر دۆخی نامە نادیارە، سەرەتا ناو گروپەکە بپشکنە. وەرگرتنی داواکاری لەلایەن واتساپەوە بەڵگەی گەیشتنی وێنەکە بە کڕیار نییە.
 
 ## Which groups can receive photos?
 
@@ -23,6 +31,12 @@
 5. Check an open Dubai line. The active group ID, sender and exact subject must match the saved binding. Where a customer number exists, that number in international format must appear in current WhatsApp membership. A mismatch cannot be overridden. If there is no number, an admin must check the actual members in WhatsApp, type the exact GC and approve the roster separately. The console displays only the last four digits when available. Hold approval if a member cannot be verified. A changed roster stops the send until reverified. Confirm consent and authorization for all recipients before enabling paid delivery.
 6. Enable `GC_WA_GROUP_MODE=send` only for a verified eligible sender. A single deliberate staff click submits the pending set sequentially while the panel remains open. Each image is a separate API message with the GC and tracking number in its caption. Only booked, matching Dubai photos from the selected line are eligible. Each request rechecks authorization, the line version and group membership. The service accepts JPEG and PNG up to 5 MB. The on-device share and PDF tools remain available for other formats. Up to 1,000 photos can be reviewed together. Reviews expire after an hour. Reopen a long batch to resume after rechecking its status.
 7. Confirm receipt with the intended test group before operational use. To stop new provider requests, unset group mode and reload staff views. An in-flight request may finish. Do not reset the delivery ledger or replay a timed-out send.
+
+## Dubai review release
+
+Deploy the compatible `cargo-loads` function with JWT verification before the staff build. This change uses the current schema. The encrypted draft stays on the receiving device with its operator. Preserve the review-aware function during a Pages rollback so older tabs cannot auto-confirm new sessions tagged `8dba`. Do not clear the browser’s site data to troubleshoot an outstanding draft.
+
+Run the staff function checks and the synthetic dashboard, receipt, offline and photo suites before publishing. Confirm that closing a scan, a reload and a failed preview never call the summary writer. Exercise WhatsApp with mocked sharing only.
 
 ## Recovery and checks
 

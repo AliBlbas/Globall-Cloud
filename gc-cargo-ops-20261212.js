@@ -22,7 +22,7 @@
 
   const K = () => window.gcCargoKit;
   const pending = () => window.gcScanJournal?.show();
-  const localState = journal => journal?.durable ? window.gcScanJournal.offline() : window.gcScanJournal?.unsafe();
+  const localState = journal => journal?.durable ? window.gcScanJournal.offline(journal.dubai) : window.gcScanJournal?.unsafe();
   const retryNote = journal => '<p translate="no" role="status">' + esc(localState(journal) || '') + '</p>';
   const esc = (v) => K().esc(v);
   const U = (v) => K().U(v);
@@ -1719,11 +1719,408 @@
     return carrier ? { code, carrier } : { code, skip: 'unknown' };
   }
 
+  const whoHtml = (c) => c ? (c.gc_code ? ltr(c.gc_code) + ' ' : '') + '<b translate="no" dir="auto">' + esc(c.name || '') + '</b>' : '';
+
+  function renderScanResults({ m, actor, load, sums, perLine, photographed, notes, unread, retry = null, again, lines = null }) {
+    const kit = K(), R = kit.routeOf(load);
+    const summaryEl = m.querySelector('[data-summary]');
+    const current = () => m.isConnected && window.gcStaffIdentity?.id === actor;
+    if (!current()) return;
+    summaryEl.hidden = false;
+    const blocks = [...perLine.keys()].map((id) => {
+      const x = sums.get(id) || { error: 'هێشتا نەنێردراوە', item: lines?.get(id) };
+      if (x.review) return '<div class="gl-dup gcb-unsent" role="alert" data-summary-issue>' + ltr(x.item?.gc_code || '') + ' <span>'
+        + (x.error === 'missing' ? 'ڕیزی بارەکە نەدۆزرایەوە. کورتەکە بپشکنە.' : 'ژمارەی پارسێلەکان لەگەڵ کورتەکە ناگونجێت.')
+        + '</span> <button type="button" class="btn small-btn" data-resend="' + esc(id) + '">ناردنەوەی کورتە</button></div>';
+      if (x.error) return '<div class="gl-dup gcb-unsent" role="alert">✕ کورتەی ' + esc(x.item?.gc_code || x.item?.customer_label || '') + ' نەنێردرا: ' + esc(x.error)
+        + ' <button type="button" class="btn small-btn" data-resend="' + esc(id) + '">↻ دووبارە ناردن</button></div>';
+      const c = x.customer, it = x.item || {};
+      const numbers = [...perLine.get(id)];
+      const message = window.gcCargoPhotos?.listText(x.whatsapp_text, numbers.map(tracking => ({ tracking }))) || x.whatsapp_text;
+      const photoCount = numbers.filter(code => photographed.has(code)).length;
+      const cartons = Number(it.boxes || 0) + Number(it.shared_cartons || 0);
+      const total = [cartons && num(cartons, 0) + ' کارتۆن', Number(it.pieces) && num(it.pieces, 0) + ' دانە'].filter(Boolean);
+      return '<div class="gl-done gcb-done"><div class="gl-done-head">✅ ' + U(num(x.parcels, 0)) + ' پارسێل تۆمارکرا · ' + (c ? whoHtml(c) : esc(it.customer_label || '')) + '</div>'
+        + '<div class="muted">' + esc(it.item_type || '') + (total.length ? ' · کۆی ئەم جۆرە لەم بارەدا · ' + esc(total.join(' · ')) : '')
+        + (x.notification?.queued ? ' · پوختەکە لە پۆرتاڵی کڕیار تۆمار کرا' : (c && !c.has_account ? ' · هەژماری پۆرتاڵی نییە' : '')) + '</div>'
+        + (it.gc_code && it.directory_customer_id && x.parcels ? '<button type="button" class="btn gcp-shortcut" data-pack-line="' + esc(id) + '"><span>خستنە ناو کارتۆن</span> ' + U(x.parcels) + '</button>' : '')
+        + (x.prealerts_waiting ? '<div class="gl-pre">📦 ' + U(x.prealerts_waiting) + ' تراکینگی پێشوەختەی ئەم کڕیارە هێشتا نەگەیشتوون.</div>' : '')
+        + (x.whatsapp_text ? '<div class="gl-wa">' + kit.waHtml(message) + '</div>'
+          + '<div class="actions"><button type="button" class="btn' + (R.origin === 'dubai' ? '' : ' primary') + '" data-share="' + esc(id) + '">ناردن بۆ واتسەپ' + (photoCount ? ' (' + photoCount + ' وێنە)' : '') + '</button><button type="button" class="btn" data-copy="' + esc(id) + '">کۆپی نووسین</button></div>' : '')
+        + '</div>';
+    });
+    summaryEl.innerHTML = blocks.join('') + (notes.length ? '<div class="gco-warn">' + notes.join('<br>') + '</div>' : '')
+      + unread
+      + '<div class="modal-foot"><button type="button" class="btn primary" data-again>📦 کڕیارێکی تر</button><button type="button" class="btn" data-close>داخستن</button></div>';
+    summaryEl.querySelectorAll('[data-pack-line]').forEach(b => b.addEventListener('click',() => {
+      if (!current()) return;
+      const id = b.dataset.packLine;
+      openPacking(id,[...perLine.get(id)]).catch(bad);
+    }));
+    summaryEl.querySelectorAll('[data-resend]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true; b.textContent = 'ناردن…';
+      if (current() && retry) await retry(b.dataset.resend);
+    }));
+    summaryEl.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', async () => {
+      if (!current()) return;
+      const x = sums.get(b.dataset.share); if (!x?.whatsapp_text) return;
+      const numbers = [...perLine.get(b.dataset.share)];
+      const selected = new Set(numbers.filter(n => photographed.has(n)));
+      const message = window.gcCargoPhotos?.listText(x.whatsapp_text, numbers.map(tracking => ({ tracking }))) || x.whatsapp_text;
+      if (selected.size && window.gcCargoPhotos) {
+        return window.gcCargoPhotos.share({ actor, source:x, item:x.item, customer:x.customer, text:message,
+          stage:'origin', origin:R.origin, select:selected });
+      }
+      if (!(await kit.shareFiles([], message)) && current()) window.open(kit.waLink(x.customer?.whatsapp_phone, message), '_blank', 'noopener');
+    }));
+    summaryEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
+      if (!current()) return;
+      const x = sums.get(b.dataset.copy);
+      if (x?.whatsapp_text) kit.copy(window.gcCargoPhotos?.listText(x.whatsapp_text,
+        [...perLine.get(b.dataset.copy)].map(tracking => ({ tracking }))) || x.whatsapp_text);
+    }));
+    summaryEl.querySelector('[data-again]').addEventListener('click', () => { if (current()) again(); });
+    const next = summaryEl.querySelector('[data-resend]') || summaryEl.querySelector('[data-again]');
+    next.focus({ preventScroll: true });
+    if (R.origin === 'dubai') m.querySelector('.gl-modal-body').scrollTop = 0;
+  }
+
+  const scanText = (ku, ar, en) => ({ ar, en })[window.GCLocale?.lang] || ku;
+  const startDubaiLabel = () => scanText('دەستپێکردنی سکانی دوبەی','بدء مسح دبي','Start Dubai scan');
+  async function startDubai() {
+    const kit=K(), actor=window.gcStaffIdentity?.id, state=kit.state;
+    if (!actor || !state.can?.origins?.includes('dubai')) return;
+    const choices=state.loads.filter(l=>l.origin==='dubai' && l.status==='receiving' && !l.registered_in_erbil);
+    if (choices.length===1) return bulkReceive(choices[0]);
+    const msg=choices.length ? scanText('بۆ کام بار سکان دەکەیت؟','لأي شحنة تريد المسح؟','Choose a receiving load') :
+      scanText('لە دوبەی هیچ بارێک ئێستا کاڵا وەرناگرێت. لە بەشی بارەکان بارێکی نوێ بکەرەوە.',
+        'لا توجد شحنة مفتوحة للاستلام في دبي. افتح شحنة جديدة من قسم الشحنات.',
+        'No Dubai load is receiving goods. Open a new load from Cargo.');
+    const m=kit.modal(startDubaiLabel(),'<div class="gcb-choices"><b translate="no">'+msg+'</b>'+
+      choices.map((l,i)=>'<button type="button" class="btn" data-dubai-load="'+i+'"><strong>'+ltr(l.load_code)+
+        '</strong> · '+esc(kit.MODE[l.mode]?.[3] || l.mode)+'</button>').join('')+'</div>');
+    m.querySelectorAll('[data-dubai-load]').forEach(b=>b.onclick=()=>{
+      if (m.isConnected && actor===window.gcStaffIdentity?.id) bulkReceive(choices[Number(b.dataset.dubaiLoad)]).catch(bad);
+    });
+  }
+  const reviewTitle = () => scanText('پشکنینی کۆتایی', 'المراجعة النهائية', 'Final review');
+  const laterLabel = () => scanText('پاشەکەوتکردن بۆ دواتر', 'حفظ لوقت لاحق', 'Save for later');
+  const checkAgain = () => scanText('پشکنینەوە', 'إعادة المراجعة', 'Review again');
+  const pendingNote = () => scanText('بۆ بەردەوامبوون لەم ئامێرە «سکانە چاوەڕوانەکان» بکەرەوە.',
+    'للمتابعة افتح «المسحات المعلّقة» على هذا الجهاز.', 'Resume from Pending scans on this device.');
+  // UUIDv8 application tag matches cargo-loads. Older open tabs cannot
+  // accidentally confirm one of these scans via the legacy summary action.
+  function reviewSession() {
+    const id = newSession();
+    return id.slice(0,14) + '8dba' + id.slice(18);
+  }
+
+  // The same component handles both the current scanner and an encrypted draft
+  // reopened after a reload. The review can never enqueue a receive operation.
+  function reviewDubai({ m, actor, session, rows, stats, acknowledge, edit = null, again, changed = null, durable, unread = '' }) {
+    const kit = K(), t = scanText;
+    const groups = new Map(), replies = new Map(), previews = new Map(), photographed = new Set();
+    for (const {item,form,dubai} of rows) {
+      if (!groups.has(item)) groups.set(item, { item_id:item, session, load_id:form.load_id, item_type:form.item_type,
+        gc_code:form.gc_code || null, customer_label:form.customer_label || null, directory_customer_id:dubai.directoryId || null, trackings:[] });
+      groups.get(item).trackings.push(form.tracking_number);
+      if (dubai.photographed) photographed.add(form.tracking_number);
+    }
+    const perLine = new Map([...groups].map(([id,g])=>[id,g.trackings]));
+    const title = m.querySelector('#glModalTitle');
+    const oldTitle = title.innerHTML;
+    const host = document.createElement('div');
+    host.className = 'gcb-review';
+    host.dataset.dubaiReview = '';
+    host.setAttribute('translate','no');
+    host.tabIndex = -1;
+    m.querySelector('[data-summary]').before(host);
+    const active = () => host.isConnected && actor && actor === window.gcStaffIdentity?.id;
+    let busy = '', attempted = false, error = '', writing = Promise.resolve();
+    let end;
+    const done = new Promise(resolve=>{end=resolve;});
+    const observer = new MutationObserver(() => { if (!m.isConnected) finish(); });
+    observer.observe(document.body, {childList:true});
+    function finish() {
+      observer.disconnect();
+      window.removeEventListener('gc:languagechange', paint);
+      host.remove();
+      title.removeAttribute('translate');
+      title.innerHTML = oldTitle;
+      // Do not release the journal lock ahead of a confirmed summary write.
+      end(writing);
+    }
+    function top() {
+      if (!active()) return;
+      host.focus({preventScroll:true});
+      m.querySelector('.gl-modal-body').scrollTop = 0;
+      m.querySelector('.gl-modal').scrollTop = 0;
+    }
+    function matches(x,g) {
+      const row=x?.item, c=x?.customer, load=x?.load;
+      const same = g.gc_code ? row?.gc_code===g.gc_code && c?.gc_code===g.gc_code &&
+        c.id && c.id===row.directory_customer_id && (!g.directory_customer_id || c.id===g.directory_customer_id) &&
+        typeof c.has_account==='boolean' : !row?.gc_code && !row?.directory_customer_id && !c && g.customer_label &&
+          row?.customer_label?.trim().toUpperCase()===g.customer_label.trim().toUpperCase();
+      const unique=new Set(g.trackings);
+      const photos=new Set(Array.isArray(x?.photo_trackings) ? x.photo_trackings : []);
+      return x?.ok===true && same && row?.id===g.item_id && row.updated_at && row.load_id===g.load_id &&
+        load?.id===g.load_id && load.origin==='dubai' && load.status==='receiving' &&
+        /^[0-9a-f]{64}$/.test(x.review_key) && [row.boxes,row.pieces].every(n=>Number.isSafeInteger(n) && n>=0) &&
+        unique.size===g.trackings.length && x.parcels===unique.size && Array.isArray(x.photo_trackings) &&
+        photos.size===x.photo_trackings.length && [...photos].every(code=>unique.has(code)) &&
+        g.trackings.every(code=>photos.has(code)===photographed.has(code));
+    }
+    // Only mount one small page of labels, including on thousand-photo scans.
+    const pageSize=20;
+    function showCodes(details, page=0) {
+      const id=details.closest('[data-review-line]').dataset.reviewLine;
+      const query=details.querySelector('[data-review-find]')?.value.trim().toUpperCase() || '';
+      const codes=groups.get(id).trackings.filter(n=>n.includes(query));
+      const start=page*pageSize;
+      const view=t('وێنە ببینە','عرض الصورة','View photo');
+      const list=details.querySelector('ol');
+      list.innerHTML=codes.slice(start,start+pageSize).map(code=>{
+        const photo=photographed.has(code);
+        const image=photo && previews.has(id) && !busy && !error && window.gcCargoPhotos?.panel;
+        return '<li>'+ltr(code)+(image ? '<button type="button" class="btn" data-review-image="'+esc(code)+
+          '" aria-label="'+view+' '+esc(code)+'">'+view+'</button>' :
+          '<span>'+(photo ? t('وێنە هەیە','مع صورة','Photo') : t('بێ وێنە','بلا صورة','No photo'))+'</span>')+'</li>';
+      }).join('') || '<li>'+t('ئەم تراکە نەدۆزرایەوە','لم يتم العثور على الرقم','No matching number')+'</li>';
+      list.scrollTop=0;
+      const nav=details.querySelector('.gcb-check-pages');
+      nav.innerHTML=codes.length<=pageSize ? '' : '<button type="button" class="btn" data-review-page="'+(page-1)+'"'+
+        (page ? '' : ' disabled')+'>'+t('پێشوو','السابق','Previous')+'</button><bdi dir="ltr">'+(start+1)+'–'+
+        Math.min(codes.length,start+pageSize)+' / '+codes.length+'</bdi><button type="button" class="btn" data-review-page="'+
+        (page+1)+'"'+(start+pageSize>=codes.length ? ' disabled':'')+'>'+t('دواتر','التالي','Next')+'</button>';
+    }
+    host.addEventListener('toggle', e=>{
+      if (e.target.matches('[data-review-codes]') && e.target.open) showCodes(e.target);
+    },true);
+    host.addEventListener('input', e=>{
+      if (e.target.matches('[data-review-find]')) showCodes(e.target.closest('details'));
+    });
+    async function viewLabel(id,code) {
+      const g=groups.get(id), x=previews.get(id);
+      if (!x || !g?.trackings.includes(code) || !x.photo_trackings.includes(code) || error || busy) return;
+      const panel=window.gcCargoPhotos?.panel?.(actor,code,
+        '<div class="gcb-proof"><strong>'+ (x.customer ? whoHtml(x.customer) : esc(x.item.customer_label))+
+        '</strong><p role="status">'+t('وێنەکە دەکرێتەوە…','جارٍ فتح الصورة…','Opening photo…')+'</p></div>');
+      if (!panel) return;
+      const valid=()=>panel.current() && active() && previews.get(id)===x;
+      const status=panel.wrap.querySelector('[role="status"]');
+      const failed=()=>{
+        if (valid()) status.textContent=t('وێنەکە نەکرایەوە. بگەڕێوە و دووبارە هەوڵ بدەرەوە.',
+          'تعذّر فتح الصورة. ارجع وحاول مجددًا.', 'Could not open photo. Go back and try again.');
+      };
+      try {
+        const file=await kit.post('review_receive',{...g,review_key:x.review_key,photo_tracking:code},actor);
+        if (!valid()) return;
+        if (file?.ok!==true || file.review_key!==x.review_key || file.item_id!==id ||
+            file.photo_tracking!==code || new URL(file.photo_url).protocol!=='https:') throw Error('photo');
+        const image=new Image();
+        image.alt=code;
+        image.referrerPolicy='no-referrer';
+        image.onload=()=>{ if (valid()) status.replaceWith(image); };
+        image.onerror=failed;
+        image.src=file.photo_url;
+      } catch (e) {
+        if (!valid()) return;
+        if (problem(e,'read')==='changed') {
+          panel.close(); error='changed'; previews.clear(); paint(); top();
+        } else failed();
+      }
+    }
+    function card(id, x) {
+      const row=x.item, customer=x.customer, load=x.load;
+      const codes=groups.get(id).trackings;
+      const approved=replies.has(id);
+      const name=customer ? whoHtml(customer) : '<bdi>'+esc(row.customer_label)+'</bdi>';
+      const split=!approved && !attempted && window.gcCargoPhotos?.splitButton?.(row,load);
+      const search=t('گەڕان بە تراک نەمبەر','ابحث برقم التتبع','Find tracking number');
+      const status=approved ? (x.notification?.queued ? t('پوختەکە لە پۆرتاڵ تۆمار کرا','حُفظ الملخص في البوابة','Portal notice saved') :
+        t('پشتڕاست کرایەوە','تم التأكيد','Confirmed')) :
+        customer?.has_account ? t('دوای پشتڕاستکردنەوە، پوختەکە بۆ پۆرتاڵی ئەم کڕیارە دەنێردرێت.',
+          'بعد التأكيد يُرسل الملخص إلى بوابة هذا العميل.', 'Confirmation sends a summary to this customer’s portal.') :
+          t('هەژماری پۆرتاڵی نییە. تەنها تۆمارەکە پشتڕاست دەکرێتەوە.',
+            'لا يوجد حساب في البوابة. سيتم تأكيد السجل فقط.', 'No portal account. Confirmation only records the review.');
+      return '<article class="gcb-check-card" data-review-line="'+esc(id)+'"><header><strong>'+name+'</strong><small>'+
+        t('بار','شحنة','Load')+' '+ltr(load.load_code)+' · <bdi>'+esc(row.item_type)+'</bdi></small></header>'+
+        '<div class="gcb-check-status'+(customer?.has_account ? ' linked' : '')+'">'+status+'</div>'+
+        '<details data-review-codes><summary>'+t('تراک نەمبەرەکان','أرقام التتبع','Tracking numbers')+' · '+U(codes.length)+' <span>'+
+        t('وێنە','صور','Photos')+' '+U(x.photo_trackings.length)+'</span></summary>'+
+        (codes.length>pageSize ? '<input class="field" data-review-find type="search" autocomplete="off" dir="auto" placeholder="'+search+'" aria-label="'+search+'">' : '')+
+        '<ol></ol><div class="gcb-check-pages"></div></details>'+
+        '<div class="gcb-check-totals"><span>'+t('کۆی ئەم جۆرە کاڵایە لەم بارەدا','إجمالي هذا النوع في الشحنة','This goods type in the entire load')+
+        '</span><strong><bdi data-review-boxes dir="ltr">'+(row.boxes+Number(row.shared_cartons || 0))+'</bdi> '+t('بۆکس','صناديق','boxes')+
+        ' · <bdi data-review-pieces dir="ltr">'+row.pieces+'</bdi> '+t('پارچە','قطع','pieces')+'</strong>'+(split || '')+'</div></article>';
+    }
+    function paint() {
+      if (!active()) return;
+      title.setAttribute('translate','no');
+      title.textContent=reviewTitle();
+      const metric = (key,label,n) => '<div><strong dir="ltr" data-review-'+key+'>'+n+'</strong><span>'+label+'</span></div>';
+      const checking=busy==='read', sending=busy==='send';
+      const verified=!busy && !error && groups.size && [...groups.keys()].every(id=>replies.has(id) || previews.has(id));
+      const linked=[...previews.values()].filter(x=>x.customer?.has_account).length;
+      const detail=[...groups.keys()].map(id=>{
+        const x=replies.get(id) || previews.get(id);
+        return x ? card(id,x) : '';
+      }).join('');
+      const issue=error==='changed' ? t('زانیاریی بار، کڕیار، وێنە یان تراک نەمبەرەکان ناگونجێن. دووبارە بیپشکنە.',
+        'تغيّرت الشحنة أو العميل أو الصور أو أرقام التتبع. راجعها مجددًا.', 'Load, customer, photos or tracking numbers changed. Review them again.') :
+        error==='send' ? t('ئەنجامی ناردن پشتڕاست نەکرایەوە. پێش هەوڵدانەوە دووبارە بیپشکنە.',
+          'تعذر تأكيد الإرسال. راجع مجددًا قبل المحاولة.', 'Sending was not confirmed. Review again before retrying.') :
+        t('نەتوانرا لە سێرڤەر بپشکنرێت. پەیوەندیی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەرەوە.',
+          'تعذرت المراجعة مع الخادم. تحقق من الاتصال وأعد المحاولة.', 'Could not verify with the server. Check your connection and retry.');
+      const waiting=checking ? t('پشکنین لەگەڵ سێرڤەر…','جارٍ التحقق مع الخادم…','Checking with the server…') :
+        t('پشتڕاست دەکرێتەوە…','جارٍ التأكيد…','Confirming…');
+      const sendText=linked ? t('پشتڕاستکردنەوە و ناردن','تأكيد وإرسال','Confirm and send') :
+        t('پشتڕاستکردنەوە','تأكيد السجل','Confirm receipt');
+      const d=stats.duplicates || 0;
+      const blocked=stats.omitted || 0;
+      host.innerHTML='<div class="gcb-check-head">'+t('ئەم جارەی سکان','جلسة المسح الحالية','This scan')+'</div>'+
+        '<div class="gcb-check-numbers">'+metric('parcels',t('تۆمارکراو','المسجل','Registered'),rows.length)+
+        metric('photos',t('وێنە','صور','Photos'),photographed.size)+
+        metric('trackings',t('تراکی جیاواز','تتبع فريد','Unique codes'),new Set(rows.map(r=>r.form.tracking_number)).size)+
+        metric('duplicates',t('دووبارە','مكرر','Duplicates'),d)+'</div>'+
+        (d || blocked ? '<div class="gcb-check-alert">'+t('لە ژمارەی تۆمارکراودا نەژمێردراون','مستبعد من العدد المسجل','Excluded from registered count')+
+          ' · '+U(d)+' '+t('دووبارە','مكرر','duplicates')+' · '+U(blocked)+' '+t('تۆمارنەکراو','غير مسجل','unregistered')+'</div>' : '')+
+        (groups.size>1 ? '<div class="gcb-check-alert">'+t('چەند کڕیارێک هەن. هەر کڕیارێک تەنها پوختەی خۆی وەردەگرێت.',
+          'يوجد أكثر من عميل. يستلم كل عميل ملخصه فقط.', 'Multiple customers. Each receives only their own summary.')+'</div>' : '')+
+        (error ? '<div class="gcb-check-alert" role="alert" data-review-issue>'+issue+'</div>' : '')+
+        (busy ? '<p role="status">'+waiting+'</p>' : '')+detail+unread+
+        '<div class="gcb-review-actions">'+(error ? '<button class="btn primary" type="button" data-review-reload>'+checkAgain()+'</button>' :
+          '<button class="btn primary" type="button" data-confirm-review'+(verified?'':' disabled')+'>'+(busy?waiting:sendText)+'</button>')+
+        (edit && !attempted ? '<button class="btn" type="button" data-review-edit>'+t('گەڕانەوە بۆ سکان','العودة للمسح','Back to scan')+'</button>' : '')+
+        '<button class="btn" type="button" data-save-review'+(sending || !durable() ? ' disabled' : '')+'>'+laterLabel()+'</button></div>'+
+        '<small class="gcb-later-note">'+(durable() ? pendingNote() :
+          t('پاشەکەوتکردن لەم ئامێرە بەردەست نییە. پێش پشتڕاستکردنەوە پەڕەکە دامەخە.',
+            'لا يمكن الحفظ على الجهاز. أبق الصفحة مفتوحة حتى التأكيد.', 'Device storage unavailable. Keep this page open until you confirm.'))+'</small>';
+      host.querySelectorAll('[data-split-line]').forEach(b=>{b.disabled=Boolean(busy || error);});
+      host.setAttribute('aria-busy',String(Boolean(busy)));
+    }
+    function problem(e, fallback) {
+      return e?.body?.code==='scan_changed' || [404,409].includes(e?.status) ? 'changed' : fallback;
+    }
+    async function read() {
+      if (busy || !active()) return;
+      error=''; busy='read'; previews.clear(); paint();
+      try {
+        if (navigator.onLine===false) throw Error('offline');
+        if (!groups.size || groups.size>rows.length || new Set(rows.map(r=>r.form.tracking_number)).size!==rows.length) {
+          error='changed'; return;
+        }
+        for (const [id,g] of groups) {
+          if (!active()) return;
+          if (replies.has(id)) continue;
+          const reply=await kit.post('review_receive',g,actor);
+          if (!active()) return;
+          if (!matches(reply,g)) { error='changed'; return; }
+          previews.set(id,reply);
+          changed?.(reply.item);
+        }
+      } catch(e) { error=problem(e,'read'); }
+      finally { busy=''; paint(); }
+    }
+    async function approve() {
+      if (busy || error || !active() || !previews.size || previews.size+replies.size!==groups.size) return;
+      busy='send'; attempted=true; paint();
+      const dismiss=m.querySelector('.modal-head [data-close]');
+      if (dismiss) dismiss.disabled=true;
+      try {
+        for (const [id,g] of groups) {
+          if (!active()) return;
+          if (replies.has(id)) continue;
+          const preview=previews.get(id);
+          const reply=await kit.post('receive_summary',{ ...g, review_key:preview.review_key },actor);
+          if (!matches(reply,g) || reply.review_key!==preview.review_key ||
+              Boolean(preview.customer?.has_account)!==reply.notification?.queued) {
+            error='send'; return;
+          }
+          replies.set(id,reply);
+          previews.delete(id);
+          // A confirmed portal notice cannot be undone by a local storage
+          // error. Never ask staff to send it again to clear the queue.
+          try { await acknowledge(id); }
+          catch {
+            if (active()) kit.toast(t('پشتڕاست کرایەوە. نەکرا لە ڕیزی ئامێر لاببرێت. دووبارە مەینێرە.',
+              'تم التأكيد وتعذرت إزالة السجل من قائمة الجهاز. لا تعد الإرسال.',
+              'Confirmed. Could not clear the device queue. Do not resend.'),'bad');
+          }
+        }
+      } catch(e) { error=problem(e,'send'); }
+      finally {
+        busy='';
+        if (dismiss) dismiss.disabled=false;
+        if (active() && replies.size===groups.size) {
+          const load=replies.values().next().value.load;
+          finish();
+          refreshLoad(load.id);
+          renderScanResults({m,actor,load,sums:replies,perLine,photographed,notes:[],unread,again:()=>again(load)});
+        } else if (active()) {
+          if (error==='changed' && !replies.size) attempted=false;
+          previews.clear();
+          paint(); top();
+        }
+      }
+    }
+    host.addEventListener('click', e=>{
+      const b=e.target.closest('button');
+      if (!b || b.disabled || !active() || m.querySelector('.gl-modal-body').hidden) return;
+      if (b.hasAttribute('data-review-page')) { showCodes(b.closest('details'),Number(b.dataset.reviewPage)); return; }
+      if (b.hasAttribute('data-review-image')) {
+        void viewLabel(b.closest('[data-review-line]').dataset.reviewLine,b.dataset.reviewImage); return;
+      }
+      if (b.hasAttribute('data-save-review') && busy!=='send' && durable()) { kit.closeModal(); return; }
+      if (b.hasAttribute('data-review-edit') && !attempted && edit) { finish(); edit(); return; }
+      if (busy) return;
+      if (b.hasAttribute('data-review-reload')) { void read(); return; }
+      if (b.hasAttribute('data-confirm-review')) { writing=approve(); return; }
+      const selected=previews.get(b.dataset.splitLine);
+      if (selected && !attempted && !error) window.gcCargoPhotos?.split({
+        actor, item:selected.item, load:selected.load, done:read, uncertain:read,
+      });
+    });
+    window.addEventListener('gc:languagechange', paint);
+    void read(); top();
+    return done;
+  }
+
+  function unreadCodes(rows) {
+    const flagged=rows.filter(r=>UNREAD[r.dubai?.unread]);
+    if (!flagged.length) return '';
+    return '<details class="gcb-list" data-list="unread"><summary>'+U(flagged.length)+' '+
+      esc(uiText('پارسێل تۆمارکران، بەڵام کۆدی سەر لیبڵەکەیان نەخوێندرایەوە'))+'</summary>'+
+      flagged.map(r=>'<div class="gcb-row"><span>'+ltr(r.form.tracking_number)+'</span><small>'+
+        esc(uiText(UNREAD[r.dubai.unread]))+'</small></div>').join('')+'</details>';
+  }
+
+  function resumeDubai(rows, acknowledge) {
+    const {owner:actor, session, form} = rows[0];
+    if (actor!==window.gcStaffIdentity?.id) return;
+    const m=K().modal(reviewTitle(),'<div data-summary hidden></div>',{wide:true});
+    // A draft may be the very first cargo screen after signing in. Refresh
+    // permissions and open loads before starting a different customer.
+    async function again(load) {
+      if (actor!==window.gcStaffIdentity?.id || !m.isConnected) return;
+      K().closeModal();
+      const opened=await window.gcStaffLoadTab('loads-dubai',true);
+      if (!opened || actor!==window.gcStaffIdentity?.id || K().view()?.dataset.gcView!=='loads-dubai') return;
+      const current=K().state.loads.find(l=>l.id===load.id && l.origin==='dubai' && !l.registered_in_erbil);
+      if (current) await bulkReceive(current,{type:form.item_type});
+    }
+    const stats=rows.find(r=>r.stats)?.stats || {};
+    return reviewDubai({m,actor,session,rows,acknowledge,durable:()=>true,stats,
+      unread:unreadCodes(rows),again:load=>again(load).catch(bad)});
+  }
+
   async function bulkReceive(load, preset = {}) {
     const kit = K();
     if (!load) return;
     const R = kit.routeOf(load), place = kit.oName(R.origin);
     const operator = window.gcStaffIdentity?.id;
+    const dubai = R.origin === 'dubai';
     if (!window.gcCargoPhotos?.snapshots) await kit.ensurePhotos?.();
     if (operator !== window.gcStaffIdentity?.id) return;
     if (!(kit.state.can?.origins || []).includes(R.origin)) { kit.toast('وەرگرتنی کاڵا لە ' + place + ' تەنها بۆ کارمەندانی کۆگای ' + place + 'یە.', 'bad'); return; }
@@ -1736,7 +2133,8 @@
     try { if (R.origin !== 'dubai' && localStorage.getItem(UNIT_KEY) === 'box') unit = 'box'; } catch { /* private mode */ }
     if (R.origin !== 'dubai' && (preset.unit === 'box' || preset.unit === 'piece')) unit = preset.unit;
     const m = kit.modal('📦 سکانی بەردەوام · بار ' + ltr(load.load_code) + ' · ' + esc(place),
-      '<div class="gcb" data-gcb>'
+      '<div class="gcb' + (dubai ? ' gcb-dubai' : '') + '" data-gcb>'
+      + (dubai ? '<div class="gcb-customer" data-current-customer hidden></div>' : '')
       + '<section class="gcb-setup" aria-label="کڕیار و جۆر">'
       + '<label class="gl-check gl-named"><input type="checkbox" data-nocode aria-controls="gcbLabel"' + (preset.nocode ? ' checked' : '') + '> کڕیاری بێ کۆد (کۆمپانیا یان ناوی دیکە)</label>'
       + '<div class="form-field"><label for="gcbGc">کۆدی کڕیار (GC) · هەموو پارسێلەکان بۆ ئەم کڕیارەن</label><div class="gco-inline">'
@@ -1767,7 +2165,9 @@
       + '<div class="gcb-lists" data-lists></div>'
       + '<div class="gco-log-wrap" hidden data-log-wrap><h4>پارسێلە تۆمارکراوەکان <span class="muted" data-log-count></span></h4><ol class="gco-log" data-log></ol></div>'
       + '<div data-bulk-split hidden></div>'
-      + '<div class="modal-foot"><button type="button" class="btn primary" data-finish>✓ تەواو · ناردنی کورتە بۆ کڕیار</button><button type="button" class="btn" data-close>داخستن</button></div>'
+      + '<div class="modal-foot"><button type="button" class="btn primary" data-finish>✓ تەواو · ناردنی کورتە بۆ کڕیار</button>'
+      + (dubai ? '<button type="button" class="btn" data-save-scan translate="no" hidden>'+laterLabel()+'</button>' : '')
+      + '<button type="button" class="btn" data-close>داخستن</button></div>'
       + '</div><div data-summary hidden></div>', { wide: true });
 
     const $ = (s) => m.querySelector(s);
@@ -1779,12 +2179,15 @@
 
     let customer = null, lookupSeq = 0, timer = 0, started = false, running = false, cam = null, finished = false, closed = false, count = 0;
     let fixed = null;            // { owner, type, unit, date }: set with the first parcel; every parcel is sent with these
-    const session = newSession();
+    const session = dubai ? reviewSession() : newSession();
+    const reviewRows = [], repeats = new Set();
+    let reviewing, approved = 0, omitted = 0;
+    const scanStats = () => ({ duplicates:new Set([...repeats, ...dup.keys()]).size, omitted:omitted + refused.size });
     const journal = window.gcScanJournal?.start(session,() => {
       if (!running && !closed && !finished) for (const {job,blocked} of [...failed.values()]) {
         if (!blocked) push({ ...job, retry:true });
       }
-    });
+    }, dubai ? String(load.load_code || '—') : null);
     const queue = [];            // { code, carrier, method, force, gc, retry } waiting for the server, in scan order
     const saved = new Map();     // code → { at, prealert }: received in this scan
     const dup = new Map();       // code → { parcel, ours }: received before
@@ -1818,15 +2221,26 @@
     const owner = () => fixed ? fixed.owner : nocode() ? (label() ? { name: label() } : null) : customer;
     const show = (html, cls) => { result.innerHTML = '<div class="gco-result ' + cls + '">' + html + '</div>'; };
     const camStatus = (html, tone) => { try { cam?.setStatus(html, tone); } catch { /* camera closed */ } };
-    const keepFocus = () => { if (m.isConnected && !cam && started && !finished) input.focus({ preventScroll: true }); };
-    const whoHtml = (c) => c ? (c.gc_code ? ltr(c.gc_code) + ' ' : '') + '<b translate="no" dir="auto">' + esc(c.name || '') + '</b>' : '';
+    const mobileCamera = () => dubai && window.matchMedia?.('(pointer: coarse)').matches && $('[data-live]');
+    const keepFocus = () => {
+      if (m.isConnected && !cam && started && !finished && !m.querySelector('.gcp-panel') && !mobileCamera()) input.focus({preventScroll:true});
+    };
 
     // ---- the customer, chosen once ----
     const showCustomer = (c, note = '') => {
       if (started) return owner();   // the scan has begun: its customer does not change
+      if (dubai && c && (c.is_active===false || !kit.intakeCode(c.gc_code) || kit.intakeCode(c.gc_code)!==kit.intakeCode(gc.value))) {
+        customer=null;
+        who.innerHTML='<span class="pill red">'+esc(kit.kuError('Scan customer changed'))+'</span>';
+        sync();
+        return null;
+      }
       customer = c || null;
       who.innerHTML = customer
-        ? whoHtml(customer) + (customer.has_account ? ' <span class="pill mint">کورتەیەک دەچێت بۆ پۆرتاڵ</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە؛ واتسەپ بەکاربهێنە</span>') + note
+        ? whoHtml(customer) + (dubai ? ' <span class="pill '+(customer.has_account?'mint':'warn')+'" translate="no">'+
+          (customer.has_account ? scanText('پۆرتاڵی چالاک','بوابة نشطة','Portal linked') :
+            scanText('هەژماری پۆرتاڵی نییە','لا يوجد حساب في البوابة','No portal account'))+'</span>' :
+          customer.has_account ? ' <span class="pill mint">کورتەیەک دەچێت بۆ پۆرتاڵ</span>' : ' <span class="pill warn">هەژماری پۆرتاڵی نییە؛ واتسەپ بەکاربهێنە</span>') + note
         : '<span class="pill red">ئەم کۆدە نەدۆزرایەوە</span>' + note;
       sync();
       return customer;
@@ -1884,19 +2298,22 @@
 
     // Ready to scan: a customer (or a typed name) and a goods type.
     function ready() { return Boolean(owner()) && Boolean(typeIn.value.trim()); }
+    const blockFinish = () => finished || (dubai &&
+      Boolean(queue.length || (!saved.size && !held.size && !photo.size && !failed.size)));
     function sync() {
       const ok = ready();
       if (!started) {
         $('[data-label-wrap]').hidden = !nocode();
         gc.hidden = gc.disabled = who.hidden = labelIn.required = nocode();
         $('label[for="gcbGc"]').hidden = $('[data-gc-hint]').hidden = nocode();
-        finishBtn.textContent = nocode() ? 'تەواو · ئامادەکردنی کورتە' : '✓ تەواو · ناردنی کورتە بۆ کڕیار';
+        if (dubai) finishBtn.setAttribute('translate','no');
+        finishBtn.textContent = dubai ? reviewTitle() : nocode() ? 'تەواو · ئامادەکردنی کورتە' : '✓ تەواو · ناردنی کورتە بۆ کڕیار';
       }
       updateHint();
       input.disabled = !ok || finished;
       m.querySelectorAll('[data-scan-form] button').forEach((b) => { b.disabled = !ok || finished; });
       input.placeholder = ok ? 'بارکۆدی پارسێل سکان بکە…' : nocode() ? 'ناوی کڕیار یان کۆمپانیا بنووسە.' : 'سەرەتا کۆدی کڕیار بنووسە…';
-      finishBtn.disabled = finished;
+      finishBtn.disabled = blockFinish();
       if (photo.size) drawQueue();
       // Finished: the summary is on its way or sent, so no control may add a parcel to it any more.
       if (finished) m.querySelectorAll('[data-queue] button, [data-lists] button').forEach((b) => { b.disabled = true; });
@@ -1909,6 +2326,13 @@
       started = true;
       [gc, nocodeBox, labelIn, typeIn, dateIn, ...m.querySelectorAll('input[name="gcbUnit"]'), $('[data-label-photo]'), $('[data-bulk-photo]')].forEach((x) => { if (x) x.disabled = true; });
       bulkEl.classList.add('gcb-started');
+      if (dubai) {
+        const heading=$('[data-current-customer]');
+        heading.innerHTML='<div>'+whoHtml(fixed.owner)+'</div><span><bdi translate="no">'+esc(fixed.type)+'</bdi> · '+
+          '<bdi translate="no">'+(unit==='box' ? scanText('هەر سکان 1 بۆکس','صندوق لكل مسح','1 box per scan') :
+            scanText('هەر سکان 1 پارچە','قطعة لكل مسح','1 piece per scan'))+'</bdi> · '+ltr(fixed.date)+'</span>';
+        heading.hidden=false;
+      }
     }
 
     // ---- the counter and the lists ----
@@ -1954,6 +2378,14 @@
       } });
     });
     function drawStats() {
+      if (dubai) {
+        const defer=$('[data-save-scan]');
+        defer.hidden=!started || finished || (!saved.size && !failed.size && !held.size);
+        defer.disabled=Boolean(queue.length || !journal?.durable || photo.size);
+        $('.gcb .modal-foot [data-close]').hidden=!defer.hidden && !defer.disabled;
+        finishBtn.disabled=blockFinish();
+        finishBtn.textContent=reviewTitle()+(count?' · '+count:'');
+      }
       // Offer the final totals once the queue has drained. Nothing is
       // rebooked, and the summary will read the saved mix from the server.
       splits.hidden = finished || closed || Boolean(queue.length || cam || m.inert) || !lines.size;
@@ -1973,12 +2405,17 @@
       if (photographed.size) parts.push('<span class="gcb-chip ok" data-image-count>' + U(photographed.size) + ' وێنەی تۆمارکراو</span>');
       if (queue.length) parts.push('<span class="gcb-chip">⏳ ' + U(queue.length) + ' دەنێردرێت</span>');
       if (held.size) parts.push('<span class="gcb-chip warn">⚠️ ' + U(held.size) + ' چاوەڕێی بڕیار</span>');
-      if (dup.size) parts.push('<span class="gcb-chip warn">↺ ' + U(dup.size) + ' پێشتر وەرگیراوە</span>');
+      const duplicates = dubai ? scanStats().duplicates : dup.size;
+      if (duplicates) parts.push('<span class="gcb-chip warn">↺ ' + U(duplicates) + ' پێشتر وەرگیراوە</span>');
       if (failed.size + refused.size) parts.push('<span class="gcb-chip bad">✕ ' + U(failed.size + refused.size) + ' تۆمار نەکرا</span>');
       if (skipped.size) parts.push('<span class="gcb-chip">⏭ ' + U(skipped.size) + ' بارکۆدی تر</span>');
       if (unread.size) parts.push('<span class="gcb-chip warn">' + U(unread.size) + ' کۆدی نەخوێندراو</span>');
       const line = [...lines.values()].pop();
-      if (line && !line.needsCounts) parts.push('<span class="gcb-chip ok">کۆی ڕیز: ' + U(num(line.boxes, 0)) + ' کارتۆن · ' + U(num(line.pieces, 0)) + ' دانە</span>');
+      if (dubai && photographed.size) parts.push('<span class="gcb-chip ok" translate="no">'+U(photographed.size)+' '+scanText('وێنە','صور','Photos')+'</span>');
+      if (line && !line.needsCounts && dubai) parts.push('<span class="gcb-chip ok" translate="no">'+
+        scanText('کۆی ڕیز','إجمالي السطر','Line total')+' · '+U(num(Number(line.boxes || 0)+Number(line.shared_cartons || 0),0))+' '+
+        scanText('بۆکس','صناديق','boxes')+' · '+U(num(line.pieces,0))+' '+scanText('پارچە','قطع','pieces')+'</span>');
+      else if (line && !line.needsCounts) parts.push('<span class="gcb-chip ok">کۆی ڕیز: ' + U(num(line.boxes, 0)) + ' کارتۆن · ' + U(num(line.pieces, 0)) + ' دانە</span>');
       stats.innerHTML = parts.join('');
       try { cam?.setCount(count + ' پارسێل' + (queue.length ? ' · ⏳' + queue.length : '') + (held.size ? ' · ⚠️' + held.size : '') + (failed.size ? ' · ✕' + failed.size : ''), queue[queue.length - 1]?.code); } catch { /* camera closed */ }
     }
@@ -2068,7 +2505,10 @@
         return false;
       }
       const code = c.code;
-      if (queue.some((q) => q.code === code)) return true;
+      if (queue.some((q) => q.code === code)) {
+        if (dubai) { repeats.add(code); drawStats(); }
+        return true;
+      }
       // Re-reading a locally queued waybill while offline must not
       // move it behind newer parcels or rewrite its original evidence.
       if (navigator.onLine === false && journal?.durable && failed.has(code)) {
@@ -2076,6 +2516,7 @@
         return true;
       }
       if (saved.has(code) || dup.has(code)) {
+        if (dubai) { repeats.add(code); drawStats(); }
         beep(false,'duplicate');
         const html = '<b>↺ ئەم پارسێلە پێشتر سکان کرا.</b> ' + ltr(code);
         show(html, 'warn'); camStatus(html, 'warn');
@@ -2104,7 +2545,14 @@
       job.form = receiptForm(job);
       if (job.file) job.form.set('photos', job.file, job.file.name);
       if (job.file || job.gc || job.force) shots?.add(job.code, job.file);
-      job.staged = journal?.stage(job.form);
+      const directoryId = job.gc ? null : fixed.owner.id || null;
+      if (dubai && directoryId) job.form.set('expected_customer_id',directoryId);
+      job.staged = journal?.stage(job.form, directoryId);
+      if (dubai) {
+        const form = Object.fromEntries(job.form);
+        delete form.photos;
+        job.review = { form, dubai:{ directoryId, photographed:Boolean(job.file) } };
+      }
       queue.push(job);
       drawQueue();
       pump();
@@ -2127,7 +2575,11 @@
             else journal?.schedule();
           } else if (saved.has(job.code)) {
             if (job.file) photographed.add(job.code);
-            await journal?.mark(job.code,'received',saved.get(job.code).item);
+            if (dubai) {
+              job.review.dubai.unread=unread.get(job.code);
+              reviewRows.push({ item:saved.get(job.code).item, ...job.review });
+            }
+            await journal?.mark(job.code,'received',saved.get(job.code).item,null,unread.get(job.code));
           }
           else if (!queue.slice(1).some(next => next.code === job.code)) await journal?.mark(job.code,closed ? 'review' : 'remove');
           queue.shift();
@@ -2439,7 +2891,13 @@
             }
           },
           onCode: (code, info) => checkedScan(code, info, 'camera', info.anchor, true),
-          onClose: () => { cam = null; m.inert = false; drawQueue(); drawLists(); keepFocus(); },
+          onClose: () => {
+            cam = null; m.inert = false; drawQueue(); drawLists(); keepFocus();
+            if (mobileCamera() && !closed && !finished && m.isConnected) {
+              $('[data-live]').focus({preventScroll:true});
+              if (started) m.querySelector('.gl-modal').scrollTop=0;
+            }
+          },
         });
         if (closed || finished || !m.isConnected) { ctl.stop(); return; }
         cam = ctl.el.isConnected ? ctl : null;
@@ -2456,6 +2914,7 @@
     const sending = new Set();   // line ids whose summary is on its way
     const unsent = () => [...perLine.keys()].filter((id) => !sending.has(id) && !sums.get(id)?.review && (!sums.has(id) || sums.get(id).error));
     async function sendSummaries(ids) {
+      if (dubai) return; // Dubai requires a fresh review and the explicit approval action.
       for (const id of ids) {
         if (sending.has(id) || !perLine.has(id)) continue;
         sending.add(id);
@@ -2483,10 +2942,25 @@
         finally { sending.delete(id); }
       }
     }
-    // The dialog was closed: what is still unsent goes out in the background, tried again twice.
+    // Closing a Dubai receipt saves the review only. Other origins keep their existing retries.
     let quiet = false;
     async function finishQuietly() {
       if (quiet || sending.size) return;
+      if (dubai) {
+        quiet = true;
+        await reviewing;
+        if (approved < perLine.size) await journal?.remember?.(scanStats());
+        await journal?.close();
+        if (actor !== window.gcStaffIdentity?.id) return;
+        if (saved.size) refreshLoad(load.id);
+        if (approved < perLine.size || failed.size || held.size) {
+          if (journal?.durable) kit.toast(pendingNote());
+          else kit.toast(scanText('پشکنین لەم ئامێرە پاشەکەوت نەکرا. ڕیزی کڕیار لە بارەکەدا بپشکنە.',
+            'تعذّر حفظ المراجعة على الجهاز. تحقق من سجل العميل في الشحنة.',
+            'Review was not saved on this device. Check the customer’s load line.'),'bad');
+        }
+        return;
+      }
       if (journal?.durable && (failed.size || held.size)) {
         kit.toast(held.size ? window.gcScanJournal.changed() : localState(journal),'bad');
         await journal.close();
@@ -2508,10 +2982,34 @@
         ? ' پارسێل تۆمارکرا؛ کورتەیەک بۆ کڕیار نێردرا.' : ' پارسێل تۆمارکرا'));
       refreshLoad(load.id);
     }
+    $('[data-save-scan]')?.addEventListener('click', () => {
+      if (!finished && !queue.length && !photo.size && journal?.durable) kit.closeModal();
+    });
+    function finalReview() {
+      const stats = scanStats();
+      journal?.remember?.(stats);
+      bulkEl.hidden=true;
+      reviewing = reviewDubai({m,actor,session,rows:reviewRows,stats,unread:unreadCodes(reviewRows),
+        durable:()=>Boolean(journal?.durable),
+        changed:row=>lines.set(String(row.id),row),
+        acknowledge:async id=>{ await journal?.summarized(id); approved++; },
+        again:nextCustomer, edit:()=>{
+          bulkEl.hidden=false;
+          finished=false;
+          sync(); drawQueue(); drawLists();
+          (mobileCamera() || input).focus();
+        },
+      });
+    }
     let decidingFinish = false;
     finishBtn.addEventListener('click', async () => {
       if (closed || finished || decidingFinish) return;
       if (queue.length) { kit.toast('چاوەڕێ بکە تا ' + queue.length + ' پارسێلی ماوە دەنێردرێن.', 'bad'); return; }
+      if (dubai && failed.size) {
+        kit.toast(scanText('سەرەتا سکانە چاوەڕوانەکان یەکلایی بکەوە یان بۆ دواتر پاشەکەوتی بکە.',
+          'عالج المسحات المعلقة أولاً أو احفظها لوقت لاحق.', 'Resolve pending scans first or save them for later.'),'bad');
+        qEl.scrollIntoView({ block:'center' }); return;
+      }
       if (failed.size && journal?.durable) { kit.closeModal(); return; }
       if (held.size || photo.size) {
         if (!reader()?.confirmFinish) {
@@ -2535,9 +3033,11 @@
       }
       try { cam?.stop(); } catch { /* already closed */ }
       for (const code of held.keys()) journal?.mark(code,'remove');
+      if (dubai) { omitted+=held.size+photo.size; photo.clear(); }
       held.clear();
       if (!saved.size) { kit.closeModal(); return; }
       finished = true; sync();
+      if (dubai) { finalReview(); return; }
       finishBtn.disabled = true; finishBtn.textContent = 'ناردنی کورتە…';
       await sendSummaries(unsent());
       refreshLoad(load.id);
@@ -2546,64 +3046,21 @@
     });
     function drawSummary() {
       bulkEl.hidden = true;
-      summaryEl.hidden = false;
-      const blocks = [...perLine.keys()].map((id) => {
-        const x = sums.get(id) || { error: 'هێشتا نەنێردراوە', item: lines.get(id) };
-        if (x.review) return '<div class="gl-dup gcb-unsent" role="alert" data-summary-issue>' + ltr(x.item?.gc_code || '') + ' <span>'
-          + (x.error === 'missing' ? 'ڕیزی بارەکە نەدۆزرایەوە. کورتەکە بپشکنە.' : 'ژمارەی پارسێلەکان لەگەڵ کورتەکە ناگونجێت.')
-          + '</span> <button type="button" class="btn small-btn" data-resend="' + esc(id) + '">ناردنەوەی کورتە</button></div>';
-        if (x.error) return '<div class="gl-dup gcb-unsent" role="alert">✕ کورتەی ' + esc(x.item?.gc_code || x.item?.customer_label || '') + ' نەنێردرا: ' + esc(x.error)
-          + ' <button type="button" class="btn small-btn" data-resend="' + esc(id) + '">↻ دووبارە ناردن</button></div>';
-        const c = x.customer, it = x.item || {};
-        const numbers = [...perLine.get(id)];
-        const message = window.gcCargoPhotos?.listText(x.whatsapp_text, numbers.map(tracking => ({ tracking }))) || x.whatsapp_text;
-        const photoCount = numbers.filter(code => photographed.has(code)).length;
-        const cartons = Number(it.boxes || 0) + Number(it.shared_cartons || 0);
-        const total = [cartons && num(cartons, 0) + ' کارتۆن', Number(it.pieces) && num(it.pieces, 0) + ' دانە'].filter(Boolean);
-        return '<div class="gl-done gcb-done"><div class="gl-done-head">✅ ' + U(num(x.parcels, 0)) + ' پارسێل تۆمارکرا · ' + (c ? whoHtml(c) : esc(it.customer_label || '')) + '</div>'
-          + '<div class="muted">' + esc(it.item_type || '') + (total.length ? ' · کۆی ئەم جۆرە لەم بارەدا · ' + esc(total.join(' · ')) : '')
-          + (x.notification?.queued ? ' · پوختەکە لە پۆرتاڵی کڕیار تۆمار کرا' : (c && !c.has_account ? ' · هەژماری پۆرتاڵی نییە' : '')) + '</div>'
-          + (it.gc_code && it.directory_customer_id && x.parcels ? '<button type="button" class="btn gcp-shortcut" data-pack-line="' + esc(id) + '"><span>خستنە ناو کارتۆن</span> ' + U(x.parcels) + '</button>' : '')
-          + (x.prealerts_waiting ? '<div class="gl-pre">📦 ' + U(x.prealerts_waiting) + ' تراکینگی پێشوەختەی ئەم کڕیارە هێشتا نەگەیشتوون.</div>' : '')
-          + (x.whatsapp_text ? '<div class="gl-wa">' + kit.waHtml(message) + '</div>'
-            + '<div class="actions"><button type="button" class="btn primary" data-share="' + esc(id) + '">ناردن بۆ واتسەپ' + (photoCount ? ' (' + photoCount + ' وێنە)' : '') + '</button><button type="button" class="btn" data-copy="' + esc(id) + '">کۆپی نووسین</button></div>' : '')
-          + '</div>';
-      });
-      const notes = [held.size && '⚠️ ' + U(held.size) + ' پارسێل بێ بڕیار مانەوە و تۆمار نەکران.', failed.size && '✕ ' + U(failed.size) + ' پارسێل نەگەیشتنە سێرڤەر؛ دووبارە سکانیان بکە.',
+      renderScanResults({ m, actor, load, sums, perLine, photographed, lines, notes: scanNotes(), unread:unreadList(), again:nextCustomer,
+        retry: async id => {
+          await sendSummaries([id]);
+          if (m.isConnected) drawSummary(); else finishQuietly();
+        } });
+    }
+    function nextCustomer() {
+      bulkReceive(load, { type: fixed?.type || typeIn.value.trim(), unit: fixed?.unit || unit, date: fixed?.date || dateIn.value }).catch(bad);
+    }
+    function scanNotes() {
+      return [held.size && '⚠️ ' + U(held.size) + ' پارسێل بێ بڕیار مانەوە و تۆمار نەکران.', failed.size && '✕ ' + U(failed.size) + ' پارسێل نەگەیشتنە سێرڤەر؛ دووبارە سکانیان بکە.',
         refused.size && '✕ ' + U(refused.size) + ' پارسێل وەرنەگیران.', dup.size && '↺ ' + U(dup.size) + ' پارسێل پێشتر وەرگیرابوون.'].filter(Boolean);
-      summaryEl.innerHTML = blocks.join('') + (notes.length ? '<div class="gco-warn">' + notes.join('<br>') + '</div>' : '')
-        + unreadList()
-        + '<div class="modal-foot"><button type="button" class="btn primary" data-again>📦 کڕیارێکی تر</button><button type="button" class="btn" data-close>داخستن</button></div>';
-      summaryEl.querySelectorAll('[data-pack-line]').forEach(b => b.addEventListener('click',() => {
-        const id = b.dataset.packLine;
-        openPacking(id,[...perLine.get(id)]).catch(bad);
-      }));
-      summaryEl.querySelectorAll('[data-resend]').forEach((b) => b.addEventListener('click', async () => {
-        b.disabled = true; b.textContent = 'ناردن…';
-        await sendSummaries([b.dataset.resend]);
-        if (m.isConnected) drawSummary(); else finishQuietly();
-      }));
-      summaryEl.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', async () => {
-        const x = sums.get(b.dataset.share); if (!x?.whatsapp_text) return;
-        const numbers = [...perLine.get(b.dataset.share)];
-        const selected = new Set(numbers.filter(n => photographed.has(n)));
-        const message = window.gcCargoPhotos?.listText(x.whatsapp_text, numbers.map(tracking => ({ tracking }))) || x.whatsapp_text;
-        if (selected.size && window.gcCargoPhotos) {
-          return window.gcCargoPhotos.share({ actor, source:x, item:x.item, customer:x.customer, text:message,
-            stage:'origin', origin:R.origin, select:selected });
-        }
-        if (!(await kit.shareFiles([], message))) window.open(kit.waLink(x.customer?.whatsapp_phone, message), '_blank', 'noopener');
-      }));
-      summaryEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
-        const x = sums.get(b.dataset.copy);
-        if (x?.whatsapp_text) kit.copy(window.gcCargoPhotos?.listText(x.whatsapp_text,
-          [...perLine.get(b.dataset.copy)].map(tracking => ({ tracking }))) || x.whatsapp_text);
-      }));
-      summaryEl.querySelector('[data-again]').addEventListener('click', () => bulkReceive(load, { type: fixed?.type || typeIn.value.trim(), unit: fixed?.unit || unit, date: fixed?.date || dateIn.value }).catch(bad));
-      (summaryEl.querySelector('[data-resend]') || summaryEl.querySelector('[data-again]')).focus();
     }
 
-    // When the dialog closes: stop the camera; scans still on their way finish, then what is unsent goes out.
+    // Let outstanding receipts finish. Closing a Dubai scan never approves a notice.
     const observer = new MutationObserver(() => {
       if (document.getElementById('glModal') === m) return;
       observer.disconnect();
@@ -3551,5 +4008,5 @@
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc,null,tr,true).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
-  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, newSession, receiptList, erbilOwner, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerInput, scannerCharacter: KEY_CHAR, weigh, weighLeft, typedNumber });
+  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, resumeDubai, startDubai, startDubaiLabel, newSession, receiptList, erbilOwner, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerInput, scannerCharacter: KEY_CHAR, weigh, weighLeft, typedNumber });
 })();

@@ -27,9 +27,13 @@ const overrides = {
     const result = cargoLoadsMock(url, req);
     if (req.method() === 'POST' && req.headers()['content-type']?.startsWith('application/json')) {
       const { action, data } = req.postDataJSON();
-      if (action === 'receive_summary') {
-        summaries.push(data.trackings);
-        return { ...result, parcels: data.trackings.length };
+      if (action === 'receive_summary' || action === 'review_receive') {
+        if (action==='receive_summary') summaries.push(data.trackings);
+        const customer={...sampleCustomer,id:data.gc_code,gc_code:data.gc_code,has_account:true};
+        return { ...result, parcels:data.trackings.length, customer, review_key:'3'.repeat(64),
+          notification:{linked:true,queued:true}, photo_trackings:data.trackings.filter(code=>posts.findLast(p=>p.code===code)?.sentImage),
+          item:{...result.item, id:data.item_id, load_id:data.load_id, gc_code:data.gc_code,
+            directory_customer_id:customer.id,updated_at:'verified'} };
       }
     }
     return result;
@@ -553,6 +557,7 @@ try {
   }
   assert.equal(await unread.locator('.gcb-row').count(), 3);
   await page.locator('#glModal [data-finish]').click();
+  await page.locator('#glModal [data-confirm-review]:enabled').click();
   const kept = page.locator('#glModal [data-summary] [data-list="unread"]');
   await kept.waitFor();
   assert.equal(await kept.locator('.gcb-row').count(), 3, 'the list is still there after the scan');
@@ -758,12 +763,16 @@ try {
   console.log('✓ A fresh match settles a missing read, preserves conflicting evidence and never approves a waiting neighbour');
 
   // The same GC as the selected customer on a 49-series waybill
-  // completes a normal single receipt with its photo, without a dialog.
+  // fills in the single receipt with its photo, ready for the staff review.
   await page.locator('[data-receive]').first().click();
   await page.locator('#glGc').fill('GC-244');
   await page.waitForFunction(() => document.querySelector('.gl-customer')?.textContent.includes('GC-244'));
   await label('49900000000155', 'GC - 244', { turn: -7 });
+  const beforeSingle=posts.length;
   await upload('#glModal [data-scan]');
+  await page.locator('#glModal [data-dubai-receipt]').filter({hasText:'49900000000155'}).waitFor();
+  assert.equal(posts.length,beforeSingle);
+  await page.locator('#glModal .gl-submit:enabled').click();
   await page.locator('#glModal .gl-done').waitFor();
   assert.equal(await dialog.count(), 0);
   assert.deepEqual(posts.at(-1), { code: '49900000000155', owner: 'GC-244', observed: 'GC-244', reason: 'match',

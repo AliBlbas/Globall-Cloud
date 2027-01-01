@@ -746,6 +746,18 @@
     display:grid!important; gap:var(--ws-gap)!important; grid-template-columns:minmax(0,1fr)!important;
   }
   .ws-staff .ws-stats { grid-template-columns:repeat(4,minmax(0,1fr))!important }
+  .ws-staff .ws-dubai {display:flex;gap:10px;flex-wrap:wrap;align-items:stretch}
+  .ws-staff .ws-dubai button {
+    display:flex!important; flex:1 1 225px; align-items:center; justify-content:center; gap:10px;
+    min-height:52px!important; padding:10px!important; border-radius:14px!important;
+    line-height:1.5!important; font-size:16px!important; font-weight:800!important; cursor:pointer;
+    color:var(--ws-text)!important; border:1px solid var(--ws-line)!important; background:var(--ws-panel)!important;
+  }
+  .ws-staff .ws-dubai [data-ws-dubai] {
+    color:#042638!important; background:linear-gradient(115deg,#5af0d7,#3ed3dd)!important; border:0!important;
+  }
+  .ws-staff .ws-dubai [data-pending-count="0"] {display:none!important}
+  .ws-staff .ws-dubai .ws-icon {width:23px!important;height:23px!important;flex:none}
   .ws-staff .ws-focus { grid-template-columns:minmax(0,1.85fr) minmax(275px,1fr)!important; align-items:stretch!important }
   .ws-staff .ws-stat {
     display:grid!important; grid-template-columns:42px minmax(0,1fr)!important; grid-template-rows:auto auto!important;
