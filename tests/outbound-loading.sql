@@ -3,6 +3,8 @@
 \ir ../supabase/migrations/20261221012818_dispatch_verification.sql
 \ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
 \ir ../supabase/migrations/20261224193959_departure_with_reason.sql
+\ir ../supabase/migrations/20261221020944_erbil_receipt_manifest.sql
+\ir ../supabase/migrations/20270101215437_pieces_have_their_own_codes.sql
 create function fixture.scan(n integer,x integer,w integer default 3,v integer default 1)
 returns jsonb language sql as $$
  select public.gc_check_loading_v1(fixture.id(n),fixture.id(w),v,'JTE3000000'||lpad(x::text,4,'0'),null)
@@ -138,6 +140,12 @@ set local role authenticated;
 select fixture.denied($x$select fixture.send(90,30,'the truck already left')$x$,'42501','no direct departure for a signed-in account');
 set local role service_role;
 select fixture.check_ok(public.gc_loading_balance_v1(fixture.id(90)) @> '{"problems":0,"expected":5}','1 box and 4 pieces are exactly 5 labels, not extra ones');
+-- The pieces of one step can share a code, so there are often fewer codes than boxes and pieces.
+update public.cargo_load_items set pieces=40 where id=fixture.id(94);
+select fixture.check_ok(public.gc_loading_balance_v1(fixture.id(90)) @> '{"problems":0,"expected":5}','5 codes for 1 box and 40 pieces are no problem');
+update public.cargo_load_items set pieces=3 where id=fixture.id(94);
+select fixture.check_ok(public.gc_loading_balance_v1(fixture.id(90)) @> '{"problems":1,"ready":false}','5 codes for 1 box and 3 pieces are one too many');
+update public.cargo_load_items set pieces=4 where id=fixture.id(94);
 select fixture.check_ok(fixture.scan(90,701)->>'result'='loaded' and fixture.scan(90,702)->>'result'='loaded','two units scanned');
 select fixture.denied('select fixture.ship(90,30)','gc_loading_incomplete','a manager without a reason still needs every scan');
 select fixture.denied($x$select fixture.send(90,3,'the truck already left')$x$,'gc_forbidden','a warehouse account cannot send with a reason');

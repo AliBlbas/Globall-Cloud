@@ -1159,20 +1159,27 @@ async function itemDetail(admin: any, can: Caps, id: string, withLinks = false) 
 async function rateCoverage(admin: any, can: Caps) {
   const origins = can.money ? ALL_ORIGINS : can.origins
   if (!origins.length) throw forbidden()
-  const countTypes = async (table: 'cargo_rate_card' | 'gc_rate_cards') => {
-    const { data, count, error } = await admin.from(table).select('origin,mode', { count:'exact' })
-      .in('origin', origins).eq('is_active', true)
+  const today = new Date().toISOString().slice(0, 10)
+  const countTypes = async (list: any, keyOf: (row: any) => string) => {
+    const { data, count, error } = await list.eq('is_active', true)
     if (error) throw error
     if (!Array.isArray(data) || count !== data.length) throw new Fail(503, 'Refresh the price list.', { code:'rate_list_incomplete' })
     const totals = new Map<string,number>()
-    for (const {origin,mode} of data) {
-      const key = origin + '/' + mode
+    for (const row of data) {
+      const key = keyOf(row)
       totals.set(key, (totals.get(key) ?? 0) + 1)
     }
     return totals
   }
   const [tariffs, estimates] = await Promise.all([
-    countTypes('cargo_rate_card'), can.money ? countTypes('gc_rate_cards') : null,
+    countTypes(admin.from('cargo_rate_card').select('origin,mode', { count:'exact' }).in('origin', origins), row => row.origin + '/' + row.mode),
+    // The list customers are quoted from. A quote takes only a price in force today,
+    // and it also finds older prices written China, UAE or US.
+    can.money ? countTypes(admin.from('pricing_rates').select('origin_key,transport_mode,effective_from,effective_to', { count:'exact' }).ilike('destination_key', 'erbil'), row => {
+      if ((row.effective_from ?? today) > today || (row.effective_to ?? today) < today) return ''
+      const origin = String(row.origin_key).toLowerCase()
+      return (origin === 'uae' ? 'dubai' : origin === 'us' ? 'usa' : origin) + '/' + String(row.transport_mode).toLowerCase()
+    }) : null,
   ])
   return origins.flatMap(origin => ROUTES[origin].map(mode => {
     const key = origin + '/' + mode

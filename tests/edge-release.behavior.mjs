@@ -28,6 +28,88 @@ assert.equal(limited.body.transactions[0].id,'tx')
 for(const k of ['customers','company_costs','summary','exchange_rate_usd_iqd'])assert.equal(limited.body[k],undefined)
 assert.equal((await hub.get('?kind=finance','warehouse_uae')).status,403)
 assert.equal((await hub.get('?kind=profile','off')).status,403)
+// The live price list kept its first columns, and four of them need a value.
+fixtures.__columns={pricing_rates:Object.fromEntries([
+  ...['origin','transport_type','item_category','price_usd'].map(name=>[name,true]),
+  ...['id','destination','estimated_days','updated_at','rate_key','origin_key','destination_key','transport_mode','product_type',
+    'unit','amount','currency','transit_min_days','transit_max_days','effective_from','effective_to','is_active','notes',
+    'created_by','updated_by','created_at'].map(name=>[name,false]),
+])}
+fixtures.pricing_rates=[
+  {product_type:'Battery',rate_key:'china_erbil_air_battery'},
+  {product_type:'AirPods & Perfume',rate_key:'china_erbil_air_an_older_name'},
+  {product_type:'Screen',rate_key:'china_erbil_air_screen',is_active:false},
+  {product_type:'Toys',rate_key:'china_erbil_air_toys',effective_to:'2026-10-01'},
+  {product_type:'Books',rate_key:'china_erbil_sea_books',transport_mode:'sea'},
+  // Older rows keep the names they were first written with.
+  {product_type:'Laptops',rate_key:'an_older_name',origin_key:'China',destination_key:'Erbil',transport_mode:'Air'},
+  {product_type:'Clothes',rate_key:'another_older_name',origin_key:'UAE',destination_key:'ERBIL',transport_mode:'land'},
+].map(row=>({origin_key:'china',destination_key:'erbil',transport_mode:'air',is_active:true,...row}))
+const price=(data,role='admin')=>hub({action:'pricing_create',data:{origin_key:'china',destination_key:'erbil',
+  transport_mode:'air',product_type:'Shoes',unit:'kg',amount:'3.20',transit_min_days:3,transit_max_days:5,notes:'',price_usd:'3.20',...data}},role)
+const savedPrices=()=>fixtures.__writes.filter(w=>w.table==='pricing_rates').map(w=>w.v)
+{
+  const {status,body}=await price({})
+  assert.equal(status,200,JSON.stringify(body))
+  assert.equal(body.rate.id,'new-pricing_rates')
+  const [row]=savedPrices()
+  // Both generations of columns say the same.
+  assert.deepEqual([row.origin,row.destination,row.transport_type,row.item_category,row.price_usd,row.estimated_days],
+    ['china','erbil','air','Shoes',3.2,'3-5 days'])
+  assert.deepEqual([row.origin_key,row.destination_key,row.transport_mode,row.product_type,row.amount,row.currency,row.unit],
+    ['china','erbil','air','Shoes',3.2,'USD','kg'])
+  assert.deepEqual([row.rate_key,row.is_active,row.created_by,row.effective_from],
+    ['china_erbil_air_shoes',true,'admin',new Date().toISOString().slice(0,10)])
+  assert.ok(fixtures.__writes.some(w=>w.table==='staff_activity_log'&&w.v.action==='pricing.create'))
+}
+// People write a place in their own words. The price must reach the same route.
+for(const [typed,key] of [['Dubai ','dubai'],['UAE','dubai'],['دوبەی','dubai'],['چین','china'],['CHINA','china'],['ئەمریکا','usa'],['Turkey','turkey']]){
+  fixtures.__writes.length=0
+  assert.equal((await price({origin_key:typed,destination_key:'هەولێر'})).status,200,typed)
+  assert.deepEqual([savedPrices()[0].origin_key,savedPrices()[0].destination_key],[key,'erbil'],typed)
+}
+// Goods named in Kurdish or Arabic need their own key as well.
+{
+  fixtures.__writes.length=0
+  for(const product_type of ['پێڵاو','جلوبەرگ','پێڵاو'])assert.equal((await price({product_type})).status,200)
+  const keys=savedPrices().map(row=>row.rate_key)
+  assert.ok(keys.every(key=>/^china_erbil_air_[a-z0-9_]+$/.test(key)),keys.join())
+  assert.ok(keys[0]!==keys[1]&&keys[0]===keys[2],keys.join())
+}
+// One price at a time for the same goods on the same route.
+{
+  fixtures.__writes.length=0
+  for(const product_type of ['Battery',' battery','airpods &  PERFUME']){
+    const again=await price({product_type})
+    assert.equal(again.status,409,product_type)
+    assert.match(again.body.error,/already has a price/)
+  }
+  assert.equal((await price({product_type:'laptops'})).status,409)
+  assert.equal((await price({product_type:'clothes',origin_key:'Dubai',transport_mode:'land'})).status,409)
+  assert.equal(savedPrices().length,0)
+  for(const product_type of ['Screen','Toys','Books'])assert.equal((await price({product_type})).status,200,product_type+' has no price in force')
+}
+for(const [wrong,data] of Object.entries({
+  'no place':{origin_key:' '},'no goods':{product_type:''},'no amount':{amount:''},'text':{amount:'abc'},'negative':{amount:-1},
+  'too much':{amount:1e10},'transport':{transport_mode:'rocket'},'unit':{unit:'box'},'currency':{currency:'EUR'},
+  'part of a day':{transit_min_days:1.5},'negative days':{transit_min_days:-1},'days the wrong way round':{transit_min_days:9},
+})){
+  fixtures.__writes.length=0
+  const refused=await price(data)
+  assert.deepEqual([refused.status,savedPrices().length],[400,0],wrong)
+}
+for(const role of ['finance','warehouse_uae','driver'])assert.equal((await price({},role)).status,403,role)
+// What the database says stays in the server log. Staff read a sentence, not "[object Object]".
+{
+  const log=console.error,lines=[];console.error=(...x)=>lines.push(x.join(' '))
+  fixtures.__insertErrors={pricing_rates:[{code:'23502',message:'null value in column "origin"'}]}
+  const failed=await price({})
+  console.error=log
+  assert.equal(failed.status,500)
+  assert.doesNotMatch(failed.body.error,/object|column/)
+  assert.ok(lines.some(line=>line.includes('23502')))
+}
+delete fixtures.__columns;delete fixtures.__insertErrors;fixtures.__writes.length=0
 const api=await edgeFunction('staff-production-api')
 assert.equal((await api.get('?kind=profile','admin')).body.staff.role,'admin')
 assert.equal((await api.get('?kind=shipments','admin')).body.items.length,2)

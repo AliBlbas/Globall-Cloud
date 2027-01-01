@@ -798,8 +798,8 @@
   }
 
   const coverageFailed = 'نرخی ڕێگاکە نەپشکنرا. پێش دیاریکردنی کرێ، نرخەکان بپشکنە.';
-  const noTariff = 'ئەم ڕێگایە نرخی کارگۆی نییە. بۆ دیاریکردنی نرخی کڕیار و کرێی گواستنەوە پەیوەندی بە دارایی بکە.';
-  const estimateOnly = 'نرخی خەمڵاندن هەیە، بەڵام نرخی کارگۆ دانەنراوە.';
+  const noTariff = 'ئەم ڕێگایە نرخی باری نییە. بۆ دیاریکردنی نرخی کڕیار و کرێی گواستنەوە پەیوەندی بە دارایی بکە.';
+  const estimateOnly = 'نرخی خەمڵاندن هەیە، بەڵام نرخی بار دانەنراوە.';
 
   function suggestCode(origin, mode) {
     const same = S.loads.filter((l) => routeOf(l).origin === origin && routeOf(l).mode === mode);
@@ -3018,13 +3018,13 @@
         const row = coverage?.get(opt.value);
         if (!row) complete = false;
         if (row?.types === 0) missing++;
-        const short = !row ? '' : row.types ? ' · ' + row.types : ' · ' + uiText('بێ نرخی کارگۆ');
+        const short = !row ? '' : row.types ? ' · ' + row.types : ' · ' + uiText('بێ نرخی بار');
         opt.textContent = uiText(routeText({origin,mode})) + short;
       }
       const here = coverage?.get(route.value);
       const note = !complete ? coverageFailed : missing
-        ? uiText('ڕێگای بێ نرخی کارگۆ') + ' · ' + missing + ' / ' + route.options.length
-        : uiText('هەموو ڕێگاکان نرخی کارگۆیان هەیە.');
+        ? uiText('ڕێگای بێ نرخی بار') + ' · ' + missing + ' / ' + route.options.length
+        : uiText('هەموو ڕێگاکان نرخی باریان هەیە.');
       coverageNote.textContent = uiText(note) + (here && !here.types && here.estimates ? ' · ' + uiText(estimateOnly) : '');
       coverageNote.classList.toggle('gl-rate-warning', !complete || here?.types === 0);
     };

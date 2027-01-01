@@ -505,6 +505,9 @@
 
   /* Activation link: the customer sets their own password ----------- */
   const ACTIVATE_MIN = 12;
+  // The account service takes a password only with an English letter and a digit 0-9 in it.
+  const passwordNeeds = (password) => !/[a-z]/i.test(password) ? 'لانیکەم یەک پیتی ئینگلیزی (abc) زیاد بکە.'
+    : !/[0-9]/.test(password) ? 'لانیکەم یەک ژمارەی ئینگلیزی (123) زیاد بکە.' : '';
   const ACTIVATE_ERRORS = {
     link_missing: 'لینکەکە تەواو نەکرایەوە. دووبارە لە نامەکەی WhatsApp ـەوە بیکەرەوە.',
     link_invalid: 'ئەم لینکە دروست نییە. بە تەواوی لە نامەکەی WhatsApp ـەوە بیکەرەوە، یان داوای لینکی نوێ لە ستاف بکە.',
@@ -514,7 +517,7 @@
     rate_limited: 'هەوڵی زۆرت داوە؛ تکایە 10 خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.',
     short_password: 'وشەی نهێنی دەبێت لانیکەم 12 پیت بێت.',
     long_password: 'وشەی نهێنی زۆر درێژە (زۆرترین 128 پیت).',
-    weak_password: 'وشەی نهێنییەکی بەهێزتر هەڵبژێرە؛ نابێت کۆدی GC ـەکەت بێت.',
+    weak_password: 'وشەیەکی نهێنیی بەهێزتر هەڵبژێرە: پیتی ئینگلیزی و ژمارە پێکەوە، و جیاواز لە کۆدی GC ـەکەت.',
   };
   const activation = { token: '', gc: '' };
   function activationLabels() {
@@ -579,12 +582,13 @@
     activateStop(submitting ? activateUnconfirmed : activateTemporary, true);
   };
   const activateHint = () => {
-    const length = byId('activatePassword').value.length;
+    const password = byId('activatePassword').value, length = password.length;
+    const needs = length < ACTIVATE_MIN
+      ? `لانیکەم ${ACTIVATE_MIN} پیت: پیتی ئینگلیزی (abc) و ژمارەی ئینگلیزی (123) پێکەوە. ئێستا: ${length}`
+      : passwordNeeds(password);
     const hint = byId('activateHint');
-    hint.textContent = length >= ACTIVATE_MIN
-      ? `باشە: ${length} پیت.`
-      : `لانیکەم ${ACTIVATE_MIN} پیت (پیت، ژمارە یان هێما). ئێستا: ${length}`;
-    hint.classList.toggle('is-ok', length >= ACTIVATE_MIN);
+    hint.textContent = needs || `باشە: ${length} پیت.`;
+    hint.classList.toggle('is-ok', !needs);
   };
   const showActivation = async (token) => {
     showAuth();
@@ -630,6 +634,7 @@
     const msg = byId('activateMsg');
     const password = byId('activatePassword').value;
     if (password.length < ACTIVATE_MIN) { setMsg(msg, ACTIVATE_ERRORS.short_password, 'error'); byId('activatePassword').focus(); return; }
+    if (passwordNeeds(password)) { setMsg(msg, passwordNeeds(password), 'error'); byId('activatePassword').focus(); return; }
     if (password.length > 128) { setMsg(msg, ACTIVATE_ERRORS.long_password, 'error'); return; }
     if (password.trim().toUpperCase() === activation.gc) { setMsg(msg, ACTIVATE_ERRORS.weak_password, 'error'); return; }
     busy(button, true);
@@ -4138,6 +4143,7 @@
     const next = byId('pwNew').value;
     if (!current) { setMsg(msg, 'وشەی نهێنیی ئێستا بنووسە.', 'error'); return; }
     if (next.length < 12) { setMsg(msg, 'وشەی نهێنیی نوێ دەبێت لانیکەم 12 پیت بێت.', 'error'); return; }
+    if (passwordNeeds(next)) { setMsg(msg, passwordNeeds(next), 'error'); return; }
     if (next !== byId('pwConfirm').value) { setMsg(msg, 'دووبارەکردنەوەی وشەی نهێنی هاوتا نییە.', 'error'); return; }
     if (next === current) { setMsg(msg, 'وشەی نهێنیی نوێ دەبێت جیاواز بێت.', 'error'); return; }
     busy(button, true);

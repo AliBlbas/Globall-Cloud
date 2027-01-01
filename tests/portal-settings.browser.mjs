@@ -73,6 +73,13 @@ try {
     await page.locator('#pwNew').fill('short');
     await page.locator('#passwordForm button[type=submit]').click();
     await page.locator('#passwordMsg.is-error').filter({ hasText: '12' }).waitFor();
+    // The account service needs an English letter and a digit too. The page asks for the missing one before it sends.
+    for (const [next, missing] of [['only-english-letters', '(123)'], ['123456789012', '(abc)']]) {
+      await page.locator('#pwNew').fill(next);
+      await page.locator('#pwConfirm').fill(next);
+      await page.locator('#passwordForm button[type=submit]').click();
+      await page.locator('#passwordMsg.is-error').filter({ hasText: missing }).waitFor();
+    }
     assert.deepEqual(await fits(page), []);
     await done(run);
     console.log('✓ the alert card, three rows and the account fit one screen; a row shows what is saved and opens in place');

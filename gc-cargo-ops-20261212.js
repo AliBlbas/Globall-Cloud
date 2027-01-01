@@ -368,7 +368,7 @@
       held:'کارتۆن ڕاگیراوە یان زیانی پێگەیشتووە.',
       unloaded:'کارتۆن لە لیستی بارکراوەکان دەرهێنرا.',
       loaded:'کارتۆن بارکرا',
-      extra:'ژمارەی بارکۆدەکان زیاترە لە کارتۆنی تۆمارکراو.',
+      extra:'ژمارەی بارکۆدەکان زیاترە لە کارتۆن و دانەی تۆمارکراو.',
       unlabelled:'ستیکەر بۆ کارتۆنە بێ بارکۆدەکان چاپ بکە.',
       moved:'ئەم کاڵایە گەیشتووە یان گەیەنراوە.',
       missing:'هەموو بارکۆدە تۆمارکراوەکان سکان کراون.',
@@ -685,7 +685,7 @@
     const tag=(key,v)=>'<span><span>'+key+'</span> <b>'+integer(v)+'</b></span>';
     const time=s=>ltr(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Baghdad',day:'2-digit',month:'2-digit',
       year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(s)));
-    const issueText={unknown:'ژمارەی کارتۆن دیاری نەکراوە.',extra:'بارکۆد لە ژمارەی کارتۆنی تۆمارکراو زیاترە.',
+    const issueText={unknown:'ژمارەی کارتۆن دیاری نەکراوە.',extra:'بارکۆد لە ژمارەی کارتۆن و دانەی تۆمارکراو زیاترە.',
       unlabelled:'کارتۆن بەبێ بارکۆد ماوەتەوە.',handed_over:'گەیەنراوە، بەڵام سکان تەواو نییە.'};
     function row(r,index) {
       const kind=r.kind==='packed'?'ستیکەری دەرەوە':r.kind==='sticker'?'ستیکەری ناوخۆیی':'ژمارەی گەیاندن';
@@ -1623,12 +1623,11 @@
         if (retry) { try { cam?.forget(code); } catch { /* camera closed */ } }
         beep(false);
         const html = '<b><span aria-hidden="true">✕</span> <span>' + esc(why) + '</span></b>' + outer + '<div class="muted" dir="ltr">' + esc(code) + '</div>' + (retry ? '<p class="muted">لە لیستی «دووبارە ناردن» ماوەتەوە.</p>' : '');
-        if (code === latest) {
-          show(html, 'bad'); camStatus(html, 'bad');
-          const refusedCode = e?.body?.code;
-          if (trackingOnly && !retry && ['outer_required','parcel_not_found','load_not_shipped','load_closed'].includes(refusedCode))
-            pendingReview = {code,refusedCode,outer:e.body.outer_code};
-        }
+        // A refusal is always shown, also when the next label is already waiting. Only the newest code opens its own page.
+        show(html, 'bad'); camStatus(html, 'bad');
+        const refusedCode = e?.body?.code;
+        if (code === latest && trackingOnly && !retry && ['outer_required','parcel_not_found','load_not_shipped','load_closed'].includes(refusedCode))
+          pendingReview = {code,refusedCode,outer:e.body.outer_code};
         addLog('<li class="bad"><span>' + ltr(code) + '</span><span class="muted">' + esc(why) + '</span><b>✕</b></li>');
         if (!m.isConnected) kit.toast('سکانی ' + code + ' تۆمار نەکرا: ' + why, 'bad');
         return;

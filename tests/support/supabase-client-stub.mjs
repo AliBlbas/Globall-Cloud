@@ -46,6 +46,18 @@ export function createClient(url, key) {
       // Inserted and updated values are returned by select()/single(), like PostgREST's return=representation.
       let inserted = null, patch = null
       // fixtures.__insertErrors = { table: [error, ...] } fails that many inserts into the table, in order.
+      // fixtures.__columns = { table: { column: required } } describes a live table. As in PostgREST, an insert
+      // with any other column, or without a value in a required one, is refused.
+      const misfit = v => {
+        const columns = fixtures.__columns?.[table]
+        for (const row of columns ? [v].flat() : []) {
+          const unknown = Object.keys(row).find(name => !(name in columns))
+          if (unknown) return { code:'PGRST204', message:`Could not find the '${unknown}' column of '${table}' in the schema cache` }
+          const empty = Object.keys(columns).find(name => columns[name] && (row[name] ?? null) === null)
+          if (empty) return { code:'23502', message:`null value in column "${empty}" of relation "${table}" violates not-null constraint` }
+        }
+        return null
+      }
       let insertError = null
       // An awaited update or delete also keeps the rows it reached (not enumerable: comparisons of writes stay the same).
       let write = null
@@ -88,7 +100,7 @@ export function createClient(url, key) {
           return fixtures.__dbError === table ? { data:null, error:{ message:'relation "secret_table" does not exist' } } : { data: shaped()[0] ?? null, error: null }
         },
         single: async () => { if (insertError) return { data: null, error: insertError }; const row = shaped()[0]; return { data: row ?? null, error: row ? null : { message: 'none' } } },
-        insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); if (v && !Array.isArray(v)) inserted = v; insertError = fixtures.__insertErrors?.[table]?.shift() ?? null; return q }, update(v) { (fixtures.__writes ??= []).push(write = { table, op:'update', v }); patch = v; return q }, upsert(v) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); return q },
+        insert(v) { (fixtures.__writes ??= []).push({ table, op:'insert', v }); if (v && !Array.isArray(v)) inserted = v; insertError = fixtures.__insertErrors?.[table]?.shift() ?? misfit(v); return q }, update(v) { (fixtures.__writes ??= []).push(write = { table, op:'update', v }); patch = v; return q }, upsert(v) { (fixtures.__writes ??= []).push({ table, op:'upsert', v }); return q },
         delete() { (fixtures.__writes ??= []).push(write = { table, op:'delete' }); return q },
         then(res, reject) {
           const finish = () => {
