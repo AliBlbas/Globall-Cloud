@@ -66,6 +66,7 @@ private struct AccountBrowser: UIViewRepresentable {
         }
         let web = WKWebView(frame: .zero, configuration: configuration)
         context.coordinator.share.browser = web
+        context.coordinator.share.staff = staff
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.scrollView.contentInsetAdjustmentBehavior = .never

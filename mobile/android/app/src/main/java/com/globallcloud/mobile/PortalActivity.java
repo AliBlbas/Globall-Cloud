@@ -145,12 +145,12 @@ public abstract class PortalActivity extends ProtectedScreen {
         stage.addView(scroll,FULL,FULL);
         return scroll;
     }
-    // Both workspaces use optional chaining and nullish coalescing at start-up.
+    // Account routes require Object.hasOwn and staff sessions use AbortSignal.timeout.
     // System WebView can be much older than the installed Android version.
     static boolean needsUpdate(String userAgent) {
         if (userAgent==null) return false;
         Matcher version=Pattern.compile("(?:^|\\s)Chrome/(\\d{1,4})(?:\\.|\\s|$)").matcher(userAgent);
-        return version.find() && Integer.parseInt(version.group(1))<80;
+        return version.find() && Integer.parseInt(version.group(1))<103;
     }
     String engineUserAgent() { return WebSettings.getDefaultUserAgent(this); }
 

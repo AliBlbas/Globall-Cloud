@@ -28,6 +28,10 @@ final class NativeShare {
     private static final int LIMIT=48*1024*1024;
     private static final int PICK_APP=605;
     private final PortalActivity host;
+    private final PortalPrint printer;
+    private ByteArrayOutputStream document;
+    private int printSize;
+    private WebView source;
     private final ArrayList<Uri> items=new ArrayList<>();
     private WebMessagePort channel;
     private int count=-1,total,left;
@@ -40,7 +44,7 @@ final class NativeShare {
             if (presenting && action!=null && action.equals(intent.getAction())) end("ok");
         }
     };
-    NativeShare(PortalActivity host) { this.host=host; }
+    NativeShare(PortalActivity host) { this.host=host; printer=new PortalPrint(host); }
 
     void attach(WebView view) {
         if (channel!=null) return;
@@ -50,6 +54,7 @@ final class NativeShare {
             int n;
             while ((n=input.read(chunk))!=-1) buffer.write(chunk,0,n);
             WebMessagePort[] ports=view.createWebMessageChannel();
+            source=view;
             channel=ports[0];
             channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){
                 @Override public void onMessage(WebMessagePort port,WebMessage message){
@@ -70,9 +75,35 @@ final class NativeShare {
         } catch (Exception unavailable) { disconnect(); }
     }
 
-    private boolean receive(JSONObject data) throws Exception {
+    // Only the foreground, first-party message port above calls this in the app.
+    boolean receive(JSONObject data) throws Exception {
         String op=data.getString("op");
         if ("reset".equals(op)) { clear(false); return true; }
+        if ("printBegin".equals(op)) {
+            if (!(host instanceof PortalActivity.Staff) || count!=-1 || document!=null) throw new IOException();
+            printSize=data.getInt("size");
+            if (printSize<=0 || printSize>PortalPrint.LIMIT) throw new IOException();
+            document=new ByteArrayOutputStream(printSize);
+            return true;
+        }
+        if ("printBytes".equals(op)) {
+            if (document==null) throw new IOException();
+            byte[] bytes=Base64.decode(data.getString("payload"),Base64.NO_WRAP);
+            if (bytes.length<1 || bytes.length>49152 || bytes.length>printSize-document.size()) throw new IOException();
+            document.write(bytes);
+            return true;
+        }
+        if ("printDocument".equals(op) || "printPage".equals(op)) {
+            boolean page="printPage".equals(op);
+            if (count!=-1 || source==null || page!=(document==null)) throw new IOException();
+            if (!page && document.size()!=printSize) throw new IOException();
+            String html=page?null:document.toString("UTF-8");
+            document=null;
+            presenting=true;
+            printer.start(source,html,this::end);
+            return false;
+        }
+        if (document!=null) throw new IOException();
         if ("start".equals(op)) {
             clear(false);
             count=data.getInt("count");
@@ -181,6 +212,9 @@ final class NativeShare {
         answer(result);
     }
     private void clear(boolean keep) {
+        printer.stop();
+        document=null;
+        printSize=0;
         if (out!=null) try { out.close(); } catch (IOException ignored) {}
         if (registered) host.unregisterReceiver(selected);
         registered=false;
@@ -193,6 +227,7 @@ final class NativeShare {
     void disconnect() {
         if (channel!=null) channel.close();
         channel=null;
+        source=null;
         clear(false);
     }
     void close() { disconnect(); }

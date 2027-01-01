@@ -123,7 +123,10 @@ public final class MobileScreensTest {
     }
     @Test public void updatePromptForIncompatibleSystemWebView() throws Exception {
         assertTrue(PortalActivity.needsUpdate("Chrome/79.0.0.0"));
-        assertFalse(PortalActivity.needsUpdate("Version/4.0 Chrome/80.0.0.0 Mobile"));
+        for(int major:new int[]{80,90,91,92,93,102}) {
+            assertTrue(PortalActivity.needsUpdate("Version/4.0 Chrome/"+major+".0.0.0 Mobile"));
+        }
+        assertFalse(PortalActivity.needsUpdate("Version/4.0 Chrome/103.0.0.0 Mobile"));
         assertFalse(PortalActivity.needsUpdate("Android 9; wv Chrome/136.0.0.0 Mobile"));
         assertFalse(PortalActivity.needsUpdate("DifferentEngine/45"));
         assertFalse(PortalActivity.needsUpdate(null));
@@ -198,6 +201,33 @@ public final class MobileScreensTest {
             media.onVisible();
             assertNull(camera.granted);
             assertEquals(1,camera.denied);
+        }
+    }
+    private static org.json.JSONObject packet(String op) throws Exception {
+        return new org.json.JSONObject().put("op",op);
+    }
+    @Test public void isolatedPrintOnlyAcceptsCompleteStaffDocuments() throws Exception {
+        try(ActivityController<PortalActivity.Customer> account=Robolectric.buildActivity(PortalActivity.Customer.class).create();
+            ActivityController<PortalActivity.Staff> staff=Robolectric.buildActivity(PortalActivity.Staff.class).create()) {
+            NativeShare customer=new NativeShare(account.get()), employee=new NativeShare(staff.get());
+            try {
+                assertThrows(java.io.IOException.class,()->customer.receive(packet("printBegin").put("size",4)));
+                assertThrows(java.io.IOException.class,()->employee.receive(packet("printBegin").put("size",PortalPrint.LIMIT+1)));
+                assertThrows(java.io.IOException.class,()->employee.receive(packet("printBegin").put("size",0)));
+                assertThrows(java.io.IOException.class,()->employee.receive(packet("printBytes").put("payload","YQ==")));
+                assertTrue(employee.receive(packet("printBegin").put("size",2)));
+                assertTrue(employee.receive(packet("printBytes").put("payload","YQ==")));
+                assertThrows(java.io.IOException.class,()->employee.receive(packet("start").put("count",1)));
+                assertThrows(java.io.IOException.class,()->employee.receive(packet("printBytes").put("payload","YmM=")));
+                assertThrows(java.io.IOException.class,()->employee.receive(packet("printDocument")));
+                assertTrue(employee.receive(packet("reset")));
+                assertThrows(java.io.IOException.class,()->employee.receive(packet("printBytes").put("payload","Yg==")));
+                assertTrue(employee.receive(packet("printBegin").put("size",1)));
+                assertTrue(employee.receive(packet("printBytes").put("payload","Yg==")));
+                // This offscreen fixture has no trusted attached source and cannot open a system sheet.
+                assertThrows(java.io.IOException.class,()->employee.receive(packet("printDocument")));
+                assertThrows(java.io.IOException.class,()->employee.receive(packet("printPage")));
+            } finally { customer.close(); employee.close(); }
         }
     }
     @Test public void guestDistinguishesPrivateCodesAndInvalidLinks() throws Exception {
