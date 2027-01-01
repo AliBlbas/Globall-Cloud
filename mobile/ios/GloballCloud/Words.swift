@@ -7,15 +7,10 @@ struct Words {
         lang == "en" ? en : lang == "ar" ? ar : ku
     }
 
-    var welcome: String { pick("بەخێربێیت", "أهلاً بك", "Welcome") }
-    var choose: String { pick("بۆ چوونەژوورەوە بەشەکەت هەڵبژێرە.", "اختر حسابك لتسجيل الدخول.", "Choose where to sign in.") }
     var language: String { pick("زمان", "اللغة", "Language") }
     var customer: String { pick("کڕیار", "العميل", "Customer") }
-    var customerInfo: String { pick("بارەکانم، وێنە و پسوولەکانم", "شحناتي وصوري وإيصالاتي", "My shipments, photos and receipts") }
     var staff: String { pick("ستاف", "الموظفون", "Staff") }
-    var staffInfo: String { pick("کۆگا، سکان و بەڕێوەبردنی بار", "المخزن والمسح وإدارة الشحنات", "Warehouse, scanning and dispatch") }
     var track: String { pick("بەدواداچوونی بار", "تتبّع شحنة", "Track a shipment") }
-    var trackInfo: String { pick("بەبێ چوونەژوورەوە", "دون تسجيل الدخول", "No sign-in required") }
     var help: String { pick("لقەکان و یارمەتی", "الفروع والمساعدة", "Branches and help") }
     var accountLock: String { pick("قفڵی هەژمار", "قفل الحساب", "Account lock") }
     var isOn: String { pick("چالاکە", "مفعّل", "On") }
@@ -30,7 +25,7 @@ struct Words {
     var cancel: String { pick("پاشگەزبوونەوە", "إلغاء", "Cancel") }
     var back: String { pick("گەڕانەوە", "رجوع", "Back") }
     var home: String { pick("بەشەکان", "الحسابات", "Accounts") }
-    var leave: String { pick("گەڕانەوە بۆ بەشەکان؟", "العودة إلى الحسابات؟", "Return to accounts?") }
+    var leave: String { pick("ئەم پەڕەیە دابخەیت؟", "إغلاق الصفحة؟", "Close this page?") }
     var keep: String { pick("مانەوە", "البقاء", "Stay") }
     var leaveHint: String { pick("ئەو گۆڕانکارییانەی پاشەکەوتت نەکردوون لەوانەیە لەدەست بچن. بۆ دەرچوون لە هەژمارەکەت، سەرەتا لە ناو بەشەکە بچۆ دەرەوە.", "قد تفقد التغييرات غير المحفوظة. للانتهاء من الجلسة، سجّل الخروج من داخل الحساب أولاً.", "You may lose unsaved edits. To end your session, sign out inside the account first.") }
     var network: String { pick("پەیوەندی سەرکەوتوو نەبوو", "تعذّر الاتصال", "Couldn’t connect") }

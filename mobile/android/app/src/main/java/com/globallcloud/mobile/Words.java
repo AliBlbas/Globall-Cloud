@@ -14,15 +14,10 @@ final class Words {
         return "en".equals(lang) ? en : "ar".equals(lang) ? ar : ku;
     }
 
-    String welcome() { return pick("بەخێربێیت", "أهلاً بك", "Welcome"); }
-    String choose() { return pick("بۆ چوونەژوورەوە بەشەکەت هەڵبژێرە.", "اختر حسابك لتسجيل الدخول.", "Choose where to sign in."); }
     String language() { return pick("زمان", "اللغة", "Language"); }
     String customer() { return pick("کڕیار", "العميل", "Customer"); }
-    String customerInfo() { return pick("بارەکانم، وێنە و پسوولەکانم", "شحناتي وصوري وإيصالاتي", "My shipments, photos and receipts"); }
     String staff() { return pick("ستاف", "الموظفون", "Staff"); }
-    String staffInfo() { return pick("کۆگا، سکان و بەڕێوەبردنی بار", "المخزن والمسح وإدارة الشحنات", "Warehouse, scanning and dispatch"); }
     String track() { return pick("بەدواداچوونی بار", "تتبّع شحنة", "Track a shipment"); }
-    String trackInfo() { return pick("بەبێ چوونەژوورەوە", "دون تسجيل الدخول", "No sign-in required"); }
     String help() { return pick("لقەکان و یارمەتی", "الفروع والمساعدة", "Branches and help"); }
     String accountLock() { return pick("قفڵی هەژمار", "قفل الحساب", "Account lock"); }
     String isOn() { return pick("چالاکە", "مفعّل", "On"); }
@@ -37,7 +32,7 @@ final class Words {
     String cancel() { return pick("پاشگەزبوونەوە", "إلغاء", "Cancel"); }
     String back() { return pick("گەڕانەوە", "رجوع", "Back"); }
     String home() { return pick("بەشەکان", "الحسابات", "Accounts"); }
-    String leave() { return pick("گەڕانەوە بۆ بەشەکان؟", "العودة إلى الحسابات؟", "Return to accounts?"); }
+    String leave() { return pick("ئەم پەڕەیە دابخەیت؟", "إغلاق الصفحة؟", "Close this page?"); }
     String keep() { return pick("مانەوە", "البقاء", "Stay"); }
     String leaveHint() { return pick("ئەو گۆڕانکارییانەی پاشەکەوتت نەکردوون لەوانەیە لەدەست بچن. بۆ دەرچوون لە هەژمارەکەت، سەرەتا لە ناو بەشەکە بچۆ دەرەوە.", "قد تفقد التغييرات غير المحفوظة. للانتهاء من الجلسة، سجّل الخروج من داخل الحساب أولاً.", "You may lose unsaved edits. To end your session, sign out inside the account first."); }
     String network() { return pick("پەیوەندی سەرکەوتوو نەبوو", "تعذّر الاتصال", "Couldn’t connect"); }

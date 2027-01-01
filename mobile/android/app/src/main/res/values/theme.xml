@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Globall Cloud</string>
-    <string name="lock_status" translatable="false">%1$s · %2$s</string>
-    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+    <!-- Chromium derives prefers-color-scheme from the host's light-theme
+         flag. Leave the final choice to the portal and its saved preference. -->
+    <style name="SystemTheme" parent="android:style/Theme.Material.Light.NoActionBar"/>
+    <style name="AppTheme" parent="@style/SystemTheme">
         <item name="android:fontFamily">@font/medium</item>
         <item name="android:colorAccent">#64E4D5</item>
         <item name="android:windowBackground">#071725</item>

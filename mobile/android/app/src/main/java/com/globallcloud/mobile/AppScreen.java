@@ -33,7 +33,7 @@ abstract class AppScreen extends ComponentActivity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         String locale = this instanceof MainActivity
-            ? getSharedPreferences("choices", MODE_PRIVATE).getString("language", "ckb")
+            ? getSharedPreferences("choices", MODE_PRIVATE).getString("language", java.util.Locale.getDefault().getLanguage())
             : getIntent().getStringExtra("language");
         words = new Words(locale);
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
@@ -167,6 +167,11 @@ abstract class AppScreen extends ComponentActivity {
         bar.addView(logo,p);
         root.addView(bar,FULL,AUTO);
     }
+
+    // File existence works across the two WebView processes without depending
+    // on Android's single-process SharedPreferences cache.
+    final java.io.File guardMarker() { return new java.io.File(getNoBackupFilesDir(),"account.lock"); }
+    final boolean accountLockRequired() { return guardMarker().exists(); }
 
     final void openScreen(Class<? extends AppScreen> dest) {
         Intent next = new Intent(this, dest).putExtra("language",words.lang);

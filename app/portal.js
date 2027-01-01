@@ -2810,12 +2810,41 @@
 
   // The combined app uses a new support thread for a verified deletion
   // request. Never reuse a conversation, retry a write or erase client data.
-  const inMobileApp = () => document.documentElement.dataset.mobileEntry === '1';
+  // The app opens the regular portal. Only a deliberate visit from the account
+  // deletion instructions adds a request form. No extra controls on normal visits.
+  const inMobileApp = () => /(?:^|\s)GloballCloudMobile\/1\./.test(navigator.userAgent);
+  const deletionEntry = new URL(location.href).searchParams.get('gc_action') === 'delete';
+  function mountDeletionRequest() {
+    if (!deletionEntry || byId('mobilePrivacy')) return;
+    const account = byId('accountCard');
+    if (!account) return;
+    const panel = document.createElement('template');
+    panel.innerHTML = `
+      <section id="mobilePrivacy" translate="no" aria-labelledby="mobilePolicy" hidden>
+        <div class="actions">
+          <a class="btn" id="mobilePolicy" href="/app/privacy/"></a>
+          <a class="btn" id="deletionInfo" href="/app/delete/"></a>
+        </div>
+        <button class="btn danger-ghost" type="button" id="deletionStart" aria-expanded="false" aria-controls="deletionReview"></button>
+        <div id="deletionReview" hidden>
+          <p id="deletionNote"></p>
+          <div class="actions">
+            <button class="btn" id="deletionCancel" type="button"></button>
+            <button class="btn danger-ghost" id="deletionSend" type="button"></button>
+          </div>
+        </div>
+        <p id="deletionStatus" role="status" hidden></p>
+        <a class="btn" id="deletionMessages" href="#messages" hidden></a>
+      </section>
+    `;
+    account.querySelector('[data-logout]')?.before(panel.content);
+    for (const id of ['deletionStart','deletionCancel','deletionSend']) byId(id)?.addEventListener('click',onDeletionAction);
+  }
   const deletionSubject = () => ct('داوای سڕینەوەی هەژمار','طلب حذف الحساب','Request account deletion');
   const drawMobilePrivacy = () => {
     const panel = byId('mobilePrivacy'), workspace = state.workspace;
     if (!panel) return;
-    panel.hidden = !inMobileApp() || !currentWorkspace(workspace);
+    panel.hidden = !deletionEntry || !currentWorkspace(workspace);
     if (panel.hidden) return;
     const lang = ['en','ar'].includes(window.GCLocale?.lang) ? window.GCLocale.lang : 'ckb';
     const stage = workspace.deletionRequest || '';
@@ -2845,7 +2874,7 @@
   };
   const onDeletionAction = async (event) => {
     const workspace = state.workspace;
-    if (!event.isTrusted || !inMobileApp() || !currentWorkspace(workspace) || state.view !== 'settings'
+    if (!event.isTrusted || !deletionEntry || !currentWorkspace(workspace) || state.view !== 'settings'
         || state.signingOut || state.resetting || state.accountBlocked || !state.data) return;
     const action = event.currentTarget.id;
     const review = workspace.deletionRequest === 'review';
@@ -3926,6 +3955,7 @@
       dialog.setAttribute('aria-labelledby','mobileDocumentTitle');
       const content = document.createElement('div');
       content.className = 'modal-body';
+      content.style.cssText = 'grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere';
       const title = document.createElement('h2');
       title.id = 'mobileDocumentTitle';
       title.textContent = ct('کردنەوەی بەڵگەنامە','فتح المستند','Open document');
@@ -3954,6 +3984,7 @@
       cancel.addEventListener('click',dismiss);
       dialog.addEventListener('close',dismiss);
       pending.timer = setTimeout(dismiss,lifetime);
+      cancel.style.minHeight = link.style.minHeight = '46px';
       content.append(title,host,cancel,link);
       dialog.append(content);
       document.body.append(dialog);
@@ -4454,7 +4485,7 @@
     initRequestModes();
     byId('requestForm').addEventListener('submit', onRequest);
     byId('chatForm').addEventListener('submit', onChatSend);
-    for (const id of ['deletionStart','deletionCancel','deletionSend']) byId(id)?.addEventListener('click',onDeletionAction);
+    mountDeletionRequest();
     byId('profileForm').addEventListener('submit', onProfile);
     byId('passwordForm').addEventListener('submit', onPassword);
     byId('prefsForm').addEventListener('submit', onQuietHours);

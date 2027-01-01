@@ -5,6 +5,9 @@ import LocalAuthentication
 
 @main
 struct GloballCloudApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #endif
     var body: some Scene {
         WindowGroup { MobileRoot() }
     }
@@ -22,72 +25,62 @@ enum Palette {
 
 struct MobileRoot: View {
     #if os(iOS)
-    @AppStorage("language") private var language = "ckb"
     @AppStorage("guard") private var guarded = false
     @Environment(\.scenePhase) private var phase
+    @ObservedObject private var shortcuts = ShortcutInbox.shared
+    @State private var showingStaff = false
+    @State private var keepCustomer = false
+    @State private var tool: AppAction?
     @State private var unlocked = false
+    @State private var admitted = false
     @State private var authenticating = false
     @State private var lockSettings = false
     @State private var unavailable = false
     @State private var leave = false
-    #else
-    @State private var language = "ckb"
-    @State private var guarded = false
-    #endif
-    @State private var section = "home"
-
-    private var w: Words { Words(lang: language) }
-    private var account: Bool { section == "customer" || section == "staff" }
-
-    private func open(_ page: String) {
-        #if os(iOS)
-        alreadyLoaded = false
-        unlocked = !guarded
-        #endif
-        section = page
-        #if os(iOS)
-        if guarded && (page == "customer" || page == "staff") { authenticate(false) }
-        #endif
+    private var w: Words {
+        let device = Locale.preferredLanguages.first?.split(separator: "-").first.map(String.init)
+        return Words(lang: device == "ar" ? "ar" : device == "en" ? "en" : "ckb")
     }
-    private func closePage() {
-        #if os(iOS)
-        if account && (unlocked || !guarded) { leave = true; return }
-        #endif
-        open("home")
-    }
-    private func changeLock() {
-        #if os(iOS)
-        lockSettings = true
-        #else
-        section = "guard"
-        #endif
-    }
+    private var open: Bool { !guarded || unlocked }
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Palette.top, Palette.night, Palette.night],
-                           startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
-            content
-            #if os(iOS)
-            if phase != .active && (account || section == "track") {
+            Palette.night.ignoresSafeArea()
+            if admitted {
+                accounts
+                    .opacity(open && tool == nil ? 1 : 0)
+                    .allowsHitTesting(open && tool == nil && phase == .active)
+                    .accessibilityHidden(!open || tool != nil || phase != .active)
+            }
+            if let tool {
+                utilities(tool)
+            } else if guarded && !unlocked {
+                VStack(spacing: 20) {
+                    Image(systemName: "lock.shield").font(.largeTitle).foregroundColor(Palette.aqua)
+                    Text(w.locked).font(.title2).bold()
+                    Button(w.unlock) { authenticate(false) }.buttonStyle(.borderedProminent).disabled(authenticating)
+                }
+            }
+            if phase != .active {
                 Palette.night.ignoresSafeArea()
                 Image("Brand").resizable().frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 14))
             }
-            #endif
         }
         .foregroundColor(.white)
-        .environment(\.layoutDirection, w.rtl ? .rightToLeft : .leftToRight)
-        #if os(iOS)
-        .environment(\.locale, Locale(identifier: w.lang))
-        .preferredColorScheme(.dark)
+        .onAppear {
+            AppAction.install(w)
+            activate()
+        }
         .onChange(of: phase) { _, new in
-            if new == .background && guarded && account {
-                unlocked = false
-            }
+            if new == .background && guarded { unlocked = false }
+            if new == .active { activate() }
+        }
+        .onChange(of: shortcuts.pending) { _, _ in
+            if shortcuts.pending != nil { activate() }
         }
         .alert(w.leave, isPresented: $leave) {
             Button(w.keep, role: .cancel) {}
-            Button(w.home) { open("home") }
+            Button(w.back) { showingStaff = false }
         } message: { Text(w.leaveHint) }
         .alert(w.accountLock, isPresented: $lockSettings) {
             Button(w.cancel, role: .cancel) {}
@@ -96,77 +89,72 @@ struct MobileRoot: View {
         .alert(w.accountLock, isPresented: $unavailable) {
             Button(w.ok, role: .cancel) {}
         } message: { Text(w.noLock) }
-        #endif
     }
 
-    @ViewBuilder private var content: some View {
-        if section == "home" {
-            Landing(w: w, language: $language, guarded: guarded, open: open, changeLock: changeLock)
-        } else {
-            VStack(spacing: 0) {
-                HStack {
-                    Button(action: closePage) {
-                        #if os(iOS)
-                        Image(systemName: "xmark").frame(width: 44, height: 44)
-                        #else
-                        Text(w.back).bold().padding(10)
-                        #endif
-                    }
-                    .accessibilityLabel(w.back)
-                    Spacer()
-                    Text(section == "help" ? w.help : section == "track" ? w.track : section == "customer" ? w.customer : section == "staff" ? w.staff : w.accountLock)
-                        .font(.headline).bold()
-                    Spacer()
-                    Brand(size: 32)
-                }
-                .padding(.horizontal, 12)
-                .frame(minHeight: 50)
-                if section == "help" {
-                    BranchView(w: w)
-                } else if section == "track" {
-                    TrackView(w: w)
-                } else {
-                    #if os(iOS)
-                    ZStack {
-                        if unlocked || !guarded || alreadyLoaded {
-                            PortalHost(staff: section == "staff", lang: w.lang, home: { open("home") })
-                                .id(section)
-                                .onAppear { alreadyLoaded = true }
-                                .onDisappear { alreadyLoaded = false }
-                                .opacity(unlocked || !guarded ? 1 : 0)
-                                .allowsHitTesting(unlocked || !guarded)
-                                .accessibilityHidden(guarded && !unlocked)
-                        }
-                        if guarded && !unlocked {
-                            Palette.night
-                            VStack(spacing: 20) {
-                                Image(systemName: "lock.shield").font(.largeTitle).foregroundColor(Palette.aqua)
-                                Text(w.locked).font(.title2).bold()
-                                Button(w.unlock) { authenticate(false) }.buttonStyle(.borderedProminent).disabled(authenticating)
-                                Button(w.home) { open("home") }
-                            }
-                        }
-                    }
-                    #else
-                    Spacer()
-                    VStack(spacing: 16) {
-                        Brand(size: 56)
-                        Text("Globall Cloud").font(.title2).bold()
-                        Text(section == "guard" ? w.lockHint : section == "staff" ? w.staffInfo : w.customerInfo)
-                            .multilineTextAlignment(.center)
-                        Text(section == "guard" ? "iPhone · Face ID / Touch ID" : section == "staff" ? "globallcloud.com/staff" : "globallcloud.com")
-                            .foregroundColor(Palette.aqua)
-                        Button(w.home) { open("home") }.buttonStyle(.borderedProminent)
-                    }.padding(24)
-                    Spacer()
-                    #endif
-                }
-            }
+    @ViewBuilder private var accounts: some View {
+        // No persistent controls or insets added to the site's own layout.
+        // Retain the customer's current page while looking at the staff console.
+        if !showingStaff || keepCustomer {
+            PortalHost(staff: false, lang: w.lang, switchAccount: {
+                guard open, tool == nil, !showingStaff, phase == .active else { return }
+                keepCustomer = true
+                showingStaff = true
+            })
+            .opacity(showingStaff ? 0 : 1)
+            .allowsHitTesting(!showingStaff)
+            .accessibilityHidden(showingStaff)
+        }
+        if showingStaff && (open || staffWasOpen) {
+            PortalHost(staff: true, lang: w.lang, switchAccount: requestLeave)
+                .onAppear { staffWasOpen = true }
+                .onDisappear { staffWasOpen = false }
+                .accessibilityAction(.escape) { requestLeave() }
         }
     }
+    @State private var staffWasOpen = false
+    private func requestLeave() {
+        if showingStaff && open && tool == nil && phase == .active { leave = true }
+    }
 
-    #if os(iOS)
-    @State private var alreadyLoaded = false
+    private func utilities(_ action: AppAction) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button {
+                    tool = nil
+                    activate()
+                } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                .accessibilityLabel(w.back)
+                Spacer()
+                Text(action == .help ? w.help : w.track).font(.headline).bold()
+                Spacer()
+                Image("Brand").resizable().frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .padding(.horizontal, 12).frame(minHeight: 50)
+            if action == .help { BranchView(w: w) }
+            else { TrackView(w: w) }
+        }
+        .environment(\.layoutDirection, w.rtl ? .rightToLeft : .leftToRight)
+        .environment(\.locale, Locale(identifier: w.lang))
+        .background(Palette.night)
+    }
+
+    private func activate() {
+        guard phase == .active else { return }
+        if let action = shortcuts.pending {
+            shortcuts.pending = nil
+            switch action {
+            case .track, .help: tool = action
+            case .lock: lockSettings = true
+            case .staff:
+                if admitted && !showingStaff { keepCustomer = true }
+                tool = nil
+                showingStaff = true
+            }
+        }
+        guard tool == nil else { return }
+        if open { admitted = true }
+        else if !lockSettings && !unavailable { authenticate(false) }
+    }
 
     private func authenticate(_ setting: Bool) {
         guard !authenticating else { return }
@@ -175,15 +163,19 @@ struct MobileRoot: View {
             unavailable = true
             return
         }
-        let savedSection = section
+        let previous = showingStaff
         authenticating = true
         Task { @MainActor in
             defer { authenticating = false }
             let success = (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: w.lockHint)) == true
-            guard success, savedSection == section, phase != .background else { return }
+            guard success, previous == showingStaff, phase != .background else { return }
             if setting { guarded.toggle() }
-            else { unlocked = true }
+            unlocked = true
+            if tool == nil { admitted = true }
         }
     }
+    #else
+    // A compiler without WKWebView cannot render the private website.
+    var body: some View { Text("globallcloud.com · WebKit required") }
     #endif
 }

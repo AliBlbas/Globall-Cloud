@@ -23,15 +23,15 @@
   <link rel="preconnect" href="https://ahslifnthiwfkmaswjno.supabase.co">
   <link rel="dns-prefetch" href="//ahslifnthiwfkmaswjno.supabase.co">
   <link rel="preload" href="/vendor/fonts/vazirmatn-variable-33.0.3.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/app/portal.css?v=20270101-app-1">
+  <link rel="stylesheet" href="/app/portal.css?v=20270101-account-1">
   <link rel="stylesheet" href="/app/portal-polish-20261216.css?v=1">
   <link rel="stylesheet" href="/app/languages.css?v=20261218-locale-1">
   <script src="/app/site-locale.js?v=20261218-fin-settings-2" defer></script>
   <script src="/app/messages-portal.js?v=20261221-load-1" defer></script>
   <script src="/app/locale-recovery.js?v=20261218-fin-settings-2" defer></script>
   <script src="/vendor/supabase-2.120.0.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" defer></script>
-  <script src="/app/account-navigation.js?v=20270101-app-1" defer></script>
-  <script src="/app/portal.js?v=20270101-app-1" defer></script>
+  <script src="/app/account-navigation.js?v=20261221-nav-1" defer></script>
+  <script src="/app/portal.js?v=20270101-account-1" defer></script>
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -598,22 +598,6 @@
                 <div hidden><dt>گرووپی WhatsApp</dt><dd id="setGroup" dir="ltr"></dd></div>
                 <div hidden><dt>ژمارەی WhatsApp</dt><dd id="setWhatsapp" dir="ltr"></dd></div>
               </dl>
-              <section id="mobilePrivacy" translate="no" aria-labelledby="mobilePolicy" hidden>
-                <div class="actions">
-                  <a class="btn" id="mobilePolicy" href="/app/privacy/"></a>
-                  <a class="btn" id="deletionInfo" href="/app/delete/"></a>
-                </div>
-                <button class="btn danger-ghost" type="button" id="deletionStart" aria-expanded="false" aria-controls="deletionReview"></button>
-                <div id="deletionReview" hidden>
-                  <p id="deletionNote"></p>
-                  <div class="actions">
-                    <button class="btn" id="deletionCancel" type="button"></button>
-                    <button class="btn danger-ghost" id="deletionSend" type="button"></button>
-                  </div>
-                </div>
-                <p id="deletionStatus" role="status" hidden></p>
-                <a class="btn" id="deletionMessages" href="#messages" hidden></a>
-              </section>
               <button type="button" class="btn danger-ghost" data-logout><svg><use href="#i-logout"/></svg>چوونەدەرەوە لەم ئامێرە</button>
             </article>
           </div>

@@ -60,16 +60,16 @@ public abstract class PortalActivity extends ProtectedScreen {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         boolean staff=this instanceof Staff;
-        guarded=getIntent().getBooleanExtra("guard",false);
+        guarded=getIntent().getBooleanExtra("guard",false) || accountLockRequired();
         unlocked=!guarded;
         if (guarded) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        entry=BASE+(staff?"/staff?gc_app="+words.lang:"/?gc_app="+words.lang+"#auth");
-        toolbar(staff?words.staff():words.customer(),this::requestLeave);
+        entry=BASE+(staff?"/staff":"/");
+        setResult(RESULT_OK);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         progress.setVisibility(View.INVISIBLE);
-        root.addView(progress,FULL,dp(3));
         stage=new FrameLayout(this);
         root.addView(stage,new LinearLayout.LayoutParams(FULL,0,1));
+        stage.addView(progress,new FrameLayout.LayoutParams(FULL,dp(3),Gravity.TOP));
         problem=column();
         problem.setGravity(Gravity.CENTER);
         padding(problem,24,15);
@@ -82,7 +82,7 @@ public abstract class PortalActivity extends ProtectedScreen {
             panel.addView(icon(R.drawable.lock,MINT),dp(38),dp(38));
             panel.addView(text(words.locked(),22,LIGHT,true));
             stack(panel,button(words.unlock(),true,this::unlock),16);
-            stack(panel,button(words.home(),false,this::finish),10);
+            stack(panel,button(words.back(),false,this::finish),10);
             cover=overlay(panel);
             cover.setBackgroundColor(NAVY);
         }
@@ -110,6 +110,9 @@ public abstract class PortalActivity extends ProtectedScreen {
     }
     @Override protected void onResume() {
         super.onResume();
+        // A user can enable the app lock from a shortcut while another
+        // process still retains a previously unlocked page.
+        if (!guarded && accountLockRequired()) { finish(); return; }
         resumed=true;
         if (unlocked) reveal();
         else unlock();
@@ -210,7 +213,7 @@ public abstract class PortalActivity extends ProtectedScreen {
         }
         stack(problem,button(words.retry(),true,()->{ dropWeb(); initWeb(); }),22);
         stack(problem,button(words.browser(),false,()->external(entry)),10);
-        stack(problem,button(words.home(),false,this::finish),10);
+        stack(problem,button(words.back(),false,this::finish),10);
         problemPane.scrollTo(0,0);
         problemPane.setVisibility(View.VISIBLE);
     }
@@ -220,23 +223,34 @@ public abstract class PortalActivity extends ProtectedScreen {
     }
     private void requestLeave() {
         if (failed || !unlocked || web==null) finish();
-        else confirm(words.leave(),words.leaveHint(),words.home(),words.keep(),this::finish);
+        else confirm(words.leave(),words.leaveHint(),words.back(),words.keep(),this::finish);
+    }
+
+    // The site's existing footer link switches to a private staff profile.
+    // Never forward a URL, fragment, query or authentication data across profiles.
+    boolean changeWorkspace(Uri target,boolean gesture) {
+        if (!trusted(target)) return false;
+        String path=target.getPath();
+        if (path==null) return true;
+        if ("/app/".equals(path) || "/app".equals(path)) path="/";
+        if (this instanceof Staff) {
+            if (!"/".equals(path) && !"/index.html".equals(path)) return false;
+            if (gesture && activeOrigin()) requestLeave();
+            return true;
+        }
+        if (!path.startsWith("/staff")) return false;
+        if (gesture && activeOrigin() && ("/staff".equals(path) || "/staff/".equals(path))) {
+            startActivity(new Intent(this,Staff.class)
+                .putExtra("language",words.lang).putExtra("guard",guarded || accountLockRequired()));
+        }
+        return true;
     }
 
     private final class Browser extends WebViewClient {
         @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request) {
             Uri target=request.getUrl();
             if (!request.isForMainFrame()) return false;
-            String path=target.getPath();
-            if (trusted(target)) {
-                if ("/app/".equals(path) || "/app".equals(path)) { finish(); return true; }
-                if (path!=null && ((PortalActivity.this instanceof Staff && "/".equals(path)) ||
-                    (PortalActivity.this instanceof Customer && path.startsWith("/staff")))) {
-                    requestLeave();
-                    return true;
-                }
-                return false;
-            }
+            if (trusted(target)) return changeWorkspace(target,request.hasGesture());
             if (!request.hasGesture() || !activeOrigin()) return true;
             String scheme=target.getScheme();
             if ("https".equals(scheme) && target.getUserInfo()==null && target.getHost()!=null) {
