@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "نستخدم الكاميرا لمسح الباركود والتقاط صور الشحنات.";
+"NSFaceIDUsageDescription" = "يُستخدم Face ID لفتح حسابات العملاء والموظفين إذا فعّلت قفل الحساب.";
+"NSLocationWhenInUseUsageDescription" = "يسجّل موظف التوصيل الموقع الحالي فقط عند اختيار تسجيل نقطة الرحلة.";
+"NSPhotoLibraryUsageDescription" = "اختر صور الطرود والمستندات لرفعها.";
+"NSPhotoLibraryAddUsageDescription" = "احفظ الصورة المحددة في مكتبة الصور.";

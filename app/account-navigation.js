@@ -86,3 +86,74 @@
     document.documentElement.style.removeProperty('display');
   });
 })();
+
+// Only add navigation on the sign-in screens reached from the combined app.
+// Never mirror, clear or transfer an auth session when changing destinations.
+(() => {
+  'use strict';
+  const home = '/app/';
+  const key = 'gc.mobile.launch';
+  const url = new URL(location.href);
+  const requested = url.searchParams.get('gc_app');
+  const language = ['ckb','ar','en'].includes(requested) ? requested : '';
+  let entry = Boolean(language);
+  try {
+    if (entry) sessionStorage.setItem(key,'1');
+    else entry = sessionStorage.getItem(key) === '1';
+  } catch { /* use the explicit entry point */ }
+  if (!entry) {
+    const foot = document.querySelector('#authView .auth-foot');
+    if (foot) {
+      const link = document.createElement('a');
+      link.href = home;
+      link.translate = false;
+      link.id = 'openMobileApp';
+      const label = () => {
+        link.textContent = ({ar:'تطبيق الهاتف',en:'Mobile app'})[window.GCLocale?.lang] || 'ئەپی مۆبایل';
+      };
+      label();
+      foot.append(link);
+      window.addEventListener('gc:languagechange',label);
+      window.addEventListener('gc:localeready',label);
+    }
+    return;
+  }
+  document.documentElement.dataset.mobileEntry = '1';
+  if (language) {
+    window.GCLocale?.set(language);
+    url.searchParams.delete('gc_app');
+    try { history.replaceState(history.state,'',url.pathname + url.search + url.hash); } catch { /* optional */ }
+  }
+  const app = document.getElementById('app');
+  const texts = {ckb:'بەشەکان',ar:'الحسابات',en:'Accounts'};
+  function mount() {
+    const staff = app?.querySelector('.login-card');
+    // Keep the second factor and its own cancel action together.
+    if (staff?.querySelector('[autocomplete="one-time-code"]')) return;
+    const portal = document.querySelector('#authView .auth-card');
+    const target = staff || portal;
+    if (!target) return;
+    let link = target.querySelector('[data-mobile-return]');
+    if (!link) {
+      const slot = target.querySelector('[data-language-slot]');
+      if (!slot) return;
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-block-end:10px';
+      link = document.createElement('a');
+      link.dataset.mobileReturn = '1';
+      link.translate = false;
+      link.href = home;
+      link.style.cssText = 'min-height:44px;display:inline-flex;align-items:center;gap:6px;text-align:start;font-size:15px;font-weight:650;color:inherit;text-decoration:none;padding:0 6px';
+      slot.before(row);
+      row.append(link,slot);
+      if (portal) document.querySelector('#authView .auth-foot a[href="/staff"]')?.remove();
+    }
+    const lang = window.GCLocale?.lang || language;
+    link.dir = lang === 'en' ? 'ltr' : 'rtl';
+    link.textContent = (lang === 'en' ? '← ' : '→ ') + (texts[lang] || texts.ckb);
+  }
+  mount();
+  if (app) new MutationObserver(mount).observe(app, {childList:true});
+  window.addEventListener('gc:languagechange',mount);
+  window.addEventListener('gc:localeready',mount);
+})();

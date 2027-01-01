@@ -357,6 +357,7 @@
       if (state.data) pendingLists.add(view);
     }
     if (state.view==='notifications' && state.view!==view) closeInbox();
+    if (view !== 'settings' && state.workspace?.deletionRequest === 'review') state.workspace.deletionRequest = '';
     state.view = view;
     renderPendingList(view);
     if (view==='notifications' && state.data) renderNotifications();
@@ -722,6 +723,7 @@
     clearTimeout(arrivalTimer);
     state.workspace?.controller.abort();
     state.workspace = null;
+    drawMobilePrivacy();
     state.loading = null;
     state.session = null;
     state.data = null;
@@ -2804,6 +2806,74 @@
     }
   };
 
+  // The combined app uses a new support thread for a verified deletion
+  // request. Never reuse a conversation, retry a write or erase client data.
+  const inMobileApp = () => document.documentElement.dataset.mobileEntry === '1';
+  const deletionSubject = () => ct('داوای سڕینەوەی هەژمار','طلب حذف الحساب','Request account deletion');
+  const drawMobilePrivacy = () => {
+    const panel = byId('mobilePrivacy'), workspace = state.workspace;
+    if (!panel) return;
+    panel.hidden = !inMobileApp() || !currentWorkspace(workspace);
+    if (panel.hidden) return;
+    const lang = ['en','ar'].includes(window.GCLocale?.lang) ? window.GCLocale.lang : 'ckb';
+    const stage = workspace.deletionRequest || '';
+    const review = stage === 'review' && !state.accountBlocked;
+    const finished = stage === 'sent' || stage === 'unknown';
+    byId('mobilePolicy').href = '/app/privacy/#' + lang;
+    byId('mobilePolicy').textContent = ct('تایبەتمەندی','الخصوصية','Privacy');
+    byId('deletionInfo').href = '/app/delete/#' + lang;
+    byId('deletionInfo').textContent = ct('ڕێنمایی سڕینەوە','خطوات الحذف','Deletion steps');
+    byId('deletionStart').textContent = deletionSubject();
+    byId('deletionStart').hidden = state.accountBlocked || finished || stage === 'sending';
+    byId('deletionStart').setAttribute('aria-expanded',String(review));
+    byId('deletionReview').hidden = !review;
+    byId('deletionNote').textContent = ct(
+      'داوای سڕینەوەی هەژمار و داتای پەیوەست بۆ پشتیوانی دەنێریت؟ پێش سڕینەوە ناسنامەت دەپشکنرێت. هیچ داتایەک ئێستا ناسڕدرێتەوە و بارەکانت هەڵناوەشێنرێنەوە.',
+      'هل تريد إرسال طلب حذف الحساب وبياناته إلى الدعم؟ نتحقق من الهوية قبل الحذف. لن تُحذف البيانات الآن ولن تُلغى الشحنات.',
+      'Send support a request to delete your account and associated data? Staff will verify your identity first. No data is erased now and no shipments are cancelled.');
+    byId('deletionSend').textContent = ct('ناردنی داواکاری','إرسال الطلب','Send request');
+    byId('deletionCancel').textContent = ct('پاشگەزبوونەوە','إلغاء','Cancel');
+    byId('deletionMessages').hidden = !finished || state.accountBlocked;
+    byId('deletionMessages').textContent = ct('پەیامەکان','الرسائل','Messages');
+    const status = byId('deletionStatus');
+    status.hidden = !finished && stage !== 'sending';
+    status.textContent = stage === 'sent' ? ct('داواکارییەکەت نێردرا. وەڵام لە پەیامەکان ببینە.','أُرسل الطلب. تابع الرد في الرسائل.','Request sent. Check Messages for the reply.') :
+      stage === 'unknown' ? ct('ناردن پشتڕاست نەکرایەوە. پەیامەکان بپشکنە یان پەیوەندی بە پشتیوانی بکە.','تعذر تأكيد الإرسال. راجع الرسائل أو اتصل بالدعم.','Sending could not be confirmed. Check Messages or contact support.') :
+      stage === 'sending' ? ct('دەنێردرێت…','جارٍ الإرسال…','Sending…') : '';
+  };
+  const onDeletionAction = async (event) => {
+    const workspace = state.workspace;
+    if (!event.isTrusted || !inMobileApp() || !currentWorkspace(workspace) || state.view !== 'settings'
+        || state.signingOut || state.resetting || state.accountBlocked || !state.data) return;
+    const action = event.currentTarget.id;
+    const review = workspace.deletionRequest === 'review';
+    if (workspace.deletionRequest && !review) return;
+    if (action === 'deletionStart' || action === 'deletionCancel') {
+      workspace.deletionRequest = action === 'deletionStart' && !review ? 'review' : '';
+      drawMobilePrivacy();
+      byId(workspace.deletionRequest ? 'deletionCancel' : 'deletionStart').focus();
+      return;
+    }
+    if (!review || action !== 'deletionSend' || byId('deletionReview').hidden) return;
+    workspace.deletionRequest = 'sending';
+    drawMobilePrivacy();
+    const message = {
+      subject: deletionSubject(),
+      body: ct('داوای سڕینەوەی هەژماری خۆم و داتای پەیوەست پێی دەکەم. تکایە ڕێنماییم بکەن بۆ پشتڕاستکردنەوەی ناسنامەم و ماوەی پێویست.',
+        'أطلب حذف حسابي وبياناته المرتبطة به. أرجو إخباري بطريقة التحقق من الهوية والمدة المتوقعة.',
+        'I request deletion of my account and associated data. Please explain how to verify my identity and how long this will take.')
+    };
+    let confirmed = false;
+    try {
+      const result = await withDeadline(workspace,new AbortController(),20000,signal=>customerApi('chat_send',message,signal));
+      confirmed = Boolean(result.thread_id && result.message?.id && result.message.thread_id === result.thread_id);
+    } catch { /* never repeat a potentially accepted request */ }
+    if (!currentWorkspace(workspace)) return;
+    workspace.deletionRequest = confirmed ? 'sent' : 'unknown';
+    drawMobilePrivacy();
+    scheduleReload(100);
+  };
+
   const renderSettings = () => {
     const profile = data().profile || {};
     const prefs = data().notification_preferences || {};
@@ -2830,6 +2900,7 @@
   // A closed row says what is saved in it.
   const drawSettingsRows = () => {
     if (!state.data) return;
+    drawMobilePrivacy();
     const { name, phone } = data().profile || {}, prefs = data().notification_preferences || {};
     byId('setAbout').innerHTML = [name && `<bdi>${esc(name)}</bdi>`, phone ? ltrText(phone) : ct('ژمارەی مۆبایلت زیاد بکە', 'أضف رقم هاتفك', 'Add your phone number')].filter(Boolean).join(' · ');
     const from = clock(prefs.quiet_hours_start), to = clock(prefs.quiet_hours_end), quiet = byId('quietHours');
@@ -4303,6 +4374,7 @@
     initRequestModes();
     byId('requestForm').addEventListener('submit', onRequest);
     byId('chatForm').addEventListener('submit', onChatSend);
+    for (const id of ['deletionStart','deletionCancel','deletionSend']) byId(id)?.addEventListener('click',onDeletionAction);
     byId('profileForm').addEventListener('submit', onProfile);
     byId('passwordForm').addEventListener('submit', onPassword);
     byId('prefsForm').addEventListener('submit', onQuietHours);

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-feature android:name="android.hardware.location" android:required="false"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
+
+    <application android:label="@string/app_name" android:theme="@style/AppTheme"
+        android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher"
+        android:supportsRtl="true" android:allowBackup="false"
+        android:fullBackupContent="false" android:dataExtractionRules="@xml/extraction_rules"
+        android:usesCleartextTraffic="false">
+        <activity android:name="com.globallcloud.mobile.MainActivity"
+            android:exported="true" android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!-- A private process per destination keeps WebView stores separate. -->
+        <activity android:name="com.globallcloud.mobile.PortalActivity$Customer"
+            android:exported="false" android:process=":customer"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"/>
+        <activity android:name="com.globallcloud.mobile.PortalActivity$Staff"
+            android:exported="false" android:process=":staff"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"/>
+        <activity android:name="com.globallcloud.mobile.TrackingActivity"
+            android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name="com.globallcloud.mobile.HelpActivity" android:exported="false"/>
+        <activity android:name="com.globallcloud.mobile.ScanActivity" android:exported="false"
+            android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize"/>
+        <provider android:name="com.globallcloud.mobile.ExchangeProvider"
+            android:authorities="${applicationId}.exchange" android:exported="false"
+            android:grantUriPermissions="true"/>
+    </application>
+</manifest>

@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "بۆ سکانی بارکۆد و تۆمارکردنی وێنەی بار کامێرا بەکاردێت.";
+"NSFaceIDUsageDescription" = "ئەگەر قفڵ چالاک بکەیت، Face ID بۆ کردنەوەی بەشی کڕیار و ستاف بەکاردێت.";
+"NSLocationWhenInUseUsageDescription" = "ستافی گەیاندن تەنها لە کاتی تۆمارکردنی شوێنی گەشت شوێنی ئێستا دەنێردرێت.";
+"NSPhotoLibraryUsageDescription" = "وێنەی پاکەت و بەڵگەکانی بار هەڵبژێرە بۆ بارکردن.";
+"NSPhotoLibraryAddUsageDescription" = "وێنەی هەڵبژێردراو بۆ گەلەری پاشەکەوت بکە.";

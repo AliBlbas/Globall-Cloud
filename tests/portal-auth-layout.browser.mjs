@@ -34,11 +34,13 @@ try {
       const layout = await page.evaluate(() => ({
         extra: document.documentElement.scrollHeight - document.querySelector('#authView').offsetHeight,
         overflow: document.documentElement.scrollWidth - innerWidth,
-        staffLink: document.querySelector('.auth-foot a').getBoundingClientRect().height,
+        staffLink: document.querySelector('.auth-foot a[href="/staff"]').getBoundingClientRect().height,
+        appLink: document.querySelector('.auth-foot a[href="/app/"]').getBoundingClientRect().height,
       }));
       assert.equal(layout.extra, 0, tab + ' has space below the footer at ' + width);
       assert.equal(layout.overflow, 0, tab + ' overflows at ' + width);
       assert.ok(layout.staffLink >= 44, 'Staff link needs a 44px tap target');
+      assert.ok(layout.appLink >= 44, 'App link needs a 44px tap target');
     }
   }
   assert.deepEqual(await page.locator('.route-node text').evaluateAll(nodes =>
@@ -48,7 +50,7 @@ try {
   await page.locator('#trackSubmit').click();
   await page.locator('#trackResult article').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-  await page.locator('.auth-foot a').click();
+  await page.locator('.auth-foot a[href="/staff"]').click();
   assert.equal(new URL(page.url()).pathname, '/staff');
   await page.locator('#loginEmail').waitFor();
   await page.close();
