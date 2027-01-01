@@ -979,6 +979,107 @@ async function snapshotKey(value: unknown) {
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
 }
 
+// Dubai evidence review. Resolve storage paths, identity and parcel IDs on
+// the server. The browser can propose numbers only for its current 12 images.
+// Snapshot keys guard against a different staff member, page or owner. Neither
+// a suggested barcode nor a preview grants permission to modify an item.
+const REVIEW_PHOTOS = 12
+const reviewChanged = () => new Fail(409, 'Photo batch changed', { code:'photo_changed' })
+function photoTotals(row: any) {
+  if (!row || !['total','linked','refs','missing','matches','blocked'].every(k => Number.isSafeInteger(row[k]) && row[k]>=0)
+    || row.total !== row.linked + row.missing + row.refs + row.blocked || row.matches > row.refs) throw reviewChanged()
+  return {total:row.total,linked:row.linked,refs:row.refs,missing:row.missing,matches:row.matches,blocked:row.blocked}
+}
+function reviewLine(row: any, load: string | null) {
+  if (typeof row?.id !== 'string' || !UUID.test(row.id) || typeof row.load_id !== 'string' || !UUID.test(row.load_id)
+      || (load && row.load_id !== load) || !['receiving','shipped','arrived'].includes(row.status)
+      || !['land','air','sea'].includes(row.mode) || !row.name || typeof row.name !== 'string'
+      || !row.load_code || typeof row.load_code !== 'string' || typeof row.item_type !== 'string'
+      || !(row.gc_code === null || typeof row.gc_code === 'string')) throw reviewChanged()
+  return { id:row.id, load_id:row.load_id, load_code:row.load_code, mode:row.mode, status:row.status, name:row.name,
+    gc_code:row.gc_code, item_type:row.item_type, ...photoTotals(row) }
+}
+async function dubaiPhotoReview(admin: any, staff: any, can: Caps, data: any) {
+  if (!can.dubai) throw forbidden()
+  const { mode, group, skip } = data
+  const listing = mode === 'list', page = mode === 'page', commit = mode === 'save'
+  const keys = ['mode','load_id',...(!listing ? ['item_id','group','skip'] : []),
+    ...(!listing && !page ? ['version','changes'] : []),...(commit ? ['approval'] : [])]
+  const stamp = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
+  if ((!listing && !page && !commit && mode !== 'preview') || Object.keys(data).some(k => !keys.includes(k)) ||
+      (!listing && (!['missing','refs'].includes(group) || !Number.isSafeInteger(skip) || skip<0 || skip%REVIEW_PHOTOS)) ||
+      (!listing && !page && (!stamp(data.version) || !Array.isArray(data.changes) ||
+        !data.changes.length || data.changes.length>REVIEW_PHOTOS || (commit && !stamp(data.approval)))))
+    throw bad('Invalid photo review')
+  const load = listing && data.load_id === null ? null : uuid(data.load_id,'Load')
+  const item = listing ? null : uuid(data.item_id,'Line')
+  const args = {p_actor:staff.id,p_load:load,p_item:item}
+  const {data:board,error} = await admin.rpc('cargo_dubai_photo_review_v1',args)
+  if (error) throw error
+  if (!Array.isArray(board?.lines)) throw reviewChanged()
+  const totals = photoTotals(board)
+  if (listing) {
+    const lines = board.lines.map((row: any) => reviewLine(row,load))
+    if (new Set(lines.map((r: any)=>r.id)).size !== lines.length ||
+        (['refs','missing','matches'] as const).some(k => lines.reduce((s: number,r: any)=>s+r[k],0)!==totals[k]))
+      throw reviewChanged()
+    return { ...totals, lines }
+  }
+  if (board.lines.length !== 1 || board.lines[0]?.id !== item) throw reviewChanged()
+  const {entries:raw,...meta} = board.lines[0], line = reviewLine(meta,load)
+  const entries = raw ?? []
+  if (!meta.updated_at || !Array.isArray(entries) || entries.length!==line.missing+line.refs ||
+      entries.some((r: any,i: number) => !r || !Number.isSafeInteger(r.index) || r.index<0 || r.index>=line.total ||
+        (i>0 && entries[i-1].index>=r.index) || typeof r.match!=='boolean' ||
+        typeof r.path!=='string' || !r.path.startsWith('cargo/'+load+'/') ||
+        r.path.length>512 || !/^cargo\/[a-zA-Z0-9_-]+([./][a-zA-Z0-9_-]+)+$/.test(r.path) ||
+        (r.before === null ? r.match : typeof r.before!=='string'||!TRACKING.test(r.before))) ||
+      new Set(entries.map((r: any)=>r.path)).size !== entries.length ||
+      entries.filter((r: any)=>r.match).length !== line.matches) throw reviewChanged()
+  const eligible = entries.filter((r: any) => group==='missing' ? r.before===null : r.before!==null)
+  if (eligible.length !== (group==='missing' ? line.missing : line.refs)) throw reviewChanged()
+  const rows = eligible.slice(skip,skip+REVIEW_PHOTOS)
+  const version = await snapshotKey([staff.id,meta,group,skip,rows])
+  if (page) {
+    const links = await signPaths(admin,rows.map((r: any)=>r.path),15*60)
+    return { line,group,skip,version,rows:rows.map((r: any)=>{
+      const url=links.get(r.path)
+      return { index:r.index, tracking:r.before, match:r.match, url:url?.startsWith('https://') ? url : null }
+    }) }
+  }
+  if (version!==data.version) throw reviewChanged()
+  const indexes = new Set<number>()
+  const changes = data.changes.map((c: any)=>{
+    if (!Number.isSafeInteger(c?.index) || indexes.has(c.index) || Object.keys(c).some(k=>k!=='index' && k!=='tracking'))
+      throw bad('Invalid photo index')
+    const row=rows.find((r: any)=>r.index===c.index)
+    if (!row) throw reviewChanged()
+    const tracking=photoCode(c.tracking)
+    if (!tracking || /^(GCN?[-_]|GC[0-9]+$|GCBIN)/.test(tracking) || (!row.match && tracking===row.before))
+      throw bad('Invalid photo tracking')
+    indexes.add(c.index)
+    return { index:c.index, path:row.path, before:row.before, tracking }
+  })
+  const check = async (p_plan: unknown) => {
+    const r = await admin.rpc('cargo_check_dubai_photos_v1',{...args,p_meta:meta,p_changes:changes,p_plan})
+    if (r.error) throw r.error
+    if (indexes.has(r.data?.conflict)) throw new Fail(409,'Photo tracking belongs to another line or customer',
+      {code:'photo_other',index:r.data.conflict})
+    return r.data
+  }
+  const plan = (await check(null))?.plan
+  if (!Array.isArray(plan) || plan.length!==changes.length || plan.some((p,i)=>p?.index!==changes[i].index ||
+      p.tracking!==changes[i].tracking || typeof p.repeated!=='boolean' ||
+      (p.parcel!==null && (typeof p.parcel!=='string' || !UUID.test(p.parcel))))) throw reviewChanged()
+  const approval = await snapshotKey([version,changes,plan])
+  const preview = plan.map(p=>({index:p.index,tracking:p.tracking,booked:p.parcel!==null,repeated:p.repeated}))
+  if (!commit) return {version,approval,preview}
+  if (data.approval!==approval) throw reviewChanged()
+  const result=await check(plan)
+  if (result?.saved!==changes.length) throw reviewChanged()
+  return {saved:result.saved,version,approval,preview}
+}
+
 async function tagPhotos(admin: any, staff: any, can: Caps, data: any) {
   const id = uuid(data.item_id, 'Line')
   const stage = data.stage
@@ -3624,6 +3725,7 @@ Deno.serve(async (req) => {
       return json(req, {ok:true, scan:await checkLoading(admin,staff,can,data,action==='undo_loading')})
     }
     if (action === 'set_load_status') return json(req, { ok: true, ...(await setLoadStatus(admin, staff, can, data)) })
+    if (action === 'dubai_photo_review') return json(req, {ok:true,review:await dubaiPhotoReview(admin,staff,can,data)})
     if (action === 'tag_photos') return json(req, { ok: true, ...(await tagPhotos(admin, staff, can, data)) })
     if (action === 'split_units') return json(req, { ok: true, ...(await splitUnits(admin, staff, can, data)) })
     if (action === 'update_item') return json(req, { ok: true, ...(await updateItem(admin, staff, can, data)) })
