@@ -1054,7 +1054,11 @@ ok('cargo line removal by a manager also removes its photos', r.status===200 && 
     {origin_key:'china',transport_mode:'sea',destination_key:'erbil',is_active:false},
     // Older rows as the quote accepts them.
     {origin_key:'China',transport_mode:'Air',destination_key:'Erbil',is_active:true},
-    {origin_key:'UAE',transport_mode:'land',destination_key:'ERBIL',is_active:true}]
+    {origin_key:'UAE',transport_mode:'land',destination_key:'ERBIL',is_active:true},
+    // One price has ended, one starts later and one is for today only.
+    {origin_key:'dubai',transport_mode:'air',destination_key:'erbil',is_active:true,effective_from:'2026-01-01',effective_to:'2026-10-01'},
+    {origin_key:'dubai',transport_mode:'air',destination_key:'erbil',is_active:true,effective_from:'2999-01-01',effective_to:null},
+    {origin_key:'dubai',transport_mode:'sea',destination_key:'erbil',is_active:true,...Object.fromEntries(['effective_from','effective_to'].map(k=>[k,new Date().toISOString().slice(0,10)]))}]
   fixtures.__ilikes=[]
   fixtures.cargo_rate_card.push({origin:'usa',mode:'air',item_type:'OLD',is_active:false})
   const report=await get('accountant','view=rate_coverage')
@@ -1063,6 +1067,7 @@ ok('cargo line removal by a manager also removes its photos', r.status===200 && 
   const estimates=(origin,mode)=>report.body.routes?.find(x=>x.origin===origin && x.mode===mode)?.estimates
   ok('older spellings of a route count as the same route',estimates('china','air')===1 && estimates('dubai','land')===1 &&
     fixtures.__ilikes.some(x=>x.table==='pricing_rates' && x.col==='destination_key' && x.val==='erbil'),JSON.stringify(report.body))
+  ok('only a price in force today counts as an estimate',estimates('dubai','air')===0 && estimates('dubai','sea')===1,JSON.stringify(report.body))
   const local=await get('warehouse_uae','view=rate_coverage')
   ok('cargo readiness for a yard contains only type counts on assigned routes',local.body.routes?.length===3 && local.body.routes.every(x=>x.origin==='dubai' && Object.keys(x).sort().join(',')==='mode,origin,types'),JSON.stringify(local.body))
   ok('drivers do not receive price coverage', (await get('driver','view=rate_coverage')).status===403)
