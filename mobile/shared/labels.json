@@ -1,0 +1,387 @@
+{
+  "welcome": [
+    "بەخێربێیت",
+    "أهلاً بك",
+    "Welcome"
+  ],
+  "choose": [
+    "بۆ چوونەژوورەوە بەشەکەت هەڵبژێرە.",
+    "اختر حسابك لتسجيل الدخول.",
+    "Choose where to sign in."
+  ],
+  "language": [
+    "زمان",
+    "اللغة",
+    "Language"
+  ],
+  "customer": [
+    "کڕیار",
+    "العميل",
+    "Customer"
+  ],
+  "customerInfo": [
+    "بارەکانم، وێنە و پسوولەکانم",
+    "شحناتي وصوري وإيصالاتي",
+    "My shipments, photos and receipts"
+  ],
+  "staff": [
+    "ستاف",
+    "الموظفون",
+    "Staff"
+  ],
+  "staffInfo": [
+    "کۆگا، سکان و بەڕێوەبردنی بار",
+    "المخزن والمسح وإدارة الشحنات",
+    "Warehouse, scanning and dispatch"
+  ],
+  "track": [
+    "بەدواداچوونی بار",
+    "تتبّع شحنة",
+    "Track a shipment"
+  ],
+  "trackInfo": [
+    "بەبێ چوونەژوورەوە",
+    "دون تسجيل الدخول",
+    "No sign-in required"
+  ],
+  "help": [
+    "لقەکان و یارمەتی",
+    "الفروع والمساعدة",
+    "Branches and help"
+  ],
+  "accountLock": [
+    "قفڵی هەژمار",
+    "قفل الحساب",
+    "Account lock"
+  ],
+  "isOn": [
+    "چالاکە",
+    "مفعّل",
+    "On"
+  ],
+  "isOff": [
+    "ناچالاکە",
+    "متوقف",
+    "Off"
+  ],
+  "switchOn": [
+    "چالاککردنی قفڵ",
+    "تفعيل القفل",
+    "Enable lock"
+  ],
+  "switchOff": [
+    "ناچالاککردنی قفڵ",
+    "إيقاف القفل",
+    "Disable lock"
+  ],
+  "lockHint": [
+    "بۆ کردنەوەی بەشی کڕیار و ستاف قفڵی مۆبایل بەکاربهێنە. هەر بەشێک چوونەژوورەوەی خۆی هەیە.",
+    "استخدم قفل الجهاز لحماية حساب العميل والموظف. لكل حساب تسجيل دخول مستقل.",
+    "Protect both workspaces with your device lock. Each account still has its own sign-in."
+  ],
+  "unlock": [
+    "کردنەوەی قفڵ",
+    "فتح القفل",
+    "Unlock"
+  ],
+  "noLock": [
+    "سەرەتا لە ڕێکخستنەکانی مۆبایلەکەت قفڵ دابنێ.",
+    "فعّل قفل الشاشة من إعدادات جهازك أولاً.",
+    "Set up a screen lock in device settings first."
+  ],
+  "locked": [
+    "هەژمارەکە پارێزراوە",
+    "الحساب محمي",
+    "Account locked"
+  ],
+  "close": [
+    "داخستن",
+    "إغلاق",
+    "Close"
+  ],
+  "cancel": [
+    "پاشگەزبوونەوە",
+    "إلغاء",
+    "Cancel"
+  ],
+  "back": [
+    "گەڕانەوە",
+    "رجوع",
+    "Back"
+  ],
+  "home": [
+    "بەشەکان",
+    "الحسابات",
+    "Accounts"
+  ],
+  "leave": [
+    "گەڕانەوە بۆ بەشەکان؟",
+    "العودة إلى الحسابات؟",
+    "Return to accounts?"
+  ],
+  "keep": [
+    "مانەوە",
+    "البقاء",
+    "Stay"
+  ],
+  "leaveHint": [
+    "ئەو گۆڕانکارییانەی پاشەکەوتت نەکردوون لەوانەیە لەدەست بچن. بۆ دەرچوون لە هەژمارەکەت، سەرەتا لە ناو بەشەکە بچۆ دەرەوە.",
+    "قد تفقد التغييرات غير المحفوظة. للانتهاء من الجلسة، سجّل الخروج من داخل الحساب أولاً.",
+    "You may lose unsaved edits. To end your session, sign out inside the account first."
+  ],
+  "network": [
+    "پەیوەندی سەرکەوتوو نەبوو",
+    "تعذّر الاتصال",
+    "Couldn’t connect"
+  ],
+  "networkHint": [
+    "ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەوە. پێش دووبارە تۆمارکردن لیستەکە بپشکنە.",
+    "تحقّق من الإنترنت وحاول مجددًا. راجع السجل قبل تكرار أي عملية.",
+    "Check your connection and try again. Check the list before repeating a save."
+  ],
+  "retry": [
+    "دووبارە هەوڵدان",
+    "حاول مجددًا",
+    "Try again"
+  ],
+  "camera": [
+    "سکانی بارکۆد",
+    "مسح الباركود",
+    "Scan barcode"
+  ],
+  "cameraHint": [
+    "بارکۆدی پسوولەکە لە ناو چوارچێوەکە بگرە.",
+    "ضع باركود الإيصال داخل الإطار.",
+    "Center the barcode on your receipt in the frame."
+  ],
+  "cameraDenied": [
+    "کامێرا بەردەست نییە. ژمارەکە بنووسە یان لە ڕێکخستنەکان ڕێگە بە کامێرا بدە.",
+    "الكاميرا غير متاحة. أدخل الرقم أو اسمح للكاميرا من الإعدادات.",
+    "Camera unavailable. Type the number or allow camera access in Settings."
+  ],
+  "cameraUse": [
+    "وێنە بگرە",
+    "التقاط صورة",
+    "Take a photo"
+  ],
+  "files": [
+    "هەڵبژاردنی فایل",
+    "اختيار ملف",
+    "Choose files"
+  ],
+  "noOpen": [
+    "کردنەوەی لەسەر ئەم ئامێرە نەکرا.",
+    "تعذّر فتحه على هذا الجهاز.",
+    "Couldn’t open this on your device."
+  ],
+  "number": [
+    "ژمارەی بەدواداچوون",
+    "رقم التتبّع",
+    "Tracking number"
+  ],
+  "lookupHint": [
+    "ژمارەی سەر پسوولە یان پەیامی بارەکەت بنووسە یان سکان بکە.",
+    "أدخل رقم التتبع من الإيصال أو رسالة الشحنة أو امسح الباركود.",
+    "Enter the tracking number from your receipt or shipment message, or scan the barcode."
+  ],
+  "checkCode": [
+    "تەنها ژمارەی بەدواداچوون بنووسە. کۆدەکە بپشکنە.",
+    "أدخل رقم التتبع فقط. راجع الرمز.",
+    "Enter a tracking number only. Check the code and try again."
+  ],
+  "notFound": [
+    "بارێک بەم ژمارەیە نەدۆزرایەوە. ژمارەکە لەسەر پسوولە بپشکنە.",
+    "لم نجد شحنة بهذا الرقم. راجع الرقم على الإيصال.",
+    "No shipment found. Check the number on your receipt."
+  ],
+  "needLogin": [
+    "کۆدی GC هی هەژمارەکەتە. تکایە لە بەشی کڕیار بچۆ ژوورەوە.",
+    "رمز GC خاص بحسابك. سجّل الدخول كعميل.",
+    "GC customer codes are private. Sign in as a customer."
+  ],
+  "tooMany": [
+    "ژمارەی داواکاری زۆر بوو. کەمێک چاوەڕێ بکە.",
+    "طلبات كثيرة. انتظر قليلًا قبل المحاولة.",
+    "Too many attempts. Wait a little and try again."
+  ],
+  "search": [
+    "گەڕان",
+    "بحث",
+    "Search"
+  ],
+  "searching": [
+    "لە گەڕاندایە…",
+    "جارٍ البحث…",
+    "Searching…"
+  ],
+  "location": [
+    "شوێنی ئێستا",
+    "الموقع الحالي",
+    "Current location"
+  ],
+  "eta": [
+    "کاتی گەیشتنی پێشبینیکراو",
+    "الوصول المتوقع",
+    "Estimated arrival"
+  ],
+  "origin": [
+    "لە سەرچاوە",
+    "في بلد الإرسال",
+    "At origin"
+  ],
+  "onWay": [
+    "لە ڕێگا",
+    "في الطريق",
+    "On the way"
+  ],
+  "arrived": [
+    "گەیشتووە",
+    "وصلت",
+    "Arrived"
+  ],
+  "delivered": [
+    "گەیەنرا",
+    "تم التسليم",
+    "Delivered"
+  ],
+  "cancelled": [
+    "هەڵوەشاوەتەوە",
+    "ملغاة",
+    "Cancelled"
+  ],
+  "status": [
+    "دۆخی بار",
+    "حالة الشحنة",
+    "Shipment status"
+  ],
+  "unknown": [
+    "هێشتا دیاری نەکراوە",
+    "لم يحدد بعد",
+    "Not available yet"
+  ],
+  "erbil": [
+    "هەولێر",
+    "أربيل",
+    "Erbil"
+  ],
+  "dubai": [
+    "دوبەی",
+    "دبي",
+    "Dubai"
+  ],
+  "erbilAddress": [
+    "هەولێر، شەقامی 120 مەتری، هەولێری نوێ، تەنیشت پەیمانگای گەشە",
+    "أربيل، شارع 120 متري، هوليري نوي، بجوار معهد گەشە",
+    "120m Road, Hawleri Nwe, next to Gasha Institute, Erbil, Iraq"
+  ],
+  "erbilDays": [
+    "شەممە تا پێنجشەممە",
+    "السبت إلى الخميس",
+    "Saturday to Thursday"
+  ],
+  "dubaiDays": [
+    "دووشەممە تا شەممە",
+    "الاثنين إلى السبت",
+    "Monday to Saturday"
+  ],
+  "localTime": [
+    "کاتەکان بە کاتی ناوخۆیی هەر لقێکن.",
+    "المواعيد بالتوقيت المحلي لكل فرع.",
+    "Hours are local to each branch."
+  ],
+  "maps": [
+    "لە نەخشەدا ببینە",
+    "عرض على الخريطة",
+    "Open map"
+  ],
+  "copy": [
+    "کۆپی ناونیشان",
+    "نسخ العنوان",
+    "Copy address"
+  ],
+  "copied": [
+    "کۆپی کرا",
+    "تم النسخ",
+    "Copied"
+  ],
+  "privacy": [
+    "سیاسەتی تایبەتمەندی",
+    "سياسة الخصوصية",
+    "Privacy policy"
+  ],
+  "deleteAccount": [
+    "داوای سڕینەوەی هەژمار",
+    "طلب حذف الحساب",
+    "Request account deletion"
+  ],
+  "support": [
+    "پەیوەندی بە پشتیوانی",
+    "التواصل مع الدعم",
+    "Contact support"
+  ],
+  "share": [
+    "هاوبەشکردن",
+    "مشاركة",
+    "Share"
+  ],
+  "verify": [
+    "پێش هاوبەشکردن دڵنیابە لە وەرگر. ژمارەی بەدواداچوون دۆخی بارەکە پیشان دەدات.",
+    "تحقق من المستلم. يتيح رقم التتبع الاطلاع على حالة الشحنة.",
+    "Check the recipient. A tracking number reveals shipment status."
+  ],
+  "ok": [
+    "باشە",
+    "حسنًا",
+    "OK"
+  ],
+  "scanReview": [
+    "ژمارەکە بپشکنە و گەڕان دابگرە.",
+    "راجع الرقم واضغط على بحث.",
+    "Check the number, then tap Search."
+  ],
+  "deviceSettings": [
+    "ڕێکخستنەکان",
+    "الإعدادات",
+    "Settings"
+  ],
+  "browser": [
+    "کردنەوە لە وێبگەڕ",
+    "فتح في المتصفح",
+    "Open in browser"
+  ],
+  "updateBrowser": [
+    "بۆ چوونەژوورەوە Android System WebView نوێ بکەرەوە.",
+    "حدّث Android System WebView لتسجيل الدخول.",
+    "Update Android System WebView to sign in."
+  ],
+  "allowTrip": [
+    "ئەم جارە شوێنی ئێستام بۆ گەشتەکە تۆمار بکە",
+    "تسجيل موقعي الحالي لهذه الرحلة مرة واحدة",
+    "Record my current location for this trip once"
+  ],
+  "customs": [
+    "لە گومرگ",
+    "في الجمارك",
+    "At customs"
+  ],
+  "transitHub": [
+    "لە ناوەندی گواستنەوە",
+    "في مركز العبور",
+    "At a transit hub"
+  ],
+  "courier": [
+    "لەگەڵ شۆفێری گەیاندن",
+    "خرجت للتوصيل",
+    "Out for delivery"
+  ],
+  "registered": [
+    "تۆمارکراوە",
+    "تم التسجيل",
+    "Registered"
+  ],
+  "noUpdate": [
+    "دۆخەکە دیار نییە",
+    "الحالة غير متاحة",
+    "Status unavailable"
+  ]
+}

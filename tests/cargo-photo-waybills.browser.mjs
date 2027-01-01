@@ -346,6 +346,50 @@ try {
   assert.equal(await page.evaluate(()=>window.photoTest.shares.length),nativeBefore,'no automatic share or send');
   await field('[data-photo-back]').click();
   console.log('PASS download-only browser keeps all 20 photos and never launches a message automatically');
+  // In the native app even the download link opens a cancelable chooser.
+  // Exercise a real multi-volume PDF without allocating 50 MiB of photos.
+  await page.evaluate(({numbers,item,customer})=>{
+    const x=window.photoTest;
+    x.limit=25;
+    x.oldShare=navigator.share;
+    x.attempts=[];
+    window.__gcReceiptHandler=true;
+    const actual=Object.getOwnPropertyDescriptor(Blob.prototype,'size').get;
+    Object.defineProperty(File.prototype,'size',{configurable:true,get(){
+      return this.type==='image/jpeg'?17*1024*1024:actual.call(this);
+    }});
+    Object.defineProperty(navigator,'share',{configurable:true,value:({files,text})=>new Promise((resolve,reject)=>{
+      x.attempts.push([files.length,files[0].name,Boolean(text)]);
+      x.reply=result=>result==='ok'?resolve():reject(new DOMException('Test chooser',result));
+    })});
+    const rows=numbers.slice(0,3).map((tracking,i)=>({tracking,file:x.images[i]}));
+    gcCargoPhotos.share({actor:gcStaffIdentity.id,item,customer,rows,text:'GC-340'});
+  },{numbers,item,customer});
+  await field('[data-files]').waitFor();
+  await field('[data-pdf]').click();
+  const receipt=field('[data-download][data-receipt-share]');
+  await receipt.waitFor();
+  assert.equal(await receipt.getAttribute('download'),'Globall-1-1.pdf');
+  const choices=[];
+  for(const result of ['AbortError','DataError','ok']){
+    await receipt.click();
+    await receipt.click();
+    choices.push([1,'Globall-1-1.pdf',false]);
+    assert.deepEqual(await page.evaluate(()=>window.photoTest.attempts),choices,'one file-only handoff while busy');
+    assert.ok(await field('[data-next-group]').isHidden(),'wait for the chooser');
+    await page.evaluate(r=>window.photoTest.reply(r),result);
+    assert.equal(await field('[data-next-group]').isVisible(),result==='ok','stay on the same PDF on cancel or failure');
+  }
+  await field('[data-next-group]').click();
+  await field('[data-files]').waitFor();
+  assert.ok((await field('[data-files]').innerText()).includes('2–2 / 3'),'continue at the first unshared volume');
+  await field('[data-photo-back]').click();
+  await page.evaluate(()=>{
+    delete window.__gcReceiptHandler;
+    delete File.prototype.size;
+    Object.defineProperty(navigator,'share',{configurable:true,value:window.photoTest.oldShare});
+  });
+  console.log('PASS cancel, fail or confirm a mobile PDF without skipping any photos');
   await page.evaluate(()=>{window.photoTest.limit=25;window.photoTest.changed=true;});
   await field('[data-share-gallery]').click();
   await field('[data-retry]').waitFor();

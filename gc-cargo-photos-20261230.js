@@ -939,7 +939,7 @@
       '<div class="gcp-note" role="alert"></div><div class="gcp-samples"></div><div class="gcp-share-actions">' +
       '<button type="button" class="btn primary" data-files hidden></button>' +
       '<button type="button" class="btn" data-pdf hidden>' + txt('ئامادەکردنی PDF', 'تجهيز PDF', 'Prepare PDF') + '</button>' +
-      '<a class="btn" data-download hidden>PDF</a><button type="button" class="btn" data-pdf-share hidden>' + txt('هاوبەشکردنی PDF', 'مشاركة PDF', 'Share PDF') + '</button>' +
+      '<a class="btn" data-download data-receipt-share hidden>PDF</a><button type="button" class="btn" data-pdf-share hidden>' + txt('هاوبەشکردنی PDF', 'مشاركة PDF', 'Share PDF') + '</button>' +
       '<button type="button" class="btn" data-smaller hidden>' + txt('کۆمەڵی بچووکتر', 'دفعة أصغر', 'Smaller batch') + '</button>' +
       '<button type="button" class="btn" data-retry hidden>' + txt('دووبارە هەوڵدان', 'إعادة المحاولة', 'Retry') + '</button>' +
       '<button type="button" class="btn primary" data-next-group hidden></button></div>' +
@@ -1146,7 +1146,15 @@
     sendPdf.addEventListener('click', () => {
       if (doc) shareNow([doc], docLength, shareText(rows.slice(at, at + docLength)));
     });
-    download.addEventListener('click', e => { if (!current() || !doc || busy) e.preventDefault(); else advanceAfter(docLength); });
+    download.addEventListener('click', e => {
+      if (e.defaultPrevented || !current() || !doc || busy) { e.preventDefault(); return; }
+      if (!window.__gcReceiptHandler) { advanceAfter(docLength); return; }
+      // In the app a blob download opens a system chooser, which the user
+      // can cancel. Share the existing file with no extra message or retry.
+      e.preventDefault();
+      if (supports([doc])) return shareNow([doc], docLength, '');
+      note.textContent = txt('فایلەکە لە ئەپەکەدا ناکرێتەوە. لە وێبگەڕ دووبارە هەوڵ بدە.', 'تعذر فتح الملف في التطبيق. حاول من المتصفح.', 'Cannot open this file in the app. Try your browser.');
+    });
     prepare();
   }
 
