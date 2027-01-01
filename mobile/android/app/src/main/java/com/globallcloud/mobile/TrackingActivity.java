@@ -188,19 +188,24 @@ public final class TrackingActivity extends AppScreen {
             showResult(shipment,value);
         });
     }
-    private void showResult(JSONObject shipment,String number) {
+    void showResult(JSONObject shipment,String number) {
         String key=shipment.optString("status","").trim().toLowerCase(java.util.Locale.ROOT);
-        int step=TrackCode.progress(key,shipment.optInt("current_step_index",0));
+        JSONObject dates=shipment.optJSONObject("step_dates");
+        Object stamp=dates==null?null:dates.opt("delivered");
+        boolean hasDeliveryDate=stamp instanceof String && !((String)stamp).trim().isEmpty();
+        int step=TrackCode.progress(key,shipment.optInt("current_step_index",0),hasDeliveryDate);
         LinearLayout card=column();
         card.setBackground(panel(PANEL,BORDER,20));
         padding(card,18,16);
         stack(card,text(words.status(),14,MUTED,false),0);
         String[] stages={words.origin(),words.onWay(),words.arrived(),words.delivered()};
         String label=step==-1?words.cancelled():step<0?words.noUpdate():stages[step];
-        if (key.matches("pending|created|booked")) label=words.registered();
-        else if (key.equals("customs")) label=words.customs();
-        else if (key.matches("at_transit_hub|arrived_hub")) label=words.transitHub();
-        else if (key.equals("out_for_delivery")) label=words.courier();
+        if (step>=0 && step<3) {
+            if (key.matches("pending|created|booked")) label=words.registered();
+            else if (key.equals("customs")) label=words.customs();
+            else if (key.matches("at_transit_hub|arrived_hub")) label=words.transitHub();
+            else if (key.equals("out_for_delivery")) label=words.courier();
+        }
         TextView status=text(label,24,step<0?0xffffce9d:MINT,true);
         status.setAccessibilityHeading(true);
         stack(card,status,4);
@@ -223,6 +228,7 @@ public final class TrackingActivity extends AppScreen {
             stack(card,text(words.eta()+" · \u2066"+eta.substring(0,10)+"\u2069",16,LIGHT,false),8);
         stack(card,button(words.share(),false,()->confirm(words.share(),words.verify(),words.share(),words.cancel(),
             ()->shareNumber(number))),14);
+        results.removeAllViews();
         stack(results,card,0);
         status.announceForAccessibility(status.getText());
     }

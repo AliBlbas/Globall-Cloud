@@ -19,7 +19,7 @@ The web build publishes the `app/` web assets. It excludes the native projects, 
 
 - Customer and staff open separate website data stores. Android uses a private process and a WebView data directory per role. Apple uses two persistent website identifiers. Changing the selected role never copies credentials or grants privileges. Leaving a screen keeps its existing session. Log out of **both** workspaces before handing over a shared device.
 - Optional account lock asks the OS to verify the device owner. It does not change online sign-in, multi-factor checks or staff permissions. Anyone authorised to unlock that device can pass this additional check.
-- The public tracker accepts a number or a supported Globall Cloud tracking link. It never launches arbitrary scanned URLs. Review the proposed number and tap Search. The query sends the number to the existing public tracking endpoint. Customer codes need account sign-in.
+- The public tracker accepts a number or a supported Globall Cloud tracking link. It never launches arbitrary scanned URLs. Review the proposed number and tap Search. The query sends the number to the existing public tracking endpoint. Customer codes need account sign-in. Both native trackers use the delivery proof step or timestamp even if a shipment still carries an older status. A cancellation takes precedence.
 - Only allow camera, location or files when performing the relevant task. The public scanner reads the barcode locally. Staff intake may store photos with the parcel. Dispatch can request an accurate or approximate point while in use. No background location service is registered.
 - A user opens a system chooser for each share. Check the intended recipient, group and customer code. System hand-off cannot prove delivery. A batch supports at most 25 files and 48 MiB through the native fallback. The cargo workflow can split a larger receipt into batches. Android grants temporary access to selected files and prunes stale cache files. iOS clears temporary files on completion or dismissal.
 - Staff can preview a receipt, carton labels or an invoice before printing. The active page and the reserved print window both use the system print dialog. The generated document travels in bounded chunks of 48 KiB, up to 12 MiB in total. It opens in a separate layout view without network or script access. The native app never chooses a printer or automatically sends a job. Recheck the printer, paper size and scale for thermal labels. If a run exceeds the limit, split it or print from the browser.
@@ -69,6 +69,8 @@ Use a Mac and Xcode 26 or a later version accepted by App Store Connect. Open `i
 
 ```sh
 cd mobile/ios
+swiftc -parse-as-library GloballCloud/{Words,DeliveryProgress}.swift checks/ProgressChecks.swift -o "$TMPDIR/check-progress"
+"$TMPDIR/check-progress"
 xcodebuild -project GloballCloud.xcodeproj -scheme GloballCloud -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 

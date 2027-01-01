@@ -21,10 +21,16 @@ public final class ScanChecks {
         expect(TrackCode.progress("cancelled",2),-1);
         expect(TrackCode.progress("cancelled",5),-1);
         expect(TrackCode.progress("canceled",5),-1);
-        expect(TrackCode.progress("in_transit",5),1);
+        for (String stale:new String[]{"pending","received_origin","in_transit","at_transit_hub","customs","arrived","out_for_delivery"}) {
+            expect(TrackCode.progress(stale,5),3);
+            expect(TrackCode.progress(stale,2,true),3);
+        }
+        expect(TrackCode.progress("cancelled",5,true),-1);
+        expect(TrackCode.progress("canceled",2,true),-1);
         expect(TrackCode.progress("",0),-2);
         expect(TrackCode.progress("",5),3);
-        expect(TrackCode.progress("invalid",20),-2);
+        expect(TrackCode.progress("invalid",-1),-2);
+        expect(TrackCode.progress("in_transit",6),3);
         expect(TrackCode.progress("customs",3),1);
         expect(TrackCode.progress("out_for_delivery",4),2);
         expect(TrackCode.progress("stored",0),0);

@@ -126,6 +126,7 @@ private struct Parcel: Decodable {
     let tracking_id: String?
     let current_location_label: String?
     let current_step_index: Int?
+    let step_dates: DeliveryDates?
     let status: String?
     let eta: String?
 
@@ -172,33 +173,11 @@ private struct Parcel: Decodable {
         }
         return (parcel,200)
     }
-    private var key: String { (status ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-    var progress: Int {
-        let index = current_step_index ?? 0
-        if ["cancelled","canceled"].contains(key) { return -1 }
-        if ["delivered","completed"].contains(key) { return 3 }
-        if ["pending","created","booked","received_origin","received","at_warehouse","stored","verified","ready"].contains(key) { return 0 }
-        if ["in_transit","departed","picked_up","at_transit_hub","arrived_hub","customs"].contains(key) { return 1 }
-        if ["out_for_delivery","arrived"].contains(key) { return 2 }
-        switch index {
-        case 5: return 3
-        case 4: return 2
-        case 1...3: return 1
-        default: return -2
-        }
-    }
-    func label(_ w: Words) -> String {
-        switch key {
-        case "pending","created","booked": return w.registered
-        case "customs": return w.customs
-        case "at_transit_hub","arrived_hub": return w.transitHub
-        case "out_for_delivery": return w.courier
-        default:
-            let step = progress
-            if step == -1 { return w.cancelled }
-            if step < 0 { return w.noUpdate }
-            return [w.origin,w.onWay,w.arrived,w.delivered][step]
-        }
+    var delivery: DeliveryProgress {
+        DeliveryProgress(
+            key: (status ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+            index: current_step_index ?? 0, hasDeliveryDate: step_dates?.hasDeliveryDate == true
+        )
     }
 }
 
@@ -213,11 +192,12 @@ private struct TrackingCard: View {
     let w: Words
     let parcel: Parcel
     var body: some View {
-        let step = parcel.progress
+        let delivery = parcel.delivery
+        let step = delivery.step
         let code = parcel.tracking_id ?? parcel.id ?? ""
         VStack(alignment: .leading, spacing: 12) {
             Text(w.status).font(.subheadline).foregroundColor(Palette.pale)
-            Text(parcel.label(w))
+            Text(delivery.label(w))
                 .font(.title2.bold()).foregroundColor(Palette.aqua)
             if step >= 0 {
                 HStack(spacing: 5) {

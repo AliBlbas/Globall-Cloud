@@ -248,6 +248,31 @@ public final class MobileScreensTest {
             assertNull(shadowOf(track).getNextStartedActivity());
         }
     }
+    @Test public void deliveryProofOverridesStaleTrackingLabelsAndEta() throws Exception {
+        try(ActivityController<TrackingActivity> controller=Robolectric.buildActivity(TrackingActivity.class).setup()) {
+            TrackingActivity track=controller.get();
+            org.json.JSONObject delivered=new org.json.JSONObject().put("delivered","2026-12-30T14:32:00Z");
+            org.json.JSONObject sample=new org.json.JSONObject().put("eta","2026-12-31T22:00:00Z");
+            for (String status:new String[]{"pending","stored","in_transit","customs","arrived_hub","out_for_delivery"}) {
+                sample.put("status",status).put("current_step_index",5).put("step_dates",org.json.JSONObject.NULL);
+                track.showResult(sample,"TEST-1");
+                assertNotNull(find(track.root,track.words.delivered()));
+                assertNull(find(track.root,track.words.eta()+" · \u20662026-12-31\u2069"));
+            }
+            sample.put("status","out_for_delivery").put("current_step_index",4).put("step_dates",delivered);
+            track.showResult(sample,"TEST-1");
+            assertNotNull(find(track.root,track.words.delivered()));
+            sample.put("status","cancelled");
+            track.showResult(sample,"TEST-1");
+            assertNotNull(find(track.root,track.words.cancelled()));
+            assertNull(find(track.root,track.words.delivered()));
+            sample.put("status","out_for_delivery").put("step_dates",new org.json.JSONObject().put("delivered",org.json.JSONObject.NULL));
+            track.showResult(sample,"TEST-1");
+            assertNotNull(find(track.root,track.words.courier()));
+            assertNull(find(track.root,track.words.delivered()));
+            assertNotNull(find(track.root,track.words.eta()+" · \u20662026-12-31\u2069"));
+        }
+    }
     @Test public void branchesAreAvailableWithoutAConnection() throws Exception {
         try(ActivityController<HelpActivity> controller=Robolectric.buildActivity(HelpActivity.class).setup()){
             HelpActivity help=controller.get();

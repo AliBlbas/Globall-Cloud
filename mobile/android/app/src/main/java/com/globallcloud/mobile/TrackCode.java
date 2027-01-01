@@ -44,12 +44,18 @@ final class TrackCode {
     }
 
     static int progress(String state, int index) {
-        String key=state.toLowerCase(Locale.ROOT);
+        return progress(state,index,false);
+    }
+
+    static int progress(String state, int index, boolean hasDeliveryDate) {
+        String key=state==null?"":state.trim().toLowerCase(Locale.ROOT);
         if (key.matches("cancelled|canceled")) return -1;
-        if (key.matches("delivered|completed")) return 3;
+        // A delivery proof advances the step and date without necessarily
+        // changing shipments.status. Match public-track's completion signals.
+        if (index>=5 || hasDeliveryDate || key.matches("delivered|completed")) return 3;
         if (key.matches("pending|created|booked|received_origin|received|at_warehouse|stored|verified|ready")) return 0;
         if (key.matches("in_transit|departed|picked_up|at_transit_hub|arrived_hub|customs")) return 1;
         if (key.matches("out_for_delivery|arrived")) return 2;
-        return index==5?3:index==4?2:index>=1 && index<=3?1:-2;
+        return index==4?2:index>=1 && index<=3?1:-2;
     }
 }
