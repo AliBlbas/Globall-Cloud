@@ -503,6 +503,24 @@
     }).finally(() => { restoringPhotos = null; });
     return restoringPhotos;
   }
+  function photoReviewButton() {
+    const label = {ar:'مراجعة الصور',en:'Review photos'}[document.documentElement.lang.split('-')[0]] || 'پشکنینی وێنەکان';
+    return '<button type="button" class="btn" data-dubai-photo-review translate="no">' + label + '</button>';
+  }
+  function bindPhotoReview(root, loadId = null) {
+    root.querySelector('[data-dubai-photo-review]')?.addEventListener('click', async e => {
+      const actor = window.gcStaffIdentity?.id, button = e.currentTarget;
+      if (!actor || button.disabled || !receivesAt('dubai')) return;
+      button.disabled = true;
+      try {
+        await ensurePhotos();
+        if (!window.gcCargoPhotos?.openReview) throw Error('photos');
+        await window.gcCargoPhotos.openReview(actor, loadId, button);
+      } catch {
+        if (button.isConnected && actor === window.gcStaffIdentity?.id) toast('بەشی وێنەکان بار نەبوو. پەڕەکە نوێ بکەرەوە.', 'bad');
+      } finally { button.disabled = false; }
+    });
+  }
   function sharePhotos(options) {
     if (!window.gcCargoPhotos?.share) { toast('بەشی وێنەکان بار نەبوو. پەڕەکە نوێ بکەرەوە.', 'bad'); return; }
     window.gcCargoPhotos.share(options);
@@ -706,6 +724,7 @@
       + '<div class="section-head"><div><div class="eyebrow">بارەکان · ' + esc(ORIGIN[origin][0]) + ' · ' + MODE[mode][3] + ' ← هەولێر</div><h1>' + esc(oName(origin)) + ' · ' + MODE[mode][0] + '</h1>'
       + '<p>' + esc(about) + '</p></div>'
       + '<div class="actions">' + (canOpen(origin) ? '<button class="btn primary" data-new-load>+ بارێکی نوێ</button>' : '')
+      + (origin === 'dubai' && receivesAt('dubai') ? photoReviewButton() : '')
       + (origin === 'dubai' && ['admin', 'super_admin'].includes(S.can.role)
         ? '<button class="btn" data-wa-manage>' + ({ ar:'مجموعات واتساب', en:'WhatsApp groups' }[document.documentElement.lang.split('-')[0]] || 'گروپەکانی واتساپ') + '</button>' : '')
       + (S.can.manage ? '<button class="btn" data-prealerts>تراکینگی پێشوەختە</button>' : '')
@@ -722,6 +741,7 @@
     const root = view();
     fitTables(root);
     root.querySelector('[data-reload]')?.addEventListener('click', () => renderList().catch(fail));
+    bindPhotoReview(root);
     root.querySelector('[data-start-dubai]')?.addEventListener('click', () => ops().startDubai().catch(e=>toast(kuError(e.message),'bad')));
     root.querySelector('[data-new-load]')?.addEventListener('click', () => newLoad());
     root.querySelector('[data-rates]')?.addEventListener('click', () => ratesModal().catch((e) => toast(kuError(e.message), 'bad')));
@@ -1117,6 +1137,7 @@
       if (camera) acts.push('<button class="btn primary" data-bulk-scan>زۆر پارسێل · کامێرای بەردەوام</button>');
       acts.push('<button class="btn' + (camera ? '' : ' primary') + '" data-receive>+ وەرگرتنی کاڵا</button>');
     }
+    if (R.origin === 'dubai' && here && !own && ['receiving','shipped','arrived'].includes(st)) acts.push(photoReviewButton());
     if (['dubai','china'].includes(R.origin)) {
       if (here && ops()?.loading && !own) (st === 'receiving' ? acts : tools).push('<button class="btn" data-loading-open>'
         +(st==='receiving'?'پشکنین و ناردن بۆ هەولێر':'تۆماری بارکردن')+'</button>');
@@ -1191,6 +1212,7 @@
       e.currentTarget.disabled = true;
       try { const r = await post('apply_rates', { id: S.load.id }); toast(r.updated + ' ڕیز نرخیان بۆ دانرا'); await openLoad(S.load.id); } catch (err) { e.currentTarget.disabled = false; toast(kuError(err.message), 'bad'); }
     });
+    bindPhotoReview(root, L.id);
     root.querySelector('[data-open-receipts]')?.addEventListener('click',()=>ops().receiptList(L).catch(e=>toast(kuError(e.message),'bad')));
     root.querySelector('[data-weigh-open]')?.addEventListener('click',()=>ops().weigh(L).catch(e=>toast(kuError(e.message),'bad')));
     root.querySelector('[data-er-goods-open]')?.addEventListener('click',()=>window.gcErbilRegister.goods(L).catch(e=>toast(kuError(e.message),'bad')));

@@ -1408,5 +1408,13 @@
       if (url) URL.revokeObjectURL(url);
     }
   }
-  window.gcCargoPhotos = Object.freeze({ intake, share, groups, review, listText, capture, snapshots, panel, linkCounts, splitButton, split });
+  async function openReview(actor, loadId, trigger) {
+    const panel = await import('/app/dubai-photo-review.js?v=20270101-review-1');
+    if (active(trigger, actor) && !document.getElementById('glModal')) {
+      panel.openReview({actor, loadId, trigger, kit:kit(), txt, esc, number, valid, active,
+        trackingText, readOne, imageFile, recordLabel, hasConflict, wrongText, multiText, missingText, needsReview, reviewText});
+    }
+  }
+
+  window.gcCargoPhotos = Object.freeze({ intake, share, groups, review, openReview, listText, capture, snapshots, panel, linkCounts, splitButton, split });
 })();

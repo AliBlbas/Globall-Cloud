@@ -1006,3 +1006,87 @@ html body.gc-staff-os-shell #app #view .gl .gl-lines tbody td .pill.warn{
 #glModal .gcwa-list .gcwa-row:not([data-kind=ready],[data-kind=same],[data-kind=auto]){background:rgba(235,142,49,.11);border-inline-start:3px solid #cf8831}
 #glModal .gcwa [data-wa-status]:empty{display:none}
 #glModal .gcwa-card [data-wa-send]{min-height:46px;font-size:15px}
+
+/* Existing Dubai photos. A single scrolling surface keeps the approval
+   controls reachable with a large batch or a phone keyboard on screen. */
+#glModal .gpr-dialog{width:min(830px,100%);max-height:92vh;max-height:92dvh;display:flex;flex-direction:column;overflow:hidden}
+#glModal .gpr-dialog .modal-head{flex:none;margin-bottom:10px}
+#glModal .gpr-dialog .gl-modal-body,.gpr{min-height:0;display:flex;flex-direction:column}
+#glModal .gpr [hidden]{display:none!important}
+#glModal .gpr{font-size:14px;line-height:1.6;text-align:start;overflow-wrap:anywhere}
+.gpr-scroll{overflow:auto;min-height:0;overscroll-behavior:contain;outline:none;padding:2px 3px 6px}
+#glModal .gpr .btn,#glModal .gpr .field{min-height:44px!important;min-width:0;white-space:normal;line-height:1.5;font-size:14px}
+#glModal .gpr .field{width:100%;font-size:16px;padding:8px 10px}
+#glModal .gpr .btn{padding:8px 13px}
+#glModal .gpr :is(button,input):focus-visible{outline:2px solid #7aeee4;outline-offset:2px}
+#glModal .gpr h3{font-size:17px;margin:10px 0 0}
+.gpr-bar,.gpr-pager,.gpr-actions,.gpr-mini,.gpr-summary,.gpr-check{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gpr-bar,.gpr-pager{justify-content:space-between}
+.gpr-bar+.gpr-bar{padding-top:8px;margin-top:10px;border-top:1px solid #24435b}
+.gpr-bar>.gpr-id{flex:1}
+.gpr-bar>strong{font-size:16px}
+.gpr-hint,.gpr-empty,.gpr-pager,.gpr-score{color:#bdd4e8}
+.gpr-empty{text-align:center;padding:26px 10px}
+.gpr-score{margin:2px 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.gpr-score bdi{color:#7be5cf;font-weight:800;font-size:19px}
+.gpr-hint{margin:9px 0 13px}
+.gpr-tabs,.gpr-grid{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#glModal .gpr-tabs .btn{display:flex;flex-direction:column;gap:2px;padding:8px 4px}
+#glModal .gpr-tabs b{font-size:21px;font-variant-numeric:tabular-nums}
+.gpr-line,.gpr-result,.gpr-card{background:#0e2439;border:1px solid #24415b;border-radius:15px;padding:12px}
+.gpr-line,.gpr-result{display:flex;gap:12px;align-items:center;width:100%;margin-top:9px;text-align:start}
+.gpr-line{justify-content:space-between;font:inherit;color:inherit;cursor:pointer}
+.gpr-line:hover,.gpr-card.gpr-active{border-color:#55bfc4}
+.gpr-id,.gpr-result>div:last-child,.gpr-form{display:grid;gap:4px;min-width:0}
+.gpr-id strong{font-size:15px;overflow-wrap:anywhere}
+.gpr-id span,.gpr-image span,.gpr-info,.gpr-result span{font-size:13px;color:#b1cce4}
+.gpr-code,.gpr-count,.gpr-summary span{display:inline-block;color:#8cebdd;font-size:13px;background:#153947;border-radius:9px;padding:2px 8px}
+.gpr-count{flex:none;font-size:17px;padding:5px 10px;min-width:40px;text-align:center;font-weight:800}
+.gpr-pager{margin-top:14px;font-size:13px;font-variant-numeric:tabular-nums}
+.gpr-card{display:grid;gap:8px 12px;grid-template-columns:clamp(84px,25%,115px) minmax(0,1fr);align-items:center}
+.gpr-image{text-align:center;line-height:1.6}
+.gpr-photo{display:grid;place-items:center;width:100%;aspect-ratio:1;overflow:hidden;position:relative;background:#071829;border-radius:10px;border:1px solid #35526a;color:#c3e0ea;padding:0;cursor:zoom-in}
+.gpr-photo img{width:100%;height:100%;position:absolute;inset:0;object-fit:contain}
+.gpr-info,.gpr-check{grid-column:1/-1}
+.gpr-form label{display:grid;gap:4px;font-size:13px}
+#glModal .gpr-mini .btn{font-size:13px;padding:5px 9px;flex:1 1 auto}
+.gpr-check{min-height:44px;cursor:pointer}
+.gpr-check input{width:22px;height:22px;accent-color:#6fe9cd}
+.gpr-summary{margin-bottom:12px}
+.gpr-disclosure{margin-top:10px;padding:10px 12px;background:#282738;border:1px solid #795a33;border-radius:13px}
+.gpr-disclosure p{margin:0;color:#ffdda4;font-size:13px}
+@media(min-height:560px){
+  .gpr[data-stage="edit"] .gpr-scroll,.gpr[data-stage="preview"] .gpr-scroll{scroll-padding-block-start:84px}
+  .gpr:is([data-stage="edit"],[data-stage="preview"]) .gpr-scroll>.gpr-bar:first-child{position:sticky;top:-2px;z-index:2;background:#061627;padding-bottom:6px}
+}
+.gpr-result .gpr-photo{width:84px;flex:none}
+.gpr-result strong,.gpr-result del{unicode-bidi:isolate;text-align:match-parent;overflow-wrap:anywhere}
+.gpr-result strong{color:#95eaf1;font-size:16px}
+.gpr-result del{color:#c7d6e5;font-size:13px}
+.gpr-foot{flex:none;border-top:1px solid #24435b;padding-top:10px;margin-top:5px}
+.gpr-foot [role=status]{text-align:center;color:#72e3cf}
+.gpr-foot [role=status]:not(:empty){padding-bottom:7px}
+.gpr-actions .btn{flex:1 0 auto}
+.gpr-actions .btn.primary{flex-grow:3}
+.gpr .gpr-error,.gpr [role=status].gpr-error{color:#ffb1b1}
+.gpr .gpr-warn{color:#ffda8d}
+.gpr-zoom{display:flex;flex-direction:column;gap:8px;min-height:0}
+.gpr-zoom .gpr-bar bdi{flex:1}
+.gpr-pan{overflow:auto;min-height:0;overscroll-behavior:contain;direction:ltr}
+.gpr-pan button{display:block;padding:0;background:#030d17;border:0;width:100%;cursor:zoom-in}
+.gpr-pan img{display:block;width:100%;max-height:65vh;max-height:65dvh;object-fit:contain;margin:auto}
+.gpr-pan button[aria-pressed="true"]{width:max(220%,920px);cursor:zoom-out}
+.gpr-pan button[aria-pressed="true"] img{max-height:none}
+@media(max-width:735px){
+  .gpr-grid{grid-template-columns:minmax(0,1fr)}
+  #glModal .gpr-dialog{padding:12px}
+  .gpr-card{padding:9px;column-gap:10px}
+  #glModal .gpr .btn{padding:8px 10px}
+  .gpr .gpr-actions .btn{flex-basis:100px}
+  #glModal .gpr-dialog h2{font-size:17px}
+}
+@media(max-height:490px){
+  #glModal .gpr-dialog{max-height:96dvh;overflow:auto}
+  #glModal .gpr-dialog .gl-modal-body{flex:none}
+  .gpr-pan{max-height:65dvh}
+}
