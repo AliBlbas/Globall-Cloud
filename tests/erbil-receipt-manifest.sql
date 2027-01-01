@@ -16,7 +16,7 @@ insert into public.cargo_parcels(id,tracking_number,load_id,item_id,directory_cu
 \ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
 \ir ../supabase/migrations/20261224193959_departure_with_reason.sql
 \ir ../supabase/migrations/20261221020944_erbil_receipt_manifest.sql
-\ir ../supabase/migrations/20270101220001_pieces_have_their_own_codes.sql
+\ir ../supabase/migrations/20270101215437_pieces_have_their_own_codes.sql
 create function fixture.board(n int default 54,section text default 'missing',item int default null,
   term text default '',off_n int default 0,staff_no int default 8)
 returns jsonb language sql as $$

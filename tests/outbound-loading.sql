@@ -4,7 +4,7 @@
 \ir ../supabase/migrations/20261221013356_activate_verified_departures.sql
 \ir ../supabase/migrations/20261224193959_departure_with_reason.sql
 \ir ../supabase/migrations/20261221020944_erbil_receipt_manifest.sql
-\ir ../supabase/migrations/20270101220001_pieces_have_their_own_codes.sql
+\ir ../supabase/migrations/20270101215437_pieces_have_their_own_codes.sql
 create function fixture.scan(n integer,x integer,w integer default 3,v integer default 1)
 returns jsonb language sql as $$
  select public.gc_check_loading_v1(fixture.id(n),fixture.id(w),v,'JTE3000000'||lpad(x::text,4,'0'),null)
