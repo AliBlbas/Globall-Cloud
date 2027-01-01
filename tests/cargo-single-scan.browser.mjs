@@ -164,7 +164,7 @@ try {
     await open(preset ? gc : '');
     const before = posts.length;
     if (!before) {
-      for (const [lang, phrase] of [['ar', 'تسجيل تلقائي'], ['en', 'Auto-save'], ['ckb', 'خۆکار']]) {
+      for (const [lang, phrase] of [['ar', 'مسح تلقائي'], ['en', 'Auto-scan'], ['ckb', 'خۆکار']]) {
         await page.evaluate(code => window.GCLocale.set(code), lang);
         await page.waitForFunction(text => document.querySelector('#glModal [data-scan] small')?.textContent.includes(text), phrase);
         for (const width of [320, 375, 430, 768, 820, 1366, 390]) {
@@ -184,9 +184,16 @@ try {
     }
     if (preset) await q('#glBoxes').fill('2');
     await upload(tracking, gc, layout);
+    await q('[data-dubai-receipt]:visible').waitFor();
+    await q('.gl-submit:enabled').waitFor();
+    assert.equal(posts.length,before,'verified label waits for review');
+    const check = await q('[data-dubai-receipt]').innerText();
+    assert.ok(check.includes(tracking) && check.includes(gc),check);
+    await shot('before-confirm-'+gc);
+    await q('.gl-submit').click();
     await q('#glModal [data-result] .gl-done').waitFor();
     assert.equal(posts.length, before + 1);
-    assert.equal(lookups.filter(t => t === tracking).length,1,'one waybill lookup per automatic receipt');
+    assert.equal(lookups.filter(t => t === tracking).length,1,'one waybill lookup per confirmed receipt');
     assert.equal(await dialog.count(), 0);
     assert.deepEqual(posts.at(-1), { code: tracking, owner: gc, label: gc, reason: 'match', carrier: 'J&T',
       boxes: preset ? '2' : '0', pieces: preset ? '0' : '1', onePerCode: !preset, photo: true, bulk: false });
@@ -196,7 +203,7 @@ try {
     await q('#glModal [data-form]').evaluate(f => f.requestSubmit());
     await page.waitForTimeout(100);
     assert.equal(posts.length, before + 1);
-    console.log('✓ Automatic single receipt', layout, gc);
+    console.log('✓ Single receipt auto-filled, reviewed and explicitly approved', layout, gc);
     await close();
   }
   // A regular camera picture, with a different GC only in the printed
@@ -334,10 +341,13 @@ try {
   assert.equal(await page.locator('#glModal .gl-photos [data-rm]').count(),0,'Old photo discarded after customer change');
   assert.equal(posts.length, 3);
   await close();
-  console.log('✓ Editing a customer during the ownership check cancels automatic receipt');
+  console.log('✓ Editing a customer during the ownership check discards the previous photo');
 
   await open('GC-370');
   await upload('JTE900000000921', 'GC-370', 'compressed');
+  await q('[data-dubai-receipt]').filter({hasText:'JTE900000000921'}).waitFor();
+  assert.equal(posts.length,3);
+  await q('.gl-submit:enabled').click();
   await q('#glModal [data-result] .gl-done').waitFor();
   assert.equal(posts.length, 4);
   assert.equal(posts.at(-1).code, 'JTE900000000921');

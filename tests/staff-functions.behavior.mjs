@@ -1403,6 +1403,14 @@ ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_
   }
 
   const notices = () => fixtures.__writes.filter(w => w.table==='customer_notifications')
+  for (const bulk of [true,false]) {
+    preset()
+    r=await multipart('warehouse_uae',{action:'receive',load_id:L1,gc_code:'GC-1001',expected_customer_id:C2,
+      item_type:'SHEIN',pieces:1,tracking_number:'JTE900000000101',...(bulk?{bulk:'1',session:SESSION}:{})},[photo()])
+    ok('Dubai unknown ownership stops '+(bulk?'a replay':'a single receipt')+' before uploading or receiving',
+      r.status===409 && r.body.code==='scan_customer_changed' && !notices().length && !fixtures.__uploads?.length &&
+      !fixtures.__rpc.some(x=>x.name.startsWith('cargo_receive')),JSON.stringify(r))
+  }
   preset(); r = await multipart('warehouse_uae', { action:'receive', load_id:L1, gc_code:'GC-1001', item_type:'SHEIN', boxes:0, pieces:1, tracking_number:'JTE900000000101', carrier:'J&T', read_method:'barcode', bulk:'1', session:SESSION })
   { const a = fixtures.__rpc.find(x => x.name==='cargo_receive_reviewed_v1')?.args
     ok('cargo bulk receipt records the parcel as one piece for the chosen customer', r.status===200 && a?.p_customer_id===C1 && a.p_boxes===0 && a.p_pieces===1 && a.p_tracking==='JTE900000000101' && a.p_read_method==='barcode', JSON.stringify([r.status, a]))
@@ -1497,6 +1505,106 @@ ok('cargo line detail lists its scanned parcels', r.body.parcels?.[0]?.tracking_
     ['warehouse_uae', { item_id:IT9, session:SESSION, trackings:Array.from({ length:5001 }, (_, i) => 'JTE3' + String(i).padStart(11, '0')) }, 400],
     ['warehouse_uae', { item_id:'nope', session:SESSION, trackings }, 400],
   ]) { scanned(); r = await post(who, { action:'receive_summary', ...body }); ok(`cargo scan summary by ${who} with ${Object.keys(body).join('+')} -> ${want}`, r.status===want && !notices().length, JSON.stringify(r)) }
+
+  // The preview never calls the notice writer. A review is valid only for
+  // the exact same receipt line, operator, account and set of waybills.
+  {
+    const session = '2bf24ab1-e6c5-8dba-9fd9-0d897d840001'
+    const batch = {session, load_id:L1, item_id:IT9, gc_code:'GC-1001', directory_customer_id:C1, item_type:'SHEIN',
+      trackings:['JTE300000000001','JTE300000000002','JTE300000000003']}
+    const setup = () => {
+      scanned()
+      const row = fixtures.cargo_load_items.find(i=>i.id===IT9)
+      row.updated_at = '2026-12-31T00:00:00Z'
+      row.dubai_photos = [{path:'private/first.jpg'}, {path:'private/second.jpg'}]
+      const ps = fixtures.cargo_parcels.filter(p=>p.item_id===IT9)
+      ps.forEach((p,n)=>{p.kind='carrier';p.directory_customer_id=C1;p.receive_session=session;p.photo_path=row.dubai_photos[n]?.path || null})
+      return {row,ps}
+    }
+    const preview = (changes={},who='warehouse_uae')=>post(who,{action:'review_receive', ...batch, ...changes})
+    const send = (review_key,changes={})=>post('warehouse_uae',{action:'receive_summary', ...batch, review_key, ...changes})
+    setup()
+    const first=await preview()
+    const key=first.body.review_key
+    ok('Dubai final review reads two photographed waybills and one manual tracking with no write or signed link',
+      first.status===200 && key?.length===64 && first.body.parcels===3 && first.body.photo_trackings.join()===batch.trackings.slice(0,2).join()
+      && first.body.customer?.has_account && !first.body.notification && !first.body.whatsapp_text &&
+      !JSON.stringify(first.body).includes('private/') && !notices().length && !audited('dubai_scan_summary'),JSON.stringify(first))
+    const openPhoto=(tracking,review_key=key,who)=>preview({photo_tracking:tracking,review_key},who)
+    const signedBefore=(fixtures.__signed || []).length
+    const photo=await openPhoto(batch.trackings[1])
+    ok('Dubai photo review signs only the selected waybill without exposing other labels',photo.status===200 &&
+      photo.body.photo_url?.endsWith('/private/second.jpg') && photo.body.photo_tracking===batch.trackings[1] &&
+      photo.body.item_id===IT9 && photo.body.review_key===key && !JSON.stringify(photo.body).includes('first.jpg') &&
+      !photo.body.whatsapp_text && !notices().length && !audited('dubai_scan_summary'), JSON.stringify(photo))
+    ok('Dubai photo review refuses manual codes, untrusted paths, stale keys, another operator and send actions',
+      (await openPhoto(batch.trackings[2])).status===409 && (await openPhoto('private/second.jpg')).status===409 &&
+      (await openPhoto(batch.trackings[1],'changed')).status===409 &&
+      (await openPhoto(batch.trackings[0],key,'warehouse_erbil')).status===403 &&
+      (await send(key,{photo_tracking:batch.trackings[1]})).status===409 &&
+      fixtures.__signed.length===signedBefore+1 && !notices().length)
+    const swapped=setup()
+    ;[swapped.ps[0].photo_path,swapped.ps[1].photo_path]=[swapped.ps[1].photo_path,swapped.ps[0].photo_path]
+    ok('A changed association invalidates a preview even if both tracking numbers still have photos',
+      (await openPhoto(batch.trackings[0])).status===409 && (await send(key)).status===409 && !notices().length)
+    const erbilLine=setup()
+    erbilLine.row.registered_in_erbil=true
+    ok('An Erbil-registered line is excluded from Dubai review, photo access and confirmation',
+      (await preview()).status===409 && (await openPhoto(batch.trackings[0])).status===409 &&
+      (await send(key)).status===409 && !notices().length)
+    setup()
+    for(const [label,changes] of Object.entries({
+      'wrong owner':{gc_code:'GC-2002'},'wrong customer':{directory_customer_id:C2},'wrong load':{load_id:L2},
+      'wrong type':{item_type:'OTHER'},'missing waybill':{trackings:batch.trackings.slice(1)},
+      'extra waybill':{trackings:[...batch.trackings,'JTE300000000004']},
+      'duplicate':{trackings:[...batch.trackings,batch.trackings[0]]},
+    })) {
+      const p=await preview(changes), s=await send(key,changes)
+      ok('Dubai preview and approval reject '+label,p.status===409 && s.status===409 && !notices().length,JSON.stringify([p,s]))
+    }
+    ok('Dubai review is unavailable to Erbil and another receiving operator',
+      (await preview({},'warehouse_erbil')).status===403 && (await preview({},'admin')).status===409)
+    ok('Dubai a stale browser cannot automatically summarize a review session',
+      (await send(undefined)).status===409 && (await send('stale')).status===409 && !notices().length)
+    for(const [label,change] of [
+      ['new unit split',({row})=>{row.pieces=2;row.boxes=1}],
+      ['new revision',({row})=>{row.updated_at='2027-01-01T00:00:00Z'}],
+      ['withdrawn image',({row})=>row.dubai_photos.pop()],
+      ['different receiving staff',({ps})=>{ps[1].created_by='other'}],
+      ['wrong parcel customer',({ps})=>{ps[0].directory_customer_id=C2}],
+      ['non-carrier label',({ps})=>{ps[0].kind='sticker'}],
+      ['moved parcel',({ps})=>{ps[0].item_id=IT1}],
+      ['closed load',()=>{fixtures.cargo_loads[0].status='shipped'}],
+      ['relinked account',()=>{fixtures.customer_directory=fixtures.customer_directory.map(c=>c.id===C1?{...c,auth_user_id:'other-user'}:c)}],
+    ]) {
+      change(setup())
+      const result=await send(key)
+      ok('Dubai approval stops a '+label+' before any notice',result.status===409 && result.body.code==='scan_changed'
+        && !notices().length && !audited('dubai_scan_summary'), JSON.stringify(result))
+    }
+    setup()
+    const confirmed=await send(key)
+    ok('Dubai approval uses the existing one-per-session portal key and returns the reviewed numbers',
+      confirmed.status===200 && confirmed.body.review_key===key && confirmed.body.notification.queued &&
+      notices().length===1 && notices()[0].v.event_key==='cargo:'+IT9+':dubai:scan:'+session && audited('dubai_scan_summary')?.parcels===3,JSON.stringify(confirmed))
+    const {row,ps}=setup()
+    row.directory_customer_id=row.gc_code=null
+    row.customer_label='Walk in'
+    ps.forEach(p=>{p.gc_code=p.directory_customer_id=null})
+    const named={gc_code:null,directory_customer_id:null,customer_label:'Walk in'}
+    const draft=await preview(named)
+    const ack=await send(draft.body.review_key,named)
+    ok('Dubai named review finishes with no customer account or portal notice',draft.status===200 && ack.status===200 &&
+      !ack.body.customer && ack.body.whatsapp_text && !ack.body.notification.queued && !notices().length,JSON.stringify([draft,ack]))
+    const many=setup()
+    const codes=Array.from({length:1000},(_,i)=>'JTE8'+String(i).padStart(11,'0'))
+    fixtures.cargo_parcels=codes.map((tracking_number,i)=>({...many.ps[0],tracking_number,photo_path:'private/'+i}))
+    many.row.pieces=1000
+    many.row.dubai_photos=fixtures.cargo_parcels.map(p=>p.photo_path)
+    const large=await preview({trackings:codes})
+    ok('Dubai review reads 1000 distinct waybills and 1000 photo links across pages without sending',
+      large.status===200 && large.body.parcels===1000 && large.body.photo_trackings.join()===codes.join() && !notices().length, String(large.status))
+  }
 
   // the waiting list
   preset(); r = await get('warehouse_uae', 'view=prealerts')

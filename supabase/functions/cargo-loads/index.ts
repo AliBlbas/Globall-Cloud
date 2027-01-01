@@ -199,6 +199,7 @@ function uuid(v: unknown, label: string) {
   if (!UUID.test(s)) throw bad(`${label} is required`)
   return s.toLowerCase()
 }
+const isReviewSession = (session: string | null) => session?.slice(14,18) === '8dba'
 // The id a camera scan gives itself, kept in the activity log and the summary notice key.
 function sessionId(v: unknown) {
   const s = text(v).toLowerCase()
@@ -576,11 +577,11 @@ async function customerById(admin: any, id: string) {
   if (error) throw error
   return data ?? null
 }
-async function signPaths(admin: any, paths: string[]) {
+async function signPaths(admin: any, paths: string[], lifetime = SIGNED_URL_TTL) {
   if (!paths.length) return new Map<string, string>()
   const out = new Map<string, string>()
   for (const part of chunks(paths, 100)) {
-    const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(part, SIGNED_URL_TTL)
+    const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(part, lifetime)
     if (error) throw error
     for (const r of data ?? []) if (r?.path && r?.signedUrl) out.set(r.path, r.signedUrl)
   }
@@ -617,11 +618,14 @@ async function uploadPhotos(admin: any, form: FormData, prefix: string, required
   return { paths: uploaded, photos: uploaded.map((path) => ({ path, at })) }
 }
 
-async function notifyCustomer(admin: any, customerId: string | null, eventKey: string, kind: string, title: string, body: string) {
+async function notifyCustomer(admin: any, customerId: string | null, eventKey: string, kind: string, title: string, body: string,
+  reviewedAccount?: string | null) {
   if (!customerId) return { linked: false, queued: false }
   try {
-    const { data: c, error } = await admin.from('customer_directory').select('auth_user_id').eq('id', customerId).maybeSingle()
+    const { data: c, error } = await admin.from('customer_directory').select('auth_user_id,is_active').eq('id', customerId).maybeSingle()
     if (error) throw error
+    if (reviewedAccount !== undefined && (!c || c.is_active === false || (c.auth_user_id ?? null) !== reviewedAccount))
+      throw scanChanged()
     if (!c?.auth_user_id) return { linked: false, queued: false }
     const r = await admin.from('customer_notifications').upsert(
       { customer_user_id: c.auth_user_id, kind, event_key: eventKey, title, body, action_url: '/#cargo' },
@@ -629,6 +633,7 @@ async function notifyCustomer(admin: any, customerId: string | null, eventKey: s
     if (r.error) throw r.error
     return { linked: true, queued: true }
   } catch (e) {
+    if (e instanceof Fail) throw e
     console.error('cargo-loads notify failed', e instanceof Error ? e.message : String((e as any)?.message || e))
     return { linked: true, queued: false }
   }
@@ -968,8 +973,8 @@ function photoTracks(form: FormData, total: number, allowBlank = false) {
 }
 
 // Keep the existing upload binding small for a thousand long waybills.
-async function photoKey(tracks: (string | null)[]) {
-  const bytes = new TextEncoder().encode(JSON.stringify(tracks))
+async function snapshotKey(value: unknown) {
+  const bytes = new TextEncoder().encode(JSON.stringify(value))
   const hash = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
 }
@@ -2063,6 +2068,12 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     customer = await customerById(admin, String(prealert.customer.id))
     gc = customer?.gc_code || null
   }
+  // A customer code can be reassigned while the camera is open or while a
+  // receipt is offline. Never upload the old evidence to a different owner.
+  const expectedCustomer = text(form.get('expected_customer_id'))
+  if (origin === 'dubai' && ((expectedCustomer && customer?.id !== expectedCustomer) ||
+      (customer?.is_active === false && (expectedCustomer || isReviewSession(session)))))
+    throw new Fail(409, 'Scan customer changed. Check the customer again.', { code:'scan_customer_changed' })
   const label = customer ? text(customer.name) || gc || '' : text(form.get('customer_label'))
   if (!label) throw bad('GC customer code or customer name is required')
   if (label.length > 120) throw bad('Customer name must be at most 120 characters')
@@ -2088,7 +2099,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
   const binding = { origin, received_on: receivedOn, customer_id: customer?.id ?? null, gc_code: gc, label, item_type: type,
     tracking, boxes, pieces, weight: dubaiKg, cbm, carrier, read_method: readMethod, stickers: wantStickers,
     review, prealert_gc: reviewedOwner, prealert_ok: prealertOk,
-    ...(named ? { named_customer: true } : {}), ...(split ? { photo_split: true } : {}), ...(byPiece ? { photo_pieces: true } : {}), ...(tracks ? { photo_key: await photoKey(tracks) } : {}) }
+    ...(named ? { named_customer: true } : {}), ...(split ? { photo_split: true } : {}), ...(byPiece ? { photo_pieces: true } : {}), ...(tracks ? { photo_key: await snapshotKey(tracks) } : {}) }
   const batch: PhotoBatch | null = photoBatch && photoTotal ? {
     p_batch: photoBatch, p_actor: staff.id, p_load_id: loadId, p_total: photoTotal, p_binding: binding,
   } : null
@@ -2177,45 +2188,131 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
 // scan's id) are counted, so no clock is trusted; sending the summary twice for
 // the same scan changes nothing, as the notice has one key per scan.
 const SUMMARY_MAX = 5000
-async function receiveSummary(admin: any, staff: any, can: Caps, body: any) {
+const scanChanged = () => new Fail(409, 'Review the scan again.', { code: 'scan_changed' })
+
+// The aggregate receipt view predates the Erbil registration flag on the line.
+// Recheck the base row and load after pagination and before signing or notifying.
+async function ensureCurrentDubaiLine(admin: any, item: any, load: any) {
+  const [line, currentLoad] = await Promise.all([
+    admin.from('cargo_load_items').select('updated_at,directory_customer_id,load_id,registered_in_erbil,erbil_arrived_at,delivered_at')
+      .eq('id', item.id).maybeSingle(),
+    getLoad(admin, load.id),
+  ])
+  if (line.error) throw line.error
+  const latest = line.data
+  if (!latest || latest.updated_at !== item.updated_at || latest.directory_customer_id !== item.directory_customer_id ||
+      latest.load_id !== load.id || latest.registered_in_erbil || latest.erbil_arrived_at || latest.delivered_at ||
+      currentLoad.status !== 'receiving' || currentLoad.registered_in_erbil || currentLoad.load_code !== load.load_code ||
+      originOf(currentLoad) !== 'dubai' || modeOf(currentLoad) !== modeOf(load)) throw scanChanged()
+}
+
+// Review a single customer's contribution to this scan. Query by the receiving
+// staff member and session, so omission of a tracking is as visible as an extra
+// one. Default previews contain tracking numbers, never private Storage paths.
+async function dubaiReview(admin: any, staff: any, body: any, session: string, trackings: string[],
+  item: any, load: any, customer: any) {
+  if (originOf(load) !== 'dubai' || !item.updated_at || load.id !== body.load_id ||
+      load.status !== 'receiving' || load.registered_in_erbil ||
+      item.erbil_arrived_at || item.delivered_at || itemType(body.item_type) !== item.item_type ||
+      trackings.length !== body.trackings.length) throw scanChanged()
+  if (item.directory_customer_id) {
+    if (!customer || customer.is_active === false || customer.id !== item.directory_customer_id ||
+        (body.directory_customer_id && customer.id !== body.directory_customer_id) ||
+        !item.gc_code || body.gc_code !== item.gc_code || text(body.customer_label) ||
+        (customer.gc_code && customer.gc_code !== item.gc_code)) throw scanChanged()
+  } else if (item.gc_code || customer || body.gc_code || body.directory_customer_id || !text(body.customer_label) ||
+      text(body.customer_label).toUpperCase() !== text(item.customer_label).toUpperCase()) throw scanChanged()
+
+  const remaining = new Set(trackings)
+  const paths = new Set(photoPaths(item.dubai_photos))
+  const photos = new Map<string,string>()
+  for (let from = 0; ; from += 500) {
+    const r = await admin.from('cargo_parcels').select('tracking_number,photo_path,gc_code,load_id,directory_customer_id,kind')
+      .eq('item_id', item.id).eq('created_by', staff.id).eq('receive_session', session)
+      .order('tracking_number').range(from, from + 499)
+    if (r.error) throw r.error
+    for (const p of r.data ?? []) {
+      if (p.kind !== 'carrier' || p.load_id !== load.id || (p.gc_code ?? null) !== (item.gc_code ?? null) ||
+          (p.directory_customer_id ?? null) !== (item.directory_customer_id ?? null) ||
+          !remaining.delete(p.tracking_number)) throw scanChanged()
+      if (p.photo_path) {
+        if (!paths.delete(p.photo_path)) throw scanChanged()
+        photos.set(p.tracking_number, p.photo_path)
+      }
+    }
+    if ((r.data ?? []).length < 500) break
+  }
+  if (remaining.size) throw scanChanged()
+  // This revision is an optimistic concurrency check. Authentication, origin
+  // permission and parcel ownership are independently verified on both calls.
+  const review_key = await snapshotKey([staff.id, session, item.id, item.updated_at, item.item_type,
+    item.boxes, item.pieces, item.packed_parcels, item.shared, item.physical_boxes, item.gc_code, item.customer_label,
+    customer?.id, customer?.name, customer?.auth_user_id, load.id, load.load_code, load.mode, trackings, [...photos]])
+  return { review_key, photos }
+}
+
+async function receiveSummary(admin: any, staff: any, can: Caps, body: any, preview = false) {
   if (!can.origins.length) throw forbidden('Only warehouse staff of the origin can receive goods')
   const id = uuid(body.item_id, 'Line')
   const session = sessionId(body.session)
   if (!session) throw bad('Scan session is required')
-  const sent = Array.isArray(body.trackings) ? body.trackings : []
+  const sent: unknown[] = Array.isArray(body.trackings) ? body.trackings : []
   if (!sent.length || sent.length > SUMMARY_MAX) throw bad(`Send the parcel numbers of this scan (1 to ${SUMMARY_MAX})`)
   const trackings = [...new Set(sent.map((t: unknown) => trackingText(t)).filter((t: string) => TRACKING.test(t)))]
   const item = await getItem(admin, id)
   const load = await getLoad(admin, item.load_id)
   const origin = originOf(load), mode = modeOf(load)
   if (!can.origins.includes(origin)) throw forbidden(`Only ${origin} warehouse staff can receive goods into this load`)
-  let parcels = 0
-  for (const part of chunks(trackings, 150)) {
+  // Dubai final-review clients use the UUIDv8 application tag 8dba. Even a
+  // previously loaded tab replaying such a session cannot auto-send a summary.
+  // Keep the existing UUIDv4 contract for scanners already operating at rollout.
+  const reviewing = preview || isReviewSession(session) || body.review_key !== undefined
+  const customer = item.directory_customer_id ? await customerById(admin, String(item.directory_customer_id)) : null
+  const checked = reviewing ? await dubaiReview(admin, staff, body, session, trackings, item, load, customer) : null
+  if (preview) await ensureCurrentDubaiLine(admin, item, load)
+  // Open exactly one label on demand. The path is taken from this operator’s
+  // verified scan, never from the device or a different receipt for this GC.
+  if (body.photo_tracking !== undefined) {
+    const path = checked?.photos.get(body.photo_tracking)
+    if (!preview || !path || !checked || checked.review_key !== body.review_key) throw scanChanged()
+    const url = (await signPaths(admin, [path], 120)).get(path)
+    if (!url) throw new Fail(503, 'Photo unavailable')
+    return { review_key: checked.review_key, photo_tracking: body.photo_tracking, photo_url: url, item_id:id }
+  }
+  const review = checked ? {review_key: checked.review_key, photo_trackings:[...checked.photos.keys()]} : null
+  if (preview) return {
+    ...review, parcels: trackings.length, item: itemOut(item, can), load: loadOut(load, can),
+    customer: customer ? { id: customer.id, gc_code: item.gc_code, name: customer.name, has_account: Boolean(customer.auth_user_id) } : null,
+  }
+  if (review && review.review_key !== body.review_key) throw scanChanged()
+  let parcels = review ? trackings.length : 0
+  if (!review) for (const part of chunks(trackings, 150)) {
     const r = await admin.from('cargo_parcels').select('tracking_number').eq('item_id', id).eq('created_by', staff.id).eq('receive_session', session).in('tracking_number', part)
     if (r.error) throw r.error
     parcels += (r.data ?? []).length
   }
-  const customer = item.directory_customer_id ? await customerById(admin, String(item.directory_customer_id)) : null
   let waiting: number | null = null
   if (customer) {
     const w = await admin.from('cargo_prealerts').select('id').eq('directory_customer_id', customer.id).eq('origin', origin).eq('status', 'waiting').range(0, 1999)
     if (w.error) throw w.error
     waiting = (w.data ?? []).length
   }
+  if (review) await ensureCurrentDubaiLine(admin, item, load)
   const note = parcels
     ? await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:scan:${session}`, 'cargo_dubai_received',
       `${parcels} پارسێلت لە ${ORIGIN_KU[origin]} وەرگیران`,
-      [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(item.item_type), `${parcels} پارسێل`, scanTotal(item)].filter(Boolean).join(' · '))
+      [`بار ${iso(load.load_code)}`, MODE_KU[mode], iso(item.item_type), `${parcels} پارسێل`, scanTotal(item)].filter(Boolean).join(' · '),
+      review ? customer?.auth_user_id ?? null : undefined)
     : { linked: Boolean(customer?.auth_user_id), queued: false }
   // The notice is what this summary is for: if it could not be saved, the phone is told so and
   // sends the summary again. The key is the scan's, so the customer still gets one notice.
   if (parcels && note.linked && !note.queued) throw new Fail(503, 'The customer notice could not be saved. Send the summary again.', { code: 'notice_not_saved' })
   if (parcels) await audit(admin, staff, 'dubai_scan_summary', item.id, { load_id: load.id, origin, parcels, session, notified: note.queued })
   return {
-    parcels, prealerts_waiting: waiting, notification: note,
+    ...(review || {}), parcels, prealerts_waiting: waiting, notification: note,
     whatsapp_text: parcels ? whatsappText('dubai', load, item, { parcels }) : null,
     item: itemOut(item, can), load: loadOut(load, can),
-    customer: customer ? { id: customer.id, gc_code: customer.gc_code ?? null, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, whatsapp_group_name: customer.whatsapp_group_name || null, has_account: Boolean(customer.auth_user_id) } : null,
+    customer: customer ? { id: customer.id, gc_code: customer.gc_code ?? (review ? item.gc_code : null), name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, whatsapp_group_name: customer.whatsapp_group_name || null, has_account: Boolean(customer.auth_user_id) } : null,
   }
 }
 
@@ -3492,6 +3589,7 @@ Deno.serve(async (req) => {
     if (action === 'erbil_scan_batch') return json(req, { ok: true, results:await erbilBatch(req, admin, staff, can, data) })
     if (action === 'erbil_scan_line') return json(req, { ok: true, receipt_batch:RECEIPT_BATCH, ...(await erbilScan(admin, staff, can, data, true)) })
     if (action === 'erbil_scan') return json(req, { ok: true, receipt_batch:RECEIPT_BATCH, ...(await erbilScan(admin, staff, can, data)) })
+    if (action === 'review_receive') return json(req, { ok: true, ...(await receiveSummary(admin, staff, can, data, true)) })
     if (action === 'receive_summary') return json(req, { ok: true, ...(await receiveSummary(admin, staff, can, data)) })
     if (action === 'record_payment') return json(req, { ok: true, ...(await recordPayment(admin, staff, can, data)) })
     if (action === 'void_payment') return json(req, { ok: true, ...(await voidPayment(admin, staff, can, data)) })

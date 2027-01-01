@@ -171,7 +171,7 @@ try {
         const trackings = ['JTE900000009999',...summaries.find(s=>s.item_id===ITEM_A).trackings]
         return reply(200,{ok:true, customer:custA, load:load54,
           item:{ id:ITEM_A, load_id:CARGO_L1, gc_code:custA.gc_code, customer_label:custA.name, item_type:'SHEIN',
-            dubai_photo_count:trackings.length, erbil_photo_count:0 },
+            updated_at:'revision', directory_customer_id:custA.id, dubai_photo_count:trackings.length, erbil_photo_count:0 },
           dubai_photos:trackings.map(t=>'https://fixture.invalid/bulk/'+t), erbil_photos:[],
           photo_map:{origin:trackings.map((tracking,index)=>({index,tracking,booked:true})),erbil:[]}})
       }
@@ -191,18 +191,21 @@ try {
     if (req.method() !== 'POST') return route.fallback()
     if ((req.headers()['content-type'] || '').startsWith('application/json')) {
       const posted = req.postDataJSON() || {}
-      if (posted.action !== 'receive_summary') return route.fallback()
-      summaryCalls.push(posted.data)
-      if (summaryGate) await summaryGate
-      const left = failFor.get(posted.data.item_id) || 0
-      if (left) { failFor.set(posted.data.item_id, left - 1); return reply(503, { error: 'Service temporarily unavailable' }) }
-      summaries.push(posted.data)
+      if (!['review_receive','receive_summary'].includes(posted.action)) return route.fallback()
+      if (posted.action==='receive_summary') {
+        summaryCalls.push(posted.data)
+        if (summaryGate) await summaryGate
+        const left = failFor.get(posted.data.item_id) || 0
+        if (left) { failFor.set(posted.data.item_id, left - 1); return reply(503, { error: 'Service temporarily unavailable' }) }
+        summaries.push(posted.data)
+      }
       const id = posted.data.item_id, n = new Set(posted.data.trackings).size
       const c = id === ITEM_B ? custB : custA, it = lines.get(id) || { pieces: 0, boxes: 0 }
       const total = [it.boxes && it.boxes+' کارتۆن',it.pieces && it.pieces+' دانە'].filter(Boolean).join(' · ')
-      return reply(200, { ok: true, parcels: n, prealerts_waiting: id === ITEM_A ? 2 : 0, notification: c.has_account ? { linked: true, queued: true } : { linked: false, queued: false },
+      const photo_trackings = posted.data.trackings.filter(code=>posts.findLast(p=>p.code===code && p.session===posted.data.session)?.hasPhoto)
+      return reply(200, { ok: true, review_key:'e'.repeat(64), photo_trackings, parcels: n, prealerts_waiting: id === ITEM_A ? 2 : 0, notification: c.has_account ? { linked: true, queued: true } : { linked: false, queued: false },
         whatsapp_text: `Globall Cloud | ${c.gc_code} · ${c.name}\n✅ ${n} پارسێلت لە دوبەی وەرگیران · بار ⁦54⁩\nجۆر: ⁦SHEIN⁩\nکۆی ئەم جۆرە لەم بارەدا · ${total}`,
-        item: { id, load_id: CARGO_L1, gc_code: c.gc_code, customer_label: c.name, item_type: 'SHEIN', boxes: it.boxes, pieces: it.pieces }, load: load54, customer: c })
+        item: { id, load_id: CARGO_L1, gc_code: c.gc_code, customer_label: c.name, item_type: 'SHEIN', updated_at:'revision', directory_customer_id:c.id, boxes: it.boxes, pieces: it.pieces }, load: load54, customer: c })
     }
     const body = req.postData() || ''
     const code = field(body, 'tracking_number'), gc = field(body, 'gc_code')
@@ -337,7 +340,10 @@ try {
   await scan('JTE300000000888')
   await page.waitForSelector('#glModal [data-held-owner="JTE300000000888"]', { timeout: 5000 })
   await page.locator('#glModal [data-held-owner="JTE300000000888"]').click()
-  await page.waitForSelector('#glModal [data-queue] [data-retry]', { timeout: 5000 })
+  // If the original retry timer expires on this exact frame, it may
+  // already have recovered the lost reply. The sequence below is identical.
+  await page.waitForFunction(() => document.querySelector('#glModal [data-queue] [data-retry]') ||
+    document.querySelector('#glModal [data-count]')?.textContent === '7', null, {timeout:10000})
   await scan('JTE300000000888')
   ok('a parcel given to its owner is read again for that owner after a lost answer, and counted once',
     await seen('#glModal [data-count]:text-is("7")', 5000) && posts.filter((p) => p.code === 'JTE300000000888').map((p) => p.status + ':' + p.gc).join() === '409:GC-1005,503:GC-1031,409:GC-1031',
@@ -347,7 +353,8 @@ try {
   // Received for this customer in an earlier scan; the first try fails before reaching the server.
   // Read again, the server says it was not received in this scan: listed as received before, not counted.
   await scan('JTE300000000600')
-  await page.waitForSelector('#glModal [data-queue] [data-retry]', { timeout: 5000 })
+  await page.waitForFunction(() => document.querySelector('#glModal [data-queue] [data-retry]') ||
+    document.querySelector('#glModal details[data-list="dup"]')?.textContent.includes('JTE300000000600'), null, {timeout:10000})
   await scan('JTE300000000600')
   await page.waitForFunction(() => /JTE300000000600/.test(document.querySelector('#glModal details[data-list="dup"]')?.textContent || ''), null, { timeout: 5000 }).catch(() => {})
   ok('a parcel received in an earlier scan is not counted as one of this scan after a failed first try',
@@ -373,6 +380,9 @@ try {
     summaryCalls.length === 0 && await page.locator('#glModal [data-held-mine="JTE300000000999"]').count() === 1)
   await page.locator('#glModal [data-finish]').click()
   await finishReview.locator('[data-decision="accept"]').click()
+  await page.locator('[data-confirm-review]:enabled').waitFor({timeout:10000})
+  ok('each recipient is shown before any approval', !summaryCalls.length && await page.locator('[data-review-line]').count()===2)
+  await page.locator('[data-confirm-review]').click()
   await until(() => summaryCalls.length === 1, 5000)
   // The summaries are on their way: a parcel added now would never be in them.
   const heldBtn = page.locator('#glModal [data-held-mine="JTE300000000999"]')
@@ -382,10 +392,11 @@ try {
   ok('even pressed, nothing is sent after the scan is finished', posts.filter((p) => p.code === 'JTE300000000999').length === 1 && await count() === 7,
     posts.filter((p) => p.code === 'JTE300000000999').map((p) => p.status + ':' + p.force).join())
   release(); summaryGate = null
-  await page.waitForSelector('#glModal [data-summary]:not([hidden]) .gcb-done', { timeout: 10000 })
-  ok('a summary that did not go out is shown with a resend button, which has focus', await page.locator(`#glModal [data-resend="${ITEM_B}"]`).isVisible()
-    && await page.locator('#glModal [data-summary] .gcb-done').count() === 1 && await page.evaluate(() => document.activeElement?.matches('[data-resend]') === true))
-  await page.locator(`#glModal [data-resend="${ITEM_B}"]`).click()
+  await page.locator('[data-review-issue]').waitFor({timeout:10000})
+  ok('one failure offers a fresh review of only the outstanding line', await page.locator('[data-review-reload]').isVisible()
+    && await page.locator('[data-review-line]').count()===1 && summaryCalls.length===2)
+  await page.locator('[data-review-reload]').click()
+  await page.locator('[data-confirm-review]:enabled').click()
   await page.waitForFunction(() => document.querySelectorAll('#glModal [data-summary] .gcb-done').length === 2, null, { timeout: 10000 })
   const sA = summaries.find((s) => s.item_id === ITEM_A), sB = summaries.find((s) => s.item_id === ITEM_B)
   ok('sent again, each line has one answered summary', summaries.length === 2 && summaryCalls.length === 3 && await page.locator('#glModal [data-resend]').count() === 0, `${summaries.length}/${summaryCalls.length}`)
@@ -446,7 +457,7 @@ try {
   ok('a parcel number read from the label photo waits on screen until the customer is chosen',
     (await page.locator('#glModal [data-queue]').innerText()).includes('JTE300000000321') && await page.locator('#glModal [data-photo-add]').isDisabled()
     && !posts.some((p) => p.code === 'JTE300000000321'))
-  // Closing the dialog in the middle still sends the summary, again in the background after a failure.
+  // Closing a Dubai scan saves the review and never authorizes a notice, even on reconnect.
   await page.locator('#gcbGc').fill('GC-1005')
   await page.waitForFunction(() => !document.querySelector('#gcbCode').disabled, null, { timeout: 5000 })
   ok('once the code is typed, the waiting parcel can be received', await page.locator('#glModal [data-photo-add]').isEnabled())
@@ -462,12 +473,18 @@ try {
       two.map((p) => p.code + ':' + p.gc + ':' + p.method).join() === 'JTE300000000321:GC-1005:barcode,JTE900000000077:GC-1005:barcode' && await count() === 2
       && !(await page.locator('#glModal [data-photo-add]').count()), posts.slice(-2).map((p) => p.code + ':' + p.gc).join()) }
   const before = summaries.length, calls = summaryCalls.length
-  failFor.set(ITEM_A, 1)
   await page.locator('#glModal [data-close]').first().click()
-  ok('closing the dialog sends the summary of what was scanned, trying again after a failure',
-    await until(() => summaries.length === before + 1, 10000) && summaryCalls.length === calls + 2 && summaries[summaries.length - 1].trackings.join() === 'JTE300000000321,JTE900000000077', `${summaries.length - before}/${summaryCalls.length - calls}`)
-  ok('the staff member is told it went out', await seen('.gl-toast:has-text("کورتەیەک بۆ کڕیار نێردرا")', 3000) && !(await page.locator('.gl-toast:has-text("نەنێردرا")').count()))
-  ok('the new scan has its own session', summaries[summaries.length - 1].session !== posts[0].session)
+  await page.evaluate(()=>dispatchEvent(new Event('online')))
+  await page.waitForFunction(()=>Number(document.querySelector('[data-op=pending]')?.dataset.pendingCount)>=2)
+  ok('closing and reconnecting did not send a summary',summaries.length===before && summaryCalls.length===calls)
+  await page.evaluate(()=>window.gcScanJournal.show())
+  await page.locator('[data-open-review]').first().click()
+  await page.locator('[data-confirm-review]:enabled').click()
+  await page.locator('[data-summary] .gcb-done').waitFor()
+  ok('explicit approval resumes the exact two numbers',
+    summaries.length===before+1 && summaryCalls.length===calls+1 && summaries.at(-1).trackings.join()==='JTE300000000321,JTE900000000077')
+  ok('the new scan has its own session', summaries.at(-1).session !== posts[0].session)
+  await page.locator('#glModal [data-close]').first().click()
 
   // The load is shipped by someone else during the scan: the parcel is kept to send again.
   await page.locator('[data-receive]').first().click()
@@ -531,7 +548,7 @@ try {
     for (const c of unknown) listed.push(await page.locator(`#glModal [data-skip-add="${c}"]`).count() === 1)
     ok('a scanner still skips a code it does not know, listed so it can be added by hand', !posts.some((p) => unknown.includes(p.code)) && await count() === 3 && listed.every(Boolean),
       listed.join() + ' / ' + posts.slice(-2).map((p) => p.code + ':' + p.method).join()) }
-  // Closing sends the summary and then draws load 54 again; its answer is slow, and meanwhile staff
+  // Closing redraws load 54 without sending a summary; its answer is slow, and meanwhile staff
   // open load 53. The page must stay on load 53, not jump back to 54 when the late answer comes.
   const gets = load54Gets
   slowLoad54 = 1500

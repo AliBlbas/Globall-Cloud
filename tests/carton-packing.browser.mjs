@@ -94,8 +94,8 @@ try{
   });
   // Delay the first real flow response to distinguish detection from success.
   const unit={id:itemId,load_id:trip.id,gc_code:customer.gc_code,customer_label:customer.name,
-    directory_customer_id:customer.id,item_type:'SHEIN',boxes:0,pieces:7};
-  const intake=[], arrivals=[];
+    directory_customer_id:customer.id,item_type:'SHEIN',boxes:0,pieces:7,updated_at:'2027-01-01T08:00:00Z'};
+  const intake=[], arrivals=[], reviews=[];
   let release, registered;
   const inbound=new Promise(resolve=>{registered=resolve;});
   const releaseGate=new Promise(resolve=>{release=resolve;});
@@ -110,7 +110,13 @@ try{
       return send(200,{ok:true,item:unit,load:trip});
     }
     const {action,data}=req.postDataJSON();
-    if(action==='receive_summary')return send(200,{ok:true,item:unit,customer,parcels:7});
+    if(action==='review_receive'||action==='receive_summary'){
+      const review_key='b'.repeat(64);
+      reviews.push({action,data});
+      return send(200,{ok:true,item:unit,customer:{...customer,has_account:true},load:trip,
+        parcels:keys.length,photo_trackings:[],review_key,
+        ...(action==='receive_summary'?{notification:{linked:true,queued:true}}:{})});
+    }
     if(action==='erbil_scan'){
       arrivals.push(data.tracking);
       if(data.tracking!==code)return send(409,{code:'outer_required',outer_code:code,error:'Scan the outer carton label.'});
@@ -278,7 +284,15 @@ try{
   await scanInput('#gcbCode',keys[0]);await waitTones(2);await failure();
   assert.equal(await text('#glModal [data-count]'),'7');
   await el('#glModal [data-finish]').click();
+  await el('[data-confirm-review]:enabled').waitFor();
+  assert.equal(await el('[data-pack-line]').count(),0,'packing waits for the operator’s review');
+  assert.deepEqual(reviews.map(r=>r.action),['review_receive']);
+  assert.deepEqual(reviews[0].data.trackings,keys);
+  assert.equal(reviews[0].data.directory_customer_id,customer.id);
+  await el('[data-confirm-review]').click();
   await el('[data-pack-line]').click();
+  assert.deepEqual(reviews.map(r=>r.action),['review_receive','receive_summary']);
+  assert.deepEqual(reviews[1].data,{...reviews[0].data,review_key:'b'.repeat(64)});
   await el('[data-pack-code]').waitFor();
   await count(7);
   await shot('seven-selected');

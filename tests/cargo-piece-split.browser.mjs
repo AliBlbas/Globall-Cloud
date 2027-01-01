@@ -128,9 +128,15 @@ try {
           }
           return Response.json({ok:true,item:x.item,whatsapp_text:response().whatsapp_text});
         }
-        if (action==='receive_summary') {
-          x.summaries.push(data);
-          return Response.json({...response(),parcels:data.trackings.length});
+        if (action==='review_receive' && data.photo_tracking) {
+          x.preview=data;
+          return Response.json({ok:true,item_id:id,review_key:data.review_key,photo_tracking:data.photo_tracking,
+            photo_url:'https://fixture.invalid/checked-label.png'});
+        }
+        if (action==='review_receive' || action==='receive_summary') {
+          if (action==='receive_summary') x.summaries.push(data);
+          return Response.json({...response(),parcels:data.trackings.length,
+            review_key:'c'.repeat(64),photo_trackings:codes});
         }
       }
       return base(url,opt);
@@ -260,6 +266,24 @@ try {
   await q('[data-photo-back]').click();
   await q('[data-bulk-split]').getByText(/5.*15/).first().waitFor();
   await q('[data-finish]').click();
+  await q('[data-confirm-review]:enabled').waitFor();
+  assert.equal((await state()).summaries.length,0);
+  assert.equal(await q('[data-review-pieces]').textContent(),'15');
+  assert.equal(await q('[data-review-boxes]').textContent(),'5');
+  assert.equal(await q('[data-review-photos]').textContent(),'20');
+  assert.equal(await q('[data-review-trackings]').textContent(),'20');
+  await shot('final-named-review');
+  assert.equal(await page.evaluate(()=>window.unitTest.preview),undefined);
+  await page.route('https://fixture.invalid/checked-label.png', r=>r.fulfill({body:labels[7].buffer,contentType:'image/png'}));
+  await q('[data-review-codes] summary').click();
+  await q('[data-review-image="'+codes[7]+'"]').click();
+  await q('.gcb-proof img').waitFor();
+  assert.equal(await q('.gcb-proof img').getAttribute('alt'),codes[7]);
+  assert.equal(await page.evaluate(()=>window.unitTest.preview.photo_tracking),codes[7]);
+  assert.equal((await state()).summaries.length,0);
+  await shot('named-review-photo');
+  await q('[data-photo-back]').click();
+  await q('[data-confirm-review]').click();
   await q('[data-summary] .gl-wa').getByText(/5 boxes.*15 pieces/).waitFor();
   const after=await state();
   assert.equal(after.summaries.length,1);
