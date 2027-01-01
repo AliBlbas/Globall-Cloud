@@ -1051,11 +1051,18 @@ ok('cargo line removal by a manager also removes its photos', r.status===200 && 
   // Customers are quoted from the public price list.
   const list=fixtures.pricing_rates
   fixtures.pricing_rates=[{origin_key:'usa',transport_mode:'air',destination_key:'erbil',is_active:true},
-    {origin_key:'china',transport_mode:'sea',destination_key:'erbil',is_active:false}]
+    {origin_key:'china',transport_mode:'sea',destination_key:'erbil',is_active:false},
+    // Older rows as the quote accepts them.
+    {origin_key:'China',transport_mode:'Air',destination_key:'Erbil',is_active:true},
+    {origin_key:'UAE',transport_mode:'land',destination_key:'ERBIL',is_active:true}]
+  fixtures.__ilikes=[]
   fixtures.cargo_rate_card.push({origin:'usa',mode:'air',item_type:'OLD',is_active:false})
   const report=await get('accountant','view=rate_coverage')
   const usa=report.body.routes?.find(x=>x.origin==='usa')
   ok('cargo readiness separates estimates from active tariffs',report.status===200 && report.body.routes?.length===6 && usa?.types===0 && usa?.estimates===1 && report.body.routes.find(x=>x.origin==='china' && x.mode==='sea').estimates===0 && report.body.routes.find(x=>x.mode==='land').types===2,JSON.stringify(report.body))
+  const estimates=(origin,mode)=>report.body.routes?.find(x=>x.origin===origin && x.mode===mode)?.estimates
+  ok('older spellings of a route count as the same route',estimates('china','air')===1 && estimates('dubai','land')===1 &&
+    fixtures.__ilikes.some(x=>x.table==='pricing_rates' && x.col==='destination_key' && x.val==='erbil'),JSON.stringify(report.body))
   const local=await get('warehouse_uae','view=rate_coverage')
   ok('cargo readiness for a yard contains only type counts on assigned routes',local.body.routes?.length===3 && local.body.routes.every(x=>x.origin==='dubai' && Object.keys(x).sort().join(',')==='mode,origin,types'),JSON.stringify(local.body))
   ok('drivers do not receive price coverage', (await get('driver','view=rate_coverage')).status===403)

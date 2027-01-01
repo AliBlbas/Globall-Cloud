@@ -1159,22 +1159,24 @@ async function itemDetail(admin: any, can: Caps, id: string, withLinks = false) 
 async function rateCoverage(admin: any, can: Caps) {
   const origins = can.money ? ALL_ORIGINS : can.origins
   if (!origins.length) throw forbidden()
-  const countTypes = async (list: any, origin: string, mode: string) => {
-    const { data, count, error } = await list.in(origin, origins).eq('is_active', true)
+  const countTypes = async (list: any, route: (row: any) => string) => {
+    const { data, count, error } = await list.eq('is_active', true)
     if (error) throw error
     if (!Array.isArray(data) || count !== data.length) throw new Fail(503, 'Refresh the price list.', { code:'rate_list_incomplete' })
     const totals = new Map<string,number>()
     for (const row of data) {
-      const key = row[origin] + '/' + row[mode]
+      const key = route(row)
       totals.set(key, (totals.get(key) ?? 0) + 1)
     }
     return totals
   }
   const [tariffs, estimates] = await Promise.all([
-    countTypes(admin.from('cargo_rate_card').select('origin,mode', { count:'exact' }), 'origin', 'mode'),
-    // The list customers are quoted from.
-    can.money ? countTypes(admin.from('pricing_rates').select('origin_key,transport_mode', { count:'exact' })
-      .ilike('destination_key', 'erbil'), 'origin_key', 'transport_mode') : null,
+    countTypes(admin.from('cargo_rate_card').select('origin,mode', { count:'exact' }).in('origin', origins), row => row.origin + '/' + row.mode),
+    // The list customers are quoted from. A quote also finds older prices written China, UAE or US.
+    can.money ? countTypes(admin.from('pricing_rates').select('origin_key,transport_mode', { count:'exact' }).ilike('destination_key', 'erbil'), row => {
+      const origin = String(row.origin_key).toLowerCase()
+      return (origin === 'uae' ? 'dubai' : origin === 'us' ? 'usa' : origin) + '/' + String(row.transport_mode).toLowerCase()
+    }) : null,
   ])
   return origins.flatMap(origin => ROUTES[origin].map(mode => {
     const key = origin + '/' + mode

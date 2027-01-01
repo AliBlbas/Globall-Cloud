@@ -41,6 +41,9 @@ fixtures.pricing_rates=[
   {product_type:'Screen',rate_key:'china_erbil_air_screen',is_active:false},
   {product_type:'Toys',rate_key:'china_erbil_air_toys',effective_to:'2026-10-01'},
   {product_type:'Books',rate_key:'china_erbil_sea_books',transport_mode:'sea'},
+  // Older rows keep the names they were first written with.
+  {product_type:'Laptops',rate_key:'an_older_name',origin_key:'China',destination_key:'Erbil',transport_mode:'Air'},
+  {product_type:'Clothes',rate_key:'another_older_name',origin_key:'UAE',destination_key:'ERBIL',transport_mode:'land'},
 ].map(row=>({origin_key:'china',destination_key:'erbil',transport_mode:'air',is_active:true,...row}))
 const price=(data,role='admin')=>hub({action:'pricing_create',data:{origin_key:'china',destination_key:'erbil',
   transport_mode:'air',product_type:'Shoes',unit:'kg',amount:'3.20',transit_min_days:3,transit_max_days:5,notes:'',price_usd:'3.20',...data}},role)
@@ -81,6 +84,8 @@ for(const [typed,key] of [['Dubai ','dubai'],['UAE','dubai'],['دوبەی','duba
     assert.equal(again.status,409,product_type)
     assert.match(again.body.error,/already has a price/)
   }
+  assert.equal((await price({product_type:'laptops'})).status,409)
+  assert.equal((await price({product_type:'clothes',origin_key:'Dubai',transport_mode:'land'})).status,409)
   assert.equal(savedPrices().length,0)
   for(const product_type of ['Screen','Toys','Books'])assert.equal((await price({product_type})).status,200,product_type+' has no price in force')
 }

@@ -65,10 +65,13 @@ async function pricingCreate(a:any,data:Json){
   let rateKey=name.replace(/[^a-z0-9]+/g,'_')
   // A key has Latin letters only. Goods named in Kurdish or Arabic still need a key of their own.
   if(/[^\x00-\x7f]/.test(name))rateKey+='_'+[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(name)))].slice(0,4).map(n=>n.toString(16).padStart(2,'0')).join('')
-  const {data:current,error:readError}=await a.admin.from('pricing_rates').select('rate_key,product_type,effective_to')
-    .eq('origin_key',origin).eq('destination_key',destination).eq('transport_mode',mode).eq('is_active',true)
+  // Older prices may be written China, Erbil or UAE, so the saved names are read the same way as the new ones.
+  const {data:current,error:readError}=await a.admin.from('pricing_rates')
+    .select('rate_key,origin_key,destination_key,transport_mode,product_type,effective_to').eq('is_active',true)
   if(readError)throw readError
-  if((current||[]).some((r:any)=>(r.rate_key===rateKey||goods(r.product_type)===goods(product))&&(!r.effective_to||r.effective_to>=today)))throw new Error('This route already has a price for these goods. Change that price instead.')
+  const same=(r:any)=>r.rate_key===rateKey||(place(r.origin_key)===origin&&place(r.destination_key)===destination&&
+    String(r.transport_mode).toLowerCase()===mode&&goods(r.product_type)===goods(product))
+  if((current||[]).some((r:any)=>same(r)&&(!r.effective_to||r.effective_to>=today)))throw new Error('This route already has a price for these goods. Change that price instead.')
   const {data:row,error}=await a.admin.from('pricing_rates').insert({
     // The first columns of the table are still required. They repeat the same price.
     origin,destination,transport_type:mode,item_category:product,price_usd:amount,
