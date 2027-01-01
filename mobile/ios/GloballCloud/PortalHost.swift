@@ -8,7 +8,7 @@ import UIKit
 struct PortalHost: View {
     let staff: Bool
     let lang: String
-    let home: () -> Void
+    let switchAccount: () -> Void
     @State private var error = false
     @State private var loading = true
     @State private var attempt = 0
@@ -26,10 +26,10 @@ struct PortalHost: View {
                         loading = true
                         error = false
                     }.buttonStyle(.borderedProminent)
-                    Button(w.home, action: home).buttonStyle(.bordered)
+                    if staff { Button(w.back, action: switchAccount).buttonStyle(.bordered) }
                 }.padding(24)
             } else {
-                AccountBrowser(staff: staff, lang: lang, home: home, loading: $loading, error: $error)
+                AccountBrowser(staff: staff, lang: lang, switchAccount: switchAccount, loading: $loading, error: $error)
                     .id(attempt)
                 if loading { ProgressView().tint(Palette.teal).padding(18).background(.regularMaterial, in: Circle()) }
             }
@@ -41,7 +41,7 @@ struct PortalHost: View {
 private struct AccountBrowser: UIViewRepresentable {
     let staff: Bool
     let lang: String
-    let home: () -> Void
+    let switchAccount: () -> Void
     @Binding var loading: Bool
     @Binding var error: Bool
 
@@ -74,14 +74,18 @@ private struct AccountBrowser: UIViewRepresentable {
         web.allowsBackForwardNavigationGestures = false
         web.isOpaque = false
         web.backgroundColor = UIColor(Palette.night)
-        let language = ["ckb","ar","en"].contains(lang) ? lang : "ckb"
-        let route = staff ? "/staff?gc_app=\(language)" : "/?gc_app=\(language)#auth"
+        if staff {
+            let edge = UIScreenEdgePanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.leaveStaff(_:)))
+            edge.edges = .left
+            web.addGestureRecognizer(edge)
+        }
+        let route = staff ? "/staff" : "/"
         guard let url = URL(string: "https://globallcloud.com" + route) else { return web }
         web.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25))
         return web
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) { context.coordinator.owner = self }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
         web.navigationDelegate = nil
@@ -93,9 +97,15 @@ private struct AccountBrowser: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-        let owner: AccountBrowser
+        var owner: AccountBrowser
         let share = MobileShare()
         init(_ owner: AccountBrowser) { self.owner = owner }
+
+        @objc func leaveStaff(_ edge: UIScreenEdgePanGestureRecognizer) {
+            guard owner.staff, edge.state == .ended, let view = edge.view,
+                  edge.translation(in: view).x > max(75, view.bounds.width * 0.25) else { return }
+            owner.switchAccount()
+        }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -105,13 +115,15 @@ private struct AccountBrowser: UIViewRepresentable {
                 return
             }
             if trustedSite(url) {
-                if url.path == "/app" || url.path == "/app/" {
+                let path = url.path
+                let toStaff = !owner.staff && path.hasPrefix("/staff")
+                let toCustomer = owner.staff && ["/", "/app", "/app/", "/index.html"].contains(path)
+                if toStaff || toCustomer {
                     decisionHandler(.cancel)
-                    owner.home()
-                    return
-                }
-                if (owner.staff && url.path == "/") || (!owner.staff && url.path.hasPrefix("/staff")) {
-                    decisionHandler(.cancel)
+                    // Existing site links only. Never pass a URL or tokens across stores.
+                    guard action.sourceFrame.isMainFrame, action.navigationType == .linkActivated,
+                          trustedSite(webView.url), toCustomer || path == "/staff" || path == "/staff/" else { return }
+                    owner.switchAccount()
                     return
                 }
                 if action.targetFrame == nil {

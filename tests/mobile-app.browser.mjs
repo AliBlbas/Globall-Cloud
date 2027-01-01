@@ -1,4 +1,4 @@
-// The home-screen app routes into the existing workspaces. Exercise the shipped
+// The app must open the original site without a second home screen. Exercise its
 // markup, middleware and sign-in code with synthetic credentials only.
 import assert from 'node:assert/strict';
 import {launchStaffBrowser, onlySiteGet} from './harness/staff-page.mjs';
@@ -10,7 +10,7 @@ const keys = {
   staff:'gc-staff-os-auth-v5-ahslifnthiwfkmaswjno',
 };
 const browser = await launchStaffBrowser();
-const back = '[data-mobile-return]';
+const appUA = {userAgent:'Mozilla/5.0 AppleWebKit/605.1.15 Mobile/15E148 GloballCloudMobile/1.0'};
 const login = {customer:'#loginId',staff:'#loginEmail',track:'#trackId'};
 const visible = (p,sel) => p.locator(sel).waitFor({state:'visible'});
 async function scenario(role, test, options={}) {
@@ -31,10 +31,6 @@ async function scenario(role, test, options={}) {
     assert.deepEqual(errors,[]);
   } finally { await ctx.close(); }
 }
-async function home(p) {
-  await visible(p, '#customerRoute');
-  assert.equal(p.url(), baseURL + '/app/');
-}
 async function fit(p,selector) {
   const issues = await p.evaluate(async selector=>{
     await document.fonts.ready;
@@ -49,113 +45,50 @@ async function fit(p,selector) {
   },selector);
   assert.deepEqual(issues,[],p.url()+' '+JSON.stringify(p.viewportSize())+' '+issues);
 }
-async function choose(p, role) {
-  await p.locator('#'+role+'Route').tap();
-  await visible(p,login[role]);
-  await visible(p,back);
-  assert.equal(new URL(p.url()).searchParams.has('gc_app'),false);
-  await fit(p,back);
-  assert.equal(await p.locator('#openMobileApp').count(),0);
+async function originalPage(p) {
+  await p.evaluate(()=>document.fonts.ready);
+  assert.equal(await p.locator('#openMobileApp,[data-mobile-return],#installButton,#customerRoute,#staffRoute,#mobilePrivacy').count(),0);
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
 }
-async function returnHome(p) {
-  await p.locator(back).tap();
-  await home(p);
-}
-
+const staffLink='.auth-foot a[href="/staff"]';
 try {
-  await scenario('anon',async (p,seen)=>{
-    // The primary domain exposes the combined app without changing existing bookmarks.
-    await p.goto('/');
-    await visible(p,'#openMobileApp');
-    await p.locator('#openMobileApp').tap();
-    await home(p);
-    // Ordinary website links keep their existing behavior.
-    for (const [path,field] of [['/',login.customer],['/staff',login.staff]]) {
-      await p.goto(path);
-      await visible(p,field);
-      assert.equal(await p.locator(back).count(),0);
-    }
-    await p.goto('/app/');
-    await home(p);
-    const manifest = await p.evaluate(async()=>{
-      const {href} = document.querySelector('link[rel=manifest]');
-      const data = await (await fetch(href)).json();
-      for (const icon of data.icons) {
-        const image = new Image();
-        image.src = icon.src;
-        await image.decode();
-        if (icon.sizes !== image.naturalWidth+'x'+image.naturalHeight) throw Error(icon.src);
-      }
-      return data;
-    });
-    assert.deepEqual([manifest.id,manifest.start_url,manifest.scope,manifest.display],['/app/','/app/','/','standalone']);
-    assert.ok(manifest.icons.some(i=>i.sizes==='512x512' && i.purpose==='any'));
-    assert.ok(manifest.icons.some(i=>i.sizes==='192x192' && i.purpose==='any'));
-    const labels = {ar:['العميل','الموظفون'],en:['Customer','Staff'],ckb:['کڕیار','ستاف']};
-    for (const [lang, names] of Object.entries(labels)) {
-      await p.locator('#language').selectOption(lang);
-      assert.equal(await p.locator('html').getAttribute('dir'),lang==='en'?'ltr':'rtl');
-      assert.deepEqual(await p.locator('.role strong').allTextContents(),names);
-      for (const [width,height] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[844,390],[1280,720]]) {
-        await p.setViewportSize({width,height});
-        await fit(p,'#language,nav a,#installButton');
+  for (const profile of [{},appUA]) {
+    await scenario('anon', async p=>{
+      await p.goto('/');
+      await visible(p,'#loginId');
+      await visible(p,staffLink);
+      assert.equal(await p.locator('.auth-foot a').count(),1);
+      assert.equal(await p.locator('link[rel=manifest]').getAttribute('href'),'/manifest.json');
+      const manifest=await p.evaluate(async()=>await (await fetch('/manifest.json')).json());
+      assert.deepEqual([manifest.id,manifest.start_url,manifest.scope,manifest.display],['/','/','/','standalone']);
+      assert.ok(manifest.icons.some(i=>i.sizes==='512x512' && i.purpose==='any'));
+      assert.ok(manifest.icons.some(i=>i.sizes==='192x192' && i.purpose==='any'));
+      for(const width of [320,375,390,430,768,1024,1366]) {
+        await p.setViewportSize({width,height:844});
+        await originalPage(p);
       }
       await p.setViewportSize({width:390,height:844});
-      await p.locator('#installButton').tap();
-      await visible(p,'#instructions[open]');
-      assert.ok(await p.locator('#steps li').count() >= 2);
-      await p.locator('.close').tap();
-      for (const role of ['customer','staff','track']) {
-        await choose(p,role);
-        await p.waitForFunction(code=>document.documentElement.lang===code,lang);
-        assert.equal(await p.locator(back).count(),1);
-        assert.equal(await p.locator(back).getAttribute('href'),'/app/');
-        assert.equal(await p.isVisible('#appView, #view'),false);
-        await returnHome(p);
-        assert.equal(await p.locator('#language').inputValue(),lang);
-      }
-    }
-    assert.equal(seen.filter(r=>r.startsWith('POST /auth/')).length,0);
-    await p.evaluate(()=>{
-      Object.defineProperty(navigator,'onLine',{value:false,configurable:true});
-      window.dispatchEvent(new Event('offline'));
-    });
-    await p.locator('#staffRoute').tap();
-    await visible(p,'#network');
-    await home(p);
-    await p.evaluate(()=>{delete navigator.onLine;window.dispatchEvent(new Event('online'));});
-    assert.equal(await p.isVisible('#network'),false);
-  });
-
-  await scenario('anon',async p=>{
-    await p.goto('/app/');
-    await p.evaluate(()=>{
-      const request=new Event('beforeinstallprompt',{cancelable:true});
-      request.prompt=async()=>{window.installCalls=(window.installCalls||0)+1;};
-      request.userChoice=Promise.resolve({outcome:'accepted'});
-      window.dispatchEvent(request);
-    });
-    await p.locator('#installButton').tap();
-    assert.equal(await p.evaluate(()=>window.installCalls),1);
-    assert.equal(await p.isVisible('#installButton'),false);
-    assert.equal(await p.isVisible('#instructions'),false);
-  },{userAgent:'Mozilla/5.0 (Linux; Android 15) Chrome/131.0 Mobile Safari/537.36'});
-  await scenario('anon',async p=>{
-    await p.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
-    await p.goto('/app/');
-    await home(p);
-    assert.equal(await p.isVisible('#installButton'),false);
-  });
+      await p.locator('#tabTrack').tap();
+      await visible(p,'#trackId');
+      await p.locator('#tabLogin').tap();
+      await visible(p,'#loginId');
+      await p.locator(staffLink).tap();
+      await visible(p,'#loginEmail');
+      assert.equal(p.url(),baseURL+'/staff');
+      await originalPage(p);
+      await p.goto('/app/',{waitUntil:'commit'});
+      await p.waitForURL(baseURL+'/');
+      await visible(p,'#loginId');
+      await originalPage(p);
+    },profile);
+  }
 
   // Public help is available outside an account. A contact link only opens an
   // editable draft, never a phone call or an automatic send in this test.
   await scenario('anon',async p=>{
-    await p.goto('/app/');
     await p.setViewportSize({width:320,height:600});
     for (const lang of ['en','ar','ckb']) {
-      await p.locator('#language').selectOption(lang);
-      await fit(p,'footer a');
-      await p.locator('#privacyRoute').tap();
+      await p.goto('/app/privacy/#'+lang);
       await visible(p,'#'+lang);
       assert.equal(await p.locator('article:visible').count(),1);
       assert.equal(await p.locator('html').getAttribute('lang'),lang);
@@ -169,7 +102,7 @@ try {
       assert.ok(draft.searchParams.get('text').includes('Globall Cloud'));
       assert.equal(await p.locator('article:visible a[href^="tel:"]').getAttribute('href'),'tel:+9647517271686');
       await p.locator('article:visible footer a').last().tap();
-      await home(p);
+      await visible(p,'#loginId');
     }
   });
   // An async access check must hand a real link to the user. A script-only
@@ -196,9 +129,10 @@ try {
       approvals++;
       await r.fulfill({json:{url:target,expires_in:3600}});
     });
-    await p.goto('/app/');
+    await p.goto('/app/privacy/#en');
     await p.evaluate(([k,s])=>localStorage.setItem(k,JSON.stringify(s)),[keys.customer,sessionFor('customer')]);
-    await p.goto('/?gc_app=en#finance');
+    await p.evaluate(()=>localStorage.setItem('gc-site-language','en'));
+    await p.goto('/#finance');
     const button=p.locator('#documentList [data-document]');
     const link=p.locator('#mobileDocument a');
     await button.tap();
@@ -237,7 +171,7 @@ try {
     }
     assert.equal(approvals,5);
     assert.equal(opens,1);
-  },{viewport:{width:320,height:610}});
+  },{...appUA,viewport:{width:320,height:610}});
   for (const status of ['sent','unknown']) {
     await scenario('customer',async p=>{
       const messages=[];
@@ -249,12 +183,14 @@ try {
           ? {ok:true,thread_id:'mock-thread',message:{id:'mock-msg',thread_id:'mock-thread'}}
           : {ok:true}});
       });
-      await p.goto('/app/');
+      await p.goto('/app/privacy/#en');
       await p.evaluate(([k,s])=>localStorage.setItem(k,JSON.stringify(s)),[keys.customer,sessionFor('customer')]);
       await p.goto('/#settings');
       await visible(p,'#accountCard');
       assert.equal(await p.isVisible('#mobilePrivacy'),false);
-      await p.goto('/?gc_app=en#settings');
+      await p.evaluate(()=>localStorage.setItem('gc-site-language','en'));
+      await p.goto('/app/delete/#en');
+      await p.locator('article:visible a[href="/?gc_action=delete#settings"]').tap();
       await visible(p,'#deletionStart');
       assert.equal(await p.locator('#deletionStart').textContent(),'Request account deletion');
       assert.equal(await p.isVisible('#deletionSend'),false);
@@ -288,16 +224,15 @@ try {
   // choice alone must never submit a sign-in or invalidate the first session.
   for (const [role,other] of [['customer','staff'],['staff','customer']]) {
     await scenario(role,async (p,seen)=>{
-      await p.goto('/app/');
+      await p.goto('/app/privacy/#en');
       await p.evaluate(([key,s])=>localStorage.setItem(key,JSON.stringify(s)),[keys[role],sessionFor(role)]);
-      await choose(p,other);
-      await returnHome(p);
-      await choose(p,'track');
-      await returnHome(p);
+      await p.goto(other==='staff'?'/staff':'/#auth');
+      await visible(p,login[other]);
+      await originalPage(p);
       const states=()=>p.evaluate(keys=>keys.map(k=>!!localStorage.getItem(k)),[keys[role],keys[other]]);
       assert.deepEqual(await states(),[true,false]);
       assert.equal(seen.filter(r=>r.startsWith('POST /auth/')).length,0);
-      await p.locator('#'+role+'Route').tap();
+      await p.goto(role==='staff'?'/staff':'/');
       if (role==='customer') {
         await visible(p,'#appView [data-view=overview]');
         await p.waitForSelector('#sideCode[data-copy="GC-1005"]',{state:'attached'});
@@ -311,9 +246,8 @@ try {
       await visible(p,login[role]);
       assert.equal(seen.filter(r=>r.startsWith('POST /auth/v1/logout')).length,1);
       assert.deepEqual(await states(),[false,false]);
-      await returnHome(p);
-      await choose(p,role);
+      await originalPage(p);
     });
   }
-  console.log('Combined app, home-screen install, offline recovery and independent customer/staff sessions passed');
+  console.log('Original portal and staff entry, web manifest, documents, deletion requests and independent sessions passed');
 } finally { await browser.close(); }

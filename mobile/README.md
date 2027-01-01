@@ -6,10 +6,16 @@ One install offers a customer account, staff sign-in, public tracking and branch
 
 | Surface | Responsibility |
 | --- | --- |
-| [Home screen installation](https://globallcloud.com/app/) | Web app with independent routes, language choice, guest tracking and install guidance |
+| [Home screen installation](https://globallcloud.com/) | Existing web app with the original sign-in, tracking tab, language controls and staff link |
 | `android/` | Android Studio app, API 28 or later, target 36, Java, AndroidX Activity and ZXing core |
 | `ios/` | Xcode app for iOS and iPadOS 17 or later, SwiftUI, WebKit and AVFoundation |
 | `shared/` | Three-language content, public configuration generator and offline bridge checks |
+
+### Direct launch
+
+Open `https://globallcloud.com/`. The app keeps the existing visuals and the website’s language selector. The original **کۆنسۆڵی ستاف** link in the sign-in footer opens the existing `/staff` page in a separate profile. Tap Back on Android or swipe from the left edge on iOS to leave the console. Save your changes first. Returning to the customer portal does not sign out staff.
+
+After first launch, supported devices offer optional shortcuts by long-pressing the app icon. Staff, public tracking with camera, branch contacts and the device lock use the device language. Shortcuts depend on launcher support. The site's sign-in page and tracking tab work independently of these shortcuts. Safari and Chrome can also install the existing web app using the operating system's Add to Home Screen command.
 
 Keep Android System WebView up to date for account access. The account pages use Object.hasOwn, and staff sessions require AbortSignal.timeout. The minimum supported Chromium engine for these screens is 103. A device still reporting an older Chromium engine offers an update hint and a user-initiated link to the corresponding sign-in page in a separate browser. Public tracking and branch information run independently. Browser sessions use their own storage. Sign out there separately on shared devices.
 
@@ -23,7 +29,7 @@ The web build publishes the `app/` web assets. It excludes the native projects, 
 - Only allow camera, location or files when performing the relevant task. The public scanner reads the barcode locally. Staff intake may store photos with the parcel. Dispatch can request an accurate or approximate point while in use. No background location service is registered.
 - A user opens a system chooser for each share. Check the intended recipient, group and customer code. System hand-off cannot prove delivery. A batch supports at most 25 files and 48 MiB through the native fallback. The cargo workflow can split a larger receipt into batches. Android grants temporary access to selected files and prunes stale cache files. iOS clears temporary files on completion or dismissal.
 - Staff can preview a receipt, carton labels or an invoice before printing. The active page and the reserved print window both use the system print dialog. The generated document travels in bounded chunks of 48 KiB, up to 12 MiB in total. It opens in a separate layout view without network or script access. The native app never chooses a printer or automatically sends a job. Recheck the printer, paper size and scale for thermal labels. If a run exceeds the limit, split it or print from the browser.
-- Public pages are available for [privacy](https://globallcloud.com/app/privacy/) and [account deletion](https://globallcloud.com/app/delete/). The signed-in form uses the existing authenticated support channel and starts a new thread only on confirmation. No records are automatically erased. If a response cannot be verified, check Messages before contacting support. Before release, operations must confirm the identity check, deletion procedure, time estimate and record-specific retention requirements.
+- Public pages are available for [privacy](https://globallcloud.com/app/privacy/) and [account deletion](https://globallcloud.com/app/delete/). Use the dedicated link on the deletion page to open the request form. Normal portal visits do not add controls. The signed-in form uses the existing authenticated support channel and starts a new thread only on confirmation. No records are automatically erased. If a response cannot be verified, check Messages before contacting support. Before release, operations must confirm the identity check, deletion procedure, time estimate and record-specific retention requirements.
 
 ## Building and checking a change
 
@@ -74,7 +80,7 @@ swiftc -parse-as-library GloballCloud/{Words,DeliveryProgress}.swift checks/Prog
 xcodebuild -project GloballCloud.xcodeproj -scheme GloballCloud -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-Run on an iPhone and an iPad, then choose a connected or generic iOS device and **Product → Archive**. Validate the archive, upload to App Store Connect and test through TestFlight. A SwiftUI WebAssembly preview can exercise navigation and language changes only. Xcode must check native APIs, signing and device behaviour.
+Run on an iPhone and an iPad, then choose a connected or generic iOS device and **Product → Archive**. Validate the archive, upload to App Store Connect and test through TestFlight. WKWebView requires Apple platforms. A SwiftUI WebAssembly compilation can check shared views only. Xcode must check native APIs, signing and device behaviour.
 
 ## Before submission
 

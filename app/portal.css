@@ -373,9 +373,7 @@ em[data-count]:empty { display: none; }
 .auth-card .btn.primary { background: var(--main-strong); border-color: var(--main-strong); min-height: 44px; }
 .auth-card .btn.primary:hover { filter: brightness(.94); }
 .auth-foot { display: flex; align-items: center; gap: 16px; justify-content: center; font-size: 13px; color: var(--text-2); margin-top: auto; }
-.auth-foot { flex-wrap: wrap; row-gap: 0; }
 .auth-foot a { display: inline-flex; align-items: center; min-height: 44px; }
-.auth-foot #openMobileApp { color: var(--brand); }
 .text-link { padding: 2px 0; border: 0; background: transparent; color: var(--brand-strong); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
 .segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 4px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
 .segmented button { min-height: 44px; border: 0; background: transparent; padding: 8px 6px; border-radius: 9px; font-weight: 700; color: var(--text-2); cursor: pointer; }
@@ -806,9 +804,7 @@ main { padding: 24px 28px 48px; display: block; outline: none; }
 .modal { border: 0; padding: 0; border-radius: 20px; width: min(520px, calc(100% - 24px)); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
 .modal::backdrop { background: rgba(4, 13, 26, .55); backdrop-filter: blur(2px); }
 .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 18px 20px; border-bottom: 1px solid var(--line); }
-.modal-head h2, #mobileDocument h2 { font-size: 18px; font-weight: 800; }
-#mobileDocument .modal-body { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
-#mobileDocument .btn { min-height: 46px; }
+.modal-head h2 { font-size: 18px; font-weight: 800; }
 .modal-body { padding: 20px; display: grid; gap: 14px; }
 .providers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .provider { padding: 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); font-weight: 800; cursor: pointer; }
@@ -1205,11 +1201,6 @@ main { padding: 24px 24px 52px; }
 .settings > .card:first-child { margin-top: 0; }
 .settings > .card .load-facts > div:first-child { padding-top: 0; border-top: 0; }
 .settings .card .btn[data-logout] { width: 100%; margin-top: 14px; }
-#mobilePrivacy { margin-block-start: 14px; }
-#mobilePrivacy .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-#mobilePrivacy .actions .btn { flex: 1 1 9rem; white-space: normal; min-height: 44px; }
-#mobilePrivacy p { margin-block: 12px; line-height: 1.7; }
-#deletionStart, #deletionMessages { margin-block-start: 10px; width: 100%; white-space: normal; }
 .settings .fold > summary > svg:first-child { order: 0; width: 22px; height: 22px; margin-inline: 0 7px; color: var(--brand-strong); }
 .settings .fold > summary::after { content: ""; order: 2; flex: none; width: 9px; height: 9px; margin-inline: auto 4px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-3px) rotate(45deg); }
 .settings .fold[open] > summary::after { border-color: var(--brand-strong); transform: translateY(2px) rotate(225deg); }

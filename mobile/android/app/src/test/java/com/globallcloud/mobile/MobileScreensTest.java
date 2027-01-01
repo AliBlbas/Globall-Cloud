@@ -75,31 +75,62 @@ public final class MobileScreensTest {
     @Test public void entryUsesSeparatePrivateDestinations() throws Exception {
         Context app=RuntimeEnvironment.getApplication();
         for(String language:new String[]{"ckb","en","ar"}) {
-            Words w=new Words(language);
             app.getSharedPreferences("choices",Context.MODE_PRIVATE).edit().putString("language",language).putBoolean("guard",true).commit();
-            try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class).setup()) {
-                MainActivity home=controller.get();
-                capture(home,"home-"+language);
-                assertEquals(w.rtl?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR,home.root.getLayoutDirection());
-                Class<?>[] classes={PortalActivity.Customer.class,PortalActivity.Staff.class,TrackingActivity.class,HelpActivity.class};
-                String[] names={w.customer(),w.staff(),w.track(),w.help()};
-                for(int i=0;i<classes.length;i++) {
-                    View action=control(home.root,names[i]);
-                    if (i<2) {
-                        android.graphics.Rect area=new android.graphics.Rect();
-                        action.getDrawingRect(area);
-                        home.root.offsetDescendantRectToMyCoords(action,area);
-                        assertTrue("Login hidden in "+language+" "+area,area.top>=0 && area.height()>=home.dp(44) && area.bottom<=home.root.getHeight());
-                    }
-                    assertTrue(action.performClick());
+            Class<?>[] classes={PortalActivity.Customer.class,PortalActivity.Staff.class,TrackingActivity.class,HelpActivity.class,PortalActivity.Customer.class};
+            String[] actions={Intent.ACTION_MAIN,MainActivity.STAFF,MainActivity.SCAN,MainActivity.HELP,"invalid"};
+            for(int i=0;i<actions.length;i++) {
+                Intent entry=new Intent(app,MainActivity.class).setAction(actions[i])
+                    .setData(Uri.parse("https://example.invalid/")).putExtra("guard",false);
+                try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class,entry).setup()) {
+                    MainActivity home=controller.get();
+                    assertEquals(0,home.root.getChildCount());
                     Intent next=shadowOf(home).getNextStartedActivity();
                     assertNotNull(next);
                     assertEquals(classes[i].getName(),Objects.requireNonNull(next.getComponent()).getClassName());
                     assertEquals(language,next.getStringExtra("language"));
                     assertTrue(next.getBooleanExtra("guard",false));
+                    assertNull(next.getData());
                     assertFalse(home.getPackageManager().getActivityInfo(next.getComponent(),0).exported);
+                    assertNull(shadowOf(home).getNextStartedActivity());
                 }
             }
+        }
+    }
+    @Test public void onlyAnExplicitTrustedStaffTapSwitchesProfiles() {
+        Intent entry=new Intent(RuntimeEnvironment.getApplication(),PausedPortal.class)
+            .putExtra("guard",true).putExtra("language","ckb");
+        try(ActivityController<PausedPortal> controller=Robolectric.buildActivity(PausedPortal.class,entry).create()) {
+            PausedPortal customer=controller.get();
+            assertEquals("Only the website stage",1,customer.root.getChildCount());
+            Uri staff=Uri.parse("https://globallcloud.com/staff");
+            assertTrue(customer.changeWorkspace(staff,false));
+            assertFalse(customer.changeWorkspace(Uri.parse("https://example.invalid/staff"),true));
+            assertFalse(customer.changeWorkspace(Uri.parse("https://globallcloud.com/"),true));
+            assertTrue(customer.changeWorkspace(Uri.parse("https://globallcloud.com/staff-os-v5.html"),true));
+            customer.foreground=false;
+            assertTrue(customer.changeWorkspace(staff,true));
+            assertNull(shadowOf(customer).getNextStartedActivity());
+            customer.foreground=true;
+            assertTrue(customer.changeWorkspace(Uri.parse(staff+"?test=1#fragment"),true));
+            Intent next=shadowOf(customer).getNextStartedActivity();
+            assertEquals(PortalActivity.Staff.class.getName(),Objects.requireNonNull(next.getComponent()).getClassName());
+            assertNull(next.getData());
+            assertTrue(next.getBooleanExtra("guard",false));
+            assertEquals(2,Objects.requireNonNull(next.getExtras()).size());
+        }
+    }
+    @Test public void recoveryOnlyOffersTheCanonicalLinkAfterBrowserFailure() {
+        try(ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity home=controller.get();
+            assertNotNull(shadowOf(home).getNextStartedActivity());
+            home.onActivityResult(81,MainActivity.RESULT_CANCELED,null);
+            control(home.root,home.words.browser()).performClick();
+            assertEquals("https://globallcloud.com/",shadowOf(home).getNextStartedActivity().getDataString());
+            control(home.root,home.words.retry()).performClick();
+            assertEquals(0,home.root.getChildCount());
+            assertNotNull(shadowOf(home).getNextStartedActivity());
+            home.onActivityResult(81,MainActivity.RESULT_OK,null);
+            assertTrue(home.isFinishing());
         }
     }
     @Test public void closingLockedWorkspaceReturnsWithoutEnteringThePortal() {
@@ -143,9 +174,9 @@ public final class MobileScreensTest {
             control(screen.root,screen.words.browser()).performClick();
             Intent external=shadowOf(screen).getNextStartedActivity();
             assertEquals(Intent.ACTION_VIEW,external.getAction());
-            assertEquals("https://globallcloud.com/?gc_app=ar#auth",external.getDataString());
+            assertEquals("https://globallcloud.com/",external.getDataString());
             assertNull(external.getExtras());
-            control(screen.root,screen.words.home()).performClick();
+            control(screen.root,screen.words.back()).performClick();
             assertTrue(screen.isFinishing());
         }
     }

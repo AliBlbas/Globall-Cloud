@@ -10,6 +10,22 @@ const android = resource+'java/com/globallcloud/mobile/';
 const ios = '../ios/GloballCloud/';
 const bridge = load(ios+'share.js');
 assert.equal(load(resource+'assets/share.js'),bridge);
+
+// A launch must show the real page, including its own staff link and styles.
+// The device tools may be invoked separately from the app icon.
+assert.match(load('../../index.html'), /<a href="\/staff">کۆنسۆڵی ستاف<\/a>/);
+const androidPortal = load(android+'PortalActivity.java');
+const applePortal = load(ios+'PortalHost.swift');
+assert.ok(androidPortal.includes('entry=BASE+(staff?"/staff":"/")'));
+assert.ok(applePortal.includes('let route = staff ? "/staff" : "/"'));
+assert.doesNotMatch(androidPortal,/toolbar\(|gc_app=/);
+assert.doesNotMatch(applePortal,/gc_app=/);
+assert.ok(androidPortal.includes('WebView.setDataDirectorySuffix(expected)'));
+assert.ok(applePortal.includes('WKWebsiteDataStore(forIdentifier: staff ? Self.employees : Self.customers)'));
+assert.ok(load(android+'MainActivity.java').includes('return PortalActivity.Customer.class;'));
+assert.ok(load(ios+'GloballCloudApp.swift').includes('PortalHost(staff: false'));
+assert.ok(applePortal.includes('action.navigationType == .linkActivated'));
+assert.ok(androidPortal.includes('gesture && activeOrigin()'));
 for(const client of [load(android+'HelpActivity.java'),load(ios+'BranchView.swift')]){
   for(const key of [WHATSAPP, ERBIL.map, DUBAI.map, '/app/delete/', '/app/privacy/'])assert.ok(client.includes(key),key);
 }
