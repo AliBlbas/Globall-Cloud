@@ -8,7 +8,7 @@ import {unreadableIn} from './harness/readable.mjs';
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const browser = await launchStaffBrowser();
 const token = 'qa_link_'.repeat(5) + 'xyz';
-const password = 'Synthetic-only-activation';
+const password = 'Synthetic-only-activation-7';
 const identity = {ok:true, gc_code:'GC-1005', name:'New customer'};
 const headers = {'access-control-allow-origin':baseURL};
 try {
@@ -117,6 +117,30 @@ try {
     }
   }
   await page.setViewportSize({width:375,height:812});
+  // The account service takes a password only with an English letter and a digit. The page says so before sending,
+  // also to somebody who types with a Kurdish or Arabic keyboard.
+  const hint = page.locator('#activateHint');
+  const counted = calls.length;
+  for (const lang of ['ar','en','ckb']) {
+    await setSiteLanguage(page,lang);
+    await pwd.fill('short');
+    assert.match(await hint.innerText(),/12.*abc.*123.*5/s,lang);
+    for (const [typed,has,not] of [['only-english-letters',/123/,/abc/],['123456789012',/abc/,/123/],
+      ['وشەیەکی درێژ ١٢٣٤',/abc/,/123/],['longer-words-١٢٣٤',/123/,/abc/]]) {
+      await pwd.fill(typed);
+      await submit.click();
+      for (const words of [await hint.innerText(),await msg.innerText()]) {
+        assert.match(words,has,lang+' '+typed);
+        assert.doesNotMatch(words,not,lang+' '+typed);
+        assert.doesNotMatch(words,lang==='en' ? /[\u0600-\u06ff]/ : lang==='ar' ? /[پچڤڕڵۆێەکگژی]/ : /[A-Z]/,lang);
+      }
+      assert.ok(await hint.evaluate(e=>!e.classList.contains('is-ok') && document.activeElement.id==='activatePassword'));
+    }
+    await pwd.fill(password);
+    assert.ok(await hint.evaluate(e=>e.classList.contains('is-ok')));
+    assert.match(await hint.innerText(),new RegExp(String(password.length)));
+  }
+  assert.equal(calls.length,counted,'nothing was sent');
   await send('weak_password');
   await page.locator('#activateSubmit:enabled').waitFor();
   assert.ok(await form.isVisible());
