@@ -13,7 +13,8 @@ try {
   const {page, errors} = await staffPage(browser, {tab:'loads-dubai', width:390, overrides:{
     'fn:cargo-loads': (url, req) => {
       const view = url.searchParams.get('view');
-      if (view === 'parcel') return {ok:true, parcel:null, prealert:null};
+      if (view === 'parcel') return {ok:true, parcel:null, prealert:
+        url.searchParams.get('tracking')==='JTE300000001999' ? {customer} : null};
       if (view === 'customer') return {ok:true, customer};
       return cargoLoadsMock(url, req);
     },
@@ -81,6 +82,10 @@ try {
         const item=x.reads===1 ? {...x.item, gc_code:'GC-941',customer_label:'Other'} : x.item;
         return Response.json({ok:true,load:x.load,item});
       }
+      if (uri.searchParams.get('view')==='item' && x.failDetails) {
+        x.failedDetails=true;
+        return Response.json({error:'Details unavailable'},{status:409});
+      }
       if (uri.searchParams.get('view')==='item' && x.item) return Response.json({...response(),can:{origins:['dubai']},
         parcels:codes.map(tracking_number=>({tracking_number,kind:'carrier'})),
         dubai_photos:[],erbil_photos:[],delivery_photos:[],photo_map:{origin:[],erbil:[]}});
@@ -89,7 +94,7 @@ try {
         const row = {name:f.get('customer_label'),gc:f.get('gc_code'),boxes:+f.get('boxes'),pieces:+f.get('pieces'),
           track:f.get('tracking_number'), bulk:f.has('bulk'), codes:JSON.parse(f.get('photo_tracking') || '[]'),
           named:f.get('photo_named'),split:f.get('photo_split'),count:files.length,stickers:f.has('stickers'),
-          file:files[0]?.name};
+          file:files[0]?.name,override:f.get('prealert_ok'),registered:f.get('prealert_gc')};
         if(row.bulk && x.lost===row.track) {
           return Response.json({code:'duplicate_parcel',error:'Already saved',parcel:{
             tracking_number:row.track,load_id:load.id,load_code:load.load_code,this_scan:true,customer_label:row.name,
@@ -113,6 +118,7 @@ try {
         const {action,data}=JSON.parse(opt.body);
         if (action==='split_units') {
           x.splits.push(data);
+          if (x.holdSplit) await new Promise(resolve=>{x.resumeSplit=resolve;});
           if (x.reject || data.expected_updated_at!==x.item.updated_at)
             return Response.json({code:'split_changed',error:'changed'},{status:409});
           x.item={...x.item,boxes:data.boxes,pieces:data.pieces,updated_at:updated()};
@@ -164,6 +170,9 @@ try {
   assert.equal(await q('#gcpBoxes').inputValue(),'0');
   await q('[data-split-form] button').click();
   await q('[data-result] .gl-wa').getByText(/0 boxes.*20 pieces/).waitFor();
+  const corrected=await q('[data-result] .gl-wa').innerText();
+  assert.match(corrected,/20 وێنە/);
+  for (const code of codes) assert.ok(corrected.includes(code));
   await q('[data-result] [data-next]').click();
   assert.ok(await q('#glGc').isVisible());
   assert.ok(!await q('[data-nocode]').isChecked());
@@ -233,8 +242,19 @@ try {
   await q('#gcpBoxes').fill('5');
   assert.equal(await q('#gcpPieces').inputValue(),'15');
   await shot('bulk-split');
-  await page.evaluate(()=>{window.unitTest.loseSplit=true;});
+  await page.evaluate(()=>{window.unitTest.loseSplit=true;window.unitTest.holdSplit=true;});
   await q('[data-split-form] button').click();
+  await page.waitForFunction(()=>!!window.unitTest.resumeSplit);
+  await page.evaluate(()=>{
+    const m=document.getElementById('glModal');
+    m.querySelector('.modal-head [data-close]').click();
+    m.click();
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  });
+  await page.keyboard.press('Escape');
+  assert.ok(await q('[data-split-form]').isVisible(),'dismissals must wait for a pending split');
+  assert.equal((await state()).summaries.length,0);
+  await page.evaluate(()=>{window.unitTest.holdSplit=false;window.unitTest.resumeSplit();});
   await q('[data-split-form] [role=alert]').waitFor();
   assert.ok(await q('[data-split-form] button').isDisabled());
   await q('[data-photo-back]').click();
@@ -269,15 +289,53 @@ try {
   assert.equal(await q('#gcpBoxes').inputValue(),'5');
   await q('#gcpBoxes').fill('20');
   assert.equal(await q('#gcpPieces').inputValue(),'0');
+  await page.evaluate(()=>{window.unitTest.failDetails=true;});
   await q('[data-split-form] button').click();
+  await page.waitForFunction(()=>window.unitTest.failedDetails);
+  for (const action of ['share','wa-text','copy']) assert.ok(await q('[data-'+action+']').isDisabled());
+  assert.doesNotMatch(await q('.gl-wa').innerText(),/5 boxes/);
+  await page.evaluate(()=>{window.unitTest.failDetails=false;});
+  await q('[data-refresh-line]').click();
   await q('[data-split-line]').waitFor();
+  assert.ok(await q('[data-copy]').isEnabled());
   await q('[data-split-line]').click();
   assert.equal(await q('#gcpBoxes').inputValue(),'20');
   await q('[data-photo-back]').click();
   await close();
+  await page.evaluate(id=>{window.unitTest.item.packed_parcels=2;return window.gcCargoKit.openItem(id);},id);
+  assert.equal(await q('[data-split-line],[data-edit] [name=boxes],[data-edit] [name=pieces]').count(),0);
+  assert.equal(await q('[data-edit] [name=item_type]').count(),1);
+  await close();
+  await page.evaluate(id=>{window.unitTest.item.packed_parcels=0;window.unitTest.item.pieces=3;return window.gcCargoKit.openItem(id);},id);
+  assert.equal(await q('[data-edit] [name=boxes],[data-edit] [name=pieces]').count(),0,'legacy totals stay guarded');
+  await close();
   await page.evaluate(id=>{window.unitTest.load.status='shipped';return window.gcCargoKit.openItem(id);},id);
   assert.equal(await q('[data-split-line]').count(),0);
   await close();
+  // A manual receipt by name can override a pre-alert after confirmation.
+  // With no photos the edited message still needs its original waybill.
+  await page.evaluate(()=>{window.unitTest.load.status='receiving';});
+  await open();
+  await q('[data-nocode]').check();
+  await q('#glLabel').fill(label);
+  const manual='JTE300000001999';
+  const beforeManual=(await state()).posts.length;
+  await q('#glTrack').fill(manual);
+  await q('.gl-submit').click();
+  await review.waitFor();
+  assert.equal(await review.getAttribute('data-reason'),'prealert');
+  assert.ok((await review.innerText()).includes(customer.gc_code));
+  assert.ok((await review.innerText()).includes(label));
+  assert.equal((await state()).posts.length,beforeManual);
+  await review.locator('[data-decision="accept"]').click();
+  await q('[data-result] [data-split-line]').click();
+  const sent=(await state()).posts.at(-1);
+  assert.deepEqual([sent.override,sent.registered,sent.name,sent.count],['1',customer.gc_code,label,0]);
+  await q('#gcpBoxes').fill(sent.boxes?'0':'1');
+  await q('[data-split-form] button').click();
+  await q('[data-result] .gl-wa').getByText(new RegExp(manual)).waitFor();
+  await close();
+  console.log('PASS protected edits during pending writes, interrupted reload, packed lines and confirmed manual receipts');
   for (const lang of ['ar','en','ckb']) {
     await setSiteLanguage(page,lang);
     await open();

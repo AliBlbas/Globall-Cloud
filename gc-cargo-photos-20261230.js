@@ -133,7 +133,7 @@
     return Boolean(item?.id && item.updated_at && item.load_id === load?.id &&
       kit().routeOf(load).origin === 'dubai' && load.status === 'receiving' &&
       !load.registered_in_erbil && !item.registered_in_erbil && !item.erbil_arrived_at &&
-      !item.delivered_at && !Number(item.packed_parcels) && Number(item.boxes) + Number(item.pieces) > 0);
+      !item.delivered_at && !Number(item.packed_parcels) && !Number(item.scanned) && Number(item.boxes) + Number(item.pieces) > 0);
   }
   function splitButton(item, load) {
     return canSplit(item, load) ? '<button type="button" class="btn gcp-split" translate="no" data-split-line="' +
@@ -170,6 +170,9 @@
       if (!current() || save.disabled || !counts.valid()) return;
       const b = Number(boxes.value), p = Number(pieces.value);
       const back = wrap.querySelector('[data-photo-back]');
+      const dismiss = wrap.closest('.gl-modal').querySelector('.modal-head [data-close]');
+      form.setAttribute('aria-busy', 'true');
+      if (dismiss) dismiss.disabled = true;
       save.disabled = boxes.disabled = pieces.disabled = back.disabled = true;
       error.textContent = '';
       let result;
@@ -190,6 +193,9 @@
         back.disabled = false;
         void uncertain?.();
         return;
+      } finally {
+        form.removeAttribute('aria-busy');
+        if (dismiss) dismiss.disabled = false;
       }
       if (!current()) return;
       close();

@@ -2158,7 +2158,8 @@
       revision++;
       clearTimeout(resumeTimer);
       firstRead = null;
-      companions.clear();
+      // The same label may be in front of the camera on return. Hidden
+      // time is not evidence that its sorting QR has left the frame.
       companionsMissingSince = 0;
       restPixels = null;
       requireFull = false;

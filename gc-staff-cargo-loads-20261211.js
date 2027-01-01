@@ -234,6 +234,7 @@
     [/GC customer code is not valid/i, 'کۆدی GC دروست نییە.'],
     [/Invalid photo tracking/i, 'تراک نەمبەری هەر وێنەیەک بپشکنە.'],
     [/Photo tracking belongs/i, 'ژمارەیەک سەر بە بار یان کڕیارێکی ترە. وێنەکان بپشکنە.'],
+    [/Parcel counts changed/i, 'ڕیزەکە دووبارە بکەرەوە. بۆ تراک نەمبەر تەنها پێش بەستەبەندی دەتوانیت پارچە و بۆکس بگۆڕیت.'],
     [/Check photo quantities/i, 'ژمارەی پارچە و تراک نەمبەرەکان و ستیکەرەکان بپشکنە.'],
     [/Check photo customer/i, 'کۆدی GC یان ناوی کڕیاری بێ کۆد بپشکنە.'],
     [/Photo batch expired/i, 'ماوەی ناردنی وێنەکان تەواو بوو. دووبارە تۆمارکردن دابگرە.'],
@@ -516,10 +517,15 @@
       + '<div class="modal-head"><div><div class="eyebrow">بار</div><h2 id="glModalTitle">' + title + '</h2></div>'
       + '<button class="btn ghost" data-close aria-label="داخستن">✕</button></div><div class="gl-modal-body">' + bodyHtml + '</div></div>';
     document.body.appendChild(back);
-    back.addEventListener('click', (e) => { if (e.target === back || e.target.closest('[data-close]')) closeModal(); });
+    // Closing a bulk intake finalizes the customer's summary. A pending
+    // split must finish first. Programmatic logout can still tear down the UI.
+    const dismiss = () => {
+      if (back.isConnected && !back.querySelector('[data-split-form][aria-busy="true"]')) closeModal();
+    };
+    back.addEventListener('click', (e) => { if (e.target === back || e.target.closest('[data-close]')) dismiss(); });
     // Escape closes from anywhere, not only while focus is inside the dialog
     // (after a save the focused button is gone and focus falls to <body>).
-    escHandler = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) closeModal(); };
+    escHandler = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) dismiss(); };
     document.addEventListener('keydown', escHandler);
     // The first field gets focus, unless the dialog's own code has already put focus inside it
     // (the parcel scan chooses its field itself: a barcode scanner must not type into another one).
@@ -1946,10 +1952,10 @@
         scannedLabel.approved = selected;
       }
       if (prealert && selectedOwner() && (named || selectedOwner() !== prealert.customer?.gc_code)) {
-        if (pickedCodes.length || named) { toast(kuError('Photo tracking belongs'), 'bad'); return; }
+        if (pickedCodes.length || (named && photos.files.length)) { toast(kuError('Photo tracking belongs'), 'bad'); return; }
         const selected = selectedOwner(), registered = prealert.customer || {};
         if (window.gcLabelReader?.confirmCustomer) {
-          const decision = await window.gcLabelReader.confirmCustomer({ selected, tracking: checkedTracking,
+          const decision = await window.gcLabelReader.confirmCustomer({ selected: named ? '' : selected, name: named ? selected : '', named, tracking: checkedTracking,
             info: { gc: registered.gc_code }, prealert: registered, anchor: m, retry: false, onWarn: () => window.gcScanFeedback?.beep(false, 'conflict') });
           if (decision !== 'accept' || !m.isConnected || selectedOwner() !== selected || checkedTracking !== cleanTracking(track.value)) return;
         } else if (!window.confirm(uiText('ئەم تراکینگە پێشوەختە بۆ ' + (registered.gc_code || '') + ' تۆمارکراوە. بۆ ' + selected + ' تۆماری بکەم؟'))) return;
@@ -1957,6 +1963,7 @@
       // The first parcel lookup may have yielded to an edit, removal or GC change.
       const confirmed = photoIntake ? photoIntake.snapshot() : [];
       if (!confirmed || confirmed.join(',') !== pickedCodes.join(',')) return;
+      if (named && prealert && photos.files.length) { toast(kuError('Photo tracking belongs'), 'bad'); return; }
       if (named !== nocode.checked || originalOwner !== selectedOwner() ||
           (confirmed.length && (!selectedOwner() || confirmed[0] !== checkedTracking))) {
         toast(kuError('Check photo customer'), 'bad'); return;
@@ -2062,7 +2069,12 @@
         + (m.querySelector('[data-scan]') ? '<button class="btn primary" data-next-scan>📷 سکان و تۆمارکردنی دواتر</button>' : '')
         + '<button class="btn" data-copy>کۆپی نووسین</button><button class="btn" data-next>+ کاڵای دیکە</button><button class="btn" data-close>داخستن</button></div></div>';
       bindQuantityEditor(result, intakeActor, r.item, load, saved => {
-        showReceipt({ ...r, ...saved }, sent, savedPhotos);
+        // The split response describes the entire line. Only this receipt
+        // knows which photos and waybills arrived in this particular intake.
+        const numbers = new Set(r.photo_tracking?.length ? r.photo_tracking : [r.tracking_number].filter(Boolean));
+        const whatsapp_text = [saved.whatsapp_text, numbers.size && ('ئەم وەرگرتنە · ' + numbers.size + ' پارسێل'),
+          r.tracking_number && ('تراکینگ: \u2066' + r.tracking_number + '\u2069'), savedPhotos && (savedPhotos + ' وێنە')].filter(Boolean).join('\n');
+        showReceipt({ ...r, item: saved.item, whatsapp_text }, sent, savedPhotos);
         refreshLoad(load.id).catch(() => {});
       });
       result.querySelector('[data-share]').addEventListener('click', async () => {
@@ -2172,7 +2184,8 @@
     }
     button.addEventListener('click', async () => {
       if (!button.isConnected || actor !== window.gcStaffIdentity?.id || button.disabled) return;
-      if (!button.dataset.refreshLine) return window.gcCargoPhotos.split({ actor, item, load, done, uncertain });
+      if (!button.dataset.refreshLine) return window.gcCargoPhotos.split({ actor, item, load, uncertain,
+        done: saved => { uncertain(); return done(saved); } });
       button.disabled = true;
       try { await itemModal(item.id, null, false, button); }
       catch (e) { if (button.isConnected && actor === window.gcStaffIdentity?.id) toast(kuError(e.message), 'bad'); }
@@ -2210,8 +2223,8 @@
       ? window.gcCargoPhotos?.splitButton?.(i, L) || '' : '';
     const editRows = [];
     if ((here && L.status === 'receiving') || (can.rates && open)) {
-      // Legacy lines may include untracked goods with separately declared quantities.
-      if (!split || carriers.length !== Number(i.boxes) + Number(i.pieces)) {
+      // A locked split must not reveal a second, unrestricted quantity editor.
+      if (R.origin !== 'dubai' || !carriers.length) {
         editRows.push(['boxes', i.packed_parcels ? 'ژمارەی کارتۆن پێش بەستەبەندی' : 'کارتۆن', i.declared_boxes ?? i.boxes, 'numeric'], ['pieces', 'دانە', i.pieces, 'numeric']);
       }
       editRows.push(['item_type', 'جۆر', i.item_type, 'text']);
@@ -2270,7 +2283,9 @@
 
     bindQuantityEditor(m, owner, i, L, () => {
       refreshLoad(L.id).catch(() => {});
-      return itemModal(id, null, false, m).catch(fail);
+      return itemModal(id, null, false, m).catch(e => {
+        if (m.isConnected && owner === window.gcStaffIdentity?.id) toast(kuError(e.message), 'bad');
+      });
     });
     const showShare = stage => sharePhotos({ actor: owner, item: i, customer: c, source: r, stage });
     const needsNumbers = dubaiReceipt && here && r.photo_map?.origin?.some(p => !p.tracking && !p.booked);

@@ -340,9 +340,18 @@ assert.equal(finish.body.item.dubai_photo_count,20)
 assert.equal(finish.body.item.pieces,20)
 assert.equal(finish.body.customer.id,customer.id)
 assert.ok(!JSON.stringify(finish.body).includes('cargo/' + load.id))
+// The first reply was lost. A coworker split this customer's line before
+// the phone looked up its receipt again. The upload is still the same batch.
+Object.assign(item,{boxes:5,pieces:15})
 const again = await send(null,0,normal)
 assert.equal(again.body.replayed,true,JSON.stringify(again.body))
 assert.deepEqual(again.body.photo_tracking,tickets)
+assert.match(again.body.whatsapp_text,/20 پارسێل/)
+assert.match(again.body.whatsapp_text,/کۆی ئەم جۆرە لەم بارەدا.*کارتۆن: 5 · دانە: 15/)
+assert.doesNotMatch(again.body.whatsapp_text,/دانە: 20/)
+assert.ok(again.body.whatsapp_text.includes(tickets[0]))
+assert.match(again.body.whatsapp_text,/20 وێنە/)
+Object.assign(item,{boxes:0,pieces:20})
 assert.equal(booked,1)
 assert.equal(notices.length,2,'one new account notification')
 const mapped = await handler(new Request('https://fixture.invalid/functions/v1/cargo-loads?view=item&photo_map=1&id='+item.id,{
@@ -518,6 +527,22 @@ assert.equal(currentLine.body.item.updated_at,item.updated_at)
 assert.deepEqual([currentLine.body.item.boxes,currentLine.body.item.pieces],[0,20])
 assert.equal(currentLine.body.item.directory_customer_id,customer.id)
 assert.doesNotMatch(JSON.stringify(currentLine.body),/dubai_photos|phone|dubai_weight|rate_usd|cargo\//)
+// Calling the old editor directly must not bypass the guarded split,
+// even if a mismatched legacy line is already in a sealed carton.
+received=true
+for (const packed of [0,1]) {
+  item.packed_parcels=packed
+  for (const fields of [{boxes:99},{pieces:22},{boxes:5,pieces:15}]) {
+    const response=await handler(new Request('https://fixture.invalid/functions/v1/cargo-loads',{
+      method:'POST',headers:{Authorization:'Bearer fixture','Content-Type':'application/json'},
+      body:JSON.stringify({action:'update_item',data:{id:item.id,...fields}}),
+    }))
+    assert.equal(response.status,409)
+    assert.equal((await response.json()).code,'split_changed')
+  }
+}
+delete item.packed_parcels
+received=false
 assert.equal(splitCalls,0)
 for(const extra of [{boxes:5.1},{pieces:-1},{pieces:null},{boxes:'5'},{boxes:0,pieces:0}])await rejected(split(extra),400)
 for(const extra of [{expected_updated_at:'splitStale'},{pieces:20},{boxes:4}])await rejected(split(extra),409)
@@ -537,7 +562,8 @@ for(const customerInfo of [{},{gc_code:null,directory_customer_id:null,customer_
   assert.equal(saved.body.item.boxes,5)
   assert.equal(saved.body.item.pieces,15)
   assert.equal(saved.body.item.customer_label,item.customer_label)
-  assert.match(saved.body.whatsapp_text,/کارتۆن: 5 · دانە: 15/)
+  assert.match(saved.body.whatsapp_text,/کۆی ئەم جۆرە لەم بارەدا.*کارتۆن: 5 · دانە: 15/)
+  assert.doesNotMatch(saved.body.whatsapp_text,/وەرگیران/)
   assert.ok(!JSON.stringify(saved.body).includes('cargo/'+load.id))
 }
 assert.equal(splitCalls,3)

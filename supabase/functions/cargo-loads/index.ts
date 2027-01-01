@@ -506,9 +506,18 @@ function scanTotal(item: any) {
 }
 
 export const routeLabel = (load: any) => `${MODE_KU[modeOf(load)]} · ${ORIGIN_KU[originOf(load)]} ← هەولێر`
-export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null, parcels?: number, first?: boolean } = {}) {
+export function whatsappText(stage: 'dubai' | 'erbil' | 'delivered', load: any, item: any, receipt: { boxes?: number, pieces?: number, photos?: number, tracking?: string | null, parcels?: number, first?: boolean, lineTotals?: boolean } = {}) {
   const who = [item.gc_code, item.customer_label && item.customer_label !== item.gc_code ? item.customer_label : null].filter(Boolean).join(' · ')
   const head = `Globall Cloud | ${who}`
+  // Photo batches may be replayed after a mix change or another receipt.
+  // A split is an edit to the line, never a second delivery of that line.
+  if (stage === 'dubai' && receipt.lineTotals) return [head,
+    receipt.parcels ? `✅ ${receipt.parcels} پارسێلت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`
+      : `ژمارەکان نوێ کرانەوە · بار ${iso(load.load_code)}`,
+    routeLabel(load), `جۆر: ${iso(item.item_type)}`,
+    `کۆی ئەم جۆرە لەم بارەدا · کارتۆن: ${item.boxes} · دانە: ${item.pieces}`,
+    receipt.tracking ? `تراکینگ: ${iso(receipt.tracking)}` : null,
+    receipt.photos ? `${receipt.photos} وێنە` : null].filter(Boolean).join('\n')
   // A camera scan of many parcels: how many came in now, and what the line holds in all.
   if (stage === 'dubai' && receipt.parcels) return [head, `✅ ${receipt.parcels} پارسێلت لە ${ORIGIN_KU[originOf(load)]} وەرگیران · بار ${iso(load.load_code)}`, routeLabel(load), `جۆر: ${iso(item.item_type)}`,
     scanTotal(item)].filter(Boolean).join('\n')
@@ -2099,6 +2108,8 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     ...(session ? { p_session: session } : {}),
   }
   let item: any, count: number
+  const receipt = (photos: number) => ({ boxes, pieces, photos, tracking,
+    lineTotals: byPiece, parcels: byPiece ? distinct || 1 : undefined })
   if (batch) {
     const { data, error } = tracks
       ? await admin.rpc('cargo_receive_photo_links_v1', { ...batch, p_args: args, p_photos: null, p_tracks: tracks })
@@ -2111,7 +2122,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
       ...(wantStickers ? await replayPhotoStickers(admin, batch, item, load, stickerCount, tracking) : {}),
       replayed: true, item: itemOut(item, can), load: loadOut(load, can), tracking_number: tracking,
       ...(tracks ? { photo_tracking: tracks } : {}),
-      whatsapp_text: whatsappText('dubai', load, item, { boxes, pieces, photos: count, tracking }),
+      whatsapp_text: whatsappText('dubai', load, item, receipt(count)),
       customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null } : null,
     }
   } else {
@@ -2134,7 +2145,6 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     }
     count = up.paths.length
   }
-  const receipt = { boxes, pieces, photos: count, tracking }
   const note = bulk
     ? { linked: Boolean(customer?.auth_user_id), queued: false, deferred: true }
     : await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:${origin}:${batch?.p_batch || crypto.randomUUID()}`, 'cargo_dubai_received',
@@ -2156,7 +2166,7 @@ async function originReceive(admin: any, staff: any, can: Caps, form: FormData) 
     sticker_set: stickerSetOut, stickers_failed: stickersFailed,
     item: itemOut(item, can), load: loadOut(load, can),
     customer: customer ? { id: customer.id, gc_code: gc, name: customer.name, whatsapp_phone: customer.whatsapp_phone || customer.phone || null, whatsapp_group_name: customer.whatsapp_group_name || null, has_account: Boolean(customer.auth_user_id) } : null,
-    notification: note, whatsapp_text: whatsappText('dubai', load, item, receipt), tracking_number: tracking,
+    notification: note, whatsapp_text: whatsappText('dubai', load, item, receipt(count)), tracking_number: tracking,
     ...(tracks ? { photo_tracking: tracks } : {}),
   }
 }
@@ -2298,7 +2308,7 @@ async function splitUnits(admin: any, staff: any, can: Caps, body: any) {
   if (data?.id !== id || data.load_id !== loadId || data.boxes !== boxes || data.pieces !== pieces ||
       data.directory_customer_id !== item.directory_customer_id || data.gc_code !== item.gc_code ||
       data.customer_label !== item.customer_label || !data.updated_at) throw new Error('Split not confirmed')
-  return { item: itemOut(data, can), whatsapp_text: whatsappText('dubai', load, data) }
+  return { item: itemOut(data, can), whatsapp_text: whatsappText('dubai', load, data, { lineTotals: true }) }
 }
 
 async function updateItem(admin: any, staff: any, can: Caps, body: any) {
@@ -2308,6 +2318,8 @@ async function updateItem(admin: any, staff: any, can: Caps, body: any) {
   const patch: Record<string, unknown> = {}
   const need = (ok: boolean) => { if (!ok) throw forbidden() }
   const closed = load.status === 'closed'
+  const dubaiCounts = originOf(load) === 'dubai' && (has(body, 'boxes') || has(body, 'pieces'))
+  const countsChanged = () => new Fail(409, 'Parcel counts changed. Reopen the line.', { code: 'split_changed' })
   if (has(body, 'dubai_weight_kg')) {
     need(atOrigin(can, load) || can.rates)
     if (Object.keys(body).some(k => !['id', 'dubai_weight_kg', 'expected_updated_at'].includes(k)))
@@ -2330,6 +2342,13 @@ async function updateItem(admin: any, staff: any, can: Caps, body: any) {
     if (closed) throw new Fail(409, 'This load is closed. Reopen it first.')
     if (has(body, 'boxes')) patch.boxes = wholeNumber(body.boxes, 'Boxes', 9999)
     if (has(body, 'pieces')) patch.pieces = wholeNumber(body.pieces, 'Pieces', 99999)
+    if (dubaiCounts) {
+      // A carrier receipt can only be repartitioned via split_units. Sticker
+      // and manual lines retain the quantity editor until a waybill arrives.
+      const carrier = await admin.from('cargo_parcels').select('item_id').eq('item_id', id).eq('kind', 'carrier').limit(1)
+      if (carrier.error) throw carrier.error
+      if (!Array.isArray(carrier.data) || carrier.data.length || !item.updated_at) throw countsChanged()
+    }
     if (has(body, 'item_type')) patch.item_type = itemType(body.item_type)
     if (has(body, 'customer_label')) {
       if (item.directory_customer_id) throw bad('The name of a GC customer comes from the customer list')
@@ -2379,8 +2398,13 @@ async function updateItem(admin: any, staff: any, can: Caps, body: any) {
     if (r?.error) throw r.error
   }
   if (patch.delivered_at === null) await cartons(null, null)
-  const { data, error } = await admin.from('cargo_load_items').update(patch).eq('id', id).select('*').single()
+  const write = admin.from('cargo_load_items').update(patch).eq('id', id)
+  // Do not overwrite a receipt that landed after the carrier lookup.
+  const { data, error } = dubaiCounts
+    ? await write.eq('load_id', load.id).eq('updated_at', item.updated_at).select('*').maybeSingle()
+    : await write.select('*').single()
   if (error) throw error
+  if (dubaiCounts && !data) throw countsChanged()
   if (patch.delivered_at) await cartons(patch.delivered_at, patch.delivered_by)
   if (patch.delivered_at === null) {
     const rm = await admin.from('customer_notifications').delete().eq('event_key', `cargo:${id}:delivered`)
