@@ -637,6 +637,7 @@
     document.body?.classList.remove('gc-staff-login-active');
     document.title = 'Globall Cloud — Staff OS V5';
     renderSurface(shellHTML());
+    watchStaffBell();
     bindShell();
     // A personal shortcut only. Never infer missing protection from a failed
     // lookup, require enrollment for access, or fetch another person's status.
@@ -658,6 +659,7 @@
   }
 
   function renderLogin(mfa=false, message='') {
+    stopStaffBell?.();
     clearStaffLoginOverlays();
     document.title = `${mfa ? 'پشتڕاستکردنەوەی 2FA' : 'چوونەژوورەوە'} — Globall Cloud Staff`;
     renderSurface(`<main class="login"><section class="login-card"><span data-language-slot></span><div class="login-title"><div class="brand-logo has-mark"><img src="/brand-logo-192.png" alt="Globall Cloud" width="46" height="46" decoding="async"></div><div><b>Globall Cloud</b><div class="eyebrow">چوونەژوورەوەی پارێزراو</div></div></div><h1>${mfa?'پشتڕاستکردنەوەی 2FA':'کۆنسۆڵی ستاف'}</h1><p>${mfa?'کۆدی 6 ژمارەیی ئەپی پشتڕاستکردنەوە بنووسە.':'چوونەژوورەوە بۆ سیستەمی کارگێڕی و کارەکان.'}</p>${mfa?'':'<div class="login-hint">ئیمەیلی نموونەی خانەکە تەنها بۆ ڕێنماییە؛ ئیمەیلی هەژماری چالاکی ستافی خۆت بنووسە.</div>'}<form id="loginForm" style="margin-top:16px" novalidate><div id="loginFields" class="${mfa?'hidden':''}"><div class="form-field"><label for="loginEmail">ئیمەیل</label><input class="field" id="loginEmail" name="email" type="email" inputmode="email" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" autocomplete="username" required placeholder="email@example.com"></div><div class="form-field" style="margin-top:9px"><label for="loginPassword">وشەی نهێنی</label><input class="field" id="loginPassword" name="password" type="password" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" autocomplete="current-password" required placeholder="••••••••"></div></div>${mfa?'<div class="form-field"><label for="mfaCode">کۆدی 2FA</label><input class="field" id="mfaCode" name="mfa_code" type="text" inputmode="numeric" dir="ltr" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="text-align:center;letter-spacing:6px;font:900 20px var(--mono)"></div>':' '}<div class="login-msg" id="loginMsg">${esc(message)}</div><button class="btn primary" id="loginBtn" type="submit">${mfa?'پشتڕاستکردنەوەی 2FA':'چوونەژوورەوە'}</button></form>${mfa?'<button type="button" class="btn" style="margin-top:12px;width:100%" id="changeAccount">چوونەژوورەوە بە هەژمارێکی تر</button>':''}<div class="login-security-note">Globall Cloud · چوونەژوورەوەی پارێزراو بۆ ستاف</div></section></main>`);
@@ -833,6 +835,7 @@
         const { error } = await state.client.auth.signOut();
         if (error) throw error;
         state.session=null; state.staff=null; window.gcStaffIdentity=null; state.loginAttempted=false;
+        stopStaffBell?.();
         renderSurface('');
         // Clear the V5 handoff URL after logout so the edge middleware routes
         // the next visit back through the isolated secure login page.
@@ -898,6 +901,7 @@
     view.dataset.gcView = tab;
     repaintFinance = null;
     redrawStaffAlerts = null;
+    refreshOverviewAlerts = null;
     redrawSupport = null;
     if (tab !== 'customer-chat') linkedSupport = null;
     if (tab !== 'requests') focusQuoteId = '';
@@ -1104,7 +1108,7 @@
     };
     const feeds = [
       ['shipments','بارەکان',readLoads],
-      ['alerts','ئاگاداری',()=>ops('alerts','inbox=unread')],
+      ['alerts','ئاگاداری',()=>staffAlertPage('unread')],
       ['customers','کڕیاران',()=>ops('customers')],
       ...(financeAccess ? [['finance','هەژماری بارەکان',readAccounts]] : []),
       ['quoteRequests','داواکاری نرخ',()=>account('quote_requests')],
@@ -1129,15 +1133,21 @@
       if (!current()) return;
       results[key] = result;
       // Preserve unrelated sidebar data while requests are pending.
-      if (key === 'alerts' || key === 'quoteRequests') {
+      if (key === 'quoteRequests') {
         state.data[key] = result.value?.items || [];
-        if (key==='alerts') state.data.alertsUnread = Number.isSafeInteger(result.value?.unread) ? result.value.unread : undefined;
         updateBadges();
       }
       if (frame === null) frame = requestAnimationFrame(()=>{ frame = null; paint(); });
     };
     view.replaceChildren();
     paint();
+    refreshOverviewAlerts=()=>{
+      if (!current() || results.alerts.status==='pending') return;
+      staffAlertPage('unread').then(
+        value=>finish('alerts',{status:'fulfilled',value}),
+        reason=>finish('alerts',{status:'rejected',reason})
+      );
+    };
     // No optional feed can block the initial UI or a card with data already available.
     for (const [key,,read] of feeds) Promise.resolve().then(read).then(
       value=>finish(key,{status:'fulfilled',value}),
@@ -1237,7 +1247,10 @@
     ].map(([key,label])=>({key,label,count:shipments.filter(x=>x.status===key).length}));
     const exceptionRows = [
       ...(accountsWaiting ? [{tone:'warn',label:'هەژمار بۆ کڕیاران',detail:accountsWaiting === 1 ? '1 کڕیار کاڵای هەیە و بەستەری چالاککردنی کارای نییە.' : `${number(accountsWaiting)} کڕیار کاڵایان هەیە و بەستەری چالاککردنی کارایان نییە.`,open:'accounts'}] : []),
-      ...(openAlerts?alerts.filter(x=>Array.isArray(x.read_by)?!x.read_by.includes(state.staff.id):!x.read_at).slice(0,3).map(x=>({tone:'cyan',label:x.title||'Alert',detail:x.body||'',action:'alerts', alertId:x.id})):[]),
+      ...(openAlerts?alerts.filter(x=>x.unread ?? (Array.isArray(x.read_by)?!x.read_by.includes(state.staff.id):!x.read_at)).slice(0,3).map(x=>({
+        tone:x.priority?'warn':'cyan',label:x.title||'Alert',detail:x.body||'',action:'alerts',
+        alertId:x.source?x.source+'/'+x.id:x.id
+      })):[]),
     ].slice(0,7);
     const feedNumber = (key, count) => ready(key) ? number(count) : '—';
     const feedStatus = `${number(feeds.filter(([key])=>ready(key)).length)}/${number(feeds.length)}`;
@@ -2030,13 +2043,88 @@
     };
   }
 
+  // Only the foreground console checks the lightweight counter. Keep the last
+  // verified list in place while somebody is reading or inspecting a request.
+  let inboxBundle;
+  function staffAlertModule() {
+    // Only retry the static asset. A dropped acknowledgement is never replayed.
+    if (!inboxBundle) {
+      const path='/app/staff-alert-inbox.js?v=20270101-inbox-1';
+      inboxBundle=import(path).catch(error=>{
+        if (error?.name!=='TypeError') throw error;
+        return import(path+'&gc_asset_retry=1');
+      });
+      inboxBundle.catch(()=>{ inboxBundle=null; });
+    }
+    return inboxBundle;
+  }
+  let stopStaffBell, refreshOverviewAlerts, alertSerial=0, lastAlertCheck=0;
+  async function staffAlertPage(filter, before=null) {
+    const owner=window.gcStaffIdentity, ticket=++alertSerial;
+    const current=()=>owner && owner===window.gcStaffIdentity && owner.id===state.staff?.id;
+    const query=new URLSearchParams({kind:'alerts',inbox:filter,v:'2'});
+    if (before) {
+      query.set('before',before.id);
+      if (before.source) query.set('source',before.source);
+    }
+    lastAlertCheck=Date.now();
+    try {
+      const [mod,result]=await Promise.all([staffAlertModule(),request(FN.operations,'/?'+query,{},owner)]);
+      if (!current()) throw Error('Unauthorized');
+      const page=mod.checkedPage(result,owner,filter,before);
+      if (ticket===alertSerial) {
+        const signature=mod.signature(page);
+        const changed=state.data.alertsDown || state.data.alertSignature!==signature;
+        state.data.alertSignature=signature;
+        state.data.alertsUnread=page.unread;
+        state.data.alertPriority=page.priority||0;
+        state.data.alertsDown=false;
+        updateBadges();
+        if (filter==='summary') {
+          redrawStaffAlerts?.summary?.(page);
+          if (changed) refreshOverviewAlerts?.();
+        }
+      }
+      return page;
+    } catch (err) {
+      if (current() && ticket===alertSerial) {
+        state.data.alertsDown=true;
+        updateBadges();
+        if (filter==='summary') redrawStaffAlerts?.summary?.(null);
+      }
+      throw err;
+    }
+  }
+  function watchStaffBell() {
+    stopStaffBell?.();
+    const owner=window.gcStaffIdentity;
+    lastAlertCheck=0;
+    Object.assign(state.data,{alerts:[],alertsUnread:undefined,alertPriority:0,alertSignature:'',alertsDown:false});
+    const check=()=>{
+      if (!owner || owner!==window.gcStaffIdentity || !document.getElementById('logoutBtn') ||
+          document.hidden || Date.now()-lastAlertCheck<45000) return;
+      void staffAlertPage('summary').catch(()=>{});
+    };
+    const interval=setInterval(check,60000);
+    document.addEventListener('visibilitychange',check);
+    window.addEventListener('online',check);
+    stopStaffBell=()=>{
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange',check);
+      window.removeEventListener('online',check);
+      ++alertSerial;
+      stopStaffBell=null;
+    };
+    // A direct link to any other tool bypasses the dashboard's initial read.
+    if (!['alerts','overview'].includes(requestedStaffTab())) check();
+  }
   // Keep the staff bell and Dubai receipt status independent, including on a slow connection.
   let redrawStaffAlerts = null;
   let focusAlertId = '';
   function renderAlerts() {
-    const root = document.getElementById('view'), staff = state.staff, load = activeTabLoadId, focusId = focusAlertId;
+    const root = document.getElementById('view'), staff = state.staff, owner=window.gcStaffIdentity, load = activeTabLoadId, focusId = focusAlertId;
     focusAlertId = '';
-    const active = () => load===activeTabLoadId && state.tab==='alerts' && staff===state.staff && root.isConnected;
+    const active = () => load===activeTabLoadId && state.tab==='alerts' && staff===state.staff && owner===window.gcStaffIdentity && root.isConnected;
     const loading = () => finPick('بارکردن…','جارٍ التحميل…','Loading…');
     root.innerHTML = '<section class="card gc-staff-inbox" translate="no" id="gcStaffInbox" aria-busy="true"></section>'+
       '<div id="gcDubaiAlertsSlot" tabindex="-1"></div>';
@@ -2053,15 +2141,19 @@
     const inbox = async () => {
       host.textContent=loading();
       try {
-        const {mount} = await import('/app/staff-alert-inbox.js?v=20261228-2');
+        const {mount} = await staffAlertModule();
         if (!active()) return;
-        redrawStaffAlerts = mount({host,active,staff,ops,opsPost,account,esc,date,uiText,focusId,
+        redrawStaffAlerts = mount({host,active,owner,read:staffAlertPage,esc,date,uiText,focusId,
           openQuote:id=>{if(active()){focusQuoteId=id;void loadTab('requests',true);}},
-          changed:(unread,items)=>{
-            if (!active()) return;
-            state.data.alerts = items;
-            state.data.alertsUnread = unread;
-            updateBadges();
+          legacyPersonal:()=>request(FN.account,'/?kind=notification',{},owner),
+          acknowledge:async (id,source,combined)=>{
+            const {data,error}=await getSessionSafely();
+            if (error||!active()||data?.session?.user?.id!==owner.id) throw Error('Unauthorized');
+            const personal=!combined&&source==='personal';
+            const body=combined?{action:'staff_inbox_read',data:{id,source}}:
+              personal?{kind:'notification',action:'update',data:{id}}:{action:'alert_read',data:{id}};
+            return request(personal?FN.account:FN.operations,'/',{method:'POST',
+              headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},owner);
           }});
       } catch { failed(host,inbox); }
     };
@@ -5329,7 +5421,22 @@
     }
   }
 
-  function updateBadges(){const set=(id,n)=>{const x=document.getElementById(id);if(!x)return;x.textContent=String(n||0);x.classList.toggle('hidden',!n)};const alerts=state.data.alertsUnread ?? (state.data.alerts||[]).filter(x=>Array.isArray(x.read_by)?!x.read_by.includes(state.staff?.id):!x.read_at).length;const requests=(state.data.quoteRequests||[]).filter(x=>!['closed','replied','accepted','rejected','expired'].includes(x.status)).length;const staffChat=(state.data.chatRooms||[]).reduce((s,x)=>s+Number(x.unread_count||0),0);set('alertsBadge',alerts);set('requestBadge',requests);set('staffChatBadge',staffChat);set('customerChatBadge',(state.data.customerChat?.threads||[]).filter(x=>x.status==='open').length);}
+  function updateBadges() {
+    const set=(id,n)=>{
+      const node=document.getElementById(id);
+      if (!node) return;
+      node.textContent=String(n||0);
+      node.classList.toggle('hidden',!n);
+      return node;
+    };
+    const requests=(state.data.quoteRequests||[]).filter(x=>!['closed','replied','accepted','rejected','expired'].includes(x.status)).length;
+    const staffChat=(state.data.chatRooms||[]).reduce((s,x)=>s+Number(x.unread_count||0),0);
+    const badge=set('alertsBadge',state.data.alertsDown?'!':state.data.alertsUnread);
+    if (badge) badge.dataset.priority=String(state.data.alertPriority||0);
+    set('requestBadge',requests);
+    set('staffChatBadge',staffChat);
+    set('customerChatBadge',(state.data.customerChat?.threads||[]).filter(x=>x.status==='open').length);
+  }
 
   let staffFieldId = 0;
   function associateFieldLabels(root) {

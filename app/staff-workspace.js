@@ -49,6 +49,9 @@
     loads: ['بینینی بارەکان', 'عرض الشحنات', 'View loads'],
     depot: ['کۆگاکان', 'المستودعات', 'Warehouses'],
     alerts: ['ئاگادارییەکان', 'التنبيهات', 'Alerts'],
+    unreadAlerts: ['نەخوێندراوە','غير مقروءة','Unread'],
+    importantAlerts: ['گرنگ','مهمة','Priority'],
+    alertsUnknown: ['ژمارەی تازە پشتڕاست نەکرایەوە','تعذّر التحقق من العدد الحالي','Count unavailable'],
     today: ['کاتی هەولێر', 'توقيت أربيل', 'Erbil time'],
     dubai: ['دوبەی', 'دبي', 'Dubai'],
     china: ['چین', 'الصين', 'China'],
@@ -928,13 +931,16 @@
     const notify = () => {
       const n = badge && !badge.classList.contains('hidden') ? parseInt(badge.textContent,10) || 0 : 0;
       const dot=alertButton.querySelector('bdi');
-      dot.hidden=!n;
-      dot.textContent=n>99?'99+':String(n);
-      alertButton.title=t('alerts')+(n?' · '+count(n):'');
+      const unavailable=badge?.textContent==='!';
+      const priority=Number(badge?.dataset.priority)||0;
+      dot.hidden=!n&&!unavailable;
+      dot.textContent=unavailable?'!':n>99?'99+':String(n);
+      alertButton.title=[t('alerts'),unavailable?t('alertsUnknown'):n?t('unreadAlerts')+' '+count(n):'',
+        priority&&!unavailable?t('importantAlerts')+' '+count(priority):''].filter(Boolean).join(' · ');
       alertButton.setAttribute('aria-label',alertButton.title);
     };
     const badgeObserver = new MutationObserver(notify);
-    if (badge) badgeObserver.observe(badge,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class']});
+    if (badge) badgeObserver.observe(badge,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','data-priority']});
     const foot=shell.querySelector('.side-foot');
     if (foot) {
       const avatar=document.createElement('bdi');

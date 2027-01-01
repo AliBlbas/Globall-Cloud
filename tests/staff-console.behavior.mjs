@@ -219,7 +219,7 @@ const within = (promise, ms = 1000) => Promise.race([promise, new Promise((resol
     activeTabLoadId: 1, state: { tab: 'overview', staff: { id: 'fixture', role: 'operations' }, data: {} },
     canViewFinance: () => finance, canViewAudit: () => audit, ops: api, account: api, request, FN: {account: 'account-admin'},
     document: { getElementById: () => view },
-    updateBadges() {}, requestAnimationFrame: callback => setImmediate(callback),
+    staffAlertPage:()=>api('alerts'), updateBadges() {}, requestAnimationFrame: callback => setImmediate(callback),
     loadTab: (...args) => retries.push(args), number: String, money: n => '$' + n,
     errorText: err => err.message, esc: v => String(v).replaceAll('<', '&lt;'),
     window: {
