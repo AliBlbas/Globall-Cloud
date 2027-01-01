@@ -133,6 +133,20 @@ public final class MobileScreensTest {
             assertTrue(home.isFinishing());
         }
     }
+    private static boolean reportsLightTheme() {
+        try(ActivityController<PortalActivity.Customer> controller=Robolectric.buildActivity(PortalActivity.Customer.class).create()) {
+            PortalActivity.Customer screen=controller.get();
+            android.util.TypedValue value=new android.util.TypedValue();
+            assertTrue(screen.getTheme().resolveAttribute(android.R.attr.isLightTheme,value,true));
+            return value.data!=0;
+        }
+    }
+    @Test @Config(qualifiers="+notnight")
+    public void websiteSeesSystemDayMode() { assertTrue(reportsLightTheme()); }
+
+    @Test @Config(qualifiers="+night")
+    public void websiteSeesSystemNightMode() { assertFalse(reportsLightTheme()); }
+
     @Test public void closingLockedWorkspaceReturnsWithoutEnteringThePortal() {
         Intent entry=new Intent(RuntimeEnvironment.getApplication(), PortalActivity.Customer.class)
             .putExtra("guard",true).putExtra("language","ckb");
