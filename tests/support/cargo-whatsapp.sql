@@ -4,7 +4,7 @@ reset role;
 alter table public.customer_directory add column if not exists phone text, add column if not exists whatsapp_phone text;
 grant update on public.staff, public.customer_directory to service_role; -- row locks
 update public.customer_directory set whatsapp_phone='+10000000001' where id=fixture.id(71);
-\set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261231173700_cargo_whatsapp_groups.sql`
+\set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20270101003617_cargo_whatsapp_groups.sql`
 :m
 create function fixture.wa_line() returns jsonb language sql as $$
   select jsonb_build_object('item',id,'load',load_id,'customer',directory_customer_id,'code',gc_code,'updated',updated_at)

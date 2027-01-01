@@ -16,7 +16,7 @@
 
 ## Release and activation
 
-1. Follow the checked Product release process. Apply the Dubai photo waybill and quantity migrations first, then `20261231173700_cargo_whatsapp_groups.sql`. The two new tables live under `gc_receiving`. The migration never updates existing directory entries, parcels, invoices or phone numbers.
+1. Follow the checked Product release process. Apply the Dubai photo waybill and quantity migrations first, then `20270101003617_cargo_whatsapp_groups.sql`. The two new tables live under `gc_receiving`. The migration never updates existing directory entries, parcels, invoices or phone numbers.
 2. Deploy `cargo-group-photos` through the validated Supabase function workflow with JWT verification enabled, then release the staff assets. Keep group mode unset for manual operation. Test a non-production account and synthetic photos first.
 3. For an eligible sender, store `GC_WA_PHONE_ID` (the Meta phone number ID), `GC_WA_GROUP_TOKEN` (a scoped system-user token with WhatsApp business messaging access) and `GC_WA_GROUP_MODE=check` in Supabase Edge Function secrets only. Keep credentials out of client bundles, screenshots and Git. Check mode permits discovery and local binding review. It cannot upload media or send messages.
 4. An active admin or super admin opens **Dubai loads → گروپەکانی واتساپ → دۆزینەوە لە Meta** and reviews the proposed matches before saving. Group titles must start with the complete GC code, optionally followed by a space and a name. Eastern Arabic digits and case normalize. Leading zeros are significant. Duplicate, unknown, invalid or conflicting rows are skipped. Changing a saved link requires a separate confirmed unlink and a fresh review.
