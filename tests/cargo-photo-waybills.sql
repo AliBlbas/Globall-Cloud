@@ -12,7 +12,7 @@ alter table public.cargo_load_items add column registered_in_erbil boolean not n
 :m
 \set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261231083547_cargo_waybill_claims.sql`
 :m
-\set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261231152008_cargo_piece_split_and_named_photos.sql`
+\set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20270101003512_cargo_piece_split_and_named_photos.sql`
 :m
 grant insert on public.staff_activity_log to service_role;
 insert into public.customer_directory(id,gc_code,name) values
