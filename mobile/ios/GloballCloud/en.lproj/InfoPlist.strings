@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "Scan tracking barcodes and take shipment photos.";
+"NSFaceIDUsageDescription" = "Unlock customer and staff workspaces when you enable account lock.";
+"NSLocationWhenInUseUsageDescription" = "Dispatch staff can record their current position when they choose to log a trip point.";
+"NSPhotoLibraryUsageDescription" = "Select parcel photos and delivery documents to upload.";
+"NSPhotoLibraryAddUsageDescription" = "Save a selected shipment photo to Photos.";

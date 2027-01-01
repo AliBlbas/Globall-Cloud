@@ -1,0 +1,104 @@
+/* Single entry to the two existing, independently authenticated workspaces. */
+:root {
+  color-scheme: dark;
+  font-family: Vazirmatn, system-ui, sans-serif;
+  font-size: 16px;
+  background: #071725;
+  color: #f4fbff;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 30% 10%, #10375077, transparent 58%),
+              linear-gradient(180deg, #091b2a, #051321 90%);
+  padding: max(20px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(17px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+}
+[hidden] { display: none !important }
+:focus-visible { outline: 3px solid #f6bc57; outline-offset: 4px }
+a,button { color: inherit; text-decoration: none; cursor: pointer; touch-action: manipulation }
+button,select { font: inherit; appearance: none; border: 0 }
+svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none }
+.defs { position: absolute; width: 0; height: 0; overflow: hidden }
+h1,h2,p { margin: 0 }
+main { width: min(100%, 490px); min-width: 0 }
+header,.brand,.locale,.track,.install,footer { display: flex; align-items: center }
+header { justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: clamp(20px, 3.4svh, 34px); direction: ltr }
+.brand { gap: 12px; font-size: 1.24rem; letter-spacing: -.4px }
+.brand img { background: white; border-radius: 13px; padding: 3px }
+.locale { direction: inherit; position: relative; color: #d3e3ef }
+.locale svg { width: 18px; position: absolute; left: 11px; pointer-events: none; color: #66dfd8 }
+select { padding: 5px 11px 5px 36px; min-height: 44px; text-align: center; font-size: .92rem; font-weight: 600; border-radius: 14px; background: #12283c; color: inherit; box-shadow: inset 0 0 0 1px #2b475a; cursor: pointer }
+.hero { position: relative; isolation: isolate; display: flex; align-items: flex-end; min-height: clamp(178px, 28svh, 247px); padding: 20px; margin-bottom: 20px; border-radius: 26px; overflow: hidden; background-color: #0e2d44; box-shadow: 0 16px 40px #030a1433 }
+.hero::after,.hero::before,.hero img { position: absolute; inset: 0; width: 100%; height: 100% }
+.hero img { z-index: -3; object-fit: cover; object-position: 25% 43% }
+.hero::before { content: ""; z-index: -2; background: linear-gradient(0deg, #04192d 2%, #04182baf 28%, #03142600 72%), linear-gradient(270deg,#061a3290,transparent 63%) }
+:lang(en) .hero::before { background: linear-gradient(0deg, #03182a 2%, #06192ad9 32%, #00122100 77%) }
+.hero::after { content: ""; pointer-events: none; border-radius: inherit; box-shadow: inset 0 0 0 1px #c8ecff2b }
+h1 { font-size: clamp(1.85rem, 8vw, 2.3rem); line-height: 1.35; font-weight: 800; text-shadow: 0 1px 8px #001122bb }
+.hero p { margin-top: 4px; color: #e0f4ff; font-weight: 500; line-height: 1.65; text-wrap: balance }
+.routes { display: grid; gap: 14px }
+nav { display: grid; gap: 13px }
+.role {
+  border-radius: 21px; display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center;
+  gap: 15px; padding: 18px; min-height: 98px;
+  transition: transform .15s, filter .15s;
+}
+.role strong,.role small { display: block; line-height: 1.55; overflow-wrap: anywhere }
+.role strong { font-size: 1.27rem; font-weight: 800 }
+.role small { margin-top: 1px; font-size: .93rem; font-weight: 500 }
+.customer { color: #062837; background: linear-gradient(114deg,#28c6d1,#61eed3); box-shadow: inset 0 0 0 1px #97fff899, 0 8px 28px #00b9b313 }
+.staff { background: linear-gradient(115deg, #12263c,#173249); box-shadow: inset 0 0 0 1px #35546c }
+.staff small { color: #c0d5e5 }
+.icon { width: 51px; height: 51px; display: grid; place-items: center; background: #eeffff4d; border-radius: 16px }
+.icon svg { width: 29px; height: 29px }
+.staff .icon { background: #244861; color: #82f8e6 }
+.next { width: 19px }
+[dir=rtl] .next { transform: scaleX(-1) }
+.track,.install,footer { justify-content: center; gap: 9px; text-align: center; font-size: .96rem }
+.track { min-height: 49px; border-radius: 13px; font-weight: 600; color: #8eece4 }
+.install,.close { width: 100%; font-weight: 700; min-height: 52px; background: #112639; border: 1px solid #304c64; color: #ebf7ff; padding: 10px 17px; border-radius: 16px }
+.install svg { color: #a4bed2 }
+footer { color: #bcd0de; font-size: .86rem; gap: 8px; flex-wrap: wrap }
+footer a { min-height: 44px; display: flex; align-items: center; text-underline-offset: 4px; padding: 0 3px }
+footer svg { width: 15px; height: 16px; color: #80c4c7 }
+#network { background: #322811; border: 1px solid #aa8349; padding: 12px 14px; color: #ffe8af; border-radius: 13px; font-size: .96rem }
+dialog { background: #10273b; color: #f4fbff; border: 1px solid #355570; border-radius: 23px; padding: 24px; width: min(calc(100% - 32px), 440px); max-height: 85svh; box-shadow: 0 18px 92px #0009 }
+dialog::backdrop { background: #010a14ca; backdrop-filter: blur(7px) }
+dialog h2 { font-size: 1.3rem }
+dialog h3 { color: #78e1d4; font-size: 1rem; margin-block: 16px 0 }
+dialog ol { padding-inline-start: 1.5em; margin-block: 8px 18px; color: #d6e8f7; line-height: 1.8 }
+dialog li { padding: 3px 0 }
+dialog li::marker { color: #7bd6d6 }
+.close { color: #051e2a; background: #5ee5d3; border: none }
+@media (hover:hover) {
+  .role:hover { transform: translateY(-2px); filter: brightness(1.06) }
+  .track:hover,.install:hover { background: #1b354a }
+}
+.role:active,.install:active,.track:active { transform: scale(.986) }
+@media (max-width:360px), (max-height:690px) {
+  .hero { padding: 15px 16px; min-height: 158px; margin-bottom: 14px }
+  .role { padding: 12px; gap: 11px; min-height: 81px }
+  .icon { width: 42px; height: 45px; border-radius: 13px }
+  .role small { font-size: .88rem }
+  .brand { font-size: 1.08rem; gap: 7px }
+  header { margin-bottom: 15px }
+  nav,.routes { gap: 10px }
+}
+@media (min-width:800px) {
+  main { width: min(100%, 1030px) }
+  .body { display: grid; grid-template-columns: 1.28fr 1fr; align-items: stretch; gap: clamp(23px, 4vw, 48px) }
+  header { margin-bottom: 36px }
+  .hero { margin: 0; padding: clamp(22px,4vw,45px); min-height: 375px }
+  .hero img { object-position: 20% center }
+  .hero p { font-size: 1.12rem }
+  .routes { align-content: center }
+  h1 { font-size: 2.6rem }
+}
+@media (display-mode: standalone) { .install { display: none } }
+@media (prefers-reduced-motion: reduce) { .role { transition: none } }
