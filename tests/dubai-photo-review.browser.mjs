@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { launchStaffBrowser, staffPage, setSiteLanguage, openLoad } from './harness/staff-page.mjs';
 import { cargoLoadsMock } from './harness/mock-supabase.mjs';
+import { unreadableIn } from './harness/readable.mjs';
 import { load, item, photoReview } from './support/photo-review.mjs';
 
 const browser = await launchStaffBrowser();
@@ -23,6 +24,10 @@ try {
     if (process.env.GC_PHOTO_SHOTS) await page.screenshot({path:process.env.GC_PHOTO_SHOTS+'/'+name+'.png'});
   };
   const layout=async()=>{
+    for(const theme of ['light','dark']){
+      await page.evaluate(t=>document.documentElement.dataset.gcTheme=t,theme);
+      assert.deepEqual(await page.evaluate(unreadableIn,'#glModal .gpr'),[],'review text contrast in '+theme);
+    }
     assert.deepEqual(await page.locator('.gpr-dialog,.gpr-scroll,.gpr-actions,.gpr-form,.gpr-card,.gpr-line,.gpr-result').evaluateAll(
       nodes=>nodes.filter(el=>el.scrollWidth>el.clientWidth+2).map(el=>[el.className,el.scrollWidth,el.clientWidth])),[]);
   };
@@ -102,6 +107,7 @@ try {
   await input(3).fill(state.conflict);
   await btn('preview').click();
   await row(3).locator('.gpr-info.gpr-error').waitFor();
+  await layout();
   assert.equal(state.writes,0);
   await input(3).fill('old-5678');
   await btn('preview').click();

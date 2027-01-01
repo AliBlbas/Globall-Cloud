@@ -1090,3 +1090,22 @@ html body.gc-staff-os-shell #app #view .gl .gl-lines tbody td .pill.warn{
   #glModal .gpr-dialog .gl-modal-body{flex:none}
   .gpr-pan{max-height:65dvh}
 }
+
+/* Match the staff dialog palette when the phone switches to light mode. */
+html[data-gc-theme="light"] #glModal .gpr{
+  --review-muted:#455e73;--review-border:#cad9e6;--review-teal:#075f62;color:#102c46;
+}
+html[data-gc-theme="light"] #glModal .gpr :is(.gpr-line,.gpr-card,.gpr-result){
+  background:#f2f7fb;color:#102c46;border-color:var(--review-border)
+}
+html[data-gc-theme="light"] #glModal .gpr .gpr-scroll>.gpr-bar:first-child{background:var(--ws-panel,#fff)}
+html[data-gc-theme="light"] #glModal .gpr :is(.gpr-bar,.gpr-foot){border-color:var(--review-border)}
+html[data-gc-theme="light"] #glModal .gpr :is(.gpr-hint,.gpr-empty,.gpr-pager,.gpr-score,.gpr-id span,.gpr-info,.gpr-image span,.gpr-result span,.gpr-result del){color:var(--review-muted)}
+html[data-gc-theme="light"] #glModal .gpr :is(.gpr-score bdi,.gpr-result strong,[role="status"]){color:var(--review-teal)}
+html[data-gc-theme="light"] #glModal .gpr :is(.gpr-code,.gpr-count,.gpr-summary span){color:var(--review-teal);background:#d4f2ef}
+html[data-gc-theme="light"] #glModal .gpr :is(.gpr-line:hover,.gpr-active){border-color:#00777a}
+html[data-gc-theme="light"] #glModal .gpr :is(.gpr-warn,.gpr-disclosure p){color:#804400}
+html[data-gc-theme="light"] #glModal .gpr .gpr-disclosure{background:#fff5df;border-color:#d4ab6c}
+html[data-gc-theme="light"] #glModal .gpr :is(.gpr-info,.gpr-foot [role="status"],div).gpr-error{color:#a22138}
+html[data-gc-theme="light"] #glModal .gpr .gpr-check input{accent-color:#00777a}
+html[data-gc-theme="light"] #glModal .gpr :is(button,input):focus-visible{outline-color:#00777a}
