@@ -3567,6 +3567,150 @@ fixtures.staff = savedStaff
   }
 }
 
+// ---- account-admin: a new customer is one new record with a login, whichever way the number and the code are typed.
+{
+  const aa = await load('account-admin')
+  const saved = { ...fixtures }
+  // Newest first, as the database answers. GC-1552 is older than GC-1170, so the staff's own counting goes on at GC-1171.
+  const here = [
+    { id:'c-1170', code:'GC-1170', gc_code:'GC-1170', name:'Shilan', phone:'+9647501112233', note:'Fragile', created_at:'2027-01-02T12:00:00Z', is_active:true },
+    { id:'c-1552', code:'GC-1552', gc_code:'GC-1552', name:'Aras', phone:null, created_at:'2026-12-21T08:00:00Z', is_active:true },
+  ]
+  const wrote = op => fixtures.__writes.filter(w => w.table==='customer_directory' && w.op===op)
+  const untouched = () => !fixtures.__writes.length && !fixtures.__authAdmin.length
+  const ask = (action, data, { customers = here, errors, token = 'super_admin' } = {}) => {
+    Object.assign(fixtures, { staff:[staff('super_admin'),staff('admin')], customer_directory: structuredClone(customers),
+      __writes:[], __orders:[], __authAdmin:[], __authUsers:{}, __authCreated:0, __authAdminErrors: errors })
+    return call(aa, token, 'account-admin/', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ kind:'customer', action, data }) })
+  }
+  const create = (data, options) => ask('create', { name:'Hemin', send_invite:false, ...data }, options)
+  try {
+    for (const [typed, number] of [['0750 123 4567','+9647501234567'],['750-123-4567','+9647501234567'],['+964 0750 123 4567','+9647501234567'],['00964 750 123 4567','+9647501234567'],['050 720 6201','+971507206201'],['+44 7911 123456','+447911123456']]) {
+      const r = await create({ phone: typed, gc_code: '1171' })
+      const row = wrote('insert')[0]?.v, login = fixtures.__authAdmin.find(a => a.op==='create')?.attrs
+      ok('a new customer gets a login with the number typed as '+typed, r.status===200 && r.body.status==='linked' && r.body.temporary_password?.length>=12 && !r.body.warning &&
+        row?.phone===number && row.auth_user_id==='auth-1' && login?.phone===number && login.phone_confirm===true, JSON.stringify([r, row, login]))
+    }
+    for (const phone of ['12345','0750 123 45','7501234567890123','call me']) {
+      const r = await create({ phone, gc_code: '1171' })
+      ok('a number that is not complete is sent back before anything is saved: '+phone, r.status===400 && r.body.field==='phone' && /0750 123 4567/.test(r.body.error) && untouched(), JSON.stringify(r))
+    }
+    for (const typed of ['GC-1171','gc 1171','1171','gc1171','GC-01171']) {
+      const r = await create({ gc_code: typed })
+      ok('the code is understood as '+typed, r.status===200 && wrote('insert')[0]?.v.gc_code==='GC-1171' && wrote('insert')[0].v.code==='GC-1171', JSON.stringify([r, fixtures.__writes]))
+    }
+    for (const gc_code of ['GC-ABC','GC-12-3','Hemin','GC-']) {
+      const r = await create({ gc_code })
+      ok('a code without a number is sent back before anything is saved: '+gc_code, r.status===400 && r.body.field==='gc_code' && /GC-1088/.test(r.body.error) && untouched(), JSON.stringify(r))
+    }
+    for (const gc_code of ['', '  ', undefined, null]) {
+      const r = await create({ gc_code })
+      ok('without a code the customer gets the number after the newest one ('+JSON.stringify(gc_code)+')', r.status===200 && wrote('insert')[0]?.v.gc_code==='GC-1171' && r.body.customer.gc_code==='GC-1171' &&
+        fixtures.__orders.some(o => o.table==='customer_directory' && o.col==='created_at'), JSON.stringify([r, fixtures.__writes]))
+    }
+    {
+      const r = await create({}, { customers: [...here, { ...here[1], id:'c-1171', code:'GC-1171', gc_code:'GC-1171', created_at:'2026-11-01T08:00:00Z' }] })
+      ok('a number that is already used is left out', r.status===200 && wrote('insert')[0]?.v.gc_code==='GC-1172', JSON.stringify(r))
+    }
+    {
+      // Somebody else saves the same automatic number first.
+      fixtures.__insertErrors = { customer_directory: [{ code:'23505', message:'duplicate key value violates unique constraint "customer_directory_code_key"', details:'Key (code)=(GC-1171) already exists.' }] }
+      const r = await create({})
+      ok('an automatic number that was just taken is replaced by a new one, with one login', r.status===200 && wrote('insert').map(w => w.v.gc_code).join()==='GC-1171,GC-1172' && fixtures.__authAdmin.filter(a => a.op==='create').length===1 && !fixtures.__authAdmin.some(a => a.op==='delete'), JSON.stringify([r, fixtures.__authAdmin]))
+      fixtures.__insertErrors = { customer_directory: [{ code:'23505', message:'duplicate key value violates unique constraint "customer_directory_code_key"', details:'Key (code)=(GC-1171) already exists.' }] }
+      const typed = await create({ gc_code:'GC-1171' })
+      ok('a typed code is never changed', typed.status===409 && wrote('insert').length===1 && fixtures.__authAdmin.some(a => a.op==='delete' && a.id==='auth-1'), JSON.stringify([typed, fixtures.__authAdmin]))
+      delete fixtures.__insertErrors
+    }
+    for (const gc_code of ['GC-1170','1170','gc 1170']) {
+      const r = await create({ gc_code, phone:'0750 123 4567' })
+      ok('a code that belongs to somebody never replaces that customer: '+gc_code, r.status===409 && r.body.code==='customer_exists' && r.body.customers?.length===1 &&
+        r.body.customers[0].id==='c-1170' && r.body.customers[0].gc_code==='GC-1170' && r.body.customers[0].name==='Shilan' && Object.keys(r.body.customers[0]).length===3 && untouched(), JSON.stringify(r))
+    }
+    {
+      const r = await create({ phone:'0750 111 2233' })
+      ok('a number that belongs to somebody is a question, not a replacement', r.status===409 && r.body.code==='phone_in_use' && r.body.customers?.[0]?.gc_code==='GC-1170' && untouched(), JSON.stringify(r))
+      const second = await create({ phone:'0750 111 2233', confirmed:true }, { errors:[{ code:'phone_exists', status:422, message:'Phone number already registered by another user' }] })
+      const logins = fixtures.__authAdmin.filter(a => a.op==='create')
+      ok('two customers can share a number, and both have a login', second.status===200 && second.body.status==='linked' && logins.length===2 && logins[0].attrs.phone==='+9647501112233' && !('phone' in logins[1].attrs) && !('phone_confirm' in logins[1].attrs) &&
+        wrote('insert')[0]?.v.phone==='+9647501112233' && wrote('insert')[0].v.auth_user_id==='auth-1' && !wrote('update').length, JSON.stringify([second, logins, fixtures.__writes]))
+    }
+    {
+      // A slow answer is often tried again. The customer of the first try is shown, not made twice.
+      const made = minutes => [{ ...here[1], id:'c-1171', code:'GC-1171', gc_code:'GC-1171', name:'Hemin', created_at: new Date(Date.now() - minutes * 60e3).toISOString() }, ...here]
+      const r = await create({}, { customers: made(2) })
+      ok('a second try names the customer of the first one', r.status===409 && r.body.code==='just_created' && r.body.customers?.[0]?.gc_code==='GC-1171' && untouched(), JSON.stringify(r))
+      const second = await create({ confirmed:true }, { customers: made(2) })
+      ok('two customers can have the same name', second.status===200 && wrote('insert')[0]?.v.gc_code==='GC-1172', JSON.stringify(second))
+      const later = await create({}, { customers: made(11) })
+      ok('an older customer with the same name is no second try', later.status===200 && wrote('insert')[0]?.v.gc_code==='GC-1172', JSON.stringify(later))
+      const other = await create({ name:'Rebin' }, { customers: made(2) })
+      ok('another name is no second try', other.status===200 && wrote('insert')[0]?.v.gc_code==='GC-1172', JSON.stringify(other))
+    }
+    for (const password of ['short1','abcdefghijkl','123456789012']) {
+      const r = await create({ password })
+      ok('a password that the login refuses is sent back before anything is saved: '+password, r.status===400 && r.body.field==='password' && /12/.test(r.body.error) && untouched(), JSON.stringify(r))
+    }
+    for (const [field, value] of [['email','hemin@example'],['whatsapp_phone','0770 76'],['whatsapp_group_id','two words']]) {
+      const r = await create({ [field]: value })
+      ok('the page is told which field is wrong: '+field, r.status===400 && r.body.field===field && untouched(), JSON.stringify(r))
+    }
+    {
+      // Sixteen characters without one digit are drawn one time in ten, and the login refuses them.
+      const draw = Object.getOwnPropertyDescriptor(globalThis.crypto, 'getRandomValues')
+      const real = globalThis.crypto.getRandomValues.bind(globalThis.crypto)
+      let drawn = 0
+      Object.defineProperty(globalThis.crypto, 'getRandomValues', { configurable:true, value: bytes => ++drawn===1 ? bytes.fill(0) : real(bytes) })
+      const r = await create({})
+      if (draw) Object.defineProperty(globalThis.crypto, 'getRandomValues', draw); else delete globalThis.crypto.getRandomValues
+      ok('the automatic password always has letters and digits', r.status===200 && drawn>1 && /[A-Za-z]/.test(r.body.temporary_password) && /[0-9]/.test(r.body.temporary_password) && r.body.temporary_password.length===16, JSON.stringify([drawn, r.body.temporary_password]))
+    }
+    {
+      const r = await create({ password:'Hawler2027abc' })
+      ok('a good password is used as typed', r.status===200 && r.body.temporary_password==='Hawler2027abc', JSON.stringify(r))
+      const wa = await create({ phone:'0750 123 4567', phone2:'0751 222 3344', whatsapp_phone:'0770 765 4321' })
+      ok('the other numbers may be typed the same way', wa.status===200 && wrote('insert')[0]?.v.whatsapp_phone==='+9647707654321' && wrote('insert')[0].v.phone2==='+9647512223344', JSON.stringify([wa, fixtures.__writes]))
+      fixtures.__insertErrors = { customer_directory: [{ code:'P0001', details:null, hint:null, message:'Customer code must match GC-<number>' }] }
+      const odd = await create({})
+      ok('the database answers in words, and no login is left behind', odd.status===500 && odd.body.error==='Customer code must match GC-<number>' && fixtures.__authAdmin.some(a => a.op==='delete' && a.id==='auth-1'), JSON.stringify(odd))
+      delete fixtures.__insertErrors
+      // The browser shows an answer only to the site it is addressed to.
+      for (const [site, data] of [['https://globallcloud.com', { phone:'12345' }], ['https://globall-cloud.pages.dev', { phone:'12345' }], ['https://globallcloud.com', { gc_code:'GC-1170' }]]) {
+        globalThis.__token = 'super_admin'
+        const res = await aa(new Request('https://x.test/functions/v1/account-admin/', { method:'POST', headers:{ authorization:'Bearer super_admin', origin:site, 'content-type':'application/json' },
+          body: JSON.stringify({ kind:'customer', action:'create', data:{ name:'Hemin', send_invite:false, ...data } }) }))
+        ok('a refusal can be read on '+site, res.status>=400 && res.status<500 && res.headers.get('access-control-allow-origin')===site && Boolean((await res.json()).error), site+' '+res.status+' '+res.headers.get('access-control-allow-origin'))
+      }
+      const other = await create({ phone:'0750 123 4567' }, { token:'admin' })
+      ok('only the Super Admin makes customers', other.status===403 && untouched(), JSON.stringify(other))
+    }
+    {
+      const linked = [{ ...here[0], auth_user_id:'u-1170' }]
+      const r = await ask('update', { id:'c-1170', phone:'0770 765 4321' }, { customers: linked })
+      ok('a changed number is understood the same way', r.status===200 && wrote('update')[0]?.v.phone==='+9647707654321' && fixtures.__authAdmin.find(a => a.op==='update')?.attrs.phone==='+9647707654321', JSON.stringify([r, fixtures.__writes, fixtures.__authAdmin]))
+      const shared = await ask('update', { id:'c-1170', phone:'0770 765 4321', city:'Koya' }, { customers: linked, errors:[{ code:'phone_exists', status:422, message:'Phone number already registered by another user' }] })
+      const changes = fixtures.__authAdmin.filter(a => a.op==='update')
+      ok('a number that another login has does not stop the change', shared.status===200 && wrote('update')[0]?.v.city==='Koya' && changes.length===2 && !('phone' in changes[1].attrs), JSON.stringify([shared, changes]))
+      const note = 'two numbers: 0750 / 0770'
+      const old = await ask('update', { id:'c-1170', phone:note, city:'Koya' }, { customers: [{ ...linked[0], phone:note }] })
+      ok('an older number that cannot be read does not stop other changes', old.status===200 && wrote('update')[0]?.v.city==='Koya' && wrote('update')[0].v.phone===note && !('phone' in (fixtures.__authAdmin.find(a => a.op==='update')?.attrs ?? {})), JSON.stringify([old, fixtures.__authAdmin]))
+      const wrong = await ask('update', { id:'c-1170', phone:'0770 765 43', city:'Koya' }, { customers: linked })
+      ok('a new number that is not complete is sent back before anything is saved', wrong.status===400 && /0750 123 4567/.test(wrong.body.error) && !wrote('update').length && !fixtures.__authAdmin.some(a => a.op==='update'), JSON.stringify([wrong, fixtures.__writes]))
+      for (const [what, password] of [['changed','abcdefghijkl'],['changed','short1']]) {
+        const weak = await ask('update', { id:'c-1170', password }, { customers: linked })
+        ok('a password that the login refuses is not '+what+': '+password, weak.status===400 && weak.body.field==='password' && untouched(), JSON.stringify([weak, fixtures.__authAdmin]))
+        const bound = await ask('bind', { id:'c-1170', identity_verified:true, confirmed_gc_code:'GC-1170', password })
+        ok('nor given to an account: '+password, bound.status===400 && bound.body.field==='password' && !wrote('update').length && !fixtures.__authAdmin.some(a => a.op==='create'), JSON.stringify([bound, fixtures.__authAdmin]))
+      }
+      const two = await ask('update', { id:'c-1170', phone2:'0751 222 3344' }, { customers: linked })
+      ok('the second number is understood the same way', two.status===200 && wrote('update')[0]?.v.phone2==='+9647512223344', JSON.stringify([two, fixtures.__writes]))
+    }
+  } finally {
+    for (const key of Object.keys(fixtures)) delete fixtures[key]
+    Object.assign(fixtures, saved)
+  }
+}
+
 // ---- account-admin: every target is checked against the current staff record.
 {
   const aa = await load('account-admin')

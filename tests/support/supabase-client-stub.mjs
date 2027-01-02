@@ -1,7 +1,8 @@
 export const fixtures = {}
 async function createLogin(op, attrs) {
   (fixtures.__authAdmin ??= []).push({ op, attrs })
-  const error = fixtures.__authAdminError
+  // fixtures.__authAdminErrors = [error | null, ...] answers that many creations, in order.
+  const error = fixtures.__authAdminErrors?.length ? fixtures.__authAdminErrors.shift() : fixtures.__authAdminError
   if (error) return { data: { user: null }, error: typeof error === 'string' ? { message: error } : error }
   const id = 'auth-' + (fixtures.__authCreated = (fixtures.__authCreated ?? 0) + 1)
   const user = { id, email: attrs.email }
@@ -29,7 +30,7 @@ export function createClient(url, key) {
         getUserById: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'get', id }); const user = (fixtures.__authUsers ?? {})[id]; return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: 'User not found' } } },
         // One page of all Auth users, as in the real answer (last_sign_in_at is absent before the first sign-in).
         listUsers: async ({ page = 1, perPage = 50 } = {}) => { (fixtures.__authAdmin ??= []).push({ op: 'list', page }); return fixtures.__authAdminError ? { data: { users: [] }, error: { message: fixtures.__authAdminError } } : { data: { users: Object.values(fixtures.__authUsers ?? {}).slice((page - 1) * perPage, page * perPage) }, error: null } },
-        updateUserById: async (id, attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'update', id, attrs }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: { user: { id, ...attrs } }, error: null } },
+        updateUserById: async (id, attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'update', id, attrs }); const e = fixtures.__authAdminErrors?.length ? fixtures.__authAdminErrors.shift() : null; if (e) return { data: null, error: e }; return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: { user: { id, ...attrs } }, error: null } },
       },
     },
     // Echo the RPC arguments so tests can assert what was sent; a replayed idempotency key is not simulated here.

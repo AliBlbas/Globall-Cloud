@@ -37,6 +37,9 @@ function responseError(message: string, status: number, req?: Request) {
   return json({ error: message }, { status }, req)
 }
 
+// One field of a form has to be corrected: the page marks it.
+const fieldError = (field: string, message: string) => json({ error: message, field }, { status: 400 })
+
 function secretKey(): string | null {
   const direct = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
   if (direct) return direct
@@ -65,12 +68,19 @@ function anonKey(): string | null {
   } catch { return null }
 }
 
+// The login refuses a password without a letter or without a digit.
+const goodPassword = (password: string) => password.length >= 12 && /[A-Za-z]/.test(password) && /[0-9]/.test(password)
+const weakPassword = () => fieldError('password', 'The password needs at least 12 characters, with English letters and digits.')
+
+// Sixteen characters drawn at random have no digit one time in ten, so those are drawn again.
 function randomPassword(length = 16): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%'
-  const bytes = crypto.getRandomValues(new Uint8Array(length))
-  let out = ''
-  for (const byte of bytes) out += chars[byte % chars.length]
-  return out
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(Math.max(12, length)))
+    let out = ''
+    for (const byte of bytes) out += chars[byte % chars.length]
+    if (goodPassword(out)) return out
+  }
 }
 
 function txt(value: unknown): string | null {
@@ -82,15 +92,17 @@ function txt(value: unknown): string | null {
 function normalizeWhatsappPhone(value: unknown): string | null {
   const raw = txt(value)
   if (!raw) return null
+  const known = importPhone(raw)
+  if (known) return known
   const compact = raw.replace(/[^\d+]/g, '')
-  if (!/^\+?[1-9]\d{6,14}$/.test(compact)) throw responseError('WhatsApp phone must be an international number (E.164 format).', 400)
+  if (!/^\+?[1-9]\d{6,14}$/.test(compact)) throw fieldError('whatsapp_phone', 'WhatsApp phone must be an international number (E.164 format).')
   return compact.startsWith('+') ? compact : '+' + compact
 }
 
 function normalizeWhatsappGroupId(value: unknown): string | null {
   const raw = txt(value)
   if (!raw) return null
-  if (raw.length > 200 || /[\u0000-\u0020]/.test(raw)) throw responseError('WhatsApp group ID must contain 1–200 non-space characters.', 400)
+  if (raw.length > 200 || /[\u0000-\u0020]/.test(raw)) throw fieldError('whatsapp_group_id', 'WhatsApp group ID must contain 1–200 non-space characters.')
   return raw
 }
 
@@ -150,6 +162,8 @@ export function knownDbError(err: unknown): { status: number; message: string } 
 function toErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message
   if (typeof err === 'string') return err
+  const message = (err as { message?: unknown } | null)?.message
+  if (typeof message === 'string' && message) return message
   try { return JSON.stringify(err) } catch { return 'Unknown error' }
 }
 
@@ -622,43 +636,51 @@ async function listLogs(client: SupabaseClient) {
   return { items: data ?? [], kind: 'log' }
 }
 
-async function findCustomerRow(client: SupabaseClient, payload: JsonRecord) {
-  const id = txt(payload.id)
-  const phone = txt(payload.phone)
-  const email = txt(payload.email)
-  const code = normalizeGcCode(payload.gc_code ?? payload.code)
-  if (id) {
-    const { data, error } = await client.from('customer_directory').select('*').eq('id', id).maybeSingle()
-    if (error) throw error
-    if (data) return data as any
-  }
-  if (code) {
-    const { data, error } = await client.from('customer_directory').select('*').or(`code.ilike.${code},gc_code.ilike.${code}`).limit(1).maybeSingle()
-    if (error) throw error
-    if (data) return data as any
-  }
-  if (phone) {
-    const { data, error } = await client.from('customer_directory').select('*').or(`phone.eq.${phone},phone2.eq.${phone}`).maybeSingle()
-    if (error) throw error
-    if (data) return data as any
-  }
-  if (email) {
-    const { data, error } = await client.from('customer_directory').select('*').ilike('email', email).maybeSingle()
-    if (error) throw error
-    if (data) return data as any
-  }
-  return null
+type KnownCustomer = { id: string, gc_code: string | null, name: string | null }
+type NewestCustomer = KnownCustomer & { created_at: string }
+
+const knownCustomers = (rows: Record<string, unknown>[] | null): KnownCustomer[] =>
+  (rows ?? []).map((row) => ({ id: String(row.id), gc_code: txt(row.gc_code), name: txt(row.name) }))
+
+async function customersWith(client: SupabaseClient, match: { code: string } | { phone: string }): Promise<KnownCustomer[]> {
+  const query = client.from('customer_directory').select('id,gc_code,name')
+  const { data, error } = await ('code' in match
+    ? query.eq('gc_code', match.code)
+    : query.or(`phone.eq.${match.phone},phone2.eq.${match.phone},whatsapp_phone.eq.${match.phone}`)).limit(5)
+  if (error) throw error
+  return knownCustomers(data)
 }
 
-async function createCustomerAuth(client: SupabaseClient, payload: JsonRecord, existingAuthUserId: string | null) {
-  if (existingAuthUserId) {
-    return { userId: existingAuthUserId, warning: null, loginEmail: null, temporaryPassword: null, invited: false }
-  }
+async function newestCustomers(client: SupabaseClient): Promise<NewestCustomer[]> {
+  const { data, error } = await client.from('customer_directory').select('id,gc_code,name,created_at').order('created_at', { ascending: false }).limit(20)
+  if (error) throw error
+  return (data ?? []) as NewestCustomer[]
+}
 
+// The staff count on from the newest customer. A number that is already used is left out.
+async function nextCustomerCode(client: SupabaseClient, newest: NewestCustomer[], after?: string): Promise<string> {
+  const numberOf = (code: unknown) => Number(/^GC-(\d{1,8})$/.exec(String(code ?? ''))?.[1] ?? 0)
+  const last = Math.max(numberOf(after), newest.map((row) => numberOf(row.gc_code)).find(Boolean) ?? 0)
+  const wanted = Array.from({ length: 60 }, (_, i) => 'GC-' + (last + 1 + i))
+  const { data, error } = await client.from('customer_directory').select('gc_code').in('gc_code', wanted)
+  if (error) throw error
+  const used = new Set((data ?? []).map((row: { gc_code: unknown }) => String(row.gc_code)))
+  const code = wanted.find((candidate) => !used.has(candidate))
+  if (!code) throw fieldError('gc_code', 'No free number was found. Type the GC code.')
+  return code
+}
+
+// Another login may already have this number. The customer signs in with the GC code, so the login works without it.
+const phoneRefused = (error: unknown) => {
+  const e = (error && typeof error === 'object' ? error : {}) as { code?: unknown, message?: unknown }
+  return e.code === 'phone_exists' || /\bphone\b/i.test(String(e.message ?? ''))
+}
+
+async function createCustomerAuth(client: SupabaseClient, payload: JsonRecord) {
   const name = txt(payload.name) || 'Customer'
   const email = txt(payload.email)
   const loginEmail = email || 'gc-' + crypto.randomUUID() + '@customers.globall-cloud.internal'
-  const phone = txt(payload.phone)
+  const phone = importPhone(payload.phone)
   const phone2 = txt(payload.phone2)
   // Only a real customer email can receive an invitation. Without one, create
   // a confirmed synthetic Auth email so GC-code/password login still works.
@@ -682,13 +704,10 @@ async function createCustomerAuth(client: SupabaseClient, payload: JsonRecord, e
       user_metadata: { full_name: name, phone: phone ?? '', phone2: phone2 ?? '', account_kind: 'customer' },
       password,
     }
-    if (phone) {
-      attrs.phone = phone
-      attrs.phone_confirm = true
-    }
-    const { data, error } = await client.auth.admin.createUser(attrs as never)
-    if (error) throw error
-    const userId = data.user?.id ?? null
+    let made = await client.auth.admin.createUser((phone ? { ...attrs, phone, phone_confirm: true } : attrs) as never)
+    if (made.error && phone && phoneRefused(made.error)) made = await client.auth.admin.createUser(attrs as never)
+    if (made.error) throw made.error
+    const userId = made.data.user?.id ?? null
     if (!userId) throw new Error('Customer Auth account was not created')
     return { userId, warning: null, loginEmail, temporaryPassword: password, invited: false }
   } catch (err) {
@@ -702,50 +721,68 @@ async function createCustomerAuth(client: SupabaseClient, payload: JsonRecord, e
   }
 }
 
-async function upsertCustomer(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
+const INCOMPLETE_PHONE = 'The phone number is not complete, for example 0750 123 4567.'
+
+const customerConflict = (code: 'customer_exists' | 'phone_in_use' | 'just_created', error: string, customers: KnownCustomer[]) =>
+  json({ error, code, customers }, { status: 409 })
+
+// Everything that can be refused is checked before a login or a customer is made,
+// and a customer who exists already is named instead of being replaced.
+async function createCustomer(client: SupabaseClient, payload: JsonRecord, actor: { id: string, name: string | null, isSuperAdmin: boolean }) {
   if (!actor.isSuperAdmin) throw responseError('Only Super Admin can create customer accounts', 403)
-  const name = txt(payload.name) || txt(payload.phone) || txt(payload.email) || 'Customer'
+  const phone = importPhone(payload.phone)
+  if (txt(payload.phone) && !phone) throw fieldError('phone', INCOMPLETE_PHONE)
+  const typedCode = txt(payload.gc_code ?? payload.code)
+  const requestedCode = importGc(typedCode)
+  if (typedCode && !requestedCode) throw fieldError('gc_code', 'A GC code is a number, for example GC-1088.')
+  const password = txt(payload.password)
+  if (password && !goodPassword(password)) throw weakPassword()
   const email = txt(payload.email)
-  const phone = txt(payload.phone)
-  const phone2 = txt(payload.phone2)
-  const city = txt(payload.city)
-  const deliveryLocation = txt(payload.delivery_location)
-  const note = txt(payload.note)
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw fieldError('email', 'The email address is not complete.')
+  const name = txt(payload.name) || phone || email || 'Customer'
   const managerStaffId = txt(payload.manager_staff_id)
-  const existing = await findCustomerRow(client, payload)
-  const requestedCode = payload.gc_code !== undefined || payload.code !== undefined ? normalizeGcCode(payload.gc_code ?? payload.code) : null
-  if ((payload.gc_code !== undefined || payload.code !== undefined) && !requestedCode) throw responseError('GC code must match GC-### or GC-* format', 400)
-  if (existing?.id && requestedCode) {
-    const currentCode = normalizeGcCode(existing.code ?? existing.gc_code)
-    if (currentCode && currentCode !== requestedCode) throw responseError('GC code is immutable after customer creation', 409)
-  }
-  const authResult = await createCustomerAuth(client, payload, existing?.auth_user_id ?? null)
-  const newlyCreatedAuthUserId = authResult.userId && !existing?.auth_user_id ? authResult.userId : null
-  const identity = requestedCode && !existing?.id ? { code: requestedCode, gc_code: requestedCode } : {}
   const base: JsonRecord = {
-    name, email, phone, phone2, city, delivery_location: deliveryLocation,
-    note, manager_staff_id: managerStaffId,
+    name, email, phone, phone2: importPhone(payload.phone2) ?? txt(payload.phone2), city: txt(payload.city), delivery_location: txt(payload.delivery_location),
+    note: txt(payload.note), manager_staff_id: managerStaffId,
     is_active: typeof payload.is_active === 'boolean' ? payload.is_active : true,
-    ...identity,
   }
   if (Object.prototype.hasOwnProperty.call(payload, 'whatsapp_phone')) base.whatsapp_phone = normalizeWhatsappPhone(payload.whatsapp_phone)
   if (Object.prototype.hasOwnProperty.call(payload, 'whatsapp_group_id')) base.whatsapp_group_id = normalizeWhatsappGroupId(payload.whatsapp_group_id)
+
+  if (requestedCode) {
+    const owners = await customersWith(client, { code: requestedCode })
+    if (owners.length) throw customerConflict('customer_exists', 'This GC code belongs to another customer.', owners)
+  }
+  const newest = await newestCustomers(client)
+  if (payload.confirmed !== true) {
+    const owners = phone ? await customersWith(client, { phone }) : []
+    if (owners.length) throw customerConflict('phone_in_use', 'Another customer has this phone number.', owners)
+    // A slow answer is often tried again: the customer of the first try is shown instead of being made twice.
+    const first = newest.filter((row) => txt(row.name) === name && Date.now() - Date.parse(row.created_at) < 10 * 60e3)
+    if (first.length) throw customerConflict('just_created', 'A customer with this name was saved a few minutes ago.', knownCustomers(first))
+  }
+
+  let code = requestedCode ?? await nextCustomerCode(client, newest)
+  const authResult = await createCustomerAuth(client, payload)
   let saved: any
   try {
-    const write = existing?.id
-      ? client.from('customer_directory').update({ ...base, auth_user_id: authResult.userId ?? null }).eq('id', existing.id)
-      : client.from('customer_directory').insert({ ...base, auth_user_id: authResult.userId ?? null })
-    const result = await write.select('id,code,gc_code,name,phone,phone2,whatsapp_phone,whatsapp_group_name,whatsapp_group_id,purchase_first_name,purchase_last_name,email,city,delivery_location,note,auth_user_id,manager_staff_id,is_active,created_at,updated_at').single()
-    if (result.error) throw result.error
-    saved = result.data
+    for (let attempt = 0; ; attempt++) {
+      const result = await client.from('customer_directory')
+        .insert({ ...base, code, gc_code: code, auth_user_id: authResult.userId ?? null })
+        .select('id,code,gc_code,name,phone,phone2,whatsapp_phone,whatsapp_group_name,whatsapp_group_id,purchase_first_name,purchase_last_name,email,city,delivery_location,note,auth_user_id,manager_staff_id,is_active,created_at,updated_at').single()
+      if (!result.error) { saved = result.data; break }
+      // Somebody else took the automatic number a moment ago: this customer gets the next one.
+      if (requestedCode || attempt >= 4 || (result.error as { code?: string }).code !== '23505') throw result.error
+      code = await nextCustomerCode(client, newest, code)
+    }
   } catch (error) {
-    if (newlyCreatedAuthUserId) await client.auth.admin.deleteUser(newlyCreatedAuthUserId).catch(() => undefined)
+    if (authResult.userId) await client.auth.admin.deleteUser(authResult.userId).catch(() => undefined)
     throw error
   }
-  await logActivity(client, actor.id, actor.name, existing?.id ? 'update_customer_account' : 'create_customer_account', String(saved.id), {
+  await logActivity(client, actor.id, actor.name, 'create_customer_account', String(saved.id), {
     email, phone, gc_code: saved.gc_code || saved.code || null,
     manager_staff_id: managerStaffId,
-    auth_user_created: Boolean(authResult.userId && !existing?.auth_user_id),
+    auth_user_created: Boolean(authResult.userId),
     auth_invitation_sent: authResult.invited,
   })
   return {
@@ -947,7 +984,7 @@ async function bindCustomerAuth(client: SupabaseClient, payload: JsonRecord, act
     linkMode = 'existing_auth'
   } else {
     password = txt(payload.password) || randomPassword(16)
-    if (password.length < 12) throw responseError('Password must be at least 12 characters', 400)
+    if (!goodPassword(password)) throw weakPassword()
     email = code.toLowerCase() + '@customers.globall-cloud.internal'
     const { data, error } = await client.auth.admin.createUser({
       email,
@@ -1456,6 +1493,11 @@ async function updateCustomer(client: SupabaseClient, payload: JsonRecord, actor
     const value = txt(payload[key])
     if (value !== null) updates[key] = value
   }
+  const password = txt(payload.password)
+  if (password && !goodPassword(password)) throw weakPassword()
+  const phone = importPhone(payload.phone)
+  if (phone) updates.phone = phone
+  if (updates.phone2) updates.phone2 = importPhone(payload.phone2) ?? updates.phone2
   if (typeof payload.is_active === 'boolean') updates.is_active = payload.is_active
   if (actor.isSuperAdmin && Object.prototype.hasOwnProperty.call(payload, 'whatsapp_phone')) updates.whatsapp_phone = normalizeWhatsappPhone(payload.whatsapp_phone)
   if (actor.isSuperAdmin && Object.prototype.hasOwnProperty.call(payload, 'whatsapp_group_id')) updates.whatsapp_group_id = normalizeWhatsappGroupId(payload.whatsapp_group_id)
@@ -1465,9 +1507,11 @@ async function updateCustomer(client: SupabaseClient, payload: JsonRecord, actor
     if (!requestedCode) throw responseError('GC code must match GC-### or GC-* format', 400)
   }
 
-  const { data: current, error: currentErr } = await client.from('customer_directory').select('id,auth_user_id,code,gc_code').eq('id', id).maybeSingle()
+  const { data: current, error: currentErr } = await client.from('customer_directory').select('id,auth_user_id,code,gc_code,phone').eq('id', id).maybeSingle()
   if (currentErr) throw currentErr
   if (!current) throw responseError('Customer not found', 404)
+  // An older number that cannot be read must not stop another change.
+  if (updates.phone && !phone && updates.phone !== txt(current.phone)) throw fieldError('phone', INCOMPLETE_PHONE)
   if (requestedCode) {
     const currentCode = normalizeGcCode(current.code ?? current.gc_code)
     if (currentCode && currentCode !== requestedCode) throw responseError('GC code is immutable after customer creation', 409)
@@ -1477,7 +1521,6 @@ async function updateCustomer(client: SupabaseClient, payload: JsonRecord, actor
     const authUpdate: Record<string, unknown> = {}
     const name = txt(payload.name)
     const email = txt(payload.email)
-    const phone = txt(payload.phone)
     const phone2 = txt(payload.phone2)
     const whatsappPhoneWasUpdated = Object.prototype.hasOwnProperty.call(updates, 'whatsapp_phone')
     if (name || phone || phone2 || whatsappPhoneWasUpdated) {
@@ -1488,12 +1531,12 @@ async function updateCustomer(client: SupabaseClient, payload: JsonRecord, actor
       }
     }
     if (email) authUpdate.email = email
-    if (phone) authUpdate.phone = phone
-    const password = txt(payload.password)
     if (password) authUpdate.password = password
     if (Object.keys(authUpdate).length) {
-      const { error } = await client.auth.admin.updateUserById(String(current.auth_user_id), authUpdate as never)
-      if (error) throw error
+      const login = String(current.auth_user_id)
+      let changed = await client.auth.admin.updateUserById(login, (phone ? { ...authUpdate, phone } : authUpdate) as never)
+      if (changed.error && phone && phoneRefused(changed.error)) changed = await client.auth.admin.updateUserById(login, authUpdate as never)
+      if (changed.error) throw changed.error
     }
   }
 
@@ -1922,7 +1965,7 @@ Deno.serve(async (req) => {
     }
     if (kind === 'customer') {
       if (action === 'create' && !isSuperAdmin) return json({ error: 'Only Super Admin can create customer accounts' }, { status: 403 }, req)
-      if (action === 'create') return json(await upsertCustomer(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
+      if (action === 'create') return json(await createCustomer(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
       if (action === 'update') return json(await updateCustomer(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
       if (action === 'bind') return json(await bindCustomerAuth(serviceClient, data, { id: staffRow.id, name: staffRow.full_name, isSuperAdmin }), {}, req)
       if (action === 'archive' || action === 'delete') return json(await archiveCustomer(serviceClient, data, staffRow.id, staffRow.full_name), {}, req)
@@ -1938,7 +1981,13 @@ Deno.serve(async (req) => {
     }
     return json({ error: 'Unsupported action' }, { status: 400 }, req)
   } catch (error) {
-    if (error instanceof Response) return error
+    if (error instanceof Response) {
+      // Most refusals are thrown without the request. The asking site is named here,
+      // because a browser hides an answer that is addressed to another site.
+      const headers = new Headers(error.headers)
+      for (const [key, value] of Object.entries(corsHeaders(req))) headers.set(key, value)
+      return new Response(error.body, { status: error.status, headers })
+    }
     const known = knownDbError(error)
     if (known) {
       console.warn('account-admin conflict', toErrorMessage(error))
