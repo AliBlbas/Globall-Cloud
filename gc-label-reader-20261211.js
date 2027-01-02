@@ -1,4 +1,4 @@
-/* Globall Cloud — courier label reader (Staff Console · کارگۆ).
+/* Globall Cloud — courier label reader (Staff Console · loads).
  *
  * One photo of a parcel label gives the receiving form three things:
  *   1. the carrier tracking number, read from the barcode (ZXing),

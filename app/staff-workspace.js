@@ -44,7 +44,7 @@
     delivery: ['گەیاندن و کڕیاران','التوصيل والعملاء','Delivery & customers'],
     management: ['بەڕێوەبردن','الإدارة','Management'],
     office: ['ئامرازەکانی ستاف','أدوات الموظفين','Staff tools'],
-    cargo: ['بارەکانی کارگۆ', 'شحنات البضائع', 'Cargo loads'],
+    cargo: ['بارەکان', 'شحنات البضائع', 'Cargo loads'],
     hello: ['بەخێربێیت', 'أهلًا', 'Welcome'],
     loads: ['بینینی بارەکان', 'عرض الشحنات', 'View loads'],
     depot: ['کۆگاکان', 'المستودعات', 'Warehouses'],

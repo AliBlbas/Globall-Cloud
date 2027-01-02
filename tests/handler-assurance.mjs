@@ -184,7 +184,7 @@ console.log('✓',count,'session checks and',origins,'browser origin checks pass
   for(const text of ['چەند قەرزارم؟','باڵانسم چەندە؟','پسوڵەکانم']){
     const ku=await ask({lang:'ku',text})
     assert.equal(ku.intent,'debt')
-    assert.match(ku.answer,/حیسابی کارگۆ/)
+    assert.match(ku.answer,/حیسابی بارەکان/)
   }
   active={...activeCustomer,preferred_language:'ar',gc_code:null}
   const help=await ask({text:'المدينة'})

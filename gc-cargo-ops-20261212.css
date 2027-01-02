@@ -1,4 +1,4 @@
-/* Staff Console — کارگۆ after the origin: Erbil scan, delivery with a photo, accounts, dashboard, A4 invoice. */
+/* Staff Console — loads after the origin: Erbil scan, delivery with a photo, accounts, dashboard, A4 invoice. */
 
 /* buttons on the loads list and the item dialog */
 .gl-ops{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 12px}

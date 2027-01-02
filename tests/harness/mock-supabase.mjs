@@ -118,7 +118,7 @@ export function customerSelfPost(posted) {
   return { ok: true };
 }
 
-// Loads (کارگۆ: land, air, sea) sample data for the Staff Console. Names and codes are invented.
+// Loads (بار: land, air, sea) sample data for the Staff Console. Names and codes are invented.
 const CARGO_L1 = '7a1f0000-0000-4000-8000-000000000054', CARGO_L0 = '7a1f0000-0000-4000-8000-000000000053';
 const cargoLines = () => [
   ['GC-1005', 'شیلان ئەحمەد', 'SHEIN', 4, 31, 14.2, 1.5, true], ['GC-1012', 'ڕێبین عومەر', 'SHEIN', 2, 12, 6.8, 1.25, true],
