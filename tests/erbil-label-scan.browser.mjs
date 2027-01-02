@@ -388,6 +388,48 @@ try{
     await t.context.close();
   }
 
+  // Nothing is saved to a customer that staff did not see: the code was deleted, and a number was typed without Enter.
+  {
+    const t=await form(), {p,db,goods}=t;
+    await t.open();
+    await t.clear(JT(1),'GC-1005');await t.clear(JT(2),'GC-1044');
+    await t.close();
+    await goods.locator('[data-er-customer]',{hasText:'Shilan'}).waitFor();
+    await t.fold('own');
+    await goods.locator('[data-er-drop='+JT(1)+']').click();
+    await p.locator('#gcerGc').fill('');
+    await p.locator('#gcerType').fill('SHEIN');await p.locator('#gcerWeight').fill('5');
+    await p.locator('#gcerTrack').fill(JT(3));
+    await t.save();
+    await goods.locator('[data-er-customer]',{hasText:'GC-1044'}).waitFor();
+    await p.waitForTimeout(300);
+    assert.deepEqual([action(db.posts,'erbil_register_line').length,await p.locator('#gcerGc').inputValue(),await chips(goods,'own')],[0,'GC-1044',[JT(2)]]);
+    await t.save();
+    await goods.locator('[data-er-last]',{hasText:'GC-1044'}).waitFor();
+    assert.deepEqual(codes(action(db.posts,'erbil_register_line')[0]),[JT(2)]);
+    assert.deepEqual(t.errors,[]);
+    await t.context.close();
+  }
+
+  // Without network for a moment, a parcel is asked about again with the next one.
+  {
+    const t=await form(), {p,db,goods}=t;
+    db.line(X,'GC-1044','IHERB',{pieces:1,boxes:0});db.parcels.set(JT(1),{line:db.lines[0].id});
+    await t.open();
+    db.offline=true;
+    await t.clear(JT(1),'GC-1005');
+    await p.waitForFunction(()=>window.camera.status.textContent.includes('GC-1005'));
+    await p.waitForTimeout(300);
+    assert.equal(await t.tone(),'ok');
+    db.offline=false;
+    await t.clear(JT(2),'GC-1005');
+    await p.waitForFunction(()=>window.camera.status.dataset.tone==='bad');
+    assert.match(await t.status(),/^پێشتر تۆمارکراون: JT520100000001/);
+    await t.close();
+    assert.deepEqual(await chips(goods,'own'),[JT(2)]);
+    await t.context.close();
+  }
+
   // ---------- the camera itself ----------
   {
     // The text reader needs a moment the first time: the first label waits for it once, the next ones do not.

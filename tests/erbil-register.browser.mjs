@@ -276,7 +276,7 @@ try{
     await gc.fill('1031');await boxes.fill('1');await kg.fill('5');
     await submit();
     await twin.locator('[data-er-add]').click();
-    await last.filter({hasText:/4\u2069 کارتۆن/}).waitFor();
+    await last.filter({hasText:/(^|[^0-9])4 کارتۆن/}).waitFor();
     assert.deepEqual([posts.at(-1).boxes,posts.at(-1).weight_kg],['1',undefined]);
 
     // A company without a code, with photos. The photos go with the goods and then leave the form.

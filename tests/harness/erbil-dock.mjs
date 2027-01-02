@@ -94,6 +94,7 @@ function server(role){
   async function answer(route){
     const req=route.request(), url=new URL(req.url()), view=url.searchParams.get('view'), reply=(status,body)=>route.fulfill({status,json:body,headers:{'access-control-allow-origin':'*'}});
     if(req.method()==='OPTIONS')return route.fallback();
+    if(db.offline)return route.abort();
     if(req.method()==='POST'){
       let act, d;
       if(req.headers()['content-type'].startsWith('multipart/')){
@@ -127,11 +128,12 @@ function server(role){
     if(view==='load'){reads++;body.items=[...body.items,...of(url.searchParams.get('id')).map(seen)];}
     return reply(200,body);
   }
-  return {answer,posts,loads,lines,parcels,announced,can,reads:()=>reads,failNext:(status,error)=>{next={status,error}},loseNext:()=>{next={lost:true}},holdOn:x=>{hold=x},
+  const db={offline:false,answer,posts,loads,lines,parcels,announced,can,reads:()=>reads,failNext:(status,error)=>{next={status,error}},loseNext:()=>{next={lost:true}},holdOn:x=>{hold=x},
     line:(load,gc,type,more)=>{const w=people[gc];lines.push({id:'7a1f0000-0000-4000-8033-0000000000'+String(lines.length+10),load_id:load,directory_customer_id:w.id,gc_code:gc,customer_label:w.name,item_type:type,boxes:2,pieces:0,weight_kg:null,cbm:null,
       billing_unit:'kg',rate_usd_per_kg:1.5,amount_usd:0,dubai_received_dates:[],erbil_arrived_at:null,delivered_at:null,payment_status:'unpaid',registered_in_erbil:true,created_at:NOW.toISOString(),requests:[],...more});},
     add:l=>loads.set(l.id,{status:'arrived',origin:'dubai',mode:'land',billing_unit:'kg',carrier_name:'DARGUL',carrier_rates:{},fx_iqd_per_usd:1680,opened_at:NOW.toISOString(),closed_at:null,shipped_at:null,
       arrived_at:'2026-12-25T09:00:00.000Z',registered_in_erbil:true,goods_dates:['2026-12-17','2026-12-18','2026-12-19'],declared_cartons:40,declared_weight_kg:1250,declared_cbm:null,notes:null,...l})};
+  return db;
 }
 export async function openDock(browser,{role='super_admin',width=390,tab='loads-erbil',timezoneId,setup}={}){
   const db=server(role);setup?.(db);

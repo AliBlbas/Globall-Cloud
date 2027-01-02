@@ -486,8 +486,8 @@ html[dir=ltr] .gco-inv :is(th,td){text-align:left}
 .gcer-labels .gcer-picks{margin-block-start:6px}
 .gcer-labels summary{display:flex;align-items:center;gap:6px;min-height:44px;padding-block:0}
 .gcer-labels summary::-webkit-details-marker{display:none}
-.gcer-labels summary::after{content:"";width:7px;height:7px;margin:0 4px 4px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
-.gcer-labels [open]>summary::after{margin-block:4px 0;transform:rotate(225deg)}
+.gcer-labels summary::after{content:"+";font:600 18px system-ui}
+.gcer-labels [open]>summary::after{content:"\2212"}
 .gcer-labels p,.gcer-labels ul{margin:0}
 .gcer-labels ul{padding-inline-start:18px}
 .gcer-labels bdi,.gcer [data-er-note] bdi{white-space:nowrap}

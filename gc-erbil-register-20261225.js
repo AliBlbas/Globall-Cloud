@@ -415,18 +415,18 @@
       const codes = [...unasked].filter(code => scans.has(code) && !tried.has(code)).slice(0, 300);
       if (asking || !codes.length || !shown()) return;
       asking = true;
-      const r = await kit.post('erbil_check_labels', { codes }, owner).catch(() => null);
+      const r = await kit.post('erbil_check_labels', { codes }, owner).catch(e => e?.status ? {} : null);
       asking = false;
+      if (!r || !shown()) return;          // no network: asked again with the next parcel
       codes.forEach(code => unasked.delete(code));
-      if (!shown()) return;
       let news = false;
-      for (const { code, gc_code: announced } of r?.owners || []) {
+      for (const { code, gc_code: announced } of r.owners || []) {
         const s = scans.get(code);
         if (!s || s.gc === announced) continue;
         if (s.gc) s.other = announced; else { s.gc = announced; s.guess = []; }
         news = true;
       }
-      const taken = (r?.taken || []).filter(t => scans.has(t.code) && !tried.has(t.code)), known = own().find(s => s.gc);
+      const taken = (r.taken || []).filter(t => scans.has(t.code) && !tried.has(t.code)), known = own().find(s => s.gc);
       if (taken.length) refuse(taken);
       if (news && !busy) {
         if (known && !gc.value.trim() && !nocode.checked) { gc.value = known.gc; lookup(); }
@@ -518,9 +518,10 @@
     const lock = on => { form.querySelectorAll('input,button:not([data-close])').forEach(x => { x.disabled = on; }); if (!on) gc.disabled = nocode.checked; };
     async function save() {
       if (busy || !shown()) return;
-      const number = track.value.trim();
+      const number = track.value.trim(), begun = started();
       track.value = '';
-      if (number && take(number) !== true) return;           // typed, and saved without Enter
+      // Typed, and saved without Enter. In an empty form it brings its customer, whom staff see before anything is saved.
+      if (number && (take(number) !== true || !begun)) return;
       say(); twinBox.innerHTML = '';
       const v = { label: name.value.trim(), type: typeName(type.value), boxes: figure(boxes.value, 0), pieces: figure(pieces.value, 0),
         weight: typed(weight.value), cbm: byCbm ? typed(volume.value, 3) : null, rate: typed(rate.value) };
@@ -543,7 +544,7 @@
         // The customer hears the amount at once, so an unusual number needs a second press.
         // So does a parcel whose label or advance notice names someone else.
         const units = (v.boxes || 0) + parcels.length || 1, other = parcels.find(stranger);
-        const questions = [other && [other.code, '<span>ئەم پارسێلە بە ناوی کڕیارێکی ترە:</span> ' + ltr(other.code) + ' · ' + ltr(stranger(other)) + ' <span>ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.</span>'],
+        const questions = [other && [other.code, '<span>ئەم پارسێلە بە ناوی کڕیارێکی ترە:</span> ' + ltr(other.code) + ' · ' + ltr(stranger(other)) + '<br><span>ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.</span>'],
           ((byCbm ? v.cbm : v.weight) / units > (byCbm ? 5 : 100) || v.rate > (byCbm ? 1000 : 50)) && ['numbers', 'ئەم ژمارەیە ئاسایی دیار نییە. ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.']];
         const ask = questions.find(x => x && !sure.has(x[0]));
         if (ask) { sure.add(ask[0]); return say(ask[1], 'warn'); }
