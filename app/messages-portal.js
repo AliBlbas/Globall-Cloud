@@ -368,7 +368,7 @@ window.GCLocale?.register([
   ["چوونەژوورەوە سەرکەوتوو نەبوو.", "تعذّر تسجيل الدخول.", "Couldn’t sign in."],
   ["لینکەکە تەواو نەکرایەوە. دووبارە لە نامەکەی WhatsApp ـەوە بیکەرەوە.", "الرابط غير مكتمل. افتحه من جديد من رسالة واتساب.", "Incomplete link. Open it again from your WhatsApp message."],
   ["ئەم لینکە دروست نییە. بە تەواوی لە نامەکەی WhatsApp ـەوە بیکەرەوە، یان داوای لینکی نوێ لە ستاف بکە.", "الرابط غير صالح. افتح الرابط كاملاً من رسالة واتساب أو اطلب رابطاً جديداً من الفريق.", "Invalid link. Open the full link from WhatsApp or ask the team for a new one."],
-  ["ئەم لینکە پێشتر بەکارهاتووە. بە کۆدی GC و وشەی نهێنییەکەت بچۆ ژوورەوە.", "استُخدم هذا الرابط بالفعل. سجّل الدخول برمز GC وكلمة المرور.", "This link has already been used. Sign in with your GC code and password."],
+  ["هەژمارەکەت پێشتر چالاک کراوە. بە کۆدی GC و وشەی نهێنییەکەت بچۆ ژوورەوە.", "حسابك مفعّل مسبقاً. سجّل الدخول برمز GC وكلمة المرور.", "Your account is already active. Sign in with your GC code and password."],
   ["لینکێکی نوێترت بۆ نێردراوە؛ تەنها دوایین لینک کار دەکات.", "أرسلنا لك رابطاً أحدث. استخدم آخر رابط فقط.", "You were sent a newer link. Only the latest link will work."],
   ["ماوەی ئەم لینکە تەواو بووە. داوای لینکی نوێ لە ستافی Globall Cloud بکە.", "انتهت صلاحية الرابط. اطلب رابطاً جديداً من فريق Globall Cloud.", "This link has expired. Ask the Globall Cloud team for a new one."],
   ["هەوڵی زۆرت داوە؛ تکایە 10 خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.", "محاولات كثيرة. انتظر 10 دقائق ثم أعد المحاولة.", "Too many attempts. Wait 10 minutes and try again."],

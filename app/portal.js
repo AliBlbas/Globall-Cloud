@@ -511,7 +511,7 @@
   const ACTIVATE_ERRORS = {
     link_missing: 'لینکەکە تەواو نەکرایەوە. دووبارە لە نامەکەی WhatsApp ـەوە بیکەرەوە.',
     link_invalid: 'ئەم لینکە دروست نییە. بە تەواوی لە نامەکەی WhatsApp ـەوە بیکەرەوە، یان داوای لینکی نوێ لە ستاف بکە.',
-    link_used: 'ئەم لینکە پێشتر بەکارهاتووە. بە کۆدی GC و وشەی نهێنییەکەت بچۆ ژوورەوە.',
+    link_used: 'هەژمارەکەت پێشتر چالاک کراوە. بە کۆدی GC و وشەی نهێنییەکەت بچۆ ژوورەوە.',
     link_replaced: 'لینکێکی نوێترت بۆ نێردراوە؛ تەنها دوایین لینک کار دەکات.',
     link_expired: 'ماوەی ئەم لینکە تەواو بووە. داوای لینکی نوێ لە ستافی Globall Cloud بکە.',
     rate_limited: 'هەوڵی زۆرت داوە؛ تکایە 10 خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.',
@@ -569,10 +569,26 @@
     byId('activateHelp').hidden = false;
     byId('authLead').hidden = true;
   };
-  const activationProblem = (status, code, submitting = false) => {
+  // Customers keep the WhatsApp message as their way to the site. A link that has nothing left to do opens the
+  // account where they are signed in, and after an activation it leads straight to the password.
+  const activationOver = async (code) => {
+    const { token } = activation;
+    const session = await sb.auth.getSession().then(({ data }) => data.session, () => null);
+    if (state.resetting || activation.token !== token || byId('activateForm').hidden) return;
+    if (session) {
+      activation.token = activation.gc = '';
+      history.replaceState(null, '', '#overview');
+      return enterApp(session);
+    }
+    if (code !== 'link_used') return activateStop(ACTIVATE_ERRORS[code]);
+    leaveActivation();
+    setMsg(byId('loginMsg'), ACTIVATE_ERRORS.link_used, 'success');
+    if (activation.gc) byId('loginPassword').focus();
+  };
+  const activationProblem = async (status, code, submitting = false) => {
     if (status === 429) return activateStop(ACTIVATE_ERRORS.rate_limited, true);
     if ((status === 404 || status === 410) && ['link_used','link_invalid','link_replaced','link_expired'].includes(code)) {
-      return activateStop(ACTIVATE_ERRORS[code]);
+      return activationOver(code);
     }
     if (submitting && status === 400 && ['short_password','long_password','weak_password'].includes(code)) {
       setMsg(byId('activateMsg'), ACTIVATE_ERRORS[code], 'error');
@@ -608,12 +624,12 @@
     activationLabels();
     document.title = 'چالاککردنی هەژمار — Globall Cloud';
     setMsg(byId('activateMsg'), '');
-    if (!token) { activateStop(ACTIVATE_ERRORS.link_missing); return; }
     setMsg(byId('activateState'), 'لینکەکە دەپشکنرێت…');
+    if (!token) return activationOver('link_missing');
     try {
       const { confirmed, payload, status } = await activateCall({ action: 'peek', token });
       if (activation.token !== token || byId('activateForm').hidden) return;
-      if (!confirmed) return activationProblem(status, payload?.code);
+      if (!confirmed) return await activationProblem(status, payload?.code);
       activation.gc = payload.gc_code;
       byId('activateCode').value = activation.gc;
       byId('activateCode').size = activation.gc.length;
@@ -644,7 +660,7 @@
       byId('activateExit').disabled = true;
       const { confirmed, payload, status } = await activateCall({ action: 'set', token, password });
       if (activation.token !== token || byId('activateForm').hidden) return;
-      if (!confirmed || payload.gc_code !== activation.gc) return activationProblem(status, payload?.code, true);
+      if (!confirmed || payload.gc_code !== activation.gc) return await activationProblem(status, payload?.code, true);
       clearActivationPassword();
       activation.token = '';
       history.replaceState(null, '', '/');
@@ -4634,6 +4650,8 @@
     syncSidebar(false);
     narrowMenu.addEventListener('change', () => closeSidebar(true));
     window.addEventListener('hashchange', () => {
+      // The WhatsApp link in a tab that shows the site already: only a fresh start reads it.
+      if (window.location.hash.startsWith('#activate=')) return window.location.reload();
       if (state.session) return showView(currentView());
       if (byId('authView').hidden || !byId('activateForm').hidden) return;
       const hash = window.location.hash;
