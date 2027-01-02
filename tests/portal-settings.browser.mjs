@@ -80,6 +80,13 @@ try {
       await page.locator('#passwordForm button[type=submit]').click();
       await page.locator('#passwordMsg.is-error').filter({ hasText: missing }).waitFor();
     }
+    // A password that everybody knows passes those rules and is refused by the account service: the page says why.
+    await page.route('**/functions/v1/account-self-password', route => route.request().method() === 'OPTIONS' ? route.fallback()
+      : route.fulfill({ status: 400, headers: { 'access-control-allow-origin': '*' }, json: { error: 'This password is well known and easy to guess. Choose another one.', code: 'weak_password', reason: 'known' } }));
+    await page.locator('#pwNew').fill('welcome123456');
+    await page.locator('#pwConfirm').fill('welcome123456');
+    await page.locator('#passwordForm button[type=submit]').click();
+    await page.locator('#passwordMsg.is-error').filter({ hasText: 'دوو وشەی جیاواز' }).waitFor();
     assert.deepEqual(await fits(page), []);
     await done(run);
     console.log('✓ the alert card, three rows and the account fit one screen; a row shows what is saved and opens in place');

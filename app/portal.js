@@ -518,6 +518,7 @@
     short_password: 'وشەی نهێنی دەبێت لانیکەم 12 پیت بێت.',
     long_password: 'وشەی نهێنی زۆر درێژە (زۆرترین 128 پیت).',
     weak_password: 'وشەیەکی نهێنیی بەهێزتر هەڵبژێرە: پیتی ئینگلیزی و ژمارە پێکەوە، و جیاواز لە کۆدی GC ـەکەت.',
+    known_password: 'ئەم وشەی نهێنییە زۆر بەکاردێت و بە ئاسانی دەدۆزرێتەوە. دوو وشەی جیاواز و چەند ژمارەیەک پێکەوە بنووسە.',
   };
   const activation = { token: '', gc: '' };
   function activationLabels() {
@@ -590,7 +591,7 @@
     if ((status === 404 || status === 410) && ['link_used','link_invalid','link_replaced','link_expired'].includes(code)) {
       return activationOver(code);
     }
-    if (submitting && status === 400 && ['short_password','long_password','weak_password'].includes(code)) {
+    if (submitting && status === 400 && ['short_password','long_password','weak_password','known_password'].includes(code)) {
       setMsg(byId('activateMsg'), ACTIVATE_ERRORS[code], 'error');
       byId('activatePassword').focus();
       return;
@@ -660,7 +661,7 @@
       byId('activateExit').disabled = true;
       const { confirmed, payload, status } = await activateCall({ action: 'set', token, password });
       if (activation.token !== token || byId('activateForm').hidden) return;
-      if (!confirmed || payload.gc_code !== activation.gc) return await activationProblem(status, payload?.code, true);
+      if (!confirmed || payload.gc_code !== activation.gc) return await activationProblem(status, payload?.reason === 'known' ? 'known_password' : payload?.code, true);
       clearActivationPassword();
       activation.token = '';
       history.replaceState(null, '', '/');
@@ -4173,7 +4174,7 @@
       form.reset();
       setMsg(msg, 'وشەی نهێنی گۆڕدرا.', 'success');
     } catch (error) {
-      setMsg(msg, error.message || 'گۆڕینی وشەی نهێنی سەرکەوتوو نەبوو.', 'error');
+      setMsg(msg, error.payload?.reason === 'known' ? ACTIVATE_ERRORS.known_password : error.message || 'گۆڕینی وشەی نهێنی سەرکەوتوو نەبوو.', 'error');
     } finally {
       busy(button, false);
     }

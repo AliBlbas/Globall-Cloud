@@ -1162,6 +1162,7 @@ window.GCLocale?.register([
   ["A GC code is a number, for example GC-1088.", "رمز GC رقم، مثل GC-1088.", "A GC code is a number, for example GC-1088.", "کۆدی GC ژمارەیە، وەک GC-1088."],
   ["No free number was found. Type the GC code.", "لم يُعثر على رقم متاح. اكتب رمز GC.", "No free number was found. Type the GC code.", "ژمارەیەکی بەتاڵ نەدۆزرایەوە. کۆدی GC بنووسە."],
   ["The password needs at least 12 characters, with English letters and digits.", "يجب أن تتكوّن كلمة المرور من 12 خانة على الأقل، بأحرف إنجليزية وأرقام.", "The password needs at least 12 characters, with English letters and digits.", "وشەی نهێنی لانیکەم 12 پیتی دەوێت، بە پیتی ئینگلیزی و ژمارە."],
+  ["This password is well known and easy to guess. Choose another one.", "كلمة المرور هذه شائعة ويسهل تخمينها. اختر غيرها.", "This password is well known and easy to guess. Choose another one.", "ئەم وشەی نهێنییە زۆر بەکاردێت و بە ئاسانی دەدۆزرێتەوە. یەکێکی تر هەڵبژێرە."],
   ["The email address is not complete.", "البريد الإلكتروني غير مكتمل.", "The email address is not complete.", "ئیمەیلەکە تەواو نییە."],
   ["ناوی کڕیار", "اسم العميل", "Customer name"],
   ["WhatsApp phone (international)", "رقم واتساب بالصيغة الدولية", "WhatsApp number (international)", "ژمارەی واتساپ بە کۆدی وڵات"],

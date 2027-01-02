@@ -39,6 +39,7 @@ try {
     if (reply==='wrong-gc') return route.fulfill({headers,json:{...identity,gc_code:'GC-900',session:sessionFor('customer')}});
     const status = {link_invalid:404,link_used:410,link_expired:410,link_replaced:410,
       rate_limited:429,weak_password:400,unavailable:503}[reply];
+    if (reply==='known') return route.fulfill({headers,status:400,json:{code:'weak_password',reason:'known'}});
     return route.fulfill({headers,status,json:{code:reply}});
   });
   const retry = page.locator('#activateRetry'), msg = page.locator('#activateMsg');
@@ -143,6 +144,15 @@ try {
   assert.equal(calls.length,counted,'nothing was sent');
   await send('weak_password');
   await page.locator('#activateSubmit:enabled').waitFor();
+  assert.ok(await form.isVisible());
+  // Long enough, letters and digits, but known to everybody: the customer is told that, not the rules again.
+  await send('known');
+  for (const [lang,words] of Object.entries({ckb:/زۆر بەکاردێت/,ar:/شائعة/,en:/easy to guess/})) {
+    await setSiteLanguage(page,lang);
+    await page.waitForFunction(re=>new RegExp(re).test(document.querySelector('#activateMsg').textContent),words.source);
+  }
+  await page.locator('#activateSubmit:enabled').waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'activatePassword');
   assert.ok(await form.isVisible());
   await send('incomplete');
   await retry.waitFor();

@@ -57,7 +57,8 @@ Deno.serve(async (req) => {
     const { error } = await client.auth.updateUser({ password })
     if (error) {
       console.error('account-self-password error', error)
-      return json(req, { error: 'Password change was not completed.' }, 400)
+      const known = /known to be weak/i.test(error.message)
+      return json(req, known ? { error: 'This password is well known and easy to guess. Choose another one.', code: 'weak_password', reason: 'known' } : { error: 'Password change was not completed.' }, 400)
     }
 
     return json(req, { ok: true, message: 'Password updated successfully.' })

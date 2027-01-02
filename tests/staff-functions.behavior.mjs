@@ -3702,6 +3702,13 @@ fixtures.staff = savedStaff
         const bound = await ask('bind', { id:'c-1170', identity_verified:true, confirmed_gc_code:'GC-1170', password })
         ok('nor given to an account: '+password, bound.status===400 && bound.body.field==='password' && !wrote('update').length && !fixtures.__authAdmin.some(a => a.op==='create'), JSON.stringify([bound, fixtures.__authAdmin]))
       }
+      // A password that is long enough but stands in the list of leaked ones.
+      for (const [what, action, more, customers] of [['a change','update',{ id:'c-1170' },linked],['a new account','bind',{ id:'c-1170', identity_verified:true, confirmed_gc_code:'GC-1170' },undefined],
+        ['a new customer','create',{ name:'Hemin', city:'Erbil' },undefined]]) {
+        const known = { code:'weak_password', message:'Password is known to be weak and easy to guess, please choose a different one.', reasons:['pwned'] }
+        const r = await ask(action, { ...more, password:'welcome123456' }, { ...(customers ? { customers } : {}), errors:[known] })
+        ok(what+': a well known password is refused at its field', r.status===400 && r.body.field==='password' && /well known/.test(r.body.error) && !wrote('insert').length && !wrote('update').length, JSON.stringify(r))
+      }
       const two = await ask('update', { id:'c-1170', phone2:'0751 222 3344' }, { customers: linked })
       ok('the second number is understood the same way', two.status===200 && wrote('update')[0]?.v.phone2==='+9647512223344', JSON.stringify([two, fixtures.__writes]))
     }
@@ -4140,6 +4147,11 @@ fixtures.staff = savedStaff
   reset(); fixtures.__authAdminError = 'Password should contain at least one character of each'
   r = await post({ action:'set', token:T('a'), password:'aaaaaaaaaaaaaa' })
   ok('a password Auth rejects releases the link and says weak_password', r.status === 400 && r.body.code === 'weak_password'
+    && (fixtures.__writes || []).some((w) => w.table === 'customer_activation_links' && w.op === 'update' && w.v.used_at === null), JSON.stringify(r))
+  ok('and does not call it well known', !('reason' in r.body), JSON.stringify(r))
+  reset(); fixtures.__authAdminError = 'Password is known to be weak and easy to guess, please choose a different one.'
+  r = await post({ action:'set', token:T('a'), password:'welcome123456' })
+  ok('a password from the list of leaked ones is refused with its real reason', r.status === 400 && r.body.code === 'weak_password' && r.body.reason === 'known'
     && (fixtures.__writes || []).some((w) => w.table === 'customer_activation_links' && w.op === 'update' && w.v.used_at === null), JSON.stringify(r))
   reset(); fixtures.__signInError = 'temporarily unavailable'
   r = await post({ action:'set', token:T('a'), password:'My Strong Pass 2026' })

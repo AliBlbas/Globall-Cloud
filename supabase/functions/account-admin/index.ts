@@ -72,6 +72,13 @@ function anonKey(): string | null {
 const goodPassword = (password: string) => password.length >= 12 && /[A-Za-z]/.test(password) && /[0-9]/.test(password)
 const weakPassword = () => fieldError('password', 'The password needs at least 12 characters, with English letters and digits.')
 
+// The login also refuses a password that stands in the list of leaked ones, however long it is.
+const passwordRefused = (error: unknown): Response | null => {
+  const e = (error && typeof error === 'object' ? error : {}) as { code?: unknown, message?: unknown }
+  if (e.code !== 'weak_password') return null
+  return /known/i.test(String(e.message ?? '')) ? fieldError('password', 'This password is well known and easy to guess. Choose another one.') : weakPassword()
+}
+
 // Sixteen characters drawn at random have no digit one time in ten, so those are drawn again.
 function randomPassword(length = 16): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%'
@@ -706,11 +713,13 @@ async function createCustomerAuth(client: SupabaseClient, payload: JsonRecord) {
     }
     let made = await client.auth.admin.createUser((phone ? { ...attrs, phone, phone_confirm: true } : attrs) as never)
     if (made.error && phone && phoneRefused(made.error)) made = await client.auth.admin.createUser(attrs as never)
-    if (made.error) throw made.error
+    if (made.error) throw passwordRefused(made.error) ?? made.error
     const userId = made.data.user?.id ?? null
     if (!userId) throw new Error('Customer Auth account was not created')
     return { userId, warning: null, loginEmail, temporaryPassword: password, invited: false }
   } catch (err) {
+    // A refused password is corrected in the form; nothing has been saved yet.
+    if (err instanceof Response) throw err
     return {
       userId: null as string | null,
       warning: 'Customer Auth account was not created: ' + toErrorMessage(err),
@@ -992,7 +1001,7 @@ async function bindCustomerAuth(client: SupabaseClient, payload: JsonRecord, act
       email_confirm: true,
       user_metadata: { full_name: customer.name || 'Customer', phone: customer.phone || '', account_kind: 'customer' },
     } as never)
-    if (error) throw error
+    if (error) throw passwordRefused(error) ?? error
     userId = data.user?.id ?? ''
     if (!userId) throw new Error('Customer Auth account was not created')
   }
@@ -1536,7 +1545,7 @@ async function updateCustomer(client: SupabaseClient, payload: JsonRecord, actor
       const login = String(current.auth_user_id)
       let changed = await client.auth.admin.updateUserById(login, (phone ? { ...authUpdate, phone } : authUpdate) as never)
       if (changed.error && phone && phoneRefused(changed.error)) changed = await client.auth.admin.updateUserById(login, authUpdate as never)
-      if (changed.error) throw changed.error
+      if (changed.error) throw passwordRefused(changed.error) ?? changed.error
     }
   }
 

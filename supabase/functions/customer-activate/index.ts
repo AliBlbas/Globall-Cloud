@@ -122,7 +122,9 @@ async function setPassword(req: Request, hash: string, password: string) {
     await release()
     console.error('customer-activate password update failed', updated.error.message)
     const weak = /password/i.test(updated.error.message)
-    return json(req, weak ? { error: 'Choose a stronger password.', code: 'weak_password' } : { error: 'Unable to set the password right now', code: 'server_error' }, weak ? 400 : 500)
+    // A password from the list of leaked ones is refused however long it is. The page has to say so.
+    const known = /known to be weak/i.test(updated.error.message)
+    return json(req, weak ? { error: 'Choose a stronger password.', code: 'weak_password', ...(known ? { reason: 'known' } : {}) } : { error: 'Unable to set the password right now', code: 'server_error' }, weak ? 400 : 500)
   }
   const { data: user, error: userError } = await service.auth.admin.getUserById(String(link.auth_user_id))
   const email = user?.user?.email
