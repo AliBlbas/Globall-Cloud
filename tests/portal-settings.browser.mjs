@@ -2,18 +2,19 @@
 // The browser, the page files and the clicks are real; the phone and the account behind them are invented.
 import assert from 'node:assert/strict';
 import { launchStaffBrowser, onlySiteGet, setSiteLanguage } from './harness/staff-page.mjs';
-import { customerPayload, installMocks, seedSession } from './harness/mock-supabase.mjs';
+import { customerPayload, installMocks, seedSession, sessionFor } from './harness/mock-supabase.mjs';
 import { fakeAlertService, fakePhone, IPHONE } from './harness/phone-alerts.mjs';
 
 const baseURL = new URL(process.env.GC_SITE_URL || 'http://127.0.0.1:8788').origin;
 const browser = await launchStaffBrowser();
 
-async function portal({ data = customerPayload(), phone = {}, server = {}, userAgent, touch = true, width = 390, height = 844, hash = '#settings', post } = {}) {
+async function portal({ data = customerPayload(), phone = {}, server = {}, userAgent, touch = true, width = 390, height = 844, hash = '#settings', post, login } = {}) {
   const context = await browser.newContext({ baseURL, viewport: { width, height }, hasTouch: touch, isMobile: width <= 600, reducedMotion: 'reduce',
     serviceWorkers: 'block', timezoneId: 'Asia/Baghdad', ...(userAgent ? { userAgent } : {}) });
   await context.route('**/*', onlySiteGet(baseURL));
   await context.routeWebSocket('**/*', () => {});
-  await seedSession(context, 'customer');
+  const session = sessionFor('customer');
+  await seedSession(context, 'customer', login ? { ...session, user: { ...session.user, email: login } } : session);
   const page = await context.newPage(), errors = [], live = { data, posts: [], reads: 0 };
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(10000);
@@ -65,6 +66,18 @@ try {
     await page.locator('#profileMsg.is-success').waitFor();
     await page.waitForFunction(() => /عومەر/.test(document.querySelector('#profileFold > summary').innerText));
     assert.match(await words(row(page, 'profileFold')), /ژمارەی مۆبایلت زیاد بکە/, 'a missing number is asked for');
+    // A number that is not complete: the form says it in the customer's language, goes to the field and keeps what was typed.
+    const details = route => route.request().postDataJSON()?.action !== 'update_profile' ? route.fallback()
+      : route.fulfill({ status: 400, headers: { 'access-control-allow-origin': '*' }, json: { error: 'ژمارەی مۆبایلەکە تەواو نییە. بۆ نموونە: 0750 123 4567', code: 'profile_phone' } });
+    await page.route('**/functions/v1/customer-self', details);
+    await page.locator('#profPhone').fill('0750 12');
+    await page.locator('#profileForm button[type=submit]').click();
+    for (const [lang, said] of [['ar', 'رقم الموبايل غير مكتمل'], ['en', 'The mobile number is not complete'], ['ckb', 'ژمارەی مۆبایلەکە تەواو نییە']]) {
+      await setSiteLanguage(page, lang);
+      await page.locator('#profileMsg.is-error').filter({ hasText: said }).waitFor();
+    }
+    assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.querySelector('#profPhone').value]), ['profPhone', '0750 12']);
+    await page.unroute('**/functions/v1/customer-self', details);
     assert.deepEqual(live.posts.map(post => post.action), ['update_profile']);
 
     // The password row keeps its own rules.
@@ -80,10 +93,27 @@ try {
       await page.locator('#passwordForm button[type=submit]').click();
       await page.locator('#passwordMsg.is-error').filter({ hasText: missing }).waitFor();
     }
+    // A password that everybody knows passes those rules and is refused by the account service: the page says why.
+    await page.route('**/functions/v1/account-self-password', route => route.request().method() === 'OPTIONS' ? route.fallback()
+      : route.fulfill({ status: 400, headers: { 'access-control-allow-origin': '*' }, json: { error: 'This password is well known and easy to guess. Choose another one.', code: 'weak_password', reason: 'known' } }));
+    await page.locator('#pwNew').fill('welcome123456');
+    await page.locator('#pwConfirm').fill('welcome123456');
+    await page.locator('#passwordForm button[type=submit]').click();
+    await page.locator('#passwordMsg.is-error').filter({ hasText: 'دوو وشەی جیاواز' }).waitFor();
     assert.deepEqual(await fits(page), []);
     await done(run);
     console.log('✓ the alert card, three rows and the account fit one screen; a row shows what is saved and opens in place');
   }
+
+  // --- A password manager keeps a new password under what the customer signs in with, not under a contact address -------
+  for (const [login, kept] of [['gc-1005@customers.globall-cloud.internal', 'GC-1005'], ['customer@example.com', 'customer@example.com']]) {
+    const data = customerPayload();
+    data.profile = { ...data.profile, email: 'office@example.com' };
+    const run = await portal({ data, login });
+    await run.page.waitForFunction(name => document.querySelector('#pwUser').value === name, kept);
+    await done(run);
+  }
+  console.log('✓ a new password is kept under the GC code or the sign-in address');
 
   // --- The group and the WhatsApp number only when there are any -------------------------------------------------------
   {

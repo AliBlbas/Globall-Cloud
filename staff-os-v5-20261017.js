@@ -213,6 +213,8 @@
         if (base === FN.account) {
           error.status = response.status;
           if (typeof payload?.code === 'string') error.code = payload.code;
+          if (typeof payload?.field === 'string') error.field = payload.field;
+          if (Array.isArray(payload?.customers)) error.customers = payload.customers;
         }
         throw error;
       }
@@ -2967,7 +2969,104 @@
     toast('کڕیار تۆمار کرا؛ هەژماری چوونەژوورەوەی پێشتر هەیە، وشەی نهێنیی کۆن نیشان نادرێت.');
   }
 
-  function newCustomerModal() { openModal('دروستکردنی کڕیار + GC Account',`<form id="customerForm" class="form-grid"><div class="form-field"><label>GC code (optional)</label><input class="field" name="gc_code" placeholder="GC-1088"></div><div class="form-field"><label>ناوی کڕیار</label><input class="field" name="name" required></div><div class="form-field"><label>Phone</label><input class="field" name="phone"></div><div class="form-field"><label>WhatsApp phone (international)</label><input class="field" name="whatsapp_phone" placeholder="+9647…"></div><div class="form-field"><label>WhatsApp Group ID (optional)</label><input class="field" name="whatsapp_group_id" placeholder="Actual group ID / JID"></div><div class="form-field full"><small class="muted">Group title is generated from the GC code. Enter a real group ID only after verifying it.</small></div><div class="form-field"><label>Email</label><input class="field" name="email" type="email"></div><div class="form-field"><label>City</label><input class="field" name="city" value="Erbil"></div><div class="form-field"><label>Delivery location</label><input class="field" name="delivery_location"></div><div class="form-field"><label>Password (optional · 12+)</label><input class="field" name="password" type="password" minlength="12" autocomplete="new-password"></div><div class="form-field"><label>Send invite</label><select class="field" name="send_invite"><option value="false">No</option><option value="true">Yes — email invite</option></select></div><div class="form-field full"><label>Note</label><textarea class="field" name="note"></textarea></div></form>`,'<button class="btn" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveCustomer">دروستکردن</button>'); document.getElementById('saveCustomer').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('customerForm')).entries());d.send_invite=d.send_invite==='true';try{const r=await account('customer','create',d);closeModal();await renderCustomers();showNewCustomerAccess(r)}catch(e){toast(e.message,'bad')}}; }
+  // A new customer: name and number are enough, the rest is folded away. What the server refuses is said
+  // in the form, and a customer who exists already is shown instead of being replaced or made twice.
+  const KNOWN_CUSTOMER = {
+    customer_exists: ['gc_code', 'ئەم کۆدە هی کڕیارێکی ترە:'],
+    phone_in_use: ['phone', 'ئەم ژمارەیە بۆ کڕیارێکی تر تۆمار کراوە:'],
+    just_created: ['name', 'کڕیارێک بەم ناوە چەند خولەکێک لەمەوبەر تۆمار کراوە:'],
+  };
+  function newCustomerModal() {
+    const field = (name, label, attributes = '', note = '') => `<div class="form-field"><label for="newCustomer-${name}">${label}</label>
+      <input class="field" id="newCustomer-${name}" name="${name}" autocomplete="off" ${attributes}>${note ? `<small class="muted">${note}</small>` : ''}</div>`;
+    const back = openModal('کڕیاری نوێ', `<form id="customerForm" class="form-grid gc-new-customer" novalidate>
+        ${field('name', 'ناوی کڕیار', 'required')}
+        ${field('phone', 'ژمارەی مۆبایل', 'type="tel" dir="ltr" placeholder="0750 123 4567"')}
+        ${field('gc_code', 'کۆدی GC', 'dir="ltr" placeholder="GC-1088"', 'بەتاڵی بهێڵە، ژمارەی دواتر خۆکار دەدرێت.')}
+        ${field('city', 'شار', 'value="Erbil"')}
+        <details class="card gc-customer-more"><summary>زانیاریی زیاتر</summary><div class="form-grid">
+          ${field('delivery_location', 'شوێنی گەیاندن')}
+          ${field('whatsapp_phone', 'ژمارەی WhatsApp، ئەگەر جیاواز بێت', 'type="tel" dir="ltr" placeholder="0750 123 4567"')}
+          ${field('email', 'ئیمەیل', 'type="email" dir="ltr"')}
+          <div class="form-field"><label for="newCustomer-send_invite">ناردنی بانگهێشت بۆ ئیمەیلەکە</label><select class="field" id="newCustomer-send_invite" name="send_invite"><option value="false">نەخێر</option><option value="true">بەڵێ</option></select></div>
+          ${field('password', 'وشەی نهێنی', 'type="password" dir="ltr" autocomplete="new-password"', 'بەتاڵی بهێڵە، خۆکار دروست دەکرێت. ئەگەر خۆت دەینووسیت: لانیکەم 12 پیت، بە پیتی ئینگلیزی و ژمارە.')}
+          ${field('whatsapp_group_id', 'ناسنامەی گرووپی WhatsApp', 'dir="ltr"', 'تەنها ئەگەر ناسنامە ڕاستەقینەکەت لەبەردەست بێت.')}
+          <div class="form-field full"><label for="newCustomer-note">تێبینی</label><textarea class="field" id="newCustomer-note" name="note"></textarea></div>
+        </div></details>
+        <div class="gc-customer-problem" data-customer-problem role="alert" hidden></div>
+      </form>`, '<button class="btn" type="button" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveCustomer" type="submit" form="customerForm">تۆمارکردنی کڕیار</button>');
+    const form = back.querySelector('#customerForm'), problem = back.querySelector('[data-customer-problem]'), save = back.querySelector('#saveCustomer');
+    const clear = () => {
+      problem.hidden = true;
+      problem.replaceChildren();
+      form.querySelectorAll('[aria-invalid]').forEach(el => el.removeAttribute('aria-invalid'));
+    };
+    const say = (message, name, buttons = []) => {
+      clear();
+      const text = document.createElement('p');
+      text.textContent = message;
+      problem.append(text, ...buttons);
+      problem.hidden = false;
+      const wrong = name && form.elements.namedItem(name);
+      if (wrong) {
+        wrong.setAttribute('aria-invalid', 'true');
+        wrong.closest('details')?.setAttribute('open', '');
+      }
+      // The buttons stand right under the message, so both come into sight.
+      save.parentElement.scrollIntoView({ block: 'nearest' });
+    };
+    const choice = (key, value, onclick) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.dataset[key] = value;
+      button.onclick = onclick;
+      return button;
+    };
+    const explain = error => {
+      const [name, message] = KNOWN_CUSTOMER[error?.code] || [];
+      if (!message) {
+        const answered = Number.isInteger(error?.status);
+        return say(answered ? superAdminError(error) : 'وەڵامی سێرڤەر نەگەیشت. دووبارە هەوڵ بدەرەوە؛ ئەگەر کڕیارەکە تۆمار کرابێت، پیشانت دەدرێت.', error?.field);
+      }
+      const buttons = (error.customers || []).map(known => {
+        const button = choice('customerKnown', known.id, () => openRequestCustomer(known.id)), who = document.createElement('bdi');
+        who.translate = false;
+        who.textContent = [known.gc_code, known.name].filter(Boolean).join(' · ');
+        button.append('کردنەوەی', ' ', who);
+        return button;
+      });
+      if (error.code !== 'customer_exists') {
+        const anyway = choice('customerAnyway', '', () => { confirmed = true; save.click(); });
+        anyway.textContent = 'کڕیارێکی ترە، تۆماری بکە';
+        buttons.push(anyway);
+      }
+      say(message, name, buttons);
+    };
+    let confirmed = false;
+    form.oninput = clear;
+    form.onsubmit = event => event.preventDefault();
+    save.onclick = async () => {
+      const data = Object.fromEntries(new FormData(form).entries());
+      data.send_invite = data.send_invite === 'true';
+      if (confirmed) data.confirmed = true;
+      confirmed = false;
+      if (!data.name.trim()) return say('ناوی کڕیار بنووسە.', 'name');
+      clear();
+      save.textContent = 'تۆمار دەکرێت…';
+      let r;
+      try { r = await account('customer', 'create', data); }
+      catch (error) {
+        if (form.isConnected) explain(error); else toast(superAdminError(error), 'bad');
+        return;
+      } finally { save.textContent = 'تۆمارکردنی کڕیار'; }
+      // The password is shown once, so it comes before the list is read again.
+      closeModal();
+      showNewCustomerAccess(r);
+      void loadTab(state.tab, true);
+    };
+    back.querySelector('[name=name]').focus({ preventScroll: true });
+  }
 
   function editCustomer(id) { const c=state.data.customers.find(x=>String(x.id)===String(id));if(!c)return;const canManageWhatsapp=state.staff?.role==='super_admin';const whatsappFields=canManageWhatsapp?`<div class="form-field"><label>WhatsApp phone (international)</label><input class="field" name="whatsapp_phone" value="${esc(c.whatsapp_phone||'')}" placeholder="+9647…"></div><div class="form-field"><label>WhatsApp Group ID (verified only)</label><input class="field" name="whatsapp_group_id" value="${esc(c.whatsapp_group_id||'')}" placeholder="Actual group ID / JID"></div><div class="form-field full"><label>WhatsApp group name · automatic</label><input class="field" value="${esc(c.whatsapp_group_name||c.purchase_first_name||'')}" disabled><small class="muted">This title is locked to the GC customer code.</small></div>`:`<div class="form-field full"><label>WhatsApp link status</label><div class="muted">${c.whatsapp_phone?'Phone linked':'Phone not linked'} · ${c.whatsapp_group_id?'Group ID linked':'Group ID not linked'}</div></div>`;openModal(`دەستکاری کڕیار · ${c.gc_code||c.code}`,`<form id="editCustomer" class="form-grid"><input type="hidden" name="id" value="${esc(c.id)}"><div class="form-field"><label>GC code</label><input class="field" value="${esc(c.gc_code||c.code||'')}" disabled></div><div class="form-field"><label>ناو</label><input class="field" name="name" value="${esc(c.name||'')}"></div><div class="form-field"><label>Phone</label><input class="field" name="phone" type="tel" value="${esc(c.phone||'')}"></div><div class="form-field"><label>Phone 2</label><input class="field" name="phone2" type="tel" value="${esc(c.phone2||'')}"></div>${canManageWhatsapp?'<div class="form-field full"><small class="muted">بۆ سڕینەوەی ژمارە یان هەر زانیارییەکی پەیوەندی، خانەکەی بەتاڵ بکە و پاشەکەوت بکە.</small></div>':''}${whatsappFields}<div class="form-field"><label>Email</label><input class="field" name="email" type="email" value="${esc(c.email||'')}"></div><div class="form-field"><label>City</label><input class="field" name="city" value="${esc(c.city||'')}"></div><div class="form-field"><label>Delivery</label><input class="field" name="delivery_location" value="${esc(c.delivery_location||'')}"></div><div class="form-field"><label>Active</label><select class="field" name="is_active"><option value="true" ${c.is_active?'selected':''}>Active</option><option value="false" ${!c.is_active?'selected':''}>Inactive</option></select></div><div class="form-field"><label>New password (12+)</label><input class="field" name="password" type="password" minlength="12" autocomplete="new-password" placeholder="لە 12 پیت کەمتر نەبێت"></div><div class="form-field full"><label>Note</label><textarea class="field" name="note">${esc(c.note||'')}</textarea></div></form>`,(canManageWhatsapp?'<button class="btn danger" id="deleteCustomerForever">سڕینەوەی هەمیشەیی</button>':'')+'<button class="btn danger" id="archiveCustomer">'+(c.is_active?'Deactivate':'Activate')+'</button><button class="btn" data-close>هەڵوەشاندنەوە</button><button class="btn primary" id="saveCustomerEdit">پاشەکەوت</button>');document.getElementById('deleteCustomerForever')?.addEventListener('click',()=>{closeModal();deleteCustomerFlow(c.id)});document.getElementById('saveCustomerEdit').onclick=async()=>{const d=Object.fromEntries(new FormData(document.getElementById('editCustomer')).entries());d.is_active=d.is_active==='true';if(!d.password)d.password=undefined;else if(d.password.length<12){toast('وشەی نهێنی دەبێت لانیکەم 12 پیت بێت','bad');return;}const cleared=canManageWhatsapp?CLEARABLE_CONTACTS.filter(k=>Object.prototype.hasOwnProperty.call(d,k)&&String(c[k]??'').trim()&&!String(d[k]??'').trim()):[];for(const k of cleared)delete d[k];try{await account('customer','update',d);let note='';if(cleared.length){const res=await superAdmin('clear_contacts',{id:c.id,fields:cleared});note=' · '+cleared.length+' خانە سڕایەوە'+(res.warning?' (کۆپییەکەی سەر هەژماری چوونەژوورەوە نوێ نەکرایەوە)':'');}closeModal();toast('کڕیار نوێکرایەوە'+note);await renderCustomers()}catch(e){toast(superAdminError(e),'bad')}};document.getElementById('archiveCustomer').onclick=async()=>{try{if(c.is_active){await account('customer','archive',{id:c.id});toast('کڕیار ناچالاک کرا')}else{await account('customer','update',{id:c.id,is_active:true,name:c.name,phone:c.phone,phone2:c.phone2,email:c.email,city:c.city,delivery_location:c.delivery_location,note:c.note});toast('کڕیار چالاک کرا')}closeModal();await renderCustomers()}catch(e){toast(e.message,'bad')}}; }
 
@@ -5240,6 +5339,7 @@
           for (const key of ['name','phone','email']) {
             const field=f.elements.namedItem(key);
             if(field && !field.value)field.value=q['customer_'+key] || '';
+            if(field?.value)field.closest('details')?.setAttribute('open','');
           }
         }
       }, 30);

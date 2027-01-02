@@ -511,13 +511,14 @@
   const ACTIVATE_ERRORS = {
     link_missing: 'لینکەکە تەواو نەکرایەوە. دووبارە لە نامەکەی WhatsApp ـەوە بیکەرەوە.',
     link_invalid: 'ئەم لینکە دروست نییە. بە تەواوی لە نامەکەی WhatsApp ـەوە بیکەرەوە، یان داوای لینکی نوێ لە ستاف بکە.',
-    link_used: 'ئەم لینکە پێشتر بەکارهاتووە. بە کۆدی GC و وشەی نهێنییەکەت بچۆ ژوورەوە.',
+    link_used: 'هەژمارەکەت پێشتر چالاک کراوە. بە کۆدی GC و وشەی نهێنییەکەت بچۆ ژوورەوە.',
     link_replaced: 'لینکێکی نوێترت بۆ نێردراوە؛ تەنها دوایین لینک کار دەکات.',
     link_expired: 'ماوەی ئەم لینکە تەواو بووە. داوای لینکی نوێ لە ستافی Globall Cloud بکە.',
     rate_limited: 'هەوڵی زۆرت داوە؛ تکایە 10 خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.',
     short_password: 'وشەی نهێنی دەبێت لانیکەم 12 پیت بێت.',
     long_password: 'وشەی نهێنی زۆر درێژە (زۆرترین 128 پیت).',
     weak_password: 'وشەیەکی نهێنیی بەهێزتر هەڵبژێرە: پیتی ئینگلیزی و ژمارە پێکەوە، و جیاواز لە کۆدی GC ـەکەت.',
+    known_password: 'ئەم وشەی نهێنییە زۆر بەکاردێت و بە ئاسانی دەدۆزرێتەوە. دوو وشەی جیاواز و چەند ژمارەیەک پێکەوە بنووسە.',
   };
   const activation = { token: '', gc: '' };
   function activationLabels() {
@@ -569,12 +570,28 @@
     byId('activateHelp').hidden = false;
     byId('authLead').hidden = true;
   };
-  const activationProblem = (status, code, submitting = false) => {
+  // Customers keep the WhatsApp message as their way to the site. A link that has nothing left to do opens the
+  // account where they are signed in, and after an activation it leads straight to the password.
+  const activationOver = async (code) => {
+    const { token } = activation;
+    const session = await sb.auth.getSession().then(({ data }) => data.session, () => null);
+    if (state.resetting || activation.token !== token || byId('activateForm').hidden) return;
+    if (session) {
+      activation.token = activation.gc = '';
+      history.replaceState(null, '', '#overview');
+      return enterApp(session);
+    }
+    if (code !== 'link_used') return activateStop(ACTIVATE_ERRORS[code]);
+    leaveActivation();
+    setMsg(byId('loginMsg'), ACTIVATE_ERRORS.link_used, 'success');
+    if (activation.gc) byId('loginPassword').focus();
+  };
+  const activationProblem = async (status, code, submitting = false) => {
     if (status === 429) return activateStop(ACTIVATE_ERRORS.rate_limited, true);
     if ((status === 404 || status === 410) && ['link_used','link_invalid','link_replaced','link_expired'].includes(code)) {
-      return activateStop(ACTIVATE_ERRORS[code]);
+      return activationOver(code);
     }
-    if (submitting && status === 400 && ['short_password','long_password','weak_password'].includes(code)) {
+    if (submitting && status === 400 && ['short_password','long_password','weak_password','known_password'].includes(code)) {
       setMsg(byId('activateMsg'), ACTIVATE_ERRORS[code], 'error');
       byId('activatePassword').focus();
       return;
@@ -608,12 +625,12 @@
     activationLabels();
     document.title = 'چالاککردنی هەژمار — Globall Cloud';
     setMsg(byId('activateMsg'), '');
-    if (!token) { activateStop(ACTIVATE_ERRORS.link_missing); return; }
     setMsg(byId('activateState'), 'لینکەکە دەپشکنرێت…');
+    if (!token) return activationOver('link_missing');
     try {
       const { confirmed, payload, status } = await activateCall({ action: 'peek', token });
       if (activation.token !== token || byId('activateForm').hidden) return;
-      if (!confirmed) return activationProblem(status, payload?.code);
+      if (!confirmed) return await activationProblem(status, payload?.code);
       activation.gc = payload.gc_code;
       byId('activateCode').value = activation.gc;
       byId('activateCode').size = activation.gc.length;
@@ -644,7 +661,7 @@
       byId('activateExit').disabled = true;
       const { confirmed, payload, status } = await activateCall({ action: 'set', token, password });
       if (activation.token !== token || byId('activateForm').hidden) return;
-      if (!confirmed || payload.gc_code !== activation.gc) return activationProblem(status, payload?.code, true);
+      if (!confirmed || payload.gc_code !== activation.gc) return await activationProblem(status, payload?.reason === 'known' ? 'known_password' : payload?.code, true);
       clearActivationPassword();
       activation.token = '';
       history.replaceState(null, '', '/');
@@ -899,7 +916,9 @@
       byId(id).textContent = value || '';
       byId(id).parentElement.hidden = !value;
     }
-    byId('pwUser').value = profile.email || code;
+    // The name under which a password manager keeps the new password: what the customer signs in with.
+    const login = state.session?.user?.email || '';
+    byId('pwUser').value = /@customers\.globall-cloud\.internal$/i.test(login) ? code : login || code;
   };
 
   const setCount = (key, value) => {
@@ -4129,6 +4148,8 @@
       await load({fresh:true});
     } catch (error) {
       setMsg(msg, error.message, 'error');
+      const field = { profile_phone: 'profPhone', profile_email: 'profEmail' }[error.payload?.code];
+      if (field) byId(field).focus();
     } finally {
       busy(button, false);
     }
@@ -4152,12 +4173,16 @@
       const profile = data().profile || {};
       const email = state.session?.user?.email || '';
       const identifier = profile.code && !/@/.test(email) ? profile.code : (email || profile.code || '');
-      try { await signIn(identifier, current); } catch { throw new Error('وشەی نهێنیی ئێستا هەڵەیە.'); }
+      try { await signIn(identifier, current); } catch (error) {
+        throw new Error([400, 401].includes(error.status) ? 'وشەی نهێنیی ئێستا هەڵەیە.' : friendlyLoginError(error));
+      }
       await callFn('account-self-password', { method: 'POST', body: { password: next }, auth: 'required' });
       form.reset();
       setMsg(msg, 'وشەی نهێنی گۆڕدرا.', 'success');
     } catch (error) {
-      setMsg(msg, error.message || 'گۆڕینی وشەی نهێنی سەرکەوتوو نەبوو.', 'error');
+      const refused = error.payload;
+      setMsg(msg, refused?.reason === 'known' ? ACTIVATE_ERRORS.known_password : ACTIVATE_ERRORS[refused?.code]
+        || (refused ? 'گۆڕینی وشەی نهێنی سەرکەوتوو نەبوو.' : error.message), 'error');
     } finally {
       busy(button, false);
     }
@@ -4634,6 +4659,8 @@
     syncSidebar(false);
     narrowMenu.addEventListener('change', () => closeSidebar(true));
     window.addEventListener('hashchange', () => {
+      // The WhatsApp link in a tab that shows the site already: only a fresh start reads it.
+      if (window.location.hash.startsWith('#activate=')) return window.location.reload();
       if (state.session) return showView(currentView());
       if (byId('authView').hidden || !byId('activateForm').hidden) return;
       const hash = window.location.hash;

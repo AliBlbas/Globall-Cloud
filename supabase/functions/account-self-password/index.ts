@@ -1,4 +1,5 @@
 import { assuredUser } from '../_shared/assured-user.ts'
+import { changeOwnLogin } from '../_shared/own-login.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const ALLOWED_ORIGINS = new Set([
@@ -29,10 +30,6 @@ function env(name: string) {
   return value
 }
 
-function text(value: unknown) {
-  return String(value ?? '').trim()
-}
-
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors(req) })
   if (req.method !== 'POST') return json(req, { error: 'Method not allowed' }, 405)
@@ -42,7 +39,8 @@ Deno.serve(async (req) => {
 
   try {
     const payload = (await req.json().catch(() => ({}))) as Record<string, unknown>
-    const password = text(payload.password)
+    // A password is never trimmed: the sign-in form sends what was typed.
+    const password = typeof payload.password === 'string' ? payload.password : ''
     if (password.length < 12) return json(req, { error: 'Password must be at least 12 characters.' }, 400)
     if (password.length > 128) return json(req, { error: 'Password is too long.' }, 400)
 
@@ -54,10 +52,12 @@ Deno.serve(async (req) => {
     const { data: userData, error: userError } = await assuredUser(req, client.auth.getUser())
     if (userError || !userData.user) return json(req, { error: 'Unauthorized' }, 401)
 
-    const { error } = await client.auth.updateUser({ password })
-    if (error) {
-      console.error('account-self-password error', error)
-      return json(req, { error: 'Password change was not completed.' }, 400)
+    const refused = await changeOwnLogin(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), auth, { password })
+    if (refused) {
+      console.error('account-self-password refused', refused.status, refused.code, refused.message)
+      if (refused.known) return json(req, { error: 'This password is well known and easy to guess. Choose another one.', code: 'weak_password', reason: 'known' }, 400)
+      if (refused.code === 'weak_password') return json(req, { error: 'Choose a stronger password.', code: 'weak_password' }, 400)
+      return json(req, { error: 'Password change was not completed.' }, refused.status < 500 ? 400 : 502)
     }
 
     return json(req, { ok: true, message: 'Password updated successfully.' })

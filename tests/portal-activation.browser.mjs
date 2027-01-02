@@ -39,6 +39,7 @@ try {
     if (reply==='wrong-gc') return route.fulfill({headers,json:{...identity,gc_code:'GC-900',session:sessionFor('customer')}});
     const status = {link_invalid:404,link_used:410,link_expired:410,link_replaced:410,
       rate_limited:429,weak_password:400,unavailable:503}[reply];
+    if (reply==='known') return route.fulfill({headers,status:400,json:{code:'weak_password',reason:'known'}});
     return route.fulfill({headers,status,json:{code:reply}});
   });
   const retry = page.locator('#activateRetry'), msg = page.locator('#activateMsg');
@@ -144,22 +145,43 @@ try {
   await send('weak_password');
   await page.locator('#activateSubmit:enabled').waitFor();
   assert.ok(await form.isVisible());
+  // Long enough, letters and digits, but known to everybody: the customer is told that, not the rules again.
+  await send('known');
+  for (const [lang,words] of Object.entries({ckb:/زۆر بەکاردێت/,ar:/شائعة/,en:/easy to guess/})) {
+    await setSiteLanguage(page,lang);
+    await page.waitForFunction(re=>new RegExp(re).test(document.querySelector('#activateMsg').textContent),words.source);
+  }
+  await page.locator('#activateSubmit:enabled').waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'activatePassword');
+  assert.ok(await form.isVisible());
   await send('incomplete');
   await retry.waitFor();
   assert.equal(await pwd.inputValue(),'');
   assert.ok(await form.isHidden());
   assert.ok(await page.locator('#loginPanel').isHidden());
   await noSecrets();
+  // A used link means that the account is active: the next step is the password, and it is asked for at once.
   reply = 'link_used';
   await retry.click();
-  await page.locator('#activateToLogin').waitFor();
+  await page.locator('#loginPanel').waitFor();
   assert.deepEqual(calls.slice(-3),['set','set','peek']);
-  assert.ok(await retry.isHidden());
-  await page.locator('#activateToLogin').click();
+  assert.ok(await page.locator('#activateForm').isHidden());
   assert.equal(await page.locator('#loginId').inputValue(),identity.gc_code);
   assert.equal(await page.locator('#loginPassword').inputValue(),'');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'loginPassword');
   assert.equal(new URL(page.url()).hash,'');
-  for (const mode of ['link_expired','link_invalid','link_replaced','link_used']) {
+  await page.goto('about:blank');
+  await page.goto('/#activate=' + token);
+  await page.locator('#loginPanel').waitFor();
+  assert.ok(await page.locator('#activateForm').isHidden());
+  assert.equal(await page.locator('#loginId').inputValue(),'','a used link does not tell whose it was');
+  assert.match(await page.locator('#loginMsg').getAttribute('class'),/is-success/,'nothing went wrong');
+  for (const [lang,words] of Object.entries({ckb:/چالاک کراوە.*GC/,ar:/مفعّل.*GC/,en:/already active.*GC/})) {
+    await setSiteLanguage(page,lang);
+    await page.waitForFunction(re=>new RegExp(re).test(document.querySelector('#loginMsg').textContent),words.source);
+    assert.ok(await page.locator('#loginHelp').isVisible(),'a forgotten password has its button here');
+  }
+  for (const mode of ['link_expired','link_invalid','link_replaced']) {
     await open(mode);
     assert.ok(await retry.isHidden() && await form.isHidden());
     assert.ok((await msg.innerText()).length>10);
@@ -203,8 +225,75 @@ try {
   assert.deepEqual(errors,[]);
   await context.close();
   console.log('Portal activation passed: two-step recovery, redaction, link states, three languages and sign-in.');
+  await signedInAlready();
   await signIn();
 } finally { await browser.close(); }
+
+// Customers keep the WhatsApp message as their way to the site and open the link again and again.
+async function signedInAlready() {
+  const context = await browser.newContext({baseURL, viewport:{width:390,height:844}, isMobile:true, hasTouch:true,
+    serviceWorkers:'block', reducedMotion:'reduce'});
+  await context.route('**/*',onlySiteGet(baseURL));
+  await context.routeWebSocket('**/*',()=>{});
+  await context.addInitScript(session=>{
+    if (!location.protocol.startsWith('http') || localStorage.getItem('test-signed-in')) return;
+    localStorage.setItem('test-signed-in','true');
+    localStorage.setItem('sb-ahslifnthiwfkmaswjno-auth-token',JSON.stringify(session));
+  },sessionFor('customer'));
+  const page = await context.newPage(), errors = [], calls = [];
+  page.setDefaultTimeout(12000);
+  page.on('pageerror', err => errors.push(err.message));
+  await installMocks(page,{role:'customer'});
+  let reply = 'link_used';
+  await page.route('**/functions/v1/customer-activate',route=>{
+    if (route.request().method()==='OPTIONS') return route.fallback();
+    calls.push(route.request().postDataJSON().action);
+    if (reply==='offline') return route.abort('failed');
+    if (reply==='ok') return route.fulfill({headers,json:identity});
+    return route.fulfill({headers,status:reply==='link_invalid'?404:410,json:{code:reply}});
+  });
+  const app = page.locator('#appView'), account = async why => {
+    await app.waitFor();
+    assert.ok(await page.locator('#authView').isHidden(),why);
+    assert.equal(new URL(page.url()).hash,'#overview',why);
+    assert.equal(await page.evaluate(t=>[document.documentElement.outerHTML,JSON.stringify(history.state),
+      JSON.stringify(sessionStorage),JSON.stringify(localStorage)].some(v=>v.includes(t)),token),false,why+': the link is kept nowhere');
+  };
+  for (const mode of ['link_used','link_expired','link_replaced','link_invalid','short']) {
+    reply = mode;
+    calls.length = 0;
+    await page.goto('about:blank');
+    await page.goto('/#activate=' + (mode==='short' ? 'short' : token));
+    await account(mode+' opens the account without asking for the password again');
+    assert.deepEqual(calls,mode==='short' ? [] : ['peek'],mode);
+  }
+  // The same link in the tab that shows the account already.
+  reply = 'link_used';
+  calls.length = 0;
+  const checked = page.waitForRequest(request=>request.url().includes('customer-activate') && request.method()==='POST');
+  await page.evaluate(t=>{location.hash='#activate='+t;},token);
+  await checked;
+  await account('the same tab');
+  assert.deepEqual(calls,['peek']);
+  // A link that still works, or that could not be checked, is not pushed aside by the open account.
+  reply = 'ok';
+  await page.goto('about:blank');
+  await page.goto('/#activate=' + token);
+  await page.locator('#activateFields').waitFor();
+  assert.equal(await page.locator('#activateCode').inputValue(),identity.gc_code);
+  assert.ok(await app.isHidden());
+  reply = 'offline';
+  await page.goto('about:blank');
+  await page.goto('/#activate=' + token);
+  await page.locator('#activateRetry').waitFor();
+  assert.ok(await app.isHidden());
+  reply = 'link_used';
+  await page.locator('#activateRetry').click();
+  await account('checked at the second try');
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log('A customer who is signed in goes from the WhatsApp link straight to the account.');
+}
 
 async function signIn() {
   const context = await browser.newContext({baseURL, viewport:{width:390,height:844}, isMobile:true, hasTouch:true,

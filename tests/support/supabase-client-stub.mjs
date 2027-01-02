@@ -1,7 +1,8 @@
 export const fixtures = {}
 async function createLogin(op, attrs) {
   (fixtures.__authAdmin ??= []).push({ op, attrs })
-  const error = fixtures.__authAdminError
+  // fixtures.__authAdminErrors = [error | null, ...] answers that many creations, in order.
+  const error = fixtures.__authAdminErrors?.length ? fixtures.__authAdminErrors.shift() : fixtures.__authAdminError
   if (error) return { data: { user: null }, error: typeof error === 'string' ? { message: error } : error }
   const id = 'auth-' + (fixtures.__authCreated = (fixtures.__authCreated ?? 0) + 1)
   const user = { id, email: attrs.email }
@@ -16,8 +17,11 @@ export function createClient(url, key) {
     auth: { getUser: async () => {
       const t = globalThis.__token
       if (!t) return { data: { user: null }, error: { message: 'no' } }
-      return { data: { user: { id: t, email: t + '@x.test' } }, error: null }
+      // fixtures.__me adds what the signed-in person's login holds (email, phone, user_metadata).
+      return { data: { user: { id: t, email: t + '@x.test', ...fixtures.__me } }, error: null }
     },
+      // As in supabase-js: without a session that the client stored itself, nothing is sent to Auth.
+      updateUser: async () => ({ data: { user: null }, error: { name: 'AuthSessionMissingError', status: 400, message: 'Auth session missing!' } }),
       // Password sign-in (anon client): records the attempt; fixtures.__signInError makes it fail.
       signInWithPassword: async ({ email, password }) => { (fixtures.__signIns ??= []).push({ email, password }); return fixtures.__signInError ? { data: { session: null, user: null }, error: { message: fixtures.__signInError } } : { data: { session: { access_token: 'at:' + email, refresh_token: 'rt:' + email, expires_in: 3600, expires_at: 4102444800, token_type: 'bearer' }, user: { email } }, error: null } },
       // Service-role Auth admin calls are recorded; fixtures.__authUsers holds the users getUserById can find.
@@ -29,7 +33,7 @@ export function createClient(url, key) {
         getUserById: async (id) => { (fixtures.__authAdmin ??= []).push({ op: 'get', id }); const user = (fixtures.__authUsers ?? {})[id]; return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: 'User not found' } } },
         // One page of all Auth users, as in the real answer (last_sign_in_at is absent before the first sign-in).
         listUsers: async ({ page = 1, perPage = 50 } = {}) => { (fixtures.__authAdmin ??= []).push({ op: 'list', page }); return fixtures.__authAdminError ? { data: { users: [] }, error: { message: fixtures.__authAdminError } } : { data: { users: Object.values(fixtures.__authUsers ?? {}).slice((page - 1) * perPage, page * perPage) }, error: null } },
-        updateUserById: async (id, attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'update', id, attrs }); return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: { user: { id, ...attrs } }, error: null } },
+        updateUserById: async (id, attrs) => { (fixtures.__authAdmin ??= []).push({ op: 'update', id, attrs }); const e = fixtures.__authAdminErrors?.length ? fixtures.__authAdminErrors.shift() : null; if (e) return { data: null, error: e }; return fixtures.__authAdminError ? { data: null, error: { message: fixtures.__authAdminError } } : { data: { user: { id, ...attrs } }, error: null } },
       },
     },
     // Echo the RPC arguments so tests can assert what was sent; a replayed idempotency key is not simulated here.
