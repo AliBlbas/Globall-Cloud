@@ -77,7 +77,7 @@ select fixture.denied('select fixture.collect_market(981,991,1690)','cargo_payme
 select fixture.check_ok((select count(*)=1 and min(fx_iqd_per_usd)=1687.50 from public.cargo_payments where request_id in (fixture.id(981),fixture.id(982))),'only the original market payment was written');
 -- The cash book calls a load بار, the word staff and customers use. What is already in the book keeps its text.
 reset role;
-\ir ../supabase/migrations/20270102010100_cash_book_word_for_load.sql
+\ir ../supabase/migrations/20270102031116_cash_book_word_for_load.sql
 set local role authenticated;
 select fixture.denied('select public.cargo_void_payment_v1(fixture.id(1),fixture.id(4),''x'')','42501','a signed in customer still cannot void a payment');
 select fixture.denied('select public.cargo_record_payment_v1(''x'',null,null,''x'',null,''USD'',1,null,''cash'',null,null,null)','42501','or record one');

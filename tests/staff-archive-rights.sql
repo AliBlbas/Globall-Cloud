@@ -8,7 +8,7 @@ grant select on public.shipment_invoices to service_role;
 insert into public.shipments(id,customer_gc_code,status) values(fixture.id(91),'GC-340','delivered'),(fixture.id(92),'GC-340','delivered');
 insert into public.shipment_invoices(id,shipment_id,total,paid_total,status) values(fixture.id(81),fixture.id(91)::text,100,0,'issued');
 
-\ir ../supabase/migrations/20270102010000_staff_archive_and_invoice_rights.sql
+\ir ../supabase/migrations/20270102031102_staff_archive_and_invoice_rights.sql
 
 set local role service_role;
 insert into public.shipments(id,customer_gc_code,status) values(fixture.id(93),'GC-370','received_origin'),(fixture.id(94),'GC-370','received_origin');
