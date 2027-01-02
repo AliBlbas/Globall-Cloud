@@ -133,6 +133,24 @@ try {
     console.log('✓ one tap: question, phone, consent and a first alert; known after a reload; one tap switches it off');
   }
 
+  // --- The server answers while the finger is on the button ---------------------------------------------------------
+  {
+    const run = await portal(), { page, root, on, off, account } = run;
+    await on.waitFor();
+    await run.read();
+    let release; account.hold = new Promise(resolve => { release = resolve; });
+    await page.reload();
+    await on.waitFor();
+    const pressed = await on.elementHandle();
+    await page.locator('#deviceAlerts[aria-busy]').waitFor();
+    release(); account.hold = null;
+    await run.read();
+    assert.equal(await pressed.evaluate(button => button.isConnected), true, 'the button under the finger stays the same one, so the tap counts');
+    await pressed.evaluate(button => button.click());
+    await off.waitFor();
+    await done(run);
+  }
+
   // --- Two taps, a refusal and a server that does not answer --------------------------------------------------------
   {
     const run = await portal(), { page, on, off, log, consents } = run;

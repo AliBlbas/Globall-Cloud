@@ -129,7 +129,7 @@
 
   /* The card in the settings */
   function card(root,link){
-    let settings=null,busy=false,turn=0,message='';
+    let settings=null,busy=false,turn=0,message='',drawn='';
     const others=()=>(settings?.devices||[]).filter(phone=>!phone.local);
     function draw(){
       if(!link.active())return;
@@ -138,7 +138,7 @@
       const held=root.contains(document.activeElement),open=root.querySelector('details')?.open;
       const until=settings?.devices.find(phone=>phone.local)?.expires||read(NOTE).split(' ')[1];
       root.lang=language();root.dir=en?'ltr':'rtl';
-      root.innerHTML='<header class="card-head"><h3>'+t('title')+'</h3>'+(here==='on'?'<span class="pill ok">'+t('on')+'</span>':'')+'</header>'+
+      const html='<header class="card-head"><h3>'+t('title')+'</h3>'+(here==='on'?'<span class="pill ok">'+t('on')+'</span>':'')+'</header>'+
         '<p>'+t('why')+'</p>'+
         (note==='install'?'<div class="alerts-note" data-alerts-note="install"><strong>'+t('install')+'</strong><ol><li>'+t('step1')+'</li><li>'+t('step2')+'</li><li>'+t('step3')+'</li></ol></div>'
           :note?'<p class="alerts-note" data-alerts-note="'+note+'">'+t(note==='blocked'&&iPhone()?'blockedApp':note)+'</p>':'')+
@@ -148,6 +148,9 @@
         (others().length?'<details'+(open?' open':'')+'><summary>'+t('others')+' <bdi dir="ltr">('+others().length+')</bdi></summary>'+
           others().map((phone,i)=>'<div class="alerts-row"><span>'+known(phone.language)+' · '+t('since')+' <bdi dir="ltr">'+day(phone.since)+'</bdi></span>'+
             '<button type="button" class="btn sm" data-alerts-stop="'+i+'">'+t('turnOff')+'</button></div>').join('')+'</details>':'');
+      // An answer that changes nothing leaves the card alone: a tap is lost when its button is replaced under the finger.
+      if(html===drawn&&root.firstChild)return;
+      root.innerHTML=drawn=html;
       root.querySelector('[role=status]').classList.toggle('is-success',message==='done');
       if(held)(root.querySelector('[data-alerts-on],[data-alerts-off]')||root).focus({preventScroll:true});
     }
