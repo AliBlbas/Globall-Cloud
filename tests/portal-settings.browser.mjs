@@ -83,9 +83,9 @@ try {
     // The password row keeps its own rules.
     await row(page, 'passwordFold').click();
     await page.locator('#pwCurrent').fill('old-password-1');
-    await page.locator('#pwNew').fill('short');
+    await page.locator('#pwNew').fill('hawler7');
     await page.locator('#passwordForm button[type=submit]').click();
-    await page.locator('#passwordMsg.is-error').filter({ hasText: '12' }).waitFor();
+    await page.locator('#passwordMsg.is-error').filter({ hasText: /\b8\b/ }).waitFor();
     // The account service needs an English letter and a digit too. The page asks for the missing one before it sends.
     for (const [next, missing] of [['only-english-letters', '(123)'], ['123456789012', '(abc)']]) {
       await page.locator('#pwNew').fill(next);
@@ -101,6 +101,19 @@ try {
     await page.locator('#passwordForm button[type=submit]').click();
     await page.locator('#passwordMsg.is-error').filter({ hasText: 'دوو وشەی جیاواز' }).waitFor();
     assert.deepEqual(await fits(page), []);
+    // Eight characters are enough, and they are sent as typed.
+    const sent = [];
+    await page.unroute('**/functions/v1/account-self-password');
+    await page.route('**/functions/v1/account-self-password', route => {
+      if (route.request().method() === 'OPTIONS') return route.fallback();
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { ok: true, message: 'Password updated successfully.' } });
+    });
+    await page.locator('#pwNew').fill('hawler27');
+    await page.locator('#pwConfirm').fill('hawler27');
+    await page.locator('#passwordForm button[type=submit]').click();
+    await page.locator('#passwordMsg:not(.is-error)').filter({ hasText: 'وشەی نهێنی' }).waitFor();
+    assert.deepEqual(sent, [{ password: 'hawler27' }]);
     await done(run);
     console.log('✓ the alert card, three rows and the account fit one screen; a row shows what is saved and opens in place');
   }

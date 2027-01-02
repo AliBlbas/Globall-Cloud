@@ -3368,9 +3368,21 @@ fixtures.staff = savedStaff
     r = await post(pw, 'account-self-password', { password:'welcome123456' })
     ok('own password: ' + what + ' is not called changed', r.status === status && r.body.ok === undefined && r.body.reason === reason && !/Database|abc/.test(r.body.error), JSON.stringify(r))
   }
+  for (const [what, password, refused] of [['7 characters','hawler7',/at least 8 characters/],['the own GC code',' GC-700 ',/GC code/]]) {
+    reset()
+    r = await post(pw, 'account-self-password', { password })
+    ok('own password: ' + what + ' is refused before Auth is asked', r.status === 400 && refused.test(r.body.error) && !asked.length, JSON.stringify(r))
+  }
   reset()
-  r = await post(pw, 'account-self-password', { password:'short' })
-  ok('own password: a short one is refused before Auth is asked', r.status === 400 && !asked.length, JSON.stringify(r))
+  r = await post(pw, 'account-self-password', { password:'hawler27' })
+  ok('own password: 8 characters are enough for a customer', r.status === 200 && asked.length === 1 && asked[0].body.password === 'hawler27', JSON.stringify([r, asked]))
+  // The same address answers a staff login too. There the 12 characters stay.
+  const asStaff = (password) => call(pw, 'super_admin', 'account-self-password', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ password }) })
+  reset({}, { email:'owner@example.test' })
+  r = await asStaff('hawler27abc')
+  ok('own password: a staff login still needs 12', r.status === 400 && /at least 12 characters/.test(r.body.error) && !asked.length, JSON.stringify(r))
+  r = await asStaff('hawler27abcd')
+  ok('own password: and takes 12', r.status === 200 && asked.length === 1, JSON.stringify([r, asked]))
 
   globalThis.fetch = realFetch; console.error = realError; delete fixtures.__me
   fixtures.customer_directory = savedDir; fixtures.__writes = []; fixtures.__authAdmin = []; fixtures.__rpc = []
@@ -3618,6 +3630,7 @@ fixtures.staff = savedStaff
       [{id:'old-login'},'staff_fields',400], [{auth_user_id:'old-login'},'staff_fields',400], [{role:'super_admin'},'staff_fields',400],
       [{branch:'other'},'staff_fields',400], [{email:'not-an-email'},'staff_email_invalid',400],
       [{send_invite:false,password:'short'},'staff_password',422],
+      [{send_invite:false,password:'hawler27abc'},'staff_password',422],
     ]) {
       r=await add(fields)
       ok('reject invalid staff data before creating a login '+Object.keys(fields)[0],r.status===status && r.body.code===code)
@@ -3745,9 +3758,10 @@ fixtures.staff = savedStaff
       const other = await create({ name:'Rebin' }, { customers: made(2) })
       ok('another name is no second try', other.status===200 && wrote('insert')[0]?.v.gc_code==='GC-1172', JSON.stringify(other))
     }
-    for (const password of ['short1','abcdefghijkl','123456789012']) {
+    // A customer's password: 8 characters, with an English letter and a digit. A staff login keeps 12.
+    for (const password of ['hawler7','abcdefgh','12345678']) {
       const r = await create({ password })
-      ok('a password that the login refuses is sent back before anything is saved: '+password, r.status===400 && r.body.field==='password' && /12/.test(r.body.error) && untouched(), JSON.stringify(r))
+      ok('a password that the login refuses is sent back before anything is saved: '+password, r.status===400 && r.body.field==='password' && /at least 8 characters/.test(r.body.error) && untouched(), JSON.stringify(r))
     }
     for (const [field, value] of [['email','hemin@example'],['whatsapp_phone','0770 76'],['whatsapp_group_id','two words']]) {
       const r = await create({ [field]: value })
@@ -3764,8 +3778,10 @@ fixtures.staff = savedStaff
       ok('the automatic password always has letters and digits', r.status===200 && drawn>1 && /[A-Za-z]/.test(r.body.temporary_password) && /[0-9]/.test(r.body.temporary_password) && r.body.temporary_password.length===16, JSON.stringify([drawn, r.body.temporary_password]))
     }
     {
-      const r = await create({ password:'Hawler2027abc' })
-      ok('a good password is used as typed', r.status===200 && r.body.temporary_password==='Hawler2027abc', JSON.stringify(r))
+      for (const password of ['hawler27','Hawler2027abc']) {
+        const r = await create({ password })
+        ok('a good password is used as typed: '+password, r.status===200 && r.body.temporary_password===password, JSON.stringify(r))
+      }
       const wa = await create({ phone:'0750 123 4567', phone2:'0751 222 3344', whatsapp_phone:'0770 765 4321' })
       ok('the other numbers may be typed the same way', wa.status===200 && wrote('insert')[0]?.v.whatsapp_phone==='+9647707654321' && wrote('insert')[0].v.phone2==='+9647512223344', JSON.stringify([wa, fixtures.__writes]))
       fixtures.__insertErrors = { customer_directory: [{ code:'P0001', details:null, hint:null, message:'Customer code must match GC-<number>' }] }
@@ -3794,12 +3810,16 @@ fixtures.staff = savedStaff
       ok('an older number that cannot be read does not stop other changes', old.status===200 && wrote('update')[0]?.v.city==='Koya' && wrote('update')[0].v.phone===note && !('phone' in (fixtures.__authAdmin.find(a => a.op==='update')?.attrs ?? {})), JSON.stringify([old, fixtures.__authAdmin]))
       const wrong = await ask('update', { id:'c-1170', phone:'0770 765 43', city:'Koya' }, { customers: linked })
       ok('a new number that is not complete is sent back before anything is saved', wrong.status===400 && /0750 123 4567/.test(wrong.body.error) && !wrote('update').length && !fixtures.__authAdmin.some(a => a.op==='update'), JSON.stringify([wrong, fixtures.__writes]))
-      for (const [what, password] of [['changed','abcdefghijkl'],['changed','short1']]) {
+      for (const [what, password] of [['changed','abcdefgh'],['changed','hawler7']]) {
         const weak = await ask('update', { id:'c-1170', password }, { customers: linked })
         ok('a password that the login refuses is not '+what+': '+password, weak.status===400 && weak.body.field==='password' && untouched(), JSON.stringify([weak, fixtures.__authAdmin]))
         const bound = await ask('bind', { id:'c-1170', identity_verified:true, confirmed_gc_code:'GC-1170', password })
         ok('nor given to an account: '+password, bound.status===400 && bound.body.field==='password' && !wrote('update').length && !fixtures.__authAdmin.some(a => a.op==='create'), JSON.stringify([bound, fixtures.__authAdmin]))
       }
+      const short = await ask('update', { id:'c-1170', password:'hawler27' }, { customers: linked })
+      ok('8 characters are enough for a change', short.status===200 && fixtures.__authAdmin.find(a => a.op==='update')?.attrs.password==='hawler27', JSON.stringify([short, fixtures.__authAdmin]))
+      const given = await ask('bind', { id:'c-1170', identity_verified:true, confirmed_gc_code:'GC-1170', password:'hawler27' })
+      ok('and for a new account', given.status===200 && fixtures.__authAdmin.find(a => a.op==='create')?.attrs.password==='hawler27', JSON.stringify([given, fixtures.__authAdmin]))
       // A password that is long enough but stands in the list of leaked ones.
       for (const [what, action, more, customers] of [['a change','update',{ id:'c-1170' },linked],['a new account','bind',{ id:'c-1170', identity_verified:true, confirmed_gc_code:'GC-1170' },undefined],
         ['a new customer','create',{ name:'Hemin', city:'Erbil' },undefined]]) {
@@ -4025,10 +4045,10 @@ fixtures.staff = savedStaff
   ok('invite creates the account only where missing, with a GC login email', inv2.created_account === true && inv3.created_account === false
     && fixtures.__authAdmin.filter((a) => a.op === 'create').length === 1 && fixtures.__authAdmin.find((a) => a.op === 'create').attrs.email === 'gc-502@customers.globall-cloud.internal')
   const linkRows = (fixtures.__writes || []).filter((w) => w.table === 'customer_activation_links' && w.op === 'insert').map((w) => w.v)
-  ok('only the SHA-256 of each link is stored, with the phone and a 7-day expiry', linkRows.length === 2
+  ok('only the SHA-256 of each link is stored, with the phone and a 30-day expiry', linkRows.length === 2 && r.body.expires_in_days === 30
     && linkRows.some((l) => l.token_hash === sha(tokenOf(inv2)) && l.phone === '+9647501234567' && l.auth_user_id === 'auth-1')
     && linkRows.some((l) => l.token_hash === sha(tokenOf(inv3)) && l.auth_user_id === 'u503')
-    && linkRows.every((l) => Math.abs(Date.parse(l.expires_at) - Date.parse(l.created_at) - 7 * 86400000) < 5000), JSON.stringify(linkRows))
+    && linkRows.every((l) => Date.parse(l.expires_at) - Date.parse(l.created_at) === 30 * 86400000), JSON.stringify(linkRows))
   const everything = JSON.stringify(fixtures.__writes)
   ok('no link token is written anywhere', ![inv2, inv3].some((x) => everything.includes(tokenOf(x))))
   const audit = (fixtures.__writes || []).filter((w) => w.table === 'staff_activity_log').map((w) => ({ ...w.v, details: JSON.parse(w.v.details || 'null') }))
@@ -4225,8 +4245,11 @@ fixtures.staff = savedStaff
   }
   r = await post({ action:'peek', token:'short' })
   ok('a malformed token is refused before any lookup', r.status === 404 && r.body.code === 'link_invalid')
-  r = await post({ action:'set', token:T('a'), password:'short' })
-  ok('set refuses a short password and keeps the link', r.status === 400 && r.body.code === 'short_password' && !(fixtures.__writes || []).length)
+  r = await post({ action:'set', token:T('a'), password:'hawler7' })
+  ok('set refuses 7 characters and keeps the link', r.status === 400 && r.body.code === 'short_password' && /at least 8 characters/.test(r.body.error) && !(fixtures.__writes || []).length, JSON.stringify(r))
+  r = await post({ action:'set', token:T('a'), password:'hawler27' })
+  ok('set accepts 8 characters', r.status === 200 && r.body.ok === true && fixtures.__authAdmin.find((a) => a.op === 'update')?.attrs.password === 'hawler27', JSON.stringify(r))
+  reset()
   r = await post({ action:'set', token:T('a'), password:'x'.repeat(129) })
   ok('set refuses a password over 128 characters', r.status === 400 && r.body.code === 'long_password')
   r = await post({ action:'set', token:T('a'), password:'  gc-700     ' })

@@ -123,17 +123,17 @@ async function refused() {
   assert.equal(await marked(), 'gc_code');
   await field('gc_code').fill('');
   await card('#customerForm summary').click();
-  await field('password').fill('abcdefghijkl');
+  await field('password').fill('abcdefgh');
   // A closed fold never hides the field that has to be corrected.
   await card('#customerForm summary').click();
   await save().click();
-  await problem('وشەی نهێنی لانیکەم 12 پیتی دەوێت');
+  await problem('وشەی نهێنی لانیکەم 8 پیتی دەوێت');
   assert.equal(await marked(), 'password');
   assert.ok(await field('password').isVisible());
   assert.equal(list.length, 3, 'nothing was saved until now');
-  await field('password').fill('Hawler2027abc');
+  await field('password').fill('hawler27');
   await save().click();
-  assert.deepEqual(await access(), {code: 'GC-1171', password: 'Hawler2027abc'});
+  assert.deepEqual(await access(), {code: 'GC-1171', password: 'hawler27'});
   assert.equal(list[0].city, 'Koya');
   await finish();
   console.log('What is wrong is said in the form, next to everything that was typed');

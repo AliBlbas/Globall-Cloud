@@ -26,7 +26,7 @@ The Customers module now provides:
 4. Select **Edit** to change name, phone, email, city, delivery location, note, and active state.
 5. To disable access, choose **Deactivate**. This archives the customer account and writes an audit event.
 6. To restore access, open the inactive customer and choose **Activate**.
-7. To change or create the customer's login credential, use **New password** with at least 12 characters and save. The action is sent through the protected `account-admin` function.
+7. To change or create the customer's login credential, use **New password** with at least 8 characters and save. The action is sent through the protected `account-admin` function.
 8. Use **QR** to print or scan the customer's GC identity.
 
 ## Permission model

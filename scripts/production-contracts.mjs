@@ -162,7 +162,7 @@ const portalChecks = [
   ['notifications keep the detailed body line breaks and show the linked receipt photos', portal.includes('Array.isArray(item.receipt_photos) ? item.receipt_photos : []') && portal.includes(".replace(/\\\\n/g, '\\n')") && portalCss.includes('.row-item .body { white-space: pre-line;')],
   ['documents open through the JWT-protected document-access endpoint', portal.includes("callFn('document-access'") && /^\[functions\.document-access\][\s\S]*?verify_jwt\s*=\s*true/m.test(config)],
   ['online payment uses payment-checkout with an idempotency key', portal.includes("callFn('payment-checkout'") && portal.includes("'x-idempotency-key'")],
-  ['password change re-authenticates first and enforces 12 characters', portal.includes("callFn('account-self-password'") && /length\s*<\s*12/.test(portal)],
+  ['password change re-authenticates first and enforces 8 characters', portal.includes("callFn('account-self-password'") && portal.includes('const ACTIVATE_MIN = 8;') && /next\.length\s*<\s*ACTIVATE_MIN/.test(portal)],
   ['old portal hashes (#shipmentsSection, #newRequest, #payments, #support) still open the right view', portal.includes("shipmentsSection: 'shipments'") && portal.includes("newRequest: 'requests'") && portal.includes("payments: 'finance'") && portal.includes("support: 'messages'")],
   ['WhatsApp support uses the approved number', portalHtml.includes('https://wa.me/9647507577137')],
   ['portal is responsive, supports dark mode and respects reduced motion', portalCss.includes(':root[data-theme="dark"]') && portalCss.includes('@media (max-width: 760px)') && portalCss.includes('prefers-reduced-motion')],

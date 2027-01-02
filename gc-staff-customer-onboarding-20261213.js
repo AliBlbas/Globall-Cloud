@@ -2,7 +2,7 @@
  *
  *   Accounts: the customers who have goods and never used an account, one button
  *     each. The server creates the portal account where missing and a single-use
- *     activation link (7 days); WhatsApp opens with the message ready.
+ *     activation link (30 days); WhatsApp opens with the message ready.
  *   Phone import: an Excel/CSV file or a pasted list of GC code + mobile is
  *     previewed by the server, then saved to the customers that have no phone
  *     (or, when asked, replaces a different one).
@@ -225,10 +225,14 @@
       const gc = cellText(r[cols.gcCol]);
       const phone = cellText(r[cols.phoneCol]);
       if (!gc && !phone) return;
+      if (cols.phoneCol >= 0 && !phone) return;
       rows.push({ line: r.lineNumber || i + 1, gc_code: gc, phone });
     });
     return rows;
   }
+  // A code whose number is not written yet: nothing to save, and no mistake. The page only says how many there are.
+  const unfilledRows = (grid, cols) => cols.gcCol < 0 || cols.phoneCol < 0 ? 0 :
+    grid.filter((r, i) => !(cols.hasHeader && i === 0) && cellText(r[cols.gcCol]) && !cellText(r[cols.phoneCol])).length;
 
   function loadXlsx() {
     if (window.XLSX?.read) return Promise.resolve(window.XLSX);
@@ -402,6 +406,7 @@
         '<label class="gco-check"><input type="checkbox" data-gco-overwrite> ئەگەر کڕیار ژمارەیەکی تری هەبوو، بە ژمارەی نوێ بیگۆڕە</label>' +
         '<div class="gco-actions"><button type="button" class="btn primary" data-gco-preview>پشکنینی لیست</button><span class="muted gco-count" data-gco-count></span></div>' +
         '<p class="muted gco-count" data-gco-read hidden></p>' +
+        '<p class="muted gco-count" data-gco-unfilled hidden></p>' +
       '</section>' +
       '<section class="gco-result" data-gco-result aria-live="polite"></section>');
 
@@ -411,7 +416,7 @@
     let sent = null;
     let fileVersion = 0;
     const current = watchOperator(m, () => {
-      if (current() && !P.saving) drawResult();
+      if (current() && !P.saving) { updateCount(); drawResult(); }
     }, () => {
       fileVersion++;
       P.revision++;
@@ -435,7 +440,10 @@
 
     // The rows of the list and, for a pasted table, the columns they were read from.
     const currentList = () => {
-      if (P.source === 'file' && P.sheets.length && P.cols) return { rows: gridToRows(P.sheets[P.sheet].grid, P.cols) };
+      if (P.source === 'file' && P.sheets.length && P.cols) {
+        const grid = P.sheets[P.sheet].grid;
+        return { rows: gridToRows(grid, P.cols), unfilled: unfilledRows(grid, P.cols) };
+      }
       const text = paste.value;
       if (!text.trim()) return { rows: [] };
       // Mixed delimiters are common when typing a list. Only treat it as
@@ -443,17 +451,21 @@
       if (text.includes('\t') && (text.includes('"') || text.split(/\r?\n/).every(l => !l.trim() || l.includes('\t')))) {
         const grid = splitDelimited(text, '\t');
         const cols = guessColumns(grid);
-        if (cols.gcCol >= 0 && cols.phoneCol >= 0) return { rows: gridToRows(grid, cols), first: grid[cols.hasHeader ? 1 : 0] || [], cols };
+        if (cols.gcCol >= 0 && cols.phoneCol >= 0) return { rows: gridToRows(grid, cols), unfilled: unfilledRows(grid, cols), first: grid[cols.hasHeader ? 1 : 0] || [], cols };
       }
       return { rows: linesToRows(text) };
     };
     const updateCount = () => {
-      const read = $('[data-gco-read]');
-      read.hidden = true;
+      const read = $('[data-gco-read]'), unfilled = $('[data-gco-unfilled]');
+      read.hidden = unfilled.hidden = true;
       let list;
       try { list = currentList(); }
       catch (err) { $('[data-gco-count]').textContent = err.message; return; }
       const n = list.rows.length;
+      if (list.unfilled) {
+        unfilled.textContent = invitationText('unfilled').replace('{n}', num(list.unfilled));
+        unfilled.hidden = false;
+      }
       if (list.cols && n) {
         const column = (title, j) => '<span>' + title + '</span> <bdi translate="no">' + (j + 1) + ': ' + esc(cellText(list.first[j]).slice(0, 40)) + '</bdi>';
         read.innerHTML = column('ستوونی GC', list.cols.gcCol) + ' · ' + column('ستوونی مۆبایل', list.cols.phoneCol);
@@ -845,6 +857,7 @@
     preferred: ['ژمارەی واتساپ جیاوازە و ناگۆڕێت.', 'رقم واتساب مختلف وسيبقى كما هو.', 'The separate WhatsApp number stays unchanged.'],
     phoneConfirm: ['هەموو ژمارە پشکنراوە گونجاوەکان پاشەکەوت بکرێن؟', 'حفظ كل الأرقام الصالحة في القائمة المراجَعة؟', 'Save all eligible numbers in the reviewed list?'],
     phoneTotals: ['نوێ {add}، گۆڕین {replace}، ڕیز بە ژمارەی هاوبەش {shared}', 'جديد {add}، استبدال {replace}، صفوف برقم مشترك {shared}', 'New {add}, replacements {replace}, rows with shared numbers {shared}'],
+    unfilled: ['{n} دێڕ ژمارەی تێدا نەنووسراوە و وەرناگیرێت.', 'عدد الصفوف بلا رقم: {n}. لن تُقرأ.', 'Rows without a number: {n}. They are left out.'],
     phoneIssue: ['هەندێک ژمارە پاشەکەوت نەکران. ئەنجامەکان بپشکنە.', 'لم تُحفظ بعض الأرقام. راجع النتائج.', 'Some numbers were not saved. Check the results.'],
     status: ['دۆخی بانگهێشت', 'حالة الدعوة', 'Invitation status'],
     check: ['پێویستی بە پشکنینە', 'بحاجة إلى مراجعة', 'Needs review'],
@@ -861,7 +874,7 @@
     reviewHint: ['پێش دروستکردنی بەستەر، کۆدی GC و ژمارەی هەر کڕیارێک بپشکنە و دڵنیا بە کە ڕازییە بانگهێشت بکرێت.',
       'تحقق من رمز GC ورقم الهاتف وموافقة كل عميل قبل إنشاء الروابط.',
       'Check each GC code, phone number and customer’s consent before creating links.'],
-    lifetime: ['بەستەری یەکجارە بۆ {n} ڕۆژ.', 'رابط لمرة واحدة صالح لمدة {n} أيام.', 'Single-use link valid for {n} days.'],
+    lifetime: ['بەستەری یەکجارە بۆ {n} ڕۆژ.', 'رابط لمرة واحدة صالح لمدة {n} يوماً.', 'Single-use link valid for {n} days.'],
     readyHint: ['تەنها کڕیارانی ئامادەی ئەم لاپەڕەیە بەکۆمەڵ هەڵدەبژێردرێن. هیچ نامەیەک خۆکارانە نانێردرێت.',
       'التحديد الجماعي يشمل الجاهزين في هذه الصفحة فقط. لا تُرسل الرسائل تلقائياً.',
       'Bulk selection includes only ready customers on this page. Messages are sent manually.'],
@@ -939,7 +952,7 @@
     const say = invitationText;
     const store = madeBy(actorId);
     const I = { customers: [], links: new Map(), sent: new Set(), blocked: new Set(), selected: new Set(), filter: 'ready',
-      page: 0, q: '', reviewing: false, busy: false, days: 7, errors: [],
+      page: 0, q: '', reviewing: false, busy: false, days: 30, errors: [],
       small: false, confirmed: new Set(), refreshing: false, stale: false, activated: null };
     const m = openModal('بانگهێشتی کڕیاران بۆ پۆرتاڵ', 'کڕیاران · بانگهێشتی پۆرتاڵ',
       '<div class="gco-loading" data-gco-body><span class="gco-spinner" aria-hidden="true"></span> بارکردنی لیستی کڕیاران…</div>');
@@ -971,7 +984,7 @@
         if (link) I.links.set(c.id, link);
         if (link?.sent) I.sent.add(c.id);
       }
-      I.days = res.expires_in_days || 7;
+      I.days = res.expires_in_days || 30;
       I.checkedAt = Date.now();
     };
     try {

@@ -221,7 +221,7 @@ async function checkPhoneReview() {
   await q('[data-gco-example=gc]').filter({hasText:'GC-204'}).waitFor();
   await p.waitForFunction(()=>!document.querySelector('[data-gco-header]').checked);
   await check();
-  assert.deepEqual(queries.at(-1).rows.map(r=>r.line),[1,2]);
+  assert.deepEqual(queries.at(-1).rows.map(r=>r.line),[2],'a code without a number is no mistake and is not sent');
   blocked();
   await paste.fill(original);
   await check();
@@ -263,6 +263,25 @@ async function checkPhoneReview() {
   await check();
   assert.deepEqual(queries.at(-1).rows.map(r=>[r.line,r.phone]),[[5,'+12025550162'],[7,'07500000001']]);
   blocked();
+
+  // The list that the owner fills in by hand: many numbers are still empty, the codes stay. The title row is Kurdish,
+  // a phone writes the number with or without its zero, and the notes beside the table are not read.
+  const toFill=XLSX.utils.aoa_to_sheet([['کۆدی GC','ژمارەی مۆبایل','ناو','کارتۆن','بار',null,'چۆن پڕی بکەمەوە؟'],['GC-204','0750 123 4567','',1,'1',null,'نموونە: 0750 123 4567'],
+    ['GC-201','','Demo',0,'1, 2'],['GC-205','  ','',9,'28-12-2026'],['GC-206',7501234568,'',2,'2']]);
+  await get('file').setInputFiles({name:'to-fill.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer:Buffer.from(XLSX.write({SheetNames:['ژمارەکان'],Sheets:{'ژمارەکان':toFill}},{bookType:'xlsx',type:'array'}))});
+  await q('[data-gco-example=phone]').filter({hasText:'0750 123 4567'}).waitFor();
+  const unfilled={ckb:'2 دێڕ ژمارەی تێدا نەنووسراوە و وەرناگیرێت.',ar:'عدد الصفوف بلا رقم: 2. لن تُقرأ.',en:'Rows without a number: 2. They are left out.'};
+  for (const [lang,words] of Object.entries(unfilled)) {
+    await setSiteLanguage(p,lang);
+    await get('unfilled').filter({hasText:words}).waitFor();
+  }
+  await get('count').filter({hasText:'2'}).waitFor();
+  await check();
+  assert.deepEqual(queries.at(-1).rows.map(r=>[r.line,r.gc_code,r.phone]),[[2,'GC-204','0750 123 4567'],[5,'GC-206','7501234568']]);
+  await file('GC-204,+12025550176');
+  await get('columns').waitFor();
+  assert.ok(await get('unfilled').isHidden(),'nothing is missing in this list');
 
   const large=Array.from({length:451},(_,i)=>'GC-'+(1001+i)+',+12025550160').join('\n');
   await file(large);

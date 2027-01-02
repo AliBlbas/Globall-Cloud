@@ -180,7 +180,7 @@
           '<small>ئیمەیلی تۆماری کڕیار تەنها بۆ پەیوەندییە و بە خۆکار وەک ئیمەیلی Auth دانانرێت. تەنها ئەگەر کڕیار هەژماری پێشووی Authی هەیە، ئیمەیلی چوونەژوورەوەی پشتڕاستکراوی خۆی بنووسە؛ پاسوۆرد و سێشنەکانی ناگۆڕدرێن. ئەگەر بەتاڵ بێت، هەژماری نوێ بە GC Code دروست دەکرێت.</small>' +
         '</label>' +
         '<label class="gc-customer-bind-field">وشەی نهێنیی کاتی (تەنها بۆ هەژماری نوێ)' +
-          '<input class="field" name="password" type="password" minlength="12" autocomplete="new-password" placeholder="بەتاڵ بهێڵەوە بۆ دروستکردنی کاتی">' +
+          '<input class="field" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="بەتاڵ بهێڵەوە بۆ دروستکردنی کاتی">' +
           '<small>ئەگەر ئیمەیلی هەژماری پێشوو نووسراوە، ئەم خانەیە بەتاڵ بهێڵەوە؛ وشەی نهێنیی پێشووی ناگۆڕدرێت.</small>' +
         '</label>' +
         '<label class="gc-customer-bind-field">پشتڕاستکردنەوەی کۆدی GC' +
@@ -228,8 +228,8 @@
         errorBox.hidden = false;
         return;
       }
-      if (password && password.length < 12) {
-        errorBox.textContent = 'وشەی نهێنی دەبێت لانیکەم 12 پیت بێت.';
+      if (password && password.length < 8) {
+        errorBox.textContent = 'وشەی نهێنی دەبێت لانیکەم 8 پیت بێت.';
         errorBox.hidden = false;
         return;
       }
