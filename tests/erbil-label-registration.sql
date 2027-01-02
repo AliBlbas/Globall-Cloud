@@ -9,7 +9,7 @@
 :m
 \set m `sed -E '/^(begin|commit);$/d' ../supabase/migrations/20261231083547_cargo_waybill_claims.sql`
 :m
-\ir ../supabase/migrations/20270102000500_erbil_parcel_labels.sql
+\ir ../supabase/migrations/20270102004352_erbil_parcel_labels.sql
 insert into public.customer_directory(id,gc_code,name,is_active) values(fixture.id(71),'GC-340','Example One',true),
   (fixture.id(72),'GC-370','Example Two',true),(fixture.id(73),'GC-390','Switched off',false);
 insert into public.cargo_prealerts(tracking_number,directory_customer_id) values('JT000000000101',fixture.id(71)),
