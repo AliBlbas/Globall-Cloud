@@ -8,6 +8,8 @@ import {PNG,X,action,focused,handScan,openDock,plain} from './harness/erbil-dock
 const browser=await launchStaffBrowser();
 const JT=n=>'JT5201000000'+String(n).padStart(2,'0');
 const codes=post=>JSON.parse(post.labels).map(x=>x.code);
+const until=async ready=>{for(let i=0;i<500&&!ready();i++)await new Promise(done=>setTimeout(done,20));assert.ok(ready(),String(ready));};
+const stored=p=>p.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.startsWith('gc-erbil-labels/')).flatMap(([,v])=>JSON.parse(v).map(x=>x.code)));
 const chips=(goods,fold)=>goods.locator('[data-er-fold='+fold+'] .btn').evaluateAll(all=>all.map(b=>b.textContent.replace(/[\u2066-\u2069✕]/g,'').trim()));
 
 // The goods form of load 60. camera: the reader is replaced by one that shows exactly the labels the test holds up.
@@ -384,6 +386,99 @@ try{
     await goods.locator('[data-er-add]').click();
     await p.waitForFunction(()=>document.querySelector('[data-er-last]').textContent.includes('3'));
     assert.deepEqual([db.lines.length,db.lines[0].pieces,db.lines[0].weight_kg,db.parcels.size],[1,3,8,3]);
+    assert.deepEqual(t.errors,[]);
+    await t.context.close();
+  }
+
+  // Saved before the server could say who announced the parcel (its answer is late, or never came): the save asks.
+  for(const late of [true,false]){
+    const t=await form({},false), {p,db,goods}=t;
+    db.announced.set(JT(1),'GC-1044');
+    await p.locator('#gcerGc').fill('GC-1005');
+    await goods.locator('[data-er-customer]',{hasText:'Shilan'}).waitFor();
+    let release=()=>{};
+    if(late)db.holdOn(new Promise(done=>{release=done;}));else db.failNext(500);
+    await p.locator('#gcerTrack').fill(JT(1));await p.locator('#gcerTrack').press('Enter');
+    await until(()=>action(db.posts,'erbil_check_labels').length);
+    db.holdOn(null);
+    await p.locator('#gcerType').fill('SHEIN');await p.locator('#gcerWeight').fill('5');
+    await t.save();
+    await t.note.filter({hasText:'بە ناوی کڕیارێکی ترە'}).filter({hasText:'GC-1044'}).waitFor();
+    assert.deepEqual([db.lines.length,await plain(goods.locator('[data-er-away]'))],[0,'GC-1044 · 1']);
+    release();
+    await t.save();
+    await goods.locator('[data-er-last]',{hasText:'GC-1005'}).waitFor();
+    assert.deepEqual(action(db.posts,'erbil_register_line').map(x=>JSON.parse(x.labels)[0].owner),[undefined,'GC-1044']);
+    assert.deepEqual([db.lines.length,await stored(p)],[1,[]]);
+    assert.deepEqual(t.errors,[]);
+    await t.context.close();
+  }
+
+  // One save takes 300 parcels. What a customer has beyond that waits for the next save.
+  {
+    const t=await form(), {p,db,goods}=t;
+    await t.open();await t.clear(JT(1),'GC-1005');await t.close();
+    await goods.locator('[data-er-customer]',{hasText:'Shilan'}).waitFor();
+    assert.equal(await goods.locator('[data-er-labels]',{hasText:'لە یەک تۆمارکردندا'}).count(),0);
+    await p.locator('#glModal .modal-head [data-close]').click();
+    await p.evaluate(()=>{const k=Object.keys(localStorage).find(k=>k.startsWith('gc-erbil-labels/')), [one]=JSON.parse(localStorage.getItem(k));
+      localStorage.setItem(k,JSON.stringify(Array.from({length:301},(_,i)=>({...one,code:'JTE'+(600000000000+i)}))));});
+    await t.show();
+    await goods.locator('[data-er-customer]',{hasText:'Shilan'}).waitFor();
+    assert.deepEqual([(await chips(goods,'own')).length,await p.locator('#gcerPieces').inputValue(),await chips(goods,'next')],[300,'300',['GC-1005 · 1']]);
+    await goods.locator('[data-er-labels]',{hasText:'لە یەک تۆمارکردندا 300 پارسێل دەچێت'}).waitFor();
+    await p.locator('#gcerType').fill('SHEIN');await p.locator('#gcerWeight').fill('90');
+    await t.save();
+    await goods.locator('[data-er-last]',{hasText:'GC-1005'}).waitFor();
+    await p.waitForFunction(()=>document.querySelector('#gcerPieces').value==='1');
+    assert.deepEqual([codes(action(db.posts,'erbil_register_line')[0]).length,await goods.locator('[data-er-labels]',{hasText:'لە یەک تۆمارکردندا'}).count()],[300,0]);
+    await p.locator('#gcerWeight').fill('1');
+    await t.save();
+    await goods.locator('[data-er-add]').click();
+    await until(()=>db.parcels.size===301);
+    assert.deepEqual([db.lines.length,db.lines[0].pieces,db.lines[0].weight_kg],[1,301,91]);
+    assert.deepEqual(t.errors,[]);
+    await t.context.close();
+  }
+
+  // Closed while a save is on its way, and opened again: what was scanned meanwhile stays on the phone.
+  {
+    const t=await form(), {p,db,goods}=t;
+    const shut=()=>p.locator('#glModal .modal-head [data-close]').click();
+    await t.open();await t.clear(JT(1),'GC-1005');await t.close();
+    await goods.locator('[data-er-customer]',{hasText:'Shilan'}).waitFor();
+    await p.locator('#gcerType').fill('SHEIN');await p.locator('#gcerWeight').fill('6');
+    let release;db.holdOn(new Promise(done=>{release=done;}));
+    await t.save();
+    await until(()=>action(db.posts,'erbil_register_line').length);
+    await shut();
+    db.holdOn(null);
+    await t.show();
+    await t.open();await t.clear(JT(2),'GC-1044');await t.close();
+    assert.deepEqual(await stored(p),[JT(1),JT(2)]);
+    release();
+    await p.locator('.toast,#toast',{hasText:'پاشەکەوت کرا'}).first().waitFor();
+    assert.deepEqual([db.lines.length,await stored(p)],[1,[JT(2)]]);
+    // The form that is open hears from the server that the first parcel is registered, and keeps the second.
+    await goods.locator('[data-er-customer]',{hasText:'Shilan'}).waitFor();
+    await p.locator('#gcerType').fill('SHEIN');await p.locator('#gcerWeight').fill('6');
+    await t.save();
+    await goods.locator('[data-er-labels] [role=alert]',{hasText:JT(1)}).waitFor();
+    assert.deepEqual([db.lines.length,await stored(p)],[1,[JT(2)]]);
+
+    // Closed, and the server refuses: staff read that the goods were not saved.
+    await p.locator('#gcerWeight').fill('');
+    await t.fold('next');
+    await goods.locator('[data-er-turn=GC-1044]').click();
+    await goods.locator('[data-er-customer]',{hasText:'GC-1044'}).waitFor();
+    db.announced.set(JT(2),'GC-1012');
+    db.holdOn(new Promise(done=>{release=done;}));
+    await p.locator('#gcerType').fill('SHEIN');await p.locator('#gcerWeight').fill('6');
+    await t.save();
+    await until(()=>action(db.posts,'erbil_register_line').length===3);
+    await shut();release();
+    await p.locator('.toast,#toast',{hasText:'پێشوەختە بۆ کڕیارێکی دیکە'}).first().waitFor();
+    assert.deepEqual([db.lines.length,await stored(p)],[1,[JT(2)]]);
     assert.deepEqual(t.errors,[]);
     await t.context.close();
   }

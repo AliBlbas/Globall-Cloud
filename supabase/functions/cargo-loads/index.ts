@@ -1863,7 +1863,7 @@ function scannedLabels(v: unknown) {
   let list: any = null
   try { list = text(v) ? JSON.parse(String(v)) : [] } catch { /* refused below */ }
   if (!Array.isArray(list) || list.length > MAX_LABELS) throw bad('Check the scanned labels')
-  const labels = list.map((x: any) => ({ code: labelCode(x?.code), carrier: oneLine(x?.carrier, 40), method: READ_METHODS.has(text(x?.method)) ? text(x.method) : 'manual' }))
+  const labels = list.map((x: any) => ({ code: labelCode(x?.code), carrier: oneLine(x?.carrier, 40), method: READ_METHODS.has(text(x?.method)) ? text(x.method) : 'manual', owner: oneLine(x?.owner, 40) }))
   if (new Set(labels.map((x) => x.code)).size !== labels.length) throw bad('Check the scanned labels')
   return labels
 }
@@ -1906,12 +1906,19 @@ async function registerErbilLine(admin: any, staff: any, can: Caps, form: FormDa
   const label = customer ? text(customer.name).slice(0, 120) || gc : shortText(form.get('customer_label'), 'Customer name', 120)
   if (!label) throw bad('GC customer code or customer name is required')
   const price = typed ?? await listedPrice(admin, customer?.id ?? null, originOf(load), modeOf(load), type)
+  // Another customer announced one of the parcels in advance: staff see that name first, and the next save carries it.
+  // Of a parcel that is registered already the save itself tells.
+  if (labels.length) {
+    const { taken, owners } = await knownLabels(admin, staff, labels.map((x) => x.code))
+    const strange = taken.length ? [] : owners.filter((o: any) => o.gc_code !== gc && o.gc_code !== labels.find((x) => x.code === o.code)?.owner)
+    if (strange.length) throw new Fail(409, 'This parcel was registered in advance for another customer.', { code: 'labels_announced', owners: strange })
+  }
 
   const batch = request.slice(0, 8), codes = stickerCodes(gc, labels.length ? boxes : Math.max(boxes, 1), batch.toUpperCase())
   const up = await uploadPhotos(admin, form, `cargo/${loadId}/erbil/${erbilDay()}`, false)
   const dropPhotos = async () => { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths) }
   const { data, error } = await admin.rpc('cargo_erbil_register_line_v2', {
-    p_load: loadId, p_actor: staff.id, p_codes: codes, p_add_to: addTo, p_labels: labels, p_request: request,
+    p_load: loadId, p_actor: staff.id, p_codes: codes, p_add_to: addTo, p_labels: labels.map(({ owner: _, ...label }) => label), p_request: request,
     p_line: { directory_customer_id: customer?.id ?? null, gc_code: gc, customer_label: label, item_type: type, boxes, pieces, weight_kg: weight, cbm,
       rate_usd_per_kg: price, dubai_received_dates: dates, erbil_photos: up.photos },
   })

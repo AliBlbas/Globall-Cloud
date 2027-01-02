@@ -68,6 +68,8 @@ function server(role){
     const labels=d.labels?JSON.parse(d.labels):[], used=taken(labels.map(x=>x.code));
     assert.ok(labels.length<=Number(d.pieces||0),'a label is one of the pieces');
     if(!again&&used.length)return no(409,'These parcels are already registered.','labels_taken',{taken:used});
+    const strange=used.length?[]:labels.filter(x=>announced.has(x.code)&&![who?.gc_code,x.owner].includes(announced.get(x.code)));
+    if(strange.length)return no(409,'This parcel was registered in advance for another customer.','labels_announced',{owners:strange.map(x=>({code:x.code,gc_code:announced.get(x.code)}))});
     if(again)line=again;
     else if(line&&d.add_to!==line.id)return no(409,'This customer already has goods of this type on the load.','line_exists',{line:{...line,measured:(byCbm?line.cbm:line.weight_kg)!=null,locked:line.locked||null}});
     else if(line){

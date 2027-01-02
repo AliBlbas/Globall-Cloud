@@ -196,22 +196,32 @@
   const who = i => (i.gc_code ? ltr(i.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(i.customer_label) + '</bdi>';
   const count = (boxes, pieces) => [...(Number(boxes) || !Number(pieces) ? [amountOf(num(boxes || 0, 0), 'کارتۆن')] : []), ...(Number(pieces) ? [amountOf(num(pieces, 0), 'دانە')] : [])].join(' · ');
 
+  const MOST = 300;        // parcels in one save; the server takes no more
   // Parcels that were scanned and not saved yet stay on this phone, for this person and load. Closing the form or a
   // reload of the page loses none of them.
   function shelf(owner, id) {
     const key = 'gc-erbil-labels/' + owner + '/' + id, week = 7 * 86400_000;
-    let list = [];
-    try { list = JSON.parse(localStorage.getItem(key)); } catch { /* nothing readable was kept */ }
-    const scans = new Map((Array.isArray(list) ? list : []).filter(s => s?.code && Array.isArray(s.guess) && Date.now() - s.at < week).map(s => [s.code, s]));
-    return { scans, keep() {
+    const load = () => {
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(key)); } catch { /* nothing readable was kept */ }
+      return new Map((Array.isArray(list) ? list : []).filter(s => s?.code && Array.isArray(s.guess) && Date.now() - s.at < week).map(s => [s.code, s]));
+    };
+    const store = scans => {
       try { if (scans.size) localStorage.setItem(key, JSON.stringify([...scans.values()])); else localStorage.removeItem(key); }
       catch { /* private mode: they last as long as the form */ }
+    };
+    const scans = load();
+    // The form of a save may be closed by now and the load open again with newer scans, so only what was saved leaves.
+    return { scans, keep: () => store(scans), saved(codes) {
+      const kept = load();
+      for (const code of codes) { scans.delete(code); kept.delete(code); }
+      store(kept);
     } };
   }
   async function goods(load) {
     const owner = me();
     if (!owner || !load?.id || !kit.state.can?.register) return;
-    const ops = window.gcCargoOps, typed = ops.typedNumber, { scans, keep } = shelf(owner, load.id);
+    const ops = window.gcCargoOps, typed = ops.typedNumber, { scans, keep, saved } = shelf(owner, load.id);
     const m = kit.modal('<span>کاڵاکانی بار</span> ' + ltr(load.load_code),
       '<section class="gcwg gcer" data-er-goods aria-busy="true"><p class="muted" role="status">زانیاریی بارەکان بار دەکرێت…</p></section>', { wide: true });
     const area = m.querySelector('[data-er-goods]'), path = '?view=load&id=' + encodeURIComponent(load.id);
@@ -283,6 +293,10 @@
     // The label or an advance notice names the customer (gc), else the person who put the parcel into a form (by).
     const whose = s => s.gc || s.by || '';
     const stranger = s => [s.gc, s.other].find(c => c && (nocode.checked || c !== customer?.gc_code));
+    const foreign = () => {                          // the question before such a parcel is saved
+      const other = own().find(stranger);
+      return other && [other.code, '<span>ئەم پارسێلە بە ناوی کڕیارێکی ترە:</span> ' + ltr(other.code) + ' · ' + ltr(stranger(other)) + '<br><span>ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.</span>'];
+    };
     const waiting = () => [...scans.values()].find(whose) || [...scans.values()][0];     // who comes next: customers before parcels without a code
     const tell = (html, tone) => { if (cam) cam.setStatus(html, tone); else say(html, tone); };
     const place = t => ltr(t.code) + ' · <span>بار</span> ' + ltr(t.load_code) + ' · ' + who(t);
@@ -338,6 +352,7 @@
       const fold = (key, title, body) => '<details data-er-fold="' + key + '"' + (opened[key] ? ' open' : '') + '><summary>' + title + '</summary>' + body + '</details>';
       labelBox.innerHTML = (list.length ? fold('own', amountOf(num(list.length, 0), 'پارسێلی ئەم کڕیارە'),
           picks(list.map(s => btn(ltr(s.code) + ' <span aria-hidden="true">✕</span>', 'data-er-drop="' + esc(s.code) + '" aria-label="لابردنی پارسێلی ' + esc(s.code) + '"')))) : '')
+        + (list.length === MOST && rest.some(s => whose(s) === mine()) ? '<p class="muted">لە یەک تۆمارکردندا 300 پارسێل دەچێت. ئەوانی تر دوای ئەمە تۆمار بکە.</p>' : '')
         + (away ? '<div class="gcwg-warn"><span>بە ناوی کڕیارێکی ترن. بۆ گواستنەوە دایبگرە.</span>' + away.picks + '</div>' : '')
         + (guess.length ? '<div><span>کۆدی سەر لیبڵ ڕوون نییە. کامیانە؟</span>' + picks(guess.map(g => btn(ltr(g), 'data-er-guess="' + esc(g) + '"'))) + '</div>' : '')
         + (next ? fold('next', '<span>کڕیارەکانی دواتر</span> ' + next.size, next.picks) : '')
@@ -353,10 +368,11 @@
       for (const code of hand) if (scans.has(code)) scans.get(code).by = mine(); else hand.delete(code);
       if (follows) pieces.value = hand.size || '';
       boxWord.textContent = hand.size ? 'کارتۆنی بێ لیبڵ' : 'کارتۆن';
-      keep(); paint();
+      if (shown()) keep();
+      paint();
       if ([...hand].join() !== before) edited();
     }
-    const join = fits => move(() => { for (const s of scans.values()) if (fits(s)) hand.add(s.code); });
+    const join = fits => move(() => { for (const s of scans.values()) if (hand.size < MOST && fits(s)) hand.add(s.code); });
     // The parcels of the customer in the form belong to the form.
     const gather = () => { const code = mine(); join(s => code && whose(s) === code); };
     function turn(label, focus = true) {
@@ -387,7 +403,7 @@
       const seen = Boolean(info.gcCodes), { codes, reason } = window.gcLabelReader?.customerCheck(info.gc, info) || { codes: [], reason: 'missing' };
       const scan = { code, gc: reason ? '' : codes[0], by: '', guess: reason ? codes : [], carrier: carrier || '', method, at: Date.now() };
       const joins = scan.gc ? scan.gc === mine() : codes.length ? codes.every(c => c === mine()) : !seen && (nocode.checked || Boolean(gc.value.trim()));
-      move(() => { scans.set(code, scan); if (joins) hand.add(code); });
+      move(() => { scans.set(code, scan); if (joins && hand.size < MOST) hand.add(code); });
       unasked.add(code);
       const owner = whose(scan), n = [...scans.values()].filter(s => whose(s) === owner).length;
       return [true, '<b>✓</b> ' + (owner ? ltr(owner) + ' · ' + amountOf(num(n, 0), 'پارسێل') + ' · ' : '') + ltr(code)
@@ -409,8 +425,19 @@
       tell('<span>پێشتر تۆمارکراون</span>: ' + place(list.at(-1)), 'bad');
       window.gcScanFeedback?.beep(false, 'duplicate');
     }
+    function heard(owners) {
+      let news = false;
+      for (const { code, gc_code: announced } of owners) {
+        const s = scans.get(code);
+        if (!s || s.gc === announced) continue;
+        if (s.gc) s.other = announced; else { s.gc = announced; s.guess = []; }
+        news = true;
+      }
+      return news;
+    }
     // The server knows which of them are registered already, and which customer announced one in advance. Without an
-    // answer nothing is lost: the save refuses a known parcel. What a save sent is answered by that save alone.
+    // answer nothing is lost: the save refuses a known parcel and asks about an announced one. What a save sent is
+    // answered by that save alone.
     async function check() {
       const codes = [...unasked].filter(code => scans.has(code) && !tried.has(code)).slice(0, 300);
       if (asking || !codes.length || !shown()) return;
@@ -419,13 +446,7 @@
       asking = false;
       if (!r || !shown()) return;          // no network: asked again with the next parcel
       codes.forEach(code => unasked.delete(code));
-      let news = false;
-      for (const { code, gc_code: announced } of r.owners || []) {
-        const s = scans.get(code);
-        if (!s || s.gc === announced) continue;
-        if (s.gc) s.other = announced; else { s.gc = announced; s.guess = []; }
-        news = true;
-      }
+      const news = heard((r.owners || []).filter(o => !tried.has(o.code)));
       const taken = (r.taken || []).filter(t => scans.has(t.code) && !tried.has(t.code)), known = own().find(s => s.gc);
       if (taken.length) refuse(taken);
       if (news && !busy) {
@@ -543,8 +564,8 @@
         if (byCbm && v.weight && !v.cbm) return say('قەبارە بنووسە.', 'bad', volume);
         // The customer hears the amount at once, so an unusual number needs a second press.
         // So does a parcel whose label or advance notice names someone else.
-        const units = (v.boxes || 0) + parcels.length || 1, other = parcels.find(stranger);
-        const questions = [other && [other.code, '<span>ئەم پارسێلە بە ناوی کڕیارێکی ترە:</span> ' + ltr(other.code) + ' · ' + ltr(stranger(other)) + '<br><span>ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.</span>'],
+        const units = (v.boxes || 0) + parcels.length || 1, other = foreign();
+        const questions = [other,
           ((byCbm ? v.cbm : v.weight) / units > (byCbm ? 5 : 100) || v.rate > (byCbm ? 1000 : 50)) && ['numbers', 'ئەم ژمارەیە ئاسایی دیار نییە. ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.']];
         const ask = questions.find(x => x && !sure.has(x[0]));
         if (ask) { sure.add(ask[0]); return say(ask[1], 'warn'); }
@@ -556,7 +577,8 @@
         await photos.ready();
         const files = [...photos.files], body = { action: 'erbil_register_line', load_id: L.id, gc_code: customer?.gc_code, customer_label: customer ? null : v.label, item_type: v.type,
           boxes: v.boxes, pieces: v.pieces, weight_kg: v.weight, cbm: v.cbm, rate_usd_per_kg: v.rate, add_to: twin?.id,
-          labels: parcels.length ? JSON.stringify(parcels.map(({ code: number, carrier, method }) => ({ code: number, carrier, method }))) : null,
+          // For a parcel of someone else the server hears whose name staff saw.
+          labels: parcels.length ? JSON.stringify(parcels.map(s => ({ code: s.code, carrier: s.carrier, method: s.method, owner: stranger(s) ? s.other || s.gc : undefined }))) : null,
           dates: (days.length === 1 ? days : [...form.querySelectorAll('[data-er-pick][aria-pressed=true]')].map(b => b.dataset.erPick)).join(',') };
         // Sent again unchanged, it is the same request, so goods saved before a lost answer are not saved twice.
         const content = JSON.stringify([body, files.map(f => [f.name, f.size, f.lastModified])]);
@@ -570,10 +592,15 @@
           reply = await kit.api('', { method: 'POST', form: data, timeout: 120000, actorId: owner });
           if (!reply?.item?.id) throw new Error('وەرگرتن پشتڕاست نەکرایەوە. دووبارە هەوڵ بدەرەوە.');
         } catch (e) {
-          const { code: why, line, taken } = e?.body || {};
+          const { code: why, line, taken, owners } = e?.body || {};
+          if (!shown()) throw e;       // nobody is left to answer a question, so the reason is told
           if (why === 'labels_taken' && taken?.length) {
             await read().then(r => { lines = r.items; relist(); }, () => {});
             if (shown()) after = () => { draw(); refuse(taken); };
+            return;
+          }
+          if (why === 'labels_announced' && heard(owners || [])) {
+            after = () => { move(() => {}); const ask = foreign(); if (ask) { sure.add(ask[0]); say(ask[1], 'warn'); } };
             return;
           }
           if (!line && !['goods_out', 'already_delivered', 'register_weight', 'line_changed'].includes(why)) throw e;
@@ -585,8 +612,8 @@
           return;
         }
         changed = true; sent = ''; addTo = null;
-        for (const s of parcels) scans.delete(s.code);
-        refused.clear(); keep();
+        saved(parcels.map(s => s.code));
+        refused.clear();
         reply.item.cartons_expected ??= Number(twin?.cartons_expected ?? twin?.boxes ?? 0) + units;
         lines = lines.filter(i => i.id !== reply.item.id).concat(reply.item);
         entries = [{ item: reply.item, reply, files }, ...entries.filter(x => x.item.id !== reply.item.id)];

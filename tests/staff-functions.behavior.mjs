@@ -2716,7 +2716,7 @@ reset(); r = await get('nobody', 'view=dashboard'); ok('cargo dashboard for a no
 
   // The goods of one customer: line, cartons, weight, price, photos and notice in one save.
   const line = (args, over={}) => ({ id:LINE, load_id:args.p_load, ...args.p_line, registered_in_erbil:true, billing_unit:'kg', amount_usd:Math.round((args.p_line.cbm ?? args.p_line.weight_kg ?? 0) * (args.p_line.rate_usd_per_kg ?? 0) * 100) / 100, erbil_arrived_at:args.p_line.weight_kg ? 'x' : null, updated_at:'2026-12-25T12:00:00Z', ...over })
-  const goods = (result) => { reset(); Object.assign(fixtures.cargo_loads[1], { arrived_at:`${ago(2)}T09:00:00+00:00` }); fixtures.__rpcResults.cargo_erbil_register_line_v2 = result ?? (a => ({ item:line(a) })) }
+  const goods = (result) => { reset(); Object.assign(fixtures.cargo_loads[1], { arrived_at:`${ago(2)}T09:00:00+00:00` }); Object.assign(fixtures.__rpcResults, { cargo_erbil_register_line_v2:result ?? (a => ({ item:line(a) })), cargo_erbil_labels_v1:{ taken:[], owners:[] } }) }
   const save = (role, over={}, photos=[]) => multipart(role, { action:'erbil_register_line', load_id:L2, request:REQ, gc_code:'gc 1001', item_type:'shein', boxes:3, weight_kg:'24,5', ...over }, photos)
   const sent = () => fixtures.__rpc.find(x => x.name==='cargo_erbil_register_line_v2')?.args
   for (const role of others) { goods(); r = await save(role, {}, [photo()]); ok(`cargo registering goods in Erbil by ${role} -> 403`, r.status===403 && !sent() && !fixtures.__uploads.length, JSON.stringify(r)) }
@@ -2789,6 +2789,22 @@ reset(); r = await get('nobody', 'view=dashboard'); ok('cargo dashboard for a no
   goods(); fixtures.__rpcErrors = { cargo_erbil_register_line_v2:{ code:'23505', message:'duplicate key value' } }; fixtures.__rpcResults.cargo_erbil_labels_v1 = { taken:known, owners:[] }
   r = await save('admin', { boxes:'', pieces:2, labels:labels(T1, T2) }, [photo()])
   ok('cargo a parcel registered by someone else a moment before is named too', r.status===409 && r.body.code==='labels_taken' && r.body.taken[0].code===T1 && fixtures.__removed.length===1, JSON.stringify(r)); delete fixtures.__rpcErrors
+
+  // Another customer announced one of them in advance. Staff see that name before the goods go to someone else.
+  const announce = (...owners) => { goods(); fixtures.__rpcResults.cargo_erbil_labels_v1 = { taken:[], owners:owners.map(([code, gc_code]) => ({ code, gc_code })) } }
+  const two = (...owner) => JSON.stringify([label(T1, owner[0] && { owner:owner[0] }), label(T2, owner[1] && { owner:owner[1] })]), take = (labels, over={}) => save('admin', { boxes:'', pieces:2, labels, ...over }, [photo()])
+  announce([T1,'GC-1002'], [T2,'GC-1001']); r = await take(two())
+  ok('cargo a parcel that another customer announced is asked about before anything is stored', r.status===409 && r.body.code==='labels_announced' && JSON.stringify(r.body.owners)===JSON.stringify([{ code:T1, gc_code:'GC-1002' }]) && !sent() && !fixtures.__uploads.length && !notices().length, JSON.stringify(r))
+  for (const [why, labels] of [['someone else', two('GC-1003')], ['another parcel', two('', 'GC-1002')]]) {
+    announce([T1,'GC-1002']); r = await take(labels); ok(`cargo the name staff saw has to be right, not that of ${why}`, r.status===409 && r.body.code==='labels_announced' && !sent(), JSON.stringify(r))
+  }
+  announce([T1,'GC-1002']); r = await take(two('GC-1002'))
+  ok('cargo once staff saw the name, the goods go where staff say', r.status===200 && JSON.stringify(sent().p_labels)===JSON.stringify([label(T1), label(T2)]) && sent().p_line.gc_code==='GC-1001', JSON.stringify([r, sent()]))
+  announce([T1,'GC-1002']); r = await take(two(), { gc_code:'', customer_label:'Walk-in' }); ok('cargo it is asked for a customer without a code as well', r.status===409 && r.body.code==='labels_announced' && !sent(), JSON.stringify(r))
+  // Registered already: the save answers that, or repeats its first answer, without a question.
+  announce([T1,'GC-1002']); Object.assign(fixtures.__rpcResults.cargo_erbil_labels_v1, { taken:known }); fixtures.__rpcResults.cargo_erbil_register_line_v2 = () => ({ taken:known }); r = await take(two())
+  ok('cargo a registered parcel is named as registered, not as announced', r.status===409 && r.body.code==='labels_taken', JSON.stringify(r))
+  goods(); delete fixtures.__rpcResults.cargo_erbil_labels_v1; r = await take(two()); ok('cargo without an answer about the labels nothing is registered', r.status===500 && !sent() && !fixtures.__uploads.length, JSON.stringify(r))
 
   // Before the save: which of the scanned parcels are known, and who announced one in advance.
   const asked = () => fixtures.__rpc.find(x => x.name==='cargo_erbil_labels_v1')?.args, check = (role, codes) => post(role, { action:'erbil_check_labels', data:{ codes } })

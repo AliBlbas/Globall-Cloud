@@ -206,6 +206,7 @@ window.GCLocale?.register([
   ["کارتۆنی بێ لیبڵ","كراتين بلا ملصق","Cartons without a label"],
   ["لابردنی پارسێلی {0}","إزالة الطرد {0}","Remove parcel {0}"],
   ["کڕیارەکانی دواتر","العملاء التالون","Next customers"],
+  ["لە یەک تۆمارکردندا 300 پارسێل دەچێت. ئەوانی تر دوای ئەمە تۆمار بکە.","يتسع التسجيل الواحد لـ300 طرد. سجّل الباقي بعده.","One save takes 300 parcels. Register the others after it."],
   ["ئەگەر هی ئەم کڕیارەیە، دایبگرە.","اضغط على ما يخص هذا العميل.","Tap what belongs to this customer."],
   ["هەموویان","الكل","All of them"],
   ["کۆدی سەر لیبڵ ڕوون نییە. کامیانە؟","الرمز على الملصق غير واضح. أيّها الصحيح؟","The code on the label is unclear. Which one is it?"],
