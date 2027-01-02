@@ -51,7 +51,9 @@ const overrides = {
     return { shipment };
   },
   'fn:staff-shipment-v5/': (url, request) => {
-    creates.push(request.postDataJSON().data);
+    const data = request.postDataJSON().data;
+    creates.push(data);
+    shipments.push({ ...base, id: 'new', tracking_id: data.tracking_id, transport_mode: data.transport_mode, status: data.status });
     return { ok: true };
   }
 };
@@ -182,15 +184,18 @@ try {
   await p.keyboard.press('Escape');
   assert.equal(await p.locator('#gcModal').count(), 0);
   assert.equal(await p.evaluate(() => document.activeElement.dataset.editShip), 'b');
+  // The list shows the sent records and the last search; a new record is neither. Staff must still see what they saved.
+  await p.locator('#shipmentSearch').fill('GC-B');
   await p.locator('#newShipmentBtn').click();
   await p.locator('#saveShip').click();
   assert.equal(creates.length, 0, 'incomplete form');
   await p.locator('#shipForm [name="customer_gc_code"]').fill('GC-1001');
   await p.locator('#shipForm [name="tracking_id"]').fill('GC-NEW');
   await p.locator('#saveShip').click();
-  await list.waitFor();
+  await p.locator('[data-view-ship="new"]').waitFor();
   assert.equal(creates.length, 1);
   assert.equal(creates[0].status, 'received_origin');
+  assert.equal(await list.locator('.shipment-card').count(), shipments.length, 'the whole archive, with the new record in it');
   await p.locator('[data-places-back]').click();
   paged = true;
   await openStatusReport(p);

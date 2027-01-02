@@ -1616,7 +1616,11 @@
 
     ['shipmentSearch','shipmentMode','shipmentStatus'].forEach(id => document.getElementById(id).addEventListener('input', draw));
     draw();
-    panel.querySelector('#newShipmentBtn')?.addEventListener('click', () => newShipmentModal(refresh));
+    // A new record is not sent yet and may not match the last search: the whole list shows it.
+    panel.querySelector('#newShipmentBtn')?.addEventListener('click', () => newShipmentModal(() => {
+      search.value = ''; modes.value = 'all'; statuses.value = 'all';
+      return refresh();
+    }));
   }
 
   async function readShipment(id, retry, trigger) {
