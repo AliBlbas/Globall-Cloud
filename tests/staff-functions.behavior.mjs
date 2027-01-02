@@ -4024,13 +4024,22 @@ fixtures.staff = savedStaff
   // Invite list: phone normalised, the newest link decides "open", expired links are not open.
   reset()
   fixtures.customer_activation_links = [
-    { directory_customer_id:U(503), created_at:'2026-12-01T00:00:00Z', expires_at:'2026-12-02T00:00:00Z', used_at:null, revoked_at:null },
-    { directory_customer_id:U(502), created_at:'2026-12-12T00:00:00Z', expires_at:'2099-01-01T00:00:00Z', used_at:null, revoked_at:null },
+    { directory_customer_id:U(503), phone:'+9647709998877', created_at:'2026-12-01T00:00:00Z', expires_at:'2026-12-02T00:00:00Z', used_at:null, revoked_at:null },
+    { directory_customer_id:U(502), phone:'+9647501234567', created_at:'2026-12-12T00:00:00Z', expires_at:'2099-01-01T00:00:00Z', used_at:null, revoked_at:null },
   ]
   r = await post('super_admin', 'invites', {})
   const byGc = Object.fromEntries((r.body?.customers || []).map((c) => [c.gc_code, c]))
   ok('invite list normalises phones and link state', r.status === 200 && byGc['GC-502']?.phone === '+9647501234567' && byGc['GC-502']?.invite?.open === true
     && byGc['GC-503']?.invite?.open === false && byGc['GC-501']?.invite === null && byGc['GC-504']?.is_active === false, JSON.stringify(byGc['GC-503']))
+  // The same rule as when the customer opens it: a link opens only while its number is still the customer's.
+  for (const [what, numbers, open] of [['corrected', { phone:'0770 111 2233' }, false], ['removed', { phone:null }, false],
+    ['kept as the second number', { phone:'0770 111 2233', phone2:'0750 123 4567' }, true], ['kept as the WhatsApp number', { phone:null, whatsapp_phone:'0750 123 4567' }, true]]) {
+    Object.assign(fixtures.customer_directory.find((c) => c.id === U(502)), { phone:null, phone2:null, whatsapp_phone:null, ...numbers })
+    r = await post('super_admin', 'invites', {})
+    const invite = (r.body?.customers || []).find((c) => c.gc_code === 'GC-502')?.invite
+    ok('the list says whether the link still opens after its number was ' + what, r.status === 200 && invite?.open === open && invite.links === 1
+      && invite.expires_at === '2099-01-01T00:00:00Z' && !('phone' in invite), JSON.stringify(invite))
+  }
 
   // Invite: accounts are created where missing, links are single-use hashes, nothing secret is stored or logged.
   reset()
@@ -4086,8 +4095,8 @@ fixtures.staff = savedStaff
     ]
     fixtures.__authUsers = { u502:{ id:'u502' }, u503:{ id:'u503', last_sign_in_at:day(2) }, u504:{ id:'u504' } }
     fixtures.customer_activation_links = [
-      { directory_customer_id:U(504), created_at:day(9), expires_at:day(2), used_at:day(8), revoked_at:null },
-      { directory_customer_id:U(502), created_at:day(1), expires_at:day(-6), used_at:null, revoked_at:null },
+      { directory_customer_id:U(504), phone:'+9647501110004', created_at:day(9), expires_at:day(2), used_at:day(8), revoked_at:null },
+      { directory_customer_id:U(502), phone:'+9647501110002', created_at:day(1), expires_at:day(-6), used_at:null, revoked_at:null },
     ]
     fixtures.cargo_loads = [L(1, 'receiving'), L(2, 'shipped'), L(3, 'arrived'), L(4, 'closed'), L(5, 'receiving', 'china'), L(6, 'shipped', 'usa')]
     fixtures.gc_erbil_receipt_lines = [
@@ -4219,10 +4228,10 @@ fixtures.staff = savedStaff
   const post = (body, origin = 'https://globall-cloud.pages.dev') => call(ca, '', 'customer-activate', { method:'POST', headers:{ 'content-type':'application/json', origin }, body: JSON.stringify(body) })
   const reset = () => {
     fixtures.customer_directory = [
-      { id:'c1', code:'GC-700', gc_code:'GC-700', name:'Hemin', auth_user_id:'auth-700', is_active:true },
-      { id:'c2', code:'GC-701', gc_code:'GC-701', name:'Off', auth_user_id:'auth-701', is_active:false },
+      { id:'c1', code:'GC-700', gc_code:'GC-700', name:'Hemin', phone:'0750 700 0700', phone2:null, whatsapp_phone:null, auth_user_id:'auth-700', is_active:true },
+      { id:'c2', code:'GC-701', gc_code:'GC-701', name:'Off', phone:'0750 700 0701', phone2:null, whatsapp_phone:null, auth_user_id:'auth-701', is_active:false },
     ]
-    const link = (id, token, extra) => ({ id, directory_customer_id:'c1', auth_user_id:'auth-700', token_hash:sha(token), expires_at:'2099-01-01T00:00:00Z', used_at:null, revoked_at:null, ...extra })
+    const link = (id, token, extra) => ({ id, directory_customer_id:'c1', auth_user_id:'auth-700', token_hash:sha(token), phone:'+9647507000700', expires_at:'2099-01-01T00:00:00Z', used_at:null, revoked_at:null, ...extra })
     fixtures.customer_activation_links = [
       link('l-ok', T('a')), link('l-used', T('b'), { used_at:'2026-12-01T00:00:00Z' }), link('l-old', T('c'), { revoked_at:'2026-12-01T00:00:00Z' }),
       link('l-exp', T('d'), { expires_at:'2026-01-01T00:00:00Z' }), link('l-other', T('e'), { auth_user_id:'auth-999' }), link('l-off', T('f'), { directory_customer_id:'c2', auth_user_id:'auth-701' }),
@@ -4243,6 +4252,34 @@ fixtures.staff = savedStaff
     r = await post({ action:'peek', token:T(t) })
     ok(`peek: ${code} (${t})`, r.status === status && r.body.code === code, JSON.stringify(r))
   }
+  // The link went to one number. Corrected or removed since, whoever has the old message gets nothing.
+  for (const [what, numbers] of [['corrected', { phone:'0770 111 2233' }], ['removed', { phone:null }], ['corrected to one that is not complete', { phone:'0750 700' }]]) {
+    reset(); Object.assign(fixtures.customer_directory[0], numbers)
+    r = await post({ action:'peek', token:T('a') })
+    ok('a link that went to a number since ' + what + ' shows nothing and asks for a new one', r.status === 410 && r.body.code === 'link_expired'
+      && !JSON.stringify(r.body).includes('GC-700') && !JSON.stringify(r.body).includes('Hemin'), JSON.stringify(r))
+    r = await post({ action:'set', token:T('a'), password:'hawler27' })
+    const links = (fixtures.__writes || []).filter((w) => w.table === 'customer_activation_links' && w.op === 'update').map((w) => w.v)
+    ok('and sets no password, signs nobody in and does not count as used (' + what + ')', r.status === 410 && r.body.code === 'link_expired'
+      && !fixtures.__authAdmin.length && !fixtures.__signIns.length && links.at(-1)?.used_at === null, JSON.stringify({ r, links }))
+  }
+  for (const [what, numbers] of [['the same number in another spelling', { phone:'٠٧٥٠ ٧٠٠ ٠٧٠٠' }], ['now the second number', { phone:'0770 111 2233', phone2:'+964 750 700 0700' }],
+    ['the WhatsApp number', { phone:'0770 111 2233', whatsapp_phone:'9647507000700' }]]) {
+    reset(); Object.assign(fixtures.customer_directory[0], numbers)
+    r = await post({ action:'peek', token:T('a') })
+    ok('a link still opens when its number is ' + what, r.status === 200 && r.body.gc_code === 'GC-700', JSON.stringify(r))
+    r = await post({ action:'set', token:T('a'), password:'hawler27' })
+    ok('and sets the password (' + what + ')', r.status === 200 && r.body.session && fixtures.__authAdmin.some((a) => a.op === 'update'), JSON.stringify(r))
+  }
+  // Refused after the claim: a link nobody used must not stand as used in the staff list.
+  for (const t of ['e', 'f']) {
+    reset()
+    r = await post({ action:'set', token:T(t), password:'hawler27' })
+    const links = (fixtures.__writes || []).filter((w) => w.table === 'customer_activation_links' && w.op === 'update').map((w) => w.v)
+    ok('a link of another account or an inactive customer is released again (' + t + ')', r.status === 404 && r.body.code === 'link_invalid'
+      && !fixtures.__authAdmin.length && links.at(-1)?.used_at === null, JSON.stringify({ r, links }))
+  }
+  reset()
   r = await post({ action:'peek', token:'short' })
   ok('a malformed token is refused before any lookup', r.status === 404 && r.body.code === 'link_invalid')
   r = await post({ action:'set', token:T('a'), password:'hawler7' })
