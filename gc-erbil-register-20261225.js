@@ -1,7 +1,8 @@
 /*
  * Globall Cloud — loads and goods registered in Erbil.
  * When the origin could not register them, a super admin or an admin enters them where they arrived: first the load
- * (where it came from, the days its goods are from, the totals), then the goods of each customer.
+ * (where it came from, the days its goods are from, the totals), then the goods of each customer. Parcels with the
+ * label of a courier are scanned once: the save registers and receives them under their own numbers.
  * cargo-loads checks who may do this and every rule again.
  * window.gcErbilRegister = { load(existing, open), goods(load), card(load, items) }
  */
@@ -16,8 +17,10 @@
   const btn = (label, attr, style = '') => '<button type="button" class="btn ' + style + '" ' + attr + '>' + label + '</button>';
   const box = (id, label, control, style = '') => '<div class="form-field ' + style + '"><label for="' + id + '">' + label + '</label>' + control + '</div>';
   const input = (id, attrs, value = '') => '<input id="' + id + '" class="field" autocomplete="off" value="' + esc(value ?? '') + '" ' + attrs + '>';
-  // "12 / 40 کارتۆن" is one text: every language puts its own form of the word, and the figures keep their order.
-  const amountOf = (figures, word) => '<span>\u2066' + figures + '\u2069 ' + word + '</span>';
+  // "12 / 40 کارتۆن" is one text: every language puts its own form of the word ("1 carton"), and two figures keep their order.
+  const amountOf = (figures, word) => '<span>' + (figures.includes('/') ? '\u2066' + figures + '\u2069' : figures) + ' ' + word + '</span>';
+  const SCAN = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+    + '<path d="M3.5 8V5A1.5 1.5 0 0 1 5 3.5h3M16 3.5h3A1.5 1.5 0 0 1 20.5 5v3M20.5 16v3a1.5 1.5 0 0 1-1.5 1.5h-3M8 20.5H5A1.5 1.5 0 0 1 3.5 19v-3M8 8.5v7M12 8.5v7M16 8.5v7"/></svg>';
   const NUMBER = 'dir="ltr" inputmode="decimal" maxlength="12"', COUNT = NUMBER.replace('decimal', 'numeric') + ' enterkeyhint="next"';
 
   // Iraq keeps one time all year. The day of Erbil counts, wherever the phone is.
@@ -37,12 +40,13 @@
   function progress(L, items) {
     const byCbm = kit.routeOf(L).unit === 'cbm', places = byCbm ? 3 : 2;
     const sum = key => Number(items.reduce((s, i) => s + Number(i[key] || 0), 0).toFixed(3));
+    const packages = items.reduce((s, i) => s + Number(i.cartons_expected ?? i.boxes ?? 0), 0);   // cartons, and parcels with their own label
     const part = (have, want, digits, unit) => {
       const text = unit(num(have, digits) + (want ? ' / ' + num(want, digits) : ''));
       return want && have > Number(want) ? '<b class="gcwg-warn">' + text + '</b>' : text;
     };
     return amountOf(num(new Set(items.map(i => i.directory_customer_id || nameKey(i.customer_label))).size, 0), 'کڕیار') + ' · '
-      + part(sum('boxes'), L.declared_cartons, 0, t => amountOf(t, 'کارتۆن')) + ' · '
+      + part(packages, L.declared_cartons, 0, t => amountOf(t, 'کارتۆن')) + ' · '
       + part(sum(byCbm ? 'cbm' : 'weight_kg'), byCbm ? L.declared_cbm : L.declared_weight_kg, places, t => U(t + (byCbm ? ' CBM' : ' kg')));
   }
   const card = (L, items) => !L?.registered_in_erbil ? '' : '<section class="gcer-card" data-er-card><div><b>لە هەولێر تۆمارکراوە</b>'
@@ -190,19 +194,35 @@
   // ---------- the goods, one customer and type at a time ----------
   const typeName = v => String(v || '').normalize('NFKC').toUpperCase().replace(/\s+/g, ' ').trim();
   const who = i => (i.gc_code ? ltr(i.gc_code) + ' · ' : '') + '<bdi translate="no">' + esc(i.customer_label) + '</bdi>';
-  const count = (boxes, pieces) => Number(boxes) || !Number(pieces) ? amountOf(num(boxes || 0, 0), 'کارتۆن') : amountOf(num(pieces, 0), 'دانە');
+  const count = (boxes, pieces) => [...(Number(boxes) || !Number(pieces) ? [amountOf(num(boxes || 0, 0), 'کارتۆن')] : []), ...(Number(pieces) ? [amountOf(num(pieces, 0), 'دانە')] : [])].join(' · ');
 
+  // Parcels that were scanned and not saved yet stay on this phone, for this person and load. Closing the form or a
+  // reload of the page loses none of them.
+  function shelf(owner, id) {
+    const key = 'gc-erbil-labels/' + owner + '/' + id, week = 7 * 86400_000;
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(key)); } catch { /* nothing readable was kept */ }
+    const scans = new Map((Array.isArray(list) ? list : []).filter(s => s?.code && Array.isArray(s.guess) && Date.now() - s.at < week).map(s => [s.code, s]));
+    return { scans, keep() {
+      try { if (scans.size) localStorage.setItem(key, JSON.stringify([...scans.values()])); else localStorage.removeItem(key); }
+      catch { /* private mode: they last as long as the form */ }
+    } };
+  }
   async function goods(load) {
     const owner = me();
     if (!owner || !load?.id || !kit.state.can?.register) return;
-    const typed = window.gcCargoOps.typedNumber;
+    const ops = window.gcCargoOps, typed = ops.typedNumber, { scans, keep } = shelf(owner, load.id);
     const m = kit.modal('<span>کاڵاکانی بار</span> ' + ltr(load.load_code),
       '<section class="gcwg gcer" data-er-goods aria-busy="true"><p class="muted" role="status">زانیاریی بارەکان بار دەکرێت…</p></section>', { wide: true });
     const area = m.querySelector('[data-er-goods]'), path = '?view=load&id=' + encodeURIComponent(load.id);
     const shown = () => m.isConnected && me() === owner;
-    let busy = false, changed = false;
+    let busy = false, changed = false, cam = null;
     const finish = () => { if (changed && !busy && !m.isConnected && me() === owner) kit.refreshLoad(load.id).catch(() => {}); };
-    watch(m, owner, finish);
+    watch(m, owner, () => {
+      cam?.stop();
+      if (scans.size && !busy && me() === owner) kit.toast('پارسێلی سکانکراوی تۆمارنەکراو: ' + num(scans.size, 0), 'bad');
+      finish();
+    });
     const read = async () => {
       const r = await kit.api(path, { actorId: owner });
       if (!r?.load?.id || !Array.isArray(r.items)) throw new Error('وردەکاریی بارەکە بە تەواوی نەگەیشت.');
@@ -221,10 +241,17 @@
     const measure = i => byCbm ? i.cbm : i.weight_kg, measured = i => i.measured ?? (Boolean(i.erbil_arrived_at) && measure(i) != null);
     let lines = data.items;       // the whole load: for the totals and for goods that are already on it
     // On a load that the origin registered, only what is entered now is listed.
-    let entries = L.registered_in_erbil ? [...lines].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map(item => ({ item })) : [];
+    let entries = [];
+    const relist = () => {
+      if (L.registered_in_erbil) entries = [...lines].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map(item => entries.find(x => x.item.id === item.id) || { item });
+    };
+    relist();
 
     area.innerHTML = (L.registered_in_erbil ? '<p class="gcer-progress" data-er-progress role="status"></p>' : '') + '<div data-er-last></div>'
-      + '<form class="gcer" data-er-form novalidate><div class="gl-who">' + box('gcerGc', 'کۆدی کڕیار (GC)', input('gcerGc', 'dir="ltr" placeholder="GC-1234" maxlength="34" enterkeyhint="next"'))
+      + '<form class="gcer" data-er-form novalidate><div class="gcer-scan">'
+      + (window.gcLabelReader?.live && navigator.mediaDevices?.getUserMedia ? btn(SCAN + '<span>سکانی لیبڵەکان</span>', 'data-er-camera') : '')
+      + box('gcerTrack', 'ژمارەی تراکینگ', input('gcerTrack', 'dir="ltr" maxlength="80" enterkeyhint="done" autocapitalize="characters" spellcheck="false"'))
+      + '</div><div class="gcer-labels" data-er-labels></div><div class="gl-who">' + box('gcerGc', 'کۆدی کڕیار (GC)', input('gcerGc', 'dir="ltr" placeholder="GC-1234" maxlength="34" enterkeyhint="next"'))
       + '<div class="gl-customer" data-er-customer aria-live="polite"></div>'
       + '<label class="gl-check"><input type="checkbox" data-er-nocode> کڕیاری بێ کۆد (کۆمپانیا یان ناوی دیکە)</label>'
       + '<div data-er-named hidden>' + box('gcerName', 'ناوی کڕیار', input('gcerName', 'maxlength="120" enterkeyhint="next"')) + '</div></div>'
@@ -244,7 +271,21 @@
     const gc = q('#gcerGc'), owns = q('[data-er-customer]'), nocode = q('[data-er-nocode]'), name = q('#gcerName'), type = q('#gcerType'), boxes = q('#gcerBoxes'), pieces = q('#gcerPieces');
     const volume = q('#gcerVolume'), weight = q('#gcerWeight'), rate = q('#gcerRate'), first = volume || weight, twinBox = q('[data-er-twin]'), photos = kit.bindPhotos(form, 'gcerPhoto');
     let customer = null, asked = '', looking = null, timer = 0;       // who the code belongs to
-    let prices = {}, sure = '', addTo = null, request = '', sent = '', usualType = '';
+    const sure = new Set();          // questions that staff answered with a second press
+    let prices = {}, addTo = null, request = '', sent = '', usualType = '';
+    // Scanned parcels: in this form, sent with a save, known to the server already, not asked about yet.
+    const hand = new Set(), tried = new Set(), refused = new Map(), unasked = new Set(scans.keys());
+    const track = q('#gcerTrack'), labelBox = q('[data-er-labels]'), boxWord = q('label[for=gcerBoxes]');
+    let opened = {}, doubt = null, asking = false, waited = false;
+    const own = () => [...hand].map(code => scans.get(code));
+    const mine = () => nocode.checked ? '' : customer?.gc_code || window.gcLabelReader?.customerCode(gc.value) || gc.value.trim().toUpperCase();
+    const started = () => nocode.checked || hand.size > 0 || Boolean(gc.value.trim());
+    // The label or an advance notice names the customer (gc), else the person who put the parcel into a form (by).
+    const whose = s => s.gc || s.by || '';
+    const stranger = s => [s.gc, s.other].find(c => c && (nocode.checked || c !== customer?.gc_code));
+    const waiting = () => [...scans.values()].find(whose) || [...scans.values()][0];     // who comes next: customers before parcels without a code
+    const tell = (html, tone) => { if (cam) cam.setStatus(html, tone); else say(html, tone); };
+    const place = t => ltr(t.code) + ' · <span>بار</span> ' + ltr(t.load_code) + ' · ' + who(t);
 
     kit.api('?view=rates&origin=' + R.origin + '&mode=' + R.mode, { actorId: owner }).then(r => {
       const types = r.types || [];
@@ -265,24 +306,155 @@
     function lookup() {
       clearTimeout(timer);
       const value = gc.value.trim(), current = () => asked === value;
-      asked = value; customer = null;
+      asked = value; customer = null; paint();
       owns.innerHTML = '<span class="muted">' + (value ? 'گەڕان…' : 'کۆد بنووسە، ناوی کڕیار دەردەکەوێت.') + '</span>';
       looking = !value ? null : kit.api('?view=customer&code=' + encodeURIComponent(value), { actorId: owner }).then(r => {
         if (!current()) return;
         customer = r.customer || null;
         owns.innerHTML = customer ? '<b translate="no" dir="auto">' + esc(customer.name || '') + '</b> ' + ltr(customer.gc_code) : '<span class="pill red">ئەم کۆدە نەدۆزرایەوە</span>';
-        amount();
+        gather(); amount();
       }, e => { if (current()) { asked = ''; owns.innerHTML = '<span class="pill red">' + failed(e) + '</span>'; } });
       return looking;
     }
-    lookup();
-    gc.addEventListener('input', () => { clearTimeout(timer); asked = ''; customer = null; owns.innerHTML = '<span class="muted">گەڕان…</span>'; timer = setTimeout(lookup, 300); });
+    gc.addEventListener('input', () => { clearTimeout(timer); asked = ''; customer = null; paint(); owns.innerHTML = '<span class="muted">گەڕان…</span>'; timer = setTimeout(lookup, 300); });
     function named() {
       gc.disabled = owns.hidden = nocode.checked;
       q('[data-er-named]').hidden = !nocode.checked;
       amount();
     }
-    nocode.addEventListener('change', () => { named(); (nocode.checked ? name : gc).focus(); });
+    nocode.addEventListener('change', () => { named(); paint(); (nocode.checked ? name : gc).focus(); });
+
+    // ---------- parcels with the label of a courier ----------
+    function paint() {
+      const list = own(), rest = [...scans.values()].filter(s => !hand.has(s.code)), loose = rest.filter(s => !whose(s));
+      const picks = html => '<div class="gcer-picks">' + html.join('') + '</div>';
+      const tally = (from, key, attr) => {
+        const sums = new Map();
+        for (const s of from) if (key(s)) sums.set(key(s), (sums.get(key(s)) || 0) + 1);
+        return sums.size ? { size: U(num(sums.size, 0)), picks: picks([...sums].map(([code, n]) => btn(ltr(code) + ' · ' + U(num(n, 0)), attr + '="' + esc(code) + '"'))) } : null;
+      };
+      const next = tally(rest, whose, 'data-er-turn'), away = customer || nocode.checked ? tally(list, stranger, 'data-er-away') : null;
+      const guess = gc.value.trim() || nocode.checked ? [] : [...new Set(list.flatMap(s => s.guess))];
+      const fold = (key, title, body) => '<details data-er-fold="' + key + '"' + (opened[key] ? ' open' : '') + '><summary>' + title + '</summary>' + body + '</details>';
+      labelBox.innerHTML = (list.length ? fold('own', amountOf(num(list.length, 0), 'پارسێلی ئەم کڕیارە'),
+          picks(list.map(s => btn(ltr(s.code) + ' <span aria-hidden="true">✕</span>', 'data-er-drop="' + esc(s.code) + '" aria-label="لابردنی پارسێلی ' + esc(s.code) + '"')))) : '')
+        + (away ? '<div class="gcwg-warn"><span>بە ناوی کڕیارێکی ترن. بۆ گواستنەوە دایبگرە.</span>' + away.picks + '</div>' : '')
+        + (guess.length ? '<div><span>کۆدی سەر لیبڵ ڕوون نییە. کامیانە؟</span>' + picks(guess.map(g => btn(ltr(g), 'data-er-guess="' + esc(g) + '"'))) + '</div>' : '')
+        + (next ? fold('next', '<span>کڕیارەکانی دواتر</span> ' + next.size, next.picks) : '')
+        + (loose.length ? fold('loose', '<span>بێ کۆدی GC</span> ' + U(num(loose.length, 0)), '<p>ئەگەر هی ئەم کڕیارەیە، دایبگرە.</p>'
+          + picks([...loose.map(s => btn(ltr(s.code) + (s.guess.length ? ' · ' + ltr(s.guess.join(' / ') + '?') : ''), 'data-er-join="' + esc(s.code) + '"')),
+            ...(loose.length > 1 ? [btn('هەموویان', 'data-er-join=""')] : [])])) : '')
+        + (refused.size ? '<div class="gcwg-note bad" role="alert"><b>پێشتر تۆمارکراون</b><ul>' + [...refused.values()].map(t => '<li>' + place(t) + '</li>').join('') + '</ul></div>' : '');
+    }
+    // Every scanned parcel is one piece. A number that staff typed themselves stays.
+    function move(work) {
+      const before = [...hand].join(), follows = !pieces.value.trim() || figure(pieces.value, 0) === hand.size;
+      work();
+      for (const code of hand) if (scans.has(code)) scans.get(code).by = mine(); else hand.delete(code);
+      if (follows) pieces.value = hand.size || '';
+      boxWord.textContent = hand.size ? 'کارتۆنی بێ لیبڵ' : 'کارتۆن';
+      keep(); paint();
+      if ([...hand].join() !== before) edited();
+    }
+    const join = fits => move(() => { for (const s of scans.values()) if (fits(s)) hand.add(s.code); });
+    // The parcels of the customer in the form belong to the form.
+    const gather = () => { const code = mine(); join(s => code && whose(s) === code); };
+    function turn(label, focus = true) {
+      nocode.checked = false; opened = {};
+      gc.value = whose(label);
+      lookup(); named();
+      move(() => hand.clear());
+      join(s => s === label || (whose(label) && whose(s) === whose(label)));
+      if (focus) (!gc.value ? gc : type.value.trim() ? first : type).focus();
+    }
+
+    // Returns what the camera is told, with the words for staff. Only a courier number of a parcel is kept.
+    function add(raw, info, method, certain) {
+      const { code, carrier, skip } = ops.parcelCode(raw, info.format, certain || method === 'manual');
+      doubt = null;
+      if (!code) return [false, 'ژمارەی تراکینگ دروست نییە', 'bad'];
+      if (scans.has(code)) return [true, ltr(code) + ' · <span>پێشتر سکان کراوە.</span>', 'warn'];
+      if (skip && !(skip === 'unknown' && (info.sscc || info.numericWaybill))) {
+        if (skip === 'unknown') doubt = [raw, info, method];
+        return ['skip', ltr(code) + ' · <span>' + ops.SKIP[skip] + '</span>' + (doubt ? ' ' + btn('ئەمە ژمارەی تراکینگە', 'data-er-doubt') : ''), 'warn'];
+      }
+      if (info.ocrIssue === 'starting' && !waited) {         // the text reader loads once; the first label waits for it
+        waited = true;
+        return ['retry', 'خوێنەری نووسین هێشتا ئامادە نییە. کەمێک چاوەڕێ بکە و دووبارە سکان بکە.', 'warn'];
+      }
+      // Only one clearly read code names the customer. A label that cannot be read waits for staff. A number that was
+      // typed or came from a hand scanner belongs to the customer in the form.
+      const seen = Boolean(info.gcCodes), { codes, reason } = window.gcLabelReader?.customerCheck(info.gc, info) || { codes: [], reason: 'missing' };
+      const scan = { code, gc: reason ? '' : codes[0], by: '', guess: reason ? codes : [], carrier: carrier || '', method, at: Date.now() };
+      const joins = scan.gc ? scan.gc === mine() : codes.length ? codes.every(c => c === mine()) : !seen && (nocode.checked || Boolean(gc.value.trim()));
+      move(() => { scans.set(code, scan); if (joins) hand.add(code); });
+      unasked.add(code);
+      const owner = whose(scan), n = [...scans.values()].filter(s => whose(s) === owner).length;
+      return [true, '<b>✓</b> ' + (owner ? ltr(owner) + ' · ' + amountOf(num(n, 0), 'پارسێل') + ' · ' : '') + ltr(code)
+        + (seen && reason ? '<p class="gc-lr-unread">' + (ops.UNREAD[reason] || ops.UNREAD.uncertain) + '</p>' : ''), 'ok'];
+    }
+    function take(raw, info = {}, method = 'manual', certain = false) {
+      const [answer, html, tone] = add(raw, info, method, certain);
+      if (!cam && !started() && scans.size) turn(waiting(), false);
+      tell(html, tone);
+      window.gcScanFeedback?.beep(tone === 'ok', answer === true && tone === 'warn' ? 'duplicate' : '');
+      cam?.setCount(num(scans.size, 0) + ' پارسێل');
+      check();
+      return answer;
+    }
+    const trust = () => { if (doubt) take(...doubt, true); };
+    function refuse(list) {
+      for (const t of list) refused.set(t.code, t);
+      move(() => list.forEach(t => scans.delete(t.code)));
+      tell('<span>پێشتر تۆمارکراون</span>: ' + place(list.at(-1)), 'bad');
+      window.gcScanFeedback?.beep(false, 'duplicate');
+    }
+    // The server knows which of them are registered already, and which customer announced one in advance. Without an
+    // answer nothing is lost: the save refuses a known parcel. What a save sent is answered by that save alone.
+    async function check() {
+      const codes = [...unasked].filter(code => scans.has(code) && !tried.has(code)).slice(0, 300);
+      if (asking || !codes.length || !shown()) return;
+      asking = true;
+      const r = await kit.post('erbil_check_labels', { codes }, owner).catch(() => null);
+      asking = false;
+      codes.forEach(code => unasked.delete(code));
+      if (!shown()) return;
+      let news = false;
+      for (const { code, gc_code: announced } of r?.owners || []) {
+        const s = scans.get(code);
+        if (!s || s.gc === announced) continue;
+        if (s.gc) s.other = announced; else { s.gc = announced; s.guess = []; }
+        news = true;
+      }
+      const taken = (r?.taken || []).filter(t => scans.has(t.code) && !tried.has(t.code)), known = own().find(s => s.gc);
+      if (taken.length) refuse(taken);
+      if (news && !busy) {
+        if (known && !gc.value.trim() && !nocode.checked) { gc.value = known.gc; lookup(); }
+        gather();
+      }
+      check();
+    }
+    async function camera() {
+      if (cam || busy || !shown()) return;
+      window.gcScanFeedback?.primeAudio();
+      const title = uiText('سکانی لیبڵەکان');
+      refused.clear(); paint();
+      m.inert = true;
+      try {
+        const live = await window.gcLabelReader.live({ parcels: true, title, intake: { customer: title, load: L.load_code }, hint: 'بارکۆد و کۆدی GC پێکەوە پیشان بدە.',
+          onCode: (code, info) => take(code, info, 'barcode'),
+          onClose: () => {
+            cam = null; m.inert = false;
+            if (!shown()) return;
+            if (!started() && scans.size) turn(waiting()); else if (hand.size) (type.value.trim() ? first : type).focus();
+          } });
+        if (!shown()) return live.stop();
+        if (!live.el.isConnected) return;
+        cam = live;
+        live.el.addEventListener('click', e => { if (e.target.closest('[data-er-doubt]')) trust(); });
+      } catch (e) { cam = null; m.inert = false; say(e?.message === 'camera_unavailable' ? 'کامێرا بەردەست نییە. ژمارەی تراکینگ بنووسە.' : esc(ops.errorText(e)), 'bad'); }
+    }
+    ops.scannerInput(track, (code, { scanned, raw }) => { track.value = ''; take(raw || code, {}, scanned ? 'barcode' : 'manual'); track.focus(); });
 
     function draw() {
       const progressBox = area.querySelector('[data-er-progress]');
@@ -346,6 +518,9 @@
     const lock = on => { form.querySelectorAll('input,button:not([data-close])').forEach(x => { x.disabled = on; }); if (!on) gc.disabled = nocode.checked; };
     async function save() {
       if (busy || !shown()) return;
+      const number = track.value.trim();
+      track.value = '';
+      if (number && take(number) !== true) return;           // typed, and saved without Enter
       say(); twinBox.innerHTML = '';
       const v = { label: name.value.trim(), type: typeName(type.value), boxes: figure(boxes.value, 0), pieces: figure(pieces.value, 0),
         weight: typed(weight.value), cbm: byCbm ? typed(volume.value, 3) : null, rate: typed(rate.value) };
@@ -360,14 +535,18 @@
         if (!v.type) return say('جۆری کاڵا بنووسە.', 'bad', type);
         const wrong = [[boxes, v.boxes], [pieces, v.pieces], [volume, v.cbm], [weight, v.weight], [rate, v.rate]].find(([, n]) => Number.isNaN(n));
         if (wrong) return say('ژمارەیەکی دروست بنووسە.', 'bad', wrong[0]);
+        const parcels = own();
+        if (!v.pieces && parcels.length) v.pieces = parcels.length;
         if (!v.boxes && !v.pieces) return say('ژمارەی کارتۆن یان دانە بنووسە.', 'bad', boxes);
+        if (v.pieces < parcels.length) return say('هەر پارسێلێکی سکانکراو یەک دانەیە. ژمارەی دانە لە پارسێلەکان کەمترە.', 'bad', pieces);
         if (byCbm && v.weight && !v.cbm) return say('قەبارە بنووسە.', 'bad', volume);
         // The customer hears the amount at once, so an unusual number needs a second press.
-        const numbers = [v.boxes, v.cbm, v.weight, v.rate].join('/');
-        if (((byCbm ? v.cbm : v.weight) / (v.boxes || 1) > (byCbm ? 5 : 100) || v.rate > (byCbm ? 1000 : 50)) && sure !== numbers) {
-          sure = numbers;
-          return say('ئەم ژمارەیە ئاسایی دیار نییە. ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.', 'warn');
-        }
+        // So does a parcel whose label or advance notice names someone else.
+        const units = (v.boxes || 0) + parcels.length || 1, other = parcels.find(stranger);
+        const questions = [other && [other.code, '<span>ئەم پارسێلە بە ناوی کڕیارێکی ترە:</span> ' + ltr(other.code) + ' · ' + ltr(stranger(other)) + ' <span>ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.</span>'],
+          ((byCbm ? v.cbm : v.weight) / units > (byCbm ? 5 : 100) || v.rate > (byCbm ? 1000 : 50)) && ['numbers', 'ئەم ژمارەیە ئاسایی دیار نییە. ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.']];
+        const ask = questions.find(x => x && !sure.has(x[0]));
+        if (ask) { sure.add(ask[0]); return say(ask[1], 'warn'); }
         const twin = lines.find(i => i.item_type === v.type && (customer ? i.directory_customer_id === customer.id : !i.directory_customer_id && nameKey(i.customer_label) === nameKey(v.label)));
         if (twin && addTo !== twin.id) return showTwin(twin, v);
         if (twin && !measured(twin)) v.weight = v.cbm = null;       // weighed later, as a whole
@@ -376,6 +555,7 @@
         await photos.ready();
         const files = [...photos.files], body = { action: 'erbil_register_line', load_id: L.id, gc_code: customer?.gc_code, customer_label: customer ? null : v.label, item_type: v.type,
           boxes: v.boxes, pieces: v.pieces, weight_kg: v.weight, cbm: v.cbm, rate_usd_per_kg: v.rate, add_to: twin?.id,
+          labels: parcels.length ? JSON.stringify(parcels.map(({ code: number, carrier, method }) => ({ code: number, carrier, method }))) : null,
           dates: (days.length === 1 ? days : [...form.querySelectorAll('[data-er-pick][aria-pressed=true]')].map(b => b.dataset.erPick)).join(',') };
         // Sent again unchanged, it is the same request, so goods saved before a lost answer are not saved twice.
         const content = JSON.stringify([body, files.map(f => [f.name, f.size, f.lastModified])]);
@@ -383,12 +563,18 @@
         const data = new FormData();
         for (const [key, value] of Object.entries({ ...body, request })) if (value) data.append(key, String(value));
         files.forEach(f => data.append('photos', f, f.name));
+        parcels.forEach(s => tried.add(s.code));
         let reply;
         try {
           reply = await kit.api('', { method: 'POST', form: data, timeout: 120000, actorId: owner });
           if (!reply?.item?.id) throw new Error('وەرگرتن پشتڕاست نەکرایەوە. دووبارە هەوڵ بدەرەوە.');
         } catch (e) {
-          const { code: why, line } = e?.body || {};
+          const { code: why, line, taken } = e?.body || {};
+          if (why === 'labels_taken' && taken?.length) {
+            await read().then(r => { lines = r.items; relist(); }, () => {});
+            if (shown()) after = () => { draw(); refuse(taken); };
+            return;
+          }
           if (!line && !['goods_out', 'already_delivered', 'register_weight', 'line_changed'].includes(why)) throw e;
           addTo = null;                // the goods are not as staff saw them, so staff are asked again
           if (line) lines = lines.filter(i => i.id !== line.id).concat(line);
@@ -397,7 +583,10 @@
           if (shown()) after = () => { say(); showTwin(line || twin, v); };
           return;
         }
-        changed = true; sent = ''; sure = ''; addTo = null;
+        changed = true; sent = ''; addTo = null;
+        for (const s of parcels) scans.delete(s.code);
+        refused.clear(); keep();
+        reply.item.cartons_expected ??= Number(twin?.cartons_expected ?? twin?.boxes ?? 0) + units;
         lines = lines.filter(i => i.id !== reply.item.id).concat(reply.item);
         entries = [{ item: reply.item, reply, files }, ...entries.filter(x => x.item.id !== reply.item.id)];
         kit.toast(title + ' · ' + uiText('پاشەکەوت کرا'));
@@ -407,23 +596,40 @@
         type.value = usualType || reply.item.item_type; usualType = '';
         nocode.checked = false; photos.reset();
         say(); draw();
-        after = () => { named(); lookup(); gc.focus(); };
+        after = () => {
+          move(() => hand.clear());
+          if (scans.size) turn(waiting()); else { named(); lookup(); gc.focus(); }
+        };
       } catch (e) {
         say(failed(e), 'bad');
         if (!m.isConnected && me() === owner) kit.toast(title + ' · ' + uiText(kit.kuError(e?.message)), 'bad');
       } finally {
         busy = false; lock(false);
         if (after) after(); else if (form.contains(held)) held.focus();
-        finish();
+        finish(); check();
       }
     }
     // A change after an answer is a new question.
-    const edited = () => { addTo = null; say(); twinBox.innerHTML = ''; amount(); };
-    form.addEventListener('input', e => { if (e.target === type) usualType = ''; if (e.target.type !== 'file') { sure = ''; edited(); } });
+    const edited = () => { addTo = null; sure.clear(); say(); twinBox.innerHTML = ''; amount(); };
+    form.addEventListener('input', e => { if (e.target === type) usualType = ''; if (e.target.type !== 'file' && e.target !== track) edited(); });
     form.addEventListener('submit', e => { e.preventDefault(); save(); });
     form.addEventListener('click', e => {
-      const b = e.target.closest('[data-er-pick]');
-      if (!b) return;
+      const b = e.target.closest('button'), d = b?.dataset || {}, folded = e.target.closest('summary')?.parentElement;
+      if (folded?.dataset.erFold) opened[folded.dataset.erFold] = !folded.open;
+      if ('erCamera' in d) camera();
+      if ('erDoubt' in d) trust();
+      if (d.erDrop) move(() => scans.delete(d.erDrop));
+      if ('erJoin' in d) join(s => d.erJoin ? s.code === d.erJoin : !whose(s));
+      if (d.erAway) move(() => { for (const s of own()) if (stranger(s) === d.erAway) { s.gc = d.erAway; hand.delete(s.code); } });
+      if (d.erGuess) { gc.value = d.erGuess; lookup(); gather(); (type.value.trim() ? first : type).focus(); }
+      if (d.erTurn) {
+        const typedIn = [name, boxes, volume, weight, rate].filter(f => f?.value.trim());
+        if ((typedIn.length || photos.files.length) && !confirm(uiText('ئەوەی نووسیوتە هێشتا تۆمار نەکراوە. دەچیتە سەر کڕیارێکی تر؟'))) return;
+        typedIn.forEach(f => { f.value = ''; });
+        pieces.value = ''; photos.reset();
+        turn([...scans.values()].find(s => whose(s) === d.erTurn));
+      }
+      if (!d.erPick) return;
       const on = b.getAttribute('aria-pressed') !== 'true';
       b.setAttribute('aria-pressed', String(on)); b.classList.toggle('primary', on);
       edited();
@@ -431,10 +637,11 @@
     // Enter goes to the next field that is still empty; after the weight it saves.
     form.addEventListener('keydown', e => {
       const fields = [nocode.checked ? name : gc, type, boxes, pieces, ...(volume ? [volume] : []), weight, rate], at = fields.indexOf(e.target);
-      const next = at < 0 || e.key !== 'Enter' ? null : fields.slice(at + 1).find(f => f !== pieces && f !== rate && !f.value.trim());
+      const next = at < 0 || e.key !== 'Enter' ? null : fields.slice(at + 1).find(f => f !== pieces && f !== rate && !(f === boxes && hand.size) && !f.value.trim());
       if (next) { e.preventDefault(); next.focus(); }
     });
-    gc.focus();
+    if (scans.size) { turn(waiting()); check(); }          // what was scanned before the form was closed
+    else { lookup(); gc.focus(); }
   }
 
   window.gcErbilRegister = Object.freeze({ load, goods, card });

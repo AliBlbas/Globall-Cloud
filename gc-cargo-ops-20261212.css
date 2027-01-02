@@ -472,6 +472,25 @@ html[dir=ltr] .gco-inv :is(th,td){text-align:left}
 .gcer-card>div{min-width:0;overflow-wrap:anywhere}
 .gcer-card .btn{min-height:44px}
 @media(max-width:700px){.gcer-line{grid-template-columns:minmax(0,1fr)}}
+/* Parcels with the label of a courier: the scan, the numbers of this customer, then everyone who waits */
+.gcer-scan{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+.gcer-scan>*{flex:1 1 150px;min-width:0}
+.gcer-scan>.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px!important;font-size:15px}
+/* Closed lists stand side by side; an open one takes the whole row. */
+.gcer-labels{display:flex;flex-wrap:wrap;gap:8px;font-size:14px;line-height:1.7}
+.gcer-labels:empty{display:none}
+.gcer-labels>*{min-width:0;flex:1 1 100%}
+.gcer-labels>details{flex:0 1 auto;border:1px solid var(--line2);border-radius:13px;padding-inline:13px}
+.gcer-labels>details[open]{flex-basis:100%;padding-block-end:13px}
+.gcer-labels .btn{min-height:44px!important;font-size:14px}
+.gcer-labels .gcer-picks{margin-block-start:6px}
+.gcer-labels summary{display:flex;align-items:center;gap:6px;min-height:44px;padding-block:0}
+.gcer-labels summary::-webkit-details-marker{display:none}
+.gcer-labels summary::after{content:"";width:7px;height:7px;margin:0 4px 4px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.gcer-labels [open]>summary::after{margin-block:4px 0;transform:rotate(225deg)}
+.gcer-labels p,.gcer-labels ul{margin:0}
+.gcer-labels ul{padding-inline-start:18px}
+.gcer-labels bdi,.gcer [data-er-note] bdi{white-space:nowrap}
 
 .gco-request-info{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .gco-request-info p{flex-basis:100%;margin:0}
